@@ -571,13 +571,10 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     }
     return started;
 }
-pub fn fp_costs(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, records: &mut crate::port::Cells, from: i32, cursor: &mut crate::port::Cells, state: &mut crate::port::Cells, rel: i32, page: i32, prog: i32, avail: i32, room: i32, x: i32, bottom: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, mut costs: &mut crate::port::Cells, mut complete: &mut crate::port::Cells) -> i32 {
-    crate::port::cells_drop(costs, 0);
-    crate::port::cells_drop(complete, 0);
-    let mut i: i32 = 0;
+pub fn fp_costs(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, records: &mut crate::port::Cells, from: i32, count: i32, cursor: &mut crate::port::Cells, state: &mut crate::port::Cells, rel: i32, page: i32, prog: i32, avail: i32, room: i32, x: i32, bottom: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, mut costs: &mut crate::port::Cells, mut complete: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = from;
     let mut want: i32 = 1;
     let mut previous: i32 = 0;
-    let n: i32 = fn_record_count(records);
     let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ns: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -586,12 +583,12 @@ pub fn fp_costs(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::C
     let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let anchors: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let unicode: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    while i < n {
-        crate::port::cells_push(costs, room + 1);
-        crate::port::cells_push(complete, 0);
+    while i < (from + count) {
+        crate::port::cells_set(costs, i, room + 1);
+        crate::port::cells_set(complete, i, 0);
         i += 1;
     }
-    while want <= (n - from) {
+    while want <= count {
         fp_layout(sourceboxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nc, ns, status, tape, links, anchors, unicode);
         if crate::port::cells_at(info, 2) < want {
             return 0;

@@ -49,20 +49,23 @@ pub fn fl_init(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t
 }
 pub fn fl_body_mask(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, records: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
+    let nb: i32 = bx_count(boxes);
+    let n: i32 = fn_record_count(records);
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let roots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
     let mut b: i32 = 0;
     tf_box_parents(boxes, kids, parents);
-    while b < bx_count(boxes) {
+    crate::port::cells_fill(roots, nb, 0);
+    while i < n {
+        crate::port::cells_set(roots, fn_record_at(records, i, 3), 1);
+        i += 1;
+    }
+    while b < nb {
         let mut at: i32 = b;
         let mut belongs: i32 = 0;
-        while at >= 0 {
-            let mut n: i32 = 0;
-            while n < fn_record_count(records) {
-                if at == fn_record_at(records, n, 3) {
-                    belongs = 1;
-                }
-                n += 1;
-            }
+        while (at >= 0) && (belongs == 0) {
+            belongs = crate::port::cells_at(roots, at);
             at = crate::port::cells_at(parents, at);
         }
         crate::port::cells_push(out, belongs);
@@ -83,73 +86,97 @@ pub fn fl_widths(records: &mut crate::port::Cells, width: i32, mut model: &mut c
     }
     return 0;
 }
-pub(crate) fn fl_under(nodes: &mut crate::port::Cells, node: i32, root: i32) -> i32 {
-    let mut n: i32 = node;
-    while n >= 0 {
-        if n == root {
-            return 1;
+pub(crate) fn fl_index(records: &mut crate::port::Cells, field: i32, size: i32, mut heads: &mut crate::port::Cells, mut next: &mut crate::port::Cells) -> i32 {
+    let n: i32 = fn_record_count(records);
+    let mut i: i32 = n - 1;
+    crate::port::cells_fill(heads, size, -1);
+    crate::port::cells_fill(next, n, -1);
+    while i >= 0 {
+        let key: i32 = fn_record_at(records, i, field);
+        if (key >= 0) && (key < size) {
+            crate::port::cells_set(next, i, crate::port::cells_at(heads, key));
+            crate::port::cells_set(heads, key, i);
         }
-        n = node_at(nodes, n, nf_parent());
+        i -= 1;
+    }
+    return n;
+}
+pub(crate) fn fl_bind_owner(mut records: &mut crate::port::Cells, mut bound: &mut crate::port::Cells, heads: &mut crate::port::Cells, next: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, para: i32, line: i32) -> i32 {
+    let mut at: i32 = el;
+    while at >= 0 {
+        let mut i: i32 = crate::port::cells_at(heads, at);
+        while i >= 0 {
+            if crate::port::cells_at(bound, i) == 0 {
+                fn_bind_line(records, i, para, line);
+                crate::port::cells_set(bound, i, 1);
+            }
+            i = crate::port::cells_at(next, i);
+        }
+        at = node_at(nodes, at, nf_parent());
     }
     return 0;
 }
 pub fn fl_bind(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut records: &mut crate::port::Cells) -> i32 {
-    let mut i: i32 = 0;
+    let n: i32 = fn_record_count(records);
+    let nb: i32 = bx_count(boxes);
     let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bound: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    let mut i: i32 = 0;
+    if n == 0 {
+        return 0;
+    }
     tf_box_parents(boxes, kids, up);
-    while i < fn_record_count(records) {
-        let call: i32 = fn_record_at(records, i, 2);
-        let mut b: i32 = 0;
-        let mut bound: i32 = 0;
-        while (b < bx_count(boxes)) && (bound == 0) {
-            let el: i32 = bx_at(boxes, b, bf_el());
-            let mut at: i32 = tx_runs_at(texts, b);
-            let mut line: i32 = 0;
-            if (el >= 0) && (at >= 0) {
-                if fl_under(nodes, el, call) == 1 {
-                    while (line < tx_lines(texts, b)) && (bound == 0) {
-                        let count: i32 = crate::port::cells_at(runs, at);
-                        if count > 0 {
-                            fn_bind_line(records, i, tx_owner(texts, b), line);
-                            bound = 1;
-                        }
-                        at += 1 + (count * 3);
-                        line += 1;
-                    }
+    fl_index(records, 2, node_count(nodes), heads, next);
+    crate::port::cells_fill(bound, n, 0);
+    while b < nb {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let mut at: i32 = tx_runs_at(texts, b);
+        let mut line: i32 = 0;
+        let count: i32 = tx_lines(texts, b);
+        if (el >= 0) && (at >= 0) {
+            while line < count {
+                if crate::port::cells_at(runs, at) > 0 {
+                    fl_bind_owner(records, bound, heads, next, nodes, el, tx_owner(texts, b), line);
+                    line = count;
+                } else {
+                    at += 1;
+                    line += 1;
                 }
             }
-            b += 1;
         }
-        if bound == 0 {
+        b += 1;
+    }
+    while i < n {
+        if crate::port::cells_at(bound, i) == 0 {
             let mut parent: i32 = crate::port::cells_at(up, fn_record_at(records, i, 3));
             let mut fallback: i32 = -1;
+            let mut found: i32 = 0;
             while parent >= 0 {
                 if (fallback < 0) && (bx_at(boxes, parent, bf_outer()) == ot_block()) {
                     fallback = parent;
                 }
                 if bl_line_count(lines, parent) > 0 {
                     fn_bind_line(records, i, parent, bl_line_count(lines, parent) - 1);
-                    bound = 1;
+                    found = 1;
                     parent = -1;
                 } else {
                     parent = crate::port::cells_at(up, parent);
                 }
             }
-            if (bound == 0) && (fallback >= 0) {
+            if (found == 0) && (fallback >= 0) {
                 fn_bind_line(records, i, fallback, 0);
             }
         }
         i += 1;
     }
-    return 0;
+    return n;
 }
 pub(crate) fn fl_copy(src: &mut crate::port::Cells, mut dst: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(dst, 0);
-    let mut i: i32 = 0;
-    while i < crate::port::cells_len(src) {
-        crate::port::cells_push(dst, crate::port::cells_at(src, i));
-        i += 1;
-    }
+    crate::port::cells_append(dst, src, 0, crate::port::cells_len(src));
     return 0;
 }
 pub(crate) fn fl_out(mut out: &mut crate::port::Cells, page: i32, r#box: i32, frag: i32, x: i32, y: i32) -> i32 {
@@ -160,49 +187,58 @@ pub(crate) fn fl_out(mut out: &mut crate::port::Cells, page: i32, r#box: i32, fr
     crate::port::cells_push(out, y);
     return 0;
 }
-pub(crate) fn fl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, width: i32, room: i32, mode: i32, dir: i32) -> i32 {
-    let tok: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+pub(crate) fn fl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, r#box: i32, width: i32, room: i32, mode: i32, dir: i32, capped: i32) -> i32 {
+    crate::port::cells_drop(frags, 0);
+    crate::port::cells_drop(links, 0);
     let mut used_room: i32 = room;
-    while crate::port::cells_len(results) < (fr_count(frags) * br_stride()) {
-        crate::port::cells_push(results, 0);
-    }
     if (af_at(facts, r#box, af_flow()) == 2) && (af_at(facts, r#box, af_height_auto()) == 0) {
         used_room = lu_none();
     }
-    fl_copy(tokens, tok);
-    rd_token_room(tok, bx_count(boxes), room, 0);
-    return bl_layout_frame(frags, links, results, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, &mut crate::port::Cells::new(), model, &mut crate::port::Cells::new(), brk, lines, tok, intr, heights, r#box, width, used_room, room, bk_type_page(), mode, dir);
+    rd_token_room(tokens, bx_count(boxes), room, capped);
+    return bl_layout_frame(frags, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, &mut crate::port::Cells::new(), model, &mut crate::port::Cells::new(), brk, lines, tokens, intr, heights, r#box, width, used_room, room, bk_type_page(), mode, dir);
 }
-pub fn fl_policy_room(records: &mut crate::port::Cells, called: &mut crate::port::Cells, from: i32, count: i32, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, page: i32, room: i32) -> i32 {
-    let mut i: i32 = from + count;
+pub(crate) fn fl_trial_place(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, frag: i32, page: i32, sizes: &mut crate::port::Cells, width: i32, room: i32, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut next: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(placed, 0);
+    rd_place_page(frags, links, sizes, frag, page, width, room, placed);
+    return rd_line_windows_trial(frags, placed, lines, heights, model, brk, next, windows);
+}
+pub(crate) fn fl_policy_trial(records: &mut crate::port::Cells, called: &mut crate::port::Cells, from: i32, count: i32, heads: &mut crate::port::Cells, next: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, page: i32, room: i32) -> i32 {
+    let mut p: i32 = 0;
     let mut room_limit: i32 = room;
-    while i < fn_record_count(records) {
-        if (crate::port::cells_at(called, i) < 0) && (fn_record_at(records, i, 4) > 0) {
-            let para: i32 = fn_record_at(records, i, 7);
-            let line: i32 = fn_record_at(records, i, 8);
-            let mut p: i32 = 0;
-            while p < rd_fp_count(placed) {
-                if (rd_fp_at(placed, p, rd_fp_page()) == page) && (rd_fp_at(placed, p, rd_fp_box()) == para) {
-                    let start: i32 = rd_lw_at(windows, p, rd_lw_from());
-                    let end: i32 = rd_lw_at(windows, p, rd_lw_to());
-                    if (line >= start) && ((end < 0) || (line < end)) {
-                        let at: i32 = fn_break_at(fn_record_at(records, i, 4), 0, line - start, bl_line_count(lines, para) - start, bl_break_at(brk, para, bl_orphans()), bl_break_at(brk, para, bl_widows()));
-                        let mut cut: i32 = rd_fp_at(placed, p, rd_fp_block());
-                        if at > 0 {
-                            cut = ((cut + bm_at(model, para, bm_edges_block_start())) + rd_lw_at(windows, p, rd_lw_shift())) + bl_lines_span(heights, bl_line_first(lines, para), 0, start + at);
-                        }
-                        if (cut > 0) || ((count > 0) && (crate::port::cells_at(called, from) >= 0)) {
-                            room_limit = lu_min(room_limit, cut);
+    while p < rd_fp_count(placed) {
+        if rd_fp_at(placed, p, rd_fp_page()) == page {
+            let para: i32 = rd_fp_at(placed, p, rd_fp_box());
+            if (para >= 0) && (para < crate::port::cells_len(heads)) {
+                let mut i: i32 = crate::port::cells_at(heads, para);
+                let start: i32 = rd_lw_at(windows, p, rd_lw_from());
+                let end: i32 = rd_lw_at(windows, p, rd_lw_to());
+                while i >= 0 {
+                    if (i >= (from + count)) && ((crate::port::cells_at(called, i) < 0) && (fn_record_at(records, i, 4) > 0)) {
+                        let line: i32 = fn_record_at(records, i, 8);
+                        if (line >= start) && ((end < 0) || (line < end)) {
+                            let at: i32 = fn_break_at(fn_record_at(records, i, 4), 0, line - start, bl_line_count(lines, para) - start, bl_break_at(brk, para, bl_orphans()), bl_break_at(brk, para, bl_widows()));
+                            let mut cut: i32 = rd_fp_at(placed, p, rd_fp_block());
+                            if at > 0 {
+                                cut = ((cut + bm_at(model, para, bm_edges_block_start())) + rd_lw_at(windows, p, rd_lw_shift())) + bl_lines_span(heights, bl_line_first(lines, para), 0, start + at);
+                            }
+                            if (cut > 0) || ((count > 0) && (crate::port::cells_at(called, from) >= 0)) {
+                                room_limit = lu_min(room_limit, cut);
+                            }
                         }
                     }
+                    i = crate::port::cells_at(next, i);
                 }
-                p += 1;
             }
         }
-        i += 1;
+        p += 1;
     }
     return room_limit;
+}
+pub fn fl_policy_room(records: &mut crate::port::Cells, called: &mut crate::port::Cells, from: i32, count: i32, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, page: i32, room: i32) -> i32 {
+    let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fl_index(records, 7, bm_count(model), heads, next);
+    return fl_policy_trial(records, called, from, count, heads, next, placed, windows, lines, heights, model, brk, page, room);
 }
 pub(crate) fn fl_unit(mut ends: &mut crate::port::Cells, mut end: i32, calls: i32) -> i32 {
     if end < 0 {
@@ -231,33 +267,67 @@ pub(crate) fn fl_unit(mut ends: &mut crate::port::Cells, mut end: i32, calls: i3
     crate::port::cells_set(ends, (i * 2) + 1, calls);
     return i;
 }
-pub fn fl_call_end(records: &mut crate::port::Cells, i: i32, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, page: i32) -> i32 {
+pub(crate) fn fl_call_at(records: &mut crate::port::Cells, i: i32, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, p: i32) -> i32 {
     let para: i32 = fn_record_at(records, i, 7);
     let line: i32 = fn_record_at(records, i, 8);
+    let to: i32 = rd_lw_at(windows, p, rd_lw_to());
+    if bl_line_count(lines, para) == 0 {
+        return lu_max(0, rd_fp_at(placed, p, rd_fp_block()));
+    }
+    if (line >= rd_lw_at(windows, p, rd_lw_from())) && ((to < 0) || (line < to)) {
+        return lu_max(0, ((rd_fp_at(placed, p, rd_fp_block()) + rd_lw_at(windows, p, rd_lw_shift())) + bm_at(model, para, bm_edges_block_start())) + bl_lines_span(heights, bl_line_first(lines, para), 0, line + 1));
+    }
+    return -1;
+}
+pub fn fl_call_end(records: &mut crate::port::Cells, i: i32, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, page: i32) -> i32 {
+    let para: i32 = fn_record_at(records, i, 7);
     let mut p: i32 = 0;
     if para < 0 {
         return -1;
     }
     while p < rd_fp_count(placed) {
         if (rd_fp_at(placed, p, rd_fp_page()) == page) && (rd_fp_at(placed, p, rd_fp_box()) == para) {
-            if bl_line_count(lines, para) == 0 {
-                return lu_max(0, rd_fp_at(placed, p, rd_fp_block()));
-            }
-            if line >= rd_lw_at(windows, p, rd_lw_from()) {
-                if (rd_lw_at(windows, p, rd_lw_to()) < 0) || (line < rd_lw_at(windows, p, rd_lw_to())) {
-                    return lu_max(0, ((rd_fp_at(placed, p, rd_fp_block()) + rd_lw_at(windows, p, rd_lw_shift())) + bm_at(model, para, bm_edges_block_start())) + bl_lines_span(heights, bl_line_first(lines, para), 0, line + 1));
-                }
+            let end: i32 = fl_call_at(records, i, placed, windows, lines, heights, model, p);
+            if end >= 0 {
+                return end;
             }
         }
         p += 1;
     }
     return -1;
 }
-pub(crate) fn fl_units(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, records: &mut crate::port::Cells, called: &mut crate::port::Cells, from: i32, page: i32, mut units: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fl_page_calls(records: &mut crate::port::Cells, from: i32, heads: &mut crate::port::Cells, next: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, mut found: &mut crate::port::Cells, mut call_ends: &mut crate::port::Cells) -> i32 {
+    let mut p: i32 = 0;
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(found) {
+        crate::port::cells_set(call_ends, crate::port::cells_at(found, i), -1);
+        i += 1;
+    }
+    crate::port::cells_drop(found, 0);
+    while p < rd_fp_count(placed) {
+        let para: i32 = rd_fp_at(placed, p, rd_fp_box());
+        if (para >= 0) && (para < crate::port::cells_len(heads)) {
+            let mut note: i32 = crate::port::cells_at(heads, para);
+            while note >= 0 {
+                if (note >= from) && (crate::port::cells_at(call_ends, note) < 0) {
+                    let end: i32 = fl_call_at(records, note, placed, windows, lines, heights, model, p);
+                    if end >= 0 {
+                        crate::port::cells_set(call_ends, note, end);
+                        crate::port::cells_push(found, note);
+                    }
+                }
+                note = crate::port::cells_at(next, note);
+            }
+        }
+        p += 1;
+    }
+    return crate::port::cells_len(found);
+}
+pub(crate) fn fl_units(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, called: &mut crate::port::Cells, found: &mut crate::port::Cells, call_ends: &mut crate::port::Cells, pending: i32, page: i32, mut units: &mut crate::port::Cells) -> i32 {
     let ends: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
-    let mut i: i32 = from;
-    fl_unit(ends, 0, 0);
+    let mut i: i32 = 0;
+    fl_unit(ends, 0, pending);
     while p < rd_fp_count(placed) {
         if rd_fp_at(placed, p, rd_fp_page()) == page {
             let b: i32 = rd_fp_at(placed, p, rd_fp_box());
@@ -279,14 +349,10 @@ pub(crate) fn fl_units(frags: &mut crate::port::Cells, placed: &mut crate::port:
         }
         p += 1;
     }
-    while i < fn_record_count(records) {
-        if crate::port::cells_at(called, i) >= 0 {
-            fl_unit(ends, 0, 1);
-        } else {
-            let end: i32 = fl_call_end(records, i, placed, windows, lines, heights, model, page);
-            if end >= 0 {
-                fl_unit(ends, end, 1);
-            }
+    while i < crate::port::cells_len(found) {
+        let note: i32 = crate::port::cells_at(found, i);
+        if crate::port::cells_at(called, note) < 0 {
+            fl_unit(ends, crate::port::cells_at(call_ends, note), 1);
         }
         i += 1;
     }
@@ -302,20 +368,67 @@ pub(crate) fn fl_units(frags: &mut crate::port::Cells, placed: &mut crate::port:
     }
     return 0;
 }
-pub(crate) fn fl_costs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, tokens: &mut crate::port::Cells, records: &mut crate::port::Cells, width: i32, room: i32, mode: i32, dir: i32, mut costs: &mut crate::port::Cells, mut complete: &mut crate::port::Cells) -> i32 {
-    crate::port::cells_drop(costs, 0);
-    crate::port::cells_drop(complete, 0);
-    let mut j: i32 = 0;
-    while j < fn_record_count(records) {
-        let mf: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let ml: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let b: i32 = fn_record_at(records, j, 3);
-        let f: i32 = fl_layout(mf, ml, boxes, kids, facts, model, brk, lines, intr, heights, tokens, b, width, room, mode, dir);
-        crate::port::cells_push(costs, (fr_at(mf, f, ff_block_size()) + bm_at(model, b, bm_margin_block_start())) + bm_at(model, b, bm_margin_block_end()));
-        crate::port::cells_push(complete, fr_is_complete(mf, f));
+pub fn fl_cache_init(mut cache: &mut crate::port::Cells, notes: i32) -> i32 {
+    crate::port::cells_drop(cache, 0);
+    return crate::port::cells_fill(cache, notes * 2, -1);
+}
+pub fn fl_cache_advance(mut cache: &mut crate::port::Cells, note: i32) -> i32 {
+    crate::port::cells_set(cache, note * 2, -1);
+    crate::port::cells_set(cache, (note * 2) + 1, -1);
+    return 0;
+}
+pub(crate) fn fl_cache_find(cache: &mut crate::port::Cells, head: i32, width: i32, room: i32) -> i32 {
+    let mut row: i32 = head;
+    while row >= 0 {
+        if (crate::port::cells_at(cache, row) == width) && (crate::port::cells_at(cache, row + 1) == room) {
+            return row;
+        }
+        row = crate::port::cells_at(cache, row + 9);
+    }
+    return -1;
+}
+pub fn fl_costs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, records: &mut crate::port::Cells, from: i32, count: i32, width: i32, room: i32, mode: i32, dir: i32, mut costs: &mut crate::port::Cells, mut complete: &mut crate::port::Cells, mut cache: &mut crate::port::Cells, mut bodies: &mut crate::port::Cells, mut children: &mut crate::port::Cells) -> i32 {
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut j: i32 = from;
+    let mut misses: i32 = 0;
+    while j < (from + count) {
+        let head: i32 = j * 2;
+        let prior: i32 = crate::port::cells_at(cache, head);
+        let mut row: i32 = fl_cache_find(cache, prior, width, room);
+        if row < 0 {
+            let b: i32 = fn_record_at(records, j, 3);
+            let f: i32 = fl_layout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, tokens, b, width, room, mode, dir, 0);
+            let first_frag: i32 = fr_count(bodies);
+            let first_link: i32 = fl_count(children);
+            let frag_count: i32 = fr_count(frags);
+            let link_count: i32 = fl_count(links);
+            let root: i32 = fr_append(bodies, children, frags, links, 0, frag_count, 0, link_count, f);
+            let cost: i32 = (fr_at(frags, f, ff_block_size()) + bm_at(model, b, bm_margin_block_start())) + bm_at(model, b, bm_margin_block_end());
+            row = crate::port::cells_len(cache);
+            crate::port::cells_set(cache, head, row);
+            crate::port::cells_push(cache, width);
+            crate::port::cells_push(cache, room);
+            crate::port::cells_push(cache, first_frag);
+            crate::port::cells_push(cache, fr_count(bodies));
+            crate::port::cells_push(cache, first_link);
+            crate::port::cells_push(cache, fl_count(children));
+            crate::port::cells_push(cache, root);
+            crate::port::cells_push(cache, cost);
+            crate::port::cells_push(cache, fr_is_complete(frags, f));
+            crate::port::cells_push(cache, prior);
+            misses += 1;
+        }
+        crate::port::cells_set(cache, head + 1, row);
+        crate::port::cells_set(costs, j, crate::port::cells_at(cache, row + 7));
+        crate::port::cells_set(complete, j, crate::port::cells_at(cache, row + 8));
         j += 1;
     }
-    return 0;
+    return misses;
+}
+pub(crate) fn fl_append_body(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, cache: &mut crate::port::Cells, bodies: &mut crate::port::Cells, children: &mut crate::port::Cells, note: i32) -> i32 {
+    let row: i32 = crate::port::cells_at(cache, (note * 2) + 1);
+    return fr_append(frags, links, bodies, children, crate::port::cells_at(cache, row + 2), crate::port::cells_at(cache, row + 3), crate::port::cells_at(cache, row + 4), crate::port::cells_at(cache, row + 5), crate::port::cells_at(cache, row + 6));
 }
 pub fn fl_called_prefix(called: &mut crate::port::Cells, from: i32) -> i32 {
     let mut i: i32 = from;
@@ -508,10 +621,23 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let windows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let trialpages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let trial_frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let trial_links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let line_next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let line_count: i32 = crate::port::cells_len(lines) / bl_lines_stride();
+    let note_heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let note_next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let found: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let call_ends: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cache: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bodies: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let children: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut pending: i32 = 0;
+    let mut policy: i32 = 0;
     let main_model: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut model_width: i32 = -1;
     let mut model_height: i32 = -1;
+    let mut capped: i32 = 0;
     let main_facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let current_tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let progress_extents: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -527,10 +653,20 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let mut prevmark: i32 = 0;
     let mut nprev: i32 = 0;
     let n: i32 = fn_record_count(records);
+    fl_index(records, 7, bx_count(boxes), note_heads, note_next);
+    crate::port::cells_fill(called, n, -1);
+    crate::port::cells_fill(call_ends, n, -1);
+    crate::port::cells_fill(costs, n, 0);
+    crate::port::cells_fill(complete, n, 0);
+    fl_cache_init(cache, n);
+    crate::port::cells_fill(line_next, line_count, 0);
+    fl_copy(facts, main_facts);
     while i < n {
-        crate::port::cells_push(called, -1);
         if fn_record_at(records, i, 5) > 0 {
             shared = 1;
+        }
+        if fn_record_at(records, i, 4) > 0 {
+            policy = 1;
         }
         i += 1;
     }
@@ -569,56 +705,68 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         let mut area: i32 = 0;
         let mut rootfrag: i32 = -1;
         let mut mainroom: i32 = page_room;
+        let mut transformed: i32 = 0;
+        let before: i32 = from;
         if page < crate::port::cells_len(cuts) {
             if crate::port::cells_at(cuts, page) > 0 {
                 mainroom = lu_min(page_room, crate::port::cells_at(cuts, page));
             }
         }
-        if (pw != model_width) || (ph != model_height) {
-            fg_layout_model(raw, model, boxes, kids, facts, track_intr, gridcols, tracks, tables, width, root, pw, ph, dir, main_model);
-            model_width = pw;
-            model_height = ph;
-        }
-        fl_copy(facts, main_facts);
-        fl_copy(tokens, current_tokens);
-        if tracks > 0 {
-            fl_size_continuation(boxes, kids, main_model, tokens, consumed, previous, regrouped, main_facts, current_tokens);
-        }
-        if (pw != accepted_width) || (ph != accepted_height) {
-            fl_progress_carry(boxes, main_model, progress_extents, current_tokens);
+        if done == 0 {
+            if (pw != model_width) || (ph != model_height) {
+                fg_layout_model(raw, model, boxes, kids, facts, track_intr, gridcols, tracks, tables, width, root, pw, ph, dir, main_model);
+                model_width = pw;
+                model_height = ph;
+                capped = rd_margins_safe_count(main_model, bx_count(boxes));
+            }
+            if (tracks > 0) || ((pw != accepted_width) || (ph != accepted_height)) {
+                transformed = 1;
+                fl_copy(tokens, current_tokens);
+                if tracks > 0 {
+                    fl_copy(facts, main_facts);
+                    fl_size_continuation(boxes, kids, main_model, tokens, consumed, previous, regrouped, main_facts, current_tokens);
+                }
+                if (pw != accepted_width) || (ph != accepted_height) {
+                    fl_progress_carry(boxes, main_model, progress_extents, current_tokens);
+                }
+            }
         }
         crate::port::cells_push(sizes, pw);
         crate::port::cells_push(sizes, ph);
         fg_frame(pcache, name, page, prog, pframes);
-        if shared == 1 {
-            fp_costs(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, page_cpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, lu_max(1, limit - overhead), crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+        let mut want: i32 = 0;
+        if done == 0 {
+            if n > 0 {
+                let trial: i32 = fl_layout(trial_frags, trial_links, boxes, kids, main_facts, main_model, brk, lines, intr, heights, current_tokens, root, pw, mainroom, mode, dir, capped);
+                fl_trial_place(trial_frags, trial_links, trial, page, sizes, width, room, lines, heights, main_model, brk, placed, windows, line_next);
+                fl_page_calls(records, from, note_heads, note_next, placed, windows, lines, heights, main_model, found, call_ends);
+                fl_units(trial_frags, placed, windows, lines, heights, main_model, called, found, call_ends, pending, page, units);
+                let steps: i32 = fn_units(units);
+                want = fn_calls_through(units, steps);
+            }
         } else {
-            fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, lu_max(1, limit - overhead), mode, dir, costs, complete);
+            want = pending;
+        }
+        if want > 0 {
+            let note_room: i32 = lu_max(1, limit - overhead);
+            if shared == 1 {
+                fp_costs(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, page_cpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, note_room, crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+            } else {
+                fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, want, aw, note_room, mode, dir, costs, complete, cache, bodies, children);
+            }
         }
         if done == 0 {
-            let fm: i32 = crate::port::cells_len(frags);
-            let lm: i32 = crate::port::cells_len(links);
-            let trial: i32 = fl_layout(frags, links, boxes, kids, main_facts, main_model, brk, lines, intr, heights, current_tokens, root, pw, mainroom, mode, dir);
-            fl_copy(pagefrags, trialpages);
-            crate::port::cells_push(trialpages, trial);
-            rd_placements(frags, links, trialpages, sizes, width, room, placed);
-            rd_line_windows(frags, placed, lines, heights, main_model, brk, &mut crate::port::Cells::new(), windows);
-            fl_units(frags, placed, windows, lines, heights, main_model, records, called, from, page, units);
-            let k: i32 = fn_take(units, costs, from, overhead, ph, limit);
-            let want: i32 = fn_calls_through(units, k);
-            count = fn_place(costs, from, want, overhead, limit);
-            mainroom = fl_policy_room(records, called, from, count, placed, windows, lines, heights, main_model, brk, page, mainroom);
-            crate::port::cells_drop(frags, fm);
-            crate::port::cells_drop(links, lm);
-        } else {
-            i = from;
-            while i < n {
-                if crate::port::cells_at(called, i) >= 0 {
-                    count += 1;
+            if n > 0 {
+                let k: i32 = fn_take(units, costs, from, overhead, ph, limit);
+                let need: i32 = fn_calls_through(units, k);
+                count = fn_place(costs, from, need, overhead, limit);
+                if policy > 0 {
+                    mainroom = fl_policy_trial(records, called, from, count, note_heads, note_next, placed, windows, lines, heights, main_model, brk, page, mainroom);
                 }
-                i += 1;
+                bl_tok_undo(line_next, line_count);
             }
-            count = fn_place(costs, from, count, overhead, ph);
+        } else {
+            count = fn_place(costs, from, want, overhead, ph);
         }
         count = fl_through_partial(complete, from, count);
         area = fn_area_height(overhead, fn_placed_height(costs, from, count), count);
@@ -628,47 +776,51 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 if mainroom == 0 {
                     retry = 0;
                 } else {
-                    let fm: i32 = crate::port::cells_len(frags);
-                    let lm: i32 = crate::port::cells_len(links);
-                    let frag: i32 = fl_layout(frags, links, boxes, kids, main_facts, main_model, brk, lines, intr, heights, current_tokens, root, pw, lu_max(1, lu_min(mainroom, page_room - area)), mode, dir);
+                    let frag: i32 = fl_layout(trial_frags, trial_links, boxes, kids, main_facts, main_model, brk, lines, intr, heights, current_tokens, root, pw, lu_max(1, lu_min(mainroom, page_room - area)), mode, dir, capped);
                     let mut keep: i32 = count;
-                    fl_copy(pagefrags, trialpages);
-                    crate::port::cells_push(trialpages, frag);
-                    rd_placements(frags, links, trialpages, sizes, width, room, placed);
-                    rd_line_windows(frags, placed, lines, heights, main_model, brk, &mut crate::port::Cells::new(), windows);
+                    let mut retreat: i32 = mainroom;
+                    fl_trial_place(trial_frags, trial_links, frag, page, sizes, width, room, lines, heights, main_model, brk, placed, windows, line_next);
+                    fl_page_calls(records, from, note_heads, note_next, placed, windows, lines, heights, main_model, found, call_ends);
                     i = 0;
                     while i < count {
                         let note: i32 = from + i;
-                        if crate::port::cells_at(called, note) < 0 {
-                            if fl_call_end(records, note, placed, windows, lines, heights, main_model, page) < 0 {
-                                if keep > i {
-                                    keep = i;
-                                }
+                        if (crate::port::cells_at(called, note) < 0) && (crate::port::cells_at(call_ends, note) < 0) {
+                            if keep > i {
+                                keep = i;
                             }
                         }
                         i += 1;
                     }
-                    let retreat: i32 = fl_policy_room(records, called, from, count, placed, windows, lines, heights, main_model, brk, page, mainroom);
+                    if policy > 0 {
+                        retreat = fl_policy_trial(records, called, from, count, note_heads, note_next, placed, windows, lines, heights, main_model, brk, page, mainroom);
+                    }
                     if retreat < mainroom {
-                        crate::port::cells_drop(frags, fm);
-                        crate::port::cells_drop(links, lm);
+                        bl_tok_undo(line_next, line_count);
                         mainroom = retreat;
                     } else if keep == count {
-                        rootfrag = frag;
                         retry = 0;
-                        done = fr_is_complete(frags, frag);
-                        i = from;
-                        while i < n {
-                            if fl_call_end(records, i, placed, windows, lines, heights, main_model, page) >= 0 {
-                                crate::port::cells_set(called, i, page);
+                        crate::port::cells_drop(line_next, line_count);
+                        done = fr_is_complete(trial_frags, frag);
+                        i = 0;
+                        while i < crate::port::cells_len(found) {
+                            let called_note: i32 = crate::port::cells_at(found, i);
+                            if crate::port::cells_at(called, called_note) < 0 {
+                                pending += 1;
                             }
+                            crate::port::cells_set(called, called_note, page);
                             i += 1;
                         }
                         if tracks > 0 {
-                            fl_accepted_items(boxes, main_model, parents, frags, placed, page, consumed);
+                            fl_accepted_items(boxes, main_model, parents, trial_frags, placed, page, consumed);
                         }
-                        let mark: i32 = fm / fr_stride();
+                        let mark: i32 = fr_count(frags);
+                        let trial_count: i32 = fr_count(trial_frags);
+                        let trial_links_n: i32 = fl_count(trial_links);
+                        rootfrag = fr_append(frags, links, trial_frags, trial_links, 0, trial_count, 0, trial_links_n, frag);
                         rd_tokens(frags, tokens, prevmark, mark, bx_count(boxes));
+                        if transformed == 0 {
+                            rd_tokens(frags, current_tokens, prevmark, mark, bx_count(boxes));
+                        }
                         if done == 0 {
                             fl_progress_save(frags, boxes, main_model, mark, progress_extents);
                         }
@@ -676,23 +828,28 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                         accepted_height = ph;
                         prevmark = mark;
                     } else {
-                        crate::port::cells_drop(frags, fm);
-                        crate::port::cells_drop(links, lm);
+                        bl_tok_undo(line_next, line_count);
                         count = keep;
                         area = fn_area_height(overhead, fn_placed_height(costs, from, count), count);
                     }
                 }
             }
         }
+        if transformed == 1 {
+            fl_copy(tokens, current_tokens);
+        }
         if (mainroom == 0) || ((rootfrag >= 0) && (fr_at(frags, rootfrag, ff_block_size()) == 0)) {
+            let prefix: i32 = fl_called_prefix(called, from);
+            let full_room: i32 = lu_max(1, ph - overhead);
             limit = ph;
-            if shared == 1 {
-                fp_costs(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, page_cpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, lu_max(1, limit - overhead), crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
-            } else {
-                fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, lu_max(1, limit - overhead), mode, dir, costs, complete);
+            if prefix > 0 {
+                if shared == 1 {
+                    fp_costs(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, page_cpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, full_room, crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+                } else {
+                    fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, prefix, aw, full_room, mode, dir, costs, complete, cache, bodies, children);
+                }
             }
-            let pending: i32 = fl_called_prefix(called, from);
-            count = fn_place(costs, from, pending, overhead, ph);
+            count = fn_place(costs, from, prefix, overhead, ph);
             count = fl_through_partial(complete, from, count);
             area = fn_area_height(overhead, fn_placed_height(costs, from, count), count);
         }
@@ -743,7 +900,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             while (remaining > 0) && (partial == 0) {
                 let b: i32 = fn_record_at(records, from, 3);
                 let mark: i32 = fr_count(frags);
-                let f: i32 = fl_layout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, ntokens, b, aw, lu_max(1, limit - overhead), mode, dir);
+                let f: i32 = fl_append_body(frags, links, cache, bodies, children, from);
                 fl_out(noteout, page, b, f, crate::port::cells_at(ainfo, 1) + bl_inline_offset(model, b, aw, dir), y + bm_at(model, b, bm_margin_block_start()));
                 y += crate::port::cells_at(costs, from);
                 rd_tokens(frags, ntokens, nprev, mark, bx_count(boxes));
@@ -751,10 +908,18 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 if fr_is_complete(frags, f) == 1 {
                     from += 1;
                 } else {
+                    fl_cache_advance(cache, from);
                     partial = 1;
                 }
                 remaining -= 1;
             }
+        }
+        i = before;
+        while i < from {
+            if crate::port::cells_at(called, i) >= 0 {
+                pending -= 1;
+            }
+            i += 1;
         }
         if crate::port::cells_len(pagefrags) > crate::port::limit_of(lk_pages()) {
             crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
@@ -777,24 +942,31 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     rd_token_pages(frags, links, pagefrags, pages);
     rd_out_pages(frags, links, noteout, pages);
     let state_count: i32 = fr_box_state(frags, pages, bx_count(boxes), state);
-    let footseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut sb: i32 = 0;
+    let anchor_pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nn: i32 = node_count(nodes);
+    let mut anchor_box: i32 = 0;
     let mut at: i32 = 0;
-    while sb < bx_count(boxes) {
-        crate::port::cells_push(footseen, 0);
-        sb += 1;
-    }
-    while at < crate::port::cells_len(fanchors) {
-        let el: i32 = crate::port::cells_at(fanchors, at);
-        let mut b: i32 = 0;
-        while b < bx_count(boxes) {
-            if (bx_at(boxes, b, bf_el()) == el) && (crate::port::cells_at(footseen, b) == 0) {
-                crate::port::cells_set(state, b, crate::port::cells_at(fanchors, at + 1));
-                crate::port::cells_set(footseen, b, 1);
+    if crate::port::cells_len(fanchors) > 0 {
+        crate::port::cells_fill(anchor_pages, nn, -1);
+        while at < crate::port::cells_len(fanchors) {
+            let el: i32 = crate::port::cells_at(fanchors, at);
+            if (el >= 0) && (el < nn) {
+                if crate::port::cells_at(anchor_pages, el) < 0 {
+                    crate::port::cells_set(anchor_pages, el, crate::port::cells_at(fanchors, at + 1));
+                }
             }
-            b += 1;
+            at += 4;
         }
-        at += 4;
+        while anchor_box < bx_count(boxes) {
+            let el: i32 = bx_at(boxes, anchor_box, bf_el());
+            if (el >= 0) && (el < nn) {
+                let page: i32 = crate::port::cells_at(anchor_pages, el);
+                if page >= 0 {
+                    crate::port::cells_set(state, anchor_box, page);
+                }
+            }
+            anchor_box += 1;
+        }
     }
     return state_count;
 }

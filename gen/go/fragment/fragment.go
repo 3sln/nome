@@ -371,6 +371,35 @@ func FrChildBlock(frags *port.Cells, links *port.Cells, row int32, k int32) int3
 	return FlAt(links, FrAt(frags, row, FfFirst())+k, FlBlockOffset())
 }
 
+func FrAppend(frags *port.Cells, links *port.Cells, src *port.Cells, srclinks *port.Cells, from int32, to int32, linkFrom int32, linkTo int32, root int32) int32 {
+	// An isolated layout's fragment rows and links, rebased onto the
+	// accepted flow. The source owns all the links in the slice.
+	var fbase int32 = FrCount(frags)
+	var lbase int32 = FlCount(links)
+	var fragDelta int32 = fbase - from
+	var linkDelta int32 = lbase - linkFrom
+	var fsize int32 = to - from
+	var lsize int32 = linkTo - linkFrom
+	var f int32 = fbase
+	var l int32 = lbase
+	port.CellsAppend(frags, src, from*FrStride(), fsize*FrStride())
+	port.CellsAppend(links, srclinks, linkFrom*FlStride(), lsize*FlStride())
+	for f < (fbase + fsize) {
+		var at int32 = (f * FrStride()) + FfFirst()
+		var v int32 = port.CellsAt(frags, at)
+		if v >= linkFrom {
+			port.CellsSet(frags, at, v+linkDelta)
+		}
+		f += 1
+	}
+	for l < (lbase + lsize) {
+		var at int32 = l * FlStride()
+		port.CellsSet(links, at, port.CellsAt(links, at)+fragDelta)
+		l += 1
+	}
+	return root + fragDelta
+}
+
 func FrIsComplete(frags *port.Cells, row int32) int32 {
 	// Did the box finish in this fragment? The one question paint
 	// never asks and fragmentation asks of everything.

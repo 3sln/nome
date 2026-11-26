@@ -27,7 +27,7 @@
 ;; (fragment, inline offset, block offset) and a fragment names a span.
 (ns nome.fragment
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set cells-append]]
             [nome.lu :refer [lu-none lu-clamp]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -373,6 +373,27 @@
                  (fl-block-offset))))
 
 ;; ------------------------------------------------------------- the questions
+
+(defn ^:pub ^I32 fr-append [^:mut ^Cells frags ^:mut ^Cells links
+                            ^Cells src ^Cells srclinks ^I32 from ^I32 to
+                            ^I32 link-from ^I32 link-to ^I32 root]
+  (comment "An isolated layout's fragment rows and links, rebased onto the")
+  (comment "accepted flow. The source owns all the links in the slice.")
+  (let [^I32 fbase (fr-count frags) ^I32 lbase (fl-count links)
+        ^I32 frag-delta (- fbase from) ^I32 link-delta (- lbase link-from)
+        ^I32 fsize (- to from) ^I32 lsize (- link-to link-from)
+        ^:mut ^I32 f fbase ^:mut ^I32 l lbase]
+    (cells-append frags src (* from (fr-stride)) (* fsize (fr-stride)))
+    (cells-append links srclinks (* link-from (fl-stride)) (* lsize (fl-stride)))
+    (while (< f (+ fbase fsize))
+      (do (let [^I32 at (+ (* f (fr-stride)) (ff-first)) ^I32 v (cells-at frags at)]
+            (if (>= v link-from) (cells-set frags at (+ v link-delta))))
+          (set f (+ f 1))))
+    (while (< l (+ lbase lsize))
+      (do (let [^I32 at (* l (fl-stride))]
+            (cells-set links at (+ (cells-at links at) frag-delta)))
+          (set l (+ l 1))))
+    (return (+ root frag-delta))))
 
 (defn ^:pub ^I32 fr-is-complete [^Cells frags ^I32 row]
   (comment "Did the box finish in this fragment? The one question paint")

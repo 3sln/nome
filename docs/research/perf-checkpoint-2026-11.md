@@ -1105,3 +1105,74 @@ The stock `smalldocs.sh 12` smoke run retained 13 pages and 263,429 bytes in
 each one-process arm. Its single-sample process CPU was 0.150 → 0.150 s in
 Go, and its Rust thread CPU was 0.1149 → 0.0859 s. The paired mixed batch
 above provides the repeated small-document measurement.
+
+## 13. Incremental footnote flow (BA2)
+
+The main-page trial collects calls from its own placements and tracks
+pending calls as the body queue advances. Independently laid out notes
+retain their fragments and block cost for each width and area limit during
+the round. Accepting a partial body advances its token and expires the
+old layouts. The selected fragment rows are appended to the page with
+rebased links. Inline or compact notes that share a line still compose
+the candidate prefix together, with its page geometry and cursor.
+
+Main-page trials use local fragment and result arenas and carry line
+continuations across accepted pages. They reuse Nome's ordinary capped
+measurement when the computed margins make it safe. The named-frame
+adjustment visits each placement in its own page group.
+
+The allocation check compares 16 and 64 pages with one call on each page.
+The Kin law counts actual body layouts for a candidate prefix and checks
+width, room, reuse across alternating frames and invalidation after a
+continuation. The budget is independent of wall time.
+
+The exact-build allocation probe measured 5,908,864 → 76,020,464 bytes
+on D1340 (12.87× as page count quadrupled) and 4,410,936 → 16,529,432
+bytes on BA2 (3.75×). The engine guard rejects growth above 6×.
+
+Each comparison uses three alternating pairs after a warm-up, with
+D1340 as the parent. These measurements isolate BA2 before the rebase
+onto D1341's hermetic reftest change. CPU cells show the minimum and
+median in seconds.
+
+| Workload | Pages | Go instructions (G) | Go CPU min/median (s) | Rust instructions (G) | Rust CPU min/median (s) |
+|---|---:|---:|---:|---:|---:|
+| mixed | 208 | 23.950 → 23.900 | 2.109/2.271 → 2.130/2.237 | 13.964 → 13.943 | 1.322/1.503 → 1.382/1.494 |
+| book12 | 96 | 10.029 → 10.032 | 0.833/0.947 → 0.818/0.933 | 5.705 → 5.713 | 0.478/0.487 → 0.473/0.479 |
+| book48 | 384 | 40.952 → 40.911 | 3.330/3.530 → 3.278/3.526 | 23.662 → 23.734 | 1.934/2.158 → 2.093/2.138 |
+| book192 | 1536 | 174.681 → 173.818 | 13.927/14.106 → 13.983/14.172 | 102.151 → 102.706 | 7.572/7.604 → 7.901/8.306 |
+| realistic12 | 101 | 124.036 → 17.106 | 11.440/11.719 → 1.253/1.264 | 70.696 → 9.695 | 3.810/3.949 → 0.701/0.705 |
+
+Mixed and stock-book instruction medians stayed within 0.6%. The
+Rust CPU median for stock book192 rose 9.2%, within the CPU change
+measured between the identical BA3 arms under shared load.
+
+The scaling report used the BA2 build in both checkpoint arms. The
+native pages went from 101 at twelve chapters to 394 at forty-eight
+chapters. The candidate arm measured the following per-page costs.
+
+| Host | Retired instructions per page (M) | 48/12 | CPU per page (ms) | 48/12 |
+|---|---:|---:|---:|---:|
+| Go | 169.38 → 184.27 | 1.088× | 13.04 → 13.95 | 1.070× |
+| Rust | 96.28 → 106.65 | 1.108× | 7.58 → 8.31 | 1.097× |
+
+Rust's full-render instruction ratio crossed the 1.10 reporting flag.
+The Go projection completed in five rounds at both sizes. Additional
+3-, 6-, 12-, and 24-chapter samples used 4, 6, 5, and 9 rounds. Their
+whole-render costs were 199, 241, 170, and 278 million instructions per
+page in Go and 117, 141, 97, and 164 million in Rust.
+
+The stock `smalldocs.sh 12` run retained 13 pages and 263,429 bytes per
+one-process arm. Its single-sample CPU was Go 0.170 → 0.130 s and
+Rust 0.0929 → 0.0808 s. The mixed batch above is the repeated
+small-document measurement.
+
+All 1,314 inventory PDFs matched D1340 byte for byte, and Go, Rust, Java,
+and C# produced the same bytes on each input. All eight renders of the
+realistic twelve-chapter book matched (1,139,203 bytes, SHA-256
+`c08f613a10ea6c8178933bca4dae5cb67757670eea7f1115dd814edbfb6d2ea5`).
+The four BA2 renders of the forty-eight-chapter book also agreed (4,243,141
+bytes, SHA-256 `9e1bd4f27f5afa413bf6d783891693a0e4c7655314e6658723ca89ea4f589e29`).
+The direct Go driver produced those same bytes on D1340. Across one
+direct run per build at this size, Go used 3,899.913 → 73.412 billion
+retired instructions and 487.93 → 5.82 CPU seconds.

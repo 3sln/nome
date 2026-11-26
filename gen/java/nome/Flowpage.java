@@ -144,9 +144,9 @@ public final class Flowpage {
             if (k < 0) {
                 k = 0;
             }
-            while (k < Boxtree.bxAt(boxes, at, Boxtree.bfCount())) {
+            while ((child < 0) && (k < Boxtree.bxAt(boxes, at, Boxtree.bfCount()))) {
                 int candidate = Boxtree.bxKid(boxes, kids, at, k);
-                if ((child < 0) && (Namedpage.npApplies(pages, candidate) == 1)) {
+                if (Namedpage.npApplies(pages, candidate) == 1) {
                     child = candidate;
                 }
                 k += 1;
@@ -403,9 +403,22 @@ public final class Flowpage {
         nome.Port.Cells widths = nome.Port.newCells();
         int prevWidth = -1;
         int prevHeight = -1;
+        nome.Port.Cells heads = nome.Port.newCells();
+        nome.Port.Cells next = nome.Port.newCells();
+        int count = Round.rdFpCount(placed);
         int page = 0;
-        int p = 0;
+        int p = count - 1;
         int pages = nome.Port.cellsLen(frames) / Footpayload.fpdFrameStride();
+        nome.Port.cellsFill(heads, pages, -1);
+        nome.Port.cellsFill(next, count, -1);
+        while (p >= 0) {
+            int at = Round.rdFpAt(placed, p, Round.rdFpPage());
+            if ((at >= 0) && (at < pages)) {
+                nome.Port.cellsSet(next, p, nome.Port.cellsAt(heads, at));
+                nome.Port.cellsSet(heads, at, p);
+            }
+            p -= 1;
+        }
         while (page < pages) {
             int at = (page * Footpayload.fpdFrameStride()) + 1;
             int width = nome.Port.cellsAt(frames, at + Pagectx.pcxGeoAreaWidth());
@@ -416,11 +429,11 @@ public final class Flowpage {
                 prevWidth = width;
                 prevHeight = height;
             }
-            p = 0;
-            while (p < Round.rdFpCount(placed)) {
+            p = nome.Port.cellsAt(heads, page);
+            while (p >= 0) {
                 int b = Round.rdFpAt(placed, p, Round.rdFpBox());
                 int rules = Round.rdLwAt(windows, p, Round.rdLwRules());
-                if ((Round.rdFpAt(placed, p, Round.rdFpPage()) == page) && (Blocklayout.blLineCount(lines, b) > 0)) {
+                if (Blocklayout.blLineCount(lines, b) > 0) {
                     if ((rules == 0) || (rules == -1)) {
                         int row = p * Round.rdLwStride();
                         int dx = Blocklayout.bmAt(actual, b, Blocklayout.bmEdgesInlineStart()) - Blocklayout.bmAt(base, b, Blocklayout.bmEdgesInlineStart());
@@ -434,7 +447,7 @@ public final class Flowpage {
                         nome.Port.cellsSet(windows, row + Round.rdLwShift(), shift);
                     }
                 }
-                p += 1;
+                p = nome.Port.cellsAt(next, p);
             }
             page += 1;
         }

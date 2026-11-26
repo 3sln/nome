@@ -1497,23 +1497,17 @@ func RdLwHolds(windows *port.Cells, p int32, at int32, size int32) int32 {
 	return 1
 }
 
-func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells) int32 {
+func rdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells, trial int32) int32 {
 	linesV := lines.V
 	// Every placement's window, in `rd-lw-*`'s first five cells, the
 	// rule cells nought for `rd-column-rules`; `next` is
 	// scratch, the line each paragraph resumes at. Answers how many
 	// placements have one.
 	port.CellsDrop(windows, 0)
-	port.CellsDrop(next, 0)
 	var n int32 = RdFpCount(placed)
 	var nb int32 = int32(len(linesV)) / blocklayout.BlLinesStride()
-	var b int32 = 0
 	var p int32 = 0
 	var got int32 = 0
-	for b < nb {
-		port.CellsPush(next, 0)
-		b += 1
-	}
 	for p < n {
 		var box int32 = RdFpAt(placed, p, RdFpBox())
 		var f int32 = RdFpAt(placed, p, RdFpFrag())
@@ -1536,7 +1530,11 @@ func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, hei
 				if out >= 0 {
 					end = out
 				}
-				port.CellsSet(next, box, end)
+				if trial == 1 {
+					blocklayout.BlTokSet(next, box, end)
+				} else {
+					port.CellsSet(next, box, end)
+				}
 				if from > 0 {
 					low = lu.LuAdd(edge, blocklayout.BlLinesSpan(heights, first, 0, from))
 					shift = blocklayout.BlEdgeStart(model, brk, box, 1) - low
@@ -1592,6 +1590,19 @@ func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, hei
 		p += 1
 	}
 	return got
+}
+
+func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells) int32 {
+	linesV := lines.V
+	port.CellsDrop(next, 0)
+	port.CellsFill(next, int32(len(linesV))/blocklayout.BlLinesStride(), 0)
+	return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0)
+}
+
+func RdLineWindowsTrial(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells) int32 {
+	// Carry paragraph continuations across accepted pages. The caller
+	// drops the undo log on acceptance or rolls it back on rejection.
+	return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 1)
 }
 
 func RdLwRepeated(windows *port.Cells, p int32) int32 {
@@ -4758,6 +4769,16 @@ func RdPlaceLinks(placed *port.Cells, windows *port.Cells, links *port.Cells, ou
 	return got
 }
 
+func RdPlacePage(frags *port.Cells, links *port.Cells, sizes *port.Cells, pf int32, page int32, avail int32, room int32, placed *port.Cells) int32 {
+	if pf >= 0 {
+		var pmode int32 = fragment.FrAt(frags, pf, fragment.FfMode())
+		var ai int32 = RdPageAvail(sizes, page, avail)
+		var ab int32 = RdPageRoom(sizes, page, room)
+		rdPlaceDescend(frags, links, pf, page, 0, 0, geom.GmWidth(ai, ab, pmode), geom.GmHeight(ai, ab, pmode), placed)
+	}
+	return RdFpCount(placed)
+}
+
 func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, sizes *port.Cells, avail int32, room int32, placed *port.Cells) int32 {
 	pagefragsV := pagefrags.V
 	// Every fragment's placement on its page, in `rd-fp-*`'s five-cell
@@ -4782,13 +4803,7 @@ func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, s
 	// a break that reached the root was never propagated there before
 	// D1068, so no host had read a placement list with one in front.
 	for p < n {
-		var pf int32 = pagefragsV[p]
-		if pf >= 0 {
-			var pmode int32 = fragment.FrAt(frags, pf, fragment.FfMode())
-			var ai int32 = RdPageAvail(sizes, p, avail)
-			var ab int32 = RdPageRoom(sizes, p, room)
-			rdPlaceDescend(frags, links, pf, p, 0, 0, geom.GmWidth(ai, ab, pmode), geom.GmHeight(ai, ab, pmode), placed)
-		}
+		RdPlacePage(frags, links, sizes, pagefragsV[p], p, avail, room, placed)
 		p += 1
 	}
 	return RdFpCount(placed)

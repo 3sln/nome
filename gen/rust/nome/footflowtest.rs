@@ -270,3 +270,40 @@ fn test_footnote_paint_membership_follows_box_ancestry_not_dom_ownership() {
     crate::port::assert_eq(crate::port::cells_at(mask, 2), 1, "a body descendant follows its source root");
     crate::port::assert_eq(crate::port::cells_at(mask, 3), 0, "the detached call stays in main flow despite its originating note");
 }
+#[test]
+fn test_footnote_layout_work_count_depends_on_the_candidate_prefix() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let costs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let complete: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cache: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bodies: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let children: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < 32 {
+        test_box(boxes, i);
+        af_push(facts, 2, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
+        bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 40, 60);
+        fn_record(records, i, i, i, 0, 0);
+        i += 1;
+    }
+    crate::port::cells_fill(costs, 32, -1);
+    crate::port::cells_fill(complete, 32, 0);
+    fl_cache_init(cache, 32);
+    crate::port::assert_eq(fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 0, 2, 100, 80, 0, 0, costs, complete, cache, bodies, children), 2, "only the two candidate bodies lay out");
+    crate::port::assert_eq(crate::port::cells_at(costs, 2), -1, "uncalled notes retain their prior costs");
+    crate::port::assert_eq(fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 100, 80, 0, 0, costs, complete, cache, bodies, children), 1, "the deferred body at the same size reuses layout");
+    crate::port::assert_eq(fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 100, 120, 0, 0, costs, complete, cache, bodies, children), 2, "changing the footnote cap invalidates both costs");
+    crate::port::assert_eq(fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 80, 120, 0, 0, costs, complete, cache, bodies, children), 2, "changing the frame width invalidates both costs");
+    crate::port::assert_eq(fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 100, 80, 0, 0, costs, complete, cache, bodies, children), 0, "an alternating frame can return to an earlier layout");
+    fl_cache_advance(cache, 1);
+    crate::port::assert_eq(fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 80, 120, 0, 0, costs, complete, cache, bodies, children), 1, "only the continued body's changed token needs layout");
+}

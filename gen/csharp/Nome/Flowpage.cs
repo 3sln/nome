@@ -144,9 +144,9 @@ public static class Flowpage {
             if (k < 0) {
                 k = 0;
             }
-            while (k < Boxtree.BxAt(boxes, at, Boxtree.BfCount())) {
+            while ((child < 0) && (k < Boxtree.BxAt(boxes, at, Boxtree.BfCount()))) {
                 int candidate = Boxtree.BxKid(boxes, kids, at, k);
-                if ((child < 0) && (Namedpage.NpApplies(pages, candidate) == 1)) {
+                if (Namedpage.NpApplies(pages, candidate) == 1) {
                     child = candidate;
                 }
                 k += 1;
@@ -403,9 +403,22 @@ public static class Flowpage {
         nome.Port.Cells widths = nome.Port.NewCells();
         int prevWidth = -1;
         int prevHeight = -1;
+        nome.Port.Cells heads = nome.Port.NewCells();
+        nome.Port.Cells next = nome.Port.NewCells();
+        int count = Round.RdFpCount(placed);
         int page = 0;
-        int p = 0;
+        int p = count - 1;
         int pages = nome.Port.CellsLen(frames) / Footpayload.FpdFrameStride();
+        nome.Port.CellsFill(heads, pages, -1);
+        nome.Port.CellsFill(next, count, -1);
+        while (p >= 0) {
+            int at = Round.RdFpAt(placed, p, Round.RdFpPage());
+            if ((at >= 0) && (at < pages)) {
+                nome.Port.CellsSet(next, p, nome.Port.CellsAt(heads, at));
+                nome.Port.CellsSet(heads, at, p);
+            }
+            p -= 1;
+        }
         while (page < pages) {
             int at = (page * Footpayload.FpdFrameStride()) + 1;
             int width = nome.Port.CellsAt(frames, at + Pagectx.PcxGeoAreaWidth());
@@ -416,11 +429,11 @@ public static class Flowpage {
                 prevWidth = width;
                 prevHeight = height;
             }
-            p = 0;
-            while (p < Round.RdFpCount(placed)) {
+            p = nome.Port.CellsAt(heads, page);
+            while (p >= 0) {
                 int b = Round.RdFpAt(placed, p, Round.RdFpBox());
                 int rules = Round.RdLwAt(windows, p, Round.RdLwRules());
-                if ((Round.RdFpAt(placed, p, Round.RdFpPage()) == page) && (Blocklayout.BlLineCount(lines, b) > 0)) {
+                if (Blocklayout.BlLineCount(lines, b) > 0) {
                     if ((rules == 0) || (rules == -1)) {
                         int row = p * Round.RdLwStride();
                         int dx = Blocklayout.BmAt(actual, b, Blocklayout.BmEdgesInlineStart()) - Blocklayout.BmAt(@base, b, Blocklayout.BmEdgesInlineStart());
@@ -434,7 +447,7 @@ public static class Flowpage {
                         nome.Port.CellsSet(windows, row + Round.RdLwShift(), shift);
                     }
                 }
-                p += 1;
+                p = nome.Port.CellsAt(next, p);
             }
             page += 1;
         }

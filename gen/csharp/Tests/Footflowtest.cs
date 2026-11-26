@@ -264,4 +264,41 @@ public static class Footflowtest {
         nome.Port.AssertEq(nome.Port.CellsAt(mask, 2), 1, "a body descendant follows its source root");
         nome.Port.AssertEq(nome.Port.CellsAt(mask, 3), 0, "the detached call stays in main flow despite its originating note");
     }
+    [Xunit.Fact]
+    public static void TestFootnoteLayoutWorkCountDependsOnTheCandidatePrefix() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells records = nome.Port.NewCells();
+        nome.Port.Cells costs = nome.Port.NewCells();
+        nome.Port.Cells complete = nome.Port.NewCells();
+        nome.Port.Cells cache = nome.Port.NewCells();
+        nome.Port.Cells bodies = nome.Port.NewCells();
+        nome.Port.Cells children = nome.Port.NewCells();
+        int i = 0;
+        while (i < 32) {
+            TestBox(boxes, i);
+            Adjoin.AfPush(facts, 2, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
+            Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 40, 60);
+            Footnote.FnRecord(records, i, i, i, 0, 0);
+            i += 1;
+        }
+        nome.Port.CellsFill(costs, 32, -1);
+        nome.Port.CellsFill(complete, 32, 0);
+        Footflow.FlCacheInit(cache, 32);
+        nome.Port.AssertEq(Footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 0, 2, 100, 80, 0, 0, costs, complete, cache, bodies, children), 2, "only the two candidate bodies lay out");
+        nome.Port.AssertEq(nome.Port.CellsAt(costs, 2), -1, "uncalled notes retain their prior costs");
+        nome.Port.AssertEq(Footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 100, 80, 0, 0, costs, complete, cache, bodies, children), 1, "the deferred body at the same size reuses layout");
+        nome.Port.AssertEq(Footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 100, 120, 0, 0, costs, complete, cache, bodies, children), 2, "changing the footnote cap invalidates both costs");
+        nome.Port.AssertEq(Footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 80, 120, 0, 0, costs, complete, cache, bodies, children), 2, "changing the frame width invalidates both costs");
+        nome.Port.AssertEq(Footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 100, 80, 0, 0, costs, complete, cache, bodies, children), 0, "an alternating frame can return to an earlier layout");
+        Footflow.FlCacheAdvance(cache, 1);
+        nome.Port.AssertEq(Footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 80, 120, 0, 0, costs, complete, cache, bodies, children), 1, "only the continued body's changed token needs layout");
+    }
 }

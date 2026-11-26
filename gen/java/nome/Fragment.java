@@ -313,6 +313,34 @@ public final class Fragment {
     public static int frChildBlock(nome.Port.Cells frags, nome.Port.Cells links, int row, int k) {
         return flAt(links, frAt(frags, row, ffFirst()) + k, flBlockOffset());
     }
+    public static int frAppend(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells src, nome.Port.Cells srclinks, int from, int to, int linkFrom, int linkTo, int root) {
+        // An isolated layout's fragment rows and links, rebased onto the
+        // accepted flow. The source owns all the links in the slice.
+        int fbase = frCount(frags);
+        int lbase = flCount(links);
+        int fragDelta = fbase - from;
+        int linkDelta = lbase - linkFrom;
+        int fsize = to - from;
+        int lsize = linkTo - linkFrom;
+        int f = fbase;
+        int l = lbase;
+        nome.Port.cellsAppend(frags, src, from * frStride(), fsize * frStride());
+        nome.Port.cellsAppend(links, srclinks, linkFrom * flStride(), lsize * flStride());
+        while (f < (fbase + fsize)) {
+            int at = (f * frStride()) + ffFirst();
+            int v = nome.Port.cellsAt(frags, at);
+            if (v >= linkFrom) {
+                nome.Port.cellsSet(frags, at, v + linkDelta);
+            }
+            f += 1;
+        }
+        while (l < (lbase + lsize)) {
+            int at = l * flStride();
+            nome.Port.cellsSet(links, at, nome.Port.cellsAt(links, at) + fragDelta);
+            l += 1;
+        }
+        return root + fragDelta;
+    }
     public static int frIsComplete(nome.Port.Cells frags, int row) {
         // Did the box finish in this fragment? The one question paint
         // never asks and fragmentation asks of everything.

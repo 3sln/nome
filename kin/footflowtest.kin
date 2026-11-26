@@ -1,7 +1,7 @@
 (ns nome.footflowtest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-push cells-set cells-at cells-len]]
+            [nome.port :refer [cells-push cells-set cells-at cells-len cells-fill]]
             [nome.dom :refer [new-node node-put nk-element nk-text nf-parent]]
             [nome.boxtree :refer [box-stride bf-el bf-outer bf-inner bf-first
                                   bf-count bf-split pg-stride pg-size
@@ -10,7 +10,8 @@
             [nome.usedtext :refer [ut-slot-count ut-stride ut-at us-float]]
             [nome.adjoin :refer [af-push af-at af-flow af-bfc]]
             [nome.footnote :refer [fn-record fn-bind-line fn-record-count fn-record-at]]
-            [nome.footflow :refer [fl-init fl-widths fl-policy-room fl-call-end fl-through-partial fl-called-prefix fl-body-mask]]
+            [nome.footflow :refer [fl-init fl-widths fl-policy-room fl-call-end fl-through-partial fl-called-prefix fl-body-mask
+                                 fl-costs fl-cache-init fl-cache-advance]]
             [nome.blocklayout :refer [bm-push bm-at bm-inline-size bl-inline-offset]]
             [nome.sizing :refer [sz-auto]]
             [kin.lang :refer [defn return let set while if do + - * < ==]]))
@@ -202,3 +203,40 @@
     (assert-eq (cells-at mask 1) 1 "the source body belongs to the footnote area")
     (assert-eq (cells-at mask 2) 1 "a body descendant follows its source root")
     (assert-eq (cells-at mask 3) 0 "the detached call stays in main flow despite its originating note")))
+
+(deftest test-footnote-layout-work-count-depends-on-the-candidate-prefix
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells facts (new-cells)
+        ^Cells model (new-cells) ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells intr (new-cells) ^Cells heights (new-cells) ^Cells tokens (new-cells)
+        ^Cells records (new-cells) ^Cells costs (new-cells) ^Cells complete (new-cells)
+        ^Cells cache (new-cells) ^Cells bodies (new-cells) ^Cells children (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i 32)
+      (do (test-box boxes i)
+          (af-push facts 2 1 0 0 0 0 0 1 0 0 0 0)
+          (bm-push model 0 0 0 0 0 0 0 0 40 60)
+          (fn-record records i i i 0 0)
+          (set i (+ i 1))))
+    (cells-fill costs 32 -1)
+    (cells-fill complete 32 0)
+    (fl-cache-init cache 32)
+    (assert-eq (fl-costs boxes kids facts model brk lines intr heights tokens records
+                         0 2 100 80 0 0 costs complete cache bodies children)
+               2 "only the two candidate bodies lay out")
+    (assert-eq (cells-at costs 2) -1 "uncalled notes retain their prior costs")
+    (assert-eq (fl-costs boxes kids facts model brk lines intr heights tokens records
+                         1 2 100 80 0 0 costs complete cache bodies children)
+               1 "the deferred body at the same size reuses layout")
+    (assert-eq (fl-costs boxes kids facts model brk lines intr heights tokens records
+                         1 2 100 120 0 0 costs complete cache bodies children)
+               2 "changing the footnote cap invalidates both costs")
+    (assert-eq (fl-costs boxes kids facts model brk lines intr heights tokens records
+                         1 2 80 120 0 0 costs complete cache bodies children)
+               2 "changing the frame width invalidates both costs")
+    (assert-eq (fl-costs boxes kids facts model brk lines intr heights tokens records
+                         1 2 100 80 0 0 costs complete cache bodies children)
+               0 "an alternating frame can return to an earlier layout")
+    (fl-cache-advance cache 1)
+    (assert-eq (fl-costs boxes kids facts model brk lines intr heights tokens records
+                         1 2 80 120 0 0 costs complete cache bodies children)
+               1 "only the continued body's changed token needs layout")))

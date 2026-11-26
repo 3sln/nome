@@ -180,9 +180,9 @@ func FgPending(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byt
 		if k < 0 {
 			k = 0
 		}
-		for k < boxtree.BxAt(boxes, at, boxtree.BfCount()) {
+		for (child < 0) && (k < boxtree.BxAt(boxes, at, boxtree.BfCount())) {
 			var candidate int32 = boxtree.BxKid(boxes, kids, at, k)
-			if (child < 0) && (namedpage.NpApplies(pages, candidate) == 1) {
+			if namedpage.NpApplies(pages, candidate) == 1 {
 				child = candidate
 			}
 			k += 1
@@ -462,9 +462,22 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 	var widths *port.Cells = port.NewCells()
 	var prevWidth int32 = -1
 	var prevHeight int32 = -1
+	var heads *port.Cells = port.NewCells()
+	var next *port.Cells = port.NewCells()
+	var count int32 = round.RdFpCount(placed)
 	var page int32 = 0
-	var p int32 = 0
+	var p int32 = count - 1
 	var pages int32 = int32(len(framesV)) / footpayload.FpdFrameStride()
+	port.CellsFill(heads, pages, -1)
+	port.CellsFill(next, count, -1)
+	for p >= 0 {
+		var at int32 = round.RdFpAt(placed, p, round.RdFpPage())
+		if (at >= 0) && (at < pages) {
+			port.CellsSet(next, p, port.CellsAt(heads, at))
+			port.CellsSet(heads, at, p)
+		}
+		p -= 1
+	}
 	for page < pages {
 		var at int32 = (page * footpayload.FpdFrameStride()) + 1
 		var width int32 = framesV[at+pagectx.PcxGeoAreaWidth()]
@@ -475,11 +488,11 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 			prevWidth = width
 			prevHeight = height
 		}
-		p = 0
-		for p < round.RdFpCount(placed) {
+		p = port.CellsAt(heads, page)
+		for p >= 0 {
 			var b int32 = round.RdFpAt(placed, p, round.RdFpBox())
 			var rules int32 = round.RdLwAt(windows, p, round.RdLwRules())
-			if (round.RdFpAt(placed, p, round.RdFpPage()) == page) && (blocklayout.BlLineCount(lines, b) > 0) {
+			if blocklayout.BlLineCount(lines, b) > 0 {
 				if (rules == 0) || (rules == -1) {
 					var row int32 = p * round.RdLwStride()
 					var dx int32 = blocklayout.BmAt(actual, b, blocklayout.BmEdgesInlineStart()) - blocklayout.BmAt(base, b, blocklayout.BmEdgesInlineStart())
@@ -493,7 +506,7 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 					windowsV[row+round.RdLwShift()] = shift
 				}
 			}
-			p += 1
+			p = port.CellsAt(next, p)
 		}
 		page += 1
 	}

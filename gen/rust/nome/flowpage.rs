@@ -165,9 +165,9 @@ pub fn fg_pending(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, 
         if k < 0 {
             k = 0;
         }
-        while k < bx_at(boxes, at, bf_count()) {
+        while (child < 0) && (k < bx_at(boxes, at, bf_count())) {
             let candidate: i32 = bx_kid(boxes, kids, at, k);
-            if (child < 0) && (np_applies(pages, candidate) == 1) {
+            if np_applies(pages, candidate) == 1 {
                 child = candidate;
             }
             k += 1;
@@ -424,9 +424,22 @@ pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut prev_width: i32 = -1;
     let mut prev_height: i32 = -1;
+    let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let count: i32 = rd_fp_count(placed);
     let mut page: i32 = 0;
-    let mut p: i32 = 0;
+    let mut p: i32 = count - 1;
     let pages: i32 = crate::port::cells_len(frames) / fpd_frame_stride();
+    crate::port::cells_fill(heads, pages, -1);
+    crate::port::cells_fill(next, count, -1);
+    while p >= 0 {
+        let at: i32 = rd_fp_at(placed, p, rd_fp_page());
+        if (at >= 0) && (at < pages) {
+            crate::port::cells_set(next, p, crate::port::cells_at(heads, at));
+            crate::port::cells_set(heads, at, p);
+        }
+        p -= 1;
+    }
     while page < pages {
         let at: i32 = (page * fpd_frame_stride()) + 1;
         let width: i32 = crate::port::cells_at(frames, at + pcx_geo_area_width());
@@ -437,11 +450,11 @@ pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::
             prev_width = width;
             prev_height = height;
         }
-        p = 0;
-        while p < rd_fp_count(placed) {
+        p = crate::port::cells_at(heads, page);
+        while p >= 0 {
             let b: i32 = rd_fp_at(placed, p, rd_fp_box());
             let rules: i32 = rd_lw_at(windows, p, rd_lw_rules());
-            if (rd_fp_at(placed, p, rd_fp_page()) == page) && (bl_line_count(lines, b) > 0) {
+            if bl_line_count(lines, b) > 0 {
                 if (rules == 0) || (rules == -1) {
                     let row: i32 = p * rd_lw_stride();
                     let dx: i32 = bm_at(actual, b, bm_edges_inline_start()) - bm_at(base, b, bm_edges_inline_start());
@@ -455,7 +468,7 @@ pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::
                     crate::port::cells_set(windows, row + rd_lw_shift(), shift);
                 }
             }
-            p += 1;
+            p = crate::port::cells_at(next, p);
         }
         page += 1;
     }

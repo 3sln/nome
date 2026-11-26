@@ -27,6 +27,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -3774,6 +3775,27 @@ func main() {
 		return map[string]string{"settled":fmt.Sprint(pr.Settled()),"area-alphas":strings.Join(areaAlphas," "),"n-min-xs":strings.Join(nMinXs," "),"n-min-ys":strings.Join(nMinYs," "),"n-max-rs":strings.Join(nMaxRs," "),"area-widths":strings.Join(areaWidths," "),"area-heights":strings.Join(areaHeights," "),"box-widths":strings.Join(boxWidths," "),"blue-widths":strings.Join(blueWidths," "),"goto-page":fmt.Sprint(gotoPage),"link-count":fmt.Sprint(linkCount),"source-uri":fmt.Sprint(uri),"images":fmt.Sprint(imageCount),"n-lines":strings.Join(nLines," "),"inline-shared":fmt.Sprint(shared),"n-count":fmt.Sprint(digits[49]),"m-count":fmt.Sprint(digits[48]),"paint-order":strings.Join(paintOrder," "),"pages":fmt.Sprint(pr.Pages()),"area":strings.Join(fills[-16711936]," "),"separator-count":fmt.Sprint(len(fills[-16777216])),"one-pages":strings.Join(onePages," "),"three-pages":strings.Join(threePages," "),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
 	}
 	footBasic := footGeometry(``, `<p>A<span class=note>N</span>B</p><div class=tail></div>`,6400,6400)
+	// Four times as many pages carry four times as many independent block notes.
+	// TotalAlloc counts bytes requested from the allocator, irrespective of load.
+	{
+		noteWork := func(n int) (int32, uint64) {
+			e := nomeapi.New(nomeapi.NewConfig())
+			d := e.Expand(`<style>body,p{margin:0}p{break-after:page}
+				.note{float:footnote;display:block;height:20px}</style>` +
+				strings.Repeat(`<p>Line<span class=note>One short note</span></p>`, n))
+			d.Resolve(e)
+			var start, finish runtime.MemStats
+			runtime.ReadMemStats(&start)
+			p := e.Project(d, nomeapi.Medium{Inline:12800, FirstRoom:6400, NextRoom:6400})
+			runtime.ReadMemStats(&finish)
+			return p.Pages(), finish.TotalAlloc - start.TotalAlloc
+		}
+		smallPages, smallWork := noteWork(16)
+		largePages, largeWork := noteWork(64)
+		check("footflow BA2: each call lands on its own page", fmt.Sprint(smallPages, largePages), "16 64")
+		check("footflow BA2: 4x as many notes allocate at most 6x as much",
+			fmt.Sprint(smallWork > 0 && largeWork <= 6*smallWork), "true")
+	}
 	check("production footnotes: body at page-area foot",footBasic["notes"],"0:0,5120,12800,1280")
 	check("production footnotes: body removed from ordinary line flow",footBasic["tail"],"0:0,1280,12800,1280")
 	check("production footnotes: real matching call and marker",footBasic["ones"],"2")

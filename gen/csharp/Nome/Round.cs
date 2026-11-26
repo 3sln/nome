@@ -1351,22 +1351,16 @@ public static class Round {
         }
         return 1;
     }
-    public static int RdLineWindows(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells next, nome.Port.Cells windows) {
+    internal static int RdLineWindowsCore(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells next, nome.Port.Cells windows, int trial) {
         // Every placement's window, in `rd-lw-*`'s first five cells, the
         // rule cells nought for `rd-column-rules`; `next` is
         // scratch, the line each paragraph resumes at. Answers how many
         // placements have one.
         nome.Port.CellsDrop(windows, 0);
-        nome.Port.CellsDrop(next, 0);
         int n = RdFpCount(placed);
         int nb = nome.Port.CellsLen(lines) / Blocklayout.BlLinesStride();
-        int b = 0;
         int p = 0;
         int got = 0;
-        while (b < nb) {
-            nome.Port.CellsPush(next, 0);
-            b += 1;
-        }
         while (p < n) {
             int box = RdFpAt(placed, p, RdFpBox());
             int f = RdFpAt(placed, p, RdFpFrag());
@@ -1389,7 +1383,11 @@ public static class Round {
                     if (@out >= 0) {
                         end = @out;
                     }
-                    nome.Port.CellsSet(next, box, end);
+                    if (trial == 1) {
+                        Blocklayout.BlTokSet(next, box, end);
+                    } else {
+                        nome.Port.CellsSet(next, box, end);
+                    }
                     if (from > 0) {
                         low = Lu.LuAdd(edge, Blocklayout.BlLinesSpan(heights, first, 0, from));
                         shift = Blocklayout.BlEdgeStart(model, brk, box, 1) - low;
@@ -1445,6 +1443,16 @@ public static class Round {
             p += 1;
         }
         return got;
+    }
+    public static int RdLineWindows(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells next, nome.Port.Cells windows) {
+        nome.Port.CellsDrop(next, 0);
+        nome.Port.CellsFill(next, nome.Port.CellsLen(lines) / Blocklayout.BlLinesStride(), 0);
+        return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
+    }
+    public static int RdLineWindowsTrial(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells next, nome.Port.Cells windows) {
+        // Carry paragraph continuations across accepted pages. The caller
+        // drops the undo log on acceptance or rolls it back on rejection.
+        return RdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 1);
     }
     public static int RdLwRepeated(nome.Port.Cells windows, int p) {
         // A table-repeat bit shares the column-rule count's sign; its
@@ -4468,6 +4476,15 @@ public static class Round {
         }
         return got;
     }
+    public static int RdPlacePage(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells sizes, int pf, int page, int avail, int room, nome.Port.Cells placed) {
+        if (pf >= 0) {
+            int pmode = Fragment.FrAt(frags, pf, Fragment.FfMode());
+            int ai = RdPageAvail(sizes, page, avail);
+            int ab = RdPageRoom(sizes, page, room);
+            RdPlaceDescend(frags, links, pf, page, 0, 0, Geom.GmWidth(ai, ab, pmode), Geom.GmHeight(ai, ab, pmode), placed);
+        }
+        return RdFpCount(placed);
+    }
     public static int RdPlacements(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells sizes, int avail, int room, nome.Port.Cells placed) {
         // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
         // record. Answers how many.
@@ -4491,13 +4508,7 @@ public static class Round {
         // a break that reached the root was never propagated there before
         // D1068, so no host had read a placement list with one in front.
         while (p < n) {
-            int pf = nome.Port.CellsAt(pagefrags, p);
-            if (pf >= 0) {
-                int pmode = Fragment.FrAt(frags, pf, Fragment.FfMode());
-                int ai = RdPageAvail(sizes, p, avail);
-                int ab = RdPageRoom(sizes, p, room);
-                RdPlaceDescend(frags, links, pf, p, 0, 0, Geom.GmWidth(ai, ab, pmode), Geom.GmHeight(ai, ab, pmode), placed);
-            }
+            RdPlacePage(frags, links, sizes, nome.Port.CellsAt(pagefrags, p), p, avail, room, placed);
             p += 1;
         }
         return RdFpCount(placed);

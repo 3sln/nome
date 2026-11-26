@@ -32,20 +32,23 @@ public final class Footflow {
     }
     public static int flBodyMask(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells records, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
+        int nb = Boxtree.bxCount(boxes);
+        int n = Footnote.fnRecordCount(records);
         nome.Port.Cells parents = nome.Port.newCells();
+        nome.Port.Cells roots = nome.Port.newCells();
+        int i = 0;
         int b = 0;
         Textfaces.tfBoxParents(boxes, kids, parents);
-        while (b < Boxtree.bxCount(boxes)) {
+        nome.Port.cellsFill(roots, nb, 0);
+        while (i < n) {
+            nome.Port.cellsSet(roots, Footnote.fnRecordAt(records, i, 3), 1);
+            i += 1;
+        }
+        while (b < nb) {
             int at = b;
             int belongs = 0;
-            while (at >= 0) {
-                int n = 0;
-                while (n < Footnote.fnRecordCount(records)) {
-                    if (at == Footnote.fnRecordAt(records, n, 3)) {
-                        belongs = 1;
-                    }
-                    n += 1;
-                }
+            while ((at >= 0) && (belongs == 0)) {
+                belongs = nome.Port.cellsAt(roots, at);
                 at = nome.Port.cellsAt(parents, at);
             }
             nome.Port.cellsPush(out, belongs);
@@ -66,73 +69,97 @@ public final class Footflow {
         }
         return 0;
     }
-    public static int flUnder(nome.Port.Cells nodes, int node, int root) {
-        int n = node;
-        while (n >= 0) {
-            if (n == root) {
-                return 1;
+    public static int flIndex(nome.Port.Cells records, int field, int size, nome.Port.Cells heads, nome.Port.Cells next) {
+        int n = Footnote.fnRecordCount(records);
+        int i = n - 1;
+        nome.Port.cellsFill(heads, size, -1);
+        nome.Port.cellsFill(next, n, -1);
+        while (i >= 0) {
+            int key = Footnote.fnRecordAt(records, i, field);
+            if ((key >= 0) && (key < size)) {
+                nome.Port.cellsSet(next, i, nome.Port.cellsAt(heads, key));
+                nome.Port.cellsSet(heads, key, i);
             }
-            n = Dom.nodeAt(nodes, n, Dom.nfParent());
+            i -= 1;
+        }
+        return n;
+    }
+    public static int flBindOwner(nome.Port.Cells records, nome.Port.Cells bound, nome.Port.Cells heads, nome.Port.Cells next, nome.Port.Cells nodes, int el, int para, int line) {
+        int at = el;
+        while (at >= 0) {
+            int i = nome.Port.cellsAt(heads, at);
+            while (i >= 0) {
+                if (nome.Port.cellsAt(bound, i) == 0) {
+                    Footnote.fnBindLine(records, i, para, line);
+                    nome.Port.cellsSet(bound, i, 1);
+                }
+                i = nome.Port.cellsAt(next, i);
+            }
+            at = Dom.nodeAt(nodes, at, Dom.nfParent());
         }
         return 0;
     }
     public static int flBind(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells lines, nome.Port.Cells records) {
-        int i = 0;
+        int n = Footnote.fnRecordCount(records);
+        int nb = Boxtree.bxCount(boxes);
         nome.Port.Cells up = nome.Port.newCells();
+        nome.Port.Cells heads = nome.Port.newCells();
+        nome.Port.Cells next = nome.Port.newCells();
+        nome.Port.Cells bound = nome.Port.newCells();
+        int b = 0;
+        int i = 0;
+        if (n == 0) {
+            return 0;
+        }
         Textfaces.tfBoxParents(boxes, kids, up);
-        while (i < Footnote.fnRecordCount(records)) {
-            int call = Footnote.fnRecordAt(records, i, 2);
-            int b = 0;
-            int bound = 0;
-            while ((b < Boxtree.bxCount(boxes)) && (bound == 0)) {
-                int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
-                int at = Dlbuild.txRunsAt(texts, b);
-                int line = 0;
-                if ((el >= 0) && (at >= 0)) {
-                    if (flUnder(nodes, el, call) == 1) {
-                        while ((line < Dlbuild.txLines(texts, b)) && (bound == 0)) {
-                            int count = nome.Port.cellsAt(runs, at);
-                            if (count > 0) {
-                                Footnote.fnBindLine(records, i, Dlbuild.txOwner(texts, b), line);
-                                bound = 1;
-                            }
-                            at += 1 + (count * 3);
-                            line += 1;
-                        }
+        flIndex(records, 2, Dom.nodeCount(nodes), heads, next);
+        nome.Port.cellsFill(bound, n, 0);
+        while (b < nb) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int at = Dlbuild.txRunsAt(texts, b);
+            int line = 0;
+            int count = Dlbuild.txLines(texts, b);
+            if ((el >= 0) && (at >= 0)) {
+                while (line < count) {
+                    if (nome.Port.cellsAt(runs, at) > 0) {
+                        flBindOwner(records, bound, heads, next, nodes, el, Dlbuild.txOwner(texts, b), line);
+                        line = count;
+                    } else {
+                        at += 1;
+                        line += 1;
                     }
                 }
-                b += 1;
             }
-            if (bound == 0) {
+            b += 1;
+        }
+        while (i < n) {
+            if (nome.Port.cellsAt(bound, i) == 0) {
                 int parent = nome.Port.cellsAt(up, Footnote.fnRecordAt(records, i, 3));
                 int fallback = -1;
+                int found = 0;
                 while (parent >= 0) {
                     if ((fallback < 0) && (Boxtree.bxAt(boxes, parent, Boxtree.bfOuter()) == Display.otBlock())) {
                         fallback = parent;
                     }
                     if (Blocklayout.blLineCount(lines, parent) > 0) {
                         Footnote.fnBindLine(records, i, parent, Blocklayout.blLineCount(lines, parent) - 1);
-                        bound = 1;
+                        found = 1;
                         parent = -1;
                     } else {
                         parent = nome.Port.cellsAt(up, parent);
                     }
                 }
-                if ((bound == 0) && (fallback >= 0)) {
+                if ((found == 0) && (fallback >= 0)) {
                     Footnote.fnBindLine(records, i, fallback, 0);
                 }
             }
             i += 1;
         }
-        return 0;
+        return n;
     }
     public static int flCopy(nome.Port.Cells src, nome.Port.Cells dst) {
         nome.Port.cellsDrop(dst, 0);
-        int i = 0;
-        while (i < nome.Port.cellsLen(src)) {
-            nome.Port.cellsPush(dst, nome.Port.cellsAt(src, i));
-            i += 1;
-        }
+        nome.Port.cellsAppend(dst, src, 0, nome.Port.cellsLen(src));
         return 0;
     }
     public static int flOut(nome.Port.Cells out, int page, int box, int frag, int x, int y) {
@@ -143,49 +170,58 @@ public final class Footflow {
         nome.Port.cellsPush(out, y);
         return 0;
     }
-    public static int flLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells tokens, int box, int width, int room, int mode, int dir) {
-        nome.Port.Cells tok = nome.Port.newCells();
-        nome.Port.Cells results = nome.Port.newCells();
+    public static int flLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells tokens, int box, int width, int room, int mode, int dir, int capped) {
+        nome.Port.cellsDrop(frags, 0);
+        nome.Port.cellsDrop(links, 0);
         int usedRoom = room;
-        while (nome.Port.cellsLen(results) < (Fragment.frCount(frags) * Blocklayout.brStride())) {
-            nome.Port.cellsPush(results, 0);
-        }
         if ((Adjoin.afAt(facts, box, Adjoin.afFlow()) == 2) && (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0)) {
             usedRoom = Lu.luNone();
         }
-        flCopy(tokens, tok);
-        Round.rdTokenRoom(tok, Boxtree.bxCount(boxes), room, 0);
-        return Blocklayout.blLayoutFrame(frags, links, results, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, facts, nome.Port.newCells(), model, nome.Port.newCells(), brk, lines, tok, intr, heights, box, width, usedRoom, room, Breaks.bkTypePage(), mode, dir);
+        Round.rdTokenRoom(tokens, Boxtree.bxCount(boxes), room, capped);
+        return Blocklayout.blLayoutFrame(frags, links, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), boxes, kids, facts, nome.Port.newCells(), model, nome.Port.newCells(), brk, lines, tokens, intr, heights, box, width, usedRoom, room, Breaks.bkTypePage(), mode, dir);
     }
-    public static int flPolicyRoom(nome.Port.Cells records, nome.Port.Cells called, int from, int count, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, int page, int room) {
-        int i = from + count;
+    public static int flTrialPlace(nome.Port.Cells frags, nome.Port.Cells links, int frag, int page, nome.Port.Cells sizes, int width, int room, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells next) {
+        nome.Port.cellsDrop(placed, 0);
+        Round.rdPlacePage(frags, links, sizes, frag, page, width, room, placed);
+        return Round.rdLineWindowsTrial(frags, placed, lines, heights, model, brk, next, windows);
+    }
+    public static int flPolicyTrial(nome.Port.Cells records, nome.Port.Cells called, int from, int count, nome.Port.Cells heads, nome.Port.Cells next, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, int page, int room) {
+        int p = 0;
         int roomLimit = room;
-        while (i < Footnote.fnRecordCount(records)) {
-            if ((nome.Port.cellsAt(called, i) < 0) && (Footnote.fnRecordAt(records, i, 4) > 0)) {
-                int para = Footnote.fnRecordAt(records, i, 7);
-                int line = Footnote.fnRecordAt(records, i, 8);
-                int p = 0;
-                while (p < Round.rdFpCount(placed)) {
-                    if ((Round.rdFpAt(placed, p, Round.rdFpPage()) == page) && (Round.rdFpAt(placed, p, Round.rdFpBox()) == para)) {
-                        int start = Round.rdLwAt(windows, p, Round.rdLwFrom());
-                        int end = Round.rdLwAt(windows, p, Round.rdLwTo());
-                        if ((line >= start) && ((end < 0) || (line < end))) {
-                            int at = Footnote.fnBreakAt(Footnote.fnRecordAt(records, i, 4), 0, line - start, Blocklayout.blLineCount(lines, para) - start, Blocklayout.blBreakAt(brk, para, Blocklayout.blOrphans()), Blocklayout.blBreakAt(brk, para, Blocklayout.blWidows()));
-                            int cut = Round.rdFpAt(placed, p, Round.rdFpBlock());
-                            if (at > 0) {
-                                cut = ((cut + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart())) + Round.rdLwAt(windows, p, Round.rdLwShift())) + Blocklayout.blLinesSpan(heights, Blocklayout.blLineFirst(lines, para), 0, start + at);
-                            }
-                            if ((cut > 0) || ((count > 0) && (nome.Port.cellsAt(called, from) >= 0))) {
-                                roomLimit = Lu.luMin(roomLimit, cut);
+        while (p < Round.rdFpCount(placed)) {
+            if (Round.rdFpAt(placed, p, Round.rdFpPage()) == page) {
+                int para = Round.rdFpAt(placed, p, Round.rdFpBox());
+                if ((para >= 0) && (para < nome.Port.cellsLen(heads))) {
+                    int i = nome.Port.cellsAt(heads, para);
+                    int start = Round.rdLwAt(windows, p, Round.rdLwFrom());
+                    int end = Round.rdLwAt(windows, p, Round.rdLwTo());
+                    while (i >= 0) {
+                        if ((i >= (from + count)) && ((nome.Port.cellsAt(called, i) < 0) && (Footnote.fnRecordAt(records, i, 4) > 0))) {
+                            int line = Footnote.fnRecordAt(records, i, 8);
+                            if ((line >= start) && ((end < 0) || (line < end))) {
+                                int at = Footnote.fnBreakAt(Footnote.fnRecordAt(records, i, 4), 0, line - start, Blocklayout.blLineCount(lines, para) - start, Blocklayout.blBreakAt(brk, para, Blocklayout.blOrphans()), Blocklayout.blBreakAt(brk, para, Blocklayout.blWidows()));
+                                int cut = Round.rdFpAt(placed, p, Round.rdFpBlock());
+                                if (at > 0) {
+                                    cut = ((cut + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart())) + Round.rdLwAt(windows, p, Round.rdLwShift())) + Blocklayout.blLinesSpan(heights, Blocklayout.blLineFirst(lines, para), 0, start + at);
+                                }
+                                if ((cut > 0) || ((count > 0) && (nome.Port.cellsAt(called, from) >= 0))) {
+                                    roomLimit = Lu.luMin(roomLimit, cut);
+                                }
                             }
                         }
+                        i = nome.Port.cellsAt(next, i);
                     }
-                    p += 1;
                 }
             }
-            i += 1;
+            p += 1;
         }
         return roomLimit;
+    }
+    public static int flPolicyRoom(nome.Port.Cells records, nome.Port.Cells called, int from, int count, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, int page, int room) {
+        nome.Port.Cells heads = nome.Port.newCells();
+        nome.Port.Cells next = nome.Port.newCells();
+        flIndex(records, 7, Blocklayout.bmCount(model), heads, next);
+        return flPolicyTrial(records, called, from, count, heads, next, placed, windows, lines, heights, model, brk, page, room);
     }
     public static int flUnit(nome.Port.Cells ends, int end, int calls) {
         if (end < 0) {
@@ -214,33 +250,67 @@ public final class Footflow {
         nome.Port.cellsSet(ends, (i * 2) + 1, calls);
         return i;
     }
-    public static int flCallEnd(nome.Port.Cells records, int i, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, int page) {
+    public static int flCallAt(nome.Port.Cells records, int i, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, int p) {
         int para = Footnote.fnRecordAt(records, i, 7);
         int line = Footnote.fnRecordAt(records, i, 8);
+        int to = Round.rdLwAt(windows, p, Round.rdLwTo());
+        if (Blocklayout.blLineCount(lines, para) == 0) {
+            return Lu.luMax(0, Round.rdFpAt(placed, p, Round.rdFpBlock()));
+        }
+        if ((line >= Round.rdLwAt(windows, p, Round.rdLwFrom())) && ((to < 0) || (line < to))) {
+            return Lu.luMax(0, ((Round.rdFpAt(placed, p, Round.rdFpBlock()) + Round.rdLwAt(windows, p, Round.rdLwShift())) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart())) + Blocklayout.blLinesSpan(heights, Blocklayout.blLineFirst(lines, para), 0, line + 1));
+        }
+        return -1;
+    }
+    public static int flCallEnd(nome.Port.Cells records, int i, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, int page) {
+        int para = Footnote.fnRecordAt(records, i, 7);
         int p = 0;
         if (para < 0) {
             return -1;
         }
         while (p < Round.rdFpCount(placed)) {
             if ((Round.rdFpAt(placed, p, Round.rdFpPage()) == page) && (Round.rdFpAt(placed, p, Round.rdFpBox()) == para)) {
-                if (Blocklayout.blLineCount(lines, para) == 0) {
-                    return Lu.luMax(0, Round.rdFpAt(placed, p, Round.rdFpBlock()));
-                }
-                if (line >= Round.rdLwAt(windows, p, Round.rdLwFrom())) {
-                    if ((Round.rdLwAt(windows, p, Round.rdLwTo()) < 0) || (line < Round.rdLwAt(windows, p, Round.rdLwTo()))) {
-                        return Lu.luMax(0, ((Round.rdFpAt(placed, p, Round.rdFpBlock()) + Round.rdLwAt(windows, p, Round.rdLwShift())) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart())) + Blocklayout.blLinesSpan(heights, Blocklayout.blLineFirst(lines, para), 0, line + 1));
-                    }
+                int end = flCallAt(records, i, placed, windows, lines, heights, model, p);
+                if (end >= 0) {
+                    return end;
                 }
             }
             p += 1;
         }
         return -1;
     }
-    public static int flUnits(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells records, nome.Port.Cells called, int from, int page, nome.Port.Cells units) {
+    public static int flPageCalls(nome.Port.Cells records, int from, nome.Port.Cells heads, nome.Port.Cells next, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells found, nome.Port.Cells callEnds) {
+        int p = 0;
+        int i = 0;
+        while (i < nome.Port.cellsLen(found)) {
+            nome.Port.cellsSet(callEnds, nome.Port.cellsAt(found, i), -1);
+            i += 1;
+        }
+        nome.Port.cellsDrop(found, 0);
+        while (p < Round.rdFpCount(placed)) {
+            int para = Round.rdFpAt(placed, p, Round.rdFpBox());
+            if ((para >= 0) && (para < nome.Port.cellsLen(heads))) {
+                int note = nome.Port.cellsAt(heads, para);
+                while (note >= 0) {
+                    if ((note >= from) && (nome.Port.cellsAt(callEnds, note) < 0)) {
+                        int end = flCallAt(records, note, placed, windows, lines, heights, model, p);
+                        if (end >= 0) {
+                            nome.Port.cellsSet(callEnds, note, end);
+                            nome.Port.cellsPush(found, note);
+                        }
+                    }
+                    note = nome.Port.cellsAt(next, note);
+                }
+            }
+            p += 1;
+        }
+        return nome.Port.cellsLen(found);
+    }
+    public static int flUnits(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells called, nome.Port.Cells found, nome.Port.Cells callEnds, int pending, int page, nome.Port.Cells units) {
         nome.Port.Cells ends = nome.Port.newCells();
         int p = 0;
-        int i = from;
-        flUnit(ends, 0, 0);
+        int i = 0;
+        flUnit(ends, 0, pending);
         while (p < Round.rdFpCount(placed)) {
             if (Round.rdFpAt(placed, p, Round.rdFpPage()) == page) {
                 int b = Round.rdFpAt(placed, p, Round.rdFpBox());
@@ -262,14 +332,10 @@ public final class Footflow {
             }
             p += 1;
         }
-        while (i < Footnote.fnRecordCount(records)) {
-            if (nome.Port.cellsAt(called, i) >= 0) {
-                flUnit(ends, 0, 1);
-            } else {
-                int end = flCallEnd(records, i, placed, windows, lines, heights, model, page);
-                if (end >= 0) {
-                    flUnit(ends, end, 1);
-                }
+        while (i < nome.Port.cellsLen(found)) {
+            int note = nome.Port.cellsAt(found, i);
+            if (nome.Port.cellsAt(called, note) < 0) {
+                flUnit(ends, nome.Port.cellsAt(callEnds, note), 1);
             }
             i += 1;
         }
@@ -285,20 +351,67 @@ public final class Footflow {
         }
         return 0;
     }
-    public static int flCosts(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells tokens, nome.Port.Cells records, int width, int room, int mode, int dir, nome.Port.Cells costs, nome.Port.Cells complete) {
-        nome.Port.cellsDrop(costs, 0);
-        nome.Port.cellsDrop(complete, 0);
-        int j = 0;
-        while (j < Footnote.fnRecordCount(records)) {
-            nome.Port.Cells mf = nome.Port.newCells();
-            nome.Port.Cells ml = nome.Port.newCells();
-            int b = Footnote.fnRecordAt(records, j, 3);
-            int f = flLayout(mf, ml, boxes, kids, facts, model, brk, lines, intr, heights, tokens, b, width, room, mode, dir);
-            nome.Port.cellsPush(costs, (Fragment.frAt(mf, f, Fragment.ffBlockSize()) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockStart())) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockEnd()));
-            nome.Port.cellsPush(complete, Fragment.frIsComplete(mf, f));
+    public static int flCacheInit(nome.Port.Cells cache, int notes) {
+        nome.Port.cellsDrop(cache, 0);
+        return nome.Port.cellsFill(cache, notes * 2, -1);
+    }
+    public static int flCacheAdvance(nome.Port.Cells cache, int note) {
+        nome.Port.cellsSet(cache, note * 2, -1);
+        nome.Port.cellsSet(cache, (note * 2) + 1, -1);
+        return 0;
+    }
+    public static int flCacheFind(nome.Port.Cells cache, int head, int width, int room) {
+        int row = head;
+        while (row >= 0) {
+            if ((nome.Port.cellsAt(cache, row) == width) && (nome.Port.cellsAt(cache, row + 1) == room)) {
+                return row;
+            }
+            row = nome.Port.cellsAt(cache, row + 9);
+        }
+        return -1;
+    }
+    public static int flCosts(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells tokens, nome.Port.Cells records, int from, int count, int width, int room, int mode, int dir, nome.Port.Cells costs, nome.Port.Cells complete, nome.Port.Cells cache, nome.Port.Cells bodies, nome.Port.Cells children) {
+        nome.Port.Cells frags = nome.Port.newCells();
+        nome.Port.Cells links = nome.Port.newCells();
+        int j = from;
+        int misses = 0;
+        while (j < (from + count)) {
+            int head = j * 2;
+            int prior = nome.Port.cellsAt(cache, head);
+            int row = flCacheFind(cache, prior, width, room);
+            if (row < 0) {
+                int b = Footnote.fnRecordAt(records, j, 3);
+                int f = flLayout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, tokens, b, width, room, mode, dir, 0);
+                int firstFrag = Fragment.frCount(bodies);
+                int firstLink = Fragment.flCount(children);
+                int fragCount = Fragment.frCount(frags);
+                int linkCount = Fragment.flCount(links);
+                int root = Fragment.frAppend(bodies, children, frags, links, 0, fragCount, 0, linkCount, f);
+                int cost = (Fragment.frAt(frags, f, Fragment.ffBlockSize()) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockStart())) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockEnd());
+                row = nome.Port.cellsLen(cache);
+                nome.Port.cellsSet(cache, head, row);
+                nome.Port.cellsPush(cache, width);
+                nome.Port.cellsPush(cache, room);
+                nome.Port.cellsPush(cache, firstFrag);
+                nome.Port.cellsPush(cache, Fragment.frCount(bodies));
+                nome.Port.cellsPush(cache, firstLink);
+                nome.Port.cellsPush(cache, Fragment.flCount(children));
+                nome.Port.cellsPush(cache, root);
+                nome.Port.cellsPush(cache, cost);
+                nome.Port.cellsPush(cache, Fragment.frIsComplete(frags, f));
+                nome.Port.cellsPush(cache, prior);
+                misses += 1;
+            }
+            nome.Port.cellsSet(cache, head + 1, row);
+            nome.Port.cellsSet(costs, j, nome.Port.cellsAt(cache, row + 7));
+            nome.Port.cellsSet(complete, j, nome.Port.cellsAt(cache, row + 8));
             j += 1;
         }
-        return 0;
+        return misses;
+    }
+    public static int flAppendBody(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells cache, nome.Port.Cells bodies, nome.Port.Cells children, int note) {
+        int row = nome.Port.cellsAt(cache, (note * 2) + 1);
+        return Fragment.frAppend(frags, links, bodies, children, nome.Port.cellsAt(cache, row + 2), nome.Port.cellsAt(cache, row + 3), nome.Port.cellsAt(cache, row + 4), nome.Port.cellsAt(cache, row + 5), nome.Port.cellsAt(cache, row + 6));
     }
     public static int flCalledPrefix(nome.Port.Cells called, int from) {
         int i = from;
@@ -491,10 +604,23 @@ public final class Footflow {
         nome.Port.Cells placed = nome.Port.newCells();
         nome.Port.Cells windows = nome.Port.newCells();
         nome.Port.Cells units = nome.Port.newCells();
-        nome.Port.Cells trialpages = nome.Port.newCells();
+        nome.Port.Cells trialFrags = nome.Port.newCells();
+        nome.Port.Cells trialLinks = nome.Port.newCells();
+        nome.Port.Cells lineNext = nome.Port.newCells();
+        int lineCount = nome.Port.cellsLen(lines) / Blocklayout.blLinesStride();
+        nome.Port.Cells noteHeads = nome.Port.newCells();
+        nome.Port.Cells noteNext = nome.Port.newCells();
+        nome.Port.Cells found = nome.Port.newCells();
+        nome.Port.Cells callEnds = nome.Port.newCells();
+        nome.Port.Cells cache = nome.Port.newCells();
+        nome.Port.Cells bodies = nome.Port.newCells();
+        nome.Port.Cells children = nome.Port.newCells();
+        int pending = 0;
+        int policy = 0;
         nome.Port.Cells mainModel = nome.Port.newCells();
         int modelWidth = -1;
         int modelHeight = -1;
+        int capped = 0;
         nome.Port.Cells mainFacts = nome.Port.newCells();
         nome.Port.Cells currentTokens = nome.Port.newCells();
         nome.Port.Cells progressExtents = nome.Port.newCells();
@@ -510,10 +636,20 @@ public final class Footflow {
         int prevmark = 0;
         int nprev = 0;
         int n = Footnote.fnRecordCount(records);
+        flIndex(records, 7, Boxtree.bxCount(boxes), noteHeads, noteNext);
+        nome.Port.cellsFill(called, n, -1);
+        nome.Port.cellsFill(callEnds, n, -1);
+        nome.Port.cellsFill(costs, n, 0);
+        nome.Port.cellsFill(complete, n, 0);
+        flCacheInit(cache, n);
+        nome.Port.cellsFill(lineNext, lineCount, 0);
+        flCopy(facts, mainFacts);
         while (i < n) {
-            nome.Port.cellsPush(called, -1);
             if (Footnote.fnRecordAt(records, i, 5) > 0) {
                 shared = 1;
+            }
+            if (Footnote.fnRecordAt(records, i, 4) > 0) {
+                policy = 1;
             }
             i += 1;
         }
@@ -552,56 +688,68 @@ public final class Footflow {
             int area = 0;
             int rootfrag = -1;
             int mainroom = pageRoom;
+            int transformed = 0;
+            int before = from;
             if (page < nome.Port.cellsLen(cuts)) {
                 if (nome.Port.cellsAt(cuts, page) > 0) {
                     mainroom = Lu.luMin(pageRoom, nome.Port.cellsAt(cuts, page));
                 }
             }
-            if ((pw != modelWidth) || (ph != modelHeight)) {
-                Flowpage.fgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, root, pw, ph, dir, mainModel);
-                modelWidth = pw;
-                modelHeight = ph;
-            }
-            flCopy(facts, mainFacts);
-            flCopy(tokens, currentTokens);
-            if (tracks > 0) {
-                flSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens);
-            }
-            if ((pw != acceptedWidth) || (ph != acceptedHeight)) {
-                flProgressCarry(boxes, mainModel, progressExtents, currentTokens);
+            if (done == 0) {
+                if ((pw != modelWidth) || (ph != modelHeight)) {
+                    Flowpage.fgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, root, pw, ph, dir, mainModel);
+                    modelWidth = pw;
+                    modelHeight = ph;
+                    capped = Round.rdMarginsSafeCount(mainModel, Boxtree.bxCount(boxes));
+                }
+                if ((tracks > 0) || ((pw != acceptedWidth) || (ph != acceptedHeight))) {
+                    transformed = 1;
+                    flCopy(tokens, currentTokens);
+                    if (tracks > 0) {
+                        flCopy(facts, mainFacts);
+                        flSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens);
+                    }
+                    if ((pw != acceptedWidth) || (ph != acceptedHeight)) {
+                        flProgressCarry(boxes, mainModel, progressExtents, currentTokens);
+                    }
+                }
             }
             nome.Port.cellsPush(sizes, pw);
             nome.Port.cellsPush(sizes, ph);
             Flowpage.fgFrame(pcache, name, page, prog, pframes);
-            if (shared == 1) {
-                Footpara.fpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, Lu.luMax(1, limit - overhead), nome.Port.cellsAt(ainfo, 1), ph - nome.Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+            int want = 0;
+            if (done == 0) {
+                if (n > 0) {
+                    int trial = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, mainroom, mode, dir, capped);
+                    flTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, brk, placed, windows, lineNext);
+                    flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
+                    flUnits(trialFrags, placed, windows, lines, heights, mainModel, called, found, callEnds, pending, page, units);
+                    int steps = Footnote.fnUnits(units);
+                    want = Footnote.fnCallsThrough(units, steps);
+                }
             } else {
-                flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, Lu.luMax(1, limit - overhead), mode, dir, costs, complete);
+                want = pending;
+            }
+            if (want > 0) {
+                int noteRoom = Lu.luMax(1, limit - overhead);
+                if (shared == 1) {
+                    Footpara.fpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, nome.Port.cellsAt(ainfo, 1), ph - nome.Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+                } else {
+                    flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, want, aw, noteRoom, mode, dir, costs, complete, cache, bodies, children);
+                }
             }
             if (done == 0) {
-                int fm = nome.Port.cellsLen(frags);
-                int lm = nome.Port.cellsLen(links);
-                int trial = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, mainroom, mode, dir);
-                flCopy(pagefrags, trialpages);
-                nome.Port.cellsPush(trialpages, trial);
-                Round.rdPlacements(frags, links, trialpages, sizes, width, room, placed);
-                Round.rdLineWindows(frags, placed, lines, heights, mainModel, brk, nome.Port.newCells(), windows);
-                flUnits(frags, placed, windows, lines, heights, mainModel, records, called, from, page, units);
-                int k = Footnote.fnTake(units, costs, from, overhead, ph, limit);
-                int want = Footnote.fnCallsThrough(units, k);
-                count = Footnote.fnPlace(costs, from, want, overhead, limit);
-                mainroom = flPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, mainroom);
-                nome.Port.cellsDrop(frags, fm);
-                nome.Port.cellsDrop(links, lm);
-            } else {
-                i = from;
-                while (i < n) {
-                    if (nome.Port.cellsAt(called, i) >= 0) {
-                        count += 1;
+                if (n > 0) {
+                    int k = Footnote.fnTake(units, costs, from, overhead, ph, limit);
+                    int need = Footnote.fnCallsThrough(units, k);
+                    count = Footnote.fnPlace(costs, from, need, overhead, limit);
+                    if (policy > 0) {
+                        mainroom = flPolicyTrial(records, called, from, count, noteHeads, noteNext, placed, windows, lines, heights, mainModel, brk, page, mainroom);
                     }
-                    i += 1;
+                    Blocklayout.blTokUndo(lineNext, lineCount);
                 }
-                count = Footnote.fnPlace(costs, from, count, overhead, ph);
+            } else {
+                count = Footnote.fnPlace(costs, from, want, overhead, ph);
             }
             count = flThroughPartial(complete, from, count);
             area = Footnote.fnAreaHeight(overhead, Footnote.fnPlacedHeight(costs, from, count), count);
@@ -611,47 +759,51 @@ public final class Footflow {
                     if (mainroom == 0) {
                         retry = 0;
                     } else {
-                        int fm = nome.Port.cellsLen(frags);
-                        int lm = nome.Port.cellsLen(links);
-                        int frag = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, Lu.luMax(1, Lu.luMin(mainroom, pageRoom - area)), mode, dir);
+                        int frag = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, Lu.luMax(1, Lu.luMin(mainroom, pageRoom - area)), mode, dir, capped);
                         int keep = count;
-                        flCopy(pagefrags, trialpages);
-                        nome.Port.cellsPush(trialpages, frag);
-                        Round.rdPlacements(frags, links, trialpages, sizes, width, room, placed);
-                        Round.rdLineWindows(frags, placed, lines, heights, mainModel, brk, nome.Port.newCells(), windows);
+                        int retreat = mainroom;
+                        flTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, brk, placed, windows, lineNext);
+                        flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
                         i = 0;
                         while (i < count) {
                             int note = from + i;
-                            if (nome.Port.cellsAt(called, note) < 0) {
-                                if (flCallEnd(records, note, placed, windows, lines, heights, mainModel, page) < 0) {
-                                    if (keep > i) {
-                                        keep = i;
-                                    }
+                            if ((nome.Port.cellsAt(called, note) < 0) && (nome.Port.cellsAt(callEnds, note) < 0)) {
+                                if (keep > i) {
+                                    keep = i;
                                 }
                             }
                             i += 1;
                         }
-                        int retreat = flPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, mainroom);
+                        if (policy > 0) {
+                            retreat = flPolicyTrial(records, called, from, count, noteHeads, noteNext, placed, windows, lines, heights, mainModel, brk, page, mainroom);
+                        }
                         if (retreat < mainroom) {
-                            nome.Port.cellsDrop(frags, fm);
-                            nome.Port.cellsDrop(links, lm);
+                            Blocklayout.blTokUndo(lineNext, lineCount);
                             mainroom = retreat;
                         } else if (keep == count) {
-                            rootfrag = frag;
                             retry = 0;
-                            done = Fragment.frIsComplete(frags, frag);
-                            i = from;
-                            while (i < n) {
-                                if (flCallEnd(records, i, placed, windows, lines, heights, mainModel, page) >= 0) {
-                                    nome.Port.cellsSet(called, i, page);
+                            nome.Port.cellsDrop(lineNext, lineCount);
+                            done = Fragment.frIsComplete(trialFrags, frag);
+                            i = 0;
+                            while (i < nome.Port.cellsLen(found)) {
+                                int calledNote = nome.Port.cellsAt(found, i);
+                                if (nome.Port.cellsAt(called, calledNote) < 0) {
+                                    pending += 1;
                                 }
+                                nome.Port.cellsSet(called, calledNote, page);
                                 i += 1;
                             }
                             if (tracks > 0) {
-                                flAcceptedItems(boxes, mainModel, parents, frags, placed, page, consumed);
+                                flAcceptedItems(boxes, mainModel, parents, trialFrags, placed, page, consumed);
                             }
-                            int mark = fm / Fragment.frStride();
+                            int mark = Fragment.frCount(frags);
+                            int trialCount = Fragment.frCount(trialFrags);
+                            int trialLinksN = Fragment.flCount(trialLinks);
+                            rootfrag = Fragment.frAppend(frags, links, trialFrags, trialLinks, 0, trialCount, 0, trialLinksN, frag);
                             Round.rdTokens(frags, tokens, prevmark, mark, Boxtree.bxCount(boxes));
+                            if (transformed == 0) {
+                                Round.rdTokens(frags, currentTokens, prevmark, mark, Boxtree.bxCount(boxes));
+                            }
                             if (done == 0) {
                                 flProgressSave(frags, boxes, mainModel, mark, progressExtents);
                             }
@@ -659,23 +811,28 @@ public final class Footflow {
                             acceptedHeight = ph;
                             prevmark = mark;
                         } else {
-                            nome.Port.cellsDrop(frags, fm);
-                            nome.Port.cellsDrop(links, lm);
+                            Blocklayout.blTokUndo(lineNext, lineCount);
                             count = keep;
                             area = Footnote.fnAreaHeight(overhead, Footnote.fnPlacedHeight(costs, from, count), count);
                         }
                     }
                 }
             }
+            if (transformed == 1) {
+                flCopy(tokens, currentTokens);
+            }
             if ((mainroom == 0) || ((rootfrag >= 0) && (Fragment.frAt(frags, rootfrag, Fragment.ffBlockSize()) == 0))) {
+                int prefix = flCalledPrefix(called, from);
+                int fullRoom = Lu.luMax(1, ph - overhead);
                 limit = ph;
-                if (shared == 1) {
-                    Footpara.fpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, Lu.luMax(1, limit - overhead), nome.Port.cellsAt(ainfo, 1), ph - nome.Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
-                } else {
-                    flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, Lu.luMax(1, limit - overhead), mode, dir, costs, complete);
+                if (prefix > 0) {
+                    if (shared == 1) {
+                        Footpara.fpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, nome.Port.cellsAt(ainfo, 1), ph - nome.Port.cellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+                    } else {
+                        flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, prefix, aw, fullRoom, mode, dir, costs, complete, cache, bodies, children);
+                    }
                 }
-                int pending = flCalledPrefix(called, from);
-                count = Footnote.fnPlace(costs, from, pending, overhead, ph);
+                count = Footnote.fnPlace(costs, from, prefix, overhead, ph);
                 count = flThroughPartial(complete, from, count);
                 area = Footnote.fnAreaHeight(overhead, Footnote.fnPlacedHeight(costs, from, count), count);
             }
@@ -726,7 +883,7 @@ public final class Footflow {
                 while ((remaining > 0) && (partial == 0)) {
                     int b = Footnote.fnRecordAt(records, from, 3);
                     int mark = Fragment.frCount(frags);
-                    int f = flLayout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, ntokens, b, aw, Lu.luMax(1, limit - overhead), mode, dir);
+                    int f = flAppendBody(frags, links, cache, bodies, children, from);
                     flOut(noteout, page, b, f, nome.Port.cellsAt(ainfo, 1) + Blocklayout.blInlineOffset(model, b, aw, dir), y + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockStart()));
                     y += nome.Port.cellsAt(costs, from);
                     Round.rdTokens(frags, ntokens, nprev, mark, Boxtree.bxCount(boxes));
@@ -734,10 +891,18 @@ public final class Footflow {
                     if (Fragment.frIsComplete(frags, f) == 1) {
                         from += 1;
                     } else {
+                        flCacheAdvance(cache, from);
                         partial = 1;
                     }
                     remaining -= 1;
                 }
+            }
+            i = before;
+            while (i < from) {
+                if (nome.Port.cellsAt(called, i) >= 0) {
+                    pending -= 1;
+                }
+                i += 1;
             }
             if (nome.Port.cellsLen(pagefrags) > nome.Port.limitOf(Limits.lkPages())) {
                 nome.Port.limitBreach(Limits.lkPages(), nome.Port.cellsLen(pagefrags));
@@ -760,24 +925,31 @@ public final class Footflow {
         Round.rdTokenPages(frags, links, pagefrags, pages);
         Round.rdOutPages(frags, links, noteout, pages);
         int stateCount = Fragment.frBoxState(frags, pages, Boxtree.bxCount(boxes), state);
-        nome.Port.Cells footseen = nome.Port.newCells();
-        int sb = 0;
+        nome.Port.Cells anchorPages = nome.Port.newCells();
+        int nn = Dom.nodeCount(nodes);
+        int anchorBox = 0;
         int at = 0;
-        while (sb < Boxtree.bxCount(boxes)) {
-            nome.Port.cellsPush(footseen, 0);
-            sb += 1;
-        }
-        while (at < nome.Port.cellsLen(fanchors)) {
-            int el = nome.Port.cellsAt(fanchors, at);
-            int b = 0;
-            while (b < Boxtree.bxCount(boxes)) {
-                if ((Boxtree.bxAt(boxes, b, Boxtree.bfEl()) == el) && (nome.Port.cellsAt(footseen, b) == 0)) {
-                    nome.Port.cellsSet(state, b, nome.Port.cellsAt(fanchors, at + 1));
-                    nome.Port.cellsSet(footseen, b, 1);
+        if (nome.Port.cellsLen(fanchors) > 0) {
+            nome.Port.cellsFill(anchorPages, nn, -1);
+            while (at < nome.Port.cellsLen(fanchors)) {
+                int el = nome.Port.cellsAt(fanchors, at);
+                if ((el >= 0) && (el < nn)) {
+                    if (nome.Port.cellsAt(anchorPages, el) < 0) {
+                        nome.Port.cellsSet(anchorPages, el, nome.Port.cellsAt(fanchors, at + 1));
+                    }
                 }
-                b += 1;
+                at += 4;
             }
-            at += 4;
+            while (anchorBox < Boxtree.bxCount(boxes)) {
+                int el = Boxtree.bxAt(boxes, anchorBox, Boxtree.bfEl());
+                if ((el >= 0) && (el < nn)) {
+                    int page = nome.Port.cellsAt(anchorPages, el);
+                    if (page >= 0) {
+                        nome.Port.cellsSet(state, anchorBox, page);
+                    }
+                }
+                anchorBox += 1;
+            }
         }
         return stateCount;
     }

@@ -466,19 +466,17 @@
                             ^Blob t ^Cells rows ^Cells wmd ^Cells imgs ^Cells pgen ^Cells pimg
                             ^Blobs faces ^Blob fdesc ^Cells fspan
                             ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
-                            ^Cells records ^I32 from ^Cells cursor ^Cells state
+                            ^Cells records ^I32 from ^I32 count ^Cells cursor ^Cells state
                             ^I32 rel ^I32 page ^I32 prog ^I32 avail ^I32 room
                             ^I32 x ^I32 bottom ^I32 mode ^I32 dir ^I32 root ^I32 vw ^I32 vh
                             ^:mut ^Cells costs ^:mut ^Cells complete]
-  (cells-drop costs 0) (cells-drop complete 0)
-  (let [^:mut ^I32 i 0 ^:mut ^I32 want 1 ^:mut ^I32 previous 0
-        ^I32 n (fn-record-count records)
+  (let [^:mut ^I32 i from ^:mut ^I32 want 1 ^:mut ^I32 previous 0
         ^Cells info (new-cells) ^Cells nc (new-cells) ^Cells ns (new-cells)
         ^Cells status (new-cells) ^Cells tape (new-cells)
         ^Cells links (new-cells) ^Cells anchors (new-cells) ^Cells unicode (new-cells)]
-    (while (< i n)
-      (do (cells-push costs (+ room 1)) (cells-push complete 0) (set i (+ i 1))))
-    (while (<= want (- n from))
+    (while (< i (+ from count))
+      (do (cells-set costs i (+ room 1)) (cells-set complete i 0) (set i (+ i 1))))
+    (while (<= want count)
       (do (fp-layout sourceboxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
                      cpg cdt cdx cdb records from want cursor state rel page prog avail room
                      x bottom mode dir root vw vh info nc ns status tape links anchors unicode)

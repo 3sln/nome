@@ -311,6 +311,34 @@ pub fn fr_child_inline(frags: &mut crate::port::Cells, links: &mut crate::port::
 pub fn fr_child_block(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, row: i32, k: i32) -> i32 {
     return fl_at(links, fr_at(frags, row, ff_first()) + k, fl_block_offset());
 }
+pub fn fr_append(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, src: &mut crate::port::Cells, srclinks: &mut crate::port::Cells, from: i32, to: i32, link_from: i32, link_to: i32, root: i32) -> i32 {
+    // An isolated layout's fragment rows and links, rebased onto the
+    // accepted flow. The source owns all the links in the slice.
+    let fbase: i32 = fr_count(frags);
+    let lbase: i32 = fl_count(links);
+    let frag_delta: i32 = fbase - from;
+    let link_delta: i32 = lbase - link_from;
+    let fsize: i32 = to - from;
+    let lsize: i32 = link_to - link_from;
+    let mut f: i32 = fbase;
+    let mut l: i32 = lbase;
+    crate::port::cells_append(frags, src, from * fr_stride(), fsize * fr_stride());
+    crate::port::cells_append(links, srclinks, link_from * fl_stride(), lsize * fl_stride());
+    while f < (fbase + fsize) {
+        let at: i32 = (f * fr_stride()) + ff_first();
+        let v: i32 = crate::port::cells_at(frags, at);
+        if v >= link_from {
+            crate::port::cells_set(frags, at, v + link_delta);
+        }
+        f += 1;
+    }
+    while l < (lbase + lsize) {
+        let at: i32 = l * fl_stride();
+        crate::port::cells_set(links, at, crate::port::cells_at(links, at) + frag_delta);
+        l += 1;
+    }
+    return root + frag_delta;
+}
 pub fn fr_is_complete(frags: &mut crate::port::Cells, row: i32) -> i32 {
     // Did the box finish in this fragment? The one question paint
     // never asks and fragmentation asks of everything.

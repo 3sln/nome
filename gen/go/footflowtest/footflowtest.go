@@ -276,3 +276,40 @@ func TestFootnotePaintMembershipFollowsBoxAncestryNotDomOwnership(t *testing.T) 
 	port.AssertEq(t, port.CellsAt(mask, 2), 1, "a body descendant follows its source root")
 	port.AssertEq(t, port.CellsAt(mask, 3), 0, "the detached call stays in main flow despite its originating note")
 }
+
+func TestFootnoteLayoutWorkCountDependsOnTheCandidatePrefix(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var records *port.Cells = port.NewCells()
+	var costs *port.Cells = port.NewCells()
+	var complete *port.Cells = port.NewCells()
+	var cache *port.Cells = port.NewCells()
+	var bodies *port.Cells = port.NewCells()
+	var children *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < 32 {
+		testBox(boxes, i)
+		adjoin.AfPush(facts, 2, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0)
+		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 40, 60)
+		footnote.FnRecord(records, i, i, i, 0, 0)
+		i += 1
+	}
+	port.CellsFill(costs, 32, -1)
+	port.CellsFill(complete, 32, 0)
+	footflow.FlCacheInit(cache, 32)
+	port.AssertEq(t, footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 0, 2, 100, 80, 0, 0, costs, complete, cache, bodies, children), 2, "only the two candidate bodies lay out")
+	port.AssertEq(t, port.CellsAt(costs, 2), -1, "uncalled notes retain their prior costs")
+	port.AssertEq(t, footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 100, 80, 0, 0, costs, complete, cache, bodies, children), 1, "the deferred body at the same size reuses layout")
+	port.AssertEq(t, footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 100, 120, 0, 0, costs, complete, cache, bodies, children), 2, "changing the footnote cap invalidates both costs")
+	port.AssertEq(t, footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 80, 120, 0, 0, costs, complete, cache, bodies, children), 2, "changing the frame width invalidates both costs")
+	port.AssertEq(t, footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 100, 80, 0, 0, costs, complete, cache, bodies, children), 0, "an alternating frame can return to an earlier layout")
+	footflow.FlCacheAdvance(cache, 1)
+	port.AssertEq(t, footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 80, 120, 0, 0, costs, complete, cache, bodies, children), 1, "only the continued body's changed token needs layout")
+}

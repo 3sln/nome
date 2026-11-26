@@ -1351,22 +1351,16 @@ public final class Round {
         }
         return 1;
     }
-    public static int rdLineWindows(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells next, nome.Port.Cells windows) {
+    public static int rdLineWindowsCore(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells next, nome.Port.Cells windows, int trial) {
         // Every placement's window, in `rd-lw-*`'s first five cells, the
         // rule cells nought for `rd-column-rules`; `next` is
         // scratch, the line each paragraph resumes at. Answers how many
         // placements have one.
         nome.Port.cellsDrop(windows, 0);
-        nome.Port.cellsDrop(next, 0);
         int n = rdFpCount(placed);
         int nb = nome.Port.cellsLen(lines) / Blocklayout.blLinesStride();
-        int b = 0;
         int p = 0;
         int got = 0;
-        while (b < nb) {
-            nome.Port.cellsPush(next, 0);
-            b += 1;
-        }
         while (p < n) {
             int box = rdFpAt(placed, p, rdFpBox());
             int f = rdFpAt(placed, p, rdFpFrag());
@@ -1389,7 +1383,11 @@ public final class Round {
                     if (out >= 0) {
                         end = out;
                     }
-                    nome.Port.cellsSet(next, box, end);
+                    if (trial == 1) {
+                        Blocklayout.blTokSet(next, box, end);
+                    } else {
+                        nome.Port.cellsSet(next, box, end);
+                    }
                     if (from > 0) {
                         low = Lu.luAdd(edge, Blocklayout.blLinesSpan(heights, first, 0, from));
                         shift = Blocklayout.blEdgeStart(model, brk, box, 1) - low;
@@ -1445,6 +1443,16 @@ public final class Round {
             p += 1;
         }
         return got;
+    }
+    public static int rdLineWindows(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells next, nome.Port.Cells windows) {
+        nome.Port.cellsDrop(next, 0);
+        nome.Port.cellsFill(next, nome.Port.cellsLen(lines) / Blocklayout.blLinesStride(), 0);
+        return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 0);
+    }
+    public static int rdLineWindowsTrial(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells next, nome.Port.Cells windows) {
+        // Carry paragraph continuations across accepted pages. The caller
+        // drops the undo log on acceptance or rolls it back on rejection.
+        return rdLineWindowsCore(frags, placed, lines, heights, model, brk, next, windows, 1);
     }
     public static int rdLwRepeated(nome.Port.Cells windows, int p) {
         // A table-repeat bit shares the column-rule count's sign; its
@@ -4468,6 +4476,15 @@ public final class Round {
         }
         return got;
     }
+    public static int rdPlacePage(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells sizes, int pf, int page, int avail, int room, nome.Port.Cells placed) {
+        if (pf >= 0) {
+            int pmode = Fragment.frAt(frags, pf, Fragment.ffMode());
+            int ai = rdPageAvail(sizes, page, avail);
+            int ab = rdPageRoom(sizes, page, room);
+            rdPlaceDescend(frags, links, pf, page, 0, 0, Geom.gmWidth(ai, ab, pmode), Geom.gmHeight(ai, ab, pmode), placed);
+        }
+        return rdFpCount(placed);
+    }
     public static int rdPlacements(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells sizes, int avail, int room, nome.Port.Cells placed) {
         // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
         // record. Answers how many.
@@ -4491,13 +4508,7 @@ public final class Round {
         // a break that reached the root was never propagated there before
         // D1068, so no host had read a placement list with one in front.
         while (p < n) {
-            int pf = nome.Port.cellsAt(pagefrags, p);
-            if (pf >= 0) {
-                int pmode = Fragment.frAt(frags, pf, Fragment.ffMode());
-                int ai = rdPageAvail(sizes, p, avail);
-                int ab = rdPageRoom(sizes, p, room);
-                rdPlaceDescend(frags, links, pf, p, 0, 0, Geom.gmWidth(ai, ab, pmode), Geom.gmHeight(ai, ab, pmode), placed);
-            }
+            rdPlacePage(frags, links, sizes, nome.Port.cellsAt(pagefrags, p), p, avail, room, placed);
             p += 1;
         }
         return rdFpCount(placed);

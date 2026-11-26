@@ -600,13 +600,12 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	return started
 }
 
-func FpCosts(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, records *port.Cells, from int32, cursor *port.Cells, state *port.Cells, rel int32, page int32, prog int32, avail int32, room int32, x int32, bottom int32, mode int32, dir int32, root int32, vw int32, vh int32, costs *port.Cells, complete *port.Cells) int32 {
-	port.CellsDrop(costs, 0)
-	port.CellsDrop(complete, 0)
-	var i int32 = 0
+func FpCosts(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, records *port.Cells, from int32, count int32, cursor *port.Cells, state *port.Cells, rel int32, page int32, prog int32, avail int32, room int32, x int32, bottom int32, mode int32, dir int32, root int32, vw int32, vh int32, costs *port.Cells, complete *port.Cells) int32 {
+	costsV := costs.V
+	completeV := complete.V
+	var i int32 = from
 	var want int32 = 1
 	var previous int32 = 0
-	var n int32 = footnote.FnRecordCount(records)
 	var info *port.Cells = port.NewCells()
 	var nc *port.Cells = port.NewCells()
 	var ns *port.Cells = port.NewCells()
@@ -615,23 +614,23 @@ func FpCosts(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text
 	var links *port.Cells = port.NewCells()
 	var anchors *port.Cells = port.NewCells()
 	var unicode *port.Cells = port.NewCells()
-	for i < n {
-		port.CellsPush(costs, room+1)
-		port.CellsPush(complete, 0)
+	for i < (from + count) {
+		costsV[i] = (room + 1)
+		completeV[i] = 0
 		i += 1
 	}
-	for want <= (n - from) {
+	for want <= count {
 		FpLayout(sourceboxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nc, ns, status, tape, links, anchors, unicode)
 		if port.CellsAt(info, 2) < want {
 			return 0
 		}
 		var high int32 = port.CellsAt(info, 0)
-		port.CellsSet(costs, from+(want-1), high-previous)
+		costsV[from+(want-1)] = (high - previous)
 		previous = high
 		if port.CellsAt(info, 1) < want {
 			return 0
 		}
-		port.CellsSet(complete, from+(want-1), 1)
+		completeV[from+(want-1)] = 1
 		want += 1
 	}
 	return 0

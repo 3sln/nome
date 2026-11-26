@@ -38,7 +38,7 @@
             [nome.aspectratio :refer [ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
             [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set limit-of limit-breach]]
+                               cells-set cells-fill limit-of limit-breach]]
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bx-marker bf-inner]]
@@ -78,7 +78,7 @@
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed
                                       bm-grid-w bm-float bl-line-count
                                       bl-line-first bl-lines-span
-                                      bl-lines-stride bl-edge-start bl-decoration
+                                      bl-lines-stride bl-edge-start bl-decoration bl-tok-set
                                       bl-mc-columns bl-mc-width bm-mc-gap
                                       bm-anchor-line bm-anchor-before
                                       bm-min-block bm-max-block
@@ -1669,23 +1669,18 @@
       (return 0))
     (return 1)))
 
-(defn ^:pub ^I32 rd-line-windows [^Cells frags ^Cells placed ^Cells lines
+(defn ^I32 rd-line-windows-core [^Cells frags ^Cells placed ^Cells lines
                                   ^Cells heights ^Cells model ^Cells brk
-                                  ^:mut ^Cells next ^:mut ^Cells windows]
+                                  ^:mut ^Cells next ^:mut ^Cells windows ^I32 trial]
   (comment "Every placement's window, in `rd-lw-*`'s first five cells, the")
   (comment "rule cells nought for `rd-column-rules`; `next` is")
   (comment "scratch, the line each paragraph resumes at. Answers how many")
   (comment "placements have one.")
   (cells-drop windows 0)
-  (cells-drop next 0)
   (let [^I32 n (rd-fp-count placed)
         ^I32 nb (quot (cells-len lines) (bl-lines-stride))
-        ^:mut ^I32 b 0
         ^:mut ^I32 p 0
         ^:mut ^I32 got 0]
-    (while (< b nb)
-      (do (cells-push next 0)
-          (set b (+ b 1))))
     (while (< p n)
       (let [^I32 box (rd-fp-at placed p (rd-fp-box))
             ^I32 f (rd-fp-at placed p (rd-fp-frag))
@@ -1705,7 +1700,9 @@
               (if (>= (td-base model box) 0) (set from 0))
               (if (>= out 0)
                 (set end out))
-              (cells-set next box end)
+              (if (== trial 1)
+                (bl-tok-set next box end)
+                (cells-set next box end))
               (if (> from 0)
                 (do (set low (lu-add edge (bl-lines-span heights first 0 from)))
                     (set shift (- (bl-edge-start model brk box 1) low))))
@@ -1747,6 +1744,20 @@
           (set got (+ got 1)))
         (set p (+ p 1))))
     (return got)))
+
+(defn ^:pub ^I32 rd-line-windows [^Cells frags ^Cells placed ^Cells lines
+                                  ^Cells heights ^Cells model ^Cells brk
+                                  ^:mut ^Cells next ^:mut ^Cells windows]
+  (cells-drop next 0)
+  (cells-fill next (quot (cells-len lines) (bl-lines-stride)) 0)
+  (return (rd-line-windows-core frags placed lines heights model brk next windows 0)))
+
+(defn ^:pub ^I32 rd-line-windows-trial [^Cells frags ^Cells placed ^Cells lines
+                                        ^Cells heights ^Cells model ^Cells brk
+                                        ^:mut ^Cells next ^:mut ^Cells windows]
+  (comment "Carry paragraph continuations across accepted pages. The caller")
+  (comment "drops the undo log on acceptance or rolls it back on rejection.")
+  (return (rd-line-windows-core frags placed lines heights model brk next windows 1)))
 
 (defn ^:pub ^I32 rd-lw-repeated [^Cells windows ^I32 p]
   (comment "A table-repeat bit shares the column-rule count's sign; its")
@@ -4619,6 +4630,16 @@
         (set r (+ r 1))))
     (return got)))
 
+(defn ^:pub ^I32 rd-place-page [^Cells frags ^Cells links ^Cells sizes
+                                 ^I32 pf ^I32 page ^I32 avail ^I32 room
+                                 ^:mut ^Cells placed]
+  (if (>= pf 0)
+    (let [^I32 pmode (fr-at frags pf (ff-mode))
+          ^I32 ai (rd-page-avail sizes page avail) ^I32 ab (rd-page-room sizes page room)]
+      (rd-place-descend frags links pf page 0 0 (gm-width ai ab pmode)
+                        (gm-height ai ab pmode) placed)))
+  (return (rd-fp-count placed)))
+
 (defn ^:pub ^I32 rd-placements [^Cells frags ^Cells links ^Cells pagefrags
                                 ^Cells sizes ^I32 avail ^I32 room
                                 ^:mut ^Cells placed]
@@ -4644,13 +4665,7 @@
     (comment "a break that reached the root was never propagated there before")
     (comment "D1068, so no host had read a placement list with one in front.")
     (while (< p n)
-      (do (let [^I32 pf (cells-at pagefrags p)]
-            (if (>= pf 0)
-              (let [^I32 pmode (fr-at frags pf (ff-mode))
-                    ^I32 ai (rd-page-avail sizes p avail)
-                    ^I32 ab (rd-page-room sizes p room)]
-                (rd-place-descend frags links pf p 0 0 (gm-width ai ab pmode)
-                                  (gm-height ai ab pmode) placed))))
+      (do (rd-place-page frags links sizes (cells-at pagefrags p) p avail room placed)
           (set p (+ p 1))))
     (return (rd-fp-count placed))))
 

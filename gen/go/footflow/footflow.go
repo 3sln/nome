@@ -56,20 +56,23 @@ func FlInit(boxes *port.Cells, nodes *port.Cells, text *port.Cells, pgen *port.C
 
 func FlBodyMask(boxes *port.Cells, kids *port.Cells, records *port.Cells, out *port.Cells) int32 {
 	port.CellsDrop(out, 0)
+	var nb int32 = boxtree.BxCount(boxes)
+	var n int32 = footnote.FnRecordCount(records)
 	var parents *port.Cells = port.NewCells()
+	var roots *port.Cells = port.NewCells()
+	var i int32 = 0
 	var b int32 = 0
 	textfaces.TfBoxParents(boxes, kids, parents)
-	for b < boxtree.BxCount(boxes) {
+	port.CellsFill(roots, nb, 0)
+	for i < n {
+		port.CellsSet(roots, footnote.FnRecordAt(records, i, 3), 1)
+		i += 1
+	}
+	for b < nb {
 		var at int32 = b
 		var belongs int32 = 0
-		for at >= 0 {
-			var n int32 = 0
-			for n < footnote.FnRecordCount(records) {
-				if at == footnote.FnRecordAt(records, n, 3) {
-					belongs = 1
-				}
-				n += 1
-			}
+		for (at >= 0) && (belongs == 0) {
+			belongs = port.CellsAt(roots, at)
 			at = port.CellsAt(parents, at)
 		}
 		port.CellsPush(out, belongs)
@@ -93,77 +96,104 @@ func FlWidths(records *port.Cells, width int32, model *port.Cells) int32 {
 	return 0
 }
 
-func flUnder(nodes *port.Cells, node int32, root int32) int32 {
-	var n int32 = node
-	for n >= 0 {
-		if n == root {
-			return 1
+func flIndex(records *port.Cells, field int32, size int32, heads *port.Cells, next *port.Cells) int32 {
+	var n int32 = footnote.FnRecordCount(records)
+	var i int32 = n - 1
+	port.CellsFill(heads, size, -1)
+	port.CellsFill(next, n, -1)
+	for i >= 0 {
+		var key int32 = footnote.FnRecordAt(records, i, field)
+		if (key >= 0) && (key < size) {
+			port.CellsSet(next, i, port.CellsAt(heads, key))
+			port.CellsSet(heads, key, i)
 		}
-		n = dom.NodeAt(nodes, n, dom.NfParent())
+		i -= 1
+	}
+	return n
+}
+
+func flBindOwner(records *port.Cells, bound *port.Cells, heads *port.Cells, next *port.Cells, nodes *port.Cells, el int32, para int32, line int32) int32 {
+	boundV := bound.V
+	headsV := heads.V
+	nextV := next.V
+	var at int32 = el
+	for at >= 0 {
+		var i int32 = headsV[at]
+		for i >= 0 {
+			if boundV[i] == 0 {
+				footnote.FnBindLine(records, i, para, line)
+				boundV[i] = 1
+			}
+			i = nextV[i]
+		}
+		at = dom.NodeAt(nodes, at, dom.NfParent())
 	}
 	return 0
 }
 
 func FlBind(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, texts *port.Cells, runs *port.Cells, lines *port.Cells, records *port.Cells) int32 {
 	runsV := runs.V
-	var i int32 = 0
+	var n int32 = footnote.FnRecordCount(records)
+	var nb int32 = boxtree.BxCount(boxes)
 	var up *port.Cells = port.NewCells()
+	var heads *port.Cells = port.NewCells()
+	var next *port.Cells = port.NewCells()
+	var bound *port.Cells = port.NewCells()
+	var b int32 = 0
+	var i int32 = 0
+	if n == 0 {
+		return 0
+	}
 	textfaces.TfBoxParents(boxes, kids, up)
-	for i < footnote.FnRecordCount(records) {
-		var call int32 = footnote.FnRecordAt(records, i, 2)
-		var b int32 = 0
-		var bound int32 = 0
-		for (b < boxtree.BxCount(boxes)) && (bound == 0) {
-			var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-			var at int32 = dlbuild.TxRunsAt(texts, b)
-			var line int32 = 0
-			if (el >= 0) && (at >= 0) {
-				if flUnder(nodes, el, call) == 1 {
-					for (line < dlbuild.TxLines(texts, b)) && (bound == 0) {
-						var count int32 = runsV[at]
-						if count > 0 {
-							footnote.FnBindLine(records, i, dlbuild.TxOwner(texts, b), line)
-							bound = 1
-						}
-						at += 1 + (count * 3)
-						line += 1
-					}
+	flIndex(records, 2, dom.NodeCount(nodes), heads, next)
+	port.CellsFill(bound, n, 0)
+	for b < nb {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var at int32 = dlbuild.TxRunsAt(texts, b)
+		var line int32 = 0
+		var count int32 = dlbuild.TxLines(texts, b)
+		if (el >= 0) && (at >= 0) {
+			for line < count {
+				if runsV[at] > 0 {
+					flBindOwner(records, bound, heads, next, nodes, el, dlbuild.TxOwner(texts, b), line)
+					line = count
+				} else {
+					at += 1
+					line += 1
 				}
 			}
-			b += 1
 		}
-		if bound == 0 {
+		b += 1
+	}
+	for i < n {
+		if port.CellsAt(bound, i) == 0 {
 			var parent int32 = port.CellsAt(up, footnote.FnRecordAt(records, i, 3))
 			var fallback int32 = -1
+			var found int32 = 0
 			for parent >= 0 {
 				if (fallback < 0) && (boxtree.BxAt(boxes, parent, boxtree.BfOuter()) == display.OtBlock()) {
 					fallback = parent
 				}
 				if blocklayout.BlLineCount(lines, parent) > 0 {
 					footnote.FnBindLine(records, i, parent, blocklayout.BlLineCount(lines, parent)-1)
-					bound = 1
+					found = 1
 					parent = -1
 				} else {
 					parent = port.CellsAt(up, parent)
 				}
 			}
-			if (bound == 0) && (fallback >= 0) {
+			if (found == 0) && (fallback >= 0) {
 				footnote.FnBindLine(records, i, fallback, 0)
 			}
 		}
 		i += 1
 	}
-	return 0
+	return n
 }
 
 func flCopy(src *port.Cells, dst *port.Cells) int32 {
-	srcV := src.V
 	port.CellsDrop(dst, 0)
-	var i int32 = 0
-	for i < int32(len(srcV)) {
-		port.CellsPush(dst, srcV[i])
-		i += 1
-	}
+	port.CellsAppend(dst, src, 0, port.CellsLen(src))
 	return 0
 }
 
@@ -176,51 +206,64 @@ func flOut(out *port.Cells, page int32, box int32, frag int32, x int32, y int32)
 	return 0
 }
 
-func flLayout(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, tokens *port.Cells, box int32, width int32, room int32, mode int32, dir int32) int32 {
-	var tok *port.Cells = port.NewCells()
-	var results *port.Cells = port.NewCells()
+func flLayout(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, tokens *port.Cells, box int32, width int32, room int32, mode int32, dir int32, capped int32) int32 {
+	port.CellsDrop(frags, 0)
+	port.CellsDrop(links, 0)
 	var usedRoom int32 = room
-	for port.CellsLen(results) < (fragment.FrCount(frags) * blocklayout.BrStride()) {
-		port.CellsPush(results, 0)
-	}
 	if (adjoin.AfAt(facts, box, adjoin.AfFlow()) == 2) && (adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0) {
 		usedRoom = lu.LuNone()
 	}
-	flCopy(tokens, tok)
-	round.RdTokenRoom(tok, boxtree.BxCount(boxes), room, 0)
-	return blocklayout.BlLayoutFrame(frags, links, results, port.NewCells(), port.NewCells(), boxes, kids, facts, port.NewCells(), model, port.NewCells(), brk, lines, tok, intr, heights, box, width, usedRoom, room, breaks.BkTypePage(), mode, dir)
+	round.RdTokenRoom(tokens, boxtree.BxCount(boxes), room, capped)
+	return blocklayout.BlLayoutFrame(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, port.NewCells(), model, port.NewCells(), brk, lines, tokens, intr, heights, box, width, usedRoom, room, breaks.BkTypePage(), mode, dir)
+}
+
+func flTrialPlace(frags *port.Cells, links *port.Cells, frag int32, page int32, sizes *port.Cells, width int32, room int32, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, placed *port.Cells, windows *port.Cells, next *port.Cells) int32 {
+	port.CellsDrop(placed, 0)
+	round.RdPlacePage(frags, links, sizes, frag, page, width, room, placed)
+	return round.RdLineWindowsTrial(frags, placed, lines, heights, model, brk, next, windows)
+}
+
+func flPolicyTrial(records *port.Cells, called *port.Cells, from int32, count int32, heads *port.Cells, next *port.Cells, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, page int32, room int32) int32 {
+	calledV := called.V
+	headsV := heads.V
+	nextV := next.V
+	var p int32 = 0
+	var roomLimit int32 = room
+	for p < round.RdFpCount(placed) {
+		if round.RdFpAt(placed, p, round.RdFpPage()) == page {
+			var para int32 = round.RdFpAt(placed, p, round.RdFpBox())
+			if (para >= 0) && (para < int32(len(headsV))) {
+				var i int32 = headsV[para]
+				var start int32 = round.RdLwAt(windows, p, round.RdLwFrom())
+				var end int32 = round.RdLwAt(windows, p, round.RdLwTo())
+				for i >= 0 {
+					if (i >= (from + count)) && ((calledV[i] < 0) && (footnote.FnRecordAt(records, i, 4) > 0)) {
+						var line int32 = footnote.FnRecordAt(records, i, 8)
+						if (line >= start) && ((end < 0) || (line < end)) {
+							var at int32 = footnote.FnBreakAt(footnote.FnRecordAt(records, i, 4), 0, line-start, blocklayout.BlLineCount(lines, para)-start, blocklayout.BlBreakAt(brk, para, blocklayout.BlOrphans()), blocklayout.BlBreakAt(brk, para, blocklayout.BlWidows()))
+							var cut int32 = round.RdFpAt(placed, p, round.RdFpBlock())
+							if at > 0 {
+								cut = ((cut + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())) + round.RdLwAt(windows, p, round.RdLwShift())) + blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, para), 0, start+at)
+							}
+							if (cut > 0) || ((count > 0) && (calledV[from] >= 0)) {
+								roomLimit = lu.LuMin(roomLimit, cut)
+							}
+						}
+					}
+					i = nextV[i]
+				}
+			}
+		}
+		p += 1
+	}
+	return roomLimit
 }
 
 func FlPolicyRoom(records *port.Cells, called *port.Cells, from int32, count int32, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, page int32, room int32) int32 {
-	calledV := called.V
-	var i int32 = from + count
-	var roomLimit int32 = room
-	for i < footnote.FnRecordCount(records) {
-		if (calledV[i] < 0) && (footnote.FnRecordAt(records, i, 4) > 0) {
-			var para int32 = footnote.FnRecordAt(records, i, 7)
-			var line int32 = footnote.FnRecordAt(records, i, 8)
-			var p int32 = 0
-			for p < round.RdFpCount(placed) {
-				if (round.RdFpAt(placed, p, round.RdFpPage()) == page) && (round.RdFpAt(placed, p, round.RdFpBox()) == para) {
-					var start int32 = round.RdLwAt(windows, p, round.RdLwFrom())
-					var end int32 = round.RdLwAt(windows, p, round.RdLwTo())
-					if (line >= start) && ((end < 0) || (line < end)) {
-						var at int32 = footnote.FnBreakAt(footnote.FnRecordAt(records, i, 4), 0, line-start, blocklayout.BlLineCount(lines, para)-start, blocklayout.BlBreakAt(brk, para, blocklayout.BlOrphans()), blocklayout.BlBreakAt(brk, para, blocklayout.BlWidows()))
-						var cut int32 = round.RdFpAt(placed, p, round.RdFpBlock())
-						if at > 0 {
-							cut = ((cut + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())) + round.RdLwAt(windows, p, round.RdLwShift())) + blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, para), 0, start+at)
-						}
-						if (cut > 0) || ((count > 0) && (calledV[from] >= 0)) {
-							roomLimit = lu.LuMin(roomLimit, cut)
-						}
-					}
-				}
-				p += 1
-			}
-		}
-		i += 1
-	}
-	return roomLimit
+	var heads *port.Cells = port.NewCells()
+	var next *port.Cells = port.NewCells()
+	flIndex(records, 7, blocklayout.BmCount(model), heads, next)
+	return flPolicyTrial(records, called, from, count, heads, next, placed, windows, lines, heights, model, brk, page, room)
 }
 
 func flUnit(ends *port.Cells, end int32, calls int32) int32 {
@@ -251,22 +294,30 @@ func flUnit(ends *port.Cells, end int32, calls int32) int32 {
 	return i
 }
 
-func FlCallEnd(records *port.Cells, i int32, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, page int32) int32 {
+func flCallAt(records *port.Cells, i int32, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, p int32) int32 {
 	var para int32 = footnote.FnRecordAt(records, i, 7)
 	var line int32 = footnote.FnRecordAt(records, i, 8)
+	var to int32 = round.RdLwAt(windows, p, round.RdLwTo())
+	if blocklayout.BlLineCount(lines, para) == 0 {
+		return lu.LuMax(0, round.RdFpAt(placed, p, round.RdFpBlock()))
+	}
+	if (line >= round.RdLwAt(windows, p, round.RdLwFrom())) && ((to < 0) || (line < to)) {
+		return lu.LuMax(0, ((round.RdFpAt(placed, p, round.RdFpBlock())+round.RdLwAt(windows, p, round.RdLwShift()))+blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart()))+blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, para), 0, line+1))
+	}
+	return -1
+}
+
+func FlCallEnd(records *port.Cells, i int32, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, page int32) int32 {
+	var para int32 = footnote.FnRecordAt(records, i, 7)
 	var p int32 = 0
 	if para < 0 {
 		return -1
 	}
 	for p < round.RdFpCount(placed) {
 		if (round.RdFpAt(placed, p, round.RdFpPage()) == page) && (round.RdFpAt(placed, p, round.RdFpBox()) == para) {
-			if blocklayout.BlLineCount(lines, para) == 0 {
-				return lu.LuMax(0, round.RdFpAt(placed, p, round.RdFpBlock()))
-			}
-			if line >= round.RdLwAt(windows, p, round.RdLwFrom()) {
-				if (round.RdLwAt(windows, p, round.RdLwTo()) < 0) || (line < round.RdLwAt(windows, p, round.RdLwTo())) {
-					return lu.LuMax(0, ((round.RdFpAt(placed, p, round.RdFpBlock())+round.RdLwAt(windows, p, round.RdLwShift()))+blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart()))+blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, para), 0, line+1))
-				}
+			var end int32 = flCallAt(records, i, placed, windows, lines, heights, model, p)
+			if end >= 0 {
+				return end
 			}
 		}
 		p += 1
@@ -274,12 +325,45 @@ func FlCallEnd(records *port.Cells, i int32, placed *port.Cells, windows *port.C
 	return -1
 }
 
-func flUnits(frags *port.Cells, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, records *port.Cells, called *port.Cells, from int32, page int32, units *port.Cells) int32 {
+func flPageCalls(records *port.Cells, from int32, heads *port.Cells, next *port.Cells, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, found *port.Cells, callEnds *port.Cells) int32 {
+	headsV := heads.V
+	nextV := next.V
+	callEndsV := callEnds.V
+	var p int32 = 0
+	var i int32 = 0
+	for i < port.CellsLen(found) {
+		callEndsV[port.CellsAt(found, i)] = -1
+		i += 1
+	}
+	port.CellsDrop(found, 0)
+	for p < round.RdFpCount(placed) {
+		var para int32 = round.RdFpAt(placed, p, round.RdFpBox())
+		if (para >= 0) && (para < int32(len(headsV))) {
+			var note int32 = headsV[para]
+			for note >= 0 {
+				if (note >= from) && (callEndsV[note] < 0) {
+					var end int32 = flCallAt(records, note, placed, windows, lines, heights, model, p)
+					if end >= 0 {
+						callEndsV[note] = end
+						port.CellsPush(found, note)
+					}
+				}
+				note = nextV[note]
+			}
+		}
+		p += 1
+	}
+	return port.CellsLen(found)
+}
+
+func flUnits(frags *port.Cells, placed *port.Cells, windows *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, called *port.Cells, found *port.Cells, callEnds *port.Cells, pending int32, page int32, units *port.Cells) int32 {
 	calledV := called.V
+	foundV := found.V
+	callEndsV := callEnds.V
 	var ends *port.Cells = port.NewCells()
 	var p int32 = 0
-	var i int32 = from
-	flUnit(ends, 0, 0)
+	var i int32 = 0
+	flUnit(ends, 0, pending)
 	for p < round.RdFpCount(placed) {
 		if round.RdFpAt(placed, p, round.RdFpPage()) == page {
 			var b int32 = round.RdFpAt(placed, p, round.RdFpBox())
@@ -301,14 +385,10 @@ func flUnits(frags *port.Cells, placed *port.Cells, windows *port.Cells, lines *
 		}
 		p += 1
 	}
-	for i < footnote.FnRecordCount(records) {
-		if calledV[i] >= 0 {
-			flUnit(ends, 0, 1)
-		} else {
-			var end int32 = FlCallEnd(records, i, placed, windows, lines, heights, model, page)
-			if end >= 0 {
-				flUnit(ends, end, 1)
-			}
+	for i < int32(len(foundV)) {
+		var note int32 = foundV[i]
+		if calledV[note] < 0 {
+			flUnit(ends, callEndsV[note], 1)
 		}
 		i += 1
 	}
@@ -325,20 +405,76 @@ func flUnits(frags *port.Cells, placed *port.Cells, windows *port.Cells, lines *
 	return 0
 }
 
-func flCosts(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, tokens *port.Cells, records *port.Cells, width int32, room int32, mode int32, dir int32, costs *port.Cells, complete *port.Cells) int32 {
-	port.CellsDrop(costs, 0)
-	port.CellsDrop(complete, 0)
-	var j int32 = 0
-	for j < footnote.FnRecordCount(records) {
-		var mf *port.Cells = port.NewCells()
-		var ml *port.Cells = port.NewCells()
-		var b int32 = footnote.FnRecordAt(records, j, 3)
-		var f int32 = flLayout(mf, ml, boxes, kids, facts, model, brk, lines, intr, heights, tokens, b, width, room, mode, dir)
-		port.CellsPush(costs, (fragment.FrAt(mf, f, fragment.FfBlockSize())+blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart()))+blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd()))
-		port.CellsPush(complete, fragment.FrIsComplete(mf, f))
+func FlCacheInit(cache *port.Cells, notes int32) int32 {
+	port.CellsDrop(cache, 0)
+	return port.CellsFill(cache, notes*2, -1)
+}
+
+func FlCacheAdvance(cache *port.Cells, note int32) int32 {
+	cacheV := cache.V
+	cacheV[note*2] = -1
+	cacheV[(note*2)+1] = -1
+	return 0
+}
+
+func flCacheFind(cache *port.Cells, head int32, width int32, room int32) int32 {
+	cacheV := cache.V
+	var row int32 = head
+	for row >= 0 {
+		if (cacheV[row] == width) && (cacheV[row+1] == room) {
+			return row
+		}
+		row = cacheV[row+9]
+	}
+	return -1
+}
+
+func FlCosts(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, tokens *port.Cells, records *port.Cells, from int32, count int32, width int32, room int32, mode int32, dir int32, costs *port.Cells, complete *port.Cells, cache *port.Cells, bodies *port.Cells, children *port.Cells) int32 {
+	costsV := costs.V
+	completeV := complete.V
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var j int32 = from
+	var misses int32 = 0
+	for j < (from + count) {
+		var head int32 = j * 2
+		var prior int32 = port.CellsAt(cache, head)
+		var row int32 = flCacheFind(cache, prior, width, room)
+		if row < 0 {
+			var b int32 = footnote.FnRecordAt(records, j, 3)
+			var f int32 = flLayout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, tokens, b, width, room, mode, dir, 0)
+			var firstFrag int32 = fragment.FrCount(bodies)
+			var firstLink int32 = fragment.FlCount(children)
+			var fragCount int32 = fragment.FrCount(frags)
+			var linkCount int32 = fragment.FlCount(links)
+			var root int32 = fragment.FrAppend(bodies, children, frags, links, 0, fragCount, 0, linkCount, f)
+			var cost int32 = (fragment.FrAt(frags, f, fragment.FfBlockSize()) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart())) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd())
+			row = port.CellsLen(cache)
+			port.CellsSet(cache, head, row)
+			port.CellsPush(cache, width)
+			port.CellsPush(cache, room)
+			port.CellsPush(cache, firstFrag)
+			port.CellsPush(cache, fragment.FrCount(bodies))
+			port.CellsPush(cache, firstLink)
+			port.CellsPush(cache, fragment.FlCount(children))
+			port.CellsPush(cache, root)
+			port.CellsPush(cache, cost)
+			port.CellsPush(cache, fragment.FrIsComplete(frags, f))
+			port.CellsPush(cache, prior)
+			misses += 1
+		}
+		port.CellsSet(cache, head+1, row)
+		costsV[j] = port.CellsAt(cache, row+7)
+		completeV[j] = port.CellsAt(cache, row+8)
 		j += 1
 	}
-	return 0
+	return misses
+}
+
+func flAppendBody(frags *port.Cells, links *port.Cells, cache *port.Cells, bodies *port.Cells, children *port.Cells, note int32) int32 {
+	cacheV := cache.V
+	var row int32 = cacheV[(note*2)+1]
+	return fragment.FrAppend(frags, links, bodies, children, cacheV[row+2], cacheV[row+3], cacheV[row+4], cacheV[row+5], cacheV[row+6])
 }
 
 func FlCalledPrefix(called *port.Cells, from int32) int32 {
@@ -552,10 +688,23 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var placed *port.Cells = port.NewCells()
 	var windows *port.Cells = port.NewCells()
 	var units *port.Cells = port.NewCells()
-	var trialpages *port.Cells = port.NewCells()
+	var trialFrags *port.Cells = port.NewCells()
+	var trialLinks *port.Cells = port.NewCells()
+	var lineNext *port.Cells = port.NewCells()
+	var lineCount int32 = port.CellsLen(lines) / blocklayout.BlLinesStride()
+	var noteHeads *port.Cells = port.NewCells()
+	var noteNext *port.Cells = port.NewCells()
+	var found *port.Cells = port.NewCells()
+	var callEnds *port.Cells = port.NewCells()
+	var cache *port.Cells = port.NewCells()
+	var bodies *port.Cells = port.NewCells()
+	var children *port.Cells = port.NewCells()
+	var pending int32 = 0
+	var policy int32 = 0
 	var mainModel *port.Cells = port.NewCells()
 	var modelWidth int32 = -1
 	var modelHeight int32 = -1
+	var capped int32 = 0
 	var mainFacts *port.Cells = port.NewCells()
 	var currentTokens *port.Cells = port.NewCells()
 	var progressExtents *port.Cells = port.NewCells()
@@ -571,10 +720,20 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var prevmark int32 = 0
 	var nprev int32 = 0
 	var n int32 = footnote.FnRecordCount(records)
+	flIndex(records, 7, boxtree.BxCount(boxes), noteHeads, noteNext)
+	port.CellsFill(called, n, -1)
+	port.CellsFill(callEnds, n, -1)
+	port.CellsFill(costs, n, 0)
+	port.CellsFill(complete, n, 0)
+	FlCacheInit(cache, n)
+	port.CellsFill(lineNext, lineCount, 0)
+	flCopy(facts, mainFacts)
 	for i < n {
-		port.CellsPush(called, -1)
 		if footnote.FnRecordAt(records, i, 5) > 0 {
 			shared = 1
+		}
+		if footnote.FnRecordAt(records, i, 4) > 0 {
+			policy = 1
 		}
 		i += 1
 	}
@@ -613,56 +772,68 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		var area int32 = 0
 		var rootfrag int32 = -1
 		var mainroom int32 = pageRoom
+		var transformed int32 = 0
+		var before int32 = from
 		if page < int32(len(cutsV)) {
 			if cutsV[page] > 0 {
 				mainroom = lu.LuMin(pageRoom, cutsV[page])
 			}
 		}
-		if (pw != modelWidth) || (ph != modelHeight) {
-			flowpage.FgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, root, pw, ph, dir, mainModel)
-			modelWidth = pw
-			modelHeight = ph
-		}
-		flCopy(facts, mainFacts)
-		flCopy(tokens, currentTokens)
-		if tracks > 0 {
-			flSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens)
-		}
-		if (pw != acceptedWidth) || (ph != acceptedHeight) {
-			flProgressCarry(boxes, mainModel, progressExtents, currentTokens)
+		if done == 0 {
+			if (pw != modelWidth) || (ph != modelHeight) {
+				flowpage.FgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, root, pw, ph, dir, mainModel)
+				modelWidth = pw
+				modelHeight = ph
+				capped = round.RdMarginsSafeCount(mainModel, boxtree.BxCount(boxes))
+			}
+			if (tracks > 0) || ((pw != acceptedWidth) || (ph != acceptedHeight)) {
+				transformed = 1
+				flCopy(tokens, currentTokens)
+				if tracks > 0 {
+					flCopy(facts, mainFacts)
+					flSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens)
+				}
+				if (pw != acceptedWidth) || (ph != acceptedHeight) {
+					flProgressCarry(boxes, mainModel, progressExtents, currentTokens)
+				}
+			}
 		}
 		port.CellsPush(sizes, pw)
 		port.CellsPush(sizes, ph)
 		flowpage.FgFrame(pcache, name, page, prog, pframes)
-		if shared == 1 {
-			footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete)
+		var want int32 = 0
+		if done == 0 {
+			if n > 0 {
+				var trial int32 = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, mainroom, mode, dir, capped)
+				flTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, brk, placed, windows, lineNext)
+				flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds)
+				flUnits(trialFrags, placed, windows, lines, heights, mainModel, called, found, callEnds, pending, page, units)
+				var steps int32 = footnote.FnUnits(units)
+				want = footnote.FnCallsThrough(units, steps)
+			}
 		} else {
-			flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, lu.LuMax(1, limit-overhead), mode, dir, costs, complete)
+			want = pending
+		}
+		if want > 0 {
+			var noteRoom int32 = lu.LuMax(1, limit-overhead)
+			if shared == 1 {
+				footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, want, cursor, fstate, rel, page, prog, aw, noteRoom, port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete)
+			} else {
+				FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, want, aw, noteRoom, mode, dir, costs, complete, cache, bodies, children)
+			}
 		}
 		if done == 0 {
-			var fm int32 = port.CellsLen(frags)
-			var lm int32 = port.CellsLen(links)
-			var trial int32 = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, mainroom, mode, dir)
-			flCopy(pagefrags, trialpages)
-			port.CellsPush(trialpages, trial)
-			round.RdPlacements(frags, links, trialpages, sizes, width, room, placed)
-			round.RdLineWindows(frags, placed, lines, heights, mainModel, brk, port.NewCells(), windows)
-			flUnits(frags, placed, windows, lines, heights, mainModel, records, called, from, page, units)
-			var k int32 = footnote.FnTake(units, costs, from, overhead, ph, limit)
-			var want int32 = footnote.FnCallsThrough(units, k)
-			count = footnote.FnPlace(costs, from, want, overhead, limit)
-			mainroom = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, mainroom)
-			port.CellsDrop(frags, fm)
-			port.CellsDrop(links, lm)
-		} else {
-			i = from
-			for i < n {
-				if port.CellsAt(called, i) >= 0 {
-					count += 1
+			if n > 0 {
+				var k int32 = footnote.FnTake(units, costs, from, overhead, ph, limit)
+				var need int32 = footnote.FnCallsThrough(units, k)
+				count = footnote.FnPlace(costs, from, need, overhead, limit)
+				if policy > 0 {
+					mainroom = flPolicyTrial(records, called, from, count, noteHeads, noteNext, placed, windows, lines, heights, mainModel, brk, page, mainroom)
 				}
-				i += 1
+				blocklayout.BlTokUndo(lineNext, lineCount)
 			}
-			count = footnote.FnPlace(costs, from, count, overhead, ph)
+		} else {
+			count = footnote.FnPlace(costs, from, want, overhead, ph)
 		}
 		count = FlThroughPartial(complete, from, count)
 		area = footnote.FnAreaHeight(overhead, footnote.FnPlacedHeight(costs, from, count), count)
@@ -672,47 +843,51 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				if mainroom == 0 {
 					retry = 0
 				} else {
-					var fm int32 = port.CellsLen(frags)
-					var lm int32 = port.CellsLen(links)
-					var frag int32 = flLayout(frags, links, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, lu.LuMax(1, lu.LuMin(mainroom, pageRoom-area)), mode, dir)
+					var frag int32 = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, lu.LuMax(1, lu.LuMin(mainroom, pageRoom-area)), mode, dir, capped)
 					var keep int32 = count
-					flCopy(pagefrags, trialpages)
-					port.CellsPush(trialpages, frag)
-					round.RdPlacements(frags, links, trialpages, sizes, width, room, placed)
-					round.RdLineWindows(frags, placed, lines, heights, mainModel, brk, port.NewCells(), windows)
+					var retreat int32 = mainroom
+					flTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, brk, placed, windows, lineNext)
+					flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds)
 					i = 0
 					for i < count {
 						var note int32 = from + i
-						if port.CellsAt(called, note) < 0 {
-							if FlCallEnd(records, note, placed, windows, lines, heights, mainModel, page) < 0 {
-								if keep > i {
-									keep = i
-								}
+						if (port.CellsAt(called, note) < 0) && (port.CellsAt(callEnds, note) < 0) {
+							if keep > i {
+								keep = i
 							}
 						}
 						i += 1
 					}
-					var retreat int32 = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, mainroom)
+					if policy > 0 {
+						retreat = flPolicyTrial(records, called, from, count, noteHeads, noteNext, placed, windows, lines, heights, mainModel, brk, page, mainroom)
+					}
 					if retreat < mainroom {
-						port.CellsDrop(frags, fm)
-						port.CellsDrop(links, lm)
+						blocklayout.BlTokUndo(lineNext, lineCount)
 						mainroom = retreat
 					} else if keep == count {
-						rootfrag = frag
 						retry = 0
-						done = fragment.FrIsComplete(frags, frag)
-						i = from
-						for i < n {
-							if FlCallEnd(records, i, placed, windows, lines, heights, mainModel, page) >= 0 {
-								port.CellsSet(called, i, page)
+						port.CellsDrop(lineNext, lineCount)
+						done = fragment.FrIsComplete(trialFrags, frag)
+						i = 0
+						for i < port.CellsLen(found) {
+							var calledNote int32 = port.CellsAt(found, i)
+							if port.CellsAt(called, calledNote) < 0 {
+								pending += 1
 							}
+							port.CellsSet(called, calledNote, page)
 							i += 1
 						}
 						if tracks > 0 {
-							flAcceptedItems(boxes, mainModel, parents, frags, placed, page, consumed)
+							flAcceptedItems(boxes, mainModel, parents, trialFrags, placed, page, consumed)
 						}
-						var mark int32 = fm / fragment.FrStride()
+						var mark int32 = fragment.FrCount(frags)
+						var trialCount int32 = fragment.FrCount(trialFrags)
+						var trialLinksN int32 = fragment.FlCount(trialLinks)
+						rootfrag = fragment.FrAppend(frags, links, trialFrags, trialLinks, 0, trialCount, 0, trialLinksN, frag)
 						round.RdTokens(frags, tokens, prevmark, mark, boxtree.BxCount(boxes))
+						if transformed == 0 {
+							round.RdTokens(frags, currentTokens, prevmark, mark, boxtree.BxCount(boxes))
+						}
 						if done == 0 {
 							flProgressSave(frags, boxes, mainModel, mark, progressExtents)
 						}
@@ -720,23 +895,28 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						acceptedHeight = ph
 						prevmark = mark
 					} else {
-						port.CellsDrop(frags, fm)
-						port.CellsDrop(links, lm)
+						blocklayout.BlTokUndo(lineNext, lineCount)
 						count = keep
 						area = footnote.FnAreaHeight(overhead, footnote.FnPlacedHeight(costs, from, count), count)
 					}
 				}
 			}
 		}
+		if transformed == 1 {
+			flCopy(tokens, currentTokens)
+		}
 		if (mainroom == 0) || ((rootfrag >= 0) && (fragment.FrAt(frags, rootfrag, fragment.FfBlockSize()) == 0)) {
+			var prefix int32 = FlCalledPrefix(called, from)
+			var fullRoom int32 = lu.LuMax(1, ph-overhead)
 			limit = ph
-			if shared == 1 {
-				footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete)
-			} else {
-				flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, lu.LuMax(1, limit-overhead), mode, dir, costs, complete)
+			if prefix > 0 {
+				if shared == 1 {
+					footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, prefix, cursor, fstate, rel, page, prog, aw, fullRoom, port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete)
+				} else {
+					FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, from, prefix, aw, fullRoom, mode, dir, costs, complete, cache, bodies, children)
+				}
 			}
-			var pending int32 = FlCalledPrefix(called, from)
-			count = footnote.FnPlace(costs, from, pending, overhead, ph)
+			count = footnote.FnPlace(costs, from, prefix, overhead, ph)
 			count = FlThroughPartial(complete, from, count)
 			area = footnote.FnAreaHeight(overhead, footnote.FnPlacedHeight(costs, from, count), count)
 		}
@@ -787,7 +967,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			for (remaining > 0) && (partial == 0) {
 				var b int32 = footnote.FnRecordAt(records, from, 3)
 				var mark int32 = fragment.FrCount(frags)
-				var f int32 = flLayout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, ntokens, b, aw, lu.LuMax(1, limit-overhead), mode, dir)
+				var f int32 = flAppendBody(frags, links, cache, bodies, children, from)
 				flOut(noteout, page, b, f, port.CellsAt(ainfo, 1)+blocklayout.BlInlineOffset(model, b, aw, dir), y+blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart()))
 				y += port.CellsAt(costs, from)
 				round.RdTokens(frags, ntokens, nprev, mark, boxtree.BxCount(boxes))
@@ -795,10 +975,18 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				if fragment.FrIsComplete(frags, f) == 1 {
 					from += 1
 				} else {
+					FlCacheAdvance(cache, from)
 					partial = 1
 				}
 				remaining -= 1
 			}
+		}
+		i = before
+		for i < from {
+			if port.CellsAt(called, i) >= 0 {
+				pending -= 1
+			}
+			i += 1
 		}
 		if port.CellsLen(pagefrags) > port.LimitOf(limits.LkPages()) {
 			port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))
@@ -821,24 +1009,31 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	round.RdTokenPages(frags, links, pagefrags, pages)
 	round.RdOutPages(frags, links, noteout, pages)
 	var stateCount int32 = fragment.FrBoxState(frags, pages, boxtree.BxCount(boxes), state)
-	var footseen *port.Cells = port.NewCells()
-	var sb int32 = 0
+	var anchorPages *port.Cells = port.NewCells()
+	var nn int32 = dom.NodeCount(nodes)
+	var anchorBox int32 = 0
 	var at int32 = 0
-	for sb < boxtree.BxCount(boxes) {
-		port.CellsPush(footseen, 0)
-		sb += 1
-	}
-	for at < port.CellsLen(fanchors) {
-		var el int32 = port.CellsAt(fanchors, at)
-		var b int32 = 0
-		for b < boxtree.BxCount(boxes) {
-			if (boxtree.BxAt(boxes, b, boxtree.BfEl()) == el) && (port.CellsAt(footseen, b) == 0) {
-				port.CellsSet(state, b, port.CellsAt(fanchors, at+1))
-				port.CellsSet(footseen, b, 1)
+	if port.CellsLen(fanchors) > 0 {
+		port.CellsFill(anchorPages, nn, -1)
+		for at < port.CellsLen(fanchors) {
+			var el int32 = port.CellsAt(fanchors, at)
+			if (el >= 0) && (el < nn) {
+				if port.CellsAt(anchorPages, el) < 0 {
+					port.CellsSet(anchorPages, el, port.CellsAt(fanchors, at+1))
+				}
 			}
-			b += 1
+			at += 4
 		}
-		at += 4
+		for anchorBox < boxtree.BxCount(boxes) {
+			var el int32 = boxtree.BxAt(boxes, anchorBox, boxtree.BfEl())
+			if (el >= 0) && (el < nn) {
+				var page int32 = port.CellsAt(anchorPages, el)
+				if page >= 0 {
+					port.CellsSet(state, anchorBox, page)
+				}
+			}
+			anchorBox += 1
+		}
 	}
 	return stateCount
 }

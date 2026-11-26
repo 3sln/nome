@@ -1379,22 +1379,16 @@ pub fn rd_lw_holds(windows: &mut crate::port::Cells, p: i32, at: i32, size: i32)
     }
     return 1;
 }
-pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, trial: i32) -> i32 {
     // Every placement's window, in `rd-lw-*`'s first five cells, the
     // rule cells nought for `rd-column-rules`; `next` is
     // scratch, the line each paragraph resumes at. Answers how many
     // placements have one.
     crate::port::cells_drop(windows, 0);
-    crate::port::cells_drop(next, 0);
     let n: i32 = rd_fp_count(placed);
     let nb: i32 = crate::port::cells_len(lines) / bl_lines_stride();
-    let mut b: i32 = 0;
     let mut p: i32 = 0;
     let mut got: i32 = 0;
-    while b < nb {
-        crate::port::cells_push(next, 0);
-        b += 1;
-    }
     while p < n {
         let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
         let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
@@ -1417,7 +1411,11 @@ pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port:
                 if out >= 0 {
                     end = out;
                 }
-                crate::port::cells_set(next, r#box, end);
+                if trial == 1 {
+                    bl_tok_set(next, r#box, end);
+                } else {
+                    crate::port::cells_set(next, r#box, end);
+                }
                 if from > 0 {
                     low = lu_add(edge, bl_lines_span(heights, first, 0, from));
                     shift = bl_edge_start(model, brk, r#box, 1) - low;
@@ -1473,6 +1471,16 @@ pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port:
         p += 1;
     }
     return got;
+}
+pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(next, 0);
+    crate::port::cells_fill(next, crate::port::cells_len(lines) / bl_lines_stride(), 0);
+    return rd_line_windows_core(frags, placed, lines, heights, model, brk, next, windows, 0);
+}
+pub fn rd_line_windows_trial(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    // Carry paragraph continuations across accepted pages. The caller
+    // drops the undo log on acceptance or rolls it back on rejection.
+    return rd_line_windows_core(frags, placed, lines, heights, model, brk, next, windows, 1);
 }
 pub fn rd_lw_repeated(windows: &mut crate::port::Cells, p: i32) -> i32 {
     // A table-repeat bit shares the column-rule count's sign; its
@@ -4496,6 +4504,15 @@ pub fn rd_place_links(placed: &mut crate::port::Cells, windows: &mut crate::port
     }
     return got;
 }
+pub fn rd_place_page(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, sizes: &mut crate::port::Cells, pf: i32, page: i32, avail: i32, room: i32, mut placed: &mut crate::port::Cells) -> i32 {
+    if pf >= 0 {
+        let pmode: i32 = fr_at(frags, pf, ff_mode());
+        let ai: i32 = rd_page_avail(sizes, page, avail);
+        let ab: i32 = rd_page_room(sizes, page, room);
+        rd_place_descend(frags, links, pf, page, 0, 0, gm_width(ai, ab, pmode), gm_height(ai, ab, pmode), placed);
+    }
+    return rd_fp_count(placed);
+}
 pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, sizes: &mut crate::port::Cells, avail: i32, room: i32, mut placed: &mut crate::port::Cells) -> i32 {
     // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
     // record. Answers how many.
@@ -4519,13 +4536,7 @@ pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Ce
     // a break that reached the root was never propagated there before
     // D1068, so no host had read a placement list with one in front.
     while p < n {
-        let pf: i32 = crate::port::cells_at(pagefrags, p);
-        if pf >= 0 {
-            let pmode: i32 = fr_at(frags, pf, ff_mode());
-            let ai: i32 = rd_page_avail(sizes, p, avail);
-            let ab: i32 = rd_page_room(sizes, p, room);
-            rd_place_descend(frags, links, pf, p, 0, 0, gm_width(ai, ab, pmode), gm_height(ai, ab, pmode), placed);
-        }
+        rd_place_page(frags, links, sizes, crate::port::cells_at(pagefrags, p), p, avail, room, placed);
         p += 1;
     }
     return rd_fp_count(placed);

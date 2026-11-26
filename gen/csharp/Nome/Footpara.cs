@@ -547,13 +547,10 @@ public static class Footpara {
         }
         return started;
     }
-    public static int FpCosts(nome.Port.Cells sourceboxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells records, int from, nome.Port.Cells cursor, nome.Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, nome.Port.Cells costs, nome.Port.Cells complete) {
-        nome.Port.CellsDrop(costs, 0);
-        nome.Port.CellsDrop(complete, 0);
-        int i = 0;
+    public static int FpCosts(nome.Port.Cells sourceboxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells records, int from, int count, nome.Port.Cells cursor, nome.Port.Cells state, int rel, int page, int prog, int avail, int room, int x, int bottom, int mode, int dir, int root, int vw, int vh, nome.Port.Cells costs, nome.Port.Cells complete) {
+        int i = from;
         int want = 1;
         int previous = 0;
-        int n = Footnote.FnRecordCount(records);
         nome.Port.Cells info = nome.Port.NewCells();
         nome.Port.Cells nc = nome.Port.NewCells();
         nome.Port.Cells ns = nome.Port.NewCells();
@@ -562,12 +559,12 @@ public static class Footpara {
         nome.Port.Cells links = nome.Port.NewCells();
         nome.Port.Cells anchors = nome.Port.NewCells();
         nome.Port.Cells unicode = nome.Port.NewCells();
-        while (i < n) {
-            nome.Port.CellsPush(costs, room + 1);
-            nome.Port.CellsPush(complete, 0);
+        while (i < (from + count)) {
+            nome.Port.CellsSet(costs, i, room + 1);
+            nome.Port.CellsSet(complete, i, 0);
             i += 1;
         }
-        while (want <= (n - from)) {
+        while (want <= count) {
             FpLayout(sourceboxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, want, cursor, state, rel, page, prog, avail, room, x, bottom, mode, dir, root, vw, vh, info, nc, ns, status, tape, links, anchors, unicode);
             if (nome.Port.CellsAt(info, 2) < want) {
                 return 0;
