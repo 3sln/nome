@@ -333,24 +333,7 @@ pub fn in_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, fa
     // `in-fill-c` with no box size-contained.
     return in_fill_c(boxes, kids, facts, model, intr, &(&mut Vec::<u8>::new())[..], &mut crate::port::Cells::new(), r#box);
 }
-pub fn in_fill_c(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
-    // Every box's two sizes, written into the arena bottom-up, so that a
-    // later pass can read one box's minimum without walking the tree
-    // again -- which is what `bl-layout` does when it asks whether a box
-    // beside a float may narrow.
-    // 
-    // THE PARAGRAPHS ARE INPUTS AND ARE LEFT ALONE. The host measured
-    // them with `in-para-min` and `in-para-max`, because that needs a
-    // shaped buffer; everything else is a fold over what is already
-    // there, which is why this is one pass and not a second recursion:
-    // the children are written before their parent is asked.
-    let n: i32 = bx_at(boxes, r#box, bf_count());
-    let mut k: i32 = 0;
-    while k < n {
-        let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        in_fill_c(boxes, kids, facts, model, intr, t, rows, kid);
-        k += 1;
-    }
+pub(crate) fn in_fill_row(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
     // INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that
     // is a query container is sized in its inline axis `as if it had
     // no content`, so its content size is nought at both ends -- which
@@ -421,6 +404,58 @@ pub fn in_fill_c(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
     }
     wmax = lu_max(wmax, run);
     in_set(intr, r#box, ar_intrinsic(model, r#box, wmin), ar_intrinsic(model, r#box, wmax));
+    return 0;
+}
+pub fn in_fill_c(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Every box's two sizes, written into the arena bottom-up, so that a
+    // later pass can read one box's minimum without walking the tree
+    // again -- which is what `bl-layout` does when it asks whether a box
+    // beside a float may narrow.
+    // THE PARAGRAPHS ARE INPUTS AND ARE LEFT ALONE. The host measured
+    // them with `in-para-min` and `in-para-max`, because that needs a
+    // shaped buffer; everything else is a fold over what is already
+    // there, which is why this is one pass and not a second recursion:
+    // the children are written before their parent is asked.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        in_fill_c(boxes, kids, facts, model, intr, t, rows, kid);
+        k += 1;
+    }
+    return in_fill_row(boxes, kids, facts, model, intr, t, rows, r#box);
+}
+pub fn in_fill_changed(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, dirty: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if crate::port::cells_at(dirty, r#box) == 0 {
+        return 0;
+    }
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    let mut work: i32 = 1;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if kid >= 0 {
+            work += in_fill_changed(boxes, kids, facts, model, intr, t, rows, dirty, kid);
+        }
+        k += 1;
+    }
+    in_fill_row(boxes, kids, facts, model, intr, t, rows, r#box);
+    return work;
+}
+pub fn in_replace_changed(parents: &mut crate::port::Cells, raw: &mut crate::port::Cells, changes: &mut crate::port::Cells, mut folded: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(dirty, 0);
+    crate::port::cells_fill(dirty, crate::port::cells_len(parents), 0);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(changes) {
+        let b: i32 = crate::port::cells_at(changes, i);
+        let mut p: i32 = b;
+        while (p >= 0) && (crate::port::cells_at(dirty, p) == 0) {
+            in_set(folded, p, in_at(raw, p, in_min()), in_at(raw, p, in_max()));
+            crate::port::cells_set(dirty, p, 1);
+            p = crate::port::cells_at(parents, p);
+        }
+        i += 1;
+    }
     return 0;
 }
 pub fn in_min_content(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32) -> i32 {

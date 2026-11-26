@@ -548,17 +548,10 @@ public static class Emitloop {
         int ah = EpAreaOf(geo, page, Pagectx.PcxGeoAreaHeight());
         if ((nome.Port.CellsLen(geo) > @base) && (nome.Port.CellsAt(geo, @base) == Pagectx.PcxFootnoteTapeMarker())) {
             nome.Port.Cells main = nome.Port.NewCells();
-            nome.Port.Cells ownedIndex = nome.Port.NewCells();
             int before = @base + 2;
             int after = before + nome.Port.CellsAt(geo, @base + 1);
             int shared = Footpayload.FpdAfter(geo);
-            if (shared == 0) {
-                EpCopy(index, ownedIndex);
-                nome.Port.CellsPush(ownedIndex, Dlbuild.DbOwnedMarker());
-                wrote = Dlbuild.DbPageArea(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, ownedIndex, aw, ah);
-            } else {
-                wrote = Dlbuild.DbPageArea(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index, aw, ah);
-            }
+            wrote = Dlbuild.DbPageAreaOwned(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index, aw, ah, 1 - shared);
             nome.Port.CellsDrop(tape, 0);
             if (shared == 1) {
                 EpCopy(main, tape);

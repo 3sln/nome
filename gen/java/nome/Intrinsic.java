@@ -325,24 +325,7 @@ public final class Intrinsic {
         // `in-fill-c` with no box size-contained.
         return inFillC(boxes, kids, facts, model, intr, nome.Port.bytesBlob(nome.Port.newBytes()), nome.Port.newCells(), box);
     }
-    public static int inFillC(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, byte[] t, nome.Port.Cells rows, int box) {
-        // Every box's two sizes, written into the arena bottom-up, so that a
-        // later pass can read one box's minimum without walking the tree
-        // again -- which is what `bl-layout` does when it asks whether a box
-        // beside a float may narrow.
-        // 
-        // THE PARAGRAPHS ARE INPUTS AND ARE LEFT ALONE. The host measured
-        // them with `in-para-min` and `in-para-max`, because that needs a
-        // shaped buffer; everything else is a fold over what is already
-        // there, which is why this is one pass and not a second recursion:
-        // the children are written before their parent is asked.
-        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
-        int k = 0;
-        while (k < n) {
-            int kid = Boxtree.bxKid(boxes, kids, box, k);
-            inFillC(boxes, kids, facts, model, intr, t, rows, kid);
-            k += 1;
-        }
+    public static int inFillRow(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, byte[] t, nome.Port.Cells rows, int box) {
         // INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that
         // is a query container is sized in its inline axis `as if it had
         // no content`, so its content size is nought at both ends -- which
@@ -413,6 +396,58 @@ public final class Intrinsic {
         }
         wmax = Lu.luMax(wmax, run);
         inSet(intr, box, Aspectratio.arIntrinsic(model, box, wmin), Aspectratio.arIntrinsic(model, box, wmax));
+        return 0;
+    }
+    public static int inFillC(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, byte[] t, nome.Port.Cells rows, int box) {
+        // Every box's two sizes, written into the arena bottom-up, so that a
+        // later pass can read one box's minimum without walking the tree
+        // again -- which is what `bl-layout` does when it asks whether a box
+        // beside a float may narrow.
+        // THE PARAGRAPHS ARE INPUTS AND ARE LEFT ALONE. The host measured
+        // them with `in-para-min` and `in-para-max`, because that needs a
+        // shaped buffer; everything else is a fold over what is already
+        // there, which is why this is one pass and not a second recursion:
+        // the children are written before their parent is asked.
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            inFillC(boxes, kids, facts, model, intr, t, rows, kid);
+            k += 1;
+        }
+        return inFillRow(boxes, kids, facts, model, intr, t, rows, box);
+    }
+    public static int inFillChanged(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, byte[] t, nome.Port.Cells rows, nome.Port.Cells dirty, int box) {
+        if (nome.Port.cellsAt(dirty, box) == 0) {
+            return 0;
+        }
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int k = 0;
+        int work = 1;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            if (kid >= 0) {
+                work += inFillChanged(boxes, kids, facts, model, intr, t, rows, dirty, kid);
+            }
+            k += 1;
+        }
+        inFillRow(boxes, kids, facts, model, intr, t, rows, box);
+        return work;
+    }
+    public static int inReplaceChanged(nome.Port.Cells parents, nome.Port.Cells raw, nome.Port.Cells changes, nome.Port.Cells folded, nome.Port.Cells dirty) {
+        nome.Port.cellsDrop(dirty, 0);
+        nome.Port.cellsFill(dirty, nome.Port.cellsLen(parents), 0);
+        int i = 0;
+        while (i < nome.Port.cellsLen(changes)) {
+            int b = nome.Port.cellsAt(changes, i);
+            int p = b;
+            while ((p >= 0) && (nome.Port.cellsAt(dirty, p) == 0)) {
+                inSet(folded, p, inAt(raw, p, inMin()), inAt(raw, p, inMax()));
+                nome.Port.cellsSet(dirty, p, 1);
+                p = nome.Port.cellsAt(parents, p);
+            }
+            i += 1;
+        }
         return 0;
     }
     public static int inMinContent(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box) {

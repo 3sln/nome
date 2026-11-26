@@ -384,3 +384,40 @@ fn test_anywhere_does_not_cut_a_cluster() {
     crate::port::assert_eq(in_para_min_t(run, buf, out, 0, ln_ow_anywhere()), 20, "the widest unit is the letter and its accent together");
     crate::port::assert_eq(in_para_min_t(run, buf, out, 0, ln_ow_normal()), 30, "where without the tailoring the whole run is one word");
 }
+#[test]
+fn test_intrinsic_refold_visits_the_dirty_paragraph_and_its_parent() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let changed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let css: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let css_bytes: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let empty_css: &[u8] = &(css_bytes)[..];
+    four_boxes(boxes, kids, facts, model, 0, 0, 3200, 1);
+    in_push(intr, 0, 0);
+    in_push(intr, 640, 12800);
+    in_push(intr, 0, 0);
+    in_push(intr, 0, 0);
+    in_push(intr, 0, 0);
+    in_fill(boxes, kids, facts, model, intr, 0);
+    in_push(raw, 0, 0);
+    in_push(raw, 640, 25600);
+    in_push(raw, 0, 0);
+    in_push(raw, 0, 0);
+    in_push(raw, 0, 0);
+    crate::port::cells_push(parents, -1);
+    crate::port::cells_push(parents, 0);
+    crate::port::cells_push(parents, 0);
+    crate::port::cells_push(parents, 0);
+    crate::port::cells_push(parents, 1);
+    crate::port::cells_push(changed, 1);
+    in_replace_changed(parents, raw, changed, intr, dirty);
+    crate::port::assert_eq(in_fill_changed(boxes, kids, facts, model, intr, empty_css, css, dirty, 0), 2, "the dirty paragraph and its ancestor are the only folds");
+    crate::port::assert_eq(in_at(intr, 0, in_max()), 25600, "the parent sees the new paragraph");
+    crate::port::assert_eq(in_at(intr, 2, in_min()), 3200, "the clean sibling keeps its width");
+}

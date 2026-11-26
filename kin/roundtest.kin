@@ -41,13 +41,15 @@
             [nome.display :refer [ot-block it-flow lp-outside]]
             [nome.tags :refer [un-none]]
             [nome.fragment :refer [fr-push fr-attach fr-no-baseline
-                                   fr-count fr-at ff-block-size ff-inline-size
+                                   fr-count fr-at fr-deferred ff-block-size ff-inline-size
                                    ff-count fr-complete fr-is-complete
                                    fr-box-state fr-child-block ff-box]]
             [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
             [nome.settle :refer [se-push se-status se-winner se-check-cap
                                  se-rounds se-running se-settled se-same]]
             [nome.round :refer [rd-tokens rd-run rd-boxes rd-blocks rd-pages rd-page-of
+                                rd-segment-same-start rd-segment-carry-free
+                                rd-place-link-visits rd-link-stride
                                 rd-pages-used rd-last-page rd-defined
                                 rd-inlines rd-sheets rd-sheet-sides
                                 rd-page-on rd-break rd-page-frags
@@ -3545,3 +3547,45 @@
     (assert-eq rtl (wm-rtl) "no hidden offset in rtl")
     (assert-eq (rd-page-right 0 ltr) 1 "ltr still starts right")
     (assert-eq (rd-page-left 0 rtl) 1 "rtl still starts left")))
+
+(deftest test-a-cached-segment-needs-the-same-start
+  (assert-eq (rd-segment-same-start 2 4 0 1 1) 1 "a clean segment can move two pages")
+  (assert-eq (rd-segment-same-start 2 3 0 1 1) 0 "an odd shift changes page side")
+  (assert-eq (rd-segment-same-start 0 2 0 1 1) 0 "the first page has its own room")
+  (assert-eq (rd-segment-same-start 2 4 1 1 1) 0 "a changed paragraph invalidates its segment")
+  (assert-eq (rd-segment-same-start 2 4 0 0 1) 0 "the cached input carried a continuation")
+  (assert-eq (rd-segment-same-start 2 4 0 1 0) 0 "the current input carries a continuation"))
+
+(deftest test-a-forced-break-carries-no-child-token
+  (let [^Cells frags (new-cells) ^Cells path (new-cells)]
+    (cells-push path 0) (cells-push path 0)
+    (fr-push frags 1 800 600 0 0 0 0 0 2)
+    (fr-push frags 0 800 600 0 0 0 0 0 0)
+    (assert-eq (rd-segment-carry-free frags path 1 0 2) 1 "only the ancestors resume")
+    (fr-push frags 3 200 800 0 0 0 0 0 (fr-deferred))
+    (assert-eq (rd-segment-carry-free frags path 1 0 3) 0 "a parked float must resume")
+    (cells-drop frags 0)
+    (fr-push frags 3 800 300 0 0 0 0 0 1)
+    (assert-eq (rd-segment-carry-free frags path 1 0 1) 0 "a child continuation must resume")))
+
+(deftest test-link-placement-visits-only-the-owners-in-original-order
+  (let [^Cells placed (new-cells) ^Cells windows (new-cells)
+        ^Cells links (new-cells) ^Cells out (new-cells)
+        ^:mut ^I32 i 0]
+    ;; The link's paragraph is placed twice, with unrelated placements
+    ;; before, between and after its fragments.
+    (while (< i 100)
+      (let [^:mut ^I32 box i]
+        (if (== i 70) (set box 3))
+        (cells-push placed i)
+        (cells-push placed box)
+        (cells-push placed i)
+        (cells-push placed 10)
+        (cells-push placed 20)
+        (set i (+ i 1))))
+    (cells-push links 2) (cells-push links 3) (cells-push links 1)
+    (cells-push links 2) (cells-push links 3) (cells-push links 4)
+    (assert-eq (rd-place-link-visits placed windows links out) 2 "only the two matching placements")
+    (assert-eq (cells-len out) (* 2 (rd-link-stride)) "both rectangles are emitted")
+    (assert-eq (cells-at out 0) 3 "the first placement is emitted first")
+    (assert-eq (cells-at out (rd-link-stride)) 70 "the second follows it")))

@@ -354,6 +354,7 @@
     "func (p *Projection) BoxWidth(page int32) int32",
     "func (p *Projection) Boxes() int32",
     "func (p *Projection) DisplayList(e *Engine, d *Document, page int32, tape *port.Cells) int32",
+    "func (p *Projection) LayoutWork() (laid, reused int32)",
     "func (p *Projection) MissingGlyphText() string",
     "func (p *Projection) MissingGlyphs() int32",
     "func (p *Projection) PageHeight(page int32) int32",
@@ -369,7 +370,7 @@
     "type Face struct { Family string Sfnt []byte Kind string UnitsPerEm int32 Descr string url string pending bool }",
     "type Image struct { Width, Height int32 Kind string Bytes []byte Info *port.Cells }",
     "type Medium struct { Inline int32 FirstRoom int32 NextRoom int32 Mode int32 Dir int32 }",
-    "type Projection struct { svg *port.Cells state *port.Cells boxes int32 pages int32 rounds int32 settled bool frags *port.Cells placed *port.Cells windows *port.Cells mode int32 texts *port.Cells runs *port.Cells uni *port.Cells inline int32 firstRoom int32 nextRoom int32 geo *port.Cells prog int32 medium Medium textBroken, textReplayed int32 sliced int32 missing int32 missingText string }",
+    "type Projection struct { svg *port.Cells state *port.Cells boxes int32 pages int32 rounds int32 settled bool frags *port.Cells placed *port.Cells windows *port.Cells mode int32 texts *port.Cells runs *port.Cells uni *port.Cells inline int32 firstRoom int32 nextRoom int32 geo *port.Cells prog int32 medium Medium textBroken, textReplayed int32 layoutLaid int32 layoutReused int32 sliced int32 missing int32 missingText string }",
     "type Sheet struct { Src []byte Rules, Decls, Sels, Toks *port.Cells Owner, Applies *port.Cells Origin int32 Tree int32 Ctx int32 Inline bool at int32 Href string Loaded bool Layer int32 Media string Scanned bool Chain []string Base string URL string }"
   ],
   "host/go/nome/nome.go": [

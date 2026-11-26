@@ -381,4 +381,41 @@ public static class Intrinsictest {
         nome.Port.AssertEq(Intrinsic.InParaMinT(run, buf, @out, 0, Lines.LnOwAnywhere()), 20, "the widest unit is the letter and its accent together");
         nome.Port.AssertEq(Intrinsic.InParaMinT(run, buf, @out, 0, Lines.LnOwNormal()), 30, "where without the tailoring the whole run is one word");
     }
+    [Xunit.Fact]
+    public static void TestIntrinsicRefoldVisitsTheDirtyParagraphAndItsParent() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells dirty = nome.Port.NewCells();
+        nome.Port.Cells changed = nome.Port.NewCells();
+        nome.Port.Cells parents = nome.Port.NewCells();
+        nome.Port.Cells css = nome.Port.NewCells();
+        nome.Port.Bytes cssBytes = nome.Port.NewBytes();
+        byte[] emptyCss = nome.Port.BytesBlob(cssBytes);
+        FourBoxes(boxes, kids, facts, model, 0, 0, 3200, 1);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 640, 12800);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InFill(boxes, kids, facts, model, intr, 0);
+        Intrinsic.InPush(raw, 0, 0);
+        Intrinsic.InPush(raw, 640, 25600);
+        Intrinsic.InPush(raw, 0, 0);
+        Intrinsic.InPush(raw, 0, 0);
+        Intrinsic.InPush(raw, 0, 0);
+        nome.Port.CellsPush(parents, -1);
+        nome.Port.CellsPush(parents, 0);
+        nome.Port.CellsPush(parents, 0);
+        nome.Port.CellsPush(parents, 0);
+        nome.Port.CellsPush(parents, 1);
+        nome.Port.CellsPush(changed, 1);
+        Intrinsic.InReplaceChanged(parents, raw, changed, intr, dirty);
+        nome.Port.AssertEq(Intrinsic.InFillChanged(boxes, kids, facts, model, intr, emptyCss, css, dirty, 0), 2, "the dirty paragraph and its ancestor are the only folds");
+        nome.Port.AssertEq(Intrinsic.InAt(intr, 0, Intrinsic.InMax()), 25600, "the parent sees the new paragraph");
+        nome.Port.AssertEq(Intrinsic.InAt(intr, 2, Intrinsic.InMin()), 3200, "the clean sibling keeps its width");
+    }
 }

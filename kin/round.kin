@@ -38,7 +38,7 @@
             [nome.aspectratio :refer [ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
             [nome.lang :refer [I32 Cells new-cells cells-reserve]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set cells-fill limit-of limit-breach]]
+                               cells-set cells-fill cells-append limit-of limit-breach]]
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bx-marker bf-inner]]
@@ -58,7 +58,7 @@
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
             [nome.tablepage :refer [tp-repeated]]
-            [nome.blocklayout :refer [bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
+            [nome.blocklayout :refer [bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
                                       bl-token-at bl-split-base bl-fragment-room
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -97,7 +97,7 @@
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
                              wm-sideways-lr wm-horizontal-tb wm-physical
                              lg-block-start lg-block-end lg-inline-start lg-inline-end]]
-            [nome.fragment :refer [fr-has-baseline fr-at fr-count fr-child fr-box-state fr-band-out ff-band-size
+            [nome.fragment :refer [fr-has-baseline fr-at fr-count fl-count fr-append fr-child fr-box-state fr-band-out ff-band-size
                                    fr-first-of fr-child-inline fr-child-block
                                    ff-baseline-first ff-box ff-block-size ff-count ff-break
                                    ff-inline-size ff-padding ff-border
@@ -1294,7 +1294,173 @@
     (cells-push tokens 0))
   (return 0))
 
-(defn ^:pub ^I32 rd-page-frags-mode [^:mut ^Cells frags ^:mut ^Cells links
+;; Layout can resume at a forced break in the ordinary root flow. Keep the
+;; path to that flow and the chapter of each descendant box.
+(defn ^I32 rd-segment-break [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
+                             ^I32 parent ^I32 slot]
+  (let [^I32 child (bx-kid boxes kids parent slot) ^:mut ^I32 prev (- slot 1)]
+    (if (!= (af-at facts child (af-flow)) 1) (return 0))
+    (if (== (bx-at boxes child (bf-outer)) (ot-inline)) (return 0))
+    (while (>= prev 0)
+      (let [^I32 earlier (bx-kid boxes kids parent prev)]
+        (if (and (== (af-at facts earlier (af-flow)) 1)
+                 (!= (bx-at boxes earlier (bf-outer)) (ot-inline)))
+          (return (bl-forced brk parent earlier child (bk-type-page))))
+        (set prev (- prev 1)))))
+  (return 0))
+
+(defn ^I32 rd-segment-descendants [^Cells boxes ^Cells kids ^I32 root ^I32 segment
+                                   ^:mut ^Cells owner ^:mut ^Cells pending]
+  (cells-drop pending 0)
+  (cells-push pending root)
+  (while (> (cells-len pending) 0)
+    (let [^I32 last (- (cells-len pending) 1) ^I32 b (cells-at pending last)
+          ^I32 n (bx-at boxes b (bf-count)) ^:mut ^I32 k 0]
+      (cells-drop pending last)
+      (cells-set owner b segment)
+      (while (< k n)
+        (let [^I32 child (bx-kid boxes kids b k)]
+          (if (>= child 0) (cells-push pending child))
+          (set k (+ k 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-segment-plan [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                  ^Cells brk ^Cells lines ^I32 root
+                                  ^:mut ^Cells path ^:mut ^Cells starts ^:mut ^Cells owner]
+  (cells-drop path 0) (cells-drop starts 0) (cells-drop owner 0)
+  (let [^:mut ^I32 b root ^:mut ^I32 container -1]
+    (while (>= b 0)
+      (let [^I32 n (bx-at boxes b (bf-count)) ^I32 inside (bx-at boxes b (bf-inner))]
+        ;; Other formatting contexts may own continuation state outside the
+        ;; root child token. The normal page loop handles those documents.
+        (if (or (and (!= inside (it-flow))
+                     (or (!= b root) (!= inside (it-flow-root))))
+                (> (bl-line-count lines b) 0)
+                (!= (sz-is-auto (bm-at model b (bm-block-size))) 1)
+                (> (bm-at model b (bm-min-block)) 0)
+                (!= (bm-at model b (bm-max-block)) (sz-no-max))
+                (== (mu-is-multicol (bm-at model b (bm-mc-width))
+                                   (bm-at model b (bm-mc-count))) 1))
+          (return -1))
+        (if (== n 1)
+          (do (cells-push path b) (cells-push path 0)
+              (set b (bx-kid boxes kids b 0)))
+          (do (if (> n 1) (set container b)) (set b -1)))))
+    (if (< container 0) (return -1))
+    (let [^I32 children (bx-at boxes container (bf-count)) ^Cells pending (new-cells)
+          ^:mut ^I32 k 1 ^:mut ^I32 segments 1]
+      (cells-fill starts children -1)
+      (cells-set starts 0 0)
+      (while (< k children)
+        (do (if (== (rd-segment-break boxes kids facts brk container k) 1)
+              (do (cells-set starts k segments) (set segments (+ segments 1))))
+            (set k (+ k 1))))
+      (if (< segments 2) (return -1))
+      (cells-fill owner (bx-count boxes) -1)
+      (set k 0)
+      (let [^:mut ^I32 id 0]
+        (while (< k children)
+          (let [^I32 child (bx-kid boxes kids container k) ^I32 start (cells-at starts k)]
+            (if (>= start 0) (set id start))
+            (rd-segment-descendants boxes kids child id owner pending)
+            (set k (+ k 1)))))
+      (return container))))
+
+(defn ^I32 rd-segment-entry [^Cells path ^Cells starts ^Cells tokens
+                               ^I32 container ^I32 page]
+  (if (< container 0) (return -1))
+  (if (== page 0) (return 0))
+  (let [^I32 slot (bl-token-at tokens container) ^:mut ^I32 i 0]
+    (if (or (<= slot 0) (>= slot (cells-len starts))) (return -1))
+    (while (< i (cells-len path))
+      (do (if (!= (bl-token-at tokens (cells-at path i)) (cells-at path (+ i 1)))
+            (return -1))
+          (set i (+ i 2))))
+    (return (cells-at starts slot))))
+
+(defn ^I32 rd-segment-ancestor [^Cells path ^I32 container ^I32 box]
+  (if (== box container) (return 1))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len path))
+      (do (if (== (cells-at path i) box) (return 1))
+          (set i (+ i 2)))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-segment-carry-free [^Cells frags ^Cells path ^I32 container ^I32 from ^I32 to]
+  ;; Only the ancestors of the forced break may resume into a cached span.
+  ;; An unfinished child or a continued slice has its own state.
+  (let [^:mut ^I32 f from]
+    (while (< f to)
+      (let [^I32 box (fr-at frags f (ff-box)) ^I32 stop (fr-at frags f (ff-break))]
+        (if (!= stop (fr-complete))
+          (if (or (< stop 0) (== (rd-segment-ancestor path container box) 0)
+                  (> (fr-at frags f (ff-consumed)) 0))
+            (return 0)))
+        (if (> (fr-band-out frags f) 0) (return 0))
+        (set f (+ f 1)))))
+  (return 1))
+
+(defn ^I32 rd-segment-stride [] (return 8))
+
+(defn ^I32 rd-segment-at [^Cells records ^I32 id ^I32 field]
+  (let [^I32 at (+ (* id (rd-segment-stride)) field)]
+    (if (or (< id 0) (>= at (cells-len records))) (return -1))
+    (return (cells-at records at))))
+
+(defn ^I32 rd-segment-open [^:mut ^Cells records ^I32 id ^I32 page ^I32 fragment
+                              ^I32 link ^I32 clean]
+  (let [^I32 at (* id (rd-segment-stride))]
+    (while (< (cells-len records) (+ at (rd-segment-stride))) (cells-push records -1))
+    (cells-set records at page)
+    (cells-set records (+ at 2) fragment)
+    (cells-set records (+ at 4) link)
+    (cells-set records (+ at 7) clean))
+  (return 0))
+
+(defn ^I32 rd-segment-close [^:mut ^Cells records ^I32 id ^I32 page ^I32 fragment
+                               ^I32 link ^I32 last]
+  (if (< id 0) (return 0))
+  (let [^I32 at (* id (rd-segment-stride))]
+    (cells-set records (+ at 1) page)
+    (cells-set records (+ at 3) fragment)
+    (cells-set records (+ at 5) link)
+    (cells-set records (+ at 6) last))
+  (return 0))
+
+(defn ^:pub ^I32 rd-segment-same-start [^I32 old ^I32 page ^I32 dirty
+                                         ^I32 old-clean ^I32 clean]
+  (if (or (!= dirty 0) (!= old-clean 1) (!= clean 1)) (return 0))
+  ;; Ordinary pagination has one room for page zero and one for later
+  ;; pages. Page-side rules retain their meaning only at the same parity.
+  (if (or (and (== page 0) (!= old 0)) (and (!= page 0) (== old 0))) (return 0))
+  (if (!= (rem page 2) (rem old 2)) (return 0))
+  (return 1))
+
+(defn ^I32 rd-segment-reusable [^Cells records ^Cells dirty ^Cells roots
+                                  ^I32 id ^I32 page ^I32 clean]
+  (if (or (< id 0) (>= id (cells-len dirty))) (return 0))
+  (let [^I32 old (rd-segment-at records id 0) ^I32 stop (rd-segment-at records id 1)]
+    (if (or (< old 0) (<= stop old) (> stop (cells-len roots))) (return 0))
+    (if (< (cells-at roots (- stop 1)) 0) (return 0))
+    (return (rd-segment-same-start old page (cells-at dirty id) (rd-segment-at records id 7) clean))))
+
+(defn ^I32 rd-segment-replay [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
+                               ^:mut ^Cells pagefrags ^Cells old-frags ^Cells old-links
+                               ^Cells old-results ^Cells old-pages ^Cells records ^I32 id]
+  (let [^I32 first (rd-segment-at records id 0) ^I32 stop (rd-segment-at records id 1)
+        ^I32 f0 (rd-segment-at records id 2) ^I32 f1 (rd-segment-at records id 3)
+        ^I32 l0 (rd-segment-at records id 4) ^I32 l1 (rd-segment-at records id 5)
+        ^I32 delta (- (fr-count frags) f0) ^:mut ^I32 i first]
+    (fr-append frags links old-frags old-links f0 f1 l0 l1 (cells-at old-pages first))
+    (cells-append results old-results (* f0 (br-stride)) (* (- f1 f0) (br-stride)))
+    (while (< i stop)
+      (let [^I32 f (cells-at old-pages i)]
+        (if (< f 0) (cells-push pagefrags f) (cells-push pagefrags (+ f delta)))
+        (set i (+ i 1))))
+    (return (+ (rd-segment-at records id 6) delta))))
+
+
+(defn ^I32 rd-page-frags-core [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
                                 ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
                                 ^:mut ^Cells cands ^:mut ^Cells tokens
@@ -1303,10 +1469,25 @@
                                 ^Cells model ^:mut ^Cells flts ^Cells brk
                                 ^Cells lines ^Cells sizes
                                 ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
-                                ^I32 dir ^I32 printed]
+                                ^I32 dir ^I32 printed ^I32 section-root
+                                ^Cells path ^Cells starts ^Cells dirty
+                                ^:mut ^Cells records ^:mut ^Cells previous
+                                ^:mut ^Cells old-frags ^:mut ^Cells old-links
+                                ^:mut ^Cells old-results ^:mut ^Cells old-roots
+                                ^:mut ^Cells work]
   (comment "One fragment per page, in `pagefrags`. Answers how many pages.")
   (comment "`printed` omits the leading empty records; their count survives")
   (comment "only for spread parity. Sizes, limits and state use printed indices.")
+  (cells-drop previous 0)
+  (cells-drop old-frags 0) (cells-drop old-links 0)
+  (cells-drop old-results 0) (cells-drop old-roots 0)
+  (if (and (>= section-root 0) (> (cells-len records) 0))
+    (do (cells-append previous records 0 (cells-len records))
+        (cells-append old-frags frags 0 (cells-len frags))
+        (cells-append old-links links 0 (cells-len links))
+        (cells-append old-results results 0 (cells-len results))
+        (cells-append old-roots pagefrags 0 (cells-len pagefrags))))
+  (cells-drop records 0)
   (cells-drop frags 0)
   (cells-drop links 0)
   (cells-drop results 0)
@@ -1334,7 +1515,8 @@
     (let [^I32 most (limit-of (lk-pages))
           ^I32 capped (rd-margins-safe-count model (bx-count boxes))
           ^:mut ^I32 going 1
-          ^:mut ^I32 prevmark 0]
+          ^:mut ^I32 prevmark 0 ^:mut ^I32 last-mark 0
+          ^:mut ^I32 current -1 ^:mut ^I32 laid 0 ^:mut ^I32 copied 0]
       (while (== going 1)
         (do (let [^I32 mark (fr-count frags)]
               (comment "AND THIS PAGE'S OWN SIZE, which is `avail` and `room`")
@@ -1354,6 +1536,27 @@
                     ^I32 available (bl-fragment-room (rd-page-room sizes p room))
                     ^I32 next-available (bl-fragment-room (rd-page-room sizes (+ p 1) room))]
                 (rd-token-room tokens (bx-count boxes) available capped)
+                (let [^I32 entry (rd-segment-entry path starts tokens section-root p)
+                      ^:mut ^I32 take 0]
+                  (if (and (>= entry 0) (!= entry current))
+                    (let [^I32 clean (rd-segment-carry-free frags path section-root last-mark mark)
+                          ^I32 link (fl-count links)]
+                      (rd-segment-close records current p mark link last-mark)
+                      (set current entry)
+                      (rd-segment-open records entry p mark link clean)
+                      (set take (rd-segment-reusable previous dirty old-roots entry p clean))))
+                  (if (== take 1)
+                    (do (set last-mark (rd-segment-replay frags links results pagefrags
+                                                        old-frags old-links old-results old-roots previous current))
+                        (set copied (+ copied (- (cells-len pagefrags) p)))
+                        (if (> (cells-len pagefrags) most)
+                          (limit-breach (lk-pages) (cells-len pagefrags)))
+                        (let [^I32 last (cells-at pagefrags (- (cells-len pagefrags) 1))]
+                          (if (== (fr-is-complete frags last) 1)
+                            (set going 0)
+                            (do (rd-tokens frags tokens prevmark last-mark (bx-count boxes))
+                                (set prevmark last-mark)))))
+                    (do (set last-mark mark) (set laid (+ laid 1))
                 (let [^I32 frag (bl-layout-frame frags links results struts kidbuf boxes
                                                kids facts cands model flts brk lines
                                                tokens intr heights rootbox
@@ -1379,12 +1582,55 @@
                           (do (cells-push pagefrags -1)
                               (if (> (cells-len pagefrags) most)
                                 (limit-breach (lk-pages)
-                                              (cells-len pagefrags))))))))))))
+                                              (cells-len pagefrags)))))))))))))))
+      (if (>= section-root 0)
+        (do (rd-segment-close records current (cells-len pagefrags) (fr-count frags)
+                             (fl-count links) last-mark)
+            (cells-push work laid) (cells-push work copied)))
       (comment "AND THE PAGE'S ROOM COMES OFF AGAIN: what is left is the last")
       (comment "page's token, one cell per box, as it always was.")
       (if (> (cells-len tokens) (bx-count boxes))
         (cells-drop tokens (bx-count boxes)))
       (return (cells-len pagefrags)))))
+
+(defn ^:pub ^I32 rd-page-frags-mode [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                                ^:mut ^Cells cands ^:mut ^Cells tokens
+                                ^:mut ^Cells intr ^:mut ^Cells heights
+                                ^Cells boxes ^Cells kids ^Cells facts
+                                ^Cells model ^:mut ^Cells flts ^Cells brk
+                                ^Cells lines ^Cells sizes
+                                ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
+                                ^I32 dir ^I32 printed]
+  (return (rd-page-frags-core
+        frags links results struts kidbuf pagefrags cands tokens intr heights
+        boxes kids facts model flts brk lines sizes rootbox avail
+        room mode dir printed
+        -1 (new-cells) (new-cells) (new-cells) (new-cells)
+        (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+
+(defn ^:pub ^I32 rd-printed-frags-reusing [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                                ^:mut ^Cells cands ^:mut ^Cells tokens
+                                ^:mut ^Cells intr ^:mut ^Cells heights
+                                ^Cells boxes ^Cells kids ^Cells facts
+                                ^Cells model ^:mut ^Cells flts ^Cells brk
+                                ^Cells lines ^Cells sizes
+                                ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
+                                ^I32 dir ^I32 section-root
+                                ^Cells path ^Cells starts ^Cells dirty
+                                ^:mut ^Cells records ^:mut ^Cells previous
+                                ^:mut ^Cells old-frags ^:mut ^Cells old-links
+                                ^:mut ^Cells old-results ^:mut ^Cells old-roots
+                                ^:mut ^Cells work]
+  (return (rd-page-frags-core
+        frags links results struts kidbuf pagefrags cands tokens intr heights
+        boxes kids facts model flts brk lines sizes rootbox avail
+        room mode dir 1
+        section-root path starts dirty records previous old-frags old-links
+        old-results old-roots work)))
 
 (defn ^:pub ^I32 rd-page-frags [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
@@ -4593,29 +4839,45 @@
 
 (defn ^:pub ^I32 rd-link-stride [] (return 6))
 
-(defn ^:pub ^I32 rd-place-links [^Cells placed ^Cells windows ^Cells links
-                                ^:mut ^Cells out]
-  (comment "Every link rectangle on its page (D956). `links` is the text")
-  (comment "pass's rows -- the `<a>` element, the paragraph whose line it is")
-  (comment "on, and the rectangle in that paragraph's border box -- and each")
-  (comment "goes wherever the paragraph was placed, as the glyphs it covers")
-  (comment "do: `db-glyphs` draws a box's runs from each of its placements.")
-  (comment "Out are six cells a row: the page, the element, and the")
-  (comment "rectangle on the page area. Answers how many.")
+(defn ^I32 rd-link-placement-index [^Cells placed ^:mut ^Cells heads ^:mut ^Cells next]
+  ;; Reversing the insertion order preserves the old order within each box.
+  (let [^I32 count (rd-fp-count placed) ^:mut ^I32 size 0 ^:mut ^I32 p 0]
+    (while (< p count)
+      (let [^I32 box (rd-fp-at placed p (rd-fp-box))]
+        (if (>= box size) (set size (+ box 1)))
+        (set p (+ p 1))))
+    (cells-fill heads size -1)
+    (cells-fill next count -1)
+    (set p (- count 1))
+    (while (>= p 0)
+      (let [^I32 box (rd-fp-at placed p (rd-fp-box))]
+        (if (>= box 0)
+          (do (cells-set next p (cells-at heads box))
+              (cells-set heads box p)))
+        (set p (- p 1))))
+    (return count)))
+
+(defn ^:pub ^I32 rd-place-link-visits [^Cells placed ^Cells windows ^Cells links
+                                        ^:mut ^Cells out]
+  (comment "Every link rectangle on its page, in the original link and")
+  (comment "placement order. Visits only the linked paragraph's placements.")
   (cells-drop out 0)
-  (let [^I32 n0 (rd-fp-count placed)
-        ^I32 rows (quot (cells-len links) (rd-link-stride))
-        ^:mut ^I32 r 0
-        ^:mut ^I32 got 0]
+  (let [^I32 rows (quot (cells-len links) (rd-link-stride))
+        ^Cells heads (new-cells) ^Cells next (new-cells)
+        ^:mut ^I32 r 0 ^:mut ^I32 visits 0]
+    (if (== rows 0) (return 0))
+    (rd-link-placement-index placed heads next)
     (while (< r rows)
       (let [^I32 at (* r (rd-link-stride))
             ^I32 para (cells-at links (+ at 1))
-            ^:mut ^I32 p 0]
-        (while (< p n0)
-          (do (if (== (rd-fp-at placed p (rd-fp-box)) para)
-                (if (and (== (rd-lw-repeated windows p) 0)
-                         (== (rd-lw-holds windows p (cells-at links (+ at 3))
-                                         (cells-at links (+ at 5))) 1))
+            ^:mut ^I32 p -1]
+        (if (and (>= para 0) (< para (cells-len heads)))
+          (set p (cells-at heads para)))
+        (while (>= p 0)
+          (do (set visits (+ visits 1))
+              (if (and (== (rd-lw-repeated windows p) 0)
+                       (== (rd-lw-holds windows p (cells-at links (+ at 3))
+                                       (cells-at links (+ at 5))) 1))
                 (do (cells-push out (rd-fp-at placed p (rd-fp-page)))
                     (cells-push out (cells-at links at))
                     (cells-push out (+ (+ (rd-fp-at placed p (rd-fp-inline))
@@ -4624,11 +4886,15 @@
                                           (cells-at links (+ at 3)))
                                        (rd-lw-at windows p (rd-lw-shift))))
                     (cells-push out (cells-at links (+ at 4)))
-                    (cells-push out (cells-at links (+ at 5)))
-                    (set got (+ got 1)))))
-              (set p (+ p 1))))
+                    (cells-push out (cells-at links (+ at 5)))))
+              (set p (cells-at next p))))
         (set r (+ r 1))))
-    (return got)))
+    (return visits)))
+
+(defn ^:pub ^I32 rd-place-links [^Cells placed ^Cells windows ^Cells links
+                                ^:mut ^Cells out]
+  (rd-place-link-visits placed windows links out)
+  (return (quot (cells-len out) (rd-link-stride))))
 
 (defn ^:pub ^I32 rd-place-page [^Cells frags ^Cells links ^Cells sizes
                                  ^I32 pf ^I32 page ^I32 avail ^I32 room

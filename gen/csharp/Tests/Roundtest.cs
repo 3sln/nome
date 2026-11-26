@@ -3281,4 +3281,58 @@ public static class Roundtest {
         nome.Port.AssertEq(Round.RdPageRight(0, ltr), 1, "ltr still starts right");
         nome.Port.AssertEq(Round.RdPageLeft(0, rtl), 1, "rtl still starts left");
     }
+    [Xunit.Fact]
+    public static void TestACachedSegmentNeedsTheSameStart() {
+        nome.Port.AssertEq(Round.RdSegmentSameStart(2, 4, 0, 1, 1), 1, "a clean segment can move two pages");
+        nome.Port.AssertEq(Round.RdSegmentSameStart(2, 3, 0, 1, 1), 0, "an odd shift changes page side");
+        nome.Port.AssertEq(Round.RdSegmentSameStart(0, 2, 0, 1, 1), 0, "the first page has its own room");
+        nome.Port.AssertEq(Round.RdSegmentSameStart(2, 4, 1, 1, 1), 0, "a changed paragraph invalidates its segment");
+        nome.Port.AssertEq(Round.RdSegmentSameStart(2, 4, 0, 0, 1), 0, "the cached input carried a continuation");
+        nome.Port.AssertEq(Round.RdSegmentSameStart(2, 4, 0, 1, 0), 0, "the current input carries a continuation");
+    }
+    [Xunit.Fact]
+    public static void TestAForcedBreakCarriesNoChildToken() {
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.CellsPush(path, 0);
+        nome.Port.CellsPush(path, 0);
+        Fragment.FrPush(frags, 1, 800, 600, 0, 0, 0, 0, 0, 2);
+        Fragment.FrPush(frags, 0, 800, 600, 0, 0, 0, 0, 0, 0);
+        nome.Port.AssertEq(Round.RdSegmentCarryFree(frags, path, 1, 0, 2), 1, "only the ancestors resume");
+        Fragment.FrPush(frags, 3, 200, 800, 0, 0, 0, 0, 0, Fragment.FrDeferred());
+        nome.Port.AssertEq(Round.RdSegmentCarryFree(frags, path, 1, 0, 3), 0, "a parked float must resume");
+        nome.Port.CellsDrop(frags, 0);
+        Fragment.FrPush(frags, 3, 800, 300, 0, 0, 0, 0, 0, 1);
+        nome.Port.AssertEq(Round.RdSegmentCarryFree(frags, path, 1, 0, 1), 0, "a child continuation must resume");
+    }
+    [Xunit.Fact]
+    public static void TestLinkPlacementVisitsOnlyTheOwnersInOriginalOrder() {
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells windows = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        int i = 0;
+        while (i < 100) {
+            int box = i;
+            if (i == 70) {
+                box = 3;
+            }
+            nome.Port.CellsPush(placed, i);
+            nome.Port.CellsPush(placed, box);
+            nome.Port.CellsPush(placed, i);
+            nome.Port.CellsPush(placed, 10);
+            nome.Port.CellsPush(placed, 20);
+            i += 1;
+        }
+        nome.Port.CellsPush(links, 2);
+        nome.Port.CellsPush(links, 3);
+        nome.Port.CellsPush(links, 1);
+        nome.Port.CellsPush(links, 2);
+        nome.Port.CellsPush(links, 3);
+        nome.Port.CellsPush(links, 4);
+        nome.Port.AssertEq(Round.RdPlaceLinkVisits(placed, windows, links, @out), 2, "only the two matching placements");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 2 * Round.RdLinkStride(), "both rectangles are emitted");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 3, "the first placement is emitted first");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, Round.RdLinkStride()), 70, "the second follows it");
+    }
 }

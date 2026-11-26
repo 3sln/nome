@@ -1093,10 +1093,247 @@ pub fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32,
     }
     return 0;
 }
-pub fn rd_page_frags_mode(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, printed: i32) -> i32 {
+pub(crate) fn rd_segment_break(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, parent: i32, slot: i32) -> i32 {
+    let child: i32 = bx_kid(boxes, kids, parent, slot);
+    let mut prev: i32 = slot - 1;
+    if af_at(facts, child, af_flow()) != 1 {
+        return 0;
+    }
+    if bx_at(boxes, child, bf_outer()) == ot_inline() {
+        return 0;
+    }
+    while prev >= 0 {
+        let earlier: i32 = bx_kid(boxes, kids, parent, prev);
+        if (af_at(facts, earlier, af_flow()) == 1) && (bx_at(boxes, earlier, bf_outer()) != ot_inline()) {
+            return bl_forced(brk, parent, earlier, child, bk_type_page());
+        }
+        prev -= 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_segment_descendants(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, root: i32, segment: i32, mut owner: &mut crate::port::Cells, mut pending: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(pending, 0);
+    crate::port::cells_push(pending, root);
+    while crate::port::cells_len(pending) > 0 {
+        let last: i32 = crate::port::cells_len(pending) - 1;
+        let b: i32 = crate::port::cells_at(pending, last);
+        let n: i32 = bx_at(boxes, b, bf_count());
+        let mut k: i32 = 0;
+        crate::port::cells_drop(pending, last);
+        crate::port::cells_set(owner, b, segment);
+        while k < n {
+            let child: i32 = bx_kid(boxes, kids, b, k);
+            if child >= 0 {
+                crate::port::cells_push(pending, child);
+            }
+            k += 1;
+        }
+    }
+    return 0;
+}
+pub fn rd_segment_plan(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, root: i32, mut path: &mut crate::port::Cells, mut starts: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(path, 0);
+    crate::port::cells_drop(starts, 0);
+    crate::port::cells_drop(owner, 0);
+    let mut b: i32 = root;
+    let mut container: i32 = -1;
+    while b >= 0 {
+        let n: i32 = bx_at(boxes, b, bf_count());
+        let inside: i32 = bx_at(boxes, b, bf_inner());
+        if ((inside != it_flow()) && ((b != root) || (inside != it_flow_root()))) || (bl_line_count(lines, b) > 0) || (sz_is_auto(bm_at(model, b, bm_block_size())) != 1) || (bm_at(model, b, bm_min_block()) > 0) || (bm_at(model, b, bm_max_block()) != sz_no_max()) || (mu_is_multicol(bm_at(model, b, bm_mc_width()), bm_at(model, b, bm_mc_count())) == 1) {
+            return -1;
+        }
+        if n == 1 {
+            crate::port::cells_push(path, b);
+            crate::port::cells_push(path, 0);
+            b = bx_kid(boxes, kids, b, 0);
+        } else {
+            if n > 1 {
+                container = b;
+            }
+            b = -1;
+        }
+    }
+    if container < 0 {
+        return -1;
+    }
+    let children: i32 = bx_at(boxes, container, bf_count());
+    let pending: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 1;
+    let mut segments: i32 = 1;
+    crate::port::cells_fill(starts, children, -1);
+    crate::port::cells_set(starts, 0, 0);
+    while k < children {
+        if rd_segment_break(boxes, kids, facts, brk, container, k) == 1 {
+            crate::port::cells_set(starts, k, segments);
+            segments += 1;
+        }
+        k += 1;
+    }
+    if segments < 2 {
+        return -1;
+    }
+    crate::port::cells_fill(owner, bx_count(boxes), -1);
+    k = 0;
+    let mut id: i32 = 0;
+    while k < children {
+        let child: i32 = bx_kid(boxes, kids, container, k);
+        let start: i32 = crate::port::cells_at(starts, k);
+        if start >= 0 {
+            id = start;
+        }
+        rd_segment_descendants(boxes, kids, child, id, owner, pending);
+        k += 1;
+    }
+    return container;
+}
+pub(crate) fn rd_segment_entry(path: &mut crate::port::Cells, starts: &mut crate::port::Cells, tokens: &mut crate::port::Cells, container: i32, page: i32) -> i32 {
+    if container < 0 {
+        return -1;
+    }
+    if page == 0 {
+        return 0;
+    }
+    let slot: i32 = bl_token_at(tokens, container);
+    let mut i: i32 = 0;
+    if (slot <= 0) || (slot >= crate::port::cells_len(starts)) {
+        return -1;
+    }
+    while i < crate::port::cells_len(path) {
+        if bl_token_at(tokens, crate::port::cells_at(path, i)) != crate::port::cells_at(path, i + 1) {
+            return -1;
+        }
+        i += 2;
+    }
+    return crate::port::cells_at(starts, slot);
+}
+pub(crate) fn rd_segment_ancestor(path: &mut crate::port::Cells, container: i32, r#box: i32) -> i32 {
+    if r#box == container {
+        return 1;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(path) {
+        if crate::port::cells_at(path, i) == r#box {
+            return 1;
+        }
+        i += 2;
+    }
+    return 0;
+}
+pub fn rd_segment_carry_free(frags: &mut crate::port::Cells, path: &mut crate::port::Cells, container: i32, from: i32, to: i32) -> i32 {
+    let mut f: i32 = from;
+    while f < to {
+        let r#box: i32 = fr_at(frags, f, ff_box());
+        let stop: i32 = fr_at(frags, f, ff_break());
+        if stop != fr_complete() {
+            if (stop < 0) || (rd_segment_ancestor(path, container, r#box) == 0) || (fr_at(frags, f, ff_consumed()) > 0) {
+                return 0;
+            }
+        }
+        if fr_band_out(frags, f) > 0 {
+            return 0;
+        }
+        f += 1;
+    }
+    return 1;
+}
+pub(crate) fn rd_segment_stride() -> i32 {
+    return 8;
+}
+pub(crate) fn rd_segment_at(records: &mut crate::port::Cells, id: i32, field: i32) -> i32 {
+    let at: i32 = (id * rd_segment_stride()) + field;
+    if (id < 0) || (at >= crate::port::cells_len(records)) {
+        return -1;
+    }
+    return crate::port::cells_at(records, at);
+}
+pub(crate) fn rd_segment_open(mut records: &mut crate::port::Cells, id: i32, page: i32, fragment: i32, link: i32, clean: i32) -> i32 {
+    let at: i32 = id * rd_segment_stride();
+    while crate::port::cells_len(records) < (at + rd_segment_stride()) {
+        crate::port::cells_push(records, -1);
+    }
+    crate::port::cells_set(records, at, page);
+    crate::port::cells_set(records, at + 2, fragment);
+    crate::port::cells_set(records, at + 4, link);
+    crate::port::cells_set(records, at + 7, clean);
+    return 0;
+}
+pub(crate) fn rd_segment_close(mut records: &mut crate::port::Cells, id: i32, page: i32, fragment: i32, link: i32, last: i32) -> i32 {
+    if id < 0 {
+        return 0;
+    }
+    let at: i32 = id * rd_segment_stride();
+    crate::port::cells_set(records, at + 1, page);
+    crate::port::cells_set(records, at + 3, fragment);
+    crate::port::cells_set(records, at + 5, link);
+    crate::port::cells_set(records, at + 6, last);
+    return 0;
+}
+pub fn rd_segment_same_start(old: i32, page: i32, dirty: i32, old_clean: i32, clean: i32) -> i32 {
+    if (dirty != 0) || (old_clean != 1) || (clean != 1) {
+        return 0;
+    }
+    if ((page == 0) && (old != 0)) || ((page != 0) && (old == 0)) {
+        return 0;
+    }
+    if (page % 2) != (old % 2) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn rd_segment_reusable(records: &mut crate::port::Cells, dirty: &mut crate::port::Cells, roots: &mut crate::port::Cells, id: i32, page: i32, clean: i32) -> i32 {
+    if (id < 0) || (id >= crate::port::cells_len(dirty)) {
+        return 0;
+    }
+    let old: i32 = rd_segment_at(records, id, 0);
+    let stop: i32 = rd_segment_at(records, id, 1);
+    if (old < 0) || (stop <= old) || (stop > crate::port::cells_len(roots)) {
+        return 0;
+    }
+    if crate::port::cells_at(roots, stop - 1) < 0 {
+        return 0;
+    }
+    return rd_segment_same_start(old, page, crate::port::cells_at(dirty, id), rd_segment_at(records, id, 7), clean);
+}
+pub(crate) fn rd_segment_replay(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, old_frags: &mut crate::port::Cells, old_links: &mut crate::port::Cells, old_results: &mut crate::port::Cells, old_pages: &mut crate::port::Cells, records: &mut crate::port::Cells, id: i32) -> i32 {
+    let first: i32 = rd_segment_at(records, id, 0);
+    let stop: i32 = rd_segment_at(records, id, 1);
+    let f0: i32 = rd_segment_at(records, id, 2);
+    let f1: i32 = rd_segment_at(records, id, 3);
+    let l0: i32 = rd_segment_at(records, id, 4);
+    let l1: i32 = rd_segment_at(records, id, 5);
+    let delta: i32 = fr_count(frags) - f0;
+    let mut i: i32 = first;
+    fr_append(frags, links, old_frags, old_links, f0, f1, l0, l1, crate::port::cells_at(old_pages, first));
+    crate::port::cells_append(results, old_results, f0 * br_stride(), (f1 - f0) * br_stride());
+    while i < stop {
+        let f: i32 = crate::port::cells_at(old_pages, i);
+        if f < 0 {
+            crate::port::cells_push(pagefrags, f);
+        } else {
+            crate::port::cells_push(pagefrags, f + delta);
+        }
+        i += 1;
+    }
+    return rd_segment_at(records, id, 6) + delta;
+}
+pub(crate) fn rd_page_frags_core(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, printed: i32, section_root: i32, path: &mut crate::port::Cells, starts: &mut crate::port::Cells, dirty: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut previous: &mut crate::port::Cells, mut old_frags: &mut crate::port::Cells, mut old_links: &mut crate::port::Cells, mut old_results: &mut crate::port::Cells, mut old_roots: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
     // One fragment per page, in `pagefrags`. Answers how many pages.
     // `printed` omits the leading empty records; their count survives
     // only for spread parity. Sizes, limits and state use printed indices.
+    crate::port::cells_drop(previous, 0);
+    crate::port::cells_drop(old_frags, 0);
+    crate::port::cells_drop(old_links, 0);
+    crate::port::cells_drop(old_results, 0);
+    crate::port::cells_drop(old_roots, 0);
+    if (section_root >= 0) && (crate::port::cells_len(records) > 0) {
+        crate::port::cells_append(previous, records, 0, crate::port::cells_len(records));
+        crate::port::cells_append(old_frags, frags, 0, crate::port::cells_len(frags));
+        crate::port::cells_append(old_links, links, 0, crate::port::cells_len(links));
+        crate::port::cells_append(old_results, results, 0, crate::port::cells_len(results));
+        crate::port::cells_append(old_roots, pagefrags, 0, crate::port::cells_len(pagefrags));
+    }
+    crate::port::cells_drop(records, 0);
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(results, 0);
@@ -1127,6 +1364,10 @@ pub fn rd_page_frags_mode(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let capped: i32 = rd_margins_safe_count(model, bx_count(boxes));
     let mut going: i32 = 1;
     let mut prevmark: i32 = 0;
+    let mut last_mark: i32 = 0;
+    let mut current: i32 = -1;
+    let mut laid: i32 = 0;
+    let mut copied: i32 = 0;
     while going == 1 {
         let mark: i32 = fr_count(frags);
         // AND THIS PAGE'S OWN SIZE, which is `avail` and `room`
@@ -1146,29 +1387,61 @@ pub fn rd_page_frags_mode(mut frags: &mut crate::port::Cells, mut links: &mut cr
         let available: i32 = bl_fragment_room(rd_page_room(sizes, p, room));
         let next_available: i32 = bl_fragment_room(rd_page_room(sizes, p + 1, room));
         rd_token_room(tokens, bx_count(boxes), available, capped);
-        let frag: i32 = bl_layout_frame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), available, next_available, bk_type_page(), mode, dir);
-        crate::port::cells_push(pagefrags, frag);
-        if crate::port::cells_len(pagefrags) > most {
-            crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
+        let entry: i32 = rd_segment_entry(path, starts, tokens, section_root, p);
+        let mut take: i32 = 0;
+        if (entry >= 0) && (entry != current) {
+            let clean: i32 = rd_segment_carry_free(frags, path, section_root, last_mark, mark);
+            let link: i32 = fl_count(links);
+            rd_segment_close(records, current, p, mark, link, last_mark);
+            current = entry;
+            rd_segment_open(records, entry, p, mark, link, clean);
+            take = rd_segment_reusable(previous, dirty, old_roots, entry, p, clean);
         }
-        if fr_is_complete(frags, frag) == 1 {
-            going = 0;
+        if take == 1 {
+            last_mark = rd_segment_replay(frags, links, results, pagefrags, old_frags, old_links, old_results, old_roots, previous, current);
+            copied += crate::port::cells_len(pagefrags) - p;
+            if crate::port::cells_len(pagefrags) > most {
+                crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
+            }
+            let last: i32 = crate::port::cells_at(pagefrags, crate::port::cells_len(pagefrags) - 1);
+            if fr_is_complete(frags, last) == 1 {
+                going = 0;
+            } else {
+                rd_tokens(frags, tokens, prevmark, last_mark, bx_count(boxes));
+                prevmark = last_mark;
+            }
         } else {
-            rd_tokens(frags, tokens, prevmark, mark, bx_count(boxes));
-            prevmark = mark;
-            // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
-            // (D721): `break-before: left` forces `one or two
-            // page breaks`, and the second one is a page with
-            // no fragment -- pushed here, where the token
-            // arena still describes the break that asked for
-            // it.
-            if rd_table_blank_before(boxes, kids, brk, tokens, model, rootbox, next_physical, rd_progression(mode, dir)) == 1 {
-                crate::port::cells_push(pagefrags, -1);
-                if crate::port::cells_len(pagefrags) > most {
-                    crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
+            last_mark = mark;
+            laid += 1;
+            let frag: i32 = bl_layout_frame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), available, next_available, bk_type_page(), mode, dir);
+            crate::port::cells_push(pagefrags, frag);
+            if crate::port::cells_len(pagefrags) > most {
+                crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
+            }
+            if fr_is_complete(frags, frag) == 1 {
+                going = 0;
+            } else {
+                rd_tokens(frags, tokens, prevmark, mark, bx_count(boxes));
+                prevmark = mark;
+                // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
+                // (D721): `break-before: left` forces `one or two
+                // page breaks`, and the second one is a page with
+                // no fragment -- pushed here, where the token
+                // arena still describes the break that asked for
+                // it.
+                if rd_table_blank_before(boxes, kids, brk, tokens, model, rootbox, next_physical, rd_progression(mode, dir)) == 1 {
+                    crate::port::cells_push(pagefrags, -1);
+                    if crate::port::cells_len(pagefrags) > most {
+                        crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
+                    }
                 }
             }
         }
+    }
+    if section_root >= 0 {
+        rd_segment_close(records, current, crate::port::cells_len(pagefrags), fr_count(frags), fl_count(links), last_mark);
+        crate::port::cells_push(work, laid);
+        crate::port::cells_push(work, copied);
     }
     // AND THE PAGE'S ROOM COMES OFF AGAIN: what is left is the last
     // page's token, one cell per box, as it always was.
@@ -1176,6 +1449,12 @@ pub fn rd_page_frags_mode(mut frags: &mut crate::port::Cells, mut links: &mut cr
         crate::port::cells_drop(tokens, bx_count(boxes));
     }
     return crate::port::cells_len(pagefrags);
+}
+pub fn rd_page_frags_mode(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, printed: i32) -> i32 {
+    return rd_page_frags_core(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, printed, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+}
+pub fn rd_printed_frags_reusing(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, section_root: i32, path: &mut crate::port::Cells, starts: &mut crate::port::Cells, dirty: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut previous: &mut crate::port::Cells, mut old_frags: &mut crate::port::Cells, mut old_links: &mut crate::port::Cells, mut old_results: &mut crate::port::Cells, mut old_roots: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
+    return rd_page_frags_core(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 1, section_root, path, starts, dirty, records, previous, old_frags, old_links, old_results, old_roots, work);
 }
 pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     return rd_page_frags_mode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 0);
@@ -4469,40 +4748,69 @@ pub fn rd_bands_next(bands: &mut crate::port::Cells, mut hist: &mut crate::port:
 pub fn rd_link_stride() -> i32 {
     return 6;
 }
-pub fn rd_place_links(placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    // Every link rectangle on its page (D956). `links` is the text
-    // pass's rows -- the `<a>` element, the paragraph whose line it is
-    // on, and the rectangle in that paragraph's border box -- and each
-    // goes wherever the paragraph was placed, as the glyphs it covers
-    // do: `db-glyphs` draws a box's runs from each of its placements.
-    // Out are six cells a row: the page, the element, and the
-    // rectangle on the page area. Answers how many.
+pub(crate) fn rd_link_placement_index(placed: &mut crate::port::Cells, mut heads: &mut crate::port::Cells, mut next: &mut crate::port::Cells) -> i32 {
+    let count: i32 = rd_fp_count(placed);
+    let mut size: i32 = 0;
+    let mut p: i32 = 0;
+    while p < count {
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        if r#box >= size {
+            size = r#box + 1;
+        }
+        p += 1;
+    }
+    crate::port::cells_fill(heads, size, -1);
+    crate::port::cells_fill(next, count, -1);
+    p = count - 1;
+    while p >= 0 {
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        if r#box >= 0 {
+            crate::port::cells_set(next, p, crate::port::cells_at(heads, r#box));
+            crate::port::cells_set(heads, r#box, p);
+        }
+        p -= 1;
+    }
+    return count;
+}
+pub fn rd_place_link_visits(placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Every link rectangle on its page, in the original link and
+    // placement order. Visits only the linked paragraph's placements.
     crate::port::cells_drop(out, 0);
-    let n0: i32 = rd_fp_count(placed);
     let rows: i32 = crate::port::cells_len(links) / rd_link_stride();
+    let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut r: i32 = 0;
-    let mut got: i32 = 0;
+    let mut visits: i32 = 0;
+    if rows == 0 {
+        return 0;
+    }
+    rd_link_placement_index(placed, heads, next);
     while r < rows {
         let at: i32 = r * rd_link_stride();
         let para: i32 = crate::port::cells_at(links, at + 1);
-        let mut p: i32 = 0;
-        while p < n0 {
-            if rd_fp_at(placed, p, rd_fp_box()) == para {
-                if (rd_lw_repeated(windows, p) == 0) && (rd_lw_holds(windows, p, crate::port::cells_at(links, at + 3), crate::port::cells_at(links, at + 5)) == 1) {
-                    crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_page()));
-                    crate::port::cells_push(out, crate::port::cells_at(links, at));
-                    crate::port::cells_push(out, (rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(links, at + 2)) + rd_lw_inline(windows, p));
-                    crate::port::cells_push(out, (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(links, at + 3)) + rd_lw_at(windows, p, rd_lw_shift()));
-                    crate::port::cells_push(out, crate::port::cells_at(links, at + 4));
-                    crate::port::cells_push(out, crate::port::cells_at(links, at + 5));
-                    got += 1;
-                }
+        let mut p: i32 = -1;
+        if (para >= 0) && (para < crate::port::cells_len(heads)) {
+            p = crate::port::cells_at(heads, para);
+        }
+        while p >= 0 {
+            visits += 1;
+            if (rd_lw_repeated(windows, p) == 0) && (rd_lw_holds(windows, p, crate::port::cells_at(links, at + 3), crate::port::cells_at(links, at + 5)) == 1) {
+                crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_page()));
+                crate::port::cells_push(out, crate::port::cells_at(links, at));
+                crate::port::cells_push(out, (rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(links, at + 2)) + rd_lw_inline(windows, p));
+                crate::port::cells_push(out, (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(links, at + 3)) + rd_lw_at(windows, p, rd_lw_shift()));
+                crate::port::cells_push(out, crate::port::cells_at(links, at + 4));
+                crate::port::cells_push(out, crate::port::cells_at(links, at + 5));
             }
-            p += 1;
+            p = crate::port::cells_at(next, p);
         }
         r += 1;
     }
-    return got;
+    return visits;
+}
+pub fn rd_place_links(placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    rd_place_link_visits(placed, windows, links, out);
+    return crate::port::cells_len(out) / rd_link_stride();
 }
 pub fn rd_place_page(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, sizes: &mut crate::port::Cells, pf: i32, page: i32, avail: i32, room: i32, mut placed: &mut crate::port::Cells) -> i32 {
     if pf >= 0 {

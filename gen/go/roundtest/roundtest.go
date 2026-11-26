@@ -3318,3 +3318,57 @@ func TestADocumentWithNoRootBreakRetainsItsFirstSide(t *testing.T) {
 	port.AssertEq(t, round.RdPageRight(0, ltr), 1, "ltr still starts right")
 	port.AssertEq(t, round.RdPageLeft(0, rtl), 1, "rtl still starts left")
 }
+
+func TestACachedSegmentNeedsTheSameStart(t *testing.T) {
+	port.AssertEq(t, round.RdSegmentSameStart(2, 4, 0, 1, 1), 1, "a clean segment can move two pages")
+	port.AssertEq(t, round.RdSegmentSameStart(2, 3, 0, 1, 1), 0, "an odd shift changes page side")
+	port.AssertEq(t, round.RdSegmentSameStart(0, 2, 0, 1, 1), 0, "the first page has its own room")
+	port.AssertEq(t, round.RdSegmentSameStart(2, 4, 1, 1, 1), 0, "a changed paragraph invalidates its segment")
+	port.AssertEq(t, round.RdSegmentSameStart(2, 4, 0, 0, 1), 0, "the cached input carried a continuation")
+	port.AssertEq(t, round.RdSegmentSameStart(2, 4, 0, 1, 0), 0, "the current input carries a continuation")
+}
+
+func TestAForcedBreakCarriesNoChildToken(t *testing.T) {
+	var frags *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	port.CellsPush(path, 0)
+	port.CellsPush(path, 0)
+	fragment.FrPush(frags, 1, 800, 600, 0, 0, 0, 0, 0, 2)
+	fragment.FrPush(frags, 0, 800, 600, 0, 0, 0, 0, 0, 0)
+	port.AssertEq(t, round.RdSegmentCarryFree(frags, path, 1, 0, 2), 1, "only the ancestors resume")
+	fragment.FrPush(frags, 3, 200, 800, 0, 0, 0, 0, 0, fragment.FrDeferred())
+	port.AssertEq(t, round.RdSegmentCarryFree(frags, path, 1, 0, 3), 0, "a parked float must resume")
+	port.CellsDrop(frags, 0)
+	fragment.FrPush(frags, 3, 800, 300, 0, 0, 0, 0, 0, 1)
+	port.AssertEq(t, round.RdSegmentCarryFree(frags, path, 1, 0, 1), 0, "a child continuation must resume")
+}
+
+func TestLinkPlacementVisitsOnlyTheOwnersInOriginalOrder(t *testing.T) {
+	var placed *port.Cells = port.NewCells()
+	var windows *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < 100 {
+		var box int32 = i
+		if i == 70 {
+			box = 3
+		}
+		port.CellsPush(placed, i)
+		port.CellsPush(placed, box)
+		port.CellsPush(placed, i)
+		port.CellsPush(placed, 10)
+		port.CellsPush(placed, 20)
+		i += 1
+	}
+	port.CellsPush(links, 2)
+	port.CellsPush(links, 3)
+	port.CellsPush(links, 1)
+	port.CellsPush(links, 2)
+	port.CellsPush(links, 3)
+	port.CellsPush(links, 4)
+	port.AssertEq(t, round.RdPlaceLinkVisits(placed, windows, links, out), 2, "only the two matching placements")
+	port.AssertEq(t, port.CellsLen(out), 2*round.RdLinkStride(), "both rectangles are emitted")
+	port.AssertEq(t, port.CellsAt(out, 0), 3, "the first placement is emitted first")
+	port.AssertEq(t, port.CellsAt(out, round.RdLinkStride()), 70, "the second follows it")
+}

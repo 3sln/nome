@@ -41,6 +41,20 @@ public static class Projloop {
     public static int PjInfoMissingList() {
         return 11;
     }
+    internal static int PjLayoutWork(nome.Port.Cells info, int field) {
+        int start = PjInfoMissingList() + (nome.Port.CellsAt(info, PjInfoMissing()) * 2);
+        int at = start + field;
+        if (at >= nome.Port.CellsLen(info)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(info, at);
+    }
+    public static int PjLayoutLaid(nome.Port.Cells info) {
+        return PjLayoutWork(info, 0);
+    }
+    public static int PjLayoutReused(nome.Port.Cells info) {
+        return PjLayoutWork(info, 1);
+    }
     internal static int PjLabel(int k) {
         // `font-family: `, a byte at a time.
         if (k == 0) {
@@ -500,6 +514,31 @@ public static class Projloop {
         }
         return 0;
     }
+    internal static int PjSegmentDirty(nome.Port.Cells starts, nome.Port.Cells owner, nome.Port.Cells changed, nome.Port.Cells dirty) {
+        nome.Port.CellsDrop(dirty, 0);
+        int n = 0;
+        int i = 0;
+        while (i < nome.Port.CellsLen(starts)) {
+            int k = nome.Port.CellsAt(starts, i);
+            if (k >= n) {
+                n = k + 1;
+            }
+            i += 1;
+        }
+        nome.Port.CellsFill(dirty, n, 0);
+        i = 0;
+        while (i < nome.Port.CellsLen(changed)) {
+            int id = nome.Port.CellsAt(owner, nome.Port.CellsAt(changed, i));
+            if (id < 0) {
+                nome.Port.CellsDrop(dirty, 0);
+                nome.Port.CellsFill(dirty, n, 1);
+                return 0;
+            }
+            nome.Port.CellsSet(dirty, id, 1);
+            i += 1;
+        }
+        return 0;
+    }
     internal static int PjRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, nome.Port.Cells cimg) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
@@ -576,6 +615,23 @@ public static class Projloop {
         int tracks = 0;
         int tables = 0;
         int flow = 0;
+        int packText = 0;
+        nome.Port.Cells changedParagraphs = nome.Port.NewCells();
+        int sectionRoot = -1;
+        nome.Port.Cells sectionPath = nome.Port.NewCells();
+        nome.Port.Cells sectionStarts = nome.Port.NewCells();
+        nome.Port.Cells sectionOwner = nome.Port.NewCells();
+        nome.Port.Cells sectionDirty = nome.Port.NewCells();
+        nome.Port.Cells sectionRecords = nome.Port.NewCells();
+        nome.Port.Cells priorSections = nome.Port.NewCells();
+        nome.Port.Cells priorFrags = nome.Port.NewCells();
+        nome.Port.Cells priorLinks = nome.Port.NewCells();
+        nome.Port.Cells priorResults = nome.Port.NewCells();
+        nome.Port.Cells priorRoots = nome.Port.NewCells();
+        nome.Port.Cells layoutWork = nome.Port.NewCells();
+        nome.Port.Cells roundIntr = nome.Port.NewCells();
+        nome.Port.Cells intrParents = nome.Port.NewCells();
+        nome.Port.Cells intrDirty = nome.Port.NewCells();
         int xchanged = 0;
         int relem = -1;
         int width = 0;
@@ -709,7 +765,13 @@ public static class Projloop {
         // AND EVERY PERCENTAGE HEIGHT against a definite containing
         // block's (D883), after the text pass's percentage paddings.
         Blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom);
-        Layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
+        int pageFloats = Layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
+        if ((flow == 0) && (pageFloats == 0)) {
+            sectionRoot = Round.RdSegmentPlan(boxes, kids, facts, model, brk, lines, broot, sectionPath, sectionStarts, sectionOwner);
+        }
+        if (sectionRoot >= 0) {
+            PjSegmentDirty(sectionStarts, sectionOwner, changedParagraphs, sectionDirty);
+        }
         Round.RdBandsBegin(hist, hix);
         while (going == 1) {
             // `rd-printed-break`, not `rd-run` (D685): layout with a page's
@@ -717,6 +779,10 @@ public static class Projloop {
             if (flow == 1) {
                 int noteProg = Round.RdProjectionProgression(brk, broot, mode, dir);
                 Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.BytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
+            } else if (sectionRoot >= 0) {
+                Round.RdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork);
+                Round.RdTokenPages(frags, links, pagefrags, pages);
+                Fragment.FrBoxState(frags, pages, Boxtree.BxCount(boxes), state);
             } else {
                 Round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir);
             }
@@ -798,17 +864,45 @@ public static class Projloop {
                         nome.Port.CellsPush(tbands, nome.Port.CellsAt(next, i));
                         i += 1;
                     }
-                    PjClearText(lines, heights, texts, runs, uni, atomics);
-                    Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
-                    if (broot >= 0) {
+                    if (flow == 0) {
+                        nome.Port.CellsDrop(texts, 0);
+                        nome.Port.CellsDrop(runs, 0);
+                        nome.Port.CellsDrop(uni, 0);
+                        nome.Port.CellsDrop(atomics, 0);
+                    } else {
+                        PjClearText(lines, heights, texts, runs, uni, atomics);
+                    }
+                    if ((flow == 0) && (rounds > 1) && (broot >= 0)) {
+                        if (nome.Port.CellsLen(intrParents) == 0) {
+                            Textfaces.TfBoxParents(boxes, kids, intrParents);
+                        }
+                        packText = 1;
+                        Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs);
+                        Intrinsic.InReplaceChanged(intrParents, roundIntr, changedParagraphs, intr, intrDirty);
+                        Intrinsic.InFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot);
+                    } else {
+                        int passMode = 1;
+                        if (flow == 0) {
+                            passMode = 2;
+                            packText = 1;
+                        }
+                        Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs);
+                    }
+                    if ((broot >= 0) && ((flow == 1) || (rounds == 1))) {
                         if (((tracks > 0) || (tables > 0)) && (xchanged > 0)) {
                             Flowpage.FgRaw(intr, trackIntr);
                             Intrinsic.InFillC(boxes, kids, facts, praw, trackIntr, t, rows, broot);
                         }
                         Intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot);
                     }
+                    if (sectionRoot >= 0) {
+                        PjSegmentDirty(sectionStarts, sectionOwner, changedParagraphs, sectionDirty);
+                    }
                 }
             }
+        }
+        if (packText == 1) {
+            Textpass.TpPackText(boxes, kids, nodes, t, rows, lens, imgs, model, faces, tc, tdata, tstat, lines, heights, texts, runs, uni, atomics, tlinks);
         }
         // THE WINNER'S STATE, and the arenas are that round's (D1067).
         int won = Settle.SeRounds(history, width) - 1;
@@ -1012,6 +1106,16 @@ public static class Projloop {
             nome.Port.CellsPush(info, Textfaces.TfMissingAt(tmemo, mi, 1));
             mi += 1;
         }
+        int laid = 0;
+        int copied = 0;
+        int metric = 0;
+        while (metric < nome.Port.CellsLen(layoutWork)) {
+            laid += nome.Port.CellsAt(layoutWork, metric);
+            copied += nome.Port.CellsAt(layoutWork, metric + 1);
+            metric += 2;
+        }
+        nome.Port.CellsPush(info, laid);
+        nome.Port.CellsPush(info, copied);
         return nome.Port.CellsLen(pagefrags);
     }
     public static int PjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells share, int vw, int vh, nome.Port.Cells vp, nome.Port.Cells cimg) {

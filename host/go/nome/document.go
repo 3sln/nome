@@ -2585,6 +2585,8 @@ type Projection struct {
 	// The text pass's cache over the whole projection (CP P6c, R2):
 	// paragraphs broken afresh and paragraphs replayed. Diagnostics only.
 	textBroken, textReplayed int32
+	layoutLaid               int32
+	layoutReused             int32
 	sliced                   int32
 	// missing and missingText are the missing-glyph warning (D1299).
 	missing     int32
@@ -2642,6 +2644,12 @@ func (p *Projection) Settled() bool { return p.settled }
 // gate sees a pass that stops replaying (R2, D1285).
 func (p *Projection) TextCache() (broken, replayed int32) {
 	return p.textBroken, p.textReplayed
+}
+
+// LayoutWork reports page layouts and reuses for projections that support
+// reuse at forced breaks.
+func (p *Projection) LayoutWork() (laid, reused int32) {
+	return p.layoutLaid, p.layoutReused
 }
 
 // Sliced is how many fragments a page shows only part of (B1, D1296): content
@@ -2921,6 +2929,8 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 
 		textBroken:   port.CellsAt(info, projloop.PjInfoBroken()),
 		textReplayed: port.CellsAt(info, projloop.PjInfoReplayed()),
+		layoutLaid:   projloop.PjLayoutLaid(info),
+		layoutReused: projloop.PjLayoutReused(info),
 		sliced:       port.CellsAt(info, projloop.PjInfoSliced()),
 		missing:      port.CellsAt(info, projloop.PjInfoMissing()),
 	}

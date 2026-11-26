@@ -10,7 +10,7 @@
 ;; the same, which is `nome.paratest`'s device and for its reason: what is under
 ;; test is the geometry over a shaped buffer and not the shaper.
 (ns nome.intrinsictest
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes bytes-blob]]
             [nome.test :refer [deftest assert-eq assert-eq-at new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
             [nome.adjoin :refer [af-push]]
@@ -20,7 +20,7 @@
             [nome.lines :refer [ln-line-count ln-line-width ln-ow-normal
                                 ln-ow-break-word ln-ow-anywhere]]
             [nome.intrinsic :refer [in-stride in-min in-max in-at in-push
-                                    in-fill in-para-min-t in-para-max-t
+                                    in-fill in-fill-changed in-replace-changed in-para-min-t in-para-max-t
                                     in-count in-widest in-para-min in-para-max
                                     in-outer in-inner in-min-content
                                     in-max-content in-shrink-to-fit]]
@@ -447,3 +447,25 @@
                "the widest unit is the letter and its accent together")
     (assert-eq (in-para-min-t run buf out 0 (ln-ow-normal)) 30
                "where without the tailoring the whole run is one word")))
+
+(deftest test-intrinsic-refold-visits-the-dirty-paragraph-and-its-parent
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells intr (new-cells) ^Cells raw (new-cells)
+        ^Cells dirty (new-cells) ^Cells changed (new-cells)
+        ^Cells parents (new-cells) ^Cells css (new-cells)
+        ^Bytes css-bytes (new-bytes) ^Blob empty-css (bytes-blob css-bytes)]
+    (four-boxes boxes kids facts model 0 0 3200 1)
+    (in-push intr 0 0) (in-push intr 640 12800) (in-push intr 0 0)
+    (in-push intr 0 0) (in-push intr 0 0)
+    (in-fill boxes kids facts model intr 0)
+    (in-push raw 0 0) (in-push raw 640 25600) (in-push raw 0 0)
+    (in-push raw 0 0) (in-push raw 0 0)
+    (cells-push parents -1) (cells-push parents 0) (cells-push parents 0)
+    (cells-push parents 0) (cells-push parents 1)
+    (cells-push changed 1)
+    (in-replace-changed parents raw changed intr dirty)
+    (assert-eq (in-fill-changed boxes kids facts model intr empty-css css dirty 0) 2
+               "the dirty paragraph and its ancestor are the only folds")
+    (assert-eq (in-at intr 0 (in-max)) 25600 "the parent sees the new paragraph")
+    (assert-eq (in-at intr 2 (in-min)) 3200 "the clean sibling keeps its width")))

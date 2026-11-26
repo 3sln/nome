@@ -2245,7 +2245,7 @@
                              ^I32 page ^I32 mode
                              ^:mut ^Cells path ^:mut ^Cells quad
                              ^:mut ^Cells tape ^Cells ix ^I32 resolved
-                             ^I32 aw ^I32 ah]
+                             ^I32 aw ^I32 ah ^I32 owners]
   (comment "One page's display list, in PAINT ORDER. Answers how many")
   (comment "commands it wrote.")
   (comment "")
@@ -2277,8 +2277,9 @@
         ^I32 overflow-start (ov-start images)
         ^I32 shadow-start (sv-start radii) ^I32 filter-programs (fv-programs radii)
         ^:mut ^I32 wrote 0 ^I32 clip-start (im-prefix images (im-clip-magic))]
-    (if (> (cells-len ix) 0)
-      (if (== (cells-at ix (- (cells-len ix) 1)) (db-owned-marker)) (set tagged 1)))
+    (if (== owners 1) (set tagged 1)
+      (if (> (cells-len ix) 0)
+      (if (== (cells-at ix (- (cells-len ix) 1)) (db-owned-marker)) (set tagged 1))))
     (comment "FILLABLE FORMS NEED THE OWNERS TOO (`nome.acroform`): emission moves")
     (comment "a control's value glyphs into its widget by the box that drew them.")
     (if (== (fp-fields radii) 1) (set tagged 1))
@@ -2454,11 +2455,11 @@
           (set si (+ si 1))))
     (return wrote)))
 
-(defn ^:pub ^I32 db-page-area [^Cells order ^Cells placed ^Cells windows ^Cells frags
+(defn ^:pub ^I32 db-page-area-owned [^Cells order ^Cells placed ^Cells windows ^Cells frags
                               ^:mut ^Cells colours ^Cells borders ^Cells radii
                               ^Cells texts ^Cells runs ^Cells images ^Cells lattice
                               ^I32 page ^I32 mode ^:mut ^Cells path ^:mut ^Cells quad
-                              ^:mut ^Cells tape ^Cells ix ^I32 aw ^I32 ah]
+                              ^:mut ^Cells tape ^Cells ix ^I32 aw ^I32 ah ^I32 owners]
   (comment "`db-page-ix` for a page whose page area is `aw` by `ah` at the")
   (comment "tape's origin, which is what a `fixed` background layer (B6) is")
   (comment "positioned in. `db-page-ix` is this with no page area.")
@@ -2468,9 +2469,17 @@
         (let [^Cells local (new-cells) ^:mut ^I32 c 0]
           (while (< c n) (do (cells-push local (cells-at colours c)) (set c (+ c 1))))
           (return (db-page-draw order placed windows frags local borders radii texts runs
-                                images lattice page mode path quad tape ix 1 aw ah)))))
+                                images lattice page mode path quad tape ix 1 aw ah owners)))))
     (return (db-page-draw order placed windows frags colours borders radii texts runs
-                          images lattice page mode path quad tape ix 0 aw ah))))
+                          images lattice page mode path quad tape ix 0 aw ah owners))))
+
+(defn ^:pub ^I32 db-page-area [^Cells order ^Cells placed ^Cells windows ^Cells frags
+                              ^:mut ^Cells colours ^Cells borders ^Cells radii
+                              ^Cells texts ^Cells runs ^Cells images ^Cells lattice
+                              ^I32 page ^I32 mode ^:mut ^Cells path ^:mut ^Cells quad
+                              ^:mut ^Cells tape ^Cells ix ^I32 aw ^I32 ah]
+  (return (db-page-area-owned order placed windows frags colours borders radii texts runs
+                              images lattice page mode path quad tape ix aw ah 0)))
 
 (defn ^:pub ^I32 db-page-ix [^Cells order ^Cells placed ^Cells windows ^Cells frags
                               ^:mut ^Cells colours ^Cells borders ^Cells radii

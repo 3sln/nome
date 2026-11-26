@@ -173,6 +173,38 @@ func main() {
 	}
 
 
+	if filter == "" || strings.Contains("BA5 incremental", filter) {
+		// Only the first chapter's first paragraph is rebanded by the float.
+		const css = `<style>
+            body,article,p{margin:0}article+article{break-before:page}
+            p{font:16px/20px serif}
+            aside{float:right;width:160px;height:96px}
+        </style>`
+		para := "<p>" + strings.Repeat("one two three four five six seven eight nine ten ", 13) + "</p>"
+		chapter := "<article>" + strings.Repeat(para, 6) + "</article>"
+		html := css + "<article><aside></aside>" + strings.Repeat(para, 6) +
+			"</article>" + strings.Repeat(chapter, 5)
+		cfg := nomeapi.NewConfig()
+		renderer := nomeapi.New(cfg)
+		d := renderer.Expand(html)
+		d.Resolve(renderer)
+		p := renderer.Project(d, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600})
+		laid, reused := p.LayoutWork()
+		status := "clean pages reused"
+		if laid <= p.Pages() || reused < p.Pages()/2 {
+			status = fmt.Sprintf("%d pages, %d rounds, %d laid, %d reused",
+				p.Pages(), p.Rounds(), laid, reused)
+		}
+		check("BA5 incremental: clean chapter pages skip layout", status, "clean pages reused")
+		check("BA5 incremental: every page round is accounted for",
+			fmt.Sprint(laid+reused >= p.Pages()*(p.Rounds()-1)), "true")
+		// The repeated words have fourteen distinct letters plus the space.
+		cmap := inflated(renderer.Emit(p, d))
+		check("BA5 incremental: earlier clean paragraphs keep their Unicode mappings",
+			fmt.Sprint(bytes.Contains(cmap, []byte("\n15 beginbfchar\n"))), "true")
+	}
+
+
     // D1207: css-syntax-3 4.3.2 consumes and discards comments, so a comment
     // inside a declaration value separates tokens and contributes no bytes.
     {

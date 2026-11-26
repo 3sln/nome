@@ -3296,3 +3296,57 @@ fn test_a_document_with_no_root_break_retains_its_first_side() {
     crate::port::assert_eq(rd_page_right(0, ltr), 1, "ltr still starts right");
     crate::port::assert_eq(rd_page_left(0, rtl), 1, "rtl still starts left");
 }
+#[test]
+fn test_a_cached_segment_needs_the_same_start() {
+    crate::port::assert_eq(rd_segment_same_start(2, 4, 0, 1, 1), 1, "a clean segment can move two pages");
+    crate::port::assert_eq(rd_segment_same_start(2, 3, 0, 1, 1), 0, "an odd shift changes page side");
+    crate::port::assert_eq(rd_segment_same_start(0, 2, 0, 1, 1), 0, "the first page has its own room");
+    crate::port::assert_eq(rd_segment_same_start(2, 4, 1, 1, 1), 0, "a changed paragraph invalidates its segment");
+    crate::port::assert_eq(rd_segment_same_start(2, 4, 0, 0, 1), 0, "the cached input carried a continuation");
+    crate::port::assert_eq(rd_segment_same_start(2, 4, 0, 1, 0), 0, "the current input carries a continuation");
+}
+#[test]
+fn test_a_forced_break_carries_no_child_token() {
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(path, 0);
+    crate::port::cells_push(path, 0);
+    fr_push(frags, 1, 800, 600, 0, 0, 0, 0, 0, 2);
+    fr_push(frags, 0, 800, 600, 0, 0, 0, 0, 0, 0);
+    crate::port::assert_eq(rd_segment_carry_free(frags, path, 1, 0, 2), 1, "only the ancestors resume");
+    fr_push(frags, 3, 200, 800, 0, 0, 0, 0, 0, fr_deferred());
+    crate::port::assert_eq(rd_segment_carry_free(frags, path, 1, 0, 3), 0, "a parked float must resume");
+    crate::port::cells_drop(frags, 0);
+    fr_push(frags, 3, 800, 300, 0, 0, 0, 0, 0, 1);
+    crate::port::assert_eq(rd_segment_carry_free(frags, path, 1, 0, 1), 0, "a child continuation must resume");
+}
+#[test]
+fn test_link_placement_visits_only_the_owners_in_original_order() {
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let windows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < 100 {
+        let mut r#box: i32 = i;
+        if i == 70 {
+            r#box = 3;
+        }
+        crate::port::cells_push(placed, i);
+        crate::port::cells_push(placed, r#box);
+        crate::port::cells_push(placed, i);
+        crate::port::cells_push(placed, 10);
+        crate::port::cells_push(placed, 20);
+        i += 1;
+    }
+    crate::port::cells_push(links, 2);
+    crate::port::cells_push(links, 3);
+    crate::port::cells_push(links, 1);
+    crate::port::cells_push(links, 2);
+    crate::port::cells_push(links, 3);
+    crate::port::cells_push(links, 4);
+    crate::port::assert_eq(rd_place_link_visits(placed, windows, links, out), 2, "only the two matching placements");
+    crate::port::assert_eq(crate::port::cells_len(out), 2 * rd_link_stride(), "both rectangles are emitted");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 3, "the first placement is emitted first");
+    crate::port::assert_eq(crate::port::cells_at(out, rd_link_stride()), 70, "the second follows it");
+}

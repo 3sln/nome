@@ -1309,3 +1309,88 @@ regenerated identically, unit passed 1,514 laws per runtime, and engine
 passed 4,152 checks. The four-host inventory reused the verified D1345
 baseline hashes and rendered the BA4 build afresh on every input. All 1,314
 PDFs agreed across Go, Rust, Java, and C# and matched D1345 byte for byte.
+
+## 16. Incremental projection rounds (BA5)
+
+Ordinary pagination records the fragment, child-link, and page spans between
+forced breaks. Subsequent rounds lay out the dirty segments and append clean
+spans in page order. Reuse requires the same page side and first-page status,
+no rebroken paragraphs in the segment, and a boundary with only the ancestor
+child tokens to resume. A carried float, child continuation, or slice takes the
+regular path. Named frames, footnotes, and page floats use their existing
+layout paths.
+
+Clean paragraphs retain their line rows and heights during feedback. A
+rebroken paragraph writes its new geometry, and the intrinsic fold updates
+that paragraph and its ancestors. The final pass packs paint rows in the
+established paragraph order. Each pass retains the preceding paragraphs'
+ToUnicode contributions so that rebreaking a later paragraph produces the
+same mappings. Go's `Projection.LayoutWork()` reports page layouts and reused
+pages for projections eligible for forced-break reuse.
+
+Link rectangles now visit only placements of their owning paragraph, in the
+previous placement order. Footnote tape construction passes the ownership
+flag into the page builder and shares the paint index across pages. These
+address the two superlinear paths measured in the BA9 profile.
+
+The stock books kept their page counts, settlement status, round counts, and
+paragraph cache counts. The new page diagnostic counts actual layout calls and
+replayed pages. The settlement shortcut can record an extra round without layout.
+
+| Stock book | Pages | Recorded rounds | Page layouts without reuse | Page layouts with reuse | Reused pages | Paragraphs broken / reused |
+|---|---:|---:|---:|---:|---:|---:|
+| 12 chapters | 96 | 7 | 576 | 296 | 280 | 3,679 / 17,153 |
+| 48 chapters | 384 | 7 | 2,688 | 1,160 | 1,528 | 14,644 / 80,332 |
+| 192 chapters | 1,536 | 8 | 10,752 | 4,600 | 6,152 | 58,380 / 320,916 |
+
+After the initial round, BA5 reused 58% of stock book12 page layouts and
+66–67% of stock book48 and book192 page layouts. The two realistic books
+settled in five rounds at 101 and 394 pages. Their layout uses named frames
+and footnotes.
+
+The targeted chapter, stock book, float, MathML, footnote and named-table
+samples matched D1346 in all four hosts. The two realistic books retained
+the same byte counts and SHA-256 hashes as BA9.
+
+The D1346 and BA5 builds ran three alternating pairs after warm-up, with
+the same CPU and instruction counters as BA9 and BA4. The table reports
+median instructions, minimum and median CPU, and BA5 throughput relative
+to Chrome by document count.
+
+| Workload | Pages | Go instructions (G) | Go CPU min/median (s) | Go × Chrome | Rust instructions (G) | Rust CPU min/median (s) | Rust × Chrome |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mixed | 208 | 23.301 → 23.344 (+0.2%) | 1.804/1.827 → 1.760/1.874 | 8.45× | 13.877 → 13.883 (+0.0%) | 1.092/1.169 → 1.159/1.202 | 13.18× |
+| book12 | 96 | 9.514 → 8.666 (-8.9%) | 0.698/0.702 → 0.639/0.648 | 0.59× | 5.568 → 5.092 (-8.5%) | 0.414/0.415 → 0.384/0.385 | 0.99× |
+| book48 | 384 | 39.013 → 34.019 (-12.8%) | 3.068/3.119 → 2.579/2.722 | 0.58× | 23.129 → 20.170 (-12.8%) | 1.813/1.831 → 1.658/1.748 | 0.91× |
+| book192 | 1536 | 166.737 → 140.035 (-16.0%) | 12.850/14.367 → 12.405/13.388 | 0.50× | 100.613 → 81.510 (-19.0%) | 7.894/7.943 → 6.786/7.236 | 0.92× |
+| realistic12 | 101 | 16.172 → 16.163 (-0.1%) | 1.136/1.176 → 1.172/1.175 | 0.32× | 9.469 → 9.388 (-0.9%) | 0.679/0.709 → 0.709/0.717 | 0.52× |
+| realistic48 | 394 | 68.725 → 67.374 (-2.0%) | 4.935/5.078 → 4.942/4.992 | 0.27× | 40.926 → 39.477 (-3.5%) | 3.106/3.136 → 2.912/2.914 | 0.46× |
+
+In workload order, median paired CPU changed by −0.1%, −7.1%, −11.3%,
+−2.5%, +3.2%, and +0.2% on Go and −0.8%, −7.3%, −3.6%, −8.3%, +2.0%,
+and −7.1% on Rust. Stock book48 retired 12.8% fewer instructions in both
+hosts. Book192 retired 16.0% fewer in Go and 19.0% fewer in Rust.
+Book192 CPU varied substantially between pairs.
+
+The realistic 48-to-12 retired-instructions-per-page ratio moved from
+1.089× to 1.069× in Go and from 1.108× to 1.078× in Rust. The Rust
+measurement crossed below D1342's 1.10× flag. It went from 93.75 million
+instructions per page at 12 chapters and 103.87 million at 48, to 92.95
+million and 100.20 million respectively.
+
+Stock small12 kept 13 pages and 263,429 bytes per native arm. Its one-process
+CPU was 0.130 → 0.110 s in Go and 0.0811 → 0.0806 s in Rust.
+
+The inventory reused the verified D1346 baseline hashes and rendered every
+input afresh for BA5 on Go, Rust, Java, and C#. All 1,314 PDFs agreed across
+hosts and matched D1346 byte for byte.
+
+On D1346 the engine fixture rendered 24 pages in two rounds and the
+page-reuse guard was RED. Six mutations turned RED by skipping dirty-check,
+page-side, first-page and carried-float safeguards, bypassing reuse, and
+dropping the preceding paragraphs' ToUnicode contribution. Re-emission
+matched the tested build after restoration. Unit passed 1,518 laws per
+runtime and engine passed 4,155 checks. A placement law checks that a link
+rectangle visits two matching placements among 100 and preserves their
+order. A separate law holds the incremental intrinsic fold to the two dirty
+rows in a five-box tree.

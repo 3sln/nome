@@ -619,17 +619,10 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 	var ah int32 = epAreaOf(geo, page, pagectx.PcxGeoAreaHeight())
 	if (int32(len(geoV)) > base) && (geoV[base] == pagectx.PcxFootnoteTapeMarker()) {
 		var main *port.Cells = port.NewCells()
-		var ownedIndex *port.Cells = port.NewCells()
 		var before int32 = base + 2
 		var after int32 = before + geoV[base+1]
 		var shared int32 = footpayload.FpdAfter(geo)
-		if shared == 0 {
-			EpCopy(index, ownedIndex)
-			port.CellsPush(ownedIndex, dlbuild.DbOwnedMarker())
-			wrote = dlbuild.DbPageArea(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, ownedIndex, aw, ah)
-		} else {
-			wrote = dlbuild.DbPageArea(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index, aw, ah)
-		}
+		wrote = dlbuild.DbPageAreaOwned(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index, aw, ah, 1-shared)
 		port.CellsDrop(tape, 0)
 		if shared == 1 {
 			EpCopy(main, tape)

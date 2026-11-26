@@ -24,7 +24,7 @@
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
   (:require [nome.formlayout :refer [fl-resolve]]
-            [nome.fragment :refer [fr-sliced-count]]
+            [nome.fragment :refer [fr-sliced-count fr-box-state]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
             [nome.blocklayout :refer [bl-content-inline]]
@@ -32,14 +32,14 @@
             [nome.inlinerect :refer [ir-image-place]]
             [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
                                bytes-len bytes-at bytes-push]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 limit-of limit-breach]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-u8 limit-of limit-breach]]
             [nome.cssvalues :refer [ctx-fill vp-width vp-height vp-set]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.substitute :refer [su-text]]
             [nome.props :refer [prop-shape-outside prop-shape-margin]]
             [nome.usedlen :refer [ul-font-size ul-pct-add ul-length ul-shape-margin]]
             [nome.usedtext :refer [ut-writer us-shape-outside ut-from ut-to us-font-family]]
-            [nome.textfaces :refer [tf-missing-listed tf-missing-more tf-missing-at]]
+            [nome.textfaces :refer [tf-missing-listed tf-missing-more tf-missing-at tf-box-parents]]
             [nome.exclusion :refer [ex-parse-outside]]
             [nome.unitfaces :refer [uf-viewport-fill]]
             [nome.blocklayout :refer [bm-at bm-count bm-float bm-block-pct bm-block-bound-pct]]
@@ -48,7 +48,7 @@
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats]]
             [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw]]
-            [nome.intrinsic :refer [in-fill-c]]
+            [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
             [nome.footarea :refer [fa-style fa-tape]]
             [nome.footpara :refer [fp-tapes]]
@@ -60,7 +60,8 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-abs-widths rd-printed-break rd-placements rd-line-windows
+            [nome.round :refer [rd-abs-widths rd-printed-break rd-printed-frags-reusing
+                                rd-segment-plan rd-token-pages rd-placements rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-flex-widths
@@ -75,7 +76,7 @@
                                   pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
             [nome.wm :refer [wm-vertical]]
-            [nome.textpass :refer [tp-text-pass-inc tp-plain-clusters tc-stat-broken
+            [nome.textpass :refer [tp-text-pass-inc tp-text-pass-inc-changes tp-pack-text tp-plain-clusters tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [defn return let set while if do comment quot
                               + - * < > <= >= == != and or]]))
@@ -99,6 +100,18 @@
 (defn ^:pub ^I32 pj-info-missing [] (return 9))
 (defn ^:pub ^I32 pj-info-missing-more [] (return 10))
 (defn ^:pub ^I32 pj-info-missing-list [] (return 11))
+
+(defn ^I32 pj-layout-work [^Cells info ^I32 field]
+  (let [^I32 start (+ (pj-info-missing-list) (* (cells-at info (pj-info-missing)) 2))
+        ^I32 at (+ start field)]
+    (if (>= at (cells-len info)) (return 0))
+    (return (cells-at info at))))
+
+(defn ^:pub ^I32 pj-layout-laid [^Cells info]
+  (return (pj-layout-work info 0)))
+
+(defn ^:pub ^I32 pj-layout-reused [^Cells info]
+  (return (pj-layout-work info 1)))
 
 (defn ^I32 pj-label [^I32 k]
   (comment "`font-family: `, a byte at a time.")
@@ -488,6 +501,23 @@
           (set i (+ i 1)))))
   (return 0))
 
+(defn ^I32 pj-segment-dirty [^Cells starts ^Cells owner ^Cells changed ^:mut ^Cells dirty]
+  (cells-drop dirty 0)
+  (let [^:mut ^I32 n 0 ^:mut ^I32 i 0]
+    (while (< i (cells-len starts))
+      (let [^I32 k (cells-at starts i)]
+        (if (>= k n) (set n (+ k 1)))
+        (set i (+ i 1))))
+    (cells-fill dirty n 0)
+    (set i 0)
+    (while (< i (cells-len changed))
+      (let [^I32 id (cells-at owner (cells-at changed i))]
+        (if (< id 0)
+          (do (cells-drop dirty 0) (cells-fill dirty n 1) (return 0)))
+        (cells-set dirty id 1)
+        (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
@@ -565,6 +595,18 @@
         ^Cells gridcols (new-cells) ^Cells track-intr (new-cells) ^:mut ^I32 tracks 0
         ^:mut ^I32 tables 0
         ^:mut ^I32 flow 0
+        ^:mut ^I32 pack-text 0
+        ^Cells changed-paragraphs (new-cells)
+        ^:mut ^I32 section-root -1
+        ^Cells section-path (new-cells) ^Cells section-starts (new-cells)
+        ^Cells section-owner (new-cells) ^Cells section-dirty (new-cells)
+        ^Cells section-records (new-cells) ^Cells prior-sections (new-cells)
+        ^Cells prior-frags (new-cells) ^Cells prior-links (new-cells)
+        ^Cells prior-results (new-cells) ^Cells prior-roots (new-cells)
+        ^Cells layout-work (new-cells)
+        ^Cells round-intr (new-cells)
+        ^Cells intr-parents (new-cells)
+        ^Cells intr-dirty (new-cells)
         ^:mut ^I32 xchanged 0
         ^:mut ^I32 relem -1
         ^:mut ^I32 width 0
@@ -705,7 +747,12 @@
     (comment "AND EVERY PERCENTAGE HEIGHT against a definite containing")
     (comment "block's (D883), after the text pass's percentage paddings.")
     (bm-resolve-blocks model facts boxes kids broot first-room)
-    (lb-page-floats boxes nodes t rows sizes root vw vh brk)
+    (let [^I32 page-floats (lb-page-floats boxes nodes t rows sizes root vw vh brk)]
+      (if (and (== flow 0) (== page-floats 0))
+        (set section-root (rd-segment-plan boxes kids facts model brk lines broot
+                                          section-path section-starts section-owner))))
+    (if (>= section-root 0)
+      (pj-segment-dirty section-starts section-owner changed-paragraphs section-dirty))
     (rd-bands-begin hist hix)
     (while (== going 1)
       (do (comment "`rd-printed-break`, not `rd-run` (D685): layout with a page's")
@@ -718,9 +765,17 @@
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
                       pframes pbudget gridcols track-intr tracks tables pfirst pvary relem root vw vh
                       note-prog broot inline next-room mode dir))
-          (rd-printed-break frags links results struts kidbuf pagefrags cands tokens
+          (if (>= section-root 0)
+            (do (rd-printed-frags-reusing frags links results struts kidbuf pagefrags
+                                          cands tokens intr heights boxes kids facts model flts brk lines
+                                          psizes broot inline next-room mode dir section-root section-path
+                                          section-starts section-dirty section-records
+                                          prior-sections prior-frags prior-links prior-results prior-roots layout-work)
+                (rd-token-pages frags links pagefrags pages)
+                (fr-box-state frags pages (bx-count boxes) state))
+            (rd-printed-break frags links results struts kidbuf pagefrags cands tokens
                     intr heights pages state boxes kids facts model flts brk
-                    lines psizes broot inline next-room mode dir))
+                    lines psizes broot inline next-room mode dir)))
           (comment "EACH PARAGRAPH'S BANDS from this round's placements, read")
           (comment "through each placement's window (D1015).")
           (rd-placements frags links pagefrags psizes inline next-room rplaced)
@@ -788,18 +843,40 @@
                 (while (< i nb)
                   (do (cells-push tbands (cells-at next i))
                       (set i (+ i 1))))
-                (pj-clear-text lines heights texts runs uni atomics)
-                (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
-                                  wmd imgs faces fdesc fspan facts model lines
-                                  heights texts runs uni atomics intr tbands
-                                  auto tlinks tc tdata tdirty tsnap tstat tff
-                                  tfnm tftx tcover tranges tmemo tpd twc broot
-                                  inline dir root 1)
-                (if (>= broot 0)
+                (if (== flow 0)
+                  (do (cells-drop texts 0) (cells-drop runs 0)
+                      (cells-drop uni 0) (cells-drop atomics 0))
+                  (pj-clear-text lines heights texts runs uni atomics))
+                (if (and (== flow 0) (> rounds 1) (>= broot 0))
+                  (do (if (== (cells-len intr-parents) 0)
+                        (tf-box-parents boxes kids intr-parents))
+                      (set pack-text 1)
+                      (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens
+                                    wmd imgs faces fdesc fspan facts model lines
+                                    heights texts runs uni atomics round-intr tbands
+                                    auto tlinks tc tdata tdirty tsnap tstat tff
+                                    tfnm tftx tcover tranges tmemo tpd twc broot
+                                    inline dir root 3 changed-paragraphs)
+                      (in-replace-changed intr-parents round-intr changed-paragraphs intr intr-dirty)
+                      (in-fill-changed boxes kids facts model intr t rows intr-dirty broot))
+                  (let [^:mut ^I32 pass-mode 1]
+                    (if (== flow 0) (do (set pass-mode 2) (set pack-text 1)))
+                    (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens
+                                      wmd imgs faces fdesc fspan facts model lines
+                                      heights texts runs uni atomics intr tbands
+                                      auto tlinks tc tdata tdirty tsnap tstat tff
+                                      tfnm tftx tcover tranges tmemo tpd twc broot
+                                      inline dir root pass-mode changed-paragraphs)))
+                (if (and (>= broot 0) (or (== flow 1) (== rounds 1)))
                   (do (if (and (or (> tracks 0) (> tables 0)) (> xchanged 0))
                         (do (fg-raw intr track-intr)
                             (in-fill-c boxes kids facts praw track-intr t rows broot)))
-                      (in-fill-c boxes kids facts model intr t rows broot))))))))
+                      (in-fill-c boxes kids facts model intr t rows broot)))
+                (if (>= section-root 0)
+                  (pj-segment-dirty section-starts section-owner changed-paragraphs section-dirty)))))))
+    (if (== pack-text 1)
+      (tp-pack-text boxes kids nodes t rows lens imgs model faces tc tdata tstat
+                    lines heights texts runs uni atomics tlinks))
     (comment "THE WINNER'S STATE, and the arenas are that round's (D1067).")
     (let [^:mut ^I32 won (- (se-rounds history width) 1)
           ^:mut ^I32 c 0]
@@ -979,6 +1056,13 @@
         (do (cells-push info (tf-missing-at tmemo mi 0))
             (cells-push info (tf-missing-at tmemo mi 1))
             (set mi (+ mi 1)))))
+    (let [^:mut ^I32 laid 0 ^:mut ^I32 copied 0 ^:mut ^I32 metric 0]
+      (while (< metric (cells-len layout-work))
+        (do (set laid (+ laid (cells-at layout-work metric)))
+            (set copied (+ copied (cells-at layout-work (+ metric 1))))
+            (set metric (+ metric 2))))
+      (cells-push info laid)
+      (cells-push info copied))
     (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes

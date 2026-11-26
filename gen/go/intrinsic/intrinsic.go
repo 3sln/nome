@@ -364,30 +364,14 @@ func InFill(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.
 	return InFillC(boxes, kids, facts, model, intr, port.BytesBlob(port.NewBytes()), port.NewCells(), box)
 }
 
-func InFillC(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
-	// Every box's two sizes, written into the arena bottom-up, so that a
-	// later pass can read one box's minimum without walking the tree
-	// again -- which is what `bl-layout` does when it asks whether a box
-	// beside a float may narrow.
-	//
-	// THE PARAGRAPHS ARE INPUTS AND ARE LEFT ALONE. The host measured
-	// them with `in-para-min` and `in-para-max`, because that needs a
-	// shaped buffer; everything else is a fold over what is already
-	// there, which is why this is one pass and not a second recursion:
-	// the children are written before their parent is asked.
-	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
-	var k int32 = 0
-	for k < n {
-		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		InFillC(boxes, kids, facts, model, intr, t, rows, kid)
-		k += 1
-	}
+func inFillRow(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
+	rowsV := rows.V
 	// INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that
 	// is a query container is sized in its inline axis `as if it had
 	// no content`, so its content size is nought at both ends -- which
 	// is what keeps a container query from moving the size it reads. A
 	// definite width is still its own, below.
-	if port.CellsLen(rows) > 0 {
+	if int32(len(rowsV)) > 0 {
 		var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
 		if el >= 0 {
 			if usedtext.UtContainerType(t, rows, el) > 0 {
@@ -452,6 +436,63 @@ func InFillC(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	}
 	wmax = lu.LuMax(wmax, run)
 	inSet(intr, box, aspectratio.ArIntrinsic(model, box, wmin), aspectratio.ArIntrinsic(model, box, wmax))
+	return 0
+}
+
+func InFillC(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
+	// Every box's two sizes, written into the arena bottom-up, so that a
+	// later pass can read one box's minimum without walking the tree
+	// again -- which is what `bl-layout` does when it asks whether a box
+	// beside a float may narrow.
+	// THE PARAGRAPHS ARE INPUTS AND ARE LEFT ALONE. The host measured
+	// them with `in-para-min` and `in-para-max`, because that needs a
+	// shaped buffer; everything else is a fold over what is already
+	// there, which is why this is one pass and not a second recursion:
+	// the children are written before their parent is asked.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		InFillC(boxes, kids, facts, model, intr, t, rows, kid)
+		k += 1
+	}
+	return inFillRow(boxes, kids, facts, model, intr, t, rows, box)
+}
+
+func InFillChanged(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, dirty *port.Cells, box int32) int32 {
+	if port.CellsAt(dirty, box) == 0 {
+		return 0
+	}
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var k int32 = 0
+	var work int32 = 1
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if kid >= 0 {
+			work += InFillChanged(boxes, kids, facts, model, intr, t, rows, dirty, kid)
+		}
+		k += 1
+	}
+	inFillRow(boxes, kids, facts, model, intr, t, rows, box)
+	return work
+}
+
+func InReplaceChanged(parents *port.Cells, raw *port.Cells, changes *port.Cells, folded *port.Cells, dirty *port.Cells) int32 {
+	parentsV := parents.V
+	changesV := changes.V
+	port.CellsDrop(dirty, 0)
+	port.CellsFill(dirty, int32(len(parentsV)), 0)
+	var i int32 = 0
+	for i < int32(len(changesV)) {
+		var b int32 = changesV[i]
+		var p int32 = b
+		for (p >= 0) && (port.CellsAt(dirty, p) == 0) {
+			inSet(folded, p, InAt(raw, p, InMin()), InAt(raw, p, InMax()))
+			port.CellsSet(dirty, p, 1)
+			p = parentsV[p]
+		}
+		i += 1
+	}
 	return 0
 }
 

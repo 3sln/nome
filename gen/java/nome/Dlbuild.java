@@ -2651,7 +2651,7 @@ public final class Dlbuild {
         }
         return count;
     }
-    public static int dbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved, int aw, int ah) {
+    public static int dbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved, int aw, int ah, int owners) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -2687,7 +2687,9 @@ public final class Dlbuild {
         int filterPrograms = Filtervalue.fvPrograms(radii);
         int wrote = 0;
         int clipStart = Imagemeta.imPrefix(images, Imagemeta.imClipMagic());
-        if (nome.Port.cellsLen(ix) > 0) {
+        if (owners == 1) {
+            tagged = 1;
+        } else if (nome.Port.cellsLen(ix) > 0) {
             if (nome.Port.cellsAt(ix, nome.Port.cellsLen(ix) - 1) == dbOwnedMarker()) {
                 tagged = 1;
             }
@@ -2954,7 +2956,7 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbPageArea(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int aw, int ah) {
+    public static int dbPageAreaOwned(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int aw, int ah, int owners) {
         // `db-page-ix` for a page whose page area is `aw` by `ah` at the
         // tape's origin, which is what a `fixed` background layer (B6) is
         // positioned in. `db-page-ix` is this with no page area.
@@ -2967,10 +2969,13 @@ public final class Dlbuild {
                     nome.Port.cellsPush(local, nome.Port.cellsAt(colours, c));
                     c += 1;
                 }
-                return dbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1, aw, ah);
+                return dbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1, aw, ah, owners);
             }
         }
-        return dbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, aw, ah);
+        return dbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, aw, ah, owners);
+    }
+    public static int dbPageArea(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int aw, int ah) {
+        return dbPageAreaOwned(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, aw, ah, 0);
     }
     public static int dbPageIx(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix) {
         return dbPageArea(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, 0);

@@ -581,17 +581,10 @@ pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::p
     let ah: i32 = ep_area_of(geo, page, pcx_geo_area_height());
     if (crate::port::cells_len(geo) > base) && (crate::port::cells_at(geo, base) == pcx_footnote_tape_marker()) {
         let main: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let owned_index: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let before: i32 = base + 2;
         let after: i32 = before + crate::port::cells_at(geo, base + 1);
         let shared: i32 = fpd_after(geo);
-        if shared == 0 {
-            ep_copy(index, owned_index);
-            crate::port::cells_push(owned_index, db_owned_marker());
-            wrote = db_page_area(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, owned_index, aw, ah);
-        } else {
-            wrote = db_page_area(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index, aw, ah);
-        }
+        wrote = db_page_area_owned(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index, aw, ah, 1 - shared);
         crate::port::cells_drop(tape, 0);
         if shared == 1 {
             ep_copy(main, tape);

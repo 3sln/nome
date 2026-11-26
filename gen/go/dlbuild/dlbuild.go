@@ -2838,7 +2838,7 @@ func DbRestoreEffects(scopes *port.Cells, count int32, tape *port.Cells) int32 {
 	return count
 }
 
-func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, resolved int32, aw int32, ah int32) int32 {
+func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, resolved int32, aw int32, ah int32, owners int32) int32 {
 	imagesV := images.V
 	ixV := ix.V
 	// One page's display list, in PAINT ORDER. Answers how many
@@ -2876,7 +2876,9 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 	var filterPrograms int32 = filtervalue.FvPrograms(radii)
 	var wrote int32 = 0
 	var clipStart int32 = imagemeta.ImPrefix(images, imagemeta.ImClipMagic())
-	if int32(len(ixV)) > 0 {
+	if owners == 1 {
+		tagged = 1
+	} else if int32(len(ixV)) > 0 {
 		if ixV[int32(len(ixV))-1] == DbOwnedMarker() {
 			tagged = 1
 		}
@@ -3144,7 +3146,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 	return wrote
 }
 
-func DbPageArea(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, aw int32, ah int32) int32 {
+func DbPageAreaOwned(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, aw int32, ah int32, owners int32) int32 {
 	// `db-page-ix` for a page whose page area is `aw` by `ah` at the
 	// tape's origin, which is what a `fixed` background layer (B6) is
 	// positioned in. `db-page-ix` is this with no page area.
@@ -3157,10 +3159,14 @@ func DbPageArea(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				port.CellsPush(local, port.CellsAt(colours, c))
 				c += 1
 			}
-			return dbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1, aw, ah)
+			return dbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1, aw, ah, owners)
 		}
 	}
-	return dbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, aw, ah)
+	return dbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0, aw, ah, owners)
+}
+
+func DbPageArea(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, aw int32, ah int32) int32 {
+	return DbPageAreaOwned(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, aw, ah, 0)
 }
 
 func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells) int32 {

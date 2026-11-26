@@ -51,7 +51,7 @@
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders pf-set-rules pf-canvas-fixed
                                     pf-radii pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
-            [nome.dlbuild :refer [bg-space bg-colour bg-none bg-stride bs-stride bs-side-stride bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-page-area db-owned-marker tx-stride tx-deco-colour]]
+            [nome.dlbuild :refer [bg-space bg-colour bg-none bg-stride bs-stride bs-side-stride bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-page-area db-page-area-owned tx-stride tx-deco-colour]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-mask-push dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
@@ -472,15 +472,12 @@
         ^I32 ah (ep-area-of geo page (pcx-geo-area-height))]
     (if (and (> (cells-len geo) base)
              (== (cells-at geo base) (pcx-footnote-tape-marker)))
-      (let [^Cells main (new-cells) ^Cells owned-index (new-cells)
+      (let [^Cells main (new-cells)
             ^I32 before (+ base 2) ^I32 after (+ before (cells-at geo (+ base 1)))
             ^I32 shared (fpd-after geo)]
-        (if (== shared 0)
-          (do (ep-copy index owned-index) (cells-push owned-index (db-owned-marker))
-              (set wrote (db-page-area steps placed windows frags colours borders radii
-                                    texts runs images lattice page mode path quad main owned-index aw ah)))
-          (set wrote (db-page-area steps placed windows frags colours borders radii
-                                texts runs images lattice page mode path quad main index aw ah)))
+        (set wrote (db-page-area-owned steps placed windows frags colours borders radii
+                                        texts runs images lattice page mode path quad main index aw ah
+                                        (- 1 shared)))
         (cells-drop tape 0)
         (if (== shared 1)
           (do (ep-copy main tape)

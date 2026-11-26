@@ -93,6 +93,24 @@ func PjInfoMissingList() int32 {
 	return 11
 }
 
+func pjLayoutWork(info *port.Cells, field int32) int32 {
+	infoV := info.V
+	var start int32 = PjInfoMissingList() + (infoV[PjInfoMissing()] * 2)
+	var at int32 = start + field
+	if at >= int32(len(infoV)) {
+		return 0
+	}
+	return infoV[at]
+}
+
+func PjLayoutLaid(info *port.Cells) int32 {
+	return pjLayoutWork(info, 0)
+}
+
+func PjLayoutReused(info *port.Cells) int32 {
+	return pjLayoutWork(info, 1)
+}
+
 func pjLabel(k int32) int32 {
 	// `font-family: `, a byte at a time.
 	if k == 0 {
@@ -580,6 +598,35 @@ func pjFrameCuts(cycles *port.Cells, origins *port.Cells, state *port.Cells, his
 	return 0
 }
 
+func pjSegmentDirty(starts *port.Cells, owner *port.Cells, changed *port.Cells, dirty *port.Cells) int32 {
+	startsV := starts.V
+	ownerV := owner.V
+	changedV := changed.V
+	port.CellsDrop(dirty, 0)
+	var n int32 = 0
+	var i int32 = 0
+	for i < int32(len(startsV)) {
+		var k int32 = startsV[i]
+		if k >= n {
+			n = k + 1
+		}
+		i += 1
+	}
+	port.CellsFill(dirty, n, 0)
+	i = 0
+	for i < int32(len(changedV)) {
+		var id int32 = ownerV[changedV[i]]
+		if id < 0 {
+			port.CellsDrop(dirty, 0)
+			port.CellsFill(dirty, n, 1)
+			return 0
+		}
+		port.CellsSet(dirty, id, 1)
+		i += 1
+	}
+	return 0
+}
+
 func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells) int32 {
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
@@ -656,6 +703,23 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var tracks int32 = 0
 	var tables int32 = 0
 	var flow int32 = 0
+	var packText int32 = 0
+	var changedParagraphs *port.Cells = port.NewCells()
+	var sectionRoot int32 = -1
+	var sectionPath *port.Cells = port.NewCells()
+	var sectionStarts *port.Cells = port.NewCells()
+	var sectionOwner *port.Cells = port.NewCells()
+	var sectionDirty *port.Cells = port.NewCells()
+	var sectionRecords *port.Cells = port.NewCells()
+	var priorSections *port.Cells = port.NewCells()
+	var priorFrags *port.Cells = port.NewCells()
+	var priorLinks *port.Cells = port.NewCells()
+	var priorResults *port.Cells = port.NewCells()
+	var priorRoots *port.Cells = port.NewCells()
+	var layoutWork *port.Cells = port.NewCells()
+	var roundIntr *port.Cells = port.NewCells()
+	var intrParents *port.Cells = port.NewCells()
+	var intrDirty *port.Cells = port.NewCells()
 	var xchanged int32 = 0
 	var relem int32 = -1
 	var width int32 = 0
@@ -789,7 +853,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// AND EVERY PERCENTAGE HEIGHT against a definite containing
 	// block's (D883), after the text pass's percentage paddings.
 	blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom)
-	layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk)
+	var pageFloats int32 = layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk)
+	if (flow == 0) && (pageFloats == 0) {
+		sectionRoot = round.RdSegmentPlan(boxes, kids, facts, model, brk, lines, broot, sectionPath, sectionStarts, sectionOwner)
+	}
+	if sectionRoot >= 0 {
+		pjSegmentDirty(sectionStarts, sectionOwner, changedParagraphs, sectionDirty)
+	}
 	round.RdBandsBegin(hist, hix)
 	for going == 1 {
 		// `rd-printed-break`, not `rd-run` (D685): layout with a page's
@@ -797,6 +867,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		if flow == 1 {
 			var noteProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
 			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir)
+		} else if sectionRoot >= 0 {
+			round.RdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork)
+			round.RdTokenPages(frags, links, pagefrags, pages)
+			fragment.FrBoxState(frags, pages, boxtree.BxCount(boxes), state)
 		} else {
 			round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir)
 		}
@@ -878,17 +952,45 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 					port.CellsPush(tbands, port.CellsAt(next, i))
 					i += 1
 				}
-				pjClearText(lines, heights, texts, runs, uni, atomics)
-				textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
-				if broot >= 0 {
+				if flow == 0 {
+					port.CellsDrop(texts, 0)
+					port.CellsDrop(runs, 0)
+					port.CellsDrop(uni, 0)
+					port.CellsDrop(atomics, 0)
+				} else {
+					pjClearText(lines, heights, texts, runs, uni, atomics)
+				}
+				if (flow == 0) && (rounds > 1) && (broot >= 0) {
+					if port.CellsLen(intrParents) == 0 {
+						textfaces.TfBoxParents(boxes, kids, intrParents)
+					}
+					packText = 1
+					textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs)
+					intrinsic.InReplaceChanged(intrParents, roundIntr, changedParagraphs, intr, intrDirty)
+					intrinsic.InFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot)
+				} else {
+					var passMode int32 = 1
+					if flow == 0 {
+						passMode = 2
+						packText = 1
+					}
+					textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs)
+				}
+				if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
 					if ((tracks > 0) || (tables > 0)) && (xchanged > 0) {
 						flowpage.FgRaw(intr, trackIntr)
 						intrinsic.InFillC(boxes, kids, facts, praw, trackIntr, t, rows, broot)
 					}
 					intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 				}
+				if sectionRoot >= 0 {
+					pjSegmentDirty(sectionStarts, sectionOwner, changedParagraphs, sectionDirty)
+				}
 			}
 		}
+	}
+	if packText == 1 {
+		textpass.TpPackText(boxes, kids, nodes, t, rows, lens, imgs, model, faces, tc, tdata, tstat, lines, heights, texts, runs, uni, atomics, tlinks)
 	}
 	// THE WINNER'S STATE, and the arenas are that round's (D1067).
 	var won int32 = settle.SeRounds(history, width) - 1
@@ -1092,6 +1194,16 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		port.CellsPush(info, textfaces.TfMissingAt(tmemo, mi, 1))
 		mi += 1
 	}
+	var laid int32 = 0
+	var copied int32 = 0
+	var metric int32 = 0
+	for metric < port.CellsLen(layoutWork) {
+		laid += port.CellsAt(layoutWork, metric)
+		copied += port.CellsAt(layoutWork, metric+1)
+		metric += 2
+	}
+	port.CellsPush(info, laid)
+	port.CellsPush(info, copied)
 	return port.CellsLen(pagefrags)
 }
 
