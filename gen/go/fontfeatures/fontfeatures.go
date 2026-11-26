@@ -36,7 +36,8 @@ func FfDefault(want *port.Cells) int32 {
 	port.CellsDrop(want, 0)
 	port.CellsPush(want, FfMarker())
 	for i < port.CellsLen(old) {
-		FfSet(want, port.CellsAt(old, i), 1)
+		port.CellsPush(want, port.CellsAt(old, i))
+		port.CellsPush(want, 1)
 		i += 1
 	}
 	return 0
@@ -52,13 +53,8 @@ func FfDefaultScript(want *port.Cells, script int32) int32 {
 }
 
 func FfCopy(source *port.Cells, out *port.Cells) int32 {
-	sourceV := source.V
 	port.CellsDrop(out, 0)
-	var i int32 = 0
-	for i < int32(len(sourceV)) {
-		port.CellsPush(out, sourceV[i])
-		i += 1
-	}
+	port.CellsAppend(out, source, 0, port.CellsLen(source))
 	return 0
 }
 
@@ -476,21 +472,70 @@ func FfStyleActive(rows *port.Cells) int32 {
 	return 0
 }
 
-func FfStyle(t []byte, rows *port.Cells, memo *port.Cells, face int32, el int32, spacing int32, script int32, want *port.Cells) int32 {
-	FfDefaultScript(want, script)
+func ffStyledOwner(rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
+	var n int32 = int32(len(rowsV))
+	if (el < 0) || (n < 3) {
+		return 0
+	}
+	if rowsV[n-1] != -1156001 {
+		return 0
+	}
+	var start int32 = rowsV[n-3]
+	var count int32 = rowsV[n-2]
+	var lo int32 = 0
+	var hi int32 = count
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		var at int32 = start + (mid * 5)
+		var owner int32 = rowsV[at]
+		var slot int32 = rowsV[at+1]
+		if (owner < el) || ((owner == el) && (slot < 136)) {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo < count {
+		var at int32 = start + (lo * 5)
+		if (rowsV[at] == el) && (rowsV[at+1] <= 143) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func FfStyleFrom(t []byte, rows *port.Cells, memo *port.Cells, face int32, el int32, spacing int32, script int32, defaults *port.Cells, want *port.Cells) int32 {
+	FfCopy(defaults, want)
+	if script == shape.ShTagArab() {
+		FfSet(want, 1819570785, 0)
+		FfSet(want, 1819570797, 0)
+	}
 	FfFaceApply(memo, face, want)
-	FfVariant(t, rows, el, 136, 0, want)
-	FfVariant(t, rows, el, 137, 1, want)
-	FfVariant(t, rows, el, 138, 2, want)
-	FfVariant(t, rows, el, 139, 3, want)
-	FfVariant(t, rows, el, 140, 4, want)
-	FfVariant(t, rows, el, 142, 5, want)
-	FfVariant(t, rows, el, 143, 6, want)
+	var styled int32 = ffStyledOwner(rows, el)
+	if styled == 1 {
+		FfVariant(t, rows, el, 136, 0, want)
+		FfVariant(t, rows, el, 137, 1, want)
+		FfVariant(t, rows, el, 138, 2, want)
+		FfVariant(t, rows, el, 139, 3, want)
+		FfVariant(t, rows, el, 140, 4, want)
+		FfVariant(t, rows, el, 142, 5, want)
+		FfVariant(t, rows, el, 143, 6, want)
+	}
 	if spacing != 0 {
 		FfSet(want, 1818847073, 0)
 		FfSet(want, 1668049255, 0)
 	}
-	FfLow(t, usedtext.UtFrom(t, rows, el, 141), usedtext.UtTo(t, rows, el, 141), want)
+	if styled == 1 {
+		FfLow(t, usedtext.UtFrom(t, rows, el, 141), usedtext.UtTo(t, rows, el, 141), want)
+	}
+	return styled
+}
+
+func FfStyle(t []byte, rows *port.Cells, memo *port.Cells, face int32, el int32, spacing int32, script int32, want *port.Cells) int32 {
+	var defaults *port.Cells = port.NewCells()
+	FfDefault(defaults)
+	FfStyleFrom(t, rows, memo, face, el, spacing, script, defaults, want)
 	return 0
 }
 

@@ -186,13 +186,15 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 	chfaceV := chface.V
 	sizesV := sizes.V
 	lettersV := letters.V
-	__scratchRunConfigs := port.BorrowScratch("nome.cssshape/run-configs", 5)
+	scriptsV := scripts.V
+	__scratchRunConfigs := port.BorrowScratch("nome.cssshape/run-configs", 6)
 	defer __scratchRunConfigs.Release()
 	var want *port.Cells = &__scratchRunConfigs.Cells[0]
 	var previous *port.Cells = &__scratchRunConfigs.Cells[1]
 	var low *port.Cells = &__scratchRunConfigs.Cells[2]
 	var key *port.Cells = &__scratchRunConfigs.Cells[3]
 	var record *port.Cells = &__scratchRunConfigs.Cells[4]
+	var defaults *port.Cells = &__scratchRunConfigs.Cells[5]
 	var i int32 = 0
 	var lastOwner int32 = -1
 	var lastFace int32 = -1
@@ -200,13 +202,27 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 	var lastSize int32 = -1
 	var lastSpace int32 = 0
 	var lastScript int32 = -1
+	var scriptEnd int32 = 0
+	var scriptRow int32 = 0
+	var scriptTag int32 = script.ScTagDflt()
+	fontfeatures.FfDefault(defaults)
+	fontfeatures.FfCanonical(defaults)
 	for i < int32(len(ownerV)) {
 		var box int32 = ownerV[i]
 		var face int32 = chfaceV[i]
 		var size int32 = sizesV[i]
 		var spacing int32 = lettersV[i]
-		var script int32 = csScriptAt(scripts, i)
-		if (box != lastOwner) || ((face != lastFace) || ((size != lastSize) || ((spacing != lastSpace) || (script != lastScript)))) {
+		for i >= scriptEnd {
+			if (scriptRow + 1) < int32(len(scriptsV)) {
+				scriptEnd = scriptsV[scriptRow]
+				scriptTag = script.ScOtTag(scriptsV[scriptRow+1])
+				scriptRow += 2
+			} else {
+				scriptEnd = int32(len(ownerV))
+				scriptTag = script.ScTagDflt()
+			}
+		}
+		if (box != lastOwner) || (face != lastFace) || (size != lastSize) || (spacing != lastSpace) || (scriptTag != lastScript) {
 			var oe int32 = para.PaOwnerEl(boxes, nodes, box)
 			var lang int32 = 0
 			if oe < 0 {
@@ -219,12 +235,20 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 			if language == 2 {
 				lang = 32
 			}
-			fontfeatures.FfStyle(t, rows, memo, face, oe, spacing, script, want)
-			fontfeatures.FfCanonical(want)
+			var styled int32 = fontfeatures.FfStyleFrom(t, rows, memo, face, oe, spacing, scriptTag, defaults, want)
+			var caps int32 = 0
+			var position int32 = 0
 			var q int32 = 0
+			if port.CellsLen(want) > port.CellsLen(defaults) {
+				fontfeatures.FfCanonical(want)
+			}
+			if styled == 1 {
+				caps = fontfeatures.FfWord(t, rows, oe, 139)
+				position = fontfeatures.FfWord(t, rows, oe, 140)
+			}
 			port.CellsDrop(record, 0)
-			port.CellsPush(record, fontfeatures.FfWord(t, rows, oe, 139))
-			port.CellsPush(record, fontfeatures.FfWord(t, rows, oe, 140))
+			port.CellsPush(record, caps)
+			port.CellsPush(record, position)
 			port.CellsPush(record, lang)
 			port.CellsPush(record, size)
 			for q < port.CellsLen(want) {
@@ -235,7 +259,9 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 			port.CellsPush(key, usedtext.UtTextJustify(t, rows, oe))
 			port.CellsDrop(low, 0)
 			port.CellsPush(low, -1171001)
-			fontfeatures.FfLow(t, usedtext.UtFrom(t, rows, oe, 141), usedtext.UtTo(t, rows, oe, 141), low)
+			if styled == 1 {
+				fontfeatures.FfLow(t, usedtext.UtFrom(t, rows, oe, 141), usedtext.UtTo(t, rows, oe, 141), low)
+			}
 			fontfeatures.FfCanonical(low)
 			q = 0
 			for q < port.CellsLen(low) {
@@ -257,7 +283,7 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 			lastFace = face
 			lastSize = size
 			lastSpace = spacing
-			lastScript = script
+			lastScript = scriptTag
 		}
 		port.CellsPush(ids, id)
 		i += 1
@@ -472,8 +498,34 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 	return 0
 }
 
+func csDirect(font []byte, face int32, script int32, rtl int32, den int32, cps *port.Cells, levels *port.Cells, sizes *port.Cells, from int32, to int32, want *port.Cells, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+	__scratchRunDirect := port.BorrowScratch("nome.cssshape/run-direct", 7)
+	defer __scratchRunDirect.Release()
+	var sub *port.Cells = &__scratchRunDirect.Cells[0]
+	var part *port.Cells = &__scratchRunDirect.Cells[1]
+	var norm *port.Cells = &__scratchRunDirect.Cells[2]
+	var work *port.Cells = &__scratchRunDirect.Cells[3]
+	var plan *port.Cells = &__scratchRunDirect.Cells[4]
+	var unit *port.Cells = &__scratchRunDirect.Cells[5]
+	var ubuf *port.Cells = &__scratchRunDirect.Cells[6]
+	var first int32 = shape.ShBufferLen(buf)
+	if rtl == 1 {
+		bidi.BdMirrorBrackets(cps, levels, from, to, sub)
+	} else {
+		port.CellsAppend(sub, cps, from, to-from)
+	}
+	wordcache.WcShapeAppendX(font, face, sub, script, shape.ShTagDfltLang(), want, part, norm, work, plan, rtl, pd, wc, wordcache.WcCutSpace(), unit, ubuf, buf, from, sizes, den, face, precision)
+	if shape.ShIndicModernTag(script) >= 0 {
+		for first < shape.ShBufferLen(buf) {
+			var mask int32 = shape.ShMaskAt(buf, first) % 256
+			port.CellsSet(buf, (first*12)+10, mask)
+			first += 1
+		}
+	}
+	return 1
+}
+
 func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, sizes *port.Cells, letters *port.Cells, el int32, characterJustify int32, initialFrom int32, initialTo int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
-	cpsV := cps.V
 	levelsV := levels.V
 	chfaceV := chface.V
 	sizesV := sizes.V
@@ -482,8 +534,9 @@ func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	var ids *port.Cells = &__scratchParagraphFeatures.Cells[0]
 	var configs *port.Cells = &__scratchParagraphFeatures.Cells[1]
 	var want *port.Cells = &__scratchParagraphFeatures.Cells[2]
-	var n int32 = int32(len(cpsV))
+	var n int32 = port.CellsLen(cps)
 	var start int32 = 0
+	var direct int32 = 0
 	csConfigs(boxes, nodes, attrs, text, t, rows, memo, owner, el, chface, sizes, letters, scripts, ids, configs)
 	port.CellsDrop(buf, 0)
 	port.CellsDrop(precision, 0)
@@ -520,8 +573,17 @@ func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				localCharacter = 1
 			}
 		}
-		csRun((faces)[face], face, script, rtl, sizesV[start], textfaces.TfUpem(memo, face), t, rows, port.CellsAt(configs, id+1), port.CellsAt(configs, id+2), port.CellsAt(configs, id+3), port.CellsAt(configs, id+4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc)
+		var font []byte = (faces)[face]
+		var den int32 = textfaces.TfUpem(memo, face)
+		var ownerEl int32 = port.CellsAt(configs, id+1)
+		var caps int32 = port.CellsAt(configs, id+2)
+		var position int32 = port.CellsAt(configs, id+3)
+		if ((caps >= 21) && (caps <= 25)) || (position == 27) || (position == 28) || (localCharacter != 0) {
+			csRun(font, face, script, rtl, sizesV[start], den, t, rows, ownerEl, caps, position, port.CellsAt(configs, id+4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc)
+		} else {
+			direct += csDirect(font, face, script, rtl, den, cps, levels, sizes, start, end, want, buf, precision, pd, wc)
+		}
 		start = end
 	}
-	return 0
+	return direct
 }

@@ -1253,3 +1253,59 @@ hosts before and after. The 12-chapter PDF was 1,139,203 bytes with SHA-256
 `c08f613a10ea6c8178933bca4dae5cb67757670eea7f1115dd814edbfb6d2ea5`.
 The 48-chapter PDF was 4,243,141 bytes with SHA-256
 `9e1bd4f27f5afa413bf6d783891693a0e4c7655314e6658723ca89ea4f589e29`.
+
+## 15. Feature shaping per run (BA4)
+
+Feature itemization retains the existing run boundaries and the explicit
+OpenType plan, including legacy kerning and letter spacing. Runs whose source
+does not need caps or position synthesis can append glyphs at their paragraph
+offset directly through the word cache. Character justification and synthesis
+use the established transformation path. Direct Indic runs apply the same mask
+normalization as the feature path.
+
+The itemizer walks the script boundaries once. It builds canonical defaults
+once per paragraph, shares them between its runs, and uses one sparse CSS
+lookup to identify each owner that needs property parsing. The document's
+feature marker still supplies the source information needed for PDF ToUnicode
+and ActualText.
+
+The mixed-run operation guard expected three direct runs and counted zero on
+D1345. The finished code counted three, with paragraph-relative clusters and
+the expected small-caps synthesis flags. Four mutations exercise direct
+dispatch, synthesis, cluster offsets and owner feature detection.
+
+The D1345 and BA4 builds ran three alternating pairs after a warm-up, with
+the same tooling and workloads as BA9. The table gives median retired
+instructions, minimum and median CPU, and the candidate's throughput
+against Chrome by document count.
+
+| Workload | Pages | Go instructions (G) | Go CPU min/median (s) | Go × Chrome | Rust instructions (G) | Rust CPU min/median (s) | Rust × Chrome |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mixed | 208 | 23.339 → 23.392 (+0.2%) | 1.749/1.920 → 1.782/1.945 | 8.50× | 13.927 → 13.912 (-0.1%) | 1.167/1.251 → 1.176/1.188 | 13.91× |
+| book12 | 96 | 9.659 → 9.484 (-1.8%) | 0.694/0.704 → 0.698/0.720 | 0.53× | 5.698 → 5.576 (-2.1%) | 0.416/0.420 → 0.409/0.423 | 0.90× |
+| book48 | 384 | 39.839 → 39.161 (-1.7%) | 3.064/3.525 → 3.295/3.361 | 0.43× | 23.769 → 23.193 (-2.4%) | 1.803/2.077 → 1.921/1.987 | 0.72× |
+| book192 | 1536 | 169.598 → 166.419 (-1.9%) | 12.947/13.460 → 12.930/12.991 | 0.48× | 102.445 → 100.096 (-2.3%) | 7.326/7.749 → 7.307/7.399 | 0.84× |
+| realistic12 | 101 | 16.541 → 16.174 (-2.2%) | 1.140/1.151 → 1.143/1.144 | 0.26× | 9.720 → 9.432 (-3.0%) | 0.673/0.706 → 0.656/0.658 | 0.46× |
+| realistic48 | 394 | 70.196 → 68.526 (-2.4%) | 4.777/4.921 → 4.841/4.843 | 0.27× | 41.901 → 40.848 (-2.5%) | 2.905/3.078 → 2.869/3.044 | 0.43× |
+
+In workload order, the median paired CPU changes were +2.3%, +0.5%, −5.4%,
+−0.1%, −0.6%, and −1.5% on Go and −4.2%, −1.7%, −4.8%, −5.6%, −5.1%,
+and −0.1% on Rust. Book instructions fell by 1.7–3.0%, below the 5–9%
+architecture estimate. The mixed batch's instructions moved by 0.2% on Go
+and −0.1% on Rust.
+
+Both stock small12 runs produced 13 pages and 263,429 bytes per native arm.
+One-process CPU was 0.130 → 0.110 s in Go and 0.0818 → 0.0786 s in Rust.
+The repeated mixed batch supplies the paired small-document comparison.
+Realistic-book instructions per page scaled from 12 to 48 chapters by
+1.088× → 1.086× in Go and 1.105× → 1.110× in Rust.
+
+For each realistic book the eight renders agreed across all four hosts
+before and after. Both PDFs retained the byte counts and SHA-256 hashes
+recorded for BA9.
+
+The four mutations all turned the shaping guard RED. Both restored Kin files
+regenerated identically, unit passed 1,514 laws per runtime, and engine
+passed 4,152 checks. The four-host inventory reused the verified D1345
+baseline hashes and rendered the BA4 build afresh on every input. All 1,314
+PDFs agreed across Go, Rust, Java, and C# and matched D1345 byte for byte.

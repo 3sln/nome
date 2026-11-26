@@ -161,6 +161,7 @@ public static class Cssshape {
         nome.Port.Cells low = nome.Port.NewCells();
         nome.Port.Cells key = nome.Port.NewCells();
         nome.Port.Cells record = nome.Port.NewCells();
+        nome.Port.Cells defaults = nome.Port.NewCells();
         int i = 0;
         int lastOwner = -1;
         int lastFace = -1;
@@ -168,13 +169,27 @@ public static class Cssshape {
         int lastSize = -1;
         int lastSpace = 0;
         int lastScript = -1;
+        int scriptEnd = 0;
+        int scriptRow = 0;
+        int scriptTag = Script.ScTagDflt();
+        Fontfeatures.FfDefault(defaults);
+        Fontfeatures.FfCanonical(defaults);
         while (i < nome.Port.CellsLen(owner)) {
             int box = nome.Port.CellsAt(owner, i);
             int face = nome.Port.CellsAt(chface, i);
             int size = nome.Port.CellsAt(sizes, i);
             int spacing = nome.Port.CellsAt(letters, i);
-            int script = CsScriptAt(scripts, i);
-            if ((box != lastOwner) || ((face != lastFace) || ((size != lastSize) || ((spacing != lastSpace) || (script != lastScript))))) {
+            while (i >= scriptEnd) {
+                if ((scriptRow + 1) < nome.Port.CellsLen(scripts)) {
+                    scriptEnd = nome.Port.CellsAt(scripts, scriptRow);
+                    scriptTag = Script.ScOtTag(nome.Port.CellsAt(scripts, scriptRow + 1));
+                    scriptRow += 2;
+                } else {
+                    scriptEnd = nome.Port.CellsLen(owner);
+                    scriptTag = Script.ScTagDflt();
+                }
+            }
+            if ((box != lastOwner) || (face != lastFace) || (size != lastSize) || (spacing != lastSpace) || (scriptTag != lastScript)) {
                 int oe = Para.PaOwnerEl(boxes, nodes, box);
                 int lang = 0;
                 if (oe < 0) {
@@ -187,12 +202,20 @@ public static class Cssshape {
                 if (language == 2) {
                     lang = 32;
                 }
-                Fontfeatures.FfStyle(t, rows, memo, face, oe, spacing, script, want);
-                Fontfeatures.FfCanonical(want);
+                int styled = Fontfeatures.FfStyleFrom(t, rows, memo, face, oe, spacing, scriptTag, defaults, want);
+                int caps = 0;
+                int position = 0;
                 int q = 0;
+                if (nome.Port.CellsLen(want) > nome.Port.CellsLen(defaults)) {
+                    Fontfeatures.FfCanonical(want);
+                }
+                if (styled == 1) {
+                    caps = Fontfeatures.FfWord(t, rows, oe, 139);
+                    position = Fontfeatures.FfWord(t, rows, oe, 140);
+                }
                 nome.Port.CellsDrop(record, 0);
-                nome.Port.CellsPush(record, Fontfeatures.FfWord(t, rows, oe, 139));
-                nome.Port.CellsPush(record, Fontfeatures.FfWord(t, rows, oe, 140));
+                nome.Port.CellsPush(record, caps);
+                nome.Port.CellsPush(record, position);
                 nome.Port.CellsPush(record, lang);
                 nome.Port.CellsPush(record, size);
                 while (q < nome.Port.CellsLen(want)) {
@@ -203,7 +226,9 @@ public static class Cssshape {
                 nome.Port.CellsPush(key, Usedtext.UtTextJustify(t, rows, oe));
                 nome.Port.CellsDrop(low, 0);
                 nome.Port.CellsPush(low, -1171001);
-                Fontfeatures.FfLow(t, Usedtext.UtFrom(t, rows, oe, 141), Usedtext.UtTo(t, rows, oe, 141), low);
+                if (styled == 1) {
+                    Fontfeatures.FfLow(t, Usedtext.UtFrom(t, rows, oe, 141), Usedtext.UtTo(t, rows, oe, 141), low);
+                }
                 Fontfeatures.FfCanonical(low);
                 q = 0;
                 while (q < nome.Port.CellsLen(low)) {
@@ -225,7 +250,7 @@ public static class Cssshape {
                 lastFace = face;
                 lastSize = size;
                 lastSpace = spacing;
-                lastScript = script;
+                lastScript = scriptTag;
             }
             nome.Port.CellsPush(ids, id);
             i += 1;
@@ -425,12 +450,37 @@ public static class Cssshape {
         }
         return 0;
     }
+    internal static int CsDirect(byte[] font, int face, int script, int rtl, int den, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells sizes, int from, int to, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
+        nome.Port.Cells sub = nome.Port.NewCells();
+        nome.Port.Cells part = nome.Port.NewCells();
+        nome.Port.Cells norm = nome.Port.NewCells();
+        nome.Port.Cells work = nome.Port.NewCells();
+        nome.Port.Cells plan = nome.Port.NewCells();
+        nome.Port.Cells unit = nome.Port.NewCells();
+        nome.Port.Cells ubuf = nome.Port.NewCells();
+        int first = Shape.ShBufferLen(buf);
+        if (rtl == 1) {
+            Bidi.BdMirrorBrackets(cps, levels, from, to, sub);
+        } else {
+            nome.Port.CellsAppend(sub, cps, from, to - from);
+        }
+        Wordcache.WcShapeAppendX(font, face, sub, script, Shape.ShTagDfltLang(), want, part, norm, work, plan, rtl, pd, wc, Wordcache.WcCutSpace(), unit, ubuf, buf, from, sizes, den, face, precision);
+        if (Shape.ShIndicModernTag(script) >= 0) {
+            while (first < Shape.ShBufferLen(buf)) {
+                int mask = Shape.ShMaskAt(buf, first) % 256;
+                nome.Port.CellsSet(buf, (first * 12) + 10, mask);
+                first += 1;
+            }
+        }
+        return 1;
+    }
     public static int CsShape(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells sizes, nome.Port.Cells letters, int el, int characterJustify, int initialFrom, int initialTo, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
         nome.Port.Cells ids = nome.Port.NewCells();
         nome.Port.Cells configs = nome.Port.NewCells();
         nome.Port.Cells want = nome.Port.NewCells();
         int n = nome.Port.CellsLen(cps);
         int start = 0;
+        int direct = 0;
         CsConfigs(boxes, nodes, attrs, text, t, rows, memo, owner, el, chface, sizes, letters, scripts, ids, configs);
         nome.Port.CellsDrop(buf, 0);
         nome.Port.CellsDrop(precision, 0);
@@ -467,9 +517,18 @@ public static class Cssshape {
                     localCharacter = 1;
                 }
             }
-            CsRun((faces)[face], face, script, rtl, nome.Port.CellsAt(sizes, start), Textfaces.TfUpem(memo, face), t, rows, nome.Port.CellsAt(configs, id + 1), nome.Port.CellsAt(configs, id + 2), nome.Port.CellsAt(configs, id + 3), nome.Port.CellsAt(configs, id + 4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc);
+            byte[] font = (faces)[face];
+            int den = Textfaces.TfUpem(memo, face);
+            int ownerEl = nome.Port.CellsAt(configs, id + 1);
+            int caps = nome.Port.CellsAt(configs, id + 2);
+            int position = nome.Port.CellsAt(configs, id + 3);
+            if (((caps >= 21) && (caps <= 25)) || (position == 27) || (position == 28) || (localCharacter != 0)) {
+                CsRun(font, face, script, rtl, nome.Port.CellsAt(sizes, start), den, t, rows, ownerEl, caps, position, nome.Port.CellsAt(configs, id + 4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc);
+            } else {
+                direct += CsDirect(font, face, script, rtl, den, cps, levels, sizes, start, end, want, buf, precision, pd, wc);
+            }
             start = end;
         }
-        return 0;
+        return direct;
     }
 }

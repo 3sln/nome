@@ -29,7 +29,8 @@ pub fn ff_default(mut want: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(want, 0);
     crate::port::cells_push(want, ff_marker());
     while i < crate::port::cells_len(old) {
-        ff_set(want, crate::port::cells_at(old, i), 1);
+        crate::port::cells_push(want, crate::port::cells_at(old, i));
+        crate::port::cells_push(want, 1);
         i += 1;
     }
     return 0;
@@ -44,11 +45,7 @@ pub fn ff_default_script(mut want: &mut crate::port::Cells, script: i32) -> i32 
 }
 pub fn ff_copy(source: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
-    let mut i: i32 = 0;
-    while i < crate::port::cells_len(source) {
-        crate::port::cells_push(out, crate::port::cells_at(source, i));
-        i += 1;
-    }
+    crate::port::cells_append(out, source, 0, crate::port::cells_len(source));
     return 0;
 }
 pub fn ff_canonical(mut want: &mut crate::port::Cells) -> i32 {
@@ -441,21 +438,67 @@ pub fn ff_style_active(rows: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
-pub fn ff_style(t: &[u8], rows: &mut crate::port::Cells, memo: &mut crate::port::Cells, face: i32, el: i32, spacing: i32, script: i32, mut want: &mut crate::port::Cells) -> i32 {
-    ff_default_script(want, script);
+pub(crate) fn ff_styled_owner(rows: &mut crate::port::Cells, el: i32) -> i32 {
+    let n: i32 = crate::port::cells_len(rows);
+    if (el < 0) || (n < 3) {
+        return 0;
+    }
+    if crate::port::cells_at(rows, n - 1) != -1156001 {
+        return 0;
+    }
+    let start: i32 = crate::port::cells_at(rows, n - 3);
+    let count: i32 = crate::port::cells_at(rows, n - 2);
+    let mut lo: i32 = 0;
+    let mut hi: i32 = count;
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        let at: i32 = start + (mid * 5);
+        let owner: i32 = crate::port::cells_at(rows, at);
+        let slot: i32 = crate::port::cells_at(rows, at + 1);
+        if (owner < el) || ((owner == el) && (slot < 136)) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if lo < count {
+        let at: i32 = start + (lo * 5);
+        if (crate::port::cells_at(rows, at) == el) && (crate::port::cells_at(rows, at + 1) <= 143) {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn ff_style_from(t: &[u8], rows: &mut crate::port::Cells, memo: &mut crate::port::Cells, face: i32, el: i32, spacing: i32, script: i32, defaults: &mut crate::port::Cells, mut want: &mut crate::port::Cells) -> i32 {
+    ff_copy(defaults, want);
+    if script == sh_tag_arab() {
+        ff_set(want, 1819570785, 0);
+        ff_set(want, 1819570797, 0);
+    }
     ff_face_apply(memo, face, want);
-    ff_variant(t, rows, el, 136, 0, want);
-    ff_variant(t, rows, el, 137, 1, want);
-    ff_variant(t, rows, el, 138, 2, want);
-    ff_variant(t, rows, el, 139, 3, want);
-    ff_variant(t, rows, el, 140, 4, want);
-    ff_variant(t, rows, el, 142, 5, want);
-    ff_variant(t, rows, el, 143, 6, want);
+    let styled: i32 = ff_styled_owner(rows, el);
+    if styled == 1 {
+        ff_variant(t, rows, el, 136, 0, want);
+        ff_variant(t, rows, el, 137, 1, want);
+        ff_variant(t, rows, el, 138, 2, want);
+        ff_variant(t, rows, el, 139, 3, want);
+        ff_variant(t, rows, el, 140, 4, want);
+        ff_variant(t, rows, el, 142, 5, want);
+        ff_variant(t, rows, el, 143, 6, want);
+    }
     if spacing != 0 {
         ff_set(want, 1818847073, 0);
         ff_set(want, 1668049255, 0);
     }
-    ff_low(t, ut_from(t, rows, el, 141), ut_to(t, rows, el, 141), want);
+    if styled == 1 {
+        ff_low(t, ut_from(t, rows, el, 141), ut_to(t, rows, el, 141), want);
+    }
+    return styled;
+}
+pub fn ff_style(t: &[u8], rows: &mut crate::port::Cells, memo: &mut crate::port::Cells, face: i32, el: i32, spacing: i32, script: i32, mut want: &mut crate::port::Cells) -> i32 {
+    let defaults: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ff_default(defaults);
+    ff_style_from(t, rows, memo, face, el, spacing, script, defaults, want);
     return 0;
 }
 pub fn ff_word(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {

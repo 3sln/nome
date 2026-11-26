@@ -161,6 +161,7 @@ public final class Cssshape {
         nome.Port.Cells low = nome.Port.newCells();
         nome.Port.Cells key = nome.Port.newCells();
         nome.Port.Cells record = nome.Port.newCells();
+        nome.Port.Cells defaults = nome.Port.newCells();
         int i = 0;
         int lastOwner = -1;
         int lastFace = -1;
@@ -168,13 +169,27 @@ public final class Cssshape {
         int lastSize = -1;
         int lastSpace = 0;
         int lastScript = -1;
+        int scriptEnd = 0;
+        int scriptRow = 0;
+        int scriptTag = Script.scTagDflt();
+        Fontfeatures.ffDefault(defaults);
+        Fontfeatures.ffCanonical(defaults);
         while (i < nome.Port.cellsLen(owner)) {
             int box = nome.Port.cellsAt(owner, i);
             int face = nome.Port.cellsAt(chface, i);
             int size = nome.Port.cellsAt(sizes, i);
             int spacing = nome.Port.cellsAt(letters, i);
-            int script = csScriptAt(scripts, i);
-            if ((box != lastOwner) || ((face != lastFace) || ((size != lastSize) || ((spacing != lastSpace) || (script != lastScript))))) {
+            while (i >= scriptEnd) {
+                if ((scriptRow + 1) < nome.Port.cellsLen(scripts)) {
+                    scriptEnd = nome.Port.cellsAt(scripts, scriptRow);
+                    scriptTag = Script.scOtTag(nome.Port.cellsAt(scripts, scriptRow + 1));
+                    scriptRow += 2;
+                } else {
+                    scriptEnd = nome.Port.cellsLen(owner);
+                    scriptTag = Script.scTagDflt();
+                }
+            }
+            if ((box != lastOwner) || (face != lastFace) || (size != lastSize) || (spacing != lastSpace) || (scriptTag != lastScript)) {
                 int oe = Para.paOwnerEl(boxes, nodes, box);
                 int lang = 0;
                 if (oe < 0) {
@@ -187,12 +202,20 @@ public final class Cssshape {
                 if (language == 2) {
                     lang = 32;
                 }
-                Fontfeatures.ffStyle(t, rows, memo, face, oe, spacing, script, want);
-                Fontfeatures.ffCanonical(want);
+                int styled = Fontfeatures.ffStyleFrom(t, rows, memo, face, oe, spacing, scriptTag, defaults, want);
+                int caps = 0;
+                int position = 0;
                 int q = 0;
+                if (nome.Port.cellsLen(want) > nome.Port.cellsLen(defaults)) {
+                    Fontfeatures.ffCanonical(want);
+                }
+                if (styled == 1) {
+                    caps = Fontfeatures.ffWord(t, rows, oe, 139);
+                    position = Fontfeatures.ffWord(t, rows, oe, 140);
+                }
                 nome.Port.cellsDrop(record, 0);
-                nome.Port.cellsPush(record, Fontfeatures.ffWord(t, rows, oe, 139));
-                nome.Port.cellsPush(record, Fontfeatures.ffWord(t, rows, oe, 140));
+                nome.Port.cellsPush(record, caps);
+                nome.Port.cellsPush(record, position);
                 nome.Port.cellsPush(record, lang);
                 nome.Port.cellsPush(record, size);
                 while (q < nome.Port.cellsLen(want)) {
@@ -203,7 +226,9 @@ public final class Cssshape {
                 nome.Port.cellsPush(key, Usedtext.utTextJustify(t, rows, oe));
                 nome.Port.cellsDrop(low, 0);
                 nome.Port.cellsPush(low, -1171001);
-                Fontfeatures.ffLow(t, Usedtext.utFrom(t, rows, oe, 141), Usedtext.utTo(t, rows, oe, 141), low);
+                if (styled == 1) {
+                    Fontfeatures.ffLow(t, Usedtext.utFrom(t, rows, oe, 141), Usedtext.utTo(t, rows, oe, 141), low);
+                }
                 Fontfeatures.ffCanonical(low);
                 q = 0;
                 while (q < nome.Port.cellsLen(low)) {
@@ -225,7 +250,7 @@ public final class Cssshape {
                 lastFace = face;
                 lastSize = size;
                 lastSpace = spacing;
-                lastScript = script;
+                lastScript = scriptTag;
             }
             nome.Port.cellsPush(ids, id);
             i += 1;
@@ -425,12 +450,37 @@ public final class Cssshape {
         }
         return 0;
     }
+    public static int csDirect(byte[] font, int face, int script, int rtl, int den, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells sizes, int from, int to, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
+        nome.Port.Cells sub = nome.Port.newCells();
+        nome.Port.Cells part = nome.Port.newCells();
+        nome.Port.Cells norm = nome.Port.newCells();
+        nome.Port.Cells work = nome.Port.newCells();
+        nome.Port.Cells plan = nome.Port.newCells();
+        nome.Port.Cells unit = nome.Port.newCells();
+        nome.Port.Cells ubuf = nome.Port.newCells();
+        int first = Shape.shBufferLen(buf);
+        if (rtl == 1) {
+            Bidi.bdMirrorBrackets(cps, levels, from, to, sub);
+        } else {
+            nome.Port.cellsAppend(sub, cps, from, to - from);
+        }
+        Wordcache.wcShapeAppendX(font, face, sub, script, Shape.shTagDfltLang(), want, part, norm, work, plan, rtl, pd, wc, Wordcache.wcCutSpace(), unit, ubuf, buf, from, sizes, den, face, precision);
+        if (Shape.shIndicModernTag(script) >= 0) {
+            while (first < Shape.shBufferLen(buf)) {
+                int mask = Shape.shMaskAt(buf, first) % 256;
+                nome.Port.cellsSet(buf, (first * 12) + 10, mask);
+                first += 1;
+            }
+        }
+        return 1;
+    }
     public static int csShape(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells sizes, nome.Port.Cells letters, int el, int characterJustify, int initialFrom, int initialTo, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
         nome.Port.Cells ids = nome.Port.newCells();
         nome.Port.Cells configs = nome.Port.newCells();
         nome.Port.Cells want = nome.Port.newCells();
         int n = nome.Port.cellsLen(cps);
         int start = 0;
+        int direct = 0;
         csConfigs(boxes, nodes, attrs, text, t, rows, memo, owner, el, chface, sizes, letters, scripts, ids, configs);
         nome.Port.cellsDrop(buf, 0);
         nome.Port.cellsDrop(precision, 0);
@@ -467,9 +517,18 @@ public final class Cssshape {
                     localCharacter = 1;
                 }
             }
-            csRun((faces)[face], face, script, rtl, nome.Port.cellsAt(sizes, start), Textfaces.tfUpem(memo, face), t, rows, nome.Port.cellsAt(configs, id + 1), nome.Port.cellsAt(configs, id + 2), nome.Port.cellsAt(configs, id + 3), nome.Port.cellsAt(configs, id + 4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc);
+            byte[] font = (faces)[face];
+            int den = Textfaces.tfUpem(memo, face);
+            int ownerEl = nome.Port.cellsAt(configs, id + 1);
+            int caps = nome.Port.cellsAt(configs, id + 2);
+            int position = nome.Port.cellsAt(configs, id + 3);
+            if (((caps >= 21) && (caps <= 25)) || (position == 27) || (position == 28) || (localCharacter != 0)) {
+                csRun(font, face, script, rtl, nome.Port.cellsAt(sizes, start), den, t, rows, ownerEl, caps, position, nome.Port.cellsAt(configs, id + 4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc);
+            } else {
+                direct += csDirect(font, face, script, rtl, den, cps, levels, sizes, start, end, want, buf, precision, pd, wc);
+            }
             start = end;
         }
-        return 0;
+        return direct;
     }
 }

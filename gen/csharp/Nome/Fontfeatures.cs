@@ -28,7 +28,8 @@ public static class Fontfeatures {
         nome.Port.CellsDrop(want, 0);
         nome.Port.CellsPush(want, FfMarker());
         while (i < nome.Port.CellsLen(old)) {
-            FfSet(want, nome.Port.CellsAt(old, i), 1);
+            nome.Port.CellsPush(want, nome.Port.CellsAt(old, i));
+            nome.Port.CellsPush(want, 1);
             i += 1;
         }
         return 0;
@@ -43,11 +44,7 @@ public static class Fontfeatures {
     }
     public static int FfCopy(nome.Port.Cells source, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
-        int i = 0;
-        while (i < nome.Port.CellsLen(source)) {
-            nome.Port.CellsPush(@out, nome.Port.CellsAt(source, i));
-            i += 1;
-        }
+        nome.Port.CellsAppend(@out, source, 0, nome.Port.CellsLen(source));
         return 0;
     }
     public static int FfCanonical(nome.Port.Cells want) {
@@ -440,21 +437,67 @@ public static class Fontfeatures {
         }
         return 0;
     }
-    public static int FfStyle(byte[] t, nome.Port.Cells rows, nome.Port.Cells memo, int face, int el, int spacing, int script, nome.Port.Cells want) {
-        FfDefaultScript(want, script);
+    internal static int FfStyledOwner(nome.Port.Cells rows, int el) {
+        int n = nome.Port.CellsLen(rows);
+        if ((el < 0) || (n < 3)) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(rows, n - 1) != -1156001) {
+            return 0;
+        }
+        int start = nome.Port.CellsAt(rows, n - 3);
+        int count = nome.Port.CellsAt(rows, n - 2);
+        int lo = 0;
+        int hi = count;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            int at = start + (mid * 5);
+            int owner = nome.Port.CellsAt(rows, at);
+            int slot = nome.Port.CellsAt(rows, at + 1);
+            if ((owner < el) || ((owner == el) && (slot < 136))) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if (lo < count) {
+            int at = start + (lo * 5);
+            if ((nome.Port.CellsAt(rows, at) == el) && (nome.Port.CellsAt(rows, at + 1) <= 143)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int FfStyleFrom(byte[] t, nome.Port.Cells rows, nome.Port.Cells memo, int face, int el, int spacing, int script, nome.Port.Cells defaults, nome.Port.Cells want) {
+        FfCopy(defaults, want);
+        if (script == Shape.ShTagArab()) {
+            FfSet(want, 1819570785, 0);
+            FfSet(want, 1819570797, 0);
+        }
         FfFaceApply(memo, face, want);
-        FfVariant(t, rows, el, 136, 0, want);
-        FfVariant(t, rows, el, 137, 1, want);
-        FfVariant(t, rows, el, 138, 2, want);
-        FfVariant(t, rows, el, 139, 3, want);
-        FfVariant(t, rows, el, 140, 4, want);
-        FfVariant(t, rows, el, 142, 5, want);
-        FfVariant(t, rows, el, 143, 6, want);
+        int styled = FfStyledOwner(rows, el);
+        if (styled == 1) {
+            FfVariant(t, rows, el, 136, 0, want);
+            FfVariant(t, rows, el, 137, 1, want);
+            FfVariant(t, rows, el, 138, 2, want);
+            FfVariant(t, rows, el, 139, 3, want);
+            FfVariant(t, rows, el, 140, 4, want);
+            FfVariant(t, rows, el, 142, 5, want);
+            FfVariant(t, rows, el, 143, 6, want);
+        }
         if (spacing != 0) {
             FfSet(want, 1818847073, 0);
             FfSet(want, 1668049255, 0);
         }
-        FfLow(t, Usedtext.UtFrom(t, rows, el, 141), Usedtext.UtTo(t, rows, el, 141), want);
+        if (styled == 1) {
+            FfLow(t, Usedtext.UtFrom(t, rows, el, 141), Usedtext.UtTo(t, rows, el, 141), want);
+        }
+        return styled;
+    }
+    public static int FfStyle(byte[] t, nome.Port.Cells rows, nome.Port.Cells memo, int face, int el, int spacing, int script, nome.Port.Cells want) {
+        nome.Port.Cells defaults = nome.Port.NewCells();
+        FfDefault(defaults);
+        FfStyleFrom(t, rows, memo, face, el, spacing, script, defaults, want);
         return 0;
     }
     public static int FfWord(byte[] t, nome.Port.Cells rows, int el, int slot) {

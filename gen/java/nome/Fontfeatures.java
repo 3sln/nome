@@ -28,7 +28,8 @@ public final class Fontfeatures {
         nome.Port.cellsDrop(want, 0);
         nome.Port.cellsPush(want, ffMarker());
         while (i < nome.Port.cellsLen(old)) {
-            ffSet(want, nome.Port.cellsAt(old, i), 1);
+            nome.Port.cellsPush(want, nome.Port.cellsAt(old, i));
+            nome.Port.cellsPush(want, 1);
             i += 1;
         }
         return 0;
@@ -43,11 +44,7 @@ public final class Fontfeatures {
     }
     public static int ffCopy(nome.Port.Cells source, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
-        int i = 0;
-        while (i < nome.Port.cellsLen(source)) {
-            nome.Port.cellsPush(out, nome.Port.cellsAt(source, i));
-            i += 1;
-        }
+        nome.Port.cellsAppend(out, source, 0, nome.Port.cellsLen(source));
         return 0;
     }
     public static int ffCanonical(nome.Port.Cells want) {
@@ -440,21 +437,67 @@ public final class Fontfeatures {
         }
         return 0;
     }
-    public static int ffStyle(byte[] t, nome.Port.Cells rows, nome.Port.Cells memo, int face, int el, int spacing, int script, nome.Port.Cells want) {
-        ffDefaultScript(want, script);
+    public static int ffStyledOwner(nome.Port.Cells rows, int el) {
+        int n = nome.Port.cellsLen(rows);
+        if ((el < 0) || (n < 3)) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(rows, n - 1) != -1156001) {
+            return 0;
+        }
+        int start = nome.Port.cellsAt(rows, n - 3);
+        int count = nome.Port.cellsAt(rows, n - 2);
+        int lo = 0;
+        int hi = count;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            int at = start + (mid * 5);
+            int owner = nome.Port.cellsAt(rows, at);
+            int slot = nome.Port.cellsAt(rows, at + 1);
+            if ((owner < el) || ((owner == el) && (slot < 136))) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if (lo < count) {
+            int at = start + (lo * 5);
+            if ((nome.Port.cellsAt(rows, at) == el) && (nome.Port.cellsAt(rows, at + 1) <= 143)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int ffStyleFrom(byte[] t, nome.Port.Cells rows, nome.Port.Cells memo, int face, int el, int spacing, int script, nome.Port.Cells defaults, nome.Port.Cells want) {
+        ffCopy(defaults, want);
+        if (script == Shape.shTagArab()) {
+            ffSet(want, 1819570785, 0);
+            ffSet(want, 1819570797, 0);
+        }
         ffFaceApply(memo, face, want);
-        ffVariant(t, rows, el, 136, 0, want);
-        ffVariant(t, rows, el, 137, 1, want);
-        ffVariant(t, rows, el, 138, 2, want);
-        ffVariant(t, rows, el, 139, 3, want);
-        ffVariant(t, rows, el, 140, 4, want);
-        ffVariant(t, rows, el, 142, 5, want);
-        ffVariant(t, rows, el, 143, 6, want);
+        int styled = ffStyledOwner(rows, el);
+        if (styled == 1) {
+            ffVariant(t, rows, el, 136, 0, want);
+            ffVariant(t, rows, el, 137, 1, want);
+            ffVariant(t, rows, el, 138, 2, want);
+            ffVariant(t, rows, el, 139, 3, want);
+            ffVariant(t, rows, el, 140, 4, want);
+            ffVariant(t, rows, el, 142, 5, want);
+            ffVariant(t, rows, el, 143, 6, want);
+        }
         if (spacing != 0) {
             ffSet(want, 1818847073, 0);
             ffSet(want, 1668049255, 0);
         }
-        ffLow(t, Usedtext.utFrom(t, rows, el, 141), Usedtext.utTo(t, rows, el, 141), want);
+        if (styled == 1) {
+            ffLow(t, Usedtext.utFrom(t, rows, el, 141), Usedtext.utTo(t, rows, el, 141), want);
+        }
+        return styled;
+    }
+    public static int ffStyle(byte[] t, nome.Port.Cells rows, nome.Port.Cells memo, int face, int el, int spacing, int script, nome.Port.Cells want) {
+        nome.Port.Cells defaults = nome.Port.newCells();
+        ffDefault(defaults);
+        ffStyleFrom(t, rows, memo, face, el, spacing, script, defaults, want);
         return 0;
     }
     public static int ffWord(byte[] t, nome.Port.Cells rows, int el, int slot) {

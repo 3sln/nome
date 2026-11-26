@@ -55,6 +55,10 @@ import (
  "nome/otmath"
 	nomeapi "nome/nome"
 	"nome/port"
+	"nome/cssshape"
+	"nome/script"
+	"nome/shape"
+	"nome/textfaces"
 	"nome/resources"
 	"nome/sizing"
 	"nome/surface"
@@ -130,6 +134,44 @@ func main() {
 		}
 		check("BA9 scratch: projection allocations per paragraph", withinBudget, "within budget")
 	}
+
+	if filter == "" || strings.Contains("BA4 shaping", filter) {
+		font, err := os.ReadFile(filepath.Join(os.Args[1], "../fonts/LiberationSansBold.ttf"))
+		if err != nil {
+			panic(err)
+		}
+		faces := [][]byte{font}
+		cells := func(values ...int32) *port.Cells { return &port.Cells{V: values} }
+		blank := func() *port.Cells { return port.NewCells() }
+		desc := []byte("font-family: B")
+		memo := blank()
+		textfaces.TfFaceSet(faces, desc, cells(0, int32(len(desc))), 4,
+			blank(), blank(), blank(), blank(), blank(), memo)
+		boxes, nodes := blank(), blank()
+		port.CellsFill(boxes, 4*boxtree.BoxStride(), 0)
+		port.CellsFill(nodes, 4*dom.NodeStride(), -1)
+		for el := int32(0); el < 4; el++ {
+			port.CellsSet(boxes, el*boxtree.BoxStride()+boxtree.BfEl(), el)
+			port.CellsSet(nodes, el*dom.NodeStride()+dom.NfKind(), dom.NkElement())
+		}
+		style := []byte("small-caps")
+		rows := cells(1, 139, 0, int32(len(style)), 1, 0, 1, -1156001)
+		glyphs, precision := blank(), blank()
+		direct := cssshape.CsShape(boxes, nodes, blank(), blank(), style, rows, faces, memo,
+			cells('A', 'V', 'k', 'i', 'w', 'a', 'T', 'o'),
+			cells(0, 0, 1, 1, 2, 2, 3, 3), blank(), cells(8, script.ScLatin()),
+			cells(0, 0, 0, 0, 0, 0, 0, 0), cells(800, 800, 800, 800, 800, 800, 800, 800),
+			cells(0, 0, 0, 0, 32, 32, 0, 0), 0, 0, -1, -1, glyphs, precision, blank(), blank())
+		var clusters, synthesis []int32
+		for i := int32(0); i < shape.ShBufferLen(glyphs); i++ {
+			clusters = append(clusters, shape.ShClusterAt(glyphs, i))
+			synthesis = append(synthesis, shape.ShMaskAt(glyphs, i)/256)
+		}
+		check("BA4 shaping: three runs need no source transformation", fmt.Sprint(direct), "3")
+		check("BA4 shaping: all runs retain paragraph-relative clusters", fmt.Sprint(clusters), "[0 1 2 3 4 5 6 7]")
+		check("BA4 shaping: caps synthesis stays with its own run", fmt.Sprint(synthesis), "[0 0 1 1 0 0 0 0]")
+	}
+
 
     // D1207: css-syntax-3 4.3.2 consumes and discards comments, so a comment
     // inside a declaration value separates tokens and contributes no bytes.
