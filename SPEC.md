@@ -1184,7 +1184,19 @@ This stage owns:
   parallel flows (css-break-3 §2.1), each resumed from its own token, and the
   container's token is `bl-split-base` plus the row (or line) it stopped
   inside. An item that finished on an earlier page continues past its end,
-  empty, stretched to the row. An oversized spanned band is sliced. The first header/footer groups reserve their complete frame on
+  empty, stretched to the row. A spanned band no page holds is split the same
+  way (D1350, css-tables-3/css-grid-2 §12 fragmentation): the row the room
+  ends in fills it and is the fragment's last, the rows wholly below it are
+  left unstarted, every cell or item placed in a row up to it is laid out
+  against what is left below its row's top, and the token is `bl-split-base`
+  plus that row; on the continuation a cell or item that starts above its
+  first row but spans into it is placed in that row with what is left of its
+  span, and it and that row's own cells resume from their tokens and size the
+  band's rows again (a table shares a spanning cell's excess equally, a grid
+  gives it to the last row, as unfragmented). A band a fresh page holds stays
+  atomic. A line of a multi-line flex row no page holds splits the same way
+  inside the line window, at the window's top or below the lines that fit,
+  the lines after it following its part (D1350). The first header/footer groups reserve their complete frame on
   every page and repeat; additional groups remain ordinary rows (D1129,
   CSS 2.1 §17.2 and D325). Header/footer-only tables complete once. Captions
   occur once before/after the whole grid. Collapsed-border conflicts are

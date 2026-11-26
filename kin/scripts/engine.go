@@ -838,6 +838,72 @@ func main() {
         // (200px), items 2-3 in one line (css-flexbox-1 10.1).
         cm:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:400px"><div class=b style="width:250px;height:100px"></div><div class=r style="width:250px;height:100px"></div><div class=g style="width:250px;height:100px"></div><div class=b style="width:250px;height:100px"></div></div>`
         check("wrapping column split: a column with a height no page holds breaks into stacks of lines (D1349)",pages(cm)+" | "+blue(cm,0)+" | "+red(cm,0)+" | "+green(cm,1)+" | "+blue(cm,1)+" | "+sliced(cm),"2 | 0,0,16000,6400 | 0,6400,16000,6400 | 0,0,16000,6400 | 0,6400,16000,6400 | 0")
+        // D1350: a LINE no page holds in a MULTI-line row splits as a one-line
+        // row's does (D1296), inside the window. Two full-width items, one a
+        // line: item 0 (300px then red 20px) takes page one's 200px and its
+        // 120px rest opens page two; item 1 (blue, 250px then green 20px), a
+        // line no page holds either, starts below it in the 80px left and its
+        // 190px rest is page three -- in order, nothing sliced.
+        mw:=`<div style="display:flex;flex-wrap:wrap"><div style="width:400px"><div style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b style="width:400px"><div style="height:250px"></div><div class=g style="height:20px"></div></div></div>`
+        check("multi-line split: a line no page holds breaks inside the window, in order (D1350)",pages(mw)+" | "+red(mw,1)+" | "+blue(mw,1)+" | "+blue(mw,2)+" | "+green(mw,2)+" | "+sliced(mw),"3 | 0,6400,25600,1280 | 0,7680,25600,5120 | 0,0,25600,12160 | 0,10880,25600,1280 | 0")
+        // Below 50px of content the first line starts on page one (150px)
+        // and its 170px rest opens page two, the 20px second line after it.
+        mw2:=`<p style="height:50px"></p><div style="display:flex;flex-wrap:wrap"><div style="width:400px"><div style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b style="width:400px;height:20px"></div></div>`
+        check("multi-line split: a first line no page holds starts below earlier content (D1350)",pages(mw2)+" | "+red(mw2,1)+" | "+blue(mw2,1)+" | "+sliced(mw2),"2 | 0,9600,25600,1280 | 0,10880,25600,1280 | 0")
+        // A continued line follows its part, not its first layout: line 0's
+        // 150px item finished on page one and the 300px one has a 120px rest,
+        // so line 0 is 120px on page two and the blue line after it starts
+        // there (the finished item, laid out again whole, would say 150px);
+        // that item continues past its end, its green content not repeated.
+        mw3:=`<div style="display:flex;flex-wrap:wrap"><div style="width:200px"><div class=g style="height:150px"></div></div><div style="width:200px"><div style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b style="width:400px;height:20px"></div></div>`
+        check("multi-line split: the lines after a continued line follow its part (D1350)",pages(mw3)+" | "+green(mw3,0)+" | "+green(mw3,1)+" | "+red(mw3,1)+" | "+blue(mw3,1)+" | "+sliced(mw3),"2 | 0,0,12800,9600 |  | 12800,6400,12800,1280 | 0,7680,25600,1280 | 0")
+        // wrap-reverse: each fragment stacks its own lines from its foot
+        // (D1349), split parts included -- page two's 80px of line 1 above
+        // line 0's 120px rest.
+        mwr:=`<div style="display:flex;flex-wrap:wrap-reverse"><div style="width:400px"><div style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b style="width:400px"><div style="height:250px"></div><div class=g style="height:20px"></div></div></div>`
+        check("multi-line split: wrap-reverse lines split, each fragment stacked from its foot (D1350)",pages(mwr)+" | "+red(mwr,1)+" | "+blue(mwr,1)+" | "+blue(mwr,2)+" | "+green(mwr,2)+" | "+sliced(mwr),"3 | 0,11520,25600,1280 | 0,0,25600,5120 | 0,0,25600,12160 | 0,10880,25600,1280 | 0")
+        // D1350: a BAND of spanned rows no page holds splits as one row does
+        // (D1296), its cells parallel flows (no spacing, no padding). A 320px rowspan=2 cell beside a
+        // 20px row gives rows of 170px and 150px (the excess shared, D1129):
+        // the room ends in row 1, which fills it (30px, blue); the cell's
+        // 120px rest continues on page two in row 1, placed there with the
+        // rest of its span, red at 100px, blue stretched beside it.
+        tb:=`<style>table{border-spacing:0}td{padding:0}</style><table style="width:400px"><tr><td style="width:50px;height:20px"></td><td rowspan=2><div style="height:300px"></div><div class=r style="height:20px"></div></td></tr><tr><td class=b></td></tr></table>`
+        check("table band split: spanned rows no page holds break inside their cells (D1350)",pages(tb)+" | "+blue(tb,0)+" | "+red(tb,1)+" | "+blue(tb,1)+" | "+sliced(tb),"2 | 0,10880,3200,1920 | 3200,6400,22400,1280 | 0,0,3200,7680 | 0")
+        // Below a 50px row it starts on page one: rows 1-2 (170px, 150px)
+        // get the 150px left, which ends in row 1; row 2 is left unstarted
+        // and opens page two beside the cell's 170px rest, shared 85px each:
+        // row 1's 20px cell finished on page one and sizes nothing past its
+        // end (its height was page one's to consume), so blue is at 85px.
+        tb2:=`<style>table{border-spacing:0}td{padding:0}</style><table style="width:400px"><tr><td style="height:50px"></td><td></td></tr><tr><td style="width:50px;height:20px"></td><td rowspan=2><div style="height:300px"></div><div class=r style="height:20px"></div></td></tr><tr><td class=b></td></tr></table>`
+        check("table band split: below the rows that fit, it starts on the same page (D1350)",pages(tb2)+" | "+blue(tb2,0)+" | "+blue(tb2,1)+" | "+red(tb2,1)+" | "+sliced(tb2),"2 |  | 0,5440,3200,5440 | 3200,9600,22400,1280 | 0")
+        // Below a 20px row the 180px left ends in row 2 (rows of 170px and
+        // 150px): row 2 starts on page one (blue, its 10px) and the cell's
+        // 140px rest opens page two in row 2, red at 120px.
+        tb4:=`<style>table{border-spacing:0}td{padding:0}</style><table style="width:400px"><tr><td style="height:20px"></td><td></td></tr><tr><td style="width:50px;height:20px"></td><td rowspan=2><div style="height:300px"></div><div class=r style="height:20px"></div></td></tr><tr><td class=b></td></tr></table>`
+        check("table band split: below the rows that fit, the room may end in a later row of the band (D1350)",pages(tb4)+" | "+blue(tb4,0)+" | "+blue(tb4,1)+" | "+red(tb4,1)+" | "+sliced(tb4),"2 | 0,12160,3200,640 | 0,0,3200,8960 | 3200,7680,22400,1280 | 0")
+        // A 500px rowspan=2 cell: rows 260px and 240px; page one ends in row
+        // 0; page two continues row 0 (the cell's 300px rest, shared 150px
+        // each; green, finished, sizes nothing) and starts row 1 at 150px
+        // (blue, the 50px left); page three is row 1 with the last 100px,
+        // red at 80px.
+        tb3:=`<style>table{border-spacing:0}td{padding:0}</style><table style="width:400px"><tr><td class=g style="width:50px;height:20px"></td><td rowspan=2><div style="height:480px"></div><div class=r style="height:20px"></div></td></tr><tr><td class=b></td></tr></table>`
+        check("table band split: a band over three pages starts its rows where they reach (D1350)",pages(tb3)+" | "+green(tb3,0)+" | "+green(tb3,1)+" | "+blue(tb3,1)+" | "+blue(tb3,2)+" | "+red(tb3,2)+" | "+sliced(tb3),"3 | 0,0,3200,12800 | 0,0,3200,9600 | 0,9600,3200,3200 | 0,0,3200,6400 | 3200,5120,22400,1280 | 0")
+        // The grid's band (css-grid-2 12): a 320px item spanning rows 0-1
+        // beside a 20px item gives rows of 20px and 300px (the excess on the
+        // last row); the room ends in row 1 (180px, blue stretched); its 120px
+        // rest continues in row 1 on page two, red at 100px.
+        gb:=`<div style="display:grid;grid-template-columns:50px 1fr"><div style="height:20px"></div><div style="grid-row:span 2"><div style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b></div></div>`
+        check("grid band split: spanned rows no page holds break inside their items (D1350)",pages(gb)+" | "+blue(gb,0)+" | "+red(gb,1)+" | "+blue(gb,1)+" | "+sliced(gb),"2 | 0,1280,3200,11520 | 3200,6400,22400,1280 | 0,0,3200,7680 | 0")
+        // A carried item whose rest no page holds splits again in the row it
+        // was carried into: 620px spanning rows 0-1 -- 200px on page one, two
+        // more pages of 200px in row 1, the last 20px (red) on page four.
+        gb3:=`<div style="display:grid;grid-template-columns:50px 1fr"><div style="height:20px"></div><div style="grid-row:span 2"><div style="height:600px"></div><div class=r style="height:20px"></div></div><div class=b></div></div>`
+        check("grid band split: a carried item no page holds splits again in its new row (D1350)",pages(gb3)+" | "+red(gb3,3)+" | "+sliced(gb3),"4 | 3200,0,22400,1280 | 0")
+        // Below a 50px row: rows 1-2 (20px, 300px) get the 150px left, which
+        // ends in row 2 (130px); the item's 170px rest is page two's row 2.
+        gb2:=`<div style="display:grid;grid-template-columns:50px 1fr"><div style="height:50px"></div><div></div><div style="height:20px"></div><div style="grid-row:span 2"><div style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b></div></div>`
+        check("grid band split: below the rows that fit, it starts on the same page (D1350)",pages(gb2)+" | "+blue(gb2,0)+" | "+red(gb2,1)+" | "+blue(gb2,1)+" | "+sliced(gb2),"2 | 0,4480,3200,8320 | 3200,9600,22400,1280 | 0,0,3200,10880 | 0")
     }
 
     // D1220: inline-block sizing. CSS 2.1 10.6.6 / 10.8.1 -- an empty

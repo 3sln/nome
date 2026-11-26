@@ -1,0 +1,10 @@
+{
+ "inputs": 1221,
+ "byte_identical": 1217,
+ "changed": [
+  "test/textcomplete/tall-flex-wrap-line.html",
+  "test/textcomplete/tall-flex-wrap-reverse-lines.html",
+  "test/textcomplete/tall-grid-span.html",
+  "test/textcomplete/tall-table-rowspan.html"
+ ]
+}

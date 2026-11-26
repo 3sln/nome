@@ -18,9 +18,18 @@ a type, `.class`, `#id`, or a compound of them) -- and `<svg>`/`<math>` text,
 which other gates own (`svginput`, `mathml`). Both sides are case-folded and
 split into word tokens (CJK one character a token), and the check is a
 MULTISET INCLUSION: every source token occurs in the PDF at least as often as
-in the source. Order is not asserted, since floats, positioned boxes and tables
-legitimately extract in another order; extra PDF tokens are fine (generated
-content, counters, running headers, repeated table headers, slices).
+in the source. Order is not asserted in general, since floats, positioned
+boxes and tables legitimately extract in another order; extra PDF tokens are
+fine (generated content, counters, running headers, repeated table headers,
+slices).
+
+ORDER, WHERE AN INPUT ASKS (D1350). An input with
+`<meta name=textcomplete content=ordered>` must also print its words IN SOURCE
+ORDER: each source token's first occurrence in the PDF, page after page in
+pdftotext's reading order, comes after those of the tokens before it (a
+missing token is the multiset check's to report). Counting words cannot
+see content printed out of order -- D1349's two 600-word items of a wrapping
+row printed item 0's start, item 1's start, then the rests, every word present.
 
 EXTRACTION'S OWN SPLITS AND JOINS are forgiven, since they are not loss: a
 word broken over two lines (hyphenated or not), two neighbours on one line
@@ -290,6 +299,33 @@ def inventory(work):
     return cases
 
 
+ORDERED_RE = re.compile(r'<meta\s+name=["\']?textcomplete["\']?\s+content=["\']?ordered', re.I)
+
+
+def out_of_order(src_seq, text):
+    """The first source token, with its index, that the PDF FIRST prints
+    before a token the source has before it -- None when the first
+    occurrences run in source order. First occurrences, because a slice
+    (css-break-3 4.4) repeats the lines its band edge crosses on the next
+    page, and clipped text still extracts: a plain subsequence test passes
+    on content printed whole on every page."""
+    first = {}
+    for i, t in enumerate(tokens(text)):
+        first.setdefault(t, i)
+    seen, last = set(), -1
+    for i, t in enumerate(src_seq):
+        if t in seen:
+            continue
+        seen.add(t)
+        at = first.get(t)
+        if at is None:
+            continue
+        if at < last:
+            return i, t
+        last = at
+    return None
+
+
 def check(driver, name, path, root):
     try:
         data = run([driver, '--stage=render', '--base=https://example.org/d/', '--root=' + str(root), path],
@@ -303,10 +339,13 @@ def check(driver, name, path, root):
     if int(cells[0]) != len(pdf) or not pdf.startswith(b'%PDF-'):
         return name, None, 'not a PDF'
     text = run(['pdftotext', '-enc', 'UTF-8', '-', '-'], data=pdf, timeout=120).decode('utf-8', 'replace')
-    src = Counter(tokens(source_text(path.read_text(errors='replace'))))
+    html = path.read_text(errors='replace')
+    seq = tokens(source_text(html))
+    src = Counter(seq)
     have = pdf_tokens(text)
     missing = credit_splits(src - have, have, src)
-    return name, dict(words=sum(src.values()), missing=sum(missing.values()),
+    order = out_of_order(seq, text) if ORDERED_RE.search(html) else None
+    return name, dict(words=sum(src.values()), missing=sum(missing.values()), order=order,
                       sample=sorted(missing, key=lambda w: (-missing[w], w))[:12]), None
 
 
@@ -331,6 +370,9 @@ def main():
             continue
         total += row['words']
         lost += row['missing']
+        if row['order']:
+            fails.append('%s: out of order: source word %d (%s) is not printed after the words before it' % (
+                name, row['order'][0], row['order'][1]))
         if a.files:
             print('%-50s %6d words %5d missing %s' % (name, row['words'], row['missing'], ' '.join(row['sample'])))
             continue

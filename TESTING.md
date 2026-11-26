@@ -238,7 +238,10 @@ Designed in SPEC §9 and §10; noted here so the harness covers them in one plac
   D1295 truncation probes, now `test/textcomplete/tall-*.html`. Inputs that
   may miss words are listed with a reason in `test/textcomplete/known.json`
   (clipped on purpose, past the right edge, the reader's limits) and may not
-  miss more. At runtime, `Projection.Sliced` (Go) counts the fragments a page
+  miss more. An input with `<meta name=textcomplete content=ordered>` must
+  also print its words in source order, each word's first occurrence in the
+  PDF after those of the words before it (D1350: counting cannot see content
+  printed out of order). At runtime, `Projection.Sliced` (Go) counts the fragments a page
   shows only a slice of, and `MissingGlyphs` (every binding, D1299) the
   characters no face could draw, which print as a visible `.notdef`.
 * **The cost of going through kin** (`bb bench`, SPEC §10). One representative

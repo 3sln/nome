@@ -1,0 +1,37 @@
+D1350 compiled mutants in kin/blocklayout.kin, each run as
+`kin/scripts/cap 1500 kin/scripts/engine D1350 -v` under .mutation-lock, the
+source restored byte-exactly and re-emitted afterwards. Mutant text is the
+old -> new substitution named in each line.
+
+Round 1 (nine mutants; 6 RED, 3 survivors):
+
+flex: no split below the lines that fit ((== fstopped 0) -> (== fstopped 7)): RED; 'multi-line split: a line no page holds breaks inside the window, in order', 'multi-line split: wrap-reverse lines split, each fragment stacked from its foot'
+flex: lines after a split line not moved up (delta -> 0): SURVIVED
+flex: a continued line's items laid out afresh (wsin stays 0): SURVIVED
+table: carried cells placed in their own row (bl-table-start-in ignores carry): RED; 'table band split: spanned rows no page holds break inside their cells', 'table band split: a band over three pages starts its rows where they reach'
+table: the cut row is always the band's first ((< nt hmax) -> (< nt 0)): RED; same two rows
+table: band split not started below rows that fit ((== tbend (+ stop 1)) -> (!= tbend -7)): SURVIVED
+grid: no carry on a continuation (set gcarry 1 -> set gcarry 0): RED; 'grid band split: spanned rows no page holds break inside their items', 'grid band split: below the rows that fit, it starts on the same page'
+grid: the band's last row is its first (bl-grid-band-last's room test -> 0): RED; same two rows
+table: finished cells size the continued row (bl-row-finished answers 0): RED; 'table band split: below the rows that fit, it starts on the same page', 'table band split: a band over three pages ...'
+
+Each survivor was a fixture that could not tell. No row had a continued line
+with a later line in the same window whose first layout differed from its
+part (the delta), nor a finished item in a continued line (wsin: a finished
+item laid out with inside 0 starts over); and every band split below rows
+that fit ended in the band's FIRST row, where D1296's single-row split of
+that row does the same. Rows added: 'multi-line split: the lines after a
+continued line follow its part (D1350)' (a 150px item finished on page one,
+its green content not repeated on page two, the blue line after a 120px
+part) and 'table band split: below the rows that fit, the room may end in a
+later row of the band (D1350)'.
+
+Round 2 (the three survivors against the strengthened rows; 3 RED):
+
+flex: lines after a split line not moved up: RED; 'multi-line split: the lines after a continued line follow its part'
+flex: a continued line's items laid out afresh: RED; same row
+table: band split not started below rows that fit: RED; 'table band split: below the rows that fit, the room may end in a later row of the band'
+
+Order check (kin/scripts/textcomplete): test/textcomplete/tall-flex-wrap-line.html
+fails it on the HEAD driver ("source word 600 (charlie600) is not printed after
+the words before it") and passes on this tree.
