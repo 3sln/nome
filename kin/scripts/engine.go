@@ -70,7 +70,37 @@ import (
 func main() {
 	filter, verbose := os.Args[2], os.Args[3]
 	pass, fail := 0, 0
+	// External tools (qpdf, poppler, veraPDF, Mustang): a row whose tool is
+	// missing SKIPs, or FAILs under NOME_REQUIRE_TOOLS=1. need(tool, row)
+	// reports at once; need(tool) leaves the miss for the next check to report.
+	requireTools := os.Getenv("NOME_REQUIRE_TOOLS") == "1"
+	pendingTool := ""
+	reportTool := func(row, tool string) {
+		if requireTools {
+			fail++
+			fmt.Printf("  FAIL %s: %s not on PATH (NOME_REQUIRE_TOOLS=1)\n", row, tool)
+		} else {
+			fmt.Printf("  SKIP %s: %s not on PATH\n", row, tool)
+		}
+	}
+	need := func(tool string, row ...string) bool {
+		if _, e := exec.LookPath(tool); e == nil {
+			return true
+		}
+		if len(row) > 0 {
+			reportTool(row[0], tool)
+		} else {
+			pendingTool = tool
+		}
+		return false
+	}
 	check := func(name string, got, want string) {
+		if pendingTool != "" {
+			tool := pendingTool
+			pendingTool = ""
+			reportTool(name, tool)
+			return
+		}
 		if filter != "" && !strings.Contains(name, filter) {
 			return
 		}
@@ -1738,8 +1768,8 @@ func main() {
             if row.up=="1" {check("imposition one-up: old PDF bytes",fmt.Sprint(bytes.Equal(base,pdf)),"true")}
             tmp,err:=os.CreateTemp("","nome-engine-impose-*.pdf");if err!=nil{panic(err)}
             if _,err=tmp.Write(pdf);err!=nil{panic(err)};tmp.Close()
-            _,err=exec.Command("qpdf","--check",tmp.Name()).CombinedOutput();os.Remove(tmp.Name())
-            check("imposition "+row.name+": qpdf --check",fmt.Sprint(err),"<nil>")
+            if need("qpdf","imposition "+row.name+": qpdf --check"){_,err=exec.Command("qpdf","--check",tmp.Name()).CombinedOutput();check("imposition "+row.name+": qpdf --check",fmt.Sprint(err),"<nil>")}
+            os.Remove(tmp.Name())
         }
         cfg.Setting("imposition","cut").Setting("n-up","1").Setting("duplex","flip-long-edge");e=nomeapi.New(cfg)
         long:=e.Render(source.String(),medium)
@@ -1807,9 +1837,8 @@ func main() {
         check("forms: default appearance from the value glyphs",has("/DA (/Helv 12 Tf 0 0 0 rg)"),"true")
         tmp,err:=os.CreateTemp("","nome-engine-forms-*.pdf");if err!=nil{panic(err)}
         if _,err=tmp.Write(pdf);err!=nil{panic(err)};tmp.Close();defer os.Remove(tmp.Name())
-        _,err=exec.Command("qpdf","--check",tmp.Name()).CombinedOutput()
-        check("forms: qpdf --check",fmt.Sprint(err),"<nil>")
-        if _,e:=exec.LookPath("pdftocairo");e==nil {
+        if need("qpdf","forms: qpdf --check"){_,err=exec.Command("qpdf","--check",tmp.Name()).CombinedOutput();check("forms: qpdf --check",fmt.Sprint(err),"<nil>")}
+        if need("pdftocairo","forms: the printed page is the static one") {
             st,err:=os.CreateTemp("","nome-engine-forms-static-*.pdf");if err!=nil{panic(err)}
             st.Write(base);st.Close();defer os.Remove(st.Name())
             raster:=func(p string)[]byte{os.Remove(p+".png");if err:=exec.Command("pdftocairo","-r","96","-gray","-png","-singlefile",p,p).Run();err!=nil{panic(err)};out,err:=os.ReadFile(p+".png");if err!=nil{panic(err)};os.Remove(p+".png");return out}
@@ -1840,7 +1869,8 @@ func main() {
         refused:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
         var tmps []string;defer func(){for _,t:=range tmps{os.Remove(t)}}()
         tmpPDF:=func(b []byte)string{f,err:=os.CreateTemp("","nome-engine-b4-*.pdf");if err!=nil{panic(err)};f.Write(b);f.Close();tmps=append(tmps,f.Name());return f.Name()}
-        qpdf:=func(args ...string)(string,error){out,err:=exec.Command("qpdf",args...).CombinedOutput();return string(out),err}
+        qpdf:=func(args ...string)(string,error){if !need("qpdf"){return "",nil};out,err:=exec.Command("qpdf",args...).CombinedOutput();return string(out),err}
+        qpdfOut:=func(args ...string)([]byte,error){if !need("qpdf"){return nil,nil};return exec.Command("qpdf",args...).Output()}
         os.Setenv("NOME_FIXED_ENTROPY","4242")
         base:=nomeapi.New(nomeapi.NewConfig()).Render(src,medium)
         none:=nomeapi.New(nomeapi.NewConfig().Setting("encryption","none").Setting("object-streams","off")).Render(src,medium)
@@ -1859,7 +1889,7 @@ func main() {
         out,_:=qpdf("--check","--password=wrong",ep);check("B4: and not with another",fmt.Sprint(strings.Contains(out,"invalid password")),"true")
         out,_=qpdf("--show-encryption","--password=user",ep)
         check("B4: the permissions qpdf reads",fmt.Sprint(strings.Contains(out,"R = 6"),strings.Contains(out,"print low resolution: allowed"),strings.Contains(out,"extract for any purpose: allowed"),strings.Contains(out,"modify anything: not allowed"),strings.Contains(out,"print high resolution: not allowed")),"true true true true true")
-        if _,e:=exec.LookPath("pdftotext");e==nil{
+        if need("pdftotext","B4: decrypted, the text is the plain file's"){
             plain,_:=exec.Command("pdftotext",tmpPDF(base),"-").Output()
             got,_:=exec.Command("pdftotext","-upw","user",ep,"-").Output()
             check("B4: decrypted, the text is the plain file's",fmt.Sprint(len(plain)>0&&bytes.Equal(plain,got)),"true")
@@ -1887,7 +1917,7 @@ func main() {
         out,_=qpdf("--list-attachments","--verbose",ap)
         sum:=md5.Sum(csv)
         check("B4: qpdf lists the files with their MD5",fmt.Sprint(strings.Contains(out,"totals.csv ->"),strings.Contains(out,"notes.txt ->"),strings.Contains(out,"description: Totals"),strings.Contains(out,"checksum: "+hex.EncodeToString(sum[:])),strings.Contains(out,"mime type: text/csv")),"true true true true true")
-        got,_:=exec.Command("qpdf","--show-attachment=totals.csv",ap).Output()
+        got,_:=qpdfOut("--show-attachment=totals.csv",ap)
         check("B4: the attachment's bytes come back",fmt.Sprint(bytes.Equal(got,csv)),"true")
         _,err=qpdf("--check",ap);check("B4: qpdf --check, attachments",fmt.Sprint(err),"<nil>")
         check("B4: a name given twice is refused",refused(func(){nomeapi.New(nomeapi.NewConfig().Attach(nomeapi.Attachment{Name:"a.txt"}).Attach(nomeapi.Attachment{Name:"a.txt"})).Render(src,medium)}),"attachment-duplicate-name")
@@ -1896,24 +1926,24 @@ func main() {
         check("B4: a malformed date is refused",fmt.Sprint(strings.HasPrefix(refused(func(){nomeapi.NewConfig().Attach(nomeapi.Attachment{Name:"a",Modified:"2025-13-01T00:00:00Z"})}),"attachment-modified-date")),"true")
         encAtt:=nomeapi.New(encCfg().Attach(nomeapi.Attachment{Name:"totals.csv",Data:csv,MIME:"text/csv"})).Render(src,medium)
         eap:=tmpPDF(encAtt)
-        got,_=exec.Command("qpdf","--password=user","--show-attachment=totals.csv",eap).Output()
+        got,_=qpdfOut("--password=user","--show-attachment=totals.csv",eap)
         check("B4: an encrypted file's attachment decrypts",fmt.Sprint(bytes.Equal(got,csv),bytes.Contains(encAtt,[]byte("totals.csv"))),"true false")
         // Factur-X.
         xml:=[]byte(`<?xml version="1.0" encoding="UTF-8"?><rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"/>`)
         fxCfg:=func(level,claim string)*nomeapi.Config{return nomeapi.NewConfig().Setting("conformance",claim).Setting("factur-x",level).Attach(nomeapi.Attachment{Name:"factur-x.xml",Data:xml,MIME:"text/xml",Relationship:"Alternative",Description:"Factur-X invoice"})}
         fx:=nomeapi.New(fxCfg("EN 16931","PDF/A-3b")).Render(src,medium)
         fp:=tmpPDF(fx)
-        meta,_:=exec.Command("qpdf","--qdf","--object-streams=disable",fp,"-").Output()
+        meta,_:=qpdfOut("--qdf","--object-streams=disable",fp,"-")
         packet:=regexp.MustCompile(`(?s)<\?xpacket begin.*?<\?xpacket end="w"\?>`).Find(meta)
         dec:=xmlpkg.NewDecoder(bytes.NewReader(packet));var xerr error
         for {_,e:=dec.Token();if e!=nil{if e!=io.EOF{xerr=e};break}}
         check("B4: Factur-X's XMP is well-formed",fmt.Sprint(len(packet)>0,xerr),"true <nil>")
-        check("B4: the fx properties",fmt.Sprint(bytes.Contains(packet,[]byte(`<fx:DocumentType>INVOICE</fx:DocumentType><fx:DocumentFileName>factur-x.xml</fx:DocumentFileName><fx:Version>1.0</fx:Version><fx:ConformanceLevel>EN 16931</fx:ConformanceLevel>`))),"true")
-        check("B4: the fx extension schema, beside pdfaid part 3",fmt.Sprint(bytes.Contains(packet,[]byte(`<pdfaSchema:namespaceURI>urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#</pdfaSchema:namespaceURI><pdfaSchema:prefix>fx</pdfaSchema:prefix>`)),bytes.Contains(packet,[]byte("<pdfaid:part>3</pdfaid:part>"))),"true true")
+        need("qpdf");check("B4: the fx properties",fmt.Sprint(bytes.Contains(packet,[]byte(`<fx:DocumentType>INVOICE</fx:DocumentType><fx:DocumentFileName>factur-x.xml</fx:DocumentFileName><fx:Version>1.0</fx:Version><fx:ConformanceLevel>EN 16931</fx:ConformanceLevel>`))),"true")
+        need("qpdf");check("B4: the fx extension schema, beside pdfaid part 3",fmt.Sprint(bytes.Contains(packet,[]byte(`<pdfaSchema:namespaceURI>urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#</pdfaSchema:namespaceURI><pdfaSchema:prefix>fx</pdfaSchema:prefix>`)),bytes.Contains(packet,[]byte("<pdfaid:part>3</pdfaid:part>"))),"true true")
         check("B4: the invoice is an Alternative, dated from the document",fmt.Sprint(bytes.Contains(fx,[]byte("/AFRelationship /Alternative")),bytes.Contains(fx,[]byte("/ModDate (D:20250131093000Z) >> /Length "))),"true true")
         _,err=qpdf("--check",fp);check("B4: qpdf --check, Factur-X",fmt.Sprint(err),"<nil>")
         ua:=nomeapi.New(fxCfg("BASIC WL","PDF/A-3a").Setting("pdf-ua","yes")).Render(src,medium)
-        uameta,_:=exec.Command("qpdf","--qdf","--object-streams=disable",tmpPDF(ua),"-").Output()
+        uameta,_:=qpdfOut("--qdf","--object-streams=disable",tmpPDF(ua),"-")
         check("B4: with PDF/UA the two schemas share one bag",fmt.Sprint(bytes.Count(uameta,[]byte("<pdfaExtension:schemas ")),bytes.Count(uameta,[]byte("<pdfaSchema:schema>")),bytes.Contains(uameta,[]byte("<fx:ConformanceLevel>BASIC WL</fx:ConformanceLevel>"))),"1 2 true")
         check("B4: Factur-X needs PDF/A-3",refused(func(){nomeapi.New(fxCfg("BASIC","PDF/A-2b")).Render(src,medium)}),"attachments-pdfa-part: PDF/A-1 and PDF/A-2 cannot carry these files; claim PDF/A-3")
         check("B4: Factur-X without a claim",refused(func(){nomeapi.New(fxCfg("BASIC","none")).Render(src,medium)}),"factur-x-needs-pdfa-3")
@@ -1927,7 +1957,7 @@ func main() {
         real3b:=tmpPDF(nomeapi.New(realCfg("PDF/A-3b")).Render(src,medium))
         // With its link: D1302 gives the annotation its /Contents.
         real3a:=tmpPDF(nomeapi.New(realCfg("PDF/A-3a").Setting("pdf-ua","yes")).Render(src,medium))
-        if _,e:=exec.LookPath("verapdf");e==nil{
+        if need("verapdf","B4 veraPDF rows"){
             vera:=func(flavour,path string)string{out,_:=exec.Command("verapdf","--flavour",flavour,path).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);if m==nil{return "no report"};return string(m[1])}
             check("B4: veraPDF PDF/A-3b, Factur-X",vera("3b",real3b),"true")
             check("B4: veraPDF PDF/A-3a, Factur-X",vera("3a",real3a),"true")
@@ -1936,19 +1966,19 @@ func main() {
                 a1:=nomeapi.New(nomeapi.NewConfig().Setting("conformance",c.claim)).Render(`<!doctype html><html lang=en><head><title>T</title></head><body><h1>Table</h1><table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table></body></html>`,medium)
                 check("B4: veraPDF "+c.claim+", a table",vera(c.flavour,tmpPDF(a1)),"true")
             }
-        } else { fmt.Println("  SKIP B4 veraPDF rows: verapdf not on PATH") }
-        if _,e:=exec.LookPath("mustang");e==nil{
+        }
+        if need("mustang","B4 Mustang row"){
             out,_:=exec.Command("mustang","--action","validate","--source",real3b).CombinedOutput()
             sums:=regexp.MustCompile(`<summary status="(\w+)"/>`).FindAllSubmatch(out,-1)
             last:="none";if len(sums)>0{last=string(sums[len(sums)-1][1])}
             check("B4: Mustang validates the Factur-X invoice (PDF, XML, EN 16931)",fmt.Sprint(last," ",strings.Contains(string(out),"Parsed PDF:valid XML:valid")),"valid true")
-        } else { fmt.Println("  SKIP B4 Mustang row: mustang not on PATH") }
+        }
         // Object streams.
         packed:=nomeapi.New(nomeapi.NewConfig().Setting("object-streams","on")).Render(src,medium)
         pp:=tmpPDF(packed)
         _,err=qpdf("--check",pp);check("B4: qpdf --check, object streams",fmt.Sprint(err),"<nil>")
         check("B4: dictionaries in an object stream, a cross-reference stream, smaller",fmt.Sprint(bytes.Contains(packed,[]byte("/Type /ObjStm")),bytes.Contains(packed,[]byte("/Type /XRef")),len(packed)<len(base)),"true true true")
-        if _,e:=exec.LookPath("pdftotext");e==nil{
+        if need("pdftotext","B4: a packed file reads the same"){
             a,_:=exec.Command("pdftotext",tmpPDF(base),"-").Output();b,_:=exec.Command("pdftotext",pp,"-").Output()
             check("B4: a packed file reads the same",fmt.Sprint(len(a)>0&&bytes.Equal(a,b)),"true")
         }
@@ -1992,12 +2022,12 @@ func main() {
         wrap:=`<!doctype html><html lang=en><head><title>Wrap</title></head><body><p style="width:60px"><a href="https://example.org/w">one two three four</a></p></body></html>`
         wrapped:=names(nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","yes")).Render(wrap,medium))
         check("D1302: each fragment of a wrapped link says the whole name",fmt.Sprint(len(wrapped)>1,strings.Count(strings.Join(wrapped,"|"),"one two three four")==len(wrapped)),"true true")
-        if _,e:=exec.LookPath("verapdf");e==nil{
+        if need("verapdf","D1302 veraPDF row"){
             f,err:=os.CreateTemp("","nome-engine-d1302-*.pdf");if err!=nil{panic(err)};f.Write(tagged);f.Close();defer os.Remove(f.Name())
             out,_:=exec.Command("verapdf","--flavour","ua1",f.Name()).CombinedOutput()
             m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);verdict:="no report";if m!=nil{verdict=string(m[1])}
             check("D1302: veraPDF PDF/UA-1, links",verdict,"true")
-        } else { fmt.Println("  SKIP D1302 veraPDF row: verapdf not on PATH") }
+        }
     }
 
 	// SPEC 5.3: a stock resolver is opt-in and feeds the ordinary sheet cache.
@@ -4370,7 +4400,7 @@ func main() {
         return strings.Join(out," ")
     }
     b6Pixels:=func(pdf []byte, pts ...[2]int) string {
-        if _,e:=exec.LookPath("pdftoppm");e!=nil {return "no pdftoppm"}
+        if !need("pdftoppm"){return ""}
         f,err:=os.CreateTemp("","nome-engine-b6-*.pdf");if err!=nil {panic(err)}
         f.Write(pdf);f.Close();defer os.Remove(f.Name())
         if err:=exec.Command("pdftoppm","-r","96","-singlefile","-f","1","-l","1",f.Name(),f.Name()).Run();err!=nil {return "raster failed"}
@@ -4433,7 +4463,7 @@ func main() {
         named:=string(inflated(b6Render("",`<figure aria-label="Chart"><img src=a.gif alt="Half red"><figcaption>A red half</figcaption></figure>`,ua())))
         check("figure: one with its own aria-label is a Figure",fmt.Sprint(strings.Count(named,"/S /Figure"),strings.Count(named,"/S /Div")),"2 0")
         check("figure: an img without alt inside is still refused",fmt.Sprint(strings.Contains(refusedFig(func(){b6Render("",`<figure><img src=a.gif><figcaption>A red half</figcaption></figure>`,ua())}),"Figure requires alternative text")),"true")
-        if _,e:=exec.LookPath("verapdf");e==nil && why=="no refusal" {
+        if why=="no refusal" && need("verapdf","figure: veraPDF PDF/UA-1, img + figcaption") {
             f,err:=os.CreateTemp("","nome-engine-b6-fig-*.pdf");if err!=nil{panic(err)};f.Write(fig);f.Close();defer os.Remove(f.Name())
             out,_:=exec.Command("verapdf","--flavour","ua1",f.Name()).CombinedOutput()
             m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);verdict:="no report";if m!=nil{verdict=string(m[1])}
@@ -4451,7 +4481,7 @@ func main() {
     // the root has no background (S2.11.2): at 0 0 it sits in the body's
     // 20px margin, outside the body box.
     b6Pages:=func(pdf []byte, page int, pts ...[2]int) string {
-        if _,e:=exec.LookPath("pdftoppm");e!=nil {return "no pdftoppm"}
+        if !need("pdftoppm"){return ""}
         f,err:=os.CreateTemp("","nome-engine-b6p-*.pdf");if err!=nil {panic(err)}
         f.Write(pdf);f.Close();defer os.Remove(f.Name())
         pg:=fmt.Sprint(page)
@@ -6034,7 +6064,7 @@ func main() {
 				}
 				check("profile writer: "+claim.profile+" CIDSet marks .notdef and the glyphs drawn", fmt.Sprint(first&0x80 != 0, bits >= 5), "true true")
 			}
-			if _, e := exec.LookPath("qpdf"); e == nil {
+			if need("qpdf", "profile writer: "+claim.profile+" qpdf --check") {
 				f, _ := os.CreateTemp("", "nome-engine-a1-*.pdf")
 				f.Write(a1)
 				f.Close()
