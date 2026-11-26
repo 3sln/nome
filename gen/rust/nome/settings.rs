@@ -33,8 +33,11 @@ pub fn sk_font_sources() -> i32 {
 pub fn sk_forms() -> i32 {
     return 8;
 }
-pub fn sk_kinds() -> i32 {
+pub fn sk_output_format() -> i32 {
     return 9;
+}
+pub fn sk_kinds() -> i32 {
+    return 10;
 }
 pub fn sk_most_up() -> i32 {
     // The most page boxes nome will put on one side of a sheet, which
@@ -100,6 +103,9 @@ pub fn sk_most(kind: i32) -> i32 {
     }
     if kind == sk_forms() {
         return af_interactive();
+    }
+    if kind == sk_output_format() {
+        return 1;
     }
     return -1;
 }

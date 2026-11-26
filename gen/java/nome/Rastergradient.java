@@ -127,7 +127,7 @@ public final class Rastergradient {
         }
         return 0;
     }
-    public static int rgSample(nome.Port.Cells tape, int record, int x, int y) {
+    public static int rgSample(nome.Port.Cells tape, int record, long x, long y) {
         int kind = nome.Port.cellsAt(tape, record);
         int spread = nome.Port.cellsAt(tape, record + 1);
         int x0 = nome.Port.cellsAt(tape, record + 2);
@@ -137,18 +137,18 @@ public final class Rastergradient {
         int t = 0;
         if (kind == 4) {
             int meta = base + (count * 3) + 2;
-            return rgMesh(tape, meta + 5, nome.Port.cellsAt(tape, meta + 4), x, y);
+            return rgMesh(tape, meta + 5, nome.Port.cellsAt(tape, meta + 4), (int) (x / ((long) 32)), (int) (y / ((long) 32)));
         }
         if (count <= 0) {
             return 0;
         }
         if (kind == 3) {
             int r = nome.Port.cellsAt(tape, record + 4);
-            t = rgRadial(x - x0, y - y0, nome.Port.cellsAt(tape, record + 5) - x0, nome.Port.cellsAt(tape, record + 6) - y0, r, nome.Port.cellsAt(tape, record + 7) - r);
+            t = rgRadial(((int) (x / ((long) 32))) - x0, ((int) (y / ((long) 32))) - y0, nome.Port.cellsAt(tape, record + 5) - x0, nome.Port.cellsAt(tape, record + 6) - y0, r, nome.Port.cellsAt(tape, record + 7) - r);
         } else {
             int dx = nome.Port.cellsAt(tape, record + 4) - x0;
             int dy = nome.Port.cellsAt(tape, record + 5) - y0;
-            t = rgFraction(rgDot(x - x0, y - y0, dx, dy), rgDot(dx, dy, dx, dy));
+            t = rgFraction(((x - (((long) x0) * ((long) 32))) * ((long) dx)) + ((y - (((long) y0) * ((long) 32))) * ((long) dy)), rgDot(dx, dy, dx, dy) * ((long) 32));
         }
         if (t == -1073741824) {
             t = 0;

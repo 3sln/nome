@@ -109,7 +109,35 @@ pub(crate) fn rdl_coordinate(matrix: &mut crate::port::Cells, inverse: &mut crat
     let dy: i64 = (((y as i64) * (1024 as i64)) + (512 as i64)) - (crate::port::cells_at(matrix, 5) as i64);
     return (((dx * (crate::port::cells_at(inverse, axis) as i64)) + (dy * (crate::port::cells_at(inverse, axis + 2) as i64))) / (65536 as i64)) as i32;
 }
-pub(crate) fn rdl_shape(edges: &mut crate::port::Cells, rule: i32, word: i32, blend: i32, alpha: i32, tape: &mut crate::port::Cells, gradient: i32, matrix: &mut crate::port::Cells, inverse: &mut crate::port::Cells, mut clips: &mut crate::port::Cells, prior: i32, store: i32, mut pixels: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rdl_gradient_point(matrix: &mut crate::port::Cells, determinant: i64, x: i32, y: i32, axis: i32) -> i64 {
+    let dx: i64 = (((x as i64) * (1024 as i64)) + (512 as i64)) - (crate::port::cells_at(matrix, 4) as i64);
+    let dy: i64 = (((y as i64) * (1024 as i64)) + (512 as i64)) - (crate::port::cells_at(matrix, 5) as i64);
+    let mut n: i64 = 0;
+    let mut d: i64 = determinant;
+    if axis == 0 {
+        n = (dx * (crate::port::cells_at(matrix, 3) as i64)) - (dy * (crate::port::cells_at(matrix, 2) as i64));
+    } else {
+        n = (dy * (crate::port::cells_at(matrix, 0) as i64)) - (dx * (crate::port::cells_at(matrix, 1) as i64));
+    }
+    if d < (0 as i64) {
+        n = (0 as i64) - n;
+        d = (0 as i64) - d;
+    }
+    let whole: i64 = n / d;
+    if whole >= (2048 as i64) {
+        return 4294967296 as i64;
+    }
+    if whole <= (-2048 as i64) {
+        return -4294967296 as i64;
+    }
+    n -= whole * d;
+    while (n > (4398046511103 as i64)) || (n < (-4398046511103 as i64)) {
+        n = n / (2 as i64);
+        d = d / (2 as i64);
+    }
+    return (whole * (2097152 as i64)) + ((n * (2097152 as i64)) / d);
+}
+pub(crate) fn rdl_shape(edges: &mut crate::port::Cells, rule: i32, word: i32, blend: i32, alpha: i32, tape: &mut crate::port::Cells, gradient: i32, matrix: &mut crate::port::Cells, determinant: i64, mut clips: &mut crate::port::Cells, prior: i32, store: i32, mut pixels: &mut crate::port::Cells) -> i32 {
     let w: i32 = su_width(pixels);
     let h: i32 = su_height(pixels);
     let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -131,8 +159,8 @@ pub(crate) fn rdl_shape(edges: &mut crate::port::Cells, rule: i32, word: i32, bl
             } else if c > 0 {
                 let mut color: i32 = word;
                 if gradient >= 0 {
-                    let gx: i32 = rdl_coordinate(matrix, inverse, x, y, 0);
-                    let gy: i32 = rdl_coordinate(matrix, inverse, x, y, 1);
+                    let gx: i64 = rdl_gradient_point(matrix, determinant, x, y, 0);
+                    let gy: i64 = rdl_gradient_point(matrix, determinant, x, y, 1);
                     color = rg_sample(tape, gradient, gx, gy);
                 }
                 rdl_put(pixels, x, y, color, c, blend, alpha);
@@ -151,8 +179,8 @@ pub(crate) fn rdl_stroke(tape: &mut crate::port::Cells, from: i32, end: i32, sty
     while i < crate::port::cells_len(edges) {
         let x: i32 = crate::port::cells_at(edges, i);
         let y: i32 = crate::port::cells_at(edges, i + 1);
-        crate::port::cells_set(edges, i, fr_point(matrix, x, y, 0, 64, 0));
-        crate::port::cells_set(edges, i + 1, fr_point(matrix, x, y, 0, 64, 1));
+        crate::port::cells_set(edges, i, fr_device_point(matrix, x, y, 0, 64, 0, 1));
+        crate::port::cells_set(edges, i + 1, fr_device_point(matrix, x, y, 0, 64, 1, 1));
         i += 2;
     }
     return 0;
@@ -160,7 +188,7 @@ pub(crate) fn rdl_stroke(tape: &mut crate::port::Cells, from: i32, end: i32, sty
 pub(crate) fn rdl_vector(tape: &mut crate::port::Cells, at: i32, next: i32, op: i32, faces: &[&[u8]], matrix: &mut crate::port::Cells, blend: i32, alpha: i32, mut clips: &mut crate::port::Cells, clip: i32, store: i32, mut pixels: &mut crate::port::Cells) -> i32 {
     let edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let transform: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let inverse: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut determinant: i64 = 0;
     let mut rule: i32 = 0;
     let mut word: i32 = 0;
     let mut gradient: i32 = -1;
@@ -177,14 +205,15 @@ pub(crate) fn rdl_vector(tape: &mut crate::port::Cells, at: i32, next: i32, op: 
                 return -1;
             }
             rule = 0;
-        } else if fr_path(tape, from, end, matrix, 0, 0, 64, edges) < 0 {
+        } else if fr_device_path(tape, from, end, matrix, 0, 0, 64, 1, edges) < 0 {
             return -1;
         }
         crate::port::cells_append(local, tape, end + 8, 6);
         if vp_compose(matrix, local, transform) == 0 {
             return -1;
         }
-        if fr_inverse(transform, inverse) < 0 {
+        determinant = ((crate::port::cells_at(transform, 0) as i64) * (crate::port::cells_at(transform, 3) as i64)) - ((crate::port::cells_at(transform, 1) as i64) * (crate::port::cells_at(transform, 2) as i64));
+        if determinant == (0 as i64) {
             return 0;
         }
         gradient = end;
@@ -197,7 +226,7 @@ pub(crate) fn rdl_vector(tape: &mut crate::port::Cells, at: i32, next: i32, op: 
         }
         word = dl_arg(tape, at, 1);
     } else {
-        rule = fr_edges(tape, at, faces, matrix, 0, 0, 64, edges);
+        rule = fr_device_edges(tape, at, faces, matrix, 0, 0, 64, 1, edges);
         if rule < 0 {
             return -1;
         }
@@ -208,7 +237,7 @@ pub(crate) fn rdl_vector(tape: &mut crate::port::Cells, at: i32, next: i32, op: 
             word = dl_glyph_colour(tape, at);
         }
     }
-    return rdl_shape(edges, rule, word, blend, alpha, tape, gradient, transform, inverse, clips, clip, store, pixels);
+    return rdl_shape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, clip, store, pixels);
 }
 pub(crate) fn rdl_tile_position(x: i32, origin: i32, step: i32) -> i32 {
     if step <= 0 {
@@ -377,7 +406,7 @@ pub(crate) fn rdl_picture(source: &mut crate::port::Cells, at: i32, id: i32, op:
     }
     rdl_rect(path, dx, dy, dw, dh);
     let length: i32 = crate::port::cells_len(path);
-    fr_path(path, 0, length, matrix, 0, 0, 64, edges);
+    fr_device_path(path, 0, length, matrix, 0, 0, 64, 1, edges);
     rdl_bounds(edges, w, h, bounds);
     let left: i32 = crate::port::cells_at(bounds, 0);
     let right: i32 = crate::port::cells_at(bounds, 2);

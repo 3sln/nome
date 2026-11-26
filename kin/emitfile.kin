@@ -3,7 +3,7 @@
 ;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
 (ns nome.emitfile
   (:require [nome.sheetplan :refer [ip-check]]
-            [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on]]
+            [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on sk-output-format]]
             [nome.formfield :refer [fd-build]]
             [nome.acroform :refer [af-widgets af-w af-w-set afw-page afw-x afw-y afw-w afw-h afw-el afw-row af-margin]]
             [nome.tagged :refer [st-enabled]]
@@ -43,16 +43,19 @@
             [nome.jpeg :refer [jg-width jg-height jg-components jg-inverted]]
             [nome.pngread :refer [pr-width pr-height pr-depth pr-alpha-depth pr-colour-channels pr-find pr-tag-plte pr-chunk-len]]
             [nome.imagecodec :refer [ic-image-row]]
-            [nome.svgimage :refer [si-project]]
+            [nome.svgimage :refer [si-project si-needed]]
             [nome.svgasset :refer [sa-decode sa-copy]]
             [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font pd-forms-document-body]]
             [nome.pdfwrite :refer [pw-begin]]
             [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-pages ep-pages-fields ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
-            [nome.pagectx :refer [pcx-geo-area-left]]
+            [nome.pagectx :refer [pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height]]
+            [nome.displaylist :refer [dl-put-transform dl-put-untransform]]
+            [nome.rasterdl :refer [rdl-render]]
+            [nome.png :refer [pn-encode]]
             [kin.lang :refer [declarefn defn return let set while if do comment panic + - * quot rem < > <= >= == != and or]]))
 
 (declarefn ef-file-fields)
@@ -581,6 +584,48 @@
         (si-project faces fontdata uni wc pd tape pictures bgbase prepared) (set page (+ page 1)))))
   (sl-prepare pictures prepared) (return 0))
 
+(defn ^I32 ef-raster-dimension [^I32 lu ^I32 dpi]
+  ;; A CSS inch spans 6144 layout units. Include every partially covered pixel.
+  (return (i32 (quot (+ (* (i64 lu) (i64 dpi)) (i64 6143)) (i64 6144)))))
+
+(defn ^I32 ef-raster-pages [^Cells steps ^Cells colours ^Cells borders ^Cells radii
+                         ^Cells paintimages ^Cells lattice ^Cells paintindex
+                         ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
+                         ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared
+                         ^I32 bgbase ^Blobs faces ^I32 dpi ^:mut ^Cells tags ^:mut ^Cells out
+                         ^:mut ^Cells limit-budget]
+  (cells-drop out 0)
+  (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells keys (new-cells)
+        ^I32 page-pictures (ep-page-bg-keys geo keys)
+        ^:mut ^I32 page 0 ^:mut ^I32 svg 0]
+    (sl-apply svgprepared paintimages tags)
+    (ef-image-rows pictures data rows)
+    (set svg (si-needed rows))
+    (let [^I32 pidbase (- (quot (cells-len rows) (pd-image-stride)) bgbase page-pictures)]
+      (while (< page pages)
+        (let [^Cells tape (new-cells) ^Cells shifted (new-cells) ^Cells matrix (new-cells)
+              ^Cells pixels (new-cells) ^Cells encoded (new-cells)
+              ^I32 left (ep-page-geo geo prog page (pcx-geo-area-left))
+              ^I32 top (ep-page-geo geo prog page (pcx-geo-area-top))
+              ^I32 w (ef-raster-dimension (ep-page-geo geo prog page (pcx-geo-box-width)) dpi)
+              ^I32 h (ef-raster-dimension (ep-page-geo geo prog page (pcx-geo-box-height)) dpi)]
+          (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages
+                               lattice page mode (new-cells) (new-cells) tape paintindex geo tags)
+          (set svg (ep-lower-page tape radii paintimages geo prog page pidbase bgbase faces
+                                  svgprepared svg rows data limit-budget))
+          (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
+          (cells-push matrix 65536) (cells-push matrix (* left 16)) (cells-push matrix (* top 16))
+          (dl-put-transform shifted matrix) (ep-copy tape shifted) (dl-put-untransform shifted)
+          (if (< (rdl-render shifted faces data rows bgbase dpi w h 0 0 pixels limit-budget) 0)
+            (panic "kin rasterisation failed for this page"))
+          (if (!= (pn-encode pixels dpi encoded (new-cells) (new-cells) (new-cells)
+                             (new-cells) (new-cells) (new-cells) (new-cells)
+                             (new-cells) (new-cells) (new-cells) (new-cells)) 0)
+            (panic "PNG encoding failed for this page"))
+          (ep-copy encoded out)
+          (set page (+ page 1))))))
+  (return (cells-len out)))
+
 (declarefn ef-emit-job)
 
 (defn ^:pub ^I32 ef-emit-budget [^Cells steps ^Cells colours ^Cells borders ^Cells radii
@@ -605,6 +650,10 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state]
   (comment "`ef-emit-budget` with the job's non-numeric inputs (`nome.pdfjob`):")
   (comment "attachments, encryption, object streams, Factur-X (B4, D1300).")
+  (if (== (sk-of (sk-output-format)) 1)
+    (return (ef-raster-pages steps colours borders radii paintimages lattice paintindex
+                             placed windows frags texts runs mode geo prog pages pictures svgprepared
+                             bgbase faces 96 tags out limit-budget)))
   (ip-check (sk-of (sk-mode)) (sk-of (sk-up)) (st-enabled))
   (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
         ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)

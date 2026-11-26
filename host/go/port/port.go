@@ -507,6 +507,8 @@ func settingSpec(kind int32) (string, int32) {
 		return "FONT_SOURCES", 0
 	case 8:
 		return "FORMS", 0
+	case 9:
+		return "OUTPUT_FORMAT", 0
 	}
 	return "UNKNOWN", 0
 }

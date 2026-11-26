@@ -34,6 +34,7 @@ import (
 	"image/color"
 	"image/gif"
 	"image/jpeg"
+	"image/png"
 
 	"nome/adjoin"
 	"nome/blocklayout"
@@ -106,6 +107,46 @@ func main() {
 		code := rasterdl.RdlRender(tape, nil, port.NewCells(), port.NewCells(), 0, 96, 4, 4, 0, 0, pixels, port.NewCells())
 		check("raster tape: clip at group boundary", fmt.Sprint(code, " ", surface.SuGet(pixels, 2, 1, 0), " ",
 			surface.SuGet(pixels, 2, 1, 2), " ", surface.SuGet(pixels, 2, 1, 3)), "0 0 64 64")
+	}
+
+	if filter == "" || strings.Contains("kin raster pages: page geometry and paint", filter) {
+		func() {
+			const key = "NOME_SETTING_OUTPUT_FORMAT"
+			value, present := os.LookupEnv(key)
+			if err := os.Setenv(key, "1"); err != nil {
+				panic(err)
+			}
+			defer func() {
+				if present {
+					os.Setenv(key, value)
+				} else {
+					os.Unsetenv(key)
+				}
+			}()
+			e := nomeapi.New(nomeapi.NewConfig())
+			raw := e.Render(`<!doctype html><style>
+				@page { size: 8px 5px; margin: 1px }
+				html, body { margin: 0 }
+				div { width: 2px; height: 2px; background: red }
+				div + div { break-before: page; background: blue }
+				</style><div></div><div></div>`,
+				nomeapi.Medium{Inline: 8*64, FirstRoom: 5*64, NextRoom: 5*64})
+			reader := bytes.NewReader(raw)
+			var got []string
+			for reader.Len() > 0 {
+				img, err := png.Decode(reader)
+				if err != nil {
+					got = append(got, err.Error())
+					break
+				}
+				r, g, b, a := img.At(1, 1).RGBA()
+				_, _, _, left := img.At(0, 1).RGBA()
+				_, _, _, top := img.At(1, 0).RGBA()
+				got = append(got, fmt.Sprintf("%s %d %d %d %d %d %d", img.Bounds().Size(), r>>8, g>>8, b>>8, a>>8, left>>8, top>>8))
+			}
+			check("kin raster pages: page geometry and paint", strings.Join(got, " / "),
+				"(8,5) 255 0 0 255 0 0 / (8,5) 0 0 255 255 0 0")
+		}()
 	}
 
     // D1209: white space that collapses away generates no anonymous block

@@ -127,7 +127,7 @@ pub(crate) fn rg_mesh(tape: &mut crate::port::Cells, at: i32, count: i32, x: i32
     }
     return 0;
 }
-pub fn rg_sample(tape: &mut crate::port::Cells, record: i32, x: i32, y: i32) -> i32 {
+pub fn rg_sample(tape: &mut crate::port::Cells, record: i32, x: i64, y: i64) -> i32 {
     let kind: i32 = crate::port::cells_at(tape, record);
     let spread: i32 = crate::port::cells_at(tape, record + 1);
     let x0: i32 = crate::port::cells_at(tape, record + 2);
@@ -137,18 +137,18 @@ pub fn rg_sample(tape: &mut crate::port::Cells, record: i32, x: i32, y: i32) -> 
     let mut t: i32 = 0;
     if kind == 4 {
         let meta: i32 = base + (count * 3) + 2;
-        return rg_mesh(tape, meta + 5, crate::port::cells_at(tape, meta + 4), x, y);
+        return rg_mesh(tape, meta + 5, crate::port::cells_at(tape, meta + 4), (x / (32 as i64)) as i32, (y / (32 as i64)) as i32);
     }
     if count <= 0 {
         return 0;
     }
     if kind == 3 {
         let r: i32 = crate::port::cells_at(tape, record + 4);
-        t = rg_radial(x - x0, y - y0, crate::port::cells_at(tape, record + 5) - x0, crate::port::cells_at(tape, record + 6) - y0, r, crate::port::cells_at(tape, record + 7) - r);
+        t = rg_radial(((x / (32 as i64)) as i32) - x0, ((y / (32 as i64)) as i32) - y0, crate::port::cells_at(tape, record + 5) - x0, crate::port::cells_at(tape, record + 6) - y0, r, crate::port::cells_at(tape, record + 7) - r);
     } else {
         let dx: i32 = crate::port::cells_at(tape, record + 4) - x0;
         let dy: i32 = crate::port::cells_at(tape, record + 5) - y0;
-        t = rg_fraction(rg_dot(x - x0, y - y0, dx, dy), rg_dot(dx, dy, dx, dy));
+        t = rg_fraction(((x - ((x0 as i64) * (32 as i64))) * (dx as i64)) + ((y - ((y0 as i64) * (32 as i64))) * (dy as i64)), rg_dot(dx, dy, dx, dy) * (32 as i64));
     }
     if t == -1073741824 {
         t = 0;

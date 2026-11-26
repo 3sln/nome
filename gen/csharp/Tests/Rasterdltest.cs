@@ -110,4 +110,8 @@ public static class Rasterdltest {
         nome.Port.AssertEq(Surface.SuGet(pixels, 3, 0, 0), 255, "a later repeat selects red");
         nome.Port.AssertEq(Surface.SuGet(pixels, 3, 1, 3), 0, "painting area limits repetition");
     }
+    [Xunit.Fact]
+    public static void TestRasterOutputModeSettingIsAdmitted() {
+        nome.Port.AssertEq(Settings.SkHolds(9, 1), 1, "the raster output mode can be selected");
+    }
 }

@@ -143,7 +143,7 @@ func rgMesh(tape *port.Cells, at int32, count int32, x int32, y int32) int32 {
 	return 0
 }
 
-func RgSample(tape *port.Cells, record int32, x int32, y int32) int32 {
+func RgSample(tape *port.Cells, record int32, x int64, y int64) int32 {
 	tapeV := tape.V
 	var kind int32 = tapeV[record]
 	var spread int32 = tapeV[record+1]
@@ -154,18 +154,18 @@ func RgSample(tape *port.Cells, record int32, x int32, y int32) int32 {
 	var t int32 = 0
 	if kind == 4 {
 		var meta int32 = base + (count * 3) + 2
-		return rgMesh(tape, meta+5, tapeV[meta+4], x, y)
+		return rgMesh(tape, meta+5, tapeV[meta+4], int32(x/int64(32)), int32(y/int64(32)))
 	}
 	if count <= 0 {
 		return 0
 	}
 	if kind == 3 {
 		var r int32 = tapeV[record+4]
-		t = rgRadial(x-x0, y-y0, tapeV[record+5]-x0, tapeV[record+6]-y0, r, tapeV[record+7]-r)
+		t = rgRadial(int32(x/int64(32))-x0, int32(y/int64(32))-y0, tapeV[record+5]-x0, tapeV[record+6]-y0, r, tapeV[record+7]-r)
 	} else {
 		var dx int32 = tapeV[record+4] - x0
 		var dy int32 = tapeV[record+5] - y0
-		t = rgFraction(rgDot(x-x0, y-y0, dx, dy), rgDot(dx, dy, dx, dy))
+		t = rgFraction(((x-(int64(x0)*int64(32)))*int64(dx))+((y-(int64(y0)*int64(32)))*int64(dy)), rgDot(dx, dy, dx, dy)*int64(32))
 	}
 	if t == -1073741824 {
 		t = 0

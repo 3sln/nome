@@ -47,8 +47,12 @@ func SkForms() int32 {
 	return 8
 }
 
-func SkKinds() int32 {
+func SkOutputFormat() int32 {
 	return 9
+}
+
+func SkKinds() int32 {
+	return 10
 }
 
 func SkMostUp() int32 {
@@ -117,6 +121,9 @@ func SkMost(kind int32) int32 {
 	}
 	if kind == SkForms() {
 		return acroform.AfInteractive()
+	}
+	if kind == SkOutputFormat() {
+		return 1
 	}
 	return -1
 }

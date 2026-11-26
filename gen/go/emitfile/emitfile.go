@@ -10,6 +10,7 @@ import (
 	"nome/contentlist"
 	"nome/counterdata"
 	"nome/csstokens"
+	"nome/displaylist"
 	"nome/docurl"
 	"nome/dom"
 	"nome/emitloop"
@@ -28,8 +29,10 @@ import (
 	"nome/paintfill"
 	"nome/pdfdl"
 	"nome/pdfwrite"
+	"nome/png"
 	"nome/port"
 	"nome/props"
+	"nome/rasterdl"
 	"nome/round"
 	"nome/settings"
 	"nome/shape"
@@ -784,6 +787,55 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 	return 0
 }
 
+func efRasterDimension(lu int32, dpi int32) int32 {
+	return int32(((int64(lu) * int64(dpi)) + int64(6143)) / int64(6144))
+}
+
+func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, tags *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	var data *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var keys *port.Cells = port.NewCells()
+	var pagePictures int32 = emitloop.EpPageBgKeys(geo, keys)
+	var page int32 = 0
+	var svg int32 = 0
+	svgalternative.SlApply(svgprepared, paintimages, tags)
+	EfImageRows(pictures, data, rows)
+	svg = svgimage.SiNeeded(rows)
+	var pidbase int32 = (port.CellsLen(rows) / pdfdl.PdImageStride()) - bgbase - pagePictures
+	for page < pages {
+		var tape *port.Cells = port.NewCells()
+		var shifted *port.Cells = port.NewCells()
+		var matrix *port.Cells = port.NewCells()
+		var pixels *port.Cells = port.NewCells()
+		var encoded *port.Cells = port.NewCells()
+		var left int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaLeft())
+		var top int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaTop())
+		var w int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxWidth()), dpi)
+		var h int32 = efRasterDimension(emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight()), dpi)
+		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
+		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget)
+		port.CellsPush(matrix, 65536)
+		port.CellsPush(matrix, 0)
+		port.CellsPush(matrix, 0)
+		port.CellsPush(matrix, 65536)
+		port.CellsPush(matrix, left*16)
+		port.CellsPush(matrix, top*16)
+		displaylist.DlPutTransform(shifted, matrix)
+		emitloop.EpCopy(tape, shifted)
+		displaylist.DlPutUntransform(shifted)
+		if rasterdl.RdlRender(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, limitBudget) < 0 {
+			panic("kin rasterisation failed for this page")
+		}
+		if png.PnEncode(pixels, dpi, encoded, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) != 0 {
+			panic("PNG encoding failed for this page")
+		}
+		emitloop.EpCopy(encoded, out)
+		page += 1
+	}
+	return port.CellsLen(out)
+}
+
 func EfEmitBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells) int32 {
 	return EfEmitJob(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
@@ -791,6 +843,9 @@ func EfEmitBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells) int32 {
 	// `ef-emit-budget` with the job's non-numeric inputs (`nome.pdfjob`):
 	// attachments, encryption, object streams, Factur-X (B4, D1300).
+	if settings.SkOf(settings.SkOutputFormat()) == 1 {
+		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, 96, tags, out, limitBudget)
+	}
 	sheetplan.IpCheck(settings.SkOf(settings.SkMode()), settings.SkOf(settings.SkUp()), tagged.StEnabled())
 	var imgbytes *port.Cells = port.NewCells()
 	var images *port.Cells = port.NewCells()

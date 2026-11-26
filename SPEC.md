@@ -1969,8 +1969,10 @@ implicit inside the PDF writer because it is what makes a second backend cheap:
 The kin raster backend walks a prepared tape into a transparent, premultiplied
 8-bit sRGB surface. Device coordinates use a Q16 scale of the output DPI
 divided by 96. Polygon and curve coverage use the scan converter's 1/256-pixel
-coordinates and four vertical samples. Glyph paint reads the positioned
-TrueType or CFF outlines. A resampled image takes its color from decoded
+coordinates and four vertical samples. Vector points round to the subpixel
+grid after the transform. Axial shadings retain fractional gradient-space
+coordinates when projecting the pixel center onto the axis. Glyph paint reads
+the positioned TrueType or CFF outlines. A resampled image takes its color from decoded
 samples and alpha at the device pixel center. The path and clip coverage
 scale that alpha. Gradient paint samples the resolved shading at the same
 center. Opacity groups composite their children into an isolated surface,
@@ -3553,10 +3555,13 @@ Five gates, each answering a different question.
 2. **Web Platform Tests** — `bb wpt` runs the pinned, licensed static CSS
    `rel=match` subset in `test/wpt/MANIFEST.edn`. `bb reftest` runs nome's
    per-feature references in `test/reftests/`. Both render test and reference
-   through nome, require four-host PDF byte identity, and compare every PDF page
-   with a version-pinned pdftoppm at 96 dpi. Counts/dimensions agree first;
-   RGB pixels are exact unless a per-test, documented channel/pixel budget
-   applies. Expected pass→fail is RED; new passes are reported, never silently
+   through nome at 96 dpi. `--rasterizer kin` compares every page using
+   nome's own raster backend and requires PNG byte identity across the four
+   hosts. The Poppler route requires four-host PDF byte identity and uses a
+   version-pinned pdftoppm. `--rasterizer both` records where their match
+   verdicts agree. The comparison checks page count and dimensions first.
+   RGB pixels compare exactly unless a documented per-test channel and pixel
+   budget applies. Expected pass→fail is RED; new passes are reported, never silently
    written to the manifest. Skips and expected failures require reasons;
    infrastructure errors always fail. Static dependencies and upstream file
    hashes are audited offline. `--shard I/N` partitions the stable manifest.

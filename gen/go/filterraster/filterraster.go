@@ -41,7 +41,20 @@ func frEdge(edges *port.Cells, x0 int32, y0 int32, x1 int32, y1 int32) int32 {
 	return 0
 }
 
-func FrPath(source *port.Cells, from int32, end int32, matrix *port.Cells, x int32, y int32, pitch int32, edges *port.Cells) int32 {
+func FrDevicePoint(matrix *port.Cells, x int32, y int32, origin int32, pitch int32, axis int32, nearest int32) int32 {
+	matrixV := matrix.V
+	if nearest == 0 {
+		return FrPoint(matrix, x, y, origin, pitch, axis)
+	}
+	var value int64 = (int64(matrixV[axis]) * int64(x)) + (int64(matrixV[axis+2]) * int64(y)) + ((int64(matrixV[axis+4]) - (int64(origin) * int64(16))) * int64(65536))
+	var scale int64 = int64(pitch) * int64(4096)
+	if value < int64(0) {
+		return shadowraster.SrClipPoint(int64(0) - (((int64(0) - value) + (scale / int64(2))) / scale))
+	}
+	return shadowraster.SrClipPoint((value + (scale / int64(2))) / scale)
+}
+
+func FrDevicePath(source *port.Cells, from int32, end int32, matrix *port.Cells, x int32, y int32, pitch int32, nearest int32, edges *port.Cells) int32 {
 	sourceV := source.V
 	port.CellsDrop(edges, 0)
 	var p int32 = from
@@ -57,8 +70,8 @@ func FrPath(source *port.Cells, from int32, end int32, matrix *port.Cells, x int
 			return -1
 		}
 		if (op == 1) || (op == 2) {
-			var qx int32 = FrPoint(matrix, sourceV[p+2], sourceV[p+3], x, pitch, 0)
-			var qy int32 = FrPoint(matrix, sourceV[p+2], sourceV[p+3], y, pitch, 1)
+			var qx int32 = FrDevicePoint(matrix, sourceV[p+2], sourceV[p+3], x, pitch, 0, nearest)
+			var qy int32 = FrDevicePoint(matrix, sourceV[p+2], sourceV[p+3], y, pitch, 1, nearest)
 			if op == 1 {
 				if open == 1 {
 					frEdge(edges, px, py, sx, sy)
@@ -73,12 +86,12 @@ func FrPath(source *port.Cells, from int32, end int32, matrix *port.Cells, x int
 			py = qy
 		}
 		if op == 3 {
-			var ax int32 = FrPoint(matrix, sourceV[p+2], sourceV[p+3], x, pitch, 0)
-			var ay int32 = FrPoint(matrix, sourceV[p+2], sourceV[p+3], y, pitch, 1)
-			var bx int32 = FrPoint(matrix, sourceV[p+4], sourceV[p+5], x, pitch, 0)
-			var by int32 = FrPoint(matrix, sourceV[p+4], sourceV[p+5], y, pitch, 1)
-			var qx int32 = FrPoint(matrix, sourceV[p+6], sourceV[p+7], x, pitch, 0)
-			var qy int32 = FrPoint(matrix, sourceV[p+6], sourceV[p+7], y, pitch, 1)
+			var ax int32 = FrDevicePoint(matrix, sourceV[p+2], sourceV[p+3], x, pitch, 0, nearest)
+			var ay int32 = FrDevicePoint(matrix, sourceV[p+2], sourceV[p+3], y, pitch, 1, nearest)
+			var bx int32 = FrDevicePoint(matrix, sourceV[p+4], sourceV[p+5], x, pitch, 0, nearest)
+			var by int32 = FrDevicePoint(matrix, sourceV[p+4], sourceV[p+5], y, pitch, 1, nearest)
+			var qx int32 = FrDevicePoint(matrix, sourceV[p+6], sourceV[p+7], x, pitch, 0, nearest)
+			var qy int32 = FrDevicePoint(matrix, sourceV[p+6], sourceV[p+7], y, pitch, 1, nearest)
 			glyphpath.GyCubic(edges, px, py, ax, ay, bx, by, qx, qy)
 			px = qx
 			py = qy
@@ -97,7 +110,7 @@ func FrPath(source *port.Cells, from int32, end int32, matrix *port.Cells, x int
 	return 0
 }
 
-func FrEdges(source *port.Cells, at int32, faces [][]byte, matrix *port.Cells, x int32, y int32, pitch int32, edges *port.Cells) int32 {
+func FrDeviceEdges(source *port.Cells, at int32, faces [][]byte, matrix *port.Cells, x int32, y int32, pitch int32, nearest int32, edges *port.Cells) int32 {
 	var op int32 = displaylist.DlOp(source, at)
 	var next int32 = displaylist.DlNext(source, at)
 	if (op == 10) || (op == 12) {
@@ -105,7 +118,7 @@ func FrEdges(source *port.Cells, at int32, faces [][]byte, matrix *port.Cells, x
 		if op == 12 {
 			path = at + 3
 		}
-		if FrPath(source, path, next, matrix, x, y, pitch, edges) == -1 {
+		if FrDevicePath(source, path, next, matrix, x, y, pitch, nearest, edges) == -1 {
 			return -1
 		}
 		return displaylist.DlArg(source, at, 0)
@@ -115,11 +128,15 @@ func FrEdges(source *port.Cells, at int32, faces [][]byte, matrix *port.Cells, x
 	for e < port.CellsLen(edges) {
 		var ex int32 = port.CellsAt(edges, e)
 		var ey int32 = port.CellsAt(edges, e+1)
-		port.CellsSet(edges, e, FrPoint(matrix, ex, ey, x, pitch, 0))
-		port.CellsSet(edges, e+1, FrPoint(matrix, ex, ey, y, pitch, 1))
+		port.CellsSet(edges, e, FrDevicePoint(matrix, ex, ey, x, pitch, 0, nearest))
+		port.CellsSet(edges, e+1, FrDevicePoint(matrix, ex, ey, y, pitch, 1, nearest))
 		e += 2
 	}
 	return rule
+}
+
+func FrEdges(source *port.Cells, at int32, faces [][]byte, matrix *port.Cells, x int32, y int32, pitch int32, edges *port.Cells) int32 {
+	return FrDeviceEdges(source, at, faces, matrix, x, y, pitch, 0, edges)
 }
 
 func FrMatch(source *port.Cells, start int32, end int32, begin int32, finish int32) int32 {

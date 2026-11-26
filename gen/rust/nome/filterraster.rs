@@ -31,7 +31,18 @@ pub(crate) fn fr_edge(mut edges: &mut crate::port::Cells, x0: i32, y0: i32, x1: 
     crate::port::cells_push(edges, y1);
     return 0;
 }
-pub fn fr_path(source: &mut crate::port::Cells, from: i32, end: i32, matrix: &mut crate::port::Cells, x: i32, y: i32, pitch: i32, mut edges: &mut crate::port::Cells) -> i32 {
+pub fn fr_device_point(matrix: &mut crate::port::Cells, x: i32, y: i32, origin: i32, pitch: i32, axis: i32, nearest: i32) -> i32 {
+    if nearest == 0 {
+        return fr_point(matrix, x, y, origin, pitch, axis);
+    }
+    let value: i64 = ((crate::port::cells_at(matrix, axis) as i64) * (x as i64)) + ((crate::port::cells_at(matrix, axis + 2) as i64) * (y as i64)) + (((crate::port::cells_at(matrix, axis + 4) as i64) - ((origin as i64) * (16 as i64))) * (65536 as i64));
+    let scale: i64 = (pitch as i64) * (4096 as i64);
+    if value < (0 as i64) {
+        return sr_clip_point((0 as i64) - ((((0 as i64) - value) + (scale / (2 as i64))) / scale));
+    }
+    return sr_clip_point((value + (scale / (2 as i64))) / scale);
+}
+pub fn fr_device_path(source: &mut crate::port::Cells, from: i32, end: i32, matrix: &mut crate::port::Cells, x: i32, y: i32, pitch: i32, nearest: i32, mut edges: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(edges, 0);
     let mut p: i32 = from;
     let mut px: i32 = 0;
@@ -46,8 +57,8 @@ pub fn fr_path(source: &mut crate::port::Cells, from: i32, end: i32, matrix: &mu
             return -1;
         }
         if (op == 1) || (op == 2) {
-            let qx: i32 = fr_point(matrix, crate::port::cells_at(source, p + 2), crate::port::cells_at(source, p + 3), x, pitch, 0);
-            let qy: i32 = fr_point(matrix, crate::port::cells_at(source, p + 2), crate::port::cells_at(source, p + 3), y, pitch, 1);
+            let qx: i32 = fr_device_point(matrix, crate::port::cells_at(source, p + 2), crate::port::cells_at(source, p + 3), x, pitch, 0, nearest);
+            let qy: i32 = fr_device_point(matrix, crate::port::cells_at(source, p + 2), crate::port::cells_at(source, p + 3), y, pitch, 1, nearest);
             if op == 1 {
                 if open == 1 {
                     fr_edge(edges, px, py, sx, sy);
@@ -62,12 +73,12 @@ pub fn fr_path(source: &mut crate::port::Cells, from: i32, end: i32, matrix: &mu
             py = qy;
         }
         if op == 3 {
-            let ax: i32 = fr_point(matrix, crate::port::cells_at(source, p + 2), crate::port::cells_at(source, p + 3), x, pitch, 0);
-            let ay: i32 = fr_point(matrix, crate::port::cells_at(source, p + 2), crate::port::cells_at(source, p + 3), y, pitch, 1);
-            let bx: i32 = fr_point(matrix, crate::port::cells_at(source, p + 4), crate::port::cells_at(source, p + 5), x, pitch, 0);
-            let by: i32 = fr_point(matrix, crate::port::cells_at(source, p + 4), crate::port::cells_at(source, p + 5), y, pitch, 1);
-            let qx: i32 = fr_point(matrix, crate::port::cells_at(source, p + 6), crate::port::cells_at(source, p + 7), x, pitch, 0);
-            let qy: i32 = fr_point(matrix, crate::port::cells_at(source, p + 6), crate::port::cells_at(source, p + 7), y, pitch, 1);
+            let ax: i32 = fr_device_point(matrix, crate::port::cells_at(source, p + 2), crate::port::cells_at(source, p + 3), x, pitch, 0, nearest);
+            let ay: i32 = fr_device_point(matrix, crate::port::cells_at(source, p + 2), crate::port::cells_at(source, p + 3), y, pitch, 1, nearest);
+            let bx: i32 = fr_device_point(matrix, crate::port::cells_at(source, p + 4), crate::port::cells_at(source, p + 5), x, pitch, 0, nearest);
+            let by: i32 = fr_device_point(matrix, crate::port::cells_at(source, p + 4), crate::port::cells_at(source, p + 5), y, pitch, 1, nearest);
+            let qx: i32 = fr_device_point(matrix, crate::port::cells_at(source, p + 6), crate::port::cells_at(source, p + 7), x, pitch, 0, nearest);
+            let qy: i32 = fr_device_point(matrix, crate::port::cells_at(source, p + 6), crate::port::cells_at(source, p + 7), y, pitch, 1, nearest);
             gy_cubic(edges, px, py, ax, ay, bx, by, qx, qy);
             px = qx;
             py = qy;
@@ -85,7 +96,7 @@ pub fn fr_path(source: &mut crate::port::Cells, from: i32, end: i32, matrix: &mu
     }
     return 0;
 }
-pub fn fr_edges(source: &mut crate::port::Cells, at: i32, faces: &[&[u8]], matrix: &mut crate::port::Cells, x: i32, y: i32, pitch: i32, mut edges: &mut crate::port::Cells) -> i32 {
+pub fn fr_device_edges(source: &mut crate::port::Cells, at: i32, faces: &[&[u8]], matrix: &mut crate::port::Cells, x: i32, y: i32, pitch: i32, nearest: i32, mut edges: &mut crate::port::Cells) -> i32 {
     let op: i32 = dl_op(source, at);
     let next: i32 = dl_next(source, at);
     if (op == 10) || (op == 12) {
@@ -93,7 +104,7 @@ pub fn fr_edges(source: &mut crate::port::Cells, at: i32, faces: &[&[u8]], matri
         if op == 12 {
             path = at + 3;
         }
-        if fr_path(source, path, next, matrix, x, y, pitch, edges) == -1 {
+        if fr_device_path(source, path, next, matrix, x, y, pitch, nearest, edges) == -1 {
             return -1;
         }
         return dl_arg(source, at, 0);
@@ -103,11 +114,14 @@ pub fn fr_edges(source: &mut crate::port::Cells, at: i32, faces: &[&[u8]], matri
     while e < crate::port::cells_len(edges) {
         let ex: i32 = crate::port::cells_at(edges, e);
         let ey: i32 = crate::port::cells_at(edges, e + 1);
-        crate::port::cells_set(edges, e, fr_point(matrix, ex, ey, x, pitch, 0));
-        crate::port::cells_set(edges, e + 1, fr_point(matrix, ex, ey, y, pitch, 1));
+        crate::port::cells_set(edges, e, fr_device_point(matrix, ex, ey, x, pitch, 0, nearest));
+        crate::port::cells_set(edges, e + 1, fr_device_point(matrix, ex, ey, y, pitch, 1, nearest));
         e += 2;
     }
     return rule;
+}
+pub fn fr_edges(source: &mut crate::port::Cells, at: i32, faces: &[&[u8]], matrix: &mut crate::port::Cells, x: i32, y: i32, pitch: i32, mut edges: &mut crate::port::Cells) -> i32 {
+    return fr_device_edges(source, at, faces, matrix, x, y, pitch, 0, edges);
 }
 pub fn fr_match(source: &mut crate::port::Cells, start: i32, end: i32, begin: i32, finish: i32) -> i32 {
     let mut p: i32 = start;

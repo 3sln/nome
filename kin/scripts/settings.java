@@ -21,6 +21,7 @@ public class Main {
         switch (s) {
             case "font-sources": return nome.Settings.skFontSources();
             case "forms": return nome.Settings.skForms();
+            case "output-format": return nome.Settings.skOutputFormat();
         case "extensions": return nome.Settings.skExtensions();
             case "profile-part": return nome.Settings.skProfilePart();
             case "profile-level": return nome.Settings.skProfileLevel();

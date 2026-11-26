@@ -344,6 +344,7 @@ public static class Port {
             case 6: return "DUPLEX";
             case 7: return "FONT_SOURCES";
             case 8: return "FORMS";
+            case 9: return "OUTPUT_FORMAT";
             default: return "UNKNOWN";
         }
     }

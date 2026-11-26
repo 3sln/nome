@@ -24,7 +24,18 @@ public static class Filterraster {
         nome.Port.CellsPush(edges, y1);
         return 0;
     }
-    public static int FrPath(nome.Port.Cells source, int from, int end, nome.Port.Cells matrix, int x, int y, int pitch, nome.Port.Cells edges) {
+    public static int FrDevicePoint(nome.Port.Cells matrix, int x, int y, int origin, int pitch, int axis, int nearest) {
+        if (nearest == 0) {
+            return FrPoint(matrix, x, y, origin, pitch, axis);
+        }
+        long value = (((long) nome.Port.CellsAt(matrix, axis)) * ((long) x)) + (((long) nome.Port.CellsAt(matrix, axis + 2)) * ((long) y)) + ((((long) nome.Port.CellsAt(matrix, axis + 4)) - (((long) origin) * ((long) 16))) * ((long) 65536));
+        long scale = ((long) pitch) * ((long) 4096);
+        if (value < ((long) 0)) {
+            return Shadowraster.SrClipPoint(((long) 0) - (((((long) 0) - value) + (scale / ((long) 2))) / scale));
+        }
+        return Shadowraster.SrClipPoint((value + (scale / ((long) 2))) / scale);
+    }
+    public static int FrDevicePath(nome.Port.Cells source, int from, int end, nome.Port.Cells matrix, int x, int y, int pitch, int nearest, nome.Port.Cells edges) {
         nome.Port.CellsDrop(edges, 0);
         int p = from;
         int px = 0;
@@ -39,8 +50,8 @@ public static class Filterraster {
                 return -1;
             }
             if ((op == 1) || (op == 2)) {
-                int qx = FrPoint(matrix, nome.Port.CellsAt(source, p + 2), nome.Port.CellsAt(source, p + 3), x, pitch, 0);
-                int qy = FrPoint(matrix, nome.Port.CellsAt(source, p + 2), nome.Port.CellsAt(source, p + 3), y, pitch, 1);
+                int qx = FrDevicePoint(matrix, nome.Port.CellsAt(source, p + 2), nome.Port.CellsAt(source, p + 3), x, pitch, 0, nearest);
+                int qy = FrDevicePoint(matrix, nome.Port.CellsAt(source, p + 2), nome.Port.CellsAt(source, p + 3), y, pitch, 1, nearest);
                 if (op == 1) {
                     if (open == 1) {
                         FrEdge(edges, px, py, sx, sy);
@@ -55,12 +66,12 @@ public static class Filterraster {
                 py = qy;
             }
             if (op == 3) {
-                int ax = FrPoint(matrix, nome.Port.CellsAt(source, p + 2), nome.Port.CellsAt(source, p + 3), x, pitch, 0);
-                int ay = FrPoint(matrix, nome.Port.CellsAt(source, p + 2), nome.Port.CellsAt(source, p + 3), y, pitch, 1);
-                int bx = FrPoint(matrix, nome.Port.CellsAt(source, p + 4), nome.Port.CellsAt(source, p + 5), x, pitch, 0);
-                int by = FrPoint(matrix, nome.Port.CellsAt(source, p + 4), nome.Port.CellsAt(source, p + 5), y, pitch, 1);
-                int qx = FrPoint(matrix, nome.Port.CellsAt(source, p + 6), nome.Port.CellsAt(source, p + 7), x, pitch, 0);
-                int qy = FrPoint(matrix, nome.Port.CellsAt(source, p + 6), nome.Port.CellsAt(source, p + 7), y, pitch, 1);
+                int ax = FrDevicePoint(matrix, nome.Port.CellsAt(source, p + 2), nome.Port.CellsAt(source, p + 3), x, pitch, 0, nearest);
+                int ay = FrDevicePoint(matrix, nome.Port.CellsAt(source, p + 2), nome.Port.CellsAt(source, p + 3), y, pitch, 1, nearest);
+                int bx = FrDevicePoint(matrix, nome.Port.CellsAt(source, p + 4), nome.Port.CellsAt(source, p + 5), x, pitch, 0, nearest);
+                int by = FrDevicePoint(matrix, nome.Port.CellsAt(source, p + 4), nome.Port.CellsAt(source, p + 5), y, pitch, 1, nearest);
+                int qx = FrDevicePoint(matrix, nome.Port.CellsAt(source, p + 6), nome.Port.CellsAt(source, p + 7), x, pitch, 0, nearest);
+                int qy = FrDevicePoint(matrix, nome.Port.CellsAt(source, p + 6), nome.Port.CellsAt(source, p + 7), y, pitch, 1, nearest);
                 Glyphpath.GyCubic(edges, px, py, ax, ay, bx, by, qx, qy);
                 px = qx;
                 py = qy;
@@ -78,7 +89,7 @@ public static class Filterraster {
         }
         return 0;
     }
-    public static int FrEdges(nome.Port.Cells source, int at, byte[][] faces, nome.Port.Cells matrix, int x, int y, int pitch, nome.Port.Cells edges) {
+    public static int FrDeviceEdges(nome.Port.Cells source, int at, byte[][] faces, nome.Port.Cells matrix, int x, int y, int pitch, int nearest, nome.Port.Cells edges) {
         int op = Displaylist.DlOp(source, at);
         int next = Displaylist.DlNext(source, at);
         if ((op == 10) || (op == 12)) {
@@ -86,7 +97,7 @@ public static class Filterraster {
             if (op == 12) {
                 path = at + 3;
             }
-            if (FrPath(source, path, next, matrix, x, y, pitch, edges) == -1) {
+            if (FrDevicePath(source, path, next, matrix, x, y, pitch, nearest, edges) == -1) {
                 return -1;
             }
             return Displaylist.DlArg(source, at, 0);
@@ -96,11 +107,14 @@ public static class Filterraster {
         while (e < nome.Port.CellsLen(edges)) {
             int ex = nome.Port.CellsAt(edges, e);
             int ey = nome.Port.CellsAt(edges, e + 1);
-            nome.Port.CellsSet(edges, e, FrPoint(matrix, ex, ey, x, pitch, 0));
-            nome.Port.CellsSet(edges, e + 1, FrPoint(matrix, ex, ey, y, pitch, 1));
+            nome.Port.CellsSet(edges, e, FrDevicePoint(matrix, ex, ey, x, pitch, 0, nearest));
+            nome.Port.CellsSet(edges, e + 1, FrDevicePoint(matrix, ex, ey, y, pitch, 1, nearest));
             e += 2;
         }
         return rule;
+    }
+    public static int FrEdges(nome.Port.Cells source, int at, byte[][] faces, nome.Port.Cells matrix, int x, int y, int pitch, nome.Port.Cells edges) {
+        return FrDeviceEdges(source, at, faces, matrix, x, y, pitch, 0, edges);
     }
     public static int FrMatch(nome.Port.Cells source, int start, int end, int begin, int finish) {
         int p = start;

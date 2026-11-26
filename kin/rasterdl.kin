@@ -6,7 +6,7 @@
             [nome.displaylist :refer [dl-walkable dl-op dl-arg dl-len dl-next dl-fill-colour dl-glyph-colour
                                       dl-floor-div dl-put-curve-clip dl-put-curve dl-put-group
                                       dl-put-ungroup dl-put-unclip]]
-            [nome.filterraster :refer [fr-point fr-path fr-edges fr-match fr-inverse fr-decode fr-pixel]]
+            [nome.filterraster :refer [fr-device-point fr-device-path fr-device-edges fr-match fr-inverse fr-decode fr-pixel]]
             [nome.filtermath :refer [fm-component fm-pack]]
             [nome.shadowvalue :refer [sv-alpha]]
             [nome.vectorpath :refer [vp-compose vp-div vp-move vp-line vp-close]]
@@ -80,8 +80,26 @@
     (return (i32 (quot (+ (* dx (i64 (cells-at inverse axis)))
                          (* dy (i64 (cells-at inverse (+ axis 2))))) (i64 65536))))))
 
+(defn ^I64 rdl-gradient-point [^Cells matrix ^I64 determinant ^I32 x ^I32 y ^I32 axis]
+  ;; Keep five fractional bits in gradient user units before projection onto
+  ;; the gradient axis. A 1-unit bounding box still has 32768 sample positions.
+  (let [^I64 dx (- (+ (* (i64 x) (i64 1024)) (i64 512)) (i64 (cells-at matrix 4)))
+        ^I64 dy (- (+ (* (i64 y) (i64 1024)) (i64 512)) (i64 (cells-at matrix 5)))
+        ^:mut ^I64 n 0 ^:mut ^I64 d determinant]
+    (if (== axis 0)
+      (set n (- (* dx (i64 (cells-at matrix 3))) (* dy (i64 (cells-at matrix 2)))))
+      (set n (- (* dy (i64 (cells-at matrix 0))) (* dx (i64 (cells-at matrix 1))))))
+    (if (< d (i64 0)) (do (set n (- (i64 0) n)) (set d (- (i64 0) d))))
+    (let [^I64 whole (quot n d)]
+      (if (>= whole (i64 2048)) (return (i64 4294967296)))
+      (if (<= whole (i64 -2048)) (return (i64 -4294967296)))
+      (set n (- n (* whole d)))
+      (while (or (> n (i64 4398046511103)) (< n (i64 -4398046511103)))
+        (do (set n (quot n (i64 2))) (set d (quot d (i64 2)))))
+      (return (+ (* whole (i64 2097152)) (quot (* n (i64 2097152)) d))))))
+
 (defn ^I32 rdl-shape [^Cells edges ^I32 rule ^I32 word ^I32 blend ^I32 alpha
-                      ^Cells tape ^I32 gradient ^Cells matrix ^Cells inverse
+                      ^Cells tape ^I32 gradient ^Cells matrix ^I64 determinant
                       ^:mut ^Cells clips ^I32 prior ^I32 store ^:mut ^Cells pixels]
   (let [^I32 w (su-width pixels) ^I32 h (su-height pixels) ^Cells bounds (new-cells)
         ^Cells coverage (new-cells) ^Cells hits (new-cells)]
@@ -99,8 +117,8 @@
                     (if (> c 0)
                       (let [^:mut ^I32 color word]
                         (if (>= gradient 0)
-                          (let [^I32 gx (rdl-coordinate matrix inverse x y 0)
-                                ^I32 gy (rdl-coordinate matrix inverse x y 1)]
+                          (let [^I64 gx (rdl-gradient-point matrix determinant x y 0)
+                                ^I64 gy (rdl-gradient-point matrix determinant x y 1)]
                             (set color (rg-sample tape gradient gx gy))))
                         (rdl-put pixels x y color c blend alpha))))
                   (set x (+ x 1)))))
@@ -113,14 +131,14 @@
   (let [^:mut ^I32 i 0]
     (while (< i (cells-len edges))
       (let [^I32 x (cells-at edges i) ^I32 y (cells-at edges (+ i 1))]
-        (cells-set edges i (fr-point matrix x y 0 64 0))
-        (cells-set edges (+ i 1) (fr-point matrix x y 0 64 1))
+        (cells-set edges i (fr-device-point matrix x y 0 64 0 1))
+        (cells-set edges (+ i 1) (fr-device-point matrix x y 0 64 1 1))
         (set i (+ i 2)))))
   (return 0))
 
 (defn ^I32 rdl-vector [^Cells tape ^I32 at ^I32 next ^I32 op ^Blobs faces ^Cells matrix
                        ^I32 blend ^I32 alpha ^:mut ^Cells clips ^I32 clip ^I32 store ^:mut ^Cells pixels]
-  (let [^Cells edges (new-cells) ^Cells transform (new-cells) ^Cells inverse (new-cells)
+  (let [^Cells edges (new-cells) ^Cells transform (new-cells) ^:mut ^I64 determinant 0
         ^:mut ^I32 rule 0 ^:mut ^I32 word 0 ^:mut ^I32 gradient -1]
     (if (== op 17)
       (let [^I32 from (+ at 4) ^I32 end (+ from (dl-arg tape at 1)) ^Cells local (new-cells)
@@ -131,21 +149,23 @@
             (cells-append style tape stroke (- next stroke))
             (if (< (rdl-stroke tape from end style matrix edges) 0) (return -1))
             (set rule 0))
-          (if (< (fr-path tape from end matrix 0 0 64 edges) 0) (return -1)))
+          (if (< (fr-device-path tape from end matrix 0 0 64 1 edges) 0) (return -1)))
         (cells-append local tape (+ end 8) 6)
         (if (== (vp-compose matrix local transform) 0) (return -1))
-        (if (< (fr-inverse transform inverse) 0) (return 0))
+        (set determinant (- (* (i64 (cells-at transform 0)) (i64 (cells-at transform 3)))
+                            (* (i64 (cells-at transform 1)) (i64 (cells-at transform 2)))))
+        (if (== determinant (i64 0)) (return 0))
         (set gradient end))
       (if (== op 11)
         (let [^Cells style (new-cells) ^I32 count (+ 6 (dl-arg tape at 7))]
           (cells-append style tape (+ at 4) count)
           (if (< (rdl-stroke tape (+ at 4 count) next style matrix edges) 0) (return -1))
           (set word (dl-arg tape at 1)))
-        (do (set rule (fr-edges tape at faces matrix 0 0 64 edges))
+        (do (set rule (fr-device-edges tape at faces matrix 0 0 64 1 edges))
             (if (< rule 0) (return -1))
             (if (or (== op 1) (== op 10)) (set word (dl-fill-colour tape at)))
             (if (or (== op 2) (== op 29)) (set word (dl-glyph-colour tape at))))))
-    (return (rdl-shape edges rule word blend alpha tape gradient transform inverse clips clip store pixels))))
+    (return (rdl-shape edges rule word blend alpha tape gradient transform determinant clips clip store pixels))))
 
 (defn ^I32 rdl-tile-position [^I32 x ^I32 origin ^I32 step]
   (if (<= step 0) (return (- x origin)))
@@ -246,7 +266,7 @@
             (set sample-w (- (+ (rdl-sample-index (- (+ (dl-arg source at 13) (dl-arg source at 15)) 1) (dl-arg source at 11) iw) 1) sample-left))
             (set sample-h (- (+ (rdl-sample-index (- (+ (dl-arg source at 14) (dl-arg source at 16)) 1) (dl-arg source at 12) ih) 1) sample-top))))
       (rdl-rect path dx dy dw dh)
-      (let [^I32 length (cells-len path)] (fr-path path 0 length matrix 0 0 64 edges))
+      (let [^I32 length (cells-len path)] (fr-device-path path 0 length matrix 0 0 64 1 edges))
       (rdl-bounds edges w h bounds)
       (let [^I32 left (cells-at bounds 0) ^I32 right (cells-at bounds 2)
             ^I32 bottom (cells-at bounds 3) ^:mut ^I32 y (cells-at bounds 1)]

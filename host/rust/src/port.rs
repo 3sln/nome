@@ -535,6 +535,7 @@ fn setting_spec(kind: i32) -> (&'static str, i32) {
         6 => ("DUPLEX", 0),
         7 => ("FONT_SOURCES", 0),
         8 => ("FORMS", 0),
+        9 => ("OUTPUT_FORMAT", 0),
         _ => ("UNKNOWN", 0),
     }
 }

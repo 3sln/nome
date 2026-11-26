@@ -100,21 +100,24 @@
         (set i (+ i 12)))))
   (return 0))
 
-(defn ^:pub ^I32 rg-sample [^Cells tape ^I32 record ^I32 x ^I32 y]
+(defn ^:pub ^I32 rg-sample [^Cells tape ^I32 record ^I64 x ^I64 y]
   (let [^I32 kind (cells-at tape record) ^I32 spread (cells-at tape (+ record 1))
         ^I32 x0 (cells-at tape (+ record 2)) ^I32 y0 (cells-at tape (+ record 3))
         ^I32 count (cells-at tape (+ record 14)) ^I32 base (+ record 15)
         ^:mut ^I32 t 0]
     (if (== kind 4)
       (let [^I32 meta (+ base (* count 3) 2)]
-        (return (rg-mesh tape (+ meta 5) (cells-at tape (+ meta 4)) x y))))
+        (return (rg-mesh tape (+ meta 5) (cells-at tape (+ meta 4))
+                         (i32 (quot x (i64 32))) (i32 (quot y (i64 32)))))))
     (if (<= count 0) (return 0))
     (if (== kind 3)
       (let [^I32 r (cells-at tape (+ record 4))]
-        (set t (rg-radial (- x x0) (- y y0) (- (cells-at tape (+ record 5)) x0)
+        (set t (rg-radial (- (i32 (quot x (i64 32))) x0) (- (i32 (quot y (i64 32))) y0) (- (cells-at tape (+ record 5)) x0)
                           (- (cells-at tape (+ record 6)) y0) r (- (cells-at tape (+ record 7)) r))))
       (let [^I32 dx (- (cells-at tape (+ record 4)) x0) ^I32 dy (- (cells-at tape (+ record 5)) y0)]
-        (set t (rg-fraction (rg-dot (- x x0) (- y y0) dx dy) (rg-dot dx dy dx dy)))))
+        (set t (rg-fraction (+ (* (- x (* (i64 x0) (i64 32))) (i64 dx))
+                               (* (- y (* (i64 y0) (i64 32))) (i64 dy)))
+                            (* (rg-dot dx dy dx dy) (i64 32))))))
     (if (== t -1073741824) (set t 0))
     (if (!= spread 0)
       (let [^I32 period (* spread 65536)]

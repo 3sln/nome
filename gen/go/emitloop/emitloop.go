@@ -930,6 +930,39 @@ func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	return EpPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, port.NewCells())
 }
 
+func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *port.Cells, prog int32, pg int32, pidbase int32, bgbase int32, faces [][]byte, svgprepared *port.Cells, hadSvg int32, imgrows *port.Cells, imgbytes *port.Cells, limitBudget *port.Cells) int32 {
+	radiiV := radii.V
+	var svg int32 = hadSvg
+	// CD29: the page background images, whose pictures are the last
+	// of the pictures -- counted BEFORE the first page, since a vector
+	// picture's variants (`si-variants-budget`) append rows (B6).
+	EpPageBgImages(geo, pg, tape, pidbase)
+	if shadowvalue.SvStart(radii) < int32(len(radiiV)) {
+		shadowraster.SrExpandBudget(tape, faces, imgbytes, imgrows, limitBudget)
+	}
+	if (clipeffect.HcStart(images) >= 0) || (maskeffect.HmStart(images) >= 0) {
+		var lowered int32 = svgimage.SiPageEffectsBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows, limitBudget)
+		if lowered < 0 {
+			panic("HTML mask lowering failed")
+		}
+		if lowered > 0 {
+			svg = 1
+		}
+	}
+	if svg == 1 {
+		svgimage.SiVariantsBudget(tape, imgbytes, imgrows, svgprepared, bgbase, limitBudget)
+	}
+	if imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
+		panic("image rendering scope failed")
+	}
+	if (svg == 1) || (filtervalue.FvPrograms(radii) == 1) {
+		if filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget) < 0 {
+			panic("CSS filter lowering requires an admitted source composite")
+		}
+	}
+	return svg
+}
+
 func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells) int32 {
 	// Every page's display list as a content stream: the area moved
 	// right by the left margin ahead of the page's operators (D959),
@@ -980,33 +1013,7 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 		var shift *port.Cells = port.NewCells()
 		var at int32 = 0
 		EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags)
-		// CD29: the page background images, whose pictures are the last
-		// of the pictures -- counted BEFORE the first page, since a vector
-		// picture's variants (`si-variants-budget`) append rows (B6).
-		EpPageBgImages(geo, pg, tape, pidbase)
-		if shadowvalue.SvStart(radii) < port.CellsLen(radii) {
-			shadowraster.SrExpandBudget(tape, faces, imgbytes, imgrows, limitBudget)
-		}
-		if (clipeffect.HcStart(images) >= 0) || (maskeffect.HmStart(images) >= 0) {
-			var lowered int32 = svgimage.SiPageEffectsBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows, limitBudget)
-			if lowered < 0 {
-				panic("HTML mask lowering failed")
-			}
-			if lowered > 0 {
-				svg = 1
-			}
-		}
-		if svg == 1 {
-			svgimage.SiVariantsBudget(tape, imgbytes, imgrows, svgprepared, bgbase, limitBudget)
-		}
-		if imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
-			panic("image rendering scope failed")
-		}
-		if (svg == 1) || (filtervalue.FvPrograms(radii) == 1) {
-			if filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget) < 0 {
-				panic("CSS filter lowering requires an admitted source composite")
-			}
-		}
+		svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget)
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)
 			if op == displaylist.DlMaskPush() {

@@ -102,7 +102,35 @@ public final class Rasterdl {
         long dy = ((((long) y) * ((long) 1024)) + ((long) 512)) - ((long) nome.Port.cellsAt(matrix, 5));
         return (int) (((dx * ((long) nome.Port.cellsAt(inverse, axis))) + (dy * ((long) nome.Port.cellsAt(inverse, axis + 2)))) / ((long) 65536));
     }
-    public static int rdlShape(nome.Port.Cells edges, int rule, int word, int blend, int alpha, nome.Port.Cells tape, int gradient, nome.Port.Cells matrix, nome.Port.Cells inverse, nome.Port.Cells clips, int prior, int store, nome.Port.Cells pixels) {
+    public static long rdlGradientPoint(nome.Port.Cells matrix, long determinant, int x, int y, int axis) {
+        long dx = ((((long) x) * ((long) 1024)) + ((long) 512)) - ((long) nome.Port.cellsAt(matrix, 4));
+        long dy = ((((long) y) * ((long) 1024)) + ((long) 512)) - ((long) nome.Port.cellsAt(matrix, 5));
+        long n = 0;
+        long d = determinant;
+        if (axis == 0) {
+            n = (dx * ((long) nome.Port.cellsAt(matrix, 3))) - (dy * ((long) nome.Port.cellsAt(matrix, 2)));
+        } else {
+            n = (dy * ((long) nome.Port.cellsAt(matrix, 0))) - (dx * ((long) nome.Port.cellsAt(matrix, 1)));
+        }
+        if (d < ((long) 0)) {
+            n = ((long) 0) - n;
+            d = ((long) 0) - d;
+        }
+        long whole = n / d;
+        if (whole >= ((long) 2048)) {
+            return (long) 4294967296L;
+        }
+        if (whole <= ((long) -2048)) {
+            return (long) -4294967296L;
+        }
+        n -= whole * d;
+        while ((n > ((long) 4398046511103L)) || (n < ((long) -4398046511103L))) {
+            n = n / ((long) 2);
+            d = d / ((long) 2);
+        }
+        return (whole * ((long) 2097152)) + ((n * ((long) 2097152)) / d);
+    }
+    public static int rdlShape(nome.Port.Cells edges, int rule, int word, int blend, int alpha, nome.Port.Cells tape, int gradient, nome.Port.Cells matrix, long determinant, nome.Port.Cells clips, int prior, int store, nome.Port.Cells pixels) {
         int w = Surface.suWidth(pixels);
         int h = Surface.suHeight(pixels);
         nome.Port.Cells bounds = nome.Port.newCells();
@@ -124,8 +152,8 @@ public final class Rasterdl {
                 } else if (c > 0) {
                     int color = word;
                     if (gradient >= 0) {
-                        int gx = rdlCoordinate(matrix, inverse, x, y, 0);
-                        int gy = rdlCoordinate(matrix, inverse, x, y, 1);
+                        long gx = rdlGradientPoint(matrix, determinant, x, y, 0);
+                        long gy = rdlGradientPoint(matrix, determinant, x, y, 1);
                         color = Rastergradient.rgSample(tape, gradient, gx, gy);
                     }
                     rdlPut(pixels, x, y, color, c, blend, alpha);
@@ -144,8 +172,8 @@ public final class Rasterdl {
         while (i < nome.Port.cellsLen(edges)) {
             int x = nome.Port.cellsAt(edges, i);
             int y = nome.Port.cellsAt(edges, i + 1);
-            nome.Port.cellsSet(edges, i, Filterraster.frPoint(matrix, x, y, 0, 64, 0));
-            nome.Port.cellsSet(edges, i + 1, Filterraster.frPoint(matrix, x, y, 0, 64, 1));
+            nome.Port.cellsSet(edges, i, Filterraster.frDevicePoint(matrix, x, y, 0, 64, 0, 1));
+            nome.Port.cellsSet(edges, i + 1, Filterraster.frDevicePoint(matrix, x, y, 0, 64, 1, 1));
             i += 2;
         }
         return 0;
@@ -153,7 +181,7 @@ public final class Rasterdl {
     public static int rdlVector(nome.Port.Cells tape, int at, int next, int op, byte[][] faces, nome.Port.Cells matrix, int blend, int alpha, nome.Port.Cells clips, int clip, int store, nome.Port.Cells pixels) {
         nome.Port.Cells edges = nome.Port.newCells();
         nome.Port.Cells transform = nome.Port.newCells();
-        nome.Port.Cells inverse = nome.Port.newCells();
+        long determinant = 0;
         int rule = 0;
         int word = 0;
         int gradient = -1;
@@ -170,14 +198,15 @@ public final class Rasterdl {
                     return -1;
                 }
                 rule = 0;
-            } else if (Filterraster.frPath(tape, from, end, matrix, 0, 0, 64, edges) < 0) {
+            } else if (Filterraster.frDevicePath(tape, from, end, matrix, 0, 0, 64, 1, edges) < 0) {
                 return -1;
             }
             nome.Port.cellsAppend(local, tape, end + 8, 6);
             if (Vectorpath.vpCompose(matrix, local, transform) == 0) {
                 return -1;
             }
-            if (Filterraster.frInverse(transform, inverse) < 0) {
+            determinant = (((long) nome.Port.cellsAt(transform, 0)) * ((long) nome.Port.cellsAt(transform, 3))) - (((long) nome.Port.cellsAt(transform, 1)) * ((long) nome.Port.cellsAt(transform, 2)));
+            if (determinant == ((long) 0)) {
                 return 0;
             }
             gradient = end;
@@ -190,7 +219,7 @@ public final class Rasterdl {
             }
             word = Displaylist.dlArg(tape, at, 1);
         } else {
-            rule = Filterraster.frEdges(tape, at, faces, matrix, 0, 0, 64, edges);
+            rule = Filterraster.frDeviceEdges(tape, at, faces, matrix, 0, 0, 64, 1, edges);
             if (rule < 0) {
                 return -1;
             }
@@ -201,7 +230,7 @@ public final class Rasterdl {
                 word = Displaylist.dlGlyphColour(tape, at);
             }
         }
-        return rdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, inverse, clips, clip, store, pixels);
+        return rdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, clip, store, pixels);
     }
     public static int rdlTilePosition(int x, int origin, int step) {
         if (step <= 0) {
@@ -370,7 +399,7 @@ public final class Rasterdl {
         }
         rdlRect(path, dx, dy, dw, dh);
         int length = nome.Port.cellsLen(path);
-        Filterraster.frPath(path, 0, length, matrix, 0, 0, 64, edges);
+        Filterraster.frDevicePath(path, 0, length, matrix, 0, 0, 64, 1, edges);
         rdlBounds(edges, w, h, bounds);
         int left = nome.Port.cellsAt(bounds, 0);
         int right = nome.Port.cellsAt(bounds, 2);

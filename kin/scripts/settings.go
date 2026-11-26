@@ -63,6 +63,8 @@ func kindOf(s string) int32 {
 	case "font-sources": return settings.SkFontSources()
 	case "forms":
 		return settings.SkForms()
+	case "output-format":
+		return settings.SkOutputFormat()
 	case "duplex":
 		return settings.SkDuplex()
 	}

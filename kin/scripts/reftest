@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""D1205: static rel=match PDFs, four-host byte identity, and a WPT ratchet."""
+"""Static rel=match pages, four-host byte identity, and a WPT ratchet."""
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit, unquote
-import argparse, hashlib, json, os, platform, re, runpy, shutil, signal, subprocess, tempfile
+import argparse, hashlib, json, os, platform, re, runpy, shutil, signal, subprocess, tempfile, struct, zlib
 
 REPO = Path(__file__).resolve().parents[2]
 HOSTS = ('go', 'rust', 'java', 'csharp')
@@ -48,6 +48,87 @@ def ppm(path):
     if len(pixels)!=width*height*3: raise ValueError('Truncated PPM')
     return width,height,pixels
 
+def png_pages(data):
+    """Read a stream of page PNGs written by nome's 8-bit RGBA encoder."""
+    signature = b'\x89PNG\r\n\x1a\n'
+    pages = []
+    offset = 0
+    while offset < len(data):
+        if data[offset:offset+8] != signature:
+            raise ValueError('Missing kin PNG signature')
+        offset += 8
+        compressed = bytearray()
+        width = height = 0
+        while True:
+            if offset + 12 > len(data):
+                raise ValueError('Truncated kin PNG chunk')
+            size, kind = struct.unpack_from('>I4s', data, offset)
+            end = offset + size + 12
+            if end > len(data):
+                raise ValueError('Truncated kin PNG payload')
+            body = data[offset+8:end-4]
+            crc, = struct.unpack_from('>I', data, end-4)
+            if zlib.crc32(data[offset+4:end-4]) != crc:
+                raise ValueError('Bad kin PNG checksum')
+            offset = end
+            if kind == b'IHDR':
+                if (len(body) != 13 or body[8:] != b'\x08\x06\x00\x00\x00'
+                        or width or height):
+                    raise ValueError('Expected a noninterlaced 8-bit RGBA PNG')
+                width, height = struct.unpack_from('>II', body)
+                if not width or not height or width*height > 16777216:
+                    raise ValueError('Invalid kin PNG dimensions')
+            elif kind == b'IDAT':
+                compressed.extend(body)
+            elif kind == b'IEND':
+                if size or not width or not height or not compressed:
+                    raise ValueError('Incomplete kin PNG')
+                break
+        stride = width * 4
+        size = (stride+1)*height
+        inflater = zlib.decompressobj()
+        scanlines = inflater.decompress(compressed, size+1)
+        if len(scanlines) != size or not inflater.eof or inflater.unused_data:
+            raise ValueError('Incorrect kin PNG sample size')
+        previous = bytearray(stride)
+        rgb = bytearray()
+        for start in range(0, len(scanlines), stride+1):
+            kind = scanlines[start]
+            row = bytearray(scanlines[start+1:start+1+stride])
+            if kind > 4:
+                raise ValueError('Unknown kin PNG row filter')
+            if kind:
+                for j in range(stride):
+                    a = row[j-4] if j >= 4 else 0
+                    b = previous[j]
+                    c = previous[j-4] if j >= 4 else 0
+                    if kind == 1:
+                        predictor = a
+                    elif kind == 2:
+                        predictor = b
+                    elif kind == 3:
+                        predictor = (a+b)//2
+                    else:
+                        p = a+b-c
+                        pa, pb, pc = abs(p-a), abs(p-b), abs(p-c)
+                        predictor = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                    row[j] = (row[j]+predictor) & 255
+            # Flatten onto the same white paper assumed by the PDF cross-check.
+            for j in range(0, stride, 4):
+                a = row[j+3]
+                if a == 255:
+                    rgb.extend(row[j:j+3])
+                elif a == 0:
+                    rgb.extend(b'\xff\xff\xff')
+                else:
+                    rgb.extend((c*a+127)//255 + 255-a for c in row[j:j+3])
+            previous = row
+        pages.append((width, height, bytes(rgb)))
+    if not pages:
+        raise ValueError('No pages in kin PNG stream')
+    return pages
+
+
 def compare(left, right, tolerance):
     if len(left)!=len(right): return False, {'page-count':[len(left),len(right)]}
     maxdiff=changed=0
@@ -80,6 +161,18 @@ def self_check():
         try: ppm(p)
         except ValueError: pass
         else: raise AssertionError('truncated PPM')
+    def chunk(kind, body):
+        return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind+body))
+    header = struct.pack('>IIBBBBB', 1, 1, 8, 6, 0, 0, 0)
+    def png(sample):
+        return (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',header)
+                +chunk(b'IDAT',zlib.compress(b'\x00'+sample))+chunk(b'IEND',b''))
+    blue=png(b'\x00\x00\xff\x80')
+    red=png(b'\xff\x00\x00\xff')
+    assert png_pages(blue+red)==[(1,1,b'\x7f\x7f\xff'),(1,1,b'\xff\x00\x00')], 'kin pages composite over white in order'
+    try: png_pages(blue[:-1])
+    except ValueError: pass
+    else: raise AssertionError('truncated kin PNG')
     print('reftest comparator controls PASS',flush=True)
 
 def validate(root, manifest, wpt):
@@ -135,6 +228,8 @@ def main():
     p.add_argument('--wpt',action='store_true');p.add_argument('--drivers',type=Path)
     p.add_argument('--output',type=Path);p.add_argument('--suite');p.add_argument('--shard',help='1-based I/N, stable manifest order')
     p.add_argument('--self-test',action='store_true');p.add_argument('--lint',action='store_true')
+    p.add_argument('--rasterizer',choices=('kin','poppler','both'),default='poppler',
+                   help='page renderer, or compare the match verdicts of both')
     a=p.parse_args();self_check()
     if a.self_test:return
     os.chdir(REPO)
@@ -142,9 +237,16 @@ def main():
     root=REPO/('test/wpt' if a.wpt else 'test/reftests');manifest=edn(root/'MANIFEST.edn')
     rows=validate(root,manifest,a.wpt)
     if a.lint:print('manifest/dependency/pin audit PASS');return
-    version=subprocess.run(['pdftoppm','-v'],capture_output=True,check=True).stderr.decode().splitlines()[0]
+    backends=('poppler','kin') if a.rasterizer=='both' else (a.rasterizer,)
     config=edn(REPO/'test/reftests/rasterizer.edn')
-    assert version=='pdftoppm version '+config['versions'][platform.system()],('Unpinned rasterizer',version)
+    if 'kin' in backends:
+        assert config['dpi']==96, 'Kin raster reftests use 96 dpi'
+    version='kin'
+    rasterizer_sha=None
+    if 'poppler' in backends:
+        version=subprocess.run(['pdftoppm','-v'],capture_output=True,check=True).stderr.decode().splitlines()[0]
+        assert version=='pdftoppm version '+config['versions'][platform.system()],('Unpinned rasterizer',version)
+        rasterizer_sha=hashlib.sha256(Path(shutil.which('pdftoppm')).read_bytes()).hexdigest()
     if a.suite:
         assert a.suite in {r['suite'] for r in rows}|set(manifest.get('suite-skips',{})), 'Unknown suite'
         rows=[r for r in rows if r['suite']==a.suite]
@@ -158,8 +260,9 @@ def main():
     results=[];cache={}
     with tempfile.TemporaryDirectory(prefix='nome-reftest-') as tmp:
         w=Path(tmp)
-        def render(name):
-            if name in cache:return cache[name]
+        def render(name, backend):
+            key=(name,backend)
+            if key in cache:return cache[key]
             assert shutil.disk_usage(REPO).free>=10*1024**3,'STOP disk floor'
             h=hashlib.sha256(name.encode()).hexdigest()[:16];source=w/(h+'.html')
             # The file's own bytes, a leading byte order mark included (D1297):
@@ -175,33 +278,52 @@ def main():
             if a.wpt:head+='<link rel="stylesheet" href="/fonts/ahem.css">'
             text=re.sub(r'(?i)(<head[^>]*>)',lambda m:m[0]+head,text,count=1) if re.search(r'<head(?:\s|>)',text,re.I) else re.sub(r'(?i)(<!doctype[^>]*>)',lambda m:m[0]+head,text,count=1)
             if head not in text: text=head+text
-            source.write_text(bom+text,encoding='utf-8');hashes={};pdf=w/(h+'.pdf')
+            source.write_text(bom+text,encoding='utf-8')
+            hashes={};pdf=w/(h+'.pdf')
+            env=dict(os.environ,NOME_SETTING_OUTPUT_FORMAT='1' if backend=='kin' else '0')
             for host in HOSTS:
                 binary=drivers/('render-java' if host=='java' else 'driver-'+host)
-                stream=run([binary,'--stage=render','--base=https://reftest.invalid/','--root='+str(root),source])
-                cells=stream.split();data=bytes(map(int,cells[1:]));assert int(cells[0])==len(data) and data.startswith(b'%PDF-') and b'%%EOF' in data[-40:],'Malformed PDF'
+                stream=run([binary,'--stage=render','--base=https://reftest.invalid/','--root='+str(root),source],env=env)
+                cells=stream.split();data=bytes(map(int,cells[1:]))
+                assert cells and int(cells[0])==len(data),'Malformed driver frame'
+                if backend=='poppler':
+                    assert data.startswith(b'%PDF-') and b'%%EOF' in data[-40:],'Malformed PDF'
                 hashes[host]=hashlib.sha256(data).hexdigest()
-                if host=='go':pdf.write_bytes(data)
-            assert len(set(hashes.values()))==1,('Host PDF disagreement',name,hashes)
-            run(['qpdf','--check',pdf]);stem=w/h
-            run(['pdftoppm','-r',str(config['dpi']),'-aa','yes','-aaVector','yes',pdf,stem])
-            pages=sorted(w.glob(h+'-*.ppm'),key=lambda x:int(x.stem.rsplit('-',1)[1]))
-            assert pages,'No raster pages';images=[ppm(x) for x in pages]
-            assert any(img[2]!=b'\xff'*len(img[2]) for img in images),('Blank document',name)
-            # Hashes retain compact evidence; raster scratch is always removed.
-            cache[name]=(images,hashes);return cache[name]
+                if host=='go':
+                    if backend=='kin':images=png_pages(data)
+                    else:pdf.write_bytes(data)
+            assert len(set(hashes.values()))==1,('Host output disagreement',backend,name,hashes)
+            if backend=='poppler':
+                run(['qpdf','--check',pdf]);stem=w/h
+                run(['pdftoppm','-r',str(config['dpi']),'-aa','yes','-aaVector','yes',pdf,stem])
+                pages=sorted(w.glob(h+'-*.ppm'),key=lambda x:int(x.stem.rsplit('-',1)[1]))
+                assert pages,'No raster pages';images=[ppm(x) for x in pages]
+            assert any(img[2]!=b'\xff'*len(img[2]) for img in images),('Blank document',backend,name)
+            cache[key]=(images,hashes);return cache[key]
+
+        def match(row, backend):
+            test,hashes=render(row['test'],backend)
+            matches=[]
+            digest_key='png_sha256' if backend=='kin' else 'pdf_sha256'
+            for href in HTML((root/row['test']).read_text(encoding='utf-8-sig')).matches:
+                ref=local(root,row['test'],href);images,refhashes=render(ref,backend)
+                ok,metrics=compare(test,images,row.get('tolerance',{'max-difference':0,'pixels':0}))
+                matches.append({'reference':ref,'matched':ok,'metrics':metrics,digest_key:refhashes})
+            matched=any(m['matched'] for m in matches)
+            return {'actual':'pass' if matched else 'fail','pages':len(test),digest_key:hashes,
+                    'matches':matches,'regression':regression(row['expect'],matched)}
+
         for row in rows:
             result=dict(test=row['test'],suite=row['suite'],expect=row['expect'])
             if row['expect']=='skip':result.update(actual='skip',reason=row['reason'])
             else:
-                test,hashes=render(row['test']);matches=[]
-                for href in HTML((root/row['test']).read_text(encoding='utf-8-sig')).matches:
-                    ref=local(root,row['test'],href);images,refhashes=render(ref)
-                    ok,metrics=compare(test,images,row.get('tolerance',{'max-difference':0,'pixels':0}))
-                    matches.append(dict(reference=ref,matched=ok,metrics=metrics,pdf_sha256=refhashes))
-                matched=any(m['matched'] for m in matches)
-                result.update(actual='pass' if matched else 'fail',pages=len(test),pdf_sha256=hashes,matches=matches)
-                result['regression']=regression(row['expect'],matched)
+                result.update(match(row,backends[0]))
+                if len(backends)==2:
+                    result['kin']=match(row,'kin')
+                    result['agreement']=result['actual']==result['kin']['actual']
+                    result['regression']=result['regression'] or result['kin']['regression']
+                    if not result['agreement']:
+                        print('RASTERIZER DIFFERENCE',row['test'],result['actual'],result['kin']['actual'],flush=True)
             results.append(result)
             label='REGRESSION' if result.get('regression') else ('NEW PASS' if result['expect']=='fail' and result['actual']=='pass' else ('KNOWN-DIFFERENCE' if result['actual']=='fail' else result['actual'].upper()))
             print(label,row['test'],flush=True)
@@ -212,7 +334,12 @@ def main():
         suites[suite]=counts
         rate=f"{counts['rate']}%" if total else 'N/A'
         print(f"{suite}: {counts['pass']}/{total} ({rate}) pass, {counts['skip']} skipped"+(' — '+manifest['suite-skips'][suite] if suite in manifest.get('suite-skips',{}) else ''))
-    receipt=dict(rasterizer_sha256=hashlib.sha256(Path(shutil.which('pdftoppm')).read_bytes()).hexdigest(),manifest_sha256=hashlib.sha256((root/'MANIFEST.edn').read_bytes()).hexdigest(),rasterizer=version,dpi=config['dpi'],upstream_commit=manifest.get('commit'),suites=suites,results=results)
+    receipt=dict(rasterizer_sha256=rasterizer_sha,backends=backends,manifest_sha256=hashlib.sha256((root/'MANIFEST.edn').read_bytes()).hexdigest(),rasterizer=version,dpi=config['dpi'],upstream_commit=manifest.get('commit'),suites=suites,results=results)
+    if len(backends)==2:
+        compared=[r for r in results if 'agreement' in r]
+        agreed=sum(r['agreement'] for r in compared)
+        receipt['agreement']={'agreed':agreed,'compared':len(compared)}
+        print(f"Kin and Poppler verdicts agree on {agreed}/{len(compared)} cases",flush=True)
     if a.output:a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(receipt,indent=2)+'\n')
     assert not any(r.get('regression') for r in results),'pass to fail regression'
     print(('wpt' if a.wpt else 'reftest')+' PASS',flush=True)

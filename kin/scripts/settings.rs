@@ -37,6 +37,7 @@ fn kind_of(s: &str) -> i32 {
         "duplex" => settings::sk_duplex(),
         "font-sources" => settings::sk_font_sources(),
         "forms" => settings::sk_forms(),
+        "output-format" => settings::sk_output_format(),
         _ => -1,
     }
 }

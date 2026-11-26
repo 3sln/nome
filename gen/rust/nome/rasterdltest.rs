@@ -3,6 +3,7 @@
 
 use crate::nome::displaylist::*;
 use crate::nome::rasterdl::*;
+use crate::nome::settings::*;
 use crate::nome::shadowraster::*;
 use crate::nome::surface::*;
 use crate::nome::vectorpath::*;
@@ -111,4 +112,8 @@ fn test_display_list_decoded_image_lattice_repeats_left_of_its_origin() {
     crate::port::assert_eq(su_get(pixels, 1, 0, 0), 255, "zero phase selects red");
     crate::port::assert_eq(su_get(pixels, 3, 0, 0), 255, "a later repeat selects red");
     crate::port::assert_eq(su_get(pixels, 3, 1, 3), 0, "painting area limits repetition");
+}
+#[test]
+fn test_raster_output_mode_setting_is_admitted() {
+    crate::port::assert_eq(sk_holds(9, 1), 1, "the raster output mode can be selected");
 }

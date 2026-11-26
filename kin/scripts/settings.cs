@@ -24,6 +24,7 @@ static int KindOf(string s) {
     switch (s) {
         case "font-sources": return nome.Settings.SkFontSources();
         case "forms": return nome.Settings.SkForms();
+        case "output-format": return nome.Settings.SkOutputFormat();
         case "extensions": return nome.Settings.SkExtensions();
         case "profile-part": return nome.Settings.SkProfilePart();
         case "profile-level": return nome.Settings.SkProfileLevel();

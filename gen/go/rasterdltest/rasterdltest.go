@@ -7,6 +7,7 @@ import (
 	"nome/displaylist"
 	"nome/port"
 	"nome/rasterdl"
+	"nome/settings"
 	"nome/shadowraster"
 	"nome/surface"
 	"nome/vectorpath"
@@ -117,4 +118,8 @@ func TestDisplayListDecodedImageLatticeRepeatsLeftOfItsOrigin(t *testing.T) {
 	port.AssertEq(t, surface.SuGet(pixels, 1, 0, 0), 255, "zero phase selects red")
 	port.AssertEq(t, surface.SuGet(pixels, 3, 0, 0), 255, "a later repeat selects red")
 	port.AssertEq(t, surface.SuGet(pixels, 3, 1, 3), 0, "painting area limits repetition")
+}
+
+func TestRasterOutputModeSettingIsAdmitted(t *testing.T) {
+	port.AssertEq(t, settings.SkHolds(9, 1), 1, "the raster output mode can be selected")
 }

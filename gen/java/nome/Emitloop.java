@@ -839,6 +839,37 @@ public final class Emitloop {
     public static int epPagesBudget(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget) {
         return epPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, nome.Port.newCells());
     }
+    public static int epLowerPage(nome.Port.Cells tape, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells geo, int prog, int pg, int pidbase, int bgbase, byte[][] faces, nome.Port.Cells svgprepared, int hadSvg, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells limitBudget) {
+        int svg = hadSvg;
+        // CD29: the page background images, whose pictures are the last
+        // of the pictures -- counted BEFORE the first page, since a vector
+        // picture's variants (`si-variants-budget`) append rows (B6).
+        epPageBgImages(geo, pg, tape, pidbase);
+        if (Shadowvalue.svStart(radii) < nome.Port.cellsLen(radii)) {
+            Shadowraster.srExpandBudget(tape, faces, imgbytes, imgrows, limitBudget);
+        }
+        if ((Clipeffect.hcStart(images) >= 0) || (Maskeffect.hmStart(images) >= 0)) {
+            int lowered = Svgimage.siPageEffectsBudget(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows, limitBudget);
+            if (lowered < 0) {
+                throw new IllegalArgumentException("HTML mask lowering failed");
+            }
+            if (lowered > 0) {
+                svg = 1;
+            }
+        }
+        if (svg == 1) {
+            Svgimage.siVariantsBudget(tape, imgbytes, imgrows, svgprepared, bgbase, limitBudget);
+        }
+        if (Imagerender.irResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0) {
+            throw new IllegalArgumentException("image rendering scope failed");
+        }
+        if ((svg == 1) || (Filtervalue.fvPrograms(radii) == 1)) {
+            if (Filterpaint.fcResolveBudget(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget) < 0) {
+                throw new IllegalArgumentException("CSS filter lowering requires an admitted source composite");
+            }
+        }
+        return svg;
+    }
     public static int epPagesFields(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget, nome.Port.Cells fields) {
         // Every page's display list as a content stream: the area moved
         // right by the left margin ahead of the page's operators (D959),
@@ -889,33 +920,7 @@ public final class Emitloop {
             nome.Port.Cells shift = nome.Port.newCells();
             int at = 0;
             epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
-            // CD29: the page background images, whose pictures are the last
-            // of the pictures -- counted BEFORE the first page, since a vector
-            // picture's variants (`si-variants-budget`) append rows (B6).
-            epPageBgImages(geo, pg, tape, pidbase);
-            if (Shadowvalue.svStart(radii) < nome.Port.cellsLen(radii)) {
-                Shadowraster.srExpandBudget(tape, faces, imgbytes, imgrows, limitBudget);
-            }
-            if ((Clipeffect.hcStart(images) >= 0) || (Maskeffect.hmStart(images) >= 0)) {
-                int lowered = Svgimage.siPageEffectsBudget(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows, limitBudget);
-                if (lowered < 0) {
-                    throw new IllegalArgumentException("HTML mask lowering failed");
-                }
-                if (lowered > 0) {
-                    svg = 1;
-                }
-            }
-            if (svg == 1) {
-                Svgimage.siVariantsBudget(tape, imgbytes, imgrows, svgprepared, bgbase, limitBudget);
-            }
-            if (Imagerender.irResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0) {
-                throw new IllegalArgumentException("image rendering scope failed");
-            }
-            if ((svg == 1) || (Filtervalue.fvPrograms(radii) == 1)) {
-                if (Filterpaint.fcResolveBudget(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget) < 0) {
-                    throw new IllegalArgumentException("CSS filter lowering requires an admitted source composite");
-                }
-            }
+            svg = epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget);
             while (at < nome.Port.cellsLen(tape)) {
                 int op = Displaylist.dlOp(tape, at);
                 if (op == Displaylist.dlMaskPush()) {

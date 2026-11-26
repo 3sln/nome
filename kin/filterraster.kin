@@ -23,43 +23,57 @@
   (return (sr-clip-point (quot (* (- value (* (i64 origin) (i64 16))) (i64 16)) (i64 pitch))))))
 (defn ^I32 fr-edge [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
  (cells-push edges x0) (cells-push edges y0) (cells-push edges x1) (cells-push edges y1) (return 0))
-(defn ^:pub ^I32 fr-path [^Cells source ^I32 from ^I32 end ^Cells matrix ^I32 x ^I32 y ^I32 pitch ^:mut ^Cells edges]
+(defn ^:pub ^I32 fr-device-point [^Cells matrix ^I32 x ^I32 y ^I32 origin
+                                  ^I32 pitch ^I32 axis ^I32 nearest]
+  (if (== nearest 0) (return (fr-point matrix x y origin pitch axis)))
+  (let [^I64 value (+ (* (i64 (cells-at matrix axis)) (i64 x))
+                      (* (i64 (cells-at matrix (+ axis 2))) (i64 y))
+                      (* (- (i64 (cells-at matrix (+ axis 4))) (* (i64 origin) (i64 16))) (i64 65536)))
+        ^I64 scale (* (i64 pitch) (i64 4096))]
+    (if (< value (i64 0))
+      (return (sr-clip-point (- (i64 0) (quot (+ (- (i64 0) value) (quot scale (i64 2))) scale)))))
+    (return (sr-clip-point (quot (+ value (quot scale (i64 2))) scale)))))
+
+(defn ^:pub ^I32 fr-device-path [^Cells source ^I32 from ^I32 end ^Cells matrix ^I32 x ^I32 y ^I32 pitch ^I32 nearest ^:mut ^Cells edges]
  (cells-drop edges 0)
  (let [^:mut ^I32 p from ^:mut ^I32 px 0 ^:mut ^I32 py 0 ^:mut ^I32 sx 0 ^:mut ^I32 sy 0 ^:mut ^I32 open 0]
   (while (< p end)
    (let [^I32 op (cells-at source p) ^I32 count (cells-at source (+ p 1))]
     (if (or (< count 0) (> (+ p 2 count) end)) (return -1))
     (if (or (== op 1) (== op 2))
-     (let [^I32 qx (fr-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) x pitch 0)
-           ^I32 qy (fr-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) y pitch 1)]
+     (let [^I32 qx (fr-device-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) x pitch 0 nearest)
+           ^I32 qy (fr-device-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) y pitch 1 nearest)]
       (if (== op 1)
        (do (if (== open 1) (fr-edge edges px py sx sy)) (set sx qx) (set sy qy) (set open 1))
        (fr-edge edges px py qx qy))
       (set px qx) (set py qy)))
     (if (== op 3)
-     (let [^I32 ax (fr-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) x pitch 0)
-           ^I32 ay (fr-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) y pitch 1)
-           ^I32 bx (fr-point matrix (cells-at source (+ p 4)) (cells-at source (+ p 5)) x pitch 0)
-           ^I32 by (fr-point matrix (cells-at source (+ p 4)) (cells-at source (+ p 5)) y pitch 1)
-           ^I32 qx (fr-point matrix (cells-at source (+ p 6)) (cells-at source (+ p 7)) x pitch 0)
-           ^I32 qy (fr-point matrix (cells-at source (+ p 6)) (cells-at source (+ p 7)) y pitch 1)]
+     (let [^I32 ax (fr-device-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) x pitch 0 nearest)
+           ^I32 ay (fr-device-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) y pitch 1 nearest)
+           ^I32 bx (fr-device-point matrix (cells-at source (+ p 4)) (cells-at source (+ p 5)) x pitch 0 nearest)
+           ^I32 by (fr-device-point matrix (cells-at source (+ p 4)) (cells-at source (+ p 5)) y pitch 1 nearest)
+           ^I32 qx (fr-device-point matrix (cells-at source (+ p 6)) (cells-at source (+ p 7)) x pitch 0 nearest)
+           ^I32 qy (fr-device-point matrix (cells-at source (+ p 6)) (cells-at source (+ p 7)) y pitch 1 nearest)]
       (gy-cubic edges px py ax ay bx by qx qy) (set px qx) (set py qy)))
     (if (== op 4) (do (fr-edge edges px py sx sy) (set px sx) (set py sy) (set open 0)))
     (set p (+ p 2 count))))
   (if (== open 1) (fr-edge edges px py sx sy))) (return 0))
-(defn ^:pub ^I32 fr-edges [^Cells source ^I32 at ^Blobs faces ^Cells matrix ^I32 x ^I32 y ^I32 pitch ^:mut ^Cells edges]
+(defn ^:pub ^I32 fr-device-edges [^Cells source ^I32 at ^Blobs faces ^Cells matrix ^I32 x ^I32 y ^I32 pitch ^I32 nearest ^:mut ^Cells edges]
  (let [^I32 op (dl-op source at) ^I32 next (dl-next source at)]
   (if (or (== op 10) (== op 12))
    (let [^:mut ^I32 path (+ at 5)]
     (if (== op 12) (set path (+ at 3)))
-    (if (== (fr-path source path next matrix x y pitch edges) -1) (return -1))
+    (if (== (fr-device-path source path next matrix x y pitch nearest edges) -1) (return -1))
     (return (dl-arg source at 0))))
   (let [^I32 rule (sr-edges source at faces 0 0 16 edges) ^:mut ^I32 e 0]
    (while (< e (cells-len edges))
     (let [^I32 ex (cells-at edges e) ^I32 ey (cells-at edges (+ e 1))]
-     (cells-set edges e (fr-point matrix ex ey x pitch 0))
-     (cells-set edges (+ e 1) (fr-point matrix ex ey y pitch 1)) (set e (+ e 2))))
+     (cells-set edges e (fr-device-point matrix ex ey x pitch 0 nearest))
+     (cells-set edges (+ e 1) (fr-device-point matrix ex ey y pitch 1 nearest)) (set e (+ e 2))))
    (return rule))))
+(defn ^:pub ^I32 fr-edges [^Cells source ^I32 at ^Blobs faces ^Cells matrix ^I32 x ^I32 y
+                          ^I32 pitch ^:mut ^Cells edges]
+  (return (fr-device-edges source at faces matrix x y pitch 0 edges)))
 (defn ^:pub ^I32 fr-match [^Cells source ^I32 start ^I32 end ^I32 begin ^I32 finish]
  (let [^:mut ^I32 p start ^:mut ^I32 depth 1]
   (while (< p end)

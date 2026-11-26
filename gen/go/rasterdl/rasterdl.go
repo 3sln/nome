@@ -126,7 +126,37 @@ func rdlCoordinate(matrix *port.Cells, inverse *port.Cells, x int32, y int32, ax
 	return int32(((dx * int64(inverseV[axis])) + (dy * int64(inverseV[axis+2]))) / int64(65536))
 }
 
-func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int32, tape *port.Cells, gradient int32, matrix *port.Cells, inverse *port.Cells, clips *port.Cells, prior int32, store int32, pixels *port.Cells) int32 {
+func rdlGradientPoint(matrix *port.Cells, determinant int64, x int32, y int32, axis int32) int64 {
+	matrixV := matrix.V
+	var dx int64 = ((int64(x) * int64(1024)) + int64(512)) - int64(matrixV[4])
+	var dy int64 = ((int64(y) * int64(1024)) + int64(512)) - int64(matrixV[5])
+	var n int64 = 0
+	var d int64 = determinant
+	if axis == 0 {
+		n = (dx * int64(matrixV[3])) - (dy * int64(matrixV[2]))
+	} else {
+		n = (dy * int64(matrixV[0])) - (dx * int64(matrixV[1]))
+	}
+	if d < int64(0) {
+		n = int64(0) - n
+		d = int64(0) - d
+	}
+	var whole int64 = n / d
+	if whole >= int64(2048) {
+		return int64(4294967296)
+	}
+	if whole <= int64(-2048) {
+		return int64(-4294967296)
+	}
+	n -= whole * d
+	for (n > int64(4398046511103)) || (n < int64(-4398046511103)) {
+		n = n / int64(2)
+		d = d / int64(2)
+	}
+	return (whole * int64(2097152)) + ((n * int64(2097152)) / d)
+}
+
+func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int32, tape *port.Cells, gradient int32, matrix *port.Cells, determinant int64, clips *port.Cells, prior int32, store int32, pixels *port.Cells) int32 {
 	clipsV := clips.V
 	var w int32 = surface.SuWidth(pixels)
 	var h int32 = surface.SuHeight(pixels)
@@ -149,8 +179,8 @@ func rdlShape(edges *port.Cells, rule int32, word int32, blend int32, alpha int3
 			} else if c > 0 {
 				var color int32 = word
 				if gradient >= 0 {
-					var gx int32 = rdlCoordinate(matrix, inverse, x, y, 0)
-					var gy int32 = rdlCoordinate(matrix, inverse, x, y, 1)
+					var gx int64 = rdlGradientPoint(matrix, determinant, x, y, 0)
+					var gy int64 = rdlGradientPoint(matrix, determinant, x, y, 1)
 					color = rastergradient.RgSample(tape, gradient, gx, gy)
 				}
 				rdlPut(pixels, x, y, color, c, blend, alpha)
@@ -170,8 +200,8 @@ func rdlStroke(tape *port.Cells, from int32, end int32, style *port.Cells, matri
 	for i < port.CellsLen(edges) {
 		var x int32 = port.CellsAt(edges, i)
 		var y int32 = port.CellsAt(edges, i+1)
-		port.CellsSet(edges, i, filterraster.FrPoint(matrix, x, y, 0, 64, 0))
-		port.CellsSet(edges, i+1, filterraster.FrPoint(matrix, x, y, 0, 64, 1))
+		port.CellsSet(edges, i, filterraster.FrDevicePoint(matrix, x, y, 0, 64, 0, 1))
+		port.CellsSet(edges, i+1, filterraster.FrDevicePoint(matrix, x, y, 0, 64, 1, 1))
 		i += 2
 	}
 	return 0
@@ -180,7 +210,7 @@ func rdlStroke(tape *port.Cells, from int32, end int32, style *port.Cells, matri
 func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte, matrix *port.Cells, blend int32, alpha int32, clips *port.Cells, clip int32, store int32, pixels *port.Cells) int32 {
 	var edges *port.Cells = port.NewCells()
 	var transform *port.Cells = port.NewCells()
-	var inverse *port.Cells = port.NewCells()
+	var determinant int64 = 0
 	var rule int32 = 0
 	var word int32 = 0
 	var gradient int32 = -1
@@ -197,14 +227,15 @@ func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte,
 				return -1
 			}
 			rule = 0
-		} else if filterraster.FrPath(tape, from, end, matrix, 0, 0, 64, edges) < 0 {
+		} else if filterraster.FrDevicePath(tape, from, end, matrix, 0, 0, 64, 1, edges) < 0 {
 			return -1
 		}
 		port.CellsAppend(local, tape, end+8, 6)
 		if vectorpath.VpCompose(matrix, local, transform) == 0 {
 			return -1
 		}
-		if filterraster.FrInverse(transform, inverse) < 0 {
+		determinant = (int64(port.CellsAt(transform, 0)) * int64(port.CellsAt(transform, 3))) - (int64(port.CellsAt(transform, 1)) * int64(port.CellsAt(transform, 2)))
+		if determinant == int64(0) {
 			return 0
 		}
 		gradient = end
@@ -217,7 +248,7 @@ func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte,
 		}
 		word = displaylist.DlArg(tape, at, 1)
 	} else {
-		rule = filterraster.FrEdges(tape, at, faces, matrix, 0, 0, 64, edges)
+		rule = filterraster.FrDeviceEdges(tape, at, faces, matrix, 0, 0, 64, 1, edges)
 		if rule < 0 {
 			return -1
 		}
@@ -228,7 +259,7 @@ func rdlVector(tape *port.Cells, at int32, next int32, op int32, faces [][]byte,
 			word = displaylist.DlGlyphColour(tape, at)
 		}
 	}
-	return rdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, inverse, clips, clip, store, pixels)
+	return rdlShape(edges, rule, word, blend, alpha, tape, gradient, transform, determinant, clips, clip, store, pixels)
 }
 
 func rdlTilePosition(x int32, origin int32, step int32) int32 {
@@ -403,7 +434,7 @@ func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte
 	}
 	rdlRect(path, dx, dy, dw, dh)
 	var length int32 = port.CellsLen(path)
-	filterraster.FrPath(path, 0, length, matrix, 0, 0, 64, edges)
+	filterraster.FrDevicePath(path, 0, length, matrix, 0, 0, 64, 1, edges)
 	rdlBounds(edges, w, h, bounds)
 	var left int32 = port.CellsAt(bounds, 0)
 	var right int32 = port.CellsAt(bounds, 2)

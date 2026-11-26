@@ -32,8 +32,11 @@ public final class Settings {
     public static int skForms() {
         return 8;
     }
-    public static int skKinds() {
+    public static int skOutputFormat() {
         return 9;
+    }
+    public static int skKinds() {
+        return 10;
     }
     public static int skMostUp() {
         // The most page boxes nome will put on one side of a sheet, which
@@ -99,6 +102,9 @@ public final class Settings {
         }
         if (kind == skForms()) {
             return Acroform.afInteractive();
+        }
+        if (kind == skOutputFormat()) {
+            return 1;
         }
         return -1;
     }

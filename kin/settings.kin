@@ -72,7 +72,9 @@
 ;; document made fillable is the same document.
 (defn ^:pub ^I32 sk-forms [] (return 8))
 
-(defn ^:pub ^I32 sk-kinds [] (return 9))
+(defn ^:pub ^I32 sk-output-format [] (return 9))
+
+(defn ^:pub ^I32 sk-kinds [] (return 10))
 
 (defn ^:pub ^I32 sk-most-up []
   (comment "The most page boxes nome will put on one side of a sheet, which")
@@ -105,6 +107,7 @@
   (if (== kind (sk-duplex)) (return (xn-duplex-long)))
   (if (== kind (sk-font-sources)) (return 2))
   (if (== kind (sk-forms)) (return (af-interactive)))
+  (if (== kind (sk-output-format)) (return 1))
   (return -1))
 
 (defn ^:pub ^I32 sk-holds [^I32 kind ^I32 value]

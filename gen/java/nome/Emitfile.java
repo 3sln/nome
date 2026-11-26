@@ -712,12 +712,62 @@ public final class Emitfile {
         Svgalternative.slPrepare(pictures, prepared);
         return 0;
     }
+    public static int efRasterDimension(int lu, int dpi) {
+        return (int) (((((long) lu) * ((long) dpi)) + ((long) 6143)) / ((long) 6144));
+    }
+    public static int efRasterPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, int dpi, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells limitBudget) {
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.Cells data = nome.Port.newCells();
+        nome.Port.Cells rows = nome.Port.newCells();
+        nome.Port.Cells keys = nome.Port.newCells();
+        int pagePictures = Emitloop.epPageBgKeys(geo, keys);
+        int page = 0;
+        int svg = 0;
+        Svgalternative.slApply(svgprepared, paintimages, tags);
+        efImageRows(pictures, data, rows);
+        svg = Svgimage.siNeeded(rows);
+        int pidbase = (nome.Port.cellsLen(rows) / Pdfdl.pdImageStride()) - bgbase - pagePictures;
+        while (page < pages) {
+            nome.Port.Cells tape = nome.Port.newCells();
+            nome.Port.Cells shifted = nome.Port.newCells();
+            nome.Port.Cells matrix = nome.Port.newCells();
+            nome.Port.Cells pixels = nome.Port.newCells();
+            nome.Port.Cells encoded = nome.Port.newCells();
+            int left = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaLeft());
+            int top = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaTop());
+            int w = efRasterDimension(Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxWidth()), dpi);
+            int h = efRasterDimension(Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxHeight()), dpi);
+            Emitloop.epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, nome.Port.newCells(), nome.Port.newCells(), tape, paintindex, geo, tags);
+            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget);
+            nome.Port.cellsPush(matrix, 65536);
+            nome.Port.cellsPush(matrix, 0);
+            nome.Port.cellsPush(matrix, 0);
+            nome.Port.cellsPush(matrix, 65536);
+            nome.Port.cellsPush(matrix, left * 16);
+            nome.Port.cellsPush(matrix, top * 16);
+            Displaylist.dlPutTransform(shifted, matrix);
+            Emitloop.epCopy(tape, shifted);
+            Displaylist.dlPutUntransform(shifted);
+            if (Rasterdl.rdlRender(shifted, faces, data, rows, bgbase, dpi, w, h, 0, 0, pixels, limitBudget) < 0) {
+                throw new IllegalArgumentException("kin rasterisation failed for this page");
+            }
+            if (Png.pnEncode(pixels, dpi, encoded, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells()) != 0) {
+                throw new IllegalArgumentException("PNG encoding failed for this page");
+            }
+            Emitloop.epCopy(encoded, out);
+            page += 1;
+        }
+        return nome.Port.cellsLen(out);
+    }
     public static int efEmitBudget(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells limitBudget, nome.Port.Cells preferences) {
         return efEmitJob(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
     }
     public static int efEmitJob(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells limitBudget, nome.Port.Cells preferences, nome.Port.Cells job, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state) {
         // `ef-emit-budget` with the job's non-numeric inputs (`nome.pdfjob`):
         // attachments, encryption, object streams, Factur-X (B4, D1300).
+        if (Settings.skOf(Settings.skOutputFormat()) == 1) {
+            return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, 96, tags, out, limitBudget);
+        }
         Sheetplan.ipCheck(Settings.skOf(Settings.skMode()), Settings.skOf(Settings.skUp()), Tagged.stEnabled());
         nome.Port.Cells imgbytes = nome.Port.newCells();
         nome.Port.Cells images = nome.Port.newCells();

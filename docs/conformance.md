@@ -6,21 +6,28 @@ runner for the pinned subset in `test/wpt/MANIFEST.edn`. Neither gate uses a
 browser or the network. Hosts and engine behavior are unchanged by D1205.
 These small seeds establish executable coverage, not complete CSS conformance.
 
-Each document must produce byte-identical PDF bytes in Go, Rust, Java and C#.
-The Go PDF is checked by qpdf and every page is rasterized with pdftoppm at
-96 dpi, RGB, with text and vector antialiasing enabled. Page counts and page
-dimensions must agree before pixel comparison. Comparisons use fixed page
-coordinates, without cropping, registration, downsampling or perceptual scores.
-A wholly blank document is an infrastructure error, even for an expected failure.
+Run either gate with `--rasterizer kin` for the bundled 96 dpi rasterizer.
+The runner requires identical PNG bytes from Go, Rust, Java and C#. It decodes
+every page with the Python standard library and composites transparency over
+white before comparing RGB. This route needs Babashka, Python 3 and the four
+native toolchains.
 
-Dependencies are Babashka, Python 3, the four native toolchains, qpdf and Poppler.
-`test/reftests/rasterizer.edn` enforces Poppler **24.02.0 on Linux** (Ubuntu
-24.04) and **26.08.0 on macOS**. The receipt records the actual executable's
-SHA-256 as well as its version. D1205 runs locally on macOS; the Linux version
-pin is configured but has not been executed in this task. Distro patches and
-font rasterizer libraries can still matter; changes need a reviewed comparison
-on the affected platform. No Linux or GitHub execution is implied by these local
-results.
+The default Poppler route requires four-host PDF byte identity, checks the PDF
+with qpdf and runs pdftoppm at 96 dpi, RGB, with text and vector antialiasing.
+`test/reftests/rasterizer.edn` pins Poppler **24.02.0 on Linux** (Ubuntu 24.04)
+and **26.08.0 on macOS**. Its receipt records the executable's version and
+SHA-256. `--rasterizer both` runs both routes and compares each test's
+match verdict.
+
+On macOS the two routes agreed on all 21 local reftests and 23 of 24
+executed WPT cases. Kin passes 19 WPT cases and Poppler passes 18.
+The differing verdict is `css-flexbox/align-content-001`, where
+Poppler adds a partially covered column at the edge of a PDF pattern fill.
+Kin reports an exact match on that pair. Two font tests are skipped.
+
+Both routes first compare page count and dimensions. They compare pixels at
+fixed page coordinates, with zero crop, registration or resampling. Each
+document needs at least one visible pixel.
 
 The cross-host `bb check` probe also exercises the kin display-list raster
 backend. An opaque blue child occludes a red fill inside a group with alpha
@@ -78,10 +85,9 @@ excluded, rather than stripped or rewritten. Runtime validation rejects missing
 resources, external fetch dependencies, escaping paths, self references,
 unlisted reftests and changed file pins. WPT's original source stays on disk;
 a temporary render copy adds a directory base URL and the pinned Ahem stylesheet.
-The copy is decoded with UTF-8-sig, uniformly consuming an initial BOM. This
-matters because the generic C# file driver strips that BOM while other native
-file readers preserve it. Conformance PDF identity must use this canonical
-transport; D1206 records the raw-input diagnostic and equal decoded-input control.
+The temporary copy keeps an initial BOM, so every native driver receives the
+same source bytes, including the transport change. D1297 covers the C# file
+reader's original BOM handling.
 The driver maps only that synthetic origin to the vendored root. This provides
 relative and root-relative resources without network I/O. The HTML input path
 is used; the two installed-CSSTest-font XHTML cases are skipped, and a flex
@@ -107,7 +113,10 @@ alternative-reference semantics: at least one complete reference must match.
 
 ```sh unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 bb reftest
+bb reftest --rasterizer kin
+bb reftest --rasterizer both
 bb wpt
+bb wpt --rasterizer both
 bb wpt --suite css-tables
 bb wpt --shard 1/4 --output /tmp/nome-wpt-1.json
 bb wpt --shard 2/4 --output /tmp/nome-wpt-2.json
@@ -121,9 +130,10 @@ Run gates sequentially under `kin/scripts/cap 900`; `bb repeat` instead needs
 `kin/scripts/cap 1800` (D1204). Shards use 1-based indices over stable manifest
 order, after any suite filter, so their union is the full selection. Each shard
 audits the full manifest and retains four-host checks. `--drivers DIR` reuses an
-explicit native driver build. `--output PATH` writes compact PDF hashes, pixel
-metrics, actual/expected outcomes and per-suite rates. Temporary PDFs and PPMs
-are removed on normal exit, exceptions and SIGTERM. Evidence for D1205 is in
+explicit native driver build. `--output PATH` records PNG or PDF hashes, pixel
+metrics, actual and expected outcomes, and per-suite rates. In cross-check mode
+it includes both backends and their agreement. Scratch render files are removed
+on normal exit, exceptions and SIGTERM. Evidence for D1205 is in
 `docs/research/data/d1205/`.
 
 ## Known-difference triage (D1207–D1218)
