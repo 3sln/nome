@@ -13923,6 +13923,35 @@ func main() {
 		check("pageref: target-text writes the target's text",
 			tc(`target-text(attr(href))`, ``, cs(5)+`<p id="t">ab</p>`, 0),
 			"68@1139,0 69@2278,0")
+		check("pageref BA1: duplicate IDs use the first light-tree target",
+			tc(`target-counter(attr(href), page)`, ``, cs(5)+`<p id="t">c</p>`+cs(5)+`<p id="t">later</p>`, 0),
+			"21@1139,0")
+		check("pageref BA1: a target without a box uses the next assigned box",
+			tc(`target-counter(attr(href), page)`, ``, cs(5)+`<p id="t" style="display:none">hidden</p><p>visible</p>`, 0),
+			"21@1139,0")
+		check("pageref BA1: a pseudo source uses the first target box",
+			tc(`target-text(attr(href), before)`, `#t::before{content:"b"}`, cs(5)+`<p id="t">ab</p>`, 0),
+			"69@1139,0")
+		for _, test := range []struct{ name, content string }{
+			{"page counter", `target-counter(attr(href), page)`},
+			{"target text", `target-text(attr(href))`},
+			{"literal control", `"1"`},
+		} {
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/d/"
+			cfg.Resolver("https", func(string) resources.Outcome {
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			})
+			e := nomeapi.New(cfg)
+			d := e.Expand(`<style>@font-face{font-family:B;src:url(font.ttf)}body{font-family:B,serif}`+
+				`a::after{font-weight:700;content:`+test.content+
+				`}</style><p><a href="#t">reference</a></p><p id="t">target</p>`)
+			d.Resolve(e)
+			before, wants := d.PendingFaces(), port.FaceWants()
+			e.Project(d, nomeapi.Medium{Inline:40800, FirstRoom:52800, NextRoom:52800})
+			got := fmt.Sprint(before > 0, d.PendingFaces() == before, port.FaceWants()-wants)
+			check("pageref BA1: projection does not request a fallback for "+test.name, got, "true true 0")
+		}
 		// THE LOOP CARRIES IT (SPEC 2.2.1): forty-four lines after a link
 		// whose line holds `c` and a page number in 50px. Round 0 reads
 		// `1` and fits; the target is then on page ten, `10` does not fit

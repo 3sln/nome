@@ -743,17 +743,9 @@
 
 (defn ^:pub ^I32 mg-str-stride [] (return 7))
 
-(defn ^:pub ^I32 mg-pseudo-box [^Cells boxes ^Cells kids ^Cells nodes
-                                ^Cells text ^I32 el ^I32 which]
-  (comment "The `::before` (`ss-before`) or `::after` box of `el`'s first")
-  (comment "box, or -1.")
-  (let [^I32 nb (bx-count boxes)
-        ^:mut ^I32 eb -1
-        ^:mut ^I32 b 0]
-    (while (and (< b nb) (< eb 0))
-      (do (if (== (bx-at boxes b (bf-el)) el)
-            (set eb b))
-          (set b (+ b 1))))
+(defn ^:pub ^I32 mg-pseudo-child [^Cells boxes ^Cells kids ^Cells nodes
+                                  ^Cells text ^I32 el ^I32 eb ^I32 which]
+  (comment "The requested pseudo-element in the element's first box.")
     (if (< eb 0)
       (return -1))
     (let [^I32 nk (bx-at boxes eb (bf-count))
@@ -779,7 +771,20 @@
                           (if (== (cells-at text after) marker)
                             (return kid))))))))
               (set k (+ k 1)))))
-      (return -1))))
+      (return -1)))
+
+(defn ^:pub ^I32 mg-pseudo-box [^Cells boxes ^Cells kids ^Cells nodes
+                                ^Cells text ^I32 el ^I32 which]
+  (comment "The `::before` (`ss-before`) or `::after` box of `el`'s first")
+  (comment "box, or -1.")
+  (let [^I32 nb (bx-count boxes)
+        ^:mut ^I32 eb -1
+        ^:mut ^I32 b 0]
+    (while (and (< b nb) (< eb 0))
+      (do (if (== (bx-at boxes b (bf-el)) el)
+            (set eb b))
+          (set b (+ b 1))))
+    (return (mg-pseudo-child boxes kids nodes text el eb which))))
 
 (defn ^:pub ^I32 mg-box-text [^Cells boxes ^Cells kids ^Cells nodes ^Cells text
                         ^I32 b ^:mut ^Cells raw]

@@ -70,7 +70,7 @@
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
             [nome.margin :refer [mg-page-bg-images mg-page-backgrounds mg-pass mg-page-counters mg-page-counters-frames]]
-            [nome.pageref :refer [xp-begin xp-count xp-apply xp-apply-anchors xp-apply-registry xp-end]]
+            [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
                                   pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
@@ -548,7 +548,8 @@
         ^Cells tmemo (new-cells)
         ^Cells tpd (new-cells)
         ^Cells twc (new-cells)
-        ^Cells xsave (new-cells)
+        ^Cells xsave (new-cells) ^Cells xplan (new-cells)
+        ^Cells xup (new-cells)
         ^Cells xpgc (new-cells)
         ^Cells notes (new-cells)
         ^Cells noteout (new-cells)
@@ -599,10 +600,12 @@
     (if (== flow 1) (fg-raw model praw))
     (if (== flow 1)
       (fl-widths notes (cells-at pmetrics 2) model))
-    (if (> (xp-begin nodes text boxes xsave) 0)
-      (do (mg-page-counters cpg cdt cdx cdb 1 (rd-projection-progression brk broot mode dir) xpgc)
-          (xp-apply-registry boxes kids nodes attrs text xsave (new-cells) xpgc 1 relem
-                    tdirty (new-cells) gcx)))
+    (let [^Cells xfirst (new-cells)]
+      (if (> (xp-begin-indexed nodes text boxes xsave xfirst) 0)
+        (do (xp-prepare boxes kids nodes attrs text xsave relem gcx xfirst xup xplan (new-cells))
+            (mg-page-counters cpg cdt cdx cdb 1 (rd-projection-progression brk broot mode dir) xpgc)
+            (xp-apply-plan boxes kids nodes text xsave xplan xup (new-cells) xpgc 1
+                           tdirty (new-cells) gcx))))
     (comment "AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the")
     (comment "text pass reads to measure its line.")
     (if (or (> (mm-row-count model 57) 0) (== (bm-atomic-pct-blocks model boxes) 1))
@@ -738,9 +741,8 @@
             (do (fpd-frame-view geo pframes pview)
                 (mg-page-counters-frames cpg cdt cdx cdb pview (cells-len pagefrags)
                                          (rd-projection-progression brk broot mode dir) xpgc)
-                (set xchanged (xp-apply-registry boxes kids nodes attrs text xsave state
-                                        xpgc (cells-len pagefrags) relem
-                                        tdirty fanchors gcx))))
+                (set xchanged (xp-apply-plan boxes kids nodes text xsave xplan xup state
+                                    xpgc (cells-len pagefrags) tdirty fanchors gcx))))
           (if (== width 0)
             (set width (cells-len state)))
           (set rounds (+ rounds 1))

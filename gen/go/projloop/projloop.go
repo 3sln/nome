@@ -625,6 +625,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var tpd *port.Cells = port.NewCells()
 	var twc *port.Cells = port.NewCells()
 	var xsave *port.Cells = port.NewCells()
+	var xplan *port.Cells = port.NewCells()
+	var xup *port.Cells = port.NewCells()
 	var xpgc *port.Cells = port.NewCells()
 	var notes *port.Cells = port.NewCells()
 	var noteout *port.Cells = port.NewCells()
@@ -696,9 +698,11 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if flow == 1 {
 		footflow.FlWidths(notes, port.CellsAt(pmetrics, 2), model)
 	}
-	if pageref.XpBegin(nodes, text, boxes, xsave) > 0 {
+	var xfirst *port.Cells = port.NewCells()
+	if pageref.XpBeginIndexed(nodes, text, boxes, xsave, xfirst) > 0 {
+		pageref.XpPrepare(boxes, kids, nodes, attrs, text, xsave, relem, gcx, xfirst, xup, xplan, port.NewCells())
 		margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
-		pageref.XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, port.NewCells(), xpgc, 1, relem, tdirty, port.NewCells(), gcx)
+		pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, port.NewCells(), xpgc, 1, tdirty, port.NewCells(), gcx)
 	}
 	// AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
 	// text pass reads to measure its line.
@@ -815,7 +819,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		if pageref.XpCount(xsave) > 0 {
 			footpayload.FpdFrameView(geo, pframes, pview)
 			margin.MgPageCountersFrames(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
-			xchanged = pageref.XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, state, xpgc, port.CellsLen(pagefrags), relem, tdirty, fanchors, gcx)
+			xchanged = pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, port.CellsLen(pagefrags), tdirty, fanchors, gcx)
 		}
 		if width == 0 {
 			width = port.CellsLen(state)

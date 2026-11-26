@@ -622,9 +622,96 @@ func XrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int3
 	return el
 }
 
+func xrIndexSlot(ids *port.Cells, attrs *port.Cells, text *port.Cells, at int32, span int32, work *port.Cells) int32 {
+	idsV := ids.V
+	textV := text.V
+	workV := work.V
+	var slots int32 = int32(len(idsV)) / 2
+	var hash int32 = 1
+	var i int32 = 0
+	for i < span {
+		hash = ((hash * 29) + textV[at+i]) % 16777213
+		i += 1
+	}
+	var slot int32 = hash % slots
+	var probes int32 = 1
+	var search int32 = 1
+	for search == 1 {
+		var attr int32 = idsV[slot*2]
+		if attr < 0 {
+			search = 0
+		} else if xrSame(text, dom.AttrAt(attrs, attr, dom.AfValue()), dom.AttrAt(attrs, attr, dom.AfValueSpan()), at, span) == 1 {
+			search = 0
+		} else {
+			slot = (slot + 1) % slots
+			probes += 1
+		}
+	}
+	if int32(len(workV)) > 0 {
+		workV[0] = (workV[0] + probes)
+	}
+	return slot * 2
+}
+
+func XrIndex(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, ids *port.Cells) int32 {
+	port.CellsDrop(ids, 0)
+	port.CellsFill(ids, (4*dom.NodeCount(nodes))+2, -1)
+	var work *port.Cells = port.NewCells()
+	var node int32 = root
+	var visited int32 = 0
+	for node >= 0 {
+		if dom.NodeAt(nodes, node, dom.NfKind()) == dom.NkElement() {
+			var attr int32 = XrIdOf(nodes, attrs, text, node)
+			if attr >= 0 {
+				var span int32 = dom.AttrAt(attrs, attr, dom.AfValueSpan())
+				if span > 0 {
+					var start int32 = dom.AttrAt(attrs, attr, dom.AfValue())
+					var slot int32 = xrIndexSlot(ids, attrs, text, start, span, work)
+					if port.CellsAt(ids, slot) < 0 {
+						port.CellsSet(ids, slot, attr)
+						port.CellsSet(ids, slot+1, node)
+					}
+				}
+			}
+		}
+		visited += 1
+		node = xrNextInDoc(nodes, node, root)
+	}
+	return visited
+}
+
+func XrIndexResolve(ids *port.Cells, attrs *port.Cells, text *port.Cells, at int32, span int32, work *port.Cells) int32 {
+	idsV := ids.V
+	var status int32 = XrStatus(text, at, span)
+	if status != XrOk() {
+		return 0 - status
+	}
+	var start int32 = XrFragmentAt(text, at, span)
+	var count int32 = XrFragmentSpan(text, at, span)
+	if count <= 0 {
+		return 0 - XrNoElement()
+	}
+	var slot int32 = xrIndexSlot(ids, attrs, text, start, count, work)
+	var node int32 = idsV[slot+1]
+	if node < 0 {
+		return 0 - XrNoElement()
+	}
+	return node
+}
+
 func XrSentinel() int32 {
 	// U+FFFF, a noncharacter: no document's text holds it.
 	return 65535
+}
+
+func XrIsPlaceholder(text *port.Cells, start int32, span int32) int32 {
+	textV := text.V
+	if (span > 1) && (start < int32(len(textV))) {
+		if textV[start] == XrSentinel() {
+			return 1
+		}
+	}
+	return 0
 }
 
 func XrPlaceholder(nodes *port.Cells, text *port.Cells, tb []byte, n int32, item int32) int32 {

@@ -578,9 +578,87 @@ pub fn xr_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     }
     return el;
 }
+pub(crate) fn xr_index_slot(ids: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, at: i32, span: i32, mut work: &mut crate::port::Cells) -> i32 {
+    let slots: i32 = crate::port::cells_len(ids) / 2;
+    let mut hash: i32 = 1;
+    let mut i: i32 = 0;
+    while i < span {
+        hash = ((hash * 29) + crate::port::cells_at(text, at + i)) % 16777213;
+        i += 1;
+    }
+    let mut slot: i32 = hash % slots;
+    let mut probes: i32 = 1;
+    let mut search: i32 = 1;
+    while search == 1 {
+        let attr: i32 = crate::port::cells_at(ids, slot * 2);
+        if attr < 0 {
+            search = 0;
+        } else if xr_same(text, attr_at(attrs, attr, af_value()), attr_at(attrs, attr, af_value_span()), at, span) == 1 {
+            search = 0;
+        } else {
+            slot = (slot + 1) % slots;
+            probes += 1;
+        }
+    }
+    if crate::port::cells_len(work) > 0 {
+        crate::port::cells_set(work, 0, crate::port::cells_at(work, 0) + probes);
+    }
+    return slot * 2;
+}
+pub fn xr_index(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut ids: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(ids, 0);
+    crate::port::cells_fill(ids, (4 * node_count(nodes)) + 2, -1);
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut node: i32 = root;
+    let mut visited: i32 = 0;
+    while node >= 0 {
+        if node_at(nodes, node, nf_kind()) == nk_element() {
+            let attr: i32 = xr_id_of(nodes, attrs, text, node);
+            if attr >= 0 {
+                let span: i32 = attr_at(attrs, attr, af_value_span());
+                if span > 0 {
+                    let start: i32 = attr_at(attrs, attr, af_value());
+                    let slot: i32 = xr_index_slot(ids, attrs, text, start, span, work);
+                    if crate::port::cells_at(ids, slot) < 0 {
+                        crate::port::cells_set(ids, slot, attr);
+                        crate::port::cells_set(ids, slot + 1, node);
+                    }
+                }
+            }
+        }
+        visited += 1;
+        node = xr_next_in_doc(nodes, node, root);
+    }
+    return visited;
+}
+pub fn xr_index_resolve(ids: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, at: i32, span: i32, mut work: &mut crate::port::Cells) -> i32 {
+    let status: i32 = xr_status(text, at, span);
+    if status != xr_ok() {
+        return 0 - status;
+    }
+    let start: i32 = xr_fragment_at(text, at, span);
+    let count: i32 = xr_fragment_span(text, at, span);
+    if count <= 0 {
+        return 0 - xr_no_element();
+    }
+    let slot: i32 = xr_index_slot(ids, attrs, text, start, count, work);
+    let node: i32 = crate::port::cells_at(ids, slot + 1);
+    if node < 0 {
+        return 0 - xr_no_element();
+    }
+    return node;
+}
 pub fn xr_sentinel() -> i32 {
     // U+FFFF, a noncharacter: no document's text holds it.
     return 65535;
+}
+pub fn xr_is_placeholder(text: &mut crate::port::Cells, start: i32, span: i32) -> i32 {
+    if (span > 1) && (start < crate::port::cells_len(text)) {
+        if crate::port::cells_at(text, start) == xr_sentinel() {
+            return 1;
+        }
+    }
+    return 0;
 }
 pub fn xr_placeholder(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, tb: &[u8], n: i32, item: i32) -> i32 {
     // The placeholder text node for item `item` of the content value

@@ -17,12 +17,9 @@ public static class Pageref {
     internal static int XpAt(nome.Port.Cells xsave, int i, int f) {
         return nome.Port.CellsAt(xsave, (1 + (i * XpStride())) + f);
     }
-    public static int XpBegin(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells boxes, nome.Port.Cells xsave) {
-        // Every placeholder of the document, found once: a text node whose
-        // first character is the sentinel, with the box it generated.
-        // Answers how many; nought is every document without a `target-*()`
-        // and costs one look at each text node.
+    public static int XpBeginIndexed(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells boxes, nome.Port.Cells xsave, nome.Port.Cells first) {
         nome.Port.CellsDrop(xsave, 0);
+        nome.Port.CellsDrop(first, 0);
         nome.Port.CellsPush(xsave, nome.Port.CellsLen(text));
         int n = Dom.NodeCount(nodes);
         int i = 0;
@@ -30,40 +27,38 @@ public static class Pageref {
             if (Dom.NodeAt(nodes, i, Dom.NfKind()) == Dom.NkText()) {
                 int at = Dom.NodeAt(nodes, i, Dom.NfStart());
                 int span = Dom.NodeAt(nodes, i, Dom.NfSpan());
-                if (span > 1) {
-                    if (at < nome.Port.CellsLen(text)) {
-                        if (nome.Port.CellsAt(text, at) == Xref.XrSentinel()) {
-                            nome.Port.CellsPush(xsave, i);
-                            nome.Port.CellsPush(xsave, at);
-                            nome.Port.CellsPush(xsave, span);
-                            nome.Port.CellsPush(xsave, -1);
-                        }
-                    }
+                if (Xref.XrIsPlaceholder(text, at, span) == 1) {
+                    nome.Port.CellsPush(xsave, i);
+                    nome.Port.CellsPush(xsave, at);
+                    nome.Port.CellsPush(xsave, span);
+                    nome.Port.CellsPush(xsave, -1);
                 }
             }
             i += 1;
         }
         int np = XpCount(xsave);
-        int nb = Boxtree.BxCount(boxes);
-        int b = 0;
-        if (np > 0) {
-            while (b < nb) {
-                int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
-                int k = 0;
-                if (el >= 0) {
-                    while (k < np) {
-                        if (XpAt(xsave, k, 0) == el) {
-                            if (XpAt(xsave, k, 3) < 0) {
-                                nome.Port.CellsSet(xsave, (1 + (k * XpStride())) + 3, b);
-                            }
-                        }
-                        k += 1;
-                    }
-                }
-                b += 1;
+        int b = Boxtree.BxCount(boxes) - 1;
+        int k = 0;
+        if (np == 0) {
+            return 0;
+        }
+        nome.Port.CellsFill(first, n, -1);
+        while (b >= 0) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if (el >= 0) {
+                nome.Port.CellsSet(first, el, b);
             }
+            b -= 1;
+        }
+        while (k < np) {
+            int node = XpAt(xsave, k, 0);
+            nome.Port.CellsSet(xsave, (1 + (k * XpStride())) + 3, nome.Port.CellsAt(first, node));
+            k += 1;
         }
         return np;
+    }
+    public static int XpBegin(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells boxes, nome.Port.Cells xsave) {
+        return XpBeginIndexed(nodes, text, boxes, xsave, nome.Port.NewCells());
     }
     public static int XpEnd(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells xsave) {
         // Every placeholder node pointed back at its placeholder, and the
@@ -188,16 +183,17 @@ public static class Pageref {
         }
         return 1;
     }
-    public static int XpItemRegistry(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Bytes v, int item, int el, nome.Port.Cells @out, nome.Port.Cells anchors, nome.Port.Cells gcx) {
-        // What item `item` of content value `v`, generated for element
-        // `el`, writes on this round: its code points in `out`. `state` is
-        // the previous round's page of every box (empty for round 0).
-        nome.Port.CellsDrop(@out, 0);
+    internal static int XpPlanRow(nome.Port.Cells plan, int kind, int target, int arg) {
+        nome.Port.CellsPush(plan, kind);
+        nome.Port.CellsPush(plan, target);
+        nome.Port.CellsPush(plan, arg);
+        return 0;
+    }
+    internal static int XpPlanItem(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Bytes v, int item, int el, nome.Port.Cells ids, nome.Port.Cells gcx, nome.Port.Cells first, nome.Port.Cells pseudos, nome.Port.Cells plan, nome.Port.Cells work) {
         byte[] b = nome.Port.BytesBlob(v);
         nome.Port.Cells toks = nome.Port.NewCells();
         nome.Port.Cells items = nome.Port.NewCells();
         nome.Port.Cells run = nome.Port.NewCells();
-        nome.Port.Cells pl = nome.Port.NewCells();
         int back = nome.Port.CellsLen(text);
         int n = 0;
         int end = 0;
@@ -214,7 +210,7 @@ public static class Pageref {
         int fnk = Xref.XrFnAt(b, toks, t);
         int u = Xref.XrArgAt(toks, t, n, 0);
         if (u < 0) {
-            return 0;
+            return XpPlanRow(plan, -1, -1, -1);
         }
         // THE URL, as a run of the text arena: a string's or a
         // `url()`'s characters, or the originating element's attribute.
@@ -251,39 +247,31 @@ public static class Pageref {
             }
         }
         if (uat >= 0) {
-            target = Xref.XrResolve(nodes, attrs, text, root, uat, usp);
+            target = Xref.XrIndexResolve(ids, attrs, text, uat, usp, work);
         }
         nome.Port.CellsDrop(text, back);
         if (target < 0) {
-            return 0;
-        }
-        Margin.MgAssigned(boxes, nodes, state, pages, target, pl);
-        int footPage = Footpayload.FpdSourcePage(anchors, target);
-        if (footPage >= 0) {
-            nome.Port.CellsSet(pl, 0, footPage);
+            return XpPlanRow(plan, -1, -1, -1);
         }
         if ((fnk == Xref.XrFnCounter()) || (fnk == Xref.XrFnCounters())) {
             int c = Xref.XrArgAt(toks, t, n, 1);
             int st = Xref.XrStyleAt(toks, t, n, fnk);
-            int value = 0;
-            int known = 0;
+            int kind = -1;
             int style = -1;
             if (c < 0) {
-                return 0;
+                return XpPlanRow(plan, -1, -1, -1);
             }
             if (nome.Port.CellsAt(toks, c) != Csstokens.CtIdent()) {
-                return 0;
+                return XpPlanRow(plan, -1, -1, -1);
             }
             if (XpIdentIs(b, toks, c, 0) == 1) {
-                value = Counters.CtPageValue(pgc, nome.Port.CellsAt(pl, 0));
-                known = 1;
+                kind = 0;
             }
             if (XpIdentIs(b, toks, c, 1) == 1) {
-                value = Counters.CtPagesValue(pgc, pages);
-                known = 1;
+                kind = 1;
             }
-            if (known == 0) {
-                return 0;
+            if (kind < 0) {
+                return XpPlanRow(plan, -1, -1, -1);
             }
             if (st >= 0) {
                 if (nome.Port.CellsAt(toks, st) == Csstokens.CtIdent()) {
@@ -303,56 +291,49 @@ public static class Pageref {
                     }
                 }
             }
-            Counterformat.CfText(gcx, style, value, @out);
-            return nome.Port.CellsLen(@out);
+            return XpPlanRow(plan, kind, target, style);
         }
         if (fnk == Xref.XrFnText()) {
             int which = Xref.XrWhichAt(b, toks, t, n);
-            nome.Port.Cells raw = nome.Port.NewCells();
-            nome.Port.Cells wmap = nome.Port.NewCells();
             if (which == Stringset.SsText()) {
-                Stringset.SsValue(nodes, text, target, raw, @out, wmap);
+                return XpPlanRow(plan, 2, target, 0);
             }
             if ((which == Stringset.SsBefore()) || (which == Stringset.SsAfter())) {
-                int pb = Margin.MgPseudoBox(boxes, kids, nodes, text, target, which);
+                int slot = target * 2;
+                int pb = -1;
+                if (which == Stringset.SsAfter()) {
+                    slot += 1;
+                }
+                pb = nome.Port.CellsAt(pseudos, slot);
+                if (pb == -2) {
+                    pb = Margin.MgPseudoChild(boxes, kids, nodes, text, target, nome.Port.CellsAt(first, target), which);
+                    nome.Port.CellsSet(pseudos, slot, pb);
+                }
                 if (pb >= 0) {
-                    Margin.MgBoxText(boxes, kids, nodes, text, pb, raw);
-                    Wspace.WsString(raw, @out, wmap);
+                    return XpPlanRow(plan, 3, pb, 0);
                 }
             }
-            return nome.Port.CellsLen(@out);
         }
-        return 0;
+        return XpPlanRow(plan, -1, -1, -1);
     }
-    public static int XpItem(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Bytes v, int item, int el, nome.Port.Cells @out, nome.Port.Cells anchors) {
-        return XpItemRegistry(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, item, el, @out, anchors, nome.Port.NewCells());
-    }
-    public static int XpApplyRegistry(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Cells tdirty, nome.Port.Cells anchors, nome.Port.Cells gcx) {
-        // Every placeholder's text for this round, from the previous
-        // round's `state`. A node whose text CHANGED is pointed at its new
-        // characters, appended to `text`, and its paragraph tainted in
-        // `tdirty` so the incremental text pass breaks it afresh. Answers
-        // how many changed -- nought is the reason the loop may settle.
+    public static int XpPrepare(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, int root, nome.Port.Cells gcx, nome.Port.Cells first, nome.Port.Cells up, nome.Port.Cells plan, nome.Port.Cells work) {
+        nome.Port.CellsDrop(plan, 0);
         int np = XpCount(xsave);
-        nome.Port.Cells up = nome.Port.NewCells();
-        nome.Port.Cells cps = nome.Port.NewCells();
+        nome.Port.Cells ids = nome.Port.NewCells();
+        nome.Port.Cells pseudos = nome.Port.NewCells();
         nome.Port.Bytes v = nome.Port.NewBytes();
-        int changed = 0;
         int i = 0;
         if (np == 0) {
             return 0;
         }
+        Xref.XrIndex(nodes, attrs, text, root, ids);
+        nome.Port.CellsFill(pseudos, 2 * Dom.NodeCount(nodes), -2);
         Textfaces.TfBoxParents(boxes, kids, up);
-        while (nome.Port.CellsLen(tdirty) < Boxtree.BxCount(boxes)) {
-            nome.Port.CellsPush(tdirty, 0);
-        }
         while (i < np) {
-            int node = XpAt(xsave, i, 0);
             int pat = XpAt(xsave, i, 1);
             int psp = XpAt(xsave, i, 2);
             int box = XpAt(xsave, i, 3);
             int el = -1;
-            // THE ORIGINATING ELEMENT is the pseudo-element box's parent's.
             if (box >= 0) {
                 int pb = nome.Port.CellsAt(up, box);
                 if (pb >= 0) {
@@ -362,16 +343,112 @@ public static class Pageref {
                     }
                 }
             }
-            nome.Port.BytesDrop(v, 0);
-            int k = pat + 2;
-            while (k < (pat + psp)) {
-                nome.Port.BytesPush(v, nome.Port.CellsAt(text, k));
-                k += 1;
-            }
-            nome.Port.CellsDrop(cps, 0);
             if (el >= 0) {
-                XpItemRegistry(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, nome.Port.CellsAt(text, pat + 1), el, cps, anchors, gcx);
+                int k = pat + 2;
+                nome.Port.BytesDrop(v, 0);
+                while (k < (pat + psp)) {
+                    nome.Port.BytesPush(v, nome.Port.CellsAt(text, k));
+                    k += 1;
+                }
+                int item = nome.Port.CellsAt(text, pat + 1);
+                XpPlanItem(boxes, kids, nodes, attrs, text, v, item, el, ids, gcx, first, pseudos, plan, work);
+            } else {
+                XpPlanRow(plan, -1, -1, -1);
             }
+            i += 1;
+        }
+        return i;
+    }
+    public static int XpPageIndex(nome.Port.Cells boxes, nome.Port.Cells state, nome.Port.Cells anchors, int n, int pages, nome.Port.Cells index) {
+        nome.Port.CellsDrop(index, 0);
+        if ((nome.Port.CellsLen(state) == 0) && (nome.Port.CellsLen(anchors) == 0)) {
+            return 0;
+        }
+        nome.Port.CellsFill(index, n, -1);
+        int b = Boxtree.BxCount(boxes);
+        int e = n - 1;
+        int first = -1;
+        int visited = 0;
+        int a = nome.Port.CellsLen(anchors) - 4;
+        if (b > nome.Port.CellsLen(state)) {
+            b = nome.Port.CellsLen(state);
+        }
+        while (b > 0) {
+            b -= 1;
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if ((el >= 0) && (nome.Port.CellsAt(state, b) >= 0)) {
+                nome.Port.CellsSet(index, el, b);
+            }
+            visited += 1;
+        }
+        while (e >= 0) {
+            int box = nome.Port.CellsAt(index, e);
+            if (box >= 0) {
+                if ((first < 0) || (box < first)) {
+                    first = box;
+                }
+            }
+            if (first >= 0) {
+                nome.Port.CellsSet(index, e, nome.Port.CellsAt(state, first));
+            } else {
+                nome.Port.CellsSet(index, e, pages - 1);
+            }
+            e -= 1;
+        }
+        while (a >= 0) {
+            int el = nome.Port.CellsAt(anchors, a);
+            if ((el >= 0) && (el < n)) {
+                nome.Port.CellsSet(index, el, nome.Port.CellsAt(anchors, a + 1));
+            }
+            a -= 4;
+        }
+        return visited;
+    }
+    internal static int XpWrite(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells plan, int at, nome.Port.Cells pgc, int pages, nome.Port.Cells index, nome.Port.Cells gcx, nome.Port.Cells cps, nome.Port.Cells raw, nome.Port.Cells wmap) {
+        nome.Port.CellsDrop(cps, 0);
+        int kind = nome.Port.CellsAt(plan, at);
+        int target = nome.Port.CellsAt(plan, at + 1);
+        int arg = nome.Port.CellsAt(plan, at + 2);
+        if (kind == 0) {
+            int page = pages - 1;
+            if (nome.Port.CellsLen(index) > 0) {
+                page = nome.Port.CellsAt(index, target);
+            }
+            Counterformat.CfText(gcx, arg, Counters.CtPageValue(pgc, page), cps);
+        }
+        if (kind == 1) {
+            Counterformat.CfText(gcx, arg, Counters.CtPagesValue(pgc, pages), cps);
+        }
+        if (kind == 2) {
+            Stringset.SsValue(nodes, text, target, raw, cps, wmap);
+        }
+        if (kind == 3) {
+            nome.Port.CellsDrop(raw, 0);
+            Margin.MgBoxText(boxes, kids, nodes, text, target, raw);
+            Wspace.WsString(raw, cps, wmap);
+        }
+        return nome.Port.CellsLen(cps);
+    }
+    public static int XpApplyPlan(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells plan, nome.Port.Cells up, nome.Port.Cells state, nome.Port.Cells pgc, int pages, nome.Port.Cells tdirty, nome.Port.Cells anchors, nome.Port.Cells gcx) {
+        int np = XpCount(xsave);
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells cps = nome.Port.NewCells();
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells wmap = nome.Port.NewCells();
+        int changed = 0;
+        int i = 0;
+        if (np == 0) {
+            return 0;
+        }
+        XpPageIndex(boxes, state, anchors, Dom.NodeCount(nodes), pages, index);
+        while (nome.Port.CellsLen(tdirty) < Boxtree.BxCount(boxes)) {
+            nome.Port.CellsPush(tdirty, 0);
+        }
+        while (i < np) {
+            int node = XpAt(xsave, i, 0);
+            int pat = XpAt(xsave, i, 1);
+            int box = XpAt(xsave, i, 3);
+            XpWrite(boxes, kids, nodes, text, plan, i * 3, pgc, pages, index, gcx, cps, raw, wmap);
             // UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
             // never being a page reference's text.
             int cat = Dom.NodeAt(nodes, node, Dom.NfStart());
@@ -409,11 +486,5 @@ public static class Pageref {
             i += 1;
         }
         return changed;
-    }
-    public static int XpApplyAnchors(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Cells tdirty, nome.Port.Cells anchors) {
-        return XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, anchors, nome.Port.NewCells());
-    }
-    public static int XpApply(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Cells tdirty) {
-        return XpApplyAnchors(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, nome.Port.NewCells());
     }
 }

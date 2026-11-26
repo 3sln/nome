@@ -11,11 +11,12 @@
 (ns nome.pagereftest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-push cells-len cells-at]]
+            [nome.port :refer [cells-push cells-len cells-at cells-fill cells-set]]
             [nome.dom :refer [new-node node-at node-put nk-text nk-element
-                              nf-start nf-span]]
-            [nome.xref :refer [xr-placeholder xr-sentinel]]
-            [nome.pageref :refer [xp-begin xp-count xp-end]]
+                              nf-start nf-span new-element append-child add-attr]]
+            [nome.xref :refer [xr-placeholder xr-sentinel xr-index xr-index-resolve]]
+            [nome.boxtree :refer [box-stride bf-el]]
+            [nome.pageref :refer [xp-begin xp-count xp-end xp-page-index]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -43,3 +44,58 @@
       (assert-eq (node-at nodes p (nf-start)) 2 "pointed at its placeholder")
       (assert-eq (node-at nodes p (nf-span)) 32 "...all of it")
       (assert-eq (cells-len text) 34 "and the arena as the projection found it"))))
+
+(deftest test-xref-index-light-tree-and-probe-count
+  (let [^Cells nodes (new-cells) ^Cells text (new-cells) ^Cells attrs (new-cells)
+        ^Cells ids (new-cells) ^Cells work (new-cells)
+        ^I32 root (new-element nodes 0 0 -1 0)
+        ^I32 later (new-element nodes 0 0 -1 0)
+        ^I32 first (new-element nodes 0 0 -1 0)
+        ^I32 collision (new-element nodes 0 0 -1 0)
+        ^:mut ^I32 i 0]
+    ;; id, Ad, BG, #Ad, #BG, #ad. Ad and BG hash to the same slot.
+    (cells-push text 105) (cells-push text 100)
+    (cells-push text 65) (cells-push text 100)
+    (cells-push text 66) (cells-push text 71)
+    (cells-push text 35) (cells-push text 65) (cells-push text 100)
+    (cells-push text 35) (cells-push text 66) (cells-push text 71)
+    (cells-push text 35) (cells-push text 97) (cells-push text 100)
+    (while (< i 1024)
+      (let [^I32 kid (new-element nodes 0 0 -1 0)]
+        (append-child nodes root kid)
+        (set i (+ i 1))))
+    (append-child nodes root first)
+    (append-child nodes root later)
+    (append-child nodes root collision)
+    (add-attr nodes attrs later 0 2 2 2)
+    (add-attr nodes attrs first 0 2 2 2)
+    (add-attr nodes attrs collision 0 2 4 2)
+    (assert-eq (xr-index nodes attrs text root ids) 1028 "one visit per light-tree node")
+    (cells-push work 0)
+    (set i 0)
+    (while (< i 64)
+      (do (assert-eq (xr-index-resolve ids attrs text 6 3 work) first "first in tree order")
+          (assert-eq (xr-index-resolve ids attrs text 9 3 work) collision "same-hash IDs stay distinct")
+          (set i (+ i 1))))
+    (assert-eq (cells-at work 0) (* 64 3) "one and two probes, independent of filler nodes")
+    (assert-eq (xr-index-resolve ids attrs text 12 3 work) -3 "IDs are case sensitive")))
+
+(deftest test-xref-page-index-box-order-and-footnotes
+  (let [^Cells boxes (new-cells) ^Cells state (new-cells) ^Cells anchors (new-cells)
+        ^Cells index (new-cells)]
+    (cells-fill boxes (* (box-stride) 5) 0)
+    (cells-set boxes (bf-el) 4)
+    (cells-set boxes (+ (box-stride) (bf-el)) 2)
+    (cells-set boxes (+ (* (box-stride) 2) (bf-el)) 6)
+    (cells-set boxes (+ (* (box-stride) 3) (bf-el)) 5)
+    (cells-set boxes (+ (* (box-stride) 4) (bf-el)) 8)
+    (cells-push state 1) (cells-push state 0) (cells-push state -1)
+    (cells-push state 2) (cells-push state 3)
+    (cells-push anchors 5) (cells-push anchors 4) (cells-push anchors 0) (cells-push anchors 0)
+    (cells-push anchors 5) (cells-push anchors 3) (cells-push anchors 0) (cells-push anchors 0)
+    (assert-eq (xp-page-index boxes state anchors 10 5 index) 5 "each layout box visited once")
+    (assert-eq (cells-at index 2) 1 "earliest box wins even when its element sorts later")
+    (assert-eq (cells-at index 3) 1 "boxless target inherits the next eligible box")
+    (assert-eq (cells-at index 5) 4 "first detached footnote placement overrides layout")
+    (assert-eq (cells-at index 6) 3 "unplaced box does not count")
+    (assert-eq (cells-at index 9) 4 "no following box uses the final page")))

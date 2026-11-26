@@ -30,4 +30,85 @@ public static class Pagereftest {
         nome.Port.AssertEq(Dom.NodeAt(nodes, p, Dom.NfSpan()), 32, "...all of it");
         nome.Port.AssertEq(nome.Port.CellsLen(text), 34, "and the arena as the projection found it");
     }
+    [Xunit.Fact]
+    public static void TestXrefIndexLightTreeAndProbeCount() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells attrs = nome.Port.NewCells();
+        nome.Port.Cells ids = nome.Port.NewCells();
+        nome.Port.Cells work = nome.Port.NewCells();
+        int root = Dom.NewElement(nodes, 0, 0, -1, 0);
+        int later = Dom.NewElement(nodes, 0, 0, -1, 0);
+        int first = Dom.NewElement(nodes, 0, 0, -1, 0);
+        int collision = Dom.NewElement(nodes, 0, 0, -1, 0);
+        int i = 0;
+        nome.Port.CellsPush(text, 105);
+        nome.Port.CellsPush(text, 100);
+        nome.Port.CellsPush(text, 65);
+        nome.Port.CellsPush(text, 100);
+        nome.Port.CellsPush(text, 66);
+        nome.Port.CellsPush(text, 71);
+        nome.Port.CellsPush(text, 35);
+        nome.Port.CellsPush(text, 65);
+        nome.Port.CellsPush(text, 100);
+        nome.Port.CellsPush(text, 35);
+        nome.Port.CellsPush(text, 66);
+        nome.Port.CellsPush(text, 71);
+        nome.Port.CellsPush(text, 35);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 100);
+        while (i < 1024) {
+            int kid = Dom.NewElement(nodes, 0, 0, -1, 0);
+            Dom.AppendChild(nodes, root, kid);
+            i += 1;
+        }
+        Dom.AppendChild(nodes, root, first);
+        Dom.AppendChild(nodes, root, later);
+        Dom.AppendChild(nodes, root, collision);
+        Dom.AddAttr(nodes, attrs, later, 0, 2, 2, 2);
+        Dom.AddAttr(nodes, attrs, first, 0, 2, 2, 2);
+        Dom.AddAttr(nodes, attrs, collision, 0, 2, 4, 2);
+        nome.Port.AssertEq(Xref.XrIndex(nodes, attrs, text, root, ids), 1028, "one visit per light-tree node");
+        nome.Port.CellsPush(work, 0);
+        i = 0;
+        while (i < 64) {
+            nome.Port.AssertEq(Xref.XrIndexResolve(ids, attrs, text, 6, 3, work), first, "first in tree order");
+            nome.Port.AssertEq(Xref.XrIndexResolve(ids, attrs, text, 9, 3, work), collision, "same-hash IDs stay distinct");
+            i += 1;
+        }
+        nome.Port.AssertEq(nome.Port.CellsAt(work, 0), 64 * 3, "one and two probes, independent of filler nodes");
+        nome.Port.AssertEq(Xref.XrIndexResolve(ids, attrs, text, 12, 3, work), -3, "IDs are case sensitive");
+    }
+    [Xunit.Fact]
+    public static void TestXrefPageIndexBoxOrderAndFootnotes() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        nome.Port.Cells anchors = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.CellsFill(boxes, Boxtree.BoxStride() * 5, 0);
+        nome.Port.CellsSet(boxes, Boxtree.BfEl(), 4);
+        nome.Port.CellsSet(boxes, Boxtree.BoxStride() + Boxtree.BfEl(), 2);
+        nome.Port.CellsSet(boxes, (Boxtree.BoxStride() * 2) + Boxtree.BfEl(), 6);
+        nome.Port.CellsSet(boxes, (Boxtree.BoxStride() * 3) + Boxtree.BfEl(), 5);
+        nome.Port.CellsSet(boxes, (Boxtree.BoxStride() * 4) + Boxtree.BfEl(), 8);
+        nome.Port.CellsPush(state, 1);
+        nome.Port.CellsPush(state, 0);
+        nome.Port.CellsPush(state, -1);
+        nome.Port.CellsPush(state, 2);
+        nome.Port.CellsPush(state, 3);
+        nome.Port.CellsPush(anchors, 5);
+        nome.Port.CellsPush(anchors, 4);
+        nome.Port.CellsPush(anchors, 0);
+        nome.Port.CellsPush(anchors, 0);
+        nome.Port.CellsPush(anchors, 5);
+        nome.Port.CellsPush(anchors, 3);
+        nome.Port.CellsPush(anchors, 0);
+        nome.Port.CellsPush(anchors, 0);
+        nome.Port.AssertEq(Pageref.XpPageIndex(boxes, state, anchors, 10, 5, index), 5, "each layout box visited once");
+        nome.Port.AssertEq(nome.Port.CellsAt(index, 2), 1, "earliest box wins even when its element sorts later");
+        nome.Port.AssertEq(nome.Port.CellsAt(index, 3), 1, "boxless target inherits the next eligible box");
+        nome.Port.AssertEq(nome.Port.CellsAt(index, 5), 4, "first detached footnote placement overrides layout");
+        nome.Port.AssertEq(nome.Port.CellsAt(index, 6), 3, "unplaced box does not count");
+        nome.Port.AssertEq(nome.Port.CellsAt(index, 9), 4, "no following box uses the final page");
+    }
 }

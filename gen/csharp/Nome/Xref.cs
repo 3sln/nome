@@ -579,9 +579,87 @@ public static class Xref {
         }
         return el;
     }
+    internal static int XrIndexSlot(nome.Port.Cells ids, nome.Port.Cells attrs, nome.Port.Cells text, int at, int span, nome.Port.Cells work) {
+        int slots = nome.Port.CellsLen(ids) / 2;
+        int hash = 1;
+        int i = 0;
+        while (i < span) {
+            hash = ((hash * 29) + nome.Port.CellsAt(text, at + i)) % 16777213;
+            i += 1;
+        }
+        int slot = hash % slots;
+        int probes = 1;
+        int search = 1;
+        while (search == 1) {
+            int attr = nome.Port.CellsAt(ids, slot * 2);
+            if (attr < 0) {
+                search = 0;
+            } else if (XrSame(text, Dom.AttrAt(attrs, attr, Dom.AfValue()), Dom.AttrAt(attrs, attr, Dom.AfValueSpan()), at, span) == 1) {
+                search = 0;
+            } else {
+                slot = (slot + 1) % slots;
+                probes += 1;
+            }
+        }
+        if (nome.Port.CellsLen(work) > 0) {
+            nome.Port.CellsSet(work, 0, nome.Port.CellsAt(work, 0) + probes);
+        }
+        return slot * 2;
+    }
+    public static int XrIndex(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, nome.Port.Cells ids) {
+        nome.Port.CellsDrop(ids, 0);
+        nome.Port.CellsFill(ids, (4 * Dom.NodeCount(nodes)) + 2, -1);
+        nome.Port.Cells work = nome.Port.NewCells();
+        int node = root;
+        int visited = 0;
+        while (node >= 0) {
+            if (Dom.NodeAt(nodes, node, Dom.NfKind()) == Dom.NkElement()) {
+                int attr = XrIdOf(nodes, attrs, text, node);
+                if (attr >= 0) {
+                    int span = Dom.AttrAt(attrs, attr, Dom.AfValueSpan());
+                    if (span > 0) {
+                        int start = Dom.AttrAt(attrs, attr, Dom.AfValue());
+                        int slot = XrIndexSlot(ids, attrs, text, start, span, work);
+                        if (nome.Port.CellsAt(ids, slot) < 0) {
+                            nome.Port.CellsSet(ids, slot, attr);
+                            nome.Port.CellsSet(ids, slot + 1, node);
+                        }
+                    }
+                }
+            }
+            visited += 1;
+            node = XrNextInDoc(nodes, node, root);
+        }
+        return visited;
+    }
+    public static int XrIndexResolve(nome.Port.Cells ids, nome.Port.Cells attrs, nome.Port.Cells text, int at, int span, nome.Port.Cells work) {
+        int status = XrStatus(text, at, span);
+        if (status != XrOk()) {
+            return 0 - status;
+        }
+        int start = XrFragmentAt(text, at, span);
+        int count = XrFragmentSpan(text, at, span);
+        if (count <= 0) {
+            return 0 - XrNoElement();
+        }
+        int slot = XrIndexSlot(ids, attrs, text, start, count, work);
+        int node = nome.Port.CellsAt(ids, slot + 1);
+        if (node < 0) {
+            return 0 - XrNoElement();
+        }
+        return node;
+    }
     public static int XrSentinel() {
         // U+FFFF, a noncharacter: no document's text holds it.
         return 65535;
+    }
+    public static int XrIsPlaceholder(nome.Port.Cells text, int start, int span) {
+        if ((span > 1) && (start < nome.Port.CellsLen(text))) {
+            if (nome.Port.CellsAt(text, start) == XrSentinel()) {
+                return 1;
+            }
+        }
+        return 0;
     }
     public static int XrPlaceholder(nome.Port.Cells nodes, nome.Port.Cells text, byte[] tb, int n, int item) {
         // The placeholder text node for item `item` of the content value

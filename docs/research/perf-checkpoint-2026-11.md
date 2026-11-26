@@ -1058,3 +1058,50 @@ Go, Rust, Java, and C# with the same runtime and inputs in both arms.
 
 BA3 was rebased onto D1338, whose four-host inventory recorded the same
 1,314 PDF hashes. BA3 leaves the D1338 driver build inputs byte-identical.
+
+## 12. Page-reference indexing (BA1)
+
+The projection builds a light-tree ID index and the first-box table before
+its first text pass. It parses each reference once, including its URL and
+counter style. Each pagination round derives an element-to-page table from
+the current box state. Its suffix minimum retains the earliest eligible
+box in layout order, and the first detached footnote placement can supply
+the target page. The text pass still sees current target text, including
+generated pseudo content.
+
+The duplicate projection came from `tf-derive-plan`. It asked for font
+fallback while reading U+FFFF and the serialized CSS of a bold reference
+placeholder. Font derivation now gets the originating style's base-face
+request, and the text pass reads the resolved characters. The engine
+checks count pending-face requests for a bold page counter, bold target
+text, and a literal control.
+
+The ID index law uses 1,024 unrelated nodes, duplicate IDs and two IDs
+with the same hash. In the guard, 64 lookups of each ID still use exactly
+192 probes. The page index law checks one visit per placed box and covers
+box order, missing boxes and detached footnote anchors.
+
+The paired native samples compare the exact D1339 parent build with the BA1
+build. Each median uses three forward/reverse pairs after one warm-up. CPU cells
+show the minimum and median in seconds for each build.
+
+| Workload | Pages | Go instructions (G) | Go CPU min/median (s) | Rust instructions (G) | Rust CPU min/median (s) |
+|---|---:|---:|---:|---:|---:|
+| mixed | 208 | 23.773 → 23.703 | 2.048/2.130 → 2.099/2.113 | 13.912 → 13.914 | 1.315/1.380 → 1.353/1.357 |
+| book12 | 96 | 10.004 → 9.977 | 0.832/0.874 → 0.815/0.847 | 5.710 → 5.711 | 0.505/0.508 → 0.504/0.508 |
+| book48 | 384 | 41.431 → 41.021 | 3.422/3.732 → 3.259/3.812 | 23.672 → 23.693 | 1.941/2.159 → 2.002/2.127 |
+| book192 | 1536 | 176.630 → 177.606 | 16.730/16.763 → 17.872/18.289 | 102.786 → 102.703 | 8.267/8.337 → 8.031/8.532 |
+| realistic12 | 101 | 248.342 → 124.882 | 23.563/23.840 → 12.179/12.208 | 141.602 → 70.621 | 8.381/8.756 → 4.170/4.283 |
+
+The realistic book's retired instructions fell by 50% on both hosts.
+Mixed and stock-book instruction medians stayed within 1%. Go's stock
+192-chapter CPU median rose 9.1%, within the change seen between identical
+BA3 arms under shared load. All 1,314 baseline PDFs matched byte for byte
+across the two builds and across all four hosts. The realistic book's
+1,139,203-byte PDF also matched in all eight renders. Its SHA-256 was
+`c08f613a10ea6c8178933bca4dae5cb67757670eea7f1115dd814edbfb6d2ea5`.
+
+The stock `smalldocs.sh 12` smoke run retained 13 pages and 263,429 bytes in
+each one-process arm. Its single-sample process CPU was 0.150 → 0.150 s in
+Go, and its Rust thread CPU was 0.1149 → 0.0859 s. The paired mixed batch
+above provides the repeated small-document measurement.

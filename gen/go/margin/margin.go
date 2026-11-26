@@ -987,19 +987,9 @@ func MgStrStride() int32 {
 	return 7
 }
 
-func MgPseudoBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, el int32, which int32) int32 {
+func MgPseudoChild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, el int32, eb int32, which int32) int32 {
 	textV := text.V
-	// The `::before` (`ss-before`) or `::after` box of `el`'s first
-	// box, or -1.
-	var nb int32 = boxtree.BxCount(boxes)
-	var eb int32 = -1
-	var b int32 = 0
-	for (b < nb) && (eb < 0) {
-		if boxtree.BxAt(boxes, b, boxtree.BfEl()) == el {
-			eb = b
-		}
-		b += 1
-	}
+	// The requested pseudo-element in the element's first box.
 	if eb < 0 {
 		return -1
 	}
@@ -1036,6 +1026,21 @@ func MgPseudoBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *p
 		k += 1
 	}
 	return -1
+}
+
+func MgPseudoBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, el int32, which int32) int32 {
+	// The `::before` (`ss-before`) or `::after` box of `el`'s first
+	// box, or -1.
+	var nb int32 = boxtree.BxCount(boxes)
+	var eb int32 = -1
+	var b int32 = 0
+	for (b < nb) && (eb < 0) {
+		if boxtree.BxAt(boxes, b, boxtree.BfEl()) == el {
+			eb = b
+		}
+		b += 1
+	}
+	return MgPseudoChild(boxes, kids, nodes, text, el, eb, which)
 }
 
 func MgBoxText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, b int32, raw *port.Cells) int32 {

@@ -38,18 +38,18 @@
 ;; that are. The conservative reading refuses it, and refusing it is what the
 ;; section asks for when it cannot be shown to be the current document.
 (ns nome.xref
-  (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-len cells-at cells-drop cells-push blob-u8]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-len cells-at cells-drop cells-push cells-fill cells-set blob-u8]]
             [nome.csstokens :refer [ct-ident ct-string ct-url ct-function
                                     ct-whitespace ct-comment ct-comma
                                     ct-rparen name-cp name-next]]
-            [nome.dom :refer [node-at nf-kind nf-tag nf-attrs nf-next
+            [nome.dom :refer [node-at node-count nf-kind nf-tag nf-start nf-span nf-attrs nf-next
                               nf-parent nk-element attr-at af-name
                               af-name-span af-value af-value-span af-next
                               first-child new-element append-child
                               add-attr new-node nk-text]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+                              + - * < > <= >= == != and quot rem]]))
 
 (defn ^:pub ^I32 xr-ok [] (return 0))
 (defn ^:pub ^I32 xr-no-fragment []
@@ -490,6 +490,63 @@
         (return (- 0 (xr-no-element))))
       (return el))))
 
+;; A projection's first element for each ID in light-tree order. Each
+;; occupied slot holds its attribute and node, so collision checks use the
+;; original characters without walking the element's attributes again.
+(defn ^I32 xr-index-slot [^Cells ids ^Cells attrs ^Cells text ^I32 at ^I32 span
+                          ^:mut ^Cells work]
+  (let [^I32 slots (quot (cells-len ids) 2)
+        ^:mut ^I32 hash 1 ^:mut ^I32 i 0]
+    (while (< i span)
+      (do (set hash (rem (+ (* hash 29) (cells-at text (+ at i))) 16777213))
+          (set i (+ i 1))))
+    (let [^:mut ^I32 slot (rem hash slots) ^:mut ^I32 probes 1
+          ^:mut ^I32 search 1]
+      (while (== search 1)
+        (let [^I32 attr (cells-at ids (* slot 2))]
+          (if (< attr 0)
+            (set search 0)
+            (if (== (xr-same text (attr-at attrs attr (af-value))
+                                (attr-at attrs attr (af-value-span)) at span) 1)
+              (set search 0)
+              (do (set slot (rem (+ slot 1) slots))
+                  (set probes (+ probes 1)))))))
+      (if (> (cells-len work) 0)
+        (cells-set work 0 (+ (cells-at work 0) probes)))
+      (return (* slot 2)))))
+
+(defn ^:pub ^I32 xr-index [^Cells nodes ^Cells attrs ^Cells text ^I32 root
+                          ^:mut ^Cells ids]
+  (cells-drop ids 0)
+  (cells-fill ids (+ (* 4 (node-count nodes)) 2) -1)
+  (let [^Cells work (new-cells) ^:mut ^I32 node root ^:mut ^I32 visited 0]
+    (while (>= node 0)
+      (do (if (== (node-at nodes node (nf-kind)) (nk-element))
+            (let [^I32 attr (xr-id-of nodes attrs text node)]
+              (if (>= attr 0)
+                (let [^I32 span (attr-at attrs attr (af-value-span))]
+                  (if (> span 0)
+                    (let [^I32 start (attr-at attrs attr (af-value))
+                          ^I32 slot (xr-index-slot ids attrs text start span work)]
+                      (if (< (cells-at ids slot) 0)
+                        (do (cells-set ids slot attr)
+                            (cells-set ids (+ slot 1) node)))))))))
+          (set visited (+ visited 1))
+          (set node (xr-next-in-doc nodes node root))))
+    (return visited)))
+
+(defn ^:pub ^I32 xr-index-resolve [^Cells ids ^Cells attrs ^Cells text
+                                  ^I32 at ^I32 span ^:mut ^Cells work]
+  (let [^I32 status (xr-status text at span)]
+    (if (!= status (xr-ok)) (return (- 0 status))))
+  (let [^I32 start (xr-fragment-at text at span)
+        ^I32 count (xr-fragment-span text at span)]
+    (if (<= count 0) (return (- 0 (xr-no-element))))
+    (let [^I32 slot (xr-index-slot ids attrs text start count work)
+          ^I32 node (cells-at ids (+ slot 1))]
+      (if (< node 0) (return (- 0 (xr-no-element))))
+      (return node))))
+
 ;; ------------------------------------------------------- the placeholder
 ;;
 ;; A `target-*()` ITEM IS A TEXT NODE WHOSE CHARACTERS THE PROJECTION WRITES
@@ -503,6 +560,11 @@
 (defn ^:pub ^I32 xr-sentinel []
   (comment "U+FFFF, a noncharacter: no document's text holds it.")
   (return 65535))
+
+(defn ^:pub ^I32 xr-is-placeholder [^Cells text ^I32 start ^I32 span]
+  (if (and (> span 1) (< start (cells-len text)))
+    (if (== (cells-at text start) (xr-sentinel)) (return 1)))
+  (return 0))
 
 (defn ^:pub ^I32 xr-placeholder [^:mut ^Cells nodes ^:mut ^Cells text
                                  ^Blob tb ^I32 n ^I32 item]

@@ -545,6 +545,8 @@ public static class Projloop {
         nome.Port.Cells tpd = nome.Port.NewCells();
         nome.Port.Cells twc = nome.Port.NewCells();
         nome.Port.Cells xsave = nome.Port.NewCells();
+        nome.Port.Cells xplan = nome.Port.NewCells();
+        nome.Port.Cells xup = nome.Port.NewCells();
         nome.Port.Cells xpgc = nome.Port.NewCells();
         nome.Port.Cells notes = nome.Port.NewCells();
         nome.Port.Cells noteout = nome.Port.NewCells();
@@ -616,9 +618,11 @@ public static class Projloop {
         if (flow == 1) {
             Footflow.FlWidths(notes, nome.Port.CellsAt(pmetrics, 2), model);
         }
-        if (Pageref.XpBegin(nodes, text, boxes, xsave) > 0) {
+        nome.Port.Cells xfirst = nome.Port.NewCells();
+        if (Pageref.XpBeginIndexed(nodes, text, boxes, xsave, xfirst) > 0) {
+            Pageref.XpPrepare(boxes, kids, nodes, attrs, text, xsave, relem, gcx, xfirst, xup, xplan, nome.Port.NewCells());
             Margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, Round.RdProjectionProgression(brk, broot, mode, dir), xpgc);
-            Pageref.XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, nome.Port.NewCells(), xpgc, 1, relem, tdirty, nome.Port.NewCells(), gcx);
+            Pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, nome.Port.NewCells(), xpgc, 1, tdirty, nome.Port.NewCells(), gcx);
         }
         // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
         // text pass reads to measure its line.
@@ -735,7 +739,7 @@ public static class Projloop {
             if (Pageref.XpCount(xsave) > 0) {
                 Footpayload.FpdFrameView(geo, pframes, pview);
                 Margin.MgPageCountersFrames(cpg, cdt, cdx, cdb, pview, nome.Port.CellsLen(pagefrags), Round.RdProjectionProgression(brk, broot, mode, dir), xpgc);
-                xchanged = Pageref.XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, state, xpgc, nome.Port.CellsLen(pagefrags), relem, tdirty, fanchors, gcx);
+                xchanged = Pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, nome.Port.CellsLen(pagefrags), tdirty, fanchors, gcx);
             }
             if (width == 0) {
                 width = nome.Port.CellsLen(state);

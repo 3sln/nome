@@ -13,7 +13,7 @@
 ;; stands (`xr-placeholder`: a text node holding `xr-sentinel`, the item's
 ;; index and the value's bytes), because it cannot know the page. Here each
 ;; placeholder is found once a projection (`xp-begin`), its node pointed at
-;; fresh characters each round (`xp-apply`) and pointed back at the
+;; fresh characters each round (`xp-apply-plan`) and pointed back at the
 ;; placeholder when the projection is done (`xp-end`) -- the document's text
 ;; arena is extended for the projection and cut back after it, so a
 ;; `Document` is the same before and after.
@@ -40,18 +40,17 @@
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
                               bytes-push bytes-drop bytes-blob bytes-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
-                               cells-set]]
+                               cells-set cells-fill]]
             [nome.dom :refer [node-at node-put node-count nf-kind nf-start
                               nf-span nf-attrs nk-text attr-at af-name
                               af-name-span af-value af-value-span af-next]]
-            [nome.footpayload :refer [fpd-source-page]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.csstokens :refer [css-tokenize ct-ident ct-string ct-url
                                     ct-function ct-rparen name-cp name-next]]
             [nome.contentlist :refer [cl-alt-at cl-read cl-token]]
-            [nome.xref :refer [xr-sentinel xr-fn-at xr-fn-counter
+            [nome.xref :refer [xr-is-placeholder xr-fn-at xr-fn-counter
                                xr-fn-counters xr-fn-text xr-arg-at
-                               xr-style-at xr-which-at xr-resolve]]
+                               xr-style-at xr-which-at xr-index xr-index-resolve]]
             [nome.counters :refer [ct-page-value ct-pages-value]]
             [nome.counterstyle :refer [cs-predefined cs-text cs-name-none]]
             [nome.counterdata :refer [cr-lookup cr-scope]]
@@ -60,7 +59,7 @@
             [nome.wspace :refer [ws-string]]
             [nome.textfaces :refer [tf-box-parents]]
             [nome.textpass :refer [tc-taint]]
-            [nome.margin :refer [mg-assigned mg-pseudo-box mg-box-text]]
+            [nome.margin :refer [mg-pseudo-child mg-box-text]]
             [kin.lang :refer [defn return let set while if do comment quot
                               + - * < > <= >= == != and or]]))
 
@@ -78,43 +77,39 @@
 (defn ^I32 xp-at [^Cells xsave ^I32 i ^I32 f]
   (return (cells-at xsave (+ (+ 1 (* i (xp-stride))) f))))
 
-(defn ^:pub ^I32 xp-begin [^Cells nodes ^Cells text ^Cells boxes
-                           ^:mut ^Cells xsave]
-  (comment "Every placeholder of the document, found once: a text node whose")
-  (comment "first character is the sentinel, with the box it generated.")
-  (comment "Answers how many; nought is every document without a `target-*()`")
-  (comment "and costs one look at each text node.")
+(defn ^:pub ^I32 xp-begin-indexed [^Cells nodes ^Cells text ^Cells boxes
+                                   ^:mut ^Cells xsave ^:mut ^Cells first]
   (cells-drop xsave 0)
+  (cells-drop first 0)
   (cells-push xsave (cells-len text))
-  (let [^I32 n (node-count nodes)
-        ^:mut ^I32 i 0]
+  (let [^I32 n (node-count nodes) ^:mut ^I32 i 0]
     (while (< i n)
       (do (if (== (node-at nodes i (nf-kind)) (nk-text))
             (let [^I32 at (node-at nodes i (nf-start))
                   ^I32 span (node-at nodes i (nf-span))]
-              (if (> span 1)
-                (if (< at (cells-len text))
-                  (if (== (cells-at text at) (xr-sentinel))
-                    (do (cells-push xsave i)
-                        (cells-push xsave at)
-                        (cells-push xsave span)
-                        (cells-push xsave -1)))))))
+              (if (== (xr-is-placeholder text at span) 1)
+                (do (cells-push xsave i)
+                    (cells-push xsave at)
+                    (cells-push xsave span)
+                    (cells-push xsave -1)))))
           (set i (+ i 1))))
     (let [^I32 np (xp-count xsave)
-          ^I32 nb (bx-count boxes)
-          ^:mut ^I32 b 0]
-      (if (> np 0)
-        (while (< b nb)
-          (do (let [^I32 el (bx-at boxes b (bf-el))
-                    ^:mut ^I32 k 0]
-                (if (>= el 0)
-                  (while (< k np)
-                    (do (if (== (xp-at xsave k 0) el)
-                          (if (< (xp-at xsave k 3) 0)
-                            (cells-set xsave (+ (+ 1 (* k (xp-stride))) 3) b)))
-                        (set k (+ k 1))))))
-              (set b (+ b 1)))))
+          ^:mut ^I32 b (- (bx-count boxes) 1) ^:mut ^I32 k 0]
+      (if (== np 0) (return 0))
+      (cells-fill first n -1)
+      (while (>= b 0)
+        (do (let [^I32 el (bx-at boxes b (bf-el))]
+              (if (>= el 0) (cells-set first el b)))
+            (set b (- b 1))))
+      (while (< k np)
+        (do (let [^I32 node (xp-at xsave k 0)]
+              (cells-set xsave (+ (+ 1 (* k (xp-stride))) 3) (cells-at first node)))
+            (set k (+ k 1))))
       (return np))))
+
+(defn ^:pub ^I32 xp-begin [^Cells nodes ^Cells text ^Cells boxes
+                           ^:mut ^Cells xsave]
+  (return (xp-begin-indexed nodes text boxes xsave (new-cells))))
 
 (defn ^:pub ^I32 xp-end [^:mut ^Cells nodes ^:mut ^Cells text ^Cells xsave]
   (comment "Every placeholder node pointed back at its placeholder, and the")
@@ -205,23 +200,20 @@
       (return 0))
     (return 1)))
 
-(defn ^:pub ^I32 xp-item-registry [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
-                          ^:mut ^Cells text ^Cells state ^Cells pgc
-                          ^I32 pages ^I32 root ^Bytes v ^I32 item ^I32 el
-                          ^:mut ^Cells out ^Cells anchors ^Cells gcx]
-  (comment "What item `item` of content value `v`, generated for element")
-  (comment "`el`, writes on this round: its code points in `out`. `state` is")
-  (comment "the previous round's page of every box (empty for round 0).")
-  (cells-drop out 0)
-  (let [^Blob b (bytes-blob v)
-        ^Cells toks (new-cells)
-        ^Cells items (new-cells)
-        ^Cells run (new-cells)
-        ^Cells pl (new-cells)
+;; Plan rows are [kind, target, argument]: page or pages with a counter
+;; style, a source element's text, or a pseudo box's generated text.
+(defn ^I32 xp-plan-row [^:mut ^Cells plan ^I32 kind ^I32 target ^I32 arg]
+  (cells-push plan kind) (cells-push plan target) (cells-push plan arg)
+  (return 0))
+
+(defn ^I32 xp-plan-item [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
+                         ^:mut ^Cells text ^Bytes v ^I32 item ^I32 el
+                         ^Cells ids ^Cells gcx ^Cells first ^:mut ^Cells pseudos
+                         ^:mut ^Cells plan ^:mut ^Cells work]
+  (let [^Blob b (bytes-blob v) ^Cells toks (new-cells)
+        ^Cells items (new-cells) ^Cells run (new-cells)
         ^I32 back (cells-len text)
-        ^:mut ^I32 n 0
-        ^:mut ^I32 end 0
-        ^:mut ^I32 target -1]
+        ^:mut ^I32 n 0 ^:mut ^I32 end 0 ^:mut ^I32 target -1]
     (css-tokenize toks b)
     (set n (cells-len toks))
     (set end n)
@@ -233,7 +225,7 @@
           ^I32 fnk (xr-fn-at b toks t)
           ^I32 u (xr-arg-at toks t n 0)]
       (if (< u 0)
-        (return 0))
+        (return (xp-plan-row plan -1 -1 -1)))
       (comment "THE URL, as a run of the text arena: a string's or a")
       (comment "`url()`'s characters, or the originating element's attribute.")
       (let [^I32 uk (cells-at toks u)
@@ -262,33 +254,21 @@
                 (do (set uat (cells-at run 0))
                     (set usp (cells-at run 1)))))))
         (if (>= uat 0)
-          (set target (xr-resolve nodes attrs text root uat usp))))
+          (set target (xr-index-resolve ids attrs text uat usp work))))
       (cells-drop text back)
       (if (< target 0)
-        (return 0))
-      (mg-assigned boxes nodes state pages target pl)
-      ;; Detached generated spans have later node numbers than ordinary
-      ;; source elements. Their order cannot locate a moved footnote body.
-      (let [^I32 foot-page (fpd-source-page anchors target)]
-        (if (>= foot-page 0) (cells-set pl 0 foot-page)))
+        (return (xp-plan-row plan -1 -1 -1)))
       (if (or (== fnk (xr-fn-counter)) (== fnk (xr-fn-counters)))
         (let [^I32 c (xr-arg-at toks t n 1)
               ^I32 st (xr-style-at toks t n fnk)
-              ^:mut ^I32 value 0
-              ^:mut ^I32 known 0
-              ^:mut ^I32 style -1]
+              ^:mut ^I32 kind -1 ^:mut ^I32 style -1]
           (if (< c 0)
-            (return 0))
+            (return (xp-plan-row plan -1 -1 -1)))
           (if (!= (cells-at toks c) (ct-ident))
-            (return 0))
-          (if (== (xp-ident-is b toks c 0) 1)
-            (do (set value (ct-page-value pgc (cells-at pl 0)))
-                (set known 1)))
-          (if (== (xp-ident-is b toks c 1) 1)
-            (do (set value (ct-pages-value pgc pages))
-                (set known 1)))
-          (if (== known 0)
-            (return 0))
+            (return (xp-plan-row plan -1 -1 -1)))
+          (if (== (xp-ident-is b toks c 0) 1) (set kind 0))
+          (if (== (xp-ident-is b toks c 1) 1) (set kind 1))
+          (if (< kind 0) (return (xp-plan-row plan -1 -1 -1)))
           (if (>= st 0)
             (if (== (cells-at toks st) (ct-ident))
               (let [^Cells name (new-cells)
@@ -302,69 +282,125 @@
                  (set style -2)
                  (let [^I32 scope (cr-scope gcx el)]
                   (set style (cr-lookup gcx name 0 (cells-len name) scope)))))))
-          (cf-text gcx style value out)
-          (return (cells-len out))))
+          (return (xp-plan-row plan kind target style))))
       (if (== fnk (xr-fn-text))
-        (let [^I32 which (xr-which-at b toks t n)
-              ^Cells raw (new-cells)
-              ^Cells wmap (new-cells)]
-          (if (== which (ss-text))
-            (ss-value nodes text target raw out wmap))
+        (let [^I32 which (xr-which-at b toks t n)]
+          (if (== which (ss-text)) (return (xp-plan-row plan 2 target 0)))
           (if (or (== which (ss-before)) (== which (ss-after)))
-            (let [^I32 pb (mg-pseudo-box boxes kids nodes text target which)]
-              (if (>= pb 0)
-                (do (mg-box-text boxes kids nodes text pb raw)
-                    (ws-string raw out wmap)))))
-          (return (cells-len out))))
-      (return 0))))
+            (let [^:mut ^I32 slot (* target 2)
+                  ^:mut ^I32 pb -1]
+              (if (== which (ss-after)) (set slot (+ slot 1)))
+              (set pb (cells-at pseudos slot))
+              (if (== pb -2)
+                (do (set pb (mg-pseudo-child boxes kids nodes text target
+                                             (cells-at first target) which))
+                    (cells-set pseudos slot pb)))
+              (if (>= pb 0) (return (xp-plan-row plan 3 pb 0)))))))
+      (return (xp-plan-row plan -1 -1 -1)))))
 
-(defn ^:pub ^I32 xp-item [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
- ^:mut ^Cells text ^Cells state ^Cells pgc ^I32 pages ^I32 root ^Bytes v
- ^I32 item ^I32 el ^:mut ^Cells out ^Cells anchors]
- (return (xp-item-registry boxes kids nodes attrs text state pgc pages root v item el out anchors (new-cells))))
-
-(defn ^:pub ^I32 xp-apply-registry [^Cells boxes ^Cells kids ^:mut ^Cells nodes
-                           ^Cells attrs ^:mut ^Cells text ^Cells xsave
-                           ^Cells state ^Cells pgc ^I32 pages ^I32 root
-                           ^:mut ^Cells tdirty ^Cells anchors ^Cells gcx]
-  (comment "Every placeholder's text for this round, from the previous")
-  (comment "round's `state`. A node whose text CHANGED is pointed at its new")
-  (comment "characters, appended to `text`, and its paragraph tainted in")
-  (comment "`tdirty` so the incremental text pass breaks it afresh. Answers")
-  (comment "how many changed -- nought is the reason the loop may settle.")
+(defn ^:pub ^I32 xp-prepare [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
+                             ^:mut ^Cells text ^Cells xsave ^I32 root ^Cells gcx
+                             ^Cells first ^:mut ^Cells up ^:mut ^Cells plan
+                             ^:mut ^Cells work]
+  (cells-drop plan 0)
   (let [^I32 np (xp-count xsave)
-        ^Cells up (new-cells)
-        ^Cells cps (new-cells)
-        ^Bytes v (new-bytes)
-        ^:mut ^I32 changed 0
+        ^Cells ids (new-cells) ^Cells pseudos (new-cells) ^Bytes v (new-bytes)
         ^:mut ^I32 i 0]
-    (if (== np 0)
-      (return 0))
+    (if (== np 0) (return 0))
+    (xr-index nodes attrs text root ids)
+    (cells-fill pseudos (* 2 (node-count nodes)) -2)
     (tf-box-parents boxes kids up)
-    (while (< (cells-len tdirty) (bx-count boxes))
-      (cells-push tdirty 0))
     (while (< i np)
-      (let [^I32 node (xp-at xsave i 0)
-            ^I32 pat (xp-at xsave i 1)
-            ^I32 psp (xp-at xsave i 2)
-            ^I32 box (xp-at xsave i 3)
-            ^:mut ^I32 el -1]
-        (comment "THE ORIGINATING ELEMENT is the pseudo-element box's parent's.")
+      (let [^I32 pat (xp-at xsave i 1) ^I32 psp (xp-at xsave i 2)
+            ^I32 box (xp-at xsave i 3) ^:mut ^I32 el -1]
+        ;; The originating element is the pseudo box's parent.
         (if (>= box 0)
           (let [^I32 pb (cells-at up box)]
             (if (>= pb 0)
               (let [^I32 eb (cells-at up pb)]
-                (if (>= eb 0)
-                  (set el (bx-at boxes eb (bf-el))))))))
-        (bytes-drop v 0)
-        (let [^:mut ^I32 k (+ pat 2)]
-          (while (< k (+ pat psp))
-            (do (bytes-push v (cells-at text k))
-                (set k (+ k 1)))))
-        (cells-drop cps 0)
+                (if (>= eb 0) (set el (bx-at boxes eb (bf-el))))))))
         (if (>= el 0)
-          (xp-item-registry boxes kids nodes attrs text state pgc pages root v
-                   (cells-at text (+ pat 1)) el cps anchors gcx))
+          (let [^:mut ^I32 k (+ pat 2)]
+            (bytes-drop v 0)
+            (while (< k (+ pat psp))
+              (do (bytes-push v (cells-at text k))
+                  (set k (+ k 1))))
+            (let [^I32 item (cells-at text (+ pat 1))]
+              (xp-plan-item boxes kids nodes attrs text v item el ids gcx first
+                            pseudos plan work)))
+          (xp-plan-row plan -1 -1 -1))
+        (set i (+ i 1))))
+    (return i)))
+
+(defn ^:pub ^I32 xp-page-index [^Cells boxes ^Cells state ^Cells anchors
+                                ^I32 n ^I32 pages ^:mut ^Cells index]
+  (cells-drop index 0)
+  (if (and (== (cells-len state) 0) (== (cells-len anchors) 0)) (return 0))
+  (cells-fill index n -1)
+  ;; An absent box uses the first placed box at or after the node, in
+  ;; box order. A suffix minimum preserves that order even for late
+  ;; generated nodes whose boxes occur early.
+  (let [^:mut ^I32 b (bx-count boxes) ^:mut ^I32 e (- n 1)
+        ^:mut ^I32 first -1 ^:mut ^I32 visited 0
+        ^:mut ^I32 a (- (cells-len anchors) 4)]
+    (if (> b (cells-len state)) (set b (cells-len state)))
+    (while (> b 0)
+      (do (set b (- b 1))
+          (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (and (>= el 0) (>= (cells-at state b) 0))
+              (cells-set index el b)))
+          (set visited (+ visited 1))))
+    (while (>= e 0)
+      (do (let [^I32 box (cells-at index e)]
+            (if (>= box 0)
+              (if (or (< first 0) (< box first)) (set first box)))
+            (if (>= first 0)
+              (cells-set index e (cells-at state first))
+              (cells-set index e (- pages 1))))
+          (set e (- e 1))))
+    ;; The first recorded fragment of a detached footnote body wins.
+    (while (>= a 0)
+      (do (let [^I32 el (cells-at anchors a)]
+            (if (and (>= el 0) (< el n))
+              (cells-set index el (cells-at anchors (+ a 1)))))
+          (set a (- a 4))))
+    (return visited)))
+
+(defn ^I32 xp-write [^Cells boxes ^Cells kids ^Cells nodes ^Cells text
+                      ^Cells plan ^I32 at ^Cells pgc ^I32 pages ^Cells index
+                      ^Cells gcx ^:mut ^Cells cps ^:mut ^Cells raw ^:mut ^Cells wmap]
+  (cells-drop cps 0)
+  (let [^I32 kind (cells-at plan at)
+        ^I32 target (cells-at plan (+ at 1)) ^I32 arg (cells-at plan (+ at 2))]
+    (if (== kind 0)
+      (let [^:mut ^I32 page (- pages 1)]
+        (if (> (cells-len index) 0) (set page (cells-at index target)))
+        (cf-text gcx arg (ct-page-value pgc page) cps)))
+    (if (== kind 1)
+      (cf-text gcx arg (ct-pages-value pgc pages) cps))
+    (if (== kind 2)
+      (ss-value nodes text target raw cps wmap))
+    (if (== kind 3)
+      (do (cells-drop raw 0)
+          (mg-box-text boxes kids nodes text target raw)
+          (ws-string raw cps wmap))))
+  (return (cells-len cps)))
+
+(defn ^:pub ^I32 xp-apply-plan [^Cells boxes ^Cells kids ^:mut ^Cells nodes
+                                ^:mut ^Cells text ^Cells xsave ^Cells plan
+                                ^Cells up ^Cells state ^Cells pgc ^I32 pages
+                                ^:mut ^Cells tdirty ^Cells anchors ^Cells gcx]
+  (let [^I32 np (xp-count xsave) ^Cells index (new-cells)
+        ^Cells cps (new-cells) ^Cells raw (new-cells) ^Cells wmap (new-cells)
+        ^:mut ^I32 changed 0 ^:mut ^I32 i 0]
+    (if (== np 0) (return 0))
+    (xp-page-index boxes state anchors (node-count nodes) pages index)
+    (while (< (cells-len tdirty) (bx-count boxes))
+      (cells-push tdirty 0))
+    (while (< i np)
+      (let [^I32 node (xp-at xsave i 0) ^I32 pat (xp-at xsave i 1)
+            ^I32 box (xp-at xsave i 3)]
+        (xp-write boxes kids nodes text plan (* i 3) pgc pages index gcx cps raw wmap)
         (comment "UNCHANGED IS THE SAME CHARACTERS, the placeholder's own")
         (comment "never being a page reference's text.")
         (let [^I32 cat (node-at nodes node (nf-start))
@@ -393,15 +429,3 @@
               (set changed (+ changed 1)))))
         (set i (+ i 1))))
     (return changed)))
-
-(defn ^:pub ^I32 xp-apply-anchors [^Cells boxes ^Cells kids ^:mut ^Cells nodes
- ^Cells attrs ^:mut ^Cells text ^Cells xsave ^Cells state ^Cells pgc ^I32 pages
- ^I32 root ^:mut ^Cells tdirty ^Cells anchors]
- (return (xp-apply-registry boxes kids nodes attrs text xsave state pgc pages root tdirty anchors (new-cells))))
-
-(defn ^:pub ^I32 xp-apply [^Cells boxes ^Cells kids ^:mut ^Cells nodes
-                           ^Cells attrs ^:mut ^Cells text ^Cells xsave
-                           ^Cells state ^Cells pgc ^I32 pages ^I32 root
-                           ^:mut ^Cells tdirty]
-  (return (xp-apply-anchors boxes kids nodes attrs text xsave state pgc pages root
-                            tdirty (new-cells))))

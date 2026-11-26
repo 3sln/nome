@@ -12,7 +12,6 @@ import (
 	"nome/counterstyle"
 	"nome/csstokens"
 	"nome/dom"
-	"nome/footpayload"
 	"nome/margin"
 	"nome/port"
 	"nome/stringset"
@@ -39,13 +38,10 @@ func xpAt(xsave *port.Cells, i int32, f int32) int32 {
 	return xsaveV[(1+(i*XpStride()))+f]
 }
 
-func XpBegin(nodes *port.Cells, text *port.Cells, boxes *port.Cells, xsave *port.Cells) int32 {
+func XpBeginIndexed(nodes *port.Cells, text *port.Cells, boxes *port.Cells, xsave *port.Cells, first *port.Cells) int32 {
 	textV := text.V
-	// Every placeholder of the document, found once: a text node whose
-	// first character is the sentinel, with the box it generated.
-	// Answers how many; nought is every document without a `target-*()`
-	// and costs one look at each text node.
 	port.CellsDrop(xsave, 0)
+	port.CellsDrop(first, 0)
 	port.CellsPush(xsave, int32(len(textV)))
 	var n int32 = dom.NodeCount(nodes)
 	var i int32 = 0
@@ -53,40 +49,39 @@ func XpBegin(nodes *port.Cells, text *port.Cells, boxes *port.Cells, xsave *port
 		if dom.NodeAt(nodes, i, dom.NfKind()) == dom.NkText() {
 			var at int32 = dom.NodeAt(nodes, i, dom.NfStart())
 			var span int32 = dom.NodeAt(nodes, i, dom.NfSpan())
-			if span > 1 {
-				if at < int32(len(textV)) {
-					if textV[at] == xref.XrSentinel() {
-						port.CellsPush(xsave, i)
-						port.CellsPush(xsave, at)
-						port.CellsPush(xsave, span)
-						port.CellsPush(xsave, -1)
-					}
-				}
+			if xref.XrIsPlaceholder(text, at, span) == 1 {
+				port.CellsPush(xsave, i)
+				port.CellsPush(xsave, at)
+				port.CellsPush(xsave, span)
+				port.CellsPush(xsave, -1)
 			}
 		}
 		i += 1
 	}
 	var np int32 = XpCount(xsave)
-	var nb int32 = boxtree.BxCount(boxes)
-	var b int32 = 0
-	if np > 0 {
-		for b < nb {
-			var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-			var k int32 = 0
-			if el >= 0 {
-				for k < np {
-					if xpAt(xsave, k, 0) == el {
-						if xpAt(xsave, k, 3) < 0 {
-							port.CellsSet(xsave, (1+(k*XpStride()))+3, b)
-						}
-					}
-					k += 1
-				}
-			}
-			b += 1
+	var b int32 = boxtree.BxCount(boxes) - 1
+	var k int32 = 0
+	if np == 0 {
+		return 0
+	}
+	port.CellsFill(first, n, -1)
+	for b >= 0 {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if el >= 0 {
+			port.CellsSet(first, el, b)
 		}
+		b -= 1
+	}
+	for k < np {
+		var node int32 = xpAt(xsave, k, 0)
+		port.CellsSet(xsave, (1+(k*XpStride()))+3, port.CellsAt(first, node))
+		k += 1
 	}
 	return np
+}
+
+func XpBegin(nodes *port.Cells, text *port.Cells, boxes *port.Cells, xsave *port.Cells) int32 {
+	return XpBeginIndexed(nodes, text, boxes, xsave, port.NewCells())
 }
 
 func XpEnd(nodes *port.Cells, text *port.Cells, xsave *port.Cells) int32 {
@@ -219,16 +214,20 @@ func xpIdentIs(b []byte, toks *port.Cells, t int32, w int32) int32 {
 	return 1
 }
 
-func XpItemRegistry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, v *port.Bytes, item int32, el int32, out *port.Cells, anchors *port.Cells, gcx *port.Cells) int32 {
-	// What item `item` of content value `v`, generated for element
-	// `el`, writes on this round: its code points in `out`. `state` is
-	// the previous round's page of every box (empty for round 0).
-	port.CellsDrop(out, 0)
+func xpPlanRow(plan *port.Cells, kind int32, target int32, arg int32) int32 {
+	port.CellsPush(plan, kind)
+	port.CellsPush(plan, target)
+	port.CellsPush(plan, arg)
+	return 0
+}
+
+func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, v *port.Bytes, item int32, el int32, ids *port.Cells, gcx *port.Cells, first *port.Cells, pseudos *port.Cells, plan *port.Cells, work *port.Cells) int32 {
+	firstV := first.V
+	pseudosV := pseudos.V
 	var b []byte = port.BytesBlob(v)
 	var toks *port.Cells = port.NewCells()
 	var items *port.Cells = port.NewCells()
 	var run *port.Cells = port.NewCells()
-	var pl *port.Cells = port.NewCells()
 	var back int32 = port.CellsLen(text)
 	var n int32 = 0
 	var end int32 = 0
@@ -245,7 +244,7 @@ func XpItemRegistry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 	var fnk int32 = xref.XrFnAt(b, toks, t)
 	var u int32 = xref.XrArgAt(toks, t, n, 0)
 	if u < 0 {
-		return 0
+		return xpPlanRow(plan, -1, -1, -1)
 	}
 	// THE URL, as a run of the text arena: a string's or a
 	// `url()`'s characters, or the originating element's attribute.
@@ -282,39 +281,31 @@ func XpItemRegistry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 		}
 	}
 	if uat >= 0 {
-		target = xref.XrResolve(nodes, attrs, text, root, uat, usp)
+		target = xref.XrIndexResolve(ids, attrs, text, uat, usp, work)
 	}
 	port.CellsDrop(text, back)
 	if target < 0 {
-		return 0
-	}
-	margin.MgAssigned(boxes, nodes, state, pages, target, pl)
-	var footPage int32 = footpayload.FpdSourcePage(anchors, target)
-	if footPage >= 0 {
-		port.CellsSet(pl, 0, footPage)
+		return xpPlanRow(plan, -1, -1, -1)
 	}
 	if (fnk == xref.XrFnCounter()) || (fnk == xref.XrFnCounters()) {
 		var c int32 = xref.XrArgAt(toks, t, n, 1)
 		var st int32 = xref.XrStyleAt(toks, t, n, fnk)
-		var value int32 = 0
-		var known int32 = 0
+		var kind int32 = -1
 		var style int32 = -1
 		if c < 0 {
-			return 0
+			return xpPlanRow(plan, -1, -1, -1)
 		}
 		if port.CellsAt(toks, c) != csstokens.CtIdent() {
-			return 0
+			return xpPlanRow(plan, -1, -1, -1)
 		}
 		if xpIdentIs(b, toks, c, 0) == 1 {
-			value = counters.CtPageValue(pgc, port.CellsAt(pl, 0))
-			known = 1
+			kind = 0
 		}
 		if xpIdentIs(b, toks, c, 1) == 1 {
-			value = counters.CtPagesValue(pgc, pages)
-			known = 1
+			kind = 1
 		}
-		if known == 0 {
-			return 0
+		if kind < 0 {
+			return xpPlanRow(plan, -1, -1, -1)
 		}
 		if st >= 0 {
 			if port.CellsAt(toks, st) == csstokens.CtIdent() {
@@ -334,58 +325,50 @@ func XpItemRegistry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 				}
 			}
 		}
-		counterformat.CfText(gcx, style, value, out)
-		return port.CellsLen(out)
+		return xpPlanRow(plan, kind, target, style)
 	}
 	if fnk == xref.XrFnText() {
 		var which int32 = xref.XrWhichAt(b, toks, t, n)
-		var raw *port.Cells = port.NewCells()
-		var wmap *port.Cells = port.NewCells()
 		if which == stringset.SsText() {
-			stringset.SsValue(nodes, text, target, raw, out, wmap)
+			return xpPlanRow(plan, 2, target, 0)
 		}
 		if (which == stringset.SsBefore()) || (which == stringset.SsAfter()) {
-			var pb int32 = margin.MgPseudoBox(boxes, kids, nodes, text, target, which)
+			var slot int32 = target * 2
+			var pb int32 = -1
+			if which == stringset.SsAfter() {
+				slot += 1
+			}
+			pb = pseudosV[slot]
+			if pb == -2 {
+				pb = margin.MgPseudoChild(boxes, kids, nodes, text, target, firstV[target], which)
+				pseudosV[slot] = pb
+			}
 			if pb >= 0 {
-				margin.MgBoxText(boxes, kids, nodes, text, pb, raw)
-				wspace.WsString(raw, out, wmap)
+				return xpPlanRow(plan, 3, pb, 0)
 			}
 		}
-		return port.CellsLen(out)
 	}
-	return 0
+	return xpPlanRow(plan, -1, -1, -1)
 }
 
-func XpItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, v *port.Bytes, item int32, el int32, out *port.Cells, anchors *port.Cells) int32 {
-	return XpItemRegistry(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, item, el, out, anchors, port.NewCells())
-}
-
-func XpApplyRegistry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, tdirty *port.Cells, anchors *port.Cells, gcx *port.Cells) int32 {
-	// Every placeholder's text for this round, from the previous
-	// round's `state`. A node whose text CHANGED is pointed at its new
-	// characters, appended to `text`, and its paragraph tainted in
-	// `tdirty` so the incremental text pass breaks it afresh. Answers
-	// how many changed -- nought is the reason the loop may settle.
+func XpPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, root int32, gcx *port.Cells, first *port.Cells, up *port.Cells, plan *port.Cells, work *port.Cells) int32 {
+	port.CellsDrop(plan, 0)
 	var np int32 = XpCount(xsave)
-	var up *port.Cells = port.NewCells()
-	var cps *port.Cells = port.NewCells()
+	var ids *port.Cells = port.NewCells()
+	var pseudos *port.Cells = port.NewCells()
 	var v *port.Bytes = port.NewBytes()
-	var changed int32 = 0
 	var i int32 = 0
 	if np == 0 {
 		return 0
 	}
+	xref.XrIndex(nodes, attrs, text, root, ids)
+	port.CellsFill(pseudos, 2*dom.NodeCount(nodes), -2)
 	textfaces.TfBoxParents(boxes, kids, up)
-	for port.CellsLen(tdirty) < boxtree.BxCount(boxes) {
-		port.CellsPush(tdirty, 0)
-	}
 	for i < np {
-		var node int32 = xpAt(xsave, i, 0)
 		var pat int32 = xpAt(xsave, i, 1)
 		var psp int32 = xpAt(xsave, i, 2)
 		var box int32 = xpAt(xsave, i, 3)
 		var el int32 = -1
-		// THE ORIGINATING ELEMENT is the pseudo-element box's parent's.
 		if box >= 0 {
 			var pb int32 = port.CellsAt(up, box)
 			if pb >= 0 {
@@ -395,16 +378,119 @@ func XpApplyRegistry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, att
 				}
 			}
 		}
-		port.BytesDrop(v, 0)
-		var k int32 = pat + 2
-		for k < (pat + psp) {
-			port.BytesPush(v, port.CellsAt(text, k))
-			k += 1
-		}
-		port.CellsDrop(cps, 0)
 		if el >= 0 {
-			XpItemRegistry(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, port.CellsAt(text, pat+1), el, cps, anchors, gcx)
+			var k int32 = pat + 2
+			port.BytesDrop(v, 0)
+			for k < (pat + psp) {
+				port.BytesPush(v, port.CellsAt(text, k))
+				k += 1
+			}
+			var item int32 = port.CellsAt(text, pat+1)
+			xpPlanItem(boxes, kids, nodes, attrs, text, v, item, el, ids, gcx, first, pseudos, plan, work)
+		} else {
+			xpPlanRow(plan, -1, -1, -1)
 		}
+		i += 1
+	}
+	return i
+}
+
+func XpPageIndex(boxes *port.Cells, state *port.Cells, anchors *port.Cells, n int32, pages int32, index *port.Cells) int32 {
+	stateV := state.V
+	anchorsV := anchors.V
+	port.CellsDrop(index, 0)
+	if (int32(len(stateV)) == 0) && (int32(len(anchorsV)) == 0) {
+		return 0
+	}
+	port.CellsFill(index, n, -1)
+	var b int32 = boxtree.BxCount(boxes)
+	var e int32 = n - 1
+	var first int32 = -1
+	var visited int32 = 0
+	var a int32 = int32(len(anchorsV)) - 4
+	if b > int32(len(stateV)) {
+		b = int32(len(stateV))
+	}
+	for b > 0 {
+		b -= 1
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (el >= 0) && (stateV[b] >= 0) {
+			port.CellsSet(index, el, b)
+		}
+		visited += 1
+	}
+	for e >= 0 {
+		var box int32 = port.CellsAt(index, e)
+		if box >= 0 {
+			if (first < 0) || (box < first) {
+				first = box
+			}
+		}
+		if first >= 0 {
+			port.CellsSet(index, e, stateV[first])
+		} else {
+			port.CellsSet(index, e, pages-1)
+		}
+		e -= 1
+	}
+	for a >= 0 {
+		var el int32 = anchorsV[a]
+		if (el >= 0) && (el < n) {
+			port.CellsSet(index, el, anchorsV[a+1])
+		}
+		a -= 4
+	}
+	return visited
+}
+
+func xpWrite(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, plan *port.Cells, at int32, pgc *port.Cells, pages int32, index *port.Cells, gcx *port.Cells, cps *port.Cells, raw *port.Cells, wmap *port.Cells) int32 {
+	planV := plan.V
+	indexV := index.V
+	port.CellsDrop(cps, 0)
+	var kind int32 = planV[at]
+	var target int32 = planV[at+1]
+	var arg int32 = planV[at+2]
+	if kind == 0 {
+		var page int32 = pages - 1
+		if int32(len(indexV)) > 0 {
+			page = indexV[target]
+		}
+		counterformat.CfText(gcx, arg, counters.CtPageValue(pgc, page), cps)
+	}
+	if kind == 1 {
+		counterformat.CfText(gcx, arg, counters.CtPagesValue(pgc, pages), cps)
+	}
+	if kind == 2 {
+		stringset.SsValue(nodes, text, target, raw, cps, wmap)
+	}
+	if kind == 3 {
+		port.CellsDrop(raw, 0)
+		margin.MgBoxText(boxes, kids, nodes, text, target, raw)
+		wspace.WsString(raw, cps, wmap)
+	}
+	return port.CellsLen(cps)
+}
+
+func XpApplyPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, xsave *port.Cells, plan *port.Cells, up *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, tdirty *port.Cells, anchors *port.Cells, gcx *port.Cells) int32 {
+	var np int32 = XpCount(xsave)
+	var index *port.Cells = port.NewCells()
+	var cps *port.Cells = port.NewCells()
+	var raw *port.Cells = port.NewCells()
+	var wmap *port.Cells = port.NewCells()
+	var changed int32 = 0
+	var i int32 = 0
+	if np == 0 {
+		return 0
+	}
+	XpPageIndex(boxes, state, anchors, dom.NodeCount(nodes), pages, index)
+	for port.CellsLen(tdirty) < boxtree.BxCount(boxes) {
+		port.CellsPush(tdirty, 0)
+	}
+	for i < np {
+		var node int32 = xpAt(xsave, i, 0)
+		var pat int32 = xpAt(xsave, i, 1)
+		var box int32 = xpAt(xsave, i, 3)
+		xpWrite(boxes, kids, nodes, text, plan, i*3, pgc, pages, index, gcx, cps, raw, wmap)
 		// UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
 		// never being a page reference's text.
 		var cat int32 = dom.NodeAt(nodes, node, dom.NfStart())
@@ -442,12 +528,4 @@ func XpApplyRegistry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, att
 		i += 1
 	}
 	return changed
-}
-
-func XpApplyAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, tdirty *port.Cells, anchors *port.Cells) int32 {
-	return XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, anchors, port.NewCells())
-}
-
-func XpApply(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, tdirty *port.Cells) int32 {
-	return XpApplyAnchors(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, port.NewCells())
 }

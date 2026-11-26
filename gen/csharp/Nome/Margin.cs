@@ -903,18 +903,8 @@ public static class Margin {
     public static int MgStrStride() {
         return 7;
     }
-    public static int MgPseudoBox(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int el, int which) {
-        // The `::before` (`ss-before`) or `::after` box of `el`'s first
-        // box, or -1.
-        int nb = Boxtree.BxCount(boxes);
-        int eb = -1;
-        int b = 0;
-        while ((b < nb) && (eb < 0)) {
-            if (Boxtree.BxAt(boxes, b, Boxtree.BfEl()) == el) {
-                eb = b;
-            }
-            b += 1;
-        }
+    public static int MgPseudoChild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int el, int eb, int which) {
+        // The requested pseudo-element in the element's first box.
         if (eb < 0) {
             return -1;
         }
@@ -951,6 +941,20 @@ public static class Margin {
             k += 1;
         }
         return -1;
+    }
+    public static int MgPseudoBox(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int el, int which) {
+        // The `::before` (`ss-before`) or `::after` box of `el`'s first
+        // box, or -1.
+        int nb = Boxtree.BxCount(boxes);
+        int eb = -1;
+        int b = 0;
+        while ((b < nb) && (eb < 0)) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfEl()) == el) {
+                eb = b;
+            }
+            b += 1;
+        }
+        return MgPseudoChild(boxes, kids, nodes, text, el, eb, which);
     }
     public static int MgBoxText(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int b, nome.Port.Cells raw) {
         // Every character of every text node in box `b`'s subtree.

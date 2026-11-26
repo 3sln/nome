@@ -9,7 +9,6 @@ use crate::nome::counters::*;
 use crate::nome::counterstyle::*;
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
-use crate::nome::footpayload::*;
 use crate::nome::margin::*;
 use crate::nome::stringset::*;
 use crate::nome::textfaces::*;
@@ -29,12 +28,9 @@ pub fn xp_count(xsave: &mut crate::port::Cells) -> i32 {
 pub(crate) fn xp_at(xsave: &mut crate::port::Cells, i: i32, f: i32) -> i32 {
     return crate::port::cells_at(xsave, (1 + (i * xp_stride())) + f);
 }
-pub fn xp_begin(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut xsave: &mut crate::port::Cells) -> i32 {
-    // Every placeholder of the document, found once: a text node whose
-    // first character is the sentinel, with the box it generated.
-    // Answers how many; nought is every document without a `target-*()`
-    // and costs one look at each text node.
+pub fn xp_begin_indexed(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut xsave: &mut crate::port::Cells, mut first: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(xsave, 0);
+    crate::port::cells_drop(first, 0);
     crate::port::cells_push(xsave, crate::port::cells_len(text));
     let n: i32 = node_count(nodes);
     let mut i: i32 = 0;
@@ -42,40 +38,38 @@ pub fn xp_begin(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, b
         if node_at(nodes, i, nf_kind()) == nk_text() {
             let at: i32 = node_at(nodes, i, nf_start());
             let span: i32 = node_at(nodes, i, nf_span());
-            if span > 1 {
-                if at < crate::port::cells_len(text) {
-                    if crate::port::cells_at(text, at) == xr_sentinel() {
-                        crate::port::cells_push(xsave, i);
-                        crate::port::cells_push(xsave, at);
-                        crate::port::cells_push(xsave, span);
-                        crate::port::cells_push(xsave, -1);
-                    }
-                }
+            if xr_is_placeholder(text, at, span) == 1 {
+                crate::port::cells_push(xsave, i);
+                crate::port::cells_push(xsave, at);
+                crate::port::cells_push(xsave, span);
+                crate::port::cells_push(xsave, -1);
             }
         }
         i += 1;
     }
     let np: i32 = xp_count(xsave);
-    let nb: i32 = bx_count(boxes);
-    let mut b: i32 = 0;
-    if np > 0 {
-        while b < nb {
-            let el: i32 = bx_at(boxes, b, bf_el());
-            let mut k: i32 = 0;
-            if el >= 0 {
-                while k < np {
-                    if xp_at(xsave, k, 0) == el {
-                        if xp_at(xsave, k, 3) < 0 {
-                            crate::port::cells_set(xsave, (1 + (k * xp_stride())) + 3, b);
-                        }
-                    }
-                    k += 1;
-                }
-            }
-            b += 1;
+    let mut b: i32 = bx_count(boxes) - 1;
+    let mut k: i32 = 0;
+    if np == 0 {
+        return 0;
+    }
+    crate::port::cells_fill(first, n, -1);
+    while b >= 0 {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if el >= 0 {
+            crate::port::cells_set(first, el, b);
         }
+        b -= 1;
+    }
+    while k < np {
+        let node: i32 = xp_at(xsave, k, 0);
+        crate::port::cells_set(xsave, (1 + (k * xp_stride())) + 3, crate::port::cells_at(first, node));
+        k += 1;
     }
     return np;
+}
+pub fn xp_begin(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut xsave: &mut crate::port::Cells) -> i32 {
+    return xp_begin_indexed(nodes, text, boxes, xsave, &mut crate::port::Cells::new());
 }
 pub fn xp_end(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells) -> i32 {
     // Every placeholder node pointed back at its placeholder, and the
@@ -200,16 +194,17 @@ pub(crate) fn xp_ident_is(b: &[u8], toks: &mut crate::port::Cells, t: i32, w: i3
     }
     return 1;
 }
-pub fn xp_item_registry(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, root: i32, v: &mut Vec<u8>, item: i32, el: i32, mut out: &mut crate::port::Cells, anchors: &mut crate::port::Cells, gcx: &mut crate::port::Cells) -> i32 {
-    // What item `item` of content value `v`, generated for element
-    // `el`, writes on this round: its code points in `out`. `state` is
-    // the previous round's page of every box (empty for round 0).
-    crate::port::cells_drop(out, 0);
+pub(crate) fn xp_plan_row(mut plan: &mut crate::port::Cells, kind: i32, target: i32, arg: i32) -> i32 {
+    crate::port::cells_push(plan, kind);
+    crate::port::cells_push(plan, target);
+    crate::port::cells_push(plan, arg);
+    return 0;
+}
+pub(crate) fn xp_plan_item(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, v: &mut Vec<u8>, item: i32, el: i32, ids: &mut crate::port::Cells, gcx: &mut crate::port::Cells, first: &mut crate::port::Cells, mut pseudos: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
     let b: &[u8] = &(v)[..];
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let pl: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let back: i32 = crate::port::cells_len(text);
     let mut n: i32 = 0;
     let mut end: i32 = 0;
@@ -226,7 +221,7 @@ pub fn xp_item_registry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     let fnk: i32 = xr_fn_at(b, toks, t);
     let u: i32 = xr_arg_at(toks, t, n, 0);
     if u < 0 {
-        return 0;
+        return xp_plan_row(plan, -1, -1, -1);
     }
     // THE URL, as a run of the text arena: a string's or a
     // `url()`'s characters, or the originating element's attribute.
@@ -263,39 +258,31 @@ pub fn xp_item_registry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
         }
     }
     if uat >= 0 {
-        target = xr_resolve(nodes, attrs, text, root, uat, usp);
+        target = xr_index_resolve(ids, attrs, text, uat, usp, work);
     }
     crate::port::cells_drop(text, back);
     if target < 0 {
-        return 0;
-    }
-    mg_assigned(boxes, nodes, state, pages, target, pl);
-    let foot_page: i32 = fpd_source_page(anchors, target);
-    if foot_page >= 0 {
-        crate::port::cells_set(pl, 0, foot_page);
+        return xp_plan_row(plan, -1, -1, -1);
     }
     if (fnk == xr_fn_counter()) || (fnk == xr_fn_counters()) {
         let c: i32 = xr_arg_at(toks, t, n, 1);
         let st: i32 = xr_style_at(toks, t, n, fnk);
-        let mut value: i32 = 0;
-        let mut known: i32 = 0;
+        let mut kind: i32 = -1;
         let mut style: i32 = -1;
         if c < 0 {
-            return 0;
+            return xp_plan_row(plan, -1, -1, -1);
         }
         if crate::port::cells_at(toks, c) != ct_ident() {
-            return 0;
+            return xp_plan_row(plan, -1, -1, -1);
         }
         if xp_ident_is(b, toks, c, 0) == 1 {
-            value = ct_page_value(pgc, crate::port::cells_at(pl, 0));
-            known = 1;
+            kind = 0;
         }
         if xp_ident_is(b, toks, c, 1) == 1 {
-            value = ct_pages_value(pgc, pages);
-            known = 1;
+            kind = 1;
         }
-        if known == 0 {
-            return 0;
+        if kind < 0 {
+            return xp_plan_row(plan, -1, -1, -1);
         }
         if st >= 0 {
             if crate::port::cells_at(toks, st) == ct_ident() {
@@ -315,56 +302,49 @@ pub fn xp_item_registry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
                 }
             }
         }
-        cf_text(gcx, style, value, out);
-        return crate::port::cells_len(out);
+        return xp_plan_row(plan, kind, target, style);
     }
     if fnk == xr_fn_text() {
         let which: i32 = xr_which_at(b, toks, t, n);
-        let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let wmap: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if which == ss_text() {
-            ss_value(nodes, text, target, raw, out, wmap);
+            return xp_plan_row(plan, 2, target, 0);
         }
         if (which == ss_before()) || (which == ss_after()) {
-            let pb: i32 = mg_pseudo_box(boxes, kids, nodes, text, target, which);
+            let mut slot: i32 = target * 2;
+            let mut pb: i32 = -1;
+            if which == ss_after() {
+                slot += 1;
+            }
+            pb = crate::port::cells_at(pseudos, slot);
+            if pb == -2 {
+                pb = mg_pseudo_child(boxes, kids, nodes, text, target, crate::port::cells_at(first, target), which);
+                crate::port::cells_set(pseudos, slot, pb);
+            }
             if pb >= 0 {
-                mg_box_text(boxes, kids, nodes, text, pb, raw);
-                ws_string(raw, out, wmap);
+                return xp_plan_row(plan, 3, pb, 0);
             }
         }
-        return crate::port::cells_len(out);
     }
-    return 0;
+    return xp_plan_row(plan, -1, -1, -1);
 }
-pub fn xp_item(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, root: i32, v: &mut Vec<u8>, item: i32, el: i32, mut out: &mut crate::port::Cells, anchors: &mut crate::port::Cells) -> i32 {
-    return xp_item_registry(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, item, el, out, anchors, &mut crate::port::Cells::new());
-}
-pub fn xp_apply_registry(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, root: i32, mut tdirty: &mut crate::port::Cells, anchors: &mut crate::port::Cells, gcx: &mut crate::port::Cells) -> i32 {
-    // Every placeholder's text for this round, from the previous
-    // round's `state`. A node whose text CHANGED is pointed at its new
-    // characters, appended to `text`, and its paragraph tainted in
-    // `tdirty` so the incremental text pass breaks it afresh. Answers
-    // how many changed -- nought is the reason the loop may settle.
+pub fn xp_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells, root: i32, gcx: &mut crate::port::Cells, first: &mut crate::port::Cells, mut up: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(plan, 0);
     let np: i32 = xp_count(xsave);
-    let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pseudos: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let v: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let mut changed: i32 = 0;
     let mut i: i32 = 0;
     if np == 0 {
         return 0;
     }
+    xr_index(nodes, attrs, text, root, ids);
+    crate::port::cells_fill(pseudos, 2 * node_count(nodes), -2);
     tf_box_parents(boxes, kids, up);
-    while crate::port::cells_len(tdirty) < bx_count(boxes) {
-        crate::port::cells_push(tdirty, 0);
-    }
     while i < np {
-        let node: i32 = xp_at(xsave, i, 0);
         let pat: i32 = xp_at(xsave, i, 1);
         let psp: i32 = xp_at(xsave, i, 2);
         let r#box: i32 = xp_at(xsave, i, 3);
         let mut el: i32 = -1;
-        // THE ORIGINATING ELEMENT is the pseudo-element box's parent's.
         if r#box >= 0 {
             let pb: i32 = crate::port::cells_at(up, r#box);
             if pb >= 0 {
@@ -374,16 +354,112 @@ pub fn xp_apply_registry(boxes: &mut crate::port::Cells, kids: &mut crate::port:
                 }
             }
         }
-        crate::port::bytes_drop(v, 0);
-        let mut k: i32 = pat + 2;
-        while k < (pat + psp) {
-            crate::port::bytes_push(v, crate::port::cells_at(text, k));
-            k += 1;
-        }
-        crate::port::cells_drop(cps, 0);
         if el >= 0 {
-            xp_item_registry(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, crate::port::cells_at(text, pat + 1), el, cps, anchors, gcx);
+            let mut k: i32 = pat + 2;
+            crate::port::bytes_drop(v, 0);
+            while k < (pat + psp) {
+                crate::port::bytes_push(v, crate::port::cells_at(text, k));
+                k += 1;
+            }
+            let item: i32 = crate::port::cells_at(text, pat + 1);
+            xp_plan_item(boxes, kids, nodes, attrs, text, v, item, el, ids, gcx, first, pseudos, plan, work);
+        } else {
+            xp_plan_row(plan, -1, -1, -1);
         }
+        i += 1;
+    }
+    return i;
+}
+pub fn xp_page_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Cells, anchors: &mut crate::port::Cells, n: i32, pages: i32, mut index: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(index, 0);
+    if (crate::port::cells_len(state) == 0) && (crate::port::cells_len(anchors) == 0) {
+        return 0;
+    }
+    crate::port::cells_fill(index, n, -1);
+    let mut b: i32 = bx_count(boxes);
+    let mut e: i32 = n - 1;
+    let mut first: i32 = -1;
+    let mut visited: i32 = 0;
+    let mut a: i32 = crate::port::cells_len(anchors) - 4;
+    if b > crate::port::cells_len(state) {
+        b = crate::port::cells_len(state);
+    }
+    while b > 0 {
+        b -= 1;
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (el >= 0) && (crate::port::cells_at(state, b) >= 0) {
+            crate::port::cells_set(index, el, b);
+        }
+        visited += 1;
+    }
+    while e >= 0 {
+        let r#box: i32 = crate::port::cells_at(index, e);
+        if r#box >= 0 {
+            if (first < 0) || (r#box < first) {
+                first = r#box;
+            }
+        }
+        if first >= 0 {
+            crate::port::cells_set(index, e, crate::port::cells_at(state, first));
+        } else {
+            crate::port::cells_set(index, e, pages - 1);
+        }
+        e -= 1;
+    }
+    while a >= 0 {
+        let el: i32 = crate::port::cells_at(anchors, a);
+        if (el >= 0) && (el < n) {
+            crate::port::cells_set(index, el, crate::port::cells_at(anchors, a + 1));
+        }
+        a -= 4;
+    }
+    return visited;
+}
+pub(crate) fn xp_write(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, plan: &mut crate::port::Cells, at: i32, pgc: &mut crate::port::Cells, pages: i32, index: &mut crate::port::Cells, gcx: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mut wmap: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(cps, 0);
+    let kind: i32 = crate::port::cells_at(plan, at);
+    let target: i32 = crate::port::cells_at(plan, at + 1);
+    let arg: i32 = crate::port::cells_at(plan, at + 2);
+    if kind == 0 {
+        let mut page: i32 = pages - 1;
+        if crate::port::cells_len(index) > 0 {
+            page = crate::port::cells_at(index, target);
+        }
+        cf_text(gcx, arg, ct_page_value(pgc, page), cps);
+    }
+    if kind == 1 {
+        cf_text(gcx, arg, ct_pages_value(pgc, pages), cps);
+    }
+    if kind == 2 {
+        ss_value(nodes, text, target, raw, cps, wmap);
+    }
+    if kind == 3 {
+        crate::port::cells_drop(raw, 0);
+        mg_box_text(boxes, kids, nodes, text, target, raw);
+        ws_string(raw, cps, wmap);
+    }
+    return crate::port::cells_len(cps);
+}
+pub fn xp_apply_plan(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells, plan: &mut crate::port::Cells, up: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, mut tdirty: &mut crate::port::Cells, anchors: &mut crate::port::Cells, gcx: &mut crate::port::Cells) -> i32 {
+    let np: i32 = xp_count(xsave);
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wmap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut changed: i32 = 0;
+    let mut i: i32 = 0;
+    if np == 0 {
+        return 0;
+    }
+    xp_page_index(boxes, state, anchors, node_count(nodes), pages, index);
+    while crate::port::cells_len(tdirty) < bx_count(boxes) {
+        crate::port::cells_push(tdirty, 0);
+    }
+    while i < np {
+        let node: i32 = xp_at(xsave, i, 0);
+        let pat: i32 = xp_at(xsave, i, 1);
+        let r#box: i32 = xp_at(xsave, i, 3);
+        xp_write(boxes, kids, nodes, text, plan, i * 3, pgc, pages, index, gcx, cps, raw, wmap);
         // UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
         // never being a page reference's text.
         let cat: i32 = node_at(nodes, node, nf_start());
@@ -421,10 +497,4 @@ pub fn xp_apply_registry(boxes: &mut crate::port::Cells, kids: &mut crate::port:
         i += 1;
     }
     return changed;
-}
-pub fn xp_apply_anchors(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, root: i32, mut tdirty: &mut crate::port::Cells, anchors: &mut crate::port::Cells) -> i32 {
-    return xp_apply_registry(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, anchors, &mut crate::port::Cells::new());
-}
-pub fn xp_apply(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, root: i32, mut tdirty: &mut crate::port::Cells) -> i32 {
-    return xp_apply_anchors(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, &mut crate::port::Cells::new());
 }

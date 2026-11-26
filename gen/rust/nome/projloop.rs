@@ -580,6 +580,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let tpd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let twc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let xsave: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xplan: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xup: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let xpgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let noteout: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -651,9 +653,11 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if flow == 1 {
         fl_widths(notes, crate::port::cells_at(pmetrics, 2), model);
     }
-    if xp_begin(nodes, text, boxes, xsave) > 0 {
+    let xfirst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if xp_begin_indexed(nodes, text, boxes, xsave, xfirst) > 0 {
+        xp_prepare(boxes, kids, nodes, attrs, text, xsave, relem, gcx, xfirst, xup, xplan, &mut crate::port::Cells::new());
         mg_page_counters(cpg, cdt, cdx, cdb, 1, rd_projection_progression(brk, broot, mode, dir), xpgc);
-        xp_apply_registry(boxes, kids, nodes, attrs, text, xsave, &mut crate::port::Cells::new(), xpgc, 1, relem, tdirty, &mut crate::port::Cells::new(), gcx);
+        xp_apply_plan(boxes, kids, nodes, text, xsave, xplan, xup, &mut crate::port::Cells::new(), xpgc, 1, tdirty, &mut crate::port::Cells::new(), gcx);
     }
     // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
     // text pass reads to measure its line.
@@ -770,7 +774,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         if xp_count(xsave) > 0 {
             fpd_frame_view(geo, pframes, pview);
             mg_page_counters_frames(cpg, cdt, cdx, cdb, pview, crate::port::cells_len(pagefrags), rd_projection_progression(brk, broot, mode, dir), xpgc);
-            xchanged = xp_apply_registry(boxes, kids, nodes, attrs, text, xsave, state, xpgc, crate::port::cells_len(pagefrags), relem, tdirty, fanchors, gcx);
+            xchanged = xp_apply_plan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, crate::port::cells_len(pagefrags), tdirty, fanchors, gcx);
         }
         if width == 0 {
             width = crate::port::cells_len(state);

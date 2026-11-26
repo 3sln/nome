@@ -903,18 +903,8 @@ public final class Margin {
     public static int mgStrStride() {
         return 7;
     }
-    public static int mgPseudoBox(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int el, int which) {
-        // The `::before` (`ss-before`) or `::after` box of `el`'s first
-        // box, or -1.
-        int nb = Boxtree.bxCount(boxes);
-        int eb = -1;
-        int b = 0;
-        while ((b < nb) && (eb < 0)) {
-            if (Boxtree.bxAt(boxes, b, Boxtree.bfEl()) == el) {
-                eb = b;
-            }
-            b += 1;
-        }
+    public static int mgPseudoChild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int el, int eb, int which) {
+        // The requested pseudo-element in the element's first box.
         if (eb < 0) {
             return -1;
         }
@@ -951,6 +941,20 @@ public final class Margin {
             k += 1;
         }
         return -1;
+    }
+    public static int mgPseudoBox(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int el, int which) {
+        // The `::before` (`ss-before`) or `::after` box of `el`'s first
+        // box, or -1.
+        int nb = Boxtree.bxCount(boxes);
+        int eb = -1;
+        int b = 0;
+        while ((b < nb) && (eb < 0)) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfEl()) == el) {
+                eb = b;
+            }
+            b += 1;
+        }
+        return mgPseudoChild(boxes, kids, nodes, text, el, eb, which);
     }
     public static int mgBoxText(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int b, nome.Port.Cells raw) {
         // Every character of every text node in box `b`'s subtree.

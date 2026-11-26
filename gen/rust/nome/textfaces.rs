@@ -26,6 +26,7 @@ use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 use crate::nome::varmath::*;
 use crate::nome::wm::*;
+use crate::nome::xref::*;
 
 pub fn tf_box_parents(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Every box's parent, -1 for the root: a box's children are a
@@ -1150,8 +1151,8 @@ pub fn tf_derive_plan(nodes: &mut crate::port::Cells, text: &mut crate::port::Ce
     // text pass makes, asked of every text node's element and of each
     // character its face cannot draw. Answers how many rows, or -1
     // when one is of a face resolve left pending -- the host fills
-    // those and asks again. Generated content is not walked: its
-    // text keeps its base face unless an element's own text asked.
+    // those and asks again. Page-reference placeholders supply an
+    // element's base-face request. The text pass reads resolved text.
     crate::port::cells_drop(wants, 0);
     let n: i32 = node_count(nodes);
     let nf: i32 = (faces).len() as i32;
@@ -1214,7 +1215,7 @@ pub fn tf_derive_plan(nodes: &mut crate::port::Cells, text: &mut crate::port::Ce
                             crate::port::cells_set(walks, el, 1);
                         }
                     }
-                    if crate::port::cells_at(walks, el) == 1 {
+                    if (crate::port::cells_at(walks, el) == 1) && (xr_is_placeholder(text, start, span) == 0) {
                         let mut i: i32 = 0;
                         while i < span {
                             let cp: i32 = crate::port::cells_at(text, start + i);

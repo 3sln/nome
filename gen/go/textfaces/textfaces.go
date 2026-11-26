@@ -30,6 +30,7 @@ import (
 	"nome/usedtext"
 	"nome/varmath"
 	"nome/wm"
+	"nome/xref"
 )
 
 func TfBoxParents(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
@@ -1238,8 +1239,8 @@ func TfDerivePlan(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cell
 	// text pass makes, asked of every text node's element and of each
 	// character its face cannot draw. Answers how many rows, or -1
 	// when one is of a face resolve left pending -- the host fills
-	// those and asks again. Generated content is not walked: its
-	// text keeps its base face unless an element's own text asked.
+	// those and asks again. Page-reference placeholders supply an
+	// element's base-face request. The text pass reads resolved text.
 	port.CellsDrop(wants, 0)
 	var n int32 = dom.NodeCount(nodes)
 	var nf int32 = int32(len(faces))
@@ -1302,7 +1303,7 @@ func TfDerivePlan(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cell
 							port.CellsSet(walks, el, 1)
 						}
 					}
-					if port.CellsAt(walks, el) == 1 {
+					if (port.CellsAt(walks, el) == 1) && (xref.XrIsPlaceholder(text, start, span) == 0) {
 						var i int32 = 0
 						for i < span {
 							var cp int32 = textV[start+i]

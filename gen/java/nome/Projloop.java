@@ -545,6 +545,8 @@ public final class Projloop {
         nome.Port.Cells tpd = nome.Port.newCells();
         nome.Port.Cells twc = nome.Port.newCells();
         nome.Port.Cells xsave = nome.Port.newCells();
+        nome.Port.Cells xplan = nome.Port.newCells();
+        nome.Port.Cells xup = nome.Port.newCells();
         nome.Port.Cells xpgc = nome.Port.newCells();
         nome.Port.Cells notes = nome.Port.newCells();
         nome.Port.Cells noteout = nome.Port.newCells();
@@ -616,9 +618,11 @@ public final class Projloop {
         if (flow == 1) {
             Footflow.flWidths(notes, nome.Port.cellsAt(pmetrics, 2), model);
         }
-        if (Pageref.xpBegin(nodes, text, boxes, xsave) > 0) {
+        nome.Port.Cells xfirst = nome.Port.newCells();
+        if (Pageref.xpBeginIndexed(nodes, text, boxes, xsave, xfirst) > 0) {
+            Pageref.xpPrepare(boxes, kids, nodes, attrs, text, xsave, relem, gcx, xfirst, xup, xplan, nome.Port.newCells());
             Margin.mgPageCounters(cpg, cdt, cdx, cdb, 1, Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
-            Pageref.xpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, nome.Port.newCells(), xpgc, 1, relem, tdirty, nome.Port.newCells(), gcx);
+            Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, nome.Port.newCells(), xpgc, 1, tdirty, nome.Port.newCells(), gcx);
         }
         // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
         // text pass reads to measure its line.
@@ -735,7 +739,7 @@ public final class Projloop {
             if (Pageref.xpCount(xsave) > 0) {
                 Footpayload.fpdFrameView(geo, pframes, pview);
                 Margin.mgPageCountersFrames(cpg, cdt, cdx, cdb, pview, nome.Port.cellsLen(pagefrags), Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
-                xchanged = Pageref.xpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, state, xpgc, nome.Port.cellsLen(pagefrags), relem, tdirty, fanchors, gcx);
+                xchanged = Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, nome.Port.cellsLen(pagefrags), tdirty, fanchors, gcx);
             }
             if (width == 0) {
                 width = nome.Port.cellsLen(state);

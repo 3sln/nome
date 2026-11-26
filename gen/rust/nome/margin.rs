@@ -944,18 +944,8 @@ pub fn mg_element_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32,
 pub fn mg_str_stride() -> i32 {
     return 7;
 }
-pub fn mg_pseudo_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, which: i32) -> i32 {
-    // The `::before` (`ss-before`) or `::after` box of `el`'s first
-    // box, or -1.
-    let nb: i32 = bx_count(boxes);
-    let mut eb: i32 = -1;
-    let mut b: i32 = 0;
-    while (b < nb) && (eb < 0) {
-        if bx_at(boxes, b, bf_el()) == el {
-            eb = b;
-        }
-        b += 1;
-    }
+pub fn mg_pseudo_child(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, eb: i32, which: i32) -> i32 {
+    // The requested pseudo-element in the element's first box.
     if eb < 0 {
         return -1;
     }
@@ -992,6 +982,20 @@ pub fn mg_pseudo_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         k += 1;
     }
     return -1;
+}
+pub fn mg_pseudo_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, which: i32) -> i32 {
+    // The `::before` (`ss-before`) or `::after` box of `el`'s first
+    // box, or -1.
+    let nb: i32 = bx_count(boxes);
+    let mut eb: i32 = -1;
+    let mut b: i32 = 0;
+    while (b < nb) && (eb < 0) {
+        if bx_at(boxes, b, bf_el()) == el {
+            eb = b;
+        }
+        b += 1;
+    }
+    return mg_pseudo_child(boxes, kids, nodes, text, el, eb, which);
 }
 pub fn mg_box_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, b: i32, mut raw: &mut crate::port::Cells) -> i32 {
     // Every character of every text node in box `b`'s subtree.

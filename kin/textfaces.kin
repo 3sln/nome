@@ -54,6 +54,7 @@
                                new-cells i64 i32]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set cells-fill blob-len blob-u8 face-pending]]
+            [nome.xref :refer [xr-is-placeholder]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner]]
             [nome.display :refer [it-table-cell]]
             [nome.wm :refer [wm-horizontal-tb]]
@@ -919,8 +920,8 @@
   (comment "text pass makes, asked of every text node's element and of each")
   (comment "character its face cannot draw. Answers how many rows, or -1")
   (comment "when one is of a face resolve left pending -- the host fills")
-  (comment "those and asks again. Generated content is not walked: its")
-  (comment "text keeps its base face unless an element's own text asked.")
+  (comment "those and asks again. Page-reference placeholders supply an")
+  (comment "element's base-face request. The text pass reads resolved text.")
   (cells-drop wants 0)
   (let [^I32 n (node-count nodes) ^I32 nf (blobs-len faces)
         ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells)
@@ -962,7 +963,11 @@
                           (if (or (== variable 1) (or (>= (tf-weight-of t rows nodes memo el) (* 600 (fm-one)))
                                                      (== (tf-sloped t rows el) 1)))
                             (cells-set walks el 1))))
-                    (if (== (cells-at walks el) 1)
+                    ;; The page-reference node still holds its serialized
+                    ;; CSS placeholder here. Only the real text pass reads
+                    ;; its resolved characters and can ask for their fallback.
+                    (if (and (== (cells-at walks el) 1)
+                             (== (xr-is-placeholder text start span) 0))
                       (let [^:mut ^I32 i 0]
                         (while (< i span)
                           (let [^I32 cp (cells-at text (+ start i))]

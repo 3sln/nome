@@ -1128,8 +1128,8 @@ public static class Textfaces {
         // text pass makes, asked of every text node's element and of each
         // character its face cannot draw. Answers how many rows, or -1
         // when one is of a face resolve left pending -- the host fills
-        // those and asks again. Generated content is not walked: its
-        // text keeps its base face unless an element's own text asked.
+        // those and asks again. Page-reference placeholders supply an
+        // element's base-face request. The text pass reads resolved text.
         nome.Port.CellsDrop(wants, 0);
         int n = Dom.NodeCount(nodes);
         int nf = (faces).Length;
@@ -1192,7 +1192,7 @@ public static class Textfaces {
                                 nome.Port.CellsSet(walks, el, 1);
                             }
                         }
-                        if (nome.Port.CellsAt(walks, el) == 1) {
+                        if ((nome.Port.CellsAt(walks, el) == 1) && (Xref.XrIsPlaceholder(text, start, span) == 0)) {
                             int i = 0;
                             while (i < span) {
                                 int cp = nome.Port.CellsAt(text, start + i);

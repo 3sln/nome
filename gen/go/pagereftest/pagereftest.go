@@ -4,6 +4,7 @@
 package pagereftest
 
 import (
+	"nome/boxtree"
 	"nome/dom"
 	"nome/pageref"
 	"nome/port"
@@ -34,4 +35,85 @@ func TestAPlaceholderIsFoundAndGivenBack(t *testing.T) {
 	port.AssertEq(t, dom.NodeAt(nodes, p, dom.NfStart()), 2, "pointed at its placeholder")
 	port.AssertEq(t, dom.NodeAt(nodes, p, dom.NfSpan()), 32, "...all of it")
 	port.AssertEq(t, port.CellsLen(text), 34, "and the arena as the projection found it")
+}
+
+func TestXrefIndexLightTreeAndProbeCount(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var ids *port.Cells = port.NewCells()
+	var work *port.Cells = port.NewCells()
+	var root int32 = dom.NewElement(nodes, 0, 0, -1, 0)
+	var later int32 = dom.NewElement(nodes, 0, 0, -1, 0)
+	var first int32 = dom.NewElement(nodes, 0, 0, -1, 0)
+	var collision int32 = dom.NewElement(nodes, 0, 0, -1, 0)
+	var i int32 = 0
+	port.CellsPush(text, 105)
+	port.CellsPush(text, 100)
+	port.CellsPush(text, 65)
+	port.CellsPush(text, 100)
+	port.CellsPush(text, 66)
+	port.CellsPush(text, 71)
+	port.CellsPush(text, 35)
+	port.CellsPush(text, 65)
+	port.CellsPush(text, 100)
+	port.CellsPush(text, 35)
+	port.CellsPush(text, 66)
+	port.CellsPush(text, 71)
+	port.CellsPush(text, 35)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 100)
+	for i < 1024 {
+		var kid int32 = dom.NewElement(nodes, 0, 0, -1, 0)
+		dom.AppendChild(nodes, root, kid)
+		i += 1
+	}
+	dom.AppendChild(nodes, root, first)
+	dom.AppendChild(nodes, root, later)
+	dom.AppendChild(nodes, root, collision)
+	dom.AddAttr(nodes, attrs, later, 0, 2, 2, 2)
+	dom.AddAttr(nodes, attrs, first, 0, 2, 2, 2)
+	dom.AddAttr(nodes, attrs, collision, 0, 2, 4, 2)
+	port.AssertEq(t, xref.XrIndex(nodes, attrs, text, root, ids), 1028, "one visit per light-tree node")
+	port.CellsPush(work, 0)
+	i = 0
+	for i < 64 {
+		port.AssertEq(t, xref.XrIndexResolve(ids, attrs, text, 6, 3, work), first, "first in tree order")
+		port.AssertEq(t, xref.XrIndexResolve(ids, attrs, text, 9, 3, work), collision, "same-hash IDs stay distinct")
+		i += 1
+	}
+	port.AssertEq(t, port.CellsAt(work, 0), 64*3, "one and two probes, independent of filler nodes")
+	port.AssertEq(t, xref.XrIndexResolve(ids, attrs, text, 12, 3, work), -3, "IDs are case sensitive")
+}
+
+func TestXrefPageIndexBoxOrderAndFootnotes(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var anchors *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	port.CellsFill(boxes, boxtree.BoxStride()*5, 0)
+	port.CellsSet(boxes, boxtree.BfEl(), 4)
+	port.CellsSet(boxes, boxtree.BoxStride()+boxtree.BfEl(), 2)
+	port.CellsSet(boxes, (boxtree.BoxStride()*2)+boxtree.BfEl(), 6)
+	port.CellsSet(boxes, (boxtree.BoxStride()*3)+boxtree.BfEl(), 5)
+	port.CellsSet(boxes, (boxtree.BoxStride()*4)+boxtree.BfEl(), 8)
+	port.CellsPush(state, 1)
+	port.CellsPush(state, 0)
+	port.CellsPush(state, -1)
+	port.CellsPush(state, 2)
+	port.CellsPush(state, 3)
+	port.CellsPush(anchors, 5)
+	port.CellsPush(anchors, 4)
+	port.CellsPush(anchors, 0)
+	port.CellsPush(anchors, 0)
+	port.CellsPush(anchors, 5)
+	port.CellsPush(anchors, 3)
+	port.CellsPush(anchors, 0)
+	port.CellsPush(anchors, 0)
+	port.AssertEq(t, pageref.XpPageIndex(boxes, state, anchors, 10, 5, index), 5, "each layout box visited once")
+	port.AssertEq(t, port.CellsAt(index, 2), 1, "earliest box wins even when its element sorts later")
+	port.AssertEq(t, port.CellsAt(index, 3), 1, "boxless target inherits the next eligible box")
+	port.AssertEq(t, port.CellsAt(index, 5), 4, "first detached footnote placement overrides layout")
+	port.AssertEq(t, port.CellsAt(index, 6), 3, "unplaced box does not count")
+	port.AssertEq(t, port.CellsAt(index, 9), 4, "no following box uses the final page")
 }
