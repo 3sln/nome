@@ -258,8 +258,44 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   `hyphenate-limit-last` (CSS Text 4 §6.3.7), whose `column`, `page` and
   `spread` values need a line's place before a fragmentainer break, which
   the line fitter does not see.
+- [ ] **B14 — First-class CJK typography** (user, 2026-11-27). Chinese,
+  Japanese and Korean break and space by rule, not by dictionary. In order:
+  `text-spacing-trim` (full-width punctuation at line edges and between
+  adjacent marks) and `text-autospace` (CJK–Latin/digit spacing); finish
+  `line-break` strict/normal/loose (kinsoku) and `word-break: keep-all`
+  per css-text-4 and JLREQ/CLREQ/KLREQ; `text-justify: inter-character`;
+  ruby (`ruby-position`, `-align`, `-overhang`, jukugo/mono/group); emphasis
+  marks (`text-emphasis-*`); `hanging-punctuation`. Then confirm Thai, Lao,
+  Khmer and Myanmar line breaking has dictionary word segmentation (ICU
+  data), and add it if not. Today these properties are parsed and partly or
+  not rendered (docs/css-support.md). Vertical text, CJK fonts, region by
+  `lang` and CID subsetting are done (D1353–D1360).
+- [ ] **B15 — Pluggable language resources** (user, 2026-11-27).
+  Hyphenation dictionaries, and by the same mechanism font packs, become
+  resources the library loads in open formats and the CLI manages:
+  - **Library:** a `Config` call in every binding (native and Wasm) that
+    registers a dictionary for a language tag from bytes in an open format
+    — hyph-utf8 `.tex`/`.pat.txt` and LibreOffice/Hunspell `.dic` (incl.
+    non-standard patterns) — parsed in kin into the D1361 trie. A supplied
+    dictionary overrides the built-in one for its tag. The library never
+    fetches anything; an unregistered language without a built-in reports
+    a warning and hyphenates manually only.
+  - **Slim builds:** English stays built in; the other built-in languages
+    move to optional packs (per language or regional bundles), native as
+    in Wasm today.
+  - **CLI:** auto-download a missing dictionary on demand from a pinned
+    catalogue (HTTPS URL, SHA-256, licence, version) into a per-user cache,
+    or warn when none is known or the network/flag forbids it; a
+    `nome resources` command to list, fetch, verify, pin and prune cached
+    resources (dictionaries and font packs), with an offline mode and a
+    lockfile so builds are reproducible.
+  - **Catalogue:** licence-checked hyph-utf8 and LibreOffice languages
+    (GPL-only ones are fetch-only, never shipped); the imports are
+    independent and run in parallel. Turkish (in flight) is the first.
+  - SPEC gets the resource model (registration, override, precedence,
+    cache, determinism: the dictionary used is part of a render's inputs).
 - [ ] **B13 — Output formats, colour, imposition.** SVG output (P5.15), CMYK/PDF/X,
-  P6.6 leftovers, P5.7 leaves.
+  P6.6 leftovers, P5.7 leaves. After B14 and B15 (user, 2026-11-27).
 
 ---
 
