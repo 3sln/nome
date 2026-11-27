@@ -1,0 +1,10 @@
+digest not compared: RED -- rc=1; FAIL cargo test
+size not compared: RED -- rc=1; FAIL cargo test
+cache read unverified: RED -- rc=1; FAIL cargo test
+download kept unverified: RED -- rc=1; FAIL served bytes with another digest are refused, nothing is kept, the render warns | FAIL 1 check(s)
+lock digest not required: RED -- rc=1; FAIL a lock naming other bytes than the catalogue pins is refused | FAIL a lock naming another size is refused | FAIL 2 check(s)
+lock header not required: RED -- rc=1; FAIL cargo test
+lockfile ignored for auto-fetch: RED -- rc=1; FAIL with a lockfile a language it does not lock is not fetched, and the hint says pin | FAIL without it the same language is fetched | FAIL 2 check(s)
+lock pin keeps a second dictionary for a tag: RED -- rc=1; FAIL cargo test
+http allowed: RED -- rc=1; FAIL cargo test
+redirects followed: RED -- rc=1; FAIL a redirect is refused, not followed | FAIL without it the same language is fetched | FAIL 2 check(s)

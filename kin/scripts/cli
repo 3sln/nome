@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""`bb cli` -- THE nome COMMAND, built the way its release archive is.
+
+host/cli is a Cargo crate over the assembled Rust library (tools/package.py's
+`cli` host). This gate stages the same tree, builds it with `cargo build
+--release --offline`, runs its unit tests (`cargo test`), the packaged CLI's
+argument checks (package.py's `cli_checks`) and then B15's resource store
+end to end against a LOCAL HTTPS server on 127.0.0.1 with a throwaway
+certificate: catalogue, cache, auto-fetch, verification, refusals,
+lockfile, prune and font packs. No request leaves this machine.
+"""
+from pathlib import Path
+import hashlib, http.server, json, os, re, shutil, ssl, subprocess, sys, tempfile, threading
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools'))
+import package  # noqa: E402
+
+WORK = ROOT / '.cache/cli'
+bad = []
+
+
+def check(ok, what, detail=''):
+    if ok: print(f'  ok   {what}')
+    else:
+        print(f'  FAIL {what}' + (f'\n    {detail}' if detail else '')); bad.append(what)
+
+
+def sha(b): return hashlib.sha256(b).hexdigest()
+
+
+# --- build -------------------------------------------------------------------
+for tool in ['cargo', 'curl', 'openssl']:
+    if not shutil.which(tool): print(f'  FAIL {tool} is not on PATH'); sys.exit(1)
+stage = WORK / 'stage'
+if stage.exists(): shutil.rmtree(stage)
+lib = stage / 'rust'; lib.mkdir(parents=True)
+package.rust_tree(lib); package.common(lib); package.put(ROOT / 'release/pkg/rust/Cargo.toml', lib / 'Cargo.toml')
+package.cli_tree(stage / 'cli')
+env = dict(os.environ, CARGO_TARGET_DIR=str(WORK / 'target'))
+for step in [['build', '--release', '--offline', '--quiet'], ['test', '--release', '--offline', '--quiet']]:
+    r = subprocess.run(['cargo', *step], cwd=stage / 'cli', env=env, capture_output=True, text=True)
+    out = r.stdout + r.stderr
+    tests = re.search(r'test result: ok\. (\d+) passed', out)
+    check(r.returncode == 0, f'cargo {step[0]}' + (f' ({tests[1]} unit tests)' if tests else ''),
+          '\n    '.join(l for l in out.splitlines() if re.match(r'(error|test |---- |thread |  left|  right|failures)', l))[-3000:])
+    if r.returncode: sys.exit(1)
+binary = WORK / 'target/release' / ('nome.exe' if os.name == 'nt' else 'nome')
+
+# --- the packaged CLI's argument checks -------------------------------------
+with tempfile.TemporaryDirectory(prefix='nome-cli-') as tmp:
+    app = Path(tmp); package.put(ROOT / 'examples/invoice/index.html', app / 'invoice.html')
+    try:
+        package.cli_checks(binary, app); check(True, 'settings, limits, refusals and the stock resolvers (package cli_checks)')
+    except Exception as e:  # noqa: BLE001
+        check(False, 'package cli_checks', repr(e))
+
+# --- the catalogue -----------------------------------------------------------
+tsv = (ROOT / 'release/resources.tsv').read_text()
+rows = [l.split('\t') for l in tsv.splitlines() if l and not l.startswith('#')]
+cat = {r[1]: r for r in rows}
+packs = json.loads((ROOT / 'release/font-packs.json').read_text())['packs']
+check(all(cat.get('font/' + n, [None] * 10)[5] == p['source']['sha256'] and int(cat['font/' + n][4]) == p['source']['bytes']
+          and cat['font/' + n][9] == p['source']['url'] for n, p in packs.items())
+      and sum(r[0] == 'font' for r in rows) == len(packs), f'the {len(packs)} font-pack rows are release/font-packs.json\'s')
+vendored = {f'hyph-utf8/{s}': ROOT / f'test/hyphen/tex/hyph-{s}.tex' for s in ['da', 'de-1996', 'es', 'fr', 'it', 'nl', 'pt', 'sv', 'tr']}
+vendored['libreoffice/hu_HU'] = ROOT / 'test/hyphen/libreoffice/hyph_hu_HU.dic'
+check(all(cat[i][5] == sha(p.read_bytes()) and int(cat[i][4]) == p.stat().st_size for i, p in vendored.items()),
+      f'{len(vendored)} catalogue rows are the vendored built-in sources, byte for byte')
+copyleft = re.compile(r'^(L?GPL-[0-9.]+(-only|-or-later)|CC-BY-SA-[0-9.]+)$')
+def fetch_only(lic): return all(copyleft.match(o) for o in lic.split(' OR '))
+check(all((r[7] == 'fetch-only') == fetch_only(r[6]) for r in rows),
+      'fetch-only is exactly the rows whose every licence option is copyleft',
+      [r[1] for r in rows if (r[7] == 'fetch-only') != fetch_only(r[6])])
+check(all(r[9].startswith('https://raw.githubusercontent.com/') for r in rows), 'every URL is pinned HTTPS on one host')
+if (ROOT / '.cache/resources-catalogue').is_dir():
+    r = subprocess.run([sys.executable, ROOT / 'tools/resources_catalogue.py', '--check'], capture_output=True, text=True)
+    check(r.returncode == 0, 'the catalogue regenerates from the cached pinned sources', r.stdout + r.stderr)
+else:
+    print('  SKIP the catalogue regeneration: no .cache/resources-catalogue (tools/resources_catalogue.py fills it)')
+
+
+# --- a local HTTPS server ----------------------------------------------------
+work = Path(tempfile.mkdtemp(prefix='nome-cli-res-'))
+cert, key = work / 'cert.pem', work / 'key.pem'
+subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1',
+                '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], check=True, capture_output=True)
+ROUTES, LOG = {}, []
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        LOG.append(self.path)
+        status, headers, body = ROUTES.get(self.path, (404, {}, b'no'))
+        self.send_response(status)
+        for k, v in headers.items(): self.send_header(k, v)
+        self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+
+    def log_message(self, *a): pass
+
+
+server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); tls.load_cert_chain(cert, key)
+server.socket = tls.wrap_socket(server.socket, server_side=True)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+base = f'https://127.0.0.1:{server.server_address[1]}'
+
+pl = 'a1 e1 i1 o1 u1 y1 ą1 ę1 ó1\nkon-stan-ty-no-pol-czy-ka-mi\n'.encode()
+kw = 'a1 e1 i1 o1 u1 y1\n'.encode()
+cy = 'a1 e1 i1 o1 u1 w1 y1\n'.encode()
+dev = (ROOT / 'test/fonts/NotoSansDevanagari-Regular.ttf').read_bytes()
+ROUTES.update({'/pl.pat': (200, {}, pl), '/kw.pat': (200, {}, kw), '/cy.pat': (200, {}, cy[:-2] + b'X\n'),
+               '/big.pat': (200, {}, kw + b'a1\n'), '/moved.pat': (302, {'Location': base + '/target.pat'}, b''),
+               '/target.pat': (200, {}, kw), '/dev.ttf': (200, {}, dev)})
+def row(kind, id_, tags, fmt, data, path, use='ship', size=None):
+    return '\t'.join([kind, id_, tags, fmt, str(size or len(data)), sha(data), 'MIT', use, '1', base + path])
+catalogue = work / 'catalogue.tsv'
+catalogue.write_text('# test catalogue\n' + '\n'.join([
+    row('hyphenation', 'test/pl', 'pl', 'pat', pl, '/pl.pat'),
+    row('hyphenation', 'test/kw', 'kw', 'pat', kw, '/kw.pat'),
+    row('hyphenation', 'test/cy', 'cy', 'pat', cy, '/cy.pat'),          # served altered, same size: digest refused
+    row('hyphenation', 'test/big', 'gd', 'pat', kw, '/big.pat'),         # served larger than pinned
+    row('hyphenation', 'test/moved', 'ga', 'pat', kw, '/moved.pat'),     # a redirect is never followed
+    '\t'.join(['font'] + cat['font/devanagari'][1:9] + [base + '/dev.ttf'])]) + '\n')
+check(cat['font/devanagari'][5] == sha(dev), 'the vendored Devanagari face is the catalogue\'s pack')
+plain = work / 'plain.tsv'; plain.write_text(row('hyphenation', 'test/pl', 'pl', 'pat', pl, '/pl.pat').replace('https://', 'http://') + '\n')
+
+cache = work / 'cache'; home = work / 'home'; proj = work / 'project'; other = work / 'elsewhere'
+for d in [home, proj, other]: d.mkdir()
+ENV = dict(os.environ, NOME_CACHE_DIR=str(cache), CURL_CA_BUNDLE=str(cert), SSL_CERT_FILE=str(cert), HOME=str(home))
+doc = work / 'doc.html'
+doc.write_text('<!doctype html><meta charset="utf-8"><style>p{font:16px monospace;width:96px;hyphens:auto}</style>'
+               '<p lang="pl">konstantynopolczykami przedsiębiorstwo</p>', encoding='utf-8')
+both = work / 'both.html'
+both.write_text(doc.read_text() + '<p lang="kw">konstantynopolczykami</p>', encoding='utf-8')
+cydoc = work / 'cy.html'
+cydoc.write_text(doc.read_text().replace('lang="pl"', 'lang="cy"'), encoding='utf-8')
+
+
+def nome(*args, cwd=other, catalogue_=catalogue):
+    a = [str(x) for x in args]
+    if catalogue_ and '--catalogue' not in a: a += ['--catalogue', str(catalogue_)]
+    return subprocess.run([str(binary), *a], cwd=cwd, env=ENV, capture_output=True, text=True)
+
+
+def render(src, *args, cwd=other):
+    out = work / 'out.pdf'
+    if out.exists(): out.unlink()
+    r = nome(src, '-o', out, *args, cwd=cwd)
+    return r, (out.read_bytes() if out.exists() else b'')
+
+
+def cached(data): return (cache / 'resources/sha256' / sha(data)).is_file()
+def tmp_empty(): return not any((cache / 'resources/tmp').glob('*')) if (cache / 'resources/tmp').exists() else True
+
+
+try:
+    r, none = render(doc, '--offline')
+    check(r.returncode == 0 and 'missing-hyphenation: no dictionary for pl' in r.stderr and '`nome resources fetch pl`' in r.stderr and not LOG,
+          'offline, an uncached language warns and names `nome resources fetch pl`, nothing requested', r.stderr)
+    pat = work / 'pl.pat'; pat.write_bytes(pl)
+    r, explicit = render(doc, '--hyphenation', f'pl={pat}', '--offline')
+    check(r.returncode == 0 and explicit != none and 'missing-hyphenation' not in r.stderr, '--hyphenation pl=PATH registers a file and hyphenates', r.stderr)
+    r, fmt = render(doc, '--hyphenation', f'pl={pat}:pat', '--offline')
+    check(fmt == explicit, '--hyphenation pl=PATH:pat names the format')
+    r, auto = render(doc)
+    check(r.returncode == 0 and auto == explicit and LOG == ['/pl.pat'] and cached(pl) and tmp_empty() and 'fetched test/pl' in r.stderr
+          and 'missing-hyphenation' not in r.stderr, 'a missing language is fetched once, verified, cached and the render is the registered one',
+          f'{LOG} {r.stderr}')
+    r, again = render(doc)
+    r2, off = render(doc, '--offline')
+    check(again == explicit and off == explicit and LOG == ['/pl.pat'], 'the cached dictionary is used again, offline too, with no request')
+    (cache / 'resources/sha256' / sha(pl)).write_bytes(pl[:-1] + b'X')
+    r = nome('resources', 'verify')
+    check(r.returncode != 0 and 'CORRUPT' in r.stdout and not cached(pl), '`resources verify` finds a corrupt cache file, removes it and fails', r.stdout + r.stderr)
+    (cache / 'resources/sha256' / sha(pl)).write_bytes(pl + b' ')
+    r, corrupt = render(doc, '--offline')
+    check(corrupt == none and 'removed corrupt cache file' in r.stderr and not cached(pl), 'a corrupt cache file is never registered: removed, and the render is unhyphenated', r.stderr)
+    r, refetched = render(doc)
+    check(refetched == explicit and LOG.count('/pl.pat') == 2, 'and fetched again once it is gone')
+
+    r, cynone = render(cydoc, '--offline')
+    r, cyauto = render(cydoc)
+    check(r.returncode == 0 and 'sha256 mismatch' in r.stderr and cyauto == cynone and not cached(cy) and not cached(cy[:-2] + b'X\n') and tmp_empty(),
+          'served bytes with another digest are refused, nothing is kept, the render warns', r.stderr)
+    r = nome('resources', 'fetch', 'test/big')
+    check(r.returncode != 0 and not cached(kw) and tmp_empty() and ('size' in r.stderr.lower() or 'maximum file size' in r.stderr.lower()),
+          'a larger body than the pinned size is refused', r.stderr)
+    r = nome('resources', 'fetch', 'ga')
+    check(r.returncode != 0 and 'HTTP 302' in r.stderr and '/target.pat' not in LOG, 'a redirect is refused, not followed', r.stderr)
+    r = nome('resources', 'list', catalogue_=plain)
+    check(r.returncode != 0 and 'not an https URL' in r.stderr, 'a catalogue with an http URL is refused', r.stderr)
+    r = nome('resources', 'fetch', 'klingon')
+    check(r.returncode != 0 and 'no resource in the catalogue' in r.stderr, 'an unknown id or tag is an error', r.stderr)
+
+    # The lockfile: exactly what it names, nothing fetched beyond it.
+    r = nome('resources', 'pin', 'pl', cwd=proj)
+    lock = proj / 'nome-resources.lock'
+    check(r.returncode == 0 and lock.is_file() and sha(pl) in lock.read_text() and 'test/pl' in lock.read_text(), '`resources pin pl` writes nome-resources.lock', r.stdout + r.stderr)
+    LOG.clear()
+    r, locked = render(both, cwd=proj)
+    during = list(LOG)
+    r2, unlocked = render(both, cwd=other)
+    check(r.returncode == 0 and not during and 'kw is not locked' in r.stderr and 'missing-hyphenation: no dictionary for kw' in r.stderr,
+          'with a lockfile a language it does not lock is not fetched, and the hint says pin', f'{during} {r.stderr}')
+    check(LOG == ['/kw.pat'] and locked != unlocked, 'without it the same language is fetched', str(LOG))
+    r = nome('resources', 'list', cwd=proj)
+    check(r.returncode == 0 and re.search(r'^test/pl .* cached,locked$', r.stdout, re.M) and re.search(r'^test/kw .* cached$', r.stdout, re.M),
+          '`resources list` shows the cache and the lock', r.stdout)
+    shutil.rmtree(cache)
+    r, lockoff = render(both, '--offline', cwd=proj)
+    check(r.returncode != 0 and 'network is off' in r.stderr and lockoff == b'', 'a locked resource that is not cached is an error offline, not a different PDF', r.stderr)
+    r, relock = render(both, cwd=proj)
+    check(r.returncode == 0 and relock == locked and cached(pl), 'online, the locked bytes are fetched and the render is the same', r.stderr)
+    text = lock.read_text()
+    lock.write_text(text.replace(sha(pl), sha(b'other')))
+    r, tampered = render(both, cwd=proj)
+    check(r.returncode != 0 and 'locked at sha256' in r.stderr and tampered == b'', 'a lock naming other bytes than the catalogue pins is refused', r.stderr)
+    lock.write_text(text.replace(f'\tpat\t{len(pl)}\t', f'\tpat\t{len(pl) + 1}\t'))
+    r, sized = render(both, cwd=proj)
+    check(r.returncode != 0 and sized == b'', 'a lock naming another size is refused', r.stderr)
+    lock.write_text('hyphenation\ttest/pl\tpl\tpat\t1\t' + sha(pl) + '\n')
+    r, _ = render(both, cwd=proj)
+    check(r.returncode != 0 and 'not a nome lockfile' in r.stderr, 'a lockfile without its header is refused', r.stderr)
+    lock.write_text(text)
+    shutil.rmtree(cache)
+    r = nome('resources', 'verify', cwd=proj)
+    check(r.returncode != 0 and 'MISSING test/pl' in r.stdout, '`resources verify` fails while a locked resource is not cached', r.stdout)
+    r = nome('resources', 'fetch', cwd=proj)
+    r2 = nome('resources', 'verify', cwd=proj)
+    check(r.returncode == 0 and cached(pl) and r2.returncode == 0, '`resources fetch` with no names restores the lock; verify passes', r.stdout + r.stderr + r2.stdout)
+
+    # Prune: stale and partial files go; what the catalogue or lock names stays.
+    nome('resources', 'fetch', 'kw')
+    (cache / 'resources/sha256' / sha(b'stale')).write_bytes(b'stale')
+    (cache / 'resources/tmp' ).mkdir(parents=True, exist_ok=True); (cache / 'resources/tmp/1-2-3.part').write_bytes(b'half')
+    r = nome('resources', 'prune')
+    check(r.returncode == 0 and cached(pl) and cached(kw) and not cached(b'stale') and tmp_empty(), '`resources prune` removes stale and partial files only', r.stdout)
+    r = nome('resources', 'prune', '--all', cwd=proj)
+    check(r.returncode == 0 and cached(pl) and not cached(kw), '`resources prune --all` keeps only what the lock names', r.stdout)
+
+    # Font packs are resources too.
+    packs_doc = ROOT / 'test/fonts/packs.html'
+    r, nopack = render(packs_doc, '--offline')
+    r, filepack = render(packs_doc, '--font-pack', f'devanagari={ROOT / "test/fonts/NotoSansDevanagari-Regular.ttf"}', '--offline')
+    r1 = nome('resources', 'fetch', 'devanagari')
+    r, cachedpack = render(packs_doc, '--font-pack', 'devanagari', '--offline')
+    check(r1.returncode == 0 and cached(dev) and filepack != nopack and cachedpack == filepack,
+          'a font pack is fetched, verified and cached, and `--font-pack NAME` registers it as `NAME=PATH` does', r1.stderr + r.stderr)
+    r = nome('resources', 'pin', 'devanagari', cwd=proj)
+    r2, lockedpack = render(packs_doc, '--offline', cwd=proj)
+    check(r.returncode == 0 and lockedpack == filepack, 'a locked font pack is registered for every render', r.stderr + r2.stderr)
+
+    # The per-user cache directory, by platform convention.
+    def cache_line(**over):
+        e = {k: v for k, v in ENV.items() if k not in ('NOME_CACHE_DIR', 'XDG_CACHE_HOME')} | over
+        r = subprocess.run([str(binary), 'resources', 'list', '--offline'], cwd=other, env=e, capture_output=True, text=True)
+        return next((l[7:] for l in r.stdout.splitlines() if l.startswith('cache: ')), r.stderr)
+    native = home / ('Library/Caches/nome' if sys.platform == 'darwin' else '.cache/nome') / 'resources'
+    check(cache_line() == str(native) and cache_line(XDG_CACHE_HOME=str(work / 'xdg')) == str(work / 'xdg/nome/resources')
+          and cache_line(XDG_CACHE_HOME='relative') == str(native) and cache_line(NOME_CACHE_DIR=str(cache)) == str(cache / 'resources'),
+          'the cache is NOME_CACHE_DIR, an absolute XDG_CACHE_HOME, else the platform\'s user cache', cache_line())
+
+    # The real catalogue: embedded, parsed, listed offline.
+    r = nome('resources', 'list', '--offline', catalogue_=None)
+    listed = [l for l in r.stdout.splitlines()[1:] if not l.startswith(('cache:', 'lockfile:'))]
+    check(r.returncode == 0 and len(listed) == len(rows) and any(l.startswith('hyph-utf8/pl ') for l in listed),
+          f'the embedded catalogue lists its {len(rows)} rows', r.stderr)
+    r = nome(doc, '-o', work / 'x.pdf', '--hyphenation', 'pl=nowhere.pat', '--offline')
+    r2 = nome(doc, '-o', work / 'x.pdf', '--hyphenation', f'pl={work / "cert.pem"}', '--offline')
+    check(r.returncode != 0 and 'nowhere.pat' in r.stderr and r2.returncode != 0 and 'name the format' in r2.stderr,
+          '--hyphenation refuses a missing file and an unnamed format')
+finally:
+    server.shutdown()
+    shutil.rmtree(work, ignore_errors=True)
+
+if bad:
+    print(f'  FAIL {len(bad)} check(s)'); sys.exit(1)
+print('  ok   bb cli')

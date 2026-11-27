@@ -73,6 +73,12 @@ def rust_tree(stage, facade=None, wasm=False):
     else: declarations+='pub use nome_api::*;\n'
     text(src/('main.rs' if facade and 'pod' in facade else 'lib.rs'),declarations)
 
+def cli_tree(stage):
+    # The CLI crate: its sources and the resource catalogue it embeds (B15).
+    put(ROOT/'host/cli/Cargo.toml',stage/'Cargo.toml')
+    for p in sorted((ROOT/'host/cli/src').glob('*.rs')):put(p,stage/'src'/p.name)
+    put(ROOT/'release/resources.tsv',stage/'resources.tsv')
+
 def native_target(target):
     if target: return target
     return re.search(r'^host: (.+)$',run('rustc','-vV',capture=True),re.M)[1]
@@ -172,7 +178,7 @@ def build(host, dist, target=None):
     target=native_target(target)
     if host=='cli':
         lib=stage/'rust';lib.mkdir();rust_tree(lib);common(lib);put(ROOT/'release/pkg/rust/Cargo.toml',lib/'Cargo.toml')
-        put(ROOT/'host/cli/Cargo.toml',stage/'cli/Cargo.toml');put(ROOT/'host/cli/src/main.rs',stage/'cli/src/main.rs')
+        cli_tree(stage/'cli')
         run('cargo','build','--release','--offline','--target',target,cwd=stage/'cli')
         binary=stage/'cli/target'/target/'release'/('nome.exe' if 'windows' in target else 'nome')
         payload=stage/'archive';payload.mkdir();common(payload);put(binary,payload/binary.name);(payload/binary.name).chmod(0o755)

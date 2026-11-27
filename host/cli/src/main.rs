@@ -1,18 +1,69 @@
 //! Command-line I/O over the stock engine and resolvers. All document and
-//! admission policy remains in Kin; this adapter only maps argv to Config.
+//! admission policy remains in Kin; this adapter only maps argv to Config,
+//! and manages the pinned language resources the library itself never
+//! fetches (`store`, B15).
+mod store;
 use nome::{Config, Engine, Medium, resources};
 use std::{env, fs, path::PathBuf};
+use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf|out.png [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]]";
+const USAGE: &str = "nome input.html -o out.pdf|out.png [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--hyphenation TAG=PATH[:FORMAT]] [--font-pack NAME[=PATH]] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
+const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
+nome resources fetch ID|TAG...      download into the cache (none named: the lockfile's; --all: every entry)
+nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
+nome resources pin ID|TAG...        lock exactly these resources in ./nome-resources.lock (or --lockfile)
+nome resources prune [--all]        delete cached files no catalogue entry or lock names (--all: not locked)
+options: --offline (never use the network), --lockfile PATH, --catalogue PATH
+cache: NOME_CACHE_DIR, else $XDG_CACHE_HOME/nome, ~/Library/Caches/nome (macOS), %LOCALAPPDATA%\\nome\\cache (Windows), ~/.cache/nome";
+
+/// `--hyphenation TAG=PATH[:FORMAT]`; the format defaults to the file's
+/// extension (`.tex`, `.pat`/`.pat.txt`, `.dic`).
+fn hyphenation_arg(value: &str) -> Result<(String, PathBuf, String), String> {
+    let (tag, rest) = value.split_once('=').ok_or("--hyphenation requires TAG=PATH[:FORMAT]")?;
+    let (path, format) = match rest.rsplit_once(':') {
+        Some((p, f)) if ["tex", "pat", "dic"].contains(&f) => (p.to_string(), f.to_string()),
+        _ => {
+            let lower = rest.to_ascii_lowercase();
+            let f = if lower.ends_with(".tex") { "tex" } else if lower.ends_with(".dic") { "dic" }
+                else if lower.ends_with(".pat") || lower.ends_with(".pat.txt") { "pat" }
+                else { return Err(format!("--hyphenation {value}: name the format, TAG=PATH:tex|pat|dic")); };
+            (rest.to_string(), f.to_string())
+        }
+    };
+    Ok((tag.to_string(), PathBuf::from(path), format))
+}
+
+/// Engine::render's three stages, so the projection's warnings can be read:
+/// the bytes, the missing-glyph warning and the missing-dictionary tags.
+fn render_once(cfg: &Config, source: &str) -> (Vec<u8>, Option<String>, String) {
+    let engine = Engine::new(cfg);
+    let mut doc = engine.expand(source);
+    doc.resolve(&engine);
+    let mut projection = engine.project(&mut doc, Medium {
+        inline: 794*64, first_room: 1123*64, next_room: 1123*64, mode: 0, dir: 0,
+    });
+    let glyphs = if projection.missing_glyphs() > 0 {
+        Some(format!("nome: warning: missing-glyphs: {} character(s) no font has: {}",
+            projection.missing_glyphs(), projection.missing_glyph_text()))
+    } else { None };
+    let missing = projection.missing_hyphenation();
+    (engine.emit(&mut projection, &mut doc), glyphs, missing)
+}
+
 fn run() -> Result<(), String> {
-    let mut args = env::args().skip(1);
+    let argv: Vec<String> = env::args().skip(1).collect();
+    if argv.first().map(String::as_str) == Some("resources") { return resources_command(&argv[1..]); }
+    let mut args = argv.into_iter();
     let mut cfg = Config::new();
     let (mut input, mut output, mut root) = (None, None, None);
     let mut hosts = Vec::new();
+    let (mut hyphenation, mut packs) = (Vec::new(), Vec::new());
+    let (mut offline, mut lockfile, mut catalogue) = (false, None, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
             "--help" | "-h" => { println!("{USAGE}"); return Ok(()); }
+            "--offline" | "--no-fetch" => offline = true,
             "--attach" => {
                 // A file the PDF carries (D1300), named as its file is.
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
@@ -25,12 +76,19 @@ fn run() -> Result<(), String> {
                 let name = path.file_name().and_then(|n| n.to_str()).ok_or("--attach needs a file name")?;
                 cfg.attach(name, &data, mime, rel, desc, "");
             }
-            "-o" | "--output" | "--root" | "--setting" | "--limit" | "--allow-host" => {
+            "-o" | "--output" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--font-pack" | "--lockfile" | "--catalogue" => {
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
                 match arg.as_str() {
                     "-o" | "--output" => output = Some(PathBuf::from(value)),
                     "--root" => root = Some(value),
                     "--allow-host" => hosts.push(value),
+                    "--hyphenation" => hyphenation.push(hyphenation_arg(&value)?),
+                    "--font-pack" => packs.push(match value.split_once('=') {
+                        Some((name, path)) => (name.to_string(), Some(PathBuf::from(path))),
+                        None => (value, None),
+                    }),
+                    "--lockfile" => lockfile = Some(PathBuf::from(value)),
+                    "--catalogue" => catalogue = Some(PathBuf::from(value)),
                     _ => {
                         let (name, val) = value.split_once('=').ok_or_else(|| format!("{arg} requires NAME=VALUE"))?;
                         if arg == "--setting" { cfg.setting(name, val); }
@@ -64,22 +122,76 @@ fn run() -> Result<(), String> {
         cfg.resolver("https", move |u| resolver(u));
     }
     let source = fs::read_to_string(input).map_err(|e| e.to_string())?;
-    // Engine::render's three stages, so the projection's warnings can be read.
-    let engine = Engine::new(&cfg);
-    let mut doc = engine.expand(&source);
-    doc.resolve(&engine);
-    let mut projection = engine.project(&mut doc, Medium {
-        inline: 794*64, first_room: 1123*64, next_room: 1123*64, mode: 0, dir: 0,
-    });
-    if projection.missing_glyphs() > 0 {
-        eprintln!("nome: warning: missing-glyphs: {} character(s) no font has: {}",
-            projection.missing_glyphs(), projection.missing_glyph_text());
+    // RESOURCES (B15). A lockfile's resources are registered first, all of
+    // them, so the render is a function of the lock; then --font-pack and
+    // --hyphenation, whose later registration for a tag replaces the lock's.
+    let store = Store::open(&catalogue, &lockfile, offline, false)?;
+    if let Some((path, lock)) = &store.lock {
+        for l in &lock.entries {
+            let data = store.get_locked(l).map_err(|e| format!("{}: {e}", path.display()))?;
+            for tag in &l.tags {
+                match l.kind {
+                    Kind::Hyphenation => cfg.hyphenation(tag, &l.format, &data).map_err(|e| format!("{}: {e}", l.id))?,
+                    Kind::Font => cfg.font_pack(tag, data.clone()),
+                }
+            }
+        }
     }
-    if !projection.missing_hyphenation().is_empty() {
-        eprintln!("nome: warning: missing-hyphenation: no dictionary for {} (hyphens: auto breaks only at &shy;)",
-            projection.missing_hyphenation());
+    for (name, path) in packs {
+        match path {
+            Some(p) => cfg.font_pack(&name, fs::read(&p).map_err(|e| format!("--font-pack {}: {e}", p.display()))?),
+            None => {
+                if let Some((path, lock)) = &store.lock {
+                    if !lock.entries.iter().any(|l| l.kind == Kind::Font && l.tags.contains(&name)) {
+                        return Err(format!("--font-pack {name}: not locked in {} (`nome resources pin {name}` adds it)", path.display()));
+                    }
+                    continue;
+                }
+                let entry = store.catalogue.entries.iter().find(|e| e.kind == Kind::Font && e.tags.contains(&name))
+                    .ok_or_else(|| format!("--font-pack {name}: no font pack of that name in the catalogue"))?;
+                cfg.font_pack(&name, store.get(entry).map_err(|e| format!("--font-pack {name}: {e}"))?);
+            }
+        }
     }
-    let bytes = engine.emit(&mut projection, &mut doc);
+    for (tag, path, format) in &hyphenation {
+        let data = fs::read(path).map_err(|e| format!("--hyphenation {}: {e}", path.display()))?;
+        cfg.hyphenation(tag, format, &data).map_err(|e| format!("--hyphenation {tag}: {e}"))?;
+    }
+    let (mut bytes, mut glyphs, mut missing) = render_once(&cfg, &source);
+    // A language no dictionary answered: the catalogue's dictionary for it,
+    // from the cache or fetched -- never with a lockfile, which already says
+    // what this render may use, nor offline -- and the render again.
+    let mut hints: Vec<String> = Vec::new();
+    if !missing.is_empty() {
+        let mut registered: Vec<String> = Vec::new();
+        for tag in missing.split(", ").map(str::to_string).collect::<Vec<_>>() {
+            if let Some((path, _)) = &store.lock {
+                hints.push(format!("{tag} is not locked in {}; `nome resources pin {tag}` adds it", path.display()));
+                continue;
+            }
+            let Some((entry, matched)) = store.catalogue.hyphenation_for(&tag) else {
+                hints.push(format!("nome's catalogue has no dictionary for {tag}; register a file with --hyphenation {tag}=PATH"));
+                continue;
+            };
+            let key = format!("{}={matched}", entry.id);
+            if registered.contains(&key) { continue; }
+            match store.get(entry) {
+                Ok(data) => {
+                    cfg.hyphenation(&matched, &entry.format, &data).map_err(|e| format!("{}: {e}", entry.id))?;
+                    registered.push(key);
+                }
+                Err(e) => hints.push(format!("{e}; `nome resources fetch {tag}` downloads {}", entry.id)),
+            }
+        }
+        if !registered.is_empty() {
+            (bytes, glyphs, missing) = render_once(&cfg, &source);
+        }
+    }
+    if let Some(g) = glyphs { eprintln!("{g}"); }
+    if !missing.is_empty() {
+        eprintln!("nome: warning: missing-hyphenation: no dictionary for {missing} (hyphens: auto breaks only at &shy;)");
+        for hint in &hints { eprintln!("nome: hint: {hint}"); }
+    }
     if !bytes.starts_with(PNG_SIGNATURE) {
         return fs::write(output, bytes).map_err(|e| e.to_string());
     }
@@ -93,6 +205,134 @@ fn run() -> Result<(), String> {
         fs::write(&path, page).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(())
+}
+
+/// `nome resources ...` (B15): the catalogue, the cache and the lockfile.
+fn resources_command(argv: &[String]) -> Result<(), String> {
+    let mut args = argv.iter();
+    let sub = args.next().map(String::as_str).unwrap_or("--help");
+    if ["--help", "-h", "help"].contains(&sub) { println!("{RESOURCES_USAGE}"); return Ok(()); }
+    let (mut offline, mut all, mut lockfile, mut catalogue, mut queries) = (false, false, None, None, Vec::new());
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--offline" | "--no-fetch" => offline = true,
+            "--all" => all = true,
+            "--lockfile" | "--catalogue" => {
+                let value = PathBuf::from(args.next().ok_or_else(|| format!("{arg} requires a value"))?);
+                if arg == "--lockfile" { lockfile = Some(value) } else { catalogue = Some(value) }
+            }
+            _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
+            _ => queries.push(arg.clone()),
+        }
+    }
+    let store = Store::open(&catalogue, &lockfile, offline, sub == "pin")?;
+    let locked = |id: &str| store.lock.as_ref().map_or(false, |(_, l)| l.entries.iter().any(|e| e.id == id));
+    let row = |id: &str, kind: &str, tags: &str, format: &str, bytes: String, licence: &str, use_: &str, state: &str| {
+        println!("{id:<28} {kind:<11} {tags:<22} {format:<6} {bytes:>9}  {licence:<40} {use_:<10} {state}");
+    };
+    match sub {
+        "list" => {
+            row("ID", "KIND", "TAGS", "FORMAT", "BYTES".into(), "LICENCE", "USE", "STATE");
+            for e in &store.catalogue.entries {
+                let mut state = if store.cache.has(&e.sha256) { "cached".to_string() } else { "-".to_string() };
+                if locked(&e.id) { state += ",locked"; }
+                row(&e.id, e.kind.name(), &e.tags.join(","), &e.format, e.bytes.to_string(), &e.licence,
+                    if e.fetch_only { "fetch-only" } else { "ship" }, &state);
+            }
+            if let Some((path, lock)) = &store.lock {
+                for l in lock.entries.iter().filter(|l| store.catalogue.by_id(&l.id).map_or(true, |e| e.sha256 != l.sha256)) {
+                    let state = format!("{},locked,not-this-catalogue", if store.cache.has(&l.sha256) { "cached" } else { "-" });
+                    row(&l.id, l.kind.name(), &l.tags.join(","), &l.format, l.bytes.to_string(), "?", "?", &state);
+                }
+                println!("lockfile: {}", path.display());
+            }
+            println!("cache: {}", store.cache.dir.display());
+            Ok(())
+        }
+        "fetch" => {
+            if queries.is_empty() && !all {
+                let Some((path, lock)) = &store.lock else {
+                    return Err("fetch needs an ID or TAG (or --all, or a lockfile to restore)".into());
+                };
+                for l in &lock.entries {
+                    store.get_locked(l).map_err(|e| format!("{}: {e}", path.display()))?;
+                    println!("ok {} {}", l.id, store.cache.path(&l.sha256).display());
+                }
+                return Ok(());
+            }
+            let entries: Vec<&store::Entry> = if all { store.catalogue.entries.iter().collect() }
+                else { queries.iter().map(|q| store.catalogue.find(q).map(|(e, _)| e)).collect::<Result<_, _>>()? };
+            for e in entries {
+                store.get(e)?;
+                println!("ok {} {}", e.id, store.cache.path(&e.sha256).display());
+            }
+            Ok(())
+        }
+        "verify" => {
+            // Every cached file is named by its digest, so each is checked
+            // against its own name; the catalogue or the lock adds the size.
+            let mut bad = 0;
+            let wanted: Vec<String> = queries.iter().map(|q| store.catalogue.find(q).map(|(e, _)| e.sha256.clone())).collect::<Result<_, _>>()?;
+            for (sha, path) in store.cache.files() {
+                if !wanted.is_empty() && !wanted.contains(&sha) { continue; }
+                let size = store.catalogue.entries.iter().find(|e| e.sha256 == sha).map(|e| e.bytes)
+                    .or_else(|| store.lock.as_ref().and_then(|(_, l)| l.entries.iter().find(|e| e.sha256 == sha).map(|e| e.bytes)));
+                let data = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                match store::verify(&data, size.unwrap_or(data.len() as u64), &sha) {
+                    Ok(()) => println!("ok {}", path.display()),
+                    Err(e) => { bad += 1; let _ = fs::remove_file(&path); println!("CORRUPT {} ({e}); removed", path.display()); }
+                }
+            }
+            for sha in &wanted { if !store.cache.has(sha) { bad += 1; println!("MISSING {sha}"); } }
+            if let Some((path, lock)) = &store.lock {
+                for l in &lock.entries {
+                    if !store.cache.has(&l.sha256) { bad += 1; println!("MISSING {} (locked in {}; `nome resources fetch` restores it)", l.id, path.display()); }
+                }
+            }
+            if bad > 0 { return Err(format!("{bad} resource(s) failed verification")); }
+            Ok(())
+        }
+        "pin" => {
+            if queries.is_empty() { return Err("pin needs an ID or TAG".into()); }
+            let (path, mut lock) = store.lock.as_ref().map(|(p, l)| (p.clone(), store::Lock { entries: l.entries.clone() }))
+                .unwrap_or_else(|| (PathBuf::from(store::LOCK_NAME), store::Lock::default()));
+            for q in &queries {
+                let (e, tags) = store.catalogue.find(q)?;
+                let data = store.get(e)?;
+                // What is locked must register: kin reads it now, not at the
+                // first render.
+                let mut probe = Config::new();
+                for t in &tags {
+                    match e.kind {
+                        Kind::Hyphenation => probe.hyphenation(t, &e.format, &data).map_err(|err| format!("{}: {err}", e.id))?,
+                        Kind::Font => probe.font_pack(t, data.clone()),
+                    }
+                }
+                lock.pin(e, tags.clone());
+                println!("pinned {} for {} ({})", e.id, tags.join(","), e.sha256);
+            }
+            store::write_atomic(&path, lock.render().as_bytes())?;
+            println!("lockfile: {}", path.display());
+            Ok(())
+        }
+        "prune" => {
+            let keep: Vec<&str> = store.lock.iter().flat_map(|(_, l)| l.entries.iter().map(|e| e.sha256.as_str()))
+                .chain(store.catalogue.entries.iter().filter(|_| !all).map(|e| e.sha256.as_str())).collect();
+            let mut removed = 0;
+            for (sha, path) in store.cache.files() {
+                if !keep.contains(&sha.as_str()) {
+                    fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                    removed += 1;
+                }
+            }
+            for entry in fs::read_dir(store.cache.dir.join("tmp")).into_iter().flatten().flatten() {
+                if fs::remove_file(entry.path()).is_ok() { removed += 1; }
+            }
+            println!("removed {removed} file(s) from {}", store.cache.dir.display());
+            Ok(())
+        }
+        _ => Err(format!("unknown resources command {sub}\n{RESOURCES_USAGE}")),
+    }
 }
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 fn png_pages(mut input: &[u8]) -> Result<Vec<&[u8]>, String> {

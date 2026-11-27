@@ -332,6 +332,9 @@ call with the reason. nome never downloads a dictionary: a `lang` with
 `hyphens: auto` and no dictionary is reported by
 `Projection.MissingHyphenation()` (the CLI prints
 `nome: warning: missing-hyphenation: ...`) and breaks only at soft hyphens.
+The `nome` command goes further: it fetches a missing language's dictionary
+from its pinned catalogue into a per-user cache, or registers a file you name
+(`--hyphenation pl=hyph-pl.tex`); see [the CLI guide](guide/cli.md#language-resources).
 In WebAssembly a registered dictionary needs no pattern pack: it is in the
 configuration, so nothing is fetched for it.
 Respect each dictionary's licence when you ship it (hyph-utf8 and LibreOffice

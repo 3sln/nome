@@ -580,6 +580,8 @@
             :task (shell "kin/scripts/wasm")}
   capi     {:doc "Does the C library build, and does the C SDK agree with Go?"
             :task (shell "kin/scripts/capi")}
+  cli      {:doc "Does the nome command build as packaged, and do its resource catalogue, cache and lockfile hold? (B15)"
+            :task (shell "kin/scripts/cli")}
   pod      {:doc "Does the pod build, and does a Clojure client agree with Go?"
             :task (shell "kin/scripts/pod")}
   repeat   {:doc "Does one host answer the same twice, and backwards? (SPEC 7)"

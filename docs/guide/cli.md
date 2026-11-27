@@ -41,3 +41,54 @@ A tagged job can use `--setting pdf-ua=yes`; see the profile refusals in
 [settings](../settings.md). Try the [report](../../examples/report/index.html)
 with the same command. [Install](../../README.md#install), [limits](../limits.md),
 [security](../security.md) and [determinism](../determinism.md) describe the contract.
+
+## Language resources
+
+Hyphenation dictionaries beyond the built-in ones, and the optional font packs,
+are resources the CLI manages (B15; SPEC "Registered dictionaries", rule 5).
+The library never downloads anything; the command does, and only what its
+pinned catalogue names: each entry is an id, its language tags, a format, the
+exact size, a SHA-256, an SPDX licence and an HTTPS URL at a fixed upstream
+commit ([hyph-utf8](https://github.com/hyphenation/tex-hyphen), [LibreOffice
+dictionaries](https://github.com/LibreOffice/dictionaries), the Noto packs).
+`nome resources list` prints it, with what is cached and locked;
+[the licence decisions](../research/resource-catalogue.md) say why each file is
+in, `fetch-only` (copyleft: fetched into your cache, never shipped by nome) or
+out.
+
+When a render reports `missing-hyphenation` for a `lang`, the CLI looks the tag
+up (the longest catalogue tag that is the tag or a `-`-bounded prefix of it),
+takes the dictionary from the cache or downloads it, registers it and renders
+again. `--offline` (or `--no-fetch`) never uses the network; the warning then
+names the command that would fetch it:
+
+```text unverified: the shape of the warning; bb cli checks its words
+nome: warning: missing-hyphenation: no dictionary for pl (hyphens: auto breaks only at &shy;)
+nome: hint: hyph-utf8/pl is not cached and the network is off; `nome resources fetch pl` downloads hyph-utf8/pl
+```
+
+`--hyphenation TAG=PATH[:FORMAT]` registers a file of your own (`tex`, `pat` or
+`dic`, by default from the extension), overriding any other dictionary for that
+tag; `--font-pack NAME=PATH` registers a pack file and `--font-pack NAME` the
+cached one. URLs in documents are never fetched by this mechanism.
+
+```sh unverified: needs the network the first time
+nome resources fetch pl de-1901 devanagari   # ids, language tags or pack names
+nome resources verify                        # re-hash every cached file
+nome resources pin pl                        # write ./nome-resources.lock
+nome resources prune                         # drop stale or partial files
+```
+
+The cache is per user: `NOME_CACHE_DIR`, else `$XDG_CACHE_HOME/nome`, else
+`~/Library/Caches/nome` (macOS), `%LOCALAPPDATA%\nome\cache` (Windows) or
+`~/.cache/nome`. Files are named by their SHA-256 and checked (size and digest)
+on every read; a download goes to a temporary file, is checked, then renamed,
+over HTTPS only, with no redirect followed. A corrupt file is removed.
+
+**Reproducible builds.** `nome resources pin ID|TAG...` writes
+`nome-resources.lock` in the current directory (or `--lockfile PATH`): exact
+ids, the tags each is registered for, sizes and hashes. With a lockfile present
+a render registers every locked resource first and uses nothing else -- no
+auto-fetch, no other cached dictionary -- and a locked resource it cannot get
+with exactly that hash is an error, not a different PDF. Commit the lockfile;
+`nome resources fetch` with no names restores its resources into a fresh cache.

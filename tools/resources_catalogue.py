@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Build nome's pinned resource catalogue, `release/resources.tsv` (B15).
+
+The CLI embeds the catalogue and fetches only what it names: hyphenation
+dictionaries from hyph-utf8 (tex-hyphen) and LibreOffice's dictionaries at
+pinned commits, and the optional font packs of `release/font-packs.json`
+(D1354). Every row has an id, its tags, a format D1364's registration reads,
+the exact byte size, the SHA-256, the SPDX licence nome took it under,
+whether it may ever ship inside a nome package (`ship`) or is fetched only
+into a user's cache (`fetch-only`: copyleft-only, GPL or LGPL, or CC BY-SA),
+the upstream version and the HTTPS URL. The licence decisions are the
+tables below, one row per upstream file, and the reasons are written to
+`docs/research/resource-catalogue.md`.
+
+  tools/resources_catalogue.py --nome PATH   fetch (cached in .cache/), check
+                                             that nome registers each, write
+  tools/resources_catalogue.py --check       the committed files are what the
+                                             cached sources say (no network
+                                             when the cache is warm)
+
+Network: only api.github.com (the two pinned trees) and
+raw.githubusercontent.com (the pinned files).
+"""
+from pathlib import Path
+import argparse, hashlib, json, re, subprocess, sys, tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / 'release/resources.tsv'
+NOTE = ROOT / 'docs/research/resource-catalogue.md'
+CACHE = ROOT / '.cache/resources-catalogue'
+HYPH = ('hyphenation/tex-hyphen', '5684c0f51c0b81133db2efbe60a408b4155a3ff5', 'hyph-utf8/tex/generic/hyph-utf8/patterns/tex/')
+LO = ('LibreOffice/dictionaries', '0f7ce308ab88755131a3811ce493b00932f2c89c')
+RAW = 'https://raw.githubusercontent.com/'
+
+# hyph-utf8 `hyph-<stem>.tex`: (SPDX licence as upstream states it, use,
+# extra tags, note). The tag is the file header's; extra tags are aliases a
+# document is likely to write. `ship` = a permissive (or LPPL/MPL, file-level)
+# option exists; `fetch-only` = copyleft-only.
+HYPH_UTF8 = {
+    'af': ('MIT', 'ship', [], ''),
+    'as': ('MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later', 'ship', [], 'taken under MIT'),
+    'be': ('MIT', 'ship', [], ''),
+    'bg': ('LicenseRef-hyph-utf8-bg', 'ship', [], 'permissive (use, modify, distribute and sell with the notice kept; "seems equivalent to 3-clause BSD" upstream)'),
+    'bn': ('MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later', 'ship', [], 'taken under MIT'),
+    'ca': ('LPPL-1.0+', 'ship', [], ''),
+    'cop': ('MIT', 'ship', [], ''),
+    'cs': ('GPL-2.0-or-later', 'fetch-only', [], 'GPL only'),
+    'cu': ('MIT', 'ship', [], ''),
+    'cy': ('LPPL-1.0+ OR MIT', 'ship', [], 'taken under MIT'),
+    'da': ('LPPL-1.3c+ OR MIT', 'ship', [], 'taken under MIT; also built in'),
+    'de-1901': ('MIT', 'ship', [], 'traditional orthography'),
+    'de-1996': ('MIT', 'ship', [], 'the built-in German'),
+    'de-ch-1901': ('MIT', 'ship', [], 'Swiss traditional orthography'),
+    'el-monoton': ('LPPL-1.3c OR MIT', 'ship', ['el'], 'taken under MIT; `el` is monotonic Greek'),
+    'el-polyton': ('LPPL-1.3c OR MIT', 'ship', [], 'taken under MIT'),
+    'en-gb': ('MIT', 'ship', [], ''),
+    'en-us': ('FSFAP', 'ship', [], 'GNU all-permissive notice'),
+    'eo': ('LPPL-1.0+', 'ship', [], ''),
+    'es': ('MIT', 'ship', [], 'MIT/X11; also built in'),
+    'et': ('MIT OR LPPL-1.3c', 'ship', [], 'taken under MIT'),
+    'eu': ('LicenseRef-hyph-utf8-eu', 'ship', [], 'permissive data-file notice (Unicode-style; modified copies must say so)'),
+    'fi': ('LicenseRef-hyph-utf8-fi', 'ship', [], '"Patterns may be freely distributed"'),
+    'fi-x-school': ('MIT', 'ship', [], ''),
+    'fr': ('MIT', 'ship', [], 'also built in'),
+    'fur': ('MIT OR LPPL-1.3c', 'ship', [], 'taken under MIT'),
+    'ga': ('GPL-2.0-or-later OR MIT', 'ship', [], 'taken under MIT'),
+    'gl': ('Unlicense', 'ship', [], ''),
+    'grc': ('LPPL-1.3c OR MIT', 'ship', [], 'taken under MIT'),
+    'gu': ('MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later', 'ship', [], 'taken under MIT'),
+    'hi': ('MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later', 'ship', [], 'taken under MIT'),
+    'hr': ('LPPL-1.0+ OR LicenseRef-hyph-utf8-data', 'ship', [], ''),
+    'hsb': ('LPPL-1.3c+', 'ship', [], ''),
+    'hu': ('MPL-1.1 OR GPL-2.0-only OR LGPL-2.1-only', 'ship', [], 'taken under MPL-1.1, as the built-in Hungarian is'),
+    'hy': ('LGPL-3.0-only', 'fetch-only', [], 'LGPL only'),
+    'ia': ('LPPL-1.3c', 'ship', [], ''),
+    'id': ('GPL-2.0-only', 'fetch-only', [], 'GPL only'),
+    'is': ('LPPL-1.2+', 'ship', [], ''),
+    'it': ('LPPL-1.3c+ OR MIT', 'ship', [], 'taken under MIT; also built in'),
+    'ka': ('MIT', 'ship', [], ''),
+    'kk': ('LicenseRef-PublicDomain', 'ship', [], 'public domain per upstream'),
+    'kmr': ('LPPL-1.3c', 'ship', [], ''),
+    'kn': ('MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later', 'ship', [], 'taken under MIT'),
+    'la': ('MIT OR LPPL-1.0+', 'ship', [], 'taken under MIT'),
+    'la-x-classic': ('MIT', 'ship', [], ''),
+    'la-x-liturgic': ('MIT', 'ship', [], ''),
+    'lt': ('MIT', 'ship', [], ''),
+    'lv': ('LGPL-2.1-only OR GPL-2.0-or-later', 'fetch-only', [], 'LGPL or GPL only'),
+    'mk': ('GPL-1.0-or-later', 'fetch-only', [], 'GPL, no version stated: any version'),
+    'ml': ('MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later', 'ship', [], 'taken under MIT'),
+    'mn-cyrl': ('LPPL-1.3c+ OR MIT', 'ship', ['mn'], 'taken under MIT; `mn` is Cyrillic Mongolian'),
+    'mr': ('MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later', 'ship', [], 'taken under MIT'),
+    'mul-ethi': ('MIT', 'ship', ['am', 'ti'], 'Ethiopic script; `am` and `ti` written in it'),
+    'nl': ('MIT', 'ship', [], 'also built in'),
+    'no': ('FSFAP', 'ship', ['nb', 'nn'], 'GNU all-permissive notice; hyph-nb and hyph-nn only \\input it'),
+    'oc': ('MIT OR LPPL-1.0+', 'ship', [], 'taken under MIT'),
+    'or': ('MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later', 'ship', [], 'taken under MIT'),
+    'pa': ('MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later', 'ship', [], 'taken under MIT'),
+    'pi': ('MIT', 'ship', [], ''),
+    'pl': ('MIT OR LicenseRef-Knuth-PD', 'ship', [], 'taken under MIT'),
+    'pms': ('MIT OR LPPL-1.3c', 'ship', [], 'taken under MIT'),
+    'pt': ('BSD-3-Clause', 'ship', [], 'also built in'),
+    'rm': ('MIT OR LPPL-1.3c', 'ship', [], 'taken under MIT'),
+    'ru': ('LPPL-1.2+', 'ship', [], ''),
+    'sa': ('LicenseRef-hyph-utf8-sa', 'ship', [], '"You may freely use, copy, modify and/or distribute this file"'),
+    'sh-cyrl': ('LPPL-1.0+', 'ship', [], ''),
+    'sh-latn': ('LPPL-1.0+', 'ship', ['sh'], '`sh` is Latin Serbo-Croatian'),
+    'sk': ('MIT', 'ship', [], ''),
+    'sl': ('LPPL-1.0+ OR MIT', 'ship', [], 'taken under MIT'),
+    'sq': ('MIT', 'ship', [], ''),
+    'sr-cyrl': ('GPL-1.0-or-later', 'fetch-only', ['sr'], 'GPL, no version stated; `sr` is Cyrillic Serbian'),
+    'sv': ('LPPL-1.2+', 'ship', [], 'also built in'),
+    'ta': ('MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later', 'ship', [], 'taken under MIT'),
+    'te': ('MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later', 'ship', [], 'taken under MIT'),
+    'th': ('LPPL-1.3c+', 'ship', [], ''),
+    'tk': ('MIT', 'ship', [], ''),
+    'tr': ('LPPL-1.0+', 'ship', [], 'also built in'),
+    'uk': ('MIT OR LPPL-1.3c', 'ship', [], 'taken under MIT'),
+    'zh-latn-pinyin': ('MIT', 'ship', [], ''),
+}
+HYPH_UTF8_EXCLUDED = {
+    'ar': 'no patterns (`\\patterns{}`: Arabic is not hyphenated)',
+    'fa': 'no patterns (`\\patterns{}`)',
+    'he': 'no patterns (`\\patterns{}`)',
+    'vi': 'no patterns (`\\patterns{}`)',
+    'grc-x-ibycus': 'no patterns of its own: an Ibycus-encoding wrapper',
+    'nb': 'only `\\input hyph-no.tex` and two exceptions; `no` carries `nb`',
+    'nn': 'only `\\input hyph-no.tex` and two exceptions; `no` carries `nn`',
+    'ro': 'no licence stated (`[None]`); LibreOffice\'s Romanian is catalogued instead',
+    'mn-cyrl-x-lmc': 'no licence stated (`NONE`)',
+}
+
+# LibreOffice `<dir>/hyph_<name>.dic`: (tags, SPDX licence, use, where the
+# licence is stated). Only UTF-8 and ISO8859-1 files: D1364 refuses the other
+# Hunspell encodings.
+LIBREOFFICE = {
+    'af_ZA/hyph_af_ZA.dic': (['af-ZA'], 'LGPL-2.1-or-later', 'fetch-only', 'the .dic header'),
+    'as_IN/hyph_as_IN.dic': (['as-IN'], 'LGPL-3.0-or-later', 'fetch-only', 'the .dic header'),
+    'be_BY/hyph_be_BY.dic': (['be-BY'], 'CC-BY-SA-4.0 OR LGPL-3.0-only', 'fetch-only', 'the .dic header ("CC BY-SA 4.0 or LGPLv3")'),
+    'bg_BG/hyph_bg_BG.dic': (['bg-BG'], 'GPL-2.0-only', 'fetch-only', 'the directory\'s COPYING (GPL 2)'),
+    'ca/dictionaries/hyph_ca.dic': (['ca-ES'], 'LGPL-3.0-or-later OR GPL-3.0-or-later', 'fetch-only', 'README_hyph_ca.txt'),
+    'da_DK/hyph_da_DK.dic': (['da-DK'], 'LGPL-2.0-or-later', 'fetch-only', 'HYPH_da_DK_README.txt ("GNU LGPL", no version: any)'),
+    'de/hyph_de_AT.dic': (['de-AT'], 'LGPL-2.0-or-later', 'fetch-only', 'the .dic header (OpenOffice.org adaption, LGPL 2 or later)'),
+    'de/hyph_de_CH.dic': (['de-CH'], 'LGPL-2.0-or-later', 'fetch-only', 'the .dic header'),
+    'de/hyph_de_DE.dic': (['de-DE'], 'LGPL-2.0-or-later', 'fetch-only', 'the .dic header'),
+    'es/hyph_es.dic': (['es-ES'], 'GPL-3.0-or-later OR LGPL-3.0-or-later OR MPL-1.1+', 'ship', 'README_hyph_es.txt (triple licence; taken under MPL-1.1+)'),
+    'fr_FR/hyph_fr.dic': (['fr-FR'], 'LGPL-2.1-or-later', 'fetch-only', 'README_hyph_fr.txt'),
+    'gl/hyph_gl.dic': (['gl-ES'], 'GPL-3.0-only', 'fetch-only', 'README_hyph-gl.txt (GPL version 3)'),
+    'hu_HU/hyph_hu_HU.dic': (['hu-HU'], 'MPL-1.1 OR GPL-2.0-only OR LGPL-2.1-only', 'ship', 'the .dic header; the built-in Hungarian\'s source'),
+    'is/hyph_is.dic': (['is-IS'], 'CC-BY-SA-3.0', 'fetch-only', 'license.txt'),
+    'it_IT/hyph_it_IT.dic': (['it-IT'], 'LGPL-2.0-or-later', 'fetch-only', 'README_hyph_it_IT.txt ("LGPL", no version: any)'),
+    'kn_IN/hyph_kn_IN.dic': (['kn-IN'], 'LGPL-3.0-or-later', 'fetch-only', 'the .dic header'),
+    'mn_MN/hyph_mn_MN.dic': (['mn-MN'], 'LPPL-1.3c+', 'ship', 'the .dic header'),
+    'mr_IN/hyph_mr_IN.dic': (['mr-IN'], 'GPL-2.0-only', 'fetch-only', 'the directory\'s COPYING (GPL 2)'),
+    'no/hyph_nb_NO.dic': (['nb-NO'], 'GPL-2.0-only', 'fetch-only', 'README_hyph_NO.txt and COPYING'),
+    'no/hyph_nn_NO.dic': (['nn-NO'], 'GPL-2.0-only', 'fetch-only', 'README_hyph_NO.txt and COPYING'),
+    'or_IN/hyph_or_IN.dic': (['or-IN'], 'LGPL-3.0-or-later', 'fetch-only', 'the .dic header'),
+    'pa_IN/hyph_pa_IN.dic': (['pa-IN'], 'LGPL-3.0-or-later', 'fetch-only', 'the .dic header'),
+    'pt_BR/hyph_pt_BR.dic': (['pt-BR'], 'LGPL-3.0-only', 'fetch-only', 'README_hyph_pt_BR.txt (LGPLv3; its MPL option names no version)'),
+    'pt_PT/hyph_pt_PT.dic': (['pt-PT'], 'GPL-2.0-only', 'fetch-only', 'README_hyph_pt_PT.txt ("GNU GPL")'),
+    'ro/hyph_ro_RO.dic': (['ro', 'ro-RO'], 'GPL-2.0-or-later', 'fetch-only', 'the .dic header'),
+    'sq_AL/hyph_sq_AL.dic': (['sq-AL'], 'MPL-2.0', 'ship', 'the .dic header'),
+    'sv_SE/hyph_sv.dic': (['sv-SE'], 'LGPL-3.0-or-later', 'fetch-only', 'README_hyph_sv.txt ("MPL/LGPLv3+"; its MPL names no version)'),
+    'te_IN/hyph_te_IN.dic': (['te-IN'], 'LGPL-3.0-or-later', 'fetch-only', 'the .dic header'),
+    'th_TH/hyph_th_TH.dic': (['th-TH'], 'LPPL-1.3c+', 'ship', 'README_hyph_th_TH.txt'),
+    'uk_UA/hyph_uk_UA.dic': (['uk-UA'], 'GPL-2.0-or-later', 'fetch-only', 'README_hyph_uk_UA.txt'),
+    'zu_ZA/hyph_zu_ZA.dic': (['zu'], 'LGPL-2.1-only', 'fetch-only', 'the .dic header; the one language hyph-utf8 lacks'),
+}
+LIBREOFFICE_EXCLUDED = {
+    'cs_CZ/hyph_cs_CZ.dic': 'ISO8859-2 encoding',
+    'el_GR/hyph_el_GR.dic': 'ISO8859-7 encoding',
+    'et_EE/hyph_et_EE.dic': 'ISO8859-15 encoding',
+    'hr_HR/hyph_hr_HR.dic': 'ISO8859-2 encoding',
+    'lt_LT/hyph_lt.dic': 'ISO8859-13 encoding',
+    'lv_LV/hyph_lv_LV.dic': 'ISO8859-13 encoding',
+    'pl_PL/hyph_pl_PL.dic': 'ISO8859-2 encoding',
+    'sk_SK/hyph_sk_SK.dic': 'ISO8859-2 encoding',
+    'sl_SI/hyph_sl_SI.dic': 'ISO8859-2 encoding',
+    'sr/hyph_sr-Latn.dic': 'ISO8859-2 encoding',
+    'sr/hyph_sr.dic': 'ISO8859-5 encoding',
+    'en/hyph_en_GB.dic': 'its README carries the original ukhyphen.tex terms ("not modified", an OUP word list "may not be redistributed"); hyph-utf8 en-gb (MIT) is catalogued',
+    'en/hyph_en_US.dic': 'the built-in English\'s source (vendored), nothing to fetch',
+    'eo/hyph_eo.dic': 'the directory\'s licence is GPL-3 for the spelling data and no hyphenation licence is stated; hyph-utf8 eo is catalogued',
+    'id/hyph_id_ID.dic': 'no hyphenation licence stated (README-dict covers the word list); hyph-utf8 id is catalogued',
+    'nl_NL/hyph_nl_NL.dic': 'no hyphenation licence stated; hyph-utf8 nl is built in',
+    'ru_RU/hyph_ru_RU.dic': 'no hyphenation licence stated; hyph-utf8 ru is catalogued',
+    'sa_IN/hyph_sa_IN.dic': 'no licence stated; hyph-utf8 sa is catalogued',
+}
+
+
+# Upstream files nome's registration refuses (D1364's limits), as
+# `--nome` found them; it checks each is still refused.
+NOME_REFUSES = {
+    'hyph-utf8/as': '72 distinct characters, the trie holds 63',
+    'hyph-utf8/bn': '72 distinct characters, the trie holds 63',
+    'hyph-utf8/gu': '66 distinct characters, the trie holds 63',
+    'hyph-utf8/hi': '70 distinct characters, the trie holds 63',
+    'hyph-utf8/kn': '73 distinct characters, the trie holds 63',
+    'hyph-utf8/ml': '76 distinct characters, the trie holds 63',
+    'hyph-utf8/mr': '70 distinct characters, the trie holds 63',
+    'hyph-utf8/or': '65 distinct characters, the trie holds 63',
+    'hyph-utf8/sa': '484 distinct characters, the trie holds 63',
+    'hyph-utf8/te': '72 distinct characters, the trie holds 63',
+    'hyph-utf8/th': '72 distinct characters, the trie holds 63',
+    'hyph-utf8/cu': 'U+A67E (Cyrillic kavyka) in a pattern, not a letter, mark or joiner',
+    'hyph-utf8/el-monoton': 'U+1FBF (Greek psili) in a pattern, a modifier symbol',
+    'hyph-utf8/el-polyton': 'U+1FBF (Greek psili) in a pattern, a modifier symbol',
+    'hyph-utf8/grc': 'U+1FBF (Greek psili) in a pattern, a modifier symbol',
+    'hyph-utf8/eo': 'TeX macros (`\\nom{...}`) inside \\patterns',
+    'hyph-utf8/mul-ethi': 'U+1361 (Ethiopic wordspace) in a pattern',
+    'libreoffice/mn_MN': 'a NOHYPHEN line',
+    'libreoffice/ca': 'a NOHYPHEN line',
+    'libreoffice/sq_AL': 'a non-standard pattern without a change (`a3dh4/e`)',
+    'libreoffice/th_TH': '72 distinct characters, the trie holds 63',
+    'libreoffice/as_IN': '72 distinct characters, the trie holds 63',
+    'libreoffice/kn_IN': '73 distinct characters, the trie holds 63',
+    'libreoffice/mr_IN': '71 distinct characters, the trie holds 63',
+    'libreoffice/or_IN': '65 distinct characters, the trie holds 63',
+    'libreoffice/te_IN': '72 distinct characters, the trie holds 63',
+    'libreoffice/af_ZA': 'two digits in a row (`.er2f11`)',
+    'libreoffice/be_BY': 'U+0060 (grave accent) in a pattern',
+    'libreoffice/de_AT': 'two digits in a row (`aktionärs11ausschüsse`)',
+    'libreoffice/de_CH': 'two digits in a row (`aktionärs11ausschüsse`)',
+    'libreoffice/de_DE': 'two digits in a row (`aktionärs11ausschüsse`)',
+    'libreoffice/fr': 'NEXTLEVEL (compound-word patterns)',
+    'libreoffice/gl': "TeX accent escapes (`\\'a1x`)",
+}
+
+
+def get(url, dst):
+    if dst.exists(): return dst.read_bytes()
+    assert url.startswith(('https://raw.githubusercontent.com/', 'https://api.github.com/')), url
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_suffix(dst.suffix + '.part')
+    subprocess.run(['curl', '--disable', '-sSf', '--proto', '=https', '--max-redirs', '0', '-o', tmp, url], check=True)
+    tmp.rename(dst)
+    return dst.read_bytes()
+
+
+def tree(repo, sha):
+    return json.loads(get(f'https://api.github.com/repos/{repo}/git/trees/{sha}?recursive=1', CACHE / f'{repo.replace("/", "_")}-{sha}.json'))['tree']
+
+
+def canonical(tag):
+    parts = tag.split('-'); out = [parts[0].lower()]; private = False
+    for p in parts[1:]:
+        if len(p) == 1: private = True
+        out.append(p.lower() if private else p.upper() if len(p) == 2 and p.isalpha() else p.title() if len(p) == 4 and p.isalpha() else p.lower())
+    return '-'.join(out)
+
+
+def header(text, key):
+    m = re.search(rf'^%\s+{key}:\s*(.*)$', text, re.M)
+    return re.sub(r'\s+', ' ', m.group(1)).strip().strip('"') if m else ''
+
+
+def rows():
+    included, decisions = [], []
+    names = {e['path'][len(HYPH[2]):] for e in tree(HYPH[0], HYPH[1]) if e['path'].startswith(HYPH[2]) and e['type'] == 'blob'}
+    stems = sorted(n[5:-4] for n in names if n.startswith('hyph-') and n.endswith('.tex'))
+    assert set(stems) == set(HYPH_UTF8) | set(HYPH_UTF8_EXCLUDED), sorted(set(stems) ^ (set(HYPH_UTF8) | set(HYPH_UTF8_EXCLUDED)))
+    for stem in stems:
+        url = f'{RAW}{HYPH[0]}/{HYPH[1]}/{HYPH[2]}hyph-{stem}.tex'
+        if stem in HYPH_UTF8_EXCLUDED:
+            decisions.append((f'hyph-utf8 hyph-{stem}.tex', 'excluded', '', HYPH_UTF8_EXCLUDED[stem])); continue
+        data = get(url, CACHE / 'hyph-utf8' / f'hyph-{stem}.tex'); text = data.decode('utf-8')
+        licence, use, extra, note = HYPH_UTF8[stem]
+        tag = canonical(header(text, 'tag') or stem)
+        assert tag.lower() == stem, (stem, tag)
+        version = header(text, 'version') or 'unstated'
+        included.append(dict(kind='hyphenation', id=f'hyph-utf8/{stem}', tags=[tag] + extra, format='tex', data=data,
+                             licence=licence, use=use, version=version, url=url, src=f'hyph-utf8 hyph-{stem}.tex'))
+        decisions.append((f'hyph-utf8 hyph-{stem}.tex', use, licence, note))
+    lo = sorted(e['path'] for e in tree(LO[0], LO[1]) if e['type'] == 'blob' and '/hyph_' in e['path'] and e['path'].endswith('.dic'))
+    assert set(lo) == set(LIBREOFFICE) | set(LIBREOFFICE_EXCLUDED), sorted(set(lo) ^ (set(LIBREOFFICE) | set(LIBREOFFICE_EXCLUDED)))
+    for path in lo:
+        if path in LIBREOFFICE_EXCLUDED:
+            decisions.append((f'LibreOffice {path}', 'excluded', '', LIBREOFFICE_EXCLUDED[path])); continue
+        url = f'{RAW}{LO[0]}/{LO[1]}/{path}'
+        data = get(url, CACHE / 'libreoffice' / path.replace('/', '__'))
+        encoding = data.split(b'\n', 1)[0].strip().decode('ascii')
+        assert encoding in ('UTF-8', 'ISO8859-1'), (path, encoding)
+        tags, licence, use, where = LIBREOFFICE[path]
+        name = path.rsplit('/', 1)[1][5:-4]
+        included.append(dict(kind='hyphenation', id=f'libreoffice/{name}', tags=tags, format='dic', data=data,
+                             licence=licence, use=use, version=f'LibreOffice dictionaries {LO[1][:7]}', url=url, src=f'LibreOffice {path}'))
+        decisions.append((f'LibreOffice {path}', use, licence, f'stated in {where}'))
+    packs = json.loads((ROOT / 'release/font-packs.json').read_text())
+    for name, p in packs['packs'].items():
+        src = p['source']
+        included.append(dict(kind='font', id=f'font/{name}', tags=[name], format=p['file'].rsplit('.', 1)[1].lower(), data=None,
+                             bytes=src['bytes'], sha256=src['sha256'], licence='OFL-1.1', use='ship',
+                             version=src['url'].split('/')[5][:7], url=src['url'], src=''))
+        decisions.append((f'font pack {name} ({p["family"]})', 'ship', 'OFL-1.1', f'release/font-packs.json, licence {p["license"]}'))
+    for r in [r for r in included if r['id'] in NOME_REFUSES]:
+        decisions[[d[0] for d in decisions].index(r['src'])] = (r['src'], 'excluded', r['licence'], 'nome refuses it: ' + NOME_REFUSES[r['id']])
+    keep = [r for r in included if r['id'] not in NOME_REFUSES]
+    # Order is the lookup's tie-break: hyph-utf8 before LibreOffice, and
+    # within each a dictionary that may ship before a fetch-only one.
+    key = {'hyphenation': 0, 'font': 1}
+    keep.sort(key=lambda r: (key[r['kind']], r['id'].startswith('libreoffice/'), r['use'] != 'ship'))
+    for r in keep:
+        if r['data'] is not None:
+            r['bytes'] = len(r['data']); r['sha256'] = hashlib.sha256(r['data']).hexdigest()
+    return keep, decisions, [r for r in included if r['id'] in NOME_REFUSES]
+
+
+def tsv(included):
+    out = ['# nome resource catalogue v1 -- generated by tools/resources_catalogue.py from pinned upstream commits; do not edit.',
+           f'# hyph-utf8 {HYPH[0]}@{HYPH[1]}, LibreOffice {LO[0]}@{LO[1]}, font packs release/font-packs.json.',
+           '# kind\tid\ttags\tformat\tbytes\tsha256\tlicence\tuse\tversion\turl']
+    for r in included:
+        clean = lambda s: re.sub(r'[\t\n]', ' ', str(s))
+        out.append('\t'.join(clean(x) for x in [r['kind'], r['id'], ','.join(r['tags']), r['format'], r['bytes'], r['sha256'],
+                                                 r['licence'], r['use'], r['version'], r['url']]))
+    return '\n'.join(out) + '\n'
+
+
+def note(included, decisions):
+    n = {u: sum(1 for d in decisions if d[1] == u) for u in ['ship', 'fetch-only', 'excluded']}
+    s = ['# The resource catalogue: licence decisions (B15)', '',
+         'GENERATED by `tools/resources_catalogue.py`, with `release/resources.tsv`; edit the script\'s tables, not this file.', '',
+         f'Sources: hyph-utf8 at [{HYPH[1][:7]}](https://github.com/{HYPH[0]}/tree/{HYPH[1]}), LibreOffice dictionaries at '
+         f'[{LO[1][:7]}](https://github.com/{LO[0]}/tree/{LO[1]}), the font packs of `release/font-packs.json` (D1354).', '',
+         'Rules. A file is catalogued only when nome registers it (D1364: `tex` from hyph-utf8, `dic` in UTF-8 or ISO8859-1 from',
+         'LibreOffice) and its licence is stated in the pinned tree. The licence column is the upstream statement as an SPDX',
+         'expression (`LicenseRef-` where SPDX has no identifier). `ship` means some option is permissive or file-level (MIT,',
+         'BSD, FSFAP, Unlicense, LPPL, MPL), so a future nome package could carry the file; `fetch-only` means every option is',
+         'copyleft (GPL, LGPL, CC BY-SA): nome never ships it, the CLI only fetches it into the user\'s cache from upstream.',
+         'nome uses a dictionary to choose break points and never embeds it in a PDF.', '',
+         f'Counts: {n["ship"]} ship, {n["fetch-only"]} fetch-only, {n["excluded"]} excluded upstream files.', '',
+         '| Source | Decision | Licence | Why |', '| --- | --- | --- | --- |']
+    for src, use, lic, why in decisions:
+        s.append(f'| {src} | {use} | {lic or "—"} | {why.replace("|", "/") or "—"} |')
+    return '\n'.join(s) + '\n'
+
+
+def validate(nome, included):
+    # Each catalogued dictionary must register in nome (render a one-word
+    # page with it), and each one NOME_REFUSES names must still be refused.
+    failures = []
+    with tempfile.TemporaryDirectory(prefix='nome-catalogue-') as tmp:
+        page = Path(tmp) / 'p.html'; page.write_text('<p>x</p>')
+        for r in included:
+            if r['kind'] != 'hyphenation': continue
+            f = Path(tmp) / f'd.{r["format"]}'; f.write_bytes(r['data'])
+            for tag in r['tags']:
+                p = subprocess.run([nome, str(page), '-o', str(Path(tmp) / 'p.pdf'), '--offline', '--catalogue', str(OUT),
+                                    '--hyphenation', f'{tag}={f}:{r["format"]}'], capture_output=True, text=True)
+                refused = p.returncode != 0
+                if refused != (r['id'] in NOME_REFUSES):
+                    failures.append(f"{r['id']} ({tag}): " + (p.stderr.strip() or 'registers, but NOME_REFUSES lists it'))
+    if failures: sys.exit('FAIL\n' + '\n'.join(failures))
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    a.add_argument('--nome', help='a nome CLI binary to register every dictionary with')
+    a.add_argument('--check', action='store_true')
+    o = a.parse_args()
+    included, decisions, refused = rows()
+    if o.nome: validate(o.nome, included + refused)
+    want = {OUT: tsv(included), NOTE: note(included, decisions)}
+    if o.check:
+        bad = [p for p, s in want.items() if not p.exists() or p.read_text() != s]
+        if bad: sys.exit('FAIL stale: ' + ', '.join(str(p.relative_to(ROOT)) for p in bad))
+        print(f'  ok   the catalogue is what the pinned sources say ({len(included)} rows)')
+        return
+    for p, s in want.items(): p.write_text(s)
+    print(f'wrote {OUT.relative_to(ROOT)} ({len(included)} rows) and {NOTE.relative_to(ROOT)}')
+
+
+if __name__ == '__main__':
+    main()
