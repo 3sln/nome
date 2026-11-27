@@ -2781,10 +2781,34 @@ reuse validated pinned assets; each document's registry still accounts for
 its own resources.
 
 Optional font packages provide their pinned files and an authored
-`@font-face` stylesheet. An embedder serves the stylesheet and its relative
+`@font-face` stylesheet. An embedder may serve the stylesheet and its relative
 font URL through an authorized resolver, using the usual resource grants.
 Preparing a pack leaves the bundled catalogue and embedded font payload
 unchanged. [Font package preparation](docs/fonts.md#optional-noto-font-packages).
+
+A pack may instead be REGISTERED on the configuration (`Config.FontPack(pack,
+bytes)` in Go, `Config::font_pack`, `Config.fontPack`, `Config.FontPack`;
+`config.fontPack(pack, source?)` in Wasm). The catalogue pins each pack face's
+URL (`nome-font:NotoSansArabic-Regular.ttf`), family, length and CRC-32 in
+kin beside the bundled faces, after them in id order: `arabic`, `hebrew`,
+`devanagari`, `bengali`, `thai`, `cjk-jp`, `cjk-kr`, `cjk-sc`, `cjk-tc`.
+Registering adds one user-agent `@font-face` rule, family `nome-bundled <family>`
+(`Noto Sans Arabic`, `Noto Sans Devanagari`, ...), so the face follows the
+bundled faces in the face table and the existing authored-name, alias and
+generic rules apply to it: an authored `@font-face` of the same family still
+wins, names match case-insensitively, and a quoted name stays literal. Faces
+load on demand, as every bundled face does: only when a used `font-family`
+list names the family. The embedder's bytes are checked against the pinned
+length and CRC-32 before use and refused with `font-pack-integrity` (native
+registration) or `bundled-font-integrity` (a Wasm fetch) otherwise; an unknown
+pack name is refused. Pack bytes are charged to the resource byte grants and
+are not external fetches, like the bundled faces. Wasm resolves the bytes by the
+SDK's deferred I/O, by default from the `@3sln/nome-fonts-<pack>` package, and
+treats an absent package as an absent resource. A configuration that registers
+no pack is byte-for-byte what it was: no rule, no face, no request. A pack
+adds a face only for the families a list names; it adds no per-character
+fallback for a script (a face the list does not name is never fetched), so
+script-driven fallback to an installed pack remains future work.
 
 Eight rules, each a decision. (This said "six" for as long as there were six;
 rules 7 and 8 arrived later, and a count written next to a list is a count that

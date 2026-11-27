@@ -412,6 +412,16 @@ func main() {
 		cfg.Setting(kv[0], kv[1])
 	}
 	cfg.BaseURL = o.base
+	// NOME_FONT_PACKS=name=path;name=path registers optional font packs (B9).
+	for _, spec := range strings.Split(os.Getenv("NOME_FONT_PACKS"), ";") {
+		if i := strings.Index(spec, "="); i > 0 {
+			b, err := os.ReadFile(spec[i+1:])
+			if err != nil {
+				die(err.Error())
+			}
+			cfg.FontPack(spec[:i], b)
+		}
+	}
 	for _, s := range o.sheets {
 		b, err := os.ReadFile(s[1])
 		if err != nil {

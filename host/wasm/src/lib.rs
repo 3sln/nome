@@ -462,6 +462,26 @@ pub extern "C" fn nome_outstanding(h: i32) -> i32 {
 // `Absent`: absence is final, and a position marked loaded-but-empty is a position
 // no later round can fill. "Not yet" is the only answer that leaves the walk able to
 // come back.
+// An optional font pack's face joins the config's `nome-font:` catalogue (B9).
+// ONLY THE CATALOGUE ENTRY: the bytes arrive through the SDK's deferred
+// resolver when a document's font-family list reaches the face, and the
+// module checks them against the pinned length and CRC-32 as they come in.
+// Answers the catalogue face id, or -1 for a name that is not a pack.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_font_pack(cfg: i32, p: *const u8, len: i32) -> i32 {
+    let pack = text(p, len);
+    CONFIGS.with(|c| match c.borrow_mut().get_mut(cfg as usize) {
+        Some(k) => k.font_pack_face(&pack),
+        None => -1,
+    })
+}
+
+// The catalogue face id a `nome-font:` URL names, or -1.
+#[no_mangle]
+pub unsafe extern "C" fn nome_font_id(p: *const u8, len: i32) -> i32 {
+    nome::bundledfonts::bf_id(text(p, len).as_bytes())
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_resolver(cfg: i32, p: *const u8, len: i32) {
     let scheme = text(p, len);

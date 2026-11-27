@@ -280,6 +280,39 @@ public sealed class Engine {
             return this;
         }
 
+        // Optional font packs registered by FontPack, by catalogue face id.
+        internal readonly System.Collections.Generic.Dictionary<int, byte[]> Packs = new();
+
+        // Registers an optional font pack: `arabic`, `hebrew`, `devanagari`,
+        // `bengali`, `thai`, `cjk-jp`, `cjk-kr`, `cjk-sc` or `cjk-tc` (SPEC
+        // 5.3). `font` is the pack's unmodified regular face, checked here
+        // against the catalogue's pinned length and CRC-32; an unknown pack or
+        // a mismatch throws. The pack's family joins the `nome-font:`
+        // catalogue, so `font-family: "Noto Sans Arabic"` loads it on demand;
+        // a config without the call behaves as it always did.
+        public Config FontPack(string pack, byte[] font) {
+            int id = nome.Bundledfonts.BfPackId(System.Text.Encoding.UTF8.GetBytes(pack));
+            if (id < 0) {
+                throw new System.ArgumentException("`" + pack + "` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.");
+            }
+            if (nome.Bundledfonts.BfCheck(id, font) != 1) {
+                throw new System.ArgumentException("font-pack-integrity: `" + pack + "` is not the pinned face");
+            }
+            if (Packs.Count == 0) {
+                Resolver("nome-font", url => Packs.TryGetValue(nome.Bundledfonts.BfId(System.Text.Encoding.UTF8.GetBytes(url)), out var b)
+                    ? nome.Resources.Outcome.Found(b) : nome.Resources.Outcome.Absent());
+            }
+            if (!Packs.ContainsKey(id)) {
+                var cs = nome.Port.NewCells();
+                int n = nome.Bundledfonts.BfPackFill(id, cs);
+                var css = new byte[n];
+                for (int i = 0; i < n; i++) css[i] = (byte) nome.Port.CellsAt(cs, i);
+                Sheet(System.Text.Encoding.UTF8.GetString(css), 0);
+            }
+            Packs[id] = (byte[]) font.Clone();
+            return this;
+        }
+
         // THE REGISTRY: what an embedder registers against a tag name, and
         // optionally the version TOKEN that makes a document's record stale when it
         // changes (SPEC §2.0.1).

@@ -101,6 +101,7 @@
     "public Config Attach(string name, byte[] data, string mime = \"\", string relationship = \"\", string description = \"\", string modified = \"\")",
     "public Config Expander(string tag, nome.Expander fn)",
     "public Config Expander(string tag, string token, nome.Expander fn)",
+    "public Config FontPack(string pack, byte[] font)",
     "public Config Limit(string name, int value)",
     "public Config Provider(nome.Provider p)",
     "public Config Resolver(string scheme, nome.Resources.Resolution f)",
@@ -377,6 +378,7 @@
     "Expanded Outcome = iota",
     "func (c *Config) Attach(a Attachment) *Config",
     "func (c *Config) Expander(name string, fn Expander, token ...string) *Config",
+    "func (c *Config) FontPack(pack string, font []byte) *Config",
     "func (c *Config) Limit(name string, value int32) *Config",
     "func (c *Config) Provider(p Provider) *Config",
     "func (c *Config) Resolver(scheme string, f resources.Resolver)",
@@ -403,7 +405,7 @@
     "func UserAgentSheet() string",
     "type Answer struct { Shadow string Children string State string Declined bool }",
     "type Attachment struct { Name string Data []byte MIME string Relationship string Description string Modified string }",
-    "type Config struct { execution *port.ExecutionContext expanders []registration settings map[int32]int32 limits map[int32]int32 job *port.Cells ViewportWidth int32 ViewportHeight int32 RootFontSize int32 DevicePixelRatio int32 sheets []cfgSheet BaseURL string Encoding string resolvers []schemeResolver provider Provider }",
+    "type Config struct { execution *port.ExecutionContext expanders []registration settings map[int32]int32 limits map[int32]int32 job *port.Cells ViewportWidth int32 ViewportHeight int32 RootFontSize int32 DevicePixelRatio int32 sheets []cfgSheet BaseURL string Encoding string resolvers []schemeResolver provider Provider packs map[int32][]byte }",
     "type Context struct { doc *Document el int32 run *run }",
     "type Engine struct { svgMu sync.Mutex svgCache *port.Cells cfg *Config byName map[string]Expander }",
     "type Expander func(ctx *Context) Answer",
@@ -584,6 +586,7 @@
     "public Config attach(String name, byte[] data, String mime, String relationship, String description, String modified)",
     "public Config expander(String tag, String token, nome.Expander fn)",
     "public Config expander(String tag, nome.Expander fn)",
+    "public Config fontPack(String pack, byte[] font)",
     "public Config limit(String name, int value)",
     "public Config provider(nome.Provider p)",
     "public Config resolver(String scheme, nome.Resources.Resolver fn)",
@@ -941,6 +944,7 @@
     "pub fn face_at(&mut self, i: usize) -> (String, i32, String)",
     "pub fn face_bytes(&mut self, i: usize) -> Vec<u8>",
     "pub fn face_count(&mut self) -> usize",
+    "pub fn font_pack(&mut self, pack: &str, font: Vec<u8>)",
     "pub fn force(&mut self, d: &mut Document, node: i32) -> i32",
     "pub fn generated(&mut self, _e: &Engine) -> port::Cells",
     "pub fn has_attr(&mut self, el: i32, name: &str) -> bool",
@@ -1036,7 +1040,7 @@
     "pub struct Answer",
     "pub struct Answer { pub shadow: String, pub children: String, pub state: String, }",
     "pub struct Config",
-    "pub struct Config { expanders: Vec<Registration>, pub viewport_width: i32, pub viewport_height: i32, pub root_font_size: i32, pub device_pixel_ratio: i32, pub encoding: String, sheets: Vec<(String, i32)>, pub base_url: String, resolvers: Vec<(String, Rc<dyn Fn(&str) -> resources::Outcome>)>, provider: Option<Rc<dyn Provider>>, settings: Vec<(i32, i32)>, limits: Vec<(i32, i32)>, job: port::Cells, }",
+    "pub struct Config { expanders: Vec<Registration>, pub viewport_width: i32, pub viewport_height: i32, pub root_font_size: i32, pub device_pixel_ratio: i32, pub encoding: String, sheets: Vec<(String, i32)>, pub base_url: String, resolvers: Vec<(String, Rc<dyn Fn(&str) -> resources::Outcome>)>, packs: Vec<(i32, Rc<Vec<u8>>)>, pack_faces: Vec<i32>, provider: Option<Rc<dyn Provider>>, settings: Vec<(i32, i32)>, limits: Vec<(i32, i32)>, job: port::Cells, }",
     "pub struct Context<'a>",
     "pub struct Context<'a> { e: &'a Engine, d: &'a mut Document, dr: &'a mut Driver, el: i32, }",
     "pub struct Document",
@@ -1160,7 +1164,7 @@
     "{\"exports\": {\".\": \"./index.mjs\", \"./fonts/*\": \"./fonts/*\"}, \"name\": \"@3sln/nome-fonts\", \"type\": null}"
   ],
   "sdk/js/nome.d.ts": [
-    "export function load(wasmPath: string): Promise<Nome>; export interface StockResolver { readonly stock: \"files\" | \"http\"; } export function files(root: string, options?: {extensions?: string[]}): StockResolver; export function http(options?: { allowHosts?: string[]; maxBytes?: number; timeout?: number; maxRedirects?: number; denyPrivateAddrs?: boolean; }): StockResolver; export interface Resolution { kind: 0 | 1 | 2 | 3; bytes?: Uint8Array; message?: string; } export function loadFrom(bytes: BufferSource): Promise<Nome>; export interface NomeError extends Error { fatal?: boolean; } export declare class Nome { readonly dead: boolean; engine(): Engine; config(): Config; } export declare class Medium { constructor(inline: number, firstRoom: number, nextRoom: number, mode?: number, dir?: number); readonly inline: number; readonly firstRoom: number; readonly nextRoom: number; readonly mode: number; readonly dir: number; } export declare class Config { setting(name: string, value: string): this; attach(name: string, data: Uint8Array | string, options?: { mime?: string; relationship?: string; description?: string; modified?: string }): this; limit(name: string, value: number): this; sheet(css: string, origin: number): this; expander(tag: string, f: (ctx: ExpandContext) => Answer | Promise<Answer>, token?: string): this; baseURL(url: string): this; resolver(scheme: string, f: StockResolver | ((url: string) => Uint8Array | null | Resolution | Promise<Uint8Array | null | Resolution>)): this; provider(p: Provider): this; build(): Engine; } export interface Provider { acquire(key: string, options?: unknown): unknown | Promise<unknown>; release(thing: unknown): void; } export interface Answer { shadow?: string; children?: string; state?: string; } export declare class Engine { render(source: string, medium: Medium): Promise<Uint8Array>; expand(source: string): Promise<Document>; resolve(doc: Document): Promise<number>; expandSync(source: string): Document; } export interface RecordedState { has: boolean; state: string; } export interface ExpandResult { outcome: \"expanded\" | \"already-expanded\" | \"no-expander\" | \"not-custom\"; state: string; has: boolean; live: boolean; } export declare class ExpandContext { document(): Document; element(): number; tagName(): string; attr(name: string): string; live(): boolean; state(node: number): RecordedState; resource(ref: string): Promise<Uint8Array | null>; acquire(key: string, options?: unknown): Promise<unknown>; release(thing: unknown): void; expand(node: number): Promise<ExpandResult>; } export declare class Document { elements(): number[]; documentElement(): number; quirks(): boolean; tagName(el: number): string; childText(el: number): string; shadowRoot(el: number): number; shadowText(el: number): string; expanded(el: number): number; expandedState(el: number): string; resourceBytes(): number; outstanding(): number; registryComment(): string; attr(el: number, name: string): string; value(el: number, property: string): string; drop(): void; }"
+    "export function load(wasmPath: string): Promise<Nome>; export interface StockResolver { readonly stock: \"files\" | \"http\"; } export function files(root: string, options?: {extensions?: string[]}): StockResolver; export function http(options?: { allowHosts?: string[]; maxBytes?: number; timeout?: number; maxRedirects?: number; denyPrivateAddrs?: boolean; }): StockResolver; export interface Resolution { kind: 0 | 1 | 2 | 3; bytes?: Uint8Array; message?: string; } export function loadFrom(bytes: BufferSource): Promise<Nome>; export interface NomeError extends Error { fatal?: boolean; } export declare class Nome { readonly dead: boolean; engine(): Engine; config(): Config; } export declare class Medium { constructor(inline: number, firstRoom: number, nextRoom: number, mode?: number, dir?: number); readonly inline: number; readonly firstRoom: number; readonly nextRoom: number; readonly mode: number; readonly dir: number; } export declare class Config { setting(name: string, value: string): this; attach(name: string, data: Uint8Array | string, options?: { mime?: string; relationship?: string; description?: string; modified?: string }): this; limit(name: string, value: number): this; sheet(css: string, origin: number): this; expander(tag: string, f: (ctx: ExpandContext) => Answer | Promise<Answer>, token?: string): this; baseURL(url: string): this; resolver(scheme: string, f: StockResolver | ((url: string) => Uint8Array | null | Resolution | Promise<Uint8Array | null | Resolution>)): this; provider(p: Provider): this; fontPack(pack: \"arabic\" | \"hebrew\" | \"devanagari\" | \"bengali\" | \"thai\" | \"cjk-jp\" | \"cjk-kr\" | \"cjk-sc\" | \"cjk-tc\", source?: Uint8Array | URL | string | (() => Uint8Array | URL | string | Promise<Uint8Array | URL | string>)): this; build(): Engine; } export interface Provider { acquire(key: string, options?: unknown): unknown | Promise<unknown>; release(thing: unknown): void; } export interface Answer { shadow?: string; children?: string; state?: string; } export declare class Engine { render(source: string, medium: Medium): Promise<Uint8Array>; expand(source: string): Promise<Document>; resolve(doc: Document): Promise<number>; expandSync(source: string): Document; } export interface RecordedState { has: boolean; state: string; } export interface ExpandResult { outcome: \"expanded\" | \"already-expanded\" | \"no-expander\" | \"not-custom\"; state: string; has: boolean; live: boolean; } export declare class ExpandContext { document(): Document; element(): number; tagName(): string; attr(name: string): string; live(): boolean; state(node: number): RecordedState; resource(ref: string): Promise<Uint8Array | null>; acquire(key: string, options?: unknown): Promise<unknown>; release(thing: unknown): void; expand(node: number): Promise<ExpandResult>; } export declare class Document { elements(): number[]; documentElement(): number; quirks(): boolean; tagName(el: number): string; childText(el: number): string; shadowRoot(el: number): number; shadowText(el: number): string; expanded(el: number): number; expandedState(el: number): string; resourceBytes(): number; outstanding(): number; registryComment(): string; attr(el: number, name: string): string; value(el: number, property: string): string; drop(): void; }"
   ],
   "sdk/js/package.json": [
     "{\"exports\": {\".\": {\"import\": \"./nome.mjs\", \"types\": \"./nome.d.ts\"}, \"./nome.wasm\": \"./nome.wasm\"}, \"name\": \"@3sln/nome\", \"type\": \"module\"}"

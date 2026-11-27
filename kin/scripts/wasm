@@ -1307,6 +1307,44 @@ else
   bad=1
 fi
 
+# B9: optional font packs through the SDK. A pack package supplies its face's
+# URL; the module checks the bytes against the catalogue's pinned length and
+# CRC-32. The reference is the native Go driver's PDF with the same packs, so
+# this is also the Wasm half of the four-host agreement `bb fonts` proves.
+font_test="$work/fontpack-test"
+rm -rf "$font_test"
+mkdir -p "$font_test/with/sdk/js" "$font_test/with/node_modules/@3sln/nome-fonts-devanagari" "$font_test/none/sdk/js"
+cp "$repo/sdk/js/nome.mjs" "$font_test/with/sdk/js/nome.mjs"
+cp "$repo/sdk/js/nome.mjs" "$font_test/none/sdk/js/nome.mjs"
+ln -s "$repo/sdk/fonts" "$font_test/with/sdk/fonts"
+ln -s "$repo/sdk/fonts" "$font_test/none/sdk/fonts"
+cat > "$font_test/with/node_modules/@3sln/nome-fonts-devanagari/package.json" <<'JSON'
+{"type":"module","exports":"./index.mjs"}
+JSON
+cat > "$font_test/with/node_modules/@3sln/nome-fonts-devanagari/index.mjs" <<JS
+export const fontURL = new URL("file://$repo/test/fonts/NotoSansDevanagari-Regular.ttf");
+JS
+if "$repo/kin/scripts/driver" build-go "$work/native" > "$work/native-build.log" 2>&1 \
+   && NOME_FONT_PACKS="devanagari=$repo/test/fonts/NotoSansDevanagari-Regular.ttf;bengali=$repo/test/fonts/NotoSansBengali-Regular.ttf" \
+      "$work/native/driver-go" --stage=render --base=https://fonts.test/ --root="$repo/test" \
+      "$repo/test/fonts/packs.html" > "$work/native-packs.txt" \
+   && python3 -c "
+import sys
+t=open(sys.argv[1]).read().split();assert int(t[0])==len(t)-1
+open(sys.argv[2],'wb').write(bytes(map(int,t[1:])))" "$work/native-packs.txt" "$work/native-packs.pdf" \
+   && guarded 240 "$work/fontpack.out" "$work/fontpack.err" "$NODE" \
+        "$repo/test/wasm/fontpack.mjs" "$font_test/with/sdk/js/nome.mjs" "$work/wasm/nome.wasm" \
+        "$repo/test/fonts/packs.html" "$work/native-packs.pdf" \
+        "$repo/test/fonts/NotoSansDevanagari-Regular.ttf" "$repo/test/fonts/NotoSansBengali-Regular.ttf" \
+        "$font_test/none/sdk/js/nome.mjs"; then
+  echo "  ok   $(cat "$work/fontpack.out")"
+else
+  echo "  FAIL the optional Wasm font packs"
+  sed -n '1,18p' "$work/fontpack.err"
+  tail -5 "$work/native-build.log"
+  bad=1
+fi
+
 if ! "$repo/kin/scripts/binding-render" wasm "$work"; then bad=1; fi
 
 [ -n "$bad" ] && exit 1

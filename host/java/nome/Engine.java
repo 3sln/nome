@@ -318,6 +318,41 @@ public final class Engine {
             return this;
         }
 
+        /// Optional font packs registered by `fontPack`, by catalogue face id.
+        final java.util.Map<Integer, byte[]> packs = new java.util.LinkedHashMap<>();
+
+        /// Registers an optional font pack: `arabic`, `hebrew`, `devanagari`,
+        /// `bengali`, `thai`, `cjk-jp`, `cjk-kr`, `cjk-sc` or `cjk-tc` (SPEC
+        /// 5.3). `font` is the pack's unmodified regular face, checked here
+        /// against the catalogue's pinned length and CRC-32; an unknown pack or
+        /// a mismatch throws. The pack's family joins the `nome-font:`
+        /// catalogue, so `font-family: "Noto Sans Arabic"` loads it on demand;
+        /// a config without the call behaves as it always did.
+        public Config fontPack(String pack, byte[] font) {
+            int id = nome.Bundledfonts.bfPackId(pack.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (id < 0) {
+                throw new IllegalArgumentException("`" + pack + "` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.");
+            }
+            if (nome.Bundledfonts.bfCheck(id, font) != 1) {
+                throw new IllegalArgumentException("font-pack-integrity: `" + pack + "` is not the pinned face");
+            }
+            if (packs.isEmpty()) {
+                resolver("nome-font", url -> {
+                    byte[] b = packs.get(nome.Bundledfonts.bfId(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    return b == null ? nome.Resources.Outcome.absent() : nome.Resources.Outcome.found(b);
+                });
+            }
+            if (!packs.containsKey(id)) {
+                nome.Port.Cells cs = nome.Port.newCells();
+                int n = nome.Bundledfonts.bfPackFill(id, cs);
+                byte[] css = new byte[n];
+                for (int i = 0; i < n; i++) css[i] = (byte) nome.Port.cellsAt(cs, i);
+                sheet(new String(css, java.nio.charset.StandardCharsets.UTF_8), 0);
+            }
+            packs.put(id, font.clone());
+            return this;
+        }
+
         /// THE REGISTRY, WHICH DOES NOT CHANGE AFTER CONSTRUCTION (P7.1 slice
         /// 5): an engine is a VALUE, and that is what keeps expansion a pure
         /// function of (source, config). An engine with no registry has nothing

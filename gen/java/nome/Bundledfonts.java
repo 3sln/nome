@@ -5,12 +5,63 @@ package nome;
 
 
 public final class Bundledfonts {
+    public static int bfPackCount() {
+        return 36 / 4;
+    }
+    public static int bfTotal() {
+        return 69 / 3;
+    }
     public static int bfCount() {
-        return 42 / 3;
+        return bfTotal() - bfPackCount();
+    }
+    public static int bfPackId(byte[] name) {
+        // The face id of the optional pack called `name` (`arabic`, `cjk-jp`,
+        // ...), or -1. The whole name must match.
+        int k = 0;
+        while (k < bfPackCount()) {
+            int at = Fontdata.BF_PACK_SPANS[k * 4];
+            int n = Fontdata.BF_PACK_SPANS[(k * 4) + 1];
+            int j = 0;
+            if (nome.Port.blobLen(name) == n) {
+                while (j < n) {
+                    if (nome.Port.blobU8(name, j) != Fontdata.BF_PACK_NAMES[at + j]) {
+                        j = n + 1;
+                    } else {
+                        j += 1;
+                    }
+                }
+                if (j == n) {
+                    return bfCount() + k;
+                }
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int bfPackFill(int id, nome.Port.Cells out) {
+        // The `@font-face` rule that puts pack face `id` in the catalogue, as
+        // bytes; the host appends it at the user-agent origin when the pack
+        // is registered. A pack never registered adds nothing. Answers the
+        // number of cells written, 0 for an id that is not a pack.
+        if (id < bfCount()) {
+            return 0;
+        }
+        if (id >= bfTotal()) {
+            return 0;
+        }
+        int k = id - bfCount();
+        int at = Fontdata.BF_PACK_SPANS[(k * 4) + 2];
+        int n = Fontdata.BF_PACK_SPANS[(k * 4) + 3];
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(out, Fontdata.BF_PACK_SHEET[at + i]);
+            i += 1;
+        }
+        return n;
     }
     public static int bfId(byte[] url) {
         int i = 0;
-        while (i < bfCount()) {
+        while (i < bfTotal()) {
             int at = Fontdata.BF_SPANS[i * 2];
             int n = Fontdata.BF_SPANS[(i * 2) + 1];
             int j = 0;
@@ -34,7 +85,7 @@ public final class Bundledfonts {
         if (id < 0) {
             return 0;
         }
-        if (id >= bfCount()) {
+        if (id >= bfTotal()) {
             return 0;
         }
         if (nome.Port.blobLen(bytes) != Fontdata.BF_META[id * 3]) {
@@ -57,7 +108,7 @@ public final class Bundledfonts {
     }
     public static int bfFamily(nome.Port.Cells text, int at, int n, int kind) {
         int row = 0;
-        while (row < 136) {
+        while (row < 244) {
             if ((Fontdata.BF_INDEX[row + 1] == n) && (Fontdata.BF_INDEX[row + 3] == kind)) {
                 int start = Fontdata.BF_INDEX[row];
                 int j = 0;

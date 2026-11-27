@@ -1,17 +1,56 @@
 ;; B1: font identity, generic/alias policy and integrity belong to kin.
 (ns nome.bundledfonts
   (:require [nome.lang :refer [I32 I64 Blob Cells i32 i64]]
-            [nome.port :refer [blob-len blob-u8 cells-at]]
+            [nome.port :refer [blob-len blob-u8 cells-at cells-push]]
             [nome.fontdata :refer [bf-meta-len bf-meta-at bf-spans-at bf-urls-at
-                                  bf-index-len bf-index-at bf-names-at bf-crc-at]]
+                                  bf-index-len bf-index-at bf-names-at bf-crc-at
+                                  bf-pack-names-at bf-pack-spans-len bf-pack-spans-at
+                                  bf-pack-sheet-at]]
             [kin.lang :refer [defn return let set while if do comment + - * quot rem
                               bit-xor bit-and < > <= >= == != and]]))
 
-(defn ^:pub ^I32 bf-count [] (return (quot (bf-meta-len 0) 3)))
+;; Optional packs (B9) are catalogued after the bundled faces: the same pinned
+;; length and CRC-32, the same `nome-font:` URL shape, but their bytes exist
+;; only where an embedder registered the pack.
+(defn ^:pub ^I32 bf-pack-count [] (return (quot (bf-pack-spans-len 0) 4)))
+(defn ^:pub ^I32 bf-total [] (return (quot (bf-meta-len 0) 3)))
+;; The bundled faces only: what ships in every binary.
+(defn ^:pub ^I32 bf-count [] (return (- (bf-total) (bf-pack-count))))
+
+(defn ^:pub ^I32 bf-pack-id [^Blob name]
+  (comment "The face id of the optional pack called `name` (`arabic`, `cjk-jp`,")
+  (comment "...), or -1. The whole name must match.")
+  (let [^:mut ^I32 k 0]
+    (while (< k (bf-pack-count))
+      (let [^I32 at (bf-pack-spans-at 0 (* k 4))
+            ^I32 n (bf-pack-spans-at 0 (+ (* k 4) 1))
+            ^:mut ^I32 j 0]
+        (if (== (blob-len name) n)
+          (do (while (< j n)
+                (do (if (!= (blob-u8 name j) (bf-pack-names-at 0 (+ at j)))
+                      (set j (+ n 1)) (set j (+ j 1)))))
+              (if (== j n) (return (+ (bf-count) k)))))
+        (set k (+ k 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 bf-pack-fill [^I32 id ^:mut ^Cells out]
+  (comment "The `@font-face` rule that puts pack face `id` in the catalogue, as")
+  (comment "bytes; the host appends it at the user-agent origin when the pack")
+  (comment "is registered. A pack never registered adds nothing. Answers the")
+  (comment "number of cells written, 0 for an id that is not a pack.")
+  (if (< id (bf-count)) (return 0))
+  (if (>= id (bf-total)) (return 0))
+  (let [^I32 k (- id (bf-count))
+        ^I32 at (bf-pack-spans-at 0 (+ (* k 4) 2))
+        ^I32 n (bf-pack-spans-at 0 (+ (* k 4) 3))
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (bf-pack-sheet-at 0 (+ at i))) (set i (+ i 1))))
+    (return n)))
 
 (defn ^:pub ^I32 bf-id [^Blob url]
   (let [^:mut ^I32 i 0]
-    (while (< i (bf-count))
+    (while (< i (bf-total))
       (let [^I32 at (bf-spans-at 0 (* i 2))
             ^I32 n (bf-spans-at 0 (+ (* i 2) 1))
             ^:mut ^I32 j 0]
@@ -25,7 +64,7 @@
 
 (defn ^:pub ^I32 bf-check [^I32 id ^Blob bytes]
   (if (< id 0) (return 0))
-  (if (>= id (bf-count)) (return 0))
+  (if (>= id (bf-total)) (return 0))
   (if (!= (blob-len bytes) (bf-meta-at 0 (* id 3))) (return 0))
   (let [^I64 mask (- (* (i64 65536) (i64 65536)) (i64 1))
         ^:mut ^I64 crc mask ^:mut ^I32 i 0]

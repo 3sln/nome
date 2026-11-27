@@ -358,6 +358,17 @@ fn main() {
     cfg.viewport_width = o.vw;
     cfg.viewport_height = o.vh;
     cfg.base_url = o.base.clone();
+    // NOME_FONT_PACKS=name=path;name=path registers optional font packs (B9).
+    if let Ok(specs) = std::env::var("NOME_FONT_PACKS") {
+        for spec in specs.split(';') {
+            if let Some(i) = spec.find('=') {
+                match std::fs::read(&spec[i + 1..]) {
+                    Ok(b) => cfg.font_pack(&spec[..i], b),
+                    Err(e) => die(&format!("{}", e)),
+                }
+            }
+        }
+    }
     for (origin, path) in o.sheets.iter() {
         let css = match std::fs::read_to_string(path) {
             Ok(s) => s,

@@ -237,6 +237,18 @@ public final class Resources {
         if (scheme.equals("nome-font")) {
             int id=Bundledfonts.bfId(utf8(url));
             if(id<0)return Outcome.absent();
+            if(id>=Bundledfonts.bfCount()) {
+                // An optional pack's face (B9): the embedder's registered
+                // bytes, which must be the pinned file, or nothing. Charged as
+                // bytes, not as an external fetch.
+                Resolver pack=resolvers.get("nome-font");
+                if(pack==null)return Outcome.absent();
+                Outcome got=pack.resolve(url);
+                if(got.kind==FOUND&&Bundledfonts.bfCheck(id,got.bytes)!=1)throw new IllegalStateException("bundled-font-integrity");
+                got=charge(got,0);
+                if(Resourcepolicy.rrCacheable(got.kind)==1)cache.put(url,got);
+                return got;
+            }
             Outcome out=charge(Outcome.found(bundledFont(id,url.substring(10))),0);cache.put(url,out);return out;
         }
         Resolver f = resolvers.get(scheme);

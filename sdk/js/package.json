@@ -24,13 +24,49 @@
   },
   "peerDependencies": {
     "@3sln/nome-fonts": "^0.1.0",
-    "@3sln/nome-hyphenation": "^0.1.0"
+    "@3sln/nome-hyphenation": "^0.1.0",
+    "@3sln/nome-fonts-arabic": "^0.1.0",
+    "@3sln/nome-fonts-hebrew": "^0.1.0",
+    "@3sln/nome-fonts-devanagari": "^0.1.0",
+    "@3sln/nome-fonts-bengali": "^0.1.0",
+    "@3sln/nome-fonts-thai": "^0.1.0",
+    "@3sln/nome-fonts-cjk-jp": "^0.1.0",
+    "@3sln/nome-fonts-cjk-kr": "^0.1.0",
+    "@3sln/nome-fonts-cjk-sc": "^0.1.0",
+    "@3sln/nome-fonts-cjk-tc": "^0.1.0"
   },
   "peerDependenciesMeta": {
     "@3sln/nome-hyphenation": {
       "optional": true
     },
     "@3sln/nome-fonts": {
+      "optional": true
+    },
+    "@3sln/nome-fonts-arabic": {
+      "optional": true
+    },
+    "@3sln/nome-fonts-hebrew": {
+      "optional": true
+    },
+    "@3sln/nome-fonts-devanagari": {
+      "optional": true
+    },
+    "@3sln/nome-fonts-bengali": {
+      "optional": true
+    },
+    "@3sln/nome-fonts-thai": {
+      "optional": true
+    },
+    "@3sln/nome-fonts-cjk-jp": {
+      "optional": true
+    },
+    "@3sln/nome-fonts-cjk-kr": {
+      "optional": true
+    },
+    "@3sln/nome-fonts-cjk-sc": {
+      "optional": true
+    },
+    "@3sln/nome-fonts-cjk-tc": {
       "optional": true
     }
   }

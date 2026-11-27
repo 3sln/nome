@@ -18,6 +18,7 @@ use std::rc::Rc;
 use std::cell::RefCell;
 
 use crate::nome::annot;
+use crate::nome::bundledfonts;
 use crate::nome::cq;
 use crate::nome::generated;
 use crate::nome::bundle;
@@ -459,6 +460,10 @@ pub struct Config {
     /// configuring one without changing an engine already made, and a boxed
     /// closure cannot be cloned. The Go half gets this for nothing.
     resolvers: Vec<(String, Rc<dyn Fn(&str) -> resources::Outcome>)>,
+    /// Optional font packs registered by `font_pack`, by catalogue face id.
+    packs: Vec<(i32, Rc<Vec<u8>>)>,
+    /// Pack faces whose `@font-face` rule is already in `sheets`.
+    pack_faces: Vec<i32>,
     /// THE EXPANSION PROVIDER (SPEC §2.0.2), or none. `Rc` for the reason the
     /// resolvers are: a config is copied, and a trait object in a `Box` cannot be.
     provider: Option<Rc<dyn Provider>>,
@@ -634,6 +639,8 @@ impl Default for Config {
             sheets: Vec::new(),
             base_url: String::new(),
             resolvers: Vec::new(),
+            packs: Vec::new(),
+            pack_faces: Vec::new(),
         }
     }
 }
@@ -728,6 +735,49 @@ impl Config {
             Some((_, v)) => *v,
             None => port::setting_of(kind),
         }
+    }
+
+    /// Registers an optional font pack: `arabic`, `hebrew`, `devanagari`,
+    /// `bengali`, `thai`, `cjk-jp`, `cjk-kr`, `cjk-sc` or `cjk-tc` (SPEC 5.3).
+    /// `font` is the pack's unmodified regular face, checked here against the
+    /// catalogue's pinned length and CRC-32; an unknown pack or a mismatch
+    /// panics. The pack's family joins the `nome-font:` catalogue, so
+    /// `font-family: "Noto Sans Arabic"` loads it on demand; a config without
+    /// the call behaves as it always did.
+    /// Puts a pack's face in the `nome-font:` catalogue WITHOUT its bytes, for a
+    /// host whose bytes arrive later (Wasm's deferred resolver). Answers the
+    /// catalogue face id, or -1 for a name that is not a pack.
+    pub(crate) fn font_pack_face(&mut self, pack: &str) -> i32 {
+        let id = bundledfonts::bf_pack_id(pack.as_bytes());
+        if id < 0 || self.pack_faces.contains(&id) { return id; }
+        let mut cs = port::Cells::new();
+        let n = bundledfonts::bf_pack_fill(id, &mut cs);
+        let mut b = Vec::with_capacity(n as usize);
+        for i in 0..n { b.push(port::cells_at(&mut cs, i) as u8); }
+        self.sheet(&String::from_utf8(b).unwrap(), cascade::or_ua());
+        self.pack_faces.push(id);
+        id
+    }
+
+    pub fn font_pack(&mut self, pack: &str, font: Vec<u8>) {
+        let id = bundledfonts::bf_pack_id(pack.as_bytes());
+        if id < 0 {
+            panic!("`{}` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.", pack);
+        }
+        if bundledfonts::bf_check(id, &font) != 1 {
+            panic!("font-pack-integrity: `{}` is not the pinned face", pack);
+        }
+        self.font_pack_face(pack);
+        self.packs.retain(|(k, _)| *k != id);
+        self.packs.push((id, Rc::new(font)));
+        let packs = self.packs.clone();
+        self.resolver("nome-font", move |u: &str| {
+            let id = bundledfonts::bf_id(u.as_bytes());
+            match packs.iter().find(|(k, _)| *k == id) {
+                Some((_, b)) => resources::Outcome::Found(b.as_ref().clone()),
+                None => resources::Outcome::Absent,
+            }
+        });
     }
 
     pub fn resolver<F>(&mut self, scheme: &str, f: F)

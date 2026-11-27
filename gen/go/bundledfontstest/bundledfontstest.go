@@ -22,7 +22,35 @@ func TestBundledFontIdentitiesAreExact(t *testing.T) {
 func TestBundledIntegrityRefusesShortAndInvalidResources(t *testing.T) {
 	port.AssertEq(t, bundledfonts.BfCheck(0, port.TextBlob("short")), 0, "length precedes CRC")
 	port.AssertEq(t, bundledfonts.BfCheck(-1, port.TextBlob("")), 0, "unknown ID")
-	port.AssertEq(t, bundledfonts.BfCheck(14, port.TextBlob("")), 0, "past the pinned catalogue")
+	port.AssertEq(t, bundledfonts.BfCheck(23, port.TextBlob("")), 0, "past the pinned catalogue")
+	port.AssertEq(t, bundledfonts.BfCheck(14, port.TextBlob("short")), 0, "a pack face is length-checked too")
+	port.AssertEq(t, bundledfonts.BfCheck(14, port.TextBlob("")), 0, "a pack face is not empty")
+}
+
+func TestOptionalPackCatalogueFollowsTheBundledFaces(t *testing.T) {
+	port.AssertEq(t, bundledfonts.BfTotal(), 23, "fourteen bundled faces plus nine optional packs")
+	port.AssertEq(t, bundledfonts.BfPackCount(), 9, "five scripts and four CJK regions")
+	port.AssertEq(t, bundledfonts.BfPackId(port.TextBlob("arabic")), 14, "first pack follows the bundled faces")
+	port.AssertEq(t, bundledfonts.BfPackId(port.TextBlob("cjk-tc")), 22, "last pack")
+	port.AssertEq(t, bundledfonts.BfPackId(port.TextBlob("thai")), 18, "stable order")
+	port.AssertEq(t, bundledfonts.BfPackId(port.TextBlob("arab")), -1, "no prefix match")
+	port.AssertEq(t, bundledfonts.BfPackId(port.TextBlob("arabics")), -1, "no suffix match")
+	port.AssertEq(t, bundledfonts.BfPackId(port.TextBlob("tinos")), -1, "a bundled family is no pack")
+	port.AssertEq(t, bundledfonts.BfId(port.TextBlob("nome-font:NotoSansArabic-Regular.ttf")), 14, "pack URL identity")
+	port.AssertEq(t, bundledfonts.BfId(port.TextBlob("nome-font:NotoSansCJKtc-Regular.otf")), 22, "CJK pack URL identity")
+	port.AssertEq(t, bundledfonts.BfFamily(port.TextCells("noto sans arabic"), 0, 16, 2), 5, "alias reaches the pack family group")
+	port.AssertEq(t, bundledfonts.BfFamily(port.TextCells("nome-bundled noto sans thai"), 0, 27, 3), 9, "UA face name reaches the pack group")
+}
+
+func TestPackSheetIsOneFontFaceRule(t *testing.T) {
+	var out *port.Cells = port.NewCells()
+	port.AssertEq(t, bundledfonts.BfPackFill(13, out), 0, "a bundled face needs no rule")
+	port.AssertEq(t, bundledfonts.BfPackFill(23, out), 0, "past the catalogue")
+	port.AssertEq(t, port.CellsLen(out), 0, "nothing was written")
+	port.AssertEq(t, bundledfonts.BfPackFill(14, out), 137, "the Arabic rule's bytes")
+	port.AssertEq(t, port.CellsLen(out), 137, "all written")
+	port.AssertEq(t, port.CellsAt(out, 0), 64, "starts with @")
+	port.AssertEq(t, port.CellsAt(out, 136), 125, "ends with }")
 }
 
 func TestFontSourceSettingSpellingsAreExact(t *testing.T) {

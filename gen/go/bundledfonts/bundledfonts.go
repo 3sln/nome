@@ -8,13 +8,68 @@ import (
 	"nome/port"
 )
 
+func BfPackCount() int32 {
+	return 36 / 4
+}
+
+func BfTotal() int32 {
+	return 69 / 3
+}
+
 func BfCount() int32 {
-	return 42 / 3
+	return BfTotal() - BfPackCount()
+}
+
+func BfPackId(name []byte) int32 {
+	// The face id of the optional pack called `name` (`arabic`, `cjk-jp`,
+	// ...), or -1. The whole name must match.
+	var k int32 = 0
+	for k < BfPackCount() {
+		var at int32 = fontdata.BfPackSpans[k*4]
+		var n int32 = fontdata.BfPackSpans[(k*4)+1]
+		var j int32 = 0
+		if port.BlobLen(name) == n {
+			for j < n {
+				if port.BlobU8(name, j) != fontdata.BfPackNames[at+j] {
+					j = n + 1
+				} else {
+					j += 1
+				}
+			}
+			if j == n {
+				return BfCount() + k
+			}
+		}
+		k += 1
+	}
+	return -1
+}
+
+func BfPackFill(id int32, out *port.Cells) int32 {
+	// The `@font-face` rule that puts pack face `id` in the catalogue, as
+	// bytes; the host appends it at the user-agent origin when the pack
+	// is registered. A pack never registered adds nothing. Answers the
+	// number of cells written, 0 for an id that is not a pack.
+	if id < BfCount() {
+		return 0
+	}
+	if id >= BfTotal() {
+		return 0
+	}
+	var k int32 = id - BfCount()
+	var at int32 = fontdata.BfPackSpans[(k*4)+2]
+	var n int32 = fontdata.BfPackSpans[(k*4)+3]
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(out, fontdata.BfPackSheet[at+i])
+		i += 1
+	}
+	return n
 }
 
 func BfId(url []byte) int32 {
 	var i int32 = 0
-	for i < BfCount() {
+	for i < BfTotal() {
 		var at int32 = fontdata.BfSpans[i*2]
 		var n int32 = fontdata.BfSpans[(i*2)+1]
 		var j int32 = 0
@@ -39,7 +94,7 @@ func BfCheck(id int32, bytes []byte) int32 {
 	if id < 0 {
 		return 0
 	}
-	if id >= BfCount() {
+	if id >= BfTotal() {
 		return 0
 	}
 	if port.BlobLen(bytes) != fontdata.BfMeta[id*3] {
@@ -64,7 +119,7 @@ func BfCheck(id int32, bytes []byte) int32 {
 func BfFamily(text *port.Cells, at int32, n int32, kind int32) int32 {
 	textV := text.V
 	var row int32 = 0
-	for row < 136 {
+	for row < 244 {
 		if (fontdata.BfIndex[row+1] == n) && (fontdata.BfIndex[row+3] == kind) {
 			var start int32 = fontdata.BfIndex[row]
 			var j int32 = 0

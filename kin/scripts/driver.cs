@@ -1453,6 +1453,11 @@ static class Driver {
     static nome.Engine Make(string baseUrl, string root) {
         var cfg = nome.Engine.NewConfig();
         cfg.BaseURL = baseUrl;
+        // NOME_FONT_PACKS=name=path;name=path registers optional font packs (B9).
+        foreach (var spec in (System.Environment.GetEnvironmentVariable("NOME_FONT_PACKS") ?? "").Split(';')) {
+            int eq = spec.IndexOf('=');
+            if (eq > 0) cfg.FontPack(spec.Substring(0, eq), System.IO.File.ReadAllBytes(spec.Substring(eq + 1)));
+        }
         int colon = baseUrl.IndexOf(':');
         string scheme = colon < 0 ? "" : baseUrl.Substring(0, colon);
         cfg.Resolver(scheme, u => {

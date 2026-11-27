@@ -17,7 +17,35 @@ fn test_bundled_font_identities_are_exact() {
 fn test_bundled_integrity_refuses_short_and_invalid_resources() {
     crate::port::assert_eq(bf_check(0, &crate::port::text_blob("short")[..]), 0, "length precedes CRC");
     crate::port::assert_eq(bf_check(-1, &crate::port::text_blob("")[..]), 0, "unknown ID");
-    crate::port::assert_eq(bf_check(14, &crate::port::text_blob("")[..]), 0, "past the pinned catalogue");
+    crate::port::assert_eq(bf_check(23, &crate::port::text_blob("")[..]), 0, "past the pinned catalogue");
+    crate::port::assert_eq(bf_check(14, &crate::port::text_blob("short")[..]), 0, "a pack face is length-checked too");
+    crate::port::assert_eq(bf_check(14, &crate::port::text_blob("")[..]), 0, "a pack face is not empty");
+}
+#[test]
+fn test_optional_pack_catalogue_follows_the_bundled_faces() {
+    crate::port::assert_eq(bf_total(), 23, "fourteen bundled faces plus nine optional packs");
+    crate::port::assert_eq(bf_pack_count(), 9, "five scripts and four CJK regions");
+    crate::port::assert_eq(bf_pack_id(&crate::port::text_blob("arabic")[..]), 14, "first pack follows the bundled faces");
+    crate::port::assert_eq(bf_pack_id(&crate::port::text_blob("cjk-tc")[..]), 22, "last pack");
+    crate::port::assert_eq(bf_pack_id(&crate::port::text_blob("thai")[..]), 18, "stable order");
+    crate::port::assert_eq(bf_pack_id(&crate::port::text_blob("arab")[..]), -1, "no prefix match");
+    crate::port::assert_eq(bf_pack_id(&crate::port::text_blob("arabics")[..]), -1, "no suffix match");
+    crate::port::assert_eq(bf_pack_id(&crate::port::text_blob("tinos")[..]), -1, "a bundled family is no pack");
+    crate::port::assert_eq(bf_id(&crate::port::text_blob("nome-font:NotoSansArabic-Regular.ttf")[..]), 14, "pack URL identity");
+    crate::port::assert_eq(bf_id(&crate::port::text_blob("nome-font:NotoSansCJKtc-Regular.otf")[..]), 22, "CJK pack URL identity");
+    crate::port::assert_eq(bf_family(&mut crate::port::text_cells("noto sans arabic"), 0, 16, 2), 5, "alias reaches the pack family group");
+    crate::port::assert_eq(bf_family(&mut crate::port::text_cells("nome-bundled noto sans thai"), 0, 27, 3), 9, "UA face name reaches the pack group");
+}
+#[test]
+fn test_pack_sheet_is_one_font_face_rule() {
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(bf_pack_fill(13, out), 0, "a bundled face needs no rule");
+    crate::port::assert_eq(bf_pack_fill(23, out), 0, "past the catalogue");
+    crate::port::assert_eq(crate::port::cells_len(out), 0, "nothing was written");
+    crate::port::assert_eq(bf_pack_fill(14, out), 137, "the Arabic rule's bytes");
+    crate::port::assert_eq(crate::port::cells_len(out), 137, "all written");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 64, "starts with @");
+    crate::port::assert_eq(crate::port::cells_at(out, 136), 125, "ends with }");
 }
 #[test]
 fn test_font_source_setting_spellings_are_exact() {

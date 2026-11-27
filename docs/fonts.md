@@ -244,8 +244,22 @@ family in `font-family`. For example, the Arabic pack declares
 `family` and `fontURL` exports to build an `@font-face` rule with the
 embedder's chosen resource policy. Include the stylesheet for each script
 the document needs. The default font catalogue and its 14 face files have
-the same payload. Native and Wasm `nome-font:` integration and family-list
-driven acquisition for optional packs remain open.
+the same payload.
+
+Registering a pack puts its family in the `nome-font:` catalogue of every
+binding, and a `font-family` list that names it loads the face on demand;
+without registration nothing changes. Native hosts take the unmodified face
+bytes (`config.FontPack("arabic", bytes)` in Go, `Config::font_pack`,
+`Config.fontPack` in Java, `Config.FontPack` in C#); the bytes must be the
+pinned file, which the engine checks against the catalogue's length and
+CRC-32. The Wasm SDK takes `config.fontPack("arabic")`, which reads the
+prepared `@3sln/nome-fonts-arabic` package's `fontURL` when a document first
+needs the face, or a source of your own (bytes, URL or function). The
+families are `Noto Sans Arabic`, `Noto Sans Hebrew`,
+`Noto Sans Devanagari`, `Noto Sans Bengali`, `Noto Sans Thai` and
+`Noto Sans CJK JP`, `KR`, `SC` and `TC`. An authored `@font-face` of the
+same family still wins. Script-driven fallback (using an installed pack for
+text no listed family covers) is not done; name the family.
 
 In the local build, the five non-CJK archives contain 17–110 kB each.
 Each CJK region contains 16.43–16.47 MB of font data and packages to

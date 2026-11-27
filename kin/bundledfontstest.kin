@@ -1,6 +1,9 @@
 (ns nome.bundledfontstest
-  (:require [nome.test :refer [deftest assert-eq text-blob]]
-            [nome.bundledfonts :refer [bf-count bf-id bf-check bf-mode]]
+  (:require [nome.test :refer [deftest assert-eq text-blob text-cells]]
+            [nome.lang :refer [Cells new-cells]]
+            [nome.port :refer [cells-len cells-at]]
+            [nome.bundledfonts :refer [bf-count bf-total bf-pack-count bf-pack-id bf-pack-fill
+                                      bf-id bf-check bf-mode bf-family]]
             [kin.lang :refer [let]]))
 
 (deftest test-bundled-font-identities-are-exact
@@ -15,7 +18,34 @@
 (deftest test-bundled-integrity-refuses-short-and-invalid-resources
   (assert-eq (bf-check 0 (text-blob "short")) 0 "length precedes CRC")
   (assert-eq (bf-check -1 (text-blob "")) 0 "unknown ID")
-  (assert-eq (bf-check 14 (text-blob "")) 0 "past the pinned catalogue"))
+  (assert-eq (bf-check 23 (text-blob "")) 0 "past the pinned catalogue")
+  (assert-eq (bf-check 14 (text-blob "short")) 0 "a pack face is length-checked too")
+  (assert-eq (bf-check 14 (text-blob "")) 0 "a pack face is not empty"))
+
+;; B9: the optional packs are catalogued after the bundled faces.
+(deftest test-optional-pack-catalogue-follows-the-bundled-faces
+  (assert-eq (bf-total) 23 "fourteen bundled faces plus nine optional packs")
+  (assert-eq (bf-pack-count) 9 "five scripts and four CJK regions")
+  (assert-eq (bf-pack-id (text-blob "arabic")) 14 "first pack follows the bundled faces")
+  (assert-eq (bf-pack-id (text-blob "cjk-tc")) 22 "last pack")
+  (assert-eq (bf-pack-id (text-blob "thai")) 18 "stable order")
+  (assert-eq (bf-pack-id (text-blob "arab")) -1 "no prefix match")
+  (assert-eq (bf-pack-id (text-blob "arabics")) -1 "no suffix match")
+  (assert-eq (bf-pack-id (text-blob "tinos")) -1 "a bundled family is no pack")
+  (assert-eq (bf-id (text-blob "nome-font:NotoSansArabic-Regular.ttf")) 14 "pack URL identity")
+  (assert-eq (bf-id (text-blob "nome-font:NotoSansCJKtc-Regular.otf")) 22 "CJK pack URL identity")
+  (assert-eq (bf-family (text-cells "noto sans arabic") 0 16 2) 5 "alias reaches the pack family group")
+  (assert-eq (bf-family (text-cells "nome-bundled noto sans thai") 0 27 3) 9 "UA face name reaches the pack group"))
+
+(deftest test-pack-sheet-is-one-font-face-rule
+  (let [^Cells out (new-cells)]
+    (assert-eq (bf-pack-fill 13 out) 0 "a bundled face needs no rule")
+    (assert-eq (bf-pack-fill 23 out) 0 "past the catalogue")
+    (assert-eq (cells-len out) 0 "nothing was written")
+    (assert-eq (bf-pack-fill 14 out) 137 "the Arabic rule's bytes")
+    (assert-eq (cells-len out) 137 "all written")
+    (assert-eq (cells-at out 0) 64 "starts with @")
+    (assert-eq (cells-at out 136) 125 "ends with }")))
 
 (deftest test-font-source-setting-spellings-are-exact
   (assert-eq (bf-mode (text-blob "bundled")) 0 "deterministic default")

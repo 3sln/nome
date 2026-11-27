@@ -24,6 +24,8 @@
     :re #"(\"@3sln/nome-fonts\": \"\^)([^\"]+)(\")" :n 1}
    {:file "sdk/js/package.json" :what "hyphenation peer range"
     :re #"(\"@3sln/nome-hyphenation\": \"\^)([^\"]+)(\")" :n 1}
+   {:file "sdk/js/package.json" :what "font pack peer ranges"
+    :re #"(\"@3sln/nome-fonts-[a-z-]+\": \"\^)([^\"]+)(\")" :n 9}
    {:file "sdk/hyphenation/package.json" :what "npm hyphenation"
     :re #"(\"version\": \")([^\"]+)(\")" :n 1}
    {:file "sdk/fonts/package.json" :what "npm fonts"

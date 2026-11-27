@@ -109,6 +109,16 @@ export declare class Config {
    * error, so the order lives in the module and the values stay on this side.
    */
   provider(p: Provider): this;
+  /**
+   * An optional font pack (SPEC 5.3): `arabic`, `hebrew`, `devanagari`, `bengali`,
+   * `thai`, `cjk-jp`, `cjk-kr`, `cjk-sc` or `cjk-tc`. Its family joins the
+   * `nome-font:` catalogue now and its bytes load once per process when a
+   * `font-family` list first reaches it, from `source` or by default from the
+   * `@3sln/nome-fonts-<pack>` package. Absent bytes leave text falling back as
+   * without the call; bytes that are not the pinned face are refused.
+   */
+  fontPack(pack: "arabic" | "hebrew" | "devanagari" | "bengali" | "thai" | "cjk-jp" | "cjk-kr" | "cjk-sc" | "cjk-tc",
+           source?: Uint8Array | URL | string | (() => Uint8Array | URL | string | Promise<Uint8Array | URL | string>)): this;
   /** An engine reads the config ONCE; a later change does not reach it. */
   build(): Engine;
 }

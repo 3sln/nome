@@ -19,7 +19,35 @@ public static class Bundledfontstest {
     public static void TestBundledIntegrityRefusesShortAndInvalidResources() {
         nome.Port.AssertEq(Bundledfonts.BfCheck(0, nome.Port.TextBlob("short")), 0, "length precedes CRC");
         nome.Port.AssertEq(Bundledfonts.BfCheck(-1, nome.Port.TextBlob("")), 0, "unknown ID");
-        nome.Port.AssertEq(Bundledfonts.BfCheck(14, nome.Port.TextBlob("")), 0, "past the pinned catalogue");
+        nome.Port.AssertEq(Bundledfonts.BfCheck(23, nome.Port.TextBlob("")), 0, "past the pinned catalogue");
+        nome.Port.AssertEq(Bundledfonts.BfCheck(14, nome.Port.TextBlob("short")), 0, "a pack face is length-checked too");
+        nome.Port.AssertEq(Bundledfonts.BfCheck(14, nome.Port.TextBlob("")), 0, "a pack face is not empty");
+    }
+    [Xunit.Fact]
+    public static void TestOptionalPackCatalogueFollowsTheBundledFaces() {
+        nome.Port.AssertEq(Bundledfonts.BfTotal(), 23, "fourteen bundled faces plus nine optional packs");
+        nome.Port.AssertEq(Bundledfonts.BfPackCount(), 9, "five scripts and four CJK regions");
+        nome.Port.AssertEq(Bundledfonts.BfPackId(nome.Port.TextBlob("arabic")), 14, "first pack follows the bundled faces");
+        nome.Port.AssertEq(Bundledfonts.BfPackId(nome.Port.TextBlob("cjk-tc")), 22, "last pack");
+        nome.Port.AssertEq(Bundledfonts.BfPackId(nome.Port.TextBlob("thai")), 18, "stable order");
+        nome.Port.AssertEq(Bundledfonts.BfPackId(nome.Port.TextBlob("arab")), -1, "no prefix match");
+        nome.Port.AssertEq(Bundledfonts.BfPackId(nome.Port.TextBlob("arabics")), -1, "no suffix match");
+        nome.Port.AssertEq(Bundledfonts.BfPackId(nome.Port.TextBlob("tinos")), -1, "a bundled family is no pack");
+        nome.Port.AssertEq(Bundledfonts.BfId(nome.Port.TextBlob("nome-font:NotoSansArabic-Regular.ttf")), 14, "pack URL identity");
+        nome.Port.AssertEq(Bundledfonts.BfId(nome.Port.TextBlob("nome-font:NotoSansCJKtc-Regular.otf")), 22, "CJK pack URL identity");
+        nome.Port.AssertEq(Bundledfonts.BfFamily(nome.Port.TextCells("noto sans arabic"), 0, 16, 2), 5, "alias reaches the pack family group");
+        nome.Port.AssertEq(Bundledfonts.BfFamily(nome.Port.TextCells("nome-bundled noto sans thai"), 0, 27, 3), 9, "UA face name reaches the pack group");
+    }
+    [Xunit.Fact]
+    public static void TestPackSheetIsOneFontFaceRule() {
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.AssertEq(Bundledfonts.BfPackFill(13, @out), 0, "a bundled face needs no rule");
+        nome.Port.AssertEq(Bundledfonts.BfPackFill(23, @out), 0, "past the catalogue");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "nothing was written");
+        nome.Port.AssertEq(Bundledfonts.BfPackFill(14, @out), 137, "the Arabic rule's bytes");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 137, "all written");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 64, "starts with @");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 136), 125, "ends with }");
     }
     [Xunit.Fact]
     public static void TestFontSourceSettingSpellingsAreExact() {

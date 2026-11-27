@@ -197,6 +197,17 @@ public sealed class Resources {
         if (scheme == "nome-font") {
             int id=Bundledfonts.BfId(Utf8(url));
             if(id<0)return Outcome.Absent();
+            if(id>=Bundledfonts.BfCount()) {
+                // An optional pack's face (B9): the embedder's registered
+                // bytes, which must be the pinned file, or nothing. Charged as
+                // bytes, not as an external fetch.
+                if(!resolvers.TryGetValue("nome-font",out var pack))return Outcome.Absent();
+                var got=pack(url);
+                if(got.Kind==FOUND&&Bundledfonts.BfCheck(id,got.Bytes)!=1)throw new System.InvalidOperationException("bundled-font-integrity");
+                got=Charge(got,0);
+                if(Resourcepolicy.RrCacheable(got.Kind)==1)cache[url]=got;
+                return got;
+            }
             var found=Charge(Outcome.Found(BundledFont(id,url.Substring(10))),0);cache[url]=found;return found;
         }
         if (!resolvers.TryGetValue(scheme, out var f)) {

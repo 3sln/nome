@@ -3,12 +3,63 @@
 
 use crate::nome::fontdata::*;
 
+pub fn bf_pack_count() -> i32 {
+    return 36 / 4;
+}
+pub fn bf_total() -> i32 {
+    return 69 / 3;
+}
 pub fn bf_count() -> i32 {
-    return 42 / 3;
+    return bf_total() - bf_pack_count();
+}
+pub fn bf_pack_id(name: &[u8]) -> i32 {
+    // The face id of the optional pack called `name` (`arabic`, `cjk-jp`,
+    // ...), or -1. The whole name must match.
+    let mut k: i32 = 0;
+    while k < bf_pack_count() {
+        let at: i32 = BF_PACK_SPANS[(k * 4) as usize];
+        let n: i32 = BF_PACK_SPANS[((k * 4) + 1) as usize];
+        let mut j: i32 = 0;
+        if crate::port::blob_len(name) == n {
+            while j < n {
+                if crate::port::blob_u8(name, j) != BF_PACK_NAMES[(at + j) as usize] {
+                    j = n + 1;
+                } else {
+                    j += 1;
+                }
+            }
+            if j == n {
+                return bf_count() + k;
+            }
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub fn bf_pack_fill(id: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The `@font-face` rule that puts pack face `id` in the catalogue, as
+    // bytes; the host appends it at the user-agent origin when the pack
+    // is registered. A pack never registered adds nothing. Answers the
+    // number of cells written, 0 for an id that is not a pack.
+    if id < bf_count() {
+        return 0;
+    }
+    if id >= bf_total() {
+        return 0;
+    }
+    let k: i32 = id - bf_count();
+    let at: i32 = BF_PACK_SPANS[((k * 4) + 2) as usize];
+    let n: i32 = BF_PACK_SPANS[((k * 4) + 3) as usize];
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(out, BF_PACK_SHEET[(at + i) as usize]);
+        i += 1;
+    }
+    return n;
 }
 pub fn bf_id(url: &[u8]) -> i32 {
     let mut i: i32 = 0;
-    while i < bf_count() {
+    while i < bf_total() {
         let at: i32 = BF_SPANS[(i * 2) as usize];
         let n: i32 = BF_SPANS[((i * 2) + 1) as usize];
         let mut j: i32 = 0;
@@ -32,7 +83,7 @@ pub fn bf_check(id: i32, bytes: &[u8]) -> i32 {
     if id < 0 {
         return 0;
     }
-    if id >= bf_count() {
+    if id >= bf_total() {
         return 0;
     }
     if crate::port::blob_len(bytes) != BF_META[(id * 3) as usize] {
@@ -55,7 +106,7 @@ pub fn bf_check(id: i32, bytes: &[u8]) -> i32 {
 }
 pub fn bf_family(text: &mut crate::port::Cells, at: i32, n: i32, kind: i32) -> i32 {
     let mut row: i32 = 0;
-    while row < 136 {
+    while row < 244 {
         if (BF_INDEX[(row + 1) as usize] == n) && (BF_INDEX[(row + 3) as usize] == kind) {
             let start: i32 = BF_INDEX[(row) as usize];
             let mut j: i32 = 0;

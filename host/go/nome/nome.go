@@ -534,6 +534,8 @@ type Config struct {
 	Encoding  string
 	resolvers []schemeResolver
 	provider  Provider
+	// Optional font packs registered by FontPack, keyed by catalogue face id.
+	packs map[int32][]byte
 }
 
 // Provider registers where an expander's `acquire` goes -- SPEC §2.0.2.
@@ -556,6 +558,45 @@ type schemeResolver struct {
 // registry's own rule and is gated by `bb resources`.
 func (c *Config) Resolver(scheme string, f resources.Resolver) {
 	c.resolvers = append(c.resolvers, schemeResolver{scheme, f})
+}
+
+// FontPack registers an optional font pack: `arabic`, `hebrew`,
+// `devanagari`, `bengali`, `thai`, `cjk-jp`, `cjk-kr`, `cjk-sc` or `cjk-tc`
+// (SPEC 5.3). `font` is the pack's unmodified regular face, checked here
+// against the catalogue's pinned length and CRC-32; a mismatch or an unknown
+// pack name panics. The pack's family joins the `nome-font:` catalogue, so
+// `font-family: "Noto Sans Arabic"` loads it on demand; a config without the
+// call behaves as it always did. The bytes consume resource byte grants and
+// no external-fetch grant.
+func (c *Config) FontPack(pack string, font []byte) *Config {
+	id := bundledfonts.BfPackId([]byte(pack))
+	if id < 0 {
+		panic(fmt.Sprintf("`%s` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.", pack))
+	}
+	if bundledfonts.BfCheck(id, font) != 1 {
+		panic("font-pack-integrity: `" + pack + "` is not the pinned face")
+	}
+	if c.packs == nil {
+		c.packs = map[int32][]byte{}
+		packs := c.packs
+		c.Resolver("nome-font", func(url string) resources.Outcome {
+			if b, ok := packs[bundledfonts.BfId([]byte(url))]; ok {
+				return resources.Outcome{Kind: resources.Found, Bytes: b}
+			}
+			return resources.Outcome{Kind: resources.Absent}
+		})
+	}
+	if _, again := c.packs[id]; !again {
+		cs := port.NewCells()
+		n := bundledfonts.BfPackFill(id, cs)
+		b := make([]byte, n)
+		for i := int32(0); i < n; i++ {
+			b[i] = byte(port.CellsAt(cs, i))
+		}
+		c.Sheet(string(b), 0)
+	}
+	c.packs[id] = append([]byte(nil), font...)
+	return c
 }
 
 type cfgSheet struct {

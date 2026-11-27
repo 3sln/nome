@@ -261,7 +261,7 @@ impl Resources {
             let (url, scheme) = self.resolve(reference)?;
             if scheme != "nome-font" { return None; }
             let id = crate::nome::bundledfonts::bf_id(url.as_bytes());
-            if id < 0 { return None; }
+            if id < 0 || id >= crate::nome::bundledfonts::bf_count() { return None; }
             let b = bundled_font(id);
             let bit = 1u64 << ((id as u32) & 63);
             if self.bundled_charged & bit == 0 {
@@ -323,8 +323,11 @@ impl Resources {
             self.cache.insert(url,out.clone());return out;
         }
         if scheme == "nome-font" && crate::nome::bundledfonts::bf_id(url.as_bytes()) < 0 { return Outcome::Absent; }
+        // An optional pack's face (B9) is the embedder's registered bytes or
+        // nothing: with no `nome-font` resolver the pack was never registered.
+        if scheme == "nome-font" && crate::nome::bundledfonts::bf_id(url.as_bytes()) >= crate::nome::bundledfonts::bf_count() && !self.resolvers.contains_key("nome-font") { return Outcome::Absent; }
         #[cfg(not(target_arch="wasm32"))]
-        if scheme == "nome-font" {
+        if scheme == "nome-font" && crate::nome::bundledfonts::bf_id(url.as_bytes()) < crate::nome::bundledfonts::bf_count() {
             let id = crate::nome::bundledfonts::bf_id(url.as_bytes());
             if id < 0 { return Outcome::Absent; }
             let b = bundled_font(id);
@@ -338,7 +341,9 @@ impl Resources {
                  register one, or correct the URL. A scheme nome does not \
                  know is an error rather than an empty resource.", scheme, url)),
             Some(f) => {
-                self.calls += 1;
+                // Bundled and pack faces are bytes, not external fetches.
+                #[cfg(target_arch="wasm32")] { self.calls += 1; }
+                #[cfg(not(target_arch="wasm32"))] { if scheme != "nome-font" { self.calls += 1; } }
                 f(&url)
             }
         };

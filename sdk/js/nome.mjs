@@ -267,6 +267,7 @@ export class Config {
     this._id = id;
     this._expanders = new Map();
     this._resolvers = new Map();
+    this._fontPacks = new Map();
     this._provider = null;
   }
 
@@ -375,6 +376,29 @@ export class Config {
     return this;
   }
 
+  // An optional font pack (B9; SPEC 5.3): `arabic`, `hebrew`, `devanagari`,
+  // `bengali`, `thai`, `cjk-jp`, `cjk-kr`, `cjk-sc` or `cjk-tc`. Its family joins
+  // the `nome-font:` catalogue now; its bytes are fetched, once per process,
+  // when a document's `font-family` list first reaches it -- from `source`
+  // (a Uint8Array, a URL, or a function answering either, possibly a promise),
+  // or by default from the `@3sln/nome-fonts-<pack>` package. A pack nothing
+  // provides is absent, and text falls back as it does without the call. The
+  // module refuses bytes that are not the pinned face.
+  fontPack(pack, source) {
+    const [p, n] = this._nome._send(pack);
+    let id;
+    try {
+      id = this._x.nome_config_font_pack(this._id, p, n);
+    } finally {
+      this._nome._free(p, n);
+    }
+    if (id < 0) {
+      throw new Error("nome: `" + pack + "` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.");
+    }
+    this._fontPacks.set(id, { pack, source });
+    return this;
+  }
+
   // AND THE ENGINE READS THE CONFIG ONCE: a later `sheet()` on this config does not
   // reach an engine already built.
   build() {
@@ -383,6 +407,7 @@ export class Config {
     const e = new Engine(this._nome, this._x, id);
     for (const [tag, f] of this._expanders) e._expanders.set(tag, f);
     for (const [scheme, f] of this._resolvers) e._resolvers.set(scheme, f);
+    for (const [id, pack] of this._fontPacks) e._fontPacks.set(id, pack);
     e._provider = this._provider;
     return e;
   }
@@ -395,6 +420,7 @@ export class Engine {
     this._id = id;
     this._expanders = new Map();
     this._resolvers = new Map();
+    this._fontPacks = new Map();
     this._provider = null;
     // HANDLE -> THING. The module knows acquisitions by handle and decides the ORDER
     // they are given back in; the values are ours.
@@ -593,6 +619,24 @@ async function bundledFont(url) {
   return readPackedAsset(pack.fontURL(url.slice(10)), "bundled-font-fetch");
 }
 
+// An optional pack's face (B9): the caller's source, or the pack's own package.
+async function packFont(entry) {
+  let source = entry.source;
+  if (typeof source === "function") source = await source();
+  if (source === undefined) {
+    let pack;
+    try {
+      pack = await import("@3sln/nome-fonts-" + entry.pack);
+    } catch (error) {
+      if (error.code !== "ERR_MODULE_NOT_FOUND" && !(error instanceof TypeError)) throw error;
+      return null;
+    }
+    source = pack.fontURL;
+  }
+  if (source instanceof Uint8Array) return source;
+  return readPackedAsset(source instanceof URL ? source : new URL(source), "font-pack-fetch");
+}
+
 async function readPackedAsset(source, diagnostic) {
   if (source.protocol === "file:") {
     const fs = await import("node:fs/promises");
@@ -652,7 +696,14 @@ async function supplyWanted(engine, doc) {
   // is not serialised behind a slow file".
   const got = await Promise.all(urls.map(async (u) => {
     const scheme = u.slice(0, u.indexOf(":"));
-    const f = scheme === "nome-font" ? bundledFont : engine._resolvers.get(scheme);
+    let f = scheme === "nome-font" ? bundledFont : engine._resolvers.get(scheme);
+    if (scheme === "nome-font") {
+      const [fp, fn] = engine._nome._send(u);
+      const face = engine._x.nome_font_id(fp, fn);
+      engine._nome._free(fp, fn);
+      const entry = engine._fontPacks.get(face);
+      if (entry) f = () => packFont(entry);
+    }
     if (!f) return [u, null];
     try {
       return [u, typeof f === "function" ? await f(u) : await stockResolve(engine,f,u)];

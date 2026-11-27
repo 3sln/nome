@@ -327,6 +327,24 @@ func (r *Resources) Get(reference string) Outcome {
 		if id < 0 {
 			return Outcome{Kind: Absent}
 		}
+		if id >= bundledfonts.BfCount() {
+			// An optional pack's face: its bytes exist only where the embedder
+			// registered the pack (`Config.FontPack`), and are the pinned file
+			// or nothing. Charged as bytes, not as an external fetch.
+			f, ok := r.resolvers["nome-font"]
+			if !ok {
+				return Outcome{Kind: Absent}
+			}
+			out := f(u)
+			if out.Kind == Found && bundledfonts.BfCheck(id, out.Bytes) != 1 {
+				panic("bundled-font-integrity")
+			}
+			out = r.charge(out, 0)
+			if resourcepolicy.RrCacheable(int32(out.Kind)) == 1 {
+				r.cache[u] = out
+			}
+			return out
+		}
 		out := r.charge(Outcome{Kind: Found, Bytes: bundledFont(id, u[10:])}, 0)
 		r.cache[u] = out
 		return out
