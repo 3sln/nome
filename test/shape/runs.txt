@@ -1554,3 +1554,266 @@ Arab ur - 06F4 06F7
 Arab sd - 06F4 06F7
 Arab ks - 06F4 06F7
 Arab urd - 06F4
+
+# ---- B9: the other six Indic scripts, Khmer, Myanmar, Thai and Lao ------
+# HarfBuzz's own shapers for them (`hb-ot-shaper-indic`, `-khmer`,
+# `-myanmar`, `-thai`), on subsets of the Noto faces (test/fonts/README.md).
+@font NotoSansGujaratiSubset.ttf
+# Indic Gujarati ka, left matra i, ii
+Gujr dflt - 0A95
+Gujr dflt - 0A95 0ABF
+Gujr dflt - 0A95 0AC0
+# Indic Gujarati below ra and reph
+Gujr dflt - 0A95 0ACD 0AB0
+Gujr dflt - 0AB0 0ACD 0A95
+Gujr dflt - 0AB0 0ACD 0A95 0ABF
+Gujr dflt - 0AB0 0ACD 0A95 0A82
+# Indic Gujarati conjuncts and half forms
+Gujr dflt - 0A95 0ACD 0AA4
+Gujr dflt - 0A95 0ACD 0AB7
+Gujr dflt - 0AB8 0ACD 0AA4 0ACD 0AB0 0AC0
+Gujr dflt - 0AB8 0ACD 0AA4 0ABF
+# Indic Gujarati ZWJ and ZWNJ after the virama
+Gujr dflt - 0A95 0ACD 200D 0AA4
+Gujr dflt - 0A95 0ACD 200C 0AA4
+# Indic Gujarati nukta
+Gujr dflt - 0A9C 0ABC 0ABE
+# Indic Gujarati broken clusters get a dotted circle
+Gujr dflt - 0ABF
+Gujr dflt - 0A95 0ABF 0ABF
+# Indic Gujarati vowel constraints
+Gujr dflt - 0A85 0ABE
+Gujr dflt - 0A85 0AC7
+Gujr dflt - 0A95 0AC5 0ABE
+# Indic Gujarati words
+Gujr dflt - 0A97 0AC1 0A9C 0AB0 0ABE 0AA4 0AC0
+Gujr dflt - 0AAA 0ACD 0AB0 0AC7 0AAE 0020 0AB8 0ACD 0AA4 0ACD 0AB0 0AC0
+# Indic Gujarati old-spec tag, language system of its own
+Gujr gu - 0AB0 0ACD 0A95 0ABF
+@font NotoSansGurmukhiSubset.ttf
+# Indic Gurmukhi left matra, pairin ra, below va and ha
+Guru dflt - 0A15 0A3F
+Guru dflt - 0A15 0A4D 0A30
+Guru dflt - 0A15 0A4D 0A35
+Guru dflt - 0A15 0A4D 0A39
+Guru dflt - 0A2A 0A4D 0A30 0A40
+# Indic Gurmukhi bindi before ii, tippi, addak, yakash
+Guru dflt - 0A15 0A02 0A40
+Guru dflt - 0A15 0A70
+Guru dflt - 0A15 0A71 0A15
+Guru dflt - 0A15 0A75
+# Indic Gurmukhi vowel constraints
+Guru dflt - 0A72 0A3F
+Guru dflt - 0A73 0A41
+Guru dflt - 0A05 0A3E
+# Indic Gurmukhi broken cluster
+Guru dflt - 0A3F
+# Indic Gurmukhi words
+Guru dflt - 0A2A 0A70 0A1C 0A3E 0A2C 0A40
+Guru dflt - 0A38 0A4D 0A35 0A3E 0A17 0A24
+@font NotoSansKannadaSubset.ttf
+# Indic Kannada left matra, split vowels
+Knda dflt - 0C95 0CBF
+Knda dflt - 0C95 0CC0
+Knda dflt - 0C95 0CC7
+Knda dflt - 0C95 0CC8
+Knda dflt - 0C95 0CCA
+Knda dflt - 0C95 0CCB
+# Indic Kannada reph after the post-base forms
+Knda dflt - 0CB0 0CCD 0C95
+Knda dflt - 0CB0 0CCD 0C95 0CBF
+Knda dflt - 0CB0 0CCD 0C95 0C82
+Knda dflt - 0CB0 0CCD 0C95 0CCD 0CB7 0CBE
+# Indic Kannada legacy Ra, H, ZWJ
+Knda dflt - 0CB0 0CCD 200D 0C95
+# Indic Kannada conjuncts
+Knda dflt - 0C95 0CCD 0C95
+Knda dflt - 0C95 0CCD 0CB7
+Knda dflt - 0CB8 0CCD 0CA4 0CCD 0CB0 0CC0
+Knda dflt - 0C95 0CCD 0CB0 0CC6
+Knda dflt - 0C95 0CCD 0C95 0CCD
+# Indic Kannada vowel constraints and a broken cluster
+Knda dflt - 0C89 0CBE
+Knda dflt - 0CBF
+# Indic Kannada words
+Knda dflt - 0C95 0CA8 0CCD 0CA8 0CA4
+Knda dflt - 0CAC 0CC6 0C82 0C97 0CB3 0CC2 0CB0 0CC1
+@font NotoSansMalayalamSubset.ttf
+# Indic Malayalam left matras and split vowels
+Mlym dflt - 0D15 0D46
+Mlym dflt - 0D15 0D47
+Mlym dflt - 0D15 0D4A
+Mlym dflt - 0D15 0D4B
+Mlym dflt - 0D15 0D4C
+# Indic Malayalam pre-base ra
+Mlym dflt - 0D15 0D4D 0D30
+Mlym dflt - 0D15 0D4D 0D30 0D46
+Mlym dflt - 0D15 0D4D 0D30 0D3E
+# Indic Malayalam conjuncts and below forms
+Mlym dflt - 0D15 0D4D 0D15
+Mlym dflt - 0D28 0D4D 0D24
+Mlym dflt - 0D38 0D4D 0D24 0D4D 0D30 0D40
+Mlym dflt - 0D15 0D4D 0D32
+Mlym dflt - 0D15 0D4D 0D35
+Mlym dflt - 0D15 0D4D 0D2F
+# Indic Malayalam dot reph
+Mlym dflt - 0D4E 0D15
+Mlym dflt - 0D4E 0D15 0D3E
+# Indic Malayalam chillus, atomic and by ZWJ
+Mlym dflt - 0D7B
+Mlym dflt - 0D28 0D4D 200D
+Mlym dflt - 0D15 0D4D 200C 0D15
+# Indic Malayalam vowel constraint and broken cluster
+Mlym dflt - 0D0E 0D46
+Mlym dflt - 0D46
+# Indic Malayalam words
+Mlym dflt - 0D2E 0D32 0D2F 0D3E 0D33 0D02
+Mlym dflt - 0D15 0D47 0D30  0D33 0D02
+Mlym ml - 0D2E 0D32 0D2F 0D3E 0D33 0D02
+@font NotoSansOriyaSubset.ttf
+# Indic Oriya left matra and split vowels
+Orya dflt - 0B15 0B47
+Orya dflt - 0B15 0B48
+Orya dflt - 0B15 0B4B
+Orya dflt - 0B15 0B4C
+# Indic Oriya reph after the main consonant
+Orya dflt - 0B30 0B4D 0B15
+Orya dflt - 0B30 0B4D 0B15 0B3F
+Orya dflt - 0B30 0B4D 0B15 0B41
+# Indic Oriya candrabindu before the subjoined forms
+Orya dflt - 0B15 0B01
+Orya dflt - 0B15 0B41 0B01
+# Indic Oriya conjuncts
+Orya dflt - 0B15 0B4D 0B37
+Orya dflt - 0B38 0B4D 0B24 0B4D 0B30 0B40
+Orya dflt - 0B15 0B4D 0B2F
+# Indic Oriya vowel constraint and broken cluster
+Orya dflt - 0B05 0B3E
+Orya dflt - 0B47
+# Indic Oriya word
+Orya dflt - 0B2E 0B28 0B4D 0B26 0B3F 0B30
+@font NotoSansTeluguSubset.ttf
+# Indic Telugu matras and the split ai
+Telu dflt - 0C15 0C3F
+Telu dflt - 0C15 0C41
+Telu dflt - 0C15 0C48
+Telu dflt - 0C15 0C4A
+# Indic Telugu conjuncts and below ra
+Telu dflt - 0C15 0C4D 0C15
+Telu dflt - 0C15 0C4D 0C37
+Telu dflt - 0C38 0C4D 0C24 0C4D 0C30 0C40
+Telu dflt - 0C15 0C4D 0C30
+# Indic Telugu reph only with ZWJ
+Telu dflt - 0C30 0C4D 0C15
+Telu dflt - 0C30 0C4D 200D 0C15
+Telu dflt - 0C30 0C4D 200D 0C15 0C3F
+# Indic Telugu vowel constraints and a broken cluster
+Telu dflt - 0C15 0C3F 0C55
+Telu dflt - 0C15 0C46 0C55
+Telu dflt - 0C3F
+# Indic Telugu word
+Telu dflt - 0C24 0C46 0C32 0C41 0C17 0C41
+# Indic Telugu forced rtl
+Telu:rtl dflt - 0C15 0C3F 0C15 0C4D 0C37
+@font NotoSansKhmerSubset.ttf
+# Khmer vowels: after, before, and split ones
+Khmr dflt - 1780 17B6
+Khmr dflt - 1780 17C1
+Khmr dflt - 1780 17BE
+Khmr dflt - 1780 17BF
+Khmr dflt - 1780 17C0
+Khmr dflt - 1780 17C4
+Khmr dflt - 1780 17C5
+# Khmer coeng consonants
+Khmr dflt - 1780 17D2 1780
+Khmr dflt - 1780 17D2 1780 17B6
+# Khmer coeng ro moves before the base as pref
+Khmr dflt - 1780 17D2 179A
+Khmr dflt - 1780 17D2 179A 17C1
+Khmr dflt - 1784 17D2 179A 17D2 1782
+Khmr dflt - 1784 17D2 1782 17D2 179A
+Khmr dflt - 179F 17D2 178F 17D2 179A 17B8
+# Khmer robat and the signs
+Khmr dflt - 1780 17CC
+Khmr dflt - 179A 17CC
+Khmr dflt - 1780 17C7
+Khmr dflt - 1780 17B6 17C6
+Khmr dflt - 1794 17C9 17B6
+# Khmer broken clusters
+Khmr dflt - 17C1
+Khmr dflt - 17D2 1780
+# Khmer words
+Khmr dflt - 1781 17D2 1798 17C2 179A
+Khmr dflt - 1780 1798 17D2 1796 17BB 1787 17B6
+Khmr dflt - 1797 17B6 179F 17B6 0020 1781 17D2 1798 17C2 179A
+# Khmer forced rtl
+Khmr:rtl dflt - 1780 17C1 1780
+@font NotoSansMyanmarSubset.ttf
+# Myanmar pre-base vowel and medial ra
+Mymr dflt - 1000 1031
+Mymr dflt - 1000 103C
+Mymr dflt - 1000 103C 1031
+Mymr dflt - 1000 103B 1031 102C
+# Myanmar kinzi
+Mymr dflt - 1004 103A 1039 1000
+Mymr dflt - 1004 103A 1039 1000 102D
+# Myanmar stacked consonants
+Mymr dflt - 1000 1039 1000
+Mymr dflt - 1019 1039 1018
+# Myanmar vowels, tones and asat
+Mymr dflt - 1000 102F 1036 1037
+Mymr dflt - 1000 102D 102F
+Mymr dflt - 1000 103A
+Mymr dflt - 1014 103A 1038
+Mymr dflt - 1025 102E
+# Myanmar broken clusters
+Mymr dflt - 1031
+Mymr dflt - 103C 102C
+# Myanmar words
+Mymr dflt - 1019 103C 1014 103A 1019 102C
+Mymr dflt - 1000 103C 1031 102C 1004 103A 1038
+Mymr dflt - 101E 1030 0020 1019 103B 102C 1038
+@font NotoSansThaiSubset.ttf
+# Thai sara am decomposes
+Thai dflt - 0E01 0E33
+Thai dflt - 0E33
+Thai dflt - 0E17 0E33
+# Thai sara am's nikhahit moves back over the tone mark
+Thai dflt - 0E14 0E4B 0E33
+Thai dflt - 0E19 0E49 0E33
+Thai dflt - 0E01 0E34 0E48 0E33
+# Thai a mark after sara am joins its cluster
+Thai dflt - 0E01 0E33 0E48
+# Thai words
+Thai dflt - 0E19 0E49 0E33 0E15 0E32 0E25
+Thai dflt - 0E01 0E33 0E25 0E31 0E07
+@font NotoSansLaoSubset.ttf
+# Lao sara am decomposes and its nikhahit moves back
+Laoo dflt - 0E81 0EB3
+Laoo dflt - 0E94 0ECB 0EB3
+Laoo dflt - 0E99 0EC9 0EB3
+Laoo dflt - 0EB3
+@font NotoSansSinhalaSubset.ttf
+# USE Sinhala vowel constraints
+Sinh dflt - 0D85 0DCF
+Sinh dflt - 0D91 0DCA
+Sinh dflt - 0D85 0DD0 0D9A
+@font NotoSansDevanagari-Regular.ttf
+# Indic Devanagari vowel constraints
+Deva dflt - 0905 093E
+Deva dflt - 0905 093E 0915
+Deva dflt - 0930 094D 0907
+Deva dflt - 0930 094D 0907 0915
+Deva dflt - 090F 0947
+Deva:rtl dflt - 0905 093E
+Deva:rtl dflt - 0930 094D 0907
+@font NotoSansBengali-Regular.ttf
+# Indic Bengali vowel constraint
+Beng dflt - 0985 09BE
+@font NotoSansMongolianSubset.ttf
+# USE Mongolian free variation selectors keep their base's joining
+Mong dflt - 1820 180B 1821
+Mong dflt - 1820 1821 180B 1822
+Mong dflt - 182D 180C 1820 1828
+Mong dflt - 1828 180B
+Mong dflt - 1830 180B 1820 180D

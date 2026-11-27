@@ -1,0 +1,46 @@
+D1358 mutants: one edit each to the committed kin/shape.kin (under
+.mutation-lock), `bb shape` run on it, the file restored byte-exactly after
+each and re-emitted at the end. RED = the gate failed.
+
+I1 Oriya reph after the main consonant -> before post      RED      1140459 of 1140460
+I2 Telugu reph by ZWJ only -> implicit                     RED      1140458 of 1140460
+I3 Kannada blwf after the base only -> both sides          SURVIVED 1140460 of 1140460
+I4 pref not asked of the face                              RED      1140456 of 1140460
+I5 a left matra at a word start gets no init               RED      1140452 of 1140457
+I6 Malayalam unformed below forms not skipped              SURVIVED 1140460 of 1140460
+I7 reph never moves                                        RED      1140406 of 1140438
+I8 post-base consonants do not own what precedes them      RED      1140448 of 1140453
+K1 Khmer coeng ro stays after the base                     RED      1140455 of 1140460
+K2 Khmer cfar never set                                    SURVIVED 1140460 of 1140460
+K3 Khmer split vowels not split                            RED      1140455 of 1140460
+Y1 Myanmar medial ra not pre-base                          RED      1140453 of 1140458
+Y2 Myanmar kinzi not recognised                            RED      1140458 of 1140460
+T1 nikhahit not moved back                                 RED      1140448 of 1140454
+T2 sara am not decomposed                                  RED      1140439 of 1140450
+V1 no vowel constraints                                    RED      1140432 of 1140453
+F1 format 3 input matches through no flags                 SURVIVED 1140460 of 1140460
+F1b format 3 lookahead matches through no flags            RED      1140455 of 1140456
+F2 mark filtering sets ignored                             RED      1140459 of 1140460
+F3 positioning stops at a default ignorable                RED      1140459 of 1140460
+S1 a merge keeps a changed glyph's flag                    RED      1140392 of 1140411
+S2 no cluster-level flag propagation                       RED      1140457 of 1140459
+S3 per-syllable lookups see no backtrack                   SURVIVED 1140460 of 1140460
+M1 MultipleSubst numbers no components                     SURVIVED 1140460 of 1140460
+
+18 of 24 RED. (I5 and S3 were first written so they did not run -- a zero
+mask bit divided by zero, an unused binding failed the Go build -- and were
+rewritten and run again.) The six survivors are not reached by any face
+here, and are kept as HarfBuzz states them:
+
+  I3  Kannada's post-only `blwf` only matters for a pre-base consonant the
+      face would subjoin, and every Kannada consonant here is below-base, so
+      the base is always the first.
+  I6  Malayalam's step over an unformed below form needs a consonant the
+      face gives no `blwf` form; Noto Sans Malayalam forms them all.
+  K2  `cfar`: Noto Sans Khmer has no `cfar` feature.
+  F1  a coverage-format chain whose INPUT crosses an ignored glyph (the
+      Oriya `pres` crosses one in its lookahead, F1b).
+  S3  a per-syllable lookup whose backtrack reaches the syllable before.
+  M1  a pre-base vowel `ccmp` splits with MultipleSubst (USE moves only the
+      first piece): no Javanese, Balinese, Cham or Sinhala face here splits
+      one.

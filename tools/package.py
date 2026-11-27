@@ -50,7 +50,8 @@ def common(stage, include_hyphenation=True):
         for notice_path in sorted((ROOT/'release/hyphenation').glob('*.txt')):
             notices+='\n```text\n'+notice_path.read_text().rstrip()+'\n```\n'
         # Compiled shaping tables: Microsoft's USE category overrides and
-        # HarfBuzz's OpenType language-tag table (kin/ustable, kin/lttable).
+        # invalid-cluster list, and HarfBuzz's OpenType language-tag table
+        # (kin/ustable, kin/intable, kin/lttable).
         notices+='\n## Shaping data\n'
         for notice_path in sorted((ROOT/'release/shaping').glob('*.txt')):
             notices+='\n```text\n'+notice_path.read_text().rstrip()+'\n```\n'

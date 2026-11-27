@@ -394,6 +394,52 @@ cover pre-base and split vowel signs, half forms, conjuncts, reph, joiners,
 detached marks and word boundaries. The same comparison runs with the
 GPOS lookup digests enabled.
 
+Since D1358 the shaper is HarfBuzz's `hb-ot-shaper-indic.cc` ported
+decision for decision, for all nine scripts, and the Gujarati, Gurmukhi,
+Kannada, Malayalam, Oriya and Telugu rows (Noto subsets, `*2` tags) join
+them. The categories and positions come from the same Unicode files plus
+`Blocks.txt` (18.0.0) through `kin/scripts/indictable.py` -- HarfBuzz's
+`gen-indic-table.py` rule for rule; run once against HarfBuzz's own
+generator on the same files, the two agree on all 1,251 code points
+either names (docs/research/data/d1358/). The three grammars (Indic, Khmer,
+Myanmar) are compiled by `kin/scripts/machine.py`, which `usetable.py`
+shares, and each is checked against its rules read directly. The rows
+cover each script's reph (implicit, ZWJ-only in Telugu, the encoded dot
+reph in Malayalam, Kannada's legacy Ra+H+ZWJ), its pre-base forms
+(Malayalam Ra), split vowels, below and post-base forms, chillus, the
+Oriya candrabindu, broken clusters and the vowel constraints.
+
+## Khmer, Myanmar, Thai and Lao (D1358)
+
+`hb-ot-shaper-khmer.cc`, `-myanmar.cc` and `-thai.cc` on the Noto subsets:
+Khmer's Coeng+Ro `pref` and `cfar`, its pre-base and split vowels and
+robat; Myanmar's kinzi, medial Ra, pre-base vowel, stacks and asat; Thai's
+and Lao's SARA AM, decomposed and its NIKHAHIT moved back over a tone
+mark. Thai's PUA fallback for a face with no Thai GSUB is not done.
+
+## Vowel constraints and Mongolian (D1358)
+
+`ms-use/IndicShapingInvalidCluster.txt` (vendored from HarfBuzz 14.3.1) is
+the list of an independent vowel and a sign that spell another vowel;
+`indictable.py` merges it as `gen-vowel-constraints.py` does and checks
+the 100 sequences against that generator's own reading. The Devanagari,
+Bengali, Gujarati, Gurmukhi, Kannada, Malayalam, Oriya, Telugu and Sinhala
+rows get the dotted circle before the sign. The Mongolian rows put free
+variation selectors after letters: a selector reads its base's joining
+action through the cluster they share, which is HarfBuzz's
+`mongolian_variation_selectors`, so those rows held before D1358 too.
+
+## Lookups match through their flags (D1358)
+
+A contextual rule in coverage format (GSUB 5.3, 6.3, GPOS 7.3, 8.3) or
+glyph format (6.1, 8.1) matched consecutive glyphs before D1358; it now
+walks past what the lookup's flags ignore, as the class format did. Mark
+filtering sets (flag 0x10, GDEF 1.2) are read, and positioning walks past
+default-ignorable characters. Each of the three was found by a row above:
+Oriya's `pres` (a chain over a vowel sign of another attachment class),
+Kannada's `akhn` (a ligature over a sign outside its filtering set) and
+Gujarati's kern across a ZWJ.
+
 ## The Universal Shaping Engine (B9)
 
 The Javanese, Balinese, Sinhala, Tibetan and Cham rows use the Noto subsets

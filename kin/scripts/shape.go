@@ -53,8 +53,12 @@ func tag(s string) int32 {
 }
 
 // otScript is the OpenType tag for an ISO 15924 script code, which for every
-// script this font has is the same four letters in lower case.
+// script this corpus has is the same four letters in lower case -- but Lao,
+// whose tag is `lao ` (`sc-ot-tag` in kin/script.kin says the same).
 func otScript(iso string) int32 {
+	if iso == "Laoo" {
+		return tag("lao ")
+	}
 	return tag(strings.ToLower(iso))
 }
 

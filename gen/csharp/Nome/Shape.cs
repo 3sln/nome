@@ -826,6 +826,8 @@ public static class Shape {
         return 1952542060;
     }
     public static int ShIndicModernTag(int script) {
+        // The tag HarfBuzz tries before a script's own: the nine Indic
+        // scripts' `*2` tags and Myanmar's `mym2`, or -1.
         if (script == ShTagDeva()) {
             return 1684370994;
         }
@@ -834,6 +836,27 @@ public static class Shape {
         }
         if (script == ShTagTaml()) {
             return 1953328178;
+        }
+        if (script == 1735750261) {
+            return 1735750194;
+        }
+        if (script == 1735748210) {
+            return 1735029298;
+        }
+        if (script == 1869773153) {
+            return 1869773106;
+        }
+        if (script == 1952803957) {
+            return 1952803890;
+        }
+        if (script == 1802396769) {
+            return 1802396722;
+        }
+        if (script == 1835825517) {
+            return 1835822386;
+        }
+        if (script == 1836674418) {
+            return 1836674354;
         }
         return -1;
     }
@@ -1866,6 +1889,22 @@ public static class Shape {
         }
         return 0;
     }
+    internal static int ShNormalizeC(byte[] b, nome.Port.Cells cps, nome.Port.Cells cls, nome.Port.Cells @out, nome.Port.Cells work) {
+        // `sh-normalize` with each character's cluster from `cls`.
+        nome.Port.CellsDrop(@out, 0);
+        int n = nome.Port.CellsLen(cps);
+        int i = 0;
+        while (i < n) {
+            int cp = nome.Port.CellsAt(cps, i);
+            int cl = nome.Port.CellsAt(cls, i);
+            ShDecomposeInto(b, cp, cl, @out, work);
+            i += 1;
+        }
+        ShOrder(@out);
+        ShFormClusters(@out);
+        ShRecompose(b, @out);
+        return 0;
+    }
     public static int ShNormalize(byte[] b, nome.Port.Cells cps, nome.Port.Cells @out, nome.Port.Cells work) {
         // The text, font-aware normalized, as (code point, cluster) pairs.
         nome.Port.CellsDrop(@out, 0);
@@ -1948,6 +1987,30 @@ public static class Shape {
         }
         return ShClassOf(b, gdef + off, g);
     }
+    internal static int ShMarkSetCovers(byte[] b, int fset, int g) {
+        // 1 when GDEF's mark glyph set `set` (GDEF 1.2) names `g`. A font
+        // with no such set covers nothing, as HarfBuzz's Null set does.
+        int gdef = ShTable(b, ShTagGdef());
+        if (gdef < 0) {
+            return 0;
+        }
+        if (Fontbytes.FbU16(b, gdef + 2) < 2) {
+            return 0;
+        }
+        int off = Fontbytes.FbU16(b, gdef + 12);
+        if (off == 0) {
+            return 0;
+        }
+        int sets = gdef + off;
+        if (fset >= Fontbytes.FbU16(b, sets + 2)) {
+            return 0;
+        }
+        int cov = sets + ShU32(b, (sets + 4) + (fset * 4));
+        if (ShCoverage(b, cov, g) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
     public static int ShSkipped(byte[] b, int flags, int g) {
         // Does a lookup with these flags walk past this glyph?
         // 
@@ -1955,6 +2018,10 @@ public static class Shape {
         // that names class 2 skips every mark that is NOT class 2, which is
         // how a font positions one row of marks without the other row
         // getting in the way.
+        // FLAGS THAT IGNORE NOTHING ASK GDEF NOTHING: most lookups.
+        if ((((flags % 32) - (flags % 2)) == 0) && (((flags / 256) % 256) == 0)) {
+            return 0;
+        }
         int cls = ShGlyphClass(b, g);
         if (cls == 1) {
             if (((flags / 2) - (2 * (flags / 4))) >= 1) {
@@ -1970,12 +2037,48 @@ public static class Shape {
             if (((flags / 8) - (2 * (flags / 16))) >= 1) {
                 return 1;
             }
-            int want = flags / 256;
+            int fset = (flags / 65536) - 1;
+            if ((ShBit(flags, 16) == 1) && (fset >= 0)) {
+                if (ShMarkSetCovers(b, fset, g) == 1) {
+                    return 0;
+                }
+                return 1;
+            }
+            int want = (flags / 256) % 256;
             if (want > 0) {
                 if (ShMarkAttachClass(b, g) != want) {
                     return 1;
                 }
             }
+        }
+        return 0;
+    }
+    internal static int ShMatchFlags(byte[] b, int lk) {
+        // A lookup's flags with its mark filtering set, when it names one,
+        // packed above them as one more than the set's index -- what
+        // HarfBuzz's `lookup_props` carries in its high half.
+        int flags = Fontbytes.FbU16(b, lk + 2);
+        int subs = Fontbytes.FbU16(b, lk + 4);
+        if (ShBit(flags, 16) == 0) {
+            return flags;
+        }
+        int fset = Fontbytes.FbU16(b, (lk + 6) + (subs * 2));
+        if (fset >= 32766) {
+            return flags;
+        }
+        return flags + (65536 * (fset + 1));
+    }
+    internal static int ShIgnored(byte[] b, nome.Port.Cells buf, int flags, int j) {
+        // Does a lookup walk past row `j`? Its flags say for the glyph; and
+        // positioning (flag 64, which no font sets: the bit is reserved)
+        // walks past a default-ignorable character too, as HarfBuzz's GPOS
+        // matcher does -- a ZWJ between a half form and its consonant does
+        // not stop the pair's kern.
+        if (ShSkipped(b, flags, ShGlyphAt(buf, j)) == 1) {
+            return 1;
+        }
+        if ((ShBit(flags, 64) == 1) && (ShHiddenAt(buf, j) == 1)) {
+            return 1;
         }
         return 0;
     }
@@ -1988,7 +2091,7 @@ public static class Shape {
         while (going == 1) {
             if (j < 0) {
                 going = 0;
-            } else if (ShSkipped(b, flags, ShGlyphAt(buf, j)) == 1) {
+            } else if (ShIgnored(b, buf, flags, j) == 1) {
                 j -= 1;
             } else {
                 answer = j;
@@ -2005,7 +2108,7 @@ public static class Shape {
         while (going == 1) {
             if (j >= n) {
                 going = 0;
-            } else if (ShSkipped(b, flags, ShGlyphAt(buf, j)) == 1) {
+            } else if (ShIgnored(b, buf, flags, j) == 1) {
                 j += 1;
             } else {
                 answer = j;
@@ -2214,7 +2317,10 @@ public static class Shape {
         }
         i = start;
         while (i < end) {
-            nome.Port.CellsSet(buf, (i * 12) + 1, low);
+            if (ShClusterAt(buf, i) != low) {
+                nome.Port.CellsSet(buf, (i * 12) + 1, low);
+                ShSetUnsafe(buf, i, 0);
+            }
             i += 1;
         }
         return 0;
@@ -2364,6 +2470,8 @@ public static class Shape {
         int h = ShHiddenAt(buf, at);
         int msk = ShMaskAt(buf, at);
         int uns = ShUnsafeAt(buf, at);
+        int lid = ShLigId(buf, at);
+        int lcomp = ShLigComp(buf, at);
         if (count == 0) {
             int gone = at + 1;
             while (gone < n) {
@@ -2372,6 +2480,10 @@ public static class Shape {
             }
             nome.Port.CellsDrop(buf, (n - 1) * 12);
             return 0;
+        }
+        if (count == 1) {
+            nome.Port.CellsSet(buf, at * 12, Fontbytes.FbU16(b, seqOff + 2));
+            return 1;
         }
         int grow = 0;
         while (grow < (count - 1)) {
@@ -2392,190 +2504,16 @@ public static class Shape {
             int g = Fontbytes.FbU16(b, (seqOff + 2) + (fill * 2));
             ShSetRow(buf, at + fill, g, cl, h, 0, 0, 0);
             ShSetAttach(buf, at + fill, -1, 0);
-            ShSetLig(buf, at + fill, 0, 0);
+            if (lid == 0) {
+                ShSetLig(buf, at + fill, 0, fill);
+            } else {
+                ShSetLig(buf, at + fill, lid, lcomp);
+            }
             ShSetMask(buf, at + fill, msk);
             ShSetUnsafe(buf, at + fill, uns);
             fill += 1;
         }
         return count;
-    }
-    internal static int ShChain1(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection, nome.Port.Cells ops) {
-        // ChainContext format 1: the rules are lists of GLYPHS rather than
-        // coverage tables, grouped by the glyph they start at. Verbose, and
-        // what a compiler emits when the rule mentions a handful of glyphs
-        // rather than a class of them.
-        int n = ShBufferLen(buf);
-        int cov = st + Fontbytes.FbU16(b, st + 2);
-        int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
-        if (ci < 0) {
-            return 0;
-        }
-        int setOff = st + Fontbytes.FbU16(b, (st + 6) + (ci * 2));
-        int rules = Fontbytes.FbU16(b, setOff);
-        int r = 0;
-        int took = 0;
-        while (r < rules) {
-            if (took == 0) {
-                int rule = setOff + Fontbytes.FbU16(b, (setOff + 2) + (r * 2));
-                int back = Fontbytes.FbU16(b, rule);
-                int inOff = (rule + 2) + (back * 2);
-                int input = Fontbytes.FbU16(b, inOff);
-                int aheadOff = (inOff + 2) + ((input - 1) * 2);
-                int ahead = Fontbytes.FbU16(b, aheadOff);
-                int recOff = (aheadOff + 2) + (ahead * 2);
-                int ok = 1;
-                int i = 0;
-                if ((at - back) < 0) {
-                    ok = 0;
-                }
-                if (((at + input) + ahead) > n) {
-                    ok = 0;
-                }
-                if (ok == 1) {
-                    while (i < back) {
-                        if (Fontbytes.FbU16(b, (rule + 2) + (i * 2)) != ShGlyphAt(buf, (at - 1) - i)) {
-                            ok = 0;
-                        }
-                        i += 1;
-                    }
-                    i = 1;
-                    while (i < input) {
-                        if (Fontbytes.FbU16(b, (inOff + 2) + ((i - 1) * 2)) != ShGlyphAt(buf, at + i)) {
-                            ok = 0;
-                        }
-                        i += 1;
-                    }
-                    i = 0;
-                    while (i < ahead) {
-                        if (Fontbytes.FbU16(b, (aheadOff + 2) + (i * 2)) != ShGlyphAt(buf, (at + input) + i)) {
-                            ok = 0;
-                        }
-                        i += 1;
-                    }
-                }
-                if (ok == 1) {
-                    ShMarkUnsafe(buf, at - back, (at + input) + ahead);
-                    int before = ShBufferLen(buf);
-                    int recs = Fontbytes.FbU16(b, recOff);
-                    int q = 0;
-                    while (q < recs) {
-                        int rec = (recOff + 2) + (q * 4);
-                        int seq = Fontbytes.FbU16(b, rec);
-                        int which = Fontbytes.FbU16(b, rec + 2);
-                        if (ShNestEnter(ops) == 1) {
-                            ShApplyAt(b, tbl, which, buf, at + seq, selection, ops);
-                            ShNestLeave(ops);
-                        }
-                        q += 1;
-                    }
-                    took = input + (ShBufferLen(buf) - before);
-                }
-            }
-            r += 1;
-        }
-        return took;
-    }
-    internal static int ShContext3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection, nome.Port.Cells ops) {
-        // PLAIN context, format 3 -- chaining without the backtrack and the
-        // lookahead. It is what chaining replaced, no compiler emits it any
-        // more, and a reader that handles only the chaining kind works
-        // until it meets a font from before 1998.
-        int n = ShBufferLen(buf);
-        int input = Fontbytes.FbU16(b, st + 2);
-        int recs = Fontbytes.FbU16(b, st + 4);
-        if ((at + input) > n) {
-            return 0;
-        }
-        int i = 0;
-        int ok = 1;
-        while (i < input) {
-            int cov = st + Fontbytes.FbU16(b, (st + 6) + (i * 2));
-            if (ShCoverage(b, cov, ShGlyphAt(buf, at + i)) < 0) {
-                ok = 0;
-            }
-            i += 1;
-        }
-        if (ok == 0) {
-            return 0;
-        }
-        ShMarkUnsafe(buf, at, at + input);
-        int before = ShBufferLen(buf);
-        int recOff = (st + 6) + (input * 2);
-        int r = 0;
-        while (r < recs) {
-            int rec = recOff + (r * 4);
-            int seq = Fontbytes.FbU16(b, rec);
-            int which = Fontbytes.FbU16(b, rec + 2);
-            if (ShNestEnter(ops) == 1) {
-                ShApplyAt(b, tbl, which, buf, at + seq, selection, ops);
-                ShNestLeave(ops);
-            }
-            r += 1;
-        }
-        return input + (ShBufferLen(buf) - before);
-    }
-    internal static int ShChain3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection, nome.Port.Cells ops) {
-        // ChainContextSubst, type 6 format 3: three lists of coverage
-        // tables -- what must precede, what is matched, what must follow --
-        // and then a list of OTHER LOOKUPS to run at named positions inside
-        // the match. The nesting is why this file declares a function
-        // before defining it.
-        int n = ShBufferLen(buf);
-        int back = Fontbytes.FbU16(b, st + 2);
-        int inOff = (st + 4) + (back * 2);
-        int input = Fontbytes.FbU16(b, inOff);
-        int aheadOff = (inOff + 2) + (Fontbytes.FbU16(b, inOff) * 2);
-        int ahead = Fontbytes.FbU16(b, aheadOff);
-        int recOff = (aheadOff + 2) + (Fontbytes.FbU16(b, aheadOff) * 2);
-        if ((at - back) < 0) {
-            return 0;
-        }
-        if (((at + input) + ahead) > n) {
-            return 0;
-        }
-        int i = 0;
-        int ok = 1;
-        while (i < back) {
-            int cov = st + Fontbytes.FbU16(b, (st + 4) + (i * 2));
-            if (ShCoverage(b, cov, ShGlyphAt(buf, (at - 1) - i)) < 0) {
-                ok = 0;
-            }
-            i += 1;
-        }
-        i = 0;
-        while (i < input) {
-            int cov = st + Fontbytes.FbU16(b, (inOff + 2) + (i * 2));
-            if (ShCoverage(b, cov, ShGlyphAt(buf, at + i)) < 0) {
-                ok = 0;
-            }
-            i += 1;
-        }
-        i = 0;
-        while (i < ahead) {
-            int cov = st + Fontbytes.FbU16(b, (aheadOff + 2) + (i * 2));
-            if (ShCoverage(b, cov, ShGlyphAt(buf, (at + input) + i)) < 0) {
-                ok = 0;
-            }
-            i += 1;
-        }
-        if (ok == 0) {
-            return 0;
-        }
-        ShMarkUnsafe(buf, at - back, (at + input) + ahead);
-        int before = ShBufferLen(buf);
-        int recs = Fontbytes.FbU16(b, recOff);
-        int r = 0;
-        while (r < recs) {
-            int rec = (recOff + 2) + (r * 4);
-            int seq = Fontbytes.FbU16(b, rec);
-            int which = Fontbytes.FbU16(b, rec + 2);
-            if (ShNestEnter(ops) == 1) {
-                ShApplyAt(b, tbl, which, buf, at + seq, selection, ops);
-                ShNestLeave(ops);
-            }
-            r += 1;
-        }
-        return input + (ShBufferLen(buf) - before);
     }
     internal static int ShContextValue(byte[] b, int classes, int glyph) {
         if (classes == -1) {
@@ -2616,8 +2554,11 @@ public static class Shape {
         int start = at;
         if (chain == 1) {
             int back = Fontbytes.FbU16(b, rule);
-            int backClasses = ShContextClasses(b, st, 4);
+            int backClasses = -1;
             int i = 0;
+            if (classes != -1) {
+                backClasses = ShContextClasses(b, st, 4);
+            }
             while (i < back) {
                 if (ShVisit(ops) == 0) {
                     return -1;
@@ -2650,8 +2591,11 @@ public static class Shape {
         if (chain == 1) {
             int aheadOff = codes + ((input - 1) * 2);
             int ahead = Fontbytes.FbU16(b, aheadOff);
-            int aheadClasses = ShContextClasses(b, st, 8);
+            int aheadClasses = -1;
             int j = 0;
+            if (classes != -1) {
+                aheadClasses = ShContextClasses(b, st, 8);
+            }
             while (j < ahead) {
                 if (ShVisit(ops) == 0) {
                     return -1;
@@ -2719,9 +2663,112 @@ public static class Shape {
         }
         return -1;
     }
+    internal static int ShContextCov(byte[] b, int flags, int st, nome.Port.Cells buf, int at, int chain, nome.Port.Cells slots, nome.Port.Cells ops) {
+        // (Chain)Context format 3: a coverage table a glyph, walked THROUGH
+        // the lookup's flags like the other formats -- a mark the flags skip
+        // is not part of the match (Oriya's `pres` reads a below-base form
+        // past the vowel sign above it). Fills `slots` and answers the
+        // records as `sh-context-rule` does, or -1.
+        int back = 0;
+        int covs = st + 6;
+        int start = at;
+        int input = Fontbytes.FbU16(b, st + 2);
+        if (chain == 1) {
+            back = Fontbytes.FbU16(b, st + 2);
+            input = Fontbytes.FbU16(b, (st + 4) + (back * 2));
+            covs = ((st + 4) + (back * 2)) + 2;
+        }
+        if (input <= 0) {
+            return -1;
+        }
+        if (ShCoverage(b, st + Fontbytes.FbU16(b, covs), ShGlyphAt(buf, at)) < 0) {
+            return -1;
+        }
+        if (ShSkipped(b, flags, ShGlyphAt(buf, at)) == 1) {
+            return -1;
+        }
+        int i = 0;
+        while (i < back) {
+            if (ShVisit(ops) == 0) {
+                return -1;
+            }
+            start = ShPrevUnskipped(b, buf, flags, start);
+            if (start < 0) {
+                return -1;
+            }
+            if (ShCoverage(b, st + Fontbytes.FbU16(b, (st + 4) + (i * 2)), ShGlyphAt(buf, start)) < 0) {
+                return -1;
+            }
+            i += 1;
+        }
+        nome.Port.CellsDrop(slots, 0);
+        nome.Port.CellsPush(slots, at);
+        int row = at;
+        int k = 1;
+        int count = Fontbytes.FbU16(b, st + 4);
+        int records = covs + (input * 2);
+        while (k < input) {
+            if (ShVisit(ops) == 0) {
+                return -1;
+            }
+            row = ShNextUnskipped(b, buf, flags, row);
+            if (row < 0) {
+                return -1;
+            }
+            if (ShCoverage(b, st + Fontbytes.FbU16(b, covs + (k * 2)), ShGlyphAt(buf, row)) < 0) {
+                return -1;
+            }
+            nome.Port.CellsPush(slots, row);
+            k += 1;
+        }
+        int end = row;
+        if (chain == 1) {
+            int aheadOff = covs + (input * 2);
+            int ahead = Fontbytes.FbU16(b, aheadOff);
+            int j = 0;
+            while (j < ahead) {
+                if (ShVisit(ops) == 0) {
+                    return -1;
+                }
+                end = ShNextUnskipped(b, buf, flags, end);
+                if (end < 0) {
+                    return -1;
+                }
+                if (ShCoverage(b, st + Fontbytes.FbU16(b, (aheadOff + 2) + (j * 2)), ShGlyphAt(buf, end)) < 0) {
+                    return -1;
+                }
+                j += 1;
+            }
+            count = Fontbytes.FbU16(b, (aheadOff + 2) + (ahead * 2));
+            records = ((aheadOff + 2) + (ahead * 2)) + 2;
+        }
+        nome.Port.CellsPush(slots, start);
+        nome.Port.CellsPush(slots, end);
+        nome.Port.CellsPush(slots, count);
+        return records;
+    }
     internal static int ShContextRecords(byte[] b, int tbl, int flags, int st, nome.Port.Cells buf, int at, int value, int chain, int position, nome.Port.Cells ops) {
+        // THE FIRST GLYPH'S COVERAGE FIRST, before any arena: it rejects
+        // nearly every position a context lookup is asked at.
+        int fmt0 = Fontbytes.FbU16(b, st);
+        int cov0 = st + Fontbytes.FbU16(b, st + 2);
+        if (fmt0 == 3) {
+            if (chain == 1) {
+                cov0 = st + Fontbytes.FbU16(b, ((st + 4) + (Fontbytes.FbU16(b, st + 2) * 2)) + 2);
+            } else {
+                cov0 = st + Fontbytes.FbU16(b, st + 6);
+            }
+        }
+        if (ShCoverage(b, cov0, ShGlyphAt(buf, at)) < 0) {
+            return 0;
+        }
         nome.Port.Cells slots = nome.Port.NewCells();
-        int recs = ShContextSet(b, flags, st, buf, at, chain, slots, ops);
+        int recs = -1;
+        if (Fontbytes.FbU16(b, st) == 3) {
+            recs = ShContextCov(b, flags, st, buf, at, chain, slots, ops);
+        } else {
+            recs = ShContextSet(b, flags, st, buf, at, chain, slots, ops);
+        }
         if (recs < 0) {
             return 0;
         }
@@ -2784,7 +2831,7 @@ public static class Shape {
             return 0;
         }
         int lk = ShLookupAt(b, tbl, idx);
-        int flags = Fontbytes.FbU16(b, lk + 2);
+        int flags = ShMatchFlags(b, lk);
         int subs = Fontbytes.FbU16(b, lk + 4);
         int j = 0;
         int took = 0;
@@ -2812,24 +2859,8 @@ public static class Shape {
                 if (ty == 4) {
                     took = ShLigature(b, flags, st, buf, at);
                 }
-                if (ty == 5) {
-                    int contextFormat = Fontbytes.FbU16(b, st);
-                    if (contextFormat == 3) {
-                        took = ShContext3(b, tbl, st, buf, at, selection, ops);
-                    } else if ((contextFormat == 1) || (contextFormat == 2)) {
-                        took = ShContextRecords(b, tbl, flags, st, buf, at, selection, 0, 0, ops);
-                    }
-                }
-                if (ty == 6) {
-                    if (Fontbytes.FbU16(b, st) == 1) {
-                        took = ShChain1(b, tbl, st, buf, at, selection, ops);
-                    }
-                    if (Fontbytes.FbU16(b, st) == 2) {
-                        took = ShContextRecords(b, tbl, flags, st, buf, at, selection, 1, 0, ops);
-                    }
-                    if (Fontbytes.FbU16(b, st) == 3) {
-                        took = ShChain3(b, tbl, st, buf, at, selection, ops);
-                    }
+                if (((ty == 5) || (ty == 6)) && ((Fontbytes.FbU16(b, st) >= 1) && (Fontbytes.FbU16(b, st) <= 3))) {
+                    took = ShContextRecords(b, tbl, flags, st, buf, at, selection, ty - 5, 0, ops);
                 }
             }
             j += 1;
@@ -2841,6 +2872,13 @@ public static class Shape {
     }
     public static int ShApply(byte[] b, int tbl, nome.Port.Cells plan, nome.Port.Cells buf) {
         // Every lookup in the plan over the whole buffer, in index order.
+        return ShApplyFrom(b, tbl, plan, buf, 0);
+    }
+    internal static int ShApplyFrom(byte[] b, int tbl, nome.Port.Cells plan, nome.Port.Cells buf, int from) {
+        // `sh-apply` starting each lookup at row `from`: what comes before
+        // is backtrack a context may read and nothing touches -- which is
+        // how a feature HarfBuzz applies per syllable sees the syllables
+        // already done behind it (D1358).
         // 
         // ONE PASS PER LOOKUP, not one lookup per glyph: a lookup that
         // substitutes may make the buffer shorter, and the next lookup must
@@ -2855,7 +2893,7 @@ public static class Shape {
             int mask = ShPlanMask(plan, i);
             int lk = ShLookupAt(b, tbl, idx);
             if (Fontbytes.FbU16(b, lk) != 8) {
-                int at = 0;
+                int at = from;
                 while (at < ShBufferLen(buf)) {
                     int took = 0;
                     if (ShMaskMatch(mask, ShMaskAt(buf, at)) == 1) {
@@ -3246,174 +3284,6 @@ public static class Shape {
         ShMarkUnsafe(buf, lig, at + 1);
         return 1;
     }
-    internal static int ShPosContext3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int rtl, nome.Port.Cells ops) {
-        // Plain contextual POSITIONING, the type nothing emits any more.
-        int n = ShBufferLen(buf);
-        int input = Fontbytes.FbU16(b, st + 2);
-        int recs = Fontbytes.FbU16(b, st + 4);
-        if ((at + input) > n) {
-            return 0;
-        }
-        int i = 0;
-        int ok = 1;
-        while (i < input) {
-            int cov = st + Fontbytes.FbU16(b, (st + 6) + (i * 2));
-            if (ShCoverage(b, cov, ShGlyphAt(buf, at + i)) < 0) {
-                ok = 0;
-            }
-            i += 1;
-        }
-        if (ok == 0) {
-            return 0;
-        }
-        int recOff = (st + 6) + (input * 2);
-        int r = 0;
-        while (r < recs) {
-            int rec = recOff + (r * 4);
-            int seq = Fontbytes.FbU16(b, rec);
-            int which = Fontbytes.FbU16(b, rec + 2);
-            if (ShNestEnter(ops) == 1) {
-                ShPosAt(b, tbl, which, buf, at + seq, rtl, ops);
-                ShNestLeave(ops);
-            }
-            r += 1;
-        }
-        ShMarkUnsafe(buf, at, at + input);
-        return input;
-    }
-    internal static int ShPosChain1(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int rtl, nome.Port.Cells ops) {
-        // Chaining contextual positioning with the rules spelled out as
-        // glyph lists -- the shape a compiler emits when the rule names a
-        // handful of glyphs rather than a class of them.
-        int n = ShBufferLen(buf);
-        int cov = st + Fontbytes.FbU16(b, st + 2);
-        int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
-        if (ci < 0) {
-            return 0;
-        }
-        int setOff = st + Fontbytes.FbU16(b, (st + 6) + (ci * 2));
-        int rules = Fontbytes.FbU16(b, setOff);
-        int r = 0;
-        int took = 0;
-        while (r < rules) {
-            if (took == 0) {
-                int rule = setOff + Fontbytes.FbU16(b, (setOff + 2) + (r * 2));
-                int back = Fontbytes.FbU16(b, rule);
-                int inOff = (rule + 2) + (back * 2);
-                int input = Fontbytes.FbU16(b, inOff);
-                int aheadOff = (inOff + 2) + ((input - 1) * 2);
-                int ahead = Fontbytes.FbU16(b, aheadOff);
-                int recOff = (aheadOff + 2) + (ahead * 2);
-                int ok = 1;
-                int i = 0;
-                if ((at - back) < 0) {
-                    ok = 0;
-                }
-                if (((at + input) + ahead) > n) {
-                    ok = 0;
-                }
-                if (ok == 1) {
-                    while (i < back) {
-                        if (Fontbytes.FbU16(b, (rule + 2) + (i * 2)) != ShGlyphAt(buf, (at - 1) - i)) {
-                            ok = 0;
-                        }
-                        i += 1;
-                    }
-                    i = 1;
-                    while (i < input) {
-                        if (Fontbytes.FbU16(b, (inOff + 2) + ((i - 1) * 2)) != ShGlyphAt(buf, at + i)) {
-                            ok = 0;
-                        }
-                        i += 1;
-                    }
-                    i = 0;
-                    while (i < ahead) {
-                        if (Fontbytes.FbU16(b, (aheadOff + 2) + (i * 2)) != ShGlyphAt(buf, (at + input) + i)) {
-                            ok = 0;
-                        }
-                        i += 1;
-                    }
-                }
-                if (ok == 1) {
-                    ShMarkUnsafe(buf, at - back, (at + input) + ahead);
-                    int recs = Fontbytes.FbU16(b, recOff);
-                    int q = 0;
-                    while (q < recs) {
-                        int rec = (recOff + 2) + (q * 4);
-                        int seq = Fontbytes.FbU16(b, rec);
-                        int which = Fontbytes.FbU16(b, rec + 2);
-                        if (ShNestEnter(ops) == 1) {
-                            ShPosAt(b, tbl, which, buf, at + seq, rtl, ops);
-                            ShNestLeave(ops);
-                        }
-                        q += 1;
-                    }
-                    took = input;
-                }
-            }
-            r += 1;
-        }
-        return took;
-    }
-    internal static int ShChainPos(byte[] b, int tbl, int flags, int st, nome.Port.Cells buf, int at, int rtl, nome.Port.Cells ops) {
-        // ChainContextPos format 3 -- the same three windows as the
-        // substitution one, running position lookups instead.
-        int n = ShBufferLen(buf);
-        int back = Fontbytes.FbU16(b, st + 2);
-        int inOff = (st + 4) + (back * 2);
-        int input = Fontbytes.FbU16(b, inOff);
-        int aheadOff = (inOff + 2) + (Fontbytes.FbU16(b, inOff) * 2);
-        int ahead = Fontbytes.FbU16(b, aheadOff);
-        int recOff = (aheadOff + 2) + (Fontbytes.FbU16(b, aheadOff) * 2);
-        if ((at - back) < 0) {
-            return 0;
-        }
-        if (((at + input) + ahead) > n) {
-            return 0;
-        }
-        int i = 0;
-        int ok = 1;
-        while (i < back) {
-            int cov = st + Fontbytes.FbU16(b, (st + 4) + (i * 2));
-            if (ShCoverage(b, cov, ShGlyphAt(buf, (at - 1) - i)) < 0) {
-                ok = 0;
-            }
-            i += 1;
-        }
-        i = 0;
-        while (i < input) {
-            int cov = st + Fontbytes.FbU16(b, (inOff + 2) + (i * 2));
-            if (ShCoverage(b, cov, ShGlyphAt(buf, at + i)) < 0) {
-                ok = 0;
-            }
-            i += 1;
-        }
-        i = 0;
-        while (i < ahead) {
-            int cov = st + Fontbytes.FbU16(b, (aheadOff + 2) + (i * 2));
-            if (ShCoverage(b, cov, ShGlyphAt(buf, (at + input) + i)) < 0) {
-                ok = 0;
-            }
-            i += 1;
-        }
-        if (ok == 0) {
-            return 0;
-        }
-        ShMarkUnsafe(buf, at - back, (at + input) + ahead);
-        int recs = Fontbytes.FbU16(b, recOff);
-        int r = 0;
-        while (r < recs) {
-            int rec = (recOff + 2) + (r * 4);
-            int seq = Fontbytes.FbU16(b, rec);
-            int which = Fontbytes.FbU16(b, rec + 2);
-            if (ShNestEnter(ops) == 1) {
-                ShPosAt(b, tbl, which, buf, at + seq, rtl, ops);
-                ShNestLeave(ops);
-            }
-            r += 1;
-        }
-        return input;
-    }
     internal static int ShPosAt(byte[] b, int tbl, int idx, nome.Port.Cells buf, int at, int rtl, nome.Port.Cells ops) {
         // One positioning lookup at one position.
         // A NESTED RECORD MAY NAME A POSITION PAST THE BUFFER (D1202): its
@@ -3426,10 +3296,13 @@ public static class Shape {
             return 0;
         }
         int lk = ShLookupAt(b, tbl, idx);
-        int flags = Fontbytes.FbU16(b, lk + 2);
+        int flags = ShMatchFlags(b, lk);
         int subs = Fontbytes.FbU16(b, lk + 4);
         int j = 0;
         int took = 0;
+        if (ShBit(flags, 64) == 0) {
+            flags += 64;
+        }
         while (j < subs) {
             if (ShVisit(ops) == 0) {
                 took = -1;
@@ -3460,21 +3333,8 @@ public static class Shape {
                 if (ty == 6) {
                     took = ShMarkMark(b, flags, st, buf, at);
                 }
-                if (ty == 7) {
-                    if (Fontbytes.FbU16(b, st) == 3) {
-                        took = ShPosContext3(b, tbl, st, buf, at, rtl, ops);
-                    }
-                }
-                if (ty == 8) {
-                    if (Fontbytes.FbU16(b, st) == 1) {
-                        took = ShPosChain1(b, tbl, st, buf, at, rtl, ops);
-                    }
-                    if (Fontbytes.FbU16(b, st) == 2) {
-                        took = ShContextRecords(b, tbl, flags, st, buf, at, rtl, 1, 1, ops);
-                    }
-                    if (Fontbytes.FbU16(b, st) == 3) {
-                        took = ShChainPos(b, tbl, flags, st, buf, at, rtl, ops);
-                    }
+                if (((ty == 7) || (ty == 8)) && ((Fontbytes.FbU16(b, st) >= 1) && (Fontbytes.FbU16(b, st) <= 3))) {
+                    took = ShContextRecords(b, tbl, flags, st, buf, at, rtl, ty - 7, 1, ops);
                 }
             }
             j += 1;
@@ -3888,6 +3748,9 @@ public static class Shape {
         return 0;
     }
     public static int ShReverseSubst(byte[] b, int tbl, nome.Port.Cells plan, nome.Port.Cells buf) {
+        return ShReverseFrom(b, tbl, plan, buf, 0);
+    }
+    internal static int ShReverseFrom(byte[] b, int tbl, nome.Port.Cells plan, nome.Port.Cells buf, int from) {
         // Reverse chaining single substitution, GSUB type 8, which is the
         // one lookup that runs BACKWARDS over the buffer -- and the reason
         // it exists: a rule whose context is what FOLLOWS can only be
@@ -3913,7 +3776,7 @@ public static class Shape {
                         int ahead = Fontbytes.FbU16(b, aheadOff);
                         int substOff = (aheadOff + 2) + (ahead * 2);
                         int at = ShBufferLen(buf) - 1;
-                        while (at >= 0) {
+                        while (at >= from) {
                             int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
                             if (ci >= 0) {
                                 int ok = 1;
@@ -4394,258 +4257,6 @@ public static class Shape {
         }
         return 0;
     }
-    internal static int ShBengaliClassOf(int cp) {
-        if ((cp == 2480) || (cp == 2544)) {
-            return 2;
-        }
-        if (((cp >= 2453) && (cp <= 2472)) || ((cp >= 2474) && (cp <= 2479))) {
-            return 1;
-        }
-        if ((cp == 2482) || ((cp >= 2486) && (cp <= 2489))) {
-            return 1;
-        }
-        if ((cp == 2524) || ((cp == 2525) || (cp == 2527))) {
-            return 1;
-        }
-        if (cp == 2545) {
-            return 1;
-        }
-        if (((cp >= 2437) && (cp <= 2444)) || ((cp == 2447) || (cp == 2448))) {
-            return 3;
-        }
-        if ((cp == 2451) || ((cp == 2452) || ((cp == 2528) || (cp == 2529)))) {
-            return 3;
-        }
-        if ((cp == 2432) || (cp == 2510)) {
-            return 3;
-        }
-        if (cp == 2509) {
-            return 4;
-        }
-        if (cp == 2492) {
-            return 5;
-        }
-        if ((cp == 2495) || ((cp == 2503) || (cp == 2504))) {
-            return 6;
-        }
-        if ((cp == 2494) || ((cp == 2496) || (cp == 2519))) {
-            return 11;
-        }
-        if (((cp >= 2497) && (cp <= 2500)) || ((cp == 2530) || (cp == 2531))) {
-            return 7;
-        }
-        if ((cp == 2507) || (cp == 2508)) {
-            return 7;
-        }
-        if (((cp >= 2433) && (cp <= 2435)) || ((cp == 2556) || (cp == 2558))) {
-            return 8;
-        }
-        return 0;
-    }
-    internal static int ShTamilClassOf(int cp) {
-        if (cp == 2992) {
-            return 2;
-        }
-        if ((cp == 2965) || ((cp == 2972) || (((cp >= 2969) && (cp <= 2970)) || (((cp >= 2974) && (cp <= 2975)) || (((cp >= 2979) && (cp <= 2980)) || (((cp >= 2984) && (cp <= 2986)) || ((cp >= 2990) && (cp <= 3001)))))))) {
-            return 1;
-        }
-        if (((cp >= 2949) && (cp <= 2954)) || (((cp >= 2958) && (cp <= 2960)) || ((cp >= 2962) && (cp <= 2964)))) {
-            return 3;
-        }
-        if (cp == 3021) {
-            return 4;
-        }
-        if ((cp >= 3014) && (cp <= 3016)) {
-            return 6;
-        }
-        if (((cp >= 3006) && (cp <= 3010)) || (((cp >= 3018) && (cp <= 3020)) || (cp == 3031))) {
-            return 7;
-        }
-        if (cp == 2946) {
-            return 8;
-        }
-        return 0;
-    }
-    internal static int ShIndicClassOf(int cp, int script) {
-        if (cp == 8205) {
-            return 9;
-        }
-        if (cp == 8204) {
-            return 10;
-        }
-        if ((cp == 160) || (cp == 9676)) {
-            return 3;
-        }
-        if ((cp >= 2432) && (cp <= 2559)) {
-            if (script == ShTagBeng()) {
-                return ShBengaliClassOf(cp);
-            }
-        }
-        if ((cp >= 2944) && (cp <= 3071)) {
-            if (script == ShTagTaml()) {
-                return ShTamilClassOf(cp);
-            }
-        }
-        if (cp == 2352) {
-            return 2;
-        }
-        if ((cp >= 2325) && (cp <= 2361)) {
-            return 1;
-        }
-        if ((cp >= 2392) && (cp <= 2399)) {
-            return 1;
-        }
-        if ((cp >= 2424) && (cp <= 2431)) {
-            return 1;
-        }
-        if ((cp >= 2308) && (cp <= 2324)) {
-            return 3;
-        }
-        if ((cp == 2400) || (cp == 2401)) {
-            return 3;
-        }
-        if ((cp >= 2418) && (cp <= 2423)) {
-            return 3;
-        }
-        if (cp == 43262) {
-            return 3;
-        }
-        if (cp == 2381) {
-            return 4;
-        }
-        if (cp == 2364) {
-            return 5;
-        }
-        if ((cp == 2367) || (cp == 2382)) {
-            return 6;
-        }
-        if ((cp >= 2362) && (cp <= 2383)) {
-            if (cp != 2365) {
-                return 7;
-            }
-        }
-        if ((cp >= 2389) && (cp <= 2391)) {
-            return 7;
-        }
-        if ((cp == 2402) || ((cp == 2403) || (cp == 43263))) {
-            return 7;
-        }
-        if ((cp >= 2304) && (cp <= 2307)) {
-            return 8;
-        }
-        if ((cp == 2385) || (cp == 2386)) {
-            return 8;
-        }
-        if ((cp >= 43232) && (cp <= 43249)) {
-            return 8;
-        }
-        if (((cp >= 7376) && (cp <= 7393)) || ((cp >= 7412) && (cp <= 7417))) {
-            if (ShContinues(cp) == 1) {
-                return 8;
-            }
-        }
-        return 0;
-    }
-    internal static int ShIndicClassAt(nome.Port.Cells norm, int i, int script) {
-        return ShIndicClassOf(nome.Port.CellsAt(norm, i * 2), script);
-    }
-    internal static int ShIndicEnd(nome.Port.Cells norm, int from, int n, int script) {
-        // A halant can extend the syllable with another consonant.
-        // ZWNJ terminates it and ZWJ can request a half form.
-        int first = ShIndicClassAt(norm, from, script);
-        int i = from + 1;
-        int part = first;
-        if ((first == 0) || ((first == 9) || (first == 10))) {
-            return i;
-        }
-        while (i < n) {
-            int next = ShIndicClassAt(norm, i, script);
-            if ((next == 0) || (next == 3)) {
-                return i;
-            }
-            if (next <= 2) {
-                if ((first > 3) || ((part != 4) && (part != 9))) {
-                    return i;
-                }
-            }
-            if (part == 4) {
-                if (((next >= 5) && (next <= 8)) || (next == 11)) {
-                    return i;
-                }
-            }
-            if (next == 10) {
-                return i + 1;
-            }
-            part = next;
-            i += 1;
-        }
-        return i;
-    }
-    internal static int ShIndicSplitMatras(byte[] b, nome.Port.Cells source, nome.Port.Cells @out, int first, int last) {
-        // The split matras use their canonical left and right pieces even
-        // when cmap names the composite. Both keep its source cluster.
-        nome.Port.CellsDrop(@out, 0);
-        nome.Port.Cells parts = nome.Port.NewCells();
-        int i = 0;
-        while (i < nome.Port.CellsLen(source)) {
-            int cp = nome.Port.CellsAt(source, i);
-            int cluster = nome.Port.CellsAt(source, i + 1);
-            int right = cp;
-            if ((cp >= first) && (cp <= last)) {
-                nome.Port.CellsDrop(parts, 0);
-                Normalize.NzDecomposeOne(cp, parts);
-                if (nome.Port.CellsLen(parts) == 2) {
-                    int a = nome.Port.CellsAt(parts, 0);
-                    int z = nome.Port.CellsAt(parts, 1);
-                    if ((Cmap.GlyphFor(b, a) > 0) && (Cmap.GlyphFor(b, z) > 0)) {
-                        nome.Port.CellsPush(@out, a);
-                        nome.Port.CellsPush(@out, cluster);
-                        right = z;
-                    }
-                }
-            }
-            nome.Port.CellsPush(@out, right);
-            nome.Port.CellsPush(@out, cluster);
-            i += 2;
-        }
-        return 0;
-    }
-    internal static int ShIndicPlan(byte[] b, int tbl, int ls, nome.Port.Cells want, nome.Port.Cells @out) {
-        nome.Port.CellsDrop(@out, 0);
-        nome.Port.Cells where = nome.Port.NewCells();
-        int req = Fontbytes.FbU16(b, ls + 2);
-        ShWhereStart(where);
-        if (req != 65535) {
-            ShAddFeature(b, tbl, req, want, @out, where, 1);
-        }
-        ShAddForced(b, tbl, ls, 1920365166, 0, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1819239276, 0, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1667460464, 0, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1853188980, 1, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1634429038, 2, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1919969382, 3, 2, want, @out, where);
-        ShAddForced(b, tbl, ls, 1919644262, 4, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1886545254, 5, 4, want, @out, where);
-        ShAddForced(b, tbl, ls, 1651275622, 6, 8, want, @out, where);
-        ShAddForced(b, tbl, ls, 1633842790, 7, 32, want, @out, where);
-        ShAddForced(b, tbl, ls, 1751215206, 8, 16, want, @out, where);
-        ShAddForced(b, tbl, ls, 1886614630, 9, 32, want, @out, where);
-        ShAddForced(b, tbl, ls, 1986098293, 10, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1667916660, 11, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1768843636, 12, 64, want, @out, where);
-        ShAddForced(b, tbl, ls, 1886545267, 12, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1633842803, 12, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1651275635, 12, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1886614643, 12, 1, want, @out, where);
-        ShAddForced(b, tbl, ls, 1751215214, 12, 1, want, @out, where);
-        ShAddCommon(b, tbl, ls, 1667329140, 12, want, @out, where);
-        ShAddCommon(b, tbl, ls, 1668049255, 12, want, @out, where);
-        ShAddCommon(b, tbl, ls, 1818847073, 12, want, @out, where);
-        ShAddCommon(b, tbl, ls, 1919707495, 12, want, @out, where);
-        ShAddCommon(b, tbl, ls, 1684826471, 12, want, @out, where);
-        ShSortPlan(@out);
-        return 0;
-    }
     internal static int ShIndicStage(nome.Port.Cells plan, int stage, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
         int i = 0;
@@ -4665,9 +4276,6 @@ public static class Shape {
             ShReverseSubst(b, tbl, plan, buf);
         }
         return 0;
-    }
-    internal static int ShIndicClass(nome.Port.Cells buf, int i) {
-        return (ShMaskAt(buf, i) / 256) % 16;
     }
     internal static int ShIndicAppend(nome.Port.Cells @out, nome.Port.Cells buf, int i, int mask) {
         int f = 0;
@@ -4690,121 +4298,6 @@ public static class Shape {
         ShSetAttach(@out, row, -1, 0);
         ShSetMask(@out, row, mask);
         return 0;
-    }
-    internal static int ShIndicProbe(byte[] b, int tbl, nome.Port.Cells plan, int stage, int first, int second, int mask, nome.Port.Cells op, nome.Port.Cells pair) {
-        ShIndicStage(plan, stage, op);
-        if (nome.Port.CellsLen(op) == 0) {
-            return 0;
-        }
-        nome.Port.CellsDrop(pair, 0);
-        ShIndicGlyph(pair, first, 0, mask);
-        ShIndicGlyph(pair, second, 1, mask);
-        ShIndicApply(b, tbl, op, pair);
-        if (ShBufferLen(pair) == 1) {
-            return 1;
-        }
-        return 0;
-    }
-    internal static int ShIndicBase(byte[] b, int tbl, nome.Port.Cells plan, nome.Port.Cells rows, int start, int halant, int modern, nome.Port.Cells op, nome.Port.Cells pair) {
-        int i = ShBufferLen(rows) - 1;
-        int @base = start;
-        int seenBelow = 0;
-        while (i >= start) {
-            int c = ShIndicClass(rows, i);
-            if ((c >= 1) && (c <= 3)) {
-                int g = ShGlyphAt(rows, i);
-                int first = halant;
-                int second = g;
-                @base = i;
-                if (i == start) {
-                    return i;
-                }
-                if (modern == 0) {
-                    first = g;
-                    second = halant;
-                }
-                int below = ShIndicProbe(b, tbl, plan, 6, first, second, 8, op, pair);
-                if (below == 1) {
-                    seenBelow = 1;
-                } else if ((seenBelow == 1) || ((ShIndicProbe(b, tbl, plan, 9, first, second, 32, op, pair) == 0) && (ShIndicProbe(b, tbl, plan, 5, first, second, 4, op, pair) == 0))) {
-                    return @base;
-                }
-            }
-            i -= 1;
-        }
-        return @base;
-    }
-    internal static int ShIndicInitial(byte[] b, int tbl, nome.Port.Cells plan, nome.Port.Cells rows, nome.Port.Cells ordered, int modern, int halant, int script, nome.Port.Cells op, nome.Port.Cells pair) {
-        int n = ShBufferLen(rows);
-        int skip = 0;
-        int left = 0;
-        nome.Port.CellsDrop(ordered, 0);
-        if (n == 0) {
-            return 0;
-        }
-        if (n > 2) {
-            if ((ShIndicClass(rows, 0) == 2) && ((ShIndicClass(rows, 1) == 4) && (ShIndicClass(rows, 2) <= 3))) {
-                if (ShIndicProbe(b, tbl, plan, 3, ShGlyphAt(rows, 0), ShGlyphAt(rows, 1), 2, op, pair) == 1) {
-                    skip = 2;
-                }
-            }
-        }
-        int @base = ShIndicBase(b, tbl, plan, rows, skip, halant, modern, op, pair);
-        int pref = -1;
-        int i = @base + 1;
-        while ((i + 1) < n) {
-            if (pref == -1) {
-                if (ShIndicProbe(b, tbl, plan, 5, ShGlyphAt(rows, i), ShGlyphAt(rows, i + 1), 4, op, pair) == 1) {
-                    pref = i;
-                }
-            }
-            i += 1;
-        }
-        i = 0;
-        while (i < skip) {
-            int rephMask = ShMaskAt(rows, i) + 2;
-            ShIndicAppend(ordered, rows, i, rephMask);
-            i += 1;
-        }
-        i = skip;
-        while (i < n) {
-            if (ShIndicClass(rows, i) == 6) {
-                int leftMask = ShMaskAt(rows, i);
-                ShIndicAppend(ordered, rows, i, leftMask);
-                left += 1;
-            }
-            i += 1;
-        }
-        i = skip;
-        while (i < n) {
-            if (ShIndicClass(rows, i) != 6) {
-                int mask = ShMaskAt(rows, i);
-                if (i < @base) {
-                    mask += 16;
-                    if (modern == 1) {
-                        mask += 8;
-                    }
-                }
-                if (i > @base) {
-                    mask += 40;
-                }
-                if (i == @base) {
-                    mask += 4096;
-                }
-                if (pref >= 0) {
-                    if ((i == pref) || (i == (pref + 1))) {
-                        mask += 4;
-                    }
-                }
-                ShIndicAppend(ordered, rows, i, mask);
-            }
-            i += 1;
-        }
-        if ((left > 0) && (script != ShTagTaml())) {
-            int orderedEnd = ShBufferLen(ordered);
-            ShMergeClusters(ordered, skip, orderedEnd);
-        }
-        return skip;
     }
     internal static int ShIndicMove(nome.Port.Cells rows, int from, int to, nome.Port.Cells temp) {
         if (from == to) {
@@ -4832,214 +4325,6 @@ public static class Shape {
         }
         return 0;
     }
-    internal static int ShIndicMoveLeftMatra(nome.Port.Cells rows, int last, int merge, nome.Port.Cells temp) {
-        // Rotate the complete left-matra group once. Returns its start
-        // after rotation, or -1 when no matra precedes the destination.
-        int start = 0;
-        int end = 0;
-        while ((start <= last) && (ShIndicClass(rows, start) != 6)) {
-            start += 1;
-        }
-        if (start > last) {
-            return -1;
-        }
-        end = start + 1;
-        while ((end <= last) && (ShIndicClass(rows, end) == 6)) {
-            end += 1;
-        }
-        if (end > last) {
-            return start;
-        }
-        if (merge == 1) {
-            ShMergeClusters(rows, start, last + 1);
-        }
-        nome.Port.CellsDrop(temp, 0);
-        int count = end - start;
-        int target = (last + 1) - count;
-        int i = start;
-        while (i < end) {
-            int keptMask = ShMaskAt(rows, i);
-            ShIndicAppend(temp, rows, i, keptMask);
-            i += 1;
-        }
-        while (i <= last) {
-            ShCopyRow(rows, i - count, i);
-            i += 1;
-        }
-        int at = target * 12;
-        int f = 0;
-        while (f < nome.Port.CellsLen(temp)) {
-            nome.Port.CellsSet(rows, at + f, nome.Port.CellsAt(temp, f));
-            f += 1;
-        }
-        return target;
-    }
-    internal static int ShIndicFinal(nome.Port.Cells rows, int reph, int halant, int initial, int script, nome.Port.Cells temp) {
-        int n = ShBufferLen(rows);
-        int @base = -1;
-        int lastC = -1;
-        int i = 0;
-        while (i < n) {
-            if (ShMaskAt(rows, i) >= 4096) {
-                @base = i;
-            }
-            if ((ShIndicClass(rows, i) >= 1) && (ShIndicClass(rows, i) <= 3)) {
-                lastC = i;
-            }
-            i += 1;
-        }
-        if (@base < 0) {
-            @base = lastC;
-        }
-        int lastH = -1;
-        int firstH = -1;
-        i = 1;
-        while (i < @base) {
-            if (ShGlyphAt(rows, i) == halant) {
-                if (firstH < 0) {
-                    firstH = i;
-                }
-                if (ShIndicClass(rows, i + 1) != 9) {
-                    lastH = i;
-                }
-            }
-            i += 1;
-        }
-        if (script == ShTagTaml()) {
-            if (@base > 0) {
-                int matra = ShIndicMoveLeftMatra(rows, @base - 1, 0, temp);
-                if (matra >= 0) {
-                    ShMergeClusters(rows, matra, @base + 1);
-                }
-            }
-        } else if (lastH > 0) {
-            ShIndicMoveLeftMatra(rows, lastH, 1, temp);
-        }
-        if ((reph > 0) && (n > 1)) {
-            if (ShIndicClass(rows, 1) != 4) {
-                int end = n - 1;
-                while ((end > 0) && ((ShIndicClass(rows, end) == 8) || ((script == ShTagBeng()) && (ShIndicClass(rows, end) == 11)))) {
-                    end -= 1;
-                }
-                if (firstH >= 0) {
-                    end = firstH;
-                    if (ShIndicClass(rows, end + 1) == 9) {
-                        end += 1;
-                    }
-                }
-                ShIndicMove(rows, 0, end, temp);
-                if ((@base > 0) && (@base <= end)) {
-                    @base -= 1;
-                }
-            }
-        }
-        i = @base + 1;
-        while (i < n) {
-            if ((ShBit(ShMaskAt(rows, i), 4) == 1) && ((ShIndicClass(rows, i) == 4) && (ShGlyphAt(rows, i) != halant))) {
-                if (ShLigId(rows, i) > 0) {
-                    ShIndicMove(rows, i, @base, temp);
-                    i = n;
-                }
-            }
-            i += 1;
-        }
-        if ((initial == 1) && (n > 0)) {
-            if (ShIndicClass(rows, 0) == 6) {
-                int initMask = ShMaskAt(rows, 0) + 64;
-                ShSetMask(rows, 0, initMask);
-            }
-        }
-        return 0;
-    }
-    internal static int ShIndicGsub(byte[] b, int tbl, int ls, nome.Port.Cells norm, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells plan, int modern, int script) {
-        nome.Port.Cells syllable = nome.Port.NewCells();
-        nome.Port.Cells ordered = nome.Port.NewCells();
-        nome.Port.Cells pair = nome.Port.NewCells();
-        nome.Port.Cells stage = nome.Port.NewCells();
-        int n = nome.Port.CellsLen(norm) / 2;
-        int halant = Cmap.GlyphFor(b, 2381);
-        int from = 0;
-        int previous = 0;
-        if (script == ShTagBeng()) {
-            halant = Cmap.GlyphFor(b, 2509);
-        }
-        if (script == ShTagTaml()) {
-            halant = Cmap.GlyphFor(b, 3021);
-        }
-        ShIndicPlan(b, tbl, ls, want, plan);
-        nome.Port.CellsDrop(buf, 0);
-        while (from < n) {
-            int end = ShIndicEnd(norm, from, n, script);
-            int category = ShIndicClassAt(norm, from, script);
-            int i = from;
-            int initial = 0;
-            nome.Port.CellsDrop(syllable, 0);
-            if (((category >= 4) && (category <= 8)) || (category == 11)) {
-                int circle = Cmap.GlyphFor(b, 9676);
-                if (circle > 0) {
-                    ShIndicGlyph(syllable, circle, nome.Port.CellsAt(norm, (from * 2) + 1), 769);
-                }
-            }
-            while (i < end) {
-                int cp = nome.Port.CellsAt(norm, i * 2);
-                int cl = nome.Port.CellsAt(norm, (i * 2) + 1);
-                int at = ShBufferLen(syllable);
-                ShIndicGlyph(syllable, Cmap.GlyphFor(b, cp), cl, 1 + (ShIndicClassOf(cp, script) * 256));
-                ShSetHidden(syllable, at, ShIgnorable(cp));
-                i += 1;
-            }
-            int endGlyph = ShBufferLen(syllable);
-            ShMarkUnsafe(syllable, 0, endGlyph);
-            ShIndicStage(plan, 0, stage);
-            ShIndicApply(b, tbl, stage, syllable);
-            if (previous == 0) {
-                initial = 1;
-            }
-            int reph = ShIndicInitial(b, tbl, plan, syllable, ordered, modern, halant, script, stage, pair);
-            i = 1;
-            while (i <= 11) {
-                ShIndicStage(plan, i, stage);
-                ShIndicApply(b, tbl, stage, ordered);
-                i += 1;
-            }
-            ShIndicFinal(ordered, reph, halant, initial, script, pair);
-            int unsafeStart = 0;
-            if ((ShBufferLen(ordered) > 0) && (initial == 0)) {
-                if (ShIndicClass(ordered, 0) == 6) {
-                    if (from > 0) {
-                        int before = nome.Port.CellsAt(norm, (from * 2) - 1);
-                        int here = ShClusterAt(ordered, 0);
-                        if (here > before) {
-                            unsafeStart = 1;
-                        }
-                        if (here < before) {
-                            int k = ShBufferLen(buf) - 1;
-                            while ((k >= 0) && (ShClusterAt(buf, k) == before)) {
-                                ShSetUnsafe(buf, k, 1);
-                                k -= 1;
-                            }
-                        }
-                    }
-                }
-            }
-            ShIndicStage(plan, 12, stage);
-            ShIndicApply(b, tbl, stage, ordered);
-            i = 0;
-            while (i < ShBufferLen(ordered)) {
-                if (ShClusterAt(ordered, i) == ShClusterAt(ordered, 0)) {
-                    ShSetUnsafe(ordered, i, unsafeStart);
-                }
-                ShIndicAppend(buf, ordered, i, 1);
-                i += 1;
-            }
-            previous = category;
-            if (ShIndicClassAt(norm, end - 1, script) == 10) {
-                previous = 0;
-            }
-            from = end;
-        }
-        return 0;
-    }
     public static int ShUseMaskRphf() {
         return 8;
     }
@@ -5058,16 +4343,27 @@ public static class Shape {
         }
         return ShContinues(cp);
     }
-    internal static int ShUseDecompose(byte[] b, int cp, int cl, nome.Port.Cells @out, nome.Port.Cells parts, int depth) {
+    internal static int ShUseDecompose(byte[] b, int cp, int cl, nome.Port.Cells @out, nome.Port.Cells parts, int depth, int kind) {
         // HarfBuzz's `decompose` with no short circuit: a character
         // decomposes whenever its second piece has a glyph and its first
         // has one or decomposes itself, whether or not the font has the
         // composite. Answers how many (code point, cluster) pairs it wrote.
+        // KIND is the shaper (1 USE, 2 Indic, 3 Khmer, 4 Myanmar): the
+        // Indic shaper keeps four letters whole (`decompose_indic`), the
+        // Khmer one splits five vowels Unicode does not (`decompose_khmer`).
         if (depth > 8) {
             return 0;
         }
         nome.Port.CellsDrop(parts, 0);
-        if (Normalize.NzDecomposeOne(cp, parts) == 0) {
+        if (kind == 2) {
+            if (((cp == 2353) || (cp == 2524)) || ((cp == 2525) || (cp == 2964))) {
+                return 0;
+            }
+        }
+        if ((kind == 3) && (((cp >= 6078) && (cp <= 6080)) || ((cp == 6084) || (cp == 6085)))) {
+            nome.Port.CellsPush(parts, 6081);
+            nome.Port.CellsPush(parts, cp);
+        } else if (Normalize.NzDecomposeOne(cp, parts) == 0) {
             return 0;
         }
         int a = nome.Port.CellsAt(parts, 0);
@@ -5082,7 +4378,7 @@ public static class Shape {
                 return 0;
             }
         }
-        int got = ShUseDecompose(b, a, cl, @out, parts, depth + 1);
+        int got = ShUseDecompose(b, a, cl, @out, parts, depth + 1, kind);
         if (got > 0) {
             if (two == 1) {
                 nome.Port.CellsPush(@out, z);
@@ -5101,7 +4397,7 @@ public static class Shape {
         }
         return 0;
     }
-    internal static int ShUseRecompose(byte[] b, nome.Port.Cells buf) {
+    internal static int ShUseRecompose(byte[] b, nome.Port.Cells buf, int kind) {
         // HarfBuzz's composition round as the USE shaper runs it: only a
         // MARK composes, onto the last starter, when nothing between them
         // has its combining class or more -- and never onto a starter that
@@ -5122,6 +4418,9 @@ public static class Shape {
             if ((ShIsMark(cp) == 1) && (ShIsMark(@base) == 0)) {
                 if ((starter == (write - 1)) || (ShCcc(nome.Port.CellsAt(buf, (write - 1) * 2)) < cls)) {
                     int c = Normalize.NzComposite(@base, cp);
+                    if ((kind == 2) && ((@base == 2479) && (cp == 2492))) {
+                        c = 2527;
+                    }
                     if (c >= 0) {
                         if (ShHasGlyph(b, c) == 1) {
                             made = c;
@@ -5147,23 +4446,26 @@ public static class Shape {
         nome.Port.CellsDrop(buf, write * 2);
         return 0;
     }
-    internal static int ShUseNormalize(byte[] b, nome.Port.Cells cps, nome.Port.Cells @out, nome.Port.Cells work) {
+    internal static int ShUseNormalize(byte[] b, nome.Port.Cells cps, nome.Port.Cells cls, int kind, nome.Port.Cells @out, nome.Port.Cells work) {
         // `sh-normalize` in HarfBuzz's COMPOSED_DIACRITICS_NO_SHORT_CIRCUIT
-        // mode with the USE shaper's composition rule.
+        // mode with the syllabic shapers' composition rule, each character
+        // in its cluster from `cls` (`sh-pre-clusters`, then whatever a
+        // shaper's preprocessing inserted).
         nome.Port.CellsDrop(@out, 0);
         int n = nome.Port.CellsLen(cps);
         int i = 0;
         while (i < n) {
             int cp = nome.Port.CellsAt(cps, i);
-            if (ShUseDecompose(b, cp, i, @out, work, 0) == 0) {
+            int cl = nome.Port.CellsAt(cls, i);
+            if (ShUseDecompose(b, cp, cl, @out, work, 0, kind) == 0) {
                 nome.Port.CellsPush(@out, cp);
-                nome.Port.CellsPush(@out, i);
+                nome.Port.CellsPush(@out, cl);
             }
             i += 1;
         }
         ShOrder(@out);
         ShFormClusters(@out);
-        ShUseRecompose(b, @out);
+        ShUseRecompose(b, @out, kind);
         return 0;
     }
     public static int ShIndicUseTag(int script) {
@@ -5720,6 +5022,1842 @@ public static class Shape {
         ShIndicApply(b, tbl, stage, buf);
         return 0;
     }
+    internal static int ShSylCat(nome.Port.Cells buf, int i) {
+        return (ShMaskAt(buf, i) / 256) % 64;
+    }
+    internal static int ShSylPos(nome.Port.Cells buf, int i) {
+        return (ShMaskAt(buf, i) / 16384) % 16;
+    }
+    internal static int ShSylSerial(nome.Port.Cells buf, int i) {
+        return (ShMaskAt(buf, i) / 262144) % 16;
+    }
+    internal static int ShSylWordy(nome.Port.Cells buf, int i) {
+        return (ShMaskAt(buf, i) / 4194304) % 2;
+    }
+    internal static int ShSylType(nome.Port.Cells buf, int i) {
+        return (ShMaskAt(buf, i) / 8388608) % 8;
+    }
+    internal static int ShSylSetCat(nome.Port.Cells buf, int i, int cat) {
+        int m = ShMaskAt(buf, i);
+        int was = (m / 256) % 64;
+        ShSetMask(buf, i, (m - (was * 256)) + (cat * 256));
+        return 0;
+    }
+    internal static int ShSylSetPos(nome.Port.Cells buf, int i, int pos) {
+        int m = ShMaskAt(buf, i);
+        int was = (m / 16384) % 16;
+        ShSetMask(buf, i, (m - (was * 16384)) + (pos * 16384));
+        return 0;
+    }
+    internal static int ShSylAdd(nome.Port.Cells buf, int i, int bit) {
+        // Or a feature bit into a glyph's mask.
+        int m = ShMaskAt(buf, i);
+        if (ShBit(m, bit) == 0) {
+            ShSetMask(buf, i, m + bit);
+        }
+        return 0;
+    }
+    internal static int ShSylDrop(nome.Port.Cells buf, int i, int bit) {
+        int m = ShMaskAt(buf, i);
+        if (ShBit(m, bit) == 1) {
+            ShSetMask(buf, i, m - bit);
+        }
+        return 0;
+    }
+    internal static int ShSylWordyOf(int cp) {
+        // 1 unless the character is a control, number, punctuation, symbol
+        // or separator: HarfBuzz's FLAG_RANGE (FORMAT, NON_SPACING_MARK).
+        if (Intable.InNonword(cp) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int ShSylLigated(nome.Port.Cells buf, int i) {
+        // HarfBuzz's `ligated and did not multiply`: a ligature's own glyph.
+        if ((ShLigId(buf, i) > 0) && (ShLigComp(buf, i) == 0)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShSylIs(nome.Port.Cells buf, int i, int cat) {
+        // `is_one_of` for one category: a ligature is none of them.
+        if (ShSylLigated(buf, i) == 1) {
+            return 0;
+        }
+        if (ShSylCat(buf, i) == cat) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShSylMerge(nome.Port.Cells buf, int from, int to) {
+        // HarfBuzz's `merge_clusters`: the range takes its least cluster,
+        // growing forward while the glyph after it shares its last glyph's
+        // cluster and backward while the one before shares its first's; a
+        // glyph whose cluster changes loses its unsafe-to-break flag.
+        if ((to - from) < 2) {
+            return 0;
+        }
+        int n = ShBufferLen(buf);
+        int start = from;
+        int end = to;
+        int low = ShClusterAt(buf, from);
+        int i = from + 1;
+        while (i < to) {
+            if (ShClusterAt(buf, i) < low) {
+                low = ShClusterAt(buf, i);
+            }
+            i += 1;
+        }
+        if (low != ShClusterAt(buf, end - 1)) {
+            while ((end < n) && (ShClusterAt(buf, end - 1) == ShClusterAt(buf, end))) {
+                end += 1;
+            }
+        }
+        if (low != ShClusterAt(buf, start)) {
+            while ((start > 0) && (ShClusterAt(buf, start - 1) == ShClusterAt(buf, start))) {
+                start -= 1;
+            }
+        }
+        i = start;
+        while (i < end) {
+            if (ShClusterAt(buf, i) != low) {
+                nome.Port.CellsSet(buf, (i * 12) + 1, low);
+                ShSetUnsafe(buf, i, 0);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int ShSylShift(nome.Port.Cells buf, int from, int to, nome.Port.Cells temp) {
+        // Row `from` to place `to`, the rows between moving up one: a
+        // memmove, merging nothing.
+        if (from == to) {
+            return 0;
+        }
+        nome.Port.CellsDrop(temp, 0);
+        int m = ShMaskAt(buf, from);
+        ShIndicAppend(temp, buf, from, m);
+        int dst = from;
+        if (from < to) {
+            while (dst < to) {
+                ShCopyRow(buf, dst, dst + 1);
+                dst += 1;
+            }
+        } else {
+            while (dst > to) {
+                ShCopyRow(buf, dst, dst - 1);
+                dst -= 1;
+            }
+        }
+        int f = 0;
+        while (f < 12) {
+            nome.Port.CellsSet(buf, (to * 12) + f, nome.Port.CellsAt(temp, f));
+            f += 1;
+        }
+        return 0;
+    }
+    internal static int ShSylReverse(nome.Port.Cells buf, int from, int to, nome.Port.Cells temp) {
+        // Rows `from` to `to` exclusive in reverse order, merging nothing.
+        int a = from;
+        int z = to - 1;
+        while (a < z) {
+            nome.Port.CellsDrop(temp, 0);
+            int m = ShMaskAt(buf, a);
+            ShIndicAppend(temp, buf, a, m);
+            ShCopyRow(buf, a, z);
+            int f = 0;
+            while (f < 12) {
+                nome.Port.CellsSet(buf, (z * 12) + f, nome.Port.CellsAt(temp, f));
+                f += 1;
+            }
+            a += 1;
+            z -= 1;
+        }
+        return 0;
+    }
+    internal static int ShSylSpanEnd(nome.Port.Cells buf, int from) {
+        // Where the syllable starting at row `from` ends: its serial changes.
+        int n = ShBufferLen(buf);
+        int s = ShSylSerial(buf, from);
+        int i = from + 1;
+        while ((i < n) && (ShSylSerial(buf, i) == s)) {
+            i += 1;
+        }
+        return i;
+    }
+    internal static int ShSylScan(nome.Port.Cells norm, int machine, nome.Port.Cells @out) {
+        // The syllables of the normalized text as (end, type) pairs over its
+        // characters, by one of `nome.intable`'s machines: the longest match,
+        // the first rule among equals.
+        nome.Port.CellsDrop(@out, 0);
+        int n = nome.Port.CellsLen(norm) / 2;
+        int at = 0;
+        while (at < n) {
+            int state = 1;
+            int k = at;
+            int last = -1;
+            int kind = 0;
+            int going = 1;
+            while ((going == 1) && (k < n)) {
+                state = Intable.InNext(machine, state, Intable.InCategory(nome.Port.CellsAt(norm, k * 2)));
+                if (state == 0) {
+                    going = 0;
+                } else {
+                    k += 1;
+                    if (Intable.InAccepts(machine, state) > 0) {
+                        last = k;
+                        kind = Intable.InAccepts(machine, state) - 1;
+                    }
+                }
+            }
+            if (last < 0) {
+                last = at + 1;
+                kind = 7;
+            }
+            nome.Port.CellsPush(@out, last);
+            nome.Port.CellsPush(@out, kind);
+            at = last;
+        }
+        return 0;
+    }
+    internal static int ShSylRows(byte[] b, nome.Port.Cells norm, nome.Port.Cells syl, nome.Port.Cells buf) {
+        // One row a character, its mask the global bit and the shaper's
+        // variables; every syllable unsafe to break inside
+        // (`setup_syllables`).
+        nome.Port.CellsDrop(buf, 0);
+        int s = 0;
+        int from = 0;
+        int serial = 1;
+        while (s < nome.Port.CellsLen(syl)) {
+            int end = nome.Port.CellsAt(syl, s);
+            int kind = nome.Port.CellsAt(syl, s + 1);
+            int first = ShBufferLen(buf);
+            int i = from;
+            while (i < end) {
+                int cp = nome.Port.CellsAt(norm, i * 2);
+                int cl = nome.Port.CellsAt(norm, (i * 2) + 1);
+                int at = ShBufferLen(buf);
+                int mask = ((((1 + (256 * Intable.InCategory(cp))) + (16384 * Intable.InPosition(cp))) + (262144 * serial)) + (4194304 * ShSylWordyOf(cp))) + (8388608 * kind);
+                ShIndicGlyph(buf, Cmap.GlyphFor(b, cp), cl, mask);
+                ShSetHidden(buf, at, ShIgnorable(cp));
+                i += 1;
+            }
+            int last = ShBufferLen(buf);
+            ShMarkUnsafe(buf, first, last);
+            serial = (serial % 15) + 1;
+            from = end;
+            s += 2;
+        }
+        return 0;
+    }
+    internal static int ShSylCircles(byte[] b, nome.Port.Cells buf, int broken, int cat, int repha, int pos, nome.Port.Cells @out) {
+        // HarfBuzz's `hb_syllabic_insert_dotted_circles`: a broken syllable
+        // gets U+25CC after any leading repha (category `repha`, -1 none),
+        // in the cluster and with the mask, serial and flag of its first
+        // glyph, as category `cat` at position `pos`. A font without the
+        // dotted circle gets none.
+        int circle = Cmap.GlyphFor(b, 9676);
+        int n = ShBufferLen(buf);
+        int i = 0;
+        int any = 0;
+        if (circle <= 0) {
+            return 0;
+        }
+        while (i < n) {
+            if (ShSylType(buf, i) == broken) {
+                any = 1;
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        nome.Port.CellsDrop(@out, 0);
+        i = 0;
+        while (i < n) {
+            int end = ShSylSpanEnd(buf, i);
+            int k = i;
+            if (ShSylType(buf, i) == broken) {
+                int cl = ShClusterAt(buf, i);
+                int m = ShMaskAt(buf, i);
+                int u = ShUnsafeAt(buf, i);
+                int low = m % 256;
+                int high = (m / 4194304) * 4194304;
+                int keep = high - (4194304 * ((m / 4194304) % 2));
+                int serial = 262144 * ((m / 262144) % 16);
+                int cm = ((low + (256 * cat)) + (16384 * pos)) + (serial + keep);
+                while ((k < end) && ((repha >= 0) && (ShSylCat(buf, k) == repha))) {
+                    int km = ShMaskAt(buf, k);
+                    ShIndicAppend(@out, buf, k, km);
+                    k += 1;
+                }
+                int at = ShBufferLen(@out);
+                ShIndicGlyph(@out, circle, cl, cm);
+                ShSetUnsafe(@out, at, u);
+            }
+            while (k < end) {
+                int km2 = ShMaskAt(buf, k);
+                ShIndicAppend(@out, buf, k, km2);
+                k += 1;
+            }
+            i = end;
+        }
+        nome.Port.CellsDrop(buf, 0);
+        nome.Port.CellsAppend(buf, @out, 0, nome.Port.CellsLen(@out));
+        return 1;
+    }
+    internal static int ShSylApply(byte[] b, int tbl, nome.Port.Cells plan, int stage, nome.Port.Cells buf, nome.Port.Cells op, nome.Port.Cells one, nome.Port.Cells tmp, nome.Port.Cells @out) {
+        // One stage. A lookup whose plan row carries 256 runs on each
+        // syllable's rows apart (F_PER_SYLLABLE: HarfBuzz's matcher stops at
+        // a syllable's edge); the rest run over the run. Consecutive rows
+        // of one kind go together, in lookup order.
+        ShIndicStage(plan, stage, op);
+        int rows = nome.Port.CellsLen(op) / 3;
+        int r = 0;
+        while (r < rows) {
+            int per = ShBit(nome.Port.CellsAt(op, (r * 3) + 2), 256);
+            int q = r;
+            nome.Port.CellsDrop(one, 0);
+            while ((q < rows) && (ShBit(nome.Port.CellsAt(op, (q * 3) + 2), 256) == per)) {
+                nome.Port.CellsPush(one, nome.Port.CellsAt(op, q * 3));
+                nome.Port.CellsPush(one, nome.Port.CellsAt(op, (q * 3) + 1));
+                nome.Port.CellsPush(one, nome.Port.CellsAt(op, (q * 3) + 2));
+                q += 1;
+            }
+            if (per == 0) {
+                ShIndicApply(b, tbl, one, buf);
+            } else {
+                int n = ShBufferLen(buf);
+                int i = 0;
+                nome.Port.CellsDrop(@out, 0);
+                while (i < n) {
+                    int end = ShSylSpanEnd(buf, i);
+                    int start = ShBufferLen(@out);
+                    nome.Port.CellsAppend(@out, buf, i * 12, (end - i) * 12);
+                    ShApplyFrom(b, tbl, one, @out, start);
+                    ShReverseFrom(b, tbl, one, @out, start);
+                    i = end;
+                }
+                nome.Port.CellsDrop(buf, 0);
+                nome.Port.CellsAppend(buf, @out, 0, nome.Port.CellsLen(@out));
+            }
+            r = q;
+        }
+        return 0;
+    }
+    internal static int ShSylLow(nome.Port.Cells buf) {
+        // Every mask back to its feature bits once GSUB is done.
+        int i = 0;
+        while (i < ShBufferLen(buf)) {
+            int low = ShMaskAt(buf, i) % 256;
+            ShSetMask(buf, i, low);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int ShSylPlanRest(byte[] b, int tbl, int ls, int stage, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where) {
+        // Every other feature the caller asks for, at `stage`, global.
+        int n = nome.Port.CellsLen(want);
+        int i = 0;
+        int step = 1;
+        if (n > 0) {
+            if (nome.Port.CellsAt(want, 0) == ShFeatureMarker()) {
+                i = 1;
+                step = 2;
+            }
+        }
+        while (i < n) {
+            int tag = nome.Port.CellsAt(want, i);
+            if (ShUseKnown(tag) == 0) {
+                ShAddCommon(b, tbl, ls, tag, stage, want, @out, where);
+            }
+            i += step;
+        }
+        return 0;
+    }
+    internal static int ShWouldGlyph(int g0, int g1, int g2, int k) {
+        if (k == 0) {
+            return g0;
+        }
+        if (k == 1) {
+            return g1;
+        }
+        return g2;
+    }
+    internal static int ShWouldRule(byte[] b, int r, int count, int classes, int g0, int g1, int g2) {
+        // A (Chain)Rule's input at `r`, its first glyph already matched:
+        // glyph ids, or with `classes` a ClassDef's classes.
+        int n = Fontbytes.FbU16(b, r);
+        int k = 1;
+        if (n != count) {
+            return 0;
+        }
+        while (k < n) {
+            int want = Fontbytes.FbU16(b, (r + 2) + ((k - 1) * 2));
+            int g = ShWouldGlyph(g0, g1, g2, k);
+            int have = g;
+            if (classes > 0) {
+                have = ShClassOf(b, classes, g);
+            }
+            if (have != want) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    internal static int ShWouldSet(byte[] b, int rs, int chain, int classes, int count, int zero, int g0, int g1, int g2) {
+        // Any rule of a (Chain)RuleSet.
+        int n = Fontbytes.FbU16(b, rs);
+        int k = 0;
+        while (k < n) {
+            int r = rs + Fontbytes.FbU16(b, (rs + 2) + (k * 2));
+            if (chain == 0) {
+                int gc = Fontbytes.FbU16(b, r);
+                if (gc == count) {
+                    int ok = 1;
+                    int j = 1;
+                    while (j < gc) {
+                        int want = Fontbytes.FbU16(b, (r + 4) + ((j - 1) * 2));
+                        int g = ShWouldGlyph(g0, g1, g2, j);
+                        int have = g;
+                        if (classes > 0) {
+                            have = ShClassOf(b, classes, g);
+                        }
+                        if (have != want) {
+                            ok = 0;
+                        }
+                        j += 1;
+                    }
+                    if (ok == 1) {
+                        return 1;
+                    }
+                }
+            } else {
+                int back = Fontbytes.FbU16(b, r);
+                int input = (r + 2) + (back * 2);
+                int ahead = Fontbytes.FbU16(b, (input + 2) + ((Fontbytes.FbU16(b, input) - 1) * 2));
+                if ((zero == 0) || ((back == 0) && (ahead == 0))) {
+                    if (ShWouldRule(b, input, count, classes, g0, g1, g2) == 1) {
+                        return 1;
+                    }
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int ShWouldSubtable(byte[] b, int ty, int st, int g0, int g1, int g2, int count, int zero) {
+        int fmt = Fontbytes.FbU16(b, st);
+        if ((ty == 1) || ((ty == 2) || ((ty == 3) || (ty == 8)))) {
+            if (count != 1) {
+                return 0;
+            }
+            if (ShCoverage(b, st + Fontbytes.FbU16(b, st + 2), g0) >= 0) {
+                return 1;
+            }
+            return 0;
+        }
+        if (ty == 4) {
+            int ci = ShCoverage(b, st + Fontbytes.FbU16(b, st + 2), g0);
+            if (ci < 0) {
+                return 0;
+            }
+            int ls = st + Fontbytes.FbU16(b, (st + 6) + (ci * 2));
+            int n = Fontbytes.FbU16(b, ls);
+            int k = 0;
+            while (k < n) {
+                int lig = ls + Fontbytes.FbU16(b, (ls + 2) + (k * 2));
+                int comps = Fontbytes.FbU16(b, lig + 2);
+                if (comps == count) {
+                    int ok = 1;
+                    int j = 1;
+                    while (j < comps) {
+                        if (Fontbytes.FbU16(b, (lig + 4) + ((j - 1) * 2)) != ShWouldGlyph(g0, g1, g2, j)) {
+                            ok = 0;
+                        }
+                        j += 1;
+                    }
+                    if (ok == 1) {
+                        return 1;
+                    }
+                }
+                k += 1;
+            }
+            return 0;
+        }
+        if ((ty == 5) || (ty == 6)) {
+            int chain = ty - 5;
+            if (fmt == 1) {
+                int ci1 = ShCoverage(b, st + Fontbytes.FbU16(b, st + 2), g0);
+                if (ci1 < 0) {
+                    return 0;
+                }
+                if (ci1 >= Fontbytes.FbU16(b, st + 4)) {
+                    return 0;
+                }
+                int off = Fontbytes.FbU16(b, (st + 6) + (ci1 * 2));
+                if (off == 0) {
+                    return 0;
+                }
+                return ShWouldSet(b, st + off, chain, 0, count, zero, g0, g1, g2);
+            }
+            if (fmt == 2) {
+                int cdefAt = st + (2 * (2 + (chain * 1)));
+                int cdef = st + Fontbytes.FbU16(b, cdefAt);
+                int setsAt = st + (6 + (chain * 4));
+                if (ShCoverage(b, st + Fontbytes.FbU16(b, st + 2), g0) < 0) {
+                    return 0;
+                }
+                int cls = ShClassOf(b, cdef, g0);
+                if (cls >= Fontbytes.FbU16(b, setsAt)) {
+                    return 0;
+                }
+                int off2 = Fontbytes.FbU16(b, (setsAt + 2) + (cls * 2));
+                if (off2 == 0) {
+                    return 0;
+                }
+                return ShWouldSet(b, st + off2, chain, cdef, count, zero, g0, g1, g2);
+            }
+            if (fmt == 3) {
+                if (chain == 0) {
+                    int gcount = Fontbytes.FbU16(b, st + 2);
+                    int j3 = 0;
+                    if (gcount != count) {
+                        return 0;
+                    }
+                    while (j3 < gcount) {
+                        if (ShCoverage(b, st + Fontbytes.FbU16(b, (st + 6) + (j3 * 2)), ShWouldGlyph(g0, g1, g2, j3)) < 0) {
+                            return 0;
+                        }
+                        j3 += 1;
+                    }
+                    return 1;
+                } else {
+                    int back3 = Fontbytes.FbU16(b, st + 2);
+                    int input3 = (st + 4) + (back3 * 2);
+                    int icount = Fontbytes.FbU16(b, input3);
+                    int ahead3 = Fontbytes.FbU16(b, (input3 + 2) + (icount * 2));
+                    int j4 = 0;
+                    if (icount != count) {
+                        return 0;
+                    }
+                    if (zero == 1) {
+                        if ((back3 > 0) || (ahead3 > 0)) {
+                            return 0;
+                        }
+                    }
+                    while (j4 < icount) {
+                        if (ShCoverage(b, st + Fontbytes.FbU16(b, (input3 + 2) + (j4 * 2)), ShWouldGlyph(g0, g1, g2, j4)) < 0) {
+                            return 0;
+                        }
+                        j4 += 1;
+                    }
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
+    internal static int ShWouldApply(byte[] b, int tbl, int idx, int g0, int g1, int g2, int count, int zero) {
+        int lk = ShLookupAt(b, tbl, idx);
+        int subs = Fontbytes.FbU16(b, lk + 4);
+        int j = 0;
+        while (j < subs) {
+            int ty = Fontbytes.FbU16(b, lk);
+            int st = lk + Fontbytes.FbU16(b, (lk + 6) + (j * 2));
+            if (ty == 7) {
+                ty = Fontbytes.FbU16(b, st + 2);
+                st += ShU32(b, st + 4);
+            }
+            if (ShWouldSubtable(b, ty, st, g0, g1, g2, count, zero) == 1) {
+                return 1;
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    internal static int ShWould(byte[] b, int tbl, nome.Port.Cells plan, int stage, int g0, int g1, int g2, int count, int zero) {
+        // Would any lookup of this plan stage substitute the sequence?
+        if (tbl < 0) {
+            return 0;
+        }
+        int n = ShPlanLen(plan);
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.CellsAt(plan, i * 3) == stage) {
+                if (ShWouldApply(b, tbl, ShPlanLookup(plan, i), g0, g1, g2, count, zero) == 1) {
+                    return 1;
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int ShHasStage(nome.Port.Cells plan, int stage) {
+        // 1 when the font gave this stage's feature any lookups: HarfBuzz's
+        // non-zero `mask_array` entry.
+        int n = ShPlanLen(plan);
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.CellsAt(plan, i * 3) == stage) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int ShIndicConfig(int script, int field) {
+        // HarfBuzz's `indic_configs`: field 0 the virama, 1 where a reph
+        // goes (a position), 2 how a reph is spelled (0 Ra+H, 1 Ra+H+ZWJ,
+        // 2 an encoded repha), 3 where `blwf` applies (0 before and after the
+        // base, 1 after only). -1 for a script that is not Indic.
+        int v = -1;
+        int rp = 10;
+        int rm = 0;
+        int bm = 0;
+        if (script == 1684371041) {
+            v = 2381;
+        }
+        if (script == 1650814567) {
+            v = 2509;
+            rp = 9;
+        }
+        if (script == 1735750261) {
+            v = 2637;
+            rp = 7;
+        }
+        if (script == 1735748210) {
+            v = 2765;
+        }
+        if (script == 1869773153) {
+            v = 2893;
+            rp = 5;
+        }
+        if (script == 1952542060) {
+            v = 3021;
+            rp = 12;
+        }
+        if (script == 1952803957) {
+            v = 3149;
+            rp = 12;
+            rm = 1;
+            bm = 1;
+        }
+        if (script == 1802396769) {
+            v = 3277;
+            rp = 12;
+            bm = 1;
+        }
+        if (script == 1835825517) {
+            v = 3405;
+            rp = 5;
+            rm = 2;
+        }
+        if (v < 0) {
+            return -1;
+        }
+        if (field == 0) {
+            return v;
+        }
+        if (field == 1) {
+            return rp;
+        }
+        if (field == 2) {
+            return rm;
+        }
+        return bm;
+    }
+    internal static int ShIcConsonant(nome.Port.Cells buf, int i) {
+        // `is_consonant`: C, CS, Ra, CM, V, PLACEHOLDER, DOTTEDCIRCLE.
+        if (ShSylLigated(buf, i) == 1) {
+            return 0;
+        }
+        int c = ShSylCat(buf, i);
+        if (((c == 1) || (c == 18)) || ((c == 15) || (c == 16))) {
+            return 1;
+        }
+        if ((c == 2) || ((c == 10) || (c == 11))) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShIcJoiner(nome.Port.Cells buf, int i) {
+        if (ShSylLigated(buf, i) == 1) {
+            return 0;
+        }
+        if ((ShSylCat(buf, i) == 5) || (ShSylCat(buf, i) == 6)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShIcMatraHalant(nome.Port.Cells buf, int i) {
+        // `is_one_of (M | MPst | H)`.
+        if (ShSylLigated(buf, i) == 1) {
+            return 0;
+        }
+        int c = ShSylCat(buf, i);
+        if ((c == 7) || ((c == 13) || (c == 4))) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShIcPlan(byte[] b, int tbl, int ls, nome.Port.Cells want, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        if ((tbl < 0) || (ls < 0)) {
+            return 0;
+        }
+        nome.Port.Cells where = nome.Port.NewCells();
+        int req = Fontbytes.FbU16(b, ls + 2);
+        ShWhereStart(where);
+        if (req != 65535) {
+            ShAddFeature(b, tbl, req, want, @out, where, 1);
+        }
+        ShAddForced(b, tbl, ls, 1920365166, 0, 1, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1819570785, 0, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1819570797, 0, want, @out, where);
+        ShAddForced(b, tbl, ls, 1819239276, 1, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1667460464, 1, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1853188980, 2, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1634429038, 3, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1919969382, 4, 258, want, @out, where);
+        ShAddForced(b, tbl, ls, 1919644262, 5, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886545254, 6, 260, want, @out, where);
+        ShAddForced(b, tbl, ls, 1651275622, 7, 264, want, @out, where);
+        ShAddForced(b, tbl, ls, 1633842790, 8, 288, want, @out, where);
+        ShAddForced(b, tbl, ls, 1751215206, 9, 272, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886614630, 10, 320, want, @out, where);
+        ShAddForced(b, tbl, ls, 1986098293, 11, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1667916660, 12, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1768843636, 13, 384, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886545267, 13, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1633842803, 13, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1651275635, 13, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886614643, 13, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1751215214, 13, 257, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1919707495, 13, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1667329140, 13, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1668049255, 13, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1919118452, 13, want, @out, where);
+        ShSylPlanRest(b, tbl, ls, 14, want, @out, where);
+        ShSortPlan(@out);
+        return 0;
+    }
+    internal static int ShIcFacePos(byte[] b, int tbl, nome.Port.Cells plan, int g, int virama, int zero, nome.Port.Cells cache) {
+        // `consonant_position_from_face`: below-base when `blwf` or `vatu`
+        // would substitute virama+consonant or consonant+virama (old- and
+        // new-spec orders both, as Uniscribe reads broken fonts), post-base
+        // when `pstf` or `pref` would. Remembered per glyph for the run.
+        int k = 0;
+        while (k < nome.Port.CellsLen(cache)) {
+            if (nome.Port.CellsAt(cache, k) == g) {
+                return nome.Port.CellsAt(cache, k + 1);
+            }
+            k += 2;
+        }
+        int pos = 4;
+        if (((ShWould(b, tbl, plan, 7, virama, g, 0, 2, zero) == 1) || (ShWould(b, tbl, plan, 7, g, virama, 0, 2, zero) == 1)) || ((ShWould(b, tbl, plan, 11, virama, g, 0, 2, zero) == 1) || (ShWould(b, tbl, plan, 11, g, virama, 0, 2, zero) == 1))) {
+            pos = 8;
+        } else if (((ShWould(b, tbl, plan, 10, virama, g, 0, 2, zero) == 1) || (ShWould(b, tbl, plan, 10, g, virama, 0, 2, zero) == 1)) || ((ShWould(b, tbl, plan, 6, virama, g, 0, 2, zero) == 1) || (ShWould(b, tbl, plan, 6, g, virama, 0, 2, zero) == 1))) {
+            pos = 11;
+        }
+        nome.Port.CellsPush(cache, g);
+        nome.Port.CellsPush(cache, pos);
+        return pos;
+    }
+    internal static int ShIcSort(nome.Port.Cells buf, int s, int e, nome.Port.Cells order, nome.Port.Cells temp) {
+        // The syllable's rows stably by position; `order` answers, for each
+        // place, the offset its row came from.
+        nome.Port.CellsDrop(order, 0);
+        int i = s;
+        while (i < e) {
+            nome.Port.CellsPush(order, i - s);
+            i += 1;
+        }
+        int n = e - s;
+        int i2 = 1;
+        while (i2 < n) {
+            int v = nome.Port.CellsAt(order, i2);
+            int key = ShSylPos(buf, s + v);
+            int j = i2 - 1;
+            while ((j >= 0) && (ShSylPos(buf, s + nome.Port.CellsAt(order, j)) > key)) {
+                nome.Port.CellsSet(order, j + 1, nome.Port.CellsAt(order, j));
+                j -= 1;
+            }
+            nome.Port.CellsSet(order, j + 1, v);
+            i2 += 1;
+        }
+        nome.Port.CellsDrop(temp, 0);
+        int i3 = 0;
+        while (i3 < n) {
+            int from = s + nome.Port.CellsAt(order, i3);
+            int m = ShMaskAt(buf, from);
+            ShIndicAppend(temp, buf, from, m);
+            i3 += 1;
+        }
+        int f = 0;
+        while (f < nome.Port.CellsLen(temp)) {
+            nome.Port.CellsSet(buf, (s * 12) + f, nome.Port.CellsAt(temp, f));
+            f += 1;
+        }
+        return 0;
+    }
+    internal static int ShIcSwapOrder(nome.Port.Cells order, int a, int z) {
+        // `order` reversed from `a` to `z` exclusive, with the rows.
+        int i = a;
+        int j = z - 1;
+        while (i < j) {
+            int t = nome.Port.CellsAt(order, i);
+            nome.Port.CellsSet(order, i, nome.Port.CellsAt(order, j));
+            nome.Port.CellsSet(order, j, t);
+            i += 1;
+            j -= 1;
+        }
+        return 0;
+    }
+    internal static int ShIcInitial(byte[] b, int tbl, nome.Port.Cells plan, nome.Port.Cells buf, int s, int e, int script, int old, int zero, nome.Port.Cells order, nome.Port.Cells temp) {
+        // `initial_reordering_consonant_syllable`, which serves vowel,
+        // standalone and broken syllables too (their vowels, placeholders
+        // and dotted circles count as consonants).
+        int rephMode = ShIndicConfig(script, 2);
+        int blwfMode = ShIndicConfig(script, 3);
+        int @base = e;
+        int hasReph = 0;
+        int limit = s;
+        if ((script == 1802396769) && ((s + 3) <= e)) {
+            if ((ShSylIs(buf, s, 15) == 1) && ((ShSylIs(buf, s + 1, 4) == 1) && (ShSylIs(buf, s + 2, 6) == 1))) {
+                ShSylMerge(buf, s + 1, s + 3);
+                ShSylShift(buf, s + 2, s + 1, temp);
+            }
+        }
+        if ((ShHasStage(plan, 4) == 1) && ((s + 3) <= e)) {
+            if (((rephMode == 0) && (ShIcJoiner(buf, s + 2) == 0)) || ((rephMode == 1) && (ShSylCat(buf, s + 2) == 6))) {
+                int r0 = ShGlyphAt(buf, s);
+                int r1 = ShGlyphAt(buf, s + 1);
+                int r2 = 0;
+                if (rephMode == 1) {
+                    r2 = ShGlyphAt(buf, s + 2);
+                }
+                if ((ShWould(b, tbl, plan, 4, r0, r1, r2, 2, zero) == 1) || ((rephMode == 1) && (ShWould(b, tbl, plan, 4, r0, r1, r2, 3, zero) == 1))) {
+                    limit += 2;
+                    while ((limit < e) && (ShIcJoiner(buf, limit) == 1)) {
+                        limit += 1;
+                    }
+                    @base = s;
+                    hasReph = 1;
+                }
+            }
+        }
+        if ((hasReph == 0) && ((rephMode == 2) && (ShSylCat(buf, s) == 14))) {
+            limit += 1;
+            while ((limit < e) && (ShIcJoiner(buf, limit) == 1)) {
+                limit += 1;
+            }
+            @base = s;
+            hasReph = 1;
+        }
+        int i = e;
+        int seenBelow = 0;
+        int going = 1;
+        while (going == 1) {
+            i -= 1;
+            if (ShIcConsonant(buf, i) == 1) {
+                int p = ShSylPos(buf, i);
+                if ((p != 8) && ((p != 11) || (seenBelow == 1))) {
+                    @base = i;
+                    going = 0;
+                } else {
+                    if (p == 8) {
+                        seenBelow = 1;
+                    }
+                    @base = i;
+                }
+            } else if ((s < i) && ((ShSylCat(buf, i) == 6) && (ShSylCat(buf, i - 1) == 4))) {
+                going = 0;
+            }
+            if (i <= limit) {
+                going = 0;
+            }
+        }
+        if ((hasReph == 1) && ((@base == s) && ((limit - @base) <= 2))) {
+            hasReph = 0;
+        }
+        int i4 = s;
+        while (i4 < @base) {
+            if (ShSylPos(buf, i4) > 3) {
+                ShSylSetPos(buf, i4, 3);
+            }
+            i4 += 1;
+        }
+        if (@base < e) {
+            ShSylSetPos(buf, @base, 4);
+        }
+        if (hasReph == 1) {
+            ShSylSetPos(buf, s, 1);
+        }
+        if (old == 1) {
+            int i5 = @base + 1;
+            int done = 0;
+            while ((i5 < e) && (done == 0)) {
+                if (ShSylCat(buf, i5) == 4) {
+                    int j = e - 1;
+                    int seek = 1;
+                    while ((j > i5) && (seek == 1)) {
+                        if ((ShIcConsonant(buf, j) == 1) || ((script == 1802396769) && (ShSylCat(buf, j) == 4))) {
+                            seek = 0;
+                        } else {
+                            j -= 1;
+                        }
+                    }
+                    if ((ShSylCat(buf, j) != 4) && (j > i5)) {
+                        ShSylShift(buf, i5, j, temp);
+                    }
+                    done = 1;
+                }
+                i5 += 1;
+            }
+        }
+        int lastPos = 0;
+        int i6 = s;
+        while (i6 < e) {
+            int c = ShSylCat(buf, i6);
+            if ((((c == 5) || (c == 6)) || ((c == 3) || (c == 12))) || ((c == 16) || (c == 4))) {
+                ShSylSetPos(buf, i6, lastPos);
+                if ((c == 4) && (lastPos == 2)) {
+                    int j2 = i6;
+                    int look = 1;
+                    while ((j2 > s) && (look == 1)) {
+                        if (ShSylPos(buf, j2 - 1) != 2) {
+                            int pp = ShSylPos(buf, j2 - 1);
+                            ShSylSetPos(buf, i6, pp);
+                            look = 0;
+                        }
+                        j2 -= 1;
+                    }
+                }
+            } else if (ShSylPos(buf, i6) != 13) {
+                if ((c == 13) && ((i6 > s) && (ShSylCat(buf, i6 - 1) == 8))) {
+                    int mp = ShSylPos(buf, i6);
+                    ShSylSetPos(buf, i6 - 1, mp);
+                }
+                lastPos = ShSylPos(buf, i6);
+            }
+            i6 += 1;
+        }
+        int last = @base;
+        int i7 = @base + 1;
+        while (i7 < e) {
+            if (ShIcConsonant(buf, i7) == 1) {
+                int cpos = ShSylPos(buf, i7);
+                int j3 = last + 1;
+                while (j3 < i7) {
+                    if (ShSylPos(buf, j3) < 13) {
+                        ShSylSetPos(buf, j3, cpos);
+                    }
+                    j3 += 1;
+                }
+                last = i7;
+            } else if ((ShSylCat(buf, i7) == 7) || (ShSylCat(buf, i7) == 13)) {
+                last = i7;
+            }
+            i7 += 1;
+        }
+        ShIcSort(buf, s, e, order, temp);
+        int firstLeft = e;
+        int lastLeft = e;
+        int i8 = s;
+        int seek2 = 1;
+        @base = e;
+        while ((i8 < e) && (seek2 == 1)) {
+            if (ShSylPos(buf, i8) == 4) {
+                @base = i8;
+                seek2 = 0;
+            } else if (ShSylPos(buf, i8) == 2) {
+                if (firstLeft == e) {
+                    firstLeft = i8;
+                }
+                lastLeft = i8;
+            }
+            i8 += 1;
+        }
+        if (firstLeft < lastLeft) {
+            ShSylReverse(buf, firstLeft, lastLeft + 1, temp);
+            ShIcSwapOrder(order, firstLeft - s, (lastLeft - s) + 1);
+            int i9 = firstLeft;
+            int j4 = firstLeft;
+            while (j4 <= lastLeft) {
+                if ((ShSylCat(buf, j4) == 7) || (ShSylCat(buf, j4) == 13)) {
+                    ShSylReverse(buf, i9, j4 + 1, temp);
+                    ShIcSwapOrder(order, i9 - s, (j4 - s) + 1);
+                    i9 = j4 + 1;
+                }
+                j4 += 1;
+            }
+        }
+        if ((old == 1) || ((e - s) > 127)) {
+            ShSylMerge(buf, @base, e);
+        } else {
+            int i10 = @base;
+            while (i10 < e) {
+                if (nome.Port.CellsAt(order, i10 - s) != 255) {
+                    int lo = i10;
+                    int hi = i10;
+                    int j5 = s + nome.Port.CellsAt(order, i10 - s);
+                    while (j5 != i10) {
+                        int nxt = s + nome.Port.CellsAt(order, j5 - s);
+                        if (j5 < lo) {
+                            lo = j5;
+                        }
+                        if (j5 > hi) {
+                            hi = j5;
+                        }
+                        nome.Port.CellsSet(order, j5 - s, 255);
+                        j5 = nxt;
+                    }
+                    if (lo < @base) {
+                        lo = @base;
+                    }
+                    ShSylMerge(buf, lo, hi + 1);
+                }
+                i10 += 1;
+            }
+        }
+        int i11 = s;
+        while ((i11 < e) && (ShSylPos(buf, i11) == 1)) {
+            ShSylAdd(buf, i11, 2);
+            i11 += 1;
+        }
+        int i12 = s;
+        while (i12 < @base) {
+            ShSylAdd(buf, i12, 16);
+            if ((old == 0) && (blwfMode == 0)) {
+                ShSylAdd(buf, i12, 8);
+            }
+            i12 += 1;
+        }
+        int i13 = @base + 1;
+        while (i13 < e) {
+            ShSylAdd(buf, i13, 8);
+            ShSylAdd(buf, i13, 32);
+            ShSylAdd(buf, i13, 64);
+            i13 += 1;
+        }
+        if ((old == 1) && (script == 1684371041)) {
+            int i14 = s;
+            while ((i14 + 1) < @base) {
+                if ((ShSylCat(buf, i14) == 15) && ((ShSylCat(buf, i14 + 1) == 4) && (((i14 + 2) == @base) || (ShSylCat(buf, i14 + 2) != 6)))) {
+                    ShSylAdd(buf, i14, 8);
+                    ShSylAdd(buf, i14 + 1, 8);
+                }
+                i14 += 1;
+            }
+        }
+        if ((ShHasStage(plan, 6) == 1) && ((@base + 2) < e)) {
+            int i15 = @base + 1;
+            int seek3 = 1;
+            while (((i15 + 1) < e) && (seek3 == 1)) {
+                int p0 = ShGlyphAt(buf, i15);
+                int p1 = ShGlyphAt(buf, i15 + 1);
+                if (ShWould(b, tbl, plan, 6, p0, p1, 0, 2, zero) == 1) {
+                    ShSylAdd(buf, i15, 4);
+                    ShSylAdd(buf, i15 + 1, 4);
+                    seek3 = 0;
+                } else {
+                    i15 += 1;
+                }
+            }
+        }
+        int i16 = s + 1;
+        while (i16 < e) {
+            if (ShIcJoiner(buf, i16) == 1) {
+                int non = ShSylCat(buf, i16);
+                int j6 = i16;
+                int walk = 1;
+                while (walk == 1) {
+                    j6 -= 1;
+                    if (non == 5) {
+                        ShSylDrop(buf, j6, 16);
+                    }
+                    if ((j6 <= s) || (ShIcConsonant(buf, j6) == 1)) {
+                        walk = 0;
+                    }
+                }
+            }
+            i16 += 1;
+        }
+        return 0;
+    }
+    internal static int ShIcFinal(nome.Port.Cells buf, int s, int e, int script, int tryPrefIn, nome.Port.Cells temp) {
+        // `final_reordering_syllable_indic`: the base found again, a
+        // pre-base matra moved closer, the reph and a pre-base-reordering
+        // consonant moved to their places, and `init` for a left matra
+        // that starts a word.
+        int rephPos = ShIndicConfig(script, 1);
+        int tryPref = tryPrefIn;
+        int @base = s;
+        int found = 0;
+        while ((@base < e) && (found == 0)) {
+            if (ShSylPos(buf, @base) >= 4) {
+                found = 1;
+                if ((tryPref == 1) && ((@base + 1) < e)) {
+                    int i = @base + 1;
+                    int seek = 1;
+                    while ((i < e) && (seek == 1)) {
+                        if (ShBit(ShMaskAt(buf, i), 4) == 1) {
+                            if (ShSylLigated(buf, i) == 0) {
+                                @base = i;
+                                while ((@base < e) && (ShSylIs(buf, @base, 4) == 1)) {
+                                    @base += 1;
+                                }
+                                if (@base < e) {
+                                    ShSylSetPos(buf, @base, 4);
+                                }
+                                tryPref = 0;
+                            }
+                            seek = 0;
+                        }
+                        i += 1;
+                    }
+                }
+                if (@base < e) {
+                    if (script == 1835825517) {
+                        int i2 = @base + 1;
+                        int go2 = 1;
+                        while ((i2 < e) && (go2 == 1)) {
+                            while ((i2 < e) && (ShIcJoiner(buf, i2) == 1)) {
+                                i2 += 1;
+                            }
+                            if ((i2 == e) || (ShSylIs(buf, i2, 4) == 0)) {
+                                go2 = 0;
+                            } else {
+                                i2 += 1;
+                                while ((i2 < e) && (ShIcJoiner(buf, i2) == 1)) {
+                                    i2 += 1;
+                                }
+                                if (i2 < e) {
+                                    if ((ShIcConsonant(buf, i2) == 1) && (ShSylPos(buf, i2) == 8)) {
+                                        @base = i2;
+                                        ShSylSetPos(buf, @base, 4);
+                                    }
+                                }
+                                i2 += 1;
+                            }
+                        }
+                    }
+                    if ((s < @base) && (ShSylPos(buf, @base) > 4)) {
+                        @base -= 1;
+                    }
+                }
+            } else {
+                @base += 1;
+            }
+        }
+        if ((@base == e) && ((s < @base) && (ShSylIs(buf, @base - 1, 6) == 1))) {
+            @base -= 1;
+        }
+        if (@base < e) {
+            while ((s < @base) && ((ShSylIs(buf, @base, 3) == 1) || (ShSylIs(buf, @base, 4) == 1))) {
+                @base -= 1;
+            }
+        }
+        if (((s + 1) < e) && (s < @base)) {
+            int newPos = @base - 1;
+            if (@base == e) {
+                newPos = @base - 2;
+            }
+            if ((script != 1835825517) && (script != 1952542060)) {
+                int search = 1;
+                while (search == 1) {
+                    search = 0;
+                    while ((newPos > s) && (ShIcMatraHalant(buf, newPos) == 0)) {
+                        newPos -= 1;
+                    }
+                    if ((ShSylIs(buf, newPos, 4) == 1) && (ShSylPos(buf, newPos) != 2)) {
+                        if ((newPos + 1) < e) {
+                            if (ShSylCat(buf, newPos + 1) == 6) {
+                                if (newPos > s) {
+                                    newPos -= 1;
+                                    search = 1;
+                                }
+                            }
+                        }
+                    } else {
+                        newPos = s;
+                    }
+                }
+            }
+            if ((s < newPos) && (ShSylPos(buf, newPos) != 2)) {
+                int i3 = newPos;
+                while (i3 > s) {
+                    if (ShSylPos(buf, i3 - 1) == 2) {
+                        int oldPos = i3 - 1;
+                        if ((oldPos < @base) && (@base <= newPos)) {
+                            @base -= 1;
+                        }
+                        ShSylShift(buf, oldPos, newPos, temp);
+                        int to = @base + 1;
+                        if (to > e) {
+                            to = e;
+                        }
+                        ShSylMerge(buf, newPos, to);
+                        newPos -= 1;
+                    }
+                    i3 -= 1;
+                }
+            } else {
+                int i4 = s;
+                int seek4 = 1;
+                while ((i4 < @base) && (seek4 == 1)) {
+                    if (ShSylPos(buf, i4) == 2) {
+                        int to2 = @base + 1;
+                        if (to2 > e) {
+                            to2 = e;
+                        }
+                        ShSylMerge(buf, i4, to2);
+                        seek4 = 0;
+                    }
+                    i4 += 1;
+                }
+            }
+        }
+        if (((s + 1) < e) && (ShSylPos(buf, s) == 1)) {
+            int encoded = 0;
+            if (ShSylCat(buf, s) == 14) {
+                encoded = 1;
+            }
+            if (encoded != ShSylLigated(buf, s)) {
+                int toPos = -1;
+                if (rephPos != 12) {
+                    int n2 = s + 1;
+                    while ((n2 < @base) && (ShSylIs(buf, n2, 4) == 0)) {
+                        n2 += 1;
+                    }
+                    if ((n2 < @base) && (ShSylIs(buf, n2, 4) == 1)) {
+                        if (((n2 + 1) < @base) && (ShIcJoiner(buf, n2 + 1) == 1)) {
+                            n2 += 1;
+                        }
+                        toPos = n2;
+                    }
+                }
+                if ((toPos < 0) && (rephPos == 5)) {
+                    int n3 = @base;
+                    while (((n3 + 1) < e) && (ShSylPos(buf, n3 + 1) <= 5)) {
+                        n3 += 1;
+                    }
+                    if (n3 < e) {
+                        toPos = n3;
+                    }
+                }
+                if ((toPos < 0) && (rephPos == 9)) {
+                    int n4 = @base;
+                    while (((n4 + 1) < e) && ((ShSylPos(buf, n4 + 1) != 11) && ((ShSylPos(buf, n4 + 1) != 12) && (ShSylPos(buf, n4 + 1) != 13)))) {
+                        n4 += 1;
+                    }
+                    if (n4 < e) {
+                        toPos = n4;
+                    }
+                }
+                if (toPos < 0) {
+                    int n5 = s + 1;
+                    while ((n5 < @base) && (ShSylIs(buf, n5, 4) == 0)) {
+                        n5 += 1;
+                    }
+                    if ((n5 < @base) && (ShSylIs(buf, n5, 4) == 1)) {
+                        if (((n5 + 1) < @base) && (ShIcJoiner(buf, n5 + 1) == 1)) {
+                            n5 += 1;
+                        }
+                        toPos = n5;
+                    }
+                }
+                if (toPos < 0) {
+                    int n6 = e - 1;
+                    while ((n6 > s) && (ShSylPos(buf, n6) == 13)) {
+                        n6 -= 1;
+                    }
+                    if (ShSylIs(buf, n6, 4) == 1) {
+                        int i5 = @base + 1;
+                        while (i5 < n6) {
+                            if ((ShSylCat(buf, i5) == 7) || (ShSylCat(buf, i5) == 13)) {
+                                n6 -= 1;
+                            }
+                            i5 += 1;
+                        }
+                    }
+                    toPos = n6;
+                }
+                ShSylMerge(buf, s, toPos + 1);
+                ShSylShift(buf, s, toPos, temp);
+                if ((s < @base) && (@base <= toPos)) {
+                    @base -= 1;
+                }
+            }
+        }
+        if ((tryPref == 1) && ((@base + 1) < e)) {
+            int i6 = @base + 1;
+            int seek6 = 1;
+            while ((i6 < e) && (seek6 == 1)) {
+                if (ShBit(ShMaskAt(buf, i6), 4) == 1) {
+                    if (ShSylLigated(buf, i6) == 1) {
+                        int np = @base;
+                        if ((script != 1835825517) && (script != 1952542060)) {
+                            while ((np > s) && (ShIcMatraHalant(buf, np - 1) == 0)) {
+                                np -= 1;
+                            }
+                        }
+                        if ((np > s) && (ShSylIs(buf, np - 1, 4) == 1)) {
+                            if ((np < e) && (ShIcJoiner(buf, np) == 1)) {
+                                np += 1;
+                            }
+                        }
+                        ShSylMerge(buf, np, i6 + 1);
+                        ShSylShift(buf, i6, np, temp);
+                        if ((np <= @base) && (@base < i6)) {
+                            @base += 1;
+                        }
+                    }
+                    seek6 = 0;
+                }
+                i6 += 1;
+            }
+        }
+        if (ShSylPos(buf, s) == 2) {
+            if ((s == 0) || (ShSylWordy(buf, s - 1) == 0)) {
+                ShSylAdd(buf, s, 128);
+            } else {
+                ShMarkUnsafe(buf, s - 1, s + 1);
+            }
+        }
+        return 0;
+    }
+    internal static int ShIcGsub(byte[] b, int tbl, int ls, nome.Port.Cells norm, int script, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells plan, int old) {
+        // The Indic shaper's substitution over the run, into `buf`.
+        nome.Port.Cells syl = nome.Port.NewCells();
+        nome.Port.Cells op = nome.Port.NewCells();
+        nome.Port.Cells one = nome.Port.NewCells();
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells temp = nome.Port.NewCells();
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells cache = nome.Port.NewCells();
+        int zero = 1;
+        int virama = Cmap.GlyphFor(b, ShIndicConfig(script, 0));
+        if ((old == 1) || (script == 1835825517)) {
+            zero = 0;
+        }
+        ShIcPlan(b, tbl, ls, want, plan);
+        ShSylScan(norm, 0, syl);
+        ShSylRows(b, norm, syl, buf);
+        ShSylApply(b, tbl, plan, 0, buf, op, one, tmp, @out);
+        ShSylApply(b, tbl, plan, 1, buf, op, one, tmp, @out);
+        if (virama > 0) {
+            int i = 0;
+            while (i < ShBufferLen(buf)) {
+                if (ShSylPos(buf, i) == 4) {
+                    int g = ShGlyphAt(buf, i);
+                    int p = ShIcFacePos(b, tbl, plan, g, virama, zero, cache);
+                    ShSylSetPos(buf, i, p);
+                }
+                i += 1;
+            }
+        }
+        ShSylCircles(b, buf, 4, 11, 14, 14, @out);
+        int at = 0;
+        while (at < ShBufferLen(buf)) {
+            int end = ShSylSpanEnd(buf, at);
+            int kind = ShSylType(buf, at);
+            if ((kind <= 2) || (kind == 4)) {
+                ShIcInitial(b, tbl, plan, buf, at, end, script, old, zero, order, temp);
+            }
+            at = end;
+        }
+        int st = 2;
+        while (st <= 12) {
+            ShSylApply(b, tbl, plan, st, buf, op, one, tmp, @out);
+            st += 1;
+        }
+        int at2 = 0;
+        int pref = ShHasStage(plan, 6);
+        while (at2 < ShBufferLen(buf)) {
+            int end2 = ShSylSpanEnd(buf, at2);
+            int kind2 = ShSylType(buf, at2);
+            if ((kind2 <= 2) || (kind2 == 4)) {
+                ShIcFinal(buf, at2, end2, script, pref, temp);
+            }
+            at2 = end2;
+        }
+        ShSylApply(b, tbl, plan, 13, buf, op, one, tmp, @out);
+        ShSylApply(b, tbl, plan, 14, buf, op, one, tmp, @out);
+        ShSylLow(buf);
+        return 0;
+    }
+    internal static int ShKmPlan(byte[] b, int tbl, int ls, nome.Port.Cells want, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        if ((tbl < 0) || (ls < 0)) {
+            return 0;
+        }
+        nome.Port.Cells where = nome.Port.NewCells();
+        int req = Fontbytes.FbU16(b, ls + 2);
+        ShWhereStart(where);
+        if (req != 65535) {
+            ShAddFeature(b, tbl, req, want, @out, where, 1);
+        }
+        ShAddForced(b, tbl, ls, 1920365166, 0, 1, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1819570785, 0, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1819570797, 0, want, @out, where);
+        ShAddForced(b, tbl, ls, 1819239276, 1, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1667460464, 1, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886545254, 1, 258, want, @out, where);
+        ShAddForced(b, tbl, ls, 1651275622, 1, 260, want, @out, where);
+        ShAddForced(b, tbl, ls, 1633842790, 1, 264, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886614630, 1, 272, want, @out, where);
+        ShAddForced(b, tbl, ls, 1667654002, 1, 288, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886545267, 2, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1633842803, 2, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1651275635, 2, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886614643, 2, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1668049255, 2, 1, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1919707495, 2, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1667329140, 2, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1919118452, 2, want, @out, where);
+        ShSylPlanRest(b, tbl, ls, 2, want, @out, where);
+        ShSortPlan(@out);
+        return 0;
+    }
+    internal static int ShKmReorder(nome.Port.Cells buf, int s, int e, int cfar, nome.Port.Cells temp) {
+        // `reorder_consonant_syllable`: post-base masks; a Coeng+Ro moves
+        // to the front as `pref` (what follows it `cfar`), a left vowel
+        // piece to the start.
+        int i = s + 1;
+        while (i < e) {
+            ShSylAdd(buf, i, 4);
+            ShSylAdd(buf, i, 8);
+            ShSylAdd(buf, i, 16);
+            i += 1;
+        }
+        int coengs = 0;
+        int i2 = s + 1;
+        while (i2 < e) {
+            if ((ShSylCat(buf, i2) == 4) && ((coengs <= 2) && ((i2 + 1) < e))) {
+                coengs += 1;
+                if (ShSylCat(buf, i2 + 1) == 15) {
+                    ShSylAdd(buf, i2, 2);
+                    ShSylAdd(buf, i2 + 1, 2);
+                    ShSylMerge(buf, s, i2 + 2);
+                    ShSylShift(buf, i2, s, temp);
+                    ShSylShift(buf, i2 + 1, s + 1, temp);
+                    if (cfar == 1) {
+                        int j = i2 + 2;
+                        while (j < e) {
+                            ShSylAdd(buf, j, 32);
+                            j += 1;
+                        }
+                    }
+                    coengs = 2;
+                }
+            } else if (ShSylCat(buf, i2) == 22) {
+                ShSylMerge(buf, s, i2 + 1);
+                ShSylShift(buf, i2, s, temp);
+            }
+            i2 += 1;
+        }
+        return 0;
+    }
+    internal static int ShKmGsub(byte[] b, int tbl, int ls, nome.Port.Cells norm, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells plan) {
+        // The Khmer shaper's substitution over the run, into `buf`.
+        nome.Port.Cells syl = nome.Port.NewCells();
+        nome.Port.Cells op = nome.Port.NewCells();
+        nome.Port.Cells one = nome.Port.NewCells();
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells temp = nome.Port.NewCells();
+        int cfar = 0;
+        ShKmPlan(b, tbl, ls, want, plan);
+        if (tbl >= 0) {
+            if (ls >= 0) {
+                if (ShFindFeature(b, tbl, ls, 1667654002) >= 0) {
+                    cfar = 1;
+                }
+            }
+        }
+        ShSylScan(norm, 1, syl);
+        ShSylRows(b, norm, syl, buf);
+        ShSylApply(b, tbl, plan, 0, buf, op, one, tmp, @out);
+        ShSylCircles(b, buf, 1, 11, -1, 0, @out);
+        int at = 0;
+        while (at < ShBufferLen(buf)) {
+            int end = ShSylSpanEnd(buf, at);
+            if (ShSylType(buf, at) <= 1) {
+                ShKmReorder(buf, at, end, cfar, temp);
+            }
+            at = end;
+        }
+        ShSylApply(b, tbl, plan, 1, buf, op, one, tmp, @out);
+        ShSylApply(b, tbl, plan, 2, buf, op, one, tmp, @out);
+        ShSylLow(buf);
+        return 0;
+    }
+    internal static int ShMyPlan(byte[] b, int tbl, int ls, nome.Port.Cells want, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        if ((tbl < 0) || (ls < 0)) {
+            return 0;
+        }
+        nome.Port.Cells where = nome.Port.NewCells();
+        int req = Fontbytes.FbU16(b, ls + 2);
+        ShWhereStart(where);
+        if (req != 65535) {
+            ShAddFeature(b, tbl, req, want, @out, where, 1);
+        }
+        ShAddForced(b, tbl, ls, 1920365166, 0, 1, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1819570785, 0, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1819570797, 0, want, @out, where);
+        ShAddForced(b, tbl, ls, 1819239276, 1, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1667460464, 1, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1919969382, 2, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886545254, 3, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1651275622, 4, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886614630, 5, 257, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886545267, 6, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1633842803, 6, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1651275635, 6, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886614643, 6, 1, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1919707495, 6, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1667329140, 6, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1668049255, 6, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1818847073, 6, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1919118452, 6, want, @out, where);
+        ShSylPlanRest(b, tbl, ls, 6, want, @out, where);
+        ShSortPlan(@out);
+        return 0;
+    }
+    internal static int ShMyConsonant(nome.Port.Cells buf, int i) {
+        // C, CS, Ra, IV, GB, DOTTEDCIRCLE -- not CM -- and not a ligature.
+        if (ShSylLigated(buf, i) == 1) {
+            return 0;
+        }
+        int c = ShSylCat(buf, i);
+        if (((c == 1) || (c == 18)) || ((c == 15) || (c == 2))) {
+            return 1;
+        }
+        if ((c == 10) || (c == 11)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShMyReorder(nome.Port.Cells buf, int s, int e, nome.Port.Cells temp) {
+        // `initial_reordering_consonant_syllable` for Myanmar: a kinzi
+        // (Ra, Asat, H) after the base, medial Ra and left vowels before it,
+        // below marks in their place -- then HarfBuzz's buffer sort, which
+        // merges what it moves, and the left matras flipped back.
+        int @base = e;
+        int hasReph = 0;
+        int limit = s;
+        if ((s + 3) <= e) {
+            if ((ShSylCat(buf, s) == 15) && ((ShSylCat(buf, s + 1) == 32) && (ShSylCat(buf, s + 2) == 4))) {
+                limit += 3;
+                @base = s;
+                hasReph = 1;
+            }
+        }
+        if (hasReph == 0) {
+            @base = limit;
+        }
+        int i = limit;
+        int seek = 1;
+        while ((i < e) && (seek == 1)) {
+            if (ShMyConsonant(buf, i) == 1) {
+                @base = i;
+                seek = 0;
+            } else {
+                i += 1;
+            }
+        }
+        int i2 = s;
+        int p = 5;
+        if (hasReph == 1) {
+            while (i2 < (s + 3)) {
+                ShSylSetPos(buf, i2, 5);
+                i2 += 1;
+            }
+        }
+        while (i2 < @base) {
+            ShSylSetPos(buf, i2, 3);
+            i2 += 1;
+        }
+        if (i2 < e) {
+            ShSylSetPos(buf, i2, 4);
+            i2 += 1;
+        }
+        while (i2 < e) {
+            int c = ShSylCat(buf, i2);
+            if (c == 36) {
+                ShSylSetPos(buf, i2, 3);
+            } else if (c == 22) {
+                ShSylSetPos(buf, i2, 2);
+            } else if (c == 40) {
+                int before = ShSylPos(buf, i2 - 1);
+                ShSylSetPos(buf, i2, before);
+            } else if ((p == 5) && (c == 21)) {
+                p = 8;
+                ShSylSetPos(buf, i2, p);
+            } else if ((p == 8) && (c == 9)) {
+                ShSylSetPos(buf, i2, 7);
+            } else if ((p == 8) && (c == 21)) {
+                ShSylSetPos(buf, i2, p);
+            } else if ((p == 8) && (c != 9)) {
+                p = 9;
+                ShSylSetPos(buf, i2, p);
+            } else {
+                ShSylSetPos(buf, i2, p);
+            }
+            i2 += 1;
+        }
+        int i3 = s + 1;
+        while (i3 < e) {
+            int key = ShSylPos(buf, i3);
+            int j = i3;
+            while ((j > s) && (ShSylPos(buf, j - 1) > key)) {
+                j -= 1;
+            }
+            if (j != i3) {
+                ShSylMerge(buf, j, i3 + 1);
+                ShSylShift(buf, i3, j, temp);
+            }
+            i3 += 1;
+        }
+        int firstLeft = e;
+        int lastLeft = e;
+        int i4 = s;
+        while (i4 < e) {
+            if (ShSylPos(buf, i4) == 2) {
+                if (firstLeft == e) {
+                    firstLeft = i4;
+                }
+                lastLeft = i4;
+            }
+            i4 += 1;
+        }
+        if (firstLeft < lastLeft) {
+            ShSylReverse(buf, firstLeft, lastLeft + 1, temp);
+            int i5 = firstLeft;
+            int j2 = firstLeft;
+            while (j2 <= lastLeft) {
+                if (ShSylCat(buf, j2) == 22) {
+                    ShSylReverse(buf, i5, j2 + 1, temp);
+                    i5 = j2 + 1;
+                }
+                j2 += 1;
+            }
+        }
+        return 0;
+    }
+    internal static int ShMyGsub(byte[] b, int tbl, int ls, nome.Port.Cells norm, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells plan) {
+        // The Myanmar shaper's substitution over the run, into `buf`.
+        nome.Port.Cells syl = nome.Port.NewCells();
+        nome.Port.Cells op = nome.Port.NewCells();
+        nome.Port.Cells one = nome.Port.NewCells();
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells temp = nome.Port.NewCells();
+        ShMyPlan(b, tbl, ls, want, plan);
+        ShSylScan(norm, 2, syl);
+        ShSylRows(b, norm, syl, buf);
+        ShSylApply(b, tbl, plan, 0, buf, op, one, tmp, @out);
+        ShSylApply(b, tbl, plan, 1, buf, op, one, tmp, @out);
+        ShSylCircles(b, buf, 1, 11, -1, 0, @out);
+        int at = 0;
+        while (at < ShBufferLen(buf)) {
+            int end = ShSylSpanEnd(buf, at);
+            if (ShSylType(buf, at) <= 1) {
+                ShMyReorder(buf, at, end, temp);
+            }
+            at = end;
+        }
+        int st = 2;
+        while (st <= 6) {
+            ShSylApply(b, tbl, plan, st, buf, op, one, tmp, @out);
+            st += 1;
+        }
+        ShSylLow(buf);
+        return 0;
+    }
+    public static int ShPreClusters(nome.Port.Cells cps, nome.Port.Cells cls) {
+        // `hb_form_clusters`: a character that continues the one before it
+        // (a mark, a ZWJ) takes its cluster.
+        nome.Port.CellsDrop(cls, 0);
+        int n = nome.Port.CellsLen(cps);
+        int i = 0;
+        while (i < n) {
+            if ((i > 0) && (ShContinues(nome.Port.CellsAt(cps, i)) == 1)) {
+                nome.Port.CellsPush(cls, nome.Port.CellsAt(cls, i - 1));
+            } else {
+                nome.Port.CellsPush(cls, i);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int ShVowelConstraints(int script, nome.Port.Cells cps, nome.Port.Cells cls, int flip, nome.Port.Cells @out, nome.Port.Cells ocls) {
+        // `_hb_preprocess_text_vowel_constraints` (the Indic and USE
+        // shapers): a sequence `nome.intable` lists -- an independent vowel
+        // and a sign that together spell another vowel -- gets U+25CC before
+        // its last character, in that character's cluster. Forced right to
+        // left HarfBuzz reads the graphemes reversed, so only a sequence
+        // inside one grapheme can match then.
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsDrop(ocls, 0);
+        int first = Intable.InVowelFirst(script);
+        int n = nome.Port.CellsLen(cps);
+        int i = 0;
+        if (first < 0) {
+            nome.Port.CellsAppend(@out, cps, 0, n);
+            nome.Port.CellsAppend(ocls, cls, 0, n);
+            return 0;
+        }
+        while (i < n) {
+            int r = first;
+            int hit = 0;
+            while ((hit == 0) && ((r < Intable.InVowelRows()) && (Intable.InVowelField(r, 0) == script))) {
+                int vlen = Intable.InVowelField(r, 1);
+                if ((i + vlen) < (n + 1)) {
+                    int k = 0;
+                    int ok = 1;
+                    while (k < vlen) {
+                        if (nome.Port.CellsAt(cps, i + k) != Intable.InVowelField(r, k + 2)) {
+                            ok = 0;
+                        }
+                        if (flip == 1) {
+                            if (nome.Port.CellsAt(cls, i + k) != nome.Port.CellsAt(cls, i)) {
+                                ok = 0;
+                            }
+                        }
+                        k += 1;
+                    }
+                    if (ok == 1) {
+                        hit = vlen;
+                    }
+                }
+                r += 1;
+            }
+            if (hit > 0) {
+                int k2 = 0;
+                while (k2 < (hit - 1)) {
+                    nome.Port.CellsPush(@out, nome.Port.CellsAt(cps, i + k2));
+                    nome.Port.CellsPush(ocls, nome.Port.CellsAt(cls, i + k2));
+                    k2 += 1;
+                }
+                nome.Port.CellsPush(@out, 9676);
+                nome.Port.CellsPush(ocls, nome.Port.CellsAt(cls, i + (hit - 1)));
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(cps, i + (hit - 1)));
+                nome.Port.CellsPush(ocls, nome.Port.CellsAt(cls, i + (hit - 1)));
+                i += hit;
+            } else {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(cps, i));
+                nome.Port.CellsPush(ocls, nome.Port.CellsAt(cls, i));
+                i += 1;
+            }
+        }
+        return 0;
+    }
+    internal static int ShThaiAbove(int cp) {
+        // IS_ABOVE_BASE_MARK over Thai and Lao (Lao is Thai + 0x80).
+        int u = cp;
+        if ((u >= 3712) && (u <= 3839)) {
+            u -= 128;
+        }
+        if ((u >= 3636) && (u <= 3639)) {
+            return 1;
+        }
+        if ((u >= 3655) && (u <= 3662)) {
+            return 1;
+        }
+        if ((u == 3633) || (u == 3643)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShThaiMerge(nome.Port.Cells ocls, int from, int to) {
+        // `merge_out_clusters` over the clusters written so far: the range
+        // takes its least cluster, growing back over its first one's.
+        if ((to - from) < 2) {
+            return 0;
+        }
+        int low = nome.Port.CellsAt(ocls, from);
+        int k = from;
+        int lo = from;
+        int first = nome.Port.CellsAt(ocls, from);
+        while (k < to) {
+            if (nome.Port.CellsAt(ocls, k) < low) {
+                low = nome.Port.CellsAt(ocls, k);
+            }
+            k += 1;
+        }
+        while ((lo > 0) && (nome.Port.CellsAt(ocls, lo - 1) == first)) {
+            lo -= 1;
+        }
+        k = lo;
+        while (k < to) {
+            nome.Port.CellsSet(ocls, k, low);
+            k += 1;
+        }
+        return 0;
+    }
+    public static int ShThaiPreprocess(nome.Port.Cells cps, nome.Port.Cells cls, nome.Port.Cells @out, nome.Port.Cells ocls) {
+        // `preprocess_text_thai`: SARA AM becomes NIKHAHIT + SARA AA, the
+        // NIKHAHIT moved back over the above-base marks before it, and what
+        // it moved over and the grapheme before take one cluster (Uniscribe's
+        // behaviour, not the OpenType Thai specification's). The PUA
+        // fallback for a font with no Thai GSUB is not done.
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsDrop(ocls, 0);
+        // A merge that reaches the last character written goes on into
+        // the input while the clusters match (`ren-from` becomes `ren-to`).
+        int n = nome.Port.CellsLen(cps);
+        int renFrom = -1;
+        int renTo = -1;
+        int i = 0;
+        while (i < n) {
+            int cp = nome.Port.CellsAt(cps, i);
+            int cl = nome.Port.CellsAt(cls, i);
+            if (cl == renFrom) {
+                cl = renTo;
+            } else {
+                renFrom = -1;
+            }
+            if ((cp == 3635) || (cp == 3763)) {
+                int nik = (cp - 3635) + 3661;
+                int aa = cp - 1;
+                int end = nome.Port.CellsLen(@out) + 2;
+                int start = nome.Port.CellsLen(@out);
+                nome.Port.CellsPush(@out, nik);
+                nome.Port.CellsPush(ocls, cl);
+                nome.Port.CellsPush(@out, aa);
+                nome.Port.CellsPush(ocls, cl);
+                while ((start > 0) && (ShThaiAbove(nome.Port.CellsAt(@out, start - 1)) == 1)) {
+                    start -= 1;
+                }
+                if ((start + 2) < end) {
+                    int m = end - 2;
+                    ShThaiMerge(ocls, start, end);
+                    while (m > start) {
+                        nome.Port.CellsSet(@out, m, nome.Port.CellsAt(@out, m - 1));
+                        nome.Port.CellsSet(ocls, m, nome.Port.CellsAt(ocls, m - 1));
+                        m -= 1;
+                    }
+                    nome.Port.CellsSet(@out, start, nik);
+                }
+                if (start > 0) {
+                    ShThaiMerge(ocls, start - 1, end);
+                }
+                renFrom = nome.Port.CellsAt(cls, i);
+                renTo = nome.Port.CellsAt(ocls, end - 1);
+            } else {
+                nome.Port.CellsPush(@out, cp);
+                nome.Port.CellsPush(ocls, cl);
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int ShUseLangsys(byte[] b, int tbl, int script, int lang) {
         // The GSUB language system the USE shaper runs with, or -1 when
         // the font does not name this script (HarfBuzz falls back to the
@@ -5754,6 +6892,9 @@ public static class Shape {
         if (ShIndicUseTag(script) >= 0) {
             return 1;
         }
+        if (script == 1802005874) {
+            return 1;
+        }
         return Ustable.UsScript(script);
     }
     public static int ShSyllabicLangsys(byte[] b, int tbl, int script, int lang) {
@@ -5762,6 +6903,15 @@ public static class Shape {
         int u = ShUseLangsys(b, tbl, script, lang);
         if (u >= 0) {
             return u;
+        }
+        if (script == 1802005874) {
+            if (tbl >= 0) {
+                int st = ShScriptTable(b, tbl, script);
+                if (st < 0) {
+                    return -1;
+                }
+                return ShLangsys(b, st, lang);
+            }
         }
         return ShIndicLangsys(b, tbl, script, lang);
     }
@@ -5835,56 +6985,172 @@ public static class Shape {
         }
         return 0;
     }
+    internal static int ShClusterFlags(nome.Port.Cells buf) {
+        // HarfBuzz's `propagate_flags`: a cluster is unsafe to break in
+        // front of when any of its glyphs is, so all of them say so.
+        int n = ShBufferLen(buf);
+        int i = 0;
+        while (i < n) {
+            int cl = ShClusterAt(buf, i);
+            int end = i + 1;
+            int any = ShUnsafeAt(buf, i);
+            while ((end < n) && (ShClusterAt(buf, end) == cl)) {
+                if (ShUnsafeAt(buf, end) == 1) {
+                    any = 1;
+                }
+                end += 1;
+            }
+            if (any == 1) {
+                int k = i;
+                while (k < end) {
+                    ShSetUnsafe(buf, k, 1);
+                    k += 1;
+                }
+            }
+            i = end;
+        }
+        return 0;
+    }
+    internal static int ShScriptRecord(byte[] b, int tbl, int tag) {
+        // The Script table a GSUB or GPOS names for exactly this tag, or -1.
+        int sl = tbl + Fontbytes.FbU16(b, tbl + 4);
+        int n = Fontbytes.FbU16(b, sl);
+        int i = 0;
+        while (i < n) {
+            int rec = (sl + 2) + (i * 6);
+            if (ShU32(b, rec) == tag) {
+                return sl + Fontbytes.FbU16(b, rec + 4);
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    internal static int ShFallbackScript(byte[] b, int tbl) {
+        // What HarfBuzz settles for when a font names none of a script's
+        // tags: 1 `DFLT` or `latn` (the default shaper takes the text), 2
+        // `dflt` (a typo fonts kept; the script's own shaper still runs), 0
+        // nothing at all (so does it, with no lookups).
+        if (tbl < 0) {
+            return 0;
+        }
+        if (ShScriptRecord(b, tbl, ShTagDfltScript()) >= 0) {
+            return 1;
+        }
+        if (ShScriptRecord(b, tbl, ShTagDfltLang()) >= 0) {
+            return 2;
+        }
+        if (ShScriptRecord(b, tbl, ShTagLatn()) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int ShShapeNative(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, int flip, nome.Port.Cells pd, int f) {
+        // THE SHAPER is HarfBuzz's `hb_ot_shaper_categorize` over the GSUB
+        // script the font answers for: USE (`sh-use-langsys`), Indic for
+        // the nine Indic scripts, Khmer always, Myanmar under `mym2`, Thai
+        // and Lao always, else the default shaper -- which also takes a
+        // script whose font answers only `DFLT` or `latn`.
+        // 
         // A SYLLABIC SCRIPT FORCED RIGHT TO LEFT is shaped by its own shaper
         // over its graphemes reversed (HarfBuzz's
         // `hb_ensure_native_direction`, which reverses before choosing the
-        // shaper), so `flip` hands Indic and USE the reversed text.
+        // shaper), so `flip` hands the syllabic shapers the reversed text.
         int gsub = ShTable(b, ShTagGsub());
-        int indicTag = ShIndicModernTag(script);
-        int useLs = -1;
+        int kind = 0;
+        int ls = -1;
+        int old = 0;
         int posScript = script;
-        int indicLs = -1;
-        int modern = 0;
         if (gsub >= 0) {
-            useLs = ShUseLangsys(b, gsub, script, lang);
-            if ((useLs >= 0) && (Ustable.UsScript(script) == 0)) {
-                posScript = ShIndicUseTag(script);
-            }
-        }
-        if (useLs >= 0) {
-            ShUseNormalize(b, cps, norm, work);
-        } else {
-            ShNormalize(b, cps, norm, work);
-        }
-        if ((gsub >= 0) && ((indicTag >= 0) && (useLs < 0))) {
-            int st = ShScriptTableWithFallback(b, gsub, script, 0);
-            if (st >= 0) {
-                indicLs = ShLangsys(b, st, lang);
-                if (st == ShScriptTableWithFallback(b, gsub, indicTag, 0)) {
-                    modern = 1;
+            int useLs = ShUseLangsys(b, gsub, script, lang);
+            if (useLs >= 0) {
+                kind = 1;
+                ls = useLs;
+                if (Ustable.UsScript(script) == 0) {
+                    posScript = ShIndicUseTag(script);
                 }
             }
         }
-        if ((flip == 1) && ((useLs >= 0) || (indicLs >= 0))) {
+        if ((kind == 0) && ((ShIndicConfig(script, 0) >= 0) || (script == 1836674418))) {
+            int own = -1;
+            if (gsub >= 0) {
+                own = ShScriptTableWithFallback(b, gsub, script, 0);
+            }
+            if (own >= 0) {
+                int modern = ShScriptRecord(b, gsub, ShIndicModernTag(script));
+                if (own == modern) {
+                    kind = 2;
+                } else if (script != 1836674418) {
+                    kind = 2;
+                    old = 1;
+                }
+                if (kind == 2) {
+                    ls = ShLangsys(b, own, lang);
+                }
+            } else {
+                int fb = ShFallbackScript(b, gsub);
+                if (fb != 1) {
+                    kind = 2;
+                    old = 1;
+                    if (fb == 2) {
+                        ls = ShLangsys(b, ShScriptRecord(b, gsub, ShTagDfltLang()), lang);
+                    }
+                }
+            }
+            if ((kind == 2) && (script == 1836674418)) {
+                kind = 4;
+            }
+        }
+        if ((kind == 0) && (script == 1802005874)) {
+            kind = 3;
+            if (gsub >= 0) {
+                int kst = ShScriptTable(b, gsub, script);
+                if (kst >= 0) {
+                    ls = ShLangsys(b, kst, lang);
+                }
+            }
+        }
+        if ((kind == 0) && ((script == 1952997737) || (script == 1818324768))) {
+            kind = 5;
+        }
+        if (kind == 0) {
+            ShNormalize(b, cps, norm, work);
+        } else {
+            nome.Port.Cells cls = nome.Port.NewCells();
+            nome.Port.Cells pre = nome.Port.NewCells();
+            nome.Port.Cells pcls = nome.Port.NewCells();
+            ShPreClusters(cps, cls);
+            if (kind == 5) {
+                ShThaiPreprocess(cps, cls, pre, pcls);
+                ShNormalizeC(b, pre, pcls, norm, work);
+            } else {
+                if (kind <= 2) {
+                    ShVowelConstraints(script, cps, cls, flip, pre, pcls);
+                } else {
+                    nome.Port.CellsAppend(pre, cps, 0, nome.Port.CellsLen(cps));
+                    nome.Port.CellsAppend(pcls, cls, 0, nome.Port.CellsLen(cls));
+                }
+                ShUseNormalize(b, pre, pcls, kind, norm, work);
+            }
+        }
+        if ((flip == 1) && ((kind >= 1) && (kind <= 4))) {
             nome.Port.Cells flipped = nome.Port.NewCells();
             ShFlipNorm(norm, flipped);
             nome.Port.CellsDrop(norm, 0);
             nome.Port.CellsAppend(norm, flipped, 0, nome.Port.CellsLen(flipped));
         }
-        if (useLs >= 0) {
-            ShUseGsub(b, gsub, useLs, norm, cps, script, want, buf, plan, work);
-        } else if (indicLs >= 0) {
-            if (script == ShTagBeng()) {
-                ShIndicSplitMatras(b, norm, work, 2507, 2508);
-                ShIndicGsub(b, gsub, indicLs, work, want, buf, plan, modern, script);
-            } else if (script == ShTagTaml()) {
-                ShIndicSplitMatras(b, norm, work, 3018, 3020);
-                ShIndicGsub(b, gsub, indicLs, work, want, buf, plan, modern, script);
-            } else {
-                ShIndicGsub(b, gsub, indicLs, norm, want, buf, plan, modern, script);
-            }
-        } else {
+        if (kind == 1) {
+            ShUseGsub(b, gsub, ls, norm, cps, script, want, buf, plan, work);
+        }
+        if (kind == 2) {
+            ShIcGsub(b, gsub, ls, norm, script, want, buf, plan, old);
+        }
+        if (kind == 3) {
+            ShKmGsub(b, gsub, ls, norm, want, buf, plan);
+        }
+        if (kind == 4) {
+            ShMyGsub(b, gsub, ls, norm, want, buf, plan);
+        }
+        if ((kind == 0) || (kind == 5)) {
             ShGenericGsub(b, gsub, cps, norm, script, lang, want, flip, work, plan, buf);
         }
         int gn = ShBufferLen(buf);
@@ -5897,17 +7163,18 @@ public static class Shape {
             gi += 1;
         }
         int gpos = ShTable(b, ShTagGpos());
-        if (useLs >= 0) {
+        if ((kind == 1) || (kind == 4)) {
             ShZeroMarksEarly(b, buf, gpos);
         }
         ShApplyLegacy(b, posScript, lang, want, buf, rtl);
         ShPlan(b, gpos, posScript, lang, want, plan);
         ShPositionX(b, plan, buf, rtl, pd, f);
-        if ((indicLs < 0) && (useLs < 0)) {
+        if ((kind == 0) || (kind == 5)) {
             ShZeroMarks(b, buf);
         }
         ShPropagate(buf, rtl);
         ShHide(b, buf);
+        ShClusterFlags(buf);
         if (rtl == 1) {
             ShReverse(buf);
         }
@@ -6048,7 +7315,7 @@ public static class Shape {
         return 0;
     }
     internal static int ShCutChain1(byte[] b, int st, int g, nome.Port.Cells todo) {
-        // A chained context, format 1 (`sh-chain1`, `sh-pos-chain1`): its
+        // A chained context, format 1 (`sh-context-records`): its
         // coverage, then every rule of every set, glyph by glyph.
         if (ShCutCovAt(b, st, st + 2, g) == 1) {
             return 1;
@@ -6115,7 +7382,7 @@ public static class Shape {
         return 0;
     }
     internal static int ShCutChain3(byte[] b, int st, int g, nome.Port.Cells todo) {
-        // A chained context, format 3 (`sh-chain3`, `sh-chain-pos`): the
+        // A chained context, format 3 (`sh-context-cov`): the
         // three lists of coverage tables, then its records.
         int back = ShCutU16(b, st + 2);
         if (back < 0) {
@@ -6148,7 +7415,7 @@ public static class Shape {
         return ShCutNested(b, recOff + 2, recs, todo);
     }
     internal static int ShCutContext3(byte[] b, int st, int g, nome.Port.Cells todo) {
-        // A plain context, format 3 (`sh-context3`, `sh-pos-context3`).
+        // A plain context, format 3 (`sh-context-cov`).
         int input = ShCutU16(b, st + 2);
         int recs = ShCutU16(b, st + 4);
         if (input < 0) {
@@ -6468,6 +7735,9 @@ public static class Shape {
             return 0;
         }
         if ((script == ShTagArab()) || (ShIndicModernTag(script) >= 0)) {
+            return 0;
+        }
+        if ((script == 1802005874) || ((script == 1952997737) || (script == 1818324768))) {
             return 0;
         }
         if (ShUseLangsys(b, ShTable(b, ShTagGsub()), script, lang) >= 0) {

@@ -15947,6 +15947,21 @@ func main() {
         {"USE Sinhala split vowel and zero-width kombuva", "NotoSansSinhalaSubset.ttf", "කො", "49@0 13@0 41@975"},
         {"USE Sinhala repaya", "NotoSansSinhalaSubset.ttf", "ර්‍ක", "198@0"},
         {"USE Tibetan stack", "NotoSerifTibetanSubset.ttf", "སྒྲུ", "201@0"},
+        // D1358: HarfBuzz's Indic shaper for the six `*2` scripts, its
+        // Khmer, Myanmar and Thai shapers, and the vowel constraints.
+        {"Indic Gujarati reph and left matra", "NotoSansGujaratiSubset.ttf", "\u0AB0\u0ACD\u0A95\u0ABF", "400@0 19@265 412@776"},
+        {"Indic Gurmukhi pairin ra and ii", "NotoSansGurmukhiSubset.ttf", "\u0A2A\u0A4D\u0A30\u0A40", "23@0 73@593 38@593"},
+        {"Indic Kannada reph after the base", "NotoSansKannadaSubset.ttf", "\u0CB0\u0CCD\u0C95", "21@0 65@574"},
+        {"Indic Malayalam pre-base ra and left matra", "NotoSansMalayalamSubset.ttf", "\u0D15\u0D4D\u0D30\u0D46", "49@0 109@715 21@915"},
+        {"Indic Oriya below form past the vowel sign", "NotoSansOriyaSubset.ttf", "\u0B2E\u0B28\u0B4D\u0B26\u0B3F\u0B30", "28@0 201@741 43@856 30@1541"},
+        {"Indic Telugu reph by ZWJ", "NotoSansTeluguSubset.ttf", "\u0C30\u0C4D\u200D\u0C15", "21@0 367@522"},
+        {"Khmer coeng ro before its base", "NotoSansKhmerSubset.ttf", "\u1780\u17D2\u179A", "175@0 4@287"},
+        {"Khmer split vowel", "NotoSansKhmerSubset.ttf", "\u1780\u17BE", "86@0 4@288 64@901"},
+        {"Myanmar medial ra word", "NotoSansMyanmarSubset.ttf", "\u1019\u103C\u1014\u103A\u1019\u102C", "45@0 27@229 22@905 206@1518 27@1475 193@2151"},
+        {"Thai sara am decomposes behind the tone mark", "NotoSansThaiSubset.ttf", "\u0E19\u0E49\u0E33", "65@0 53@613 43@584 80@613"},
+        {"Lao sara am", "NotoSansLaoSubset.ttf", "\u0E81\u0EB3", "2@0 33@614"},
+        {"vowel constraint breaks an a spelled with aa", "NotoSansDevanagari-Regular.ttf", "\u0905\u093E", "9@0 134@764 66@1274"},
+        {"forced rtl Khmer keeps its shaper", "NotoSansKhmerSubset.ttf", "<bdo dir=rtl>\u1780\u17C1</bdo>", "86@0 4@288"},
         {"lang mr selects Marathi forms", "NotoSansDevanagari-Regular.ttf", `<body lang=mr>लश`, "580@0 585@699"},
         {"no lang keeps dflt forms", "NotoSansDevanagari-Regular.ttf", `<body>लश`, "54@0 58@678"},
         {"lang hi has no system and keeps dflt", "NotoSansDevanagari-Regular.ttf", `<body lang=hi-IN>ल`, "54@0"},
@@ -15973,6 +15988,22 @@ func main() {
         html := `<style>@font-face{font-family:F;src:url(f.ttf)}body{margin:0;font:100px F}</style>` + text
         operations := inflated(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
         check("B9 complex scripts: USE Javanese PDF retains logical source",
+          fmt.Sprint(bytes.Contains(operations, []byte("/ActualText "+pdfWideText(text)))), "true")
+      }
+      // So is a Khmer one's, whose coeng ro moved before its base.
+      {
+        khmer, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansKhmerSubset.ttf"))
+        if err != nil { panic(err) }
+        cfg := nomeapi.NewConfig()
+        cfg.BaseURL = "https://b9.test/"
+        cfg.Resolver("https", func(string) resources.Outcome {
+          return resources.Outcome{Kind: resources.Found, Bytes: khmer}
+        })
+        e := nomeapi.New(cfg)
+        text := "\u1780\u17D2\u179A"
+        html := `<style>@font-face{font-family:F;src:url(f.ttf)}body{margin:0;font:100px F}</style>` + text
+        operations := inflated(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
+        check("B9 complex scripts: Khmer PDF retains logical source",
           fmt.Sprint(bytes.Contains(operations, []byte("/ActualText "+pdfWideText(text)))), "true")
       }
     }

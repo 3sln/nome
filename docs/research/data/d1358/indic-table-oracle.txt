@@ -1,0 +1,34 @@
+D1358: the Indic/Khmer/Myanmar table and the vowel constraints against
+HarfBuzz's own generators.
+
+THE CATEGORY AND POSITION TABLE. HarfBuzz 14.3.1's src/gen-indic-table.py,
+cut where it starts printing and made to dump `indic_data` and `singles`
+(code point -> [category, position]) as JSON instead of packing them, run
+on the files nome vendors:
+
+    gen-indic-dump.py test/shape/IndicSyllabicCategory.txt \
+                      test/shape/IndicPositionalCategory.txt \
+                      test/shape/Blocks.txt               (all Unicode 18.0.0)
+
+and compared, as HarfBuzz's category and position numbers (category +
+64 x position), with kin/intable.kin's `in-ranges` over the union of the
+code points either names (default X at END):
+
+    differ 0 of 1251 code points the oracle or nome names
+
+THE VOWEL CONSTRAINTS. HarfBuzz 14.3.1's src/gen-vowel-constraints.py, cut
+before it prints and made to flatten each script's ConstraintSet trie back
+into sequences, run on test/shape/ms-use/IndicShapingInvalidCluster.txt
+and test/script/Scripts.txt, against `in-vowels`:
+
+    100 sequences each, the same set (16 scripts)
+
+(The trie keeps a sequence's shorter prefix in place of it -- `0A85 0ABE`
+stands for `0A85 0ABE 0AC5` -- and so does indictable.py's `merged`.)
+
+THE MACHINES are checked inside the generator on every `bb tables` run:
+4000 seeded strings of 1-9 categories for each of the Indic, Khmer and
+Myanmar grammars, segmented by the compiled DFA and by each rule read as a
+Python regular expression (longest prefix, first rule among equals), must
+agree. usetable.py's USE machine now goes through the same compiler
+(kin/scripts/machine.py) and its output is byte-identical.

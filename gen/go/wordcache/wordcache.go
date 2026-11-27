@@ -310,12 +310,11 @@ func WcEmit(src *port.Cells, at int32, nrows int32, buf *port.Cells, base int32,
 }
 
 func WcShapeRun(b []byte, f int32, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, cut int32, unit *port.Cells, ubuf *port.Cells) int32 {
-	cpsV := cps.V
 	// `sh-shape-logical-x` of the run `cps` into `buf`, a unit at a
 	// time through the cache where the context is free -- the same
 	// rows but for ligature ids. `unit` and `ubuf` are scratch.
 	var ctx int32 = WcContext(wc, b, f, script, lang, rtl, cut, want)
-	var n int32 = int32(len(cpsV))
+	var n int32 = port.CellsLen(cps)
 	var u0 int32 = 0
 	var carry int32 = 0
 	if ctx < 0 {
@@ -326,10 +325,10 @@ func WcShapeRun(b []byte, f int32, cps *port.Cells, script int32, lang int32, wa
 	for u0 < n {
 		var u1 int32 = u0
 		var followed int32 = 0
-		for (u1 < n) && (cpsV[u1] == cut) {
+		for (u1 < n) && (port.CellsAt(cps, u1) == cut) {
 			u1 += 1
 		}
-		for (u1 < n) && (cpsV[u1] != cut) {
+		for (u1 < n) && (port.CellsAt(cps, u1) != cut) {
 			u1 += 1
 		}
 		if u1 < n {
@@ -348,7 +347,7 @@ func WcShapeRun(b []byte, f int32, cps *port.Cells, script int32, lang int32, wa
 			var trail int32 = 0
 			port.CellsDrop(unit, 0)
 			for c < u1 {
-				port.CellsPush(unit, cpsV[c])
+				port.CellsPush(unit, port.CellsAt(cps, c))
 				c += 1
 			}
 			if followed == 1 {
@@ -469,14 +468,13 @@ func wcPrecision(src *port.Cells, at int32, count int32, base int32, sizes *port
 }
 
 func WcShapeAppendX(b []byte, f int32, cps *port.Cells, script int32, lang int32, want *port.Cells, part *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, cut int32, unit *port.Cells, ubuf *port.Cells, buf *port.Cells, start int32, sizes *port.Cells, den int32, face int32, precision *port.Cells) int32 {
-	cpsV := cps.V
 	// `wc-shape-run` into `part` and then `sh-append` of `part` onto
 	// `buf` at character `start` -- the same rows, each copied once
 	// where the cache answers. Where `wc-shape-run` shapes the run
 	// whole, so does this, and appends it as before: the units already
 	// copied are taken back first. Answers 1 where the cache was used.
 	var ctx int32 = WcContext(wc, b, f, script, lang, rtl, cut, want)
-	var n int32 = int32(len(cpsV))
+	var n int32 = port.CellsLen(cps)
 	var back int32 = port.CellsLen(buf)
 	var pback int32 = port.CellsLen(precision)
 	var u0 int32 = 0
@@ -491,10 +489,10 @@ func WcShapeAppendX(b []byte, f int32, cps *port.Cells, script int32, lang int32
 	for u0 < n {
 		var u1 int32 = u0
 		var followed int32 = 0
-		for (u1 < n) && (cpsV[u1] == cut) {
+		for (u1 < n) && (port.CellsAt(cps, u1) == cut) {
 			u1 += 1
 		}
-		for (u1 < n) && (cpsV[u1] != cut) {
+		for (u1 < n) && (port.CellsAt(cps, u1) != cut) {
 			u1 += 1
 		}
 		if u1 < n {
@@ -515,7 +513,7 @@ func WcShapeAppendX(b []byte, f int32, cps *port.Cells, script int32, lang int32
 			var whole int32 = 0
 			port.CellsDrop(unit, 0)
 			for c < u1 {
-				port.CellsPush(unit, cpsV[c])
+				port.CellsPush(unit, port.CellsAt(cps, c))
 				c += 1
 			}
 			if followed == 1 {

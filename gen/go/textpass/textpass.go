@@ -563,7 +563,6 @@ func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 }
 
 func tpHyphenMark(face []byte, fi int32, size int32, upem int32, script int32, dir int32, chars *port.Cells, authored int32, placed *port.Cells) int32 {
-	charsV := chars.V
 	if authored == 0 {
 		var glyph int32 = para.PaHyphenGlyph(face)
 		if glyph < 0 {
@@ -574,7 +573,7 @@ func tpHyphenMark(face []byte, fi int32, size int32, upem int32, script int32, d
 		port.CellsPush(placed, 0)
 		return para.PaHyphenAdvance(face, glyph, size, upem)
 	}
-	if int32(len(charsV)) == 0 {
+	if port.CellsLen(chars) == 0 {
 		return 0
 	}
 	var shaped *port.Cells = port.NewCells()

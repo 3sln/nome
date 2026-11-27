@@ -1172,22 +1172,71 @@ This stage owns:
   own run: a joiner whose level or face differs from its neighbour's ends the
   run, and context across a run's edge is not carried (parked).
 
-  **Indic syllables.** Devanagari, Bengali and Tamil runs select
-  the modern OpenType script tables (`dev2`, `bng2`, `tml2`) when present,
-  with the legacy script tag as a fallback. Unicode character classes divide
-  the run into orthographic syllables. Each syllable chooses its base using
-  the face's below-base, post-base and pre-base forms. The GSUB plan applies
-  localized forms, then `nukt`, `akhn`, `rphf`, `rkrf`, `pref`, `blwf`,
-  `abvf`, `half`, `pstf`, `vatu` and `cjct` in separate stages. After
-  final reordering, `pres`, `abvs`, `blws`, `psts` and `haln` share
-  a pass in lookup order. Bengali and Tamil split
-  vowel signs carry one source cluster across both pieces. Detached marks
-  can use the face's dotted circle. The paragraph keeps source clusters and
-  unsafe line boundaries. PDF `ActualText` carries the logical source when
-  the glyph run needs a cluster-level mapping.
+  **Indic syllables.** The nine Indic scripts (Devanagari, Bengali,
+  Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam) take
+  HarfBuzz's Indic shaper when the face's GSUB names the script's `*2` tag
+  (`dev2`, `gjr2`, `mlm2`...) or its older tag (then old-specification
+  rules: the first post-base halant moves after the last consonant, and
+  would-substitute probes may use context), or names nothing at all; a face
+  with only `DFLT` or `latn` shapes the run with the default shaper. Each
+  character has a category and a position generated from Unicode's
+  Indic_Syllabic_Category and Indic_Positional_Category, with HarfBuzz's
+  overrides and per-script matra positions, by HarfBuzz's rules
+  (`kin/intable.kin`, `bb tables`); the categories divide the run into
+  syllables by HarfBuzz's grammar, longest match first. Before any of the
+  basic features runs, the face is asked which consonants take below-base,
+  post-base and pre-base forms (would `blwf`, `vatu`, `pstf` or `pref`
+  substitute the consonant and the virama, in either order) and whether a
+  syllable forms a reph (Ra + halant, Ra + halant + ZWJ in Telugu, an
+  encoded repha in Malayalam); a broken syllable takes the face's dotted
+  circle; the syllable's base is chosen and its glyphs sorted by position,
+  merging the clusters of what moved after the base. Then `nukt`, `akhn`,
+  `rphf`, `rkrf`, `pref`, `blwf`, `abvf`, `half`, `pstf`, `vatu` and `cjct`
+  apply in separate stages, each per syllable, with the masks the
+  reordering gave. Final reordering moves a pre-base matra after the last
+  standalone halant, the reph to its script's position (after the main
+  consonant in Oriya and Malayalam, after the subjoined forms in Bengali,
+  before them in Gurmukhi, before the post-base forms in Devanagari and
+  Gujarati, at the end in Tamil, Telugu and Kannada) and a formed pre-base
+  consonant before the base, and gives a left matra at the start of a word
+  `init`. Then `init pres abvs blws psts haln` apply per syllable, in
+  lookup order with the common features over the run. A feature HarfBuzz
+  applies per syllable matches forward only inside the syllable and sees
+  the syllables before it as backtrack. A split vowel sign decomposes
+  whenever the face has both pieces. The paragraph keeps source
+  clusters and unsafe line boundaries. PDF `ActualText` carries the logical
+  source when the glyph run needs a cluster-level mapping.
   [Devanagari](https://learn.microsoft.com/en-us/typography/script-development/devanagari),
   [Bengali](https://learn.microsoft.com/en-us/typography/script-development/bengali),
   [Tamil](https://learn.microsoft.com/en-us/typography/script-development/tamil).
+
+  **Khmer, Myanmar, Thai and Lao** take HarfBuzz's shapers for them. Khmer
+  (always): syllables by HarfBuzz's Khmer grammar, the five split vowels
+  split, a Coeng+Ro moved before the base as `pref` (what follows it
+  `cfar`), a left vowel piece to the syllable's start, then `locl ccmp pref
+  blwf abvf pstf cfar` together per syllable and `pres abvs blws psts clig`
+  over the run; `liga` is off. Myanmar (when the face names `mym2`; a face
+  with only `mymr` gets the default shaper): a kinzi after the base, medial
+  Ra and left vowels before it, below marks in their place, sorted with the
+  clusters of each move merged, then `rphf`, `pref`, `blwf`, `pstf` per
+  syllable and the presentation features over the run, marks zeroed before
+  GPOS. Thai and Lao (always): SARA AM becomes NIKHAHIT and SARA AA, the
+  NIKHAHIT moved back over the above-base marks before it, and what it
+  crossed shares one cluster with the grapheme before; the PUA fallback
+  for a face with no Thai GSUB is not done.
+  [Khmer](https://learn.microsoft.com/en-us/typography/script-development/khmer),
+  [Myanmar](https://learn.microsoft.com/en-us/typography/script-development/myanmar).
+
+  **Vowel constraints.** In the Indic and USE shapers an independent vowel
+  followed by a sign that together spell another vowel (Microsoft's
+  `IndicShapingInvalidCluster.txt`, HarfBuzz's `gen-vowel-constraints.py`
+  rules) gets the dotted circle before its last character.
+
+  **Lookups match through their flags** in every format: a contextual or
+  chaining rule (glyph, class or coverage) walks past the glyphs its flags
+  ignore -- base glyphs, ligatures, marks, marks of another attachment class,
+  marks outside its mark filtering set -- and positioning also walks past
+  default-ignorable characters, as HarfBuzz's matchers do.
 
   **The Universal Shaping Engine** takes the scripts HarfBuzz gives it
   (`hb_ot_shaper_categorize`: Javanese, Balinese, Sinhala, Tibetan, Cham and
@@ -1215,9 +1264,9 @@ This stage owns:
 
   **A run forced right to left keeps its shaper.** A left-to-right script at
   an odd level (`bidi-override`, `<bdo>`) is shaped left to right with its
-  graphemes reversed (HarfBuzz's `hb_ensure_native_direction`), and the Indic
-  and USE shapers receive that reversed text rather than giving way to the
-  default shaper.
+  graphemes reversed (HarfBuzz's `hb_ensure_native_direction`), and the Indic,
+  USE, Khmer and Myanmar shapers receive that reversed text rather than
+  giving way to the default shaper.
 
   **`lang` selects the OpenType language system.** A run also ends where the
   content language of its characters changes (each inline's nearest HTML

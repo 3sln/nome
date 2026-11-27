@@ -246,6 +246,50 @@ whose modified combining classes `sh-ccc` permutes, shaped as Latin so only
 normalization is under test. The oracle is `hb-shape`, run (`bb shape`, `bb
 engine` "B9 complex scripts").
 
+### Noto Indic, Khmer, Myanmar, Thai, Lao and Mongolian subsets (D1358)
+
+Subsets of unmodified Noto Sans faces from the same `noto-fonts` revision
+(`ffebf8c1ee449e544955a7e813c54f9b73848eac`, `hinted/ttf/`), under the SIL
+Open Font License 1.1 in `NotoSansIndic-OFL.txt`, made with HarfBuzz
+14.3.1's
+
+    hb-subset --layout-features='*' --unicodes=KEPT --output-file=OUT IN
+
+(`--drop-tables+=GPOS` for Mongolian, whose upstream GPOS has a lookup
+offset past the table's end -- HarfBuzz's sanitizer drops it, and the
+fixture is about GSUB joining). KEPT is always U+0020, U+00A0,
+U+200B–200D, U+2060 and U+25CC, and then:
+
+* for the six Indic scripts, the block's offsets 00–17 (signs and
+  independent vowels), the consonants at 15, 16, 17, 1C, 1F, 24, 26, 28,
+  2A, 2C, 2E, 2F, 30, 32, 33, 35, 37, 38, 39 (ka kha ga ja tta ta da na pa
+  ba ma ya ra la lla va ssa sa ha), 3C–57 (nukta, vowel signs, virama,
+  length marks), 5C–63 and 70–7F -- every conjunct and form those
+  consonants reach, at a third to a half of each face;
+* Khmer U+1780–17FF, Myanmar U+1000–104F, Thai U+0E00–0E7F, Lao
+  U+0E80–0EFF, Mongolian U+1800–1842 and U+202F.
+
+| File | Upstream face (SHA-256) | SHA-256 |
+| --- | --- | --- |
+| `NotoSansGujaratiSubset.ttf` | `NotoSansGujarati-Regular.ttf` (`8d5c22d7…e01fd6`) | `49005225475fe6a939e5ebc8649c793e60fd5077759a61db8d1a493944517c56` |
+| `NotoSansGurmukhiSubset.ttf` | `NotoSansGurmukhi-Regular.ttf` (`bbde4d85…f596da`) | `d2a2ecd1f59cdee2ae589c1dc41f19458d17133b2ba493699c20b465c677a233` |
+| `NotoSansKannadaSubset.ttf` | `NotoSansKannada-Regular.ttf` (`5c804033…168aea`) | `f7bf953d2d956bccfc035ffe2d1cdff2fcc1ced6ce8b98eb299cdd4657dee802` |
+| `NotoSansMalayalamSubset.ttf` | `NotoSansMalayalam-Regular.ttf` (`42eb462f…6b513c`) | `5f4b01c15b260a38426c256e036c4a3723a953ff144c5731069430245ab56bae` |
+| `NotoSansOriyaSubset.ttf` | `NotoSansOriya-Regular.ttf` (`b8d8bd78…28a0e0`) | `22e54061bb9dc41392934b65b59b83b774f635c5cd69b9d8adfb9c720ca8d3d1` |
+| `NotoSansTeluguSubset.ttf` | `NotoSansTelugu-Regular.ttf` (`2c05072e…411f7f`) | `6343e6cdb9bd7f619e3fa05df6ce25f0d3cb751261e40afccb0860e0b8fc6146` |
+| `NotoSansKhmerSubset.ttf` | `NotoSansKhmer-Regular.ttf` (`5c1ec068…c3c259`) | `cebec99125eedfd6e2e8bc9336e6976f0ede7095ee1eed826ff96955c1fe4941` |
+| `NotoSansMyanmarSubset.ttf` | `NotoSansMyanmar-Regular.ttf` (`9dd2bc76…513a7d`) | `249005b9c3c245d0f07cf809a34a41a4a4e2e079c4b3dac7eb0e830794e2e56d` |
+| `NotoSansThaiSubset.ttf` | `NotoSansThai-Regular.ttf` (`404ddfb5…9a4acc`) | `1bfd9d99c54da3980ec99ef214bf7201550777d5f7edd6b1df229d538ec3f59f` |
+| `NotoSansLaoSubset.ttf` | `NotoSansLao-Regular.ttf` (`4a64d408…c57aa2`) | `52920f1af5c5569f8ce41f901b207683c5db75966e71fa42bc073de741b12311` |
+| `NotoSansMongolianSubset.ttf` | `NotoSansMongolian-Regular.ttf` (`f82ad19e…6136d4`) | `d1ac337a4e6ec01b5161e63a6fcd0e888feb2a2254a80a657a4d668af5eee941` |
+
+The Indic faces name the `*2` tags (`gjr2`, `gur2`, `knd2`, `mlm2`,
+`ory2`, `tel2`; Gujarati and Malayalam the old tags too), Myanmar `mym2`,
+Khmer `khmr`; between them they reach mark filtering sets (Kannada `akhn`),
+mark attachment classes through coverage-format chains (Oriya `pres`),
+Malayalam's pre-base Ra and dot reph, Telugu's ZWJ reph and Khmer's `cfar`.
+The oracle is `hb-shape` (`bb shape`, `bb engine` "B9 complex scripts").
+
 ### NotoSansCJKjpVertical.otf (B9)
 
 A subset of the D1324 font pack's pinned Noto Sans CJK JP Regular

@@ -109,7 +109,6 @@ func csCaps(font []byte, script int32, caps int32, want *port.Cells) int32 {
 }
 
 func csPosCovered(font []byte, face int32, cps *port.Cells, script int32, rtl int32, want *port.Cells, tag int32, pd *port.Cells) int32 {
-	cpsV := cps.V
 	__scratchPositionProbe := port.BorrowScratch("nome.cssshape/position-probe", 6)
 	defer __scratchPositionProbe.Release()
 	var base *port.Cells = &__scratchPositionProbe.Cells[0]
@@ -130,7 +129,7 @@ func csPosCovered(font []byte, face int32, cps *port.Cells, script int32, rtl in
 	for i < nv {
 		var cl int32 = shape.ShClusterAt(variants, i)
 		var finish int32 = i + 1
-		var end int32 = int32(len(cpsV))
+		var end int32 = port.CellsLen(cps)
 		var same int32 = 1
 		for (finish < nv) && (shape.ShClusterAt(variants, finish) == cl) {
 			finish += 1

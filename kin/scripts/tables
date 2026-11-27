@@ -59,6 +59,7 @@ one mirrored   kin/mirrortable.kin   kin/scripts/mirrored.py test
 one votable    kin/votable.kin       kin/scripts/verticalorientation.py test
 one ustable    kin/ustable.kin       kin/scripts/usetable.py test
 one lttable    kin/lttable.kin       kin/scripts/langtags.py test
+one intable    kin/intable.kin       kin/scripts/indictable.py test
 one casetable  kin/casetable.kin     kin/scripts/casetable.py test/normalize/UnicodeData.txt test/normalize/SpecialCasing.txt
 one hyphen     kin/hyphtable.kin     python3 kin/scripts/hyphen.py test/hyphen
 
