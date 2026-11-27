@@ -1435,7 +1435,9 @@
   (comment "Dictionary number for the content language, or -1 when none.")
   (comment "B15: a dictionary registered for the whole tag or a prefix of it")
   (comment "(`hy-registered-find`, the longest) outranks the built-in one,")
-  (comment "which answers for the PRIMARY SUBTAG (D1324).")
+  (comment "which answers for the PRIMARY SUBTAG (D1324). English is the")
+  (comment "one built-in dictionary; the ten bundled ones are registered")
+  (comment "dictionaries a default build registers first (B15).")
   (if (> (hy-registered-count reg) 0)
     (let [^I32 a (ut-lang-attr nodes attrs text el)]
       (if (>= a 0)
@@ -1447,7 +1449,17 @@
             (set to (- to 1)))
           (let [^I32 found (hy-registered-find reg text from to)]
             (if (>= found 0) (return found)))))))
-  (return (ut-primary-lang nodes attrs text el (kwt-hyphen-language))))
+  (if (== (ut-primary-lang nodes attrs text el (kwt-hyphen-language)) 0)
+    (return 0))
+  (return -1))
+
+(defn ^:pub ^I32 ut-bundled-language [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "1 where the content language's primary subtag is one of the ten")
+  (comment "bundled dictionaries' (B15): what a slim build would answer had")
+  (comment "it the bundled pack, which WebAssembly then fetches.")
+  (if (> (ut-primary-lang nodes attrs text el (kwt-hyphen-language)) 0)
+    (return 1))
+  (return 0))
 
 (defn ^:pub ^I32 ut-text-transform [^Blob t ^Cells rows ^Cells nodes
                                     ^Cells attrs ^Cells text ^I32 el]

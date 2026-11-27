@@ -264,6 +264,36 @@ pub unsafe extern "C" fn nome_config_hyphenation(cfg: i32, tp: *const u8, tn: i3
     }
 }
 
+// A resource pack (B15; SPEC 5.3 "Resource packs"): its dictionaries are
+// registered here, all or nothing. Answers, in the result buffer, the pack's
+// fonts as `name start end` lines (byte ranges of the pack, each face already
+// checked) for the SDK to keep as `fontPack` keeps one, and their length; or
+// minus the length of the refusal's words.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_pack(cfg: i32, dp: *const u8, dn: i32) -> i32 {
+    let data = bytes(dp, dn);
+    let outcome = CONFIGS.with(|c| match c.borrow_mut().get_mut(cfg as usize) {
+        Some(k) => k.pack_dictionaries(&data),
+        None => Err("nome: no such config".to_string()),
+    });
+    match outcome {
+        Ok(fonts) => said(fonts.iter().map(|(n, a, b)| format!("{n} {a} {b}\n")).collect()),
+        Err(words) => -said(words),
+    }
+}
+
+// The missing-dictionary warning of a projection (B15): the `lang` tags that
+// asked `hyphens: auto` and no dictionary answered, as `pl, cy`; its length
+// in the result buffer.
+#[no_mangle]
+pub extern "C" fn nome_projection_missing_hyphenation(projection: i32) -> i32 {
+    let words = PROJECTIONS.with(|ps| match ps.borrow().get(projection as usize) {
+        Some(Some((_, _, p))) => p.missing_hyphenation(),
+        _ => String::new(),
+    });
+    said(words)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_limit(cfg: i32, np: *const u8, nn: i32, value: i32) {
     CONFIGS.with(|c| {

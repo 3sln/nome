@@ -44,7 +44,7 @@ func HyMeta(reg []byte, dictionary int32, f int32) int32 {
 	// A dictionary's field: 0 its first unit, 1 left-min, 2 right-min,
 	// 3 has-non-standard-points, 4 Turkic case folding, 5 levels,
 	// 6 and 7 the compound minima (B15's second level).
-	var builtin int32 = 11
+	var builtin int32 = 1
 	if dictionary < builtin {
 		if f == 0 {
 			return hyBuiltinHeader(dictionary)
@@ -53,7 +53,7 @@ func HyMeta(reg []byte, dictionary int32, f int32) int32 {
 			return 0
 		}
 		if f == 4 {
-			if (dictionary < 0) || (dictionary >= 11) {
+			if (dictionary < 0) || (dictionary >= 1) {
 				return 0
 			}
 			return hyphtable.HyphTurkic[dictionary*1+0]
@@ -81,7 +81,7 @@ func HyTurkic(reg []byte, dictionary int32) int32 {
 		return 0
 	}
 	// A built-in one read directly: this is asked once a letter.
-	if dictionary < 11 {
+	if dictionary < 1 {
 		return hyphtable.HyphTurkic[dictionary*1+0]
 	}
 	return HyMeta(reg, dictionary, 4)
@@ -136,7 +136,7 @@ func HyRegisteredFind(reg []byte, text *port.Cells, from int32, to int32) int32 
 	if best < 0 {
 		return -1
 	}
-	return 11 + best
+	return 1 + best
 }
 
 func hyFixed(reg []byte, at int32, n int32) int32 {
@@ -506,7 +506,7 @@ func hyNohyphen(reg []byte, letters *port.Cells, h *port.Cells, dictionary int32
 	lettersV := letters.V
 	hV := h.V
 	// NOHYPHEN: no break after a string's last letter or before its first.
-	var rec int32 = HyRegisteredRecord((dictionary + 1) - 11)
+	var rec int32 = HyRegisteredRecord((dictionary + 1) - 1)
 	var at int32 = HyBe32(reg, rec+4)
 	var count int32 = port.BlobU8(reg, at)
 	var n int32 = int32(len(lettersV))
@@ -576,7 +576,7 @@ func HyWordChar(reg []byte, dictionary int32, cp int32) int32 {
 	if (cp == 46) || ((cp == 45) || (cp == 8208)) {
 		return 0
 	}
-	if dictionary < 11 {
+	if dictionary < 1 {
 		return 0
 	}
 	if hySymbol(reg, HyMeta(reg, dictionary, 0), cp) >= 0 {
@@ -629,7 +629,7 @@ func HyPointsIn(reg []byte, word *port.Cells, dotted *port.Cells, out *port.Cell
 		}
 		k += 1
 	}
-	if dictionary >= 11 {
+	if dictionary >= 1 {
 		if HyMeta(reg, dictionary, 5) == 1 {
 			return hyTwoLevel(reg, dotted, out, dictionary)
 		}

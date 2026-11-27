@@ -45,6 +45,13 @@ public class Render {
                 if (eq > 0) cfg.fontPack(spec.substring(0, eq), Files.readAllBytes(Path.of(spec.substring(eq + 1))));
             }
         }
+        // NOME_PACKS=path;... registers resource packs (B15).
+        String packPaths = System.getenv("NOME_PACKS");
+        if (packPaths != null) {
+            for (String path : packPaths.split(";")) {
+                if (!path.isEmpty()) cfg.pack(Files.readAllBytes(Path.of(path)));
+            }
+        }
         // NOME_HYPHENATION=tag=format:path;... registers hyphenation dictionaries (B15).
         String dictionaries = System.getenv("NOME_HYPHENATION");
         if (dictionaries != null) {

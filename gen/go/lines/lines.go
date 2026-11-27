@@ -763,7 +763,7 @@ func lnLetter(reg []byte, cp int32, dictionary int32) int32 {
 	}
 	// B15: a registered dictionary's own punctuation, symbols, digits
 	// and joiners (Greek psili, Ethiopic wordspace, ZWJ) are its letters.
-	if dictionary >= 11 {
+	if dictionary >= 1 {
 		if ((cls >= 9) && (cls <= 22)) || ((cp == 8204) || (cp == 8205)) {
 			return hyphen.HyWordChar(reg, dictionary, cp)
 		}

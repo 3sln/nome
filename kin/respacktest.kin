@@ -1,0 +1,201 @@
+;; Laws for `nome.respack` (B15): a resource pack checked and registered in
+;; one call, all or nothing.
+(ns nome.respacktest
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-bytes bytes-blob bytes-push bytes-len]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob text-cells]]
+            [nome.port :refer [cells-len cells-at blob-len blob-u8]]
+            [nome.respack :refer [rp-check rp-register rp-stride rp-f-kind rp-f-data-len]]
+            [nome.hyphenreg :refer [hr-pack hr-register hr-merge]]
+            [nome.hyphen :refer [hy-registered-find hy-registered-count hy-breaks-in]]
+            [kin.lang :refer [defn return let set while if do comment + - * < > == >= quot rem]]))
+
+(defn ^I32 put-run [^:mut ^Bytes out ^Blob b]
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b)) (do (bytes-push out (blob-u8 b i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 head [^:mut ^Bytes out ^Blob name ^I32 count]
+  (comment "`NOMEPACK`, version 1, the name and the entry count.")
+  (put-run out (text-blob "NOMEPACK"))
+  (bytes-push out 1)
+  (bytes-push out (blob-len name))
+  (put-run out name)
+  (bytes-push out (quot count 256))
+  (bytes-push out (rem count 256))
+  (return 0))
+
+(defn ^I32 entry [^:mut ^Bytes out ^I32 kind ^Blob key ^Blob format ^Blob data]
+  (let [^I32 n (blob-len data)]
+    (bytes-push out kind)
+    (bytes-push out (blob-len key))
+    (put-run out key)
+    (bytes-push out (blob-len format))
+    (put-run out format)
+    (bytes-push out 0)
+    (bytes-push out (quot n 65536))
+    (bytes-push out (rem (quot n 256) 256))
+    (bytes-push out (rem n 256))
+    (put-run out data))
+  (return 0))
+
+(defn ^I32 polish [^:mut ^Bytes out]
+  (comment "A pack of a Polish dictionary (a break after each vowel) and its notice.")
+  (head out (text-blob "europe-test") 2)
+  (entry out 1 (text-blob "pl") (text-blob "pat") (text-blob "a1 e1"))
+  (entry out 3 (text-blob "LICENSE-pl.txt") (text-blob "") (text-blob "MIT"))
+  (return 0))
+
+(defn ^I32 positive [^I32 x]
+  (if (> x 0) (return 1))
+  (return 0))
+
+(defn ^I32 checked [^Bytes pack]
+  (comment "rp-check's count, -1 refused.")
+  (let [^Cells entries (new-cells) ^Bytes msg (new-bytes)]
+    (return (rp-check (bytes-blob pack) entries msg))))
+
+(defn ^I32 breaks-after [^Cells list ^I32 lang]
+  (comment "`bababa`'s breaks under the registry, for `pl` (0) or `cs` (1),")
+  (comment "as one number; -2 when no dictionary answers.")
+  (let [^Bytes packed (new-bytes) ^Cells dotted (new-cells) ^Cells out (new-cells)
+        ^Cells alt (new-cells) ^:mut ^I32 acc 0 ^:mut ^I32 i 0]
+    (hr-pack list packed)
+    (let [^Blob reg (bytes-blob packed) ^:mut ^I32 d -1]
+      (if (== lang 0) (set d (hy-registered-find reg (text-cells "pl") 0 2)))
+      (if (== lang 1) (set d (hy-registered-find reg (text-cells "cs") 0 2)))
+      (if (< d 0) (return -2))
+      (hy-breaks-in reg (text-cells "bababa") dotted out alt 2 2 d)
+      (while (< i (cells-len out))
+        (do (set acc (+ (* acc 10) (cells-at out i))) (set i (+ i 1))))
+      (return acc))))
+
+(deftest test-a-pack-registers-its-dictionaries-in-one-call
+  (let [^Bytes pack (new-bytes) ^Cells list (new-cells) ^Cells entries (new-cells) ^Bytes msg (new-bytes)]
+    (polish pack)
+    (assert-eq (rp-register (bytes-blob pack) list entries msg) 1 "registered")
+    (assert-eq (quot (cells-len entries) (rp-stride)) 2 "two entries listed for the host")
+    (assert-eq (cells-at entries (+ (rp-stride) (rp-f-kind))) 3 "the second a notice")
+    (assert-eq (cells-at entries (+ (rp-stride) (rp-f-data-len))) 3 "of three bytes")
+    (assert-eq (breaks-after list 0) 24 "Polish hyphenates after each vowel")
+    (assert-eq (bytes-len msg) 0 "nothing said")))
+
+(deftest test-a-later-entry-for-a-tag-replaces-an-earlier
+  (let [^Bytes pack (new-bytes) ^Cells list (new-cells) ^Cells entries (new-cells) ^Bytes msg (new-bytes)]
+    (head pack (text-blob "two") 2)
+    (entry pack 1 (text-blob "pl") (text-blob "pat") (text-blob "a1 e1"))
+    (entry pack 1 (text-blob "pl") (text-blob "pat") (text-blob "b1"))
+    (assert-eq (rp-register (bytes-blob pack) list entries msg) 1 "registered")
+    (assert-eq (breaks-after list 0) 3 "the second dictionary: a break after each b, within the minima")))
+
+(deftest test-a-refused-dictionary-refuses-the-whole-pack
+  (let [^Bytes pack (new-bytes) ^Cells list (new-cells) ^Cells entries (new-cells) ^Bytes msg (new-bytes)
+        ^Bytes seed (new-bytes) ^Cells e1 (new-cells) ^Bytes m1 (new-bytes)]
+    (polish seed)
+    (rp-register (bytes-blob seed) list e1 m1)
+    (head pack (text-blob "bad") 2)
+    (entry pack 1 (text-blob "cs") (text-blob "pat") (text-blob "a1 e1"))
+    (entry pack 1 (text-blob "sk") (text-blob "pat") (text-blob "a12b"))
+    (assert-eq (rp-register (bytes-blob pack) list entries msg) 0 "refused")
+    (assert-eq (cells-len entries) 0 "no entries for the host")
+    (assert-eq (positive (bytes-len msg)) 1 "with the reason")
+    (assert-eq (breaks-after list 1) -2 "and Czech, which came first, is not registered")
+    (assert-eq (breaks-after list 0) 24 "while what the config had stays")))
+
+(defn ^I32 bad [^I32 which]
+  (comment "rp-check's count for one malformed pack each.")
+  (let [^Bytes p (new-bytes)]
+    (if (== which 0) (do (head p (text-blob "x") 1) (bytes-push p 1)))
+    (if (== which 1)
+      (do (put-run p (text-blob "NOMEPACK")) (bytes-push p 2) (bytes-push p 1) (bytes-push p 120)
+          (bytes-push p 0) (bytes-push p 1)
+          (entry p 3 (text-blob "n") (text-blob "") (text-blob "x"))))
+    (if (== which 2) (do (head p (text-blob "Europe") 1) (entry p 3 (text-blob "n") (text-blob "") (text-blob "x"))))
+    (if (== which 3) (head p (text-blob "none") 0))
+    (if (== which 4)
+      (do (head p (text-blob "short") 1) (entry p 3 (text-blob "n") (text-blob "") (text-blob "xyz"))
+          (comment "the last byte of the entry's data cut off")))
+    (if (== which 5)
+      (do (head p (text-blob "long") 1) (entry p 3 (text-blob "n") (text-blob "") (text-blob "x"))
+          (bytes-push p 0)))
+    (if (== which 6) (do (head p (text-blob "kind") 1) (entry p 4 (text-blob "n") (text-blob "") (text-blob "x"))))
+    (if (== which 7) (do (head p (text-blob "key") 1) (entry p 3 (text-blob "") (text-blob "") (text-blob "x"))))
+    (if (== which 8) (do (head p (text-blob "tag") 1) (entry p 1 (text-blob "p_l") (text-blob "pat") (text-blob "a1"))))
+    (if (== which 9) (do (head p (text-blob "fmt") 1) (entry p 1 (text-blob "pl") (text-blob "hyph") (text-blob "a1"))))
+    (if (== which 10) (do (head p (text-blob "stray") 1) (entry p 3 (text-blob "n") (text-blob "pat") (text-blob "x"))))
+    (if (== which 11) (do (head p (text-blob "font") 1) (entry p 2 (text-blob "klingon") (text-blob "") (text-blob "x"))))
+    (if (== which 12) (do (head p (text-blob "face") 1) (entry p 2 (text-blob "hebrew") (text-blob "") (text-blob "not a font"))))
+    (if (== which 13) (put-run p (text-blob "NOMEPAC")))
+    (if (== which 14)
+      (do (put-run p (text-blob "NOMEPACK")) (bytes-push p 1) (bytes-push p 1) (bytes-push p 120)
+          (bytes-push p 0) (bytes-push p 1) (bytes-push p 3) (bytes-push p 1) (bytes-push p 110)
+          (bytes-push p 0) (bytes-push p 200) (bytes-push p 0) (bytes-push p 0) (bytes-push p 1)
+          (bytes-push p 120)))
+    (if (== which 4)
+      (let [^Bytes cut (new-bytes) ^:mut ^I32 i 0]
+        (while (< i (- (bytes-len p) 1))
+          (do (bytes-push cut (blob-u8 (bytes-blob p) i)) (set i (+ i 1))))
+        (return (checked cut))))
+    (return (checked p))))
+
+(defn ^I32 said-huge []
+  (comment "The refusal's length for an entry claiming 3.2 GiB: `entry 1 is cut short`.")
+  (let [^Bytes p (new-bytes) ^Cells entries (new-cells) ^Bytes msg (new-bytes)]
+    (put-run p (text-blob "NOMEPACK")) (bytes-push p 1) (bytes-push p 1) (bytes-push p 120)
+    (bytes-push p 0) (bytes-push p 1) (bytes-push p 3) (bytes-push p 1) (bytes-push p 110)
+    (bytes-push p 0) (bytes-push p 200) (bytes-push p 0) (bytes-push p 0) (bytes-push p 1)
+    (bytes-push p 120)
+    (rp-check (bytes-blob p) entries msg)
+    (return (bytes-len msg))))
+
+(deftest test-a-malformed-pack-is-refused-with-its-reason
+  (let [^Bytes good (new-bytes)]
+    (polish good)
+    (assert-eq (checked good) 2 "the well-formed one"))
+  (assert-eq (bad 0) -1 "an entry that is one byte")
+  (assert-eq (bad 1) -1 "version 2")
+  (assert-eq (bad 2) -1 "a capital in the name")
+  (assert-eq (bad 3) -1 "no entries")
+  (assert-eq (bad 4) -1 "an entry cut short")
+  (assert-eq (bad 5) -1 "a byte after the last entry")
+  (assert-eq (bad 6) -1 "an unknown kind")
+  (assert-eq (bad 7) -1 "an empty key")
+  (assert-eq (bad 8) -1 "a malformed tag")
+  (assert-eq (bad 9) -1 "an unknown format")
+  (assert-eq (bad 10) -1 "a format on a notice")
+  (assert-eq (bad 11) -1 "a font that is no pack face")
+  (assert-eq (bad 12) -1 "a pack face that is not the pinned one")
+  (assert-eq (bad 13) -1 "too short for the magic")
+  (assert-eq (bad 14) -1 "a length of 2 GiB or more")
+  (assert-eq (said-huge) 60 "refused as cut short, never read as a negative length"))
+
+(defn ^I32 merged-breaks [^I32 earlier-first ^I32 lang]
+  (comment "`bababa` under two registries merged: A (pl after each vowel),")
+  (comment "B (pl and de after each b); A first or B first; for pl (0) or de (1).")
+  (let [^Cells a (new-cells) ^Cells b (new-cells) ^Bytes msg (new-bytes)
+        ^Bytes pa (new-bytes) ^Bytes pb (new-bytes) ^Bytes m (new-bytes)
+        ^Cells dotted (new-cells) ^Cells out (new-cells) ^Cells alt (new-cells)
+        ^:mut ^I32 acc 0 ^:mut ^I32 i 0]
+    (hr-register a (text-blob "pl") (text-blob "pat") (text-blob "a1 e1") msg)
+    (hr-register b (text-blob "pl") (text-blob "pat") (text-blob "b1") msg)
+    (hr-register b (text-blob "de") (text-blob "pat") (text-blob "b1") msg)
+    (hr-pack a pa)
+    (hr-pack b pb)
+    (if (== earlier-first 1)
+      (hr-merge (bytes-blob pa) (bytes-blob pb) m)
+      (hr-merge (bytes-blob pb) (bytes-blob pa) m))
+    (let [^Blob reg (bytes-blob m) ^:mut ^I32 d -1]
+      (if (== lang 0) (set d (hy-registered-find reg (text-cells "pl") 0 2)))
+      (if (== lang 1) (set d (hy-registered-find reg (text-cells "de-AT") 0 5)))
+      (if (< d 0) (return -2))
+      (hy-breaks-in reg (text-cells "bababa") dotted out alt 2 2 d)
+      (while (< i (cells-len out))
+        (do (set acc (+ (* acc 10) (cells-at out i))) (set i (+ i 1))))
+      (return (+ (* d 1000) acc)))))
+
+(deftest test-a-merged-registry-keeps-the-earlier-one-first
+  (comment "B15: a host merges what an engine registered with the bundled")
+  (comment "dictionaries, its own first, so its own win a tie.")
+  (assert-eq (merged-breaks 1 0) 1024 "A first: pl is A's, dictionary 1, after each vowel")
+  (assert-eq (merged-breaks 0 0) 1003 "B first: pl is B's, after each b")
+  (assert-eq (merged-breaks 1 1) 3003 "de, B's second, is dictionary 3 when A comes first")
+  (assert-eq (merged-breaks 0 1) 2003 "and 2 when B does"))

@@ -2996,12 +2996,35 @@ six-bit units that the matcher walks where it lies, with nothing decoded
 first. An alphabet of up to 63 characters numbers each in one unit; a
 larger one (a registered Indic, Thai or Ethiopic dictionary, up to 4,095)
 is marked by a size unit of 0 and writes a symbol from 63 on as 63 and two
-more units, so a dictionary of 63 or fewer is laid out as before. Native packages include all the tables, as two string literals.
-WebAssembly includes English directly. Its JavaScript SDK acquires the
-optional package -- the other dictionaries' units, the same bytes -- during
-the first layout that needs another dictionary, then repeats that layout
-with the validated data.
+more units, so a dictionary of 63 or fewer is laid out as before.
 See [the dictionary inventory](test/hyphen/README.md).
+
+**Bundled dictionaries (B15).** English is the one BUILT-IN dictionary, a
+generated table every build carries. The other ten are BUNDLED: each is what
+registration (below) makes of its pinned source, and the ten together are
+one precompiled registry (`kin/hyphdefaults.kin`, `hd-pack`; `bb hyphen`
+checks that registering the ten sources packs to the same bytes). A build
+that carries them answers as though every engine had registered them, for
+their primary tags (`da`, `de` = reformed German, `es`, `fr`, `hu`, `it`,
+`nl`, `pt`, `sv`, `tr`), BEFORE anything the embedder registers: an
+embedder's registration for a tag wins a tie with a bundled one, and the
+precedence of rule 2 below is otherwise what the built-in primary-subtag
+rule was. The host builds the registry once, when a paragraph first
+hyphenates, and merges an engine's own registrations before it
+(`hr-merge`). THE DEFAULT NATIVE PACKAGES CARRY THEM, so an existing user
+sees no change; a SLIM build leaves them out (about 0.65 MB of code): Go's
+`nome_slim` build tag, the Rust crate's `slim` feature (and the CLI's), and
+in Java and C# a build without the `nome.Hyphdefaults` class, which the
+host finds by name. In a slim build those ten languages are missing (rule 3)
+until the embedder registers a resource pack or a dictionary for them; their
+one-language packs (`hyphenation-de`, ...) and `hyphenation-bundled` hold
+exactly the bundled sources, so a slim build with them renders the default
+build's bytes. WebAssembly is slim: when a projection meets a language a
+bundled dictionary answers and none is registered, the module WANTS the
+bundled registry, the JavaScript SDK acquires it -- the optional
+`@3sln/nome-hyphenation` package's `patterns.bin`, the same bytes, checked
+against the pinned length and CRC-32 (`hy-bundled-bytes`, `hy-bundled-crc`)
+-- and projects again; `engine.missingHyphenation` is rule 3's warning.
 
 **Registered dictionaries (B15).** A dictionary is also a resource an
 embedder supplies: `Config.Hyphenation(tag, format, bytes)` in Go (an
@@ -3064,9 +3087,10 @@ it, as TeX's lccode makes it, except `.`, `-` and `‐`. The rules:
 2. **Precedence.** A registration answers for its tag and every tag it is a
    prefix of at a `-` boundary, ASCII case-insensitively (RFC 4647 lookup):
    `de-CH` answers `de-CH` and `de-CH-1996`, not `de` or `de-DE`, and `pl`
-   not `plx`. The longest registered match wins; a registered match outranks
-   the built-in dictionary of the primary subtag; then the built-in rule
-   above applies. A later registration for the same tag replaces the earlier.
+   not `plx`. The longest registered match wins, the bundled dictionaries
+   counting as registered first; a registered match outranks the built-in
+   English of the primary subtag `en`. A later registration for the same tag
+   replaces the earlier.
    A registered `tr` or `az` (and their subtags) folds case as Turkish does.
    Its minima are the source's (two and two where it states none);
    `hyphenate-limit-chars` overrides them as it does a built-in one's.
@@ -3131,6 +3155,51 @@ it, as TeX's lccode makes it, except `.`, `-` and `‐`. The rules:
    - **Commands.** `nome resources list | fetch | verify | pin | prune`,
      with `--offline`, `--lockfile` and `--catalogue` (a replacement
      catalogue file, e.g. a mirror, under the same checks).
+   - **Packs.** A resource pack (rule 6) is a catalogue row of kind `pack`,
+     format `nomepack`, whose size and SHA-256 are the pack file's
+     (`nome-pack-NAME.nomepack`, written by `tools/resource_packs.py`) and
+     whose last column is `pack:` and its members -- `TAG=ID` for a
+     dictionary and the tag it is registered for, `ID` for a font pack --
+     each a `ship` row of its own. The CLI never downloads a pack whole: `nome
+     resources fetch NAME` fetches and verifies its members, `--pack NAME`
+     registers them as the pack file would (`--pack PATH` registers a pack
+     file), `nome resources pin NAME` locks each member by its digest, and a
+     missing language's lookup also reads the packs' members, which come
+     first in the catalogue and so win a tie: in a slim CLI a missing `de` is
+     fetched as `hyphenation-de`'s member, the bundled German, and the PDF is
+     the default CLI's.
+6. **Resource packs.** One file carries what a language or a region needs
+   -- its hyphenation dictionaries, its pack fonts (§5.3) and their licence
+   notices -- and is registered with ONE call: `Config.Pack(bytes)` in Go
+   (an `error`), `Config::pack` in Rust (a `Result`), `Config.pack` /
+   `Config.Pack` in Java and C# (an `IllegalArgumentException` /
+   `ArgumentException`), `config.pack(bytes)` in the WebAssembly SDK. The
+   format (`kin/respack.kin`, version 1, numbers big-endian): `NOMEPACK`, a
+   version byte 1, the name (a length byte, 1 to 64 of `a-z 0-9 -`), an
+   entry count (two bytes, 1 to 4,096), then each entry: a kind byte (1
+   dictionary, 2 font, 3 notice), its key (a length byte and 1 to 255 bytes:
+   the language tag, the font pack's name, the notice's file name), its
+   format (a length byte and `tex`, `pat` or `dic` for a dictionary, empty
+   otherwise) and its bytes (a four-byte length); nothing follows the last.
+   A dictionary is the upstream file unmodified, registered for its key as
+   `Hyphenation` registers one; a font is a pinned pack face, kept as
+   `FontPack` keeps one. Kin checks the whole pack -- layout, tags, formats,
+   faces against their pins, every dictionary parsed -- before the
+   configuration changes; any refusal refuses the pack, naming the entry
+   and the reason, and leaves the configuration as it was. Later entries
+   and later calls replace earlier registrations for the same tag. nome's
+   packs (`release/packs.json`): the ten one-language `hyphenation-LANG`
+   packs and `hyphenation-bundled` (the bundled sources), `europe-west`,
+   `europe-nordic`, `europe-central-east`, `mena` (the Arabic and Hebrew
+   faces, Turkish and Kurmanji), `south-asia` (the Devanagari and Bengali
+   faces and twelve Indic dictionaries), `southeast-asia` (Thai) and `cjk`
+   (the four CJK faces), only `ship` members; native releases carry each as
+   its own artifact, and every member stays available on its own (rule 5).
+   nome reads no other per-locale data today -- quotes and OpenType
+   language systems follow `lang` from built-in tables, and line breaking is
+   UAX #14's, with no word list for Thai, Lao, Khmer or Myanmar (B14's
+   Southeast Asian check) -- so a pack carries none; such data would be a
+   new entry kind, which version 1 refuses.
 
 ### 5.2 Host ports (hand-written per target, kin-tagged, linkage annotated)
 

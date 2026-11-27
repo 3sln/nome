@@ -89,12 +89,12 @@ public static class Hyphenregtest {
             return Hyphen.HyRegisteredCount(reg);
         }
         if (field == 1) {
-            return Hyphen.HyLeft(reg, 11);
+            return Hyphen.HyLeft(reg, 1);
         }
         if (field == 2) {
-            return Hyphen.HyRight(reg, 11);
+            return Hyphen.HyRight(reg, 1);
         }
-        return Hyphen.HyTurkic(reg, 11);
+        return Hyphen.HyTurkic(reg, 1);
     }
     [Xunit.Fact]
     public static void TestARegistrationCarriesItsMinimaAndCaseFolding() {
@@ -123,7 +123,7 @@ public static class Hyphenregtest {
         Hyphenreg.HrPack(list, packed);
         byte[] reg = nome.Port.BytesBlob(packed);
         int got = 0;
-        Hyphen.HyBreaksIn(reg, word, dotted, @out, alt, 2, 2, 11);
+        Hyphen.HyBreaksIn(reg, word, dotted, @out, alt, 2, 2, 1);
         if (nome.Port.CellsLen(@out) == 0) {
             return 0;
         }

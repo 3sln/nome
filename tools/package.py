@@ -4,9 +4,8 @@ No registry writes. Staging trees are disposable, manifests are committed inputs
 """
 from pathlib import Path
 import argparse, hashlib, json, os, re, shutil, subprocess, tarfile, tempfile, zipfile
-from wasm_hyphenation import split
 ROOT = Path(__file__).resolve().parents[1]
-HOSTS = ['rust','go','java','csharp','js','fonts','c','pod','cli']
+HOSTS = ['rust','go','java','csharp','js','fonts','c','pod','cli','packs']
 MODULE = 'github.com/3sln/nome/go'
 ENV = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT='1', DOTNET_NOLOGO='1',
            npm_config_audit='false', npm_config_fund='false', npm_config_update_notifier='false')
@@ -59,16 +58,18 @@ def common(stage, include_hyphenation=True):
 def fonts(stage): shutil.copytree(ROOT/'host/go/resources/fonts',stage)
 def rust_tree(stage, facade=None, wasm=False):
     src=stage/'src';mods=sorted(p for p in (ROOT/'gen/rust/nome').glob('*.rs') if source(p))
+    # WebAssembly is slim (B15): no bundled dictionaries, fetched instead.
+    if wasm: mods=[p for p in mods if p.stem!='hyphdefaults']
     for p in mods: put(p,src/'nome'/p.name)
     for name in ['port.rs','resources.rs','nome.rs','fontbytes.inc']:
         put(ROOT/'host/rust/src'/name,src/('nome_api.rs' if name=='nome.rs' else name))
     if wasm:
         put(ROOT/'host/wasm/src/hyphenation.rs', src/'hyphenation.rs')
-        split(src/'nome/hyphtable.rs', None)
     else:
         fonts(src/'fonts')
     declarations='#![allow(dead_code, unused_mut, unused_variables, unused_parens)]\npub mod port;\npub mod resources;\npub mod nome_api;\npub mod nome {\n'
-    declarations+=''.join('pub mod '+p.stem+';\n' for p in mods)+'}\n'
+    # The `slim` feature leaves the bundled dictionaries out (B15).
+    declarations+=''.join(('#[cfg(not(feature = "slim"))] ' if p.stem=='hyphdefaults' else '')+'pub mod '+p.stem+';\n' for p in mods)+'}\n'
     if facade: declarations+=(ROOT/facade).read_text()
     else: declarations+='pub use nome_api::*;\n'
     text(src/('main.rs' if facade and 'pod' in facade else 'lib.rs'),declarations)
@@ -121,6 +122,8 @@ def build(host, dist, target=None):
             rel=p.relative_to(ROOT/'host/go');rel=Path(*rel.parts[1:]) if rel.parts[0]=='nome' else rel
             text(tree/rel,rewrite(p.read_text()))
         fonts(tree/'resources/fonts');run('go','build','./...',cwd=tree);run('go','vet','.', './resources',cwd=tree)
+        # B15: the slim variant is the same module built with `-tags nome_slim`.
+        run('go','build','-tags','nome_slim','./...',cwd=tree)
         dst=out/f'nome-go-v{v}.zip'
         with zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED) as z:
             for p in sorted(tree.rglob('*')):
@@ -140,7 +143,12 @@ def build(host, dist, target=None):
         if (out/'maven').exists():shutil.rmtree(out/'maven')
         repo=out/f'maven/com/3sln/nome/{v}';repo.mkdir(parents=True,exist_ok=True)
         artifacts=[]
-        for suffix in ['.jar','-sources.jar','-javadoc.jar','.pom']:
+        # B15: the `slim` classifier is the jar without `nome.Hyphdefaults`, the
+        # bundled dictionaries, which the host finds by name.
+        with zipfile.ZipFile(stage/f'target/nome-{v}.jar') as full, zipfile.ZipFile(stage/f'target/nome-{v}-slim.jar','w',zipfile.ZIP_DEFLATED) as slim:
+            for info in full.infolist():
+                if not re.fullmatch(r'nome/Hyphdefaults(\$.*)?\.class',info.filename): slim.writestr(info,full.read(info.filename))
+        for suffix in ['.jar','-slim.jar','-sources.jar','-javadoc.jar','.pom']:
             dst=repo/f'nome-{v}{suffix}';put(stage/('pom.xml' if suffix=='.pom' else f'target/nome-{v}{suffix}'),dst);artifacts.append(dst)
             if suffix=='.jar':
                 with zipfile.ZipFile(dst) as jar:
@@ -159,10 +167,30 @@ def build(host, dist, target=None):
             for p in sorted((ROOT/base).glob('*.cs')):
                 if source(p):put(p,stage/'src'/('gen' if base.startswith('gen') else 'host')/p.name)
         fonts(stage/'fonts');run('dotnet','pack','-c','Release','--nologo','-v','quiet','-o',out,cwd=stage)
-        return [out/f'Nome.{v}.nupkg',out/f'Nome.{v}.snupkg']
+        # B15: `Nome.Slim`, the same sources without the bundled dictionaries.
+        slim=dist/'stage'/'csharp-slim'
+        if slim.exists(): shutil.rmtree(slim)
+        shutil.copytree(stage,slim,ignore=shutil.ignore_patterns('bin','obj'));(slim/'src/gen/Hyphdefaults.cs').unlink()
+        run('dotnet','pack','-c','Release','--nologo','-v','quiet','-p:PackageId=Nome.Slim','-o',out,cwd=slim)
+        return [out/f'Nome.{v}.nupkg',out/f'Nome.{v}.snupkg',out/f'Nome.Slim.{v}.nupkg',out/f'Nome.Slim.{v}.snupkg']
     if host=='fonts':
         put(ROOT/'sdk/fonts/package.json',stage/'package.json');put(ROOT/'sdk/fonts/index.mjs',stage/'index.mjs');fonts(stage/'fonts')
         return npm_pack(stage,out)
+    if host=='packs':
+        # B15: the resource packs, each its own artifact. Members come from
+        # the vendored copies or .cache/resource-packs (tools/resource_packs.py
+        # build fills it from the pinned URLs); a pack whose members are not
+        # there is skipped and said, so a hermetic run still checks the rest.
+        import resource_packs
+        rows=resource_packs.catalogue();made=[]
+        for name in resource_packs.definitions()['packs']:
+            try: data=resource_packs.write(name,offline=True)
+            except LookupError as e: print('skip pack',name,'--',e,flush=True);continue
+            pinned=rows['pack/'+name]
+            assert len(data)==int(pinned['bytes']) and hashlib.sha256(data).hexdigest()==pinned['sha256'],('pack differs from release/resources.tsv',name)
+            dst=out/f'nome-pack-{name}-{v}.nomepack';dst.write_bytes(data);made.append(dst)
+        assert any('hyphenation-bundled' in p.name for p in made),'the bundled pack is vendored and always built'
+        return made
     if host=='js':
         for name in ['package.json','nome.mjs','nome.d.ts']:put(ROOT/'sdk/js'/name,stage/name)
         rust_tree(stage/'wasm', 'host/wasm/src/lib.rs',wasm=True)
@@ -173,7 +201,7 @@ def build(host, dist, target=None):
                 return result.returncode==0 and 'wasm32-unknown-unknown' in result.stdout.splitlines()
             tc=next((t for t in ['nightly','stable'] if has_wasm(t)),None)
         assert tc,'install wasm32-unknown-unknown for a rustup toolchain'
-        run('rustup','run',tc,'rustc','--target','wasm32-unknown-unknown','--crate-type','cdylib','--edition','2021','-O','-A','warnings','-o',stage/'nome.wasm',stage/'wasm/src/lib.rs')
+        run('rustup','run',tc,'rustc','--target','wasm32-unknown-unknown','--crate-type','cdylib','--edition','2021','-O','-A','warnings','--cfg','feature="slim"','-o',stage/'nome.wasm',stage/'wasm/src/lib.rs')
         return npm_pack(stage,out)
     target=native_target(target)
     if host=='cli':
@@ -226,13 +254,20 @@ def consume(host, files, dist, snippets=None, example='invoice'):
             crate=unpack(files[0],app/'crate')
             text(app/'Cargo.toml',f'[package]\nname="consumer"\nversion="0.0.0"\nedition="2021"\n[dependencies]\nnome={{path={json.dumps(str(crate))}}}\n')
             text(app/'src/main.rs',code('rust.rs',RUST));run('cargo','run','--release','--offline','--quiet',cwd=app)
-        elif host=='go':
+        elif host in ['go','packs']:
+            # B15: the packs' consumer is a SLIM Go build registering every pack.
+            zipped=files[0] if host=='go' else dist/f'go/nome-go-v{v}.zip'
             proxy=app/'proxy'/MODULE/'@v';proxy.mkdir(parents=True)
-            put(files[0],proxy/f'v{v}.zip');put(ROOT/'release/pkg/go/go.mod',proxy/f'v{v}.mod')
+            put(zipped,proxy/f'v{v}.zip');put(ROOT/'release/pkg/go/go.mod',proxy/f'v{v}.mod')
             text(proxy/f'v{v}.info',json.dumps({'Version':'v'+v,'Time':'2026-01-01T00:00:00Z'}));text(proxy/'list','v'+v+'\n')
-            text(app/'go.mod','module consumer\n\ngo 1.21\n');text(app/'main.go',code('go.go',GO))
+            text(app/'go.mod','module consumer\n\ngo 1.21\n')
+            if host=='go': text(app/'main.go',code('go.go',GO))
+            else:
+                for f in files: put(f,app/'packs'/f.name)
+                text(app/'main.go',GO.replace('p:=nome.New(nome.NewConfig())','c:=nome.NewConfig();ps,_:=os.ReadDir("packs");for _,f:=range ps{b,_:=os.ReadFile("packs/"+f.Name());if e:=c.Pack(b);e!=nil{panic(e)}};p:=nome.New(c)'))
             env={'GOPROXY':(app/'proxy').as_uri(),'GOSUMDB':'off','GOMODCACHE':str(app/'modcache')}
-            run('go','get',MODULE+'@v'+v,cwd=app,env=env);run('go','run','.',cwd=app,env=env)
+            run('go','get',MODULE+'@v'+v,cwd=app,env=env)
+            run('go','run',*(['-tags','nome_slim'] if host=='packs' else []),'.',cwd=app,env=env)
         elif host=='java':
             # Resolve the four Maven artifacts through an isolated local repository.
             artifact=dist/f'java/maven/com/3sln/nome/{v}/nome-{v}.jar'

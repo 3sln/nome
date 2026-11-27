@@ -35,6 +35,14 @@ func BlobLen(b []byte) int32 {
 	return int32(len(b))
 }
 
+// @kin:link:form:blob-slice: {:template "port.BlobSlice({0}, {1}, {2})" :import "nome/port" :arity 3}
+//
+// BlobSlice is bytes `from` to `to` of a blob, shared where the target can
+// (B15: a pack's entries are read where they lie).
+func BlobSlice(b []byte, from, to int32) []byte {
+	return b[from:to:to]
+}
+
 // @kin:link:form:blob-u8: {:template "port.BlobU8({0}, {1})" :import "nome/port" :arity 2}
 func BlobU8(b []byte, i int32) int32 {
 	return int32(b[i])
@@ -339,15 +347,55 @@ func InstallSetting(kind int32, value int32, ok bool) { installInput(kind, value
 type ExecutionContext struct {
 	settings map[int32]int32
 	limits   map[int32]int32
-	// hyph is the engine's registered hyphenation dictionaries (B15), the
-	// blob `nome.hyphenreg` packed; read-only once the context exists.
-	hyph []byte
+	// hyph is the engine's hyphenation dictionaries (B15): what it
+	// registered, and the bundled ones after them; read-only once the context
+	// exists.
+	hyph *Hyphenation
 }
 type executionFrame struct {
 	owner    *ExecutionContext
 	settings map[int32]int32
 	limits   map[int32]int32
-	hyph     []byte
+	hyph     *Hyphenation
+}
+
+// Hyphenation is an engine's registry blob (B15), built when a paragraph
+// first asks for it: the dictionaries the engine registered
+// (`nome.hyphenreg`'s packed blob) followed by the bundled ones
+// (`HyphenationBundled`), merged by `HyphenationMerge`. With nothing
+// registered it is the bundled blob itself, shared by every engine.
+type Hyphenation struct {
+	once sync.Once
+	user []byte
+	blob []byte
+}
+
+// HyphenationBundled answers the bundled dictionaries' registry blob
+// (kin/hyphdefaults.kin), building it once; nil in a slim build, which
+// leaves the bundled dictionaries out (SPEC "Bundled dictionaries").
+var HyphenationBundled func() []byte
+
+// HyphenationMerge is `nome.hyphenreg`'s `hr-merge`, which the port cannot
+// import: two registry blobs as one, the first's dictionaries first.
+var HyphenationMerge func(first, then []byte) []byte
+
+// Blob is the registry, built on first use.
+func (h *Hyphenation) Blob() []byte {
+	if h == nil {
+		return nil
+	}
+	h.once.Do(func() {
+		h.blob = h.user
+		if HyphenationBundled != nil {
+			bundled := HyphenationBundled()
+			if len(h.user) == 0 {
+				h.blob = bundled
+			} else if len(bundled) > 0 {
+				h.blob = HyphenationMerge(h.user, bundled)
+			}
+		}
+	})
+	return h.blob
 }
 
 var executionFrames sync.Map
@@ -370,19 +418,23 @@ func NewExecutionContext(settings, limits map[int32]int32) *ExecutionContext {
 // text pass reads through `HyphenationPack`. The blob is shared, never copied
 // or written.
 func (c *ExecutionContext) WithHyphenation(pack []byte) *ExecutionContext {
-	out := &ExecutionContext{settings: c.settings, limits: c.limits, hyph: pack}
-	if len(pack) > 0 {
+	return c.withHyphenation(&Hyphenation{user: pack})
+}
+
+func (c *ExecutionContext) withHyphenation(h *Hyphenation) *ExecutionContext {
+	out := &ExecutionContext{settings: c.settings, limits: c.limits, hyph: h}
+	if h != nil && (len(h.user) > 0 || HyphenationBundled != nil) {
 		hyphenationEver.Store(true)
 	}
 	return out
 }
 
-// hyphenationEver is whether any context has carried a registered
-// dictionary: until one has, `HyphenationPack` answers without looking up
-// the thread's frame, so a process that registers none pays one atomic load
-// a paragraph.
+// hyphenationEver is whether any context has carried a registered or
+// bundled dictionary: until one has, `HyphenationPack` answers without
+// looking up the thread's frame, so a slim process that registers none pays
+// one atomic load a hyphenating paragraph.
 var hyphenationEver atomic.Bool
-var installedHyph []byte
+var installedHyph *Hyphenation
 
 // @kin:link:form:hyphenation-pack: {:template "port.HyphenationPack()" :import "nome/port" :arity 0}
 //
@@ -395,11 +447,12 @@ func HyphenationPack() []byte {
 		return nil
 	}
 	if frame := currentFrame(); frame != nil {
-		return frame.hyph
+		return frame.hyph.Blob()
 	}
 	installedMu.RLock()
-	defer installedMu.RUnlock()
-	return installedHyph
+	h := installedHyph
+	installedMu.RUnlock()
+	return h.Blob()
 }
 
 // PublishDefaults preserves the legacy unscoped diagnostic installation. It
@@ -465,11 +518,11 @@ func (c *ExecutionContext) Enter() func() {
 }
 func snapshotExecution() *ExecutionContext {
 	if frame := currentFrame(); frame != nil {
-		return NewExecutionContext(frame.settings, frame.limits).WithHyphenation(frame.hyph)
+		return NewExecutionContext(frame.settings, frame.limits).withHyphenation(frame.hyph)
 	}
 	installedMu.RLock()
 	defer installedMu.RUnlock()
-	return NewExecutionContext(installed, installedLimits).WithHyphenation(installedHyph)
+	return NewExecutionContext(installed, installedLimits).withHyphenation(installedHyph)
 }
 func configuredInput(kind int32, limit bool) (int32, bool) {
 	if frame := currentFrame(); frame != nil {

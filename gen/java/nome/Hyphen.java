@@ -35,7 +35,7 @@ public final class Hyphen {
         // A dictionary's field: 0 its first unit, 1 left-min, 2 right-min,
         // 3 has-non-standard-points, 4 Turkic case folding, 5 levels,
         // 6 and 7 the compound minima (B15's second level).
-        int builtin = 11;
+        int builtin = 1;
         if (dictionary < builtin) {
             if (f == 0) {
                 return hyBuiltinHeader(dictionary);
@@ -44,7 +44,7 @@ public final class Hyphen {
                 return 0;
             }
             if (f == 4) {
-                if ((dictionary < 0) || (dictionary >= 11)) {
+                if ((dictionary < 0) || (dictionary >= 1)) {
                     return 0;
                 }
                 return Hyphtable.HYPH_TURKIC[dictionary * 1 + 0];
@@ -69,7 +69,7 @@ public final class Hyphen {
             return 0;
         }
         // A built-in one read directly: this is asked once a letter.
-        if (dictionary < 11) {
+        if (dictionary < 1) {
             return Hyphtable.HYPH_TURKIC[dictionary * 1 + 0];
         }
         return hyMeta(reg, dictionary, 4);
@@ -121,7 +121,7 @@ public final class Hyphen {
         if (best < 0) {
             return -1;
         }
-        return 11 + best;
+        return 1 + best;
     }
     public static int hyFixed(byte[] reg, int at, int n) {
         // A number written in `n` units, high first.
@@ -468,7 +468,7 @@ public final class Hyphen {
     }
     public static int hyNohyphen(byte[] reg, nome.Port.Cells letters, nome.Port.Cells h, int dictionary) {
         // NOHYPHEN: no break after a string's last letter or before its first.
-        int rec = hyRegisteredRecord((dictionary + 1) - 11);
+        int rec = hyRegisteredRecord((dictionary + 1) - 1);
         int at = hyBe32(reg, rec + 4);
         int count = nome.Port.blobU8(reg, at);
         int n = nome.Port.cellsLen(letters);
@@ -534,7 +534,7 @@ public final class Hyphen {
         if ((cp == 46) || ((cp == 45) || (cp == 8208))) {
             return 0;
         }
-        if (dictionary < 11) {
+        if (dictionary < 1) {
             return 0;
         }
         if (hySymbol(reg, hyMeta(reg, dictionary, 0), cp) >= 0) {
@@ -585,7 +585,7 @@ public final class Hyphen {
             }
             k += 1;
         }
-        if (dictionary >= 11) {
+        if (dictionary >= 1) {
             if (hyMeta(reg, dictionary, 5) == 1) {
                 return hyTwoLevel(reg, dotted, out, dictionary);
             }

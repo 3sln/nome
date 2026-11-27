@@ -119,7 +119,12 @@ case "$arms" in *rust*) vers="$vers $(rustc --version)" ;; esac
 case "$arms" in *csharp*) vers="$vers $(dotnet --version)" ;; esac
 case "$arms" in *java*) vers="$vers $("$JDK/bin/javac" -encoding UTF-8 -version 2>&1)" ;; esac
 stamp=$(git ls-files $srcs | LC_ALL=C sort | xargs shasum 2>/dev/null |
-        { cat; echo "$vers"; echo "arms $arms"; } | shasum | cut -d' ' -f1)
+        { cat; echo "$vers"; echo "arms $arms"; echo "slim ${NOME_SLIM:-0}"; } | shasum | cut -d' ' -f1)
+# NOME_SLIM=1 BUILDS THE SLIM VARIANT (B15, SPEC "Bundled dictionaries"):
+# every arm without the ten bundled hyphenation dictionaries -- Go's
+# `nome_slim` tag, Rust's `slim` feature, and no `Hyphdefaults` class in Java
+# or C#, which find it by name.
+slim=${NOME_SLIM:-0}
 
 # AN ABSOLUTE PATH, because the two compiles run inside `cd "$work/..."` and
 # a relative `-o` would then land somewhere nobody asked for. `mktemp -d`
@@ -171,7 +176,8 @@ case "$todo" in *go*)
 # document's own argument in miniature: two places that have to agree about
 # one fact, and only one of them anchored.
 cp kin/scripts/driver.go "$work/go/main.go"
-  (cd "$work/go" && go build -o "$out/driver-go" .)
+  gotags=""; [ "$slim" = 1 ] && gotags="-tags nome_slim"
+  (cd "$work/go" && go build $gotags -o "$out/driver-go" .)
   ;;
 esac
 
@@ -179,15 +185,17 @@ esac
 case "$todo" in *rust*)
   rm -rf "$work/rust"; mkdir -p "$work/rust/nome"
   cp gen/rust/nome/*.rs "$work/rust/nome/"
+  rustslim=""
+  if [ "$slim" = 1 ]; then rm "$work/rust/nome/hyphdefaults.rs"; rustslim="--cfg 'feature=\"slim\"'"; fi
   cp host/rust/src/port.rs "$work/rust/port.rs"
   cp host/rust/src/resources.rs "$work/rust/resources.rs"
   cp host/rust/src/fontbytes.inc "$work/rust/"
   ./kin/scripts/font-assets "$work/rust/fonts"
   cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
-  ( for f in gen/rust/nome/*.rs; do echo "pub mod $(basename "$f" .rs);"; done \
+  ( for f in "$work"/rust/nome/*.rs; do echo "pub mod $(basename "$f" .rs);"; done \
   ) > "$work/rust/nome.rs"
   cp kin/scripts/driver.rs "$work/rust/main.rs"
-  (cd "$work/rust" && rustc --edition 2021 $NOME_RUSTC_RELEASE -o "$out/driver-rust" main.rs \
+  (cd "$work/rust" && eval rustc --edition 2021 $NOME_RUSTC_RELEASE $rustslim -o '"$out/driver-rust"' main.rs \
      2> "$work/rustc.log" \
      || { echo "  FAIL rust refused the driver:"; grep -A12 '^error' "$work/rustc.log" | sed 's/^/    /' | head -60; exit 1; })
   ;;
@@ -204,6 +212,7 @@ case "$todo" in *csharp*)
   # THE WHOLE HOST LAYER AND NOT ONLY THE PORT (D953), because `--stage=render`
   # is the embedder API's.
   cp host/csharp/Nome/*.cs "$work/cs/"
+  [ "$slim" = 1 ] && rm "$work/cs/Hyphdefaults.cs"
   ./kin/scripts/font-assets "$work/cs/fonts" csharp
   cp kin/scripts/driver.cs "$work/cs/Program.cs"
   cat > "$work/cs/cs.csproj" <<'PROJ'
@@ -236,6 +245,7 @@ esac
 case "$todo" in *java*)
   rm -rf "$work/java" "$work/javabin"; mkdir -p "$work/java/nome" "$work/javabin"
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
+  [ "$slim" = 1 ] && rm "$work/java/nome/Hyphdefaults.java"
   ./kin/scripts/font-assets "$work/java/nome/fonts"
   ./kin/scripts/font-assets "$work/javabin/nome/fonts"
   cp kin/scripts/render.java "$work/java/Render.java"

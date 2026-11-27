@@ -169,7 +169,18 @@ public static class Usedtexttest {
         Dom.AddAttr(nodes, attrs, n3, 0, 4, 15, 3);
         nome.Port.AssertEq(Tt(rows, nodes, attrs, text, n0), (Casemap.TtUppercase() + Casemap.TtFullWidth()) + Casemap.TtLangTr(), "uppercase full-width, in Turkish");
         nome.Port.AssertEq(Tt(rows, nodes, attrs, text, n1), Casemap.TtNone(), "no case asked, so no language either");
-        nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nome.Port.BytesBlob(nome.Port.NewBytes()), nodes, attrs, text, n1), 10, "TR is the Turkish dictionary (D1363)");
+        nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nome.Port.BytesBlob(nome.Port.NewBytes()), nodes, attrs, text, n1), -1, "TR has no built-in dictionary (B15)");
+        nome.Port.AssertEq(Usedtext.UtBundledLanguage(nodes, attrs, text, n1), 1, "but a bundled one");
+        nome.Port.AssertEq(Usedtext.UtBundledLanguage(nodes, attrs, text, n2), 0, "and en-GB's is built in");
+        nome.Port.AssertEq(Usedtext.UtBundledLanguage(nodes, attrs, text, n3), 0, "and eng has none");
+        nome.Port.Cells list = nome.Port.NewCells();
+        nome.Port.Bytes msg = nome.Port.NewBytes();
+        nome.Port.Bytes packed = nome.Port.NewBytes();
+        Hyphenreg.HrRegister(list, nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1"), msg);
+        Hyphenreg.HrRegister(list, nome.Port.TextBlob("tr"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1"), msg);
+        Hyphenreg.HrPack(list, packed);
+        nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nome.Port.BytesBlob(packed), nodes, attrs, text, n1), 2, "TR is a registered tr, the second registered dictionary (D1363, B15)");
+        nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nome.Port.BytesBlob(packed), nodes, attrs, text, n2), 0, "en-GB is English with registrations too");
         nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nome.Port.BytesBlob(nome.Port.NewBytes()), nodes, attrs, text, n2), 0, "en-GB uses the English dictionary");
         nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nome.Port.BytesBlob(nome.Port.NewBytes()), nodes, attrs, text, n3), -1, "eng has no dictionary");
     }

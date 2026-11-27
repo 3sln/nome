@@ -23,6 +23,7 @@ raw.githubusercontent.com (the pinned files).
 """
 from pathlib import Path
 import argparse, hashlib, json, re, subprocess, sys, tempfile
+sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'release/resources.tsv'
@@ -272,7 +273,18 @@ def rows():
     for r in keep:
         if r['data'] is not None:
             r['bytes'] = len(r['data']); r['sha256'] = hashlib.sha256(r['data']).hexdigest()
-    return keep, decisions, [r for r in included if r['id'] in NOME_REFUSES]
+    # B15's resource packs (release/packs.json), FIRST: a pack's dictionary
+    # wins a tie for the tag it registers it for (`hyphenation-de` is de-1996
+    # for `de`, the bundled German), and each is pinned by the digest of the
+    # file tools/resource_packs.py writes from these rows.
+    import resource_packs
+    by_id = {r['id']: dict(r, tags=r['tags']) for r in keep}
+    packs = []
+    for name in resource_packs.definitions()['packs']:
+        data = resource_packs.write(name, rows=by_id)
+        packs.append(dict(resource_packs.row(name, data, by_id), data=None))
+        decisions.append((f'resource pack {name}', 'ship', packs[-1]['licence'], 'release/packs.json: ship members only'))
+    return packs + keep, decisions, [r for r in included if r['id'] in NOME_REFUSES]
 
 
 def tsv(included):

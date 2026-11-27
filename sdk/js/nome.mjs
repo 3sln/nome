@@ -419,6 +419,31 @@ export class Config {
     return this;
   }
 
+  // A resource pack (B15; SPEC 5.3 "Resource packs"): one `.nomepack` file's
+  // bytes carrying a language's or a region's hyphenation dictionaries, its
+  // pack fonts and their notices. The module checks the whole pack and
+  // registers its dictionaries as `hyphenation` would, all or nothing, and
+  // throws with the reason for a pack it refuses; its fonts are kept as
+  // `fontPack(name, bytes)` keeps them. Nothing is fetched.
+  pack(bytes) {
+    const [p, len] = this._nome._send(bytes);
+    let n;
+    try {
+      n = this._nome._guardCall(() => this._x.nome_config_pack(this._id, p, len));
+    } finally {
+      if (!this._nome.dead) this._nome._free(p, len);
+    }
+    if (n < 0) throw new Error(this._nome._said(-n));
+    const fonts = this._nome._said(n);
+    const data = bytes instanceof Uint8Array ? bytes : new TextEncoder().encode(bytes);
+    for (const line of fonts.split("\n")) {
+      if (line === "") continue;
+      const [name, from, to] = line.split(" ");
+      this.fontPack(name, data.slice(Number(from), Number(to)));
+    }
+    return this;
+  }
+
   // AND THE ENGINE READS THE CONFIG ONCE: a later `sheet()` on this config does not
   // reach an engine already built.
   build() {
@@ -523,6 +548,8 @@ export class Engine {
           projection=this._nome._guardCall(()=>this._x.nome_project(this._id,doc._h,m));
           if(projection<0)throw new Error("nome: cannot project document");
           this._checkStage(started);
+          // B15's warning, as the native hosts' projections carry it.
+          this.missingHyphenation=this._nome._said(this._x.nome_projection_missing_hyphenation(projection));
           if (await supplyRenderAssets(this, doc) > 0) {
             this._x.nome_projection_drop(projection);
             projection = -1;

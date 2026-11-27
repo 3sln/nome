@@ -2676,6 +2676,67 @@ public static class Hyphenreg {
         }
         return count;
     }
+    internal static int HrBe32At(byte[] b, int at) {
+        return (((((nome.Port.BlobU8(b, at) * 256) + nome.Port.BlobU8(b, at + 1)) * 256) + nome.Port.BlobU8(b, at + 2)) * 256) + nome.Port.BlobU8(b, at + 3);
+    }
+    internal static int HrCopyRecords(byte[] b, int shift, nome.Port.Bytes @out) {
+        // `b`'s directory records onto `out`, each address moved by `shift`.
+        int n = HrBe32At(b, 0);
+        int k = 0;
+        while (k < n) {
+            int rec = 4 + (16 * k);
+            int f = 8;
+            HrPutBe32(@out, HrBe32At(b, rec) + shift);
+            HrPutBe32(@out, HrBe32At(b, rec + 4) + shift);
+            while (f < 16) {
+                nome.Port.BytesPush(@out, nome.Port.BlobU8(b, rec + f));
+                f += 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int HrMerge(byte[] earlier, byte[] later, nome.Port.Bytes @out) {
+        // Two packed registries as one, `earlier`'s dictionaries before
+        // `later`'s: so `earlier`'s win a tie in `hy-registered-find`, which
+        // keeps the earlier of two equally long tags. A host puts what an
+        // embedder registered first and the bundled dictionaries after
+        // (B15), which is what registering the bundled ones before
+        // everything else answers. Either may be empty; answers the length.
+        int fl = nome.Port.BlobLen(earlier);
+        int tl = nome.Port.BlobLen(later);
+        int i = 0;
+        if ((fl < 4) || (tl < 4)) {
+            while (i < fl) {
+                nome.Port.BytesPush(@out, nome.Port.BlobU8(earlier, i));
+                i += 1;
+            }
+            while (i < (fl + tl)) {
+                nome.Port.BytesPush(@out, nome.Port.BlobU8(later, i - fl));
+                i += 1;
+            }
+            return fl + tl;
+        }
+        int fnum = HrBe32At(earlier, 0);
+        int tnum = HrBe32At(later, 0);
+        int fdata = 4 + (16 * fnum);
+        int tdata = 4 + (16 * tnum);
+        int j = fdata;
+        int q = tdata;
+        HrPutBe32(@out, fnum + tnum);
+        // `earlier`'s data follows the whole directory, `later`'s follows it.
+        HrCopyRecords(earlier, 16 * tnum, @out);
+        HrCopyRecords(later, fl - 4, @out);
+        while (j < fl) {
+            nome.Port.BytesPush(@out, nome.Port.BlobU8(earlier, j));
+            j += 1;
+        }
+        while (q < tl) {
+            nome.Port.BytesPush(@out, nome.Port.BlobU8(later, q));
+            q += 1;
+        }
+        return nome.Port.BytesLen(@out);
+    }
     internal static int HrHasText(nome.Port.Cells nodes, int el) {
         int c = Dom.NodeAt(nodes, el, Dom.NfFirst());
         while (c >= 0) {
@@ -2696,23 +2757,45 @@ public static class Hyphenreg {
         }
         return 0;
     }
-    public static int HrMissing(byte[] reg, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Bytes @out) {
+    internal static int HrUnanswered(byte[] reg, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int e, int bundled) {
+        // 1 when no dictionary answers `e`'s language -- and, for
+        // `bundled` 1, a bundled one would (`ut-bundled-language`).
+        if (Usedtext.UtHyphenLanguage(reg, nodes, attrs, text, e) >= 0) {
+            return 0;
+        }
+        if (bundled == 0) {
+            return 1;
+        }
+        return Usedtext.UtBundledLanguage(nodes, attrs, text, e);
+    }
+    public static int HrMissing(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int bundled, nome.Port.Bytes @out) {
         // B15's warning: the languages an element with text asks
         // `hyphens: auto` of that neither a registered nor a built-in
         // dictionary answers for -- hyphenated by hand (`&shy;`) only -- as
         // `pl, cy` in document order, lower case, at most 32 then `; and
         // more`. Answers how many; an element with no `lang` asks for none.
+        // With `bundled` 1, only those a bundled dictionary would answer:
+        // what a slim build without the bundled pack is missing. The
+        // registry is read from the port at the first element that asks,
+        // so a document that hyphenates nothing never has it built.
         int n = Dom.NodeCount(nodes);
         nome.Port.Cells seen = nome.Port.NewCells();
         nome.Port.Cells tag = nome.Port.NewCells();
         int count = 0;
         int more = 0;
         int e = 0;
+        int read = 0;
+        nome.Port.Bytes none = nome.Port.NewBytes();
+        byte[] reg = nome.Port.BytesBlob(none);
         while (e < n) {
             if (Dom.NodeAt(nodes, e, Dom.NfKind()) == Dom.NkElement()) {
                 if (HrHasText(nodes, e) == 1) {
                     if (Usedtext.UtHyphens(t, rows, e) == Lines.LnHyAuto()) {
-                        if (Usedtext.UtHyphenLanguage(reg, nodes, attrs, text, e) < 0) {
+                        if (read == 0) {
+                            reg = nome.Port.HyphenationPack();
+                            read = 1;
+                        }
+                        if (HrUnanswered(reg, nodes, attrs, text, e, bundled) == 1) {
                             int a = Usedtext.UtLangAttr(nodes, attrs, text, e);
                             if (a >= 0) {
                                 int from = Dom.AttrAt(attrs, a, Dom.AfValue());

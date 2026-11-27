@@ -1,45 +1,30 @@
-// Wasm loads the non-English pattern data when layout first asks for it.
-use std::cell::{Cell, OnceCell};
-use crate::nome::hyphtable::{PACK_BYTES, PACK_CRC};
+// WebAssembly is a slim build (B15): it carries English and loads the ten
+// bundled dictionaries -- the registry blob a native default build links as
+// `nome.hyphdefaults` -- when a projection first meets a language they answer.
+use std::cell::Cell;
+use crate::nome::hyphtable::{hy_bundled_bytes, hy_bundled_crc};
 
 thread_local! {
-    static DATA: OnceCell<Box<[u8]>> = const { OnceCell::new() };
-    static WANTED: Cell<bool> = const { Cell::new(false) };
     static ABSENT: Cell<bool> = const { Cell::new(false) };
-}
-
-pub fn ready() -> bool {
-    let loaded = DATA.with(|data| data.get().is_some());
-    if !loaded && !ABSENT.with(Cell::get) {
-        WANTED.with(|wanted| wanted.set(true));
-    }
-    loaded
-}
-
-pub fn get(index: i32) -> i32 {
-    if index < 0 || index as usize >= PACK_BYTES {
-        return 0;
-    }
-    DATA.with(|data| match data.get() {
-        Some(bytes) => bytes[index as usize] as i32,
-        None => 0,
-    })
 }
 
 #[no_mangle]
 pub extern "C" fn nome_hyphenation_wanted() -> i32 {
-    i32::from(WANTED.with(Cell::get))
+    let wanted = crate::port::bundled_hyphenation_wanted()
+        && crate::port::bundled_hyphenation().is_empty()
+        && !ABSENT.with(Cell::get);
+    i32::from(wanted)
 }
 
 #[no_mangle]
 pub extern "C" fn nome_hyphenation_absent() {
     ABSENT.with(|absent| absent.set(true));
-    WANTED.with(|wanted| wanted.set(false));
+    crate::port::clear_bundled_hyphenation_want();
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn nome_hyphenation_supply(bytes: *const u8, size: usize) -> i32 {
-    if size != PACK_BYTES || bytes.is_null() {
+    if size != hy_bundled_bytes() as usize || bytes.is_null() {
         return 0;
     }
     let bytes = std::slice::from_raw_parts(bytes, size);
@@ -50,12 +35,10 @@ pub unsafe extern "C" fn nome_hyphenation_supply(bytes: *const u8, size: usize) 
         let value = table[i] as u32 | ((table[i + 1] as u32) << 16);
         crc = (crc >> 8) ^ value;
     }
-    if !crc != PACK_CRC {
+    if !crc != hy_bundled_crc() as u32 {
         return 0;
     }
-    DATA.with(|data| {
-        let _ = data.set(bytes.into());
-    });
-    WANTED.with(|wanted| wanted.set(false));
+    crate::port::supply_bundled_hyphenation(bytes);
+    crate::port::clear_bundled_hyphenation_want();
     1
 }

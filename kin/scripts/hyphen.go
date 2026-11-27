@@ -21,12 +21,18 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"nome/hyphdefaults"
 	"nome/hyphen"
 	"nome/port"
 )
 
 func main() {
 	verbose := len(os.Args) > 4 && os.Args[4] == "-v"
+	// English is built in; the other ten are the bundled registry (B15),
+	// whose dictionaries keep the numbers 1 to 10 they had as built-ins.
+	bundled := port.NewBytes()
+	hyphdefaults.HdPack(bundled)
+	reg := bundled.V
 	pass, fail := 0, 0
 	var shown []string
 	note := func(what string) {
@@ -52,8 +58,8 @@ func main() {
 			s := strconv.Itoa(int(port.CellsAt(out, i)))
 			if a := port.CellsAt(alt, i); a >= 0 {
 				s += "+"
-				for k := int32(0); k < hyphen.HyAltLength(nil, a); k++ {
-					s += string(rune(hyphen.HyAltLetter(nil, a, k)))
+				for k := int32(0); k < hyphen.HyAltLength(reg, a); k++ {
+					s += string(rune(hyphen.HyAltLetter(reg, a, k)))
 				}
 			}
 			got = append(got, s)
@@ -84,7 +90,7 @@ func main() {
 			fmt.Printf("  FAIL invalid oracle row %q\n", line)
 			os.Exit(1)
 		}
-		if int(hyphen.HyLeft(nil, int32(dictionary))) != left || int(hyphen.HyRight(nil, int32(dictionary))) != right {
+		if int(hyphen.HyLeft(reg, int32(dictionary))) != left || int(hyphen.HyRight(reg, int32(dictionary))) != right {
 			note(fmt.Sprintf("dictionary %d has incorrect minima for %s", dictionary, w))
 			continue
 		}
@@ -106,7 +112,7 @@ func main() {
 			}
 		}
 		fill(w)
-		hyphen.HyBreaksIn(nil, word, dotted, out, alt, int32(left), int32(right), int32(dictionary))
+		hyphen.HyBreaksIn(reg, word, dotted, out, alt, int32(left), int32(right), int32(dictionary))
 		got := answer()
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			note(fmt.Sprintf("dictionary %d, %s: %v, oracle says %v", dictionary, w, got, want))
@@ -133,12 +139,12 @@ func main() {
 		// and the case of the word makes no difference
 		first, size := utf8.DecodeRuneInString(w)
 		capital := unicode.ToUpper(first)
-		if hyphen.HyTurkic(nil, int32(dictionary)) == 1 {
+		if hyphen.HyTurkic(reg, int32(dictionary)) == 1 {
 			// Turkish capitals: i is İ and ı is I (D1363).
 			capital = unicode.TurkishCase.ToUpper(first)
 		}
 		fill(string(capital) + w[size:])
-		hyphen.HyBreaksIn(nil, word, dotted, out, alt, int32(left), int32(right), int32(dictionary))
+		hyphen.HyBreaksIn(reg, word, dotted, out, alt, int32(left), int32(right), int32(dictionary))
 		upper := answer()
 		if fmt.Sprint(upper) != fmt.Sprint(got) {
 			note(fmt.Sprintf("%s: %v, and capitalised %v", w, got, upper))

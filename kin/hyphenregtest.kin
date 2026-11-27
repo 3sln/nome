@@ -93,9 +93,9 @@
     (hr-pack list packed)
     (let [^Blob reg (bytes-blob packed)]
       (if (== field 0) (return (hy-registered-count reg)))
-      (if (== field 1) (return (hy-left reg 11)))
-      (if (== field 2) (return (hy-right reg 11)))
-      (return (hy-turkic reg 11)))))
+      (if (== field 1) (return (hy-left reg 1)))
+      (if (== field 2) (return (hy-right reg 1)))
+      (return (hy-turkic reg 1)))))
 
 (deftest test-a-registration-carries-its-minima-and-case-folding
   (assert-eq (meta (text-blob "pl") (text-blob "dic") (text-blob "UTF-8\nLEFTHYPHENMIN 3\nRIGHTHYPHENMIN 4\na1\n") 1)
@@ -122,7 +122,7 @@
     (if (== (hr-register list (text-blob "hu") (text-blob "dic") source msg) 0) (return -1))
     (hr-pack list packed)
     (let [^Blob reg (bytes-blob packed) ^:mut ^I32 got 0]
-      (hy-breaks-in reg word dotted out alt 2 2 11)
+      (hy-breaks-in reg word dotted out alt 2 2 1)
       (if (== (cells-len out) 0) (return 0))
       (set got (* (cells-at out 0) 100))
       (if (>= (cells-at alt 0) 0)

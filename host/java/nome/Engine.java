@@ -17,6 +17,15 @@ package nome;
 /// next slices, and `bb embedders` prints which of SPEC §8.1's names have
 /// arrived.
 public final class Engine {
+    static {
+        // B15: the port merges an engine's registry with the bundled one.
+        nome.Port.hyphenationMerge = (a, b) -> {
+            nome.Port.Bytes out = nome.Port.newBytes();
+            nome.Hyphenreg.hrMerge(a, b, out);
+            return nome.Port.bytesBlob(out);
+        };
+    }
+
     final nome.Port.Cells svgCache=nome.Port.newCells();
     /// A Config is what an embedder holds and hands to an engine. It carries
     /// nothing yet; it exists so that the shape is the same one the Go and
@@ -362,6 +371,38 @@ public final class Engine {
             if (nome.Bundledfonts.bfCheck(id, font) != 1) {
                 throw new IllegalArgumentException("font-pack-integrity: `" + pack + "` is not the pinned face");
             }
+            return fontPack(id, font.clone());
+        }
+
+        /// Pack registers a resource pack (SPEC 5.3 "Resource packs",
+        /// B15): one file -- `nome-pack-NAME.nomepack`, a nome release
+        /// artifact, or what `nome resources fetch NAME` assembles -- carrying
+        /// a language's or a region's hyphenation dictionaries (each as
+        /// `hyphenation` registers one, for its tag), its pack fonts (as
+        /// `fontPack` registers one) and their licence notices. Kin checks the
+        /// whole pack before anything is registered: a malformed pack, a
+        /// dictionary nome cannot read or a face that is not the pinned one
+        /// throws, naming it, and the config is then unchanged. Nothing is
+        /// fetched.
+        public Config pack(byte[] pack) {
+            nome.Port.Cells entries = nome.Port.newCells();
+            nome.Port.Bytes msg = nome.Port.newBytes();
+            if (nome.Respack.rpRegister(pack, hyph, entries, msg) != 1) {
+                throw new IllegalArgumentException(new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8));
+            }
+            int stride = nome.Respack.rpStride();
+            for (int e = 0; e + stride <= nome.Port.cellsLen(entries); e += stride) {
+                if (nome.Port.cellsAt(entries, e + nome.Respack.rpFKind()) != nome.Respack.rpFont()) continue;
+                int key = nome.Port.cellsAt(entries, e + nome.Respack.rpFKey());
+                int data = nome.Port.cellsAt(entries, e + nome.Respack.rpFData());
+                byte[] name = java.util.Arrays.copyOfRange(pack, key, key + nome.Port.cellsAt(entries, e + nome.Respack.rpFKeyLen()));
+                fontPack(nome.Bundledfonts.bfPackId(name),
+                         java.util.Arrays.copyOfRange(pack, data, data + nome.Port.cellsAt(entries, e + nome.Respack.rpFDataLen())));
+            }
+            return this;
+        }
+
+        private Config fontPack(int id, byte[] font) {
             if (packs.isEmpty()) {
                 resolver("nome-font", url -> {
                     byte[] b = packs.get(nome.Bundledfonts.bfId(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
@@ -375,7 +416,7 @@ public final class Engine {
                 for (int i = 0; i < n; i++) css[i] = (byte) nome.Port.cellsAt(cs, i);
                 sheet(new String(css, java.nio.charset.StandardCharsets.UTF_8), 0);
             }
-            packs.put(id, font.clone());
+            packs.put(id, font);
             return this;
         }
 

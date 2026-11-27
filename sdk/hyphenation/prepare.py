@@ -9,8 +9,6 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'tools'))
-from wasm_hyphenation import split
 
 
 def main():
@@ -22,11 +20,10 @@ def main():
         raise RuntimeError('STOP: disk free below 10 GiB')
     with tempfile.TemporaryDirectory(dir=output, prefix='patterns-') as tmp:
         stage = Path(tmp)
-        source = stage / 'source'
-        source.mkdir()
-        for name in ('hyphen.rs', 'hyphtable.rs'):
-            shutil.copyfile(ROOT / 'gen/rust/nome' / name, source / name)
-        split(source / 'hyphtable.rs', stage / 'patterns.bin')
+        # The bundled dictionaries' registry blob (B15): what a native
+        # default build links as `nome.hyphdefaults`.
+        subprocess.run([sys.executable, str(ROOT / 'kin/scripts/hyphen.py'), str(ROOT / 'test/hyphen'),
+                        '--defaults-blob', str(stage / 'patterns.bin')], check=True)
         for name in ('package.json', 'index.mjs'):
             shutil.copyfile(Path(__file__).with_name(name), stage / name)
         notices = [ROOT / f'release/hyphenation/Hyphenation-{group}.txt'

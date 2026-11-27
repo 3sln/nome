@@ -63,6 +63,7 @@ one intable    kin/intable.kin       kin/scripts/indictable.py test
 one charsets   kin/charsets.kin      python3 kin/scripts/charsets.py --stdout
 one casetable  kin/casetable.kin     kin/scripts/casetable.py test/normalize/UnicodeData.txt test/normalize/SpecialCasing.txt
 one hyphen     kin/hyphtable.kin     python3 kin/scripts/hyphen.py test/hyphen
+one hyphdefaults kin/hyphdefaults.kin python3 kin/scripts/hyphen.py test/hyphen --defaults
 
 # THE TWO PROPERTY TABLES MUST AGREE ROW FOR ROW. `props.kin` and
 # `grammar.kin` are written by different scripts that derive the same property

@@ -72,8 +72,23 @@ nome: hint: hyph-utf8/pl is not cached and the network is off; `nome resources f
 tag; `--font-pack NAME=PATH` registers a pack file and `--font-pack NAME` the
 cached one. URLs in documents are never fetched by this mechanism.
 
+**Resource packs** (SPEC "Registered dictionaries", rules 5 and 6) bundle a
+language's or a region's dictionaries and fonts: `hyphenation-de` ...
+`hyphenation-tr`, `hyphenation-bundled`, `europe-west`, `europe-nordic`,
+`europe-central-east`, `mena`, `south-asia`, `southeast-asia` and `cjk`.
+`nome resources fetch europe-west` fetches its members (each pinned on its own
+catalogue row), `--pack europe-west` registers them, `--pack FILE.nomepack`
+registers a pack file as the libraries' `Config.Pack` does, and `nome
+resources pin europe-west` locks every member. The default `nome` carries the
+ten bundled dictionaries (Danish, Dutch, French, German, Hungarian, Italian,
+Portuguese, Spanish, Swedish, Turkish); a slim build (`cargo build --features
+slim`) does not, and a missing one of those languages is then fetched as its
+`hyphenation-LANG` pack's member -- the same file the default build bundles,
+so the PDF is the same.
+
 ```sh unverified: needs the network the first time
-nome resources fetch pl de-1901 devanagari   # ids, language tags or pack names
+nome resources fetch pl de-1901 devanagari   # ids, language tags or font pack names
+nome resources fetch cjk                     # a resource pack: its members
 nome resources verify                        # re-hash every cached file
 nome resources pin pl                        # write ./nome-resources.lock
 nome resources prune                         # drop stale or partial files

@@ -9630,6 +9630,87 @@ func main() {
 		check("registered hyphenation: not where the text is manual, has a dictionary or no language",
 			warn(pl, `<p lang="cy">x</p><p lang="pl" style="hyphens:auto">x</p><p lang="en" style="hyphens:auto">x</p><p style="hyphens:auto">x</p>`),
 			"[]")
+		// B15: RESOURCE PACKS (SPEC 5.3 "Resource packs"): one file of
+		// dictionaries, fonts and notices, registered all or nothing by
+		// `Config.Pack`; and the ten BUNDLED dictionaries, which a default
+		// build answers as though registered before everything else.
+		entry := func(kind byte, key, format string, data []byte) []byte {
+			n := len(data)
+			out := append([]byte{kind, byte(len(key))}, key...)
+			out = append(append(out, byte(len(format))), format...)
+			return append(append(out, byte(n>>24), byte(n>>16), byte(n>>8), byte(n)), data...)
+		}
+		mkpack := func(name string, entries ...[]byte) []byte {
+			out := append([]byte("NOMEPACK\x01"), byte(len(name)))
+			out = append(append(out, name...), 0, byte(len(entries)))
+			for _, e := range entries {
+				out = append(out, e...)
+			}
+			return out
+		}
+		packLines := func(packs [][]byte, regs [][3]string, lang, word string) string {
+			cfg := nomeapi.NewConfig()
+			for _, p := range packs {
+				if err := cfg.Pack(p); err != nil {
+					return "refused: " + err.Error()
+				}
+			}
+			for _, r := range regs {
+				src := vowels
+				if r[2] == "never" {
+					src = never
+				}
+				if err := cfg.Hyphenation(r[0], r[1], src); err != nil {
+					return "refused: " + err.Error()
+				}
+			}
+			g := nomeapi.New(cfg)
+			d := g.Expand(`<html><head><style>body{margin:0}p{font:16px monospace;width:40px;margin:0}</style></head><body><p lang="` +
+				lang + `" style="hyphens:auto">` + word + `</p></body></html>`)
+			d.Resolve(g)
+			pr := g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+			m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(readable(g.Emit(pr, d)), -1)
+			seen := map[string]bool{}
+			for _, x := range m {
+				seen[string(x[1])] = true
+			}
+			return fmt.Sprint(len(seen), "[", pr.MissingHyphenation(), "]")
+		}
+		polishPack := mkpack("test", entry(1, "pl", "pat", vowels), entry(3, "LICENSE", "", []byte("MIT")))
+		check("resource packs: a pack registers its dictionary",
+			fmt.Sprint(packLines(nil, nil, "pl", "bababa"), packLines([][]byte{polishPack}, nil, "pl", "bababa")),
+			"1[pl]2[]")
+		check("resource packs: the bundled German answers de in a default build",
+			packLines(nil, nil, "de-AT", "Donaudampfschiff"), "3[]")
+		check("resource packs: a pack's dictionary outranks a bundled one",
+			packLines([][]byte{mkpack("de", entry(1, "de", "pat", never))}, nil, "de-AT", "Donaudampfschiff"), "1[]")
+		check("resource packs: a region's pack dictionary leaves the bundled language's",
+			packLines([][]byte{mkpack("de", entry(1, "de-CH", "pat", never))}, nil, "de-AT", "Donaudampfschiff"), "3[]")
+		check("resource packs: a later Hyphenation call replaces a pack's dictionary for its tag",
+			packLines([][]byte{polishPack}, [][3]string{{"pl", "pat", "never"}}, "pl", "bababa"), "1[]")
+		check("resource packs: a later pack replaces an earlier one's dictionary for its tag",
+			packLines([][]byte{polishPack, mkpack("again", entry(1, "pl", "pat", never))}, nil, "pl", "bababa"), "1[]")
+		check("resource packs: a pack with a dictionary nome refuses is refused whole, naming it",
+			packLines([][]byte{mkpack("bad", entry(1, "cs", "pat", vowels), entry(1, "sk", "pat", []byte("a12b")))}, nil, "cs", "bababa"),
+			"refused: resource pack: pack `bad`: hyphenation dictionary `sk`: a pattern has two digits in a row: a12b (line 1)")
+		check("resource packs: a truncated pack is refused",
+			packLines([][]byte{polishPack[:len(polishPack)-1]}, nil, "pl", "bababa"),
+			"refused: resource pack: entry 2 is cut short: the pack ends inside it")
+		{
+			cfg := nomeapi.NewConfig()
+			good := cfg.Pack(polishPack)
+			bad := cfg.Pack(mkpack("bad", entry(1, "pl", "pat", never), entry(2, "klingon", "", []byte("x"))))
+			g := nomeapi.New(cfg)
+			d := g.Expand(`<p lang="pl" style="width:40px;font:16px monospace;hyphens:auto">bababa</p>`)
+			d.Resolve(g)
+			pr := g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+			out := readable(g.Emit(pr, d))
+			lines := len(regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(out, -1))
+			check("resource packs: a refused pack leaves the config as it was",
+				fmt.Sprint(good == nil, bad != nil && strings.Contains(bad.Error(), "not one of nome's pack faces"), lines > 1), "true true true")
+		}
 	}
 	limitChars := func(value, width string) int {
 		return linesOf(`<div lang="en" style="hyphenate-limit-chars:` + value +

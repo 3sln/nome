@@ -691,7 +691,7 @@ pub(crate) fn ln_letter(reg: &[u8], cp: i32, dictionary: i32) -> i32 {
     }
     // B15: a registered dictionary's own punctuation, symbols, digits
     // and joiners (Greek psili, Ethiopic wordspace, ZWJ) are its letters.
-    if dictionary >= 11 {
+    if dictionary >= 1 {
         if ((cls >= 9) && (cls <= 22)) || ((cp == 8204) || (cp == 8205)) {
             return hy_word_char(reg, dictionary, cp);
         }

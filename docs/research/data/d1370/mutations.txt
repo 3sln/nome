@@ -1,0 +1,10 @@
+bytes after the last entry allowed (kin/respack.kin, unit): RED -- rc=1; FAIL go | want -1 | --- FAIL: TestAMalformedPackIsRefusedWithItsReason (0.00s)
+a pack registered into the config entry by entry (kin/respack.kin, unit): RED -- rc=1; FAIL go | want 24 | --- FAIL: TestAPackRegistersItsDictionariesInOneCall (0.00s)
+the version not read (kin/respack.kin, unit): RED -- rc=1; FAIL go | want -1 | --- FAIL: TestAMalformedPackIsRefusedWithItsReason (0.00s)
+a notice allowed a format (kin/respack.kin, unit): RED -- rc=1; FAIL go | want -1 | --- FAIL: TestAMalformedPackIsRefusedWithItsReason (0.00s)
+the merge puts the later registry first (kin/hyphenreg.kin, unit): RED -- rc=1; FAIL go | want 1024 | want 1003
+the merge shifts the later registry one byte short (kin/hyphenreg.kin, unit): RED -- rc=1; FAIL go | want 3003 | --- FAIL: TestAMergedRegistryKeepsTheEarlierOneFirst (0.00s)
+every primary subtag a built-in dictionary again (kin/usedtext.kin, unit): RED -- rc=1; FAIL go | want -1 | --- FAIL: TestTextTransformAndTheLanguage (0.00s)
+a default Go build without its bundled dictionaries (host/go/nome/bundled.go, engine): RED -- rc=1; 
+a pack face not checked against its pin (kin/respack.kin, unit): RED -- rc=1; FAIL go | want -1 | --- FAIL: TestAMalformedPackIsRefusedWithItsReason (0.00s)
+a 2 GiB length read as a length (kin/respack.kin, unit): RED -- rc=1; FAIL go | want 60 | --- FAIL: TestAMalformedPackIsRefusedWithItsReason (0.00s)

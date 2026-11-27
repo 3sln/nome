@@ -17,22 +17,24 @@ use std::process::Command;
 pub const CATALOGUE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources.tsv"));
 pub const LOCK_NAME: &str = "nome-resources.lock";
 const LOCK_HEADER: &str = "# nome-resources.lock v1";
-/// No resource nome pins is larger (the CJK packs are 16.5 MB).
-const MAX_BYTES: u64 = 64 << 20;
+/// No resource nome pins is larger (the CJK font packs are 16.5 MB, the
+/// `cjk` resource pack of all four 66 MB).
+const MAX_BYTES: u64 = 128 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Kind { Hyphenation, Font }
+pub enum Kind { Hyphenation, Font, Pack }
 
 impl Kind {
     fn parse(s: &str) -> Result<Kind, String> {
         match s {
             "hyphenation" => Ok(Kind::Hyphenation),
             "font" => Ok(Kind::Font),
+            "pack" => Ok(Kind::Pack),
             _ => Err(format!("unknown resource kind `{s}`")),
         }
     }
     pub fn name(&self) -> &'static str {
-        match self { Kind::Hyphenation => "hyphenation", Kind::Font => "font" }
+        match self { Kind::Hyphenation => "hyphenation", Kind::Font => "font", Kind::Pack => "pack" }
     }
 }
 
@@ -50,6 +52,11 @@ pub struct Entry {
     pub fetch_only: bool,
     pub version: String,
     pub url: String,
+    /// A resource pack's members (B15): (the tag a dictionary is registered
+    /// for, or None for a font pack; the member's id). A pack is never
+    /// downloaded whole: `nome resources fetch NAME` fetches its members, each
+    /// pinned on its own row, and registers them as the pack file would.
+    pub members: Vec<(Option<String>, String)>,
 }
 
 fn check_id(id: &str) -> Result<(), String> {
@@ -77,6 +84,7 @@ fn check_format(kind: &Kind, format: &str) -> Result<(), String> {
     let ok = match kind {
         Kind::Hyphenation => ["tex", "pat", "dic"].contains(&format),
         Kind::Font => ["ttf", "otf"].contains(&format),
+        Kind::Pack => format == "nomepack",
     };
     if ok { Ok(()) } else { Err(format!("bad {} format `{format}`", kind.name())) }
 }
@@ -120,12 +128,46 @@ impl Catalogue {
             check_sha(c[5]).map_err(at)?;
             if c[6].is_empty() { return Err(at("no licence".into())); }
             let fetch_only = match c[7] { "ship" => false, "fetch-only" => true, u => return Err(at(format!("bad use `{u}`"))) };
-            check_url(c[9]).map_err(at)?;
+            let mut members = Vec::new();
+            if kind == Kind::Pack {
+                let spec = c[9].strip_prefix("pack:").ok_or_else(|| at(format!("a pack's members are `pack:...`, not `{}`", c[9])))?;
+                for m in spec.split('+') {
+                    let (tag, id) = match m.split_once('=') { Some((t, i)) => (Some(t.to_string()), i), None => (None, m) };
+                    if let Some(t) = &tag { check_tags(t).map_err(at)?; }
+                    check_id(id).map_err(at)?;
+                    members.push((tag, id.to_string()));
+                }
+            } else {
+                check_url(c[9]).map_err(at)?;
+            }
             if entries.iter().any(|e| e.id == c[1]) { return Err(at(format!("duplicate id `{}`", c[1]))); }
             entries.push(Entry { kind, id: c[1].into(), tags, format: c[3].into(), bytes, sha256: c[5].into(),
-                licence: c[6].into(), fetch_only, version: c[8].into(), url: c[9].into() });
+                licence: c[6].into(), fetch_only, version: c[8].into(), url: c[9].into(), members });
+        }
+        // A pack names catalogued, shippable resources: a dictionary with the
+        // tag it answers, a font pack by itself.
+        for e in entries.iter().filter(|e| e.kind == Kind::Pack) {
+            if e.fetch_only { return Err(format!("catalogue: pack {} is fetch-only, which a pack is never", e.id)); }
+            for (tag, id) in &e.members {
+                let m = entries.iter().find(|m| &m.id == id)
+                    .ok_or_else(|| format!("catalogue: pack {} names {id}, which is not in the catalogue", e.id))?;
+                let ok = match m.kind { Kind::Hyphenation => tag.is_some(), Kind::Font => tag.is_none(), Kind::Pack => false };
+                if !ok || m.fetch_only {
+                    return Err(format!("catalogue: pack {} cannot hold {id} as it is named", e.id));
+                }
+            }
         }
         Ok(Catalogue { entries })
+    }
+
+    /// What registering `entry` means: itself for its tags, or a pack's
+    /// members, each for its tag (a font pack for its name).
+    pub fn expand<'a>(&'a self, entry: &'a Entry, tags: Vec<String>) -> Vec<(&'a Entry, Vec<String>)> {
+        if entry.kind != Kind::Pack { return vec![(entry, tags)]; }
+        entry.members.iter().filter_map(|(tag, id)| {
+            let m = self.by_id(id)?;
+            Some((m, tag.clone().map_or_else(|| m.tags.clone(), |t| vec![t])))
+        }).collect()
     }
 
     pub fn by_id(&self, id: &str) -> Option<&Entry> { self.entries.iter().find(|e| e.id == id) }
@@ -138,16 +180,34 @@ impl Catalogue {
     pub fn hyphenation_for(&self, tag: &str) -> Option<(&Entry, String)> {
         let want = tag.to_ascii_lowercase();
         let mut best: Option<(&Entry, String)> = None;
-        for e in self.entries.iter().filter(|e| e.kind == Kind::Hyphenation) {
-            for t in &e.tags {
-                let lt = t.to_ascii_lowercase();
-                let hit = want == lt || (want.starts_with(&lt) && want.as_bytes().get(lt.len()) == Some(&b'-'));
-                if hit && best.as_ref().map_or(true, |(_, b)| lt.len() > b.len()) {
-                    best = Some((e, t.clone()));
-                }
+        // A pack's dictionaries answer for the tags the pack registers them
+        // for (B15): `hyphenation-de` is hyph-utf8's de-1996 for `de`, the
+        // bundled German. Pack rows come first, so they win a tie.
+        let mut candidates: Vec<(&Entry, &String)> = Vec::new();
+        for e in &self.entries {
+            match e.kind {
+                Kind::Hyphenation => candidates.extend(e.tags.iter().map(|t| (e, t))),
+                Kind::Pack => for (tag, id) in &e.members {
+                    if let (Some(t), Some(m)) = (tag, self.by_id(id)) {
+                        if m.kind == Kind::Hyphenation { candidates.push((m, t)); }
+                    }
+                },
+                Kind::Font => {}
+            }
+        }
+        for (e, t) in candidates {
+            let lt = t.to_ascii_lowercase();
+            let hit = want == lt || (want.starts_with(&lt) && want.as_bytes().get(lt.len()) == Some(&b'-'));
+            if hit && best.as_ref().map_or(true, |(_, b)| lt.len() > b.len()) {
+                best = Some((e, t.clone()));
             }
         }
         best
+    }
+
+    /// A resource pack by its name (`cjk`) or id (`pack/cjk`).
+    pub fn pack(&self, name: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.kind == Kind::Pack && (e.id == name || e.id.strip_prefix("pack/") == Some(name)))
     }
 
     /// What a command line names: an id, a font pack's name, or a language
@@ -157,6 +217,7 @@ impl Catalogue {
         if let Some(e) = self.entries.iter().find(|e| e.kind == Kind::Font && e.tags.iter().any(|t| t == query)) {
             return Ok((e, e.tags.clone()));
         }
+        if let Some(e) = self.pack(query) { return Ok((e, e.tags.clone())); }
         if let Some((e, t)) = self.hyphenation_for(query) { return Ok((e, vec![t])); }
         Err(format!("no resource in the catalogue is `{query}` (see `nome resources list`)"))
     }
@@ -399,6 +460,9 @@ impl Store {
     /// A catalogue entry's verified bytes: the cache, else the network when
     /// allowed.
     pub fn get(&self, entry: &Entry) -> Result<Vec<u8>, String> {
+        if entry.kind == Kind::Pack {
+            return Err(format!("{} is a pack: its members are fetched, not the pack", entry.id));
+        }
         if let Some(d) = self.cache.read(entry.bytes, &entry.sha256) { return Ok(d); }
         if self.offline {
             return Err(format!("{} is not cached and the network is off", entry.id));

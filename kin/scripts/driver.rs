@@ -369,6 +369,19 @@ fn main() {
             }
         }
     }
+    // NOME_PACKS=path;... registers resource packs (B15).
+    if let Ok(paths) = std::env::var("NOME_PACKS") {
+        for path in paths.split(';').filter(|p| !p.is_empty()) {
+            match std::fs::read(path) {
+                Ok(b) => {
+                    if let Err(e) = cfg.pack(&b) {
+                        die(&e);
+                    }
+                }
+                Err(e) => die(&format!("{}", e)),
+            }
+        }
+    }
     // NOME_HYPHENATION=tag=format:path;... registers hyphenation dictionaries (B15).
     if let Ok(specs) = std::env::var("NOME_HYPHENATION") {
         for spec in specs.split(';') {

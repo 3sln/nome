@@ -12,6 +12,7 @@ import (
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/flexcross"
+	"nome/hyphenreg"
 	"nome/lines"
 	"nome/para"
 	"nome/port"
@@ -194,7 +195,18 @@ func TestTextTransformAndTheLanguage(t *testing.T) {
 	dom.AddAttr(nodes, attrs, n3, 0, 4, 15, 3)
 	port.AssertEq(t, tt(rows, nodes, attrs, text, n0), (casemap.TtUppercase()+casemap.TtFullWidth())+casemap.TtLangTr(), "uppercase full-width, in Turkish")
 	port.AssertEq(t, tt(rows, nodes, attrs, text, n1), casemap.TtNone(), "no case asked, so no language either")
-	port.AssertEq(t, usedtext.UtHyphenLanguage(port.BytesBlob(port.NewBytes()), nodes, attrs, text, n1), 10, "TR is the Turkish dictionary (D1363)")
+	port.AssertEq(t, usedtext.UtHyphenLanguage(port.BytesBlob(port.NewBytes()), nodes, attrs, text, n1), -1, "TR has no built-in dictionary (B15)")
+	port.AssertEq(t, usedtext.UtBundledLanguage(nodes, attrs, text, n1), 1, "but a bundled one")
+	port.AssertEq(t, usedtext.UtBundledLanguage(nodes, attrs, text, n2), 0, "and en-GB's is built in")
+	port.AssertEq(t, usedtext.UtBundledLanguage(nodes, attrs, text, n3), 0, "and eng has none")
+	var list *port.Cells = port.NewCells()
+	var msg *port.Bytes = port.NewBytes()
+	var packed *port.Bytes = port.NewBytes()
+	hyphenreg.HrRegister(list, port.TextBlob("pl"), port.TextBlob("pat"), port.TextBlob("a1"), msg)
+	hyphenreg.HrRegister(list, port.TextBlob("tr"), port.TextBlob("pat"), port.TextBlob("a1"), msg)
+	hyphenreg.HrPack(list, packed)
+	port.AssertEq(t, usedtext.UtHyphenLanguage(port.BytesBlob(packed), nodes, attrs, text, n1), 2, "TR is a registered tr, the second registered dictionary (D1363, B15)")
+	port.AssertEq(t, usedtext.UtHyphenLanguage(port.BytesBlob(packed), nodes, attrs, text, n2), 0, "en-GB is English with registrations too")
 	port.AssertEq(t, usedtext.UtHyphenLanguage(port.BytesBlob(port.NewBytes()), nodes, attrs, text, n2), 0, "en-GB uses the English dictionary")
 	port.AssertEq(t, usedtext.UtHyphenLanguage(port.BytesBlob(port.NewBytes()), nodes, attrs, text, n3), -1, "eng has no dictionary")
 }

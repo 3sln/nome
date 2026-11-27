@@ -34,7 +34,7 @@
             [nome.inlinerect :refer [ir-build ir-image-needed ir-image-marker ir-image-finish]]
             [nome.textcursor :refer [tcx-filter tcx-trace tcx-state-begin tcx-state-load
                                      tcx-state-finish tcx-state-read]]
-            [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
+            [nome.lang :refer [I32 Blob Blobs Cells Bytes new-bytes bytes-blob blobs-len blobs-at
                                new-cells let-scratch cells-reserve]]
             [nome.port :refer [hyphenation-pack cells-at cells-len cells-push cells-drop
                                cells-set cells-append cells-fill blob-u8]]
@@ -2382,10 +2382,16 @@
                   ^:mut ^I32 line-limit -1
                   ^:mut ^I32 zone-plan -1
                   ^Cells hyps (new-cells) ^Cells hyalts (new-cells)
-                  ^Blob reg (hyphenation-pack)
+                  ^Bytes noreg (new-bytes)
+                  ^:mut ^Blob reg (bytes-blob noreg)
                   ^:mut ^I32 controlled 0]
+              (comment "THE REGISTRY ONLY WHERE A PARAGRAPH HYPHENATES (B15): a")
+              (comment "host builds the bundled dictionaries' blob when it is")
+              (comment "first read, so a document that never hyphenates never")
+              (comment "pays for it.")
               (if (or (== soft-hyphen 1) (== hmode (ln-hy-auto)))
-                (do (if (> (ut-sparse-count rows (us-hyphenate-limit-lines)) 0)
+                (do (set reg (hyphenation-pack))
+                    (if (> (ut-sparse-count rows (us-hyphenate-limit-lines)) 0)
                       (set line-limit (ut-hyphenate-lines t rows el)))
                     (if (> (ut-sparse-count rows (us-hyphenate-limit-zone)) 0)
                       (set zone-plan (ul-hyphen-zone-plan lens el)))

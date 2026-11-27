@@ -6,12 +6,13 @@
 ;; has `text-align: Left`, `direction: rtl`, `float: Left` and `position:
 ;; absolute`, node 3 only `float: right`, and node 4 is past the rows.
 (ns nome.usedtexttest
-  (:require [nome.lang :refer [I32 Cells Blob new-bytes bytes-blob]]
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-bytes bytes-blob]]
+            [nome.hyphenreg :refer [hr-register hr-pack]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
             [nome.port :refer [cells-push cells-at blob-len blob-u8]]
             [nome.usedtext :refer [ut-white-space ut-text-align ut-rtl
                                    ut-hyphens ut-unicode-bidi
-                                   ut-text-transform ut-hyphen-language ut-cjk-region ut-slot-count
+                                   ut-text-transform ut-hyphen-language ut-bundled-language ut-cjk-region ut-slot-count
                                    ut-floats ut-out-of-flow
                                    ut-border-style ut-flex-align
                                    ut-writing-mode ut-writing-mode-of
@@ -255,7 +256,18 @@
                  "uppercase full-width, in Turkish")
       (assert-eq (tt rows nodes attrs text n1) (tt-none)
                  "no case asked, so no language either")
-      (assert-eq (ut-hyphen-language (bytes-blob (new-bytes)) nodes attrs text n1) 10 "TR is the Turkish dictionary (D1363)")
+      (assert-eq (ut-hyphen-language (bytes-blob (new-bytes)) nodes attrs text n1) -1 "TR has no built-in dictionary (B15)")
+      (assert-eq (ut-bundled-language nodes attrs text n1) 1 "but a bundled one")
+      (assert-eq (ut-bundled-language nodes attrs text n2) 0 "and en-GB's is built in")
+      (assert-eq (ut-bundled-language nodes attrs text n3) 0 "and eng has none")
+      (let [^Cells list (new-cells) ^Bytes msg (new-bytes) ^Bytes packed (new-bytes)]
+        (hr-register list (text-blob "pl") (text-blob "pat") (text-blob "a1") msg)
+        (hr-register list (text-blob "tr") (text-blob "pat") (text-blob "a1") msg)
+        (hr-pack list packed)
+        (assert-eq (ut-hyphen-language (bytes-blob packed) nodes attrs text n1) 2
+                   "TR is a registered tr, the second registered dictionary (D1363, B15)")
+        (assert-eq (ut-hyphen-language (bytes-blob packed) nodes attrs text n2) 0
+                   "en-GB is English with registrations too"))
       (assert-eq (ut-hyphen-language (bytes-blob (new-bytes)) nodes attrs text n2) 0 "en-GB uses the English dictionary")
       (assert-eq (ut-hyphen-language (bytes-blob (new-bytes)) nodes attrs text n3) -1 "eng has no dictionary"))))
 

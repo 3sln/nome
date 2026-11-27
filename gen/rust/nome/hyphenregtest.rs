@@ -88,12 +88,12 @@ pub(crate) fn meta(tag: &[u8], format: &[u8], source: &[u8], field: i32) -> i32 
         return hy_registered_count(reg);
     }
     if field == 1 {
-        return hy_left(reg, 11);
+        return hy_left(reg, 1);
     }
     if field == 2 {
-        return hy_right(reg, 11);
+        return hy_right(reg, 1);
     }
-    return hy_turkic(reg, 11);
+    return hy_turkic(reg, 1);
 }
 #[test]
 fn test_a_registration_carries_its_minima_and_case_folding() {
@@ -122,7 +122,7 @@ pub(crate) fn insert(source: &[u8], word: &mut crate::port::Cells) -> i32 {
     hr_pack(list, packed);
     let reg: &[u8] = &(packed)[..];
     let mut got: i32 = 0;
-    hy_breaks_in(reg, word, dotted, out, alt, 2, 2, 11);
+    hy_breaks_in(reg, word, dotted, out, alt, 2, 2, 1);
     if crate::port::cells_len(out) == 0 {
         return 0;
     }

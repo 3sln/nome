@@ -48,14 +48,14 @@
 ;; replaces the earlier one. `hr-pack` writes it as the blob `nome.hyphen`
 ;; reads (its layout is documented there).
 (ns nome.hyphenreg
-  (:require [nome.lang :refer [I32 Cells Blob Bytes new-cells new-bytes bytes-push bytes-len
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-cells new-bytes bytes-push bytes-len bytes-blob
                                bytes-at]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set cells-fill
-                               cells-append blob-len blob-u8]]
+                               cells-append blob-len blob-u8 hyphenation-pack]]
             [nome.uctable :refer [uc-class-of]]
             [nome.dom :refer [node-count node-at nf-kind nk-element nk-text nf-first nf-next
                               attr-at af-value af-value-span]]
-            [nome.usedtext :refer [ut-hyphens ut-hyphen-language ut-lang-attr]]
+            [nome.usedtext :refer [ut-hyphens ut-hyphen-language ut-lang-attr ut-bundled-language]]
             [nome.lines :refer [ln-hy-auto]]
             [nome.kwtable :refer [kw-space]]
             [nome.charsets :refer [cs-find cs-byte]]
@@ -1624,6 +1624,45 @@
           (set at (+ (+ at (cells-at list at)) 1))))
       (return count))))
 
+(defn ^I32 hr-be32-at [^Blob b ^I32 at]
+  (return (+ (* (+ (* (+ (* (blob-u8 b at) 256) (blob-u8 b (+ at 1))) 256)
+                   (blob-u8 b (+ at 2))) 256)
+             (blob-u8 b (+ at 3)))))
+
+(defn ^I32 hr-copy-records [^Blob b ^I32 shift ^:mut ^Bytes out]
+  (comment "`b`'s directory records onto `out`, each address moved by `shift`.")
+  (let [^I32 n (hr-be32-at b 0) ^:mut ^I32 k 0]
+    (while (< k n)
+      (let [^I32 rec (+ 4 (* 16 k)) ^:mut ^I32 f 8]
+        (hr-put-be32 out (+ (hr-be32-at b rec) shift))
+        (hr-put-be32 out (+ (hr-be32-at b (+ rec 4)) shift))
+        (while (< f 16) (do (bytes-push out (blob-u8 b (+ rec f))) (set f (+ f 1))))
+        (set k (+ k 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 hr-merge [^Blob earlier ^Blob later ^:mut ^Bytes out]
+  (comment "Two packed registries as one, `earlier`'s dictionaries before")
+  (comment "`later`'s: so `earlier`'s win a tie in `hy-registered-find`, which")
+  (comment "keeps the earlier of two equally long tags. A host puts what an")
+  (comment "embedder registered first and the bundled dictionaries after")
+  (comment "(B15), which is what registering the bundled ones before")
+  (comment "everything else answers. Either may be empty; answers the length.")
+  (let [^I32 fl (blob-len earlier) ^I32 tl (blob-len later) ^:mut ^I32 i 0]
+    (if (or (< fl 4) (< tl 4))
+      (do (while (< i fl) (do (bytes-push out (blob-u8 earlier i)) (set i (+ i 1))))
+          (while (< i (+ fl tl)) (do (bytes-push out (blob-u8 later (- i fl))) (set i (+ i 1))))
+          (return (+ fl tl))))
+    (let [^I32 fnum (hr-be32-at earlier 0) ^I32 tnum (hr-be32-at later 0)
+          ^I32 fdata (+ 4 (* 16 fnum)) ^I32 tdata (+ 4 (* 16 tnum))
+          ^:mut ^I32 j fdata ^:mut ^I32 q tdata]
+      (hr-put-be32 out (+ fnum tnum))
+      (comment "`earlier`'s data follows the whole directory, `later`'s follows it.")
+      (hr-copy-records earlier (* 16 tnum) out)
+      (hr-copy-records later (- fl 4) out)
+      (while (< j fl) (do (bytes-push out (blob-u8 earlier j)) (set j (+ j 1))))
+      (while (< q tl) (do (bytes-push out (blob-u8 later q)) (set q (+ q 1))))
+      (return (bytes-len out)))))
+
 ;; ------------------------------------------------------------- the warning
 
 (defn ^I32 hr-has-text [^Cells nodes ^I32 el]
@@ -1640,20 +1679,33 @@
           (set at (+ (+ at (cells-at seen at)) 1)))))
   (return 0))
 
-(defn ^:pub ^I32 hr-missing [^Blob reg ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
-                             ^:mut ^Bytes out]
+(defn ^I32 hr-unanswered [^Blob reg ^Cells nodes ^Cells attrs ^Cells text ^I32 e ^I32 bundled]
+  (comment "1 when no dictionary answers `e`'s language -- and, for")
+  (comment "`bundled` 1, a bundled one would (`ut-bundled-language`).")
+  (if (>= (ut-hyphen-language reg nodes attrs text e) 0) (return 0))
+  (if (== bundled 0) (return 1))
+  (return (ut-bundled-language nodes attrs text e)))
+
+(defn ^:pub ^I32 hr-missing [^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                             ^I32 bundled ^:mut ^Bytes out]
   (comment "B15's warning: the languages an element with text asks")
   (comment "`hyphens: auto` of that neither a registered nor a built-in")
   (comment "dictionary answers for -- hyphenated by hand (`&shy;`) only -- as")
   (comment "`pl, cy` in document order, lower case, at most 32 then `; and")
   (comment "more`. Answers how many; an element with no `lang` asks for none.")
+  (comment "With `bundled` 1, only those a bundled dictionary would answer:")
+  (comment "what a slim build without the bundled pack is missing. The")
+  (comment "registry is read from the port at the first element that asks,")
+  (comment "so a document that hyphenates nothing never has it built.")
   (let [^I32 n (node-count nodes) ^Cells seen (new-cells) ^Cells tag (new-cells)
-        ^:mut ^I32 count 0 ^:mut ^I32 more 0 ^:mut ^I32 e 0]
+        ^:mut ^I32 count 0 ^:mut ^I32 more 0 ^:mut ^I32 e 0 ^:mut ^I32 read 0
+        ^Bytes none (new-bytes) ^:mut ^Blob reg (bytes-blob none)]
     (while (< e n)
       (do (if (== (node-at nodes e (nf-kind)) (nk-element))
             (if (== (hr-has-text nodes e) 1)
               (if (== (ut-hyphens t rows e) (ln-hy-auto))
-                (if (< (ut-hyphen-language reg nodes attrs text e) 0)
+                (do (if (== read 0) (do (set reg (hyphenation-pack)) (set read 1)))
+                (if (== (hr-unanswered reg nodes attrs text e bundled) 1)
                   (let [^I32 a (ut-lang-attr nodes attrs text e)]
                     (if (>= a 0)
                       (let [^:mut ^I32 from (attr-at attrs a (af-value))
@@ -1678,7 +1730,7 @@
                                   (cells-append seen tag 0 (cells-len tag))
                                   (if (> count 0) (hr-say out (hr-p-comma)))
                                   (hr-say-run out tag 0 (cells-len tag))
-                                  (set count (+ count 1)))))))))))))
+                                  (set count (+ count 1))))))))))))))
           (set e (+ e 1))))
     (if (== more 1) (hr-say out (hr-p-more)))
     (return count)))

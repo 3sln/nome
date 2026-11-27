@@ -2456,7 +2456,9 @@ pub fn ut_hyphen_language(reg: &[u8], nodes: &mut crate::port::Cells, attrs: &mu
     // Dictionary number for the content language, or -1 when none.
     // B15: a dictionary registered for the whole tag or a prefix of it
     // (`hy-registered-find`, the longest) outranks the built-in one,
-    // which answers for the PRIMARY SUBTAG (D1324).
+    // which answers for the PRIMARY SUBTAG (D1324). English is the
+    // one built-in dictionary; the ten bundled ones are registered
+    // dictionaries a default build registers first (B15).
     if hy_registered_count(reg) > 0 {
         let a: i32 = ut_lang_attr(nodes, attrs, text, el);
         if a >= 0 {
@@ -2474,7 +2476,19 @@ pub fn ut_hyphen_language(reg: &[u8], nodes: &mut crate::port::Cells, attrs: &mu
             }
         }
     }
-    return ut_primary_lang(nodes, attrs, text, el, kwt_hyphen_language());
+    if ut_primary_lang(nodes, attrs, text, el, kwt_hyphen_language()) == 0 {
+        return 0;
+    }
+    return -1;
+}
+pub fn ut_bundled_language(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 where the content language's primary subtag is one of the ten
+    // bundled dictionaries' (B15): what a slim build would answer had
+    // it the bundled pack, which WebAssembly then fetches.
+    if ut_primary_lang(nodes, attrs, text, el, kwt_hyphen_language()) > 0 {
+        return 1;
+    }
+    return 0;
 }
 pub fn ut_text_transform(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     // `text-transform` as `nome.casemap`'s mode: a case, plus

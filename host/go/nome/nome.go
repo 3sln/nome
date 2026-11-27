@@ -47,6 +47,7 @@ import (
 	"nome/port"
 	"nome/registry"
 	"nome/resources"
+	"nome/respack"
 	"nome/settings"
 	"nome/srcset"
 	"nome/ua"
@@ -560,6 +561,14 @@ type Config struct {
 // dictionary: a `lang` neither a registration nor a built-in dictionary
 // answers is hyphenated by hand only, and `Projection.MissingHyphenation`
 // says so.
+func init() {
+	port.HyphenationMerge = func(first, then []byte) []byte {
+		out := port.NewBytes()
+		hyphenreg.HrMerge(first, then, out)
+		return out.V
+	}
+}
+
 func (c *Config) Hyphenation(tag, format string, dictionary []byte) error {
 	if c.hyph == nil {
 		c.hyph = port.NewCells()
@@ -567,6 +576,37 @@ func (c *Config) Hyphenation(tag, format string, dictionary []byte) error {
 	msg := port.NewBytes()
 	if hyphenreg.HrRegister(c.hyph, []byte(tag), []byte(format), dictionary, msg) != 1 {
 		return errors.New(string(msg.V))
+	}
+	return nil
+}
+
+// Pack registers a resource pack (SPEC 5.3 "Resource packs", B15): one
+// file -- `nome-pack-NAME.nomepack`, a nome release artifact, or what
+// `nome resources fetch NAME` assembles -- carrying a language's or a
+// region's hyphenation dictionaries (each as `Hyphenation` registers one, for
+// its tag), its pack fonts (each as `FontPack` registers one) and their
+// licence notices. Kin checks the whole pack before anything is registered:
+// a malformed pack, a dictionary nome cannot read or a face that is not the
+// pinned one is an error naming it, and the config is then unchanged. A
+// later registration for a tag replaces an earlier one, whichever call made
+// it. Nothing is fetched.
+func (c *Config) Pack(pack []byte) error {
+	if c.hyph == nil {
+		c.hyph = port.NewCells()
+	}
+	entries, msg := port.NewCells(), port.NewBytes()
+	if respack.RpRegister(pack, c.hyph, entries, msg) != 1 {
+		return errors.New(string(msg.V))
+	}
+	stride := respack.RpStride()
+	for e := int32(0); e+stride <= port.CellsLen(entries); e += stride {
+		if port.CellsAt(entries, e+respack.RpFKind()) != respack.RpFont() {
+			continue
+		}
+		key := port.CellsAt(entries, e+respack.RpFKey())
+		name := pack[key : key+port.CellsAt(entries, e+respack.RpFKeyLen())]
+		data := port.CellsAt(entries, e+respack.RpFData())
+		c.fontPack(bundledfonts.BfPackId(name), append([]byte(nil), pack[data:data+port.CellsAt(entries, e+respack.RpFDataLen())]...))
 	}
 	return nil
 }
@@ -609,6 +649,11 @@ func (c *Config) FontPack(pack string, font []byte) *Config {
 	if bundledfonts.BfCheck(id, font) != 1 {
 		panic("font-pack-integrity: `" + pack + "` is not the pinned face")
 	}
+	return c.fontPack(id, font)
+}
+
+// fontPack keeps a checked pack face.
+func (c *Config) fontPack(id int32, font []byte) *Config {
 	if c.packs == nil {
 		c.packs = map[int32][]byte{}
 		packs := c.packs

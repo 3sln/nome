@@ -97,12 +97,12 @@ func meta(tag []byte, format []byte, source []byte, field int32) int32 {
 		return hyphen.HyRegisteredCount(reg)
 	}
 	if field == 1 {
-		return hyphen.HyLeft(reg, 11)
+		return hyphen.HyLeft(reg, 1)
 	}
 	if field == 2 {
-		return hyphen.HyRight(reg, 11)
+		return hyphen.HyRight(reg, 1)
 	}
-	return hyphen.HyTurkic(reg, 11)
+	return hyphen.HyTurkic(reg, 1)
 }
 
 func TestARegistrationCarriesItsMinimaAndCaseFolding(t *testing.T) {
@@ -132,7 +132,7 @@ func insert(source []byte, word *port.Cells) int32 {
 	hyphenreg.HrPack(list, packed)
 	var reg []byte = port.BytesBlob(packed)
 	var got int32 = 0
-	hyphen.HyBreaksIn(reg, word, dotted, out, alt, 2, 2, 11)
+	hyphen.HyBreaksIn(reg, word, dotted, out, alt, 2, 2, 1)
 	if port.CellsLen(out) == 0 {
 		return 0
 	}

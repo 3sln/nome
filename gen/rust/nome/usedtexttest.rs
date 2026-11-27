@@ -9,6 +9,7 @@ use crate::nome::clip::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::flexcross::*;
+use crate::nome::hyphenreg::*;
 use crate::nome::lines::*;
 use crate::nome::para::*;
 use crate::nome::props::*;
@@ -179,7 +180,18 @@ fn test_text_transform_and_the_language() {
     add_attr(nodes, attrs, n3, 0, 4, 15, 3);
     crate::port::assert_eq(tt(rows, nodes, attrs, text, n0), (tt_uppercase() + tt_full_width()) + tt_lang_tr(), "uppercase full-width, in Turkish");
     crate::port::assert_eq(tt(rows, nodes, attrs, text, n1), tt_none(), "no case asked, so no language either");
-    crate::port::assert_eq(ut_hyphen_language(&(&mut Vec::<u8>::new())[..], nodes, attrs, text, n1), 10, "TR is the Turkish dictionary (D1363)");
+    crate::port::assert_eq(ut_hyphen_language(&(&mut Vec::<u8>::new())[..], nodes, attrs, text, n1), -1, "TR has no built-in dictionary (B15)");
+    crate::port::assert_eq(ut_bundled_language(nodes, attrs, text, n1), 1, "but a bundled one");
+    crate::port::assert_eq(ut_bundled_language(nodes, attrs, text, n2), 0, "and en-GB's is built in");
+    crate::port::assert_eq(ut_bundled_language(nodes, attrs, text, n3), 0, "and eng has none");
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let msg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let packed: &mut Vec<u8> = &mut Vec::<u8>::new();
+    hr_register(list, &crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1")[..], msg);
+    hr_register(list, &crate::port::text_blob("tr")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1")[..], msg);
+    hr_pack(list, packed);
+    crate::port::assert_eq(ut_hyphen_language(&(packed)[..], nodes, attrs, text, n1), 2, "TR is a registered tr, the second registered dictionary (D1363, B15)");
+    crate::port::assert_eq(ut_hyphen_language(&(packed)[..], nodes, attrs, text, n2), 0, "en-GB is English with registrations too");
     crate::port::assert_eq(ut_hyphen_language(&(&mut Vec::<u8>::new())[..], nodes, attrs, text, n2), 0, "en-GB uses the English dictionary");
     crate::port::assert_eq(ut_hyphen_language(&(&mut Vec::<u8>::new())[..], nodes, attrs, text, n3), -1, "eng has no dictionary");
 }

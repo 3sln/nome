@@ -2731,7 +2731,9 @@ func UtHyphenLanguage(reg []byte, nodes *port.Cells, attrs *port.Cells, text *po
 	// Dictionary number for the content language, or -1 when none.
 	// B15: a dictionary registered for the whole tag or a prefix of it
 	// (`hy-registered-find`, the longest) outranks the built-in one,
-	// which answers for the PRIMARY SUBTAG (D1324).
+	// which answers for the PRIMARY SUBTAG (D1324). English is the
+	// one built-in dictionary; the ten bundled ones are registered
+	// dictionaries a default build registers first (B15).
 	if hyphen.HyRegisteredCount(reg) > 0 {
 		var a int32 = UtLangAttr(nodes, attrs, text, el)
 		if a >= 0 {
@@ -2749,7 +2751,20 @@ func UtHyphenLanguage(reg []byte, nodes *port.Cells, attrs *port.Cells, text *po
 			}
 		}
 	}
-	return UtPrimaryLang(nodes, attrs, text, el, kwtable.KwtHyphenLanguage())
+	if UtPrimaryLang(nodes, attrs, text, el, kwtable.KwtHyphenLanguage()) == 0 {
+		return 0
+	}
+	return -1
+}
+
+func UtBundledLanguage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	// 1 where the content language's primary subtag is one of the ten
+	// bundled dictionaries' (B15): what a slim build would answer had
+	// it the bundled pack, which WebAssembly then fetches.
+	if UtPrimaryLang(nodes, attrs, text, el, kwtable.KwtHyphenLanguage()) > 0 {
+		return 1
+	}
+	return 0
 }
 
 func UtTextTransform(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {

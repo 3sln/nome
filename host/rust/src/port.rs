@@ -25,6 +25,11 @@ pub fn blob_len(b: &[u8]) -> i32 {
     b.len() as i32
 }
 
+// @kin:link:form:blob-slice: {:template "crate::port::blob_slice({0}, {1}, {2})" :arity 3}
+pub fn blob_slice(b: &[u8], from: i32, to: i32) -> &[u8] {
+    &b[from as usize..to as usize]
+}
+
 // @kin:link:form:blob-u8: {:template "crate::port::blob_u8({0}, {1})" :arity 2}
 pub fn blob_u8(b: &[u8], i: i32) -> i32 {
     b[i as usize] as i32
@@ -410,8 +415,12 @@ thread_local! {
 
 thread_local! {
     static HYPHENATION: std::cell::Cell<&'static [u8]> = const { std::cell::Cell::new(&[]) };
+    // The registry the text pass reads: the installed one followed by the
+    // bundled dictionaries, merged when a paragraph first asks (B15).
+    static HYPHENATION_BLOB: std::cell::Cell<Option<&'static [u8]>> = const { std::cell::Cell::new(None) };
 }
 static HYPHENATION_PACKS: std::sync::Mutex<Vec<&'static [u8]>> = std::sync::Mutex::new(Vec::new());
+static HYPHENATION_MERGED: std::sync::Mutex<Vec<(usize, usize, &'static [u8])>> = std::sync::Mutex::new(Vec::new());
 
 /// The one shared copy of a packed registry, for `install_hyphenation`.
 pub fn intern_hyphenation(pack: &[u8]) -> &'static [u8] {
@@ -426,10 +435,99 @@ pub fn intern_hyphenation(pack: &[u8]) -> &'static [u8] {
 /// Puts an engine's registered dictionaries in force on this thread.
 pub fn install_hyphenation(pack: &'static [u8]) {
     HYPHENATION.with(|h| h.set(pack));
+    HYPHENATION_BLOB.with(|h| h.set(None));
+}
+
+// THE BUNDLED DICTIONARIES (B15, SPEC "Bundled dictionaries"): Danish, Dutch,
+// French, German, Hungarian, Italian, Portuguese, Spanish, Swedish and
+// Turkish, precompiled into `nome.hyphdefaults` and answered as though every
+// engine had registered them before its own. Built once, when a paragraph
+// first hyphenates. A slim build (the `slim` feature) leaves the module out;
+// WebAssembly is slim and is SUPPLIED the same blob when a page first asks
+// (`supply_bundled_hyphenation`).
+static HYPHENATION_BUNDLED: std::sync::OnceLock<&'static [u8]> = std::sync::OnceLock::new();
+
+/// The engine layer's builders (the port reaches no generated module): the
+/// bundled registry (`hd-pack`; none in a slim build) and `hr-merge`.
+pub struct HyphenationHooks {
+    pub bundled: Option<fn() -> Vec<u8>>,
+    pub merge: fn(&[u8], &[u8]) -> Vec<u8>,
+}
+static HYPHENATION_HOOKS: std::sync::OnceLock<HyphenationHooks> = std::sync::OnceLock::new();
+
+pub fn set_hyphenation_hooks(hooks: HyphenationHooks) {
+    let _ = HYPHENATION_HOOKS.set(hooks);
+}
+
+fn build_bundled_hyphenation() -> Option<&'static [u8]> {
+    let build = HYPHENATION_HOOKS.get()?.bundled?;
+    Some(Box::leak(build().into_boxed_slice()))
+}
+
+/// The bundled dictionaries' registry blob, empty in a slim build that was
+/// supplied none.
+pub fn bundled_hyphenation() -> &'static [u8] {
+    if let Some(b) = HYPHENATION_BUNDLED.get() { return b; }
+    match build_bundled_hyphenation() {
+        Some(b) => HYPHENATION_BUNDLED.get_or_init(|| b),
+        None => &[],
+    }
+}
+
+/// A slim build's bundled dictionaries, supplied at run time (the
+/// WebAssembly pattern pack, checked by the caller); false if some were
+/// already in force.
+pub fn supply_bundled_hyphenation(blob: &[u8]) -> bool {
+    if HYPHENATION_BUNDLED.get().is_some() { return false; }
+    let leaked: &'static [u8] = Box::leak(blob.to_vec().into_boxed_slice());
+    HYPHENATION_BUNDLED.set(leaked).is_ok()
 }
 
 // @kin:link:form:hyphenation-pack: {:template "crate::port::hyphenation_pack()" :arity 0}
 pub fn hyphenation_pack() -> &'static [u8] {
+    if let Some(blob) = HYPHENATION_BLOB.with(|h| h.get()) { return blob; }
+    let user = HYPHENATION.with(|h| h.get());
+    let bundled = bundled_hyphenation();
+    let blob: &'static [u8] = if bundled.is_empty() {
+        user
+    } else if user.is_empty() {
+        bundled
+    } else {
+        let key = (user.as_ptr() as usize, bundled.as_ptr() as usize);
+        let mut merged = HYPHENATION_MERGED.lock().unwrap_or_else(|p| p.into_inner());
+        match merged.iter().find(|m| (m.0, m.1) == key) {
+            Some(m) => m.2,
+            None => {
+                let merge = HYPHENATION_HOOKS.get().map(|h| h.merge).expect("hyphenation hooks");
+                let leaked: &'static [u8] = Box::leak(merge(user, bundled).into_boxed_slice());
+                merged.push((key.0, key.1, leaked));
+                leaked
+            }
+        }
+    };
+    HYPHENATION_BLOB.with(|h| h.set(Some(blob)));
+    blob
+}
+
+static HYPHENATION_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A projection without the bundled dictionaries met a language they answer.
+pub fn want_bundled_hyphenation() {
+    HYPHENATION_WANTED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether one did since the last `clear_bundled_hyphenation_want`.
+pub fn bundled_hyphenation_wanted() -> bool {
+    HYPHENATION_WANTED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn clear_bundled_hyphenation_want() {
+    HYPHENATION_WANTED.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The installed registry as `install_hyphenation` took it, for a task
+/// carried to another thread.
+pub fn installed_hyphenation() -> &'static [u8] {
     HYPHENATION.with(|h| h.get())
 }
 
@@ -492,7 +590,7 @@ where
     let mut out: Vec<Option<T>> = (0..n).map(|_| None).collect();
     let settings=INSTALLED.with(|m|m.borrow().clone());
     let limits=INSTALLED_LIMITS.with(|m|m.borrow().clone());
-    let hyphenation=hyphenation_pack();
+    let hyphenation=installed_hyphenation();
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(n);
         for i in 0..n {

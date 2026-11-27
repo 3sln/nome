@@ -15,6 +15,11 @@ public static class Port {
         return b.Length;
     }
 
+    // @kin:link:form:blob-slice: {:template "nome.Port.BlobSlice({0}, {1}, {2})" :arity 3}
+    public static byte[] BlobSlice(byte[] b, int from, int to) {
+        return b[from..to];
+    }
+
     // @kin:link:form:blob-u8: {:template "nome.Port.BlobU8({0}, {1})" :arity 2}
     public static int BlobU8(byte[] b, int i) {
         return b[i];
@@ -311,9 +316,36 @@ public static class Port {
         installedHyphenation.Value = pack ?? System.Array.Empty<byte>();
     }
 
+    /// THE BUNDLED DICTIONARIES (B15, SPEC "Bundled dictionaries"): Danish,
+    /// Dutch, French, German, Hungarian, Italian, Portuguese, Spanish, Swedish
+    /// and Turkish, precompiled into `nome.Hyphdefaults` and answered as though
+    /// every engine had registered them before its own. Found by name, so a
+    /// slim build that leaves the class out has none; built once, when a
+    /// paragraph first hyphenates.
+    private static readonly System.Lazy<byte[]> bundledHyphenation = new(() => {
+        var type = typeof(Port).Assembly.GetType("nome.Hyphdefaults");
+        if (type == null) return System.Array.Empty<byte>();
+        var output = NewBytes();
+        type.GetMethod("HdPack")!.Invoke(null, new object[] { output });
+        return BytesBlob(output);
+    });
+
+    public static byte[] BundledHyphenation() => bundledHyphenation.Value;
+
+    /// `nome.hyphenreg`'s `hr-merge`, set by the engine layer (the port
+    /// reaches no generated module).
+    public static System.Func<byte[], byte[], byte[]> HyphenationMerge;
+
+    /// Each registry merged with the bundled dictionaries, by identity.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[], byte[]> mergedHyphenation = new();
+
     // @kin:link:form:hyphenation-pack: {:template "nome.Port.HyphenationPack()" :arity 0}
     public static byte[] HyphenationPack() {
-        return installedHyphenation.Value;
+        var user = installedHyphenation.Value;
+        var bundled = bundledHyphenation.Value;
+        if (bundled.Length == 0) return user;
+        if (user.Length == 0) return bundled;
+        return mergedHyphenation.GetValue(user, u => HyphenationMerge(u, bundled));
     }
 
     public static void InstallLimit(int kind, int value, bool on) {

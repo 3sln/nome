@@ -7,7 +7,8 @@
 # generated from, is its units exactly (kin/scripts/hyphen-registered.go,
 # with every module, since `nome.hyphenreg` reaches the text pass's language
 # rules); then the four native hosts render registered dictionaries as the
-# built-in ones (kin/scripts/hyphen-proof.py).
+# built-in ones (kin/scripts/hyphen-proof.py), and slim builds with resource
+# packs as default ones (kin/scripts/pack-proof.py).
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -30,3 +31,12 @@ cp kin/scripts/hyphen-registered.go "$work/main.go"
 drivers=$(./kin/scripts/driver build | sed -n 's/.* in //p; s/.* into //p')
 [ -n "$drivers" ] || { echo "  FAIL the drivers did not build"; exit 1; }
 python3 kin/scripts/hyphen-proof.py "$drivers"
+# Resource packs and slim builds (B15): the packs whose members are vendored
+# or in .cache/resource-packs, written offline; the rest are skipped.
+slimdrivers=$(NOME_SLIM=1 ./kin/scripts/driver build | sed -n 's/.* in //p; s/.* into //p')
+[ -n "$slimdrivers" ] || { echo "  FAIL the slim drivers did not build"; exit 1; }
+mkdir -p "$work/packs"
+for n in $(python3 tools/resource_packs.py list | cut -d' ' -f1); do
+  python3 tools/resource_packs.py build "$n" --out "$work/packs" --offline > /dev/null 2>&1 || true
+done
+python3 kin/scripts/pack-proof.py "$drivers" "$slimdrivers" "$work/packs"

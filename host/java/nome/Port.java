@@ -17,6 +17,11 @@ public final class Port {
         return b.length;
     }
 
+    // @kin:link:form:blob-slice: {:template "nome.Port.blobSlice({0}, {1}, {2})" :arity 3}
+    public static byte[] blobSlice(byte[] b, int from, int to) {
+        return java.util.Arrays.copyOfRange(b, from, to);
+    }
+
     // @kin:link:form:blob-u8: {:template "nome.Port.blobU8({0}, {1})" :arity 2}
     //
     // `& 0xFF` IS JAVA'S ALONE. Its `byte` is signed, so `b[i]` is -1 where
@@ -338,9 +343,52 @@ public final class Port {
         installedHyphenation.set(pack == null ? new byte[0] : pack);
     }
 
+    /**
+     * THE BUNDLED DICTIONARIES (B15, SPEC "Bundled dictionaries"): Danish,
+     * Dutch, French, German, Hungarian, Italian, Portuguese, Spanish, Swedish
+     * and Turkish, precompiled into {@code nome.Hyphdefaults} and answered as
+     * though every engine had registered them before its own. Found by name,
+     * so a slim jar that leaves the class out has none; built once, when a
+     * paragraph first hyphenates.
+     */
+    private static volatile byte[] bundledHyphenation;
+
+    public static byte[] bundledHyphenation() {
+        byte[] b = bundledHyphenation;
+        if (b != null) return b;
+        synchronized (Port.class) {
+            if (bundledHyphenation == null) {
+                byte[] built = new byte[0];
+                try {
+                    Class<?> c = Class.forName("nome.Hyphdefaults");
+                    Bytes out = newBytes();
+                    c.getMethod("hdPack", Bytes.class).invoke(null, out);
+                    built = bytesBlob(out);
+                } catch (ClassNotFoundException absent) {
+                    // a slim build
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+                bundledHyphenation = built;
+            }
+            return bundledHyphenation;
+        }
+    }
+
+    /** `nome.hyphenreg`'s `hr-merge`, set by the engine layer (the port reaches no generated module). */
+    public static volatile java.util.function.BinaryOperator<byte[]> hyphenationMerge;
+
+    /** Each registry merged with the bundled dictionaries, by identity. */
+    private static final java.util.Map<byte[], byte[]> mergedHyphenation =
+        java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
     // @kin:link:form:hyphenation-pack: {:template "nome.Port.hyphenationPack()" :arity 0}
     public static byte[] hyphenationPack() {
-        return installedHyphenation.get();
+        byte[] user = installedHyphenation.get();
+        byte[] bundled = bundledHyphenation();
+        if (bundled.length == 0) return user;
+        if (user.length == 0) return bundled;
+        return mergedHyphenation.computeIfAbsent(user, u -> hyphenationMerge.apply(u, bundled));
     }
 
     public static void installLimit(int kind, int value, boolean on) {

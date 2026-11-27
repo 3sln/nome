@@ -2785,9 +2785,15 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var zonePlan int32 = -1
 	var hyps *port.Cells = port.NewCells()
 	var hyalts *port.Cells = port.NewCells()
-	var reg []byte = port.HyphenationPack()
+	var noreg *port.Bytes = port.NewBytes()
+	var reg []byte = port.BytesBlob(noreg)
 	var controlled int32 = 0
+	// THE REGISTRY ONLY WHERE A PARAGRAPH HYPHENATES (B15): a
+	// host builds the bundled dictionaries' blob when it is
+	// first read, so a document that never hyphenates never
+	// pays for it.
 	if (softHyphen == 1) || (hmode == lines.LnHyAuto()) {
+		reg = port.HyphenationPack()
 		if usedtext.UtSparseCount(rows, usedtext.UsHyphenateLimitLines()) > 0 {
 			lineLimit = usedtext.UtHyphenateLines(t, rows, el)
 		}

@@ -2439,7 +2439,9 @@ public static class Usedtext {
         // Dictionary number for the content language, or -1 when none.
         // B15: a dictionary registered for the whole tag or a prefix of it
         // (`hy-registered-find`, the longest) outranks the built-in one,
-        // which answers for the PRIMARY SUBTAG (D1324).
+        // which answers for the PRIMARY SUBTAG (D1324). English is the
+        // one built-in dictionary; the ten bundled ones are registered
+        // dictionaries a default build registers first (B15).
         if (Hyphen.HyRegisteredCount(reg) > 0) {
             int a = UtLangAttr(nodes, attrs, text, el);
             if (a >= 0) {
@@ -2457,7 +2459,19 @@ public static class Usedtext {
                 }
             }
         }
-        return UtPrimaryLang(nodes, attrs, text, el, Kwtable.KwtHyphenLanguage());
+        if (UtPrimaryLang(nodes, attrs, text, el, Kwtable.KwtHyphenLanguage()) == 0) {
+            return 0;
+        }
+        return -1;
+    }
+    public static int UtBundledLanguage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // 1 where the content language's primary subtag is one of the ten
+        // bundled dictionaries' (B15): what a slim build would answer had
+        // it the bundled pack, which WebAssembly then fetches.
+        if (UtPrimaryLang(nodes, attrs, text, el, Kwtable.KwtHyphenLanguage()) > 0) {
+            return 1;
+        }
+        return 0;
     }
     public static int UtTextTransform(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         // `text-transform` as `nome.casemap`'s mode: a case, plus

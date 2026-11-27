@@ -2846,6 +2846,70 @@ func HrPack(list *port.Cells, out *port.Bytes) int32 {
 	return count
 }
 
+func hrBe32At(b []byte, at int32) int32 {
+	return (((((port.BlobU8(b, at) * 256) + port.BlobU8(b, at+1)) * 256) + port.BlobU8(b, at+2)) * 256) + port.BlobU8(b, at+3)
+}
+
+func hrCopyRecords(b []byte, shift int32, out *port.Bytes) int32 {
+	// `b`'s directory records onto `out`, each address moved by `shift`.
+	var n int32 = hrBe32At(b, 0)
+	var k int32 = 0
+	for k < n {
+		var rec int32 = 4 + (16 * k)
+		var f int32 = 8
+		hrPutBe32(out, hrBe32At(b, rec)+shift)
+		hrPutBe32(out, hrBe32At(b, rec+4)+shift)
+		for f < 16 {
+			port.BytesPush(out, port.BlobU8(b, rec+f))
+			f += 1
+		}
+		k += 1
+	}
+	return 0
+}
+
+func HrMerge(earlier []byte, later []byte, out *port.Bytes) int32 {
+	// Two packed registries as one, `earlier`'s dictionaries before
+	// `later`'s: so `earlier`'s win a tie in `hy-registered-find`, which
+	// keeps the earlier of two equally long tags. A host puts what an
+	// embedder registered first and the bundled dictionaries after
+	// (B15), which is what registering the bundled ones before
+	// everything else answers. Either may be empty; answers the length.
+	var fl int32 = port.BlobLen(earlier)
+	var tl int32 = port.BlobLen(later)
+	var i int32 = 0
+	if (fl < 4) || (tl < 4) {
+		for i < fl {
+			port.BytesPush(out, port.BlobU8(earlier, i))
+			i += 1
+		}
+		for i < (fl + tl) {
+			port.BytesPush(out, port.BlobU8(later, i-fl))
+			i += 1
+		}
+		return fl + tl
+	}
+	var fnum int32 = hrBe32At(earlier, 0)
+	var tnum int32 = hrBe32At(later, 0)
+	var fdata int32 = 4 + (16 * fnum)
+	var tdata int32 = 4 + (16 * tnum)
+	var j int32 = fdata
+	var q int32 = tdata
+	hrPutBe32(out, fnum+tnum)
+	// `earlier`'s data follows the whole directory, `later`'s follows it.
+	hrCopyRecords(earlier, 16*tnum, out)
+	hrCopyRecords(later, fl-4, out)
+	for j < fl {
+		port.BytesPush(out, port.BlobU8(earlier, j))
+		j += 1
+	}
+	for q < tl {
+		port.BytesPush(out, port.BlobU8(later, q))
+		q += 1
+	}
+	return port.BytesLen(out)
+}
+
 func hrHasText(nodes *port.Cells, el int32) int32 {
 	var c int32 = dom.NodeAt(nodes, el, dom.NfFirst())
 	for c >= 0 {
@@ -2869,24 +2933,47 @@ func hrSeen(seen *port.Cells, tag *port.Cells) int32 {
 	return 0
 }
 
-func HrMissing(reg []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, out *port.Bytes) int32 {
+func hrUnanswered(reg []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, e int32, bundled int32) int32 {
+	// 1 when no dictionary answers `e`'s language -- and, for
+	// `bundled` 1, a bundled one would (`ut-bundled-language`).
+	if usedtext.UtHyphenLanguage(reg, nodes, attrs, text, e) >= 0 {
+		return 0
+	}
+	if bundled == 0 {
+		return 1
+	}
+	return usedtext.UtBundledLanguage(nodes, attrs, text, e)
+}
+
+func HrMissing(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, bundled int32, out *port.Bytes) int32 {
 	textV := text.V
 	// B15's warning: the languages an element with text asks
 	// `hyphens: auto` of that neither a registered nor a built-in
 	// dictionary answers for -- hyphenated by hand (`&shy;`) only -- as
 	// `pl, cy` in document order, lower case, at most 32 then `; and
 	// more`. Answers how many; an element with no `lang` asks for none.
+	// With `bundled` 1, only those a bundled dictionary would answer:
+	// what a slim build without the bundled pack is missing. The
+	// registry is read from the port at the first element that asks,
+	// so a document that hyphenates nothing never has it built.
 	var n int32 = dom.NodeCount(nodes)
 	var seen *port.Cells = port.NewCells()
 	var tag *port.Cells = port.NewCells()
 	var count int32 = 0
 	var more int32 = 0
 	var e int32 = 0
+	var read int32 = 0
+	var none *port.Bytes = port.NewBytes()
+	var reg []byte = port.BytesBlob(none)
 	for e < n {
 		if dom.NodeAt(nodes, e, dom.NfKind()) == dom.NkElement() {
 			if hrHasText(nodes, e) == 1 {
 				if usedtext.UtHyphens(t, rows, e) == lines.LnHyAuto() {
-					if usedtext.UtHyphenLanguage(reg, nodes, attrs, text, e) < 0 {
+					if read == 0 {
+						reg = port.HyphenationPack()
+						read = 1
+					}
+					if hrUnanswered(reg, nodes, attrs, text, e, bundled) == 1 {
 						var a int32 = usedtext.UtLangAttr(nodes, attrs, text, e)
 						if a >= 0 {
 							var from int32 = dom.AttrAt(attrs, a, dom.AfValue())

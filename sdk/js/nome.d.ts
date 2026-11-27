@@ -129,6 +129,14 @@ export declare class Config {
    * config is then unchanged. Nothing is fetched.
    */
   hyphenation(tag: string, format: "tex" | "pat" | "dic", dictionary: Uint8Array | string): this;
+  /**
+   * A resource pack (B15; SPEC 5.3 "Resource packs"): a `.nomepack` file's bytes
+   * carrying a language's or a region's hyphenation dictionaries, its pack fonts
+   * and their licence notices, registered all or nothing. Throws, with the
+   * reason, for a pack the module refuses; the config is then unchanged.
+   * Nothing is fetched.
+   */
+  pack(bytes: Uint8Array): this;
   /** An engine reads the config ONCE; a later change does not reach it. */
   build(): Engine;
 }
@@ -153,6 +161,13 @@ export interface Answer {
 export declare class Engine {
   /** Expand, resolve and project, then return owned PDF bytes or a sequence of complete page PNGs. */
   render(source: string, medium: Medium): Promise<Uint8Array>;
+  /**
+   * The last render's missing-dictionary warning (B15): the `lang` tags that
+   * asked `hyphens: auto` and no dictionary answered, as `pl, cy`; empty when
+   * none. A language a bundled dictionary answers is fetched with the optional
+   * `@3sln/nome-hyphenation` pack first, and named only when that is absent.
+   */
+  missingHyphenation?: string;
   /**
    * Parse, expand to the fixpoint, and cascade.
    *

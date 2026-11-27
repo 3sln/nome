@@ -234,6 +234,24 @@
    "span"
   ]
  },
+ "test/hyphen/bundled.html": {
+  "missing": 14,
+  "reason": "hyphenation fixture (B15): the bundled languages' long words broken over three or more lines of a 96px column",
+  "sample": [
+   "anticonstitutionnellement",
+   "arbeidsongeschiktheidsverzekering",
+   "bilgisayarlaştıramadıklarımızdan",
+   "bundesverfassungsgericht",
+   "donaudampfschifffahrt",
+   "electroencefalografista",
+   "extraordinariamente",
+   "inconstitucionalissimamente",
+   "informationsteknologi",
+   "internationalization",
+   "precipitevolissimevolmente",
+   "silbentrennungsverfahren"
+  ]
+ },
  "test/hyphen/registered.html": {
   "missing": 6,
   "reason": "hyphenation fixture (B15): long words broken over three or more lines of a 96px column",

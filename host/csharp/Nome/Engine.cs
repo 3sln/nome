@@ -10,6 +10,15 @@
 namespace nome;
 
 public sealed class Engine {
+    static Engine() {
+        // B15: the port merges an engine's registry with the bundled one.
+        nome.Port.HyphenationMerge = (a, b) => {
+            var output = nome.Port.NewBytes();
+            nome.Hyphenreg.HrMerge(a, b, output);
+            return nome.Port.BytesBlob(output);
+        };
+    }
+
     internal readonly nome.Port.Cells SvgCache=nome.Port.NewCells();
     // A Config is what an embedder holds and hands to an engine. It carries the
     // medium's numbers; the registry and the resolvers hang off it in the other
@@ -324,6 +333,37 @@ public sealed class Engine {
             if (nome.Bundledfonts.BfCheck(id, font) != 1) {
                 throw new System.ArgumentException("font-pack-integrity: `" + pack + "` is not the pinned face");
             }
+            return FontPack(id, (byte[]) font.Clone());
+        }
+
+        /// Pack registers a resource pack (SPEC 5.3 "Resource packs",
+        /// B15): one file -- `nome-pack-NAME.nomepack`, a nome release
+        /// artifact, or what `nome resources fetch NAME` assembles -- carrying
+        /// a language's or a region's hyphenation dictionaries (each as
+        /// `Hyphenation` registers one, for its tag), its pack fonts (as
+        /// `FontPack` registers one) and their licence notices. Kin checks the
+        /// whole pack before anything is registered: a malformed pack, a
+        /// dictionary nome cannot read or a face that is not the pinned one
+        /// throws, naming it, and the config is then unchanged. Nothing is
+        /// fetched.
+        public Config Pack(byte[] pack) {
+            var entries = nome.Port.NewCells();
+            var msg = nome.Port.NewBytes();
+            if (nome.Respack.RpRegister(pack, Hyph, entries, msg) != 1) {
+                throw new System.ArgumentException(System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg)));
+            }
+            int stride = nome.Respack.RpStride();
+            for (int e = 0; e + stride <= nome.Port.CellsLen(entries); e += stride) {
+                if (nome.Port.CellsAt(entries, e + nome.Respack.RpFKind()) != nome.Respack.RpFont()) continue;
+                int key = nome.Port.CellsAt(entries, e + nome.Respack.RpFKey());
+                int data = nome.Port.CellsAt(entries, e + nome.Respack.RpFData());
+                var name = pack[key..(key + nome.Port.CellsAt(entries, e + nome.Respack.RpFKeyLen()))];
+                FontPack(nome.Bundledfonts.BfPackId(name), pack[data..(data + nome.Port.CellsAt(entries, e + nome.Respack.RpFDataLen()))]);
+            }
+            return this;
+        }
+
+        private Config FontPack(int id, byte[] font) {
             if (Packs.Count == 0) {
                 Resolver("nome-font", url => Packs.TryGetValue(nome.Bundledfonts.BfId(System.Text.Encoding.UTF8.GetBytes(url)), out var b)
                     ? nome.Resources.Outcome.Found(b) : nome.Resources.Outcome.Absent());
@@ -335,7 +375,7 @@ public sealed class Engine {
                 for (int i = 0; i < n; i++) css[i] = (byte) nome.Port.CellsAt(cs, i);
                 Sheet(System.Text.Encoding.UTF8.GetString(css), 0);
             }
-            Packs[id] = (byte[]) font.Clone();
+            Packs[id] = font;
             return this;
         }
 

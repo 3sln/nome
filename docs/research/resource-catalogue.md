@@ -11,7 +11,7 @@ BSD, FSFAP, Unlicense, LPPL, MPL), so a future nome package could carry the file
 copyleft (GPL, LGPL, CC BY-SA): nome never ships it, the CLI only fetches it into the user's cache from upstream.
 nome uses a dictionary to choose break points and never embeds it in a PDF.
 
-Counts: 88 ship, 39 fetch-only, 19 excluded upstream files.
+Counts: 106 ship, 39 fetch-only, 19 excluded upstream files.
 
 | Source | Decision | Licence | Why |
 | --- | --- | --- | --- |
@@ -161,3 +161,21 @@ Counts: 88 ship, 39 fetch-only, 19 excluded upstream files.
 | font pack cjk-kr (Noto Sans CJK KR) | ship | OFL-1.1 | release/font-packs.json, licence noto-cjk |
 | font pack cjk-sc (Noto Sans CJK SC) | ship | OFL-1.1 | release/font-packs.json, licence noto-cjk |
 | font pack cjk-tc (Noto Sans CJK TC) | ship | OFL-1.1 | release/font-packs.json, licence noto-cjk |
+| resource pack hyphenation-da | ship | (LPPL-1.3c+ OR MIT) | release/packs.json: ship members only |
+| resource pack hyphenation-de | ship | MIT | release/packs.json: ship members only |
+| resource pack hyphenation-es | ship | MIT | release/packs.json: ship members only |
+| resource pack hyphenation-fr | ship | MIT | release/packs.json: ship members only |
+| resource pack hyphenation-hu | ship | (MPL-1.1 OR GPL-2.0-only OR LGPL-2.1-only) | release/packs.json: ship members only |
+| resource pack hyphenation-it | ship | (LPPL-1.3c+ OR MIT) | release/packs.json: ship members only |
+| resource pack hyphenation-nl | ship | MIT | release/packs.json: ship members only |
+| resource pack hyphenation-pt | ship | BSD-3-Clause | release/packs.json: ship members only |
+| resource pack hyphenation-sv | ship | LPPL-1.2+ | release/packs.json: ship members only |
+| resource pack hyphenation-tr | ship | LPPL-1.0+ | release/packs.json: ship members only |
+| resource pack hyphenation-bundled | ship | MIT AND (LPPL-1.3c+ OR MIT) AND BSD-3-Clause AND LPPL-1.2+ AND (MPL-1.1 OR GPL-2.0-only OR LGPL-2.1-only) AND LPPL-1.0+ | release/packs.json: ship members only |
+| resource pack europe-west | ship | MIT AND (LPPL-1.3c+ OR MIT) AND BSD-3-Clause AND LPPL-1.0+ AND Unlicense AND LicenseRef-hyph-utf8-eu AND (MIT OR LPPL-1.0+) AND (LPPL-1.0+ OR MIT) AND (GPL-2.0-or-later OR MIT) AND (MIT OR LPPL-1.3c) AND LPPL-1.3c | release/packs.json: ship members only |
+| resource pack europe-nordic | ship | (LPPL-1.3c+ OR MIT) AND LPPL-1.2+ AND FSFAP AND LicenseRef-hyph-utf8-fi AND (MIT OR LPPL-1.3c) | release/packs.json: ship members only |
+| resource pack europe-central-east | ship | (MPL-1.1 OR GPL-2.0-only OR LGPL-2.1-only) AND (MIT OR LicenseRef-Knuth-PD) AND MIT AND (LPPL-1.0+ OR MIT) AND (LPPL-1.0+ OR LicenseRef-hyph-utf8-data) AND LPPL-1.0+ AND LPPL-1.3c+ AND LicenseRef-hyph-utf8-bg AND LPPL-1.2+ AND (MIT OR LPPL-1.3c) AND (LPPL-1.3c OR MIT) | release/packs.json: ship members only |
+| resource pack mena | ship | LPPL-1.0+ AND LPPL-1.3c AND OFL-1.1 | release/packs.json: ship members only |
+| resource pack south-asia | ship | (MIT OR LGPL-3.0-or-later OR GPL-3.0-or-later) AND LicenseRef-hyph-utf8-sa AND OFL-1.1 | release/packs.json: ship members only |
+| resource pack southeast-asia | ship | LPPL-1.3c+ AND OFL-1.1 | release/packs.json: ship members only |
+| resource pack cjk | ship | OFL-1.1 | release/packs.json: ship members only |

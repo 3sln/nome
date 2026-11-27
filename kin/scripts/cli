@@ -46,6 +46,14 @@ for step in [['build', '--release', '--offline', '--quiet'], ['test', '--release
           '\n    '.join(l for l in out.splitlines() if re.match(r'(error|test |---- |thread |  left|  right|failures)', l))[-3000:])
     if r.returncode: sys.exit(1)
 binary = WORK / 'target/release' / ('nome.exe' if os.name == 'nt' else 'nome')
+# B15: the slim CLI, without the bundled dictionaries (`--features slim`).
+slim_env = dict(env, CARGO_TARGET_DIR=str(WORK / 'target-slim'))
+r = subprocess.run(['cargo', 'build', '--release', '--offline', '--quiet', '--features', 'slim'], cwd=stage / 'cli',
+                   env=slim_env, capture_output=True, text=True)
+check(r.returncode == 0, 'cargo build --features slim', (r.stdout + r.stderr)[-3000:])
+if r.returncode: sys.exit(1)
+slim_binary = WORK / 'target-slim/release' / ('nome.exe' if os.name == 'nt' else 'nome')
+print(f'  ..   the CLI is {binary.stat().st_size} bytes, {slim_binary.stat().st_size} slim')
 
 # --- the packaged CLI's argument checks -------------------------------------
 with tempfile.TemporaryDirectory(prefix='nome-cli-') as tmp:
@@ -72,7 +80,19 @@ def fetch_only(lic): return all(copyleft.match(o) for o in lic.split(' OR '))
 check(all((r[7] == 'fetch-only') == fetch_only(r[6]) for r in rows),
       'fetch-only is exactly the rows whose every licence option is copyleft',
       [r[1] for r in rows if (r[7] == 'fetch-only') != fetch_only(r[6])])
-check(all(r[9].startswith('https://raw.githubusercontent.com/') for r in rows), 'every URL is pinned HTTPS on one host')
+check(all(r[9].startswith('https://raw.githubusercontent.com/') for r in rows if r[0] != 'pack'), 'every URL is pinned HTTPS on one host')
+# B15's packs: each the digest tools/resource_packs.py writes (checked for the
+# packs whose members are vendored; the rest need the network).
+import resource_packs  # noqa: E402
+offline_packs = 0
+for r in [r for r in rows if r[0] == 'pack']:
+    try:
+        data = resource_packs.write(r[1][5:], offline=True)
+    except LookupError:
+        continue
+    offline_packs += 1
+    check(sha(data) == r[5] and len(data) == int(r[4]), f'{r[1]} is the pack tools/resource_packs.py writes')
+check(offline_packs >= 11, f'{offline_packs} packs checked offline (the ten one-language packs and the bundled one at least)')
 if (ROOT / '.cache/resources-catalogue').is_dir():
     r = subprocess.run([sys.executable, ROOT / 'tools/resources_catalogue.py', '--check'], capture_output=True, text=True)
     check(r.returncode == 0, 'the catalogue regenerates from the cached pinned sources', r.stdout + r.stderr)
@@ -109,9 +129,10 @@ pl = 'a1 e1 i1 o1 u1 y1 ą1 ę1 ó1\nkon-stan-ty-no-pol-czy-ka-mi\n'.encode()
 kw = 'a1 e1 i1 o1 u1 y1\n'.encode()
 cy = 'a1 e1 i1 o1 u1 w1 y1\n'.encode()
 dev = (ROOT / 'test/fonts/NotoSansDevanagari-Regular.ttf').read_bytes()
+de = (ROOT / 'test/hyphen/tex/hyph-de-1996.tex').read_bytes()
 ROUTES.update({'/pl.pat': (200, {}, pl), '/kw.pat': (200, {}, kw), '/cy.pat': (200, {}, cy[:-2] + b'X\n'),
                '/big.pat': (200, {}, kw + b'a1\n'), '/moved.pat': (302, {'Location': base + '/target.pat'}, b''),
-               '/target.pat': (200, {}, kw), '/dev.ttf': (200, {}, dev)})
+               '/target.pat': (200, {}, kw), '/dev.ttf': (200, {}, dev), '/de.tex': (200, {}, de)})
 def row(kind, id_, tags, fmt, data, path, use='ship', size=None):
     return '\t'.join([kind, id_, tags, fmt, str(size or len(data)), sha(data), 'MIT', use, '1', base + path])
 catalogue = work / 'catalogue.tsv'
@@ -121,7 +142,12 @@ catalogue.write_text('# test catalogue\n' + '\n'.join([
     row('hyphenation', 'test/cy', 'cy', 'pat', cy, '/cy.pat'),          # served altered, same size: digest refused
     row('hyphenation', 'test/big', 'gd', 'pat', kw, '/big.pat'),         # served larger than pinned
     row('hyphenation', 'test/moved', 'ga', 'pat', kw, '/moved.pat'),     # a redirect is never followed
-    '\t'.join(['font'] + cat['font/devanagari'][1:9] + [base + '/dev.ttf'])]) + '\n')
+    '\t'.join(['font'] + cat['font/devanagari'][1:9] + [base + '/dev.ttf']),
+    '\t'.join(['pack', 'pack/test-pack', 'pl,kw', 'nomepack', '100', sha(b'pack'), 'MIT', 'ship', '1',
+               'pack:pl=test/pl+kw=test/kw+font/devanagari']),
+    '\t'.join(['pack', 'pack/test-xx', 'xx', 'nomepack', '100', sha(b'xx'), 'MIT', 'ship', '1', 'pack:xx=test/kw']),
+    '\t'.join(['pack', 'pack/hyphenation-de', 'de', 'nomepack', '100', sha(b'de'), 'MIT', 'ship', '1', 'pack:de=test/de-1996']),
+    row('hyphenation', 'test/de-1996', 'de-1996', 'tex', de, '/de.tex')]) + '\n')
 check(cat['font/devanagari'][5] == sha(dev), 'the vendored Devanagari face is the catalogue\'s pack')
 plain = work / 'plain.tsv'; plain.write_text(row('hyphenation', 'test/pl', 'pl', 'pat', pl, '/pl.pat').replace('https://', 'http://') + '\n')
 
@@ -260,6 +286,69 @@ try:
     check(cache_line() == str(native) and cache_line(XDG_CACHE_HOME=str(work / 'xdg')) == str(work / 'xdg/nome/resources')
           and cache_line(XDG_CACHE_HOME='relative') == str(native) and cache_line(NOME_CACHE_DIR=str(cache)) == str(cache / 'resources'),
           'the cache is NOME_CACHE_DIR, an absolute XDG_CACHE_HOME, else the platform\'s user cache', cache_line())
+
+    # B15: resource packs. A catalogued pack is its members, fetched and
+    # pinned one by one; `--pack FILE` registers a pack file whole.
+    shutil.rmtree(cache, ignore_errors=True)
+    LOG.clear()
+    r = nome('resources', 'fetch', 'test-pack')
+    check(r.returncode == 0 and sorted(LOG) == ['/dev.ttf', '/kw.pat', '/pl.pat'] and cached(pl) and cached(kw) and cached(dev),
+          '`resources fetch PACK` fetches its members, each verified and cached', f'{LOG} {r.stderr}')
+    combo = work / 'combo.html'
+    combo.write_text(both.read_text() + '<p style="font-family:\'Noto Sans Devanagari\'">देवनागरी</p>', encoding='utf-8')
+    kwpat = work / 'kw.pat'; kwpat.write_bytes(kw)
+    r, members = render(combo, '--hyphenation', f'pl={pat}', '--hyphenation', f'kw={kwpat}', '--font-pack',
+                        f'devanagari={ROOT / "test/fonts/NotoSansDevanagari-Regular.ttf"}', '--offline')
+    r2, bypack = render(combo, '--pack', 'test-pack', '--offline')
+    check(r2.returncode == 0 and bypack == members and 'missing' not in r2.stderr,
+          '`--pack NAME` registers its members as the separate flags do', r2.stderr)
+    def entry(kind, key, fmt, data):
+        return bytes([kind, len(key)]) + key.encode() + bytes([len(fmt)]) + fmt.encode() + len(data).to_bytes(4, 'big') + data
+    packfile = work / 'test.nomepack'
+    packfile.write_bytes(b'NOMEPACK\x01\x04test\x00\x03' + entry(1, 'pl', 'pat', pl) + entry(1, 'kw', 'pat', kw)
+                         + entry(2, 'devanagari', '', dev))
+    r3, byfile = render(combo, '--pack', packfile, '--offline')
+    check(r3.returncode == 0 and byfile == members, '`--pack FILE` registers a pack file whole, the same', r3.stderr)
+    packfile.write_bytes(packfile.read_bytes()[:-1])
+    r4, _ = render(combo, '--pack', packfile, '--offline')
+    check(r4.returncode != 0 and 'resource pack' in r4.stderr, 'and refuses a malformed one', r4.stderr)
+    xx = work / 'xx.html'
+    xx.write_text(doc.read_text().replace('lang="pl"', 'lang="xx"'), encoding='utf-8')
+    r, xxfile = render(xx, '--hyphenation', f'xx={kwpat}', '--offline')
+    r, xxauto = render(xx)
+    check(r.returncode == 0 and xxauto == xxfile and 'missing' not in r.stderr,
+          'a missing language a pack registers a dictionary for is fetched through it', r.stderr)
+    packproj = work / 'packproj'; packproj.mkdir()
+    r = nome('resources', 'pin', 'test-pack', cwd=packproj)
+    locktext = (packproj / 'nome-resources.lock').read_text() if (packproj / 'nome-resources.lock').exists() else ''
+    check(r.returncode == 0 and all(i in locktext for i in ['test/pl', 'test/kw', 'font/devanagari']),
+          '`resources pin PACK` locks each of its members', r.stdout + r.stderr)
+    r, lockedcombo = render(combo, '--offline', cwd=packproj)
+    r2, _ = render(combo, '--pack', 'hyphenation-de', '--offline', cwd=packproj)
+    check(lockedcombo == members and r2.returncode != 0 and 'not locked' in r2.stderr,
+          'a locked pack renders as the pack; a pack the lock does not hold is refused',
+          f'{lockedcombo == members} {r.returncode} {r.stderr} | {r2.returncode} {r2.stderr}')
+
+    # The slim CLI: German is missing until its pack's member is fetched, and
+    # then the PDF is the default CLI's, which has it bundled.
+    dedoc = work / 'de.html'
+    dedoc.write_text('<!doctype html><meta charset="utf-8"><style>p{font:16px monospace;width:96px;hyphens:auto}</style>'
+                     '<p lang="de">Silbentrennungsverfahren Donaudampfschifffahrt</p>', encoding='utf-8')
+    def slim(*args):
+        out = work / 'slim.pdf'
+        if out.exists(): out.unlink()
+        r = subprocess.run([str(slim_binary), dedoc, '-o', out, '--catalogue', catalogue, *args], cwd=other, env=ENV,
+                           capture_output=True, text=True)
+        return r, (out.read_bytes() if out.exists() else b'')
+    r0, bundled = render(dedoc, '--offline')
+    r1, slimoff = slim('--offline')
+    LOG.clear()
+    r2, slimauto = slim()
+    check(r0.returncode == 0 and 'missing' not in r0.stderr and r1.returncode == 0 and slimoff != bundled
+          and 'missing-hyphenation: no dictionary for de' in r1.stderr,
+          'a slim CLI is missing German offline, which the default CLI has bundled', r0.stderr + r1.stderr)
+    check(r2.returncode == 0 and slimauto == bundled and LOG == ['/de.tex'] and 'missing' not in r2.stderr,
+          'and fetched through `hyphenation-de`, the PDF is the default CLI\'s', f'{LOG} {r2.stderr}')
 
     # The real catalogue: embedded, parsed, listed offline.
     r = nome('resources', 'list', '--offline', catalogue_=None)

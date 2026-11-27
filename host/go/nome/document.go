@@ -2952,7 +2952,7 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 		p.missingText = string(msg.V)
 	}
 	words := port.NewBytes()
-	if hyphenreg.HrMissing(port.HyphenationPack(), d.Nodes, d.Attrs, d.Text, t, r, words) > 0 {
+	if hyphenreg.HrMissing(d.Nodes, d.Attrs, d.Text, t, r, 0, words) > 0 {
 		p.missingHyphenation = string(words.V)
 	}
 	if emitfile.EfSvgRequest(imgs, d.cssImageTable()) == 1 {

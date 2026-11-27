@@ -2564,9 +2564,15 @@ public static class Textpass {
         int zonePlan = -1;
         nome.Port.Cells hyps = nome.Port.NewCells();
         nome.Port.Cells hyalts = nome.Port.NewCells();
-        byte[] reg = nome.Port.HyphenationPack();
+        nome.Port.Bytes noreg = nome.Port.NewBytes();
+        byte[] reg = nome.Port.BytesBlob(noreg);
         int controlled = 0;
+        // THE REGISTRY ONLY WHERE A PARAGRAPH HYPHENATES (B15): a
+        // host builds the bundled dictionaries' blob when it is
+        // first read, so a document that never hyphenates never
+        // pays for it.
         if ((softHyphen == 1) || (hmode == Lines.LnHyAuto())) {
+            reg = nome.Port.HyphenationPack();
             if (Usedtext.UtSparseCount(rows, Usedtext.UsHyphenateLimitLines()) > 0) {
                 lineLimit = Usedtext.UtHyphenateLines(t, rows, el);
             }

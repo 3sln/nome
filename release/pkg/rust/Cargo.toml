@@ -16,3 +16,7 @@ path = "src/lib.rs"
 [profile.release]
 opt-level = 3
 overflow-checks = true
+[features]
+# B15: leave the ten bundled hyphenation dictionaries out (SPEC "Bundled
+# dictionaries"); register packs at run time instead.
+slim = []

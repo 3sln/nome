@@ -127,8 +127,11 @@ patterns have 2,025 distinct entries). As arrays of numbers the ten
 dictionaries were 8.6 MB of Kin and 33 MB of Java; as units the Kin table is
 0.79 MB and each generated language under 0.9 MB. The generator reads every
 pattern back through a copy of the reader's walk before it writes the table.
-English is one string and the other dictionaries a second, which is the
-optional WebAssembly pack byte for byte.
+Since B15 (D1370) only English is a generated table (`kin/hyphtable.kin`);
+the other ten are the BUNDLED registry, `kin/hyphdefaults.kin`, the bytes
+registering their sources packs to (`bb hyphen` checks it), which default
+native builds link, slim builds leave out, and WebAssembly fetches as
+`patterns.bin`; the same sources are the `hyphenation-LANG` resource packs.
 
 Seven mutations of the reader turn a gate red: a varint's scale, the
 sibling skip, the tie rule for non-standard points, applying only a leaf's

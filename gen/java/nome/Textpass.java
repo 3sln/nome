@@ -2564,9 +2564,15 @@ public final class Textpass {
         int zonePlan = -1;
         nome.Port.Cells hyps = nome.Port.newCells();
         nome.Port.Cells hyalts = nome.Port.newCells();
-        byte[] reg = nome.Port.hyphenationPack();
+        nome.Port.Bytes noreg = nome.Port.newBytes();
+        byte[] reg = nome.Port.bytesBlob(noreg);
         int controlled = 0;
+        // THE REGISTRY ONLY WHERE A PARAGRAPH HYPHENATES (B15): a
+        // host builds the bundled dictionaries' blob when it is
+        // first read, so a document that never hyphenates never
+        // pays for it.
         if ((softHyphen == 1) || (hmode == Lines.lnHyAuto())) {
+            reg = nome.Port.hyphenationPack();
             if (Usedtext.utSparseCount(rows, Usedtext.usHyphenateLimitLines()) > 0) {
                 lineLimit = Usedtext.utHyphenateLines(t, rows, el);
             }

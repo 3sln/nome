@@ -769,7 +769,7 @@ public sealed class Document {
     /// <summary>The missing-dictionary warning (B15, `hr-missing`).</summary>
     internal string MissingHyphenation() {
         var msg = nome.Port.NewBytes();
-        nome.Hyphenreg.HrMissing(nome.Port.HyphenationPack(), Nodes, Attrs, Text, utText, utRows, msg);
+        nome.Hyphenreg.HrMissing(Nodes, Attrs, Text, utText, utRows, 0, msg);
         return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg));
     }
 

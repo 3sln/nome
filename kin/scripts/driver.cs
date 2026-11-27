@@ -1458,6 +1458,10 @@ static class Driver {
             int eq = spec.IndexOf('=');
             if (eq > 0) cfg.FontPack(spec.Substring(0, eq), System.IO.File.ReadAllBytes(spec.Substring(eq + 1)));
         }
+        // NOME_PACKS=path;... registers resource packs (B15).
+        foreach (var path in (System.Environment.GetEnvironmentVariable("NOME_PACKS") ?? "").Split(';')) {
+            if (path != "") cfg.Pack(System.IO.File.ReadAllBytes(path));
+        }
         // NOME_HYPHENATION=tag=format:path;... registers hyphenation dictionaries (B15).
         foreach (var spec in (System.Environment.GetEnvironmentVariable("NOME_HYPHENATION") ?? "").Split(';')) {
             int heq = spec.IndexOf('='), hcolon = spec.IndexOf(':');

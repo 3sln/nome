@@ -2616,9 +2616,15 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let mut zone_plan: i32 = -1;
     let hyps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let hyalts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let reg: &[u8] = crate::port::hyphenation_pack();
+    let noreg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut reg: &[u8] = &(noreg)[..];
     let mut controlled: i32 = 0;
+    // THE REGISTRY ONLY WHERE A PARAGRAPH HYPHENATES (B15): a
+    // host builds the bundled dictionaries' blob when it is
+    // first read, so a document that never hyphenates never
+    // pays for it.
     if (soft_hyphen == 1) || (hmode == ln_hy_auto()) {
+        reg = crate::port::hyphenation_pack();
         if ut_sparse_count(rows, us_hyphenate_limit_lines()) > 0 {
             line_limit = ut_hyphenate_lines(t, rows, el);
         }

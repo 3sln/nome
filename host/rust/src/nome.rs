@@ -20,6 +20,28 @@ use std::cell::RefCell;
 use crate::nome::annot;
 use crate::nome::bundledfonts;
 use crate::nome::hyphenreg;
+use crate::nome::respack;
+
+// THE BUNDLED DICTIONARIES (B15): the port builds the registry through these,
+// once, when a paragraph first hyphenates; a slim build (the `slim` feature)
+// has no `nome.hyphdefaults` and so none.
+#[cfg(not(feature = "slim"))]
+fn bundled_hyphenation_blob() -> Vec<u8> {
+    let mut out = Vec::new();
+    crate::nome::hyphdefaults::hd_pack(&mut out);
+    out
+}
+
+fn install_hyphenation_hooks() {
+    #[cfg(not(feature = "slim"))]
+    let bundled: Option<fn() -> Vec<u8>> = Some(bundled_hyphenation_blob);
+    #[cfg(feature = "slim")]
+    let bundled: Option<fn() -> Vec<u8>> = None;
+    port::set_hyphenation_hooks(port::HyphenationHooks {
+        bundled,
+        merge: |a, b| { let mut out = Vec::new(); hyphenreg::hr_merge(a, b, &mut out); out },
+    });
+}
 use crate::nome::cq;
 use crate::nome::generated;
 use crate::nome::bundle;
@@ -660,6 +682,7 @@ impl Config {
     /// omitted it would answer nonsense rather than answer less.
     /// `Config::default()` is how an embedder gets none.
     pub fn new() -> Config {
+        install_hyphenation_hooks();
         let mut c = Config::default();
         c.sheet(&user_agent_sheet(), cascade::or_ua());
         c
@@ -772,6 +795,10 @@ impl Config {
         if bundledfonts::bf_check(id, &font) != 1 {
             panic!("font-pack-integrity: `{}` is not the pinned face", pack);
         }
+        self.font_pack_checked(id, pack, font);
+    }
+
+    fn font_pack_checked(&mut self, id: i32, pack: &str, font: Vec<u8>) {
         self.font_pack_face(pack);
         self.packs.retain(|(k, _)| *k != id);
         self.packs.push((id, Rc::new(font)));
@@ -803,6 +830,48 @@ impl Config {
             return Err(String::from_utf8_lossy(&msg).to_string());
         }
         Ok(())
+    }
+
+    /// Registers a resource pack (SPEC 5.3 "Resource packs", B15): one file
+    /// -- `nome-pack-NAME.nomepack`, a nome release artifact, or what `nome
+    /// resources fetch NAME` assembles -- carrying a language's or a region's
+    /// hyphenation dictionaries (each as `hyphenation` registers one, for its
+    /// tag), its pack fonts (as `font_pack` registers one) and their licence
+    /// notices. Kin checks the whole pack before anything is registered: a
+    /// malformed pack, a dictionary nome cannot read or a face that is not the
+    /// pinned one is an `Err` naming it, and the config is then unchanged.
+    /// Nothing is fetched.
+    pub fn pack(&mut self, pack: &[u8]) -> std::result::Result<(), String> {
+        for (name, from, to) in self.pack_dictionaries(pack)? {
+            let id = bundledfonts::bf_pack_id(name.as_bytes());
+            self.font_pack_checked(id, &name, pack[from..to].to_vec());
+        }
+        Ok(())
+    }
+
+    /// `pack`'s registration less its fonts, which it answers -- name and
+    /// byte range, already checked -- for a binding that keeps fonts itself
+    /// (the WebAssembly SDK).
+    pub(crate) fn pack_dictionaries(&mut self, pack: &[u8]) -> std::result::Result<Vec<(String, usize, usize)>, String> {
+        let mut entries = port::Cells::new();
+        let mut msg = Vec::new();
+        if respack::rp_register(pack, &mut self.hyph, &mut entries, &mut msg) != 1 {
+            return Err(String::from_utf8_lossy(&msg).to_string());
+        }
+        let stride = respack::rp_stride();
+        let mut fonts = Vec::new();
+        let mut e = 0;
+        while e + stride <= port::cells_len(&entries) {
+            if port::cells_at(&entries, e + respack::rp_f_kind()) == respack::rp_font() {
+                let key = port::cells_at(&entries, e + respack::rp_f_key()) as usize;
+                let klen = port::cells_at(&entries, e + respack::rp_f_key_len()) as usize;
+                let data = port::cells_at(&entries, e + respack::rp_f_data()) as usize;
+                let dlen = port::cells_at(&entries, e + respack::rp_f_data_len()) as usize;
+                fonts.push((String::from_utf8_lossy(&pack[key..key + klen]).to_string(), data, data + dlen));
+            }
+            e += stride;
+        }
+        Ok(fonts)
     }
 
     pub fn resolver<F>(&mut self, scheme: &str, f: F)
@@ -865,6 +934,7 @@ impl Engine {
     /// where the port can see it. The format and raster DPI are part of the
     /// engine's emission job. Other numeric settings are installed per thread.
     pub fn new(cfg: &Config) -> Engine {
+        install_hyphenation_hooks();
         use crate::nome::settings as sk;
         for (kind, v) in cfg.limits.iter() {
             port::install_limit(*kind, Some(*v));
@@ -1906,9 +1976,18 @@ impl Engine {
             missing_hyphenation: String::new(),
         };
         let mut words = Vec::new();
-        if hyphenreg::hr_missing(port::hyphenation_pack(), &mut d.nodes, &mut d.attrs, &mut d.text,
-                                 &d.ut_text, &mut d.ut_rows, &mut words) > 0 {
+        if hyphenreg::hr_missing(&mut d.nodes, &mut d.attrs, &mut d.text,
+                                 &d.ut_text, &mut d.ut_rows, 0, &mut words) > 0 {
             projection.missing_hyphenation = String::from_utf8_lossy(&words).to_string();
+            // A SLIM BUILD WITHOUT THE BUNDLED DICTIONARIES (B15) says when one
+            // of them would have answered: WebAssembly then fetches them.
+            if port::bundled_hyphenation().is_empty() {
+                let mut bundled = Vec::new();
+                if hyphenreg::hr_missing(&mut d.nodes, &mut d.attrs, &mut d.text,
+                                         &d.ut_text, &mut d.ut_rows, 1, &mut bundled) > 0 {
+                    port::want_bundled_hyphenation();
+                }
+            }
         }
         if projection.missing > 0 {
             let mut msg = Vec::new();

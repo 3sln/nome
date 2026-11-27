@@ -299,10 +299,48 @@ dictionary. The engine provides English (US), Danish, Dutch, French, German
 Hungarian's non-standard breaks add letters before the hyphen (`asszony`
 breaks as `asz-szony`), and a word typed with combining marks hyphenates as
 its composed form. Inline elements can
-override the inherited language. Native engines include all the dictionaries,
-which work with any font that covers the text. The dictionaries' minimum prefix
-and suffix lengths determine which breaks are available.
+override the inherited language. English is built in; the other ten are
+BUNDLED (B15): the default native packages carry them, precompiled, and use
+them as though registered first, so nothing changes for an existing user. A
+SLIM build leaves them out -- `go build -tags nome_slim`, the Rust crate's
+`slim` feature (`cargo build --features slim`, also the CLI's), the
+`nome-VERSION-slim.jar` Maven classifier, the `Nome.Slim` NuGet package --
+and those languages are then missing (reported, hand-hyphenated only) until
+you register a resource pack for them. The dictionaries work with any font
+that covers the text. Their minimum prefix and suffix lengths determine
+which breaks are available.
 [Pattern sources, checksums and licences](../test/hyphen/README.md).
+
+### Resource packs
+
+A resource pack is one file, `nome-pack-NAME.nomepack`, holding a language's
+or a region's dictionaries, its pack fonts and their licence notices,
+registered with one call (SPEC "Registered dictionaries", rule 6):
+
+```go unverified: an excerpt; the engine gate's resource-pack rows run the same call
+b, _ := os.ReadFile("nome-pack-europe-west.nomepack")
+if err := cfg.Pack(b); err != nil {
+	log.Fatal(err) // e.g. "resource pack: entry 3 is cut short: the pack ends inside it"
+}
+```
+
+Rust `cfg.pack(&bytes)?`, Java `cfg.pack(bytes)`, C# `cfg.Pack(bytes)`,
+JavaScript `config.pack(bytes)`; the CLI `--pack NAME` (fetched from its
+catalogue member by member) or `--pack FILE`. The whole pack is checked
+before anything is registered. The packs (`release/packs.json`; sizes as
+built at D1370): `hyphenation-da`, `-de`, `-es`, `-fr`, `-hu`, `-it`, `-nl`,
+`-pt`, `-sv`, `-tr` (6.5 kB to 1.0 MB, the bundled dictionaries one by one)
+and `hyphenation-bundled` (1.55 MB, all ten); `europe-west` (1.24 MB, 20
+dictionaries), `europe-nordic` (0.71 MB, 8), `europe-central-east` (1.52 MB,
+18), `mena` (0.30 MB: Noto Sans Arabic and Hebrew, Turkish and Kurmanji),
+`south-asia` (0.48 MB: Noto Sans Devanagari and Bengali and twelve Indic
+dictionaries), `southeast-asia` (0.13 MB: Noto Sans Thai and Thai) and
+`cjk` (65.8 MB: the four Noto Sans CJK faces). Write them with
+`python3 tools/resource_packs.py build --out DIR` (members come from the
+vendored copies, `.cache/resource-packs`, or their pinned URLs, verified);
+`tools/package.py --host packs` puts them beside the other release artifacts.
+Every member is still available alone (`Hyphenation`, `FontPack`, the CLI's
+`nome resources fetch ID`).
 
 ### Registering a dictionary
 
@@ -347,12 +385,16 @@ dictionaries carry their own; some are GPL-only).
 D1324's seven additional dictionaries grew the release-mode WebAssembly
 module by 2.55 MB (0.48 MB gzip). The default English, French hyphenation,
 and 12-chapter book document bundles had the same bytes across D1324.
-The Wasm module includes English. The SDK loads the other dictionaries
-once per instance when layout first needs them. Prepare
+The Wasm module is a slim build: it includes English, and the SDK loads the
+ten bundled dictionaries once per instance when a projection first meets one
+of their languages (or registers resource packs, which need no fetch);
+`engine.missingHyphenation` says which languages no dictionary answered.
+Prepare
 `@3sln/nome-hyphenation` locally with
 `python3 sdk/hyphenation/prepare.py .cache/hyphenation-pack` and place it
 alongside the JavaScript SDK. When the pack is absent, Wasm uses manual
 break opportunities for those languages. The optional local archive is
-about 384 kB, 636 kB of pattern units unpacked (measured at D1364; the
-510 kB said here before predated the six-bit trie of D1361). Against unsplit D1326, the default Wasm module is 2.57 MB
+about 384 kB; `patterns.bin` is the bundled registry, 636,310 bytes
+(D1370: the 636,126 bytes of tries D1364 measured, behind a 184-byte
+directory of tags and minima). Against unsplit D1326, the default Wasm module is 2.57 MB
 smaller raw and 0.48 MB smaller when gzipped.

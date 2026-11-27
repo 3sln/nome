@@ -2679,6 +2679,67 @@ pub fn hr_pack(list: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
     }
     return count;
 }
+pub(crate) fn hr_be32_at(b: &[u8], at: i32) -> i32 {
+    return (((((crate::port::blob_u8(b, at) * 256) + crate::port::blob_u8(b, at + 1)) * 256) + crate::port::blob_u8(b, at + 2)) * 256) + crate::port::blob_u8(b, at + 3);
+}
+pub(crate) fn hr_copy_records(b: &[u8], shift: i32, mut out: &mut Vec<u8>) -> i32 {
+    // `b`'s directory records onto `out`, each address moved by `shift`.
+    let n: i32 = hr_be32_at(b, 0);
+    let mut k: i32 = 0;
+    while k < n {
+        let rec: i32 = 4 + (16 * k);
+        let mut f: i32 = 8;
+        hr_put_be32(out, hr_be32_at(b, rec) + shift);
+        hr_put_be32(out, hr_be32_at(b, rec + 4) + shift);
+        while f < 16 {
+            crate::port::bytes_push(out, crate::port::blob_u8(b, rec + f));
+            f += 1;
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub fn hr_merge(earlier: &[u8], later: &[u8], mut out: &mut Vec<u8>) -> i32 {
+    // Two packed registries as one, `earlier`'s dictionaries before
+    // `later`'s: so `earlier`'s win a tie in `hy-registered-find`, which
+    // keeps the earlier of two equally long tags. A host puts what an
+    // embedder registered first and the bundled dictionaries after
+    // (B15), which is what registering the bundled ones before
+    // everything else answers. Either may be empty; answers the length.
+    let fl: i32 = crate::port::blob_len(earlier);
+    let tl: i32 = crate::port::blob_len(later);
+    let mut i: i32 = 0;
+    if (fl < 4) || (tl < 4) {
+        while i < fl {
+            crate::port::bytes_push(out, crate::port::blob_u8(earlier, i));
+            i += 1;
+        }
+        while i < (fl + tl) {
+            crate::port::bytes_push(out, crate::port::blob_u8(later, i - fl));
+            i += 1;
+        }
+        return fl + tl;
+    }
+    let fnum: i32 = hr_be32_at(earlier, 0);
+    let tnum: i32 = hr_be32_at(later, 0);
+    let fdata: i32 = 4 + (16 * fnum);
+    let tdata: i32 = 4 + (16 * tnum);
+    let mut j: i32 = fdata;
+    let mut q: i32 = tdata;
+    hr_put_be32(out, fnum + tnum);
+    // `earlier`'s data follows the whole directory, `later`'s follows it.
+    hr_copy_records(earlier, 16 * tnum, out);
+    hr_copy_records(later, fl - 4, out);
+    while j < fl {
+        crate::port::bytes_push(out, crate::port::blob_u8(earlier, j));
+        j += 1;
+    }
+    while q < tl {
+        crate::port::bytes_push(out, crate::port::blob_u8(later, q));
+        q += 1;
+    }
+    return (out).len() as i32;
+}
 pub(crate) fn hr_has_text(nodes: &mut crate::port::Cells, el: i32) -> i32 {
     let mut c: i32 = node_at(nodes, el, nf_first());
     while c >= 0 {
@@ -2699,23 +2760,45 @@ pub(crate) fn hr_seen(seen: &mut crate::port::Cells, tag: &mut crate::port::Cell
     }
     return 0;
 }
-pub fn hr_missing(reg: &[u8], nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
+pub(crate) fn hr_unanswered(reg: &[u8], nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, e: i32, bundled: i32) -> i32 {
+    // 1 when no dictionary answers `e`'s language -- and, for
+    // `bundled` 1, a bundled one would (`ut-bundled-language`).
+    if ut_hyphen_language(reg, nodes, attrs, text, e) >= 0 {
+        return 0;
+    }
+    if bundled == 0 {
+        return 1;
+    }
+    return ut_bundled_language(nodes, attrs, text, e);
+}
+pub fn hr_missing(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, bundled: i32, mut out: &mut Vec<u8>) -> i32 {
     // B15's warning: the languages an element with text asks
     // `hyphens: auto` of that neither a registered nor a built-in
     // dictionary answers for -- hyphenated by hand (`&shy;`) only -- as
     // `pl, cy` in document order, lower case, at most 32 then `; and
     // more`. Answers how many; an element with no `lang` asks for none.
+    // With `bundled` 1, only those a bundled dictionary would answer:
+    // what a slim build without the bundled pack is missing. The
+    // registry is read from the port at the first element that asks,
+    // so a document that hyphenates nothing never has it built.
     let n: i32 = node_count(nodes);
     let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tag: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut count: i32 = 0;
     let mut more: i32 = 0;
     let mut e: i32 = 0;
+    let mut read: i32 = 0;
+    let none: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut reg: &[u8] = &(none)[..];
     while e < n {
         if node_at(nodes, e, nf_kind()) == nk_element() {
             if hr_has_text(nodes, e) == 1 {
                 if ut_hyphens(t, rows, e) == ln_hy_auto() {
-                    if ut_hyphen_language(reg, nodes, attrs, text, e) < 0 {
+                    if read == 0 {
+                        reg = crate::port::hyphenation_pack();
+                        read = 1;
+                    }
+                    if hr_unanswered(reg, nodes, attrs, text, e, bundled) == 1 {
                         let a: i32 = ut_lang_attr(nodes, attrs, text, e);
                         if a >= 0 {
                             let mut from: i32 = attr_at(attrs, a, af_value());

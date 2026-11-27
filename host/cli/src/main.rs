@@ -7,11 +7,11 @@ use nome::{Config, Engine, Medium, resources};
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf|out.png [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--hyphenation TAG=PATH[:FORMAT]] [--font-pack NAME[=PATH]] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
+const USAGE: &str = "nome input.html -o out.pdf|out.png [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--hyphenation TAG=PATH[:FORMAT]] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
-nome resources fetch ID|TAG...      download into the cache (none named: the lockfile's; --all: every entry)
+nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
-nome resources pin ID|TAG...        lock exactly these resources in ./nome-resources.lock (or --lockfile)
+nome resources pin ID|TAG|PACK...   lock exactly these resources (a pack: its members) in ./nome-resources.lock (or --lockfile)
 nome resources prune [--all]        delete cached files no catalogue entry or lock names (--all: not locked)
 options: --offline (never use the network), --lockfile PATH, --catalogue PATH
 cache: NOME_CACHE_DIR, else $XDG_CACHE_HOME/nome, ~/Library/Caches/nome (macOS), %LOCALAPPDATA%\\nome\\cache (Windows), ~/.cache/nome";
@@ -31,6 +31,18 @@ fn hyphenation_arg(value: &str) -> Result<(String, PathBuf, String), String> {
         }
     };
     Ok((tag.to_string(), PathBuf::from(path), format))
+}
+
+/// Registers one catalogued resource's bytes for its tags (B15).
+fn register(cfg: &mut Config, kind: &Kind, id: &str, tags: &[String], format: &str, data: &[u8]) -> Result<(), String> {
+    for tag in tags {
+        match kind {
+            Kind::Hyphenation => cfg.hyphenation(tag, format, data).map_err(|e| format!("{id}: {e}"))?,
+            Kind::Font => cfg.font_pack(tag, data.to_vec()),
+            Kind::Pack => return Err(format!("{id}: a pack is registered by its members")),
+        }
+    }
+    Ok(())
 }
 
 /// Engine::render's three stages, so the projection's warnings can be read:
@@ -57,7 +69,7 @@ fn run() -> Result<(), String> {
     let mut cfg = Config::new();
     let (mut input, mut output, mut root) = (None, None, None);
     let mut hosts = Vec::new();
-    let (mut hyphenation, mut packs) = (Vec::new(), Vec::new());
+    let (mut hyphenation, mut packs, mut resource_packs) = (Vec::new(), Vec::new(), Vec::new());
     let (mut offline, mut lockfile, mut catalogue) = (false, None, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -76,7 +88,7 @@ fn run() -> Result<(), String> {
                 let name = path.file_name().and_then(|n| n.to_str()).ok_or("--attach needs a file name")?;
                 cfg.attach(name, &data, mime, rel, desc, "");
             }
-            "-o" | "--output" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--font-pack" | "--lockfile" | "--catalogue" => {
+            "-o" | "--output" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--font-pack" | "--pack" | "--lockfile" | "--catalogue" => {
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
                 match arg.as_str() {
                     "-o" | "--output" => output = Some(PathBuf::from(value)),
@@ -87,6 +99,7 @@ fn run() -> Result<(), String> {
                         Some((name, path)) => (name.to_string(), Some(PathBuf::from(path))),
                         None => (value, None),
                     }),
+                    "--pack" => resource_packs.push(value),
                     "--lockfile" => lockfile = Some(PathBuf::from(value)),
                     "--catalogue" => catalogue = Some(PathBuf::from(value)),
                     _ => {
@@ -129,12 +142,30 @@ fn run() -> Result<(), String> {
     if let Some((path, lock)) = &store.lock {
         for l in &lock.entries {
             let data = store.get_locked(l).map_err(|e| format!("{}: {e}", path.display()))?;
-            for tag in &l.tags {
-                match l.kind {
-                    Kind::Hyphenation => cfg.hyphenation(tag, &l.format, &data).map_err(|e| format!("{}: {e}", l.id))?,
-                    Kind::Font => cfg.font_pack(tag, data.clone()),
+            register(&mut cfg, &l.kind, &l.id, &l.tags, &l.format, &data)?;
+        }
+    }
+    // --pack: a pack file (kin checks and registers it whole), or a
+    // catalogued pack's members, from the cache or fetched -- with a
+    // lockfile, every member must be locked (and is registered already).
+    for value in &resource_packs {
+        let file = PathBuf::from(value);
+        if value.contains('/') || value.contains('\\') || value.ends_with(".nomepack") || file.is_file() {
+            let data = fs::read(&file).map_err(|e| format!("--pack {}: {e}", file.display()))?;
+            cfg.pack(&data).map_err(|e| format!("--pack {}: {e}", file.display()))?;
+            continue;
+        }
+        let entry = store.catalogue.pack(value)
+            .ok_or_else(|| format!("--pack {value}: no resource pack of that name in the catalogue (see `nome resources list`)"))?;
+        for (m, tags) in store.catalogue.expand(entry, entry.tags.clone()) {
+            if let Some((path, lock)) = &store.lock {
+                if !lock.entries.iter().any(|l| l.id == m.id && l.sha256 == m.sha256) {
+                    return Err(format!("--pack {value}: {} is not locked in {} (`nome resources pin {value}` adds the pack)", m.id, path.display()));
                 }
+                continue;
             }
+            let data = store.get(m).map_err(|e| format!("--pack {value}: {e}"))?;
+            register(&mut cfg, &m.kind, &m.id, &tags, &m.format, &data)?;
         }
     }
     for (name, path) in packs {
@@ -234,7 +265,10 @@ fn resources_command(argv: &[String]) -> Result<(), String> {
         "list" => {
             row("ID", "KIND", "TAGS", "FORMAT", "BYTES".into(), "LICENCE", "USE", "STATE");
             for e in &store.catalogue.entries {
-                let mut state = if store.cache.has(&e.sha256) { "cached".to_string() } else { "-".to_string() };
+                let cached = if e.kind == Kind::Pack {
+                    store.catalogue.expand(e, Vec::new()).iter().all(|(m, _)| store.cache.has(&m.sha256))
+                } else { store.cache.has(&e.sha256) };
+                let mut state = if cached { "cached".to_string() } else { "-".to_string() };
                 if locked(&e.id) { state += ",locked"; }
                 row(&e.id, e.kind.name(), &e.tags.join(","), &e.format, e.bytes.to_string(), &e.licence,
                     if e.fetch_only { "fetch-only" } else { "ship" }, &state);
@@ -262,9 +296,14 @@ fn resources_command(argv: &[String]) -> Result<(), String> {
             }
             let entries: Vec<&store::Entry> = if all { store.catalogue.entries.iter().collect() }
                 else { queries.iter().map(|q| store.catalogue.find(q).map(|(e, _)| e)).collect::<Result<_, _>>()? };
+            let mut done: Vec<&str> = Vec::new();
             for e in entries {
-                store.get(e)?;
-                println!("ok {} {}", e.id, store.cache.path(&e.sha256).display());
+                for (m, _) in store.catalogue.expand(e, e.tags.clone()) {
+                    if done.contains(&m.id.as_str()) { continue; }
+                    store.get(m)?;
+                    done.push(&m.id);
+                    println!("ok {} {}", m.id, store.cache.path(&m.sha256).display());
+                }
             }
             Ok(())
         }
@@ -272,7 +311,11 @@ fn resources_command(argv: &[String]) -> Result<(), String> {
             // Every cached file is named by its digest, so each is checked
             // against its own name; the catalogue or the lock adds the size.
             let mut bad = 0;
-            let wanted: Vec<String> = queries.iter().map(|q| store.catalogue.find(q).map(|(e, _)| e.sha256.clone())).collect::<Result<_, _>>()?;
+            let mut wanted: Vec<String> = Vec::new();
+            for q in &queries {
+                let (e, tags) = store.catalogue.find(q)?;
+                wanted.extend(store.catalogue.expand(e, tags).into_iter().map(|(m, _)| m.sha256.clone()));
+            }
             for (sha, path) in store.cache.files() {
                 if !wanted.is_empty() && !wanted.contains(&sha) { continue; }
                 let size = store.catalogue.entries.iter().find(|e| e.sha256 == sha).map(|e| e.bytes)
@@ -297,19 +340,17 @@ fn resources_command(argv: &[String]) -> Result<(), String> {
             let (path, mut lock) = store.lock.as_ref().map(|(p, l)| (p.clone(), store::Lock { entries: l.entries.clone() }))
                 .unwrap_or_else(|| (PathBuf::from(store::LOCK_NAME), store::Lock::default()));
             for q in &queries {
-                let (e, tags) = store.catalogue.find(q)?;
-                let data = store.get(e)?;
-                // What is locked must register: kin reads it now, not at the
-                // first render.
-                let mut probe = Config::new();
-                for t in &tags {
-                    match e.kind {
-                        Kind::Hyphenation => probe.hyphenation(t, &e.format, &data).map_err(|err| format!("{}: {err}", e.id))?,
-                        Kind::Font => probe.font_pack(t, data.clone()),
-                    }
+                let (top, top_tags) = store.catalogue.find(q)?;
+                // A pack is locked as its members, each by its own digest.
+                for (e, tags) in store.catalogue.expand(top, top_tags) {
+                    let data = store.get(e)?;
+                    // What is locked must register: kin reads it now, not at
+                    // the first render.
+                    let mut probe = Config::new();
+                    register(&mut probe, &e.kind, &e.id, &tags, &e.format, &data)?;
+                    lock.pin(e, tags.clone());
+                    println!("pinned {} for {} ({})", e.id, tags.join(","), e.sha256);
                 }
-                lock.pin(e, tags.clone());
-                println!("pinned {} for {} ({})", e.id, tags.join(","), e.sha256);
             }
             store::write_atomic(&path, lock.render().as_bytes())?;
             println!("lockfile: {}", path.display());

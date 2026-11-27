@@ -82,8 +82,11 @@ guarded() {
 rm -rf "$work"
 mkdir -p "$work/wasm/nome"
 cp gen/rust/nome/*.rs "$work/wasm/nome/"
+# SLIM (B15): the module leaves the bundled dictionaries out and fetches them,
+# the same registry blob, as the optional pattern pack.
+rm "$work/wasm/nome/hyphdefaults.rs"
 cp host/wasm/src/hyphenation.rs "$work/wasm/hyphenation.rs"
-python3 tools/wasm_hyphenation.py "$work/wasm/nome/hyphtable.rs" "$work/wasm/patterns.bin"
+python3 kin/scripts/hyphen.py test/hyphen --defaults-blob "$work/wasm/patterns.bin"
 cp host/rust/src/port.rs "$work/wasm/port.rs"
 cp host/rust/src/resources.rs "$work/wasm/resources.rs"
 cp host/rust/src/nome.rs "$work/wasm/nome_api.rs"
@@ -92,13 +95,13 @@ cp host/rust/src/nome.rs "$work/wasm/nome_api.rs"
   echo "pub mod resources;"
   echo "pub mod nome_api;"
   echo "pub mod nome {"
-  for f in gen/rust/nome/*.rs; do echo "  pub mod $(basename "$f" .rs);"; done
+  for f in "$work"/wasm/nome/*.rs; do echo "  pub mod $(basename "$f" .rs);"; done
   echo "}"
   cat host/wasm/src/lib.rs
 } > "$work/wasm/lib.rs"
 if (cd "$work/wasm" && "$RUSTUP" run "$TC" rustc \
       --target wasm32-unknown-unknown --crate-type cdylib --edition 2021 -O \
-      -o nome.wasm lib.rs > "$work/build.err" 2>&1); then
+      --cfg 'feature="slim"' -o nome.wasm lib.rs > "$work/build.err" 2>&1); then
   echo "  ok   the WASM module builds -- $(wc -c < "$work/wasm/nome.wasm" \
     | tr -d ' ') bytes, $TC rustc"
 else
@@ -1315,6 +1318,23 @@ if guarded 300 "$work/registered.out" "$work/registered.err" "$NODE" \
 else
   echo "  FAIL registered hyphenation dictionaries through the SDK"
   sed -n '1,18p' "$work/registered.err"
+  bad=1
+fi
+
+# B15: resource packs through the SDK (the ten one-language packs and the
+# bundled one, written offline from the vendored sources).
+mkdir -p "$work/packs"
+for n in hyphenation-bundled hyphenation-da hyphenation-de hyphenation-es hyphenation-fr hyphenation-hu \
+         hyphenation-it hyphenation-nl hyphenation-pt hyphenation-sv hyphenation-tr; do
+  python3 tools/resource_packs.py build "$n" --out "$work/packs" --offline > /dev/null
+done
+if guarded 300 "$work/packs.out" "$work/packs.err" "$NODE" \
+     "$repo/test/wasm/packs.mjs" "$pack_test/sdk/js/nome.mjs" \
+     "$work/wasm/nome.wasm" "$work/wasm/patterns.bin" "$absent_test/sdk/js/nome.mjs" "$repo" "$work/packs"; then
+  echo "  ok   $(cat "$work/packs.out")"
+else
+  echo "  FAIL resource packs through the SDK"
+  sed -n '1,18p' "$work/packs.err"
   bad=1
 fi
 

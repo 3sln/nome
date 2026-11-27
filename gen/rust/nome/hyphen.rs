@@ -34,7 +34,7 @@ pub fn hy_meta(reg: &[u8], dictionary: i32, f: i32) -> i32 {
     // A dictionary's field: 0 its first unit, 1 left-min, 2 right-min,
     // 3 has-non-standard-points, 4 Turkic case folding, 5 levels,
     // 6 and 7 the compound minima (B15's second level).
-    let builtin: i32 = 11;
+    let builtin: i32 = 1;
     if dictionary < builtin {
         if f == 0 {
             return hy_builtin_header(dictionary);
@@ -43,7 +43,7 @@ pub fn hy_meta(reg: &[u8], dictionary: i32, f: i32) -> i32 {
             return 0;
         }
         if f == 4 {
-            if (dictionary < 0) || (dictionary >= 11) {
+            if (dictionary < 0) || (dictionary >= 1) {
                 return 0;
             }
             return HYPH_TURKIC[(dictionary * 1 + 0) as usize];
@@ -68,7 +68,7 @@ pub fn hy_turkic(reg: &[u8], dictionary: i32) -> i32 {
         return 0;
     }
     // A built-in one read directly: this is asked once a letter.
-    if dictionary < 11 {
+    if dictionary < 1 {
         return HYPH_TURKIC[(dictionary * 1 + 0) as usize];
     }
     return hy_meta(reg, dictionary, 4);
@@ -120,7 +120,7 @@ pub fn hy_registered_find(reg: &[u8], text: &mut crate::port::Cells, from: i32, 
     if best < 0 {
         return -1;
     }
-    return 11 + best;
+    return 1 + best;
 }
 pub(crate) fn hy_fixed(reg: &[u8], at: i32, n: i32) -> i32 {
     // A number written in `n` units, high first.
@@ -467,7 +467,7 @@ pub(crate) fn hy_cp3(reg: &[u8], at: i32) -> i32 {
 }
 pub(crate) fn hy_nohyphen(reg: &[u8], letters: &mut crate::port::Cells, mut h: &mut crate::port::Cells, dictionary: i32) -> i32 {
     // NOHYPHEN: no break after a string's last letter or before its first.
-    let rec: i32 = hy_registered_record((dictionary + 1) - 11);
+    let rec: i32 = hy_registered_record((dictionary + 1) - 1);
     let at: i32 = hy_be32(reg, rec + 4);
     let count: i32 = crate::port::blob_u8(reg, at);
     let n: i32 = crate::port::cells_len(letters);
@@ -533,7 +533,7 @@ pub fn hy_word_char(reg: &[u8], dictionary: i32, cp: i32) -> i32 {
     if (cp == 46) || ((cp == 45) || (cp == 8208)) {
         return 0;
     }
-    if dictionary < 11 {
+    if dictionary < 1 {
         return 0;
     }
     if hy_symbol(reg, hy_meta(reg, dictionary, 0), cp) >= 0 {
@@ -584,7 +584,7 @@ pub fn hy_points_in(reg: &[u8], word: &mut crate::port::Cells, mut dotted: &mut 
         }
         k += 1;
     }
-    if dictionary >= 11 {
+    if dictionary >= 1 {
         if hy_meta(reg, dictionary, 5) == 1 {
             return hy_two_level(reg, dotted, out, dictionary);
         }

@@ -682,7 +682,7 @@ public final class Document {
     /** The missing-dictionary warning (B15, {@code hr-missing}). */
     String missingHyphenation() {
         nome.Port.Bytes msg = nome.Port.newBytes();
-        nome.Hyphenreg.hrMissing(nome.Port.hyphenationPack(), nodes, attrs, text, utText, utRows, msg);
+        nome.Hyphenreg.hrMissing(nodes, attrs, text, utText, utRows, 0, msg);
         return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
     }
 

@@ -422,6 +422,19 @@ func main() {
 			cfg.FontPack(spec[:i], b)
 		}
 	}
+	// NOME_PACKS=path;... registers resource packs (B15).
+	for _, path := range strings.Split(os.Getenv("NOME_PACKS"), ";") {
+		if path == "" {
+			continue
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			die(err.Error())
+		}
+		if err := cfg.Pack(b); err != nil {
+			die(err.Error())
+		}
+	}
 	// NOME_HYPHENATION=tag=format:path;... registers hyphenation
 	// dictionaries (B15): `sv=tex:test/hyphen/tex/hyph-sv.tex`.
 	for _, spec := range strings.Split(os.Getenv("NOME_HYPHENATION"), ";") {

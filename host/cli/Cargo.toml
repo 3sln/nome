@@ -9,3 +9,7 @@ name = "nome"
 path = "src/main.rs"
 [dependencies]
 nome = { path = "../rust" }
+[features]
+# B15: without the ten bundled hyphenation dictionaries; a missing language
+# is fetched from the catalogue (its `hyphenation-LANG` pack member) instead.
+slim = ["nome/slim"]
