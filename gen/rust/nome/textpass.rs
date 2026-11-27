@@ -1020,7 +1020,7 @@ pub fn tp_para_levels(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
     }
     return crate::port::cells_len(levels);
 }
-pub fn tp_para_faces(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, el: i32, pface: i32, root: i32, mut bface: &mut crate::port::Cells, mut chface: &mut crate::port::Cells, mut csizes: &mut crate::port::Cells) -> i32 {
+pub fn tp_para_faces(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, el: i32, pface: i32, root: i32, mut bface: &mut crate::port::Cells, mut chface: &mut crate::port::Cells, mut csizes: &mut crate::port::Cells) -> i32 {
     // Each character's face and size. ITS OWN INLINE'S FACE (D898),
     // an anonymous box's characters taking the paragraph's, `bface`
     // the same answer by box; a character its face cannot draw FALLS
@@ -1057,7 +1057,7 @@ pub fn tp_para_faces(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
         let mut cf: i32 = f;
         if cp > 32 {
             if tf_covers_memo(faces, cover, ranges, memo, f, cp) == 0 {
-                let g: i32 = tf_face_drawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp);
+                let g: i32 = tf_face_drawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp);
                 if g >= 0 {
                     cf = g;
                 } else if tf_ignorable(cp) == 0 {
@@ -1417,7 +1417,7 @@ pub(crate) fn tp_select_intrinsic(boxes: &mut crate::port::Cells, nodes: &mut cr
             i += 1;
         }
         if crate::port::cells_len(lcps) > 0 {
-            let lsize: i32 = tp_para_faces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, lcps, lowner, el, pface, root, bface, lface, lsizes);
+            let lsize: i32 = tp_para_faces(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, lcps, lowner, el, pface, root, bface, lface, lsizes);
             tp_script_runs(lcps, lscripts);
             tp_para_shape(faces, memo, lcps, &mut crate::port::Cells::new(), lscripts, lface, lsizes, lsize, lbuf);
             i = 0;
@@ -2297,7 +2297,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     // EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
     tp_script_runs(cps, scripts);
-    let psize: i32 = tp_para_faces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes);
+    let psize: i32 = tp_para_faces(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes);
     let upem: i32 = tf_upem(memo, pface);
     let nboxes: i32 = crate::port::cells_len(owidths);
     let letters: &mut crate::port::Cells = &mut crate::port::Cells::new();

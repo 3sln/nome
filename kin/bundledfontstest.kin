@@ -3,8 +3,10 @@
             [nome.lang :refer [Cells new-cells]]
             [nome.port :refer [cells-len cells-at]]
             [nome.bundledfonts :refer [bf-count bf-total bf-pack-count bf-pack-id bf-pack-fill
-                                      bf-id bf-check bf-mode bf-family]]
-            [kin.lang :refer [let]]))
+                                      bf-id bf-check bf-mode bf-family
+                                      bf-pack-script bf-pack-rank bf-pack-families
+                                      bs-han bs-kana bs-hangul bs-bopomofo]]
+            [kin.lang :refer [let +]]))
 
 (deftest test-bundled-font-identities-are-exact
   (assert-eq (bf-count) 14 "twelve Croscore styles plus math and symbols")
@@ -54,3 +56,62 @@
   (assert-eq (bf-mode (text-blob "bundled+systems")) -1 "no prefix match")
   (assert-eq (bf-mode (text-blob "system+bundleX")) -1 "full suffix")
   (assert-eq (bf-mode (text-blob "system")) -1 "no system-only mode"))
+
+;; D1360: a character's pack script is its Unicode block, at both ends of each.
+(deftest test-a-character-names-its-pack-script
+  (assert-eq (bf-pack-script 65) 0 "Latin is no pack's")
+  (assert-eq (bf-pack-script 1423) 0 "Armenian ends below Hebrew")
+  (assert-eq (bf-pack-script 1424) 2 "Hebrew begins")
+  (assert-eq (bf-pack-script 1535) 2 "and ends")
+  (assert-eq (bf-pack-script 1536) 1 "Arabic begins")
+  (assert-eq (bf-pack-script 1575) 1 "alef")
+  (assert-eq (bf-pack-script 1791) 1 "Arabic ends")
+  (assert-eq (bf-pack-script 1792) 0 "Syriac is no pack's")
+  (assert-eq (bf-pack-script 2304) 3 "Devanagari begins")
+  (assert-eq (bf-pack-script 2431) 3 "and ends")
+  (assert-eq (bf-pack-script 2432) 4 "Bengali begins")
+  (assert-eq (bf-pack-script 2559) 4 "and ends")
+  (assert-eq (bf-pack-script 2560) 0 "Gurmukhi is no pack's")
+  (assert-eq (bf-pack-script 3585) 5 "Thai")
+  (assert-eq (bf-pack-script 3712) 0 "Lao is no pack's")
+  (assert-eq (bf-pack-script 30452) (bs-han) "a Han character")
+  (assert-eq (bf-pack-script 12289) (bs-han) "an ideographic comma")
+  (assert-eq (bf-pack-script 12354) (bs-kana) "hiragana")
+  (assert-eq (bf-pack-script 12543) (bs-kana) "katakana ends")
+  (assert-eq (bf-pack-script 12549) (bs-bopomofo) "bopomofo")
+  (assert-eq (bf-pack-script 44032) (bs-hangul) "a Hangul syllable")
+  (assert-eq (bf-pack-script 4352) (bs-hangul) "a conjoining jamo")
+  (assert-eq (bf-pack-script 65393) (bs-kana) "half-width katakana")
+  (assert-eq (bf-pack-script 65441) (bs-hangul) "half-width Hangul")
+  (assert-eq (bf-pack-script 65281) (bs-han) "a full-width exclamation mark")
+  (assert-eq (bf-pack-script 64338) 1 "an Arabic presentation form")
+  (assert-eq (bf-pack-script 64287) 2 "a Hebrew presentation form")
+  (assert-eq (bf-pack-script 134047) (bs-han) "a supplementary-plane ideograph")
+  (assert-eq (bf-pack-script 19904) 0 "Yijing hexagrams are no pack's"))
+
+;; D1360: the packs' family ids, which `bf-pack-rank` reads, follow the five
+;; bundled families in catalogue order; a one-script pack suits its own script
+;; only; among the CJK packs a script's own region comes first, then the
+;; content language's, then catalogue order (JP, KR, SC, TC).
+(deftest test-a-pack-ranks-by-script-and-region
+  (assert-eq (bf-family (text-cells "noto sans arabic") 0 16 2) (bf-pack-families) "arabic is the first pack family")
+  (assert-eq (bf-family (text-cells "noto sans thai") 0 14 2) (+ (bf-pack-families) 4) "thai the fifth")
+  (assert-eq (bf-family (text-cells "noto sans cjk jp") 0 16 2) (+ (bf-pack-families) 5) "cjk-jp the sixth")
+  (assert-eq (bf-family (text-cells "noto sans cjk tc") 0 16 2) (+ (bf-pack-families) 8) "cjk-tc the last")
+  (assert-eq (bf-pack-rank 5 1 -1) 0 "Arabic for Arabic")
+  (assert-eq (bf-pack-rank 6 1 -1) -1 "Hebrew is not for Arabic")
+  (assert-eq (bf-pack-rank 6 2 -1) 0 "Hebrew for Hebrew")
+  (assert-eq (bf-pack-rank 9 5 -1) 0 "Thai for Thai")
+  (assert-eq (bf-pack-rank 10 1 0) -1 "a CJK pack is not for Arabic")
+  (assert-eq (bf-pack-rank 4 (bs-han) -1) -1 "Symbols 2 is no pack")
+  (assert-eq (bf-pack-rank 14 (bs-han) -1) -1 "past the last pack")
+  (assert-eq (bf-pack-rank 10 0 -1) -1 "no script, no pack")
+  (assert-eq (bf-pack-rank 10 (bs-han) -1) 2 "Han, no language: JP first")
+  (assert-eq (bf-pack-rank 13 (bs-han) -1) 5 "and TC last")
+  (assert-eq (bf-pack-rank 12 (bs-han) 2) 1 "Han in simplified Chinese: SC")
+  (assert-eq (bf-pack-rank 10 (bs-han) 2) 2 "then catalogue order")
+  (assert-eq (bf-pack-rank 10 (bs-kana) 2) 0 "kana is Japanese's whatever the language")
+  (assert-eq (bf-pack-rank 12 (bs-kana) 2) 1 "then the language's")
+  (assert-eq (bf-pack-rank 11 (bs-hangul) 0) 0 "Hangul is Korean's")
+  (assert-eq (bf-pack-rank 13 (bs-bopomofo) -1) 0 "Bopomofo is Traditional Chinese's")
+  (assert-eq (bf-pack-rank 11 (bs-bopomofo) -1) 3 "and Korean comes after JP"))

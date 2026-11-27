@@ -32,10 +32,10 @@
             [nome.fontmatch :refer [fc-count fm-covers fm-sift fc-add fm-one
                                     fm-weight fm-style fm-stretch fs-normal
                                     cv-add]]
-            [nome.bundledfonts :refer [bf-family]]
+            [nome.bundledfonts :refer [bf-family bf-pack-script bf-pack-rank bf-pack-families bs-han]]
             [nome.urange :refer [ur-parse]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              and + - * < > <= >= == != quot]]))
+                              and or + - * < > <= >= == != quot]]))
 
 (declarefn fold)
 (declarefn sig)
@@ -529,9 +529,40 @@
     (if (>= f 0) (return f))
     (return 0)))
 
+(defn ^:pub ^I32 fp-cjk-script [^I32 cp]
+  (comment "D1360: whether `cp` is one the CJK packs share, whose pack the")
+  (comment "content language chooses.")
+  (if (>= (bf-pack-script cp) (bs-han)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 fp-script-pack [^Cells names ^Cells text ^Cells has
+                                 ^I32 cp ^I32 region]
+  (comment "D1360: the face of the registered pack best suited to `cp`'s")
+  (comment "script (`bf-pack-script`, `bf-pack-rank` over `region`, the")
+  (comment "content language's CJK region or -1) among the faces `has`")
+  (comment "marks, or -1 -- always -1 where no pack is registered, so a")
+  (comment "configuration without packs falls back as it always did. The")
+  (comment "first face of the best rank wins.")
+  (let [^I32 script (bf-pack-script cp)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 rank 0
+        ^:mut ^I32 k 0]
+    (if (== script 0) (return -1))
+    (while (< k (fn-count names))
+      (do (if (and (< k (cells-len has)) (== (cells-at has k) 1))
+            (let [^I32 family (bf-family text (fn-at names k (nf-at))
+                                         (fn-at names k (nf-n)) 3)]
+              (if (>= family (bf-pack-families))
+                (let [^I32 r (bf-pack-rank family script region)]
+                  (if (and (>= r 0) (or (< best 0) (< r rank)))
+                    (do (set best k)
+                        (set rank r)))))))
+          (set k (+ k 1))))
+    (return best)))
+
 (defn ^:pub ^I32 fp-choose-drawing [^Blob b ^Cells toks ^Cells faces
                                     ^Cells names ^Cells text ^Cells has
-                                    ^I32 cp ^I32 inherited ^:mut ^Cells work
+                                    ^I32 cp ^I32 region ^I32 inherited ^:mut ^Cells work
                                     ^:mut ^Cells got ^:mut ^Cells live
                                     ^:mut ^Cells rank ^:mut ^Cells scratch
                                     ^:mut ^Cells cover ^:mut ^Cells ranges]
@@ -566,6 +597,17 @@
         (if (< f (cells-len has))
           (if (== (cells-at has f) 1)
             (return f))))
+      (comment "D1360: a registered pack made for the character's script,")
+      (comment "after the document's own faces and before the bundled ones.")
+      (let [^I32 pack (fp-script-pack names text has cp region)]
+        (if (>= pack 0)
+          (let [^:mut ^I32 own 0]
+            (while (< own n)
+              (do (if (and (< own (cells-len has)) (== (cells-at has own) 1))
+                    (if (< (bf-family text (fn-at names own (nf-at)) (fn-at names own (nf-n)) 3) 0)
+                      (return own)))
+                  (set own (+ own 1))))
+            (return pack))))
       (let [^:mut ^I32 k 0 ^:mut ^I32 symbols -1]
         (while (< k n)
           (do (if (and (< k (cells-len has)) (== (cells-at has k) 1))

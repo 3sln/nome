@@ -1838,6 +1838,102 @@ public static class Usedtext {
         }
         return key;
     }
+    public static int UtRegionJp() {
+        return 0;
+    }
+    public static int UtRegionKr() {
+        return 1;
+    }
+    public static int UtRegionSc() {
+        return 2;
+    }
+    public static int UtRegionTc() {
+        return 3;
+    }
+    internal static int UtScriptKey(nome.Port.Cells text, int from, int to) {
+        // A four-letter ASCII subtag packed lower case, or 0.
+        if ((to - from) != 4) {
+            return 0;
+        }
+        int key = 0;
+        int i = 0;
+        while (i < 4) {
+            int c = nome.Port.CellsAt(text, from + i);
+            if ((c >= 65) && (c <= 90)) {
+                c += 32;
+            }
+            if ((c < 97) || (c > 122)) {
+                return 0;
+            }
+            key = (key * 256) + c;
+            i += 1;
+        }
+        return key;
+    }
+    public static int UtCjkRegion(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        int a = UtLangAttr(nodes, attrs, text, el);
+        if (a < 0) {
+            return -1;
+        }
+        int from = Dom.AttrAt(attrs, a, Dom.AfValue());
+        int to = from + Dom.AttrAt(attrs, a, Dom.AfValueSpan());
+        int cut = 0;
+        int region = -1;
+        while ((from < to) && (Kwtable.KwSpace(nome.Port.CellsAt(text, from)) == 1)) {
+            from += 1;
+        }
+        while ((from < to) && (Kwtable.KwSpace(nome.Port.CellsAt(text, to - 1)) == 1)) {
+            to -= 1;
+        }
+        cut = from;
+        while ((cut < to) && (nome.Port.CellsAt(text, cut) != 45)) {
+            cut += 1;
+        }
+        int primary = UtSubtagKey(text, from, cut);
+        // `ja`, `ko`; `zh` and `cmn` simplified, `yue` traditional.
+        if (primary == 1784750112) {
+            return UtRegionJp();
+        }
+        if (primary == 1802444832) {
+            return UtRegionKr();
+        }
+        if ((primary == 2053644320) || (primary == 1668116000)) {
+            region = UtRegionSc();
+        }
+        if (primary == 2037736736) {
+            region = UtRegionTc();
+        }
+        if (region < 0) {
+            return -1;
+        }
+        while (cut < to) {
+            int start = cut + 1;
+            int stop = cut + 1;
+            while ((stop < to) && (nome.Port.CellsAt(text, stop) != 45)) {
+                stop += 1;
+            }
+            int script = UtScriptKey(text, start, stop);
+            int sub = UtSubtagKey(text, start, stop);
+            // `Hant`, `Hans`; then `TW` `HK` `MO`, `CN` `SG` `MY`.
+            if (script == 1751215732) {
+                return UtRegionTc();
+            }
+            if (script == 1751215731) {
+                return UtRegionSc();
+            }
+            if ((sub == 1953964064) || ((sub == 1751851040) || (sub == 1835999264))) {
+                return UtRegionTc();
+            }
+            if ((sub == 1668161568) || ((sub == 1936138272) || (sub == 1836654624))) {
+                return UtRegionSc();
+            }
+            if (sub == 2037736736) {
+                region = UtRegionTc();
+            }
+            cut = stop;
+        }
+        return region;
+    }
     public static int UtHyphenLanguage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         // Dictionary number for the content language, or -1 when unsupported.
         return UtPrimaryLang(nodes, attrs, text, el, Kwtable.KwtHyphenLanguage());

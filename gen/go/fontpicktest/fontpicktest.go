@@ -99,7 +99,7 @@ func TestBolderAndLighterAreRelative(t *testing.T) {
 func drawing(b []byte, faces *port.Cells, names *port.Cells, text *port.Cells, has *port.Cells) int32 {
 	var t *port.Cells = port.NewCells()
 	csstokens.CssTokenize(t, b)
-	return fontpick.FpChooseDrawing(b, t, faces, names, text, has, 1576, 400000000, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	return fontpick.FpChooseDrawing(b, t, faces, names, text, has, 1576, -1, 400000000, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func TestSymbolsAreTheLastCharacterFallback(t *testing.T) {
@@ -167,4 +167,47 @@ func TestAFaceRangeIsTheFifthPart(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 2), 1024, "the second from 400")
 	port.AssertEq(t, ranges(port.TextBlob("A;700"), out), 0, "none written")
 	port.AssertEq(t, ranges(port.TextBlob("A;;;;U+ZZ"), out), 0, "and a bad one dropped")
+}
+
+func drawingAt(b []byte, faces *port.Cells, names *port.Cells, text *port.Cells, has *port.Cells, cp int32, region int32) int32 {
+	var t *port.Cells = port.NewCells()
+	csstokens.CssTokenize(t, b)
+	return fontpick.FpChooseDrawing(b, t, faces, names, text, has, cp, region, 400000000, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+}
+
+func TestAPackDrawsItsScriptBeforeTheBundledFaces(t *testing.T) {
+	var faces *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var packs *port.Cells = port.NewCells()
+	var own *port.Cells = port.NewCells()
+	var nopack *port.Cells = port.NewCells()
+	describe(port.TextBlob("Author"), faces, names, text)
+	describe(port.TextBlob("\"nome-bundled Arimo\""), faces, names, text)
+	describe(port.TextBlob("\"nome-bundled Noto Sans CJK SC\""), faces, names, text)
+	describe(port.TextBlob("\"nome-bundled Noto Sans CJK JP\""), faces, names, text)
+	describe(port.TextBlob("\"nome-bundled Noto Sans Hebrew\""), faces, names, text)
+	port.CellsPush(packs, 0)
+	port.CellsPush(packs, 1)
+	port.CellsPush(packs, 1)
+	port.CellsPush(packs, 1)
+	port.CellsPush(packs, 1)
+	port.CellsPush(own, 1)
+	port.CellsPush(own, 1)
+	port.CellsPush(own, 1)
+	port.CellsPush(own, 1)
+	port.CellsPush(own, 1)
+	port.CellsPush(nopack, 0)
+	port.CellsPush(nopack, 1)
+	port.CellsPush(nopack, 0)
+	port.CellsPush(nopack, 0)
+	port.CellsPush(nopack, 0)
+	port.AssertEq(t, drawingAt(port.TextBlob("Unknown"), faces, names, text, packs, 30452, -1), 3, "Han with no language: the JP pack, declared after SC")
+	port.AssertEq(t, drawingAt(port.TextBlob("Unknown"), faces, names, text, packs, 30452, 2), 2, "Han in simplified Chinese: the SC pack")
+	port.AssertEq(t, drawingAt(port.TextBlob("Unknown"), faces, names, text, packs, 12354, 2), 3, "kana in simplified Chinese: still the JP pack")
+	port.AssertEq(t, drawingAt(port.TextBlob("Unknown"), faces, names, text, packs, 1488, -1), 4, "Hebrew: its pack, before Arimo, which has it too")
+	port.AssertEq(t, drawingAt(port.TextBlob("Unknown"), faces, names, text, own, 1488, -1), 0, "the document's own face first")
+	port.AssertEq(t, drawingAt(port.TextBlob("Unknown"), faces, names, text, packs, 65, -1), 1, "a character no pack is for falls back as before")
+	port.AssertEq(t, drawingAt(port.TextBlob("Unknown"), faces, names, text, nopack, 1488, -1), 1, "a pack that cannot draw it is passed over")
+	port.AssertEq(t, drawingAt(port.TextBlob("Arimo, Unknown"), faces, names, text, packs, 1488, -1), 1, "a listed family that can comes before any pack")
 }

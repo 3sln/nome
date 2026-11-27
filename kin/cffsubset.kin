@@ -41,14 +41,15 @@
 ;; status rather than a file, which is the same choice `nome.cff` makes
 ;; about `seac`.
 (ns nome.cffsubset
-  (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [blob-len cells-len cells-at cells-push cells-drop]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [blob-len cells-len cells-at cells-push cells-drop
+                               cells-set cells-fill]]
             [nome.fontbytes :refer [fb-u8]]
             [nome.cmap :refer [table-offset]]
             [nome.cff :refer [cz-tag-cff cz-index-count cz-index-end
                               cz-index-at cz-index-size cz-dict-get
-                              cz-dict-step]]
-            [kin.lang :refer [defn return let set while if comment do or
+                              cz-dict-step cz-bias cz-max-stack cz-max-depth]]
+            [kin.lang :refer [defn return let set while if comment do or and
                               + - * < > <= >= == != quot rem]]))
 
 (defn ^:pub ^I32 cf-ok [] (return 0))
@@ -205,6 +206,12 @@
     (return 1))
   (if (== op (cf-op-private))
     (return 1))
+  (comment "A CID-keyed font's FDArray and FDSelect (D1360); a name-keyed")
+  (comment "one has neither.")
+  (if (== op 1236)
+    (return 1))
+  (if (== op 1237)
+    (return 1))
   (return 0))
 
 (defn ^I32 cf-top-kept [^Blob b ^I32 from ^I32 to ^:mut ^Cells out]
@@ -328,6 +335,557 @@
     (return size))
   (return 0))
 
+;; ------------------------------------------------- a CID-keyed CFF (D1360)
+;;
+;; B9's CJK packs are CID-keyed: a `ROS` in the Top DICT, an FDArray of Font
+;; DICTs each with its own Private DICT and local Subrs, an FDSelect saying
+;; which Font DICT each glyph uses, and a charset mapping glyph ids to CIDs.
+;; Until D1360 such a font was refused and embedded whole -- 14.6 MB for three
+;; characters of Noto Sans CJK JP.
+;;
+;; HERE THE GLYPHS ARE RENUMBERED, which the name-keyed path above does not
+;; do, AND THE PDF DOES NOT NOTICE: §9.7.4.2 says that for a CID-keyed CFF
+;; `the CIDs shall be used to determine the GID value for the glyph procedure
+;; using the charset table`. The codes nome writes are the font's glyph ids,
+;; so the new charset maps each new glyph id to its ORIGINAL GLYPH ID AS ITS
+;; CID, and every `Tj`, `/W` entry, ToUnicode row and CIDSet bit already
+;; written names the right glyph. For a font whose charset is the identity
+;; (the Noto CJK packs) that is the charset it had; for one whose is not
+;; (`test/fonts/NotoSansCJKjpVertical.otf`, a subset that kept its CIDs) the
+;; whole-table embedding read every code as the wrong CID and drew blanks.
+;;
+;; THE SUBROUTINES ARE NOT RENUMBERED: a charstring calls one by a number
+;; biased by the INDEX's count, so the counts stay and a subroutine no kept
+;; glyph reaches is EMPTIED to one `return` (11), as a dropped glyph is
+;; emptied to `endchar` above. Which ones are reached is found by running
+;; each kept charstring's operators (`cf-scan`): a call's number is the top
+;; of the operand stack and a `hintmask`'s length depends on the stems
+;; declared before it, possibly inside another subroutine, so nothing short
+;; of following the program finds them. A Font DICT no kept glyph uses is
+;; dropped and the FDSelect renumbered over the ones that remain.
+;;
+;; WHAT IS REFUSED: Type 2's arithmetic and storage operators (`12 3` to
+;; `12 30`, deprecated and in no font this was tried on), whose results
+;; could be a subroutine number nothing but an evaluator knows; `seac`;
+;; an FDSelect in a format other than 0 or 3; and more work than
+;; `cf-scan-budget` operators. Each answers a status and the caller embeds
+;; the whole table, as before.
+
+(defn ^:pub ^I32 cf-op-fdarray [] (return 1236))
+(defn ^:pub ^I32 cf-op-fdselect [] (return 1237))
+(defn ^:pub ^I32 cf-scan-budget [] (return 16777216))
+
+(defn ^:pub ^I32 cf-off-size [^I32 last]
+  (comment "The fewest bytes an INDEX offset as large as `last` fits in.")
+  (if (< last 256) (return 1))
+  (if (< last 65536) (return 2))
+  (if (< last 16777216) (return 3))
+  (return 4))
+
+(defn ^I32 cf-put [^:mut ^Cells out ^I32 v ^I32 size]
+  (comment "`v` big-endian in `size` bytes.")
+  (if (>= size 4) (cells-push out (rem (quot v 16777216) 256)))
+  (if (>= size 3) (cells-push out (rem (quot v 65536) 256)))
+  (if (>= size 2) (cells-push out (rem (quot v 256) 256)))
+  (cells-push out (rem v 256))
+  (return 0))
+
+(defn ^:pub ^I32 cf-index-bytes [^I32 count ^I32 data]
+  (comment "How long an INDEX of `count` elements and `data` bytes is,")
+  (comment "with the offset size `cf-off-size` picks for it.")
+  (if (== count 0) (return 2))
+  (return (+ (+ 3 (* (+ count 1) (cf-off-size (+ data 1)))) data)))
+
+(defn ^I32 cf-u16 [^Blob b ^I32 at]
+  (return (+ (* (fb-u8 b at) 256) (fb-u8 b (+ at 1)))))
+
+(defn ^:pub ^I32 cf-fdselect-size [^Blob b ^I32 at ^I32 glyphs ^I32 fds]
+  (comment "The FDSelect at `at`, measured and checked: format 0 is one FD")
+  (comment "a glyph; format 3 is ranges of a first glyph and an FD, the")
+  (comment "first starting at glyph 0, each after the one before, closed by")
+  (comment "a sentinel equal to the glyph count. Every FD must name a Font")
+  (comment "DICT the FDArray has. -1 for anything else.")
+  (if (or (< at 0) (>= at (blob-len b))) (return -1))
+  (let [^I32 fmt (fb-u8 b at)]
+    (if (== fmt 0)
+      (do (if (== (cf-span-ok b at (+ 1 glyphs)) 0) (return -1))
+          (let [^:mut ^I32 g 0]
+            (while (< g glyphs)
+              (do (if (>= (fb-u8 b (+ (+ at 1) g)) fds) (return -1))
+                  (set g (+ g 1)))))
+          (return (+ 1 glyphs))))
+    (if (!= fmt 3) (return -1))
+    (if (== (cf-span-ok b at 3) 0) (return -1))
+    (let [^I32 n (cf-u16 b (+ at 1))
+          ^I32 size (+ (+ 3 (* n 3)) 2)]
+      (if (< n 1) (return -1))
+      (if (== (cf-span-ok b at size) 0) (return -1))
+      (if (!= (cf-u16 b (+ at 3)) 0) (return -1))
+      (let [^:mut ^I32 r 0]
+        (while (< r n)
+          (do (let [^I32 p (+ (+ at 3) (* r 3))]
+                (if (>= (cf-u16 b p) (cf-u16 b (+ p 3))) (return -1))
+                (if (>= (fb-u8 b (+ p 2)) fds) (return -1)))
+              (set r (+ r 1)))))
+      (if (!= (cf-u16 b (+ (+ at 3) (* n 3))) glyphs) (return -1))
+      (return size))))
+
+(defn ^:pub ^I32 cf-fd-of [^Blob b ^I32 at ^I32 g]
+  (comment "Glyph g's Font DICT, by an FDSelect `cf-fdselect-size` passed.")
+  (comment "Format 3's ranges are sorted, so they are halved rather than")
+  (comment "walked: a book's glyphs times a CJK font's thousands of ranges")
+  (comment "is otherwise the slowest thing here.")
+  (if (== (fb-u8 b at) 0) (return (fb-u8 b (+ (+ at 1) g))))
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (cf-u16 b (+ at 1)) 1)]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ (+ lo hi) 1) 2)]
+        (if (<= (cf-u16 b (+ (+ at 3) (* mid 3))) g)
+          (set lo mid)
+          (set hi (- mid 1)))))
+    (return (fb-u8 b (+ (+ (+ at 3) (* lo 3)) 2)))))
+
+(defn ^I32 cf-i16 [^Blob b ^I32 at]
+  (let [^I32 v (cf-u16 b at)]
+    (if (>= v 32768) (return (- v 65536)))
+    (return v)))
+
+(defn ^I32 cf-call [^Blob b ^I32 subrs ^Cells stack ^:mut ^Cells used
+                    ^I32 base]
+  (comment "The subroutine a `callsubr` or `callgsubr` names -- the top of")
+  (comment "the stack plus the INDEX's bias -- marked used, or -1.")
+  (if (< subrs 0) (return -1))
+  (if (< (cells-len stack) 1) (return -1))
+  (let [^I32 want (+ (cells-at stack (- (cells-len stack) 1))
+                     (cz-bias (cz-index-count b subrs)))]
+    (if (< (cz-index-at b subrs want) 0) (return -1))
+    (cells-set used (+ base want) 1)
+    (return want)))
+
+(defn ^:pub ^I32 cf-scan [^Blob b ^I32 cs ^I32 g ^I32 gsubrs ^I32 lsubrs
+                          ^:mut ^Cells gused ^:mut ^Cells lused ^I32 lbase
+                          ^:mut ^Cells stack ^:mut ^Cells calls
+                          ^:mut ^Cells budget]
+  (comment "Glyph g's charstring run for the subroutines it reaches, which")
+  (comment "are marked in `gused` (global) and `lused` from `lbase` (its Font")
+  (comment "DICT's local ones). The operators are `nome.cff`'s `cz-glyph`'s,")
+  (comment "with nothing drawn: the stack is kept because a call's number is")
+  (comment "on it and the stems are counted because a `hintmask`'s bytes are")
+  (comment "as many as the stems need. `budget`'s one cell is how many more")
+  (comment "operators may run before the font is refused.")
+  (cells-drop stack 0)
+  (cells-drop calls 0)
+  (let [^:mut ^I32 p (cz-index-at b cs g)
+        ^:mut ^I32 end 0
+        ^:mut ^I32 nstems 0]
+    (if (< p 0) (return (cf-truncated)))
+    (set end (+ p (cz-index-size b cs g)))
+    (while (>= p 0)
+      (if (>= p end)
+        (do (comment "Off the end of a subroutine is its `return`; off")
+            (comment "the end of the charstring is a glyph with no")
+            (comment "`endchar`, which nothing can draw.")
+            (if (== (cells-len calls) 0) (return (cf-unsupported)))
+            (set p (cells-at calls (- (cells-len calls) 2)))
+            (set end (cells-at calls (- (cells-len calls) 1)))
+            (cells-drop calls (- (cells-len calls) 2)))
+        (let [^I32 v (fb-u8 b p)
+              ^I32 n (cells-len stack)]
+          (cells-set budget 0 (- (cells-at budget 0) 1))
+          (if (< (cells-at budget 0) 0) (return (cf-unsupported)))
+          (if (or (>= v 32) (== v 28))
+            (do (if (>= n (cz-max-stack)) (return (cf-unsupported)))
+                (if (== v 28)
+                  (do (cells-push stack (cf-i16 b (+ p 1))) (set p (+ p 3)))
+                  (if (< v 247)
+                    (do (cells-push stack (- v 139)) (set p (+ p 1)))
+                    (if (< v 251)
+                      (do (cells-push stack (+ (* (- v 247) 256)
+                                               (+ (fb-u8 b (+ p 1)) 108)))
+                          (set p (+ p 2)))
+                      (if (< v 255)
+                        (do (cells-push stack (- (- 0 (* (- v 251) 256))
+                                                 (+ (fb-u8 b (+ p 1)) 108)))
+                            (set p (+ p 2)))
+                        (do (cells-push stack (cf-i16 b (+ p 1)))
+                            (set p (+ p 5))))))))
+            (do (set p (+ p 1))
+                (if (or (== v 1) (or (== v 3) (or (== v 18) (== v 23))))
+                  (do (set nstems (+ nstems (quot n 2)))
+                      (cells-drop stack 0))
+                  (if (or (== v 19) (== v 20))
+                    (do (set nstems (+ nstems (quot n 2)))
+                        (cells-drop stack 0)
+                        (set p (+ p (quot (+ nstems 7) 8))))
+                    (if (or (== v 10) (== v 29))
+                      (do (if (>= (cells-len calls) (* (cz-max-depth) 2))
+                            (return (cf-unsupported)))
+                          (let [^:mut ^I32 subrs gsubrs
+                                ^:mut ^I32 want -1]
+                            (if (== v 10)
+                              (do (set subrs lsubrs)
+                                  (set want (cf-call b lsubrs stack lused lbase)))
+                              (set want (cf-call b gsubrs stack gused 0)))
+                            (if (< want 0) (return (cf-unsupported)))
+                            (cells-drop stack (- n 1))
+                            (cells-push calls p)
+                            (cells-push calls end)
+                            (set p (cz-index-at b subrs want))
+                            (set end (+ p (cz-index-size b subrs want)))))
+                      (if (== v 11)
+                        (do (if (== (cells-len calls) 0)
+                              (return (cf-unsupported)))
+                            (set p (cells-at calls (- (cells-len calls) 2)))
+                            (set end (cells-at calls (- (cells-len calls) 1)))
+                            (cells-drop calls (- (cells-len calls) 2)))
+                        (if (== v 14)
+                          (do (if (>= n 4) (return (cf-unsupported)))
+                              (return (cf-ok)))
+                          (if (== v 12)
+                            (do (let [^I32 which (fb-u8 b p)]
+                                  (set p (+ p 1))
+                                  (if (or (< which 34) (> which 37))
+                                    (return (cf-unsupported))))
+                                (cells-drop stack 0))
+                            (if (or (== v 0) (or (== v 2) (or (== v 9) (== v 13))))
+                              (return (cf-unsupported))
+                              (if (or (== v 15) (or (== v 16) (== v 17)))
+                                (return (cf-unsupported))
+                                (cells-drop stack 0))))))))))))))
+    (return (cf-unsupported))))
+
+(defn ^:pub ^I32 cf-pruned-size [^Blob b ^I32 at ^Cells used ^I32 base]
+  (comment "The Subrs INDEX at `at` with every subroutine `used` does not")
+  (comment "mark emptied to one byte. Nothing when there is none.")
+  (if (< at 0) (return 0))
+  (let [^I32 n (cz-index-count b at)
+        ^:mut ^I32 data 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at used (+ base i)) 1)
+            (set data (+ data (cz-index-size b at i)))
+            (set data (+ data 1)))
+          (set i (+ i 1))))
+    (return (cf-index-bytes n data))))
+
+(defn ^I32 cf-pruned [^Blob b ^I32 at ^Cells used ^I32 base ^:mut ^Cells out]
+  (if (< at 0) (return 0))
+  (let [^I32 n (cz-index-count b at)
+        ^:mut ^I32 data 0
+        ^:mut ^I32 i 0]
+    (cells-push out (quot n 256))
+    (cells-push out (rem n 256))
+    (if (== n 0) (return 0))
+    (while (< i n)
+      (do (if (== (cells-at used (+ base i)) 1)
+            (set data (+ data (cz-index-size b at i)))
+            (set data (+ data 1)))
+          (set i (+ i 1))))
+    (let [^I32 size (cf-off-size (+ data 1))
+          ^:mut ^I32 off 1
+          ^:mut ^I32 j 0]
+      (cells-push out size)
+      (cf-put out off size)
+      (while (< j n)
+        (do (if (== (cells-at used (+ base j)) 1)
+              (set off (+ off (cz-index-size b at j)))
+              (set off (+ off 1)))
+            (cf-put out off size)
+            (set j (+ j 1)))))
+    (let [^:mut ^I32 k 0]
+      (while (< k n)
+        (do (if (== (cells-at used (+ base k)) 1)
+              (cf-copy b (cz-index-at b at k)
+                       (+ (cz-index-at b at k) (cz-index-size b at k)) out)
+              (cells-push out 11))
+            (set k (+ k 1))))))
+  (return 0))
+
+(defn ^I32 cf-cid-charset [^Cells kept ^:mut ^Cells out]
+  (comment "Format 2: ranges of new glyph ids whose CIDs -- their original")
+  (comment "glyph ids -- run consecutively, as a first CID and how many")
+  (comment "follow it. `.notdef` is not in a charset.")
+  (cells-push out 2)
+  (let [^:mut ^I32 i 1]
+    (while (< i (cells-len kept))
+      (let [^I32 first (cells-at kept i)
+            ^:mut ^I32 j i]
+        (while (and (< (+ j 1) (cells-len kept))
+                    (and (== (cells-at kept (+ j 1)) (+ (cells-at kept j) 1))
+                         (< (- j i) 65535)))
+          (set j (+ j 1)))
+        (cf-put out first 2)
+        (cf-put out (- j i) 2)
+        (set i (+ j 1)))))
+  (return (cells-len out)))
+
+(defn ^I32 cf-cid-fdselect [^Cells kept ^Cells fds ^:mut ^Cells out]
+  (comment "Format 3 over the new glyph ids: a range where the new Font")
+  (comment "DICT number changes, and the glyph count as the sentinel.")
+  (let [^:mut ^I32 n 0
+        ^:mut ^I32 i 0]
+    (cells-push out 3)
+    (cells-push out 0)
+    (cells-push out 0)
+    (while (< i (cells-len kept))
+      (do (if (or (== i 0) (!= (cells-at fds i) (cells-at fds (- i 1))))
+            (do (cf-put out i 2)
+                (cells-push out (cells-at fds i))
+                (set n (+ n 1))))
+          (set i (+ i 1))))
+    (cf-put out (cells-len kept) 2)
+    (cells-set out 1 (quot n 256))
+    (cells-set out 2 (rem n 256)))
+  (return (cells-len out)))
+
+(defn ^I32 cf-cid-index-head [^:mut ^Cells out ^I32 count ^I32 data]
+  (comment "An INDEX's count, offset size and nothing else: the caller")
+  (comment "writes the offsets, which only it knows.")
+  (cells-push out (quot count 256))
+  (cells-push out (rem count 256))
+  (if (> count 0) (cells-push out (cf-off-size (+ data 1))))
+  (return (cf-off-size (+ data 1))))
+
+;; The per-Font-DICT table `cf-subset-cid` keeps, eight cells a Font DICT.
+(defn ^I32 cd-stride [] (return 8))
+(defn ^I32 cd-poff [] (return 0))
+(defn ^I32 cd-psize [] (return 1))
+(defn ^I32 cd-lsubrs [] (return 2))
+(defn ^I32 cd-lrel [] (return 3))
+(defn ^I32 cd-lbase [] (return 4))
+(defn ^I32 cd-new [] (return 5))
+(defn ^I32 cd-kept [] (return 6))
+(defn ^I32 cd-block [] (return 7))
+
+(defn ^I32 cd-at [^Cells t ^I32 fd ^I32 field]
+  (return (cells-at t (+ (* fd (cd-stride)) field))))
+
+(defn ^I32 cd-set [^:mut ^Cells t ^I32 fd ^I32 field ^I32 v]
+  (cells-set t (+ (* fd (cd-stride)) field) v)
+  (return v))
+
+(defn ^:pub ^I32 cf-subset-cid [^Blob b ^I32 base ^I32 names ^I32 tops
+                                ^I32 strings ^I32 gsubrs ^I32 gend
+                                ^I32 top ^I32 topend ^Cells keep
+                                ^:mut ^Cells out]
+  (comment "The subset of a CID-keyed CFF whose header, Name, Top DICT,")
+  (comment "String and Global Subr INDEXes `cf-subset` has found and")
+  (comment "checked. Answers a status; `out` is empty for anything but")
+  (comment "`cf-ok`.")
+  (comment "")
+  (comment "THE LAYOUT: header, Name INDEX, Top DICT INDEX, String INDEX,")
+  (comment "Global Subr INDEX (§4's order), then the charset, the FDSelect,")
+  (comment "the CharStrings, the FDArray, and each kept Font DICT's Private")
+  (comment "DICT with its local Subrs after it at the distance the DICT")
+  (comment "already says. Every size is known before a byte is written.")
+  (let [^I32 cs (cz-dict-get b top topend (cf-op-charstrings) 0 0)
+        ^I32 chset (cz-dict-get b top topend (cf-op-charset) 0 0)
+        ^I32 fda (cz-dict-get b top topend 12 36 0)
+        ^I32 fsel (cz-dict-get b top topend 12 37 0)]
+    (if (or (< cs 0) (or (< fda 0) (< fsel 0))) (return (cf-unsupported)))
+    (if (<= chset 2) (return (cf-unsupported)))
+    (if (== (cf-index-ok b (+ base cs)) 0) (return (cf-truncated)))
+    (if (== (cf-index-ok b (+ base fda)) 0) (return (cf-truncated)))
+    (let [^I32 glyphs (cz-index-count b (+ base cs))
+          ^I32 nfd (cz-index-count b (+ base fda))
+          ^Cells fdt (new-cells)
+          ^Cells kept (new-cells)
+          ^Cells kfd (new-cells)
+          ^Cells gused (new-cells)
+          ^Cells lused (new-cells)
+          ^Cells stack (new-cells)
+          ^Cells calls (new-cells)
+          ^Cells budget (new-cells)
+          ^Cells chs (new-cells)
+          ^Cells fss (new-cells)
+          ^:mut ^I32 ltotal 0]
+      (if (or (< glyphs 1) (or (< nfd 1) (> nfd 256))) (return (cf-unsupported)))
+      (if (< (cf-charset-size b (+ base chset) glyphs) 0) (return (cf-unsupported)))
+      (if (< (cf-fdselect-size b (+ base fsel) glyphs nfd) 0) (return (cf-unsupported)))
+      (comment "Each Font DICT's Private DICT and local Subrs, found and")
+      (comment "checked as the name-keyed path checks its one.")
+      (let [^:mut ^I32 fd 0]
+        (while (< fd nfd)
+          (let [^I32 fa-from (cz-index-at b (+ base fda) fd)
+                ^I32 fa-to (+ fa-from (cz-index-size b (+ base fda) fd))
+                ^I32 fa-psize (cz-dict-get b fa-from fa-to (cf-op-private) 0 0)
+                ^I32 fa-poff (cz-dict-get b fa-from fa-to (cf-op-private) 0 1)
+                ^:mut ^I32 fa-at -1
+                ^:mut ^I32 fa-rel 0]
+            (if (or (< fa-poff 0) (< fa-psize 0)) (return (cf-unsupported)))
+            (if (== (cf-span-ok b (+ base fa-poff) fa-psize) 0) (return (cf-truncated)))
+            (let [^I32 fa-r (cz-dict-get b (+ base fa-poff) (+ (+ base fa-poff) fa-psize)
+                                      (cf-op-subrs) 0 0)]
+              (if (>= fa-r 0)
+                (do (if (< fa-r fa-psize) (return (cf-unsupported)))
+                    (set fa-rel fa-r)
+                    (set fa-at (+ (+ base fa-poff) fa-r))
+                    (if (== (cf-index-ok b fa-at) 0) (return (cf-truncated))))))
+            (cells-push fdt fa-poff)
+            (cells-push fdt fa-psize)
+            (cells-push fdt fa-at)
+            (cells-push fdt fa-rel)
+            (cells-push fdt ltotal)
+            (cells-push fdt -1)
+            (cells-push fdt 0)
+            (cells-push fdt 0)
+            (if (>= fa-at 0) (set ltotal (+ ltotal (cz-index-count b fa-at))))
+            (set fd (+ fd 1)))))
+      (cells-fill gused (cz-index-count b gsubrs) 0)
+      (cells-fill lused ltotal 0)
+      (cells-push budget (cf-scan-budget))
+      (comment "The glyphs: `.notdef` always, then the kept ones in order.")
+      (let [^:mut ^I32 g 0]
+        (while (< g glyphs)
+          (do (if (or (== g 0) (== (cf-kept keep g) 1))
+                (let [^I32 f (cf-fd-of b (+ base fsel) g)
+                      ^I32 st (cf-scan b (+ base cs) g gsubrs
+                                       (cd-at fdt f (cd-lsubrs)) gused lused
+                                       (cd-at fdt f (cd-lbase)) stack calls
+                                       budget)]
+                  (if (!= st (cf-ok)) (return st))
+                  (cells-push kept g)
+                  (cells-push kfd f)
+                  (cd-set fdt f (cd-new) 0)))
+              (set g (+ g 1)))))
+      (comment "The Font DICTs kept, numbered in their original order.")
+      (let [^:mut ^I32 fd2 0
+            ^:mut ^I32 next 0]
+        (while (< fd2 nfd)
+          (do (if (== (cd-at fdt fd2 (cd-new)) 0)
+                (do (cd-set fdt fd2 (cd-new) next)
+                    (set next (+ next 1))))
+              (set fd2 (+ fd2 1))))
+        (let [^:mut ^I32 i 0]
+          (while (< i (cells-len kfd))
+            (do (cells-set kfd i (cd-at fdt (cells-at kfd i) (cd-new)))
+                (set i (+ i 1)))))
+        (cf-cid-charset kept chs)
+        (cf-cid-fdselect kept kfd fss)
+        (comment "The sizes. `cf-top-kept` writes to measure, so `out` is")
+        (comment "scratch until the layout is known.")
+        (let [^:mut ^I32 csdata 0
+              ^:mut ^I32 fddata 0
+              ^:mut ^I32 j 0]
+          (while (< j (cells-len kept))
+            (do (set csdata (+ csdata (cz-index-size b (+ base cs) (cells-at kept j))))
+                (set j (+ j 1))))
+          (let [^:mut ^I32 fd3 0]
+            (while (< fd3 nfd)
+              (do (if (>= (cd-at fdt fd3 (cd-new)) 0)
+                    (let [^I32 d3-from (cz-index-at b (+ base fda) fd3)
+                          ^I32 d3-to (+ d3-from (cz-index-size b (+ base fda) fd3))
+                          ^I32 d3-dict (+ (cf-top-kept b d3-from d3-to out) 11)
+                          ^I32 d3-at (cd-at fdt fd3 (cd-lsubrs))
+                          ^:mut ^I32 d3-block (cd-at fdt fd3 (cd-psize))]
+                      (cells-drop out 0)
+                      (if (>= d3-at 0)
+                        (set d3-block (+ (cd-at fdt fd3 (cd-lrel))
+                                      (cf-pruned-size b d3-at lused
+                                                      (cd-at fdt fd3 (cd-lbase))))))
+                      (cd-set fdt fd3 (cd-kept) d3-dict)
+                      (cd-set fdt fd3 (cd-block) d3-block)
+                      (set fddata (+ fddata d3-dict))
+                      ))
+                  (set fd3 (+ fd3 1)))))
+          (let [^I32 nl (- tops names)
+                ^I32 sl (- gsubrs strings)
+                ^I32 gl (cf-pruned-size b gsubrs gused 0)
+                ^I32 kepttop (cf-top-kept b top topend out)
+                ^I32 tdl (+ kepttop 26)
+                ^I32 at-tops (+ 4 nl)
+                ^I32 at-strings (+ at-tops (+ 11 tdl))
+                ^I32 at-gsubrs (+ at-strings sl)
+                ^I32 at-charset (+ at-gsubrs gl)
+                ^I32 at-fdselect (+ at-charset (cells-len chs))
+                ^I32 at-cs (+ at-fdselect (cells-len fss))
+                ^I32 at-fdarray (+ at-cs (cf-index-bytes (cells-len kept) csdata))
+                ^I32 at-private (+ at-fdarray (cf-index-bytes next fddata))]
+            (cells-drop out 0)
+            (cells-push out (fb-u8 b base))
+            (cells-push out (fb-u8 b (+ base 1)))
+            (cells-push out 4)
+            (cells-push out (fb-u8 b (+ base 3)))
+            (cf-copy b names tops out)
+            (cells-push out 0)
+            (cells-push out 1)
+            (cells-push out 4)
+            (cf-be32 out 1)
+            (cf-be32 out (+ 1 tdl))
+            (cf-top-kept b top topend out)
+            (cf-dict-int out at-charset)
+            (cells-push out (cf-op-charset))
+            (cf-dict-int out at-cs)
+            (cells-push out (cf-op-charstrings))
+            (cf-dict-int out at-fdarray)
+            (cells-push out 12)
+            (cells-push out 36)
+            (cf-dict-int out at-fdselect)
+            (cells-push out 12)
+            (cells-push out 37)
+            (cf-copy b strings gsubrs out)
+            (cf-pruned b gsubrs gused 0 out)
+            (let [^:mut ^I32 c 0]
+              (while (< c (cells-len chs))
+                (do (cells-push out (cells-at chs c)) (set c (+ c 1)))))
+            (let [^:mut ^I32 c2 0]
+              (while (< c2 (cells-len fss))
+                (do (cells-push out (cells-at fss c2)) (set c2 (+ c2 1)))))
+            (comment "The CharStrings: the kept glyphs' bytes, in order.")
+            (let [^I32 size (cf-cid-index-head out (cells-len kept) csdata)
+                  ^:mut ^I32 off 1
+                  ^:mut ^I32 k 0]
+              (cf-put out off size)
+              (while (< k (cells-len kept))
+                (do (set off (+ off (cz-index-size b (+ base cs) (cells-at kept k))))
+                    (cf-put out off size)
+                    (set k (+ k 1))))
+              (let [^:mut ^I32 k2 0]
+                (while (< k2 (cells-len kept))
+                  (let [^I32 k2-from (cz-index-at b (+ base cs) (cells-at kept k2))]
+                    (cf-copy b k2-from (+ k2-from (cz-index-size b (+ base cs) (cells-at kept k2)))
+                             out)
+                    (set k2 (+ k2 1))))))
+            (comment "The FDArray: each kept Font DICT as it was, with its")
+            (comment "`Private` written again for where its DICT now is.")
+            (let [^I32 size2 (cf-cid-index-head out next fddata)
+                  ^:mut ^I32 off2 1
+                  ^:mut ^I32 f4 0]
+              (cf-put out off2 size2)
+              (while (< f4 nfd)
+                (do (if (>= (cd-at fdt f4 (cd-new)) 0)
+                      (do (set off2 (+ off2 (cd-at fdt f4 (cd-kept))))
+                          (cf-put out off2 size2)))
+                    (set f4 (+ f4 1))))
+              (let [^:mut ^I32 f5 0
+                    ^:mut ^I32 pat at-private]
+                (while (< f5 nfd)
+                  (do (if (>= (cd-at fdt f5 (cd-new)) 0)
+                        (let [^I32 d5-from (cz-index-at b (+ base fda) f5)
+                              ^I32 d5-to (+ d5-from (cz-index-size b (+ base fda) f5))]
+                          (cf-top-kept b d5-from d5-to out)
+                          (cf-dict-int out (cd-at fdt f5 (cd-psize)))
+                          (cf-dict-int out pat)
+                          (cells-push out (cf-op-private))
+                          (set pat (+ pat (cd-at fdt f5 (cd-block))))))
+                      (set f5 (+ f5 1))))))
+            (comment "And the Private DICTs, each with its Subrs after it.")
+            (let [^:mut ^I32 f6 0]
+              (while (< f6 nfd)
+                (do (if (>= (cd-at fdt f6 (cd-new)) 0)
+                      (let [^I32 d6-from (+ base (cd-at fdt f6 (cd-poff)))
+                            ^I32 d6-psize (cd-at fdt f6 (cd-psize))
+                            ^I32 d6-at (cd-at fdt f6 (cd-lsubrs))]
+                        (cf-copy b d6-from (+ d6-from d6-psize) out)
+                        (if (>= d6-at 0)
+                          (let [^:mut ^I32 pad d6-psize]
+                            (while (< pad (cd-at fdt f6 (cd-lrel)))
+                              (do (cells-push out 0)
+                                  (set pad (+ pad 1))))
+                            (cf-pruned b d6-at lused (cd-at fdt f6 (cd-lbase)) out)))))
+                    (set f6 (+ f6 1)))))
+            (return (cf-ok))))))))
+
 (defn ^:pub ^I32 cf-subset [^Blob b ^Cells keep ^:mut ^Cells out]
   (comment "The subset, as the bytes of a bare CFF. Answers a status; `out`")
   (comment "is empty for anything but `cf-ok`.")
@@ -375,7 +933,8 @@
           (comment "CID-keyed, and §18's FDArray is where such a font")
           (comment "keeps the Private DICTs this moves only one of.")
           (if (>= (cz-dict-get b top topend 12 30 0) 0)
-            (return (cf-cid-keyed)))
+            (return (cf-subset-cid b base names tops strings gsubrs gend
+                                   top topend keep out)))
           (comment "An `Encoding` operand of 0 or 1 names one of the two")
           (comment "built-in encodings and is not an offset; anything")
           (comment "larger is a table, and this does not measure it.")

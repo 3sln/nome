@@ -1683,13 +1683,13 @@ func mlWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, ro
 			var gathering int32 = 1
 			var runScript int32 = script.ScOtScript(cp)
 			if textfaces.TfCovers(faces, cover, ranges, face, cp) == 0 {
-				f = textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
+				f = textfaces.TfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
 				if f < 0 {
 					mode |= 2
 					if auto == 1 {
 						cp = port.CellsAt(original, c)
 						port.CellsSet(cps, c, cp)
-						f = textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
+						f = textfaces.TfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
 					}
 					if f < 0 {
 						f = face

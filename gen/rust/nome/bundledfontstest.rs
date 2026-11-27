@@ -56,3 +56,59 @@ fn test_font_source_setting_spellings_are_exact() {
     crate::port::assert_eq(bf_mode(&crate::port::text_blob("system+bundleX")[..]), -1, "full suffix");
     crate::port::assert_eq(bf_mode(&crate::port::text_blob("system")[..]), -1, "no system-only mode");
 }
+#[test]
+fn test_a_character_names_its_pack_script() {
+    crate::port::assert_eq(bf_pack_script(65), 0, "Latin is no pack's");
+    crate::port::assert_eq(bf_pack_script(1423), 0, "Armenian ends below Hebrew");
+    crate::port::assert_eq(bf_pack_script(1424), 2, "Hebrew begins");
+    crate::port::assert_eq(bf_pack_script(1535), 2, "and ends");
+    crate::port::assert_eq(bf_pack_script(1536), 1, "Arabic begins");
+    crate::port::assert_eq(bf_pack_script(1575), 1, "alef");
+    crate::port::assert_eq(bf_pack_script(1791), 1, "Arabic ends");
+    crate::port::assert_eq(bf_pack_script(1792), 0, "Syriac is no pack's");
+    crate::port::assert_eq(bf_pack_script(2304), 3, "Devanagari begins");
+    crate::port::assert_eq(bf_pack_script(2431), 3, "and ends");
+    crate::port::assert_eq(bf_pack_script(2432), 4, "Bengali begins");
+    crate::port::assert_eq(bf_pack_script(2559), 4, "and ends");
+    crate::port::assert_eq(bf_pack_script(2560), 0, "Gurmukhi is no pack's");
+    crate::port::assert_eq(bf_pack_script(3585), 5, "Thai");
+    crate::port::assert_eq(bf_pack_script(3712), 0, "Lao is no pack's");
+    crate::port::assert_eq(bf_pack_script(30452), bs_han(), "a Han character");
+    crate::port::assert_eq(bf_pack_script(12289), bs_han(), "an ideographic comma");
+    crate::port::assert_eq(bf_pack_script(12354), bs_kana(), "hiragana");
+    crate::port::assert_eq(bf_pack_script(12543), bs_kana(), "katakana ends");
+    crate::port::assert_eq(bf_pack_script(12549), bs_bopomofo(), "bopomofo");
+    crate::port::assert_eq(bf_pack_script(44032), bs_hangul(), "a Hangul syllable");
+    crate::port::assert_eq(bf_pack_script(4352), bs_hangul(), "a conjoining jamo");
+    crate::port::assert_eq(bf_pack_script(65393), bs_kana(), "half-width katakana");
+    crate::port::assert_eq(bf_pack_script(65441), bs_hangul(), "half-width Hangul");
+    crate::port::assert_eq(bf_pack_script(65281), bs_han(), "a full-width exclamation mark");
+    crate::port::assert_eq(bf_pack_script(64338), 1, "an Arabic presentation form");
+    crate::port::assert_eq(bf_pack_script(64287), 2, "a Hebrew presentation form");
+    crate::port::assert_eq(bf_pack_script(134047), bs_han(), "a supplementary-plane ideograph");
+    crate::port::assert_eq(bf_pack_script(19904), 0, "Yijing hexagrams are no pack's");
+}
+#[test]
+fn test_a_pack_ranks_by_script_and_region() {
+    crate::port::assert_eq(bf_family(&mut crate::port::text_cells("noto sans arabic"), 0, 16, 2), bf_pack_families(), "arabic is the first pack family");
+    crate::port::assert_eq(bf_family(&mut crate::port::text_cells("noto sans thai"), 0, 14, 2), bf_pack_families() + 4, "thai the fifth");
+    crate::port::assert_eq(bf_family(&mut crate::port::text_cells("noto sans cjk jp"), 0, 16, 2), bf_pack_families() + 5, "cjk-jp the sixth");
+    crate::port::assert_eq(bf_family(&mut crate::port::text_cells("noto sans cjk tc"), 0, 16, 2), bf_pack_families() + 8, "cjk-tc the last");
+    crate::port::assert_eq(bf_pack_rank(5, 1, -1), 0, "Arabic for Arabic");
+    crate::port::assert_eq(bf_pack_rank(6, 1, -1), -1, "Hebrew is not for Arabic");
+    crate::port::assert_eq(bf_pack_rank(6, 2, -1), 0, "Hebrew for Hebrew");
+    crate::port::assert_eq(bf_pack_rank(9, 5, -1), 0, "Thai for Thai");
+    crate::port::assert_eq(bf_pack_rank(10, 1, 0), -1, "a CJK pack is not for Arabic");
+    crate::port::assert_eq(bf_pack_rank(4, bs_han(), -1), -1, "Symbols 2 is no pack");
+    crate::port::assert_eq(bf_pack_rank(14, bs_han(), -1), -1, "past the last pack");
+    crate::port::assert_eq(bf_pack_rank(10, 0, -1), -1, "no script, no pack");
+    crate::port::assert_eq(bf_pack_rank(10, bs_han(), -1), 2, "Han, no language: JP first");
+    crate::port::assert_eq(bf_pack_rank(13, bs_han(), -1), 5, "and TC last");
+    crate::port::assert_eq(bf_pack_rank(12, bs_han(), 2), 1, "Han in simplified Chinese: SC");
+    crate::port::assert_eq(bf_pack_rank(10, bs_han(), 2), 2, "then catalogue order");
+    crate::port::assert_eq(bf_pack_rank(10, bs_kana(), 2), 0, "kana is Japanese's whatever the language");
+    crate::port::assert_eq(bf_pack_rank(12, bs_kana(), 2), 1, "then the language's");
+    crate::port::assert_eq(bf_pack_rank(11, bs_hangul(), 0), 0, "Hangul is Korean's");
+    crate::port::assert_eq(bf_pack_rank(13, bs_bopomofo(), -1), 0, "Bopomofo is Traditional Chinese's");
+    crate::port::assert_eq(bf_pack_rank(11, bs_bopomofo(), -1), 3, "and Korean comes after JP");
+}

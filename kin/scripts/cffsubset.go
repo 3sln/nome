@@ -482,13 +482,16 @@ func main() {
 				" dropped", f.path, empty, glyphs-len(f.keep)))
 	}
 
+	cidKeyed(repo, ok, note, &pass)
+
 	// ------------------------------------------------- and the refusals
 	//
 	// A status rather than a file, for the three shapes this does not
-	// write: a font with no CFF table at all, a CID-keyed one, and one
-	// with a custom Encoding. The last two are built here because no
-	// font in the corpus is either, and a branch nothing reaches is a
-	// branch that says whatever it likes.
+	// write: a font with no CFF table at all, a CID-keyed one with no
+	// FDArray (D1360 writes the ones that have one), and one with a custom
+	// Encoding. The last two are built here because no font in the corpus
+	// is either, and a branch nothing reaches is a branch that says
+	// whatever it likes.
 	{
 		tt, err := os.ReadFile(filepath.Join(repo,
 			"test/fonts/SubsetLatin.ttf"))
@@ -504,14 +507,17 @@ func main() {
 			"the refused font left bytes behind")
 	}
 	{
-		// A `ROS` -- 12 30 -- with three operands, and a CharStrings
-		// offset so the refusal is about the ROS and not about a
-		// missing structure.
+		// A `ROS` -- 12 30 -- with three operands and a CharStrings
+		// offset, but no FDArray or FDSelect: a CID-keyed font with no
+		// Font DICTs is one nothing can draw, and it is refused rather
+		// than written.
 		dict := []byte{139, 139, 139, 12, 30, 29, 0, 0, 0, 40, 17}
 		out := port.NewCells()
 		ok(cffsubset.CfSubset(handmade(dict), port.NewCells(), out) ==
-			cffsubset.CfCidKeyed(),
-			"a CID-keyed CFF was not refused")
+			cffsubset.CfUnsupported(),
+			"a CID-keyed CFF with no FDArray was not refused")
+		ok(port.CellsLen(out) == 0,
+			"the refused CID-keyed font left bytes behind")
 	}
 	{
 		// An Encoding operand of 40, which is an offset and not one of
@@ -591,4 +597,425 @@ func top17Of(d []byte, tops *index) int {
 		return v[0]
 	}
 	return 0
+}
+
+// ------------------------------------------------ a CID-keyed CFF (D1360)
+//
+// What this reader knows of one, from TN 5176 §18-19 and nothing of nome's:
+// the charset maps a glyph id to its CID, the FDSelect maps it to a Font
+// DICT in the FDArray, and that Font DICT's Private DICT carries the local
+// Subrs the glyph's charstring calls.
+
+// cidsOf answers each glyph's CID by the charset at `at`.
+func cidsOf(d []byte, at, glyphs int) ([]int, error) {
+	out := []int{0}
+	if at <= 2 || at >= len(d) {
+		return nil, fmt.Errorf("no charset table at %d", at)
+	}
+	switch d[at] {
+	case 0:
+		for g := 1; g < glyphs; g++ {
+			p := at + 1 + 2*(g-1)
+			if p+2 > len(d) {
+				return nil, fmt.Errorf("a truncated charset")
+			}
+			out = append(out, int(d[p])<<8|int(d[p+1]))
+		}
+	case 1, 2:
+		step := 3
+		if d[at] == 2 {
+			step = 4
+		}
+		for q := at + 1; len(out) < glyphs; q += step {
+			if q+step > len(d) {
+				return nil, fmt.Errorf("a truncated charset")
+			}
+			first := int(d[q])<<8 | int(d[q+1])
+			left := int(d[q+2])
+			if step == 4 {
+				left = int(d[q+2])<<8 | int(d[q+3])
+			}
+			for k := 0; k <= left && len(out) < glyphs; k++ {
+				out = append(out, first+k)
+			}
+		}
+	default:
+		return nil, fmt.Errorf("charset format %d", d[at])
+	}
+	return out, nil
+}
+
+// fdsOf answers each glyph's Font DICT by the FDSelect at `at`.
+func fdsOf(d []byte, at, glyphs int) ([]int, error) {
+	if at <= 0 || at >= len(d) {
+		return nil, fmt.Errorf("no FDSelect at %d", at)
+	}
+	out := make([]int, glyphs)
+	switch d[at] {
+	case 0:
+		if at+1+glyphs > len(d) {
+			return nil, fmt.Errorf("a truncated FDSelect")
+		}
+		for g := 0; g < glyphs; g++ {
+			out[g] = int(d[at+1+g])
+		}
+	case 3:
+		n := int(d[at+1])<<8 | int(d[at+2])
+		if at+3+3*n+2 > len(d) {
+			return nil, fmt.Errorf("a truncated FDSelect")
+		}
+		for r := 0; r < n; r++ {
+			p := at + 3 + 3*r
+			first := int(d[p])<<8 | int(d[p+1])
+			next := int(d[p+3])<<8 | int(d[p+4])
+			if first >= next || next > glyphs {
+				return nil, fmt.Errorf("FDSelect range %d runs %d to %d", r,
+					first, next)
+			}
+			for g := first; g < next; g++ {
+				out[g] = int(d[p+2])
+			}
+		}
+		if s := int(d[at+3+3*n])<<8 | int(d[at+3+3*n+1]); s != glyphs {
+			return nil, fmt.Errorf("the FDSelect sentinel is %d for %d glyphs",
+				s, glyphs)
+		}
+	default:
+		return nil, fmt.Errorf("FDSelect format %d", d[at])
+	}
+	return out, nil
+}
+
+// One Font DICT's Private DICT bytes and its local Subrs, if any.
+func privateOf(d []byte, fda *index, fd int) ([]byte, *index, error) {
+	if fd < 0 || fd >= fda.count {
+		return nil, nil, fmt.Errorf("Font DICT %d of %d", fd, fda.count)
+	}
+	m, err := readDict(d, fda.at[fd], fda.at[fd+1])
+	if err != nil {
+		return nil, nil, err
+	}
+	pv, there := m[18]
+	if !there || len(pv) != 2 || pv[1]+pv[0] > len(d) {
+		return nil, nil, fmt.Errorf("Font DICT %d has no Private", fd)
+	}
+	priv := d[pv[1] : pv[1]+pv[0]]
+	pm, err := readDict(d, pv[1], pv[1]+pv[0])
+	if err != nil {
+		return nil, nil, err
+	}
+	if rel, there := pm[19]; there && len(rel) == 1 {
+		lsubrs, err := readIndex(d, pv[1]+rel[0])
+		return priv, lsubrs, err
+	}
+	return priv, nil, nil
+}
+
+func biasOf(n int) int {
+	if n < 1240 {
+		return 107
+	}
+	if n < 33900 {
+		return 1131
+	}
+	return 32768
+}
+
+// flatten runs a Type 2 charstring with every subroutine call replaced by
+// the subroutine it names: the operators in order, each after the operands
+// it took, and a `hintmask`'s bytes after it. Two charstrings that flatten
+// alike draw alike, whatever their subroutines are numbered.
+func flatten(d []byte, from, to int, gsubrs, lsubrs *index) ([]int, error) {
+	var out, stack []int
+	stems := 0
+	var run func(p, end, depth int) (bool, error)
+	run = func(p, end, depth int) (bool, error) {
+		if depth > 10 {
+			return false, fmt.Errorf("subroutines nest past ten")
+		}
+		for p < end {
+			v := int(d[p])
+			switch {
+			case v == 28:
+				n := int(d[p+1])<<8 | int(d[p+2])
+				if n >= 32768 {
+					n -= 65536
+				}
+				stack = append(stack, n)
+				p += 3
+				continue
+			case v >= 32 && v <= 246:
+				stack = append(stack, v-139)
+				p++
+				continue
+			case v >= 247 && v <= 250:
+				stack = append(stack, (v-247)*256+int(d[p+1])+108)
+				p += 2
+				continue
+			case v >= 251 && v <= 254:
+				stack = append(stack, -(v-251)*256-int(d[p+1])-108)
+				p += 2
+				continue
+			case v == 255:
+				stack = append(stack, int(int32(uint32(d[p+1])<<24|
+					uint32(d[p+2])<<16|uint32(d[p+3])<<8|uint32(d[p+4]))))
+				p += 5
+				continue
+			}
+			p++
+			switch v {
+			case 10, 29:
+				subrs := gsubrs
+				if v == 10 {
+					subrs = lsubrs
+				}
+				if subrs == nil || len(stack) == 0 {
+					return false, fmt.Errorf("a call with nothing to call")
+				}
+				i := stack[len(stack)-1] + biasOf(subrs.count)
+				stack = stack[:len(stack)-1]
+				if i < 0 || i >= subrs.count {
+					return false, fmt.Errorf("subroutine %d of %d", i,
+						subrs.count)
+				}
+				done, err := run(subrs.at[i], subrs.at[i+1], depth+1)
+				if err != nil || done {
+					return done, err
+				}
+				continue
+			case 11:
+				return false, nil
+			}
+			if v == 1 || v == 3 || v == 18 || v == 23 || v == 19 || v == 20 {
+				stems += len(stack) / 2
+			}
+			out = append(out, stack...)
+			out = append(out, -1000-v)
+			stack = stack[:0]
+			if v == 12 {
+				out = append(out, -2000-int(d[p]))
+				p++
+			}
+			if v == 19 || v == 20 {
+				for k := 0; k < (stems+7)/8; k++ {
+					out = append(out, 3000+int(d[p+k]))
+				}
+				p += (stems + 7) / 8
+			}
+			if v == 14 {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	done, err := run(from, to, 0)
+	if err == nil && !done {
+		err = fmt.Errorf("a charstring with no endchar")
+	}
+	return out, err
+}
+
+func cidKeyed(repo string, ok func(bool, string), note func(string), pass *int) {
+	path := "test/fonts/NotoSansCJKjpVertical.otf"
+	src, err := os.ReadFile(filepath.Join(repo, path))
+	if err != nil {
+		note(fmt.Sprintf("%v", err))
+		return
+	}
+	orig := tableOf(src, "CFF ")
+	oNames, _ := readIndex(orig, int(orig[2]))
+	oTops, _ := readIndex(orig, oNames.end)
+	oStrs, _ := readIndex(orig, oTops.end)
+	oGsubrs, _ := readIndex(orig, oStrs.end)
+	oTop, err := readDict(orig, oTops.at[0], oTops.at[1])
+	if err != nil {
+		note(path + ": the original's Top DICT: " + err.Error())
+		return
+	}
+	oCs, _ := readIndex(orig, oTop[17][0])
+	glyphs := oCs.count
+	oFda, _ := readIndex(orig, oTop[1236][0])
+	oFds, err := fdsOf(orig, oTop[1237][0], glyphs)
+	if err != nil {
+		note(path + ": the original's FDSelect: " + err.Error())
+		return
+	}
+	oCids, err := cidsOf(orig, oTop[15][0], glyphs)
+	if err != nil {
+		note(path + ": the original's charset: " + err.Error())
+		return
+	}
+	// THE ORIGINAL'S CHARSET IS NOT THE IDENTITY -- the fixture is a subset
+	// that kept Noto's CIDs -- which is what made the whole-table embedding
+	// draw blanks: the PDF's codes are glyph ids and a reader takes them
+	// through this charset as CIDs.
+	identity := true
+	for g, c := range oCids {
+		identity = identity && g == c
+	}
+	ok(!identity, path+": the fixture's charset is the identity, so it"+
+		" cannot tell a renumbered CID from a kept one")
+
+	// `.notdef` is not asked for and is kept all the same.
+	want := []int{3, 17, 18, 60, 61, 62, 150, 202}
+	kept := append([]int{0}, want...)
+	keep := port.NewCells()
+	for i := 0; i < glyphs; i++ {
+		port.CellsPush(keep, 0)
+	}
+	for _, g := range want {
+		port.CellsSet(keep, int32(g), 1)
+	}
+	out := port.NewCells()
+	if st := cffsubset.CfSubset(src, keep, out); st != cffsubset.CfOk() {
+		note(fmt.Sprintf("%s: the CID-keyed CFF was refused (%d)", path, st))
+		return
+	}
+	*pass++
+	sub := bytesOf(out)
+	ok(len(sub)*3 < len(orig), fmt.Sprintf("%s: the subset is %d bytes of"+
+		" the CFF's %d", path, len(sub), len(orig)))
+
+	names, err := readIndex(sub, int(sub[2]))
+	if err != nil {
+		note(path + ": the subset's Name INDEX: " + err.Error())
+		return
+	}
+	tops, err := readIndex(sub, names.end)
+	if err != nil || tops.count != 1 {
+		note(fmt.Sprintf("%s: the subset's Top DICT INDEX: %v", path, err))
+		return
+	}
+	strs, err1 := readIndex(sub, tops.end)
+	gsubrs, err2 := readIndex(sub, strs.end)
+	if err1 != nil || err2 != nil {
+		note(fmt.Sprintf("%s: the subset's String or Global Subr INDEX: %v %v",
+			path, err1, err2))
+		return
+	}
+	*pass++
+	ok(bytes.Equal(sub[int(sub[2]):names.end], orig[int(orig[2]):oNames.end]),
+		path+": the Name INDEX changed")
+	ok(bytes.Equal(sub[tops.end:strs.end], orig[oTops.end:oStrs.end]),
+		path+": the String INDEX changed")
+	ok(gsubrs.count == oGsubrs.count, fmt.Sprintf("%s: %d global subrs of"+
+		" %d -- a count that moves moves every call's bias", path,
+		gsubrs.count, oGsubrs.count))
+	top, err := readDict(sub, tops.at[0], tops.at[1])
+	if err != nil {
+		note(path + ": the subset's Top DICT: " + err.Error())
+		return
+	}
+	lost := 0
+	for op, v := range oTop {
+		if op == 15 || op == 17 || op == 1236 || op == 1237 {
+			continue
+		}
+		if got, there := top[op]; !there || fmt.Sprint(got) != fmt.Sprint(v) {
+			lost++
+		}
+	}
+	ok(lost == 0, fmt.Sprintf("%s: %d Top DICT entries lost or changed",
+		path, lost))
+	_, ros := top[1230]
+	ok(ros, path+": the subset is not CID-keyed")
+	for _, op := range []int{15, 17, 1236, 1237} {
+		if v, there := top[op]; !there || len(v) != 1 || v[0] <= 0 ||
+			v[0] >= len(sub) {
+			note(fmt.Sprintf("%s: Top DICT operator %d is %v", path, op, v))
+			return
+		}
+	}
+	*pass++
+
+	cs, err := readIndex(sub, top[17][0])
+	if err != nil || cs.count != len(kept) {
+		note(fmt.Sprintf("%s: the subset's CharStrings: %v, %d of %d", path,
+			err, cs.count, len(kept)))
+		return
+	}
+	*pass++
+	cids, err := cidsOf(sub, top[15][0], cs.count)
+	if err != nil {
+		note(path + ": the subset's charset: " + err.Error())
+		return
+	}
+	fds, err := fdsOf(sub, top[1237][0], cs.count)
+	if err != nil {
+		note(path + ": the subset's FDSelect: " + err.Error())
+		return
+	}
+	fda, err := readIndex(sub, top[1236][0])
+	if err != nil {
+		note(path + ": the subset's FDArray: " + err.Error())
+		return
+	}
+	*pass++
+	used := map[int]bool{}
+	for _, g := range kept {
+		used[oFds[g]] = true
+	}
+	ok(fda.count == len(used), fmt.Sprintf("%s: %d Font DICTs for the %d the"+
+		" kept glyphs use", path, fda.count, len(used)))
+	ok(fda.count < oFda.count, fmt.Sprintf("%s: every one of %d Font DICTs"+
+		" is used, so dropping one is not tried", path, oFda.count))
+
+	// EVERY KEPT GLYPH: its CID is its original glyph id, which is the code
+	// the PDF writes; its charstring is the bytes it had; its Font DICT's
+	// Private DICT is the one it had; and it FLATTENS to the same program,
+	// which is the claim about the subroutines.
+	wrongCid, wrongBytes, wrongPrivate, differ, unread := 0, 0, 0, 0, 0
+	for i, g := range kept {
+		if i > 0 && cids[i] != g {
+			wrongCid++
+		}
+		if !bytes.Equal(sub[cs.at[i]:cs.at[i+1]], orig[oCs.at[g]:oCs.at[g+1]]) {
+			wrongBytes++
+		}
+		op, ol, e1 := privateOf(orig, oFda, oFds[g])
+		np, nl, e2 := privateOf(sub, fda, fds[i])
+		if e1 != nil || e2 != nil {
+			unread++
+			continue
+		}
+		if !bytes.Equal(op, np) {
+			wrongPrivate++
+		}
+		a, e3 := flatten(orig, oCs.at[g], oCs.at[g+1], oGsubrs, ol)
+		b, e4 := flatten(sub, cs.at[i], cs.at[i+1], gsubrs, nl)
+		if e3 != nil || e4 != nil {
+			note(fmt.Sprintf("%s: glyph %d does not run: %v %v", path, g, e3, e4))
+			continue
+		}
+		if fmt.Sprint(a) != fmt.Sprint(b) {
+			differ++
+		}
+	}
+	ok(wrongCid == 0, fmt.Sprintf("%s: %d kept glyphs' CIDs are not their"+
+		" original glyph ids", path, wrongCid))
+	ok(wrongBytes == 0, fmt.Sprintf("%s: %d kept charstrings changed", path,
+		wrongBytes))
+	ok(unread == 0, fmt.Sprintf("%s: %d kept glyphs' Private DICTs could not"+
+		" be read", path, unread))
+	ok(wrongPrivate == 0, fmt.Sprintf("%s: %d kept glyphs' Private DICTs"+
+		" changed", path, wrongPrivate))
+	ok(differ == 0, fmt.Sprintf("%s: %d kept glyphs run differently out of"+
+		" the subset", path, differ))
+
+	// AND THE SUBROUTINES NO KEPT GLYPH REACHES WERE EMPTIED, which is what
+	// the subset weighs: one `return` each.
+	emptied := 0
+	for i := 0; i < gsubrs.count; i++ {
+		if gsubrs.at[i+1]-gsubrs.at[i] == 1 && sub[gsubrs.at[i]] == 11 {
+			emptied++
+		}
+	}
+	ok(emptied > 0 && emptied < gsubrs.count, fmt.Sprintf("%s: %d of %d"+
+		" global subrs emptied", path, emptied, gsubrs.count))
+
+	// And PDF reads it: nome's own reader opens the wrapped subset.
+	ost := port.NewCells()
+	ok(cff.CzOpen(wrap(sub), ost) == cff.CzOk() &&
+		cff.CzGlyphs(ost) == int32(len(kept)),
+		path+": nome.cff does not open the subset")
 }

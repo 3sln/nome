@@ -61,7 +61,7 @@
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
                               nk-element nf-start nf-span nf-tag]]
             [nome.tags :refer [unusual-of un-none tag-button]]
-            [nome.usedtext :refer [ut-at ut-from ut-to us-font-family us-font-weight
+            [nome.usedtext :refer [ut-at ut-from ut-to ut-cjk-region us-font-family us-font-weight
                                    us-font-style us-font-stretch
                                    us-font-variation-settings us-font-optical-sizing
                                    us-font-synthesis-weight us-font-synthesis-style
@@ -69,7 +69,7 @@
             [nome.usedlen :refer [ul-font-size ul-used-line-height ul-align
                                   ul-align-shift]]
             [nome.csstokens :refer [css-tokenize-range ct-semicolon ct-comma ct-whitespace ct-comment ct-ident]]
-            [nome.fontpick :refer [fp-describe fp-range-of fp-choose fp-bundled-family
+            [nome.fontpick :refer [fp-cjk-script fp-describe fp-range-of fp-choose fp-bundled-family
                                    fp-choose-drawing fp-computed-weight]]
             [nome.fontmatch :refer [fm-one fm-covers cv-add fm-style fm-stretch fc-stride
                                     fc-stretch-lo fc-stretch-hi fc-style fc-angle-lo
@@ -721,7 +721,7 @@
     (return h)))
 
 (defn ^I32 tf-drawing-base [^Blob t ^Cells rows ^Cells nodes
-                            ^Blobs faces ^Cells ff ^Cells fnm
+                            ^Cells attrs ^Cells text ^Blobs faces ^Cells ff ^Cells fnm
                             ^Cells ftx ^Cells cover ^Cells ranges
                             ^:mut ^Cells memo ^I32 el ^I32 cp]
   (comment "The face that draws `cp` for `el` before any derived face")
@@ -744,9 +744,14 @@
     (let [^Cells toks (new-cells)
           ^I32 up (node-at nodes el (nf-parent))
           ^I32 inherited (tf-weight-of t rows nodes memo up)
-          ^:mut ^I32 f -1]
+          ^:mut ^I32 f -1
+          ^:mut ^I32 region -1]
+      (comment "D1360: the content language picks among the CJK packs, so")
+      (comment "it is read only for a character one of them is for.")
+      (if (== (fp-cjk-script cp) 1)
+        (set region (ut-cjk-region nodes attrs text el)))
       (tf-font-tokens t rows el toks)
-      (set f (fp-choose-drawing t toks ff fnm ftx has cp inherited
+      (set f (fp-choose-drawing t toks ff fnm ftx has cp region inherited
                                 (new-cells) (new-cells) (new-cells)
                                 (new-cells) (new-cells) (new-cells)
                                 (new-cells)))
@@ -757,7 +762,7 @@
       (return f))))
 
 (defn ^:pub ^I32 tf-face-drawing [^Blob t ^Cells rows ^Cells nodes
-                                  ^Blobs faces ^Cells ff ^Cells fnm
+                                  ^Cells attrs ^Cells text ^Blobs faces ^Cells ff ^Cells fnm
                                   ^Cells ftx ^Cells cover ^Cells ranges
                                   ^:mut ^Cells memo ^I32 el ^I32 cp]
   (comment "The face that draws `cp` for `el` when its own face cannot")
@@ -777,7 +782,7 @@
                   (set h (rem (+ h 1) (tf-hash-rows)))
                   (if (== h start)
                     (set probing 0)))))))
-    (let [^:mut ^I32 f (tf-drawing-base t rows nodes faces ff fnm ftx cover ranges memo el cp)
+    (let [^:mut ^I32 f (tf-drawing-base t rows nodes attrs text faces ff fnm ftx cover ranges memo el cp)
           ^I32 held (tf-memo-held memo)]
         (if (>= f 0) (set f (tf-redirect t rows nodes ff memo el f)))
         (comment "THREE QUARTERS FULL EMPTIES IT, so a probe always ends.")
@@ -911,7 +916,7 @@
     (while (< k (cells-len key)) (do (cells-push wants (cells-at key k)) (set k (+ k 1)))))
   (return 1))
 
-(defn ^:pub ^I32 tf-derive-plan [^Cells nodes ^Cells text ^Blob t ^Cells rows
+(defn ^:pub ^I32 tf-derive-plan [^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
                                  ^Cells sizes ^I32 root ^Blobs faces ^Blob fdesc
                                  ^Cells fspan ^:mut ^Cells wants]
   (comment "D1299: the derived faces the document's text needs and the face")
@@ -973,7 +978,7 @@
                           (let [^I32 cp (cells-at text (+ start i))]
                             (if (> cp 32)
                               (if (== (tf-covers-memo faces cover ranges memo f cp) 0)
-                                (let [^I32 g (tf-drawing-base t rows nodes faces ff fnm ftx cover ranges memo el cp)]
+                                (let [^I32 g (tf-drawing-base t rows nodes attrs text faces ff fnm ftx cover ranges memo el cp)]
                                   (if (>= g 0)
                                     (if (== (tf-derive-key t rows nodes ff memo el g key) 1)
                                       (do (if (== (tf-upem memo g) -1) (set pending 1))

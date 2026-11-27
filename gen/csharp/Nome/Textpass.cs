@@ -970,7 +970,7 @@ public static class Textpass {
         }
         return nome.Port.CellsLen(levels);
     }
-    public static int TpParaFaces(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, int el, int pface, int root, nome.Port.Cells bface, nome.Port.Cells chface, nome.Port.Cells csizes) {
+    public static int TpParaFaces(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, int el, int pface, int root, nome.Port.Cells bface, nome.Port.Cells chface, nome.Port.Cells csizes) {
         // Each character's face and size. ITS OWN INLINE'S FACE (D898),
         // an anonymous box's characters taking the paragraph's, `bface`
         // the same answer by box; a character its face cannot draw FALLS
@@ -1007,7 +1007,7 @@ public static class Textpass {
             int cf = f;
             if (cp > 32) {
                 if (Textfaces.TfCoversMemo(faces, cover, ranges, memo, f, cp) == 0) {
-                    int g = Textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp);
+                    int g = Textfaces.TfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp);
                     if (g >= 0) {
                         cf = g;
                     } else if (Textfaces.TfIgnorable(cp) == 0) {
@@ -1367,7 +1367,7 @@ public static class Textpass {
                 i += 1;
             }
             if (nome.Port.CellsLen(lcps) > 0) {
-                int lsize = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, lcps, lowner, el, pface, root, bface, lface, lsizes);
+                int lsize = TpParaFaces(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, lcps, lowner, el, pface, root, bface, lface, lsizes);
                 TpScriptRuns(lcps, lscripts);
                 TpParaShape(faces, memo, lcps, nome.Port.NewCells(), lscripts, lface, lsizes, lsize, lbuf);
                 i = 0;
@@ -2247,7 +2247,7 @@ public static class Textpass {
         }
         // EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
         TpScriptRuns(cps, scripts);
-        int psize = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes);
+        int psize = TpParaFaces(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes);
         int upem = Textfaces.TfUpem(memo, pface);
         int nboxes = nome.Port.CellsLen(owidths);
         nome.Port.Cells letters = nome.Port.NewCells();

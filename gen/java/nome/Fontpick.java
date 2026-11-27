@@ -590,7 +590,44 @@ public final class Fontpick {
         }
         return 0;
     }
-    public static int fpChooseDrawing(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells has, int cp, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch, nome.Port.Cells cover, nome.Port.Cells ranges) {
+    public static int fpCjkScript(int cp) {
+        // D1360: whether `cp` is one the CJK packs share, whose pack the
+        // content language chooses.
+        if (Bundledfonts.bfPackScript(cp) >= Bundledfonts.bsHan()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int fpScriptPack(nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells has, int cp, int region) {
+        // D1360: the face of the registered pack best suited to `cp`'s
+        // script (`bf-pack-script`, `bf-pack-rank` over `region`, the
+        // content language's CJK region or -1) among the faces `has`
+        // marks, or -1 -- always -1 where no pack is registered, so a
+        // configuration without packs falls back as it always did. The
+        // first face of the best rank wins.
+        int script = Bundledfonts.bfPackScript(cp);
+        int best = -1;
+        int rank = 0;
+        int k = 0;
+        if (script == 0) {
+            return -1;
+        }
+        while (k < fnCount(names)) {
+            if ((k < nome.Port.cellsLen(has)) && (nome.Port.cellsAt(has, k) == 1)) {
+                int family = Bundledfonts.bfFamily(text, fnAt(names, k, nfAt()), fnAt(names, k, nfN()), 3);
+                if (family >= Bundledfonts.bfPackFamilies()) {
+                    int r = Bundledfonts.bfPackRank(family, script, region);
+                    if ((r >= 0) && ((best < 0) || (r < rank))) {
+                        best = k;
+                        rank = r;
+                    }
+                }
+            }
+            k += 1;
+        }
+        return best;
+    }
+    public static int fpChooseDrawing(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells has, int cp, int region, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch, nome.Port.Cells cover, nome.Port.Cells ranges) {
         // The face that DRAWS `cp` for an element (D915): `fp-choose` with
         // each face covering `cp` exactly where its character map has it --
         // `has`, one cell a face, which the host reads from each `cmap`. So
@@ -626,6 +663,21 @@ public final class Fontpick {
                     return f;
                 }
             }
+        }
+        // D1360: a registered pack made for the character's script,
+        // after the document's own faces and before the bundled ones.
+        int pack = fpScriptPack(names, text, has, cp, region);
+        if (pack >= 0) {
+            int own = 0;
+            while (own < n) {
+                if ((own < nome.Port.cellsLen(has)) && (nome.Port.cellsAt(has, own) == 1)) {
+                    if (Bundledfonts.bfFamily(text, fnAt(names, own, nfAt()), fnAt(names, own, nfN()), 3) < 0) {
+                        return own;
+                    }
+                }
+                own += 1;
+            }
+            return pack;
         }
         int k = 0;
         int symbols = -1;

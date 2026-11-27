@@ -1079,7 +1079,7 @@ func TpParaLevels(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cel
 	return port.CellsLen(levels)
 }
 
-func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, cps *port.Cells, owner *port.Cells, el int32, pface int32, root int32, bface *port.Cells, chface *port.Cells, csizes *port.Cells) int32 {
+func TpParaFaces(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, cps *port.Cells, owner *port.Cells, el int32, pface int32, root int32, bface *port.Cells, chface *port.Cells, csizes *port.Cells) int32 {
 	cpsV := cps.V
 	ownerV := owner.V
 	bfaceV := bface.V
@@ -1119,7 +1119,7 @@ func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 		var cf int32 = f
 		if cp > 32 {
 			if textfaces.TfCoversMemo(faces, cover, ranges, memo, f, cp) == 0 {
-				var g int32 = textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp)
+				var g int32 = textfaces.TfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp)
 				if g >= 0 {
 					cf = g
 				} else if textfaces.TfIgnorable(cp) == 0 {
@@ -1514,7 +1514,7 @@ func tpSelectIntrinsic(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, 
 			i += 1
 		}
 		if port.CellsLen(lcps) > 0 {
-			var lsize int32 = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, lcps, lowner, el, pface, root, bface, lface, lsizes)
+			var lsize int32 = TpParaFaces(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, lcps, lowner, el, pface, root, bface, lface, lsizes)
 			TpScriptRuns(lcps, lscripts)
 			TpParaShape(faces, memo, lcps, port.NewCells(), lscripts, lface, lsizes, lsize, lbuf)
 			i = 0
@@ -2460,7 +2460,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	TpScriptRuns(cps, scripts)
 	__scratchParagraphSpacing := port.BorrowScratch("nome.textpass/paragraph-spacing", 2)
 	defer __scratchParagraphSpacing.Release()
-	var psize int32 = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes)
+	var psize int32 = TpParaFaces(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes)
 	var upem int32 = textfaces.TfUpem(memo, pface)
 	var nboxes int32 = port.CellsLen(owidths)
 	var letters *port.Cells = &__scratchParagraphSpacing.Cells[0]

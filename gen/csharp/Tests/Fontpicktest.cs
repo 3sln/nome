@@ -91,7 +91,7 @@ public static class Fontpicktest {
     internal static int Drawing(byte[] b, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells has) {
         nome.Port.Cells t = nome.Port.NewCells();
         Csstokens.CssTokenize(t, b);
-        return Fontpick.FpChooseDrawing(b, t, faces, names, text, has, 1576, 400000000, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        return Fontpick.FpChooseDrawing(b, t, faces, names, text, has, 1576, -1, 400000000, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
     }
     [Xunit.Fact]
     public static void TestSymbolsAreTheLastCharacterFallback() {
@@ -158,5 +158,47 @@ public static class Fontpicktest {
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 1024, "the second from 400");
         nome.Port.AssertEq(Ranges(nome.Port.TextBlob("A;700"), @out), 0, "none written");
         nome.Port.AssertEq(Ranges(nome.Port.TextBlob("A;;;;U+ZZ"), @out), 0, "and a bad one dropped");
+    }
+    internal static int DrawingAt(byte[] b, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells has, int cp, int region) {
+        nome.Port.Cells t = nome.Port.NewCells();
+        Csstokens.CssTokenize(t, b);
+        return Fontpick.FpChooseDrawing(b, t, faces, names, text, has, cp, region, 400000000, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+    }
+    [Xunit.Fact]
+    public static void TestAPackDrawsItsScriptBeforeTheBundledFaces() {
+        nome.Port.Cells faces = nome.Port.NewCells();
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells packs = nome.Port.NewCells();
+        nome.Port.Cells own = nome.Port.NewCells();
+        nome.Port.Cells nopack = nome.Port.NewCells();
+        Describe(nome.Port.TextBlob("Author"), faces, names, text);
+        Describe(nome.Port.TextBlob("\"nome-bundled Arimo\""), faces, names, text);
+        Describe(nome.Port.TextBlob("\"nome-bundled Noto Sans CJK SC\""), faces, names, text);
+        Describe(nome.Port.TextBlob("\"nome-bundled Noto Sans CJK JP\""), faces, names, text);
+        Describe(nome.Port.TextBlob("\"nome-bundled Noto Sans Hebrew\""), faces, names, text);
+        nome.Port.CellsPush(packs, 0);
+        nome.Port.CellsPush(packs, 1);
+        nome.Port.CellsPush(packs, 1);
+        nome.Port.CellsPush(packs, 1);
+        nome.Port.CellsPush(packs, 1);
+        nome.Port.CellsPush(own, 1);
+        nome.Port.CellsPush(own, 1);
+        nome.Port.CellsPush(own, 1);
+        nome.Port.CellsPush(own, 1);
+        nome.Port.CellsPush(own, 1);
+        nome.Port.CellsPush(nopack, 0);
+        nome.Port.CellsPush(nopack, 1);
+        nome.Port.CellsPush(nopack, 0);
+        nome.Port.CellsPush(nopack, 0);
+        nome.Port.CellsPush(nopack, 0);
+        nome.Port.AssertEq(DrawingAt(nome.Port.TextBlob("Unknown"), faces, names, text, packs, 30452, -1), 3, "Han with no language: the JP pack, declared after SC");
+        nome.Port.AssertEq(DrawingAt(nome.Port.TextBlob("Unknown"), faces, names, text, packs, 30452, 2), 2, "Han in simplified Chinese: the SC pack");
+        nome.Port.AssertEq(DrawingAt(nome.Port.TextBlob("Unknown"), faces, names, text, packs, 12354, 2), 3, "kana in simplified Chinese: still the JP pack");
+        nome.Port.AssertEq(DrawingAt(nome.Port.TextBlob("Unknown"), faces, names, text, packs, 1488, -1), 4, "Hebrew: its pack, before Arimo, which has it too");
+        nome.Port.AssertEq(DrawingAt(nome.Port.TextBlob("Unknown"), faces, names, text, own, 1488, -1), 0, "the document's own face first");
+        nome.Port.AssertEq(DrawingAt(nome.Port.TextBlob("Unknown"), faces, names, text, packs, 65, -1), 1, "a character no pack is for falls back as before");
+        nome.Port.AssertEq(DrawingAt(nome.Port.TextBlob("Unknown"), faces, names, text, nopack, 1488, -1), 1, "a pack that cannot draw it is passed over");
+        nome.Port.AssertEq(DrawingAt(nome.Port.TextBlob("Arimo, Unknown"), faces, names, text, packs, 1488, -1), 1, "a listed family that can comes before any pack");
     }
 }

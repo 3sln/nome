@@ -434,4 +434,56 @@ public static class Usedtexttest {
         Pad(rows, Usedtext.UtSlotCount() - (Usedtext.UsBackgroundClip() + 1));
         nome.Port.AssertEq(Usedtext.UtBoxCodeLast(text, rows, item, 0, Usedtext.UsBackgroundClip(), Clip.CpBorder()), Clip.CpPadding(), "the LAST item, not the first");
     }
+    internal static int RegionOf(byte[] v) {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells attrs = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        int n = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int i = 0;
+        Push4(text, 108, 97, 110, 103);
+        while (i < nome.Port.BlobLen(v)) {
+            nome.Port.CellsPush(text, nome.Port.BlobU8(v, i));
+            i += 1;
+        }
+        Dom.AddAttr(nodes, attrs, n, 0, 4, 4, nome.Port.BlobLen(v));
+        return Usedtext.UtCjkRegion(nodes, attrs, text, n);
+    }
+    [Xunit.Fact]
+    public static void TestALanguageNamesACjkRegion() {
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("ja")), 0, "Japanese");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob(" JA-jp ")), 0, "trimmed, folded, a region after it");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("ko-KR")), 1, "Korean");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh")), 2, "Chinese alone is simplified");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh-CN")), 2, "mainland");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh-SG")), 2, "Singapore");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh-MY")), 2, "Malaysia");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh-TW")), 3, "Taiwan");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh-hk")), 3, "Hong Kong, lower case");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh-MO")), 3, "Macao");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh-Hant")), 3, "the traditional script");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh-HANS")), 2, "the simplified script, upper case");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh-Hans-TW")), 2, "the script before the region");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh-Hant-CN")), 3, "either way round");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("zh-yue")), 3, "Cantonese as an extended language");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("yue")), 3, "and as a language");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("cmn-TW")), 3, "Mandarin in Taiwan");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("cmn")), 2, "Mandarin");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("en")), -1, "not a CJK language");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("jav")), -1, "a prefix is not a match");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("en-TW")), -1, "a region alone names nothing");
+        nome.Port.AssertEq(RegionOf(nome.Port.TextBlob("")), -1, "an empty value");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells attrs = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        int p = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int c = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int lone = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Push4(text, 108, 97, 110, 103);
+        nome.Port.CellsPush(text, 107);
+        nome.Port.CellsPush(text, 111);
+        Dom.AppendChild(nodes, p, c);
+        Dom.AddAttr(nodes, attrs, p, 0, 4, 4, 2);
+        nome.Port.AssertEq(Usedtext.UtCjkRegion(nodes, attrs, text, c), 1, "inherited from the parent");
+        nome.Port.AssertEq(Usedtext.UtCjkRegion(nodes, attrs, text, lone), -1, "no lang anywhere");
+    }
 }

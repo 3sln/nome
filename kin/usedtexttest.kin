@@ -8,10 +8,10 @@
 (ns nome.usedtexttest
   (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-push cells-at]]
+            [nome.port :refer [cells-push cells-at blob-len blob-u8]]
             [nome.usedtext :refer [ut-white-space ut-text-align ut-rtl
                                    ut-hyphens ut-unicode-bidi
-                                   ut-text-transform ut-hyphen-language ut-slot-count
+                                   ut-text-transform ut-hyphen-language ut-cjk-region ut-slot-count
                                    ut-floats ut-out-of-flow
                                    ut-border-style ut-flex-align
                                    ut-writing-mode ut-writing-mode-of
@@ -606,3 +606,57 @@
     (assert-eq (ut-box-code-last text rows item 0 (us-background-clip)
                                  (cp-border))
                (cp-padding) "the LAST item, not the first")))
+
+;; D1360: WHICH CJK PACK A HAN CHARACTER'S LANGUAGE NAMES -- 0 JP, 1 KR, 2 SC,
+;; 3 TC, -1 none. A Chinese script subtag decides first, then a region, then
+;; an extended language; the subtags are case-insensitive and the value is
+;; trimmed, as every `lang` reading here is. A child with no `lang` of its own
+;; takes its parent's.
+(defn ^I32 region-of [^Blob v]
+  (let [^Cells nodes (new-cells)
+        ^Cells attrs (new-cells)
+        ^Cells text (new-cells)
+        ^I32 n (new-node nodes (nk-element) 0 0)
+        ^:mut ^I32 i 0]
+    (push4 text 108 97 110 103)
+    (while (< i (blob-len v))
+      (do (cells-push text (blob-u8 v i))
+          (set i (+ i 1))))
+    (add-attr nodes attrs n 0 4 4 (blob-len v))
+    (return (ut-cjk-region nodes attrs text n))))
+
+(deftest test-a-language-names-a-cjk-region
+  (assert-eq (region-of (text-blob "ja")) 0 "Japanese")
+  (assert-eq (region-of (text-blob " JA-jp ")) 0 "trimmed, folded, a region after it")
+  (assert-eq (region-of (text-blob "ko-KR")) 1 "Korean")
+  (assert-eq (region-of (text-blob "zh")) 2 "Chinese alone is simplified")
+  (assert-eq (region-of (text-blob "zh-CN")) 2 "mainland")
+  (assert-eq (region-of (text-blob "zh-SG")) 2 "Singapore")
+  (assert-eq (region-of (text-blob "zh-MY")) 2 "Malaysia")
+  (assert-eq (region-of (text-blob "zh-TW")) 3 "Taiwan")
+  (assert-eq (region-of (text-blob "zh-hk")) 3 "Hong Kong, lower case")
+  (assert-eq (region-of (text-blob "zh-MO")) 3 "Macao")
+  (assert-eq (region-of (text-blob "zh-Hant")) 3 "the traditional script")
+  (assert-eq (region-of (text-blob "zh-HANS")) 2 "the simplified script, upper case")
+  (assert-eq (region-of (text-blob "zh-Hans-TW")) 2 "the script before the region")
+  (assert-eq (region-of (text-blob "zh-Hant-CN")) 3 "either way round")
+  (assert-eq (region-of (text-blob "zh-yue")) 3 "Cantonese as an extended language")
+  (assert-eq (region-of (text-blob "yue")) 3 "and as a language")
+  (assert-eq (region-of (text-blob "cmn-TW")) 3 "Mandarin in Taiwan")
+  (assert-eq (region-of (text-blob "cmn")) 2 "Mandarin")
+  (assert-eq (region-of (text-blob "en")) -1 "not a CJK language")
+  (assert-eq (region-of (text-blob "jav")) -1 "a prefix is not a match")
+  (assert-eq (region-of (text-blob "en-TW")) -1 "a region alone names nothing")
+  (assert-eq (region-of (text-blob "")) -1 "an empty value")
+  (let [^Cells nodes (new-cells)
+        ^Cells attrs (new-cells)
+        ^Cells text (new-cells)
+        ^I32 p (new-node nodes (nk-element) 0 0)
+        ^I32 c (new-node nodes (nk-element) 0 0)
+        ^I32 lone (new-node nodes (nk-element) 0 0)]
+    (push4 text 108 97 110 103)
+    (cells-push text 107) (cells-push text 111)
+    (append-child nodes p c)
+    (add-attr nodes attrs p 0 4 4 2)
+    (assert-eq (ut-cjk-region nodes attrs text c) 1 "inherited from the parent")
+    (assert-eq (ut-cjk-region nodes attrs text lone) -1 "no lang anywhere")))

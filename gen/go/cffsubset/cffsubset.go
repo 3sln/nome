@@ -201,6 +201,14 @@ func cfOpMoves(op int32) int32 {
 	if op == CfOpPrivate() {
 		return 1
 	}
+	// A CID-keyed font's FDArray and FDSelect (D1360); a name-keyed
+	// one has neither.
+	if op == 1236 {
+		return 1
+	}
+	if op == 1237 {
+		return 1
+	}
 	return 0
 }
 
@@ -353,6 +361,715 @@ func cfEntrySize(present int32, size int32) int32 {
 	return 0
 }
 
+func CfOpFdarray() int32 {
+	return 1236
+}
+
+func CfOpFdselect() int32 {
+	return 1237
+}
+
+func CfScanBudget() int32 {
+	return 16777216
+}
+
+func CfOffSize(last int32) int32 {
+	// The fewest bytes an INDEX offset as large as `last` fits in.
+	if last < 256 {
+		return 1
+	}
+	if last < 65536 {
+		return 2
+	}
+	if last < 16777216 {
+		return 3
+	}
+	return 4
+}
+
+func cfPut(out *port.Cells, v int32, size int32) int32 {
+	// `v` big-endian in `size` bytes.
+	if size >= 4 {
+		port.CellsPush(out, (v/16777216)%256)
+	}
+	if size >= 3 {
+		port.CellsPush(out, (v/65536)%256)
+	}
+	if size >= 2 {
+		port.CellsPush(out, (v/256)%256)
+	}
+	port.CellsPush(out, v%256)
+	return 0
+}
+
+func CfIndexBytes(count int32, data int32) int32 {
+	// How long an INDEX of `count` elements and `data` bytes is,
+	// with the offset size `cf-off-size` picks for it.
+	if count == 0 {
+		return 2
+	}
+	return (3 + ((count + 1) * CfOffSize(data+1))) + data
+}
+
+func cfU16(b []byte, at int32) int32 {
+	return (fontbytes.FbU8(b, at) * 256) + fontbytes.FbU8(b, at+1)
+}
+
+func CfFdselectSize(b []byte, at int32, glyphs int32, fds int32) int32 {
+	// The FDSelect at `at`, measured and checked: format 0 is one FD
+	// a glyph; format 3 is ranges of a first glyph and an FD, the
+	// first starting at glyph 0, each after the one before, closed by
+	// a sentinel equal to the glyph count. Every FD must name a Font
+	// DICT the FDArray has. -1 for anything else.
+	if (at < 0) || (at >= port.BlobLen(b)) {
+		return -1
+	}
+	var fmt int32 = fontbytes.FbU8(b, at)
+	if fmt == 0 {
+		if cfSpanOk(b, at, 1+glyphs) == 0 {
+			return -1
+		}
+		var g int32 = 0
+		for g < glyphs {
+			if fontbytes.FbU8(b, (at+1)+g) >= fds {
+				return -1
+			}
+			g += 1
+		}
+		return 1 + glyphs
+	}
+	if fmt != 3 {
+		return -1
+	}
+	if cfSpanOk(b, at, 3) == 0 {
+		return -1
+	}
+	var n int32 = cfU16(b, at+1)
+	var size int32 = (3 + (n * 3)) + 2
+	if n < 1 {
+		return -1
+	}
+	if cfSpanOk(b, at, size) == 0 {
+		return -1
+	}
+	if cfU16(b, at+3) != 0 {
+		return -1
+	}
+	var r int32 = 0
+	for r < n {
+		var p int32 = (at + 3) + (r * 3)
+		if cfU16(b, p) >= cfU16(b, p+3) {
+			return -1
+		}
+		if fontbytes.FbU8(b, p+2) >= fds {
+			return -1
+		}
+		r += 1
+	}
+	if cfU16(b, (at+3)+(n*3)) != glyphs {
+		return -1
+	}
+	return size
+}
+
+func CfFdOf(b []byte, at int32, g int32) int32 {
+	// Glyph g's Font DICT, by an FDSelect `cf-fdselect-size` passed.
+	// Format 3's ranges are sorted, so they are halved rather than
+	// walked: a book's glyphs times a CJK font's thousands of ranges
+	// is otherwise the slowest thing here.
+	if fontbytes.FbU8(b, at) == 0 {
+		return fontbytes.FbU8(b, (at+1)+g)
+	}
+	var lo int32 = 0
+	var hi int32 = cfU16(b, at+1) - 1
+	for lo < hi {
+		var mid int32 = ((lo + hi) + 1) / 2
+		if cfU16(b, (at+3)+(mid*3)) <= g {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return fontbytes.FbU8(b, ((at+3)+(lo*3))+2)
+}
+
+func cfI16(b []byte, at int32) int32 {
+	var v int32 = cfU16(b, at)
+	if v >= 32768 {
+		return v - 65536
+	}
+	return v
+}
+
+func cfCall(b []byte, subrs int32, stack *port.Cells, used *port.Cells, base int32) int32 {
+	stackV := stack.V
+	usedV := used.V
+	// The subroutine a `callsubr` or `callgsubr` names -- the top of
+	// the stack plus the INDEX's bias -- marked used, or -1.
+	if subrs < 0 {
+		return -1
+	}
+	if int32(len(stackV)) < 1 {
+		return -1
+	}
+	var want int32 = stackV[int32(len(stackV))-1] + cff.CzBias(cff.CzIndexCount(b, subrs))
+	if cff.CzIndexAt(b, subrs, want) < 0 {
+		return -1
+	}
+	usedV[base+want] = 1
+	return want
+}
+
+func CfScan(b []byte, cs int32, g int32, gsubrs int32, lsubrs int32, gused *port.Cells, lused *port.Cells, lbase int32, stack *port.Cells, calls *port.Cells, budget *port.Cells) int32 {
+	budgetV := budget.V
+	// Glyph g's charstring run for the subroutines it reaches, which
+	// are marked in `gused` (global) and `lused` from `lbase` (its Font
+	// DICT's local ones). The operators are `nome.cff`'s `cz-glyph`'s,
+	// with nothing drawn: the stack is kept because a call's number is
+	// on it and the stems are counted because a `hintmask`'s bytes are
+	// as many as the stems need. `budget`'s one cell is how many more
+	// operators may run before the font is refused.
+	port.CellsDrop(stack, 0)
+	port.CellsDrop(calls, 0)
+	var p int32 = cff.CzIndexAt(b, cs, g)
+	var end int32 = 0
+	var nstems int32 = 0
+	if p < 0 {
+		return CfTruncated()
+	}
+	end = p + cff.CzIndexSize(b, cs, g)
+	for p >= 0 {
+		if p >= end {
+			// Off the end of a subroutine is its `return`; off
+			// the end of the charstring is a glyph with no
+			// `endchar`, which nothing can draw.
+			if port.CellsLen(calls) == 0 {
+				return CfUnsupported()
+			}
+			p = port.CellsAt(calls, port.CellsLen(calls)-2)
+			end = port.CellsAt(calls, port.CellsLen(calls)-1)
+			port.CellsDrop(calls, port.CellsLen(calls)-2)
+		} else {
+			var v int32 = fontbytes.FbU8(b, p)
+			var n int32 = port.CellsLen(stack)
+			budgetV[0] = (budgetV[0] - 1)
+			if budgetV[0] < 0 {
+				return CfUnsupported()
+			}
+			if (v >= 32) || (v == 28) {
+				if n >= cff.CzMaxStack() {
+					return CfUnsupported()
+				}
+				if v == 28 {
+					port.CellsPush(stack, cfI16(b, p+1))
+					p += 3
+				} else if v < 247 {
+					port.CellsPush(stack, v-139)
+					p += 1
+				} else if v < 251 {
+					port.CellsPush(stack, ((v-247)*256)+(fontbytes.FbU8(b, p+1)+108))
+					p += 2
+				} else if v < 255 {
+					port.CellsPush(stack, (0-((v-251)*256))-(fontbytes.FbU8(b, p+1)+108))
+					p += 2
+				} else {
+					port.CellsPush(stack, cfI16(b, p+1))
+					p += 5
+				}
+			} else {
+				p += 1
+				if (v == 1) || ((v == 3) || ((v == 18) || (v == 23))) {
+					nstems += n / 2
+					port.CellsDrop(stack, 0)
+				} else if (v == 19) || (v == 20) {
+					nstems += n / 2
+					port.CellsDrop(stack, 0)
+					p += (nstems + 7) / 8
+				} else if (v == 10) || (v == 29) {
+					if port.CellsLen(calls) >= (cff.CzMaxDepth() * 2) {
+						return CfUnsupported()
+					}
+					var subrs int32 = gsubrs
+					var want int32 = -1
+					if v == 10 {
+						subrs = lsubrs
+						want = cfCall(b, lsubrs, stack, lused, lbase)
+					} else {
+						want = cfCall(b, gsubrs, stack, gused, 0)
+					}
+					if want < 0 {
+						return CfUnsupported()
+					}
+					port.CellsDrop(stack, n-1)
+					port.CellsPush(calls, p)
+					port.CellsPush(calls, end)
+					p = cff.CzIndexAt(b, subrs, want)
+					end = p + cff.CzIndexSize(b, subrs, want)
+				} else if v == 11 {
+					if port.CellsLen(calls) == 0 {
+						return CfUnsupported()
+					}
+					p = port.CellsAt(calls, port.CellsLen(calls)-2)
+					end = port.CellsAt(calls, port.CellsLen(calls)-1)
+					port.CellsDrop(calls, port.CellsLen(calls)-2)
+				} else if v == 14 {
+					if n >= 4 {
+						return CfUnsupported()
+					}
+					return CfOk()
+				} else if v == 12 {
+					var which int32 = fontbytes.FbU8(b, p)
+					p += 1
+					if (which < 34) || (which > 37) {
+						return CfUnsupported()
+					}
+					port.CellsDrop(stack, 0)
+				} else if (v == 0) || ((v == 2) || ((v == 9) || (v == 13))) {
+					return CfUnsupported()
+				} else if (v == 15) || ((v == 16) || (v == 17)) {
+					return CfUnsupported()
+				} else {
+					port.CellsDrop(stack, 0)
+				}
+			}
+		}
+	}
+	return CfUnsupported()
+}
+
+func CfPrunedSize(b []byte, at int32, used *port.Cells, base int32) int32 {
+	usedV := used.V
+	// The Subrs INDEX at `at` with every subroutine `used` does not
+	// mark emptied to one byte. Nothing when there is none.
+	if at < 0 {
+		return 0
+	}
+	var n int32 = cff.CzIndexCount(b, at)
+	var data int32 = 0
+	var i int32 = 0
+	for i < n {
+		if usedV[base+i] == 1 {
+			data += cff.CzIndexSize(b, at, i)
+		} else {
+			data += 1
+		}
+		i += 1
+	}
+	return CfIndexBytes(n, data)
+}
+
+func cfPruned(b []byte, at int32, used *port.Cells, base int32, out *port.Cells) int32 {
+	usedV := used.V
+	if at < 0 {
+		return 0
+	}
+	var n int32 = cff.CzIndexCount(b, at)
+	var data int32 = 0
+	var i int32 = 0
+	port.CellsPush(out, n/256)
+	port.CellsPush(out, n%256)
+	if n == 0 {
+		return 0
+	}
+	for i < n {
+		if usedV[base+i] == 1 {
+			data += cff.CzIndexSize(b, at, i)
+		} else {
+			data += 1
+		}
+		i += 1
+	}
+	var size int32 = CfOffSize(data + 1)
+	var off int32 = 1
+	var j int32 = 0
+	port.CellsPush(out, size)
+	cfPut(out, off, size)
+	for j < n {
+		if usedV[base+j] == 1 {
+			off += cff.CzIndexSize(b, at, j)
+		} else {
+			off += 1
+		}
+		cfPut(out, off, size)
+		j += 1
+	}
+	var k int32 = 0
+	for k < n {
+		if usedV[base+k] == 1 {
+			cfCopy(b, cff.CzIndexAt(b, at, k), cff.CzIndexAt(b, at, k)+cff.CzIndexSize(b, at, k), out)
+		} else {
+			port.CellsPush(out, 11)
+		}
+		k += 1
+	}
+	return 0
+}
+
+func cfCidCharset(kept *port.Cells, out *port.Cells) int32 {
+	keptV := kept.V
+	// Format 2: ranges of new glyph ids whose CIDs -- their original
+	// glyph ids -- run consecutively, as a first CID and how many
+	// follow it. `.notdef` is not in a charset.
+	port.CellsPush(out, 2)
+	var i int32 = 1
+	for i < int32(len(keptV)) {
+		var first int32 = keptV[i]
+		var j int32 = i
+		for ((j + 1) < int32(len(keptV))) && ((keptV[j+1] == (keptV[j] + 1)) && ((j - i) < 65535)) {
+			j += 1
+		}
+		cfPut(out, first, 2)
+		cfPut(out, j-i, 2)
+		i = j + 1
+	}
+	return port.CellsLen(out)
+}
+
+func cfCidFdselect(kept *port.Cells, fds *port.Cells, out *port.Cells) int32 {
+	keptV := kept.V
+	fdsV := fds.V
+	// Format 3 over the new glyph ids: a range where the new Font
+	// DICT number changes, and the glyph count as the sentinel.
+	var n int32 = 0
+	var i int32 = 0
+	port.CellsPush(out, 3)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	for i < int32(len(keptV)) {
+		if (i == 0) || (fdsV[i] != fdsV[i-1]) {
+			cfPut(out, i, 2)
+			port.CellsPush(out, fdsV[i])
+			n += 1
+		}
+		i += 1
+	}
+	cfPut(out, int32(len(keptV)), 2)
+	port.CellsSet(out, 1, n/256)
+	port.CellsSet(out, 2, n%256)
+	return port.CellsLen(out)
+}
+
+func cfCidIndexHead(out *port.Cells, count int32, data int32) int32 {
+	// An INDEX's count, offset size and nothing else: the caller
+	// writes the offsets, which only it knows.
+	port.CellsPush(out, count/256)
+	port.CellsPush(out, count%256)
+	if count > 0 {
+		port.CellsPush(out, CfOffSize(data+1))
+	}
+	return CfOffSize(data + 1)
+}
+
+func cdStride() int32 {
+	return 8
+}
+
+func cdPoff() int32 {
+	return 0
+}
+
+func cdPsize() int32 {
+	return 1
+}
+
+func cdLsubrs() int32 {
+	return 2
+}
+
+func cdLrel() int32 {
+	return 3
+}
+
+func cdLbase() int32 {
+	return 4
+}
+
+func cdNew() int32 {
+	return 5
+}
+
+func cdKept() int32 {
+	return 6
+}
+
+func cdBlock() int32 {
+	return 7
+}
+
+func cdAt(t *port.Cells, fd int32, field int32) int32 {
+	tV := t.V
+	return tV[(fd*cdStride())+field]
+}
+
+func cdSet(t *port.Cells, fd int32, field int32, v int32) int32 {
+	tV := t.V
+	tV[(fd*cdStride())+field] = v
+	return v
+}
+
+func CfSubsetCid(b []byte, base int32, names int32, tops int32, strings int32, gsubrs int32, gend int32, top int32, topend int32, keep *port.Cells, out *port.Cells) int32 {
+	// The subset of a CID-keyed CFF whose header, Name, Top DICT,
+	// String and Global Subr INDEXes `cf-subset` has found and
+	// checked. Answers a status; `out` is empty for anything but
+	// `cf-ok`.
+	//
+	// THE LAYOUT: header, Name INDEX, Top DICT INDEX, String INDEX,
+	// Global Subr INDEX (§4's order), then the charset, the FDSelect,
+	// the CharStrings, the FDArray, and each kept Font DICT's Private
+	// DICT with its local Subrs after it at the distance the DICT
+	// already says. Every size is known before a byte is written.
+	var cs int32 = cff.CzDictGet(b, top, topend, CfOpCharstrings(), 0, 0)
+	var chset int32 = cff.CzDictGet(b, top, topend, CfOpCharset(), 0, 0)
+	var fda int32 = cff.CzDictGet(b, top, topend, 12, 36, 0)
+	var fsel int32 = cff.CzDictGet(b, top, topend, 12, 37, 0)
+	if (cs < 0) || ((fda < 0) || (fsel < 0)) {
+		return CfUnsupported()
+	}
+	if chset <= 2 {
+		return CfUnsupported()
+	}
+	if CfIndexOk(b, base+cs) == 0 {
+		return CfTruncated()
+	}
+	if CfIndexOk(b, base+fda) == 0 {
+		return CfTruncated()
+	}
+	var glyphs int32 = cff.CzIndexCount(b, base+cs)
+	var nfd int32 = cff.CzIndexCount(b, base+fda)
+	var fdt *port.Cells = port.NewCells()
+	var kept *port.Cells = port.NewCells()
+	var kfd *port.Cells = port.NewCells()
+	var gused *port.Cells = port.NewCells()
+	var lused *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var calls *port.Cells = port.NewCells()
+	var budget *port.Cells = port.NewCells()
+	var chs *port.Cells = port.NewCells()
+	var fss *port.Cells = port.NewCells()
+	var ltotal int32 = 0
+	if (glyphs < 1) || ((nfd < 1) || (nfd > 256)) {
+		return CfUnsupported()
+	}
+	if CfCharsetSize(b, base+chset, glyphs) < 0 {
+		return CfUnsupported()
+	}
+	if CfFdselectSize(b, base+fsel, glyphs, nfd) < 0 {
+		return CfUnsupported()
+	}
+	// Each Font DICT's Private DICT and local Subrs, found and
+	// checked as the name-keyed path checks its one.
+	var fd int32 = 0
+	for fd < nfd {
+		var faFrom int32 = cff.CzIndexAt(b, base+fda, fd)
+		var faTo int32 = faFrom + cff.CzIndexSize(b, base+fda, fd)
+		var faPsize int32 = cff.CzDictGet(b, faFrom, faTo, CfOpPrivate(), 0, 0)
+		var faPoff int32 = cff.CzDictGet(b, faFrom, faTo, CfOpPrivate(), 0, 1)
+		var faAt int32 = -1
+		var faRel int32 = 0
+		if (faPoff < 0) || (faPsize < 0) {
+			return CfUnsupported()
+		}
+		if cfSpanOk(b, base+faPoff, faPsize) == 0 {
+			return CfTruncated()
+		}
+		var faR int32 = cff.CzDictGet(b, base+faPoff, (base+faPoff)+faPsize, CfOpSubrs(), 0, 0)
+		if faR >= 0 {
+			if faR < faPsize {
+				return CfUnsupported()
+			}
+			faRel = faR
+			faAt = (base + faPoff) + faR
+			if CfIndexOk(b, faAt) == 0 {
+				return CfTruncated()
+			}
+		}
+		port.CellsPush(fdt, faPoff)
+		port.CellsPush(fdt, faPsize)
+		port.CellsPush(fdt, faAt)
+		port.CellsPush(fdt, faRel)
+		port.CellsPush(fdt, ltotal)
+		port.CellsPush(fdt, -1)
+		port.CellsPush(fdt, 0)
+		port.CellsPush(fdt, 0)
+		if faAt >= 0 {
+			ltotal += cff.CzIndexCount(b, faAt)
+		}
+		fd += 1
+	}
+	port.CellsFill(gused, cff.CzIndexCount(b, gsubrs), 0)
+	port.CellsFill(lused, ltotal, 0)
+	port.CellsPush(budget, CfScanBudget())
+	// The glyphs: `.notdef` always, then the kept ones in order.
+	var g int32 = 0
+	for g < glyphs {
+		if (g == 0) || (CfKept(keep, g) == 1) {
+			var f int32 = CfFdOf(b, base+fsel, g)
+			var st int32 = CfScan(b, base+cs, g, gsubrs, cdAt(fdt, f, cdLsubrs()), gused, lused, cdAt(fdt, f, cdLbase()), stack, calls, budget)
+			if st != CfOk() {
+				return st
+			}
+			port.CellsPush(kept, g)
+			port.CellsPush(kfd, f)
+			cdSet(fdt, f, cdNew(), 0)
+		}
+		g += 1
+	}
+	// The Font DICTs kept, numbered in their original order.
+	var fd2 int32 = 0
+	var next int32 = 0
+	for fd2 < nfd {
+		if cdAt(fdt, fd2, cdNew()) == 0 {
+			cdSet(fdt, fd2, cdNew(), next)
+			next += 1
+		}
+		fd2 += 1
+	}
+	var i int32 = 0
+	for i < port.CellsLen(kfd) {
+		port.CellsSet(kfd, i, cdAt(fdt, port.CellsAt(kfd, i), cdNew()))
+		i += 1
+	}
+	cfCidCharset(kept, chs)
+	cfCidFdselect(kept, kfd, fss)
+	// The sizes. `cf-top-kept` writes to measure, so `out` is
+	// scratch until the layout is known.
+	var csdata int32 = 0
+	var fddata int32 = 0
+	var j int32 = 0
+	for j < port.CellsLen(kept) {
+		csdata += cff.CzIndexSize(b, base+cs, port.CellsAt(kept, j))
+		j += 1
+	}
+	var fd3 int32 = 0
+	for fd3 < nfd {
+		if cdAt(fdt, fd3, cdNew()) >= 0 {
+			var d3From int32 = cff.CzIndexAt(b, base+fda, fd3)
+			var d3To int32 = d3From + cff.CzIndexSize(b, base+fda, fd3)
+			var d3Dict int32 = cfTopKept(b, d3From, d3To, out) + 11
+			var d3At int32 = cdAt(fdt, fd3, cdLsubrs())
+			var d3Block int32 = cdAt(fdt, fd3, cdPsize())
+			port.CellsDrop(out, 0)
+			if d3At >= 0 {
+				d3Block = cdAt(fdt, fd3, cdLrel()) + CfPrunedSize(b, d3At, lused, cdAt(fdt, fd3, cdLbase()))
+			}
+			cdSet(fdt, fd3, cdKept(), d3Dict)
+			cdSet(fdt, fd3, cdBlock(), d3Block)
+			fddata += d3Dict
+		}
+		fd3 += 1
+	}
+	var nl int32 = tops - names
+	var sl int32 = gsubrs - strings
+	var gl int32 = CfPrunedSize(b, gsubrs, gused, 0)
+	var kepttop int32 = cfTopKept(b, top, topend, out)
+	var tdl int32 = kepttop + 26
+	var atTops int32 = 4 + nl
+	var atStrings int32 = atTops + (11 + tdl)
+	var atGsubrs int32 = atStrings + sl
+	var atCharset int32 = atGsubrs + gl
+	var atFdselect int32 = atCharset + port.CellsLen(chs)
+	var atCs int32 = atFdselect + port.CellsLen(fss)
+	var atFdarray int32 = atCs + CfIndexBytes(port.CellsLen(kept), csdata)
+	var atPrivate int32 = atFdarray + CfIndexBytes(next, fddata)
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, fontbytes.FbU8(b, base))
+	port.CellsPush(out, fontbytes.FbU8(b, base+1))
+	port.CellsPush(out, 4)
+	port.CellsPush(out, fontbytes.FbU8(b, base+3))
+	cfCopy(b, names, tops, out)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 4)
+	cfBe32(out, 1)
+	cfBe32(out, 1+tdl)
+	cfTopKept(b, top, topend, out)
+	cfDictInt(out, atCharset)
+	port.CellsPush(out, CfOpCharset())
+	cfDictInt(out, atCs)
+	port.CellsPush(out, CfOpCharstrings())
+	cfDictInt(out, atFdarray)
+	port.CellsPush(out, 12)
+	port.CellsPush(out, 36)
+	cfDictInt(out, atFdselect)
+	port.CellsPush(out, 12)
+	port.CellsPush(out, 37)
+	cfCopy(b, strings, gsubrs, out)
+	cfPruned(b, gsubrs, gused, 0, out)
+	var c int32 = 0
+	for c < port.CellsLen(chs) {
+		port.CellsPush(out, port.CellsAt(chs, c))
+		c += 1
+	}
+	var c2 int32 = 0
+	for c2 < port.CellsLen(fss) {
+		port.CellsPush(out, port.CellsAt(fss, c2))
+		c2 += 1
+	}
+	// The CharStrings: the kept glyphs' bytes, in order.
+	var size int32 = cfCidIndexHead(out, port.CellsLen(kept), csdata)
+	var off int32 = 1
+	var k int32 = 0
+	cfPut(out, off, size)
+	for k < port.CellsLen(kept) {
+		off += cff.CzIndexSize(b, base+cs, port.CellsAt(kept, k))
+		cfPut(out, off, size)
+		k += 1
+	}
+	var k2 int32 = 0
+	for k2 < port.CellsLen(kept) {
+		var k2From int32 = cff.CzIndexAt(b, base+cs, port.CellsAt(kept, k2))
+		cfCopy(b, k2From, k2From+cff.CzIndexSize(b, base+cs, port.CellsAt(kept, k2)), out)
+		k2 += 1
+	}
+	// The FDArray: each kept Font DICT as it was, with its
+	// `Private` written again for where its DICT now is.
+	var size2 int32 = cfCidIndexHead(out, next, fddata)
+	var off2 int32 = 1
+	var f4 int32 = 0
+	cfPut(out, off2, size2)
+	for f4 < nfd {
+		if cdAt(fdt, f4, cdNew()) >= 0 {
+			off2 += cdAt(fdt, f4, cdKept())
+			cfPut(out, off2, size2)
+		}
+		f4 += 1
+	}
+	var f5 int32 = 0
+	var pat int32 = atPrivate
+	for f5 < nfd {
+		if cdAt(fdt, f5, cdNew()) >= 0 {
+			var d5From int32 = cff.CzIndexAt(b, base+fda, f5)
+			var d5To int32 = d5From + cff.CzIndexSize(b, base+fda, f5)
+			cfTopKept(b, d5From, d5To, out)
+			cfDictInt(out, cdAt(fdt, f5, cdPsize()))
+			cfDictInt(out, pat)
+			port.CellsPush(out, CfOpPrivate())
+			pat += cdAt(fdt, f5, cdBlock())
+		}
+		f5 += 1
+	}
+	// And the Private DICTs, each with its Subrs after it.
+	var f6 int32 = 0
+	for f6 < nfd {
+		if cdAt(fdt, f6, cdNew()) >= 0 {
+			var d6From int32 = base + cdAt(fdt, f6, cdPoff())
+			var d6Psize int32 = cdAt(fdt, f6, cdPsize())
+			var d6At int32 = cdAt(fdt, f6, cdLsubrs())
+			cfCopy(b, d6From, d6From+d6Psize, out)
+			if d6At >= 0 {
+				var pad int32 = d6Psize
+				for pad < cdAt(fdt, f6, cdLrel()) {
+					port.CellsPush(out, 0)
+					pad += 1
+				}
+				cfPruned(b, d6At, lused, cdAt(fdt, f6, cdLbase()), out)
+			}
+		}
+		f6 += 1
+	}
+	return CfOk()
+}
+
 func CfSubset(b []byte, keep *port.Cells, out *port.Cells) int32 {
 	// The subset, as the bytes of a bare CFF. Answers a status; `out`
 	// is empty for anything but `cf-ok`.
@@ -406,7 +1123,7 @@ func CfSubset(b []byte, keep *port.Cells, out *port.Cells) int32 {
 	// CID-keyed, and §18's FDArray is where such a font
 	// keeps the Private DICTs this moves only one of.
 	if cff.CzDictGet(b, top, topend, 12, 30, 0) >= 0 {
-		return CfCidKeyed()
+		return CfSubsetCid(b, base, names, tops, strings, gsubrs, gend, top, topend, keep, out)
 	}
 	// An `Encoding` operand of 0 or 1 names one of the two
 	// built-in encodings and is not an offset; anything

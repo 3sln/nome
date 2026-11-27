@@ -950,7 +950,7 @@ func tfHashAt(memo *port.Cells, el int32, cp int32) int32 {
 	return h
 }
 
-func tfDrawingBase(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, cp int32) int32 {
+func tfDrawingBase(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, cp int32) int32 {
 	// The face that draws `cp` for `el` before any derived face
 	// stands in for it: `fp-choose-drawing` over which faces cover it,
 	// a derived face never one of them (it is its base's to offer).
@@ -975,8 +975,14 @@ func tfDrawingBase(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte
 	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
 	var inherited int32 = TfWeightOf(t, rows, nodes, memo, up)
 	var f int32 = -1
+	var region int32 = -1
+	// D1360: the content language picks among the CJK packs, so
+	// it is read only for a character one of them is for.
+	if fontpick.FpCjkScript(cp) == 1 {
+		region = usedtext.UtCjkRegion(nodes, attrs, text, el)
+	}
 	TfFontTokens(t, rows, el, toks)
-	f = fontpick.FpChooseDrawing(t, toks, ff, fnm, ftx, has, cp, inherited, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	f = fontpick.FpChooseDrawing(t, toks, ff, fnm, ftx, has, cp, region, inherited, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	if f >= 0 {
 		if f < nf {
 			if port.BlobLen((faces)[f]) == 0 {
@@ -988,7 +994,7 @@ func tfDrawingBase(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte
 	return f
 }
 
-func TfFaceDrawing(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, cp int32) int32 {
+func TfFaceDrawing(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, cp int32) int32 {
 	// The face that draws `cp` for `el` when its own face cannot
 	// (D915): `fp-choose-drawing` over which faces cover it. -1 when
 	// none does. Every host's `faceDrawing`, its memo a probe run.
@@ -1012,7 +1018,7 @@ func TfFaceDrawing(t []byte, rows *port.Cells, nodes *port.Cells, faces [][]byte
 			}
 		}
 	}
-	var f int32 = tfDrawingBase(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
+	var f int32 = tfDrawingBase(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
 	var held int32 = tfMemoHeld(memo)
 	if f >= 0 {
 		f = tfRedirect(t, rows, nodes, ff, memo, el, f)
@@ -1231,7 +1237,7 @@ func tfWant(wants *port.Cells, memo *port.Cells, base int32, key *port.Cells) in
 	return 1
 }
 
-func TfDerivePlan(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, root int32, faces [][]byte, fdesc []byte, fspan *port.Cells, wants *port.Cells) int32 {
+func TfDerivePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, root int32, faces [][]byte, fdesc []byte, fspan *port.Cells, wants *port.Cells) int32 {
 	textV := text.V
 	// D1299: the derived faces the document's text needs and the face
 	// table does not have yet, as rows of [base length key*] for the
@@ -1309,7 +1315,7 @@ func TfDerivePlan(nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cell
 							var cp int32 = textV[start+i]
 							if cp > 32 {
 								if TfCoversMemo(faces, cover, ranges, memo, f, cp) == 0 {
-									var g int32 = tfDrawingBase(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
+									var g int32 = tfDrawingBase(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
 									if g >= 0 {
 										if TfDeriveKey(t, rows, nodes, ff, memo, el, g, key) == 1 {
 											if TfUpem(memo, g) == -1 {

@@ -73,6 +73,22 @@ assert len(font_rows(work/'packs.pdf'))==len(font_rows(work/'nopacks.pdf'))+2,'e
 assert 'नमस्ते'.encode() in run(['pdftotext','-enc','UTF-8',work/'packs.pdf','-']),'Devanagari extraction'
 print('  ok   optional font packs: the catalogue grows only where registered, identical PDFs in all four hosts, corrupt, truncated and unknown packs refused')
 
+# D1360: script-driven fallback. The same two packs, registered but named by
+# no family list, draw the Devanagari and Bengali text the listed families
+# cannot; without them the same text is missing glyphs.
+fallback=None;fallback_plain=None
+for host in ['go','rust','java','csharp']:
+    pdf=render_packs(host,pack_spec,'packfallback.html');control=render_packs(host,'','packfallback.html')
+    if fallback is None:fallback,fallback_plain=pdf,control
+    assert pdf==fallback,host+' script-fallback PDF differs'
+    assert control==fallback_plain,host+' no-pack script-fallback PDF differs'
+(work/'packfallback.pdf').write_bytes(fallback);(work/'packfallback-none.pdf').write_bytes(fallback_plain)
+run(['qpdf','--check',work/'packfallback.pdf'])
+assert len(font_rows(work/'packfallback.pdf'))==len(font_rows(work/'packfallback-none.pdf'))+2,'each script draws in its own pack, unnamed'
+extracted=run(['pdftotext','-enc','UTF-8',work/'packfallback.pdf','-']).decode()
+assert 'नमस्ते' in extracted and 'ওহে' in extracted,('fallback extraction',extracted)
+print('  ok   script-driven fallback: registered packs draw their scripts unnamed, identical PDFs in all four hosts')
+
 # The existing binding gates exercise this exact fixture through C/C++, raw
 # wasm/awaited JS, pod, and the four native APIs. Receipts include every runtime
 # source byte, so fonts cannot accept an earlier implementation's result.

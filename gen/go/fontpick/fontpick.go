@@ -637,7 +637,47 @@ func FpChoose(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, 
 	return 0
 }
 
-func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, has *port.Cells, cp int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells, cover *port.Cells, ranges *port.Cells) int32 {
+func FpCjkScript(cp int32) int32 {
+	// D1360: whether `cp` is one the CJK packs share, whose pack the
+	// content language chooses.
+	if bundledfonts.BfPackScript(cp) >= bundledfonts.BsHan() {
+		return 1
+	}
+	return 0
+}
+
+func FpScriptPack(names *port.Cells, text *port.Cells, has *port.Cells, cp int32, region int32) int32 {
+	hasV := has.V
+	// D1360: the face of the registered pack best suited to `cp`'s
+	// script (`bf-pack-script`, `bf-pack-rank` over `region`, the
+	// content language's CJK region or -1) among the faces `has`
+	// marks, or -1 -- always -1 where no pack is registered, so a
+	// configuration without packs falls back as it always did. The
+	// first face of the best rank wins.
+	var script int32 = bundledfonts.BfPackScript(cp)
+	var best int32 = -1
+	var rank int32 = 0
+	var k int32 = 0
+	if script == 0 {
+		return -1
+	}
+	for k < FnCount(names) {
+		if (k < int32(len(hasV))) && (hasV[k] == 1) {
+			var family int32 = bundledfonts.BfFamily(text, FnAt(names, k, NfAt()), FnAt(names, k, NfN()), 3)
+			if family >= bundledfonts.BfPackFamilies() {
+				var r int32 = bundledfonts.BfPackRank(family, script, region)
+				if (r >= 0) && ((best < 0) || (r < rank)) {
+					best = k
+					rank = r
+				}
+			}
+		}
+		k += 1
+	}
+	return best
+}
+
+func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, has *port.Cells, cp int32, region int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells, cover *port.Cells, ranges *port.Cells) int32 {
 	hasV := has.V
 	// The face that DRAWS `cp` for an element (D915): `fp-choose` with
 	// each face covering `cp` exactly where its character map has it --
@@ -674,6 +714,21 @@ func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.
 				return f
 			}
 		}
+	}
+	// D1360: a registered pack made for the character's script,
+	// after the document's own faces and before the bundled ones.
+	var pack int32 = FpScriptPack(names, text, has, cp, region)
+	if pack >= 0 {
+		var own int32 = 0
+		for own < n {
+			if (own < int32(len(hasV))) && (hasV[own] == 1) {
+				if bundledfonts.BfFamily(text, FnAt(names, own, NfAt()), FnAt(names, own, NfN()), 3) < 0 {
+					return own
+				}
+			}
+			own += 1
+		}
+		return pack
 	}
 	var k int32 = 0
 	var symbols int32 = -1

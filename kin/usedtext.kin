@@ -1017,6 +1017,78 @@
           (if (== key 0) (return dflt))
           (return key))))))
 
+;; ---------------------------------------- the CJK region of a `lang` (D1360)
+;;
+;; Han characters are shared by four regional conventions and the optional
+;; packs (SPEC 5.3) draw each one its own way, so a Han character no listed
+;; family covers is drawn by the pack its content language names. 0 Japanese
+;; (`ja`), 1 Korean (`ko`), 2 Simplified Chinese, 3 Traditional Chinese, -1
+;; for a language that names none. Chinese reads its script subtag first
+;; (`zh-Hant`, `zh-Hans`), then its region (`TW`, `HK`, `MO` traditional;
+;; `CN`, `SG`, `MY` simplified), then an extended language subtag (`zh-yue`
+;; traditional), and is simplified otherwise; `yue` alone is traditional.
+
+(defn ^:pub ^I32 ut-region-jp [] (return 0))
+(defn ^:pub ^I32 ut-region-kr [] (return 1))
+(defn ^:pub ^I32 ut-region-sc [] (return 2))
+(defn ^:pub ^I32 ut-region-tc [] (return 3))
+
+(defn ^I32 ut-script-key [^Cells text ^I32 from ^I32 to]
+  (comment "A four-letter ASCII subtag packed lower case, or 0.")
+  (if (!= (- to from) 4) (return 0))
+  (let [^:mut ^I32 key 0
+        ^:mut ^I32 i 0]
+    (while (< i 4)
+      (let [^:mut ^I32 c (cells-at text (+ from i))]
+        (if (and (>= c 65) (<= c 90)) (set c (+ c 32)))
+        (if (or (< c 97) (> c 122)) (return 0))
+        (set key (+ (* key 256) c))
+        (set i (+ i 1))))
+    (return key)))
+
+(defn ^:pub ^I32 ut-cjk-region [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (let [^I32 a (ut-lang-attr nodes attrs text el)]
+    (if (< a 0)
+      (return -1))
+    (let [^:mut ^I32 from (attr-at attrs a (af-value))
+          ^:mut ^I32 to (+ from (attr-at attrs a (af-value-span)))
+          ^:mut ^I32 cut 0
+          ^:mut ^I32 region -1]
+      (while (and (< from to) (== (kw-space (cells-at text from)) 1))
+        (set from (+ from 1)))
+      (while (and (< from to) (== (kw-space (cells-at text (- to 1))) 1))
+        (set to (- to 1)))
+      (set cut from)
+      (while (and (< cut to) (!= (cells-at text cut) 45))
+        (set cut (+ cut 1)))
+      (let [^I32 primary (ut-subtag-key text from cut)]
+        (comment "`ja`, `ko`; `zh` and `cmn` simplified, `yue` traditional.")
+        (if (== primary 1784750112) (return (ut-region-jp)))
+        (if (== primary 1802444832) (return (ut-region-kr)))
+        (if (or (== primary 2053644320) (== primary 1668116000))
+          (set region (ut-region-sc)))
+        (if (== primary 2037736736)
+          (set region (ut-region-tc)))
+        (if (< region 0)
+          (return -1)))
+      (while (< cut to)
+        (let [^I32 start (+ cut 1)
+              ^:mut ^I32 stop (+ cut 1)]
+          (while (and (< stop to) (!= (cells-at text stop) 45))
+            (set stop (+ stop 1)))
+          (let [^I32 script (ut-script-key text start stop)
+                ^I32 sub (ut-subtag-key text start stop)]
+            (comment "`Hant`, `Hans`; then `TW` `HK` `MO`, `CN` `SG` `MY`.")
+            (if (== script 1751215732) (return (ut-region-tc)))
+            (if (== script 1751215731) (return (ut-region-sc)))
+            (if (or (== sub 1953964064) (or (== sub 1751851040) (== sub 1835999264)))
+              (return (ut-region-tc)))
+            (if (or (== sub 1668161568) (or (== sub 1936138272) (== sub 1836654624)))
+              (return (ut-region-sc)))
+            (if (== sub 2037736736) (set region (ut-region-tc))))
+          (set cut stop)))
+      (return region))))
+
 (defn ^:pub ^I32 ut-hyphen-language [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
   (comment "Dictionary number for the content language, or -1 when unsupported.")
   (return (ut-primary-lang nodes attrs text el (kwt-hyphen-language))))

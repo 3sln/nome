@@ -880,7 +880,7 @@ pub(crate) fn tf_hash_at(memo: &mut crate::port::Cells, el: i32, cp: i32) -> i32
     }
     return h;
 }
-pub(crate) fn tf_drawing_base(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, cp: i32) -> i32 {
+pub(crate) fn tf_drawing_base(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, cp: i32) -> i32 {
     // The face that draws `cp` for `el` before any derived face
     // stands in for it: `fp-choose-drawing` over which faces cover it,
     // a derived face never one of them (it is its base's to offer).
@@ -905,8 +905,14 @@ pub(crate) fn tf_drawing_base(t: &[u8], rows: &mut crate::port::Cells, nodes: &m
     let up: i32 = node_at(nodes, el, nf_parent());
     let inherited: i32 = tf_weight_of(t, rows, nodes, memo, up);
     let mut f: i32 = -1;
+    let mut region: i32 = -1;
+    // D1360: the content language picks among the CJK packs, so
+    // it is read only for a character one of them is for.
+    if fp_cjk_script(cp) == 1 {
+        region = ut_cjk_region(nodes, attrs, text, el);
+    }
     tf_font_tokens(t, rows, el, toks);
-    f = fp_choose_drawing(t, toks, ff, fnm, ftx, has, cp, inherited, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    f = fp_choose_drawing(t, toks, ff, fnm, ftx, has, cp, region, inherited, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     if f >= 0 {
         if f < nf {
             if crate::port::blob_len((faces)[(f) as usize]) == 0 {
@@ -917,7 +923,7 @@ pub(crate) fn tf_drawing_base(t: &[u8], rows: &mut crate::port::Cells, nodes: &m
     }
     return f;
 }
-pub fn tf_face_drawing(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, cp: i32) -> i32 {
+pub fn tf_face_drawing(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, cp: i32) -> i32 {
     // The face that draws `cp` for `el` when its own face cannot
     // (D915): `fp-choose-drawing` over which faces cover it. -1 when
     // none does. Every host's `faceDrawing`, its memo a probe run.
@@ -941,7 +947,7 @@ pub fn tf_face_drawing(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crat
             }
         }
     }
-    let mut f: i32 = tf_drawing_base(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+    let mut f: i32 = tf_drawing_base(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
     let held: i32 = tf_memo_held(memo);
     if f >= 0 {
         f = tf_redirect(t, rows, nodes, ff, memo, el, f);
@@ -1144,7 +1150,7 @@ pub(crate) fn tf_want(mut wants: &mut crate::port::Cells, memo: &mut crate::port
     }
     return 1;
 }
-pub fn tf_derive_plan(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut wants: &mut crate::port::Cells) -> i32 {
+pub fn tf_derive_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut wants: &mut crate::port::Cells) -> i32 {
     // D1299: the derived faces the document's text needs and the face
     // table does not have yet, as rows of [base length key*] for the
     // host to make with `vi-derive` and append. The same choices the
@@ -1221,7 +1227,7 @@ pub fn tf_derive_plan(nodes: &mut crate::port::Cells, text: &mut crate::port::Ce
                             let cp: i32 = crate::port::cells_at(text, start + i);
                             if cp > 32 {
                                 if tf_covers_memo(faces, cover, ranges, memo, f, cp) == 0 {
-                                    let g: i32 = tf_drawing_base(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+                                    let g: i32 = tf_drawing_base(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
                                     if g >= 0 {
                                         if tf_derive_key(t, rows, nodes, ff, memo, el, g, key) == 1 {
                                             if tf_upem(memo, g) == -1 {

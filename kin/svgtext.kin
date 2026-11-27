@@ -169,7 +169,7 @@
       (if (== (blob-len (blobs-at faces f)) 0) (cells-push has declared)
        (if (and (== declared 1) (!= (glyph-for (blobs-at faces f) cp) 0)) (cells-push has 1) (cells-push has 0)))) (set f (+ f 1))))
    (css-tokenize toks (bytes-blob bytes))
-   (let [^I32 got (fp-choose-drawing (bytes-blob bytes) toks ff fnm ftx has cp 400000000
+   (let [^I32 got (fp-choose-drawing (bytes-blob bytes) toks ff fnm ftx has cp -1 400000000
              (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))]
     (if (and (>= got 0) (< got (blobs-len faces)))
      (if (== (blob-len (blobs-at faces got)) 0) (do (face-pending got) (return -1))))

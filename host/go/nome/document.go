@@ -1987,7 +1987,7 @@ func (d *Document) deriveFaces(t []byte, rows, sizes *port.Cells) {
 	for round := 0; round < 2; round++ {
 		faces, fdesc, fspan := d.faceTable()
 		wants := port.NewCells()
-		n := textfaces.TfDerivePlan(d.Nodes, d.Text, t, rows, sizes, d.cfg.RootFontSize,
+		n := textfaces.TfDerivePlan(d.Nodes, d.Attrs, d.Text, t, rows, sizes, d.cfg.RootFontSize,
 			faces, fdesc, fspan, wants)
 		if n < 0 {
 			d.fillFaces()

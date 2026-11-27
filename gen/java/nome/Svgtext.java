@@ -372,7 +372,7 @@ public final class Svgtext {
             f += 1;
         }
         Csstokens.cssTokenize(toks, nome.Port.bytesBlob(bytes));
-        int got = Fontpick.fpChooseDrawing(nome.Port.bytesBlob(bytes), toks, ff, fnm, ftx, has, cp, 400000000, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        int got = Fontpick.fpChooseDrawing(nome.Port.bytesBlob(bytes), toks, ff, fnm, ftx, has, cp, -1, 400000000, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
         if ((got >= 0) && (got < (faces).length)) {
             if (nome.Port.blobLen((faces)[got]) == 0) {
                 nome.Port.facePending(got);

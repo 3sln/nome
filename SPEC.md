@@ -1957,7 +1957,18 @@ are additions rather than rewrites.
 * **PDF writer**: object graph, cross-reference table, content streams, page
   tree, resource dictionaries.
 * **Fonts**: embedding and subsetting, `CIDFontType2` / `CIDFontType0`, `ToUnicode`
-  for extractable text.
+  for extractable text. A CFF face is embedded as the bare CFF
+  (`FontFile3` `/CIDFontType0C`). A name-keyed CFF keeps its glyph ids, a
+  dropped glyph emptied to `endchar`. A CID-keyed CFF (the CJK packs, D1360)
+  is renumbered over the kept glyphs and its charset maps each new glyph id
+  to its ORIGINAL GLYPH ID AS ITS CID, so the codes, `/W`, ToUnicode and
+  CIDSet written in glyph ids stay right (ISO 32000 §9.7.4.2 reads a
+  CID-keyed program's CIDs through its charset); the Font DICTs no kept glyph
+  uses are dropped and the FDSelect renumbered, and every global or local
+  subroutine no kept charstring reaches is emptied to `return`, keeping the
+  counts and so every call's bias. A program the subsetter cannot read
+  (Type 2 arithmetic operators, `seac`, an unknown FDSelect format) is
+  embedded whole.
 * **Images**: JPEG and JPEG 2000 pass through as `DCTDecode` / `JPXDecode`
   **without re-encoding**. **So does a PNG that has no alpha channel**:
   §7.4.4.4's `/Predictor 15` *is* PNG's filtering, so a non-interlaced PNG's
@@ -2978,10 +2989,31 @@ pack name is refused. Pack bytes are charged to the resource byte grants and
 are not external fetches, like the bundled faces. Wasm resolves the bytes by the
 SDK's deferred I/O, by default from the `@3sln/nome-fonts-<pack>` package, and
 treats an absent package as an absent resource. A configuration that registers
-no pack is byte-for-byte what it was: no rule, no face, no request. A pack
-adds a face only for the families a list names; it adds no per-character
-fallback for a script (a face the list does not name is never fetched), so
-script-driven fallback to an installed pack remains future work.
+no pack is byte-for-byte what it was: no rule, no face, no request.
+
+A registered pack also draws, unasked, the characters of ITS SCRIPT that no
+family in an element's `font-family` list covers (D1360). For a character the
+list cannot draw the order is: the document's own `@font-face` faces in
+declaration order; then the registered packs made for the character's script;
+then the bundled faces, Noto Sans Symbols 2 last; then the element face's
+`.notdef`, counted as a missing glyph (D1299). A pack's script is a set of
+Unicode blocks (`bf-pack-script`): Arabic U+0600–06FF, 0750–077F, 0870–08FF,
+FB50–FDFF and FE70–FEFF; Hebrew 0590–05FF and FB1D–FB4F; Devanagari 0900–097F
+and A8E0–A8FF; Bengali 0980–09FF; Thai 0E00–0E7F; and, shared by the four CJK
+packs, Han (CJK radicals, symbols and punctuation, enclosed and compatibility
+forms, the unified ideographs and their extensions, full-width forms), kana,
+Hangul and Bopomofo. Among the registered CJK packs, kana goes to JP, Hangul
+to KR and Bopomofo to TC first; then to the pack the element's content
+language names (`lang`, inherited: `ja` JP, `ko` KR; Chinese by its script
+subtag, `Hant` TC and `Hans` SC, then its region, `TW` `HK` `MO` TC and `CN`
+`SG` `MY` SC, then an extended language, `yue` TC, and SC otherwise); then
+in catalogue order, JP, KR, SC, TC. A character in no pack's script falls back
+as it did before, every face in declaration order and Symbols 2 last. The pack
+face is fetched only when a character asks for it -- a face left pending (R1)
+that a character's script reaches is filled and the stage runs again, and Wasm
+supplies it through the deferred resolver exactly as it supplies a named
+family. A configuration that registers no pack has no pack face, so its
+fallback is unchanged byte for byte.
 
 Eight rules, each a decision. (This said "six" for as long as there were six;
 rules 7 and 8 arrived later, and a count written next to a list is a count that

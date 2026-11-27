@@ -785,7 +785,7 @@ public sealed class Document {
             var fspan = nome.Port.NewCells();
             byte[] fdesc = FaceTable(fspan);
             var wants = nome.Port.NewCells();
-            int n = nome.Textfaces.TfDerivePlan(Nodes, Text, utText, utRows, utSizes,
+            int n = nome.Textfaces.TfDerivePlan(Nodes, Attrs, Text, utText, utRows, utSizes,
                 Cfg.RootFontSize, FaceBlobs(), fdesc, fspan, wants);
             if (n < 0) { FillFaces(); continue; }
             for (int at = 0; at < nome.Port.CellsLen(wants); ) {

@@ -1592,13 +1592,13 @@ public static class Mathlayout {
                 int gathering = 1;
                 int runScript = Script.ScOtScript(cp);
                 if (Textfaces.TfCovers(faces, cover, ranges, face, cp) == 0) {
-                    f = Textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+                    f = Textfaces.TfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
                     if (f < 0) {
                         mode |= 2;
                         if (auto == 1) {
                             cp = nome.Port.CellsAt(original, c);
                             nome.Port.CellsSet(cps, c, cp);
-                            f = Textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+                            f = Textfaces.TfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
                         }
                         if (f < 0) {
                             f = face;

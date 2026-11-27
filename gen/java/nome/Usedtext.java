@@ -1838,6 +1838,102 @@ public final class Usedtext {
         }
         return key;
     }
+    public static int utRegionJp() {
+        return 0;
+    }
+    public static int utRegionKr() {
+        return 1;
+    }
+    public static int utRegionSc() {
+        return 2;
+    }
+    public static int utRegionTc() {
+        return 3;
+    }
+    public static int utScriptKey(nome.Port.Cells text, int from, int to) {
+        // A four-letter ASCII subtag packed lower case, or 0.
+        if ((to - from) != 4) {
+            return 0;
+        }
+        int key = 0;
+        int i = 0;
+        while (i < 4) {
+            int c = nome.Port.cellsAt(text, from + i);
+            if ((c >= 65) && (c <= 90)) {
+                c += 32;
+            }
+            if ((c < 97) || (c > 122)) {
+                return 0;
+            }
+            key = (key * 256) + c;
+            i += 1;
+        }
+        return key;
+    }
+    public static int utCjkRegion(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        int a = utLangAttr(nodes, attrs, text, el);
+        if (a < 0) {
+            return -1;
+        }
+        int from = Dom.attrAt(attrs, a, Dom.afValue());
+        int to = from + Dom.attrAt(attrs, a, Dom.afValueSpan());
+        int cut = 0;
+        int region = -1;
+        while ((from < to) && (Kwtable.kwSpace(nome.Port.cellsAt(text, from)) == 1)) {
+            from += 1;
+        }
+        while ((from < to) && (Kwtable.kwSpace(nome.Port.cellsAt(text, to - 1)) == 1)) {
+            to -= 1;
+        }
+        cut = from;
+        while ((cut < to) && (nome.Port.cellsAt(text, cut) != 45)) {
+            cut += 1;
+        }
+        int primary = utSubtagKey(text, from, cut);
+        // `ja`, `ko`; `zh` and `cmn` simplified, `yue` traditional.
+        if (primary == 1784750112) {
+            return utRegionJp();
+        }
+        if (primary == 1802444832) {
+            return utRegionKr();
+        }
+        if ((primary == 2053644320) || (primary == 1668116000)) {
+            region = utRegionSc();
+        }
+        if (primary == 2037736736) {
+            region = utRegionTc();
+        }
+        if (region < 0) {
+            return -1;
+        }
+        while (cut < to) {
+            int start = cut + 1;
+            int stop = cut + 1;
+            while ((stop < to) && (nome.Port.cellsAt(text, stop) != 45)) {
+                stop += 1;
+            }
+            int script = utScriptKey(text, start, stop);
+            int sub = utSubtagKey(text, start, stop);
+            // `Hant`, `Hans`; then `TW` `HK` `MO`, `CN` `SG` `MY`.
+            if (script == 1751215732) {
+                return utRegionTc();
+            }
+            if (script == 1751215731) {
+                return utRegionSc();
+            }
+            if ((sub == 1953964064) || ((sub == 1751851040) || (sub == 1835999264))) {
+                return utRegionTc();
+            }
+            if ((sub == 1668161568) || ((sub == 1936138272) || (sub == 1836654624))) {
+                return utRegionSc();
+            }
+            if (sub == 2037736736) {
+                region = utRegionTc();
+            }
+            cut = stop;
+        }
+        return region;
+    }
     public static int utHyphenLanguage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         // Dictionary number for the content language, or -1 when unsupported.
         return utPrimaryLang(nodes, attrs, text, el, Kwtable.kwtHyphenLanguage());

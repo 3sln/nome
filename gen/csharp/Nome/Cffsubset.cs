@@ -178,6 +178,14 @@ public static class Cffsubset {
         if (op == CfOpPrivate()) {
             return 1;
         }
+        // A CID-keyed font's FDArray and FDSelect (D1360); a name-keyed
+        // one has neither.
+        if (op == 1236) {
+            return 1;
+        }
+        if (op == 1237) {
+            return 1;
+        }
         return 0;
     }
     internal static int CfTopKept(byte[] b, int from, int to, nome.Port.Cells @out) {
@@ -320,6 +328,676 @@ public static class Cffsubset {
         }
         return 0;
     }
+    public static int CfOpFdarray() {
+        return 1236;
+    }
+    public static int CfOpFdselect() {
+        return 1237;
+    }
+    public static int CfScanBudget() {
+        return 16777216;
+    }
+    public static int CfOffSize(int last) {
+        // The fewest bytes an INDEX offset as large as `last` fits in.
+        if (last < 256) {
+            return 1;
+        }
+        if (last < 65536) {
+            return 2;
+        }
+        if (last < 16777216) {
+            return 3;
+        }
+        return 4;
+    }
+    internal static int CfPut(nome.Port.Cells @out, int v, int size) {
+        // `v` big-endian in `size` bytes.
+        if (size >= 4) {
+            nome.Port.CellsPush(@out, (v / 16777216) % 256);
+        }
+        if (size >= 3) {
+            nome.Port.CellsPush(@out, (v / 65536) % 256);
+        }
+        if (size >= 2) {
+            nome.Port.CellsPush(@out, (v / 256) % 256);
+        }
+        nome.Port.CellsPush(@out, v % 256);
+        return 0;
+    }
+    public static int CfIndexBytes(int count, int data) {
+        // How long an INDEX of `count` elements and `data` bytes is,
+        // with the offset size `cf-off-size` picks for it.
+        if (count == 0) {
+            return 2;
+        }
+        return (3 + ((count + 1) * CfOffSize(data + 1))) + data;
+    }
+    internal static int CfU16(byte[] b, int at) {
+        return (Fontbytes.FbU8(b, at) * 256) + Fontbytes.FbU8(b, at + 1);
+    }
+    public static int CfFdselectSize(byte[] b, int at, int glyphs, int fds) {
+        // The FDSelect at `at`, measured and checked: format 0 is one FD
+        // a glyph; format 3 is ranges of a first glyph and an FD, the
+        // first starting at glyph 0, each after the one before, closed by
+        // a sentinel equal to the glyph count. Every FD must name a Font
+        // DICT the FDArray has. -1 for anything else.
+        if ((at < 0) || (at >= nome.Port.BlobLen(b))) {
+            return -1;
+        }
+        int fmt = Fontbytes.FbU8(b, at);
+        if (fmt == 0) {
+            if (CfSpanOk(b, at, 1 + glyphs) == 0) {
+                return -1;
+            }
+            int g = 0;
+            while (g < glyphs) {
+                if (Fontbytes.FbU8(b, (at + 1) + g) >= fds) {
+                    return -1;
+                }
+                g += 1;
+            }
+            return 1 + glyphs;
+        }
+        if (fmt != 3) {
+            return -1;
+        }
+        if (CfSpanOk(b, at, 3) == 0) {
+            return -1;
+        }
+        int n = CfU16(b, at + 1);
+        int size = (3 + (n * 3)) + 2;
+        if (n < 1) {
+            return -1;
+        }
+        if (CfSpanOk(b, at, size) == 0) {
+            return -1;
+        }
+        if (CfU16(b, at + 3) != 0) {
+            return -1;
+        }
+        int r = 0;
+        while (r < n) {
+            int p = (at + 3) + (r * 3);
+            if (CfU16(b, p) >= CfU16(b, p + 3)) {
+                return -1;
+            }
+            if (Fontbytes.FbU8(b, p + 2) >= fds) {
+                return -1;
+            }
+            r += 1;
+        }
+        if (CfU16(b, (at + 3) + (n * 3)) != glyphs) {
+            return -1;
+        }
+        return size;
+    }
+    public static int CfFdOf(byte[] b, int at, int g) {
+        // Glyph g's Font DICT, by an FDSelect `cf-fdselect-size` passed.
+        // Format 3's ranges are sorted, so they are halved rather than
+        // walked: a book's glyphs times a CJK font's thousands of ranges
+        // is otherwise the slowest thing here.
+        if (Fontbytes.FbU8(b, at) == 0) {
+            return Fontbytes.FbU8(b, (at + 1) + g);
+        }
+        int lo = 0;
+        int hi = CfU16(b, at + 1) - 1;
+        while (lo < hi) {
+            int mid = ((lo + hi) + 1) / 2;
+            if (CfU16(b, (at + 3) + (mid * 3)) <= g) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return Fontbytes.FbU8(b, ((at + 3) + (lo * 3)) + 2);
+    }
+    internal static int CfI16(byte[] b, int at) {
+        int v = CfU16(b, at);
+        if (v >= 32768) {
+            return v - 65536;
+        }
+        return v;
+    }
+    internal static int CfCall(byte[] b, int subrs, nome.Port.Cells stack, nome.Port.Cells used, int @base) {
+        // The subroutine a `callsubr` or `callgsubr` names -- the top of
+        // the stack plus the INDEX's bias -- marked used, or -1.
+        if (subrs < 0) {
+            return -1;
+        }
+        if (nome.Port.CellsLen(stack) < 1) {
+            return -1;
+        }
+        int want = nome.Port.CellsAt(stack, nome.Port.CellsLen(stack) - 1) + Cff.CzBias(Cff.CzIndexCount(b, subrs));
+        if (Cff.CzIndexAt(b, subrs, want) < 0) {
+            return -1;
+        }
+        nome.Port.CellsSet(used, @base + want, 1);
+        return want;
+    }
+    public static int CfScan(byte[] b, int cs, int g, int gsubrs, int lsubrs, nome.Port.Cells gused, nome.Port.Cells lused, int lbase, nome.Port.Cells stack, nome.Port.Cells calls, nome.Port.Cells budget) {
+        // Glyph g's charstring run for the subroutines it reaches, which
+        // are marked in `gused` (global) and `lused` from `lbase` (its Font
+        // DICT's local ones). The operators are `nome.cff`'s `cz-glyph`'s,
+        // with nothing drawn: the stack is kept because a call's number is
+        // on it and the stems are counted because a `hintmask`'s bytes are
+        // as many as the stems need. `budget`'s one cell is how many more
+        // operators may run before the font is refused.
+        nome.Port.CellsDrop(stack, 0);
+        nome.Port.CellsDrop(calls, 0);
+        int p = Cff.CzIndexAt(b, cs, g);
+        int end = 0;
+        int nstems = 0;
+        if (p < 0) {
+            return CfTruncated();
+        }
+        end = p + Cff.CzIndexSize(b, cs, g);
+        while (p >= 0) {
+            if (p >= end) {
+                // Off the end of a subroutine is its `return`; off
+                // the end of the charstring is a glyph with no
+                // `endchar`, which nothing can draw.
+                if (nome.Port.CellsLen(calls) == 0) {
+                    return CfUnsupported();
+                }
+                p = nome.Port.CellsAt(calls, nome.Port.CellsLen(calls) - 2);
+                end = nome.Port.CellsAt(calls, nome.Port.CellsLen(calls) - 1);
+                nome.Port.CellsDrop(calls, nome.Port.CellsLen(calls) - 2);
+            } else {
+                int v = Fontbytes.FbU8(b, p);
+                int n = nome.Port.CellsLen(stack);
+                nome.Port.CellsSet(budget, 0, nome.Port.CellsAt(budget, 0) - 1);
+                if (nome.Port.CellsAt(budget, 0) < 0) {
+                    return CfUnsupported();
+                }
+                if ((v >= 32) || (v == 28)) {
+                    if (n >= Cff.CzMaxStack()) {
+                        return CfUnsupported();
+                    }
+                    if (v == 28) {
+                        nome.Port.CellsPush(stack, CfI16(b, p + 1));
+                        p += 3;
+                    } else if (v < 247) {
+                        nome.Port.CellsPush(stack, v - 139);
+                        p += 1;
+                    } else if (v < 251) {
+                        nome.Port.CellsPush(stack, ((v - 247) * 256) + (Fontbytes.FbU8(b, p + 1) + 108));
+                        p += 2;
+                    } else if (v < 255) {
+                        nome.Port.CellsPush(stack, (0 - ((v - 251) * 256)) - (Fontbytes.FbU8(b, p + 1) + 108));
+                        p += 2;
+                    } else {
+                        nome.Port.CellsPush(stack, CfI16(b, p + 1));
+                        p += 5;
+                    }
+                } else {
+                    p += 1;
+                    if ((v == 1) || ((v == 3) || ((v == 18) || (v == 23)))) {
+                        nstems += n / 2;
+                        nome.Port.CellsDrop(stack, 0);
+                    } else if ((v == 19) || (v == 20)) {
+                        nstems += n / 2;
+                        nome.Port.CellsDrop(stack, 0);
+                        p += (nstems + 7) / 8;
+                    } else if ((v == 10) || (v == 29)) {
+                        if (nome.Port.CellsLen(calls) >= (Cff.CzMaxDepth() * 2)) {
+                            return CfUnsupported();
+                        }
+                        int subrs = gsubrs;
+                        int want = -1;
+                        if (v == 10) {
+                            subrs = lsubrs;
+                            want = CfCall(b, lsubrs, stack, lused, lbase);
+                        } else {
+                            want = CfCall(b, gsubrs, stack, gused, 0);
+                        }
+                        if (want < 0) {
+                            return CfUnsupported();
+                        }
+                        nome.Port.CellsDrop(stack, n - 1);
+                        nome.Port.CellsPush(calls, p);
+                        nome.Port.CellsPush(calls, end);
+                        p = Cff.CzIndexAt(b, subrs, want);
+                        end = p + Cff.CzIndexSize(b, subrs, want);
+                    } else if (v == 11) {
+                        if (nome.Port.CellsLen(calls) == 0) {
+                            return CfUnsupported();
+                        }
+                        p = nome.Port.CellsAt(calls, nome.Port.CellsLen(calls) - 2);
+                        end = nome.Port.CellsAt(calls, nome.Port.CellsLen(calls) - 1);
+                        nome.Port.CellsDrop(calls, nome.Port.CellsLen(calls) - 2);
+                    } else if (v == 14) {
+                        if (n >= 4) {
+                            return CfUnsupported();
+                        }
+                        return CfOk();
+                    } else if (v == 12) {
+                        int which = Fontbytes.FbU8(b, p);
+                        p += 1;
+                        if ((which < 34) || (which > 37)) {
+                            return CfUnsupported();
+                        }
+                        nome.Port.CellsDrop(stack, 0);
+                    } else if ((v == 0) || ((v == 2) || ((v == 9) || (v == 13)))) {
+                        return CfUnsupported();
+                    } else if ((v == 15) || ((v == 16) || (v == 17))) {
+                        return CfUnsupported();
+                    } else {
+                        nome.Port.CellsDrop(stack, 0);
+                    }
+                }
+            }
+        }
+        return CfUnsupported();
+    }
+    public static int CfPrunedSize(byte[] b, int at, nome.Port.Cells used, int @base) {
+        // The Subrs INDEX at `at` with every subroutine `used` does not
+        // mark emptied to one byte. Nothing when there is none.
+        if (at < 0) {
+            return 0;
+        }
+        int n = Cff.CzIndexCount(b, at);
+        int data = 0;
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.CellsAt(used, @base + i) == 1) {
+                data += Cff.CzIndexSize(b, at, i);
+            } else {
+                data += 1;
+            }
+            i += 1;
+        }
+        return CfIndexBytes(n, data);
+    }
+    internal static int CfPruned(byte[] b, int at, nome.Port.Cells used, int @base, nome.Port.Cells @out) {
+        if (at < 0) {
+            return 0;
+        }
+        int n = Cff.CzIndexCount(b, at);
+        int data = 0;
+        int i = 0;
+        nome.Port.CellsPush(@out, n / 256);
+        nome.Port.CellsPush(@out, n % 256);
+        if (n == 0) {
+            return 0;
+        }
+        while (i < n) {
+            if (nome.Port.CellsAt(used, @base + i) == 1) {
+                data += Cff.CzIndexSize(b, at, i);
+            } else {
+                data += 1;
+            }
+            i += 1;
+        }
+        int size = CfOffSize(data + 1);
+        int off = 1;
+        int j = 0;
+        nome.Port.CellsPush(@out, size);
+        CfPut(@out, off, size);
+        while (j < n) {
+            if (nome.Port.CellsAt(used, @base + j) == 1) {
+                off += Cff.CzIndexSize(b, at, j);
+            } else {
+                off += 1;
+            }
+            CfPut(@out, off, size);
+            j += 1;
+        }
+        int k = 0;
+        while (k < n) {
+            if (nome.Port.CellsAt(used, @base + k) == 1) {
+                CfCopy(b, Cff.CzIndexAt(b, at, k), Cff.CzIndexAt(b, at, k) + Cff.CzIndexSize(b, at, k), @out);
+            } else {
+                nome.Port.CellsPush(@out, 11);
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int CfCidCharset(nome.Port.Cells kept, nome.Port.Cells @out) {
+        // Format 2: ranges of new glyph ids whose CIDs -- their original
+        // glyph ids -- run consecutively, as a first CID and how many
+        // follow it. `.notdef` is not in a charset.
+        nome.Port.CellsPush(@out, 2);
+        int i = 1;
+        while (i < nome.Port.CellsLen(kept)) {
+            int first = nome.Port.CellsAt(kept, i);
+            int j = i;
+            while (((j + 1) < nome.Port.CellsLen(kept)) && ((nome.Port.CellsAt(kept, j + 1) == (nome.Port.CellsAt(kept, j) + 1)) && ((j - i) < 65535))) {
+                j += 1;
+            }
+            CfPut(@out, first, 2);
+            CfPut(@out, j - i, 2);
+            i = j + 1;
+        }
+        return nome.Port.CellsLen(@out);
+    }
+    internal static int CfCidFdselect(nome.Port.Cells kept, nome.Port.Cells fds, nome.Port.Cells @out) {
+        // Format 3 over the new glyph ids: a range where the new Font
+        // DICT number changes, and the glyph count as the sentinel.
+        int n = 0;
+        int i = 0;
+        nome.Port.CellsPush(@out, 3);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 0);
+        while (i < nome.Port.CellsLen(kept)) {
+            if ((i == 0) || (nome.Port.CellsAt(fds, i) != nome.Port.CellsAt(fds, i - 1))) {
+                CfPut(@out, i, 2);
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(fds, i));
+                n += 1;
+            }
+            i += 1;
+        }
+        CfPut(@out, nome.Port.CellsLen(kept), 2);
+        nome.Port.CellsSet(@out, 1, n / 256);
+        nome.Port.CellsSet(@out, 2, n % 256);
+        return nome.Port.CellsLen(@out);
+    }
+    internal static int CfCidIndexHead(nome.Port.Cells @out, int count, int data) {
+        // An INDEX's count, offset size and nothing else: the caller
+        // writes the offsets, which only it knows.
+        nome.Port.CellsPush(@out, count / 256);
+        nome.Port.CellsPush(@out, count % 256);
+        if (count > 0) {
+            nome.Port.CellsPush(@out, CfOffSize(data + 1));
+        }
+        return CfOffSize(data + 1);
+    }
+    internal static int CdStride() {
+        return 8;
+    }
+    internal static int CdPoff() {
+        return 0;
+    }
+    internal static int CdPsize() {
+        return 1;
+    }
+    internal static int CdLsubrs() {
+        return 2;
+    }
+    internal static int CdLrel() {
+        return 3;
+    }
+    internal static int CdLbase() {
+        return 4;
+    }
+    internal static int CdNew() {
+        return 5;
+    }
+    internal static int CdKept() {
+        return 6;
+    }
+    internal static int CdBlock() {
+        return 7;
+    }
+    internal static int CdAt(nome.Port.Cells t, int fd, int field) {
+        return nome.Port.CellsAt(t, (fd * CdStride()) + field);
+    }
+    internal static int CdSet(nome.Port.Cells t, int fd, int field, int v) {
+        nome.Port.CellsSet(t, (fd * CdStride()) + field, v);
+        return v;
+    }
+    public static int CfSubsetCid(byte[] b, int @base, int names, int tops, int strings, int gsubrs, int gend, int top, int topend, nome.Port.Cells keep, nome.Port.Cells @out) {
+        // The subset of a CID-keyed CFF whose header, Name, Top DICT,
+        // String and Global Subr INDEXes `cf-subset` has found and
+        // checked. Answers a status; `out` is empty for anything but
+        // `cf-ok`.
+        // 
+        // THE LAYOUT: header, Name INDEX, Top DICT INDEX, String INDEX,
+        // Global Subr INDEX (§4's order), then the charset, the FDSelect,
+        // the CharStrings, the FDArray, and each kept Font DICT's Private
+        // DICT with its local Subrs after it at the distance the DICT
+        // already says. Every size is known before a byte is written.
+        int cs = Cff.CzDictGet(b, top, topend, CfOpCharstrings(), 0, 0);
+        int chset = Cff.CzDictGet(b, top, topend, CfOpCharset(), 0, 0);
+        int fda = Cff.CzDictGet(b, top, topend, 12, 36, 0);
+        int fsel = Cff.CzDictGet(b, top, topend, 12, 37, 0);
+        if ((cs < 0) || ((fda < 0) || (fsel < 0))) {
+            return CfUnsupported();
+        }
+        if (chset <= 2) {
+            return CfUnsupported();
+        }
+        if (CfIndexOk(b, @base + cs) == 0) {
+            return CfTruncated();
+        }
+        if (CfIndexOk(b, @base + fda) == 0) {
+            return CfTruncated();
+        }
+        int glyphs = Cff.CzIndexCount(b, @base + cs);
+        int nfd = Cff.CzIndexCount(b, @base + fda);
+        nome.Port.Cells fdt = nome.Port.NewCells();
+        nome.Port.Cells kept = nome.Port.NewCells();
+        nome.Port.Cells kfd = nome.Port.NewCells();
+        nome.Port.Cells gused = nome.Port.NewCells();
+        nome.Port.Cells lused = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells calls = nome.Port.NewCells();
+        nome.Port.Cells budget = nome.Port.NewCells();
+        nome.Port.Cells chs = nome.Port.NewCells();
+        nome.Port.Cells fss = nome.Port.NewCells();
+        int ltotal = 0;
+        if ((glyphs < 1) || ((nfd < 1) || (nfd > 256))) {
+            return CfUnsupported();
+        }
+        if (CfCharsetSize(b, @base + chset, glyphs) < 0) {
+            return CfUnsupported();
+        }
+        if (CfFdselectSize(b, @base + fsel, glyphs, nfd) < 0) {
+            return CfUnsupported();
+        }
+        // Each Font DICT's Private DICT and local Subrs, found and
+        // checked as the name-keyed path checks its one.
+        int fd = 0;
+        while (fd < nfd) {
+            int faFrom = Cff.CzIndexAt(b, @base + fda, fd);
+            int faTo = faFrom + Cff.CzIndexSize(b, @base + fda, fd);
+            int faPsize = Cff.CzDictGet(b, faFrom, faTo, CfOpPrivate(), 0, 0);
+            int faPoff = Cff.CzDictGet(b, faFrom, faTo, CfOpPrivate(), 0, 1);
+            int faAt = -1;
+            int faRel = 0;
+            if ((faPoff < 0) || (faPsize < 0)) {
+                return CfUnsupported();
+            }
+            if (CfSpanOk(b, @base + faPoff, faPsize) == 0) {
+                return CfTruncated();
+            }
+            int faR = Cff.CzDictGet(b, @base + faPoff, (@base + faPoff) + faPsize, CfOpSubrs(), 0, 0);
+            if (faR >= 0) {
+                if (faR < faPsize) {
+                    return CfUnsupported();
+                }
+                faRel = faR;
+                faAt = (@base + faPoff) + faR;
+                if (CfIndexOk(b, faAt) == 0) {
+                    return CfTruncated();
+                }
+            }
+            nome.Port.CellsPush(fdt, faPoff);
+            nome.Port.CellsPush(fdt, faPsize);
+            nome.Port.CellsPush(fdt, faAt);
+            nome.Port.CellsPush(fdt, faRel);
+            nome.Port.CellsPush(fdt, ltotal);
+            nome.Port.CellsPush(fdt, -1);
+            nome.Port.CellsPush(fdt, 0);
+            nome.Port.CellsPush(fdt, 0);
+            if (faAt >= 0) {
+                ltotal += Cff.CzIndexCount(b, faAt);
+            }
+            fd += 1;
+        }
+        nome.Port.CellsFill(gused, Cff.CzIndexCount(b, gsubrs), 0);
+        nome.Port.CellsFill(lused, ltotal, 0);
+        nome.Port.CellsPush(budget, CfScanBudget());
+        // The glyphs: `.notdef` always, then the kept ones in order.
+        int g = 0;
+        while (g < glyphs) {
+            if ((g == 0) || (CfKept(keep, g) == 1)) {
+                int f = CfFdOf(b, @base + fsel, g);
+                int st = CfScan(b, @base + cs, g, gsubrs, CdAt(fdt, f, CdLsubrs()), gused, lused, CdAt(fdt, f, CdLbase()), stack, calls, budget);
+                if (st != CfOk()) {
+                    return st;
+                }
+                nome.Port.CellsPush(kept, g);
+                nome.Port.CellsPush(kfd, f);
+                CdSet(fdt, f, CdNew(), 0);
+            }
+            g += 1;
+        }
+        // The Font DICTs kept, numbered in their original order.
+        int fd2 = 0;
+        int next = 0;
+        while (fd2 < nfd) {
+            if (CdAt(fdt, fd2, CdNew()) == 0) {
+                CdSet(fdt, fd2, CdNew(), next);
+                next += 1;
+            }
+            fd2 += 1;
+        }
+        int i = 0;
+        while (i < nome.Port.CellsLen(kfd)) {
+            nome.Port.CellsSet(kfd, i, CdAt(fdt, nome.Port.CellsAt(kfd, i), CdNew()));
+            i += 1;
+        }
+        CfCidCharset(kept, chs);
+        CfCidFdselect(kept, kfd, fss);
+        // The sizes. `cf-top-kept` writes to measure, so `out` is
+        // scratch until the layout is known.
+        int csdata = 0;
+        int fddata = 0;
+        int j = 0;
+        while (j < nome.Port.CellsLen(kept)) {
+            csdata += Cff.CzIndexSize(b, @base + cs, nome.Port.CellsAt(kept, j));
+            j += 1;
+        }
+        int fd3 = 0;
+        while (fd3 < nfd) {
+            if (CdAt(fdt, fd3, CdNew()) >= 0) {
+                int d3From = Cff.CzIndexAt(b, @base + fda, fd3);
+                int d3To = d3From + Cff.CzIndexSize(b, @base + fda, fd3);
+                int d3Dict = CfTopKept(b, d3From, d3To, @out) + 11;
+                int d3At = CdAt(fdt, fd3, CdLsubrs());
+                int d3Block = CdAt(fdt, fd3, CdPsize());
+                nome.Port.CellsDrop(@out, 0);
+                if (d3At >= 0) {
+                    d3Block = CdAt(fdt, fd3, CdLrel()) + CfPrunedSize(b, d3At, lused, CdAt(fdt, fd3, CdLbase()));
+                }
+                CdSet(fdt, fd3, CdKept(), d3Dict);
+                CdSet(fdt, fd3, CdBlock(), d3Block);
+                fddata += d3Dict;
+            }
+            fd3 += 1;
+        }
+        int nl = tops - names;
+        int sl = gsubrs - strings;
+        int gl = CfPrunedSize(b, gsubrs, gused, 0);
+        int kepttop = CfTopKept(b, top, topend, @out);
+        int tdl = kepttop + 26;
+        int atTops = 4 + nl;
+        int atStrings = atTops + (11 + tdl);
+        int atGsubrs = atStrings + sl;
+        int atCharset = atGsubrs + gl;
+        int atFdselect = atCharset + nome.Port.CellsLen(chs);
+        int atCs = atFdselect + nome.Port.CellsLen(fss);
+        int atFdarray = atCs + CfIndexBytes(nome.Port.CellsLen(kept), csdata);
+        int atPrivate = atFdarray + CfIndexBytes(next, fddata);
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsPush(@out, Fontbytes.FbU8(b, @base));
+        nome.Port.CellsPush(@out, Fontbytes.FbU8(b, @base + 1));
+        nome.Port.CellsPush(@out, 4);
+        nome.Port.CellsPush(@out, Fontbytes.FbU8(b, @base + 3));
+        CfCopy(b, names, tops, @out);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 1);
+        nome.Port.CellsPush(@out, 4);
+        CfBe32(@out, 1);
+        CfBe32(@out, 1 + tdl);
+        CfTopKept(b, top, topend, @out);
+        CfDictInt(@out, atCharset);
+        nome.Port.CellsPush(@out, CfOpCharset());
+        CfDictInt(@out, atCs);
+        nome.Port.CellsPush(@out, CfOpCharstrings());
+        CfDictInt(@out, atFdarray);
+        nome.Port.CellsPush(@out, 12);
+        nome.Port.CellsPush(@out, 36);
+        CfDictInt(@out, atFdselect);
+        nome.Port.CellsPush(@out, 12);
+        nome.Port.CellsPush(@out, 37);
+        CfCopy(b, strings, gsubrs, @out);
+        CfPruned(b, gsubrs, gused, 0, @out);
+        int c = 0;
+        while (c < nome.Port.CellsLen(chs)) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(chs, c));
+            c += 1;
+        }
+        int c2 = 0;
+        while (c2 < nome.Port.CellsLen(fss)) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(fss, c2));
+            c2 += 1;
+        }
+        // The CharStrings: the kept glyphs' bytes, in order.
+        int size = CfCidIndexHead(@out, nome.Port.CellsLen(kept), csdata);
+        int off = 1;
+        int k = 0;
+        CfPut(@out, off, size);
+        while (k < nome.Port.CellsLen(kept)) {
+            off += Cff.CzIndexSize(b, @base + cs, nome.Port.CellsAt(kept, k));
+            CfPut(@out, off, size);
+            k += 1;
+        }
+        int k2 = 0;
+        while (k2 < nome.Port.CellsLen(kept)) {
+            int k2From = Cff.CzIndexAt(b, @base + cs, nome.Port.CellsAt(kept, k2));
+            CfCopy(b, k2From, k2From + Cff.CzIndexSize(b, @base + cs, nome.Port.CellsAt(kept, k2)), @out);
+            k2 += 1;
+        }
+        // The FDArray: each kept Font DICT as it was, with its
+        // `Private` written again for where its DICT now is.
+        int size2 = CfCidIndexHead(@out, next, fddata);
+        int off2 = 1;
+        int f4 = 0;
+        CfPut(@out, off2, size2);
+        while (f4 < nfd) {
+            if (CdAt(fdt, f4, CdNew()) >= 0) {
+                off2 += CdAt(fdt, f4, CdKept());
+                CfPut(@out, off2, size2);
+            }
+            f4 += 1;
+        }
+        int f5 = 0;
+        int pat = atPrivate;
+        while (f5 < nfd) {
+            if (CdAt(fdt, f5, CdNew()) >= 0) {
+                int d5From = Cff.CzIndexAt(b, @base + fda, f5);
+                int d5To = d5From + Cff.CzIndexSize(b, @base + fda, f5);
+                CfTopKept(b, d5From, d5To, @out);
+                CfDictInt(@out, CdAt(fdt, f5, CdPsize()));
+                CfDictInt(@out, pat);
+                nome.Port.CellsPush(@out, CfOpPrivate());
+                pat += CdAt(fdt, f5, CdBlock());
+            }
+            f5 += 1;
+        }
+        // And the Private DICTs, each with its Subrs after it.
+        int f6 = 0;
+        while (f6 < nfd) {
+            if (CdAt(fdt, f6, CdNew()) >= 0) {
+                int d6From = @base + CdAt(fdt, f6, CdPoff());
+                int d6Psize = CdAt(fdt, f6, CdPsize());
+                int d6At = CdAt(fdt, f6, CdLsubrs());
+                CfCopy(b, d6From, d6From + d6Psize, @out);
+                if (d6At >= 0) {
+                    int pad = d6Psize;
+                    while (pad < CdAt(fdt, f6, CdLrel())) {
+                        nome.Port.CellsPush(@out, 0);
+                        pad += 1;
+                    }
+                    CfPruned(b, d6At, lused, CdAt(fdt, f6, CdLbase()), @out);
+                }
+            }
+            f6 += 1;
+        }
+        return CfOk();
+    }
     public static int CfSubset(byte[] b, nome.Port.Cells keep, nome.Port.Cells @out) {
         // The subset, as the bytes of a bare CFF. Answers a status; `out`
         // is empty for anything but `cf-ok`.
@@ -373,7 +1051,7 @@ public static class Cffsubset {
         // CID-keyed, and §18's FDArray is where such a font
         // keeps the Private DICTs this moves only one of.
         if (Cff.CzDictGet(b, top, topend, 12, 30, 0) >= 0) {
-            return CfCidKeyed();
+            return CfSubsetCid(b, @base, names, tops, strings, gsubrs, gend, top, topend, keep, @out);
         }
         // An `Encoding` operand of 0 or 1 names one of the two
         // built-in encodings and is not an offset; anything

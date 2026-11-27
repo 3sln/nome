@@ -127,6 +127,176 @@ public static class Bundledfonts {
         }
         return -1;
     }
+    public static int BfPackFamilies() {
+        return 5;
+    }
+    public static int BsHan() {
+        return 6;
+    }
+    public static int BsKana() {
+        return 7;
+    }
+    public static int BsHangul() {
+        return 8;
+    }
+    public static int BsBopomofo() {
+        return 9;
+    }
+    internal static int BfIn(int cp, int lo, int hi) {
+        if ((cp >= lo) && (cp <= hi)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int BfPackScript(int cp) {
+        // Which pack script `cp` is in: 1 Arabic, 2 Hebrew, 3 Devanagari,
+        // 4 Bengali, 5 Thai (the pack that many places after the bundled
+        // families), `bs-han` for Han and the CJK symbols, punctuation and
+        // full-width forms, `bs-kana`, `bs-hangul`, `bs-bopomofo`; 0 for
+        // a character no pack is for.
+        if (cp < 1424) {
+            return 0;
+        }
+        if (BfIn(cp, 1424, 1535) == 1) {
+            return 2;
+        }
+        if (BfIn(cp, 1536, 1791) == 1) {
+            return 1;
+        }
+        if (BfIn(cp, 1872, 1919) == 1) {
+            return 1;
+        }
+        if (BfIn(cp, 2160, 2303) == 1) {
+            return 1;
+        }
+        if (BfIn(cp, 2304, 2431) == 1) {
+            return 3;
+        }
+        if (BfIn(cp, 2432, 2559) == 1) {
+            return 4;
+        }
+        if (BfIn(cp, 3584, 3711) == 1) {
+            return 5;
+        }
+        if (BfIn(cp, 4352, 4607) == 1) {
+            return BsHangul();
+        }
+        if (BfIn(cp, 11904, 12351) == 1) {
+            return BsHan();
+        }
+        if (BfIn(cp, 12352, 12543) == 1) {
+            return BsKana();
+        }
+        if (BfIn(cp, 12544, 12591) == 1) {
+            return BsBopomofo();
+        }
+        if (BfIn(cp, 12592, 12687) == 1) {
+            return BsHangul();
+        }
+        if (BfIn(cp, 12688, 12703) == 1) {
+            return BsHan();
+        }
+        if (BfIn(cp, 12704, 12735) == 1) {
+            return BsBopomofo();
+        }
+        if (BfIn(cp, 12736, 12783) == 1) {
+            return BsHan();
+        }
+        if (BfIn(cp, 12784, 12799) == 1) {
+            return BsKana();
+        }
+        if (BfIn(cp, 12800, 19903) == 1) {
+            return BsHan();
+        }
+        if (BfIn(cp, 19968, 40959) == 1) {
+            return BsHan();
+        }
+        if (BfIn(cp, 43232, 43263) == 1) {
+            return 3;
+        }
+        if (BfIn(cp, 43360, 43391) == 1) {
+            return BsHangul();
+        }
+        if (BfIn(cp, 44032, 55295) == 1) {
+            return BsHangul();
+        }
+        if (BfIn(cp, 63744, 64255) == 1) {
+            return BsHan();
+        }
+        if (BfIn(cp, 64285, 64335) == 1) {
+            return 2;
+        }
+        if (BfIn(cp, 64336, 65023) == 1) {
+            return 1;
+        }
+        if (BfIn(cp, 65040, 65055) == 1) {
+            return BsHan();
+        }
+        if (BfIn(cp, 65072, 65103) == 1) {
+            return BsHan();
+        }
+        if (BfIn(cp, 65136, 65279) == 1) {
+            return 1;
+        }
+        if (BfIn(cp, 65381, 65439) == 1) {
+            return BsKana();
+        }
+        if (BfIn(cp, 65440, 65500) == 1) {
+            return BsHangul();
+        }
+        if (BfIn(cp, 65280, 65519) == 1) {
+            return BsHan();
+        }
+        if (BfIn(cp, 110592, 110959) == 1) {
+            return BsKana();
+        }
+        if (BfIn(cp, 127488, 127743) == 1) {
+            return BsHan();
+        }
+        if (BfIn(cp, 131072, 201551) == 1) {
+            return BsHan();
+        }
+        return 0;
+    }
+    public static int BfPackRank(int family, int script, int region) {
+        // How well pack family `family` suits a character of `script`,
+        // 0 best, -1 not at all. A one-script pack suits its script only.
+        // Among the four CJK packs (`region` is `ut-cjk-region`'s 0 to 3,
+        // or -1): kana is Japanese's, Hangul Korean's and Bopomofo
+        // Traditional Chinese's first; then the pack the content language
+        // names; then catalogue order.
+        int first = BfPackFamilies();
+        int cjk = BfPackFamilies() + 5;
+        if (script < 1) {
+            return -1;
+        }
+        if (script < BsHan()) {
+            if (family == ((first - 1) + script)) {
+                return 0;
+            }
+            return -1;
+        }
+        if ((family < cjk) || (family > (cjk + 3))) {
+            return -1;
+        }
+        int implied = -1;
+        if (script == BsKana()) {
+            implied = 0;
+        }
+        if (script == BsHangul()) {
+            implied = 1;
+        }
+        if (script == BsBopomofo()) {
+            implied = 3;
+        }
+        if ((implied >= 0) && (family == (cjk + implied))) {
+            return 0;
+        }
+        if ((region >= 0) && (family == (cjk + region))) {
+            return 1;
+        }
+        return 2 + (family - cjk);
+    }
     public static int BfMode(byte[] value) {
         // Full byte spelling; host adapters only transport the result.
         int n = nome.Port.BlobLen(value);

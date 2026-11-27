@@ -16008,6 +16008,74 @@ func main() {
       }
     }
 
+    // D1360: a CID-keyed CFF -- what the CJK packs are -- is embedded as a
+    // subset (`cf-subset-cid`). NotoSansCJKjpVertical.otf is CID-keyed with
+    // fourteen Font DICTs and a charset that is NOT the identity (a subset
+    // that kept Noto's CIDs), so the whole table it was embedded as before
+    // read each code, a glyph id, as a CID and drew blanks: the ink row is
+    // zero there. The subset maps each kept glyph to its original glyph id
+    // as its CID, so the codes stand.
+    if filter == "" || strings.Contains("B9 CID-keyed CFF", filter) {
+      font, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansCJKjpVertical.otf"))
+      if err != nil { panic(err) }
+      cidCfg := func(claim string) *nomeapi.Config {
+        cfg := nomeapi.NewConfig()
+        cfg.BaseURL = "https://cid.test/"
+        cfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: font} })
+        if claim != "" { cfg.Setting("conformance", claim) }
+        return cfg
+      }
+      cidHTML := `<!doctype html><html lang="ja"><head><title>CJK</title><style>@font-face{font-family:J;src:url(j.otf)}@page{size:400px 120px;margin:10px}body{font-family:J;font-size:40px}</style></head><body><p>日本「語」テスト</p></body></html>`
+      cidMedium := nomeapi.Medium{Inline: 400 * 64, FirstRoom: 120 * 64, NextRoom: 120 * 64}
+      cidPDF := nomeapi.New(cidCfg("")).Render(cidHTML, cidMedium)
+      check("B9 CID-keyed CFF: embedded as a CIDFontType0C subset a third the font's size or less",
+        fmt.Sprint(bytes.Contains(cidPDF, []byte("/CIDFontType0C")), len(cidPDF)*3 < len(font)), "true true")
+      cidFile := func(b []byte) string {
+        f, err := os.CreateTemp("", "nome-engine-cid-*.pdf")
+        if err != nil { panic(err) }
+        f.Write(b)
+        f.Close()
+        return f.Name()
+      }
+      plain := cidFile(cidPDF)
+      defer os.Remove(plain)
+      if need("qpdf", "B9 CID-keyed CFF: qpdf --check") {
+        _, err := exec.Command("qpdf", "--check", plain).Output()
+        check("B9 CID-keyed CFF: qpdf --check", fmt.Sprint(err), "<nil>")
+      }
+      if need("pdffonts", "B9 CID-keyed CFF: pdffonts") {
+        out, _ := exec.Command("pdffonts", plain).Output()
+        check("B9 CID-keyed CFF: pdffonts reads an embedded, subset Type 0C face with a ToUnicode",
+          fmt.Sprint(regexp.MustCompile(`CID Type 0C\s+Identity-H\s+yes yes yes`).Match(out)), "true")
+      }
+      if need("pdftotext", "B9 CID-keyed CFF: text") {
+        out, _ := exec.Command("pdftotext", "-enc", "UTF-8", plain, "-").Output()
+        check("B9 CID-keyed CFF: text", strings.TrimSpace(string(out)), "日本「語」テスト")
+      }
+      if need("pdftoppm", "B9 CID-keyed CFF: ink") {
+        // Grey pixels at 36 dpi; the glyphs, drawn, are a few hundred dark
+        // ones, and blanks are none.
+        out, _ := exec.Command("pdftoppm", "-r", "36", "-gray", "-singlefile", plain).Output()
+        ink := 0
+        if fields := strings.Fields(string(out[:min(len(out), 32)])); len(fields) >= 4 && fields[0] == "P5" {
+          head := len(strings.Join(fields[:4], "\n")) + 1
+          for _, v := range out[head:] {
+            if v < 128 { ink++ }
+          }
+        }
+        check("B9 CID-keyed CFF: the glyphs are drawn (dark pixels at 36 dpi)", fmt.Sprint(ink > 100), "true")
+      }
+      if need("verapdf", "B9 CID-keyed CFF: veraPDF PDF/A-2b") {
+        a2b := cidFile(nomeapi.New(cidCfg("PDF/A-2b")).Render(cidHTML, cidMedium))
+        defer os.Remove(a2b)
+        out, _ := exec.Command("verapdf", "--flavour", "2b", a2b).CombinedOutput()
+        m := regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out)
+        got := "no report"
+        if m != nil { got = string(m[1]) }
+        check("B9 CID-keyed CFF: veraPDF PDF/A-2b", got, "true")
+      }
+    }
+
     // B9 vertical text (css-writing-modes-4 5.1, UAX #50; OpenType `vert`,
     // `vmtx`, `VORG`). The medium is vertical-rl, 300px wide and 4000px
     // tall, so a line's frame turns about the page's right edge, x = 19200

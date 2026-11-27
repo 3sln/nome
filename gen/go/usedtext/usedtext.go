@@ -2089,6 +2089,110 @@ func UtOtLanguage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int
 	return key
 }
 
+func UtRegionJp() int32 {
+	return 0
+}
+
+func UtRegionKr() int32 {
+	return 1
+}
+
+func UtRegionSc() int32 {
+	return 2
+}
+
+func UtRegionTc() int32 {
+	return 3
+}
+
+func utScriptKey(text *port.Cells, from int32, to int32) int32 {
+	textV := text.V
+	// A four-letter ASCII subtag packed lower case, or 0.
+	if (to - from) != 4 {
+		return 0
+	}
+	var key int32 = 0
+	var i int32 = 0
+	for i < 4 {
+		var c int32 = textV[from+i]
+		if (c >= 65) && (c <= 90) {
+			c += 32
+		}
+		if (c < 97) || (c > 122) {
+			return 0
+		}
+		key = (key * 256) + c
+		i += 1
+	}
+	return key
+}
+
+func UtCjkRegion(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	textV := text.V
+	var a int32 = UtLangAttr(nodes, attrs, text, el)
+	if a < 0 {
+		return -1
+	}
+	var from int32 = dom.AttrAt(attrs, a, dom.AfValue())
+	var to int32 = from + dom.AttrAt(attrs, a, dom.AfValueSpan())
+	var cut int32 = 0
+	var region int32 = -1
+	for (from < to) && (kwtable.KwSpace(textV[from]) == 1) {
+		from += 1
+	}
+	for (from < to) && (kwtable.KwSpace(textV[to-1]) == 1) {
+		to -= 1
+	}
+	cut = from
+	for (cut < to) && (textV[cut] != 45) {
+		cut += 1
+	}
+	var primary int32 = utSubtagKey(text, from, cut)
+	// `ja`, `ko`; `zh` and `cmn` simplified, `yue` traditional.
+	if primary == 1784750112 {
+		return UtRegionJp()
+	}
+	if primary == 1802444832 {
+		return UtRegionKr()
+	}
+	if (primary == 2053644320) || (primary == 1668116000) {
+		region = UtRegionSc()
+	}
+	if primary == 2037736736 {
+		region = UtRegionTc()
+	}
+	if region < 0 {
+		return -1
+	}
+	for cut < to {
+		var start int32 = cut + 1
+		var stop int32 = cut + 1
+		for (stop < to) && (textV[stop] != 45) {
+			stop += 1
+		}
+		var script int32 = utScriptKey(text, start, stop)
+		var sub int32 = utSubtagKey(text, start, stop)
+		// `Hant`, `Hans`; then `TW` `HK` `MO`, `CN` `SG` `MY`.
+		if script == 1751215732 {
+			return UtRegionTc()
+		}
+		if script == 1751215731 {
+			return UtRegionSc()
+		}
+		if (sub == 1953964064) || ((sub == 1751851040) || (sub == 1835999264)) {
+			return UtRegionTc()
+		}
+		if (sub == 1668161568) || ((sub == 1936138272) || (sub == 1836654624)) {
+			return UtRegionSc()
+		}
+		if sub == 2037736736 {
+			region = UtRegionTc()
+		}
+		cut = stop
+	}
+	return region
+}
+
 func UtHyphenLanguage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
 	// Dictionary number for the content language, or -1 when unsupported.
 	return UtPrimaryLang(nodes, attrs, text, el, kwtable.KwtHyphenLanguage())

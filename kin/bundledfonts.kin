@@ -7,7 +7,7 @@
                                   bf-pack-names-at bf-pack-spans-len bf-pack-spans-at
                                   bf-pack-sheet-at]]
             [kin.lang :refer [defn return let set while if do comment + - * quot rem
-                              bit-xor bit-and < > <= >= == != and]]))
+                              bit-xor bit-and < > <= >= == != and or]]))
 
 ;; Optional packs (B9) are catalogued after the bundled faces: the same pinned
 ;; length and CRC-32, the same `nome-font:` URL shape, but their bytes exist
@@ -92,6 +92,91 @@
               (if (== j n) (return (bf-index-at 0 (+ row 2))))))
           (set row (+ row 4))))
     (return -1)))
+
+;; ------------------------------------------- script-driven fallback (D1360)
+;;
+;; A character no listed family covers is drawn, before any other bundled
+;; face, by a registered pack made for its script (SPEC 5.3). The pack's
+;; family id is `bf-family`'s: the five bundled families, then the packs in
+;; catalogue order (arabic 5, hebrew 6, devanagari 7, bengali 8, thai 9,
+;; cjk-jp 10, cjk-kr 11, cjk-sc 12, cjk-tc 13) -- `bundledfontstest` holds
+;; that order to the catalogue. The script is the character's Unicode block,
+;; which is all a pack is chosen by: the packs are one script each, and the
+;; four CJK packs each cover all of Han, kana and Hangul.
+
+(defn ^:pub ^I32 bf-pack-families [] (return 5))
+(defn ^:pub ^I32 bs-han [] (return 6))
+(defn ^:pub ^I32 bs-kana [] (return 7))
+(defn ^:pub ^I32 bs-hangul [] (return 8))
+(defn ^:pub ^I32 bs-bopomofo [] (return 9))
+
+(defn ^I32 bf-in [^I32 cp ^I32 lo ^I32 hi]
+  (if (and (>= cp lo) (<= cp hi)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 bf-pack-script [^I32 cp]
+  (comment "Which pack script `cp` is in: 1 Arabic, 2 Hebrew, 3 Devanagari,")
+  (comment "4 Bengali, 5 Thai (the pack that many places after the bundled")
+  (comment "families), `bs-han` for Han and the CJK symbols, punctuation and")
+  (comment "full-width forms, `bs-kana`, `bs-hangul`, `bs-bopomofo`; 0 for")
+  (comment "a character no pack is for.")
+  (if (< cp 1424) (return 0))
+  (if (== (bf-in cp 1424 1535) 1) (return 2))
+  (if (== (bf-in cp 1536 1791) 1) (return 1))
+  (if (== (bf-in cp 1872 1919) 1) (return 1))
+  (if (== (bf-in cp 2160 2303) 1) (return 1))
+  (if (== (bf-in cp 2304 2431) 1) (return 3))
+  (if (== (bf-in cp 2432 2559) 1) (return 4))
+  (if (== (bf-in cp 3584 3711) 1) (return 5))
+  (if (== (bf-in cp 4352 4607) 1) (return (bs-hangul)))
+  (if (== (bf-in cp 11904 12351) 1) (return (bs-han)))
+  (if (== (bf-in cp 12352 12543) 1) (return (bs-kana)))
+  (if (== (bf-in cp 12544 12591) 1) (return (bs-bopomofo)))
+  (if (== (bf-in cp 12592 12687) 1) (return (bs-hangul)))
+  (if (== (bf-in cp 12688 12703) 1) (return (bs-han)))
+  (if (== (bf-in cp 12704 12735) 1) (return (bs-bopomofo)))
+  (if (== (bf-in cp 12736 12783) 1) (return (bs-han)))
+  (if (== (bf-in cp 12784 12799) 1) (return (bs-kana)))
+  (if (== (bf-in cp 12800 19903) 1) (return (bs-han)))
+  (if (== (bf-in cp 19968 40959) 1) (return (bs-han)))
+  (if (== (bf-in cp 43232 43263) 1) (return 3))
+  (if (== (bf-in cp 43360 43391) 1) (return (bs-hangul)))
+  (if (== (bf-in cp 44032 55295) 1) (return (bs-hangul)))
+  (if (== (bf-in cp 63744 64255) 1) (return (bs-han)))
+  (if (== (bf-in cp 64285 64335) 1) (return 2))
+  (if (== (bf-in cp 64336 65023) 1) (return 1))
+  (if (== (bf-in cp 65040 65055) 1) (return (bs-han)))
+  (if (== (bf-in cp 65072 65103) 1) (return (bs-han)))
+  (if (== (bf-in cp 65136 65279) 1) (return 1))
+  (if (== (bf-in cp 65381 65439) 1) (return (bs-kana)))
+  (if (== (bf-in cp 65440 65500) 1) (return (bs-hangul)))
+  (if (== (bf-in cp 65280 65519) 1) (return (bs-han)))
+  (if (== (bf-in cp 110592 110959) 1) (return (bs-kana)))
+  (if (== (bf-in cp 127488 127743) 1) (return (bs-han)))
+  (if (== (bf-in cp 131072 201551) 1) (return (bs-han)))
+  (return 0))
+
+(defn ^:pub ^I32 bf-pack-rank [^I32 family ^I32 script ^I32 region]
+  (comment "How well pack family `family` suits a character of `script`,")
+  (comment "0 best, -1 not at all. A one-script pack suits its script only.")
+  (comment "Among the four CJK packs (`region` is `ut-cjk-region`'s 0 to 3,")
+  (comment "or -1): kana is Japanese's, Hangul Korean's and Bopomofo")
+  (comment "Traditional Chinese's first; then the pack the content language")
+  (comment "names; then catalogue order.")
+  (let [^I32 first (bf-pack-families)
+        ^I32 cjk (+ (bf-pack-families) 5)]
+    (if (< script 1) (return -1))
+    (if (< script (bs-han))
+      (do (if (== family (+ (- first 1) script)) (return 0))
+          (return -1)))
+    (if (or (< family cjk) (> family (+ cjk 3))) (return -1))
+    (let [^:mut ^I32 implied -1]
+      (if (== script (bs-kana)) (set implied 0))
+      (if (== script (bs-hangul)) (set implied 1))
+      (if (== script (bs-bopomofo)) (set implied 3))
+      (if (and (>= implied 0) (== family (+ cjk implied))) (return 0))
+      (if (and (>= region 0) (== family (+ cjk region))) (return 1))
+      (return (+ 2 (- family cjk))))))
 
 (defn ^:pub ^I32 bf-mode [^Blob value]
   (comment "Full byte spelling; host adapters only transport the result.")

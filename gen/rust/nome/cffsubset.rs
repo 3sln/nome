@@ -178,6 +178,14 @@ pub(crate) fn cf_op_moves(op: i32) -> i32 {
     if op == cf_op_private() {
         return 1;
     }
+    // A CID-keyed font's FDArray and FDSelect (D1360); a name-keyed
+    // one has neither.
+    if op == 1236 {
+        return 1;
+    }
+    if op == 1237 {
+        return 1;
+    }
     return 0;
 }
 pub(crate) fn cf_top_kept(b: &[u8], from: i32, to: i32, mut out: &mut crate::port::Cells) -> i32 {
@@ -320,6 +328,676 @@ pub(crate) fn cf_entry_size(present: i32, size: i32) -> i32 {
     }
     return 0;
 }
+pub fn cf_op_fdarray() -> i32 {
+    return 1236;
+}
+pub fn cf_op_fdselect() -> i32 {
+    return 1237;
+}
+pub fn cf_scan_budget() -> i32 {
+    return 16777216;
+}
+pub fn cf_off_size(last: i32) -> i32 {
+    // The fewest bytes an INDEX offset as large as `last` fits in.
+    if last < 256 {
+        return 1;
+    }
+    if last < 65536 {
+        return 2;
+    }
+    if last < 16777216 {
+        return 3;
+    }
+    return 4;
+}
+pub(crate) fn cf_put(mut out: &mut crate::port::Cells, v: i32, size: i32) -> i32 {
+    // `v` big-endian in `size` bytes.
+    if size >= 4 {
+        crate::port::cells_push(out, (v / 16777216) % 256);
+    }
+    if size >= 3 {
+        crate::port::cells_push(out, (v / 65536) % 256);
+    }
+    if size >= 2 {
+        crate::port::cells_push(out, (v / 256) % 256);
+    }
+    crate::port::cells_push(out, v % 256);
+    return 0;
+}
+pub fn cf_index_bytes(count: i32, data: i32) -> i32 {
+    // How long an INDEX of `count` elements and `data` bytes is,
+    // with the offset size `cf-off-size` picks for it.
+    if count == 0 {
+        return 2;
+    }
+    return (3 + ((count + 1) * cf_off_size(data + 1))) + data;
+}
+pub(crate) fn cf_u16(b: &[u8], at: i32) -> i32 {
+    return (fb_u8(b, at) * 256) + fb_u8(b, at + 1);
+}
+pub fn cf_fdselect_size(b: &[u8], at: i32, glyphs: i32, fds: i32) -> i32 {
+    // The FDSelect at `at`, measured and checked: format 0 is one FD
+    // a glyph; format 3 is ranges of a first glyph and an FD, the
+    // first starting at glyph 0, each after the one before, closed by
+    // a sentinel equal to the glyph count. Every FD must name a Font
+    // DICT the FDArray has. -1 for anything else.
+    if (at < 0) || (at >= crate::port::blob_len(b)) {
+        return -1;
+    }
+    let fmt: i32 = fb_u8(b, at);
+    if fmt == 0 {
+        if cf_span_ok(b, at, 1 + glyphs) == 0 {
+            return -1;
+        }
+        let mut g: i32 = 0;
+        while g < glyphs {
+            if fb_u8(b, (at + 1) + g) >= fds {
+                return -1;
+            }
+            g += 1;
+        }
+        return 1 + glyphs;
+    }
+    if fmt != 3 {
+        return -1;
+    }
+    if cf_span_ok(b, at, 3) == 0 {
+        return -1;
+    }
+    let n: i32 = cf_u16(b, at + 1);
+    let size: i32 = (3 + (n * 3)) + 2;
+    if n < 1 {
+        return -1;
+    }
+    if cf_span_ok(b, at, size) == 0 {
+        return -1;
+    }
+    if cf_u16(b, at + 3) != 0 {
+        return -1;
+    }
+    let mut r: i32 = 0;
+    while r < n {
+        let p: i32 = (at + 3) + (r * 3);
+        if cf_u16(b, p) >= cf_u16(b, p + 3) {
+            return -1;
+        }
+        if fb_u8(b, p + 2) >= fds {
+            return -1;
+        }
+        r += 1;
+    }
+    if cf_u16(b, (at + 3) + (n * 3)) != glyphs {
+        return -1;
+    }
+    return size;
+}
+pub fn cf_fd_of(b: &[u8], at: i32, g: i32) -> i32 {
+    // Glyph g's Font DICT, by an FDSelect `cf-fdselect-size` passed.
+    // Format 3's ranges are sorted, so they are halved rather than
+    // walked: a book's glyphs times a CJK font's thousands of ranges
+    // is otherwise the slowest thing here.
+    if fb_u8(b, at) == 0 {
+        return fb_u8(b, (at + 1) + g);
+    }
+    let mut lo: i32 = 0;
+    let mut hi: i32 = cf_u16(b, at + 1) - 1;
+    while lo < hi {
+        let mid: i32 = ((lo + hi) + 1) / 2;
+        if cf_u16(b, (at + 3) + (mid * 3)) <= g {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    return fb_u8(b, ((at + 3) + (lo * 3)) + 2);
+}
+pub(crate) fn cf_i16(b: &[u8], at: i32) -> i32 {
+    let v: i32 = cf_u16(b, at);
+    if v >= 32768 {
+        return v - 65536;
+    }
+    return v;
+}
+pub(crate) fn cf_call(b: &[u8], subrs: i32, stack: &mut crate::port::Cells, mut used: &mut crate::port::Cells, base: i32) -> i32 {
+    // The subroutine a `callsubr` or `callgsubr` names -- the top of
+    // the stack plus the INDEX's bias -- marked used, or -1.
+    if subrs < 0 {
+        return -1;
+    }
+    if crate::port::cells_len(stack) < 1 {
+        return -1;
+    }
+    let want: i32 = crate::port::cells_at(stack, crate::port::cells_len(stack) - 1) + cz_bias(cz_index_count(b, subrs));
+    if cz_index_at(b, subrs, want) < 0 {
+        return -1;
+    }
+    crate::port::cells_set(used, base + want, 1);
+    return want;
+}
+pub fn cf_scan(b: &[u8], cs: i32, g: i32, gsubrs: i32, lsubrs: i32, mut gused: &mut crate::port::Cells, mut lused: &mut crate::port::Cells, lbase: i32, mut stack: &mut crate::port::Cells, mut calls: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+    // Glyph g's charstring run for the subroutines it reaches, which
+    // are marked in `gused` (global) and `lused` from `lbase` (its Font
+    // DICT's local ones). The operators are `nome.cff`'s `cz-glyph`'s,
+    // with nothing drawn: the stack is kept because a call's number is
+    // on it and the stems are counted because a `hintmask`'s bytes are
+    // as many as the stems need. `budget`'s one cell is how many more
+    // operators may run before the font is refused.
+    crate::port::cells_drop(stack, 0);
+    crate::port::cells_drop(calls, 0);
+    let mut p: i32 = cz_index_at(b, cs, g);
+    let mut end: i32 = 0;
+    let mut nstems: i32 = 0;
+    if p < 0 {
+        return cf_truncated();
+    }
+    end = p + cz_index_size(b, cs, g);
+    while p >= 0 {
+        if p >= end {
+            // Off the end of a subroutine is its `return`; off
+            // the end of the charstring is a glyph with no
+            // `endchar`, which nothing can draw.
+            if crate::port::cells_len(calls) == 0 {
+                return cf_unsupported();
+            }
+            p = crate::port::cells_at(calls, crate::port::cells_len(calls) - 2);
+            end = crate::port::cells_at(calls, crate::port::cells_len(calls) - 1);
+            crate::port::cells_drop(calls, crate::port::cells_len(calls) - 2);
+        } else {
+            let v: i32 = fb_u8(b, p);
+            let n: i32 = crate::port::cells_len(stack);
+            crate::port::cells_set(budget, 0, crate::port::cells_at(budget, 0) - 1);
+            if crate::port::cells_at(budget, 0) < 0 {
+                return cf_unsupported();
+            }
+            if (v >= 32) || (v == 28) {
+                if n >= cz_max_stack() {
+                    return cf_unsupported();
+                }
+                if v == 28 {
+                    crate::port::cells_push(stack, cf_i16(b, p + 1));
+                    p += 3;
+                } else if v < 247 {
+                    crate::port::cells_push(stack, v - 139);
+                    p += 1;
+                } else if v < 251 {
+                    crate::port::cells_push(stack, ((v - 247) * 256) + (fb_u8(b, p + 1) + 108));
+                    p += 2;
+                } else if v < 255 {
+                    crate::port::cells_push(stack, (0 - ((v - 251) * 256)) - (fb_u8(b, p + 1) + 108));
+                    p += 2;
+                } else {
+                    crate::port::cells_push(stack, cf_i16(b, p + 1));
+                    p += 5;
+                }
+            } else {
+                p += 1;
+                if (v == 1) || ((v == 3) || ((v == 18) || (v == 23))) {
+                    nstems += n / 2;
+                    crate::port::cells_drop(stack, 0);
+                } else if (v == 19) || (v == 20) {
+                    nstems += n / 2;
+                    crate::port::cells_drop(stack, 0);
+                    p += (nstems + 7) / 8;
+                } else if (v == 10) || (v == 29) {
+                    if crate::port::cells_len(calls) >= (cz_max_depth() * 2) {
+                        return cf_unsupported();
+                    }
+                    let mut subrs: i32 = gsubrs;
+                    let mut want: i32 = -1;
+                    if v == 10 {
+                        subrs = lsubrs;
+                        want = cf_call(b, lsubrs, stack, lused, lbase);
+                    } else {
+                        want = cf_call(b, gsubrs, stack, gused, 0);
+                    }
+                    if want < 0 {
+                        return cf_unsupported();
+                    }
+                    crate::port::cells_drop(stack, n - 1);
+                    crate::port::cells_push(calls, p);
+                    crate::port::cells_push(calls, end);
+                    p = cz_index_at(b, subrs, want);
+                    end = p + cz_index_size(b, subrs, want);
+                } else if v == 11 {
+                    if crate::port::cells_len(calls) == 0 {
+                        return cf_unsupported();
+                    }
+                    p = crate::port::cells_at(calls, crate::port::cells_len(calls) - 2);
+                    end = crate::port::cells_at(calls, crate::port::cells_len(calls) - 1);
+                    crate::port::cells_drop(calls, crate::port::cells_len(calls) - 2);
+                } else if v == 14 {
+                    if n >= 4 {
+                        return cf_unsupported();
+                    }
+                    return cf_ok();
+                } else if v == 12 {
+                    let which: i32 = fb_u8(b, p);
+                    p += 1;
+                    if (which < 34) || (which > 37) {
+                        return cf_unsupported();
+                    }
+                    crate::port::cells_drop(stack, 0);
+                } else if (v == 0) || ((v == 2) || ((v == 9) || (v == 13))) {
+                    return cf_unsupported();
+                } else if (v == 15) || ((v == 16) || (v == 17)) {
+                    return cf_unsupported();
+                } else {
+                    crate::port::cells_drop(stack, 0);
+                }
+            }
+        }
+    }
+    return cf_unsupported();
+}
+pub fn cf_pruned_size(b: &[u8], at: i32, used: &mut crate::port::Cells, base: i32) -> i32 {
+    // The Subrs INDEX at `at` with every subroutine `used` does not
+    // mark emptied to one byte. Nothing when there is none.
+    if at < 0 {
+        return 0;
+    }
+    let n: i32 = cz_index_count(b, at);
+    let mut data: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        if crate::port::cells_at(used, base + i) == 1 {
+            data += cz_index_size(b, at, i);
+        } else {
+            data += 1;
+        }
+        i += 1;
+    }
+    return cf_index_bytes(n, data);
+}
+pub(crate) fn cf_pruned(b: &[u8], at: i32, used: &mut crate::port::Cells, base: i32, mut out: &mut crate::port::Cells) -> i32 {
+    if at < 0 {
+        return 0;
+    }
+    let n: i32 = cz_index_count(b, at);
+    let mut data: i32 = 0;
+    let mut i: i32 = 0;
+    crate::port::cells_push(out, n / 256);
+    crate::port::cells_push(out, n % 256);
+    if n == 0 {
+        return 0;
+    }
+    while i < n {
+        if crate::port::cells_at(used, base + i) == 1 {
+            data += cz_index_size(b, at, i);
+        } else {
+            data += 1;
+        }
+        i += 1;
+    }
+    let size: i32 = cf_off_size(data + 1);
+    let mut off: i32 = 1;
+    let mut j: i32 = 0;
+    crate::port::cells_push(out, size);
+    cf_put(out, off, size);
+    while j < n {
+        if crate::port::cells_at(used, base + j) == 1 {
+            off += cz_index_size(b, at, j);
+        } else {
+            off += 1;
+        }
+        cf_put(out, off, size);
+        j += 1;
+    }
+    let mut k: i32 = 0;
+    while k < n {
+        if crate::port::cells_at(used, base + k) == 1 {
+            cf_copy(b, cz_index_at(b, at, k), cz_index_at(b, at, k) + cz_index_size(b, at, k), out);
+        } else {
+            crate::port::cells_push(out, 11);
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn cf_cid_charset(kept: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Format 2: ranges of new glyph ids whose CIDs -- their original
+    // glyph ids -- run consecutively, as a first CID and how many
+    // follow it. `.notdef` is not in a charset.
+    crate::port::cells_push(out, 2);
+    let mut i: i32 = 1;
+    while i < crate::port::cells_len(kept) {
+        let first: i32 = crate::port::cells_at(kept, i);
+        let mut j: i32 = i;
+        while ((j + 1) < crate::port::cells_len(kept)) && ((crate::port::cells_at(kept, j + 1) == (crate::port::cells_at(kept, j) + 1)) && ((j - i) < 65535)) {
+            j += 1;
+        }
+        cf_put(out, first, 2);
+        cf_put(out, j - i, 2);
+        i = j + 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub(crate) fn cf_cid_fdselect(kept: &mut crate::port::Cells, fds: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Format 3 over the new glyph ids: a range where the new Font
+    // DICT number changes, and the glyph count as the sentinel.
+    let mut n: i32 = 0;
+    let mut i: i32 = 0;
+    crate::port::cells_push(out, 3);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    while i < crate::port::cells_len(kept) {
+        if (i == 0) || (crate::port::cells_at(fds, i) != crate::port::cells_at(fds, i - 1)) {
+            cf_put(out, i, 2);
+            crate::port::cells_push(out, crate::port::cells_at(fds, i));
+            n += 1;
+        }
+        i += 1;
+    }
+    cf_put(out, crate::port::cells_len(kept), 2);
+    crate::port::cells_set(out, 1, n / 256);
+    crate::port::cells_set(out, 2, n % 256);
+    return crate::port::cells_len(out);
+}
+pub(crate) fn cf_cid_index_head(mut out: &mut crate::port::Cells, count: i32, data: i32) -> i32 {
+    // An INDEX's count, offset size and nothing else: the caller
+    // writes the offsets, which only it knows.
+    crate::port::cells_push(out, count / 256);
+    crate::port::cells_push(out, count % 256);
+    if count > 0 {
+        crate::port::cells_push(out, cf_off_size(data + 1));
+    }
+    return cf_off_size(data + 1);
+}
+pub(crate) fn cd_stride() -> i32 {
+    return 8;
+}
+pub(crate) fn cd_poff() -> i32 {
+    return 0;
+}
+pub(crate) fn cd_psize() -> i32 {
+    return 1;
+}
+pub(crate) fn cd_lsubrs() -> i32 {
+    return 2;
+}
+pub(crate) fn cd_lrel() -> i32 {
+    return 3;
+}
+pub(crate) fn cd_lbase() -> i32 {
+    return 4;
+}
+pub(crate) fn cd_new() -> i32 {
+    return 5;
+}
+pub(crate) fn cd_kept() -> i32 {
+    return 6;
+}
+pub(crate) fn cd_block() -> i32 {
+    return 7;
+}
+pub(crate) fn cd_at(t: &mut crate::port::Cells, fd: i32, field: i32) -> i32 {
+    return crate::port::cells_at(t, (fd * cd_stride()) + field);
+}
+pub(crate) fn cd_set(mut t: &mut crate::port::Cells, fd: i32, field: i32, v: i32) -> i32 {
+    crate::port::cells_set(t, (fd * cd_stride()) + field, v);
+    return v;
+}
+pub fn cf_subset_cid(b: &[u8], base: i32, names: i32, tops: i32, strings: i32, gsubrs: i32, gend: i32, top: i32, topend: i32, keep: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The subset of a CID-keyed CFF whose header, Name, Top DICT,
+    // String and Global Subr INDEXes `cf-subset` has found and
+    // checked. Answers a status; `out` is empty for anything but
+    // `cf-ok`.
+    // 
+    // THE LAYOUT: header, Name INDEX, Top DICT INDEX, String INDEX,
+    // Global Subr INDEX (§4's order), then the charset, the FDSelect,
+    // the CharStrings, the FDArray, and each kept Font DICT's Private
+    // DICT with its local Subrs after it at the distance the DICT
+    // already says. Every size is known before a byte is written.
+    let cs: i32 = cz_dict_get(b, top, topend, cf_op_charstrings(), 0, 0);
+    let chset: i32 = cz_dict_get(b, top, topend, cf_op_charset(), 0, 0);
+    let fda: i32 = cz_dict_get(b, top, topend, 12, 36, 0);
+    let fsel: i32 = cz_dict_get(b, top, topend, 12, 37, 0);
+    if (cs < 0) || ((fda < 0) || (fsel < 0)) {
+        return cf_unsupported();
+    }
+    if chset <= 2 {
+        return cf_unsupported();
+    }
+    if cf_index_ok(b, base + cs) == 0 {
+        return cf_truncated();
+    }
+    if cf_index_ok(b, base + fda) == 0 {
+        return cf_truncated();
+    }
+    let glyphs: i32 = cz_index_count(b, base + cs);
+    let nfd: i32 = cz_index_count(b, base + fda);
+    let fdt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kfd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gused: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lused: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let calls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let budget: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let chs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fss: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut ltotal: i32 = 0;
+    if (glyphs < 1) || ((nfd < 1) || (nfd > 256)) {
+        return cf_unsupported();
+    }
+    if cf_charset_size(b, base + chset, glyphs) < 0 {
+        return cf_unsupported();
+    }
+    if cf_fdselect_size(b, base + fsel, glyphs, nfd) < 0 {
+        return cf_unsupported();
+    }
+    // Each Font DICT's Private DICT and local Subrs, found and
+    // checked as the name-keyed path checks its one.
+    let mut fd: i32 = 0;
+    while fd < nfd {
+        let fa_from: i32 = cz_index_at(b, base + fda, fd);
+        let fa_to: i32 = fa_from + cz_index_size(b, base + fda, fd);
+        let fa_psize: i32 = cz_dict_get(b, fa_from, fa_to, cf_op_private(), 0, 0);
+        let fa_poff: i32 = cz_dict_get(b, fa_from, fa_to, cf_op_private(), 0, 1);
+        let mut fa_at: i32 = -1;
+        let mut fa_rel: i32 = 0;
+        if (fa_poff < 0) || (fa_psize < 0) {
+            return cf_unsupported();
+        }
+        if cf_span_ok(b, base + fa_poff, fa_psize) == 0 {
+            return cf_truncated();
+        }
+        let fa_r: i32 = cz_dict_get(b, base + fa_poff, (base + fa_poff) + fa_psize, cf_op_subrs(), 0, 0);
+        if fa_r >= 0 {
+            if fa_r < fa_psize {
+                return cf_unsupported();
+            }
+            fa_rel = fa_r;
+            fa_at = (base + fa_poff) + fa_r;
+            if cf_index_ok(b, fa_at) == 0 {
+                return cf_truncated();
+            }
+        }
+        crate::port::cells_push(fdt, fa_poff);
+        crate::port::cells_push(fdt, fa_psize);
+        crate::port::cells_push(fdt, fa_at);
+        crate::port::cells_push(fdt, fa_rel);
+        crate::port::cells_push(fdt, ltotal);
+        crate::port::cells_push(fdt, -1);
+        crate::port::cells_push(fdt, 0);
+        crate::port::cells_push(fdt, 0);
+        if fa_at >= 0 {
+            ltotal += cz_index_count(b, fa_at);
+        }
+        fd += 1;
+    }
+    crate::port::cells_fill(gused, cz_index_count(b, gsubrs), 0);
+    crate::port::cells_fill(lused, ltotal, 0);
+    crate::port::cells_push(budget, cf_scan_budget());
+    // The glyphs: `.notdef` always, then the kept ones in order.
+    let mut g: i32 = 0;
+    while g < glyphs {
+        if (g == 0) || (cf_kept(keep, g) == 1) {
+            let f: i32 = cf_fd_of(b, base + fsel, g);
+            let st: i32 = cf_scan(b, base + cs, g, gsubrs, cd_at(fdt, f, cd_lsubrs()), gused, lused, cd_at(fdt, f, cd_lbase()), stack, calls, budget);
+            if st != cf_ok() {
+                return st;
+            }
+            crate::port::cells_push(kept, g);
+            crate::port::cells_push(kfd, f);
+            cd_set(fdt, f, cd_new(), 0);
+        }
+        g += 1;
+    }
+    // The Font DICTs kept, numbered in their original order.
+    let mut fd2: i32 = 0;
+    let mut next: i32 = 0;
+    while fd2 < nfd {
+        if cd_at(fdt, fd2, cd_new()) == 0 {
+            cd_set(fdt, fd2, cd_new(), next);
+            next += 1;
+        }
+        fd2 += 1;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(kfd) {
+        crate::port::cells_set(kfd, i, cd_at(fdt, crate::port::cells_at(kfd, i), cd_new()));
+        i += 1;
+    }
+    cf_cid_charset(kept, chs);
+    cf_cid_fdselect(kept, kfd, fss);
+    // The sizes. `cf-top-kept` writes to measure, so `out` is
+    // scratch until the layout is known.
+    let mut csdata: i32 = 0;
+    let mut fddata: i32 = 0;
+    let mut j: i32 = 0;
+    while j < crate::port::cells_len(kept) {
+        csdata += cz_index_size(b, base + cs, crate::port::cells_at(kept, j));
+        j += 1;
+    }
+    let mut fd3: i32 = 0;
+    while fd3 < nfd {
+        if cd_at(fdt, fd3, cd_new()) >= 0 {
+            let d3_from: i32 = cz_index_at(b, base + fda, fd3);
+            let d3_to: i32 = d3_from + cz_index_size(b, base + fda, fd3);
+            let d3_dict: i32 = cf_top_kept(b, d3_from, d3_to, out) + 11;
+            let d3_at: i32 = cd_at(fdt, fd3, cd_lsubrs());
+            let mut d3_block: i32 = cd_at(fdt, fd3, cd_psize());
+            crate::port::cells_drop(out, 0);
+            if d3_at >= 0 {
+                d3_block = cd_at(fdt, fd3, cd_lrel()) + cf_pruned_size(b, d3_at, lused, cd_at(fdt, fd3, cd_lbase()));
+            }
+            cd_set(fdt, fd3, cd_kept(), d3_dict);
+            cd_set(fdt, fd3, cd_block(), d3_block);
+            fddata += d3_dict;
+        }
+        fd3 += 1;
+    }
+    let nl: i32 = tops - names;
+    let sl: i32 = gsubrs - strings;
+    let gl: i32 = cf_pruned_size(b, gsubrs, gused, 0);
+    let kepttop: i32 = cf_top_kept(b, top, topend, out);
+    let tdl: i32 = kepttop + 26;
+    let at_tops: i32 = 4 + nl;
+    let at_strings: i32 = at_tops + (11 + tdl);
+    let at_gsubrs: i32 = at_strings + sl;
+    let at_charset: i32 = at_gsubrs + gl;
+    let at_fdselect: i32 = at_charset + crate::port::cells_len(chs);
+    let at_cs: i32 = at_fdselect + crate::port::cells_len(fss);
+    let at_fdarray: i32 = at_cs + cf_index_bytes(crate::port::cells_len(kept), csdata);
+    let at_private: i32 = at_fdarray + cf_index_bytes(next, fddata);
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, fb_u8(b, base));
+    crate::port::cells_push(out, fb_u8(b, base + 1));
+    crate::port::cells_push(out, 4);
+    crate::port::cells_push(out, fb_u8(b, base + 3));
+    cf_copy(b, names, tops, out);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 1);
+    crate::port::cells_push(out, 4);
+    cf_be32(out, 1);
+    cf_be32(out, 1 + tdl);
+    cf_top_kept(b, top, topend, out);
+    cf_dict_int(out, at_charset);
+    crate::port::cells_push(out, cf_op_charset());
+    cf_dict_int(out, at_cs);
+    crate::port::cells_push(out, cf_op_charstrings());
+    cf_dict_int(out, at_fdarray);
+    crate::port::cells_push(out, 12);
+    crate::port::cells_push(out, 36);
+    cf_dict_int(out, at_fdselect);
+    crate::port::cells_push(out, 12);
+    crate::port::cells_push(out, 37);
+    cf_copy(b, strings, gsubrs, out);
+    cf_pruned(b, gsubrs, gused, 0, out);
+    let mut c: i32 = 0;
+    while c < crate::port::cells_len(chs) {
+        crate::port::cells_push(out, crate::port::cells_at(chs, c));
+        c += 1;
+    }
+    let mut c2: i32 = 0;
+    while c2 < crate::port::cells_len(fss) {
+        crate::port::cells_push(out, crate::port::cells_at(fss, c2));
+        c2 += 1;
+    }
+    // The CharStrings: the kept glyphs' bytes, in order.
+    let size: i32 = cf_cid_index_head(out, crate::port::cells_len(kept), csdata);
+    let mut off: i32 = 1;
+    let mut k: i32 = 0;
+    cf_put(out, off, size);
+    while k < crate::port::cells_len(kept) {
+        off += cz_index_size(b, base + cs, crate::port::cells_at(kept, k));
+        cf_put(out, off, size);
+        k += 1;
+    }
+    let mut k2: i32 = 0;
+    while k2 < crate::port::cells_len(kept) {
+        let k2_from: i32 = cz_index_at(b, base + cs, crate::port::cells_at(kept, k2));
+        cf_copy(b, k2_from, k2_from + cz_index_size(b, base + cs, crate::port::cells_at(kept, k2)), out);
+        k2 += 1;
+    }
+    // The FDArray: each kept Font DICT as it was, with its
+    // `Private` written again for where its DICT now is.
+    let size2: i32 = cf_cid_index_head(out, next, fddata);
+    let mut off2: i32 = 1;
+    let mut f4: i32 = 0;
+    cf_put(out, off2, size2);
+    while f4 < nfd {
+        if cd_at(fdt, f4, cd_new()) >= 0 {
+            off2 += cd_at(fdt, f4, cd_kept());
+            cf_put(out, off2, size2);
+        }
+        f4 += 1;
+    }
+    let mut f5: i32 = 0;
+    let mut pat: i32 = at_private;
+    while f5 < nfd {
+        if cd_at(fdt, f5, cd_new()) >= 0 {
+            let d5_from: i32 = cz_index_at(b, base + fda, f5);
+            let d5_to: i32 = d5_from + cz_index_size(b, base + fda, f5);
+            cf_top_kept(b, d5_from, d5_to, out);
+            cf_dict_int(out, cd_at(fdt, f5, cd_psize()));
+            cf_dict_int(out, pat);
+            crate::port::cells_push(out, cf_op_private());
+            pat += cd_at(fdt, f5, cd_block());
+        }
+        f5 += 1;
+    }
+    // And the Private DICTs, each with its Subrs after it.
+    let mut f6: i32 = 0;
+    while f6 < nfd {
+        if cd_at(fdt, f6, cd_new()) >= 0 {
+            let d6_from: i32 = base + cd_at(fdt, f6, cd_poff());
+            let d6_psize: i32 = cd_at(fdt, f6, cd_psize());
+            let d6_at: i32 = cd_at(fdt, f6, cd_lsubrs());
+            cf_copy(b, d6_from, d6_from + d6_psize, out);
+            if d6_at >= 0 {
+                let mut pad: i32 = d6_psize;
+                while pad < cd_at(fdt, f6, cd_lrel()) {
+                    crate::port::cells_push(out, 0);
+                    pad += 1;
+                }
+                cf_pruned(b, d6_at, lused, cd_at(fdt, f6, cd_lbase()), out);
+            }
+        }
+        f6 += 1;
+    }
+    return cf_ok();
+}
 pub fn cf_subset(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // The subset, as the bytes of a bare CFF. Answers a status; `out`
     // is empty for anything but `cf-ok`.
@@ -373,7 +1051,7 @@ pub fn cf_subset(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::p
     // CID-keyed, and §18's FDArray is where such a font
     // keeps the Private DICTs this moves only one of.
     if cz_dict_get(b, top, topend, 12, 30, 0) >= 0 {
-        return cf_cid_keyed();
+        return cf_subset_cid(b, base, names, tops, strings, gsubrs, gend, top, topend, keep, out);
     }
     // An `Encoding` operand of 0 or 1 names one of the two
     // built-in encodings and is not an offset; anything

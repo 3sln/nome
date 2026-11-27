@@ -139,6 +139,184 @@ func BfFamily(text *port.Cells, at int32, n int32, kind int32) int32 {
 	return -1
 }
 
+func BfPackFamilies() int32 {
+	return 5
+}
+
+func BsHan() int32 {
+	return 6
+}
+
+func BsKana() int32 {
+	return 7
+}
+
+func BsHangul() int32 {
+	return 8
+}
+
+func BsBopomofo() int32 {
+	return 9
+}
+
+func bfIn(cp int32, lo int32, hi int32) int32 {
+	if (cp >= lo) && (cp <= hi) {
+		return 1
+	}
+	return 0
+}
+
+func BfPackScript(cp int32) int32 {
+	// Which pack script `cp` is in: 1 Arabic, 2 Hebrew, 3 Devanagari,
+	// 4 Bengali, 5 Thai (the pack that many places after the bundled
+	// families), `bs-han` for Han and the CJK symbols, punctuation and
+	// full-width forms, `bs-kana`, `bs-hangul`, `bs-bopomofo`; 0 for
+	// a character no pack is for.
+	if cp < 1424 {
+		return 0
+	}
+	if bfIn(cp, 1424, 1535) == 1 {
+		return 2
+	}
+	if bfIn(cp, 1536, 1791) == 1 {
+		return 1
+	}
+	if bfIn(cp, 1872, 1919) == 1 {
+		return 1
+	}
+	if bfIn(cp, 2160, 2303) == 1 {
+		return 1
+	}
+	if bfIn(cp, 2304, 2431) == 1 {
+		return 3
+	}
+	if bfIn(cp, 2432, 2559) == 1 {
+		return 4
+	}
+	if bfIn(cp, 3584, 3711) == 1 {
+		return 5
+	}
+	if bfIn(cp, 4352, 4607) == 1 {
+		return BsHangul()
+	}
+	if bfIn(cp, 11904, 12351) == 1 {
+		return BsHan()
+	}
+	if bfIn(cp, 12352, 12543) == 1 {
+		return BsKana()
+	}
+	if bfIn(cp, 12544, 12591) == 1 {
+		return BsBopomofo()
+	}
+	if bfIn(cp, 12592, 12687) == 1 {
+		return BsHangul()
+	}
+	if bfIn(cp, 12688, 12703) == 1 {
+		return BsHan()
+	}
+	if bfIn(cp, 12704, 12735) == 1 {
+		return BsBopomofo()
+	}
+	if bfIn(cp, 12736, 12783) == 1 {
+		return BsHan()
+	}
+	if bfIn(cp, 12784, 12799) == 1 {
+		return BsKana()
+	}
+	if bfIn(cp, 12800, 19903) == 1 {
+		return BsHan()
+	}
+	if bfIn(cp, 19968, 40959) == 1 {
+		return BsHan()
+	}
+	if bfIn(cp, 43232, 43263) == 1 {
+		return 3
+	}
+	if bfIn(cp, 43360, 43391) == 1 {
+		return BsHangul()
+	}
+	if bfIn(cp, 44032, 55295) == 1 {
+		return BsHangul()
+	}
+	if bfIn(cp, 63744, 64255) == 1 {
+		return BsHan()
+	}
+	if bfIn(cp, 64285, 64335) == 1 {
+		return 2
+	}
+	if bfIn(cp, 64336, 65023) == 1 {
+		return 1
+	}
+	if bfIn(cp, 65040, 65055) == 1 {
+		return BsHan()
+	}
+	if bfIn(cp, 65072, 65103) == 1 {
+		return BsHan()
+	}
+	if bfIn(cp, 65136, 65279) == 1 {
+		return 1
+	}
+	if bfIn(cp, 65381, 65439) == 1 {
+		return BsKana()
+	}
+	if bfIn(cp, 65440, 65500) == 1 {
+		return BsHangul()
+	}
+	if bfIn(cp, 65280, 65519) == 1 {
+		return BsHan()
+	}
+	if bfIn(cp, 110592, 110959) == 1 {
+		return BsKana()
+	}
+	if bfIn(cp, 127488, 127743) == 1 {
+		return BsHan()
+	}
+	if bfIn(cp, 131072, 201551) == 1 {
+		return BsHan()
+	}
+	return 0
+}
+
+func BfPackRank(family int32, script int32, region int32) int32 {
+	// How well pack family `family` suits a character of `script`,
+	// 0 best, -1 not at all. A one-script pack suits its script only.
+	// Among the four CJK packs (`region` is `ut-cjk-region`'s 0 to 3,
+	// or -1): kana is Japanese's, Hangul Korean's and Bopomofo
+	// Traditional Chinese's first; then the pack the content language
+	// names; then catalogue order.
+	var first int32 = BfPackFamilies()
+	var cjk int32 = BfPackFamilies() + 5
+	if script < 1 {
+		return -1
+	}
+	if script < BsHan() {
+		if family == ((first - 1) + script) {
+			return 0
+		}
+		return -1
+	}
+	if (family < cjk) || (family > (cjk + 3)) {
+		return -1
+	}
+	var implied int32 = -1
+	if script == BsKana() {
+		implied = 0
+	}
+	if script == BsHangul() {
+		implied = 1
+	}
+	if script == BsBopomofo() {
+		implied = 3
+	}
+	if (implied >= 0) && (family == (cjk + implied)) {
+		return 0
+	}
+	if (region >= 0) && (family == (cjk + region)) {
+		return 1
+	}
+	return 2 + (family - cjk)
+}
+
 func BfMode(value []byte) int32 {
 	// Full byte spelling; host adapters only transport the result.
 	var n int32 = port.BlobLen(value)

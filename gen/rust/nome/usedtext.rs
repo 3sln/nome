@@ -1853,6 +1853,102 @@ pub fn ut_ot_language(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     }
     return key;
 }
+pub fn ut_region_jp() -> i32 {
+    return 0;
+}
+pub fn ut_region_kr() -> i32 {
+    return 1;
+}
+pub fn ut_region_sc() -> i32 {
+    return 2;
+}
+pub fn ut_region_tc() -> i32 {
+    return 3;
+}
+pub(crate) fn ut_script_key(text: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // A four-letter ASCII subtag packed lower case, or 0.
+    if (to - from) != 4 {
+        return 0;
+    }
+    let mut key: i32 = 0;
+    let mut i: i32 = 0;
+    while i < 4 {
+        let mut c: i32 = crate::port::cells_at(text, from + i);
+        if (c >= 65) && (c <= 90) {
+            c += 32;
+        }
+        if (c < 97) || (c > 122) {
+            return 0;
+        }
+        key = (key * 256) + c;
+        i += 1;
+    }
+    return key;
+}
+pub fn ut_cjk_region(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    let a: i32 = ut_lang_attr(nodes, attrs, text, el);
+    if a < 0 {
+        return -1;
+    }
+    let mut from: i32 = attr_at(attrs, a, af_value());
+    let mut to: i32 = from + attr_at(attrs, a, af_value_span());
+    let mut cut: i32 = 0;
+    let mut region: i32 = -1;
+    while (from < to) && (kw_space(crate::port::cells_at(text, from)) == 1) {
+        from += 1;
+    }
+    while (from < to) && (kw_space(crate::port::cells_at(text, to - 1)) == 1) {
+        to -= 1;
+    }
+    cut = from;
+    while (cut < to) && (crate::port::cells_at(text, cut) != 45) {
+        cut += 1;
+    }
+    let primary: i32 = ut_subtag_key(text, from, cut);
+    // `ja`, `ko`; `zh` and `cmn` simplified, `yue` traditional.
+    if primary == 1784750112 {
+        return ut_region_jp();
+    }
+    if primary == 1802444832 {
+        return ut_region_kr();
+    }
+    if (primary == 2053644320) || (primary == 1668116000) {
+        region = ut_region_sc();
+    }
+    if primary == 2037736736 {
+        region = ut_region_tc();
+    }
+    if region < 0 {
+        return -1;
+    }
+    while cut < to {
+        let start: i32 = cut + 1;
+        let mut stop: i32 = cut + 1;
+        while (stop < to) && (crate::port::cells_at(text, stop) != 45) {
+            stop += 1;
+        }
+        let script: i32 = ut_script_key(text, start, stop);
+        let sub: i32 = ut_subtag_key(text, start, stop);
+        // `Hant`, `Hans`; then `TW` `HK` `MO`, `CN` `SG` `MY`.
+        if script == 1751215732 {
+            return ut_region_tc();
+        }
+        if script == 1751215731 {
+            return ut_region_sc();
+        }
+        if (sub == 1953964064) || ((sub == 1751851040) || (sub == 1835999264)) {
+            return ut_region_tc();
+        }
+        if (sub == 1668161568) || ((sub == 1936138272) || (sub == 1836654624)) {
+            return ut_region_sc();
+        }
+        if sub == 2037736736 {
+            region = ut_region_tc();
+        }
+        cut = stop;
+    }
+    return region;
+}
 pub fn ut_hyphen_language(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     // Dictionary number for the content language, or -1 when unsupported.
     return ut_primary_lang(nodes, attrs, text, el, kwt_hyphen_language());

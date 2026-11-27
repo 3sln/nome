@@ -125,6 +125,176 @@ pub fn bf_family(text: &mut crate::port::Cells, at: i32, n: i32, kind: i32) -> i
     }
     return -1;
 }
+pub fn bf_pack_families() -> i32 {
+    return 5;
+}
+pub fn bs_han() -> i32 {
+    return 6;
+}
+pub fn bs_kana() -> i32 {
+    return 7;
+}
+pub fn bs_hangul() -> i32 {
+    return 8;
+}
+pub fn bs_bopomofo() -> i32 {
+    return 9;
+}
+pub(crate) fn bf_in(cp: i32, lo: i32, hi: i32) -> i32 {
+    if (cp >= lo) && (cp <= hi) {
+        return 1;
+    }
+    return 0;
+}
+pub fn bf_pack_script(cp: i32) -> i32 {
+    // Which pack script `cp` is in: 1 Arabic, 2 Hebrew, 3 Devanagari,
+    // 4 Bengali, 5 Thai (the pack that many places after the bundled
+    // families), `bs-han` for Han and the CJK symbols, punctuation and
+    // full-width forms, `bs-kana`, `bs-hangul`, `bs-bopomofo`; 0 for
+    // a character no pack is for.
+    if cp < 1424 {
+        return 0;
+    }
+    if bf_in(cp, 1424, 1535) == 1 {
+        return 2;
+    }
+    if bf_in(cp, 1536, 1791) == 1 {
+        return 1;
+    }
+    if bf_in(cp, 1872, 1919) == 1 {
+        return 1;
+    }
+    if bf_in(cp, 2160, 2303) == 1 {
+        return 1;
+    }
+    if bf_in(cp, 2304, 2431) == 1 {
+        return 3;
+    }
+    if bf_in(cp, 2432, 2559) == 1 {
+        return 4;
+    }
+    if bf_in(cp, 3584, 3711) == 1 {
+        return 5;
+    }
+    if bf_in(cp, 4352, 4607) == 1 {
+        return bs_hangul();
+    }
+    if bf_in(cp, 11904, 12351) == 1 {
+        return bs_han();
+    }
+    if bf_in(cp, 12352, 12543) == 1 {
+        return bs_kana();
+    }
+    if bf_in(cp, 12544, 12591) == 1 {
+        return bs_bopomofo();
+    }
+    if bf_in(cp, 12592, 12687) == 1 {
+        return bs_hangul();
+    }
+    if bf_in(cp, 12688, 12703) == 1 {
+        return bs_han();
+    }
+    if bf_in(cp, 12704, 12735) == 1 {
+        return bs_bopomofo();
+    }
+    if bf_in(cp, 12736, 12783) == 1 {
+        return bs_han();
+    }
+    if bf_in(cp, 12784, 12799) == 1 {
+        return bs_kana();
+    }
+    if bf_in(cp, 12800, 19903) == 1 {
+        return bs_han();
+    }
+    if bf_in(cp, 19968, 40959) == 1 {
+        return bs_han();
+    }
+    if bf_in(cp, 43232, 43263) == 1 {
+        return 3;
+    }
+    if bf_in(cp, 43360, 43391) == 1 {
+        return bs_hangul();
+    }
+    if bf_in(cp, 44032, 55295) == 1 {
+        return bs_hangul();
+    }
+    if bf_in(cp, 63744, 64255) == 1 {
+        return bs_han();
+    }
+    if bf_in(cp, 64285, 64335) == 1 {
+        return 2;
+    }
+    if bf_in(cp, 64336, 65023) == 1 {
+        return 1;
+    }
+    if bf_in(cp, 65040, 65055) == 1 {
+        return bs_han();
+    }
+    if bf_in(cp, 65072, 65103) == 1 {
+        return bs_han();
+    }
+    if bf_in(cp, 65136, 65279) == 1 {
+        return 1;
+    }
+    if bf_in(cp, 65381, 65439) == 1 {
+        return bs_kana();
+    }
+    if bf_in(cp, 65440, 65500) == 1 {
+        return bs_hangul();
+    }
+    if bf_in(cp, 65280, 65519) == 1 {
+        return bs_han();
+    }
+    if bf_in(cp, 110592, 110959) == 1 {
+        return bs_kana();
+    }
+    if bf_in(cp, 127488, 127743) == 1 {
+        return bs_han();
+    }
+    if bf_in(cp, 131072, 201551) == 1 {
+        return bs_han();
+    }
+    return 0;
+}
+pub fn bf_pack_rank(family: i32, script: i32, region: i32) -> i32 {
+    // How well pack family `family` suits a character of `script`,
+    // 0 best, -1 not at all. A one-script pack suits its script only.
+    // Among the four CJK packs (`region` is `ut-cjk-region`'s 0 to 3,
+    // or -1): kana is Japanese's, Hangul Korean's and Bopomofo
+    // Traditional Chinese's first; then the pack the content language
+    // names; then catalogue order.
+    let first: i32 = bf_pack_families();
+    let cjk: i32 = bf_pack_families() + 5;
+    if script < 1 {
+        return -1;
+    }
+    if script < bs_han() {
+        if family == ((first - 1) + script) {
+            return 0;
+        }
+        return -1;
+    }
+    if (family < cjk) || (family > (cjk + 3)) {
+        return -1;
+    }
+    let mut implied: i32 = -1;
+    if script == bs_kana() {
+        implied = 0;
+    }
+    if script == bs_hangul() {
+        implied = 1;
+    }
+    if script == bs_bopomofo() {
+        implied = 3;
+    }
+    if (implied >= 0) && (family == (cjk + implied)) {
+        return 0;
+    }
+    if (region >= 0) && (family == (cjk + region)) {
+        return 1;
+    }
+    return 2 + (family - cjk);
+}
 pub fn bf_mode(value: &[u8]) -> i32 {
     // Full byte spelling; host adapters only transport the result.
     let n: i32 = crate::port::blob_len(value);

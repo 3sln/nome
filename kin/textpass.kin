@@ -961,7 +961,8 @@
         (cells-drop levels 0)))
     (return (cells-len levels))))
 
-(defn ^:pub ^I32 tp-para-faces [^Cells boxes ^Cells nodes ^Blob t
+(defn ^:pub ^I32 tp-para-faces [^Cells boxes ^Cells nodes ^Cells attrs
+                                ^Cells text ^Blob t
                                 ^Cells rows ^Cells sizes ^Blobs faces
                                 ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover
                                 ^Cells ranges ^:mut ^Cells memo
@@ -1001,7 +1002,7 @@
                 ^:mut ^I32 cf f]
             (if (> cp 32)
               (if (== (tf-covers-memo faces cover ranges memo f cp) 0)
-                (let [^I32 g (tf-face-drawing t rows nodes faces ff fnm ftx
+                (let [^I32 g (tf-face-drawing t rows nodes attrs text faces ff fnm ftx
                                               cover ranges memo fel cp)]
                   (if (>= g 0)
                     (set cf g)
@@ -1357,7 +1358,7 @@
               (cells-push lowner (cells-at owner 0))
               (set i (+ i 1))))
         (if (> (cells-len lcps) 0)
-          (let [^I32 lsize (tp-para-faces boxes nodes t rows sizes faces ff fnm
+          (let [^I32 lsize (tp-para-faces boxes nodes attrs text t rows sizes faces ff fnm
                                           ftx cover ranges memo lcps lowner el
                                           pface root bface lface lsizes)]
             (tp-script-runs lcps lscripts)
@@ -2138,7 +2139,7 @@
               (if (== (cells-len cps) 0) (return 0))))
         (comment "EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.")
         (tp-script-runs cps scripts)
-        (let-scratch paragraph-spacing [^I32 psize (tp-para-faces boxes nodes t rows sizes faces ff fnm
+        (let-scratch paragraph-spacing [^I32 psize (tp-para-faces boxes nodes attrs text t rows sizes faces ff fnm
                                         ftx cover ranges memo cps owner el
                                         pface root bface chface csizes)
               ^I32 upem (tf-upem memo pface)

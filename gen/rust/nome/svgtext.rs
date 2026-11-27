@@ -392,7 +392,7 @@ pub(crate) fn st_face(faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut cr
         f += 1;
     }
     css_tokenize(toks, &(bytes)[..]);
-    let got: i32 = fp_choose_drawing(&(bytes)[..], toks, ff, fnm, ftx, has, cp, 400000000, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    let got: i32 = fp_choose_drawing(&(bytes)[..], toks, ff, fnm, ftx, has, cp, -1, 400000000, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     if (got >= 0) && (got < ((faces).len() as i32)) {
         if crate::port::blob_len((faces)[(got) as usize]) == 0 {
             crate::port::face_pending(got);

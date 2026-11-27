@@ -1592,13 +1592,13 @@ public final class Mathlayout {
                 int gathering = 1;
                 int runScript = Script.scOtScript(cp);
                 if (Textfaces.tfCovers(faces, cover, ranges, face, cp) == 0) {
-                    f = Textfaces.tfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+                    f = Textfaces.tfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
                     if (f < 0) {
                         mode |= 2;
                         if (auto == 1) {
                             cp = nome.Port.cellsAt(original, c);
                             nome.Port.cellsSet(cps, c, cp);
-                            f = Textfaces.tfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+                            f = Textfaces.tfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
                         }
                         if (f < 0) {
                             f = face;

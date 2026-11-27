@@ -1607,13 +1607,13 @@ pub(crate) fn ml_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
             let mut gathering: i32 = 1;
             let mut run_script: i32 = sc_ot_script(cp);
             if tf_covers(faces, cover, ranges, face, cp) == 0 {
-                f = tf_face_drawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+                f = tf_face_drawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
                 if f < 0 {
                     mode |= 2;
                     if auto == 1 {
                         cp = crate::port::cells_at(original, c);
                         crate::port::cells_set(cps, c, cp);
-                        f = tf_face_drawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+                        f = tf_face_drawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
                     }
                     if f < 0 {
                         f = face;

@@ -425,7 +425,7 @@ func stFace(faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, de
 		f += 1
 	}
 	csstokens.CssTokenize(toks, port.BytesBlob(bytes))
-	var got int32 = fontpick.FpChooseDrawing(port.BytesBlob(bytes), toks, ff, fnm, ftx, has, cp, 400000000, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	var got int32 = fontpick.FpChooseDrawing(port.BytesBlob(bytes), toks, ff, fnm, ftx, has, cp, -1, 400000000, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	if (got >= 0) && (got < int32(len(faces))) {
 		if port.BlobLen((faces)[got]) == 0 {
 			port.FacePending(got)

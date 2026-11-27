@@ -698,7 +698,7 @@ public final class Document {
             nome.Port.Cells fspan = nome.Port.newCells();
             byte[] fdesc = faceTable(fspan);
             nome.Port.Cells wants = nome.Port.newCells();
-            int n = nome.Textfaces.tfDerivePlan(nodes, text, utText, utRows, utSizes,
+            int n = nome.Textfaces.tfDerivePlan(nodes, attrs, text, utText, utRows, utSizes,
                 cfg.rootFontSize, faceBlobs(), fdesc, fspan, wants);
             if (n < 0) { fillFaces(); continue; }
             for (int at = 0; at < nome.Port.cellsLen(wants); ) {

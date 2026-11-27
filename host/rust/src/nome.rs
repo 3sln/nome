@@ -3400,7 +3400,7 @@ impl Document {
             let mut wants = port::Cells::new();
             let n = {
                 let fb: Vec<&[u8]> = self.faces.iter().chain(self.derived.iter()).map(|f| &f.sfnt[..]).collect();
-                textfaces::tf_derive_plan(&mut self.nodes, &mut self.text, &self.ut_text,
+                textfaces::tf_derive_plan(&mut self.nodes, &mut self.attrs, &mut self.text, &self.ut_text,
                     &mut self.ut_rows, &mut self.ut_sizes, self.cfg.root_font_size, &fb, &fdesc,
                     &mut fspan, &mut wants)
             };

@@ -178,6 +178,14 @@ public final class Cffsubset {
         if (op == cfOpPrivate()) {
             return 1;
         }
+        // A CID-keyed font's FDArray and FDSelect (D1360); a name-keyed
+        // one has neither.
+        if (op == 1236) {
+            return 1;
+        }
+        if (op == 1237) {
+            return 1;
+        }
         return 0;
     }
     public static int cfTopKept(byte[] b, int from, int to, nome.Port.Cells out) {
@@ -320,6 +328,676 @@ public final class Cffsubset {
         }
         return 0;
     }
+    public static int cfOpFdarray() {
+        return 1236;
+    }
+    public static int cfOpFdselect() {
+        return 1237;
+    }
+    public static int cfScanBudget() {
+        return 16777216;
+    }
+    public static int cfOffSize(int last) {
+        // The fewest bytes an INDEX offset as large as `last` fits in.
+        if (last < 256) {
+            return 1;
+        }
+        if (last < 65536) {
+            return 2;
+        }
+        if (last < 16777216) {
+            return 3;
+        }
+        return 4;
+    }
+    public static int cfPut(nome.Port.Cells out, int v, int size) {
+        // `v` big-endian in `size` bytes.
+        if (size >= 4) {
+            nome.Port.cellsPush(out, (v / 16777216) % 256);
+        }
+        if (size >= 3) {
+            nome.Port.cellsPush(out, (v / 65536) % 256);
+        }
+        if (size >= 2) {
+            nome.Port.cellsPush(out, (v / 256) % 256);
+        }
+        nome.Port.cellsPush(out, v % 256);
+        return 0;
+    }
+    public static int cfIndexBytes(int count, int data) {
+        // How long an INDEX of `count` elements and `data` bytes is,
+        // with the offset size `cf-off-size` picks for it.
+        if (count == 0) {
+            return 2;
+        }
+        return (3 + ((count + 1) * cfOffSize(data + 1))) + data;
+    }
+    public static int cfU16(byte[] b, int at) {
+        return (Fontbytes.fbU8(b, at) * 256) + Fontbytes.fbU8(b, at + 1);
+    }
+    public static int cfFdselectSize(byte[] b, int at, int glyphs, int fds) {
+        // The FDSelect at `at`, measured and checked: format 0 is one FD
+        // a glyph; format 3 is ranges of a first glyph and an FD, the
+        // first starting at glyph 0, each after the one before, closed by
+        // a sentinel equal to the glyph count. Every FD must name a Font
+        // DICT the FDArray has. -1 for anything else.
+        if ((at < 0) || (at >= nome.Port.blobLen(b))) {
+            return -1;
+        }
+        int fmt = Fontbytes.fbU8(b, at);
+        if (fmt == 0) {
+            if (cfSpanOk(b, at, 1 + glyphs) == 0) {
+                return -1;
+            }
+            int g = 0;
+            while (g < glyphs) {
+                if (Fontbytes.fbU8(b, (at + 1) + g) >= fds) {
+                    return -1;
+                }
+                g += 1;
+            }
+            return 1 + glyphs;
+        }
+        if (fmt != 3) {
+            return -1;
+        }
+        if (cfSpanOk(b, at, 3) == 0) {
+            return -1;
+        }
+        int n = cfU16(b, at + 1);
+        int size = (3 + (n * 3)) + 2;
+        if (n < 1) {
+            return -1;
+        }
+        if (cfSpanOk(b, at, size) == 0) {
+            return -1;
+        }
+        if (cfU16(b, at + 3) != 0) {
+            return -1;
+        }
+        int r = 0;
+        while (r < n) {
+            int p = (at + 3) + (r * 3);
+            if (cfU16(b, p) >= cfU16(b, p + 3)) {
+                return -1;
+            }
+            if (Fontbytes.fbU8(b, p + 2) >= fds) {
+                return -1;
+            }
+            r += 1;
+        }
+        if (cfU16(b, (at + 3) + (n * 3)) != glyphs) {
+            return -1;
+        }
+        return size;
+    }
+    public static int cfFdOf(byte[] b, int at, int g) {
+        // Glyph g's Font DICT, by an FDSelect `cf-fdselect-size` passed.
+        // Format 3's ranges are sorted, so they are halved rather than
+        // walked: a book's glyphs times a CJK font's thousands of ranges
+        // is otherwise the slowest thing here.
+        if (Fontbytes.fbU8(b, at) == 0) {
+            return Fontbytes.fbU8(b, (at + 1) + g);
+        }
+        int lo = 0;
+        int hi = cfU16(b, at + 1) - 1;
+        while (lo < hi) {
+            int mid = ((lo + hi) + 1) / 2;
+            if (cfU16(b, (at + 3) + (mid * 3)) <= g) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return Fontbytes.fbU8(b, ((at + 3) + (lo * 3)) + 2);
+    }
+    public static int cfI16(byte[] b, int at) {
+        int v = cfU16(b, at);
+        if (v >= 32768) {
+            return v - 65536;
+        }
+        return v;
+    }
+    public static int cfCall(byte[] b, int subrs, nome.Port.Cells stack, nome.Port.Cells used, int base) {
+        // The subroutine a `callsubr` or `callgsubr` names -- the top of
+        // the stack plus the INDEX's bias -- marked used, or -1.
+        if (subrs < 0) {
+            return -1;
+        }
+        if (nome.Port.cellsLen(stack) < 1) {
+            return -1;
+        }
+        int want = nome.Port.cellsAt(stack, nome.Port.cellsLen(stack) - 1) + Cff.czBias(Cff.czIndexCount(b, subrs));
+        if (Cff.czIndexAt(b, subrs, want) < 0) {
+            return -1;
+        }
+        nome.Port.cellsSet(used, base + want, 1);
+        return want;
+    }
+    public static int cfScan(byte[] b, int cs, int g, int gsubrs, int lsubrs, nome.Port.Cells gused, nome.Port.Cells lused, int lbase, nome.Port.Cells stack, nome.Port.Cells calls, nome.Port.Cells budget) {
+        // Glyph g's charstring run for the subroutines it reaches, which
+        // are marked in `gused` (global) and `lused` from `lbase` (its Font
+        // DICT's local ones). The operators are `nome.cff`'s `cz-glyph`'s,
+        // with nothing drawn: the stack is kept because a call's number is
+        // on it and the stems are counted because a `hintmask`'s bytes are
+        // as many as the stems need. `budget`'s one cell is how many more
+        // operators may run before the font is refused.
+        nome.Port.cellsDrop(stack, 0);
+        nome.Port.cellsDrop(calls, 0);
+        int p = Cff.czIndexAt(b, cs, g);
+        int end = 0;
+        int nstems = 0;
+        if (p < 0) {
+            return cfTruncated();
+        }
+        end = p + Cff.czIndexSize(b, cs, g);
+        while (p >= 0) {
+            if (p >= end) {
+                // Off the end of a subroutine is its `return`; off
+                // the end of the charstring is a glyph with no
+                // `endchar`, which nothing can draw.
+                if (nome.Port.cellsLen(calls) == 0) {
+                    return cfUnsupported();
+                }
+                p = nome.Port.cellsAt(calls, nome.Port.cellsLen(calls) - 2);
+                end = nome.Port.cellsAt(calls, nome.Port.cellsLen(calls) - 1);
+                nome.Port.cellsDrop(calls, nome.Port.cellsLen(calls) - 2);
+            } else {
+                int v = Fontbytes.fbU8(b, p);
+                int n = nome.Port.cellsLen(stack);
+                nome.Port.cellsSet(budget, 0, nome.Port.cellsAt(budget, 0) - 1);
+                if (nome.Port.cellsAt(budget, 0) < 0) {
+                    return cfUnsupported();
+                }
+                if ((v >= 32) || (v == 28)) {
+                    if (n >= Cff.czMaxStack()) {
+                        return cfUnsupported();
+                    }
+                    if (v == 28) {
+                        nome.Port.cellsPush(stack, cfI16(b, p + 1));
+                        p += 3;
+                    } else if (v < 247) {
+                        nome.Port.cellsPush(stack, v - 139);
+                        p += 1;
+                    } else if (v < 251) {
+                        nome.Port.cellsPush(stack, ((v - 247) * 256) + (Fontbytes.fbU8(b, p + 1) + 108));
+                        p += 2;
+                    } else if (v < 255) {
+                        nome.Port.cellsPush(stack, (0 - ((v - 251) * 256)) - (Fontbytes.fbU8(b, p + 1) + 108));
+                        p += 2;
+                    } else {
+                        nome.Port.cellsPush(stack, cfI16(b, p + 1));
+                        p += 5;
+                    }
+                } else {
+                    p += 1;
+                    if ((v == 1) || ((v == 3) || ((v == 18) || (v == 23)))) {
+                        nstems += n / 2;
+                        nome.Port.cellsDrop(stack, 0);
+                    } else if ((v == 19) || (v == 20)) {
+                        nstems += n / 2;
+                        nome.Port.cellsDrop(stack, 0);
+                        p += (nstems + 7) / 8;
+                    } else if ((v == 10) || (v == 29)) {
+                        if (nome.Port.cellsLen(calls) >= (Cff.czMaxDepth() * 2)) {
+                            return cfUnsupported();
+                        }
+                        int subrs = gsubrs;
+                        int want = -1;
+                        if (v == 10) {
+                            subrs = lsubrs;
+                            want = cfCall(b, lsubrs, stack, lused, lbase);
+                        } else {
+                            want = cfCall(b, gsubrs, stack, gused, 0);
+                        }
+                        if (want < 0) {
+                            return cfUnsupported();
+                        }
+                        nome.Port.cellsDrop(stack, n - 1);
+                        nome.Port.cellsPush(calls, p);
+                        nome.Port.cellsPush(calls, end);
+                        p = Cff.czIndexAt(b, subrs, want);
+                        end = p + Cff.czIndexSize(b, subrs, want);
+                    } else if (v == 11) {
+                        if (nome.Port.cellsLen(calls) == 0) {
+                            return cfUnsupported();
+                        }
+                        p = nome.Port.cellsAt(calls, nome.Port.cellsLen(calls) - 2);
+                        end = nome.Port.cellsAt(calls, nome.Port.cellsLen(calls) - 1);
+                        nome.Port.cellsDrop(calls, nome.Port.cellsLen(calls) - 2);
+                    } else if (v == 14) {
+                        if (n >= 4) {
+                            return cfUnsupported();
+                        }
+                        return cfOk();
+                    } else if (v == 12) {
+                        int which = Fontbytes.fbU8(b, p);
+                        p += 1;
+                        if ((which < 34) || (which > 37)) {
+                            return cfUnsupported();
+                        }
+                        nome.Port.cellsDrop(stack, 0);
+                    } else if ((v == 0) || ((v == 2) || ((v == 9) || (v == 13)))) {
+                        return cfUnsupported();
+                    } else if ((v == 15) || ((v == 16) || (v == 17))) {
+                        return cfUnsupported();
+                    } else {
+                        nome.Port.cellsDrop(stack, 0);
+                    }
+                }
+            }
+        }
+        return cfUnsupported();
+    }
+    public static int cfPrunedSize(byte[] b, int at, nome.Port.Cells used, int base) {
+        // The Subrs INDEX at `at` with every subroutine `used` does not
+        // mark emptied to one byte. Nothing when there is none.
+        if (at < 0) {
+            return 0;
+        }
+        int n = Cff.czIndexCount(b, at);
+        int data = 0;
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.cellsAt(used, base + i) == 1) {
+                data += Cff.czIndexSize(b, at, i);
+            } else {
+                data += 1;
+            }
+            i += 1;
+        }
+        return cfIndexBytes(n, data);
+    }
+    public static int cfPruned(byte[] b, int at, nome.Port.Cells used, int base, nome.Port.Cells out) {
+        if (at < 0) {
+            return 0;
+        }
+        int n = Cff.czIndexCount(b, at);
+        int data = 0;
+        int i = 0;
+        nome.Port.cellsPush(out, n / 256);
+        nome.Port.cellsPush(out, n % 256);
+        if (n == 0) {
+            return 0;
+        }
+        while (i < n) {
+            if (nome.Port.cellsAt(used, base + i) == 1) {
+                data += Cff.czIndexSize(b, at, i);
+            } else {
+                data += 1;
+            }
+            i += 1;
+        }
+        int size = cfOffSize(data + 1);
+        int off = 1;
+        int j = 0;
+        nome.Port.cellsPush(out, size);
+        cfPut(out, off, size);
+        while (j < n) {
+            if (nome.Port.cellsAt(used, base + j) == 1) {
+                off += Cff.czIndexSize(b, at, j);
+            } else {
+                off += 1;
+            }
+            cfPut(out, off, size);
+            j += 1;
+        }
+        int k = 0;
+        while (k < n) {
+            if (nome.Port.cellsAt(used, base + k) == 1) {
+                cfCopy(b, Cff.czIndexAt(b, at, k), Cff.czIndexAt(b, at, k) + Cff.czIndexSize(b, at, k), out);
+            } else {
+                nome.Port.cellsPush(out, 11);
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int cfCidCharset(nome.Port.Cells kept, nome.Port.Cells out) {
+        // Format 2: ranges of new glyph ids whose CIDs -- their original
+        // glyph ids -- run consecutively, as a first CID and how many
+        // follow it. `.notdef` is not in a charset.
+        nome.Port.cellsPush(out, 2);
+        int i = 1;
+        while (i < nome.Port.cellsLen(kept)) {
+            int first = nome.Port.cellsAt(kept, i);
+            int j = i;
+            while (((j + 1) < nome.Port.cellsLen(kept)) && ((nome.Port.cellsAt(kept, j + 1) == (nome.Port.cellsAt(kept, j) + 1)) && ((j - i) < 65535))) {
+                j += 1;
+            }
+            cfPut(out, first, 2);
+            cfPut(out, j - i, 2);
+            i = j + 1;
+        }
+        return nome.Port.cellsLen(out);
+    }
+    public static int cfCidFdselect(nome.Port.Cells kept, nome.Port.Cells fds, nome.Port.Cells out) {
+        // Format 3 over the new glyph ids: a range where the new Font
+        // DICT number changes, and the glyph count as the sentinel.
+        int n = 0;
+        int i = 0;
+        nome.Port.cellsPush(out, 3);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 0);
+        while (i < nome.Port.cellsLen(kept)) {
+            if ((i == 0) || (nome.Port.cellsAt(fds, i) != nome.Port.cellsAt(fds, i - 1))) {
+                cfPut(out, i, 2);
+                nome.Port.cellsPush(out, nome.Port.cellsAt(fds, i));
+                n += 1;
+            }
+            i += 1;
+        }
+        cfPut(out, nome.Port.cellsLen(kept), 2);
+        nome.Port.cellsSet(out, 1, n / 256);
+        nome.Port.cellsSet(out, 2, n % 256);
+        return nome.Port.cellsLen(out);
+    }
+    public static int cfCidIndexHead(nome.Port.Cells out, int count, int data) {
+        // An INDEX's count, offset size and nothing else: the caller
+        // writes the offsets, which only it knows.
+        nome.Port.cellsPush(out, count / 256);
+        nome.Port.cellsPush(out, count % 256);
+        if (count > 0) {
+            nome.Port.cellsPush(out, cfOffSize(data + 1));
+        }
+        return cfOffSize(data + 1);
+    }
+    public static int cdStride() {
+        return 8;
+    }
+    public static int cdPoff() {
+        return 0;
+    }
+    public static int cdPsize() {
+        return 1;
+    }
+    public static int cdLsubrs() {
+        return 2;
+    }
+    public static int cdLrel() {
+        return 3;
+    }
+    public static int cdLbase() {
+        return 4;
+    }
+    public static int cdNew() {
+        return 5;
+    }
+    public static int cdKept() {
+        return 6;
+    }
+    public static int cdBlock() {
+        return 7;
+    }
+    public static int cdAt(nome.Port.Cells t, int fd, int field) {
+        return nome.Port.cellsAt(t, (fd * cdStride()) + field);
+    }
+    public static int cdSet(nome.Port.Cells t, int fd, int field, int v) {
+        nome.Port.cellsSet(t, (fd * cdStride()) + field, v);
+        return v;
+    }
+    public static int cfSubsetCid(byte[] b, int base, int names, int tops, int strings, int gsubrs, int gend, int top, int topend, nome.Port.Cells keep, nome.Port.Cells out) {
+        // The subset of a CID-keyed CFF whose header, Name, Top DICT,
+        // String and Global Subr INDEXes `cf-subset` has found and
+        // checked. Answers a status; `out` is empty for anything but
+        // `cf-ok`.
+        // 
+        // THE LAYOUT: header, Name INDEX, Top DICT INDEX, String INDEX,
+        // Global Subr INDEX (§4's order), then the charset, the FDSelect,
+        // the CharStrings, the FDArray, and each kept Font DICT's Private
+        // DICT with its local Subrs after it at the distance the DICT
+        // already says. Every size is known before a byte is written.
+        int cs = Cff.czDictGet(b, top, topend, cfOpCharstrings(), 0, 0);
+        int chset = Cff.czDictGet(b, top, topend, cfOpCharset(), 0, 0);
+        int fda = Cff.czDictGet(b, top, topend, 12, 36, 0);
+        int fsel = Cff.czDictGet(b, top, topend, 12, 37, 0);
+        if ((cs < 0) || ((fda < 0) || (fsel < 0))) {
+            return cfUnsupported();
+        }
+        if (chset <= 2) {
+            return cfUnsupported();
+        }
+        if (cfIndexOk(b, base + cs) == 0) {
+            return cfTruncated();
+        }
+        if (cfIndexOk(b, base + fda) == 0) {
+            return cfTruncated();
+        }
+        int glyphs = Cff.czIndexCount(b, base + cs);
+        int nfd = Cff.czIndexCount(b, base + fda);
+        nome.Port.Cells fdt = nome.Port.newCells();
+        nome.Port.Cells kept = nome.Port.newCells();
+        nome.Port.Cells kfd = nome.Port.newCells();
+        nome.Port.Cells gused = nome.Port.newCells();
+        nome.Port.Cells lused = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells calls = nome.Port.newCells();
+        nome.Port.Cells budget = nome.Port.newCells();
+        nome.Port.Cells chs = nome.Port.newCells();
+        nome.Port.Cells fss = nome.Port.newCells();
+        int ltotal = 0;
+        if ((glyphs < 1) || ((nfd < 1) || (nfd > 256))) {
+            return cfUnsupported();
+        }
+        if (cfCharsetSize(b, base + chset, glyphs) < 0) {
+            return cfUnsupported();
+        }
+        if (cfFdselectSize(b, base + fsel, glyphs, nfd) < 0) {
+            return cfUnsupported();
+        }
+        // Each Font DICT's Private DICT and local Subrs, found and
+        // checked as the name-keyed path checks its one.
+        int fd = 0;
+        while (fd < nfd) {
+            int faFrom = Cff.czIndexAt(b, base + fda, fd);
+            int faTo = faFrom + Cff.czIndexSize(b, base + fda, fd);
+            int faPsize = Cff.czDictGet(b, faFrom, faTo, cfOpPrivate(), 0, 0);
+            int faPoff = Cff.czDictGet(b, faFrom, faTo, cfOpPrivate(), 0, 1);
+            int faAt = -1;
+            int faRel = 0;
+            if ((faPoff < 0) || (faPsize < 0)) {
+                return cfUnsupported();
+            }
+            if (cfSpanOk(b, base + faPoff, faPsize) == 0) {
+                return cfTruncated();
+            }
+            int faR = Cff.czDictGet(b, base + faPoff, (base + faPoff) + faPsize, cfOpSubrs(), 0, 0);
+            if (faR >= 0) {
+                if (faR < faPsize) {
+                    return cfUnsupported();
+                }
+                faRel = faR;
+                faAt = (base + faPoff) + faR;
+                if (cfIndexOk(b, faAt) == 0) {
+                    return cfTruncated();
+                }
+            }
+            nome.Port.cellsPush(fdt, faPoff);
+            nome.Port.cellsPush(fdt, faPsize);
+            nome.Port.cellsPush(fdt, faAt);
+            nome.Port.cellsPush(fdt, faRel);
+            nome.Port.cellsPush(fdt, ltotal);
+            nome.Port.cellsPush(fdt, -1);
+            nome.Port.cellsPush(fdt, 0);
+            nome.Port.cellsPush(fdt, 0);
+            if (faAt >= 0) {
+                ltotal += Cff.czIndexCount(b, faAt);
+            }
+            fd += 1;
+        }
+        nome.Port.cellsFill(gused, Cff.czIndexCount(b, gsubrs), 0);
+        nome.Port.cellsFill(lused, ltotal, 0);
+        nome.Port.cellsPush(budget, cfScanBudget());
+        // The glyphs: `.notdef` always, then the kept ones in order.
+        int g = 0;
+        while (g < glyphs) {
+            if ((g == 0) || (cfKept(keep, g) == 1)) {
+                int f = cfFdOf(b, base + fsel, g);
+                int st = cfScan(b, base + cs, g, gsubrs, cdAt(fdt, f, cdLsubrs()), gused, lused, cdAt(fdt, f, cdLbase()), stack, calls, budget);
+                if (st != cfOk()) {
+                    return st;
+                }
+                nome.Port.cellsPush(kept, g);
+                nome.Port.cellsPush(kfd, f);
+                cdSet(fdt, f, cdNew(), 0);
+            }
+            g += 1;
+        }
+        // The Font DICTs kept, numbered in their original order.
+        int fd2 = 0;
+        int next = 0;
+        while (fd2 < nfd) {
+            if (cdAt(fdt, fd2, cdNew()) == 0) {
+                cdSet(fdt, fd2, cdNew(), next);
+                next += 1;
+            }
+            fd2 += 1;
+        }
+        int i = 0;
+        while (i < nome.Port.cellsLen(kfd)) {
+            nome.Port.cellsSet(kfd, i, cdAt(fdt, nome.Port.cellsAt(kfd, i), cdNew()));
+            i += 1;
+        }
+        cfCidCharset(kept, chs);
+        cfCidFdselect(kept, kfd, fss);
+        // The sizes. `cf-top-kept` writes to measure, so `out` is
+        // scratch until the layout is known.
+        int csdata = 0;
+        int fddata = 0;
+        int j = 0;
+        while (j < nome.Port.cellsLen(kept)) {
+            csdata += Cff.czIndexSize(b, base + cs, nome.Port.cellsAt(kept, j));
+            j += 1;
+        }
+        int fd3 = 0;
+        while (fd3 < nfd) {
+            if (cdAt(fdt, fd3, cdNew()) >= 0) {
+                int d3From = Cff.czIndexAt(b, base + fda, fd3);
+                int d3To = d3From + Cff.czIndexSize(b, base + fda, fd3);
+                int d3Dict = cfTopKept(b, d3From, d3To, out) + 11;
+                int d3At = cdAt(fdt, fd3, cdLsubrs());
+                int d3Block = cdAt(fdt, fd3, cdPsize());
+                nome.Port.cellsDrop(out, 0);
+                if (d3At >= 0) {
+                    d3Block = cdAt(fdt, fd3, cdLrel()) + cfPrunedSize(b, d3At, lused, cdAt(fdt, fd3, cdLbase()));
+                }
+                cdSet(fdt, fd3, cdKept(), d3Dict);
+                cdSet(fdt, fd3, cdBlock(), d3Block);
+                fddata += d3Dict;
+            }
+            fd3 += 1;
+        }
+        int nl = tops - names;
+        int sl = gsubrs - strings;
+        int gl = cfPrunedSize(b, gsubrs, gused, 0);
+        int kepttop = cfTopKept(b, top, topend, out);
+        int tdl = kepttop + 26;
+        int atTops = 4 + nl;
+        int atStrings = atTops + (11 + tdl);
+        int atGsubrs = atStrings + sl;
+        int atCharset = atGsubrs + gl;
+        int atFdselect = atCharset + nome.Port.cellsLen(chs);
+        int atCs = atFdselect + nome.Port.cellsLen(fss);
+        int atFdarray = atCs + cfIndexBytes(nome.Port.cellsLen(kept), csdata);
+        int atPrivate = atFdarray + cfIndexBytes(next, fddata);
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, Fontbytes.fbU8(b, base));
+        nome.Port.cellsPush(out, Fontbytes.fbU8(b, base + 1));
+        nome.Port.cellsPush(out, 4);
+        nome.Port.cellsPush(out, Fontbytes.fbU8(b, base + 3));
+        cfCopy(b, names, tops, out);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 1);
+        nome.Port.cellsPush(out, 4);
+        cfBe32(out, 1);
+        cfBe32(out, 1 + tdl);
+        cfTopKept(b, top, topend, out);
+        cfDictInt(out, atCharset);
+        nome.Port.cellsPush(out, cfOpCharset());
+        cfDictInt(out, atCs);
+        nome.Port.cellsPush(out, cfOpCharstrings());
+        cfDictInt(out, atFdarray);
+        nome.Port.cellsPush(out, 12);
+        nome.Port.cellsPush(out, 36);
+        cfDictInt(out, atFdselect);
+        nome.Port.cellsPush(out, 12);
+        nome.Port.cellsPush(out, 37);
+        cfCopy(b, strings, gsubrs, out);
+        cfPruned(b, gsubrs, gused, 0, out);
+        int c = 0;
+        while (c < nome.Port.cellsLen(chs)) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(chs, c));
+            c += 1;
+        }
+        int c2 = 0;
+        while (c2 < nome.Port.cellsLen(fss)) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(fss, c2));
+            c2 += 1;
+        }
+        // The CharStrings: the kept glyphs' bytes, in order.
+        int size = cfCidIndexHead(out, nome.Port.cellsLen(kept), csdata);
+        int off = 1;
+        int k = 0;
+        cfPut(out, off, size);
+        while (k < nome.Port.cellsLen(kept)) {
+            off += Cff.czIndexSize(b, base + cs, nome.Port.cellsAt(kept, k));
+            cfPut(out, off, size);
+            k += 1;
+        }
+        int k2 = 0;
+        while (k2 < nome.Port.cellsLen(kept)) {
+            int k2From = Cff.czIndexAt(b, base + cs, nome.Port.cellsAt(kept, k2));
+            cfCopy(b, k2From, k2From + Cff.czIndexSize(b, base + cs, nome.Port.cellsAt(kept, k2)), out);
+            k2 += 1;
+        }
+        // The FDArray: each kept Font DICT as it was, with its
+        // `Private` written again for where its DICT now is.
+        int size2 = cfCidIndexHead(out, next, fddata);
+        int off2 = 1;
+        int f4 = 0;
+        cfPut(out, off2, size2);
+        while (f4 < nfd) {
+            if (cdAt(fdt, f4, cdNew()) >= 0) {
+                off2 += cdAt(fdt, f4, cdKept());
+                cfPut(out, off2, size2);
+            }
+            f4 += 1;
+        }
+        int f5 = 0;
+        int pat = atPrivate;
+        while (f5 < nfd) {
+            if (cdAt(fdt, f5, cdNew()) >= 0) {
+                int d5From = Cff.czIndexAt(b, base + fda, f5);
+                int d5To = d5From + Cff.czIndexSize(b, base + fda, f5);
+                cfTopKept(b, d5From, d5To, out);
+                cfDictInt(out, cdAt(fdt, f5, cdPsize()));
+                cfDictInt(out, pat);
+                nome.Port.cellsPush(out, cfOpPrivate());
+                pat += cdAt(fdt, f5, cdBlock());
+            }
+            f5 += 1;
+        }
+        // And the Private DICTs, each with its Subrs after it.
+        int f6 = 0;
+        while (f6 < nfd) {
+            if (cdAt(fdt, f6, cdNew()) >= 0) {
+                int d6From = base + cdAt(fdt, f6, cdPoff());
+                int d6Psize = cdAt(fdt, f6, cdPsize());
+                int d6At = cdAt(fdt, f6, cdLsubrs());
+                cfCopy(b, d6From, d6From + d6Psize, out);
+                if (d6At >= 0) {
+                    int pad = d6Psize;
+                    while (pad < cdAt(fdt, f6, cdLrel())) {
+                        nome.Port.cellsPush(out, 0);
+                        pad += 1;
+                    }
+                    cfPruned(b, d6At, lused, cdAt(fdt, f6, cdLbase()), out);
+                }
+            }
+            f6 += 1;
+        }
+        return cfOk();
+    }
     public static int cfSubset(byte[] b, nome.Port.Cells keep, nome.Port.Cells out) {
         // The subset, as the bytes of a bare CFF. Answers a status; `out`
         // is empty for anything but `cf-ok`.
@@ -373,7 +1051,7 @@ public final class Cffsubset {
         // CID-keyed, and §18's FDArray is where such a font
         // keeps the Private DICTs this moves only one of.
         if (Cff.czDictGet(b, top, topend, 12, 30, 0) >= 0) {
-            return cfCidKeyed();
+            return cfSubsetCid(b, base, names, tops, strings, gsubrs, gend, top, topend, keep, out);
         }
         // An `Encoding` operand of 0 or 1 names one of the two
         // built-in encodings and is not an offset; anything

@@ -593,7 +593,44 @@ pub fn fp_choose(b: &[u8], toks: &mut crate::port::Cells, faces: &mut crate::por
     }
     return 0;
 }
-pub fn fp_choose_drawing(b: &[u8], toks: &mut crate::port::Cells, faces: &mut crate::port::Cells, names: &mut crate::port::Cells, text: &mut crate::port::Cells, has: &mut crate::port::Cells, cp: i32, inherited: i32, mut work: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut live: &mut crate::port::Cells, mut rank: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells) -> i32 {
+pub fn fp_cjk_script(cp: i32) -> i32 {
+    // D1360: whether `cp` is one the CJK packs share, whose pack the
+    // content language chooses.
+    if bf_pack_script(cp) >= bs_han() {
+        return 1;
+    }
+    return 0;
+}
+pub fn fp_script_pack(names: &mut crate::port::Cells, text: &mut crate::port::Cells, has: &mut crate::port::Cells, cp: i32, region: i32) -> i32 {
+    // D1360: the face of the registered pack best suited to `cp`'s
+    // script (`bf-pack-script`, `bf-pack-rank` over `region`, the
+    // content language's CJK region or -1) among the faces `has`
+    // marks, or -1 -- always -1 where no pack is registered, so a
+    // configuration without packs falls back as it always did. The
+    // first face of the best rank wins.
+    let script: i32 = bf_pack_script(cp);
+    let mut best: i32 = -1;
+    let mut rank: i32 = 0;
+    let mut k: i32 = 0;
+    if script == 0 {
+        return -1;
+    }
+    while k < fn_count(names) {
+        if (k < crate::port::cells_len(has)) && (crate::port::cells_at(has, k) == 1) {
+            let family: i32 = bf_family(text, fn_at(names, k, nf_at()), fn_at(names, k, nf_n()), 3);
+            if family >= bf_pack_families() {
+                let r: i32 = bf_pack_rank(family, script, region);
+                if (r >= 0) && ((best < 0) || (r < rank)) {
+                    best = k;
+                    rank = r;
+                }
+            }
+        }
+        k += 1;
+    }
+    return best;
+}
+pub fn fp_choose_drawing(b: &[u8], toks: &mut crate::port::Cells, faces: &mut crate::port::Cells, names: &mut crate::port::Cells, text: &mut crate::port::Cells, has: &mut crate::port::Cells, cp: i32, region: i32, inherited: i32, mut work: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut live: &mut crate::port::Cells, mut rank: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells) -> i32 {
     // The face that DRAWS `cp` for an element (D915): `fp-choose` with
     // each face covering `cp` exactly where its character map has it --
     // `has`, one cell a face, which the host reads from each `cmap`. So
@@ -629,6 +666,21 @@ pub fn fp_choose_drawing(b: &[u8], toks: &mut crate::port::Cells, faces: &mut cr
                 return f;
             }
         }
+    }
+    // D1360: a registered pack made for the character's script,
+    // after the document's own faces and before the bundled ones.
+    let pack: i32 = fp_script_pack(names, text, has, cp, region);
+    if pack >= 0 {
+        let mut own: i32 = 0;
+        while own < n {
+            if (own < crate::port::cells_len(has)) && (crate::port::cells_at(has, own) == 1) {
+                if bf_family(text, fn_at(names, own, nf_at()), fn_at(names, own, nf_n()), 3) < 0 {
+                    return own;
+                }
+            }
+            own += 1;
+        }
+        return pack;
     }
     let mut k: i32 = 0;
     let mut symbols: i32 = -1;

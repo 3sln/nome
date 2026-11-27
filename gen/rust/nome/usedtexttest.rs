@@ -444,3 +444,55 @@ fn test_box_code_last() {
     pad(rows, ut_slot_count() - (us_background_clip() + 1));
     crate::port::assert_eq(ut_box_code_last(text, rows, item, 0, us_background_clip(), cp_border()), cp_padding(), "the LAST item, not the first");
 }
+pub(crate) fn region_of(v: &[u8]) -> i32 {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = new_node(nodes, nk_element(), 0, 0);
+    let mut i: i32 = 0;
+    push4(text, 108, 97, 110, 103);
+    while i < crate::port::blob_len(v) {
+        crate::port::cells_push(text, crate::port::blob_u8(v, i));
+        i += 1;
+    }
+    add_attr(nodes, attrs, n, 0, 4, 4, crate::port::blob_len(v));
+    return ut_cjk_region(nodes, attrs, text, n);
+}
+#[test]
+fn test_a_language_names_a_cjk_region() {
+    crate::port::assert_eq(region_of(&crate::port::text_blob("ja")[..]), 0, "Japanese");
+    crate::port::assert_eq(region_of(&crate::port::text_blob(" JA-jp ")[..]), 0, "trimmed, folded, a region after it");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("ko-KR")[..]), 1, "Korean");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh")[..]), 2, "Chinese alone is simplified");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh-CN")[..]), 2, "mainland");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh-SG")[..]), 2, "Singapore");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh-MY")[..]), 2, "Malaysia");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh-TW")[..]), 3, "Taiwan");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh-hk")[..]), 3, "Hong Kong, lower case");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh-MO")[..]), 3, "Macao");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh-Hant")[..]), 3, "the traditional script");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh-HANS")[..]), 2, "the simplified script, upper case");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh-Hans-TW")[..]), 2, "the script before the region");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh-Hant-CN")[..]), 3, "either way round");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("zh-yue")[..]), 3, "Cantonese as an extended language");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("yue")[..]), 3, "and as a language");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("cmn-TW")[..]), 3, "Mandarin in Taiwan");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("cmn")[..]), 2, "Mandarin");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("en")[..]), -1, "not a CJK language");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("jav")[..]), -1, "a prefix is not a match");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("en-TW")[..]), -1, "a region alone names nothing");
+    crate::port::assert_eq(region_of(&crate::port::text_blob("")[..]), -1, "an empty value");
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p: i32 = new_node(nodes, nk_element(), 0, 0);
+    let c: i32 = new_node(nodes, nk_element(), 0, 0);
+    let lone: i32 = new_node(nodes, nk_element(), 0, 0);
+    push4(text, 108, 97, 110, 103);
+    crate::port::cells_push(text, 107);
+    crate::port::cells_push(text, 111);
+    append_child(nodes, p, c);
+    add_attr(nodes, attrs, p, 0, 4, 4, 2);
+    crate::port::assert_eq(ut_cjk_region(nodes, attrs, text, c), 1, "inherited from the parent");
+    crate::port::assert_eq(ut_cjk_region(nodes, attrs, text, lone), -1, "no lang anywhere");
+}

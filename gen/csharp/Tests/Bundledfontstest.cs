@@ -58,4 +58,60 @@ public static class Bundledfontstest {
         nome.Port.AssertEq(Bundledfonts.BfMode(nome.Port.TextBlob("system+bundleX")), -1, "full suffix");
         nome.Port.AssertEq(Bundledfonts.BfMode(nome.Port.TextBlob("system")), -1, "no system-only mode");
     }
+    [Xunit.Fact]
+    public static void TestACharacterNamesItsPackScript() {
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(65), 0, "Latin is no pack's");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(1423), 0, "Armenian ends below Hebrew");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(1424), 2, "Hebrew begins");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(1535), 2, "and ends");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(1536), 1, "Arabic begins");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(1575), 1, "alef");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(1791), 1, "Arabic ends");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(1792), 0, "Syriac is no pack's");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(2304), 3, "Devanagari begins");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(2431), 3, "and ends");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(2432), 4, "Bengali begins");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(2559), 4, "and ends");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(2560), 0, "Gurmukhi is no pack's");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(3585), 5, "Thai");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(3712), 0, "Lao is no pack's");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(30452), Bundledfonts.BsHan(), "a Han character");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(12289), Bundledfonts.BsHan(), "an ideographic comma");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(12354), Bundledfonts.BsKana(), "hiragana");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(12543), Bundledfonts.BsKana(), "katakana ends");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(12549), Bundledfonts.BsBopomofo(), "bopomofo");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(44032), Bundledfonts.BsHangul(), "a Hangul syllable");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(4352), Bundledfonts.BsHangul(), "a conjoining jamo");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(65393), Bundledfonts.BsKana(), "half-width katakana");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(65441), Bundledfonts.BsHangul(), "half-width Hangul");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(65281), Bundledfonts.BsHan(), "a full-width exclamation mark");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(64338), 1, "an Arabic presentation form");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(64287), 2, "a Hebrew presentation form");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(134047), Bundledfonts.BsHan(), "a supplementary-plane ideograph");
+        nome.Port.AssertEq(Bundledfonts.BfPackScript(19904), 0, "Yijing hexagrams are no pack's");
+    }
+    [Xunit.Fact]
+    public static void TestAPackRanksByScriptAndRegion() {
+        nome.Port.AssertEq(Bundledfonts.BfFamily(nome.Port.TextCells("noto sans arabic"), 0, 16, 2), Bundledfonts.BfPackFamilies(), "arabic is the first pack family");
+        nome.Port.AssertEq(Bundledfonts.BfFamily(nome.Port.TextCells("noto sans thai"), 0, 14, 2), Bundledfonts.BfPackFamilies() + 4, "thai the fifth");
+        nome.Port.AssertEq(Bundledfonts.BfFamily(nome.Port.TextCells("noto sans cjk jp"), 0, 16, 2), Bundledfonts.BfPackFamilies() + 5, "cjk-jp the sixth");
+        nome.Port.AssertEq(Bundledfonts.BfFamily(nome.Port.TextCells("noto sans cjk tc"), 0, 16, 2), Bundledfonts.BfPackFamilies() + 8, "cjk-tc the last");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(5, 1, -1), 0, "Arabic for Arabic");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(6, 1, -1), -1, "Hebrew is not for Arabic");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(6, 2, -1), 0, "Hebrew for Hebrew");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(9, 5, -1), 0, "Thai for Thai");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(10, 1, 0), -1, "a CJK pack is not for Arabic");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(4, Bundledfonts.BsHan(), -1), -1, "Symbols 2 is no pack");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(14, Bundledfonts.BsHan(), -1), -1, "past the last pack");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(10, 0, -1), -1, "no script, no pack");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(10, Bundledfonts.BsHan(), -1), 2, "Han, no language: JP first");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(13, Bundledfonts.BsHan(), -1), 5, "and TC last");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(12, Bundledfonts.BsHan(), 2), 1, "Han in simplified Chinese: SC");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(10, Bundledfonts.BsHan(), 2), 2, "then catalogue order");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(10, Bundledfonts.BsKana(), 2), 0, "kana is Japanese's whatever the language");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(12, Bundledfonts.BsKana(), 2), 1, "then the language's");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(11, Bundledfonts.BsHangul(), 0), 0, "Hangul is Korean's");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(13, Bundledfonts.BsBopomofo(), -1), 0, "Bopomofo is Traditional Chinese's");
+        nome.Port.AssertEq(Bundledfonts.BfPackRank(11, Bundledfonts.BsBopomofo(), -1), 3, "and Korean comes after JP");
+    }
 }

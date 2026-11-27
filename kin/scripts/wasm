@@ -1332,11 +1332,19 @@ if "$repo/kin/scripts/driver" build-go "$work/native" > "$work/native-build.log"
 import sys
 t=open(sys.argv[1]).read().split();assert int(t[0])==len(t)-1
 open(sys.argv[2],'wb').write(bytes(map(int,t[1:])))" "$work/native-packs.txt" "$work/native-packs.pdf" \
+   && NOME_FONT_PACKS="devanagari=$repo/test/fonts/NotoSansDevanagari-Regular.ttf;bengali=$repo/test/fonts/NotoSansBengali-Regular.ttf" \
+      "$work/native/driver-go" --stage=render --base=https://fonts.test/ --root="$repo/test" \
+      "$repo/test/fonts/packfallback.html" > "$work/native-packfallback.txt" \
+   && python3 -c "
+import sys
+t=open(sys.argv[1]).read().split();assert int(t[0])==len(t)-1
+open(sys.argv[2],'wb').write(bytes(map(int,t[1:])))" "$work/native-packfallback.txt" "$work/native-packfallback.pdf" \
    && guarded 240 "$work/fontpack.out" "$work/fontpack.err" "$NODE" \
         "$repo/test/wasm/fontpack.mjs" "$font_test/with/sdk/js/nome.mjs" "$work/wasm/nome.wasm" \
         "$repo/test/fonts/packs.html" "$work/native-packs.pdf" \
         "$repo/test/fonts/NotoSansDevanagari-Regular.ttf" "$repo/test/fonts/NotoSansBengali-Regular.ttf" \
-        "$font_test/none/sdk/js/nome.mjs"; then
+        "$font_test/none/sdk/js/nome.mjs" \
+        "$repo/test/fonts/packfallback.html" "$work/native-packfallback.pdf"; then
   echo "  ok   $(cat "$work/fontpack.out")"
 else
   echo "  FAIL the optional Wasm font packs"

@@ -464,3 +464,56 @@ func TestBoxCodeLast(t *testing.T) {
 	pad(rows, usedtext.UtSlotCount()-(usedtext.UsBackgroundClip()+1))
 	port.AssertEq(t, usedtext.UtBoxCodeLast(text, rows, item, 0, usedtext.UsBackgroundClip(), clip.CpBorder()), clip.CpPadding(), "the LAST item, not the first")
 }
+
+func regionOf(v []byte) int32 {
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var n int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var i int32 = 0
+	push4(text, 108, 97, 110, 103)
+	for i < port.BlobLen(v) {
+		port.CellsPush(text, port.BlobU8(v, i))
+		i += 1
+	}
+	dom.AddAttr(nodes, attrs, n, 0, 4, 4, port.BlobLen(v))
+	return usedtext.UtCjkRegion(nodes, attrs, text, n)
+}
+
+func TestALanguageNamesACjkRegion(t *testing.T) {
+	port.AssertEq(t, regionOf(port.TextBlob("ja")), 0, "Japanese")
+	port.AssertEq(t, regionOf(port.TextBlob(" JA-jp ")), 0, "trimmed, folded, a region after it")
+	port.AssertEq(t, regionOf(port.TextBlob("ko-KR")), 1, "Korean")
+	port.AssertEq(t, regionOf(port.TextBlob("zh")), 2, "Chinese alone is simplified")
+	port.AssertEq(t, regionOf(port.TextBlob("zh-CN")), 2, "mainland")
+	port.AssertEq(t, regionOf(port.TextBlob("zh-SG")), 2, "Singapore")
+	port.AssertEq(t, regionOf(port.TextBlob("zh-MY")), 2, "Malaysia")
+	port.AssertEq(t, regionOf(port.TextBlob("zh-TW")), 3, "Taiwan")
+	port.AssertEq(t, regionOf(port.TextBlob("zh-hk")), 3, "Hong Kong, lower case")
+	port.AssertEq(t, regionOf(port.TextBlob("zh-MO")), 3, "Macao")
+	port.AssertEq(t, regionOf(port.TextBlob("zh-Hant")), 3, "the traditional script")
+	port.AssertEq(t, regionOf(port.TextBlob("zh-HANS")), 2, "the simplified script, upper case")
+	port.AssertEq(t, regionOf(port.TextBlob("zh-Hans-TW")), 2, "the script before the region")
+	port.AssertEq(t, regionOf(port.TextBlob("zh-Hant-CN")), 3, "either way round")
+	port.AssertEq(t, regionOf(port.TextBlob("zh-yue")), 3, "Cantonese as an extended language")
+	port.AssertEq(t, regionOf(port.TextBlob("yue")), 3, "and as a language")
+	port.AssertEq(t, regionOf(port.TextBlob("cmn-TW")), 3, "Mandarin in Taiwan")
+	port.AssertEq(t, regionOf(port.TextBlob("cmn")), 2, "Mandarin")
+	port.AssertEq(t, regionOf(port.TextBlob("en")), -1, "not a CJK language")
+	port.AssertEq(t, regionOf(port.TextBlob("jav")), -1, "a prefix is not a match")
+	port.AssertEq(t, regionOf(port.TextBlob("en-TW")), -1, "a region alone names nothing")
+	port.AssertEq(t, regionOf(port.TextBlob("")), -1, "an empty value")
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var p int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var c int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var lone int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	push4(text, 108, 97, 110, 103)
+	port.CellsPush(text, 107)
+	port.CellsPush(text, 111)
+	dom.AppendChild(nodes, p, c)
+	dom.AddAttr(nodes, attrs, p, 0, 4, 4, 2)
+	port.AssertEq(t, usedtext.UtCjkRegion(nodes, attrs, text, c), 1, "inherited from the parent")
+	port.AssertEq(t, usedtext.UtCjkRegion(nodes, attrs, text, lone), -1, "no lang anywhere")
+}

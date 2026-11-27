@@ -372,7 +372,7 @@ public static class Svgtext {
             f += 1;
         }
         Csstokens.CssTokenize(toks, nome.Port.BytesBlob(bytes));
-        int got = Fontpick.FpChooseDrawing(nome.Port.BytesBlob(bytes), toks, ff, fnm, ftx, has, cp, 400000000, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        int got = Fontpick.FpChooseDrawing(nome.Port.BytesBlob(bytes), toks, ff, fnm, ftx, has, cp, -1, 400000000, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         if ((got >= 0) && (got < (faces).Length)) {
             if (nome.Port.BlobLen((faces)[got]) == 0) {
                 nome.Port.FacePending(got);

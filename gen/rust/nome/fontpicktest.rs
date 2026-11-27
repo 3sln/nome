@@ -90,7 +90,7 @@ fn test_bolder_and_lighter_are_relative() {
 pub(crate) fn drawing(b: &[u8], faces: &mut crate::port::Cells, names: &mut crate::port::Cells, text: &mut crate::port::Cells, has: &mut crate::port::Cells) -> i32 {
     let mut t: &mut crate::port::Cells = &mut crate::port::Cells::new();
     css_tokenize(t, b);
-    return fp_choose_drawing(b, t, faces, names, text, has, 1576, 400000000, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    return fp_choose_drawing(b, t, faces, names, text, has, 1576, -1, 400000000, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 #[test]
 fn test_symbols_are_the_last_character_fallback() {
@@ -157,4 +157,46 @@ fn test_a_face_range_is_the_fifth_part() {
     crate::port::assert_eq(crate::port::cells_at(out, 2), 1024, "the second from 400");
     crate::port::assert_eq(ranges(&crate::port::text_blob("A;700")[..], out), 0, "none written");
     crate::port::assert_eq(ranges(&crate::port::text_blob("A;;;;U+ZZ")[..], out), 0, "and a bad one dropped");
+}
+pub(crate) fn drawing_at(b: &[u8], faces: &mut crate::port::Cells, names: &mut crate::port::Cells, text: &mut crate::port::Cells, has: &mut crate::port::Cells, cp: i32, region: i32) -> i32 {
+    let mut t: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(t, b);
+    return fp_choose_drawing(b, t, faces, names, text, has, cp, region, 400000000, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+}
+#[test]
+fn test_a_pack_draws_its_script_before_the_bundled_faces() {
+    let faces: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let packs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nopack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    describe(&crate::port::text_blob("Author")[..], faces, names, text);
+    describe(&crate::port::text_blob("\"nome-bundled Arimo\"")[..], faces, names, text);
+    describe(&crate::port::text_blob("\"nome-bundled Noto Sans CJK SC\"")[..], faces, names, text);
+    describe(&crate::port::text_blob("\"nome-bundled Noto Sans CJK JP\"")[..], faces, names, text);
+    describe(&crate::port::text_blob("\"nome-bundled Noto Sans Hebrew\"")[..], faces, names, text);
+    crate::port::cells_push(packs, 0);
+    crate::port::cells_push(packs, 1);
+    crate::port::cells_push(packs, 1);
+    crate::port::cells_push(packs, 1);
+    crate::port::cells_push(packs, 1);
+    crate::port::cells_push(own, 1);
+    crate::port::cells_push(own, 1);
+    crate::port::cells_push(own, 1);
+    crate::port::cells_push(own, 1);
+    crate::port::cells_push(own, 1);
+    crate::port::cells_push(nopack, 0);
+    crate::port::cells_push(nopack, 1);
+    crate::port::cells_push(nopack, 0);
+    crate::port::cells_push(nopack, 0);
+    crate::port::cells_push(nopack, 0);
+    crate::port::assert_eq(drawing_at(&crate::port::text_blob("Unknown")[..], faces, names, text, packs, 30452, -1), 3, "Han with no language: the JP pack, declared after SC");
+    crate::port::assert_eq(drawing_at(&crate::port::text_blob("Unknown")[..], faces, names, text, packs, 30452, 2), 2, "Han in simplified Chinese: the SC pack");
+    crate::port::assert_eq(drawing_at(&crate::port::text_blob("Unknown")[..], faces, names, text, packs, 12354, 2), 3, "kana in simplified Chinese: still the JP pack");
+    crate::port::assert_eq(drawing_at(&crate::port::text_blob("Unknown")[..], faces, names, text, packs, 1488, -1), 4, "Hebrew: its pack, before Arimo, which has it too");
+    crate::port::assert_eq(drawing_at(&crate::port::text_blob("Unknown")[..], faces, names, text, own, 1488, -1), 0, "the document's own face first");
+    crate::port::assert_eq(drawing_at(&crate::port::text_blob("Unknown")[..], faces, names, text, packs, 65, -1), 1, "a character no pack is for falls back as before");
+    crate::port::assert_eq(drawing_at(&crate::port::text_blob("Unknown")[..], faces, names, text, nopack, 1488, -1), 1, "a pack that cannot draw it is passed over");
+    crate::port::assert_eq(drawing_at(&crate::port::text_blob("Arimo, Unknown")[..], faces, names, text, packs, 1488, -1), 1, "a listed family that can comes before any pack");
 }

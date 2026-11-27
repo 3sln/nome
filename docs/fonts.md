@@ -96,7 +96,9 @@ To print those scripts, give the document a font that has them:
   `system+bundled`) lets installed fonts answer, at the cost of
   machine-dependent output ([determinism](determinism.md)); or
 - an **add-on font pack** for the script, using its prepared `@font-face`
-  stylesheet and an authorized resource resolver.
+  stylesheet and an authorized resource resolver, or REGISTERED on the
+  configuration (below), when text in the pack's script that no listed
+  family covers falls back to it without naming it.
 
 Arabic joining and left-to-right Indic shaping for Devanagari, Bengali and
 Tamil are supported when the supplied font covers the script. The Indic
@@ -258,13 +260,35 @@ needs the face, or a source of your own (bytes, URL or function). The
 families are `Noto Sans Arabic`, `Noto Sans Hebrew`,
 `Noto Sans Devanagari`, `Noto Sans Bengali`, `Noto Sans Thai` and
 `Noto Sans CJK JP`, `KR`, `SC` and `TC`. An authored `@font-face` of the
-same family still wins. Script-driven fallback (using an installed pack for
-text no listed family covers) is not done; name the family.
+same family still wins.
+
+A registered pack also draws its script where no family in the element's
+`font-family` list can (D1360): Arabic, Hebrew, Devanagari, Bengali and Thai
+text each go to their pack, and Han, kana, Hangul and Bopomofo to a CJK pack.
+For such a character nome tries the listed families, then the document's own
+`@font-face` faces, then the registered pack for its script, then the bundled
+faces (Noto Sans Symbols 2 last), then the `.notdef` box. With more than one
+CJK pack registered, kana goes to JP, Hangul to KR and Bopomofo to TC first,
+and Han to the pack the content language names: `lang="ja"` JP, `ko` KR,
+`zh-Hant`, `zh-TW`, `zh-HK`, `zh-MO` or `yue` TC, and any other Chinese SC;
+with no such language, JP, KR, SC, TC in that order. The pack is fetched only
+when a character needs it, as a named one is.
+
+```html unverified: illustrative markup; the pack must be registered
+<html lang="zh-Hant"><body style="font-family: serif">漢字</body></html>
+```
+
+draws `漢字` in Noto Sans CJK TC when `cjk-tc` is registered, and in the first
+of JP, KR, SC registered otherwise. A configuration without packs falls back
+exactly as before.
 
 In the local build, the five non-CJK archives contain 17–110 kB each.
 Each CJK region contains 16.43–16.47 MB of font data and packages to
-13.65–13.70 MB. These CFF faces retain their full regional outlines. A
-three- or four-character CJK sample produced a 14.6 MB PDF in the Go host.
+13.65–13.70 MB. They are CID-keyed CFF faces, and the PDF embeds a subset of
+each (D1360): only the glyphs the document drew, renumbered, with the Font
+DICTs they use and every subroutine they do not reach emptied. A
+three- or four-character CJK sample that produced a 14.6 MB PDF before is
+about 0.1 MB, and draws the same pixels.
 
 ## Hyphenation
 

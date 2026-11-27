@@ -4,8 +4,10 @@ import {pathToFileURL} from "node:url";
 
 // argv: the staged SDK (with `@3sln/nome-fonts-devanagari` beside it), the module,
 // the fixture, the PDF a native host rendered from it with both packs, the two
-// pack faces, and a staged SDK with no pack packages at all.
-const [sdk, wasmPath, htmlPath, nativePath, devanagariPath, bengaliPath, sdkWithoutPacks] = process.argv.slice(2);
+// pack faces, a staged SDK with no pack packages at all, and the script-fallback
+// fixture with the PDF a native host rendered from it with both packs.
+const [sdk, wasmPath, htmlPath, nativePath, devanagariPath, bengaliPath, sdkWithoutPacks,
+       fallbackPath, nativeFallbackPath] = process.argv.slice(2);
 const {loadFrom, Medium} = await import(pathToFileURL(sdk));
 const wasm = await readFile(wasmPath);
 const html = await readFile(htmlPath, "utf8");
@@ -30,6 +32,17 @@ assert.deepEqual(new Uint8Array(first), native, "Wasm and the native hosts print
 assert.equal(requests, 1, "the Bengali bytes were requested once");
 await withPacks.render(html, medium);
 assert.equal(requests, 1, "a loaded pack is not requested again by later renders");
+
+// D1360: text no listed family covers is drawn by the registered pack for its
+// script, fetched lazily as a named family's is, and agrees with the native hosts.
+let fallbackRequests = 0;
+const fallbackEngine = await open(sdkModule, (config) => config
+  .fontPack("devanagari")
+  .fontPack("bengali", () => { fallbackRequests++; return bengali; }));
+assert.deepEqual(new Uint8Array(await fallbackEngine.render(await readFile(fallbackPath, "utf8"), medium)),
+                 new Uint8Array(await readFile(nativeFallbackPath)),
+                 "script-driven fallback: Wasm and the native hosts print the same PDF");
+assert.equal(fallbackRequests, 1, "the unnamed Bengali pack was fetched once, when its script needed it");
 
 // Without registration nothing is requested and the catalogue is unchanged.
 const plain = await (await sdkModule.loadFrom(wasm)).engine().render(html, medium);
@@ -58,4 +71,4 @@ await assert.rejects(short.render(html, medium), /bundled-font-integrity/);
 // Only the pack names the catalogue has.
 const config = (await sdkModule.loadFrom(wasm)).config();
 assert.throws(() => config.fontPack("klingon"), /not a font pack/);
-console.log("optional font packs match the native PDF, load on demand once, and refuse corrupt, short and unknown packs");
+console.log("optional font packs match the native PDF, draw their scripts unnamed, load on demand once, and refuse corrupt, short and unknown packs");

@@ -857,7 +857,7 @@ public static class Textfaces {
         }
         return h;
     }
-    internal static int TfDrawingBase(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int cp) {
+    internal static int TfDrawingBase(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int cp) {
         // The face that draws `cp` for `el` before any derived face
         // stands in for it: `fp-choose-drawing` over which faces cover it,
         // a derived face never one of them (it is its base's to offer).
@@ -882,8 +882,14 @@ public static class Textfaces {
         int up = Dom.NodeAt(nodes, el, Dom.NfParent());
         int inherited = TfWeightOf(t, rows, nodes, memo, up);
         int f = -1;
+        int region = -1;
+        // D1360: the content language picks among the CJK packs, so
+        // it is read only for a character one of them is for.
+        if (Fontpick.FpCjkScript(cp) == 1) {
+            region = Usedtext.UtCjkRegion(nodes, attrs, text, el);
+        }
         TfFontTokens(t, rows, el, toks);
-        f = Fontpick.FpChooseDrawing(t, toks, ff, fnm, ftx, has, cp, inherited, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        f = Fontpick.FpChooseDrawing(t, toks, ff, fnm, ftx, has, cp, region, inherited, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         if (f >= 0) {
             if (f < nf) {
                 if (nome.Port.BlobLen((faces)[f]) == 0) {
@@ -894,7 +900,7 @@ public static class Textfaces {
         }
         return f;
     }
-    public static int TfFaceDrawing(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int cp) {
+    public static int TfFaceDrawing(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int cp) {
         // The face that draws `cp` for `el` when its own face cannot
         // (D915): `fp-choose-drawing` over which faces cover it. -1 when
         // none does. Every host's `faceDrawing`, its memo a probe run.
@@ -918,7 +924,7 @@ public static class Textfaces {
                 }
             }
         }
-        int f = TfDrawingBase(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+        int f = TfDrawingBase(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
         int held = TfMemoHeld(memo);
         if (f >= 0) {
             f = TfRedirect(t, rows, nodes, ff, memo, el, f);
@@ -1121,7 +1127,7 @@ public static class Textfaces {
         }
         return 1;
     }
-    public static int TfDerivePlan(nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells wants) {
+    public static int TfDerivePlan(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells wants) {
         // D1299: the derived faces the document's text needs and the face
         // table does not have yet, as rows of [base length key*] for the
         // host to make with `vi-derive` and append. The same choices the
@@ -1198,7 +1204,7 @@ public static class Textfaces {
                                 int cp = nome.Port.CellsAt(text, start + i);
                                 if (cp > 32) {
                                     if (TfCoversMemo(faces, cover, ranges, memo, f, cp) == 0) {
-                                        int g = TfDrawingBase(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+                                        int g = TfDrawingBase(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
                                         if (g >= 0) {
                                             if (TfDeriveKey(t, rows, nodes, ff, memo, el, g, key) == 1) {
                                                 if (TfUpem(memo, g) == -1) {
