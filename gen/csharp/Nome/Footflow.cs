@@ -5,6 +5,29 @@ namespace nome;
 
 
 public static class Footflow {
+    public static int FlInColumns(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el) {
+        int n = Dom.NodeAt(nodes, el, Dom.NfParent());
+        while (n >= 0) {
+            if (Dom.NodeAt(nodes, n, Dom.NfKind()) == Dom.NkElement()) {
+                if (Usedtext.UtWord(t, rows, n, Usedtext.UsColumnSpan(), Kwtable.KwtColumnSpan()) == 1) {
+                    return 0;
+                }
+                long c = Usedtext.UtInteger(t, rows, n, Usedtext.UsColumnCount());
+                if ((c >= ((long) 1)) && (c <= ((long) 2147483647))) {
+                    return 1;
+                }
+                if (Usedtext.UtBlank(t, rows, n, Usedtext.UsColumnWidth()) == 0) {
+                    if (Usedtext.UtWord(t, rows, n, Usedtext.UsColumnWidth(), Kwtable.KwtLayoutWord()) != 0) {
+                        if (Usedtext.UtHasByte(t, rows, n, Usedtext.UsColumnWidth(), 37) == 0) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            n = Dom.NodeAt(nodes, n, Dom.NfParent());
+        }
+        return 0;
+    }
     public static int FlInit(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells pgen, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells records) {
         nome.Port.CellsDrop(records, 0);
         int b = 0;
@@ -12,18 +35,23 @@ public static class Footflow {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             if ((el >= 0) && (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement())) {
                 if ((Usedtext.UtFootnote(t, rows, el) == 1) && (Boxtree.PgFootnoteNode(pgen, el, Boxtree.PgFootnoteCall()) >= 0)) {
-                    int anchor = Boxtree.PgFootnoteNode(pgen, el, Boxtree.PgFootnoteCall());
-                    if (anchor < 0) {
-                        anchor = Boxtree.PgFootnoteNode(pgen, el, Boxtree.PgFootnoteMarker());
+                    if ((Usedtext.UtColumnFootnote(t, rows, el) == 1) && (FlInColumns(nodes, t, rows, el) == 1)) {
+                        Adjoin.AfSet(facts, b, Adjoin.AfFlow(), 3);
+                        Adjoin.AfSet(facts, b, Adjoin.AfBfc(), 1);
+                    } else {
+                        int anchor = Boxtree.PgFootnoteNode(pgen, el, Boxtree.PgFootnoteCall());
+                        if (anchor < 0) {
+                            anchor = Boxtree.PgFootnoteNode(pgen, el, Boxtree.PgFootnoteMarker());
+                        }
+                        int at = Dom.NodeAt(nodes, anchor, Dom.NfStart()) + 4;
+                        int number = nome.Port.CellsAt(text, at);
+                        int policy = nome.Port.CellsAt(text, at + 1);
+                        int display = nome.Port.CellsAt(text, at + 2);
+                        int rec = Footnote.FnRecord(records, el, anchor, b, policy, display);
+                        nome.Port.CellsSet(records, (rec * Footnote.FnRecordStride()) + 6, number);
+                        Adjoin.AfSet(facts, b, Adjoin.AfFlow(), 2);
+                        Adjoin.AfSet(facts, b, Adjoin.AfBfc(), 1);
                     }
-                    int at = Dom.NodeAt(nodes, anchor, Dom.NfStart()) + 4;
-                    int number = nome.Port.CellsAt(text, at);
-                    int policy = nome.Port.CellsAt(text, at + 1);
-                    int display = nome.Port.CellsAt(text, at + 2);
-                    int rec = Footnote.FnRecord(records, el, anchor, b, policy, display);
-                    nome.Port.CellsSet(records, (rec * Footnote.FnRecordStride()) + 6, number);
-                    Adjoin.AfSet(facts, b, Adjoin.AfFlow(), 2);
-                    Adjoin.AfSet(facts, b, Adjoin.AfBfc(), 1);
                 }
             }
             b += 1;

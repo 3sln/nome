@@ -153,6 +153,9 @@ pub fn fr_pf_placed() -> i32 {
 pub fn fr_page_anchor() -> i32 {
     return -6;
 }
+pub fn fr_note_anchor() -> i32 {
+    return -7;
+}
 pub fn fr_has_baseline(v: i32) -> i32 {
     if v == fr_no_baseline() {
         return 0;

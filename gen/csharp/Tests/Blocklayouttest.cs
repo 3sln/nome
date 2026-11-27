@@ -2613,4 +2613,23 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 4, "a page of four, as before");
         nome.Port.AssertEq(nome.Port.CellsLen(tokens), 0, "and the arena is empty again");
     }
+    [Xunit.Fact]
+    public static void TestAColumnKeepsTheRoomAboveItsFootnoteBodies() {
+        nome.Port.Cells notes = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.CellsPush(notes, 5);
+        nome.Port.CellsPush(notes, 1000);
+        nome.Port.CellsPush(notes, 1000);
+        nome.Port.CellsPush(notes, 6);
+        nome.Port.CellsPush(notes, 2000);
+        nome.Port.CellsPush(notes, 1000);
+        nome.Port.CellsPush(sizes, 1500);
+        nome.Port.CellsPush(sizes, 2500);
+        nome.Port.AssertEq(Blocklayout.BlCnRoom(notes, sizes, 6400, 0), 2400, "both fit: 2000 + 4000 <= 6400, the content keeps 6400 - 4000");
+        nome.Port.AssertEq(Blocklayout.BlCnRoom(notes, sizes, 5000, 0), 1000, "the second does not (2000 + 4000 > 5000): cut at its line's top");
+        nome.Port.AssertEq(Blocklayout.BlCnRoom(notes, sizes, 6000, 0), 2000, "an exact fit is a fit: 2000 + 4000 == 6000");
+        nome.Port.AssertEq(Blocklayout.BlCnRoom(notes, sizes, 2000, 0), 64, "the first does not either (1000 + 1500 > 2000): cut at its top, 0, one CSS pixel at least");
+        nome.Port.AssertEq(Blocklayout.BlCnRoom(notes, sizes, 2000, 1), 1000, "forced, the first is kept with its line: max(2000 - 1500, 1000), cut at the second's top");
+        nome.Port.AssertEq(Blocklayout.BlCnRoom(notes, sizes, 6400, 1), 2400, "forcing changes nothing where the first fits");
+    }
 }

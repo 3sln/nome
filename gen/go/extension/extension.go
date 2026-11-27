@@ -117,6 +117,12 @@ func XnNameOf(flag int32, b []byte, from int32, to int32) int32 {
 	return -1
 }
 
+func XnColumnFootnote() int32 {
+	// `-nome-column-footnote`'s row in the names table, which
+	// `extensiontest` pins to the spelling.
+	return 6
+}
+
 func XnKind(i int32) int32 {
 	if i < 0 {
 		return -1

@@ -10,6 +10,7 @@ import (
 	"nome/featuretags"
 	"nome/grammar"
 	"nome/imagerender"
+	"nome/kwtable"
 	"nome/port"
 	"nome/propname"
 	"nome/props"
@@ -2053,6 +2054,27 @@ func isElementFn(b []byte, toks *port.Cells, j int32) int32 {
 	return 1
 }
 
+func columnFootnoteValue(vals *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
+	port.CellsDrop(vals, 0)
+	if ValuesOf(vals, toks, from, to) != 1 {
+		return 0
+	}
+	var t int32 = ValueStart(vals, 0)
+	if toksV[t] != csstokens.CtIdent() {
+		return 0
+	}
+	var a int32 = toksV[t+1]
+	var z int32 = a + toksV[t+2]
+	if extension.XnNameOf(settings.SkExtensionsOn(), b, a, z) != extension.XnColumnFootnote() {
+		return 0
+	}
+	if kwtable.KwIndex(b, a, z, kwtable.KwtFloatSide()) != 3 {
+		return 0
+	}
+	return 1
+}
+
 func elementUse(vals *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
 	// How this value uses css-gcpm-3 §1.2.2's `element()`: 0 not at
 	// all, 1 the value IS the function, 2 the function BESIDE
@@ -2368,6 +2390,11 @@ func declKeeps(rules *port.Cells, work *port.Cells, accs *port.Cells, vals *port
 		}
 		if margin == 0 {
 			return 0
+		}
+	}
+	if row == props.PropFloat() {
+		if columnFootnoteValue(vals, b, toks, from, to) == 1 {
+			return 1
 		}
 	}
 	if CheckValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, from, to, row) == VrInvalid() {

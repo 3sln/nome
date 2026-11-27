@@ -205,9 +205,14 @@ pub fn pa_abs_box(facts: &mut crate::port::Cells, model: &mut crate::port::Cells
     // Whether `box` is OUT OF FLOW and NOT a float (P3.16): an
     // absolutely or fixed positioned box, which `af-flow` alone cannot
     // say from a float -- `pa-float-box` asks the other half of the
-    // same test.
+    // same test. AND A COLUMN FOOTNOTE'S BODY (`af-flow` 3, SPEC
+    // 12.2) IS THE SAME SHAPE: out of the line, anchored on it, and
+    // placed by someone else -- the multicol walk, at its column's foot.
     if r#box < 0 {
         return 0;
+    }
+    if af_at(facts, r#box, af_flow()) == 3 {
+        return 1;
     }
     if af_at(facts, r#box, af_flow()) != 0 {
         return 0;

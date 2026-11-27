@@ -2622,3 +2622,22 @@ fn test_a_multicol_layout_leaves_the_token_arena_as_it_found_it() {
     crate::port::assert_eq(fr_at(frags, r, ff_break()), 4, "a page of four, as before");
     crate::port::assert_eq(crate::port::cells_len(tokens), 0, "and the arena is empty again");
 }
+#[test]
+fn test_a_column_keeps_the_room_above_its_footnote_bodies() {
+    let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(notes, 5);
+    crate::port::cells_push(notes, 1000);
+    crate::port::cells_push(notes, 1000);
+    crate::port::cells_push(notes, 6);
+    crate::port::cells_push(notes, 2000);
+    crate::port::cells_push(notes, 1000);
+    crate::port::cells_push(sizes, 1500);
+    crate::port::cells_push(sizes, 2500);
+    crate::port::assert_eq(bl_cn_room(notes, sizes, 6400, 0), 2400, "both fit: 2000 + 4000 <= 6400, the content keeps 6400 - 4000");
+    crate::port::assert_eq(bl_cn_room(notes, sizes, 5000, 0), 1000, "the second does not (2000 + 4000 > 5000): cut at its line's top");
+    crate::port::assert_eq(bl_cn_room(notes, sizes, 6000, 0), 2000, "an exact fit is a fit: 2000 + 4000 == 6000");
+    crate::port::assert_eq(bl_cn_room(notes, sizes, 2000, 0), 64, "the first does not either (1000 + 1500 > 2000): cut at its top, 0, one CSS pixel at least");
+    crate::port::assert_eq(bl_cn_room(notes, sizes, 2000, 1), 1000, "forced, the first is kept with its line: max(2000 - 1500, 1000), cut at the second's top");
+    crate::port::assert_eq(bl_cn_room(notes, sizes, 6400, 1), 2400, "forcing changes nothing where the first fits");
+}

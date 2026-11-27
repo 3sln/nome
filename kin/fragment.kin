@@ -184,6 +184,11 @@
 (defn ^:pub ^I32 fr-pf-deferred-end [] (return -4))
 (defn ^:pub ^I32 fr-pf-placed [] (return -5))
 (defn ^:pub ^I32 fr-page-anchor [] (return -6))
+;; A column footnote's call (SPEC 12.2, `-nome-column-footnote`): a row of
+;; the note's body box under the calling paragraph, no size, at the calling
+;; line's bottom, its inline size the line's height -- what the multicol
+;; walk reads to reserve the body at its column's foot.
+(defn ^:pub ^I32 fr-note-anchor [] (return -7))
 
 (defn ^:pub ^I32 fr-has-baseline [^I32 v]
   (if (== v (fr-no-baseline))

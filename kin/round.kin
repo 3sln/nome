@@ -102,7 +102,7 @@
                                    ff-baseline-first ff-box ff-block-size ff-count ff-break
                                    ff-inline-size ff-padding ff-border
                                    fr-complete fr-is-complete fr-resume-at
-                                   fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed
+                                   fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-note-anchor
                                    fr-push fr-no-baseline ff-mode ff-consumed]]
             [nome.floats :refer [fl-side-frame-start fl-side-frame-end]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
@@ -2251,17 +2251,21 @@
                                   (fr-at frags kid (ff-block-size)) cmode)
                 ^I32 ch (gm-height (fr-at frags kid (ff-inline-size))
                                    (fr-at frags kid (ff-block-size)) cmode)]
-            (rd-place-descend frags links kid page
-                              (lu-add x (gm-x ki kb pmode (wm-ltr) pw ph cw ch))
-                              (lu-add y (gm-y ki kb pmode (wm-ltr) pw ph cw ch))
-                              -1 -1 placed))
+            (comment "A COLUMN FOOTNOTE'S MARKER (SPEC 12.2) IS NOT PLACED: its")
+            (comment "body is, at its column's foot, and the marker is only")
+            (comment "where the multicol walk found the call.")
+            (if (!= (fr-at frags kid (ff-break)) (fr-note-anchor))
+              (rd-place-descend frags links kid page
+                                (lu-add x (gm-x ki kb pmode (wm-ltr) pw ph cw ch))
+                                (lu-add y (gm-y ki kb pmode (wm-ltr) pw ph cw ch))
+                                -1 -1 placed)))
           (set k (+ k 1))))
     (return 1)))
 
 (defn ^:pub ^I32 rd-atomic-stride [] (return 6))
 
 (defn ^:pub ^I32 rd-shrink-inline-blocks [^:mut ^Cells model ^Cells boxes
-                                         ^Cells kids ^Cells intr
+                                         ^Cells kids ^Cells facts ^Cells intr
                                          ^:mut ^Cells widths ^I32 root
                                          ^I32 inline ^I32 dir]
   (comment "Every `width: auto` inline-block's used width, written into the")
@@ -2313,6 +2317,11 @@
                 (set shrinks 1)))
             (if (!= (bm-at model b (bm-float)) 0)
               (set shrinks 1))
+            (comment "NOT A COLUMN FOOTNOTE'S BODY (SPEC 12.2, `af-flow` 3): it is")
+            (comment "placed as a block at its column's foot, so it fills the")
+            (comment "column's width as a page footnote fills its area.")
+            (if (== (af-at facts b (af-flow)) 3)
+              (set shrinks 0))
             (if (> shrinks 0)
               (if (> (bx-at boxes b (bf-count)) 0)
                 (if (> (+ (sz-is-auto (bm-inline-of model b))

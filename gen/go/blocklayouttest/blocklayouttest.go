@@ -2664,3 +2664,22 @@ func TestAMulticolLayoutLeavesTheTokenArenaAsItFoundIt(t *testing.T) {
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 4, "a page of four, as before")
 	port.AssertEq(t, port.CellsLen(tokens), 0, "and the arena is empty again")
 }
+
+func TestAColumnKeepsTheRoomAboveItsFootnoteBodies(t *testing.T) {
+	var notes *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	port.CellsPush(notes, 5)
+	port.CellsPush(notes, 1000)
+	port.CellsPush(notes, 1000)
+	port.CellsPush(notes, 6)
+	port.CellsPush(notes, 2000)
+	port.CellsPush(notes, 1000)
+	port.CellsPush(sizes, 1500)
+	port.CellsPush(sizes, 2500)
+	port.AssertEq(t, blocklayout.BlCnRoom(notes, sizes, 6400, 0), 2400, "both fit: 2000 + 4000 <= 6400, the content keeps 6400 - 4000")
+	port.AssertEq(t, blocklayout.BlCnRoom(notes, sizes, 5000, 0), 1000, "the second does not (2000 + 4000 > 5000): cut at its line's top")
+	port.AssertEq(t, blocklayout.BlCnRoom(notes, sizes, 6000, 0), 2000, "an exact fit is a fit: 2000 + 4000 == 6000")
+	port.AssertEq(t, blocklayout.BlCnRoom(notes, sizes, 2000, 0), 64, "the first does not either (1000 + 1500 > 2000): cut at its top, 0, one CSS pixel at least")
+	port.AssertEq(t, blocklayout.BlCnRoom(notes, sizes, 2000, 1), 1000, "forced, the first is kept with its line: max(2000 - 1500, 1000), cut at the second's top")
+	port.AssertEq(t, blocklayout.BlCnRoom(notes, sizes, 6400, 1), 2400, "forcing changes nothing where the first fits")
+}

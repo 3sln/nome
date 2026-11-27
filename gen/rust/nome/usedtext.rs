@@ -1786,7 +1786,17 @@ pub fn ut_out_of_flow(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
     return 0;
 }
 pub fn ut_footnote(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
-    if ut_word(t, rows, el, us_float(), kwt_float_side()) == 2 {
+    // `float: footnote`, or `-nome-column-footnote` (SPEC 12.2), which
+    // is a footnote in everything but where its body goes: its call,
+    // marker and counter are GCPM 3 2's.
+    let w: i32 = ut_word(t, rows, el, us_float(), kwt_float_side());
+    if (w == 2) || (w == 3) {
+        return 1;
+    }
+    return 0;
+}
+pub fn ut_column_footnote(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    if ut_word(t, rows, el, us_float(), kwt_float_side()) == 3 {
         return 1;
     }
     return 0;

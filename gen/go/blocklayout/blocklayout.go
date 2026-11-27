@@ -3206,6 +3206,35 @@ func blInlineFloats(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	return blInlineFloatsIn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, box, avail, top, from, count, room, pageroom, kind, mode, dir)
 }
 
+func blCnMarks(frags *port.Cells, results *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, para int32, parent int32, top int32, from int32, count int32, mode int32) int32 {
+	var n int32 = boxtree.BxAt(boxes, parent, boxtree.BfCount())
+	var placed int32 = 0
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, parent, k)
+		if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) == display.OtInline() {
+			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 3 {
+				var line int32 = BmAt(model, kid, BmAnchorLine())
+				if (line >= from) && (line < (from + count)) {
+					var first int32 = BlLineFirst(lines, para)
+					var lh int32 = BlLineHeightAt(heights, first, line)
+					var y int32 = lu.LuAdd(top, BlLinesSpan(heights, first, from, (line-from)+1))
+					var row int32 = fragment.FrPush(frags, kid, lh, 0, mode, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrNoteAnchor())
+					brSet(results, row, 0, 0, 0)
+					blBuffer(kidbuf, row, 0, y)
+					placed += 1
+				}
+			} else if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+				if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItFlow() {
+					placed += blCnMarks(frags, results, kidbuf, boxes, kids, facts, model, lines, heights, para, kid, top, from, count, mode)
+				}
+			}
+		}
+		k += 1
+	}
+	return placed
+}
+
 func blPendPara(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, para int32, pavail int32, top int32, kind int32, mode int32, dir int32) int32 {
 	// The floats a paragraph that ENDED on an earlier page deferred,
 	// placed at `top` in `box`'s walk WITHOUT a fragment of the
@@ -6232,6 +6261,207 @@ func blMcPath(boxes *port.Cells, kids *port.Cells, lines *port.Cells, tokens *po
 	return levels
 }
 
+func blCnOuter(frags *port.Cells, model *port.Cells, frag int32, box int32) int32 {
+	// A body's margin box on the block axis.
+	return lu.LuMax(0, lu.LuAdd(fragment.FrAt(frags, frag, fragment.FfBlockSize()), lu.LuAdd(BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())))))
+}
+
+func blCnCollect(frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, frag int32, pos int32, out *port.Cells) int32 {
+	// Every column footnote marker under `frag`, in layout order, as
+	// [body box, line bottom, line height] with the bottom from `pos`.
+	// Not into a nested multicol container: its columns hold its notes.
+	var first int32 = fragment.FrAt(frags, frag, fragment.FfFirst())
+	var total int32 = fragment.FrAt(frags, frag, fragment.FfCount())
+	var k int32 = 0
+	for k < total {
+		var row int32 = first + k
+		var child int32 = fragment.FlAt(links, row, fragment.FlFrag())
+		var cbox int32 = fragment.FrAt(frags, child, fragment.FfBox())
+		var y int32 = lu.LuAdd(pos, fragment.FlAt(links, row, fragment.FlBlockOffset()))
+		if fragment.FrAt(frags, child, fragment.FfBreak()) == fragment.FrNoteAnchor() {
+			port.CellsPush(out, cbox)
+			port.CellsPush(out, y)
+			port.CellsPush(out, fragment.FrAt(frags, child, fragment.FfInlineSize()))
+		} else if (cbox < 0) || ((BlLineCount(lines, cbox) > 0) || (multicol.MuIsMulticol(BmAt(model, cbox, BmMcWidth()), BmAt(model, cbox, BmMcCount())) == 0)) {
+			blCnCollect(frags, links, model, lines, child, y, out)
+		}
+		k += 1
+	}
+	return port.CellsLen(out) / 3
+}
+
+func blCnSizes(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, notes *port.Cells, avail int32, mode int32, dir int32, sizes *port.Cells) int32 {
+	notesV := notes.V
+	// Each noted body's margin box on the block axis, laid out at the
+	// column's width in arenas of its own.
+	port.CellsDrop(sizes, 0)
+	var i int32 = 0
+	for i < int32(len(notesV)) {
+		var f *port.Cells = port.NewCells()
+		var l *port.Cells = port.NewCells()
+		var res *port.Cells = port.NewCells()
+		var st *port.Cells = port.NewCells()
+		var scratch *port.Cells = port.NewCells()
+		var cand *port.Cells = port.NewCells()
+		var iso *port.Cells = port.NewCells()
+		var clean *port.Cells = port.NewCells()
+		var b int32 = notesV[i]
+		var m int32 = BlLayout(f, l, res, st, scratch, boxes, kids, facts, cand, model, iso, brk, lines, clean, intr, heights, b, avail, lu.LuNone(), -1, -1, mode, dir)
+		port.CellsPush(sizes, blCnOuter(f, model, m, b))
+		i += 3
+	}
+	return port.CellsLen(sizes)
+}
+
+func BlCnRoom(notes *port.Cells, sizes *port.Cells, croom int32, force int32) int32 {
+	notesV := notes.V
+	sizesV := sizes.V
+	// The content's room in a column of `croom` whose markers are
+	// `notes` and bodies `sizes`: the bodies of the longest prefix whose
+	// every call line ends above its own and the earlier bodies, taken
+	// off the foot, and the cut at the next call line's top so that line
+	// goes on with its body. `force` keeps the first body whatever it
+	// costs, and its call line with it.
+	var m int32 = int32(len(notesV)) / 3
+	var total int32 = 0
+	var k int32 = 0
+	var going int32 = 1
+	var floor int32 = 0
+	for (going == 1) && (k < m) {
+		var s int32 = lu.LuAdd(total, sizesV[k])
+		if lu.LuAdd(notesV[(k*3)+1], s) <= croom {
+			total = s
+			k += 1
+		} else {
+			going = 0
+		}
+	}
+	if (force == 1) && ((k == 0) && (m > 0)) {
+		total = sizesV[0]
+		k = 1
+		floor = notesV[1]
+	}
+	var room int32 = lu.LuMax(floor, croom-total)
+	if k < m {
+		var top int32 = notesV[(k*3)+1] - notesV[(k*3)+2]
+		if top < room {
+			room = top
+		}
+	}
+	return lu.LuMax(lu.LuOne(), room)
+}
+
+func blCnEmpty(frags *port.Cells, links *port.Cells, cf int32) int32 {
+	// Whether a column holds only empty boxes, `bl-mc-run`'s test.
+	var lk int32 = fragment.FrAt(frags, cf, fragment.FfFirst())
+	for lk < fragment.FlCount(links) {
+		if fragment.FrAt(frags, fragment.FlAt(links, lk, fragment.FlFrag()), fragment.FfBlockSize()) > 0 {
+			return 0
+		}
+		lk += 1
+	}
+	return 1
+}
+
+func blCnColumn(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, croom int32, retryRoom int32, mode int32, dir int32, notes *port.Cells) int32 {
+	// One column of `bl-mc-run`'s walk, its content laid out again until
+	// the room above its footnote bodies holds: answers the column's
+	// fragment and leaves its markers in `notes`.
+	var mf int32 = port.CellsLen(frags)
+	var ml int32 = port.CellsLen(links)
+	var mr int32 = port.CellsLen(results)
+	var ms int32 = port.CellsLen(struts)
+	var mk int32 = port.CellsLen(kidbuf)
+	var mq int32 = port.CellsLen(flts)
+	var room int32 = croom
+	var cf int32 = BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, croom, retryRoom, breaks.BkTypeColumn(), mode, dir)
+	port.CellsDrop(notes, 0)
+	blCnCollect(frags, links, model, lines, cf, 0, notes)
+	if (croom == lu.LuNone()) || (port.CellsLen(notes) == 0) {
+		return cf
+	}
+	var sizes *port.Cells = port.NewCells()
+	var prev *port.Cells = port.NewCells()
+	var navail int32 = blWalkAvail(model, tokens, boxes, box, fragment.FrAt(frags, cf, fragment.FfInlineSize()))
+	var force int32 = 0
+	var forced int32 = 0
+	var iter int32 = 0
+	var going int32 = 1
+	for going == 1 {
+		blCnSizes(boxes, kids, facts, model, brk, lines, intr, heights, notes, navail, mode, dir, sizes)
+		var want int32 = BlCnRoom(notes, sizes, croom, force)
+		if (forced == 0) && (want > room) {
+			want = room
+		}
+		forced = 0
+		if (want == room) || (iter >= 6) {
+			going = 0
+		} else {
+			port.CellsDrop(frags, mf)
+			port.CellsDrop(links, ml)
+			port.CellsDrop(results, mr)
+			port.CellsDrop(struts, ms)
+			port.CellsDrop(kidbuf, mk)
+			port.CellsDrop(flts, mq)
+			room = want
+			cf = BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, retryRoom, breaks.BkTypeColumn(), mode, dir)
+			port.CellsDrop(prev, 0)
+			port.CellsAppend(prev, notes, 0, port.CellsLen(notes))
+			port.CellsDrop(notes, 0)
+			blCnCollect(frags, links, model, lines, cf, 0, notes)
+			if (force == 0) && (port.CellsLen(notes) == 0) {
+				if blCnEmpty(frags, links, cf) == 1 {
+					force = 1
+					forced = 1
+					port.CellsAppend(notes, prev, 0, port.CellsLen(prev))
+				}
+			}
+			iter += 1
+		}
+	}
+	port.CellsDrop(notes, 0)
+	blCnCollect(frags, links, model, lines, cf, 0, notes)
+	return cf
+}
+
+func blCnPlace(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, notes *port.Cells, box int32, avail int32, croom int32, used int32, x0 int32, y0 int32, mode int32, dir int32) int32 {
+	notesV := notes.V
+	// The bodies of a column's `notes`, laid out at the column's width
+	// `avail` and buffered stacked at its foot -- the last ending at
+	// `croom`, never above the content's `used`, and after it in an
+	// unbounded column. `x0` and `y0` are the column's origin in the
+	// container. Answers where the last body ends.
+	var mark int32 = port.CellsLen(kidbuf)
+	var fresh *port.Cells = port.NewCells()
+	var es int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))
+	var total int32 = 0
+	var i int32 = 0
+	for i < int32(len(notesV)) {
+		var b int32 = notesV[i]
+		var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fresh, intr, heights, b, avail, lu.LuNone(), -1, -1, mode, dir)
+		port.CellsDrop(fresh, 0)
+		blBuffer(kidbuf, f, x0+lu.LuAdd(es, BlMargin(BmAt(model, b, BmMarginInlineStart()))), BlMargin(BmAt(model, b, BmMarginBlockStart())))
+		total = lu.LuAdd(total, blCnOuter(frags, model, f, b))
+		i += 3
+	}
+	var at int32 = used
+	if croom != lu.LuNone() {
+		if (croom - total) > at {
+			at = croom - total
+		}
+	}
+	i = mark
+	for i < port.CellsLen(kidbuf) {
+		var f int32 = port.CellsAt(kidbuf, i)
+		var b int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var mbs int32 = port.CellsAt(kidbuf, i+2)
+		port.CellsSet(kidbuf, i+2, y0+lu.LuAdd(at, mbs))
+		at = lu.LuAdd(at, blCnOuter(frags, model, f, b))
+		i += 3
+	}
+	return at
+}
+
 func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, h int32, ncol int32, pitch int32, ebs int32, lastfree int32, outer int32, retryRoom int32, mode int32, dir int32) int32 {
 	// Up to `ncol` columns of `h`, from the overlay's state: each
 	// column the container's block walk, its children pushed onto
@@ -6256,6 +6486,7 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	var tallest int32 = 0
 	var illegal int32 = 0
 	var rtl int32 = 0
+	var notes *port.Cells = port.NewCells()
 	if adjoin.AfAt(facts, box, adjoin.AfDir()) != wm.WmLtr() {
 		rtl = 1
 	}
@@ -6283,7 +6514,7 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 				croom = lu.LuNone()
 			}
 		}
-		var cf int32 = BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, croom, retryRoom, breaks.BkTypeColumn(), mode, dir)
+		var cf int32 = blCnColumn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, croom, retryRoom, mode, dir, notes)
 		var cstop int32 = fragment.FrAt(frags, cf, fragment.FfBreak())
 		var cisize int32 = fragment.FrAt(frags, cf, fragment.FfInlineSize())
 		var cfirst int32 = fragment.FrAt(frags, cf, fragment.FfFirst())
@@ -6359,9 +6590,13 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 			}
 			// A DEFERRED FLOAT'S MARKER is its own cell too:
 			// the next column's walk places it at its top.
+			// A COLUMN FOOTNOTE'S MARKER IS NOT ONE: its body is
+			// placed below, and nothing carries it on.
 			if rb < nb {
-				if port.CellsAt(tokens, rb) != rs {
-					BlTokSet(tokens, rb, rs)
+				if rs != fragment.FrNoteAnchor() {
+					if port.CellsAt(tokens, rb) != rs {
+						BlTokSet(tokens, rb, rs)
+					}
 				}
 			}
 			// AND WHAT IT CONSUMED (D1217), as `rd-tokens` copies
@@ -6382,6 +6617,11 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		port.CellsDrop(frags, cf*fragment.FrStride())
 		if port.CellsLen(results) > (cf * BrStride()) {
 			port.CellsDrop(results, cf*BrStride())
+		}
+		// AND ITS FOOTNOTES' BODIES AT ITS FOOT (SPEC 12.2).
+		if port.CellsLen(notes) > 0 {
+			var navail int32 = blWalkAvail(model, tokens, boxes, box, cisize)
+			used = blCnPlace(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, intr, heights, notes, box, navail, croom, used, col*pitch, ebs, mode, dir)
 		}
 		if used > tallest {
 			tallest = used
@@ -8544,6 +8784,9 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		floated += qn
 		if blDeferredSince(frags, qdm) == 1 {
 			pending = 1
+		}
+		if kind == breaks.BkTypeColumn() {
+			floated += blCnMarks(frags, results, kidbuf, boxes, kids, facts, model, lines, heights, box, box, topEdge, qfrom, qcount, mode)
 		}
 	}
 	if BlLineCount(lines, box) == 0 {

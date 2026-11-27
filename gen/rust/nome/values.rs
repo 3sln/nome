@@ -7,6 +7,7 @@ use crate::nome::extension::*;
 use crate::nome::featuretags::*;
 use crate::nome::grammar::*;
 use crate::nome::imagerender::*;
+use crate::nome::kwtable::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
 use crate::nome::settings::*;
@@ -1915,6 +1916,25 @@ pub(crate) fn is_element_fn(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> 
     }
     return 1;
 }
+pub(crate) fn column_footnote_value(mut vals: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    crate::port::cells_drop(vals, 0);
+    if values_of(vals, toks, from, to) != 1 {
+        return 0;
+    }
+    let t: i32 = value_start(vals, 0);
+    if crate::port::cells_at(toks, t) != ct_ident() {
+        return 0;
+    }
+    let a: i32 = crate::port::cells_at(toks, t + 1);
+    let z: i32 = a + crate::port::cells_at(toks, t + 2);
+    if xn_name_of(sk_extensions_on(), b, a, z) != xn_column_footnote() {
+        return 0;
+    }
+    if kw_index(b, a, z, kwt_float_side()) != 3 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn element_use(mut vals: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // How this value uses css-gcpm-3 §1.2.2's `element()`: 0 not at
     // all, 1 the value IS the function, 2 the function BESIDE
@@ -2224,6 +2244,11 @@ pub(crate) fn decl_keeps(rules: &mut crate::port::Cells, mut work: &mut crate::p
         }
         if margin == 0 {
             return 0;
+        }
+    }
+    if row == prop_float() {
+        if column_footnote_value(vals, b, toks, from, to) == 1 {
+            return 1;
         }
     }
     if check_value(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, from, to, row) == vr_invalid() {

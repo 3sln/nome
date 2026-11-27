@@ -16,6 +16,7 @@ import (
 	"nome/footnote"
 	"nome/footpara"
 	"nome/fragment"
+	"nome/kwtable"
 	"nome/limits"
 	"nome/lu"
 	"nome/pagectx"
@@ -27,6 +28,30 @@ import (
 	"nome/usedtext"
 )
 
+func FlInColumns(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
+	var n int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	for n >= 0 {
+		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+			if usedtext.UtWord(t, rows, n, usedtext.UsColumnSpan(), kwtable.KwtColumnSpan()) == 1 {
+				return 0
+			}
+			var c int64 = usedtext.UtInteger(t, rows, n, usedtext.UsColumnCount())
+			if (c >= int64(1)) && (c <= int64(2147483647)) {
+				return 1
+			}
+			if usedtext.UtBlank(t, rows, n, usedtext.UsColumnWidth()) == 0 {
+				if usedtext.UtWord(t, rows, n, usedtext.UsColumnWidth(), kwtable.KwtLayoutWord()) != 0 {
+					if usedtext.UtHasByte(t, rows, n, usedtext.UsColumnWidth(), 37) == 0 {
+						return 1
+					}
+				}
+			}
+		}
+		n = dom.NodeAt(nodes, n, dom.NfParent())
+	}
+	return 0
+}
+
 func FlInit(boxes *port.Cells, nodes *port.Cells, text *port.Cells, pgen *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, records *port.Cells) int32 {
 	textV := text.V
 	port.CellsDrop(records, 0)
@@ -35,18 +60,23 @@ func FlInit(boxes *port.Cells, nodes *port.Cells, text *port.Cells, pgen *port.C
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) {
 			if (usedtext.UtFootnote(t, rows, el) == 1) && (boxtree.PgFootnoteNode(pgen, el, boxtree.PgFootnoteCall()) >= 0) {
-				var anchor int32 = boxtree.PgFootnoteNode(pgen, el, boxtree.PgFootnoteCall())
-				if anchor < 0 {
-					anchor = boxtree.PgFootnoteNode(pgen, el, boxtree.PgFootnoteMarker())
+				if (usedtext.UtColumnFootnote(t, rows, el) == 1) && (FlInColumns(nodes, t, rows, el) == 1) {
+					adjoin.AfSet(facts, b, adjoin.AfFlow(), 3)
+					adjoin.AfSet(facts, b, adjoin.AfBfc(), 1)
+				} else {
+					var anchor int32 = boxtree.PgFootnoteNode(pgen, el, boxtree.PgFootnoteCall())
+					if anchor < 0 {
+						anchor = boxtree.PgFootnoteNode(pgen, el, boxtree.PgFootnoteMarker())
+					}
+					var at int32 = dom.NodeAt(nodes, anchor, dom.NfStart()) + 4
+					var number int32 = textV[at]
+					var policy int32 = textV[at+1]
+					var display int32 = textV[at+2]
+					var rec int32 = footnote.FnRecord(records, el, anchor, b, policy, display)
+					port.CellsSet(records, (rec*footnote.FnRecordStride())+6, number)
+					adjoin.AfSet(facts, b, adjoin.AfFlow(), 2)
+					adjoin.AfSet(facts, b, adjoin.AfBfc(), 1)
 				}
-				var at int32 = dom.NodeAt(nodes, anchor, dom.NfStart()) + 4
-				var number int32 = textV[at]
-				var policy int32 = textV[at+1]
-				var display int32 = textV[at+2]
-				var rec int32 = footnote.FnRecord(records, el, anchor, b, policy, display)
-				port.CellsSet(records, (rec*footnote.FnRecordStride())+6, number)
-				adjoin.AfSet(facts, b, adjoin.AfFlow(), 2)
-				adjoin.AfSet(facts, b, adjoin.AfBfc(), 1)
 			}
 		}
 		b += 1

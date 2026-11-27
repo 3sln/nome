@@ -3787,12 +3787,25 @@ Candidates, each a real gap rather than a nicety:
   logical properties are writing-mode relative, which is a different axis;
   recto/verso is not expressible today.
 * **Column-scoped footnotes** — footnotes at the foot of a column rather than
-  the page. Prince's `prince-column-footnote`. Decided (B8), not built: the
-  column is the note's fragmentainer, so a body that does not fit the foot
-  of its call's column goes to the next column with the line that calls it
-  (GCPM 3 2's `footnote-policy` read against the column, as a float that
-  does not fit its column heads the next, D1015), and from a page's last
-  column to the next page.
+  the page. Prince's `prince-column-footnote`. Built (B8): `float:
+  -nome-column-footnote`, kept only with the flag on and only in that plain
+  spelling (the used value does not decode escapes, so an escaped one is
+  dropped rather than kept as `none`). It is a footnote in everything but
+  where its body goes: GCPM 3 2's call, marker and `footnote` counter. The
+  column is the note's fragmentainer. Each body is laid out at its column's
+  width and stacked, in call order, at the foot of the column its call's
+  line lands in, and the column's content gets the room above the bodies.
+  A body that does not fit the foot of its call's column goes to the next
+  column with the line that calls it (GCPM 3 2's `footnote-policy: line`
+  read against the column, whatever the authored policy; a float that does
+  not fit its column heads the next, D1015), and from a page's last column
+  to the next page; the bodies of earlier calls in the column stay. A call
+  on a column's first line whose body no column holds is placed anyway and
+  overflows the column, as a float taller than a column does (D986). The
+  nearest multicol ancestor's columns hold the note. With none — or with a
+  `column-span: all` box between — the page is the fragmentainer and the
+  note is a page footnote. Not yet: a body split across columns (each is
+  monolithic), and vertical writing modes.
 * **Page-float refinement** — the parts of Prince's page-float family that
   css-page-floats-3 does not cover (placement policy, tail handling).
 * **Named flows** — routing content to arbitrary regions. Prince's `flow()`.
@@ -3977,7 +3990,8 @@ Carried into `ROADMAP.md` rather than guessed at here.
    column fragments across the outer columns as any block does, an
    absolutely positioned box in columns is placed against its containing
    block, and a `float: footnote` called from a column goes to the page's
-   footnote area (B8 fixtures). **Not yet:** a spanner that is not a child
+   footnote area (B8 fixtures), and a `-nome-column-footnote` to its
+   column's foot (§12.2). **Not yet:** a spanner that is not a child
    of the container (css-multicol-1 6.1 allows a descendant in the same
-   formatting context), column-scoped footnotes (`-nome-column-footnote`,
-   §12.2), and vertical writing modes (no rules there either).
+   formatting context), a column footnote's body split across columns
+   (§12.2), and vertical writing modes (no rules there either).

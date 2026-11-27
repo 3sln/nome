@@ -25,7 +25,7 @@
             [nome.port :refer [cells-push cells-len cells-drop cells-set
                                cells-at]]
             [nome.adjoin :refer [af-push]]
-            [nome.blocklayout :refer [bl-layout bl-margin bm-push bm-stride
+            [nome.blocklayout :refer [bl-layout bl-margin bm-push bm-stride bl-cn-room
                                       bm-set-pct bm-set-pct-add bm-used-inline
                                       bm-push-bordered bm-padding-block-start
                                       bm-padding-block-end
@@ -3029,3 +3029,23 @@
                          (new-cells) tokens 6400)]
       (assert-eq (fr-at frags r (ff-break)) 4 "a page of four, as before")
       (assert-eq (cells-len tokens) 0 "and the arena is empty again"))))
+
+;; COLUMN FOOTNOTES (SPEC 12.2): the room a column's content keeps above its
+;; footnote bodies. Markers are [box, call line bottom, line height].
+(deftest test-a-column-keeps-the-room-above-its-footnote-bodies
+  (let [^Cells notes (new-cells) ^Cells sizes (new-cells)]
+    (cells-push notes 5) (cells-push notes 1000) (cells-push notes 1000)
+    (cells-push notes 6) (cells-push notes 2000) (cells-push notes 1000)
+    (cells-push sizes 1500) (cells-push sizes 2500)
+    (assert-eq (bl-cn-room notes sizes 6400 0) 2400
+               "both fit: 2000 + 4000 <= 6400, the content keeps 6400 - 4000")
+    (assert-eq (bl-cn-room notes sizes 5000 0) 1000
+               "the second does not (2000 + 4000 > 5000): cut at its line's top")
+    (assert-eq (bl-cn-room notes sizes 6000 0) 2000
+               "an exact fit is a fit: 2000 + 4000 == 6000")
+    (assert-eq (bl-cn-room notes sizes 2000 0) 64
+               "the first does not either (1000 + 1500 > 2000): cut at its top, 0, one CSS pixel at least")
+    (assert-eq (bl-cn-room notes sizes 2000 1) 1000
+               "forced, the first is kept with its line: max(2000 - 1500, 1000), cut at the second's top")
+    (assert-eq (bl-cn-room notes sizes 6400 1) 2400
+               "forcing changes nothing where the first fits")))

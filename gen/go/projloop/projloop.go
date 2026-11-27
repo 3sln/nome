@@ -821,7 +821,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var gridded int32 = round.RdGridWidths(model, boxes, kids, facts, intr, gridcols, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir)
 		var gridflexed int32 = round.RdFlexWidths(model, boxes, kids, facts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir, 1)
 		var legends int32 = formlayout.FlResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir)
-		var shrunk int32 = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, inline, dir)
+		var shrunk int32 = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, inline, dir)
 		var absw int32 = pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
 		if flow == 1 {
 			tracks = (flexed + gridded) + gridflexed
@@ -835,7 +835,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			pjClearText(lines, heights, texts, runs, uni, atomics)
 			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
 			intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
-			moved = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, inline, dir)
+			moved = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, inline, dir)
 			moved += pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
 			pass += 1
 		}
@@ -846,7 +846,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			pjClearText(lines, heights, texts, runs, uni, atomics)
 			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
 			intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
-			round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, inline, dir)
+			round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, inline, dir)
 			pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
 		}
 	}

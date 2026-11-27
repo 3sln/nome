@@ -362,7 +362,7 @@
           ;; 100,000-page limit. The same capped loop: fill, shrink, and the
           ;; text pass again while a width moves.
           (in-fill boxes kids facts model intr broot)
-          (let [^:mut ^I32 fmoved (rd-shrink-inline-blocks model boxes kids intr (new-cells)
+          (let [^:mut ^I32 fmoved (rd-shrink-inline-blocks model boxes kids facts intr (new-cells)
                                                            broot avail dir)
                 ^:mut ^I32 fpass 0]
             (while (and (> fmoved 0) (< fpass 4))
@@ -377,7 +377,7 @@
                                        (new-cells) (new-cells) (new-cells) (new-cells)
                                        (new-cells) broot avail dir root -1 cursor trace rects)
                   (in-fill boxes kids facts model intr broot)
-                  (set fmoved (rd-shrink-inline-blocks model boxes kids intr (new-cells)
+                  (set fmoved (rd-shrink-inline-blocks model boxes kids facts intr (new-cells)
                                                        broot avail dir))
                   (set fpass (+ fpass 1)))))
           (set i 0)

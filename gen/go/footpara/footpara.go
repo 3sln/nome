@@ -483,7 +483,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	fpBreaks(boxes, kids, ns, lt, localrows, brk)
 	textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, port.NewCells(), port.NewCells(), plinks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects)
 	intrinsic.InFill(boxes, kids, facts, model, intr, broot)
-	var fmoved int32 = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, avail, dir)
+	var fmoved int32 = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, avail, dir)
 	var fpass int32 = 0
 	for (fmoved > 0) && (fpass < 4) {
 		port.CellsDrop(lines, 0)
@@ -496,7 +496,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		port.CellsDrop(rects, 0)
 		textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, port.NewCells(), port.NewCells(), plinks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects)
 		intrinsic.InFill(boxes, kids, facts, model, intr, broot)
-		fmoved = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, avail, dir)
+		fmoved = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, avail, dir)
 		fpass += 1
 	}
 	i = 0

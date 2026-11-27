@@ -2017,7 +2017,18 @@ func UtOutOfFlow(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 
 }
 
 func UtFootnote(t []byte, rows *port.Cells, el int32) int32 {
-	if UtWord(t, rows, el, UsFloat(), kwtable.KwtFloatSide()) == 2 {
+	// `float: footnote`, or `-nome-column-footnote` (SPEC 12.2), which
+	// is a footnote in everything but where its body goes: its call,
+	// marker and counter are GCPM 3 2's.
+	var w int32 = UtWord(t, rows, el, UsFloat(), kwtable.KwtFloatSide())
+	if (w == 2) || (w == 3) {
+		return 1
+	}
+	return 0
+}
+
+func UtColumnFootnote(t []byte, rows *port.Cells, el int32) int32 {
+	if UtWord(t, rows, el, UsFloat(), kwtable.KwtFloatSide()) == 3 {
 		return 1
 	}
 	return 0

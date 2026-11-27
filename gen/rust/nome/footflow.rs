@@ -13,6 +13,7 @@ use crate::nome::footarea::*;
 use crate::nome::footnote::*;
 use crate::nome::footpara::*;
 use crate::nome::fragment::*;
+use crate::nome::kwtable::*;
 use crate::nome::limits::*;
 use crate::nome::lu::*;
 use crate::nome::pagectx::*;
@@ -22,6 +23,29 @@ use crate::nome::sizing::*;
 use crate::nome::textfaces::*;
 use crate::nome::usedtext::*;
 
+pub fn fl_in_columns(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    let mut n: i32 = node_at(nodes, el, nf_parent());
+    while n >= 0 {
+        if node_at(nodes, n, nf_kind()) == nk_element() {
+            if ut_word(t, rows, n, us_column_span(), kwt_column_span()) == 1 {
+                return 0;
+            }
+            let c: i64 = ut_integer(t, rows, n, us_column_count());
+            if (c >= (1 as i64)) && (c <= (2147483647 as i64)) {
+                return 1;
+            }
+            if ut_blank(t, rows, n, us_column_width()) == 0 {
+                if ut_word(t, rows, n, us_column_width(), kwt_layout_word()) != 0 {
+                    if ut_has_byte(t, rows, n, us_column_width(), 37) == 0 {
+                        return 1;
+                    }
+                }
+            }
+        }
+        n = node_at(nodes, n, nf_parent());
+    }
+    return 0;
+}
 pub fn fl_init(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, pgen: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut records: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(records, 0);
     let mut b: i32 = 0;
@@ -29,18 +53,23 @@ pub fn fl_init(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t
         let el: i32 = bx_at(boxes, b, bf_el());
         if (el >= 0) && (node_at(nodes, el, nf_kind()) == nk_element()) {
             if (ut_footnote(t, rows, el) == 1) && (pg_footnote_node(pgen, el, pg_footnote_call()) >= 0) {
-                let mut anchor: i32 = pg_footnote_node(pgen, el, pg_footnote_call());
-                if anchor < 0 {
-                    anchor = pg_footnote_node(pgen, el, pg_footnote_marker());
+                if (ut_column_footnote(t, rows, el) == 1) && (fl_in_columns(nodes, t, rows, el) == 1) {
+                    af_set(facts, b, af_flow(), 3);
+                    af_set(facts, b, af_bfc(), 1);
+                } else {
+                    let mut anchor: i32 = pg_footnote_node(pgen, el, pg_footnote_call());
+                    if anchor < 0 {
+                        anchor = pg_footnote_node(pgen, el, pg_footnote_marker());
+                    }
+                    let at: i32 = node_at(nodes, anchor, nf_start()) + 4;
+                    let number: i32 = crate::port::cells_at(text, at);
+                    let policy: i32 = crate::port::cells_at(text, at + 1);
+                    let display: i32 = crate::port::cells_at(text, at + 2);
+                    let rec: i32 = fn_record(records, el, anchor, b, policy, display);
+                    crate::port::cells_set(records, (rec * fn_record_stride()) + 6, number);
+                    af_set(facts, b, af_flow(), 2);
+                    af_set(facts, b, af_bfc(), 1);
                 }
-                let at: i32 = node_at(nodes, anchor, nf_start()) + 4;
-                let number: i32 = crate::port::cells_at(text, at);
-                let policy: i32 = crate::port::cells_at(text, at + 1);
-                let display: i32 = crate::port::cells_at(text, at + 2);
-                let rec: i32 = fn_record(records, el, anchor, b, policy, display);
-                crate::port::cells_set(records, (rec * fn_record_stride()) + 6, number);
-                af_set(facts, b, af_flow(), 2);
-                af_set(facts, b, af_bfc(), 1);
             }
         }
         b += 1;

@@ -1568,7 +1568,8 @@ public static class Generated {
             if ((code == 0) && (k == 1)) {
                 nome.Port.Bytes fv = nome.Port.NewBytes();
                 Substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.PropFloat(), fv);
-                if (Kwtable.KwIndex(nome.Port.BytesBlob(fv), 0, nome.Port.BytesLen(fv), Kwtable.KwtFloatSide()) == 2) {
+                int fw = Kwtable.KwIndex(nome.Port.BytesBlob(fv), 0, nome.Port.BytesLen(fv), Kwtable.KwtFloatSide());
+                if ((fw == 2) || (fw == 3)) {
                     GnFootnoteIncrement(v);
                 }
             }

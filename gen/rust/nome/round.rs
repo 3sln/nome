@@ -2007,7 +2007,12 @@ pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate
         let cmode: i32 = fr_at(frags, kid, ff_mode());
         let cw: i32 = gm_width(fr_at(frags, kid, ff_inline_size()), fr_at(frags, kid, ff_block_size()), cmode);
         let ch: i32 = gm_height(fr_at(frags, kid, ff_inline_size()), fr_at(frags, kid, ff_block_size()), cmode);
-        rd_place_descend(frags, links, kid, page, lu_add(x, gm_x(ki, kb, pmode, wm_ltr(), pw, ph, cw, ch)), lu_add(y, gm_y(ki, kb, pmode, wm_ltr(), pw, ph, cw, ch)), -1, -1, placed);
+        // A COLUMN FOOTNOTE'S MARKER (SPEC 12.2) IS NOT PLACED: its
+        // body is, at its column's foot, and the marker is only
+        // where the multicol walk found the call.
+        if fr_at(frags, kid, ff_break()) != fr_note_anchor() {
+            rd_place_descend(frags, links, kid, page, lu_add(x, gm_x(ki, kb, pmode, wm_ltr(), pw, ph, cw, ch)), lu_add(y, gm_y(ki, kb, pmode, wm_ltr(), pw, ph, cw, ch)), -1, -1, placed);
+        }
         k += 1;
     }
     return 1;
@@ -2015,7 +2020,7 @@ pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate
 pub fn rd_atomic_stride() -> i32 {
     return 6;
 }
-pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
+pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
     // Every `width: auto` inline-block's used width, written into the
     // box model (D944): CSS 2.1 §10.3.9 makes it shrink-to-fit, §10.3.5's
     // `min(max(preferred minimum width, available width), preferred
@@ -2073,6 +2078,12 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
         }
         if bm_at(model, b, bm_float()) != 0 {
             shrinks = 1;
+        }
+        // NOT A COLUMN FOOTNOTE'S BODY (SPEC 12.2, `af-flow` 3): it is
+        // placed as a block at its column's foot, so it fills the
+        // column's width as a page footnote fills its area.
+        if af_at(facts, b, af_flow()) == 3 {
+            shrinks = 0;
         }
         if shrinks > 0 {
             if bx_at(boxes, b, bf_count()) > 0 {

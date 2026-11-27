@@ -629,6 +629,68 @@ func main() {
         check("B8 footnote: a call in column two puts its body at the page foot",blue(fnote,0),"0,11520,25600,1280")
     }
 
+    // B8 column footnotes (SPEC 12.2, `float: -nome-column-footnote`, the
+    // `extensions` flag on): the column is the note's fragmentainer. Pages
+    // 200px = 12800 LU and 400px wide, two 200px columns with no gap; lines
+    // 20px, a calling line 1542 LU (its superscript call); notes blue,
+    // paragraphs red. Fills x,y,w,h.
+    {
+        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=nomeapi.New(cfg)
+        off:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        sheet:=`<style>body{margin:0}p{margin:0;line-height:20px;orphans:1;widows:1}.r{background:red}.n{float:-nome-column-footnote;display:block;background:blue;line-height:20px}</style>`
+        fills:=func(eng *nomeapi.Engine, body string, page int32, colour int32) string {
+            d:=eng.Expand(sheet+body);d.Resolve(eng);pr:=eng.Project(d,med);t:=port.NewCells();pr.DisplayList(eng,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(body string, page int32) string { return fills(e,body,page,-16776961) }
+        red:=func(body string, page int32) string { return fills(e,body,page,-65536) }
+        pages:=func(body string) string { d:=e.Expand(sheet+body);d.Resolve(e);return fmt.Sprint(e.Project(d,med).Pages()) }
+        mc:=func(body string) string { return `<div style="columns:2;column-gap:0;column-fill:auto;height:100px">`+body+`</div>` }
+        // A 20px body at the foot of a 100px column, as wide as the column.
+        check("B8 colnote: a body goes to its column's foot",blue(mc(`<p>a<span class=n>n</span></p><p>b</p>`),0),"0,5120,12800,1280")
+        // Two calls whose lines end by 48px: 48 + 40 <= 100, so both bodies
+        // stack in call order at 60-80px and 80-100px, and the content keeps
+        // the 60px above them -- c (48-68px) goes to column two.
+        two:=mc(`<p>a<span class=n>n</span></p><p>b<span class=n>m</span></p><p class=r>c</p>`)
+        check("B8 colnote: bodies stack in call order and the content keeps the room above",blue(two,0)+" | "+red(two,0),"0,3840,12800,1280 0,5120,12800,1280 | 12800,0,12800,1280")
+        // b's line ends at 50 + 24 = 74px, and its 40px body would end at
+        // 114px: the line goes to column two with it (SPEC 12.2), the body
+        // at that column's foot.
+        miss:=mc(`<div style="height:50px"></div><p class=r>b<span class=n>n<br>n</span></p>`)
+        check("B8 colnote: a body that does not fit goes to the next column with its line",blue(miss,0)+" | "+red(miss,0),"12800,3840,12800,2560 | 12800,0,12800,1542")
+        // From the page's last column (180px + 170px spacers fill both, the
+        // line fits at 170-194px and its body would not) to the next page,
+        // whose last fragment is balanced: line and body in column one.
+        last:=`<div style="columns:2;column-gap:0;column-fill:auto"><div style="height:180px"></div><div style="height:170px"></div><p class=r>a<span class=n>n<br>n</span></p></div>`
+        check("B8 colnote: from a page's last column to the next page",blue(last,0)+" | "+blue(last,1)+" | "+red(last,1)+" "+pages(last)," | 0,1542,12800,2560 | 0,0,12800,1542 2")
+        // A call on a column's first line whose 150px body no 100px column
+        // holds: placed anyway, overflowing, and b goes to column two.
+        tall:=mc(`<p class=r>a<span class=n style="height:150px">n</span></p><p class=r>b</p>`)
+        check("B8 colnote: a body taller than its column is placed anyway",blue(tall,0)+" | "+red(tall,0),"0,1542,12800,9600 | 0,0,12800,1542 12800,0,12800,1280")
+        // Balanced (`column-fill: balance`): the columns are 2822 LU, c's
+        // line and its body in column two.
+        check("B8 colnote: and at the foot of balanced columns",blue(`<div style="columns:2;column-gap:0"><p>a</p><p>b</p><p>c<span class=n>n</span></p></div>`,0),"12800,1542,12800,1280")
+        // A nested multicol's note is its inner column's (100px), once.
+        check("B8 colnote: a nested multicol's note is at its own column's foot",blue(`<div style="columns:2;column-gap:0"><div style="columns:2;column-gap:0;column-fill:auto;height:100px"><p>a<span class=n>n</span></p><p>b</p></div></div>`,0),"0,5120,6400,1280")
+        // `direction: rtl`: column one is the right one and the body's start
+        // margin (10px) is on its right.
+        check("B8 colnote: right to left",blue(`<div style="columns:2;column-gap:0;column-fill:auto;height:100px;direction:rtl"><p>a<span class=n style="margin-inline-start:10px">n</span></p></div>`,0),"12800,5120,12160,1280")
+        // No column to be the fragmentainer: the page is, so it is a page
+        // footnote -- outside a multicol, and in a `column-span: all` box.
+        check("B8 colnote: outside a multicol it is a page footnote",blue(`<p>a<span class=n>n</span></p>`,0),"0,11520,25600,1280")
+        check("B8 colnote: and in a spanner",blue(`<div style="columns:2;column-gap:0"><div style="column-span:all"><p>a<span class=n>n</span></p></div><p>b</p></div>`,0),"0,11520,25600,1280")
+        // With the flag off the value is dropped (SPEC 12.2's two locks):
+        // the body is an ordinary block in the flow, below a's line.
+        check("B8 colnote: with extensions off the value is dropped",fills(off,mc(`<p>a<span class=n>n</span></p><p>b</p>`),0,-16776961),"0,1280,12800,1280")
+        check("B8 colnote: and float keeps its earlier value",func() string { d:=off.Expand(`<p><span id=x style="float:left;float:-nome-column-footnote">n</span></p>`);return d.Value(byID(d,"x"),"float") }()+" "+func() string { d:=e.Expand(`<p><span id=x style="float:left;float:-NOME-column-footnote">n</span></p>`);return d.Value(byID(d,"x"),"float") }()+" "+func() string { d:=e.Expand(`<p><span id=x style="float:left;float:-nome-column-footnote x">n</span></p>`);return d.Value(byID(d,"x"),"float") }(),"left -NOME-column-footnote left")
+    }
+
     // D1218: css-break-3 2.1 -- content overflowing a fixed-size box is a
     // parallel flow: it breaks at the fragmentainer's end and carries on at
     // the next one's top, while the box ends where its size does and what

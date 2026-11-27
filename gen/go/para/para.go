@@ -227,9 +227,14 @@ func PaAbsBox(facts *port.Cells, model *port.Cells, box int32) int32 {
 	// Whether `box` is OUT OF FLOW and NOT a float (P3.16): an
 	// absolutely or fixed positioned box, which `af-flow` alone cannot
 	// say from a float -- `pa-float-box` asks the other half of the
-	// same test.
+	// same test. AND A COLUMN FOOTNOTE'S BODY (`af-flow` 3, SPEC
+	// 12.2) IS THE SAME SHAPE: out of the line, anchored on it, and
+	// placed by someone else -- the multicol walk, at its column's foot.
 	if box < 0 {
 		return 0
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfFlow()) == 3 {
+		return 1
 	}
 	if adjoin.AfAt(facts, box, adjoin.AfFlow()) != 0 {
 		return 0

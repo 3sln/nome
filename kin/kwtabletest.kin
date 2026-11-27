@@ -59,7 +59,9 @@
   (assert-eq (kw-index (text-blob "da") 0 2 (kwt-hyphen-language)) 7 "Danish dictionary")
   (assert-eq (kw-index (text-blob "lang") 0 4 (kwt-lang-attr)) 0 "lang")
   (assert-eq (kw-index (text-blob "right") 0 5 (kwt-float-side)) 1
-             "float ends at right")
+             "float's right is word 1")
+  (assert-eq (kw-index (text-blob "-NOME-column-footnote") 0 21 (kwt-float-side)) 3
+             "float ends at the column footnote (SPEC 12.2)")
   (assert-eq (kw-index (text-blob "fixed") 0 5 (kwt-out-of-flow)) 1
              "out of flow ends at fixed")
   (assert-eq (kw-index (text-blob "inline-grid") 0 11 (kwt-flex-or-grid)) 3

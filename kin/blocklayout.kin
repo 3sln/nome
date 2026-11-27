@@ -46,7 +46,7 @@
                                     td-align td-collapse td-sx td-sy td-nrows td-ncols
                                     td-rows td-cols]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set cells-fill]]
+                               cells-set cells-fill cells-append]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max lu-one]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner
                                   bx-count]]
@@ -87,7 +87,7 @@
                                    fr-child fr-child-block ff-block-size
                                    ff-inline-size ff-break ff-box fr-stride
                                    ff-count ff-baseline-first ff-baseline-last
-                                   fr-has-baseline fr-deferred fr-page-anchor fr-pf-placed
+                                   fr-has-baseline fr-deferred fr-page-anchor fr-note-anchor fr-pf-placed
                                    fr-pf-deferred-start fr-pf-deferred-end fl-at fl-stride
                                    fl-frag fl-inline-offset fl-block-offset
                                    ff-first ff-consumed fr-consumed-set
@@ -3298,6 +3298,47 @@
                                heights box box avail top from count room
                                pageroom kind mode dir)))
 
+;; COLUMN FOOTNOTES (SPEC 12.2, `-nome-column-footnote`). The text pass
+;; anchors a column footnote's body on its call's line (`af-flow` 3, as an
+;; abspos placeholder is), and a paragraph laid out in a column leaves a
+;; MARKER for each body anchored on the lines it takes: a row of the body's
+;; box (`fr-note-anchor`), no size, at the line's bottom, its inline size the
+;; line's height. `bl-cn-column` reads them back to reserve each body at the
+;; column's foot; nothing else draws or carries them.
+(declarefn bl-cn-marks)
+
+(defn ^I32 bl-cn-marks [^:mut ^Cells frags ^:mut ^Cells results
+                        ^:mut ^Cells kidbuf ^Cells boxes ^Cells kids
+                        ^Cells facts ^Cells model ^Cells lines ^Cells heights
+                        ^I32 para ^I32 parent ^I32 top ^I32 from ^I32 count
+                        ^I32 mode]
+  (let [^I32 n (bx-at boxes parent (bf-count))
+        ^:mut ^I32 placed 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids parent k)]
+            (if (== (bx-at boxes kid (bf-outer)) (ot-inline))
+              (if (== (af-at facts kid (af-flow)) 3)
+                (let [^I32 line (bm-at model kid (bm-anchor-line))]
+                  (if (and (>= line from) (< line (+ from count)))
+                    (let [^I32 first (bl-line-first lines para)
+                          ^I32 lh (bl-line-height-at heights first line)
+                          ^I32 y (lu-add top (bl-lines-span heights first from
+                                                            (+ (- line from) 1)))
+                          ^I32 row (fr-push frags kid lh 0 mode 0 0
+                                            (fr-no-baseline) (fr-no-baseline)
+                                            (fr-note-anchor))]
+                      (br-set results row 0 0 0)
+                      (bl-buffer kidbuf row 0 y)
+                      (set placed (+ placed 1)))))
+                (if (== (af-at facts kid (af-flow)) 1)
+                  (if (== (bx-at boxes kid (bf-inner)) (it-flow))
+                    (set placed (+ placed (bl-cn-marks frags results kidbuf boxes kids
+                                                       facts model lines heights para
+                                                       kid top from count mode))))))))
+          (set k (+ k 1))))
+    (return placed)))
+
 (defn ^I32 bl-pend-para [^:mut ^Cells frags ^:mut ^Cells links
                          ^:mut ^Cells results ^:mut ^Cells struts
                          ^:mut ^Cells kidbuf
@@ -6277,6 +6318,207 @@
                   (set going 1)))))))
     (return levels)))
 
+;; COLUMN FOOTNOTES IN THE COLUMN WALK (SPEC 12.2). The column is the
+;; note's fragmentainer: each body is reserved at the foot of the column its
+;; call's line lands in, stacked in call order, and the column's content gets
+;; the room above them. A body that does not fit below its call's line goes
+;; to the next column WITH that line (the room is cut at the line's top), and
+;; from a page's last column to the next page, as the content does. A call
+;; on a column's first line whose body still does not fit is placed anyway
+;; and overflows the column, as a float taller than a column does (D986).
+(declarefn bl-cn-collect)
+
+(defn ^I32 bl-cn-outer [^Cells frags ^Cells model ^I32 frag ^I32 box]
+  (comment "A body's margin box on the block axis.")
+  (return (lu-max 0 (lu-add (fr-at frags frag (ff-block-size))
+                            (lu-add (bl-margin (bm-at model box (bm-margin-block-start)))
+                                    (bl-margin (bm-at model box (bm-margin-block-end))))))))
+
+(defn ^I32 bl-cn-collect [^Cells frags ^Cells links ^Cells model ^Cells lines
+                          ^I32 frag ^I32 pos ^:mut ^Cells out]
+  (comment "Every column footnote marker under `frag`, in layout order, as")
+  (comment "[body box, line bottom, line height] with the bottom from `pos`.")
+  (comment "Not into a nested multicol container: its columns hold its notes.")
+  (let [^I32 first (fr-at frags frag (ff-first))
+        ^I32 total (fr-at frags frag (ff-count))
+        ^:mut ^I32 k 0]
+    (while (< k total)
+      (do (let [^I32 row (+ first k)
+                ^I32 child (fl-at links row (fl-frag))
+                ^I32 cbox (fr-at frags child (ff-box))
+                ^I32 y (lu-add pos (fl-at links row (fl-block-offset)))]
+            (if (== (fr-at frags child (ff-break)) (fr-note-anchor))
+              (do (cells-push out cbox)
+                  (cells-push out y)
+                  (cells-push out (fr-at frags child (ff-inline-size))))
+              (if (or (< cbox 0)
+                      (or (> (bl-line-count lines cbox) 0)
+                          (== (mu-is-multicol (bm-at model cbox (bm-mc-width))
+                                              (bm-at model cbox (bm-mc-count))) 0)))
+                (bl-cn-collect frags links model lines child y out))))
+          (set k (+ k 1))))
+    (return (quot (cells-len out) 3))))
+
+(defn ^I32 bl-cn-sizes [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                        ^Cells brk ^Cells lines ^Cells intr ^Cells heights
+                        ^Cells notes ^I32 avail ^I32 mode ^I32 dir
+                        ^:mut ^Cells sizes]
+  (comment "Each noted body's margin box on the block axis, laid out at the")
+  (comment "column's width in arenas of its own.")
+  (cells-drop sizes 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len notes))
+      (let [^Cells f (new-cells) ^Cells l (new-cells) ^Cells res (new-cells)
+            ^Cells st (new-cells) ^Cells scratch (new-cells) ^Cells cand (new-cells)
+            ^Cells iso (new-cells) ^Cells clean (new-cells)
+            ^I32 b (cells-at notes i)
+            ^I32 m (bl-layout f l res st scratch boxes kids facts cand model iso brk
+                              lines clean intr heights b avail (lu-none) -1 -1 mode dir)]
+        (cells-push sizes (bl-cn-outer f model m b))
+        (set i (+ i 3)))))
+  (return (cells-len sizes)))
+
+(defn ^:pub ^I32 bl-cn-room [^Cells notes ^Cells sizes ^I32 croom ^I32 force]
+  (comment "The content's room in a column of `croom` whose markers are")
+  (comment "`notes` and bodies `sizes`: the bodies of the longest prefix whose")
+  (comment "every call line ends above its own and the earlier bodies, taken")
+  (comment "off the foot, and the cut at the next call line's top so that line")
+  (comment "goes on with its body. `force` keeps the first body whatever it")
+  (comment "costs, and its call line with it.")
+  (let [^I32 m (quot (cells-len notes) 3)
+        ^:mut ^I32 total 0
+        ^:mut ^I32 k 0
+        ^:mut ^I32 going 1
+        ^:mut ^I32 floor 0]
+    (while (and (== going 1) (< k m))
+      (let [^I32 s (lu-add total (cells-at sizes k))]
+        (if (<= (lu-add (cells-at notes (+ (* k 3) 1)) s) croom)
+          (do (set total s)
+              (set k (+ k 1)))
+          (set going 0))))
+    (if (and (== force 1) (and (== k 0) (> m 0)))
+      (do (set total (cells-at sizes 0))
+          (set k 1)
+          (set floor (cells-at notes 1))))
+    (let [^:mut ^I32 room (lu-max floor (- croom total))]
+      (if (< k m)
+        (let [^I32 top (- (cells-at notes (+ (* k 3) 1)) (cells-at notes (+ (* k 3) 2)))]
+          (if (< top room)
+            (set room top))))
+      (return (lu-max (lu-one) room)))))
+
+(defn ^I32 bl-cn-empty [^Cells frags ^Cells links ^I32 cf]
+  (comment "Whether a column holds only empty boxes, `bl-mc-run`'s test.")
+  (let [^:mut ^I32 lk (fr-at frags cf (ff-first))]
+    (while (< lk (fl-count links))
+      (do (if (> (fr-at frags (fl-at links lk (fl-frag)) (ff-block-size)) 0)
+            (return 0))
+          (set lk (+ lk 1)))))
+  (return 1))
+
+(defn ^I32 bl-cn-column [^:mut ^Cells frags ^:mut ^Cells links
+                         ^:mut ^Cells results ^:mut ^Cells struts
+                         ^:mut ^Cells kidbuf
+                         ^Cells boxes ^Cells kids ^Cells facts
+                         ^:mut ^Cells cands
+                         ^Cells model ^:mut ^Cells flts ^Cells brk
+                         ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                         ^Cells heights
+                         ^I32 box ^I32 avail ^I32 croom ^I32 retry-room
+                         ^I32 mode ^I32 dir ^:mut ^Cells notes]
+  (comment "One column of `bl-mc-run`'s walk, its content laid out again until")
+  (comment "the room above its footnote bodies holds: answers the column's")
+  (comment "fragment and leaves its markers in `notes`.")
+  (let [^I32 mf (cells-len frags) ^I32 ml (cells-len links)
+        ^I32 mr (cells-len results) ^I32 ms (cells-len struts)
+        ^I32 mk (cells-len kidbuf) ^I32 mq (cells-len flts)
+        ^:mut ^I32 room croom
+        ^:mut ^I32 cf (bl-layout-frame frags links results struts kidbuf boxes kids
+                                       facts cands model flts brk lines tokens intr
+                                       heights box avail croom retry-room (bk-type-column)
+                                       mode dir)]
+    (cells-drop notes 0)
+    (bl-cn-collect frags links model lines cf 0 notes)
+    (if (or (== croom (lu-none)) (== (cells-len notes) 0))
+      (return cf))
+    (let [^Cells sizes (new-cells) ^Cells prev (new-cells)
+          ^I32 navail (bl-walk-avail model tokens boxes box (fr-at frags cf (ff-inline-size)))
+          ^:mut ^I32 force 0 ^:mut ^I32 forced 0
+          ^:mut ^I32 iter 0 ^:mut ^I32 going 1]
+      (while (== going 1)
+        (do (bl-cn-sizes boxes kids facts model brk lines intr heights notes navail
+                         mode dir sizes)
+            (let [^:mut ^I32 want (bl-cn-room notes sizes croom force)]
+              (if (and (== forced 0) (> want room))
+                (set want room))
+              (set forced 0)
+              (if (or (== want room) (>= iter 6))
+                (set going 0)
+                (do (cells-drop frags mf) (cells-drop links ml)
+                    (cells-drop results mr) (cells-drop struts ms)
+                    (cells-drop kidbuf mk) (cells-drop flts mq)
+                    (set room want)
+                    (set cf (bl-layout-frame frags links results struts kidbuf boxes
+                                             kids facts cands model flts brk lines
+                                             tokens intr heights box avail room
+                                             retry-room (bk-type-column) mode dir))
+                    (cells-drop prev 0)
+                    (cells-append prev notes 0 (cells-len notes))
+                    (cells-drop notes 0)
+                    (bl-cn-collect frags links model lines cf 0 notes)
+                    (if (and (== force 0) (== (cells-len notes) 0))
+                      (if (== (bl-cn-empty frags links cf) 1)
+                        (do (set force 1)
+                            (set forced 1)
+                            (cells-append notes prev 0 (cells-len prev)))))
+                    (set iter (+ iter 1)))))))
+      (cells-drop notes 0)
+      (bl-cn-collect frags links model lines cf 0 notes)
+      (return cf))))
+
+(defn ^I32 bl-cn-place [^:mut ^Cells frags ^:mut ^Cells links
+                        ^:mut ^Cells results ^:mut ^Cells struts
+                        ^:mut ^Cells kidbuf
+                        ^Cells boxes ^Cells kids ^Cells facts
+                        ^:mut ^Cells cands
+                        ^Cells model ^:mut ^Cells flts ^Cells brk
+                        ^Cells lines ^Cells intr ^Cells heights
+                        ^Cells notes ^I32 box ^I32 avail ^I32 croom ^I32 used
+                        ^I32 x0 ^I32 y0 ^I32 mode ^I32 dir]
+  (comment "The bodies of a column's `notes`, laid out at the column's width")
+  (comment "`avail` and buffered stacked at its foot -- the last ending at")
+  (comment "`croom`, never above the content's `used`, and after it in an")
+  (comment "unbounded column. `x0` and `y0` are the column's origin in the")
+  (comment "container. Answers where the last body ends.")
+  (let [^I32 mark (cells-len kidbuf)
+        ^Cells fresh (new-cells)
+        ^I32 es (lu-clamp (bm-at model box (bm-edges-inline-start)))
+        ^:mut ^I32 total 0
+        ^:mut ^I32 i 0]
+    (while (< i (cells-len notes))
+      (let [^I32 b (cells-at notes i)
+            ^I32 f (bl-isolated frags links results struts kidbuf boxes kids facts
+                                cands model flts brk lines fresh intr heights b
+                                avail (lu-none) -1 -1 mode dir)]
+        (cells-drop fresh 0)
+        (bl-buffer kidbuf f (+ x0 (lu-add es (bl-margin (bm-at model b (bm-margin-inline-start)))))
+                   (bl-margin (bm-at model b (bm-margin-block-start))))
+        (set total (lu-add total (bl-cn-outer frags model f b)))
+        (set i (+ i 3))))
+    (let [^:mut ^I32 at used]
+      (if (!= croom (lu-none))
+        (if (> (- croom total) at)
+          (set at (- croom total))))
+      (set i mark)
+      (while (< i (cells-len kidbuf))
+        (let [^I32 f (cells-at kidbuf i)
+              ^I32 b (fr-at frags f (ff-box))
+              ^I32 mbs (cells-at kidbuf (+ i 2))]
+          (cells-set kidbuf (+ i 2) (+ y0 (lu-add at mbs)))
+          (set at (lu-add at (bl-cn-outer frags model f b)))
+          (set i (+ i 3))))
+      (return at))))
+
 (defn ^I32 bl-mc-run [^:mut ^Cells frags ^:mut ^Cells links
                       ^:mut ^Cells results ^:mut ^Cells struts
                       ^:mut ^Cells kidbuf
@@ -6310,7 +6552,8 @@
         ^:mut ^I32 pageforced 0
         ^:mut ^I32 tallest 0
         ^:mut ^I32 illegal 0
-        ^:mut ^I32 rtl 0]
+        ^:mut ^I32 rtl 0
+        ^Cells notes (new-cells)]
     (if (!= (af-at facts box (af-dir)) (wm-ltr))
       (set rtl 1))
     (comment "A COLUMN IS THE FRAGMENTAINER ITS FLOATS SEE: the page-room cell")
@@ -6334,10 +6577,9 @@
         (if (and (== lastfree 1) (== bounds-floats 0))
           (if (== col (- ncol 1))
             (set croom (lu-none))))
-        (let [^I32 cf (bl-layout-frame frags links results struts kidbuf boxes kids
-                                       facts cands model flts brk lines tokens intr
-                                       heights box avail croom retry-room (bk-type-column)
-                                 mode dir)
+        (let [^I32 cf (bl-cn-column frags links results struts kidbuf boxes kids
+                                    facts cands model flts brk lines tokens intr
+                                    heights box avail croom retry-room mode dir notes)
               ^I32 cstop (fr-at frags cf (ff-break))
               ^I32 cisize (fr-at frags cf (ff-inline-size))
               ^I32 cfirst (fr-at frags cf (ff-first))
@@ -6405,9 +6647,12 @@
                             (set illegal 1))))))
                   (comment "A DEFERRED FLOAT'S MARKER is its own cell too:")
                   (comment "the next column's walk places it at its top.")
+                  (comment "A COLUMN FOOTNOTE'S MARKER IS NOT ONE: its body is")
+                  (comment "placed below, and nothing carries it on.")
                   (if (< rb nb)
-                    (if (!= (cells-at tokens rb) rs)
-                      (bl-tok-set tokens rb rs)))
+                    (if (!= rs (fr-note-anchor))
+                      (if (!= (cells-at tokens rb) rs)
+                        (bl-tok-set tokens rb rs))))
                   (comment "AND WHAT IT CONSUMED (D1217), as `rd-tokens` copies")
                   (comment "it between pages: the next column's walk takes the")
                   (comment "rest of a definite size.")
@@ -6422,6 +6667,12 @@
           (cells-drop frags (* cf (fr-stride)))
           (if (> (cells-len results) (* cf (br-stride)))
             (cells-drop results (* cf (br-stride))))
+          (comment "AND ITS FOOTNOTES' BODIES AT ITS FOOT (SPEC 12.2).")
+          (if (> (cells-len notes) 0)
+            (let [^I32 navail (bl-walk-avail model tokens boxes box cisize)]
+              (set used (bl-cn-place frags links results struts kidbuf boxes kids facts
+                                     cands model flts brk lines intr heights notes box
+                                     navail croom used (* col pitch) ebs mode dir))))
           (if (> used tallest)
             (set tallest used))
           (if (!= croom (lu-none))
@@ -8762,7 +9013,11 @@
                                         kind mode dir)]
           (set floated (+ floated qn))
           (if (== (bl-deferred-since frags qdm) 1)
-            (set pending 1)))))
+            (set pending 1))
+          (if (== kind (bk-type-column))
+            (set floated (+ floated (bl-cn-marks frags results kidbuf boxes kids facts
+                                                 model lines heights box box top-edge
+                                                 qfrom qcount mode)))))))
     ;; AND A PARAGRAPH OF NO LINES (D1225): inline content that is only
     ;; floats (and collapsed white space) makes no line box (CSS 2.1 9.4.2),
     ;; so its floats anchor on no line (`pa-anchor-line` answers -1) and the

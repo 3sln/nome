@@ -31,6 +31,10 @@ missing token is the multiset check's to report). Counting words cannot
 see content printed out of order -- D1349's two 600-word items of a wrapping
 row printed item 0's start, item 1's start, then the rests, every word present.
 
+EXTENSIONS, WHERE AN INPUT ASKS: a meta that says `extensions` is rendered
+with SPEC 12.2's flag on (`--setting=extensions=on`), so a `-nome-` feature's
+fixture is checked as it lays out and not as the flag-off fallback.
+
 ONCE, WHERE AN INPUT ASKS (D1351). An input whose `textcomplete` meta also
 says `once` (`content="ordered once"`) must print no word MORE often than
 its source has it: D1296's split table row drew a text-only cell's words
@@ -377,7 +381,10 @@ def out_of_order(src_seq, text):
 
 def check(driver, name, path, root):
     try:
-        data = run([driver, '--stage=render', '--base=https://example.org/d/', '--root=' + str(root), path],
+        # `extensions` in the meta renders with SPEC 12.2's flag on (the
+        # `-nome-` names, e.g. `-nome-column-footnote`).
+        extra = ['--setting=extensions=on'] if 'extensions' in asks(path.read_text(errors='replace')) else []
+        data = run([driver, '--stage=render', '--base=https://example.org/d/', '--root=' + str(root)] + extra + [path],
                    timeout=a.timeout)
     except subprocess.CalledProcessError as e:
         return name, None, 'refused: ' + e.stderr.decode(errors='replace').strip()[:200]

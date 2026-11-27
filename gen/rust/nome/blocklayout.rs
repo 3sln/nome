@@ -2919,6 +2919,34 @@ pub(crate) fn bl_inline_floats(mut frags: &mut crate::port::Cells, mut links: &m
     // many it placed.
     return bl_inline_floats_in(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, r#box, avail, top, from, count, room, pageroom, kind, mode, dir);
 }
+pub(crate) fn bl_cn_marks(mut frags: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, para: i32, parent: i32, top: i32, from: i32, count: i32, mode: i32) -> i32 {
+    let n: i32 = bx_at(boxes, parent, bf_count());
+    let mut placed: i32 = 0;
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, parent, k);
+        if bx_at(boxes, kid, bf_outer()) == ot_inline() {
+            if af_at(facts, kid, af_flow()) == 3 {
+                let line: i32 = bm_at(model, kid, bm_anchor_line());
+                if (line >= from) && (line < (from + count)) {
+                    let first: i32 = bl_line_first(lines, para);
+                    let lh: i32 = bl_line_height_at(heights, first, line);
+                    let y: i32 = lu_add(top, bl_lines_span(heights, first, from, (line - from) + 1));
+                    let row: i32 = fr_push(frags, kid, lh, 0, mode, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_note_anchor());
+                    br_set(results, row, 0, 0, 0);
+                    bl_buffer(kidbuf, row, 0, y);
+                    placed += 1;
+                }
+            } else if af_at(facts, kid, af_flow()) == 1 {
+                if bx_at(boxes, kid, bf_inner()) == it_flow() {
+                    placed += bl_cn_marks(frags, results, kidbuf, boxes, kids, facts, model, lines, heights, para, kid, top, from, count, mode);
+                }
+            }
+        }
+        k += 1;
+    }
+    return placed;
+}
 pub(crate) fn bl_pend_para(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, para: i32, pavail: i32, top: i32, kind: i32, mode: i32, dir: i32) -> i32 {
     // The floats a paragraph that ENDED on an earlier page deferred,
     // placed at `top` in `box`'s walk WITHOUT a fragment of the
@@ -5857,6 +5885,196 @@ pub(crate) fn bl_mc_path(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     }
     return levels;
 }
+pub(crate) fn bl_cn_outer(frags: &mut crate::port::Cells, model: &mut crate::port::Cells, frag: i32, r#box: i32) -> i32 {
+    // A body's margin box on the block axis.
+    return lu_max(0, lu_add(fr_at(frags, frag, ff_block_size()), lu_add(bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())))));
+}
+pub(crate) fn bl_cn_collect(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, frag: i32, pos: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Every column footnote marker under `frag`, in layout order, as
+    // [body box, line bottom, line height] with the bottom from `pos`.
+    // Not into a nested multicol container: its columns hold its notes.
+    let first: i32 = fr_at(frags, frag, ff_first());
+    let total: i32 = fr_at(frags, frag, ff_count());
+    let mut k: i32 = 0;
+    while k < total {
+        let row: i32 = first + k;
+        let child: i32 = fl_at(links, row, fl_frag());
+        let cbox: i32 = fr_at(frags, child, ff_box());
+        let y: i32 = lu_add(pos, fl_at(links, row, fl_block_offset()));
+        if fr_at(frags, child, ff_break()) == fr_note_anchor() {
+            crate::port::cells_push(out, cbox);
+            crate::port::cells_push(out, y);
+            crate::port::cells_push(out, fr_at(frags, child, ff_inline_size()));
+        } else if (cbox < 0) || ((bl_line_count(lines, cbox) > 0) || (mu_is_multicol(bm_at(model, cbox, bm_mc_width()), bm_at(model, cbox, bm_mc_count())) == 0)) {
+            bl_cn_collect(frags, links, model, lines, child, y, out);
+        }
+        k += 1;
+    }
+    return crate::port::cells_len(out) / 3;
+}
+pub(crate) fn bl_cn_sizes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, notes: &mut crate::port::Cells, avail: i32, mode: i32, dir: i32, mut sizes: &mut crate::port::Cells) -> i32 {
+    // Each noted body's margin box on the block axis, laid out at the
+    // column's width in arenas of its own.
+    crate::port::cells_drop(sizes, 0);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(notes) {
+        let f: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let l: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let res: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let iso: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let clean: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let b: i32 = crate::port::cells_at(notes, i);
+        let m: i32 = bl_layout(f, l, res, st, scratch, boxes, kids, facts, cand, model, iso, brk, lines, clean, intr, heights, b, avail, lu_none(), -1, -1, mode, dir);
+        crate::port::cells_push(sizes, bl_cn_outer(f, model, m, b));
+        i += 3;
+    }
+    return crate::port::cells_len(sizes);
+}
+pub fn bl_cn_room(notes: &mut crate::port::Cells, sizes: &mut crate::port::Cells, croom: i32, force: i32) -> i32 {
+    // The content's room in a column of `croom` whose markers are
+    // `notes` and bodies `sizes`: the bodies of the longest prefix whose
+    // every call line ends above its own and the earlier bodies, taken
+    // off the foot, and the cut at the next call line's top so that line
+    // goes on with its body. `force` keeps the first body whatever it
+    // costs, and its call line with it.
+    let m: i32 = crate::port::cells_len(notes) / 3;
+    let mut total: i32 = 0;
+    let mut k: i32 = 0;
+    let mut going: i32 = 1;
+    let mut floor: i32 = 0;
+    while (going == 1) && (k < m) {
+        let s: i32 = lu_add(total, crate::port::cells_at(sizes, k));
+        if lu_add(crate::port::cells_at(notes, (k * 3) + 1), s) <= croom {
+            total = s;
+            k += 1;
+        } else {
+            going = 0;
+        }
+    }
+    if (force == 1) && ((k == 0) && (m > 0)) {
+        total = crate::port::cells_at(sizes, 0);
+        k = 1;
+        floor = crate::port::cells_at(notes, 1);
+    }
+    let mut room: i32 = lu_max(floor, croom - total);
+    if k < m {
+        let top: i32 = crate::port::cells_at(notes, (k * 3) + 1) - crate::port::cells_at(notes, (k * 3) + 2);
+        if top < room {
+            room = top;
+        }
+    }
+    return lu_max(lu_one(), room);
+}
+pub(crate) fn bl_cn_empty(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, cf: i32) -> i32 {
+    // Whether a column holds only empty boxes, `bl-mc-run`'s test.
+    let mut lk: i32 = fr_at(frags, cf, ff_first());
+    while lk < fl_count(links) {
+        if fr_at(frags, fl_at(links, lk, fl_frag()), ff_block_size()) > 0 {
+            return 0;
+        }
+        lk += 1;
+    }
+    return 1;
+}
+pub(crate) fn bl_cn_column(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, croom: i32, retry_room: i32, mode: i32, dir: i32, mut notes: &mut crate::port::Cells) -> i32 {
+    // One column of `bl-mc-run`'s walk, its content laid out again until
+    // the room above its footnote bodies holds: answers the column's
+    // fragment and leaves its markers in `notes`.
+    let mf: i32 = crate::port::cells_len(frags);
+    let ml: i32 = crate::port::cells_len(links);
+    let mr: i32 = crate::port::cells_len(results);
+    let ms: i32 = crate::port::cells_len(struts);
+    let mk: i32 = crate::port::cells_len(kidbuf);
+    let mq: i32 = crate::port::cells_len(flts);
+    let mut room: i32 = croom;
+    let mut cf: i32 = bl_layout_frame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, croom, retry_room, bk_type_column(), mode, dir);
+    crate::port::cells_drop(notes, 0);
+    bl_cn_collect(frags, links, model, lines, cf, 0, notes);
+    if (croom == lu_none()) || (crate::port::cells_len(notes) == 0) {
+        return cf;
+    }
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let navail: i32 = bl_walk_avail(model, tokens, boxes, r#box, fr_at(frags, cf, ff_inline_size()));
+    let mut force: i32 = 0;
+    let mut forced: i32 = 0;
+    let mut iter: i32 = 0;
+    let mut going: i32 = 1;
+    while going == 1 {
+        bl_cn_sizes(boxes, kids, facts, model, brk, lines, intr, heights, notes, navail, mode, dir, sizes);
+        let mut want: i32 = bl_cn_room(notes, sizes, croom, force);
+        if (forced == 0) && (want > room) {
+            want = room;
+        }
+        forced = 0;
+        if (want == room) || (iter >= 6) {
+            going = 0;
+        } else {
+            crate::port::cells_drop(frags, mf);
+            crate::port::cells_drop(links, ml);
+            crate::port::cells_drop(results, mr);
+            crate::port::cells_drop(struts, ms);
+            crate::port::cells_drop(kidbuf, mk);
+            crate::port::cells_drop(flts, mq);
+            room = want;
+            cf = bl_layout_frame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, retry_room, bk_type_column(), mode, dir);
+            crate::port::cells_drop(prev, 0);
+            crate::port::cells_append(prev, notes, 0, crate::port::cells_len(notes));
+            crate::port::cells_drop(notes, 0);
+            bl_cn_collect(frags, links, model, lines, cf, 0, notes);
+            if (force == 0) && (crate::port::cells_len(notes) == 0) {
+                if bl_cn_empty(frags, links, cf) == 1 {
+                    force = 1;
+                    forced = 1;
+                    crate::port::cells_append(notes, prev, 0, crate::port::cells_len(prev));
+                }
+            }
+            iter += 1;
+        }
+    }
+    crate::port::cells_drop(notes, 0);
+    bl_cn_collect(frags, links, model, lines, cf, 0, notes);
+    return cf;
+}
+pub(crate) fn bl_cn_place(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, notes: &mut crate::port::Cells, r#box: i32, avail: i32, croom: i32, used: i32, x0: i32, y0: i32, mode: i32, dir: i32) -> i32 {
+    // The bodies of a column's `notes`, laid out at the column's width
+    // `avail` and buffered stacked at its foot -- the last ending at
+    // `croom`, never above the content's `used`, and after it in an
+    // unbounded column. `x0` and `y0` are the column's origin in the
+    // container. Answers where the last body ends.
+    let mark: i32 = crate::port::cells_len(kidbuf);
+    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let es: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start()));
+    let mut total: i32 = 0;
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(notes) {
+        let b: i32 = crate::port::cells_at(notes, i);
+        let f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fresh, intr, heights, b, avail, lu_none(), -1, -1, mode, dir);
+        crate::port::cells_drop(fresh, 0);
+        bl_buffer(kidbuf, f, x0 + lu_add(es, bl_margin(bm_at(model, b, bm_margin_inline_start()))), bl_margin(bm_at(model, b, bm_margin_block_start())));
+        total = lu_add(total, bl_cn_outer(frags, model, f, b));
+        i += 3;
+    }
+    let mut at: i32 = used;
+    if croom != lu_none() {
+        if (croom - total) > at {
+            at = croom - total;
+        }
+    }
+    i = mark;
+    while i < crate::port::cells_len(kidbuf) {
+        let f: i32 = crate::port::cells_at(kidbuf, i);
+        let b: i32 = fr_at(frags, f, ff_box());
+        let mbs: i32 = crate::port::cells_at(kidbuf, i + 2);
+        crate::port::cells_set(kidbuf, i + 2, y0 + lu_add(at, mbs));
+        at = lu_add(at, bl_cn_outer(frags, model, f, b));
+        i += 3;
+    }
+    return at;
+}
 pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, h: i32, ncol: i32, pitch: i32, ebs: i32, lastfree: i32, outer: i32, retry_room: i32, mode: i32, dir: i32) -> i32 {
     // Up to `ncol` columns of `h`, from the overlay's state: each
     // column the container's block walk, its children pushed onto
@@ -5881,6 +6099,7 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
     let mut tallest: i32 = 0;
     let mut illegal: i32 = 0;
     let mut rtl: i32 = 0;
+    let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if af_at(facts, r#box, af_dir()) != wm_ltr() {
         rtl = 1;
     }
@@ -5908,7 +6127,7 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
                 croom = lu_none();
             }
         }
-        let cf: i32 = bl_layout_frame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, croom, retry_room, bk_type_column(), mode, dir);
+        let cf: i32 = bl_cn_column(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, croom, retry_room, mode, dir, notes);
         let cstop: i32 = fr_at(frags, cf, ff_break());
         let cisize: i32 = fr_at(frags, cf, ff_inline_size());
         let cfirst: i32 = fr_at(frags, cf, ff_first());
@@ -5984,9 +6203,13 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
             }
             // A DEFERRED FLOAT'S MARKER is its own cell too:
             // the next column's walk places it at its top.
+            // A COLUMN FOOTNOTE'S MARKER IS NOT ONE: its body is
+            // placed below, and nothing carries it on.
             if rb < nb {
-                if crate::port::cells_at(tokens, rb) != rs {
-                    bl_tok_set(tokens, rb, rs);
+                if rs != fr_note_anchor() {
+                    if crate::port::cells_at(tokens, rb) != rs {
+                        bl_tok_set(tokens, rb, rs);
+                    }
                 }
             }
             // AND WHAT IT CONSUMED (D1217), as `rd-tokens` copies
@@ -6007,6 +6230,11 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
         crate::port::cells_drop(frags, cf * fr_stride());
         if crate::port::cells_len(results) > (cf * br_stride()) {
             crate::port::cells_drop(results, cf * br_stride());
+        }
+        // AND ITS FOOTNOTES' BODIES AT ITS FOOT (SPEC 12.2).
+        if crate::port::cells_len(notes) > 0 {
+            let navail: i32 = bl_walk_avail(model, tokens, boxes, r#box, cisize);
+            used = bl_cn_place(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, intr, heights, notes, r#box, navail, croom, used, col * pitch, ebs, mode, dir);
         }
         if used > tallest {
             tallest = used;
@@ -8100,6 +8328,9 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
         floated += qn;
         if bl_deferred_since(frags, qdm) == 1 {
             pending = 1;
+        }
+        if kind == bk_type_column() {
+            floated += bl_cn_marks(frags, results, kidbuf, boxes, kids, facts, model, lines, heights, r#box, r#box, top_edge, qfrom, qcount, mode);
         }
     }
     if bl_line_count(lines, r#box) == 0 {

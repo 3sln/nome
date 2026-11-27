@@ -1979,7 +1979,12 @@ public static class Round {
             int cmode = Fragment.FrAt(frags, kid, Fragment.FfMode());
             int cw = Geom.GmWidth(Fragment.FrAt(frags, kid, Fragment.FfInlineSize()), Fragment.FrAt(frags, kid, Fragment.FfBlockSize()), cmode);
             int ch = Geom.GmHeight(Fragment.FrAt(frags, kid, Fragment.FfInlineSize()), Fragment.FrAt(frags, kid, Fragment.FfBlockSize()), cmode);
-            RdPlaceDescend(frags, links, kid, page, Lu.LuAdd(x, Geom.GmX(ki, kb, pmode, Wm.WmLtr(), pw, ph, cw, ch)), Lu.LuAdd(y, Geom.GmY(ki, kb, pmode, Wm.WmLtr(), pw, ph, cw, ch)), -1, -1, placed);
+            // A COLUMN FOOTNOTE'S MARKER (SPEC 12.2) IS NOT PLACED: its
+            // body is, at its column's foot, and the marker is only
+            // where the multicol walk found the call.
+            if (Fragment.FrAt(frags, kid, Fragment.FfBreak()) != Fragment.FrNoteAnchor()) {
+                RdPlaceDescend(frags, links, kid, page, Lu.LuAdd(x, Geom.GmX(ki, kb, pmode, Wm.WmLtr(), pw, ph, cw, ch)), Lu.LuAdd(y, Geom.GmY(ki, kb, pmode, Wm.WmLtr(), pw, ph, cw, ch)), -1, -1, placed);
+            }
             k += 1;
         }
         return 1;
@@ -1987,7 +1992,7 @@ public static class Round {
     public static int RdAtomicStride() {
         return 6;
     }
-    public static int RdShrinkInlineBlocks(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells widths, int root, int inline, int dir) {
+    public static int RdShrinkInlineBlocks(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, int root, int inline, int dir) {
         // Every `width: auto` inline-block's used width, written into the
         // box model (D944): CSS 2.1 §10.3.9 makes it shrink-to-fit, §10.3.5's
         // `min(max(preferred minimum width, available width), preferred
@@ -2045,6 +2050,12 @@ public static class Round {
             }
             if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0) {
                 shrinks = 1;
+            }
+            // NOT A COLUMN FOOTNOTE'S BODY (SPEC 12.2, `af-flow` 3): it is
+            // placed as a block at its column's foot, so it fills the
+            // column's width as a page footnote fills its area.
+            if (Adjoin.AfAt(facts, b, Adjoin.AfFlow()) == 3) {
+                shrinks = 0;
             }
             if (shrinks > 0) {
                 if (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) {

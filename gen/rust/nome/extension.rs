@@ -101,6 +101,11 @@ pub fn xn_name_of(flag: i32, b: &[u8], from: i32, to: i32) -> i32 {
     }
     return -1;
 }
+pub fn xn_column_footnote() -> i32 {
+    // `-nome-column-footnote`'s row in the names table, which
+    // `extensiontest` pins to the spelling.
+    return 6;
+}
 pub fn xn_kind(i: i32) -> i32 {
     if i < 0 {
         return -1;

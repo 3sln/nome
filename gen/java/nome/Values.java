@@ -1908,6 +1908,25 @@ public final class Values {
         }
         return 1;
     }
+    public static int columnFootnoteValue(nome.Port.Cells vals, byte[] b, nome.Port.Cells toks, int from, int to) {
+        nome.Port.cellsDrop(vals, 0);
+        if (valuesOf(vals, toks, from, to) != 1) {
+            return 0;
+        }
+        int t = valueStart(vals, 0);
+        if (nome.Port.cellsAt(toks, t) != Csstokens.ctIdent()) {
+            return 0;
+        }
+        int a = nome.Port.cellsAt(toks, t + 1);
+        int z = a + nome.Port.cellsAt(toks, t + 2);
+        if (Extension.xnNameOf(Settings.skExtensionsOn(), b, a, z) != Extension.xnColumnFootnote()) {
+            return 0;
+        }
+        if (Kwtable.kwIndex(b, a, z, Kwtable.kwtFloatSide()) != 3) {
+            return 0;
+        }
+        return 1;
+    }
     public static int elementUse(nome.Port.Cells vals, byte[] b, nome.Port.Cells toks, int from, int to) {
         // How this value uses css-gcpm-3 §1.2.2's `element()`: 0 not at
         // all, 1 the value IS the function, 2 the function BESIDE
@@ -2217,6 +2236,11 @@ public final class Values {
             }
             if (margin == 0) {
                 return 0;
+            }
+        }
+        if (row == Props.propFloat()) {
+            if (columnFootnoteValue(vals, b, toks, from, to) == 1) {
+                return 1;
             }
         }
         if (checkValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, from, to, row) == vrInvalid()) {

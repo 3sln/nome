@@ -617,7 +617,7 @@ The property table and curated status above govern the rendering claim.
 | `special-casing` | `tr`, `az`, `lt` |
 | `hyphen-language` | `en`, `de`, `fr`, `es`, `it`, `nl`, `pt`, `da` |
 | `lang-attr` | `lang` |
-| `float-side` | `left`, `right`, `footnote` |
+| `float-side` | `left`, `right`, `footnote`, `-nome-column-footnote` |
 | `out-of-flow` | `absolute`, `fixed` |
 | `flex-or-grid` | `flex`, `inline-flex`, `grid`, `inline-grid` |
 | `border-style` | `hidden`, `dotted`, `dashed`, `solid`, `double`, `groove`, `ridge`, `inset`, `outset` |

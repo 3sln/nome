@@ -101,6 +101,11 @@ public static class Extension {
         }
         return -1;
     }
+    public static int XnColumnFootnote() {
+        // `-nome-column-footnote`'s row in the names table, which
+        // `extensiontest` pins to the spelling.
+        return 6;
+    }
     public static int XnKind(int i) {
         if (i < 0) {
             return -1;

@@ -119,6 +119,11 @@
           (set i (+ i 1))))
     (return -1)))
 
+(defn ^:pub ^I32 xn-column-footnote []
+  (comment "`-nome-column-footnote`'s row in the names table, which")
+  (comment "`extensiontest` pins to the spelling.")
+  (return 6))
+
 (defn ^:pub ^I32 xn-kind [^I32 i]
   (if (< i 0)
     (return -1))

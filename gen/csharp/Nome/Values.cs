@@ -1908,6 +1908,25 @@ public static class Values {
         }
         return 1;
     }
+    internal static int ColumnFootnoteValue(nome.Port.Cells vals, byte[] b, nome.Port.Cells toks, int from, int to) {
+        nome.Port.CellsDrop(vals, 0);
+        if (ValuesOf(vals, toks, from, to) != 1) {
+            return 0;
+        }
+        int t = ValueStart(vals, 0);
+        if (nome.Port.CellsAt(toks, t) != Csstokens.CtIdent()) {
+            return 0;
+        }
+        int a = nome.Port.CellsAt(toks, t + 1);
+        int z = a + nome.Port.CellsAt(toks, t + 2);
+        if (Extension.XnNameOf(Settings.SkExtensionsOn(), b, a, z) != Extension.XnColumnFootnote()) {
+            return 0;
+        }
+        if (Kwtable.KwIndex(b, a, z, Kwtable.KwtFloatSide()) != 3) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int ElementUse(nome.Port.Cells vals, byte[] b, nome.Port.Cells toks, int from, int to) {
         // How this value uses css-gcpm-3 §1.2.2's `element()`: 0 not at
         // all, 1 the value IS the function, 2 the function BESIDE
@@ -2217,6 +2236,11 @@ public static class Values {
             }
             if (margin == 0) {
                 return 0;
+            }
+        }
+        if (row == Props.PropFloat()) {
+            if (ColumnFootnoteValue(vals, b, toks, from, to) == 1) {
+                return 1;
             }
         }
         if (CheckValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, from, to, row) == VrInvalid()) {

@@ -1703,7 +1703,8 @@ func gnRowProps(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 		if (code == 0) && (k == 1) {
 			var fv *port.Bytes = port.NewBytes()
 			substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropFloat(), fv)
-			if kwtable.KwIndex(port.BytesBlob(fv), 0, port.BytesLen(fv), kwtable.KwtFloatSide()) == 2 {
+			var fw int32 = kwtable.KwIndex(port.BytesBlob(fv), 0, port.BytesLen(fv), kwtable.KwtFloatSide())
+			if (fw == 2) || (fw == 3) {
 				gnFootnoteIncrement(v)
 			}
 		}

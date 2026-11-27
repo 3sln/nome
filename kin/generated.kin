@@ -1503,8 +1503,9 @@
         (if (and (== code 0) (== k 1))
           (let [^Bytes fv (new-bytes)]
             (su-text style index nodes cnames ctext cdt cdx cdb el (prop-float) fv)
-            (if (== (kw-index (bytes-blob fv) 0 (bytes-len fv) (kwt-float-side)) 2)
-              (gn-footnote-increment v))))
+            (let [^I32 fw (kw-index (bytes-blob fv) 0 (bytes-len fv) (kwt-float-side))]
+              (if (or (== fw 2) (== fw 3))
+                (gn-footnote-increment v)))))
         (cells-push pto (bytes-len ptx))
         (cells-push pto (bytes-len v))
         (su-append ptx v)

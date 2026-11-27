@@ -431,7 +431,7 @@ public static class Footpara {
         FpBreaks(boxes, kids, ns, lt, localrows, brk);
         Textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, nome.Port.NewCells(), nome.Port.NewCells(), plinks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects);
         Intrinsic.InFill(boxes, kids, facts, model, intr, broot);
-        int fmoved = Round.RdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.NewCells(), broot, avail, dir);
+        int fmoved = Round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, nome.Port.NewCells(), broot, avail, dir);
         int fpass = 0;
         while ((fmoved > 0) && (fpass < 4)) {
             nome.Port.CellsDrop(lines, 0);
@@ -444,7 +444,7 @@ public static class Footpara {
             nome.Port.CellsDrop(rects, 0);
             Textpass.TpTextPassCursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, nome.Port.NewCells(), nome.Port.NewCells(), plinks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), broot, avail, dir, root, -1, cursor, trace, rects);
             Intrinsic.InFill(boxes, kids, facts, model, intr, broot);
-            fmoved = Round.RdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.NewCells(), broot, avail, dir);
+            fmoved = Round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, nome.Port.NewCells(), broot, avail, dir);
             fpass += 1;
         }
         i = 0;

@@ -87,6 +87,9 @@ type opts struct {
 	calls  bool
 	input  string
 	kind   string
+	// settings are `--setting=<name>=<value>`, each a `Config.Setting`
+	// (SPEC 2.2's job settings; `extensions=on` for SPEC 12.2's names).
+	settings [][2]string
 }
 
 func die(msg string) {
@@ -128,6 +131,13 @@ func parseArgs(argv []string) opts {
 				die("--sheet wants <origin>=<path>")
 			}
 			o.sheets = append(o.sheets, [2]string{rest[:i], rest[i+1:]})
+		case strings.HasPrefix(a, "--setting="):
+			rest := a[10:]
+			i := strings.Index(rest, "=")
+			if i < 0 {
+				die("--setting wants <name>=<value>")
+			}
+			o.settings = append(o.settings, [2]string{rest[:i], rest[i+1:]})
 		case strings.HasPrefix(a, "--"):
 			die("unknown flag " + a)
 		default:
@@ -398,6 +408,9 @@ func main() {
 			RootFontSize: 16 * 64, DevicePixelRatio: srcset.SsOne()}
 	}
 	cfg.ViewportWidth, cfg.ViewportHeight = o.vw, o.vh
+	for _, kv := range o.settings {
+		cfg.Setting(kv[0], kv[1])
+	}
 	cfg.BaseURL = o.base
 	for _, s := range o.sheets {
 		b, err := os.ReadFile(s[1])

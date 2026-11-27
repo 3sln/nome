@@ -155,6 +155,9 @@ public static class Fragment {
     public static int FrPageAnchor() {
         return -6;
     }
+    public static int FrNoteAnchor() {
+        return -7;
+    }
     public static int FrHasBaseline(int v) {
         if (v == FrNoBaseline()) {
             return 0;

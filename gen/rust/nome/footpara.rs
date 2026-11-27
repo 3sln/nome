@@ -455,7 +455,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     fp_breaks(boxes, kids, ns, lt, localrows, brk);
     tp_text_pass_cursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), plinks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, avail, dir, root, -1, cursor, trace, rects);
     in_fill(boxes, kids, facts, model, intr, broot);
-    let mut fmoved: i32 = rd_shrink_inline_blocks(model, boxes, kids, intr, &mut crate::port::Cells::new(), broot, avail, dir);
+    let mut fmoved: i32 = rd_shrink_inline_blocks(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), broot, avail, dir);
     let mut fpass: i32 = 0;
     while (fmoved > 0) && (fpass < 4) {
         crate::port::cells_drop(lines, 0);
@@ -468,7 +468,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         crate::port::cells_drop(rects, 0);
         tp_text_pass_cursor(boxes, kids, ns, attrs, txt, lt, localrows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, unicode, atomics, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), plinks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, avail, dir, root, -1, cursor, trace, rects);
         in_fill(boxes, kids, facts, model, intr, broot);
-        fmoved = rd_shrink_inline_blocks(model, boxes, kids, intr, &mut crate::port::Cells::new(), broot, avail, dir);
+        fmoved = rd_shrink_inline_blocks(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), broot, avail, dir);
         fpass += 1;
     }
     i = 0;

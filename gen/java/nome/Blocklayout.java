@@ -2898,6 +2898,34 @@ public final class Blocklayout {
         // many it placed.
         return blInlineFloatsIn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, box, avail, top, from, count, room, pageroom, kind, mode, dir);
     }
+    public static int blCnMarks(nome.Port.Cells frags, nome.Port.Cells results, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights, int para, int parent, int top, int from, int count, int mode) {
+        int n = Boxtree.bxAt(boxes, parent, Boxtree.bfCount());
+        int placed = 0;
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, parent, k);
+            if (Boxtree.bxAt(boxes, kid, Boxtree.bfOuter()) == Display.otInline()) {
+                if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 3) {
+                    int line = bmAt(model, kid, bmAnchorLine());
+                    if ((line >= from) && (line < (from + count))) {
+                        int first = blLineFirst(lines, para);
+                        int lh = blLineHeightAt(heights, first, line);
+                        int y = Lu.luAdd(top, blLinesSpan(heights, first, from, (line - from) + 1));
+                        int row = Fragment.frPush(frags, kid, lh, 0, mode, 0, 0, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frNoteAnchor());
+                        brSet(results, row, 0, 0, 0);
+                        blBuffer(kidbuf, row, 0, y);
+                        placed += 1;
+                    }
+                } else if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                    if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) == Display.itFlow()) {
+                        placed += blCnMarks(frags, results, kidbuf, boxes, kids, facts, model, lines, heights, para, kid, top, from, count, mode);
+                    }
+                }
+            }
+            k += 1;
+        }
+        return placed;
+    }
     public static int blPendPara(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int para, int pavail, int top, int kind, int mode, int dir) {
         // The floats a paragraph that ENDED on an earlier page deferred,
         // placed at `top` in `box`'s walk WITHOUT a fragment of the
@@ -5836,6 +5864,196 @@ public final class Blocklayout {
         }
         return levels;
     }
+    public static int blCnOuter(nome.Port.Cells frags, nome.Port.Cells model, int frag, int box) {
+        // A body's margin box on the block axis.
+        return Lu.luMax(0, Lu.luAdd(Fragment.frAt(frags, frag, Fragment.ffBlockSize()), Lu.luAdd(blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())))));
+    }
+    public static int blCnCollect(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells lines, int frag, int pos, nome.Port.Cells out) {
+        // Every column footnote marker under `frag`, in layout order, as
+        // [body box, line bottom, line height] with the bottom from `pos`.
+        // Not into a nested multicol container: its columns hold its notes.
+        int first = Fragment.frAt(frags, frag, Fragment.ffFirst());
+        int total = Fragment.frAt(frags, frag, Fragment.ffCount());
+        int k = 0;
+        while (k < total) {
+            int row = first + k;
+            int child = Fragment.flAt(links, row, Fragment.flFrag());
+            int cbox = Fragment.frAt(frags, child, Fragment.ffBox());
+            int y = Lu.luAdd(pos, Fragment.flAt(links, row, Fragment.flBlockOffset()));
+            if (Fragment.frAt(frags, child, Fragment.ffBreak()) == Fragment.frNoteAnchor()) {
+                nome.Port.cellsPush(out, cbox);
+                nome.Port.cellsPush(out, y);
+                nome.Port.cellsPush(out, Fragment.frAt(frags, child, Fragment.ffInlineSize()));
+            } else if ((cbox < 0) || ((blLineCount(lines, cbox) > 0) || (Multicol.muIsMulticol(bmAt(model, cbox, bmMcWidth()), bmAt(model, cbox, bmMcCount())) == 0))) {
+                blCnCollect(frags, links, model, lines, child, y, out);
+            }
+            k += 1;
+        }
+        return nome.Port.cellsLen(out) / 3;
+    }
+    public static int blCnSizes(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells notes, int avail, int mode, int dir, nome.Port.Cells sizes) {
+        // Each noted body's margin box on the block axis, laid out at the
+        // column's width in arenas of its own.
+        nome.Port.cellsDrop(sizes, 0);
+        int i = 0;
+        while (i < nome.Port.cellsLen(notes)) {
+            nome.Port.Cells f = nome.Port.newCells();
+            nome.Port.Cells l = nome.Port.newCells();
+            nome.Port.Cells res = nome.Port.newCells();
+            nome.Port.Cells st = nome.Port.newCells();
+            nome.Port.Cells scratch = nome.Port.newCells();
+            nome.Port.Cells cand = nome.Port.newCells();
+            nome.Port.Cells iso = nome.Port.newCells();
+            nome.Port.Cells clean = nome.Port.newCells();
+            int b = nome.Port.cellsAt(notes, i);
+            int m = blLayout(f, l, res, st, scratch, boxes, kids, facts, cand, model, iso, brk, lines, clean, intr, heights, b, avail, Lu.luNone(), -1, -1, mode, dir);
+            nome.Port.cellsPush(sizes, blCnOuter(f, model, m, b));
+            i += 3;
+        }
+        return nome.Port.cellsLen(sizes);
+    }
+    public static int blCnRoom(nome.Port.Cells notes, nome.Port.Cells sizes, int croom, int force) {
+        // The content's room in a column of `croom` whose markers are
+        // `notes` and bodies `sizes`: the bodies of the longest prefix whose
+        // every call line ends above its own and the earlier bodies, taken
+        // off the foot, and the cut at the next call line's top so that line
+        // goes on with its body. `force` keeps the first body whatever it
+        // costs, and its call line with it.
+        int m = nome.Port.cellsLen(notes) / 3;
+        int total = 0;
+        int k = 0;
+        int going = 1;
+        int floor = 0;
+        while ((going == 1) && (k < m)) {
+            int s = Lu.luAdd(total, nome.Port.cellsAt(sizes, k));
+            if (Lu.luAdd(nome.Port.cellsAt(notes, (k * 3) + 1), s) <= croom) {
+                total = s;
+                k += 1;
+            } else {
+                going = 0;
+            }
+        }
+        if ((force == 1) && ((k == 0) && (m > 0))) {
+            total = nome.Port.cellsAt(sizes, 0);
+            k = 1;
+            floor = nome.Port.cellsAt(notes, 1);
+        }
+        int room = Lu.luMax(floor, croom - total);
+        if (k < m) {
+            int top = nome.Port.cellsAt(notes, (k * 3) + 1) - nome.Port.cellsAt(notes, (k * 3) + 2);
+            if (top < room) {
+                room = top;
+            }
+        }
+        return Lu.luMax(Lu.luOne(), room);
+    }
+    public static int blCnEmpty(nome.Port.Cells frags, nome.Port.Cells links, int cf) {
+        // Whether a column holds only empty boxes, `bl-mc-run`'s test.
+        int lk = Fragment.frAt(frags, cf, Fragment.ffFirst());
+        while (lk < Fragment.flCount(links)) {
+            if (Fragment.frAt(frags, Fragment.flAt(links, lk, Fragment.flFrag()), Fragment.ffBlockSize()) > 0) {
+                return 0;
+            }
+            lk += 1;
+        }
+        return 1;
+    }
+    public static int blCnColumn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int croom, int retryRoom, int mode, int dir, nome.Port.Cells notes) {
+        // One column of `bl-mc-run`'s walk, its content laid out again until
+        // the room above its footnote bodies holds: answers the column's
+        // fragment and leaves its markers in `notes`.
+        int mf = nome.Port.cellsLen(frags);
+        int ml = nome.Port.cellsLen(links);
+        int mr = nome.Port.cellsLen(results);
+        int ms = nome.Port.cellsLen(struts);
+        int mk = nome.Port.cellsLen(kidbuf);
+        int mq = nome.Port.cellsLen(flts);
+        int room = croom;
+        int cf = blLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, croom, retryRoom, Breaks.bkTypeColumn(), mode, dir);
+        nome.Port.cellsDrop(notes, 0);
+        blCnCollect(frags, links, model, lines, cf, 0, notes);
+        if ((croom == Lu.luNone()) || (nome.Port.cellsLen(notes) == 0)) {
+            return cf;
+        }
+        nome.Port.Cells sizes = nome.Port.newCells();
+        nome.Port.Cells prev = nome.Port.newCells();
+        int navail = blWalkAvail(model, tokens, boxes, box, Fragment.frAt(frags, cf, Fragment.ffInlineSize()));
+        int force = 0;
+        int forced = 0;
+        int iter = 0;
+        int going = 1;
+        while (going == 1) {
+            blCnSizes(boxes, kids, facts, model, brk, lines, intr, heights, notes, navail, mode, dir, sizes);
+            int want = blCnRoom(notes, sizes, croom, force);
+            if ((forced == 0) && (want > room)) {
+                want = room;
+            }
+            forced = 0;
+            if ((want == room) || (iter >= 6)) {
+                going = 0;
+            } else {
+                nome.Port.cellsDrop(frags, mf);
+                nome.Port.cellsDrop(links, ml);
+                nome.Port.cellsDrop(results, mr);
+                nome.Port.cellsDrop(struts, ms);
+                nome.Port.cellsDrop(kidbuf, mk);
+                nome.Port.cellsDrop(flts, mq);
+                room = want;
+                cf = blLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, retryRoom, Breaks.bkTypeColumn(), mode, dir);
+                nome.Port.cellsDrop(prev, 0);
+                nome.Port.cellsAppend(prev, notes, 0, nome.Port.cellsLen(notes));
+                nome.Port.cellsDrop(notes, 0);
+                blCnCollect(frags, links, model, lines, cf, 0, notes);
+                if ((force == 0) && (nome.Port.cellsLen(notes) == 0)) {
+                    if (blCnEmpty(frags, links, cf) == 1) {
+                        force = 1;
+                        forced = 1;
+                        nome.Port.cellsAppend(notes, prev, 0, nome.Port.cellsLen(prev));
+                    }
+                }
+                iter += 1;
+            }
+        }
+        nome.Port.cellsDrop(notes, 0);
+        blCnCollect(frags, links, model, lines, cf, 0, notes);
+        return cf;
+    }
+    public static int blCnPlace(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells notes, int box, int avail, int croom, int used, int x0, int y0, int mode, int dir) {
+        // The bodies of a column's `notes`, laid out at the column's width
+        // `avail` and buffered stacked at its foot -- the last ending at
+        // `croom`, never above the content's `used`, and after it in an
+        // unbounded column. `x0` and `y0` are the column's origin in the
+        // container. Answers where the last body ends.
+        int mark = nome.Port.cellsLen(kidbuf);
+        nome.Port.Cells fresh = nome.Port.newCells();
+        int es = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart()));
+        int total = 0;
+        int i = 0;
+        while (i < nome.Port.cellsLen(notes)) {
+            int b = nome.Port.cellsAt(notes, i);
+            int f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fresh, intr, heights, b, avail, Lu.luNone(), -1, -1, mode, dir);
+            nome.Port.cellsDrop(fresh, 0);
+            blBuffer(kidbuf, f, x0 + Lu.luAdd(es, blMargin(bmAt(model, b, bmMarginInlineStart()))), blMargin(bmAt(model, b, bmMarginBlockStart())));
+            total = Lu.luAdd(total, blCnOuter(frags, model, f, b));
+            i += 3;
+        }
+        int at = used;
+        if (croom != Lu.luNone()) {
+            if ((croom - total) > at) {
+                at = croom - total;
+            }
+        }
+        i = mark;
+        while (i < nome.Port.cellsLen(kidbuf)) {
+            int f = nome.Port.cellsAt(kidbuf, i);
+            int b = Fragment.frAt(frags, f, Fragment.ffBox());
+            int mbs = nome.Port.cellsAt(kidbuf, i + 2);
+            nome.Port.cellsSet(kidbuf, i + 2, y0 + Lu.luAdd(at, mbs));
+            at = Lu.luAdd(at, blCnOuter(frags, model, f, b));
+            i += 3;
+        }
+        return at;
+    }
     public static int blMcRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int h, int ncol, int pitch, int ebs, int lastfree, int outer, int retryRoom, int mode, int dir) {
         // Up to `ncol` columns of `h`, from the overlay's state: each
         // column the container's block walk, its children pushed onto
@@ -5860,6 +6078,7 @@ public final class Blocklayout {
         int tallest = 0;
         int illegal = 0;
         int rtl = 0;
+        nome.Port.Cells notes = nome.Port.newCells();
         if (Adjoin.afAt(facts, box, Adjoin.afDir()) != Wm.wmLtr()) {
             rtl = 1;
         }
@@ -5887,7 +6106,7 @@ public final class Blocklayout {
                     croom = Lu.luNone();
                 }
             }
-            int cf = blLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, croom, retryRoom, Breaks.bkTypeColumn(), mode, dir);
+            int cf = blCnColumn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, croom, retryRoom, mode, dir, notes);
             int cstop = Fragment.frAt(frags, cf, Fragment.ffBreak());
             int cisize = Fragment.frAt(frags, cf, Fragment.ffInlineSize());
             int cfirst = Fragment.frAt(frags, cf, Fragment.ffFirst());
@@ -5963,9 +6182,13 @@ public final class Blocklayout {
                 }
                 // A DEFERRED FLOAT'S MARKER is its own cell too:
                 // the next column's walk places it at its top.
+                // A COLUMN FOOTNOTE'S MARKER IS NOT ONE: its body is
+                // placed below, and nothing carries it on.
                 if (rb < nb) {
-                    if (nome.Port.cellsAt(tokens, rb) != rs) {
-                        blTokSet(tokens, rb, rs);
+                    if (rs != Fragment.frNoteAnchor()) {
+                        if (nome.Port.cellsAt(tokens, rb) != rs) {
+                            blTokSet(tokens, rb, rs);
+                        }
                     }
                 }
                 // AND WHAT IT CONSUMED (D1217), as `rd-tokens` copies
@@ -5986,6 +6209,11 @@ public final class Blocklayout {
             nome.Port.cellsDrop(frags, cf * Fragment.frStride());
             if (nome.Port.cellsLen(results) > (cf * brStride())) {
                 nome.Port.cellsDrop(results, cf * brStride());
+            }
+            // AND ITS FOOTNOTES' BODIES AT ITS FOOT (SPEC 12.2).
+            if (nome.Port.cellsLen(notes) > 0) {
+                int navail = blWalkAvail(model, tokens, boxes, box, cisize);
+                used = blCnPlace(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, intr, heights, notes, box, navail, croom, used, col * pitch, ebs, mode, dir);
             }
             if (used > tallest) {
                 tallest = used;
@@ -8079,6 +8307,9 @@ public final class Blocklayout {
             floated += qn;
             if (blDeferredSince(frags, qdm) == 1) {
                 pending = 1;
+            }
+            if (kind == Breaks.bkTypeColumn()) {
+                floated += blCnMarks(frags, results, kidbuf, boxes, kids, facts, model, lines, heights, box, box, topEdge, qfrom, qcount, mode);
             }
         }
         if (blLineCount(lines, box) == 0) {

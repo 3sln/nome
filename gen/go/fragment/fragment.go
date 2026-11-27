@@ -194,6 +194,10 @@ func FrPageAnchor() int32 {
 	return -6
 }
 
+func FrNoteAnchor() int32 {
+	return -7
+}
+
 func FrHasBaseline(v int32) int32 {
 	if v == FrNoBaseline() {
 		return 0

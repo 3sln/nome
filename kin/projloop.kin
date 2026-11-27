@@ -707,7 +707,7 @@
                                               (new-cells) (new-cells) broot inline
                                               dir 1)
               ^I32 legends (fl-resolve boxes kids nodes text t rows lens intr model broot inline dir)
-              ^I32 shrunk (rd-shrink-inline-blocks model boxes kids intr
+              ^I32 shrunk (rd-shrink-inline-blocks model boxes kids facts intr
                                                    (new-cells) broot inline
                                                    dir)
               ^I32 absw (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)]
@@ -724,7 +724,7 @@
                                 tftx tcover tranges tmemo tpd twc broot inline
                                 dir root 1)
               (in-fill-c boxes kids facts model intr t rows broot)
-              (set moved (rd-shrink-inline-blocks model boxes kids intr
+              (set moved (rd-shrink-inline-blocks model boxes kids facts intr
                                                   (new-cells) broot inline
                                                   dir))
               (set moved (+ moved (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)))
@@ -741,7 +741,7 @@
                                 tftx tcover tranges tmemo tpd twc broot inline
                                 dir root 1)
               (in-fill-c boxes kids facts model intr t rows broot)
-              (rd-shrink-inline-blocks model boxes kids intr (new-cells) broot
+              (rd-shrink-inline-blocks model boxes kids facts intr (new-cells) broot
                                        inline dir)
               (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)))))
     (comment "AND EVERY PERCENTAGE HEIGHT against a definite containing")

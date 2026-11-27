@@ -979,7 +979,15 @@
   (return 0))
 
 (defn ^:pub ^I32 ut-footnote [^Blob t ^Cells rows ^I32 el]
-  (if (== (ut-word t rows el (us-float) (kwt-float-side)) 2) (return 1))
+  (comment "`float: footnote`, or `-nome-column-footnote` (SPEC 12.2), which")
+  (comment "is a footnote in everything but where its body goes: its call,")
+  (comment "marker and counter are GCPM 3 2's.")
+  (let [^I32 w (ut-word t rows el (us-float) (kwt-float-side))]
+    (if (or (== w 2) (== w 3)) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 ut-column-footnote [^Blob t ^Cells rows ^I32 el]
+  (if (== (ut-word t rows el (us-float) (kwt-float-side)) 3) (return 1))
   (return 0))
 
 (defn ^:pub ^I32 ut-float-eligible [^Blob t ^Cells rows ^Cells nodes ^I32 el]

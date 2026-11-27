@@ -1568,7 +1568,8 @@ public final class Generated {
             if ((code == 0) && (k == 1)) {
                 nome.Port.Bytes fv = nome.Port.newBytes();
                 Substitute.suText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propFloat(), fv);
-                if (Kwtable.kwIndex(nome.Port.bytesBlob(fv), 0, nome.Port.bytesLen(fv), Kwtable.kwtFloatSide()) == 2) {
+                int fw = Kwtable.kwIndex(nome.Port.bytesBlob(fv), 0, nome.Port.bytesLen(fv), Kwtable.kwtFloatSide());
+                if ((fw == 2) || (fw == 3)) {
                     gnFootnoteIncrement(v);
                 }
             }

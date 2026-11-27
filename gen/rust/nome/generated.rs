@@ -1598,7 +1598,8 @@ pub(crate) fn gn_row_props(style: &mut crate::port::Cells, index: &mut crate::po
         if (code == 0) && (k == 1) {
             let fv: &mut Vec<u8> = &mut Vec::<u8>::new();
             su_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_float(), fv);
-            if kw_index(&(fv)[..], 0, (fv).len() as i32, kwt_float_side()) == 2 {
+            let fw: i32 = kw_index(&(fv)[..], 0, (fv).len() as i32, kwt_float_side());
+            if (fw == 2) || (fw == 3) {
                 gn_footnote_increment(v);
             }
         }

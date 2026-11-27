@@ -21,7 +21,8 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("fr"), 0, 2, Kwtable.KwtHyphenLanguage()), 2, "French dictionary");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("da"), 0, 2, Kwtable.KwtHyphenLanguage()), 7, "Danish dictionary");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("lang"), 0, 4, Kwtable.KwtLangAttr()), 0, "lang");
-        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("right"), 0, 5, Kwtable.KwtFloatSide()), 1, "float ends at right");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("right"), 0, 5, Kwtable.KwtFloatSide()), 1, "float's right is word 1");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("-NOME-column-footnote"), 0, 21, Kwtable.KwtFloatSide()), 3, "float ends at the column footnote (SPEC 12.2)");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("fixed"), 0, 5, Kwtable.KwtOutOfFlow()), 1, "out of flow ends at fixed");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("inline-grid"), 0, 11, Kwtable.KwtFlexOrGrid()), 3, "flex or grid ends at inline-grid");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("hidden"), 0, 6, Kwtable.KwtBorderStyle()), 0, "border-style starts at hidden");

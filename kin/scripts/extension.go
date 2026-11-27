@@ -144,6 +144,13 @@ func main() {
 		ok(extension.XnNameOf(on, esc, 0, int32(len(esc))) == int32(i),
 			fmt.Sprintf("%q did not resolve through an escape", s))
 	}
+	// `float`'s value reads the column footnote's row by name (values.kin).
+	{
+		b := []byte("-nome-column-footnote")
+		ok(extension.XnNameOf(on, b, 0, int32(len(b))) == extension.XnColumnFootnote() &&
+			extension.XnKind(extension.XnColumnFootnote()) == 2,
+			"xn-column-footnote is not the column footnote value's row")
+	}
 	// And nothing else resolves, prefixed or not.
 	for _, s := range []string{"color", "margin-top", "-webkit-pdf",
 		"-nome-", "-nome-nothing", "nome-pdf", "-nome-pdfx", "pdf",

@@ -87,6 +87,9 @@ features in ROADMAP P6.8. The registered `@-nome-pdf` descriptors do affect the
 PDF: `page-layout`, `page-mode`, `non-full-screen-page-mode`, `direction`,
 `display-doc-title`, `duplex`, `print-scaling`, `pick-tray-by-size`, `num-copies`,
 `hide-toolbar`, `hide-menubar`, `hide-window-ui`, `fit-window`, and `center-window`.
+It also admits the `float` value `-nome-column-footnote`, a footnote whose body
+goes to the foot of the multicol column its call is in (SPEC 12.2); with the
+flag off the declaration is dropped like any invalid value.
 
 ```css unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 @-nome-pdf {

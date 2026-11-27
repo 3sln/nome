@@ -189,9 +189,14 @@ public static class Para {
         // Whether `box` is OUT OF FLOW and NOT a float (P3.16): an
         // absolutely or fixed positioned box, which `af-flow` alone cannot
         // say from a float -- `pa-float-box` asks the other half of the
-        // same test.
+        // same test. AND A COLUMN FOOTNOTE'S BODY (`af-flow` 3, SPEC
+        // 12.2) IS THE SAME SHAPE: out of the line, anchored on it, and
+        // placed by someone else -- the multicol walk, at its column's foot.
         if (box < 0) {
             return 0;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfFlow()) == 3) {
+            return 1;
         }
         if (Adjoin.AfAt(facts, box, Adjoin.AfFlow()) != 0) {
             return 0;

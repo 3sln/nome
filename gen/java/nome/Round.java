@@ -1979,7 +1979,12 @@ public final class Round {
             int cmode = Fragment.frAt(frags, kid, Fragment.ffMode());
             int cw = Geom.gmWidth(Fragment.frAt(frags, kid, Fragment.ffInlineSize()), Fragment.frAt(frags, kid, Fragment.ffBlockSize()), cmode);
             int ch = Geom.gmHeight(Fragment.frAt(frags, kid, Fragment.ffInlineSize()), Fragment.frAt(frags, kid, Fragment.ffBlockSize()), cmode);
-            rdPlaceDescend(frags, links, kid, page, Lu.luAdd(x, Geom.gmX(ki, kb, pmode, Wm.wmLtr(), pw, ph, cw, ch)), Lu.luAdd(y, Geom.gmY(ki, kb, pmode, Wm.wmLtr(), pw, ph, cw, ch)), -1, -1, placed);
+            // A COLUMN FOOTNOTE'S MARKER (SPEC 12.2) IS NOT PLACED: its
+            // body is, at its column's foot, and the marker is only
+            // where the multicol walk found the call.
+            if (Fragment.frAt(frags, kid, Fragment.ffBreak()) != Fragment.frNoteAnchor()) {
+                rdPlaceDescend(frags, links, kid, page, Lu.luAdd(x, Geom.gmX(ki, kb, pmode, Wm.wmLtr(), pw, ph, cw, ch)), Lu.luAdd(y, Geom.gmY(ki, kb, pmode, Wm.wmLtr(), pw, ph, cw, ch)), -1, -1, placed);
+            }
             k += 1;
         }
         return 1;
@@ -1987,7 +1992,7 @@ public final class Round {
     public static int rdAtomicStride() {
         return 6;
     }
-    public static int rdShrinkInlineBlocks(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells widths, int root, int inline, int dir) {
+    public static int rdShrinkInlineBlocks(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, int root, int inline, int dir) {
         // Every `width: auto` inline-block's used width, written into the
         // box model (D944): CSS 2.1 §10.3.9 makes it shrink-to-fit, §10.3.5's
         // `min(max(preferred minimum width, available width), preferred
@@ -2045,6 +2050,12 @@ public final class Round {
             }
             if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0) {
                 shrinks = 1;
+            }
+            // NOT A COLUMN FOOTNOTE'S BODY (SPEC 12.2, `af-flow` 3): it is
+            // placed as a block at its column's foot, so it fills the
+            // column's width as a page footnote fills its area.
+            if (Adjoin.afAt(facts, b, Adjoin.afFlow()) == 3) {
+                shrinks = 0;
             }
             if (shrinks > 0) {
                 if (Boxtree.bxAt(boxes, b, Boxtree.bfCount()) > 0) {

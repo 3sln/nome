@@ -1771,7 +1771,17 @@ public static class Usedtext {
         return 0;
     }
     public static int UtFootnote(byte[] t, nome.Port.Cells rows, int el) {
-        if (UtWord(t, rows, el, UsFloat(), Kwtable.KwtFloatSide()) == 2) {
+        // `float: footnote`, or `-nome-column-footnote` (SPEC 12.2), which
+        // is a footnote in everything but where its body goes: its call,
+        // marker and counter are GCPM 3 2's.
+        int w = UtWord(t, rows, el, UsFloat(), Kwtable.KwtFloatSide());
+        if ((w == 2) || (w == 3)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int UtColumnFootnote(byte[] t, nome.Port.Cells rows, int el) {
+        if (UtWord(t, rows, el, UsFloat(), Kwtable.KwtFloatSide()) == 3) {
             return 1;
         }
         return 0;

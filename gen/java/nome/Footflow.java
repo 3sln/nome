@@ -5,6 +5,29 @@ package nome;
 
 
 public final class Footflow {
+    public static int flInColumns(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el) {
+        int n = Dom.nodeAt(nodes, el, Dom.nfParent());
+        while (n >= 0) {
+            if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkElement()) {
+                if (Usedtext.utWord(t, rows, n, Usedtext.usColumnSpan(), Kwtable.kwtColumnSpan()) == 1) {
+                    return 0;
+                }
+                long c = Usedtext.utInteger(t, rows, n, Usedtext.usColumnCount());
+                if ((c >= ((long) 1)) && (c <= ((long) 2147483647))) {
+                    return 1;
+                }
+                if (Usedtext.utBlank(t, rows, n, Usedtext.usColumnWidth()) == 0) {
+                    if (Usedtext.utWord(t, rows, n, Usedtext.usColumnWidth(), Kwtable.kwtLayoutWord()) != 0) {
+                        if (Usedtext.utHasByte(t, rows, n, Usedtext.usColumnWidth(), 37) == 0) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            n = Dom.nodeAt(nodes, n, Dom.nfParent());
+        }
+        return 0;
+    }
     public static int flInit(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells pgen, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells records) {
         nome.Port.cellsDrop(records, 0);
         int b = 0;
@@ -12,18 +35,23 @@ public final class Footflow {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement())) {
                 if ((Usedtext.utFootnote(t, rows, el) == 1) && (Boxtree.pgFootnoteNode(pgen, el, Boxtree.pgFootnoteCall()) >= 0)) {
-                    int anchor = Boxtree.pgFootnoteNode(pgen, el, Boxtree.pgFootnoteCall());
-                    if (anchor < 0) {
-                        anchor = Boxtree.pgFootnoteNode(pgen, el, Boxtree.pgFootnoteMarker());
+                    if ((Usedtext.utColumnFootnote(t, rows, el) == 1) && (flInColumns(nodes, t, rows, el) == 1)) {
+                        Adjoin.afSet(facts, b, Adjoin.afFlow(), 3);
+                        Adjoin.afSet(facts, b, Adjoin.afBfc(), 1);
+                    } else {
+                        int anchor = Boxtree.pgFootnoteNode(pgen, el, Boxtree.pgFootnoteCall());
+                        if (anchor < 0) {
+                            anchor = Boxtree.pgFootnoteNode(pgen, el, Boxtree.pgFootnoteMarker());
+                        }
+                        int at = Dom.nodeAt(nodes, anchor, Dom.nfStart()) + 4;
+                        int number = nome.Port.cellsAt(text, at);
+                        int policy = nome.Port.cellsAt(text, at + 1);
+                        int display = nome.Port.cellsAt(text, at + 2);
+                        int rec = Footnote.fnRecord(records, el, anchor, b, policy, display);
+                        nome.Port.cellsSet(records, (rec * Footnote.fnRecordStride()) + 6, number);
+                        Adjoin.afSet(facts, b, Adjoin.afFlow(), 2);
+                        Adjoin.afSet(facts, b, Adjoin.afBfc(), 1);
                     }
-                    int at = Dom.nodeAt(nodes, anchor, Dom.nfStart()) + 4;
-                    int number = nome.Port.cellsAt(text, at);
-                    int policy = nome.Port.cellsAt(text, at + 1);
-                    int display = nome.Port.cellsAt(text, at + 2);
-                    int rec = Footnote.fnRecord(records, el, anchor, b, policy, display);
-                    nome.Port.cellsSet(records, (rec * Footnote.fnRecordStride()) + 6, number);
-                    Adjoin.afSet(facts, b, Adjoin.afFlow(), 2);
-                    Adjoin.afSet(facts, b, Adjoin.afBfc(), 1);
                 }
             }
             b += 1;
