@@ -114,7 +114,8 @@ pub fn cb_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 ow = 2;
             }
             if (strict != 0) || (wb != 0) {
-                if ut_primary_lang(nodes, attrs, text, oe, kwt_cjk()) >= 0 {
+                let region: i32 = ut_cjk_region(nodes, attrs, text, oe);
+                if (region >= 0) && (region != ut_region_kr()) {
                     cjk = 1;
                 }
             }

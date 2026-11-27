@@ -1,0 +1,57 @@
+    B14 CJK: a closing bracket before a full stop loses its blank half
+      want "92@0,7488 38@8000,7488 35@12000,7488 92@20000,7488"
+      got  "92@0,7488 38@8000,7488 35@16000,7488 92@24000,7488"
+    B14 CJK: the second of two opening brackets loses its blank half
+      want "92@0,7488 37@8000,7488 37@12000,7488 92@20000,7488"
+      got  "92@0,7488 37@8000,7488 37@16000,7488 92@24000,7488"
+    B14 CJK: an opening bracket after a closing one is trimmed, the closing one is not
+      want "92@0,7488 38@8000,7488 37@12000,7488 92@20000,7488"
+      got  "92@0,7488 38@8000,7488 37@16000,7488 92@24000,7488"
+    B14 CJK: an opening bracket after an ideographic space is trimmed
+      want "0@0,7488 37@4000,7488 92@12000,7488"
+      got  "0@0,7488 37@8000,7488 92@16000,7488"
+    B14 CJK: a centred colon before an opening bracket trims the bracket
+      want "92@0,7488 121@8000,7488 37@12000,7488 92@20000,7488"
+      got  "92@0,7488 121@8000,7488 37@16000,7488 92@24000,7488"
+    B14 CJK: trim-all trims a lone mark mid-line
+      want "92@0,7488 38@8000,7488 92@12000,7488"
+      got  "92@0,7488 38@8000,7488 92@16000,7488"
+    B14 CJK: trim-start trims a line-start opening bracket
+      want "37@-4000,7488 92@4000,7488"
+      got  "37@0,7488 92@8000,7488"
+    B14 CJK: space-first trims after a soft wrap, not on the first line
+      want "37@0,7488 92@8000,7488 37@-4000,15488 92@4000,15488"
+      got  "37@0,7488 92@8000,7488 37@0,15488 92@8000,15488"
+    B14 CJK: trim-both trims a line-end closing bracket
+      want "92@4000,7488 38@12000,7488 92@8000,15488"
+      got  "92@0,7488 38@8000,7488 92@8000,15488"
+    B14 CJK: normal trims a line-end closing bracket only where the line would not fit
+      want "92@8000,7488 92@0,15488 38@8000,15488 38@12000,15488"
+      got  "92@8000,7488 92@-8000,15488 38@0,15488 38@8000,15488"
+    B14 CJK: autospace puts an eighth of an em either side of a Latin letter
+      want "92@0,7488 18@9000,7488 92@14864,7488"
+      got  "92@0,7488 18@8000,7488 92@12864,7488"
+    B14 CJK: autospace spaces digits too
+      want "92@0,7488 6@9000,7488 7@13440,7488 92@18880,7488"
+      got  "92@0,7488 6@8000,7488 7@12440,7488 92@16880,7488"
+    B14 CJK: ideograph-numeric spaces the digit and not the letter
+      want "92@0,7488 18@8000,7488 6@12864,7488 92@18304,7488"
+      got  "92@0,7488 18@8000,7488 6@12864,7488 92@17304,7488"
+    B14 CJK: no autospace at a line's start
+      want "92@0,7488 92@8000,7488 18@0,15488 92@5864,15488"
+      got  "92@0,7488 92@8000,7488 18@0,15488 92@4864,15488"
+    B14 CJK: the innermost element holding the boundary decides
+      want "92@0,7488 18@8000,7488 92@13864,7488"
+      got  "92@0,7488 18@8000,7488 92@12864,7488"
+    B14 CJK: a Latin letter in its own span is still spaced
+      want "92@0,7488 18@9000,7488"
+      got  "92@0,7488 18@8000,7488"
+    B14 CJK: keep-all does not break between Hangul syllables
+      want "0@0,7488 0@8000,7488 0@16000,7488 0@24000,7488 0@32000,7488 0@40000,7488 0@48000,7488 0@56000,7488"
+      got  "0@0,7488 0@8000,7488 0@16000,7488 0@0,15488 0@8000,15488 0@16000,15488 0@0,23488 0@8000,23488"
+    B14 CJK: yue is a Chinese writing system for line-break normal
+      want "82@0,7488 41@0,15488"
+      got  "82@0,7488 41@8000,7488"
+  engine: 7 of 25 (28.0%)
+exit status 1
+Error while executing task: engine

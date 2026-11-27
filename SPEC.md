@@ -1114,6 +1114,36 @@ This stage owns:
   preserve their specified collapse and newline behavior. Hanging text's visible source
   end is separate from fitting width; pre-wrap forced-end spaces conditionally
   hang, including partial advances. Native hosts gain no policy.
+  The Chinese/Japanese writing system is the CJK region `lang` names (D1360's
+  rule: `ja`, and Chinese however tagged, `zh`, `cmn`, `yue`), not Korean.
+  `keep-all`'s letter units include Hangul (UAX #14's H2, H3, JL, JV, JT), so
+  Korean set with `keep-all` breaks only at spaces and punctuation (D1365).
+
+  **CJK spacing is advances on the shaped paragraph (B14, D1365).** Kin
+  (`nome.cjkspace`) applies css-text-4 8.4's `text-autospace` and 8.5's
+  `text-spacing-trim` to horizontal text with any character at or above
+  U+2E80; every other paragraph is untouched. Position-independent work is
+  done before the line index reads the advances: 8.5.1's collapsing of
+  adjacent fullwidth punctuation (each mark judged against its neighbours'
+  classes), `trim-all`, and the autospace gap -- one eighth of the
+  ideograph's used font size, between an ideograph and a non-ideographic
+  letter or numeral that touch, under the value of the innermost element
+  holding the boundary, placed on the NON-ideograph side (a leading offset
+  after an ideograph, a trailing advance before one) so a line of ideographs
+  measures exactly its ideographs. After the break each line's edges are
+  corrected: no gap at a line's start or end; an opening mark at a line start
+  is trimmed for `trim-start`, `trim-both`, `trim-all`, and `space-first`
+  except on the first line and after a forced break, and set full again
+  otherwise; a closing mark at a line end is trimmed for `trim-both` and
+  `trim-all`, and for the other values only when the line would not fit
+  full. A trim is the font's `halt` positioning for that glyph (which also
+  decides whether a stop or colon is closing or centred); with no `halt`, a
+  fullwidth glyph loses half its advance on its class's side (stops and
+  colons by language: Simplified Chinese closing, Traditional Chinese
+  centred, Japanese and Korean stops closing and colons centred), and a
+  proportional glyph is never trimmed. `auto` is `normal` for both
+  properties. Not done: vertical text, `punctuation`, `replace`, and trying
+  the trimmed width before the breaker gives up a break.
 
   **CSS font controls select shaping plans (D1171).** Kin applies face
   feature descriptors, inherited `font-variant-*`/`font-kerning`, tracking

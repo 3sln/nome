@@ -1,0 +1,23 @@
+D1365 rebased on bc6dcfb3 (D1364), one gate at a time, kin/scripts/cap; green = exit 0 and no FAIL.
+api-diff: exit 0, FAIL lines 0
+seams: exit 0, FAIL lines 0
+release-check: exit 0, FAIL lines 0
+docs --lint: exit 0, FAIL lines 0
+gen kin/hello.kin: exit 0, FAIL lines 0
+tables: exit 0, FAIL lines 0
+unit: exit 0 -- go, rust, csharp 1545 laws each
+engine (NOME_REQUIRE_TOOLS=1): exit 0 -- 4371 of 4371
+limits: exit 0, FAIL lines 0
+identity: exit 0, FAIL lines 0
+check: exit 0, FAIL lines 0
+linebreak: exit 0, FAIL lines 0
+lines: exit 0, FAIL lines 0
+shape: exit 0, FAIL lines 0
+driver: exit 0, FAIL lines 0
+harnesses: exit 0, FAIL lines 0
+textcomplete: exit 0, FAIL lines 0
+wpt: exit 0, FAIL lines 0
+reftest: exit 0, FAIL lines 0
+drift: exit 0, FAIL lines 0
+Before the rebase, on 96498ee2, also: ua, values, props, computed green.
+docs --check: not run to completion -- `bb package` needs Maven, absent from this worktree's .cache/release-tools.

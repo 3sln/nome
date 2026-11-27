@@ -123,7 +123,7 @@ func PropertyRow(b []byte, at int32, end int32) int32 {
 	if at < end {
 		if csstokens.NameCp(b, at, end) == 45 {
 			var legacyRow int32 = props.PropLegacyStart()
-			for legacyRow < 517 {
+			for legacyRow < 518 {
 				if nameCmp(b, at, end, legacyRow) == 0 {
 					return legacyRow
 				}
@@ -401,7 +401,7 @@ func ShapeProbe() int32 {
 	// was visible before, because `expand` answers a SET and the
 	// properties the other probes ask about happened to be ones mdn
 	// already had in value order.
-	var n int32 = 517
+	var n int32 = 518
 	var acc int32 = 19
 	var r int32 = 0
 	for r < n {

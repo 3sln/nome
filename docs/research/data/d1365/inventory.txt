@@ -1,0 +1,3 @@
+Every test/**/*.html (1021 documents) rendered by driver-go --stage=render at 96498ee2 and at D1365: 1019 byte-identical; differing, both by design (Japanese kana beside Latin, so autospace applies):
+  test/wm/css-writing-modes-4.html
+  test/woff/woff1.html

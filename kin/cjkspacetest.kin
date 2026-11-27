@@ -1,0 +1,174 @@
+;; Laws for B14's CJK spacing (`nome.cjkspace`): css-text-4 8.5.2's
+;; punctuation classes and 8.4.1's autospace classes, the halt-less
+;; fallback trim, 8.5.1's collapsing over a hand-built state, and the
+;; Hangul letter units `keep-all` holds together (css-text-3 5.1). The
+;; geometry through the whole pipeline is `bb engine`'s (`B14 CJK`).
+(ns nome.cjkspacetest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set]]
+            [nome.cjkspace :refer [cj-lexical cj-by-region cj-auto-class cj-gap-wanted
+                                   cj-fallback-trim cj-start-trim cj-collapses cj-engaged cj-stride
+                                   cj-none cj-opening cj-closing cj-middle cj-ideographic-space
+                                   cj-dot cj-colon cj-ideo cj-alpha cj-numeric]]
+            [nome.usedtext :refer [ut-region-jp ut-region-kr ut-region-sc ut-region-tc]]
+            [nome.linebreak :refer [lb-tailor lb-break-between-t lb-wb-keep-all lb-no-break lb-opportunity]]
+            [kin.lang :refer [defn return let set while if do + - * < <= ==]]))
+
+(deftest test-fullwidth-punctuation-classes
+  (assert-eq (cj-lexical 12300) (cj-opening) "U+300C LEFT CORNER BRACKET opens")
+  (assert-eq (cj-lexical 12301) (cj-closing) "U+300D closes")
+  (assert-eq (cj-lexical 65288) (cj-opening) "U+FF08 FULLWIDTH LEFT PARENTHESIS (F, Ps)")
+  (assert-eq (cj-lexical 65289) (cj-closing) "U+FF09 (F, Pe)")
+  (assert-eq (cj-lexical 12317) (cj-opening) "U+301D REVERSED DOUBLE PRIME QUOTATION MARK is Ps")
+  (assert-eq (cj-lexical 12319) (cj-closing) "U+301F LOW DOUBLE PRIME QUOTATION MARK is Pe")
+  (assert-eq (cj-lexical 8216) (cj-opening) "U+2018 is listed as opening")
+  (assert-eq (cj-lexical 8221) (cj-closing) "U+201D is listed as closing")
+  (assert-eq (cj-lexical 40) (cj-none) "ASCII ( is not fullwidth")
+  (assert-eq (cj-lexical 10216) (cj-none) "U+27E8 is Ps but neither in the block nor F")
+  (assert-eq (cj-lexical 12289) (cj-dot) "U+3001 IDEOGRAPHIC COMMA is a dot")
+  (assert-eq (cj-lexical 65294) (cj-dot) "U+FF0E is a dot")
+  (assert-eq (cj-lexical 65307) (cj-colon) "U+FF1B is a colon")
+  (assert-eq (cj-lexical 12539) (cj-middle) "U+30FB KATAKANA MIDDLE DOT")
+  (assert-eq (cj-lexical 183) (cj-middle) "U+00B7")
+  (assert-eq (cj-lexical 12288) (cj-ideographic-space) "U+3000"))
+
+(deftest test-stops-and-colons-by-language
+  (assert-eq (cj-by-region (cj-dot) (ut-region-jp)) (cj-closing) "Japanese stops close")
+  (assert-eq (cj-by-region (cj-colon) (ut-region-jp)) (cj-middle) "Japanese colons are centred")
+  (assert-eq (cj-by-region (cj-dot) (ut-region-kr)) (cj-closing) "Korean stops close")
+  (assert-eq (cj-by-region (cj-colon) (ut-region-sc)) (cj-closing) "Simplified Chinese colons close")
+  (assert-eq (cj-by-region (cj-dot) (ut-region-sc)) (cj-closing) "and its stops")
+  (assert-eq (cj-by-region (cj-dot) (ut-region-tc)) (cj-middle) "Traditional Chinese stops are centred")
+  (assert-eq (cj-by-region (cj-colon) (ut-region-tc)) (cj-middle) "and its colons")
+  (assert-eq (cj-by-region (cj-colon) -1) (cj-middle) "no language: the Japanese table")
+  (assert-eq (cj-by-region (cj-opening) (ut-region-sc)) (cj-opening) "brackets are not the language's"))
+
+(deftest test-autospace-classes
+  (assert-eq (cj-auto-class 35486) (cj-ideo) "U+8A9E is an ideograph")
+  (assert-eq (cj-auto-class 12354) (cj-ideo) "U+3042 HIRAGANA A")
+  (assert-eq (cj-auto-class 12540) (cj-ideo) "U+30FC PROLONGED SOUND MARK (Lm)")
+  (assert-eq (cj-auto-class 12539) 0 "U+30FB is punctuation, not an ideograph")
+  (assert-eq (cj-auto-class 12448) 0 "U+30A0 (Pd) neither")
+  (assert-eq (cj-auto-class 12293) (cj-ideo) "U+3005 is Han")
+  (assert-eq (cj-auto-class 12784) (cj-ideo) "U+31F0 KATAKANA PHONETIC EXTENSION")
+  (assert-eq (cj-auto-class 131072) (cj-ideo) "U+20000, Extension B")
+  (assert-eq (cj-auto-class 65) (cj-alpha) "A")
+  (assert-eq (cj-auto-class 233) (cj-alpha) "U+00E9")
+  (assert-eq (cj-auto-class 1076) (cj-alpha) "Cyrillic")
+  (assert-eq (cj-auto-class 769) (cj-alpha) "a combining mark is M*")
+  (assert-eq (cj-auto-class 54620) 0 "Hangul is W")
+  (assert-eq (cj-auto-class 65313) 0 "U+FF21 FULLWIDTH A is F")
+  (assert-eq (cj-auto-class 65393) (cj-alpha) "U+FF71 HALFWIDTH KATAKANA A is H, a letter")
+  (assert-eq (cj-auto-class 55) (cj-numeric) "7")
+  (assert-eq (cj-auto-class 1633) (cj-numeric) "U+0661 ARABIC-INDIC ONE is Nd")
+  (assert-eq (cj-auto-class 65297) 0 "U+FF11 FULLWIDTH ONE is F")
+  (assert-eq (cj-auto-class 32) 0 "a space"))
+
+(deftest test-autospace-pairs
+  (assert-eq (cj-gap-wanted (cj-ideo) (cj-alpha) 3) 1 "ideograph then letter")
+  (assert-eq (cj-gap-wanted (cj-alpha) (cj-ideo) 1) 1 "letter then ideograph, alpha on")
+  (assert-eq (cj-gap-wanted (cj-ideo) (cj-numeric) 1) 0 "numeric off")
+  (assert-eq (cj-gap-wanted (cj-numeric) (cj-ideo) 2) 1 "numeric on")
+  (assert-eq (cj-gap-wanted (cj-ideo) (cj-alpha) 2) 0 "alpha off")
+  (assert-eq (cj-gap-wanted (cj-alpha) (cj-numeric) 3) 0 "no ideograph")
+  (assert-eq (cj-gap-wanted (cj-ideo) (cj-ideo) 3) 0 "two ideographs")
+  (assert-eq (cj-gap-wanted (cj-ideo) (cj-alpha) 0) 0 "no-autospace"))
+
+(deftest test-halt-less-trim
+  (let [^Cells out (new-cells)]
+    (assert-eq (cj-fallback-trim (cj-opening) 1000 1000 out) 1 "a fullwidth opening mark")
+    (assert-eq (cells-at out 0) -500 "loses half its advance")
+    (assert-eq (cells-at out 1) -500 "from its left")
+    (cj-fallback-trim (cj-closing) 1000 1000 out)
+    (assert-eq (cells-at out 0) -500 "a closing one half")
+    (assert-eq (cells-at out 1) 0 "from its right")
+    (cj-fallback-trim (cj-middle) 2048 2048 out)
+    (assert-eq (cells-at out 0) -1024 "a middle dot half")
+    (assert-eq (cells-at out 1) -512 "a quarter each side")
+    (assert-eq (cj-fallback-trim (cj-closing) 1060 1000 out) 1 "within a sixteenth is fullwidth")
+    (assert-eq (cj-fallback-trim (cj-closing) 600 1000 out) 0 "a proportional mark keeps its space")
+    (assert-eq (cells-at out 0) 0 "and has no trim")))
+
+(deftest test-line-start-trims
+  (assert-eq (cj-start-trim 0 0) 0 "normal keeps the bracket")
+  (assert-eq (cj-start-trim 1 0) 0 "space-all")
+  (assert-eq (cj-start-trim 2 1) 0 "space-first on a first line")
+  (assert-eq (cj-start-trim 2 0) 1 "space-first after a soft wrap")
+  (assert-eq (cj-start-trim 3 1) 1 "trim-start")
+  (assert-eq (cj-start-trim 4 1) 1 "trim-both")
+  (assert-eq (cj-start-trim 5 1) 1 "trim-all"))
+
+(defn ^I32 cjt-state [^Cells st ^Cells kinds ^I32 value]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len kinds))
+      (do (cells-push st (cells-at kinds i)) (cells-push st value)
+          (let [^:mut ^I32 k 2]
+            (while (< k (cj-stride))
+              (do (cells-push st 0) (set k (+ k 1)))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(deftest test-collapsing-reads-both-neighbours
+  (let [^Cells st (new-cells) ^Cells kinds (new-cells) ^Cells cps (new-cells) ^Cells sizes (new-cells)]
+    ;; 語」「「・」語 at one size: 」 then 「 trims the 「, 「「 the second,
+    ;; ・ after 「 nothing, 」 before 語 nothing, 」 before 「 nothing.
+    (cells-push kinds 0) (cells-push kinds (cj-closing)) (cells-push kinds (cj-opening))
+    (cells-push kinds (cj-opening)) (cells-push kinds (cj-middle)) (cells-push kinds (cj-closing))
+    (cells-push kinds 0)
+    (cells-push cps 35486) (cells-push cps 12301) (cells-push cps 12300) (cells-push cps 12300)
+    (cells-push cps 12539) (cells-push cps 12301) (cells-push cps 35486)
+    (let [^:mut ^I32 i 0]
+      (while (< i 7) (do (cells-push sizes 8000) (set i (+ i 1)))))
+    (cjt-state st kinds 0)
+    (assert-eq (cj-collapses st cps sizes 0) 0 "an ideograph")
+    (assert-eq (cj-collapses st cps sizes 1) 0 "a closing mark before an opening one of its size")
+    (assert-eq (cj-collapses st cps sizes 2) 1 "an opening mark after a closing one")
+    (assert-eq (cj-collapses st cps sizes 3) 1 "an opening mark after an opening one")
+    (assert-eq (cj-collapses st cps sizes 4) 0 "a middle dot is not trimmed by normal")
+    (assert-eq (cj-collapses st cps sizes 5) 0 "a closing mark before an ideograph")
+    ;; A LARGER opening mark trims the closing one before it, and a smaller
+    ;; closing one no longer trims the opening one after it.
+    (cells-set sizes 2 9000)
+    (assert-eq (cj-collapses st cps sizes 1) 1 "a closing mark before a larger opening one")
+    (assert-eq (cj-collapses st cps sizes 2) 0 "an opening mark after a smaller closing one")
+    ;; trim-all trims every mark wherever it is; space-all none.
+    (let [^Cells all (new-cells) ^Cells none (new-cells)]
+      (cjt-state all kinds 5)
+      (cjt-state none kinds 1)
+      (assert-eq (cj-collapses all cps sizes 4) 1 "trim-all trims a middle dot")
+      (assert-eq (cj-collapses all cps sizes 5) 1 "and a closing mark before an ideograph")
+      (assert-eq (cj-collapses all cps sizes 0) 0 "and never an ideograph")
+      (assert-eq (cj-collapses none cps sizes 3) 0 "space-all keeps an opening pair"))))
+
+(deftest test-a-closing-mark-before-a-dot-space-or-pe
+  (let [^Cells st (new-cells) ^Cells kinds (new-cells) ^Cells cps (new-cells) ^Cells sizes (new-cells)]
+    ;; A closing mark before a middle dot, U+3000, and an ASCII Pe (no
+    ;; class of its own) is trimmed each time.
+    (cells-push kinds (cj-closing)) (cells-push kinds (cj-middle))
+    (cells-push kinds (cj-closing)) (cells-push kinds (cj-ideographic-space))
+    (cells-push kinds (cj-closing)) (cells-push kinds 0)
+    (cells-push cps 12301) (cells-push cps 12539) (cells-push cps 12301) (cells-push cps 12288)
+    (cells-push cps 12301) (cells-push cps 41)
+    (let [^:mut ^I32 i 0]
+      (while (< i 6) (do (cells-push sizes 8000) (set i (+ i 1)))))
+    (cjt-state st kinds 0)
+    (assert-eq (cj-collapses st cps sizes 0) 1 "before a middle dot")
+    (assert-eq (cj-collapses st cps sizes 2) 1 "before an ideographic space")
+    (assert-eq (cj-collapses st cps sizes 4) 1 "before any Pe")))
+
+(deftest test-what-engages
+  (let [^Cells latin (new-cells) ^Cells cjk (new-cells)]
+    (cells-push latin 65) (cells-push latin 8220) (cells-push latin 8221)
+    (cells-push cjk 65) (cells-push cjk 11904)
+    (assert-eq (cj-engaged latin) 0 "Latin with curly quotes is left alone")
+    (assert-eq (cj-engaged cjk) 1 "U+2E80 and above engages")))
+
+(deftest test-keep-all-holds-hangul-together
+  (let [^Cells text (new-cells)
+        ^I32 keep (lb-tailor 0 (lb-wb-keep-all) 0)]
+    ;; Two syllables (U+D55C H3, U+AD6D H3), a space, then one (U+C5B4 H2).
+    (cells-push text 54620) (cells-push text 44397) (cells-push text 32) (cells-push text 50612)
+    (assert-eq (lb-break-between-t 0 text 0) (lb-opportunity) "normal breaks between syllables")
+    (assert-eq (lb-break-between-t keep text 0) (lb-no-break) "keep-all does not")
+    (assert-eq (lb-break-between-t keep text 2) (lb-opportunity) "but the space is still a break")))

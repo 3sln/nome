@@ -80,6 +80,10 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("block-axis")[..], 0, 10, kwt_box_orient()), 3, "and ends at block-axis");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("following")[..], 0, 9, kwt_caption_page()), 1, "caption-page has following second");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("all")[..], 0, 3, kwt_caption_page()), 2, "and ends at all");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("no-autospace")[..], 0, 12, kwt_text_autospace()), 1, "text-autospace has no-autospace second");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("auto")[..], 0, 4, kwt_text_autospace()), 7, "and ends at auto");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("space-all")[..], 0, 9, kwt_text_spacing_trim()), 1, "text-spacing-trim has space-all second");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("trim-all")[..], 0, 8, kwt_text_spacing_trim()), 5, "and trim-all sixth");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

@@ -16787,6 +16787,107 @@ func main() {
       }
     }
 
+    // B14 CJK spacing (css-text-4 8.4 text-autospace, 8.5 text-spacing-trim)
+    // and line breaking (css-text-3 5.1/5.2). NotoSansCJKjpVertical.otf at
+    // 125px is 8 LU a font unit, so an ideograph or a fullwidth mark is 8000
+    // LU, A 608 units (4864), 1 and 2 555 (4440); the first line's
+    // alphabetic baseline is 7488 and the next 15488. Its `halt` (hb-shape
+    // --features=halt) trims 「 by placement -500 and advance -500, 」、。 by
+    // advance -500, and the centred ：； by -250 and -500: half an em is 4000
+    // LU. The autospace gap is 125px/8 = 1000 LU, on the Latin side of the
+    // boundary: a leading offset after an ideograph, a trailing advance
+    // before one. Glyphs: 語 92, 日 82, 「 37, 」 38, 、 35, ： 121,
+    // A 18, 1 6, 2 7, 〜 41; Hangul is not in the subset, so each syllable is
+    // decomposed into its jamo (3, 3 and 2 for the three below), each
+    // .notdef 0; U+3000 draws as .notdef 0 too, as before B14.
+    if filter == "" || strings.Contains("B14 CJK", filter) {
+      cfont, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansCJKjpVertical.otf"))
+      if err != nil { panic(err) }
+      ccfg := nomeapi.NewConfig()
+      ccfg.BaseURL = "https://cjk.test/"
+      ccfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: cfont} })
+      ceng := nomeapi.New(ccfg)
+      ctape := func(width int32, css, lang, body string) string {
+        d := ceng.Expand(`<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:125px/125px V}` + css + `</style><body lang=` + lang + `>` + body)
+        d.Resolve(ceng)
+        pr := ceng.Project(d, nomeapi.Medium{Inline: width, FirstRoom: 2000 * 64, NextRoom: 2000 * 64})
+        tape := port.NewCells()
+        pr.DisplayList(ceng, d, 0, tape)
+        var out []string
+        for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+          if displaylist.DlOp(tape, at) != displaylist.DlGlyphs() { continue }
+          for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
+            out = append(out, fmt.Sprintf("%d@%d,%d", displaylist.DlGlyphId(tape, at, g), displaylist.DlGlyphX(tape, at, g), displaylist.DlGlyphY(tape, at, g)))
+          }
+        }
+        return strings.Join(out, " ")
+      }
+      wide := int32(600 * 64)
+      // 8.5.1: a closing mark before a closing mark or a stop is trimmed (the
+      // first of the pair), an opening mark after an opening mark, after a
+      // closing mark of its size and after U+3000 (the second).
+      check("B14 CJK: a closing bracket before a full stop loses its blank half",
+        ctape(wide, "", "ja", "語」、語"), "92@0,7488 38@8000,7488 35@12000,7488 92@20000,7488")
+      check("B14 CJK: the second of two opening brackets loses its blank half",
+        ctape(wide, "", "ja", "語「「語"), "92@0,7488 37@8000,7488 37@12000,7488 92@20000,7488")
+      check("B14 CJK: an opening bracket after a closing one is trimmed, the closing one is not",
+        ctape(wide, "", "ja", "語」「語"), "92@0,7488 38@8000,7488 37@12000,7488 92@20000,7488")
+      check("B14 CJK: an opening bracket after an ideographic space is trimmed",
+        ctape(wide, "", "ja", "　「語"), "0@0,7488 37@4000,7488 92@12000,7488")
+      check("B14 CJK: a centred colon before an opening bracket trims the bracket",
+        ctape(wide, "", "ja", "語：「語"), "92@0,7488 121@8000,7488 37@12000,7488 92@20000,7488")
+      check("B14 CJK: space-all keeps every mark full",
+        ctape(wide, "body{text-spacing-trim:space-all}", "ja", "語」、語"), "92@0,7488 38@8000,7488 35@16000,7488 92@24000,7488")
+      check("B14 CJK: trim-all trims a lone mark mid-line",
+        ctape(wide, "body{text-spacing-trim:trim-all}", "ja", "語」語"), "92@0,7488 38@8000,7488 92@12000,7488")
+      // LINE STARTS: `normal` keeps an opening bracket full, `trim-start`
+      // trims it; `space-first` trims it after a soft wrap only.
+      check("B14 CJK: normal keeps a line-start opening bracket full",
+        ctape(wide, "", "ja", "「語"), "37@0,7488 92@8000,7488")
+      check("B14 CJK: trim-start trims a line-start opening bracket",
+        ctape(wide, "body{text-spacing-trim:trim-start}", "ja", "「語"), "37@-4000,7488 92@4000,7488")
+      check("B14 CJK: space-first trims after a soft wrap, not on the first line",
+        ctape(16000, "body{text-spacing-trim:space-first}", "ja", "「語「語"), "37@0,7488 92@8000,7488 37@-4000,15488 92@4000,15488")
+      check("B14 CJK: space-first keeps a bracket after a forced break full",
+        ctape(16000, "body{text-spacing-trim:space-first}", "ja", "「語<br>「語"), "37@0,7488 92@8000,7488 37@0,15488 92@8000,15488")
+      check("B14 CJK: normal keeps a bracket after a soft wrap full",
+        ctape(16000, "", "ja", "「語「語"), "37@0,7488 92@8000,7488 37@0,15488 92@8000,15488")
+      // LINE ENDS, right-aligned so a trimmed end moves the line: trim-both
+      // trims 」 (line 12000 wide, from 4000); normal keeps it when it fits.
+      check("B14 CJK: trim-both trims a line-end closing bracket",
+        ctape(16000, "body{text-spacing-trim:trim-both;text-align:right}", "ja", "語」語"), "92@4000,7488 38@12000,7488 92@8000,15488")
+      check("B14 CJK: normal keeps a line-end closing bracket that fits",
+        ctape(16000, "body{text-align:right}", "ja", "語」語"), "92@0,7488 38@8000,7488 92@8000,15488")
+      check("B14 CJK: normal trims a line-end closing bracket only where the line would not fit",
+        ctape(16000, "body{text-align:right}", "ja", "語語」」"), "92@8000,7488 92@0,15488 38@8000,15488 38@12000,15488")
+      // 8.4: AUTOSPACE, 1000 LU between an ideograph and a letter or digit.
+      check("B14 CJK: autospace puts an eighth of an em either side of a Latin letter",
+        ctape(wide, "", "ja", "語A語"), "92@0,7488 18@9000,7488 92@14864,7488")
+      check("B14 CJK: autospace spaces digits too",
+        ctape(wide, "", "ja", "語12語"), "92@0,7488 6@9000,7488 7@13440,7488 92@18880,7488")
+      check("B14 CJK: no-autospace adds nothing",
+        ctape(wide, "body{text-autospace:no-autospace}", "ja", "語A語"), "92@0,7488 18@8000,7488 92@12864,7488")
+      check("B14 CJK: ideograph-numeric spaces the digit and not the letter",
+        ctape(wide, "body{text-autospace:ideograph-numeric}", "ja", "語A1語"), "92@0,7488 18@8000,7488 6@12864,7488 92@18304,7488")
+      check("B14 CJK: no autospace at a line's start",
+        ctape(16000, "", "ja", "語語A語"), "92@0,7488 92@8000,7488 18@0,15488 92@5864,15488")
+      // A line that ends at the Latin side loses the trailing gap: right-
+      // aligned in 9000, A stands at 9000 - 4864, not 9000 - 5864.
+      check("B14 CJK: no autospace at a line's end",
+        ctape(9000, "body{text-align:right}", "ja", "A語"), "18@4136,7488 92@1000,15488")
+      check("B14 CJK: the innermost element holding the boundary decides",
+        ctape(wide, "", "ja", `<span style="text-autospace:no-autospace">語A</span>語`), "92@0,7488 18@8000,7488 92@13864,7488")
+      check("B14 CJK: a Latin letter in its own span is still spaced",
+        ctape(wide, "", "ja", `語<span>A</span>`), "92@0,7488 18@9000,7488")
+      // 5.1/5.2: keep-all holds Hangul syllables together; yue is Chinese.
+      check("B14 CJK: keep-all does not break between Hangul syllables",
+        ctape(16000, "body{word-break:keep-all}", "ko", "한국어"), "0@0,7488 0@8000,7488 0@16000,7488 0@24000,7488 0@32000,7488 0@40000,7488 0@48000,7488 0@56000,7488")
+      check("B14 CJK: normal word-break breaks between Hangul syllables",
+        ctape(16000, "", "ko", "한국어"), "0@0,7488 0@8000,7488 0@16000,7488 0@0,15488 0@8000,15488 0@16000,15488 0@0,23488 0@8000,23488")
+      check("B14 CJK: yue is a Chinese writing system for line-break normal",
+        ctape(8000, "body{line-break:normal}", "yue", "日〜"), "82@0,7488 41@0,15488")
+    }
+
     // D1175: Text Decoration3 4/5.1. Shadow copies retain original glyph ids;
     // independent unshadowed origins let CSS px*64 predict their displacement.
     {

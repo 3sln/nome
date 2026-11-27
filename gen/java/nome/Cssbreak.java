@@ -110,7 +110,8 @@ public final class Cssbreak {
                     ow = 2;
                 }
                 if ((strict != 0) || (wb != 0)) {
-                    if (Usedtext.utPrimaryLang(nodes, attrs, text, oe, Kwtable.kwtCjk()) >= 0) {
+                    int region = Usedtext.utCjkRegion(nodes, attrs, text, oe);
+                    if ((region >= 0) && (region != Usedtext.utRegionKr())) {
                         cjk = 1;
                     }
                 }

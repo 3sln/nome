@@ -127,7 +127,8 @@ func CbBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				ow = 2
 			}
 			if (strict != 0) || (wb != 0) {
-				if usedtext.UtPrimaryLang(nodes, attrs, text, oe, kwtable.KwtCjk()) >= 0 {
+				var region int32 = usedtext.UtCjkRegion(nodes, attrs, text, oe)
+				if (region >= 0) && (region != usedtext.UtRegionKr()) {
 					cjk = 1
 				}
 			}

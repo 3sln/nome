@@ -3,9 +3,9 @@
 (ns nome.cssbreak
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
-            [nome.usedtext :refer [ut-sparse-count ut-white-space ut-word ut-primary-lang
+            [nome.usedtext :refer [ut-sparse-count ut-white-space ut-word ut-cjk-region ut-region-kr
                                    us-word-break us-overflow-wrap us-line-break]]
-            [nome.kwtable :refer [kwt-word-break kwt-overflow-wrap kwt-line-break kwt-cjk]]
+            [nome.kwtable :refer [kwt-word-break kwt-overflow-wrap kwt-line-break]]
             [nome.dom :refer [node-at nf-parent]]
             [nome.para :refer [pa-owner-el]]
             [nome.wspace :refer [ws-normal ws-pre-wrap ws-break-spaces ws-wraps ws-spacing ws-other-separator]]
@@ -75,8 +75,14 @@
                 (if (< ow 0) (set ow 0))
                 (if (< strict 0) (set strict 0))
                 (if (== wb 3) (do (set wb 0) (set ow 2)))
+                ;; §5.2's `if the writing system is Chinese or Japanese`
+                ;; (B14): the writing system the CJK region rule reads from
+                ;; `lang` (D1360) -- `ja`, and Chinese however it is tagged,
+                ;; `zh`, `cmn` or `yue` -- and not Korean. Before B14 only the
+                ;; primary subtags `ja` and `zh` counted.
                 (if (or (!= strict 0) (!= wb 0))
-                  (if (>= (ut-primary-lang nodes attrs text oe (kwt-cjk)) 0) (set cjk 1)))
+                  (let [^I32 region (ut-cjk-region nodes attrs text oe)]
+                    (if (and (>= region 0) (!= region (ut-region-kr))) (set cjk 1))))
                 (set tailor (lb-tailor strict wb cjk))
                 (if (or (!= ws (ws-normal)) (or (!= tailor 0) (!= ow 0)))
                   (if (== active 0)

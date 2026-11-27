@@ -293,6 +293,13 @@ pub fn lb_letterish(c: i32) -> i32 {
     // typographic letter unit for its purpose: NU, AL or ID. AI is in
     // the specification's list and not in this test, because LB1 has
     // already folded AI into AL by the time anything asks.
+    // 
+    // AND HANGUL (B14): §5.1's typographic letter units are letters by
+    // general category, and a Korean syllable or conjoining jamo is one
+    // -- `keep-all` is the value Korean text is set with -- but UAX #14
+    // gives them their own classes, H2, H3, JL, JV and JT, which the
+    // list of four does not name. Before B14 `한국어` broke between
+    // every syllable under `keep-all` as under `normal`.
     if c == lb_nu() {
         return 1;
     }
@@ -300,6 +307,21 @@ pub fn lb_letterish(c: i32) -> i32 {
         return 1;
     }
     if c == lb_id() {
+        return 1;
+    }
+    if c == lb_h2() {
+        return 1;
+    }
+    if c == lb_h3() {
+        return 1;
+    }
+    if c == lb_jl() {
+        return 1;
+    }
+    if c == lb_jv() {
+        return 1;
+    }
+    if c == lb_jt() {
         return 1;
     }
     return 0;

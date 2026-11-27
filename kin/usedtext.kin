@@ -32,7 +32,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
-            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -96,6 +96,7 @@
                                   kwt-special-casing kwt-hyphen-language
                                   kwt-lang-attr kwt-float-side kwt-page-float-reference
                                   kwt-page-float-edge kwt-text-orientation kwt-text-combine-upright
+                                  kwt-text-autospace kwt-text-spacing-trim
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
@@ -390,8 +391,13 @@
 (defn ^:pub ^I32 us-text-combine-upright [] (return 193))
 ;; B12: `-nome-caption-page` (SPEC 12.2), only with the extensions flag on.
 (defn ^:pub ^I32 us-caption-page [] (return 194))
-(defn ^:pub ^I32 ut-extra-count [] (return 62))
+;; B14: css-text-4 8.4 and 8.5, what `nome.cjkspace` spaces and trims by.
+(defn ^:pub ^I32 us-text-autospace [] (return 195))
+(defn ^:pub ^I32 us-text-spacing-trim [] (return 196))
+(defn ^:pub ^I32 ut-extra-count [] (return 64))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
+  (if (== field 62) (return (prop-text-autospace)))
+  (if (== field 63) (return (prop-text-spacing-trim)))
   (if (== field 59) (return (prop-text-orientation)))
   (if (== field 60) (return (prop-text-combine-upright)))
   (if (== field 61) (return (prop-extension-start)))
@@ -458,6 +464,8 @@
 ;; Sparse admission examines every style row. A balanced dispatch keeps
 ;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
+  (if (== prop (prop-text-autospace)) (return 62))
+  (if (== prop (prop-text-spacing-trim)) (return 63))
   (if (== prop (prop-quotes)) (return 57))
   (if (== prop (prop-text-orientation)) (return 59))
   (if (== prop (prop-text-combine-upright)) (return 60))
@@ -824,6 +832,43 @@
           (set n (- (blob-u8 t j) 48)))
         (if (and (>= n 2) (<= n 4)) (return n))
         (return 0)))))
+
+(defn ^:pub ^I32 ut-text-autospace [^Blob t ^Cells rows ^I32 el]
+  (comment "B14: `text-autospace` (css-text-4 8.4) as bits: 1 ideograph-alpha,")
+  (comment "2 ideograph-numeric, 4 punctuation, 8 replace. `normal` (the")
+  (comment "initial value, and a node with no row) is `ideograph-alpha")
+  (comment "ideograph-numeric`, and so is `auto`, the UA's choice; a")
+  (comment "`[insert | replace]` alone keeps normal's two kinds.")
+  (let [^I32 i (ut-at rows el (us-text-autospace))]
+    (if (< i 0) (return 3))
+    (let [^:mut ^I32 at (cells-at rows i)
+          ^I32 end (+ at (cells-at rows (+ i 1)))
+          ^:mut ^I32 bits 0 ^:mut ^I32 kinds 0]
+      (while (< at end)
+        (do (while (and (< at end) (or (== (blob-u8 t at) 32) (== (blob-u8 t at) 9)))
+              (set at (+ at 1)))
+            (let [^:mut ^I32 stop at]
+              (while (and (< stop end) (and (!= (blob-u8 t stop) 32) (!= (blob-u8 t stop) 9)))
+                (set stop (+ stop 1)))
+              (if (< at stop)
+                (let [^I32 w (kw-index t at stop (kwt-text-autospace))]
+                  (if (or (== w 0) (== w 7)) (return 3))
+                  (if (== w 1) (return 0))
+                  (if (== w 2) (do (set bits (+ bits 1)) (set kinds 1)))
+                  (if (== w 3) (do (set bits (+ bits 2)) (set kinds 1)))
+                  (if (== w 4) (do (set bits (+ bits 4)) (set kinds 1)))
+                  (if (== w 6) (set bits (+ bits 8)))))
+              (set at stop))))
+      (if (== kinds 0) (set bits (+ bits 3)))
+      (return bits))))
+
+(defn ^:pub ^I32 ut-text-spacing-trim [^Blob t ^Cells rows ^I32 el]
+  (comment "B14: `text-spacing-trim` (css-text-4 8.5) as its word: 0 `normal`")
+  (comment "(initial), 1 `space-all`, 2 `space-first`, 3 `trim-start`, 4")
+  (comment "`trim-both`, 5 `trim-all`; `auto`, the UA's choice, is `normal`.")
+  (let [^I32 w (ut-word t rows el (us-text-spacing-trim) (kwt-text-spacing-trim))]
+    (if (and (>= w 1) (<= w 5)) (return w))
+    (return 0)))
 
 (defn ^:pub ^I32 ut-page-float-reference [^Blob t ^Cells rows ^I32 el]
   (return (ut-word t rows el (us-float-reference) (kwt-page-float-reference))))

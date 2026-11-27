@@ -152,6 +152,7 @@
             [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr wm-vertical-lr]]
             [nome.vertical :refer [vt-active vt-orientations vt-shape]]
+            [nome.cjkspace :refer [cj-engaged cj-prepare cj-lines]]
             [nome.dlbuild :refer [tx-stride bg-none dk-stride dk-beneath
                                   dk-through dk-dotted dk-dashed dk-wavy]]
             [nome.displaylist :refer [dl-srgb]]
@@ -2196,6 +2197,7 @@
               ^I32 nboxes (cells-len owidths)
               ^Cells letters (new-cells)
               ^Cells words (new-cells)
+              ^Cells cjk (new-cells)
               ^I32 initial-from (tp-initial-owner boxes nodes text t rows cps owner el initial)
               ^:mut ^I32 initial-to initial-from
               ^:mut ^I32 ob 0 ^:mut ^I32 letter-active 0 ^:mut ^I32 character-justify 0
@@ -2272,6 +2274,12 @@
           (pa-abs-objects cps buf owner facts model)
           (pa-spacing cps buf letters words)
           (fl-date-spacing nodes attrs text el cps buf)
+          (comment "B14: css-text-4 8.4/8.5's CJK spacing (`nome.cjkspace`),")
+          (comment "horizontal text only: autospace gaps and collapsed")
+          (comment "punctuation, before the line index reads the advances.")
+          (if (== (cj-engaged cps) 1)
+            (if (== (vt-active nodes t rows el (tp-flow-el boxes up model b)) 0)
+              (cj-prepare boxes nodes attrs text t rows faces cps owner csizes el buf cjk)))
           (let-scratch paragraph-fit [^Cells out (new-cells)
                 ^Cells lx (new-cells)
                 ^Cells painted (new-cells)
@@ -2484,7 +2492,7 @@
                                      levels letters flts spots b el root avail
                                      indent banded lh count hflags hmarks hglyphs hadvances hglyph hyw
                                      pface wrote up (cells-len consumed) rects feature-mode
-                                     clamped initial orient)))))))))
+                                     clamped initial orient cjk)))))))))
 
 (defn ^:pub ^I32 tp-para-lines [^Cells boxes ^Cells nodes ^Cells attrs
                                 ^Cells text ^Blob t ^Cells rows
@@ -2504,7 +2512,7 @@
                                 ^I32 count ^Cells hflags ^Cells hmarks ^Cells hglyphs ^Cells hadvances ^I32 hglyph
                                 ^I32 hyw ^I32 pface ^:mut ^Cells wrote
                                 ^Cells up ^I32 traced ^:mut ^Cells rects ^I32 feature-mode
-                                ^I32 clamped ^Cells initial ^Cells orient]
+                                ^I32 clamped ^Cells initial ^Cells orient ^:mut ^Cells cjk]
   (comment "What a broken paragraph's lines move. EACH BANDED LINE'S DROP")
   (comment "past a float, added to its height and every baseline after it,")
   (comment "and its own room and start; no letter spacing at a line's end")
@@ -2564,6 +2572,7 @@
                 (cells-set bavail control-line (- (cells-at bavail control-line) control-inset))
                 (set control-line (+ control-line 1)))))))
     (pa-trim-spacing cps buf letters out)
+    (cj-lines cps buf cjk out bavail indent)
     (tp-para-anchors facts model cps buf out owner indent)
     (let [^I32 align (ut-line-alignment t rows nodes el)
           ^I32 x0 (bm-at model b (bm-edges-inline-start))

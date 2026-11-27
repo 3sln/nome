@@ -1,0 +1,11 @@
+M1 a closing mark of its size no longer trims the opening after it: RED (engine rc=1) -- B14 CJK: an opening bracket after a closing one is trimmed, the closing one is not
+M2 every gap trails the left unit: RED (engine rc=1) -- B14 CJK: no autospace at a line's start
+M3 a leading gap kept at a line start: RED (engine rc=1) -- B14 CJK: no autospace at a line's start
+M4 space-first trims the first line instead: RED (engine rc=1) -- B14 CJK: space-first trims after a soft wrap, not on the first line | B14 CJK: space-first keeps a bracket after a forced break full
+M5 ideograph-numeric read from the alpha bit: RED (engine rc=1) -- B14 CJK: ideograph-numeric spaces the digit and not the letter
+M6 H3 is not a keep-all letter unit: RED (engine rc=1) -- B14 CJK: keep-all does not break between Hangul syllables
+M7 only ja is a CJ writing system: RED (engine rc=1) -- B14 CJK: yue is a Chinese writing system for line-break normal
+M8 normal never trims an overflowing line end: RED (engine rc=1) -- B14 CJK: normal trims a line-end closing bracket only where the line would not fit
+M9 halt placement dropped: RED (engine rc=1) -- B14 CJK: the second of two opening brackets loses its blank half | B14 CJK: an opening bracket after a closing one is trimmed, the closing one is not | B14 CJK: an opening bracket after an ideographic space is trimmed
+M10 trailing gap kept at a line end: RED (engine rc=1) -- B14 CJK: no autospace at a line's end
+M11 fallback trims an opening mark from the right: RED (unit rc=1) -- FAIL go | assert.go:43: from its left | --- FAIL: TestHaltLessTrim (0.00s)

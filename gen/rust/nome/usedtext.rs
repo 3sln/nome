@@ -583,10 +583,22 @@ pub fn us_text_combine_upright() -> i32 {
 pub fn us_caption_page() -> i32 {
     return 194;
 }
+pub fn us_text_autospace() -> i32 {
+    return 195;
+}
+pub fn us_text_spacing_trim() -> i32 {
+    return 196;
+}
 pub fn ut_extra_count() -> i32 {
-    return 62;
+    return 64;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field == 62 {
+        return prop_text_autospace();
+    }
+    if field == 63 {
+        return prop_text_spacing_trim();
+    }
     if field == 59 {
         return prop_text_orientation();
     }
@@ -773,6 +785,12 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if prop == prop_text_autospace() {
+        return 62;
+    }
+    if prop == prop_text_spacing_trim() {
+        return 63;
+    }
     if prop == prop_quotes() {
         return 57;
     }
@@ -1587,6 +1605,69 @@ pub fn ut_text_combine_upright(t: &[u8], rows: &mut crate::port::Cells, el: i32)
     }
     if (n >= 2) && (n <= 4) {
         return n;
+    }
+    return 0;
+}
+pub fn ut_text_autospace(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B14: `text-autospace` (css-text-4 8.4) as bits: 1 ideograph-alpha,
+    // 2 ideograph-numeric, 4 punctuation, 8 replace. `normal` (the
+    // initial value, and a node with no row) is `ideograph-alpha
+    // ideograph-numeric`, and so is `auto`, the UA's choice; a
+    // `[insert | replace]` alone keeps normal's two kinds.
+    let i: i32 = ut_at(rows, el, us_text_autospace());
+    if i < 0 {
+        return 3;
+    }
+    let mut at: i32 = crate::port::cells_at(rows, i);
+    let end: i32 = at + crate::port::cells_at(rows, i + 1);
+    let mut bits: i32 = 0;
+    let mut kinds: i32 = 0;
+    while at < end {
+        while (at < end) && ((crate::port::blob_u8(t, at) == 32) || (crate::port::blob_u8(t, at) == 9)) {
+            at += 1;
+        }
+        let mut stop: i32 = at;
+        while (stop < end) && ((crate::port::blob_u8(t, stop) != 32) && (crate::port::blob_u8(t, stop) != 9)) {
+            stop += 1;
+        }
+        if at < stop {
+            let w: i32 = kw_index(t, at, stop, kwt_text_autospace());
+            if (w == 0) || (w == 7) {
+                return 3;
+            }
+            if w == 1 {
+                return 0;
+            }
+            if w == 2 {
+                bits += 1;
+                kinds = 1;
+            }
+            if w == 3 {
+                bits += 2;
+                kinds = 1;
+            }
+            if w == 4 {
+                bits += 4;
+                kinds = 1;
+            }
+            if w == 6 {
+                bits += 8;
+            }
+        }
+        at = stop;
+    }
+    if kinds == 0 {
+        bits += 3;
+    }
+    return bits;
+}
+pub fn ut_text_spacing_trim(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B14: `text-spacing-trim` (css-text-4 8.5) as its word: 0 `normal`
+    // (initial), 1 `space-all`, 2 `space-first`, 3 `trim-start`, 4
+    // `trim-both`, 5 `trim-all`; `auto`, the UA's choice, is `normal`.
+    let w: i32 = ut_word(t, rows, el, us_text_spacing_trim(), kwt_text_spacing_trim());
+    if (w >= 1) && (w <= 5) {
+        return w;
     }
     return 0;
 }

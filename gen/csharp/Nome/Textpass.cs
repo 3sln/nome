@@ -2326,6 +2326,7 @@ public static class Textpass {
         int nboxes = nome.Port.CellsLen(owidths);
         nome.Port.Cells letters = nome.Port.NewCells();
         nome.Port.Cells words = nome.Port.NewCells();
+        nome.Port.Cells cjk = nome.Port.NewCells();
         int initialFrom = TpInitialOwner(boxes, nodes, text, t, rows, cps, owner, el, initial);
         int initialTo = initialFrom;
         int ob = 0;
@@ -2436,6 +2437,14 @@ public static class Textpass {
         Para.PaAbsObjects(cps, buf, owner, facts, model);
         Para.PaSpacing(cps, buf, letters, words);
         Formlayout.FlDateSpacing(nodes, attrs, text, el, cps, buf);
+        // B14: css-text-4 8.4/8.5's CJK spacing (`nome.cjkspace`),
+        // horizontal text only: autospace gaps and collapsed
+        // punctuation, before the line index reads the advances.
+        if (Cjkspace.CjEngaged(cps) == 1) {
+            if (Vertical.VtActive(nodes, t, rows, el, TpFlowEl(boxes, up, model, b)) == 0) {
+                Cjkspace.CjPrepare(boxes, nodes, attrs, text, t, rows, faces, cps, owner, csizes, el, buf, cjk);
+            }
+        }
         nome.Port.Cells @out = nome.Port.NewCells();
         nome.Port.Cells lx = nome.Port.NewCells();
         nome.Port.Cells painted = nome.Port.NewCells();
@@ -2675,9 +2684,9 @@ public static class Textpass {
         if (nome.Port.CellsLen(consumed) > 0) {
             Textcursor.TcxTrace(boxes, consumed, owner, @out, b, trace);
         }
-        return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, @out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, nome.Port.CellsLen(consumed), rects, featureMode, clamped, initial, orient);
+        return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, @out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, nome.Port.CellsLen(consumed), rects, featureMode, clamped, initial, orient, cjk);
     }
-    public static int TpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, nome.Port.Cells hmarks, nome.Port.Cells hglyphs, nome.Port.Cells hadvances, int hglyph, int hyw, int pface, nome.Port.Cells wrote, nome.Port.Cells up, int traced, nome.Port.Cells rects, int featureMode, int clamped, nome.Port.Cells initial, nome.Port.Cells orient) {
+    public static int TpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, nome.Port.Cells hmarks, nome.Port.Cells hglyphs, nome.Port.Cells hadvances, int hglyph, int hyw, int pface, nome.Port.Cells wrote, nome.Port.Cells up, int traced, nome.Port.Cells rects, int featureMode, int clamped, nome.Port.Cells initial, nome.Port.Cells orient, nome.Port.Cells cjk) {
         // What a broken paragraph's lines move. EACH BANDED LINE'S DROP
         // past a float, added to its height and every baseline after it,
         // and its own room and start; no letter spacing at a line's end
@@ -2746,6 +2755,7 @@ public static class Textpass {
             }
         }
         Para.PaTrimSpacing(cps, buf, letters, @out);
+        Cjkspace.CjLines(cps, buf, cjk, @out, bavail, indent);
         TpParaAnchors(facts, model, cps, buf, @out, owner, indent);
         int align = Usedtext.UtLineAlignment(t, rows, nodes, el);
         int x0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart());

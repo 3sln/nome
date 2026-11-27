@@ -294,6 +294,13 @@ public final class Linebreak {
         // typographic letter unit for its purpose: NU, AL or ID. AI is in
         // the specification's list and not in this test, because LB1 has
         // already folded AI into AL by the time anything asks.
+        // 
+        // AND HANGUL (B14): §5.1's typographic letter units are letters by
+        // general category, and a Korean syllable or conjoining jamo is one
+        // -- `keep-all` is the value Korean text is set with -- but UAX #14
+        // gives them their own classes, H2, H3, JL, JV and JT, which the
+        // list of four does not name. Before B14 `한국어` broke between
+        // every syllable under `keep-all` as under `normal`.
         if (c == lbNu()) {
             return 1;
         }
@@ -301,6 +308,21 @@ public final class Linebreak {
             return 1;
         }
         if (c == lbId()) {
+            return 1;
+        }
+        if (c == lbH2()) {
+            return 1;
+        }
+        if (c == lbH3()) {
+            return 1;
+        }
+        if (c == lbJl()) {
+            return 1;
+        }
+        if (c == lbJv()) {
+            return 1;
+        }
+        if (c == lbJt()) {
             return 1;
         }
         return 0;

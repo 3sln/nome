@@ -110,7 +110,8 @@ public static class Cssbreak {
                     ow = 2;
                 }
                 if ((strict != 0) || (wb != 0)) {
-                    if (Usedtext.UtPrimaryLang(nodes, attrs, text, oe, Kwtable.KwtCjk()) >= 0) {
+                    int region = Usedtext.UtCjkRegion(nodes, attrs, text, oe);
+                    if ((region >= 0) && (region != Usedtext.UtRegionKr())) {
                         cjk = 1;
                     }
                 }

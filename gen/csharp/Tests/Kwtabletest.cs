@@ -82,6 +82,10 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("block-axis"), 0, 10, Kwtable.KwtBoxOrient()), 3, "and ends at block-axis");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("following"), 0, 9, Kwtable.KwtCaptionPage()), 1, "caption-page has following second");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("all"), 0, 3, Kwtable.KwtCaptionPage()), 2, "and ends at all");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("no-autospace"), 0, 12, Kwtable.KwtTextAutospace()), 1, "text-autospace has no-autospace second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("auto"), 0, 4, Kwtable.KwtTextAutospace()), 7, "and ends at auto");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("space-all"), 0, 9, Kwtable.KwtTextSpacingTrim()), 1, "text-spacing-trim has space-all second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("trim-all"), 0, 8, Kwtable.KwtTextSpacingTrim()), 5, "and trim-all sixth");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

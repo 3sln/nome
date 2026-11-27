@@ -1,0 +1,477 @@
+;; B14: CJK SPACING -- css-text-4 8.4's `text-autospace` and 8.5's
+;; `text-spacing-trim`, on a shaped paragraph's buffer.
+;;
+;; BOTH ARE ADVANCES, like `letter-spacing` (D891): the gap between an
+;; ideograph and a Latin letter or digit, and the blank half of a fullwidth
+;; bracket or stop taken away, are changes to glyph advances and offsets made
+;; once the paragraph is shaped -- so every width measured afterwards, the
+;; line breaker's first, includes them -- and then corrected at each line's
+;; two edges once the lines are known, as `pa-trim-spacing` does for the
+;; letter spacing at a line's end.
+;;
+;; WHAT IS POSITION-INDEPENDENT IS DONE BEFORE THE BREAK: 8.5.1's collapsing
+;; of adjacent punctuation (an opening bracket after an opening bracket, a
+;; closing one before a closing one or a stop, ...), `trim-all`, and the
+;; autospace gaps. WHAT DEPENDS ON THE LINE IS DONE AFTER: an opening bracket
+;; that starts a line is trimmed for `trim-start`, `trim-both`, `trim-all`
+;; and (after the first line) `space-first`, and set full again for `normal`
+;; where only its neighbour on the previous line had trimmed it; a closing
+;; one that ends a line is trimmed for `trim-both` and `trim-all`, and for
+;; `normal` only where the line would not fit otherwise (8.5's `only if it
+;; does not otherwise fit`; the breaker does not yet try the trimmed width
+;; before it gives up a break -- parking lot); and no autospace gap is left at
+;; a line's edge.
+;;
+;; WHERE A GAP GOES: on the side of the boundary that is NOT the ideograph --
+;; after a Latin unit that an ideograph follows, before (as a leading offset)
+;; a Latin unit that follows an ideograph. A line of ideographs then measures
+;; exactly its ideographs whichever side the break falls, which is the common
+;; case in CJK text set to a whole number of ems; a line edge at a Latin unit
+;; is measured with the gap during the break and loses it after.
+;;
+;; THE FONT SAYS HOW MUCH, AS BROWSERS DO: a fullwidth glyph is trimmed by the
+;; font's own `halt` positioning (GPOS, read through the shaper's own plan
+;; and lookups) where it has one, which also says which half is blank -- a
+;; Japanese 。 sits in the left half and its right is trimmed, a Traditional
+;; Chinese one is centred and loses a quarter each side. With no `halt`, a
+;; fullwidth glyph (advance one em) loses half its advance on the side its
+;; class says, the class of the four stops and two colons by language
+;; (8.5.2's table: Simplified Chinese closing; Japanese and Korean stops
+;; closing, colons centred; Traditional Chinese centred). A proportional
+;; glyph is never trimmed (8.5's `must not add or remove space`).
+;;
+;; HORIZONTAL TEXT ONLY in this slice: vertical text (`vhal`, the vertical
+;; origins `nome.vertical` sets) is parked.
+(ns nome.cjkspace
+  (:require [nome.lang :refer [I32 Blob Blobs Cells blobs-at new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.shape :refer [sh-plan sh-position sh-table sh-tag-gpos sh-buffer-len
+                                sh-cluster-at sh-face-unit sh-advance-at sh-set-advance
+                                sh-x-offset-at sh-set-x-offset sh-tag-dflt-lang]]
+            [nome.metrics :refer [advance units-per-em]]
+            [nome.lu :refer [lu-scale]]
+            [nome.uctable :refer [uc-class-of]]
+            [nome.script :refer [sc-script sc-han sc-wide]]
+            [nome.usedtext :refer [ut-text-autospace ut-text-spacing-trim ut-cjk-region
+                                   ut-region-sc ut-region-tc]]
+            [nome.para :refer [pa-owner-el]]
+            [nome.cssbreak :refer [cb-common-el]]
+            [nome.lines :refer [ln-line-count ln-line-start ln-visible-line-end ln-line-width]]
+            [kin.lang :refer [defn return let set while if do comment quot rem
+                              + - * < > <= >= == != and or]]))
+
+;; ------------------------------------------------------------ the classes
+
+(defn ^:pub ^I32 cj-none [] (return 0))
+(defn ^:pub ^I32 cj-opening [] (return 1))
+(defn ^:pub ^I32 cj-closing [] (return 2))
+(defn ^:pub ^I32 cj-middle [] (return 3))
+(defn ^:pub ^I32 cj-ideographic-space [] (return 4))
+;; The stops and colons whose class is the language's or the font's.
+(defn ^:pub ^I32 cj-dot [] (return 5))
+(defn ^:pub ^I32 cj-colon [] (return 6))
+
+(defn ^:pub ^I32 cj-engaged [^Cells cps]
+  (comment "Whether a paragraph has anything either property acts on: an")
+  (comment "ideograph, kana or fullwidth punctuation, all at U+2E80 or above.")
+  (comment "Every other paragraph is left exactly as it was.")
+  (let [^I32 n (cells-len cps) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (>= (cells-at cps i) 11904) (return 1))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 cj-fullwidth-block [^I32 cp]
+  (comment "8.5.2's `in the U+3000-U+303F range or East Asian Width F`: the")
+  (comment "CJK Symbols and Punctuation block, U+FF01-FF60 and U+FFE0-FFE6.")
+  (if (and (>= cp 12288) (<= cp 12351)) (return 1))
+  (if (and (>= cp 65281) (<= cp 65376)) (return 1))
+  (if (and (>= cp 65504) (<= cp 65510)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 cj-lexical [^I32 cp]
+  (comment "8.5.2's classes from the code point alone: fullwidth opening")
+  (comment "(Ps, in the block or F, and U+2018/U+201C), closing (Pe likewise,")
+  (comment "U+2019/U+201D), middle dots (U+00B7, U+2027, U+30FB), the")
+  (comment "ideographic space, and the dot (U+3001, U+3002, U+FF0C, U+FF0E)")
+  (comment "and colon (U+FF1A, U+FF1B) classes that `cj-kind` resolves.")
+  (if (< cp 183) (return 0))
+  (if (== cp 12288) (return (cj-ideographic-space)))
+  (if (or (== cp 12289) (or (== cp 12290) (or (== cp 65292) (== cp 65294)))) (return (cj-dot)))
+  (if (or (== cp 65306) (== cp 65307)) (return (cj-colon)))
+  (if (or (== cp 183) (or (== cp 8231) (== cp 12539))) (return (cj-middle)))
+  (if (or (== cp 8216) (== cp 8220)) (return (cj-opening)))
+  (if (or (== cp 8217) (== cp 8221)) (return (cj-closing)))
+  (if (== (cj-fullwidth-block cp) 0) (return 0))
+  (let [^I32 gc (uc-class-of cp)]
+    (if (== gc 14) (return (cj-opening)))
+    (if (== gc 15) (return (cj-closing))))
+  (return 0))
+
+(defn ^:pub ^I32 cj-by-region [^I32 lexical ^I32 region]
+  (comment "8.5.2's informative table, for a font with no `halt` to say:")
+  (comment "Simplified Chinese stops and colons close; Traditional Chinese")
+  (comment "ones are centred; Japanese and Korean stops close and colons are")
+  (comment "centred -- which is also the answer with no language at all.")
+  (if (== lexical (cj-dot))
+    (do (if (== region (ut-region-tc)) (return (cj-middle)))
+        (return (cj-closing))))
+  (if (== lexical (cj-colon))
+    (do (if (== region (ut-region-sc)) (return (cj-closing)))
+        (return (cj-middle))))
+  (return lexical))
+
+;; ------------------------------------------------------- the autospace
+
+(defn ^:pub ^I32 cj-ideo [] (return 1))
+(defn ^:pub ^I32 cj-alpha [] (return 2))
+(defn ^:pub ^I32 cj-numeric [] (return 3))
+
+(defn ^I32 cj-wf [^I32 cp]
+  (comment "East Asian Width W or F: `sc-wide` is W, F or H, and H is the")
+  (comment "halfwidth forms, U+20A9 and U+FF61-FFDC, U+FFE8-FFEE.")
+  (if (== cp 8361) (return 0))
+  (if (and (>= cp 65377) (<= cp 65500)) (return 0))
+  (if (and (>= cp 65512) (<= cp 65518)) (return 0))
+  (return (sc-wide cp)))
+
+(defn ^:pub ^I32 cj-auto-class [^I32 cp]
+  (comment "8.4.1: an IDEOGRAPH is U+3041-U+30FF other than punctuation, the")
+  (comment "CJK Strokes and Katakana Phonetic Extensions (U+31C0-U+31FF), or")
+  (comment "any Han character; a NON-IDEOGRAPHIC LETTER is L* or M* that is")
+  (comment "none of those and not East Asian Width W or F; a NUMERAL is Nd that")
+  (comment "is not F. The ASCII letters and digits and the unified ideographs")
+  (comment "answer without a table.")
+  (if (and (>= cp 97) (<= cp 122)) (return (cj-alpha)))
+  (if (and (>= cp 65) (<= cp 90)) (return (cj-alpha)))
+  (if (and (>= cp 48) (<= cp 57)) (return (cj-numeric)))
+  (if (< cp 128) (return 0))
+  (if (and (>= cp 19968) (<= cp 40959)) (return (cj-ideo)))
+  (if (and (>= cp 12353) (<= cp 12543))
+    (let [^I32 kgc (uc-class-of cp)]
+      (if (and (>= kgc 12) (<= kgc 18)) (return 0))
+      (return (cj-ideo))))
+  (if (and (>= cp 12736) (<= cp 12799)) (return (cj-ideo)))
+  (if (== (sc-script cp) (sc-han)) (return (cj-ideo)))
+  (let [^I32 gc (uc-class-of cp)]
+    (if (and (>= gc 1) (<= gc 8))
+      (if (== (cj-wf cp) 0) (return (cj-alpha))))
+    (if (== gc 9)
+      (if (or (< cp 65296) (> cp 65305)) (return (cj-numeric)))))
+  (return 0))
+
+(defn ^I32 cj-mark [^I32 cp]
+  (comment "A combining mark (Mn, Mc, Me) or ZWJ: not a unit of its own.")
+  (if (< cp 768) (return 0))
+  (if (== cp 8205) (return 1))
+  (let [^I32 gc (uc-class-of cp)]
+    (if (and (>= gc 6) (<= gc 8)) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 cj-gap-wanted [^I32 left ^I32 right ^I32 bits]
+  (comment "Whether 8.4's spacing goes between units of these classes under")
+  (comment "`ut-text-autospace`'s bits: 1 ideograph-alpha, 2 -numeric.")
+  (let [^:mut ^I32 other 0]
+    (if (and (== left (cj-ideo)) (!= right (cj-ideo))) (set other right))
+    (if (and (== right (cj-ideo)) (!= left (cj-ideo))) (set other left))
+    (if (== other (cj-alpha))
+      (if (== (rem bits 2) 1) (return 1)))
+    (if (== other (cj-numeric))
+      (if (== (rem (quot bits 2) 2) 1) (return 1))))
+  (return 0))
+
+;; ----------------------------------------------------------- the state
+;;
+;; Nine cells a character: [kind value trimmed dadv dxo lead trail first
+;; last] -- its resolved class, its `text-spacing-trim` word, whether it is
+;; trimmed now, the advance and offset change a trim makes, the gap it leads
+;; and trails with, and its cluster's first and last glyph (-1 for none).
+;; Empty for a paragraph `cj-engaged` refused.
+
+(defn ^:pub ^I32 cj-stride [] (return 9))
+
+(defn ^I32 cj-at [^Cells st ^I32 c ^I32 k]
+  (return (cells-at st (+ (* c (cj-stride)) k))))
+
+(defn ^I32 cj-put [^:mut ^Cells st ^I32 c ^I32 k ^I32 v]
+  (cells-set st (+ (* c (cj-stride)) k) v)
+  (return 0))
+
+(defn ^:pub ^I32 cj-tag-halt [] (return 1751215220))
+
+(defn ^I32 cj-halt [^Blob b ^I32 gid ^I32 fresh ^:mut ^Cells plan ^:mut ^Cells want
+                    ^:mut ^Cells work ^:mut ^Cells out]
+  (comment "The font's `halt` for one glyph, in font units, as `out`'s two")
+  (comment "cells: the advance change and the x-placement. Answers 1 when the")
+  (comment "font has a `halt` feature at all (DFLT, `hani` or `kana`), 0 when")
+  (comment "it has none. `plan` is the last face's, planned again only when")
+  (comment "`fresh` says the face changed.")
+  (cells-drop out 0) (cells-push out 0) (cells-push out 0)
+  (let [^I32 gpos (sh-table b (sh-tag-gpos))]
+    (if (< gpos 0) (return 0))
+    (if (== fresh 1)
+      (do (cells-drop want 0)
+          (cells-push want (cj-tag-halt))
+          (sh-plan b gpos 1145457748 (sh-tag-dflt-lang) want plan)
+          (if (== (cells-len plan) 0) (sh-plan b gpos 1751215721 (sh-tag-dflt-lang) want plan))
+          (if (== (cells-len plan) 0) (sh-plan b gpos 1801547361 (sh-tag-dflt-lang) want plan))))
+    (if (== (cells-len plan) 0) (return 0))
+    (let [^I32 adv (advance b gid)]
+      (cells-drop work 0)
+      (cells-push work gid) (cells-push work 0) (cells-push work 0) (cells-push work adv)
+      (cells-push work 0) (cells-push work 0) (cells-push work -1) (cells-push work 0)
+      (cells-push work 0) (cells-push work 0) (cells-push work 1) (cells-push work 0)
+      (sh-position b plan work 0)
+      (cells-set out 0 (- (cells-at work 3) adv))
+      (cells-set out 1 (cells-at work 4))))
+  (return 1))
+
+(defn ^:pub ^I32 cj-fallback-trim [^I32 kind ^I32 fu ^I32 upem ^:mut ^Cells out]
+  (comment "With no `halt`: a fullwidth glyph (its advance within a")
+  (comment "sixteenth of the em) loses half its advance -- the right half of")
+  (comment "a closing mark, the left of an opening one, a quarter each side")
+  (comment "of a middle dot. In font units, `out`'s two cells; 0 when the")
+  (comment "glyph is proportional and keeps its space.")
+  (cells-drop out 0) (cells-push out 0) (cells-push out 0)
+  (let [^:mut ^I32 off (- fu upem)]
+    (if (< off 0) (set off (- 0 off)))
+    (if (> (* off 16) upem) (return 0)))
+  (let [^I32 half (quot fu 2)]
+    (cells-set out 0 (- 0 half))
+    (if (== kind (cj-opening)) (cells-set out 1 (- 0 half)))
+    (if (== kind (cj-middle)) (cells-set out 1 (- 0 (quot half 2)))))
+  (return 1))
+
+(defn ^I32 cj-toggle [^:mut ^Cells buf ^:mut ^Cells st ^I32 c ^I32 on]
+  (comment "Character `c` trimmed (`on` 1) or set full (0); answers the")
+  (comment "change in its width.")
+  (if (== (cj-at st c 2) on) (return 0))
+  (let [^I32 g (cj-at st c 7) ^I32 da (cj-at st c 3) ^I32 dx (cj-at st c 4)]
+    (if (< g 0) (return 0))
+    (if (== da 0) (return 0))
+    (let [^I32 was (sh-advance-at buf g) ^I32 wx (sh-x-offset-at buf g)]
+      (cj-put st c 2 on)
+      (if (== on 1)
+        (do (sh-set-advance buf g (+ was da)) (sh-set-x-offset buf g (+ wx dx)) (return da)))
+      (sh-set-advance buf g (- was da)) (sh-set-x-offset buf g (- wx dx))
+      (return (- 0 da)))))
+
+(defn ^:pub ^I32 cj-collapses [^Cells st ^Cells cps ^Cells sizes ^I32 c]
+  (comment "8.5.1: whether character `c` is trimmed by its neighbours. An")
+  (comment "opening mark after an opening mark, a middle dot, an ideographic")
+  (comment "space, any Ps, or a closing mark at least its size; a closing mark")
+  (comment "before a closing mark, a middle dot, an ideographic space, any Pe,")
+  (comment "or a larger opening mark. `trim-all` trims every one.")
+  (let [^I32 kind (cj-at st c 0) ^I32 value (cj-at st c 1) ^I32 n (cells-len cps)]
+    (if (== value 1) (return 0))
+    (if (== value 5)
+      (if (and (>= kind (cj-opening)) (<= kind (cj-middle))) (return 1)))
+    (if (and (== kind (cj-opening)) (> c 0))
+      (let [^I32 pk (cj-at st (- c 1) 0)]
+        (if (or (== pk (cj-opening)) (or (== pk (cj-middle)) (== pk (cj-ideographic-space)))) (return 1))
+        (if (== pk (cj-closing))
+          (if (>= (cells-at sizes (- c 1)) (cells-at sizes c)) (return 1)))
+        (if (== (uc-class-of (cells-at cps (- c 1))) 14) (return 1))))
+    (if (and (== kind (cj-closing)) (< (+ c 1) n))
+      (let [^I32 nk (cj-at st (+ c 1) 0)]
+        (if (or (== nk (cj-closing)) (or (== nk (cj-middle)) (== nk (cj-ideographic-space)))) (return 1))
+        (if (== nk (cj-opening))
+          (if (> (cells-at sizes (+ c 1)) (cells-at sizes c)) (return 1)))
+        (if (== (uc-class-of (cells-at cps (+ c 1))) 15) (return 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 cj-prepare [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                             ^Blob t ^Cells rows ^Blobs faces ^Cells cps ^Cells owner
+                             ^Cells sizes ^I32 el ^:mut ^Cells buf ^:mut ^Cells st]
+  (comment "Before the break: every character's class, the trims its")
+  (comment "neighbours make and the autospace gaps. Answers how many")
+  (comment "advances it changed; `st` is left empty for a paragraph with")
+  (comment "nothing to do.")
+  (cells-drop st 0)
+  (if (== (cj-engaged cps) 0) (return 0))
+  (let [^I32 n (cells-len cps) ^I32 ng (sh-buffer-len buf)
+        ^Cells plan (new-cells) ^Cells want (new-cells) ^Cells work (new-cells)
+        ^Cells delta (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 last -1 ^:mut ^I32 value 0 ^:mut ^I32 region -1
+        ^:mut ^I32 changed 0 ^:mut ^I32 planned -1]
+    (while (< i n)
+      (do (let [^:mut ^I32 k 0]
+            (while (< k (cj-stride))
+              (do (cells-push st 0) (set k (+ k 1)))))
+          (cj-put st i 7 -1) (cj-put st i 8 -1)
+          (set i (+ i 1))))
+    (let [^:mut ^I32 g 0]
+      (while (< g ng)
+        (do (let [^I32 cl (sh-cluster-at buf g)]
+              (if (and (>= cl 0) (< cl n))
+                (do (if (< (cj-at st cl 7) 0) (cj-put st cl 7 g))
+                    (cj-put st cl 8 g))))
+            (set g (+ g 1)))))
+    (comment "THE CLASSES, each the font's where it has a `halt`.")
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 box (cells-at owner i)]
+            (if (!= box last)
+              (let [^:mut ^I32 oe (pa-owner-el boxes nodes box)]
+                (if (< oe 0) (set oe el))
+                (set last box)
+                (set value (ut-text-spacing-trim t rows oe))
+                (set region (ut-cjk-region nodes attrs text oe)))))
+          (cj-put st i 1 value)
+          (let [^I32 lexical (cj-lexical (cells-at cps i))
+                ^I32 g0 (cj-at st i 7)]
+            (cj-put st i 0 (cj-by-region lexical region))
+            (if (and (and (> lexical 0) (!= lexical (cj-ideographic-space)))
+                     (and (>= g0 0) (== g0 (cj-at st i 8))))
+              (let [^I32 code (quot (cells-at buf (* g0 12)) (sh-face-unit))]
+                (if (> code 0)
+                  (let [^Blob b (blobs-at faces (- code 1))
+                        ^I32 gid (rem (cells-at buf (* g0 12)) (sh-face-unit))
+                        ^I32 upem (units-per-em b)
+                        ^I32 size (cells-at sizes i)
+                        ^I32 fu (advance b gid)
+                        ^:mut ^I32 kind (cj-by-region lexical region)
+                        ^:mut ^I32 fresh 0]
+                    (if (!= code planned) (do (set fresh 1) (set planned code)))
+                    (if (== (cj-halt b gid fresh plan want work delta) 1)
+                      (let [^I32 ha (cells-at delta 0) ^I32 hx (cells-at delta 1)]
+                        (comment "The font's halves: a placement short of the")
+                        (comment "whole trim is a centred glyph, none a closing")
+                        (comment "one -- for the stops and colons, the font's")
+                        (comment "shape decides the class.")
+                        (if (or (== lexical (cj-dot)) (== lexical (cj-colon)))
+                          (if (< ha 0)
+                            (do (if (== hx 0) (set kind (cj-closing)))
+                                (if (and (< hx 0) (> hx ha)) (set kind (cj-middle))))))
+                        (if (> (* (- 0 ha) 4) fu) (cells-set delta 0 ha) (cells-set delta 0 0)))
+                      (cj-fallback-trim kind fu upem delta))
+                    (cj-put st i 0 kind)
+                    (if (< (cells-at delta 0) 0)
+                      (do (cj-put st i 3 (lu-scale (cells-at delta 0) size upem))
+                          (cj-put st i 4 (lu-scale (cells-at delta 1) size upem))))))))))
+          (set i (+ i 1))))
+    (comment "8.5.1's COLLAPSING, every pair at once: the rule reads the")
+    (comment "classes, never what an earlier trim did.")
+    (set i 0)
+    (while (< i n)
+      (do (if (== (cj-collapses st cps sizes i) 1)
+            (if (!= (cj-toggle buf st i 1) 0) (set changed (+ changed 1))))
+          (set i (+ i 1))))
+    (comment "8.4's GAPS, at each boundary between two units both of which")
+    (comment "touch it, under the value of the innermost element holding it.")
+    (set i 0)
+    (set last -1)
+    (let [^:mut ^I32 bits 3 ^:mut ^I32 lastb -1]
+      (while (< (+ i 1) n)
+        (do (let [^I32 right (cells-at cps (+ i 1))]
+              (if (== (cj-mark right) 0)
+                (let [^:mut ^I32 base i]
+                  (while (and (> base 0) (== (cj-mark (cells-at cps base)) 1))
+                    (set base (- base 1)))
+                  (let [^I32 lc (cj-auto-class (cells-at cps base))
+                        ^I32 rc (cj-auto-class right)]
+                    (if (and (> lc 0) (and (> rc 0) (!= lc rc)))
+                      (if (or (== lc (cj-ideo)) (== rc (cj-ideo)))
+                        (let [^I32 ba (cells-at owner i) ^I32 bb (cells-at owner (+ i 1))]
+                          (if (or (!= ba last) (!= bb lastb))
+                            (let [^:mut ^I32 ea (pa-owner-el boxes nodes ba)
+                                  ^:mut ^I32 eb (pa-owner-el boxes nodes bb)]
+                              (if (< ea 0) (set ea el))
+                              (if (< eb 0) (set eb el))
+                              (set last ba) (set lastb bb)
+                              (if (== ea eb)
+                                (set bits (ut-text-autospace t rows ea))
+                                (set bits (ut-text-autospace t rows (cb-common-el nodes ea eb el))))))
+                          (if (== (cj-gap-wanted lc rc bits) 1)
+                            (let [^:mut ^I32 side (+ i 1)]
+                              (if (== rc (cj-ideo)) (set side base))
+                              (let [^I32 gap (quot (+ (cells-at sizes side) 4) 8)]
+                                (if (== lc (cj-ideo))
+                                  (let [^I32 lg (cj-at st (+ i 1) 7)]
+                                    (if (>= lg 0)
+                                      (let [^I32 la (sh-advance-at buf lg) ^I32 lx (sh-x-offset-at buf lg)
+                                            ^I32 had-lead (cj-at st (+ i 1) 5)]
+                                        (sh-set-advance buf lg (+ la gap))
+                                        (sh-set-x-offset buf lg (+ lx gap))
+                                        (cj-put st (+ i 1) 5 (+ had-lead gap))
+                                        (set changed (+ changed 1)))))
+                                  (let [^:mut ^I32 tc i]
+                                    (while (and (> tc 0) (< (cj-at st tc 8) 0)) (set tc (- tc 1)))
+                                    (let [^I32 tg (cj-at st tc 8)]
+                                      (if (>= tg 0)
+                                        (let [^I32 ta (sh-advance-at buf tg) ^I32 had-trail (cj-at st tc 6)]
+                                          (sh-set-advance buf tg (+ ta gap))
+                                          (cj-put st tc 6 (+ had-trail gap))
+                                          (set changed (+ changed 1))))))))))))))))
+            (set i (+ i 1)))))
+    (return changed)))
+
+(defn ^:pub ^I32 cj-start-trim [^I32 value ^I32 first]
+  (comment "8.5: whether an opening mark at a line's start is trimmed --")
+  (comment "`trim-start`, `trim-both`, `trim-all`, and `space-first` but on")
+  (comment "a paragraph's first line and a line after a forced break.")
+  (if (and (>= value 3) (<= value 5)) (return 1))
+  (if (== value 2)
+    (if (== first 0) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 cj-lines [^Cells cps ^:mut ^Cells buf ^:mut ^Cells st ^:mut ^Cells out
+                           ^Cells rooms ^I32 indent]
+  (comment "After the break: each line's edges (see the header). `rooms` is")
+  (comment "each line's available inline size; the first line's is less the")
+  (comment "indent. Answers how many lines it changed.")
+  (if (== (cells-len st) 0) (return 0))
+  (comment "A paragraph whose text changed since `cj-prepare` (an inline's")
+  (comment "edges spliced in after the break) keeps what it has.")
+  (if (!= (cells-len st) (* (cells-len cps) (cj-stride))) (return 0))
+  (let [^I32 count (ln-line-count out) ^I32 n (cells-len cps)
+        ^:mut ^I32 li 0 ^:mut ^I32 changed 0]
+    (while (< li count)
+      (let [^I32 from (ln-line-start out li)
+            ^I32 to (ln-visible-line-end cps out li)
+            ^:mut ^I32 w (ln-line-width out li)
+            ^:mut ^I32 room 0
+            ^I32 was (ln-line-width out li)]
+        (if (< li (cells-len rooms)) (set room (cells-at rooms li)))
+        (if (== li 0) (set room (- room indent)))
+        (if (and (>= from 0) (and (< from to) (<= to n)))
+          (do (let [^I32 lead (cj-at st from 5) ^I32 lg (cj-at st from 7)]
+                (if (and (> lead 0) (>= lg 0))
+                  (let [^I32 la (sh-advance-at buf lg) ^I32 lx (sh-x-offset-at buf lg)]
+                    (sh-set-advance buf lg (- la lead))
+                    (sh-set-x-offset buf lg (- lx lead))
+                    (cj-put st from 5 0)
+                    (set w (- w lead)))))
+              (if (== (cj-at st from 0) (cj-opening))
+                (let [^:mut ^I32 first 0]
+                  (if (== li 0) (set first 1))
+                  (if (> from 0)
+                    (let [^I32 before (cells-at cps (- from 1))]
+                      (if (or (== before 10) (or (== before 13) (== before 8232))) (set first 1))))
+                  (let [^I32 start-want (cj-start-trim (cj-at st from 1) first)]
+                    (set w (+ w (cj-toggle buf st from start-want))))))
+              (let [^:mut ^I32 e (- to 1)]
+                (while (and (> e from) (< (cj-at st e 8) 0)) (set e (- e 1)))
+                (let [^I32 trail (cj-at st e 6) ^I32 tg (cj-at st e 8)]
+                  (if (and (> trail 0) (>= tg 0))
+                    (let [^I32 ta (sh-advance-at buf tg)]
+                      (sh-set-advance buf tg (- ta trail))
+                      (cj-put st e 6 0)
+                      (set w (- w trail)))))
+                (if (== (cj-at st e 0) (cj-closing))
+                  (let [^I32 value (cj-at st e 1)]
+                    (if (or (== value 4) (== value 5))
+                      (set w (+ w (cj-toggle buf st e 1)))
+                      (if (!= value 1)
+                        (do (comment "`normal` and the values `as normal` at the")
+                            (comment "end: full, unless full does not fit.")
+                            (if (== (cj-at st e 2) 1)
+                              (if (<= (- w (cj-at st e 3)) room)
+                                (set w (+ w (cj-toggle buf st e 0))))
+                              (if (> w room)
+                                (set w (+ w (cj-toggle buf st e 1)))))))))))))
+        (if (!= w was)
+          (do (cells-set out (+ (* li 3) 2) w)
+              (set changed (+ changed 1))))
+        (set li (+ li 1))))
+    (return changed)))

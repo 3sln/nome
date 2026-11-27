@@ -10,6 +10,7 @@ import (
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/casemap"
+	"nome/cjkspace"
 	"nome/cmap"
 	"nome/cssbreak"
 	"nome/cssshape"
@@ -2536,13 +2537,14 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	}
 	// EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
 	TpScriptRuns(cps, scripts)
-	__scratchParagraphSpacing := port.BorrowScratch("nome.textpass/paragraph-spacing", 2)
+	__scratchParagraphSpacing := port.BorrowScratch("nome.textpass/paragraph-spacing", 3)
 	defer __scratchParagraphSpacing.Release()
 	var psize int32 = TpParaFaces(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes)
 	var upem int32 = textfaces.TfUpem(memo, pface)
 	var nboxes int32 = port.CellsLen(owidths)
 	var letters *port.Cells = &__scratchParagraphSpacing.Cells[0]
 	var words *port.Cells = &__scratchParagraphSpacing.Cells[1]
+	var cjk *port.Cells = &__scratchParagraphSpacing.Cells[2]
 	var initialFrom int32 = tpInitialOwner(boxes, nodes, text, t, rows, cps, owner, el, initial)
 	var initialTo int32 = initialFrom
 	var ob int32 = 0
@@ -2653,6 +2655,14 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	para.PaAbsObjects(cps, buf, owner, facts, model)
 	para.PaSpacing(cps, buf, letters, words)
 	formlayout.FlDateSpacing(nodes, attrs, text, el, cps, buf)
+	// B14: css-text-4 8.4/8.5's CJK spacing (`nome.cjkspace`),
+	// horizontal text only: autospace gaps and collapsed
+	// punctuation, before the line index reads the advances.
+	if cjkspace.CjEngaged(cps) == 1 {
+		if vertical.VtActive(nodes, t, rows, el, tpFlowEl(boxes, up, model, b)) == 0 {
+			cjkspace.CjPrepare(boxes, nodes, attrs, text, t, rows, faces, cps, owner, csizes, el, buf, cjk)
+		}
+	}
 	__scratchParagraphFit := port.BorrowScratch("nome.textpass/paragraph-fit", 8)
 	defer __scratchParagraphFit.Release()
 	var out *port.Cells = &__scratchParagraphFit.Cells[0]
@@ -2894,10 +2904,10 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if port.CellsLen(consumed) > 0 {
 		textcursor.TcxTrace(boxes, consumed, owner, out, b, trace)
 	}
-	return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode, clamped, initial, orient)
+	return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode, clamped, initial, orient, cjk)
 }
 
-func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, wrote *port.Cells, up *port.Cells, traced int32, rects *port.Cells, featureMode int32, clamped int32, initial *port.Cells, orient *port.Cells) int32 {
+func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, wrote *port.Cells, up *port.Cells, traced int32, rects *port.Cells, featureMode int32, clamped int32, initial *port.Cells, orient *port.Cells, cjk *port.Cells) int32 {
 	lnsV := lns.V
 	autoV := auto.V
 	lastBaseV := lastBase.V
@@ -2972,6 +2982,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		}
 	}
 	para.PaTrimSpacing(cps, buf, letters, out)
+	cjkspace.CjLines(cps, buf, cjk, out, bavail, indent)
 	TpParaAnchors(facts, model, cps, buf, out, owner, indent)
 	var align int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
 	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())

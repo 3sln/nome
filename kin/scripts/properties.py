@@ -1605,6 +1605,8 @@ WELL_KNOWN += [n for n in ['container-type', 'container-name'] if n not in WELL_
 WELL_KNOWN += ["backdrop-filter"]
 # B9: `text-orientation` and `text-combine-upright`, read by `nome.vertical`.
 WELL_KNOWN += ["text-orientation", "text-combine-upright"]
+# B14: css-text-4 8.4/8.5, read by `nome.cjkspace`.
+WELL_KNOWN += ["text-autospace", "text-spacing-trim"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

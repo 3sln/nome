@@ -775,11 +775,25 @@ func UsCaptionPage() int32 {
 	return 194
 }
 
+func UsTextAutospace() int32 {
+	return 195
+}
+
+func UsTextSpacingTrim() int32 {
+	return 196
+}
+
 func UtExtraCount() int32 {
-	return 62
+	return 64
 }
 
 func UtExtraProp(field int32) int32 {
+	if field == 62 {
+		return props.PropTextAutospace()
+	}
+	if field == 63 {
+		return props.PropTextSpacingTrim()
+	}
 	if field == 59 {
 		return props.PropTextOrientation()
 	}
@@ -967,6 +981,12 @@ func UtExtraProp(field int32) int32 {
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropTextAutospace() {
+		return 62
+	}
+	if prop == props.PropTextSpacingTrim() {
+		return 63
+	}
 	if prop == props.PropQuotes() {
 		return 57
 	}
@@ -1803,6 +1823,72 @@ func UtTextCombineUpright(t []byte, rows *port.Cells, el int32) int32 {
 	}
 	if (n >= 2) && (n <= 4) {
 		return n
+	}
+	return 0
+}
+
+func UtTextAutospace(t []byte, rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
+	// B14: `text-autospace` (css-text-4 8.4) as bits: 1 ideograph-alpha,
+	// 2 ideograph-numeric, 4 punctuation, 8 replace. `normal` (the
+	// initial value, and a node with no row) is `ideograph-alpha
+	// ideograph-numeric`, and so is `auto`, the UA's choice; a
+	// `[insert | replace]` alone keeps normal's two kinds.
+	var i int32 = UtAt(rows, el, UsTextAutospace())
+	if i < 0 {
+		return 3
+	}
+	var at int32 = rowsV[i]
+	var end int32 = at + rowsV[i+1]
+	var bits int32 = 0
+	var kinds int32 = 0
+	for at < end {
+		for (at < end) && ((port.BlobU8(t, at) == 32) || (port.BlobU8(t, at) == 9)) {
+			at += 1
+		}
+		var stop int32 = at
+		for (stop < end) && ((port.BlobU8(t, stop) != 32) && (port.BlobU8(t, stop) != 9)) {
+			stop += 1
+		}
+		if at < stop {
+			var w int32 = kwtable.KwIndex(t, at, stop, kwtable.KwtTextAutospace())
+			if (w == 0) || (w == 7) {
+				return 3
+			}
+			if w == 1 {
+				return 0
+			}
+			if w == 2 {
+				bits += 1
+				kinds = 1
+			}
+			if w == 3 {
+				bits += 2
+				kinds = 1
+			}
+			if w == 4 {
+				bits += 4
+				kinds = 1
+			}
+			if w == 6 {
+				bits += 8
+			}
+		}
+		at = stop
+	}
+	if kinds == 0 {
+		bits += 3
+	}
+	return bits
+}
+
+func UtTextSpacingTrim(t []byte, rows *port.Cells, el int32) int32 {
+	// B14: `text-spacing-trim` (css-text-4 8.5) as its word: 0 `normal`
+	// (initial), 1 `space-all`, 2 `space-first`, 3 `trim-start`, 4
+	// `trim-both`, 5 `trim-all`; `auto`, the UA's choice, is `normal`.
+	var w int32 = UtWord(t, rows, el, UsTextSpacingTrim(), kwtable.KwtTextSpacingTrim())
+	if (w >= 1) && (w <= 5) {
+		return w
 	}
 	return 0
 }

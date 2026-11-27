@@ -1,0 +1,10 @@
+D1365 vs 96498ee2 (main before D1365), five interleaved rounds, driver-go --stage=render, CPU s (children user+sys). small60 = bench/path10x/smalldoc.py 0..59, book12 = kin/scripts/benchbook.py 12, cjk = 600 Japanese paragraphs with brackets, stops, Latin and digits in NotoSansCJKjpVertical.otf (its output changes by design).
+small60 base: min 1.497 median 1.620  1.620 1.521 1.629 1.497 1.716
+small60 head: min 1.557 median 1.613  1.613 1.620 1.557 1.570 1.676
+small60 outputs identical: True
+book12 base: min 0.642 median 0.648  0.642 0.648 0.644 0.652 0.648
+book12 head: min 0.643 median 0.651  0.651 0.659 0.648 0.652 0.643
+book12 outputs identical: True
+cjk base: min 0.416 median 0.432  0.416 0.432 0.439 0.424 0.485
+cjk head: min 0.432 median 0.441  0.439 0.441 0.432 0.509 0.479
+cjk outputs identical: False

@@ -566,10 +566,22 @@ public static class Usedtext {
     public static int UsCaptionPage() {
         return 194;
     }
+    public static int UsTextAutospace() {
+        return 195;
+    }
+    public static int UsTextSpacingTrim() {
+        return 196;
+    }
     public static int UtExtraCount() {
-        return 62;
+        return 64;
     }
     public static int UtExtraProp(int field) {
+        if (field == 62) {
+            return Props.PropTextAutospace();
+        }
+        if (field == 63) {
+            return Props.PropTextSpacingTrim();
+        }
         if (field == 59) {
             return Props.PropTextOrientation();
         }
@@ -756,6 +768,12 @@ public static class Usedtext {
         return Props.PropColumnSpan();
     }
     public static int UtExtraField(int prop) {
+        if (prop == Props.PropTextAutospace()) {
+            return 62;
+        }
+        if (prop == Props.PropTextSpacingTrim()) {
+            return 63;
+        }
         if (prop == Props.PropQuotes()) {
             return 57;
         }
@@ -1570,6 +1588,69 @@ public static class Usedtext {
         }
         if ((n >= 2) && (n <= 4)) {
             return n;
+        }
+        return 0;
+    }
+    public static int UtTextAutospace(byte[] t, nome.Port.Cells rows, int el) {
+        // B14: `text-autospace` (css-text-4 8.4) as bits: 1 ideograph-alpha,
+        // 2 ideograph-numeric, 4 punctuation, 8 replace. `normal` (the
+        // initial value, and a node with no row) is `ideograph-alpha
+        // ideograph-numeric`, and so is `auto`, the UA's choice; a
+        // `[insert | replace]` alone keeps normal's two kinds.
+        int i = UtAt(rows, el, UsTextAutospace());
+        if (i < 0) {
+            return 3;
+        }
+        int at = nome.Port.CellsAt(rows, i);
+        int end = at + nome.Port.CellsAt(rows, i + 1);
+        int bits = 0;
+        int kinds = 0;
+        while (at < end) {
+            while ((at < end) && ((nome.Port.BlobU8(t, at) == 32) || (nome.Port.BlobU8(t, at) == 9))) {
+                at += 1;
+            }
+            int stop = at;
+            while ((stop < end) && ((nome.Port.BlobU8(t, stop) != 32) && (nome.Port.BlobU8(t, stop) != 9))) {
+                stop += 1;
+            }
+            if (at < stop) {
+                int w = Kwtable.KwIndex(t, at, stop, Kwtable.KwtTextAutospace());
+                if ((w == 0) || (w == 7)) {
+                    return 3;
+                }
+                if (w == 1) {
+                    return 0;
+                }
+                if (w == 2) {
+                    bits += 1;
+                    kinds = 1;
+                }
+                if (w == 3) {
+                    bits += 2;
+                    kinds = 1;
+                }
+                if (w == 4) {
+                    bits += 4;
+                    kinds = 1;
+                }
+                if (w == 6) {
+                    bits += 8;
+                }
+            }
+            at = stop;
+        }
+        if (kinds == 0) {
+            bits += 3;
+        }
+        return bits;
+    }
+    public static int UtTextSpacingTrim(byte[] t, nome.Port.Cells rows, int el) {
+        // B14: `text-spacing-trim` (css-text-4 8.5) as its word: 0 `normal`
+        // (initial), 1 `space-all`, 2 `space-first`, 3 `trim-start`, 4
+        // `trim-both`, 5 `trim-all`; `auto`, the UA's choice, is `normal`.
+        int w = UtWord(t, rows, el, UsTextSpacingTrim(), Kwtable.KwtTextSpacingTrim());
+        if ((w >= 1) && (w <= 5)) {
+            return w;
         }
         return 0;
     }

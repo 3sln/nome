@@ -19,7 +19,10 @@
    :refs ["D1168" "docs/research/modern-colors.md"]}
   {:name "Inline boxes and text breaks" :properties "white-space|white-space-collapse|word-break|overflow-wrap|line-break|text-wrap|text-wrap-mode"
    :status "partial" :note "Production inline fragments and tailored line breaking; selected CSS Text WPT cases still differ."
-   :refs ["D1169" "D1170" "D1203" "docs/research/css-text-controls.md"]}
+   :refs ["D1169" "D1170" "D1203" "D1365" "docs/research/css-text-controls.md"]}
+  {:name "CJK spacing" :properties "text-autospace|text-spacing-trim"
+   :status "partial" :note "Horizontal text: the 1/8 em autospace gap between ideographs and Latin letters or digits (no-autospace, ideograph-alpha, ideograph-numeric; not at line edges; the innermost element at a boundary decides); fullwidth punctuation trimmed by the font's halt (half an em without one) for adjacent pairs, trim-start/trim-both/trim-all/space-first at line edges, and a line-end closing mark when the line would not fit. punctuation, replace, vertical text and trying the trimmed width before giving up a break are not done."
+   :refs ["D1365" "SPEC.md"]}
   {:name "Vertical text orientation" :properties "text-orientation|text-combine-upright"
    :status "partial" :note "In a vertical-rl or sideways-rl document, UAX #50 orientation, automatic vert alternates, vmtx advances and VORG origins set upright glyphs; sideways runs are painted turned; text-combine-upright all and digits N set compositions in one em. vertical-lr, sideways-lr and orthogonal flows are not turned yet."
    :refs ["D1353" "SPEC.md"]}

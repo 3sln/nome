@@ -31,7 +31,8 @@
                                   kwt-overflow kwt-clear kwt-display-word
                                   kwt-replaced-attr kwt-decoration-line
                                   kwt-decoration-style kwt-link-attr
-                                  kwt-legacy-box kwt-box-orient kwt-caption-page]]
+                                  kwt-legacy-box kwt-box-orient kwt-caption-page
+                                  kwt-text-autospace kwt-text-spacing-trim]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -177,7 +178,15 @@
   (assert-eq (kw-index (text-blob "following") 0 9 (kwt-caption-page)) 1
              "caption-page has following second")
   (assert-eq (kw-index (text-blob "all") 0 3 (kwt-caption-page)) 2
-             "and ends at all"))
+             "and ends at all")
+  (assert-eq (kw-index (text-blob "no-autospace") 0 12 (kwt-text-autospace)) 1
+             "text-autospace has no-autospace second")
+  (assert-eq (kw-index (text-blob "auto") 0 4 (kwt-text-autospace)) 7
+             "and ends at auto")
+  (assert-eq (kw-index (text-blob "space-all") 0 9 (kwt-text-spacing-trim)) 1
+             "text-spacing-trim has space-all second")
+  (assert-eq (kw-index (text-blob "trim-all") 0 8 (kwt-text-spacing-trim)) 5
+             "and trim-all sixth"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 7 "text-align includes match-parent")

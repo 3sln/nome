@@ -85,6 +85,10 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("block-axis"), 0, 10, kwtable.KwtBoxOrient()), 3, "and ends at block-axis")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("following"), 0, 9, kwtable.KwtCaptionPage()), 1, "caption-page has following second")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("all"), 0, 3, kwtable.KwtCaptionPage()), 2, "and ends at all")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("no-autospace"), 0, 12, kwtable.KwtTextAutospace()), 1, "text-autospace has no-autospace second")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("auto"), 0, 4, kwtable.KwtTextAutospace()), 7, "and ends at auto")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("space-all"), 0, 9, kwtable.KwtTextSpacingTrim()), 1, "text-spacing-trim has space-all second")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("trim-all"), 0, 8, kwtable.KwtTextSpacingTrim()), 5, "and trim-all sixth")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {
