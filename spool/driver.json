@@ -1,0 +1,26 @@
+{
+ "version": "0.1",
+ "kind": "task",
+ "metadata": {
+  "doc": "bb driver: one CLI built twice, the two arms answer the same bytes."
+ },
+ "extends": [
+  "base/core.json",
+  "base/rust.json",
+  "base/jdk.json",
+  "base/dotnet.json",
+  "base/pdftools.json",
+  "base/tree.json"
+ ],
+ "command": {
+  "argv": [
+   "sh",
+   "/workspace/nome/spool/remote/run-gate",
+   "driver"
+  ],
+  "cwd": "/workspace"
+ },
+ "resources": {
+  "timeout_s": 3600
+ }
+}

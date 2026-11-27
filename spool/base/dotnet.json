@@ -1,0 +1,21 @@
+{
+ "version": "0.1",
+ "kind": "base",
+ "metadata": {
+  "doc": ".NET SDK 10.0.400 and the offline NuGet feed bb unit restores from"
+ },
+ "layers": [
+  {
+   "id": "dotnet",
+   "kind": "archive",
+   "path": "../../.cache/spool/layers/dotnet.tar.gz",
+   "media_type": "application/vnd.oci.image.layer.v1.tar+gzip"
+  },
+  {
+   "id": "nuget",
+   "kind": "archive",
+   "path": "../../.cache/spool/layers/nuget.tar.gz",
+   "media_type": "application/vnd.oci.image.layer.v1.tar+gzip"
+  }
+ ]
+}

@@ -30,6 +30,11 @@ Repo: /Users/raystubbs/Projects/@3sln/nome. Kin sources `kin/*.kin` emit to `gen
 - Worktrees grow 15-20 GB of build caches. Remove your worktree (or at least its `.cache/`) as soon as your work has landed.
 - Gates use a bounded nome-owned Go cache (`.cache/go-build`, D1080); don't work around it. Stop and report if `df -h` shows < 10 GB free.
 
+## Remote gates on spool
+- If the machine is busy (load above the CPU count), you may submit `spool/<gate>.json` (engine, driver) with the spool tools (or `spool-mcp run`, see the README) instead of running the gate locally; it runs your working tree as it is. Green = rc 0 AND no `FAIL` in `/workspace/out/gate.txt`, as locally.
+- Use the standard-2 profile (the Taskfiles' default, the smallest) unless a measurement shows a bigger one pays. Poll `wait_task` with `wait_s` <= 100 and cancel a task after 45 minutes. A task can queue behind others for many minutes.
+- How to submit, layers and timings: `spool/README.md`.
+
 ## Kin pitfalls
 - `let` doesn't open a Go block: names unique across sibling lets in a function.
 - Rust rejects `f(model, g(model))` and one arena passed twice in a call — bind locals first / use from-to-width forms.

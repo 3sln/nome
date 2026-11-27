@@ -1,0 +1,26 @@
+{
+ "version": "0.1",
+ "kind": "task",
+ "metadata": {
+  "doc": "bb engine with every external tool present: NOME_REQUIRE_TOOLS=1 turns a missing qpdf/Poppler/veraPDF/Mustang/hb-shape into a FAIL."
+ },
+ "extends": [
+  "base/core.json",
+  "base/jdk.json",
+  "base/pdftools.json",
+  "base/tree.json"
+ ],
+ "command": {
+  "argv": [
+   "env",
+   "NOME_REQUIRE_TOOLS=1",
+   "sh",
+   "/workspace/nome/spool/remote/run-gate",
+   "engine"
+  ],
+  "cwd": "/workspace"
+ },
+ "resources": {
+  "timeout_s": 2400
+ }
+}

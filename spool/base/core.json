@@ -1,0 +1,47 @@
+{
+ "version": "0.1",
+ "kind": "base",
+ "metadata": {
+  "doc": "Every gate: Go 1.21.3, Python 3.12, babashka, and the Debian 12 extras (gcc as rustc's linker driver, ICU and libssl for .NET, en_US.UTF-8 and tr_TR.ISO-8859-9 locales). No cpu/memory minimum, so the task lands on the smallest profile (standard-2). The disk budget is raised within standard-2's 10420 MiB capacity, which does not change the container type."
+ },
+ "requires": {
+  "platform": "linux/amd64",
+  "base": "spool-debian12-workspace",
+  "resources": {
+   "disk_mib": 9216
+  }
+ },
+ "task_timeout_s": 5400,
+ "outputs": {
+  "paths": [
+   "/workspace/out/gate.txt",
+   "/workspace/out/rc"
+  ]
+ },
+ "layers": [
+  {
+   "id": "go",
+   "kind": "archive",
+   "path": "../../.cache/spool/layers/go.tar.gz",
+   "media_type": "application/vnd.oci.image.layer.v1.tar+gzip"
+  },
+  {
+   "id": "python",
+   "kind": "archive",
+   "path": "../../.cache/spool/layers/python.tar.gz",
+   "media_type": "application/vnd.oci.image.layer.v1.tar+gzip"
+  },
+  {
+   "id": "bb",
+   "kind": "archive",
+   "path": "../../.cache/spool/layers/bb.tar.gz",
+   "media_type": "application/vnd.oci.image.layer.v1.tar+gzip"
+  },
+  {
+   "id": "sys",
+   "kind": "archive",
+   "path": "../../.cache/spool/layers/sys.tar.gz",
+   "media_type": "application/vnd.oci.image.layer.v1.tar+gzip"
+  }
+ ]
+}

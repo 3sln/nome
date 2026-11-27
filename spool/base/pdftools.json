@@ -1,0 +1,15 @@
+{
+ "version": "0.1",
+ "kind": "base",
+ "metadata": {
+  "doc": "Ubuntu 24.04's Poppler 24.02.0 (the Linux rasterizer pin), qpdf 11.9.0 and hb-shape, with their own glibc"
+ },
+ "layers": [
+  {
+   "id": "pdftools",
+   "kind": "archive",
+   "path": "../../.cache/spool/layers/pdftools.tar.gz",
+   "media_type": "application/vnd.oci.image.layer.v1.tar+gzip"
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "version": "0.1",
+ "kind": "base",
+ "metadata": {
+  "doc": "rustc + cargo 1.92.0"
+ },
+ "layers": [
+  {
+   "id": "rust",
+   "kind": "archive",
+   "path": "../../.cache/spool/layers/rust.tar.gz",
+   "media_type": "application/vnd.oci.image.layer.v1.tar+gzip"
+  }
+ ]
+}

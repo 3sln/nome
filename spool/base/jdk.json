@@ -1,0 +1,15 @@
+{
+ "version": "0.1",
+ "kind": "base",
+ "metadata": {
+  "doc": "Temurin JDK 21 (NOME_JDK), veraPDF 1.30.4, Mustang-CLI 2.26.0"
+ },
+ "layers": [
+  {
+   "id": "jdk",
+   "kind": "archive",
+   "path": "../../.cache/spool/layers/jdk.tar.gz",
+   "media_type": "application/vnd.oci.image.layer.v1.tar+gzip"
+  }
+ ]
+}

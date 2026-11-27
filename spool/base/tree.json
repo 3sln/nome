@@ -1,0 +1,43 @@
+{
+ "version": "0.1",
+ "kind": "base",
+ "metadata": {
+  "doc": "The working tree as it is (uncommitted and untracked files too) and the sibling kin checkout's src, which bb.edn reads as ../kin/src. List it LAST in extends so it lands on top."
+ },
+ "layers": [
+  {
+   "id": "nome",
+   "kind": "sources",
+   "sources": [
+    {
+     "path": "../..",
+     "destination": "/workspace/nome",
+     "include": [
+      "bb.edn",
+      "deps.edn",
+      "version.edn",
+      "kin",
+      "gen",
+      "host",
+      "test",
+      "bench",
+      "tools",
+      "spool",
+      "sdk",
+      "api"
+     ],
+     "exclude": [
+      "**/__pycache__",
+      "**/.DS_Store",
+      "test/corpus/**/actual",
+      ".emit-stamp"
+     ]
+    },
+    {
+     "path": "../../../kin/src",
+     "destination": "/workspace/kin/src"
+    }
+   ]
+  }
+ ]
+}

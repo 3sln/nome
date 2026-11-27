@@ -1,0 +1,75 @@
+#!/bin/sh
+# Build the spool toolchain layers from the pinned downloads in spool/locks.
+#
+#     spool/build-layers                 every layer
+#     spool/build-layers go rust         just those
+#
+# A layer's archive is .cache/spool/layers/<layer>.tar.gz in THIS checkout --
+# the path the spool/base/*.json Taskfiles name -- with <layer>.key beside it:
+# a hash of the lock lines it is made from and spool/layers/pack.sh, so a
+# moved pin or a changed recipe rebuilds it and an unchanged one is never
+# rebuilt.
+#
+# Downloads land in $NOME_SPOOL_DL (default: the MAIN checkout's
+# .cache/spool/dl, shared by every worktree), are checked against the lock's
+# SHA-256 before anything opens them, and are unpacked only inside the pinned
+# runner base image with networking off (docker; podman via NOME_SPOOL_DOCKER).
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+main=$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")
+dl=${NOME_SPOOL_DL:-$main/.cache/spool/dl}
+layers=$here/../.cache/spool/layers
+docker=${NOME_SPOOL_DOCKER:-docker}
+image=debian:bookworm-slim@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f
+all="go python rust jdk dotnet nuget bb sys pdftools"
+mkdir -p "$dl" "$layers"
+
+lines() { # lines LAYER -- the "sha256 url" pairs a layer is made from
+  case "$1" in
+    sys) grep -v '^#' "$here/locks/debs-bookworm.lock" ;;
+    pdftools) grep -v '^#' "$here/locks/debs-noble.lock" ;;
+    nuget) grep -v '^#' "$here/locks/nuget.lock" ;;
+    *) awk -v l="$1" '$1 == l { print $2 "  " $3 }' "$here/locks/toolchains.lock" ;;
+  esac
+}
+
+sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+
+key() { { lines "$1"; cat "$here/layers/pack.sh"; } | shasum -a 256 | cut -c1-16; }
+
+fetch() { # fetch SHA URL -- verified file name under dl/
+  f=$(printf '%s' "$1" | cut -c1-12)-$(basename "$2" | sed 's/%2[Bb]/+/g')
+  if [ ! -f "$dl/$f" ] || [ "$(sha "$dl/$f")" != "$1" ]; then
+    curl -fsSL --retry 3 -o "$dl/$f.part" "$2"
+    got=$(sha "$dl/$f.part")
+    if [ "$got" != "$1" ]; then
+      rm -f "$dl/$f.part"
+      echo "build-layers: $2: sha256 $got, lock says $1" >&2
+      exit 1
+    fi
+    mv "$dl/$f.part" "$dl/$f"
+  fi
+  echo "$f"
+}
+
+build() {
+  out=$layers/$1.tar.gz
+  [ -f "$out" ] && [ "$(cat "$layers/$1.key" 2>/dev/null)" = "$(key "$1")" ] && return 0
+  [ -n "$(lines "$1")" ] || { echo "build-layers: no lock lines for $1" >&2; exit 2; }
+  files=$(lines "$1" | while read -r s u; do fetch "$s" "$u"; done)
+  tmp=$(mktemp -d "$layers/.build-$1.XXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  # shellcheck disable=SC2086 -- one argument per file
+  "$docker" run --rm --network none --platform linux/amd64 \
+    -v "$dl:/dl:ro" -v "$here/layers:/r:ro" -v "$tmp:/out" \
+    "$image" sh /r/pack.sh "$1" $files >&2
+  mv "$tmp/layer.tar.gz" "$out"
+  key "$1" > "$layers/$1.key"
+  rm -rf "$tmp"
+  trap - EXIT
+}
+
+for l in ${*:-$all}; do
+  build "$l"
+  echo "  ok   $l $(du -m "$layers/$l.tar.gz" | cut -f1) MiB"
+done

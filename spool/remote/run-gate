@@ -1,0 +1,77 @@
+#!/bin/sh
+# Runs INSIDE a spool task -- the command of every spool/<gate>.json:
+#
+#     sh /workspace/nome/spool/remote/run-gate GATE [ARGS...]
+#
+# Puts the layer toolchains under /workspace/opt on PATH the way
+# .github/workflows/gates.yml sets up its runner, runs `bb GATE ARGS` from
+# /workspace/nome, tees the whole output to the live log and to
+# /workspace/out/gate.txt, writes the gate's exit status to /workspace/out/rc,
+# and exits with that status. The last line of the output is
+# `spool: bb GATE exited N after Ss`; green = 0 AND no `FAIL`, as locally.
+O=/workspace/opt
+out=/workspace/out
+mkdir -p "$out"
+export HOME=/tmp/nome-home
+mkdir -p "$HOME"
+
+p=
+for d in sys/bin pdftools/bin jtools/bin bb go/bin python/bin rust/bin dotnet jdk/bin sys/root/usr/bin; do
+  [ -d "$O/$d" ] && p="$p$O/$d:"
+done
+export PATH="$p$PATH"
+[ -d "$O/sys" ] && export LD_LIBRARY_PATH="$O/sys/root/usr/lib/x86_64-linux-gnu" \
+  LOCPATH="$O/sys/locale" LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+export GOTOOLCHAIN=local CGO_ENABLED=0
+# THE NETWORK IS OFF BUT /etc/resolv.conf STILL NAMES PUBLIC RESOLVERS, so a
+# name lookup waits out every timeout (a minute for one `getent`). Fail fast.
+export RES_OPTIONS="timeout:1 attempts:1"
+[ -d "$O/jdk" ] && export NOME_JDK="$O/jdk" JAVA_HOME="$O/jdk"
+if [ -d "$O/dotnet" ]; then
+  export DOTNET_ROOT="$O/dotnet" DOTNET_CLI_HOME="$HOME" DOTNET_NOLOGO=1 \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 \
+    DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=0 \
+    NUGET_PACKAGES="$HOME/.nuget/packages" \
+    NUGET_CERT_REVOCATION_MODE=offline \
+    DOTNET_CLI_USE_MSBUILD_SERVER=0 MSBUILDDISABLENODEREUSE=1 UseSharedCompilation=false
+  # No build servers: on one vCPU under the runner's process limits, the
+  # MSBuild server and VBCSCompiler that `dotnet build` leaves running kept
+  # `dotnet test` from starting its testhost (OutOfMemoryException in
+  # Thread.StartCore). UseSharedCompilation is read as an MSBuild property.
+  # The only package source is the pinned offline feed. Without the offline
+  # revocation mode, NuGet's signature check of each package goes looking
+  # for a CRL server and the restore stalls for minutes.
+  mkdir -p "$HOME/.nuget/NuGet"
+  cat > "$HOME/.nuget/NuGet/NuGet.Config" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources><clear /><add key="spool" value="$O/nuget" /></packageSources>
+  <config><add key="auditSources" value="" /></config>
+</configuration>
+EOF
+fi
+[ -d "$O/rust" ] && export CARGO_HOME="$HOME/.cargo" CARGO_NET_OFFLINE=true
+
+# The base image has no procps, and kin/scripts/cpucap runs
+# `ps -A -o pid=,ppid=,time=`: a stand-in that reads /proc (utime+stime).
+mkdir -p "$HOME/shim"
+cat > "$HOME/shim/ps" <<'PSEOF'
+#!/bin/sh
+cat /proc/[0-9]*/stat 2>/dev/null | awk '{ pid = $1; sub(/^.*\) /, ""); split($0, f, " "); printf "%d %d %.2f\n", pid, f[2], (f[12] + f[13]) / 100 }'
+PSEOF
+chmod +x "$HOME/shim/ps"
+export PATH="$HOME/shim:$PATH"
+
+cd /workspace/nome || exit 1
+gate=$1
+shift
+{
+  echo "spool: bb $gate $* on $(nproc) cpu, $(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo) MiB, $(df -m /workspace | awk 'NR==2 {print $4}') MiB free"
+  echo "spool: limits: $(grep -E 'processes|address space|stack size|open files' /proc/self/limits | tr -s ' ' | tr '\n' ';')"
+  t0=$(date +%s)
+  bb "$gate" "$@" 2>&1
+  rc=$?
+  echo "$rc" > "$out/rc"
+  echo "spool: bb $gate exited $rc after $(( $(date +%s) - t0 ))s"
+} | tee "$out/gate.txt"
+exit "$(cat "$out/rc" 2>/dev/null || echo 125)"
