@@ -31,7 +31,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
-            [nome.props :refer [prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -94,7 +94,7 @@
                                   kwt-text-transform kwt-unicode-bidi
                                   kwt-special-casing kwt-hyphen-language
                                   kwt-lang-attr kwt-float-side kwt-page-float-reference
-                                  kwt-page-float-edge
+                                  kwt-page-float-edge kwt-text-orientation kwt-text-combine-upright
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
@@ -383,8 +383,13 @@
 (defn ^:pub ^I32 us-hyphenate-limit-zone [] (return 189))
 (defn ^:pub ^I32 us-quotes [] (return 190))
 (defn ^:pub ^I32 us-backdrop-filter [] (return 191))
-(defn ^:pub ^I32 ut-extra-count [] (return 59))
+;; B9: what `nome.vertical` sets upright and what it combines.
+(defn ^:pub ^I32 us-text-orientation [] (return 192))
+(defn ^:pub ^I32 us-text-combine-upright [] (return 193))
+(defn ^:pub ^I32 ut-extra-count [] (return 61))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
+  (if (== field 59) (return (prop-text-orientation)))
+  (if (== field 60) (return (prop-text-combine-upright)))
   (if (== field 58) (return (prop-backdrop-filter)))
   (if (== field 57) (return (prop-quotes)))
   (if (== field 54) (return (prop-hyphenate-character)))
@@ -449,6 +454,8 @@
 ;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
   (if (== prop (prop-quotes)) (return 57))
+  (if (== prop (prop-text-orientation)) (return 59))
+  (if (== prop (prop-text-combine-upright)) (return 60))
   (if (== prop (prop-hyphenate-character)) (return 54))
   (if (== prop (prop-hyphenate-limit-lines)) (return 55))
   (if (== prop (prop-hyphenate-limit-zone)) (return 56))
@@ -780,6 +787,37 @@
     (let [^I32 at (cells-at rows i)
           ^I32 span (cells-at rows (+ i 1))]
       (return (kw-index t at (+ at span) table)))))
+
+(defn ^:pub ^I32 ut-text-orientation [^Blob t ^Cells rows ^I32 el]
+  (comment "B9: `text-orientation` as `nome.wm`'s code -- `wm-mixed` (the")
+  (comment "initial value, and what a node with no row answers), `wm-upright`")
+  (comment "or `wm-sideways`; level 3's `sideways-right` is `sideways`.")
+  (let [^I32 w (ut-word t rows el (us-text-orientation) (kwt-text-orientation))]
+    (if (== w 1) (return 1))
+    (if (>= w 2) (return 2))
+    (return 0)))
+
+(defn ^:pub ^I32 ut-text-combine-upright [^Blob t ^Cells rows ^I32 el]
+  (comment "B9: `text-combine-upright` (css-writing-modes-4 9.1): 0 `none`,")
+  (comment "1 `all`, and `digits <integer>?` as the digit count, 2 to 4 --")
+  (comment "`digits` alone is 2 and a count outside 2..4 makes the")
+  (comment "declaration invalid, which is `none`.")
+  (let [^I32 i (ut-at rows el (us-text-combine-upright))]
+    (if (< i 0) (return 0))
+    (let [^I32 at (cells-at rows i)
+          ^I32 end (+ at (cells-at rows (+ i 1)))]
+      (if (== (kw-index t at end (kwt-text-combine-upright)) 1) (return 1))
+      (if (== (kw-index t at end (kwt-text-combine-upright)) 2) (return 2))
+      (comment "`digits N`: the word, white space, one digit.")
+      (if (< (- end at) 8) (return 0))
+      (if (!= (kw-index t at (+ at 6) (kwt-text-combine-upright)) 2) (return 0))
+      (let [^:mut ^I32 j (+ at 6) ^:mut ^I32 n -1]
+        (while (and (< j end) (or (== (blob-u8 t j) 32) (== (blob-u8 t j) 9)))
+          (set j (+ j 1)))
+        (if (== (- end j) 1)
+          (set n (- (blob-u8 t j) 48)))
+        (if (and (>= n 2) (<= n 4)) (return n))
+        (return 0)))))
 
 (defn ^:pub ^I32 ut-page-float-reference [^Blob t ^Cells rows ^I32 el]
   (return (ut-word t rows el (us-float-reference) (kwt-page-float-reference))))

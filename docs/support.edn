@@ -20,6 +20,9 @@
   {:name "Inline boxes and text breaks" :properties "white-space|white-space-collapse|word-break|overflow-wrap|line-break|text-wrap|text-wrap-mode"
    :status "partial" :note "Production inline fragments and tailored line breaking; selected CSS Text WPT cases still differ."
    :refs ["D1169" "D1170" "D1203" "docs/research/css-text-controls.md"]}
+  {:name "Vertical text orientation" :properties "text-orientation|text-combine-upright"
+   :status "partial" :note "In a vertical-rl or sideways-rl document, UAX #50 orientation, automatic vert alternates, vmtx advances and VORG origins set upright glyphs; sideways runs are painted turned; text-combine-upright all and digits N set compositions in one em. vertical-lr, sideways-lr and orthogonal flows are not turned yet."
+   :refs ["D1353" "SPEC.md"]}
   {:name "Hyphenation limits" :properties "hyphenate-limit-chars"
    :status "partial" :note "Whole-word and side minima are inherited per inline run and apply to dictionary opportunities and explicit soft hyphens, including beside floats."
    :refs ["D1325" "D1332" "SPEC.md"]}

@@ -518,8 +518,9 @@ pub(crate) fn push_text(mut texts: &mut crate::port::Cells, at: i32, lines: i32,
     crate::port::cells_push(texts, space);
     crate::port::cells_push(texts, colour);
     crate::port::cells_push(texts, owner);
-    // AND NO DECORATION STROKES (D904).
+    // AND NO DECORATION STROKES (D904), and no upright flags (B9).
     crate::port::cells_push(texts, -1);
+    crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, 0);

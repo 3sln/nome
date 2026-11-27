@@ -2317,6 +2317,41 @@ func PaRunOfV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Ce
 	return paRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, vis, 1, run)
 }
 
+func PaRunOrientV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, vis *port.Cells, orient *port.Cells, flags *port.Cells) int32 {
+	ownerV := owner.V
+	orientV := orient.V
+	// B9: `orient`'s cell (`nome.vertical`: 1 upright, 0 sideways) for
+	// each glyph `pa-run-of-v` draws for box `who` on this line, in the
+	// same order, appended to `flags`. THE SAME SELECTION AS
+	// `pa-run-walk`'s and it must stay so: a flag a glyph out of step
+	// would turn the wrong glyph. Answers how many.
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
+	var first int32 = paWalkFirst(buf, from, to, vis, 1)
+	var last int32 = paWalkLast(buf, from, to, vis, 1)
+	var k int32 = 0
+	var n int32 = 0
+	if first < 0 {
+		return 0
+	}
+	for k < (last - first) {
+		var i int32 = paStep(vis, 1, first, k)
+		if shape.ShHiddenAt(buf, i) == 0 {
+			if (who < 0) || (ownerV[shape.ShClusterAt(buf, i)] == who) {
+				var c int32 = shape.ShClusterAt(buf, i)
+				var v int32 = 0
+				if (c >= 0) && (c < int32(len(orientV))) {
+					v = orientV[c]
+				}
+				port.CellsPush(flags, v)
+				n += 1
+			}
+		}
+		k += 1
+	}
+	return n
+}
+
 func paExtentWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, lfrom int32, lto int32, lwidth int32, x0 int32, stretch int32, vis *port.Cells, ordered int32, ext *port.Cells) int32 {
 	textV := text.V
 	ownerV := owner.V

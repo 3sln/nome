@@ -2014,6 +2014,14 @@ func PropBackdropFilter() int32 {
 	return 20
 }
 
+func PropTextOrientation() int32 {
+	return 456
+}
+
+func PropTextCombineUpright() int32 {
+	return 441
+}
+
 func PropExtensionStart() int32 {
 	return 510
 }

@@ -15867,6 +15867,157 @@ func main() {
         }
     }
 
+    // B9 vertical text (css-writing-modes-4 5.1, UAX #50; OpenType `vert`,
+    // `vmtx`, `VORG`). The medium is vertical-rl, 300px wide and 4000px
+    // tall, so a line's frame turns about the page's right edge, x = 19200
+    // LU. NotoSansCJKjpVertical.otf at 125px is 8 LU a font unit: hhea
+    // 1160/-288 makes the alphabetic baseline 7488 LU into a 125px line
+    // (half-leading (8000 - 11584)/2 = -1792, plus 9280) and the central one
+    // (9280 - 2304)/2 = 3488 above it, 4000 -- the line's middle. An upright
+    // glyph's origin is that centre less half its 1000-unit advance (x =
+    // 19200 - 4000 - 4000 = 11200) and its VORG origin, 880 units, below the
+    // pen (y = 7040 + 8000k). A sideways glyph is drawn turned (`r`) with
+    // its alphabetic baseline at x = 19200 - 7488 = 11712.
+    if filter == "" || strings.Contains("B9 vertical", filter) {
+      vfont := func(name string) []byte {
+        b, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", name))
+        if err != nil { panic(err) }
+        return b
+      }
+      cjk, latin := vfont("NotoSansCJKjpVertical.otf"), vfont("VerticalLatin.ttf")
+      vmedium := nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}
+      vengine := func(font []byte) *nomeapi.Engine {
+        cfg := nomeapi.NewConfig()
+        cfg.BaseURL = "https://vertical.test/"
+        cfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: font} })
+        return nomeapi.New(cfg)
+      }
+      ecjk, elatin := vengine(cjk), vengine(latin)
+      vdoc := func(css, body string) string {
+        return `<style>@font-face{font-family:V;src:url(v.otf)}html{writing-mode:vertical-rl}body{margin:0;font:125px/125px V}` + css + `</style><body>` + body
+      }
+      vtape := func(e *nomeapi.Engine, html string, m nomeapi.Medium) string {
+        d := e.Expand(html)
+        d.Resolve(e)
+        pr := e.Project(d, m)
+        tape := port.NewCells()
+        pr.DisplayList(e, d, 0, tape)
+        var out []string
+        var mx []int64
+        for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+          op := displaylist.DlOp(tape, at)
+          if op == 13 {
+            mx = nil
+            for k := int32(0); k < 6; k++ { mx = append(mx, int64(port.CellsAt(tape, at+2+k))) }
+            continue
+          }
+          if op == 14 { mx = nil; continue }
+          if op != displaylist.DlGlyphs() && op != 29 { continue }
+          for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
+            x, y := int64(displaylist.DlGlyphX(tape, at, g)), int64(displaylist.DlGlyphY(tape, at, g))
+            turned := ""
+            if mx != nil {
+              x, y = (mx[0]*x+mx[2]*y)/65536+mx[4]/16, (mx[1]*x+mx[3]*y)/65536+mx[5]/16
+              turned = "r"
+              if mx[1] == 0 { turned = "s" }
+            }
+            out = append(out, fmt.Sprintf("%d%s@%d,%d", displaylist.DlGlyphId(tape, at, g), turned, x, y))
+          }
+        }
+        return strings.Join(out, " ")
+      }
+      check("B9 vertical: ideographs stand upright, centred on the line, VORG below the pen",
+        vtape(ecjk, vdoc("", "日本"), vmedium), "82@11200,7040 85@11200,15040")
+      check("B9 vertical: brackets, comma, full stop and the long vowel take their vert forms",
+        vtape(ecjk, vdoc("", "「語」、。ー"), vmedium),
+        "104@11200,7040 92@11200,15040 105@11200,23040 95@11200,31040 96@11200,39040 201@11200,47040")
+      check("B9 vertical: a glyph's own VORG origin (772, 866 units) is read from the table",
+        vtape(ecjk, vdoc("", "㎝Ⅰ"), vmedium), "47@11200,6176 33@11200,14928")
+      check("B9 vertical: Latin lies sideways on the alphabetic baseline, in logical order",
+        vtape(ecjk, vdoc("", "日A日"), vmedium), "82@11200,7040 18r@11712,8000 82@11200,19904")
+      check("B9 vertical: text-orientation upright stands Latin up on the centre",
+        vtape(ecjk, vdoc("", `<span style="text-orientation:upright">A</span>日`), vmedium), "18@12768,7040 82@11200,15040")
+      check("B9 vertical: text-orientation sideways lays ideographs down",
+        vtape(ecjk, vdoc("body{text-orientation:sideways}", "日「"), vmedium), "82r@11712,0 37r@11712,8000")
+      check("B9 vertical: sideways-rl lays every character down whatever text-orientation says",
+        vtape(ecjk, vdoc("html{writing-mode:sideways-rl}body{text-orientation:upright}", "日「"), vmedium), "82r@11712,0 37r@11712,8000")
+      // TEXT-COMBINE-UPRIGHT (9.1): the box's text set horizontally in one
+      // em of the line. Two digits of 555 units are 8880 LU, wider than the
+      // 8000 LU em, so the composition is compressed by 8000/8880 (`s`, a
+      // horizontal scale about its first origin): it starts at the em's
+      // left edge, 15200 - 4000 = 11200, and its second digit 4440 x 0.9009
+      // = 4000 further right. Each sits on the alphabetic baseline under the
+      // em's centre, 4000 + 3488 = 7488 below the pen, and the next
+      // character's pen is one em on. `digits 4` compresses four digits by
+      // 8000/17760 (2000 LU apart); `digits 2` leaves a run of four alone.
+      check("B9 vertical: text-combine-upright all sets the box's text in one compressed em",
+        vtape(ecjk, vdoc("", `<span style="text-combine-upright:all">12</span>日`), vmedium),
+        "6s@11200,7488 7s@15199,7488 82@11200,15040")
+      check("B9 vertical: text-combine-upright digits combines a short enough run only",
+        vtape(ecjk, vdoc("", `<span style="text-combine-upright:digits 4">2024</span><span style="text-combine-upright:digits 2">2024</span>`), vmedium),
+        "7s@11200,7488 5s@13200,7488 7s@15200,7488 9s@17200,7488 7r@11712,8000 5r@11712,12440 7r@11712,16880 9r@11712,21320")
+      check("B9 vertical: text-combine-upright digits alone means two",
+        vtape(ecjk, vdoc("", `<span style="text-combine-upright:digits">12</span><span style="text-combine-upright:digits">123</span>`), vmedium),
+        "6s@11200,7488 7s@15199,7488 6r@11712,8000 7r@11712,12440 8r@11712,16880")
+      // VerticalLatin.ttf (TrueType, 2048 units, no VORG) at 32px is one LU a
+      // unit: hhea 1854/-434 puts the centre (1854 - 434)/2 = 710 above a
+      // baseline 1734 into a 2048 line, so 1024 from the right edge. Its
+      // origin is the glyph's yMax plus its vmtx top side bearing, and its
+      // advance vmtx's own: A 1138, b 1173 (`hb-shape --direction=ttb`:
+      // A dx -739 dy -1294, b dx -625 dy -1270).
+      check("B9 vertical: a TrueType glyph's origin is yMax + tsb and its advance vmtx's",
+        vtape(elatin, `<style>@font-face{font-family:V;src:url(v.ttf)}html{writing-mode:vertical-rl;text-orientation:upright}body{margin:0;font:32px/32px V}</style><body>Ab`, vmedium),
+        "34@17437,1294 67@17551,2408")
+      // AN ORTHOGONAL FLOW IS NOT TURNED: layout still lays it out in the
+      // horizontal medium's frame (P5.14), so its glyphs stay where a
+      // horizontal line puts them.
+      check("B9 vertical: a vertical element in a horizontal document keeps its horizontal glyphs",
+        vtape(ecjk, `<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:125px/125px V}p{margin:0;writing-mode:vertical-rl}</style><p>日「`,
+          nomeapi.Medium{Inline: 300 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}),
+        "82@0,7488 37@8000,7488")
+      // THE ORACLE, RUN: every glyph of an upright run where HarfBuzz puts it.
+      if need("hb-shape", "B9 vertical: hb-shape --direction=ttb agrees") {
+        for _, o := range []struct {
+          name, font, src, text string
+          e                     *nomeapi.Engine
+          size, unit, centre    int64
+        }{
+          {"Noto Sans CJK JP", "NotoSansCJKjpVertical.otf", "v.otf", "日本「語」、。ー〜…㎝ⅠAx（）テスト", ecjk, 125, 8, 4000},
+          {"VerticalLatin", "VerticalLatin.ttf", "v.ttf", "AbcIx", elatin, 32, 1, 1024},
+        } {
+          raw, err := exec.Command("hb-shape", "--direction=ttb", "--output-format=json", "--no-glyph-names",
+            filepath.Join(os.Args[1], "..", "fonts", o.font), o.text).Output()
+          if err != nil { panic(err) }
+          var hb []struct{ G, Dx, Dy, Ay int64 }
+          if err := json.Unmarshal(raw, &hb); err != nil { panic(err) }
+          var want []string
+          pen := int64(0)
+          for _, g := range hb {
+            want = append(want, fmt.Sprintf("%d@%d,%d", g.G, 19200-o.centre+g.Dx*o.unit, pen-g.Dy*o.unit))
+            pen -= g.Ay * o.unit
+          }
+          html := fmt.Sprintf(`<style>@font-face{font-family:V;src:url(%s)}html{writing-mode:vertical-rl;text-orientation:upright}body{margin:0;font:%dpx/%dpx V}</style><body>%s`, o.src, o.size, o.size, o.text)
+          check("B9 vertical: hb-shape --direction=ttb agrees, "+o.name, vtape(o.e, html, vmedium), strings.Join(want, " "))
+        }
+      }
+      // THE PDF KEEPS THE LOGICAL ORDER: each stretch is one command in run
+      // order, upright and turned alike, so the content stream reads as the
+      // source does (`-raw`; Poppler breaks the column into lines, which the
+      // row ignores). A square medium, because the emitted page box does not
+      // yet follow a vertical medium's axes (ROADMAP B9).
+      if need("pdftotext", "B9 vertical: the PDF's text is in logical order") {
+        pdf := ecjk.Render(vdoc("", "日本AB語"), nomeapi.Medium{Inline: 2000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()})
+        tmp, err := os.CreateTemp("", "nome-vertical-*.pdf")
+        if err != nil { panic(err) }
+        tmp.Write(pdf)
+        tmp.Close()
+        out, err := exec.Command("pdftotext", "-raw", tmp.Name(), "-").Output()
+        os.Remove(tmp.Name())
+        if err != nil { panic(err) }
+        check("B9 vertical: the PDF's text is in logical order", strings.Join(strings.Fields(string(out)), ""), "日本AB語")
+      }
+    }
+
     // D1175: Text Decoration3 4/5.1. Shadow copies retain original glyph ids;
     // independent unshadowed origins let CSS px*64 predict their displacement.
     {

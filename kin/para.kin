@@ -2005,6 +2005,31 @@
     (return (pa-run-walk text buf owner who from to width x0 y0 stretch vis 1
                          run))))
 
+(defn ^:pub ^I32 pa-run-orient-v [^Cells text ^Cells buf ^Cells out ^Cells owner
+                                  ^I32 who ^I32 line ^Cells vis ^Cells orient
+                                  ^:mut ^Cells flags]
+  (comment "B9: `orient`'s cell (`nome.vertical`: 1 upright, 0 sideways) for")
+  (comment "each glyph `pa-run-of-v` draws for box `who` on this line, in the")
+  (comment "same order, appended to `flags`. THE SAME SELECTION AS")
+  (comment "`pa-run-walk`'s and it must stay so: a flag a glyph out of step")
+  (comment "would turn the wrong glyph. Answers how many.")
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-line-end text out line)
+        ^I32 first (pa-walk-first buf from to vis 1)
+        ^I32 last (pa-walk-last buf from to vis 1)
+        ^:mut ^I32 k 0 ^:mut ^I32 n 0]
+    (if (< first 0) (return 0))
+    (while (< k (- last first))
+      (let [^I32 i (pa-step vis 1 first k)]
+        (if (== (sh-hidden-at buf i) 0)
+          (if (or (< who 0) (== (cells-at owner (sh-cluster-at buf i)) who))
+            (let [^I32 c (sh-cluster-at buf i) ^:mut ^I32 v 0]
+              (if (and (>= c 0) (< c (cells-len orient))) (set v (cells-at orient c)))
+              (cells-push flags v)
+              (set n (+ n 1)))))
+        (set k (+ k 1))))
+    (return n)))
+
 (defn ^I32 pa-extent-walk [^Cells text ^Cells buf ^Cells owner ^I32 who
                            ^I32 lfrom ^I32 lto ^I32 lwidth ^I32 x0
                            ^I32 stretch ^Cells vis ^I32 ordered

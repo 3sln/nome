@@ -96,7 +96,9 @@
          [legacy-box "-webkit-box" "-webkit-inline-box"]
          [box-orient "horizontal" "vertical" "inline-axis" "block-axis"]
          [page-float-reference "page" "column"]
-         [page-float-edge "block-start" "block-end" "top" "bottom" "snap-block" "snap"]]
+         [page-float-edge "block-start" "block-end" "top" "bottom" "snap-block" "snap"]
+         [text-orientation "mixed" "upright" "sideways" "sideways-right"]
+         [text-combine-upright "none" "all" "digits"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -195,6 +197,11 @@
 
 (defn ^:pub ^I32 kwt-page-float-reference [] (return 59))
 (defn ^:pub ^I32 kwt-page-float-edge [] (return 60))
+;; B9: css-writing-modes-4 5.1's three values (and level 3's
+;; `sideways-right`, an alias of `sideways` browsers still parse), in
+;; `nome.wm`'s order; 9.1's `text-combine-upright` keywords.
+(defn ^:pub ^I32 kwt-text-orientation [] (return 61))
+(defn ^:pub ^I32 kwt-text-combine-upright [] (return 62))
 
 (defn ^I32 kw-head [^I32 table]
   (return (kw-words-at 0 (+ 1 table))))

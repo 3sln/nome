@@ -1795,6 +1795,12 @@ pub fn prop_container_name() -> i32 {
 pub fn prop_backdrop_filter() -> i32 {
     return 20;
 }
+pub fn prop_text_orientation() -> i32 {
+    return 456;
+}
+pub fn prop_text_combine_upright() -> i32 {
+    return 441;
+}
 pub fn prop_extension_start() -> i32 {
     return 510;
 }

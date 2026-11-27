@@ -217,7 +217,7 @@ func BsPaints(borders *port.Cells, box int32, side int32) int32 {
 }
 
 func TxStride() int32 {
-	return 11
+	return 12
 }
 
 func txCell(texts *port.Cells, box int32, field int32, absent int32) int32 {
@@ -258,6 +258,10 @@ func TxSpace(texts *port.Cells, box int32) int32 {
 
 func TxColour(texts *port.Cells, box int32) int32 {
 	return txCell(texts, box, 5, 0)
+}
+
+func TxVflags(texts *port.Cells, box int32) int32 {
+	return txCell(texts, box, 11, 0) - 1
 }
 
 func TxDecosAt(texts *port.Cells, box int32) int32 {
@@ -796,6 +800,175 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 	return wrote
 }
 
+func dbTurn(quad *port.Cells, px int32, py int32, tape *port.Cells) int32 {
+	// A quarter turn clockwise about (px, py), the page's y down: the
+	// line frame's x (inline) runs down the page and its y (block)
+	// leftward. a..d are Q16 and e, f vector-path distances (LU x 16).
+	port.CellsDrop(quad, 0)
+	port.CellsPush(quad, 0)
+	port.CellsPush(quad, 65536)
+	port.CellsPush(quad, -65536)
+	port.CellsPush(quad, 0)
+	port.CellsPush(quad, (px+py)*16)
+	port.CellsPush(quad, (py-px)*16)
+	return displaylist.DlPutTransform(tape, quad)
+}
+
+func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, px int32, py int32, quad *port.Cells, tape *port.Cells) int32 {
+	runsV := runs.V
+	// B9: one box's text in `vertical-rl` or `sideways-rl`, its lines
+	// laid out in their own frame (inline x, block y, as horizontal
+	// lines are) and turned onto the page about the fragment's
+	// top-right corner (px, py). A SIDEWAYS glyph is drawn in the turned
+	// frame, so it lies on its side; an UPRIGHT one (`tx-vflags`) is
+	// drawn unturned where the frame puts its origin, (px - y, py + x),
+	// `nome.vertical` having already placed that origin. A stretch of
+	// one face, one orientation and one kind of cluster is one command,
+	// in run order, so a text extractor reads the characters in their
+	// logical order. Decorations are bands of the frame and turn with
+	// it. Answers how many commands it wrote.
+	var space int32 = TxSpace(texts, box)
+	var from int32 = round.RdLwAt(windows, p, round.RdLwFrom())
+	var to int32 = round.RdLwAt(windows, p, round.RdLwTo())
+	var fx int32 = px + round.RdLwInline(windows, p)
+	var fy int32 = py + round.RdLwAt(windows, p, round.RdLwShift())
+	var lines int32 = TxLines(texts, box)
+	var font int32 = TxFont(texts, box)
+	var size int32 = TxSize(texts, box)
+	var colour int32 = TxColour(texts, box)
+	var metaAt int32 = txCell(texts, box, 10, 0) - 1
+	var vf int32 = TxVflags(texts, box)
+	var glyphs *port.Cells = port.NewCells()
+	var actual *port.Cells = port.NewCells()
+	var at int32 = TxRunsAt(texts, box)
+	var meta int32 = metaAt
+	var fi int32 = 0
+	var li int32 = 0
+	var wrote int32 = 0
+	if at < 0 {
+		return 0
+	}
+	if TxDecos(texts, box) > 0 {
+		dbTurn(quad, px, py, tape)
+		wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, DkBeneath(), quad, tape)
+		displaylist.DlPutUntransform(tape)
+	}
+	for li < lines {
+		var count int32 = runsV[at]
+		var g int32 = 0
+		var shown int32 = 1
+		if to >= 0 {
+			if (li < from) || (li >= to) {
+				shown = 0
+			}
+		}
+		for g < count {
+			var key int32 = runsV[(at+1)+(g*3)]
+			var code int32 = key / 65536
+			var flag int32 = 0
+			var mcode int32 = -1
+			var e int32 = g
+			var gfont int32 = font
+			if vf >= 0 {
+				flag = runsV[vf+fi]
+			}
+			if metaAt >= 0 {
+				mcode = runsV[meta]
+			}
+			if code > 0 {
+				gfont = code - 1
+			}
+			port.CellsDrop(glyphs, 0)
+			port.CellsDrop(actual, 0)
+			// THE STRETCH: glyphs after this one of its face, its
+			// orientation and its cluster code.
+			var going int32 = 1
+			for (e < count) && (going == 1) {
+				var ekey int32 = runsV[(at+1)+(e*3)]
+				var eflag int32 = 0
+				var ecode int32 = -1
+				if vf >= 0 {
+					eflag = runsV[vf+(fi+(e-g))]
+				}
+				if metaAt >= 0 {
+					ecode = runsV[meta]
+				}
+				if ((ekey / 65536) == code) && ((eflag == flag) && (ecode == mcode)) {
+					var gx int32 = runsV[(at+2)+(e*3)]
+					var gy int32 = runsV[(at+3)+(e*3)]
+					port.CellsPush(glyphs, ekey%65536)
+					if flag >= 1 {
+						port.CellsPush(glyphs, lu.LuSub(px, lu.LuAdd(gy, fy-py)))
+						port.CellsPush(glyphs, lu.LuAdd(py+(fx-px), gx))
+					} else {
+						port.CellsPush(glyphs, lu.LuAdd(gx, fx))
+						port.CellsPush(glyphs, lu.LuAdd(gy, fy))
+					}
+					if metaAt >= 0 {
+						var chars int32 = runsV[meta+1]
+						var c int32 = 0
+						for c < chars {
+							port.CellsPush(actual, runsV[(meta+2)+c])
+							c += 1
+						}
+						meta = (meta + 2) + chars
+					}
+					e += 1
+				} else {
+					going = 0
+				}
+			}
+			// A COMBINED stretch compressed to its em (9.1.1) is scaled
+			// horizontally about its first origin, each origin moved back
+			// so the scale returns it where the text pass put it.
+			var scale int32 = flag - 100000
+			if (shown == 1) && ((scale > 0) && (scale < 65536)) {
+				var cx int32 = port.CellsAt(glyphs, 1)
+				var q int32 = 0
+				for q < port.CellsLen(glyphs) {
+					port.CellsSet(glyphs, q+1, cx+lu.LuScale(port.CellsAt(glyphs, q+1)-cx, 65536, scale))
+					q += 3
+				}
+				port.CellsDrop(quad, 0)
+				port.CellsPush(quad, scale)
+				port.CellsPush(quad, 0)
+				port.CellsPush(quad, 0)
+				port.CellsPush(quad, 65536)
+				port.CellsPush(quad, (cx-lu.LuScale(cx, scale, 65536))*16)
+				port.CellsPush(quad, 0)
+				displaylist.DlPutTransform(tape, quad)
+				wrote += 1
+			}
+			if shown == 1 {
+				if flag == 0 {
+					dbTurn(quad, px, py, tape)
+					wrote += 1
+				}
+				if (metaAt < 0) || (mcode == -1) {
+					displaylist.DlPutGlyphs(tape, gfont, size, space, colour, glyphs)
+				} else {
+					displaylist.DlPutTextRun(tape, gfont, shape.ShSynthesisSize(size, mcode), colour, glyphs, actual)
+				}
+				wrote += 1
+				if (flag == 0) || ((flag > 100000) && (flag < 165536)) {
+					displaylist.DlPutUntransform(tape)
+					wrote += 1
+				}
+			}
+			fi += e - g
+			g = e
+		}
+		at = (at + 1) + (count * 3)
+		li += 1
+	}
+	if TxDecos(texts, box) > 0 {
+		dbTurn(quad, px, py, tape)
+		wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, DkThrough(), quad, tape)
+		displaylist.DlPutUntransform(tape)
+	}
+	return wrote
+}
+
 func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y0 int32, quad *port.Cells, tape *port.Cells) int32 {
 	runsV := runs.V
 	x += round.RdLwInline(windows, p)
@@ -902,6 +1075,18 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	return wrote
 }
 
+func dbGlyphsIn(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
+	// `db-glyphs` in the fragment's writing mode (B9): a `vertical-rl`
+	// or `sideways-rl` fragment's text is turned about its top-right
+	// corner (`db-vertical-text`); mathematics keeps its own frame.
+	if (mode == wm.WmVerticalRl()) || (mode == wm.WmSidewaysRl()) {
+		if (TxFont(texts, box) != -1157) && (TxSpace(texts, box) != BgNone()) {
+			return dbVerticalText(texts, runs, windows, p, box, x+w, y, quad, tape)
+		}
+	}
+	return dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape)
+}
+
 func DbTextCopies(src *port.Cells, dx int32, dy int32, color int32, out *port.Cells) int32 {
 	srcV := src.V
 	var at int32 = 0
@@ -909,15 +1094,44 @@ func DbTextCopies(src *port.Cells, dx int32, dy int32, color int32, out *port.Ce
 	var glyphs *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var actual *port.Cells = port.NewCells()
+	var ox int32 = dx
+	var oy int32 = dy
 	for at < int32(len(srcV)) {
 		var op int32 = displaylist.DlOp(src, at)
+		// B9: A TURNED STRETCH (`db-vertical-text`) is copied turned, the
+		// offset moved onto the matrix and its glyphs copied where they are.
+		if op == displaylist.DlTransform() {
+			port.CellsDrop(path, 0)
+			var k int32 = 0
+			for k < 6 {
+				var v int32 = srcV[(at+2)+k]
+				if k == 4 {
+					v += dx * 16
+				}
+				if k == 5 {
+					v += dy * 16
+				}
+				port.CellsPush(path, v)
+				k += 1
+			}
+			displaylist.DlPutTransform(out, path)
+			ox = 0
+			oy = 0
+			wrote += 1
+		}
+		if op == displaylist.DlUntransform() {
+			displaylist.DlPutUntransform(out)
+			ox = dx
+			oy = dy
+			wrote += 1
+		}
 		if (op == displaylist.DlGlyphs()) || (op == 29) {
 			port.CellsDrop(glyphs, 0)
 			var g int32 = 0
 			for g < displaylist.DlGlyphCount(src, at) {
 				port.CellsPush(glyphs, displaylist.DlGlyphId(src, at, g))
-				port.CellsPush(glyphs, lu.LuAdd(displaylist.DlGlyphX(src, at, g), dx))
-				port.CellsPush(glyphs, lu.LuAdd(displaylist.DlGlyphY(src, at, g), dy))
+				port.CellsPush(glyphs, lu.LuAdd(displaylist.DlGlyphX(src, at, g), ox))
+				port.CellsPush(glyphs, lu.LuAdd(displaylist.DlGlyphY(src, at, g), oy))
 				g += 1
 			}
 			if op == displaylist.DlGlyphs() {
@@ -974,7 +1188,7 @@ func DbTextCopies(src *port.Cells, dx int32, dy int32, color int32, out *port.Ce
 	return wrote
 }
 
-func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, quad *port.Cells, tape *port.Cells) int32 {
+func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
 	radiiV := radii.V
 	var start int32 = shadowvalue.SvStart(radii)
 	var at int32 = shadowvalue.SvLast(radii, box)
@@ -988,7 +1202,7 @@ func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windo
 	}
 	port.CellsSet(local, 4, 0)
 	port.CellsSet(local, 5, -1)
-	dbGlyphs(local, runs, windows, p, 0, x, y, quad, source)
+	dbGlyphsIn(local, runs, windows, p, 0, x, y, w, mode, quad, source)
 	if port.CellsLen(source) == 0 {
 		return 0
 	}
@@ -1017,7 +1231,7 @@ func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windo
 	return wrote
 }
 
-func dbTransparentForeground(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, quad *port.Cells, tape *port.Cells) int32 {
+func dbTransparentForeground(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
 	var local *port.Cells = port.NewCells()
 	var source *port.Cells = port.NewCells()
 	var i int32 = 0
@@ -1029,7 +1243,7 @@ func dbTransparentForeground(texts *port.Cells, runs *port.Cells, windows *port.
 	}
 	port.CellsSet(local, 4, 0)
 	port.CellsSet(local, 5, -16777216)
-	dbGlyphs(local, runs, windows, p, 0, x, y, quad, source)
+	dbGlyphsIn(local, runs, windows, p, 0, x, y, w, mode, quad, source)
 	if port.CellsLen(source) == 0 {
 		return 0
 	}
@@ -3096,7 +3310,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 							if tagged == 1 {
 								displaylist.DlPutOwner(tape, -1)
 							}
-							wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, quad, tape)
+							wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, w, fmode, quad, tape)
 							if tagged == 1 {
 								if round.RdLwRepeated(windows, p) == 1 {
 									displaylist.DlPutOwner(tape, -1)
@@ -3105,10 +3319,10 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 								}
 							}
 							if TxSpace(texts, box) == BgNone() {
-								wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, quad, tape)
+								wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, fmode, quad, tape)
 							}
 						}
-						var g int32 = dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape)
+						var g int32 = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, fmode, quad, tape)
 						wrote += g
 					}
 					if clip >= 0 {
@@ -3340,6 +3554,7 @@ func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *po
 	// and box 2 has one line that is EMPTY -- a line of nothing but
 	// spaces, which is a real line with no marks on it and writes no
 	// command. So the content steps write two and nought.
+	// Each box ends with cell 11, its upright flags: none (B9).
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 2)
 	port.CellsPush(texts, 0)
@@ -3348,6 +3563,7 @@ func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *po
 	port.CellsPush(texts, 4096)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, -1)
+	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
@@ -3362,6 +3578,7 @@ func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *po
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
+	port.CellsPush(texts, 0)
 	// AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the
 	// arithmetic an index makes the fixture responsible for: box 0's
 	// two lines are a count and six cells, twice.
@@ -3373,6 +3590,7 @@ func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *po
 	port.CellsPush(texts, 8192)
 	port.CellsPush(texts, 2)
 	port.CellsPush(texts, -1)
+	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)

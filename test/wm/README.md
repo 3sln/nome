@@ -103,3 +103,13 @@ nothing.
 - **`text-orientation`'s effect on glyph orientation**, which is shaping's,
   and the `sideways` values' effect on it. Only the one mapping rule §6.4's
   note states is here.
+
+## Vertical_Orientation (B9)
+
+`VerticalOrientation.txt` is UAX #50's data file at Unicode 18.0.0, the version
+every other Unicode table here is at, vendored verbatim from
+`https://www.unicode.org/Public/18.0.0/ucd/VerticalOrientation.txt`
+(`sha256 0803e09669d7aa7137de678e55b848bd418c6632694fa1b05f0b40941103c748`). `kin/scripts/verticalorientation.py` emits
+`kin/votable.kin` from it (`bb tables` checks the committed table), and
+`nome.vertical` reads it for `text-orientation: mixed`
+(css-writing-modes-4 §5.1).

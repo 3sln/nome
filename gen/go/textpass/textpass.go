@@ -53,6 +53,7 @@ import (
 	"nome/textfaces"
 	"nome/usedlen"
 	"nome/usedtext"
+	"nome/vertical"
 	"nome/wm"
 	"nome/wordcache"
 	"nome/words"
@@ -1662,7 +1663,7 @@ func TpLineBaseline(lbase *port.Cells, lbat *port.Cells, lbw *port.Cells, lbv *p
 	return lbaseV[i]
 }
 
-func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32, clamped int32, initial *port.Cells) int32 {
+func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32, clamped int32, initial *port.Cells, orient *port.Cells) int32 {
 	ownerV := owner.V
 	levelsV := levels.V
 	bstartV := bstart.V
@@ -1676,6 +1677,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	seenV := seen.V
 	textsV := texts.V
 	initialV := initial.V
+	orientV := orient.V
 	// THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
 	// line, only the glyphs whose characters that box owns, in VISUAL
 	// order (bidi S3), positioned in the paragraph's border box from
@@ -1687,7 +1689,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	// a VISUAL PIECE, as is each link's rectangle (D956, bidi S5). A
 	// hidden text box files no row (D889). A hyphenated line draws its
 	// hyphen in the paragraph's face where the line ends (D894).
-	__scratchParagraphRuns := port.BorrowScratch("nome.textpass/paragraph-runs", 28)
+	__scratchParagraphRuns := port.BorrowScratch("nome.textpass/paragraph-runs", 29)
 	defer __scratchParagraphRuns.Release()
 	var size int32 = usedlen.UlFontSize(sizes, el, root)
 	var align int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
@@ -1702,26 +1704,27 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	var decs *port.Cells = &__scratchParagraphRuns.Cells[5]
 	var strokes *port.Cells = &__scratchParagraphRuns.Cells[6]
 	var metadata *port.Cells = &__scratchParagraphRuns.Cells[7]
-	var ext *port.Cells = &__scratchParagraphRuns.Cells[8]
-	var lext *port.Cells = &__scratchParagraphRuns.Cells[9]
-	var toks *port.Cells = &__scratchParagraphRuns.Cells[10]
-	var prog *port.Cells = &__scratchParagraphRuns.Cells[11]
-	var ops *port.Cells = &__scratchParagraphRuns.Cells[12]
-	var stack *port.Cells = &__scratchParagraphRuns.Cells[13]
-	var ctx *port.Cells = &__scratchParagraphRuns.Cells[14]
-	var col *port.Cells = &__scratchParagraphRuns.Cells[15]
-	var ltop *port.Cells = &__scratchParagraphRuns.Cells[16]
-	var lown *port.Cells = &__scratchParagraphRuns.Cells[17]
-	var lownat *port.Cells = &__scratchParagraphRuns.Cells[18]
-	var cline *port.Cells = &__scratchParagraphRuns.Cells[19]
-	var sfirst *port.Cells = &__scratchParagraphRuns.Cells[20]
-	var slast *port.Cells = &__scratchParagraphRuns.Cells[21]
-	var lheight *port.Cells = &__scratchParagraphRuns.Cells[22]
-	var lbase *port.Cells = &__scratchParagraphRuns.Cells[23]
-	var lbat *port.Cells = &__scratchParagraphRuns.Cells[24]
-	var lbw *port.Cells = &__scratchParagraphRuns.Cells[25]
-	var lbv *port.Cells = &__scratchParagraphRuns.Cells[26]
-	var ellipsisPlan *port.Cells = &__scratchParagraphRuns.Cells[27]
+	var vflags *port.Cells = &__scratchParagraphRuns.Cells[8]
+	var ext *port.Cells = &__scratchParagraphRuns.Cells[9]
+	var lext *port.Cells = &__scratchParagraphRuns.Cells[10]
+	var toks *port.Cells = &__scratchParagraphRuns.Cells[11]
+	var prog *port.Cells = &__scratchParagraphRuns.Cells[12]
+	var ops *port.Cells = &__scratchParagraphRuns.Cells[13]
+	var stack *port.Cells = &__scratchParagraphRuns.Cells[14]
+	var ctx *port.Cells = &__scratchParagraphRuns.Cells[15]
+	var col *port.Cells = &__scratchParagraphRuns.Cells[16]
+	var ltop *port.Cells = &__scratchParagraphRuns.Cells[17]
+	var lown *port.Cells = &__scratchParagraphRuns.Cells[18]
+	var lownat *port.Cells = &__scratchParagraphRuns.Cells[19]
+	var cline *port.Cells = &__scratchParagraphRuns.Cells[20]
+	var sfirst *port.Cells = &__scratchParagraphRuns.Cells[21]
+	var slast *port.Cells = &__scratchParagraphRuns.Cells[22]
+	var lheight *port.Cells = &__scratchParagraphRuns.Cells[23]
+	var lbase *port.Cells = &__scratchParagraphRuns.Cells[24]
+	var lbat *port.Cells = &__scratchParagraphRuns.Cells[25]
+	var lbw *port.Cells = &__scratchParagraphRuns.Cells[26]
+	var lbv *port.Cells = &__scratchParagraphRuns.Cells[27]
+	var ellipsisPlan *port.Cells = &__scratchParagraphRuns.Cells[28]
 	var ellipsisOnce int32 = 0
 	var ellipsisGlyph int32 = -1
 	var ellipsisX int32 = 0
@@ -1874,6 +1877,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				}
 				port.CellsDrop(strokes, 0)
 				port.CellsDrop(metadata, 0)
+				port.CellsDrop(vflags, 0)
 				for i < count {
 					// A BOX NOT ON THIS LINE (D1103) writes no glyph there.
 					if TpOnLine(lown, lownat, i, tb) == 0 {
@@ -1901,6 +1905,9 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 						nn = para.PaRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run)
 						if featureMode == 1 {
 							para.PaRunSourceV(cps, buf, out, owner, tb, i, vis, metadata)
+						}
+						if int32(len(orientV)) > 0 {
+							para.PaRunOrientV(cps, buf, out, owner, tb, i, vis, orient, vflags)
 						}
 						if link >= 0 {
 							var np int32 = para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx, stretch, vis, lext)
@@ -1951,6 +1958,9 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 												port.CellsPush(metadata, 0)
 												port.CellsPush(metadata, 0)
 											}
+											if int32(len(orientV)) > 0 {
+												port.CellsPush(vflags, 0)
+											}
 											nn += 1
 											first += 3
 										}
@@ -1969,6 +1979,9 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 												port.CellsPush(metadata, 0)
 												port.CellsPush(metadata, 1)
 												port.CellsPush(metadata, para.PaHyphenSource((faces)[pface], hglyph))
+											}
+											if int32(len(orientV)) > 0 {
+												port.CellsPush(vflags, 0)
 											}
 											nn += 1
 										}
@@ -2030,6 +2043,14 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 						port.CellsPush(runs, port.CellsAt(metadata, mc))
 						mc += 1
 					}
+				}
+				// B9: WHICH GLYPHS STAND UPRIGHT, one cell a drawn
+				// glyph in run order, for `db-glyphs`.
+				textsV[row+11] = 0
+				if int32(len(orientV)) > 0 {
+					var vat int32 = port.CellsLen(runs)
+					textsV[row+11] = (vat + 1)
+					port.CellsAppend(runs, vflags, 0, port.CellsLen(vflags))
 				}
 			}
 		}
@@ -2309,7 +2330,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if gathered == 0 {
 		return 0
 	}
-	__scratchParagraphShaped := port.BorrowScratch("nome.textpass/paragraph-shaped", 7)
+	__scratchParagraphShaped := port.BorrowScratch("nome.textpass/paragraph-shaped", 8)
 	defer __scratchParagraphShaped.Release()
 	var levels *port.Cells = &__scratchParagraphShaped.Cells[0]
 	var scripts *port.Cells = &__scratchParagraphShaped.Cells[1]
@@ -2318,6 +2339,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var buf *port.Cells = &__scratchParagraphShaped.Cells[4]
 	var precision *port.Cells = &__scratchParagraphShaped.Cells[5]
 	var initial *port.Cells = &__scratchParagraphShaped.Cells[6]
+	var orient *port.Cells = &__scratchParagraphShaped.Cells[7]
 	var pface int32 = textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el)
 	TpParaLevels(boxes, nodes, t, rows, bparents, ubidi, cps, owner, b, el, levels)
 	if port.CellsLen(consumed) > 0 {
@@ -2405,6 +2427,15 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		cssshape.CsShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, characterJustify, initialFrom, initialTo, buf, precision, pd, wc)
 	} else {
 		TpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision)
+	}
+	// B9: VERTICAL TEXT (`nome.vertical`). Which characters stand
+	// upright, and each upright glyph's `vert` form, advance and
+	// origin, before any width below is read.
+	var vactive int32 = vertical.VtActive(nodes, t, rows, el)
+	if vactive > 0 {
+		if vertical.VtOrientations(boxes, nodes, t, rows, cps, owner, el, vactive, orient) > 0 {
+			vertical.VtShape(faces, cps, scripts, owner, csizes, lmetrics, orient, buf)
+		}
 	}
 	if featureMode == 0 {
 		featureMode = tpIndicSource(faces, scripts, chface)
@@ -2661,10 +2692,10 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if port.CellsLen(consumed) > 0 {
 		textcursor.TcxTrace(boxes, consumed, owner, out, b, trace)
 	}
-	return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode, clamped, initial)
+	return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode, clamped, initial, orient)
 }
 
-func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, wrote *port.Cells, up *port.Cells, traced int32, rects *port.Cells, featureMode int32, clamped int32, initial *port.Cells) int32 {
+func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, wrote *port.Cells, up *port.Cells, traced int32, rects *port.Cells, featureMode int32, clamped int32, initial *port.Cells, orient *port.Cells) int32 {
 	lnsV := lns.V
 	autoV := auto.V
 	lastBaseV := lastBase.V
@@ -2811,7 +2842,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		hasColour = 1
 	}
 	if hasColour == 1 {
-		TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial)
+		TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial, orient)
 	}
 	return 1
 }
@@ -3215,6 +3246,11 @@ func TcReplay(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, hei
 					v += shift
 				}
 			}
+			if c == 11 {
+				if v > 0 {
+					v += shift
+				}
+			}
 			if c == 9 {
 				if v > 0 {
 					v += shift
@@ -3584,6 +3620,7 @@ func tpInitTexts(texts *port.Cells, n int32) int32 {
 		port.CellsPush(texts, 0)
 		port.CellsPush(texts, -1)
 		port.CellsPush(texts, -1)
+		port.CellsPush(texts, 0)
 		port.CellsPush(texts, 0)
 		port.CellsPush(texts, 0)
 		port.CellsPush(texts, 0)

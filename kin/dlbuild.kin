@@ -35,7 +35,7 @@
             [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.displaylist :refer [dl-backdrop-root dl-unbackdrop-root dl-put-text-mode dl-put-untext-mode dl-fill-colour dl-glyph-space dl-actual-at dl-actual-count dl-glyphs dl-fill dl-clip-push dl-clip-pop dl-fill-path-at dl-fill-path-len dl-clip-path-at dl-fill-rule dl-clip-rule dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
+            [nome.displaylist :refer [dl-transform dl-untransform dl-backdrop-root dl-unbackdrop-root dl-put-text-mode dl-put-untext-mode dl-fill-colour dl-glyph-space dl-actual-at dl-actual-count dl-glyphs dl-fill dl-clip-push dl-clip-pop dl-fill-path-at dl-fill-path-len dl-clip-path-at dl-fill-rule dl-clip-rule dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner]]
@@ -64,7 +64,7 @@
             [nome.clip :refer [cp-content cp-padding cp-border]]
             [nome.background :refer [bg-layer]]
             [nome.raster :refer [ra-nonzero]]
-            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-sideways-rl]]
             [kin.lang :refer [defn return let set while if comment do and or
                               + - * < > <= >= == != quot rem]]))
 
@@ -244,7 +244,7 @@
 ;; shifts a copy by the fragment's origin, which is what makes one text pass serve
 ;; every page.
 
-(defn ^:pub ^I32 tx-stride [] (return 11))
+(defn ^:pub ^I32 tx-stride [] (return 12))
 
 (defn ^I32 tx-cell [^Cells texts ^I32 box ^I32 field ^I32 absent]
   (if (< box 0)
@@ -275,6 +275,12 @@
 
 (defn ^:pub ^I32 tx-colour [^Cells texts ^I32 box]
   (return (tx-cell texts box 5 0)))
+
+;; AND THE TWELFTH CELL (B9): where this box's upright flags start in the RUN
+;; arena, plus one, or nought for text that is not vertical -- one cell a
+;; drawn glyph in run order, 1 for a glyph `nome.vertical` stood upright.
+(defn ^:pub ^I32 tx-vflags [^Cells texts ^I32 box]
+  (return (- (tx-cell texts box 11 0) 1)))
 
 ;; AND THREE CELLS FOR `text-decoration` (D904): where this box's decoration
 ;; strokes begin in the RUN arena, how many, and their colour. A stroke is five
@@ -766,6 +772,119 @@
         (set at (+ (+ at 1) (* count 3))) (set line (+ line 1))))
     (return wrote)))
 
+(defn ^I32 db-turn [^:mut ^Cells quad ^I32 px ^I32 py ^:mut ^Cells tape]
+  (comment "A quarter turn clockwise about (px, py), the page's y down: the")
+  (comment "line frame's x (inline) runs down the page and its y (block)")
+  (comment "leftward. a..d are Q16 and e, f vector-path distances (LU x 16).")
+  (cells-drop quad 0)
+  (cells-push quad 0) (cells-push quad 65536) (cells-push quad -65536) (cells-push quad 0)
+  (cells-push quad (* (+ px py) 16)) (cells-push quad (* (- py px) 16))
+  (return (dl-put-transform tape quad)))
+
+(defn ^I32 db-vertical-text [^Cells texts ^Cells runs ^Cells windows ^I32 p
+                             ^I32 box ^I32 px ^I32 py
+                             ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "B9: one box's text in `vertical-rl` or `sideways-rl`, its lines")
+  (comment "laid out in their own frame (inline x, block y, as horizontal")
+  (comment "lines are) and turned onto the page about the fragment's")
+  (comment "top-right corner (px, py). A SIDEWAYS glyph is drawn in the turned")
+  (comment "frame, so it lies on its side; an UPRIGHT one (`tx-vflags`) is")
+  (comment "drawn unturned where the frame puts its origin, (px - y, py + x),")
+  (comment "`nome.vertical` having already placed that origin. A stretch of")
+  (comment "one face, one orientation and one kind of cluster is one command,")
+  (comment "in run order, so a text extractor reads the characters in their")
+  (comment "logical order. Decorations are bands of the frame and turn with")
+  (comment "it. Answers how many commands it wrote.")
+  (let [^I32 space (tx-space texts box)
+        ^I32 from (rd-lw-at windows p (rd-lw-from))
+        ^I32 to (rd-lw-at windows p (rd-lw-to))
+        ^I32 fx (+ px (rd-lw-inline windows p))
+        ^I32 fy (+ py (rd-lw-at windows p (rd-lw-shift)))
+        ^I32 lines (tx-lines texts box)
+        ^I32 font (tx-font texts box)
+        ^I32 size (tx-size texts box)
+        ^I32 colour (tx-colour texts box)
+        ^I32 meta-at (- (tx-cell texts box 10 0) 1)
+        ^I32 vf (tx-vflags texts box)
+        ^Cells glyphs (new-cells) ^Cells actual (new-cells)
+        ^:mut ^I32 at (tx-runs-at texts box)
+        ^:mut ^I32 meta meta-at
+        ^:mut ^I32 fi 0
+        ^:mut ^I32 li 0
+        ^:mut ^I32 wrote 0]
+    (if (< at 0) (return 0))
+    (if (> (tx-decos texts box) 0)
+      (do (db-turn quad px py tape)
+          (set wrote (+ (+ wrote 2) (db-strokes texts runs windows p box fx fy (dk-beneath) quad tape)))
+          (dl-put-untransform tape)))
+    (while (< li lines)
+      (let [^I32 count (cells-at runs at) ^:mut ^I32 g 0 ^:mut ^I32 shown 1]
+        (if (>= to 0) (if (or (< li from) (>= li to)) (set shown 0)))
+        (while (< g count)
+          (let [^I32 key (cells-at runs (+ (+ at 1) (* g 3)))
+                ^I32 code (quot key 65536)
+                ^:mut ^I32 flag 0 ^:mut ^I32 mcode -1
+                ^:mut ^I32 e g ^:mut ^I32 gfont font]
+            (if (>= vf 0) (set flag (cells-at runs (+ vf fi))))
+            (if (>= meta-at 0) (set mcode (cells-at runs meta)))
+            (if (> code 0) (set gfont (- code 1)))
+            (cells-drop glyphs 0) (cells-drop actual 0)
+            (comment "THE STRETCH: glyphs after this one of its face, its")
+            (comment "orientation and its cluster code.")
+            (let [^:mut ^I32 going 1]
+              (while (and (< e count) (== going 1))
+                (let [^I32 ekey (cells-at runs (+ (+ at 1) (* e 3)))
+                      ^:mut ^I32 eflag 0 ^:mut ^I32 ecode -1]
+                  (if (>= vf 0) (set eflag (cells-at runs (+ vf (+ fi (- e g))))))
+                  (if (>= meta-at 0) (set ecode (cells-at runs meta)))
+                  (if (and (== (quot ekey 65536) code) (and (== eflag flag) (== ecode mcode)))
+                    (let [^I32 gx (cells-at runs (+ (+ at 2) (* e 3)))
+                          ^I32 gy (cells-at runs (+ (+ at 3) (* e 3)))]
+                      (cells-push glyphs (rem ekey 65536))
+                      (if (>= flag 1)
+                        (do (cells-push glyphs (lu-sub px (lu-add gy (- fy py))))
+                            (cells-push glyphs (lu-add (+ py (- fx px)) gx)))
+                        (do (cells-push glyphs (lu-add gx fx))
+                            (cells-push glyphs (lu-add gy fy))))
+                      (if (>= meta-at 0)
+                        (let [^I32 chars (cells-at runs (+ meta 1)) ^:mut ^I32 c 0]
+                          (while (< c chars)
+                            (do (cells-push actual (cells-at runs (+ (+ meta 2) c))) (set c (+ c 1))))
+                          (set meta (+ (+ meta 2) chars))))
+                      (set e (+ e 1)))
+                    (set going 0)))))
+            (comment "A COMBINED stretch compressed to its em (9.1.1) is scaled")
+            (comment "horizontally about its first origin, each origin moved back")
+            (comment "so the scale returns it where the text pass put it.")
+            (let [^I32 scale (- flag 100000)]
+              (if (and (== shown 1) (and (> scale 0) (< scale 65536)))
+                (let [^I32 cx (cells-at glyphs 1) ^:mut ^I32 q 0]
+                  (while (< q (cells-len glyphs))
+                    (do (cells-set glyphs (+ q 1) (+ cx (lu-scale (- (cells-at glyphs (+ q 1)) cx) 65536 scale)))
+                        (set q (+ q 3))))
+                  (cells-drop quad 0)
+                  (cells-push quad scale) (cells-push quad 0) (cells-push quad 0) (cells-push quad 65536)
+                  (cells-push quad (* (- cx (lu-scale cx scale 65536)) 16)) (cells-push quad 0)
+                  (dl-put-transform tape quad)
+                  (set wrote (+ wrote 1)))))
+            (if (== shown 1)
+              (do (if (== flag 0) (do (db-turn quad px py tape) (set wrote (+ wrote 1))))
+                  (if (or (< meta-at 0) (== mcode -1))
+                    (dl-put-glyphs tape gfont size space colour glyphs)
+                    (dl-put-text-run tape gfont (sh-synthesis-size size mcode) colour glyphs actual))
+                  (set wrote (+ wrote 1))
+                  (if (or (== flag 0) (and (> flag 100000) (< flag 165536)))
+                    (do (dl-put-untransform tape) (set wrote (+ wrote 1))))))
+            (set fi (+ fi (- e g)))
+            (set g e)))
+        (set at (+ (+ at 1) (* count 3)))
+        (set li (+ li 1))))
+    (if (> (tx-decos texts box) 0)
+      (do (db-turn quad px py tape)
+          (set wrote (+ (+ wrote 2) (db-strokes texts runs windows p box fx fy (dk-through) quad tape)))
+          (dl-put-untransform tape)))
+    (return wrote)))
+
 (defn ^I32 db-glyphs [^Cells texts ^Cells runs ^Cells windows ^I32 p
                       ^I32 box ^:mut ^I32 x ^I32 y0
                       ^:mut ^Cells quad ^:mut ^Cells tape]
@@ -860,20 +979,46 @@
             (dl-put-unclip tape)))
       (return wrote))))
 
+(defn ^I32 db-glyphs-in [^Cells texts ^Cells runs ^Cells windows ^I32 p
+                         ^I32 box ^I32 x ^I32 y ^I32 w ^I32 mode
+                         ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "`db-glyphs` in the fragment's writing mode (B9): a `vertical-rl`")
+  (comment "or `sideways-rl` fragment's text is turned about its top-right")
+  (comment "corner (`db-vertical-text`); mathematics keeps its own frame.")
+  (if (or (== mode (wm-vertical-rl)) (== mode (wm-sideways-rl)))
+    (if (and (!= (tx-font texts box) -1157) (!= (tx-space texts box) (bg-none)))
+      (return (db-vertical-text texts runs windows p box (+ x w) y quad tape))))
+  (return (db-glyphs texts runs windows p box x y quad tape)))
+
 ;; Native glyph copies retain the original logical text, as Chrome prints
 ;; sharp text shadows. The producer marks them as artifacts in tagged PDFs;
 ;; foreground structure ownership is preserved. Decorations share offsets.
 (defn ^:pub ^I32 db-text-copies [^Cells src ^I32 dx ^I32 dy ^I32 color ^:mut ^Cells out]
- (let [^:mut ^I32 at 0 ^:mut ^I32 wrote 0 ^Cells glyphs (new-cells) ^Cells path (new-cells) ^Cells actual (new-cells)]
+ (let [^:mut ^I32 at 0 ^:mut ^I32 wrote 0 ^Cells glyphs (new-cells) ^Cells path (new-cells) ^Cells actual (new-cells)
+       ^:mut ^I32 ox dx ^:mut ^I32 oy dy]
   (while (< at (cells-len src))
    (let [^I32 op (dl-op src at)]
+    (comment "B9: A TURNED STRETCH (`db-vertical-text`) is copied turned, the")
+    (comment "offset moved onto the matrix and its glyphs copied where they are.")
+    (if (== op (dl-transform))
+     (do (cells-drop path 0)
+      (let [^:mut ^I32 k 0]
+       (while (< k 6)
+        (do (let [^:mut ^I32 v (cells-at src (+ (+ at 2) k))]
+             (if (== k 4) (set v (+ v (* dx 16))))
+             (if (== k 5) (set v (+ v (* dy 16))))
+             (cells-push path v))
+            (set k (+ k 1)))))
+      (dl-put-transform out path) (set ox 0) (set oy 0) (set wrote (+ wrote 1))))
+    (if (== op (dl-untransform))
+     (do (dl-put-untransform out) (set ox dx) (set oy dy) (set wrote (+ wrote 1))))
     (if (or (== op (dl-glyphs)) (== op 29))
      (do (cells-drop glyphs 0)
       (let [^:mut ^I32 g 0]
        (while (< g (dl-glyph-count src at))
         (do (cells-push glyphs (dl-glyph-id src at g))
-            (cells-push glyphs (lu-add (dl-glyph-x src at g) dx))
-            (cells-push glyphs (lu-add (dl-glyph-y src at g) dy)) (set g (+ g 1)))))
+            (cells-push glyphs (lu-add (dl-glyph-x src at g) ox))
+            (cells-push glyphs (lu-add (dl-glyph-y src at g) oy)) (set g (+ g 1)))))
       (if (== op (dl-glyphs))
        (dl-put-glyphs out (dl-glyph-font src at) (dl-glyph-size src at) (dl-glyph-space src at) color glyphs)
        (do (cells-drop actual 0)
@@ -899,11 +1044,11 @@
     (if (== op (dl-clip-pop)) (do (dl-put-unclip out) (set wrote (+ wrote 1))))
     (set at (dl-next src at))))
   (return wrote)))
-(defn ^I32 db-text-shadows [^Cells radii ^Cells texts ^Cells runs ^Cells windows ^I32 p ^I32 box ^I32 x ^I32 y ^:mut ^Cells quad ^:mut ^Cells tape]
+(defn ^I32 db-text-shadows [^Cells radii ^Cells texts ^Cells runs ^Cells windows ^I32 p ^I32 box ^I32 x ^I32 y ^I32 w ^I32 mode ^:mut ^Cells quad ^:mut ^Cells tape]
  (let [^I32 start (sv-start radii) ^:mut ^I32 at (sv-last radii box) ^Cells local (new-cells) ^Cells source (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 wrote 0]
   (while (< i (tx-stride)) (do (cells-push local (tx-cell texts box i 0)) (set i (+ i 1))))
   (cells-set local 4 0) (cells-set local 5 -1)
-  (db-glyphs local runs windows p 0 x y quad source)
+  (db-glyphs-in local runs windows p 0 x y w mode quad source)
   (if (== (cells-len source) 0) (return 0))
   (while (>= at start)
    (do (if (!= (cells-at radii at) box) (return wrote))
@@ -914,11 +1059,11 @@
       (if (> blur 0) (do (dl-put-unblur tape) (set wrote (+ wrote 2))))))
     (set at (- at 7)))) (return wrote)))
 
-(defn ^I32 db-transparent-foreground [^Cells texts ^Cells runs ^Cells windows ^I32 p ^I32 box ^I32 x ^I32 y ^:mut ^Cells quad ^:mut ^Cells tape]
+(defn ^I32 db-transparent-foreground [^Cells texts ^Cells runs ^Cells windows ^I32 p ^I32 box ^I32 x ^I32 y ^I32 w ^I32 mode ^:mut ^Cells quad ^:mut ^Cells tape]
  (let [^Cells local (new-cells) ^Cells source (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 at 0 ^:mut ^I32 written 2]
   (while (< i (tx-stride)) (do (cells-push local (tx-cell texts box i 0)) (set i (+ i 1))))
   (cells-set local 4 0) (cells-set local 5 -16777216)
-  (db-glyphs local runs windows p 0 x y quad source)
+  (db-glyphs-in local runs windows p 0 x y w mode quad source)
   (if (== (cells-len source) 0) (return 0))
   (dl-put-text-mode tape 3)
   (while (< at (cells-len source))
@@ -2431,12 +2576,12 @@
                             (if (== pic 0)
                               (do (if (or (and (< shadow-start (cells-len radii)) (== (sv-has radii box 2) 1)) (and (== filter-programs 1) (== (tx-space texts box) (bg-none))))
                                     (do (if (== tagged 1) (dl-put-owner tape -1))
-                                        (set wrote (+ wrote (db-text-shadows radii texts runs windows p box x y quad tape)))
+                                        (set wrote (+ wrote (db-text-shadows radii texts runs windows p box x y w fmode quad tape)))
                                         (if (== tagged 1)
                                           (if (== (rd-lw-repeated windows p) 1) (dl-put-owner tape -1) (dl-put-owner tape box)))
                                         (if (== (tx-space texts box) (bg-none))
-                                          (set wrote (+ wrote (db-transparent-foreground texts runs windows p box x y quad tape))))))
-                                  (let [^I32 g (db-glyphs texts runs windows p box x y quad tape)]
+                                          (set wrote (+ wrote (db-transparent-foreground texts runs windows p box x y w fmode quad tape))))))
+                                  (let [^I32 g (db-glyphs-in texts runs windows p box x y w fmode quad tape)]
                                     (set wrote (+ wrote g)))))
                             (if (>= clip 0) (dl-put-unclip tape))
                             (if (== tagged 1) (dl-put-owner tape -1))))))
@@ -2624,16 +2769,17 @@
     (comment "and box 2 has one line that is EMPTY -- a line of nothing but")
     (comment "spaces, which is a real line with no marks on it and writes no")
     (comment "command. So the content steps write two and nought.")
+    (comment "Each box ends with cell 11, its upright flags: none (B9).")
     (cells-push texts 0) (cells-push texts 2)
     (cells-push texts 0) (cells-push texts 1024)
     (cells-push texts 1) (cells-push texts 4096)
     (cells-push texts 0)
-    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0)
+    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0)
     (cells-push texts -1) (cells-push texts 0)
     (cells-push texts -1) (cells-push texts 0)
     (cells-push texts (bg-none)) (cells-push texts 0)
     (cells-push texts -1)
-    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0)
+    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0)
     (comment "AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the")
     (comment "arithmetic an index makes the fixture responsible for: box 0's")
     (comment "two lines are a count and six cells, twice.")
@@ -2641,7 +2787,7 @@
     (cells-push texts 0) (cells-push texts 512)
     (cells-push texts 1) (cells-push texts 8192)
     (cells-push texts 2)
-    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0)
+    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0)
     (comment "box 0's runs: two glyphs on each of two lines.")
     (cells-push runs 2)
     (cells-push runs 40) (cells-push runs 0) (cells-push runs 800)

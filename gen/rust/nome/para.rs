@@ -2169,6 +2169,38 @@ pub fn pa_run_of_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, 
     let width: i32 = ln_line_width(out, line);
     return pa_run_walk(text, buf, owner, who, from, to, width, x0, y0, stretch, vis, 1, run);
 }
+pub fn pa_run_orient_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, vis: &mut crate::port::Cells, orient: &mut crate::port::Cells, mut flags: &mut crate::port::Cells) -> i32 {
+    // B9: `orient`'s cell (`nome.vertical`: 1 upright, 0 sideways) for
+    // each glyph `pa-run-of-v` draws for box `who` on this line, in the
+    // same order, appended to `flags`. THE SAME SELECTION AS
+    // `pa-run-walk`'s and it must stay so: a flag a glyph out of step
+    // would turn the wrong glyph. Answers how many.
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_line_end(text, out, line);
+    let first: i32 = pa_walk_first(buf, from, to, vis, 1);
+    let last: i32 = pa_walk_last(buf, from, to, vis, 1);
+    let mut k: i32 = 0;
+    let mut n: i32 = 0;
+    if first < 0 {
+        return 0;
+    }
+    while k < (last - first) {
+        let i: i32 = pa_step(vis, 1, first, k);
+        if sh_hidden_at(buf, i) == 0 {
+            if (who < 0) || (crate::port::cells_at(owner, sh_cluster_at(buf, i)) == who) {
+                let c: i32 = sh_cluster_at(buf, i);
+                let mut v: i32 = 0;
+                if (c >= 0) && (c < crate::port::cells_len(orient)) {
+                    v = crate::port::cells_at(orient, c);
+                }
+                crate::port::cells_push(flags, v);
+                n += 1;
+            }
+        }
+        k += 1;
+    }
+    return n;
+}
 pub(crate) fn pa_extent_walk(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, lfrom: i32, lto: i32, lwidth: i32, x0: i32, stretch: i32, vis: &mut crate::port::Cells, ordered: i32, mut ext: &mut crate::port::Cells) -> i32 {
     // Where box `who`'s glyphs on one line BEGIN AND END, as two cells
     // onto `ext` -- the pen before its first glyph and after its last --

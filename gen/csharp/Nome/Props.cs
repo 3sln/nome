@@ -1798,6 +1798,12 @@ public static class Props {
     public static int PropBackdropFilter() {
         return 20;
     }
+    public static int PropTextOrientation() {
+        return 456;
+    }
+    public static int PropTextCombineUpright() {
+        return 441;
+    }
     public static int PropExtensionStart() {
         return 510;
     }

@@ -557,10 +557,22 @@ public static class Usedtext {
     public static int UsBackdropFilter() {
         return 191;
     }
+    public static int UsTextOrientation() {
+        return 192;
+    }
+    public static int UsTextCombineUpright() {
+        return 193;
+    }
     public static int UtExtraCount() {
-        return 59;
+        return 61;
     }
     public static int UtExtraProp(int field) {
+        if (field == 59) {
+            return Props.PropTextOrientation();
+        }
+        if (field == 60) {
+            return Props.PropTextCombineUpright();
+        }
         if (field == 58) {
             return Props.PropBackdropFilter();
         }
@@ -740,6 +752,12 @@ public static class Usedtext {
     public static int UtExtraField(int prop) {
         if (prop == Props.PropQuotes()) {
             return 57;
+        }
+        if (prop == Props.PropTextOrientation()) {
+            return 59;
+        }
+        if (prop == Props.PropTextCombineUpright()) {
+            return 60;
         }
         if (prop == Props.PropHyphenateCharacter()) {
             return 54;
@@ -1495,6 +1513,56 @@ public static class Usedtext {
         int at = nome.Port.CellsAt(rows, i);
         int span = nome.Port.CellsAt(rows, i + 1);
         return Kwtable.KwIndex(t, at, at + span, table);
+    }
+    public static int UtTextOrientation(byte[] t, nome.Port.Cells rows, int el) {
+        // B9: `text-orientation` as `nome.wm`'s code -- `wm-mixed` (the
+        // initial value, and what a node with no row answers), `wm-upright`
+        // or `wm-sideways`; level 3's `sideways-right` is `sideways`.
+        int w = UtWord(t, rows, el, UsTextOrientation(), Kwtable.KwtTextOrientation());
+        if (w == 1) {
+            return 1;
+        }
+        if (w >= 2) {
+            return 2;
+        }
+        return 0;
+    }
+    public static int UtTextCombineUpright(byte[] t, nome.Port.Cells rows, int el) {
+        // B9: `text-combine-upright` (css-writing-modes-4 9.1): 0 `none`,
+        // 1 `all`, and `digits <integer>?` as the digit count, 2 to 4 --
+        // `digits` alone is 2 and a count outside 2..4 makes the
+        // declaration invalid, which is `none`.
+        int i = UtAt(rows, el, UsTextCombineUpright());
+        if (i < 0) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(rows, i);
+        int end = at + nome.Port.CellsAt(rows, i + 1);
+        if (Kwtable.KwIndex(t, at, end, Kwtable.KwtTextCombineUpright()) == 1) {
+            return 1;
+        }
+        if (Kwtable.KwIndex(t, at, end, Kwtable.KwtTextCombineUpright()) == 2) {
+            return 2;
+        }
+        // `digits N`: the word, white space, one digit.
+        if ((end - at) < 8) {
+            return 0;
+        }
+        if (Kwtable.KwIndex(t, at, at + 6, Kwtable.KwtTextCombineUpright()) != 2) {
+            return 0;
+        }
+        int j = at + 6;
+        int n = -1;
+        while ((j < end) && ((nome.Port.BlobU8(t, j) == 32) || (nome.Port.BlobU8(t, j) == 9))) {
+            j += 1;
+        }
+        if ((end - j) == 1) {
+            n = nome.Port.BlobU8(t, j) - 48;
+        }
+        if ((n >= 2) && (n <= 4)) {
+            return n;
+        }
+        return 0;
     }
     public static int UtPageFloatReference(byte[] t, nome.Port.Cells rows, int el) {
         return UtWord(t, rows, el, UsFloatReference(), Kwtable.KwtPageFloatReference());

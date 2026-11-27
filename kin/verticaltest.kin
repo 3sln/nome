@@ -1,0 +1,69 @@
+;; Laws for B9's vertical text: UAX #50's table and `text-orientation`'s
+;; reading of it (`nome.vertical`), the two keyword tables it reads, and a
+;; turned stretch's shadow (`nome.dlbuild`). The glyph geometry is `bb
+;; engine`'s (`B9 vertical`), against HarfBuzz run.
+(ns nome.verticaltest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at cells-len cells-push]]
+            [nome.votable :refer [vo-class-of vo-selfcheck]]
+            [nome.vertical :refer [vt-of vt-follows vt-sideways vt-upright vt-transformed]]
+            [nome.kwtable :refer [kw-index kwt-text-orientation kwt-text-combine-upright]]
+            [nome.dlbuild :refer [db-text-copies]]
+            [nome.displaylist :refer [dl-put-transform dl-put-untransform dl-put-glyphs
+                                      dl-op dl-next dl-glyph-x dl-glyph-y dl-transform]]
+            [kin.lang :refer [defn return let set while if do + - * < <= ==]]))
+
+(deftest test-uax50-classes
+  (assert-eq (vo-selfcheck) 1 "the search reaches both ends of the table")
+  (assert-eq (vo-class-of 65) 0 "LATIN A is R, the default")
+  (assert-eq (vo-class-of 26085) 1 "U+65E5 is U")
+  (assert-eq (vo-class-of 12289) 2 "U+3001 IDEOGRAPHIC COMMA is Tu")
+  (assert-eq (vo-class-of 12300) 3 "U+300C CORNER BRACKET is Tr")
+  (assert-eq (vo-class-of 12540) 3 "U+30FC PROLONGED SOUND MARK is Tr")
+  (assert-eq (vo-class-of 44032) 1 "U+AC00 HANGUL is U")
+  (assert-eq (vo-class-of 1114111) 0 "the last code point is the default"))
+
+(deftest test-text-orientation-mixed-upright-sideways
+  (assert-eq (vt-of 26085 0) (vt-upright) "mixed stands an ideograph up")
+  (assert-eq (vt-of 12289 0) (vt-upright) "and a Tu comma")
+  (assert-eq (vt-of 65 0) (vt-sideways) "and lays Latin down")
+  (assert-eq (vt-of 12300 0) (vt-transformed) "and leaves Tr to the font's vert")
+  (assert-eq (vt-of 65 1) (vt-upright) "upright stands Latin up")
+  (assert-eq (vt-of 12300 1) (vt-upright) "and Tr")
+  (assert-eq (vt-of 26085 2) (vt-sideways) "sideways lays an ideograph down"))
+
+(deftest test-a-mark-follows-its-base
+  (assert-eq (vt-follows 769) 1 "U+0301 COMBINING ACUTE (Mn)")
+  (assert-eq (vt-follows 12441) 1 "U+3099 KANA VOICED MARK (Mn)")
+  (assert-eq (vt-follows 8205) 1 "ZERO WIDTH JOINER")
+  (assert-eq (vt-follows 65038) 1 "VARIATION SELECTOR-15")
+  (assert-eq (vt-follows 917760) 1 "VARIATION SELECTOR-17")
+  (assert-eq (vt-follows 65) 0 "a letter is its own base")
+  (assert-eq (vt-follows 26085) 0 "and an ideograph"))
+
+(deftest test-the-keyword-tables
+  (assert-eq (kw-index (text-blob "mixed") 0 5 (kwt-text-orientation)) 0 "mixed")
+  (assert-eq (kw-index (text-blob "upright") 0 7 (kwt-text-orientation)) 1 "upright")
+  (assert-eq (kw-index (text-blob "SIDEWAYS") 0 8 (kwt-text-orientation)) 2 "sideways, folded")
+  (assert-eq (kw-index (text-blob "sideways-right") 0 14 (kwt-text-orientation)) 3 "level 3's alias")
+  (assert-eq (kw-index (text-blob "none") 0 4 (kwt-text-combine-upright)) 0 "none")
+  (assert-eq (kw-index (text-blob "all") 0 3 (kwt-text-combine-upright)) 1 "all")
+  (assert-eq (kw-index (text-blob "digits") 0 6 (kwt-text-combine-upright)) 2 "digits"))
+
+(deftest test-a-turned-stretch-casts-its-shadow-turned
+  (let [^Cells src (new-cells) ^Cells out (new-cells) ^Cells m (new-cells)
+        ^Cells glyphs (new-cells)]
+    (cells-push m 0) (cells-push m 65536) (cells-push m -65536) (cells-push m 0)
+    (cells-push m 1600) (cells-push m 3200)
+    (dl-put-transform src m)
+    (cells-push glyphs 7) (cells-push glyphs 100) (cells-push glyphs 200)
+    (dl-put-glyphs src 0 1600 1 0 glyphs)
+    (dl-put-untransform src)
+    (assert-eq (db-text-copies src 64 128 -65536 out) 3 "transform, glyphs, untransform")
+    (assert-eq (dl-op out 0) (dl-transform) "the turn is copied")
+    (assert-eq (cells-at out 6) (+ 1600 (* 64 16)) "its e moved by dx")
+    (assert-eq (cells-at out 7) (+ 3200 (* 128 16)) "its f by dy")
+    (let [^I32 g (dl-next out 0)]
+      (assert-eq (dl-glyph-x out g 0) 100 "the glyph inside is not moved again")
+      (assert-eq (dl-glyph-y out g 0) 200 "in either axis"))))

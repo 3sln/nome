@@ -761,11 +761,25 @@ func UsBackdropFilter() int32 {
 	return 191
 }
 
+func UsTextOrientation() int32 {
+	return 192
+}
+
+func UsTextCombineUpright() int32 {
+	return 193
+}
+
 func UtExtraCount() int32 {
-	return 59
+	return 61
 }
 
 func UtExtraProp(field int32) int32 {
+	if field == 59 {
+		return props.PropTextOrientation()
+	}
+	if field == 60 {
+		return props.PropTextCombineUpright()
+	}
 	if field == 58 {
 		return props.PropBackdropFilter()
 	}
@@ -946,6 +960,12 @@ func UtExtraProp(field int32) int32 {
 func UtExtraField(prop int32) int32 {
 	if prop == props.PropQuotes() {
 		return 57
+	}
+	if prop == props.PropTextOrientation() {
+		return 59
+	}
+	if prop == props.PropTextCombineUpright() {
+		return 60
 	}
 	if prop == props.PropHyphenateCharacter() {
 		return 54
@@ -1720,6 +1740,59 @@ func UtWord(t []byte, rows *port.Cells, el int32, slot int32, table int32) int32
 	var at int32 = rowsV[i]
 	var span int32 = rowsV[i+1]
 	return kwtable.KwIndex(t, at, at+span, table)
+}
+
+func UtTextOrientation(t []byte, rows *port.Cells, el int32) int32 {
+	// B9: `text-orientation` as `nome.wm`'s code -- `wm-mixed` (the
+	// initial value, and what a node with no row answers), `wm-upright`
+	// or `wm-sideways`; level 3's `sideways-right` is `sideways`.
+	var w int32 = UtWord(t, rows, el, UsTextOrientation(), kwtable.KwtTextOrientation())
+	if w == 1 {
+		return 1
+	}
+	if w >= 2 {
+		return 2
+	}
+	return 0
+}
+
+func UtTextCombineUpright(t []byte, rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
+	// B9: `text-combine-upright` (css-writing-modes-4 9.1): 0 `none`,
+	// 1 `all`, and `digits <integer>?` as the digit count, 2 to 4 --
+	// `digits` alone is 2 and a count outside 2..4 makes the
+	// declaration invalid, which is `none`.
+	var i int32 = UtAt(rows, el, UsTextCombineUpright())
+	if i < 0 {
+		return 0
+	}
+	var at int32 = rowsV[i]
+	var end int32 = at + rowsV[i+1]
+	if kwtable.KwIndex(t, at, end, kwtable.KwtTextCombineUpright()) == 1 {
+		return 1
+	}
+	if kwtable.KwIndex(t, at, end, kwtable.KwtTextCombineUpright()) == 2 {
+		return 2
+	}
+	// `digits N`: the word, white space, one digit.
+	if (end - at) < 8 {
+		return 0
+	}
+	if kwtable.KwIndex(t, at, at+6, kwtable.KwtTextCombineUpright()) != 2 {
+		return 0
+	}
+	var j int32 = at + 6
+	var n int32 = -1
+	for (j < end) && ((port.BlobU8(t, j) == 32) || (port.BlobU8(t, j) == 9)) {
+		j += 1
+	}
+	if (end - j) == 1 {
+		n = port.BlobU8(t, j) - 48
+	}
+	if (n >= 2) && (n <= 4) {
+		return n
+	}
+	return 0
 }
 
 func UtPageFloatReference(t []byte, rows *port.Cells, el int32) int32 {

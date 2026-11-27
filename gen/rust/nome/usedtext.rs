@@ -572,10 +572,22 @@ pub fn us_quotes() -> i32 {
 pub fn us_backdrop_filter() -> i32 {
     return 191;
 }
+pub fn us_text_orientation() -> i32 {
+    return 192;
+}
+pub fn us_text_combine_upright() -> i32 {
+    return 193;
+}
 pub fn ut_extra_count() -> i32 {
-    return 59;
+    return 61;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field == 59 {
+        return prop_text_orientation();
+    }
+    if field == 60 {
+        return prop_text_combine_upright();
+    }
     if field == 58 {
         return prop_backdrop_filter();
     }
@@ -755,6 +767,12 @@ pub fn ut_extra_prop(field: i32) -> i32 {
 pub fn ut_extra_field(prop: i32) -> i32 {
     if prop == prop_quotes() {
         return 57;
+    }
+    if prop == prop_text_orientation() {
+        return 59;
+    }
+    if prop == prop_text_combine_upright() {
+        return 60;
     }
     if prop == prop_hyphenate_character() {
         return 54;
@@ -1510,6 +1528,56 @@ pub fn ut_word(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, tabl
     let at: i32 = crate::port::cells_at(rows, i);
     let span: i32 = crate::port::cells_at(rows, i + 1);
     return kw_index(t, at, at + span, table);
+}
+pub fn ut_text_orientation(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B9: `text-orientation` as `nome.wm`'s code -- `wm-mixed` (the
+    // initial value, and what a node with no row answers), `wm-upright`
+    // or `wm-sideways`; level 3's `sideways-right` is `sideways`.
+    let w: i32 = ut_word(t, rows, el, us_text_orientation(), kwt_text_orientation());
+    if w == 1 {
+        return 1;
+    }
+    if w >= 2 {
+        return 2;
+    }
+    return 0;
+}
+pub fn ut_text_combine_upright(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B9: `text-combine-upright` (css-writing-modes-4 9.1): 0 `none`,
+    // 1 `all`, and `digits <integer>?` as the digit count, 2 to 4 --
+    // `digits` alone is 2 and a count outside 2..4 makes the
+    // declaration invalid, which is `none`.
+    let i: i32 = ut_at(rows, el, us_text_combine_upright());
+    if i < 0 {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(rows, i);
+    let end: i32 = at + crate::port::cells_at(rows, i + 1);
+    if kw_index(t, at, end, kwt_text_combine_upright()) == 1 {
+        return 1;
+    }
+    if kw_index(t, at, end, kwt_text_combine_upright()) == 2 {
+        return 2;
+    }
+    // `digits N`: the word, white space, one digit.
+    if (end - at) < 8 {
+        return 0;
+    }
+    if kw_index(t, at, at + 6, kwt_text_combine_upright()) != 2 {
+        return 0;
+    }
+    let mut j: i32 = at + 6;
+    let mut n: i32 = -1;
+    while (j < end) && ((crate::port::blob_u8(t, j) == 32) || (crate::port::blob_u8(t, j) == 9)) {
+        j += 1;
+    }
+    if (end - j) == 1 {
+        n = crate::port::blob_u8(t, j) - 48;
+    }
+    if (n >= 2) && (n <= 4) {
+        return n;
+    }
+    return 0;
 }
 pub fn ut_page_float_reference(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     return ut_word(t, rows, el, us_float_reference(), kwt_page_float_reference());

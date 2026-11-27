@@ -970,6 +970,41 @@ This stage owns:
   This also applies to generated page-margin text after a `font` shorthand
   resets its line height. No usable face metrics still means no measured text.
 
+  **Vertical text (B9, D1353):** in a `vertical-rl` or `sideways-rl`
+  document -- the root element's writing mode, which is the mode layout lays
+  every fragment out in -- `nome.vertical` sets each character upright or
+  sideways by css-writing-modes-4 §5.1. `text-orientation: mixed` reads UAX
+  #50's Vertical_Orientation (`kin/votable.kin`, generated from the vendored
+  Unicode 18.0.0 `VerticalOrientation.txt`): `U` and `Tu` upright, `R`
+  sideways, `Tr` upright where the font's `vert` substitutes it and sideways
+  where it does not. `upright` and `sideways` set every character, and
+  `sideways-rl` sets every character sideways whatever `text-orientation`
+  says; a combining mark, a ZWJ or a variation selector takes its base's
+  orientation. Lines are laid out in their own frame (inline along x, block
+  along y) exactly as horizontal lines are, from the same ascent, descent
+  and `line-height` -- `vhea`'s line metrics are not read, as Blink and
+  HarfBuzz do not -- and painted a quarter turn clockwise about the
+  fragment's top-right corner, so a sideways glyph lies on its alphabetic
+  baseline. An upright glyph is rewritten after shaping: its `vert`
+  alternate (the shaper's own GSUB plan over the run), its `vmtx` advance
+  height (ascender minus descender for a font without `vmtx`), its vertical
+  origin as its inline offset (`VORG`; else a TrueType glyph's `yMax` plus its
+  `vmtx` top side bearing; else the ascender -- HarfBuzz's order) and its
+  horizontal advance centred on the central baseline, (ascent - descent) / 2
+  above the alphabetic one, and it is drawn unturned. Each stretch of one
+  face and orientation is one display-list command in run order, so a PDF
+  text extractor reads the logical order. `text-combine-upright` (§9.1):
+  under `all` each text box's characters, under `digits N` (2 to 4; `digits`
+  alone is 2) each run of at most N ASCII digits -- a longer run is not
+  combined -- are set horizontally inside one em of the line, on the
+  alphabetic baseline under the em's centre and centred on the central
+  baseline; a composition wider than the em is compressed to it by a
+  horizontal scale of its glyphs (§9.1.1), not by width variants. NOT YET:
+  `vertical-lr` and `sideways-lr` (lines stack the other way while each keeps
+  its over side on the right), the emitted page box of a vertical medium (it
+  follows the medium's inline size and room as width and height), vertical `text-overflow`, and an orthogonal flow's text,
+  which is laid out in the document's mode (P5.14) and so is not turned.
+
   **HTML transforms (D1173):** Kin resolves translate/scale/rotate/skew/matrix
   lists, transform-origin and transform-box against placed physical reference
   boxes. Native PDF CTMs wrap vector and text paint with ordered ancestor clips;

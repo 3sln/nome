@@ -77,7 +77,7 @@
                                     tf-face-of tf-covers tf-covers-memo
                                     tf-face-drawing
                                     tf-upem tf-line-metrics]]
-            [nome.para :refer [pa-face-key pa-run-source-v pa-hyphen-source pa-context pa-gather-inline pa-edge-widths pa-private-edge pa-white-space-inline pa-owner-el
+            [nome.para :refer [pa-face-key pa-run-source-v pa-run-orient-v pa-hyphen-source pa-context pa-gather-inline pa-edge-widths pa-private-edge pa-white-space-inline pa-owner-el
                                pa-white-space pa-settle pa-bidi-levels-inline
                                pa-bidi-chain
                                pa-metric-parents pa-script-runs
@@ -151,6 +151,7 @@
             [nome.lu :refer [lu-scale lu-add]]
             [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
+            [nome.vertical :refer [vt-active vt-orientations vt-shape]]
             [nome.dlbuild :refer [tx-stride bg-none dk-stride dk-beneath
                                   dk-through dk-dotted dk-dashed dk-wavy]]
             [nome.displaylist :refer [dl-srgb]]
@@ -1509,7 +1510,7 @@
                                ^I32 pface ^Cells bface ^:mut ^Cells seen
                                ^:mut ^Cells texts ^:mut ^Cells runs
                                ^:mut ^Cells links ^:mut ^Cells wrote ^I32 feature-mode
-                               ^I32 clamped ^Cells initial]
+                               ^I32 clamped ^Cells initial ^Cells orient]
   (comment "THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per")
   (comment "line, only the glyphs whose characters that box owns, in VISUAL")
   (comment "order (bidi S3), positioned in the paragraph's border box from")
@@ -1533,6 +1534,7 @@
         ^Cells glevels (new-cells)
         ^Cells decs (new-cells)
         ^Cells strokes (new-cells) ^Cells metadata (new-cells)
+        ^Cells vflags (new-cells)
         ^Cells ext (new-cells)
         ^Cells lext (new-cells)
         ^Cells toks (new-cells)
@@ -1678,7 +1680,7 @@
                         (if (> initial-run 8)
                           (if (== tb (cells-at initial 8))
                             (set tsize (cells-at initial 2)))))
-                      (cells-drop strokes 0) (cells-drop metadata 0)
+                      (cells-drop strokes 0) (cells-drop metadata 0) (cells-drop vflags 0)
                       (while (< i count)
                         (do (comment "A BOX NOT ON THIS LINE (D1103) writes no glyph there.")
                             (if (== (tp-on-line lown lownat i tb) 0)
@@ -1709,6 +1711,8 @@
                                                      stretch vis run))
                                 (if (== feature-mode 1)
                                   (pa-run-source-v cps buf out owner tb i vis metadata))
+                                (if (> (cells-len orient) 0)
+                                  (pa-run-orient-v cps buf out owner tb i vis orient vflags))
                                 (if (>= link 0)
                                   (let [^I32 np (pa-run-pieces-v cps buf out
                                                                  owner tb i lx
@@ -1762,6 +1766,7 @@
                                                     (cells-push run (- ly (cells-at hglyphs (+ first 2))))
                                                     (if (== feature-mode 1)
                                                       (do (cells-push metadata 0) (cells-push metadata 0)))
+                                                    (if (> (cells-len orient) 0) (cells-push vflags 0))
                                                     (set nn (+ nn 1))
                                                     (set first (+ first 3)))))))))
                                     (if (== (cells-at hflags i) 1)
@@ -1779,6 +1784,7 @@
                                               (if (== feature-mode 1)
                                                 (do (cells-push metadata 0) (cells-push metadata 1)
                                                     (cells-push metadata (pa-hyphen-source (blobs-at faces pface) hglyph))))
+                                              (if (> (cells-len orient) 0) (cells-push vflags 0))
                                               (set nn (+ nn 1))))))))))
                                 (cells-push runs nn)
                                 (cells-append runs run 0 (cells-len run))))
@@ -1821,7 +1827,14 @@
                           (let [^I32 mat (cells-len runs) ^:mut ^I32 mc 0]
                             (cells-set texts (+ row 10) (+ mat 1))
                             (while (< mc (cells-len metadata))
-                              (do (cells-push runs (cells-at metadata mc)) (set mc (+ mc 1)))))))))))))
+                              (do (cells-push runs (cells-at metadata mc)) (set mc (+ mc 1)))))))
+                        (comment "B9: WHICH GLYPHS STAND UPRIGHT, one cell a drawn")
+                        (comment "glyph in run order, for `db-glyphs`.")
+                        (cells-set texts (+ row 11) 0)
+                        (if (> (cells-len orient) 0)
+                          (let [^I32 vat (cells-len runs)]
+                            (cells-set texts (+ row 11) (+ vat 1))
+                            (cells-append runs vflags 0 (cells-len vflags))))))))))
             (set k (+ k 1)))))
     (el-restore ellipsis-plan buf)
     (return 0)))
@@ -2036,6 +2049,7 @@
             ^Cells buf (new-cells)
             ^Cells precision (new-cells)
             ^Cells initial (new-cells)
+            ^Cells orient (new-cells)
             ^I32 pface (tf-face-of t rows nodes ff fnm ftx memo el)]
         (tp-para-levels boxes nodes t rows bparents ubidi cps owner b el
                         levels)
@@ -2095,6 +2109,13 @@
             (cs-shape boxes nodes attrs text t rows faces memo cps owner levels scripts chface csizes letters el character-justify
                       initial-from initial-to buf precision pd wc)
             (tp-para-shape-precise faces memo cps levels scripts chface csizes psize buf pd wc precision))
+          (comment "B9: VERTICAL TEXT (`nome.vertical`). Which characters stand")
+          (comment "upright, and each upright glyph's `vert` form, advance and")
+          (comment "origin, before any width below is read.")
+          (let [^I32 vactive (vt-active nodes t rows el)]
+            (if (> vactive 0)
+              (if (> (vt-orientations boxes nodes t rows cps owner el vactive orient) 0)
+                (vt-shape faces cps scripts owner csizes lmetrics orient buf))))
           (if (== feature-mode 0)
             (set feature-mode (tp-indic-source faces scripts chface)))
           (comment "EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN")
@@ -2320,7 +2341,7 @@
                                      levels letters flts spots b el root avail
                                      indent banded lh count hflags hmarks hglyphs hadvances hglyph hyw
                                      pface wrote up (cells-len consumed) rects feature-mode
-                                     clamped initial)))))))))
+                                     clamped initial orient)))))))))
 
 (defn ^:pub ^I32 tp-para-lines [^Cells boxes ^Cells nodes ^Cells attrs
                                 ^Cells text ^Blob t ^Cells rows
@@ -2340,7 +2361,7 @@
                                 ^I32 count ^Cells hflags ^Cells hmarks ^Cells hglyphs ^Cells hadvances ^I32 hglyph
                                 ^I32 hyw ^I32 pface ^:mut ^Cells wrote
                                 ^Cells up ^I32 traced ^:mut ^Cells rects ^I32 feature-mode
-                                ^I32 clamped ^Cells initial]
+                                ^I32 clamped ^Cells initial ^Cells orient]
   (comment "What a broken paragraph's lines move. EACH BANDED LINE'S DROP")
   (comment "past a float, added to its height and every baseline after it,")
   (comment "and its own room and start; no letter spacing at a line's end")
@@ -2474,7 +2495,7 @@
                       cps owner buf out levels lmetrics lbs model b el root
                       colour count bstart bavail cum indent hflags hmarks hglyphs hadvances hglyph
                       hyw pface bface seen texts runs links wrote feature-mode
-                      clamped initial)))
+                      clamped initial orient)))
     (return 1)))
 
 ;; ------------------------------------- the incremental pass (CP P6c, D1071)
@@ -2823,6 +2844,7 @@
                       (if (>= v 0)
                         (set v (+ v shift))))
                     (if (== c 10) (if (> v 0) (set v (+ v shift))))
+                    (if (== c 11) (if (> v 0) (set v (+ v shift))))
                     (if (== c 9) (if (> v 0) (set v (+ v shift))))
                     (cells-set texts (+ trow c) v))
                   (set c (+ c 1)))))
@@ -3145,6 +3167,7 @@
           (cells-push texts 0)
           (cells-push texts -1)
           (cells-push texts -1)
+          (cells-push texts 0)
           (cells-push texts 0)
           (cells-push texts 0)
           (cells-push texts 0)

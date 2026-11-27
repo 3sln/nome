@@ -161,7 +161,7 @@ public final class Dlbuild {
         return 1;
     }
     public static int txStride() {
-        return 11;
+        return 12;
     }
     public static int txCell(nome.Port.Cells texts, int box, int field, int absent) {
         if (box < 0) {
@@ -194,6 +194,9 @@ public final class Dlbuild {
     }
     public static int txColour(nome.Port.Cells texts, int box) {
         return txCell(texts, box, 5, 0);
+    }
+    public static int txVflags(nome.Port.Cells texts, int box) {
+        return txCell(texts, box, 11, 0) - 1;
     }
     public static int txDecosAt(nome.Port.Cells texts, int box) {
         return txCell(texts, box, 7, -1);
@@ -693,6 +696,172 @@ public final class Dlbuild {
         }
         return wrote;
     }
+    public static int dbTurn(nome.Port.Cells quad, int px, int py, nome.Port.Cells tape) {
+        // A quarter turn clockwise about (px, py), the page's y down: the
+        // line frame's x (inline) runs down the page and its y (block)
+        // leftward. a..d are Q16 and e, f vector-path distances (LU x 16).
+        nome.Port.cellsDrop(quad, 0);
+        nome.Port.cellsPush(quad, 0);
+        nome.Port.cellsPush(quad, 65536);
+        nome.Port.cellsPush(quad, -65536);
+        nome.Port.cellsPush(quad, 0);
+        nome.Port.cellsPush(quad, (px + py) * 16);
+        nome.Port.cellsPush(quad, (py - px) * 16);
+        return Displaylist.dlPutTransform(tape, quad);
+    }
+    public static int dbVerticalText(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int px, int py, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // B9: one box's text in `vertical-rl` or `sideways-rl`, its lines
+        // laid out in their own frame (inline x, block y, as horizontal
+        // lines are) and turned onto the page about the fragment's
+        // top-right corner (px, py). A SIDEWAYS glyph is drawn in the turned
+        // frame, so it lies on its side; an UPRIGHT one (`tx-vflags`) is
+        // drawn unturned where the frame puts its origin, (px - y, py + x),
+        // `nome.vertical` having already placed that origin. A stretch of
+        // one face, one orientation and one kind of cluster is one command,
+        // in run order, so a text extractor reads the characters in their
+        // logical order. Decorations are bands of the frame and turn with
+        // it. Answers how many commands it wrote.
+        int space = txSpace(texts, box);
+        int from = Round.rdLwAt(windows, p, Round.rdLwFrom());
+        int to = Round.rdLwAt(windows, p, Round.rdLwTo());
+        int fx = px + Round.rdLwInline(windows, p);
+        int fy = py + Round.rdLwAt(windows, p, Round.rdLwShift());
+        int lines = txLines(texts, box);
+        int font = txFont(texts, box);
+        int size = txSize(texts, box);
+        int colour = txColour(texts, box);
+        int metaAt = txCell(texts, box, 10, 0) - 1;
+        int vf = txVflags(texts, box);
+        nome.Port.Cells glyphs = nome.Port.newCells();
+        nome.Port.Cells actual = nome.Port.newCells();
+        int at = txRunsAt(texts, box);
+        int meta = metaAt;
+        int fi = 0;
+        int li = 0;
+        int wrote = 0;
+        if (at < 0) {
+            return 0;
+        }
+        if (txDecos(texts, box) > 0) {
+            dbTurn(quad, px, py, tape);
+            wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, dkBeneath(), quad, tape);
+            Displaylist.dlPutUntransform(tape);
+        }
+        while (li < lines) {
+            int count = nome.Port.cellsAt(runs, at);
+            int g = 0;
+            int shown = 1;
+            if (to >= 0) {
+                if ((li < from) || (li >= to)) {
+                    shown = 0;
+                }
+            }
+            while (g < count) {
+                int key = nome.Port.cellsAt(runs, (at + 1) + (g * 3));
+                int code = key / 65536;
+                int flag = 0;
+                int mcode = -1;
+                int e = g;
+                int gfont = font;
+                if (vf >= 0) {
+                    flag = nome.Port.cellsAt(runs, vf + fi);
+                }
+                if (metaAt >= 0) {
+                    mcode = nome.Port.cellsAt(runs, meta);
+                }
+                if (code > 0) {
+                    gfont = code - 1;
+                }
+                nome.Port.cellsDrop(glyphs, 0);
+                nome.Port.cellsDrop(actual, 0);
+                // THE STRETCH: glyphs after this one of its face, its
+                // orientation and its cluster code.
+                int going = 1;
+                while ((e < count) && (going == 1)) {
+                    int ekey = nome.Port.cellsAt(runs, (at + 1) + (e * 3));
+                    int eflag = 0;
+                    int ecode = -1;
+                    if (vf >= 0) {
+                        eflag = nome.Port.cellsAt(runs, vf + (fi + (e - g)));
+                    }
+                    if (metaAt >= 0) {
+                        ecode = nome.Port.cellsAt(runs, meta);
+                    }
+                    if (((ekey / 65536) == code) && ((eflag == flag) && (ecode == mcode))) {
+                        int gx = nome.Port.cellsAt(runs, (at + 2) + (e * 3));
+                        int gy = nome.Port.cellsAt(runs, (at + 3) + (e * 3));
+                        nome.Port.cellsPush(glyphs, ekey % 65536);
+                        if (flag >= 1) {
+                            nome.Port.cellsPush(glyphs, Lu.luSub(px, Lu.luAdd(gy, fy - py)));
+                            nome.Port.cellsPush(glyphs, Lu.luAdd(py + (fx - px), gx));
+                        } else {
+                            nome.Port.cellsPush(glyphs, Lu.luAdd(gx, fx));
+                            nome.Port.cellsPush(glyphs, Lu.luAdd(gy, fy));
+                        }
+                        if (metaAt >= 0) {
+                            int chars = nome.Port.cellsAt(runs, meta + 1);
+                            int c = 0;
+                            while (c < chars) {
+                                nome.Port.cellsPush(actual, nome.Port.cellsAt(runs, (meta + 2) + c));
+                                c += 1;
+                            }
+                            meta = (meta + 2) + chars;
+                        }
+                        e += 1;
+                    } else {
+                        going = 0;
+                    }
+                }
+                // A COMBINED stretch compressed to its em (9.1.1) is scaled
+                // horizontally about its first origin, each origin moved back
+                // so the scale returns it where the text pass put it.
+                int scale = flag - 100000;
+                if ((shown == 1) && ((scale > 0) && (scale < 65536))) {
+                    int cx = nome.Port.cellsAt(glyphs, 1);
+                    int q = 0;
+                    while (q < nome.Port.cellsLen(glyphs)) {
+                        nome.Port.cellsSet(glyphs, q + 1, cx + Lu.luScale(nome.Port.cellsAt(glyphs, q + 1) - cx, 65536, scale));
+                        q += 3;
+                    }
+                    nome.Port.cellsDrop(quad, 0);
+                    nome.Port.cellsPush(quad, scale);
+                    nome.Port.cellsPush(quad, 0);
+                    nome.Port.cellsPush(quad, 0);
+                    nome.Port.cellsPush(quad, 65536);
+                    nome.Port.cellsPush(quad, (cx - Lu.luScale(cx, scale, 65536)) * 16);
+                    nome.Port.cellsPush(quad, 0);
+                    Displaylist.dlPutTransform(tape, quad);
+                    wrote += 1;
+                }
+                if (shown == 1) {
+                    if (flag == 0) {
+                        dbTurn(quad, px, py, tape);
+                        wrote += 1;
+                    }
+                    if ((metaAt < 0) || (mcode == -1)) {
+                        Displaylist.dlPutGlyphs(tape, gfont, size, space, colour, glyphs);
+                    } else {
+                        Displaylist.dlPutTextRun(tape, gfont, Shape.shSynthesisSize(size, mcode), colour, glyphs, actual);
+                    }
+                    wrote += 1;
+                    if ((flag == 0) || ((flag > 100000) && (flag < 165536))) {
+                        Displaylist.dlPutUntransform(tape);
+                        wrote += 1;
+                    }
+                }
+                fi += e - g;
+                g = e;
+            }
+            at = (at + 1) + (count * 3);
+            li += 1;
+        }
+        if (txDecos(texts, box) > 0) {
+            dbTurn(quad, px, py, tape);
+            wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, dkThrough(), quad, tape);
+            Displaylist.dlPutUntransform(tape);
+        }
+        return wrote;
+    }
     public static int dbGlyphs(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y0, nome.Port.Cells quad, nome.Port.Cells tape) {
         x += Round.rdLwInline(windows, p);
         // One box's text, as one glyph run per line. Answers how many
@@ -797,21 +966,61 @@ public final class Dlbuild {
         }
         return wrote;
     }
+    public static int dbGlyphsIn(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int mode, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // `db-glyphs` in the fragment's writing mode (B9): a `vertical-rl`
+        // or `sideways-rl` fragment's text is turned about its top-right
+        // corner (`db-vertical-text`); mathematics keeps its own frame.
+        if ((mode == Wm.wmVerticalRl()) || (mode == Wm.wmSidewaysRl())) {
+            if ((txFont(texts, box) != -1157) && (txSpace(texts, box) != bgNone())) {
+                return dbVerticalText(texts, runs, windows, p, box, x + w, y, quad, tape);
+            }
+        }
+        return dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape);
+    }
     public static int dbTextCopies(nome.Port.Cells src, int dx, int dy, int color, nome.Port.Cells out) {
         int at = 0;
         int wrote = 0;
         nome.Port.Cells glyphs = nome.Port.newCells();
         nome.Port.Cells path = nome.Port.newCells();
         nome.Port.Cells actual = nome.Port.newCells();
+        int ox = dx;
+        int oy = dy;
         while (at < nome.Port.cellsLen(src)) {
             int op = Displaylist.dlOp(src, at);
+            // B9: A TURNED STRETCH (`db-vertical-text`) is copied turned, the
+            // offset moved onto the matrix and its glyphs copied where they are.
+            if (op == Displaylist.dlTransform()) {
+                nome.Port.cellsDrop(path, 0);
+                int k = 0;
+                while (k < 6) {
+                    int v = nome.Port.cellsAt(src, (at + 2) + k);
+                    if (k == 4) {
+                        v += dx * 16;
+                    }
+                    if (k == 5) {
+                        v += dy * 16;
+                    }
+                    nome.Port.cellsPush(path, v);
+                    k += 1;
+                }
+                Displaylist.dlPutTransform(out, path);
+                ox = 0;
+                oy = 0;
+                wrote += 1;
+            }
+            if (op == Displaylist.dlUntransform()) {
+                Displaylist.dlPutUntransform(out);
+                ox = dx;
+                oy = dy;
+                wrote += 1;
+            }
             if ((op == Displaylist.dlGlyphs()) || (op == 29)) {
                 nome.Port.cellsDrop(glyphs, 0);
                 int g = 0;
                 while (g < Displaylist.dlGlyphCount(src, at)) {
                     nome.Port.cellsPush(glyphs, Displaylist.dlGlyphId(src, at, g));
-                    nome.Port.cellsPush(glyphs, Lu.luAdd(Displaylist.dlGlyphX(src, at, g), dx));
-                    nome.Port.cellsPush(glyphs, Lu.luAdd(Displaylist.dlGlyphY(src, at, g), dy));
+                    nome.Port.cellsPush(glyphs, Lu.luAdd(Displaylist.dlGlyphX(src, at, g), ox));
+                    nome.Port.cellsPush(glyphs, Lu.luAdd(Displaylist.dlGlyphY(src, at, g), oy));
                     g += 1;
                 }
                 if (op == Displaylist.dlGlyphs()) {
@@ -867,7 +1076,7 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbTextShadows(nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbTextShadows(nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int mode, nome.Port.Cells quad, nome.Port.Cells tape) {
         int start = Shadowvalue.svStart(radii);
         int at = Shadowvalue.svLast(radii, box);
         nome.Port.Cells local = nome.Port.newCells();
@@ -880,7 +1089,7 @@ public final class Dlbuild {
         }
         nome.Port.cellsSet(local, 4, 0);
         nome.Port.cellsSet(local, 5, -1);
-        dbGlyphs(local, runs, windows, p, 0, x, y, quad, source);
+        dbGlyphsIn(local, runs, windows, p, 0, x, y, w, mode, quad, source);
         if (nome.Port.cellsLen(source) == 0) {
             return 0;
         }
@@ -908,7 +1117,7 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbTransparentForeground(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbTransparentForeground(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int mode, nome.Port.Cells quad, nome.Port.Cells tape) {
         nome.Port.Cells local = nome.Port.newCells();
         nome.Port.Cells source = nome.Port.newCells();
         int i = 0;
@@ -920,7 +1129,7 @@ public final class Dlbuild {
         }
         nome.Port.cellsSet(local, 4, 0);
         nome.Port.cellsSet(local, 5, -16777216);
-        dbGlyphs(local, runs, windows, p, 0, x, y, quad, source);
+        dbGlyphsIn(local, runs, windows, p, 0, x, y, w, mode, quad, source);
         if (nome.Port.cellsLen(source) == 0) {
             return 0;
         }
@@ -2907,7 +3116,7 @@ public final class Dlbuild {
                                 if (tagged == 1) {
                                     Displaylist.dlPutOwner(tape, -1);
                                 }
-                                wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, quad, tape);
+                                wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, w, fmode, quad, tape);
                                 if (tagged == 1) {
                                     if (Round.rdLwRepeated(windows, p) == 1) {
                                         Displaylist.dlPutOwner(tape, -1);
@@ -2916,10 +3125,10 @@ public final class Dlbuild {
                                     }
                                 }
                                 if (txSpace(texts, box) == bgNone()) {
-                                    wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, quad, tape);
+                                    wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, fmode, quad, tape);
                                 }
                             }
-                            int g = dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape);
+                            int g = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, fmode, quad, tape);
                             wrote += g;
                         }
                         if (clip >= 0) {
@@ -3146,6 +3355,7 @@ public final class Dlbuild {
         // and box 2 has one line that is EMPTY -- a line of nothing but
         // spaces, which is a real line with no marks on it and writes no
         // command. So the content steps write two and nought.
+        // Each box ends with cell 11, its upright flags: none (B9).
         nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, 2);
         nome.Port.cellsPush(texts, 0);
@@ -3154,6 +3364,7 @@ public final class Dlbuild {
         nome.Port.cellsPush(texts, 4096);
         nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, -1);
+        nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, 0);
@@ -3168,6 +3379,7 @@ public final class Dlbuild {
         nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, 0);
+        nome.Port.cellsPush(texts, 0);
         // AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the
         // arithmetic an index makes the fixture responsible for: box 0's
         // two lines are a count and six cells, twice.
@@ -3179,6 +3391,7 @@ public final class Dlbuild {
         nome.Port.cellsPush(texts, 8192);
         nome.Port.cellsPush(texts, 2);
         nome.Port.cellsPush(texts, -1);
+        nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, 0);

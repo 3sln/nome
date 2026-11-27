@@ -1,0 +1,360 @@
+;; Vertical text (B9): which characters stand upright, and where an upright
+;; glyph goes.
+;;
+;; css-writing-modes-4 5.1: in a vertical writing mode `text-orientation:
+;; mixed` sets each character by UAX #50's Vertical_Orientation -- `U` and
+;; `Tu` upright, `R` sideways (the horizontal glyph turned 90 degrees
+;; clockwise), `Tr` upright through the font's vertical alternate where it has
+;; one and sideways where it does not -- while `upright` stands every
+;; character up and `sideways` lays every one down. `sideways-rl` and
+;; `sideways-lr` lay everything down whatever `text-orientation` says (5.1:
+;; `text-orientation` applies to vertical typographic mode only).
+;;
+;; A SIDEWAYS RUN NEEDS NOTHING HERE. It is shaped and broken exactly as
+;; horizontal text is, and painting turns the whole line (`nome.dlbuild`):
+;; the line's own frame, inline along x and block along y, rotated a quarter
+;; turn onto the page. So a sideways glyph's advance is its `hmtx` one and
+;; its baseline is the alphabetic one the line layout already chose.
+;;
+;; AN UPRIGHT GLYPH IS REWRITTEN IN THAT SAME FRAME after shaping, so the
+;; line breaker, `text-align`, justification and every pen see its vertical
+;; advance without knowing it is upright:
+;;
+;;   * its glyph is the `vert` alternate (OpenType's required feature for
+;;     vertical text, applied through the shaper's own plan over the run);
+;;   * its advance is the `vmtx` advance height (OpenType `vmtx`), or, for a
+;;     font with no vertical metrics, ascender minus descender -- HarfBuzz's
+;;     fallback, which CSS Writing Modes 4 4.3 leaves to the UA;
+;;   * its inline offset is the VERTICAL ORIGIN, the distance from the pen
+;;     down to the glyph's horizontal origin: `VORG` for a CFF font, a
+;;     TrueType glyph's `yMax + topSideBearing` (`vmtx`), and the ascender
+;;     with neither -- HarfBuzz's `get_glyph_v_origin` in that order;
+;;   * its block offset centres its horizontal advance on the CENTRAL
+;;     baseline (css-inline-3 dominant baseline in vertical typographic
+;;     mode), which sits (ascent - descent) / 2 above the alphabetic one: the
+;;     middle of the content area the line box was built from, so a line of
+;;     one font has its glyphs centred in it.
+;;
+;; THE TEXT PASS KEEPS WHICH IS WHICH PER CHARACTER (`orient`, one cell a
+;; code point: 0 sideways, 1 upright) and writes it beside the runs; painting
+;; draws a 1 unturned and a 0 turned. `vhea`'s line metrics are NOT the line
+;; box's: a vertical line's block size is laid out from the same ascent,
+;; descent and `line-height` a horizontal one is (Blink and HarfBuzz agree),
+;; and `vhea` would only re-state the half-widths of the em box.
+(ns nome.vertical
+  (:require [nome.lang :refer [I32 Blob Blobs Cells blobs-at new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.votable :refer [vo-class-of]]
+            [nome.uctable :refer [uc-class-of]]
+            [nome.fontbytes :refer [fb-u16 fb-i16]]
+            [nome.cmap :refer [table-offset]]
+            [nome.metrics :refer [has-vertical advance-height top-side-bearing
+                                  advance ascender descender units-per-em]]
+            [nome.outline :refer [og-y-max]]
+            [nome.shape :refer [sh-table sh-tag-gsub sh-plan sh-apply
+                                sh-buffer-len sh-cluster-at sh-face-unit
+                                sh-tag-dflt-lang]]
+            [nome.script :refer [sc-ot-tag sc-ot-script]]
+            [nome.para :refer [pa-owner-el pa-object pa-metric-at]]
+            [nome.usedtext :refer [ut-text-orientation ut-text-combine-upright ut-writing-mode]]
+            [nome.wm :refer [wm-vertical-rl wm-sideways-rl]]
+            [nome.lu :refer [lu-scale lu-add]]
+            [nome.dom :refer [node-at nf-parent nf-kind nk-element]]
+            [kin.lang :refer [defn return let set while if do comment quot rem
+                              + - * < > <= >= == != and or]]))
+
+;; ------------------------------------------------------------ the fonts
+
+(defn ^:pub ^I32 vt-tag-vorg [] (return 1448038983))
+(defn ^:pub ^I32 vt-tag-vert [] (return 1986359924))
+(defn ^:pub ^I32 vt-tag-glyf [] (return 1735162214))
+
+(defn ^:pub ^I32 vt-advance [^Blob b ^I32 g]
+  (comment "Glyph `g`'s vertical advance in font units: `vmtx`, or the")
+  (comment "ascender minus the descender for a font with no vertical metrics.")
+  (if (== (has-vertical b) 1)
+    (return (advance-height b g)))
+  (return (- (ascender b) (descender b))))
+
+(defn ^:pub ^I32 vt-origin [^Blob b ^I32 g]
+  (comment "Glyph `g`'s vertical origin's height above its horizontal one, in")
+  (comment "font units. `VORG` (version 1.0) is a default and a sorted list of")
+  (comment "exceptions; a TrueType font's comes from the glyph's top and its")
+  (comment "`vmtx` top side bearing; anything else is the ascender.")
+  (let [^I32 vorg (table-offset b (vt-tag-vorg))]
+    (if (>= vorg 0)
+      (if (== (fb-u16 b vorg) 1)
+        (let [^:mut ^I32 lo 0
+              ^:mut ^I32 hi (- (fb-u16 b (+ vorg 6)) 1)]
+          (while (<= lo hi)
+            (let [^I32 mid (quot (+ lo hi) 2)
+                  ^I32 rec (+ (+ vorg 8) (* mid 4))
+                  ^I32 id (fb-u16 b rec)]
+              (if (== id g) (return (fb-i16 b (+ rec 2))))
+              (if (< id g) (set lo (+ mid 1)) (set hi (- mid 1)))))
+          (return (fb-i16 b (+ vorg 4)))))))
+  (if (== (has-vertical b) 1)
+    (if (>= (table-offset b (vt-tag-glyf)) 0)
+      (return (+ (og-y-max b g) (top-side-bearing b g)))))
+  (return (ascender b)))
+
+;; ------------------------------------------------- which way each stands
+
+(defn ^:pub ^I32 vt-sideways [] (return 0))
+(defn ^:pub ^I32 vt-upright [] (return 1))
+(defn ^:pub ^I32 vt-transformed [] (return 2))
+(defn ^:pub ^I32 vt-combine-pending [] (return 3))
+;; A COMBINED glyph's flag (9.1, `text-combine-upright`): this plus the Q16
+;; horizontal scale its composition was compressed by, 65536 for none.
+(defn ^:pub ^I32 vt-combined [] (return 100000))
+
+(defn ^:pub ^I32 vt-digit [^I32 cp]
+  (if (and (>= cp 48) (<= cp 57)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 vt-of [^I32 cp ^I32 orientation]
+  (comment "One character under `text-orientation` (`nome.wm`'s code): 0")
+  (comment "sideways, 1 upright, 2 TRANSFORMED -- UAX #50's `Tr`, upright")
+  (comment "only where the font's `vert` gives it a glyph of its own, which")
+  (comment "`vt-shape` decides once the glyph is known.")
+  (if (== orientation 1) (return (vt-upright)))
+  (if (== orientation 2) (return (vt-sideways)))
+  (let [^I32 c (vo-class-of cp)]
+    (if (or (== c 1) (== c 2)) (return (vt-upright)))
+    (if (== c 3) (return (vt-transformed)))
+    (return (vt-sideways))))
+
+(defn ^:pub ^I32 vt-follows [^I32 cp]
+  (comment "1 for a character that takes the orientation of the one before")
+  (comment "it: a combining mark (Mn, Mc, Me -- 5.1 names Mn and Me, and a")
+  (comment "spacing mark is as much its cluster's), a zero-width joiner, or a")
+  (comment "variation selector.")
+  (let [^I32 cat (uc-class-of cp)]
+    (if (and (>= cat 6) (<= cat 8)) (return 1)))
+  (if (== cp 8205) (return 1))
+  (if (and (>= cp 65024) (<= cp 65039)) (return 1))
+  (if (and (>= cp 917760) (<= cp 917999)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 vt-active [^Cells nodes ^Blob t ^Cells rows ^I32 el]
+  (comment "Does paragraph element `el` set vertical text: its own writing")
+  (comment "mode is vertical AND it is the root's, the mode layout lays every")
+  (comment "fragment out in (ROADMAP P5.14: an orthogonal flow is still laid")
+  (comment "out in the document's mode, so turning its glyphs would turn text")
+  (comment "on a horizontal line). 1 vertical, 2 sideways-only, 0 neither.")
+  (comment "ONLY THE RIGHT-TO-LEFT MODES: painting turns a `-rl` line about")
+  (comment "its fragment's right edge (`nome.dlbuild`), and an `-lr` line,")
+  (comment "whose lines stack the other way while each keeps its over side")
+  (comment "on the right, is not turned yet.")
+  (let [^I32 mode (ut-writing-mode t rows el)
+        ^:mut ^I32 root el
+        ^:mut ^I32 up (node-at nodes el (nf-parent))]
+    (if (and (!= mode (wm-vertical-rl)) (!= mode (wm-sideways-rl))) (return 0))
+    (comment "THE ROOT ELEMENT: the last element up the parent chain.")
+    (while (>= up 0)
+      (let [^I32 kind (node-at nodes up (nf-kind))]
+        (if (== kind (nk-element))
+          (do (set root up)
+              (set up (node-at nodes up (nf-parent))))
+          (set up -1))))
+    (if (!= (ut-writing-mode t rows root) mode) (return 0))
+    (if (== mode (wm-vertical-rl)) (return 1))
+    (if (== mode (wm-sideways-rl)) (return 2))
+    (return 0)))
+
+(defn ^:pub ^I32 vt-orientations [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                                  ^Cells cps ^Cells owner ^I32 el ^I32 active
+                                  ^:mut ^Cells out]
+  (comment "`out` gets one cell per character of the paragraph (`vt-of`), its")
+  (comment "owner element's `text-orientation` asked once per owner box. A")
+  (comment "COMBINING MARK OR JOINER TAKES ITS BASE'S (5.1: `characters from")
+  (comment "the Mn and Me categories ... take the orientation of their base`;")
+  (comment "the Mc spacing marks of a cluster go with it too, so a cluster is")
+  (comment "never cut in two by a rotation). AND 9.1's COMBINED text, 3:")
+  (comment "under `text-combine-upright: all` every character of a text box,")
+  (comment "under `digits N` each run of at most N ASCII digits (a longer run")
+  (comment "is not combined at all), in vertical typographic mode only.")
+  (comment "Answers how many stand upright or may.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len cps)
+        ^:mut ^I32 i 0 ^:mut ^I32 last -2 ^:mut ^I32 orientation 0
+        ^:mut ^I32 combine 0 ^:mut ^I32 digits 0
+        ^:mut ^I32 up 0]
+    (while (< i n)
+      (let [^I32 cp (cells-at cps i)
+            ^I32 box (cells-at owner i)
+            ^:mut ^I32 v (vt-sideways)]
+        (if (!= box last)
+          (let [^:mut ^I32 oe (pa-owner-el boxes nodes box)]
+            (set last box)
+            (if (< oe 0) (set oe el))
+            (set orientation (ut-text-orientation t rows oe))
+            (set combine 0)
+            (if (== active 1) (set combine (ut-text-combine-upright t rows oe)))))
+        (if (== active 1) (set v (vt-of cp orientation)))
+        (if (== combine 1) (set v (vt-combine-pending)))
+        (if (and (>= combine 2) (== (vt-digit cp) 1))
+          (do (comment "A RUN'S FIRST DIGIT measures the run.")
+              (if (or (== i 0) (or (== (vt-digit (cells-at cps (- i 1))) 0)
+                                   (!= (cells-at owner (- i 1)) box)))
+                (let [^:mut ^I32 j i]
+                  (while (and (< j n) (and (== (vt-digit (cells-at cps j)) 1)
+                                           (== (cells-at owner j) box)))
+                    (set j (+ j 1)))
+                  (set digits 0)
+                  (if (<= (- j i) combine) (set digits 1))))
+              (if (== digits 1) (set v (vt-combine-pending)))))
+        (if (== cp (pa-object)) (set v (vt-sideways)))
+        (if (> i 0)
+          (if (== (vt-follows cp) 1)
+            (set v (cells-at out (- i 1)))))
+        (if (> v 0) (set up (+ up 1)))
+        (cells-push out v)
+        (set i (+ i 1))))
+    (return up)))
+
+;; ---------------------------------------------- an upright glyph's place
+
+(defn ^I32 vt-script-at [^Cells scripts ^Cells cps ^I32 c]
+  (comment "The OpenType script tag the paragraph's script runs give")
+  (comment "character `c` (`tp-script-runs`' pairs, end then script).")
+  (let [^:mut ^I32 k 0]
+    (while (< (+ k 1) (cells-len scripts))
+      (do (if (> (cells-at scripts k) c)
+            (return (sc-ot-tag (cells-at scripts (+ k 1)))))
+          (set k (+ k 2)))))
+  (return (sc-ot-tag (sc-ot-script (cells-at cps c)))))
+
+(defn ^I32 vt-vert [^Blob b ^I32 script ^Cells raw ^:mut ^Cells work
+                    ^:mut ^Cells plan ^:mut ^Cells want]
+  (comment "`vert` over the glyph ids in `raw`, through the shaper's own plan")
+  (comment "and lookups; answers 1 and leaves the result in `work` when it")
+  (comment "kept one glyph per glyph (the single and alternate substitutions")
+  (comment "`vert` is made of), 0 otherwise -- the run then keeps its glyphs.")
+  (let [^I32 tbl (sh-table b (sh-tag-gsub))
+        ^I32 n (cells-len raw)
+        ^:mut ^I32 i 0]
+    (cells-drop work 0)
+    (if (< tbl 0) (return 0))
+    (cells-drop want 0)
+    (cells-push want (vt-tag-vert))
+    (sh-plan b tbl script (sh-tag-dflt-lang) want plan)
+    (if (== (cells-len plan) 0) (return 0))
+    (while (< i n)
+      (do (cells-push work (cells-at raw i)) (cells-push work i)
+          (cells-push work 0) (cells-push work 0) (cells-push work 0) (cells-push work 0)
+          (cells-push work -1) (cells-push work 0) (cells-push work 0) (cells-push work 0)
+          (cells-push work 1) (cells-push work 0)
+          (set i (+ i 1))))
+    (sh-apply b tbl plan work)
+    (if (!= (sh-buffer-len work) n) (return 0))
+    (return 1)))
+
+(defn ^I32 vt-combine [^:mut ^Cells buf ^Cells owner ^Cells csizes ^Cells lmetrics
+                       ^:mut ^Cells orient ^I32 from]
+  (comment "9.1: one COMPOSITION, the glyphs from `from` on whose characters")
+  (comment "are combined and in one text box, set horizontally inside one em")
+  (comment "of the vertical line: its last glyph advances the em and the")
+  (comment "others nothing, every one sits on the alphabetic baseline under")
+  (comment "the em's centre (inline offset em/2 + (ascent - descent)/2), and")
+  (comment "the row of them is centred on the central baseline, compressed to")
+  (comment "the em when wider (9.1.1: horizontal scaling, which painting")
+  (comment "applies to the glyphs too; the flag carries the Q16 scale).")
+  (comment "Answers the glyph after the composition.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^I32 chars (cells-len orient)
+        ^I32 c0 (sh-cluster-at buf from)
+        ^I32 tb (cells-at owner c0)
+        ^I32 em (cells-at csizes c0)
+        ^I32 centre (quot (- (pa-metric-at lmetrics tb 0) (pa-metric-at lmetrics tb 1)) 2)
+        ^:mut ^I32 e from ^:mut ^I32 width 0 ^:mut ^I32 going 1]
+    (while (and (< e n) (== going 1))
+      (let [^I32 ec (sh-cluster-at buf e)]
+        (if (and (and (>= ec 0) (< ec chars))
+                 (and (== (cells-at orient ec) (vt-combine-pending)) (== (cells-at owner ec) tb)))
+          (do (set width (+ width (cells-at buf (+ (* e 12) 3))))
+              (set e (+ e 1)))
+          (set going 0))))
+    (let [^:mut ^I32 scale 65536 ^:mut ^I32 x 0 ^:mut ^I32 k from]
+      (if (and (> width em) (> em 0)) (set scale (lu-scale 65536 em width)))
+      (if (< scale 1) (set scale 1))
+      (while (< k e)
+        (let [^I32 row (* k 12)
+              ^I32 adv (cells-at buf (+ row 3))
+              ^I32 at (lu-add x (cells-at buf (+ row 4)))]
+          (cells-set buf (+ row 3) 0)
+          (if (== k (- e 1)) (cells-set buf (+ row 3) em))
+          (cells-set buf (+ row 4) (+ (quot em 2) centre))
+          (cells-set buf (+ row 5) (+ (- centre (lu-scale width scale 131072)) (lu-scale at scale 65536)))
+          (cells-set orient (sh-cluster-at buf k) (+ (vt-combined) scale))
+          (set x (lu-add x adv))
+          (set k (+ k 1)))))
+    (return e)))
+
+(defn ^:pub ^I32 vt-shape [^Blobs faces ^Cells cps ^Cells scripts ^Cells owner
+                           ^Cells csizes ^Cells lmetrics ^:mut ^Cells orient
+                           ^:mut ^Cells buf]
+  (comment "Every upright glyph of a shaped paragraph rewritten in the line's")
+  (comment "frame (see the header): its `vert` glyph, its vertical advance,")
+  (comment "its vertical origin as its inline offset and its horizontal")
+  (comment "advance centred on the central baseline as its block offset, all")
+  (comment "in layout units at its own character's size. A `Tr` character")
+  (comment "whose `vert` changes nothing is set sideways instead, in `orient`.")
+  (comment "Answers how many glyphs stand upright.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^I32 chars (cells-len orient)
+        ^Cells raw (new-cells) ^Cells work (new-cells) ^Cells plan (new-cells)
+        ^Cells want (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 up 0]
+    (while (< i n)
+      (let [^I32 c (sh-cluster-at buf i)
+            ^I32 code (quot (cells-at buf (* i 12)) (sh-face-unit))
+            ^:mut ^I32 e (+ i 1)]
+        (if (and (and (>= c 0) (< c chars)) (== (cells-at orient c) (vt-combine-pending)))
+          (set i (vt-combine buf owner csizes lmetrics orient i))
+        (if (or (or (< c 0) (>= c chars)) (or (== (cells-at orient c) 0) (<= code 0)))
+          (do (if (and (and (>= c 0) (< c chars)) (== (cells-at orient c) (vt-transformed)))
+                (cells-set orient c (vt-sideways)))
+              (set i e))
+          (let [^I32 script (vt-script-at scripts cps c)
+                ^Blob b (blobs-at faces (- code 1))
+                ^I32 upem (units-per-em b)
+                ^:mut ^I32 seeking 1]
+            (comment "ONE RUN: the glyphs after it of this face and script")
+            (comment "that stand or may stand upright.")
+            (while (and (< e n) (== seeking 1))
+              (let [^I32 ec (sh-cluster-at buf e)]
+                (if (and (and (>= ec 0) (< ec chars))
+                         (and (and (>= (cells-at orient ec) (vt-upright)) (<= (cells-at orient ec) (vt-transformed)))
+                              (and (== (quot (cells-at buf (* e 12)) (sh-face-unit)) code)
+                                   (== (vt-script-at scripts cps ec) script))))
+                  (set e (+ e 1))
+                  (set seeking 0))))
+            (cells-drop raw 0)
+            (let [^:mut ^I32 k i]
+              (while (< k e)
+                (do (cells-push raw (rem (cells-at buf (* k 12)) (sh-face-unit)))
+                    (set k (+ k 1)))))
+            (let [^I32 substituted (vt-vert b script raw work plan want)
+                  ^:mut ^I32 k2 i]
+              (while (< k2 e)
+                (let [^I32 kc (sh-cluster-at buf k2)
+                      ^I32 old (cells-at raw (- k2 i))
+                      ^:mut ^I32 g old]
+                  (if (== substituted 1) (set g (cells-at work (* (- k2 i) 12))))
+                  (if (== (cells-at orient kc) (vt-transformed))
+                    (if (== g old) (cells-set orient kc (vt-sideways)) (cells-set orient kc (vt-upright))))
+                  (if (== (cells-at orient kc) (vt-upright))
+                    (let [^I32 size (cells-at csizes kc)
+                          ^I32 tb (cells-at owner kc)
+                          ^I32 centre (quot (- (pa-metric-at lmetrics tb 0) (pa-metric-at lmetrics tb 1)) 2)
+                          ^I32 half (quot (lu-scale (advance b g) size upem) 2)
+                          ^I32 row (* k2 12)]
+                      (cells-set buf row (+ g (* code (sh-face-unit))))
+                      (cells-set buf (+ row 3) (lu-scale (vt-advance b g) size upem))
+                      (cells-set buf (+ row 4) (lu-scale (vt-origin b g) size upem))
+                      (cells-set buf (+ row 5) (- centre half))
+                      (set up (+ up 1))))
+                  (set k2 (+ k2 1)))))
+            (set i e))))))
+    (return up)))

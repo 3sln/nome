@@ -510,8 +510,9 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(texts, space);
         nome.Port.CellsPush(texts, colour);
         nome.Port.CellsPush(texts, owner);
-        // AND NO DECORATION STROKES (D904).
+        // AND NO DECORATION STROKES (D904), and no upright flags (B9).
         nome.Port.CellsPush(texts, -1);
+        nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, 0);

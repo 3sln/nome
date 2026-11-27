@@ -1603,6 +1603,8 @@ WELL_KNOWN += [n for n in ['line-clamp'] if n not in WELL_KNOWN]
 # B7 (D1323): the two a query container is made of.
 WELL_KNOWN += [n for n in ['container-type', 'container-name'] if n not in WELL_KNOWN]
 WELL_KNOWN += ["backdrop-filter"]
+# B9: `text-orientation` and `text-combine-upright`, read by `nome.vertical`.
+WELL_KNOWN += ["text-orientation", "text-combine-upright"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

@@ -531,8 +531,9 @@ func pushText(texts *port.Cells, at int32, lines int32, font int32, size int32, 
 	port.CellsPush(texts, space)
 	port.CellsPush(texts, colour)
 	port.CellsPush(texts, owner)
-	// AND NO DECORATION STROKES (D904).
+	// AND NO DECORATION STROKES (D904), and no upright flags (B9).
 	port.CellsPush(texts, -1)
+	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)

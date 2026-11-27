@@ -2153,6 +2153,38 @@ public static class Para {
         int width = Lines.LnLineWidth(@out, line);
         return PaRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, vis, 1, run);
     }
+    public static int PaRunOrientV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells owner, int who, int line, nome.Port.Cells vis, nome.Port.Cells orient, nome.Port.Cells flags) {
+        // B9: `orient`'s cell (`nome.vertical`: 1 upright, 0 sideways) for
+        // each glyph `pa-run-of-v` draws for box `who` on this line, in the
+        // same order, appended to `flags`. THE SAME SELECTION AS
+        // `pa-run-walk`'s and it must stay so: a flag a glyph out of step
+        // would turn the wrong glyph. Answers how many.
+        int from = Lines.LnLineStart(@out, line);
+        int to = Lines.LnVisibleLineEnd(text, @out, line);
+        int first = PaWalkFirst(buf, from, to, vis, 1);
+        int last = PaWalkLast(buf, from, to, vis, 1);
+        int k = 0;
+        int n = 0;
+        if (first < 0) {
+            return 0;
+        }
+        while (k < (last - first)) {
+            int i = PaStep(vis, 1, first, k);
+            if (Shape.ShHiddenAt(buf, i) == 0) {
+                if ((who < 0) || (nome.Port.CellsAt(owner, Shape.ShClusterAt(buf, i)) == who)) {
+                    int c = Shape.ShClusterAt(buf, i);
+                    int v = 0;
+                    if ((c >= 0) && (c < nome.Port.CellsLen(orient))) {
+                        v = nome.Port.CellsAt(orient, c);
+                    }
+                    nome.Port.CellsPush(flags, v);
+                    n += 1;
+                }
+            }
+            k += 1;
+        }
+        return n;
+    }
     internal static int PaExtentWalk(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, int who, int lfrom, int lto, int lwidth, int x0, int stretch, nome.Port.Cells vis, int ordered, nome.Port.Cells ext) {
         // Where box `who`'s glyphs on one line BEGIN AND END, as two cells
         // onto `ext` -- the pen before its first glyph and after its last --

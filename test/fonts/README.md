@@ -220,3 +220,21 @@ font-pack faces. Tamil comes from the same upstream `noto-fonts` revision,
 
 The shaping and engine gates use them to exercise Indic syllables,
 OpenType script selection, and contextual substitutions and positioning.
+
+### NotoSansCJKjpVertical.otf (B9)
+
+A subset of the D1324 font pack's pinned Noto Sans CJK JP Regular
+(`68a3fc98…75b5`, `noto-cjk` revision `f8d15753…`), SIL Open Font License 1.1
+in `NotoSansCJK-OFL.txt` (the pack's pinned licence, `6a73f954…2bf2`), made
+with HarfBuzz 14.3.1:
+
+    hb-subset NotoSansCJKjp-Regular.otf --layout-features='*' \
+      --text="日本語縦書きテスト漢字永「」『』（）、。ー〜…㎝ⅠABCabcxyz0123456789 ()!?：；"
+
+SHA-256 `05a0f56f212069515f5f4a594954fa7281410022a4dd14ed0c6d8e9f5b401384`,
+28,256 bytes. It is the vertical-text fixture because it carries everything
+`nome.vertical` reads: a CFF outline with `VORG` (vertical origins), `vhea`
+and `vmtx` (vertical advances), and `GSUB` `vert`/`vrt2` (the brackets,
+the ideographic comma and full stop and the prolonged sound mark have
+vertical alternates; `㎝` and `Ⅰ` have `VORG` origins of their own, 772 and
+866 against the default 880). The oracle is `hb-shape --direction=ttb`, run.
