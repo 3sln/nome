@@ -1786,6 +1786,73 @@ pub fn ut_primary_lang(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     }
     return kw_index_cells(text, from, cut, table, 1);
 }
+pub(crate) fn ut_subtag_key(text: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // A two- or three-letter ASCII subtag packed like an OpenType tag,
+    // lower case and space padded (`mr  `), or 0.
+    let n: i32 = to - from;
+    let mut key: i32 = 0;
+    let mut i: i32 = 0;
+    if (n < 2) || (n > 3) {
+        return 0;
+    }
+    while i < 4 {
+        let mut c: i32 = 32;
+        if i < n {
+            c = crate::port::cells_at(text, from + i);
+            if (c >= 65) && (c <= 90) {
+                c += 32;
+            }
+            if (c < 97) || (c > 122) {
+                return 0;
+            }
+        }
+        key = (key * 256) + c;
+        i += 1;
+    }
+    return key;
+}
+pub fn ut_ot_language(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // B9 S4: the nearest `lang`'s language as the shaper takes it -- its
+    // primary subtag packed by `ut-subtag-key`, or an extended language
+    // subtag where one follows (`zh-yue`, HarfBuzz's rule: three letters
+    // in a tag of six or more) -- which `sh-langsys` maps to OpenType
+    // language systems. OpenType's `dflt` where none says or the value
+    // is not a language.
+    let a: i32 = ut_lang_attr(nodes, attrs, text, el);
+    let dflt: i32 = 1684434036;
+    if a < 0 {
+        return dflt;
+    }
+    let mut from: i32 = attr_at(attrs, a, af_value());
+    let mut to: i32 = from + attr_at(attrs, a, af_value_span());
+    while (from < to) && (kw_space(crate::port::cells_at(text, from)) == 1) {
+        from += 1;
+    }
+    while (from < to) && (kw_space(crate::port::cells_at(text, to - 1)) == 1) {
+        to -= 1;
+    }
+    let mut cut: i32 = from;
+    while (cut < to) && (crate::port::cells_at(text, cut) != 45) {
+        cut += 1;
+    }
+    if (cut < to) && ((to - from) >= 6) {
+        let mut next: i32 = cut + 1;
+        while (next < to) && (crate::port::cells_at(text, next) != 45) {
+            next += 1;
+        }
+        if (next - (cut + 1)) == 3 {
+            let ext: i32 = ut_subtag_key(text, cut + 1, next);
+            if ext != 0 {
+                return ext;
+            }
+        }
+    }
+    let key: i32 = ut_subtag_key(text, from, cut);
+    if key == 0 {
+        return dflt;
+    }
+    return key;
+}
 pub fn ut_hyphen_language(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     // Dictionary number for the content language, or -1 when unsupported.
     return ut_primary_lang(nodes, attrs, text, el, kwt_hyphen_language());

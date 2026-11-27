@@ -4,10 +4,10 @@
   (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells let-scratch blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-append]]
             [nome.fontfeatures :refer [ff-style-from ff-default ff-word ff-copy ff-set ff-low ff-supported ff-style-active ff-face-active ff-canonical]]
-            [nome.usedtext :refer [ut-text-justify ut-from ut-to ut-primary-lang]]
+            [nome.usedtext :refer [ut-text-justify ut-from ut-to ut-primary-lang ut-ot-language]]
             [nome.kwtable :refer [kwt-special-casing]]
             [nome.para :refer [pa-cursive-script pa-owner-el pa-level-run-end pa-script-run-end]]
-            [nome.shape :refer [sh-synthesis-size sh-tag-dflt-lang sh-buffer-len sh-cluster-at sh-glyph-at sh-mask-at sh-shape-logical-x sh-indic-modern-tag]]
+            [nome.shape :refer [sh-synthesis-size sh-tag-dflt-lang sh-buffer-len sh-cluster-at sh-glyph-at sh-mask-at sh-shape-logical-x sh-syllabic-script]]
             [nome.wordcache :refer [wc-shape-append-x wc-cut-space]]
             [nome.textfaces :refer [tf-upem]]
             [nome.script :refer [sc-tag-dflt sc-ot-tag]]
@@ -140,6 +140,8 @@
               (while (< q (cells-len want)) (do (cells-push record (cells-at want q)) (set q (+ q 1))))
               (ff-copy record key)
               (cells-push key (ut-text-justify t rows oe))
+              (comment "B9 S4: a change of language is a change of run.")
+              (cells-push key (ut-ot-language nodes attrs text oe))
               (cells-drop low 0) (cells-push low -1171001)
               (if (== styled 1)
                 (ff-low t (ut-from t rows oe 141) (ut-to t rows oe 141) low))
@@ -179,7 +181,7 @@
     (return end)))
 
 (defn ^I32 cs-emit [^Blob font ^I32 face ^Cells sub ^Cells source-index ^I32 first
-                      ^I32 end ^I32 script ^I32 rtl ^Cells want ^I32 size
+                      ^I32 end ^I32 script ^I32 ot-lang ^I32 rtl ^Cells want ^I32 size
                       ^I32 den ^I32 code ^I32 position ^:mut ^Cells buf
                       ^:mut ^Cells precision ^:mut ^Cells pd ^:mut ^Cells wc]
   (let-scratch run-emit [^Cells part (new-cells) ^Cells norm (new-cells) ^Cells work (new-cells)
@@ -189,7 +191,7 @@
         ^I32 scaled (cs-size size code) ^:mut ^I32 offset 0]
     (while (< i end)
       (do (cells-push text (cells-at sub i)) (cells-push sizes scaled) (set i (+ i 1))))
-    (wc-shape-append-x font face text script (sh-tag-dflt-lang) want part norm work plan rtl pd wc
+    (wc-shape-append-x font face text script ot-lang want part norm work plan rtl pd wc
                        (wc-cut-space) unit ubuf buf 0 sizes den face precision)
     (if (>= code 2)
       (if (== position 27) (set offset (- 0 (lu-scale size 1 5))) (set offset (lu-scale size 1 3))))
@@ -204,7 +206,7 @@
   (return 0))
 
 (defn ^I32 cs-run [^Blob font ^I32 face ^I32 script ^I32 rtl ^I32 size ^I32 den
-                     ^Blob t ^Cells rows ^I32 el ^I32 caps ^I32 position ^I32 lang
+                     ^Blob t ^Cells rows ^I32 el ^I32 caps ^I32 position ^I32 lang ^I32 ot-lang
                      ^Cells cps ^Cells levels ^I32 start ^I32 end ^Cells wanted ^I32 character-justify
                      ^:mut ^Cells buf ^:mut ^Cells precision ^:mut ^Cells pd ^:mut ^Cells wc]
   (let-scratch run-shape [^Cells want (new-cells) ^Cells segment-want (new-cells)
@@ -268,14 +270,14 @@
           (cs-segment-want want capmode (cells-at flags i) t rows el character-spacing segment-want)
           (if (== pos-synth 1)
             (do (set code (+ code 2)) (ff-set segment-want 1937072755 0) (ff-set segment-want 1937076339 0)))
-          (cs-emit font face sub source-index i finish script rtl segment-want size den code position buf precision pd wc)
+          (cs-emit font face sub source-index i finish script ot-lang rtl segment-want size den code position buf precision pd wc)
           (set i finish)))))
   (return 0))
 
 ;; This is the same word-cache question as cs-emit. A run without a
 ;; source transformation keeps paragraph cluster offsets and sizes, so
 ;; it needs neither a source map nor a copied size arena.
-(defn ^I32 cs-direct [^Blob font ^I32 face ^I32 script ^I32 rtl ^I32 den
+(defn ^I32 cs-direct [^Blob font ^I32 face ^I32 script ^I32 ot-lang ^I32 rtl ^I32 den
                        ^Cells cps ^Cells levels ^Cells sizes ^I32 from ^I32 to
                        ^Cells want ^:mut ^Cells buf ^:mut ^Cells precision
                        ^:mut ^Cells pd ^:mut ^Cells wc]
@@ -286,11 +288,11 @@
     (if (== rtl 1)
       (bd-mirror-brackets cps levels from to sub)
       (cells-append sub cps from (- to from)))
-    (wc-shape-append-x font face sub script (sh-tag-dflt-lang) want part norm work plan rtl pd wc
+    (wc-shape-append-x font face sub script ot-lang want part norm work plan rtl pd wc
                        (wc-cut-space) unit ubuf buf from sizes den face precision)
     ;; The feature path keeps the mask's low byte for layout and uses the
     ;; high bits for synthesis. Indic shaping may leave classification bits.
-    (if (>= (sh-indic-modern-tag script) 0)
+    (if (== (sh-syllabic-script script) 1)
       (while (< first (sh-buffer-len buf))
         (let [^I32 mask (rem (sh-mask-at buf first) 256)]
           (cells-set buf (+ (* first 12) 10) mask)
@@ -324,13 +326,14 @@
           (if (== (ut-text-justify t rows (cells-at configs (+ id 1))) 3) (set local-character 1)))
         (let [^Blob font (blobs-at faces face) ^I32 den (tf-upem memo face)
               ^I32 owner-el (cells-at configs (+ id 1)) ^I32 caps (cells-at configs (+ id 2))
-              ^I32 position (cells-at configs (+ id 3))]
+              ^I32 position (cells-at configs (+ id 3))
+              ^I32 ot-lang (ut-ot-language nodes attrs text owner-el)]
           (if (or (and (>= caps 21) (<= caps 25)) (== position 27) (== position 28)
                   (!= local-character 0))
             (cs-run font face script rtl (cells-at sizes start) den t rows owner-el caps position
-                    (cells-at configs (+ id 4)) cps levels start end want local-character
+                    (cells-at configs (+ id 4)) ot-lang cps levels start end want local-character
                     buf precision pd wc)
-            (set direct (+ direct (cs-direct font face script rtl den cps levels sizes start end
+            (set direct (+ direct (cs-direct font face script ot-lang rtl den cps levels sizes start end
                                             want buf precision pd wc)))))
         (set start end))))
   (return direct))

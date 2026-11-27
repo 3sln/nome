@@ -1150,7 +1150,7 @@ This stage owns:
   own run: a joiner whose level or face differs from its neighbour's ends the
   run, and context across a run's edge is not carried (parked).
 
-  **Indic syllables.** Left-to-right Devanagari, Bengali and Tamil runs select
+  **Indic syllables.** Devanagari, Bengali and Tamil runs select
   the modern OpenType script tables (`dev2`, `bng2`, `tml2`) when present,
   with the legacy script tag as a fallback. Unicode character classes divide
   the run into orthographic syllables. Each syllable chooses its base using
@@ -1162,11 +1162,50 @@ This stage owns:
   vowel signs carry one source cluster across both pieces. Detached marks
   can use the face's dotted circle. The paragraph keeps source clusters and
   unsafe line boundaries. PDF `ActualText` carries the logical source when
-  the glyph run needs a cluster-level mapping. Paragraph shaping currently
-  selects the default OpenType language system.
+  the glyph run needs a cluster-level mapping.
   [Devanagari](https://learn.microsoft.com/en-us/typography/script-development/devanagari),
   [Bengali](https://learn.microsoft.com/en-us/typography/script-development/bengali),
   [Tamil](https://learn.microsoft.com/en-us/typography/script-development/tamil).
+
+  **The Universal Shaping Engine** takes the scripts HarfBuzz gives it
+  (`hb_ot_shaper_categorize`: Javanese, Balinese, Sinhala, Tibetan, Cham and
+  the other Brahmic, Southeast Asian and joining scripts without a shaper of
+  their own, and an Indic script whose face names the `dev3`-style tag), when
+  the face's GSUB names the script itself -- a face with only `DFLT` or
+  `latn` shapes it with the default shaper, as HarfBuzz does. Each character
+  has a USE category, generated from Unicode's Indic_Syllabic_Category and
+  Indic_Positional_Category with Microsoft's override files by HarfBuzz's
+  rules (`kin/ustable.kin`, `bb tables`). Normalization decomposes without
+  short-circuiting and recomposes only a mark onto a non-mark, so a split
+  vowel sign stays split. The categories divide the run into clusters by the
+  specification's grammar, longest match first. Each cluster is shaped
+  alone: `locl ccmp nukt akhn`, `rphf` on its first glyphs (a substituted one
+  becomes a repha), `pref` (a substituted one reorders as a pre-base vowel),
+  then `rkrf abvf blwf half pstf vatu cjct`. A broken cluster then takes the
+  face's dotted circle after any repha, a repha moves before the first
+  post-base glyph, and pre-base vowels and modifiers move to the cluster's
+  start or after its last halant. Over the whole run the topographical forms
+  follow -- clusters joined in sequence, or the joining machine for a script
+  that joins like Arabic -- and then `abvs blws haln pres psts` with the
+  common and requested features. Mark advances are zeroed before GPOS.
+  Inside a cluster every boundary is unsafe to break.
+  [USE](https://learn.microsoft.com/en-us/typography/script-development/use).
+
+  **A run forced right to left keeps its shaper.** A left-to-right script at
+  an odd level (`bidi-override`, `<bdo>`) is shaped left to right with its
+  graphemes reversed (HarfBuzz's `hb_ensure_native_direction`), and the Indic
+  and USE shapers receive that reversed text rather than giving way to the
+  default shaper.
+
+  **`lang` selects the OpenType language system.** A run also ends where the
+  content language of its characters changes (each inline's nearest HTML
+  `lang`). The primary subtag -- or a three-letter extended language subtag
+  -- maps to OpenType language-system tags through HarfBuzz's generated
+  table (`kin/lttable.kin`, `bb tables`), tried in order before the script's
+  default language system: `mr` selects `MAR `, `ur` `URD `, and a
+  three-letter subtag the table does not name its own letters upper-cased
+  unless the table blocks it. HarfBuzz's multi-subtag rules (`zh-HK`,
+  `-polyton`) and private-use `-x-hbot` tags are not read.
 
   **Normalization comes first and it is not optional.** HarfBuzz normalizes a
   buffer before it applies a single lookup, so `e` followed by U+0301 shapes as

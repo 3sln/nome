@@ -8,10 +8,12 @@ import (
 	"nome/fontbytes"
 	"nome/igtable"
 	"nome/jntable"
+	"nome/lttable"
 	"nome/lu"
 	"nome/metrics"
 	"nome/normalize"
 	"nome/port"
+	"nome/ustable"
 )
 
 func ShTagGsub() int32 {
@@ -932,28 +934,68 @@ func shScriptTable(b []byte, tbl int32, script int32) int32 {
 	return shScriptTableWithFallback(b, tbl, script, 1)
 }
 
-func shLangsys(b []byte, scriptOff int32, lang int32) int32 {
-	// The LangSys for a language tag, falling back to the script's
-	// default one. `dflt` names the default explicitly and is the same
-	// thing.
+func shLangsysRecord(b []byte, scriptOff int32, tag int32) int32 {
+	// The LangSys a script names for one tag, or -1.
 	var n int32 = fontbytes.FbU16(b, scriptOff+2)
 	var i int32 = 0
-	var found int32 = -1
-	if lang != ShTagDfltLang() {
-		for i < n {
-			var rec int32 = (scriptOff + 4) + (i * 6)
-			if shU32(b, rec) == lang {
-				found = scriptOff + fontbytes.FbU16(b, rec+4)
-			}
-			i += 1
+	for i < n {
+		var rec int32 = (scriptOff + 4) + (i * 6)
+		if shU32(b, rec) == tag {
+			return scriptOff + fontbytes.FbU16(b, rec+4)
 		}
+		i += 1
+	}
+	return -1
+}
+
+func ShBcp47Key(lang int32) int32 {
+	// 1 when `lang` is a BCP 47 primary subtag packed like a tag (lower
+	// case, space padded: `mr  `), which the shaper maps to OpenType
+	// language systems itself, rather than an OpenType tag (`MAR `,
+	// and `dflt`).
+	if lang == ShTagDfltLang() {
+		return 0
+	}
+	var first int32 = lang / 16777216
+	if (first >= 97) && (first <= 122) {
+		return 1
+	}
+	return 0
+}
+
+func shLangsys(b []byte, scriptOff int32, lang int32) int32 {
+	// The LangSys for a language, falling back to the script's default
+	// one. `dflt` names the default explicitly and is the same thing.
+	//
+	// S4: A BCP 47 SUBTAG TRIES ITS OPENTYPE TAGS IN ORDER
+	// (`nome.lttable`, HarfBuzz's `hb_ot_tags_from_language` and
+	// `hb_ot_layout_script_select_language`): `mr` asks for `MAR `,
+	// and a three-letter subtag the table does not name for its own
+	// letters upper-cased -- unless the table blocks it. HarfBuzz asks
+	// for at most three.
+	var found int32 = -1
+	if ShBcp47Key(lang) == 1 {
+		var row int32 = lttable.LtFirst(lang)
+		if row >= 0 {
+			var k int32 = row
+			for (found < 0) && ((k < (row + 3)) && (lttable.LtKeyAt(k) == lang)) {
+				if lttable.LtTagAt(k) != 0 {
+					found = shLangsysRecord(b, scriptOff, lttable.LtTagAt(k))
+				}
+				k += 1
+			}
+		} else if ((lang % 256) == 32) && (((lang / 256) % 256) != 32) {
+			found = shLangsysRecord(b, scriptOff, lang-538976256)
+		}
+	} else if lang != ShTagDfltLang() {
+		found = shLangsysRecord(b, scriptOff, lang)
 	}
 	if found >= 0 {
 		return found
 	}
 	var d int32 = fontbytes.FbU16(b, scriptOff)
 	if d == 0 {
-		return -1
+		return shLangsysRecord(b, scriptOff, ShTagDfltLang())
 	}
 	return scriptOff + d
 }
@@ -3075,6 +3117,11 @@ func shApplyValue(b []byte, at int32, vf int32, buf *port.Cells, i int32) int32 
 	var xo int32 = ShXOffsetAt(buf, i)
 	var yo int32 = ShYOffsetAt(buf, i)
 	shSetRow(buf, i, g, cl, h, adv+xa, xo+xp, yo+yp)
+	// 1 when it moved anything: HarfBuzz's `apply_value` answer, which
+	// is what decides whether a pair is unsafe to break.
+	if (xa != 0) || ((xp != 0) || (yp != 0)) {
+		return 1
+	}
 	return 0
 }
 
@@ -3138,9 +3185,10 @@ func shPairPos(b []byte, flags int32, st int32, buf *port.Cells, at int32) int32
 			if took == 0 {
 				var rec int32 = (setOff + 2) + (i * ((2 + w1) + w2))
 				if fontbytes.FbU16(b, rec) == g2 {
-					shApplyValue(b, rec+2, vf1, buf, at)
-					shApplyValue(b, (rec+2)+w1, vf2, buf, second)
-					shMarkUnsafe(buf, at, second+1)
+					var moved int32 = shApplyValue(b, rec+2, vf1, buf, at) + shApplyValue(b, (rec+2)+w1, vf2, buf, second)
+					if (moved > 0) || (w2 > 0) {
+						shMarkUnsafe(buf, at, second+1)
+					}
 					took = 1
 				}
 			}
@@ -3161,9 +3209,10 @@ func shPairPos(b []byte, flags int32, st int32, buf *port.Cells, at int32) int32
 		var c1 int32 = ShClassOf(b, cd1, ShGlyphAt(buf, at))
 		var c2 int32 = ShClassOf(b, cd2, g2)
 		var rec int32 = (st + 16) + (((c1 * n2) + c2) * (w1 + w2))
-		shApplyValue(b, rec, vf1, buf, at)
-		shApplyValue(b, rec+w1, vf2, buf, second)
-		shMarkUnsafe(buf, at, second+1)
+		var moved int32 = shApplyValue(b, rec, vf1, buf, at) + shApplyValue(b, rec+w1, vf2, buf, second)
+		if (moved > 0) || (w2 > 0) {
+			shMarkUnsafe(buf, at, second+1)
+		}
 		if w2 > 0 {
 			return (second - at) + 1
 		}
@@ -3938,6 +3987,30 @@ func ShZeroMarks(b []byte, buf *port.Cells) int32 {
 		var xo int32 = ShXOffsetAt(buf, i)
 		var yo int32 = ShYOffsetAt(buf, i)
 		if ShGlyphClass(b, g) == 3 {
+			shSetRow(buf, i, g, cl, h, 0, xo, yo)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func shZeroMarksEarly(b []byte, buf *port.Cells, gpos int32) int32 {
+	// `sh-zero-marks` before GPOS, as the USE shaper does it. With no
+	// GPOS table the width moves into the offset, so the mark hangs
+	// over the glyph before it (HarfBuzz's `adjust_mark_offsets`).
+	var n int32 = ShBufferLen(buf)
+	var i int32 = 0
+	for i < n {
+		var g int32 = ShGlyphAt(buf, i)
+		if ShGlyphClass(b, g) == 3 {
+			var adv int32 = ShAdvanceAt(buf, i)
+			var cl int32 = ShClusterAt(buf, i)
+			var h int32 = ShHiddenAt(buf, i)
+			var yo int32 = ShYOffsetAt(buf, i)
+			var xo int32 = ShXOffsetAt(buf, i)
+			if gpos < 0 {
+				xo -= adv
+			}
 			shSetRow(buf, i, g, cl, h, 0, xo, yo)
 		}
 		i += 1
@@ -5199,8 +5272,19 @@ func shIndicGsub(b []byte, tbl int32, ls int32, norm *port.Cells, want *port.Cel
 		var unsafeStart int32 = 0
 		if (ShBufferLen(ordered) > 0) && (initial == 0) {
 			if shIndicClass(ordered, 0) == 6 {
-				if (from > 0) && (ShClusterAt(ordered, 0) > normV[(from*2)-1]) {
-					unsafeStart = 1
+				if from > 0 {
+					var before int32 = normV[(from*2)-1]
+					var here int32 = ShClusterAt(ordered, 0)
+					if here > before {
+						unsafeStart = 1
+					}
+					if here < before {
+						var k int32 = ShBufferLen(buf) - 1
+						for (k >= 0) && (ShClusterAt(buf, k) == before) {
+							shSetUnsafe(buf, k, 1)
+							k -= 1
+						}
+					}
 				}
 			}
 		}
@@ -5221,6 +5305,763 @@ func shIndicGsub(b []byte, tbl int32, ls int32, norm *port.Cells, want *port.Cel
 		from = end
 	}
 	return 0
+}
+
+func ShUseMaskRphf() int32 {
+	return 8
+}
+
+func shUseCat(buf *port.Cells, i int32) int32 {
+	return ShMaskAt(buf, i) / 256
+}
+
+func shUseSetCat(buf *port.Cells, i int32, cat int32) int32 {
+	var low int32 = ShMaskAt(buf, i) % 256
+	shSetMask(buf, i, low+(cat*256))
+	return 0
+}
+
+func shIsMark(cp int32) int32 {
+	// A combining mark (Mn, Mc, Me): `sh-continues` less the ZWJ.
+	if cp == 8205 {
+		return 0
+	}
+	return ShContinues(cp)
+}
+
+func shUseDecompose(b []byte, cp int32, cl int32, out *port.Cells, parts *port.Cells, depth int32) int32 {
+	// HarfBuzz's `decompose` with no short circuit: a character
+	// decomposes whenever its second piece has a glyph and its first
+	// has one or decomposes itself, whether or not the font has the
+	// composite. Answers how many (code point, cluster) pairs it wrote.
+	if depth > 8 {
+		return 0
+	}
+	port.CellsDrop(parts, 0)
+	if normalize.NzDecomposeOne(cp, parts) == 0 {
+		return 0
+	}
+	var a int32 = port.CellsAt(parts, 0)
+	var two int32 = 0
+	var z int32 = 0
+	if port.CellsLen(parts) == 2 {
+		two = 1
+		z = port.CellsAt(parts, 1)
+	}
+	if two == 1 {
+		if shHasGlyph(b, z) == 0 {
+			return 0
+		}
+	}
+	var got int32 = shUseDecompose(b, a, cl, out, parts, depth+1)
+	if got > 0 {
+		if two == 1 {
+			port.CellsPush(out, z)
+			port.CellsPush(out, cl)
+		}
+		return got + two
+	}
+	if shHasGlyph(b, a) == 1 {
+		port.CellsPush(out, a)
+		port.CellsPush(out, cl)
+		if two == 1 {
+			port.CellsPush(out, z)
+			port.CellsPush(out, cl)
+		}
+		return 1 + two
+	}
+	return 0
+}
+
+func shUseRecompose(b []byte, buf *port.Cells) int32 {
+	// HarfBuzz's composition round as the USE shaper runs it: only a
+	// MARK composes, onto the last starter, when nothing between them
+	// has its combining class or more -- and never onto a starter that
+	// is itself a mark, so a split vowel sign stays split.
+	var n int32 = port.CellsLen(buf) / 2
+	if n < 2 {
+		return 0
+	}
+	var starter int32 = 0
+	var write int32 = 1
+	var i int32 = 1
+	for i < n {
+		var cp int32 = port.CellsAt(buf, i*2)
+		var cl int32 = port.CellsAt(buf, (i*2)+1)
+		var cls int32 = ShCcc(cp)
+		var base int32 = port.CellsAt(buf, starter*2)
+		var made int32 = -1
+		if (shIsMark(cp) == 1) && (shIsMark(base) == 0) {
+			if (starter == (write - 1)) || (ShCcc(port.CellsAt(buf, (write-1)*2)) < cls) {
+				var c int32 = normalize.NzComposite(base, cp)
+				if c >= 0 {
+					if shHasGlyph(b, c) == 1 {
+						made = c
+					}
+				}
+			}
+		}
+		if made >= 0 {
+			port.CellsSet(buf, starter*2, made)
+			if cl < port.CellsAt(buf, (starter*2)+1) {
+				port.CellsSet(buf, (starter*2)+1, cl)
+			}
+		} else {
+			port.CellsSet(buf, write*2, cp)
+			port.CellsSet(buf, (write*2)+1, cl)
+			if cls == 0 {
+				starter = write
+			}
+			write += 1
+		}
+		i += 1
+	}
+	port.CellsDrop(buf, write*2)
+	return 0
+}
+
+func shUseNormalize(b []byte, cps *port.Cells, out *port.Cells, work *port.Cells) int32 {
+	cpsV := cps.V
+	// `sh-normalize` in HarfBuzz's COMPOSED_DIACRITICS_NO_SHORT_CIRCUIT
+	// mode with the USE shaper's composition rule.
+	port.CellsDrop(out, 0)
+	var n int32 = int32(len(cpsV))
+	var i int32 = 0
+	for i < n {
+		var cp int32 = cpsV[i]
+		if shUseDecompose(b, cp, i, out, work, 0) == 0 {
+			port.CellsPush(out, cp)
+			port.CellsPush(out, i)
+		}
+		i += 1
+	}
+	shOrder(out)
+	shFormClusters(out)
+	shUseRecompose(b, out)
+	return 0
+}
+
+func ShIndicUseTag(script int32) int32 {
+	// The `dev3`-style tag of the nine Indic scripts: a font that names
+	// it asks for the Universal Shaping Engine (HarfBuzz's
+	// `hb_ot_shaper_categorize`), or -1.
+	if script == 1684371041 {
+		return 1684370995
+	}
+	if script == 1650814567 {
+		return 1651402547
+	}
+	if script == 1735750261 {
+		return 1735750195
+	}
+	if script == 1735748210 {
+		return 1735029299
+	}
+	if script == 1869773153 {
+		return 1869773107
+	}
+	if script == 1952542060 {
+		return 1953328179
+	}
+	if script == 1952803957 {
+		return 1952803891
+	}
+	if script == 1802396769 {
+		return 1802396723
+	}
+	if script == 1835825517 {
+		return 1835822387
+	}
+	return -1
+}
+
+func shUseSeen(norm *port.Cells, i int32, n int32) int32 {
+	normV := norm.V
+	// 1 when the syllable machine reads character `i`: not a CGJ, and
+	// not a ZWNJ whose next character the machine reads is a mark.
+	var cat int32 = ustable.UsCategory(normV[i*2])
+	if cat == 6 {
+		return 0
+	}
+	if cat == 14 {
+		var j int32 = i + 1
+		for (j < n) && (ustable.UsCategory(normV[j*2]) == 6) {
+			j += 1
+		}
+		if j < n {
+			if shIsMark(normV[j*2]) == 1 {
+				return 0
+			}
+		}
+	}
+	return 1
+}
+
+func shUseSyllables(norm *port.Cells, out *port.Cells) int32 {
+	normV := norm.V
+	// The syllables of the normalized text as (end, type) pairs over
+	// its characters, by `nome.ustable`'s machine: the longest match,
+	// the first rule among equals. What the machine skips belongs to
+	// the syllable before it; what comes before the first character it
+	// reads is a syllable of its own, type 8 (no cluster).
+	port.CellsDrop(out, 0)
+	var n int32 = int32(len(normV)) / 2
+	var at int32 = 0
+	for (at < n) && (shUseSeen(norm, at, n) == 0) {
+		at += 1
+	}
+	if at > 0 {
+		port.CellsPush(out, at)
+		port.CellsPush(out, 8)
+	}
+	for at < n {
+		var state int32 = 1
+		var k int32 = at
+		var last int32 = -1
+		var kind int32 = 8
+		var going int32 = 1
+		for (going == 1) && (k < n) {
+			if shUseSeen(norm, k, n) == 0 {
+				k += 1
+			} else {
+				state = ustable.UsNext(state, ustable.UsCategory(normV[k*2]))
+				if state == 0 {
+					going = 0
+				} else {
+					k += 1
+					if ustable.UsAccepts(state) > 0 {
+						last = k
+						kind = ustable.UsAccepts(state) - 1
+					}
+				}
+			}
+		}
+		if last < 0 {
+			last = at + 1
+		}
+		for (last < n) && (shUseSeen(norm, last, n) == 0) {
+			last += 1
+		}
+		port.CellsPush(out, last)
+		port.CellsPush(out, kind)
+		at = last
+	}
+	return 0
+}
+
+func shUseKnown(tag int32) int32 {
+	// 1 for a tag `sh-use-plan` places itself, or one GPOS reads.
+	if (tag == 1920365166) || ((tag == 1819570785) || (tag == 1819570797)) {
+		return 1
+	}
+	if (tag == 1819239276) || ((tag == 1667460464) || ((tag == 1853188980) || (tag == 1634429038))) {
+		return 1
+	}
+	if (tag == 1919969382) || ((tag == 1886545254) || (tag == 1919644262)) {
+		return 1
+	}
+	if (tag == 1633842790) || ((tag == 1651275622) || ((tag == 1751215206) || (tag == 1886614630))) {
+		return 1
+	}
+	if (tag == 1986098293) || ((tag == 1667916660) || ((tag == 1769172844) || (tag == 1768843636))) {
+		return 1
+	}
+	if (tag == 1835361385) || ((tag == 1718185569) || ((tag == 1633842803) || (tag == 1651275635))) {
+		return 1
+	}
+	if (tag == 1751215214) || ((tag == 1886545267) || ((tag == 1886614643) || (tag == 1919707495))) {
+		return 1
+	}
+	if (tag == 1667329140) || ((tag == 1668049255) || ((tag == 1818847073) || (tag == 1919118452))) {
+		return 1
+	}
+	if tag == 1684826471 {
+		return 1
+	}
+	if (tag == 1633842797) || ((tag == 1651275629) || ((tag == 1835102827) || (tag == 1835756907))) {
+		return 1
+	}
+	if (tag == 1668641395) || ((tag == 1684632436) || (tag == 1801810542)) {
+		return 1
+	}
+	return 0
+}
+
+func shUsePlanRest(b []byte, tbl int32, ls int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
+	wantV := want.V
+	// Every other feature the caller asks for, at the last stage.
+	var n int32 = int32(len(wantV))
+	var i int32 = 0
+	var step int32 = 1
+	if n > 0 {
+		if wantV[0] == ShFeatureMarker() {
+			i = 1
+			step = 2
+		}
+	}
+	for i < n {
+		var tag int32 = wantV[i]
+		if shUseKnown(tag) == 0 {
+			shAddCommon(b, tbl, ls, tag, 6, want, out, where)
+		}
+		i += step
+	}
+	return 0
+}
+
+func shUsePlan(b []byte, tbl int32, ls int32, want *port.Cells, out *port.Cells) int32 {
+	// Stages: 0 rvrn and the required feature, 1 the default glyph
+	// pre-processing group, 2 rphf, 3 pref, 4 the orthographic unit
+	// group -- each per syllable -- then over the whole run 5 the
+	// topographical forms and 6 the standard typographic presentation
+	// with the common features and the caller's.
+	port.CellsDrop(out, 0)
+	var where *port.Cells = port.NewCells()
+	var req int32 = fontbytes.FbU16(b, ls+2)
+	shWhereStart(where)
+	if req != 65535 {
+		shAddFeature(b, tbl, req, want, out, where, 1)
+	}
+	shAddForced(b, tbl, ls, 1920365166, 0, 1, want, out, where)
+	shAddCommon(b, tbl, ls, 1819570785, 0, want, out, where)
+	shAddCommon(b, tbl, ls, 1819570797, 0, want, out, where)
+	shAddForced(b, tbl, ls, 1819239276, 1, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1667460464, 1, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1853188980, 1, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1634429038, 1, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1919969382, 2, ShUseMaskRphf(), want, out, where)
+	shAddForced(b, tbl, ls, 1886545254, 3, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1919644262, 4, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1633842790, 4, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1651275622, 4, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1751215206, 4, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1886614630, 4, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1986098293, 4, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1667916660, 4, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1769172844, 5, shMaskForAction(0), want, out, where)
+	shAddForced(b, tbl, ls, 1768843636, 5, shMaskForAction(6), want, out, where)
+	shAddForced(b, tbl, ls, 1835361385, 5, shMaskForAction(4), want, out, where)
+	shAddForced(b, tbl, ls, 1718185569, 5, shMaskForAction(1), want, out, where)
+	shAddForced(b, tbl, ls, 1633842803, 6, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1651275635, 6, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1751215214, 6, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1886545267, 6, 1, want, out, where)
+	shAddForced(b, tbl, ls, 1886614643, 6, 1, want, out, where)
+	shAddCommon(b, tbl, ls, 1919707495, 6, want, out, where)
+	shAddCommon(b, tbl, ls, 1667329140, 6, want, out, where)
+	shAddCommon(b, tbl, ls, 1668049255, 6, want, out, where)
+	shAddCommon(b, tbl, ls, 1818847073, 6, want, out, where)
+	shAddCommon(b, tbl, ls, 1919118452, 6, want, out, where)
+	shAddCommon(b, tbl, ls, 1684826471, 6, want, out, where)
+	shUsePlanRest(b, tbl, ls, want, out, where)
+	shSortPlan(out)
+	return 0
+}
+
+func shUseSnap(buf *port.Cells, snap *port.Cells) int32 {
+	// Each row's glyph and cluster, to tell afterwards what a stage
+	// substituted.
+	port.CellsDrop(snap, 0)
+	var i int32 = 0
+	for i < ShBufferLen(buf) {
+		port.CellsPush(snap, ShGlyphAt(buf, i))
+		port.CellsPush(snap, ShClusterAt(buf, i))
+		i += 1
+	}
+	return 0
+}
+
+func shUseSubstituted(snap *port.Cells, buf *port.Cells, i int32) int32 {
+	snapV := snap.V
+	// 1 when the stage since `sh-use-snap` substituted row `i`: its
+	// glyph is not the one its row had -- or, when the buffer changed
+	// length, the one the first row of its cluster had, or that
+	// cluster no longer has as many rows. HarfBuzz keeps a flag; a
+	// substitution of a glyph by itself is the one case this misses.
+	var n int32 = ShBufferLen(buf)
+	var was int32 = int32(len(snapV)) / 2
+	if n == was {
+		if snapV[i*2] != ShGlyphAt(buf, i) {
+			return 1
+		}
+		return 0
+	}
+	var cl int32 = ShClusterAt(buf, i)
+	var j int32 = 0
+	var first int32 = -1
+	var before int32 = 0
+	var after int32 = 0
+	for j < was {
+		if snapV[(j*2)+1] == cl {
+			if first < 0 {
+				first = j
+			}
+			before += 1
+		}
+		j += 1
+	}
+	j = 0
+	for j < n {
+		if ShClusterAt(buf, j) == cl {
+			after += 1
+		}
+		j += 1
+	}
+	if first < 0 {
+		return 1
+	}
+	if before != after {
+		return 1
+	}
+	if snapV[first*2] != ShGlyphAt(buf, i) {
+		return 1
+	}
+	return 0
+}
+
+func shUseHalant(buf *port.Cells, i int32) int32 {
+	// H, HVM or IS that is not a ligature (`is_halant_use`).
+	var c int32 = shUseCat(buf, i)
+	if (c == 12) || ((c == 53) || (c == 44)) {
+		if (ShLigId(buf, i) == 0) || (ShLigComp(buf, i) > 0) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func shUsePostBase(buf *port.Cells, i int32) int32 {
+	// 1 for a glyph a repha stops in front of: a final or medial
+	// consonant, a dependent vowel, a vowel or final modifier, a halant.
+	var c int32 = shUseCat(buf, i)
+	if (c >= 24) && (c <= 30) {
+		return 1
+	}
+	if (c >= 33) && (c <= 35) {
+		return 1
+	}
+	if (c == 22) || (c == 23) {
+		return 1
+	}
+	if (c >= 37) && (c <= 39) {
+		return 1
+	}
+	if (c >= 45) && (c <= 47) {
+		return 1
+	}
+	return shUseHalant(buf, i)
+}
+
+func shUseCircle(b []byte, rows *port.Cells) int32 {
+	// A broken syllable's dotted circle, after any leading repha, in
+	// the cluster and with the mask of the syllable's first glyph, as
+	// category B. A font without U+25CC gets none.
+	var circle int32 = cmap.GlyphFor(b, 9676)
+	var n int32 = ShBufferLen(rows)
+	if (circle <= 0) || (n == 0) {
+		return 0
+	}
+	var cl int32 = ShClusterAt(rows, 0)
+	var mask int32 = (ShMaskAt(rows, 0) % 256) + 256
+	var at int32 = 0
+	var k int32 = n
+	for (at < n) && (shUseCat(rows, at) == 18) {
+		at += 1
+	}
+	shIndicGlyph(rows, circle, cl, mask)
+	for k > at {
+		shCopyRow(rows, k, k-1)
+		k -= 1
+	}
+	var f int32 = 0
+	for f < 12 {
+		port.CellsSet(rows, (at*12)+f, 0)
+		f += 1
+	}
+	shSetRow(rows, at, circle, cl, 0, 0, 0, 0)
+	shSetAttach(rows, at, -1, 0)
+	shSetMask(rows, at, mask)
+	return 1
+}
+
+func shUseReorder(rows *port.Cells, kind int32, temp *port.Cells) int32 {
+	// HarfBuzz's `reorder_syllable_use`: a repha moves towards the end,
+	// before the first post-base glyph; a pre-base vowel or vowel
+	// modifier moves to the start, or to just after the last halant
+	// before it. Only clusters of a base, a symbol, or broken ones.
+	if (kind != 0) && ((kind != 1) && ((kind != 2) && ((kind != 5) && (kind != 7)))) {
+		return 0
+	}
+	var n int32 = ShBufferLen(rows)
+	if (n > 1) && (shUseCat(rows, 0) == 18) {
+		var r int32 = 1
+		var going int32 = 1
+		for (going == 1) && (r < n) {
+			var post int32 = shUsePostBase(rows, r)
+			if (post == 1) || (r == (n - 1)) {
+				if post == 1 {
+					r -= 1
+				}
+				shIndicMove(rows, 0, r, temp)
+				going = 0
+			} else {
+				r += 1
+			}
+		}
+	}
+	var j int32 = 0
+	var i int32 = 0
+	for i < n {
+		var c int32 = shUseCat(rows, i)
+		if shUseHalant(rows, i) == 1 {
+			j = i + 1
+		} else if ((c == 22) || (c == 23)) && ((ShLigComp(rows, i) == 0) && (j < i)) {
+			shIndicMove(rows, i, j, temp)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func shUseRecord(rows *port.Cells, snap *port.Cells, rphf int32) int32 {
+	// After `rphf` (rphf 1): the first substituted glyph among the
+	// leading ones it could reach becomes a repha, category R. After
+	// `pref` (rphf 0): the first substituted glyph becomes VPre, which
+	// it then reorders like.
+	var n int32 = ShBufferLen(rows)
+	var i int32 = 0
+	for i < n {
+		if rphf == 1 {
+			if shBit(ShMaskAt(rows, i), ShUseMaskRphf()) == 0 {
+				return 0
+			}
+		}
+		if shUseSubstituted(snap, rows, i) == 1 {
+			if rphf == 1 {
+				shUseSetCat(rows, i, 18)
+			} else {
+				shUseSetCat(rows, i, 22)
+			}
+			return 0
+		}
+		i += 1
+	}
+	return 0
+}
+
+func shUseTopographical(buf *port.Cells, spans *port.Cells) int32 {
+	spansV := spans.V
+	// HarfBuzz's `setup_topographical_masks` for a script that does not
+	// join like Arabic: a cluster after a cluster joins it, the first
+	// of a run `init` (alone `isol`), the last `fina`, the rest `medi`;
+	// a hieroglyph cluster or anything that is no cluster breaks the run.
+	// Forms: -1 none, 0 isol, 1 init, 2 medi, 3 fina.
+	var s int32 = 0
+	var lastForm int32 = -1
+	var lastStart int32 = 0
+	var isol int32 = shMaskForAction(0)
+	var init int32 = shMaskForAction(6)
+	var medi int32 = shMaskForAction(4)
+	var fina int32 = shMaskForAction(1)
+	for s < int32(len(spansV)) {
+		var start int32 = spansV[s]
+		var end int32 = spansV[s+1]
+		var kind int32 = spansV[s+2]
+		if (kind == 6) || (kind == 8) {
+			lastForm = -1
+		} else {
+			var join int32 = 0
+			var k int32 = lastStart
+			var m int32 = init
+			if (lastForm == 3) || (lastForm == 0) {
+				join = 1
+			}
+			if join == 1 {
+				if lastForm == 3 {
+					m = medi
+				}
+				for k < start {
+					shSetMask(buf, k, 1+m)
+					k += 1
+				}
+			}
+			m = isol
+			lastForm = 0
+			if join == 1 {
+				m = fina
+				lastForm = 3
+			}
+			k = start
+			for k < end {
+				shSetMask(buf, k, 1+m)
+				k += 1
+			}
+		}
+		lastStart = start
+		s += 3
+	}
+	return 0
+}
+
+func shUseGsub(b []byte, tbl int32, ls int32, norm *port.Cells, cps *port.Cells, script int32, want *port.Cells, buf *port.Cells, plan *port.Cells, work *port.Cells) int32 {
+	normV := norm.V
+	// The USE shaper's substitution, syllable by syllable and then over
+	// the whole run, into `buf` with every mask the global one plus its
+	// topographical form.
+	var syl *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var stage *port.Cells = port.NewCells()
+	var snap *port.Cells = port.NewCells()
+	var temp *port.Cells = port.NewCells()
+	var spans *port.Cells = port.NewCells()
+	var joins int32 = ustable.UsJoins(script)
+	var from int32 = 0
+	var s int32 = 0
+	shUsePlan(b, tbl, ls, want, plan)
+	shUseSyllables(norm, syl)
+	if joins == 1 {
+		ShArabicJoining(cps, work)
+	}
+	port.CellsDrop(buf, 0)
+	for s < port.CellsLen(syl) {
+		var end int32 = port.CellsAt(syl, s)
+		var kind int32 = port.CellsAt(syl, s+1)
+		var firstCat int32 = ustable.UsCategory(normV[from*2])
+		var startRow int32 = ShBufferLen(buf)
+		var i int32 = from
+		port.CellsDrop(rows, 0)
+		for i < end {
+			var cp int32 = normV[i*2]
+			var cl int32 = normV[(i*2)+1]
+			var at int32 = ShBufferLen(rows)
+			var mask int32 = 1
+			if joins == 1 {
+				if cl < port.CellsLen(work) {
+					mask += shMaskForAction(port.CellsAt(work, cl) % 8)
+				}
+			}
+			if (at == 0) || ((firstCat != 18) && (at < 3)) {
+				mask += ShUseMaskRphf()
+			}
+			shIndicGlyph(rows, cmap.GlyphFor(b, cp), cl, mask+(256*ustable.UsCategory(cp)))
+			ShSetHidden(rows, at, ShIgnorable(cp))
+			if joins == 1 {
+				if cl < port.CellsLen(work) {
+					if port.CellsAt(work, cl) >= 8 {
+						shSetUnsafe(rows, at, 1)
+					}
+				}
+			}
+			i += 1
+		}
+		var count int32 = ShBufferLen(rows)
+		shMarkUnsafe(rows, 0, count)
+		shIndicStage(plan, 0, stage)
+		shIndicApply(b, tbl, stage, rows)
+		shIndicStage(plan, 1, stage)
+		shIndicApply(b, tbl, stage, rows)
+		shUseSnap(rows, snap)
+		shIndicStage(plan, 2, stage)
+		shIndicApply(b, tbl, stage, rows)
+		shUseRecord(rows, snap, 1)
+		shUseSnap(rows, snap)
+		shIndicStage(plan, 3, stage)
+		shIndicApply(b, tbl, stage, rows)
+		shUseRecord(rows, snap, 0)
+		shIndicStage(plan, 4, stage)
+		shIndicApply(b, tbl, stage, rows)
+		if kind == 7 {
+			shUseCircle(b, rows)
+		}
+		shUseReorder(rows, kind, temp)
+		i = 0
+		for i < ShBufferLen(rows) {
+			var cl int32 = ShClusterAt(rows, i)
+			var u int32 = 0
+			if cl != normV[(from*2)+1] {
+				u = 1
+			}
+			if joins == 1 {
+				if cl < port.CellsLen(work) {
+					if port.CellsAt(work, cl) >= 8 {
+						u = 1
+					}
+				}
+			}
+			shSetUnsafe(rows, i, u)
+			i += 1
+		}
+		i = 0
+		for i < ShBufferLen(rows) {
+			var low int32 = ShMaskAt(rows, i) % 256
+			if shBit(low, ShUseMaskRphf()) == 1 {
+				low -= ShUseMaskRphf()
+			}
+			shIndicAppend(buf, rows, i, low)
+			i += 1
+		}
+		port.CellsPush(spans, startRow)
+		port.CellsPush(spans, ShBufferLen(buf))
+		port.CellsPush(spans, kind)
+		from = end
+		s += 2
+	}
+	if joins == 0 {
+		shUseTopographical(buf, spans)
+	}
+	shIndicStage(plan, 5, stage)
+	shIndicApply(b, tbl, stage, buf)
+	shIndicStage(plan, 6, stage)
+	shIndicApply(b, tbl, stage, buf)
+	return 0
+}
+
+func ShUseLangsys(b []byte, tbl int32, script int32, lang int32) int32 {
+	// The GSUB language system the USE shaper runs with, or -1 when
+	// the font does not name this script (HarfBuzz falls back to the
+	// default shaper on `DFLT` or `latn`) or the script is not USE's.
+	// An Indic script goes to USE only under its `dev3`-style tag.
+	if tbl < 0 {
+		return -1
+	}
+	if ustable.UsScript(script) == 1 {
+		var own int32 = shScriptTableWithFallback(b, tbl, script, 0)
+		if own < 0 {
+			return -1
+		}
+		return shLangsys(b, own, lang)
+	}
+	var third int32 = ShIndicUseTag(script)
+	if third < 0 {
+		return -1
+	}
+	var st int32 = shScriptTableWithFallback(b, tbl, third, 0)
+	if st < 0 {
+		return -1
+	}
+	return shLangsys(b, st, lang)
+}
+
+func ShSyllabicScript(script int32) int32 {
+	// 1 for a script a syllabic shaper (Indic or USE) may take, whose
+	// glyphs can leave their characters' order.
+	if ShIndicModernTag(script) >= 0 {
+		return 1
+	}
+	if ShIndicUseTag(script) >= 0 {
+		return 1
+	}
+	return ustable.UsScript(script)
+}
+
+func ShSyllabicLangsys(b []byte, tbl int32, script int32, lang int32) int32 {
+	// The language system a syllabic shaper runs this font's text
+	// with, or -1 when the font sends it to the default shaper.
+	var u int32 = ShUseLangsys(b, tbl, script, lang)
+	if u >= 0 {
+		return u
+	}
+	return ShIndicLangsys(b, tbl, script, lang)
 }
 
 func shGenericGsub(b []byte, gsub int32, cps *port.Cells, norm *port.Cells, script int32, lang int32, want *port.Cells, flip int32, work *port.Cells, plan *port.Cells, buf *port.Cells) int32 {
@@ -5272,13 +6113,54 @@ func shGenericGsub(b []byte, gsub int32, cps *port.Cells, norm *port.Cells, scri
 	return 0
 }
 
+func shFlipNorm(norm *port.Cells, out *port.Cells) int32 {
+	normV := norm.V
+	// The normalized pairs with their graphemes reversed, each kept in
+	// its own order: what `sh-native-index` reads one at a time, all at
+	// once, for the syllabic shapers.
+	port.CellsDrop(out, 0)
+	var n int32 = int32(len(normV)) / 2
+	var hi int32 = n
+	for hi > 0 {
+		var cl int32 = normV[((hi-1)*2)+1]
+		var lo int32 = hi - 1
+		for (lo > 0) && (normV[((lo-1)*2)+1] == cl) {
+			lo -= 1
+		}
+		var k int32 = lo
+		for k < hi {
+			port.CellsPush(out, normV[k*2])
+			port.CellsPush(out, normV[(k*2)+1])
+			k += 1
+		}
+		hi = lo
+	}
+	return 0
+}
+
 func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32, pd *port.Cells, f int32) int32 {
-	ShNormalize(b, cps, norm, work)
+	// A SYLLABIC SCRIPT FORCED RIGHT TO LEFT is shaped by its own shaper
+	// over its graphemes reversed (HarfBuzz's
+	// `hb_ensure_native_direction`, which reverses before choosing the
+	// shaper), so `flip` hands Indic and USE the reversed text.
 	var gsub int32 = ShTable(b, ShTagGsub())
 	var indicTag int32 = ShIndicModernTag(script)
+	var useLs int32 = -1
+	var posScript int32 = script
 	var indicLs int32 = -1
 	var modern int32 = 0
-	if (gsub >= 0) && ((indicTag >= 0) && (flip == 0)) {
+	if gsub >= 0 {
+		useLs = ShUseLangsys(b, gsub, script, lang)
+		if (useLs >= 0) && (ustable.UsScript(script) == 0) {
+			posScript = ShIndicUseTag(script)
+		}
+	}
+	if useLs >= 0 {
+		shUseNormalize(b, cps, norm, work)
+	} else {
+		ShNormalize(b, cps, norm, work)
+	}
+	if (gsub >= 0) && ((indicTag >= 0) && (useLs < 0)) {
 		var st int32 = shScriptTableWithFallback(b, gsub, script, 0)
 		if st >= 0 {
 			indicLs = shLangsys(b, st, lang)
@@ -5287,7 +6169,15 @@ func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *po
 			}
 		}
 	}
-	if indicLs >= 0 {
+	if (flip == 1) && ((useLs >= 0) || (indicLs >= 0)) {
+		var flipped *port.Cells = port.NewCells()
+		shFlipNorm(norm, flipped)
+		port.CellsDrop(norm, 0)
+		port.CellsAppend(norm, flipped, 0, port.CellsLen(flipped))
+	}
+	if useLs >= 0 {
+		shUseGsub(b, gsub, useLs, norm, cps, script, want, buf, plan, work)
+	} else if indicLs >= 0 {
 		if script == shTagBeng() {
 			shIndicSplitMatras(b, norm, work, 2507, 2508)
 			shIndicGsub(b, gsub, indicLs, work, want, buf, plan, modern, script)
@@ -5309,11 +6199,14 @@ func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *po
 		shSetRow(buf, gi, g, cl, h, metrics.Advance(b, g), 0, 0)
 		gi += 1
 	}
-	shApplyLegacy(b, script, lang, want, buf, rtl)
 	var gpos int32 = ShTable(b, ShTagGpos())
-	ShPlan(b, gpos, script, lang, want, plan)
+	if useLs >= 0 {
+		shZeroMarksEarly(b, buf, gpos)
+	}
+	shApplyLegacy(b, posScript, lang, want, buf, rtl)
+	ShPlan(b, gpos, posScript, lang, want, plan)
 	ShPositionX(b, plan, buf, rtl, pd, f)
-	if indicLs < 0 {
+	if (indicLs < 0) && (useLs < 0) {
 		ShZeroMarks(b, buf)
 	}
 	ShPropagate(buf, rtl)
@@ -5900,6 +6793,9 @@ func ShCutFree(b []byte, script int32, lang int32, want *port.Cells, g int32) in
 		return 0
 	}
 	if (script == ShTagArab()) || (ShIndicModernTag(script) >= 0) {
+		return 0
+	}
+	if ShUseLangsys(b, ShTable(b, ShTagGsub()), script, lang) >= 0 {
 		return 0
 	}
 	if ShSkipped(b, 8, g) == 1 {

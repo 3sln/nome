@@ -221,6 +221,31 @@ font-pack faces. Tamil comes from the same upstream `noto-fonts` revision,
 The shaping and engine gates use them to exercise Indic syllables,
 OpenType script selection, and contextual substitutions and positioning.
 
+### Noto USE and mark-order fixtures (B9)
+
+Subsets of unmodified Noto faces from the same upstream `noto-fonts`
+revision, `ffebf8c1ee449e544955a7e813c54f9b73848eac` (`hinted/ttf/`), under
+the SIL Open Font License 1.1 in `NotoSansIndic-OFL.txt` (that revision's
+licence), made with HarfBuzz 14.3.1's `hb-subset --unicodes=…`, which keeps
+every GSUB/GPOS lookup the kept characters reach:
+
+| File | Upstream face (SHA-256) | Kept | SHA-256 |
+| --- | --- | --- | --- |
+| `NotoSansJavaneseSubset.ttf` | `NotoSansJavanese-Regular.ttf` (`58aea15b…4c6a`) | U+0020, U+00A0, U+200B–200D, U+2060, U+25CC, U+A980–A9DF | `6807e0b3fdcebddc9e03a779b65a4ef17212a3ec0eae2909830a22f0928561d1` |
+| `NotoSansBalineseSubset.ttf` | `NotoSansBalinese-Regular.ttf` (`9b82c9de…9577`) | the same and U+1B00–1B7F | `2bdef1d645aa996735849db239668dcc384c905f21a465d5c731a9632d1fac7f` |
+| `NotoSansSinhalaSubset.ttf` | `NotoSansSinhala-Regular.ttf` (`a9665493…f7c`) | the same and the common Sinhala letters and signs | `7f6b8da31596956d288d0460938836a714714f3496665e9f1ca812beb9e674a6` |
+| `NotoSerifTibetanSubset.ttf` | `NotoSerifTibetan-Regular.ttf` (`3dd3876c…fd7c`) | eight consonants, their subjoined forms, the vowels and signs | `f64decf26ea91243235f22750197f644e15979d4f823c6ff52c88a5f6bc0e125` |
+| `NotoSansChamSubset.ttf` | `NotoSansCham-Regular.ttf` (`eac19ce3…c2f`) | U+AA00–AA5F | `a891db9079c90218477a67172046cff62b9c2341f04f380b6e5e7f317aa84e0b` |
+| `NotoSansTeluguMarks.ttf` | `NotoSansTelugu-Regular.ttf` (`2c05072e…f7d`) | U+0C15–0C17, U+0C3E–0C56 | `44d1713d7fb28e40d38513f0dd2a7ea1c8f57abaf3d18bfca96efacc053e922b` |
+| `NotoSansThaiMarks.ttf` | `NotoSansThai-Regular.ttf` (`404ddfb5…acc`) | U+0E01–0E03, U+0E31–0E3A, U+0E47–0E4E | `ba26b9adcd05084cb679c33b2703864b8750dbf6004555de588502e5965d41d9` |
+
+The first five carry the Universal Shaping Engine's features in `java`,
+`bali`, `sinh`, `tibt` and `cham` (`pref`, `rphf`, `blwf`, `pstf`, `vatu`,
+`abvs`, `blws`, `pres`, `psts`); the Telugu and Thai ones draw the marks
+whose modified combining classes `sh-ccc` permutes, shaped as Latin so only
+normalization is under test. The oracle is `hb-shape`, run (`bb shape`, `bb
+engine` "B9 complex scripts").
+
 ### NotoSansCJKjpVertical.otf (B9)
 
 A subset of the D1324 font pack's pinned Noto Sans CJK JP Regular

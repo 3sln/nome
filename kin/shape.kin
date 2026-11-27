@@ -21,7 +21,7 @@
 ;; something else passes its own.
 (ns nome.shape
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
-            [nome.port :refer [blob-len cells-len cells-at cells-push cells-set cells-drop]]
+            [nome.port :refer [blob-len cells-len cells-at cells-push cells-set cells-drop cells-append]]
             [nome.fontbytes :refer [fb-u16]]
             [nome.cmap :refer [table-offset glyph-for]]
             [nome.metrics :refer [advance]]
@@ -29,6 +29,8 @@
             [nome.normalize :refer [nz-ccc-of nz-composite nz-decompose-one]]
             [nome.igtable :refer [ig-range-count ig-range-at]]
             [nome.jntable :refer [jn-range-count jn-range-at]]
+            [nome.ustable :refer [us-category us-next us-accepts us-script us-joins]]
+            [nome.lttable :refer [lt-first lt-key-at lt-tag-at]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               and or + - * < > <= >= == != quot rem]]))
 
@@ -483,24 +485,55 @@
 (defn ^I32 sh-script-table [^Blob b ^I32 tbl ^I32 script]
   (return (sh-script-table-with-fallback b tbl script 1)))
 
-(defn ^I32 sh-langsys [^Blob b ^I32 script-off ^I32 lang]
-  (comment "The LangSys for a language tag, falling back to the script's")
-  (comment "default one. `dflt` names the default explicitly and is the same")
-  (comment "thing.")
+(defn ^I32 sh-langsys-record [^Blob b ^I32 script-off ^I32 tag]
+  (comment "The LangSys a script names for one tag, or -1.")
   (let [^I32 n (fb-u16 b (+ script-off 2))
-        ^:mut ^I32 i 0
-        ^:mut ^I32 found -1]
-    (if (!= lang (sh-tag-dflt-lang))
-      (while (< i n)
-        (do (let [^I32 rec (+ (+ script-off 4) (* i 6))]
-              (if (== (sh-u32 b rec) lang)
-                (set found (+ script-off (fb-u16 b (+ rec 4))))))
-            (set i (+ i 1)))))
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 rec (+ (+ script-off 4) (* i 6))]
+        (if (== (sh-u32 b rec) tag)
+          (return (+ script-off (fb-u16 b (+ rec 4)))))
+        (set i (+ i 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 sh-bcp47-key [^I32 lang]
+  (comment "1 when `lang` is a BCP 47 primary subtag packed like a tag (lower")
+  (comment "case, space padded: `mr  `), which the shaper maps to OpenType")
+  (comment "language systems itself, rather than an OpenType tag (`MAR `,")
+  (comment "and `dflt`).")
+  (if (== lang (sh-tag-dflt-lang)) (return 0))
+  (let [^I32 first (quot lang 16777216)]
+    (if (and (>= first 97) (<= first 122)) (return 1)))
+  (return 0))
+
+(defn ^I32 sh-langsys [^Blob b ^I32 script-off ^I32 lang]
+  (comment "The LangSys for a language, falling back to the script's default")
+  (comment "one. `dflt` names the default explicitly and is the same thing.")
+  (comment "")
+  (comment "S4: A BCP 47 SUBTAG TRIES ITS OPENTYPE TAGS IN ORDER")
+  (comment "(`nome.lttable`, HarfBuzz's `hb_ot_tags_from_language` and")
+  (comment "`hb_ot_layout_script_select_language`): `mr` asks for `MAR `,")
+  (comment "and a three-letter subtag the table does not name for its own")
+  (comment "letters upper-cased -- unless the table blocks it. HarfBuzz asks")
+  (comment "for at most three.")
+  (let [^:mut ^I32 found -1]
+    (if (== (sh-bcp47-key lang) 1)
+      (let [^I32 row (lt-first lang)]
+        (if (>= row 0)
+          (let [^:mut ^I32 k row]
+            (while (and (< found 0) (and (< k (+ row 3)) (== (lt-key-at k) lang)))
+              (do (if (!= (lt-tag-at k) 0)
+                    (set found (sh-langsys-record b script-off (lt-tag-at k))))
+                  (set k (+ k 1)))))
+          (if (and (== (rem lang 256) 32) (!= (rem (quot lang 256) 256) 32))
+            (set found (sh-langsys-record b script-off (- lang 538976256))))))
+      (if (!= lang (sh-tag-dflt-lang))
+        (set found (sh-langsys-record b script-off lang))))
     (if (>= found 0)
       (return found))
     (let [^I32 d (fb-u16 b script-off)]
       (if (== d 0)
-        (return -1))
+        (return (sh-langsys-record b script-off (sh-tag-dflt-lang))))
       (return (+ script-off d)))))
 
 (defn ^:pub ^I32 sh-indic-langsys [^Blob b ^I32 tbl ^I32 script ^I32 lang]
@@ -2232,7 +2265,10 @@
         ^I32 adv (sh-advance-at buf i)
         ^I32 xo (sh-x-offset-at buf i)
         ^I32 yo (sh-y-offset-at buf i)]
-    (sh-set-row buf i g cl h (+ adv xa) (+ xo xp) (+ yo yp)))
+    (sh-set-row buf i g cl h (+ adv xa) (+ xo xp) (+ yo yp))
+    (comment "1 when it moved anything: HarfBuzz's `apply_value` answer, which")
+    (comment "is what decides whether a pair is unsafe to break.")
+    (if (or (!= xa 0) (or (!= xp 0) (!= yp 0))) (return 1)))
   (return 0))
 
 (defn ^I32 sh-anchor-x [^Blob b ^I32 a]
@@ -2287,10 +2323,11 @@
             (do (if (== took 0)
                   (let [^I32 rec (+ (+ set-off 2) (* i (+ (+ 2 w1) w2)))]
                     (if (== (fb-u16 b rec) g2)
-                      (do (sh-apply-value b (+ rec 2) vf1 buf at)
-                          (sh-apply-value b (+ (+ rec 2) w1) vf2 buf second)
-                          (sh-mark-unsafe buf at (+ second 1))
-                          (set took 1)))))
+                      (let [^I32 moved (+ (sh-apply-value b (+ rec 2) vf1 buf at)
+                                          (sh-apply-value b (+ (+ rec 2) w1) vf2 buf second))]
+                        (if (or (> moved 0) (> w2 0))
+                          (sh-mark-unsafe buf at (+ second 1)))
+                        (set took 1)))))
                 (set i (+ i 1))))
           (if (== took 1)
             (do (if (> w2 0)
@@ -2303,10 +2340,14 @@
               ^I32 n2 (fb-u16 b (+ st 14))
               ^I32 c1 (sh-class-of b cd1 (sh-glyph-at buf at))
               ^I32 c2 (sh-class-of b cd2 g2)]
-          (let [^I32 rec (+ (+ st 16) (* (+ (* c1 n2) c2) (+ w1 w2)))]
-            (sh-apply-value b rec vf1 buf at)
-            (sh-apply-value b (+ rec w1) vf2 buf second))
-          (sh-mark-unsafe buf at (+ second 1))
+          (let [^I32 rec (+ (+ st 16) (* (+ (* c1 n2) c2) (+ w1 w2)))
+                ^I32 moved (+ (sh-apply-value b rec vf1 buf at)
+                              (sh-apply-value b (+ rec w1) vf2 buf second))]
+            ;; A PAIR THAT MOVES NOTHING IS NOT UNSAFE TO BREAK (HarfBuzz's
+            ;; PairPosFormat2): a class pair whose value is zero -- every pair
+            ;; of class 0 -- changes no position, so cutting it changes none.
+            (if (or (> moved 0) (> w2 0))
+              (sh-mark-unsafe buf at (+ second 1))))
           (if (> w2 0)
             (return (+ (- second at) 1)))
           (return (- second at))))))
@@ -2956,6 +2997,25 @@
                 ^I32 yo (sh-y-offset-at buf i)]
             (if (== (sh-glyph-class b g) 3)
               (sh-set-row buf i g cl h 0 xo yo)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 sh-zero-marks-early [^Blob b ^:mut ^Cells buf ^I32 gpos]
+  (comment "`sh-zero-marks` before GPOS, as the USE shaper does it. With no")
+  (comment "GPOS table the width moves into the offset, so the mark hangs")
+  (comment "over the glyph before it (HarfBuzz's `adjust_mark_offsets`).")
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 g (sh-glyph-at buf i)]
+            (if (== (sh-glyph-class b g) 3)
+              (let [^I32 adv (sh-advance-at buf i)
+                    ^I32 cl (sh-cluster-at buf i)
+                    ^I32 h (sh-hidden-at buf i)
+                    ^I32 yo (sh-y-offset-at buf i)
+                    ^:mut ^I32 xo (sh-x-offset-at buf i)]
+                (if (< gpos 0) (set xo (- xo adv)))
+                (sh-set-row buf i g cl h 0 xo yo))))
           (set i (+ i 1)))))
   (return 0))
 
@@ -3785,11 +3845,21 @@
                     (set i (+ i 1))))
               (sh-indic-final ordered reph halant initial script pair))
             (let [^:mut ^I32 unsafe-start 0]
+              ;; A LEFT MATRA THAT DID NOT START A WORD IS UNSAFE TO BREAK
+              ;; FROM THE GLYPH BEFORE IT (HarfBuzz's unsafe_to_break(start-1,
+              ;; start+1)): whichever of the two clusters is the later one is
+              ;; flagged, which in a run forced right to left is the
+              ;; syllable before.
               (if (and (> (sh-buffer-len ordered) 0) (== initial 0))
                 (if (== (sh-indic-class ordered 0) 6)
-                  (if (and (> from 0)
-                           (> (sh-cluster-at ordered 0) (cells-at norm (- (* from 2) 1))))
-                    (set unsafe-start 1))))
+                  (if (> from 0)
+                    (let [^I32 before (cells-at norm (- (* from 2) 1))
+                          ^I32 here (sh-cluster-at ordered 0)]
+                      (if (> here before) (set unsafe-start 1))
+                      (if (< here before)
+                        (let [^:mut ^I32 k (- (sh-buffer-len buf) 1)]
+                          (while (and (>= k 0) (== (sh-cluster-at buf k) before))
+                            (do (sh-set-unsafe buf k 1) (set k (- k 1))))))))))
               (sh-indic-stage plan 12 stage)
               (sh-indic-apply b tbl stage ordered)
               (set i 0)
@@ -3802,6 +3872,533 @@
             (if (== (sh-indic-class-at norm (- end 1) script) 10) (set previous 0))
             (set from end)))))
   (return 0))
+
+;; ------------------------------------------------------------- USE
+;;
+;; THE UNIVERSAL SHAPING ENGINE (Microsoft's USE specification, as HarfBuzz
+;; 14.3.1's `hb-ot-shaper-use.cc` implements it) for the Brahmic and other
+;; complex scripts that have no shaper of their own -- Javanese, Balinese,
+;; Sinhala, Tibetan, Cham and seventy more (`us-script`), and an Indic
+;; script whose font names the `dev3`-style tag.
+;;
+;; Every character has a USE CATEGORY (`nome.ustable`, generated from the
+;; UCD), and the categories cut the text into SYLLABLES by the
+;; specification's grammar, compiled to a DFA. Each syllable is shaped in a
+;; buffer of its own, which is what HarfBuzz's per-syllable features mean:
+;; `locl ccmp nukt akhn`, then `rphf` on the first glyphs (a repha it
+;; substitutes becomes category R), then `pref` (a pre-base form it
+;; substitutes becomes VPre), then the basic forms `rkrf abvf blwf half
+;; pstf vatu cjct`. Then a broken syllable gets its dotted circle, a repha
+;; moves after the base and pre-base forms move to the front, and the
+;; syllables go back together for the topographical features (`isol init
+;; medi fina`, joined syllable to syllable or, for a script that joins like
+;; Arabic, by the joining machine) and the presentation features over the
+;; whole run. The category rides in the glyph's mask above the eight
+;; feature bits, so substitutions and moves carry it.
+
+(defn ^:pub ^I32 sh-use-mask-rphf [] (return 8))
+
+(defn ^I32 sh-use-cat [^Cells buf ^I32 i]
+  (return (quot (sh-mask-at buf i) 256)))
+
+(defn ^I32 sh-use-set-cat [^:mut ^Cells buf ^I32 i ^I32 cat]
+  (let [^I32 low (rem (sh-mask-at buf i) 256)]
+    (sh-set-mask buf i (+ low (* cat 256))))
+  (return 0))
+
+(defn ^I32 sh-is-mark [^I32 cp]
+  (comment "A combining mark (Mn, Mc, Me): `sh-continues` less the ZWJ.")
+  (if (== cp 8205) (return 0))
+  (return (sh-continues cp)))
+
+(declarefn sh-use-decompose)
+(defn ^I32 sh-use-decompose [^Blob b ^I32 cp ^I32 cl ^:mut ^Cells out
+                             ^:mut ^Cells parts ^I32 depth]
+  (comment "HarfBuzz's `decompose` with no short circuit: a character")
+  (comment "decomposes whenever its second piece has a glyph and its first")
+  (comment "has one or decomposes itself, whether or not the font has the")
+  (comment "composite. Answers how many (code point, cluster) pairs it wrote.")
+  (if (> depth 8) (return 0))
+  (cells-drop parts 0)
+  (if (== (nz-decompose-one cp parts) 0) (return 0))
+  (let [^I32 a (cells-at parts 0)
+        ^:mut ^I32 two 0
+        ^:mut ^I32 z 0]
+    (if (== (cells-len parts) 2) (do (set two 1) (set z (cells-at parts 1))))
+    (if (== two 1) (if (== (sh-has-glyph b z) 0) (return 0)))
+    (let [^I32 got (sh-use-decompose b a cl out parts (+ depth 1))]
+      (if (> got 0)
+        (do (if (== two 1) (do (cells-push out z) (cells-push out cl)))
+            (return (+ got two)))))
+    (if (== (sh-has-glyph b a) 1)
+      (do (cells-push out a) (cells-push out cl)
+          (if (== two 1) (do (cells-push out z) (cells-push out cl)))
+          (return (+ 1 two)))))
+  (return 0))
+
+(defn ^I32 sh-use-recompose [^Blob b ^:mut ^Cells buf]
+  (comment "HarfBuzz's composition round as the USE shaper runs it: only a")
+  (comment "MARK composes, onto the last starter, when nothing between them")
+  (comment "has its combining class or more -- and never onto a starter that")
+  (comment "is itself a mark, so a split vowel sign stays split.")
+  (let [^I32 n (quot (cells-len buf) 2)]
+    (if (< n 2) (return 0))
+    (let [^:mut ^I32 starter 0
+          ^:mut ^I32 write 1
+          ^:mut ^I32 i 1]
+      (while (< i n)
+        (do (let [^I32 cp (cells-at buf (* i 2))
+                  ^I32 cl (cells-at buf (+ (* i 2) 1))
+                  ^I32 cls (sh-ccc cp)
+                  ^I32 base (cells-at buf (* starter 2))
+                  ^:mut ^I32 made -1]
+              (if (and (== (sh-is-mark cp) 1) (== (sh-is-mark base) 0))
+                (if (or (== starter (- write 1))
+                        (< (sh-ccc (cells-at buf (* (- write 1) 2))) cls))
+                  (let [^I32 c (nz-composite base cp)]
+                    (if (>= c 0)
+                      (if (== (sh-has-glyph b c) 1) (set made c))))))
+              (if (>= made 0)
+                (do (cells-set buf (* starter 2) made)
+                    (if (< cl (cells-at buf (+ (* starter 2) 1)))
+                      (cells-set buf (+ (* starter 2) 1) cl)))
+                (do (cells-set buf (* write 2) cp)
+                    (cells-set buf (+ (* write 2) 1) cl)
+                    (if (== cls 0) (set starter write))
+                    (set write (+ write 1)))))
+            (set i (+ i 1))))
+      (cells-drop buf (* write 2))))
+  (return 0))
+
+(defn ^I32 sh-use-normalize [^Blob b ^Cells cps ^:mut ^Cells out ^:mut ^Cells work]
+  (comment "`sh-normalize` in HarfBuzz's COMPOSED_DIACRITICS_NO_SHORT_CIRCUIT")
+  (comment "mode with the USE shaper's composition rule.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len cps)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 cp (cells-at cps i)]
+        (if (== (sh-use-decompose b cp i out work 0) 0)
+          (do (cells-push out cp) (cells-push out i)))
+        (set i (+ i 1)))))
+  (sh-order out)
+  (sh-form-clusters out)
+  (sh-use-recompose b out)
+  (return 0))
+
+(defn ^:pub ^I32 sh-indic-use-tag [^I32 script]
+  (comment "The `dev3`-style tag of the nine Indic scripts: a font that names")
+  (comment "it asks for the Universal Shaping Engine (HarfBuzz's")
+  (comment "`hb_ot_shaper_categorize`), or -1.")
+  (if (== script 1684371041) (return 1684370995)) ; deva dev3
+  (if (== script 1650814567) (return 1651402547)) ; beng bng3
+  (if (== script 1735750261) (return 1735750195)) ; guru gur3
+  (if (== script 1735748210) (return 1735029299)) ; gujr gjr3
+  (if (== script 1869773153) (return 1869773107)) ; orya ory3
+  (if (== script 1952542060) (return 1953328179)) ; taml tml3
+  (if (== script 1952803957) (return 1952803891)) ; telu tel3
+  (if (== script 1802396769) (return 1802396723)) ; knda knd3
+  (if (== script 1835825517) (return 1835822387)) ; mlym mlm3
+  (return -1))
+
+(defn ^I32 sh-use-seen [^Cells norm ^I32 i ^I32 n]
+  (comment "1 when the syllable machine reads character `i`: not a CGJ, and")
+  (comment "not a ZWNJ whose next character the machine reads is a mark.")
+  (let [^I32 cat (us-category (cells-at norm (* i 2)))]
+    (if (== cat 6) (return 0))
+    (if (== cat 14)
+      (let [^:mut ^I32 j (+ i 1)]
+        (while (and (< j n) (== (us-category (cells-at norm (* j 2))) 6))
+          (set j (+ j 1)))
+        (if (< j n)
+          (if (== (sh-is-mark (cells-at norm (* j 2))) 1) (return 0))))))
+  (return 1))
+
+(defn ^I32 sh-use-syllables [^Cells norm ^:mut ^Cells out]
+  (comment "The syllables of the normalized text as (end, type) pairs over")
+  (comment "its characters, by `nome.ustable`'s machine: the longest match,")
+  (comment "the first rule among equals. What the machine skips belongs to")
+  (comment "the syllable before it; what comes before the first character it")
+  (comment "reads is a syllable of its own, type 8 (no cluster).")
+  (cells-drop out 0)
+  (let [^I32 n (quot (cells-len norm) 2)
+        ^:mut ^I32 at 0]
+    (while (and (< at n) (== (sh-use-seen norm at n) 0)) (set at (+ at 1)))
+    (if (> at 0) (do (cells-push out at) (cells-push out 8)))
+    (while (< at n)
+      (let [^:mut ^I32 state 1
+            ^:mut ^I32 k at
+            ^:mut ^I32 last -1
+            ^:mut ^I32 kind 8
+            ^:mut ^I32 going 1]
+        (while (and (== going 1) (< k n))
+          (if (== (sh-use-seen norm k n) 0)
+            (set k (+ k 1))
+            (do (set state (us-next state (us-category (cells-at norm (* k 2)))))
+                (if (== state 0)
+                  (set going 0)
+                  (do (set k (+ k 1))
+                      (if (> (us-accepts state) 0)
+                        (do (set last k) (set kind (- (us-accepts state) 1)))))))))
+        (if (< last 0) (set last (+ at 1)))
+        (while (and (< last n) (== (sh-use-seen norm last n) 0)) (set last (+ last 1)))
+        (cells-push out last)
+        (cells-push out kind)
+        (set at last))))
+  (return 0))
+
+(defn ^I32 sh-use-known [^I32 tag]
+  (comment "1 for a tag `sh-use-plan` places itself, or one GPOS reads.")
+  (if (or (== tag 1920365166) (or (== tag 1819570785) (== tag 1819570797))) (return 1))
+  (if (or (== tag 1819239276) (or (== tag 1667460464) (or (== tag 1853188980) (== tag 1634429038)))) (return 1))
+  (if (or (== tag 1919969382) (or (== tag 1886545254) (== tag 1919644262))) (return 1))
+  (if (or (== tag 1633842790) (or (== tag 1651275622) (or (== tag 1751215206) (== tag 1886614630)))) (return 1))
+  (if (or (== tag 1986098293) (or (== tag 1667916660) (or (== tag 1769172844) (== tag 1768843636)))) (return 1))
+  (if (or (== tag 1835361385) (or (== tag 1718185569) (or (== tag 1633842803) (== tag 1651275635)))) (return 1))
+  (if (or (== tag 1751215214) (or (== tag 1886545267) (or (== tag 1886614643) (== tag 1919707495)))) (return 1))
+  (if (or (== tag 1667329140) (or (== tag 1668049255) (or (== tag 1818847073) (== tag 1919118452)))) (return 1))
+  (if (== tag 1684826471) (return 1))
+  (if (or (== tag 1633842797) (or (== tag 1651275629) (or (== tag 1835102827) (== tag 1835756907)))) (return 1))
+  (if (or (== tag 1668641395) (or (== tag 1684632436) (== tag 1801810542))) (return 1))
+  (return 0))
+
+(defn ^I32 sh-use-plan-rest [^Blob b ^I32 tbl ^I32 ls ^Cells want
+                             ^:mut ^Cells out ^:mut ^Cells where]
+  (comment "Every other feature the caller asks for, at the last stage.")
+  (let [^I32 n (cells-len want)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 step 1]
+    (if (> n 0) (if (== (cells-at want 0) (sh-feature-marker)) (do (set i 1) (set step 2))))
+    (while (< i n)
+      (let [^I32 tag (cells-at want i)]
+        (if (== (sh-use-known tag) 0) (sh-add-common b tbl ls tag 6 want out where))
+        (set i (+ i step)))))
+  (return 0))
+
+(defn ^I32 sh-use-plan [^Blob b ^I32 tbl ^I32 ls ^Cells want ^:mut ^Cells out]
+  (comment "Stages: 0 rvrn and the required feature, 1 the default glyph")
+  (comment "pre-processing group, 2 rphf, 3 pref, 4 the orthographic unit")
+  (comment "group -- each per syllable -- then over the whole run 5 the")
+  (comment "topographical forms and 6 the standard typographic presentation")
+  (comment "with the common features and the caller's.")
+  (cells-drop out 0)
+  (let [^Cells where (new-cells)
+        ^I32 req (fb-u16 b (+ ls 2))]
+    (sh-where-start where)
+    (if (!= req 65535) (sh-add-feature b tbl req want out where 1))
+    (sh-add-forced b tbl ls 1920365166 0 1 want out where) ; rvrn
+    (sh-add-common b tbl ls 1819570785 0 want out where)  ; ltra
+    (sh-add-common b tbl ls 1819570797 0 want out where)  ; ltrm
+    (sh-add-forced b tbl ls 1819239276 1 1 want out where) ; locl
+    (sh-add-forced b tbl ls 1667460464 1 1 want out where) ; ccmp
+    (sh-add-forced b tbl ls 1853188980 1 1 want out where) ; nukt
+    (sh-add-forced b tbl ls 1634429038 1 1 want out where) ; akhn
+    (sh-add-forced b tbl ls 1919969382 2 (sh-use-mask-rphf) want out where) ; rphf
+    (sh-add-forced b tbl ls 1886545254 3 1 want out where) ; pref
+    (sh-add-forced b tbl ls 1919644262 4 1 want out where) ; rkrf
+    (sh-add-forced b tbl ls 1633842790 4 1 want out where) ; abvf
+    (sh-add-forced b tbl ls 1651275622 4 1 want out where) ; blwf
+    (sh-add-forced b tbl ls 1751215206 4 1 want out where) ; half
+    (sh-add-forced b tbl ls 1886614630 4 1 want out where) ; pstf
+    (sh-add-forced b tbl ls 1986098293 4 1 want out where) ; vatu
+    (sh-add-forced b tbl ls 1667916660 4 1 want out where) ; cjct
+    (sh-add-forced b tbl ls 1769172844 5 (sh-mask-for-action 0) want out where) ; isol
+    (sh-add-forced b tbl ls 1768843636 5 (sh-mask-for-action 6) want out where) ; init
+    (sh-add-forced b tbl ls 1835361385 5 (sh-mask-for-action 4) want out where) ; medi
+    (sh-add-forced b tbl ls 1718185569 5 (sh-mask-for-action 1) want out where) ; fina
+    (sh-add-forced b tbl ls 1633842803 6 1 want out where) ; abvs
+    (sh-add-forced b tbl ls 1651275635 6 1 want out where) ; blws
+    (sh-add-forced b tbl ls 1751215214 6 1 want out where) ; haln
+    (sh-add-forced b tbl ls 1886545267 6 1 want out where) ; pres
+    (sh-add-forced b tbl ls 1886614643 6 1 want out where) ; psts
+    (sh-add-common b tbl ls 1919707495 6 want out where)  ; rlig
+    (sh-add-common b tbl ls 1667329140 6 want out where)  ; calt
+    (sh-add-common b tbl ls 1668049255 6 want out where)  ; clig
+    (sh-add-common b tbl ls 1818847073 6 want out where)  ; liga
+    (sh-add-common b tbl ls 1919118452 6 want out where)  ; rclt
+    (sh-add-common b tbl ls 1684826471 6 want out where)  ; dlig
+    (sh-use-plan-rest b tbl ls want out where)
+    (sh-sort-plan out))
+  (return 0))
+
+(defn ^I32 sh-use-snap [^Cells buf ^:mut ^Cells snap]
+  (comment "Each row's glyph and cluster, to tell afterwards what a stage")
+  (comment "substituted.")
+  (cells-drop snap 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (sh-buffer-len buf))
+      (do (cells-push snap (sh-glyph-at buf i))
+          (cells-push snap (sh-cluster-at buf i))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 sh-use-substituted [^Cells snap ^Cells buf ^I32 i]
+  (comment "1 when the stage since `sh-use-snap` substituted row `i`: its")
+  (comment "glyph is not the one its row had -- or, when the buffer changed")
+  (comment "length, the one the first row of its cluster had, or that")
+  (comment "cluster no longer has as many rows. HarfBuzz keeps a flag; a")
+  (comment "substitution of a glyph by itself is the one case this misses.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^I32 was (quot (cells-len snap) 2)]
+    (if (== n was)
+      (do (if (!= (cells-at snap (* i 2)) (sh-glyph-at buf i)) (return 1))
+          (return 0)))
+    (let [^I32 cl (sh-cluster-at buf i)
+          ^:mut ^I32 j 0 ^:mut ^I32 first -1 ^:mut ^I32 before 0 ^:mut ^I32 after 0]
+      (while (< j was)
+        (do (if (== (cells-at snap (+ (* j 2) 1)) cl)
+              (do (if (< first 0) (set first j)) (set before (+ before 1))))
+            (set j (+ j 1))))
+      (set j 0)
+      (while (< j n)
+        (do (if (== (sh-cluster-at buf j) cl) (set after (+ after 1)))
+            (set j (+ j 1))))
+      (if (< first 0) (return 1))
+      (if (!= before after) (return 1))
+      (if (!= (cells-at snap (* first 2)) (sh-glyph-at buf i)) (return 1))
+      (return 0))))
+
+(defn ^I32 sh-use-halant [^Cells buf ^I32 i]
+  (comment "H, HVM or IS that is not a ligature (`is_halant_use`).")
+  (let [^I32 c (sh-use-cat buf i)]
+    (if (or (== c 12) (or (== c 53) (== c 44)))
+      (if (or (== (sh-lig-id buf i) 0) (> (sh-lig-comp buf i) 0)) (return 1))))
+  (return 0))
+
+(defn ^I32 sh-use-post-base [^Cells buf ^I32 i]
+  (comment "1 for a glyph a repha stops in front of: a final or medial")
+  (comment "consonant, a dependent vowel, a vowel or final modifier, a halant.")
+  (let [^I32 c (sh-use-cat buf i)]
+    (if (and (>= c 24) (<= c 30)) (return 1))
+    (if (and (>= c 33) (<= c 35)) (return 1))
+    (if (or (== c 22) (== c 23)) (return 1))
+    (if (and (>= c 37) (<= c 39)) (return 1))
+    (if (and (>= c 45) (<= c 47)) (return 1)))
+  (return (sh-use-halant buf i)))
+
+(defn ^I32 sh-use-circle [^Blob b ^:mut ^Cells rows]
+  (comment "A broken syllable's dotted circle, after any leading repha, in")
+  (comment "the cluster and with the mask of the syllable's first glyph, as")
+  (comment "category B. A font without U+25CC gets none.")
+  (let [^I32 circle (glyph-for b 9676)
+        ^I32 n (sh-buffer-len rows)]
+    (if (or (<= circle 0) (== n 0)) (return 0))
+    (let [^I32 cl (sh-cluster-at rows 0)
+          ^I32 mask (+ (rem (sh-mask-at rows 0) 256) 256)
+          ^:mut ^I32 at 0
+          ^:mut ^I32 k n]
+      (while (and (< at n) (== (sh-use-cat rows at) 18)) (set at (+ at 1)))
+      (sh-indic-glyph rows circle cl mask)
+      (while (> k at)
+        (do (sh-copy-row rows k (- k 1)) (set k (- k 1))))
+      (let [^:mut ^I32 f 0]
+        (while (< f 12) (do (cells-set rows (+ (* at 12) f) 0) (set f (+ f 1)))))
+      (sh-set-row rows at circle cl 0 0 0 0)
+      (sh-set-attach rows at -1 0)
+      (sh-set-mask rows at mask)))
+  (return 1))
+
+(defn ^I32 sh-use-reorder [^:mut ^Cells rows ^I32 kind ^:mut ^Cells temp]
+  (comment "HarfBuzz's `reorder_syllable_use`: a repha moves towards the end,")
+  (comment "before the first post-base glyph; a pre-base vowel or vowel")
+  (comment "modifier moves to the start, or to just after the last halant")
+  (comment "before it. Only clusters of a base, a symbol, or broken ones.")
+  (if (and (!= kind 0) (and (!= kind 1) (and (!= kind 2) (and (!= kind 5) (!= kind 7)))))
+    (return 0))
+  (let [^I32 n (sh-buffer-len rows)]
+    (if (and (> n 1) (== (sh-use-cat rows 0) 18))
+      (let [^:mut ^I32 r 1 ^:mut ^I32 going 1]
+        (while (and (== going 1) (< r n))
+          (let [^I32 post (sh-use-post-base rows r)]
+            (if (or (== post 1) (== r (- n 1)))
+              (do (if (== post 1) (set r (- r 1)))
+                  (sh-indic-move rows 0 r temp)
+                  (set going 0))
+              (set r (+ r 1)))))))
+    (let [^:mut ^I32 j 0 ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 c (sh-use-cat rows i)]
+              (if (== (sh-use-halant rows i) 1)
+                (set j (+ i 1))
+                (if (and (or (== c 22) (== c 23))
+                         (and (== (sh-lig-comp rows i) 0) (< j i)))
+                  (sh-indic-move rows i j temp))))
+            (set i (+ i 1))))))
+  (return 0))
+
+(defn ^I32 sh-use-record [^:mut ^Cells rows ^Cells snap ^I32 rphf]
+  (comment "After `rphf` (rphf 1): the first substituted glyph among the")
+  (comment "leading ones it could reach becomes a repha, category R. After")
+  (comment "`pref` (rphf 0): the first substituted glyph becomes VPre, which")
+  (comment "it then reorders like.")
+  (let [^I32 n (sh-buffer-len rows)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== rphf 1)
+            (if (== (sh-bit (sh-mask-at rows i) (sh-use-mask-rphf)) 0)
+              (return 0)))
+          (if (== (sh-use-substituted snap rows i) 1)
+            (do (if (== rphf 1) (sh-use-set-cat rows i 18) (sh-use-set-cat rows i 22))
+                (return 0)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 sh-use-topographical [^:mut ^Cells buf ^Cells spans]
+  (comment "HarfBuzz's `setup_topographical_masks` for a script that does not")
+  (comment "join like Arabic: a cluster after a cluster joins it, the first")
+  (comment "of a run `init` (alone `isol`), the last `fina`, the rest `medi`;")
+  (comment "a hieroglyph cluster or anything that is no cluster breaks the run.")
+  (comment "Forms: -1 none, 0 isol, 1 init, 2 medi, 3 fina.")
+  (let [^:mut ^I32 s 0
+        ^:mut ^I32 last-form -1
+        ^:mut ^I32 last-start 0
+        ^I32 isol (sh-mask-for-action 0)
+        ^I32 init (sh-mask-for-action 6)
+        ^I32 medi (sh-mask-for-action 4)
+        ^I32 fina (sh-mask-for-action 1)]
+    (while (< s (cells-len spans))
+      (let [^I32 start (cells-at spans s)
+            ^I32 end (cells-at spans (+ s 1))
+            ^I32 kind (cells-at spans (+ s 2))]
+        (if (or (== kind 6) (== kind 8))
+          (set last-form -1)
+          (let [^:mut ^I32 join 0
+                ^:mut ^I32 k last-start
+                ^:mut ^I32 m init]
+            (if (or (== last-form 3) (== last-form 0)) (set join 1))
+            (if (== join 1)
+              (do (if (== last-form 3) (set m medi))
+                  (while (< k start)
+                    (do (sh-set-mask buf k (+ 1 m)) (set k (+ k 1))))))
+            (set m isol)
+            (set last-form 0)
+            (if (== join 1) (do (set m fina) (set last-form 3)))
+            (set k start)
+            (while (< k end)
+              (do (sh-set-mask buf k (+ 1 m)) (set k (+ k 1))))))
+        (set last-start start)
+        (set s (+ s 3)))))
+  (return 0))
+
+(defn ^I32 sh-use-gsub [^Blob b ^I32 tbl ^I32 ls ^Cells norm ^Cells cps
+                        ^I32 script ^Cells want ^:mut ^Cells buf
+                        ^:mut ^Cells plan ^:mut ^Cells work]
+  (comment "The USE shaper's substitution, syllable by syllable and then over")
+  (comment "the whole run, into `buf` with every mask the global one plus its")
+  (comment "topographical form.")
+  (let [^Cells syl (new-cells) ^Cells rows (new-cells) ^Cells stage (new-cells)
+        ^Cells snap (new-cells) ^Cells temp (new-cells) ^Cells spans (new-cells)
+        ^I32 joins (us-joins script)
+        ^:mut ^I32 from 0
+        ^:mut ^I32 s 0]
+    (sh-use-plan b tbl ls want plan)
+    (sh-use-syllables norm syl)
+    (if (== joins 1) (sh-arabic-joining cps work))
+    (cells-drop buf 0)
+    (while (< s (cells-len syl))
+      (let [^I32 end (cells-at syl s)
+            ^I32 kind (cells-at syl (+ s 1))
+            ^I32 first-cat (us-category (cells-at norm (* from 2)))
+            ^I32 start-row (sh-buffer-len buf)
+            ^:mut ^I32 i from]
+        (cells-drop rows 0)
+        (while (< i end)
+          (let [^I32 cp (cells-at norm (* i 2))
+                ^I32 cl (cells-at norm (+ (* i 2) 1))
+                ^I32 at (sh-buffer-len rows)
+                ^:mut ^I32 mask 1]
+            (if (== joins 1)
+              (if (< cl (cells-len work))
+                (set mask (+ mask (sh-mask-for-action (rem (cells-at work cl) 8))))))
+            (if (or (== at 0) (and (!= first-cat 18) (< at 3)))
+              (set mask (+ mask (sh-use-mask-rphf))))
+            (sh-indic-glyph rows (glyph-for b cp) cl (+ mask (* 256 (us-category cp))))
+            (sh-set-hidden rows at (sh-ignorable cp))
+            (if (== joins 1)
+              (if (< cl (cells-len work))
+                (if (>= (cells-at work cl) 8) (sh-set-unsafe rows at 1))))
+            (set i (+ i 1))))
+        (let [^I32 count (sh-buffer-len rows)]
+          (sh-mark-unsafe rows 0 count))
+        (sh-indic-stage plan 0 stage)
+        (sh-indic-apply b tbl stage rows)
+        (sh-indic-stage plan 1 stage)
+        (sh-indic-apply b tbl stage rows)
+        (sh-use-snap rows snap)
+        (sh-indic-stage plan 2 stage)
+        (sh-indic-apply b tbl stage rows)
+        (sh-use-record rows snap 1)
+        (sh-use-snap rows snap)
+        (sh-indic-stage plan 3 stage)
+        (sh-indic-apply b tbl stage rows)
+        (sh-use-record rows snap 0)
+        (sh-indic-stage plan 4 stage)
+        (sh-indic-apply b tbl stage rows)
+        (if (== kind 7) (sh-use-circle b rows))
+        (sh-use-reorder rows kind temp)
+        ;; A SYLLABLE IS UNSAFE TO BREAK INSIDE: every glyph outside its first
+        ;; cluster. HarfBuzz flags them when it finds the syllable and clears
+        ;; a glyph's flag when a merge changes its cluster, and a merged
+        ;; cluster keeps the glyph that owned it -- so after the reordering
+        ;; the flag is exactly `not in the first cluster`, plus a join into
+        ;; the syllable before.
+        (set i 0)
+        (while (< i (sh-buffer-len rows))
+          (let [^I32 cl (sh-cluster-at rows i)
+                ^:mut ^I32 u 0]
+            (if (!= cl (cells-at norm (+ (* from 2) 1))) (set u 1))
+            (if (== joins 1)
+              (if (< cl (cells-len work))
+                (if (>= (cells-at work cl) 8) (set u 1))))
+            (sh-set-unsafe rows i u)
+            (set i (+ i 1))))
+        (set i 0)
+        (while (< i (sh-buffer-len rows))
+          (let [^:mut ^I32 low (rem (sh-mask-at rows i) 256)]
+            (if (== (sh-bit low (sh-use-mask-rphf)) 1) (set low (- low (sh-use-mask-rphf))))
+            (sh-indic-append buf rows i low)
+            (set i (+ i 1))))
+        (cells-push spans start-row)
+        (cells-push spans (sh-buffer-len buf))
+        (cells-push spans kind)
+        (set from end)
+        (set s (+ s 2))))
+    (if (== joins 0) (sh-use-topographical buf spans))
+    (sh-indic-stage plan 5 stage)
+    (sh-indic-apply b tbl stage buf)
+    (sh-indic-stage plan 6 stage)
+    (sh-indic-apply b tbl stage buf))
+  (return 0))
+
+(defn ^:pub ^I32 sh-use-langsys [^Blob b ^I32 tbl ^I32 script ^I32 lang]
+  (comment "The GSUB language system the USE shaper runs with, or -1 when")
+  (comment "the font does not name this script (HarfBuzz falls back to the")
+  (comment "default shaper on `DFLT` or `latn`) or the script is not USE's.")
+  (comment "An Indic script goes to USE only under its `dev3`-style tag.")
+  (if (< tbl 0) (return -1))
+  (if (== (us-script script) 1)
+    (let [^I32 own (sh-script-table-with-fallback b tbl script 0)]
+      (if (< own 0) (return -1))
+      (return (sh-langsys b own lang))))
+  (let [^I32 third (sh-indic-use-tag script)]
+    (if (< third 0) (return -1))
+    (let [^I32 st (sh-script-table-with-fallback b tbl third 0)]
+      (if (< st 0) (return -1))
+      (return (sh-langsys b st lang)))))
+
+(defn ^:pub ^I32 sh-syllabic-script [^I32 script]
+  (comment "1 for a script a syllabic shaper (Indic or USE) may take, whose")
+  (comment "glyphs can leave their characters' order.")
+  (if (>= (sh-indic-modern-tag script) 0) (return 1))
+  (if (>= (sh-indic-use-tag script) 0) (return 1))
+  (return (us-script script)))
+
+(defn ^:pub ^I32 sh-syllabic-langsys [^Blob b ^I32 tbl ^I32 script ^I32 lang]
+  (comment "The language system a syllabic shaper runs this font's text")
+  (comment "with, or -1 when the font sends it to the default shaper.")
+  (let [^I32 u (sh-use-langsys b tbl script lang)]
+    (if (>= u 0) (return u)))
+  (return (sh-indic-langsys b tbl script lang)))
 
 
 (defn ^I32 sh-generic-gsub [^Blob b ^I32 gsub ^Cells cps ^Cells norm
@@ -3851,30 +4448,69 @@
   (sh-reverse-subst b gsub plan buf)
   (return 0))
 
+(defn ^I32 sh-flip-norm [^Cells norm ^:mut ^Cells out]
+  (comment "The normalized pairs with their graphemes reversed, each kept in")
+  (comment "its own order: what `sh-native-index` reads one at a time, all at")
+  (comment "once, for the syllabic shapers.")
+  (cells-drop out 0)
+  (let [^I32 n (quot (cells-len norm) 2)
+        ^:mut ^I32 hi n]
+    (while (> hi 0)
+      (let [^I32 cl (cells-at norm (+ (* (- hi 1) 2) 1))
+            ^:mut ^I32 lo (- hi 1)]
+        (while (and (> lo 0) (== (cells-at norm (+ (* (- lo 1) 2) 1)) cl))
+          (set lo (- lo 1)))
+        (let [^:mut ^I32 k lo]
+          (while (< k hi)
+            (do (cells-push out (cells-at norm (* k 2)))
+                (cells-push out (cells-at norm (+ (* k 2) 1)))
+                (set k (+ k 1)))))
+        (set hi lo))))
+  (return 0))
+
 (defn ^I32 sh-shape-native [^Blob b ^Cells cps ^I32 script ^I32 lang
                             ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
                             ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl
                             ^I32 flip ^:mut ^Cells pd ^I32 f]
-  (sh-normalize b cps norm work)
+  (comment "A SYLLABIC SCRIPT FORCED RIGHT TO LEFT is shaped by its own shaper")
+  (comment "over its graphemes reversed (HarfBuzz's")
+  (comment "`hb_ensure_native_direction`, which reverses before choosing the")
+  (comment "shaper), so `flip` hands Indic and USE the reversed text.")
   (let [^I32 gsub (sh-table b (sh-tag-gsub))
         ^I32 indic-tag (sh-indic-modern-tag script)
+        ^:mut ^I32 use-ls -1
+        ^:mut ^I32 pos-script script
         ^:mut ^I32 indic-ls -1
         ^:mut ^I32 modern 0]
-    (if (and (>= gsub 0) (and (>= indic-tag 0) (== flip 0)))
+    (if (>= gsub 0)
+      (do (set use-ls (sh-use-langsys b gsub script lang))
+          (if (and (>= use-ls 0) (== (us-script script) 0))
+            (set pos-script (sh-indic-use-tag script)))))
+    (if (>= use-ls 0)
+      (sh-use-normalize b cps norm work)
+      (sh-normalize b cps norm work))
+    (if (and (>= gsub 0) (and (>= indic-tag 0) (< use-ls 0)))
       (let [^I32 st (sh-script-table-with-fallback b gsub script 0)]
         (if (>= st 0)
           (do (set indic-ls (sh-langsys b st lang))
               (if (== st (sh-script-table-with-fallback b gsub indic-tag 0))
                 (set modern 1))))))
-    (if (>= indic-ls 0)
-      (if (== script (sh-tag-beng))
-        (do (sh-indic-split-matras b norm work 2507 2508)
-            (sh-indic-gsub b gsub indic-ls work want buf plan modern script))
-        (if (== script (sh-tag-taml))
-          (do (sh-indic-split-matras b norm work 3018 3020)
+    (if (and (== flip 1) (or (>= use-ls 0) (>= indic-ls 0)))
+      (let [^Cells flipped (new-cells)]
+        (sh-flip-norm norm flipped)
+        (cells-drop norm 0)
+        (cells-append norm flipped 0 (cells-len flipped))))
+    (if (>= use-ls 0)
+      (sh-use-gsub b gsub use-ls norm cps script want buf plan work)
+      (if (>= indic-ls 0)
+        (if (== script (sh-tag-beng))
+          (do (sh-indic-split-matras b norm work 2507 2508)
               (sh-indic-gsub b gsub indic-ls work want buf plan modern script))
-          (sh-indic-gsub b gsub indic-ls norm want buf plan modern script)))
-      (sh-generic-gsub b gsub cps norm script lang want flip work plan buf))
+          (if (== script (sh-tag-taml))
+            (do (sh-indic-split-matras b norm work 3018 3020)
+                (sh-indic-gsub b gsub indic-ls work want buf plan modern script))
+            (sh-indic-gsub b gsub indic-ls norm want buf plan modern script)))
+        (sh-generic-gsub b gsub cps norm script lang want flip work plan buf)))
     ;; THE ADVANCES COME FROM `hmtx` AND THEY COME AFTER SUBSTITUTION, because
     ;; a ligature's advance is the ligature's, not the sum of its parts.
     (let [^I32 gn (sh-buffer-len buf)
@@ -3885,11 +4521,15 @@
                   ^I32 h (sh-hidden-at buf gi)]
               (sh-set-row buf gi g cl h (advance b g) 0 0))
             (set gi (+ gi 1)))))
-    (sh-apply-legacy b script lang want buf rtl)
     (let [^I32 gpos (sh-table b (sh-tag-gpos))]
-      (sh-plan b gpos script lang want plan)
+      ;; USE ZEROES A MARK'S ADVANCE BEFORE POSITIONING (HarfBuzz's
+      ;; ZERO_WIDTH_MARKS_BY_GDEF_EARLY), moving it onto its offset when
+      ;; the font has no GPOS to place it.
+      (if (>= use-ls 0) (sh-zero-marks-early b buf gpos))
+      (sh-apply-legacy b pos-script lang want buf rtl)
+      (sh-plan b gpos pos-script lang want plan)
       (sh-position-x b plan buf rtl pd f))
-    (if (< indic-ls 0) (sh-zero-marks b buf))
+    (if (and (< indic-ls 0) (< use-ls 0)) (sh-zero-marks b buf))
     (sh-propagate buf rtl)
     (sh-hide b buf)
     (if (== rtl 1)
@@ -4395,6 +5035,8 @@
   (if (<= g 0)
     (return 0))
   (if (or (== script (sh-tag-arab)) (>= (sh-indic-modern-tag script) 0))
+    (return 0))
+  (if (>= (sh-use-langsys b (sh-table b (sh-tag-gsub)) script lang) 0)
     (return 0))
   (if (== (sh-skipped b 8 g) 1)
     (return 0))

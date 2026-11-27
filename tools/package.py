@@ -49,6 +49,11 @@ def common(stage, include_hyphenation=True):
         notices+='\n## Hyphenation data\n'
         for notice_path in sorted((ROOT/'release/hyphenation').glob('*.txt')):
             notices+='\n```text\n'+notice_path.read_text().rstrip()+'\n```\n'
+        # Compiled shaping tables: Microsoft's USE category overrides and
+        # HarfBuzz's OpenType language-tag table (kin/ustable, kin/lttable).
+        notices+='\n## Shaping data\n'
+        for notice_path in sorted((ROOT/'release/shaping').glob('*.txt')):
+            notices+='\n```text\n'+notice_path.read_text().rstrip()+'\n```\n'
     p.write_text(notices)
 def fonts(stage): shutil.copytree(ROOT/'host/go/resources/fonts',stage)
 def rust_tree(stage, facade=None, wasm=False):

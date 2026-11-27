@@ -1,0 +1,24 @@
+D1356 mutants: one edit each to the committed source, re-emitted, the gate in
+brackets run, the file restored after (byte-compared with the kept copy).
+
+[bb shape]
+U1 repha not moved                               RED  1137208 of 1137209
+U2 pref not recorded as VPre                     RED  1137207 of 1137209
+U3 a mark starter recomposes                     RED  1137202 of 1137209
+U4 no dotted circle                              RED  1137197 of 1137206
+U5 syllable unsafe from first cluster ignored    SURVIVED, then RED 1137225 of 1137226
+   (no row left a USE cluster's own flag standing: GPOS set the same flags;
+   strengthened with "USE Sinhala touching conjunct with positioning off")
+L1 BCP 47 keys ignored                           RED  1137178 of 1137187
+L2 three-letter fallback not upper-cased         RED  1137221 of 1137223
+R1 forced rtl not flipped for syllabic shapers   RED  1137194 of 1137200
+C1 sh-ccc Tibetan rows deleted                   RED  1137225 of 1137226
+C2 sh-ccc Telugu and Thai rows deleted           RED  1137220 of 1137226
+P1 a zero-valued class pair unsafe again         RED  1137219 of 1137220
+
+[bb engine "B9 complex"]
+T1 a language change does not end the run        RED  18 of 19
+T2 the CSS feature path shapes with dflt         RED  18 of 19
+
+14 of 14 RED after the one strengthening. (Totals vary with the cut and
+reshape counts each mutant changes.)

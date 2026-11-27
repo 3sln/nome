@@ -1771,6 +1771,73 @@ public final class Usedtext {
         }
         return Kwtable.kwIndexCells(text, from, cut, table, 1);
     }
+    public static int utSubtagKey(nome.Port.Cells text, int from, int to) {
+        // A two- or three-letter ASCII subtag packed like an OpenType tag,
+        // lower case and space padded (`mr  `), or 0.
+        int n = to - from;
+        int key = 0;
+        int i = 0;
+        if ((n < 2) || (n > 3)) {
+            return 0;
+        }
+        while (i < 4) {
+            int c = 32;
+            if (i < n) {
+                c = nome.Port.cellsAt(text, from + i);
+                if ((c >= 65) && (c <= 90)) {
+                    c += 32;
+                }
+                if ((c < 97) || (c > 122)) {
+                    return 0;
+                }
+            }
+            key = (key * 256) + c;
+            i += 1;
+        }
+        return key;
+    }
+    public static int utOtLanguage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // B9 S4: the nearest `lang`'s language as the shaper takes it -- its
+        // primary subtag packed by `ut-subtag-key`, or an extended language
+        // subtag where one follows (`zh-yue`, HarfBuzz's rule: three letters
+        // in a tag of six or more) -- which `sh-langsys` maps to OpenType
+        // language systems. OpenType's `dflt` where none says or the value
+        // is not a language.
+        int a = utLangAttr(nodes, attrs, text, el);
+        int dflt = 1684434036;
+        if (a < 0) {
+            return dflt;
+        }
+        int from = Dom.attrAt(attrs, a, Dom.afValue());
+        int to = from + Dom.attrAt(attrs, a, Dom.afValueSpan());
+        while ((from < to) && (Kwtable.kwSpace(nome.Port.cellsAt(text, from)) == 1)) {
+            from += 1;
+        }
+        while ((from < to) && (Kwtable.kwSpace(nome.Port.cellsAt(text, to - 1)) == 1)) {
+            to -= 1;
+        }
+        int cut = from;
+        while ((cut < to) && (nome.Port.cellsAt(text, cut) != 45)) {
+            cut += 1;
+        }
+        if ((cut < to) && ((to - from) >= 6)) {
+            int next = cut + 1;
+            while ((next < to) && (nome.Port.cellsAt(text, next) != 45)) {
+                next += 1;
+            }
+            if ((next - (cut + 1)) == 3) {
+                int ext = utSubtagKey(text, cut + 1, next);
+                if (ext != 0) {
+                    return ext;
+                }
+            }
+        }
+        int key = utSubtagKey(text, from, cut);
+        if (key == 0) {
+            return dflt;
+        }
+        return key;
+    }
     public static int utHyphenLanguage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         // Dictionary number for the content language, or -1 when unsupported.
         return utPrimaryLang(nodes, attrs, text, el, Kwtable.kwtHyphenLanguage());

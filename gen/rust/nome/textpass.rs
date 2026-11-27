@@ -1075,7 +1075,55 @@ pub fn tp_para_faces(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     }
     return psize;
 }
-pub fn tp_para_shape_config(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, suppress_ligatures: i32) -> i32 {
+pub fn tp_char_langs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, owner: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // B9 S4: each character's content language as the shaper takes it
+    // (`ut-ot-language`), by its own inline's nearest `lang`. EMPTY when
+    // every character's is `dflt`, the common case, so the run loop pays
+    // nothing for it.
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = 0;
+    let mut last: i32 = -1;
+    let mut lang: i32 = tp_lang_dflt();
+    let mut any: i32 = 0;
+    while i < crate::port::cells_len(owner) {
+        let r#box: i32 = crate::port::cells_at(owner, i);
+        if r#box != last {
+            let mut oe: i32 = pa_owner_el(boxes, nodes, r#box);
+            if oe < 0 {
+                oe = el;
+            }
+            lang = ut_ot_language(nodes, attrs, text, oe);
+            if lang != tp_lang_dflt() {
+                any = 1;
+            }
+            last = r#box;
+        }
+        crate::port::cells_push(out, lang);
+        i += 1;
+    }
+    if any == 0 {
+        crate::port::cells_drop(out, 0);
+    }
+    return crate::port::cells_len(out);
+}
+pub fn tp_lang_run_end(langs: &mut crate::port::Cells, start: i32, end: i32) -> i32 {
+    // Where the run from `start` stops for a change of language.
+    if crate::port::cells_len(langs) == 0 {
+        return end;
+    }
+    let mut k: i32 = start + 1;
+    while (k < end) && (crate::port::cells_at(langs, k) == crate::port::cells_at(langs, start)) {
+        k += 1;
+    }
+    return k;
+}
+pub fn tp_lang_at(langs: &mut crate::port::Cells, i: i32) -> i32 {
+    if i < crate::port::cells_len(langs) {
+        return crate::port::cells_at(langs, i);
+    }
+    return tp_lang_dflt();
+}
+pub fn tp_para_shape_langs(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, suppress_ligatures: i32, langs: &mut crate::port::Cells) -> i32 {
     // THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
     // S3: an odd level shaped right to left in logical order, its
     // paired brackets mirrored first) AND ONE SCRIPT (script S2, with
@@ -1122,6 +1170,7 @@ pub fn tp_para_shape_config(faces: &[&[u8]], memo: &mut crate::port::Cells, cps:
         }
         end = pa_level_run_end(levels, start, end);
         end = pa_script_run_end(scripts, start, end);
+        end = tp_lang_run_end(langs, start, end);
         let mut k: i32 = 0;
         let mut seeking: i32 = 1;
         while (seeking == 1) && ((k + 1) < crate::port::cells_len(scripts)) {
@@ -1149,10 +1198,14 @@ pub fn tp_para_shape_config(faces: &[&[u8]], memo: &mut crate::port::Cells, cps:
             den = tf_upem(memo, f);
         }
         // EACH UNIT COPIED ONCE (D1104), straight into `buf`.
-        wc_shape_append_x((faces)[(f) as usize], f, sub, tag, tp_lang_dflt(), want, part, norm, work, plan, rtl_run, pd, wc, wc_cut_space(), unit, ubuf, buf, start, csizes, den, f, precision);
+        wc_shape_append_x((faces)[(f) as usize], f, sub, tag, tp_lang_at(langs, start), want, part, norm, work, plan, rtl_run, pd, wc, wc_cut_space(), unit, ubuf, buf, start, csizes, den, f, precision);
         start = end;
     }
     return crate::port::cells_len(buf);
+}
+pub fn tp_para_shape_config(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, suppress_ligatures: i32) -> i32 {
+    let langs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return tp_para_shape_langs(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision, suppress_ligatures, langs);
 }
 pub fn tp_para_shape_precise(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut precision: &mut crate::port::Cells) -> i32 {
     return tp_para_shape_config(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision, 0);
@@ -1971,7 +2024,7 @@ pub(crate) fn tp_indic_source(faces: &[&[u8]], scripts: &mut crate::port::Cells,
         let script_code: i32 = crate::port::cells_at(scripts, row + 1);
         if (script_code != sc_latin()) && (script_code != sc_common()) {
             let tag: i32 = sc_ot_tag(script_code);
-            if sh_indic_modern_tag(tag) >= 0 {
+            if sh_syllabic_script(tag) == 1 {
                 let mut i: i32 = from;
                 let mut previous: i32 = -1;
                 while i < end {
@@ -1979,7 +2032,7 @@ pub(crate) fn tp_indic_source(faces: &[&[u8]], scripts: &mut crate::port::Cells,
                     if face != previous {
                         let font: &[u8] = (faces)[(face) as usize];
                         let tbl: i32 = sh_table(font, sh_tag_gsub());
-                        if sh_indic_langsys(font, tbl, tag, tp_lang_dflt()) >= 0 {
+                        if sh_syllabic_langsys(font, tbl, tag, tp_lang_dflt()) >= 0 {
                             return 1;
                         }
                         previous = face;
@@ -2303,7 +2356,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     if (initial_from >= 0) || ((character_justify == 1) || ((feature_mode == 1) || (letter_active == 1))) {
         cs_shape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, character_justify, initial_from, initial_to, buf, precision, pd, wc);
     } else {
-        tp_para_shape_precise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision);
+        let langs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        tp_char_langs(boxes, nodes, attrs, text, owner, el, langs);
+        tp_para_shape_langs(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision, 0, langs);
     }
     // B9: VERTICAL TEXT (`nome.vertical`). Which characters stand
     // upright, and each upright glyph's `vert` form, advance and

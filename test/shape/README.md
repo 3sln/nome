@@ -195,7 +195,7 @@ sharper statement of the limits than prose.
 | M29 | the mark attachment class filter is ignored | the lookups' own coverages already exclude the other class |
 | M37 | a class pair table is indexed by the wrong stride | the font kerns by glyph pairs, never by classes |
 | A7 | the seven joining features share one stage | no corpus font makes one joining feature's output the input of another's — that is what Syriac's `fin2` and `fin3` are for |
-| M45 | `sh-ccc`'s Telugu, Thai and Tibetan rows are deleted | no corpus font covers those scripts, so the five classes they permute never reach a glyph that differs from another |
+| ~~M45~~ | `sh-ccc`'s Telugu, Thai and Tibetan rows are deleted | CLOSED by D1356: the Telugu, Thai and Tibetan mark rows below redden it |
 
 **M45 was found by deleting rather than by mutating a rule.** The Arabic rows
 of the same table were in exactly this position until five cases reached them
@@ -393,3 +393,38 @@ source clusters, advances, offsets and unsafe-to-break flags. The rows
 cover pre-base and split vowel signs, half forms, conjuncts, reph, joiners,
 detached marks and word boundaries. The same comparison runs with the
 GPOS lookup digests enabled.
+
+## The Universal Shaping Engine (B9)
+
+The Javanese, Balinese, Sinhala, Tibetan and Cham rows use the Noto subsets
+in [the font fixtures](../fonts/README.md). The USE categories come from
+`IndicSyllabicCategory.txt` and `IndicPositionalCategory.txt` (Unicode
+18.0.0, here) and Microsoft's override files in `ms-use/` (vendored from
+HarfBuzz 14.3.1, MIT, `ms-use/COPYING`), through `kin/scripts/usetable.py`
+-- HarfBuzz's `gen-use-table.py` rule for rule. Run once against HarfBuzz's
+own generator on the same files (its output dumped instead of packed), the
+two agree on all 15,813 code points either names. The syllable grammar is
+compiled to a DFA by the same script and checked there against the rules
+read directly. The rows cover pre-base vowels and the `pref` form that
+reorders like one, the repha `rphf` makes, split vowels that decompose and
+stay split, subjoined consonants, broken clusters and their dotted circle,
+and syllables joined across a space.
+
+The Tibetan rows with two vowels written out of canonical order are what
+reach `sh-ccc`'s Tibetan rows, and the Telugu and Thai rows -- shaped as
+Latin, so both sides use the default shaper -- reach its Telugu and Thai
+ones: HarfBuzz sorts U+0C55 and U+0C56 (classes 84 and 91, modified 4 and
+5) in front of the virama (9) and U+0E38 (103, modified 3) in front of
+U+0E3A (9). M45 is no longer a survivor.
+
+`Deva:rtl` and the other forced right-to-left rows are a left-to-right
+script at an odd level: HarfBuzz reverses its graphemes and keeps the
+script's own shaper, and so does nome.
+
+## Language systems (B9 S4)
+
+A row's language field is a BCP 47 subtag when it is lower case: `hb-shape
+--language=mr` on one side, `nome.lttable` (from HarfBuzz's generated
+`hb-ot-tag-table.hh`, vendored here with `HARFBUZZ-COPYING`) on the other.
+Noto Sans Devanagari has `MAR ` and `NEP ` language systems and the Arabic
+subset `URD `, `SND ` and `KSH `.

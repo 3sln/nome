@@ -224,6 +224,8 @@ public final class Cssshape {
                 }
                 Fontfeatures.ffCopy(record, key);
                 nome.Port.cellsPush(key, Usedtext.utTextJustify(t, rows, oe));
+                // B9 S4: a change of language is a change of run.
+                nome.Port.cellsPush(key, Usedtext.utOtLanguage(nodes, attrs, text, oe));
                 nome.Port.cellsDrop(low, 0);
                 nome.Port.cellsPush(low, -1171001);
                 if (styled == 1) {
@@ -288,7 +290,7 @@ public final class Cssshape {
         }
         return end;
     }
-    public static int csEmit(byte[] font, int face, nome.Port.Cells sub, nome.Port.Cells sourceIndex, int first, int end, int script, int rtl, nome.Port.Cells want, int size, int den, int code, int position, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
+    public static int csEmit(byte[] font, int face, nome.Port.Cells sub, nome.Port.Cells sourceIndex, int first, int end, int script, int otLang, int rtl, nome.Port.Cells want, int size, int den, int code, int position, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
         nome.Port.Cells part = nome.Port.newCells();
         nome.Port.Cells norm = nome.Port.newCells();
         nome.Port.Cells work = nome.Port.newCells();
@@ -306,7 +308,7 @@ public final class Cssshape {
             nome.Port.cellsPush(sizes, scaled);
             i += 1;
         }
-        Wordcache.wcShapeAppendX(font, face, text, script, Shape.shTagDfltLang(), want, part, norm, work, plan, rtl, pd, wc, Wordcache.wcCutSpace(), unit, ubuf, buf, 0, sizes, den, face, precision);
+        Wordcache.wcShapeAppendX(font, face, text, script, otLang, want, part, norm, work, plan, rtl, pd, wc, Wordcache.wcCutSpace(), unit, ubuf, buf, 0, sizes, den, face, precision);
         if (code >= 2) {
             if (position == 27) {
                 offset = 0 - Lu.luScale(size, 1, 5);
@@ -327,7 +329,7 @@ public final class Cssshape {
         }
         return 0;
     }
-    public static int csRun(byte[] font, int face, int script, int rtl, int size, int den, byte[] t, nome.Port.Cells rows, int el, int caps, int position, int lang, nome.Port.Cells cps, nome.Port.Cells levels, int start, int end, nome.Port.Cells wanted, int characterJustify, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
+    public static int csRun(byte[] font, int face, int script, int rtl, int size, int den, byte[] t, nome.Port.Cells rows, int el, int caps, int position, int lang, int otLang, nome.Port.Cells cps, nome.Port.Cells levels, int start, int end, nome.Port.Cells wanted, int characterJustify, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
         nome.Port.Cells want = nome.Port.newCells();
         nome.Port.Cells segmentWant = nome.Port.newCells();
         nome.Port.Cells raw = nome.Port.newCells();
@@ -445,12 +447,12 @@ public final class Cssshape {
                 Fontfeatures.ffSet(segmentWant, 1937072755, 0);
                 Fontfeatures.ffSet(segmentWant, 1937076339, 0);
             }
-            csEmit(font, face, sub, sourceIndex, i, finish, script, rtl, segmentWant, size, den, code, position, buf, precision, pd, wc);
+            csEmit(font, face, sub, sourceIndex, i, finish, script, otLang, rtl, segmentWant, size, den, code, position, buf, precision, pd, wc);
             i = finish;
         }
         return 0;
     }
-    public static int csDirect(byte[] font, int face, int script, int rtl, int den, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells sizes, int from, int to, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
+    public static int csDirect(byte[] font, int face, int script, int otLang, int rtl, int den, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells sizes, int from, int to, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
         nome.Port.Cells sub = nome.Port.newCells();
         nome.Port.Cells part = nome.Port.newCells();
         nome.Port.Cells norm = nome.Port.newCells();
@@ -464,8 +466,8 @@ public final class Cssshape {
         } else {
             nome.Port.cellsAppend(sub, cps, from, to - from);
         }
-        Wordcache.wcShapeAppendX(font, face, sub, script, Shape.shTagDfltLang(), want, part, norm, work, plan, rtl, pd, wc, Wordcache.wcCutSpace(), unit, ubuf, buf, from, sizes, den, face, precision);
-        if (Shape.shIndicModernTag(script) >= 0) {
+        Wordcache.wcShapeAppendX(font, face, sub, script, otLang, want, part, norm, work, plan, rtl, pd, wc, Wordcache.wcCutSpace(), unit, ubuf, buf, from, sizes, den, face, precision);
+        if (Shape.shSyllabicScript(script) == 1) {
             while (first < Shape.shBufferLen(buf)) {
                 int mask = Shape.shMaskAt(buf, first) % 256;
                 nome.Port.cellsSet(buf, (first * 12) + 10, mask);
@@ -522,10 +524,11 @@ public final class Cssshape {
             int ownerEl = nome.Port.cellsAt(configs, id + 1);
             int caps = nome.Port.cellsAt(configs, id + 2);
             int position = nome.Port.cellsAt(configs, id + 3);
+            int otLang = Usedtext.utOtLanguage(nodes, attrs, text, ownerEl);
             if (((caps >= 21) && (caps <= 25)) || (position == 27) || (position == 28) || (localCharacter != 0)) {
-                csRun(font, face, script, rtl, nome.Port.cellsAt(sizes, start), den, t, rows, ownerEl, caps, position, nome.Port.cellsAt(configs, id + 4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc);
+                csRun(font, face, script, rtl, nome.Port.cellsAt(sizes, start), den, t, rows, ownerEl, caps, position, nome.Port.cellsAt(configs, id + 4), otLang, cps, levels, start, end, want, localCharacter, buf, precision, pd, wc);
             } else {
-                direct += csDirect(font, face, script, rtl, den, cps, levels, sizes, start, end, want, buf, precision, pd, wc);
+                direct += csDirect(font, face, script, otLang, rtl, den, cps, levels, sizes, start, end, want, buf, precision, pd, wc);
             }
             start = end;
         }

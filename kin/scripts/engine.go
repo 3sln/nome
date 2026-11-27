@@ -15890,6 +15890,82 @@ func main() {
         }
     }
 
+    // B9: the Universal Shaping Engine, HTML `lang` selecting the OpenType
+    // language system (S4), and syllabic scripts forced right to left.
+    // HarfBuzz 14.3.1 gives the glyph ids and x positions (pen plus offset)
+    // of each row for these 1000-unit faces at 1000px:
+    // `hb-shape [--language=L] [--direction=rtl]`.
+    if filter == "" || strings.Contains("B9 complex scripts", filter) {
+      type b9Row struct{ name, font, body, want string }
+      b9Glyphs := func(font, body string) string {
+        bytesOf, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", font))
+        if err != nil { panic(err) }
+        cfg := nomeapi.NewConfig()
+        cfg.BaseURL = "https://b9.test/"
+        cfg.Resolver("https", func(string) resources.Outcome {
+          return resources.Outcome{Kind: resources.Found, Bytes: bytesOf}
+        })
+        e := nomeapi.New(cfg)
+        html := `<style>@font-face{font-family:F;src:url(f.ttf)}
+            body{margin:0;font:1000px/1000px F}</style>` + body
+        medium := nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}
+        d := e.Expand(html)
+        d.Resolve(e)
+        pr := e.Project(d, medium)
+        tape := port.NewCells()
+        pr.DisplayList(e, d, 0, tape)
+        var glyphs []string
+        var origin int32
+        for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+          if op := displaylist.DlOp(tape, at); op != displaylist.DlGlyphs() && op != 29 { continue }
+          for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
+            x := displaylist.DlGlyphX(tape, at, g)
+            if len(glyphs) == 0 { origin = x }
+            glyphs = append(glyphs, fmt.Sprintf("%d@%d", displaylist.DlGlyphId(tape, at, g), (x-origin)/64))
+          }
+        }
+        return strings.Join(glyphs, " ")
+      }
+      for _, r := range []b9Row{
+        {"USE Javanese taling moves before its base", "NotoSansJavaneseSubset.ttf", "ꦏꦺ", "90@0 22@677"},
+        {"USE Javanese pengkal is a pre-base form", "NotoSansJavaneseSubset.ttf", "ꦏꦾ", "22@0 98@1221"},
+        {"USE Javanese a broken taling gets a dotted circle", "NotoSansJavaneseSubset.ttf", "ꦺ", "90@0 6@677"},
+        {"USE Javanese word", "NotoSansJavaneseSubset.ttf", "ꦠꦶꦤꦾꦠ꧀", "41@0 78@1136 45@1183 98@2172 41@2548 110@3731"},
+        {"USE Balinese repha", "NotoSansBalineseSubset.ttf", "ᬭ᭄ᬓ", "48@0 166@882"},
+        {"USE Balinese taling tedung stays split", "NotoSansBalineseSubset.ttf", "ᬓᭀ", "65@0 236@523"},
+        {"USE Sinhala split vowel and zero-width kombuva", "NotoSansSinhalaSubset.ttf", "කො", "49@0 13@0 41@975"},
+        {"USE Sinhala repaya", "NotoSansSinhalaSubset.ttf", "ර්‍ක", "198@0"},
+        {"USE Tibetan stack", "NotoSerifTibetanSubset.ttf", "སྒྲུ", "201@0"},
+        {"lang mr selects Marathi forms", "NotoSansDevanagari-Regular.ttf", `<body lang=mr>लश`, "580@0 585@699"},
+        {"no lang keeps dflt forms", "NotoSansDevanagari-Regular.ttf", `<body>लश`, "54@0 58@678"},
+        {"lang hi has no system and keeps dflt", "NotoSansDevanagari-Regular.ttf", `<body lang=hi-IN>ल`, "54@0"},
+        {"an inline's own lang splits the run", "NotoSansDevanagari-Regular.ttf", `<body lang=hi>ल<span lang=ne>झ</span><span lang=mr>ल</span>`, "54@0 593@678 580@1602"},
+        {"lang reaches the CSS feature path", "NotoSansDevanagari-Regular.ttf", `<body lang=mr style="font-feature-settings:'kern' 1">लश`, "580@0 585@699"},
+        {"lang ur selects Urdu digits", "NotoSansArabicSubset.ttf", `<body lang=ur>۴`, "136@0"},
+        {"forced rtl Devanagari reph keeps Indic shaping", "NotoSansDevanagari-Regular.ttf", "<bdo dir=rtl>र्का</bdo>", "25@0 66@762 52@1021 81@1407"},
+        {"forced rtl Devanagari half form keeps Indic shaping", "NotoSansDevanagari-Regular.ttf", "<bdo dir=rtl>क्ति</bdo>", "607@0 40@259 25@829 81@1370"},
+        {"forced rtl Javanese keeps USE", "NotoSansJavaneseSubset.ttf", "<bdo dir=rtl>ꦏꦾ ꦏꦺ</bdo>", "90@0 22@677 1@1898 22@2158 98@3379"},
+      } {
+        check("B9 complex scripts: "+r.name, b9Glyphs(r.font, r.body), r.want)
+      }
+      // A reordered syllable's PDF text is its source, through ActualText.
+      {
+        bytesOf, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansJavaneseSubset.ttf"))
+        if err != nil { panic(err) }
+        cfg := nomeapi.NewConfig()
+        cfg.BaseURL = "https://b9.test/"
+        cfg.Resolver("https", func(string) resources.Outcome {
+          return resources.Outcome{Kind: resources.Found, Bytes: bytesOf}
+        })
+        e := nomeapi.New(cfg)
+        text := "ꦏꦺꦴ"
+        html := `<style>@font-face{font-family:F;src:url(f.ttf)}body{margin:0;font:100px F}</style>` + text
+        operations := inflated(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
+        check("B9 complex scripts: USE Javanese PDF retains logical source",
+          fmt.Sprint(bytes.Contains(operations, []byte("/ActualText "+pdfWideText(text)))), "true")
+      }
+    }
+
     // B9 vertical text (css-writing-modes-4 5.1, UAX #50; OpenType `vert`,
     // `vmtx`, `VORG`). The medium is vertical-rl, 300px wide and 4000px
     // tall, so a line's frame turns about the page's right edge, x = 19200

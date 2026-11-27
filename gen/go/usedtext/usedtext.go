@@ -2018,6 +2018,77 @@ func UtPrimaryLang(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el in
 	return kwtable.KwIndexCells(text, from, cut, table, 1)
 }
 
+func utSubtagKey(text *port.Cells, from int32, to int32) int32 {
+	textV := text.V
+	// A two- or three-letter ASCII subtag packed like an OpenType tag,
+	// lower case and space padded (`mr  `), or 0.
+	var n int32 = to - from
+	var key int32 = 0
+	var i int32 = 0
+	if (n < 2) || (n > 3) {
+		return 0
+	}
+	for i < 4 {
+		var c int32 = 32
+		if i < n {
+			c = textV[from+i]
+			if (c >= 65) && (c <= 90) {
+				c += 32
+			}
+			if (c < 97) || (c > 122) {
+				return 0
+			}
+		}
+		key = (key * 256) + c
+		i += 1
+	}
+	return key
+}
+
+func UtOtLanguage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	textV := text.V
+	// B9 S4: the nearest `lang`'s language as the shaper takes it -- its
+	// primary subtag packed by `ut-subtag-key`, or an extended language
+	// subtag where one follows (`zh-yue`, HarfBuzz's rule: three letters
+	// in a tag of six or more) -- which `sh-langsys` maps to OpenType
+	// language systems. OpenType's `dflt` where none says or the value
+	// is not a language.
+	var a int32 = UtLangAttr(nodes, attrs, text, el)
+	var dflt int32 = 1684434036
+	if a < 0 {
+		return dflt
+	}
+	var from int32 = dom.AttrAt(attrs, a, dom.AfValue())
+	var to int32 = from + dom.AttrAt(attrs, a, dom.AfValueSpan())
+	for (from < to) && (kwtable.KwSpace(textV[from]) == 1) {
+		from += 1
+	}
+	for (from < to) && (kwtable.KwSpace(textV[to-1]) == 1) {
+		to -= 1
+	}
+	var cut int32 = from
+	for (cut < to) && (textV[cut] != 45) {
+		cut += 1
+	}
+	if (cut < to) && ((to - from) >= 6) {
+		var next int32 = cut + 1
+		for (next < to) && (textV[next] != 45) {
+			next += 1
+		}
+		if (next - (cut + 1)) == 3 {
+			var ext int32 = utSubtagKey(text, cut+1, next)
+			if ext != 0 {
+				return ext
+			}
+		}
+	}
+	var key int32 = utSubtagKey(text, from, cut)
+	if key == 0 {
+		return dflt
+	}
+	return key
+}
+
 func UtHyphenLanguage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
 	// Dictionary number for the content language, or -1 when unsupported.
 	return UtPrimaryLang(nodes, attrs, text, el, kwtable.KwtHyphenLanguage())

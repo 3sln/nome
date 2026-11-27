@@ -1025,7 +1025,55 @@ public final class Textpass {
         }
         return psize;
     }
-    public static int tpParaShapeConfig(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells precision, int suppressLigatures) {
+    public static int tpCharLangs(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells owner, int el, nome.Port.Cells out) {
+        // B9 S4: each character's content language as the shaper takes it
+        // (`ut-ot-language`), by its own inline's nearest `lang`. EMPTY when
+        // every character's is `dflt`, the common case, so the run loop pays
+        // nothing for it.
+        nome.Port.cellsDrop(out, 0);
+        int i = 0;
+        int last = -1;
+        int lang = tpLangDflt();
+        int any = 0;
+        while (i < nome.Port.cellsLen(owner)) {
+            int box = nome.Port.cellsAt(owner, i);
+            if (box != last) {
+                int oe = Para.paOwnerEl(boxes, nodes, box);
+                if (oe < 0) {
+                    oe = el;
+                }
+                lang = Usedtext.utOtLanguage(nodes, attrs, text, oe);
+                if (lang != tpLangDflt()) {
+                    any = 1;
+                }
+                last = box;
+            }
+            nome.Port.cellsPush(out, lang);
+            i += 1;
+        }
+        if (any == 0) {
+            nome.Port.cellsDrop(out, 0);
+        }
+        return nome.Port.cellsLen(out);
+    }
+    public static int tpLangRunEnd(nome.Port.Cells langs, int start, int end) {
+        // Where the run from `start` stops for a change of language.
+        if (nome.Port.cellsLen(langs) == 0) {
+            return end;
+        }
+        int k = start + 1;
+        while ((k < end) && (nome.Port.cellsAt(langs, k) == nome.Port.cellsAt(langs, start))) {
+            k += 1;
+        }
+        return k;
+    }
+    public static int tpLangAt(nome.Port.Cells langs, int i) {
+        if (i < nome.Port.cellsLen(langs)) {
+            return nome.Port.cellsAt(langs, i);
+        }
+        return tpLangDflt();
+    }
+    public static int tpParaShapeLangs(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells precision, int suppressLigatures, nome.Port.Cells langs) {
         // THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
         // S3: an odd level shaped right to left in logical order, its
         // paired brackets mirrored first) AND ONE SCRIPT (script S2, with
@@ -1072,6 +1120,7 @@ public final class Textpass {
             }
             end = Para.paLevelRunEnd(levels, start, end);
             end = Para.paScriptRunEnd(scripts, start, end);
+            end = tpLangRunEnd(langs, start, end);
             int k = 0;
             int seeking = 1;
             while ((seeking == 1) && ((k + 1) < nome.Port.cellsLen(scripts))) {
@@ -1099,10 +1148,14 @@ public final class Textpass {
                 den = Textfaces.tfUpem(memo, f);
             }
             // EACH UNIT COPIED ONCE (D1104), straight into `buf`.
-            Wordcache.wcShapeAppendX((faces)[f], f, sub, tag, tpLangDflt(), want, part, norm, work, plan, rtlRun, pd, wc, Wordcache.wcCutSpace(), unit, ubuf, buf, start, csizes, den, f, precision);
+            Wordcache.wcShapeAppendX((faces)[f], f, sub, tag, tpLangAt(langs, start), want, part, norm, work, plan, rtlRun, pd, wc, Wordcache.wcCutSpace(), unit, ubuf, buf, start, csizes, den, f, precision);
             start = end;
         }
         return nome.Port.cellsLen(buf);
+    }
+    public static int tpParaShapeConfig(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells precision, int suppressLigatures) {
+        nome.Port.Cells langs = nome.Port.newCells();
+        return tpParaShapeLangs(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision, suppressLigatures, langs);
     }
     public static int tpParaShapePrecise(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells precision) {
         return tpParaShapeConfig(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision, 0);
@@ -1921,7 +1974,7 @@ public final class Textpass {
             int scriptCode = nome.Port.cellsAt(scripts, row + 1);
             if ((scriptCode != Script.scLatin()) && (scriptCode != Script.scCommon())) {
                 int tag = Script.scOtTag(scriptCode);
-                if (Shape.shIndicModernTag(tag) >= 0) {
+                if (Shape.shSyllabicScript(tag) == 1) {
                     int i = from;
                     int previous = -1;
                     while (i < end) {
@@ -1929,7 +1982,7 @@ public final class Textpass {
                         if (face != previous) {
                             byte[] font = (faces)[face];
                             int tbl = Shape.shTable(font, Shape.shTagGsub());
-                            if (Shape.shIndicLangsys(font, tbl, tag, tpLangDflt()) >= 0) {
+                            if (Shape.shSyllabicLangsys(font, tbl, tag, tpLangDflt()) >= 0) {
                                 return 1;
                             }
                             previous = face;
@@ -2253,7 +2306,9 @@ public final class Textpass {
         if ((initialFrom >= 0) || ((characterJustify == 1) || ((featureMode == 1) || (letterActive == 1)))) {
             Cssshape.csShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, characterJustify, initialFrom, initialTo, buf, precision, pd, wc);
         } else {
-            tpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision);
+            nome.Port.Cells langs = nome.Port.newCells();
+            tpCharLangs(boxes, nodes, attrs, text, owner, el, langs);
+            tpParaShapeLangs(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision, 0, langs);
         }
         // B9: VERTICAL TEXT (`nome.vertical`). Which characters stand
         // upright, and each upright glyph's `vert` form, advance and

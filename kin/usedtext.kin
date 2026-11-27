@@ -969,6 +969,54 @@
           (set cut (+ cut 1)))
         (return (kw-index-cells text from cut table 1))))))
 
+(defn ^I32 ut-subtag-key [^Cells text ^I32 from ^I32 to]
+  (comment "A two- or three-letter ASCII subtag packed like an OpenType tag,")
+  (comment "lower case and space padded (`mr  `), or 0.")
+  (let [^I32 n (- to from)
+        ^:mut ^I32 key 0
+        ^:mut ^I32 i 0]
+    (if (or (< n 2) (> n 3)) (return 0))
+    (while (< i 4)
+      (let [^:mut ^I32 c 32]
+        (if (< i n)
+          (do (set c (cells-at text (+ from i)))
+              (if (and (>= c 65) (<= c 90)) (set c (+ c 32)))
+              (if (or (< c 97) (> c 122)) (return 0))))
+        (set key (+ (* key 256) c))
+        (set i (+ i 1))))
+    (return key)))
+
+(defn ^:pub ^I32 ut-ot-language [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "B9 S4: the nearest `lang`'s language as the shaper takes it -- its")
+  (comment "primary subtag packed by `ut-subtag-key`, or an extended language")
+  (comment "subtag where one follows (`zh-yue`, HarfBuzz's rule: three letters")
+  (comment "in a tag of six or more) -- which `sh-langsys` maps to OpenType")
+  (comment "language systems. OpenType's `dflt` where none says or the value")
+  (comment "is not a language.")
+  (let [^I32 a (ut-lang-attr nodes attrs text el)
+        ^I32 dflt 1684434036]
+    (if (< a 0)
+      (return dflt))
+    (let [^:mut ^I32 from (attr-at attrs a (af-value))
+          ^:mut ^I32 to (+ from (attr-at attrs a (af-value-span)))]
+      (while (and (< from to) (== (kw-space (cells-at text from)) 1))
+        (set from (+ from 1)))
+      (while (and (< from to) (== (kw-space (cells-at text (- to 1))) 1))
+        (set to (- to 1)))
+      (let [^:mut ^I32 cut from]
+        (while (and (< cut to) (!= (cells-at text cut) 45))
+          (set cut (+ cut 1)))
+        (if (and (< cut to) (>= (- to from) 6))
+          (let [^:mut ^I32 next (+ cut 1)]
+            (while (and (< next to) (!= (cells-at text next) 45))
+              (set next (+ next 1)))
+            (if (== (- next (+ cut 1)) 3)
+              (let [^I32 ext (ut-subtag-key text (+ cut 1) next)]
+                (if (!= ext 0) (return ext))))))
+        (let [^I32 key (ut-subtag-key text from cut)]
+          (if (== key 0) (return dflt))
+          (return key))))))
+
 (defn ^:pub ^I32 ut-hyphen-language [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
   (comment "Dictionary number for the content language, or -1 when unsupported.")
   (return (ut-primary-lang nodes attrs text el (kwt-hyphen-language))))

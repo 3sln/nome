@@ -876,28 +876,66 @@ public static class Shape {
     internal static int ShScriptTable(byte[] b, int tbl, int script) {
         return ShScriptTableWithFallback(b, tbl, script, 1);
     }
-    internal static int ShLangsys(byte[] b, int scriptOff, int lang) {
-        // The LangSys for a language tag, falling back to the script's
-        // default one. `dflt` names the default explicitly and is the same
-        // thing.
+    internal static int ShLangsysRecord(byte[] b, int scriptOff, int tag) {
+        // The LangSys a script names for one tag, or -1.
         int n = Fontbytes.FbU16(b, scriptOff + 2);
         int i = 0;
-        int found = -1;
-        if (lang != ShTagDfltLang()) {
-            while (i < n) {
-                int rec = (scriptOff + 4) + (i * 6);
-                if (ShU32(b, rec) == lang) {
-                    found = scriptOff + Fontbytes.FbU16(b, rec + 4);
-                }
-                i += 1;
+        while (i < n) {
+            int rec = (scriptOff + 4) + (i * 6);
+            if (ShU32(b, rec) == tag) {
+                return scriptOff + Fontbytes.FbU16(b, rec + 4);
             }
+            i += 1;
+        }
+        return -1;
+    }
+    public static int ShBcp47Key(int lang) {
+        // 1 when `lang` is a BCP 47 primary subtag packed like a tag (lower
+        // case, space padded: `mr  `), which the shaper maps to OpenType
+        // language systems itself, rather than an OpenType tag (`MAR `,
+        // and `dflt`).
+        if (lang == ShTagDfltLang()) {
+            return 0;
+        }
+        int first = lang / 16777216;
+        if ((first >= 97) && (first <= 122)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShLangsys(byte[] b, int scriptOff, int lang) {
+        // The LangSys for a language, falling back to the script's default
+        // one. `dflt` names the default explicitly and is the same thing.
+        // 
+        // S4: A BCP 47 SUBTAG TRIES ITS OPENTYPE TAGS IN ORDER
+        // (`nome.lttable`, HarfBuzz's `hb_ot_tags_from_language` and
+        // `hb_ot_layout_script_select_language`): `mr` asks for `MAR `,
+        // and a three-letter subtag the table does not name for its own
+        // letters upper-cased -- unless the table blocks it. HarfBuzz asks
+        // for at most three.
+        int found = -1;
+        if (ShBcp47Key(lang) == 1) {
+            int row = Lttable.LtFirst(lang);
+            if (row >= 0) {
+                int k = row;
+                while ((found < 0) && ((k < (row + 3)) && (Lttable.LtKeyAt(k) == lang))) {
+                    if (Lttable.LtTagAt(k) != 0) {
+                        found = ShLangsysRecord(b, scriptOff, Lttable.LtTagAt(k));
+                    }
+                    k += 1;
+                }
+            } else if (((lang % 256) == 32) && (((lang / 256) % 256) != 32)) {
+                found = ShLangsysRecord(b, scriptOff, lang - 538976256);
+            }
+        } else if (lang != ShTagDfltLang()) {
+            found = ShLangsysRecord(b, scriptOff, lang);
         }
         if (found >= 0) {
             return found;
         }
         int d = Fontbytes.FbU16(b, scriptOff);
         if (d == 0) {
-            return -1;
+            return ShLangsysRecord(b, scriptOff, ShTagDfltLang());
         }
         return scriptOff + d;
     }
@@ -2881,6 +2919,11 @@ public static class Shape {
         int xo = ShXOffsetAt(buf, i);
         int yo = ShYOffsetAt(buf, i);
         ShSetRow(buf, i, g, cl, h, adv + xa, xo + xp, yo + yp);
+        // 1 when it moved anything: HarfBuzz's `apply_value` answer, which
+        // is what decides whether a pair is unsafe to break.
+        if ((xa != 0) || ((xp != 0) || (yp != 0))) {
+            return 1;
+        }
         return 0;
     }
     internal static int ShAnchorX(byte[] b, int a) {
@@ -2940,9 +2983,10 @@ public static class Shape {
                 if (took == 0) {
                     int rec = (setOff + 2) + (i * ((2 + w1) + w2));
                     if (Fontbytes.FbU16(b, rec) == g2) {
-                        ShApplyValue(b, rec + 2, vf1, buf, at);
-                        ShApplyValue(b, (rec + 2) + w1, vf2, buf, second);
-                        ShMarkUnsafe(buf, at, second + 1);
+                        int moved = ShApplyValue(b, rec + 2, vf1, buf, at) + ShApplyValue(b, (rec + 2) + w1, vf2, buf, second);
+                        if ((moved > 0) || (w2 > 0)) {
+                            ShMarkUnsafe(buf, at, second + 1);
+                        }
                         took = 1;
                     }
                 }
@@ -2963,9 +3007,10 @@ public static class Shape {
             int c1 = ShClassOf(b, cd1, ShGlyphAt(buf, at));
             int c2 = ShClassOf(b, cd2, g2);
             int rec = (st + 16) + (((c1 * n2) + c2) * (w1 + w2));
-            ShApplyValue(b, rec, vf1, buf, at);
-            ShApplyValue(b, rec + w1, vf2, buf, second);
-            ShMarkUnsafe(buf, at, second + 1);
+            int moved = ShApplyValue(b, rec, vf1, buf, at) + ShApplyValue(b, rec + w1, vf2, buf, second);
+            if ((moved > 0) || (w2 > 0)) {
+                ShMarkUnsafe(buf, at, second + 1);
+            }
             if (w2 > 0) {
                 return (second - at) + 1;
             }
@@ -3721,6 +3766,29 @@ public static class Shape {
             int xo = ShXOffsetAt(buf, i);
             int yo = ShYOffsetAt(buf, i);
             if (ShGlyphClass(b, g) == 3) {
+                ShSetRow(buf, i, g, cl, h, 0, xo, yo);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int ShZeroMarksEarly(byte[] b, nome.Port.Cells buf, int gpos) {
+        // `sh-zero-marks` before GPOS, as the USE shaper does it. With no
+        // GPOS table the width moves into the offset, so the mark hangs
+        // over the glyph before it (HarfBuzz's `adjust_mark_offsets`).
+        int n = ShBufferLen(buf);
+        int i = 0;
+        while (i < n) {
+            int g = ShGlyphAt(buf, i);
+            if (ShGlyphClass(b, g) == 3) {
+                int adv = ShAdvanceAt(buf, i);
+                int cl = ShClusterAt(buf, i);
+                int h = ShHiddenAt(buf, i);
+                int yo = ShYOffsetAt(buf, i);
+                int xo = ShXOffsetAt(buf, i);
+                if (gpos < 0) {
+                    xo -= adv;
+                }
                 ShSetRow(buf, i, g, cl, h, 0, xo, yo);
             }
             i += 1;
@@ -4938,8 +5006,19 @@ public static class Shape {
             int unsafeStart = 0;
             if ((ShBufferLen(ordered) > 0) && (initial == 0)) {
                 if (ShIndicClass(ordered, 0) == 6) {
-                    if ((from > 0) && (ShClusterAt(ordered, 0) > nome.Port.CellsAt(norm, (from * 2) - 1))) {
-                        unsafeStart = 1;
+                    if (from > 0) {
+                        int before = nome.Port.CellsAt(norm, (from * 2) - 1);
+                        int here = ShClusterAt(ordered, 0);
+                        if (here > before) {
+                            unsafeStart = 1;
+                        }
+                        if (here < before) {
+                            int k = ShBufferLen(buf) - 1;
+                            while ((k >= 0) && (ShClusterAt(buf, k) == before)) {
+                                ShSetUnsafe(buf, k, 1);
+                                k -= 1;
+                            }
+                        }
                     }
                 }
             }
@@ -4960,6 +5039,731 @@ public static class Shape {
             from = end;
         }
         return 0;
+    }
+    public static int ShUseMaskRphf() {
+        return 8;
+    }
+    internal static int ShUseCat(nome.Port.Cells buf, int i) {
+        return ShMaskAt(buf, i) / 256;
+    }
+    internal static int ShUseSetCat(nome.Port.Cells buf, int i, int cat) {
+        int low = ShMaskAt(buf, i) % 256;
+        ShSetMask(buf, i, low + (cat * 256));
+        return 0;
+    }
+    internal static int ShIsMark(int cp) {
+        // A combining mark (Mn, Mc, Me): `sh-continues` less the ZWJ.
+        if (cp == 8205) {
+            return 0;
+        }
+        return ShContinues(cp);
+    }
+    internal static int ShUseDecompose(byte[] b, int cp, int cl, nome.Port.Cells @out, nome.Port.Cells parts, int depth) {
+        // HarfBuzz's `decompose` with no short circuit: a character
+        // decomposes whenever its second piece has a glyph and its first
+        // has one or decomposes itself, whether or not the font has the
+        // composite. Answers how many (code point, cluster) pairs it wrote.
+        if (depth > 8) {
+            return 0;
+        }
+        nome.Port.CellsDrop(parts, 0);
+        if (Normalize.NzDecomposeOne(cp, parts) == 0) {
+            return 0;
+        }
+        int a = nome.Port.CellsAt(parts, 0);
+        int two = 0;
+        int z = 0;
+        if (nome.Port.CellsLen(parts) == 2) {
+            two = 1;
+            z = nome.Port.CellsAt(parts, 1);
+        }
+        if (two == 1) {
+            if (ShHasGlyph(b, z) == 0) {
+                return 0;
+            }
+        }
+        int got = ShUseDecompose(b, a, cl, @out, parts, depth + 1);
+        if (got > 0) {
+            if (two == 1) {
+                nome.Port.CellsPush(@out, z);
+                nome.Port.CellsPush(@out, cl);
+            }
+            return got + two;
+        }
+        if (ShHasGlyph(b, a) == 1) {
+            nome.Port.CellsPush(@out, a);
+            nome.Port.CellsPush(@out, cl);
+            if (two == 1) {
+                nome.Port.CellsPush(@out, z);
+                nome.Port.CellsPush(@out, cl);
+            }
+            return 1 + two;
+        }
+        return 0;
+    }
+    internal static int ShUseRecompose(byte[] b, nome.Port.Cells buf) {
+        // HarfBuzz's composition round as the USE shaper runs it: only a
+        // MARK composes, onto the last starter, when nothing between them
+        // has its combining class or more -- and never onto a starter that
+        // is itself a mark, so a split vowel sign stays split.
+        int n = nome.Port.CellsLen(buf) / 2;
+        if (n < 2) {
+            return 0;
+        }
+        int starter = 0;
+        int write = 1;
+        int i = 1;
+        while (i < n) {
+            int cp = nome.Port.CellsAt(buf, i * 2);
+            int cl = nome.Port.CellsAt(buf, (i * 2) + 1);
+            int cls = ShCcc(cp);
+            int @base = nome.Port.CellsAt(buf, starter * 2);
+            int made = -1;
+            if ((ShIsMark(cp) == 1) && (ShIsMark(@base) == 0)) {
+                if ((starter == (write - 1)) || (ShCcc(nome.Port.CellsAt(buf, (write - 1) * 2)) < cls)) {
+                    int c = Normalize.NzComposite(@base, cp);
+                    if (c >= 0) {
+                        if (ShHasGlyph(b, c) == 1) {
+                            made = c;
+                        }
+                    }
+                }
+            }
+            if (made >= 0) {
+                nome.Port.CellsSet(buf, starter * 2, made);
+                if (cl < nome.Port.CellsAt(buf, (starter * 2) + 1)) {
+                    nome.Port.CellsSet(buf, (starter * 2) + 1, cl);
+                }
+            } else {
+                nome.Port.CellsSet(buf, write * 2, cp);
+                nome.Port.CellsSet(buf, (write * 2) + 1, cl);
+                if (cls == 0) {
+                    starter = write;
+                }
+                write += 1;
+            }
+            i += 1;
+        }
+        nome.Port.CellsDrop(buf, write * 2);
+        return 0;
+    }
+    internal static int ShUseNormalize(byte[] b, nome.Port.Cells cps, nome.Port.Cells @out, nome.Port.Cells work) {
+        // `sh-normalize` in HarfBuzz's COMPOSED_DIACRITICS_NO_SHORT_CIRCUIT
+        // mode with the USE shaper's composition rule.
+        nome.Port.CellsDrop(@out, 0);
+        int n = nome.Port.CellsLen(cps);
+        int i = 0;
+        while (i < n) {
+            int cp = nome.Port.CellsAt(cps, i);
+            if (ShUseDecompose(b, cp, i, @out, work, 0) == 0) {
+                nome.Port.CellsPush(@out, cp);
+                nome.Port.CellsPush(@out, i);
+            }
+            i += 1;
+        }
+        ShOrder(@out);
+        ShFormClusters(@out);
+        ShUseRecompose(b, @out);
+        return 0;
+    }
+    public static int ShIndicUseTag(int script) {
+        // The `dev3`-style tag of the nine Indic scripts: a font that names
+        // it asks for the Universal Shaping Engine (HarfBuzz's
+        // `hb_ot_shaper_categorize`), or -1.
+        if (script == 1684371041) {
+            return 1684370995;
+        }
+        if (script == 1650814567) {
+            return 1651402547;
+        }
+        if (script == 1735750261) {
+            return 1735750195;
+        }
+        if (script == 1735748210) {
+            return 1735029299;
+        }
+        if (script == 1869773153) {
+            return 1869773107;
+        }
+        if (script == 1952542060) {
+            return 1953328179;
+        }
+        if (script == 1952803957) {
+            return 1952803891;
+        }
+        if (script == 1802396769) {
+            return 1802396723;
+        }
+        if (script == 1835825517) {
+            return 1835822387;
+        }
+        return -1;
+    }
+    internal static int ShUseSeen(nome.Port.Cells norm, int i, int n) {
+        // 1 when the syllable machine reads character `i`: not a CGJ, and
+        // not a ZWNJ whose next character the machine reads is a mark.
+        int cat = Ustable.UsCategory(nome.Port.CellsAt(norm, i * 2));
+        if (cat == 6) {
+            return 0;
+        }
+        if (cat == 14) {
+            int j = i + 1;
+            while ((j < n) && (Ustable.UsCategory(nome.Port.CellsAt(norm, j * 2)) == 6)) {
+                j += 1;
+            }
+            if (j < n) {
+                if (ShIsMark(nome.Port.CellsAt(norm, j * 2)) == 1) {
+                    return 0;
+                }
+            }
+        }
+        return 1;
+    }
+    internal static int ShUseSyllables(nome.Port.Cells norm, nome.Port.Cells @out) {
+        // The syllables of the normalized text as (end, type) pairs over
+        // its characters, by `nome.ustable`'s machine: the longest match,
+        // the first rule among equals. What the machine skips belongs to
+        // the syllable before it; what comes before the first character it
+        // reads is a syllable of its own, type 8 (no cluster).
+        nome.Port.CellsDrop(@out, 0);
+        int n = nome.Port.CellsLen(norm) / 2;
+        int at = 0;
+        while ((at < n) && (ShUseSeen(norm, at, n) == 0)) {
+            at += 1;
+        }
+        if (at > 0) {
+            nome.Port.CellsPush(@out, at);
+            nome.Port.CellsPush(@out, 8);
+        }
+        while (at < n) {
+            int state = 1;
+            int k = at;
+            int last = -1;
+            int kind = 8;
+            int going = 1;
+            while ((going == 1) && (k < n)) {
+                if (ShUseSeen(norm, k, n) == 0) {
+                    k += 1;
+                } else {
+                    state = Ustable.UsNext(state, Ustable.UsCategory(nome.Port.CellsAt(norm, k * 2)));
+                    if (state == 0) {
+                        going = 0;
+                    } else {
+                        k += 1;
+                        if (Ustable.UsAccepts(state) > 0) {
+                            last = k;
+                            kind = Ustable.UsAccepts(state) - 1;
+                        }
+                    }
+                }
+            }
+            if (last < 0) {
+                last = at + 1;
+            }
+            while ((last < n) && (ShUseSeen(norm, last, n) == 0)) {
+                last += 1;
+            }
+            nome.Port.CellsPush(@out, last);
+            nome.Port.CellsPush(@out, kind);
+            at = last;
+        }
+        return 0;
+    }
+    internal static int ShUseKnown(int tag) {
+        // 1 for a tag `sh-use-plan` places itself, or one GPOS reads.
+        if ((tag == 1920365166) || ((tag == 1819570785) || (tag == 1819570797))) {
+            return 1;
+        }
+        if ((tag == 1819239276) || ((tag == 1667460464) || ((tag == 1853188980) || (tag == 1634429038)))) {
+            return 1;
+        }
+        if ((tag == 1919969382) || ((tag == 1886545254) || (tag == 1919644262))) {
+            return 1;
+        }
+        if ((tag == 1633842790) || ((tag == 1651275622) || ((tag == 1751215206) || (tag == 1886614630)))) {
+            return 1;
+        }
+        if ((tag == 1986098293) || ((tag == 1667916660) || ((tag == 1769172844) || (tag == 1768843636)))) {
+            return 1;
+        }
+        if ((tag == 1835361385) || ((tag == 1718185569) || ((tag == 1633842803) || (tag == 1651275635)))) {
+            return 1;
+        }
+        if ((tag == 1751215214) || ((tag == 1886545267) || ((tag == 1886614643) || (tag == 1919707495)))) {
+            return 1;
+        }
+        if ((tag == 1667329140) || ((tag == 1668049255) || ((tag == 1818847073) || (tag == 1919118452)))) {
+            return 1;
+        }
+        if (tag == 1684826471) {
+            return 1;
+        }
+        if ((tag == 1633842797) || ((tag == 1651275629) || ((tag == 1835102827) || (tag == 1835756907)))) {
+            return 1;
+        }
+        if ((tag == 1668641395) || ((tag == 1684632436) || (tag == 1801810542))) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShUsePlanRest(byte[] b, int tbl, int ls, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where) {
+        // Every other feature the caller asks for, at the last stage.
+        int n = nome.Port.CellsLen(want);
+        int i = 0;
+        int step = 1;
+        if (n > 0) {
+            if (nome.Port.CellsAt(want, 0) == ShFeatureMarker()) {
+                i = 1;
+                step = 2;
+            }
+        }
+        while (i < n) {
+            int tag = nome.Port.CellsAt(want, i);
+            if (ShUseKnown(tag) == 0) {
+                ShAddCommon(b, tbl, ls, tag, 6, want, @out, where);
+            }
+            i += step;
+        }
+        return 0;
+    }
+    internal static int ShUsePlan(byte[] b, int tbl, int ls, nome.Port.Cells want, nome.Port.Cells @out) {
+        // Stages: 0 rvrn and the required feature, 1 the default glyph
+        // pre-processing group, 2 rphf, 3 pref, 4 the orthographic unit
+        // group -- each per syllable -- then over the whole run 5 the
+        // topographical forms and 6 the standard typographic presentation
+        // with the common features and the caller's.
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.Cells where = nome.Port.NewCells();
+        int req = Fontbytes.FbU16(b, ls + 2);
+        ShWhereStart(where);
+        if (req != 65535) {
+            ShAddFeature(b, tbl, req, want, @out, where, 1);
+        }
+        ShAddForced(b, tbl, ls, 1920365166, 0, 1, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1819570785, 0, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1819570797, 0, want, @out, where);
+        ShAddForced(b, tbl, ls, 1819239276, 1, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1667460464, 1, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1853188980, 1, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1634429038, 1, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1919969382, 2, ShUseMaskRphf(), want, @out, where);
+        ShAddForced(b, tbl, ls, 1886545254, 3, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1919644262, 4, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1633842790, 4, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1651275622, 4, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1751215206, 4, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886614630, 4, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1986098293, 4, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1667916660, 4, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1769172844, 5, ShMaskForAction(0), want, @out, where);
+        ShAddForced(b, tbl, ls, 1768843636, 5, ShMaskForAction(6), want, @out, where);
+        ShAddForced(b, tbl, ls, 1835361385, 5, ShMaskForAction(4), want, @out, where);
+        ShAddForced(b, tbl, ls, 1718185569, 5, ShMaskForAction(1), want, @out, where);
+        ShAddForced(b, tbl, ls, 1633842803, 6, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1651275635, 6, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1751215214, 6, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886545267, 6, 1, want, @out, where);
+        ShAddForced(b, tbl, ls, 1886614643, 6, 1, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1919707495, 6, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1667329140, 6, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1668049255, 6, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1818847073, 6, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1919118452, 6, want, @out, where);
+        ShAddCommon(b, tbl, ls, 1684826471, 6, want, @out, where);
+        ShUsePlanRest(b, tbl, ls, want, @out, where);
+        ShSortPlan(@out);
+        return 0;
+    }
+    internal static int ShUseSnap(nome.Port.Cells buf, nome.Port.Cells snap) {
+        // Each row's glyph and cluster, to tell afterwards what a stage
+        // substituted.
+        nome.Port.CellsDrop(snap, 0);
+        int i = 0;
+        while (i < ShBufferLen(buf)) {
+            nome.Port.CellsPush(snap, ShGlyphAt(buf, i));
+            nome.Port.CellsPush(snap, ShClusterAt(buf, i));
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int ShUseSubstituted(nome.Port.Cells snap, nome.Port.Cells buf, int i) {
+        // 1 when the stage since `sh-use-snap` substituted row `i`: its
+        // glyph is not the one its row had -- or, when the buffer changed
+        // length, the one the first row of its cluster had, or that
+        // cluster no longer has as many rows. HarfBuzz keeps a flag; a
+        // substitution of a glyph by itself is the one case this misses.
+        int n = ShBufferLen(buf);
+        int was = nome.Port.CellsLen(snap) / 2;
+        if (n == was) {
+            if (nome.Port.CellsAt(snap, i * 2) != ShGlyphAt(buf, i)) {
+                return 1;
+            }
+            return 0;
+        }
+        int cl = ShClusterAt(buf, i);
+        int j = 0;
+        int first = -1;
+        int before = 0;
+        int after = 0;
+        while (j < was) {
+            if (nome.Port.CellsAt(snap, (j * 2) + 1) == cl) {
+                if (first < 0) {
+                    first = j;
+                }
+                before += 1;
+            }
+            j += 1;
+        }
+        j = 0;
+        while (j < n) {
+            if (ShClusterAt(buf, j) == cl) {
+                after += 1;
+            }
+            j += 1;
+        }
+        if (first < 0) {
+            return 1;
+        }
+        if (before != after) {
+            return 1;
+        }
+        if (nome.Port.CellsAt(snap, first * 2) != ShGlyphAt(buf, i)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShUseHalant(nome.Port.Cells buf, int i) {
+        // H, HVM or IS that is not a ligature (`is_halant_use`).
+        int c = ShUseCat(buf, i);
+        if ((c == 12) || ((c == 53) || (c == 44))) {
+            if ((ShLigId(buf, i) == 0) || (ShLigComp(buf, i) > 0)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    internal static int ShUsePostBase(nome.Port.Cells buf, int i) {
+        // 1 for a glyph a repha stops in front of: a final or medial
+        // consonant, a dependent vowel, a vowel or final modifier, a halant.
+        int c = ShUseCat(buf, i);
+        if ((c >= 24) && (c <= 30)) {
+            return 1;
+        }
+        if ((c >= 33) && (c <= 35)) {
+            return 1;
+        }
+        if ((c == 22) || (c == 23)) {
+            return 1;
+        }
+        if ((c >= 37) && (c <= 39)) {
+            return 1;
+        }
+        if ((c >= 45) && (c <= 47)) {
+            return 1;
+        }
+        return ShUseHalant(buf, i);
+    }
+    internal static int ShUseCircle(byte[] b, nome.Port.Cells rows) {
+        // A broken syllable's dotted circle, after any leading repha, in
+        // the cluster and with the mask of the syllable's first glyph, as
+        // category B. A font without U+25CC gets none.
+        int circle = Cmap.GlyphFor(b, 9676);
+        int n = ShBufferLen(rows);
+        if ((circle <= 0) || (n == 0)) {
+            return 0;
+        }
+        int cl = ShClusterAt(rows, 0);
+        int mask = (ShMaskAt(rows, 0) % 256) + 256;
+        int at = 0;
+        int k = n;
+        while ((at < n) && (ShUseCat(rows, at) == 18)) {
+            at += 1;
+        }
+        ShIndicGlyph(rows, circle, cl, mask);
+        while (k > at) {
+            ShCopyRow(rows, k, k - 1);
+            k -= 1;
+        }
+        int f = 0;
+        while (f < 12) {
+            nome.Port.CellsSet(rows, (at * 12) + f, 0);
+            f += 1;
+        }
+        ShSetRow(rows, at, circle, cl, 0, 0, 0, 0);
+        ShSetAttach(rows, at, -1, 0);
+        ShSetMask(rows, at, mask);
+        return 1;
+    }
+    internal static int ShUseReorder(nome.Port.Cells rows, int kind, nome.Port.Cells temp) {
+        // HarfBuzz's `reorder_syllable_use`: a repha moves towards the end,
+        // before the first post-base glyph; a pre-base vowel or vowel
+        // modifier moves to the start, or to just after the last halant
+        // before it. Only clusters of a base, a symbol, or broken ones.
+        if ((kind != 0) && ((kind != 1) && ((kind != 2) && ((kind != 5) && (kind != 7))))) {
+            return 0;
+        }
+        int n = ShBufferLen(rows);
+        if ((n > 1) && (ShUseCat(rows, 0) == 18)) {
+            int r = 1;
+            int going = 1;
+            while ((going == 1) && (r < n)) {
+                int post = ShUsePostBase(rows, r);
+                if ((post == 1) || (r == (n - 1))) {
+                    if (post == 1) {
+                        r -= 1;
+                    }
+                    ShIndicMove(rows, 0, r, temp);
+                    going = 0;
+                } else {
+                    r += 1;
+                }
+            }
+        }
+        int j = 0;
+        int i = 0;
+        while (i < n) {
+            int c = ShUseCat(rows, i);
+            if (ShUseHalant(rows, i) == 1) {
+                j = i + 1;
+            } else if (((c == 22) || (c == 23)) && ((ShLigComp(rows, i) == 0) && (j < i))) {
+                ShIndicMove(rows, i, j, temp);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int ShUseRecord(nome.Port.Cells rows, nome.Port.Cells snap, int rphf) {
+        // After `rphf` (rphf 1): the first substituted glyph among the
+        // leading ones it could reach becomes a repha, category R. After
+        // `pref` (rphf 0): the first substituted glyph becomes VPre, which
+        // it then reorders like.
+        int n = ShBufferLen(rows);
+        int i = 0;
+        while (i < n) {
+            if (rphf == 1) {
+                if (ShBit(ShMaskAt(rows, i), ShUseMaskRphf()) == 0) {
+                    return 0;
+                }
+            }
+            if (ShUseSubstituted(snap, rows, i) == 1) {
+                if (rphf == 1) {
+                    ShUseSetCat(rows, i, 18);
+                } else {
+                    ShUseSetCat(rows, i, 22);
+                }
+                return 0;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int ShUseTopographical(nome.Port.Cells buf, nome.Port.Cells spans) {
+        // HarfBuzz's `setup_topographical_masks` for a script that does not
+        // join like Arabic: a cluster after a cluster joins it, the first
+        // of a run `init` (alone `isol`), the last `fina`, the rest `medi`;
+        // a hieroglyph cluster or anything that is no cluster breaks the run.
+        // Forms: -1 none, 0 isol, 1 init, 2 medi, 3 fina.
+        int s = 0;
+        int lastForm = -1;
+        int lastStart = 0;
+        int isol = ShMaskForAction(0);
+        int init = ShMaskForAction(6);
+        int medi = ShMaskForAction(4);
+        int fina = ShMaskForAction(1);
+        while (s < nome.Port.CellsLen(spans)) {
+            int start = nome.Port.CellsAt(spans, s);
+            int end = nome.Port.CellsAt(spans, s + 1);
+            int kind = nome.Port.CellsAt(spans, s + 2);
+            if ((kind == 6) || (kind == 8)) {
+                lastForm = -1;
+            } else {
+                int join = 0;
+                int k = lastStart;
+                int m = init;
+                if ((lastForm == 3) || (lastForm == 0)) {
+                    join = 1;
+                }
+                if (join == 1) {
+                    if (lastForm == 3) {
+                        m = medi;
+                    }
+                    while (k < start) {
+                        ShSetMask(buf, k, 1 + m);
+                        k += 1;
+                    }
+                }
+                m = isol;
+                lastForm = 0;
+                if (join == 1) {
+                    m = fina;
+                    lastForm = 3;
+                }
+                k = start;
+                while (k < end) {
+                    ShSetMask(buf, k, 1 + m);
+                    k += 1;
+                }
+            }
+            lastStart = start;
+            s += 3;
+        }
+        return 0;
+    }
+    internal static int ShUseGsub(byte[] b, int tbl, int ls, nome.Port.Cells norm, nome.Port.Cells cps, int script, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells plan, nome.Port.Cells work) {
+        // The USE shaper's substitution, syllable by syllable and then over
+        // the whole run, into `buf` with every mask the global one plus its
+        // topographical form.
+        nome.Port.Cells syl = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells stage = nome.Port.NewCells();
+        nome.Port.Cells snap = nome.Port.NewCells();
+        nome.Port.Cells temp = nome.Port.NewCells();
+        nome.Port.Cells spans = nome.Port.NewCells();
+        int joins = Ustable.UsJoins(script);
+        int from = 0;
+        int s = 0;
+        ShUsePlan(b, tbl, ls, want, plan);
+        ShUseSyllables(norm, syl);
+        if (joins == 1) {
+            ShArabicJoining(cps, work);
+        }
+        nome.Port.CellsDrop(buf, 0);
+        while (s < nome.Port.CellsLen(syl)) {
+            int end = nome.Port.CellsAt(syl, s);
+            int kind = nome.Port.CellsAt(syl, s + 1);
+            int firstCat = Ustable.UsCategory(nome.Port.CellsAt(norm, from * 2));
+            int startRow = ShBufferLen(buf);
+            int i = from;
+            nome.Port.CellsDrop(rows, 0);
+            while (i < end) {
+                int cp = nome.Port.CellsAt(norm, i * 2);
+                int cl = nome.Port.CellsAt(norm, (i * 2) + 1);
+                int at = ShBufferLen(rows);
+                int mask = 1;
+                if (joins == 1) {
+                    if (cl < nome.Port.CellsLen(work)) {
+                        mask += ShMaskForAction(nome.Port.CellsAt(work, cl) % 8);
+                    }
+                }
+                if ((at == 0) || ((firstCat != 18) && (at < 3))) {
+                    mask += ShUseMaskRphf();
+                }
+                ShIndicGlyph(rows, Cmap.GlyphFor(b, cp), cl, mask + (256 * Ustable.UsCategory(cp)));
+                ShSetHidden(rows, at, ShIgnorable(cp));
+                if (joins == 1) {
+                    if (cl < nome.Port.CellsLen(work)) {
+                        if (nome.Port.CellsAt(work, cl) >= 8) {
+                            ShSetUnsafe(rows, at, 1);
+                        }
+                    }
+                }
+                i += 1;
+            }
+            int count = ShBufferLen(rows);
+            ShMarkUnsafe(rows, 0, count);
+            ShIndicStage(plan, 0, stage);
+            ShIndicApply(b, tbl, stage, rows);
+            ShIndicStage(plan, 1, stage);
+            ShIndicApply(b, tbl, stage, rows);
+            ShUseSnap(rows, snap);
+            ShIndicStage(plan, 2, stage);
+            ShIndicApply(b, tbl, stage, rows);
+            ShUseRecord(rows, snap, 1);
+            ShUseSnap(rows, snap);
+            ShIndicStage(plan, 3, stage);
+            ShIndicApply(b, tbl, stage, rows);
+            ShUseRecord(rows, snap, 0);
+            ShIndicStage(plan, 4, stage);
+            ShIndicApply(b, tbl, stage, rows);
+            if (kind == 7) {
+                ShUseCircle(b, rows);
+            }
+            ShUseReorder(rows, kind, temp);
+            i = 0;
+            while (i < ShBufferLen(rows)) {
+                int cl = ShClusterAt(rows, i);
+                int u = 0;
+                if (cl != nome.Port.CellsAt(norm, (from * 2) + 1)) {
+                    u = 1;
+                }
+                if (joins == 1) {
+                    if (cl < nome.Port.CellsLen(work)) {
+                        if (nome.Port.CellsAt(work, cl) >= 8) {
+                            u = 1;
+                        }
+                    }
+                }
+                ShSetUnsafe(rows, i, u);
+                i += 1;
+            }
+            i = 0;
+            while (i < ShBufferLen(rows)) {
+                int low = ShMaskAt(rows, i) % 256;
+                if (ShBit(low, ShUseMaskRphf()) == 1) {
+                    low -= ShUseMaskRphf();
+                }
+                ShIndicAppend(buf, rows, i, low);
+                i += 1;
+            }
+            nome.Port.CellsPush(spans, startRow);
+            nome.Port.CellsPush(spans, ShBufferLen(buf));
+            nome.Port.CellsPush(spans, kind);
+            from = end;
+            s += 2;
+        }
+        if (joins == 0) {
+            ShUseTopographical(buf, spans);
+        }
+        ShIndicStage(plan, 5, stage);
+        ShIndicApply(b, tbl, stage, buf);
+        ShIndicStage(plan, 6, stage);
+        ShIndicApply(b, tbl, stage, buf);
+        return 0;
+    }
+    public static int ShUseLangsys(byte[] b, int tbl, int script, int lang) {
+        // The GSUB language system the USE shaper runs with, or -1 when
+        // the font does not name this script (HarfBuzz falls back to the
+        // default shaper on `DFLT` or `latn`) or the script is not USE's.
+        // An Indic script goes to USE only under its `dev3`-style tag.
+        if (tbl < 0) {
+            return -1;
+        }
+        if (Ustable.UsScript(script) == 1) {
+            int own = ShScriptTableWithFallback(b, tbl, script, 0);
+            if (own < 0) {
+                return -1;
+            }
+            return ShLangsys(b, own, lang);
+        }
+        int third = ShIndicUseTag(script);
+        if (third < 0) {
+            return -1;
+        }
+        int st = ShScriptTableWithFallback(b, tbl, third, 0);
+        if (st < 0) {
+            return -1;
+        }
+        return ShLangsys(b, st, lang);
+    }
+    public static int ShSyllabicScript(int script) {
+        // 1 for a script a syllabic shaper (Indic or USE) may take, whose
+        // glyphs can leave their characters' order.
+        if (ShIndicModernTag(script) >= 0) {
+            return 1;
+        }
+        if (ShIndicUseTag(script) >= 0) {
+            return 1;
+        }
+        return Ustable.UsScript(script);
+    }
+    public static int ShSyllabicLangsys(byte[] b, int tbl, int script, int lang) {
+        // The language system a syllabic shaper runs this font's text
+        // with, or -1 when the font sends it to the default shaper.
+        int u = ShUseLangsys(b, tbl, script, lang);
+        if (u >= 0) {
+            return u;
+        }
+        return ShIndicLangsys(b, tbl, script, lang);
     }
     internal static int ShGenericGsub(byte[] b, int gsub, nome.Port.Cells cps, nome.Port.Cells norm, int script, int lang, nome.Port.Cells want, int flip, nome.Port.Cells work, nome.Port.Cells plan, nome.Port.Cells buf) {
         nome.Port.CellsDrop(buf, 0);
@@ -5008,13 +5812,52 @@ public static class Shape {
         ShReverseSubst(b, gsub, plan, buf);
         return 0;
     }
+    internal static int ShFlipNorm(nome.Port.Cells norm, nome.Port.Cells @out) {
+        // The normalized pairs with their graphemes reversed, each kept in
+        // its own order: what `sh-native-index` reads one at a time, all at
+        // once, for the syllabic shapers.
+        nome.Port.CellsDrop(@out, 0);
+        int n = nome.Port.CellsLen(norm) / 2;
+        int hi = n;
+        while (hi > 0) {
+            int cl = nome.Port.CellsAt(norm, ((hi - 1) * 2) + 1);
+            int lo = hi - 1;
+            while ((lo > 0) && (nome.Port.CellsAt(norm, ((lo - 1) * 2) + 1) == cl)) {
+                lo -= 1;
+            }
+            int k = lo;
+            while (k < hi) {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(norm, k * 2));
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(norm, (k * 2) + 1));
+                k += 1;
+            }
+            hi = lo;
+        }
+        return 0;
+    }
     internal static int ShShapeNative(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, int flip, nome.Port.Cells pd, int f) {
-        ShNormalize(b, cps, norm, work);
+        // A SYLLABIC SCRIPT FORCED RIGHT TO LEFT is shaped by its own shaper
+        // over its graphemes reversed (HarfBuzz's
+        // `hb_ensure_native_direction`, which reverses before choosing the
+        // shaper), so `flip` hands Indic and USE the reversed text.
         int gsub = ShTable(b, ShTagGsub());
         int indicTag = ShIndicModernTag(script);
+        int useLs = -1;
+        int posScript = script;
         int indicLs = -1;
         int modern = 0;
-        if ((gsub >= 0) && ((indicTag >= 0) && (flip == 0))) {
+        if (gsub >= 0) {
+            useLs = ShUseLangsys(b, gsub, script, lang);
+            if ((useLs >= 0) && (Ustable.UsScript(script) == 0)) {
+                posScript = ShIndicUseTag(script);
+            }
+        }
+        if (useLs >= 0) {
+            ShUseNormalize(b, cps, norm, work);
+        } else {
+            ShNormalize(b, cps, norm, work);
+        }
+        if ((gsub >= 0) && ((indicTag >= 0) && (useLs < 0))) {
             int st = ShScriptTableWithFallback(b, gsub, script, 0);
             if (st >= 0) {
                 indicLs = ShLangsys(b, st, lang);
@@ -5023,7 +5866,15 @@ public static class Shape {
                 }
             }
         }
-        if (indicLs >= 0) {
+        if ((flip == 1) && ((useLs >= 0) || (indicLs >= 0))) {
+            nome.Port.Cells flipped = nome.Port.NewCells();
+            ShFlipNorm(norm, flipped);
+            nome.Port.CellsDrop(norm, 0);
+            nome.Port.CellsAppend(norm, flipped, 0, nome.Port.CellsLen(flipped));
+        }
+        if (useLs >= 0) {
+            ShUseGsub(b, gsub, useLs, norm, cps, script, want, buf, plan, work);
+        } else if (indicLs >= 0) {
             if (script == ShTagBeng()) {
                 ShIndicSplitMatras(b, norm, work, 2507, 2508);
                 ShIndicGsub(b, gsub, indicLs, work, want, buf, plan, modern, script);
@@ -5045,11 +5896,14 @@ public static class Shape {
             ShSetRow(buf, gi, g, cl, h, Metrics.Advance(b, g), 0, 0);
             gi += 1;
         }
-        ShApplyLegacy(b, script, lang, want, buf, rtl);
         int gpos = ShTable(b, ShTagGpos());
-        ShPlan(b, gpos, script, lang, want, plan);
+        if (useLs >= 0) {
+            ShZeroMarksEarly(b, buf, gpos);
+        }
+        ShApplyLegacy(b, posScript, lang, want, buf, rtl);
+        ShPlan(b, gpos, posScript, lang, want, plan);
         ShPositionX(b, plan, buf, rtl, pd, f);
-        if (indicLs < 0) {
+        if ((indicLs < 0) && (useLs < 0)) {
             ShZeroMarks(b, buf);
         }
         ShPropagate(buf, rtl);
@@ -5614,6 +6468,9 @@ public static class Shape {
             return 0;
         }
         if ((script == ShTagArab()) || (ShIndicModernTag(script) >= 0)) {
+            return 0;
+        }
+        if (ShUseLangsys(b, ShTable(b, ShTagGsub()), script, lang) >= 0) {
             return 0;
         }
         if (ShSkipped(b, 8, g) == 1) {

@@ -1,0 +1,9 @@
+Go one-process harness (bench/path10x/smalldocsgo.go), main 5069a1b1 vs this
+tree, interleaved, CPU user+sys seconds, loaded machine; runs of 5 and 9
+rounds. small = 60 smalldoc.py documents, book = benchbook.py 12. Outputs
+(pages, bytes) identical in every round.
+
+small  before [0.7, 0.6900000000000001, 0.73, 0.65, 0.63] after [0.73, 0.67, 0.73, 0.6000000000000001, 0.62]  min 0.630/0.600 median 0.690/0.670  outputs identical
+book   before [1.03, 1.05, 0.93, 0.92, 0.9099999999999999] after [1.01, 1.04, 0.96, 1.02, 0.92]  min 0.910/0.920 median 0.930/1.010  outputs identical
+small  before [0.7, 0.6499999999999999, 0.63, 0.5800000000000001, 0.62, 0.62, 0.6900000000000001, 0.68, 0.7] after [0.67, 0.55, 0.64, 0.5800000000000001, 0.65, 0.69, 0.66, 0.67, 0.74]  min 0.580/0.550 median 0.650/0.660  outputs identical
+book   before [0.95, 0.99, 0.99, 0.9400000000000001, 1.02, 0.92, 1.06, 1.07, 1.06] after [0.9500000000000001, 0.89, 0.9700000000000001, 0.95, 1.04, 0.9400000000000001, 1.1, 0.99, 1.1800000000000002]  min 0.920/0.890 median 0.990/0.970  outputs identical

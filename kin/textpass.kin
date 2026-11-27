@@ -54,7 +54,7 @@
             [nome.usedtext :refer [ut-line-clamp us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
                                    us-initial-letter ut-initial-letter ut-initial-pseudo ut-sparse-count
                                    ut-text-transform ut-line-alignment ut-text-justify ut-rtl
-                                   ut-unicode-bidi ut-hyphens ut-hyphen-limits ut-hyphen-language
+                                   ut-unicode-bidi ut-hyphens ut-hyphen-limits ut-hyphen-language ut-ot-language
                                    ut-hyphenate-string ut-hyphenate-lines
                                    us-hyphenate-character us-hyphenate-limit-chars
                                    us-hyphenate-limit-lines us-hyphenate-limit-zone
@@ -108,7 +108,7 @@
                                     wc-cut-space]]
             [nome.shape :refer [sh-hidden-at sh-layout-flags sh-set-layout-flags sh-pos-digest-start
                                 sh-default-features sh-shape sh-tag-dflt-lang sh-shape-logical
-                                sh-indic-modern-tag sh-indic-langsys sh-table sh-tag-gsub
+                                sh-syllabic-script sh-syllabic-langsys sh-table sh-tag-gsub
                                 sh-append sh-face-unit sh-buffer-len
                                 sh-glyph-at sh-x-offset-at sh-y-offset-at sh-set-hidden
                                 sh-cluster-at sh-advance-at sh-set-advance]]
@@ -1016,10 +1016,47 @@
           (set i (+ i 1))))
     (return psize)))
 
-(defn ^:pub ^I32 tp-para-shape-config [^Blobs faces ^Cells memo ^Cells cps
+(defn ^:pub ^I32 tp-char-langs [^Cells boxes ^Cells nodes ^Cells attrs
+                                ^Cells text ^Cells owner ^I32 el ^:mut ^Cells out]
+  (comment "B9 S4: each character's content language as the shaper takes it")
+  (comment "(`ut-ot-language`), by its own inline's nearest `lang`. EMPTY when")
+  (comment "every character's is `dflt`, the common case, so the run loop pays")
+  (comment "nothing for it.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 last -1
+        ^:mut ^I32 lang (tp-lang-dflt)
+        ^:mut ^I32 any 0]
+    (while (< i (cells-len owner))
+      (let [^I32 box (cells-at owner i)]
+        (if (!= box last)
+          (let [^:mut ^I32 oe (pa-owner-el boxes nodes box)]
+            (if (< oe 0) (set oe el))
+            (set lang (ut-ot-language nodes attrs text oe))
+            (if (!= lang (tp-lang-dflt)) (set any 1))
+            (set last box)))
+        (cells-push out lang)
+        (set i (+ i 1))))
+    (if (== any 0) (cells-drop out 0)))
+  (return (cells-len out)))
+
+(defn ^:pub ^I32 tp-lang-run-end [^Cells langs ^I32 start ^I32 end]
+  (comment "Where the run from `start` stops for a change of language.")
+  (if (== (cells-len langs) 0) (return end))
+  (let [^:mut ^I32 k (+ start 1)]
+    (while (and (< k end) (== (cells-at langs k) (cells-at langs start)))
+      (set k (+ k 1)))
+    (return k)))
+
+(defn ^:pub ^I32 tp-lang-at [^Cells langs ^I32 i]
+  (if (< i (cells-len langs)) (return (cells-at langs i)))
+  (return (tp-lang-dflt)))
+
+(defn ^:pub ^I32 tp-para-shape-langs [^Blobs faces ^Cells memo ^Cells cps
                                   ^Cells levels ^Cells scripts ^Cells chface
                                   ^Cells csizes ^I32 psize ^:mut ^Cells buf
-                                  ^:mut ^Cells pd ^:mut ^Cells wc ^:mut ^Cells precision ^I32 suppress-ligatures]
+                                  ^:mut ^Cells pd ^:mut ^Cells wc ^:mut ^Cells precision ^I32 suppress-ligatures
+                                  ^Cells langs]
   (comment "THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi")
   (comment "S3: an odd level shaped right to left in logical order, its")
   (comment "paired brackets mirrored first) AND ONE SCRIPT (script S2, with")
@@ -1058,6 +1095,7 @@
               (set end (+ end 1)))
             (set end (pa-level-run-end levels start end))
             (set end (pa-script-run-end scripts start end))
+            (set end (tp-lang-run-end langs start end))
             (let [^:mut ^I32 k 0
                   ^:mut ^I32 seeking 1]
               (while (and (== seeking 1) (< (+ k 1) (cells-len scripts)))
@@ -1077,12 +1115,20 @@
             (if (> psize 0)
               (set den (tf-upem memo f)))
             (comment "EACH UNIT COPIED ONCE (D1104), straight into `buf`.")
-            (wc-shape-append-x (blobs-at faces f) f sub tag (tp-lang-dflt) want
+            (wc-shape-append-x (blobs-at faces f) f sub tag (tp-lang-at langs start) want
                              part norm work plan rtl-run pd wc (wc-cut-space)
                              unit ubuf buf start csizes den f precision)
             (set start end))))
     (return (cells-len buf))))
 
+
+(defn ^:pub ^I32 tp-para-shape-config [^Blobs faces ^Cells memo ^Cells cps
+                                  ^Cells levels ^Cells scripts ^Cells chface
+                                  ^Cells csizes ^I32 psize ^:mut ^Cells buf
+                                  ^:mut ^Cells pd ^:mut ^Cells wc ^:mut ^Cells precision ^I32 suppress-ligatures]
+  (let [^Cells langs (new-cells)]
+    (return (tp-para-shape-langs faces memo cps levels scripts chface csizes psize
+                                 buf pd wc precision suppress-ligatures langs))))
 
 (defn ^:pub ^I32 tp-para-shape-precise [^Blobs faces ^Cells memo ^Cells cps ^Cells levels ^Cells scripts ^Cells chface
                                          ^Cells csizes ^I32 psize ^:mut ^Cells buf ^:mut ^Cells pd ^:mut ^Cells wc ^:mut ^Cells precision]
@@ -1870,14 +1916,14 @@
             ^I32 script-code (cells-at scripts (+ row 1))]
         (if (and (!= script-code (sc-latin)) (!= script-code (sc-common)))
           (let [^I32 tag (sc-ot-tag script-code)]
-            (if (>= (sh-indic-modern-tag tag) 0)
+            (if (== (sh-syllabic-script tag) 1)
               (let [^:mut ^I32 i from ^:mut ^I32 previous -1]
                 (while (< i end)
                   (let [^I32 face (cells-at chface i)]
                     (if (!= face previous)
                       (let [^Blob font (blobs-at faces face)
                             ^I32 tbl (sh-table font (sh-tag-gsub))]
-                        (if (>= (sh-indic-langsys font tbl tag (tp-lang-dflt)) 0)
+                        (if (>= (sh-syllabic-langsys font tbl tag (tp-lang-dflt)) 0)
                           (return 1))
                         (set previous face)))
                     (set i (+ i 1))))))))
@@ -2130,7 +2176,10 @@
           (if (or (>= initial-from 0) (or (== character-justify 1) (or (== feature-mode 1) (== letter-active 1))))
             (cs-shape boxes nodes attrs text t rows faces memo cps owner levels scripts chface csizes letters el character-justify
                       initial-from initial-to buf precision pd wc)
-            (tp-para-shape-precise faces memo cps levels scripts chface csizes psize buf pd wc precision))
+            (let [^Cells langs (new-cells)]
+              (tp-char-langs boxes nodes attrs text owner el langs)
+              (tp-para-shape-langs faces memo cps levels scripts chface csizes psize buf pd wc
+                                   precision 0 langs)))
           (comment "B9: VERTICAL TEXT (`nome.vertical`). Which characters stand")
           (comment "upright, and each upright glyph's `vert` form, advance and")
           (comment "origin, before any width below is read.")

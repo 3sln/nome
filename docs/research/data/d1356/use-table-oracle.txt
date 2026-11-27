@@ -1,0 +1,23 @@
+D1356: the USE category table against HarfBuzz's own generator.
+
+HarfBuzz 14.3.1's src/gen-use-table.py, with its packTab output replaced by a
+JSON dump of `use_data` (code point -> category), run on the files nome
+vendors: test/shape/IndicSyllabicCategory.txt, IndicPositionalCategory.txt,
+ArabicShaping.txt, DerivedCoreProperties.txt (all Unicode 18.0.0),
+test/normalize/UnicodeData.txt, Unicode 18.0.0 Blocks.txt (not vendored; the
+generator reads it only for a comment), test/script/Scripts.txt and
+test/shape/ms-use/*-Additional.txt.
+
+Compared with kin/scripts/usetable.py's `cats` over the union of the code
+points either names:
+
+    differ 0 of 15813 code points the oracle or nome names
+
+nome reads general categories from DerivedGeneralCategory.txt where HarfBuzz
+reads UnicodeData.txt; the two differ only inside First/Last ranges, none of
+which the four driving files name.
+
+The syllable machine is checked inside the generator on every `bb tables`
+run: 4000 seeded strings of 1-9 categories, segmented by the compiled DFA
+and by each grammar rule as a Python regular expression (longest prefix,
+first rule among equals), must agree.

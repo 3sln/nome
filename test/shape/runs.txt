@@ -1355,3 +1355,202 @@ Taml dflt - 0BB8 0BCD 0BB0 0BC0
 Taml dflt - 0BC6
 # Indic Tamil word
 Taml dflt - 0BA4 0BAE 0BBF 0BB4 0BCD
+
+# ---- B9: the Universal Shaping Engine ----------------------------------
+@font NotoSansJavaneseSubset.ttf
+# USE Javanese ka
+Java dflt - A98F
+# USE Javanese pre-base taling moves to the front
+Java dflt - A98F A9BA
+# USE Javanese taling tarung
+Java dflt - A98F A9BA A9B4
+# USE Javanese pengkal is pref and reorders as VPre
+Java dflt - A98F A9BE
+# USE Javanese cakra and keret below
+Java dflt - A98F A9BF
+Java dflt - A98F A9BD
+# USE Javanese pangkon conjunct
+Java dflt - A98F A9C0 A98F
+Java dflt - A9A4 A9C0 A9A0 A9BA
+# USE Javanese wulu, suku, pepet and signs
+Java dflt - A98F A9B6 A981
+Java dflt - A98F A9B8 A983
+Java dflt - A98F A9BC A982
+# USE Javanese cecak telu nukta
+Java dflt - A9A5 A9B3
+# USE Javanese broken taling gets a dotted circle
+Java dflt - A9BA
+Java dflt - A9B6 A98F
+# USE Javanese words
+Java dflt - A9A0 A9B6 A9A4 A9BE A9A0 A9C0
+Java dflt - A9A7 A9BA A9AA A9B4 A9A4 A98F A9C0
+Java dflt - A98F A9BA A9A0 A9BF A9B4 A9AD A9C0
+# USE Javanese pengkal and taling together
+Java dflt - A98F A9BE A9BA
+Java dflt - A98F A9BA A9BE
+# USE Javanese space between syllables
+Java dflt - A98F A9BA 0020 A98F A9BE
+
+@font NotoSansBalineseSubset.ttf
+# USE Balinese ka and taling
+Bali dflt - 1B13 1B3E
+# USE Balinese taling tedung decomposes and stays split
+Bali dflt - 1B13 1B40
+Bali dflt - 1B13 1B3E 1B35
+# USE Balinese akara tedung composes
+Bali dflt - 1B05 1B35
+Bali dflt - 1B06
+# USE Balinese repha from ra adeg-adeg
+Bali dflt - 1B2D 1B44 1B13
+Bali dflt - 1B2D 1B44 1B13 1B36
+Bali dflt - 1B2D 1B44 1B13 1B3E
+# USE Balinese conjunct below
+Bali dflt - 1B13 1B44 1B13
+Bali dflt - 1B13 1B44 1B2F 1B38
+# USE Balinese surang and bisah
+Bali dflt - 1B13 1B03
+Bali dflt - 1B13 1B36 1B04
+# USE Balinese broken syllable
+Bali dflt - 1B36
+Bali dflt - 1B3E
+# USE Balinese word
+Bali dflt - 1B29 1B36 1B13 1B44 1B13 1B3E 1B2D
+
+@font NotoSansSinhalaSubset.ttf
+# USE Sinhala ka and kombuva
+Sinh dflt - 0D9A 0DD9
+# USE Sinhala split vowels decompose
+Sinh dflt - 0D9A 0DDA
+Sinh dflt - 0D9A 0DDC
+Sinh dflt - 0D9A 0DDD
+Sinh dflt - 0D9A 0DDE
+Sinh dflt - 0D9A 0DD9 0DCF
+# USE Sinhala al-lakuna
+Sinh dflt - 0D9A 0DCA
+# USE Sinhala repaya
+Sinh dflt - 0DBB 0DCA 200D 0D9A
+# USE Sinhala yansaya and rakaransaya
+Sinh dflt - 0D9A 0DCA 200D 0DBA
+Sinh dflt - 0D9A 0DCA 200D 0DBB
+# USE Sinhala touching conjunct
+Sinh dflt - 0D9A 200D 0DCA 0DC0
+# USE Sinhala touching conjunct with positioning off: the syllable's own
+# unsafe-to-break flag on its second cluster, which nothing else sets
+Sinh dflt -kern,-dist,-mark,-mkmk,-abvm,-blwm,-curs 0D9A 200D 0DCA 0DC0
+# USE Sinhala vowel signs
+Sinh dflt - 0D9A 0DCF
+Sinh dflt - 0D9A 0DD2
+Sinh dflt - 0D9A 0DD4
+Sinh dflt - 0D9A 0DD8
+Sinh dflt - 0D9A 0D82
+# USE Sinhala broken kombuva
+Sinh dflt - 0DD9
+# USE Sinhala word
+Sinh dflt - 0DC1 0DCA 200D 0DBB 0DD3 0020 0DBD 0D82 0D9A 0DCF
+
+@font NotoSerifTibetanSubset.ttf
+# USE Tibetan ka and subjoined
+Tibt dflt - 0F40 0F90
+Tibt dflt - 0F66 0F92 0FB2
+Tibt dflt - 0F62 0F92
+# USE Tibetan vowels
+Tibt dflt - 0F40 0F72
+Tibt dflt - 0F40 0F74
+Tibt dflt - 0F40 0F7A
+Tibt dflt - 0F40 0F71 0F72
+# USE Tibetan marks out of canonical order (sh-ccc's Tibetan rows)
+Tibt dflt - 0F40 0F74 0F71
+Tibt dflt - 0F40 0F72 0F71
+Tibt dflt - 0F40 0F74 0F72
+Tibt dflt - 0F40 0F7A 0F71
+Tibt dflt - 0F40 0F80 0F71
+# USE Tibetan signs
+Tibt dflt - 0F40 0F7E
+Tibt dflt - 0F40 0F7F
+Tibt dflt - 0F40 0F84
+Tibt dflt - 0F40 0F83 0F82
+# USE Tibetan tsheg between syllables
+Tibt dflt - 0F40 0F0B 0F42 0F72 0F0D
+# USE Tibetan broken vowel
+Tibt dflt - 0F72
+
+@font NotoSansChamSubset.ttf
+# USE Cham medial ra is pre-base
+Cham dflt - AA00 AA34
+Cham dflt - AA06 AA34 AA2F
+# USE Cham vowels
+Cham dflt - AA06 AA2F
+Cham dflt - AA06 AA30
+Cham dflt - AA06 AA2A
+Cham dflt - AA06 AA33
+Cham dflt - AA06 AA35
+Cham dflt - AA06 AA36
+# USE Cham broken
+Cham dflt - AA2F
+
+# ---- B9: syllabic shaping forced right to left -------------------------
+# A bidi override hands a left-to-right script to the shaper right to left;
+# HarfBuzz reverses its graphemes and still uses the script's own shaper.
+@font NotoSansDevanagari-Regular.ttf
+# Indic Devanagari forced rtl: pre-base matra
+Deva:rtl dflt - 0915 093F
+# Indic Devanagari forced rtl: reph after right matra
+Deva:rtl dflt - 0930 094D 0915 093E
+# Indic Devanagari forced rtl: half form, matra and a second word
+Deva:rtl dflt - 0915 094D 0924 093F 0020 0915
+# Indic Devanagari forced rtl: two left-matra syllables
+Deva:rtl dflt - 0915 093F 0915 093F
+# Indic Devanagari forced rtl: rakaar and nukta
+Deva:rtl dflt - 092A 094D 0930 0020 0915 093C 093F
+@font NotoSansBengali-Regular.ttf
+# Indic Bengali forced rtl: split vowel
+Beng:rtl dflt - 0995 09CB
+@font NotoSansTamil-Regular.ttf
+# Indic Tamil forced rtl: split vowel
+Taml:rtl dflt - 0B95 0BCA
+@font NotoSansJavaneseSubset.ttf
+# USE Javanese forced rtl
+Java:rtl dflt - A98F A9BA
+Java:rtl dflt - A98F A9BE 0020 A98F
+Java:rtl dflt - A9BA
+@font NotoSansBalineseSubset.ttf
+# USE Balinese forced rtl repha
+Bali:rtl dflt - 1B2D 1B44 1B13 1B3E
+
+# ---- sh-ccc's Telugu and Thai rows -------------------------------------
+# Shaped as Latin so both sides use the default shaper: only the mark order
+# that normalization's modified combining classes give is under test.
+# HarfBuzz sorts U+0C55 (class 84, modified 4) and U+0C56 (91, 5) before
+# the virama (9), and U+0E38 (103, 3) before U+0E3A (9).
+@font NotoSansTeluguMarks.ttf
+# Telugu length mark after the virama
+Latn dflt - 0C15 0C4D 0C55
+Latn dflt - 0C15 0C4D 0C56
+Latn dflt - 0C15 0C55 0C4D
+@font NotoSansThaiMarks.ttf
+# Thai sara u after phinthu
+Latn dflt - 0E01 0E3A 0E38
+Latn dflt - 0E01 0E3A 0E39
+Latn dflt - 0E01 0E38 0E3A
+
+# ---- B9 S4: HTML `lang` selects the OpenType language system -----------
+# The language field is a BCP 47 subtag here, as hb-shape --language takes
+# it; nome maps it through `nome.lttable`, HarfBuzz's own mapping.
+@font NotoSansDevanagari-Regular.ttf
+# Language Marathi la and sha take the MAR locl forms
+Deva mr - 0932 0936
+Deva mr - 0932 093F
+Deva mar - 0932 0936
+# Language Nepali jha and digits take the NEP forms
+Deva ne - 091D 096B 096E 096F
+Deva npi - 091D 096B
+# Language Hindi has no language system here, so dflt
+Deva hi - 0932 091D 096B
+# Language a subtag the mapping does not know falls back to dflt
+Deva zz - 0932 091D
+@font NotoSansArabicSubset.ttf
+# Language Urdu, Sindhi and Kashmiri digits
+Arab ur - 06F4 06F7
+Arab sd - 06F4 06F7
+Arab ks - 06F4 06F7
+Arab urd - 06F4

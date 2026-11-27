@@ -257,6 +257,8 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 			}
 			fontfeatures.FfCopy(record, key)
 			port.CellsPush(key, usedtext.UtTextJustify(t, rows, oe))
+			// B9 S4: a change of language is a change of run.
+			port.CellsPush(key, usedtext.UtOtLanguage(nodes, attrs, text, oe))
 			port.CellsDrop(low, 0)
 			port.CellsPush(low, -1171001)
 			if styled == 1 {
@@ -327,7 +329,7 @@ func csEnd(flags *port.Cells, start int32) int32 {
 	return end
 }
 
-func csEmit(font []byte, face int32, sub *port.Cells, sourceIndex *port.Cells, first int32, end int32, script int32, rtl int32, want *port.Cells, size int32, den int32, code int32, position int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+func csEmit(font []byte, face int32, sub *port.Cells, sourceIndex *port.Cells, first int32, end int32, script int32, otLang int32, rtl int32, want *port.Cells, size int32, den int32, code int32, position int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
 	subV := sub.V
 	sourceIndexV := sourceIndex.V
 	__scratchRunEmit := port.BorrowScratch("nome.cssshape/run-emit", 8)
@@ -349,7 +351,7 @@ func csEmit(font []byte, face int32, sub *port.Cells, sourceIndex *port.Cells, f
 		port.CellsPush(sizes, scaled)
 		i += 1
 	}
-	wordcache.WcShapeAppendX(font, face, text, script, shape.ShTagDfltLang(), want, part, norm, work, plan, rtl, pd, wc, wordcache.WcCutSpace(), unit, ubuf, buf, 0, sizes, den, face, precision)
+	wordcache.WcShapeAppendX(font, face, text, script, otLang, want, part, norm, work, plan, rtl, pd, wc, wordcache.WcCutSpace(), unit, ubuf, buf, 0, sizes, den, face, precision)
 	if code >= 2 {
 		if position == 27 {
 			offset = 0 - lu.LuScale(size, 1, 5)
@@ -371,7 +373,7 @@ func csEmit(font []byte, face int32, sub *port.Cells, sourceIndex *port.Cells, f
 	return 0
 }
 
-func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int32, t []byte, rows *port.Cells, el int32, caps int32, position int32, lang int32, cps *port.Cells, levels *port.Cells, start int32, end int32, wanted *port.Cells, characterJustify int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int32, t []byte, rows *port.Cells, el int32, caps int32, position int32, lang int32, otLang int32, cps *port.Cells, levels *port.Cells, start int32, end int32, wanted *port.Cells, characterJustify int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
 	cpsV := cps.V
 	__scratchRunShape := port.BorrowScratch("nome.cssshape/run-shape", 10)
 	defer __scratchRunShape.Release()
@@ -492,13 +494,13 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 			fontfeatures.FfSet(segmentWant, 1937072755, 0)
 			fontfeatures.FfSet(segmentWant, 1937076339, 0)
 		}
-		csEmit(font, face, sub, sourceIndex, i, finish, script, rtl, segmentWant, size, den, code, position, buf, precision, pd, wc)
+		csEmit(font, face, sub, sourceIndex, i, finish, script, otLang, rtl, segmentWant, size, den, code, position, buf, precision, pd, wc)
 		i = finish
 	}
 	return 0
 }
 
-func csDirect(font []byte, face int32, script int32, rtl int32, den int32, cps *port.Cells, levels *port.Cells, sizes *port.Cells, from int32, to int32, want *port.Cells, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+func csDirect(font []byte, face int32, script int32, otLang int32, rtl int32, den int32, cps *port.Cells, levels *port.Cells, sizes *port.Cells, from int32, to int32, want *port.Cells, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
 	__scratchRunDirect := port.BorrowScratch("nome.cssshape/run-direct", 7)
 	defer __scratchRunDirect.Release()
 	var sub *port.Cells = &__scratchRunDirect.Cells[0]
@@ -514,8 +516,8 @@ func csDirect(font []byte, face int32, script int32, rtl int32, den int32, cps *
 	} else {
 		port.CellsAppend(sub, cps, from, to-from)
 	}
-	wordcache.WcShapeAppendX(font, face, sub, script, shape.ShTagDfltLang(), want, part, norm, work, plan, rtl, pd, wc, wordcache.WcCutSpace(), unit, ubuf, buf, from, sizes, den, face, precision)
-	if shape.ShIndicModernTag(script) >= 0 {
+	wordcache.WcShapeAppendX(font, face, sub, script, otLang, want, part, norm, work, plan, rtl, pd, wc, wordcache.WcCutSpace(), unit, ubuf, buf, from, sizes, den, face, precision)
+	if shape.ShSyllabicScript(script) == 1 {
 		for first < shape.ShBufferLen(buf) {
 			var mask int32 = shape.ShMaskAt(buf, first) % 256
 			port.CellsSet(buf, (first*12)+10, mask)
@@ -578,10 +580,11 @@ func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 		var ownerEl int32 = port.CellsAt(configs, id+1)
 		var caps int32 = port.CellsAt(configs, id+2)
 		var position int32 = port.CellsAt(configs, id+3)
+		var otLang int32 = usedtext.UtOtLanguage(nodes, attrs, text, ownerEl)
 		if ((caps >= 21) && (caps <= 25)) || (position == 27) || (position == 28) || (localCharacter != 0) {
-			csRun(font, face, script, rtl, sizesV[start], den, t, rows, ownerEl, caps, position, port.CellsAt(configs, id+4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc)
+			csRun(font, face, script, rtl, sizesV[start], den, t, rows, ownerEl, caps, position, port.CellsAt(configs, id+4), otLang, cps, levels, start, end, want, localCharacter, buf, precision, pd, wc)
 		} else {
-			direct += csDirect(font, face, script, rtl, den, cps, levels, sizes, start, end, want, buf, precision, pd, wc)
+			direct += csDirect(font, face, script, otLang, rtl, den, cps, levels, sizes, start, end, want, buf, precision, pd, wc)
 		}
 		start = end
 	}

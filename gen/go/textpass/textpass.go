@@ -1139,7 +1139,61 @@ func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 	return psize
 }
 
-func TpParaShapeConfig(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells, precision *port.Cells, suppressLigatures int32) int32 {
+func TpCharLangs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, owner *port.Cells, el int32, out *port.Cells) int32 {
+	ownerV := owner.V
+	// B9 S4: each character's content language as the shaper takes it
+	// (`ut-ot-language`), by its own inline's nearest `lang`. EMPTY when
+	// every character's is `dflt`, the common case, so the run loop pays
+	// nothing for it.
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	var last int32 = -1
+	var lang int32 = TpLangDflt()
+	var any int32 = 0
+	for i < int32(len(ownerV)) {
+		var box int32 = ownerV[i]
+		if box != last {
+			var oe int32 = para.PaOwnerEl(boxes, nodes, box)
+			if oe < 0 {
+				oe = el
+			}
+			lang = usedtext.UtOtLanguage(nodes, attrs, text, oe)
+			if lang != TpLangDflt() {
+				any = 1
+			}
+			last = box
+		}
+		port.CellsPush(out, lang)
+		i += 1
+	}
+	if any == 0 {
+		port.CellsDrop(out, 0)
+	}
+	return port.CellsLen(out)
+}
+
+func TpLangRunEnd(langs *port.Cells, start int32, end int32) int32 {
+	langsV := langs.V
+	// Where the run from `start` stops for a change of language.
+	if int32(len(langsV)) == 0 {
+		return end
+	}
+	var k int32 = start + 1
+	for (k < end) && (langsV[k] == langsV[start]) {
+		k += 1
+	}
+	return k
+}
+
+func TpLangAt(langs *port.Cells, i int32) int32 {
+	langsV := langs.V
+	if i < int32(len(langsV)) {
+		return langsV[i]
+	}
+	return TpLangDflt()
+}
+
+func TpParaShapeLangs(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells, precision *port.Cells, suppressLigatures int32, langs *port.Cells) int32 {
 	cpsV := cps.V
 	levelsV := levels.V
 	scriptsV := scripts.V
@@ -1192,6 +1246,7 @@ func TpParaShapeConfig(faces [][]byte, memo *port.Cells, cps *port.Cells, levels
 		}
 		end = para.PaLevelRunEnd(levels, start, end)
 		end = para.PaScriptRunEnd(scripts, start, end)
+		end = TpLangRunEnd(langs, start, end)
 		var k int32 = 0
 		var seeking int32 = 1
 		for (seeking == 1) && ((k + 1) < int32(len(scriptsV))) {
@@ -1219,10 +1274,15 @@ func TpParaShapeConfig(faces [][]byte, memo *port.Cells, cps *port.Cells, levels
 			den = textfaces.TfUpem(memo, f)
 		}
 		// EACH UNIT COPIED ONCE (D1104), straight into `buf`.
-		wordcache.WcShapeAppendX((faces)[f], f, sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun, pd, wc, wordcache.WcCutSpace(), unit, ubuf, buf, start, csizes, den, f, precision)
+		wordcache.WcShapeAppendX((faces)[f], f, sub, tag, TpLangAt(langs, start), want, part, norm, work, plan, rtlRun, pd, wc, wordcache.WcCutSpace(), unit, ubuf, buf, start, csizes, den, f, precision)
 		start = end
 	}
 	return port.CellsLen(buf)
+}
+
+func TpParaShapeConfig(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells, precision *port.Cells, suppressLigatures int32) int32 {
+	var langs *port.Cells = port.NewCells()
+	return TpParaShapeLangs(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision, suppressLigatures, langs)
 }
 
 func TpParaShapePrecise(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells, precision *port.Cells) int32 {
@@ -2105,7 +2165,7 @@ func tpIndicSource(faces [][]byte, scripts *port.Cells, chface *port.Cells) int3
 		var scriptCode int32 = scriptsV[row+1]
 		if (scriptCode != script.ScLatin()) && (scriptCode != script.ScCommon()) {
 			var tag int32 = script.ScOtTag(scriptCode)
-			if shape.ShIndicModernTag(tag) >= 0 {
+			if shape.ShSyllabicScript(tag) == 1 {
 				var i int32 = from
 				var previous int32 = -1
 				for i < end {
@@ -2113,7 +2173,7 @@ func tpIndicSource(faces [][]byte, scripts *port.Cells, chface *port.Cells) int3
 					if face != previous {
 						var font []byte = (faces)[face]
 						var tbl int32 = shape.ShTable(font, shape.ShTagGsub())
-						if shape.ShIndicLangsys(font, tbl, tag, TpLangDflt()) >= 0 {
+						if shape.ShSyllabicLangsys(font, tbl, tag, TpLangDflt()) >= 0 {
 							return 1
 						}
 						previous = face
@@ -2458,7 +2518,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if (initialFrom >= 0) || ((characterJustify == 1) || ((featureMode == 1) || (letterActive == 1))) {
 		cssshape.CsShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, characterJustify, initialFrom, initialTo, buf, precision, pd, wc)
 	} else {
-		TpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision)
+		var langs *port.Cells = port.NewCells()
+		TpCharLangs(boxes, nodes, attrs, text, owner, el, langs)
+		TpParaShapeLangs(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision, 0, langs)
 	}
 	// B9: VERTICAL TEXT (`nome.vertical`). Which characters stand
 	// upright, and each upright glyph's `vert` form, advance and

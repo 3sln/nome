@@ -233,6 +233,8 @@ pub(crate) fn cs_configs(boxes: &mut crate::port::Cells, nodes: &mut crate::port
             }
             ff_copy(record, key);
             crate::port::cells_push(key, ut_text_justify(t, rows, oe));
+            // B9 S4: a change of language is a change of run.
+            crate::port::cells_push(key, ut_ot_language(nodes, attrs, text, oe));
             crate::port::cells_drop(low, 0);
             crate::port::cells_push(low, -1171001);
             if styled == 1 {
@@ -297,7 +299,7 @@ pub(crate) fn cs_end(flags: &mut crate::port::Cells, start: i32) -> i32 {
     }
     return end;
 }
-pub(crate) fn cs_emit(font: &[u8], face: i32, sub: &mut crate::port::Cells, source_index: &mut crate::port::Cells, first: i32, end: i32, script: i32, rtl: i32, want: &mut crate::port::Cells, size: i32, den: i32, code: i32, position: i32, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
+pub(crate) fn cs_emit(font: &[u8], face: i32, sub: &mut crate::port::Cells, source_index: &mut crate::port::Cells, first: i32, end: i32, script: i32, ot_lang: i32, rtl: i32, want: &mut crate::port::Cells, size: i32, den: i32, code: i32, position: i32, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
     let part: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let norm: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -315,7 +317,7 @@ pub(crate) fn cs_emit(font: &[u8], face: i32, sub: &mut crate::port::Cells, sour
         crate::port::cells_push(sizes, scaled);
         i += 1;
     }
-    wc_shape_append_x(font, face, text, script, sh_tag_dflt_lang(), want, part, norm, work, plan, rtl, pd, wc, wc_cut_space(), unit, ubuf, buf, 0, sizes, den, face, precision);
+    wc_shape_append_x(font, face, text, script, ot_lang, want, part, norm, work, plan, rtl, pd, wc, wc_cut_space(), unit, ubuf, buf, 0, sizes, den, face, precision);
     if code >= 2 {
         if position == 27 {
             offset = 0 - lu_scale(size, 1, 5);
@@ -336,7 +338,7 @@ pub(crate) fn cs_emit(font: &[u8], face: i32, sub: &mut crate::port::Cells, sour
     }
     return 0;
 }
-pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, den: i32, t: &[u8], rows: &mut crate::port::Cells, el: i32, caps: i32, position: i32, lang: i32, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, start: i32, end: i32, wanted: &mut crate::port::Cells, character_justify: i32, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
+pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, den: i32, t: &[u8], rows: &mut crate::port::Cells, el: i32, caps: i32, position: i32, lang: i32, ot_lang: i32, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, start: i32, end: i32, wanted: &mut crate::port::Cells, character_justify: i32, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
     let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let segment_want: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -454,12 +456,12 @@ pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, d
             ff_set(segment_want, 1937072755, 0);
             ff_set(segment_want, 1937076339, 0);
         }
-        cs_emit(font, face, sub, source_index, i, finish, script, rtl, segment_want, size, den, code, position, buf, precision, pd, wc);
+        cs_emit(font, face, sub, source_index, i, finish, script, ot_lang, rtl, segment_want, size, den, code, position, buf, precision, pd, wc);
         i = finish;
     }
     return 0;
 }
-pub(crate) fn cs_direct(font: &[u8], face: i32, script: i32, rtl: i32, den: i32, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, sizes: &mut crate::port::Cells, from: i32, to: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
+pub(crate) fn cs_direct(font: &[u8], face: i32, script: i32, ot_lang: i32, rtl: i32, den: i32, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, sizes: &mut crate::port::Cells, from: i32, to: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
     let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let part: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let norm: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -473,8 +475,8 @@ pub(crate) fn cs_direct(font: &[u8], face: i32, script: i32, rtl: i32, den: i32,
     } else {
         crate::port::cells_append(sub, cps, from, to - from);
     }
-    wc_shape_append_x(font, face, sub, script, sh_tag_dflt_lang(), want, part, norm, work, plan, rtl, pd, wc, wc_cut_space(), unit, ubuf, buf, from, sizes, den, face, precision);
-    if sh_indic_modern_tag(script) >= 0 {
+    wc_shape_append_x(font, face, sub, script, ot_lang, want, part, norm, work, plan, rtl, pd, wc, wc_cut_space(), unit, ubuf, buf, from, sizes, den, face, precision);
+    if sh_syllabic_script(script) == 1 {
         while first < sh_buffer_len(buf) {
             let mask: i32 = sh_mask_at(buf, first) % 256;
             crate::port::cells_set(buf, (first * 12) + 10, mask);
@@ -531,10 +533,11 @@ pub fn cs_shape(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         let owner_el: i32 = crate::port::cells_at(configs, id + 1);
         let caps: i32 = crate::port::cells_at(configs, id + 2);
         let position: i32 = crate::port::cells_at(configs, id + 3);
+        let ot_lang: i32 = ut_ot_language(nodes, attrs, text, owner_el);
         if ((caps >= 21) && (caps <= 25)) || (position == 27) || (position == 28) || (local_character != 0) {
-            cs_run(font, face, script, rtl, crate::port::cells_at(sizes, start), den, t, rows, owner_el, caps, position, crate::port::cells_at(configs, id + 4), cps, levels, start, end, want, local_character, buf, precision, pd, wc);
+            cs_run(font, face, script, rtl, crate::port::cells_at(sizes, start), den, t, rows, owner_el, caps, position, crate::port::cells_at(configs, id + 4), ot_lang, cps, levels, start, end, want, local_character, buf, precision, pd, wc);
         } else {
-            direct += cs_direct(font, face, script, rtl, den, cps, levels, sizes, start, end, want, buf, precision, pd, wc);
+            direct += cs_direct(font, face, script, ot_lang, rtl, den, cps, levels, sizes, start, end, want, buf, precision, pd, wc);
         }
         start = end;
     }
