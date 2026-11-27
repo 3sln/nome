@@ -224,6 +224,15 @@ public final class Tablelayout {
         }
         return 0;
     }
+    public static int tlCellEdges(nome.Port.Cells model, int cell) {
+        // A cell's inline edges, which its contribution comes without --
+        // but for an ORTHOGONAL cell (D1359): its row is its turned border
+        // box (`in-turn`), its own block size, edges included.
+        if (Blocklayout.bmOrthoMode(model, cell) >= 0) {
+            return 0;
+        }
+        return Blocklayout.bmAt(model, cell, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, cell, Blocklayout.bmEdgesInlineEnd());
+    }
     public static int tlConstraints(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells intr, int grid, int basis, int fixed, nome.Port.Cells out, nome.Port.Cells first) {
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
         int rp = Tabledata.tdAt(model, grid, Tabledata.tdRows());
@@ -236,7 +245,7 @@ public final class Tablelayout {
                 int cell = Boxtree.bxKid(boxes, kids, rb, q);
                 int c = Tabledata.tdAt(model, cell, Tabledata.tdCol());
                 int cs = Tabledata.tdAt(model, cell, Tabledata.tdCs());
-                int edges = Blocklayout.bmAt(model, cell, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, cell, Blocklayout.bmEdgesInlineEnd());
+                int edges = tlCellEdges(model, cell);
                 int lo = edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMin());
                 int hi = edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMax());
                 int w = tlWant(model, cell, basis, edges);
@@ -277,7 +286,11 @@ public final class Tablelayout {
         if (content < 0) {
             content = 0;
         }
-        tlSet(model, cell, Blocklayout.bmInlineSize(), content);
+        // D1359: NOT AN ORTHOGONAL CELL's, whose inline size is its own
+        // axis -- the table's block axis -- and 7.3.2's (`rd-ortho-widths`).
+        if (Blocklayout.bmOrthoMode(model, cell) < 0) {
+            tlSet(model, cell, Blocklayout.bmInlineSize(), content);
+        }
         tlSet(model, cell, Blocklayout.bmInlinePct(), Sizing.szAuto());
         tlSet(model, cell, Blocklayout.bmGridX(), x);
         tlSet(model, cell, Blocklayout.bmGridW(), w);

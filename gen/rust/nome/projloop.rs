@@ -752,6 +752,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let pposn: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let prel: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut moved: i32 = 0;
+        let mut orthow: i32 = 0;
         let mut pass: i32 = 0;
         // THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
         lo_positioned_rows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, &mut crate::port::Cells::new());
@@ -766,6 +767,20 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             in_fill_c(boxes, kids, facts, praw, track_intr, t, rows, broot);
         }
         in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
+        // B9 (D1357): AN ORTHOGONAL FLOW ROOT'S INLINE SIZE first, which
+        // reads its own intrinsic sizes and its parent's block size only.
+        // D1359: AND ITS TURNED CONTRIBUTION before any shrink-to-fit box
+        // or table is solved: its lines broken to that inline size, it is
+        // laid out and its block size folded up (`rd-ortho-turn`), so a
+        // float or inline-block holding it, and an orthogonal cell's
+        // column, are sized from it (7.3's dependency inversion).
+        orthow = rd_ortho_widths(model, boxes, kids, intr, &mut crate::port::Cells::new(), inline, first_room, mode);
+        if orthow > 0 {
+            pj_clear_text(lines, heights, texts, runs, uni, atomics);
+            tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
+            in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
+            rd_ortho_turn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
+        }
         lo_grid_columns(boxes, t, rows, sizes, gnames, gtext, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, gridcols);
         let flexed: i32 = rd_flex_widths(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir, 0);
         let gridded: i32 = rd_grid_widths(model, boxes, kids, facts, intr, gridcols, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir);
@@ -773,7 +788,6 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let legends: i32 = fl_resolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
         let shrunk: i32 = rd_shrink_inline_blocks(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), broot, inline, dir);
         let absw: i32 = pj_abs_widths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
-        let orthow: i32 = rd_ortho_widths(model, boxes, kids, intr, &mut crate::port::Cells::new(), inline, first_room, mode);
         if flow == 1 {
             tracks = (flexed + gridded) + gridflexed;
         }
@@ -786,6 +800,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
             tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
             in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
+            rd_ortho_turn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
             moved = rd_shrink_inline_blocks(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), broot, inline, dir);
             moved += pj_abs_widths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
             pass += 1;
@@ -797,6 +812,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
             tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
             in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
+            rd_ortho_turn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
             rd_shrink_inline_blocks(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), broot, inline, dir);
             pj_abs_widths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
         }

@@ -62,6 +62,9 @@ public static class Fragment {
     public static int FfFlow() {
         return 22;
     }
+    public static int FfTurnedShift() {
+        return FfBaselineLast();
+    }
     public static int FrBandSet(nome.Port.Cells frags, int frag, int start, int size) {
         nome.Port.CellsSet(frags, (frag * FrStride()) + FfBandStart(), start);
         nome.Port.CellsSet(frags, (frag * FrStride()) + FfBandSize(), size);

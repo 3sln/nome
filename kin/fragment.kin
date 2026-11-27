@@ -109,6 +109,13 @@
 ;; its text are laid out, placed and painted in the box's own mode.
 (defn ^:pub ^I32 ff-flow [] (return 22))
 
+;; D1359: AND A TURNED ORTHOGONAL TABLE CELL's content move. That fragment has
+;; no baseline in its table's axis (`bl-ortho`), so its last-baseline cell is
+;; free: `bl-table` writes there how far its `vertical-align` moved the content
+;; along the cell's own inline axis, which its own lines -- not links -- take
+;; from `rd-line-windows` as an inline translation.
+(defn ^:pub ^I32 ff-turned-shift [] (return (ff-baseline-last)))
+
 (defn ^:pub ^I32 fr-band-set [^:mut ^Cells frags ^I32 frag ^I32 start ^I32 size]
   (cells-set frags (+ (* frag (fr-stride)) (ff-band-start)) start)
   (cells-set frags (+ (* frag (fr-stride)) (ff-band-size)) size)

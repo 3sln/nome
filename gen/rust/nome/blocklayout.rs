@@ -1387,7 +1387,8 @@ pub fn bl_inline_offset(model: &mut crate::port::Cells, r#box: i32, avail: i32, 
     // B9 (D1357): AN ORTHOGONAL FLOW ROOT's margins are its PARENT's
     // (`lo-orthogonal`) and its size here is its own inline one, which is
     // the parent's block axis: it sits at its start margin, an `auto` one
-    // nought (its parent-axis size is known only once it is laid out).
+    // nought (its parent-axis size is known only once it is laid out --
+    // `bl-placed-offset` solves them then, D1359).
     if bm_ortho_mode(model, r#box) >= 0 {
         return bl_margin(bm_at(model, r#box, bm_margin_inline_start()));
     }
@@ -1401,6 +1402,34 @@ pub fn bl_inline_offset(model: &mut crate::port::Cells, r#box: i32, avail: i32, 
         return lu_sub(avail, lu_add(lu_add(bl_margin(bm_at(model, r#box, bm_margin_inline_start())), bl_inline_size(model, r#box, avail, adjust)), bl_margin(bm_at(model, r#box, bm_margin_inline_end()))));
     }
     return sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_used_inline(model, r#box, avail), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), adjust, which);
+}
+pub(crate) fn bl_placed_offset(model: &mut crate::port::Cells, frags: &mut crate::port::Cells, kid: i32, f: i32, avail: i32, flip: i32) -> i32 {
+    // `bl-inline-offset` for a child laid out as fragment `f`. D1359: an
+    // ORTHOGONAL FLOW ROOT's size on its parent's inline axis is known only
+    // now, its turned fragment's (`bl-ortho`), so its `auto` margins --
+    // its parent's, `lo-orthogonal` -- are solved here (7.3: once sized it
+    // can be centred by them): both auto share what is left, one takes
+    // it, and none is negative (CSS 2.1 10.3.3).
+    if bm_ortho_mode(model, kid) < 0 {
+        return bl_inline_offset(model, kid, avail, flip);
+    }
+    let ms: i32 = bm_at(model, kid, bm_margin_inline_start());
+    let me: i32 = bm_at(model, kid, bm_margin_inline_end());
+    let free: i32 = lu_sub(lu_sub(lu_sub(avail, fr_at(frags, f, ff_inline_size())), bl_margin(ms)), bl_margin(me));
+    if avail == lu_none() {
+        return bl_margin(ms);
+    }
+    if free <= 0 {
+        return bl_margin(ms);
+    }
+    if sz_is_auto(ms) == 1 {
+        if sz_is_auto(me) == 1 {
+            return free / 2;
+        } else {
+            return free;
+        }
+    }
+    return bl_margin(ms);
 }
 pub fn bl_content_avail(model: &mut crate::port::Cells, r#box: i32, isize: i32) -> i32 {
     // What a box offers its children on the inline axis: its own used
@@ -6723,6 +6752,42 @@ pub(crate) fn bl_table_shift(mut frags: &mut crate::port::Cells, mut links: &mut
     }
     return 0;
 }
+pub(crate) fn bl_cell_turned_same(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, cell: i32, mode: i32, dir: i32) -> i32 {
+    // D1359: whether an ORTHOGONAL cell's own inline axis runs the way
+    // its table's block axis does -- its inline-start on the table's
+    // block-start side -- which is how its turned content is offset.
+    if wm_physical(lg_inline_start(), bm_ortho_mode(model, cell), af_at(facts, cell, af_dir())) == wm_physical(lg_block_start(), mode, dir) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_cell_end_edge(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, cell: i32, mode: i32, dir: i32) -> i32 {
+    // A cell's edges on its table's block-end side, which a cell with no
+    // baseline has its baseline above (CSS 2.1 17.5.3): its block-end
+    // ones, or for an ORTHOGONAL cell (D1359, which has no baseline in
+    // the table's axis) the inline ones on that side.
+    if bm_ortho_mode(model, cell) < 0 {
+        return bm_at(model, cell, bm_edges_block_end());
+    }
+    if bl_cell_turned_same(model, facts, cell, mode, dir) == 1 {
+        return bm_at(model, cell, bm_edges_inline_end());
+    }
+    return bm_at(model, cell, bm_edges_inline_start());
+}
+pub(crate) fn bl_table_shift_inline(mut links: &mut crate::port::Cells, frags: &mut crate::port::Cells, f: i32, delta: i32) -> i32 {
+    // D1359: an orthogonal cell's content moved along its OWN inline
+    // axis, the table's block axis, by `delta`.
+    let n: i32 = fr_at(frags, f, ff_count());
+    let first: i32 = fr_at(frags, f, ff_first());
+    let mut k: i32 = 0;
+    while k < n {
+        let at: i32 = ((first + k) * fl_stride()) + fl_inline_offset();
+        let had: i32 = crate::port::cells_at(links, at);
+        crate::port::cells_set(links, at, had + delta);
+        k += 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_table_band_reach(model: &mut crate::port::Cells, cellboxes: &mut crate::port::Cells, start: i32, end0: i32, nr: i32) -> i32 {
     // The band from `start` that at least reaches `end0`: every row a
     // cell starting in it crosses, joined until none reaches further.
@@ -7084,7 +7149,7 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
                 }
                 if td_at(model, cell, td_align()) == 0 {
                     if fr_has_baseline(baseline) == 0 {
-                        baseline = h - bm_at(model, cell, bm_edges_block_end());
+                        baseline = h - bl_cell_end_edge(model, facts, cell, mode, dir);
                     }
                     if baseline > base {
                         base = baseline;
@@ -7340,7 +7405,7 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
                     }
                     if align == 0 {
                         if fr_has_baseline(baseline) == 0 {
-                            baseline = natural - bm_at(model, cell, bm_edges_block_end());
+                            baseline = natural - bl_cell_end_edge(model, facts, cell, mode, dir);
                         }
                         delta = crate::port::cells_at(rbases, r) - baseline;
                     }
@@ -7353,7 +7418,25 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
                     if (r >= zlo) && (r <= zhi) {
                         delta = 0;
                     }
-                    bl_table_shift(frags, links, f, delta);
+                    // D1359: AN ORTHOGONAL CELL (`bl-ortho` turned it) is
+                    // aligned the same way on its turned size, its content
+                    // moved along its own inline axis -- from the far side
+                    // where that runs against the table's block axis -- and
+                    // its box fills its column, its own block axis.
+                    if bm_ortho_mode(model, cell) >= 0 {
+                        let mut along: i32 = delta;
+                        if bl_cell_turned_same(model, facts, cell, mode, dir) == 0 {
+                            along = (full - natural) - delta;
+                        }
+                        bl_table_shift_inline(links, frags, f, along);
+                        // AND ITS OWN LINES, which are not links: the turned
+                        // fragment's spare baseline cell carries the move to
+                        // `rd-line-windows` (`ff-turned-shift`).
+                        crate::port::cells_set(frags, (f * fr_stride()) + ff_turned_shift(), along);
+                        crate::port::cells_set(frags, (f * fr_stride()) + ff_inline_size(), bm_at(model, cell, bm_grid_w()));
+                    } else {
+                        bl_table_shift(frags, links, f, delta);
+                    }
                     crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), full);
                     bl_buffer(kidbuf, f, bm_at(model, cell, bm_grid_x()), 0);
                     ncell += 1;
@@ -7949,7 +8032,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                             if pway == 1 {
                                 let pq: i32 = bl_kid_inline(model, pkid, pavail, bl_flip(facts, r#box, pkid));
                                 let pf: i32 = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, pkid, pavail, bl_pend_room(kidroom, content), -1, kind, mode, dir, pq, content);
-                                let po: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_inline_offset(model, pkid, pavail, bl_flip(facts, r#box, pkid));
+                                let po: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_placed_offset(model, frags, pkid, pf, pavail, bl_flip(facts, r#box, pkid));
                                 let pzs: i32 = fr_at(frags, pf, ff_block_size());
                                 bl_buffer(kidbuf, pf, po, content);
                                 floated += 1;
@@ -8010,7 +8093,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     let mut kend: i32 = br_at(results, kidfrag, br_margin_end());
                     let mut kthrough: i32 = br_at(results, kidfrag, br_through());
                     let mut ksize: i32 = fr_at(frags, kidfrag, ff_block_size());
-                    let mut koff: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_inline_offset(model, kid, inner_avail, bl_flip(facts, r#box, kid));
+                    let mut koff: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_placed_offset(model, frags, kid, kidfrag, inner_avail, bl_flip(facts, r#box, kid));
                     let cw: i32 = af_at(facts, kid, af_clear());
                     let mut cleared: i32 = 0;
                     let mut hasclear: i32 = 0;

@@ -21,6 +21,7 @@ use crate::nome::gridplace::*;
 use crate::nome::gridtemplate::*;
 use crate::nome::gridtrack::*;
 use crate::nome::impose::*;
+use crate::nome::intrinsic::*;
 use crate::nome::layoutplans::*;
 use crate::nome::limits::*;
 use crate::nome::lu::*;
@@ -1737,7 +1738,20 @@ pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut 
         crate::port::cells_push(windows, low);
         crate::port::cells_push(windows, high);
         crate::port::cells_push(windows, shift);
+        // D1359: A TURNED ORTHOGONAL CELL's lines move along its own
+        // inline axis by its `vertical-align` (`ff-turned-shift`), the
+        // inline translation `rd-lw-inline` reads: no rules, the x cell.
         let mut rc: i32 = 0;
+        if (total > 0) && ((bm_ortho_mode(model, r#box) >= 0) && (td_base(model, r#box) >= 0)) {
+            let along: i32 = fr_at(frags, f, ff_turned_shift());
+            crate::port::cells_push(windows, 0);
+            if fr_has_baseline(along) == 1 {
+                crate::port::cells_push(windows, along);
+            } else {
+                crate::port::cells_push(windows, 0);
+            }
+            rc = 2;
+        }
         while rc < 5 {
             crate::port::cells_push(windows, 0);
             rc += 1;
@@ -2090,6 +2104,11 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
         if af_at(facts, b, af_flow()) == 3 {
             shrinks = 0;
         }
+        // NOR AN ORTHOGONAL FLOAT (D1359): 7.3.2 sizes it, against
+        // its fallback (`rd-ortho-widths`).
+        if bm_ortho_mode(model, b) >= 0 {
+            shrinks = 0;
+        }
         if shrinks > 0 {
             if bx_at(boxes, b, bf_count()) > 0 {
                 if (sz_is_auto(bm_inline_of(model, b)) + bm_at(model, b, bm_shrunk())) > 0 {
@@ -2138,13 +2157,33 @@ pub fn rd_ortho_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::po
     b = 0;
     while b < n {
         if bm_ortho_mode(model, b) >= 0 {
-            if (sz_is_auto(bm_inline_of(model, b)) == 1) && (sz_is_auto(bm_pct_of(model, b)) == 1) {
+            if sz_is_auto(bm_inline_of(model, b)) == 1 {
                 let pb: i32 = crate::port::cells_at(parents, b);
+                let pct: i32 = bm_pct_of(model, b);
                 let mut cb: i32 = lu_none();
                 if pb >= 0 {
                     let ps: i32 = bm_at(model, pb, bm_block_size());
                     if (sz_is_auto(ps) == 0) && (ps >= 0) {
                         cb = ps;
+                    }
+                }
+                // D1359: A PERCENTAGE of its own inline size is of the
+                // containing block's size on that axis, the parent's BLOCK
+                // size: a fixed one resolves it, and without one it cannot
+                // be resolved (7.3.1) and is `auto`. Either way it is
+                // spent here, so no later reader takes it of the parent's
+                // inline size.
+                if sz_is_auto(pct) == 0 {
+                    bm_set_pct(model, b, sz_auto());
+                    if cb != lu_none() {
+                        let padd: i32 = bm_pct_add_of(model, b);
+                        let praw: i32 = lu_add(lu_scale(cb, pct, 6400), padd);
+                        let mut pused: i32 = bm_clamp_inline(model, b, praw);
+                        if pused < 0 {
+                            pused = 0;
+                        }
+                        crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), pused);
+                        wrote += 1;
                     }
                 }
                 let around: i32 = lu_add(lu_add(bl_margin(bm_at(model, b, bm_margin_block_start())), bl_margin(bm_at(model, b, bm_margin_block_end()))), lu_add(lu_clamp(bm_at(model, b, bm_edges_inline_start())), lu_clamp(bm_at(model, b, bm_edges_inline_end()))));
@@ -2168,13 +2207,85 @@ pub fn rd_ortho_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::po
                 if used < 0 {
                     used = 0;
                 }
-                crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), used);
-                wrote += 1;
+                if sz_is_auto(bm_inline_of(model, b)) == 1 {
+                    crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), used);
+                    wrote += 1;
+                }
             }
         }
         b += 1;
     }
     return wrote;
+}
+pub fn rd_ortho_turn(mut intr: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, inline: i32) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    let mut any: i32 = 0;
+    while b < n {
+        if bm_ortho_mode(model, b) >= 0 {
+            any = 1;
+        }
+        b += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let depth: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ofrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let olinks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let oresults: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ostruts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let okidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ocands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let oflts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let otokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut deepest: i32 = 0;
+    let mut turned: i32 = 0;
+    po_parents(boxes, kids, parents);
+    b = 0;
+    while b < n {
+        crate::port::cells_push(sizes, -1);
+        crate::port::cells_push(depth, 0);
+        let om: i32 = bm_ortho_mode(model, b);
+        if om >= 0 {
+            let odir: i32 = af_at(facts, b, af_dir());
+            let of: i32 = bl_layout(ofrags, olinks, oresults, ostruts, okidbuf, boxes, kids, facts, ocands, model, oflts, brk, lines, otokens, intr, heights, b, inline, lu_none(), -1, bk_type_page(), om, odir);
+            let mut d: i32 = 0;
+            let mut up: i32 = crate::port::cells_at(parents, b);
+            crate::port::cells_set(sizes, b, fr_at(ofrags, of, ff_block_size()));
+            while up >= 0 {
+                d += 1;
+                up = crate::port::cells_at(parents, up);
+            }
+            crate::port::cells_set(depth, b, d);
+            if d > deepest {
+                deepest = d;
+            }
+            crate::port::cells_drop(ofrags, 0);
+            crate::port::cells_drop(olinks, 0);
+            crate::port::cells_drop(oresults, 0);
+            crate::port::cells_drop(ostruts, 0);
+            crate::port::cells_drop(okidbuf, 0);
+            crate::port::cells_drop(ocands, 0);
+            crate::port::cells_drop(oflts, 0);
+            crate::port::cells_drop(otokens, 0);
+        }
+        b += 1;
+    }
+    while deepest >= 0 {
+        b = 0;
+        while b < n {
+            if (crate::port::cells_at(sizes, b) >= 0) && (crate::port::cells_at(depth, b) == deepest) {
+                in_turn(boxes, kids, facts, model, intr, t, rows, parents, b, crate::port::cells_at(sizes, b));
+                turned += 1;
+            }
+            b += 1;
+        }
+        deepest -= 1;
+    }
+    return turned;
 }
 pub fn rd_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, rows: &mut crate::port::Cells, posn: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, fixed: i32, root: i32, inline: i32, dir: i32) -> i32 {
     let count: i32 = rd_fx_count(rows);

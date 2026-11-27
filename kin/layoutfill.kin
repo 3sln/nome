@@ -100,7 +100,7 @@
                                     ca-space-around ca-space-evenly]]
             [nome.multicol :refer [mu-auto mu-is-multicol]]
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
-            [nome.display :refer [ot-contents it-flow it-flow-root it-flex it-grid ot-inline it-table-row it-table-column-group
+            [nome.display :refer [ot-contents it-flow it-flow-root it-flex it-grid ot-inline it-table-row it-table-column-group it-table-cell
                                   ot-block ot-none dp-parse dp-inner dp-size
                                   dp-replaced dp-outer dp-position dp-skips
                                   dp-caption-side lp-inside lp-outside cp-top
@@ -919,29 +919,41 @@
   (comment "positioning phase, 7.4) and collapse with the parent's; it")
   (comment "establishes a formatting context (7.3: `an orthogonal flow root")
   (comment "always establishes an independent formatting context`) and is")
-  (comment "marked `bm-set-ortho`. NOT YET: one that floats, is positioned, is")
-  (comment "a flex or grid item, a table part or caption, a multicol")
-  (comment "container, a replaced element, or the root's child (HTML's body")
-  (comment "gives the root its used mode, writing-modes 8) -- those are laid")
-  (comment "out in their parent's mode as before. Answers how many.")
+  (comment "marked `bm-set-ortho`. D1359: a float and a table cell too. NOT")
+  (comment "YET: one that is positioned, a flex or grid item, a caption, a")
+  (comment "multicol container, a replaced element, or the root's child (HTML's")
+  (comment "body gives the root its used mode, writing-modes 8) -- those are")
+  (comment "laid out in their parent's mode as before. Answers how many.")
   (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 got 0]
     (while (< b n)
       (let [^I32 el (bx-at boxes b (bf-el)) ^I32 pb (cells-at parents b)
-            ^:mut ^I32 ok 1 ^:mut ^I32 pel -1 ^:mut ^I32 up pb]
+            ^:mut ^I32 ok 1 ^:mut ^I32 pel -1 ^:mut ^I32 up pb ^:mut ^I32 cell 0]
         (if (or (< el 0) (< pb 0)) (set ok 0))
         (if (== ok 1)
           (if (!= (node-at nodes el (nf-kind)) (nk-element)) (set ok 0)))
         (if (== pb root-box) (set ok 0))
-        (if (== ok 1)
+        (comment "D1359: A TABLE CELL too, whose parent is its row: its column")
+        (comment "and row contributions are its turned sizes (`rd-ortho-turn`,")
+        (comment "`bl-table`). And a block container's child where that container")
+        (comment "is a table cell.")
+        (if (and (== ok 1) (== (bx-at boxes b (bf-inner)) (it-table-cell)))
+          (set cell 1))
+        (if (and (== ok 1) (== cell 0))
           (do (if (!= (bx-at boxes b (bf-outer)) (ot-block)) (set ok 0))
               (if (and (!= (bx-at boxes b (bf-inner)) (it-flow))
                        (!= (bx-at boxes b (bf-inner)) (it-flow-root)))
                 (set ok 0))
               (if (and (!= (bx-at boxes pb (bf-inner)) (it-flow))
-                       (!= (bx-at boxes pb (bf-inner)) (it-flow-root)))
+                       (and (!= (bx-at boxes pb (bf-inner)) (it-flow-root))
+                            (!= (bx-at boxes pb (bf-inner)) (it-table-cell))))
                 (set ok 0))
-              (if (!= (af-at facts b (af-flow)) 1) (set ok 0))
-              (if (!= (bm-at model b (bm-float)) 0) (set ok 0))
+              (comment "D1359: OR A FLOAT, sized by 7.3.2 like an in-flow root")
+              (comment "(`rd-ortho-widths`, not shrink-to-fit) and placed by its")
+              (comment "turned fragment's size.")
+              (if (and (!= (af-at facts b (af-flow)) 1) (== (bm-at model b (bm-float)) 0))
+                (set ok 0))))
+        (if (== ok 1)
+          (do
               (if (== (mu-is-multicol (bm-at model b (bm-mc-width))
                                       (bm-at model b (bm-mc-count))) 1)
                 (set ok 0))
@@ -962,6 +974,7 @@
                 ^I32 pd (wm-used-dir pm (lo-dir wmd pel) (wm-mixed))
                 ^I32 row (* b (bm-stride))
                 ^:mut ^I32 k 0]
+            (if (== cell 1) (set k 4))
             (while (< k 4)
               (let [^:mut ^I32 term (lg-block-start)]
                 (if (== k 1) (set term (lg-block-end)))

@@ -74,7 +74,7 @@
             [nome.sizing :refer [sz-inline sz-auto sz-is-auto sz-size
                                  sz-margin-start sz-margin-end sz-no-max
                                  sz-inline-mm]]
-            [nome.wm :refer [wm-ltr wm-rtl wm-physical lg-block-start]]
+            [nome.wm :refer [wm-ltr wm-rtl wm-physical lg-block-start lg-inline-start]]
             [nome.strut :refer [st-push st-append st-value st-reset st-collapse
                                 st-drop-to st-count st-with st-collapse]]
             [nome.breaks :refer [bk-auto bk-class-a bk-class-b bk-must bk-no
@@ -85,7 +85,7 @@
             [nome.fragment :refer [fr-push ff-padding ff-border fr-attach fr-complete
                                    fr-no-baseline fr-count fl-count fr-at
                                    fr-child fr-child-block ff-block-size
-                                   ff-inline-size ff-break ff-box fr-stride ff-mode
+                                   ff-inline-size ff-break ff-box fr-stride ff-mode ff-turned-shift
                                    ff-count ff-baseline-first ff-baseline-last
                                    fr-has-baseline fr-deferred fr-page-anchor fr-note-anchor fr-pf-placed
                                    fr-pf-deferred-start fr-pf-deferred-end fl-at fl-stride
@@ -1456,7 +1456,8 @@
   (comment "B9 (D1357): AN ORTHOGONAL FLOW ROOT's margins are its PARENT's")
   (comment "(`lo-orthogonal`) and its size here is its own inline one, which is")
   (comment "the parent's block axis: it sits at its start margin, an `auto` one")
-  (comment "nought (its parent-axis size is known only once it is laid out).")
+  (comment "nought (its parent-axis size is known only once it is laid out --")
+  (comment "`bl-placed-offset` solves them then, D1359).")
   (if (>= (bm-ortho-mode model box) 0)
     (return (bl-margin (bm-at model box (bm-margin-inline-start)))))
   (let [^:mut ^I32 adjust (wm-ltr)
@@ -1478,6 +1479,29 @@
                         (bm-used-inline model box avail)
                         (bm-at model box (bm-min-inline-size))
                         (bm-max-of model box) adjust which))))
+
+(defn ^I32 bl-placed-offset [^Cells model ^Cells frags ^I32 kid ^I32 f ^I32 avail
+                            ^I32 flip]
+  (comment "`bl-inline-offset` for a child laid out as fragment `f`. D1359: an")
+  (comment "ORTHOGONAL FLOW ROOT's size on its parent's inline axis is known only")
+  (comment "now, its turned fragment's (`bl-ortho`), so its `auto` margins --")
+  (comment "its parent's, `lo-orthogonal` -- are solved here (7.3: once sized it")
+  (comment "can be centred by them): both auto share what is left, one takes")
+  (comment "it, and none is negative (CSS 2.1 10.3.3).")
+  (if (< (bm-ortho-mode model kid) 0)
+    (return (bl-inline-offset model kid avail flip)))
+  (let [^I32 ms (bm-at model kid (bm-margin-inline-start))
+        ^I32 me (bm-at model kid (bm-margin-inline-end))
+        ^I32 free (lu-sub (lu-sub (lu-sub avail (fr-at frags f (ff-inline-size)))
+                                  (bl-margin ms))
+                          (bl-margin me))]
+    (if (== avail (lu-none)) (return (bl-margin ms)))
+    (if (<= free 0) (return (bl-margin ms)))
+    (if (== (sz-is-auto ms) 1)
+      (if (== (sz-is-auto me) 1)
+        (return (quot free 2))
+        (return free)))
+    (return (bl-margin ms))))
 
 ;; ------------------------------------------------------------- the walk
 
@@ -7139,6 +7163,36 @@
     (if (== (fr-has-baseline lastbase) 1)
       (cells-set frags (+ (* f (fr-stride)) (ff-baseline-last)) (+ lastbase delta))))
   (return 0))
+(defn ^I32 bl-cell-turned-same [^Cells model ^Cells facts ^I32 cell ^I32 mode ^I32 dir]
+  (comment "D1359: whether an ORTHOGONAL cell's own inline axis runs the way")
+  (comment "its table's block axis does -- its inline-start on the table's")
+  (comment "block-start side -- which is how its turned content is offset.")
+  (if (== (wm-physical (lg-inline-start) (bm-ortho-mode model cell)
+                       (af-at facts cell (af-dir)))
+          (wm-physical (lg-block-start) mode dir))
+    (return 1))
+  (return 0))
+(defn ^I32 bl-cell-end-edge [^Cells model ^Cells facts ^I32 cell ^I32 mode ^I32 dir]
+  (comment "A cell's edges on its table's block-end side, which a cell with no")
+  (comment "baseline has its baseline above (CSS 2.1 17.5.3): its block-end")
+  (comment "ones, or for an ORTHOGONAL cell (D1359, which has no baseline in")
+  (comment "the table's axis) the inline ones on that side.")
+  (if (< (bm-ortho-mode model cell) 0)
+    (return (bm-at model cell (bm-edges-block-end))))
+  (if (== (bl-cell-turned-same model facts cell mode dir) 1)
+    (return (bm-at model cell (bm-edges-inline-end))))
+  (return (bm-at model cell (bm-edges-inline-start))))
+(defn ^I32 bl-table-shift-inline [^:mut ^Cells links ^Cells frags ^I32 f ^I32 delta]
+  (comment "D1359: an orthogonal cell's content moved along its OWN inline")
+  (comment "axis, the table's block axis, by `delta`.")
+  (let [^I32 n (fr-at frags f (ff-count)) ^I32 first (fr-at frags f (ff-first))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 at (+ (* (+ first k) (fl-stride)) (fl-inline-offset))
+                ^I32 had (cells-at links at)]
+            (cells-set links at (+ had delta)))
+          (set k (+ k 1)))))
+  (return 0))
 ;; D1128: rows are atomic. Spanning cells join every crossed row into one
 ;; atomic band, so a continuation never strands the lower half of a cell.
 (defn ^I32 bl-table-band-reach [^Cells model ^Cells cellboxes ^I32 start ^I32 end0
@@ -7438,7 +7492,7 @@
                     (if (== (td-at model cell (td-align)) 0)
                       (do
                         (if (== (fr-has-baseline baseline) 0)
-                          (set baseline (- h (bm-at model cell (bm-edges-block-end)))))
+                          (set baseline (- h (bl-cell-end-edge model facts cell mode dir))))
                         (if (> baseline base) (set base baseline))
                         (if (> (- h baseline) desc) (set desc (- h baseline))))))))
               (set q (+ q 1))))
@@ -7630,12 +7684,28 @@
                     (if (== align 0)
                       (do
                         (if (== (fr-has-baseline baseline) 0)
-                          (set baseline (- natural (bm-at model cell (bm-edges-block-end)))))
+                          (set baseline (- natural (bl-cell-end-edge model facts cell mode dir))))
                         (set delta (- (cells-at rbases r) baseline))))
                     (if (< delta 0) (set delta 0))
                     (if (== r split) (set delta 0))
                     (if (and (>= r zlo) (<= r zhi)) (set delta 0))
-                    (bl-table-shift frags links f delta)
+                    (comment "D1359: AN ORTHOGONAL CELL (`bl-ortho` turned it) is")
+                    (comment "aligned the same way on its turned size, its content")
+                    (comment "moved along its own inline axis -- from the far side")
+                    (comment "where that runs against the table's block axis -- and")
+                    (comment "its box fills its column, its own block axis.")
+                    (if (>= (bm-ortho-mode model cell) 0)
+                      (let [^:mut ^I32 along delta]
+                        (if (== (bl-cell-turned-same model facts cell mode dir) 0)
+                          (set along (- (- full natural) delta)))
+                        (bl-table-shift-inline links frags f along)
+                        (comment "AND ITS OWN LINES, which are not links: the turned")
+                        (comment "fragment's spare baseline cell carries the move to")
+                        (comment "`rd-line-windows` (`ff-turned-shift`).")
+                        (cells-set frags (+ (* f (fr-stride)) (ff-turned-shift)) along)
+                        (cells-set frags (+ (* f (fr-stride)) (ff-inline-size))
+                                   (bm-at model cell (bm-grid-w))))
+                      (bl-table-shift frags links f delta))
                     (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) full)
                     (bl-buffer kidbuf f (bm-at model cell (bm-grid-x)) 0)
                     (set ncell (+ ncell 1))))))
@@ -8278,7 +8348,7 @@
                                     ^I32 po (+ (lu-clamp
                                                  (bm-at model box
                                                         (bm-edges-inline-start)))
-                                               (bl-inline-offset model pkid
+                                               (bl-placed-offset model frags pkid pf
                                                                  pavail (bl-flip facts box pkid)))
                                     ^I32 pzs (fr-at frags pf (ff-block-size))]
                                 (bl-buffer kidbuf pf po content)
@@ -8404,7 +8474,7 @@
                                                   (ff-block-size))
                           ^:mut ^I32 koff (+ (lu-clamp (bm-at model box
                                                               (bm-edges-inline-start)))
-                                             (bl-inline-offset model kid
+                                             (bl-placed-offset model frags kid kidfrag
                                                                inner-avail (bl-flip facts box kid)))]
                       ;; CLEARANCE FIRST, because it decides whether the
                       ;; child's margins collapse with what is above at

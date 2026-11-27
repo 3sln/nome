@@ -36,7 +36,7 @@
   (:require [nome.layoutplans :refer [mp-address mp-flags mp-eval mp-base mp-owned mp-has mp-stretch mp-inline mp-block]]
             [nome.modelmeta :refer [mm-head-at mm-set-base-at]]
             [nome.aspectratio :refer [ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
-            [nome.lang :refer [I32 Cells new-cells cells-reserve]]
+            [nome.lang :refer [I32 Blob Cells new-cells cells-reserve]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-fill cells-append limit-of limit-breach]]
             [nome.dom :refer [node-count node-at nf-parent]]
@@ -59,7 +59,8 @@
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
             [nome.tablepage :refer [tp-repeated]]
             [nome.ortho :refer [or-fit or-fallback]]
-            [nome.blocklayout :refer [bm-ortho-mode bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
+            [nome.intrinsic :refer [in-turn]]
+            [nome.blocklayout :refer [bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
                                       bl-token-at bl-split-base bl-fragment-room
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -104,7 +105,7 @@
                                    ff-inline-size ff-padding ff-border
                                    fr-complete fr-is-complete fr-resume-at
                                    fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-note-anchor
-                                   fr-push fr-no-baseline ff-mode ff-flow ff-consumed]]
+                                   fr-push fr-no-baseline ff-mode ff-flow ff-turned-shift ff-consumed]]
             [nome.floats :refer [fl-side-frame-start fl-side-frame-end]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [nome.limits :refer [lk-pages]]
@@ -1982,7 +1983,17 @@
         (cells-push windows low)
         (cells-push windows high)
         (cells-push windows shift)
+        (comment "D1359: A TURNED ORTHOGONAL CELL's lines move along its own")
+        (comment "inline axis by its `vertical-align` (`ff-turned-shift`), the")
+        (comment "inline translation `rd-lw-inline` reads: no rules, the x cell.")
         (let [^:mut ^I32 rc 0]
+          (if (and (> total 0) (and (>= (bm-ortho-mode model box) 0) (>= (td-base model box) 0)))
+            (let [^I32 along (fr-at frags f (ff-turned-shift))]
+              (cells-push windows 0)
+              (if (== (fr-has-baseline along) 1)
+                (cells-push windows along)
+                (cells-push windows 0))
+              (set rc 2)))
           (while (< rc 5)
             (do (cells-push windows 0)
                 (set rc (+ rc 1)))))
@@ -2327,6 +2338,10 @@
             (comment "column's width as a page footnote fills its area.")
             (if (== (af-at facts b (af-flow)) 3)
               (set shrinks 0))
+            (comment "NOR AN ORTHOGONAL FLOAT (D1359): 7.3.2 sizes it, against")
+            (comment "its fallback (`rd-ortho-widths`).")
+            (if (>= (bm-ortho-mode model b) 0)
+              (set shrinks 0))
             (if (> shrinks 0)
               (if (> (bx-at boxes b (bf-count)) 0)
                 (if (> (+ (sz-is-auto (bm-inline-of model b))
@@ -2374,14 +2389,29 @@
     (set b 0)
     (while (< b n)
       (do (if (>= (bm-ortho-mode model b) 0)
-            (if (and (== (sz-is-auto (bm-inline-of model b)) 1)
-                     (== (sz-is-auto (bm-pct-of model b)) 1))
+            (if (== (sz-is-auto (bm-inline-of model b)) 1)
               (let [^I32 pb (cells-at parents b)
+                    ^I32 pct (bm-pct-of model b)
                     ^:mut ^I32 cb (lu-none)]
                 (if (>= pb 0)
                   (let [^I32 ps (bm-at model pb (bm-block-size))]
                     (if (and (== (sz-is-auto ps) 0) (>= ps 0))
                       (set cb ps))))
+                (comment "D1359: A PERCENTAGE of its own inline size is of the")
+                (comment "containing block's size on that axis, the parent's BLOCK")
+                (comment "size: a fixed one resolves it, and without one it cannot")
+                (comment "be resolved (7.3.1) and is `auto`. Either way it is")
+                (comment "spent here, so no later reader takes it of the parent's")
+                (comment "inline size.")
+                (if (== (sz-is-auto pct) 0)
+                  (do (bm-set-pct model b (sz-auto))
+                      (if (!= cb (lu-none))
+                        (let [^I32 padd (bm-pct-add-of model b)
+                              ^I32 praw (lu-add (lu-scale cb pct 6400) padd)
+                              ^:mut ^I32 pused (bm-clamp-inline model b praw)]
+                          (if (< pused 0) (set pused 0))
+                          (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) pused)
+                          (set wrote (+ wrote 1))))))
                 (let [^I32 around (lu-add (lu-add (bl-margin (bm-at model b (bm-margin-block-start)))
                                                   (bl-margin (bm-at model b (bm-margin-block-end))))
                                           (lu-add (lu-clamp (bm-at model b (bm-edges-inline-start)))
@@ -2402,10 +2432,69 @@
                                                              (bl-in-at intr b (bl-in-max))
                                                              constraint)))
                   (if (< used 0) (set used 0))
-                  (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
-                  (set wrote (+ wrote 1))))))
+                  (if (== (sz-is-auto (bm-inline-of model b)) 1)
+                    (do (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
+                        (set wrote (+ wrote 1))))))))
           (set b (+ b 1))))
     (return wrote)))
+
+;; D1359, css-writing-modes-4 7.3's DEPENDENCY INVERSION: `the sizing phase of
+;; the child runs first and its used block size becomes an input to the
+;; inline-size shrink-to-fit formula of the parent`. Every orthogonal flow
+;; root, its inline size settled (`rd-ortho-widths`) and its lines broken to it
+;; by the text pass, is laid out whole in its own mode on scratch arenas, and
+;; its border-box block size becomes both its intrinsic contributions to its
+;; parent (`in-turn`), deepest first so an outer root folds an inner one's
+;; turned size before it is turned itself. So an `auto` float, inline-block or
+;; table cell holding one shrinks to its block size, and an orthogonal TABLE
+;; CELL's column is its block size (`tl-constraints`). Answers how many.
+(defn ^:pub ^I32 rd-ortho-turn [^:mut ^Cells intr ^Cells boxes ^Cells kids
+                                ^Cells facts ^Cells model ^Cells brk
+                                ^Cells lines ^Cells heights ^Blob t ^Cells rows
+                                ^I32 inline]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 any 0]
+    (while (< b n)
+      (do (if (>= (bm-ortho-mode model b) 0) (set any 1))
+          (set b (+ b 1))))
+    (if (== any 0) (return 0))
+    (let [^Cells parents (new-cells) ^Cells sizes (new-cells) ^Cells depth (new-cells)
+          ^Cells ofrags (new-cells) ^Cells olinks (new-cells) ^Cells oresults (new-cells)
+          ^Cells ostruts (new-cells) ^Cells okidbuf (new-cells) ^Cells ocands (new-cells)
+          ^Cells oflts (new-cells) ^Cells otokens (new-cells)
+          ^:mut ^I32 deepest 0 ^:mut ^I32 turned 0]
+      (po-parents boxes kids parents)
+      (set b 0)
+      (while (< b n)
+        (do (cells-push sizes -1)
+            (cells-push depth 0)
+            (let [^I32 om (bm-ortho-mode model b)]
+              (if (>= om 0)
+                (let [^I32 odir (af-at facts b (af-dir))
+                      ^I32 of (bl-layout ofrags olinks oresults ostruts okidbuf boxes kids
+                                         facts ocands model oflts brk lines otokens intr
+                                         heights b inline (lu-none) -1 (bk-type-page) om
+                                         odir)
+                      ^:mut ^I32 d 0 ^:mut ^I32 up (cells-at parents b)]
+                  (cells-set sizes b (fr-at ofrags of (ff-block-size)))
+                  (while (>= up 0)
+                    (do (set d (+ d 1))
+                        (set up (cells-at parents up))))
+                  (cells-set depth b d)
+                  (if (> d deepest) (set deepest d))
+                  (cells-drop ofrags 0) (cells-drop olinks 0) (cells-drop oresults 0)
+                  (cells-drop ostruts 0) (cells-drop okidbuf 0) (cells-drop ocands 0)
+                  (cells-drop oflts 0) (cells-drop otokens 0))))
+            (set b (+ b 1))))
+      (while (>= deepest 0)
+        (do (set b 0)
+            (while (< b n)
+              (do (if (and (>= (cells-at sizes b) 0) (== (cells-at depth b) deepest))
+                    (do (in-turn boxes kids facts model intr t rows parents b
+                                 (cells-at sizes b))
+                        (set turned (+ turned 1))))
+                  (set b (+ b 1))))
+            (set deepest (- deepest 1))))
+      (return turned))))
 
 ;; AN ABSOLUTELY POSITIONED BOX'S LINES ARE BROKEN AT ITS OWN WIDTH (D1240).
 ;; CSS 2.1 10.3.7: with `width: auto`, `left` and `right` both given make the

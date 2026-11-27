@@ -136,6 +136,13 @@ pub(crate) fn in_margin(v: i32) -> i32 {
 pub fn in_outer(model: &mut crate::port::Cells, r#box: i32, inner: i32) -> i32 {
     // A contribution: the box's own inline margins and edges around
     // `inner`.
+    // D1359: AN ORTHOGONAL FLOW ROOT's row, once `in-turn` wrote it, is
+    // its laid-out border-box BLOCK size, which is its parent's inline
+    // axis: its own inline edges are on the other axis, and its margins
+    // are the parent's already (`lo-orthogonal`).
+    if bm_ortho_mode(model, r#box) >= 0 {
+        return lu_add(lu_add(inner, in_margin(bm_at(model, r#box, bm_margin_inline_start()))), in_margin(bm_at(model, r#box, bm_margin_inline_end())));
+    }
     // 
     // AN AUTO MARGIN CONTRIBUTES NOUGHT, which §5.2.1 says in as many
     // words -- `treating auto margins as zero` -- and is the only
@@ -300,6 +307,10 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
     if in_sums_items(boxes, model, r#box) == 1 {
         return in_flex(boxes, kids, facts, model, intr, r#box, field);
     }
+    // D1359: an orthogonal flow root's row is its turned size (`in-turn`).
+    if bm_ortho_mode(model, r#box) >= 0 {
+        return in_at(intr, r#box, field);
+    }
     let said: i32 = bm_inline_of(model, r#box);
     if sz_is_auto(said) == 0 {
         if field == in_min() {
@@ -404,6 +415,28 @@ pub(crate) fn in_fill_row(boxes: &mut crate::port::Cells, kids: &mut crate::port
     }
     wmax = lu_max(wmax, run);
     in_set(intr, r#box, ar_intrinsic(model, r#box, wmin), ar_intrinsic(model, r#box, wmax));
+    return 0;
+}
+pub fn in_turn(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, parents: &mut crate::port::Cells, r#box: i32, size: i32) -> i32 {
+    // D1359, css-writing-modes-4 7.3's DEPENDENCY INVERSION: an orthogonal
+    // flow root's min-content and max-content contributions to its parent
+    // are both its used BLOCK size, laid out first at its own inline size
+    // (`rd-ortho-turn`): its row becomes `size`, border box included, and
+    // every ancestor up to the nearest paragraph is folded again from it,
+    // so a shrink-to-fit parent (an inline-block, a float, a table cell)
+    // and a table column are sized from it. A paragraph above it is the
+    // text pass's to measure: it reads the shrunk widths next pass.
+    in_set(intr, r#box, size, size);
+    let mut up: i32 = crate::port::cells_at(parents, r#box);
+    let mut going: i32 = 1;
+    while (going == 1) && (up >= 0) {
+        if pa_context(boxes, kids, facts, up) == 1 {
+            going = 0;
+        } else {
+            in_fill_row(boxes, kids, facts, model, intr, t, rows, up);
+            up = crate::port::cells_at(parents, up);
+        }
+    }
     return 0;
 }
 pub fn in_fill_c(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {

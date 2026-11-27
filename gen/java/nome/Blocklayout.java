@@ -1366,7 +1366,8 @@ public final class Blocklayout {
         // B9 (D1357): AN ORTHOGONAL FLOW ROOT's margins are its PARENT's
         // (`lo-orthogonal`) and its size here is its own inline one, which is
         // the parent's block axis: it sits at its start margin, an `auto` one
-        // nought (its parent-axis size is known only once it is laid out).
+        // nought (its parent-axis size is known only once it is laid out --
+        // `bl-placed-offset` solves them then, D1359).
         if (bmOrthoMode(model, box) >= 0) {
             return blMargin(bmAt(model, box, bmMarginInlineStart()));
         }
@@ -1380,6 +1381,34 @@ public final class Blocklayout {
             return Lu.luSub(avail, Lu.luAdd(Lu.luAdd(blMargin(bmAt(model, box, bmMarginInlineStart())), blInlineSize(model, box, avail, adjust)), blMargin(bmAt(model, box, bmMarginInlineEnd()))));
         }
         return Sizing.szInlineMm(avail, bmAt(model, box, bmMarginInlineStart()), bmAt(model, box, bmMarginInlineEnd()), bmAt(model, box, bmEdgesInlineStart()), bmAt(model, box, bmEdgesInlineEnd()), bmUsedInline(model, box, avail), bmAt(model, box, bmMinInlineSize()), bmMaxOf(model, box), adjust, which);
+    }
+    public static int blPlacedOffset(nome.Port.Cells model, nome.Port.Cells frags, int kid, int f, int avail, int flip) {
+        // `bl-inline-offset` for a child laid out as fragment `f`. D1359: an
+        // ORTHOGONAL FLOW ROOT's size on its parent's inline axis is known only
+        // now, its turned fragment's (`bl-ortho`), so its `auto` margins --
+        // its parent's, `lo-orthogonal` -- are solved here (7.3: once sized it
+        // can be centred by them): both auto share what is left, one takes
+        // it, and none is negative (CSS 2.1 10.3.3).
+        if (bmOrthoMode(model, kid) < 0) {
+            return blInlineOffset(model, kid, avail, flip);
+        }
+        int ms = bmAt(model, kid, bmMarginInlineStart());
+        int me = bmAt(model, kid, bmMarginInlineEnd());
+        int free = Lu.luSub(Lu.luSub(Lu.luSub(avail, Fragment.frAt(frags, f, Fragment.ffInlineSize())), blMargin(ms)), blMargin(me));
+        if (avail == Lu.luNone()) {
+            return blMargin(ms);
+        }
+        if (free <= 0) {
+            return blMargin(ms);
+        }
+        if (Sizing.szIsAuto(ms) == 1) {
+            if (Sizing.szIsAuto(me) == 1) {
+                return free / 2;
+            } else {
+                return free;
+            }
+        }
+        return blMargin(ms);
     }
     public static int blContentAvail(nome.Port.Cells model, int box, int isize) {
         // What a box offers its children on the inline axis: its own used
@@ -6702,6 +6731,42 @@ public final class Blocklayout {
         }
         return 0;
     }
+    public static int blCellTurnedSame(nome.Port.Cells model, nome.Port.Cells facts, int cell, int mode, int dir) {
+        // D1359: whether an ORTHOGONAL cell's own inline axis runs the way
+        // its table's block axis does -- its inline-start on the table's
+        // block-start side -- which is how its turned content is offset.
+        if (Wm.wmPhysical(Wm.lgInlineStart(), bmOrthoMode(model, cell), Adjoin.afAt(facts, cell, Adjoin.afDir())) == Wm.wmPhysical(Wm.lgBlockStart(), mode, dir)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blCellEndEdge(nome.Port.Cells model, nome.Port.Cells facts, int cell, int mode, int dir) {
+        // A cell's edges on its table's block-end side, which a cell with no
+        // baseline has its baseline above (CSS 2.1 17.5.3): its block-end
+        // ones, or for an ORTHOGONAL cell (D1359, which has no baseline in
+        // the table's axis) the inline ones on that side.
+        if (bmOrthoMode(model, cell) < 0) {
+            return bmAt(model, cell, bmEdgesBlockEnd());
+        }
+        if (blCellTurnedSame(model, facts, cell, mode, dir) == 1) {
+            return bmAt(model, cell, bmEdgesInlineEnd());
+        }
+        return bmAt(model, cell, bmEdgesInlineStart());
+    }
+    public static int blTableShiftInline(nome.Port.Cells links, nome.Port.Cells frags, int f, int delta) {
+        // D1359: an orthogonal cell's content moved along its OWN inline
+        // axis, the table's block axis, by `delta`.
+        int n = Fragment.frAt(frags, f, Fragment.ffCount());
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int k = 0;
+        while (k < n) {
+            int at = ((first + k) * Fragment.flStride()) + Fragment.flInlineOffset();
+            int had = nome.Port.cellsAt(links, at);
+            nome.Port.cellsSet(links, at, had + delta);
+            k += 1;
+        }
+        return 0;
+    }
     public static int blTableBandReach(nome.Port.Cells model, nome.Port.Cells cellboxes, int start, int end0, int nr) {
         // The band from `start` that at least reaches `end0`: every row a
         // cell starting in it crosses, joined until none reaches further.
@@ -7063,7 +7128,7 @@ public final class Blocklayout {
                     }
                     if (Tabledata.tdAt(model, cell, Tabledata.tdAlign()) == 0) {
                         if (Fragment.frHasBaseline(baseline) == 0) {
-                            baseline = h - bmAt(model, cell, bmEdgesBlockEnd());
+                            baseline = h - blCellEndEdge(model, facts, cell, mode, dir);
                         }
                         if (baseline > base) {
                             base = baseline;
@@ -7319,7 +7384,7 @@ public final class Blocklayout {
                         }
                         if (align == 0) {
                             if (Fragment.frHasBaseline(baseline) == 0) {
-                                baseline = natural - bmAt(model, cell, bmEdgesBlockEnd());
+                                baseline = natural - blCellEndEdge(model, facts, cell, mode, dir);
                             }
                             delta = nome.Port.cellsAt(rbases, r) - baseline;
                         }
@@ -7332,7 +7397,25 @@ public final class Blocklayout {
                         if ((r >= zlo) && (r <= zhi)) {
                             delta = 0;
                         }
-                        blTableShift(frags, links, f, delta);
+                        // D1359: AN ORTHOGONAL CELL (`bl-ortho` turned it) is
+                        // aligned the same way on its turned size, its content
+                        // moved along its own inline axis -- from the far side
+                        // where that runs against the table's block axis -- and
+                        // its box fills its column, its own block axis.
+                        if (bmOrthoMode(model, cell) >= 0) {
+                            int along = delta;
+                            if (blCellTurnedSame(model, facts, cell, mode, dir) == 0) {
+                                along = (full - natural) - delta;
+                            }
+                            blTableShiftInline(links, frags, f, along);
+                            // AND ITS OWN LINES, which are not links: the turned
+                            // fragment's spare baseline cell carries the move to
+                            // `rd-line-windows` (`ff-turned-shift`).
+                            nome.Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffTurnedShift(), along);
+                            nome.Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffInlineSize(), bmAt(model, cell, bmGridW()));
+                        } else {
+                            blTableShift(frags, links, f, delta);
+                        }
                         nome.Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBlockSize(), full);
                         blBuffer(kidbuf, f, bmAt(model, cell, bmGridX()), 0);
                         ncell += 1;
@@ -7928,7 +8011,7 @@ public final class Blocklayout {
                                 if (pway == 1) {
                                     int pq = blKidInline(model, pkid, pavail, blFlip(facts, box, pkid));
                                     int pf = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, pkid, pavail, blPendRoom(kidroom, content), -1, kind, mode, dir, pq, content);
-                                    int po = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blInlineOffset(model, pkid, pavail, blFlip(facts, box, pkid));
+                                    int po = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blPlacedOffset(model, frags, pkid, pf, pavail, blFlip(facts, box, pkid));
                                     int pzs = Fragment.frAt(frags, pf, Fragment.ffBlockSize());
                                     blBuffer(kidbuf, pf, po, content);
                                     floated += 1;
@@ -7989,7 +8072,7 @@ public final class Blocklayout {
                         int kend = brAt(results, kidfrag, brMarginEnd());
                         int kthrough = brAt(results, kidfrag, brThrough());
                         int ksize = Fragment.frAt(frags, kidfrag, Fragment.ffBlockSize());
-                        int koff = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blInlineOffset(model, kid, innerAvail, blFlip(facts, box, kid));
+                        int koff = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blPlacedOffset(model, frags, kid, kidfrag, innerAvail, blFlip(facts, box, kid));
                         int cw = Adjoin.afAt(facts, kid, Adjoin.afClear());
                         int cleared = 0;
                         int hasclear = 0;

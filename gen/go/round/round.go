@@ -24,6 +24,7 @@ import (
 	"nome/gridtemplate"
 	"nome/gridtrack"
 	"nome/impose"
+	"nome/intrinsic"
 	"nome/layoutplans"
 	"nome/limits"
 	"nome/lu"
@@ -1880,7 +1881,20 @@ func rdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells,
 		port.CellsPush(windows, low)
 		port.CellsPush(windows, high)
 		port.CellsPush(windows, shift)
+		// D1359: A TURNED ORTHOGONAL CELL's lines move along its own
+		// inline axis by its `vertical-align` (`ff-turned-shift`), the
+		// inline translation `rd-lw-inline` reads: no rules, the x cell.
 		var rc int32 = 0
+		if (total > 0) && ((blocklayout.BmOrthoMode(model, box) >= 0) && (tabledata.TdBase(model, box) >= 0)) {
+			var along int32 = fragment.FrAt(frags, f, fragment.FfTurnedShift())
+			port.CellsPush(windows, 0)
+			if fragment.FrHasBaseline(along) == 1 {
+				port.CellsPush(windows, along)
+			} else {
+				port.CellsPush(windows, 0)
+			}
+			rc = 2
+		}
 		for rc < 5 {
 			port.CellsPush(windows, 0)
 			rc += 1
@@ -2246,6 +2260,11 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		if adjoin.AfAt(facts, b, adjoin.AfFlow()) == 3 {
 			shrinks = 0
 		}
+		// NOR AN ORTHOGONAL FLOAT (D1359): 7.3.2 sizes it, against
+		// its fallback (`rd-ortho-widths`).
+		if blocklayout.BmOrthoMode(model, b) >= 0 {
+			shrinks = 0
+		}
 		if shrinks > 0 {
 			if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
 				if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) + blocklayout.BmAt(model, b, blocklayout.BmShrunk())) > 0 {
@@ -2296,13 +2315,33 @@ func RdOrthoWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr 
 	b = 0
 	for b < n {
 		if blocklayout.BmOrthoMode(model, b) >= 0 {
-			if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) == 1) && (sizing.SzIsAuto(blocklayout.BmPctOf(model, b)) == 1) {
+			if sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) == 1 {
 				var pb int32 = port.CellsAt(parents, b)
+				var pct int32 = blocklayout.BmPctOf(model, b)
 				var cb int32 = lu.LuNone()
 				if pb >= 0 {
 					var ps int32 = blocklayout.BmAt(model, pb, blocklayout.BmBlockSize())
 					if (sizing.SzIsAuto(ps) == 0) && (ps >= 0) {
 						cb = ps
+					}
+				}
+				// D1359: A PERCENTAGE of its own inline size is of the
+				// containing block's size on that axis, the parent's BLOCK
+				// size: a fixed one resolves it, and without one it cannot
+				// be resolved (7.3.1) and is `auto`. Either way it is
+				// spent here, so no later reader takes it of the parent's
+				// inline size.
+				if sizing.SzIsAuto(pct) == 0 {
+					blocklayout.BmSetPct(model, b, sizing.SzAuto())
+					if cb != lu.LuNone() {
+						var padd int32 = blocklayout.BmPctAddOf(model, b)
+						var praw int32 = lu.LuAdd(lu.LuScale(cb, pct, 6400), padd)
+						var pused int32 = blocklayout.BmClampInline(model, b, praw)
+						if pused < 0 {
+							pused = 0
+						}
+						modelV[(b*blocklayout.BmStride())+blocklayout.BmInlineSize()] = pused
+						wrote += 1
 					}
 				}
 				var around int32 = lu.LuAdd(lu.LuAdd(blocklayout.BlMargin(blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart())), blocklayout.BlMargin(blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd()))), lu.LuAdd(lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())), lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd()))))
@@ -2326,13 +2365,86 @@ func RdOrthoWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr 
 				if used < 0 {
 					used = 0
 				}
-				modelV[(b*blocklayout.BmStride())+blocklayout.BmInlineSize()] = used
-				wrote += 1
+				if sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) == 1 {
+					modelV[(b*blocklayout.BmStride())+blocklayout.BmInlineSize()] = used
+					wrote += 1
+				}
 			}
 		}
 		b += 1
 	}
 	return wrote
+}
+
+func RdOrthoTurn(intr *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, heights *port.Cells, t []byte, rows *port.Cells, inline int32) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	var any int32 = 0
+	for b < n {
+		if blocklayout.BmOrthoMode(model, b) >= 0 {
+			any = 1
+		}
+		b += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	var parents *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var depth *port.Cells = port.NewCells()
+	var ofrags *port.Cells = port.NewCells()
+	var olinks *port.Cells = port.NewCells()
+	var oresults *port.Cells = port.NewCells()
+	var ostruts *port.Cells = port.NewCells()
+	var okidbuf *port.Cells = port.NewCells()
+	var ocands *port.Cells = port.NewCells()
+	var oflts *port.Cells = port.NewCells()
+	var otokens *port.Cells = port.NewCells()
+	var deepest int32 = 0
+	var turned int32 = 0
+	positioned.PoParents(boxes, kids, parents)
+	b = 0
+	for b < n {
+		port.CellsPush(sizes, -1)
+		port.CellsPush(depth, 0)
+		var om int32 = blocklayout.BmOrthoMode(model, b)
+		if om >= 0 {
+			var odir int32 = adjoin.AfAt(facts, b, adjoin.AfDir())
+			var of int32 = blocklayout.BlLayout(ofrags, olinks, oresults, ostruts, okidbuf, boxes, kids, facts, ocands, model, oflts, brk, lines, otokens, intr, heights, b, inline, lu.LuNone(), -1, breaks.BkTypePage(), om, odir)
+			var d int32 = 0
+			var up int32 = port.CellsAt(parents, b)
+			port.CellsSet(sizes, b, fragment.FrAt(ofrags, of, fragment.FfBlockSize()))
+			for up >= 0 {
+				d += 1
+				up = port.CellsAt(parents, up)
+			}
+			port.CellsSet(depth, b, d)
+			if d > deepest {
+				deepest = d
+			}
+			port.CellsDrop(ofrags, 0)
+			port.CellsDrop(olinks, 0)
+			port.CellsDrop(oresults, 0)
+			port.CellsDrop(ostruts, 0)
+			port.CellsDrop(okidbuf, 0)
+			port.CellsDrop(ocands, 0)
+			port.CellsDrop(oflts, 0)
+			port.CellsDrop(otokens, 0)
+		}
+		b += 1
+	}
+	for deepest >= 0 {
+		b = 0
+		for b < n {
+			if (port.CellsAt(sizes, b) >= 0) && (port.CellsAt(depth, b) == deepest) {
+				intrinsic.InTurn(boxes, kids, facts, model, intr, t, rows, parents, b, port.CellsAt(sizes, b))
+				turned += 1
+			}
+			b += 1
+		}
+		deepest -= 1
+	}
+	return turned
 }
 
 func RdAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, rows *port.Cells, posn *port.Cells, parents *port.Cells, widths *port.Cells, poi *port.Cells, fixed int32, root int32, inline int32, dir int32) int32 {

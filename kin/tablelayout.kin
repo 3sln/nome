@@ -23,7 +23,7 @@
                                      bm-border-block-start bm-border-block-end
                                      bm-border-inline-start bm-border-inline-end
                                      bm-float bm-used-inline bl-content-inline bl-content-inline-cache
-                                     bl-in-at bl-in-min bl-in-max]]
+                                     bl-in-at bl-in-min bl-in-max bm-ortho-mode]]
            [nome.sizing :refer [sz-auto sz-is-auto]]
            [nome.lu :refer [lu-scale]]
            [kin.lang :refer [defn return let set while if do comment
@@ -162,6 +162,13 @@
           (cells-push out w))
         (set i (+ i 1)))))
   (return 0))
+(defn ^I32 tl-cell-edges [^Cells model ^I32 cell]
+  (comment "A cell's inline edges, which its contribution comes without --")
+  (comment "but for an ORTHOGONAL cell (D1359): its row is its turned border")
+  (comment "box (`in-turn`), its own block size, edges included.")
+  (if (>= (bm-ortho-mode model cell) 0) (return 0))
+  (return (+ (bm-at model cell (bm-edges-inline-start))
+             (bm-at model cell (bm-edges-inline-end)))))
 (defn ^I32 tl-constraints [^Cells boxes ^Cells kids ^Cells model ^Cells intr
                              ^I32 grid ^I32 basis ^I32 fixed ^:mut ^Cells out ^:mut ^Cells first]
   (let [^I32 nr (td-at model grid (td-nrows))
@@ -174,8 +181,7 @@
             (do
               (let [^I32 cell (bx-kid boxes kids rb q)
                     ^I32 c (td-at model cell (td-col)) ^I32 cs (td-at model cell (td-cs))
-                    ^I32 edges (+ (bm-at model cell (bm-edges-inline-start))
-                                  (bm-at model cell (bm-edges-inline-end)))
+                    ^I32 edges (tl-cell-edges model cell)
                     ^I32 lo (+ edges (bl-in-at intr cell (bl-in-min)))
                     ^I32 hi (+ edges (bl-in-at intr cell (bl-in-max)))
                     ^:mut ^I32 w (tl-want model cell basis edges)]
@@ -200,7 +206,10 @@
     (let [^:mut ^I32 content (- w (+ (bm-at model cell (bm-edges-inline-start))
                                     (bm-at model cell (bm-edges-inline-end))))]
       (if (< content 0) (set content 0))
-      (tl-set model cell (bm-inline-size) content))
+      (comment "D1359: NOT AN ORTHOGONAL CELL's, whose inline size is its own")
+      (comment "axis -- the table's block axis -- and 7.3.2's (`rd-ortho-widths`).")
+      (if (< (bm-ortho-mode model cell) 0)
+        (tl-set model cell (bm-inline-size) content)))
     (tl-set model cell (bm-inline-pct) (sz-auto))
     (tl-set model cell (bm-grid-x) x) (tl-set model cell (bm-grid-w) w))
   (return 0))

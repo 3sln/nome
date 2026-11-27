@@ -16193,6 +16193,127 @@ func main() {
         vtape(ecjk, vdoc("", `<p style="writing-mode:horizontal-tb;margin:0">日本</p><div>日</div>`),
           nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}),
         "82@22400,7488 85@30400,7488 82@14400,7040")
+      // ORTHOGONAL TABLE CELLS (D1359, css-writing-modes-4 7.3). A
+      // `vertical-rl` cell in a horizontal table is an orthogonal flow root:
+      // its COLUMN contribution is its block size laid out first -- one 125px
+      // column of 日本, 8000 LU -- and its ROW contribution its 7.3.2 inline
+      // size, min(250px, max(125px, fallback)) = 250px = 16000 LU. So the
+      // horizontal cell's 日 is at x 0 on the alphabetic baseline (7488,
+      // `vertical-align: top`), the vertical cell's column at x 8000 (its
+      // glyphs at 8000 + 8000 - 4000 - 4000), and the block after the table
+      // starts 16000 down. At HEAD the cell was laid out horizontally:
+      // 82@8000,7488 85@16000,7488.
+      tdoc := func(css, body string) string {
+        return hdoc(`table{border-spacing:0}td{padding:0;vertical-align:top;font:125px/125px V}.v{writing-mode:vertical-rl}`+css, body)
+      }
+      check("B9 vertical: an orthogonal table cell's column is its block size and its row its inline size",
+        vtape(ecjk, tdoc("", `<table><tr><td>日<td class=v>日本</table><div>日</div>`), hmedium),
+        "82@0,7488 82@8000,7040 85@8000,15040 82@0,23488")
+      // `vertical-align: middle` ON THE SHORTER HORIZONTAL CELL: the 16000
+      // LU row less its 8000 LU line, halved -- its baseline at 7488 + 4000.
+      check("B9 vertical: a horizontal cell is aligned in a row an orthogonal cell sized",
+        vtape(ecjk, tdoc("", `<table><tr><td style="vertical-align:middle">日<td class=v>日本</table>`), hmedium),
+        "82@0,11488 82@8000,7040 85@8000,15040")
+      // AND THE ORTHOGONAL CELL ITSELF in a row three 125px lines (24000 LU)
+      // tall: its turned 16000 LU box is aligned in the TABLE's block axis,
+      // middle 4000 down and bottom 8000 down; its box still fills the slot
+      // (the background 8000..16000 by 0..24000).
+      check("B9 vertical: an orthogonal cell is vertical-align: middle on its turned size",
+        vtape(ecjk, tdoc("", `<table><tr><td>日<br>日<br>日<td class=v style="vertical-align:middle">日本</table>`), hmedium),
+        "82@0,7488 82@0,15488 82@0,23488 82@8000,11040 85@8000,19040")
+      check("B9 vertical: an orthogonal cell is vertical-align: bottom on its turned size",
+        vpaint(ecjk, tdoc(".v{background:#f00}", `<table><tr><td>日<br>日<br>日<td class=v style="vertical-align:bottom">日本</table>`), hmedium, true, 0),
+        "fill 8000..16000,0..24000 82@0,7488 82@0,15488 82@0,23488 82@8000,15040 85@8000,23040")
+      // ITS LINES BREAK AT 7.3.2's FALLBACK: a 300px page area makes the
+      // five ideographs two to a column, three columns (24000 LU) right to
+      // left from x 8000, and the row the 300px (19200 LU) inline size --
+      // the whole page area.
+      check("B9 vertical: an orthogonal cell's wrapped columns make its column width",
+        vtape(ecjk, tdoc("", `<table><tr><td>日<td class=v>日本語日本</table>`), nomeapi.Medium{Inline: 600 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}),
+        "82@0,7488 82@24000,7040 85@24000,15040 92@16000,7040 82@16000,15040 85@8000,7040")
+      // AN ORTHOGONAL FLOAT is sized by 7.3.2 (250px tall, not shrunk to
+      // the 600px line) and floated by its turned size, one 125px column: a
+      // right float's column at 38400 - 8000, and the block after a left one
+      // has its line beside it, at 8000. Floats paint before in-flow text.
+      check("B9 vertical: an orthogonal right float is placed by its turned size",
+        vtape(ecjk, hdoc("", `<p style="float:right">日本</p><div>日</div>`), hmedium),
+        "82@30400,7040 85@30400,15040 82@0,7488")
+      check("B9 vertical: a line flows beside an orthogonal left float",
+        vtape(ecjk, hdoc("", `<p style="float:left">日本</p><div>日</div>`), hmedium),
+        "82@0,7040 85@0,15040 82@8000,7488")
+      // IN A COLUMN WIDER THAN ITS BLOCK SIZE (the 250px 日本 below it) its
+      // box fills the column, 8000..24000, and its one line keeps to its
+      // block-start side, the right: x 24000 - 8000.
+      check("B9 vertical: an orthogonal cell's box fills a wider column, its line at its block start",
+        vpaint(ecjk, tdoc(".v{background:#f00}", `<table><tr><td>日<td class=v>日<tr><td>日<td>日本</table>`), hmedium, true, 0),
+        "fill 8000..24000,0..8000 82@0,7488 82@16000,7040 82@0,15488 82@8000,15488 85@16000,15488")
+      // EDGES ON THE RIGHT AXES: an orthogonal cell's 20px top and bottom
+      // padding (1280 LU each) is on its own INLINE axis, so its column is
+      // still its 8000 LU block size and its row 16000 + 2560; and a float
+      // holding a root with the same padding is 8000 wide, 18560 tall.
+      check("B9 vertical: an orthogonal cell's inline padding is in its row, not its column",
+        vtape(ecjk, tdoc("", `<table><tr><td>日<td class=v style="padding:20px 0">日本</table><div>日</div>`), hmedium),
+        "82@0,7488 82@8000,8320 85@8000,16320 82@0,26048")
+      check("B9 vertical: a float's turned contribution leaves out its root's inline edges",
+        vpaint(ecjk, hdoc(".f{float:left;background:#f00}p{padding:20px 0}", `<div class=f><p>日本</p></div>`), hmedium, true, 0),
+        "fill 0..8000,0..18560 82@0,8320 85@0,16320")
+      // A ROW-SPANNING ORTHOGONAL CELL: its 375px (24000 LU) inline size is
+      // spread over the two 125px rows it spans, 4000 LU more each, so the
+      // second row starts at 12000 (its 日 on 12000 + 7488).
+      check("B9 vertical: a row-spanning orthogonal cell spreads its inline size over its rows",
+        vtape(ecjk, tdoc("", `<table><tr><td>日<td class=v rowspan=2>日本語<tr><td>日</table>`), hmedium),
+        "82@0,7488 82@8000,7040 85@8000,15040 92@8000,23040 82@0,19488")
+      // AND A ROW SPLIT ACROSS PAGES keeps it whole: four 125px lines in a
+      // 300px page area split the horizontal cell after two, while the
+      // orthogonal cell (16000 LU) is laid out once, on the first page.
+      split := tdoc("", `<table><tr><td>日<br>日<br>日<br>日<td class=v>日本</table>`)
+      smedium := nomeapi.Medium{Inline: 600 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}
+      check("B9 vertical: a split row keeps its orthogonal cell whole on the first page",
+        vpaint(ecjk, split, smedium, false, 0), "82@0,7488 82@0,15488 82@8000,7040 85@8000,15040")
+      check("B9 vertical: a split row's continuation does not draw its orthogonal cell again",
+        vpaint(ecjk, split, smedium, false, 1), "82@0,7488 82@0,15488")
+      // A HORIZONTAL CELL IN A VERTICAL-RL TABLE, the other way: its column
+      // (the table's inline axis, down the page) is its one 125px line, its
+      // row (across) its max-content 250px. The vertical cell's 日 is the
+      // first column at the right (38400 - 8000 - 8000 = 22400 ... the row
+      // is 16000 wide, so 38400 - 16000 = 22400 is its left edge), and the
+      // horizontal cell below it is set unturned from that left edge.
+      check("B9 vertical: a horizontal cell in a vertical table is turned the other way",
+        vtape(ecjk, vdoc(`table{border-spacing:0}td{padding:0;vertical-align:top;font:125px/125px V}`, `<table><tr><td>日<td style="writing-mode:horizontal-tb">日本</table>`),
+          nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}),
+        "82@30400,7040 82@22400,15488 85@30400,15488")
+      // 7.3's DEPENDENCY INVERSION: a shrink-to-fit parent is sized from the
+      // orthogonal root's BLOCK size laid out first (its 125px column), not
+      // its inline size (250px). A float, an inline-block and a table cell.
+      check("B9 vertical: a float holding an orthogonal flow shrinks to its block size",
+        vpaint(ecjk, hdoc(".f{float:left;background:#f00}", `<div class=f><p>日本</p></div>`), hmedium, true, 0),
+        "fill 0..8000,0..16000 82@0,7040 85@0,15040")
+      check("B9 vertical: an inline-block holding an orthogonal flow shrinks to its block size",
+        vpaint(ecjk, hdoc(".f{display:inline-block;background:#f00;vertical-align:top}", `<div><span class=f><p>日本</p></span></div>`), hmedium, true, 0),
+        "fill 0..8000,0..16000 82@0,7040 85@0,15040")
+      check("B9 vertical: a table cell holding an orthogonal flow takes its block size",
+        vtape(ecjk, tdoc("", `<table><tr><td><p>日本</p><td>日</table>`), hmedium),
+        "82@0,7040 85@0,15040 82@8000,7488")
+      // A PERCENTAGE OF THE ROOT'S OWN INLINE SIZE (its `height`) is of its
+      // parent's BLOCK size: 50% of 400px is 200px, one ideograph a column,
+      // three columns right to left. With the parent's height `auto` it
+      // cannot resolve (7.3.1) and is `auto`: one 375px column.
+      check("B9 vertical: an orthogonal flow root's percentage inline size is of its parent's block size",
+        vtape(ecjk, hdoc("", `<div style="height:400px"><p style="height:50%">日本語</p></div>`), hmedium),
+        "82@16000,7040 85@8000,7040 92@0,7040")
+      check("B9 vertical: an orthogonal flow root's percentage inline size against an auto height is auto",
+        vtape(ecjk, hdoc("", `<div><p style="height:50%">日本語</p></div>`), hmedium),
+        "82@0,7040 85@0,15040 92@0,23040")
+      // `auto` MARGINS ON THE PARENT'S INLINE AXIS centre it (7.3: `can, once
+      // sized, be aligned or centered ... by using auto margins`): the 600px
+      // area less its 125px block size, halved, is 15200 LU; a lone
+      // `margin-left: auto` puts it at the end, 30400.
+      check("B9 vertical: auto margins centre an orthogonal flow root in its parent",
+        vtape(ecjk, hdoc("", `<p style="margin:0 auto">日</p>`), hmedium),
+        "82@15200,7040")
+      check("B9 vertical: an auto start margin puts an orthogonal flow root at its parent's end",
+        vtape(ecjk, hdoc("", `<p style="margin-left:auto">日</p>`), hmedium),
+        "82@30400,7040")
       // VERTICAL-LR AND SIDEWAYS-LR (css-writing-modes-4 2.1, 5.1). The lines
       // stack left to right; a `vertical-lr` line keeps its over side on the
       // RIGHT, so each line is the `vertical-rl` line turned clockwise about

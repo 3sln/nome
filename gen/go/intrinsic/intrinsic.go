@@ -157,6 +157,13 @@ func inMargin(v int32) int32 {
 func InOuter(model *port.Cells, box int32, inner int32) int32 {
 	// A contribution: the box's own inline margins and edges around
 	// `inner`.
+	// D1359: AN ORTHOGONAL FLOW ROOT's row, once `in-turn` wrote it, is
+	// its laid-out border-box BLOCK size, which is its parent's inline
+	// axis: its own inline edges are on the other axis, and its margins
+	// are the parent's already (`lo-orthogonal`).
+	if blocklayout.BmOrthoMode(model, box) >= 0 {
+		return lu.LuAdd(lu.LuAdd(inner, inMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()))), inMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd())))
+	}
 	//
 	// AN AUTO MARGIN CONTRIBUTES NOUGHT, which §5.2.1 says in as many
 	// words -- `treating auto margins as zero` -- and is the only
@@ -328,6 +335,10 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	if inSumsItems(boxes, model, box) == 1 {
 		return inFlex(boxes, kids, facts, model, intr, box, field)
 	}
+	// D1359: an orthogonal flow root's row is its turned size (`in-turn`).
+	if blocklayout.BmOrthoMode(model, box) >= 0 {
+		return InAt(intr, box, field)
+	}
 	var said int32 = blocklayout.BmInlineOf(model, box)
 	if sizing.SzIsAuto(said) == 0 {
 		if field == InMin() {
@@ -436,6 +447,30 @@ func inFillRow(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	}
 	wmax = lu.LuMax(wmax, run)
 	inSet(intr, box, aspectratio.ArIntrinsic(model, box, wmin), aspectratio.ArIntrinsic(model, box, wmax))
+	return 0
+}
+
+func InTurn(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, parents *port.Cells, box int32, size int32) int32 {
+	parentsV := parents.V
+	// D1359, css-writing-modes-4 7.3's DEPENDENCY INVERSION: an orthogonal
+	// flow root's min-content and max-content contributions to its parent
+	// are both its used BLOCK size, laid out first at its own inline size
+	// (`rd-ortho-turn`): its row becomes `size`, border box included, and
+	// every ancestor up to the nearest paragraph is folded again from it,
+	// so a shrink-to-fit parent (an inline-block, a float, a table cell)
+	// and a table column are sized from it. A paragraph above it is the
+	// text pass's to measure: it reads the shrunk widths next pass.
+	inSet(intr, box, size, size)
+	var up int32 = parentsV[box]
+	var going int32 = 1
+	for (going == 1) && (up >= 0) {
+		if para.PaContext(boxes, kids, facts, up) == 1 {
+			going = 0
+		} else {
+			inFillRow(boxes, kids, facts, model, intr, t, rows, up)
+			up = parentsV[up]
+		}
+	}
 	return 0
 }
 

@@ -60,6 +60,9 @@ pub fn ff_band_size() -> i32 {
 pub fn ff_flow() -> i32 {
     return 22;
 }
+pub fn ff_turned_shift() -> i32 {
+    return ff_baseline_last();
+}
 pub fn fr_band_set(mut frags: &mut crate::port::Cells, frag: i32, start: i32, size: i32) -> i32 {
     crate::port::cells_set(frags, (frag * fr_stride()) + ff_band_start(), start);
     crate::port::cells_set(frags, (frag * fr_stride()) + ff_band_size(), size);

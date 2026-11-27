@@ -84,6 +84,10 @@ func FfFlow() int32 {
 	return 22
 }
 
+func FfTurnedShift() int32 {
+	return FfBaselineLast()
+}
+
 func FrBandSet(frags *port.Cells, frag int32, start int32, size int32) int32 {
 	fragsV := frags.V
 	fragsV[(frag*FrStride())+FfBandStart()] = start

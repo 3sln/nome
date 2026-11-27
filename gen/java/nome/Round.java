@@ -1708,7 +1708,20 @@ public final class Round {
             nome.Port.cellsPush(windows, low);
             nome.Port.cellsPush(windows, high);
             nome.Port.cellsPush(windows, shift);
+            // D1359: A TURNED ORTHOGONAL CELL's lines move along its own
+            // inline axis by its `vertical-align` (`ff-turned-shift`), the
+            // inline translation `rd-lw-inline` reads: no rules, the x cell.
             int rc = 0;
+            if ((total > 0) && ((Blocklayout.bmOrthoMode(model, box) >= 0) && (Tabledata.tdBase(model, box) >= 0))) {
+                int along = Fragment.frAt(frags, f, Fragment.ffTurnedShift());
+                nome.Port.cellsPush(windows, 0);
+                if (Fragment.frHasBaseline(along) == 1) {
+                    nome.Port.cellsPush(windows, along);
+                } else {
+                    nome.Port.cellsPush(windows, 0);
+                }
+                rc = 2;
+            }
             while (rc < 5) {
                 nome.Port.cellsPush(windows, 0);
                 rc += 1;
@@ -2061,6 +2074,11 @@ public final class Round {
             if (Adjoin.afAt(facts, b, Adjoin.afFlow()) == 3) {
                 shrinks = 0;
             }
+            // NOR AN ORTHOGONAL FLOAT (D1359): 7.3.2 sizes it, against
+            // its fallback (`rd-ortho-widths`).
+            if (Blocklayout.bmOrthoMode(model, b) >= 0) {
+                shrinks = 0;
+            }
             if (shrinks > 0) {
                 if (Boxtree.bxAt(boxes, b, Boxtree.bfCount()) > 0) {
                     if ((Sizing.szIsAuto(Blocklayout.bmInlineOf(model, b)) + Blocklayout.bmAt(model, b, Blocklayout.bmShrunk())) > 0) {
@@ -2109,13 +2127,33 @@ public final class Round {
         b = 0;
         while (b < n) {
             if (Blocklayout.bmOrthoMode(model, b) >= 0) {
-                if ((Sizing.szIsAuto(Blocklayout.bmInlineOf(model, b)) == 1) && (Sizing.szIsAuto(Blocklayout.bmPctOf(model, b)) == 1)) {
+                if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, b)) == 1) {
                     int pb = nome.Port.cellsAt(parents, b);
+                    int pct = Blocklayout.bmPctOf(model, b);
                     int cb = Lu.luNone();
                     if (pb >= 0) {
                         int ps = Blocklayout.bmAt(model, pb, Blocklayout.bmBlockSize());
                         if ((Sizing.szIsAuto(ps) == 0) && (ps >= 0)) {
                             cb = ps;
+                        }
+                    }
+                    // D1359: A PERCENTAGE of its own inline size is of the
+                    // containing block's size on that axis, the parent's BLOCK
+                    // size: a fixed one resolves it, and without one it cannot
+                    // be resolved (7.3.1) and is `auto`. Either way it is
+                    // spent here, so no later reader takes it of the parent's
+                    // inline size.
+                    if (Sizing.szIsAuto(pct) == 0) {
+                        Blocklayout.bmSetPct(model, b, Sizing.szAuto());
+                        if (cb != Lu.luNone()) {
+                            int padd = Blocklayout.bmPctAddOf(model, b);
+                            int praw = Lu.luAdd(Lu.luScale(cb, pct, 6400), padd);
+                            int pused = Blocklayout.bmClampInline(model, b, praw);
+                            if (pused < 0) {
+                                pused = 0;
+                            }
+                            nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), pused);
+                            wrote += 1;
                         }
                     }
                     int around = Lu.luAdd(Lu.luAdd(Blocklayout.blMargin(Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockStart())), Blocklayout.blMargin(Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockEnd()))), Lu.luAdd(Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart())), Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd()))));
@@ -2139,13 +2177,85 @@ public final class Round {
                     if (used < 0) {
                         used = 0;
                     }
-                    nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
-                    wrote += 1;
+                    if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, b)) == 1) {
+                        nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
+                        wrote += 1;
+                    }
                 }
             }
             b += 1;
         }
         return wrote;
+    }
+    public static int rdOrthoTurn(nome.Port.Cells intr, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells heights, byte[] t, nome.Port.Cells rows, int inline) {
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        int any = 0;
+        while (b < n) {
+            if (Blocklayout.bmOrthoMode(model, b) >= 0) {
+                any = 1;
+            }
+            b += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        nome.Port.Cells parents = nome.Port.newCells();
+        nome.Port.Cells sizes = nome.Port.newCells();
+        nome.Port.Cells depth = nome.Port.newCells();
+        nome.Port.Cells ofrags = nome.Port.newCells();
+        nome.Port.Cells olinks = nome.Port.newCells();
+        nome.Port.Cells oresults = nome.Port.newCells();
+        nome.Port.Cells ostruts = nome.Port.newCells();
+        nome.Port.Cells okidbuf = nome.Port.newCells();
+        nome.Port.Cells ocands = nome.Port.newCells();
+        nome.Port.Cells oflts = nome.Port.newCells();
+        nome.Port.Cells otokens = nome.Port.newCells();
+        int deepest = 0;
+        int turned = 0;
+        Positioned.poParents(boxes, kids, parents);
+        b = 0;
+        while (b < n) {
+            nome.Port.cellsPush(sizes, -1);
+            nome.Port.cellsPush(depth, 0);
+            int om = Blocklayout.bmOrthoMode(model, b);
+            if (om >= 0) {
+                int odir = Adjoin.afAt(facts, b, Adjoin.afDir());
+                int of = Blocklayout.blLayout(ofrags, olinks, oresults, ostruts, okidbuf, boxes, kids, facts, ocands, model, oflts, brk, lines, otokens, intr, heights, b, inline, Lu.luNone(), -1, Breaks.bkTypePage(), om, odir);
+                int d = 0;
+                int up = nome.Port.cellsAt(parents, b);
+                nome.Port.cellsSet(sizes, b, Fragment.frAt(ofrags, of, Fragment.ffBlockSize()));
+                while (up >= 0) {
+                    d += 1;
+                    up = nome.Port.cellsAt(parents, up);
+                }
+                nome.Port.cellsSet(depth, b, d);
+                if (d > deepest) {
+                    deepest = d;
+                }
+                nome.Port.cellsDrop(ofrags, 0);
+                nome.Port.cellsDrop(olinks, 0);
+                nome.Port.cellsDrop(oresults, 0);
+                nome.Port.cellsDrop(ostruts, 0);
+                nome.Port.cellsDrop(okidbuf, 0);
+                nome.Port.cellsDrop(ocands, 0);
+                nome.Port.cellsDrop(oflts, 0);
+                nome.Port.cellsDrop(otokens, 0);
+            }
+            b += 1;
+        }
+        while (deepest >= 0) {
+            b = 0;
+            while (b < n) {
+                if ((nome.Port.cellsAt(sizes, b) >= 0) && (nome.Port.cellsAt(depth, b) == deepest)) {
+                    Intrinsic.inTurn(boxes, kids, facts, model, intr, t, rows, parents, b, nome.Port.cellsAt(sizes, b));
+                    turned += 1;
+                }
+                b += 1;
+            }
+            deepest -= 1;
+        }
+        return turned;
     }
     public static int rdAbsWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells rows, nome.Port.Cells posn, nome.Port.Cells parents, nome.Port.Cells widths, nome.Port.Cells poi, int fixed, int root, int inline, int dir) {
         int count = rdFxCount(rows);

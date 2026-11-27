@@ -1044,11 +1044,11 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 	// positioning phase, 7.4) and collapse with the parent's; it
 	// establishes a formatting context (7.3: `an orthogonal flow root
 	// always establishes an independent formatting context`) and is
-	// marked `bm-set-ortho`. NOT YET: one that floats, is positioned, is
-	// a flex or grid item, a table part or caption, a multicol
-	// container, a replaced element, or the root's child (HTML's body
-	// gives the root its used mode, writing-modes 8) -- those are laid
-	// out in their parent's mode as before. Answers how many.
+	// marked `bm-set-ortho`. D1359: a float and a table cell too. NOT
+	// YET: one that is positioned, a flex or grid item, a caption, a
+	// multicol container, a replaced element, or the root's child (HTML's
+	// body gives the root its used mode, writing-modes 8) -- those are
+	// laid out in their parent's mode as before. Answers how many.
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	var got int32 = 0
@@ -1058,6 +1058,7 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 		var ok int32 = 1
 		var pel int32 = -1
 		var up int32 = pb
+		var cell int32 = 0
 		if (el < 0) || (pb < 0) {
 			ok = 0
 		}
@@ -1069,22 +1070,31 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 		if pb == rootBox {
 			ok = 0
 		}
-		if ok == 1 {
+		// D1359: A TABLE CELL too, whose parent is its row: its column
+		// and row contributions are its turned sizes (`rd-ortho-turn`,
+		// `bl-table`). And a block container's child where that container
+		// is a table cell.
+		if (ok == 1) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableCell()) {
+			cell = 1
+		}
+		if (ok == 1) && (cell == 0) {
 			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtBlock() {
 				ok = 0
 			}
 			if (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlowRoot()) {
 				ok = 0
 			}
-			if (boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItFlow()) && (boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItFlowRoot()) {
+			if (boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItFlow()) && ((boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItFlowRoot()) && (boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItTableCell())) {
 				ok = 0
 			}
-			if adjoin.AfAt(facts, b, adjoin.AfFlow()) != 1 {
+			// D1359: OR A FLOAT, sized by 7.3.2 like an in-flow root
+			// (`rd-ortho-widths`, not shrink-to-fit) and placed by its
+			// turned fragment's size.
+			if (adjoin.AfAt(facts, b, adjoin.AfFlow()) != 1) && (blocklayout.BmAt(model, b, blocklayout.BmFloat()) == 0) {
 				ok = 0
 			}
-			if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
-				ok = 0
-			}
+		}
+		if ok == 1 {
 			if multicol.MuIsMulticol(blocklayout.BmAt(model, b, blocklayout.BmMcWidth()), blocklayout.BmAt(model, b, blocklayout.BmMcCount())) == 1 {
 				ok = 0
 			}
@@ -1117,6 +1127,9 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 			var pd int32 = wm.WmUsedDir(pm, LoDir(wmd, pel), wm.WmMixed())
 			var row int32 = b * blocklayout.BmStride()
 			var k int32 = 0
+			if cell == 1 {
+				k = 4
+			}
 			for k < 4 {
 				var term int32 = wm.LgBlockStart()
 				if k == 1 {

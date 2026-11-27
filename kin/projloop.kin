@@ -60,7 +60,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-ortho-widths rd-abs-widths rd-printed-break rd-printed-frags-reusing
+            [nome.round :refer [rd-ortho-widths rd-ortho-turn rd-abs-widths rd-printed-break rd-printed-frags-reusing
                                 rd-segment-plan rd-token-pages rd-placements rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -677,6 +677,7 @@
     (if (>= broot 0)
       (let [^Cells pfixed (new-cells) ^Cells pabs (new-cells) ^Cells pposn (new-cells) ^Cells prel (new-cells)
             ^:mut ^I32 moved 0
+            ^:mut ^I32 orthow 0
             ^:mut ^I32 pass 0]
         (comment "THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.")
         (lo-positioned-rows boxes t rows lens wmd pfixed pabs pposn prel (new-cells))
@@ -690,6 +691,24 @@
           (do (fg-raw intr track-intr)
               (in-fill-c boxes kids facts praw track-intr t rows broot)))
         (in-fill-c boxes kids facts model intr t rows broot)
+        (comment "B9 (D1357): AN ORTHOGONAL FLOW ROOT'S INLINE SIZE first, which")
+        (comment "reads its own intrinsic sizes and its parent's block size only.")
+        (comment "D1359: AND ITS TURNED CONTRIBUTION before any shrink-to-fit box")
+        (comment "or table is solved: its lines broken to that inline size, it is")
+        (comment "laid out and its block size folded up (`rd-ortho-turn`), so a")
+        (comment "float or inline-block holding it, and an orthogonal cell's")
+        (comment "column, are sized from it (7.3's dependency inversion).")
+        (set orthow (rd-ortho-widths model boxes kids intr (new-cells) inline first-room mode))
+        (if (> orthow 0)
+          (do (pj-clear-text lines heights texts runs uni atomics)
+              (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
+                                wmd imgs faces fdesc fspan facts model lines
+                                heights texts runs uni atomics intr tbands auto
+                                tlinks tc tdata tdirty tsnap tstat tff tfnm
+                                tftx tcover tranges tmemo tpd twc broot inline
+                                dir root 1)
+              (in-fill-c boxes kids facts model intr t rows broot)
+              (rd-ortho-turn intr boxes kids facts model brk lines heights t rows inline)))
         (lo-grid-columns boxes t rows sizes gnames gtext (new-cells)
                          (new-cells) (new-cells) (new-cells) (new-cells)
                          (new-cells) (new-cells) (new-cells) root vw vh
@@ -713,8 +732,7 @@
               ^I32 shrunk (rd-shrink-inline-blocks model boxes kids facts intr
                                                    (new-cells) broot inline
                                                    dir)
-              ^I32 absw (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)
-              ^I32 orthow (rd-ortho-widths model boxes kids intr (new-cells) inline first-room mode)]
+              ^I32 absw (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)]
           (if (== flow 1) (set tracks (+ (+ flexed gridded) gridflexed)))
           (let [^:mut ^I32 tabled 0]
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
@@ -728,6 +746,7 @@
                                 tftx tcover tranges tmemo tpd twc broot inline
                                 dir root 1)
               (in-fill-c boxes kids facts model intr t rows broot)
+              (rd-ortho-turn intr boxes kids facts model brk lines heights t rows inline)
               (set moved (rd-shrink-inline-blocks model boxes kids facts intr
                                                   (new-cells) broot inline
                                                   dir))
@@ -745,6 +764,7 @@
                                 tftx tcover tranges tmemo tpd twc broot inline
                                 dir root 1)
               (in-fill-c boxes kids facts model intr t rows broot)
+              (rd-ortho-turn intr boxes kids facts model brk lines heights t rows inline)
               (rd-shrink-inline-blocks model boxes kids facts intr (new-cells) broot
                                        inline dir)
               (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)))))

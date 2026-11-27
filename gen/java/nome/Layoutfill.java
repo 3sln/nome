@@ -976,11 +976,11 @@ public final class Layoutfill {
         // positioning phase, 7.4) and collapse with the parent's; it
         // establishes a formatting context (7.3: `an orthogonal flow root
         // always establishes an independent formatting context`) and is
-        // marked `bm-set-ortho`. NOT YET: one that floats, is positioned, is
-        // a flex or grid item, a table part or caption, a multicol
-        // container, a replaced element, or the root's child (HTML's body
-        // gives the root its used mode, writing-modes 8) -- those are laid
-        // out in their parent's mode as before. Answers how many.
+        // marked `bm-set-ortho`. D1359: a float and a table cell too. NOT
+        // YET: one that is positioned, a flex or grid item, a caption, a
+        // multicol container, a replaced element, or the root's child (HTML's
+        // body gives the root its used mode, writing-modes 8) -- those are
+        // laid out in their parent's mode as before. Answers how many.
         int n = Boxtree.bxCount(boxes);
         int b = 0;
         int got = 0;
@@ -990,6 +990,7 @@ public final class Layoutfill {
             int ok = 1;
             int pel = -1;
             int up = pb;
+            int cell = 0;
             if ((el < 0) || (pb < 0)) {
                 ok = 0;
             }
@@ -1001,22 +1002,31 @@ public final class Layoutfill {
             if (pb == rootBox) {
                 ok = 0;
             }
-            if (ok == 1) {
+            // D1359: A TABLE CELL too, whose parent is its row: its column
+            // and row contributions are its turned sizes (`rd-ortho-turn`,
+            // `bl-table`). And a block container's child where that container
+            // is a table cell.
+            if ((ok == 1) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTableCell())) {
+                cell = 1;
+            }
+            if ((ok == 1) && (cell == 0)) {
                 if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otBlock()) {
                     ok = 0;
                 }
                 if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlow()) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlowRoot())) {
                     ok = 0;
                 }
-                if ((Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itFlow()) && (Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itFlowRoot())) {
+                if ((Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itFlow()) && ((Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itFlowRoot()) && (Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itTableCell()))) {
                     ok = 0;
                 }
-                if (Adjoin.afAt(facts, b, Adjoin.afFlow()) != 1) {
+                // D1359: OR A FLOAT, sized by 7.3.2 like an in-flow root
+                // (`rd-ortho-widths`, not shrink-to-fit) and placed by its
+                // turned fragment's size.
+                if ((Adjoin.afAt(facts, b, Adjoin.afFlow()) != 1) && (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) == 0)) {
                     ok = 0;
                 }
-                if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) != 0) {
-                    ok = 0;
-                }
+            }
+            if (ok == 1) {
                 if (Multicol.muIsMulticol(Blocklayout.bmAt(model, b, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, b, Blocklayout.bmMcCount())) == 1) {
                     ok = 0;
                 }
@@ -1049,6 +1059,9 @@ public final class Layoutfill {
                 int pd = Wm.wmUsedDir(pm, loDir(wmd, pel), Wm.wmMixed());
                 int row = b * Blocklayout.bmStride();
                 int k = 0;
+                if (cell == 1) {
+                    k = 4;
+                }
                 while (k < 4) {
                     int term = Wm.lgBlockStart();
                     if (k == 1) {

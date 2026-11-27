@@ -128,6 +128,13 @@ public static class Intrinsic {
     public static int InOuter(nome.Port.Cells model, int box, int inner) {
         // A contribution: the box's own inline margins and edges around
         // `inner`.
+        // D1359: AN ORTHOGONAL FLOW ROOT's row, once `in-turn` wrote it, is
+        // its laid-out border-box BLOCK size, which is its parent's inline
+        // axis: its own inline edges are on the other axis, and its margins
+        // are the parent's already (`lo-orthogonal`).
+        if (Blocklayout.BmOrthoMode(model, box) >= 0) {
+            return Lu.LuAdd(Lu.LuAdd(inner, InMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()))), InMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd())));
+        }
         // 
         // AN AUTO MARGIN CONTRIBUTES NOUGHT, which §5.2.1 says in as many
         // words -- `treating auto margins as zero` -- and is the only
@@ -292,6 +299,10 @@ public static class Intrinsic {
         if (InSumsItems(boxes, model, box) == 1) {
             return InFlex(boxes, kids, facts, model, intr, box, field);
         }
+        // D1359: an orthogonal flow root's row is its turned size (`in-turn`).
+        if (Blocklayout.BmOrthoMode(model, box) >= 0) {
+            return InAt(intr, box, field);
+        }
         int said = Blocklayout.BmInlineOf(model, box);
         if (Sizing.SzIsAuto(said) == 0) {
             if (field == InMin()) {
@@ -396,6 +407,28 @@ public static class Intrinsic {
         }
         wmax = Lu.LuMax(wmax, run);
         InSet(intr, box, Aspectratio.ArIntrinsic(model, box, wmin), Aspectratio.ArIntrinsic(model, box, wmax));
+        return 0;
+    }
+    public static int InTurn(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, byte[] t, nome.Port.Cells rows, nome.Port.Cells parents, int box, int size) {
+        // D1359, css-writing-modes-4 7.3's DEPENDENCY INVERSION: an orthogonal
+        // flow root's min-content and max-content contributions to its parent
+        // are both its used BLOCK size, laid out first at its own inline size
+        // (`rd-ortho-turn`): its row becomes `size`, border box included, and
+        // every ancestor up to the nearest paragraph is folded again from it,
+        // so a shrink-to-fit parent (an inline-block, a float, a table cell)
+        // and a table column are sized from it. A paragraph above it is the
+        // text pass's to measure: it reads the shrunk widths next pass.
+        InSet(intr, box, size, size);
+        int up = nome.Port.CellsAt(parents, box);
+        int going = 1;
+        while ((going == 1) && (up >= 0)) {
+            if (Para.PaContext(boxes, kids, facts, up) == 1) {
+                going = 0;
+            } else {
+                InFillRow(boxes, kids, facts, model, intr, t, rows, up);
+                up = nome.Port.CellsAt(parents, up);
+            }
+        }
         return 0;
     }
     public static int InFillC(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, byte[] t, nome.Port.Cells rows, int box) {

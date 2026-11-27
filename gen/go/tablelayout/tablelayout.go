@@ -252,6 +252,16 @@ func tlColumns(model *port.Cells, grid int32, basis int32, out *port.Cells) int3
 	return 0
 }
 
+func tlCellEdges(model *port.Cells, cell int32) int32 {
+	// A cell's inline edges, which its contribution comes without --
+	// but for an ORTHOGONAL cell (D1359): its row is its turned border
+	// box (`in-turn`), its own block size, edges included.
+	if blocklayout.BmOrthoMode(model, cell) >= 0 {
+		return 0
+	}
+	return blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineEnd())
+}
+
 func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells, grid int32, basis int32, fixed int32, out *port.Cells, first *port.Cells) int32 {
 	modelV := model.V
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
@@ -265,7 +275,7 @@ func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr 
 			var cell int32 = boxtree.BxKid(boxes, kids, rb, q)
 			var c int32 = tabledata.TdAt(model, cell, tabledata.TdCol())
 			var cs int32 = tabledata.TdAt(model, cell, tabledata.TdCs())
-			var edges int32 = blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineEnd())
+			var edges int32 = tlCellEdges(model, cell)
 			var lo int32 = edges + blocklayout.BlInAt(intr, cell, blocklayout.BlInMin())
 			var hi int32 = edges + blocklayout.BlInAt(intr, cell, blocklayout.BlInMax())
 			var w int32 = tlWant(model, cell, basis, edges)
@@ -308,7 +318,11 @@ func tlPlaceCell(result *port.Cells, cell int32, sx int32, model *port.Cells) in
 	if content < 0 {
 		content = 0
 	}
-	tlSet(model, cell, blocklayout.BmInlineSize(), content)
+	// D1359: NOT AN ORTHOGONAL CELL's, whose inline size is its own
+	// axis -- the table's block axis -- and 7.3.2's (`rd-ortho-widths`).
+	if blocklayout.BmOrthoMode(model, cell) < 0 {
+		tlSet(model, cell, blocklayout.BmInlineSize(), content)
+	}
 	tlSet(model, cell, blocklayout.BmInlinePct(), sizing.SzAuto())
 	tlSet(model, cell, blocklayout.BmGridX(), x)
 	tlSet(model, cell, blocklayout.BmGridW(), w)

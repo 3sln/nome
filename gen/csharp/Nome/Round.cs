@@ -1708,7 +1708,20 @@ public static class Round {
             nome.Port.CellsPush(windows, low);
             nome.Port.CellsPush(windows, high);
             nome.Port.CellsPush(windows, shift);
+            // D1359: A TURNED ORTHOGONAL CELL's lines move along its own
+            // inline axis by its `vertical-align` (`ff-turned-shift`), the
+            // inline translation `rd-lw-inline` reads: no rules, the x cell.
             int rc = 0;
+            if ((total > 0) && ((Blocklayout.BmOrthoMode(model, box) >= 0) && (Tabledata.TdBase(model, box) >= 0))) {
+                int along = Fragment.FrAt(frags, f, Fragment.FfTurnedShift());
+                nome.Port.CellsPush(windows, 0);
+                if (Fragment.FrHasBaseline(along) == 1) {
+                    nome.Port.CellsPush(windows, along);
+                } else {
+                    nome.Port.CellsPush(windows, 0);
+                }
+                rc = 2;
+            }
             while (rc < 5) {
                 nome.Port.CellsPush(windows, 0);
                 rc += 1;
@@ -2061,6 +2074,11 @@ public static class Round {
             if (Adjoin.AfAt(facts, b, Adjoin.AfFlow()) == 3) {
                 shrinks = 0;
             }
+            // NOR AN ORTHOGONAL FLOAT (D1359): 7.3.2 sizes it, against
+            // its fallback (`rd-ortho-widths`).
+            if (Blocklayout.BmOrthoMode(model, b) >= 0) {
+                shrinks = 0;
+            }
             if (shrinks > 0) {
                 if (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) {
                     if ((Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) + Blocklayout.BmAt(model, b, Blocklayout.BmShrunk())) > 0) {
@@ -2109,13 +2127,33 @@ public static class Round {
         b = 0;
         while (b < n) {
             if (Blocklayout.BmOrthoMode(model, b) >= 0) {
-                if ((Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) == 1) && (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, b)) == 1)) {
+                if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) == 1) {
                     int pb = nome.Port.CellsAt(parents, b);
+                    int pct = Blocklayout.BmPctOf(model, b);
                     int cb = Lu.LuNone();
                     if (pb >= 0) {
                         int ps = Blocklayout.BmAt(model, pb, Blocklayout.BmBlockSize());
                         if ((Sizing.SzIsAuto(ps) == 0) && (ps >= 0)) {
                             cb = ps;
+                        }
+                    }
+                    // D1359: A PERCENTAGE of its own inline size is of the
+                    // containing block's size on that axis, the parent's BLOCK
+                    // size: a fixed one resolves it, and without one it cannot
+                    // be resolved (7.3.1) and is `auto`. Either way it is
+                    // spent here, so no later reader takes it of the parent's
+                    // inline size.
+                    if (Sizing.SzIsAuto(pct) == 0) {
+                        Blocklayout.BmSetPct(model, b, Sizing.SzAuto());
+                        if (cb != Lu.LuNone()) {
+                            int padd = Blocklayout.BmPctAddOf(model, b);
+                            int praw = Lu.LuAdd(Lu.LuScale(cb, pct, 6400), padd);
+                            int pused = Blocklayout.BmClampInline(model, b, praw);
+                            if (pused < 0) {
+                                pused = 0;
+                            }
+                            nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), pused);
+                            wrote += 1;
                         }
                     }
                     int around = Lu.LuAdd(Lu.LuAdd(Blocklayout.BlMargin(Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockStart())), Blocklayout.BlMargin(Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockEnd()))), Lu.LuAdd(Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart())), Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineEnd()))));
@@ -2139,13 +2177,85 @@ public static class Round {
                     if (used < 0) {
                         used = 0;
                     }
-                    nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
-                    wrote += 1;
+                    if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) == 1) {
+                        nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
+                        wrote += 1;
+                    }
                 }
             }
             b += 1;
         }
         return wrote;
+    }
+    public static int RdOrthoTurn(nome.Port.Cells intr, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells heights, byte[] t, nome.Port.Cells rows, int inline) {
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        int any = 0;
+        while (b < n) {
+            if (Blocklayout.BmOrthoMode(model, b) >= 0) {
+                any = 1;
+            }
+            b += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        nome.Port.Cells parents = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells depth = nome.Port.NewCells();
+        nome.Port.Cells ofrags = nome.Port.NewCells();
+        nome.Port.Cells olinks = nome.Port.NewCells();
+        nome.Port.Cells oresults = nome.Port.NewCells();
+        nome.Port.Cells ostruts = nome.Port.NewCells();
+        nome.Port.Cells okidbuf = nome.Port.NewCells();
+        nome.Port.Cells ocands = nome.Port.NewCells();
+        nome.Port.Cells oflts = nome.Port.NewCells();
+        nome.Port.Cells otokens = nome.Port.NewCells();
+        int deepest = 0;
+        int turned = 0;
+        Positioned.PoParents(boxes, kids, parents);
+        b = 0;
+        while (b < n) {
+            nome.Port.CellsPush(sizes, -1);
+            nome.Port.CellsPush(depth, 0);
+            int om = Blocklayout.BmOrthoMode(model, b);
+            if (om >= 0) {
+                int odir = Adjoin.AfAt(facts, b, Adjoin.AfDir());
+                int of = Blocklayout.BlLayout(ofrags, olinks, oresults, ostruts, okidbuf, boxes, kids, facts, ocands, model, oflts, brk, lines, otokens, intr, heights, b, inline, Lu.LuNone(), -1, Breaks.BkTypePage(), om, odir);
+                int d = 0;
+                int up = nome.Port.CellsAt(parents, b);
+                nome.Port.CellsSet(sizes, b, Fragment.FrAt(ofrags, of, Fragment.FfBlockSize()));
+                while (up >= 0) {
+                    d += 1;
+                    up = nome.Port.CellsAt(parents, up);
+                }
+                nome.Port.CellsSet(depth, b, d);
+                if (d > deepest) {
+                    deepest = d;
+                }
+                nome.Port.CellsDrop(ofrags, 0);
+                nome.Port.CellsDrop(olinks, 0);
+                nome.Port.CellsDrop(oresults, 0);
+                nome.Port.CellsDrop(ostruts, 0);
+                nome.Port.CellsDrop(okidbuf, 0);
+                nome.Port.CellsDrop(ocands, 0);
+                nome.Port.CellsDrop(oflts, 0);
+                nome.Port.CellsDrop(otokens, 0);
+            }
+            b += 1;
+        }
+        while (deepest >= 0) {
+            b = 0;
+            while (b < n) {
+                if ((nome.Port.CellsAt(sizes, b) >= 0) && (nome.Port.CellsAt(depth, b) == deepest)) {
+                    Intrinsic.InTurn(boxes, kids, facts, model, intr, t, rows, parents, b, nome.Port.CellsAt(sizes, b));
+                    turned += 1;
+                }
+                b += 1;
+            }
+            deepest -= 1;
+        }
+        return turned;
     }
     public static int RdAbsWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells rows, nome.Port.Cells posn, nome.Port.Cells parents, nome.Port.Cells widths, nome.Port.Cells poi, int @fixed, int root, int inline, int dir) {
         int count = RdFxCount(rows);

@@ -224,6 +224,15 @@ public static class Tablelayout {
         }
         return 0;
     }
+    internal static int TlCellEdges(nome.Port.Cells model, int cell) {
+        // A cell's inline edges, which its contribution comes without --
+        // but for an ORTHOGONAL cell (D1359): its row is its turned border
+        // box (`in-turn`), its own block size, edges included.
+        if (Blocklayout.BmOrthoMode(model, cell) >= 0) {
+            return 0;
+        }
+        return Blocklayout.BmAt(model, cell, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, cell, Blocklayout.BmEdgesInlineEnd());
+    }
     internal static int TlConstraints(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells intr, int grid, int basis, int @fixed, nome.Port.Cells @out, nome.Port.Cells first) {
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
         int rp = Tabledata.TdAt(model, grid, Tabledata.TdRows());
@@ -236,7 +245,7 @@ public static class Tablelayout {
                 int cell = Boxtree.BxKid(boxes, kids, rb, q);
                 int c = Tabledata.TdAt(model, cell, Tabledata.TdCol());
                 int cs = Tabledata.TdAt(model, cell, Tabledata.TdCs());
-                int edges = Blocklayout.BmAt(model, cell, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, cell, Blocklayout.BmEdgesInlineEnd());
+                int edges = TlCellEdges(model, cell);
                 int lo = edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMin());
                 int hi = edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMax());
                 int w = TlWant(model, cell, basis, edges);
@@ -277,7 +286,11 @@ public static class Tablelayout {
         if (content < 0) {
             content = 0;
         }
-        TlSet(model, cell, Blocklayout.BmInlineSize(), content);
+        // D1359: NOT AN ORTHOGONAL CELL's, whose inline size is its own
+        // axis -- the table's block axis -- and 7.3.2's (`rd-ortho-widths`).
+        if (Blocklayout.BmOrthoMode(model, cell) < 0) {
+            TlSet(model, cell, Blocklayout.BmInlineSize(), content);
+        }
         TlSet(model, cell, Blocklayout.BmInlinePct(), Sizing.SzAuto());
         TlSet(model, cell, Blocklayout.BmGridX(), x);
         TlSet(model, cell, Blocklayout.BmGridW(), w);

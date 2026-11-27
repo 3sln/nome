@@ -233,6 +233,15 @@ pub(crate) fn tl_columns(model: &mut crate::port::Cells, grid: i32, basis: i32, 
     }
     return 0;
 }
+pub(crate) fn tl_cell_edges(model: &mut crate::port::Cells, cell: i32) -> i32 {
+    // A cell's inline edges, which its contribution comes without --
+    // but for an ORTHOGONAL cell (D1359): its row is its turned border
+    // box (`in-turn`), its own block size, edges included.
+    if bm_ortho_mode(model, cell) >= 0 {
+        return 0;
+    }
+    return bm_at(model, cell, bm_edges_inline_start()) + bm_at(model, cell, bm_edges_inline_end());
+}
 pub(crate) fn tl_constraints(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, grid: i32, basis: i32, fixed: i32, mut out: &mut crate::port::Cells, mut first: &mut crate::port::Cells) -> i32 {
     let nr: i32 = td_at(model, grid, td_nrows());
     let rp: i32 = td_at(model, grid, td_rows());
@@ -245,7 +254,7 @@ pub(crate) fn tl_constraints(boxes: &mut crate::port::Cells, kids: &mut crate::p
             let cell: i32 = bx_kid(boxes, kids, rb, q);
             let c: i32 = td_at(model, cell, td_col());
             let cs: i32 = td_at(model, cell, td_cs());
-            let edges: i32 = bm_at(model, cell, bm_edges_inline_start()) + bm_at(model, cell, bm_edges_inline_end());
+            let edges: i32 = tl_cell_edges(model, cell);
             let lo: i32 = edges + bl_in_at(intr, cell, bl_in_min());
             let hi: i32 = edges + bl_in_at(intr, cell, bl_in_max());
             let mut w: i32 = tl_want(model, cell, basis, edges);
@@ -286,7 +295,11 @@ pub(crate) fn tl_place_cell(result: &mut crate::port::Cells, cell: i32, sx: i32,
     if content < 0 {
         content = 0;
     }
-    tl_set(model, cell, bm_inline_size(), content);
+    // D1359: NOT AN ORTHOGONAL CELL's, whose inline size is its own
+    // axis -- the table's block axis -- and 7.3.2's (`rd-ortho-widths`).
+    if bm_ortho_mode(model, cell) < 0 {
+        tl_set(model, cell, bm_inline_size(), content);
+    }
     tl_set(model, cell, bm_inline_pct(), sz_auto());
     tl_set(model, cell, bm_grid_x(), x);
     tl_set(model, cell, bm_grid_w(), w);

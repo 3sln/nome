@@ -1,0 +1,10 @@
+{
+ "before": "Go driver --stage=render at main b2fd97e9",
+ "after": "Go driver --stage=render, D1359 tree",
+ "inputs": 1020,
+ "identical": 1020,
+ "changed": [],
+ "timeouts": [],
+ "refused_both": 0,
+ "why": "no tracked test input holds an orthogonal table cell, float, percentage inline size, auto-margined root or a shrink-to-fit box around one"
+}

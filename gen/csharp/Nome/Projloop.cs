@@ -717,6 +717,7 @@ public static class Projloop {
             nome.Port.Cells pposn = nome.Port.NewCells();
             nome.Port.Cells prel = nome.Port.NewCells();
             int moved = 0;
+            int orthow = 0;
             int pass = 0;
             // THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
             Layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, nome.Port.NewCells());
@@ -731,6 +732,20 @@ public static class Projloop {
                 Intrinsic.InFillC(boxes, kids, facts, praw, trackIntr, t, rows, broot);
             }
             Intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot);
+            // B9 (D1357): AN ORTHOGONAL FLOW ROOT'S INLINE SIZE first, which
+            // reads its own intrinsic sizes and its parent's block size only.
+            // D1359: AND ITS TURNED CONTRIBUTION before any shrink-to-fit box
+            // or table is solved: its lines broken to that inline size, it is
+            // laid out and its block size folded up (`rd-ortho-turn`), so a
+            // float or inline-block holding it, and an orthogonal cell's
+            // column, are sized from it (7.3's dependency inversion).
+            orthow = Round.RdOrthoWidths(model, boxes, kids, intr, nome.Port.NewCells(), inline, firstRoom, mode);
+            if (orthow > 0) {
+                PjClearText(lines, heights, texts, runs, uni, atomics);
+                Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
+                Intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot);
+                Round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
+            }
             Layoutfill.LoGridColumns(boxes, t, rows, sizes, gnames, gtext, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, gridcols);
             int flexed = Round.RdFlexWidths(model, boxes, kids, facts, intr, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), broot, inline, dir, 0);
             int gridded = Round.RdGridWidths(model, boxes, kids, facts, intr, gridcols, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), broot, inline, dir);
@@ -738,7 +753,6 @@ public static class Projloop {
             int legends = Formlayout.FlResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
             int shrunk = Round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, nome.Port.NewCells(), broot, inline, dir);
             int absw = PjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
-            int orthow = Round.RdOrthoWidths(model, boxes, kids, intr, nome.Port.NewCells(), inline, firstRoom, mode);
             if (flow == 1) {
                 tracks = (flexed + gridded) + gridflexed;
             }
@@ -751,6 +765,7 @@ public static class Projloop {
                 PjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
                 Intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot);
+                Round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
                 moved = Round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, nome.Port.NewCells(), broot, inline, dir);
                 moved += PjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
                 pass += 1;
@@ -762,6 +777,7 @@ public static class Projloop {
                 PjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
                 Intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot);
+                Round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
                 Round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, nome.Port.NewCells(), broot, inline, dir);
                 PjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
             }

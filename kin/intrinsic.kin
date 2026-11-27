@@ -77,7 +77,7 @@
             [nome.lu :refer [lu-add lu-clamp lu-limit lu-max lu-min]]
             [nome.boxtree :refer [bx-at bx-kid bf-count]]
             [nome.adjoin :refer [af-at af-flow af-clear af-push]]
-            [nome.blocklayout :refer [bm-at bm-inline-of bm-push bm-float
+            [nome.blocklayout :refer [bm-at bm-inline-of bm-push bm-float bm-ortho-mode
                                       bm-compressible
                                       bm-margin-inline-start
                                       bm-margin-inline-end
@@ -237,6 +237,13 @@
 (defn ^:pub ^I32 in-outer [^Cells model ^I32 box ^I32 inner]
   (comment "A contribution: the box's own inline margins and edges around")
   (comment "`inner`.")
+  (comment "D1359: AN ORTHOGONAL FLOW ROOT's row, once `in-turn` wrote it, is")
+  (comment "its laid-out border-box BLOCK size, which is its parent's inline")
+  (comment "axis: its own inline edges are on the other axis, and its margins")
+  (comment "are the parent's already (`lo-orthogonal`).")
+  (if (>= (bm-ortho-mode model box) 0)
+    (return (lu-add (lu-add inner (in-margin (bm-at model box (bm-margin-inline-start))))
+                    (in-margin (bm-at model box (bm-margin-inline-end))))))
   (comment "")
   (comment "AN AUTO MARGIN CONTRIBUTES NOUGHT, which §5.2.1 says in as many")
   (comment "words -- `treating auto margins as zero` -- and is the only")
@@ -396,6 +403,9 @@
   (comment "bottom of it.")
   (if (== (in-sums-items boxes model box) 1)
     (return (in-flex boxes kids facts model intr box field)))
+  (comment "D1359: an orthogonal flow root's row is its turned size (`in-turn`).")
+  (if (>= (bm-ortho-mode model box) 0)
+    (return (in-at intr box field)))
   (let [^I32 said (bm-inline-of model box)]
     (if (== (sz-is-auto said) 0)
       (do (if (== field (in-min))
@@ -490,6 +500,26 @@
           (set c (+ c 1))))
     (set wmax (lu-max wmax run))
     (in-set intr box (ar-intrinsic model box wmin) (ar-intrinsic model box wmax)))
+  (return 0))
+
+(defn ^:pub ^I32 in-turn [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^:mut ^Cells intr ^Blob t ^Cells rows ^Cells parents
+                          ^I32 box ^I32 size]
+  (comment "D1359, css-writing-modes-4 7.3's DEPENDENCY INVERSION: an orthogonal")
+  (comment "flow root's min-content and max-content contributions to its parent")
+  (comment "are both its used BLOCK size, laid out first at its own inline size")
+  (comment "(`rd-ortho-turn`): its row becomes `size`, border box included, and")
+  (comment "every ancestor up to the nearest paragraph is folded again from it,")
+  (comment "so a shrink-to-fit parent (an inline-block, a float, a table cell)")
+  (comment "and a table column are sized from it. A paragraph above it is the")
+  (comment "text pass's to measure: it reads the shrunk widths next pass.")
+  (in-set intr box size size)
+  (let [^:mut ^I32 up (cells-at parents box) ^:mut ^I32 going 1]
+    (while (and (== going 1) (>= up 0))
+      (if (== (pa-context boxes kids facts up) 1)
+        (set going 0)
+        (do (in-fill-row boxes kids facts model intr t rows up)
+            (set up (cells-at parents up))))))
   (return 0))
 
 (defn ^:pub ^I32 in-fill-c [^Cells boxes ^Cells kids ^Cells facts ^Cells model

@@ -1574,7 +1574,8 @@ func BlInlineOffset(model *port.Cells, box int32, avail int32, flip int32) int32
 	// B9 (D1357): AN ORTHOGONAL FLOW ROOT's margins are its PARENT's
 	// (`lo-orthogonal`) and its size here is its own inline one, which is
 	// the parent's block axis: it sits at its start margin, an `auto` one
-	// nought (its parent-axis size is known only once it is laid out).
+	// nought (its parent-axis size is known only once it is laid out --
+	// `bl-placed-offset` solves them then, D1359).
 	if BmOrthoMode(model, box) >= 0 {
 		return BlMargin(BmAt(model, box, BmMarginInlineStart()))
 	}
@@ -1588,6 +1589,35 @@ func BlInlineOffset(model *port.Cells, box int32, avail int32, flip int32) int32
 		return lu.LuSub(avail, lu.LuAdd(lu.LuAdd(BlMargin(BmAt(model, box, BmMarginInlineStart())), BlInlineSize(model, box, avail, adjust)), BlMargin(BmAt(model, box, BmMarginInlineEnd()))))
 	}
 	return sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), adjust, which)
+}
+
+func blPlacedOffset(model *port.Cells, frags *port.Cells, kid int32, f int32, avail int32, flip int32) int32 {
+	// `bl-inline-offset` for a child laid out as fragment `f`. D1359: an
+	// ORTHOGONAL FLOW ROOT's size on its parent's inline axis is known only
+	// now, its turned fragment's (`bl-ortho`), so its `auto` margins --
+	// its parent's, `lo-orthogonal` -- are solved here (7.3: once sized it
+	// can be centred by them): both auto share what is left, one takes
+	// it, and none is negative (CSS 2.1 10.3.3).
+	if BmOrthoMode(model, kid) < 0 {
+		return BlInlineOffset(model, kid, avail, flip)
+	}
+	var ms int32 = BmAt(model, kid, BmMarginInlineStart())
+	var me int32 = BmAt(model, kid, BmMarginInlineEnd())
+	var free int32 = lu.LuSub(lu.LuSub(lu.LuSub(avail, fragment.FrAt(frags, f, fragment.FfInlineSize())), BlMargin(ms)), BlMargin(me))
+	if avail == lu.LuNone() {
+		return BlMargin(ms)
+	}
+	if free <= 0 {
+		return BlMargin(ms)
+	}
+	if sizing.SzIsAuto(ms) == 1 {
+		if sizing.SzIsAuto(me) == 1 {
+			return free / 2
+		} else {
+			return free
+		}
+	}
+	return BlMargin(ms)
 }
 
 func BlContentAvail(model *port.Cells, box int32, isize int32) int32 {
@@ -7139,6 +7169,46 @@ func blTableShift(frags *port.Cells, links *port.Cells, f int32, delta int32) in
 	return 0
 }
 
+func blCellTurnedSame(model *port.Cells, facts *port.Cells, cell int32, mode int32, dir int32) int32 {
+	// D1359: whether an ORTHOGONAL cell's own inline axis runs the way
+	// its table's block axis does -- its inline-start on the table's
+	// block-start side -- which is how its turned content is offset.
+	if wm.WmPhysical(wm.LgInlineStart(), BmOrthoMode(model, cell), adjoin.AfAt(facts, cell, adjoin.AfDir())) == wm.WmPhysical(wm.LgBlockStart(), mode, dir) {
+		return 1
+	}
+	return 0
+}
+
+func blCellEndEdge(model *port.Cells, facts *port.Cells, cell int32, mode int32, dir int32) int32 {
+	// A cell's edges on its table's block-end side, which a cell with no
+	// baseline has its baseline above (CSS 2.1 17.5.3): its block-end
+	// ones, or for an ORTHOGONAL cell (D1359, which has no baseline in
+	// the table's axis) the inline ones on that side.
+	if BmOrthoMode(model, cell) < 0 {
+		return BmAt(model, cell, BmEdgesBlockEnd())
+	}
+	if blCellTurnedSame(model, facts, cell, mode, dir) == 1 {
+		return BmAt(model, cell, BmEdgesInlineEnd())
+	}
+	return BmAt(model, cell, BmEdgesInlineStart())
+}
+
+func blTableShiftInline(links *port.Cells, frags *port.Cells, f int32, delta int32) int32 {
+	linksV := links.V
+	// D1359: an orthogonal cell's content moved along its OWN inline
+	// axis, the table's block axis, by `delta`.
+	var n int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
+	var k int32 = 0
+	for k < n {
+		var at int32 = ((first + k) * fragment.FlStride()) + fragment.FlInlineOffset()
+		var had int32 = linksV[at]
+		linksV[at] = (had + delta)
+		k += 1
+	}
+	return 0
+}
+
 func blTableBandReach(model *port.Cells, cellboxes *port.Cells, start int32, end0 int32, nr int32) int32 {
 	cellboxesV := cellboxes.V
 	// The band from `start` that at least reaches `end0`: every row a
@@ -7524,7 +7594,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 				}
 				if tabledata.TdAt(model, cell, tabledata.TdAlign()) == 0 {
 					if fragment.FrHasBaseline(baseline) == 0 {
-						baseline = h - BmAt(model, cell, BmEdgesBlockEnd())
+						baseline = h - blCellEndEdge(model, facts, cell, mode, dir)
 					}
 					if baseline > base {
 						base = baseline
@@ -7780,7 +7850,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 					}
 					if align == 0 {
 						if fragment.FrHasBaseline(baseline) == 0 {
-							baseline = natural - BmAt(model, cell, BmEdgesBlockEnd())
+							baseline = natural - blCellEndEdge(model, facts, cell, mode, dir)
 						}
 						delta = port.CellsAt(rbases, r) - baseline
 					}
@@ -7793,7 +7863,25 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 					if (r >= zlo) && (r <= zhi) {
 						delta = 0
 					}
-					blTableShift(frags, links, f, delta)
+					// D1359: AN ORTHOGONAL CELL (`bl-ortho` turned it) is
+					// aligned the same way on its turned size, its content
+					// moved along its own inline axis -- from the far side
+					// where that runs against the table's block axis -- and
+					// its box fills its column, its own block axis.
+					if BmOrthoMode(model, cell) >= 0 {
+						var along int32 = delta
+						if blCellTurnedSame(model, facts, cell, mode, dir) == 0 {
+							along = (full - natural) - delta
+						}
+						blTableShiftInline(links, frags, f, along)
+						// AND ITS OWN LINES, which are not links: the turned
+						// fragment's spare baseline cell carries the move to
+						// `rd-line-windows` (`ff-turned-shift`).
+						port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfTurnedShift(), along)
+						port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfInlineSize(), BmAt(model, cell, BmGridW()))
+					} else {
+						blTableShift(frags, links, f, delta)
+					}
 					port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfBlockSize(), full)
 					blBuffer(kidbuf, f, BmAt(model, cell, BmGridX()), 0)
 					ncell += 1
@@ -8410,7 +8498,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 							if pway == 1 {
 								var pq int32 = blKidInline(model, pkid, pavail, BlFlip(facts, box, pkid))
 								var pf int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, pkid, pavail, blPendRoom(kidroom, content), -1, kind, mode, dir, pq, content)
-								var po int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, pkid, pavail, BlFlip(facts, box, pkid))
+								var po int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + blPlacedOffset(model, frags, pkid, pf, pavail, BlFlip(facts, box, pkid))
 								var pzs int32 = fragment.FrAt(frags, pf, fragment.FfBlockSize())
 								blBuffer(kidbuf, pf, po, content)
 								floated += 1
@@ -8471,7 +8559,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
 					var kthrough int32 = BrAt(results, kidfrag, BrThrough())
 					var ksize int32 = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
-					var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, kid, innerAvail, BlFlip(facts, box, kid))
+					var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + blPlacedOffset(model, frags, kid, kidfrag, innerAvail, BlFlip(facts, box, kid))
 					var cw int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
 					var cleared int32 = 0
 					var hasclear int32 = 0

@@ -1366,7 +1366,8 @@ public static class Blocklayout {
         // B9 (D1357): AN ORTHOGONAL FLOW ROOT's margins are its PARENT's
         // (`lo-orthogonal`) and its size here is its own inline one, which is
         // the parent's block axis: it sits at its start margin, an `auto` one
-        // nought (its parent-axis size is known only once it is laid out).
+        // nought (its parent-axis size is known only once it is laid out --
+        // `bl-placed-offset` solves them then, D1359).
         if (BmOrthoMode(model, box) >= 0) {
             return BlMargin(BmAt(model, box, BmMarginInlineStart()));
         }
@@ -1380,6 +1381,34 @@ public static class Blocklayout {
             return Lu.LuSub(avail, Lu.LuAdd(Lu.LuAdd(BlMargin(BmAt(model, box, BmMarginInlineStart())), BlInlineSize(model, box, avail, adjust)), BlMargin(BmAt(model, box, BmMarginInlineEnd()))));
         }
         return Sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), adjust, which);
+    }
+    internal static int BlPlacedOffset(nome.Port.Cells model, nome.Port.Cells frags, int kid, int f, int avail, int flip) {
+        // `bl-inline-offset` for a child laid out as fragment `f`. D1359: an
+        // ORTHOGONAL FLOW ROOT's size on its parent's inline axis is known only
+        // now, its turned fragment's (`bl-ortho`), so its `auto` margins --
+        // its parent's, `lo-orthogonal` -- are solved here (7.3: once sized it
+        // can be centred by them): both auto share what is left, one takes
+        // it, and none is negative (CSS 2.1 10.3.3).
+        if (BmOrthoMode(model, kid) < 0) {
+            return BlInlineOffset(model, kid, avail, flip);
+        }
+        int ms = BmAt(model, kid, BmMarginInlineStart());
+        int me = BmAt(model, kid, BmMarginInlineEnd());
+        int free = Lu.LuSub(Lu.LuSub(Lu.LuSub(avail, Fragment.FrAt(frags, f, Fragment.FfInlineSize())), BlMargin(ms)), BlMargin(me));
+        if (avail == Lu.LuNone()) {
+            return BlMargin(ms);
+        }
+        if (free <= 0) {
+            return BlMargin(ms);
+        }
+        if (Sizing.SzIsAuto(ms) == 1) {
+            if (Sizing.SzIsAuto(me) == 1) {
+                return free / 2;
+            } else {
+                return free;
+            }
+        }
+        return BlMargin(ms);
     }
     public static int BlContentAvail(nome.Port.Cells model, int box, int isize) {
         // What a box offers its children on the inline axis: its own used
@@ -6702,6 +6731,42 @@ public static class Blocklayout {
         }
         return 0;
     }
+    internal static int BlCellTurnedSame(nome.Port.Cells model, nome.Port.Cells facts, int cell, int mode, int dir) {
+        // D1359: whether an ORTHOGONAL cell's own inline axis runs the way
+        // its table's block axis does -- its inline-start on the table's
+        // block-start side -- which is how its turned content is offset.
+        if (Wm.WmPhysical(Wm.LgInlineStart(), BmOrthoMode(model, cell), Adjoin.AfAt(facts, cell, Adjoin.AfDir())) == Wm.WmPhysical(Wm.LgBlockStart(), mode, dir)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int BlCellEndEdge(nome.Port.Cells model, nome.Port.Cells facts, int cell, int mode, int dir) {
+        // A cell's edges on its table's block-end side, which a cell with no
+        // baseline has its baseline above (CSS 2.1 17.5.3): its block-end
+        // ones, or for an ORTHOGONAL cell (D1359, which has no baseline in
+        // the table's axis) the inline ones on that side.
+        if (BmOrthoMode(model, cell) < 0) {
+            return BmAt(model, cell, BmEdgesBlockEnd());
+        }
+        if (BlCellTurnedSame(model, facts, cell, mode, dir) == 1) {
+            return BmAt(model, cell, BmEdgesInlineEnd());
+        }
+        return BmAt(model, cell, BmEdgesInlineStart());
+    }
+    internal static int BlTableShiftInline(nome.Port.Cells links, nome.Port.Cells frags, int f, int delta) {
+        // D1359: an orthogonal cell's content moved along its OWN inline
+        // axis, the table's block axis, by `delta`.
+        int n = Fragment.FrAt(frags, f, Fragment.FfCount());
+        int first = Fragment.FrAt(frags, f, Fragment.FfFirst());
+        int k = 0;
+        while (k < n) {
+            int at = ((first + k) * Fragment.FlStride()) + Fragment.FlInlineOffset();
+            int had = nome.Port.CellsAt(links, at);
+            nome.Port.CellsSet(links, at, had + delta);
+            k += 1;
+        }
+        return 0;
+    }
     internal static int BlTableBandReach(nome.Port.Cells model, nome.Port.Cells cellboxes, int start, int end0, int nr) {
         // The band from `start` that at least reaches `end0`: every row a
         // cell starting in it crosses, joined until none reaches further.
@@ -7063,7 +7128,7 @@ public static class Blocklayout {
                     }
                     if (Tabledata.TdAt(model, cell, Tabledata.TdAlign()) == 0) {
                         if (Fragment.FrHasBaseline(baseline) == 0) {
-                            baseline = h - BmAt(model, cell, BmEdgesBlockEnd());
+                            baseline = h - BlCellEndEdge(model, facts, cell, mode, dir);
                         }
                         if (baseline > @base) {
                             @base = baseline;
@@ -7319,7 +7384,7 @@ public static class Blocklayout {
                         }
                         if (align == 0) {
                             if (Fragment.FrHasBaseline(baseline) == 0) {
-                                baseline = natural - BmAt(model, cell, BmEdgesBlockEnd());
+                                baseline = natural - BlCellEndEdge(model, facts, cell, mode, dir);
                             }
                             delta = nome.Port.CellsAt(rbases, r) - baseline;
                         }
@@ -7332,7 +7397,25 @@ public static class Blocklayout {
                         if ((r >= zlo) && (r <= zhi)) {
                             delta = 0;
                         }
-                        BlTableShift(frags, links, f, delta);
+                        // D1359: AN ORTHOGONAL CELL (`bl-ortho` turned it) is
+                        // aligned the same way on its turned size, its content
+                        // moved along its own inline axis -- from the far side
+                        // where that runs against the table's block axis -- and
+                        // its box fills its column, its own block axis.
+                        if (BmOrthoMode(model, cell) >= 0) {
+                            int along = delta;
+                            if (BlCellTurnedSame(model, facts, cell, mode, dir) == 0) {
+                                along = (full - natural) - delta;
+                            }
+                            BlTableShiftInline(links, frags, f, along);
+                            // AND ITS OWN LINES, which are not links: the turned
+                            // fragment's spare baseline cell carries the move to
+                            // `rd-line-windows` (`ff-turned-shift`).
+                            nome.Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfTurnedShift(), along);
+                            nome.Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfInlineSize(), BmAt(model, cell, BmGridW()));
+                        } else {
+                            BlTableShift(frags, links, f, delta);
+                        }
                         nome.Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBlockSize(), full);
                         BlBuffer(kidbuf, f, BmAt(model, cell, BmGridX()), 0);
                         ncell += 1;
@@ -7928,7 +8011,7 @@ public static class Blocklayout {
                                 if (pway == 1) {
                                     int pq = BlKidInline(model, pkid, pavail, BlFlip(facts, box, pkid));
                                     int pf = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, pkid, pavail, BlPendRoom(kidroom, content), -1, kind, mode, dir, pq, content);
-                                    int po = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, pkid, pavail, BlFlip(facts, box, pkid));
+                                    int po = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlPlacedOffset(model, frags, pkid, pf, pavail, BlFlip(facts, box, pkid));
                                     int pzs = Fragment.FrAt(frags, pf, Fragment.FfBlockSize());
                                     BlBuffer(kidbuf, pf, po, content);
                                     floated += 1;
@@ -7989,7 +8072,7 @@ public static class Blocklayout {
                         int kend = BrAt(results, kidfrag, BrMarginEnd());
                         int kthrough = BrAt(results, kidfrag, BrThrough());
                         int ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
-                        int koff = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, kid, innerAvail, BlFlip(facts, box, kid));
+                        int koff = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlPlacedOffset(model, frags, kid, kidfrag, innerAvail, BlFlip(facts, box, kid));
                         int cw = Adjoin.AfAt(facts, kid, Adjoin.AfClear());
                         int cleared = 0;
                         int hasclear = 0;

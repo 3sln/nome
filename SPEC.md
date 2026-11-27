@@ -970,7 +970,7 @@ This stage owns:
   This also applies to generated page-margin text after a `font` shorthand
   resets its line height. No usable face metrics still means no measured text.
 
-  **Vertical text (B9, D1353, D1355, D1357):** in a `vertical-rl`, `sideways-rl`,
+  **Vertical text (B9, D1353, D1355, D1357, D1359):** in a `vertical-rl`, `sideways-rl`,
   `vertical-lr` or `sideways-lr` flow -- the root element's writing mode, or
   an orthogonal flow root's (below), which is the mode layout lays that
   flow's lines out in -- `nome.vertical` sets each character upright or
@@ -1013,31 +1013,47 @@ This stage owns:
   the `/MediaBox` is the page as it sits, and `@page { size }` is width then
   height (css-page-3 7.1) whatever the mode; layout reads the area's logical
   extents through `pcx-geo-inline-field` / `pcx-geo-room-field`.
-  ORTHOGONAL FLOWS (D1357, css-writing-modes-4 7.3): an in-flow,
-  non-floating block container whose writing mode is perpendicular to its
-  parent block container's is an orthogonal flow root (`lo-orthogonal`). It
-  establishes a formatting context; its content, sizes, borders and padding
-  are in its own mode and its margins in its parent's mode and direction
-  (7.3's positioning phase), so they collapse with the parent's flow. An
-  `auto` inline size is 7.3.2's `min(max-content, max(min-content,
+  ORTHOGONAL FLOWS (D1357, D1359, css-writing-modes-4 7.3): an in-flow or
+  floating block container, or a table cell, whose writing mode is
+  perpendicular to its parent's is an orthogonal flow root (`lo-orthogonal`).
+  It establishes a formatting context; its content, sizes, borders and
+  padding are in its own mode and its margins in its parent's mode and
+  direction (7.3's positioning phase), so they collapse with the parent's
+  flow. An `auto` inline size is 7.3.2's `min(max-content, max(min-content,
   constraint))`, the constraint 7.3.1's fallback -- the parent's block size
   where it is fixed, else the initial containing block's extent along the
   root's inline axis (the first page area) -- less its own margins and edges
-  on that axis (`rd-ortho-widths`). It is laid out in its own mode, whole
-  (it is not fragmented: monolithic in its parent), and its fragment is then
-  turned to the parent's axes (`bl-ortho`): `ff-mode` and the two sizes are
-  the parent's, so the parent's flow sees a block of its physical size with
-  no baseline, while `ff-flow` keeps its own mode -- the mode its children's
-  links and its lines are placed and painted in. So its text is set and
-  turned as a document of its mode would be, about its own edges. An
-  `auto` margin on its parent's inline axis is nought. NOT YET: an
-  orthogonal float, positioned box, flex or grid item, table cell or
-  caption, multicol container, replaced element or root child (laid out in
-  the parent's mode as before, glyphs unturned); its contribution to a
-  shrink-to-fit parent (its own inline sizes, not its block size: 7.3's
-  dependency inversion); a percentage of its own inline size; one taller
-  than a page (sliced in the parent's axis only); and vertical
-  `text-overflow` (the marker is horizontal-only, below).
+  on that axis (`rd-ortho-widths`); a percentage one is of the parent's block
+  size where that is fixed and otherwise `auto` (7.3.1: it cannot be
+  resolved). It is laid out in its own mode, whole (it is not fragmented:
+  monolithic in its parent), and its fragment is then turned to the parent's
+  axes (`bl-ortho`): `ff-mode` and the two sizes are the parent's, so the
+  parent's flow sees a block of its physical size with no baseline, while
+  `ff-flow` keeps its own mode -- the mode its children's links and its lines
+  are placed and painted in. So its text is set and turned as a document of
+  its mode would be, about its own edges. `auto` margins on its parent's
+  inline axis are solved once it is laid out, against its turned size
+  (`bl-placed-offset`), so they centre it; a float is placed by its turned
+  size. 7.3's DEPENDENCY INVERSION: before any shrink-to-fit box or table is
+  sized, each root's lines are broken to its inline size and it is laid out
+  (`rd-ortho-turn`), and its border-box block size becomes both of its
+  intrinsic contributions to its parent (`in-turn`), so a float, an
+  inline-block or a table cell holding it shrinks to that size. AN ORTHOGONAL
+  TABLE CELL's column contribution is that block size (`tl-cell-edges`), its
+  row contribution its turned inline size; in the row its box fills the slot
+  (column width by row height), and `vertical-align` places its content on
+  its turned size in the table's block axis -- moved along the cell's own
+  inline axis, links and lines alike (`ff-turned-shift`). Its lines are not
+  broken again at the row height (they could change only in a row taller than
+  the fallback), so `text-align` does not see the stretched length. It spans
+  rows as any cell does and a row split across pages keeps it whole on the
+  first. NOT YET: an orthogonal positioned box, flex or grid item, caption,
+  multicol container, replaced element or root child (laid out in the
+  parent's mode as before, glyphs unturned); one taller than a page (sliced
+  in the parent's axis only: 7.3.4 lets breaks fall only between its lines,
+  which run across the page's block axis, so its own block axis cannot carry
+  page breaks); and vertical `text-overflow` (the marker is horizontal-only,
+  below).
 
   **HTML transforms (D1173):** Kin resolves translate/scale/rotate/skew/matrix
   lists, transform-origin and transform-box against placed physical reference

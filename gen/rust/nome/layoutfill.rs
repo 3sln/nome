@@ -1008,11 +1008,11 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
     // positioning phase, 7.4) and collapse with the parent's; it
     // establishes a formatting context (7.3: `an orthogonal flow root
     // always establishes an independent formatting context`) and is
-    // marked `bm-set-ortho`. NOT YET: one that floats, is positioned, is
-    // a flex or grid item, a table part or caption, a multicol
-    // container, a replaced element, or the root's child (HTML's body
-    // gives the root its used mode, writing-modes 8) -- those are laid
-    // out in their parent's mode as before. Answers how many.
+    // marked `bm-set-ortho`. D1359: a float and a table cell too. NOT
+    // YET: one that is positioned, a flex or grid item, a caption, a
+    // multicol container, a replaced element, or the root's child (HTML's
+    // body gives the root its used mode, writing-modes 8) -- those are
+    // laid out in their parent's mode as before. Answers how many.
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     let mut got: i32 = 0;
@@ -1022,6 +1022,7 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
         let mut ok: i32 = 1;
         let mut pel: i32 = -1;
         let mut up: i32 = pb;
+        let mut cell: i32 = 0;
         if (el < 0) || (pb < 0) {
             ok = 0;
         }
@@ -1033,22 +1034,31 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
         if pb == root_box {
             ok = 0;
         }
-        if ok == 1 {
+        // D1359: A TABLE CELL too, whose parent is its row: its column
+        // and row contributions are its turned sizes (`rd-ortho-turn`,
+        // `bl-table`). And a block container's child where that container
+        // is a table cell.
+        if (ok == 1) && (bx_at(boxes, b, bf_inner()) == it_table_cell()) {
+            cell = 1;
+        }
+        if (ok == 1) && (cell == 0) {
             if bx_at(boxes, b, bf_outer()) != ot_block() {
                 ok = 0;
             }
             if (bx_at(boxes, b, bf_inner()) != it_flow()) && (bx_at(boxes, b, bf_inner()) != it_flow_root()) {
                 ok = 0;
             }
-            if (bx_at(boxes, pb, bf_inner()) != it_flow()) && (bx_at(boxes, pb, bf_inner()) != it_flow_root()) {
+            if (bx_at(boxes, pb, bf_inner()) != it_flow()) && ((bx_at(boxes, pb, bf_inner()) != it_flow_root()) && (bx_at(boxes, pb, bf_inner()) != it_table_cell())) {
                 ok = 0;
             }
-            if af_at(facts, b, af_flow()) != 1 {
+            // D1359: OR A FLOAT, sized by 7.3.2 like an in-flow root
+            // (`rd-ortho-widths`, not shrink-to-fit) and placed by its
+            // turned fragment's size.
+            if (af_at(facts, b, af_flow()) != 1) && (bm_at(model, b, bm_float()) == 0) {
                 ok = 0;
             }
-            if bm_at(model, b, bm_float()) != 0 {
-                ok = 0;
-            }
+        }
+        if ok == 1 {
             if mu_is_multicol(bm_at(model, b, bm_mc_width()), bm_at(model, b, bm_mc_count())) == 1 {
                 ok = 0;
             }
@@ -1081,6 +1091,9 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
             let pd: i32 = wm_used_dir(pm, lo_dir(wmd, pel), wm_mixed());
             let row: i32 = b * bm_stride();
             let mut k: i32 = 0;
+            if cell == 1 {
+                k = 4;
+            }
             while k < 4 {
                 let mut term: i32 = lg_block_start();
                 if k == 1 {

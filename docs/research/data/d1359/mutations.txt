@@ -1,0 +1,13 @@
+D1359 mutants, each baked into kin/*.kin under .mutation-lock, re-emitted, `kin/scripts/engine "B9 vertical"` (58 rows), restored.
+tl-cell-edges keeps an orthogonal cell's own inline edges: RED, 57 of 58 (the inline-padding cell row)
+in-outer adds an orthogonal root's own inline edges: RED, 57 of 58 (the padded float row)
+rd-ortho-turn turns nothing: RED
+bl-placed-offset gives both auto margins all the room: RED
+a percentage inline size taken as auto even against a fixed block size: first run did not apply (its text predated a Rust borrow fix); rerun RED, the percentage row
+bl-cell-turned-same always 0: RED (the bottom-aligned cell; middle is symmetric)
+the line window ignores ff-turned-shift: RED
+lo-orthogonal admits no table cell: RED
+lo-orthogonal admits no float: RED
+an orthogonal cell's box is not stretched to its column: RED (the wider-column row, added for it)
+tl-place-cell writes an orthogonal cell's inline size: RED
+11 of 11 RED.
