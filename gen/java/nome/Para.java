@@ -684,9 +684,18 @@ public final class Para {
     }
     public static int paStretchWidth(int stretch) {
         if (stretch < -1) {
-            return (0 - stretch) - 2;
+            return ((0 - stretch) - 2) / 2;
         }
         return stretch;
+    }
+    public static int paCharStretch(int width, int way) {
+        return -2 - ((width * 2) + way);
+    }
+    public static int paStretchWay(int stretch) {
+        if (stretch < -1) {
+            return ((0 - stretch) - 2) % 2;
+        }
+        return 0;
     }
     public static int paLineTarget(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int i, int align, int avail, int indent, int actual) {
         if (actual != Lines.lnJustify()) {
@@ -696,10 +705,18 @@ public final class Para {
         int to = Lines.lnVisibleLineEnd(text, out, i);
         int words = Lines.lnOpportunities(text, from, to);
         int kind = Lines.lnJustifyKind(paAlignJustify(align), words);
-        int points = Lines.lnStretchPoints(text, from, to, kind);
+        int way = 0;
+        int points = 0;
         int width = avail;
+        // `auto` ON A LINE WITH CJK IN IT (B14): separators and the
+        // boundaries beside its CJK units, not inter-word alone.
+        if ((paAlignJustify(align) == 0) && (paHasCjk(text, from, to) == 1)) {
+            kind = 3;
+            way = 1;
+        }
+        points = Lines.lnStretchPoints(text, from, to, kind);
         if (kind == 3) {
-            points = paShapedPoints(text, buf, out, i);
+            points = paShapedPointsWay(text, buf, out, i, way);
         }
         int mixed = paLayoutPoints(text, buf, out, i);
         if (mixed >= 0) {
@@ -713,7 +730,7 @@ public final class Para {
             if (width <= Lines.lnLineWidth(out, i)) {
                 return -1;
             }
-            return -2 - width;
+            return paCharStretch(width, 0);
         }
         if (points == 0) {
             return -1;
@@ -728,7 +745,7 @@ public final class Para {
             return -1;
         }
         if (kind == 3) {
-            return -2 - width;
+            return paCharStretch(width, way);
         }
         return width;
     }
@@ -1941,7 +1958,112 @@ public final class Para {
         }
         return 0;
     }
-    public static int paCharacterPoint(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells vis, int ordered, int first, int k, int last, int words) {
+    public static int paCjkUnit(int cp) {
+        // A CJK typographic letter unit for `auto`: Han, kana and the
+        // katakana extensions, bopomofo, and the fullwidth punctuation of
+        // U+3000-303F and U+FF01-FF60. Not Hangul, which Korean spaces.
+        if (cp < 11904) {
+            return 0;
+        }
+        if ((cp >= 12288) && (cp <= 12543)) {
+            return 1;
+        }
+        if ((cp >= 12544) && (cp <= 12591)) {
+            return 1;
+        }
+        if ((cp >= 12704) && (cp <= 12799)) {
+            return 1;
+        }
+        if ((cp >= 65281) && (cp <= 65376)) {
+            return 1;
+        }
+        if ((cp >= 19968) && (cp <= 40959)) {
+            return 1;
+        }
+        if (Script.scScript(cp) == Script.scHan()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int paCjkWidePunct(int cp) {
+        if ((cp >= 12288) && (cp <= 12351)) {
+            return 1;
+        }
+        if ((cp >= 65281) && (cp <= 65376)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int paCjkOpening(int cp) {
+        // No opportunity after it: a fullwidth opening bracket (Ps in
+        // U+3000-303F or U+FF01-FF60) and the curly opening quotes.
+        if ((cp == 8216) || (cp == 8220)) {
+            return 1;
+        }
+        if (paCjkWidePunct(cp) == 0) {
+            return 0;
+        }
+        if (Uctable.ucClassOf(cp) == 14) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int paCjkClosing(int cp) {
+        // No opportunity before it: a fullwidth closing bracket, the curly
+        // closing quotes, and the ideographic and fullwidth stops and
+        // commas (JLREQ cl-02, cl-06, cl-07).
+        if ((cp == 8217) || (cp == 8221)) {
+            return 1;
+        }
+        if (((cp == 12289) || (cp == 12290)) || ((cp == 65292) || (cp == 65294))) {
+            return 1;
+        }
+        if (paCjkWidePunct(cp) == 0) {
+            return 0;
+        }
+        if (Uctable.ucClassOf(cp) == 15) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int paCjkInseparable(int cp) {
+        // JLREQ cl-08: the dashes and leaders nothing goes between.
+        if ((cp == 8212) || (cp == 8213)) {
+            return 1;
+        }
+        if ((cp == 8229) || (cp == 8230)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int paCjkForbids(int left, int right) {
+        // Whether JLREQ forbids stretching between these two units: inside
+        // a bracket (after the opening one, before the closing one or a
+        // stop or comma) or between two inseparables -- the space a
+        // `text-spacing-trim` took from a mark's blank half is not given
+        // back on its inner side.
+        if (paCjkOpening(left) == 1) {
+            return 1;
+        }
+        if (paCjkClosing(right) == 1) {
+            return 1;
+        }
+        if ((paCjkInseparable(left) == 1) && (paCjkInseparable(right) == 1)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int paHasCjk(nome.Port.Cells text, int from, int to) {
+        int i = from;
+        while (i < to) {
+            if (paCjkUnit(nome.Port.cellsAt(text, i)) == 1) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int paCharacterPoint(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells vis, int ordered, int first, int k, int last, int words, int way) {
         if ((k + 1) >= (last - first)) {
             return 0;
         }
@@ -1990,7 +2112,28 @@ public final class Para {
                 int nb = paGraphemeBase(text, n);
                 int ccp = nome.Port.cellsAt(text, cb);
                 int ncp = nome.Port.cellsAt(text, nb);
+                int cunit = paCjkUnit(ccp);
+                int nunit = paCjkUnit(ncp);
+                if (way == 1) {
+                    if (Lines.lnWordSeparator(ccp) == 1) {
+                        return 1;
+                    }
+                    if (Lines.lnWordSeparator(ncp) == 1) {
+                        return 0;
+                    }
+                    if ((cunit == 0) && (nunit == 0)) {
+                        return 0;
+                    }
+                }
                 if ((ccp < 1536) && (ncp < 1536)) {
+                    return 1;
+                }
+                if (paCjkForbids(ccp, ncp) == 1) {
+                    return 0;
+                }
+                // A CJK unit is in no cursive script, so neither side of
+                // its boundary joins: no script lookup.
+                if ((cunit == 1) || (nunit == 1)) {
                     return 1;
                 }
                 int cs = Script.scOtTag(Script.scOtScript(ccp));
@@ -2011,13 +2154,14 @@ public final class Para {
         int k = 0;
         int n = 0;
         int words = Lines.lnOpportunities(text, from, to);
+        int way = paStretchWay(stretch);
         while (k < (last - first)) {
-            n += paCharacterPoint(text, buf, vis, ordered, first, k, last, words);
+            n += paCharacterPoint(text, buf, vis, ordered, first, k, last, words, way);
             k += 1;
         }
         return n;
     }
-    public static int paShapedPoints(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int line) {
+    public static int paShapedPointsWay(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int line, int way) {
         int from = Lines.lnLineStart(out, line);
         int to = Lines.lnVisibleLineEnd(text, out, line);
         int first = paWalkFirst(buf, from, to, out, 0);
@@ -2025,7 +2169,10 @@ public final class Para {
         if (first < 0) {
             return 0;
         }
-        return paStretchCount(text, buf, out, 0, first, last, from, to, -2);
+        return paStretchCount(text, buf, out, 0, first, last, from, to, paCharStretch(0, way));
+    }
+    public static int paShapedPoints(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int line) {
+        return paShapedPointsWay(text, buf, out, line, 0);
     }
     public static int paLayoutPoints(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int line) {
         int from = Lines.lnLineStart(out, line);
@@ -2042,7 +2189,7 @@ public final class Para {
     }
     public static int paStretchPoint(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells vis, int ordered, int first, int k, int last, int stretch, int c, int seen, int words) {
         if (stretch < -1) {
-            return paCharacterPoint(text, buf, vis, ordered, first, k, last, words);
+            return paCharacterPoint(text, buf, vis, ordered, first, k, last, words, paStretchWay(stretch));
         }
         if (c == seen) {
             return 0;

@@ -2502,6 +2502,10 @@ public final class Textpass {
         Lines.lnRefine(cps, buf, precision, lx, painted);
         tpIntrinsicRefined(intr, cps, lx, painted, minlines, maxlines, b);
         tpSelectIntrinsic(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, owner, el, pface, root, bface, intr, b);
+        // B14: the line edges' CJK trims and gaps, which the fit
+        // below tries before it gives a break up (after the
+        // intrinsic sizes, which measure the paragraph unbroken).
+        Cjkspace.cjIndex(cps, cjk, lx);
         // A FIRST LINE'S SECOND BREAKING KEEPS THE FIRST'S INTRINSIC
         // SIZES (CD15): at its max-content all of it is the first line
         // and styled, which is how the first breaking measured it.
@@ -2611,6 +2615,7 @@ public final class Textpass {
                         }
                         Cssbreak.cbIndexWs(cps, controls, boundaries, lx);
                         Lines.lnRefine(cps, buf, precision, lx, painted);
+                        Cjkspace.cjIndex(cps, cjk, lx);
                         count = Para.paLinesIndentX(cps, buf, lx, avail, out, indent);
                         Para.paRetab(cps, buf, out, tabw, half, indent);
                     }

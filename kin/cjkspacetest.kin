@@ -1,7 +1,9 @@
 ;; Laws for B14's CJK spacing (`nome.cjkspace`): css-text-4 8.5.2's
 ;; punctuation classes and 8.4.1's autospace classes, the halt-less
 ;; fallback trim, 8.5.1's collapsing over a hand-built state, and the
-;; Hangul letter units `keep-all` holds together (css-text-3 5.1). The
+;; Hangul letter units `keep-all` holds together (css-text-3 5.1), the
+;; line edges the breaker measures (`cj-index`), and what CJK justifies
+;; at (`nome.para`'s JLREQ rules). The
 ;; geometry through the whole pipeline is `bb engine`'s (`B14 CJK`).
 (ns nome.cjkspacetest
   (:require [nome.lang :refer [I32 Cells]]
@@ -10,10 +12,14 @@
             [nome.cjkspace :refer [cj-lexical cj-by-region cj-auto-class cj-gap-wanted
                                    cj-fallback-trim cj-start-trim cj-collapses cj-engaged cj-stride
                                    cj-none cj-opening cj-closing cj-middle cj-ideographic-space
-                                   cj-dot cj-colon cj-ideo cj-alpha cj-numeric]]
+                                   cj-dot cj-colon cj-ideo cj-alpha cj-numeric
+                                   cj-start-debt cj-end-debt cj-index]]
+            [nome.lines :refer [ln-edge-debt ln-core-len ln-edge-marker]]
+            [nome.para :refer [pa-cjk-unit pa-cjk-forbids pa-char-stretch pa-stretch-width
+                               pa-stretch-way]]
             [nome.usedtext :refer [ut-region-jp ut-region-kr ut-region-sc ut-region-tc]]
             [nome.linebreak :refer [lb-tailor lb-break-between-t lb-wb-keep-all lb-no-break lb-opportunity]]
-            [kin.lang :refer [defn return let set while if do + - * < <= ==]]))
+            [kin.lang :refer [defn return let set while if do comment + - * < <= ==]]))
 
 (deftest test-fullwidth-punctuation-classes
   (assert-eq (cj-lexical 12300) (cj-opening) "U+300C LEFT CORNER BRACKET opens")
@@ -172,3 +178,80 @@
     (assert-eq (lb-break-between-t 0 text 0) (lb-opportunity) "normal breaks between syllables")
     (assert-eq (lb-break-between-t keep text 0) (lb-no-break) "keep-all does not")
     (assert-eq (lb-break-between-t keep text 2) (lb-opportunity) "but the space is still a break")))
+
+(defn ^I32 cjt-marks [^Cells st ^Cells cps ^I32 value]
+  (comment "「語」 with each mark's trim half an em (8000 LU), nothing trimmed.")
+  (let [^Cells kinds (new-cells)]
+    (cells-push kinds (cj-opening)) (cells-push kinds 0) (cells-push kinds (cj-closing))
+    (cells-push cps 12300) (cells-push cps 35486) (cells-push cps 12301)
+    (cjt-state st kinds value)
+    (cells-set st 3 -4000)
+    (cells-set st (+ (* 2 (cj-stride)) 3) -4000))
+  (return 0))
+
+(deftest test-the-edges-the-breaker-measures
+  (let [^Cells st (new-cells) ^Cells cps (new-cells)]
+    (cjt-marks st cps 0)
+    (assert-eq (cj-start-debt cps st 0) 0 "normal keeps a first line's opening mark full")
+    (assert-eq (cj-end-debt cps st 3) -4000 "normal may trim a line-end closing mark: the fit tries it")
+    (assert-eq (cj-end-debt cps st 2) 0 "a line ending at the ideograph changes nothing")
+    (assert-eq (cj-end-debt cps st 0) 0 "an empty line nothing")
+    (cells-set st 2 1)
+    (assert-eq (cj-start-debt cps st 0) 4000 "a collapsed opening mark is full again at a normal line start")
+    (cells-set st (+ (* 2 (cj-stride)) 2) 1)
+    (assert-eq (cj-end-debt cps st 3) 0 "a closing mark trimmed already is not trimmed twice"))
+  (let [^Cells st2 (new-cells) ^Cells cps2 (new-cells)]
+    (cjt-marks st2 cps2 3)
+    (assert-eq (cj-start-debt cps2 st2 0) -4000 "trim-start trims it")
+    (cells-set st2 (+ (cj-stride) 5) 1000)
+    (cells-set st2 (+ (cj-stride) 6) 1000)
+    (assert-eq (cj-start-debt cps2 st2 1) -1000 "a line starting after a gap loses the gap")
+    (assert-eq (cj-end-debt cps2 st2 2) -1000 "a line ending before one too"))
+  (let [^Cells st3 (new-cells) ^Cells cps3 (new-cells)]
+    (cjt-marks st3 cps3 1)
+    (assert-eq (cj-end-debt cps3 st3 3) 0 "space-all never trims")))
+
+(deftest test-the-edge-columns
+  (let [^Cells st (new-cells) ^Cells cps (new-cells) ^Cells lx (new-cells)]
+    (cjt-marks st cps 3)
+    (comment "A three-character index: n, tailor, W[0..3], three breaks.")
+    (cells-push lx 3) (cells-push lx 0)
+    (cells-push lx 0) (cells-push lx 8000) (cells-push lx 16000) (cells-push lx 24000)
+    (cells-push lx 0) (cells-push lx 0) (cells-push lx 1)
+    (assert-eq (cj-index cps st lx) 1 "the columns are written")
+    (assert-eq (cells-len lx) 18 "END and START for x = 0..3 and the marker")
+    (assert-eq (cells-at lx 17) (ln-edge-marker) "last")
+    (assert-eq (ln-core-len lx) 9 "and read past")
+    (assert-eq (ln-edge-debt lx 0 3) -8000 "both marks of 「語」 under trim-start")
+    (assert-eq (ln-edge-debt lx 1 3) -4000 "only the closing one from the ideograph")
+    (assert-eq (ln-edge-debt lx 2 2) 0 "an empty line nothing")
+    (assert-eq (cj-index cps st lx) 0 "never twice"))
+  (let [^Cells st5 (new-cells) ^Cells cps5 (new-cells) ^Cells lx5 (new-cells)]
+    (cells-push cps5 35486)
+    (cjt-state st5 cps5 0)
+    (cells-set st5 0 0)
+    (cells-push lx5 1) (cells-push lx5 0) (cells-push lx5 0) (cells-push lx5 8000) (cells-push lx5 1)
+    (assert-eq (cj-index cps5 st5 lx5) 0 "a paragraph with no edge to change gets no columns")
+    (assert-eq (cells-len lx5) 5 "and its index is as it was")))
+
+(deftest test-what-cjk-justifies-at
+  (assert-eq (pa-cjk-unit 35486) 1 "an ideograph")
+  (assert-eq (pa-cjk-unit 12354) 1 "hiragana")
+  (assert-eq (pa-cjk-unit 12290) 1 "the ideographic full stop")
+  (assert-eq (pa-cjk-unit 65288) 1 "a fullwidth parenthesis")
+  (assert-eq (pa-cjk-unit 54620) 0 "not Hangul, which Korean spaces")
+  (assert-eq (pa-cjk-unit 65) 0 "not Latin")
+  (assert-eq (pa-cjk-forbids 12300 35486) 1 "nothing after an opening bracket")
+  (assert-eq (pa-cjk-forbids 35486 12301) 1 "nothing before a closing one")
+  (assert-eq (pa-cjk-forbids 35486 12290) 1 "or a full stop")
+  (assert-eq (pa-cjk-forbids 35486 12289) 1 "or a comma")
+  (assert-eq (pa-cjk-forbids 12301 35486) 0 "after the closing one is fine")
+  (assert-eq (pa-cjk-forbids 35486 12300) 0 "and before the opening one")
+  (assert-eq (pa-cjk-forbids 8230 8230) 1 "between two ellipses never")
+  (assert-eq (pa-cjk-forbids 8212 8213) 1 "nor two dashes")
+  (assert-eq (pa-cjk-forbids 8230 35486) 0 "after an ellipsis is fine")
+  (assert-eq (pa-cjk-forbids 40 65) 0 "ASCII brackets are not CJK's")
+  (assert-eq (pa-stretch-width (pa-char-stretch 12345 1)) 12345 "the width survives the way")
+  (assert-eq (pa-stretch-way (pa-char-stretch 12345 1)) 1 "and the way the width")
+  (assert-eq (pa-stretch-way (pa-char-stretch 0 0)) 0 "inter-character is way 0")
+  (assert-eq (pa-stretch-way 5000) 0 "an inter-word stretch has no way"))

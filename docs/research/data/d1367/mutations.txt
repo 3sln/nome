@@ -1,0 +1,9 @@
+M1 the fit never tries a line-end closing mark trimmed: RED (engine rc=1) -- B14 CJK fit: normal keeps 語語」 on one line in 2.5 em by trimming the 」 | B14 CJK fit: trim-both at the line end, with the room exactly the trimmed width
+M2 a collapsed opening mark measured trimmed at a normal line start: RED (engine rc=1) -- B14 CJK fit: an opening bracket a line starts with is measured full again under normal
+M3 the START column ignored: RED (engine rc=1) -- B14 CJK fit: trim-start fits 「語語語 in 3.5 em | B14 CJK fit: space-first fits a trimmed 「語語 on the second line | B14 CJK fit: an opening bracket a line starts with is measured full again under normal
+M4 stretching before a closing mark or stop allowed: RED (engine rc=1) -- B14 CJK justify: inter-character puts nothing inside brackets | B14 CJK justify: auto puts nothing before an ideographic full stop
+M5 auto stretches between two Latin letters on a CJK line: RED (engine rc=1) -- B14 CJK justify: auto does not stretch between two Latin letters beside CJK
+M6 two ellipses separable: RED (engine rc=1) -- B14 CJK justify: nothing goes between two ellipses
+M7 the fit keeps a line end's trailing gap: RED (engine rc=1) -- B14 CJK fit: a line ending at a Latin letter fits without its trailing gap
+M8 auto also stretches before a space: RED (engine rc=1) -- B14 CJK justify: auto stretches at a space and between ideographs alike
+M9 no edge columns written: RED (engine rc=1) -- B14 CJK fit: normal keeps 語語」 on one line in 2.5 em by trimming the 」 | B14 CJK fit: trim-start fits 「語語語 in 3.5 em | B14 CJK fit: space-first fits a trimmed 「語語 on the second line | B14 CJK fit: an opening bracket a line starts with is measured full again under normal | B14 CJK fit: a line ending at a Latin letter fits without its trailing gap | B14 CJK fit: trim-both at the line end, with the room exactly the trimmed width

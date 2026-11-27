@@ -1,0 +1,20 @@
+    B14 CJK fit: normal keeps 語語」 on one line in 2.5 em by trimming the 」
+      want "92@0,7488 92@8000,7488 38@16000,7488"
+      got  "92@0,7488 92@0,15488 38@8000,15488"
+    B14 CJK fit: trim-start fits 「語語語 in 3.5 em
+      want "37@-4000,7488 92@4000,7488 92@12000,7488 92@20000,7488"
+      got  "37@-4000,7488 92@4000,7488 92@12000,7488 92@0,15488"
+    B14 CJK fit: space-first fits a trimmed 「語語 on the second line
+      want "92@0,7488 92@8000,7488 37@-4000,15488 92@4000,15488 92@12000,15488"
+      got  "92@0,7488 92@8000,7488 37@-4000,15488 92@4000,15488 92@0,23488"
+    B14 CJK fit: an opening bracket a line starts with is measured full again under normal
+      want "92@0,7488 38@8000,7488 37@0,15488 92@8000,15488 92@0,23488"
+      got  "92@0,7488 38@8000,7488 37@0,15488 92@8000,15488 92@16000,15488"
+    B14 CJK fit: a line ending at a Latin letter fits without its trailing gap
+      want "92@0,7488 18@9000,7488 92@0,15488"
+      got  "92@0,7488 18@0,15488 92@0,23488"
+    B14 CJK fit: trim-both at the line end, with the room exactly the trimmed width
+      want "92@0,7488 92@8000,7488 38@16000,7488 92@0,15488"
+      got  "92@0,7488 92@0,15488 38@8000,15488 92@0,23488"
+  engine: 27 of 33 (81.8%)
+exit status 1

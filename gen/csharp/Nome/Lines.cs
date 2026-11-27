@@ -129,6 +129,34 @@ public static class Lines {
         }
         return 1;
     }
+    public static int LnEdgeMarker() {
+        return -1365001;
+    }
+    public static int LnCoreLen(nome.Port.Cells lx) {
+        // The index's length without the edge columns.
+        int total = nome.Port.CellsLen(lx);
+        if (total > 2) {
+            if (nome.Port.CellsAt(lx, total - 1) == LnEdgeMarker()) {
+                return total - (((nome.Port.CellsAt(lx, 0) + 1) * 2) + 1);
+            }
+        }
+        return total;
+    }
+    public static int LnEdgeDebt(nome.Port.Cells lx, int from, int to) {
+        // What a line from `from` to its measured end `to` changes by at
+        // its two edges; nought without the edge columns.
+        int total = nome.Port.CellsLen(lx);
+        if (total > 2) {
+            if (nome.Port.CellsAt(lx, total - 1) == LnEdgeMarker()) {
+                int n = nome.Port.CellsAt(lx, 0);
+                int at = total - (((n + 1) * 2) + 1);
+                if (((from >= 0) && (from < to)) && (to <= n)) {
+                    return nome.Port.CellsAt(lx, at + to) + nome.Port.CellsAt(lx, (at + n + 1) + from);
+                }
+            }
+        }
+        return 0;
+    }
     internal static int LnIndexed(nome.Port.Cells text, nome.Port.Cells lx) {
         // 1 when `lx` is an index of a text this long.
         if (nome.Port.CellsLen(lx) == 0) {
@@ -140,9 +168,9 @@ public static class Lines {
         return 1;
     }
     internal static int LnPaintIndexLength(nome.Port.Cells lx, int n) {
-        if (nome.Port.CellsLen(lx) > 1) {
-            if (nome.Port.CellsAt(lx, nome.Port.CellsLen(lx) - 1) == -1170001) {
-                int total = nome.Port.CellsLen(lx);
+        int total = LnCoreLen(lx);
+        if (total > 1) {
+            if (nome.Port.CellsAt(lx, total - 1) == -1170001) {
                 if ((total == ((n * 4) + 5)) || (total == ((n * 6) + 8))) {
                     return total;
                 }
@@ -193,7 +221,7 @@ public static class Lines {
         return -1170001;
     }
     public static int LnCssAt(nome.Port.Cells lx, int at, int field) {
-        int total = nome.Port.CellsLen(lx);
+        int total = LnCoreLen(lx);
         if (total < 2) {
             return -1;
         }
@@ -216,7 +244,7 @@ public static class Lines {
         return 1;
     }
     public static int LnCssMode(nome.Port.Cells lx, int mode) {
-        int total = nome.Port.CellsLen(lx);
+        int total = LnCoreLen(lx);
         if (total > 1) {
             if (nome.Port.CellsAt(lx, total - 1) == LnCssMarker()) {
                 int n = nome.Port.CellsAt(lx, 0);
@@ -250,13 +278,14 @@ public static class Lines {
         }
         int e = end;
         int going = 1;
+        int core = LnCoreLen(lx);
         while ((e > start) && (going == 1)) {
             int cp = nome.Port.CellsAt(text, e - 1);
             int ws = LnCssAt(lx, e - 1, 0);
             if ((cp == 10) || (cp == 13)) {
                 e -= 1;
             } else if (((LnUnmeasured(cp) == 1) || (Wspace.WsOtherSeparator(cp) == 1)) && ((ws != Wspace.WsPre()) && (ws != Wspace.WsBreakSpaces()))) {
-                if ((ws == Wspace.WsPreWrap()) && (nome.Port.CellsAt(lx, nome.Port.CellsLen(lx) - 2) == 2)) {
+                if ((ws == Wspace.WsPreWrap()) && (nome.Port.CellsAt(lx, core - 2) == 2)) {
                     going = 0;
                 } else {
                     e -= 1;
@@ -271,7 +300,7 @@ public static class Lines {
         return -1169001;
     }
     internal static int LnInlineExtra(nome.Port.Cells lx, int n, int from, int to) {
-        if (nome.Port.CellsLen(lx) >= ((n * 4) + 6)) {
+        if (LnCoreLen(lx) >= ((n * 4) + 6)) {
             if (nome.Port.CellsAt(lx, (n * 2) + 3) == LnInlineMarker()) {
                 return nome.Port.CellsAt(lx, ((n * 2) + 4) + from);
             }
@@ -295,7 +324,7 @@ public static class Lines {
         if (to <= from) {
             return 0;
         }
-        return (nome.Port.CellsAt(lx, 2 + to) - nome.Port.CellsAt(lx, 2 + from)) + LnInlineExtra(lx, n, from, to);
+        return ((nome.Port.CellsAt(lx, 2 + to) - nome.Port.CellsAt(lx, 2 + from)) + LnInlineExtra(lx, n, from, to)) + LnEdgeDebt(lx, from, to);
     }
     public static int LnPaintWidthX(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int start, int end, int room) {
         int fit = LnWidthX(text, buf, lx, start, end);
@@ -395,11 +424,12 @@ public static class Lines {
         int best = -1;
         int i = start;
         int going = 1;
+        int core = LnCoreLen(lx);
         while (going == 1) {
             if (i >= limit) {
                 going = 0;
             } else if (Graphemes.GrBreakFrom(text, start, i) == 1) {
-                if ((LnCssAt(lx, i, 0) < 0) || ((LnCssAt(lx, i, 1) < LnCssNoWrap()) && ((LnCssAt(lx, i, 1) > 0) && ((nome.Port.CellsAt(lx, nome.Port.CellsLen(lx) - 2) != 1) || (LnCssAt(lx, i, 1) == LnOwAnywhere()))))) {
+                if ((LnCssAt(lx, i, 0) < 0) || ((LnCssAt(lx, i, 1) < LnCssNoWrap()) && ((LnCssAt(lx, i, 1) > 0) && ((nome.Port.CellsAt(lx, core - 2) != 1) || (LnCssAt(lx, i, 1) == LnOwAnywhere()))))) {
                     int end = i + 1;
                     if (LnWidthX(text, buf, lx, start, end) <= avail) {
                         best = end;

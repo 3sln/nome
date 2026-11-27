@@ -585,6 +585,118 @@ public final class Cjkspace {
         }
         return 0;
     }
+    public static int cjStartDebt(nome.Port.Cells cps, nome.Port.Cells st, int p) {
+        // How much wider (negative: narrower) a line starting at `p` is
+        // than the index measures: `cj-lines`'s line-start rules, asked
+        // before the break.
+        int n = nome.Port.cellsLen(cps);
+        int d = 0;
+        if (p >= n) {
+            return 0;
+        }
+        if (cjAt(st, p, 7) < 0) {
+            return 0;
+        }
+        if (cjAt(st, p, 5) > 0) {
+            d = 0 - cjAt(st, p, 5);
+        }
+        if (cjAt(st, p, 0) == cjOpening()) {
+            int first = 0;
+            if (p == 0) {
+                first = 1;
+            }
+            if (p > 0) {
+                int before = nome.Port.cellsAt(cps, p - 1);
+                if ((before == 10) || ((before == 13) || (before == 8232))) {
+                    first = 1;
+                }
+            }
+            int want = cjStartTrim(cjAt(st, p, 1), first);
+            int on = cjAt(st, p, 2);
+            if ((want == 1) && (on == 0)) {
+                d += cjAt(st, p, 3);
+            }
+            if ((want == 0) && (on == 1)) {
+                d -= cjAt(st, p, 3);
+            }
+        }
+        return d;
+    }
+    public static int cjEndDebt(nome.Port.Cells cps, nome.Port.Cells st, int p) {
+        // Likewise for a line whose measured part ends at `p`: its last
+        // unit's trailing gap goes, and a closing mark there is trimmed --
+        // for `normal` only where the line would not fit full, which to the
+        // breaker is the same thing: the trimmed width is what must fit.
+        if (p <= 0) {
+            return 0;
+        }
+        int e = p - 1;
+        int d = 0;
+        while ((e > 0) && (cjAt(st, e, 8) < 0)) {
+            e -= 1;
+        }
+        if (cjAt(st, e, 8) < 0) {
+            return 0;
+        }
+        if (cjAt(st, e, 6) > 0) {
+            d = 0 - cjAt(st, e, 6);
+        }
+        if (cjAt(st, e, 0) == cjClosing()) {
+            if ((cjAt(st, e, 1) != 1) && (cjAt(st, e, 2) == 0)) {
+                if (cjAt(st, e, 7) >= 0) {
+                    d += cjAt(st, e, 3);
+                }
+            }
+        }
+        return d;
+    }
+    public static int cjIndex(nome.Port.Cells cps, nome.Port.Cells st, nome.Port.Cells lx) {
+        // The line index's edge columns (`nome.lines`' `ln-edge-debt`):
+        // END[x] then START[x] for x = 0..n, then the marker. Nothing for
+        // a paragraph `cj-prepare` left alone, or an index of another text.
+        int n = nome.Port.cellsLen(cps);
+        if (nome.Port.cellsLen(st) == 0) {
+            return 0;
+        }
+        if (nome.Port.cellsLen(st) != (n * cjStride())) {
+            return 0;
+        }
+        if (nome.Port.cellsLen(lx) == 0) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(lx, 0) != n) {
+            return 0;
+        }
+        if (Lines.lnCoreLen(lx) != nome.Port.cellsLen(lx)) {
+            return 0;
+        }
+        int p = 0;
+        int any = 0;
+        while (p <= n) {
+            if (cjEndDebt(cps, st, p) != 0) {
+                any = 1;
+            }
+            if (cjStartDebt(cps, st, p) != 0) {
+                any = 1;
+            }
+            p += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        p = 0;
+        while (p <= n) {
+            nome.Port.cellsPush(lx, cjEndDebt(cps, st, p));
+            p += 1;
+        }
+        p = 0;
+        while (p <= n) {
+            nome.Port.cellsPush(lx, cjStartDebt(cps, st, p));
+            p += 1;
+        }
+        nome.Port.cellsPush(lx, Lines.lnEdgeMarker());
+        return 1;
+    }
     public static int cjLines(nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells st, nome.Port.Cells out, nome.Port.Cells rooms, int indent) {
         // After the break: each line's edges (see the header). `rooms` is
         // each line's available inline size; the first line's is less the

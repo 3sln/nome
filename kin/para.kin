@@ -54,7 +54,8 @@
                                 ln-width ln-spot-top ln-fit-ti-x
                                 ln-line-shift-x ln-line-break-at-x
                                 ln-width-x]]
-            [nome.script :refer [sc-ot-script sc-ot-tag]]
+            [nome.script :refer [sc-ot-script sc-ot-tag sc-script sc-han]]
+            [nome.uctable :refer [uc-class-of]]
             [nome.graphemes :refer [gr-break-between]]
             [nome.floats :refer [fl-band-width fl-band-start]]
             [nome.bidi :refer [bc-class bc-b bc-bn bc-l bc-r bd-paragraphs
@@ -89,6 +90,8 @@
 ;; ------------------------------------------------- is this box a paragraph
 
 (declarefn pa-shaped-points)
+(declarefn pa-shaped-points-way)
+(declarefn pa-has-cjk)
 (declarefn pa-layout-points)
 
 (defn ^:pub ^I32 pa-inline-box [^Cells boxes ^I32 box]
@@ -661,25 +664,40 @@
    (if (> end 0) (if (== (cells-at text (- end 1)) 10) (set terminal 1)))
    (return (ln-align-of main last main terminal)))))
 (defn ^:pub ^I32 pa-stretch-width [^I32 stretch]
- (if (< stretch -1) (return (- (- 0 stretch) 2))) (return stretch))
+ (if (< stretch -1) (return (quot (- (- 0 stretch) 2) 2))) (return stretch))
+;; A CHARACTER-WISE STRETCH (B14) is `-2 - (width * 2 + way)`: way 0 stretches
+;; between every pair of typographic character units (`inter-character`),
+;; way 1 is `auto`'s compromise for a line with CJK in it -- the word
+;; separators and the boundaries beside a CJK unit (css-text-3 6.4's
+;; `inter-word + inter-ideograph spacing`), never between two Latin letters.
+(defn ^:pub ^I32 pa-char-stretch [^I32 width ^I32 way]
+ (return (- -2 (+ (* width 2) way))))
+(defn ^:pub ^I32 pa-stretch-way [^I32 stretch]
+ (if (< stretch -1) (return (rem (- (- 0 stretch) 2) 2))) (return 0))
 (defn ^I32 pa-line-target [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align ^I32 avail ^I32 indent ^I32 actual]
  (if (!= actual (ln-justify)) (return -1))
  (let [^I32 from (ln-line-start out i) ^I32 to (ln-visible-line-end text out i)
        ^I32 words (ln-opportunities text from to)
-       ^I32 kind (ln-justify-kind (pa-align-justify align) words)
-       ^:mut ^I32 points (ln-stretch-points text from to kind) ^:mut ^I32 width avail]
-  (if (== kind 3) (set points (pa-shaped-points text buf out i)))
+       ^:mut ^I32 kind (ln-justify-kind (pa-align-justify align) words)
+       ^:mut ^I32 way 0
+       ^:mut ^I32 points 0 ^:mut ^I32 width avail]
+  (comment "`auto` ON A LINE WITH CJK IN IT (B14): separators and the")
+  (comment "boundaries beside its CJK units, not inter-word alone.")
+  (if (and (== (pa-align-justify align) 0) (== (pa-has-cjk text from to) 1))
+   (do (set kind 3) (set way 1)))
+  (set points (ln-stretch-points text from to kind))
+  (if (== kind 3) (set points (pa-shaped-points-way text buf out i way)))
   (let [^I32 mixed (pa-layout-points text buf out i)]
    (if (>= mixed 0)
     (do (set points mixed) (if (== points 0) (return -1))
         (if (== i 0) (set width (- width indent)))
         (if (<= width (ln-line-width out i)) (return -1))
-        (return (- -2 width)))))
+        (return (pa-char-stretch width 0)))))
   (if (== points 0) (return -1))
   (if (== i 0) (set width (- width indent)))
   (if (< width 0) (return -1))
   (if (<= width (ln-line-width out i)) (return -1))
-  (if (== kind 3) (return (- -2 width)))
+  (if (== kind 3) (return (pa-char-stretch width way)))
   (return width)))
 
 (defn ^:pub ^I32 pa-line-stretch [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align ^I32 avail ^I32 indent]
@@ -1844,7 +1862,61 @@
  (if (== tag 1869965170) (return 1)) ; ougr
  (if (== tag 1885888871) (return 1)) ; phag
  (return 0))
-(defn ^I32 pa-character-point [^Cells text ^Cells buf ^Cells vis ^I32 ordered ^I32 first ^I32 k ^I32 last ^I32 words]
+;; B14: CJK's justification opportunities (css-text-3 6.4.2, JLREQ 3.8).
+(defn ^:pub ^I32 pa-cjk-unit [^I32 cp]
+ (comment "A CJK typographic letter unit for `auto`: Han, kana and the")
+ (comment "katakana extensions, bopomofo, and the fullwidth punctuation of")
+ (comment "U+3000-303F and U+FF01-FF60. Not Hangul, which Korean spaces.")
+ (if (< cp 11904) (return 0))
+ (if (and (>= cp 12288) (<= cp 12543)) (return 1))
+ (if (and (>= cp 12544) (<= cp 12591)) (return 1))
+ (if (and (>= cp 12704) (<= cp 12799)) (return 1))
+ (if (and (>= cp 65281) (<= cp 65376)) (return 1))
+ (if (and (>= cp 19968) (<= cp 40959)) (return 1))
+ (if (== (sc-script cp) (sc-han)) (return 1))
+ (return 0))
+(defn ^I32 pa-cjk-wide-punct [^I32 cp]
+ (if (and (>= cp 12288) (<= cp 12351)) (return 1))
+ (if (and (>= cp 65281) (<= cp 65376)) (return 1))
+ (return 0))
+(defn ^:pub ^I32 pa-cjk-opening [^I32 cp]
+ (comment "No opportunity after it: a fullwidth opening bracket (Ps in")
+ (comment "U+3000-303F or U+FF01-FF60) and the curly opening quotes.")
+ (if (or (== cp 8216) (== cp 8220)) (return 1))
+ (if (== (pa-cjk-wide-punct cp) 0) (return 0))
+ (if (== (uc-class-of cp) 14) (return 1))
+ (return 0))
+(defn ^:pub ^I32 pa-cjk-closing [^I32 cp]
+ (comment "No opportunity before it: a fullwidth closing bracket, the curly")
+ (comment "closing quotes, and the ideographic and fullwidth stops and")
+ (comment "commas (JLREQ cl-02, cl-06, cl-07).")
+ (if (or (== cp 8217) (== cp 8221)) (return 1))
+ (if (or (or (== cp 12289) (== cp 12290)) (or (== cp 65292) (== cp 65294))) (return 1))
+ (if (== (pa-cjk-wide-punct cp) 0) (return 0))
+ (if (== (uc-class-of cp) 15) (return 1))
+ (return 0))
+(defn ^:pub ^I32 pa-cjk-inseparable [^I32 cp]
+ (comment "JLREQ cl-08: the dashes and leaders nothing goes between.")
+ (if (or (== cp 8212) (== cp 8213)) (return 1))
+ (if (or (== cp 8229) (== cp 8230)) (return 1))
+ (return 0))
+(defn ^:pub ^I32 pa-cjk-forbids [^I32 left ^I32 right]
+ (comment "Whether JLREQ forbids stretching between these two units: inside")
+ (comment "a bracket (after the opening one, before the closing one or a")
+ (comment "stop or comma) or between two inseparables -- the space a")
+ (comment "`text-spacing-trim` took from a mark's blank half is not given")
+ (comment "back on its inner side.")
+ (if (== (pa-cjk-opening left) 1) (return 1))
+ (if (== (pa-cjk-closing right) 1) (return 1))
+ (if (and (== (pa-cjk-inseparable left) 1) (== (pa-cjk-inseparable right) 1)) (return 1))
+ (return 0))
+(defn ^:pub ^I32 pa-has-cjk [^Cells text ^I32 from ^I32 to]
+ (let [^:mut ^I32 i from]
+  (while (< i to)
+   (do (if (== (pa-cjk-unit (cells-at text i)) 1) (return 1))
+       (set i (+ i 1))))
+  (return 0)))
+(defn ^I32 pa-character-point [^Cells text ^Cells buf ^Cells vis ^I32 ordered ^I32 first ^I32 k ^I32 last ^I32 words ^I32 way]
  (if (>= (+ k 1) (- last first)) (return 0))
  (let [^I32 current (pa-step vis ordered first k) ^:mut ^I32 next-k (+ k 1)
        ^I32 current-flags (sh-layout-flags buf current)]
@@ -1867,8 +1939,17 @@
           (if (or (<= edge 0) (>= edge (cells-len text))) (return 0))
           (if (== (gr-break-between text (- edge 1)) 0) (return 0))
           (let [^I32 cb (pa-grapheme-base text c) ^I32 nb (pa-grapheme-base text n)
-                ^I32 ccp (cells-at text cb) ^I32 ncp (cells-at text nb)]
+                ^I32 ccp (cells-at text cb) ^I32 ncp (cells-at text nb)
+                ^I32 cunit (pa-cjk-unit ccp) ^I32 nunit (pa-cjk-unit ncp)]
+           (if (== way 1)
+            (do (if (== (ln-word-separator ccp) 1) (return 1))
+                (if (== (ln-word-separator ncp) 1) (return 0))
+                (if (and (== cunit 0) (== nunit 0)) (return 0))))
            (if (and (< ccp 1536) (< ncp 1536)) (return 1))
+           (if (== (pa-cjk-forbids ccp ncp) 1) (return 0))
+           (comment "A CJK unit is in no cursive script, so neither side of")
+           (comment "its boundary joins: no script lookup.")
+           (if (or (== cunit 1) (== nunit 1)) (return 1))
            (let [^I32 cs (sc-ot-tag (sc-ot-script ccp)) ^I32 ns (sc-ot-tag (sc-ot-script ncp))]
            (if (and (== cs ns) (== (pa-cursive-script cs) 1)) (return 0))))
           (return 1))))
@@ -1876,15 +1957,18 @@
   (return 0)))
 (defn ^I32 pa-stretch-count [^Cells text ^Cells buf ^Cells vis ^I32 ordered ^I32 first ^I32 last ^I32 from ^I32 to ^I32 stretch]
  (if (>= stretch -1) (return (ln-opportunities text from to)))
- (let [^:mut ^I32 k 0 ^:mut ^I32 n 0 ^I32 words (ln-opportunities text from to)]
+ (let [^:mut ^I32 k 0 ^:mut ^I32 n 0 ^I32 words (ln-opportunities text from to)
+       ^I32 way (pa-stretch-way stretch)]
   (while (< k (- last first))
-   (do (set n (+ n (pa-character-point text buf vis ordered first k last words))) (set k (+ k 1))))
+   (do (set n (+ n (pa-character-point text buf vis ordered first k last words way))) (set k (+ k 1))))
   (return n)))
-(defn ^:pub ^I32 pa-shaped-points [^Cells text ^Cells buf ^Cells out ^I32 line]
+(defn ^:pub ^I32 pa-shaped-points-way [^Cells text ^Cells buf ^Cells out ^I32 line ^I32 way]
  (let [^I32 from (ln-line-start out line) ^I32 to (ln-visible-line-end text out line)
        ^I32 first (pa-walk-first buf from to out 0) ^I32 last (pa-walk-last buf from to out 0)]
   (if (< first 0) (return 0))
-  (return (pa-stretch-count text buf out 0 first last from to -2))))
+  (return (pa-stretch-count text buf out 0 first last from to (pa-char-stretch 0 way)))))
+(defn ^:pub ^I32 pa-shaped-points [^Cells text ^Cells buf ^Cells out ^I32 line]
+ (return (pa-shaped-points-way text buf out line 0)))
 
 (defn ^I32 pa-layout-points [^Cells text ^Cells buf ^Cells out ^I32 line]
  (let [^I32 from (ln-line-start out line) ^I32 to (ln-visible-line-end text out line)
@@ -1894,7 +1978,7 @@
   (return (pa-stretch-count text buf out 0 first last from to -2))))
 
 (defn ^I32 pa-stretch-point [^Cells text ^Cells buf ^Cells vis ^I32 ordered ^I32 first ^I32 k ^I32 last ^I32 stretch ^I32 c ^I32 seen ^I32 words]
- (if (< stretch -1) (return (pa-character-point text buf vis ordered first k last words)))
+ (if (< stretch -1) (return (pa-character-point text buf vis ordered first k last words (pa-stretch-way stretch))))
  (if (== c seen) (return 0))
  (return (ln-word-separator (cells-at text c))))
 

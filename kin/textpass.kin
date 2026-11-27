@@ -152,7 +152,7 @@
             [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr wm-vertical-lr]]
             [nome.vertical :refer [vt-active vt-orientations vt-shape]]
-            [nome.cjkspace :refer [cj-engaged cj-prepare cj-lines]]
+            [nome.cjkspace :refer [cj-engaged cj-prepare cj-lines cj-index]]
             [nome.dlbuild :refer [tx-stride bg-none dk-stride dk-beneath
                                   dk-through dk-dotted dk-dashed dk-wavy]]
             [nome.displaylist :refer [dl-srgb]]
@@ -2331,6 +2331,10 @@
             (tp-select-intrinsic boxes nodes attrs text t rows sizes faces ff
                                  fnm ftx cover ranges memo owner el pface root
                                  bface intr b)
+            (comment "B14: the line edges' CJK trims and gaps, which the fit")
+            (comment "below tries before it gives a break up (after the")
+            (comment "intrinsic sizes, which measure the paragraph unbroken).")
+            (cj-index cps cjk lx)
             (comment "A FIRST LINE'S SECOND BREAKING KEEPS THE FIRST'S INTRINSIC")
             (comment "SIZES (CD15): at its max-content all of it is the first line")
             (comment "and styled, which is how the first breaking measured it.")
@@ -2422,6 +2426,7 @@
                           (if (== (bit-and gathered 3) 2) (ib-index boxes t rows model cps owner buf lx))
                           (cb-index-ws cps controls boundaries lx)
                           (ln-refine cps buf precision lx painted)
+                          (cj-index cps cjk lx)
                           (set count (pa-lines-indent-x cps buf lx avail out
                                                         indent))
                           (pa-retab cps buf out tabw half indent))))))

@@ -21,8 +21,8 @@
    :status "partial" :note "Production inline fragments and tailored line breaking; selected CSS Text WPT cases still differ."
    :refs ["D1169" "D1170" "D1203" "D1365" "docs/research/css-text-controls.md"]}
   {:name "CJK spacing" :properties "text-autospace|text-spacing-trim"
-   :status "partial" :note "Horizontal text: the 1/8 em autospace gap between ideographs and Latin letters or digits (no-autospace, ideograph-alpha, ideograph-numeric; not at line edges; the innermost element at a boundary decides); fullwidth punctuation trimmed by the font's halt (half an em without one) for adjacent pairs, trim-start/trim-both/trim-all/space-first at line edges, and a line-end closing mark when the line would not fit. punctuation, replace, vertical text and trying the trimmed width before giving up a break are not done."
-   :refs ["D1365" "SPEC.md"]}
+   :status "partial" :note "Horizontal text: the 1/8 em autospace gap between ideographs and Latin letters or digits (no-autospace, ideograph-alpha, ideograph-numeric; not at line edges; the innermost element at a boundary decides); fullwidth punctuation trimmed by the font's halt (half an em without one) for adjacent pairs, trim-start/trim-both/trim-all/space-first at line edges, and a line-end closing mark when the line would not fit; the line breaker measures those edge trims and gaps, so a line that fits only trimmed is kept. punctuation, replace and vertical text are not done."
+   :refs ["D1365" "D1367" "SPEC.md"]}
   {:name "Vertical text orientation" :properties "text-orientation|text-combine-upright"
    :status "partial" :note "In a vertical-rl or sideways-rl document, UAX #50 orientation, automatic vert alternates, vmtx advances and VORG origins set upright glyphs; sideways runs are painted turned; text-combine-upright all and digits N set compositions in one em. vertical-lr, sideways-lr and orthogonal flows are not turned yet."
    :refs ["D1353" "SPEC.md"]}
@@ -57,8 +57,8 @@
    :status "partial" :note "Rounded shadows, glyph copies and outline rings; blur work is bounded."
    :refs ["D1174" "D1175" "D1176" "docs/research/css-shadows.md"]}
   {:name "Sizing and alignment" :properties "aspect-ratio|text-align-last|text-justify|gap|row-gap|column-gap"
-   :status "partial" :note "Preferred ratios, last-line alignment, justification and percentage flex gaps; see fragment coverage gaps."
-   :refs ["D1177" "D1178" "D1179" "ROADMAP.md#phase-8--conformance-performance-parallelism"]}
+   :status "partial" :note "Preferred ratios, last-line alignment, justification and percentage flex gaps; text-justify auto stretches a CJK line at its separators and beside CJK units, and nothing is stretched inside fullwidth brackets, before stops or between leaders (JLREQ); see fragment coverage gaps."
+   :refs ["D1177" "D1178" "D1179" "D1367" "ROADMAP.md#phase-8--conformance-performance-parallelism"]}
   {:name "Counter styles" :properties "list-style-type|counter-(reset|increment|set)"
    :status "partial" :note "Named counter styles reach production; only one of two selected counter-style WPT cases matches."
    :refs ["D1180" "docs/research/css-counter-rules.md"]}

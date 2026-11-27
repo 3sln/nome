@@ -135,6 +135,34 @@ pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut
     }
     return 1;
 }
+pub fn ln_edge_marker() -> i32 {
+    return -1365001;
+}
+pub fn ln_core_len(lx: &mut crate::port::Cells) -> i32 {
+    // The index's length without the edge columns.
+    let total: i32 = crate::port::cells_len(lx);
+    if total > 2 {
+        if crate::port::cells_at(lx, total - 1) == ln_edge_marker() {
+            return total - (((crate::port::cells_at(lx, 0) + 1) * 2) + 1);
+        }
+    }
+    return total;
+}
+pub fn ln_edge_debt(lx: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // What a line from `from` to its measured end `to` changes by at
+    // its two edges; nought without the edge columns.
+    let total: i32 = crate::port::cells_len(lx);
+    if total > 2 {
+        if crate::port::cells_at(lx, total - 1) == ln_edge_marker() {
+            let n: i32 = crate::port::cells_at(lx, 0);
+            let at: i32 = total - (((n + 1) * 2) + 1);
+            if ((from >= 0) && (from < to)) && (to <= n) {
+                return crate::port::cells_at(lx, at + to) + crate::port::cells_at(lx, (at + n + 1) + from);
+            }
+        }
+    }
+    return 0;
+}
 pub(crate) fn ln_indexed(text: &mut crate::port::Cells, lx: &mut crate::port::Cells) -> i32 {
     // 1 when `lx` is an index of a text this long.
     if crate::port::cells_len(lx) == 0 {
@@ -146,9 +174,9 @@ pub(crate) fn ln_indexed(text: &mut crate::port::Cells, lx: &mut crate::port::Ce
     return 1;
 }
 pub(crate) fn ln_paint_index_length(lx: &mut crate::port::Cells, n: i32) -> i32 {
-    if crate::port::cells_len(lx) > 1 {
-        if crate::port::cells_at(lx, crate::port::cells_len(lx) - 1) == -1170001 {
-            let total: i32 = crate::port::cells_len(lx);
+    let total: i32 = ln_core_len(lx);
+    if total > 1 {
+        if crate::port::cells_at(lx, total - 1) == -1170001 {
             if (total == ((n * 4) + 5)) || (total == ((n * 6) + 8)) {
                 return total;
             }
@@ -199,7 +227,7 @@ pub fn ln_css_marker() -> i32 {
     return -1170001;
 }
 pub fn ln_css_at(lx: &mut crate::port::Cells, at: i32, field: i32) -> i32 {
-    let total: i32 = crate::port::cells_len(lx);
+    let total: i32 = ln_core_len(lx);
     if total < 2 {
         return -1;
     }
@@ -222,7 +250,7 @@ pub fn ln_css_wraps(lx: &mut crate::port::Cells, at: i32) -> i32 {
     return 1;
 }
 pub fn ln_css_mode(mut lx: &mut crate::port::Cells, mode: i32) -> i32 {
-    let total: i32 = crate::port::cells_len(lx);
+    let total: i32 = ln_core_len(lx);
     if total > 1 {
         if crate::port::cells_at(lx, total - 1) == ln_css_marker() {
             let n: i32 = crate::port::cells_at(lx, 0);
@@ -256,13 +284,14 @@ pub fn ln_visible_end_x(text: &mut crate::port::Cells, lx: &mut crate::port::Cel
     }
     let mut e: i32 = end;
     let mut going: i32 = 1;
+    let core: i32 = ln_core_len(lx);
     while (e > start) && (going == 1) {
         let cp: i32 = crate::port::cells_at(text, e - 1);
         let ws: i32 = ln_css_at(lx, e - 1, 0);
         if (cp == 10) || (cp == 13) {
             e -= 1;
         } else if ((ln_unmeasured(cp) == 1) || (ws_other_separator(cp) == 1)) && ((ws != ws_pre()) && (ws != ws_break_spaces())) {
-            if (ws == ws_pre_wrap()) && (crate::port::cells_at(lx, crate::port::cells_len(lx) - 2) == 2) {
+            if (ws == ws_pre_wrap()) && (crate::port::cells_at(lx, core - 2) == 2) {
                 going = 0;
             } else {
                 e -= 1;
@@ -277,7 +306,7 @@ pub fn ln_inline_marker() -> i32 {
     return -1169001;
 }
 pub(crate) fn ln_inline_extra(lx: &mut crate::port::Cells, n: i32, from: i32, to: i32) -> i32 {
-    if crate::port::cells_len(lx) >= ((n * 4) + 6) {
+    if ln_core_len(lx) >= ((n * 4) + 6) {
         if crate::port::cells_at(lx, (n * 2) + 3) == ln_inline_marker() {
             return crate::port::cells_at(lx, ((n * 2) + 4) + from);
         }
@@ -301,7 +330,7 @@ pub fn ln_width_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, l
     if to <= from {
         return 0;
     }
-    return (crate::port::cells_at(lx, 2 + to) - crate::port::cells_at(lx, 2 + from)) + ln_inline_extra(lx, n, from, to);
+    return ((crate::port::cells_at(lx, 2 + to) - crate::port::cells_at(lx, 2 + from)) + ln_inline_extra(lx, n, from, to)) + ln_edge_debt(lx, from, to);
 }
 pub fn ln_paint_width_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, start: i32, end: i32, room: i32) -> i32 {
     let fit: i32 = ln_width_x(text, buf, lx, start, end);
@@ -401,11 +430,12 @@ pub(crate) fn ln_cluster_fit(text: &mut crate::port::Cells, buf: &mut crate::por
     let mut best: i32 = -1;
     let mut i: i32 = start;
     let mut going: i32 = 1;
+    let core: i32 = ln_core_len(lx);
     while going == 1 {
         if i >= limit {
             going = 0;
         } else if gr_break_from(text, start, i) == 1 {
-            if (ln_css_at(lx, i, 0) < 0) || ((ln_css_at(lx, i, 1) < ln_css_no_wrap()) && ((ln_css_at(lx, i, 1) > 0) && ((crate::port::cells_at(lx, crate::port::cells_len(lx) - 2) != 1) || (ln_css_at(lx, i, 1) == ln_ow_anywhere())))) {
+            if (ln_css_at(lx, i, 0) < 0) || ((ln_css_at(lx, i, 1) < ln_css_no_wrap()) && ((ln_css_at(lx, i, 1) > 0) && ((crate::port::cells_at(lx, core - 2) != 1) || (ln_css_at(lx, i, 1) == ln_ow_anywhere())))) {
                 let end: i32 = i + 1;
                 if ln_width_x(text, buf, lx, start, end) <= avail {
                     best = end;

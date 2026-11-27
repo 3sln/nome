@@ -6,6 +6,8 @@ package cjkspacetest
 import (
 	"nome/cjkspace"
 	"nome/linebreak"
+	"nome/lines"
+	"nome/para"
 	"nome/port"
 	"nome/usedtext"
 	"testing"
@@ -211,4 +213,106 @@ func TestKeepAllHoldsHangulTogether(t *testing.T) {
 	port.AssertEq(t, linebreak.LbBreakBetweenT(0, text, 0), linebreak.LbOpportunity(), "normal breaks between syllables")
 	port.AssertEq(t, linebreak.LbBreakBetweenT(keep, text, 0), linebreak.LbNoBreak(), "keep-all does not")
 	port.AssertEq(t, linebreak.LbBreakBetweenT(keep, text, 2), linebreak.LbOpportunity(), "but the space is still a break")
+}
+
+func cjtMarks(st *port.Cells, cps *port.Cells, value int32) int32 {
+	// 「語」 with each mark's trim half an em (8000 LU), nothing trimmed.
+	var kinds *port.Cells = port.NewCells()
+	port.CellsPush(kinds, cjkspace.CjOpening())
+	port.CellsPush(kinds, 0)
+	port.CellsPush(kinds, cjkspace.CjClosing())
+	port.CellsPush(cps, 12300)
+	port.CellsPush(cps, 35486)
+	port.CellsPush(cps, 12301)
+	cjtState(st, kinds, value)
+	port.CellsSet(st, 3, -4000)
+	port.CellsSet(st, (2*cjkspace.CjStride())+3, -4000)
+	return 0
+}
+
+func TestTheEdgesTheBreakerMeasures(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	var cps *port.Cells = port.NewCells()
+	cjtMarks(st, cps, 0)
+	port.AssertEq(t, cjkspace.CjStartDebt(cps, st, 0), 0, "normal keeps a first line's opening mark full")
+	port.AssertEq(t, cjkspace.CjEndDebt(cps, st, 3), -4000, "normal may trim a line-end closing mark: the fit tries it")
+	port.AssertEq(t, cjkspace.CjEndDebt(cps, st, 2), 0, "a line ending at the ideograph changes nothing")
+	port.AssertEq(t, cjkspace.CjEndDebt(cps, st, 0), 0, "an empty line nothing")
+	port.CellsSet(st, 2, 1)
+	port.AssertEq(t, cjkspace.CjStartDebt(cps, st, 0), 4000, "a collapsed opening mark is full again at a normal line start")
+	port.CellsSet(st, (2*cjkspace.CjStride())+2, 1)
+	port.AssertEq(t, cjkspace.CjEndDebt(cps, st, 3), 0, "a closing mark trimmed already is not trimmed twice")
+	var st2 *port.Cells = port.NewCells()
+	var cps2 *port.Cells = port.NewCells()
+	cjtMarks(st2, cps2, 3)
+	port.AssertEq(t, cjkspace.CjStartDebt(cps2, st2, 0), -4000, "trim-start trims it")
+	port.CellsSet(st2, cjkspace.CjStride()+5, 1000)
+	port.CellsSet(st2, cjkspace.CjStride()+6, 1000)
+	port.AssertEq(t, cjkspace.CjStartDebt(cps2, st2, 1), -1000, "a line starting after a gap loses the gap")
+	port.AssertEq(t, cjkspace.CjEndDebt(cps2, st2, 2), -1000, "a line ending before one too")
+	var st3 *port.Cells = port.NewCells()
+	var cps3 *port.Cells = port.NewCells()
+	cjtMarks(st3, cps3, 1)
+	port.AssertEq(t, cjkspace.CjEndDebt(cps3, st3, 3), 0, "space-all never trims")
+}
+
+func TestTheEdgeColumns(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	var cps *port.Cells = port.NewCells()
+	var lx *port.Cells = port.NewCells()
+	cjtMarks(st, cps, 3)
+	// A three-character index: n, tailor, W[0..3], three breaks.
+	port.CellsPush(lx, 3)
+	port.CellsPush(lx, 0)
+	port.CellsPush(lx, 0)
+	port.CellsPush(lx, 8000)
+	port.CellsPush(lx, 16000)
+	port.CellsPush(lx, 24000)
+	port.CellsPush(lx, 0)
+	port.CellsPush(lx, 0)
+	port.CellsPush(lx, 1)
+	port.AssertEq(t, cjkspace.CjIndex(cps, st, lx), 1, "the columns are written")
+	port.AssertEq(t, port.CellsLen(lx), 18, "END and START for x = 0..3 and the marker")
+	port.AssertEq(t, port.CellsAt(lx, 17), lines.LnEdgeMarker(), "last")
+	port.AssertEq(t, lines.LnCoreLen(lx), 9, "and read past")
+	port.AssertEq(t, lines.LnEdgeDebt(lx, 0, 3), -8000, "both marks of 「語」 under trim-start")
+	port.AssertEq(t, lines.LnEdgeDebt(lx, 1, 3), -4000, "only the closing one from the ideograph")
+	port.AssertEq(t, lines.LnEdgeDebt(lx, 2, 2), 0, "an empty line nothing")
+	port.AssertEq(t, cjkspace.CjIndex(cps, st, lx), 0, "never twice")
+	var st5 *port.Cells = port.NewCells()
+	var cps5 *port.Cells = port.NewCells()
+	var lx5 *port.Cells = port.NewCells()
+	port.CellsPush(cps5, 35486)
+	cjtState(st5, cps5, 0)
+	port.CellsSet(st5, 0, 0)
+	port.CellsPush(lx5, 1)
+	port.CellsPush(lx5, 0)
+	port.CellsPush(lx5, 0)
+	port.CellsPush(lx5, 8000)
+	port.CellsPush(lx5, 1)
+	port.AssertEq(t, cjkspace.CjIndex(cps5, st5, lx5), 0, "a paragraph with no edge to change gets no columns")
+	port.AssertEq(t, port.CellsLen(lx5), 5, "and its index is as it was")
+}
+
+func TestWhatCjkJustifiesAt(t *testing.T) {
+	port.AssertEq(t, para.PaCjkUnit(35486), 1, "an ideograph")
+	port.AssertEq(t, para.PaCjkUnit(12354), 1, "hiragana")
+	port.AssertEq(t, para.PaCjkUnit(12290), 1, "the ideographic full stop")
+	port.AssertEq(t, para.PaCjkUnit(65288), 1, "a fullwidth parenthesis")
+	port.AssertEq(t, para.PaCjkUnit(54620), 0, "not Hangul, which Korean spaces")
+	port.AssertEq(t, para.PaCjkUnit(65), 0, "not Latin")
+	port.AssertEq(t, para.PaCjkForbids(12300, 35486), 1, "nothing after an opening bracket")
+	port.AssertEq(t, para.PaCjkForbids(35486, 12301), 1, "nothing before a closing one")
+	port.AssertEq(t, para.PaCjkForbids(35486, 12290), 1, "or a full stop")
+	port.AssertEq(t, para.PaCjkForbids(35486, 12289), 1, "or a comma")
+	port.AssertEq(t, para.PaCjkForbids(12301, 35486), 0, "after the closing one is fine")
+	port.AssertEq(t, para.PaCjkForbids(35486, 12300), 0, "and before the opening one")
+	port.AssertEq(t, para.PaCjkForbids(8230, 8230), 1, "between two ellipses never")
+	port.AssertEq(t, para.PaCjkForbids(8212, 8213), 1, "nor two dashes")
+	port.AssertEq(t, para.PaCjkForbids(8230, 35486), 0, "after an ellipsis is fine")
+	port.AssertEq(t, para.PaCjkForbids(40, 65), 0, "ASCII brackets are not CJK's")
+	port.AssertEq(t, para.PaStretchWidth(para.PaCharStretch(12345, 1)), 12345, "the width survives the way")
+	port.AssertEq(t, para.PaStretchWay(para.PaCharStretch(12345, 1)), 1, "and the way the width")
+	port.AssertEq(t, para.PaStretchWay(para.PaCharStretch(0, 0)), 0, "inter-character is way 0")
+	port.AssertEq(t, para.PaStretchWay(5000), 0, "an inter-word stretch has no way")
 }

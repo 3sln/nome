@@ -1142,8 +1142,30 @@ This stage owns:
   colons by language: Simplified Chinese closing, Traditional Chinese
   centred, Japanese and Korean stops closing and colons centred), and a
   proportional glyph is never trimmed. `auto` is `normal` for both
-  properties. Not done: vertical text, `punctuation`, `replace`, and trying
-  the trimmed width before the breaker gives up a break.
+  properties. THE BREAKER MEASURES THE SAME EDGES (D1367): each line-start
+  and line-end change in width is a column of the line index (END[x] for a
+  line whose measured part ends at x, START[x] for one starting at x), so a
+  line that fits only with its closing mark trimmed, its opening mark
+  trimmed, or without an edge gap is the line chosen -- 8.5's `only if it
+  does not otherwise fit` asked of the fit, not after it -- and an opening
+  mark collapsed by the previous line's closing one is measured full where
+  the line-start rule sets it full. Intrinsic sizes measure the paragraph
+  unbroken, as before. Not done: vertical text, `punctuation`, `replace`.
+
+  **CJK justification (D1367, css-text-3 6.4, JLREQ 3.8).** `text-justify:
+  auto` on a line with a CJK unit (Han, kana, bopomofo, the fullwidth
+  punctuation of U+3000-303F and U+FF01-FF60; not Hangul) stretches at its
+  word separators and at every typographic character unit boundary beside a
+  CJK unit -- 6.4's `inter-word + inter-ideograph` compromise -- and never
+  between two non-CJK units; a line with no CJK unit keeps D702's rule
+  (separators, else every cluster boundary). Under `auto` and
+  `inter-character` alike nothing is distributed after a fullwidth opening
+  bracket or curly opening quote, before a fullwidth closing bracket, curly
+  closing quote, ideographic or fullwidth stop or comma, or between two of
+  U+2014, U+2015, U+2025, U+2026 (JLREQ cl-08), so the half a
+  `text-spacing-trim` took is never handed back inside the bracket.
+  Justification here only expands, so the autospace and trim spacing are
+  never compressed (css-text-4's compression applies to a shrinking line).
 
   **CSS font controls select shaping plans (D1171).** Kin applies face
   feature descriptors, inherited `font-variant-*`/`font-kerning`, tracking

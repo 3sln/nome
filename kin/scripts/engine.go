@@ -16886,6 +16886,45 @@ func main() {
         ctape(16000, "", "ko", "한국어"), "0@0,7488 0@8000,7488 0@16000,7488 0@0,15488 0@8000,15488 0@16000,15488 0@0,23488 0@8000,23488")
       check("B14 CJK: yue is a Chinese writing system for line-break normal",
         ctape(8000, "body{line-break:normal}", "yue", "日〜"), "82@0,7488 41@0,15488")
+      // BREAK FITTING WITH TRIMS (8.5: a closing mark at a line's end is
+      // trimmed `only if it does not otherwise fit`, so the breaker must try
+      // the trimmed width before it gives a break up; the line-start trims
+      // and the edge gaps likewise narrow the line the breaker measures).
+      check("B14 CJK fit: normal keeps 語語」 on one line in 2.5 em by trimming the 」",
+        ctape(20000, "", "ja", "語語」"), "92@0,7488 92@8000,7488 38@16000,7488")
+      check("B14 CJK fit: trim-start fits 「語語語 in 3.5 em",
+        ctape(28000, "body{text-spacing-trim:trim-start}", "ja", "「語語語"), "37@-4000,7488 92@4000,7488 92@12000,7488 92@20000,7488")
+      check("B14 CJK fit: space-first fits a trimmed 「語語 on the second line",
+        ctape(20000, "body{text-spacing-trim:space-first}", "ja", "語語「語語"), "92@0,7488 92@8000,7488 37@-4000,15488 92@4000,15488 92@12000,15488")
+      check("B14 CJK fit: an opening bracket a line starts with is measured full again under normal",
+        ctape(20000, "", "ja", "語」「語語"), "92@0,7488 38@8000,7488 37@0,15488 92@8000,15488 92@0,23488")
+      check("B14 CJK fit: a line ending at a Latin letter fits without its trailing gap",
+        ctape(13864, "", "ja", "語A語"), "92@0,7488 18@9000,7488 92@0,15488")
+      check("B14 CJK fit: trim-both at the line end, with the room exactly the trimmed width",
+        ctape(20000, "body{text-spacing-trim:trim-both}", "ja", "語語」語"), "92@0,7488 92@8000,7488 38@16000,7488 92@0,15488")
+      check("B14 CJK fit: space-all keeps 」 full and breaks before it can",
+        ctape(20000, "body{text-spacing-trim:space-all}", "ja", "語語」"), "92@0,7488 92@0,15488 38@8000,15488")
+      // JUSTIFICATION (css-text-3 6.4, JLREQ 3.8): `auto` on a line with CJK
+      // stretches at separators and beside CJK units, not between two Latin
+      // letters; nothing goes inside a bracket, before a stop, or between
+      // two leaders, under `auto` or `inter-character`. The space is gid 1,
+      // 224 units (1792 LU); … is 28, （ 109, ） 110, 。 36; A before A kerns
+      // -7 units (4808 LU).
+      jl := "body{text-align:justify;text-align-last:justify}"
+      check("B14 CJK justify: auto does not stretch between two Latin letters beside CJK",
+        ctape(40000, jl, "ja", "語AA語"), "92@0,7488 18@15164,7488 18@19972,7488 92@32000,7488")
+      check("B14 CJK justify: auto stretches at a space and between ideographs alike",
+        ctape(40000, jl, "ja", "語 語語"), "92@0,7488 1@8000,7488 92@16896,7488 92@32000,7488")
+      check("B14 CJK justify: inter-character puts nothing inside brackets",
+        ctape(48000, jl+"body{text-justify:inter-character}", "ja", "語（語）語"), "92@0,7488 109@12000,7488 92@20000,7488 110@28000,7488 92@40000,7488")
+      check("B14 CJK justify: auto puts nothing before an ideographic full stop",
+        ctape(40000, jl, "ja", "語語。語"), "92@0,7488 92@12000,7488 36@20000,7488 92@32000,7488")
+      check("B14 CJK justify: nothing goes between two ellipses",
+        ctape(40000, jl+"body{text-justify:inter-character}", "ja", "語……語"), "92@0,7488 28@12000,7488 28@20000,7488 92@32000,7488")
+      check("B14 CJK justify: inter-word still stretches only the space",
+        ctape(40000, jl+"body{text-justify:inter-word}", "ja", "語 語語"), "92@0,7488 1@8000,7488 92@24000,7488 92@32000,7488")
+      check("B14 CJK justify: auto with no CJK on the line is inter-word as before",
+        ctape(30000, jl, "en", "AA AA"), "18@0,7488 18@4808,7488 1@9672,7488 18@20328,7488 18@25136,7488")
     }
 
     // D1175: Text Decoration3 4/5.1. Shadow copies retain original glyph ids;

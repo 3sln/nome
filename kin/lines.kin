@@ -166,6 +166,39 @@
             (set at (+ at 1))))))
   (return 1))
 
+;; B14: A LINE'S EDGES CAN BE NARROWER THAN ITS MIDDLE (css-text-4 8.4/8.5).
+;; A closing bracket at a line's end may lose its blank half, an opening one
+;; at its start may lose or regain it, and an autospace gap at either edge
+;; goes. Those depend on where the line starts and ends, not on the text
+;; between, so they are two more columns of the index -- END[x], the change
+;; in width of a line whose measured part ends at x, and START[x], of one
+;; that starts at x -- appended last, after the inline debts and the
+;; white-space controls, behind their own marker, so that every reader of
+;; those finds them where it did (`ln-core-len`). `nome.cjkspace` writes
+;; them (`cj-index`); the fit then tries the trimmed width before it gives
+;; a break up, which is 8.5's `only if it does not otherwise fit` asked of
+;; the breaker instead of after it.
+(defn ^:pub ^I32 ln-edge-marker [] (return -1365001))
+
+(defn ^:pub ^I32 ln-core-len [^Cells lx]
+  (comment "The index's length without the edge columns.")
+  (let [^I32 total (cells-len lx)]
+    (if (> total 2)
+      (if (== (cells-at lx (- total 1)) (ln-edge-marker))
+        (return (- total (+ (* (+ (cells-at lx 0) 1) 2) 1)))))
+    (return total)))
+
+(defn ^:pub ^I32 ln-edge-debt [^Cells lx ^I32 from ^I32 to]
+  (comment "What a line from `from` to its measured end `to` changes by at")
+  (comment "its two edges; nought without the edge columns.")
+  (let [^I32 total (cells-len lx)]
+    (if (> total 2)
+      (if (== (cells-at lx (- total 1)) (ln-edge-marker))
+        (let [^I32 n (cells-at lx 0) ^I32 at (- total (+ (* (+ n 1) 2) 1))]
+          (if (and (and (>= from 0) (< from to)) (<= to n))
+            (return (+ (cells-at lx (+ at to)) (cells-at lx (+ (+ at n 1) from)))))))))
+  (return 0))
+
 (defn ^I32 ln-indexed [^Cells text ^Cells lx]
   (comment "1 when `lx` is an index of a text this long.")
   (if (== (cells-len lx) 0)
@@ -179,9 +212,9 @@
 ;; original font advance contributes no residual. An expanded leader or a
 ;; non-monotone cluster stream keeps the ordinary width path.
 (defn ^I32 ln-paint-index-length [^Cells lx ^I32 n]
-  (if (> (cells-len lx) 1)
-    (if (== (cells-at lx (- (cells-len lx) 1)) -1170001)
-      (let [^I32 total (cells-len lx)]
+  (let [^I32 total (ln-core-len lx)]
+    (if (> total 1)
+      (if (== (cells-at lx (- total 1)) -1170001)
         (if (or (== total (+ (* n 4) 5)) (== total (+ (* n 6) 8))) (return total)))))
   (return (+ n 3)))
 
@@ -215,7 +248,7 @@
 (defn ^:pub ^I32 ln-css-marker [] (return -1170001))
 
 (defn ^:pub ^I32 ln-css-at [^Cells lx ^I32 at ^I32 field]
-  (let [^I32 total (cells-len lx)]
+  (let [^I32 total (ln-core-len lx)]
     (if (< total 2) (return -1))
     (if (!= (cells-at lx (- total 1)) (ln-css-marker)) (return -1))
     (let [^I32 n (cells-at lx 0)]
@@ -229,7 +262,7 @@
   (return 1))
 
 (defn ^:pub ^I32 ln-css-mode [^:mut ^Cells lx ^I32 mode]
-  (let [^I32 total (cells-len lx)]
+  (let [^I32 total (ln-core-len lx)]
     (if (> total 1)
       (if (== (cells-at lx (- total 1)) (ln-css-marker))
         (let [^I32 n (cells-at lx 0)]
@@ -248,13 +281,13 @@
 
 (defn ^:pub ^I32 ln-visible-end-x [^Cells text ^Cells lx ^I32 start ^I32 end]
   (if (< (ln-css-at lx start 0) 0) (return (ln-normal-visible-end text start end)))
-  (let [^:mut ^I32 e end ^:mut ^I32 going 1]
+  (let [^:mut ^I32 e end ^:mut ^I32 going 1 ^I32 core (ln-core-len lx)]
     (while (and (> e start) (== going 1))
       (let [^I32 cp (cells-at text (- e 1)) ^I32 ws (ln-css-at lx (- e 1) 0)]
         (if (or (== cp 10) (== cp 13))
           (set e (- e 1))
           (if (and (or (== (ln-unmeasured cp) 1) (== (ws-other-separator cp) 1)) (and (!= ws (ws-pre)) (!= ws (ws-break-spaces))))
-            (if (and (== ws (ws-pre-wrap)) (== (cells-at lx (- (cells-len lx) 2)) 2))
+            (if (and (== ws (ws-pre-wrap)) (== (cells-at lx (- core 2)) 2))
               (set going 0) (set e (- e 1)))
             (set going 0)))))
     (return e)))
@@ -262,7 +295,7 @@
 (defn ^:pub ^I32 ln-inline-marker [] (return -1169001))
 
 (defn ^I32 ln-inline-extra [^Cells lx ^I32 n ^I32 from ^I32 to]
-  (if (>= (cells-len lx) (+ (* n 4) 6))
+  (if (>= (ln-core-len lx) (+ (* n 4) 6))
     (if (== (cells-at lx (+ (* n 2) 3)) (ln-inline-marker))
       (return (cells-at lx (+ (+ (* n 2) 4) from)))))
   (return 0))
@@ -281,8 +314,9 @@
       (set to n))
     (if (<= to from)
       (return 0))
-    (return (+ (- (cells-at lx (+ 2 to)) (cells-at lx (+ 2 from)))
-               (ln-inline-extra lx n from to)))))
+    (return (+ (+ (- (cells-at lx (+ 2 to)) (cells-at lx (+ 2 from)))
+                  (ln-inline-extra lx n from to))
+               (ln-edge-debt lx from to)))))
 
 (defn ^:pub ^I32 ln-paint-width-x [^Cells text ^Cells buf ^:mut ^Cells lx
                                    ^I32 start ^I32 end ^I32 room]
@@ -384,7 +418,8 @@
   (comment "would be defending a caller that cannot exist (D633).")
   (let [^:mut ^I32 best -1
         ^:mut ^I32 i start
-        ^:mut ^I32 going 1]
+        ^:mut ^I32 going 1
+        ^I32 core (ln-core-len lx)]
     (while (== going 1)
       (do (if (>= i limit)
             (set going 0)
@@ -392,7 +427,7 @@
               (if (or (< (ln-css-at lx i 0) 0)
                       (and (< (ln-css-at lx i 1) (ln-css-no-wrap))
                            (and (> (ln-css-at lx i 1) 0)
-                                (or (!= (cells-at lx (- (cells-len lx) 2)) 1)
+                                (or (!= (cells-at lx (- core 2)) 1)
                                     (== (ln-css-at lx i 1) (ln-ow-anywhere))))))
                (let [^I32 end (+ i 1)]
                 (if (<= (ln-width-x text buf lx start end) avail)

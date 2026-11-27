@@ -205,4 +205,105 @@ public static class Cjkspacetest {
         nome.Port.AssertEq(Linebreak.LbBreakBetweenT(keep, text, 0), Linebreak.LbNoBreak(), "keep-all does not");
         nome.Port.AssertEq(Linebreak.LbBreakBetweenT(keep, text, 2), Linebreak.LbOpportunity(), "but the space is still a break");
     }
+    internal static int CjtMarks(nome.Port.Cells st, nome.Port.Cells cps, int value) {
+        // 「語」 with each mark's trim half an em (8000 LU), nothing trimmed.
+        nome.Port.Cells kinds = nome.Port.NewCells();
+        nome.Port.CellsPush(kinds, Cjkspace.CjOpening());
+        nome.Port.CellsPush(kinds, 0);
+        nome.Port.CellsPush(kinds, Cjkspace.CjClosing());
+        nome.Port.CellsPush(cps, 12300);
+        nome.Port.CellsPush(cps, 35486);
+        nome.Port.CellsPush(cps, 12301);
+        CjtState(st, kinds, value);
+        nome.Port.CellsSet(st, 3, -4000);
+        nome.Port.CellsSet(st, (2 * Cjkspace.CjStride()) + 3, -4000);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestTheEdgesTheBreakerMeasures() {
+        nome.Port.Cells st = nome.Port.NewCells();
+        nome.Port.Cells cps = nome.Port.NewCells();
+        CjtMarks(st, cps, 0);
+        nome.Port.AssertEq(Cjkspace.CjStartDebt(cps, st, 0), 0, "normal keeps a first line's opening mark full");
+        nome.Port.AssertEq(Cjkspace.CjEndDebt(cps, st, 3), -4000, "normal may trim a line-end closing mark: the fit tries it");
+        nome.Port.AssertEq(Cjkspace.CjEndDebt(cps, st, 2), 0, "a line ending at the ideograph changes nothing");
+        nome.Port.AssertEq(Cjkspace.CjEndDebt(cps, st, 0), 0, "an empty line nothing");
+        nome.Port.CellsSet(st, 2, 1);
+        nome.Port.AssertEq(Cjkspace.CjStartDebt(cps, st, 0), 4000, "a collapsed opening mark is full again at a normal line start");
+        nome.Port.CellsSet(st, (2 * Cjkspace.CjStride()) + 2, 1);
+        nome.Port.AssertEq(Cjkspace.CjEndDebt(cps, st, 3), 0, "a closing mark trimmed already is not trimmed twice");
+        nome.Port.Cells st2 = nome.Port.NewCells();
+        nome.Port.Cells cps2 = nome.Port.NewCells();
+        CjtMarks(st2, cps2, 3);
+        nome.Port.AssertEq(Cjkspace.CjStartDebt(cps2, st2, 0), -4000, "trim-start trims it");
+        nome.Port.CellsSet(st2, Cjkspace.CjStride() + 5, 1000);
+        nome.Port.CellsSet(st2, Cjkspace.CjStride() + 6, 1000);
+        nome.Port.AssertEq(Cjkspace.CjStartDebt(cps2, st2, 1), -1000, "a line starting after a gap loses the gap");
+        nome.Port.AssertEq(Cjkspace.CjEndDebt(cps2, st2, 2), -1000, "a line ending before one too");
+        nome.Port.Cells st3 = nome.Port.NewCells();
+        nome.Port.Cells cps3 = nome.Port.NewCells();
+        CjtMarks(st3, cps3, 1);
+        nome.Port.AssertEq(Cjkspace.CjEndDebt(cps3, st3, 3), 0, "space-all never trims");
+    }
+    [Xunit.Fact]
+    public static void TestTheEdgeColumns() {
+        nome.Port.Cells st = nome.Port.NewCells();
+        nome.Port.Cells cps = nome.Port.NewCells();
+        nome.Port.Cells lx = nome.Port.NewCells();
+        CjtMarks(st, cps, 3);
+        // A three-character index: n, tailor, W[0..3], three breaks.
+        nome.Port.CellsPush(lx, 3);
+        nome.Port.CellsPush(lx, 0);
+        nome.Port.CellsPush(lx, 0);
+        nome.Port.CellsPush(lx, 8000);
+        nome.Port.CellsPush(lx, 16000);
+        nome.Port.CellsPush(lx, 24000);
+        nome.Port.CellsPush(lx, 0);
+        nome.Port.CellsPush(lx, 0);
+        nome.Port.CellsPush(lx, 1);
+        nome.Port.AssertEq(Cjkspace.CjIndex(cps, st, lx), 1, "the columns are written");
+        nome.Port.AssertEq(nome.Port.CellsLen(lx), 18, "END and START for x = 0..3 and the marker");
+        nome.Port.AssertEq(nome.Port.CellsAt(lx, 17), Lines.LnEdgeMarker(), "last");
+        nome.Port.AssertEq(Lines.LnCoreLen(lx), 9, "and read past");
+        nome.Port.AssertEq(Lines.LnEdgeDebt(lx, 0, 3), -8000, "both marks of 「語」 under trim-start");
+        nome.Port.AssertEq(Lines.LnEdgeDebt(lx, 1, 3), -4000, "only the closing one from the ideograph");
+        nome.Port.AssertEq(Lines.LnEdgeDebt(lx, 2, 2), 0, "an empty line nothing");
+        nome.Port.AssertEq(Cjkspace.CjIndex(cps, st, lx), 0, "never twice");
+        nome.Port.Cells st5 = nome.Port.NewCells();
+        nome.Port.Cells cps5 = nome.Port.NewCells();
+        nome.Port.Cells lx5 = nome.Port.NewCells();
+        nome.Port.CellsPush(cps5, 35486);
+        CjtState(st5, cps5, 0);
+        nome.Port.CellsSet(st5, 0, 0);
+        nome.Port.CellsPush(lx5, 1);
+        nome.Port.CellsPush(lx5, 0);
+        nome.Port.CellsPush(lx5, 0);
+        nome.Port.CellsPush(lx5, 8000);
+        nome.Port.CellsPush(lx5, 1);
+        nome.Port.AssertEq(Cjkspace.CjIndex(cps5, st5, lx5), 0, "a paragraph with no edge to change gets no columns");
+        nome.Port.AssertEq(nome.Port.CellsLen(lx5), 5, "and its index is as it was");
+    }
+    [Xunit.Fact]
+    public static void TestWhatCjkJustifiesAt() {
+        nome.Port.AssertEq(Para.PaCjkUnit(35486), 1, "an ideograph");
+        nome.Port.AssertEq(Para.PaCjkUnit(12354), 1, "hiragana");
+        nome.Port.AssertEq(Para.PaCjkUnit(12290), 1, "the ideographic full stop");
+        nome.Port.AssertEq(Para.PaCjkUnit(65288), 1, "a fullwidth parenthesis");
+        nome.Port.AssertEq(Para.PaCjkUnit(54620), 0, "not Hangul, which Korean spaces");
+        nome.Port.AssertEq(Para.PaCjkUnit(65), 0, "not Latin");
+        nome.Port.AssertEq(Para.PaCjkForbids(12300, 35486), 1, "nothing after an opening bracket");
+        nome.Port.AssertEq(Para.PaCjkForbids(35486, 12301), 1, "nothing before a closing one");
+        nome.Port.AssertEq(Para.PaCjkForbids(35486, 12290), 1, "or a full stop");
+        nome.Port.AssertEq(Para.PaCjkForbids(35486, 12289), 1, "or a comma");
+        nome.Port.AssertEq(Para.PaCjkForbids(12301, 35486), 0, "after the closing one is fine");
+        nome.Port.AssertEq(Para.PaCjkForbids(35486, 12300), 0, "and before the opening one");
+        nome.Port.AssertEq(Para.PaCjkForbids(8230, 8230), 1, "between two ellipses never");
+        nome.Port.AssertEq(Para.PaCjkForbids(8212, 8213), 1, "nor two dashes");
+        nome.Port.AssertEq(Para.PaCjkForbids(8230, 35486), 0, "after an ellipsis is fine");
+        nome.Port.AssertEq(Para.PaCjkForbids(40, 65), 0, "ASCII brackets are not CJK's");
+        nome.Port.AssertEq(Para.PaStretchWidth(Para.PaCharStretch(12345, 1)), 12345, "the width survives the way");
+        nome.Port.AssertEq(Para.PaStretchWay(Para.PaCharStretch(12345, 1)), 1, "and the way the width");
+        nome.Port.AssertEq(Para.PaStretchWay(Para.PaCharStretch(0, 0)), 0, "inter-character is way 0");
+        nome.Port.AssertEq(Para.PaStretchWay(5000), 0, "an inter-word stretch has no way");
+    }
 }

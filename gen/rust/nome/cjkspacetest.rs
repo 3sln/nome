@@ -3,6 +3,8 @@
 
 use crate::nome::cjkspace::*;
 use crate::nome::linebreak::*;
+use crate::nome::lines::*;
+use crate::nome::para::*;
 use crate::nome::usedtext::*;
 
 #[test]
@@ -204,4 +206,105 @@ fn test_keep_all_holds_hangul_together() {
     crate::port::assert_eq(lb_break_between_t(0, text, 0), lb_opportunity(), "normal breaks between syllables");
     crate::port::assert_eq(lb_break_between_t(keep, text, 0), lb_no_break(), "keep-all does not");
     crate::port::assert_eq(lb_break_between_t(keep, text, 2), lb_opportunity(), "but the space is still a break");
+}
+pub(crate) fn cjt_marks(st: &mut crate::port::Cells, cps: &mut crate::port::Cells, value: i32) -> i32 {
+    // 「語」 with each mark's trim half an em (8000 LU), nothing trimmed.
+    let kinds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(kinds, cj_opening());
+    crate::port::cells_push(kinds, 0);
+    crate::port::cells_push(kinds, cj_closing());
+    crate::port::cells_push(cps, 12300);
+    crate::port::cells_push(cps, 35486);
+    crate::port::cells_push(cps, 12301);
+    cjt_state(st, kinds, value);
+    crate::port::cells_set(st, 3, -4000);
+    crate::port::cells_set(st, (2 * cj_stride()) + 3, -4000);
+    return 0;
+}
+#[test]
+fn test_the_edges_the_breaker_measures() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    cjt_marks(st, cps, 0);
+    crate::port::assert_eq(cj_start_debt(cps, st, 0), 0, "normal keeps a first line's opening mark full");
+    crate::port::assert_eq(cj_end_debt(cps, st, 3), -4000, "normal may trim a line-end closing mark: the fit tries it");
+    crate::port::assert_eq(cj_end_debt(cps, st, 2), 0, "a line ending at the ideograph changes nothing");
+    crate::port::assert_eq(cj_end_debt(cps, st, 0), 0, "an empty line nothing");
+    crate::port::cells_set(st, 2, 1);
+    crate::port::assert_eq(cj_start_debt(cps, st, 0), 4000, "a collapsed opening mark is full again at a normal line start");
+    crate::port::cells_set(st, (2 * cj_stride()) + 2, 1);
+    crate::port::assert_eq(cj_end_debt(cps, st, 3), 0, "a closing mark trimmed already is not trimmed twice");
+    let st2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cps2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    cjt_marks(st2, cps2, 3);
+    crate::port::assert_eq(cj_start_debt(cps2, st2, 0), -4000, "trim-start trims it");
+    crate::port::cells_set(st2, cj_stride() + 5, 1000);
+    crate::port::cells_set(st2, cj_stride() + 6, 1000);
+    crate::port::assert_eq(cj_start_debt(cps2, st2, 1), -1000, "a line starting after a gap loses the gap");
+    crate::port::assert_eq(cj_end_debt(cps2, st2, 2), -1000, "a line ending before one too");
+    let st3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cps3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    cjt_marks(st3, cps3, 1);
+    crate::port::assert_eq(cj_end_debt(cps3, st3, 3), 0, "space-all never trims");
+}
+#[test]
+fn test_the_edge_columns() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    cjt_marks(st, cps, 3);
+    // A three-character index: n, tailor, W[0..3], three breaks.
+    crate::port::cells_push(lx, 3);
+    crate::port::cells_push(lx, 0);
+    crate::port::cells_push(lx, 0);
+    crate::port::cells_push(lx, 8000);
+    crate::port::cells_push(lx, 16000);
+    crate::port::cells_push(lx, 24000);
+    crate::port::cells_push(lx, 0);
+    crate::port::cells_push(lx, 0);
+    crate::port::cells_push(lx, 1);
+    crate::port::assert_eq(cj_index(cps, st, lx), 1, "the columns are written");
+    crate::port::assert_eq(crate::port::cells_len(lx), 18, "END and START for x = 0..3 and the marker");
+    crate::port::assert_eq(crate::port::cells_at(lx, 17), ln_edge_marker(), "last");
+    crate::port::assert_eq(ln_core_len(lx), 9, "and read past");
+    crate::port::assert_eq(ln_edge_debt(lx, 0, 3), -8000, "both marks of 「語」 under trim-start");
+    crate::port::assert_eq(ln_edge_debt(lx, 1, 3), -4000, "only the closing one from the ideograph");
+    crate::port::assert_eq(ln_edge_debt(lx, 2, 2), 0, "an empty line nothing");
+    crate::port::assert_eq(cj_index(cps, st, lx), 0, "never twice");
+    let st5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cps5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lx5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(cps5, 35486);
+    cjt_state(st5, cps5, 0);
+    crate::port::cells_set(st5, 0, 0);
+    crate::port::cells_push(lx5, 1);
+    crate::port::cells_push(lx5, 0);
+    crate::port::cells_push(lx5, 0);
+    crate::port::cells_push(lx5, 8000);
+    crate::port::cells_push(lx5, 1);
+    crate::port::assert_eq(cj_index(cps5, st5, lx5), 0, "a paragraph with no edge to change gets no columns");
+    crate::port::assert_eq(crate::port::cells_len(lx5), 5, "and its index is as it was");
+}
+#[test]
+fn test_what_cjk_justifies_at() {
+    crate::port::assert_eq(pa_cjk_unit(35486), 1, "an ideograph");
+    crate::port::assert_eq(pa_cjk_unit(12354), 1, "hiragana");
+    crate::port::assert_eq(pa_cjk_unit(12290), 1, "the ideographic full stop");
+    crate::port::assert_eq(pa_cjk_unit(65288), 1, "a fullwidth parenthesis");
+    crate::port::assert_eq(pa_cjk_unit(54620), 0, "not Hangul, which Korean spaces");
+    crate::port::assert_eq(pa_cjk_unit(65), 0, "not Latin");
+    crate::port::assert_eq(pa_cjk_forbids(12300, 35486), 1, "nothing after an opening bracket");
+    crate::port::assert_eq(pa_cjk_forbids(35486, 12301), 1, "nothing before a closing one");
+    crate::port::assert_eq(pa_cjk_forbids(35486, 12290), 1, "or a full stop");
+    crate::port::assert_eq(pa_cjk_forbids(35486, 12289), 1, "or a comma");
+    crate::port::assert_eq(pa_cjk_forbids(12301, 35486), 0, "after the closing one is fine");
+    crate::port::assert_eq(pa_cjk_forbids(35486, 12300), 0, "and before the opening one");
+    crate::port::assert_eq(pa_cjk_forbids(8230, 8230), 1, "between two ellipses never");
+    crate::port::assert_eq(pa_cjk_forbids(8212, 8213), 1, "nor two dashes");
+    crate::port::assert_eq(pa_cjk_forbids(8230, 35486), 0, "after an ellipsis is fine");
+    crate::port::assert_eq(pa_cjk_forbids(40, 65), 0, "ASCII brackets are not CJK's");
+    crate::port::assert_eq(pa_stretch_width(pa_char_stretch(12345, 1)), 12345, "the width survives the way");
+    crate::port::assert_eq(pa_stretch_way(pa_char_stretch(12345, 1)), 1, "and the way the width");
+    crate::port::assert_eq(pa_stretch_way(pa_char_stretch(0, 0)), 0, "inter-character is way 0");
+    crate::port::assert_eq(pa_stretch_way(5000), 0, "an inter-word stretch has no way");
 }

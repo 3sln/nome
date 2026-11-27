@@ -18,9 +18,11 @@
 ;; where only its neighbour on the previous line had trimmed it; a closing
 ;; one that ends a line is trimmed for `trim-both` and `trim-all`, and for
 ;; `normal` only where the line would not fit otherwise (8.5's `only if it
-;; does not otherwise fit`; the breaker does not yet try the trimmed width
-;; before it gives up a break -- parking lot); and no autospace gap is left at
-;; a line's edge.
+;; does not otherwise fit`); and no autospace gap is left at a line's edge.
+;; THE BREAKER SEES THE SAME EDGES (`cj-index`): each one's change in width is
+;; a column of the line index, so a line that fits only with its closing
+;; mark trimmed, or its opening one, or without a gap at its edge, is the
+;; line chosen, and `cj-lines` then makes it so.
 ;;
 ;; WHERE A GAP GOES: on the side of the boundary that is NOT the ideograph --
 ;; after a Latin unit that an ideograph follows, before (as a leading offset)
@@ -56,7 +58,8 @@
                                    ut-region-sc ut-region-tc]]
             [nome.para :refer [pa-owner-el]]
             [nome.cssbreak :refer [cb-common-el]]
-            [nome.lines :refer [ln-line-count ln-line-start ln-visible-line-end ln-line-width]]
+            [nome.lines :refer [ln-line-count ln-line-start ln-visible-line-end ln-line-width ln-core-len
+                                ln-edge-marker]]
             [kin.lang :refer [defn return let set while if do comment quot rem
                               + - * < > <= >= == != and or]]))
 
@@ -414,6 +417,65 @@
   (if (== value 2)
     (if (== first 0) (return 1)))
   (return 0))
+
+(defn ^:pub ^I32 cj-start-debt [^Cells cps ^Cells st ^I32 p]
+  (comment "How much wider (negative: narrower) a line starting at `p` is")
+  (comment "than the index measures: `cj-lines`'s line-start rules, asked")
+  (comment "before the break.")
+  (let [^I32 n (cells-len cps) ^:mut ^I32 d 0]
+    (if (>= p n) (return 0))
+    (if (< (cj-at st p 7) 0) (return 0))
+    (if (> (cj-at st p 5) 0) (set d (- 0 (cj-at st p 5))))
+    (if (== (cj-at st p 0) (cj-opening))
+      (let [^:mut ^I32 first 0]
+        (if (== p 0) (set first 1))
+        (if (> p 0)
+          (let [^I32 before (cells-at cps (- p 1))]
+            (if (or (== before 10) (or (== before 13) (== before 8232))) (set first 1))))
+        (let [^I32 want (cj-start-trim (cj-at st p 1) first) ^I32 on (cj-at st p 2)]
+          (if (and (== want 1) (== on 0)) (set d (+ d (cj-at st p 3))))
+          (if (and (== want 0) (== on 1)) (set d (- d (cj-at st p 3)))))))
+    (return d)))
+
+(defn ^:pub ^I32 cj-end-debt [^Cells cps ^Cells st ^I32 p]
+  (comment "Likewise for a line whose measured part ends at `p`: its last")
+  (comment "unit's trailing gap goes, and a closing mark there is trimmed --")
+  (comment "for `normal` only where the line would not fit full, which to the")
+  (comment "breaker is the same thing: the trimmed width is what must fit.")
+  (if (<= p 0) (return 0))
+  (let [^:mut ^I32 e (- p 1) ^:mut ^I32 d 0]
+    (while (and (> e 0) (< (cj-at st e 8) 0)) (set e (- e 1)))
+    (if (< (cj-at st e 8) 0) (return 0))
+    (if (> (cj-at st e 6) 0) (set d (- 0 (cj-at st e 6))))
+    (if (== (cj-at st e 0) (cj-closing))
+      (if (and (!= (cj-at st e 1) 1) (== (cj-at st e 2) 0))
+        (if (>= (cj-at st e 7) 0) (set d (+ d (cj-at st e 3))))))
+    (return d)))
+
+(defn ^:pub ^I32 cj-index [^Cells cps ^Cells st ^:mut ^Cells lx]
+  (comment "The line index's edge columns (`nome.lines`' `ln-edge-debt`):")
+  (comment "END[x] then START[x] for x = 0..n, then the marker. Nothing for")
+  (comment "a paragraph `cj-prepare` left alone, or an index of another text.")
+  (let [^I32 n (cells-len cps)]
+    (if (== (cells-len st) 0) (return 0))
+    (if (!= (cells-len st) (* n (cj-stride))) (return 0))
+    (if (== (cells-len lx) 0) (return 0))
+    (if (!= (cells-at lx 0) n) (return 0))
+    (if (!= (ln-core-len lx) (cells-len lx)) (return 0))
+    (let [^:mut ^I32 p 0 ^:mut ^I32 any 0]
+      (while (<= p n)
+        (do (if (!= (cj-end-debt cps st p) 0) (set any 1))
+            (if (!= (cj-start-debt cps st p) 0) (set any 1))
+            (set p (+ p 1))))
+      (if (== any 0) (return 0))
+      (set p 0)
+      (while (<= p n)
+        (do (cells-push lx (cj-end-debt cps st p)) (set p (+ p 1))))
+      (set p 0)
+      (while (<= p n)
+        (do (cells-push lx (cj-start-debt cps st p)) (set p (+ p 1))))
+      (cells-push lx (ln-edge-marker))))
+  (return 1))
 
 (defn ^:pub ^I32 cj-lines [^Cells cps ^:mut ^Cells buf ^:mut ^Cells st ^:mut ^Cells out
                            ^Cells rooms ^I32 indent]

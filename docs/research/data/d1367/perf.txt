@@ -1,0 +1,15 @@
+D1367 vs 23723e18 (main before D1367), five interleaved rounds (order alternating), driver-go --stage=render, CPU s (children user+sys). small60 = bench/path10x/smalldoc.py 0..59, book12 = kin/scripts/benchbook.py 12, cjk = 600 justified Japanese paragraphs of 60 units (brackets, stops, ellipses, Latin, digits, spaces) in NotoSansCJKjpVertical.otf (its output changes by design).
+small60 base: min 1.591 median 1.640  1.705 1.591 1.640 1.623 1.686
+small60 head: min 1.576 median 1.610  1.576 1.592 1.694 1.670 1.610
+small60 outputs identical: True
+book12 base: min 0.855 median 0.866  0.877 0.862 0.866 0.855 0.869
+book12 head: min 0.847 median 0.869  0.889 0.847 0.869 0.855 0.884
+book12 outputs identical: True
+cjk base: min 0.121 median 0.124  0.124 0.121 0.128 0.122 0.126
+cjk head: min 0.164 median 0.165  0.167 0.164 0.174 0.164 0.165
+cjk outputs identical: False
+Where the cjk document's time goes (scratchpad cjkperf.py, five interleaved rounds of three renders each, per-render CPU s; drv-head is D1367 before the cursive-lookup skip, drv-head2 is D1367):
+cjk.html (justified, spaces) drv-base min 0.125 med 0.128  drv-head min 0.171 med 0.179  drv-head2 min 0.169 med 0.172
+cjk-left.html (not justified) drv-base min 0.114 med 0.119  drv-head min 0.115 med 0.120  drv-head2 min 0.115 med 0.118
+cjk-nospace.html (justified, no spaces) drv-base min 0.168 med 0.171  drv-head min 0.167 med 0.175  drv-head2 min 0.164 med 0.170
+So the fit's edge columns cost nothing measurable, and the justified document's increase is its lines with a space now stretched character-wise (D1367's auto) at the cost a space-less CJK line already paid at 23723e18.

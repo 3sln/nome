@@ -1,0 +1,23 @@
+D1367 rebased on 78f41025 (D1366), one gate at a time, kin/scripts/cap; green = exit 0 and no FAIL; engine with NOME_REQUIRE_TOOLS=1 (0 SKIP). unit: go, rust, csharp 1548 laws each.
+docs --lint: exit 0, FAIL lines 0 -- ok adopter links and every fenced block classified; nine snippets match displayed code
+api-diff: exit 0, FAIL lines 0 -- ok embedder declarations and host/api-differences agree
+seams: exit 0, FAIL lines 0 --   11 host files, 8216 kin entry points, 0 seams -- none handed an empty arena
+release-check: exit 0, FAIL lines 0 -- ok release laws 32
+gen kin/hello.kin: exit 0, FAIL lines 0 -- }
+tables: exit 0, FAIL lines 0 --   ok   every generated table matches its source data
+research-index: exit 0, FAIL lines 0 --   ok   research-index: 75 notes indexed with descriptions
+unit: exit 0, FAIL lines 0 --   ok   one law, three languages
+engine: exit 0, FAIL lines 0 --   engine: 4385 of 4385 (100.0%)
+limits: exit 0, FAIL lines 0 --   ok   an oversized tree grant still refuses before host recursion -- the tree depth limit is 256 and this document reac
+identity: exit 0, FAIL lines 0 --   ok   rust and go agree on a 20133482 byte Document
+driver: exit 0, FAIL lines 0 --   ok   one CLI, built twice, answers the same bytes where the hosts agree
+check: exit 0, FAIL lines 0 --   ok   one source, four languages, one answer
+harnesses: exit 0, FAIL lines 0 --   ok   every program on a foreign runtime is capped
+linebreak: exit 0, FAIL lines 0 --   linebreak: 1152912 of 1152912 (100.0%)
+lines: exit 0, FAIL lines 0 --   lines: 1884 of 1884 (100.0%)
+linebox: exit 0, FAIL lines 0 --   linebox: 264 of 264 (100.0%)
+shape: exit 0, FAIL lines 0 --   shape: 1182176 of 1182176 (100.0%)
+textcomplete: exit 0, FAIL lines 0 -- textcomplete: 1225 inputs, 275358 source words, 327 missing (36 listed inputs); 0 failing
+wpt: exit 0, FAIL lines 0 -- wpt PASS
+reftest: exit 0, FAIL lines 0 -- reftest PASS
+drift (on the D1367 commit): exit 0, FAIL lines 0 -- ok no drift

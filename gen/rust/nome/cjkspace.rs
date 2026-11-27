@@ -591,6 +591,118 @@ pub fn cj_start_trim(value: i32, first: i32) -> i32 {
     }
     return 0;
 }
+pub fn cj_start_debt(cps: &mut crate::port::Cells, st: &mut crate::port::Cells, p: i32) -> i32 {
+    // How much wider (negative: narrower) a line starting at `p` is
+    // than the index measures: `cj-lines`'s line-start rules, asked
+    // before the break.
+    let n: i32 = crate::port::cells_len(cps);
+    let mut d: i32 = 0;
+    if p >= n {
+        return 0;
+    }
+    if cj_at(st, p, 7) < 0 {
+        return 0;
+    }
+    if cj_at(st, p, 5) > 0 {
+        d = 0 - cj_at(st, p, 5);
+    }
+    if cj_at(st, p, 0) == cj_opening() {
+        let mut first: i32 = 0;
+        if p == 0 {
+            first = 1;
+        }
+        if p > 0 {
+            let before: i32 = crate::port::cells_at(cps, p - 1);
+            if (before == 10) || ((before == 13) || (before == 8232)) {
+                first = 1;
+            }
+        }
+        let want: i32 = cj_start_trim(cj_at(st, p, 1), first);
+        let on: i32 = cj_at(st, p, 2);
+        if (want == 1) && (on == 0) {
+            d += cj_at(st, p, 3);
+        }
+        if (want == 0) && (on == 1) {
+            d -= cj_at(st, p, 3);
+        }
+    }
+    return d;
+}
+pub fn cj_end_debt(cps: &mut crate::port::Cells, st: &mut crate::port::Cells, p: i32) -> i32 {
+    // Likewise for a line whose measured part ends at `p`: its last
+    // unit's trailing gap goes, and a closing mark there is trimmed --
+    // for `normal` only where the line would not fit full, which to the
+    // breaker is the same thing: the trimmed width is what must fit.
+    if p <= 0 {
+        return 0;
+    }
+    let mut e: i32 = p - 1;
+    let mut d: i32 = 0;
+    while (e > 0) && (cj_at(st, e, 8) < 0) {
+        e -= 1;
+    }
+    if cj_at(st, e, 8) < 0 {
+        return 0;
+    }
+    if cj_at(st, e, 6) > 0 {
+        d = 0 - cj_at(st, e, 6);
+    }
+    if cj_at(st, e, 0) == cj_closing() {
+        if (cj_at(st, e, 1) != 1) && (cj_at(st, e, 2) == 0) {
+            if cj_at(st, e, 7) >= 0 {
+                d += cj_at(st, e, 3);
+            }
+        }
+    }
+    return d;
+}
+pub fn cj_index(cps: &mut crate::port::Cells, st: &mut crate::port::Cells, mut lx: &mut crate::port::Cells) -> i32 {
+    // The line index's edge columns (`nome.lines`' `ln-edge-debt`):
+    // END[x] then START[x] for x = 0..n, then the marker. Nothing for
+    // a paragraph `cj-prepare` left alone, or an index of another text.
+    let n: i32 = crate::port::cells_len(cps);
+    if crate::port::cells_len(st) == 0 {
+        return 0;
+    }
+    if crate::port::cells_len(st) != (n * cj_stride()) {
+        return 0;
+    }
+    if crate::port::cells_len(lx) == 0 {
+        return 0;
+    }
+    if crate::port::cells_at(lx, 0) != n {
+        return 0;
+    }
+    if ln_core_len(lx) != crate::port::cells_len(lx) {
+        return 0;
+    }
+    let mut p: i32 = 0;
+    let mut any: i32 = 0;
+    while p <= n {
+        if cj_end_debt(cps, st, p) != 0 {
+            any = 1;
+        }
+        if cj_start_debt(cps, st, p) != 0 {
+            any = 1;
+        }
+        p += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    p = 0;
+    while p <= n {
+        crate::port::cells_push(lx, cj_end_debt(cps, st, p));
+        p += 1;
+    }
+    p = 0;
+    while p <= n {
+        crate::port::cells_push(lx, cj_start_debt(cps, st, p));
+        p += 1;
+    }
+    crate::port::cells_push(lx, ln_edge_marker());
+    return 1;
+}
 pub fn cj_lines(cps: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut out: &mut crate::port::Cells, rooms: &mut crate::port::Cells, indent: i32) -> i32 {
     // After the break: each line's edges (see the header). `rooms` is
     // each line's available inline size; the first line's is less the

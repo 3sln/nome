@@ -149,6 +149,39 @@ func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) in
 	return 1
 }
 
+func LnEdgeMarker() int32 {
+	return -1365001
+}
+
+func LnCoreLen(lx *port.Cells) int32 {
+	lxV := lx.V
+	// The index's length without the edge columns.
+	var total int32 = int32(len(lxV))
+	if total > 2 {
+		if lxV[total-1] == LnEdgeMarker() {
+			return total - (((lxV[0] + 1) * 2) + 1)
+		}
+	}
+	return total
+}
+
+func LnEdgeDebt(lx *port.Cells, from int32, to int32) int32 {
+	lxV := lx.V
+	// What a line from `from` to its measured end `to` changes by at
+	// its two edges; nought without the edge columns.
+	var total int32 = int32(len(lxV))
+	if total > 2 {
+		if lxV[total-1] == LnEdgeMarker() {
+			var n int32 = lxV[0]
+			var at int32 = total - (((n + 1) * 2) + 1)
+			if ((from >= 0) && (from < to)) && (to <= n) {
+				return lxV[at+to] + lxV[(at+n+1)+from]
+			}
+		}
+	}
+	return 0
+}
+
 func lnIndexed(text *port.Cells, lx *port.Cells) int32 {
 	textV := text.V
 	lxV := lx.V
@@ -164,9 +197,9 @@ func lnIndexed(text *port.Cells, lx *port.Cells) int32 {
 
 func lnPaintIndexLength(lx *port.Cells, n int32) int32 {
 	lxV := lx.V
-	if int32(len(lxV)) > 1 {
-		if lxV[int32(len(lxV))-1] == -1170001 {
-			var total int32 = int32(len(lxV))
+	var total int32 = LnCoreLen(lx)
+	if total > 1 {
+		if lxV[total-1] == -1170001 {
 			if (total == ((n * 4) + 5)) || (total == ((n * 6) + 8)) {
 				return total
 			}
@@ -225,7 +258,7 @@ func LnCssMarker() int32 {
 
 func LnCssAt(lx *port.Cells, at int32, field int32) int32 {
 	lxV := lx.V
-	var total int32 = int32(len(lxV))
+	var total int32 = LnCoreLen(lx)
 	if total < 2 {
 		return -1
 	}
@@ -251,7 +284,7 @@ func LnCssWraps(lx *port.Cells, at int32) int32 {
 
 func LnCssMode(lx *port.Cells, mode int32) int32 {
 	lxV := lx.V
-	var total int32 = int32(len(lxV))
+	var total int32 = LnCoreLen(lx)
 	if total > 1 {
 		if lxV[total-1] == LnCssMarker() {
 			var n int32 = lxV[0]
@@ -290,13 +323,14 @@ func LnVisibleEndX(text *port.Cells, lx *port.Cells, start int32, end int32) int
 	}
 	var e int32 = end
 	var going int32 = 1
+	var core int32 = LnCoreLen(lx)
 	for (e > start) && (going == 1) {
 		var cp int32 = textV[e-1]
 		var ws int32 = LnCssAt(lx, e-1, 0)
 		if (cp == 10) || (cp == 13) {
 			e -= 1
 		} else if ((LnUnmeasured(cp) == 1) || (wspace.WsOtherSeparator(cp) == 1)) && ((ws != wspace.WsPre()) && (ws != wspace.WsBreakSpaces())) {
-			if (ws == wspace.WsPreWrap()) && (lxV[int32(len(lxV))-2] == 2) {
+			if (ws == wspace.WsPreWrap()) && (lxV[core-2] == 2) {
 				going = 0
 			} else {
 				e -= 1
@@ -314,7 +348,7 @@ func LnInlineMarker() int32 {
 
 func lnInlineExtra(lx *port.Cells, n int32, from int32, to int32) int32 {
 	lxV := lx.V
-	if int32(len(lxV)) >= ((n * 4) + 6) {
+	if LnCoreLen(lx) >= ((n * 4) + 6) {
 		if lxV[(n*2)+3] == LnInlineMarker() {
 			return lxV[((n*2)+4)+from]
 		}
@@ -340,7 +374,7 @@ func LnWidthX(text *port.Cells, buf *port.Cells, lx *port.Cells, start int32, en
 	if to <= from {
 		return 0
 	}
-	return (lxV[2+to] - lxV[2+from]) + lnInlineExtra(lx, n, from, to)
+	return ((lxV[2+to] - lxV[2+from]) + lnInlineExtra(lx, n, from, to)) + LnEdgeDebt(lx, from, to)
 }
 
 func LnPaintWidthX(text *port.Cells, buf *port.Cells, lx *port.Cells, start int32, end int32, room int32) int32 {
@@ -449,11 +483,12 @@ func lnClusterFit(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32
 	var best int32 = -1
 	var i int32 = start
 	var going int32 = 1
+	var core int32 = LnCoreLen(lx)
 	for going == 1 {
 		if i >= limit {
 			going = 0
 		} else if graphemes.GrBreakFrom(text, start, i) == 1 {
-			if (LnCssAt(lx, i, 0) < 0) || ((LnCssAt(lx, i, 1) < LnCssNoWrap()) && ((LnCssAt(lx, i, 1) > 0) && ((lxV[int32(len(lxV))-2] != 1) || (LnCssAt(lx, i, 1) == LnOwAnywhere())))) {
+			if (LnCssAt(lx, i, 0) < 0) || ((LnCssAt(lx, i, 1) < LnCssNoWrap()) && ((LnCssAt(lx, i, 1) > 0) && ((lxV[core-2] != 1) || (LnCssAt(lx, i, 1) == LnOwAnywhere())))) {
 				var end int32 = i + 1
 				if LnWidthX(text, buf, lx, start, end) <= avail {
 					best = end

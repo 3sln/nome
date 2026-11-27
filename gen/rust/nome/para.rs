@@ -19,6 +19,7 @@ use crate::nome::script::*;
 use crate::nome::shape::*;
 use crate::nome::sizing::*;
 use crate::nome::tags::*;
+use crate::nome::uctable::*;
 use crate::nome::wspace::*;
 
 pub fn pa_inline_box(boxes: &mut crate::port::Cells, r#box: i32) -> i32 {
@@ -700,9 +701,18 @@ pub fn pa_line_align(text: &mut crate::port::Cells, out: &mut crate::port::Cells
 }
 pub fn pa_stretch_width(stretch: i32) -> i32 {
     if stretch < -1 {
-        return (0 - stretch) - 2;
+        return ((0 - stretch) - 2) / 2;
     }
     return stretch;
+}
+pub fn pa_char_stretch(width: i32, way: i32) -> i32 {
+    return -2 - ((width * 2) + way);
+}
+pub fn pa_stretch_way(stretch: i32) -> i32 {
+    if stretch < -1 {
+        return ((0 - stretch) - 2) % 2;
+    }
+    return 0;
 }
 pub(crate) fn pa_line_target(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32, actual: i32) -> i32 {
     if actual != ln_justify() {
@@ -711,11 +721,19 @@ pub(crate) fn pa_line_target(text: &mut crate::port::Cells, buf: &mut crate::por
     let from: i32 = ln_line_start(out, i);
     let to: i32 = ln_visible_line_end(text, out, i);
     let words: i32 = ln_opportunities(text, from, to);
-    let kind: i32 = ln_justify_kind(pa_align_justify(align), words);
-    let mut points: i32 = ln_stretch_points(text, from, to, kind);
+    let mut kind: i32 = ln_justify_kind(pa_align_justify(align), words);
+    let mut way: i32 = 0;
+    let mut points: i32 = 0;
     let mut width: i32 = avail;
+    // `auto` ON A LINE WITH CJK IN IT (B14): separators and the
+    // boundaries beside its CJK units, not inter-word alone.
+    if (pa_align_justify(align) == 0) && (pa_has_cjk(text, from, to) == 1) {
+        kind = 3;
+        way = 1;
+    }
+    points = ln_stretch_points(text, from, to, kind);
     if kind == 3 {
-        points = pa_shaped_points(text, buf, out, i);
+        points = pa_shaped_points_way(text, buf, out, i, way);
     }
     let mixed: i32 = pa_layout_points(text, buf, out, i);
     if mixed >= 0 {
@@ -729,7 +747,7 @@ pub(crate) fn pa_line_target(text: &mut crate::port::Cells, buf: &mut crate::por
         if width <= ln_line_width(out, i) {
             return -1;
         }
-        return -2 - width;
+        return pa_char_stretch(width, 0);
     }
     if points == 0 {
         return -1;
@@ -744,7 +762,7 @@ pub(crate) fn pa_line_target(text: &mut crate::port::Cells, buf: &mut crate::por
         return -1;
     }
     if kind == 3 {
-        return -2 - width;
+        return pa_char_stretch(width, way);
     }
     return width;
 }
@@ -1957,7 +1975,112 @@ pub fn pa_cursive_script(tag: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn pa_character_point(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, vis: &mut crate::port::Cells, ordered: i32, first: i32, k: i32, last: i32, words: i32) -> i32 {
+pub fn pa_cjk_unit(cp: i32) -> i32 {
+    // A CJK typographic letter unit for `auto`: Han, kana and the
+    // katakana extensions, bopomofo, and the fullwidth punctuation of
+    // U+3000-303F and U+FF01-FF60. Not Hangul, which Korean spaces.
+    if cp < 11904 {
+        return 0;
+    }
+    if (cp >= 12288) && (cp <= 12543) {
+        return 1;
+    }
+    if (cp >= 12544) && (cp <= 12591) {
+        return 1;
+    }
+    if (cp >= 12704) && (cp <= 12799) {
+        return 1;
+    }
+    if (cp >= 65281) && (cp <= 65376) {
+        return 1;
+    }
+    if (cp >= 19968) && (cp <= 40959) {
+        return 1;
+    }
+    if sc_script(cp) == sc_han() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pa_cjk_wide_punct(cp: i32) -> i32 {
+    if (cp >= 12288) && (cp <= 12351) {
+        return 1;
+    }
+    if (cp >= 65281) && (cp <= 65376) {
+        return 1;
+    }
+    return 0;
+}
+pub fn pa_cjk_opening(cp: i32) -> i32 {
+    // No opportunity after it: a fullwidth opening bracket (Ps in
+    // U+3000-303F or U+FF01-FF60) and the curly opening quotes.
+    if (cp == 8216) || (cp == 8220) {
+        return 1;
+    }
+    if pa_cjk_wide_punct(cp) == 0 {
+        return 0;
+    }
+    if uc_class_of(cp) == 14 {
+        return 1;
+    }
+    return 0;
+}
+pub fn pa_cjk_closing(cp: i32) -> i32 {
+    // No opportunity before it: a fullwidth closing bracket, the curly
+    // closing quotes, and the ideographic and fullwidth stops and
+    // commas (JLREQ cl-02, cl-06, cl-07).
+    if (cp == 8217) || (cp == 8221) {
+        return 1;
+    }
+    if ((cp == 12289) || (cp == 12290)) || ((cp == 65292) || (cp == 65294)) {
+        return 1;
+    }
+    if pa_cjk_wide_punct(cp) == 0 {
+        return 0;
+    }
+    if uc_class_of(cp) == 15 {
+        return 1;
+    }
+    return 0;
+}
+pub fn pa_cjk_inseparable(cp: i32) -> i32 {
+    // JLREQ cl-08: the dashes and leaders nothing goes between.
+    if (cp == 8212) || (cp == 8213) {
+        return 1;
+    }
+    if (cp == 8229) || (cp == 8230) {
+        return 1;
+    }
+    return 0;
+}
+pub fn pa_cjk_forbids(left: i32, right: i32) -> i32 {
+    // Whether JLREQ forbids stretching between these two units: inside
+    // a bracket (after the opening one, before the closing one or a
+    // stop or comma) or between two inseparables -- the space a
+    // `text-spacing-trim` took from a mark's blank half is not given
+    // back on its inner side.
+    if pa_cjk_opening(left) == 1 {
+        return 1;
+    }
+    if pa_cjk_closing(right) == 1 {
+        return 1;
+    }
+    if (pa_cjk_inseparable(left) == 1) && (pa_cjk_inseparable(right) == 1) {
+        return 1;
+    }
+    return 0;
+}
+pub fn pa_has_cjk(text: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    let mut i: i32 = from;
+    while i < to {
+        if pa_cjk_unit(crate::port::cells_at(text, i)) == 1 {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn pa_character_point(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, vis: &mut crate::port::Cells, ordered: i32, first: i32, k: i32, last: i32, words: i32, way: i32) -> i32 {
     if (k + 1) >= (last - first) {
         return 0;
     }
@@ -2006,7 +2129,28 @@ pub(crate) fn pa_character_point(text: &mut crate::port::Cells, buf: &mut crate:
             let nb: i32 = pa_grapheme_base(text, n);
             let ccp: i32 = crate::port::cells_at(text, cb);
             let ncp: i32 = crate::port::cells_at(text, nb);
+            let cunit: i32 = pa_cjk_unit(ccp);
+            let nunit: i32 = pa_cjk_unit(ncp);
+            if way == 1 {
+                if ln_word_separator(ccp) == 1 {
+                    return 1;
+                }
+                if ln_word_separator(ncp) == 1 {
+                    return 0;
+                }
+                if (cunit == 0) && (nunit == 0) {
+                    return 0;
+                }
+            }
             if (ccp < 1536) && (ncp < 1536) {
+                return 1;
+            }
+            if pa_cjk_forbids(ccp, ncp) == 1 {
+                return 0;
+            }
+            // A CJK unit is in no cursive script, so neither side of
+            // its boundary joins: no script lookup.
+            if (cunit == 1) || (nunit == 1) {
                 return 1;
             }
             let cs: i32 = sc_ot_tag(sc_ot_script(ccp));
@@ -2027,13 +2171,14 @@ pub(crate) fn pa_stretch_count(text: &mut crate::port::Cells, buf: &mut crate::p
     let mut k: i32 = 0;
     let mut n: i32 = 0;
     let words: i32 = ln_opportunities(text, from, to);
+    let way: i32 = pa_stretch_way(stretch);
     while k < (last - first) {
-        n += pa_character_point(text, buf, vis, ordered, first, k, last, words);
+        n += pa_character_point(text, buf, vis, ordered, first, k, last, words, way);
         k += 1;
     }
     return n;
 }
-pub fn pa_shaped_points(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32) -> i32 {
+pub fn pa_shaped_points_way(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, way: i32) -> i32 {
     let from: i32 = ln_line_start(out, line);
     let to: i32 = ln_visible_line_end(text, out, line);
     let first: i32 = pa_walk_first(buf, from, to, out, 0);
@@ -2041,7 +2186,10 @@ pub fn pa_shaped_points(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
     if first < 0 {
         return 0;
     }
-    return pa_stretch_count(text, buf, out, 0, first, last, from, to, -2);
+    return pa_stretch_count(text, buf, out, 0, first, last, from, to, pa_char_stretch(0, way));
+}
+pub fn pa_shaped_points(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32) -> i32 {
+    return pa_shaped_points_way(text, buf, out, line, 0);
 }
 pub(crate) fn pa_layout_points(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32) -> i32 {
     let from: i32 = ln_line_start(out, line);
@@ -2058,7 +2206,7 @@ pub(crate) fn pa_layout_points(text: &mut crate::port::Cells, buf: &mut crate::p
 }
 pub(crate) fn pa_stretch_point(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, vis: &mut crate::port::Cells, ordered: i32, first: i32, k: i32, last: i32, stretch: i32, c: i32, seen: i32, words: i32) -> i32 {
     if stretch < -1 {
-        return pa_character_point(text, buf, vis, ordered, first, k, last, words);
+        return pa_character_point(text, buf, vis, ordered, first, k, last, words, pa_stretch_way(stretch));
     }
     if c == seen {
         return 0;

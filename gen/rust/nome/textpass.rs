@@ -2553,6 +2553,10 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     ln_refine(cps, buf, precision, lx, painted);
     tp_intrinsic_refined(intr, cps, lx, painted, minlines, maxlines, b);
     tp_select_intrinsic(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, owner, el, pface, root, bface, intr, b);
+    // B14: the line edges' CJK trims and gaps, which the fit
+    // below tries before it gives a break up (after the
+    // intrinsic sizes, which measure the paragraph unbroken).
+    cj_index(cps, cjk, lx);
     // A FIRST LINE'S SECOND BREAKING KEEPS THE FIRST'S INTRINSIC
     // SIZES (CD15): at its max-content all of it is the first line
     // and styled, which is how the first breaking measured it.
@@ -2662,6 +2666,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
                     }
                     cb_index_ws(cps, controls, boundaries, lx);
                     ln_refine(cps, buf, precision, lx, painted);
+                    cj_index(cps, cjk, lx);
                     count = pa_lines_indent_x(cps, buf, lx, avail, out, indent);
                     pa_retab(cps, buf, out, tabw, half, indent);
                 }

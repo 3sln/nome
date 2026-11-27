@@ -633,6 +633,124 @@ func CjStartTrim(value int32, first int32) int32 {
 	return 0
 }
 
+func CjStartDebt(cps *port.Cells, st *port.Cells, p int32) int32 {
+	cpsV := cps.V
+	// How much wider (negative: narrower) a line starting at `p` is
+	// than the index measures: `cj-lines`'s line-start rules, asked
+	// before the break.
+	var n int32 = int32(len(cpsV))
+	var d int32 = 0
+	if p >= n {
+		return 0
+	}
+	if cjAt(st, p, 7) < 0 {
+		return 0
+	}
+	if cjAt(st, p, 5) > 0 {
+		d = 0 - cjAt(st, p, 5)
+	}
+	if cjAt(st, p, 0) == CjOpening() {
+		var first int32 = 0
+		if p == 0 {
+			first = 1
+		}
+		if p > 0 {
+			var before int32 = cpsV[p-1]
+			if (before == 10) || ((before == 13) || (before == 8232)) {
+				first = 1
+			}
+		}
+		var want int32 = CjStartTrim(cjAt(st, p, 1), first)
+		var on int32 = cjAt(st, p, 2)
+		if (want == 1) && (on == 0) {
+			d += cjAt(st, p, 3)
+		}
+		if (want == 0) && (on == 1) {
+			d -= cjAt(st, p, 3)
+		}
+	}
+	return d
+}
+
+func CjEndDebt(cps *port.Cells, st *port.Cells, p int32) int32 {
+	// Likewise for a line whose measured part ends at `p`: its last
+	// unit's trailing gap goes, and a closing mark there is trimmed --
+	// for `normal` only where the line would not fit full, which to the
+	// breaker is the same thing: the trimmed width is what must fit.
+	if p <= 0 {
+		return 0
+	}
+	var e int32 = p - 1
+	var d int32 = 0
+	for (e > 0) && (cjAt(st, e, 8) < 0) {
+		e -= 1
+	}
+	if cjAt(st, e, 8) < 0 {
+		return 0
+	}
+	if cjAt(st, e, 6) > 0 {
+		d = 0 - cjAt(st, e, 6)
+	}
+	if cjAt(st, e, 0) == CjClosing() {
+		if (cjAt(st, e, 1) != 1) && (cjAt(st, e, 2) == 0) {
+			if cjAt(st, e, 7) >= 0 {
+				d += cjAt(st, e, 3)
+			}
+		}
+	}
+	return d
+}
+
+func CjIndex(cps *port.Cells, st *port.Cells, lx *port.Cells) int32 {
+	cpsV := cps.V
+	stV := st.V
+	// The line index's edge columns (`nome.lines`' `ln-edge-debt`):
+	// END[x] then START[x] for x = 0..n, then the marker. Nothing for
+	// a paragraph `cj-prepare` left alone, or an index of another text.
+	var n int32 = int32(len(cpsV))
+	if int32(len(stV)) == 0 {
+		return 0
+	}
+	if int32(len(stV)) != (n * CjStride()) {
+		return 0
+	}
+	if port.CellsLen(lx) == 0 {
+		return 0
+	}
+	if port.CellsAt(lx, 0) != n {
+		return 0
+	}
+	if lines.LnCoreLen(lx) != port.CellsLen(lx) {
+		return 0
+	}
+	var p int32 = 0
+	var any int32 = 0
+	for p <= n {
+		if CjEndDebt(cps, st, p) != 0 {
+			any = 1
+		}
+		if CjStartDebt(cps, st, p) != 0 {
+			any = 1
+		}
+		p += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	p = 0
+	for p <= n {
+		port.CellsPush(lx, CjEndDebt(cps, st, p))
+		p += 1
+	}
+	p = 0
+	for p <= n {
+		port.CellsPush(lx, CjStartDebt(cps, st, p))
+		p += 1
+	}
+	port.CellsPush(lx, lines.LnEdgeMarker())
+	return 1
+}
+
 func CjLines(cps *port.Cells, buf *port.Cells, st *port.Cells, out *port.Cells, rooms *port.Cells, indent int32) int32 {
 	cpsV := cps.V
 	stV := st.V

@@ -23,6 +23,7 @@ import (
 	"nome/shape"
 	"nome/sizing"
 	"nome/tags"
+	"nome/uctable"
 	"nome/wspace"
 )
 
@@ -752,9 +753,20 @@ func PaLineAlign(text *port.Cells, out *port.Cells, i int32, plan int32) int32 {
 
 func PaStretchWidth(stretch int32) int32 {
 	if stretch < -1 {
-		return (0 - stretch) - 2
+		return ((0 - stretch) - 2) / 2
 	}
 	return stretch
+}
+
+func PaCharStretch(width int32, way int32) int32 {
+	return -2 - ((width * 2) + way)
+}
+
+func PaStretchWay(stretch int32) int32 {
+	if stretch < -1 {
+		return ((0 - stretch) - 2) % 2
+	}
+	return 0
 }
 
 func paLineTarget(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32, actual int32) int32 {
@@ -765,10 +777,18 @@ func paLineTarget(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, a
 	var to int32 = lines.LnVisibleLineEnd(text, out, i)
 	var words int32 = lines.LnOpportunities(text, from, to)
 	var kind int32 = lines.LnJustifyKind(PaAlignJustify(align), words)
-	var points int32 = lines.LnStretchPoints(text, from, to, kind)
+	var way int32 = 0
+	var points int32 = 0
 	var width int32 = avail
+	// `auto` ON A LINE WITH CJK IN IT (B14): separators and the
+	// boundaries beside its CJK units, not inter-word alone.
+	if (PaAlignJustify(align) == 0) && (PaHasCjk(text, from, to) == 1) {
+		kind = 3
+		way = 1
+	}
+	points = lines.LnStretchPoints(text, from, to, kind)
 	if kind == 3 {
-		points = PaShapedPoints(text, buf, out, i)
+		points = PaShapedPointsWay(text, buf, out, i, way)
 	}
 	var mixed int32 = paLayoutPoints(text, buf, out, i)
 	if mixed >= 0 {
@@ -782,7 +802,7 @@ func paLineTarget(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, a
 		if width <= lines.LnLineWidth(out, i) {
 			return -1
 		}
-		return -2 - width
+		return PaCharStretch(width, 0)
 	}
 	if points == 0 {
 		return -1
@@ -797,7 +817,7 @@ func paLineTarget(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, a
 		return -1
 	}
 	if kind == 3 {
-		return -2 - width
+		return PaCharStretch(width, way)
 	}
 	return width
 }
@@ -2094,7 +2114,120 @@ func PaCursiveScript(tag int32) int32 {
 	return 0
 }
 
-func paCharacterPoint(text *port.Cells, buf *port.Cells, vis *port.Cells, ordered int32, first int32, k int32, last int32, words int32) int32 {
+func PaCjkUnit(cp int32) int32 {
+	// A CJK typographic letter unit for `auto`: Han, kana and the
+	// katakana extensions, bopomofo, and the fullwidth punctuation of
+	// U+3000-303F and U+FF01-FF60. Not Hangul, which Korean spaces.
+	if cp < 11904 {
+		return 0
+	}
+	if (cp >= 12288) && (cp <= 12543) {
+		return 1
+	}
+	if (cp >= 12544) && (cp <= 12591) {
+		return 1
+	}
+	if (cp >= 12704) && (cp <= 12799) {
+		return 1
+	}
+	if (cp >= 65281) && (cp <= 65376) {
+		return 1
+	}
+	if (cp >= 19968) && (cp <= 40959) {
+		return 1
+	}
+	if script.ScScript(cp) == script.ScHan() {
+		return 1
+	}
+	return 0
+}
+
+func paCjkWidePunct(cp int32) int32 {
+	if (cp >= 12288) && (cp <= 12351) {
+		return 1
+	}
+	if (cp >= 65281) && (cp <= 65376) {
+		return 1
+	}
+	return 0
+}
+
+func PaCjkOpening(cp int32) int32 {
+	// No opportunity after it: a fullwidth opening bracket (Ps in
+	// U+3000-303F or U+FF01-FF60) and the curly opening quotes.
+	if (cp == 8216) || (cp == 8220) {
+		return 1
+	}
+	if paCjkWidePunct(cp) == 0 {
+		return 0
+	}
+	if uctable.UcClassOf(cp) == 14 {
+		return 1
+	}
+	return 0
+}
+
+func PaCjkClosing(cp int32) int32 {
+	// No opportunity before it: a fullwidth closing bracket, the curly
+	// closing quotes, and the ideographic and fullwidth stops and
+	// commas (JLREQ cl-02, cl-06, cl-07).
+	if (cp == 8217) || (cp == 8221) {
+		return 1
+	}
+	if ((cp == 12289) || (cp == 12290)) || ((cp == 65292) || (cp == 65294)) {
+		return 1
+	}
+	if paCjkWidePunct(cp) == 0 {
+		return 0
+	}
+	if uctable.UcClassOf(cp) == 15 {
+		return 1
+	}
+	return 0
+}
+
+func PaCjkInseparable(cp int32) int32 {
+	// JLREQ cl-08: the dashes and leaders nothing goes between.
+	if (cp == 8212) || (cp == 8213) {
+		return 1
+	}
+	if (cp == 8229) || (cp == 8230) {
+		return 1
+	}
+	return 0
+}
+
+func PaCjkForbids(left int32, right int32) int32 {
+	// Whether JLREQ forbids stretching between these two units: inside
+	// a bracket (after the opening one, before the closing one or a
+	// stop or comma) or between two inseparables -- the space a
+	// `text-spacing-trim` took from a mark's blank half is not given
+	// back on its inner side.
+	if PaCjkOpening(left) == 1 {
+		return 1
+	}
+	if PaCjkClosing(right) == 1 {
+		return 1
+	}
+	if (PaCjkInseparable(left) == 1) && (PaCjkInseparable(right) == 1) {
+		return 1
+	}
+	return 0
+}
+
+func PaHasCjk(text *port.Cells, from int32, to int32) int32 {
+	textV := text.V
+	var i int32 = from
+	for i < to {
+		if PaCjkUnit(textV[i]) == 1 {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func paCharacterPoint(text *port.Cells, buf *port.Cells, vis *port.Cells, ordered int32, first int32, k int32, last int32, words int32, way int32) int32 {
 	textV := text.V
 	if (k + 1) >= (last - first) {
 		return 0
@@ -2144,7 +2277,28 @@ func paCharacterPoint(text *port.Cells, buf *port.Cells, vis *port.Cells, ordere
 			var nb int32 = paGraphemeBase(text, n)
 			var ccp int32 = textV[cb]
 			var ncp int32 = textV[nb]
+			var cunit int32 = PaCjkUnit(ccp)
+			var nunit int32 = PaCjkUnit(ncp)
+			if way == 1 {
+				if lines.LnWordSeparator(ccp) == 1 {
+					return 1
+				}
+				if lines.LnWordSeparator(ncp) == 1 {
+					return 0
+				}
+				if (cunit == 0) && (nunit == 0) {
+					return 0
+				}
+			}
 			if (ccp < 1536) && (ncp < 1536) {
+				return 1
+			}
+			if PaCjkForbids(ccp, ncp) == 1 {
+				return 0
+			}
+			// A CJK unit is in no cursive script, so neither side of
+			// its boundary joins: no script lookup.
+			if (cunit == 1) || (nunit == 1) {
 				return 1
 			}
 			var cs int32 = script.ScOtTag(script.ScOtScript(ccp))
@@ -2166,14 +2320,15 @@ func paStretchCount(text *port.Cells, buf *port.Cells, vis *port.Cells, ordered 
 	var k int32 = 0
 	var n int32 = 0
 	var words int32 = lines.LnOpportunities(text, from, to)
+	var way int32 = PaStretchWay(stretch)
 	for k < (last - first) {
-		n += paCharacterPoint(text, buf, vis, ordered, first, k, last, words)
+		n += paCharacterPoint(text, buf, vis, ordered, first, k, last, words, way)
 		k += 1
 	}
 	return n
 }
 
-func PaShapedPoints(text *port.Cells, buf *port.Cells, out *port.Cells, line int32) int32 {
+func PaShapedPointsWay(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, way int32) int32 {
 	var from int32 = lines.LnLineStart(out, line)
 	var to int32 = lines.LnVisibleLineEnd(text, out, line)
 	var first int32 = paWalkFirst(buf, from, to, out, 0)
@@ -2181,7 +2336,11 @@ func PaShapedPoints(text *port.Cells, buf *port.Cells, out *port.Cells, line int
 	if first < 0 {
 		return 0
 	}
-	return paStretchCount(text, buf, out, 0, first, last, from, to, -2)
+	return paStretchCount(text, buf, out, 0, first, last, from, to, PaCharStretch(0, way))
+}
+
+func PaShapedPoints(text *port.Cells, buf *port.Cells, out *port.Cells, line int32) int32 {
+	return PaShapedPointsWay(text, buf, out, line, 0)
 }
 
 func paLayoutPoints(text *port.Cells, buf *port.Cells, out *port.Cells, line int32) int32 {
@@ -2201,7 +2360,7 @@ func paLayoutPoints(text *port.Cells, buf *port.Cells, out *port.Cells, line int
 func paStretchPoint(text *port.Cells, buf *port.Cells, vis *port.Cells, ordered int32, first int32, k int32, last int32, stretch int32, c int32, seen int32, words int32) int32 {
 	textV := text.V
 	if stretch < -1 {
-		return paCharacterPoint(text, buf, vis, ordered, first, k, last, words)
+		return paCharacterPoint(text, buf, vis, ordered, first, k, last, words, PaStretchWay(stretch))
 	}
 	if c == seen {
 		return 0
