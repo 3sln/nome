@@ -2274,10 +2274,15 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		if shrinks > 0 {
 			if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
 				if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) + blocklayout.BmAt(model, b, blocklayout.BmShrunk())) > 0 {
-					var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
 					var hi int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMax())
+					var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
 					var was int32 = port.CellsAt(widths, n+b)
 					var used int32 = port.CellsAt(widths, b)
+					// A RUBY COLUMN IS ITS MAX-CONTENT WIDTH (B14, css-ruby-1
+					// 3.5): its base and its annotations do not break.
+					if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItRubySegment() {
+						lo = hi
+					}
 					if used < lo {
 						used = lo
 					}
@@ -3806,6 +3811,56 @@ func RdItemsOwner(boxes *port.Cells, owner int32) int32 {
 	return 0
 }
 
+func RdAtomicTurn(frags *port.Cells, placed *port.Cells, p int32) int32 {
+	// How placement `p`'s lines are turned (B14): 0 horizontal, 1 a
+	// vertical mode whose blocks run right to left, 2 one whose run
+	// left to right (`vertical-lr`, `sideways-lr`).
+	var f int32 = RdFpAt(placed, p, RdFpFrag())
+	if f < 0 {
+		return 0
+	}
+	var mode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	if wm.WmVertical(mode) == 0 {
+		return 0
+	}
+	if (mode == wm.WmVerticalLr()) || (mode == wm.WmSidewaysLr()) {
+		return 2
+	}
+	return 1
+}
+
+func RdAtomicX(frags *port.Cells, placed *port.Cells, windows *port.Cells, atomics *port.Cells, p int32, at int32) int32 {
+	atomicsV := atomics.V
+	// The page x of atomic row `at` (its line-frame offset and size,
+	// `rd-atomic-stride` cells) on placement `p` of its paragraph. A
+	// vertical paragraph's frame is turned onto the page as
+	// `db-vertical-text` turns its glyphs (B14; an inline-block in
+	// vertical text was placed as if the line were horizontal): its
+	// block offset runs leftward from the right edge under
+	// `vertical-rl`, rightward under `vertical-lr`. A picture's row
+	// (`rd-place-atomics`) is not turned here (parking lot).
+	var turn int32 = RdAtomicTurn(frags, placed, p)
+	var shift int32 = RdLwAt(windows, p, RdLwShift())
+	if turn == 1 {
+		var f int32 = RdFpAt(placed, p, RdFpFrag())
+		var w int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+		return (((RdFpAt(placed, p, RdFpInline()) + w) - shift) - atomicsV[at+3]) - atomicsV[at+5]
+	}
+	if turn == 2 {
+		return (RdFpAt(placed, p, RdFpInline()) + shift) + atomicsV[at+3]
+	}
+	return (RdFpAt(placed, p, RdFpInline()) + atomicsV[at+2]) + RdLwInline(windows, p)
+}
+
+func RdAtomicY(frags *port.Cells, placed *port.Cells, windows *port.Cells, atomics *port.Cells, p int32, at int32) int32 {
+	atomicsV := atomics.V
+	// And its page y: the inline offset, down the page, in vertical text.
+	if RdAtomicTurn(frags, placed, p) > 0 {
+		return (RdFpAt(placed, p, RdFpBlock()) + atomicsV[at+2]) + RdLwInline(windows, p)
+	}
+	return (RdFpAt(placed, p, RdFpBlock()) + atomicsV[at+3]) + RdLwAt(windows, p, RdLwShift())
+}
+
 func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, mode int32, dir int32, firstOwner int32) int32 {
 	atomicsV := atomics.V
 	// Every inline-block on a line, laid out and placed with everything
@@ -3836,8 +3891,8 @@ func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cell
 				if RdFpAt(placed, p, RdFpBox()) == owner {
 					if RdLwHolds(windows, p, atomicsV[at+3], atomicsV[at+5]) == 1 {
 						var page int32 = RdFpAt(placed, p, RdFpPage())
-						var x int32 = (RdFpAt(placed, p, RdFpInline()) + atomicsV[at+2]) + RdLwInline(windows, p)
-						var y int32 = (RdFpAt(placed, p, RdFpBlock()) + atomicsV[at+3]) + RdLwAt(windows, p, RdLwShift())
+						var x int32 = RdAtomicX(frags, placed, windows, atomics, p, at)
+						var y int32 = RdAtomicY(frags, placed, windows, atomics, p, at)
 						rdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed)
 						got += 1
 						// ONE PLACEMENT AND NOT ONE PER FRAGMENT OF

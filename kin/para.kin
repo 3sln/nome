@@ -653,7 +653,12 @@
 (defn ^:pub ^I32 pa-align-pack [^I32 main ^I32 last ^I32 justify]
  (return (+ main (+ (* last 4) (* justify 32)))))
 (defn ^:pub ^I32 pa-align-main [^I32 plan] (return (rem plan 4)))
-(defn ^:pub ^I32 pa-align-justify [^I32 plan] (return (quot plan 32)))
+(defn ^:pub ^I32 pa-align-justify [^I32 plan] (return (rem (quot plan 32) 4)))
+;; B14: A RUBY BASE'S OR ANNOTATION'S LINE (`ruby-align: space-around`,
+;; css-ruby-1 4.1) is justified with half a gap at each end besides: 128 on
+;; top of a justified plan, the stretched width one gap short of the line's
+;; and the line moved half a gap in.
+(defn ^:pub ^I32 pa-align-around [^I32 plan] (return (quot plan 128)))
 (defn ^:pub ^I32 pa-line-align [^Cells text ^Cells out ^I32 i ^I32 plan]
  (let [^I32 main (pa-align-main plan) ^I32 last-code (rem (quot plan 4) 8)]
   (if (and (== last-code 0) (!= main (ln-justify))) (return main))
@@ -697,6 +702,8 @@
   (if (== i 0) (set width (- width indent)))
   (if (< width 0) (return -1))
   (if (<= width (ln-line-width out i)) (return -1))
+  (if (== (pa-align-around align) 1)
+   (set width (- width (quot (- width (ln-line-width out i)) (+ points 1)))))
   (if (== kind 3) (return (pa-char-stretch width way)))
   (return width)))
 
@@ -740,7 +747,7 @@
           ^:mut ^I32 lead 0]
       (if (== i 0)
         (set lead indent))
-      (let [^I32 off (+ lead (ln-offset a (- avail lead) width))
+      (let [^:mut ^I32 off (+ lead (ln-offset a (- avail lead) width))
             ^I32 stretch stretched
             ^:mut ^I32 drawn width]
         (comment "A STRETCHED LINE IS AS WIDE AS IT IS STRETCHED TO, which is")
@@ -749,6 +756,8 @@
         (comment "past the column's left edge by as much (bidi S3).")
         (if (!= stretch -1)
           (set drawn (pa-stretch-width stretch)))
+        (if (and (!= stretch -1) (== (pa-align-around align) 1))
+          (set off (+ off (quot (- (- avail lead) drawn) 2))))
         (if (== rtl 1)
           (return (- (- avail drawn) off)))
         (return off)))))

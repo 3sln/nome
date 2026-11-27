@@ -54,7 +54,7 @@
                                    us-overflow-x us-overflow-y us-clear
                                    us-list-style-position
                                    us-content-visibility us-caption-side
-                                   ut-at ut-floats ut-footnote ut-out-of-flow]]
+                                   ut-at ut-floats ut-footnote ut-out-of-flow ut-ruby-position]]
             [nome.usedlen :refer [ul-length ul-pct-of ul-font-size
                                   ul-flex-basis ul-row-gap ul-column-gap
                                   ul-column-width ul-size ul-top ul-edge
@@ -104,7 +104,8 @@
                                   ot-block ot-none dp-parse dp-inner dp-size
                                   dp-replaced dp-outer dp-position dp-skips
                                   dp-caption-side lp-inside lp-outside cp-top
-                                  cp-bottom]]
+                                  cp-bottom dp-ruby-position it-ruby-text
+                                  it-ruby-text-container]]
             [nome.replacedsize :refer [nr-put]]
             [nome.svginline :refer [sl-root]]
             [nome.mathdata :refer [md-math]]
@@ -1269,6 +1270,10 @@
       (cells-set disp (+ base (dp-skips)) 1))
     (if (== (ut-word t rows el (us-caption-side) (kwt-display-word)) 2)
       (cells-set disp (+ base (dp-caption-side)) (cp-bottom)))
+    (comment "B14: AN ANNOTATION'S SIDE, in the cell a caption's is in.")
+    (let [^I32 rin (cells-at disp (+ base (dp-inner)))]
+      (if (or (== rin (it-ruby-text)) (== rin (it-ruby-text-container)))
+        (cells-set disp (+ base (dp-ruby-position)) (ut-ruby-position t rows el))))
     ;; GCPM 3 2.2: the call stays inline where the body was. The body keeps
     ;; an independent context; projection selects it into the note flow.
     (if (== (ut-footnote t rows el) 1)

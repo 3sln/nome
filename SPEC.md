@@ -1167,6 +1167,46 @@ This stage owns:
   Justification here only expands, so the autospace and trim spacing are
   never compressed (css-text-4's compression applies to a shrinking line).
 
+  **Ruby is a column of stacked lines (B14, D1369, css-ruby-1).** `display`
+  parses `ruby`, `ruby-base`, `ruby-text`, `ruby-base-container` and
+  `ruby-text-container` (`ruby` alone is `inline ruby`, the internal types
+  inline-level); the box tree lays each of them out as `flow` and rewrites a
+  ruby container's children (`nome.boxtree`'s ruby fixup, 2.2/2.3): a run of
+  base-level boxes (each `ruby-base` box one base, any other run one
+  anonymous base) and the annotation levels after it (consecutive
+  `ruby-text` boxes one level, each `ruby-text-container` one more) are a
+  SEGMENT; white space between levels, between bases and between segments
+  is dropped. Where every level has as many annotations as the segment has
+  bases, each base with its annotations is a COLUMN (mono ruby); otherwise
+  the whole segment is one column (group ruby; a spanning annotation). A
+  column is an anonymous atomic inline (`it-ruby-segment`) laid out as a
+  flow-root holding the annotation blocks over the base (outermost level
+  first), the base block (its one anonymous `flow` child) and those under
+  it, so: it never breaks inside (its min-content width is its max-content
+  width, 3.5); its line box grows to hold its annotations (CSS 2.1 10.8 as
+  for an inline-block -- the half-leading refinement of 4.4 is not made);
+  its baseline is its base line's wherever its annotations are; and in a
+  vertical line its over side is the right, block-start. `ruby-position`
+  `over`, `under` and `alternate` (levels alternate from the first;
+  `inter-character` is drawn `over`) is read off each annotation element.
+  Each line of a column is aligned by `ruby-align` instead of `text-align`:
+  `start`, `center`, `space-between` (character-wise justification, a lone
+  character centred) and `space-around` (the same with half a gap at each
+  end, JIS X 4051's 1:2:1). The paragraph a column sits in reads its object
+  character as an ideograph (class ID) for line breaking, so a closing
+  bracket after a column stays with it. `ruby-overhang: auto` gives a column
+  whose annotations are wider than its base negative inline margins onto an
+  adjacent kana, ideographic or fullwidth punctuation or space -- half the
+  excess on that side and at most half the annotation's font size (Chrome's
+  cap) -- and `spaces` onto white space only; never onto another column. An
+  annotation's glyphs are drawn with an empty ActualText, so extracted text
+  is the bases in order; in a tagged PDF the `RT` element and its text's
+  `Span` carry the annotation. The UA sheet adds css-ruby-1's sample rules
+  (`rb`, `rtc` display; annotations at 50%, `nowrap`, no emphasis marks,
+  Chinese ones centred) and sets an annotation's `line-height` to 1.
+  Not done: `ruby-merge` (jukugo), `inter-character`, an `RB` tag for an
+  anonymous base, overhang suppressed at a line's edge.
+
   **CSS font controls select shaping plans (D1171).** Kin applies face
   feature descriptors, inherited `font-variant-*`/`font-kerning`, tracking
   suppression, then `font-feature-settings`. Four-ASCII tags are case-sensitive;

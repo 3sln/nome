@@ -16953,6 +16953,125 @@ func main() {
         ctape(30000, jl, "en", "AA AA"), "18@0,7488 18@4808,7488 1@9672,7488 18@20328,7488 18@25136,7488")
     }
 
+    // B14 RUBY (css-ruby-1). NotoSansCJKjpVertical.otf at 125px as above: an
+    // ideograph is 8000 LU and the first line's baseline 7488 (line-height
+    // 125px). The UA sheet sets an annotation at 50% (62.5px: 4000 LU an
+    // ideograph) with line-height 1, so an annotation line is 4000 LU tall,
+    // its baseline at 3744, and a line with ruby over it 4000 LU taller: the
+    // base line's baseline at 4000 + 7488 = 11488. The subset has no kana
+    // (.notdef 0, 8000 LU wide), so the annotations are ideographs. A run
+    // the text pass draws with an empty ActualText (an annotation) is `T`;
+    // runs are separated by ` | `, in paint order, turned runs (vertical)
+    // given on the page with `r`.
+    if filter == "" || strings.Contains("B14 ruby", filter) {
+      rfont, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansCJKjpVertical.otf"))
+      if err != nil { panic(err) }
+      rcfg := nomeapi.NewConfig()
+      rcfg.BaseURL = "https://ruby.test/"
+      rcfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: rfont} })
+      reng := nomeapi.New(rcfg)
+      rdoc := func(css, lang, body string) string {
+        return `<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:125px/125px V}` + css + `</style><body lang=` + lang + `>` + body
+      }
+      rtape := func(m nomeapi.Medium, html string) string {
+        d := reng.Expand(html)
+        d.Resolve(reng)
+        pr := reng.Project(d, m)
+        tape := port.NewCells()
+        pr.DisplayList(reng, d, 0, tape)
+        var out []string
+        var mx []int64
+        for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+          op := displaylist.DlOp(tape, at)
+          if op == 13 {
+            mx = nil
+            for k := int32(0); k < 6; k++ { mx = append(mx, int64(port.CellsAt(tape, at+2+k))) }
+            continue
+          }
+          if op == 14 { mx = nil; continue }
+          if op != displaylist.DlGlyphs() && op != 29 { continue }
+          var run []string
+          if op == 29 { run = append(run, "T") }
+          for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
+            x, y := int64(displaylist.DlGlyphX(tape, at, g)), int64(displaylist.DlGlyphY(tape, at, g))
+            turned := ""
+            if mx != nil { x, y = (mx[0]*x+mx[2]*y)/65536+mx[4]/16, (mx[1]*x+mx[3]*y)/65536+mx[5]/16; turned = "r" }
+            run = append(run, fmt.Sprintf("%d%s@%d,%d", displaylist.DlGlyphId(tape, at, g), turned, x, y))
+          }
+          out = append(out, strings.Join(run, " "))
+        }
+        return strings.Join(out, " | ")
+      }
+      hm := func(w int32) nomeapi.Medium { return nomeapi.Medium{Inline: w, FirstRoom: 2000 * 64, NextRoom: 2000 * 64} }
+      rt := func(w int32, css, body string) string { return rtape(hm(w), rdoc(css, "ja", body)) }
+      wide := int32(600 * 64)
+      // THE BOX TREE (2.2/2.3): a column per pairing, laid out above its base.
+      check("B14 ruby: an annotation sits over its base, centred, on a line grown to hold it",
+        rt(wide, "", "語<ruby>日本<rt>語</rt></ruby>語"), "92@0,11488 | 92@24000,11488 | T 92@14000,3744 | 82@8000,11488 85@16000,11488")
+      check("B14 ruby: a narrower base is centred under its annotation and the column is the annotation's width",
+        rt(wide, "", "語<ruby>日<rt>語語語語</rt></ruby>語"), "92@0,11488 | 92@24000,11488 | T 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@12000,11488")
+      check("B14 ruby: rb and rt pair one to one, a column each (mono ruby)",
+        rt(wide, "", "<ruby><rb>日</rb><rb>本</rb><rt>語</rt><rt>語語語</rt></ruby>"), "T 92@2000,3744 | T 92@8000,3744 92@12000,3744 92@16000,3744 | 82@0,11488 | 85@10000,11488")
+      check("B14 ruby: a base and its rt, twice, are two columns",
+        rt(wide, "", "<ruby>日<rt>語</rt>本<rt>語語語</rt></ruby>"), "T 92@2000,3744 | T 92@8000,3744 92@12000,3744 92@16000,3744 | 82@0,11488 | 85@10000,11488")
+      check("B14 ruby: rp is not drawn and markup white space between levels is dropped",
+        rt(wide, "", "<ruby>\n  日<rp>(</rp><rt>語</rt><rp>)</rp>\n  本<rp>(</rp><rt>語</rt><rp>)</rp>\n</ruby>"), "T 92@2000,3744 | T 92@10000,3744 | 82@0,11488 | 85@8000,11488")
+      // ruby-align (4.1): space-around is JIS X 4051's 1:2:1 -- 8000 LU spare
+      // over two gaps and two half gaps, a gap 4000.
+      check("B14 ruby: space-around spreads a base 1:2:1 under a longer annotation",
+        rt(wide, "", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@2000,11488 85@14000,11488")
+      check("B14 ruby: space-between puts the spare between the base's characters",
+        rt(wide, "ruby{ruby-align:space-between}", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@0,11488 85@16000,11488")
+      check("B14 ruby: center centres the base",
+        rt(wide, "ruby{ruby-align:center}", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@4000,11488 85@12000,11488")
+      check("B14 ruby: start sets the base at the column's start",
+        rt(wide, "ruby{ruby-align:start}", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@0,11488 85@8000,11488")
+      check("B14 ruby: space-around spreads a shorter annotation over its base too",
+        rt(wide, "", "<ruby>日本語<rt>語語</rt></ruby>"), "T 92@4000,3744 92@16000,3744 | 82@0,11488 85@8000,11488 92@16000,11488")
+      // ruby-position (3.1).
+      check("B14 ruby: under puts the annotation below and the base stays on the line's baseline",
+        rt(wide, "rt{ruby-position:under}", "語<ruby>日<rt>語語語語</rt></ruby>語"), "92@0,7488 | 92@24000,7488 | T 92@8000,11744 92@12000,11744 92@16000,11744 92@20000,11744 | 82@12000,7488")
+      check("B14 ruby: alternate sets a second level (an rtc) under",
+        rt(wide, "", "<ruby>日本<rt>語</rt><rtc>語語語</rtc></ruby>"), "T 92@6000,3744 | T 92@666,15744 92@6000,15744 92@11333,15744 | 82@0,11488 85@8000,11488")
+      // 3.5: no break inside a column, and around it the base's rules (ID).
+      check("B14 ruby: a closing bracket after a column is not separated from it",
+        rt(24000, "", "語語<ruby>日<rt>語</rt></ruby>」"), "92@0,7488 92@8000,7488 | 38@8000,19488 | T 92@2000,11744 | 82@0,19488")
+      check("B14 ruby: an iteration mark (NS) after a column goes to the next line with it",
+        rt(24000, "", "語語<ruby>日<rt>語</rt></ruby>々"), "92@0,7488 92@8000,7488 | 0@8000,19488 | T 92@2000,11744 | 82@0,19488")
+      check("B14 ruby: a column's min-content contribution is its full width (a float shrinks to it)",
+        rt(7680, "", "<div style=\"float:left;text-align:right\">語<br><ruby>日本<rt>語</rt></ruby></div>"), "92@8000,7488 | T 92@6000,11744 | 82@0,19488 85@8000,19488")
+      check("B14 ruby: a group base does not break even where the line is narrower",
+        rt(7680, "", "語<ruby>日本<rt>語語語</rt></ruby>"), "92@0,7488 | T 92@666,11744 92@6000,11744 92@11333,11744 | 82@0,19488 85@8000,19488")
+      // ruby-overhang (4.3): onto kana, by half the excess and at most half
+      // the annotation's 4000 LU: 2000 either side of a 16000 column.
+      check("B14 ruby: auto overhangs adjacent kana by half the annotation's size",
+        rt(wide, "", "あ<ruby>日<rt>語語語語</rt></ruby>あ"), "0@0,11488 | 0@20000,11488 | T 92@6000,3744 92@10000,3744 92@14000,3744 92@18000,3744 | 82@10000,11488")
+      check("B14 ruby: auto never overhangs an ideograph",
+        rt(wide, "", "語<ruby>日<rt>語語語語</rt></ruby>語"), "92@0,11488 | 92@24000,11488 | T 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@12000,11488")
+      check("B14 ruby: spaces overhangs nothing but white space",
+        rt(wide, "ruby{ruby-overhang:spaces}", "あ<ruby>日<rt>語語語語</rt></ruby>あ"), "0@0,11488 | 0@24000,11488 | T 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@12000,11488")
+      // VERTICAL (vertical-rl): the column's over side is block-start, the
+      // right; the column sits in its line where its base belongs.
+      vm := nomeapi.Medium{Inline: 4000 * 64, FirstRoom: wide, NextRoom: wide, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}
+      check("B14 ruby: in vertical-rl the annotation is set to the right of its base",
+        rtape(vm, rdoc("", "ja", "語<ruby>日本<rt>語語語</rt></ruby>語")), "92r@26912,0 | 92r@26912,24000 | T 92r@34656,8666 92r@34656,14000 92r@34656,19333 | 82r@26912,8000 85r@26912,16000")
+      check("B14 ruby: an inline-block in vertical text sits in its line, not past it",
+        rtape(vm, rdoc("", "ja", "語<span style=\"display:inline-block\">日本</span>語")), "92r@30912,0 | 82r@30912,8000 85r@30912,16000 | 92r@30912,24000")
+      // EXTRACTION: an annotation's glyphs carry an empty ActualText, so the
+      // text extracted is the bases in order.
+      if need("pdftotext", "B14 ruby: the PDF's text is the bases in order") {
+        pdf := reng.Render(rdoc("", "ja", "語<ruby>日<rt>語</rt>本<rt>語語</rt></ruby>語"), hm(wide))
+        tmp, err := os.CreateTemp("", "nome-ruby-*.pdf")
+        if err != nil { panic(err) }
+        tmp.Write(pdf)
+        tmp.Close()
+        out, err := exec.Command("pdftotext", tmp.Name(), "-").Output()
+        os.Remove(tmp.Name())
+        if err != nil { panic(err) }
+        check("B14 ruby: the PDF's text is the bases in order", strings.Join(strings.Fields(string(out)), ""), "語日本語")
+      }
+    }
+
     // D1175: Text Decoration3 4/5.1. Shadow copies retain original glyph ids;
     // independent unshadowed origins let CSS px*64 predict their displacement.
     {

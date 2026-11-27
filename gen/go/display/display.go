@@ -40,6 +40,10 @@ func DpCaptionSide() int32 {
 	return 6
 }
 
+func DpRubyPosition() int32 {
+	return 6
+}
+
 func CpTop() int32 {
 	return 0
 }
@@ -128,6 +132,39 @@ func ItTableCaption() int32 {
 	return 13
 }
 
+func ItRuby() int32 {
+	return 14
+}
+
+func ItRubyBase() int32 {
+	return 15
+}
+
+func ItRubyText() int32 {
+	return 16
+}
+
+func ItRubyBaseContainer() int32 {
+	return 17
+}
+
+func ItRubyTextContainer() int32 {
+	return 18
+}
+
+func ItRubySegment() int32 {
+	return 19
+}
+
+func ItRubyInternal(inner int32) int32 {
+	// 1 for `ruby` and the four internal ruby types, which the box
+	// tree lays out as `flow`.
+	if (inner >= ItRuby()) && (inner <= ItRubyTextContainer()) {
+		return 1
+	}
+	return 0
+}
+
 func kwLen(w int32) int32 {
 	if w == 0 {
 		return 4
@@ -198,6 +235,21 @@ func kwLen(w int32) int32 {
 	if w == 23 {
 		return 18
 	}
+	if w == 24 {
+		return 4
+	}
+	if w == 25 {
+		return 9
+	}
+	if w == 26 {
+		return 9
+	}
+	if w == 27 {
+		return 19
+	}
+	if w == 28 {
+		return 19
+	}
 	return 13
 }
 
@@ -253,7 +305,99 @@ func kwByte(w int32, k int32) int32 {
 	if w == 23 {
 		return webkitInlineBoxB(k)
 	}
+	if w >= 24 {
+		return rubyWordB(w, k)
+	}
 	return tablePartB(w, k)
+}
+
+func rubyB(k int32) int32 {
+	if k == 0 {
+		return 114
+	}
+	if k == 1 {
+		return 117
+	}
+	if k == 2 {
+		return 98
+	}
+	return 121
+}
+
+func rubyWordB(w int32, k int32) int32 {
+	// `ruby`, `ruby-base`, `ruby-text` and the two containers: `ruby-`
+	// then `base` or `text`, then `-container`.
+	if k < 4 {
+		return rubyB(k)
+	}
+	if k == 4 {
+		return 45
+	}
+	if k < 9 {
+		if (w == 25) || (w == 27) {
+			return baseB(k - 5)
+		} else {
+			return textB(k - 5)
+		}
+	}
+	if k == 9 {
+		return 45
+	}
+	return containerB(k - 10)
+}
+
+func baseB(k int32) int32 {
+	if k == 0 {
+		return 98
+	}
+	if k == 1 {
+		return 97
+	}
+	if k == 2 {
+		return 115
+	}
+	return 101
+}
+
+func textB(k int32) int32 {
+	if k == 0 {
+		return 116
+	}
+	if k == 1 {
+		return 101
+	}
+	if k == 2 {
+		return 120
+	}
+	return 116
+}
+
+func containerB(k int32) int32 {
+	if k == 0 {
+		return 99
+	}
+	if k == 1 {
+		return 111
+	}
+	if k == 2 {
+		return 110
+	}
+	if k == 3 {
+		return 116
+	}
+	if k == 4 {
+		return 97
+	}
+	if k == 5 {
+		return 105
+	}
+	if k == 6 {
+		return 110
+	}
+	if k == 7 {
+		return 101
+	}
+	return 114
 }
 
 func webkitB(k int32) int32 {
@@ -861,6 +1005,13 @@ func DpParse(out *port.Cells, b []byte, toks *port.Cells, from int32, to int32) 
 	if outer == OtContents() {
 		return dpRow(out, OtContents(), ItNone(), 0)
 	}
+	// EXCEPT RUBY (css-display-3 2.1, css-ruby-1 2.1): `ruby` alone is
+	// `inline ruby`, and the internal ruby types are inline-level.
+	if outer < 0 {
+		if ItRubyInternal(inner) == 1 {
+			outer = OtInline()
+		}
+	}
 	if outer < 0 {
 		outer = OtBlock()
 	}
@@ -913,6 +1064,21 @@ func innerWord(b []byte, toks *port.Cells, j int32, ok int32) int32 {
 	}
 	if wordIs(b, toks, j, 21) == 1 {
 		return ItTableCaption()
+	}
+	if wordIs(b, toks, j, 24) == 1 {
+		return ItRuby()
+	}
+	if wordIs(b, toks, j, 25) == 1 {
+		return ItRubyBase()
+	}
+	if wordIs(b, toks, j, 26) == 1 {
+		return ItRubyText()
+	}
+	if wordIs(b, toks, j, 27) == 1 {
+		return ItRubyBaseContainer()
+	}
+	if wordIs(b, toks, j, 28) == 1 {
+		return ItRubyTextContainer()
 	}
 	return -2
 }

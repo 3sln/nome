@@ -159,6 +159,20 @@ public final class Textpass {
         int base = Round.rdLastBaseline(frags, links, model, lastBase, f);
         int has = 1;
         int visible = 1;
+        // A RUBY COLUMN'S BASELINE IS ITS BASE LINE'S (B14), not its
+        // last line's, which is an `under` annotation's.
+        if (Ruby.rbSegment(boxes, b) == 1) {
+            int k = Ruby.rbBaseChild(boxes, kids, b);
+            if (k >= 0) {
+                int g = Fragment.frChild(frags, links, f, k);
+                if (g >= 0) {
+                    int own = Round.rdLastBaseline(frags, links, model, lastBase, g);
+                    if (own >= 0) {
+                        base = Fragment.frChildBlock(frags, links, f, k) + own;
+                    }
+                }
+            }
+        }
         if (base < 0) {
             base = 0;
             has = 0;
@@ -1653,7 +1667,7 @@ public final class Textpass {
         }
         return 0;
     }
-    public static int tpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, nome.Port.Cells hmarks, nome.Port.Cells hglyphs, nome.Port.Cells hadvances, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode, int clamped, nome.Port.Cells initial, nome.Port.Cells orient) {
+    public static int tpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, nome.Port.Cells hmarks, nome.Port.Cells hglyphs, nome.Port.Cells hadvances, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode, int clamped, nome.Port.Cells initial, nome.Port.Cells orient, nome.Port.Cells up) {
         // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
         // line, only the glyphs whose characters that box owns, in VISUAL
         // order (bidi S3), positioned in the paragraph's border box from
@@ -1666,7 +1680,9 @@ public final class Textpass {
         // hidden text box files no row (D889). A hyphenated line draws its
         // hyphen in the paragraph's face where the line ends (D894).
         int size = Usedlen.ulFontSize(sizes, el, root);
-        int align = Usedtext.utLineAlignment(t, rows, nodes, el);
+        int align = Ruby.rbLineAlignment(t, rows, nodes, boxes, up, b, el);
+        int annot = Ruby.rbAnnotation(boxes, up, b);
+        int metaMode = featureMode + annot;
         int rtl = Usedtext.utRtl(t, rows, el);
         int x0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
         int y0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
@@ -1887,7 +1903,18 @@ public final class Textpass {
                                 nome.Port.cellsAppend(vis, visall, vfrom, vto - vfrom);
                             }
                             nn = Para.paRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run);
-                            if (featureMode == 1) {
+                            // A RUBY ANNOTATION'S GLYPHS STAND FOR NOTHING IN THE
+                            // TEXT (B14): an empty ActualText each, so a reader
+                            // extracts the bases in order; the annotation is
+                            // reached through its `RT` tag.
+                            if (annot == 1) {
+                                int zg = 0;
+                                while (zg < nn) {
+                                    nome.Port.cellsPush(metadata, 0);
+                                    nome.Port.cellsPush(metadata, 0);
+                                    zg += 1;
+                                }
+                            } else if (featureMode == 1) {
                                 Para.paRunSourceV(cps, buf, out, owner, tb, i, vis, metadata);
                             }
                             if (nome.Port.cellsLen(orient) > 0) {
@@ -1938,7 +1965,7 @@ public final class Textpass {
                                                 nome.Port.cellsPush(run, nome.Port.cellsAt(hglyphs, first));
                                                 nome.Port.cellsPush(run, startX + nome.Port.cellsAt(hglyphs, first + 1));
                                                 nome.Port.cellsPush(run, ly - nome.Port.cellsAt(hglyphs, first + 2));
-                                                if (featureMode == 1) {
+                                                if (metaMode > 0) {
                                                     nome.Port.cellsPush(metadata, 0);
                                                     nome.Port.cellsPush(metadata, 0);
                                                 }
@@ -1959,7 +1986,7 @@ public final class Textpass {
                                                 nome.Port.cellsPush(run, hglyph + ((pface + 1) * Shape.shFaceUnit()));
                                                 nome.Port.cellsPush(run, (lx + lw) - hyw);
                                                 nome.Port.cellsPush(run, ly);
-                                                if (featureMode == 1) {
+                                                if (metaMode > 0) {
                                                     nome.Port.cellsPush(metadata, 0);
                                                     nome.Port.cellsPush(metadata, 1);
                                                     nome.Port.cellsPush(metadata, Para.paHyphenSource((faces)[pface], hglyph));
@@ -2333,6 +2360,7 @@ public final class Textpass {
         int letterActive = 0;
         int characterJustify = 0;
         int softHyphen = 0;
+        int rubies = 0;
         if (initialFrom >= 0) {
             int ibox = nome.Port.cellsAt(owner, initialFrom);
             while ((initialTo < nome.Port.cellsLen(owner)) && (nome.Port.cellsAt(owner, initialTo) == ibox)) {
@@ -2386,7 +2414,7 @@ public final class Textpass {
             i += 1;
         }
         if ((characterJustify == 1) || (Usedtext.utTextJustify(t, rows, el) == 3)) {
-            int alignment = Usedtext.utLineAlignment(t, rows, nodes, el);
+            int alignment = Ruby.rbLineAlignment(t, rows, nodes, boxes, up, b, el);
             if ((Para.paAlignMain(alignment) == 3) || (((alignment / 4) % 8) == 4)) {
                 characterJustify = 1;
             } else {
@@ -2420,6 +2448,11 @@ public final class Textpass {
         // it only at a character's owner -- so those are the cells
         // written, fresh from the model as it is now. Filling every
         // box's for every paragraph was O(paragraphs x boxes).
+        // B14: A RUBY COLUMN'S OVERHANG first (`nome.ruby`), as the
+        // negative margins its margin box is measured with.
+        if (tpHasRuby(boxes, owner) == 1) {
+            rubies = Ruby.rbOverhangs(t, rows, sizes, root, boxes, kids, up, intr, model, cps, owner);
+        }
         while (ob < nome.Port.cellsLen(owner)) {
             int obox = nome.Port.cellsAt(owner, ob);
             if (obox >= 0) {
@@ -2491,6 +2524,9 @@ public final class Textpass {
         }
         tpJustifyBoundaries(boxes, nodes, t, rows, cps, owner, el, buf);
         Lines.lnIndex(cps, buf, lx, 0);
+        if (rubies > 0) {
+            Ruby.rbBreakTailor(boxes, cps, owner, lx);
+        }
         if ((gathered & 3) == 2) {
             Inlineflow.ibIndex(boxes, t, rows, model, cps, owner, buf, lx);
         }
@@ -2610,6 +2646,9 @@ public final class Textpass {
                 if (Para.paRetab(cps, buf, out, tabw, half, indent) > 0) {
                     if (hmode == Lines.lnHyManual()) {
                         Lines.lnIndex(cps, buf, lx, 0);
+                        if (rubies > 0) {
+                            Ruby.rbBreakTailor(boxes, cps, owner, lx);
+                        }
                         if ((gathered & 3) == 2) {
                             Inlineflow.ibIndex(boxes, t, rows, model, cps, owner, buf, lx);
                         }
@@ -2654,6 +2693,9 @@ public final class Textpass {
         Lines.lnRenderLines(cps, controls, out);
         if (((gathered & 3) == 2) && (Inlineflow.ibExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1)) {
             Lines.lnIndex(cps, buf, painted, 0);
+            if (rubies > 0) {
+                Ruby.rbBreakTailor(boxes, cps, owner, painted);
+            }
             if (((gathered & 4) != 0) || (Cssbreak.cbOptional(rows) == 1)) {
                 Cssbreak.cbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
             }
@@ -2762,7 +2804,7 @@ public final class Textpass {
         Para.paTrimSpacing(cps, buf, letters, out);
         Cjkspace.cjLines(cps, buf, cjk, out, bavail, indent);
         tpParaAnchors(facts, model, cps, buf, out, owner, indent);
-        int align = Usedtext.utLineAlignment(t, rows, nodes, el);
+        int align = Ruby.rbLineAlignment(t, rows, nodes, boxes, up, b, el);
         int x0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
         int y0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
         Para.paPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, nome.Port.newCells(), nome.Port.newCells(), lbs, nome.Port.newCells(), atomics);
@@ -2811,7 +2853,7 @@ public final class Textpass {
         if ((traced > 0) || ((nome.Port.cellsLen(rects) > 0) && (nome.Port.cellsAt(rects, 0) == Inlinerect.irImageMarker()))) {
             int irx = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
             int iry = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
-            int irAlign = Usedtext.utLineAlignment(t, rows, nodes, el);
+            int irAlign = Ruby.rbLineAlignment(t, rows, nodes, boxes, up, b, el);
             int irRtl = Usedtext.utRtl(t, rows, el);
             int irOnly = 1;
             // A TRACE (the cursor) keeps every inline box's rows; a pass
@@ -2833,7 +2875,7 @@ public final class Textpass {
             hasColour = 1;
         }
         if (hasColour == 1) {
-            tpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial, orient);
+            tpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial, orient, up);
         }
         return 1;
     }
@@ -3467,6 +3509,22 @@ public final class Textpass {
         }
         return 0;
     }
+    public static int tpHasRuby(nome.Port.Cells boxes, nome.Port.Cells owner) {
+        // Whether a paragraph's text has a ruby column in it (B14).
+        int i = 0;
+        int last = -1;
+        while (i < nome.Port.cellsLen(owner)) {
+            int b = nome.Port.cellsAt(owner, i);
+            if (b != last) {
+                if (Ruby.rbSegment(boxes, b) == 1) {
+                    return 1;
+                }
+            }
+            last = b;
+            i += 1;
+        }
+        return 0;
+    }
     public static int tpHoldsAtomic(nome.Port.Cells boxes, nome.Port.Cells kids, int top) {
         // Whether box `top` is, or holds, an atomic inline (an inline box
         // whose inner display is not `flow`: an inline-block, a picture, an
@@ -3497,11 +3555,16 @@ public final class Textpass {
         // Whether a walk down the box numbers would break a paragraph
         // before an atomic inline inside it has its metrics (D1252): some
         // box -- an anonymous block, numbered after what it wraps -- has a
-        // child numbered BEFORE it that is or holds an atomic inline.
+        // child numbered BEFORE it that is or holds an atomic inline. OR A
+        // RUBY COLUMN (B14), an atomic inline made after the blocks it
+        // stacks, whose own metrics need their lines.
         int n = Boxtree.bxCount(boxes);
         int p = 0;
         while (p < n) {
             int k = 0;
+            if (Boxtree.bxAt(boxes, p, Boxtree.bfInner()) == Display.itRubySegment()) {
+                return 1;
+            }
             while (k < Boxtree.bxAt(boxes, p, Boxtree.bfCount())) {
                 int c = Boxtree.bxKid(boxes, kids, p, k);
                 if ((c >= 0) && (c < p)) {

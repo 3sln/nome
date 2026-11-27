@@ -42,7 +42,7 @@
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bx-marker bf-inner]]
-            [nome.display :refer [it-table-caption it-table-header-group it-table-footer-group it-table it-table-cell ot-inline it-flow it-flow-root it-flex it-grid]]
+            [nome.display :refer [it-table-caption it-table-header-group it-table-footer-group it-table it-table-cell ot-inline it-flow it-flow-root it-flex it-grid it-ruby-segment]]
             [nome.gridtemplate :refer [tg-place-at tg-before-base tg-record tg-lines
                                        tg-subgrid-key tg-has
                                        tg-area-span tg-auto-repeat
@@ -2352,10 +2352,14 @@
               (if (> (bx-at boxes b (bf-count)) 0)
                 (if (> (+ (sz-is-auto (bm-inline-of model b))
                           (bm-at model b (bm-shrunk))) 0)
-                  (let [^I32 lo (bl-in-at intr b (bl-in-min))
-                        ^I32 hi (bl-in-at intr b (bl-in-max))
+                  (let [^I32 hi (bl-in-at intr b (bl-in-max))
+                        ^:mut ^I32 lo (bl-in-at intr b (bl-in-min))
                         ^I32 was (cells-at widths (+ n b))
                         ^:mut ^I32 used (cells-at widths b)]
+                    (comment "A RUBY COLUMN IS ITS MAX-CONTENT WIDTH (B14, css-ruby-1")
+                    (comment "3.5): its base and its annotations do not break.")
+                    (if (== (bx-at boxes b (bf-inner)) (it-ruby-segment))
+                      (set lo hi))
                     (if (< used lo)
                       (set used lo))
                     (if (> used hi)
@@ -3733,6 +3737,50 @@
       (return 1)))
   (return 0))
 
+(defn ^:pub ^I32 rd-atomic-turn [^Cells frags ^Cells placed ^I32 p]
+  (comment "How placement `p`'s lines are turned (B14): 0 horizontal, 1 a")
+  (comment "vertical mode whose blocks run right to left, 2 one whose run")
+  (comment "left to right (`vertical-lr`, `sideways-lr`).")
+  (let [^I32 f (rd-fp-at placed p (rd-fp-frag))]
+    (if (< f 0) (return 0))
+    (let [^I32 mode (fr-at frags f (ff-mode))]
+      (if (== (wm-vertical mode) 0) (return 0))
+      (if (or (== mode (wm-vertical-lr)) (== mode (wm-sideways-lr))) (return 2))
+      (return 1))))
+
+(defn ^:pub ^I32 rd-atomic-x [^Cells frags ^Cells placed ^Cells windows ^Cells atomics
+                              ^I32 p ^I32 at]
+  (comment "The page x of atomic row `at` (its line-frame offset and size,")
+  (comment "`rd-atomic-stride` cells) on placement `p` of its paragraph. A")
+  (comment "vertical paragraph's frame is turned onto the page as")
+  (comment "`db-vertical-text` turns its glyphs (B14; an inline-block in")
+  (comment "vertical text was placed as if the line were horizontal): its")
+  (comment "block offset runs leftward from the right edge under")
+  (comment "`vertical-rl`, rightward under `vertical-lr`. A picture's row")
+  (comment "(`rd-place-atomics`) is not turned here (parking lot).")
+  (let [^I32 turn (rd-atomic-turn frags placed p)
+        ^I32 shift (rd-lw-at windows p (rd-lw-shift))]
+    (if (== turn 1)
+      (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
+            ^I32 w (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size))
+                             (fr-at frags f (ff-mode)))]
+        (return (- (- (- (+ (rd-fp-at placed p (rd-fp-inline)) w) shift)
+                      (cells-at atomics (+ at 3)))
+                   (cells-at atomics (+ at 5))))))
+    (if (== turn 2)
+      (return (+ (+ (rd-fp-at placed p (rd-fp-inline)) shift) (cells-at atomics (+ at 3)))))
+    (return (+ (+ (rd-fp-at placed p (rd-fp-inline)) (cells-at atomics (+ at 2)))
+               (rd-lw-inline windows p)))))
+
+(defn ^:pub ^I32 rd-atomic-y [^Cells frags ^Cells placed ^Cells windows ^Cells atomics
+                              ^I32 p ^I32 at]
+  (comment "And its page y: the inline offset, down the page, in vertical text.")
+  (if (> (rd-atomic-turn frags placed p) 0)
+    (return (+ (+ (rd-fp-at placed p (rd-fp-block)) (cells-at atomics (+ at 2)))
+               (rd-lw-inline windows p))))
+  (return (+ (+ (rd-fp-at placed p (rd-fp-block)) (cells-at atomics (+ at 3)))
+             (rd-lw-at windows p (rd-lw-shift)))))
+
 (defn ^:pub ^I32 rd-inline-blocks-from [^:mut ^Cells frags ^:mut ^Cells links
                                    ^:mut ^Cells results ^:mut ^Cells struts
                                    ^:mut ^Cells kidbuf ^:mut ^Cells cands
@@ -3774,11 +3822,8 @@
                     (if (== (rd-lw-holds windows p (cells-at atomics (+ at 3))
                                          (cells-at atomics (+ at 5))) 1)
                     (let [^I32 page (rd-fp-at placed p (rd-fp-page))
-                          ^I32 x (+ (+ (rd-fp-at placed p (rd-fp-inline))
-                                       (cells-at atomics (+ at 2))) (rd-lw-inline windows p))
-                          ^I32 y (+ (+ (rd-fp-at placed p (rd-fp-block))
-                                       (cells-at atomics (+ at 3)))
-                                    (rd-lw-at windows p (rd-lw-shift)))]
+                          ^I32 x (rd-atomic-x frags placed windows atomics p at)
+                          ^I32 y (rd-atomic-y frags placed windows atomics p at)]
                       (rd-place-descend frags links f page x y -1 -1 placed)
                       (set got (+ got 1))
                       (comment "ONE PLACEMENT AND NOT ONE PER FRAGMENT OF")

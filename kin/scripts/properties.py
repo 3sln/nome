@@ -1607,6 +1607,9 @@ WELL_KNOWN += ["backdrop-filter"]
 WELL_KNOWN += ["text-orientation", "text-combine-upright"]
 # B14: css-text-4 8.4/8.5, read by `nome.cjkspace`.
 WELL_KNOWN += ["text-autospace", "text-spacing-trim"]
+# B14: css-ruby-1 3/4 and css-text-decor-4 3, read by `nome.ruby`.
+WELL_KNOWN += ["ruby-position", "ruby-align", "ruby-overhang",
+               "text-emphasis-style", "text-emphasis-color", "text-emphasis-position"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

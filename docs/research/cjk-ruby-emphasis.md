@@ -1,5 +1,10 @@
 # Ruby and emphasis marks: where nome stands and the plan (B14, D1367)
 
+**D1369 landed ruby** along the plan below (section "What D1369 did",
+which amends it where the code went another way); emphasis marks are
+still to do, and the section on them now has the current Editor's Draft's
+lists.
+
 D1367 landed B14's break fitting with the `text-spacing-trim` edges and CJK
 justification. Ruby (css-ruby-1) and emphasis marks (css-text-decor-3 §3)
 were next on the list and were NOT started. This note records what is there
@@ -95,18 +100,74 @@ slice starts from the code and not from a survey.
    `ruby-align: space-around` and an overhang of up to half the annotation
    font size onto kana).
 
+## What D1369 did (and where it amends the plan)
+
+- **Display and the box tree as planned**, with one shape choice: the five
+  ruby types are inner types (`it-ruby` .. `it-ruby-text-container`) that
+  only the box tree's fixup reads (`raw-inner`); `inner-of` answers `flow`
+  for all of them, so nothing else in layout learns about them. The column
+  is a sixth, box-only inner type, `it-ruby-segment`, which every
+  `!= flow` test already treats as atomic. The base block is the column's
+  one anonymous `flow` child; an anonymous annotation block (several
+  annotations spanning, the group fallback) is a `flow-root`, which is how
+  `nome.ruby` tells them apart without a field. An annotation's side
+  (`ruby-position`) reaches the box tree in `nome.display`'s caption-side
+  cell (`dp-ruby-position`), written by `nome.layoutfill`.
+- **The column is an inline-block** for every stage after the box tree:
+  shrink-to-fit gives its width (min-content forced to max-content, in
+  `nome.intrinsic` and `rd-shrink-inline-blocks`), `tp-inline-block-metrics`
+  its line metrics -- its baseline taken from the base block, not the last
+  line -- and the text pass's post-order walk is forced for a document with
+  a column (its blocks are numbered before it).
+- **Alignment** is `ruby-align` mapped to `nome.para`'s plan
+  (`rb-align-plan`), with one new plan bit (128, `pa-align-around`) for
+  space-around's end half-gaps; `text-align` is not consulted on a column's
+  lines.
+- **Breaking**: the paragraph's line index is rebuilt (`rb-break-tailor`)
+  with each column's object character read as U+6F22 (ID) -- what matters
+  is the classes UAX #14 treats differently after CB and after ID: an NS
+  character (々, ー, small kana under strict/normal) no longer starts a
+  line after a column.
+- **Overhang** is negative inline margins on the column, written by the
+  paragraph's text pass before it measures its objects (`rb-overhangs`);
+  the current draft's grammar is `auto | spaces` (not `none`).
+- **Extraction**: an annotation's glyph runs carry an empty ActualText
+  (the feature-run path with zero characters a cluster), not `/Artifact`
+  -- in a tagged PDF they are the `RT`'s content and its text `Span`'s
+  structure ActualText says them.
+- **Vertical**: an inline-block in a vertical line was placed as if the
+  line were horizontal (one column over, at the line's top); it is now
+  turned onto the page as `db-vertical-text` turns glyphs
+  (`rd-atomic-x`/`-y`), which is what puts a vertical column's base in its
+  line and its annotation to the right. A picture's row in vertical text is
+  not turned (`rd-place-atomics`; parking lot).
+- **Not done**: `inter-character` (drawn over), `ruby-merge`/jukugo, an
+  `RB` structure element for an anonymous base, overhang suppressed at a
+  line's start or end, 4.4's half-leading refinement (a line always grows
+  by its annotations' full height), misparented internal ruby boxes
+  wrapped in an anonymous ruby (they are plain inlines).
+
 ## Emphasis marks: the pieces
 
-css-text-decor-3 §3: `text-emphasis-style` (`dot`, `circle`,
-`double-circle`, `triangle`, `sesame`, `filled`/`open`, or a string),
-`-color` (initial `currentcolor`), `-position` (`over right` initial;
-`under` for Chinese by the spec's language note).
+css-text-decor-4 §3 (Editor's Draft, 2026-08): `text-emphasis-style`
+(`none | [ [ filled | open ] || [ dot | circle | double-circle | triangle |
+sesame ] ] | <string>`; a shape alone is filled; a fill alone is `circle`
+in horizontal and `sesame` in vertical typographic modes), `-color`
+(initial `currentcolor`), `-position` (nome's grammar, from mdn: `auto |
+[ over | under ] && [ right | left ]?`, `auto` being `over right`, and
+`under right` for Chinese -- the draft's own UA sheet says `:root:lang(zh),
+[lang|=zh] { text-emphasis-position: under right }`). Marks stay upright in
+vertical modes; they are the element's font at 50% with its `ruby`
+feature, placed as if each character had the mark as its ruby annotation,
+outside any ruby on that side, and they grow the line as ruby does.
+`rt { text-emphasis: none }` is already in nome's UA sheet (D1369).
 
-1. **Which characters** (§3.1): every typographic character unit but those
-   the section excludes (word separators and other spaces, control
-   characters, and most punctuation -- take the list from the current
-   Editor's Draft, it has changed between drafts) -- a kin predicate beside
-   `cj-auto-class`.
+1. **Which characters** (§3.1, verbatim in the 2026-08 draft): every
+   typographic character unit except separators (Z*; but a space with
+   combining characters is marked), control, format and unassigned
+   characters (Cc, Cf, Cn), and punctuation (P*) except what NFKD-normalizes
+   to one of `# % ‰ ‱ ٪ ؉ ؊ & ⁊ @ § ¶ ⁋ ⁓ 〽` -- a kin predicate beside
+   `cj-auto-class` over `nome.uctable`'s general categories.
 2. **The mark glyph**: U+2022/U+25E6 (dot, filled/open), U+25CF/U+25CB
    (circle), U+25C9/U+25CE (double circle), U+25B2/U+25B3 (triangle),
    U+FE45/U+FE46 (sesame), at 50% of the element's font size, shaped in the

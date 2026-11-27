@@ -215,7 +215,24 @@ def main():
         '::footnote-call { content: counter(footnote); vertical-align: super; font-size: 75%; line-height: inherit; }\n'
         '::footnote-marker { content: counter(footnote) ". "; }\n'
     )
-    css = NS + "\n" + body.strip() + "\n" + DIR_SUPPLEMENT + FOOTNOTE_SUPPLEMENT
+    # RUBY_SUPPLEMENT (B14) is css-ruby-1 Appendix A's sample style sheet
+    # less what the rendering section already says (`ruby { display: ruby }`,
+    # `rt { display: ruby-text }`, `rp { display: none }`): `rb` and `rtc`
+    # get their display types, an annotation is set at half its parent's
+    # size, unbroken and without emphasis marks, a Chinese one centred over
+    # its base. The annotation's `line-height: 1` is not the sample sheet's:
+    # it is what JIS X 4051 and JLREQ 3.3 set ruby at (solid, the line's
+    # extent its font size), and Chrome's sheet resets `line-height` for
+    # `rt` likewise (to `normal`), so a fixed body line height does not make
+    # each annotation line as tall as a base line.
+    RUBY_SUPPLEMENT = (
+        "rb { display: ruby-base; white-space: nowrap; }\n"
+        "rtc { display: ruby-text-container; }\n"
+        "rtc, rt { white-space: nowrap; font-size: 50%; line-height: 1; text-emphasis: none; }\n"
+        "rtc > rt { font-size: 100%; }\n"
+        "rtc:lang(zh), rt:lang(zh) { ruby-align: center; }\n"
+    )
+    css = NS + "\n" + body.strip() + "\n" + DIR_SUPPLEMENT + FOOTNOTE_SUPPLEMENT + RUBY_SUPPLEMENT
 
     qbody = "\n".join(l for l in "\n".join(quirks).splitlines()
                       if l.strip() != NS)
@@ -276,7 +293,8 @@ def main():
 ;; nome-authored supplement for the `dir` attribute, appended because the
 ;; spec's own rules for it use `:dir()`, which nome does not parse (see
 ;; `uasheet.py`'s `DIR_SUPPLEMENT` for why, and `test/ua/ua.json`'s
-;; `unparsed` entries for the two rules it replaces).
+;; `unparsed` entries for the two rules it replaces), then css-ruby-1's sample
+;; ruby rules (`RUBY_SUPPLEMENT`).
 (ns nome.uasheet
   (:require [nome.lang :refer [I32]]
             [kin.lang :refer [defdata]]))

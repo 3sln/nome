@@ -1425,6 +1425,11 @@ public final class Layoutfill {
         if (Usedtext.utWord(t, rows, el, Usedtext.usCaptionSide(), Kwtable.kwtDisplayWord()) == 2) {
             nome.Port.cellsSet(disp, base + Display.dpCaptionSide(), Display.cpBottom());
         }
+        // B14: AN ANNOTATION'S SIDE, in the cell a caption's is in.
+        int rin = nome.Port.cellsAt(disp, base + Display.dpInner());
+        if ((rin == Display.itRubyText()) || (rin == Display.itRubyTextContainer())) {
+            nome.Port.cellsSet(disp, base + Display.dpRubyPosition(), Usedtext.utRubyPosition(t, rows, el));
+        }
         if (Usedtext.utFootnote(t, rows, el) == 1) {
             if (nome.Port.cellsAt(disp, base) != Display.otNone()) {
                 nome.Port.cellsSet(disp, base, Display.otInline());

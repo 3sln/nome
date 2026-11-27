@@ -241,6 +241,11 @@ public final class Boxtree {
                 return Display.itFlowRoot();
             }
         }
+        // RUBY (B14): the container and its internal boxes lay their
+        // own contents out as `flow`; `ruby-fix` reads `raw-inner`.
+        if (Display.itRubyInternal(rawInner(disp, n)) == 1) {
+            return Display.itFlow();
+        }
         return rawInner(disp, n);
     }
     public static int unusualOfNode(nome.Port.Cells disp, int n) {
@@ -418,6 +423,326 @@ public final class Boxtree {
         // asks a node and this one asks a box, and an anonymous box has no
         // node to ask.
         return bxAt(boxes, b, bfInner());
+    }
+    public static int rubyRole(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells disp, int b) {
+        // 0 a base-level box, 1 `ruby-base`, 2 `ruby-text`, 3
+        // `ruby-base-container`, 4 `ruby-text-container`.
+        int el = bxAt(boxes, b, bfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+            return 0;
+        }
+        int r = rawInner(disp, el);
+        if (r == Display.itRubyBase()) {
+            return 1;
+        }
+        if (r == Display.itRubyText()) {
+            return 2;
+        }
+        if (r == Display.itRubyBaseContainer()) {
+            return 3;
+        }
+        if (r == Display.itRubyTextContainer()) {
+            return 4;
+        }
+        return 0;
+    }
+    public static int rubySideCode(nome.Port.Cells disp, nome.Port.Cells boxes, int b) {
+        // The `ruby-position` code `nome.layoutfill` wrote for the element
+        // of annotation box `b`; 4 (`alternate`) for an anonymous one.
+        int el = bxAt(boxes, b, bfEl());
+        if (el < 0) {
+            return 4;
+        }
+        int at = el * Display.dpSize();
+        if ((at + Display.dpSize()) >= (nome.Port.cellsLen(disp) + 1)) {
+            return 4;
+        }
+        return nome.Port.cellsAt(disp, at + Display.dpRubyPosition());
+    }
+    public static int rubyUnder(int code, int level) {
+        // Whether level `level` (0 nearest the base) of a segment goes
+        // UNDER its base: `under`, or under `alternate` the side flipped
+        // at every odd level (3.1: alternate over/under from the first).
+        // `inter-character` is drawn `over` (parking lot).
+        int side = code % 4;
+        int alt = code / 4;
+        if (alt == 1) {
+            if ((level % 2) == 1) {
+                if (side == 1) {
+                    return 0;
+                } else {
+                    return 1;
+                }
+            }
+        }
+        if (side == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rubyBlockOf(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells units, int from, int n, int anonInner) {
+        // The block that holds `n` boxes of `units` from `from` on one
+        // line: for an annotation (`anon-inner` flow-root) that is one
+        // element box, the box itself made block-level; else an anonymous
+        // block of inner `anon-inner` around them.
+        if ((n == 1) && (anonInner == Display.itFlowRoot())) {
+            int one = nome.Port.cellsAt(units, from);
+            if (bxAt(boxes, one, bfEl()) >= 0) {
+                bxSet(boxes, one, bfOuter(), Display.otBlock());
+                bxSet(boxes, one, bfInner(), Display.itFlow());
+                return one;
+            }
+        }
+        int a = bxAdd(boxes, -1, Display.otBlock(), anonInner, 0);
+        int first = nome.Port.cellsLen(kids);
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(kids, nome.Port.cellsAt(units, from + i));
+            i += 1;
+        }
+        bxSet(boxes, a, bfFirst(), first);
+        bxSet(boxes, a, bfCount(), n);
+        return a;
+    }
+    public static int rubyColumn(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells ubox, int ufrom, int un, nome.Port.Cells abox, nome.Port.Cells lv, int col, int whole) {
+        // One column's segment box: base units `ufrom`..+`un` of `ubox`,
+        // and of each level in `lv` (three cells a level: its first unit in
+        // `abox`, its unit count, its `ruby-position` code) unit `col`, or
+        // all of them when `whole` is 1.
+        int levels = nome.Port.cellsLen(lv) / 3;
+        nome.Port.Cells blocks = nome.Port.newCells();
+        nome.Port.Cells unders = nome.Port.newCells();
+        int base = rubyBlockOf(boxes, kids, ubox, ufrom, un, Display.itFlow());
+        int l = levels - 1;
+        // OVER, OUTERMOST LEVEL FIRST; then the base; then UNDER, nearest
+        // first (3.1: the first level is the one closest to the base).
+        while (l >= 0) {
+            int at = nome.Port.cellsAt(lv, l * 3);
+            int cnt = nome.Port.cellsAt(lv, (l * 3) + 1);
+            int code = nome.Port.cellsAt(lv, (l * 3) + 2);
+            int b = -1;
+            if (whole == 1) {
+                b = rubyBlockOf(boxes, kids, abox, at, cnt, Display.itFlowRoot());
+            } else {
+                b = rubyBlockOf(boxes, kids, abox, at + col, 1, Display.itFlowRoot());
+            }
+            if (rubyUnder(code, l) == 0) {
+                nome.Port.cellsPush(blocks, b);
+            } else {
+                nome.Port.cellsPush(unders, b);
+            }
+            l -= 1;
+        }
+        nome.Port.cellsPush(blocks, base);
+        int u = nome.Port.cellsLen(unders) - 1;
+        while (u >= 0) {
+            nome.Port.cellsPush(blocks, nome.Port.cellsAt(unders, u));
+            u -= 1;
+        }
+        int seg = bxAdd(boxes, -1, Display.otInline(), Display.itRubySegment(), 0);
+        int first = nome.Port.cellsLen(kids);
+        int i = 0;
+        while (i < nome.Port.cellsLen(blocks)) {
+            nome.Port.cellsPush(kids, nome.Port.cellsAt(blocks, i));
+            i += 1;
+        }
+        bxSet(boxes, seg, bfFirst(), first);
+        bxSet(boxes, seg, bfCount(), nome.Port.cellsLen(blocks));
+        return seg;
+    }
+    public static int rubyFlush(nome.Port.Cells boxes, nome.Port.Cells text, nome.Port.Cells nodes, nome.Port.Cells anon, nome.Port.Cells units, nome.Port.Cells ubox) {
+        // A pending run of base-level boxes becomes one base unit, unless
+        // it is all white space, which is dropped.
+        int solid = 0;
+        int i = 0;
+        while (i < nome.Port.cellsLen(anon)) {
+            if (onlySpace(boxes, text, nodes, nome.Port.cellsAt(anon, i)) == 0) {
+                solid = 1;
+            }
+            i += 1;
+        }
+        if (solid == 1) {
+            nome.Port.cellsPush(units, nome.Port.cellsLen(ubox));
+            nome.Port.cellsPush(units, nome.Port.cellsLen(anon));
+            i = 0;
+            while (i < nome.Port.cellsLen(anon)) {
+                nome.Port.cellsPush(ubox, nome.Port.cellsAt(anon, i));
+                i += 1;
+            }
+        }
+        nome.Port.cellsDrop(anon, 0);
+        return solid;
+    }
+    public static int rubyLevelOpen(nome.Port.Cells lv, int at, int code) {
+        nome.Port.cellsPush(lv, at);
+        nome.Port.cellsPush(lv, 0);
+        nome.Port.cellsPush(lv, code);
+        return 0;
+    }
+    public static int rubyLevelAdd(nome.Port.Cells lv, nome.Port.Cells abox, int b) {
+        int c = nome.Port.cellsLen(lv) - 2;
+        nome.Port.cellsSet(lv, c, nome.Port.cellsAt(lv, c) + 1);
+        nome.Port.cellsPush(abox, b);
+        return 0;
+    }
+    public static int rubyIsLevel(nome.Port.Cells boxes, nome.Port.Cells text, nome.Port.Cells nodes, nome.Port.Cells disp, int b) {
+        // Whether `b` continues a segment's levels: an annotation, an
+        // annotation container, or white space between them.
+        if (onlySpace(boxes, text, nodes, b) == 1) {
+            return 1;
+        }
+        int r = rubyRole(boxes, nodes, disp, b);
+        if ((r == 2) || (r == 4)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rubyBaseLevel(nome.Port.Cells boxes, nome.Port.Cells text, nome.Port.Cells nodes, nome.Port.Cells disp, nome.Port.Cells scratch, int mark, int n, int i) {
+        // Whether child `i` is base content: not a level, and white space
+        // only where more base content follows it.
+        int b = nome.Port.cellsAt(scratch, mark + i);
+        if (rubyIsLevel(boxes, text, nodes, disp, b) == 0) {
+            return 1;
+        }
+        if (onlySpace(boxes, text, nodes, b) == 0) {
+            return 0;
+        }
+        int nx = nextNonspace(boxes, text, nodes, scratch, mark, n, i);
+        if (nx < 0) {
+            return 0;
+        }
+        return 1 - rubyIsLevel(boxes, text, nodes, disp, nx);
+    }
+    public static int rubyFix(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells text, nome.Port.Cells nodes, nome.Port.Cells disp, int node, int mark, int n) {
+        // The `n` children of ruby container `node` in `scratch` from
+        // `mark`, rewritten as its segments' column boxes (see above).
+        // Answers the new count; a node that is not `ruby` keeps its `n`.
+        if (node < 0) {
+            return n;
+        }
+        if (rawInner(disp, node) != Display.itRuby()) {
+            return n;
+        }
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Port.Cells anon = nome.Port.newCells();
+        nome.Port.Cells units = nome.Port.newCells();
+        nome.Port.Cells ubox = nome.Port.newCells();
+        nome.Port.Cells abox = nome.Port.newCells();
+        nome.Port.Cells lv = nome.Port.newCells();
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsDrop(units, 0);
+            nome.Port.cellsDrop(ubox, 0);
+            nome.Port.cellsDrop(abox, 0);
+            nome.Port.cellsDrop(lv, 0);
+            // THE BASES.
+            while ((i < n) && (rubyBaseLevel(boxes, text, nodes, disp, scratch, mark, n, i) == 1)) {
+                int b = nome.Port.cellsAt(scratch, mark + i);
+                int r = rubyRole(boxes, nodes, disp, b);
+                if ((r == 1) || (r == 3)) {
+                    rubyFlush(boxes, text, nodes, anon, units, ubox);
+                    nome.Port.cellsPush(units, nome.Port.cellsLen(ubox));
+                    nome.Port.cellsPush(units, 1);
+                    nome.Port.cellsPush(ubox, b);
+                } else {
+                    nome.Port.cellsPush(anon, b);
+                }
+                i += 1;
+            }
+            // WHITE SPACE BEFORE THE LEVELS stays base content only
+            // where no level follows; `ruby-flush` drops it either way.
+            while ((i < n) && (onlySpace(boxes, text, nodes, nome.Port.cellsAt(scratch, mark + i)) == 1)) {
+                nome.Port.cellsPush(anon, nome.Port.cellsAt(scratch, mark + i));
+                i += 1;
+            }
+            rubyFlush(boxes, text, nodes, anon, units, ubox);
+            // THE LEVELS: consecutive `ruby-text` boxes are one, each
+            // `ruby-text-container` one of its own (its `ruby-text`
+            // children its annotations, or itself one spanning).
+            int open = 0;
+            while ((i < n) && (rubyIsLevel(boxes, text, nodes, disp, nome.Port.cellsAt(scratch, mark + i)) == 1)) {
+                int b = nome.Port.cellsAt(scratch, mark + i);
+                int r = rubyRole(boxes, nodes, disp, b);
+                if (r == 2) {
+                    if (open == 0) {
+                        rubyLevelOpen(lv, nome.Port.cellsLen(abox), rubySideCode(disp, boxes, b));
+                        open = 1;
+                    }
+                    rubyLevelAdd(lv, abox, b);
+                }
+                if (r == 4) {
+                    int kn = bxAt(boxes, b, bfCount());
+                    int rts = 0;
+                    int other = 0;
+                    int k = 0;
+                    open = 0;
+                    while (k < kn) {
+                        int kid = bxKid(boxes, kids, b, k);
+                        if (rubyRole(boxes, nodes, disp, kid) == 2) {
+                            rts += 1;
+                        } else if (onlySpace(boxes, text, nodes, kid) == 0) {
+                            other += 1;
+                        }
+                        k += 1;
+                    }
+                    rubyLevelOpen(lv, nome.Port.cellsLen(abox), rubySideCode(disp, boxes, b));
+                    if ((rts > 0) && (other == 0)) {
+                        k = 0;
+                        while (k < kn) {
+                            int kid2 = bxKid(boxes, kids, b, k);
+                            if (rubyRole(boxes, nodes, disp, kid2) == 2) {
+                                rubyLevelAdd(lv, abox, kid2);
+                            }
+                            k += 1;
+                        }
+                    } else {
+                        rubyLevelAdd(lv, abox, b);
+                    }
+                }
+                i += 1;
+            }
+            // THE SEGMENT'S COLUMNS.
+            int nb = nome.Port.cellsLen(units) / 2;
+            int levels = nome.Port.cellsLen(lv) / 3;
+            if (levels == 0) {
+                int k = 0;
+                while (k < nome.Port.cellsLen(ubox)) {
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(ubox, k));
+                    k += 1;
+                }
+            } else {
+                int mono = 0;
+                if (nb > 1) {
+                    mono = 1;
+                    int l = 0;
+                    while (l < levels) {
+                        if (nome.Port.cellsAt(lv, (l * 3) + 1) != nb) {
+                            mono = 0;
+                        }
+                        l += 1;
+                    }
+                }
+                if (mono == 1) {
+                    int c = 0;
+                    while (c < nb) {
+                        nome.Port.cellsPush(out, rubyColumn(boxes, kids, ubox, nome.Port.cellsAt(units, c * 2), nome.Port.cellsAt(units, (c * 2) + 1), abox, lv, c, 0));
+                        c += 1;
+                    }
+                } else {
+                    nome.Port.cellsPush(out, rubyColumn(boxes, kids, ubox, 0, nome.Port.cellsLen(ubox), abox, lv, 0, 1));
+                }
+            }
+        }
+        nome.Port.cellsDrop(scratch, mark);
+        int k2 = 0;
+        while (k2 < nome.Port.cellsLen(out)) {
+            nome.Port.cellsPush(scratch, nome.Port.cellsAt(out, k2));
+            k2 += 1;
+        }
+        return nome.Port.cellsLen(out);
     }
     public static int onlySpace(nome.Port.Cells boxes, nome.Port.Cells text, nome.Port.Cells nodes, int b) {
         // Is this box an anonymous inline containing only white space?
@@ -1214,7 +1539,8 @@ public final class Boxtree {
             contentRun(boxes, scratch, nodes, disp, pgTextNode(pgen, node, pgSelf()));
         }
         pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pgAfter());
-        int n0 = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, innerOf(disp, node), Display.otBlock());
+        int nt = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, innerOf(disp, node), Display.otBlock());
+        int n0 = rubyFix(boxes, kids, scratch, text, nodes, disp, node, mark, nt);
         int mb = markerBox(boxes, kids, disp, pgen, nodes, node);
         int first = nome.Port.cellsLen(kids);
         int n = n0;
@@ -1845,7 +2171,8 @@ public final class Boxtree {
                         pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pgBefore());
                         kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
                         pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pgAfter());
-                        int kn = tableFix(boxes, kids, scratch, text, nodes, kmark, nome.Port.cellsLen(scratch) - kmark, Display.itFlow(), Display.otInline());
+                        int kt = tableFix(boxes, kids, scratch, text, nodes, kmark, nome.Port.cellsLen(scratch) - kmark, Display.itFlow(), Display.otInline());
+                        int kn = rubyFix(boxes, kids, scratch, text, nodes, disp, c, kmark, kt);
                         int mb = markerBox(boxes, kids, disp, pgen, nodes, c);
                         if (anyBlock(boxes, scratch, kmark, kn) == 1) {
                             splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), marksNode(disp, pgen, c), mb);

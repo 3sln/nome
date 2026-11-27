@@ -674,7 +674,10 @@ pub fn pa_align_main(plan: i32) -> i32 {
     return plan % 4;
 }
 pub fn pa_align_justify(plan: i32) -> i32 {
-    return plan / 32;
+    return (plan / 32) % 4;
+}
+pub fn pa_align_around(plan: i32) -> i32 {
+    return plan / 128;
 }
 pub fn pa_line_align(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, plan: i32) -> i32 {
     let main: i32 = pa_align_main(plan);
@@ -761,6 +764,9 @@ pub(crate) fn pa_line_target(text: &mut crate::port::Cells, buf: &mut crate::por
     if width <= ln_line_width(out, i) {
         return -1;
     }
+    if pa_align_around(align) == 1 {
+        width -= (width - ln_line_width(out, i)) / (points + 1);
+    }
     if kind == 3 {
         return pa_char_stretch(width, way);
     }
@@ -817,7 +823,7 @@ pub fn pa_line_offset(text: &mut crate::port::Cells, buf: &mut crate::port::Cell
     if i == 0 {
         lead = indent;
     }
-    let off: i32 = lead + ln_offset(a, avail - lead, width);
+    let mut off: i32 = lead + ln_offset(a, avail - lead, width);
     let stretch: i32 = stretched;
     let mut drawn: i32 = width;
     // A STRETCHED LINE IS AS WIDE AS IT IS STRETCHED TO, which is
@@ -826,6 +832,9 @@ pub fn pa_line_offset(text: &mut crate::port::Cells, buf: &mut crate::port::Cell
     // past the column's left edge by as much (bidi S3).
     if stretch != -1 {
         drawn = pa_stretch_width(stretch);
+    }
+    if (stretch != -1) && (pa_align_around(align) == 1) {
+        off += ((avail - lead) - drawn) / 2;
     }
     if rtl == 1 {
         return (avail - drawn) - off;

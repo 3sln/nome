@@ -46,6 +46,7 @@ import (
 	"nome/para"
 	"nome/port"
 	"nome/round"
+	"nome/ruby"
 	"nome/script"
 	"nome/shadowvalue"
 	"nome/shape"
@@ -220,6 +221,20 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 	var base int32 = round.RdLastBaseline(frags, links, model, lastBase, f)
 	var has int32 = 1
 	var visible int32 = 1
+	// A RUBY COLUMN'S BASELINE IS ITS BASE LINE'S (B14), not its
+	// last line's, which is an `under` annotation's.
+	if ruby.RbSegment(boxes, b) == 1 {
+		var k int32 = ruby.RbBaseChild(boxes, kids, b)
+		if k >= 0 {
+			var g int32 = fragment.FrChild(frags, links, f, k)
+			if g >= 0 {
+				var own int32 = round.RdLastBaseline(frags, links, model, lastBase, g)
+				if own >= 0 {
+					base = fragment.FrChildBlock(frags, links, f, k) + own
+				}
+			}
+		}
+	}
 	if base < 0 {
 		base = 0
 		has = 0
@@ -1831,7 +1846,7 @@ func tpVerticalLr(t []byte, rows *port.Cells, el int32, orient *port.Cells) int3
 	return 0
 }
 
-func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32, clamped int32, initial *port.Cells, orient *port.Cells) int32 {
+func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32, clamped int32, initial *port.Cells, orient *port.Cells, up *port.Cells) int32 {
 	ownerV := owner.V
 	levelsV := levels.V
 	bstartV := bstart.V
@@ -1860,7 +1875,9 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	__scratchParagraphRuns := port.BorrowScratch("nome.textpass/paragraph-runs", 30)
 	defer __scratchParagraphRuns.Release()
 	var size int32 = usedlen.UlFontSize(sizes, el, root)
-	var align int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
+	var align int32 = ruby.RbLineAlignment(t, rows, nodes, boxes, up, b, el)
+	var annot int32 = ruby.RbAnnotation(boxes, up, b)
+	var metaMode int32 = featureMode + annot
 	var rtl int32 = usedtext.UtRtl(t, rows, el)
 	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
@@ -2081,7 +2098,18 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 							port.CellsAppend(vis, visall, vfrom, vto-vfrom)
 						}
 						nn = para.PaRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run)
-						if featureMode == 1 {
+						// A RUBY ANNOTATION'S GLYPHS STAND FOR NOTHING IN THE
+						// TEXT (B14): an empty ActualText each, so a reader
+						// extracts the bases in order; the annotation is
+						// reached through its `RT` tag.
+						if annot == 1 {
+							var zg int32 = 0
+							for zg < nn {
+								port.CellsPush(metadata, 0)
+								port.CellsPush(metadata, 0)
+								zg += 1
+							}
+						} else if featureMode == 1 {
 							para.PaRunSourceV(cps, buf, out, owner, tb, i, vis, metadata)
 						}
 						if int32(len(orientV)) > 0 {
@@ -2132,7 +2160,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 											port.CellsPush(run, hglyphsV[first])
 											port.CellsPush(run, startX+hglyphsV[first+1])
 											port.CellsPush(run, ly-hglyphsV[first+2])
-											if featureMode == 1 {
+											if metaMode > 0 {
 												port.CellsPush(metadata, 0)
 												port.CellsPush(metadata, 0)
 											}
@@ -2153,7 +2181,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 											port.CellsPush(run, hglyph+((pface+1)*shape.ShFaceUnit()))
 											port.CellsPush(run, (lx+lw)-hyw)
 											port.CellsPush(run, ly)
-											if featureMode == 1 {
+											if metaMode > 0 {
 												port.CellsPush(metadata, 0)
 												port.CellsPush(metadata, 1)
 												port.CellsPush(metadata, para.PaHyphenSource((faces)[pface], hglyph))
@@ -2551,6 +2579,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var letterActive int32 = 0
 	var characterJustify int32 = 0
 	var softHyphen int32 = 0
+	var rubies int32 = 0
 	if initialFrom >= 0 {
 		var ibox int32 = port.CellsAt(owner, initialFrom)
 		for (initialTo < port.CellsLen(owner)) && (port.CellsAt(owner, initialTo) == ibox) {
@@ -2604,7 +2633,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		i += 1
 	}
 	if (characterJustify == 1) || (usedtext.UtTextJustify(t, rows, el) == 3) {
-		var alignment int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
+		var alignment int32 = ruby.RbLineAlignment(t, rows, nodes, boxes, up, b, el)
 		if (para.PaAlignMain(alignment) == 3) || (((alignment / 4) % 8) == 4) {
 			characterJustify = 1
 		} else {
@@ -2638,6 +2667,11 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// it only at a character's owner -- so those are the cells
 	// written, fresh from the model as it is now. Filling every
 	// box's for every paragraph was O(paragraphs x boxes).
+	// B14: A RUBY COLUMN'S OVERHANG first (`nome.ruby`), as the
+	// negative margins its margin box is measured with.
+	if tpHasRuby(boxes, owner) == 1 {
+		rubies = ruby.RbOverhangs(t, rows, sizes, root, boxes, kids, up, intr, model, cps, owner)
+	}
 	for ob < port.CellsLen(owner) {
 		var obox int32 = port.CellsAt(owner, ob)
 		if obox >= 0 {
@@ -2711,6 +2745,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	}
 	tpJustifyBoundaries(boxes, nodes, t, rows, cps, owner, el, buf)
 	lines.LnIndex(cps, buf, lx, 0)
+	if rubies > 0 {
+		ruby.RbBreakTailor(boxes, cps, owner, lx)
+	}
 	if (gathered & 3) == 2 {
 		inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx)
 	}
@@ -2830,6 +2867,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 			if para.PaRetab(cps, buf, out, tabw, half, indent) > 0 {
 				if hmode == lines.LnHyManual() {
 					lines.LnIndex(cps, buf, lx, 0)
+					if rubies > 0 {
+						ruby.RbBreakTailor(boxes, cps, owner, lx)
+					}
 					if (gathered & 3) == 2 {
 						inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx)
 					}
@@ -2874,6 +2914,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	lines.LnRenderLines(cps, controls, out)
 	if ((gathered & 3) == 2) && (inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
 		lines.LnIndex(cps, buf, painted, 0)
+		if rubies > 0 {
+			ruby.RbBreakTailor(boxes, cps, owner, painted)
+		}
 		if ((gathered & 4) != 0) || (cssbreak.CbOptional(rows) == 1) {
 			cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries)
 		}
@@ -2989,7 +3032,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	para.PaTrimSpacing(cps, buf, letters, out)
 	cjkspace.CjLines(cps, buf, cjk, out, bavail, indent)
 	TpParaAnchors(facts, model, cps, buf, out, owner, indent)
-	var align int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
+	var align int32 = ruby.RbLineAlignment(t, rows, nodes, boxes, up, b, el)
 	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 	para.PaPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, port.NewCells(), port.NewCells(), lbs, port.NewCells(), atomics)
@@ -3038,7 +3081,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	if (traced > 0) || ((port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker())) {
 		var irx int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 		var iry int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
-		var irAlign int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
+		var irAlign int32 = ruby.RbLineAlignment(t, rows, nodes, boxes, up, b, el)
 		var irRtl int32 = usedtext.UtRtl(t, rows, el)
 		var irOnly int32 = 1
 		// A TRACE (the cursor) keeps every inline box's rows; a pass
@@ -3060,7 +3103,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		hasColour = 1
 	}
 	if hasColour == 1 {
-		TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial, orient)
+		TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial, orient, up)
 	}
 	return 1
 }
@@ -3776,6 +3819,24 @@ func tpBoxPostorder(boxes *port.Cells, kids *port.Cells, order *port.Cells) int3
 	return 0
 }
 
+func tpHasRuby(boxes *port.Cells, owner *port.Cells) int32 {
+	ownerV := owner.V
+	// Whether a paragraph's text has a ruby column in it (B14).
+	var i int32 = 0
+	var last int32 = -1
+	for i < int32(len(ownerV)) {
+		var b int32 = ownerV[i]
+		if b != last {
+			if ruby.RbSegment(boxes, b) == 1 {
+				return 1
+			}
+		}
+		last = b
+		i += 1
+	}
+	return 0
+}
+
 func tpHoldsAtomic(boxes *port.Cells, kids *port.Cells, top int32) int32 {
 	// Whether box `top` is, or holds, an atomic inline (an inline box
 	// whose inner display is not `flow`: an inline-block, a picture, an
@@ -3807,11 +3868,16 @@ func tpNeedsPostorder(boxes *port.Cells, kids *port.Cells) int32 {
 	// Whether a walk down the box numbers would break a paragraph
 	// before an atomic inline inside it has its metrics (D1252): some
 	// box -- an anonymous block, numbered after what it wraps -- has a
-	// child numbered BEFORE it that is or holds an atomic inline.
+	// child numbered BEFORE it that is or holds an atomic inline. OR A
+	// RUBY COLUMN (B14), an atomic inline made after the blocks it
+	// stacks, whose own metrics need their lines.
 	var n int32 = boxtree.BxCount(boxes)
 	var p int32 = 0
 	for p < n {
 		var k int32 = 0
+		if boxtree.BxAt(boxes, p, boxtree.BfInner()) == display.ItRubySegment() {
+			return 1
+		}
 		for k < boxtree.BxAt(boxes, p, boxtree.BfCount()) {
 			var c int32 = boxtree.BxKid(boxes, kids, p, k)
 			if (c >= 0) && (c < p) {

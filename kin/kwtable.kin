@@ -103,7 +103,13 @@
          [text-autospace "normal" "no-autospace" "ideograph-alpha" "ideograph-numeric"
           "punctuation" "insert" "replace" "auto"]
          [text-spacing-trim "normal" "space-all" "space-first" "trim-start" "trim-both"
-          "trim-all" "auto"]]
+          "trim-all" "auto"]
+         [ruby-position "alternate" "over" "under" "inter-character"]
+         [ruby-align "start" "center" "space-between" "space-around"]
+         [ruby-overhang "auto" "spaces"]
+         [text-emphasis-style "none" "filled" "open" "dot" "circle" "double-circle"
+          "triangle" "sesame"]
+         [text-emphasis-position "auto" "over" "under" "right" "left"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -214,6 +220,14 @@
 ;; ones, in the grammar's order (`nome.cjkspace` reads both).
 (defn ^:pub ^I32 kwt-text-autospace [] (return 64))
 (defn ^:pub ^I32 kwt-text-spacing-trim [] (return 65))
+;; B14: css-ruby-1's `ruby-position`, `ruby-align` and `ruby-overhang` words
+;; (`nome.ruby`) and css-text-decor-4's emphasis style and position words
+;; (`nome.emphasis`), each in its grammar's order.
+(defn ^:pub ^I32 kwt-ruby-position [] (return 66))
+(defn ^:pub ^I32 kwt-ruby-align [] (return 67))
+(defn ^:pub ^I32 kwt-ruby-overhang [] (return 68))
+(defn ^:pub ^I32 kwt-text-emphasis-style [] (return 69))
+(defn ^:pub ^I32 kwt-text-emphasis-position [] (return 70))
 
 (defn ^I32 kw-head [^I32 table]
   (return (kw-words-at 0 (+ 1 table))))

@@ -43,7 +43,8 @@
             [nome.dom :refer [node-at node-count nf-kind nf-parent nf-prev nf-first nf-start nf-span
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
-            [nome.display :refer [ot-inline it-flow]]
+            [nome.display :refer [ot-inline it-flow it-ruby-segment]]
+            [nome.ruby :refer [rb-line-alignment rb-overhangs rb-break-tailor rb-segment rb-base-child rb-annotation]]
             [nome.ellipsis :refer [el-plan el-plan-at el-restore el-magic el-hidden]]
             [nome.overflowpaint :refer [ov-axis ov-flags]]
             [nome.cmap :refer [glyph-for]]
@@ -129,7 +130,7 @@
             [nome.round :refer [rd-is-inline-block rd-ib-layout
                                 rd-last-baseline rd-para-flts rd-bands-count
                                 rd-bands-at rd-bands-para rd-bands-stride]]
-            [nome.fragment :refer [fr-at ff-block-size]]
+            [nome.fragment :refer [fr-at ff-block-size fr-child fr-child-block]]
             [nome.adjoin :refer [af-stride af-at af-flow]]
             [nome.blocklayout :refer [bm-ortho-mode bm-set-content-block bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of
@@ -162,6 +163,7 @@
 
 (declarefn tp-para-lines)
 (declarefn tp-text-pass-inc)
+(declarefn tp-has-ruby)
 
 ;; ---------------------------------------------------------- inline-blocks
 
@@ -279,6 +281,16 @@
             ^:mut ^I32 base (rd-last-baseline frags links model last-base f)
             ^:mut ^I32 has 1
             ^:mut ^I32 visible 1]
+        (comment "A RUBY COLUMN'S BASELINE IS ITS BASE LINE'S (B14), not its")
+        (comment "last line's, which is an `under` annotation's.")
+        (if (== (rb-segment boxes b) 1)
+          (let [^I32 k (rb-base-child boxes kids b)]
+            (if (>= k 0)
+              (let [^I32 g (fr-child frags links f k)]
+                (if (>= g 0)
+                  (let [^I32 own (rd-last-baseline frags links model last-base g)]
+                    (if (>= own 0)
+                      (set base (+ (fr-child-block frags links f k) own)))))))))
         (if (< base 0)
           (do (set base 0)
               (set has 0))
@@ -1627,7 +1639,7 @@
                                ^I32 pface ^Cells bface ^:mut ^Cells seen
                                ^:mut ^Cells texts ^:mut ^Cells runs
                                ^:mut ^Cells links ^:mut ^Cells wrote ^I32 feature-mode
-                               ^I32 clamped ^Cells initial ^Cells orient]
+                               ^I32 clamped ^Cells initial ^Cells orient ^Cells up]
   (comment "THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per")
   (comment "line, only the glyphs whose characters that box owns, in VISUAL")
   (comment "order (bidi S3), positioned in the paragraph's border box from")
@@ -1640,7 +1652,9 @@
   (comment "hidden text box files no row (D889). A hyphenated line draws its")
   (comment "hyphen in the paragraph's face where the line ends (D894).")
   (let-scratch paragraph-runs [^I32 size (ul-font-size sizes el root)
-        ^I32 align (ut-line-alignment t rows nodes el)
+        ^I32 align (rb-line-alignment t rows nodes boxes up b el)
+        ^I32 annot (rb-annotation boxes up b)
+        ^I32 meta-mode (+ feature-mode annot)
         ^I32 rtl (ut-rtl t rows el)
         ^I32 x0 (bm-at model b (bm-edges-inline-start))
         ^I32 y0 (bm-at model b (bm-edges-block-start))
@@ -1835,8 +1849,17 @@
                                 (if (> vto vfrom) (cells-append vis visall vfrom (- vto vfrom)))
                                 (set nn (pa-run-of-v cps buf out owner tb i lx ly
                                                      stretch vis run))
-                                (if (== feature-mode 1)
-                                  (pa-run-source-v cps buf out owner tb i vis metadata))
+                                (comment "A RUBY ANNOTATION'S GLYPHS STAND FOR NOTHING IN THE")
+                                (comment "TEXT (B14): an empty ActualText each, so a reader")
+                                (comment "extracts the bases in order; the annotation is")
+                                (comment "reached through its `RT` tag.")
+                                (if (== annot 1)
+                                  (let [^:mut ^I32 zg 0]
+                                    (while (< zg nn)
+                                      (do (cells-push metadata 0) (cells-push metadata 0)
+                                          (set zg (+ zg 1)))))
+                                  (if (== feature-mode 1)
+                                    (pa-run-source-v cps buf out owner tb i vis metadata)))
                                 (if (> (cells-len orient) 0)
                                   (pa-run-orient-v cps buf out owner tb i vis orient vflags))
                                 (if (>= link 0)
@@ -1890,7 +1913,7 @@
                                                 (do (cells-push run (cells-at hglyphs first))
                                                     (cells-push run (+ start-x (cells-at hglyphs (+ first 1))))
                                                     (cells-push run (- ly (cells-at hglyphs (+ first 2))))
-                                                    (if (== feature-mode 1)
+                                                    (if (> meta-mode 0)
                                                       (do (cells-push metadata 0) (cells-push metadata 0)))
                                                     (if (> (cells-len orient) 0) (cells-push vflags 0))
                                                     (set nn (+ nn 1))
@@ -1907,7 +1930,7 @@
                                                                 (sh-face-unit))))
                                               (cells-push run (- (+ lx lw) hyw))
                                               (cells-push run ly)
-                                              (if (== feature-mode 1)
+                                              (if (> meta-mode 0)
                                                 (do (cells-push metadata 0) (cells-push metadata 1)
                                                     (cells-push metadata (pa-hyphen-source (blobs-at faces pface) hglyph))))
                                               (if (> (cells-len orient) 0) (cells-push vflags 0))
@@ -2201,7 +2224,7 @@
               ^I32 initial-from (tp-initial-owner boxes nodes text t rows cps owner el initial)
               ^:mut ^I32 initial-to initial-from
               ^:mut ^I32 ob 0 ^:mut ^I32 letter-active 0 ^:mut ^I32 character-justify 0
-              ^:mut ^I32 soft-hyphen 0]
+              ^:mut ^I32 soft-hyphen 0 ^:mut ^I32 rubies 0]
           (if (>= initial-from 0)
             (let [^I32 ibox (cells-at owner initial-from)]
               (while (and (< initial-to (cells-len owner)) (== (cells-at owner initial-to) ibox))
@@ -2235,7 +2258,7 @@
                       (do (cells-push letters ls) (cells-push words ws))))
                   (set i (+ i 1)))))
           (if (or (== character-justify 1) (== (ut-text-justify t rows el) 3))
-            (let [^I32 alignment (ut-line-alignment t rows nodes el)]
+            (let [^I32 alignment (rb-line-alignment t rows nodes boxes up b el)]
               (if (or (== (pa-align-main alignment) 3) (== (rem (quot alignment 4) 8) 4))
                 (set character-justify 1) (set character-justify 0))))
           (if (or (>= initial-from 0) (or (== character-justify 1) (or (== feature-mode 1) (== letter-active 1))))
@@ -2262,6 +2285,10 @@
           (comment "it only at a character's owner -- so those are the cells")
           (comment "written, fresh from the model as it is now. Filling every")
           (comment "box's for every paragraph was O(paragraphs x boxes).")
+          (comment "B14: A RUBY COLUMN'S OVERHANG first (`nome.ruby`), as the")
+          (comment "negative margins its margin box is measured with.")
+          (if (== (tp-has-ruby boxes owner) 1)
+            (set rubies (rb-overhangs t rows sizes root boxes kids up intr model cps owner)))
           (while (< ob (cells-len owner))
             (do (let [^I32 obox (cells-at owner ob)]
                   (if (>= obox 0)
@@ -2320,6 +2347,7 @@
               (cells-drop precision 0))
             (tp-justify-boundaries boxes nodes t rows cps owner el buf)
             (ln-index cps buf lx 0)
+            (if (> rubies 0) (rb-break-tailor boxes cps owner lx))
             (if (== (bit-and gathered 3) 2) (ib-index boxes t rows model cps owner buf lx))
             (if (or (!= (bit-and gathered 4) 0) (== (cb-optional rows) 1))
               (cb-build boxes nodes attrs text t rows cps owner el controls boundaries))
@@ -2423,6 +2451,7 @@
                   (if (> (pa-retab cps buf out tabw half indent) 0)
                     (if (== hmode (ln-hy-manual))
                       (do (ln-index cps buf lx 0)
+                          (if (> rubies 0) (rb-break-tailor boxes cps owner lx))
                           (if (== (bit-and gathered 3) 2) (ib-index boxes t rows model cps owner buf lx))
                           (cb-index-ws cps controls boundaries lx)
                           (ln-refine cps buf precision lx painted)
@@ -2464,6 +2493,7 @@
               (ln-render-lines cps controls out)
               (if (and (== (bit-and gathered 3) 2) (== (ib-expand boxes t rows model cps owner levels letters buf out) 1))
                 (do (ln-index cps buf painted 0)
+                    (if (> rubies 0) (rb-break-tailor boxes cps owner painted))
                     (if (or (!= (bit-and gathered 4) 0) (== (cb-optional rows) 1))
               (cb-build boxes nodes attrs text t rows cps owner el controls boundaries))
                     (cb-index-ws cps controls boundaries painted)
@@ -2579,7 +2609,7 @@
     (pa-trim-spacing cps buf letters out)
     (cj-lines cps buf cjk out bavail indent)
     (tp-para-anchors facts model cps buf out owner indent)
-    (let [^I32 align (ut-line-alignment t rows nodes el)
+    (let [^I32 align (rb-line-alignment t rows nodes boxes up b el)
           ^I32 x0 (bm-at model b (bm-edges-inline-start))
           ^I32 y0 (bm-at model b (bm-edges-block-start))]
       (pa-place-atomics-v cps buf out owner lmetrics boxes model b x0 y0 align
@@ -2629,7 +2659,7 @@
     (if (or (> traced 0) (and (> (cells-len rects) 0) (== (cells-at rects 0) (ir-image-marker))))
       (let [^I32 irx (bm-at model b (bm-edges-inline-start))
             ^I32 iry (bm-at model b (bm-edges-block-start))
-            ^I32 ir-align (ut-line-alignment t rows nodes el)
+            ^I32 ir-align (rb-line-alignment t rows nodes boxes up b el)
             ^I32 ir-rtl (ut-rtl t rows el)
             ^:mut ^I32 ir-only 1]
         (comment "A TRACE (the cursor) keeps every inline box's rows; a pass")
@@ -2652,7 +2682,7 @@
                       cps owner buf out levels lmetrics lbs model b el root
                       colour count bstart bavail cum indent hflags hmarks hglyphs hadvances hglyph
                       hyw pface bface seen texts runs links wrote feature-mode
-                      clamped initial orient)))
+                      clamped initial orient up)))
     (return 1)))
 
 ;; ------------------------------------- the incremental pass (CP P6c, D1071)
@@ -3275,6 +3305,17 @@
                               (if (and (>= child 0) (< child n)) (cells-push stack child)) (set k (+ k 1))))))))))
           (set i (- i 1))))) (return 0)))
 
+(defn ^I32 tp-has-ruby [^Cells boxes ^Cells owner]
+  (comment "Whether a paragraph's text has a ruby column in it (B14).")
+  (let [^:mut ^I32 i 0 ^:mut ^I32 last -1]
+    (while (< i (cells-len owner))
+      (let [^I32 b (cells-at owner i)]
+        (if (!= b last)
+          (if (== (rb-segment boxes b) 1) (return 1)))
+        (set last b)
+        (set i (+ i 1))))
+    (return 0)))
+
 (defn ^I32 tp-holds-atomic [^Cells boxes ^Cells kids ^I32 top]
   (comment "Whether box `top` is, or holds, an atomic inline (an inline box")
   (comment "whose inner display is not `flow`: an inline-block, a picture, an")
@@ -3299,10 +3340,14 @@
   (comment "Whether a walk down the box numbers would break a paragraph")
   (comment "before an atomic inline inside it has its metrics (D1252): some")
   (comment "box -- an anonymous block, numbered after what it wraps -- has a")
-  (comment "child numbered BEFORE it that is or holds an atomic inline.")
+  (comment "child numbered BEFORE it that is or holds an atomic inline. OR A")
+  (comment "RUBY COLUMN (B14), an atomic inline made after the blocks it")
+  (comment "stacks, whose own metrics need their lines.")
   (let [^I32 n (bx-count boxes) ^:mut ^I32 p 0]
     (while (< p n)
       (let [^:mut ^I32 k 0]
+        (if (== (bx-at boxes p (bf-inner)) (it-ruby-segment))
+          (return 1))
         (while (< k (bx-at boxes p (bf-count)))
           (let [^I32 c (bx-kid boxes kids p k)]
             (if (and (>= c 0) (< c p))

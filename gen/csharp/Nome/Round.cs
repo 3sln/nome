@@ -2088,10 +2088,15 @@ public static class Round {
             if (shrinks > 0) {
                 if (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) {
                     if ((Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) + Blocklayout.BmAt(model, b, Blocklayout.BmShrunk())) > 0) {
-                        int lo = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMin());
                         int hi = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMax());
+                        int lo = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMin());
                         int was = nome.Port.CellsAt(widths, n + b);
                         int used = nome.Port.CellsAt(widths, b);
+                        // A RUBY COLUMN IS ITS MAX-CONTENT WIDTH (B14, css-ruby-1
+                        // 3.5): its base and its annotations do not break.
+                        if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItRubySegment()) {
+                            lo = hi;
+                        }
                         if (used < lo) {
                             used = lo;
                         }
@@ -3574,6 +3579,51 @@ public static class Round {
         }
         return 0;
     }
+    public static int RdAtomicTurn(nome.Port.Cells frags, nome.Port.Cells placed, int p) {
+        // How placement `p`'s lines are turned (B14): 0 horizontal, 1 a
+        // vertical mode whose blocks run right to left, 2 one whose run
+        // left to right (`vertical-lr`, `sideways-lr`).
+        int f = RdFpAt(placed, p, RdFpFrag());
+        if (f < 0) {
+            return 0;
+        }
+        int mode = Fragment.FrAt(frags, f, Fragment.FfMode());
+        if (Wm.WmVertical(mode) == 0) {
+            return 0;
+        }
+        if ((mode == Wm.WmVerticalLr()) || (mode == Wm.WmSidewaysLr())) {
+            return 2;
+        }
+        return 1;
+    }
+    public static int RdAtomicX(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells atomics, int p, int at) {
+        // The page x of atomic row `at` (its line-frame offset and size,
+        // `rd-atomic-stride` cells) on placement `p` of its paragraph. A
+        // vertical paragraph's frame is turned onto the page as
+        // `db-vertical-text` turns its glyphs (B14; an inline-block in
+        // vertical text was placed as if the line were horizontal): its
+        // block offset runs leftward from the right edge under
+        // `vertical-rl`, rightward under `vertical-lr`. A picture's row
+        // (`rd-place-atomics`) is not turned here (parking lot).
+        int turn = RdAtomicTurn(frags, placed, p);
+        int shift = RdLwAt(windows, p, RdLwShift());
+        if (turn == 1) {
+            int f = RdFpAt(placed, p, RdFpFrag());
+            int w = Geom.GmWidth(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), Fragment.FrAt(frags, f, Fragment.FfMode()));
+            return (((RdFpAt(placed, p, RdFpInline()) + w) - shift) - nome.Port.CellsAt(atomics, at + 3)) - nome.Port.CellsAt(atomics, at + 5);
+        }
+        if (turn == 2) {
+            return (RdFpAt(placed, p, RdFpInline()) + shift) + nome.Port.CellsAt(atomics, at + 3);
+        }
+        return (RdFpAt(placed, p, RdFpInline()) + nome.Port.CellsAt(atomics, at + 2)) + RdLwInline(windows, p);
+    }
+    public static int RdAtomicY(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells atomics, int p, int at) {
+        // And its page y: the inline offset, down the page, in vertical text.
+        if (RdAtomicTurn(frags, placed, p) > 0) {
+            return (RdFpAt(placed, p, RdFpBlock()) + nome.Port.CellsAt(atomics, at + 2)) + RdLwInline(windows, p);
+        }
+        return (RdFpAt(placed, p, RdFpBlock()) + nome.Port.CellsAt(atomics, at + 3)) + RdLwAt(windows, p, RdLwShift());
+    }
     public static int RdInlineBlocksFrom(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells windows, int mode, int dir, int firstOwner) {
         // Every inline-block on a line, laid out and placed with everything
         // inside it (D944): its fragment goes where `pa-place-atomics` put
@@ -3603,8 +3653,8 @@ public static class Round {
                     if (RdFpAt(placed, p, RdFpBox()) == owner) {
                         if (RdLwHolds(windows, p, nome.Port.CellsAt(atomics, at + 3), nome.Port.CellsAt(atomics, at + 5)) == 1) {
                             int page = RdFpAt(placed, p, RdFpPage());
-                            int x = (RdFpAt(placed, p, RdFpInline()) + nome.Port.CellsAt(atomics, at + 2)) + RdLwInline(windows, p);
-                            int y = (RdFpAt(placed, p, RdFpBlock()) + nome.Port.CellsAt(atomics, at + 3)) + RdLwAt(windows, p, RdLwShift());
+                            int x = RdAtomicX(frags, placed, windows, atomics, p, at);
+                            int y = RdAtomicY(frags, placed, windows, atomics, p, at);
                             RdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed);
                             got += 1;
                             // ONE PLACEMENT AND NOT ONE PER FRAGMENT OF

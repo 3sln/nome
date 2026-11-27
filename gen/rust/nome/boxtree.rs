@@ -243,6 +243,11 @@ pub(crate) fn inner_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
             return it_flow_root();
         }
     }
+    // RUBY (B14): the container and its internal boxes lay their
+    // own contents out as `flow`; `ruby-fix` reads `raw-inner`.
+    if it_ruby_internal(raw_inner(disp, n)) == 1 {
+        return it_flow();
+    }
     return raw_inner(disp, n);
 }
 pub(crate) fn unusual_of_node(disp: &mut crate::port::Cells, n: i32) -> i32 {
@@ -420,6 +425,326 @@ pub(crate) fn inner_box(boxes: &mut crate::port::Cells, b: i32) -> i32 {
     // asks a node and this one asks a box, and an anonymous box has no
     // node to ask.
     return bx_at(boxes, b, bf_inner());
+}
+pub(crate) fn ruby_role(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, b: i32) -> i32 {
+    // 0 a base-level box, 1 `ruby-base`, 2 `ruby-text`, 3
+    // `ruby-base-container`, 4 `ruby-text-container`.
+    let el: i32 = bx_at(boxes, b, bf_el());
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
+    let r: i32 = raw_inner(disp, el);
+    if r == it_ruby_base() {
+        return 1;
+    }
+    if r == it_ruby_text() {
+        return 2;
+    }
+    if r == it_ruby_base_container() {
+        return 3;
+    }
+    if r == it_ruby_text_container() {
+        return 4;
+    }
+    return 0;
+}
+pub fn ruby_side_code(disp: &mut crate::port::Cells, boxes: &mut crate::port::Cells, b: i32) -> i32 {
+    // The `ruby-position` code `nome.layoutfill` wrote for the element
+    // of annotation box `b`; 4 (`alternate`) for an anonymous one.
+    let el: i32 = bx_at(boxes, b, bf_el());
+    if el < 0 {
+        return 4;
+    }
+    let at: i32 = el * dp_size();
+    if (at + dp_size()) >= (crate::port::cells_len(disp) + 1) {
+        return 4;
+    }
+    return crate::port::cells_at(disp, at + dp_ruby_position());
+}
+pub fn ruby_under(code: i32, level: i32) -> i32 {
+    // Whether level `level` (0 nearest the base) of a segment goes
+    // UNDER its base: `under`, or under `alternate` the side flipped
+    // at every odd level (3.1: alternate over/under from the first).
+    // `inter-character` is drawn `over` (parking lot).
+    let side: i32 = code % 4;
+    let alt: i32 = code / 4;
+    if alt == 1 {
+        if (level % 2) == 1 {
+            if side == 1 {
+                return 0;
+            } else {
+                return 1;
+            }
+        }
+    }
+    if side == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn ruby_block_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, units: &mut crate::port::Cells, from: i32, n: i32, anon_inner: i32) -> i32 {
+    // The block that holds `n` boxes of `units` from `from` on one
+    // line: for an annotation (`anon-inner` flow-root) that is one
+    // element box, the box itself made block-level; else an anonymous
+    // block of inner `anon-inner` around them.
+    if (n == 1) && (anon_inner == it_flow_root()) {
+        let one: i32 = crate::port::cells_at(units, from);
+        if bx_at(boxes, one, bf_el()) >= 0 {
+            bx_set(boxes, one, bf_outer(), ot_block());
+            bx_set(boxes, one, bf_inner(), it_flow());
+            return one;
+        }
+    }
+    let a: i32 = bx_add(boxes, -1, ot_block(), anon_inner, 0);
+    let first: i32 = crate::port::cells_len(kids);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(kids, crate::port::cells_at(units, from + i));
+        i += 1;
+    }
+    bx_set(boxes, a, bf_first(), first);
+    bx_set(boxes, a, bf_count(), n);
+    return a;
+}
+pub(crate) fn ruby_column(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, ubox: &mut crate::port::Cells, ufrom: i32, un: i32, abox: &mut crate::port::Cells, lv: &mut crate::port::Cells, col: i32, whole: i32) -> i32 {
+    // One column's segment box: base units `ufrom`..+`un` of `ubox`,
+    // and of each level in `lv` (three cells a level: its first unit in
+    // `abox`, its unit count, its `ruby-position` code) unit `col`, or
+    // all of them when `whole` is 1.
+    let levels: i32 = crate::port::cells_len(lv) / 3;
+    let blocks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let unders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let base: i32 = ruby_block_of(boxes, kids, ubox, ufrom, un, it_flow());
+    let mut l: i32 = levels - 1;
+    // OVER, OUTERMOST LEVEL FIRST; then the base; then UNDER, nearest
+    // first (3.1: the first level is the one closest to the base).
+    while l >= 0 {
+        let at: i32 = crate::port::cells_at(lv, l * 3);
+        let cnt: i32 = crate::port::cells_at(lv, (l * 3) + 1);
+        let code: i32 = crate::port::cells_at(lv, (l * 3) + 2);
+        let mut b: i32 = -1;
+        if whole == 1 {
+            b = ruby_block_of(boxes, kids, abox, at, cnt, it_flow_root());
+        } else {
+            b = ruby_block_of(boxes, kids, abox, at + col, 1, it_flow_root());
+        }
+        if ruby_under(code, l) == 0 {
+            crate::port::cells_push(blocks, b);
+        } else {
+            crate::port::cells_push(unders, b);
+        }
+        l -= 1;
+    }
+    crate::port::cells_push(blocks, base);
+    let mut u: i32 = crate::port::cells_len(unders) - 1;
+    while u >= 0 {
+        crate::port::cells_push(blocks, crate::port::cells_at(unders, u));
+        u -= 1;
+    }
+    let seg: i32 = bx_add(boxes, -1, ot_inline(), it_ruby_segment(), 0);
+    let first: i32 = crate::port::cells_len(kids);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(blocks) {
+        crate::port::cells_push(kids, crate::port::cells_at(blocks, i));
+        i += 1;
+    }
+    bx_set(boxes, seg, bf_first(), first);
+    bx_set(boxes, seg, bf_count(), crate::port::cells_len(blocks));
+    return seg;
+}
+pub(crate) fn ruby_flush(boxes: &mut crate::port::Cells, text: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut anon: &mut crate::port::Cells, mut units: &mut crate::port::Cells, mut ubox: &mut crate::port::Cells) -> i32 {
+    // A pending run of base-level boxes becomes one base unit, unless
+    // it is all white space, which is dropped.
+    let mut solid: i32 = 0;
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(anon) {
+        if only_space(boxes, text, nodes, crate::port::cells_at(anon, i)) == 0 {
+            solid = 1;
+        }
+        i += 1;
+    }
+    if solid == 1 {
+        crate::port::cells_push(units, crate::port::cells_len(ubox));
+        crate::port::cells_push(units, crate::port::cells_len(anon));
+        i = 0;
+        while i < crate::port::cells_len(anon) {
+            crate::port::cells_push(ubox, crate::port::cells_at(anon, i));
+            i += 1;
+        }
+    }
+    crate::port::cells_drop(anon, 0);
+    return solid;
+}
+pub(crate) fn ruby_level_open(mut lv: &mut crate::port::Cells, at: i32, code: i32) -> i32 {
+    crate::port::cells_push(lv, at);
+    crate::port::cells_push(lv, 0);
+    crate::port::cells_push(lv, code);
+    return 0;
+}
+pub(crate) fn ruby_level_add(mut lv: &mut crate::port::Cells, mut abox: &mut crate::port::Cells, b: i32) -> i32 {
+    let c: i32 = crate::port::cells_len(lv) - 2;
+    crate::port::cells_set(lv, c, crate::port::cells_at(lv, c) + 1);
+    crate::port::cells_push(abox, b);
+    return 0;
+}
+pub(crate) fn ruby_is_level(boxes: &mut crate::port::Cells, text: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, b: i32) -> i32 {
+    // Whether `b` continues a segment's levels: an annotation, an
+    // annotation container, or white space between them.
+    if only_space(boxes, text, nodes, b) == 1 {
+        return 1;
+    }
+    let r: i32 = ruby_role(boxes, nodes, disp, b);
+    if (r == 2) || (r == 4) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn ruby_base_level(boxes: &mut crate::port::Cells, text: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, scratch: &mut crate::port::Cells, mark: i32, n: i32, i: i32) -> i32 {
+    // Whether child `i` is base content: not a level, and white space
+    // only where more base content follows it.
+    let b: i32 = crate::port::cells_at(scratch, mark + i);
+    if ruby_is_level(boxes, text, nodes, disp, b) == 0 {
+        return 1;
+    }
+    if only_space(boxes, text, nodes, b) == 0 {
+        return 0;
+    }
+    let nx: i32 = next_nonspace(boxes, text, nodes, scratch, mark, n, i);
+    if nx < 0 {
+        return 0;
+    }
+    return 1 - ruby_is_level(boxes, text, nodes, disp, nx);
+}
+pub(crate) fn ruby_fix(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, text: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, node: i32, mark: i32, n: i32) -> i32 {
+    // The `n` children of ruby container `node` in `scratch` from
+    // `mark`, rewritten as its segments' column boxes (see above).
+    // Answers the new count; a node that is not `ruby` keeps its `n`.
+    if node < 0 {
+        return n;
+    }
+    if raw_inner(disp, node) != it_ruby() {
+        return n;
+    }
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let anon: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ubox: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let abox: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_drop(units, 0);
+        crate::port::cells_drop(ubox, 0);
+        crate::port::cells_drop(abox, 0);
+        crate::port::cells_drop(lv, 0);
+        // THE BASES.
+        while (i < n) && (ruby_base_level(boxes, text, nodes, disp, scratch, mark, n, i) == 1) {
+            let b: i32 = crate::port::cells_at(scratch, mark + i);
+            let r: i32 = ruby_role(boxes, nodes, disp, b);
+            if (r == 1) || (r == 3) {
+                ruby_flush(boxes, text, nodes, anon, units, ubox);
+                crate::port::cells_push(units, crate::port::cells_len(ubox));
+                crate::port::cells_push(units, 1);
+                crate::port::cells_push(ubox, b);
+            } else {
+                crate::port::cells_push(anon, b);
+            }
+            i += 1;
+        }
+        // WHITE SPACE BEFORE THE LEVELS stays base content only
+        // where no level follows; `ruby-flush` drops it either way.
+        while (i < n) && (only_space(boxes, text, nodes, crate::port::cells_at(scratch, mark + i)) == 1) {
+            crate::port::cells_push(anon, crate::port::cells_at(scratch, mark + i));
+            i += 1;
+        }
+        ruby_flush(boxes, text, nodes, anon, units, ubox);
+        // THE LEVELS: consecutive `ruby-text` boxes are one, each
+        // `ruby-text-container` one of its own (its `ruby-text`
+        // children its annotations, or itself one spanning).
+        let mut open: i32 = 0;
+        while (i < n) && (ruby_is_level(boxes, text, nodes, disp, crate::port::cells_at(scratch, mark + i)) == 1) {
+            let b: i32 = crate::port::cells_at(scratch, mark + i);
+            let r: i32 = ruby_role(boxes, nodes, disp, b);
+            if r == 2 {
+                if open == 0 {
+                    ruby_level_open(lv, crate::port::cells_len(abox), ruby_side_code(disp, boxes, b));
+                    open = 1;
+                }
+                ruby_level_add(lv, abox, b);
+            }
+            if r == 4 {
+                let kn: i32 = bx_at(boxes, b, bf_count());
+                let mut rts: i32 = 0;
+                let mut other: i32 = 0;
+                let mut k: i32 = 0;
+                open = 0;
+                while k < kn {
+                    let kid: i32 = bx_kid(boxes, kids, b, k);
+                    if ruby_role(boxes, nodes, disp, kid) == 2 {
+                        rts += 1;
+                    } else if only_space(boxes, text, nodes, kid) == 0 {
+                        other += 1;
+                    }
+                    k += 1;
+                }
+                ruby_level_open(lv, crate::port::cells_len(abox), ruby_side_code(disp, boxes, b));
+                if (rts > 0) && (other == 0) {
+                    k = 0;
+                    while k < kn {
+                        let kid2: i32 = bx_kid(boxes, kids, b, k);
+                        if ruby_role(boxes, nodes, disp, kid2) == 2 {
+                            ruby_level_add(lv, abox, kid2);
+                        }
+                        k += 1;
+                    }
+                } else {
+                    ruby_level_add(lv, abox, b);
+                }
+            }
+            i += 1;
+        }
+        // THE SEGMENT'S COLUMNS.
+        let nb: i32 = crate::port::cells_len(units) / 2;
+        let levels: i32 = crate::port::cells_len(lv) / 3;
+        if levels == 0 {
+            let mut k: i32 = 0;
+            while k < crate::port::cells_len(ubox) {
+                crate::port::cells_push(out, crate::port::cells_at(ubox, k));
+                k += 1;
+            }
+        } else {
+            let mut mono: i32 = 0;
+            if nb > 1 {
+                mono = 1;
+                let mut l: i32 = 0;
+                while l < levels {
+                    if crate::port::cells_at(lv, (l * 3) + 1) != nb {
+                        mono = 0;
+                    }
+                    l += 1;
+                }
+            }
+            if mono == 1 {
+                let mut c: i32 = 0;
+                while c < nb {
+                    crate::port::cells_push(out, ruby_column(boxes, kids, ubox, crate::port::cells_at(units, c * 2), crate::port::cells_at(units, (c * 2) + 1), abox, lv, c, 0));
+                    c += 1;
+                }
+            } else {
+                crate::port::cells_push(out, ruby_column(boxes, kids, ubox, 0, crate::port::cells_len(ubox), abox, lv, 0, 1));
+            }
+        }
+    }
+    crate::port::cells_drop(scratch, mark);
+    let mut k2: i32 = 0;
+    while k2 < crate::port::cells_len(out) {
+        crate::port::cells_push(scratch, crate::port::cells_at(out, k2));
+        k2 += 1;
+    }
+    return crate::port::cells_len(out);
 }
 pub(crate) fn only_space(boxes: &mut crate::port::Cells, text: &mut crate::port::Cells, nodes: &mut crate::port::Cells, b: i32) -> i32 {
     // Is this box an anonymous inline containing only white space?
@@ -1216,7 +1541,8 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
         content_run(boxes, scratch, nodes, disp, pg_text_node(pgen, node, pg_self()));
     }
     pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_after());
-    let n0: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner_of(disp, node), ot_block());
+    let nt: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner_of(disp, node), ot_block());
+    let n0: i32 = ruby_fix(boxes, kids, scratch, text, nodes, disp, node, mark, nt);
     let mb: i32 = marker_box(boxes, kids, disp, pgen, nodes, node);
     let first: i32 = crate::port::cells_len(kids);
     let mut n: i32 = n0;
@@ -1847,7 +2173,8 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
                     pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_before());
                     kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
                     pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_after());
-                    let kn: i32 = table_fix(boxes, kids, scratch, text, nodes, kmark, crate::port::cells_len(scratch) - kmark, it_flow(), ot_inline());
+                    let kt: i32 = table_fix(boxes, kids, scratch, text, nodes, kmark, crate::port::cells_len(scratch) - kmark, it_flow(), ot_inline());
+                    let kn: i32 = ruby_fix(boxes, kids, scratch, text, nodes, disp, c, kmark, kt);
                     let mb: i32 = marker_box(boxes, kids, disp, pgen, nodes, c);
                     if any_block(boxes, scratch, kmark, kn) == 1 {
                         split_inline(boxes, kids, scratch, kmark, kn, head, c, inner_of(disp, c), marks_node(disp, pgen, c), mb);

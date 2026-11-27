@@ -1505,6 +1505,11 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	if usedtext.UtWord(t, rows, el, usedtext.UsCaptionSide(), kwtable.KwtDisplayWord()) == 2 {
 		dispV[base+display.DpCaptionSide()] = display.CpBottom()
 	}
+	// B14: AN ANNOTATION'S SIDE, in the cell a caption's is in.
+	var rin int32 = dispV[base+display.DpInner()]
+	if (rin == display.ItRubyText()) || (rin == display.ItRubyTextContainer()) {
+		dispV[base+display.DpRubyPosition()] = usedtext.UtRubyPosition(t, rows, el)
+	}
 	if usedtext.UtFootnote(t, rows, el) == 1 {
 		if dispV[base] != display.OtNone() {
 			dispV[base] = display.OtInline()

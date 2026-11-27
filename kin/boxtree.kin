@@ -52,7 +52,11 @@
                                   it-table-caption dp-outer dp-inner
                                   dp-marker dp-replaced dp-size
                                   dp-position lp-outside lp-inside
-                                  dp-skips dp-caption-side cp-bottom]]
+                                  dp-skips dp-caption-side cp-bottom
+                                  it-ruby it-ruby-base it-ruby-text
+                                  it-ruby-base-container it-ruby-text-container
+                                  it-ruby-segment it-ruby-internal
+                                  dp-ruby-position]]
             [kin.lang :refer [defn declarefn return let set while if comment do and or
                               + - * < > <= >= == != quot rem]]))
 
@@ -112,6 +116,7 @@
 (declarefn raw-outer)
 (declarefn raw-inner)
 (declarefn unusual-of-node)
+(declarefn ruby-fix)
 
 ;; ------------------------------------------------------------- the boxes
 ;;
@@ -355,6 +360,10 @@
     (if (== (skips-of disp n) 1)
       (if (== (raw-inner disp n) (it-flow))
         (return (it-flow-root))))
+    (comment "RUBY (B14): the container and its internal boxes lay their")
+    (comment "own contents out as `flow`; `ruby-fix` reads `raw-inner`.")
+    (if (== (it-ruby-internal (raw-inner disp n)) 1)
+      (return (it-flow)))
     (return (raw-inner disp n))))
 
 (defn ^I32 unusual-of-node [^Cells disp ^I32 n]
@@ -491,6 +500,281 @@
   (comment "asks a node and this one asks a box, and an anonymous box has no")
   (comment "node to ask.")
   (return (bx-at boxes b (bf-inner))))
+
+;; ------------------------------------------------------- the ruby fixup
+;;
+;; B14, css-ruby-1 2.2 and 2.3, over a `ruby` container's child list while it
+;; is still in `scratch` (the table fixup's reason). Its children are taken
+;; as SEGMENTS: a run of base-level boxes (each `ruby-base` box one base, a
+;; run of anything else one anonymous base) and the annotation levels after
+;; it (a run of `ruby-text` boxes one level, each `ruby-text-container` one
+;; more). White space between levels, between bases and around a segment is
+;; dropped (2.2.2's inter-level and inter-segment white space, which a ruby
+;; written over several source lines is made of).
+;;
+;; PAIRING (2.3), and what nome makes of it. Where every level has as many
+;; annotations as the segment has bases, the n-th base and the n-th of each
+;; level are one COLUMN (mono ruby); otherwise the whole segment is one
+;; column, each level's annotations side by side over all its bases (group
+;; ruby, and a spanning annotation). A column is an anonymous ATOMIC inline,
+;; `it-ruby-segment`, laid out as a flow-root: its children are the
+;; annotation blocks over the base (outermost level first), the BASE BLOCK
+;; (its one anonymous `flow` child; an anonymous annotation block is a
+;; `flow-root`), and those under it. So a column never breaks inside, its
+;; line box grows to hold its annotations (CSS 2.1 10.8, as an
+;; inline-block's does), and a vertical line sets the `over` side to the
+;; right (the block axis is horizontal there, and over is block-start).
+
+(defn ^I32 ruby-role [^Cells boxes ^Cells nodes ^Cells disp ^I32 b]
+  (comment "0 a base-level box, 1 `ruby-base`, 2 `ruby-text`, 3")
+  (comment "`ruby-base-container`, 4 `ruby-text-container`.")
+  (let [^I32 el (bx-at boxes b (bf-el))]
+    (if (< el 0) (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+    (let [^I32 r (raw-inner disp el)]
+      (if (== r (it-ruby-base)) (return 1))
+      (if (== r (it-ruby-text)) (return 2))
+      (if (== r (it-ruby-base-container)) (return 3))
+      (if (== r (it-ruby-text-container)) (return 4))
+      (return 0))))
+
+(defn ^:pub ^I32 ruby-side-code [^Cells disp ^Cells boxes ^I32 b]
+  (comment "The `ruby-position` code `nome.layoutfill` wrote for the element")
+  (comment "of annotation box `b`; 4 (`alternate`) for an anonymous one.")
+  (let [^I32 el (bx-at boxes b (bf-el))]
+    (if (< el 0) (return 4))
+    (let [^I32 at (* el (dp-size))]
+      (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return 4))
+      (return (cells-at disp (+ at (dp-ruby-position)))))))
+
+(defn ^:pub ^I32 ruby-under [^I32 code ^I32 level]
+  (comment "Whether level `level` (0 nearest the base) of a segment goes")
+  (comment "UNDER its base: `under`, or under `alternate` the side flipped")
+  (comment "at every odd level (3.1: alternate over/under from the first).")
+  (comment "`inter-character` is drawn `over` (parking lot).")
+  (let [^I32 side (rem code 4) ^I32 alt (quot code 4)]
+    (if (== alt 1)
+      (if (== (rem level 2) 1)
+        (if (== side 1) (return 0) (return 1))))
+    (if (== side 1) (return 1))
+    (return 0)))
+
+(defn ^I32 ruby-block-of [^:mut ^Cells boxes ^:mut ^Cells kids ^Cells units
+                          ^I32 from ^I32 n ^I32 anon-inner]
+  (comment "The block that holds `n` boxes of `units` from `from` on one")
+  (comment "line: for an annotation (`anon-inner` flow-root) that is one")
+  (comment "element box, the box itself made block-level; else an anonymous")
+  (comment "block of inner `anon-inner` around them.")
+  (if (and (== n 1) (== anon-inner (it-flow-root)))
+    (let [^I32 one (cells-at units from)]
+      (if (>= (bx-at boxes one (bf-el)) 0)
+        (do (bx-set boxes one (bf-outer) (ot-block))
+            (bx-set boxes one (bf-inner) (it-flow))
+            (return one)))))
+  (let [^I32 a (bx-add boxes -1 (ot-block) anon-inner 0)
+        ^I32 first (cells-len kids)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push kids (cells-at units (+ from i)))
+          (set i (+ i 1))))
+    (bx-set boxes a (bf-first) first)
+    (bx-set boxes a (bf-count) n)
+    (return a)))
+
+(defn ^I32 ruby-column [^:mut ^Cells boxes ^:mut ^Cells kids
+                        ^Cells ubox ^I32 ufrom ^I32 un
+                        ^Cells abox ^Cells lv ^I32 col ^I32 whole]
+  (comment "One column's segment box: base units `ufrom`..+`un` of `ubox`,")
+  (comment "and of each level in `lv` (three cells a level: its first unit in")
+  (comment "`abox`, its unit count, its `ruby-position` code) unit `col`, or")
+  (comment "all of them when `whole` is 1.")
+  (let [^I32 levels (quot (cells-len lv) 3)
+        ^Cells blocks (new-cells)
+        ^Cells unders (new-cells)
+        ^I32 base (ruby-block-of boxes kids ubox ufrom un (it-flow))
+        ^:mut ^I32 l (- levels 1)]
+    (comment "OVER, OUTERMOST LEVEL FIRST; then the base; then UNDER, nearest")
+    (comment "first (3.1: the first level is the one closest to the base).")
+    (while (>= l 0)
+      (let [^I32 at (cells-at lv (* l 3))
+            ^I32 cnt (cells-at lv (+ (* l 3) 1))
+            ^I32 code (cells-at lv (+ (* l 3) 2))
+            ^:mut ^I32 b -1]
+        (if (== whole 1)
+          (set b (ruby-block-of boxes kids abox at cnt (it-flow-root)))
+          (set b (ruby-block-of boxes kids abox (+ at col) 1 (it-flow-root))))
+        (if (== (ruby-under code l) 0)
+          (cells-push blocks b)
+          (cells-push unders b))
+        (set l (- l 1))))
+    (cells-push blocks base)
+    (let [^:mut ^I32 u (- (cells-len unders) 1)]
+      (while (>= u 0)
+        (do (cells-push blocks (cells-at unders u))
+            (set u (- u 1)))))
+    (let [^I32 seg (bx-add boxes -1 (ot-inline) (it-ruby-segment) 0)
+          ^I32 first (cells-len kids)
+          ^:mut ^I32 i 0]
+      (while (< i (cells-len blocks))
+        (do (cells-push kids (cells-at blocks i))
+            (set i (+ i 1))))
+      (bx-set boxes seg (bf-first) first)
+      (bx-set boxes seg (bf-count) (cells-len blocks))
+      (return seg))))
+
+(defn ^I32 ruby-flush [^Cells boxes ^Cells text ^Cells nodes ^:mut ^Cells anon
+                       ^:mut ^Cells units ^:mut ^Cells ubox]
+  (comment "A pending run of base-level boxes becomes one base unit, unless")
+  (comment "it is all white space, which is dropped.")
+  (let [^:mut ^I32 solid 0 ^:mut ^I32 i 0]
+    (while (< i (cells-len anon))
+      (do (if (== (only-space boxes text nodes (cells-at anon i)) 0)
+            (set solid 1))
+          (set i (+ i 1))))
+    (if (== solid 1)
+      (do (cells-push units (cells-len ubox))
+          (cells-push units (cells-len anon))
+          (set i 0)
+          (while (< i (cells-len anon))
+            (do (cells-push ubox (cells-at anon i))
+                (set i (+ i 1))))))
+    (cells-drop anon 0)
+    (return solid)))
+
+(defn ^I32 ruby-level-open [^:mut ^Cells lv ^I32 at ^I32 code]
+  (cells-push lv at)
+  (cells-push lv 0)
+  (cells-push lv code)
+  (return 0))
+
+(defn ^I32 ruby-level-add [^:mut ^Cells lv ^:mut ^Cells abox ^I32 b]
+  (let [^I32 c (- (cells-len lv) 2)]
+    (cells-set lv c (+ (cells-at lv c) 1))
+    (cells-push abox b)
+    (return 0)))
+
+(defn ^I32 ruby-is-level [^Cells boxes ^Cells text ^Cells nodes ^Cells disp ^I32 b]
+  (comment "Whether `b` continues a segment's levels: an annotation, an")
+  (comment "annotation container, or white space between them.")
+  (if (== (only-space boxes text nodes b) 1) (return 1))
+  (let [^I32 r (ruby-role boxes nodes disp b)]
+    (if (or (== r 2) (== r 4)) (return 1)))
+  (return 0))
+
+(defn ^I32 ruby-base-level [^Cells boxes ^Cells text ^Cells nodes ^Cells disp
+                            ^Cells scratch ^I32 mark ^I32 n ^I32 i]
+  (comment "Whether child `i` is base content: not a level, and white space")
+  (comment "only where more base content follows it.")
+  (let [^I32 b (cells-at scratch (+ mark i))]
+    (if (== (ruby-is-level boxes text nodes disp b) 0) (return 1))
+    (if (== (only-space boxes text nodes b) 0) (return 0))
+    (let [^I32 nx (next-nonspace boxes text nodes scratch mark n i)]
+      (if (< nx 0) (return 0))
+      (return (- 1 (ruby-is-level boxes text nodes disp nx))))))
+
+(defn ^I32 ruby-fix [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
+                     ^Cells text ^Cells nodes ^Cells disp ^I32 node
+                     ^I32 mark ^I32 n]
+  (comment "The `n` children of ruby container `node` in `scratch` from")
+  (comment "`mark`, rewritten as its segments' column boxes (see above).")
+  (comment "Answers the new count; a node that is not `ruby` keeps its `n`.")
+  (if (< node 0) (return n))
+  (if (!= (raw-inner disp node) (it-ruby)) (return n))
+  (let [^Cells out (new-cells)
+        ^Cells anon (new-cells)
+        ^Cells units (new-cells)
+        ^Cells ubox (new-cells)
+        ^Cells abox (new-cells)
+        ^Cells lv (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-drop units 0)
+          (cells-drop ubox 0)
+          (cells-drop abox 0)
+          (cells-drop lv 0)
+          (comment "THE BASES.")
+          (while (and (< i n) (== (ruby-base-level boxes text nodes disp scratch mark n i) 1))
+            (let [^I32 b (cells-at scratch (+ mark i))
+                  ^I32 r (ruby-role boxes nodes disp b)]
+              (if (or (== r 1) (== r 3))
+                (do (ruby-flush boxes text nodes anon units ubox)
+                    (cells-push units (cells-len ubox))
+                    (cells-push units 1)
+                    (cells-push ubox b))
+                (cells-push anon b))
+              (set i (+ i 1))))
+          (comment "WHITE SPACE BEFORE THE LEVELS stays base content only")
+          (comment "where no level follows; `ruby-flush` drops it either way.")
+          (while (and (< i n) (== (only-space boxes text nodes (cells-at scratch (+ mark i))) 1))
+            (do (cells-push anon (cells-at scratch (+ mark i)))
+                (set i (+ i 1))))
+          (ruby-flush boxes text nodes anon units ubox)
+          (comment "THE LEVELS: consecutive `ruby-text` boxes are one, each")
+          (comment "`ruby-text-container` one of its own (its `ruby-text`")
+          (comment "children its annotations, or itself one spanning).")
+          (let [^:mut ^I32 open 0]
+            (while (and (< i n) (== (ruby-is-level boxes text nodes disp (cells-at scratch (+ mark i))) 1))
+              (let [^I32 b (cells-at scratch (+ mark i))
+                    ^I32 r (ruby-role boxes nodes disp b)]
+                (if (== r 2)
+                  (do (if (== open 0)
+                        (do (ruby-level-open lv (cells-len abox) (ruby-side-code disp boxes b))
+                            (set open 1)))
+                      (ruby-level-add lv abox b)))
+                (if (== r 4)
+                  (let [^I32 kn (bx-at boxes b (bf-count))
+                        ^:mut ^I32 rts 0
+                        ^:mut ^I32 other 0
+                        ^:mut ^I32 k 0]
+                    (set open 0)
+                    (while (< k kn)
+                      (let [^I32 kid (bx-kid boxes kids b k)]
+                        (if (== (ruby-role boxes nodes disp kid) 2)
+                          (set rts (+ rts 1))
+                          (if (== (only-space boxes text nodes kid) 0)
+                            (set other (+ other 1))))
+                        (set k (+ k 1))))
+                    (ruby-level-open lv (cells-len abox) (ruby-side-code disp boxes b))
+                    (if (and (> rts 0) (== other 0))
+                      (do (set k 0)
+                          (while (< k kn)
+                            (let [^I32 kid2 (bx-kid boxes kids b k)]
+                              (if (== (ruby-role boxes nodes disp kid2) 2)
+                                (ruby-level-add lv abox kid2))
+                              (set k (+ k 1)))))
+                      (ruby-level-add lv abox b))))
+                (set i (+ i 1)))))
+          (comment "THE SEGMENT'S COLUMNS.")
+          (let [^I32 nb (quot (cells-len units) 2)
+                ^I32 levels (quot (cells-len lv) 3)]
+            (if (== levels 0)
+              (let [^:mut ^I32 k 0]
+                (while (< k (cells-len ubox))
+                  (do (cells-push out (cells-at ubox k))
+                      (set k (+ k 1)))))
+              (let [^:mut ^I32 mono 0]
+                (if (> nb 1)
+                  (do (set mono 1)
+                      (let [^:mut ^I32 l 0]
+                        (while (< l levels)
+                          (do (if (!= (cells-at lv (+ (* l 3) 1)) nb) (set mono 0))
+                              (set l (+ l 1)))))))
+                (if (== mono 1)
+                  (let [^:mut ^I32 c 0]
+                    (while (< c nb)
+                      (do (cells-push out (ruby-column boxes kids ubox
+                                                       (cells-at units (* c 2))
+                                                       (cells-at units (+ (* c 2) 1))
+                                                       abox lv c 0))
+                          (set c (+ c 1)))))
+                  (cells-push out (ruby-column boxes kids ubox 0 (cells-len ubox)
+                                               abox lv 0 1))))))))
+    (cells-drop scratch mark)
+    (let [^:mut ^I32 k2 0]
+      (while (< k2 (cells-len out))
+        (do (cells-push scratch (cells-at out k2))
+            (set k2 (+ k2 1)))))
+    (return (cells-len out))))
 
 ;; ------------------------------------------------------- the table fixup
 ;;
@@ -1322,9 +1606,10 @@
     ;; three `table-cell`s has one child after fixup -- an anonymous table --
     ;; and asking whether its children are mixed before that would group
     ;; three cells as an inline run.
-    (let [^I32 n0 (table-fix boxes kids scratch text nodes mark
+    (let [^I32 nt (table-fix boxes kids scratch text nodes mark
                              (- (cells-len scratch) mark)
                              (inner-of disp node) (ot-block))
+          ^I32 n0 (ruby-fix boxes kids scratch text nodes disp node mark nt)
           ^I32 mb (marker-box boxes kids disp pgen nodes node)
           ^I32 first (cells-len kids)
           ^:mut ^I32 n n0
@@ -1976,11 +2261,12 @@
                           ;; under an inline box becomes an INLINE-table, so
                           ;; the inline is not broken around a block it
                           ;; never contained.
-                          (let [^I32 kn (table-fix boxes kids scratch text
+                          (let [^I32 kt (table-fix boxes kids scratch text
                                                    nodes kmark
                                                    (- (cells-len scratch)
                                                       kmark)
-                                                   (it-flow) (ot-inline))]
+                                                   (it-flow) (ot-inline))
+                                ^I32 kn (ruby-fix boxes kids scratch text nodes disp c kmark kt)]
                             ;; AND THE MARKER BOX IS BUILT HERE (D749), not
                             ;; in `attach-run`: its contents are children of
                             ;; its own and they have to be in `kids` before

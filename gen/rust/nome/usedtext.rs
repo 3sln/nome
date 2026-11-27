@@ -589,10 +589,46 @@ pub fn us_text_autospace() -> i32 {
 pub fn us_text_spacing_trim() -> i32 {
     return 196;
 }
+pub fn us_ruby_position() -> i32 {
+    return 197;
+}
+pub fn us_ruby_align() -> i32 {
+    return 198;
+}
+pub fn us_ruby_overhang() -> i32 {
+    return 199;
+}
+pub fn us_text_emphasis_style() -> i32 {
+    return 200;
+}
+pub fn us_text_emphasis_color() -> i32 {
+    return 201;
+}
+pub fn us_text_emphasis_position() -> i32 {
+    return 202;
+}
 pub fn ut_extra_count() -> i32 {
-    return 64;
+    return 70;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field == 64 {
+        return prop_ruby_position();
+    }
+    if field == 65 {
+        return prop_ruby_align();
+    }
+    if field == 66 {
+        return prop_ruby_overhang();
+    }
+    if field == 67 {
+        return prop_text_emphasis_style();
+    }
+    if field == 68 {
+        return prop_text_emphasis_color();
+    }
+    if field == 69 {
+        return prop_text_emphasis_position();
+    }
     if field == 62 {
         return prop_text_autospace();
     }
@@ -785,6 +821,24 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if (prop >= prop_ruby_align()) && (prop <= prop_ruby_position()) {
+        if prop == prop_ruby_position() {
+            return 64;
+        }
+        if prop == prop_ruby_align() {
+            return 65;
+        }
+        return 66;
+    }
+    if (prop >= prop_text_emphasis_color()) && (prop <= prop_text_emphasis_style()) {
+        if prop == prop_text_emphasis_style() {
+            return 67;
+        }
+        if prop == prop_text_emphasis_color() {
+            return 68;
+        }
+        return 69;
+    }
     if prop == prop_text_autospace() {
         return 62;
     }
@@ -1668,6 +1722,83 @@ pub fn ut_text_spacing_trim(t: &[u8], rows: &mut crate::port::Cells, el: i32) ->
     let w: i32 = ut_word(t, rows, el, us_text_spacing_trim(), kwt_text_spacing_trim());
     if (w >= 1) && (w <= 5) {
         return w;
+    }
+    return 0;
+}
+pub(crate) fn ut_word_bit(w: i32) -> i32 {
+    let mut b: i32 = 1;
+    let mut k: i32 = 0;
+    while k < w {
+        b *= 2;
+        k += 1;
+    }
+    return b;
+}
+pub(crate) fn ut_words_bits(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, table: i32) -> i32 {
+    // A space-separated value's words as bits, word `w` bit `1 << w`;
+    // -1 for a node with no row, 0 for an empty answer, and bit 30
+    // for a word the table does not have.
+    let i: i32 = ut_at(rows, el, slot);
+    if i < 0 {
+        return -1;
+    }
+    let mut at: i32 = crate::port::cells_at(rows, i);
+    let end: i32 = at + crate::port::cells_at(rows, i + 1);
+    let mut bits: i32 = 0;
+    while at < end {
+        while (at < end) && ((crate::port::blob_u8(t, at) == 32) || (crate::port::blob_u8(t, at) == 9)) {
+            at += 1;
+        }
+        let mut stop: i32 = at;
+        while (stop < end) && ((crate::port::blob_u8(t, stop) != 32) && (crate::port::blob_u8(t, stop) != 9)) {
+            stop += 1;
+        }
+        if at < stop {
+            let w: i32 = kw_index(t, at, stop, table);
+            if w < 0 {
+                bits |= 1073741824;
+            } else {
+                bits |= ut_word_bit(w);
+            }
+        }
+        at = stop;
+    }
+    return bits;
+}
+pub fn ut_ruby_position(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B14: `ruby-position` (css-ruby-1 3.1) as 0 over, 1 under, 2
+    // inter-character, plus 4 for `alternate`: the initial value
+    // `alternate` alone is 4, alternate over; `alternate under` 5.
+    let bits: i32 = ut_words_bits(t, rows, el, us_ruby_position(), kwt_ruby_position());
+    if bits <= 0 {
+        return 4;
+    }
+    if (bits & 8) != 0 {
+        return 2;
+    }
+    let mut code: i32 = 0;
+    if (bits & 4) != 0 {
+        code = 1;
+    }
+    if (bits & 1) != 0 {
+        code += 4;
+    }
+    return code;
+}
+pub fn ut_ruby_align(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B14: `ruby-align` (css-ruby-1 4.1) as 0 start, 1 center, 2
+    // space-between, 3 space-around (initial).
+    let w: i32 = ut_word(t, rows, el, us_ruby_align(), kwt_ruby_align());
+    if (w >= 0) && (w <= 2) {
+        return w;
+    }
+    return 3;
+}
+pub fn ut_ruby_overhang(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B14: `ruby-overhang` (css-ruby-1 4.3, the current draft's
+    // `auto | spaces`) as 0 auto (initial), 1 spaces.
+    if ut_word(t, rows, el, us_ruby_overhang(), kwt_ruby_overhang()) == 1 {
+        return 1;
     }
     return 0;
 }

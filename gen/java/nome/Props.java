@@ -2595,6 +2595,24 @@ public final class Props {
     public static int propTextSpacingTrim() {
         return 460;
     }
+    public static int propRubyPosition() {
+        return 380;
+    }
+    public static int propRubyAlign() {
+        return 378;
+    }
+    public static int propRubyOverhang() {
+        return 379;
+    }
+    public static int propTextEmphasisStyle() {
+        return 452;
+    }
+    public static int propTextEmphasisColor() {
+        return 450;
+    }
+    public static int propTextEmphasisPosition() {
+        return 451;
+    }
     public static int propExtensionStart() {
         return 511;
     }

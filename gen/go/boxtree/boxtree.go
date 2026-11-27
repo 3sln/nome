@@ -279,6 +279,11 @@ func innerOf(disp *port.Cells, n int32) int32 {
 			return display.ItFlowRoot()
 		}
 	}
+	// RUBY (B14): the container and its internal boxes lay their
+	// own contents out as `flow`; `ruby-fix` reads `raw-inner`.
+	if display.ItRubyInternal(rawInner(disp, n)) == 1 {
+		return display.ItFlow()
+	}
 	return rawInner(disp, n)
 }
 
@@ -474,6 +479,341 @@ func innerBox(boxes *port.Cells, b int32) int32 {
 	// asks a node and this one asks a box, and an anonymous box has no
 	// node to ask.
 	return BxAt(boxes, b, BfInner())
+}
+
+func rubyRole(boxes *port.Cells, nodes *port.Cells, disp *port.Cells, b int32) int32 {
+	// 0 a base-level box, 1 `ruby-base`, 2 `ruby-text`, 3
+	// `ruby-base-container`, 4 `ruby-text-container`.
+	var el int32 = BxAt(boxes, b, BfEl())
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	var r int32 = rawInner(disp, el)
+	if r == display.ItRubyBase() {
+		return 1
+	}
+	if r == display.ItRubyText() {
+		return 2
+	}
+	if r == display.ItRubyBaseContainer() {
+		return 3
+	}
+	if r == display.ItRubyTextContainer() {
+		return 4
+	}
+	return 0
+}
+
+func RubySideCode(disp *port.Cells, boxes *port.Cells, b int32) int32 {
+	dispV := disp.V
+	// The `ruby-position` code `nome.layoutfill` wrote for the element
+	// of annotation box `b`; 4 (`alternate`) for an anonymous one.
+	var el int32 = BxAt(boxes, b, BfEl())
+	if el < 0 {
+		return 4
+	}
+	var at int32 = el * display.DpSize()
+	if (at + display.DpSize()) >= (int32(len(dispV)) + 1) {
+		return 4
+	}
+	return dispV[at+display.DpRubyPosition()]
+}
+
+func RubyUnder(code int32, level int32) int32 {
+	// Whether level `level` (0 nearest the base) of a segment goes
+	// UNDER its base: `under`, or under `alternate` the side flipped
+	// at every odd level (3.1: alternate over/under from the first).
+	// `inter-character` is drawn `over` (parking lot).
+	var side int32 = code % 4
+	var alt int32 = code / 4
+	if alt == 1 {
+		if (level % 2) == 1 {
+			if side == 1 {
+				return 0
+			} else {
+				return 1
+			}
+		}
+	}
+	if side == 1 {
+		return 1
+	}
+	return 0
+}
+
+func rubyBlockOf(boxes *port.Cells, kids *port.Cells, units *port.Cells, from int32, n int32, anonInner int32) int32 {
+	unitsV := units.V
+	// The block that holds `n` boxes of `units` from `from` on one
+	// line: for an annotation (`anon-inner` flow-root) that is one
+	// element box, the box itself made block-level; else an anonymous
+	// block of inner `anon-inner` around them.
+	if (n == 1) && (anonInner == display.ItFlowRoot()) {
+		var one int32 = unitsV[from]
+		if BxAt(boxes, one, BfEl()) >= 0 {
+			bxSet(boxes, one, BfOuter(), display.OtBlock())
+			bxSet(boxes, one, BfInner(), display.ItFlow())
+			return one
+		}
+	}
+	var a int32 = bxAdd(boxes, -1, display.OtBlock(), anonInner, 0)
+	var first int32 = port.CellsLen(kids)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(kids, unitsV[from+i])
+		i += 1
+	}
+	bxSet(boxes, a, BfFirst(), first)
+	bxSet(boxes, a, BfCount(), n)
+	return a
+}
+
+func rubyColumn(boxes *port.Cells, kids *port.Cells, ubox *port.Cells, ufrom int32, un int32, abox *port.Cells, lv *port.Cells, col int32, whole int32) int32 {
+	lvV := lv.V
+	// One column's segment box: base units `ufrom`..+`un` of `ubox`,
+	// and of each level in `lv` (three cells a level: its first unit in
+	// `abox`, its unit count, its `ruby-position` code) unit `col`, or
+	// all of them when `whole` is 1.
+	var levels int32 = int32(len(lvV)) / 3
+	var blocks *port.Cells = port.NewCells()
+	var unders *port.Cells = port.NewCells()
+	var base int32 = rubyBlockOf(boxes, kids, ubox, ufrom, un, display.ItFlow())
+	var l int32 = levels - 1
+	// OVER, OUTERMOST LEVEL FIRST; then the base; then UNDER, nearest
+	// first (3.1: the first level is the one closest to the base).
+	for l >= 0 {
+		var at int32 = lvV[l*3]
+		var cnt int32 = lvV[(l*3)+1]
+		var code int32 = lvV[(l*3)+2]
+		var b int32 = -1
+		if whole == 1 {
+			b = rubyBlockOf(boxes, kids, abox, at, cnt, display.ItFlowRoot())
+		} else {
+			b = rubyBlockOf(boxes, kids, abox, at+col, 1, display.ItFlowRoot())
+		}
+		if RubyUnder(code, l) == 0 {
+			port.CellsPush(blocks, b)
+		} else {
+			port.CellsPush(unders, b)
+		}
+		l -= 1
+	}
+	port.CellsPush(blocks, base)
+	var u int32 = port.CellsLen(unders) - 1
+	for u >= 0 {
+		port.CellsPush(blocks, port.CellsAt(unders, u))
+		u -= 1
+	}
+	var seg int32 = bxAdd(boxes, -1, display.OtInline(), display.ItRubySegment(), 0)
+	var first int32 = port.CellsLen(kids)
+	var i int32 = 0
+	for i < port.CellsLen(blocks) {
+		port.CellsPush(kids, port.CellsAt(blocks, i))
+		i += 1
+	}
+	bxSet(boxes, seg, BfFirst(), first)
+	bxSet(boxes, seg, BfCount(), port.CellsLen(blocks))
+	return seg
+}
+
+func rubyFlush(boxes *port.Cells, text *port.Cells, nodes *port.Cells, anon *port.Cells, units *port.Cells, ubox *port.Cells) int32 {
+	// A pending run of base-level boxes becomes one base unit, unless
+	// it is all white space, which is dropped.
+	var solid int32 = 0
+	var i int32 = 0
+	for i < port.CellsLen(anon) {
+		if onlySpace(boxes, text, nodes, port.CellsAt(anon, i)) == 0 {
+			solid = 1
+		}
+		i += 1
+	}
+	if solid == 1 {
+		port.CellsPush(units, port.CellsLen(ubox))
+		port.CellsPush(units, port.CellsLen(anon))
+		i = 0
+		for i < port.CellsLen(anon) {
+			port.CellsPush(ubox, port.CellsAt(anon, i))
+			i += 1
+		}
+	}
+	port.CellsDrop(anon, 0)
+	return solid
+}
+
+func rubyLevelOpen(lv *port.Cells, at int32, code int32) int32 {
+	port.CellsPush(lv, at)
+	port.CellsPush(lv, 0)
+	port.CellsPush(lv, code)
+	return 0
+}
+
+func rubyLevelAdd(lv *port.Cells, abox *port.Cells, b int32) int32 {
+	lvV := lv.V
+	var c int32 = int32(len(lvV)) - 2
+	lvV[c] = (lvV[c] + 1)
+	port.CellsPush(abox, b)
+	return 0
+}
+
+func rubyIsLevel(boxes *port.Cells, text *port.Cells, nodes *port.Cells, disp *port.Cells, b int32) int32 {
+	// Whether `b` continues a segment's levels: an annotation, an
+	// annotation container, or white space between them.
+	if onlySpace(boxes, text, nodes, b) == 1 {
+		return 1
+	}
+	var r int32 = rubyRole(boxes, nodes, disp, b)
+	if (r == 2) || (r == 4) {
+		return 1
+	}
+	return 0
+}
+
+func rubyBaseLevel(boxes *port.Cells, text *port.Cells, nodes *port.Cells, disp *port.Cells, scratch *port.Cells, mark int32, n int32, i int32) int32 {
+	// Whether child `i` is base content: not a level, and white space
+	// only where more base content follows it.
+	var b int32 = port.CellsAt(scratch, mark+i)
+	if rubyIsLevel(boxes, text, nodes, disp, b) == 0 {
+		return 1
+	}
+	if onlySpace(boxes, text, nodes, b) == 0 {
+		return 0
+	}
+	var nx int32 = nextNonspace(boxes, text, nodes, scratch, mark, n, i)
+	if nx < 0 {
+		return 0
+	}
+	return 1 - rubyIsLevel(boxes, text, nodes, disp, nx)
+}
+
+func rubyFix(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, text *port.Cells, nodes *port.Cells, disp *port.Cells, node int32, mark int32, n int32) int32 {
+	// The `n` children of ruby container `node` in `scratch` from
+	// `mark`, rewritten as its segments' column boxes (see above).
+	// Answers the new count; a node that is not `ruby` keeps its `n`.
+	if node < 0 {
+		return n
+	}
+	if rawInner(disp, node) != display.ItRuby() {
+		return n
+	}
+	var out *port.Cells = port.NewCells()
+	var anon *port.Cells = port.NewCells()
+	var units *port.Cells = port.NewCells()
+	var ubox *port.Cells = port.NewCells()
+	var abox *port.Cells = port.NewCells()
+	var lv *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < n {
+		port.CellsDrop(units, 0)
+		port.CellsDrop(ubox, 0)
+		port.CellsDrop(abox, 0)
+		port.CellsDrop(lv, 0)
+		// THE BASES.
+		for (i < n) && (rubyBaseLevel(boxes, text, nodes, disp, scratch, mark, n, i) == 1) {
+			var b int32 = port.CellsAt(scratch, mark+i)
+			var r int32 = rubyRole(boxes, nodes, disp, b)
+			if (r == 1) || (r == 3) {
+				rubyFlush(boxes, text, nodes, anon, units, ubox)
+				port.CellsPush(units, port.CellsLen(ubox))
+				port.CellsPush(units, 1)
+				port.CellsPush(ubox, b)
+			} else {
+				port.CellsPush(anon, b)
+			}
+			i += 1
+		}
+		// WHITE SPACE BEFORE THE LEVELS stays base content only
+		// where no level follows; `ruby-flush` drops it either way.
+		for (i < n) && (onlySpace(boxes, text, nodes, port.CellsAt(scratch, mark+i)) == 1) {
+			port.CellsPush(anon, port.CellsAt(scratch, mark+i))
+			i += 1
+		}
+		rubyFlush(boxes, text, nodes, anon, units, ubox)
+		// THE LEVELS: consecutive `ruby-text` boxes are one, each
+		// `ruby-text-container` one of its own (its `ruby-text`
+		// children its annotations, or itself one spanning).
+		var open int32 = 0
+		for (i < n) && (rubyIsLevel(boxes, text, nodes, disp, port.CellsAt(scratch, mark+i)) == 1) {
+			var b int32 = port.CellsAt(scratch, mark+i)
+			var r int32 = rubyRole(boxes, nodes, disp, b)
+			if r == 2 {
+				if open == 0 {
+					rubyLevelOpen(lv, port.CellsLen(abox), RubySideCode(disp, boxes, b))
+					open = 1
+				}
+				rubyLevelAdd(lv, abox, b)
+			}
+			if r == 4 {
+				var kn int32 = BxAt(boxes, b, BfCount())
+				var rts int32 = 0
+				var other int32 = 0
+				var k int32 = 0
+				open = 0
+				for k < kn {
+					var kid int32 = BxKid(boxes, kids, b, k)
+					if rubyRole(boxes, nodes, disp, kid) == 2 {
+						rts += 1
+					} else if onlySpace(boxes, text, nodes, kid) == 0 {
+						other += 1
+					}
+					k += 1
+				}
+				rubyLevelOpen(lv, port.CellsLen(abox), RubySideCode(disp, boxes, b))
+				if (rts > 0) && (other == 0) {
+					k = 0
+					for k < kn {
+						var kid2 int32 = BxKid(boxes, kids, b, k)
+						if rubyRole(boxes, nodes, disp, kid2) == 2 {
+							rubyLevelAdd(lv, abox, kid2)
+						}
+						k += 1
+					}
+				} else {
+					rubyLevelAdd(lv, abox, b)
+				}
+			}
+			i += 1
+		}
+		// THE SEGMENT'S COLUMNS.
+		var nb int32 = port.CellsLen(units) / 2
+		var levels int32 = port.CellsLen(lv) / 3
+		if levels == 0 {
+			var k int32 = 0
+			for k < port.CellsLen(ubox) {
+				port.CellsPush(out, port.CellsAt(ubox, k))
+				k += 1
+			}
+		} else {
+			var mono int32 = 0
+			if nb > 1 {
+				mono = 1
+				var l int32 = 0
+				for l < levels {
+					if port.CellsAt(lv, (l*3)+1) != nb {
+						mono = 0
+					}
+					l += 1
+				}
+			}
+			if mono == 1 {
+				var c int32 = 0
+				for c < nb {
+					port.CellsPush(out, rubyColumn(boxes, kids, ubox, port.CellsAt(units, c*2), port.CellsAt(units, (c*2)+1), abox, lv, c, 0))
+					c += 1
+				}
+			} else {
+				port.CellsPush(out, rubyColumn(boxes, kids, ubox, 0, port.CellsLen(ubox), abox, lv, 0, 1))
+			}
+		}
+	}
+	port.CellsDrop(scratch, mark)
+	var k2 int32 = 0
+	for k2 < port.CellsLen(out) {
+		port.CellsPush(scratch, port.CellsAt(out, k2))
+		k2 += 1
+	}
+	return port.CellsLen(out)
 }
 
 func onlySpace(boxes *port.Cells, text *port.Cells, nodes *port.Cells, b int32) int32 {
@@ -1321,7 +1661,8 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 		contentRun(boxes, scratch, nodes, disp, PgTextNode(pgen, node, PgSelf()))
 	}
 	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgAfter())
-	var n0 int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
+	var nt int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
+	var n0 int32 = rubyFix(boxes, kids, scratch, text, nodes, disp, node, mark, nt)
 	var mb int32 = markerBox(boxes, kids, disp, pgen, nodes, node)
 	var first int32 = port.CellsLen(kids)
 	var n int32 = n0
@@ -1968,7 +2309,8 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgBefore())
 					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c)
 					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgAfter())
-					var kn int32 = tableFix(boxes, kids, scratch, text, nodes, kmark, port.CellsLen(scratch)-kmark, display.ItFlow(), display.OtInline())
+					var kt int32 = tableFix(boxes, kids, scratch, text, nodes, kmark, port.CellsLen(scratch)-kmark, display.ItFlow(), display.OtInline())
+					var kn int32 = rubyFix(boxes, kids, scratch, text, nodes, disp, c, kmark, kt)
 					var mb int32 = markerBox(boxes, kids, disp, pgen, nodes, c)
 					if anyBlock(boxes, scratch, kmark, kn) == 1 {
 						splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), marksNode(disp, pgen, c), mb)

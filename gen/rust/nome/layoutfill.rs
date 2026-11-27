@@ -1457,6 +1457,11 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
     if ut_word(t, rows, el, us_caption_side(), kwt_display_word()) == 2 {
         crate::port::cells_set(disp, base + dp_caption_side(), cp_bottom());
     }
+    // B14: AN ANNOTATION'S SIDE, in the cell a caption's is in.
+    let rin: i32 = crate::port::cells_at(disp, base + dp_inner());
+    if (rin == it_ruby_text()) || (rin == it_ruby_text_container()) {
+        crate::port::cells_set(disp, base + dp_ruby_position(), ut_ruby_position(t, rows, el));
+    }
     if ut_footnote(t, rows, el) == 1 {
         if crate::port::cells_at(disp, base) != ot_none() {
             crate::port::cells_set(disp, base, ot_inline());

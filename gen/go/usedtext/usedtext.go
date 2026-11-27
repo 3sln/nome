@@ -783,11 +783,53 @@ func UsTextSpacingTrim() int32 {
 	return 196
 }
 
+func UsRubyPosition() int32 {
+	return 197
+}
+
+func UsRubyAlign() int32 {
+	return 198
+}
+
+func UsRubyOverhang() int32 {
+	return 199
+}
+
+func UsTextEmphasisStyle() int32 {
+	return 200
+}
+
+func UsTextEmphasisColor() int32 {
+	return 201
+}
+
+func UsTextEmphasisPosition() int32 {
+	return 202
+}
+
 func UtExtraCount() int32 {
-	return 64
+	return 70
 }
 
 func UtExtraProp(field int32) int32 {
+	if field == 64 {
+		return props.PropRubyPosition()
+	}
+	if field == 65 {
+		return props.PropRubyAlign()
+	}
+	if field == 66 {
+		return props.PropRubyOverhang()
+	}
+	if field == 67 {
+		return props.PropTextEmphasisStyle()
+	}
+	if field == 68 {
+		return props.PropTextEmphasisColor()
+	}
+	if field == 69 {
+		return props.PropTextEmphasisPosition()
+	}
 	if field == 62 {
 		return props.PropTextAutospace()
 	}
@@ -981,6 +1023,24 @@ func UtExtraProp(field int32) int32 {
 }
 
 func UtExtraField(prop int32) int32 {
+	if (prop >= props.PropRubyAlign()) && (prop <= props.PropRubyPosition()) {
+		if prop == props.PropRubyPosition() {
+			return 64
+		}
+		if prop == props.PropRubyAlign() {
+			return 65
+		}
+		return 66
+	}
+	if (prop >= props.PropTextEmphasisColor()) && (prop <= props.PropTextEmphasisStyle()) {
+		if prop == props.PropTextEmphasisStyle() {
+			return 67
+		}
+		if prop == props.PropTextEmphasisColor() {
+			return 68
+		}
+		return 69
+	}
 	if prop == props.PropTextAutospace() {
 		return 62
 	}
@@ -1889,6 +1949,89 @@ func UtTextSpacingTrim(t []byte, rows *port.Cells, el int32) int32 {
 	var w int32 = UtWord(t, rows, el, UsTextSpacingTrim(), kwtable.KwtTextSpacingTrim())
 	if (w >= 1) && (w <= 5) {
 		return w
+	}
+	return 0
+}
+
+func utWordBit(w int32) int32 {
+	var b int32 = 1
+	var k int32 = 0
+	for k < w {
+		b *= 2
+		k += 1
+	}
+	return b
+}
+
+func utWordsBits(t []byte, rows *port.Cells, el int32, slot int32, table int32) int32 {
+	rowsV := rows.V
+	// A space-separated value's words as bits, word `w` bit `1 << w`;
+	// -1 for a node with no row, 0 for an empty answer, and bit 30
+	// for a word the table does not have.
+	var i int32 = UtAt(rows, el, slot)
+	if i < 0 {
+		return -1
+	}
+	var at int32 = rowsV[i]
+	var end int32 = at + rowsV[i+1]
+	var bits int32 = 0
+	for at < end {
+		for (at < end) && ((port.BlobU8(t, at) == 32) || (port.BlobU8(t, at) == 9)) {
+			at += 1
+		}
+		var stop int32 = at
+		for (stop < end) && ((port.BlobU8(t, stop) != 32) && (port.BlobU8(t, stop) != 9)) {
+			stop += 1
+		}
+		if at < stop {
+			var w int32 = kwtable.KwIndex(t, at, stop, table)
+			if w < 0 {
+				bits |= 1073741824
+			} else {
+				bits |= utWordBit(w)
+			}
+		}
+		at = stop
+	}
+	return bits
+}
+
+func UtRubyPosition(t []byte, rows *port.Cells, el int32) int32 {
+	// B14: `ruby-position` (css-ruby-1 3.1) as 0 over, 1 under, 2
+	// inter-character, plus 4 for `alternate`: the initial value
+	// `alternate` alone is 4, alternate over; `alternate under` 5.
+	var bits int32 = utWordsBits(t, rows, el, UsRubyPosition(), kwtable.KwtRubyPosition())
+	if bits <= 0 {
+		return 4
+	}
+	if (bits & 8) != 0 {
+		return 2
+	}
+	var code int32 = 0
+	if (bits & 4) != 0 {
+		code = 1
+	}
+	if (bits & 1) != 0 {
+		code += 4
+	}
+	return code
+}
+
+func UtRubyAlign(t []byte, rows *port.Cells, el int32) int32 {
+	// B14: `ruby-align` (css-ruby-1 4.1) as 0 start, 1 center, 2
+	// space-between, 3 space-around (initial).
+	var w int32 = UtWord(t, rows, el, UsRubyAlign(), kwtable.KwtRubyAlign())
+	if (w >= 0) && (w <= 2) {
+		return w
+	}
+	return 3
+}
+
+func UtRubyOverhang(t []byte, rows *port.Cells, el int32) int32 {
+	// B14: `ruby-overhang` (css-ruby-1 4.3, the current draft's
+	// `auto | spaces`) as 0 auto (initial), 1 spaces.
+	if UtWord(t, rows, el, UsRubyOverhang(), kwtable.KwtRubyOverhang()) == 1 {
+		return 1
 	}
 	return 0
 }

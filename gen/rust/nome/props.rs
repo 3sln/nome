@@ -1809,6 +1809,24 @@ pub fn prop_text_autospace() -> i32 {
 pub fn prop_text_spacing_trim() -> i32 {
     return 460;
 }
+pub fn prop_ruby_position() -> i32 {
+    return 380;
+}
+pub fn prop_ruby_align() -> i32 {
+    return 378;
+}
+pub fn prop_ruby_overhang() -> i32 {
+    return 379;
+}
+pub fn prop_text_emphasis_style() -> i32 {
+    return 452;
+}
+pub fn prop_text_emphasis_color() -> i32 {
+    return 450;
+}
+pub fn prop_text_emphasis_position() -> i32 {
+    return 451;
+}
 pub fn prop_extension_start() -> i32 {
     return 511;
 }

@@ -86,6 +86,11 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("auto"), 0, 4, Kwtable.KwtTextAutospace()), 7, "and ends at auto");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("space-all"), 0, 9, Kwtable.KwtTextSpacingTrim()), 1, "text-spacing-trim has space-all second");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("trim-all"), 0, 8, Kwtable.KwtTextSpacingTrim()), 5, "and trim-all sixth");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("inter-character"), 0, 15, Kwtable.KwtRubyPosition()), 3, "ruby-position ends at inter-character");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("space-around"), 0, 12, Kwtable.KwtRubyAlign()), 3, "ruby-align ends at space-around");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("spaces"), 0, 6, Kwtable.KwtRubyOverhang()), 1, "ruby-overhang has spaces second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("sesame"), 0, 6, Kwtable.KwtTextEmphasisStyle()), 7, "text-emphasis-style ends at sesame");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("left"), 0, 4, Kwtable.KwtTextEmphasisPosition()), 4, "text-emphasis-position ends at left");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

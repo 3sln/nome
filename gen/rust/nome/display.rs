@@ -27,6 +27,9 @@ pub fn dp_skips() -> i32 {
 pub fn dp_caption_side() -> i32 {
     return 6;
 }
+pub fn dp_ruby_position() -> i32 {
+    return 6;
+}
 pub fn cp_top() -> i32 {
     return 0;
 }
@@ -92,6 +95,32 @@ pub fn it_table_column_group() -> i32 {
 }
 pub fn it_table_caption() -> i32 {
     return 13;
+}
+pub fn it_ruby() -> i32 {
+    return 14;
+}
+pub fn it_ruby_base() -> i32 {
+    return 15;
+}
+pub fn it_ruby_text() -> i32 {
+    return 16;
+}
+pub fn it_ruby_base_container() -> i32 {
+    return 17;
+}
+pub fn it_ruby_text_container() -> i32 {
+    return 18;
+}
+pub fn it_ruby_segment() -> i32 {
+    return 19;
+}
+pub fn it_ruby_internal(inner: i32) -> i32 {
+    // 1 for `ruby` and the four internal ruby types, which the box
+    // tree lays out as `flow`.
+    if (inner >= it_ruby()) && (inner <= it_ruby_text_container()) {
+        return 1;
+    }
+    return 0;
 }
 pub(crate) fn kw_len(w: i32) -> i32 {
     if w == 0 {
@@ -163,6 +192,21 @@ pub(crate) fn kw_len(w: i32) -> i32 {
     if w == 23 {
         return 18;
     }
+    if w == 24 {
+        return 4;
+    }
+    if w == 25 {
+        return 9;
+    }
+    if w == 26 {
+        return 9;
+    }
+    if w == 27 {
+        return 19;
+    }
+    if w == 28 {
+        return 19;
+    }
     return 13;
 }
 pub(crate) fn kw_byte(w: i32, k: i32) -> i32 {
@@ -217,7 +261,94 @@ pub(crate) fn kw_byte(w: i32, k: i32) -> i32 {
     if w == 23 {
         return webkit_inline_box_b(k);
     }
+    if w >= 24 {
+        return ruby_word_b(w, k);
+    }
     return table_part_b(w, k);
+}
+pub(crate) fn ruby_b(k: i32) -> i32 {
+    if k == 0 {
+        return 114;
+    }
+    if k == 1 {
+        return 117;
+    }
+    if k == 2 {
+        return 98;
+    }
+    return 121;
+}
+pub(crate) fn ruby_word_b(w: i32, k: i32) -> i32 {
+    // `ruby`, `ruby-base`, `ruby-text` and the two containers: `ruby-`
+    // then `base` or `text`, then `-container`.
+    if k < 4 {
+        return ruby_b(k);
+    }
+    if k == 4 {
+        return 45;
+    }
+    if k < 9 {
+        if (w == 25) || (w == 27) {
+            return base_b(k - 5);
+        } else {
+            return text_b(k - 5);
+        }
+    }
+    if k == 9 {
+        return 45;
+    }
+    return container_b(k - 10);
+}
+pub(crate) fn base_b(k: i32) -> i32 {
+    if k == 0 {
+        return 98;
+    }
+    if k == 1 {
+        return 97;
+    }
+    if k == 2 {
+        return 115;
+    }
+    return 101;
+}
+pub(crate) fn text_b(k: i32) -> i32 {
+    if k == 0 {
+        return 116;
+    }
+    if k == 1 {
+        return 101;
+    }
+    if k == 2 {
+        return 120;
+    }
+    return 116;
+}
+pub(crate) fn container_b(k: i32) -> i32 {
+    if k == 0 {
+        return 99;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 110;
+    }
+    if k == 3 {
+        return 116;
+    }
+    if k == 4 {
+        return 97;
+    }
+    if k == 5 {
+        return 105;
+    }
+    if k == 6 {
+        return 110;
+    }
+    if k == 7 {
+        return 101;
+    }
+    return 114;
 }
 pub(crate) fn webkit_b(k: i32) -> i32 {
     // `-webkit-`, the eight code points both legacy words start with.
@@ -789,6 +920,13 @@ pub fn dp_parse(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
     if outer == ot_contents() {
         return dp_row(out, ot_contents(), it_none(), 0);
     }
+    // EXCEPT RUBY (css-display-3 2.1, css-ruby-1 2.1): `ruby` alone is
+    // `inline ruby`, and the internal ruby types are inline-level.
+    if outer < 0 {
+        if it_ruby_internal(inner) == 1 {
+            outer = ot_inline();
+        }
+    }
     if outer < 0 {
         outer = ot_block();
     }
@@ -840,6 +978,21 @@ pub(crate) fn inner_word(b: &[u8], toks: &mut crate::port::Cells, j: i32, ok: i3
     }
     if word_is(b, toks, j, 21) == 1 {
         return it_table_caption();
+    }
+    if word_is(b, toks, j, 24) == 1 {
+        return it_ruby();
+    }
+    if word_is(b, toks, j, 25) == 1 {
+        return it_ruby_base();
+    }
+    if word_is(b, toks, j, 26) == 1 {
+        return it_ruby_text();
+    }
+    if word_is(b, toks, j, 27) == 1 {
+        return it_ruby_base_container();
+    }
+    if word_is(b, toks, j, 28) == 1 {
+        return it_ruby_text_container();
     }
     return -2;
 }

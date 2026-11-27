@@ -42,6 +42,7 @@ use crate::nome::overflowpaint::*;
 use crate::nome::paintfill::*;
 use crate::nome::para::*;
 use crate::nome::round::*;
+use crate::nome::ruby::*;
 use crate::nome::script::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::shape::*;
@@ -210,6 +211,20 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
     let mut base: i32 = rd_last_baseline(frags, links, model, last_base, f);
     let mut has: i32 = 1;
     let mut visible: i32 = 1;
+    // A RUBY COLUMN'S BASELINE IS ITS BASE LINE'S (B14), not its
+    // last line's, which is an `under` annotation's.
+    if rb_segment(boxes, b) == 1 {
+        let k: i32 = rb_base_child(boxes, kids, b);
+        if k >= 0 {
+            let g: i32 = fr_child(frags, links, f, k);
+            if g >= 0 {
+                let own: i32 = rd_last_baseline(frags, links, model, last_base, g);
+                if own >= 0 {
+                    base = fr_child_block(frags, links, f, k) + own;
+                }
+            }
+        }
+    }
     if base < 0 {
         base = 0;
         has = 0;
@@ -1704,7 +1719,7 @@ pub(crate) fn tp_vertical_lr(t: &[u8], rows: &mut crate::port::Cells, el: i32, o
     }
     return 0;
 }
-pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, el: i32, root: i32, colour: i32, count: i32, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, indent: i32, hflags: &mut crate::port::Cells, hmarks: &mut crate::port::Cells, hglyphs: &mut crate::port::Cells, hadvances: &mut crate::port::Cells, hglyph: i32, hyw: i32, pface: i32, bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, feature_mode: i32, clamped: i32, initial: &mut crate::port::Cells, orient: &mut crate::port::Cells) -> i32 {
+pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, el: i32, root: i32, colour: i32, count: i32, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, indent: i32, hflags: &mut crate::port::Cells, hmarks: &mut crate::port::Cells, hglyphs: &mut crate::port::Cells, hadvances: &mut crate::port::Cells, hglyph: i32, hyw: i32, pface: i32, bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, feature_mode: i32, clamped: i32, initial: &mut crate::port::Cells, orient: &mut crate::port::Cells, up: &mut crate::port::Cells) -> i32 {
     // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
     // line, only the glyphs whose characters that box owns, in VISUAL
     // order (bidi S3), positioned in the paragraph's border box from
@@ -1717,7 +1732,9 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     // hidden text box files no row (D889). A hyphenated line draws its
     // hyphen in the paragraph's face where the line ends (D894).
     let size: i32 = ul_font_size(sizes, el, root);
-    let align: i32 = ut_line_alignment(t, rows, nodes, el);
+    let align: i32 = rb_line_alignment(t, rows, nodes, boxes, up, b, el);
+    let annot: i32 = rb_annotation(boxes, up, b);
+    let meta_mode: i32 = feature_mode + annot;
     let rtl: i32 = ut_rtl(t, rows, el);
     let x0: i32 = bm_at(model, b, bm_edges_inline_start());
     let y0: i32 = bm_at(model, b, bm_edges_block_start());
@@ -1938,7 +1955,18 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                             crate::port::cells_append(vis, visall, vfrom, vto - vfrom);
                         }
                         nn = pa_run_of_v(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run);
-                        if feature_mode == 1 {
+                        // A RUBY ANNOTATION'S GLYPHS STAND FOR NOTHING IN THE
+                        // TEXT (B14): an empty ActualText each, so a reader
+                        // extracts the bases in order; the annotation is
+                        // reached through its `RT` tag.
+                        if annot == 1 {
+                            let mut zg: i32 = 0;
+                            while zg < nn {
+                                crate::port::cells_push(metadata, 0);
+                                crate::port::cells_push(metadata, 0);
+                                zg += 1;
+                            }
+                        } else if feature_mode == 1 {
                             pa_run_source_v(cps, buf, out, owner, tb, i, vis, metadata);
                         }
                         if crate::port::cells_len(orient) > 0 {
@@ -1989,7 +2017,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                                             crate::port::cells_push(run, crate::port::cells_at(hglyphs, first));
                                             crate::port::cells_push(run, start_x + crate::port::cells_at(hglyphs, first + 1));
                                             crate::port::cells_push(run, ly - crate::port::cells_at(hglyphs, first + 2));
-                                            if feature_mode == 1 {
+                                            if meta_mode > 0 {
                                                 crate::port::cells_push(metadata, 0);
                                                 crate::port::cells_push(metadata, 0);
                                             }
@@ -2010,7 +2038,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                                             crate::port::cells_push(run, hglyph + ((pface + 1) * sh_face_unit()));
                                             crate::port::cells_push(run, (lx + lw) - hyw);
                                             crate::port::cells_push(run, ly);
-                                            if feature_mode == 1 {
+                                            if meta_mode > 0 {
                                                 crate::port::cells_push(metadata, 0);
                                                 crate::port::cells_push(metadata, 1);
                                                 crate::port::cells_push(metadata, pa_hyphen_source((faces)[(pface) as usize], hglyph));
@@ -2384,6 +2412,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let mut letter_active: i32 = 0;
     let mut character_justify: i32 = 0;
     let mut soft_hyphen: i32 = 0;
+    let mut rubies: i32 = 0;
     if initial_from >= 0 {
         let ibox: i32 = crate::port::cells_at(owner, initial_from);
         while (initial_to < crate::port::cells_len(owner)) && (crate::port::cells_at(owner, initial_to) == ibox) {
@@ -2437,7 +2466,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         i += 1;
     }
     if (character_justify == 1) || (ut_text_justify(t, rows, el) == 3) {
-        let alignment: i32 = ut_line_alignment(t, rows, nodes, el);
+        let alignment: i32 = rb_line_alignment(t, rows, nodes, boxes, up, b, el);
         if (pa_align_main(alignment) == 3) || (((alignment / 4) % 8) == 4) {
             character_justify = 1;
         } else {
@@ -2471,6 +2500,11 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // it only at a character's owner -- so those are the cells
     // written, fresh from the model as it is now. Filling every
     // box's for every paragraph was O(paragraphs x boxes).
+    // B14: A RUBY COLUMN'S OVERHANG first (`nome.ruby`), as the
+    // negative margins its margin box is measured with.
+    if tp_has_ruby(boxes, owner) == 1 {
+        rubies = rb_overhangs(t, rows, sizes, root, boxes, kids, up, intr, model, cps, owner);
+    }
     while ob < crate::port::cells_len(owner) {
         let obox: i32 = crate::port::cells_at(owner, ob);
         if obox >= 0 {
@@ -2542,6 +2576,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     tp_justify_boundaries(boxes, nodes, t, rows, cps, owner, el, buf);
     ln_index(cps, buf, lx, 0);
+    if rubies > 0 {
+        rb_break_tailor(boxes, cps, owner, lx);
+    }
     if (gathered & 3) == 2 {
         ib_index(boxes, t, rows, model, cps, owner, buf, lx);
     }
@@ -2661,6 +2698,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
             if pa_retab(cps, buf, out, tabw, half, indent) > 0 {
                 if hmode == ln_hy_manual() {
                     ln_index(cps, buf, lx, 0);
+                    if rubies > 0 {
+                        rb_break_tailor(boxes, cps, owner, lx);
+                    }
                     if (gathered & 3) == 2 {
                         ib_index(boxes, t, rows, model, cps, owner, buf, lx);
                     }
@@ -2705,6 +2745,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     ln_render_lines(cps, controls, out);
     if ((gathered & 3) == 2) && (ib_expand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
         ln_index(cps, buf, painted, 0);
+        if rubies > 0 {
+            rb_break_tailor(boxes, cps, owner, painted);
+        }
         if ((gathered & 4) != 0) || (cb_optional(rows) == 1) {
             cb_build(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
         }
@@ -2813,7 +2856,7 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     pa_trim_spacing(cps, buf, letters, out);
     cj_lines(cps, buf, cjk, out, bavail, indent);
     tp_para_anchors(facts, model, cps, buf, out, owner, indent);
-    let align: i32 = ut_line_alignment(t, rows, nodes, el);
+    let align: i32 = rb_line_alignment(t, rows, nodes, boxes, up, b, el);
     let x0: i32 = bm_at(model, b, bm_edges_inline_start());
     let y0: i32 = bm_at(model, b, bm_edges_block_start());
     pa_place_atomics_v(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lbs, &mut crate::port::Cells::new(), atomics);
@@ -2862,7 +2905,7 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     if (traced > 0) || ((crate::port::cells_len(rects) > 0) && (crate::port::cells_at(rects, 0) == ir_image_marker())) {
         let irx: i32 = bm_at(model, b, bm_edges_inline_start());
         let iry: i32 = bm_at(model, b, bm_edges_block_start());
-        let ir_align: i32 = ut_line_alignment(t, rows, nodes, el);
+        let ir_align: i32 = rb_line_alignment(t, rows, nodes, boxes, up, b, el);
         let ir_rtl: i32 = ut_rtl(t, rows, el);
         let mut ir_only: i32 = 1;
         // A TRACE (the cursor) keeps every inline box's rows; a pass
@@ -2884,7 +2927,7 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
         has_colour = 1;
     }
     if has_colour == 1 {
-        tp_para_runs(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, feature_mode, clamped, initial, orient);
+        tp_para_runs(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, feature_mode, clamped, initial, orient, up);
     }
     return 1;
 }
@@ -3518,6 +3561,22 @@ pub(crate) fn tp_box_postorder(boxes: &mut crate::port::Cells, kids: &mut crate:
     }
     return 0;
 }
+pub(crate) fn tp_has_ruby(boxes: &mut crate::port::Cells, owner: &mut crate::port::Cells) -> i32 {
+    // Whether a paragraph's text has a ruby column in it (B14).
+    let mut i: i32 = 0;
+    let mut last: i32 = -1;
+    while i < crate::port::cells_len(owner) {
+        let b: i32 = crate::port::cells_at(owner, i);
+        if b != last {
+            if rb_segment(boxes, b) == 1 {
+                return 1;
+            }
+        }
+        last = b;
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn tp_holds_atomic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, top: i32) -> i32 {
     // Whether box `top` is, or holds, an atomic inline (an inline box
     // whose inner display is not `flow`: an inline-block, a picture, an
@@ -3548,11 +3607,16 @@ pub(crate) fn tp_needs_postorder(boxes: &mut crate::port::Cells, kids: &mut crat
     // Whether a walk down the box numbers would break a paragraph
     // before an atomic inline inside it has its metrics (D1252): some
     // box -- an anonymous block, numbered after what it wraps -- has a
-    // child numbered BEFORE it that is or holds an atomic inline.
+    // child numbered BEFORE it that is or holds an atomic inline. OR A
+    // RUBY COLUMN (B14), an atomic inline made after the blocks it
+    // stacks, whose own metrics need their lines.
     let n: i32 = bx_count(boxes);
     let mut p: i32 = 0;
     while p < n {
         let mut k: i32 = 0;
+        if bx_at(boxes, p, bf_inner()) == it_ruby_segment() {
+            return 1;
+        }
         while k < bx_at(boxes, p, bf_count()) {
             let c: i32 = bx_kid(boxes, kids, p, k);
             if (c >= 0) && (c < p) {

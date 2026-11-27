@@ -29,6 +29,9 @@ public final class Display {
     public static int dpCaptionSide() {
         return 6;
     }
+    public static int dpRubyPosition() {
+        return 6;
+    }
     public static int cpTop() {
         return 0;
     }
@@ -94,6 +97,32 @@ public final class Display {
     }
     public static int itTableCaption() {
         return 13;
+    }
+    public static int itRuby() {
+        return 14;
+    }
+    public static int itRubyBase() {
+        return 15;
+    }
+    public static int itRubyText() {
+        return 16;
+    }
+    public static int itRubyBaseContainer() {
+        return 17;
+    }
+    public static int itRubyTextContainer() {
+        return 18;
+    }
+    public static int itRubySegment() {
+        return 19;
+    }
+    public static int itRubyInternal(int inner) {
+        // 1 for `ruby` and the four internal ruby types, which the box
+        // tree lays out as `flow`.
+        if ((inner >= itRuby()) && (inner <= itRubyTextContainer())) {
+            return 1;
+        }
+        return 0;
     }
     public static int kwLen(int w) {
         if (w == 0) {
@@ -165,6 +194,21 @@ public final class Display {
         if (w == 23) {
             return 18;
         }
+        if (w == 24) {
+            return 4;
+        }
+        if (w == 25) {
+            return 9;
+        }
+        if (w == 26) {
+            return 9;
+        }
+        if (w == 27) {
+            return 19;
+        }
+        if (w == 28) {
+            return 19;
+        }
         return 13;
     }
     public static int kwByte(int w, int k) {
@@ -219,7 +263,94 @@ public final class Display {
         if (w == 23) {
             return webkitInlineBoxB(k);
         }
+        if (w >= 24) {
+            return rubyWordB(w, k);
+        }
         return tablePartB(w, k);
+    }
+    public static int rubyB(int k) {
+        if (k == 0) {
+            return 114;
+        }
+        if (k == 1) {
+            return 117;
+        }
+        if (k == 2) {
+            return 98;
+        }
+        return 121;
+    }
+    public static int rubyWordB(int w, int k) {
+        // `ruby`, `ruby-base`, `ruby-text` and the two containers: `ruby-`
+        // then `base` or `text`, then `-container`.
+        if (k < 4) {
+            return rubyB(k);
+        }
+        if (k == 4) {
+            return 45;
+        }
+        if (k < 9) {
+            if ((w == 25) || (w == 27)) {
+                return baseB(k - 5);
+            } else {
+                return textB(k - 5);
+            }
+        }
+        if (k == 9) {
+            return 45;
+        }
+        return containerB(k - 10);
+    }
+    public static int baseB(int k) {
+        if (k == 0) {
+            return 98;
+        }
+        if (k == 1) {
+            return 97;
+        }
+        if (k == 2) {
+            return 115;
+        }
+        return 101;
+    }
+    public static int textB(int k) {
+        if (k == 0) {
+            return 116;
+        }
+        if (k == 1) {
+            return 101;
+        }
+        if (k == 2) {
+            return 120;
+        }
+        return 116;
+    }
+    public static int containerB(int k) {
+        if (k == 0) {
+            return 99;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 110;
+        }
+        if (k == 3) {
+            return 116;
+        }
+        if (k == 4) {
+            return 97;
+        }
+        if (k == 5) {
+            return 105;
+        }
+        if (k == 6) {
+            return 110;
+        }
+        if (k == 7) {
+            return 101;
+        }
+        return 114;
     }
     public static int webkitB(int k) {
         // `-webkit-`, the eight code points both legacy words start with.
@@ -791,6 +922,13 @@ public final class Display {
         if (outer == otContents()) {
             return dpRow(out, otContents(), itNone(), 0);
         }
+        // EXCEPT RUBY (css-display-3 2.1, css-ruby-1 2.1): `ruby` alone is
+        // `inline ruby`, and the internal ruby types are inline-level.
+        if (outer < 0) {
+            if (itRubyInternal(inner) == 1) {
+                outer = otInline();
+            }
+        }
         if (outer < 0) {
             outer = otBlock();
         }
@@ -842,6 +980,21 @@ public final class Display {
         }
         if (wordIs(b, toks, j, 21) == 1) {
             return itTableCaption();
+        }
+        if (wordIs(b, toks, j, 24) == 1) {
+            return itRuby();
+        }
+        if (wordIs(b, toks, j, 25) == 1) {
+            return itRubyBase();
+        }
+        if (wordIs(b, toks, j, 26) == 1) {
+            return itRubyText();
+        }
+        if (wordIs(b, toks, j, 27) == 1) {
+            return itRubyBaseContainer();
+        }
+        if (wordIs(b, toks, j, 28) == 1) {
+            return itRubyTextContainer();
         }
         return -2;
     }

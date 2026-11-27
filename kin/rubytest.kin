@@ -1,0 +1,91 @@
+;; Laws for B14's ruby (css-ruby-1): `display`'s ruby types as `nome.display`
+;; parses them, the side each annotation level takes (`ruby-under`),
+;; `ruby-align` as `nome.para`'s plan, the characters an annotation may
+;; overhang and by how much, and the class a ruby column breaks as. The
+;; geometry through the whole pipeline is `bb engine`'s (`B14 ruby`).
+(ns nome.rubytest
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.port :refer [cells-len cells-push]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.display :refer [dp-parse dp-at dp-outer dp-inner ot-inline ot-block
+                                  it-ruby it-ruby-base it-ruby-text it-ruby-base-container
+                                  it-ruby-text-container it-ruby-internal it-flow it-ruby-segment]]
+            [nome.boxtree :refer [ruby-under]]
+            [nome.ruby :refer [rb-align-plan rb-overhang-onto rb-overhang-amount rb-ideograph
+                               rb-space]]
+            [nome.para :refer [pa-align-main pa-align-justify pa-align-around pa-align-pack]]
+            [nome.lines :refer [ln-start ln-center ln-justify]]
+            [nome.linebreak :refer [lb-break-between lb-no-break lb-opportunity]]
+            [kin.lang :refer [defn return let if + - * < <= ==]]))
+
+(defn ^I32 rbt-display [^Blob b ^I32 field]
+  (let [^Cells toks (new-cells) ^Cells out (new-cells)]
+    (css-tokenize toks b)
+    (if (== (dp-parse out b toks 0 (cells-len toks)) 0) (return -1))
+    (return (dp-at out field))))
+
+(deftest test-ruby-display-types-parse
+  (assert-eq (rbt-display (text-blob "ruby") (dp-outer)) (ot-inline) "`ruby` alone is inline ruby")
+  (assert-eq (rbt-display (text-blob "ruby") (dp-inner)) (it-ruby) "and its inner type is ruby")
+  (assert-eq (rbt-display (text-blob "block ruby") (dp-outer)) (ot-block) "`block ruby` is block-level")
+  (assert-eq (rbt-display (text-blob "ruby-base") (dp-inner)) (it-ruby-base) "ruby-base")
+  (assert-eq (rbt-display (text-blob "ruby-text") (dp-inner)) (it-ruby-text) "ruby-text")
+  (assert-eq (rbt-display (text-blob "ruby-text") (dp-outer)) (ot-inline) "an internal ruby box is inline-level")
+  (assert-eq (rbt-display (text-blob "RUBY-BASE-CONTAINER") (dp-inner)) (it-ruby-base-container)
+             "ruby-base-container, case folded")
+  (assert-eq (rbt-display (text-blob "ruby-text-container") (dp-inner)) (it-ruby-text-container)
+             "ruby-text-container")
+  (assert-eq (rbt-display (text-blob "ruby-textual") (dp-inner)) -1 "not a prefix match")
+  (assert-eq (it-ruby-internal (it-ruby-text-container)) 1 "the five are laid out as flow")
+  (assert-eq (it-ruby-internal (it-ruby-segment)) 0 "a column is not one of them")
+  (assert-eq (it-ruby-internal (it-flow)) 0 "nor is flow"))
+
+(deftest test-each-level-takes-its-side
+  (assert-eq (ruby-under 0 0) 0 "over, first level")
+  (assert-eq (ruby-under 0 1) 0 "over, second level too")
+  (assert-eq (ruby-under 1 0) 1 "under")
+  (assert-eq (ruby-under 1 1) 1 "under, second level too")
+  (assert-eq (ruby-under 5 0) 1 "alternate under: the first level under")
+  (assert-eq (ruby-under 4 0) 0 "alternate: the first level over")
+  (assert-eq (ruby-under 4 1) 1 "and the second under")
+  (assert-eq (ruby-under 4 2) 0 "and the third over again")
+  (assert-eq (ruby-under 5 1) 0 "alternate under: the second level over")
+  (assert-eq (ruby-under 2 0) 0 "inter-character is drawn over"))
+
+(deftest test-ruby-align-is-a-line-plan
+  (assert-eq (pa-align-main (rb-align-plan 0)) (ln-start) "start")
+  (assert-eq (pa-align-main (rb-align-plan 1)) (ln-center) "center")
+  (assert-eq (pa-align-main (rb-align-plan 2)) (ln-justify) "space-between justifies")
+  (assert-eq (pa-align-justify (rb-align-plan 2)) 3 "character-wise")
+  (assert-eq (pa-align-around (rb-align-plan 2)) 0 "with no end gaps")
+  (assert-eq (pa-align-around (rb-align-plan 3)) 1 "space-around has them")
+  (assert-eq (pa-align-justify (rb-align-plan 3)) 3 "and is still character-wise")
+  (assert-eq (pa-align-justify (pa-align-pack 0 0 2)) 2 "a text-align plan reads as before")
+  (assert-eq (pa-align-around (pa-align-pack 3 4 3)) 0 "and has no end gaps"))
+
+(deftest test-what-an-annotation-overhangs
+  (assert-eq (rb-overhang-onto 12354) 1 "hiragana a")
+  (assert-eq (rb-overhang-onto 12459) 1 "katakana ka")
+  (assert-eq (rb-overhang-onto 12290) 1 "the ideographic full stop")
+  (assert-eq (rb-overhang-onto 65289) 1 "a fullwidth closing parenthesis")
+  (assert-eq (rb-overhang-onto 32) 1 "a space")
+  (assert-eq (rb-overhang-onto 26085) 0 "never an ideograph")
+  (assert-eq (rb-overhang-onto 12293) 0 "nor the iteration mark")
+  (assert-eq (rb-overhang-onto 65313) 0 "nor a fullwidth letter")
+  (assert-eq (rb-overhang-onto 65296) 0 "nor a fullwidth digit")
+  (assert-eq (rb-overhang-onto 65) 0 "nor Latin")
+  (assert-eq (rb-space 12288) 1 "U+3000 is a space")
+  (assert-eq (rb-space 12354) 0 "kana is not")
+  (assert-eq (rb-overhang-amount 8000 16000 4000) 2000 "half the annotation's size caps it")
+  (assert-eq (rb-overhang-amount 8000 10000 4000) 1000 "else half the excess")
+  (assert-eq (rb-overhang-amount 8000 8000 4000) 0 "none without an excess")
+  (assert-eq (rb-overhang-amount 16000 8000 4000) 0 "nor over a wider base"))
+
+(deftest test-a-column-breaks-as-an-ideograph
+  (let [^Cells cps (new-cells)]
+    (cells-push cps 26085)
+    (cells-push cps (rb-ideograph))
+    (cells-push cps 12301)
+    (assert-eq (lb-break-between cps 0) (lb-opportunity) "after an ideograph")
+    (assert-eq (lb-break-between cps 1) (lb-no-break) "never before a closing bracket")))

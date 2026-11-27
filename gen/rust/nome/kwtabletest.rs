@@ -84,6 +84,11 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("auto")[..], 0, 4, kwt_text_autospace()), 7, "and ends at auto");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("space-all")[..], 0, 9, kwt_text_spacing_trim()), 1, "text-spacing-trim has space-all second");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("trim-all")[..], 0, 8, kwt_text_spacing_trim()), 5, "and trim-all sixth");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("inter-character")[..], 0, 15, kwt_ruby_position()), 3, "ruby-position ends at inter-character");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("space-around")[..], 0, 12, kwt_ruby_align()), 3, "ruby-align ends at space-around");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("spaces")[..], 0, 6, kwt_ruby_overhang()), 1, "ruby-overhang has spaces second");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("sesame")[..], 0, 6, kwt_text_emphasis_style()), 7, "text-emphasis-style ends at sesame");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("left")[..], 0, 4, kwt_text_emphasis_position()), 4, "text-emphasis-position ends at left");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

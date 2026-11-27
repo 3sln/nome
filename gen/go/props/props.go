@@ -2032,6 +2032,30 @@ func PropTextSpacingTrim() int32 {
 	return 460
 }
 
+func PropRubyPosition() int32 {
+	return 380
+}
+
+func PropRubyAlign() int32 {
+	return 378
+}
+
+func PropRubyOverhang() int32 {
+	return 379
+}
+
+func PropTextEmphasisStyle() int32 {
+	return 452
+}
+
+func PropTextEmphasisColor() int32 {
+	return 450
+}
+
+func PropTextEmphasisPosition() int32 {
+	return 451
+}
+
 func PropExtensionStart() int32 {
 	return 511
 }

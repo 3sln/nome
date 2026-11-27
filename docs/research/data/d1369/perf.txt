@@ -1,0 +1,15 @@
+D1368 vs 9059592b (main before D1368), five interleaved rounds (order alternating), driver-go --stage=render, CPU s (children user+sys). small60 = bench/path10x/smalldoc.py 0..59, book12 = kin/scripts/benchbook.py 12, ruby = 600 Japanese paragraphs of 12 units, about a third of them <ruby> with 1-2 ideographs over 1-4 kana and rp fallbacks, NotoSansCJKjpVertical.otf 16px/1.8 (its output changes by design: at 9059592b each ruby was two blocks).
+small60 base: min 1.610 median 1.670  1.711 1.618 1.701 1.670 1.610
+small60 head: min 1.585 median 1.640  1.640 1.704 1.633 1.677 1.585
+small60 outputs identical: True
+book12 base: min 0.858 median 0.865  0.858 0.914 0.860 0.875 0.865
+book12 head: min 0.871 median 0.875  0.875 0.873 0.883 0.877 0.871
+book12 outputs identical: True
+ruby base: min 0.853 median 0.857  0.863 0.853 0.876 0.857 0.856
+ruby head: min 1.438 median 1.465  1.517 1.450 1.469 1.465 1.438
+ruby outputs identical: False
+The ruby document against the same columns written by hand as inline-blocks (each ruby an inline-block of a 50% centred annotation div over a centred base div), five rounds:
+base ruby-ib: min 1.321 median 1.340  1.342 1.340 1.409 1.321 1.334
+head ruby:    min 1.449 median 1.451  1.450 1.449 1.469 1.451 1.480
+head ruby-ib: min 1.337 median 1.347  1.337 1.347 1.341 1.359 1.362
+So a ruby column costs what an inline-block of two blocks costs, plus about 8% for the forced post-order text walk, the paragraph's rebuilt line index (rb-break-tailor) and the overhang pass; hand-written inline-blocks are unchanged.

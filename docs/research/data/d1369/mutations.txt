@@ -1,0 +1,13 @@
+D1369 mutants, each applied alone to the tree, `bb engine "B14 ruby"` run, then restored (`.mutation-lock` held). First run (20 rows):
+M1 no break tailoring (rb-break-tailor returns before rebuilding the index): SURVIVED 20 of 20 -- the kinsoku row was at 16000 LU, where the column could not fit the first line anyway. Fixture strengthened: both break rows at 24000 LU (the column fits, the next character does not), and a row with 々 (NS) after the column added.
+M2 overhang onto ideographs (rb-overhang-onto answers 1 above U+3040): RED 17 of 20
+M3 no space-around end gap (pa-line-offset's half gap dropped): RED 15 of 20
+M4 column baseline is its last line (tp-inline-block-metrics keeps rd-last-baseline): RED 19 of 20
+M5 alternate does not alternate (ruby-under ignores alternate): RED 19 of 20
+M6 a column breaks at its min-content (nome.intrinsic's min=max guard removed): SURVIVED -- equivalent: after the first pass the column has a definite (shrunk) width, which in-inner answers first. The guard was removed from the change; M6 retargeted at round's lo=hi, and a shrink-to-fit float row added.
+M7 overhang cap ignored (rb-overhang-amount answers the half excess): RED 19 of 20
+M8 ruby-align ignored (rb-line-alignment keeps text-align): RED 3 of 20
+Second run (22 rows):
+M1 no break tailoring: RED 21 of 22
+M6 a column shrinks to its min-content (round's (set lo hi) dropped): RED 20 of 22
+So 8 of 8 RED.

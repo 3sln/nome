@@ -1,0 +1,1 @@
+Every test/**/*.html (1031 documents) rendered by driver-go --stage=render at 9059592b and at the change: 1031 byte-identical; differing:

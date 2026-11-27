@@ -572,10 +572,46 @@ public final class Usedtext {
     public static int usTextSpacingTrim() {
         return 196;
     }
+    public static int usRubyPosition() {
+        return 197;
+    }
+    public static int usRubyAlign() {
+        return 198;
+    }
+    public static int usRubyOverhang() {
+        return 199;
+    }
+    public static int usTextEmphasisStyle() {
+        return 200;
+    }
+    public static int usTextEmphasisColor() {
+        return 201;
+    }
+    public static int usTextEmphasisPosition() {
+        return 202;
+    }
     public static int utExtraCount() {
-        return 64;
+        return 70;
     }
     public static int utExtraProp(int field) {
+        if (field == 64) {
+            return Props.propRubyPosition();
+        }
+        if (field == 65) {
+            return Props.propRubyAlign();
+        }
+        if (field == 66) {
+            return Props.propRubyOverhang();
+        }
+        if (field == 67) {
+            return Props.propTextEmphasisStyle();
+        }
+        if (field == 68) {
+            return Props.propTextEmphasisColor();
+        }
+        if (field == 69) {
+            return Props.propTextEmphasisPosition();
+        }
         if (field == 62) {
             return Props.propTextAutospace();
         }
@@ -768,6 +804,24 @@ public final class Usedtext {
         return Props.propColumnSpan();
     }
     public static int utExtraField(int prop) {
+        if ((prop >= Props.propRubyAlign()) && (prop <= Props.propRubyPosition())) {
+            if (prop == Props.propRubyPosition()) {
+                return 64;
+            }
+            if (prop == Props.propRubyAlign()) {
+                return 65;
+            }
+            return 66;
+        }
+        if ((prop >= Props.propTextEmphasisColor()) && (prop <= Props.propTextEmphasisStyle())) {
+            if (prop == Props.propTextEmphasisStyle()) {
+                return 67;
+            }
+            if (prop == Props.propTextEmphasisColor()) {
+                return 68;
+            }
+            return 69;
+        }
         if (prop == Props.propTextAutospace()) {
             return 62;
         }
@@ -1651,6 +1705,83 @@ public final class Usedtext {
         int w = utWord(t, rows, el, usTextSpacingTrim(), Kwtable.kwtTextSpacingTrim());
         if ((w >= 1) && (w <= 5)) {
             return w;
+        }
+        return 0;
+    }
+    public static int utWordBit(int w) {
+        int b = 1;
+        int k = 0;
+        while (k < w) {
+            b *= 2;
+            k += 1;
+        }
+        return b;
+    }
+    public static int utWordsBits(byte[] t, nome.Port.Cells rows, int el, int slot, int table) {
+        // A space-separated value's words as bits, word `w` bit `1 << w`;
+        // -1 for a node with no row, 0 for an empty answer, and bit 30
+        // for a word the table does not have.
+        int i = utAt(rows, el, slot);
+        if (i < 0) {
+            return -1;
+        }
+        int at = nome.Port.cellsAt(rows, i);
+        int end = at + nome.Port.cellsAt(rows, i + 1);
+        int bits = 0;
+        while (at < end) {
+            while ((at < end) && ((nome.Port.blobU8(t, at) == 32) || (nome.Port.blobU8(t, at) == 9))) {
+                at += 1;
+            }
+            int stop = at;
+            while ((stop < end) && ((nome.Port.blobU8(t, stop) != 32) && (nome.Port.blobU8(t, stop) != 9))) {
+                stop += 1;
+            }
+            if (at < stop) {
+                int w = Kwtable.kwIndex(t, at, stop, table);
+                if (w < 0) {
+                    bits |= 1073741824;
+                } else {
+                    bits |= utWordBit(w);
+                }
+            }
+            at = stop;
+        }
+        return bits;
+    }
+    public static int utRubyPosition(byte[] t, nome.Port.Cells rows, int el) {
+        // B14: `ruby-position` (css-ruby-1 3.1) as 0 over, 1 under, 2
+        // inter-character, plus 4 for `alternate`: the initial value
+        // `alternate` alone is 4, alternate over; `alternate under` 5.
+        int bits = utWordsBits(t, rows, el, usRubyPosition(), Kwtable.kwtRubyPosition());
+        if (bits <= 0) {
+            return 4;
+        }
+        if ((bits & 8) != 0) {
+            return 2;
+        }
+        int code = 0;
+        if ((bits & 4) != 0) {
+            code = 1;
+        }
+        if ((bits & 1) != 0) {
+            code += 4;
+        }
+        return code;
+    }
+    public static int utRubyAlign(byte[] t, nome.Port.Cells rows, int el) {
+        // B14: `ruby-align` (css-ruby-1 4.1) as 0 start, 1 center, 2
+        // space-between, 3 space-around (initial).
+        int w = utWord(t, rows, el, usRubyAlign(), Kwtable.kwtRubyAlign());
+        if ((w >= 0) && (w <= 2)) {
+            return w;
+        }
+        return 3;
+    }
+    public static int utRubyOverhang(byte[] t, nome.Port.Cells rows, int el) {
+        // B14: `ruby-overhang` (css-ruby-1 4.3, the current draft's
+        // `auto | spaces`) as 0 auto (initial), 1 spaces.
+        if (utWord(t, rows, el, usRubyOverhang(), Kwtable.kwtRubyOverhang()) == 1) {
+            return 1;
         }
         return 0;
     }

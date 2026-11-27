@@ -32,7 +32,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
-            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -97,6 +97,8 @@
                                   kwt-lang-attr kwt-float-side kwt-page-float-reference
                                   kwt-page-float-edge kwt-text-orientation kwt-text-combine-upright
                                   kwt-text-autospace kwt-text-spacing-trim
+                                  kwt-ruby-position kwt-ruby-align kwt-ruby-overhang
+                                  kwt-text-emphasis-style kwt-text-emphasis-position
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
@@ -131,7 +133,7 @@
                                      bg-round]]
             [nome.lttable :refer [lt-cx-count lt-cx-at lt-cx-char-at]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < > <= >= == != and or rem quot bit-and bit-xor]]))
+                              + - * < > <= >= == != and or rem quot bit-and bit-or bit-xor]]))
 
 ;; ------------------------------------------------------------------ slots
 
@@ -394,8 +396,23 @@
 ;; B14: css-text-4 8.4 and 8.5, what `nome.cjkspace` spaces and trims by.
 (defn ^:pub ^I32 us-text-autospace [] (return 195))
 (defn ^:pub ^I32 us-text-spacing-trim [] (return 196))
-(defn ^:pub ^I32 ut-extra-count [] (return 64))
+;; B14: css-ruby-1's three (`nome.ruby`) and css-text-decor-4 3's emphasis
+;; marks (`nome.emphasis`); the `text-emphasis` shorthand expands into the
+;; first two of the last three.
+(defn ^:pub ^I32 us-ruby-position [] (return 197))
+(defn ^:pub ^I32 us-ruby-align [] (return 198))
+(defn ^:pub ^I32 us-ruby-overhang [] (return 199))
+(defn ^:pub ^I32 us-text-emphasis-style [] (return 200))
+(defn ^:pub ^I32 us-text-emphasis-color [] (return 201))
+(defn ^:pub ^I32 us-text-emphasis-position [] (return 202))
+(defn ^:pub ^I32 ut-extra-count [] (return 70))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
+  (if (== field 64) (return (prop-ruby-position)))
+  (if (== field 65) (return (prop-ruby-align)))
+  (if (== field 66) (return (prop-ruby-overhang)))
+  (if (== field 67) (return (prop-text-emphasis-style)))
+  (if (== field 68) (return (prop-text-emphasis-color)))
+  (if (== field 69) (return (prop-text-emphasis-position)))
   (if (== field 62) (return (prop-text-autospace)))
   (if (== field 63) (return (prop-text-spacing-trim)))
   (if (== field 59) (return (prop-text-orientation)))
@@ -464,6 +481,14 @@
 ;; Sparse admission examines every style row. A balanced dispatch keeps
 ;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
+  (if (and (>= prop (prop-ruby-align)) (<= prop (prop-ruby-position)))
+    (do (if (== prop (prop-ruby-position)) (return 64))
+        (if (== prop (prop-ruby-align)) (return 65))
+        (return 66)))
+  (if (and (>= prop (prop-text-emphasis-color)) (<= prop (prop-text-emphasis-style)))
+    (do (if (== prop (prop-text-emphasis-style)) (return 67))
+        (if (== prop (prop-text-emphasis-color)) (return 68))
+        (return 69)))
   (if (== prop (prop-text-autospace)) (return 62))
   (if (== prop (prop-text-spacing-trim)) (return 63))
   (if (== prop (prop-quotes)) (return 57))
@@ -869,6 +894,59 @@
   (let [^I32 w (ut-word t rows el (us-text-spacing-trim) (kwt-text-spacing-trim))]
     (if (and (>= w 1) (<= w 5)) (return w))
     (return 0)))
+
+(defn ^I32 ut-word-bit [^I32 w]
+  (let [^:mut ^I32 b 1 ^:mut ^I32 k 0]
+    (while (< k w) (do (set b (* b 2)) (set k (+ k 1))))
+    (return b)))
+
+(defn ^I32 ut-words-bits [^Blob t ^Cells rows ^I32 el ^I32 slot ^I32 table]
+  (comment "A space-separated value's words as bits, word `w` bit `1 << w`;")
+  (comment "-1 for a node with no row, 0 for an empty answer, and bit 30")
+  (comment "for a word the table does not have.")
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0) (return -1))
+    (let [^:mut ^I32 at (cells-at rows i)
+          ^I32 end (+ at (cells-at rows (+ i 1)))
+          ^:mut ^I32 bits 0]
+      (while (< at end)
+        (do (while (and (< at end) (or (== (blob-u8 t at) 32) (== (blob-u8 t at) 9)))
+              (set at (+ at 1)))
+            (let [^:mut ^I32 stop at]
+              (while (and (< stop end) (and (!= (blob-u8 t stop) 32) (!= (blob-u8 t stop) 9)))
+                (set stop (+ stop 1)))
+              (if (< at stop)
+                (let [^I32 w (kw-index t at stop table)]
+                  (if (< w 0)
+                    (set bits (bit-or bits 1073741824))
+                    (set bits (bit-or bits (ut-word-bit w))))))
+              (set at stop))))
+      (return bits))))
+
+(defn ^:pub ^I32 ut-ruby-position [^Blob t ^Cells rows ^I32 el]
+  (comment "B14: `ruby-position` (css-ruby-1 3.1) as 0 over, 1 under, 2")
+  (comment "inter-character, plus 4 for `alternate`: the initial value")
+  (comment "`alternate` alone is 4, alternate over; `alternate under` 5.")
+  (let [^I32 bits (ut-words-bits t rows el (us-ruby-position) (kwt-ruby-position))]
+    (if (<= bits 0) (return 4))
+    (if (!= (bit-and bits 8) 0) (return 2))
+    (let [^:mut ^I32 code 0]
+      (if (!= (bit-and bits 4) 0) (set code 1))
+      (if (!= (bit-and bits 1) 0) (set code (+ code 4)))
+      (return code))))
+
+(defn ^:pub ^I32 ut-ruby-align [^Blob t ^Cells rows ^I32 el]
+  (comment "B14: `ruby-align` (css-ruby-1 4.1) as 0 start, 1 center, 2")
+  (comment "space-between, 3 space-around (initial).")
+  (let [^I32 w (ut-word t rows el (us-ruby-align) (kwt-ruby-align))]
+    (if (and (>= w 0) (<= w 2)) (return w))
+    (return 3)))
+
+(defn ^:pub ^I32 ut-ruby-overhang [^Blob t ^Cells rows ^I32 el]
+  (comment "B14: `ruby-overhang` (css-ruby-1 4.3, the current draft's")
+  (comment "`auto | spaces`) as 0 auto (initial), 1 spaces.")
+  (if (== (ut-word t rows el (us-ruby-overhang) (kwt-ruby-overhang)) 1) (return 1))
+  (return 0))
 
 (defn ^:pub ^I32 ut-page-float-reference [^Blob t ^Cells rows ^I32 el]
   (return (ut-word t rows el (us-float-reference) (kwt-page-float-reference))))

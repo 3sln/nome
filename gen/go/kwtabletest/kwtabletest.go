@@ -89,6 +89,11 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("auto"), 0, 4, kwtable.KwtTextAutospace()), 7, "and ends at auto")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("space-all"), 0, 9, kwtable.KwtTextSpacingTrim()), 1, "text-spacing-trim has space-all second")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("trim-all"), 0, 8, kwtable.KwtTextSpacingTrim()), 5, "and trim-all sixth")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("inter-character"), 0, 15, kwtable.KwtRubyPosition()), 3, "ruby-position ends at inter-character")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("space-around"), 0, 12, kwtable.KwtRubyAlign()), 3, "ruby-align ends at space-around")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("spaces"), 0, 6, kwtable.KwtRubyOverhang()), 1, "ruby-overhang has spaces second")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("sesame"), 0, 6, kwtable.KwtTextEmphasisStyle()), 7, "text-emphasis-style ends at sesame")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("left"), 0, 4, kwtable.KwtTextEmphasisPosition()), 4, "text-emphasis-position ends at left")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

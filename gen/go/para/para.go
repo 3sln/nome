@@ -723,7 +723,11 @@ func PaAlignMain(plan int32) int32 {
 }
 
 func PaAlignJustify(plan int32) int32 {
-	return plan / 32
+	return (plan / 32) % 4
+}
+
+func PaAlignAround(plan int32) int32 {
+	return plan / 128
 }
 
 func PaLineAlign(text *port.Cells, out *port.Cells, i int32, plan int32) int32 {
@@ -816,6 +820,9 @@ func paLineTarget(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, a
 	if width <= lines.LnLineWidth(out, i) {
 		return -1
 	}
+	if PaAlignAround(align) == 1 {
+		width -= (width - lines.LnLineWidth(out, i)) / (points + 1)
+	}
 	if kind == 3 {
 		return PaCharStretch(width, way)
 	}
@@ -883,6 +890,9 @@ func PaLineOffset(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, a
 	// past the column's left edge by as much (bidi S3).
 	if stretch != -1 {
 		drawn = PaStretchWidth(stretch)
+	}
+	if (stretch != -1) && (PaAlignAround(align) == 1) {
+		off += ((avail - lead) - drawn) / 2
 	}
 	if rtl == 1 {
 		return (avail - drawn) - off

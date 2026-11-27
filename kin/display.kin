@@ -26,7 +26,7 @@
             [nome.csstokens :refer [ct-ident ct-whitespace ct-comment
                                     name-cp name-next]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot and or]]))
 
 (declarefn word-is)
 (declarefn fold)
@@ -61,6 +61,11 @@
 (declarefn webkit-box-b)
 (declarefn webkit-inline-box-b)
 (declarefn caption-b)
+(declarefn container-b)
+(declarefn text-b)
+(declarefn base-b)
+(declarefn ruby-b)
+(declarefn ruby-word-b)
 (declarefn inner-word)
 (declarefn dp-at)
 (declarefn dp-row)
@@ -113,6 +118,13 @@
 ;; redefines as the table wrapper's block-start and block-end. Host-filled like
 ;; `dp-position`, and 0 is `top`, the initial value. D875.
 (defn ^:pub ^I32 dp-caption-side [] (return 6))
+;; AND A RUBY ANNOTATION'S `ruby-position` (B14) shares that cell: the side
+;; of its parent's content a box is drawn on, and no box is both a caption
+;; and a ruby annotation. `nome.usedtext`'s `ut-ruby-position` code, written
+;; for a `ruby-text` or `ruby-text-container` element; 4 (`alternate`, the
+;; initial value) is what the box tree reads where nothing was written --
+;; which is why the cell is read through `dp-ruby-side` and not as is.
+(defn ^:pub ^I32 dp-ruby-position [] (return 6))
 (defn ^:pub ^I32 cp-top [] (return 0))
 (defn ^:pub ^I32 cp-bottom [] (return 1))
 
@@ -148,6 +160,24 @@
 (defn ^:pub ^I32 it-table-column [] (return 11))
 (defn ^:pub ^I32 it-table-column-group [] (return 12))
 (defn ^:pub ^I32 it-table-caption [] (return 13))
+;; B14: CSS RUBY (css-ruby-1 2.1). `ruby` is the container's inner type and
+;; the other four the internal ruby boxes'. The box tree reads them through
+;; `raw-inner` only, to pair bases with annotations (`nome.boxtree`'s ruby
+;; fixup); every other reader sees `flow`, which is what each of those boxes
+;; lays its own contents out as. `it-ruby-segment` is no `display` value: it
+;; is the anonymous atomic box the fixup makes of one pairing -- its bases'
+;; line and its annotations' lines stacked -- laid out as a `flow-root`.
+(defn ^:pub ^I32 it-ruby [] (return 14))
+(defn ^:pub ^I32 it-ruby-base [] (return 15))
+(defn ^:pub ^I32 it-ruby-text [] (return 16))
+(defn ^:pub ^I32 it-ruby-base-container [] (return 17))
+(defn ^:pub ^I32 it-ruby-text-container [] (return 18))
+(defn ^:pub ^I32 it-ruby-segment [] (return 19))
+(defn ^:pub ^I32 it-ruby-internal [^I32 inner]
+  (comment "1 for `ruby` and the four internal ruby types, which the box")
+  (comment "tree lays out as `flow`.")
+  (if (and (>= inner (it-ruby)) (<= inner (it-ruby-text-container))) (return 1))
+  (return 0))
 
 ;; ---------------------------------------------------------- the keywords
 ;;
@@ -179,6 +209,11 @@
   (if (== w 20) (return 18))  ;; table-column-group
   (if (== w 22) (return 11))  ;; -webkit-box
   (if (== w 23) (return 18))  ;; -webkit-inline-box
+  (if (== w 24) (return 4))   ;; ruby
+  (if (== w 25) (return 9))   ;; ruby-base
+  (if (== w 26) (return 9))   ;; ruby-text
+  (if (== w 27) (return 19))  ;; ruby-base-container
+  (if (== w 28) (return 19))  ;; ruby-text-container
   (return 13))                ;; table-caption
 
 (defn ^I32 kw-byte [^I32 w ^I32 k]
@@ -201,7 +236,39 @@
   (if (== w 13) (return (list-item-b k)))
   (if (== w 22) (return (webkit-box-b k)))
   (if (== w 23) (return (webkit-inline-box-b k)))
+  (if (>= w 24) (return (ruby-word-b w k)))
   (return (table-part-b w k)))
+
+(defn ^I32 ruby-b [^I32 k]
+  (if (== k 0) (return 114)) (if (== k 1) (return 117))
+  (if (== k 2) (return 98)) (return 121))
+
+(defn ^I32 ruby-word-b [^I32 w ^I32 k]
+  (comment "`ruby`, `ruby-base`, `ruby-text` and the two containers: `ruby-`")
+  (comment "then `base` or `text`, then `-container`.")
+  (if (< k 4) (return (ruby-b k)))
+  (if (== k 4) (return 45))
+  (if (< k 9)
+    (if (or (== w 25) (== w 27))
+      (return (base-b (- k 5)))
+      (return (text-b (- k 5)))))
+  (if (== k 9) (return 45))
+  (return (container-b (- k 10))))
+
+(defn ^I32 base-b [^I32 k]
+  (if (== k 0) (return 98)) (if (== k 1) (return 97))
+  (if (== k 2) (return 115)) (return 101))
+
+(defn ^I32 text-b [^I32 k]
+  (if (== k 0) (return 116)) (if (== k 1) (return 101))
+  (if (== k 2) (return 120)) (return 116))
+
+(defn ^I32 container-b [^I32 k]
+  (if (== k 0) (return 99)) (if (== k 1) (return 111))
+  (if (== k 2) (return 110)) (if (== k 3) (return 116))
+  (if (== k 4) (return 97)) (if (== k 5) (return 105))
+  (if (== k 6) (return 110)) (if (== k 7) (return 101))
+  (return 114))
 
 (defn ^I32 webkit-b [^I32 k]
   (comment "`-webkit-`, the eight code points both legacy words start with.")
@@ -498,6 +565,11 @@
       (return (dp-row out (ot-contents) (it-none) 0)))
     ;; THE DEFAULTS CSS DISPLAY 3 NAMES: a value with only an inner type has
     ;; `block` outer, and one with only an outer type has `flow` inner.
+    (comment "EXCEPT RUBY (css-display-3 2.1, css-ruby-1 2.1): `ruby` alone is")
+    (comment "`inline ruby`, and the internal ruby types are inline-level.")
+    (if (< outer 0)
+      (if (== (it-ruby-internal inner) 1)
+        (set outer (ot-inline))))
     (if (< outer 0)
       (set outer (ot-block)))
     (if (< inner 0)
@@ -522,6 +594,11 @@
   (if (== (word-is b toks j 19) 1) (return (it-table-column)))
   (if (== (word-is b toks j 20) 1) (return (it-table-column-group)))
   (if (== (word-is b toks j 21) 1) (return (it-table-caption)))
+  (if (== (word-is b toks j 24) 1) (return (it-ruby)))
+  (if (== (word-is b toks j 25) 1) (return (it-ruby-base)))
+  (if (== (word-is b toks j 26) 1) (return (it-ruby-text)))
+  (if (== (word-is b toks j 27) 1) (return (it-ruby-base-container)))
+  (if (== (word-is b toks j 28) 1) (return (it-ruby-text-container)))
   (return -2))
 
 (defn ^:pub ^I32 dp-at [^Cells out ^I32 f]

@@ -657,7 +657,10 @@ public final class Para {
         return plan % 4;
     }
     public static int paAlignJustify(int plan) {
-        return plan / 32;
+        return (plan / 32) % 4;
+    }
+    public static int paAlignAround(int plan) {
+        return plan / 128;
     }
     public static int paLineAlign(nome.Port.Cells text, nome.Port.Cells out, int i, int plan) {
         int main = paAlignMain(plan);
@@ -744,6 +747,9 @@ public final class Para {
         if (width <= Lines.lnLineWidth(out, i)) {
             return -1;
         }
+        if (paAlignAround(align) == 1) {
+            width -= (width - Lines.lnLineWidth(out, i)) / (points + 1);
+        }
         if (kind == 3) {
             return paCharStretch(width, way);
         }
@@ -809,6 +815,9 @@ public final class Para {
         // past the column's left edge by as much (bidi S3).
         if (stretch != -1) {
             drawn = paStretchWidth(stretch);
+        }
+        if ((stretch != -1) && (paAlignAround(align) == 1)) {
+            off += ((avail - lead) - drawn) / 2;
         }
         if (rtl == 1) {
             return (avail - drawn) - off;

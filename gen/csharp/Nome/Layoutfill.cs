@@ -1425,6 +1425,11 @@ public static class Layoutfill {
         if (Usedtext.UtWord(t, rows, el, Usedtext.UsCaptionSide(), Kwtable.KwtDisplayWord()) == 2) {
             nome.Port.CellsSet(disp, @base + Display.DpCaptionSide(), Display.CpBottom());
         }
+        // B14: AN ANNOTATION'S SIDE, in the cell a caption's is in.
+        int rin = nome.Port.CellsAt(disp, @base + Display.DpInner());
+        if ((rin == Display.ItRubyText()) || (rin == Display.ItRubyTextContainer())) {
+            nome.Port.CellsSet(disp, @base + Display.DpRubyPosition(), Usedtext.UtRubyPosition(t, rows, el));
+        }
         if (Usedtext.UtFootnote(t, rows, el) == 1) {
             if (nome.Port.CellsAt(disp, @base) != Display.OtNone()) {
                 nome.Port.CellsSet(disp, @base, Display.OtInline());

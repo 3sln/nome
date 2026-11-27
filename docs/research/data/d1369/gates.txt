@@ -1,0 +1,25 @@
+api-diff: exit 0 FAIL-lines 0 0s
+seams: exit 0 FAIL-lines 0 1s
+release-check: exit 0 FAIL-lines 0 1s
+docs --lint: exit 0 FAIL-lines 0 5s
+gen kin/hello.kin: exit 0 FAIL-lines 0 0s
+tables: exit 0 FAIL-lines 0 8s
+unit: exit 0 FAIL-lines 0 73s
+engine: exit 0 FAIL-lines 0 129s
+limits: exit 0 FAIL-lines 0 114s
+identity: exit 0 FAIL-lines 0 93s
+driver: exit 0 FAIL-lines 0 199s
+check: exit 0 FAIL-lines 0 49s
+harnesses: exit 0 FAIL-lines 0 99s
+ua: exit 0 FAIL-lines 0 5s
+values: exit 0 FAIL-lines 0 1s
+props: exit 0 FAIL-lines 0 1s
+linebreak: exit 0 FAIL-lines 0 2s
+lines: exit 0 FAIL-lines 0 5s
+linebox: exit 0 FAIL-lines 0 1s
+shape: exit 0 FAIL-lines 0 6s
+textcomplete: exit 0 FAIL-lines 0 57s
+wpt: exit 0 FAIL-lines 0 31s
+reftest: exit 0 FAIL-lines 0 32s
+drift: exit 0 FAIL-lines 0 65s
+engine: 4415 of 4415 (100.0%) with NOME_REQUIRE_TOOLS=1 (no SKIP); unit 1559 laws each on go, rust and csharp. Each gate run locally, one at a time, on the D1369 commit rebased on D1368 (5b17ce5e); green = exit 0 and no FAIL. (Before the rebase, on 9059592b, the same set was green with engine 4407 of 4407 and 1553 laws.)

@@ -1,0 +1,243 @@
+;; B14: CSS RUBY's layout (css-ruby-1 3 and 4), after `nome.boxtree`'s fixup
+;; has made each pairing a COLUMN -- an anonymous atomic inline,
+;; `it-ruby-segment`, holding the annotation blocks over its base block, the
+;; base block (its one anonymous `flow` child), and the annotation blocks
+;; under it. The column is laid out as an inline-block (`nome.round`), so the
+;; questions left are this module's:
+;;
+;;   ALIGNMENT (4.1). The column is as wide as its widest line; each narrower
+;;   line is set by `ruby-align`: `start`, `center`, `space-between`
+;;   (justified between its characters, a single one centred) or
+;;   `space-around` (the initial value: the same with half a gap at each end,
+;;   JIS X 4051's 1:2:1 for a mono ruby).
+;;
+;;   THE COLUMN'S BASELINE is its base line's, wherever its annotations are
+;;   (an inline-block's would be its last line's, the `under` annotation's).
+;;
+;;   ITS WIDTH IS ITS MAX-CONTENT WIDTH: a ruby base does not break (3.5
+;;   allows a break between the bases of a group only where the annotation
+;;   can be split too, which Level 1 leaves to `ruby-merge`).
+;;
+;;   LINE BREAKING AROUND IT (3.5): as around its base's text -- a column is
+;;   one object in its paragraph's text, and is classed as an ideograph (ID)
+;;   rather than as U+FFFC's CB, so a closing bracket after it stays on its
+;;   line and an opening one before it goes with it.
+;;
+;;   OVERHANG (4.3, JLREQ 3.3.10): under `ruby-overhang: auto` an annotation
+;;   wider than its base may overhang an adjacent kana or ideographic
+;;   punctuation, by its excess on that side and at most half its own font
+;;   size, as negative inline margins on the column (`rb-overhangs`).
+(ns nome.ruby
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-set cells-push]]
+            [nome.blocklayout :refer [bm-stride bm-margin-inline-start bm-margin-inline-end
+                                      bl-in-at bl-in-max]]
+            [nome.usedlen :refer [ul-font-size]]
+            [nome.linebreak :refer [lb-prepare lb-break-at-t]]
+            [nome.boxtree :refer [bx-at bx-count bx-kid bf-inner bf-el bf-count]]
+            [nome.display :refer [it-ruby-segment it-flow]]
+            [nome.para :refer [pa-align-pack pa-object]]
+            [nome.lines :refer [ln-start ln-center ln-justify]]
+            [nome.usedtext :refer [ut-ruby-align ut-ruby-overhang ut-line-alignment]]
+            [kin.lang :refer [defn return let set while if comment do and or
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 rb-segment [^Cells boxes ^I32 b]
+  (comment "1 when box `b` is a ruby column.")
+  (if (< b 0) (return 0))
+  (if (>= b (bx-count boxes)) (return 0))
+  (if (== (bx-at boxes b (bf-inner)) (it-ruby-segment)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 rb-in-segment [^Cells boxes ^Cells up ^I32 b]
+  (comment "1 when box `b` is one of a ruby column's lines: its base block")
+  (comment "or an annotation block.")
+  (if (< b 0) (return 0))
+  (if (>= b (cells-len up)) (return 0))
+  (return (rb-segment boxes (cells-at up b))))
+
+(defn ^:pub ^I32 rb-annotation [^Cells boxes ^Cells up ^I32 b]
+  (comment "1 when box `b` is an annotation block of a ruby column: a line of")
+  (comment "one that is not its base block (anonymous and `flow`).")
+  (if (== (rb-in-segment boxes up b) 0) (return 0))
+  (if (and (< (bx-at boxes b (bf-el)) 0) (== (bx-at boxes b (bf-inner)) (it-flow)))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 rb-base-child [^Cells boxes ^Cells kids ^I32 seg]
+  (comment "Which child of column `seg` is its base block -- its one")
+  (comment "anonymous `flow` child (an anonymous annotation block is a")
+  (comment "flow-root) -- or -1.")
+  (let [^I32 n (bx-at boxes seg (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (let [^I32 c (bx-kid boxes kids seg k)]
+        (if (and (< (bx-at boxes c (bf-el)) 0) (== (bx-at boxes c (bf-inner)) (it-flow)))
+          (return k))
+        (set k (+ k 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 rb-align-plan [^I32 align]
+  (comment "`ruby-align` code (`ut-ruby-align`) as `nome.para`'s alignment")
+  (comment "plan: start and center as `text-align`; space-between justified")
+  (comment "character-wise with a justified last line (a line with one")
+  (comment "character falls back to centred, css-text-3 7.1); space-around")
+  (comment "the same with `pa-align-around`'s 128.")
+  (if (== align 0) (return (pa-align-pack (ln-start) 0 0)))
+  (if (== align 1) (return (pa-align-pack (ln-center) 0 0)))
+  (let [^I32 between (pa-align-pack (ln-justify) (+ (ln-justify) 1) 3)]
+    (if (== align 2) (return between))
+    (return (+ between 128))))
+
+(defn ^:pub ^I32 rb-line-alignment [^Blob t ^Cells rows ^Cells nodes ^Cells boxes ^Cells up
+                                    ^I32 b ^I32 el]
+  (comment "Paragraph `b`'s alignment plan: its `text-align`'s")
+  (comment "(`ut-line-alignment`), or its `ruby-align`'s when it is a line")
+  (comment "of a ruby column.")
+  (if (== (rb-in-segment boxes up b) 1)
+    (return (rb-align-plan (ut-ruby-align t rows el))))
+  (return (ut-line-alignment t rows nodes el)))
+
+;; ------------------------------------------------------------ overhang
+
+(defn ^:pub ^I32 rb-space [^I32 cp]
+  (if (or (== cp 32) (or (== cp 160) (== cp 12288))) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 rb-overhang-onto [^I32 cp]
+  (comment "Whether an annotation may overhang character `cp` (css-ruby-1")
+  (comment "4.3's `auto`, JIS X 4051 and JLREQ 3.3.10's practice): kana and")
+  (comment "ideographic or fullwidth punctuation, never an ideograph (whose")
+  (comment "own ruby would collide) nor Latin. U+3005-3007 (々 〆 〇) are")
+  (comment "ideographic and excluded. And a space.")
+  (if (== (rb-space cp) 1) (return 1))
+  (if (and (>= cp 12353) (<= cp 12543)) (return 1))
+  (if (and (>= cp 12784) (<= cp 12799)) (return 1))
+  (if (and (>= cp 12288) (<= cp 12351))
+    (if (or (< cp 12293) (> cp 12295)) (return 1)))
+  (if (and (>= cp 65281) (<= cp 65376))
+    (if (and (or (< cp 65296) (> cp 65305))
+             (and (or (< cp 65313) (> cp 65338))
+                  (or (< cp 65345) (> cp 65370))))
+      (return 1)))
+  (if (and (>= cp 65377) (<= cp 65439)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 rb-overhang-amount [^I32 base ^I32 widest ^I32 annotation-size]
+  (comment "How far an annotation `widest` wide over a base `base` wide may")
+  (comment "overhang one neighbour: its excess on that side (half of it,")
+  (comment "the column centred) and at most half the annotation's font size")
+  (comment "(Chrome's cap; JLREQ allows up to one ruby character).")
+  (if (<= widest base) (return 0))
+  (let [^I32 half (quot (- widest base) 2)
+        ^I32 most (quot annotation-size 2)]
+    (if (< half most) (return half))
+    (return most)))
+
+(defn ^I32 rb-overhangs-onto [^Cells boxes ^Cells cps ^Cells owner ^I32 i ^I32 mode]
+  (comment "Whether a column may overhang character `i` of its paragraph")
+  (comment "under `ruby-overhang` `mode` (0 auto, 1 spaces): not another")
+  (comment "column, and a space only under `spaces`.")
+  (if (== (rb-segment boxes (cells-at owner i)) 1) (return 0))
+  (if (== mode 1) (return (rb-space (cells-at cps i))))
+  (return (rb-overhang-onto (cells-at cps i))))
+
+(defn ^I32 rb-style-el [^Cells boxes ^Cells up ^I32 b]
+  (comment "The element whose style box `b` takes: its own, or an anonymous")
+  (comment "box's nearest element ancestor's; -1 for none.")
+  (let [^:mut ^I32 at b ^:mut ^I32 steps 0]
+    (while (and (>= at 0) (< steps 64))
+      (do (if (>= (bx-at boxes at (bf-el)) 0) (return (bx-at boxes at (bf-el))))
+          (if (>= at (cells-len up)) (return -1))
+          (set at (cells-at up at))
+          (set steps (+ steps 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 rb-overhangs [^Blob t ^Cells rows ^Cells sizes ^I32 root
+                               ^Cells boxes ^Cells kids ^Cells up ^Cells intr
+                               ^:mut ^Cells model ^Cells cps ^Cells owner]
+  (comment "Every ruby column of this paragraph's text gets its overhang as")
+  (comment "negative inline margins, written before the paragraph measures")
+  (comment "its objects (so the line breaker, the intrinsic sizes and the")
+  (comment "placement all see the narrower margin box): onto the character")
+  (comment "before it and the one after, each where `rb-overhang-onto` allows")
+  (comment "under `ruby-overhang` (`spaces`: onto white space alone).")
+  (comment "Answers how many columns it saw.")
+  (let [^I32 n (cells-len cps)
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 c 0]
+    (while (< c n)
+      (do (if (== (cells-at cps c) (pa-object))
+            (let [^I32 seg (cells-at owner c)]
+              (if (== (rb-segment boxes seg) 1)
+                (let [^I32 k (rb-base-child boxes kids seg)
+                      ^I32 at (* seg (bm-stride))
+                      ^:mut ^I32 before 0
+                      ^:mut ^I32 after 0]
+                  (set seen (+ seen 1))
+                  (if (>= k 0)
+                    (let [^I32 cn (bx-at boxes seg (bf-count))
+                          ^I32 base (bl-in-at intr (bx-kid boxes kids seg k) (bl-in-max))
+                          ^:mut ^I32 widest 0
+                          ^:mut ^I32 size 0
+                          ^:mut ^I32 j 0]
+                      (while (< j cn)
+                        (do (if (!= j k)
+                              (let [^I32 ab (bx-kid boxes kids seg j)
+                                    ^I32 w (bl-in-at intr ab (bl-in-max))]
+                                (if (> w widest) (set widest w))
+                                (if (== size 0)
+                                  (if (>= (bx-at boxes ab (bf-el)) 0)
+                                    (set size (ul-font-size sizes (bx-at boxes ab (bf-el)) root))))))
+                            (set j (+ j 1))))
+                      (let [^I32 o (rb-overhang-amount base widest size)
+                            ^I32 mode (ut-ruby-overhang t rows (rb-style-el boxes up seg))]
+                        (if (> o 0)
+                          (do (if (> c 0)
+                                (if (== (rb-overhangs-onto boxes cps owner (- c 1) mode) 1)
+                                  (set before o)))
+                              (if (< (+ c 1) n)
+                                (if (== (rb-overhangs-onto boxes cps owner (+ c 1) mode) 1)
+                                  (set after o))))))))
+                  (cells-set model (+ at (bm-margin-inline-start)) (- 0 before))
+                  (cells-set model (+ at (bm-margin-inline-end)) (- 0 after))))))
+          (set c (+ c 1))))
+    (return seen)))
+
+;; ------------------------------------------------------- line breaking
+
+(defn ^:pub ^I32 rb-ideograph [] (return 28450))
+
+(defn ^:pub ^I32 rb-break-tailor [^Cells boxes ^Cells cps ^Cells owner ^:mut ^Cells lx]
+  (comment "Index `lx` (`ln-index`'s, just built) with every ruby column's")
+  (comment "object character read as an ideograph (U+6F22, class ID): the")
+  (comment "opportunities around a column are its base text's, which is")
+  (comment "Japanese or Chinese where ruby is used, and not U+FFFC's CB,")
+  (comment "which breaks before a closing bracket. Answers how many columns.")
+  (let [^I32 n (cells-len cps)
+        ^:mut ^I32 count 0
+        ^:mut ^I32 c 0]
+    (if (< (cells-len lx) (+ 3 (* 2 n))) (return 0))
+    (if (!= (cells-at lx 0) n) (return 0))
+    (while (< c n)
+      (do (if (== (cells-at cps c) (pa-object))
+            (if (== (rb-segment boxes (cells-at owner c)) 1)
+              (set count (+ count 1))))
+          (set c (+ c 1))))
+    (if (== count 0) (return 0))
+    (let [^Cells text (new-cells)
+          ^Cells memo (new-cells)
+          ^I32 tailor (cells-at lx 1)]
+      (set c 0)
+      (while (< c n)
+        (do (if (and (== (cells-at cps c) (pa-object))
+                     (== (rb-segment boxes (cells-at owner c)) 1))
+              (cells-push text (rb-ideograph))
+              (cells-push text (cells-at cps c)))
+            (set c (+ c 1))))
+      (lb-prepare text memo)
+      (set c 0)
+      (while (< c n)
+        (do (cells-set lx (+ (+ 3 n) c) (lb-break-at-t tailor text memo c))
+            (set c (+ c 1)))))
+    (return count)))
