@@ -289,6 +289,16 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
     `nome resources` command to list, fetch, verify, pin and prune cached
     resources (dictionaries and font packs), with an offline mode and a
     lockfile so builds are reproducible.
+  - **Locale and regional packs** (user, 2026-11-27): where opportune, one
+    pack carries everything a locale or regional/cultural set needs, as the
+    simple alternative to piecemeal assets — its fonts (D1324 faces), its
+    hyphenation dictionaries, line-segmentation data (Thai, Lao, Khmer,
+    Myanmar), and any locale defaults nome applies (quotes, `lang`-driven
+    OpenType language systems). Examples: `cjk` (JP/KR/SC/TC faces), `south-asia`
+    (Devanagari, Bengali, the other Indic faces), `mena` (Arabic, Hebrew),
+    `europe-west`, `europe-nordic`, `europe-central-east`. Registering a pack
+    is one call per binding and one `nome resources` fetch; individual
+    assets stay available for embedders who want less.
   - **Catalogue:** licence-checked hyph-utf8 and LibreOffice languages
     (GPL-only ones are fetch-only, never shipped); the imports are
     independent and run in parallel. Turkish (in flight) is the first.
