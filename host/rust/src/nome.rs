@@ -19,6 +19,7 @@ use std::cell::RefCell;
 
 use crate::nome::annot;
 use crate::nome::bundledfonts;
+use crate::nome::hyphenreg;
 use crate::nome::cq;
 use crate::nome::generated;
 use crate::nome::bundle;
@@ -478,6 +479,9 @@ pub struct Config {
     /// permissions, Factur-X, object streams -- `nome.pdfjob`'s table, which
     /// only kin reads or writes.
     job: port::Cells,
+    /// The hyphenation dictionaries registered by `hyphenation` (B15),
+    /// `nome.hyphenreg`'s registry; `Engine::new` packs it.
+    hyph: port::Cells,
 }
 
 /// The one place the EMBEDDER'S SPELLINGS live.
@@ -630,6 +634,7 @@ impl Default for Config {
             settings: Vec::new(),
             limits: Vec::new(),
             job: port::Cells::new(),
+            hyph: port::Cells::new(),
             expanders: Vec::new(),
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
@@ -780,6 +785,26 @@ impl Config {
         });
     }
 
+    /// Registers a hyphenation dictionary for a BCP 47 language tag (SPEC
+    /// 5.3, B15) from its bytes in an open format: `tex` (hyph-utf8's
+    /// `hyph-xx.tex`, with `\patterns{}` and `\hyphenation{}`), `pat`
+    /// (hyph-utf8's `hyph-xx.pat.txt`; words without digits are exceptions)
+    /// or `dic` (LibreOffice/Hunspell's `hyph_xx_YY.dic`, with LEFTHYPHENMIN,
+    /// RIGHTHYPHENMIN and non-standard patterns that add letters before the
+    /// hyphen). Kin parses and packs it here; what it cannot hold is an `Err`
+    /// with the reason and the config is unchanged. It answers for its tag and
+    /// every tag it is a prefix of, the longest registered match winning, and
+    /// outranks the built-in dictionary; a later registration for the same tag
+    /// replaces it. The library never fetches one: `missing_hyphenation` names
+    /// a language no dictionary answered.
+    pub fn hyphenation(&mut self, tag: &str, format: &str, dictionary: &[u8]) -> std::result::Result<(), String> {
+        let mut msg = Vec::new();
+        if hyphenreg::hr_register(&mut self.hyph, tag.as_bytes(), format.as_bytes(), dictionary, &mut msg) != 1 {
+            return Err(String::from_utf8_lossy(&msg).to_string());
+        }
+        Ok(())
+    }
+
     pub fn resolver<F>(&mut self, scheme: &str, f: F)
     where
         F: Fn(&str) -> resources::Outcome + 'static,
@@ -828,6 +853,9 @@ pub struct Engine {
     svg_cache:std::sync::Mutex<port::Cells>,
     cfg: Config,
     by_name: HashMap<String, Expander>,
+    /// The registered hyphenation dictionaries, packed (B15): installed on
+    /// the thread by `new` and again by every stage that runs the text pass.
+    hyph: &'static [u8],
 }
 
 impl Engine {
@@ -856,7 +884,11 @@ impl Engine {
         for r in cfg.expanders.iter() {
             by_name.insert(r.name.clone(), r.f.clone());
         }
-        Engine { cfg, by_name,svg_cache:std::sync::Mutex::new(port::Cells::new()) }
+        let mut pack = Vec::new();
+        hyphenreg::hr_pack(&mut cfg.hyph, &mut pack);
+        let hyph = port::intern_hyphenation(&pack);
+        port::install_hyphenation(hyph);
+        Engine { cfg, by_name,svg_cache:std::sync::Mutex::new(port::Cells::new()), hyph }
     }
 }
 
@@ -988,6 +1020,7 @@ pub struct Projection {
     /// and the same in words. See `missing_glyphs`.
     missing: i32,
     missing_text: String,
+    missing_hyphenation: String,
 }
 
 impl Projection {
@@ -1029,6 +1062,11 @@ impl Projection {
     /// The same warning in words: each character or run and the
     /// `font-family` list its elements tried. Empty when none.
     pub fn missing_glyph_text(&self) -> String { self.missing_text.clone() }
+    /// The missing-dictionary warning (B15): the `lang` tags whose text asks
+    /// `hyphens: auto` and that no registered or built-in dictionary answers,
+    /// e.g. `pl, cy`; that text breaks only where the document says. Empty
+    /// when none. nome never fetches a dictionary.
+    pub fn missing_hyphenation(&self) -> String { self.missing_hyphenation.clone() }
     /// How many rounds the loop ran. TWO IS THE FLOOR: settling is a cycle of
     /// length one, so it takes two states to see it.
     pub fn rounds(&self) -> i32 { self.rounds }
@@ -1762,6 +1800,7 @@ impl Engine {
     /// reads the arenas a `Projection` keeps. The Go host's comment has the rest.
     pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
         let _stage_clock=StageClock::start();
+        port::install_hyphenation(self.hyph);
         // R1: a stage that asked for a pending face runs again once filled.
         if d.pending_faces()==0 { return self.project_stage(d, m); }
         let before=port::face_wants();
@@ -1864,7 +1903,13 @@ impl Engine {
             medium: m,
             missing: port::cells_at(&info, projloop::pj_info_missing()),
             missing_text: String::new(),
+            missing_hyphenation: String::new(),
         };
+        let mut words = Vec::new();
+        if hyphenreg::hr_missing(port::hyphenation_pack(), &mut d.nodes, &mut d.attrs, &mut d.text,
+                                 &d.ut_text, &mut d.ut_rows, &mut words) > 0 {
+            projection.missing_hyphenation = String::from_utf8_lossy(&words).to_string();
+        }
         if projection.missing > 0 {
             let mut msg = Vec::new();
             projloop::pj_missing_text(&mut info, &d.ut_text, &mut d.ut_rows, &mut msg);
@@ -3107,6 +3152,7 @@ impl Document {
     /// Layout facts from kin.
     pub fn layout_facts(&mut self, e: &Engine, facts: &mut port::Cells,
                         model: &mut port::Cells) -> i32 {
+        port::install_hyphenation(e.hyph);
         self.box_tree(e);
         self.used();
         let mut imgs = self.image_table();

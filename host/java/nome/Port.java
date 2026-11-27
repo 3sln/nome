@@ -285,16 +285,16 @@ public final class Port {
             for (int i = 0; i < n; i++) out.set(i, f.apply(i));
             return out;
         }
-        var settings=new java.util.HashMap<>(installed.get());var limits=new java.util.HashMap<>(installedLimits.get());
+        var settings=new java.util.HashMap<>(installed.get());var limits=new java.util.HashMap<>(installedLimits.get());byte[] hyphenation=installedHyphenation.get();
         Throwable[] failures=new Throwable[n];
         Thread[] ts = new Thread[n];
         Object[] got = new Object[n];
         for (int i = 0; i < n; i++) {
             final int k = i;
             ts[k] = new Thread(() -> {
-                installed.set(new java.util.HashMap<>(settings));installedLimits.set(new java.util.HashMap<>(limits));
+                installed.set(new java.util.HashMap<>(settings));installedLimits.set(new java.util.HashMap<>(limits));installedHyphenation.set(hyphenation);
                 try{got[k]=f.apply(k);}catch(Throwable err){failures[k]=err;}
-                finally{installed.remove();installedLimits.remove();}
+                finally{installed.remove();installedLimits.remove();installedHyphenation.remove();}
             });
             ts[k].start();
         }
@@ -327,6 +327,21 @@ public final class Port {
         ThreadLocal.withInitial(java.util.HashMap::new);
     private static final ThreadLocal<java.util.Map<Integer, Integer>> installedLimits =
         ThreadLocal.withInitial(java.util.HashMap::new);
+
+    /// An engine's registered hyphenation dictionaries (B15): the blob
+    /// `nome.hyphenreg` packed, a job input installed per thread like the
+    /// settings and read through the port by the text pass. Never written.
+    private static final ThreadLocal<byte[]> installedHyphenation =
+        ThreadLocal.withInitial(() -> new byte[0]);
+
+    public static void installHyphenation(byte[] pack) {
+        installedHyphenation.set(pack == null ? new byte[0] : pack);
+    }
+
+    // @kin:link:form:hyphenation-pack: {:template "nome.Port.hyphenationPack()" :arity 0}
+    public static byte[] hyphenationPack() {
+        return installedHyphenation.get();
+    }
 
     public static void installLimit(int kind, int value, boolean on) {
         if (on) { installedLimits.get().put(kind, value); } else { installedLimits.get().remove(kind); }

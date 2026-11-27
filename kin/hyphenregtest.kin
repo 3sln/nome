@@ -1,0 +1,150 @@
+;; Laws for `nome.hyphenreg` (B15): a dictionary registered at run time --
+;; parsed, packed, found by its language tag and walked by `nome.hyphen`.
+;; `bb hyphen` proves the eleven built-in dictionaries reproduce unit for unit
+;; from their sources; these pin the reader's rules one at a time.
+(ns nome.hyphenregtest
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-bytes bytes-blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob text-cells]]
+            [nome.port :refer [cells-len cells-at]]
+            [nome.hyphenreg :refer [hr-register hr-pack hr-tag]]
+            [nome.hyphen :refer [hy-breaks-in hy-registered-find hy-registered-count hy-left hy-right
+                                 hy-turkic hy-alt-length hy-alt-letter]]
+            [kin.lang :refer [defn return let set while if do comment + * < == >=]]))
+
+(defn ^I32 tag-ok [^Blob tag]
+  (let [^Cells out (new-cells)]
+    (return (hr-tag tag out))))
+
+(deftest test-a-registered-tag-is-a-well-formed-bcp-47-tag
+  (assert-eq (tag-ok (text-blob "pl")) 1 "a primary subtag")
+  (assert-eq (tag-ok (text-blob "de-CH-1996")) 1 "with region and variant")
+  (assert-eq (tag-ok (text-blob "x-klingon")) 1 "private use")
+  (assert-eq (tag-ok (text-blob "pl_PL")) 0 "an underscore")
+  (assert-eq (tag-ok (text-blob "pl-")) 0 "an empty subtag")
+  (assert-eq (tag-ok (text-blob "p")) 0 "a one-letter primary subtag")
+  (assert-eq (tag-ok (text-blob "12")) 0 "a primary subtag of digits")
+  (assert-eq (tag-ok (text-blob "pl-a")) 0 "ending at a singleton")
+  (assert-eq (tag-ok (text-blob "abcdefghi")) 0 "a subtag of nine")
+  (assert-eq (tag-ok (text-blob "")) 0 "nothing"))
+
+(defn ^I32 breaks [^Blob tag ^Blob format ^Blob source ^Cells lang ^Cells word
+                   ^I32 left ^I32 right]
+  (comment "Registers one dictionary and answers the word's breaks as one")
+  (comment "number, each a decimal digit (`24` for after two and four")
+  (comment "letters); -1 refused, -2 the tag not found.")
+  (let [^Cells list (new-cells) ^Bytes msg (new-bytes) ^Bytes packed (new-bytes)
+        ^Cells dotted (new-cells) ^Cells out (new-cells) ^Cells alt (new-cells)]
+    (if (== (hr-register list tag format source msg) 0) (return -1))
+    (hr-pack list packed)
+    (let [^Blob reg (bytes-blob packed)
+          ^I32 dictionary (hy-registered-find reg lang 0 (cells-len lang))
+          ^:mut ^I32 acc 0 ^:mut ^I32 i 0]
+      (if (< dictionary 0) (return -2))
+      (hy-breaks-in reg word dotted out alt left right dictionary)
+      (while (< i (cells-len out))
+        (do (set acc (+ (* acc 10) (cells-at out i))) (set i (+ i 1))))
+      (return acc))))
+
+(deftest test-a-registered-dictionary-is-walked-as-a-built-in-one
+  (assert-eq (breaks (text-blob "pl") (text-blob "pat") (text-blob "a1 e1")
+                     (text-cells "pl") (text-cells "bababa") 2 2) 24 "a break after each vowel")
+  (assert-eq (breaks (text-blob "pl") (text-blob "pat") (text-blob "a1 e1")
+                     (text-cells "pl") (text-cells "bababa") 3 2) 4 "the left minimum")
+  (assert-eq (breaks (text-blob "pl") (text-blob "pat") (text-blob "a1b a2b")
+                     (text-cells "pl") (text-cells "abab") 1 1) 0 "a repeated key keeps the higher value")
+  (assert-eq (breaks (text-blob "pl") (text-blob "pat") (text-blob "a2b a1b")
+                     (text-cells "pl") (text-cells "abab") 1 1) 0 "whichever comes first")
+  (assert-eq (breaks (text-blob "pl") (text-blob "pat") (text-blob "a1 bababa")
+                     (text-cells "pl") (text-cells "bababa") 2 2) 0 "a word without digits is an exception")
+  (assert-eq (breaks (text-blob "pl") (text-blob "pat") (text-blob "a1 ba-ba-ba")
+                     (text-cells "pl") (text-cells "bababa") 1 1) 24 "and its hyphens are its breaks")
+  (assert-eq (breaks (text-blob "pl") (text-blob "tex")
+                     (text-blob "% \\patterns{z1}\n\\patterns{ a1 }\n\\hyphenation{ ba-baba }")
+                     (text-cells "pl") (text-cells "bababa") 2 2) 2 "a TeX file's blocks, comments skipped")
+  (assert-eq (breaks (text-blob "pl") (text-blob "dic") (text-blob "UTF-8\n% a comment\nLEFTHYPHENMIN 1\na1\n")
+                     (text-cells "pl") (text-cells "bababa") 2 2) 24 "a libhyphen dictionary")
+  (assert-eq (breaks (text-blob "pl") (text-blob "dic") (text-blob "UTF-8\na1\n.ba2\n")
+                     (text-cells "pl") (text-cells "bababa") 1 1) 4 "a word-start pattern")
+  (assert-eq (breaks (text-blob "pl") (text-blob "pat") (text-blob "a12b")
+                     (text-cells "pl") (text-cells "bababa") 2 2) -1 "two digits in a row")
+  (assert-eq (breaks (text-blob "pl") (text-blob "pat") (text-blob "a1b,")
+                     (text-cells "pl") (text-cells "bababa") 2 2) -1 "a character no pattern holds")
+  (assert-eq (breaks (text-blob "pl") (text-blob "tex") (text-blob "a1")
+                     (text-cells "pl") (text-cells "bababa") 2 2) -1 "a TeX file without a block")
+  (assert-eq (breaks (text-blob "pl") (text-blob "pdf") (text-blob "a1")
+                     (text-cells "pl") (text-cells "bababa") 2 2) -1 "a format nome does not read"))
+
+(deftest test-a-registration-answers-for-the-longest-prefix-of-a-tag
+  (assert-eq (breaks (text-blob "pl") (text-blob "pat") (text-blob "a1")
+                     (text-cells "pl-PL") (text-cells "bababa") 2 2) 24 "a region of its language")
+  (assert-eq (breaks (text-blob "PL") (text-blob "pat") (text-blob "a1")
+                     (text-cells "pl-pl") (text-cells "bababa") 2 2) 24 "case-insensitively")
+  (assert-eq (breaks (text-blob "pl") (text-blob "pat") (text-blob "a1")
+                     (text-cells "plx") (text-cells "bababa") 2 2) -2 "not a longer primary subtag")
+  (assert-eq (breaks (text-blob "pl-PL") (text-blob "pat") (text-blob "a1")
+                     (text-cells "pl") (text-cells "bababa") 2 2) -2 "not a shorter tag"))
+
+(defn ^I32 meta [^Blob tag ^Blob format ^Blob source ^I32 field]
+  (comment "Field 1 left-min, 2 right-min, 4 Turkic, of one registration;")
+  (comment "a number of registrations for field 0 after registering twice.")
+  (let [^Cells list (new-cells) ^Bytes msg (new-bytes) ^Bytes packed (new-bytes)]
+    (hr-register list tag format source msg)
+    (if (== field 0) (hr-register list tag format source msg))
+    (hr-pack list packed)
+    (let [^Blob reg (bytes-blob packed)]
+      (if (== field 0) (return (hy-registered-count reg)))
+      (if (== field 1) (return (hy-left reg 11)))
+      (if (== field 2) (return (hy-right reg 11)))
+      (return (hy-turkic reg 11)))))
+
+(deftest test-a-registration-carries-its-minima-and-case-folding
+  (assert-eq (meta (text-blob "pl") (text-blob "dic") (text-blob "UTF-8\nLEFTHYPHENMIN 3\nRIGHTHYPHENMIN 4\na1\n") 1)
+             3 "LEFTHYPHENMIN")
+  (assert-eq (meta (text-blob "pl") (text-blob "dic") (text-blob "UTF-8\nLEFTHYPHENMIN 3\nRIGHTHYPHENMIN 4\na1\n") 2)
+             4 "RIGHTHYPHENMIN")
+  (assert-eq (meta (text-blob "pl") (text-blob "tex")
+                   (text-blob "% hyphenmins:\n%   generation:\n%     left: 1\n%   typesetting:\n%     left: 3\n%     right: 5\n\\patterns{a1}") 1)
+             3 "a hyph-utf8 header's typesetting left")
+  (assert-eq (meta (text-blob "pl") (text-blob "tex")
+                   (text-blob "% hyphenmins:\n%   generation:\n%     right: 1\n%   typesetting:\n%     left: 3\n%     right: 5\n\\patterns{a1}") 2)
+             5 "and right")
+  (assert-eq (meta (text-blob "pl") (text-blob "pat") (text-blob "a1") 2) 2 "two without a header")
+  (assert-eq (meta (text-blob "tr") (text-blob "pat") (text-blob "a1") 4) 1 "Turkish folds as Turkish")
+  (assert-eq (meta (text-blob "az-Latn") (text-blob "pat") (text-blob "a1") 4) 1 "and Azerbaijani")
+  (assert-eq (meta (text-blob "trv") (text-blob "pat") (text-blob "a1") 4) 0 "not another language")
+  (assert-eq (meta (text-blob "pl") (text-blob "pat") (text-blob "a1") 0) 1 "a second registration replaces the first"))
+
+(defn ^I32 insert [^Blob source ^Cells word]
+  (comment "The first break's position times 100, plus its insert's length")
+  (comment "times 10, plus 1 when the insert's first letter is `z`; -1 refused.")
+  (let [^Cells list (new-cells) ^Bytes msg (new-bytes) ^Bytes packed (new-bytes)
+        ^Cells dotted (new-cells) ^Cells out (new-cells) ^Cells alt (new-cells)]
+    (if (== (hr-register list (text-blob "hu") (text-blob "dic") source msg) 0) (return -1))
+    (hr-pack list packed)
+    (let [^Blob reg (bytes-blob packed) ^:mut ^I32 got 0]
+      (hy-breaks-in reg word dotted out alt 2 2 11)
+      (if (== (cells-len out) 0) (return 0))
+      (set got (* (cells-at out 0) 100))
+      (if (>= (cells-at alt 0) 0)
+        (do (set got (+ got (* 10 (hy-alt-length reg (cells-at alt 0)))))
+            (if (== (hy-alt-letter reg (cells-at alt 0) 0) 122) (set got (+ got 1)))))
+      (return got))))
+
+(deftest test-a-non-standard-pattern-adds-letters-before-the-hyphen
+  (assert-eq (insert (text-blob "UTF-8\nas5szon2y/sz=,2,1\n") (text-cells "asszony")) 211
+             "asz-szony: after two letters, `z` added")
+  (assert-eq (insert (text-blob "UTF-8\nas5szon2y\n") (text-cells "asszony")) 200 "a plain break adds none")
+  (assert-eq (insert (text-blob "UTF-8\nc1k/k=k,1,2\n") (text-cells "acka")) -1
+             "a change that removes a letter is refused")
+  (assert-eq (insert (text-blob "UTF-8\nc1k/xk=k,1,2\n") (text-cells "acka")) -1
+             "a change that rewrites a kept letter before the break is refused")
+  (assert-eq (insert (text-blob "UTF-8\nas5szon2y/sz,2,1\n") (text-cells "asszony")) -1
+             "a change without `=` is refused")
+  (assert-eq (insert (text-blob "UTF-8\nas5szon2y/sz=,9,1\n") (text-cells "asszony")) -1
+             "a change outside its pattern is refused")
+  (assert-eq (insert (text-blob "UTF-8\nas5szon2y/sz=,2,1\nas5szon2y\n") (text-cells "asszony")) -1
+             "a repeated non-standard pattern is refused")
+  (assert-eq (insert (text-blob "UTF-8\nas2szon2y/sz=,2,1\n") (text-cells "asszony")) 0
+             "no odd point in its region: it never changes a word")
+  (assert-eq (insert (text-blob "UTF-8\nNEXTLEVEL\nas5szon2y\n") (text-cells "asszony")) -1
+             "a second level is refused"))

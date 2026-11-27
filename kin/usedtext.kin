@@ -28,6 +28,7 @@
 ;; value: exactly what `Value` answers for an element the cascade never saw.
 (ns nome.usedtext
   (:require [nome.blendvalue :refer [bv-mode bv-isolation]]
+            [nome.hyphen :refer [hy-registered-count hy-registered-find]]
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
@@ -1307,8 +1308,22 @@
           (set cut stop)))
       (return region))))
 
-(defn ^:pub ^I32 ut-hyphen-language [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
-  (comment "Dictionary number for the content language, or -1 when unsupported.")
+(defn ^:pub ^I32 ut-hyphen-language [^Blob reg ^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "Dictionary number for the content language, or -1 when none.")
+  (comment "B15: a dictionary registered for the whole tag or a prefix of it")
+  (comment "(`hy-registered-find`, the longest) outranks the built-in one,")
+  (comment "which answers for the PRIMARY SUBTAG (D1324).")
+  (if (> (hy-registered-count reg) 0)
+    (let [^I32 a (ut-lang-attr nodes attrs text el)]
+      (if (>= a 0)
+        (let [^:mut ^I32 from (attr-at attrs a (af-value))
+              ^:mut ^I32 to (+ from (attr-at attrs a (af-value-span)))]
+          (while (and (< from to) (== (kw-space (cells-at text from)) 1))
+            (set from (+ from 1)))
+          (while (and (< from to) (== (kw-space (cells-at text (- to 1))) 1))
+            (set to (- to 1)))
+          (let [^I32 found (hy-registered-find reg text from to)]
+            (if (>= found 0) (return found)))))))
   (return (ut-primary-lang nodes attrs text el (kwt-hyphen-language))))
 
 (defn ^:pub ^I32 ut-text-transform [^Blob t ^Cells rows ^Cells nodes

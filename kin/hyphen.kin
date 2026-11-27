@@ -18,10 +18,11 @@
 ;; rather than a constant -- English wants two and three, German wants
 ;; different numbers, and a caller that knows the language passes them in.
 (ns nome.hyphen
-  (:require [nome.lang :refer [I32 Cells new-cells]]
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set]]
-            [nome.hyphtable :refer [hy-unit hy-dictionary hy-turkic-at hy-turkic-count]]
+                               cells-set blob-len blob-u8]]
+            [nome.hyphtable :refer [hy-unit-in hy-dictionary hy-dictionary-count
+                                    hy-turkic-at hy-turkic-count hy-static-units]]
             [nome.casemap :refer [cm-map cm-lower]]
             [kin.lang :refer [defn return let set while if comment do
                               and or + - * < > <= >= == != quot rem]]))
@@ -33,16 +34,102 @@
       (return (+ cp 32))))
   (return cp))
 
-(defn ^:pub ^I32 hy-left [^I32 dictionary]
-  (return (hy-dictionary 0 dictionary 1)))
+;; ------------------------------------------------- registered dictionaries
+;;
+;; B15: AN EMBEDDER MAY REGISTER A DICTIONARY for a language tag at run time
+;; (`nome.hyphenreg` parses and packs it). An engine's registered
+;; dictionaries are ONE BLOB, `reg`, the execution's job input read through
+;; the port (`hyphenation-pack`), and they extend the address space: a unit
+;; at `hy-static-units` or beyond is the registry's byte at that address
+;; minus it, so the walk below reads a registered trie exactly as it reads a
+;; built-in one. Built-in dictionaries keep their numbers; registered one k
+;; is number `hy-dictionary-count` + k. THE LAYOUT, bytes:
+;;
+;;   [0..3]          D, how many, big-endian
+;;   D x 16 bytes    per dictionary: its trie's first byte (4, big-endian),
+;;                   its tag's first byte (4), the tag's length, left-min,
+;;                   right-min, has-non-standard-points, Turkic case, 3 zero
+;;   the tags        lower-case ASCII
+;;   the tries       one six-bit unit a byte, laid out as kin/scripts/hyphen.py
+;;                   lays out a built-in one
+;;
+;; An empty blob is no registered dictionary.
 
-(defn ^:pub ^I32 hy-right [^I32 dictionary]
-  (return (hy-dictionary 0 dictionary 2)))
+(defn ^:pub ^I32 hy-be32 [^Blob reg ^I32 at]
+  (return (+ (* (+ (* (+ (* (blob-u8 reg at) 256) (blob-u8 reg (+ at 1))) 256)
+                   (blob-u8 reg (+ at 2))) 256)
+             (blob-u8 reg (+ at 3)))))
 
-(defn ^:pub ^I32 hy-turkic [^I32 dictionary]
+(defn ^:pub ^I32 hy-registered-count [^Blob reg]
+  (if (< (blob-len reg) 4) (return 0))
+  (return (hy-be32 reg 0)))
+
+(defn ^:pub ^I32 hy-registered-record [^I32 k]
+  (comment "Where registered dictionary k's directory record starts.")
+  (return (+ 4 (* 16 k))))
+
+(defn ^I32 hy-builtin-header [^I32 dictionary]
+  (let [^I32 header (hy-dictionary 0 dictionary 0)]
+    (return header)))
+
+(defn ^:pub ^I32 hy-meta [^Blob reg ^I32 dictionary ^I32 f]
+  (comment "A dictionary's field: 0 its first unit, 1 left-min, 2 right-min,")
+  (comment "3 has-non-standard-points, 4 Turkic case folding.")
+  (let [^I32 builtin (hy-dictionary-count 0)]
+    (if (< dictionary builtin)
+      (do (if (== f 0) (return (hy-builtin-header dictionary)))
+          (if (== f 4)
+            (do (if (or (< dictionary 0) (>= dictionary (hy-turkic-count 0))) (return 0))
+                (return (hy-turkic-at 0 dictionary 0))))
+          (return (hy-dictionary 0 dictionary f))))
+    (let [^I32 rec (hy-registered-record (- dictionary builtin))]
+      (if (== f 0) (return (+ (hy-static-units) (hy-be32 reg rec))))
+      (return (blob-u8 reg (+ rec (+ 8 f)))))))
+
+(defn ^:pub ^I32 hy-left [^Blob reg ^I32 dictionary]
+  (return (hy-meta reg dictionary 1)))
+
+(defn ^:pub ^I32 hy-right [^Blob reg ^I32 dictionary]
+  (return (hy-meta reg dictionary 2)))
+
+(defn ^:pub ^I32 hy-turkic [^Blob reg ^I32 dictionary]
   (comment "1 for a dictionary whose words fold case as Turkish does (D1363).")
-  (if (or (< dictionary 0) (>= dictionary (hy-turkic-count 0))) (return 0))
-  (return (hy-turkic-at 0 dictionary 0)))
+  (if (< dictionary 0) (return 0))
+  (comment "A built-in one read directly: this is asked once a letter.")
+  (if (< dictionary (hy-turkic-count 0)) (return (hy-turkic-at 0 dictionary 0)))
+  (return (hy-meta reg dictionary 4)))
+
+(defn ^I32 hy-tag-lower [^I32 c]
+  (if (and (>= c 65) (<= c 90)) (return (+ c 32)))
+  (return c))
+
+(defn ^:pub ^I32 hy-registered-find [^Blob reg ^Cells text ^I32 from ^I32 to]
+  (comment "The registered dictionary a language tag `text[from, to)` asks")
+  (comment "for, or -1: RFC 4647's lookup -- the registered tag that is the")
+  (comment "whole tag or a prefix of it ending at a `-`, ASCII case-folded;")
+  (comment "the longest wins, so `de-CH` outranks `de` for `de-CH-1996`.")
+  (let [^I32 n (hy-registered-count reg)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 best-len -1
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (let [^I32 rec (hy-registered-record k)
+            ^I32 tag (hy-be32 reg (+ rec 4))
+            ^I32 tlen (blob-u8 reg (+ rec 8))
+            ^:mut ^I32 same 1
+            ^:mut ^I32 i 0]
+        (if (> tlen (- to from)) (set same 0))
+        (while (and (== same 1) (< i tlen))
+          (do (if (!= (hy-tag-lower (cells-at text (+ from i))) (blob-u8 reg (+ tag i)))
+                (set same 0))
+              (set i (+ i 1))))
+        (if (and (== same 1) (< tlen (- to from)))
+          (if (!= (cells-at text (+ from tlen)) 45) (set same 0)))
+        (if (and (== same 1) (> tlen best-len))
+          (do (set best k) (set best-len tlen)))
+        (set k (+ k 1))))
+    (if (< best 0) (return -1))
+    (return (+ (hy-dictionary-count 0) best))))
 
 ;; ------------------------------------------------------------ the trie
 ;;
@@ -52,16 +139,16 @@
 ;; from a letter finds every pattern that starts there, shortest first, in
 ;; one pass -- where a sorted list wants a search per length.
 
-(defn ^I32 hy-fixed [^I32 at ^I32 n]
+(defn ^I32 hy-fixed [^Blob reg ^I32 at ^I32 n]
   (comment "A number written in `n` units, high first.")
   (let [^:mut ^I32 x 0
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (set x (+ (* x 64) (hy-unit (+ at i))))
+      (do (set x (+ (* x 64) (hy-unit-in reg (+ at i))))
           (set i (+ i 1))))
     (return x)))
 
-(defn ^I32 hy-varint [^I32 at]
+(defn ^I32 hy-varint [^Blob reg ^I32 at]
   (comment "A varint -- five bits a unit, low first, 32 on all but the last --")
   (comment "as its value times 8 plus the units it took.")
   (let [^:mut ^I32 x 0
@@ -69,7 +156,7 @@
         ^:mut ^I32 n 0
         ^:mut ^I32 more 1]
     (while (== more 1)
-      (let [^I32 u (hy-unit (+ at n))]
+      (let [^I32 u (hy-unit-in reg (+ at n))]
         (set n (+ n 1))
         (if (< u 32)
           (do (set x (+ x (* u scale)))
@@ -78,34 +165,34 @@
               (set scale (* scale 32))))))
     (return (+ (* x 8) n))))
 
-(defn ^I32 hy-symbol [^I32 header ^I32 cp]
+(defn ^I32 hy-symbol [^Blob reg ^I32 header ^I32 cp]
   (comment "A letter's index in the dictionary's alphabet, or -1.")
   (let [^:mut ^I32 lo 0
-        ^:mut ^I32 hi (- (hy-unit header) 1)]
+        ^:mut ^I32 hi (- (hy-unit-in reg header) 1)]
     (while (<= lo hi)
       (let [^I32 mid (+ lo (quot (- hi lo) 2))
-            ^I32 letter (hy-fixed (+ (+ header 1) (* mid 3)) 3)]
+            ^I32 letter (hy-fixed reg (+ (+ header 1) (* mid 3)) 3)]
         (if (== letter cp) (return mid))
         (if (< letter cp)
           (set lo (+ mid 1))
           (set hi (- mid 1)))))
     (return -1)))
 
-(defn ^I32 hy-child [^I32 first ^I32 symbol]
+(defn ^I32 hy-child [^Blob reg ^I32 first ^I32 symbol]
   (comment "The record among the siblings from `first` whose letter is")
   (comment "`symbol`, or -1. Siblings are sorted, so a larger one ends it.")
   (if (< symbol 0) (return -1))
   (let [^:mut ^I32 at first]
     (while (>= at 0)
-      (let [^I32 letter (hy-unit at)]
+      (let [^I32 letter (hy-unit-in reg at)]
         (if (== letter symbol) (return at))
         (if (> letter symbol) (return -1))
-        (let [^I32 packed (hy-varint (+ at 1))
+        (let [^I32 packed (hy-varint reg (+ at 1))
               ^I32 flags (quot packed 8)]
           (if (== (rem flags 2) 1) (return -1))
           (set at (+ (+ at 1) (rem packed 8)))
           (if (== (rem (quot flags 2) 2) 1)
-            (let [^I32 skip (hy-varint at)]
+            (let [^I32 skip (hy-varint reg at)]
               (set at (+ (+ at (rem skip 8)) (quot skip 8)))))))))
   (return -1))
 
@@ -120,25 +207,25 @@
 ;; a strictly higher plain value clears it, an equal plain value does not,
 ;; and an equal non-standard value replaces it.
 
-(defn ^I32 hy-own [^I32 alts ^I32 slot]
+(defn ^I32 hy-own [^Blob reg ^I32 alts ^I32 slot]
   (comment "The point an entry, whose point count is at `alts`, has at gap")
   (comment "`slot` of its pattern, or -1.")
-  (let [^I32 n (hy-unit alts)
+  (let [^I32 n (hy-unit-in reg alts)
         ^:mut ^I32 at (+ alts 1)
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (if (== (hy-unit at) slot) (return at))
-          (set at (+ (+ at 2) (* 3 (hy-unit (+ at 1)))))
+      (do (if (== (hy-unit-in reg at) slot) (return at))
+          (set at (+ (+ at 2) (* 3 (hy-unit-in reg (+ at 1)))))
           (set i (+ i 1)))))
   (return -1))
 
-(defn ^:pub ^I32 hy-alt-length [^I32 alt]
-  (return (hy-unit (+ alt 1))))
+(defn ^:pub ^I32 hy-alt-length [^Blob reg ^I32 alt]
+  (return (hy-unit-in reg (+ alt 1))))
 
-(defn ^:pub ^I32 hy-alt-letter [^I32 alt ^I32 i]
-  (return (hy-fixed (+ (+ alt 2) (* i 3)) 3)))
+(defn ^:pub ^I32 hy-alt-letter [^Blob reg ^I32 alt ^I32 i]
+  (return (hy-fixed reg (+ (+ alt 2) (* i 3)) 3)))
 
-(defn ^I32 hy-dotted-letter [^:mut ^Cells dotted ^I32 cp ^I32 dictionary]
+(defn ^I32 hy-dotted-letter [^Blob reg ^:mut ^Cells dotted ^I32 cp ^I32 dictionary]
   (if (== dictionary 0)
     (do (cells-push dotted (hy-lower cp)) (return 0)))
   (if (== cp 8217)
@@ -147,7 +234,7 @@
   (comment "(SpecialCasing.txt's `tr` rows), where Unicode's default folds `I`")
   (comment "to `i` and `İ` to two characters no pattern has. A decomposed `İ`")
   (comment "(`I` U+0307) is already composed here (`nome.hyphen`'s NFC).")
-  (if (== (hy-turkic dictionary) 1)
+  (if (== (hy-turkic reg dictionary) 1)
     (do (if (== cp 73) (do (cells-push dotted 305) (return 0)))
         (if (== cp 304) (do (cells-push dotted 105) (return 0)))))
   (let [^I32 at (cells-len dotted)]
@@ -155,60 +242,60 @@
       (do (cells-drop dotted at) (cells-push dotted cp))))
   (return 0))
 
-(defn ^I32 hy-apply [^:mut ^Cells out ^:mut ^Cells alt ^I32 entry ^I32 at
+(defn ^I32 hy-apply [^Blob reg ^:mut ^Cells out ^:mut ^Cells alt ^I32 entry ^I32 at
                      ^I32 has-alts]
   (comment "One pattern's entry, the pattern starting at dotted's `at`.")
-  (let [^I32 start (hy-unit entry)
-        ^I32 width (hy-unit (+ entry 1))
+  (let [^I32 start (hy-unit-in reg entry)
+        ^I32 width (hy-unit-in reg (+ entry 1))
         ^I32 alts (+ (+ entry 2) width)
-        ^I32 own-count (hy-unit alts)
+        ^I32 own-count (hy-unit-in reg alts)
         ^:mut ^I32 v 0]
     (while (< v width)
       (do (let [^I32 slot (+ (+ at start) v)
-                ^I32 value (hy-unit (+ (+ entry 2) v))]
+                ^I32 value (hy-unit-in reg (+ (+ entry 2) v))]
             (if (< slot (cells-len out))
               (let [^I32 held (cells-at out slot)]
                 (if (> value held)
                   (do (cells-set out slot value)
                       (if (== has-alts 1)
-                        (cells-set alt slot (hy-own alts (+ start v))))))
+                        (cells-set alt slot (hy-own reg alts (+ start v))))))
                 (if (and (== value held) (> own-count 0))
-                  (let [^I32 own (hy-own alts (+ start v))]
+                  (let [^I32 own (hy-own reg alts (+ start v))]
                     (if (>= own 0) (cells-set alt slot own)))))))
           (set v (+ v 1)))))
   (return 0))
 
-(defn ^I32 hy-walk [^Cells dotted ^:mut ^Cells out ^:mut ^Cells alt
+(defn ^I32 hy-walk [^Blob reg ^Cells dotted ^:mut ^Cells out ^:mut ^Cells alt
                     ^I32 header ^I32 at ^I32 has-alts]
   (comment "Every pattern starting at dotted's `at`, shortest first: the")
   (comment "walk down the trie along the word's symbols.")
   (let [^I32 dn (cells-len dotted)
-        ^I32 size (hy-unit header)
+        ^I32 size (hy-unit-in reg header)
         ^I32 first (cells-at dotted at)]
     (if (< first 0) (return 0))
-    (let [^I32 relative (hy-fixed (+ (+ header 1) (+ (* size 3) (* first 4))) 4)
+    (let [^I32 relative (hy-fixed reg (+ (+ header 1) (+ (* size 3) (* first 4))) 4)
           ^:mut ^I32 node -1
           ^:mut ^I32 k at]
       (if (> relative 0) (set node (+ header relative)))
       (while (>= node 0)
-        (let [^I32 packed (hy-varint (+ node 1))
+        (let [^I32 packed (hy-varint reg (+ node 1))
               ^I32 flags (quot packed 8)
               ^I32 entry (quot flags 4)
               ^I32 kids (rem (quot flags 2) 2)
               ^:mut ^I32 child (+ (+ node 1) (rem packed 8))]
           (if (and (== kids 1) (== (rem flags 2) 0))
-            (set child (+ child (rem (hy-varint child) 8))))
+            (set child (+ child (rem (hy-varint reg child) 8))))
           (if (> entry 0)
-            (hy-apply out alt
-                      (+ header (hy-fixed (+ (+ header 1) (+ (* size 7) (* (- entry 1) 4))) 4))
+            (hy-apply reg out alt
+                      (+ header (hy-fixed reg (+ (+ header 1) (+ (* size 7) (* (- entry 1) 4))) 4))
                       at has-alts))
           (set node -1)
           (set k (+ k 1))
           (if (and (== kids 1) (< k dn))
-            (set node (hy-child child (cells-at dotted k))))))))
+            (set node (hy-child reg child (cells-at dotted k))))))))
   (return 0))
 
-(defn ^I32 hy-points-in [^Cells word ^:mut ^Cells dotted ^:mut ^Cells out
+(defn ^:pub ^I32 hy-points-in [^Blob reg ^Cells word ^:mut ^Cells dotted ^:mut ^Cells out
                          ^:mut ^Cells alt ^I32 dictionary]
   (comment "The priority at every position of the word, highest wins.")
   (comment "")
@@ -227,12 +314,12 @@
   (comment "`alt` is empty for a dictionary with no non-standard points, and")
   (comment "otherwise holds the winning insert at each position, or -1.")
   (let [^I32 n (cells-len word)
-        ^I32 has-alts (hy-dictionary 0 dictionary 3)]
+        ^I32 has-alts (hy-meta reg dictionary 3)]
     (cells-drop dotted 0)
     (cells-push dotted 46)
     (let [^:mut ^I32 i 0]
       (while (< i n)
-        (do (hy-dotted-letter dotted (cells-at word i) dictionary)
+        (do (hy-dotted-letter reg dotted (cells-at word i) dictionary)
             (set i (+ i 1)))))
     (cells-push dotted 46)
     (let [^I32 dn (cells-len dotted)
@@ -243,19 +330,19 @@
         (do (cells-push out 0)
             (if (== has-alts 1) (cells-push alt -1))
             (set k (+ k 1))))
-      (let [^I32 header (hy-dictionary 0 dictionary 0)
+      (let [^I32 header (hy-meta reg dictionary 0)
             ^:mut ^I32 s 0
             ^:mut ^I32 at 0]
         (if (< header 0) (return 0))
         (while (< s dn)
-          (do (cells-set dotted s (hy-symbol header (cells-at dotted s)))
+          (do (cells-set dotted s (hy-symbol reg header (cells-at dotted s)))
               (set s (+ s 1))))
         (while (< at (- dn 1))
-          (do (hy-walk dotted out alt header at has-alts)
+          (do (hy-walk reg dotted out alt header at has-alts)
               (set at (+ at 1)))))))
   (return 0))
 
-(defn ^:pub ^I32 hy-breaks-in [^Cells word ^:mut ^Cells dotted ^:mut ^Cells out
+(defn ^:pub ^I32 hy-breaks-in [^Blob reg ^Cells word ^:mut ^Cells dotted ^:mut ^Cells out
                                ^:mut ^Cells alt ^I32 left ^I32 right ^I32 dictionary]
   (comment "Where the word may break: one cell per break, counted in")
   (comment "LETTERS, so 2 means `after two letters`. `out` is reused for the")
@@ -268,7 +355,7 @@
   (comment "`alt` comes back beside `out`: each break's non-standard insert")
   (comment "(`hy-alt-length`, `hy-alt-letter`), or -1 for a plain break.")
   (let [^I32 n (cells-len word)]
-    (hy-points-in word dotted out alt dictionary)
+    (hy-points-in reg word dotted out alt dictionary)
     (let [^I32 has-alt (cells-len alt)
           ^:mut ^I32 i 0
           ^:mut ^I32 keep 0]
@@ -292,7 +379,9 @@
 
 (defn ^:pub ^I32 hy-breaks [^Cells word ^:mut ^Cells dotted ^:mut ^Cells out
                             ^:mut ^Cells alt ^I32 left ^I32 right]
-  (return (hy-breaks-in word dotted out alt left right 0)))
+  (comment "English, the built-in dictionary 0: no registry is read.")
+  (let [^Bytes none (new-bytes)]
+    (return (hy-breaks-in (bytes-blob none) word dotted out alt left right 0))))
 
 ;; ------------------------------------------------------------- the probe
 
@@ -318,13 +407,14 @@
   (comment "are where an arm could be off by one without the patterns")
   (comment "noticing.")
   (let [^:mut ^I32 acc 419
+        ^Bytes none (new-bytes)
         ^Cells alt (new-cells)
         ^:mut ^I32 i 0]
     (cells-drop word 0)
     (while (< i 11)
       (do (cells-push word (hy-probe-cp i))
           (set i (+ i 1))))
-    (hy-points-in word dotted out alt 0)
+    (hy-points-in (bytes-blob none) word dotted out alt 0)
     (let [^I32 n (cells-len out)
           ^:mut ^I32 k 0]
       (set acc (+ (* acc 31) (+ n 1)))

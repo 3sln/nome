@@ -399,6 +399,40 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
+// ------------------------------------------- registered hyphenation (B15)
+//
+// AN ENGINE'S REGISTERED DICTIONARIES are one blob `nome.hyphenreg` packed,
+// a job input the text pass reads through the port as it reads a setting,
+// installed per thread like the settings are. `'static` because a Blob kin
+// binds is a borrowed slice: each distinct blob is leaked ONCE and shared by
+// every engine that registers the same dictionaries, so the memory is
+// bounded by what distinct dictionaries a process registers.
+
+thread_local! {
+    static HYPHENATION: std::cell::Cell<&'static [u8]> = const { std::cell::Cell::new(&[]) };
+}
+static HYPHENATION_PACKS: std::sync::Mutex<Vec<&'static [u8]>> = std::sync::Mutex::new(Vec::new());
+
+/// The one shared copy of a packed registry, for `install_hyphenation`.
+pub fn intern_hyphenation(pack: &[u8]) -> &'static [u8] {
+    if pack.is_empty() { return &[]; }
+    let mut packs = HYPHENATION_PACKS.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(found) = packs.iter().find(|p| **p == pack) { return found; }
+    let leaked: &'static [u8] = Box::leak(pack.to_vec().into_boxed_slice());
+    packs.push(leaked);
+    leaked
+}
+
+/// Puts an engine's registered dictionaries in force on this thread.
+pub fn install_hyphenation(pack: &'static [u8]) {
+    HYPHENATION.with(|h| h.set(pack));
+}
+
+// @kin:link:form:hyphenation-pack: {:template "crate::port::hyphenation_pack()" :arity 0}
+pub fn hyphenation_pack() -> &'static [u8] {
+    HYPHENATION.with(|h| h.get())
+}
+
 // ---------------------------------------------------------------- the Task port
 //
 // SPEC §6: STRUCTURED FORK/JOIN and not a dependency-graph scheduler. Submit work
@@ -458,6 +492,7 @@ where
     let mut out: Vec<Option<T>> = (0..n).map(|_| None).collect();
     let settings=INSTALLED.with(|m|m.borrow().clone());
     let limits=INSTALLED_LIMITS.with(|m|m.borrow().clone());
+    let hyphenation=hyphenation_pack();
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(n);
         for i in 0..n {
@@ -465,6 +500,7 @@ where
             let settings=settings.clone();let limits=limits.clone();
             handles.push(scope.spawn(move || {
                 INSTALLED.with(|m|*m.borrow_mut()=settings);INSTALLED_LIMITS.with(|m|*m.borrow_mut()=limits);
+                install_hyphenation(hyphenation);
                 g(i)
             }));
         }

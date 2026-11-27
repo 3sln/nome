@@ -399,6 +399,26 @@ export class Config {
     return this;
   }
 
+  // A hyphenation dictionary for a BCP 47 language tag (B15; SPEC 5.3), from its
+  // bytes (a Uint8Array or a string) in an open format: `tex` (hyph-utf8's
+  // `hyph-xx.tex`), `pat` (hyph-utf8's `hyph-xx.pat.txt`; words without digits
+  // are exceptions) or `dic` (LibreOffice/Hunspell's `hyph_xx_YY.dic`). It
+  // answers for its tag and every tag it is a prefix of, the longest registered
+  // match winning, and outranks the built-in dictionary. The module parses it
+  // here and throws, with the reason, for what nome's trie cannot hold; the
+  // config is then unchanged. Nothing is fetched.
+  hyphenation(tag, format, dictionary) {
+    const parts = [tag, format, dictionary].map((v) => this._nome._send(v));
+    let n;
+    try {
+      n = this._nome._guardCall(() => this._x.nome_config_hyphenation(this._id, ...parts.flat()));
+    } finally {
+      if (!this._nome.dead) for (const [p, len] of parts) this._nome._free(p, len);
+    }
+    if (n > 0) throw new Error(this._nome._said(n));
+    return this;
+  }
+
   // AND THE ENGINE READS THE CONFIG ONCE: a later `sheet()` on this config does not
   // reach an engine already built.
   build() {

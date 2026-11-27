@@ -339,11 +339,15 @@ func InstallSetting(kind int32, value int32, ok bool) { installInput(kind, value
 type ExecutionContext struct {
 	settings map[int32]int32
 	limits   map[int32]int32
+	// hyph is the engine's registered hyphenation dictionaries (B15), the
+	// blob `nome.hyphenreg` packed; read-only once the context exists.
+	hyph []byte
 }
 type executionFrame struct {
 	owner    *ExecutionContext
 	settings map[int32]int32
 	limits   map[int32]int32
+	hyph     []byte
 }
 
 var executionFrames sync.Map
@@ -358,7 +362,44 @@ func copyInputs(in map[int32]int32) map[int32]int32 {
 	return out
 }
 func NewExecutionContext(settings, limits map[int32]int32) *ExecutionContext {
-	return &ExecutionContext{copyInputs(settings), copyInputs(limits)}
+	return &ExecutionContext{settings: copyInputs(settings), limits: copyInputs(limits)}
+}
+
+// WithHyphenation is the same context with an engine's registered
+// hyphenation dictionaries (B15): `nome.hyphenreg`'s packed blob, which the
+// text pass reads through `HyphenationPack`. The blob is shared, never copied
+// or written.
+func (c *ExecutionContext) WithHyphenation(pack []byte) *ExecutionContext {
+	out := &ExecutionContext{settings: c.settings, limits: c.limits, hyph: pack}
+	if len(pack) > 0 {
+		hyphenationEver.Store(true)
+	}
+	return out
+}
+
+// hyphenationEver is whether any context has carried a registered
+// dictionary: until one has, `HyphenationPack` answers without looking up
+// the thread's frame, so a process that registers none pays one atomic load
+// a paragraph.
+var hyphenationEver atomic.Bool
+var installedHyph []byte
+
+// @kin:link:form:hyphenation-pack: {:template "port.HyphenationPack()" :import "nome/port" :arity 0}
+//
+// HyphenationPack is the running engine's registered hyphenation
+// dictionaries (B15), empty when it registered none. A job input like a
+// setting: read through the port because the text pass is too deep in the
+// call graph for a host to hand it down.
+func HyphenationPack() []byte {
+	if !hyphenationEver.Load() {
+		return nil
+	}
+	if frame := currentFrame(); frame != nil {
+		return frame.hyph
+	}
+	installedMu.RLock()
+	defer installedMu.RUnlock()
+	return installedHyph
 }
 
 // PublishDefaults preserves the legacy unscoped diagnostic installation. It
@@ -372,6 +413,7 @@ func (c *ExecutionContext) PublishDefaults() {
 	for k, v := range c.limits {
 		installedLimits[k] = v
 	}
+	installedHyph = c.hyph
 }
 func currentFrame() *executionFrame {
 	if executionFrameCount.Load() == 0 {
@@ -405,7 +447,7 @@ func (c *ExecutionContext) Enter() func() {
 		entered = true
 		return runtime.UnlockOSThread
 	}
-	frame := &executionFrame{c, copyInputs(c.settings), copyInputs(c.limits)}
+	frame := &executionFrame{c, copyInputs(c.settings), copyInputs(c.limits), c.hyph}
 	if !had {
 		executionFrameCount.Add(1)
 	}
@@ -423,11 +465,11 @@ func (c *ExecutionContext) Enter() func() {
 }
 func snapshotExecution() *ExecutionContext {
 	if frame := currentFrame(); frame != nil {
-		return NewExecutionContext(frame.settings, frame.limits)
+		return NewExecutionContext(frame.settings, frame.limits).WithHyphenation(frame.hyph)
 	}
 	installedMu.RLock()
 	defer installedMu.RUnlock()
-	return NewExecutionContext(installed, installedLimits)
+	return NewExecutionContext(installed, installedLimits).WithHyphenation(installedHyph)
 }
 func configuredInput(kind int32, limit bool) (int32, bool) {
 	if frame := currentFrame(); frame != nil {

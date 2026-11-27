@@ -75,6 +75,10 @@ fn run() -> Result<(), String> {
         eprintln!("nome: warning: missing-glyphs: {} character(s) no font has: {}",
             projection.missing_glyphs(), projection.missing_glyph_text());
     }
+    if !projection.missing_hyphenation().is_empty() {
+        eprintln!("nome: warning: missing-hyphenation: no dictionary for {} (hyphens: auto breaks only at &shy;)",
+            projection.missing_hyphenation());
+    }
     let bytes = engine.emit(&mut projection, &mut doc);
     if !bytes.starts_with(PNG_SIGNATURE) {
         return fs::write(output, bytes).map_err(|e| e.to_string());

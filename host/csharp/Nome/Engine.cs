@@ -280,6 +280,32 @@ public sealed class Engine {
             return this;
         }
 
+        // The hyphenation dictionaries registered by Hyphenation (B15),
+        // `nome.hyphenreg`'s registry; the engine packs it.
+        internal readonly nome.Port.Cells Hyph = nome.Port.NewCells();
+
+        /// Hyphenation registers a hyphenation dictionary for a BCP 47 language tag (SPEC
+        /// 5.3, B15) from its bytes in an open format: `tex` (hyph-utf8's
+        /// `hyph-xx.tex`, with `\patterns{}` and `\hyphenation{}`), `pat`
+        /// (hyph-utf8's `hyph-xx.pat.txt`; words without digits are
+        /// exceptions) or `dic` (LibreOffice/Hunspell's `hyph_xx_YY.dic`, with
+        /// LEFTHYPHENMIN, RIGHTHYPHENMIN and non-standard patterns that add
+        /// letters before the hyphen). Kin parses and packs it here; what it
+        /// cannot hold throws with the reason and the config is unchanged. It
+        /// answers for its tag and every tag it is a prefix of, the longest
+        /// registered match winning, and outranks the built-in dictionary; a
+        /// later registration for the same tag replaces it. The library never
+        /// fetches one: the projection's missing-hyphenation warning names a
+        /// language no dictionary answered.
+        public Config Hyphenation(string tag, string format, byte[] dictionary) {
+            var msg = nome.Port.NewBytes();
+            var utf8 = System.Text.Encoding.UTF8;
+            if (nome.Hyphenreg.HrRegister(Hyph, utf8.GetBytes(tag), utf8.GetBytes(format), dictionary, msg) != 1) {
+                throw new System.ArgumentException(utf8.GetString(nome.Port.BytesBlob(msg)));
+            }
+            return this;
+        }
+
         // Optional font packs registered by FontPack, by catalogue face id.
         internal readonly System.Collections.Generic.Dictionary<int, byte[]> Packs = new();
 
@@ -390,8 +416,16 @@ public sealed class Engine {
                 nome.Port.InstallSetting(kv.Key, kv.Value, true);
             }
         }
+        var pack = nome.Port.NewBytes();
+        nome.Hyphenreg.HrPack(cfg.Hyph, pack);
+        Hyph = (byte[])nome.Port.BytesBlob(pack).Clone();
+        nome.Port.InstallHyphenation(Hyph);
         this.cfg = cfg;
     }
+
+    // The registered hyphenation dictionaries, packed (B15): installed on the
+    // thread here and again by every stage that runs the text pass.
+    internal readonly byte[] Hyph;
 
     // A config with the defaults, which INCLUDE THE USER-AGENT SHEET because
     // `display`'s initial value is `inline`: a document cascaded without one has
@@ -684,6 +718,7 @@ public sealed class Engine {
     }
 
     private nome.Projection ProjectOnce(nome.Document d, nome.Medium given) {
+        nome.Port.InstallHyphenation(Hyph);
         nome.Medium m = given;
         d.Media(this, m);
         // The viewport is the first page's page area (D1225); see the Go host.
@@ -718,6 +753,7 @@ public sealed class Engine {
         p.Medium = m;
         p.Missing = nome.Port.CellsAt(info, nome.Projloop.PjInfoMissing());
         if (p.Missing > 0) p.MissingText = d.MissingText(info);
+        p.MissingHyphenationText = d.MissingHyphenation();
         if (svgRequest==1) p.PrepareSVG(this,d);
         return p;
     }

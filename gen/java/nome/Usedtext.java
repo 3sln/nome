@@ -2223,8 +2223,28 @@ public final class Usedtext {
         }
         return region;
     }
-    public static int utHyphenLanguage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
-        // Dictionary number for the content language, or -1 when unsupported.
+    public static int utHyphenLanguage(byte[] reg, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // Dictionary number for the content language, or -1 when none.
+        // B15: a dictionary registered for the whole tag or a prefix of it
+        // (`hy-registered-find`, the longest) outranks the built-in one,
+        // which answers for the PRIMARY SUBTAG (D1324).
+        if (Hyphen.hyRegisteredCount(reg) > 0) {
+            int a = utLangAttr(nodes, attrs, text, el);
+            if (a >= 0) {
+                int from = Dom.attrAt(attrs, a, Dom.afValue());
+                int to = from + Dom.attrAt(attrs, a, Dom.afValueSpan());
+                while ((from < to) && (Kwtable.kwSpace(nome.Port.cellsAt(text, from)) == 1)) {
+                    from += 1;
+                }
+                while ((from < to) && (Kwtable.kwSpace(nome.Port.cellsAt(text, to - 1)) == 1)) {
+                    to -= 1;
+                }
+                int found = Hyphen.hyRegisteredFind(reg, text, from, to);
+                if (found >= 0) {
+                    return found;
+                }
+            }
+        }
         return utPrimaryLang(nodes, attrs, text, el, Kwtable.kwtHyphenLanguage());
     }
     public static int utTextTransform(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {

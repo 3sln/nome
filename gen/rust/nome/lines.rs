@@ -769,7 +769,7 @@ pub(crate) fn ln_compose_word(text: &mut crate::port::Cells, from: i32, to: i32,
     }
     return 1;
 }
-pub fn ln_hyphens_in(text: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut galt: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut oalt: &mut crate::port::Cells, from: i32, to: i32, dictionary: i32, left: i32, right: i32, minimum: i32) -> i32 {
+pub fn ln_hyphens_in(reg: &[u8], text: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut galt: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut oalt: &mut crate::port::Cells, from: i32, to: i32, dictionary: i32, left: i32, right: i32, minimum: i32) -> i32 {
     // Append automatic break indices for a same-language span. Skip words
     // straddling a language change. These are positions into the source,
     // and only grapheme boundaries may become break opportunities.
@@ -819,7 +819,7 @@ pub fn ln_hyphens_in(text: &mut crate::port::Cells, mut word: &mut crate::port::
                     length = ln_hyphen_characters(text, i, end);
                 }
                 if (length >= minimum) && ((length - left) >= right) {
-                    hy_breaks_in(word, dotted, got, galt, left, right, dictionary);
+                    hy_breaks_in(reg, word, dotted, got, galt, left, right, dictionary);
                     let mut k: i32 = 0;
                     let mut prefix: i32 = 0;
                     let mut counted_to: i32 = i;
@@ -858,7 +858,8 @@ pub fn ln_hyphens(text: &mut crate::port::Cells, mut word: &mut crate::port::Cel
         return 0;
     }
     let to: i32 = crate::port::cells_len(text);
-    return ln_hyphens_in(text, word, dotted, got, &mut crate::port::Cells::new(), out, &mut crate::port::Cells::new(), 0, to, 0, left, right, -1);
+    let none: &mut Vec<u8> = &mut Vec::<u8>::new();
+    return ln_hyphens_in(&(none)[..], text, word, dotted, got, &mut crate::port::Cells::new(), out, &mut crate::port::Cells::new(), 0, to, 0, left, right, -1);
 }
 pub(crate) fn ln_has_point(hyps: &mut crate::port::Cells, at: i32) -> i32 {
     // Is `at` one of the hyphenation points? A SCAN, because a

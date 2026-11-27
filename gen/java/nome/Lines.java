@@ -763,7 +763,7 @@ public final class Lines {
         }
         return 1;
     }
-    public static int lnHyphensIn(nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells galt, nome.Port.Cells out, nome.Port.Cells oalt, int from, int to, int dictionary, int left, int right, int minimum) {
+    public static int lnHyphensIn(byte[] reg, nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells galt, nome.Port.Cells out, nome.Port.Cells oalt, int from, int to, int dictionary, int left, int right, int minimum) {
         // Append automatic break indices for a same-language span. Skip words
         // straddling a language change. These are positions into the source,
         // and only grapheme boundaries may become break opportunities.
@@ -813,7 +813,7 @@ public final class Lines {
                         length = lnHyphenCharacters(text, i, end);
                     }
                     if ((length >= minimum) && ((length - left) >= right)) {
-                        Hyphen.hyBreaksIn(word, dotted, got, galt, left, right, dictionary);
+                        Hyphen.hyBreaksIn(reg, word, dotted, got, galt, left, right, dictionary);
                         int k = 0;
                         int prefix = 0;
                         int countedTo = i;
@@ -852,7 +852,8 @@ public final class Lines {
             return 0;
         }
         int to = nome.Port.cellsLen(text);
-        return lnHyphensIn(text, word, dotted, got, nome.Port.newCells(), out, nome.Port.newCells(), 0, to, 0, left, right, -1);
+        nome.Port.Bytes none = nome.Port.newBytes();
+        return lnHyphensIn(nome.Port.bytesBlob(none), text, word, dotted, got, nome.Port.newCells(), out, nome.Port.newCells(), 0, to, 0, left, right, -1);
     }
     public static int lnHasPoint(nome.Port.Cells hyps, int at) {
         // Is `at` one of the hyphenation points? A SCAN, because a

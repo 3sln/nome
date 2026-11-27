@@ -9498,6 +9498,113 @@ func main() {
 	check("international hyphenation: empty language resets inheritance",
 		fmt.Sprint(linesOf(`<p lang="es" style="font:16px monospace;width:80px;hyphens:auto"><span lang="">extraordinario</span></p>`)),
 		"1")
+	// B15: REGISTERED HYPHENATION DICTIONARIES (SPEC 5.3). An embedder
+	// registers a dictionary's bytes for a language tag; kin parses and packs
+	// it at `Config.Hyphenation`, refusing what the trie cannot hold, and the
+	// registration outranks the built-in dictionary for its tag and every tag
+	// it is a prefix of, the longest winning. 40px holds four 9.6px glyphs, so
+	// `bababa` under a break after every vowel (minima 2/2) is `ba-` then
+	// `baba` (four glyphs fit), two lines, and one line unhyphenated.
+	{
+		vowels := []byte("a1 e1 i1 o1 u1 y1")
+		trBytes, trErr := os.ReadFile(filepath.Join(os.Args[1], "..", "hyphen", "tex", "hyph-tr.tex"))
+		if trErr != nil {
+			panic(trErr)
+		}
+		trSource := string(trBytes)
+		never := []byte("a8 e8 i8 o8 u8 y8")
+		regRender := func(regs [][3]string, body string) (*nomeapi.Projection, []byte, error) {
+			cfg := nomeapi.NewConfig()
+			for _, r := range regs {
+				src := vowels
+				if r[2] == "never" {
+					src = never
+				} else if r[2] != "vowels" {
+					src = []byte(r[2])
+				}
+				if err := cfg.Hyphenation(r[0], r[1], src); err != nil {
+					return nil, nil, err
+				}
+			}
+			g := nomeapi.New(cfg)
+			d := g.Expand(`<html><head><style>body{margin:0}p{font:16px monospace;width:40px;margin:0}</style></head><body>` +
+				body + `</body></html>`)
+			d.Resolve(g)
+			pr := g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+			return pr, readable(g.Emit(pr, d)), nil
+		}
+		regLines := func(regs [][3]string, lang, word string) string {
+			_, pdf, err := regRender(regs, `<p lang="`+lang+`" style="hyphens:auto">`+word+`</p>`)
+			if err != nil {
+				return "refused: " + err.Error()
+			}
+			m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(pdf, -1)
+			seen := map[string]bool{}
+			for _, x := range m {
+				seen[string(x[1])] = true
+			}
+			return fmt.Sprint(len(seen))
+		}
+		pl := [][3]string{{"pl", "pat", "vowels"}}
+		check("registered hyphenation: Polish has no built-in dictionary",
+			regLines(nil, "pl", "bababa"), "1")
+		check("registered hyphenation: and hyphenates once one is registered",
+			regLines(pl, "pl", "bababa"), "2")
+		check("registered hyphenation: a registration answers for its region subtags",
+			regLines(pl, "pl-PL", "bababa"), "2")
+		check("registered hyphenation: but not for a longer primary subtag",
+			regLines(pl, "plx", "bababa"), "1")
+		check("registered hyphenation: case-insensitively",
+			regLines([][3]string{{"PL", "pat", "vowels"}}, "pl-pl", "bababa"), "2")
+		check("registered hyphenation: the longest registered prefix wins",
+			fmt.Sprint(regLines([][3]string{{"pl", "pat", "vowels"}, {"pl-PL", "pat", "never"}}, "pl-PL-x-a", "bababa"),
+				regLines([][3]string{{"pl", "pat", "never"}, {"pl-PL", "pat", "vowels"}}, "pl-PL-x-a", "bababa")), "12")
+		check("registered hyphenation: a registration overrides the built-in dictionary",
+			fmt.Sprint(regLines(nil, "en", "bababa"), regLines([][3]string{{"en", "pat", "vowels"}}, "en-GB", "bababa")), "12")
+		check("registered hyphenation: a region's registration leaves the language's built-in one",
+			fmt.Sprint(regLines([][3]string{{"en-GB", "pat", "never"}}, "en-US", "hyphenation"), regLines(nil, "en-US", "hyphenation")),
+			fmt.Sprint(regLines(nil, "en-US", "hyphenation"), regLines(nil, "en-US", "hyphenation")))
+		check("registered hyphenation: a later registration for a tag replaces the earlier",
+			regLines([][3]string{{"pl", "pat", "vowels"}, {"pl", "pat", "never"}}, "pl", "bababa"), "1")
+		check("registered hyphenation: a TeX exception outranks the patterns",
+			regLines([][3]string{{"pl", "tex", `\patterns{a1 e1}\hyphenation{bababa}`}}, "pl", "bababa"), "1")
+		check("registered hyphenation: a Turkish registration folds a dotted capital I",
+			regLines([][3]string{{"tr", "tex", trSource}}, "tr", "GELİŞTİRİLEMEDİ"), "6")
+		// Refused at registration, with the reason, and the config unchanged.
+		cfg := nomeapi.NewConfig()
+		okErr := cfg.Hyphenation("pl", "pat", vowels)
+		badErr := cfg.Hyphenation("pl", "pat", []byte("a12b"))
+		check("registered hyphenation: a malformed dictionary is refused with its reason",
+			fmt.Sprint(okErr == nil, badErr), "true hyphenation dictionary `pl`: a pattern has two digits in a row: a12b (line 1)")
+		check("registered hyphenation: an unclosed block is refused",
+			regLines([][3]string{{"pl", "tex", "\\patterns{ a1"}}, "pl", "bababa"),
+			"refused: hyphenation dictionary `pl`: a \\patterns or \\hyphenation block has no closing }")
+		e := nomeapi.New(cfg)
+		d := e.Expand(`<p lang="pl" style="width:40px;font:16px monospace;hyphens:auto">bababa</p>`)
+		d.Resolve(e)
+		pr := e.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+		_ = e.Emit(pr, d)
+		check("registered hyphenation: the refused registration did not replace the good one",
+			fmt.Sprint(pr.MissingHyphenation() == ""), "true")
+		// THE LIBRARY NEVER FETCHES: a language neither a registration nor a
+		// built-in dictionary answers is hyphenated by hand only, and the
+		// projection says which, once each, lower case, in document order.
+		warn := func(regs [][3]string, body string) string {
+			pr, _, err := regRender(regs, body)
+			if err != nil {
+				return err.Error()
+			}
+			return "[" + pr.MissingHyphenation() + "]"
+		}
+		check("registered hyphenation: a language with no dictionary is a warning",
+			warn(nil, `<p lang="pl" style="hyphens:auto">bababa</p><p lang="CY" style="hyphens:auto">x</p><p lang="pl-PL" style="hyphens:auto">x</p><p lang="pl" style="hyphens:auto">y</p>`),
+			"[pl, cy, pl-pl]")
+		check("registered hyphenation: not where the text is manual, has a dictionary or no language",
+			warn(pl, `<p lang="cy">x</p><p lang="pl" style="hyphens:auto">x</p><p lang="en" style="hyphens:auto">x</p><p style="hyphens:auto">x</p>`),
+			"[]")
+	}
 	limitChars := func(value, width string) int {
 		return linesOf(`<div lang="en" style="hyphenate-limit-chars:` + value +
 			`"><p style="width:` + width + `px;hyphens:auto">hyphenation</p></div>`)

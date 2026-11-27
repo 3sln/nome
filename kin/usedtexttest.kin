@@ -6,7 +6,7 @@
 ;; has `text-align: Left`, `direction: rtl`, `float: Left` and `position:
 ;; absolute`, node 3 only `float: right`, and node 4 is past the rows.
 (ns nome.usedtexttest
-  (:require [nome.lang :refer [I32 Cells Blob]]
+  (:require [nome.lang :refer [I32 Cells Blob new-bytes bytes-blob]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
             [nome.port :refer [cells-push cells-at blob-len blob-u8]]
             [nome.usedtext :refer [ut-white-space ut-text-align ut-rtl
@@ -255,9 +255,9 @@
                  "uppercase full-width, in Turkish")
       (assert-eq (tt rows nodes attrs text n1) (tt-none)
                  "no case asked, so no language either")
-      (assert-eq (ut-hyphen-language nodes attrs text n1) 10 "TR is the Turkish dictionary (D1363)")
-      (assert-eq (ut-hyphen-language nodes attrs text n2) 0 "en-GB uses the English dictionary")
-      (assert-eq (ut-hyphen-language nodes attrs text n3) -1 "eng has no dictionary"))))
+      (assert-eq (ut-hyphen-language (bytes-blob (new-bytes)) nodes attrs text n1) 10 "TR is the Turkish dictionary (D1363)")
+      (assert-eq (ut-hyphen-language (bytes-blob (new-bytes)) nodes attrs text n2) 0 "en-GB uses the English dictionary")
+      (assert-eq (ut-hyphen-language (bytes-blob (new-bytes)) nodes attrs text n3) -1 "eng has no dictionary"))))
 
 (defn ^I32 fl [^Cells rows ^Cells nodes ^I32 el]
   (return (ut-floats

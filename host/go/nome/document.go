@@ -25,6 +25,7 @@ import (
 	"nome/expand"
 	"nome/faceinstance"
 	"nome/generated"
+	"nome/hyphenreg"
 	"nome/layers"
 	"nome/resolveloop"
 	"nome/resolveplan"
@@ -2591,6 +2592,8 @@ type Projection struct {
 	// missing and missingText are the missing-glyph warning (D1299).
 	missing     int32
 	missingText string
+	// missingHyphenation is the missing-dictionary warning (B15).
+	missingHyphenation string
 }
 
 // pageGeo is one cell of the geometry row a page reads: the first page's, else
@@ -2669,6 +2672,15 @@ func (p *Projection) Sliced() int32 {
 // counted; MissingGlyphText says when there were more.
 func (p *Projection) MissingGlyphs() int32 {
 	return p.missing
+}
+
+// MissingHyphenation is the missing-dictionary warning (B15): the `lang`
+// tags whose text asks `hyphens: auto` and that neither a registered
+// (`Config.Hyphenation`) nor a built-in dictionary answers, e.g. `pl, cy`, in
+// document order; that text breaks only where the document says (`&shy;`).
+// "" when every such language had a dictionary. nome never fetches one.
+func (p *Projection) MissingHyphenation() string {
+	return p.missingHyphenation
 }
 
 // MissingGlyphText is the same warning in words, for a log: each character
@@ -2938,6 +2950,10 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 		msg := port.NewBytes()
 		projloop.PjMissingText(info, t, r, msg)
 		p.missingText = string(msg.V)
+	}
+	words := port.NewBytes()
+	if hyphenreg.HrMissing(port.HyphenationPack(), d.Nodes, d.Attrs, d.Text, t, r, words) > 0 {
+		p.missingHyphenation = string(words.V)
 	}
 	if emitfile.EfSvgRequest(imgs, d.cssImageTable()) == 1 {
 		p.prepareSVG(e, d, faces, fdesc, fspan)

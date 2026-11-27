@@ -280,12 +280,13 @@ public static class Port {
         }
         var settings=new System.Collections.Generic.Dictionary<int,int>(installed.Value);
         var limits=new System.Collections.Generic.Dictionary<int,int>(installedLimits.Value);
+        var hyphenation=installedHyphenation.Value;
         var failures=new System.Runtime.ExceptionServices.ExceptionDispatchInfo[n];
         System.Threading.Tasks.Parallel.For(0,n,i=>{
-            var previous=installed.Value;var previousLimits=installedLimits.Value;
-            installed.Value=new(settings);installedLimits.Value=new(limits);
+            var previous=installed.Value;var previousLimits=installedLimits.Value;var previousHyphenation=installedHyphenation.Value;
+            installed.Value=new(settings);installedLimits.Value=new(limits);installedHyphenation.Value=hyphenation;
             try{outp[i]=f(i);}catch(System.Exception err){failures[i]=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(err);}
-            finally{installed.Value=previous;installedLimits.Value=previousLimits;}
+            finally{installed.Value=previous;installedLimits.Value=previousLimits;installedHyphenation.Value=previousHyphenation;}
         });
         foreach(var failure in failures)if(failure!=null)failure.Throw();
         return outp;
@@ -299,6 +300,21 @@ public static class Port {
         = new(() => new());
     private static readonly System.Threading.ThreadLocal<System.Collections.Generic.Dictionary<int, int>> installedLimits
         = new(() => new());
+
+    /// An engine's registered hyphenation dictionaries (B15): the blob
+    /// `nome.hyphenreg` packed, a job input installed per thread like the
+    /// settings and read through the port by the text pass. Never written.
+    private static readonly System.Threading.ThreadLocal<byte[]> installedHyphenation
+        = new(() => System.Array.Empty<byte>());
+
+    public static void InstallHyphenation(byte[] pack) {
+        installedHyphenation.Value = pack ?? System.Array.Empty<byte>();
+    }
+
+    // @kin:link:form:hyphenation-pack: {:template "nome.Port.HyphenationPack()" :arity 0}
+    public static byte[] HyphenationPack() {
+        return installedHyphenation.Value;
+    }
 
     public static void InstallLimit(int kind, int value, bool on) {
         if (on) { installedLimits.Value[kind] = value; } else { installedLimits.Value.Remove(kind); }

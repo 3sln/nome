@@ -844,7 +844,7 @@ func lnComposeWord(text *port.Cells, from int32, to int32, word *port.Cells, ori
 	return 1
 }
 
-func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, galt *port.Cells, out *port.Cells, oalt *port.Cells, from int32, to int32, dictionary int32, left int32, right int32, minimum int32) int32 {
+func LnHyphensIn(reg []byte, text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, galt *port.Cells, out *port.Cells, oalt *port.Cells, from int32, to int32, dictionary int32, left int32, right int32, minimum int32) int32 {
 	textV := text.V
 	// Append automatic break indices for a same-language span. Skip words
 	// straddling a language change. These are positions into the source,
@@ -895,7 +895,7 @@ func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *po
 					length = LnHyphenCharacters(text, i, end)
 				}
 				if (length >= minimum) && ((length - left) >= right) {
-					hyphen.HyBreaksIn(word, dotted, got, galt, left, right, dictionary)
+					hyphen.HyBreaksIn(reg, word, dotted, got, galt, left, right, dictionary)
 					var k int32 = 0
 					var prefix int32 = 0
 					var countedTo int32 = i
@@ -936,7 +936,8 @@ func LnHyphens(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port
 		return 0
 	}
 	var to int32 = int32(len(textV))
-	return LnHyphensIn(text, word, dotted, got, port.NewCells(), out, port.NewCells(), 0, to, 0, left, right, -1)
+	var none *port.Bytes = port.NewBytes()
+	return LnHyphensIn(port.BytesBlob(none), text, word, dotted, got, port.NewCells(), out, port.NewCells(), 0, to, 0, left, right, -1)
 }
 
 func lnHasPoint(hyps *port.Cells, at int32) int32 {

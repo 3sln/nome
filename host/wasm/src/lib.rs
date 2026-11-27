@@ -247,6 +247,23 @@ pub unsafe extern "C" fn nome_config_attach(cfg: i32, np: *const u8, nn: i32, dp
     });
 }
 
+// A hyphenation dictionary for a language tag (B15; SPEC 5.3), from its bytes in
+// `format` (`tex`, `pat` or `dic`). Parsed and packed by kin here: answers the
+// length of the refusal's words in the result buffer, or 0 when registered.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_hyphenation(cfg: i32, tp: *const u8, tn: i32, fp: *const u8, fln: i32,
+                                                 dp: *const u8, dn: i32) -> i32 {
+    let data = bytes(dp, dn);
+    let outcome = CONFIGS.with(|c| match c.borrow_mut().get_mut(cfg as usize) {
+        Some(k) => k.hyphenation(&text(tp, tn), &text(fp, fln), &data),
+        None => Err("nome: no such config".to_string()),
+    });
+    match outcome {
+        Ok(()) => 0,
+        Err(words) => said(words),
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_limit(cfg: i32, np: *const u8, nn: i32, value: i32) {
     CONFIGS.with(|c| {

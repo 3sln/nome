@@ -17,7 +17,7 @@
 ;; `hello world ` fits wherever `hello world` does. Measuring it would break
 ;; lines a browser does not.
 (ns nome.lines
-  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.linebreak :refer [lb-break-between lb-break-between-t lb-break-at-t lb-prepare
                                     lb-no-break
@@ -793,7 +793,7 @@
         (do (cells-push word (cells-at joined r)) (set r (+ r 1)))))
     (return 1)))
 
-(defn ^:pub ^I32 ln-hyphens-in [^Cells text ^:mut ^Cells word ^:mut ^Cells dotted
+(defn ^:pub ^I32 ln-hyphens-in [^Blob reg ^Cells text ^:mut ^Cells word ^:mut ^Cells dotted
                                 ^:mut ^Cells got ^:mut ^Cells galt
                                 ^:mut ^Cells out ^:mut ^Cells oalt
                                 ^I32 from ^I32 to ^I32 dictionary ^I32 left ^I32 right ^I32 minimum]
@@ -834,7 +834,7 @@
                     (if (>= minimum 0)
                       (set length (ln-hyphen-characters text i end)))
                     (if (and (>= length minimum) (>= (- length left) right))
-                      (do (hy-breaks-in word dotted got galt left right dictionary)
+                      (do (hy-breaks-in reg word dotted got galt left right dictionary)
                           (let [^:mut ^I32 k 0
                                 ^:mut ^I32 prefix 0
                                 ^:mut ^I32 counted-to i]
@@ -864,7 +864,9 @@
   (if (!= mode (ln-hy-auto))
     (return 0))
   (let [^I32 to (cells-len text)]
-    (return (ln-hyphens-in text word dotted got (new-cells) out (new-cells) 0 to 0 left right -1))))
+    (let [^Bytes none (new-bytes)]
+      (return (ln-hyphens-in (bytes-blob none) text word dotted got (new-cells) out (new-cells)
+                             0 to 0 left right -1)))))
 
 (defn ^I32 ln-has-point [^Cells hyps ^I32 at]
   (comment "Is `at` one of the hyphenation points? A SCAN, because a")

@@ -14,6 +14,7 @@ import (
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/flexcross"
+	"nome/hyphen"
 	"nome/kwtable"
 	"nome/lines"
 	"nome/lttable"
@@ -2496,8 +2497,29 @@ func UtCjkRegion(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int3
 	return region
 }
 
-func UtHyphenLanguage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
-	// Dictionary number for the content language, or -1 when unsupported.
+func UtHyphenLanguage(reg []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	textV := text.V
+	// Dictionary number for the content language, or -1 when none.
+	// B15: a dictionary registered for the whole tag or a prefix of it
+	// (`hy-registered-find`, the longest) outranks the built-in one,
+	// which answers for the PRIMARY SUBTAG (D1324).
+	if hyphen.HyRegisteredCount(reg) > 0 {
+		var a int32 = UtLangAttr(nodes, attrs, text, el)
+		if a >= 0 {
+			var from int32 = dom.AttrAt(attrs, a, dom.AfValue())
+			var to int32 = from + dom.AttrAt(attrs, a, dom.AfValueSpan())
+			for (from < to) && (kwtable.KwSpace(textV[from]) == 1) {
+				from += 1
+			}
+			for (from < to) && (kwtable.KwSpace(textV[to-1]) == 1) {
+				to -= 1
+			}
+			var found int32 = hyphen.HyRegisteredFind(reg, text, from, to)
+			if found >= 0 {
+				return found
+			}
+		}
+	}
 	return UtPrimaryLang(nodes, attrs, text, el, kwtable.KwtHyphenLanguage())
 }
 

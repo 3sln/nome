@@ -102,6 +102,7 @@
     "public Config Expander(string tag, nome.Expander fn)",
     "public Config Expander(string tag, string token, nome.Expander fn)",
     "public Config FontPack(string pack, byte[] font)",
+    "public Config Hyphenation(string tag, string format, byte[] dictionary)",
     "public Config Limit(string name, int value)",
     "public Config Provider(nome.Provider p)",
     "public Config Resolver(string scheme, nome.Resources.Resolution f)",
@@ -169,6 +170,7 @@
     "public static bool TasksParallel()",
     "public static byte[] BytesBlob(Bytes b)",
     "public static byte[] CellsBlob(Cells c)",
+    "public static byte[] HyphenationPack()",
     "public static byte[] ResourceGet(string url)",
     "public static byte[] TextBlob(string s)",
     "public static class Port",
@@ -206,6 +208,7 @@
     "public static long FaceWants()",
     "public static void CellsDrop(Cells c, int n)",
     "public static void CellsSet(Cells c, int i, int v)",
+    "public static void InstallHyphenation(byte[] pack)",
     "public static void InstallLimit(int kind, int value, bool on)",
     "public static void InstallSetting(int kind, int value, bool on)",
     "public static void SinkI32(System.Text.StringBuilder s, int v)"
@@ -226,7 +229,8 @@
     "public int Rounds()",
     "public nome.Port.Cells UniPairs()",
     "public sealed class Projection",
-    "public string MissingGlyphText()"
+    "public string MissingGlyphText()",
+    "public string MissingHyphenation()"
   ],
   "host/csharp/Nome/Provider.cs": [
     "public interface Provider",
@@ -358,6 +362,7 @@
     "func (p *Projection) LayoutWork() (laid, reused int32)",
     "func (p *Projection) MissingGlyphText() string",
     "func (p *Projection) MissingGlyphs() int32",
+    "func (p *Projection) MissingHyphenation() string",
     "func (p *Projection) PageHeight(page int32) int32",
     "func (p *Projection) PageOf(box int32) int32",
     "func (p *Projection) PageWidth(page int32) int32",
@@ -371,7 +376,7 @@
     "type Face struct { Family string Sfnt []byte Kind string UnitsPerEm int32 Descr string url string pending bool }",
     "type Image struct { Width, Height int32 Kind string Bytes []byte Info *port.Cells }",
     "type Medium struct { Inline int32 FirstRoom int32 NextRoom int32 Mode int32 Dir int32 }",
-    "type Projection struct { svg *port.Cells state *port.Cells boxes int32 pages int32 rounds int32 settled bool frags *port.Cells placed *port.Cells windows *port.Cells mode int32 texts *port.Cells runs *port.Cells uni *port.Cells inline int32 firstRoom int32 nextRoom int32 geo *port.Cells prog int32 medium Medium textBroken, textReplayed int32 layoutLaid int32 layoutReused int32 sliced int32 missing int32 missingText string }",
+    "type Projection struct { svg *port.Cells state *port.Cells boxes int32 pages int32 rounds int32 settled bool frags *port.Cells placed *port.Cells windows *port.Cells mode int32 texts *port.Cells runs *port.Cells uni *port.Cells inline int32 firstRoom int32 nextRoom int32 geo *port.Cells prog int32 medium Medium textBroken, textReplayed int32 layoutLaid int32 layoutReused int32 sliced int32 missing int32 missingText string missingHyphenation string }",
     "type Sheet struct { Src []byte Rules, Decls, Sels, Toks *port.Cells Owner, Applies *port.Cells Origin int32 Tree int32 Ctx int32 Inline bool at int32 Href string Loaded bool Layer int32 Media string Scanned bool Chain []string Base string URL string }"
   ],
   "host/go/nome/nome.go": [
@@ -379,6 +384,7 @@
     "func (c *Config) Attach(a Attachment) *Config",
     "func (c *Config) Expander(name string, fn Expander, token ...string) *Config",
     "func (c *Config) FontPack(pack string, font []byte) *Config",
+    "func (c *Config) Hyphenation(tag, format string, dictionary []byte) error",
     "func (c *Config) Limit(name string, value int32) *Config",
     "func (c *Config) Provider(p Provider) *Config",
     "func (c *Config) Resolver(scheme string, f resources.Resolver)",
@@ -405,7 +411,7 @@
     "func UserAgentSheet() string",
     "type Answer struct { Shadow string Children string State string Declined bool }",
     "type Attachment struct { Name string Data []byte MIME string Relationship string Description string Modified string }",
-    "type Config struct { execution *port.ExecutionContext expanders []registration settings map[int32]int32 limits map[int32]int32 job *port.Cells ViewportWidth int32 ViewportHeight int32 RootFontSize int32 DevicePixelRatio int32 sheets []cfgSheet BaseURL string Encoding string resolvers []schemeResolver provider Provider packs map[int32][]byte }",
+    "type Config struct { execution *port.ExecutionContext expanders []registration settings map[int32]int32 limits map[int32]int32 job *port.Cells ViewportWidth int32 ViewportHeight int32 RootFontSize int32 DevicePixelRatio int32 sheets []cfgSheet BaseURL string Encoding string resolvers []schemeResolver provider Provider packs map[int32][]byte hyph *port.Cells }",
     "type Context struct { doc *Document el int32 run *run }",
     "type Engine struct { svgMu sync.Mutex svgCache *port.Cells cfg *Config byName map[string]Expander }",
     "type Expander func(ctx *Context) Answer",
@@ -431,6 +437,7 @@
   "host/go/port/port.go": [
     "func (c *ExecutionContext) Enter() func()",
     "func (c *ExecutionContext) PublishDefaults()",
+    "func (c *ExecutionContext) WithHyphenation(pack []byte) *ExecutionContext",
     "func BlobI16(b []byte, i int32) int32",
     "func BlobLen(b []byte) int32",
     "func BlobU16(b []byte, i int32) int32",
@@ -453,6 +460,7 @@
     "func FaceWants() int64",
     "func FontRead(path []byte, most int32, out *Bytes) int32",
     "func FontScan(paths, stamp *Bytes) int32",
+    "func HyphenationPack() []byte",
     "func InstallLimit(kind int32, value int32, ok bool)",
     "func InstallSetting(kind int32, value int32, ok bool)",
     "func LimitBreach(kind int32, actual int32) int32",
@@ -470,7 +478,7 @@
     "func Utf8Len(s string) int32",
     "type Bytes struct { V []byte }",
     "type Cells struct { V []int32 }",
-    "type ExecutionContext struct { settings map[int32]int32 limits map[int32]int32 }"
+    "type ExecutionContext struct { settings map[int32]int32 limits map[int32]int32 hyph []byte }"
   ],
   "host/go/port/scratch.go": [
     "func (frame *ScratchFrame) Release()",
@@ -587,6 +595,7 @@
     "public Config expander(String tag, String token, nome.Expander fn)",
     "public Config expander(String tag, nome.Expander fn)",
     "public Config fontPack(String pack, byte[] font)",
+    "public Config hyphenation(String tag, String format, byte[] dictionary)",
     "public Config limit(String name, int value)",
     "public Config provider(nome.Provider p)",
     "public Config resolver(String scheme, nome.Resources.Resolver fn)",
@@ -653,6 +662,7 @@
     "public static Cells newCells()",
     "public static boolean tasksParallel()",
     "public static byte[] bytesBlob(Bytes b)",
+    "public static byte[] hyphenationPack()",
     "public static byte[] resourceGet(String url)",
     "public static final class Bytes",
     "public static final class Cells",
@@ -684,12 +694,14 @@
     "public static long faceWants()",
     "public static void cellsDrop(Cells c, int n)",
     "public static void cellsSet(Cells c, int i, int v)",
+    "public static void installHyphenation(byte[] pack)",
     "public static void installLimit(int kind, int value, boolean on)",
     "public static void installSetting(int kind, int value, boolean on)",
     "public static void sinkI32(StringBuilder s, int v)"
   ],
   "host/java/nome/Projection.java": [
     "public String missingGlyphText()",
+    "public String missingHyphenation()",
     "public boolean settled()",
     "public final class Projection",
     "public int areaLeft(int page)",
@@ -949,6 +961,7 @@
     "pub fn generated(&mut self, _e: &Engine) -> port::Cells",
     "pub fn has_attr(&mut self, el: i32, name: &str) -> bool",
     "pub fn has_expander(&mut self, d: &mut Document, node: i32) -> i32",
+    "pub fn hyphenation(&mut self, tag: &str, format: &str, dictionary: &[u8]) -> std::result::Result<(), String>",
     "pub fn image_in(&mut self, el: i32, property: &str, n: i32) -> (i32, i32, bool)",
     "pub fn image_of(&mut self, el: i32) -> (i32, i32, bool)",
     "pub fn images(&mut self, e: &Engine, out: &mut port::Cells) -> i32",
@@ -961,6 +974,7 @@
     "pub fn marshal(&mut self) -> String",
     "pub fn missing_glyph_text(&self) -> String",
     "pub fn missing_glyphs(&self) -> i32",
+    "pub fn missing_hyphenation(&self) -> String",
     "pub fn name(&self) -> &'static str",
     "pub fn new() -> Config",
     "pub fn new(cfg: &Config) -> Engine",
@@ -1040,7 +1054,7 @@
     "pub struct Answer",
     "pub struct Answer { pub shadow: String, pub children: String, pub state: String, }",
     "pub struct Config",
-    "pub struct Config { expanders: Vec<Registration>, pub viewport_width: i32, pub viewport_height: i32, pub root_font_size: i32, pub device_pixel_ratio: i32, pub encoding: String, sheets: Vec<(String, i32)>, pub base_url: String, resolvers: Vec<(String, Rc<dyn Fn(&str) -> resources::Outcome>)>, packs: Vec<(i32, Rc<Vec<u8>>)>, pack_faces: Vec<i32>, provider: Option<Rc<dyn Provider>>, settings: Vec<(i32, i32)>, limits: Vec<(i32, i32)>, job: port::Cells, }",
+    "pub struct Config { expanders: Vec<Registration>, pub viewport_width: i32, pub viewport_height: i32, pub root_font_size: i32, pub device_pixel_ratio: i32, pub encoding: String, sheets: Vec<(String, i32)>, pub base_url: String, resolvers: Vec<(String, Rc<dyn Fn(&str) -> resources::Outcome>)>, packs: Vec<(i32, Rc<Vec<u8>>)>, pack_faces: Vec<i32>, provider: Option<Rc<dyn Provider>>, settings: Vec<(i32, i32)>, limits: Vec<(i32, i32)>, job: port::Cells, hyph: port::Cells, }",
     "pub struct Context<'a>",
     "pub struct Context<'a> { e: &'a Engine, d: &'a mut Document, dr: &'a mut Driver, el: i32, }",
     "pub struct Document",
@@ -1048,7 +1062,7 @@
     "pub struct Driver",
     "pub struct Driver { reg: port::Cells, was: port::Cells, state: port::Cells, recorded: Vec<String>, }",
     "pub struct Engine",
-    "pub struct Engine { svg_cache:std::sync::Mutex<port::Cells>, cfg: Config, by_name: HashMap<String, Expander>, }",
+    "pub struct Engine { svg_cache:std::sync::Mutex<port::Cells>, cfg: Config, by_name: HashMap<String, Expander>, hyph: &'static [u8], }",
     "pub struct Face",
     "pub struct Face { pub family: String, pub sfnt: std::borrow::Cow<'static, [u8]>, pub kind: String, pub units_per_em: i32, pub descr: String, pub(crate) url: String, pub(crate) pending: bool, }",
     "pub struct Image",
@@ -1056,7 +1070,7 @@
     "pub struct Medium",
     "pub struct Medium { pub inline: i32, pub first_room: i32, pub next_room: i32, pub mode: i32, pub dir: i32, }",
     "pub struct Projection",
-    "pub struct Projection { svg: port::Cells, state: port::Cells, boxes: i32, pages: i32, rounds: i32, settled: bool, frags: port::Cells, placed: port::Cells, windows: port::Cells, mode: i32, texts: port::Cells, runs: port::Cells, uni: port::Cells, inline: i32, first_room: i32, next_room: i32, geo: port::Cells, prog: i32, medium: Medium, missing: i32, missing_text: String, }",
+    "pub struct Projection { svg: port::Cells, state: port::Cells, boxes: i32, pages: i32, rounds: i32, settled: bool, frags: port::Cells, placed: port::Cells, windows: port::Cells, mode: i32, texts: port::Cells, runs: port::Cells, uni: port::Cells, inline: i32, first_room: i32, next_room: i32, geo: port::Cells, prog: i32, medium: Medium, missing: i32, missing_text: String, missing_hyphenation: String, }",
     "pub struct Result",
     "pub struct Result { pub outcome: Outcome, pub state: String, pub has_state: bool, pub live: bool, }",
     "pub struct Sheet",
@@ -1102,8 +1116,11 @@
     "pub fn face_wants() -> i64",
     "pub fn font_read(path:&[u8],most:i32,out:&mut Vec<u8>)->i32",
     "pub fn font_scan(paths: &mut Vec<u8>, stamp: &mut Vec<u8>) -> i32",
+    "pub fn hyphenation_pack() -> &'static [u8]",
+    "pub fn install_hyphenation(pack: &'static [u8])",
     "pub fn install_limit(kind: i32, value: Option<i32>)",
     "pub fn install_setting(kind: i32, value: Option<i32>)",
+    "pub fn intern_hyphenation(pack: &[u8]) -> &'static [u8]",
     "pub fn limit_breach(kind:i32,actual:i32)->i32",
     "pub fn limit_breach_at(kind: i32, actual: i32, bound:i32) -> i32",
     "pub fn limit_of(kind: i32) -> i32",
@@ -1164,7 +1181,7 @@
     "{\"exports\": {\".\": \"./index.mjs\", \"./fonts/*\": \"./fonts/*\"}, \"name\": \"@3sln/nome-fonts\", \"type\": null}"
   ],
   "sdk/js/nome.d.ts": [
-    "export function load(wasmPath: string): Promise<Nome>; export interface StockResolver { readonly stock: \"files\" | \"http\"; } export function files(root: string, options?: {extensions?: string[]}): StockResolver; export function http(options?: { allowHosts?: string[]; maxBytes?: number; timeout?: number; maxRedirects?: number; denyPrivateAddrs?: boolean; }): StockResolver; export interface Resolution { kind: 0 | 1 | 2 | 3; bytes?: Uint8Array; message?: string; } export function loadFrom(bytes: BufferSource): Promise<Nome>; export interface NomeError extends Error { fatal?: boolean; } export declare class Nome { readonly dead: boolean; engine(): Engine; config(): Config; } export declare class Medium { constructor(inline: number, firstRoom: number, nextRoom: number, mode?: number, dir?: number); readonly inline: number; readonly firstRoom: number; readonly nextRoom: number; readonly mode: number; readonly dir: number; } export declare class Config { setting(name: string, value: string): this; attach(name: string, data: Uint8Array | string, options?: { mime?: string; relationship?: string; description?: string; modified?: string }): this; limit(name: string, value: number): this; sheet(css: string, origin: number): this; expander(tag: string, f: (ctx: ExpandContext) => Answer | Promise<Answer>, token?: string): this; baseURL(url: string): this; resolver(scheme: string, f: StockResolver | ((url: string) => Uint8Array | null | Resolution | Promise<Uint8Array | null | Resolution>)): this; provider(p: Provider): this; fontPack(pack: \"arabic\" | \"hebrew\" | \"devanagari\" | \"bengali\" | \"thai\" | \"cjk-jp\" | \"cjk-kr\" | \"cjk-sc\" | \"cjk-tc\", source?: Uint8Array | URL | string | (() => Uint8Array | URL | string | Promise<Uint8Array | URL | string>)): this; build(): Engine; } export interface Provider { acquire(key: string, options?: unknown): unknown | Promise<unknown>; release(thing: unknown): void; } export interface Answer { shadow?: string; children?: string; state?: string; } export declare class Engine { render(source: string, medium: Medium): Promise<Uint8Array>; expand(source: string): Promise<Document>; resolve(doc: Document): Promise<number>; expandSync(source: string): Document; } export interface RecordedState { has: boolean; state: string; } export interface ExpandResult { outcome: \"expanded\" | \"already-expanded\" | \"no-expander\" | \"not-custom\"; state: string; has: boolean; live: boolean; } export declare class ExpandContext { document(): Document; element(): number; tagName(): string; attr(name: string): string; live(): boolean; state(node: number): RecordedState; resource(ref: string): Promise<Uint8Array | null>; acquire(key: string, options?: unknown): Promise<unknown>; release(thing: unknown): void; expand(node: number): Promise<ExpandResult>; } export declare class Document { elements(): number[]; documentElement(): number; quirks(): boolean; tagName(el: number): string; childText(el: number): string; shadowRoot(el: number): number; shadowText(el: number): string; expanded(el: number): number; expandedState(el: number): string; resourceBytes(): number; outstanding(): number; registryComment(): string; attr(el: number, name: string): string; value(el: number, property: string): string; drop(): void; }"
+    "export function load(wasmPath: string): Promise<Nome>; export interface StockResolver { readonly stock: \"files\" | \"http\"; } export function files(root: string, options?: {extensions?: string[]}): StockResolver; export function http(options?: { allowHosts?: string[]; maxBytes?: number; timeout?: number; maxRedirects?: number; denyPrivateAddrs?: boolean; }): StockResolver; export interface Resolution { kind: 0 | 1 | 2 | 3; bytes?: Uint8Array; message?: string; } export function loadFrom(bytes: BufferSource): Promise<Nome>; export interface NomeError extends Error { fatal?: boolean; } export declare class Nome { readonly dead: boolean; engine(): Engine; config(): Config; } export declare class Medium { constructor(inline: number, firstRoom: number, nextRoom: number, mode?: number, dir?: number); readonly inline: number; readonly firstRoom: number; readonly nextRoom: number; readonly mode: number; readonly dir: number; } export declare class Config { setting(name: string, value: string): this; attach(name: string, data: Uint8Array | string, options?: { mime?: string; relationship?: string; description?: string; modified?: string }): this; limit(name: string, value: number): this; sheet(css: string, origin: number): this; expander(tag: string, f: (ctx: ExpandContext) => Answer | Promise<Answer>, token?: string): this; baseURL(url: string): this; resolver(scheme: string, f: StockResolver | ((url: string) => Uint8Array | null | Resolution | Promise<Uint8Array | null | Resolution>)): this; provider(p: Provider): this; fontPack(pack: \"arabic\" | \"hebrew\" | \"devanagari\" | \"bengali\" | \"thai\" | \"cjk-jp\" | \"cjk-kr\" | \"cjk-sc\" | \"cjk-tc\", source?: Uint8Array | URL | string | (() => Uint8Array | URL | string | Promise<Uint8Array | URL | string>)): this; hyphenation(tag: string, format: \"tex\" | \"pat\" | \"dic\", dictionary: Uint8Array | string): this; build(): Engine; } export interface Provider { acquire(key: string, options?: unknown): unknown | Promise<unknown>; release(thing: unknown): void; } export interface Answer { shadow?: string; children?: string; state?: string; } export declare class Engine { render(source: string, medium: Medium): Promise<Uint8Array>; expand(source: string): Promise<Document>; resolve(doc: Document): Promise<number>; expandSync(source: string): Document; } export interface RecordedState { has: boolean; state: string; } export interface ExpandResult { outcome: \"expanded\" | \"already-expanded\" | \"no-expander\" | \"not-custom\"; state: string; has: boolean; live: boolean; } export declare class ExpandContext { document(): Document; element(): number; tagName(): string; attr(name: string): string; live(): boolean; state(node: number): RecordedState; resource(ref: string): Promise<Uint8Array | null>; acquire(key: string, options?: unknown): Promise<unknown>; release(thing: unknown): void; expand(node: number): Promise<ExpandResult>; } export declare class Document { elements(): number[]; documentElement(): number; quirks(): boolean; tagName(el: number): string; childText(el: number): string; shadowRoot(el: number): number; shadowText(el: number): string; expanded(el: number): number; expandedState(el: number): string; resourceBytes(): number; outstanding(): number; registryComment(): string; attr(el: number, name: string): string; value(el: number, property: string): string; drop(): void; }"
   ],
   "sdk/js/package.json": [
     "{\"exports\": {\".\": {\"import\": \"./nome.mjs\", \"types\": \"./nome.d.ts\"}, \"./nome.wasm\": \"./nome.wasm\"}, \"name\": \"@3sln/nome\", \"type\": \"module\"}"

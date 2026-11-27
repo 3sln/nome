@@ -11,6 +11,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::flexcross::*;
+use crate::nome::hyphen::*;
 use crate::nome::kwtable::*;
 use crate::nome::lines::*;
 use crate::nome::lttable::*;
@@ -2239,8 +2240,28 @@ pub fn ut_cjk_region(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
     }
     return region;
 }
-pub fn ut_hyphen_language(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
-    // Dictionary number for the content language, or -1 when unsupported.
+pub fn ut_hyphen_language(reg: &[u8], nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // Dictionary number for the content language, or -1 when none.
+    // B15: a dictionary registered for the whole tag or a prefix of it
+    // (`hy-registered-find`, the longest) outranks the built-in one,
+    // which answers for the PRIMARY SUBTAG (D1324).
+    if hy_registered_count(reg) > 0 {
+        let a: i32 = ut_lang_attr(nodes, attrs, text, el);
+        if a >= 0 {
+            let mut from: i32 = attr_at(attrs, a, af_value());
+            let mut to: i32 = from + attr_at(attrs, a, af_value_span());
+            while (from < to) && (kw_space(crate::port::cells_at(text, from)) == 1) {
+                from += 1;
+            }
+            while (from < to) && (kw_space(crate::port::cells_at(text, to - 1)) == 1) {
+                to -= 1;
+            }
+            let found: i32 = hy_registered_find(reg, text, from, to);
+            if found >= 0 {
+                return found;
+            }
+        }
+    }
     return ut_primary_lang(nodes, attrs, text, el, kwt_hyphen_language());
 }
 pub fn ut_text_transform(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {

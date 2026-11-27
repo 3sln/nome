@@ -612,6 +612,7 @@ public final class Document {
     /** Kin fills layout facts from DOM, styles and images. */
     public int layoutFacts(nome.Engine e, nome.Port.Cells facts,
                            nome.Port.Cells model) {
+        nome.Port.installHyphenation(e.hyph);
         boxTree(e);
         used();
         return nome.Layoutfill.loLayoutFacts(boxes, boxKids, nodes, text, utText, utRows, utSizes, utLens,
@@ -675,6 +676,13 @@ public final class Document {
     String missingText(nome.Port.Cells info) {
         nome.Port.Bytes msg = nome.Port.newBytes();
         nome.Projloop.pjMissingText(info, utText, utRows, msg);
+        return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** The missing-dictionary warning (B15, {@code hr-missing}). */
+    String missingHyphenation() {
+        nome.Port.Bytes msg = nome.Port.newBytes();
+        nome.Hyphenreg.hrMissing(nome.Port.hyphenationPack(), nodes, attrs, text, utText, utRows, msg);
         return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
     }
 

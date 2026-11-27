@@ -1,0 +1,32 @@
+#!/bin/sh
+# B15: hyphenation dictionaries registered at run time. Run by `bb hyphen`.
+#
+#     kin/scripts/hyphen-registered
+#
+# Every built-in dictionary, registered from the vendored source it was
+# generated from, is its units exactly (kin/scripts/hyphen-registered.go,
+# with every module, since `nome.hyphenreg` reaches the text pass's language
+# rules); then the four native hosts render registered dictionaries as the
+# built-in ones (kin/scripts/hyphen-proof.py).
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-hyphen-registered.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in $(ls gen/go); do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/*.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/hyphen-registered.go "$work/main.go"
+(cd "$work" && go run . "$repo/test/hyphen")
+drivers=$(./kin/scripts/driver build | sed -n 's/.* in //p; s/.* into //p')
+[ -n "$drivers" ] || { echo "  FAIL the drivers did not build"; exit 1; }
+python3 kin/scripts/hyphen-proof.py "$drivers"

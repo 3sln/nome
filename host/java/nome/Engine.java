@@ -318,6 +318,32 @@ public final class Engine {
             return this;
         }
 
+        /// The hyphenation dictionaries registered by `hyphenation` (B15),
+        /// `nome.hyphenreg`'s registry; the engine packs it.
+        final nome.Port.Cells hyph = nome.Port.newCells();
+
+        /// Hyphenation registers a hyphenation dictionary for a BCP 47 language tag (SPEC
+        /// 5.3, B15) from its bytes in an open format: `tex` (hyph-utf8's
+        /// `hyph-xx.tex`, with `\patterns{}` and `\hyphenation{}`), `pat`
+        /// (hyph-utf8's `hyph-xx.pat.txt`; words without digits are
+        /// exceptions) or `dic` (LibreOffice/Hunspell's `hyph_xx_YY.dic`, with
+        /// LEFTHYPHENMIN, RIGHTHYPHENMIN and non-standard patterns that add
+        /// letters before the hyphen). Kin parses and packs it here; what it
+        /// cannot hold throws with the reason and the config is unchanged. It
+        /// answers for its tag and every tag it is a prefix of, the longest
+        /// registered match winning, and outranks the built-in dictionary; a
+        /// later registration for the same tag replaces it. The library never
+        /// fetches one: the projection's missing-hyphenation warning names a
+        /// language no dictionary answered.
+        public Config hyphenation(String tag, String format, byte[] dictionary) {
+            nome.Port.Bytes msg = nome.Port.newBytes();
+            java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
+            if (nome.Hyphenreg.hrRegister(hyph, tag.getBytes(utf8), format.getBytes(utf8), dictionary, msg) != 1) {
+                throw new IllegalArgumentException(new String(nome.Port.bytesBlob(msg), utf8));
+            }
+            return this;
+        }
+
         /// Optional font packs registered by `fontPack`, by catalogue face id.
         final java.util.Map<Integer, byte[]> packs = new java.util.LinkedHashMap<>();
 
@@ -429,8 +455,16 @@ public final class Engine {
                 nome.Port.installSetting(kind, e.getValue(), true);
             }
         }
+        nome.Port.Bytes pack = nome.Port.newBytes();
+        nome.Hyphenreg.hrPack(cfg.hyph, pack);
+        this.hyph = nome.Port.bytesBlob(pack).clone();
+        nome.Port.installHyphenation(hyph);
         this.cfg = cfg;
     }
+
+    /** The registered hyphenation dictionaries, packed (B15): installed on the
+     *  thread here and again by every stage that runs the text pass. */
+    final byte[] hyph;
 
     /** The config's job table as it was when this engine was built (D1300). */
     final nome.Port.Cells job = nome.Port.newCells();
@@ -551,6 +585,7 @@ public final class Engine {
     }
 
     private nome.Projection projectOnce(nome.Document d, nome.Medium given) {
+        nome.Port.installHyphenation(hyph);
         nome.Medium m = given;
         d.media(this, m);
         // The viewport is the first page's page area (D1225); see the Go host.
@@ -585,6 +620,7 @@ public final class Engine {
         p.medium = m;
         p.missing = nome.Port.cellsAt(info, nome.Projloop.pjInfoMissing());
         if (p.missing > 0) p.missingText = d.missingText(info);
+        p.missingHyphenation = d.missingHyphenation();
         if (svgRequest==1) p.prepareSVG(this,d);
         return p;
     }

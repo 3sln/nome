@@ -2908,6 +2908,63 @@ the first layout that needs another dictionary, then repeats that layout
 with the validated data.
 See [the dictionary inventory](test/hyphen/README.md).
 
+**Registered dictionaries (B15).** A dictionary is also a resource an
+embedder supplies: `Config.Hyphenation(tag, format, bytes)` in Go (an
+`error`), `Config::hyphenation` in Rust (a `Result`), `Config.hyphenation`
+in Java and `Config.Hyphenation` in C# (an `IllegalArgumentException` /
+`ArgumentException`), `config.hyphenation(tag, format, bytes)` in the
+WebAssembly SDK (an ordinary, non-fatal `Error`). The formats are open ones:
+`tex`, hyph-utf8's `hyph-xx.tex` (its `\patterns{}` and `\hyphenation{}`
+blocks, `%` comments, and the typesetting minima of its `hyphenmins:`
+header); `pat`, hyph-utf8's `hyph-xx.pat.txt`, white-space separated, a word
+with no digit read as an exception so the `.hyp.txt` may follow; and `dic`,
+LibreOffice/Hunspell's `hyph_xx_YY.dic` (an encoding line, UTF-8 or
+ISO8859-1; LEFTHYPHENMIN and RIGHTHYPHENMIN; libhyphen's non-standard
+patterns of the one shape above). Kin parses the bytes and packs them, at
+registration, into the same trie the built-in dictionaries are -- the
+generator's reading, so a built-in dictionary's source registered at run
+time is the built-in units exactly. The rules:
+
+1. **Refused at registration, with the reason.** A malformed tag (BCP 47
+   subtags of 1 to 8 letters or digits, the first 2 to 8 letters or the
+   private-use `x`, not ending in a singleton), an unknown format, bytes that
+   are not the encoding, a character that is not a letter, mark, digit, the
+   joiners or one of `.'’‐-`, two digits in a row, a pattern of 62 letters or
+   more, more than 63 distinct characters, `NEXTLEVEL` (a second, compound
+   level), a non-standard change that removes letters or rewrites the text
+   after the break, a repeated non-standard pattern, and a dictionary too
+   large to address are refused, naming the token and its line, and the
+   configuration is unchanged. Nothing panics. COMPOUNDLEFTHYPHENMIN and
+   COMPOUNDRIGHTHYPHENMIN qualify only the refused second level and are read
+   past; patterns over the presentation ligatures U+FB00-U+FB06 are left out,
+   as the generator leaves them out of English and Hungarian.
+2. **Precedence.** A registration answers for its tag and every tag it is a
+   prefix of at a `-` boundary, ASCII case-insensitively (RFC 4647 lookup):
+   `de-CH` answers `de-CH` and `de-CH-1996`, not `de` or `de-DE`, and `pl`
+   not `plx`. The longest registered match wins; a registered match outranks
+   the built-in dictionary of the primary subtag; then the built-in rule
+   above applies. A later registration for the same tag replaces the earlier.
+   A registered `tr` or `az` (and their subtags) folds case as Turkish does.
+   Its minima are the source's (two and two where it states none);
+   `hyphenate-limit-chars` overrides them as it does a built-in one's.
+3. **The library never fetches.** A dictionary is only ever bytes the
+   embedder registered or one nome ships. Text whose `hyphens: auto` asks for
+   a language neither answers breaks only at its own soft hyphens, and the
+   projection reports the warning beside the missing-glyph one
+   (`Projection.MissingHyphenation()`, Rust `missing_hyphenation()`, Java
+   `missingHyphenation()`, C# `MissingHyphenation()`): the distinct `lang`
+   tags, lower case, in document order, at most 32 (`pl, cy`); the CLI prints
+   it as `nome: warning: missing-hyphenation: ...`. An element with no `lang`
+   asks for no dictionary and is not reported.
+4. **Determinism.** The dictionaries an engine was built with are part of a
+   render's inputs, as its settings are: two engines with the same document,
+   settings and registered dictionary bytes render the same PDF in every
+   host, and an engine reads its configuration's registrations once, when it
+   is built. The packed registry is an execution input like a setting
+   (§5.5): installed in the engine's execution context and read by the text
+   pass through the port (`hyphenation-pack`), never handed down the call
+   graph. A configuration that registers none renders as it always did.
+
 ### 5.2 Host ports (hand-written per target, kin-tagged, linkage annotated)
 
 | Port | Answers | Why not ported |

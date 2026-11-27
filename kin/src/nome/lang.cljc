@@ -248,6 +248,38 @@
                               (vec (concat [t] (butlast heads) out
                                            (map int (apply str (apply concat words)))))))))
 
+;; ----------------------------------------------------------------- phrases
+;;
+;; MESSAGES A KIN MODULE SAYS, as data: `keywords` holds words a reader
+;; matches, lower case by rule; a phrase is text kin WRITES -- a refusal's
+;; wording (B15's dictionary registration) -- so it may hold any printable
+;; ASCII, capitals, spaces and punctuation included.
+;;
+;;     (defdata hr-phrases
+;;       :emitter nome.lang/phrases
+;;       :data ["no `\\patterns{...}` block" "..."]
+;;       :accessors {^I32 hr-phrase-at [^I32 ignored ^I32 i]})
+;;
+;; THE LAYOUT: [0] n, then a start and a length per phrase, then every
+;; phrase's bytes, one number each. A phrase's index is its position.
+
+(defn phrases
+  "The `nome.lang/phrases` data emitter: printable ASCII strings, laid out as
+  numbers and handed to `kin.lang/flat-array`."
+  [ctx {:keys [data] bound :binding :as decl}]
+  (let [ps (vec data)
+        _ (doseq [p ps]
+            (when-not (and (string? p) (re-matches #"[ -~]*" p))
+              (throw (ex-info (str "nome.lang/phrases: `" bound "` has " (pr-str p)
+                                   ", which is not printable ASCII.")
+                              {:binding bound :phrase p}))))
+        bytes-at (+ 1 (* 2 (count ps)))
+        starts (reductions + bytes-at (map count ps))]
+    (kl/flat-array ctx (assoc decl :data
+                              (vec (concat [(count ps)]
+                                           (interleave (butlast starts) (map count ps))
+                                           (map int (apply str ps))))))))
+
 ;; ------------------------------------------------------------- unit strings
 ;;
 ;; A TABLE TOO BIG TO BE CODE. `kin.lang/flat-array` writes a number per

@@ -1,0 +1,13 @@
+D1364 mutants: each baked into the kin source, re-emitted, the named gate run (bb unit go, bb engine "registered hyphenation", or the units-identity half of bb hyphen), the source restored.
+RED      M1 prefix boundary ignored -- unit
+RED      M2 merge keeps the lower value -- unit
+RED      M3 exception hyphen weight 10 -- unit
+SURVIVED M4 non-standard kept-before not checked -- unit
+RED      M5 same tag not replaced -- unit
+RED      M6 minima from generation, not typesetting -- unit
+RED      M7 registry never consulted by the text pass -- engine
+RED      M8 registered dictionary read one unit early -- unit
+RED      M9 Turkic flag dropped for registrations -- unit
+RED      M10 entries ranked least frequent first -- hyphen-units
+M4 survived first: its one refusal law failed on the length check before the letters were compared; the NEW law c1k/xk=k,1,2 (a change rewriting a kept letter) turned it:
+RED      M4 non-standard kept-before not checked -- unit

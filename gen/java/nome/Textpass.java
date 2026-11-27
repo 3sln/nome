@@ -418,12 +418,12 @@ public final class Textpass {
         }
         return -1;
     }
-    public static int tpHyphenSpan(nome.Port.Cells cps, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells galt, nome.Port.Cells out, nome.Port.Cells alts, int from, int to, int dict, nome.Port.Cells limits, int unrestricted) {
+    public static int tpHyphenSpan(byte[] reg, nome.Port.Cells cps, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells galt, nome.Port.Cells out, nome.Port.Cells alts, int from, int to, int dict, nome.Port.Cells limits, int unrestricted) {
         if (unrestricted == 1) {
-            return Lines.lnHyphensIn(cps, word, dotted, got, galt, out, alts, from, to, dict, 1, 1, -1);
+            return Lines.lnHyphensIn(reg, cps, word, dotted, got, galt, out, alts, from, to, dict, 1, 1, -1);
         }
-        int leading = Hyphen.hyLeft(dict);
-        int trailing = Hyphen.hyRight(dict);
+        int leading = Hyphen.hyLeft(reg, dict);
+        int trailing = Hyphen.hyRight(reg, dict);
         int whole = -1;
         if (nome.Port.cellsLen(limits) > 0) {
             int wantWhole = nome.Port.cellsAt(limits, 0);
@@ -442,14 +442,14 @@ public final class Textpass {
                 }
             }
         }
-        return Lines.lnHyphensIn(cps, word, dotted, got, galt, out, alts, from, to, dict, leading, trailing, whole);
+        return Lines.lnHyphensIn(reg, cps, word, dotted, got, galt, out, alts, from, to, dict, leading, trailing, whole);
     }
-    public static int tpHyphenPoints(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells cps, nome.Port.Cells owner, byte[] t, nome.Port.Cells rows, int el, int unrestricted, nome.Port.Cells out, nome.Port.Cells alts) {
+    public static int tpHyphenPoints(byte[] reg, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells cps, nome.Port.Cells owner, byte[] t, nome.Port.Cells rows, int el, int unrestricted, nome.Port.Cells out, nome.Port.Cells alts) {
         // Merge adjacent runs of the same content language before word
         // finding, so styling alone never creates a word boundary.
         // `alts` gets each point's non-standard insert, or -1.
         int n = nome.Port.cellsLen(cps);
-        int base = Usedtext.utHyphenLanguage(nodes, attrs, text, el);
+        int base = Usedtext.utHyphenLanguage(reg, nodes, attrs, text, el);
         nome.Port.Cells limits = nome.Port.newCells();
         nome.Port.Cells word = nome.Port.newCells();
         nome.Port.Cells dotted = nome.Port.newCells();
@@ -467,12 +467,12 @@ public final class Textpass {
                 if (id >= 0) {
                     int own = Para.paOwnerEl(boxes, nodes, id);
                     if ((own >= 0) && (own != el)) {
-                        next = Usedtext.utHyphenLanguage(nodes, attrs, text, own);
+                        next = Usedtext.utHyphenLanguage(reg, nodes, attrs, text, own);
                     }
                 }
                 if (dict != next) {
                     if (dict >= 0) {
-                        tpHyphenSpan(cps, word, dotted, got, galt, out, alts, from, i, dict, limits, unrestricted);
+                        tpHyphenSpan(reg, cps, word, dotted, got, galt, out, alts, from, i, dict, limits, unrestricted);
                     }
                     from = i;
                     dict = next;
@@ -482,7 +482,7 @@ public final class Textpass {
             i += 1;
         }
         if (dict >= 0) {
-            tpHyphenSpan(cps, word, dotted, got, galt, out, alts, from, n, dict, limits, unrestricted);
+            tpHyphenSpan(reg, cps, word, dotted, got, galt, out, alts, from, n, dict, limits, unrestricted);
         }
         return nome.Port.cellsLen(out);
     }
@@ -541,7 +541,7 @@ public final class Textpass {
         }
         return paragraph;
     }
-    public static int tpHyphenInsert(byte[] font, int alt, int before, int authored, nome.Port.Cells chars) {
+    public static int tpHyphenInsert(byte[] reg, byte[] font, int alt, int before, int authored, nome.Port.Cells chars) {
         // A non-standard break (P3.12) prints the dictionary's letters
         // before its hyphen: Hungarian `asz-szony` for `asszony`. They are
         // upper case after an upper-case letter, as `ASZ-SZONY`.
@@ -554,8 +554,8 @@ public final class Textpass {
                 upper = 1;
             }
         }
-        while (i < Hyphen.hyAltLength(alt)) {
-            int letter = Hyphen.hyAltLetter(alt, i);
+        while (i < Hyphen.hyAltLength(reg, alt)) {
+            int letter = Hyphen.hyAltLetter(reg, alt, i);
             int j = 0;
             nome.Port.cellsDrop(low, 0);
             if (upper == 1) {
@@ -593,7 +593,7 @@ public final class Textpass {
         }
         return 1;
     }
-    public static int tpHyphenShareMark(nome.Port.Cells memo, byte[][] faces, byte[] t, nome.Port.Cells rows, int element, int owner, int face, int pointSize, int script, int dir, int alt, int before, nome.Port.Cells glyphs, nome.Port.Cells marks, nome.Port.Cells advances, nome.Port.Cells last) {
+    public static int tpHyphenShareMark(byte[] reg, nome.Port.Cells memo, byte[][] faces, byte[] t, nome.Port.Cells rows, int element, int owner, int face, int pointSize, int script, int dir, int alt, int before, nome.Port.Cells glyphs, nome.Port.Cells marks, nome.Port.Cells advances, nome.Port.Cells last) {
         if ((alt < 0) && (nome.Port.cellsLen(last) == 5)) {
             if ((nome.Port.cellsAt(last, 0) == owner) && (nome.Port.cellsAt(last, 1) == face)) {
                 if ((nome.Port.cellsAt(last, 2) == pointSize) && (nome.Port.cellsAt(last, 3) == script)) {
@@ -609,7 +609,7 @@ public final class Textpass {
         byte[] font = (faces)[face];
         int upem = Textfaces.tfUpem(memo, face);
         if (alt >= 0) {
-            authored = tpHyphenInsert(font, alt, before, authored, chars);
+            authored = tpHyphenInsert(reg, font, alt, before, authored, chars);
         }
         int width = tpHyphenMark(font, face, pointSize, upem, script, dir, chars, authored, glyphs);
         int end = nome.Port.cellsLen(glyphs);
@@ -627,7 +627,7 @@ public final class Textpass {
         }
         return nome.Port.cellsLen(advances);
     }
-    public static int tpHyphenControlPoints(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells chface, nome.Port.Cells csizes, nome.Port.Cells scripts, nome.Port.Cells levels, int paragraph, nome.Port.Cells automatic, nome.Port.Cells alts, nome.Port.Cells points, nome.Port.Cells marks, nome.Port.Cells glyphs, nome.Port.Cells advances) {
+    public static int tpHyphenControlPoints(byte[] reg, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells chface, nome.Port.Cells csizes, nome.Port.Cells scripts, nome.Port.Cells levels, int paragraph, nome.Port.Cells automatic, nome.Port.Cells alts, nome.Port.Cells points, nome.Port.Cells marks, nome.Port.Cells glyphs, nome.Port.Cells advances) {
         int n = nome.Port.cellsLen(cps);
         int automaticCount = nome.Port.cellsLen(automatic);
         int scriptCount = nome.Port.cellsLen(scripts);
@@ -675,7 +675,7 @@ public final class Textpass {
                     int allowed = 0;
                     if (style != lastStyle) {
                         Usedtext.utHyphenLimits(t, rows, style, limits);
-                        dictionary = Usedtext.utHyphenLanguage(nodes, attrs, text, style);
+                        dictionary = Usedtext.utHyphenLanguage(reg, nodes, attrs, text, style);
                         mode = Usedtext.utHyphens(t, rows, style);
                         lastStyle = style;
                     }
@@ -685,8 +685,8 @@ public final class Textpass {
                         }
                     } else if ((mode == Lines.lnHyAuto()) && (dictionary >= 0)) {
                         allowed = 1;
-                        leadMin = Hyphen.hyLeft(dictionary);
-                        tailMin = Hyphen.hyRight(dictionary);
+                        leadMin = Hyphen.hyLeft(reg, dictionary);
+                        tailMin = Hyphen.hyRight(reg, dictionary);
                     }
                     if (allowed == 1) {
                         if (Lines.lnHyphenMinima(limits, prefix, suffix, leadMin, tailMin) == 1) {
@@ -707,7 +707,7 @@ public final class Textpass {
                             if (cp == 173) {
                                 autoAlt = -1;
                             }
-                            int mark = tpHyphenShareMark(memo, faces, t, rows, style, b, face, size, otScript, direction, autoAlt, cp, glyphs, marks, advances, markKey);
+                            int mark = tpHyphenShareMark(reg, memo, faces, t, rows, style, b, face, size, otScript, direction, autoAlt, cp, glyphs, marks, advances, markKey);
                             nome.Port.cellsSet(points, i, mark);
                         }
                     }
@@ -2515,6 +2515,7 @@ public final class Textpass {
         int zonePlan = -1;
         nome.Port.Cells hyps = nome.Port.newCells();
         nome.Port.Cells hyalts = nome.Port.newCells();
+        byte[] reg = nome.Port.hyphenationPack();
         int controlled = 0;
         if ((softHyphen == 1) || (hmode == Lines.lnHyAuto())) {
             if (Usedtext.utSparseCount(rows, Usedtext.usHyphenateLimitLines()) > 0) {
@@ -2534,7 +2535,7 @@ public final class Textpass {
         // paragraph with one takes the per-point marks below.
         if ((controlled == 0) && (hmode == Lines.lnHyAuto())) {
             if (nome.Port.cellsLen(flts) == 0) {
-                if (tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, 0, hyps, hyalts) > 0) {
+                if (tpHyphenPoints(reg, boxes, nodes, attrs, text, cps, owner, t, rows, el, 0, hyps, hyalts) > 0) {
                     if (tpHasAlt(hyalts) == 1) {
                         controlled = 1;
                     }
@@ -2547,9 +2548,9 @@ public final class Textpass {
             nome.Port.Cells rawBreaks = nome.Port.newCells();
             nome.Port.Cells alts = nome.Port.newCells();
             if (hmode == Lines.lnHyAuto()) {
-                tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic, alts);
+                tpHyphenPoints(reg, boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic, alts);
             }
-            tpHyphenControlPoints(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, alts, points, hmarks, hglyphs, hadvances);
+            tpHyphenControlPoints(reg, boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, alts, points, hmarks, hglyphs, hadvances);
             Lines.lnFitHyphensControlled(cps, buf, lx, points, hadvances, avail, indent, lineLimit, lens, zonePlan, flts, lh, rawBreaks, spots);
             count = Para.paUnpackHyphenLines(rawBreaks, out, hflags);
         }

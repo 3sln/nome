@@ -25,6 +25,7 @@
 package nome
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -39,6 +40,7 @@ import (
 	"nome/dom"
 	"nome/expand"
 	"nome/extension"
+	"nome/hyphenreg"
 	"nome/impose"
 	"nome/limits"
 	"nome/pdfjob"
@@ -536,6 +538,37 @@ type Config struct {
 	provider  Provider
 	// Optional font packs registered by FontPack, keyed by catalogue face id.
 	packs map[int32][]byte
+	// hyph is the hyphenation dictionaries registered by Hyphenation (B15),
+	// `nome.hyphenreg`'s registry; `New` packs it into the engine's
+	// execution context.
+	hyph *port.Cells
+}
+
+// Hyphenation registers a hyphenation dictionary for a BCP 47 language tag
+// (SPEC 5.3, B15) from its bytes in an open format: `tex` (hyph-utf8's
+// `hyph-xx.tex`, with `\patterns{}` and `\hyphenation{}`), `pat` (hyph-utf8's
+// `hyph-xx.pat.txt`; words without digits are exceptions, so the `.hyp.txt`
+// may follow) or `dic` (LibreOffice/Hunspell's `hyph_xx_YY.dic`, with
+// LEFTHYPHENMIN, RIGHTHYPHENMIN and libhyphen's non-standard patterns that add
+// letters before the hyphen). Kin parses and packs it at this call; what it
+// cannot hold is refused here with the reason, and the config is unchanged.
+//
+// A registered dictionary answers for its tag and every tag it is a prefix
+// of (`de-CH` for `de-CH-1996`), the longest registered match winning, and
+// outranks nome's built-in dictionary for those tags; a later registration
+// for the same tag replaces the earlier one. The library never fetches a
+// dictionary: a `lang` neither a registration nor a built-in dictionary
+// answers is hyphenated by hand only, and `Projection.MissingHyphenation`
+// says so.
+func (c *Config) Hyphenation(tag, format string, dictionary []byte) error {
+	if c.hyph == nil {
+		c.hyph = port.NewCells()
+	}
+	msg := port.NewBytes()
+	if hyphenreg.HrRegister(c.hyph, []byte(tag), []byte(format), dictionary, msg) != 1 {
+		return errors.New(string(msg.V))
+	}
+	return nil
 }
 
 // Provider registers where an expander's `acquire` goes -- SPEC §2.0.2.
@@ -960,7 +993,12 @@ func New(cfg *Config) *Engine {
 	if cfg.job != nil {
 		port.CellsAppend(copied.job, cfg.job, 0, port.CellsLen(cfg.job))
 	}
-	copied.execution = port.NewExecutionContext(copied.settings, copied.limits)
+	pack := port.NewBytes()
+	if cfg.hyph != nil {
+		hyphenreg.HrPack(cfg.hyph, pack)
+	}
+	copied.hyph = nil
+	copied.execution = port.NewExecutionContext(copied.settings, copied.limits).WithHyphenation(pack.V)
 	copied.execution.PublishDefaults()
 	copied.expanders = append([]registration(nil), cfg.expanders...)
 	copied.resolvers = append([]schemeResolver(nil), cfg.resolvers...)

@@ -13,30 +13,119 @@ pub fn hy_lower(cp: i32) -> i32 {
     }
     return cp;
 }
-pub fn hy_left(dictionary: i32) -> i32 {
-    return HYPH_DICTIONARIES[(dictionary * 4 + 1) as usize];
+pub fn hy_be32(reg: &[u8], at: i32) -> i32 {
+    return (((((crate::port::blob_u8(reg, at) * 256) + crate::port::blob_u8(reg, at + 1)) * 256) + crate::port::blob_u8(reg, at + 2)) * 256) + crate::port::blob_u8(reg, at + 3);
 }
-pub fn hy_right(dictionary: i32) -> i32 {
-    return HYPH_DICTIONARIES[(dictionary * 4 + 2) as usize];
-}
-pub fn hy_turkic(dictionary: i32) -> i32 {
-    // 1 for a dictionary whose words fold case as Turkish does (D1363).
-    if (dictionary < 0) || (dictionary >= 11) {
+pub fn hy_registered_count(reg: &[u8]) -> i32 {
+    if crate::port::blob_len(reg) < 4 {
         return 0;
     }
-    return HYPH_TURKIC[(dictionary * 1 + 0) as usize];
+    return hy_be32(reg, 0);
 }
-pub(crate) fn hy_fixed(at: i32, n: i32) -> i32 {
+pub fn hy_registered_record(k: i32) -> i32 {
+    // Where registered dictionary k's directory record starts.
+    return 4 + (16 * k);
+}
+pub(crate) fn hy_builtin_header(dictionary: i32) -> i32 {
+    let header: i32 = HYPH_DICTIONARIES[(dictionary * 4 + 0) as usize];
+    return header;
+}
+pub fn hy_meta(reg: &[u8], dictionary: i32, f: i32) -> i32 {
+    // A dictionary's field: 0 its first unit, 1 left-min, 2 right-min,
+    // 3 has-non-standard-points, 4 Turkic case folding.
+    let builtin: i32 = 11;
+    if dictionary < builtin {
+        if f == 0 {
+            return hy_builtin_header(dictionary);
+        }
+        if f == 4 {
+            if (dictionary < 0) || (dictionary >= 11) {
+                return 0;
+            }
+            return HYPH_TURKIC[(dictionary * 1 + 0) as usize];
+        }
+        return HYPH_DICTIONARIES[(dictionary * 4 + f) as usize];
+    }
+    let rec: i32 = hy_registered_record(dictionary - builtin);
+    if f == 0 {
+        return hy_static_units() + hy_be32(reg, rec);
+    }
+    return crate::port::blob_u8(reg, rec + (8 + f));
+}
+pub fn hy_left(reg: &[u8], dictionary: i32) -> i32 {
+    return hy_meta(reg, dictionary, 1);
+}
+pub fn hy_right(reg: &[u8], dictionary: i32) -> i32 {
+    return hy_meta(reg, dictionary, 2);
+}
+pub fn hy_turkic(reg: &[u8], dictionary: i32) -> i32 {
+    // 1 for a dictionary whose words fold case as Turkish does (D1363).
+    if dictionary < 0 {
+        return 0;
+    }
+    // A built-in one read directly: this is asked once a letter.
+    if dictionary < 11 {
+        return HYPH_TURKIC[(dictionary * 1 + 0) as usize];
+    }
+    return hy_meta(reg, dictionary, 4);
+}
+pub(crate) fn hy_tag_lower(c: i32) -> i32 {
+    if (c >= 65) && (c <= 90) {
+        return c + 32;
+    }
+    return c;
+}
+pub fn hy_registered_find(reg: &[u8], text: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The registered dictionary a language tag `text[from, to)` asks
+    // for, or -1: RFC 4647's lookup -- the registered tag that is the
+    // whole tag or a prefix of it ending at a `-`, ASCII case-folded;
+    // the longest wins, so `de-CH` outranks `de` for `de-CH-1996`.
+    let n: i32 = hy_registered_count(reg);
+    let mut best: i32 = -1;
+    let mut best_len: i32 = -1;
+    let mut k: i32 = 0;
+    while k < n {
+        let rec: i32 = hy_registered_record(k);
+        let tag: i32 = hy_be32(reg, rec + 4);
+        let tlen: i32 = crate::port::blob_u8(reg, rec + 8);
+        let mut same: i32 = 1;
+        let mut i: i32 = 0;
+        if tlen > (to - from) {
+            same = 0;
+        }
+        while (same == 1) && (i < tlen) {
+            if hy_tag_lower(crate::port::cells_at(text, from + i)) != crate::port::blob_u8(reg, tag + i) {
+                same = 0;
+            }
+            i += 1;
+        }
+        if (same == 1) && (tlen < (to - from)) {
+            if crate::port::cells_at(text, from + tlen) != 45 {
+                same = 0;
+            }
+        }
+        if (same == 1) && (tlen > best_len) {
+            best = k;
+            best_len = tlen;
+        }
+        k += 1;
+    }
+    if best < 0 {
+        return -1;
+    }
+    return 11 + best;
+}
+pub(crate) fn hy_fixed(reg: &[u8], at: i32, n: i32) -> i32 {
     // A number written in `n` units, high first.
     let mut x: i32 = 0;
     let mut i: i32 = 0;
     while i < n {
-        x = (x * 64) + hy_unit(at + i);
+        x = (x * 64) + hy_unit_in(reg, at + i);
         i += 1;
     }
     return x;
 }
-pub(crate) fn hy_varint(at: i32) -> i32 {
+pub(crate) fn hy_varint(reg: &[u8], at: i32) -> i32 {
     // A varint -- five bits a unit, low first, 32 on all but the last --
     // as its value times 8 plus the units it took.
     let mut x: i32 = 0;
@@ -44,7 +133,7 @@ pub(crate) fn hy_varint(at: i32) -> i32 {
     let mut n: i32 = 0;
     let mut more: i32 = 1;
     while more == 1 {
-        let u: i32 = hy_unit(at + n);
+        let u: i32 = hy_unit_in(reg, at + n);
         n += 1;
         if u < 32 {
             x += u * scale;
@@ -56,13 +145,13 @@ pub(crate) fn hy_varint(at: i32) -> i32 {
     }
     return (x * 8) + n;
 }
-pub(crate) fn hy_symbol(header: i32, cp: i32) -> i32 {
+pub(crate) fn hy_symbol(reg: &[u8], header: i32, cp: i32) -> i32 {
     // A letter's index in the dictionary's alphabet, or -1.
     let mut lo: i32 = 0;
-    let mut hi: i32 = hy_unit(header) - 1;
+    let mut hi: i32 = hy_unit_in(reg, header) - 1;
     while lo <= hi {
         let mid: i32 = lo + ((hi - lo) / 2);
-        let letter: i32 = hy_fixed((header + 1) + (mid * 3), 3);
+        let letter: i32 = hy_fixed(reg, (header + 1) + (mid * 3), 3);
         if letter == cp {
             return mid;
         }
@@ -74,7 +163,7 @@ pub(crate) fn hy_symbol(header: i32, cp: i32) -> i32 {
     }
     return -1;
 }
-pub(crate) fn hy_child(first: i32, symbol: i32) -> i32 {
+pub(crate) fn hy_child(reg: &[u8], first: i32, symbol: i32) -> i32 {
     // The record among the siblings from `first` whose letter is
     // `symbol`, or -1. Siblings are sorted, so a larger one ends it.
     if symbol < 0 {
@@ -82,48 +171,48 @@ pub(crate) fn hy_child(first: i32, symbol: i32) -> i32 {
     }
     let mut at: i32 = first;
     while at >= 0 {
-        let letter: i32 = hy_unit(at);
+        let letter: i32 = hy_unit_in(reg, at);
         if letter == symbol {
             return at;
         }
         if letter > symbol {
             return -1;
         }
-        let packed: i32 = hy_varint(at + 1);
+        let packed: i32 = hy_varint(reg, at + 1);
         let flags: i32 = packed / 8;
         if (flags % 2) == 1 {
             return -1;
         }
         at = (at + 1) + (packed % 8);
         if ((flags / 2) % 2) == 1 {
-            let skip: i32 = hy_varint(at);
+            let skip: i32 = hy_varint(reg, at);
             at = (at + (skip % 8)) + (skip / 8);
         }
     }
     return -1;
 }
-pub(crate) fn hy_own(alts: i32, slot: i32) -> i32 {
+pub(crate) fn hy_own(reg: &[u8], alts: i32, slot: i32) -> i32 {
     // The point an entry, whose point count is at `alts`, has at gap
     // `slot` of its pattern, or -1.
-    let n: i32 = hy_unit(alts);
+    let n: i32 = hy_unit_in(reg, alts);
     let mut at: i32 = alts + 1;
     let mut i: i32 = 0;
     while i < n {
-        if hy_unit(at) == slot {
+        if hy_unit_in(reg, at) == slot {
             return at;
         }
-        at = (at + 2) + (3 * hy_unit(at + 1));
+        at = (at + 2) + (3 * hy_unit_in(reg, at + 1));
         i += 1;
     }
     return -1;
 }
-pub fn hy_alt_length(alt: i32) -> i32 {
-    return hy_unit(alt + 1);
+pub fn hy_alt_length(reg: &[u8], alt: i32) -> i32 {
+    return hy_unit_in(reg, alt + 1);
 }
-pub fn hy_alt_letter(alt: i32, i: i32) -> i32 {
-    return hy_fixed((alt + 2) + (i * 3), 3);
+pub fn hy_alt_letter(reg: &[u8], alt: i32, i: i32) -> i32 {
+    return hy_fixed(reg, (alt + 2) + (i * 3), 3);
 }
-pub(crate) fn hy_dotted_letter(mut dotted: &mut crate::port::Cells, cp: i32, dictionary: i32) -> i32 {
+pub(crate) fn hy_dotted_letter(reg: &[u8], mut dotted: &mut crate::port::Cells, cp: i32, dictionary: i32) -> i32 {
     if dictionary == 0 {
         crate::port::cells_push(dotted, hy_lower(cp));
         return 0;
@@ -136,7 +225,7 @@ pub(crate) fn hy_dotted_letter(mut dotted: &mut crate::port::Cells, cp: i32, dic
     // (SpecialCasing.txt's `tr` rows), where Unicode's default folds `I`
     // to `i` and `İ` to two characters no pattern has. A decomposed `İ`
     // (`I` U+0307) is already composed here (`nome.hyphen`'s NFC).
-    if hy_turkic(dictionary) == 1 {
+    if hy_turkic(reg, dictionary) == 1 {
         if cp == 73 {
             crate::port::cells_push(dotted, 305);
             return 0;
@@ -153,26 +242,26 @@ pub(crate) fn hy_dotted_letter(mut dotted: &mut crate::port::Cells, cp: i32, dic
     }
     return 0;
 }
-pub(crate) fn hy_apply(mut out: &mut crate::port::Cells, mut alt: &mut crate::port::Cells, entry: i32, at: i32, has_alts: i32) -> i32 {
+pub(crate) fn hy_apply(reg: &[u8], mut out: &mut crate::port::Cells, mut alt: &mut crate::port::Cells, entry: i32, at: i32, has_alts: i32) -> i32 {
     // One pattern's entry, the pattern starting at dotted's `at`.
-    let start: i32 = hy_unit(entry);
-    let width: i32 = hy_unit(entry + 1);
+    let start: i32 = hy_unit_in(reg, entry);
+    let width: i32 = hy_unit_in(reg, entry + 1);
     let alts: i32 = (entry + 2) + width;
-    let own_count: i32 = hy_unit(alts);
+    let own_count: i32 = hy_unit_in(reg, alts);
     let mut v: i32 = 0;
     while v < width {
         let slot: i32 = (at + start) + v;
-        let value: i32 = hy_unit((entry + 2) + v);
+        let value: i32 = hy_unit_in(reg, (entry + 2) + v);
         if slot < crate::port::cells_len(out) {
             let held: i32 = crate::port::cells_at(out, slot);
             if value > held {
                 crate::port::cells_set(out, slot, value);
                 if has_alts == 1 {
-                    crate::port::cells_set(alt, slot, hy_own(alts, start + v));
+                    crate::port::cells_set(alt, slot, hy_own(reg, alts, start + v));
                 }
             }
             if (value == held) && (own_count > 0) {
-                let own: i32 = hy_own(alts, start + v);
+                let own: i32 = hy_own(reg, alts, start + v);
                 if own >= 0 {
                     crate::port::cells_set(alt, slot, own);
                 }
@@ -182,42 +271,42 @@ pub(crate) fn hy_apply(mut out: &mut crate::port::Cells, mut alt: &mut crate::po
     }
     return 0;
 }
-pub(crate) fn hy_walk(dotted: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut alt: &mut crate::port::Cells, header: i32, at: i32, has_alts: i32) -> i32 {
+pub(crate) fn hy_walk(reg: &[u8], dotted: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut alt: &mut crate::port::Cells, header: i32, at: i32, has_alts: i32) -> i32 {
     // Every pattern starting at dotted's `at`, shortest first: the
     // walk down the trie along the word's symbols.
     let dn: i32 = crate::port::cells_len(dotted);
-    let size: i32 = hy_unit(header);
+    let size: i32 = hy_unit_in(reg, header);
     let first: i32 = crate::port::cells_at(dotted, at);
     if first < 0 {
         return 0;
     }
-    let relative: i32 = hy_fixed((header + 1) + ((size * 3) + (first * 4)), 4);
+    let relative: i32 = hy_fixed(reg, (header + 1) + ((size * 3) + (first * 4)), 4);
     let mut node: i32 = -1;
     let mut k: i32 = at;
     if relative > 0 {
         node = header + relative;
     }
     while node >= 0 {
-        let packed: i32 = hy_varint(node + 1);
+        let packed: i32 = hy_varint(reg, node + 1);
         let flags: i32 = packed / 8;
         let entry: i32 = flags / 4;
         let kids: i32 = (flags / 2) % 2;
         let mut child: i32 = (node + 1) + (packed % 8);
         if (kids == 1) && ((flags % 2) == 0) {
-            child += hy_varint(child) % 8;
+            child += hy_varint(reg, child) % 8;
         }
         if entry > 0 {
-            hy_apply(out, alt, header + hy_fixed((header + 1) + ((size * 7) + ((entry - 1) * 4)), 4), at, has_alts);
+            hy_apply(reg, out, alt, header + hy_fixed(reg, (header + 1) + ((size * 7) + ((entry - 1) * 4)), 4), at, has_alts);
         }
         node = -1;
         k += 1;
         if (kids == 1) && (k < dn) {
-            node = hy_child(child, crate::port::cells_at(dotted, k));
+            node = hy_child(reg, child, crate::port::cells_at(dotted, k));
         }
     }
     return 0;
 }
-pub(crate) fn hy_points_in(word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut alt: &mut crate::port::Cells, dictionary: i32) -> i32 {
+pub fn hy_points_in(reg: &[u8], word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut alt: &mut crate::port::Cells, dictionary: i32) -> i32 {
     // The priority at every position of the word, highest wins.
     // 
     // `dotted` is the word lower-cased with a dot at each end, because
@@ -235,12 +324,12 @@ pub(crate) fn hy_points_in(word: &mut crate::port::Cells, mut dotted: &mut crate
     // `alt` is empty for a dictionary with no non-standard points, and
     // otherwise holds the winning insert at each position, or -1.
     let n: i32 = crate::port::cells_len(word);
-    let has_alts: i32 = HYPH_DICTIONARIES[(dictionary * 4 + 3) as usize];
+    let has_alts: i32 = hy_meta(reg, dictionary, 3);
     crate::port::cells_drop(dotted, 0);
     crate::port::cells_push(dotted, 46);
     let mut i: i32 = 0;
     while i < n {
-        hy_dotted_letter(dotted, crate::port::cells_at(word, i), dictionary);
+        hy_dotted_letter(reg, dotted, crate::port::cells_at(word, i), dictionary);
         i += 1;
     }
     crate::port::cells_push(dotted, 46);
@@ -255,23 +344,23 @@ pub(crate) fn hy_points_in(word: &mut crate::port::Cells, mut dotted: &mut crate
         }
         k += 1;
     }
-    let header: i32 = HYPH_DICTIONARIES[(dictionary * 4 + 0) as usize];
+    let header: i32 = hy_meta(reg, dictionary, 0);
     let mut s: i32 = 0;
     let mut at: i32 = 0;
     if header < 0 {
         return 0;
     }
     while s < dn {
-        crate::port::cells_set(dotted, s, hy_symbol(header, crate::port::cells_at(dotted, s)));
+        crate::port::cells_set(dotted, s, hy_symbol(reg, header, crate::port::cells_at(dotted, s)));
         s += 1;
     }
     while at < (dn - 1) {
-        hy_walk(dotted, out, alt, header, at, has_alts);
+        hy_walk(reg, dotted, out, alt, header, at, has_alts);
         at += 1;
     }
     return 0;
 }
-pub fn hy_breaks_in(word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut alt: &mut crate::port::Cells, left: i32, right: i32, dictionary: i32) -> i32 {
+pub fn hy_breaks_in(reg: &[u8], word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut alt: &mut crate::port::Cells, left: i32, right: i32, dictionary: i32) -> i32 {
     // Where the word may break: one cell per break, counted in
     // LETTERS, so 2 means `after two letters`. `out` is reused for the
     // answer once the priorities have been read out of it.
@@ -283,7 +372,7 @@ pub fn hy_breaks_in(word: &mut crate::port::Cells, mut dotted: &mut crate::port:
     // `alt` comes back beside `out`: each break's non-standard insert
     // (`hy-alt-length`, `hy-alt-letter`), or -1 for a plain break.
     let n: i32 = crate::port::cells_len(word);
-    hy_points_in(word, dotted, out, alt, dictionary);
+    hy_points_in(reg, word, dotted, out, alt, dictionary);
     let has_alt: i32 = crate::port::cells_len(alt);
     let mut i: i32 = 0;
     let mut keep: i32 = 0;
@@ -315,7 +404,9 @@ pub fn hy_breaks_in(word: &mut crate::port::Cells, mut dotted: &mut crate::port:
     return 0;
 }
 pub fn hy_breaks(word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut alt: &mut crate::port::Cells, left: i32, right: i32) -> i32 {
-    return hy_breaks_in(word, dotted, out, alt, left, right, 0);
+    // English, the built-in dictionary 0: no registry is read.
+    let none: &mut Vec<u8> = &mut Vec::<u8>::new();
+    return hy_breaks_in(&(none)[..], word, dotted, out, alt, left, right, 0);
 }
 pub(crate) fn hy_probe_cp(i: i32) -> i32 {
     // `hyphenation`, which is the word Liang's thesis uses and which
@@ -358,6 +449,7 @@ pub fn probe(mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Ce
     // are where an arm could be off by one without the patterns
     // noticing.
     let mut acc: i32 = 419;
+    let none: &mut Vec<u8> = &mut Vec::<u8>::new();
     let alt: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     crate::port::cells_drop(word, 0);
@@ -365,7 +457,7 @@ pub fn probe(mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Ce
         crate::port::cells_push(word, hy_probe_cp(i));
         i += 1;
     }
-    hy_points_in(word, dotted, out, alt, 0);
+    hy_points_in(&(none)[..], word, dotted, out, alt, 0);
     let n: i32 = crate::port::cells_len(out);
     let mut k: i32 = 0;
     acc = (acc * 31) + (n + 1);

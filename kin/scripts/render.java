@@ -45,6 +45,15 @@ public class Render {
                 if (eq > 0) cfg.fontPack(spec.substring(0, eq), Files.readAllBytes(Path.of(spec.substring(eq + 1))));
             }
         }
+        // NOME_HYPHENATION=tag=format:path;... registers hyphenation dictionaries (B15).
+        String dictionaries = System.getenv("NOME_HYPHENATION");
+        if (dictionaries != null) {
+            for (String spec : dictionaries.split(";")) {
+                int eq = spec.indexOf('='), colon = spec.indexOf(':');
+                if (eq > 0 && colon > eq) cfg.hyphenation(spec.substring(0, eq), spec.substring(eq + 1, colon),
+                    Files.readAllBytes(Path.of(spec.substring(colon + 1))));
+            }
+        }
         int colon = base.indexOf(':');
         cfg.resolver(colon < 0 ? "" : base.substring(0, colon), u -> {
             if (!u.startsWith(b)) return nome.Resources.Outcome.absent();

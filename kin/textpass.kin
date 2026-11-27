@@ -36,7 +36,7 @@
                                      tcx-state-finish tcx-state-read]]
             [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
                                new-cells let-scratch cells-reserve]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop
+            [nome.port :refer [hyphenation-pack cells-at cells-len cells-push cells-drop
                                cells-set cells-append cells-fill blob-u8]]
             [nome.boxtree :refer [bx-marker bx-count bx-at bx-kid bf-el bf-outer
                                   bf-inner bf-count]]
@@ -505,14 +505,14 @@
 ;; its own: the TEXT (gathered, its white space collapsed, its lines' counting
 ;; settled, transformed), the SHAPING (levels, scripts, a face and a size a
 ;; character, the shaper a run at a time, the objects and the spacing), the
-(defn ^I32 tp-hyphen-span [^Cells cps ^:mut ^Cells word ^:mut ^Cells dotted
+(defn ^I32 tp-hyphen-span [^Blob reg ^Cells cps ^:mut ^Cells word ^:mut ^Cells dotted
                            ^:mut ^Cells got ^:mut ^Cells galt ^:mut ^Cells out
                            ^:mut ^Cells alts ^I32 from ^I32 to
                            ^I32 dict ^Cells limits ^I32 unrestricted]
   (if (== unrestricted 1)
-    (return (ln-hyphens-in cps word dotted got galt out alts from to dict 1 1 -1)))
-  (let [^:mut ^I32 leading (hy-left dict)
-        ^:mut ^I32 trailing (hy-right dict)
+    (return (ln-hyphens-in reg cps word dotted got galt out alts from to dict 1 1 -1)))
+  (let [^:mut ^I32 leading (hy-left reg dict)
+        ^:mut ^I32 trailing (hy-right reg dict)
         ^:mut ^I32 whole -1]
     (if (> (cells-len limits) 0)
       (let [^I32 want-whole (cells-at limits 0)
@@ -523,16 +523,16 @@
               (if (>= want-whole 0) (set whole want-whole))
               (if (>= want-leading 0) (set leading want-leading))
               (if (>= want-trailing 0) (set trailing want-trailing))))))
-    (return (ln-hyphens-in cps word dotted got galt out alts from to dict leading trailing whole))))
+    (return (ln-hyphens-in reg cps word dotted got galt out alts from to dict leading trailing whole))))
 
-(defn ^I32 tp-hyphen-points [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+(defn ^I32 tp-hyphen-points [^Blob reg ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                             ^Cells cps ^Cells owner ^Blob t ^Cells rows ^I32 el
                             ^I32 unrestricted ^:mut ^Cells out ^:mut ^Cells alts]
   (comment "Merge adjacent runs of the same content language before word")
   (comment "finding, so styling alone never creates a word boundary.")
   (comment "`alts` gets each point's non-standard insert, or -1.")
   (let [^I32 n (cells-len cps)
-        ^I32 base (ut-hyphen-language nodes attrs text el)
+        ^I32 base (ut-hyphen-language reg nodes attrs text el)
         ^Cells limits (new-cells)
         ^Cells word (new-cells)
         ^Cells dotted (new-cells)
@@ -550,16 +550,16 @@
                 (if (>= id 0)
                   (let [^I32 own (pa-owner-el boxes nodes id)]
                     (if (and (>= own 0) (!= own el))
-                      (set next (ut-hyphen-language nodes attrs text own)))))
+                      (set next (ut-hyphen-language reg nodes attrs text own)))))
                 (if (!= dict next)
                   (do (if (>= dict 0)
-                        (tp-hyphen-span cps word dotted got galt out alts from i dict limits unrestricted))
+                        (tp-hyphen-span reg cps word dotted got galt out alts from i dict limits unrestricted))
                       (set from i)
                       (set dict next)))
                 (set previous id))))
           (set i (+ i 1))))
     (if (>= dict 0)
-      (tp-hyphen-span cps word dotted got galt out alts from n dict limits unrestricted)))
+      (tp-hyphen-span reg cps word dotted got galt out alts from n dict limits unrestricted)))
   (return (cells-len out)))
 
 (defn ^I32 tp-has-alt [^Cells alts]
@@ -605,7 +605,7 @@
     (if (>= el 0) (return el)))
   (return paragraph))
 
-(defn ^I32 tp-hyphen-insert [^Blob font ^I32 alt ^I32 before ^I32 authored
+(defn ^I32 tp-hyphen-insert [^Blob reg ^Blob font ^I32 alt ^I32 before ^I32 authored
                              ^:mut ^Cells chars]
   (comment "A non-standard break (P3.12) prints the dictionary's letters")
   (comment "before its hyphen: Hungarian `asz-szony` for `asszony`. They are")
@@ -614,8 +614,8 @@
         ^:mut ^I32 upper 0 ^:mut ^I32 i 0]
     (if (== (cm-map (cm-lower) before low) 1)
       (if (!= (cells-at low 0) before) (set upper 1)))
-    (while (< i (hy-alt-length alt))
-      (let [^I32 letter (hy-alt-letter alt i)
+    (while (< i (hy-alt-length reg alt))
+      (let [^I32 letter (hy-alt-letter reg alt i)
             ^:mut ^I32 j 0]
         (cells-drop low 0)
         (if (== upper 1)
@@ -639,7 +639,7 @@
         (do (cells-push chars (cells-at made m)) (set m (+ m 1))))))
   (return 1))
 
-(defn ^I32 tp-hyphen-share-mark [^Cells memo ^Blobs faces
+(defn ^I32 tp-hyphen-share-mark [^Blob reg ^Cells memo ^Blobs faces
                                  ^Blob t ^Cells rows ^I32 element ^I32 owner
                                  ^I32 face ^I32 point-size ^I32 script ^I32 dir
                                  ^I32 alt ^I32 before
@@ -657,7 +657,7 @@
         ^Blob font (blobs-at faces face)
         ^I32 upem (tf-upem memo face)]
     (if (>= alt 0)
-      (set authored (tp-hyphen-insert font alt before authored chars)))
+      (set authored (tp-hyphen-insert reg font alt before authored chars)))
     (let [^I32 width (tp-hyphen-mark font face point-size upem script dir chars authored glyphs)
           ^I32 end (cells-len glyphs)]
     (cells-push marks owner)
@@ -670,7 +670,7 @@
           (cells-push last script) (cells-push last dir)))
     (return (cells-len advances)))))
 
-(defn ^I32 tp-hyphen-control-points [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+(defn ^I32 tp-hyphen-control-points [^Blob reg ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                                     ^Blob t ^Cells rows ^Blobs faces ^Cells memo
                                     ^Cells cps ^Cells owner ^Cells chface ^Cells csizes
                                     ^Cells scripts ^Cells levels ^I32 paragraph
@@ -710,15 +710,15 @@
                     ^:mut ^I32 allowed 0]
                 (if (!= style last-style)
                   (do (ut-hyphen-limits t rows style limits)
-                      (set dictionary (ut-hyphen-language nodes attrs text style))
+                      (set dictionary (ut-hyphen-language reg nodes attrs text style))
                       (set mode (ut-hyphens t rows style))
                       (set last-style style)))
                 (if (== cp 173)
                   (if (!= mode (ln-hy-none)) (set allowed 1))
                   (if (and (== mode (ln-hy-auto)) (>= dictionary 0))
                     (do (set allowed 1)
-                        (set lead-min (hy-left dictionary))
-                        (set tail-min (hy-right dictionary)))))
+                        (set lead-min (hy-left reg dictionary))
+                        (set tail-min (hy-right reg dictionary)))))
                 (if (== allowed 1)
                   (if (== (ln-hyphen-minima limits prefix suffix lead-min tail-min) 1)
                     (let [^I32 b (cells-at owner i)
@@ -736,7 +736,7 @@
                       (if (< i level-count)
                         (set direction (rem (cells-at levels i) 2)))
                       (if (== cp 173) (set auto-alt -1))
-                      (let [^I32 mark (tp-hyphen-share-mark memo faces t rows style b face size ot-script
+                      (let [^I32 mark (tp-hyphen-share-mark reg memo faces t rows style b face size ot-script
                                                            direction auto-alt cp glyphs marks advances mark-key)]
                         (cells-set points i mark)))))))
             (set i after)))
@@ -2342,6 +2342,7 @@
                   ^:mut ^I32 line-limit -1
                   ^:mut ^I32 zone-plan -1
                   ^Cells hyps (new-cells) ^Cells hyalts (new-cells)
+                  ^Blob reg (hyphenation-pack)
                   ^:mut ^I32 controlled 0]
               (if (or (== soft-hyphen 1) (== hmode (ln-hy-auto)))
                 (do (if (> (ut-sparse-count rows (us-hyphenate-limit-lines)) 0)
@@ -2357,15 +2358,15 @@
               (comment "paragraph with one takes the per-point marks below.")
               (if (and (== controlled 0) (== hmode (ln-hy-auto)))
                 (if (== (cells-len flts) 0)
-                  (if (> (tp-hyphen-points boxes nodes attrs text cps owner t rows el 0 hyps hyalts) 0)
+                  (if (> (tp-hyphen-points reg boxes nodes attrs text cps owner t rows el 0 hyps hyalts) 0)
                     (if (== (tp-has-alt hyalts) 1)
                       (set controlled 1)))))
               (if (== controlled 1)
                 (let [^Cells automatic (new-cells) ^Cells points (new-cells)
                       ^Cells raw-breaks (new-cells) ^Cells alts (new-cells)]
                   (if (== hmode (ln-hy-auto))
-                    (tp-hyphen-points boxes nodes attrs text cps owner t rows el 1 automatic alts))
-                  (tp-hyphen-control-points boxes nodes attrs text t rows faces memo
+                    (tp-hyphen-points reg boxes nodes attrs text cps owner t rows el 1 automatic alts))
+                  (tp-hyphen-control-points reg boxes nodes attrs text t rows faces memo
                     cps owner chface csizes scripts levels el automatic alts points hmarks hglyphs hadvances)
                   (ln-fit-hyphens-controlled cps buf lx points hadvances avail indent line-limit
                     lens zone-plan flts lh raw-breaks spots)

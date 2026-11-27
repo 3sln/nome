@@ -369,6 +369,23 @@ fn main() {
             }
         }
     }
+    // NOME_HYPHENATION=tag=format:path;... registers hyphenation dictionaries (B15).
+    if let Ok(specs) = std::env::var("NOME_HYPHENATION") {
+        for spec in specs.split(';') {
+            if let (Some(i), Some(j)) = (spec.find('='), spec.find(':')) {
+                if j > i {
+                    match std::fs::read(&spec[j + 1..]) {
+                        Ok(b) => {
+                            if let Err(e) = cfg.hyphenation(&spec[..i], &spec[i + 1..j], &b) {
+                                die(&e);
+                            }
+                        }
+                        Err(e) => die(&format!("{}", e)),
+                    }
+                }
+            }
+        }
+    }
     for (origin, path) in o.sheets.iter() {
         let css = match std::fs::read_to_string(path) {
             Ok(s) => s,

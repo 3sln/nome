@@ -422,6 +422,21 @@ func main() {
 			cfg.FontPack(spec[:i], b)
 		}
 	}
+	// NOME_HYPHENATION=tag=format:path;... registers hyphenation
+	// dictionaries (B15): `sv=tex:test/hyphen/tex/hyph-sv.tex`.
+	for _, spec := range strings.Split(os.Getenv("NOME_HYPHENATION"), ";") {
+		i := strings.Index(spec, "=")
+		j := strings.Index(spec, ":")
+		if i > 0 && j > i {
+			b, err := os.ReadFile(spec[j+1:])
+			if err != nil {
+				die(err.Error())
+			}
+			if err := cfg.Hyphenation(spec[:i], spec[i+1:j], b); err != nil {
+				die(err.Error())
+			}
+		}
+	}
 	for _, s := range o.sheets {
 		b, err := os.ReadFile(s[1])
 		if err != nil {

@@ -52,8 +52,8 @@ func main() {
 			s := strconv.Itoa(int(port.CellsAt(out, i)))
 			if a := port.CellsAt(alt, i); a >= 0 {
 				s += "+"
-				for k := int32(0); k < hyphen.HyAltLength(a); k++ {
-					s += string(rune(hyphen.HyAltLetter(a, k)))
+				for k := int32(0); k < hyphen.HyAltLength(nil, a); k++ {
+					s += string(rune(hyphen.HyAltLetter(nil, a, k)))
 				}
 			}
 			got = append(got, s)
@@ -84,7 +84,7 @@ func main() {
 			fmt.Printf("  FAIL invalid oracle row %q\n", line)
 			os.Exit(1)
 		}
-		if int(hyphen.HyLeft(int32(dictionary))) != left || int(hyphen.HyRight(int32(dictionary))) != right {
+		if int(hyphen.HyLeft(nil, int32(dictionary))) != left || int(hyphen.HyRight(nil, int32(dictionary))) != right {
 			note(fmt.Sprintf("dictionary %d has incorrect minima for %s", dictionary, w))
 			continue
 		}
@@ -106,7 +106,7 @@ func main() {
 			}
 		}
 		fill(w)
-		hyphen.HyBreaksIn(word, dotted, out, alt, int32(left), int32(right), int32(dictionary))
+		hyphen.HyBreaksIn(nil, word, dotted, out, alt, int32(left), int32(right), int32(dictionary))
 		got := answer()
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			note(fmt.Sprintf("dictionary %d, %s: %v, oracle says %v", dictionary, w, got, want))
@@ -133,12 +133,12 @@ func main() {
 		// and the case of the word makes no difference
 		first, size := utf8.DecodeRuneInString(w)
 		capital := unicode.ToUpper(first)
-		if hyphen.HyTurkic(int32(dictionary)) == 1 {
+		if hyphen.HyTurkic(nil, int32(dictionary)) == 1 {
 			// Turkish capitals: i is İ and ı is I (D1363).
 			capital = unicode.TurkishCase.ToUpper(first)
 		}
 		fill(string(capital) + w[size:])
-		hyphen.HyBreaksIn(word, dotted, out, alt, int32(left), int32(right), int32(dictionary))
+		hyphen.HyBreaksIn(nil, word, dotted, out, alt, int32(left), int32(right), int32(dictionary))
 		upper := answer()
 		if fmt.Sprint(upper) != fmt.Sprint(got) {
 			note(fmt.Sprintf("%s: %v, and capitalised %v", w, got, upper))

@@ -119,6 +119,16 @@ export declare class Config {
    */
   fontPack(pack: "arabic" | "hebrew" | "devanagari" | "bengali" | "thai" | "cjk-jp" | "cjk-kr" | "cjk-sc" | "cjk-tc",
            source?: Uint8Array | URL | string | (() => Uint8Array | URL | string | Promise<Uint8Array | URL | string>)): this;
+  /**
+   * A hyphenation dictionary for a BCP 47 language tag (B15; SPEC 5.3), from its
+   * bytes in an open format: `tex` (hyph-utf8 `.tex`), `pat` (hyph-utf8
+   * `.pat.txt`; words without digits are exceptions) or `dic`
+   * (LibreOffice/Hunspell `.dic`). It answers for its tag and every tag it is a
+   * prefix of, the longest registered match winning, and outranks the built-in
+   * dictionary. Throws, with the reason, for what nome's trie cannot hold; the
+   * config is then unchanged. Nothing is fetched.
+   */
+  hyphenation(tag: string, format: "tex" | "pat" | "dic", dictionary: Uint8Array | string): this;
   /** An engine reads the config ONCE; a later change does not reach it. */
   build(): Engine;
 }

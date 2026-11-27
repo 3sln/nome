@@ -304,6 +304,39 @@ which work with any font that covers the text. The dictionaries' minimum prefix
 and suffix lengths determine which breaks are available.
 [Pattern sources, checksums and licences](../test/hyphen/README.md).
 
+### Registering a dictionary
+
+Any other language, or a different dictionary for a built-in one, is
+registered on the configuration from its bytes (B15; SPEC "Registered
+dictionaries"):
+
+```go unverified: an excerpt; the engine gate's registered-hyphenation rows run the same calls
+cfg := nome.NewConfig()
+pl, _ := os.ReadFile("hyph-pl.tex") // hyph-utf8
+if err := cfg.Hyphenation("pl", "tex", pl); err != nil {
+	log.Fatal(err) // e.g. "hyphenation dictionary `pl`: a pattern has two digits in a row: a12b (line 40)"
+}
+```
+
+Rust `cfg.hyphenation("pl", "tex", &bytes)?`, Java
+`cfg.hyphenation("pl", "tex", bytes)`, C# `cfg.Hyphenation("pl", "tex", bytes)`,
+JavaScript `config.hyphenation("pl", "tex", bytes)`. Formats: `tex`
+(hyph-utf8 `hyph-xx.tex`), `pat` (hyph-utf8 `hyph-xx.pat.txt`, optionally
+followed by the `.hyp.txt` exceptions) and `dic` (LibreOffice/Hunspell
+`hyph_xx_YY.dic`, UTF-8 or ISO8859-1, with its LEFTHYPHENMIN/RIGHTHYPHENMIN
+and the non-standard patterns that add letters before the hyphen). The
+dictionary answers for its tag and longer tags (`de-CH` for
+`de-CH-1996`), the longest registered match winning, and replaces the
+built-in one for those tags. A dictionary nome cannot hold is refused at the
+call with the reason. nome never downloads a dictionary: a `lang` with
+`hyphens: auto` and no dictionary is reported by
+`Projection.MissingHyphenation()` (the CLI prints
+`nome: warning: missing-hyphenation: ...`) and breaks only at soft hyphens.
+In WebAssembly a registered dictionary needs no pattern pack: it is in the
+configuration, so nothing is fetched for it.
+Respect each dictionary's licence when you ship it (hyph-utf8 and LibreOffice
+dictionaries carry their own; some are GPL-only).
+
 D1324's seven additional dictionaries grew the release-mode WebAssembly
 module by 2.55 MB (0.48 MB gzip). The default English, French hyphenation,
 and 12-chapter book document bundles had the same bytes across D1324.
@@ -313,5 +346,6 @@ once per instance when layout first needs them. Prepare
 `python3 sdk/hyphenation/prepare.py .cache/hyphenation-pack` and place it
 alongside the JavaScript SDK. When the pack is absent, Wasm uses manual
 break opportunities for those languages. The optional local archive is
-about 510 kB. Against unsplit D1326, the default Wasm module is 2.57 MB
+about 384 kB, 636 kB of pattern units unpacked (measured at D1364; the
+510 kB said here before predated the six-bit trie of D1361). Against unsplit D1326, the default Wasm module is 2.57 MB
 smaller raw and 0.48 MB smaller when gzipped.

@@ -1458,6 +1458,12 @@ static class Driver {
             int eq = spec.IndexOf('=');
             if (eq > 0) cfg.FontPack(spec.Substring(0, eq), System.IO.File.ReadAllBytes(spec.Substring(eq + 1)));
         }
+        // NOME_HYPHENATION=tag=format:path;... registers hyphenation dictionaries (B15).
+        foreach (var spec in (System.Environment.GetEnvironmentVariable("NOME_HYPHENATION") ?? "").Split(';')) {
+            int heq = spec.IndexOf('='), hcolon = spec.IndexOf(':');
+            if (heq > 0 && hcolon > heq) cfg.Hyphenation(spec.Substring(0, heq), spec.Substring(heq + 1, hcolon - heq - 1),
+                System.IO.File.ReadAllBytes(spec.Substring(hcolon + 1)));
+        }
         int colon = baseUrl.IndexOf(':');
         string scheme = colon < 0 ? "" : baseUrl.Substring(0, colon);
         cfg.Resolver(scheme, u => {

@@ -29,4 +29,8 @@ cp kin/scripts/hyphen.go "$work/main.go"
 
 "$py" kin/scripts/hyphen-oracle.py test/hyphen > "$work/oracle.txt"
 
-cd "$work" && go run . "$repo" "$work/oracle.txt" "$1" "$2"
+(cd "$work" && go run . "$repo" "$work/oracle.txt" "$1" "$2")
+
+# B15: dictionaries registered at run time (their units, and the four
+# hosts' PDFs).
+./kin/scripts/hyphen-registered

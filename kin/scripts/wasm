@@ -1307,6 +1307,17 @@ else
   bad=1
 fi
 
+# B15: dictionaries registered through the SDK, with and without the pack.
+if guarded 300 "$work/registered.out" "$work/registered.err" "$NODE" \
+     "$repo/test/wasm/registered.mjs" "$pack_test/sdk/js/nome.mjs" \
+     "$work/wasm/nome.wasm" "$work/wasm/patterns.bin" "$absent_test/sdk/js/nome.mjs" "$repo"; then
+  echo "  ok   $(cat "$work/registered.out")"
+else
+  echo "  FAIL registered hyphenation dictionaries through the SDK"
+  sed -n '1,18p' "$work/registered.err"
+  bad=1
+fi
+
 # B9: optional font packs through the SDK. A pack package supplies its face's
 # URL; the module checks the bytes against the catalogue's pinned length and
 # CRC-32. The reference is the native Go driver's PDF with the same packs, so

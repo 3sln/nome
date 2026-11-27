@@ -1,0 +1,13 @@
+D1364 vs main 96498ee2 (D1362), five interleaved rounds, Go driver --stage=render --base --root, CPU s (children user+sys). small60 = smalldoc.py 0..59, book12 = benchbook.py 12, book12-hyphens-en = the same with p{hyphens:auto} (lang=en), book12-hyphens-sv = with lang=sv (a non-English built-in through the registry-aware reader). No dictionary registered: the built-in paths.
+small60 base: min 1.608 median 1.663  1.625 1.717 1.715 1.663 1.608
+small60 head: min 1.565 median 1.658  1.815 1.639 1.658 1.757 1.565
+small60 outputs identical: True
+book12 base: min 0.832 median 0.868  0.844 0.886 0.891 0.868 0.832
+book12 head: min 0.831 median 0.845  0.834 0.875 0.880 0.845 0.831
+book12 outputs identical: True
+book12-hyphens-en base: min 0.892 median 0.906  0.892 0.939 0.906 0.916 0.895
+book12-hyphens-en head: min 0.894 median 0.936  0.951 0.936 0.894 0.915 0.946
+book12-hyphens-en outputs identical: True
+book12-hyphens-sv base: min 0.932 median 0.952  0.942 0.932 0.965 0.978 0.952
+book12-hyphens-sv head: min 0.937 median 0.946  0.940 0.937 0.946 0.986 0.976
+book12-hyphens-sv outputs identical: True

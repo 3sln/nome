@@ -234,6 +234,18 @@
    "span"
   ]
  },
+ "test/hyphen/registered.html": {
+  "missing": 6,
+  "reason": "hyphenation fixture (B15): long words broken over three or more lines of a 96px column",
+  "sample": [
+   "bilgisayarlaştıramadıklarımızdan",
+   "informationsteknologi",
+   "kärnkraftsolyckan",
+   "legeslegmegszentségteleníthetetlenebbeknek",
+   "sjukvårdspersonalen",
+   "visszacsempésszük"
+  ]
+ },
  "test/linebox/css2-visudet.html": {
   "missing": 2,
   "reason": "reader: hyphen re-joins (max-width, min-height)",

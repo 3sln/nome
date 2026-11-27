@@ -92,6 +92,12 @@ public final class Projection {
     /// The same warning in words: each character or run and the
     /// `font-family` list its elements tried. "" when none.
     public String missingGlyphText() { return missingText; }
+    String missingHyphenation = "";
+    /// The missing-dictionary warning (B15): the `lang` tags whose text asks
+    /// `hyphens: auto` and that no registered or built-in dictionary answers,
+    /// e.g. `pl, cy`; that text breaks only where the document says. "" when
+    /// none. nome never fetches a dictionary.
+    public String missingHyphenation() { return missingHyphenation; }
     /** TWO IS THE FLOOR: settling is a cycle of length one. */
     public int rounds() { return rounds; }
     /** Whether it settled rather than cycled -- ambiguous, not runaway. */
