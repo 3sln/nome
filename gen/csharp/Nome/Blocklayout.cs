@@ -7738,6 +7738,131 @@ public static class Blocklayout {
         }
         return @out;
     }
+    public static int BlCpBase(nome.Port.Cells brk, int n) {
+        int at = n * BlStride();
+        if (at >= nome.Port.CellsLen(brk)) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(brk, at) == Pagefloat.PfStyleTag()) {
+            at += 2 + (n * Pagefloat.PfStyleStride());
+        }
+        if (at >= nome.Port.CellsLen(brk)) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(brk, at) != Tablepage.TpCaptionTag()) {
+            return -1;
+        }
+        return at + 1;
+    }
+    public static int BlCpCode(nome.Port.Cells brk, int @base, int box) {
+        if (@base < 0) {
+            return 0;
+        }
+        return nome.Port.CellsAt(brk, @base + box);
+    }
+    internal static int BlCpGrid(nome.Port.Cells boxes, nome.Port.Cells kids, int box) {
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItTable()) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    internal static int BlCpSkips(nome.Port.Cells brk, int @base, int kid, int k, int grid, int resumed) {
+        int code = BlCpCode(brk, @base, kid);
+        if (code == Tablepage.TpCaptionAuto()) {
+            return 0;
+        }
+        if (k > grid) {
+            return 1;
+        }
+        if (Tablepage.TpCaptionShown(code, resumed) == 0) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int BlCpReserve(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int @base, int box, int grid, int resumed, int isize, int room, int mode, int dir) {
+        if (grid < 0) {
+            return 0;
+        }
+        if (room == Lu.LuNone()) {
+            return 0;
+        }
+        int avail = BlWalkAvail(model, tokens, boxes, box, isize);
+        nome.Port.Cells f = nome.Port.NewCells();
+        nome.Port.Cells l = nome.Port.NewCells();
+        nome.Port.Cells res = nome.Port.NewCells();
+        nome.Port.Cells st = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells clean = nome.Port.NewCells();
+        nome.Port.Cells candidates = nome.Port.NewCells();
+        nome.Port.Cells isolated = nome.Port.NewCells();
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int total = 0;
+        int k = grid + 1;
+        while (k < n) {
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            int code = BlCpCode(brk, @base, kid);
+            if (code != Tablepage.TpCaptionAuto()) {
+                if (Tablepage.TpCaptionShown(code, resumed) == 1) {
+                    int measured = BlLayout(f, l, res, st, scratch, boxes, kids, facts, candidates, model, isolated, brk, lines, clean, intr, heights, kid, avail, Lu.LuNone(), -1, -1, mode, dir);
+                    total = Lu.LuAdd(total, BlPfOuterBlock(f, model, measured, kid));
+                    nome.Port.CellsDrop(f, 0);
+                    nome.Port.CellsDrop(l, 0);
+                    nome.Port.CellsDrop(res, 0);
+                    nome.Port.CellsDrop(scratch, 0);
+                    nome.Port.CellsDrop(clean, 0);
+                }
+            }
+            k += 1;
+        }
+        return total;
+    }
+    internal static int BlCpHostGrid(nome.Port.Cells brk, int @base, nome.Port.Cells boxes, nome.Port.Cells kids, int box) {
+        if (@base < 0) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(brk, @base + box) != Tablepage.TpCaptionHost()) {
+            return -1;
+        }
+        return BlCpGrid(boxes, kids, box);
+    }
+    internal static int BlCpRoom(int room, int reserve) {
+        if (room == Lu.LuNone()) {
+            return room;
+        }
+        if (reserve == 0) {
+            return room;
+        }
+        int left = Lu.LuSub(room, reserve);
+        if (left < 0) {
+            return 0;
+        }
+        return left;
+    }
+    internal static int BlCpHasGrid(nome.Port.Cells frags, nome.Port.Cells kidbuf, int kmark, int gridbox) {
+        int n = nome.Port.CellsLen(kidbuf);
+        int i = kmark;
+        while (i < n) {
+            if (Fragment.FrAt(frags, nome.Port.CellsAt(kidbuf, i), Fragment.FfBox()) == gridbox) {
+                return 1;
+            }
+            i += 3;
+        }
+        return 0;
+    }
+    internal static int BlCpPlace(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, int box, int kid, int avail, int at, int mode, int dir) {
+        nome.Port.Cells fresh = nome.Port.NewCells();
+        int f = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fresh, intr, heights, kid, avail, Lu.LuNone(), -1, -1, mode, dir);
+        int flip = BlFlip(facts, box, kid);
+        int x = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlPlacedOffset(model, frags, kid, f, avail, flip);
+        BlBuffer(kidbuf, f, x, at);
+        return f;
+    }
     public static int BlLayoutFrame(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int nextRoom, int kind, int mode, int dir) {
         int n = Boxtree.BxCount(boxes);
         int @base = BlPfMetadata(brk, n);
@@ -7927,9 +8052,13 @@ public static class Blocklayout {
         int resumed = BlResumed(tokens, box);
         int walking = BlMcWalking(model, tokens, boxes, box);
         int floatMeta = BlPfMetadata(brk, Boxtree.BxCount(boxes));
+        int cpbase = BlCpBase(brk, Boxtree.BxCount(boxes));
+        int cpgrid = BlCpHostGrid(brk, cpbase, boxes, kids, box);
+        int cpres = BlCpReserve(boxes, kids, facts, model, brk, lines, tokens, intr, heights, cpbase, box, cpgrid, resumed, isize, room, mode, dir);
+        int cproom = BlCpRoom(room, cpres);
         int occupied = 0;
         int topEdge = BlWalkPick(BlEdgeStart(model, brk, box, resumed), 0, walking);
-        int kidroom = BlWalkPick(BlCloneRoom(model, brk, box, room), room, walking);
+        int kidroom = BlWalkPick(BlCloneRoom(model, brk, box, cproom), cproom, walking);
         int ownStart = BlMargin(BmAt(model, box, BmMarginBlockStart()));
         int ownEnd = BlMargin(BmAt(model, box, BmMarginBlockEnd()));
         int mark = Strut.StCount(struts);
@@ -8032,11 +8161,39 @@ public static class Blocklayout {
                 }
             }
         }
+        if (cpgrid >= 0) {
+            if (resumed == 1) {
+                int cavail = BlWalkAvail(model, tokens, boxes, box, isize);
+                int cj = 0;
+                while ((cj < k) && (cj < cpgrid)) {
+                    int ckid = Boxtree.BxKid(boxes, kids, box, cj);
+                    int ccode = BlCpCode(brk, cpbase, ckid);
+                    if (ccode != Tablepage.TpCaptionAuto()) {
+                        if (Tablepage.TpCaptionShown(ccode, 1) == 1) {
+                            int cf = BlCpPlace(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, ckid, cavail, content, mode, dir);
+                            content = Lu.LuAdd(content, Fragment.FrAt(frags, cf, Fragment.FfBlockSize()));
+                            Strut.StReset(struts, inner);
+                            Strut.StAppend(struts, inner, BlMargin(BmAt(model, ckid, BmMarginBlockEnd())));
+                            lastborder = content;
+                            lastbottom = content;
+                            escaping = 0;
+                            floated += 1;
+                        }
+                    }
+                    cj += 1;
+                }
+            }
+        }
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
             int anchor = 0;
             if (floatMeta >= 0) {
                 anchor = BlPfAnchorAction(brk, tokens, boxes, floatMeta, kid, kind);
+            }
+            if (cpgrid >= 0) {
+                if (BlCpSkips(brk, cpbase, kid, k, cpgrid, resumed) == 1) {
+                    anchor = 2;
+                }
             }
             if (anchor > 0) {
                 if (anchor == 1) {
@@ -8480,6 +8637,36 @@ public static class Blocklayout {
                 nome.Port.CellsDrop(flts, emarkQ);
                 Strut.StDropTo(struts, mark);
                 return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, retreat, kind, mode, dir);
+            }
+        }
+        if (cpgrid >= 0) {
+            int gridbox = Boxtree.BxKid(boxes, kids, box, cpgrid);
+            if (BlCpHasGrid(frags, kidbuf, kmark, gridbox) == 1) {
+                int bavail = BlWalkAvail(model, tokens, boxes, box, isize);
+                int bj = cpgrid + 1;
+                while (bj < n) {
+                    int bkid = Boxtree.BxKid(boxes, kids, box, bj);
+                    int bcode = BlCpCode(brk, cpbase, bkid);
+                    if (bcode != Tablepage.TpCaptionAuto()) {
+                        if (Tablepage.TpCaptionShown(bcode, resumed) == 1) {
+                            int bstart = BlMargin(BmAt(model, bkid, BmMarginBlockStart()));
+                            int bpend = Strut.StValue(struts, inner);
+                            int btop = Lu.LuAdd(content, bstart);
+                            if (escaping == 0) {
+                                btop = Lu.LuAdd(content, Strut.StCollapse(bpend, bstart));
+                            }
+                            int bf = BlCpPlace(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, bkid, bavail, btop, mode, dir);
+                            content = Lu.LuAdd(btop, Fragment.FrAt(frags, bf, Fragment.FfBlockSize()));
+                            Strut.StReset(struts, inner);
+                            Strut.StAppend(struts, inner, BlMargin(BmAt(model, bkid, BmMarginBlockEnd())));
+                            lastborder = content;
+                            lastbottom = content;
+                            escaping = 0;
+                            floated += 1;
+                        }
+                    }
+                    bj += 1;
+                }
             }
         }
         if (clrheld == 1) {

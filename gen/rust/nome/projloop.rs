@@ -821,7 +821,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // block's (D883), after the text pass's percentage paddings.
     bm_resolve_blocks(model, facts, boxes, kids, broot, first_room);
     let page_floats: i32 = lb_page_floats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
-    if (flow == 0) && (page_floats == 0) {
+    let caption_pages: i32 = lb_caption_pages(boxes, kids, t, rows, brk);
+    if (flow == 0) && ((page_floats == 0) && (caption_pages == 0)) {
         section_root = rd_segment_plan(boxes, kids, facts, model, brk, lines, broot, section_path, section_starts, section_owner);
     }
     if section_root >= 0 {
@@ -1045,7 +1046,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     rd_place_shift(boxes, kids, rel, &mut crate::port::Cells::new(), placed);
     bm_complete_fragment_edges(model, facts, frags, mode);
     if tables > 0 {
-        rd_table_repeat_windows(boxes, kids, model, frags, placed, windows);
+        rd_table_repeat_windows(boxes, kids, model, brk, frags, placed, windows);
     }
     let mut u: i32 = 0;
     while u < crate::port::cells_len(funi) {

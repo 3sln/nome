@@ -1751,7 +1751,12 @@ public final class Round {
         }
         return 0;
     }
-    public static int rdRepeatGroup(nome.Port.Cells boxes, nome.Port.Cells model, int box) {
+    public static int rdRepeatGroup(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells brk, int cpbase, int box) {
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTableCaption()) {
+            if (Blocklayout.blCpCode(brk, cpbase, box) != 0) {
+                return 1;
+            }
+        }
         if (Tabledata.tdBase(model, box) < 0) {
             return 0;
         }
@@ -1773,9 +1778,10 @@ public final class Round {
         }
         return 0;
     }
-    public static int rdTableRepeatWindows(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows) {
+    public static int rdTableRepeatWindows(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows) {
         int nb = Boxtree.bxCount(boxes);
         int np = rdFpCount(placed);
+        int cpbase = Blocklayout.blCpBase(brk, Boxtree.bxCount(boxes));
         nome.Port.Cells parent = nome.Port.newCells();
         nome.Port.Cells firstPage = nome.Port.newCells();
         int b = 0;
@@ -1812,7 +1818,7 @@ public final class Round {
             int ancestor = box;
             int group = -1;
             while (ancestor >= 0) {
-                if (rdRepeatGroup(boxes, model, ancestor) == 1) {
+                if (rdRepeatGroup(boxes, model, brk, cpbase, ancestor) == 1) {
                     group = ancestor;
                     ancestor = -1;
                 } else {

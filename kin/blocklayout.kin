@@ -40,7 +40,7 @@
             [nome.lang :refer [I32 Cells new-cells]]
             [nome.aspectratio :refer [ar-height ar-width ar-content-min ar-clamp ar-flags ar-block-base ar-flex-block-minimum]]
             [nome.replacedsize :refer [nr-inline nr-block nr-fit nr-base]]
-            [nome.tablepage :refer [tp-fragments tp-rows]]
+            [nome.tablepage :refer [tp-fragments tp-rows tp-caption-tag tp-caption-auto tp-caption-shown tp-caption-host]]
             [nome.tabledata :refer [td-model-stride td-slot td-at td-base
                                     td-head td-foot td-grid td-row td-col td-rs td-cs td-group
                                     td-align td-collapse td-sx td-sy td-nrows td-ncols
@@ -7982,6 +7982,116 @@
         (do (cells-push results (cells-at answer k)) (set k (+ k 1))))
       (return out))))
 
+;; B12: `-nome-caption-page` (SPEC 12.2, `nome.tablepage`). The codes sit in
+;; a tagged block after the break rows and after the page floats' block when
+;; that is present (`lb-caption-pages`). An arena without it answers -1, so
+;; every caption is CSS 2.1's one (`auto`).
+(defn ^:pub ^I32 bl-cp-base [^Cells brk ^I32 n]
+  (let [^:mut ^I32 at (* n (bl-stride))]
+    (if (>= at (cells-len brk)) (return -1))
+    (if (== (cells-at brk at) (pf-style-tag))
+      (set at (+ at (+ 2 (* n (pf-style-stride))))))
+    (if (>= at (cells-len brk)) (return -1))
+    (if (!= (cells-at brk at) (tp-caption-tag)) (return -1))
+    (return (+ at 1))))
+
+(defn ^:pub ^I32 bl-cp-code [^Cells brk ^I32 base ^I32 box]
+  (if (< base 0) (return 0))
+  (return (cells-at brk (+ base box))))
+
+;; The table box among a wrapper's children: the captions before it are its
+;; `top` ones and those after it its `bottom` ones (`nome.boxtree`, D875).
+(defn ^I32 bl-cp-grid [^Cells boxes ^Cells kids ^I32 box]
+  (let [^I32 n (bx-at boxes box (bf-count)) ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (bx-at boxes kid (bf-inner)) (it-table))
+              (return k)))
+          (set k (+ k 1))))
+    (return -1)))
+
+;; Whether the walk passes over child `k` in this fragment: a top caption
+;; this fragment does not draw, and every bottom caption with a code, which
+;; `bl-cp-place` puts after the table's part instead.
+(defn ^I32 bl-cp-skips [^Cells brk ^I32 base ^I32 kid ^I32 k ^I32 grid
+                        ^I32 resumed]
+  (let [^I32 code (bl-cp-code brk base kid)]
+    (if (== code (tp-caption-auto)) (return 0))
+    (if (> k grid) (return 1))
+    (if (== (tp-caption-shown code resumed) 0) (return 1))
+    (return 0)))
+
+;; What the bottom captions this fragment draws take from its room, each
+;; laid out whole (a caption here is monolithic, as a page float is) with
+;; its own margins. Measured on scratch arenas, so nothing is placed.
+(defn ^I32 bl-cp-reserve [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^Cells brk ^Cells lines ^Cells tokens ^Cells intr ^Cells heights
+                          ^I32 base ^I32 box ^I32 grid ^I32 resumed ^I32 isize
+                          ^I32 room ^I32 mode ^I32 dir]
+  (if (< grid 0) (return 0))
+  (if (== room (lu-none)) (return 0))
+  (let [^I32 avail (bl-walk-avail model tokens boxes box isize)
+        ^Cells f (new-cells) ^Cells l (new-cells) ^Cells res (new-cells)
+        ^Cells st (new-cells) ^Cells scratch (new-cells) ^Cells clean (new-cells)
+        ^Cells candidates (new-cells) ^Cells isolated (new-cells)
+        ^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 total 0 ^:mut ^I32 k (+ grid 1)]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)
+                ^I32 code (bl-cp-code brk base kid)]
+            (if (!= code (tp-caption-auto))
+              (if (== (tp-caption-shown code resumed) 1)
+                (let [^I32 measured (bl-layout f l res st scratch boxes kids facts candidates
+                                               model isolated brk lines clean intr heights kid
+                                               avail (lu-none) -1 -1 mode dir)]
+                  (set total (lu-add total (bl-pf-outer-block f model measured kid)))
+                  (cells-drop f 0) (cells-drop l 0) (cells-drop res 0)
+                  (cells-drop scratch 0) (cells-drop clean 0)))))
+          (set k (+ k 1))))
+    (return total)))
+
+(defn ^I32 bl-cp-host-grid [^Cells brk ^I32 base ^Cells boxes ^Cells kids ^I32 box]
+  (if (< base 0) (return -1))
+  (if (!= (cells-at brk (+ base box)) (tp-caption-host)) (return -1))
+  (return (bl-cp-grid boxes kids box)))
+
+(defn ^I32 bl-cp-room [^I32 room ^I32 reserve]
+  (if (== room (lu-none)) (return room))
+  (if (== reserve 0) (return room))
+  (let [^I32 left (lu-sub room reserve)]
+    (if (< left 0) (return 0))
+    (return left)))
+
+;; Whether the walk placed a part of the table box, which is what makes this
+;; fragment one of the table's: `kidbuf` holds the walk's placements from
+;; `kmark`, three cells each.
+(defn ^I32 bl-cp-has-grid [^Cells frags ^Cells kidbuf ^I32 kmark ^I32 gridbox]
+  (let [^I32 n (cells-len kidbuf) ^:mut ^I32 i kmark]
+    (while (< i n)
+      (do (if (== (fr-at frags (cells-at kidbuf i) (ff-box)) gridbox) (return 1))
+          (set i (+ i 3))))
+    (return 0)))
+
+;; One caption laid out whole, on fresh tokens because a repeated copy starts
+;; again from its first line, and buffered at block offset `at`. Answers its
+;; fragment.
+(defn ^I32 bl-cp-place [^:mut ^Cells frags ^:mut ^Cells links
+                        ^:mut ^Cells results ^:mut ^Cells struts
+                        ^:mut ^Cells kidbuf ^:mut ^Cells cands
+                        ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                        ^:mut ^Cells flts ^Cells brk ^Cells lines
+                        ^Cells intr ^Cells heights
+                        ^I32 box ^I32 kid ^I32 avail ^I32 at ^I32 mode ^I32 dir]
+  (let [^Cells fresh (new-cells)
+        ^I32 f (bl-isolated frags links results struts kidbuf boxes kids facts cands
+                            model flts brk lines fresh intr heights kid avail (lu-none)
+                            -1 -1 mode dir)
+        ^I32 flip (bl-flip facts box kid)
+        ^I32 x (+ (lu-clamp (bm-at model box (bm-edges-inline-start)))
+                  (bl-placed-offset model frags kid f avail flip))]
+    (bl-buffer kidbuf f x at)
+    (return f)))
+
 (defn ^:pub ^I32 bl-layout-frame [^:mut ^Cells frags ^:mut ^Cells links
                                   ^:mut ^Cells results ^:mut ^Cells struts
                                   ^:mut ^Cells kidbuf ^Cells boxes ^Cells kids
@@ -8185,6 +8295,15 @@
         ;; children are laid out at the column width.
         ^I32 walking (bl-mc-walking model tokens boxes box)
         ^I32 float-meta (bl-pf-metadata brk (bx-count boxes))
+        ;; B12: A TABLE WRAPPER WITH `-nome-caption-page` CAPTIONS (SPEC 12.2):
+        ;; `cpgrid` is its table box's child index, and `cproom` the room
+        ;; its children have once the bottom captions this fragment draws
+        ;; are kept back for them.
+        ^I32 cpbase (bl-cp-base brk (bx-count boxes))
+        ^I32 cpgrid (bl-cp-host-grid brk cpbase boxes kids box)
+        ^I32 cpres (bl-cp-reserve boxes kids facts model brk lines tokens intr heights
+                                  cpbase box cpgrid resumed isize room mode dir)
+        ^I32 cproom (bl-cp-room room cpres)
         ^:mut ^I32 occupied 0
         ;; THE EDGES THIS FRAGMENT CARRIES AND NOT THE BOX'S, which is
         ;; css-break-3 §4.3 (D692): a continuation has no block-start border
@@ -8195,7 +8314,7 @@
                                     walking)
         ;; AND THE ROOM THE CONTENT HAS, which is the fragment's less what a
         ;; cloned box keeps back for the end decoration it repeats.
-        ^I32 kidroom (bl-walk-pick (bl-clone-room model brk box room) room
+        ^I32 kidroom (bl-walk-pick (bl-clone-room model brk box cproom) cproom
                                    walking)
         ^I32 own-start (bl-margin (bm-at model box (bm-margin-block-start)))
         ^I32 own-end (bl-margin (bm-at model box (bm-margin-block-end)))
@@ -8362,11 +8481,39 @@
                                       (set lastbottom content)
                                       (set escaping 0))))))))))
                   (set pj (+ pj 1))))))))
+    ;; B12: A CONTINUATION OF A TABLE DRAWS ITS `following` AND `all` TOP
+    ;; CAPTIONS AGAIN (`-nome-caption-page`), at its top and before the rows
+    ;; it resumes: whole and from their first line, the margin before each
+    ;; truncated at the break (css-break-3 5.2) and the one after it
+    ;; adjoining the table's.
+    (if (>= cpgrid 0)
+      (if (== resumed 1)
+        (let [^I32 cavail (bl-walk-avail model tokens boxes box isize) ^:mut ^I32 cj 0]
+          (while (and (< cj k) (< cj cpgrid))
+            (do (let [^I32 ckid (bx-kid boxes kids box cj)
+                      ^I32 ccode (bl-cp-code brk cpbase ckid)]
+                  (if (!= ccode (tp-caption-auto))
+                    (if (== (tp-caption-shown ccode 1) 1)
+                      (let [^I32 cf (bl-cp-place frags links results struts kidbuf cands
+                                                 boxes kids facts model flts brk lines
+                                                 intr heights box ckid cavail content
+                                                 mode dir)]
+                        (set content (lu-add content (fr-at frags cf (ff-block-size))))
+                        (st-reset struts inner)
+                        (st-append struts inner
+                                   (bl-margin (bm-at model ckid (bm-margin-block-end))))
+                        (set lastborder content)
+                        (set lastbottom content)
+                        (set escaping 0)
+                        (set floated (+ floated 1))))))
+                (set cj (+ cj 1)))))))
     ;; The children, in order.
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)
                 ^:mut ^I32 anchor 0]
             (if (>= float-meta 0) (set anchor (bl-pf-anchor-action brk tokens boxes float-meta kid kind)))
+            (if (>= cpgrid 0)
+              (if (== (bl-cp-skips brk cpbase kid k cpgrid resumed) 1) (set anchor 2)))
             (if (> anchor 0)
               (if (== anchor 1)
                 (do (bl-pf-anchor frags results kidbuf kid content mode)
@@ -9191,6 +9338,39 @@
                                facts cands model flts brk lines tokens intr
                                heights box avail room retreat kind mode
                                dir)))))
+    ;; B12: AND THE BOTTOM CAPTIONS THIS FRAGMENT DRAWS (`-nome-caption-page`)
+    ;; go after the table's part, in the room `cproom` kept back for them --
+    ;; in every fragment that holds a part of the table, whether it broke or
+    ;; finished there. A fragment that holds none (the table went whole to the
+    ;; next page, or finished on an earlier one) draws none.
+    (if (>= cpgrid 0)
+     (let [^I32 gridbox (bx-kid boxes kids box cpgrid)]
+      (if (== (bl-cp-has-grid frags kidbuf kmark gridbox) 1)
+        (let [^I32 bavail (bl-walk-avail model tokens boxes box isize)
+              ^:mut ^I32 bj (+ cpgrid 1)]
+          (while (< bj n)
+            (do (let [^I32 bkid (bx-kid boxes kids box bj)
+                      ^I32 bcode (bl-cp-code brk cpbase bkid)]
+                  (if (!= bcode (tp-caption-auto))
+                    (if (== (tp-caption-shown bcode resumed) 1)
+                      (let [^I32 bstart (bl-margin (bm-at model bkid (bm-margin-block-start)))
+                            ^I32 bpend (st-value struts inner)
+                            ^:mut ^I32 btop (lu-add content bstart)]
+                        (if (== escaping 0)
+                          (set btop (lu-add content (st-collapse bpend bstart))))
+                        (let [^I32 bf (bl-cp-place frags links results struts kidbuf cands
+                                                   boxes kids facts model flts brk lines
+                                                   intr heights box bkid bavail btop
+                                                   mode dir)]
+                          (set content (lu-add btop (fr-at frags bf (ff-block-size))))
+                          (st-reset struts inner)
+                          (st-append struts inner
+                                     (bl-margin (bm-at model bkid (bm-margin-block-end))))
+                          (set lastborder content)
+                          (set lastbottom content)
+                          (set escaping 0)
+                          (set floated (+ floated 1)))))))
+                (set bj (+ bj 1))))))))
     ;; AND ONLY A BOX THAT FINISHED LETS ITS LAST CHILD'S MARGIN ESCAPE.
     ;; css-break-3 §5.2 truncates the margins adjoining a break, and the margin
     ;; that would escape below a fragment that ENDED AT ONE is one of them: the

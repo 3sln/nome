@@ -42,7 +42,7 @@
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bx-marker bf-inner]]
-            [nome.display :refer [it-table-header-group it-table-footer-group it-table it-table-cell ot-inline it-flow it-flow-root it-flex it-grid]]
+            [nome.display :refer [it-table-caption it-table-header-group it-table-footer-group it-table it-table-cell ot-inline it-flow it-flow-root it-flex it-grid]]
             [nome.gridtemplate :refer [tg-place-at tg-before-base tg-record tg-lines
                                        tg-subgrid-key tg-has
                                        tg-area-span tg-auto-repeat
@@ -60,7 +60,7 @@
             [nome.tablepage :refer [tp-repeated]]
             [nome.ortho :refer [or-fit or-fallback]]
             [nome.intrinsic :refer [in-turn]]
-            [nome.blocklayout :refer [bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
+            [nome.blocklayout :refer [bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
                                       bl-token-at bl-split-base bl-fragment-room
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -2021,7 +2021,12 @@
   (comment "magnitude retains the real rule count, so nested multicol still paints.")
   (if (< (rd-lw-at windows p (rd-lw-rules)) 0) (return 1))
   (return 0))
-(defn ^I32 rd-repeat-group [^Cells boxes ^Cells model ^I32 box]
+(defn ^I32 rd-repeat-group [^Cells boxes ^Cells model ^Cells brk ^I32 cpbase ^I32 box]
+  ;; B12: a caption `-nome-caption-page` draws on more than one fragment
+  ;; (D1362) repeats like a header: its later copies take the first copy's
+  ;; line windows and carry the repeat bit.
+  (if (== (bx-at boxes box (bf-inner)) (it-table-caption))
+    (if (!= (bl-cp-code brk cpbase box) 0) (return 1)))
   (if (< (td-base model box) 0) (return 0))
   (let [^I32 kind (bx-at boxes box (bf-inner)) ^I32 grid (td-at model box (td-grid))]
     (if (== kind (it-table-header-group))
@@ -2033,9 +2038,10 @@
                 (- (td-at model grid (td-nrows)) (td-at model grid (td-foot))))
           (return 1)))))
   (return 0))
-(defn ^:pub ^I32 rd-table-repeat-windows [^Cells boxes ^Cells kids ^Cells model ^Cells frags
-                                         ^Cells placed ^:mut ^Cells windows]
+(defn ^:pub ^I32 rd-table-repeat-windows [^Cells boxes ^Cells kids ^Cells model ^Cells brk
+                                         ^Cells frags ^Cells placed ^:mut ^Cells windows]
   (let [^I32 nb (bx-count boxes) ^I32 np (rd-fp-count placed)
+        ^I32 cpbase (bl-cp-base brk (bx-count boxes))
         ^Cells parent (new-cells) ^Cells first-page (new-cells)
         ^:mut ^I32 b 0 ^:mut ^I32 p 0 ^:mut ^I32 count 0]
     (while (< b nb)
@@ -2059,7 +2065,7 @@
         (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^:mut ^I32 ancestor box
               ^:mut ^I32 group -1]
           (while (>= ancestor 0)
-            (do (if (== (rd-repeat-group boxes model ancestor) 1)
+            (do (if (== (rd-repeat-group boxes model brk cpbase ancestor) 1)
                   (do (set group ancestor) (set ancestor -1))
                   (set ancestor (cells-at parent ancestor)))))
           (if (>= group 0)

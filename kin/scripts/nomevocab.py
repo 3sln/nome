@@ -36,7 +36,7 @@ NAMES = [
     ("-nome-pdf-role", PROPERTY,
      "the PDF structure type an element is tagged as"),
     ("-nome-caption-page", PROPERTY,
-     "a page that carries a figure's caption"),
+     "which fragments of a broken table draw its caption"),
     ("-nome-hyphenate-patterns", PROPERTY,
      "where the hyphenation patterns for a language come from"),
     ("-nome-column-footnote", VALUE,
@@ -48,7 +48,9 @@ PROPERTIES = {
     "-nome-inset-inside": ("auto", "auto | <length-percentage>"),
     "-nome-inset-outside": ("auto", "auto | <length-percentage>"),
     "-nome-pdf-role": ("auto", "auto | <custom-ident>"),
-    "-nome-caption-page": ("auto", "auto | <custom-ident>"),
+    # Prince's `caption-page: first | following | all`, plus `auto` (CSS's
+    # one caption) as the initial value (B12, SPEC 12.2).
+    "-nome-caption-page": ("auto", "auto | first | following | all"),
     "-nome-hyphenate-patterns": ("none", "none | <url>"),
 }
 

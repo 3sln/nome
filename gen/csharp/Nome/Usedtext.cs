@@ -563,8 +563,11 @@ public static class Usedtext {
     public static int UsTextCombineUpright() {
         return 193;
     }
+    public static int UsCaptionPage() {
+        return 194;
+    }
     public static int UtExtraCount() {
-        return 61;
+        return 62;
     }
     public static int UtExtraProp(int field) {
         if (field == 59) {
@@ -572,6 +575,9 @@ public static class Usedtext {
         }
         if (field == 60) {
             return Props.PropTextCombineUpright();
+        }
+        if (field == 61) {
+            return Props.PropExtensionStart();
         }
         if (field == 58) {
             return Props.PropBackdropFilter();
@@ -758,6 +764,9 @@ public static class Usedtext {
         }
         if (prop == Props.PropTextCombineUpright()) {
             return 60;
+        }
+        if (prop == Props.PropExtensionStart()) {
+            return 61;
         }
         if (prop == Props.PropHyphenateCharacter()) {
             return 54;

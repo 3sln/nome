@@ -183,6 +183,57 @@ public static class Layoutbreak {
         }
         return found;
     }
+    internal static int LbTableEl(nome.Port.Cells boxes, nome.Port.Cells kids, int box) {
+        int count = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int k = 0;
+        while (k < count) {
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItTable()) {
+                return Boxtree.BxAt(boxes, kid, Boxtree.BfEl());
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int LbCaptionPages(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, nome.Port.Cells brk) {
+        int n = Boxtree.BxCount(boxes);
+        int start = -1;
+        int found = 0;
+        int box = 0;
+        while (box < n) {
+            int count = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+            int k = 0;
+            while (k < count) {
+                int kid = Boxtree.BxKid(boxes, kids, box, k);
+                if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItTableCaption()) {
+                    int el = Boxtree.BxAt(boxes, kid, Boxtree.BfEl());
+                    int word = -1;
+                    if (el >= 0) {
+                        word = Usedtext.UtWord(t, rows, el, Usedtext.UsCaptionPage(), Kwtable.KwtCaptionPage());
+                    }
+                    if (word < 0) {
+                        int host = LbTableEl(boxes, kids, box);
+                        if (host >= 0) {
+                            word = Usedtext.UtWord(t, rows, host, Usedtext.UsCaptionPage(), Kwtable.KwtCaptionPage());
+                        }
+                    }
+                    if (word >= 0) {
+                        if (start < 0) {
+                            nome.Port.CellsPush(brk, Tablepage.TpCaptionTag());
+                            start = nome.Port.CellsLen(brk);
+                            nome.Port.CellsFill(brk, n, 0);
+                        }
+                        nome.Port.CellsSet(brk, start + kid, word + 1);
+                        nome.Port.CellsSet(brk, start + box, Tablepage.TpCaptionHost());
+                        found += 1;
+                    }
+                }
+                k += 1;
+            }
+            box += 1;
+        }
+        return found;
+    }
     internal static int LbBlankText(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int b) {
         int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
         if (el < 0) {

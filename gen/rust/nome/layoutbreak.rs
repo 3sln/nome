@@ -10,6 +10,7 @@ use crate::nome::dom::*;
 use crate::nome::htmltransform::*;
 use crate::nome::kwtable::*;
 use crate::nome::pagefloat::*;
+use crate::nome::tablepage::*;
 use crate::nome::textfaces::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -192,6 +193,57 @@ pub fn lb_page_floats(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
     }
     if found > 0 {
         crate::port::cells_set(brk, start - 1, refs);
+    }
+    return found;
+}
+pub(crate) fn lb_table_el(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let count: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    while k < count {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if bx_at(boxes, kid, bf_inner()) == it_table() {
+            return bx_at(boxes, kid, bf_el());
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub fn lb_caption_pages(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let mut start: i32 = -1;
+    let mut found: i32 = 0;
+    let mut r#box: i32 = 0;
+    while r#box < n {
+        let count: i32 = bx_at(boxes, r#box, bf_count());
+        let mut k: i32 = 0;
+        while k < count {
+            let kid: i32 = bx_kid(boxes, kids, r#box, k);
+            if bx_at(boxes, kid, bf_inner()) == it_table_caption() {
+                let el: i32 = bx_at(boxes, kid, bf_el());
+                let mut word: i32 = -1;
+                if el >= 0 {
+                    word = ut_word(t, rows, el, us_caption_page(), kwt_caption_page());
+                }
+                if word < 0 {
+                    let host: i32 = lb_table_el(boxes, kids, r#box);
+                    if host >= 0 {
+                        word = ut_word(t, rows, host, us_caption_page(), kwt_caption_page());
+                    }
+                }
+                if word >= 0 {
+                    if start < 0 {
+                        crate::port::cells_push(brk, tp_caption_tag());
+                        start = crate::port::cells_len(brk);
+                        crate::port::cells_fill(brk, n, 0);
+                    }
+                    crate::port::cells_set(brk, start + kid, word + 1);
+                    crate::port::cells_set(brk, start + r#box, tp_caption_host());
+                    found += 1;
+                }
+            }
+            k += 1;
+        }
+        r#box += 1;
     }
     return found;
 }

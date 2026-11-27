@@ -183,6 +183,57 @@ public final class Layoutbreak {
         }
         return found;
     }
+    public static int lbTableEl(nome.Port.Cells boxes, nome.Port.Cells kids, int box) {
+        int count = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int k = 0;
+        while (k < count) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) == Display.itTable()) {
+                return Boxtree.bxAt(boxes, kid, Boxtree.bfEl());
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int lbCaptionPages(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, nome.Port.Cells brk) {
+        int n = Boxtree.bxCount(boxes);
+        int start = -1;
+        int found = 0;
+        int box = 0;
+        while (box < n) {
+            int count = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+            int k = 0;
+            while (k < count) {
+                int kid = Boxtree.bxKid(boxes, kids, box, k);
+                if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) == Display.itTableCaption()) {
+                    int el = Boxtree.bxAt(boxes, kid, Boxtree.bfEl());
+                    int word = -1;
+                    if (el >= 0) {
+                        word = Usedtext.utWord(t, rows, el, Usedtext.usCaptionPage(), Kwtable.kwtCaptionPage());
+                    }
+                    if (word < 0) {
+                        int host = lbTableEl(boxes, kids, box);
+                        if (host >= 0) {
+                            word = Usedtext.utWord(t, rows, host, Usedtext.usCaptionPage(), Kwtable.kwtCaptionPage());
+                        }
+                    }
+                    if (word >= 0) {
+                        if (start < 0) {
+                            nome.Port.cellsPush(brk, Tablepage.tpCaptionTag());
+                            start = nome.Port.cellsLen(brk);
+                            nome.Port.cellsFill(brk, n, 0);
+                        }
+                        nome.Port.cellsSet(brk, start + kid, word + 1);
+                        nome.Port.cellsSet(brk, start + box, Tablepage.tpCaptionHost());
+                        found += 1;
+                    }
+                }
+                k += 1;
+            }
+            box += 1;
+        }
+        return found;
+    }
     public static int lbBlankText(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int b) {
         int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
         if (el < 0) {

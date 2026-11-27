@@ -1382,7 +1382,8 @@ This stage owns:
   the lines after it following its part (D1350). The first header/footer groups reserve their complete frame on
   every page and repeat; additional groups remain ordinary rows (D1129,
   CSS 2.1 §17.2 and D325). Header/footer-only tables complete once. Captions
-  occur once before/after the whole grid. Collapsed-border conflicts are
+  occur once before/after the whole grid, unless `-nome-caption-page`
+  repeats them (§12.2). Collapsed-border conflicts are
   resolved between the rows actually adjacent in each printed fragment.
   Repeated nested text reuses its first-copy paragraph window; later copies
   are layout artifacts and do not duplicate logical content or link OBJRs.
@@ -2042,7 +2043,10 @@ are additions rather than rewrites.
   `target-text()` uses the target's text, generated before or after content,
   or first letter. Text sources include the authored alternative of HTML
   images and generated content groups, including empty alternatives
-  (D1334).
+  (D1334). An in-document `target-counter()` or `target-counters()` is the
+  named counter at the target element, formatted as in generated content
+  (D1362). A target's `page` or `pages` counter contributes nothing to a
+  title yet.
 
   Tagging is opt in through the existing output settings: `pdf-ua: yes`
   (`NOME_SETTING_PROFILE_UA=1` at the port), or a PDF/A level `a`, requests
@@ -4057,6 +4061,24 @@ Candidates, each a real gap rather than a nicety:
   `column-span: all` box between — the page is the fragmentainer and the
   note is a page footnote. Not yet: a body split across columns (each is
   monolithic), and vertical writing modes.
+* **Table captions on a broken table's pages** — Prince's `caption-page`.
+  Built (B12): `-nome-caption-page: auto | first | following | all`, kept
+  only with the flag on. It is read on a table caption, and a caption whose
+  value is `auto` takes its table element's. The property is not inherited
+  further. `auto` is CSS 2.1 §17.4's single caption. `first` draws the
+  caption in the table's first fragment, `following` in every later one
+  and `all` in each. A table that does not break has only a first
+  fragment, so it never draws a `following` caption. A fragment is the
+  table wrapper's (a page or column), and it is the first when the wrapper
+  is not resumed. A top caption is
+  drawn before the rows of each fragment that draws it. Its margin before
+  is truncated at the break (css-break-3 §5.2). A bottom caption is drawn
+  after the rows of each fragment that holds a part of the table, and that
+  fragment's room is reduced by the bottom captions it draws, so they
+  always fit with the last row. A repeated caption is monolithic and laid
+  out again from its first line. Later copies take the first copy's line
+  windows and are layout artifacts, like a repeated header group, so tagged
+  output keeps one `Caption` element.
 * **Page-float refinement** — the parts of Prince's page-float family that
   css-page-floats-3 does not cover (placement policy, tail handling).
 * **Named flows** — routing content to arbitrary regions. Prince's `flow()`.

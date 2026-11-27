@@ -46,7 +46,7 @@
             [nome.adjoin :refer [af-at af-flow]]
             [nome.sizing :refer [sz-auto]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
-            [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats]]
+            [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages]]
             [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw]]
             [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
@@ -771,8 +771,9 @@
     (comment "AND EVERY PERCENTAGE HEIGHT against a definite containing")
     (comment "block's (D883), after the text pass's percentage paddings.")
     (bm-resolve-blocks model facts boxes kids broot first-room)
-    (let [^I32 page-floats (lb-page-floats boxes nodes t rows sizes root vw vh brk)]
-      (if (and (== flow 0) (== page-floats 0))
+    (let [^I32 page-floats (lb-page-floats boxes nodes t rows sizes root vw vh brk)
+          ^I32 caption-pages (lb-caption-pages boxes kids t rows brk)]
+      (if (and (== flow 0) (and (== page-floats 0) (== caption-pages 0)))
         (set section-root (rd-segment-plan boxes kids facts model brk lines broot
                                           section-path section-starts section-owner))))
     (if (>= section-root 0)
@@ -991,7 +992,7 @@
       (sp-resolve boxes kids t rows lens wmd model frags placed inline first-room mode rel)
       (rd-place-shift boxes kids rel (new-cells) placed))
     (bm-complete-fragment-edges model facts frags mode)
-    (if (> tables 0) (rd-table-repeat-windows boxes kids model frags placed windows))
+    (if (> tables 0) (rd-table-repeat-windows boxes kids model brk frags placed windows))
     (let [^:mut ^I32 u 0]
       (while (< u (cells-len funi))
         (do (cells-push uni (cells-at funi u)) (set u (+ u 1)))))

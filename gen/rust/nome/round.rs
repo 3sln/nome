@@ -1781,7 +1781,12 @@ pub fn rd_lw_repeated(windows: &mut crate::port::Cells, p: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn rd_repeat_group(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+pub(crate) fn rd_repeat_group(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, cpbase: i32, r#box: i32) -> i32 {
+    if bx_at(boxes, r#box, bf_inner()) == it_table_caption() {
+        if bl_cp_code(brk, cpbase, r#box) != 0 {
+            return 1;
+        }
+    }
     if td_base(model, r#box) < 0 {
         return 0;
     }
@@ -1803,9 +1808,10 @@ pub(crate) fn rd_repeat_group(boxes: &mut crate::port::Cells, model: &mut crate:
     }
     return 0;
 }
-pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
     let nb: i32 = bx_count(boxes);
     let np: i32 = rd_fp_count(placed);
+    let cpbase: i32 = bl_cp_base(brk, bx_count(boxes));
     let parent: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let first_page: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
@@ -1842,7 +1848,7 @@ pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate:
         let mut ancestor: i32 = r#box;
         let mut group: i32 = -1;
         while ancestor >= 0 {
-            if rd_repeat_group(boxes, model, ancestor) == 1 {
+            if rd_repeat_group(boxes, model, brk, cpbase, ancestor) == 1 {
                 group = ancestor;
                 ancestor = -1;
             } else {

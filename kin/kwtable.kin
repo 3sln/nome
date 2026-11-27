@@ -98,7 +98,8 @@
          [page-float-reference "page" "column"]
          [page-float-edge "block-start" "block-end" "top" "bottom" "snap-block" "snap"]
          [text-orientation "mixed" "upright" "sideways" "sideways-right"]
-         [text-combine-upright "none" "all" "digits"]]
+         [text-combine-upright "none" "all" "digits"]
+         [caption-page "first" "following" "all"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -202,6 +203,9 @@
 ;; `nome.wm`'s order; 9.1's `text-combine-upright` keywords.
 (defn ^:pub ^I32 kwt-text-orientation [] (return 61))
 (defn ^:pub ^I32 kwt-text-combine-upright [] (return 62))
+;; B12: `-nome-caption-page` (SPEC 12.2), word `w` is `nome.blocklayout`'s
+;; caption-page code `w + 1`; `auto`, the initial value, is a miss.
+(defn ^:pub ^I32 kwt-caption-page [] (return 63))
 
 (defn ^I32 kw-head [^I32 table]
   (return (kw-words-at 0 (+ 1 table))))

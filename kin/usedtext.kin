@@ -31,7 +31,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
-            [nome.props :refer [prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -387,10 +387,13 @@
 ;; B9: what `nome.vertical` sets upright and what it combines.
 (defn ^:pub ^I32 us-text-orientation [] (return 192))
 (defn ^:pub ^I32 us-text-combine-upright [] (return 193))
-(defn ^:pub ^I32 ut-extra-count [] (return 61))
+;; B12: `-nome-caption-page` (SPEC 12.2), only with the extensions flag on.
+(defn ^:pub ^I32 us-caption-page [] (return 194))
+(defn ^:pub ^I32 ut-extra-count [] (return 62))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 59) (return (prop-text-orientation)))
   (if (== field 60) (return (prop-text-combine-upright)))
+  (if (== field 61) (return (prop-extension-start)))
   (if (== field 58) (return (prop-backdrop-filter)))
   (if (== field 57) (return (prop-quotes)))
   (if (== field 54) (return (prop-hyphenate-character)))
@@ -457,6 +460,7 @@
   (if (== prop (prop-quotes)) (return 57))
   (if (== prop (prop-text-orientation)) (return 59))
   (if (== prop (prop-text-combine-upright)) (return 60))
+  (if (== prop (prop-extension-start)) (return 61))
   (if (== prop (prop-hyphenate-character)) (return 54))
   (if (== prop (prop-hyphenate-limit-lines)) (return 55))
   (if (== prop (prop-hyphenate-limit-zone)) (return 56))

@@ -770,8 +770,12 @@ func UsTextCombineUpright() int32 {
 	return 193
 }
 
+func UsCaptionPage() int32 {
+	return 194
+}
+
 func UtExtraCount() int32 {
-	return 61
+	return 62
 }
 
 func UtExtraProp(field int32) int32 {
@@ -780,6 +784,9 @@ func UtExtraProp(field int32) int32 {
 	}
 	if field == 60 {
 		return props.PropTextCombineUpright()
+	}
+	if field == 61 {
+		return props.PropExtensionStart()
 	}
 	if field == 58 {
 		return props.PropBackdropFilter()
@@ -967,6 +974,9 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropTextCombineUpright() {
 		return 60
+	}
+	if prop == props.PropExtensionStart() {
+		return 61
 	}
 	if prop == props.PropHyphenateCharacter() {
 		return 54

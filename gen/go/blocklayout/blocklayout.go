@@ -8222,6 +8222,144 @@ func blPfFrameOutput(frags *port.Cells, links *port.Cells, results *port.Cells, 
 	return out
 }
 
+func BlCpBase(brk *port.Cells, n int32) int32 {
+	brkV := brk.V
+	var at int32 = n * BlStride()
+	if at >= int32(len(brkV)) {
+		return -1
+	}
+	if brkV[at] == pagefloat.PfStyleTag() {
+		at += 2 + (n * pagefloat.PfStyleStride())
+	}
+	if at >= int32(len(brkV)) {
+		return -1
+	}
+	if brkV[at] != tablepage.TpCaptionTag() {
+		return -1
+	}
+	return at + 1
+}
+
+func BlCpCode(brk *port.Cells, base int32, box int32) int32 {
+	brkV := brk.V
+	if base < 0 {
+		return 0
+	}
+	return brkV[base+box]
+}
+
+func blCpGrid(boxes *port.Cells, kids *port.Cells, box int32) int32 {
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItTable() {
+			return k
+		}
+		k += 1
+	}
+	return -1
+}
+
+func blCpSkips(brk *port.Cells, base int32, kid int32, k int32, grid int32, resumed int32) int32 {
+	var code int32 = BlCpCode(brk, base, kid)
+	if code == tablepage.TpCaptionAuto() {
+		return 0
+	}
+	if k > grid {
+		return 1
+	}
+	if tablepage.TpCaptionShown(code, resumed) == 0 {
+		return 1
+	}
+	return 0
+}
+
+func blCpReserve(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, base int32, box int32, grid int32, resumed int32, isize int32, room int32, mode int32, dir int32) int32 {
+	if grid < 0 {
+		return 0
+	}
+	if room == lu.LuNone() {
+		return 0
+	}
+	var avail int32 = blWalkAvail(model, tokens, boxes, box, isize)
+	var f *port.Cells = port.NewCells()
+	var l *port.Cells = port.NewCells()
+	var res *port.Cells = port.NewCells()
+	var st *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var clean *port.Cells = port.NewCells()
+	var candidates *port.Cells = port.NewCells()
+	var isolated *port.Cells = port.NewCells()
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var total int32 = 0
+	var k int32 = grid + 1
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		var code int32 = BlCpCode(brk, base, kid)
+		if code != tablepage.TpCaptionAuto() {
+			if tablepage.TpCaptionShown(code, resumed) == 1 {
+				var measured int32 = BlLayout(f, l, res, st, scratch, boxes, kids, facts, candidates, model, isolated, brk, lines, clean, intr, heights, kid, avail, lu.LuNone(), -1, -1, mode, dir)
+				total = lu.LuAdd(total, blPfOuterBlock(f, model, measured, kid))
+				port.CellsDrop(f, 0)
+				port.CellsDrop(l, 0)
+				port.CellsDrop(res, 0)
+				port.CellsDrop(scratch, 0)
+				port.CellsDrop(clean, 0)
+			}
+		}
+		k += 1
+	}
+	return total
+}
+
+func blCpHostGrid(brk *port.Cells, base int32, boxes *port.Cells, kids *port.Cells, box int32) int32 {
+	brkV := brk.V
+	if base < 0 {
+		return -1
+	}
+	if brkV[base+box] != tablepage.TpCaptionHost() {
+		return -1
+	}
+	return blCpGrid(boxes, kids, box)
+}
+
+func blCpRoom(room int32, reserve int32) int32 {
+	if room == lu.LuNone() {
+		return room
+	}
+	if reserve == 0 {
+		return room
+	}
+	var left int32 = lu.LuSub(room, reserve)
+	if left < 0 {
+		return 0
+	}
+	return left
+}
+
+func blCpHasGrid(frags *port.Cells, kidbuf *port.Cells, kmark int32, gridbox int32) int32 {
+	kidbufV := kidbuf.V
+	var n int32 = int32(len(kidbufV))
+	var i int32 = kmark
+	for i < n {
+		if fragment.FrAt(frags, kidbufV[i], fragment.FfBox()) == gridbox {
+			return 1
+		}
+		i += 3
+	}
+	return 0
+}
+
+func blCpPlace(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, box int32, kid int32, avail int32, at int32, mode int32, dir int32) int32 {
+	var fresh *port.Cells = port.NewCells()
+	var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fresh, intr, heights, kid, avail, lu.LuNone(), -1, -1, mode, dir)
+	var flip int32 = BlFlip(facts, box, kid)
+	var x int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + blPlacedOffset(model, frags, kid, f, avail, flip)
+	blBuffer(kidbuf, f, x, at)
+	return f
+}
+
 func BlLayoutFrame(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, nextRoom int32, kind int32, mode int32, dir int32) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var base int32 = blPfMetadata(brk, n)
@@ -8414,9 +8552,13 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var resumed int32 = BlResumed(tokens, box)
 	var walking int32 = BlMcWalking(model, tokens, boxes, box)
 	var floatMeta int32 = blPfMetadata(brk, boxtree.BxCount(boxes))
+	var cpbase int32 = BlCpBase(brk, boxtree.BxCount(boxes))
+	var cpgrid int32 = blCpHostGrid(brk, cpbase, boxes, kids, box)
+	var cpres int32 = blCpReserve(boxes, kids, facts, model, brk, lines, tokens, intr, heights, cpbase, box, cpgrid, resumed, isize, room, mode, dir)
+	var cproom int32 = blCpRoom(room, cpres)
 	var occupied int32 = 0
 	var topEdge int32 = blWalkPick(BlEdgeStart(model, brk, box, resumed), 0, walking)
-	var kidroom int32 = blWalkPick(blCloneRoom(model, brk, box, room), room, walking)
+	var kidroom int32 = blWalkPick(blCloneRoom(model, brk, box, cproom), cproom, walking)
 	var ownStart int32 = BlMargin(BmAt(model, box, BmMarginBlockStart()))
 	var ownEnd int32 = BlMargin(BmAt(model, box, BmMarginBlockEnd()))
 	var mark int32 = strut.StCount(struts)
@@ -8519,11 +8661,39 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			}
 		}
 	}
+	if cpgrid >= 0 {
+		if resumed == 1 {
+			var cavail int32 = blWalkAvail(model, tokens, boxes, box, isize)
+			var cj int32 = 0
+			for (cj < k) && (cj < cpgrid) {
+				var ckid int32 = boxtree.BxKid(boxes, kids, box, cj)
+				var ccode int32 = BlCpCode(brk, cpbase, ckid)
+				if ccode != tablepage.TpCaptionAuto() {
+					if tablepage.TpCaptionShown(ccode, 1) == 1 {
+						var cf int32 = blCpPlace(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, ckid, cavail, content, mode, dir)
+						content = lu.LuAdd(content, fragment.FrAt(frags, cf, fragment.FfBlockSize()))
+						strut.StReset(struts, inner)
+						strut.StAppend(struts, inner, BlMargin(BmAt(model, ckid, BmMarginBlockEnd())))
+						lastborder = content
+						lastbottom = content
+						escaping = 0
+						floated += 1
+					}
+				}
+				cj += 1
+			}
+		}
+	}
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		var anchor int32 = 0
 		if floatMeta >= 0 {
 			anchor = blPfAnchorAction(brk, tokens, boxes, floatMeta, kid, kind)
+		}
+		if cpgrid >= 0 {
+			if blCpSkips(brk, cpbase, kid, k, cpgrid, resumed) == 1 {
+				anchor = 2
+			}
 		}
 		if anchor > 0 {
 			if anchor == 1 {
@@ -8967,6 +9137,36 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			port.CellsDrop(flts, emarkQ)
 			strut.StDropTo(struts, mark)
 			return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, retreat, kind, mode, dir)
+		}
+	}
+	if cpgrid >= 0 {
+		var gridbox int32 = boxtree.BxKid(boxes, kids, box, cpgrid)
+		if blCpHasGrid(frags, kidbuf, kmark, gridbox) == 1 {
+			var bavail int32 = blWalkAvail(model, tokens, boxes, box, isize)
+			var bj int32 = cpgrid + 1
+			for bj < n {
+				var bkid int32 = boxtree.BxKid(boxes, kids, box, bj)
+				var bcode int32 = BlCpCode(brk, cpbase, bkid)
+				if bcode != tablepage.TpCaptionAuto() {
+					if tablepage.TpCaptionShown(bcode, resumed) == 1 {
+						var bstart int32 = BlMargin(BmAt(model, bkid, BmMarginBlockStart()))
+						var bpend int32 = strut.StValue(struts, inner)
+						var btop int32 = lu.LuAdd(content, bstart)
+						if escaping == 0 {
+							btop = lu.LuAdd(content, strut.StCollapse(bpend, bstart))
+						}
+						var bf int32 = blCpPlace(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, bkid, bavail, btop, mode, dir)
+						content = lu.LuAdd(btop, fragment.FrAt(frags, bf, fragment.FfBlockSize()))
+						strut.StReset(struts, inner)
+						strut.StAppend(struts, inner, BlMargin(BmAt(model, bkid, BmMarginBlockEnd())))
+						lastborder = content
+						lastbottom = content
+						escaping = 0
+						floated += 1
+					}
+				}
+				bj += 1
+			}
 		}
 	}
 	if clrheld == 1 {

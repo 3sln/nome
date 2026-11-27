@@ -14,6 +14,7 @@ import (
 	"nome/kwtable"
 	"nome/pagefloat"
 	"nome/port"
+	"nome/tablepage"
 	"nome/textfaces"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -205,6 +206,59 @@ func LbPageFloats(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cel
 	}
 	if found > 0 {
 		port.CellsSet(brk, start-1, refs)
+	}
+	return found
+}
+
+func lbTableEl(boxes *port.Cells, kids *port.Cells, box int32) int32 {
+	var count int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var k int32 = 0
+	for k < count {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItTable() {
+			return boxtree.BxAt(boxes, kid, boxtree.BfEl())
+		}
+		k += 1
+	}
+	return -1
+}
+
+func LbCaptionPages(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, brk *port.Cells) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	var start int32 = -1
+	var found int32 = 0
+	var box int32 = 0
+	for box < n {
+		var count int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+		var k int32 = 0
+		for k < count {
+			var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+			if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItTableCaption() {
+				var el int32 = boxtree.BxAt(boxes, kid, boxtree.BfEl())
+				var word int32 = -1
+				if el >= 0 {
+					word = usedtext.UtWord(t, rows, el, usedtext.UsCaptionPage(), kwtable.KwtCaptionPage())
+				}
+				if word < 0 {
+					var host int32 = lbTableEl(boxes, kids, box)
+					if host >= 0 {
+						word = usedtext.UtWord(t, rows, host, usedtext.UsCaptionPage(), kwtable.KwtCaptionPage())
+					}
+				}
+				if word >= 0 {
+					if start < 0 {
+						port.CellsPush(brk, tablepage.TpCaptionTag())
+						start = port.CellsLen(brk)
+						port.CellsFill(brk, n, 0)
+					}
+					port.CellsSet(brk, start+kid, word+1)
+					port.CellsSet(brk, start+box, tablepage.TpCaptionHost())
+					found += 1
+				}
+			}
+			k += 1
+		}
+		box += 1
 	}
 	return found
 }

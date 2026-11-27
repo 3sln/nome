@@ -5,21 +5,22 @@
   (:require [nome.htmltransform :refer [ht-active ht-any]]
             [nome.usedlen :refer [ul-font-size]]
             [nome.pagefloat :refer [pf-style-tag pf-style-stride]]
+            [nome.tablepage :refer [tp-caption-tag tp-caption-host]]
             [nome.cssvalues :refer [ctx-fill abs-length ev-invalid math-value]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.valuelist :refer [vl-item vl-count]]
             [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-u8]]
             [nome.dom :refer [node-at nf-kind nk-element nk-text nf-start nf-span nf-parent]]
-            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-count bx-kid]]
-            [nome.display :refer [ot-block]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner bf-count bx-kid]]
+            [nome.display :refer [ot-block it-table it-table-caption]]
             [nome.wspace :refer [ws-collapses ws-keeps-breaks]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el]]
             [nome.usedtext :refer [ut-at ut-integer ut-box-decoration-break us-break-before
                                    us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-writing-mode ut-white-space us-overflow-y
                                    ut-page-float-reference ut-page-float-edge ut-sparse-count us-float-reference
-                                   us-float ut-float-eligible ut-from ut-to]]
-            [nome.kwtable :refer [kwt-layout-word kwt-overflow kwt-page-float-edge
+                                   us-float ut-float-eligible ut-from ut-to us-caption-page]]
+            [nome.kwtable :refer [kwt-layout-word kwt-overflow kwt-page-float-edge kwt-caption-page
                                   kwt-text-align kw-index kw-trim-left kw-trim-right]]
             [nome.wm :refer [wm-horizontal-tb]]
             [nome.breaks :refer [bk-auto bk-slice bk-value-span]]
@@ -154,6 +155,51 @@
                                 (lb-snap-function t from to em root vw vh brk at)))))))))))
           (set box (+ box 1))))
     (if (> found 0) (cells-set brk (- start 1) refs))
+    (return found)))
+
+;; B12: `-nome-caption-page` (SPEC 12.2, `nome.tablepage`). After the page
+;; floats' block, one cell per box: a caption's code, and `tp-caption-host`
+;; on the table wrapper that holds one. A caption with no value of its own
+;; (`auto`) takes its table's -- the element of the table box beside it,
+;; since the wrapper is anonymous (`nome.boxtree`) -- so it can be
+;; written on the table, where Prince applies it, without being inherited.
+;; Nothing is pushed for a document with no such caption. Answers how many.
+(defn ^I32 lb-table-el [^Cells boxes ^Cells kids ^I32 box]
+  (let [^I32 count (bx-at boxes box (bf-count)) ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (bx-at boxes kid (bf-inner)) (it-table))
+              (return (bx-at boxes kid (bf-el)))))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 lb-caption-pages [^Cells boxes ^Cells kids ^Blob t ^Cells rows
+                                   ^:mut ^Cells brk]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 start -1
+        ^:mut ^I32 found 0 ^:mut ^I32 box 0]
+    (while (< box n)
+      (do (let [^I32 count (bx-at boxes box (bf-count)) ^:mut ^I32 k 0]
+            (while (< k count)
+              (do (let [^I32 kid (bx-kid boxes kids box k)]
+                    (if (== (bx-at boxes kid (bf-inner)) (it-table-caption))
+                      (let [^I32 el (bx-at boxes kid (bf-el))
+                            ^:mut ^I32 word -1]
+                        (if (>= el 0)
+                          (set word (ut-word t rows el (us-caption-page) (kwt-caption-page))))
+                        (if (< word 0)
+                          (let [^I32 host (lb-table-el boxes kids box)]
+                            (if (>= host 0)
+                              (set word (ut-word t rows host (us-caption-page) (kwt-caption-page))))))
+                        (if (>= word 0)
+                          (do (if (< start 0)
+                                (do (cells-push brk (tp-caption-tag))
+                                    (set start (cells-len brk))
+                                    (cells-fill brk n 0)))
+                              (cells-set brk (+ start kid) (+ word 1))
+                              (cells-set brk (+ start box) (tp-caption-host))
+                              (set found (+ found 1)))))))
+                  (set k (+ k 1)))))
+          (set box (+ box 1))))
     (return found)))
 
 ;; D1209: an anonymous block made only of white space that collapses away is

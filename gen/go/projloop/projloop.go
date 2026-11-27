@@ -874,7 +874,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// block's (D883), after the text pass's percentage paddings.
 	blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom)
 	var pageFloats int32 = layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk)
-	if (flow == 0) && (pageFloats == 0) {
+	var captionPages int32 = layoutbreak.LbCaptionPages(boxes, kids, t, rows, brk)
+	if (flow == 0) && ((pageFloats == 0) && (captionPages == 0)) {
 		sectionRoot = round.RdSegmentPlan(boxes, kids, facts, model, brk, lines, broot, sectionPath, sectionStarts, sectionOwner)
 	}
 	if sectionRoot >= 0 {
@@ -1098,7 +1099,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	round.RdPlaceShift(boxes, kids, rel, port.NewCells(), placed)
 	blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode)
 	if tables > 0 {
-		round.RdTableRepeatWindows(boxes, kids, model, frags, placed, windows)
+		round.RdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows)
 	}
 	var u int32 = 0
 	for u < port.CellsLen(funi) {

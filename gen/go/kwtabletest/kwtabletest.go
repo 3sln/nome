@@ -83,6 +83,8 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("-webkit-inline-box"), 0, 18, kwtable.KwtLegacyBox()), 1, "legacy-box ends at -webkit-inline-box")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("vertical"), 0, 8, kwtable.KwtBoxOrient()), 1, "box-orient has vertical second")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("block-axis"), 0, 10, kwtable.KwtBoxOrient()), 3, "and ends at block-axis")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("following"), 0, 9, kwtable.KwtCaptionPage()), 1, "caption-page has following second")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("all"), 0, 3, kwtable.KwtCaptionPage()), 2, "and ends at all")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

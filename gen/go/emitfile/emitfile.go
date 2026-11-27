@@ -597,6 +597,20 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 					port.CellsAppend(label, piece, 0, length)
 				}
 			}
+			if kind == contentlist.CiTarget() {
+				var tfn int32 = xref.XrFnAt(t, toks, token)
+				if (tfn == xref.XrFnCounter()) || (tfn == xref.XrFnCounters()) {
+					var troot int32 = efLabelRoot(nodes, el)
+					var tback int32 = port.CellsLen(text)
+					var tk int32 = tback
+					generated.GnTargetText(gcx, nodes, attrs, text, troot, t, toks, token, el)
+					for tk < port.CellsLen(text) {
+						port.CellsPush(label, port.CellsAt(text, tk))
+						tk += 1
+					}
+					port.CellsDrop(text, tback)
+				}
+			}
 			if kind == contentlist.CiStringFn() {
 				if port.CellsLen(stringsRead) == 0 {
 					if port.CellsLen(kids) > 0 {

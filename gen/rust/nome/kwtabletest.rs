@@ -78,6 +78,8 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("-webkit-inline-box")[..], 0, 18, kwt_legacy_box()), 1, "legacy-box ends at -webkit-inline-box");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("vertical")[..], 0, 8, kwt_box_orient()), 1, "box-orient has vertical second");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("block-axis")[..], 0, 10, kwt_box_orient()), 3, "and ends at block-axis");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("following")[..], 0, 9, kwt_caption_page()), 1, "caption-page has following second");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("all")[..], 0, 3, kwt_caption_page()), 2, "and ends at all");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

@@ -80,6 +80,8 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("-webkit-inline-box"), 0, 18, Kwtable.KwtLegacyBox()), 1, "legacy-box ends at -webkit-inline-box");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("vertical"), 0, 8, Kwtable.KwtBoxOrient()), 1, "box-orient has vertical second");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("block-axis"), 0, 10, Kwtable.KwtBoxOrient()), 3, "and ends at block-axis");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("following"), 0, 9, Kwtable.KwtCaptionPage()), 1, "caption-page has following second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("all"), 0, 3, Kwtable.KwtCaptionPage()), 2, "and ends at all");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

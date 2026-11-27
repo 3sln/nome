@@ -121,3 +121,30 @@
     (set acc (+ (* acc 31) (+ (tp-count out) 1)))
     (set acc (+ (* acc 31) (+ (tp-height out 0) 1)))
     (return acc)))
+
+;; B12: `-nome-caption-page` (SPEC 12.2), which fragments of a broken table
+;; draw a caption. CSS 2.1 17.4 puts a caption once, before or after the
+;; whole grid, and that is `auto`; Prince's `caption-page` adds the other
+;; three. `first` draws it in the table's first fragment, `following` in
+;; every later one and `all` in each. A fragment is the first exactly when
+;; the table's wrapper is not resumed.
+;;
+;; THE CODES ARE THE KEYWORD TABLE'S ORDER PLUS ONE (`kwt-caption-page`),
+;; kept per box in a block the break arena carries after its rows (and after
+;; the page floats' block, when there is one), tagged so an arena without it
+;; answers `auto` for every box. A table wrapper with any such caption is
+;; marked `tp-caption-host`, so a wrapper without one pays one read.
+(defn ^:pub ^I32 tp-caption-tag [] (return -1362001))
+(defn ^:pub ^I32 tp-caption-auto [] (return 0))
+(defn ^:pub ^I32 tp-caption-first [] (return 1))
+(defn ^:pub ^I32 tp-caption-following [] (return 2))
+(defn ^:pub ^I32 tp-caption-all [] (return 3))
+(defn ^:pub ^I32 tp-caption-host [] (return 8))
+
+(defn ^:pub ^I32 tp-caption-shown [^I32 code ^I32 resumed]
+  (comment "Whether a caption whose code is `code` is drawn in a fragment")
+  (comment "of its table: the first one when `resumed` is 0.")
+  (if (== code (tp-caption-all)) (return 1))
+  (if (== code (tp-caption-first)) (if (== resumed 0) (return 1) (return 0)))
+  (if (== code (tp-caption-following)) (if (== resumed 1) (return 1) (return 0)))
+  (return 1))

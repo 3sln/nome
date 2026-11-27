@@ -691,6 +691,70 @@ func main() {
         check("B8 colnote: and float keeps its earlier value",func() string { d:=off.Expand(`<p><span id=x style="float:left;float:-nome-column-footnote">n</span></p>`);return d.Value(byID(d,"x"),"float") }()+" "+func() string { d:=e.Expand(`<p><span id=x style="float:left;float:-NOME-column-footnote">n</span></p>`);return d.Value(byID(d,"x"),"float") }()+" "+func() string { d:=e.Expand(`<p><span id=x style="float:left;float:-nome-column-footnote x">n</span></p>`);return d.Value(byID(d,"x"),"float") }(),"left -NOME-column-footnote left")
     }
 
+    // B12 `-nome-caption-page` (SPEC 12.2, the `extensions` flag on): which
+    // fragments of a table its caption is drawn in. Pages 100px = 6400 LU and
+    // 400px wide; the table is 200px wide with no spacing, its rows 40px
+    // (red); captions 20px (blue). Fills x,y,w,h per page.
+    {
+        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=nomeapi.New(cfg)
+        off:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        sheet:=`<style>body{margin:0}table{width:200px;border-spacing:0}td{padding:0;height:40px;background:red}caption{line-height:20px;background:blue}</style>`
+        fills:=func(eng *nomeapi.Engine, body string, page int32, colour int32) string {
+            d:=eng.Expand(sheet+body);d.Resolve(eng);pr:=eng.Project(d,med);if page>=pr.Pages() {return "none"};t:=port.NewCells();pr.DisplayList(eng,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(body string, page int32) string { return fills(e,body,page,-16776961) }
+        red:=func(body string, page int32) string { return fills(e,body,page,-65536) }
+        pages:=func(body string) string { d:=e.Expand(sheet+body);d.Resolve(e);return fmt.Sprint(e.Project(d,med).Pages()) }
+        rows:=strings.Repeat(`<tr><td></td></tr>`,4)
+        top:=func(v string) string { return `<table><caption style="-nome-caption-page:`+v+`">c</caption>`+rows+`</table>` }
+        bot:=func(v string) string { return `<table><caption style="caption-side:bottom;-nome-caption-page:`+v+`">c</caption>`+rows+`</table>` }
+        both:=func(body string) string { return blue(body,0)+" | "+blue(body,1)+" | "+red(body,1) }
+        // `first` is the caption once, where CSS puts a top one: page one
+        // holds it and two rows, page two the other two rows from the top.
+        check("B12 capage: a first top caption is on the first page only",both(top("first")),"0,0,12800,1280 |  | 0,0,12800,2560 0,2560,12800,2560")
+        // `following` is not on page one (two rows fit at 0-80px) and heads
+        // page two, whose rows follow it at 20-60px and 60-100px.
+        check("B12 capage: a following top caption heads the continuation only",both(top("following"))+" | "+red(top("following"),0),"" +
+            " | 0,0,12800,1280 | 0,1280,12800,2560 0,3840,12800,2560 | 0,0,12800,2560 0,2560,12800,2560")
+        // `all`: both pages, each with the caption above two rows.
+        check("B12 capage: an all top caption repeats on every page",both(top("all")),"0,0,12800,1280 | 0,0,12800,1280 | 0,1280,12800,2560 0,3840,12800,2560")
+        // A bottom `first` caption is reserved on page one: 100 - 20 leaves
+        // two rows (0-80px) and the caption ends that page at 80-100px.
+        check("B12 capage: a first bottom caption ends the first page",blue(bot("first"),0)+" | "+blue(bot("first"),1),"0,5120,12800,1280 | ")
+        // A bottom `following` caption reserves nothing on page one (two of
+        // five rows), closes page two under rows three and four (80-100px)
+        // and page three under the last row (40-60px).
+        five:=`<table><caption style="caption-side:bottom;-nome-caption-page:following">c</caption>`+rows+`<tr><td></td></tr></table>`
+        check("B12 capage: a following bottom caption ends each continuation",blue(five,0)+" | "+blue(five,1)+" | "+blue(five,2)+" | "+red(five,0)," | 0,5120,12800,1280 | 0,2560,12800,1280 | 0,0,12800,2560 0,2560,12800,2560")
+        // 30px rows: three would fit page one (90px) but not with a 20px
+        // caption reserved, so two rows (0-60px) and the caption at 60-80px;
+        // the last part is two rows and the caption again at 60-80px.
+        thin:=`<table><caption style="caption-side:bottom;-nome-caption-page:all">c</caption>`+strings.Repeat(`<tr><td style="height:30px"></td></tr>`,4)+`</table>`
+        check("B12 capage: an all bottom caption is reserved on every page",blue(thin,0)+" | "+blue(thin,1)+" | "+pages(thin),"0,3840,12800,1280 | 0,3840,12800,1280 | 2")
+        // A repeated caption draws its text too: the copy takes the first
+        // copy's line window (`rd-table-repeat-windows`), one glyph run a page.
+        glyphs:=func(body string, page int32) int { d:=e.Expand(sheet+body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);n:=0
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if displaylist.DlOp(t,a)==displaylist.DlGlyphs() {n++} };return n }
+        check("B12 capage: a repeated caption draws its text on every page",fmt.Sprint(glyphs(thin,0)," ",glyphs(thin,1)),"1 1")
+        // A table that fits one page is its first and only fragment.
+        small:=`<table><caption style="-nome-caption-page:following">c</caption><tr><td></td></tr></table>`
+        check("B12 capage: a following caption of an unbroken table is not drawn",blue(small,0)+" | "+pages(small)," | 1")
+        // A caption without its own value takes its table's.
+        check("B12 capage: a caption takes its table's value",blue(`<table style="-nome-caption-page:all"><caption>c</caption>`+rows+`</table>`,1),"0,0,12800,1280")
+        // Only the three words: an invalid one is dropped and the earlier
+        // declaration wins.
+        check("B12 capage: an invalid value is dropped",blue(`<table><caption style="-nome-caption-page:all;-nome-caption-page:repeat">c</caption>`+rows+`</table>`,1),"0,0,12800,1280")
+        // Flag off: an unknown property, so the caption is drawn once.
+        check("B12 capage: with extensions off the property is unknown",fills(off,top("all"),1,-16776961),"")
+    }
+
     // D1218: css-break-3 2.1 -- content overflowing a fixed-size box is a
     // parallel flow: it breaks at the fragmentainer's end and carries on at
     // the next one's top, while the box ends where its size does and what
@@ -9112,6 +9176,12 @@ func main() {
 			markTitle(`<p id=chapter><span> !Title</span></p>` +
 				`<h1 style="bookmark-label:target-text('#chapter',first-letter)">Heading</h1>`),
 			"!T")
+		// B12: an in-document target counter is the counter at the target
+		// element (fig 6 incremented there to 7, inside an outer fig 2).
+		check("B12 bookmark labels: target-counter and target-counters read the target's counters",
+			markTitle(`<div style="counter-reset:fig 2"><section style="counter-reset:fig 6"><p id=f style="counter-increment:fig">x</p></section></div>` +
+				`<h1 style="bookmark-label:'See ' target-counter(url(#f), fig, upper-roman) ' / ' target-counters('#f', fig, '.') '|' target-counter(attr(data-x), fig)">Heading</h1>`),
+			"See VII / 2.7|")
 		check("bookmark labels: generated content supplies its alternative text",
 			markTitle(`<style>h1::before{content:linear-gradient(red,blue) 'Visual caption' / 'Diagram'}</style>` +
 				`<h1 style="bookmark-label:content(before) ': ' content(text)">Heading</h1>`),

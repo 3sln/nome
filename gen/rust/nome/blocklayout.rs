@@ -7759,6 +7759,131 @@ pub(crate) fn bl_pf_frame_output(mut frags: &mut crate::port::Cells, mut links: 
     }
     return out;
 }
+pub fn bl_cp_base(brk: &mut crate::port::Cells, n: i32) -> i32 {
+    let mut at: i32 = n * bl_stride();
+    if at >= crate::port::cells_len(brk) {
+        return -1;
+    }
+    if crate::port::cells_at(brk, at) == pf_style_tag() {
+        at += 2 + (n * pf_style_stride());
+    }
+    if at >= crate::port::cells_len(brk) {
+        return -1;
+    }
+    if crate::port::cells_at(brk, at) != tp_caption_tag() {
+        return -1;
+    }
+    return at + 1;
+}
+pub fn bl_cp_code(brk: &mut crate::port::Cells, base: i32, r#box: i32) -> i32 {
+    if base < 0 {
+        return 0;
+    }
+    return crate::port::cells_at(brk, base + r#box);
+}
+pub(crate) fn bl_cp_grid(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if bx_at(boxes, kid, bf_inner()) == it_table() {
+            return k;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub(crate) fn bl_cp_skips(brk: &mut crate::port::Cells, base: i32, kid: i32, k: i32, grid: i32, resumed: i32) -> i32 {
+    let code: i32 = bl_cp_code(brk, base, kid);
+    if code == tp_caption_auto() {
+        return 0;
+    }
+    if k > grid {
+        return 1;
+    }
+    if tp_caption_shown(code, resumed) == 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_cp_reserve(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, base: i32, r#box: i32, grid: i32, resumed: i32, isize: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    if grid < 0 {
+        return 0;
+    }
+    if room == lu_none() {
+        return 0;
+    }
+    let avail: i32 = bl_walk_avail(model, tokens, boxes, r#box, isize);
+    let f: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let l: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let res: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let clean: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let candidates: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let isolated: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut total: i32 = 0;
+    let mut k: i32 = grid + 1;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        let code: i32 = bl_cp_code(brk, base, kid);
+        if code != tp_caption_auto() {
+            if tp_caption_shown(code, resumed) == 1 {
+                let measured: i32 = bl_layout(f, l, res, st, scratch, boxes, kids, facts, candidates, model, isolated, brk, lines, clean, intr, heights, kid, avail, lu_none(), -1, -1, mode, dir);
+                total = lu_add(total, bl_pf_outer_block(f, model, measured, kid));
+                crate::port::cells_drop(f, 0);
+                crate::port::cells_drop(l, 0);
+                crate::port::cells_drop(res, 0);
+                crate::port::cells_drop(scratch, 0);
+                crate::port::cells_drop(clean, 0);
+            }
+        }
+        k += 1;
+    }
+    return total;
+}
+pub(crate) fn bl_cp_host_grid(brk: &mut crate::port::Cells, base: i32, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if base < 0 {
+        return -1;
+    }
+    if crate::port::cells_at(brk, base + r#box) != tp_caption_host() {
+        return -1;
+    }
+    return bl_cp_grid(boxes, kids, r#box);
+}
+pub(crate) fn bl_cp_room(room: i32, reserve: i32) -> i32 {
+    if room == lu_none() {
+        return room;
+    }
+    if reserve == 0 {
+        return room;
+    }
+    let left: i32 = lu_sub(room, reserve);
+    if left < 0 {
+        return 0;
+    }
+    return left;
+}
+pub(crate) fn bl_cp_has_grid(frags: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, gridbox: i32) -> i32 {
+    let n: i32 = crate::port::cells_len(kidbuf);
+    let mut i: i32 = kmark;
+    while i < n {
+        if fr_at(frags, crate::port::cells_at(kidbuf, i), ff_box()) == gridbox {
+            return 1;
+        }
+        i += 3;
+    }
+    return 0;
+}
+pub(crate) fn bl_cp_place(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, kid: i32, avail: i32, at: i32, mode: i32, dir: i32) -> i32 {
+    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fresh, intr, heights, kid, avail, lu_none(), -1, -1, mode, dir);
+    let flip: i32 = bl_flip(facts, r#box, kid);
+    let x: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_placed_offset(model, frags, kid, f, avail, flip);
+    bl_buffer(kidbuf, f, x, at);
+    return f;
+}
 pub fn bl_layout_frame(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, next_room: i32, kind: i32, mode: i32, dir: i32) -> i32 {
     let n: i32 = bx_count(boxes);
     let base: i32 = bl_pf_metadata(brk, n);
@@ -7948,9 +8073,13 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let resumed: i32 = bl_resumed(tokens, r#box);
     let walking: i32 = bl_mc_walking(model, tokens, boxes, r#box);
     let float_meta: i32 = bl_pf_metadata(brk, bx_count(boxes));
+    let cpbase: i32 = bl_cp_base(brk, bx_count(boxes));
+    let cpgrid: i32 = bl_cp_host_grid(brk, cpbase, boxes, kids, r#box);
+    let cpres: i32 = bl_cp_reserve(boxes, kids, facts, model, brk, lines, tokens, intr, heights, cpbase, r#box, cpgrid, resumed, isize, room, mode, dir);
+    let cproom: i32 = bl_cp_room(room, cpres);
     let mut occupied: i32 = 0;
     let top_edge: i32 = bl_walk_pick(bl_edge_start(model, brk, r#box, resumed), 0, walking);
-    let kidroom: i32 = bl_walk_pick(bl_clone_room(model, brk, r#box, room), room, walking);
+    let kidroom: i32 = bl_walk_pick(bl_clone_room(model, brk, r#box, cproom), cproom, walking);
     let own_start: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_start()));
     let own_end: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_end()));
     let mark: i32 = st_count(struts);
@@ -8053,11 +8182,39 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
             }
         }
     }
+    if cpgrid >= 0 {
+        if resumed == 1 {
+            let cavail: i32 = bl_walk_avail(model, tokens, boxes, r#box, isize);
+            let mut cj: i32 = 0;
+            while (cj < k) && (cj < cpgrid) {
+                let ckid: i32 = bx_kid(boxes, kids, r#box, cj);
+                let ccode: i32 = bl_cp_code(brk, cpbase, ckid);
+                if ccode != tp_caption_auto() {
+                    if tp_caption_shown(ccode, 1) == 1 {
+                        let cf: i32 = bl_cp_place(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, r#box, ckid, cavail, content, mode, dir);
+                        content = lu_add(content, fr_at(frags, cf, ff_block_size()));
+                        st_reset(struts, inner);
+                        st_append(struts, inner, bl_margin(bm_at(model, ckid, bm_margin_block_end())));
+                        lastborder = content;
+                        lastbottom = content;
+                        escaping = 0;
+                        floated += 1;
+                    }
+                }
+                cj += 1;
+            }
+        }
+    }
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         let mut anchor: i32 = 0;
         if float_meta >= 0 {
             anchor = bl_pf_anchor_action(brk, tokens, boxes, float_meta, kid, kind);
+        }
+        if cpgrid >= 0 {
+            if bl_cp_skips(brk, cpbase, kid, k, cpgrid, resumed) == 1 {
+                anchor = 2;
+            }
         }
         if anchor > 0 {
             if anchor == 1 {
@@ -8501,6 +8658,36 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
             crate::port::cells_drop(flts, emark_q);
             st_drop_to(struts, mark);
             return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, retreat, kind, mode, dir);
+        }
+    }
+    if cpgrid >= 0 {
+        let gridbox: i32 = bx_kid(boxes, kids, r#box, cpgrid);
+        if bl_cp_has_grid(frags, kidbuf, kmark, gridbox) == 1 {
+            let bavail: i32 = bl_walk_avail(model, tokens, boxes, r#box, isize);
+            let mut bj: i32 = cpgrid + 1;
+            while bj < n {
+                let bkid: i32 = bx_kid(boxes, kids, r#box, bj);
+                let bcode: i32 = bl_cp_code(brk, cpbase, bkid);
+                if bcode != tp_caption_auto() {
+                    if tp_caption_shown(bcode, resumed) == 1 {
+                        let bstart: i32 = bl_margin(bm_at(model, bkid, bm_margin_block_start()));
+                        let bpend: i32 = st_value(struts, inner);
+                        let mut btop: i32 = lu_add(content, bstart);
+                        if escaping == 0 {
+                            btop = lu_add(content, st_collapse(bpend, bstart));
+                        }
+                        let bf: i32 = bl_cp_place(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, r#box, bkid, bavail, btop, mode, dir);
+                        content = lu_add(btop, fr_at(frags, bf, ff_block_size()));
+                        st_reset(struts, inner);
+                        st_append(struts, inner, bl_margin(bm_at(model, bkid, bm_margin_block_end())));
+                        lastborder = content;
+                        lastbottom = content;
+                        escaping = 0;
+                        floated += 1;
+                    }
+                }
+                bj += 1;
+            }
         }
     }
     if clrheld == 1 {

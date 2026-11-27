@@ -19,8 +19,8 @@
                               attr-at af-name af-name-span af-next af-value af-value-span text-eq]]
             [nome.boxtree :refer [bx-count bx-at bf-el pg-wrapper pg-text-node pg-before pg-after pg-marker pg-self]]
             [nome.generated :refer [gn-picture-list gn-attr-text gn-counter-text-scope gx-erow gn-fl-container gn-fl-find gn-fl-lead
-                                    gn-target-el gn-quote-pairs-range gn-quote-text]]
-            [nome.xref :refer [xr-fn-at xr-fn-text xr-which-at]]
+                                    gn-target-el gn-target-text gn-quote-pairs-range gn-quote-text]]
+            [nome.xref :refer [xr-fn-at xr-fn-text xr-fn-counter xr-fn-counters xr-which-at]]
             [nome.genalt :refer [ga-alt-at ga-alt-span]]
             [nome.layoutfill :refer [lo-attr]]
             [nome.tags :refer [tag-img]]
@@ -443,6 +443,20 @@
                         (do (ef-label-source nodes attrs text t rows pgen target source raw piece wmap)
                             (let [^I32 length (cells-len piece)]
                               (cells-append label piece 0 length))))))
+                  ;; B12: an in-document `target-counter()` or
+                  ;; `target-counters()` reads the counter at the target
+                  ;; element's row, as generated content does (D1116). The
+                  ;; projection's `page` and `pages` answer nothing here.
+                  (if (== kind (ci-target))
+                    (let [^I32 tfn (xr-fn-at t toks token)]
+                      (if (or (== tfn (xr-fn-counter)) (== tfn (xr-fn-counters)))
+                        (let [^I32 troot (ef-label-root nodes el)
+                              ^I32 tback (cells-len text)
+                              ^:mut ^I32 tk tback]
+                          (gn-target-text gcx nodes attrs text troot t toks token el)
+                          (while (< tk (cells-len text))
+                            (do (cells-push label (cells-at text tk)) (set tk (+ tk 1))))
+                          (cells-drop text tback)))))
                   (if (== kind (ci-string-fn))
                     (do (if (== (cells-len strings-read) 0)
                           (do (if (> (cells-len kids) 0)

@@ -96,4 +96,44 @@ public final class Tablepage {
         acc = (acc * 31) + (tpHeight(out, 0) + 1);
         return acc;
     }
+    public static int tpCaptionTag() {
+        return -1362001;
+    }
+    public static int tpCaptionAuto() {
+        return 0;
+    }
+    public static int tpCaptionFirst() {
+        return 1;
+    }
+    public static int tpCaptionFollowing() {
+        return 2;
+    }
+    public static int tpCaptionAll() {
+        return 3;
+    }
+    public static int tpCaptionHost() {
+        return 8;
+    }
+    public static int tpCaptionShown(int code, int resumed) {
+        // Whether a caption whose code is `code` is drawn in a fragment
+        // of its table: the first one when `resumed` is 0.
+        if (code == tpCaptionAll()) {
+            return 1;
+        }
+        if (code == tpCaptionFirst()) {
+            if (resumed == 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (code == tpCaptionFollowing()) {
+            if (resumed == 1) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        return 1;
+    }
 }

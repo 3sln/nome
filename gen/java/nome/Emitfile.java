@@ -530,6 +530,20 @@ public final class Emitfile {
                         nome.Port.cellsAppend(label, piece, 0, length);
                     }
                 }
+                if (kind == Contentlist.ciTarget()) {
+                    int tfn = Xref.xrFnAt(t, toks, token);
+                    if ((tfn == Xref.xrFnCounter()) || (tfn == Xref.xrFnCounters())) {
+                        int troot = efLabelRoot(nodes, el);
+                        int tback = nome.Port.cellsLen(text);
+                        int tk = tback;
+                        Generated.gnTargetText(gcx, nodes, attrs, text, troot, t, toks, token, el);
+                        while (tk < nome.Port.cellsLen(text)) {
+                            nome.Port.cellsPush(label, nome.Port.cellsAt(text, tk));
+                            tk += 1;
+                        }
+                        nome.Port.cellsDrop(text, tback);
+                    }
+                }
                 if (kind == Contentlist.ciStringFn()) {
                     if (nome.Port.cellsLen(stringsRead) == 0) {
                         if (nome.Port.cellsLen(kids) > 0) {

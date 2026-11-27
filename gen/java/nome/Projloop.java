@@ -786,7 +786,8 @@ public final class Projloop {
         // block's (D883), after the text pass's percentage paddings.
         Blocklayout.bmResolveBlocks(model, facts, boxes, kids, broot, firstRoom);
         int pageFloats = Layoutbreak.lbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
-        if ((flow == 0) && (pageFloats == 0)) {
+        int captionPages = Layoutbreak.lbCaptionPages(boxes, kids, t, rows, brk);
+        if ((flow == 0) && ((pageFloats == 0) && (captionPages == 0))) {
             sectionRoot = Round.rdSegmentPlan(boxes, kids, facts, model, brk, lines, broot, sectionPath, sectionStarts, sectionOwner);
         }
         if (sectionRoot >= 0) {
@@ -1010,7 +1011,7 @@ public final class Projloop {
         Round.rdPlaceShift(boxes, kids, rel, nome.Port.newCells(), placed);
         Blocklayout.bmCompleteFragmentEdges(model, facts, frags, mode);
         if (tables > 0) {
-            Round.rdTableRepeatWindows(boxes, kids, model, frags, placed, windows);
+            Round.rdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows);
         }
         int u = 0;
         while (u < nome.Port.cellsLen(funi)) {

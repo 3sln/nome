@@ -94,3 +94,43 @@ pub fn probe(mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells
     acc = (acc * 31) + (tp_height(out, 0) + 1);
     return acc;
 }
+pub fn tp_caption_tag() -> i32 {
+    return -1362001;
+}
+pub fn tp_caption_auto() -> i32 {
+    return 0;
+}
+pub fn tp_caption_first() -> i32 {
+    return 1;
+}
+pub fn tp_caption_following() -> i32 {
+    return 2;
+}
+pub fn tp_caption_all() -> i32 {
+    return 3;
+}
+pub fn tp_caption_host() -> i32 {
+    return 8;
+}
+pub fn tp_caption_shown(code: i32, resumed: i32) -> i32 {
+    // Whether a caption whose code is `code` is drawn in a fragment
+    // of its table: the first one when `resumed` is 0.
+    if code == tp_caption_all() {
+        return 1;
+    }
+    if code == tp_caption_first() {
+        if resumed == 0 {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    if code == tp_caption_following() {
+        if resumed == 1 {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}

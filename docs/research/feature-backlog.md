@@ -477,7 +477,11 @@ automatic deferral across pages or columns. D1332 completes the listed
 hyphenation controls in item 54, including explicit soft hyphens, inline
 runs and lines beside floats. D1334 adds quote depth, leader patterns,
 local `target-text()` and image alternatives to bookmark labels in item 55.
-Authored `float-defer` and item 56 remain open.
+D1362 builds item 56 and adds in-document target counters to item 55's
+bookmark labels. Authored `float-defer`, a target's page counter in a
+bookmark label, and `initial-letter` beyond horizontal alphabetic
+`::first-letter` (vertical modes, `initial-letter-align`,
+`initial-letter-wrap`) remain open.
 
 52. **`initial-letter`** drop caps.
     - Spec: css-inline-3 initial letters.
@@ -496,8 +500,9 @@ Authored `float-defer` and item 56 remain open.
 55. **Bookmark labels from `content()`, counters and `attr()`** (P5.12).
     - Spec: css-content-3, css-gcpm-3.
     - Size: S. Deps: none.
-56. **`-nome-caption-page`** (P6.8).
-    - Size: M. Deps: item 53.
+56. **`-nome-caption-page`** (P6.8, D1362): Prince's `caption-page` for a
+    table broken across fragments.
+    - Size: M. Deps: table fragmentation (P4.7), not item 53.
 
 ### B13 — Output formats, colour and imposition
 

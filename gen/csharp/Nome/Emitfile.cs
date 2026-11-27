@@ -530,6 +530,20 @@ public static class Emitfile {
                         nome.Port.CellsAppend(label, piece, 0, length);
                     }
                 }
+                if (kind == Contentlist.CiTarget()) {
+                    int tfn = Xref.XrFnAt(t, toks, token);
+                    if ((tfn == Xref.XrFnCounter()) || (tfn == Xref.XrFnCounters())) {
+                        int troot = EfLabelRoot(nodes, el);
+                        int tback = nome.Port.CellsLen(text);
+                        int tk = tback;
+                        Generated.GnTargetText(gcx, nodes, attrs, text, troot, t, toks, token, el);
+                        while (tk < nome.Port.CellsLen(text)) {
+                            nome.Port.CellsPush(label, nome.Port.CellsAt(text, tk));
+                            tk += 1;
+                        }
+                        nome.Port.CellsDrop(text, tback);
+                    }
+                }
                 if (kind == Contentlist.CiStringFn()) {
                     if (nome.Port.CellsLen(stringsRead) == 0) {
                         if (nome.Port.CellsLen(kids) > 0) {

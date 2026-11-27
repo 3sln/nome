@@ -786,7 +786,8 @@ public static class Projloop {
         // block's (D883), after the text pass's percentage paddings.
         Blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom);
         int pageFloats = Layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
-        if ((flow == 0) && (pageFloats == 0)) {
+        int captionPages = Layoutbreak.LbCaptionPages(boxes, kids, t, rows, brk);
+        if ((flow == 0) && ((pageFloats == 0) && (captionPages == 0))) {
             sectionRoot = Round.RdSegmentPlan(boxes, kids, facts, model, brk, lines, broot, sectionPath, sectionStarts, sectionOwner);
         }
         if (sectionRoot >= 0) {
@@ -1010,7 +1011,7 @@ public static class Projloop {
         Round.RdPlaceShift(boxes, kids, rel, nome.Port.NewCells(), placed);
         Blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode);
         if (tables > 0) {
-            Round.RdTableRepeatWindows(boxes, kids, model, frags, placed, windows);
+            Round.RdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows);
         }
         int u = 0;
         while (u < nome.Port.CellsLen(funi)) {

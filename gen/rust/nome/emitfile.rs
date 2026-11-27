@@ -572,6 +572,20 @@ pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                     crate::port::cells_append(label, piece, 0, length);
                 }
             }
+            if kind == ci_target() {
+                let tfn: i32 = xr_fn_at(t, toks, token);
+                if (tfn == xr_fn_counter()) || (tfn == xr_fn_counters()) {
+                    let troot: i32 = ef_label_root(nodes, el);
+                    let tback: i32 = crate::port::cells_len(text);
+                    let mut tk: i32 = tback;
+                    gn_target_text(gcx, nodes, attrs, text, troot, t, toks, token, el);
+                    while tk < crate::port::cells_len(text) {
+                        crate::port::cells_push(label, crate::port::cells_at(text, tk));
+                        tk += 1;
+                    }
+                    crate::port::cells_drop(text, tback);
+                }
+            }
             if kind == ci_string_fn() {
                 if crate::port::cells_len(strings_read) == 0 {
                     if crate::port::cells_len(kids) > 0 {

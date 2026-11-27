@@ -36,8 +36,8 @@
    :status "partial" :note "Horizontal block anchors reserve page or column edges for top, bottom and block-axis snapping, and defer floats that need more room. Authored float-defer and float-offset, inline-axis placement and wrap-flow remain open."
    :refs ["D355" "D1330" "SPEC.md"]}
   {:name "PDF bookmark labels" :properties "bookmark-label"
-   :status "partial" :note "Titles combine literal strings, text sources, counters, attributes, destination-page strings, nested quotes, leader patterns, same-document target-text() and image alternatives."
-   :refs ["D1325" "D1334" "SPEC.md"]}
+   :status "partial" :note "Titles combine literal strings, text sources, counters, attributes, destination-page strings, nested quotes, leader patterns, same-document target-text(), in-document target-counter() and target-counters(), and image alternatives. Target page counters remain open."
+   :refs ["D1325" "D1334" "D1362" "SPEC.md"]}
   {:name "Font features" :properties "font|font-family|font-size|font-style|font-weight|font-stretch|font-kerning|font-feature-settings|font-variant(-(alternates|caps|east-asian|ligatures|numeric|position))?"
    :status "partial" :note "Production OpenType features, WOFF/WOFF2 and pinned fallback; coverage depends on font programs and script."
    :refs ["D1161" "D1171" "D1195" "D1196" "D1202" "docs/fonts.md"]}
@@ -94,7 +94,10 @@
    :refs ["D1323" "SPEC.md"]}
   {:name "Nome extensions" :properties "-nome-.*"
    :status "admission only" :note "Default off; admitted candidate properties do not implement pending P6.8 layout. PDF descriptors do move bytes."
-   :refs ["D1198" "ROADMAP.md#phase-6--what-print-adds" "docs/settings.md"]}]
+   :refs ["D1198" "ROADMAP.md#phase-6--what-print-adds" "docs/settings.md"]}
+  {:name "Table caption pages" :properties "-nome-caption-page"
+   :status "partial" :note "With extensions on, auto, first, following or all decides which fragments of a broken table draw a caption; a caption whose value is auto takes its table's. Bottom captions are reserved in each fragment that draws them. Tables in vertical writing modes are not covered."
+   :refs ["D1362" "SPEC.md"]}]
  :non-css
  [{:name "Images" :status "partial" :note "PNG/JPEG/JP2/GIF/WebP/SVG input. GIF and WebP animations print their first frame, not a timeline; JP2 passes through as JPXDecode (not under PDF/A-1; a bare .j2k codestream is refused); JPEG EXIF orientation is applied."
    :refs ["D1162" "D1309" "D1310" "docs/research/webp.md"]}

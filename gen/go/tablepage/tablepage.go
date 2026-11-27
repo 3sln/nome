@@ -105,3 +105,50 @@ func Probe(rows *port.Cells, out *port.Cells) int32 {
 	acc = (acc * 31) + (TpHeight(out, 0) + 1)
 	return acc
 }
+
+func TpCaptionTag() int32 {
+	return -1362001
+}
+
+func TpCaptionAuto() int32 {
+	return 0
+}
+
+func TpCaptionFirst() int32 {
+	return 1
+}
+
+func TpCaptionFollowing() int32 {
+	return 2
+}
+
+func TpCaptionAll() int32 {
+	return 3
+}
+
+func TpCaptionHost() int32 {
+	return 8
+}
+
+func TpCaptionShown(code int32, resumed int32) int32 {
+	// Whether a caption whose code is `code` is drawn in a fragment
+	// of its table: the first one when `resumed` is 0.
+	if code == TpCaptionAll() {
+		return 1
+	}
+	if code == TpCaptionFirst() {
+		if resumed == 0 {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	if code == TpCaptionFollowing() {
+		if resumed == 1 {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	return 1
+}

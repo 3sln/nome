@@ -1929,7 +1929,12 @@ func RdLwRepeated(windows *port.Cells, p int32) int32 {
 	return 0
 }
 
-func rdRepeatGroup(boxes *port.Cells, model *port.Cells, box int32) int32 {
+func rdRepeatGroup(boxes *port.Cells, model *port.Cells, brk *port.Cells, cpbase int32, box int32) int32 {
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTableCaption() {
+		if blocklayout.BlCpCode(brk, cpbase, box) != 0 {
+			return 1
+		}
+	}
 	if tabledata.TdBase(model, box) < 0 {
 		return 0
 	}
@@ -1952,10 +1957,11 @@ func rdRepeatGroup(boxes *port.Cells, model *port.Cells, box int32) int32 {
 	return 0
 }
 
-func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells) int32 {
+func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells) int32 {
 	windowsV := windows.V
 	var nb int32 = boxtree.BxCount(boxes)
 	var np int32 = RdFpCount(placed)
+	var cpbase int32 = blocklayout.BlCpBase(brk, boxtree.BxCount(boxes))
 	var parent *port.Cells = port.NewCells()
 	var firstPage *port.Cells = port.NewCells()
 	var b int32 = 0
@@ -1992,7 +1998,7 @@ func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells
 		var ancestor int32 = box
 		var group int32 = -1
 		for ancestor >= 0 {
-			if rdRepeatGroup(boxes, model, ancestor) == 1 {
+			if rdRepeatGroup(boxes, model, brk, cpbase, ancestor) == 1 {
 				group = ancestor
 				ancestor = -1
 			} else {

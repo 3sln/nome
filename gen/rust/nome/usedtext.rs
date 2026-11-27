@@ -579,8 +579,11 @@ pub fn us_text_orientation() -> i32 {
 pub fn us_text_combine_upright() -> i32 {
     return 193;
 }
+pub fn us_caption_page() -> i32 {
+    return 194;
+}
 pub fn ut_extra_count() -> i32 {
-    return 61;
+    return 62;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 59 {
@@ -588,6 +591,9 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     }
     if field == 60 {
         return prop_text_combine_upright();
+    }
+    if field == 61 {
+        return prop_extension_start();
     }
     if field == 58 {
         return prop_backdrop_filter();
@@ -774,6 +780,9 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_text_combine_upright() {
         return 60;
+    }
+    if prop == prop_extension_start() {
+        return 61;
     }
     if prop == prop_hyphenate_character() {
         return 54;
