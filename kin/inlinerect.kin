@@ -19,7 +19,7 @@
             [nome.linebox :refer [lb-baseline-from-top lb-row-baseline-from-top]]
             [nome.lines :refer [ln-line-count ln-line-start ln-line-end]]
             [nome.blocklayout :refer [bm-at bm-edges-block-start bm-edges-block-end bm-edges-inline-start bm-edges-inline-end]]
-            [nome.fragment :refer [fr-push fr-complete fr-no-baseline fr-strip fr-count fr-at ff-box ff-strip-offset ff-strip-size ff-inline-size ff-block-size ff-mode]]
+            [nome.fragment :refer [fr-push fr-complete fr-no-baseline fr-strip fr-count fr-at ff-box ff-strip-offset ff-strip-size ff-inline-size ff-block-size ff-mode ff-flow]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page
                                 rd-fp-inline rd-fp-block rd-fp-frag rd-lw-at rd-lw-from
                                 rd-lw-to rd-lw-shift]]
@@ -258,23 +258,28 @@
               (do (if (and (>= line (rd-lw-at windows p (rd-lw-from)))
                              (or (< (rd-lw-at windows p (rd-lw-to)) 0)
                                  (< line (rd-lw-at windows p (rd-lw-to)))))
-                      (let [^I32 f (fr-push frags box (cells-at rects (+ at 5))
-                                            (cells-at rects (+ at 6)) mode 0 0
-                                            (fr-no-baseline) (fr-no-baseline) (fr-complete))
+                      (let [^I32 parent (rd-fp-at placed p (rd-fp-frag))
+                            ^I32 smode (fr-at frags parent (ff-mode))
+                            ^I32 pmode (fr-at frags parent (ff-flow))
+                            ^:mut ^I32 rmode mode
                             ^I32 pg (rd-fp-at placed p (rd-fp-page))
-                            ^I32 parent (rd-fp-at placed p (rd-fp-frag))
-                            ^I32 pmode (fr-at frags parent (ff-mode))
-                            ^I32 pw (gm-width (fr-at frags parent (ff-inline-size)) (fr-at frags parent (ff-block-size)) pmode)
-                            ^I32 ph (gm-height (fr-at frags parent (ff-inline-size)) (fr-at frags parent (ff-block-size)) pmode)
+                            ^I32 pw (gm-width (fr-at frags parent (ff-inline-size)) (fr-at frags parent (ff-block-size)) smode)
+                            ^I32 ph (gm-height (fr-at frags parent (ff-inline-size)) (fr-at frags parent (ff-block-size)) smode)
                             ^I32 cw (gm-width (cells-at rects (+ at 5)) (cells-at rects (+ at 6)) pmode)
                             ^I32 ch (gm-height (cells-at rects (+ at 5)) (cells-at rects (+ at 6)) pmode)
                             ^I32 ri (cells-at rects (+ at 3))
                             ^I32 rb (+ (cells-at rects (+ at 4)) (rd-lw-at windows p (rd-lw-shift)))
                             ^I32 x (+ (rd-fp-at placed p (rd-fp-inline)) (gm-x ri rb pmode 0 pw ph cw ch))
                             ^I32 y (+ (rd-fp-at placed p (rd-fp-block)) (gm-y ri rb pmode 0 pw ph cw ch))]
-                        (fr-strip frags f (cells-at offsets box) (cells-at totals box))
-                        (cells-push placed pg) (cells-push placed box) (cells-push placed f)
-                        (cells-push placed x) (cells-push placed y)))
+                        (comment "B9 (D1357): A RECT ON AN ORTHOGONAL FLOW ROOT'S LINE")
+                        (comment "is in that root's own mode, its lines' frame.")
+                        (if (!= pmode smode) (set rmode pmode))
+                        (let [^I32 f (fr-push frags box (cells-at rects (+ at 5))
+                                              (cells-at rects (+ at 6)) rmode 0 0
+                                              (fr-no-baseline) (fr-no-baseline) (fr-complete))]
+                          (fr-strip frags f (cells-at offsets box) (cells-at totals box))
+                          (cells-push placed pg) (cells-push placed box) (cells-push placed f)
+                          (cells-push placed x) (cells-push placed y))))
                   (set p (cells-at next p))))
             (cells-set offsets box (+ (cells-at offsets box) (cells-at rects (+ at 5)))))
           (set at (+ at 7))))

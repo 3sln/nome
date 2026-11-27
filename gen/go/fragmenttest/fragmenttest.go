@@ -175,7 +175,7 @@ func TestTheArenaIsAnOutputNotAStack(t *testing.T) {
 	port.AssertEq(t, extra, n, "and the row is the count before it")
 	fragment.FrAttach(lk, extra, 0, 0)
 	port.AssertEq(t, fragment.FlCount(lk), l+1, "attaching adds one link")
-	port.AssertEq(t, fragment.FrStride(), 22, "geometry, resolved physical edges, inline decoration strip, consumed block-size and visible band")
+	port.AssertEq(t, fragment.FrStride(), 23, "geometry, resolved physical edges, inline decoration strip, consumed block-size, visible band and flow mode")
 	port.AssertEq(t, fragment.FlStride(), 3, "and a link is three")
 	fragment.FrReset(fr, lk)
 	port.AssertEq(t, fragment.FrCount(fr), 0, "reset empties the fragments")

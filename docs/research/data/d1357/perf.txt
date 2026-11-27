@@ -1,0 +1,2 @@
+small: before [1.787, 1.752, 1.663, 1.657, 1.598] after [1.663, 1.81, 1.675, 1.532, 1.636] min 1.598/1.532 median 1.663/1.663 ratio 1.000 identical=True
+book: before [0.768, 0.839, 0.69, 0.676, 0.734] after [0.757, 0.7, 0.721, 0.664, 0.674] min 0.676/0.664 median 0.734/0.7 ratio 0.954 identical=True

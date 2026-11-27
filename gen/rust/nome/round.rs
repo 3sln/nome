@@ -26,6 +26,7 @@ use crate::nome::limits::*;
 use crate::nome::lu::*;
 use crate::nome::modelmeta::*;
 use crate::nome::multicol::*;
+use crate::nome::ortho::*;
 use crate::nome::positioned::*;
 use crate::nome::sizing::*;
 use crate::nome::subgrid::*;
@@ -1984,10 +1985,14 @@ pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate
     crate::port::cells_push(placed, f);
     crate::port::cells_push(placed, x);
     crate::port::cells_push(placed, y);
+    // B9 (D1357): THE LINKS ARE IN `f`'s FLOW MODE, which is its own
+    // but on an orthogonal flow root, whose size is in its parent's axes
+    // and whose children are laid out in its own mode (`ff-flow`).
     let total: i32 = fr_at(frags, f, ff_count());
-    let pmode: i32 = fr_at(frags, f, ff_mode());
-    let mut pw: i32 = gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), pmode);
-    let mut ph: i32 = gm_height(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), pmode);
+    let smode: i32 = fr_at(frags, f, ff_mode());
+    let pmode: i32 = fr_at(frags, f, ff_flow());
+    let mut pw: i32 = gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), smode);
+    let mut ph: i32 = gm_height(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), smode);
     let mut k: i32 = 0;
     if area_w >= 0 {
         pw = area_w;
@@ -2109,6 +2114,62 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
                     crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), used);
                     crate::port::cells_set(model, (b * bm_stride()) + bm_shrunk(), 1);
                 }
+            }
+        }
+        b += 1;
+    }
+    return wrote;
+}
+pub fn rd_ortho_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, inline: i32, room: i32, mode: i32) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    let mut wrote: i32 = 0;
+    let mut any: i32 = 0;
+    while b < n {
+        if bm_ortho_mode(model, b) >= 0 {
+            any = 1;
+        }
+        b += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    po_parents(boxes, kids, parents);
+    b = 0;
+    while b < n {
+        if bm_ortho_mode(model, b) >= 0 {
+            if (sz_is_auto(bm_inline_of(model, b)) == 1) && (sz_is_auto(bm_pct_of(model, b)) == 1) {
+                let pb: i32 = crate::port::cells_at(parents, b);
+                let mut cb: i32 = lu_none();
+                if pb >= 0 {
+                    let ps: i32 = bm_at(model, pb, bm_block_size());
+                    if (sz_is_auto(ps) == 0) && (ps >= 0) {
+                        cb = ps;
+                    }
+                }
+                let around: i32 = lu_add(lu_add(bl_margin(bm_at(model, b, bm_margin_block_start())), bl_margin(bm_at(model, b, bm_margin_block_end()))), lu_add(lu_clamp(bm_at(model, b, bm_edges_inline_start())), lu_clamp(bm_at(model, b, bm_edges_inline_end()))));
+                let om: i32 = bm_ortho_mode(model, b);
+                let mut icb: i32 = room;
+                let mut fallback: i32 = 0;
+                let mut constraint: i32 = 0;
+                let mut used: i32 = 0;
+                // THE INITIAL CONTAINING BLOCK ALONG THE ROOT'S INLINE
+                // AXIS: the page's inline size where the two agree, else
+                // its room.
+                if wm_vertical(om) == wm_vertical(mode) {
+                    icb = inline;
+                }
+                fallback = or_fallback(cb, lu_none(), icb);
+                constraint = lu_sub(fallback, around);
+                if constraint < 0 {
+                    constraint = 0;
+                }
+                used = bm_clamp_inline(model, b, or_fit(bl_in_at(intr, b, bl_in_min()), bl_in_at(intr, b, bl_in_max()), constraint));
+                if used < 0 {
+                    used = 0;
+                }
+                crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), used);
+                wrote += 1;
             }
         }
         b += 1;

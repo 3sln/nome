@@ -1553,6 +1553,21 @@ public static class Textpass {
         }
         return nome.Port.CellsAt(lbase, i);
     }
+    internal static int TpFlowEl(nome.Port.Cells boxes, nome.Port.Cells up, nome.Port.Cells model, int b) {
+        // B9 (D1357): the element of the orthogonal flow root paragraph box
+        // `b` is laid out in (`bm-ortho-mode`, itself or the nearest one
+        // above it), or -1 for the root's flow.
+        int x = b;
+        int steps = 0;
+        while (((x >= 0) && (x < nome.Port.CellsLen(up))) && (steps < nome.Port.CellsLen(up))) {
+            if (Blocklayout.BmOrthoMode(model, x) >= 0) {
+                return Boxtree.BxAt(boxes, x, Boxtree.BfEl());
+            }
+            x = nome.Port.CellsAt(up, x);
+            steps += 1;
+        }
+        return -1;
+    }
     internal static int TpVerticalLr(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells orient) {
         // 1 for a paragraph the text pass sets vertically (`orient`) in
         // `vertical-lr`, whose lines painting turns one at a time.
@@ -2313,7 +2328,7 @@ public static class Textpass {
         // B9: VERTICAL TEXT (`nome.vertical`). Which characters stand
         // upright, and each upright glyph's `vert` form, advance and
         // origin, before any width below is read.
-        int vactive = Vertical.VtActive(nodes, t, rows, el);
+        int vactive = Vertical.VtActive(nodes, t, rows, el, TpFlowEl(boxes, up, model, b));
         if (vactive > 0) {
             if (Vertical.VtOrientations(boxes, nodes, t, rows, cps, owner, el, vactive, orient) > 0) {
                 Vertical.VtShape(faces, cps, scripts, owner, csizes, lmetrics, orient, buf);

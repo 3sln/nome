@@ -36,7 +36,7 @@
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.fragment :refer [fr-stride ff-box ff-inline-size
-                                   ff-block-size ff-mode ff-padding ff-border]]
+                                   ff-block-size ff-mode ff-flow ff-padding ff-border]]
             [nome.wm :refer [wm-vertical]]
             [nome.sheet :refer [rule-at rf-kind rf-parent rf-name rf-prelude
                                 rf-prelude-end rk-at at-is-container]]
@@ -153,11 +153,18 @@
                                              (+ (cq-edge frags bor 0) (cq-edge frags bor 2)))
                                 ^:mut ^I32 ie across
                                 ^:mut ^I32 be down]
-                            (if (== (wm-vertical (cells-at frags (+ at (ff-mode)))) 1)
+                            (if (== (wm-vertical (cells-at frags (+ at (ff-flow)))) 1)
                               (do (set ie down)
                                   (set be across)))
-                            (let [^:mut ^I32 inl (- (cells-at frags (+ at (ff-inline-size))) ie)
+                            (comment "B9 (D1357): an orthogonal flow root's size is in")
+                            (comment "its parent's axes; its own inline size is the other.")
+                            (let [^I32 turned (- (wm-vertical (cells-at frags (+ at (ff-flow))))
+                                                 (wm-vertical (cells-at frags (+ at (ff-mode)))))
+                                  ^:mut ^I32 inl (- (cells-at frags (+ at (ff-inline-size))) ie)
                                   ^:mut ^I32 blk (- (cells-at frags (+ at (ff-block-size))) be)]
+                              (if (!= turned 0)
+                                (do (set inl (- (cells-at frags (+ at (ff-block-size))) ie))
+                                    (set blk (- (cells-at frags (+ at (ff-inline-size))) be))))
                               (if (< inl 0) (set inl 0))
                               (if (< blk 0) (set blk 0))
                               (cells-set next (+ row 1) inl)

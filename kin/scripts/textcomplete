@@ -276,6 +276,20 @@ def pdf_tokens(text):
                     bag[run] += 1
                 run = ''
         prev_last = toks[-1] if toks else None
+    # A VERTICAL COLUMN (D1357): pdftotext's layout mode gives each upright
+    # glyph of a vertical line a line of its own, so a run of one-letter
+    # lines, up to a blank one, is a word -- and reversed, since an RTL
+    # override extracts it in visual order too.
+    column = ''
+    for ln in text.splitlines() + ['']:
+        toks = tokens(ln)
+        if len(toks) == 1 and len(toks[0]) == 1:
+            column += toks[0]
+        else:
+            if len(column) > 1:
+                bag[column] += 1
+                bag[column[::-1]] += 1
+            column = ''
     return bag
 
 

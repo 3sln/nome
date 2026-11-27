@@ -348,18 +348,25 @@ func IrPlace(rects *port.Cells, frags *port.Cells, placed *port.Cells, windows *
 		var p int32 = port.CellsAt(heads, paragraph)
 		for p >= 0 {
 			if (line >= round.RdLwAt(windows, p, round.RdLwFrom())) && ((round.RdLwAt(windows, p, round.RdLwTo()) < 0) || (line < round.RdLwAt(windows, p, round.RdLwTo()))) {
-				var f int32 = fragment.FrPush(frags, box, rectsV[at+5], rectsV[at+6], mode, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
-				var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
 				var parent int32 = round.RdFpAt(placed, p, round.RdFpFrag())
-				var pmode int32 = fragment.FrAt(frags, parent, fragment.FfMode())
-				var pw int32 = geom.GmWidth(fragment.FrAt(frags, parent, fragment.FfInlineSize()), fragment.FrAt(frags, parent, fragment.FfBlockSize()), pmode)
-				var ph int32 = geom.GmHeight(fragment.FrAt(frags, parent, fragment.FfInlineSize()), fragment.FrAt(frags, parent, fragment.FfBlockSize()), pmode)
+				var smode int32 = fragment.FrAt(frags, parent, fragment.FfMode())
+				var pmode int32 = fragment.FrAt(frags, parent, fragment.FfFlow())
+				var rmode int32 = mode
+				var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
+				var pw int32 = geom.GmWidth(fragment.FrAt(frags, parent, fragment.FfInlineSize()), fragment.FrAt(frags, parent, fragment.FfBlockSize()), smode)
+				var ph int32 = geom.GmHeight(fragment.FrAt(frags, parent, fragment.FfInlineSize()), fragment.FrAt(frags, parent, fragment.FfBlockSize()), smode)
 				var cw int32 = geom.GmWidth(rectsV[at+5], rectsV[at+6], pmode)
 				var ch int32 = geom.GmHeight(rectsV[at+5], rectsV[at+6], pmode)
 				var ri int32 = rectsV[at+3]
 				var rb int32 = rectsV[at+4] + round.RdLwAt(windows, p, round.RdLwShift())
 				var x int32 = round.RdFpAt(placed, p, round.RdFpInline()) + geom.GmX(ri, rb, pmode, 0, pw, ph, cw, ch)
 				var y int32 = round.RdFpAt(placed, p, round.RdFpBlock()) + geom.GmY(ri, rb, pmode, 0, pw, ph, cw, ch)
+				// B9 (D1357): A RECT ON AN ORTHOGONAL FLOW ROOT'S LINE
+				// is in that root's own mode, its lines' frame.
+				if pmode != smode {
+					rmode = pmode
+				}
+				var f int32 = fragment.FrPush(frags, box, rectsV[at+5], rectsV[at+6], rmode, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 				fragment.FrStrip(frags, f, port.CellsAt(offsets, box), port.CellsAt(totals, box))
 				port.CellsPush(placed, pg)
 				port.CellsPush(placed, box)

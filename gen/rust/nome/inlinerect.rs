@@ -327,18 +327,25 @@ pub fn ir_place(rects: &mut crate::port::Cells, mut frags: &mut crate::port::Cel
         let mut p: i32 = crate::port::cells_at(heads, paragraph);
         while p >= 0 {
             if (line >= rd_lw_at(windows, p, rd_lw_from())) && ((rd_lw_at(windows, p, rd_lw_to()) < 0) || (line < rd_lw_at(windows, p, rd_lw_to()))) {
-                let f: i32 = fr_push(frags, r#box, crate::port::cells_at(rects, at + 5), crate::port::cells_at(rects, at + 6), mode, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
-                let pg: i32 = rd_fp_at(placed, p, rd_fp_page());
                 let parent: i32 = rd_fp_at(placed, p, rd_fp_frag());
-                let pmode: i32 = fr_at(frags, parent, ff_mode());
-                let pw: i32 = gm_width(fr_at(frags, parent, ff_inline_size()), fr_at(frags, parent, ff_block_size()), pmode);
-                let ph: i32 = gm_height(fr_at(frags, parent, ff_inline_size()), fr_at(frags, parent, ff_block_size()), pmode);
+                let smode: i32 = fr_at(frags, parent, ff_mode());
+                let pmode: i32 = fr_at(frags, parent, ff_flow());
+                let mut rmode: i32 = mode;
+                let pg: i32 = rd_fp_at(placed, p, rd_fp_page());
+                let pw: i32 = gm_width(fr_at(frags, parent, ff_inline_size()), fr_at(frags, parent, ff_block_size()), smode);
+                let ph: i32 = gm_height(fr_at(frags, parent, ff_inline_size()), fr_at(frags, parent, ff_block_size()), smode);
                 let cw: i32 = gm_width(crate::port::cells_at(rects, at + 5), crate::port::cells_at(rects, at + 6), pmode);
                 let ch: i32 = gm_height(crate::port::cells_at(rects, at + 5), crate::port::cells_at(rects, at + 6), pmode);
                 let ri: i32 = crate::port::cells_at(rects, at + 3);
                 let rb: i32 = crate::port::cells_at(rects, at + 4) + rd_lw_at(windows, p, rd_lw_shift());
                 let x: i32 = rd_fp_at(placed, p, rd_fp_inline()) + gm_x(ri, rb, pmode, 0, pw, ph, cw, ch);
                 let y: i32 = rd_fp_at(placed, p, rd_fp_block()) + gm_y(ri, rb, pmode, 0, pw, ph, cw, ch);
+                // B9 (D1357): A RECT ON AN ORTHOGONAL FLOW ROOT'S LINE
+                // is in that root's own mode, its lines' frame.
+                if pmode != smode {
+                    rmode = pmode;
+                }
+                let f: i32 = fr_push(frags, r#box, crate::port::cells_at(rects, at + 5), crate::port::cells_at(rects, at + 6), rmode, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
                 fr_strip(frags, f, crate::port::cells_at(offsets, r#box), crate::port::cells_at(totals, r#box));
                 crate::port::cells_push(placed, pg);
                 crate::port::cells_push(placed, r#box);

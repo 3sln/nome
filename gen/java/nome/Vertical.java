@@ -116,12 +116,14 @@ public final class Vertical {
         }
         return 0;
     }
-    public static int vtActive(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el) {
+    public static int vtActive(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el, int flow) {
         // Does paragraph element `el` set vertical text: its own writing
-        // mode is vertical AND it is the root's, the mode layout lays every
-        // fragment out in (ROADMAP P5.14: an orthogonal flow is still laid
-        // out in the document's mode, so turning its glyphs would turn text
-        // on a horizontal line). 1 vertical, 2 sideways-only, 0 neither.
+        // mode is vertical AND it is the mode layout lays its lines out in --
+        // that of `flow`, the orthogonal flow root it is laid out in (D1357,
+        // css-writing-modes-4 7.3), or with none (-1) the root's. An
+        // element whose mode is neither (a box layout does not lay out in its
+        // own mode yet) keeps horizontal glyphs: turning them would turn
+        // text on a horizontal line. 1 vertical, 2 sideways-only, 0 neither.
         // `vertical-lr` sets characters as `vertical-rl` does (its lines
         // keep their over side on the right, css-writing-modes-4 2.1; only
         // their stacking differs, which is painting's) and `sideways-lr`
@@ -133,6 +135,12 @@ public final class Vertical {
             return 0;
         }
         // THE ROOT ELEMENT: the last element up the parent chain.
+        if (flow >= 0) {
+            up = -1;
+        }
+        if (flow >= 0) {
+            root = flow;
+        }
         while (up >= 0) {
             int kind = Dom.nodeAt(nodes, up, Dom.nfKind());
             if (kind == Dom.nkElement()) {

@@ -58,7 +58,8 @@
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
             [nome.tablepage :refer [tp-repeated]]
-            [nome.blocklayout :refer [bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
+            [nome.ortho :refer [or-fit or-fallback]]
+            [nome.blocklayout :refer [bm-ortho-mode bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
                                       bl-token-at bl-split-base bl-fragment-room
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -103,7 +104,7 @@
                                    ff-inline-size ff-padding ff-border
                                    fr-complete fr-is-complete fr-resume-at
                                    fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-note-anchor
-                                   fr-push fr-no-baseline ff-mode ff-consumed]]
+                                   fr-push fr-no-baseline ff-mode ff-flow ff-consumed]]
             [nome.floats :refer [fl-side-frame-start fl-side-frame-end]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [nome.limits :refer [lk-pages]]
@@ -2226,12 +2227,16 @@
   (cells-push placed f)
   (cells-push placed x)
   (cells-push placed y)
+  (comment "B9 (D1357): THE LINKS ARE IN `f`'s FLOW MODE, which is its own")
+  (comment "but on an orthogonal flow root, whose size is in its parent's axes")
+  (comment "and whose children are laid out in its own mode (`ff-flow`).")
   (let [^I32 total (fr-at frags f (ff-count))
-        ^I32 pmode (fr-at frags f (ff-mode))
+        ^I32 smode (fr-at frags f (ff-mode))
+        ^I32 pmode (fr-at frags f (ff-flow))
         ^:mut ^I32 pw (gm-width (fr-at frags f (ff-inline-size))
-                                (fr-at frags f (ff-block-size)) pmode)
+                                (fr-at frags f (ff-block-size)) smode)
         ^:mut ^I32 ph (gm-height (fr-at frags f (ff-inline-size))
-                                 (fr-at frags f (ff-block-size)) pmode)
+                                 (fr-at frags f (ff-block-size)) smode)
         ^:mut ^I32 k 0]
     (if (>= area-w 0)
       (set pw area-w))
@@ -2343,6 +2348,62 @@
                       (set wrote (+ wrote 1)))
                     (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
                     (cells-set model (+ (* b (bm-stride)) (bm-shrunk)) 1))))))
+          (set b (+ b 1))))
+    (return wrote)))
+
+;; B9 (D1357): AN ORTHOGONAL FLOW ROOT'S `auto` INLINE SIZE, css-writing-modes-4
+;; 7.3.2: `min(max-content, max(min-content, constraint))`, the constraint 7.3.1's
+;; fallback -- the containing block's block size where it is fixed, else the
+;; initial containing block's, `icb` (the first page area's extent along the
+;; root's inline axis turned, which is the room) -- less the root's own margins
+;; and edges along its inline axis. Its margins there are its parent's BLOCK
+;; ones (`lo-orthogonal` reads them in the parent's mode). The content is the
+;; box's own, measured in its own frame (`intr`), so the answer is written into
+;; the model as a definite size like a shrunk inline-block's, the text pass
+;; breaks its lines to it and layout lays it out at it (`bl-ortho`). Written
+;; once: the next pass reads it back as definite. Answers how many it wrote.
+(defn ^:pub ^I32 rd-ortho-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
+                                  ^Cells intr ^:mut ^Cells parents ^I32 inline
+                                  ^I32 room ^I32 mode]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 wrote 0 ^:mut ^I32 any 0]
+    (while (< b n)
+      (do (if (>= (bm-ortho-mode model b) 0) (set any 1))
+          (set b (+ b 1))))
+    (if (== any 0) (return 0))
+    (po-parents boxes kids parents)
+    (set b 0)
+    (while (< b n)
+      (do (if (>= (bm-ortho-mode model b) 0)
+            (if (and (== (sz-is-auto (bm-inline-of model b)) 1)
+                     (== (sz-is-auto (bm-pct-of model b)) 1))
+              (let [^I32 pb (cells-at parents b)
+                    ^:mut ^I32 cb (lu-none)]
+                (if (>= pb 0)
+                  (let [^I32 ps (bm-at model pb (bm-block-size))]
+                    (if (and (== (sz-is-auto ps) 0) (>= ps 0))
+                      (set cb ps))))
+                (let [^I32 around (lu-add (lu-add (bl-margin (bm-at model b (bm-margin-block-start)))
+                                                  (bl-margin (bm-at model b (bm-margin-block-end))))
+                                          (lu-add (lu-clamp (bm-at model b (bm-edges-inline-start)))
+                                                  (lu-clamp (bm-at model b (bm-edges-inline-end)))))
+                      ^I32 om (bm-ortho-mode model b)
+                      ^:mut ^I32 icb room
+                      ^:mut ^I32 fallback 0
+                      ^:mut ^I32 constraint 0
+                      ^:mut ^I32 used 0]
+                  (comment "THE INITIAL CONTAINING BLOCK ALONG THE ROOT'S INLINE")
+                  (comment "AXIS: the page's inline size where the two agree, else")
+                  (comment "its room.")
+                  (if (== (wm-vertical om) (wm-vertical mode)) (set icb inline))
+                  (set fallback (or-fallback cb (lu-none) icb))
+                  (set constraint (lu-sub fallback around))
+                  (if (< constraint 0) (set constraint 0))
+                  (set used (bm-clamp-inline model b (or-fit (bl-in-at intr b (bl-in-min))
+                                                             (bl-in-at intr b (bl-in-max))
+                                                             constraint)))
+                  (if (< used 0) (set used 0))
+                  (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
+                  (set wrote (+ wrote 1))))))
           (set b (+ b 1))))
     (return wrote)))
 

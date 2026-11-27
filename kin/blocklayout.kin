@@ -85,7 +85,7 @@
             [nome.fragment :refer [fr-push ff-padding ff-border fr-attach fr-complete
                                    fr-no-baseline fr-count fl-count fr-at
                                    fr-child fr-child-block ff-block-size
-                                   ff-inline-size ff-break ff-box fr-stride
+                                   ff-inline-size ff-break ff-box fr-stride ff-mode
                                    ff-count ff-baseline-first ff-baseline-last
                                    fr-has-baseline fr-deferred fr-page-anchor fr-note-anchor fr-pf-placed
                                    fr-pf-deferred-start fr-pf-deferred-end fl-at fl-stride
@@ -521,6 +521,23 @@
   (if (== (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 32) 32)
     (return 1))
   (return 0))
+
+(defn ^:pub ^I32 bm-set-ortho [^:mut ^Cells model ^I32 box ^I32 mode]
+  (comment "B9 (D1357): mark `box` an ORTHOGONAL FLOW ROOT (css-writing-modes-4")
+  (comment "7.3) whose content is laid out in `mode`: bits 64, 128 and 256 of")
+  (comment "the `box-sizing` cell hold the mode plus one (every mode is below")
+  (comment "seven), nought on every other box.")
+  (let [^I32 at (+ (* box (bm-stride)) (bm-border-box))
+        ^I32 flags (cells-at model at)]
+    (cells-set model at (+ (- flags (bit-and flags 448)) (* (+ mode 1) 64))))
+  (return 0))
+
+(defn ^:pub ^I32 bm-ortho-mode [^Cells model ^I32 box]
+  (comment "The mode an orthogonal flow root's content is laid out in")
+  (comment "(`bm-set-ortho`), or -1 for every other box.")
+  (if (< box 0) (return -1))
+  (if (>= box (bm-count model)) (return -1))
+  (return (- (quot (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 448) 64) 1)))
 
 (defn ^I32 bm-less-edges [^I32 v ^I32 edges]
   (comment "A border-box length as a content-box one: less the edges, never")
@@ -1436,6 +1453,12 @@
   (comment "one solved and its own END margin that is the offset. Before")
   (comment "D1007 this took the PAGE's direction, which solved the wrong")
   (comment "margin on an `rtl` page and ignored the parent's altogether.")
+  (comment "B9 (D1357): AN ORTHOGONAL FLOW ROOT's margins are its PARENT's")
+  (comment "(`lo-orthogonal`) and its size here is its own inline one, which is")
+  (comment "the parent's block axis: it sits at its start margin, an `auto` one")
+  (comment "nought (its parent-axis size is known only once it is laid out).")
+  (if (>= (bm-ortho-mode model box) 0)
+    (return (bl-margin (bm-at model box (bm-margin-inline-start)))))
   (let [^:mut ^I32 adjust (wm-ltr)
         ^:mut ^I32 which (sz-margin-start)]
     (if (== flip 1)
@@ -7994,6 +8017,43 @@
         (if (<= (bl-pf-style-at brk base kid 1) 2) (return 1)))))
   (return 0))
 
+(defn ^I32 bl-ortho [^:mut ^Cells frags ^:mut ^Cells links
+                     ^:mut ^Cells results ^:mut ^Cells struts
+                     ^:mut ^Cells kidbuf
+                     ^Cells boxes ^Cells kids ^Cells facts
+                     ^:mut ^Cells cands
+                     ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                     ^:mut ^Cells tokens ^Cells intr ^Cells heights
+                     ^I32 box ^I32 avail ^I32 kind ^I32 om ^I32 mode]
+  (comment "B9 (D1357): an ORTHOGONAL FLOW ROOT, css-writing-modes-4 7.3. Its")
+  (comment "content is laid out in its own mode `om` -- its inline size, which")
+  (comment "the width passes settled (`rd-ortho-widths`, 7.3.2), is the")
+  (comment "parent's block axis -- whole: an orthogonal flow is not broken")
+  (comment "here, so it is monolithic in its parent (css-break-3 4.1 lets a UA")
+  (comment "treat it so). Then the fragment is turned to its PARENT's axes,")
+  (comment "`ff-mode` `mode` and the two sizes swapped, so every reader of the")
+  (comment "parent's walk sees a block of its physical size, while `ff-flow`")
+  (comment "keeps `om` for its children's links and its text. It has no")
+  (comment "baseline in its parent's block axis, and its margins in `results`")
+  (comment "are its parent-axis ones already (`lo-orthogonal` maps them so).")
+  (let [^I32 odir (af-at facts box (af-dir))
+        ^I32 f (bl-layout frags links results struts kidbuf boxes kids facts
+                          cands model flts brk lines tokens intr heights box
+                          avail (lu-none) -1 kind om odir)
+        ^I32 at (* f (fr-stride))
+        ^I32 isize (cells-at frags (+ at (ff-inline-size)))
+        ^I32 bsize (cells-at frags (+ at (ff-block-size)))]
+    (cells-set frags (+ at (ff-inline-size)) bsize)
+    (cells-set frags (+ at (ff-block-size)) isize)
+    (cells-set frags (+ at (ff-mode)) mode)
+    (cells-set frags (+ at (ff-baseline-first)) (fr-no-baseline))
+    (cells-set frags (+ at (ff-baseline-last)) (fr-no-baseline))
+    (if (< f (br-count results))
+      (do (cells-set results (+ (* f (br-stride)) (br-reach)) isize)
+          (if (> isize 0)
+            (cells-set results (+ (* f (br-stride)) (br-through)) 0))))
+    (return f)))
+
 (defn ^:pub ^I32 bl-layout-body [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
@@ -8003,6 +8063,11 @@
                             ^:mut ^Cells tokens ^Cells intr ^Cells heights
                             ^I32 box ^I32 avail ^I32 room
                             ^I32 upto ^I32 kind ^I32 mode ^I32 dir]
+  (let [^I32 om (bm-ortho-mode model box)]
+    (if (and (>= om 0) (!= om mode))
+      (return (bl-ortho frags links results struts kidbuf boxes kids facts cands
+                        model flts brk lines tokens intr heights box avail kind
+                        om mode))))
   (if (== (bx-at boxes box (bf-inner)) (it-table))
     (if (>= (td-base model box) 0)
       (return (bl-table frags links results struts kidbuf boxes kids facts cands

@@ -1956,10 +1956,14 @@ public final class Round {
         nome.Port.cellsPush(placed, f);
         nome.Port.cellsPush(placed, x);
         nome.Port.cellsPush(placed, y);
+        // B9 (D1357): THE LINKS ARE IN `f`'s FLOW MODE, which is its own
+        // but on an orthogonal flow root, whose size is in its parent's axes
+        // and whose children are laid out in its own mode (`ff-flow`).
         int total = Fragment.frAt(frags, f, Fragment.ffCount());
-        int pmode = Fragment.frAt(frags, f, Fragment.ffMode());
-        int pw = Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), pmode);
-        int ph = Geom.gmHeight(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), pmode);
+        int smode = Fragment.frAt(frags, f, Fragment.ffMode());
+        int pmode = Fragment.frAt(frags, f, Fragment.ffFlow());
+        int pw = Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), smode);
+        int ph = Geom.gmHeight(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), smode);
         int k = 0;
         if (areaW >= 0) {
             pw = areaW;
@@ -2081,6 +2085,62 @@ public final class Round {
                         nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
                         nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmShrunk(), 1);
                     }
+                }
+            }
+            b += 1;
+        }
+        return wrote;
+    }
+    public static int rdOrthoWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells parents, int inline, int room, int mode) {
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        int wrote = 0;
+        int any = 0;
+        while (b < n) {
+            if (Blocklayout.bmOrthoMode(model, b) >= 0) {
+                any = 1;
+            }
+            b += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        Positioned.poParents(boxes, kids, parents);
+        b = 0;
+        while (b < n) {
+            if (Blocklayout.bmOrthoMode(model, b) >= 0) {
+                if ((Sizing.szIsAuto(Blocklayout.bmInlineOf(model, b)) == 1) && (Sizing.szIsAuto(Blocklayout.bmPctOf(model, b)) == 1)) {
+                    int pb = nome.Port.cellsAt(parents, b);
+                    int cb = Lu.luNone();
+                    if (pb >= 0) {
+                        int ps = Blocklayout.bmAt(model, pb, Blocklayout.bmBlockSize());
+                        if ((Sizing.szIsAuto(ps) == 0) && (ps >= 0)) {
+                            cb = ps;
+                        }
+                    }
+                    int around = Lu.luAdd(Lu.luAdd(Blocklayout.blMargin(Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockStart())), Blocklayout.blMargin(Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockEnd()))), Lu.luAdd(Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart())), Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd()))));
+                    int om = Blocklayout.bmOrthoMode(model, b);
+                    int icb = room;
+                    int fallback = 0;
+                    int constraint = 0;
+                    int used = 0;
+                    // THE INITIAL CONTAINING BLOCK ALONG THE ROOT'S INLINE
+                    // AXIS: the page's inline size where the two agree, else
+                    // its room.
+                    if (Wm.wmVertical(om) == Wm.wmVertical(mode)) {
+                        icb = inline;
+                    }
+                    fallback = Ortho.orFallback(cb, Lu.luNone(), icb);
+                    constraint = Lu.luSub(fallback, around);
+                    if (constraint < 0) {
+                        constraint = 0;
+                    }
+                    used = Blocklayout.bmClampInline(model, b, Ortho.orFit(Blocklayout.blInAt(intr, b, Blocklayout.blInMin()), Blocklayout.blInAt(intr, b, Blocklayout.blInMax()), constraint));
+                    if (used < 0) {
+                        used = 0;
+                    }
+                    nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
+                    wrote += 1;
                 }
             }
             b += 1;

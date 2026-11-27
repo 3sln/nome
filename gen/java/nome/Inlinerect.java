@@ -313,18 +313,25 @@ public final class Inlinerect {
             int p = nome.Port.cellsAt(heads, paragraph);
             while (p >= 0) {
                 if ((line >= Round.rdLwAt(windows, p, Round.rdLwFrom())) && ((Round.rdLwAt(windows, p, Round.rdLwTo()) < 0) || (line < Round.rdLwAt(windows, p, Round.rdLwTo())))) {
-                    int f = Fragment.frPush(frags, box, nome.Port.cellsAt(rects, at + 5), nome.Port.cellsAt(rects, at + 6), mode, 0, 0, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frComplete());
-                    int pg = Round.rdFpAt(placed, p, Round.rdFpPage());
                     int parent = Round.rdFpAt(placed, p, Round.rdFpFrag());
-                    int pmode = Fragment.frAt(frags, parent, Fragment.ffMode());
-                    int pw = Geom.gmWidth(Fragment.frAt(frags, parent, Fragment.ffInlineSize()), Fragment.frAt(frags, parent, Fragment.ffBlockSize()), pmode);
-                    int ph = Geom.gmHeight(Fragment.frAt(frags, parent, Fragment.ffInlineSize()), Fragment.frAt(frags, parent, Fragment.ffBlockSize()), pmode);
+                    int smode = Fragment.frAt(frags, parent, Fragment.ffMode());
+                    int pmode = Fragment.frAt(frags, parent, Fragment.ffFlow());
+                    int rmode = mode;
+                    int pg = Round.rdFpAt(placed, p, Round.rdFpPage());
+                    int pw = Geom.gmWidth(Fragment.frAt(frags, parent, Fragment.ffInlineSize()), Fragment.frAt(frags, parent, Fragment.ffBlockSize()), smode);
+                    int ph = Geom.gmHeight(Fragment.frAt(frags, parent, Fragment.ffInlineSize()), Fragment.frAt(frags, parent, Fragment.ffBlockSize()), smode);
                     int cw = Geom.gmWidth(nome.Port.cellsAt(rects, at + 5), nome.Port.cellsAt(rects, at + 6), pmode);
                     int ch = Geom.gmHeight(nome.Port.cellsAt(rects, at + 5), nome.Port.cellsAt(rects, at + 6), pmode);
                     int ri = nome.Port.cellsAt(rects, at + 3);
                     int rb = nome.Port.cellsAt(rects, at + 4) + Round.rdLwAt(windows, p, Round.rdLwShift());
                     int x = Round.rdFpAt(placed, p, Round.rdFpInline()) + Geom.gmX(ri, rb, pmode, 0, pw, ph, cw, ch);
                     int y = Round.rdFpAt(placed, p, Round.rdFpBlock()) + Geom.gmY(ri, rb, pmode, 0, pw, ph, cw, ch);
+                    // B9 (D1357): A RECT ON AN ORTHOGONAL FLOW ROOT'S LINE
+                    // is in that root's own mode, its lines' frame.
+                    if (pmode != smode) {
+                        rmode = pmode;
+                    }
+                    int f = Fragment.frPush(frags, box, nome.Port.cellsAt(rects, at + 5), nome.Port.cellsAt(rects, at + 6), rmode, 0, 0, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frComplete());
                     Fragment.frStrip(frags, f, nome.Port.cellsAt(offsets, box), nome.Port.cellsAt(totals, box));
                     nome.Port.cellsPush(placed, pg);
                     nome.Port.cellsPush(placed, box);

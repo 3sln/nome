@@ -25,6 +25,7 @@ import (
 	"nome/mathdata"
 	"nome/modelmeta"
 	"nome/multicol"
+	"nome/ortho"
 	"nome/pagecol"
 	"nome/paintfill"
 	"nome/port"
@@ -1031,6 +1032,116 @@ func loAnonItem(t []byte, rows *port.Cells, pel int32, row int32, model *port.Ce
 	return row
 }
 
+func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, parents *port.Cells, rootBox int32, facts *port.Cells, model *port.Cells) int32 {
+	parentsV := parents.V
+	modelV := model.V
+	// B9 (D1357): every ORTHOGONAL FLOW ROOT layout lays out in its own
+	// writing mode (css-writing-modes-4 7.3): an in-flow, non-floating
+	// block container whose mode is perpendicular to its parent block
+	// container's. Its content, sizes, borders and padding stay in its
+	// own mode; its MARGINS are re-read in the parent's mode and used
+	// direction, because they place it in the parent's flow (7.3's
+	// positioning phase, 7.4) and collapse with the parent's; it
+	// establishes a formatting context (7.3: `an orthogonal flow root
+	// always establishes an independent formatting context`) and is
+	// marked `bm-set-ortho`. NOT YET: one that floats, is positioned, is
+	// a flex or grid item, a table part or caption, a multicol
+	// container, a replaced element, or the root's child (HTML's body
+	// gives the root its used mode, writing-modes 8) -- those are laid
+	// out in their parent's mode as before. Answers how many.
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	var got int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var pb int32 = parentsV[b]
+		var ok int32 = 1
+		var pel int32 = -1
+		var up int32 = pb
+		if (el < 0) || (pb < 0) {
+			ok = 0
+		}
+		if ok == 1 {
+			if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+				ok = 0
+			}
+		}
+		if pb == rootBox {
+			ok = 0
+		}
+		if ok == 1 {
+			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtBlock() {
+				ok = 0
+			}
+			if (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlowRoot()) {
+				ok = 0
+			}
+			if (boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItFlow()) && (boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItFlowRoot()) {
+				ok = 0
+			}
+			if adjoin.AfAt(facts, b, adjoin.AfFlow()) != 1 {
+				ok = 0
+			}
+			if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
+				ok = 0
+			}
+			if multicol.MuIsMulticol(blocklayout.BmAt(model, b, blocklayout.BmMcWidth()), blocklayout.BmAt(model, b, blocklayout.BmMcCount())) == 1 {
+				ok = 0
+			}
+			if paintfill.PfImageWidth(imgs, el) >= 0 {
+				ok = 0
+			}
+			if svginline.SlRoot(nodes, el) == 1 {
+				ok = 0
+			}
+			if mathdata.MdMath(nodes, el) == 1 {
+				ok = 0
+			}
+		}
+		// THE PARENT'S MODE is its element's, or for an anonymous
+		// block the nearest element's above it.
+		for (ok == 1) && ((up >= 0) && (pel < 0)) {
+			pel = boxtree.BxAt(boxes, up, boxtree.BfEl())
+			up = parentsV[up]
+		}
+		if pel < 0 {
+			ok = 0
+		}
+		if ok == 1 {
+			if ortho.OrPerpendicular(LoMode(wmd, el), LoMode(wmd, pel)) == 0 {
+				ok = 0
+			}
+		}
+		if ok == 1 {
+			var pm int32 = LoMode(wmd, pel)
+			var pd int32 = wm.WmUsedDir(pm, LoDir(wmd, pel), wm.WmMixed())
+			var row int32 = b * blocklayout.BmStride()
+			var k int32 = 0
+			for k < 4 {
+				var term int32 = wm.LgBlockStart()
+				if k == 1 {
+					term = wm.LgBlockEnd()
+				}
+				if k == 2 {
+					term = wm.LgInlineStart()
+				}
+				if k == 3 {
+					term = wm.LgInlineEnd()
+				}
+				var side int32 = wm.WmPhysical(term, pm, pd)
+				modelV[row+(blocklayout.BmMarginBlockStart()+k)] = usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), term, pm, pd)
+				blocklayout.BmSetEdgePct(model, b, k, usedlen.UlPct(t, rows, lens, el, usedlen.UlMargin()+side))
+				k += 1
+			}
+			adjoin.AfSet(facts, b, adjoin.AfBfc(), 1)
+			blocklayout.BmSetOrtho(model, b, LoMode(wmd, el))
+			got += 1
+		}
+		b += 1
+	}
+	return got
+}
+
 func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
 	kidsV := kids.V
 	// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
@@ -1114,6 +1225,7 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 		}
 		b += 1
 	}
+	loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model)
 	// A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
 	// its column sets are. Each anonymous child of one -- every child
 	// but a spanner is in a set -- takes its column cells and becomes

@@ -263,7 +263,7 @@
       (assert-eq extra n "and the row is the count before it")
       (fr-attach lk extra 0 0)
       (assert-eq (fl-count lk) (+ l 1) "attaching adds one link"))
-    (assert-eq (fr-stride) 22 "geometry, resolved physical edges, inline decoration strip, consumed block-size and visible band")
+    (assert-eq (fr-stride) 23 "geometry, resolved physical edges, inline decoration strip, consumed block-size, visible band and flow mode")
     (assert-eq (fl-stride) 3 "and a link is three")
     (fr-reset fr lk)
     (assert-eq (fr-count fr) 0 "reset empties the fragments")

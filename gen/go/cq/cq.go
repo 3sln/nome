@@ -141,12 +141,19 @@ func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port
 						var down int32 = (cqEdge(frags, pad, 0) + cqEdge(frags, pad, 2)) + (cqEdge(frags, bor, 0) + cqEdge(frags, bor, 2))
 						var ie int32 = across
 						var be int32 = down
-						if wm.WmVertical(fragsV[at+fragment.FfMode()]) == 1 {
+						if wm.WmVertical(fragsV[at+fragment.FfFlow()]) == 1 {
 							ie = down
 							be = across
 						}
+						// B9 (D1357): an orthogonal flow root's size is in
+						// its parent's axes; its own inline size is the other.
+						var turned int32 = wm.WmVertical(fragsV[at+fragment.FfFlow()]) - wm.WmVertical(fragsV[at+fragment.FfMode()])
 						var inl int32 = fragsV[at+fragment.FfInlineSize()] - ie
 						var blk int32 = fragsV[at+fragment.FfBlockSize()] - be
+						if turned != 0 {
+							inl = fragsV[at+fragment.FfBlockSize()] - ie
+							blk = fragsV[at+fragment.FfInlineSize()] - be
+						}
 						if inl < 0 {
 							inl = 0
 						}

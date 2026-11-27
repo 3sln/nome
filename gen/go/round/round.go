@@ -29,6 +29,7 @@ import (
 	"nome/lu"
 	"nome/modelmeta"
 	"nome/multicol"
+	"nome/ortho"
 	"nome/port"
 	"nome/positioned"
 	"nome/sizing"
@@ -2138,10 +2139,14 @@ func rdPlaceDescend(frags *port.Cells, links *port.Cells, f int32, page int32, x
 	port.CellsPush(placed, f)
 	port.CellsPush(placed, x)
 	port.CellsPush(placed, y)
+	// B9 (D1357): THE LINKS ARE IN `f`'s FLOW MODE, which is its own
+	// but on an orthogonal flow root, whose size is in its parent's axes
+	// and whose children are laid out in its own mode (`ff-flow`).
 	var total int32 = fragment.FrAt(frags, f, fragment.FfCount())
-	var pmode int32 = fragment.FrAt(frags, f, fragment.FfMode())
-	var pw int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), pmode)
-	var ph int32 = geom.GmHeight(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), pmode)
+	var smode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	var pmode int32 = fragment.FrAt(frags, f, fragment.FfFlow())
+	var pw int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), smode)
+	var ph int32 = geom.GmHeight(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), smode)
 	var k int32 = 0
 	if areaW >= 0 {
 		pw = areaW
@@ -2265,6 +2270,64 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 					port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
 					port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmShrunk(), 1)
 				}
+			}
+		}
+		b += 1
+	}
+	return wrote
+}
+
+func RdOrthoWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, parents *port.Cells, inline int32, room int32, mode int32) int32 {
+	modelV := model.V
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	var wrote int32 = 0
+	var any int32 = 0
+	for b < n {
+		if blocklayout.BmOrthoMode(model, b) >= 0 {
+			any = 1
+		}
+		b += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	positioned.PoParents(boxes, kids, parents)
+	b = 0
+	for b < n {
+		if blocklayout.BmOrthoMode(model, b) >= 0 {
+			if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) == 1) && (sizing.SzIsAuto(blocklayout.BmPctOf(model, b)) == 1) {
+				var pb int32 = port.CellsAt(parents, b)
+				var cb int32 = lu.LuNone()
+				if pb >= 0 {
+					var ps int32 = blocklayout.BmAt(model, pb, blocklayout.BmBlockSize())
+					if (sizing.SzIsAuto(ps) == 0) && (ps >= 0) {
+						cb = ps
+					}
+				}
+				var around int32 = lu.LuAdd(lu.LuAdd(blocklayout.BlMargin(blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart())), blocklayout.BlMargin(blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd()))), lu.LuAdd(lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())), lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd()))))
+				var om int32 = blocklayout.BmOrthoMode(model, b)
+				var icb int32 = room
+				var fallback int32 = 0
+				var constraint int32 = 0
+				var used int32 = 0
+				// THE INITIAL CONTAINING BLOCK ALONG THE ROOT'S INLINE
+				// AXIS: the page's inline size where the two agree, else
+				// its room.
+				if wm.WmVertical(om) == wm.WmVertical(mode) {
+					icb = inline
+				}
+				fallback = ortho.OrFallback(cb, lu.LuNone(), icb)
+				constraint = lu.LuSub(fallback, around)
+				if constraint < 0 {
+					constraint = 0
+				}
+				used = blocklayout.BmClampInline(model, b, ortho.OrFit(blocklayout.BlInAt(intr, b, blocklayout.BlInMin()), blocklayout.BlInAt(intr, b, blocklayout.BlInMax()), constraint))
+				if used < 0 {
+					used = 0
+				}
+				modelV[(b*blocklayout.BmStride())+blocklayout.BmInlineSize()] = used
+				wrote += 1
 			}
 		}
 		b += 1

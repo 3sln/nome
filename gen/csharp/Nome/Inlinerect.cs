@@ -313,18 +313,25 @@ public static class Inlinerect {
             int p = nome.Port.CellsAt(heads, paragraph);
             while (p >= 0) {
                 if ((line >= Round.RdLwAt(windows, p, Round.RdLwFrom())) && ((Round.RdLwAt(windows, p, Round.RdLwTo()) < 0) || (line < Round.RdLwAt(windows, p, Round.RdLwTo())))) {
-                    int f = Fragment.FrPush(frags, box, nome.Port.CellsAt(rects, at + 5), nome.Port.CellsAt(rects, at + 6), mode, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
-                    int pg = Round.RdFpAt(placed, p, Round.RdFpPage());
                     int parent = Round.RdFpAt(placed, p, Round.RdFpFrag());
-                    int pmode = Fragment.FrAt(frags, parent, Fragment.FfMode());
-                    int pw = Geom.GmWidth(Fragment.FrAt(frags, parent, Fragment.FfInlineSize()), Fragment.FrAt(frags, parent, Fragment.FfBlockSize()), pmode);
-                    int ph = Geom.GmHeight(Fragment.FrAt(frags, parent, Fragment.FfInlineSize()), Fragment.FrAt(frags, parent, Fragment.FfBlockSize()), pmode);
+                    int smode = Fragment.FrAt(frags, parent, Fragment.FfMode());
+                    int pmode = Fragment.FrAt(frags, parent, Fragment.FfFlow());
+                    int rmode = mode;
+                    int pg = Round.RdFpAt(placed, p, Round.RdFpPage());
+                    int pw = Geom.GmWidth(Fragment.FrAt(frags, parent, Fragment.FfInlineSize()), Fragment.FrAt(frags, parent, Fragment.FfBlockSize()), smode);
+                    int ph = Geom.GmHeight(Fragment.FrAt(frags, parent, Fragment.FfInlineSize()), Fragment.FrAt(frags, parent, Fragment.FfBlockSize()), smode);
                     int cw = Geom.GmWidth(nome.Port.CellsAt(rects, at + 5), nome.Port.CellsAt(rects, at + 6), pmode);
                     int ch = Geom.GmHeight(nome.Port.CellsAt(rects, at + 5), nome.Port.CellsAt(rects, at + 6), pmode);
                     int ri = nome.Port.CellsAt(rects, at + 3);
                     int rb = nome.Port.CellsAt(rects, at + 4) + Round.RdLwAt(windows, p, Round.RdLwShift());
                     int x = Round.RdFpAt(placed, p, Round.RdFpInline()) + Geom.GmX(ri, rb, pmode, 0, pw, ph, cw, ch);
                     int y = Round.RdFpAt(placed, p, Round.RdFpBlock()) + Geom.GmY(ri, rb, pmode, 0, pw, ph, cw, ch);
+                    // B9 (D1357): A RECT ON AN ORTHOGONAL FLOW ROOT'S LINE
+                    // is in that root's own mode, its lines' frame.
+                    if (pmode != smode) {
+                        rmode = pmode;
+                    }
+                    int f = Fragment.FrPush(frags, box, nome.Port.CellsAt(rects, at + 5), nome.Port.CellsAt(rects, at + 6), rmode, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
                     Fragment.FrStrip(frags, f, nome.Port.CellsAt(offsets, box), nome.Port.CellsAt(totals, box));
                     nome.Port.CellsPush(placed, pg);
                     nome.Port.CellsPush(placed, box);

@@ -197,8 +197,8 @@
   ]
  },
  "test/driver/render/doc.html": {
-  "missing": 14,
-  "reason": "reader: bidi-override reversal, full-width transforms with Turkish casing, Arabic shaping and letter-spacing extract differently",
+  "missing": 15,
+  "reason": "reader: bidi-override reversal, full-width transforms with Turkish casing, Arabic shaping and letter-spacing extract differently; the fixed box drawn over flowing lines joins words (D1357's orthogonal blocks moved the lines under it, so one join is three words)",
   "sample": [
    "باب",
    "percentage",

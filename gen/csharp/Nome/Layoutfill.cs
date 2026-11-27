@@ -966,6 +966,113 @@ public static class Layoutfill {
         Blocklayout.BmSetJustifySelf(model, row, LoJustifySelf(Usedtext.UtWord(t, rows, pel, Usedtext.UsJustifyItems(), Kwtable.KwtJustify())));
         return row;
     }
+    internal static int LoOrthogonal(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells imgs, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells parents, int rootBox, nome.Port.Cells facts, nome.Port.Cells model) {
+        // B9 (D1357): every ORTHOGONAL FLOW ROOT layout lays out in its own
+        // writing mode (css-writing-modes-4 7.3): an in-flow, non-floating
+        // block container whose mode is perpendicular to its parent block
+        // container's. Its content, sizes, borders and padding stay in its
+        // own mode; its MARGINS are re-read in the parent's mode and used
+        // direction, because they place it in the parent's flow (7.3's
+        // positioning phase, 7.4) and collapse with the parent's; it
+        // establishes a formatting context (7.3: `an orthogonal flow root
+        // always establishes an independent formatting context`) and is
+        // marked `bm-set-ortho`. NOT YET: one that floats, is positioned, is
+        // a flex or grid item, a table part or caption, a multicol
+        // container, a replaced element, or the root's child (HTML's body
+        // gives the root its used mode, writing-modes 8) -- those are laid
+        // out in their parent's mode as before. Answers how many.
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        int got = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int pb = nome.Port.CellsAt(parents, b);
+            int ok = 1;
+            int pel = -1;
+            int up = pb;
+            if ((el < 0) || (pb < 0)) {
+                ok = 0;
+            }
+            if (ok == 1) {
+                if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+                    ok = 0;
+                }
+            }
+            if (pb == rootBox) {
+                ok = 0;
+            }
+            if (ok == 1) {
+                if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtBlock()) {
+                    ok = 0;
+                }
+                if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()) && (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlowRoot())) {
+                    ok = 0;
+                }
+                if ((Boxtree.BxAt(boxes, pb, Boxtree.BfInner()) != Display.ItFlow()) && (Boxtree.BxAt(boxes, pb, Boxtree.BfInner()) != Display.ItFlowRoot())) {
+                    ok = 0;
+                }
+                if (Adjoin.AfAt(facts, b, Adjoin.AfFlow()) != 1) {
+                    ok = 0;
+                }
+                if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0) {
+                    ok = 0;
+                }
+                if (Multicol.MuIsMulticol(Blocklayout.BmAt(model, b, Blocklayout.BmMcWidth()), Blocklayout.BmAt(model, b, Blocklayout.BmMcCount())) == 1) {
+                    ok = 0;
+                }
+                if (Paintfill.PfImageWidth(imgs, el) >= 0) {
+                    ok = 0;
+                }
+                if (Svginline.SlRoot(nodes, el) == 1) {
+                    ok = 0;
+                }
+                if (Mathdata.MdMath(nodes, el) == 1) {
+                    ok = 0;
+                }
+            }
+            // THE PARENT'S MODE is its element's, or for an anonymous
+            // block the nearest element's above it.
+            while ((ok == 1) && ((up >= 0) && (pel < 0))) {
+                pel = Boxtree.BxAt(boxes, up, Boxtree.BfEl());
+                up = nome.Port.CellsAt(parents, up);
+            }
+            if (pel < 0) {
+                ok = 0;
+            }
+            if (ok == 1) {
+                if (Ortho.OrPerpendicular(LoMode(wmd, el), LoMode(wmd, pel)) == 0) {
+                    ok = 0;
+                }
+            }
+            if (ok == 1) {
+                int pm = LoMode(wmd, pel);
+                int pd = Wm.WmUsedDir(pm, LoDir(wmd, pel), Wm.WmMixed());
+                int row = b * Blocklayout.BmStride();
+                int k = 0;
+                while (k < 4) {
+                    int term = Wm.LgBlockStart();
+                    if (k == 1) {
+                        term = Wm.LgBlockEnd();
+                    }
+                    if (k == 2) {
+                        term = Wm.LgInlineStart();
+                    }
+                    if (k == 3) {
+                        term = Wm.LgInlineEnd();
+                    }
+                    int side = Wm.WmPhysical(term, pm, pd);
+                    nome.Port.CellsSet(model, row + (Blocklayout.BmMarginBlockStart() + k), Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlMargin(), term, pm, pd));
+                    Blocklayout.BmSetEdgePct(model, b, k, Usedlen.UlPct(t, rows, lens, el, Usedlen.UlMargin() + side));
+                    k += 1;
+                }
+                Adjoin.AfSet(facts, b, Adjoin.AfBfc(), 1);
+                Blocklayout.BmSetOrtho(model, b, LoMode(wmd, el));
+                got += 1;
+            }
+            b += 1;
+        }
+        return got;
+    }
     public static int LoLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells source, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
         // row each a box -- every host's `LayoutFacts`. An anonymous box is
@@ -1047,6 +1154,7 @@ public static class Layoutfill {
             }
             b += 1;
         }
+        LoOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
         // its column sets are. Each anonymous child of one -- every child
         // but a spanner is in a set -- takes its column cells and becomes

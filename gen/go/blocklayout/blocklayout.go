@@ -528,6 +528,31 @@ func BmContentBlock(model *port.Cells, box int32) int32 {
 	return 0
 }
 
+func BmSetOrtho(model *port.Cells, box int32, mode int32) int32 {
+	modelV := model.V
+	// B9 (D1357): mark `box` an ORTHOGONAL FLOW ROOT (css-writing-modes-4
+	// 7.3) whose content is laid out in `mode`: bits 64, 128 and 256 of
+	// the `box-sizing` cell hold the mode plus one (every mode is below
+	// seven), nought on every other box.
+	var at int32 = (box * BmStride()) + BmBorderBox()
+	var flags int32 = modelV[at]
+	modelV[at] = ((flags - (flags & 448)) + ((mode + 1) * 64))
+	return 0
+}
+
+func BmOrthoMode(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	// The mode an orthogonal flow root's content is laid out in
+	// (`bm-set-ortho`), or -1 for every other box.
+	if box < 0 {
+		return -1
+	}
+	if box >= BmCount(model) {
+		return -1
+	}
+	return ((modelV[(box*BmStride())+BmBorderBox()] & 448) / 64) - 1
+}
+
 func bmLessEdges(v int32, edges int32) int32 {
 	// A border-box length as a content-box one: less the edges, never
 	// below nought -- CSS Box Sizing 3 floors the content size there.
@@ -1546,6 +1571,13 @@ func BlInlineOffset(model *port.Cells, box int32, avail int32, flip int32) int32
 	// one solved and its own END margin that is the offset. Before
 	// D1007 this took the PAGE's direction, which solved the wrong
 	// margin on an `rtl` page and ignored the parent's altogether.
+	// B9 (D1357): AN ORTHOGONAL FLOW ROOT's margins are its PARENT's
+	// (`lo-orthogonal`) and its size here is its own inline one, which is
+	// the parent's block axis: it sits at its start margin, an `auto` one
+	// nought (its parent-axis size is known only once it is laid out).
+	if BmOrthoMode(model, box) >= 0 {
+		return BlMargin(BmAt(model, box, BmMarginInlineStart()))
+	}
 	var adjust int32 = wm.WmLtr()
 	var which int32 = sizing.SzMarginStart()
 	if flip == 1 {
@@ -8216,7 +8248,42 @@ func blPfAnchorAction(brk *port.Cells, tokens *port.Cells, boxes *port.Cells, ba
 	return 0
 }
 
+func blOrtho(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, kind int32, om int32, mode int32) int32 {
+	// B9 (D1357): an ORTHOGONAL FLOW ROOT, css-writing-modes-4 7.3. Its
+	// content is laid out in its own mode `om` -- its inline size, which
+	// the width passes settled (`rd-ortho-widths`, 7.3.2), is the
+	// parent's block axis -- whole: an orthogonal flow is not broken
+	// here, so it is monolithic in its parent (css-break-3 4.1 lets a UA
+	// treat it so). Then the fragment is turned to its PARENT's axes,
+	// `ff-mode` `mode` and the two sizes swapped, so every reader of the
+	// parent's walk sees a block of its physical size, while `ff-flow`
+	// keeps `om` for its children's links and its text. It has no
+	// baseline in its parent's block axis, and its margins in `results`
+	// are its parent-axis ones already (`lo-orthogonal` maps them so).
+	var odir int32 = adjoin.AfAt(facts, box, adjoin.AfDir())
+	var f int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, lu.LuNone(), -1, kind, om, odir)
+	var at int32 = f * fragment.FrStride()
+	var isize int32 = port.CellsAt(frags, at+fragment.FfInlineSize())
+	var bsize int32 = port.CellsAt(frags, at+fragment.FfBlockSize())
+	port.CellsSet(frags, at+fragment.FfInlineSize(), bsize)
+	port.CellsSet(frags, at+fragment.FfBlockSize(), isize)
+	port.CellsSet(frags, at+fragment.FfMode(), mode)
+	port.CellsSet(frags, at+fragment.FfBaselineFirst(), fragment.FrNoBaseline())
+	port.CellsSet(frags, at+fragment.FfBaselineLast(), fragment.FrNoBaseline())
+	if f < BrCount(results) {
+		port.CellsSet(results, (f*BrStride())+BrReach(), isize)
+		if isize > 0 {
+			port.CellsSet(results, (f*BrStride())+BrThrough(), 0)
+		}
+	}
+	return f
+}
+
 func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32) int32 {
+	var om int32 = BmOrthoMode(model, box)
+	if (om >= 0) && (om != mode) {
+		return blOrtho(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, kind, om, mode)
+	}
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTable() {
 		if tabledata.TdBase(model, box) >= 0 {
 			return blTable(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir)

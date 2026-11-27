@@ -22,6 +22,7 @@ use crate::nome::lengthattach::*;
 use crate::nome::mathdata::*;
 use crate::nome::modelmeta::*;
 use crate::nome::multicol::*;
+use crate::nome::ortho::*;
 use crate::nome::pagecol::*;
 use crate::nome::paintfill::*;
 use crate::nome::positioned::*;
@@ -997,6 +998,113 @@ pub(crate) fn lo_anon_item(t: &[u8], rows: &mut crate::port::Cells, pel: i32, ro
     bm_set_justify_self(model, row, lo_justify_self(ut_word(t, rows, pel, us_justify_items(), kwt_justify())));
     return row;
 }
+pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, imgs: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, parents: &mut crate::port::Cells, root_box: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    // B9 (D1357): every ORTHOGONAL FLOW ROOT layout lays out in its own
+    // writing mode (css-writing-modes-4 7.3): an in-flow, non-floating
+    // block container whose mode is perpendicular to its parent block
+    // container's. Its content, sizes, borders and padding stay in its
+    // own mode; its MARGINS are re-read in the parent's mode and used
+    // direction, because they place it in the parent's flow (7.3's
+    // positioning phase, 7.4) and collapse with the parent's; it
+    // establishes a formatting context (7.3: `an orthogonal flow root
+    // always establishes an independent formatting context`) and is
+    // marked `bm-set-ortho`. NOT YET: one that floats, is positioned, is
+    // a flex or grid item, a table part or caption, a multicol
+    // container, a replaced element, or the root's child (HTML's body
+    // gives the root its used mode, writing-modes 8) -- those are laid
+    // out in their parent's mode as before. Answers how many.
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    let mut got: i32 = 0;
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let pb: i32 = crate::port::cells_at(parents, b);
+        let mut ok: i32 = 1;
+        let mut pel: i32 = -1;
+        let mut up: i32 = pb;
+        if (el < 0) || (pb < 0) {
+            ok = 0;
+        }
+        if ok == 1 {
+            if node_at(nodes, el, nf_kind()) != nk_element() {
+                ok = 0;
+            }
+        }
+        if pb == root_box {
+            ok = 0;
+        }
+        if ok == 1 {
+            if bx_at(boxes, b, bf_outer()) != ot_block() {
+                ok = 0;
+            }
+            if (bx_at(boxes, b, bf_inner()) != it_flow()) && (bx_at(boxes, b, bf_inner()) != it_flow_root()) {
+                ok = 0;
+            }
+            if (bx_at(boxes, pb, bf_inner()) != it_flow()) && (bx_at(boxes, pb, bf_inner()) != it_flow_root()) {
+                ok = 0;
+            }
+            if af_at(facts, b, af_flow()) != 1 {
+                ok = 0;
+            }
+            if bm_at(model, b, bm_float()) != 0 {
+                ok = 0;
+            }
+            if mu_is_multicol(bm_at(model, b, bm_mc_width()), bm_at(model, b, bm_mc_count())) == 1 {
+                ok = 0;
+            }
+            if pf_image_width(imgs, el) >= 0 {
+                ok = 0;
+            }
+            if sl_root(nodes, el) == 1 {
+                ok = 0;
+            }
+            if md_math(nodes, el) == 1 {
+                ok = 0;
+            }
+        }
+        // THE PARENT'S MODE is its element's, or for an anonymous
+        // block the nearest element's above it.
+        while (ok == 1) && ((up >= 0) && (pel < 0)) {
+            pel = bx_at(boxes, up, bf_el());
+            up = crate::port::cells_at(parents, up);
+        }
+        if pel < 0 {
+            ok = 0;
+        }
+        if ok == 1 {
+            if or_perpendicular(lo_mode(wmd, el), lo_mode(wmd, pel)) == 0 {
+                ok = 0;
+            }
+        }
+        if ok == 1 {
+            let pm: i32 = lo_mode(wmd, pel);
+            let pd: i32 = wm_used_dir(pm, lo_dir(wmd, pel), wm_mixed());
+            let row: i32 = b * bm_stride();
+            let mut k: i32 = 0;
+            while k < 4 {
+                let mut term: i32 = lg_block_start();
+                if k == 1 {
+                    term = lg_block_end();
+                }
+                if k == 2 {
+                    term = lg_inline_start();
+                }
+                if k == 3 {
+                    term = lg_inline_end();
+                }
+                let side: i32 = wm_physical(term, pm, pd);
+                crate::port::cells_set(model, row + (bm_margin_block_start() + k), ul_edge(t, rows, lens, el, ul_margin(), term, pm, pd));
+                bm_set_edge_pct(model, b, k, ul_pct(t, rows, lens, el, ul_margin() + side));
+                k += 1;
+            }
+            af_set(facts, b, af_bfc(), 1);
+            bm_set_ortho(model, b, lo_mode(wmd, el));
+            got += 1;
+        }
+        b += 1;
+    }
+    return got;
+}
 pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
     // row each a box -- every host's `LayoutFacts`. An anonymous box is
@@ -1078,6 +1186,7 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         }
         b += 1;
     }
+    lo_orthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, root_box, facts, model);
     // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
     // its column sets are. Each anonymous child of one -- every child
     // but a spanner is in a set -- takes its column cells and becomes

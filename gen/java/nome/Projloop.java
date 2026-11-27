@@ -738,6 +738,7 @@ public final class Projloop {
             int legends = Formlayout.flResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
             int shrunk = Round.rdShrinkInlineBlocks(model, boxes, kids, facts, intr, nome.Port.newCells(), broot, inline, dir);
             int absw = pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
+            int orthow = Round.rdOrthoWidths(model, boxes, kids, intr, nome.Port.newCells(), inline, firstRoom, mode);
             if (flow == 1) {
                 tracks = (flexed + gridded) + gridflexed;
             }
@@ -745,7 +746,7 @@ public final class Projloop {
             if (tables > 0) {
                 tabled = Tablelayout.tlWidths(boxes, kids, facts, intr, broot, inline, dir, model);
             }
-            moved = (((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends;
+            moved = ((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow;
             while ((moved > 0) && (pass < 4)) {
                 pjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);

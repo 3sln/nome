@@ -144,12 +144,14 @@ func VtFollows(cp int32) int32 {
 	return 0
 }
 
-func VtActive(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
+func VtActive(nodes *port.Cells, t []byte, rows *port.Cells, el int32, flow int32) int32 {
 	// Does paragraph element `el` set vertical text: its own writing
-	// mode is vertical AND it is the root's, the mode layout lays every
-	// fragment out in (ROADMAP P5.14: an orthogonal flow is still laid
-	// out in the document's mode, so turning its glyphs would turn text
-	// on a horizontal line). 1 vertical, 2 sideways-only, 0 neither.
+	// mode is vertical AND it is the mode layout lays its lines out in --
+	// that of `flow`, the orthogonal flow root it is laid out in (D1357,
+	// css-writing-modes-4 7.3), or with none (-1) the root's. An
+	// element whose mode is neither (a box layout does not lay out in its
+	// own mode yet) keeps horizontal glyphs: turning them would turn
+	// text on a horizontal line. 1 vertical, 2 sideways-only, 0 neither.
 	// `vertical-lr` sets characters as `vertical-rl` does (its lines
 	// keep their over side on the right, css-writing-modes-4 2.1; only
 	// their stacking differs, which is painting's) and `sideways-lr`
@@ -161,6 +163,12 @@ func VtActive(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
 		return 0
 	}
 	// THE ROOT ELEMENT: the last element up the parent chain.
+	if flow >= 0 {
+		up = -1
+	}
+	if flow >= 0 {
+		root = flow
+	}
 	for up >= 0 {
 		var kind int32 = dom.NodeAt(nodes, up, dom.NfKind())
 		if kind == dom.NkElement() {

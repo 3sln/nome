@@ -1956,10 +1956,14 @@ public static class Round {
         nome.Port.CellsPush(placed, f);
         nome.Port.CellsPush(placed, x);
         nome.Port.CellsPush(placed, y);
+        // B9 (D1357): THE LINKS ARE IN `f`'s FLOW MODE, which is its own
+        // but on an orthogonal flow root, whose size is in its parent's axes
+        // and whose children are laid out in its own mode (`ff-flow`).
         int total = Fragment.FrAt(frags, f, Fragment.FfCount());
-        int pmode = Fragment.FrAt(frags, f, Fragment.FfMode());
-        int pw = Geom.GmWidth(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), pmode);
-        int ph = Geom.GmHeight(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), pmode);
+        int smode = Fragment.FrAt(frags, f, Fragment.FfMode());
+        int pmode = Fragment.FrAt(frags, f, Fragment.FfFlow());
+        int pw = Geom.GmWidth(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), smode);
+        int ph = Geom.GmHeight(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), smode);
         int k = 0;
         if (areaW >= 0) {
             pw = areaW;
@@ -2081,6 +2085,62 @@ public static class Round {
                         nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
                         nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmShrunk(), 1);
                     }
+                }
+            }
+            b += 1;
+        }
+        return wrote;
+    }
+    public static int RdOrthoWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells parents, int inline, int room, int mode) {
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        int wrote = 0;
+        int any = 0;
+        while (b < n) {
+            if (Blocklayout.BmOrthoMode(model, b) >= 0) {
+                any = 1;
+            }
+            b += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        Positioned.PoParents(boxes, kids, parents);
+        b = 0;
+        while (b < n) {
+            if (Blocklayout.BmOrthoMode(model, b) >= 0) {
+                if ((Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) == 1) && (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, b)) == 1)) {
+                    int pb = nome.Port.CellsAt(parents, b);
+                    int cb = Lu.LuNone();
+                    if (pb >= 0) {
+                        int ps = Blocklayout.BmAt(model, pb, Blocklayout.BmBlockSize());
+                        if ((Sizing.SzIsAuto(ps) == 0) && (ps >= 0)) {
+                            cb = ps;
+                        }
+                    }
+                    int around = Lu.LuAdd(Lu.LuAdd(Blocklayout.BlMargin(Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockStart())), Blocklayout.BlMargin(Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockEnd()))), Lu.LuAdd(Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart())), Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineEnd()))));
+                    int om = Blocklayout.BmOrthoMode(model, b);
+                    int icb = room;
+                    int fallback = 0;
+                    int constraint = 0;
+                    int used = 0;
+                    // THE INITIAL CONTAINING BLOCK ALONG THE ROOT'S INLINE
+                    // AXIS: the page's inline size where the two agree, else
+                    // its room.
+                    if (Wm.WmVertical(om) == Wm.WmVertical(mode)) {
+                        icb = inline;
+                    }
+                    fallback = Ortho.OrFallback(cb, Lu.LuNone(), icb);
+                    constraint = Lu.LuSub(fallback, around);
+                    if (constraint < 0) {
+                        constraint = 0;
+                    }
+                    used = Blocklayout.BmClampInline(model, b, Ortho.OrFit(Blocklayout.BlInAt(intr, b, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, b, Blocklayout.BlInMax()), constraint));
+                    if (used < 0) {
+                        used = 0;
+                    }
+                    nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
+                    wrote += 1;
                 }
             }
             b += 1;

@@ -3247,6 +3247,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				var x int32 = round.RdFpAt(placed, p, round.RdFpInline())
 				var y int32 = round.RdFpAt(placed, p, round.RdFpBlock())
 				var fmode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+				var tmode int32 = fragment.FrAt(frags, f, fragment.FfFlow())
 				var w int32 = geom.GmWidth(isize, bsize, fmode)
 				var h int32 = geom.GmHeight(isize, bsize, fmode)
 				var strip int32 = fragment.FrAt(frags, f, fragment.FfStripSize())
@@ -3441,7 +3442,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 							if tagged == 1 {
 								displaylist.DlPutOwner(tape, -1)
 							}
-							wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape)
+							wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape)
 							if tagged == 1 {
 								if round.RdLwRepeated(windows, p) == 1 {
 									displaylist.DlPutOwner(tape, -1)
@@ -3450,10 +3451,10 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 								}
 							}
 							if TxSpace(texts, box) == BgNone() {
-								wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape)
+								wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape)
 							}
 						}
-						var g int32 = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape)
+						var g int32 = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape)
 						wrote += g
 					}
 					if clip >= 0 {

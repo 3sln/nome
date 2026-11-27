@@ -4,7 +4,7 @@
 use crate::nome::lu::*;
 
 pub fn fr_stride() -> i32 {
-    return 22;
+    return 23;
 }
 pub fn fl_stride() -> i32 {
     return 3;
@@ -56,6 +56,9 @@ pub fn ff_band_start() -> i32 {
 }
 pub fn ff_band_size() -> i32 {
     return 21;
+}
+pub fn ff_flow() -> i32 {
+    return 22;
 }
 pub fn fr_band_set(mut frags: &mut crate::port::Cells, frag: i32, start: i32, size: i32) -> i32 {
     crate::port::cells_set(frags, (frag * fr_stride()) + ff_band_start(), start);
@@ -199,6 +202,7 @@ pub fn fr_push(mut frags: &mut crate::port::Cells, r#box: i32, inline_size: i32,
     crate::port::cells_push(frags, 0);
     crate::port::cells_push(frags, 0);
     crate::port::cells_push(frags, -1);
+    crate::port::cells_push(frags, mode);
     return row;
 }
 pub(crate) fn clamp_len(v: i32) -> i32 {

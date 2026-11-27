@@ -3071,6 +3071,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 let mut x: i32 = rd_fp_at(placed, p, rd_fp_inline());
                 let mut y: i32 = rd_fp_at(placed, p, rd_fp_block());
                 let fmode: i32 = fr_at(frags, f, ff_mode());
+                let tmode: i32 = fr_at(frags, f, ff_flow());
                 let mut w: i32 = gm_width(isize, bsize, fmode);
                 let mut h: i32 = gm_height(isize, bsize, fmode);
                 let strip: i32 = fr_at(frags, f, ff_strip_size());
@@ -3265,7 +3266,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                             if tagged == 1 {
                                 dl_put_owner(tape, -1);
                             }
-                            wrote += db_text_shadows(radii, texts, runs, windows, p, r#box, x, y, w, h, fmode, quad, tape);
+                            wrote += db_text_shadows(radii, texts, runs, windows, p, r#box, x, y, w, h, tmode, quad, tape);
                             if tagged == 1 {
                                 if rd_lw_repeated(windows, p) == 1 {
                                     dl_put_owner(tape, -1);
@@ -3274,10 +3275,10 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                                 }
                             }
                             if tx_space(texts, r#box) == bg_none() {
-                                wrote += db_transparent_foreground(texts, runs, windows, p, r#box, x, y, w, h, fmode, quad, tape);
+                                wrote += db_transparent_foreground(texts, runs, windows, p, r#box, x, y, w, h, tmode, quad, tape);
                             }
                         }
-                        let g: i32 = db_glyphs_in(texts, runs, windows, p, r#box, x, y, w, h, fmode, quad, tape);
+                        let g: i32 = db_glyphs_in(texts, runs, windows, p, r#box, x, y, w, h, tmode, quad, tape);
                         wrote += g;
                     }
                     if clip >= 0 {

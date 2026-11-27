@@ -406,6 +406,27 @@ public static class Blocklayout {
         }
         return 0;
     }
+    public static int BmSetOrtho(nome.Port.Cells model, int box, int mode) {
+        // B9 (D1357): mark `box` an ORTHOGONAL FLOW ROOT (css-writing-modes-4
+        // 7.3) whose content is laid out in `mode`: bits 64, 128 and 256 of
+        // the `box-sizing` cell hold the mode plus one (every mode is below
+        // seven), nought on every other box.
+        int at = (box * BmStride()) + BmBorderBox();
+        int flags = nome.Port.CellsAt(model, at);
+        nome.Port.CellsSet(model, at, (flags - (flags & 448)) + ((mode + 1) * 64));
+        return 0;
+    }
+    public static int BmOrthoMode(nome.Port.Cells model, int box) {
+        // The mode an orthogonal flow root's content is laid out in
+        // (`bm-set-ortho`), or -1 for every other box.
+        if (box < 0) {
+            return -1;
+        }
+        if (box >= BmCount(model)) {
+            return -1;
+        }
+        return ((nome.Port.CellsAt(model, (box * BmStride()) + BmBorderBox()) & 448) / 64) - 1;
+    }
     internal static int BmLessEdges(int v, int edges) {
         // A border-box length as a content-box one: less the edges, never
         // below nought -- CSS Box Sizing 3 floors the content size there.
@@ -1342,6 +1363,13 @@ public static class Blocklayout {
         // one solved and its own END margin that is the offset. Before
         // D1007 this took the PAGE's direction, which solved the wrong
         // margin on an `rtl` page and ignored the parent's altogether.
+        // B9 (D1357): AN ORTHOGONAL FLOW ROOT's margins are its PARENT's
+        // (`lo-orthogonal`) and its size here is its own inline one, which is
+        // the parent's block axis: it sits at its start margin, an `auto` one
+        // nought (its parent-axis size is known only once it is laid out).
+        if (BmOrthoMode(model, box) >= 0) {
+            return BlMargin(BmAt(model, box, BmMarginInlineStart()));
+        }
         int adjust = Wm.WmLtr();
         int which = Sizing.SzMarginStart();
         if (flip == 1) {
@@ -7739,7 +7767,41 @@ public static class Blocklayout {
         }
         return 0;
     }
+    internal static int BlOrtho(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int kind, int om, int mode) {
+        // B9 (D1357): an ORTHOGONAL FLOW ROOT, css-writing-modes-4 7.3. Its
+        // content is laid out in its own mode `om` -- its inline size, which
+        // the width passes settled (`rd-ortho-widths`, 7.3.2), is the
+        // parent's block axis -- whole: an orthogonal flow is not broken
+        // here, so it is monolithic in its parent (css-break-3 4.1 lets a UA
+        // treat it so). Then the fragment is turned to its PARENT's axes,
+        // `ff-mode` `mode` and the two sizes swapped, so every reader of the
+        // parent's walk sees a block of its physical size, while `ff-flow`
+        // keeps `om` for its children's links and its text. It has no
+        // baseline in its parent's block axis, and its margins in `results`
+        // are its parent-axis ones already (`lo-orthogonal` maps them so).
+        int odir = Adjoin.AfAt(facts, box, Adjoin.AfDir());
+        int f = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, Lu.LuNone(), -1, kind, om, odir);
+        int at = f * Fragment.FrStride();
+        int isize = nome.Port.CellsAt(frags, at + Fragment.FfInlineSize());
+        int bsize = nome.Port.CellsAt(frags, at + Fragment.FfBlockSize());
+        nome.Port.CellsSet(frags, at + Fragment.FfInlineSize(), bsize);
+        nome.Port.CellsSet(frags, at + Fragment.FfBlockSize(), isize);
+        nome.Port.CellsSet(frags, at + Fragment.FfMode(), mode);
+        nome.Port.CellsSet(frags, at + Fragment.FfBaselineFirst(), Fragment.FrNoBaseline());
+        nome.Port.CellsSet(frags, at + Fragment.FfBaselineLast(), Fragment.FrNoBaseline());
+        if (f < BrCount(results)) {
+            nome.Port.CellsSet(results, (f * BrStride()) + BrReach(), isize);
+            if (isize > 0) {
+                nome.Port.CellsSet(results, (f * BrStride()) + BrThrough(), 0);
+            }
+        }
+        return f;
+    }
     public static int BlLayoutBody(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int kind, int mode, int dir) {
+        int om = BmOrthoMode(model, box);
+        if ((om >= 0) && (om != mode)) {
+            return BlOrtho(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, kind, om, mode);
+        }
         if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTable()) {
             if (Tabledata.TdBase(model, box) >= 0) {
                 return BlTable(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir);

@@ -1,0 +1,12 @@
+{
+ "before": "Go driver --stage=render at main 0c0dc731",
+ "after": "Go driver --stage=render, D1357 tree",
+ "inputs": 1020,
+ "identical": 1018,
+ "changed": [
+  "test/driver/render/doc.html",
+  "test/driver/text/doc.html"
+ ],
+ "timeouts": [],
+ "why": "both documents hold vertical-rl / sideways-lr blocks in a horizontal page, now orthogonal flow roots laid out and set vertically; page counts equal (10 and 1); the positioned vertical box (excluded) draws as before"
+}

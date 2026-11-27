@@ -44,7 +44,7 @@
 
 ;; --------------------------------------------------------------- the rows
 
-(defn ^:pub ^I32 fr-stride [] (return 22))
+(defn ^:pub ^I32 fr-stride [] (return 23))
 (defn ^:pub ^I32 fl-stride [] (return 3))
 
 ;; WHICH BOX THIS IS A FRAGMENT OF, or -1. A fragment with no box is one
@@ -99,6 +99,15 @@
 ;; slice's.
 (defn ^:pub ^I32 ff-band-start [] (return 20))
 (defn ^:pub ^I32 ff-band-size [] (return 21))
+
+;; B9 (D1357): THE FLOW MODE, the writing mode this fragment's CONTENT is laid
+;; out in -- its lines and the offsets of its children's links -- which is
+;; its own mode (`ff-mode`) everywhere but an ORTHOGONAL FLOW ROOT
+;; (css-writing-modes-4 7.3): that box is sized and placed in its containing
+;; block's mode, so its size and `ff-mode` are the parent's axes and every
+;; reader on the parent's side sees an ordinary block, while its children and
+;; its text are laid out, placed and painted in the box's own mode.
+(defn ^:pub ^I32 ff-flow [] (return 22))
 
 (defn ^:pub ^I32 fr-band-set [^:mut ^Cells frags ^I32 frag ^I32 start ^I32 size]
   (cells-set frags (+ (* frag (fr-stride)) (ff-band-start)) start)
@@ -233,6 +242,7 @@
     (cells-push frags 0) (cells-push frags -1)
     (cells-push frags 0)
     (cells-push frags 0) (cells-push frags -1)
+    (cells-push frags mode)
     (return row)))
 
 (defn ^I32 clamp-len [^I32 v]

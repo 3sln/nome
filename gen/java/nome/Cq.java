@@ -120,12 +120,19 @@ public final class Cq {
                             int down = (cqEdge(frags, pad, 0) + cqEdge(frags, pad, 2)) + (cqEdge(frags, bor, 0) + cqEdge(frags, bor, 2));
                             int ie = across;
                             int be = down;
-                            if (Wm.wmVertical(nome.Port.cellsAt(frags, at + Fragment.ffMode())) == 1) {
+                            if (Wm.wmVertical(nome.Port.cellsAt(frags, at + Fragment.ffFlow())) == 1) {
                                 ie = down;
                                 be = across;
                             }
+                            // B9 (D1357): an orthogonal flow root's size is in
+                            // its parent's axes; its own inline size is the other.
+                            int turned = Wm.wmVertical(nome.Port.cellsAt(frags, at + Fragment.ffFlow())) - Wm.wmVertical(nome.Port.cellsAt(frags, at + Fragment.ffMode()));
                             int inl = nome.Port.cellsAt(frags, at + Fragment.ffInlineSize()) - ie;
                             int blk = nome.Port.cellsAt(frags, at + Fragment.ffBlockSize()) - be;
+                            if (turned != 0) {
+                                inl = nome.Port.cellsAt(frags, at + Fragment.ffBlockSize()) - ie;
+                                blk = nome.Port.cellsAt(frags, at + Fragment.ffInlineSize()) - be;
+                            }
                             if (inl < 0) {
                                 inl = 0;
                             }

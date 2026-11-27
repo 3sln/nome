@@ -1603,6 +1603,21 @@ pub fn tp_line_baseline(lbase: &mut crate::port::Cells, lbat: &mut crate::port::
     }
     return crate::port::cells_at(lbase, i);
 }
+pub(crate) fn tp_flow_el(boxes: &mut crate::port::Cells, up: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32) -> i32 {
+    // B9 (D1357): the element of the orthogonal flow root paragraph box
+    // `b` is laid out in (`bm-ortho-mode`, itself or the nearest one
+    // above it), or -1 for the root's flow.
+    let mut x: i32 = b;
+    let mut steps: i32 = 0;
+    while ((x >= 0) && (x < crate::port::cells_len(up))) && (steps < crate::port::cells_len(up)) {
+        if bm_ortho_mode(model, x) >= 0 {
+            return bx_at(boxes, x, bf_el());
+        }
+        x = crate::port::cells_at(up, x);
+        steps += 1;
+    }
+    return -1;
+}
 pub(crate) fn tp_vertical_lr(t: &[u8], rows: &mut crate::port::Cells, el: i32, orient: &mut crate::port::Cells) -> i32 {
     // 1 for a paragraph the text pass sets vertically (`orient`) in
     // `vertical-lr`, whose lines painting turns one at a time.
@@ -2363,7 +2378,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // B9: VERTICAL TEXT (`nome.vertical`). Which characters stand
     // upright, and each upright glyph's `vert` form, advance and
     // origin, before any width below is read.
-    let vactive: i32 = vt_active(nodes, t, rows, el);
+    let vactive: i32 = vt_active(nodes, t, rows, el, tp_flow_el(boxes, up, model, b));
     if vactive > 0 {
         if vt_orientations(boxes, nodes, t, rows, cps, owner, el, vactive, orient) > 0 {
             vt_shape(faces, cps, scripts, owner, csizes, lmetrics, orient, buf);

@@ -127,12 +127,19 @@ pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cell
                         let down: i32 = (cq_edge(frags, pad, 0) + cq_edge(frags, pad, 2)) + (cq_edge(frags, bor, 0) + cq_edge(frags, bor, 2));
                         let mut ie: i32 = across;
                         let mut be: i32 = down;
-                        if wm_vertical(crate::port::cells_at(frags, at + ff_mode())) == 1 {
+                        if wm_vertical(crate::port::cells_at(frags, at + ff_flow())) == 1 {
                             ie = down;
                             be = across;
                         }
+                        // B9 (D1357): an orthogonal flow root's size is in
+                        // its parent's axes; its own inline size is the other.
+                        let turned: i32 = wm_vertical(crate::port::cells_at(frags, at + ff_flow())) - wm_vertical(crate::port::cells_at(frags, at + ff_mode()));
                         let mut inl: i32 = crate::port::cells_at(frags, at + ff_inline_size()) - ie;
                         let mut blk: i32 = crate::port::cells_at(frags, at + ff_block_size()) - be;
+                        if turned != 0 {
+                            inl = crate::port::cells_at(frags, at + ff_block_size()) - ie;
+                            blk = crate::port::cells_at(frags, at + ff_inline_size()) - be;
+                        }
                         if inl < 0 {
                             inl = 0;
                         }

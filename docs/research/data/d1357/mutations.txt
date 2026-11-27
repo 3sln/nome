@@ -1,0 +1,9 @@
+D1357 mutants, each baked into kin/*.kin under .mutation-lock, re-emitted, `kin/scripts/engine "B9 vertical" -v`, restored.
+sizes not swapped (bl-ortho keeps the root's own axes): RED, 29 of 36
+links converted in ff-mode (rd-place-descend ignores ff-flow): RED, 35 of 36
+margins in own mode, percentage side only: SURVIVED at first (no percentage-margin row); row "an orthogonal flow root's percentage margin is its parent's side" added; rerun RED, 36 of 37
+margin lengths in own mode (ul-edge with the root's mode): RED, 36 of 37
+fallback ignored: first spelling did not compile in Go (icb unused); rerun as an unbounded icb: RED, 35 of 37
+text pass flow root ignored (tp-flow-el answers -1): RED, 28 of 36
+paint text in ff-mode (dlbuild tmode = ff-mode): RED, 25 of 36
+8 of 8 RED.

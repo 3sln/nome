@@ -2964,9 +2964,11 @@ func main() {
 	// AND IN A VERTICAL MODE THE SAME DECLARATIONS LAND ELSEWHERE, which is the
 	// row that proves the mapping is asked rather than assumed: `vertical-rl`
 	// makes block-start the RIGHT and inline-start the TOP, so the same
-	// `margin: 1px 2px 3px 4px` comes out in a different order.
-	_, model2, n2 := lf(`<html><head><style>body{margin:0}` +
-		`p{margin:1px 2px 3px 4px;height:10px;writing-mode:vertical-rl}` +
+	// `margin: 1px 2px 3px 4px` comes out in a different order. The whole
+	// document is vertical: a `vertical-rl` box in a horizontal parent is an
+	// orthogonal flow root (D1357), whose margins are its PARENT's, below.
+	_, model2, n2 := lf(`<html><head><style>html{writing-mode:vertical-rl}body{margin:0}` +
+		`p{margin:1px 2px 3px 4px;height:10px}` +
 		`</style></head><body><p>x</p></body></html>`)
 	pRow2 := n2
 	check("and a vertical mode puts them somewhere else",
@@ -2975,6 +2977,15 @@ func main() {
 			bmAt(model2, pRow2, blocklayout.BmMarginInlineStart()),
 			bmAt(model2, pRow2, blocklayout.BmMarginInlineEnd())),
 		"128 256 64 192")
+	_, model2o, n2o := lf(`<html><head><style>body{margin:0}` +
+		`p{margin:1px 2px 3px 4px;height:10px;writing-mode:vertical-rl}` +
+		`</style></head><body><p>x</p></body></html>`)
+	check("but an orthogonal flow root's margins are in its parent's mode",
+		fmt.Sprintf("%d %d %d %d", bmAt(model2o, n2o, blocklayout.BmMarginBlockStart()),
+			bmAt(model2o, n2o, blocklayout.BmMarginBlockEnd()),
+			bmAt(model2o, n2o, blocklayout.BmMarginInlineStart()),
+			bmAt(model2o, n2o, blocklayout.BmMarginInlineEnd())),
+		"64 192 256 128")
 	// AN EDGE IS BORDER PLUS PADDING, added rather than kept apart.
 	_, model3, n3 := lf(`<html><head><style>body{margin:0}` +
 		`p{border-top:2px solid;padding-top:3px;height:10px}</style></head>` +
@@ -16083,13 +16094,74 @@ func main() {
       check("B9 vertical: a TrueType glyph's origin is yMax + tsb and its advance vmtx's",
         vtape(elatin, `<style>@font-face{font-family:V;src:url(v.ttf)}html{writing-mode:vertical-rl;text-orientation:upright}body{margin:0;font:32px/32px V}</style><body>Ab`, vmedium),
         "34@17437,1294 67@17551,2408")
-      // AN ORTHOGONAL FLOW IS NOT TURNED: layout still lays it out in the
-      // horizontal medium's frame (P5.14), so its glyphs stay where a
-      // horizontal line puts them.
-      check("B9 vertical: a vertical element in a horizontal document keeps its horizontal glyphs",
-        vtape(ecjk, `<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:125px/125px V}p{margin:0;writing-mode:vertical-rl}</style><p>日「`,
-          nomeapi.Medium{Inline: 300 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}),
-        "82@0,7488 37@8000,7488")
+      // AN ORTHOGONAL FLOW IS LAID OUT IN ITS OWN MODE (D1357, css-writing-
+      // modes-4 7.3). Until D1357 this row was the guard "a vertical element
+      // in a horizontal document keeps its horizontal glyphs" (82@0,7488
+      // 37@8000,7488): layout set the element's lines in the page's mode, so
+      // turning them would have turned a horizontal line. Now the `<p>` is an
+      // orthogonal flow root: its inline size (its height) is 7.3.2's
+      // min(max-content, max(min-content, fallback)) = min(250px, max(125px,
+      // 2000px)) = 250px = 16000 LU, its block size (its width) its one
+      // 125px line, so it sits at the page's top-left, 8000 LU wide, and its
+      // line's frame turns about ITS right edge: each upright glyph at
+      // 8000 - 4000 - 4000 = 0, 「 in its vert form (104), VORG below the pen.
+      hdoc := func(css, body string) string {
+        return `<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:125px/125px V}p{margin:0;writing-mode:vertical-rl}` + css + `</style>` + body
+      }
+      hmedium := nomeapi.Medium{Inline: 600 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}
+      check("B9 vertical: a vertical element in a horizontal document is laid out and set vertically",
+        vtape(ecjk, hdoc("", `<p>日「`), nomeapi.Medium{Inline: 300 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}),
+        "82@0,7040 104@0,15040")
+      // ITS BOX IS ITS PHYSICAL SIZE: the background fills 8000 by 16000.
+      check("B9 vertical: an orthogonal flow root's box is one line wide and its text tall",
+        vpaint(ecjk, hdoc("p{background:#f00}", `<p>日「`), hmedium, true, 0),
+        "fill 0..8000,0..16000 82@0,7040 104@0,15040")
+      // AND THE FLOW AFTER IT STARTS BELOW IT: the next block's line is at
+      // 16000, its horizontal glyph on the alphabetic baseline 7488 below.
+      check("B9 vertical: the block after an orthogonal flow root starts below its inline size",
+        vtape(ecjk, hdoc("", `<p>日「</p><div>日</div>`), hmedium),
+        "82@0,7040 104@0,15040 82@0,23488")
+      // LINES BREAK AT THE INLINE SIZE: a 300px page area is the fallback,
+      // so five ideographs (625px) set two to a 250px column and the root is
+      // three columns (24000 LU) wide, right to left. A definite `height`
+      // (260px) breaks them the same way on a tall page.
+      wrapped := "82@16000,7040 85@16000,15040 92@8000,7040 82@8000,15040 85@0,7040"
+      check("B9 vertical: an orthogonal flow root's lines break at the fallback inline size",
+        vtape(ecjk, hdoc("", `<p>日本語日本`), nomeapi.Medium{Inline: 600 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}), wrapped)
+      check("B9 vertical: an orthogonal flow root's lines break at its definite height",
+        vtape(ecjk, hdoc("p{height:260px}", `<p>日本語日本`), hmedium), wrapped)
+      // VERTICAL-LR stacks the same columns left to right.
+      check("B9 vertical: a vertical-lr orthogonal flow root stacks its columns left to right",
+        vtape(ecjk, hdoc("p{writing-mode:vertical-lr;height:260px}", `<p>日本語日本`), hmedium),
+        "82@0,7040 85@0,15040 92@8000,7040 82@8000,15040 85@16000,7040")
+      // ITS MARGINS ARE THE PARENT'S (7.3's positioning phase): `margin-top`
+      // collapses with the 30px above it and `margin-left` moves it right.
+      check("B9 vertical: an orthogonal flow root's margins are its parent's",
+        vtape(ecjk, hdoc("", `<div style="margin-bottom:30px"></div><p style="margin:10px 0 0 20px">日</p>`), hmedium),
+        "82@1280,8960")
+      // AND A PERCENTAGE ONE is of the parent's inline size: 10% of the
+      // 600px page area is 60px (3840 LU), on the parent's left.
+      check("B9 vertical: an orthogonal flow root's percentage margin is its parent's side",
+        vtape(ecjk, hdoc("", `<p style="margin-left:10%">日</p>`), hmedium),
+        "82@3840,7040")
+      // A HORIZONTAL ROOT IN A VERTICAL ROOT: the inner `<p>` is 125px (its
+      // max-content) wide, so the outer one is its 125px column plus that
+      // (16000 LU) wide; the column is at its right (glyphs at 16000 - 8000)
+      // and the horizontal line left of it, unturned on its baseline.
+      check("B9 vertical: a horizontal flow inside a vertical one is placed in the vertical flow",
+        vtape(ecjk, hdoc("div{writing-mode:vertical-rl}", `<div><p style="writing-mode:horizontal-tb;margin:0">日</p></div>`), hmedium),
+        "82@0,7488")
+      check("B9 vertical: a horizontal flow after a vertical column is placed left of it",
+        vtape(ecjk, hdoc("div{writing-mode:vertical-rl}", `<div><p>日本</p><p style="writing-mode:horizontal-tb">日</p></div>`), hmedium),
+        "82@8000,7040 85@8000,15040 82@0,7488")
+      // AND THE OTHER WAY: a horizontal paragraph in a vertical-rl document
+      // is 250px (its max-content) wide at the page's right edge (600px =
+      // 38400 LU), its glyphs unturned on its baseline, and the vertical
+      // block after it is the next column left of it (22400 - 8000).
+      check("B9 vertical: a horizontal element in a vertical document is laid out and set horizontally",
+        vtape(ecjk, vdoc("", `<p style="writing-mode:horizontal-tb;margin:0">日本</p><div>日</div>`),
+          nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}),
+        "82@22400,7488 85@30400,7488 82@14400,7040")
       // VERTICAL-LR AND SIDEWAYS-LR (css-writing-modes-4 2.1, 5.1). The lines
       // stack left to right; a `vertical-lr` line keeps its over side on the
       // RIGHT, so each line is the `vertical-rl` line turned clockwise about
@@ -16211,6 +16283,17 @@ func main() {
           if err != nil { panic(err) }
           check("B9 vertical: the PDF's text is in logical order in "+lr.mode, strings.Join(strings.Fields(string(out)), ""), "日本AB語"+long+"END")
         }
+        // AN ORTHOGONAL FLOW TOO (D1357): a vertical paragraph of several
+        // columns in a horizontal document, then a horizontal one.
+        opdf := ecjk.Render(hdoc("", "<p>日本AB語"+long+"END</p><div>XYZ</div>"), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64})
+        otmp, err := os.CreateTemp("", "nome-vertical-*.pdf")
+        if err != nil { panic(err) }
+        otmp.Write(opdf)
+        otmp.Close()
+        oout, err := exec.Command("pdftotext", "-raw", otmp.Name(), "-").Output()
+        os.Remove(otmp.Name())
+        if err != nil { panic(err) }
+        check("B9 vertical: the PDF's text is in logical order in an orthogonal flow", strings.Join(strings.Fields(string(oout)), ""), "日本AB語"+long+"ENDXYZ")
       }
     }
 

@@ -3046,6 +3046,7 @@ public final class Dlbuild {
                     int x = Round.rdFpAt(placed, p, Round.rdFpInline());
                     int y = Round.rdFpAt(placed, p, Round.rdFpBlock());
                     int fmode = Fragment.frAt(frags, f, Fragment.ffMode());
+                    int tmode = Fragment.frAt(frags, f, Fragment.ffFlow());
                     int w = Geom.gmWidth(isize, bsize, fmode);
                     int h = Geom.gmHeight(isize, bsize, fmode);
                     int strip = Fragment.frAt(frags, f, Fragment.ffStripSize());
@@ -3240,7 +3241,7 @@ public final class Dlbuild {
                                 if (tagged == 1) {
                                     Displaylist.dlPutOwner(tape, -1);
                                 }
-                                wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape);
+                                wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape);
                                 if (tagged == 1) {
                                     if (Round.rdLwRepeated(windows, p) == 1) {
                                         Displaylist.dlPutOwner(tape, -1);
@@ -3249,10 +3250,10 @@ public final class Dlbuild {
                                     }
                                 }
                                 if (txSpace(texts, box) == bgNone()) {
-                                    wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape);
+                                    wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape);
                                 }
                             }
-                            int g = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape);
+                            int g = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape);
                             wrote += g;
                         }
                         if (clip >= 0) {

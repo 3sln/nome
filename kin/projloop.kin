@@ -60,7 +60,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-abs-widths rd-printed-break rd-printed-frags-reusing
+            [nome.round :refer [rd-ortho-widths rd-abs-widths rd-printed-break rd-printed-frags-reusing
                                 rd-segment-plan rd-token-pages rd-placements rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -713,11 +713,12 @@
               ^I32 shrunk (rd-shrink-inline-blocks model boxes kids facts intr
                                                    (new-cells) broot inline
                                                    dir)
-              ^I32 absw (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)]
+              ^I32 absw (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)
+              ^I32 orthow (rd-ortho-widths model boxes kids intr (new-cells) inline first-room mode)]
           (if (== flow 1) (set tracks (+ (+ flexed gridded) gridflexed)))
           (let [^:mut ^I32 tabled 0]
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
-            (set moved (+ (+ (+ (+ (+ (+ shrunk absw) flexed) gridded) gridflexed) tabled) legends))))
+            (set moved (+ (+ (+ (+ (+ (+ (+ shrunk absw) flexed) gridded) gridflexed) tabled) legends) orthow))))
         (while (and (> moved 0) (< pass 4))
           (do (pj-clear-text lines heights texts runs uni atomics)
               (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens

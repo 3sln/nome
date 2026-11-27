@@ -1723,6 +1723,23 @@ func TpLineBaseline(lbase *port.Cells, lbat *port.Cells, lbw *port.Cells, lbv *p
 	return lbaseV[i]
 }
 
+func tpFlowEl(boxes *port.Cells, up *port.Cells, model *port.Cells, b int32) int32 {
+	upV := up.V
+	// B9 (D1357): the element of the orthogonal flow root paragraph box
+	// `b` is laid out in (`bm-ortho-mode`, itself or the nearest one
+	// above it), or -1 for the root's flow.
+	var x int32 = b
+	var steps int32 = 0
+	for ((x >= 0) && (x < int32(len(upV)))) && (steps < int32(len(upV))) {
+		if blocklayout.BmOrthoMode(model, x) >= 0 {
+			return boxtree.BxAt(boxes, x, boxtree.BfEl())
+		}
+		x = upV[x]
+		steps += 1
+	}
+	return -1
+}
+
 func tpVerticalLr(t []byte, rows *port.Cells, el int32, orient *port.Cells) int32 {
 	orientV := orient.V
 	// 1 for a paragraph the text pass sets vertically (`orient`) in
@@ -2525,7 +2542,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// B9: VERTICAL TEXT (`nome.vertical`). Which characters stand
 	// upright, and each upright glyph's `vert` form, advance and
 	// origin, before any width below is read.
-	var vactive int32 = vertical.VtActive(nodes, t, rows, el)
+	var vactive int32 = vertical.VtActive(nodes, t, rows, el, tpFlowEl(boxes, up, model, b))
 	if vactive > 0 {
 		if vertical.VtOrientations(boxes, nodes, t, rows, cps, owner, el, vactive, orient) > 0 {
 			vertical.VtShape(faces, cps, scripts, owner, csizes, lmetrics, orient, buf)

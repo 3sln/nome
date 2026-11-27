@@ -427,6 +427,27 @@ pub fn bm_content_block(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return 0;
 }
+pub fn bm_set_ortho(mut model: &mut crate::port::Cells, r#box: i32, mode: i32) -> i32 {
+    // B9 (D1357): mark `box` an ORTHOGONAL FLOW ROOT (css-writing-modes-4
+    // 7.3) whose content is laid out in `mode`: bits 64, 128 and 256 of
+    // the `box-sizing` cell hold the mode plus one (every mode is below
+    // seven), nought on every other box.
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    crate::port::cells_set(model, at, (flags - (flags & 448)) + ((mode + 1) * 64));
+    return 0;
+}
+pub fn bm_ortho_mode(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The mode an orthogonal flow root's content is laid out in
+    // (`bm-set-ortho`), or -1 for every other box.
+    if r#box < 0 {
+        return -1;
+    }
+    if r#box >= bm_count(model) {
+        return -1;
+    }
+    return ((crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 448) / 64) - 1;
+}
 pub(crate) fn bm_less_edges(v: i32, edges: i32) -> i32 {
     // A border-box length as a content-box one: less the edges, never
     // below nought -- CSS Box Sizing 3 floors the content size there.
@@ -1363,6 +1384,13 @@ pub fn bl_inline_offset(model: &mut crate::port::Cells, r#box: i32, avail: i32, 
     // one solved and its own END margin that is the offset. Before
     // D1007 this took the PAGE's direction, which solved the wrong
     // margin on an `rtl` page and ignored the parent's altogether.
+    // B9 (D1357): AN ORTHOGONAL FLOW ROOT's margins are its PARENT's
+    // (`lo-orthogonal`) and its size here is its own inline one, which is
+    // the parent's block axis: it sits at its start margin, an `auto` one
+    // nought (its parent-axis size is known only once it is laid out).
+    if bm_ortho_mode(model, r#box) >= 0 {
+        return bl_margin(bm_at(model, r#box, bm_margin_inline_start()));
+    }
     let mut adjust: i32 = wm_ltr();
     let mut which: i32 = sz_margin_start();
     if flip == 1 {
@@ -7760,7 +7788,41 @@ pub(crate) fn bl_pf_anchor_action(brk: &mut crate::port::Cells, tokens: &mut cra
     }
     return 0;
 }
+pub(crate) fn bl_ortho(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, kind: i32, om: i32, mode: i32) -> i32 {
+    // B9 (D1357): an ORTHOGONAL FLOW ROOT, css-writing-modes-4 7.3. Its
+    // content is laid out in its own mode `om` -- its inline size, which
+    // the width passes settled (`rd-ortho-widths`, 7.3.2), is the
+    // parent's block axis -- whole: an orthogonal flow is not broken
+    // here, so it is monolithic in its parent (css-break-3 4.1 lets a UA
+    // treat it so). Then the fragment is turned to its PARENT's axes,
+    // `ff-mode` `mode` and the two sizes swapped, so every reader of the
+    // parent's walk sees a block of its physical size, while `ff-flow`
+    // keeps `om` for its children's links and its text. It has no
+    // baseline in its parent's block axis, and its margins in `results`
+    // are its parent-axis ones already (`lo-orthogonal` maps them so).
+    let odir: i32 = af_at(facts, r#box, af_dir());
+    let f: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, lu_none(), -1, kind, om, odir);
+    let at: i32 = f * fr_stride();
+    let isize: i32 = crate::port::cells_at(frags, at + ff_inline_size());
+    let bsize: i32 = crate::port::cells_at(frags, at + ff_block_size());
+    crate::port::cells_set(frags, at + ff_inline_size(), bsize);
+    crate::port::cells_set(frags, at + ff_block_size(), isize);
+    crate::port::cells_set(frags, at + ff_mode(), mode);
+    crate::port::cells_set(frags, at + ff_baseline_first(), fr_no_baseline());
+    crate::port::cells_set(frags, at + ff_baseline_last(), fr_no_baseline());
+    if f < br_count(results) {
+        crate::port::cells_set(results, (f * br_stride()) + br_reach(), isize);
+        if isize > 0 {
+            crate::port::cells_set(results, (f * br_stride()) + br_through(), 0);
+        }
+    }
+    return f;
+}
 pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, kind: i32, mode: i32, dir: i32) -> i32 {
+    let om: i32 = bm_ortho_mode(model, r#box);
+    if (om >= 0) && (om != mode) {
+        return bl_ortho(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, kind, om, mode);
+    }
     if bx_at(boxes, r#box, bf_inner()) == it_table() {
         if td_base(model, r#box) >= 0 {
             return bl_table(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, mode, dir);

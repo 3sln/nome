@@ -34,7 +34,7 @@
             [nome.paintfill :refer [pf-image-width pf-image-height pf-natural]]
             [nome.lu :refer [lu-from-px]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
-            [nome.adjoin :refer [af-push af-set af-at af-dir af-bfc aj-new-bfc]]
+            [nome.adjoin :refer [af-push af-set af-at af-dir af-bfc af-flow aj-new-bfc]]
             [nome.usedtext :refer [ut-word ut-from ut-to ut-blank ut-has-byte
                                    us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
@@ -89,7 +89,9 @@
                                       bm-zero-auto-margins
                                       bm-set-compressible bm-set-explicit-min
                                       bm-at bm-mc-width bm-mc-count bm-mc-gap
-                                      bm-mc-fill]]
+                                      bm-mc-fill bm-set-ortho bm-stride
+                                      bm-margin-block-start bm-float]]
+            [nome.ortho :refer [or-perpendicular]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
                                    mn-space-between mn-space-around
                                    mn-space-evenly mn-justify-normal]]
@@ -905,6 +907,77 @@
                                                  (kwt-justify))))
   (return row))
 
+(defn ^I32 lo-orthogonal [^Cells boxes ^Cells nodes ^Cells imgs ^Blob t ^Cells rows
+                          ^Cells lens ^Cells wmd ^Cells parents ^I32 root-box
+                          ^:mut ^Cells facts ^:mut ^Cells model]
+  (comment "B9 (D1357): every ORTHOGONAL FLOW ROOT layout lays out in its own")
+  (comment "writing mode (css-writing-modes-4 7.3): an in-flow, non-floating")
+  (comment "block container whose mode is perpendicular to its parent block")
+  (comment "container's. Its content, sizes, borders and padding stay in its")
+  (comment "own mode; its MARGINS are re-read in the parent's mode and used")
+  (comment "direction, because they place it in the parent's flow (7.3's")
+  (comment "positioning phase, 7.4) and collapse with the parent's; it")
+  (comment "establishes a formatting context (7.3: `an orthogonal flow root")
+  (comment "always establishes an independent formatting context`) and is")
+  (comment "marked `bm-set-ortho`. NOT YET: one that floats, is positioned, is")
+  (comment "a flex or grid item, a table part or caption, a multicol")
+  (comment "container, a replaced element, or the root's child (HTML's body")
+  (comment "gives the root its used mode, writing-modes 8) -- those are laid")
+  (comment "out in their parent's mode as before. Answers how many.")
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 got 0]
+    (while (< b n)
+      (let [^I32 el (bx-at boxes b (bf-el)) ^I32 pb (cells-at parents b)
+            ^:mut ^I32 ok 1 ^:mut ^I32 pel -1 ^:mut ^I32 up pb]
+        (if (or (< el 0) (< pb 0)) (set ok 0))
+        (if (== ok 1)
+          (if (!= (node-at nodes el (nf-kind)) (nk-element)) (set ok 0)))
+        (if (== pb root-box) (set ok 0))
+        (if (== ok 1)
+          (do (if (!= (bx-at boxes b (bf-outer)) (ot-block)) (set ok 0))
+              (if (and (!= (bx-at boxes b (bf-inner)) (it-flow))
+                       (!= (bx-at boxes b (bf-inner)) (it-flow-root)))
+                (set ok 0))
+              (if (and (!= (bx-at boxes pb (bf-inner)) (it-flow))
+                       (!= (bx-at boxes pb (bf-inner)) (it-flow-root)))
+                (set ok 0))
+              (if (!= (af-at facts b (af-flow)) 1) (set ok 0))
+              (if (!= (bm-at model b (bm-float)) 0) (set ok 0))
+              (if (== (mu-is-multicol (bm-at model b (bm-mc-width))
+                                      (bm-at model b (bm-mc-count))) 1)
+                (set ok 0))
+              (if (>= (pf-image-width imgs el) 0) (set ok 0))
+              (if (== (sl-root nodes el) 1) (set ok 0))
+              (if (== (md-math nodes el) 1) (set ok 0))))
+        (comment "THE PARENT'S MODE is its element's, or for an anonymous")
+        (comment "block the nearest element's above it.")
+        (while (and (== ok 1) (and (>= up 0) (< pel 0)))
+          (do (set pel (bx-at boxes up (bf-el)))
+              (set up (cells-at parents up))))
+        (if (< pel 0) (set ok 0))
+        (if (== ok 1)
+          (if (== (or-perpendicular (lo-mode wmd el) (lo-mode wmd pel)) 0)
+            (set ok 0)))
+        (if (== ok 1)
+          (let [^I32 pm (lo-mode wmd pel)
+                ^I32 pd (wm-used-dir pm (lo-dir wmd pel) (wm-mixed))
+                ^I32 row (* b (bm-stride))
+                ^:mut ^I32 k 0]
+            (while (< k 4)
+              (let [^:mut ^I32 term (lg-block-start)]
+                (if (== k 1) (set term (lg-block-end)))
+                (if (== k 2) (set term (lg-inline-start)))
+                (if (== k 3) (set term (lg-inline-end)))
+                (let [^I32 side (wm-physical term pm pd)]
+                  (cells-set model (+ row (+ (bm-margin-block-start) k))
+                             (ul-edge t rows lens el (ul-margin) term pm pd))
+                  (bm-set-edge-pct model b k (ul-pct t rows lens el (+ (ul-margin) side))))
+                (set k (+ k 1))))
+            (af-set facts b (af-bfc) 1)
+            (bm-set-ortho model b (lo-mode wmd el))
+            (set got (+ got 1))))
+        (set b (+ b 1))))
+    (return got)))
+
 (defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells kids ^Cells nodes ^Cells source ^Blob t
                                   ^Cells rows ^Cells sizes ^Cells lens
                                   ^Cells imgs ^Cells wmd ^:mut ^Cells names
@@ -971,6 +1044,7 @@
               (lo-facts-row boxes nodes source present t rows sizes lens imgs wmd names text
                             toks b el isroot root facts model)))
           (set b (+ b 1))))
+    (lo-orthogonal boxes nodes imgs t rows lens wmd parents root-box facts model)
     (comment "A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:")
     (comment "its column sets are. Each anonymous child of one -- every child")
     (comment "but a spanner is in a set -- takes its column cells and becomes")

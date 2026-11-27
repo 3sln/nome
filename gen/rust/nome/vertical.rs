@@ -126,12 +126,14 @@ pub fn vt_follows(cp: i32) -> i32 {
     }
     return 0;
 }
-pub fn vt_active(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+pub fn vt_active(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32, flow: i32) -> i32 {
     // Does paragraph element `el` set vertical text: its own writing
-    // mode is vertical AND it is the root's, the mode layout lays every
-    // fragment out in (ROADMAP P5.14: an orthogonal flow is still laid
-    // out in the document's mode, so turning its glyphs would turn text
-    // on a horizontal line). 1 vertical, 2 sideways-only, 0 neither.
+    // mode is vertical AND it is the mode layout lays its lines out in --
+    // that of `flow`, the orthogonal flow root it is laid out in (D1357,
+    // css-writing-modes-4 7.3), or with none (-1) the root's. An
+    // element whose mode is neither (a box layout does not lay out in its
+    // own mode yet) keeps horizontal glyphs: turning them would turn
+    // text on a horizontal line. 1 vertical, 2 sideways-only, 0 neither.
     // `vertical-lr` sets characters as `vertical-rl` does (its lines
     // keep their over side on the right, css-writing-modes-4 2.1; only
     // their stacking differs, which is painting's) and `sideways-lr`
@@ -143,6 +145,12 @@ pub fn vt_active(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::por
         return 0;
     }
     // THE ROOT ELEMENT: the last element up the parent chain.
+    if flow >= 0 {
+        up = -1;
+    }
+    if flow >= 0 {
+        root = flow;
+    }
     while up >= 0 {
         let kind: i32 = node_at(nodes, up, nf_kind());
         if kind == nk_element() {

@@ -9,7 +9,7 @@ import (
 )
 
 func FrStride() int32 {
-	return 22
+	return 23
 }
 
 func FlStride() int32 {
@@ -78,6 +78,10 @@ func FfBandStart() int32 {
 
 func FfBandSize() int32 {
 	return 21
+}
+
+func FfFlow() int32 {
+	return 22
 }
 
 func FrBandSet(frags *port.Cells, frag int32, start int32, size int32) int32 {
@@ -243,6 +247,7 @@ func FrPush(frags *port.Cells, box int32, inlineSize int32, blockSize int32, mod
 	port.CellsPush(frags, 0)
 	port.CellsPush(frags, 0)
 	port.CellsPush(frags, -1)
+	port.CellsPush(frags, mode)
 	return row
 }
 
