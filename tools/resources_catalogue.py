@@ -130,25 +130,31 @@ HYPH_UTF8_EXCLUDED = {
 }
 
 # LibreOffice `<dir>/hyph_<name>.dic`: (tags, SPDX licence, use, where the
-# licence is stated). Only UTF-8 and ISO8859-1 files: D1364 refuses the other
-# Hunspell encodings.
+# licence is stated). Every encoding line nome decodes (B15: UTF-8, ISO8859-1
+# and kin/charsets.kin's 8-bit sets).
 LIBREOFFICE = {
     'af_ZA/hyph_af_ZA.dic': (['af-ZA'], 'LGPL-2.1-or-later', 'fetch-only', 'the .dic header'),
     'as_IN/hyph_as_IN.dic': (['as-IN'], 'LGPL-3.0-or-later', 'fetch-only', 'the .dic header'),
     'be_BY/hyph_be_BY.dic': (['be-BY'], 'CC-BY-SA-4.0 OR LGPL-3.0-only', 'fetch-only', 'the .dic header ("CC BY-SA 4.0 or LGPLv3")'),
     'bg_BG/hyph_bg_BG.dic': (['bg-BG'], 'GPL-2.0-only', 'fetch-only', 'the directory\'s COPYING (GPL 2)'),
     'ca/dictionaries/hyph_ca.dic': (['ca-ES'], 'LGPL-3.0-or-later OR GPL-3.0-or-later', 'fetch-only', 'README_hyph_ca.txt'),
+    'cs_CZ/hyph_cs_CZ.dic': (['cs-CZ'], 'GPL-1.0-or-later', 'fetch-only', 'README_en.txt ("GPL license", no version: any); ISO8859-2'),
     'da_DK/hyph_da_DK.dic': (['da-DK'], 'LGPL-2.0-or-later', 'fetch-only', 'HYPH_da_DK_README.txt ("GNU LGPL", no version: any)'),
     'de/hyph_de_AT.dic': (['de-AT'], 'LGPL-2.0-or-later', 'fetch-only', 'the .dic header (OpenOffice.org adaption, LGPL 2 or later)'),
     'de/hyph_de_CH.dic': (['de-CH'], 'LGPL-2.0-or-later', 'fetch-only', 'the .dic header'),
     'de/hyph_de_DE.dic': (['de-DE'], 'LGPL-2.0-or-later', 'fetch-only', 'the .dic header'),
+    'el_GR/hyph_el_GR.dic': (['el-GR'], 'LGPL-2.0-or-later', 'fetch-only', 'README_hyph_el_GR.txt ("LGPL", no version: any); ISO8859-7'),
     'es/hyph_es.dic': (['es-ES'], 'GPL-3.0-or-later OR LGPL-3.0-or-later OR MPL-1.1+', 'ship', 'README_hyph_es.txt (triple licence; taken under MPL-1.1+)'),
+    'et_EE/hyph_et_EE.dic': (['et-EE'], 'LGPL-2.0-or-later', 'fetch-only', 'README_hyph_et_EE.txt (the adaptation under "GNU LGPL", no version: any); ISO8859-15'),
     'fr_FR/hyph_fr.dic': (['fr-FR'], 'LGPL-2.1-or-later', 'fetch-only', 'README_hyph_fr.txt'),
     'gl/hyph_gl.dic': (['gl-ES'], 'GPL-3.0-only', 'fetch-only', 'README_hyph-gl.txt (GPL version 3)'),
+    'hr_HR/hyph_hr_HR.dic': (['hr-HR'], 'LGPL-2.0-or-later', 'fetch-only', 'README_hyph_hr_HR.txt (the adaptation under "GNU LGPL", no version: any); ISO8859-2'),
     'hu_HU/hyph_hu_HU.dic': (['hu-HU'], 'MPL-1.1 OR GPL-2.0-only OR LGPL-2.1-only', 'ship', 'the .dic header; the built-in Hungarian\'s source'),
     'is/hyph_is.dic': (['is-IS'], 'CC-BY-SA-3.0', 'fetch-only', 'license.txt'),
     'it_IT/hyph_it_IT.dic': (['it-IT'], 'LGPL-2.0-or-later', 'fetch-only', 'README_hyph_it_IT.txt ("LGPL", no version: any)'),
     'kn_IN/hyph_kn_IN.dic': (['kn-IN'], 'LGPL-3.0-or-later', 'fetch-only', 'the .dic header'),
+    'lt_LT/hyph_lt.dic': (['lt-LT'], 'LPPL-1.0+', 'ship', 'README_hyph ("LaTeX Project Public Licence", no version: any); ISO8859-13'),
+    'lv_LV/hyph_lv_LV.dic': (['lv-LV'], 'LGPL-2.1-only OR GPL-2.0-or-later', 'fetch-only', 'README_hyph_lv_LV.txt (LGPL 2.1; its header GPL 2 or later); ISO8859-13'),
     'mn_MN/hyph_mn_MN.dic': (['mn-MN'], 'LPPL-1.3c+', 'ship', 'the .dic header'),
     'mr_IN/hyph_mr_IN.dic': (['mr-IN'], 'GPL-2.0-only', 'fetch-only', 'the directory\'s COPYING (GPL 2)'),
     'no/hyph_nb_NO.dic': (['nb-NO'], 'GPL-2.0-only', 'fetch-only', 'README_hyph_NO.txt and COPYING'),
@@ -158,7 +164,11 @@ LIBREOFFICE = {
     'pt_BR/hyph_pt_BR.dic': (['pt-BR'], 'LGPL-3.0-only', 'fetch-only', 'README_hyph_pt_BR.txt (LGPLv3; its MPL option names no version)'),
     'pt_PT/hyph_pt_PT.dic': (['pt-PT'], 'GPL-2.0-only', 'fetch-only', 'README_hyph_pt_PT.txt ("GNU GPL")'),
     'ro/hyph_ro_RO.dic': (['ro', 'ro-RO'], 'GPL-2.0-or-later', 'fetch-only', 'the .dic header'),
+    'sk_SK/hyph_sk_SK.dic': (['sk-SK'], 'GPL-2.0-only', 'fetch-only', 'the directory\'s LICENSE.txt (GPL 2; README_en.txt names none for hyphenation); ISO8859-2'),
+    'sl_SI/hyph_sl_SI.dic': (['sl-SI'], 'LGPL-2.0-or-later OR GPL-1.0-or-later', 'fetch-only', 'README_hyph_sl_SI.txt ("GNU/LGPL and GNU/GPL", no versions: any); ISO8859-2'),
     'sq_AL/hyph_sq_AL.dic': (['sq-AL'], 'MPL-2.0', 'ship', 'the .dic header'),
+    'sr/hyph_sr.dic': (['sr-Cyrl-RS', 'sr-RS'], 'LGPL-2.1-or-later', 'fetch-only', 'README.txt (hyphenation "GNU LGPL version 2.1 or later"); ISO8859-5'),
+    'sr/hyph_sr-Latn.dic': (['sr-Latn'], 'LGPL-2.1-or-later', 'fetch-only', 'README.txt (hyphenation "GNU LGPL version 2.1 or later"); ISO8859-2'),
     'sv_SE/hyph_sv.dic': (['sv-SE'], 'LGPL-3.0-or-later', 'fetch-only', 'README_hyph_sv.txt ("MPL/LGPLv3+"; its MPL names no version)'),
     'te_IN/hyph_te_IN.dic': (['te-IN'], 'LGPL-3.0-or-later', 'fetch-only', 'the .dic header'),
     'th_TH/hyph_th_TH.dic': (['th-TH'], 'LPPL-1.3c+', 'ship', 'README_hyph_th_TH.txt'),
@@ -166,17 +176,7 @@ LIBREOFFICE = {
     'zu_ZA/hyph_zu_ZA.dic': (['zu'], 'LGPL-2.1-only', 'fetch-only', 'the .dic header; the one language hyph-utf8 lacks'),
 }
 LIBREOFFICE_EXCLUDED = {
-    'cs_CZ/hyph_cs_CZ.dic': 'ISO8859-2 encoding',
-    'el_GR/hyph_el_GR.dic': 'ISO8859-7 encoding',
-    'et_EE/hyph_et_EE.dic': 'ISO8859-15 encoding',
-    'hr_HR/hyph_hr_HR.dic': 'ISO8859-2 encoding',
-    'lt_LT/hyph_lt.dic': 'ISO8859-13 encoding',
-    'lv_LV/hyph_lv_LV.dic': 'ISO8859-13 encoding',
-    'pl_PL/hyph_pl_PL.dic': 'ISO8859-2 encoding',
-    'sk_SK/hyph_sk_SK.dic': 'ISO8859-2 encoding',
-    'sl_SI/hyph_sl_SI.dic': 'ISO8859-2 encoding',
-    'sr/hyph_sr-Latn.dic': 'ISO8859-2 encoding',
-    'sr/hyph_sr.dic': 'ISO8859-5 encoding',
+    'pl_PL/hyph_pl_PL.dic': 'its README gives only plhyph.tex\'s terms (LPPL, and public domain on Knuth\'s condition that it "should not be changed in any way") and none for the converted file; hyph-utf8 pl (MIT) is catalogued',
     'en/hyph_en_GB.dic': 'its README carries the original ukhyphen.tex terms ("not modified", an OUP word list "may not be redistributed"); hyph-utf8 en-gb (MIT) is catalogued',
     'en/hyph_en_US.dic': 'the built-in English\'s source (vendored), nothing to fetch',
     'eo/hyph_eo.dic': 'the directory\'s licence is GPL-3 for the spelling data and no hyphenation licence is stated; hyph-utf8 eo is catalogued',
@@ -187,42 +187,13 @@ LIBREOFFICE_EXCLUDED = {
 }
 
 
-# Upstream files nome's registration refuses (D1364's limits), as
-# `--nome` found them; it checks each is still refused.
+# Upstream files nome's registration refuses, as `--nome` found them; it
+# checks each is still refused. B15's widening (the wide trie, punctuation
+# and symbols as letters, NEXTLEVEL, NOHYPHEN, a .dic's double digits, TeX
+# macros, the 8-bit sets) left these two.
 NOME_REFUSES = {
-    'hyph-utf8/as': '72 distinct characters, the trie holds 63',
-    'hyph-utf8/bn': '72 distinct characters, the trie holds 63',
-    'hyph-utf8/gu': '66 distinct characters, the trie holds 63',
-    'hyph-utf8/hi': '70 distinct characters, the trie holds 63',
-    'hyph-utf8/kn': '73 distinct characters, the trie holds 63',
-    'hyph-utf8/ml': '76 distinct characters, the trie holds 63',
-    'hyph-utf8/mr': '70 distinct characters, the trie holds 63',
-    'hyph-utf8/or': '65 distinct characters, the trie holds 63',
-    'hyph-utf8/sa': '484 distinct characters, the trie holds 63',
-    'hyph-utf8/te': '72 distinct characters, the trie holds 63',
-    'hyph-utf8/th': '72 distinct characters, the trie holds 63',
-    'hyph-utf8/cu': 'U+A67E (Cyrillic kavyka) in a pattern, not a letter, mark or joiner',
-    'hyph-utf8/el-monoton': 'U+1FBF (Greek psili) in a pattern, a modifier symbol',
-    'hyph-utf8/el-polyton': 'U+1FBF (Greek psili) in a pattern, a modifier symbol',
-    'hyph-utf8/grc': 'U+1FBF (Greek psili) in a pattern, a modifier symbol',
-    'hyph-utf8/eo': 'TeX macros (`\\nom{...}`) inside \\patterns',
-    'hyph-utf8/mul-ethi': 'U+1361 (Ethiopic wordspace) in a pattern',
-    'libreoffice/mn_MN': 'a NOHYPHEN line',
-    'libreoffice/ca': 'a NOHYPHEN line',
-    'libreoffice/sq_AL': 'a non-standard pattern without a change (`a3dh4/e`)',
-    'libreoffice/th_TH': '72 distinct characters, the trie holds 63',
-    'libreoffice/as_IN': '72 distinct characters, the trie holds 63',
-    'libreoffice/kn_IN': '73 distinct characters, the trie holds 63',
-    'libreoffice/mr_IN': '71 distinct characters, the trie holds 63',
-    'libreoffice/or_IN': '65 distinct characters, the trie holds 63',
-    'libreoffice/te_IN': '72 distinct characters, the trie holds 63',
-    'libreoffice/af_ZA': 'two digits in a row (`.er2f11`)',
-    'libreoffice/be_BY': 'U+0060 (grave accent) in a pattern',
-    'libreoffice/de_AT': 'two digits in a row (`aktionärs11ausschüsse`)',
-    'libreoffice/de_CH': 'two digits in a row (`aktionärs11ausschüsse`)',
-    'libreoffice/de_DE': 'two digits in a row (`aktionärs11ausschüsse`)',
-    'libreoffice/fr': 'NEXTLEVEL (compound-word patterns)',
-    'libreoffice/gl': "TeX accent escapes (`\\'a1x`)",
+    'libreoffice/ca': "a non-standard change that removes a letter (`l·9l/=,2,1`: `l·l` to `l-l`), which nome cannot print",
+    'libreoffice/gl': "TeX accent escapes (`\\'a1x`), which libhyphen reads as the bytes they are and nome refuses",
 }
 
 
@@ -278,7 +249,7 @@ def rows():
         url = f'{RAW}{LO[0]}/{LO[1]}/{path}'
         data = get(url, CACHE / 'libreoffice' / path.replace('/', '__'))
         encoding = data.split(b'\n', 1)[0].strip().decode('ascii')
-        assert encoding in ('UTF-8', 'ISO8859-1'), (path, encoding)
+        assert re.fullmatch(r'UTF-8|ISO8859-\d+', encoding), (path, encoding)
         tags, licence, use, where = LIBREOFFICE[path]
         name = path.rsplit('/', 1)[1][5:-4]
         included.append(dict(kind='hyphenation', id=f'libreoffice/{name}', tags=tags, format='dic', data=data,
@@ -321,8 +292,8 @@ def note(included, decisions):
          'GENERATED by `tools/resources_catalogue.py`, with `release/resources.tsv`; edit the script\'s tables, not this file.', '',
          f'Sources: hyph-utf8 at [{HYPH[1][:7]}](https://github.com/{HYPH[0]}/tree/{HYPH[1]}), LibreOffice dictionaries at '
          f'[{LO[1][:7]}](https://github.com/{LO[0]}/tree/{LO[1]}), the font packs of `release/font-packs.json` (D1354).', '',
-         'Rules. A file is catalogued only when nome registers it (D1364: `tex` from hyph-utf8, `dic` in UTF-8 or ISO8859-1 from',
-         'LibreOffice) and its licence is stated in the pinned tree. The licence column is the upstream statement as an SPDX',
+         'Rules. A file is catalogued only when nome registers it (D1364 and B15\'s widening: `tex` from hyph-utf8, `dic` from',
+         'LibreOffice in any encoding nome decodes) and its licence is stated in the pinned tree. The licence column is the upstream statement as an SPDX',
          'expression (`LicenseRef-` where SPDX has no identifier). `ship` means some option is permissive or file-level (MIT,',
          'BSD, FSFAP, Unlicense, LPPL, MPL), so a future nome package could carry the file; `fetch-only` means every option is',
          'copyleft (GPL, LGPL, CC BY-SA): nome never ships it, the CLI only fetches it into the user\'s cache from upstream.',

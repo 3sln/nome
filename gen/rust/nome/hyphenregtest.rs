@@ -61,7 +61,7 @@ fn test_a_registered_dictionary_is_walked_as_a_built_in_one() {
     crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\n% a comment\nLEFTHYPHENMIN 1\na1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), 24, "a libhyphen dictionary");
     crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\na1\n.ba2\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 1, 1), 4, "a word-start pattern");
     crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a12b")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "two digits in a row");
-    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1b,")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "a character no pattern holds");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1b")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "a control character no pattern holds");
     crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("tex")[..], &crate::port::text_blob("a1")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "a TeX file without a block");
     crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("pdf")[..], &crate::port::text_blob("a1")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "a format nome does not read");
 }
@@ -141,9 +141,219 @@ fn test_a_non_standard_pattern_adds_letters_before_the_hyphen() {
     crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nas5szon2y\n")[..], &mut crate::port::text_cells("asszony")), 200, "a plain break adds none");
     crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nc1k/k=k,1,2\n")[..], &mut crate::port::text_cells("acka")), -1, "a change that removes a letter is refused");
     crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nc1k/xk=k,1,2\n")[..], &mut crate::port::text_cells("acka")), -1, "a change that rewrites a kept letter before the break is refused");
-    crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nas5szon2y/sz,2,1\n")[..], &mut crate::port::text_cells("asszony")), -1, "a change without `=` is refused");
+    crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nas5szon2y/sz,2,1\n")[..], &mut crate::port::text_cells("asszony")), 200, "a change without `=` marks no break: its pattern is read as the plain one");
+    crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nas5szon2y/asz=szony\n")[..], &mut crate::port::text_cells("asszony")), 211, "without start and cut the change is the whole pattern");
+    crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nas5szon2y/a=s=z,1,3\n")[..], &mut crate::port::text_cells("asszony")), -1, "a change with two `=` is refused");
     crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nas5szon2y/sz=,9,1\n")[..], &mut crate::port::text_cells("asszony")), -1, "a change outside its pattern is refused");
     crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nas5szon2y/sz=,2,1\nas5szon2y\n")[..], &mut crate::port::text_cells("asszony")), -1, "a repeated non-standard pattern is refused");
     crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nas2szon2y/sz=,2,1\n")[..], &mut crate::port::text_cells("asszony")), 0, "no odd point in its region: it never changes a word");
-    crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nNEXTLEVEL\nas5szon2y\n")[..], &mut crate::port::text_cells("asszony")), -1, "a second level is refused");
+    crate::port::assert_eq(insert(&crate::port::text_blob("UTF-8\nb1b\nNEXTLEVEL\nas5szon2y/sz=,2,1\n")[..], &mut crate::port::text_cells("asszony")), -1, "a non-standard pattern in a two-level dictionary is refused");
+}
+pub(crate) fn utf8_of(cps: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(cps) {
+        let cp: i32 = crate::port::cells_at(cps, i);
+        if cp < 128 {
+            crate::port::cells_push(out, cp);
+        } else if cp < 2048 {
+            crate::port::cells_push(out, 192 + (cp / 64));
+            crate::port::cells_push(out, 128 + (cp % 64));
+        } else {
+            crate::port::cells_push(out, 224 + (cp / 4096));
+            crate::port::cells_push(out, 128 + ((cp / 64) % 64));
+            crate::port::cells_push(out, 128 + (cp % 64));
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn wide_source(mut c: &mut crate::port::Cells, extra: i32) -> i32 {
+    // `a1 e1 я2ω` and `extra` more one-letter patterns `x1`, Cyrillic,
+    // Greek then Hebrew: past 63 letters the alphabet is wide. From 70,
+    // `ז2ח` too, two letters numbered past 63.
+    let mut i: i32 = 0;
+    crate::port::cells_push(c, 97);
+    crate::port::cells_push(c, 49);
+    crate::port::cells_push(c, 32);
+    crate::port::cells_push(c, 101);
+    crate::port::cells_push(c, 49);
+    crate::port::cells_push(c, 32);
+    crate::port::cells_push(c, 1103);
+    crate::port::cells_push(c, 50);
+    crate::port::cells_push(c, 969);
+    crate::port::cells_push(c, 32);
+    if extra >= 70 {
+        crate::port::cells_push(c, 1494);
+        crate::port::cells_push(c, 50);
+        crate::port::cells_push(c, 1495);
+        crate::port::cells_push(c, 32);
+    }
+    while i < extra {
+        let mut cp: i32 = 1072 + i;
+        if i >= 32 {
+            cp = 945 + (i - 32);
+        }
+        if i >= 57 {
+            cp = 1488 + (i - 57);
+        }
+        crate::port::cells_push(c, cp);
+        crate::port::cells_push(c, 49);
+        crate::port::cells_push(c, 32);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn wide_top_unit(extra: i32) -> i32 {
+    // The largest unit of the registered trie: six bits, under 64.
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let msg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut top: i32 = 0;
+    let mut i: i32 = 0;
+    wide_source(c, extra);
+    utf8_of(c, b);
+    if hr_register(list, &crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &crate::port::cells_blob(b)[..], msg) == 0 {
+        return -1;
+    }
+    hr_units(list, &crate::port::text_blob("pl")[..], units);
+    while i < crate::port::cells_len(units) {
+        if crate::port::cells_at(units, i) > top {
+            top = crate::port::cells_at(units, i);
+        }
+        i += 1;
+    }
+    return top;
+}
+pub(crate) fn wide_breaks(extra: i32, word: &mut crate::port::Cells) -> i32 {
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    wide_source(c, extra);
+    utf8_of(c, b);
+    return breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &crate::port::cells_blob(b)[..], &mut crate::port::text_cells("pl"), word, 1, 1);
+}
+#[test]
+fn test_a_dictionary_of_more_than_63_letters_is_a_wide_trie() {
+    // Each listed letter scores the gap after it 1, `я2ω` puts 2 between
+    // я and ω and `ז2ח` 2 between ז and ח: Liang's maximum. The alphabet is
+    // `a`, `e` and the extra letters (я is extra 31, ω 56, א 57).
+    crate::port::assert_eq(wide_breaks(60, &mut crate::port::text_cells("bаяωb")), 24, "narrow, 62 letters");
+    crate::port::assert_eq(wide_breaks(80, &mut crate::port::text_cells("bаяωb")), 24, "wide, 84 letters, the same breaks");
+    crate::port::assert_eq(wide_breaks(80, &mut crate::port::text_cells("bаαאb")), 234, "letters numbered past 63");
+    crate::port::assert_eq(wide_breaks(80, &mut crate::port::text_cells("bזחb")), 3, "a pattern of two of them");
+    crate::port::assert_eq(wide_breaks(80, &mut crate::port::text_cells("bדb")), 2, "symbol 62, one unit");
+    crate::port::assert_eq(wide_breaks(80, &mut crate::port::text_cells("bהb")), 2, "symbol 63, the first escaped");
+    crate::port::assert_eq(wide_top_unit(62), 63, "every unit of a wide trie is six bits");
+    crate::port::assert_eq(wide_top_unit(80), 63, "however many letters");
+    crate::port::assert_eq(wide_breaks(61, &mut crate::port::text_cells("bαאb")), 23, "an alphabet of 63, the last narrow one");
+    crate::port::assert_eq(wide_breaks(62, &mut crate::port::text_cells("bαאb")), 23, "and of 64, the first wide one");
+}
+#[test]
+fn test_a_pattern_letter_may_be_punctuation_or_a_symbol() {
+    crate::port::assert_eq(breaks(&crate::port::text_blob("grc")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1 4δ᾿")[..], &mut crate::port::text_cells("grc"), &mut crate::port::text_cells("bababa"), 2, 2), 24, "Greek's psili, a modifier symbol");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("cu")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1 8꙾8")[..], &mut crate::port::text_cells("cu"), &mut crate::port::text_cells("bababa"), 2, 2), 24, "Church Slavonic's kavyka");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("am")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1 2፡1")[..], &mut crate::port::text_cells("am"), &mut crate::port::text_cells("baba፡ba"), 2, 2), 25, "Ethiopic's wordspace, a letter of the word");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("be")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\nб1`\na1\n")[..], &mut crate::port::text_cells("be"), &mut crate::port::text_cells("aб`a"), 1, 1), 12, "Belarusian's grave accent");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1 b\\1")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "never TeX's backslash");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1 b1")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "nor a private-use character");
+}
+#[test]
+fn test_a_dic_reads_what_libhyphen_reads() {
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\na21\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), 24, "two digits in a row: the last");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\na12\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), 0, "the last even");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a21")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "TeX's are still refused");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\na2\na1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), 24, "a repeated pattern replaces the earlier");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\na1 % a remark\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), 24, "a line's pattern ends at white space");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\nNOHYPHEN ba\na1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), 24, "NOHYPHEN in one level is read past");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\nNEXTLEVEL\na1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), 24, "an empty first level is one level");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\nb1b\nNEXTLEVEL\na1\nNEXTLEVEL\ne1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "a third level is refused");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\nNOHYPHEN ba\nNEXTLEVEL\na1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "NOHYPHEN without a first level's patterns");
+}
+#[test]
+fn test_nextlevel_splits_a_compound_and_hyphenates_its_parts() {
+    // Level one: a boundary between two b's. Level two: a break after
+    // each a. `ababbaba` is `abab` + `baba`: the boundary after four
+    // letters, `a-bab` and `ba-ba` inside, and the compound minima (2)
+    // drop `aba-b` and `b-aba` at the boundary (hyphen.c's arithmetic).
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\nLEFTHYPHENMIN 1\nRIGHTHYPHENMIN 1\nb1b\nNEXTLEVEL\na1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("ababbaba"), 1, 1), 1346, "no compound minima");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\nCOMPOUNDLEFTHYPHENMIN 2\nCOMPOUNDRIGHTHYPHENMIN 2\nb1b\nNEXTLEVEL\na1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("ababbaba"), 1, 1), 146, "the compound minima");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\nb2b\nNEXTLEVEL\na1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("ababbaba"), 1, 1), 136, "no boundary: the second level alone");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\nNOHYPHEN ba\nq1q\nNEXTLEVEL\na1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 1, 1), 0, "NOHYPHEN clears the gaps either side");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\nNOHYPHEN zz,x\nq1q\nNEXTLEVEL\na1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("baxba"), 1, 1), 0, "of each string it names");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::text_blob("UTF-8\nq1q\nNEXTLEVEL\nNOHYPHEN ba\na1\n")[..], &mut crate::port::text_cells("pl"), &mut crate::port::text_cells("bababa"), 1, 1), 24, "but only the first level's");
+}
+pub(crate) fn eight_bit(which: i32) -> i32 {
+    // `a`-like letters in 8-bit sets: 0 ISO8859-2 `ą` (0xB1), 1 KOI8-R
+    // `а` (0xC1), 2 cp1252's undefined 0x81.
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let w: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if which == 0 {
+        crate::port::cells_push(c, 73);
+        crate::port::cells_push(c, 83);
+        crate::port::cells_push(c, 79);
+        crate::port::cells_push(c, 56);
+        crate::port::cells_push(c, 56);
+        crate::port::cells_push(c, 53);
+        crate::port::cells_push(c, 57);
+        crate::port::cells_push(c, 45);
+        crate::port::cells_push(c, 50);
+        crate::port::cells_push(c, 10);
+        crate::port::cells_push(c, 177);
+        crate::port::cells_push(c, 49);
+        crate::port::cells_push(c, 10);
+        crate::port::cells_push(w, 98);
+        crate::port::cells_push(w, 261);
+        crate::port::cells_push(w, 98);
+        crate::port::cells_push(w, 261);
+        crate::port::cells_push(w, 98);
+        crate::port::cells_push(w, 261);
+    }
+    if which == 1 {
+        crate::port::cells_push(c, 75);
+        crate::port::cells_push(c, 79);
+        crate::port::cells_push(c, 73);
+        crate::port::cells_push(c, 56);
+        crate::port::cells_push(c, 45);
+        crate::port::cells_push(c, 82);
+        crate::port::cells_push(c, 10);
+        crate::port::cells_push(c, 193);
+        crate::port::cells_push(c, 49);
+        crate::port::cells_push(c, 10);
+        crate::port::cells_push(w, 1073);
+        crate::port::cells_push(w, 1072);
+        crate::port::cells_push(w, 1073);
+        crate::port::cells_push(w, 1072);
+        crate::port::cells_push(w, 1073);
+        crate::port::cells_push(w, 1072);
+    }
+    if which == 2 {
+        crate::port::cells_push(c, 99);
+        crate::port::cells_push(c, 112);
+        crate::port::cells_push(c, 49);
+        crate::port::cells_push(c, 50);
+        crate::port::cells_push(c, 53);
+        crate::port::cells_push(c, 50);
+        crate::port::cells_push(c, 10);
+        crate::port::cells_push(c, 129);
+        crate::port::cells_push(c, 49);
+        crate::port::cells_push(c, 10);
+        crate::port::cells_push(w, 98);
+        crate::port::cells_push(w, 97);
+    }
+    return breaks(&crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], &crate::port::cells_blob(c)[..], &mut crate::port::text_cells("pl"), w, 2, 2);
+}
+#[test]
+fn test_a_dic_in_an_8_bit_set_is_decoded() {
+    crate::port::assert_eq(eight_bit(0), 24, "ISO8859-2");
+    crate::port::assert_eq(eight_bit(1), 24, "KOI8-R");
+    crate::port::assert_eq(eight_bit(2), -1, "a byte its set leaves undefined");
+}
+#[test]
+fn test_a_tex_file_s_macros_are_expanded() {
+    crate::port::assert_eq(breaks(&crate::port::text_blob("eo")[..], &crate::port::text_blob("tex")[..], &crate::port::text_blob("\\def\\v#1{#11 }\\patterns{\\v{a} \\v{e}}")[..], &mut crate::port::text_cells("eo"), &mut crate::port::text_cells("bababa"), 2, 2), 24, "a one-parameter def");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("eo")[..], &crate::port::text_blob("tex")[..], &crate::port::text_blob("\\def\\w#1{#11 }\\edef\\v#1{\\w{#1}}\\patterns{\\v{a}}")[..], &mut crate::port::text_cells("eo"), &mut crate::port::text_cells("bababa"), 2, 2), 24, "one macro through another");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("eo")[..], &crate::port::text_blob("tex")[..], &crate::port::text_blob("\\def\\v{a1}\\patterns{\\v}")[..], &mut crate::port::text_cells("eo"), &mut crate::port::text_cells("bababa"), 2, 2), 24, "and one of no parameter");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("eo")[..], &crate::port::text_blob("tex")[..], &crate::port::text_blob("\\patterns{\\v{a}}")[..], &mut crate::port::text_cells("eo"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "an undefined one is refused");
+    crate::port::assert_eq(breaks(&crate::port::text_blob("eo")[..], &crate::port::text_blob("tex")[..], &crate::port::text_blob("\\def\\v#1#2{#1}\\patterns{a1}")[..], &mut crate::port::text_cells("eo"), &mut crate::port::text_cells("bababa"), 2, 2), -1, "as is one of two parameters");
 }

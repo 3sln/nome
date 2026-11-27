@@ -32,11 +32,15 @@ pub(crate) fn hy_builtin_header(dictionary: i32) -> i32 {
 }
 pub fn hy_meta(reg: &[u8], dictionary: i32, f: i32) -> i32 {
     // A dictionary's field: 0 its first unit, 1 left-min, 2 right-min,
-    // 3 has-non-standard-points, 4 Turkic case folding.
+    // 3 has-non-standard-points, 4 Turkic case folding, 5 levels,
+    // 6 and 7 the compound minima (B15's second level).
     let builtin: i32 = 11;
     if dictionary < builtin {
         if f == 0 {
             return hy_builtin_header(dictionary);
+        }
+        if f >= 5 {
+            return 0;
         }
         if f == 4 {
             if (dictionary < 0) || (dictionary >= 11) {
@@ -93,6 +97,9 @@ pub fn hy_registered_find(reg: &[u8], text: &mut crate::port::Cells, from: i32, 
         if tlen > (to - from) {
             same = 0;
         }
+        if crate::port::blob_u8(reg, rec + 13) == 2 {
+            same = 0;
+        }
         while (same == 1) && (i < tlen) {
             if hy_tag_lower(crate::port::cells_at(text, from + i)) != crate::port::blob_u8(reg, tag + i) {
                 same = 0;
@@ -145,13 +152,39 @@ pub(crate) fn hy_varint(reg: &[u8], at: i32) -> i32 {
     }
     return (x * 8) + n;
 }
+pub(crate) fn hy_base(reg: &[u8], header: i32) -> i32 {
+    // Where a dictionary's alphabet starts. Its first unit is the
+    // alphabet's size, 1 to 63; a WIDE dictionary (B15: the Indic
+    // scripts, Thai, Ethiopic) has 0 there and the size in the next two.
+    if hy_unit_in(reg, header) == 0 {
+        return header + 3;
+    }
+    return header + 1;
+}
+pub(crate) fn hy_size(reg: &[u8], header: i32) -> i32 {
+    let u: i32 = hy_unit_in(reg, header);
+    if u == 0 {
+        return hy_fixed(reg, header + 1, 2);
+    }
+    return u;
+}
+pub(crate) fn hy_record_symbol(reg: &[u8], at: i32) -> i32 {
+    // A record's symbol times 4 plus the units it takes: one below 63,
+    // else 63 then the symbol less 63 in two units (a wide alphabet).
+    let u: i32 = hy_unit_in(reg, at);
+    if u == 63 {
+        return ((63 + hy_fixed(reg, at + 1, 2)) * 4) + 3;
+    }
+    return (u * 4) + 1;
+}
 pub(crate) fn hy_symbol(reg: &[u8], header: i32, cp: i32) -> i32 {
     // A letter's index in the dictionary's alphabet, or -1.
+    let base: i32 = hy_base(reg, header);
     let mut lo: i32 = 0;
-    let mut hi: i32 = hy_unit_in(reg, header) - 1;
+    let mut hi: i32 = hy_size(reg, header) - 1;
     while lo <= hi {
         let mid: i32 = lo + ((hi - lo) / 2);
-        let letter: i32 = hy_fixed(reg, (header + 1) + (mid * 3), 3);
+        let letter: i32 = hy_fixed(reg, base + (mid * 3), 3);
         if letter == cp {
             return mid;
         }
@@ -171,19 +204,25 @@ pub(crate) fn hy_child(reg: &[u8], first: i32, symbol: i32) -> i32 {
     }
     let mut at: i32 = first;
     while at >= 0 {
-        let letter: i32 = hy_unit_in(reg, at);
+        let mut letter: i32 = hy_unit_in(reg, at);
+        let mut width: i32 = 1;
+        if letter == 63 {
+            let wide: i32 = hy_record_symbol(reg, at);
+            letter = wide / 4;
+            width = 3;
+        }
         if letter == symbol {
             return at;
         }
         if letter > symbol {
             return -1;
         }
-        let packed: i32 = hy_varint(reg, at + 1);
+        let packed: i32 = hy_varint(reg, at + width);
         let flags: i32 = packed / 8;
         if (flags % 2) == 1 {
             return -1;
         }
-        at = (at + 1) + (packed % 8);
+        at = (at + width) + (packed % 8);
         if ((flags / 2) % 2) == 1 {
             let skip: i32 = hy_varint(reg, at);
             at = (at + (skip % 8)) + (skip / 8);
@@ -275,33 +314,234 @@ pub(crate) fn hy_walk(reg: &[u8], dotted: &mut crate::port::Cells, mut out: &mut
     // Every pattern starting at dotted's `at`, shortest first: the
     // walk down the trie along the word's symbols.
     let dn: i32 = crate::port::cells_len(dotted);
-    let size: i32 = hy_unit_in(reg, header);
+    let u0: i32 = hy_unit_in(reg, header);
+    let mut base: i32 = header + 1;
+    let mut size: i32 = u0;
     let first: i32 = crate::port::cells_at(dotted, at);
     if first < 0 {
         return 0;
     }
-    let relative: i32 = hy_fixed(reg, (header + 1) + ((size * 3) + (first * 4)), 4);
+    if u0 == 0 {
+        base = header + 3;
+        size = hy_fixed(reg, header + 1, 2);
+    }
+    let relative: i32 = hy_fixed(reg, base + ((size * 3) + (first * 4)), 4);
     let mut node: i32 = -1;
     let mut k: i32 = at;
     if relative > 0 {
         node = header + relative;
     }
     while node >= 0 {
-        let packed: i32 = hy_varint(reg, node + 1);
+        let mut width: i32 = 1;
+        if hy_unit_in(reg, node) == 63 {
+            width = 3;
+        }
+        let packed: i32 = hy_varint(reg, node + width);
         let flags: i32 = packed / 8;
         let entry: i32 = flags / 4;
         let kids: i32 = (flags / 2) % 2;
-        let mut child: i32 = (node + 1) + (packed % 8);
+        let mut child: i32 = (node + width) + (packed % 8);
         if (kids == 1) && ((flags % 2) == 0) {
             child += hy_varint(reg, child) % 8;
         }
         if entry > 0 {
-            hy_apply(reg, out, alt, header + hy_fixed(reg, (header + 1) + ((size * 7) + ((entry - 1) * 4)), 4), at, has_alts);
+            hy_apply(reg, out, alt, header + hy_fixed(reg, base + ((size * 7) + ((entry - 1) * 4)), 4), at, has_alts);
         }
         node = -1;
         k += 1;
         if (kids == 1) && (k < dn) {
             node = hy_child(reg, child, crate::port::cells_at(dotted, k));
+        }
+    }
+    return 0;
+}
+pub(crate) fn hy_raw(reg: &[u8], letters: &mut crate::port::Cells, from: i32, to: i32, dictionary: i32, mut h: &mut crate::port::Cells) -> i32 {
+    // One level's points over `letters[from, to)` as a word of its own:
+    // `h` gets a value a letter, the gap after it, the last one 0.
+    let rd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ro: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ra: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let header: i32 = hy_meta(reg, dictionary, 0);
+    let mut i: i32 = from;
+    crate::port::cells_push(rd, 46);
+    while i < to {
+        crate::port::cells_push(rd, crate::port::cells_at(letters, i));
+        i += 1;
+    }
+    crate::port::cells_push(rd, 46);
+    let rn: i32 = crate::port::cells_len(rd);
+    let mut k: i32 = 0;
+    let mut at: i32 = 0;
+    while k <= rn {
+        crate::port::cells_push(ro, 0);
+        k += 1;
+    }
+    k = 0;
+    while k < rn {
+        crate::port::cells_set(rd, k, hy_symbol(reg, header, crate::port::cells_at(rd, k)));
+        k += 1;
+    }
+    while at < (rn - 1) {
+        hy_walk(reg, rd, ro, ra, header, at, 0);
+        at += 1;
+    }
+    crate::port::cells_drop(h, 0);
+    k = 0;
+    while k < (to - from) {
+        if k < ((to - from) - 1) {
+            crate::port::cells_push(h, crate::port::cells_at(ro, k + 2));
+        } else {
+            crate::port::cells_push(h, 0);
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn hy_level(reg: &[u8], letters: &mut crate::port::Cells, from: i32, to: i32, dictionary: i32, mut h: &mut crate::port::Cells, lend: i32, rend: i32, depth: i32, mut work: &mut crate::port::Cells) -> i32 {
+    // `letters[from, to)` through the first level and, where it has no
+    // boundary, the second; `lend`/`rend` 1 where the part ends the word.
+    let ws: i32 = to - from;
+    let mut split: i32 = 0;
+    let mut begin: i32 = 0;
+    let mut i: i32 = 0;
+    hy_raw(reg, letters, from, to, dictionary, h);
+    if (depth < 32) && (crate::port::cells_at(work, 0) >= ws) {
+        split = 1;
+        crate::port::cells_set(work, 0, crate::port::cells_at(work, 0) - ws);
+    }
+    while (split == 1) && (i < ws) {
+        if ((crate::port::cells_at(h, i) % 2) == 1) || ((begin > 0) && ((i + 1) == ws)) {
+            if (i - begin) > 0 {
+                let mut sub: i32 = (i - begin) + 1;
+                let h2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut l2: i32 = lend;
+                let mut r2: i32 = rend;
+                let mut j: i32 = 0;
+                if sub >= ws {
+                    sub = ws - 1;
+                }
+                if sub < 1 {
+                    sub = 1;
+                }
+                if begin > 0 {
+                    l2 = 0;
+                }
+                if (crate::port::cells_at(h, i) % 2) == 1 {
+                    r2 = 0;
+                }
+                hy_level(reg, letters, from + begin, (from + begin) + sub, dictionary, h2, l2, r2, depth + 1, work);
+                while j < (i - begin) {
+                    crate::port::cells_set(h, begin + j, crate::port::cells_at(h2, j));
+                    j += 1;
+                }
+            }
+            begin = i + 1;
+        }
+        i += 1;
+    }
+    if begin == 0 {
+        let cl: i32 = hy_meta(reg, dictionary, 6);
+        let cr: i32 = hy_meta(reg, dictionary, 7);
+        let mut q: i32 = 0;
+        let mut c: i32 = 0;
+        let mut p: i32 = ws - 1;
+        hy_raw(reg, letters, from, to, dictionary + 1, h);
+        if lend == 0 {
+            while ((q + 1) < cl) && (q < ws) {
+                crate::port::cells_set(h, q, 0);
+                q += 1;
+            }
+        }
+        if rend == 0 {
+            while (c < cr) && (p > 0) {
+                crate::port::cells_set(h, p, 0);
+                p -= 1;
+                c += 1;
+            }
+        }
+    }
+    return 0;
+}
+pub(crate) fn hy_cp3(reg: &[u8], at: i32) -> i32 {
+    return (((crate::port::blob_u8(reg, at) * 256) + crate::port::blob_u8(reg, at + 1)) * 256) + crate::port::blob_u8(reg, at + 2);
+}
+pub(crate) fn hy_nohyphen(reg: &[u8], letters: &mut crate::port::Cells, mut h: &mut crate::port::Cells, dictionary: i32) -> i32 {
+    // NOHYPHEN: no break after a string's last letter or before its first.
+    let rec: i32 = hy_registered_record((dictionary + 1) - 11);
+    let at: i32 = hy_be32(reg, rec + 4);
+    let count: i32 = crate::port::blob_u8(reg, at);
+    let n: i32 = crate::port::cells_len(letters);
+    let mut p: i32 = at + 1;
+    let mut s: i32 = 0;
+    while s < count {
+        let slen: i32 = crate::port::blob_u8(reg, p);
+        let mut k: i32 = 0;
+        while (k + slen) <= n {
+            let mut same: i32 = 1;
+            let mut q: i32 = 0;
+            while (same == 1) && (q < slen) {
+                if crate::port::cells_at(letters, k + q) != hy_cp3(reg, (p + 1) + (q * 3)) {
+                    same = 0;
+                }
+                q += 1;
+            }
+            if same == 1 {
+                crate::port::cells_set(h, (k + slen) - 1, 0);
+                if k > 0 {
+                    crate::port::cells_set(h, k - 1, 0);
+                }
+            }
+            k += 1;
+        }
+        p = (p + 1) + (slen * 3);
+        s += 1;
+    }
+    return 0;
+}
+pub(crate) fn hy_two_level(reg: &[u8], dotted: &mut crate::port::Cells, mut out: &mut crate::port::Cells, dictionary: i32) -> i32 {
+    // A two-level dictionary's points, written into `out` as the walk
+    // writes them: the gap after letter j at j + 2.
+    let dn: i32 = crate::port::cells_len(dotted);
+    let n: i32 = dn - 2;
+    let letters: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let h: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 1;
+    if n < 1 {
+        return 0;
+    }
+    while i < (dn - 1) {
+        crate::port::cells_push(letters, crate::port::cells_at(dotted, i));
+        i += 1;
+    }
+    crate::port::cells_push(work, 32 * (n + 100));
+    hy_level(reg, letters, 0, n, dictionary, h, 1, 1, 0, work);
+    hy_nohyphen(reg, letters, h, dictionary);
+    let mut j: i32 = 0;
+    while j < n {
+        crate::port::cells_set(out, j + 2, crate::port::cells_at(h, j));
+        j += 1;
+    }
+    return 0;
+}
+pub fn hy_word_char(reg: &[u8], dictionary: i32, cp: i32) -> i32 {
+    // B15: 1 when a REGISTERED dictionary's patterns hold `cp` -- a
+    // character the caller would not take for a letter, punctuation or
+    // a symbol or a joiner -- so a word runs on through it, as TeX's
+    // lccode and libhyphen's bytes make it. Never the word boundary `.`
+    // or the hyphens `-` and `‐`, where a compound's parts are words.
+    if (cp == 46) || ((cp == 45) || (cp == 8208)) {
+        return 0;
+    }
+    if dictionary < 11 {
+        return 0;
+    }
+    if hy_symbol(reg, hy_meta(reg, dictionary, 0), cp) >= 0 {
+        return 1;
+    }
+    if hy_meta(reg, dictionary, 5) == 1 {
+        if hy_symbol(reg, hy_meta(reg, dictionary + 1, 0), cp) >= 0 {
+            return 1;
         }
     }
     return 0;
@@ -343,6 +583,11 @@ pub fn hy_points_in(reg: &[u8], word: &mut crate::port::Cells, mut dotted: &mut 
             crate::port::cells_push(alt, -1);
         }
         k += 1;
+    }
+    if dictionary >= 11 {
+        if hy_meta(reg, dictionary, 5) == 1 {
+            return hy_two_level(reg, dotted, out, dictionary);
+        }
     }
     let header: i32 = hy_meta(reg, dictionary, 0);
     let mut s: i32 = 0;

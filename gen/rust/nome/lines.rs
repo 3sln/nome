@@ -672,7 +672,7 @@ pub fn ln_fit_band(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, 
     }
     return ln_line_count(out);
 }
-pub(crate) fn ln_letter(cp: i32, dictionary: i32) -> i32 {
+pub(crate) fn ln_letter(reg: &[u8], cp: i32, dictionary: i32) -> i32 {
     // Keep English's ASCII tokenisation. The hyph-utf8 dictionaries
     // also match accented letters and may contain apostrophes.
     if dictionary == 0 {
@@ -688,6 +688,13 @@ pub(crate) fn ln_letter(cp: i32, dictionary: i32) -> i32 {
     let cls: i32 = uc_class_of(cp);
     if (cls >= 1) && (cls <= 8) {
         return 1;
+    }
+    // B15: a registered dictionary's own punctuation, symbols, digits
+    // and joiners (Greek psili, Ethiopic wordspace, ZWJ) are its letters.
+    if dictionary >= 11 {
+        if ((cls >= 9) && (cls <= 22)) || ((cp == 8204) || (cp == 8205)) {
+            return hy_word_char(reg, dictionary, cp);
+        }
     }
     return 0;
 }
@@ -810,7 +817,7 @@ pub fn ln_hyphens_in(reg: &[u8], text: &mut crate::port::Cells, mut word: &mut c
     let n: i32 = crate::port::cells_len(text);
     let origin: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while i < to {
-        if ln_letter(crate::port::cells_at(text, i), dictionary) == 0 {
+        if ln_letter(reg, crate::port::cells_at(text, i), dictionary) == 0 {
             i += 1;
         } else {
             let mut end: i32 = i;
@@ -819,7 +826,7 @@ pub fn ln_hyphens_in(reg: &[u8], text: &mut crate::port::Cells, mut word: &mut c
             let mut composed: i32 = 0;
             crate::port::cells_drop(word, 0);
             while (end < to) && (scanning == 1) {
-                if ln_letter(crate::port::cells_at(text, end), dictionary) == 1 {
+                if ln_letter(reg, crate::port::cells_at(text, end), dictionary) == 1 {
                     if crate::port::cells_at(text, end) >= 768 {
                         marked = 1;
                     }
@@ -834,12 +841,12 @@ pub fn ln_hyphens_in(reg: &[u8], text: &mut crate::port::Cells, mut word: &mut c
             }
             let mut whole: i32 = 1;
             if (i == from) && (from > 0) {
-                if ln_letter(crate::port::cells_at(text, from - 1), dictionary) == 1 {
+                if ln_letter(reg, crate::port::cells_at(text, from - 1), dictionary) == 1 {
                     whole = 0;
                 }
             }
             if (end == to) && (to < n) {
-                if ln_letter(crate::port::cells_at(text, to), dictionary) == 1 {
+                if ln_letter(reg, crate::port::cells_at(text, to), dictionary) == 1 {
                     whole = 0;
                 }
             }

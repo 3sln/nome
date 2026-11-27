@@ -25,7 +25,8 @@
                                     lb-tailor-cjk lb-wb-keep-all
                                     lb-wb-normal]]
             [nome.wspace :refer [ws-pre ws-pre-wrap ws-break-spaces ws-wraps ws-other-separator ws-collapses]]
-            [nome.hyphen :refer [hy-lower hy-breaks-in]]
+            [nome.hyphen :refer [hy-lower hy-breaks-in hy-word-char]]
+            [nome.hyphtable :refer [hy-dictionary-count]]
             [nome.normalize :refer [nz-ccc-of nz-nfc]]
             [nome.lengthplans :refer [lp-eval]]
             [nome.uctable :refer [uc-class-of]]
@@ -743,7 +744,7 @@
 ;; may run many times over one paragraph -- every column width is a different
 ;; answer -- and the hyphenation points do not change with the width.
 ;;
-(defn ^I32 ln-letter [^I32 cp ^I32 dictionary]
+(defn ^I32 ln-letter [^Blob reg ^I32 cp ^I32 dictionary]
   (comment "Keep English's ASCII tokenisation. The hyph-utf8 dictionaries")
   (comment "also match accented letters and may contain apostrophes.")
   (if (== dictionary 0)
@@ -752,7 +753,12 @@
       (return 0)))
   (if (or (== cp 39) (== cp 8217)) (return 1))
   (let [^I32 cls (uc-class-of cp)]
-    (if (and (>= cls 1) (<= cls 8)) (return 1)))
+    (if (and (>= cls 1) (<= cls 8)) (return 1))
+    (comment "B15: a registered dictionary's own punctuation, symbols, digits")
+    (comment "and joiners (Greek psili, Ethiopic wordspace, ZWJ) are its letters.")
+    (if (>= dictionary (hy-dictionary-count 0))
+      (if (or (and (>= cls 9) (<= cls 22)) (or (== cp 8204) (== cp 8205)))
+        (return (hy-word-char reg dictionary cp)))))
   (return 0))
 
 (defn ^:pub ^I32 ln-hyphen-unit [^I32 cp]
@@ -842,7 +848,7 @@
         ^I32 n (cells-len text)
         ^Cells origin (new-cells)]
     (while (< i to)
-      (do (if (== (ln-letter (cells-at text i) dictionary) 0)
+      (do (if (== (ln-letter reg (cells-at text i) dictionary) 0)
             (set i (+ i 1))
             (let [^:mut ^I32 end i
                   ^:mut ^I32 scanning 1
@@ -850,7 +856,7 @@
                   ^:mut ^I32 composed 0]
               (cells-drop word 0)
               (while (and (< end to) (== scanning 1))
-                (if (== (ln-letter (cells-at text end) dictionary) 1)
+                (if (== (ln-letter reg (cells-at text end) dictionary) 1)
                   (do (if (>= (cells-at text end) 768) (set marked 1))
                       (cells-push word (cells-at text end))
                       (set end (+ end 1)))
@@ -859,10 +865,10 @@
                 (set composed (ln-compose-word text i end word origin)))
               (let [^:mut ^I32 whole 1]
                 (if (and (== i from) (> from 0))
-                  (if (== (ln-letter (cells-at text (- from 1)) dictionary) 1)
+                  (if (== (ln-letter reg (cells-at text (- from 1)) dictionary) 1)
                     (set whole 0)))
                 (if (and (== end to) (< to n))
-                  (if (== (ln-letter (cells-at text to) dictionary) 1)
+                  (if (== (ln-letter reg (cells-at text to) dictionary) 1)
                     (set whole 0)))
                 (if (== whole 1)
                   (let [^:mut ^I32 length (- end i)]

@@ -1,0 +1,16 @@
+a wide symbol read one short (kin/hyphen.kin, unit): RED -- rc=1; FAIL go | want 3 | --- FAIL: TestADictionaryOfMoreThan63LettersIsAWideTrie (0.00s)
+a wide record's flags read after one unit (kin/hyphen.kin, unit): RED -- rc=1; FAIL go | want 3 | --- FAIL: TestADictionaryOfMoreThan63LettersIsAWideTrie (0.00s)
+punctuation still refused (kin/hyphenreg.kin, unit): RED -- rc=1; FAIL go | want 4 | --- FAIL: TestARegisteredDictionaryIsWalkedAsABuiltInOne (0.00s)
+a .dic's double digit the first (kin/hyphenreg.kin, unit): RED -- rc=1; FAIL go | want 24 | want 0
+a change without = still refused (kin/hyphenreg.kin, unit): RED -- rc=1; FAIL go | want 200 | --- FAIL: TestANonStandardPatternAddsLettersBeforeTheHyphen (0.00s)
+the compound left minimum one short (kin/hyphen.kin, unit): RED -- rc=1; FAIL go | want 146 | --- FAIL: TestNextlevelSplitsACompoundAndHyphenatesItsParts (0.00s)
+a boundary not ending its left part (kin/hyphen.kin, unit): RED -- rc=1; FAIL go | want 146 | --- FAIL: TestNextlevelSplitsACompoundAndHyphenatesItsParts (0.00s)
+NOHYPHEN not before a string (kin/hyphen.kin, unit): RED -- rc=1; FAIL go | want 0 | --- FAIL: TestNextlevelSplitsACompoundAndHyphenatesItsParts (0.00s)
+NOHYPHEN only its first string (kin/hyphenreg.kin, unit): RED -- rc=1; FAIL go | want 0 | --- FAIL: TestNextlevelSplitsACompoundAndHyphenatesItsParts (0.00s)
+two levels walked as one (kin/hyphen.kin, unit): RED -- rc=1; FAIL go | want 1346 | want 146
+an 8-bit set read one off (kin/hyphenreg.kin, unit): RED -- rc=1; FAIL go | want 24 | --- FAIL: TestADicInAn8BitSetIsDecoded (0.00s)
+a macro argument not substituted (kin/hyphenreg.kin, unit): RED -- rc=1; FAIL go | FAIL	nome/hyphenregtest [build failed] | FAIL
+a registered dictionary's punctuation not a word letter (kin/lines.kin, engine): RED -- rc=1; 
+symbol 63 written in one unit (kin/hyphenreg.kin, unit): RED -- rc=1; FAIL go | want 2 | --- FAIL: TestADictionaryOfMoreThan63LettersIsAWideTrie (0.00s)
+an alphabet of 64 kept narrow (kin/hyphenreg.kin, unit): RED -- rc=1; FAIL go | want 63 | --- FAIL: TestADictionaryOfMoreThan63LettersIsAWideTrie (0.00s)
+a .dic repeat merged by maximum (kin/hyphenreg.kin, unit): RED -- rc=1; FAIL go | want 24 | --- FAIL: TestADicReadsWhatLibhyphenReads (0.00s)

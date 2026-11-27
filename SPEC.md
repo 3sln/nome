@@ -2953,7 +2953,10 @@ read; a change that removes letters or rewrites the text after the break is
 refused by the generator. Kin generates the pattern tables and
 exceptions from pinned sources, each dictionary a trie of its patterns in
 six-bit units that the matcher walks where it lies, with nothing decoded
-first. Native packages include all the tables, as two string literals.
+first. An alphabet of up to 63 characters numbers each in one unit; a
+larger one (a registered Indic, Thai or Ethiopic dictionary, up to 4,095)
+is marked by a size unit of 0 and writes a symbol from 63 on as 63 and two
+more units, so a dictionary of 63 or fewer is laid out as before. Native packages include all the tables, as two string literals.
 WebAssembly includes English directly. Its JavaScript SDK acquires the
 optional package -- the other dictionaries' units, the same bytes -- during
 the first layout that needs another dictionary, then repeats that layout
@@ -2967,29 +2970,57 @@ in Java and `Config.Hyphenation` in C# (an `IllegalArgumentException` /
 `ArgumentException`), `config.hyphenation(tag, format, bytes)` in the
 WebAssembly SDK (an ordinary, non-fatal `Error`). The formats are open ones:
 `tex`, hyph-utf8's `hyph-xx.tex` (its `\patterns{}` and `\hyphenation{}`
-blocks, `%` comments, and the typesetting minima of its `hyphenmins:`
-header); `pat`, hyph-utf8's `hyph-xx.pat.txt`, white-space separated, a word
-with no digit read as an exception so the `.hyp.txt` may follow; and `dic`,
-LibreOffice/Hunspell's `hyph_xx_YY.dic` (an encoding line, UTF-8 or
-ISO8859-1; LEFTHYPHENMIN and RIGHTHYPHENMIN; libhyphen's non-standard
-patterns of the one shape above). Kin parses the bytes and packs them, at
-registration, into the same trie the built-in dictionaries are -- the
-generator's reading, so a built-in dictionary's source registered at run
-time is the built-in units exactly. The rules:
+blocks, `%` comments, the typesetting minima of its `hyphenmins:` header,
+and TeX macros of at most one parameter -- `\def\nom#1{#1o. #1oj.}` used as
+`\nom{1a2d}`, Esperanto's -- expanded inside the blocks); `pat`,
+hyph-utf8's `hyph-xx.pat.txt`, white-space separated, a word with no digit
+read as an exception so the `.hyp.txt` may follow; and `dic`,
+LibreOffice/Hunspell's `hyph_xx_YY.dic` read as libhyphen (hyphen.c) reads
+it: an encoding line (UTF-8, ISO8859-1 to ISO8859-16, KOI8-R, KOI8-U,
+microsoft-cp1250 to cp1258 or TIS620-2533, the 8-bit sets decoded by
+Unicode's mapping tables), a pattern a line up to its first white space,
+two digits in a row the last of them, a repeated pattern replacing the
+earlier, LEFTHYPHENMIN and RIGHTHYPHENMIN, and libhyphen's non-standard
+patterns of the one shape above, `pat/change` alone covering the whole
+pattern and a change with no `=` (which marks no break) read as its plain
+pattern. A `NEXTLEVEL` line makes the patterns before it a first level of
+COMPOUND-WORD patterns and those after it the second, as hyphen.c's
+`hnj_hyphen_hyph_depth` walks them: the first level's odd points split the
+word into parts, each part is split again from the first level as a word of
+its own until it has no such point, a part without one takes the second
+level's points and loses those within COMPOUNDLEFTHYPHENMIN or
+COMPOUNDRIGHTHYPHENMIN of a boundary, a boundary keeps its own point, and
+the first level's NOHYPHEN strings then forbid a break next to each
+occurrence (libhyphen's depth of 32 and its budget are kept). A file of one
+level reads COMPOUND*HYPHENMIN and NOHYPHEN past, as libhyphen does, and
+nome does not add libhyphen's implicit first level for one (which splits a
+word at `-` and the apostrophes; nome's words never hold a hyphen). Kin
+parses the bytes and packs them, at registration, into the same trie the
+built-in dictionaries are -- the generator's reading, so a built-in
+dictionary's source registered at run time is the built-in units exactly. A
+registered dictionary's patterns may hold punctuation, symbols, digits
+other than the ASCII values and the joiners (Greek's psili U+1FBF, Church
+Slavonic's kavyka U+A67E, Ethiopic's wordspace U+1361, ZWJ); such a
+character in a registered dictionary's alphabet is a letter of the word for
+it, as TeX's lccode makes it, except `.`, `-` and `‐`. The rules:
 
 1. **Refused at registration, with the reason.** A malformed tag (BCP 47
    subtags of 1 to 8 letters or digits, the first 2 to 8 letters or the
    private-use `x`, not ending in a singleton), an unknown format, bytes that
-   are not the encoding, a character that is not a letter, mark, digit, the
-   joiners or one of `.'’‐-`, two digits in a row, a pattern of 62 letters or
-   more, more than 63 distinct characters, `NEXTLEVEL` (a second, compound
-   level), a non-standard change that removes letters or rewrites the text
-   after the break, a repeated non-standard pattern, and a dictionary too
-   large to address are refused, naming the token and its line, and the
-   configuration is unchanged. Nothing panics. COMPOUNDLEFTHYPHENMIN and
-   COMPOUNDRIGHTHYPHENMIN qualify only the refused second level and are read
-   past; patterns over the presentation ligatures U+FB00-U+FB06 are left out,
-   as the generator leaves them out of English and Hungarian.
+   are not the encoding (a byte its 8-bit set leaves undefined), a character
+   that is not a letter, mark, number, punctuation, symbol or joiner (a
+   control, separator, private-use or unassigned one) or is TeX's `\`, `{`
+   or `}`, a TeX control sequence in a block that is not a macro defined as
+   above, two digits in a row outside a `.dic`, a pattern of 62 letters or
+   more, more than 4,095 distinct characters, a third level (a second
+   `NEXTLEVEL`), a non-standard pattern in a file of two levels, a first
+   level of NOHYPHEN strings and no patterns, a non-standard change that
+   removes letters or rewrites the text after the break or has two `=`, a
+   repeated non-standard pattern, and a dictionary too large to address are
+   refused, naming the token and its line, and the configuration is
+   unchanged. Nothing panics. Patterns over the presentation ligatures
+   U+FB00-U+FB06 are left out, as the generator leaves them out of English
+   and Hungarian. A first level with no patterns (French's) is one level.
 2. **Precedence.** A registration answers for its tag and every tag it is a
    prefix of at a `-` boundary, ASCII case-insensitively (RFC 4647 lookup):
    `de-CH` answers `de-CH` and `de-CH-1996`, not `de` or `de-DE`, and `pl`

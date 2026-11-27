@@ -6,39 +6,45 @@ namespace nome;
 
 public static class Hyphenreg {
     internal static readonly int[] HrPhrases = new int[] {
-        29, 59, 24, 83, 3, 86, 169, 255, 151, 406, 32, 438, 140, 578, 32, 610,
-        50, 660, 55, 715, 35, 750, 81, 831, 51, 882, 140, 1022, 36, 1058, 85, 1143,
-        85, 1228, 43, 1271, 30, 1301, 44, 1345, 58, 1403, 60, 1463, 7, 1470, 1, 1471,
-        2, 1473, 21, 1494, 26, 1520, 4, 1524, 2, 1526, 10, 104, 121, 112, 104, 101,
-        110, 97, 116, 105, 111, 110, 32, 100, 105, 99, 116, 105, 111, 110, 97, 114,
-        121, 32, 96, 96, 58, 32, 116, 104, 101, 32, 102, 111, 114, 109, 97, 116,
-        32, 105, 115, 32, 110, 111, 116, 32, 111, 110, 101, 32, 110, 111, 109, 101,
-        32, 114, 101, 97, 100, 115, 58, 32, 115, 97, 121, 32, 116, 101, 120, 32,
-        40, 97, 32, 104, 121, 112, 104, 45, 117, 116, 102, 56, 32, 46, 116, 101,
-        120, 41, 44, 32, 112, 97, 116, 32, 40, 97, 32, 104, 121, 112, 104, 45,
-        117, 116, 102, 56, 32, 46, 112, 97, 116, 46, 116, 120, 116, 44, 32, 101,
-        120, 99, 101, 112, 116, 105, 111, 110, 115, 32, 97, 108, 108, 111, 119, 101,
-        100, 32, 97, 115, 32, 119, 111, 114, 100, 115, 32, 119, 105, 116, 104, 111,
-        117, 116, 32, 100, 105, 103, 105, 116, 115, 41, 32, 111, 114, 32, 100, 105,
-        99, 32, 40, 97, 32, 76, 105, 98, 114, 101, 79, 102, 102, 105, 99, 101,
-        47, 72, 117, 110, 115, 112, 101, 108, 108, 32, 46, 100, 105, 99, 41, 116,
-        104, 101, 32, 108, 97, 110, 103, 117, 97, 103, 101, 32, 116, 97, 103, 32,
-        105, 115, 32, 110, 111, 116, 32, 97, 32, 119, 101, 108, 108, 45, 102, 111,
-        114, 109, 101, 100, 32, 66, 67, 80, 32, 52, 55, 32, 116, 97, 103, 32,
-        40, 115, 117, 98, 116, 97, 103, 115, 32, 111, 102, 32, 49, 32, 116, 111,
-        32, 56, 32, 108, 101, 116, 116, 101, 114, 115, 32, 111, 114, 32, 100, 105,
-        103, 105, 116, 115, 32, 115, 101, 112, 97, 114, 97, 116, 101, 100, 32, 98,
-        121, 32, 45, 44, 32, 116, 104, 101, 32, 102, 105, 114, 115, 116, 32, 111,
-        102, 32, 50, 32, 116, 111, 32, 56, 32, 108, 101, 116, 116, 101, 114, 115,
-        32, 111, 114, 32, 116, 104, 101, 32, 112, 114, 105, 118, 97, 116, 101, 45,
-        117, 115, 101, 32, 120, 41, 116, 104, 101, 32, 98, 121, 116, 101, 115, 32,
-        97, 114, 101, 32, 110, 111, 116, 32, 85, 84, 70, 45, 56, 32, 97, 116,
-        32, 98, 121, 116, 101, 32, 116, 104, 101, 32, 102, 105, 114, 115, 116, 32,
-        108, 105, 110, 101, 32, 110, 97, 109, 101, 115, 32, 97, 110, 32, 101, 110,
-        99, 111, 100, 105, 110, 103, 32, 110, 111, 109, 101, 32, 100, 111, 101, 115,
-        32, 110, 111, 116, 32, 114, 101, 97, 100, 58, 32, 85, 84, 70, 45, 56,
-        32, 97, 110, 100, 32, 73, 83, 79, 56, 56, 53, 57, 45, 49, 32, 97,
-        114, 101, 32, 114, 101, 97, 100, 44, 32, 115, 111, 32, 99, 111, 110, 118,
+        36, 73, 24, 97, 3, 100, 169, 269, 151, 420, 32, 452, 222, 674, 32, 706,
+        50, 756, 55, 811, 35, 846, 91, 937, 51, 988, 140, 1128, 36, 1164, 91, 1255,
+        88, 1343, 43, 1386, 30, 1416, 44, 1460, 58, 1518, 60, 1578, 7, 1585, 1, 1586,
+        2, 1588, 21, 1609, 26, 1635, 4, 1639, 2, 1641, 10, 1651, 61, 1712, 59, 1771,
+        101, 1872, 101, 1973, 71, 2044, 52, 2096, 76, 104, 121, 112, 104, 101, 110, 97,
+        116, 105, 111, 110, 32, 100, 105, 99, 116, 105, 111, 110, 97, 114, 121, 32,
+        96, 96, 58, 32, 116, 104, 101, 32, 102, 111, 114, 109, 97, 116, 32, 105,
+        115, 32, 110, 111, 116, 32, 111, 110, 101, 32, 110, 111, 109, 101, 32, 114,
+        101, 97, 100, 115, 58, 32, 115, 97, 121, 32, 116, 101, 120, 32, 40, 97,
+        32, 104, 121, 112, 104, 45, 117, 116, 102, 56, 32, 46, 116, 101, 120, 41,
+        44, 32, 112, 97, 116, 32, 40, 97, 32, 104, 121, 112, 104, 45, 117, 116,
+        102, 56, 32, 46, 112, 97, 116, 46, 116, 120, 116, 44, 32, 101, 120, 99,
+        101, 112, 116, 105, 111, 110, 115, 32, 97, 108, 108, 111, 119, 101, 100, 32,
+        97, 115, 32, 119, 111, 114, 100, 115, 32, 119, 105, 116, 104, 111, 117, 116,
+        32, 100, 105, 103, 105, 116, 115, 41, 32, 111, 114, 32, 100, 105, 99, 32,
+        40, 97, 32, 76, 105, 98, 114, 101, 79, 102, 102, 105, 99, 101, 47, 72,
+        117, 110, 115, 112, 101, 108, 108, 32, 46, 100, 105, 99, 41, 116, 104, 101,
+        32, 108, 97, 110, 103, 117, 97, 103, 101, 32, 116, 97, 103, 32, 105, 115,
+        32, 110, 111, 116, 32, 97, 32, 119, 101, 108, 108, 45, 102, 111, 114, 109,
+        101, 100, 32, 66, 67, 80, 32, 52, 55, 32, 116, 97, 103, 32, 40, 115,
+        117, 98, 116, 97, 103, 115, 32, 111, 102, 32, 49, 32, 116, 111, 32, 56,
+        32, 108, 101, 116, 116, 101, 114, 115, 32, 111, 114, 32, 100, 105, 103, 105,
+        116, 115, 32, 115, 101, 112, 97, 114, 97, 116, 101, 100, 32, 98, 121, 32,
+        45, 44, 32, 116, 104, 101, 32, 102, 105, 114, 115, 116, 32, 111, 102, 32,
+        50, 32, 116, 111, 32, 56, 32, 108, 101, 116, 116, 101, 114, 115, 32, 111,
+        114, 32, 116, 104, 101, 32, 112, 114, 105, 118, 97, 116, 101, 45, 117, 115,
+        101, 32, 120, 41, 116, 104, 101, 32, 98, 121, 116, 101, 115, 32, 97, 114,
+        101, 32, 110, 111, 116, 32, 85, 84, 70, 45, 56, 32, 97, 116, 32, 98,
+        121, 116, 101, 32, 116, 104, 101, 32, 102, 105, 114, 115, 116, 32, 108, 105,
+        110, 101, 32, 110, 97, 109, 101, 115, 32, 97, 110, 32, 101, 110, 99, 111,
+        100, 105, 110, 103, 32, 110, 111, 109, 101, 32, 100, 111, 101, 115, 32, 110,
+        111, 116, 32, 114, 101, 97, 100, 32, 40, 85, 84, 70, 45, 56, 44, 32,
+        73, 83, 79, 56, 56, 53, 57, 45, 49, 32, 116, 111, 32, 73, 83, 79,
+        56, 56, 53, 57, 45, 49, 54, 44, 32, 75, 79, 73, 56, 45, 82, 44,
+        32, 75, 79, 73, 56, 45, 85, 44, 32, 109, 105, 99, 114, 111, 115, 111,
+        102, 116, 45, 99, 112, 49, 50, 53, 48, 32, 116, 111, 32, 109, 105, 99,
+        114, 111, 115, 111, 102, 116, 45, 99, 112, 49, 50, 53, 56, 32, 97, 110,
+        100, 32, 84, 73, 83, 54, 50, 48, 45, 50, 53, 51, 51, 32, 97, 114,
+        101, 32, 114, 101, 97, 100, 41, 44, 32, 115, 111, 32, 99, 111, 110, 118,
         101, 114, 116, 32, 116, 104, 101, 32, 102, 105, 108, 101, 32, 40, 105, 99,
         111, 110, 118, 41, 32, 97, 110, 100, 32, 109, 97, 107, 101, 32, 105, 116,
         115, 32, 102, 105, 114, 115, 116, 32, 108, 105, 110, 101, 32, 85, 84, 70,
@@ -55,53 +61,87 @@ public static class Hyphenreg {
         105, 116, 115, 32, 105, 110, 32, 97, 32, 114, 111, 119, 58, 32, 97, 32,
         110, 111, 110, 45, 115, 116, 97, 110, 100, 97, 114, 100, 32, 112, 97, 116,
         116, 101, 114, 110, 32, 105, 115, 32, 110, 111, 116, 32, 112, 97, 116, 116,
-        101, 114, 110, 47, 99, 104, 97, 110, 103, 101, 44, 115, 116, 97, 114, 116,
-        44, 99, 117, 116, 32, 119, 105, 116, 104, 32, 111, 110, 101, 32, 61, 32,
-        105, 110, 32, 105, 116, 115, 32, 99, 104, 97, 110, 103, 101, 58, 32, 97,
-        32, 110, 111, 110, 45, 115, 116, 97, 110, 100, 97, 114, 100, 32, 99, 104,
-        97, 110, 103, 101, 32, 114, 101, 97, 99, 104, 101, 115, 32, 111, 117, 116,
-        115, 105, 100, 101, 32, 105, 116, 115, 32, 112, 97, 116, 116, 101, 114, 110,
-        58, 32, 97, 32, 110, 111, 110, 45, 115, 116, 97, 110, 100, 97, 114, 100,
-        32, 99, 104, 97, 110, 103, 101, 32, 114, 101, 109, 111, 118, 101, 115, 32,
-        108, 101, 116, 116, 101, 114, 115, 32, 111, 114, 32, 114, 101, 119, 114, 105,
-        116, 101, 115, 32, 116, 104, 101, 32, 116, 101, 120, 116, 32, 97, 102, 116,
-        101, 114, 32, 116, 104, 101, 32, 98, 114, 101, 97, 107, 44, 32, 119, 104,
-        105, 99, 104, 32, 110, 111, 109, 101, 32, 99, 97, 110, 110, 111, 116, 32,
-        112, 114, 105, 110, 116, 32, 40, 111, 110, 108, 121, 32, 108, 101, 116, 116,
-        101, 114, 115, 32, 97, 100, 100, 101, 100, 32, 98, 101, 102, 111, 114, 101,
-        32, 116, 104, 101, 32, 104, 121, 112, 104, 101, 110, 41, 58, 32, 97, 32,
-        110, 111, 110, 45, 115, 116, 97, 110, 100, 97, 114, 100, 32, 112, 97, 116,
-        116, 101, 114, 110, 32, 105, 115, 32, 114, 101, 112, 101, 97, 116, 101, 100,
-        58, 32, 78, 69, 88, 84, 76, 69, 86, 69, 76, 32, 115, 116, 97, 114,
-        116, 115, 32, 97, 32, 115, 101, 99, 111, 110, 100, 32, 108, 101, 118, 101,
-        108, 32, 111, 102, 32, 40, 99, 111, 109, 112, 111, 117, 110, 100, 45, 119,
-        111, 114, 100, 41, 32, 112, 97, 116, 116, 101, 114, 110, 115, 44, 32, 119,
-        104, 105, 99, 104, 32, 110, 111, 109, 101, 32, 100, 111, 101, 115, 32, 110,
-        111, 116, 32, 114, 101, 97, 100, 116, 104, 101, 32, 100, 105, 99, 116, 105,
+        101, 114, 110, 47, 99, 104, 97, 110, 103, 101, 91, 44, 115, 116, 97, 114,
+        116, 44, 99, 117, 116, 93, 32, 119, 105, 116, 104, 32, 97, 116, 32, 109,
+        111, 115, 116, 32, 111, 110, 101, 32, 61, 32, 105, 110, 32, 105, 116, 115,
+        32, 99, 104, 97, 110, 103, 101, 58, 32, 97, 32, 110, 111, 110, 45, 115,
+        116, 97, 110, 100, 97, 114, 100, 32, 99, 104, 97, 110, 103, 101, 32, 114,
+        101, 97, 99, 104, 101, 115, 32, 111, 117, 116, 115, 105, 100, 101, 32, 105,
+        116, 115, 32, 112, 97, 116, 116, 101, 114, 110, 58, 32, 97, 32, 110, 111,
+        110, 45, 115, 116, 97, 110, 100, 97, 114, 100, 32, 99, 104, 97, 110, 103,
+        101, 32, 114, 101, 109, 111, 118, 101, 115, 32, 108, 101, 116, 116, 101, 114,
+        115, 32, 111, 114, 32, 114, 101, 119, 114, 105, 116, 101, 115, 32, 116, 104,
+        101, 32, 116, 101, 120, 116, 32, 97, 102, 116, 101, 114, 32, 116, 104, 101,
+        32, 98, 114, 101, 97, 107, 44, 32, 119, 104, 105, 99, 104, 32, 110, 111,
+        109, 101, 32, 99, 97, 110, 110, 111, 116, 32, 112, 114, 105, 110, 116, 32,
+        40, 111, 110, 108, 121, 32, 108, 101, 116, 116, 101, 114, 115, 32, 97, 100,
+        100, 101, 100, 32, 98, 101, 102, 111, 114, 101, 32, 116, 104, 101, 32, 104,
+        121, 112, 104, 101, 110, 41, 58, 32, 97, 32, 110, 111, 110, 45, 115, 116,
+        97, 110, 100, 97, 114, 100, 32, 112, 97, 116, 116, 101, 114, 110, 32, 105,
+        115, 32, 114, 101, 112, 101, 97, 116, 101, 100, 58, 32, 97, 32, 115, 101,
+        99, 111, 110, 100, 32, 78, 69, 88, 84, 76, 69, 86, 69, 76, 32, 115,
+        116, 97, 114, 116, 115, 32, 97, 32, 116, 104, 105, 114, 100, 32, 108, 101,
+        118, 101, 108, 32, 111, 102, 32, 112, 97, 116, 116, 101, 114, 110, 115, 44,
+        32, 119, 104, 105, 99, 104, 32, 110, 101, 105, 116, 104, 101, 114, 32, 108,
+        105, 98, 104, 121, 112, 104, 101, 110, 32, 110, 111, 114, 32, 110, 111, 109,
+        101, 32, 114, 101, 97, 100, 115, 116, 104, 101, 32, 100, 105, 99, 116, 105,
         111, 110, 97, 114, 121, 32, 117, 115, 101, 115, 32, 109, 111, 114, 101, 32,
-        116, 104, 97, 110, 32, 54, 51, 32, 100, 105, 115, 116, 105, 110, 99, 116,
-        32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 44, 32, 119, 104, 105,
-        99, 104, 32, 110, 111, 109, 101, 39, 115, 32, 116, 114, 105, 101, 32, 99,
-        97, 110, 110, 111, 116, 32, 104, 111, 108, 100, 58, 32, 116, 104, 101, 32,
-        100, 105, 99, 116, 105, 111, 110, 97, 114, 121, 32, 105, 115, 32, 116, 111,
-        111, 32, 108, 97, 114, 103, 101, 32, 102, 111, 114, 32, 110, 111, 109, 101,
-        39, 115, 32, 116, 114, 105, 101, 116, 104, 101, 32, 100, 105, 99, 116, 105,
-        111, 110, 97, 114, 121, 32, 104, 97, 115, 32, 110, 111, 32, 112, 97, 116,
-        116, 101, 114, 110, 115, 97, 32, 112, 97, 116, 116, 101, 114, 110, 32, 105,
-        115, 32, 116, 111, 111, 32, 108, 111, 110, 103, 32, 40, 54, 50, 32, 108,
-        101, 116, 116, 101, 114, 115, 32, 97, 116, 32, 109, 111, 115, 116, 41, 58,
-        32, 97, 110, 32, 101, 120, 99, 101, 112, 116, 105, 111, 110, 32, 104, 97,
-        115, 32, 97, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 32, 110, 111,
-        109, 101, 39, 115, 32, 112, 97, 116, 116, 101, 114, 110, 115, 32, 99, 97,
-        110, 110, 111, 116, 32, 104, 111, 108, 100, 44, 32, 76, 69, 70, 84, 72,
-        89, 80, 72, 69, 78, 77, 73, 78, 32, 111, 114, 32, 82, 73, 71, 72,
-        84, 72, 89, 80, 72, 69, 78, 77, 73, 78, 32, 105, 115, 32, 110, 111,
-        116, 32, 97, 32, 110, 117, 109, 98, 101, 114, 32, 102, 114, 111, 109, 32,
-        49, 32, 116, 111, 32, 54, 51, 32, 40, 108, 105, 110, 101, 32, 41, 85,
-        43, 97, 110, 32, 101, 120, 99, 101, 112, 116, 105, 111, 110, 32, 105, 115,
-        32, 101, 109, 112, 116, 121, 97, 32, 112, 97, 116, 116, 101, 114, 110, 32,
-        104, 97, 115, 32, 110, 111, 32, 108, 101, 116, 116, 101, 114, 115, 58, 32,
-        32, 105, 110, 32, 44, 32, 59, 32, 97, 110, 100, 32, 109, 111, 114, 101
+        116, 104, 97, 110, 32, 52, 44, 48, 57, 53, 32, 100, 105, 115, 116, 105,
+        110, 99, 116, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 44, 32,
+        119, 104, 105, 99, 104, 32, 110, 111, 109, 101, 39, 115, 32, 116, 114, 105,
+        101, 32, 99, 97, 110, 110, 111, 116, 32, 104, 111, 108, 100, 58, 32, 116,
+        104, 101, 32, 100, 105, 99, 116, 105, 111, 110, 97, 114, 121, 32, 105, 115,
+        32, 116, 111, 111, 32, 108, 97, 114, 103, 101, 32, 102, 111, 114, 32, 110,
+        111, 109, 101, 39, 115, 32, 116, 114, 105, 101, 116, 104, 101, 32, 100, 105,
+        99, 116, 105, 111, 110, 97, 114, 121, 32, 104, 97, 115, 32, 110, 111, 32,
+        112, 97, 116, 116, 101, 114, 110, 115, 97, 32, 112, 97, 116, 116, 101, 114,
+        110, 32, 105, 115, 32, 116, 111, 111, 32, 108, 111, 110, 103, 32, 40, 54,
+        50, 32, 108, 101, 116, 116, 101, 114, 115, 32, 97, 116, 32, 109, 111, 115,
+        116, 41, 58, 32, 97, 110, 32, 101, 120, 99, 101, 112, 116, 105, 111, 110,
+        32, 104, 97, 115, 32, 97, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114,
+        32, 110, 111, 109, 101, 39, 115, 32, 112, 97, 116, 116, 101, 114, 110, 115,
+        32, 99, 97, 110, 110, 111, 116, 32, 104, 111, 108, 100, 44, 32, 76, 69,
+        70, 84, 72, 89, 80, 72, 69, 78, 77, 73, 78, 32, 111, 114, 32, 82,
+        73, 71, 72, 84, 72, 89, 80, 72, 69, 78, 77, 73, 78, 32, 105, 115,
+        32, 110, 111, 116, 32, 97, 32, 110, 117, 109, 98, 101, 114, 32, 102, 114,
+        111, 109, 32, 49, 32, 116, 111, 32, 54, 51, 32, 40, 108, 105, 110, 101,
+        32, 41, 85, 43, 97, 110, 32, 101, 120, 99, 101, 112, 116, 105, 111, 110,
+        32, 105, 115, 32, 101, 109, 112, 116, 121, 97, 32, 112, 97, 116, 116, 101,
+        114, 110, 32, 104, 97, 115, 32, 110, 111, 32, 108, 101, 116, 116, 101, 114,
+        115, 58, 32, 32, 105, 110, 32, 44, 32, 59, 32, 97, 110, 100, 32, 109,
+        111, 114, 101, 116, 104, 101, 32, 98, 121, 116, 101, 115, 32, 97, 114, 101,
+        32, 110, 111, 116, 32, 116, 104, 101, 32, 101, 110, 99, 111, 100, 105, 110,
+        103, 32, 105, 116, 115, 32, 102, 105, 114, 115, 116, 32, 108, 105, 110, 101,
+        32, 110, 97, 109, 101, 115, 44, 32, 97, 116, 32, 98, 121, 116, 101, 32,
+        97, 32, 112, 97, 116, 116, 101, 114, 110, 32, 104, 97, 115, 32, 97, 32,
+        84, 101, 88, 32, 99, 111, 110, 116, 114, 111, 108, 32, 115, 101, 113, 117,
+        101, 110, 99, 101, 32, 110, 111, 109, 101, 32, 100, 111, 101, 115, 32, 110,
+        111, 116, 32, 101, 120, 112, 97, 110, 100, 58, 32, 97, 32, 84, 101, 88,
+        32, 109, 97, 99, 114, 111, 32, 110, 111, 109, 101, 32, 99, 97, 110, 110,
+        111, 116, 32, 114, 101, 97, 100, 32, 40, 97, 32, 92, 100, 101, 102, 32,
+        111, 114, 32, 92, 101, 100, 101, 102, 32, 111, 102, 32, 97, 116, 32, 109,
+        111, 115, 116, 32, 111, 110, 101, 32, 112, 97, 114, 97, 109, 101, 116, 101,
+        114, 44, 32, 35, 49, 44, 32, 105, 116, 115, 32, 97, 114, 103, 117, 109,
+        101, 110, 116, 32, 105, 110, 32, 98, 114, 97, 99, 101, 115, 41, 58, 32,
+        97, 32, 100, 105, 99, 116, 105, 111, 110, 97, 114, 121, 32, 111, 102, 32,
+        116, 119, 111, 32, 108, 101, 118, 101, 108, 115, 32, 40, 78, 69, 88, 84,
+        76, 69, 86, 69, 76, 41, 32, 104, 97, 115, 32, 97, 32, 110, 111, 110,
+        45, 115, 116, 97, 110, 100, 97, 114, 100, 32, 112, 97, 116, 116, 101, 114,
+        110, 44, 32, 119, 104, 105, 99, 104, 32, 110, 111, 109, 101, 32, 114, 101,
+        97, 100, 115, 32, 105, 110, 32, 111, 110, 101, 32, 108, 101, 118, 101, 108,
+        32, 111, 110, 108, 121, 78, 79, 72, 89, 80, 72, 69, 78, 32, 110, 97,
+        109, 101, 115, 32, 109, 111, 114, 101, 32, 116, 104, 97, 110, 32, 50, 53,
+        53, 32, 115, 116, 114, 105, 110, 103, 115, 32, 111, 114, 32, 111, 110, 101,
+        32, 111, 102, 32, 109, 111, 114, 101, 32, 116, 104, 97, 110, 32, 50, 53,
+        53, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 116, 104, 101, 32,
+        102, 105, 114, 115, 116, 32, 108, 101, 118, 101, 108, 32, 104, 97, 115, 32,
+        78, 79, 72, 89, 80, 72, 69, 78, 32, 115, 116, 114, 105, 110, 103, 115,
+        32, 98, 117, 116, 32, 110, 111, 32, 112, 97, 116, 116, 101, 114, 110, 115,
+        67, 79, 77, 80, 79, 85, 78, 68, 76, 69, 70, 84, 72, 89, 80, 72,
+        69, 78, 77, 73, 78, 32, 111, 114, 32, 67, 79, 77, 80, 79, 85, 78,
+        68, 82, 73, 71, 72, 84, 72, 89, 80, 72, 69, 78, 77, 73, 78, 32,
+        105, 115, 32, 110, 111, 116, 32, 97, 32, 110, 117, 109, 98, 101, 114, 32,
+        102, 114, 111, 109, 32, 48, 32, 116, 111, 32, 54, 51
     };
     internal static int HrPPrefix() {
         return 0;
@@ -189,6 +229,27 @@ public static class Hyphenreg {
     }
     internal static int HrPMore() {
         return 28;
+    }
+    internal static int HrPCharset() {
+        return 29;
+    }
+    internal static int HrPTexControl() {
+        return 30;
+    }
+    internal static int HrPTexMacro() {
+        return 31;
+    }
+    internal static int HrPTwoLevelNs() {
+        return 32;
+    }
+    internal static int HrPNohyphen() {
+        return 33;
+    }
+    internal static int HrPNohyphenAlone() {
+        return 34;
+    }
+    internal static int HrPCompoundMinima() {
+        return 35;
     }
     public static int HrTex() {
         return 1;
@@ -339,18 +400,22 @@ public static class Hyphenreg {
         return 0;
     }
     public static int HrLetter(int c) {
-        // What a pattern's letter may be: a letter or a mark (General
-        // Category L or M), the joiners U+200C and U+200D an Indic
-        // pattern holds, the word boundary `.`, the apostrophes `'` and `’`,
-        // and the hyphens `‐` and `-`.
-        if ((c == 46) || ((c == 39) || ((c == 8217) || ((c == 8208) || (c == 45))))) {
-            return 1;
+        // What a pattern's letter may be: a character of General Category
+        // L, M, N, P or S -- a letter, mark, number, punctuation or symbol,
+        // the word boundary `.` and the apostrophes and hyphens among them --
+        // and the joiners U+200C and U+200D an Indic pattern holds. TeX's
+        // lccode and libhyphen's bytes make each such one a letter: Greek's
+        // psili U+1FBF, Church Slavonic's kavyka U+A67E, Ethiopic's wordspace
+        // U+1361, Belarusian's U+0060 (B15). Never TeX's `\`, `{` or `}`. ASCII
+        // digits are a pattern's values and are read before this is asked.
+        if ((c == 92) || ((c == 123) || (c == 125))) {
+            return 0;
         }
         if ((c == 8204) || (c == 8205)) {
             return 1;
         }
         int cls = Uctable.UcClassOf(c);
-        if ((cls >= 1) && (cls <= 8)) {
+        if ((cls >= 1) && (cls <= 22)) {
             return 1;
         }
         return 0;
@@ -365,15 +430,23 @@ public static class Hyphenreg {
         }
         return 0;
     }
-    public static int HrDecode(byte[] src, int from, int latin1, nome.Port.Cells cps) {
-        // `src` from byte `from` as code points onto `cps`, UTF-8 checked
-        // strictly (no overlong form, surrogate or code point past
-        // U+10FFFF) or read as ISO8859-1. -1, or the byte that is not UTF-8.
+    public static int HrDecode(byte[] src, int from, int enc, nome.Port.Cells cps) {
+        // `src` from byte `from` as code points onto `cps`: `enc` 0 UTF-8,
+        // checked strictly (no overlong form, surrogate or code point past
+        // U+10FFFF), 1 ISO8859-1, 2 + k the 8-bit set k of `nome.charsets`.
+        // -1, or the byte that is not the encoding.
         int n = nome.Port.BlobLen(src);
         int i = from;
         while (i < n) {
             int c = nome.Port.BlobU8(src, i);
-            if ((c < 128) || (latin1 == 1)) {
+            if ((enc >= 2) && (c >= 128)) {
+                int mapped = Charsets.CsByte(enc - 2, c);
+                if (mapped < 0) {
+                    return i;
+                }
+                nome.Port.CellsPush(cps, mapped);
+                i += 1;
+            } else if ((c < 128) || (enc == 1)) {
                 nome.Port.CellsPush(cps, c);
                 i += 1;
             } else if ((c >= 194) && (c <= 223)) {
@@ -574,6 +647,27 @@ public static class Hyphenreg {
             nome.Port.CellsPush(word, 69);
             nome.Port.CellsPush(word, 76);
         }
+        if (k == 10) {
+            nome.Port.CellsPush(word, 78);
+            nome.Port.CellsPush(word, 79);
+            nome.Port.CellsPush(word, 72);
+            nome.Port.CellsPush(word, 89);
+            nome.Port.CellsPush(word, 80);
+            nome.Port.CellsPush(word, 72);
+            nome.Port.CellsPush(word, 69);
+            nome.Port.CellsPush(word, 78);
+        }
+        if (k == 11) {
+            nome.Port.CellsPush(word, 100);
+            nome.Port.CellsPush(word, 101);
+            nome.Port.CellsPush(word, 102);
+        }
+        if (k == 12) {
+            nome.Port.CellsPush(word, 101);
+            nome.Port.CellsPush(word, 100);
+            nome.Port.CellsPush(word, 101);
+            nome.Port.CellsPush(word, 102);
+        }
         return nome.Port.CellsLen(word);
     }
     internal static int HrWPatterns() {
@@ -605,6 +699,15 @@ public static class Hyphenreg {
     }
     internal static int HrWNextlevel() {
         return 9;
+    }
+    internal static int HrWNohyphen() {
+        return 10;
+    }
+    internal static int HrWDef() {
+        return 11;
+    }
+    internal static int HrWEdef() {
+        return 12;
     }
     internal static int HrNumberAfter(nome.Port.Cells cps, int at) {
         // The decimal number after white space from `at`, or -1.
@@ -680,6 +783,26 @@ public static class Hyphenreg {
         }
         return 0;
     }
+    internal static int HrGroupEnd(nome.Port.Cells cps, int open) {
+        // The `}` closing the `{` at `open`, braces nested, or -1.
+        int n = nome.Port.CellsLen(cps);
+        int depth = 0;
+        int i = open;
+        while (i < n) {
+            int c = nome.Port.CellsAt(cps, i);
+            if (c == 123) {
+                depth += 1;
+            }
+            if (c == 125) {
+                depth -= 1;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+            i += 1;
+        }
+        return -1;
+    }
     internal static int HrBlock(nome.Port.Cells cps, int kind, nome.Port.Cells blk) {
         // `\patterns{...}` (kind 0) or `\hyphenation{...}` (1): the
         // first name followed, past white space, by `{`; blk gets the
@@ -696,11 +819,8 @@ public static class Hyphenreg {
                     j += 1;
                 }
                 if ((j < n) && (nome.Port.CellsAt(cps, j) == 123)) {
-                    int e = j + 1;
-                    while ((e < n) && (nome.Port.CellsAt(cps, e) != 125)) {
-                        e += 1;
-                    }
-                    if (e >= n) {
+                    int e = HrGroupEnd(cps, j);
+                    if (e < 0) {
                         return -1;
                     }
                     nome.Port.CellsDrop(blk, 0);
@@ -709,6 +829,178 @@ public static class Hyphenreg {
                     return 1;
                 }
                 at += 1;
+            }
+        }
+        return 0;
+    }
+    internal static int HrTexLetter(int c) {
+        if (((c >= 65) && (c <= 90)) || ((c >= 97) && (c <= 122))) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int HrNameEnd(nome.Port.Cells cps, int at, int to) {
+        // Past a control sequence's name from `at`, just after its `\`:
+        // a control word's letters, else one character.
+        int i = at;
+        while ((i < to) && (HrTexLetter(nome.Port.CellsAt(cps, i)) == 1)) {
+            i += 1;
+        }
+        if ((i == at) && (i < to)) {
+            return i + 1;
+        }
+        return i;
+    }
+    internal static int HrSameRun(nome.Port.Cells cps, int from, int to, nome.Port.Cells word) {
+        if ((to - from) != nome.Port.CellsLen(word)) {
+            return 0;
+        }
+        return HrWordAt(cps, from, word);
+    }
+    internal static int HrMacros(nome.Port.Cells cps, int from, int to, nome.Port.Cells macros) {
+        // Every `\def` and `\edef` in `cps[from, to)` onto `macros`, a
+        // record each, `[name-length name... parameters body-length body...]`.
+        // -1, or where one nome cannot read starts.
+        nome.Port.Cells wdef = nome.Port.NewCells();
+        nome.Port.Cells wedef = nome.Port.NewCells();
+        int i = from;
+        HrSpell(wdef, HrWDef());
+        HrSpell(wedef, HrWEdef());
+        while (i < to) {
+            if (nome.Port.CellsAt(cps, i) != 92) {
+                i += 1;
+            } else {
+                int ne = HrNameEnd(cps, i + 1, to);
+                if ((HrSameRun(cps, i + 1, ne, wdef) == 1) || (HrSameRun(cps, i + 1, ne, wedef) == 1)) {
+                    int j = ne;
+                    int @params = 0;
+                    while ((j < to) && (HrWhite(nome.Port.CellsAt(cps, j)) == 1)) {
+                        j += 1;
+                    }
+                    if ((j >= to) || (nome.Port.CellsAt(cps, j) != 92)) {
+                        return i;
+                    }
+                    int me = HrNameEnd(cps, j + 1, to);
+                    if (me == (j + 1)) {
+                        return i;
+                    }
+                    nome.Port.CellsPush(macros, me - (j + 1));
+                    nome.Port.CellsAppend(macros, cps, j + 1, me - (j + 1));
+                    j = me;
+                    if (((j + 1) < to) && ((nome.Port.CellsAt(cps, j) == 35) && (nome.Port.CellsAt(cps, j + 1) == 49))) {
+                        @params = 1;
+                        j += 2;
+                    }
+                    if ((j < to) && (nome.Port.CellsAt(cps, j) == 35)) {
+                        return i;
+                    }
+                    while ((j < to) && (HrWhite(nome.Port.CellsAt(cps, j)) == 1)) {
+                        j += 1;
+                    }
+                    if ((j >= to) || (nome.Port.CellsAt(cps, j) != 123)) {
+                        return i;
+                    }
+                    int shut = HrGroupEnd(cps, j);
+                    if ((shut < 0) || (shut >= to)) {
+                        return i;
+                    }
+                    nome.Port.CellsPush(macros, @params);
+                    nome.Port.CellsPush(macros, shut - (j + 1));
+                    nome.Port.CellsAppend(macros, cps, j + 1, shut - (j + 1));
+                    i = shut + 1;
+                } else {
+                    i = ne;
+                }
+            }
+        }
+        return -1;
+    }
+    internal static int HrMacroFind(nome.Port.Cells macros, nome.Port.Cells cps, int from, int to) {
+        // The record the last `\def` of the name `cps[from, to)` made, or -1.
+        int at = 0;
+        int found = -1;
+        int n = nome.Port.CellsLen(macros);
+        while (at < n) {
+            int nl = nome.Port.CellsAt(macros, at);
+            int same = 1;
+            int k = 0;
+            if (nl != (to - from)) {
+                same = 0;
+            }
+            while ((same == 1) && (k < nl)) {
+                if (nome.Port.CellsAt(macros, (at + 1) + k) != nome.Port.CellsAt(cps, from + k)) {
+                    same = 0;
+                }
+                k += 1;
+            }
+            if (same == 1) {
+                found = at;
+            }
+            at = (at + (nl + 3)) + nome.Port.CellsAt(macros, (at + nl) + 2);
+        }
+        return found;
+    }
+    internal static int HrExpand(nome.Port.Cells cps, int from, int to, nome.Port.Cells macros, nome.Port.Cells @out, int depth, nome.Port.Bytes why) {
+        // `cps[from, to)` onto `out` with every macro use expanded, each
+        // newline a use spanned kept after it so lines still count. 0, or -1
+        // and words in `why`.
+        int i = from;
+        while (i < to) {
+            int c = nome.Port.CellsAt(cps, i);
+            if (c != 92) {
+                nome.Port.CellsPush(@out, c);
+                i += 1;
+            } else {
+                int ne = HrNameEnd(cps, i + 1, to);
+                int m = HrMacroFind(macros, cps, i + 1, ne);
+                if ((m < 0) || (depth > 16)) {
+                    return HrFailRun(why, HrPTexControl(), cps, i, ne);
+                }
+                int nl = nome.Port.CellsAt(macros, m);
+                int @params = nome.Port.CellsAt(macros, (m + 1) + nl);
+                int bl = nome.Port.CellsAt(macros, (m + 2) + nl);
+                int body = (m + 3) + nl;
+                nome.Port.Cells made = nome.Port.NewCells();
+                int a0 = 0;
+                int a1 = 0;
+                int j = ne;
+                int q = 0;
+                if (@params == 1) {
+                    while ((j < to) && (HrWhite(nome.Port.CellsAt(cps, j)) == 1)) {
+                        j += 1;
+                    }
+                    if ((j >= to) || (nome.Port.CellsAt(cps, j) != 123)) {
+                        return HrFailRun(why, HrPTexMacro(), cps, i, ne);
+                    }
+                    int shut = HrGroupEnd(cps, j);
+                    if ((shut < 0) || (shut >= to)) {
+                        return HrFailRun(why, HrPTexMacro(), cps, i, ne);
+                    }
+                    a0 = j + 1;
+                    a1 = shut;
+                    j = shut + 1;
+                }
+                while (q < bl) {
+                    int b = nome.Port.CellsAt(macros, body + q);
+                    if ((b == 35) && (((q + 1) < bl) && (nome.Port.CellsAt(macros, (body + q) + 1) == 49))) {
+                        nome.Port.CellsAppend(made, cps, a0, a1 - a0);
+                        q += 2;
+                    } else {
+                        nome.Port.CellsPush(made, b);
+                        q += 1;
+                    }
+                }
+                if (HrExpand(made, 0, nome.Port.CellsLen(made), macros, @out, depth + 1, why) < 0) {
+                    return -1;
+                }
+                int w = i;
+                while (w < j) {
+                    if (nome.Port.CellsAt(cps, w) == 10) {
+                        nome.Port.CellsPush(@out, 10);
+                    }
+                    w += 1;
+                }
+                i = j;
             }
         }
         return 0;
@@ -780,11 +1072,13 @@ public static class Hyphenreg {
         nome.Port.CellsSet(nodes, (node * 4) + 3, p);
         return 1;
     }
-    internal static int HrLetters(nome.Port.Cells cps, int from, int to, nome.Port.Cells key, nome.Port.Cells values, nome.Port.Bytes why) {
+    internal static int HrLetters(nome.Port.Cells cps, int from, int to, int dic, nome.Port.Cells key, nome.Port.Cells values, nome.Port.Bytes why) {
         // A pattern's letters and its value at each gap, the digit before
         // each letter and the one after the last (Liang's notation). -1 and
         // words in `why` for a character a pattern cannot hold, two digits
-        // in a row, no letters, or 62 letters or more.
+        // in a row (in a .dic the last of them, as libhyphen writes each over
+        // the one before: German's `aktionärs11ausschüsse`), no letters, or
+        // 62 letters or more.
         nome.Port.CellsDrop(key, 0);
         nome.Port.CellsDrop(values, 0);
         int i = from;
@@ -793,12 +1087,15 @@ public static class Hyphenreg {
         while (i < to) {
             int c = nome.Port.CellsAt(cps, i);
             if (HrDigit(c) == 1) {
-                if (digit == 1) {
+                if ((digit == 1) && (dic == 0)) {
                     return HrFailRun(why, HrPDigits(), cps, from, to);
                 }
                 pending = c - 48;
                 digit = 1;
             } else {
+                if (c == 92) {
+                    return HrFailRun(why, HrPTexControl(), cps, from, to);
+                }
                 if (HrLetter(c) == 0) {
                     HrSay(why, HrPChar());
                     HrSayHex(why, c);
@@ -853,7 +1150,7 @@ public static class Hyphenreg {
         }
         return v;
     }
-    internal static int HrNonstandard(nome.Port.Cells cps, int from, int slash, int to, nome.Port.Cells key, nome.Port.Cells values, nome.Port.Cells points, nome.Port.Bytes why) {
+    internal static int HrNonstandard(nome.Port.Cells cps, int from, int lend, int slash, int to, nome.Port.Cells key, nome.Port.Cells values, nome.Port.Cells points, nome.Port.Bytes why) {
         // libhyphen's `pattern/change,start,cut` (README.nonstandard), as
         // kin/scripts/hyphen.py reads it: where the pattern wins an odd point
         // inside its change region the region's letters become `change`,
@@ -862,7 +1159,11 @@ public static class Hyphenreg {
         // the text after the break the source's own; `points` gets
         // `[count (slot length letters...)...]`. Any other odd point is
         // refused; a pattern with no odd point in its region never changes
-        // a word and is read as a plain one.
+        // a word and is read as a plain one. Without `,start,cut` (or with
+        // a cut of 0) the change is the whole pattern's letters bar its dots,
+        // libhyphen's reading; a change with no `=` marks no break and its
+        // pattern is read as the plain one (Albanian's `a3dh4/e`).
+        // The letters end at `lend`, the slash or a white space before it.
         nome.Port.CellsDrop(points, 0);
         nome.Port.Cells fields = nome.Port.NewCells();
         nome.Port.Cells span = nome.Port.NewCells();
@@ -877,14 +1178,13 @@ public static class Hyphenreg {
             }
             i += 1;
         }
-        if (nome.Port.CellsLen(fields) < 6) {
-            return HrFailRun(why, HrPNsShape(), cps, from, to);
-        }
         int c0 = nome.Port.CellsAt(fields, 0);
         int c1 = nome.Port.CellsAt(fields, 1);
         int eq = -1;
         int eqs = 0;
         int j = c0;
+        int start = 1;
+        int cut = 0;
         while (j < c1) {
             if (nome.Port.CellsAt(cps, j) == 61) {
                 eq = j;
@@ -892,16 +1192,33 @@ public static class Hyphenreg {
             }
             j += 1;
         }
-        if (eqs != 1) {
+        if (eqs > 1) {
             return HrFailRun(why, HrPNsShape(), cps, from, to);
         }
-        int start = HrInt(cps, nome.Port.CellsAt(fields, 2), nome.Port.CellsAt(fields, 3));
-        int cut = HrInt(cps, nome.Port.CellsAt(fields, 4), nome.Port.CellsAt(fields, 5));
+        if (nome.Port.CellsLen(fields) >= 6) {
+            start = HrInt(cps, nome.Port.CellsAt(fields, 2), nome.Port.CellsAt(fields, 3));
+            cut = HrInt(cps, nome.Port.CellsAt(fields, 4), nome.Port.CellsAt(fields, 5));
+        }
         if ((start < 0) || (cut < 0)) {
             return HrFailRun(why, HrPNsShape(), cps, from, to);
         }
-        if (HrLetters(cps, from, slash, key, values, why) < 0) {
+        if (HrLetters(cps, from, lend, 1, key, values, why) < 0) {
             return -1;
+        }
+        if (eqs == 0) {
+            return 0;
+        }
+        if (cut == 0) {
+            int z = 0;
+            while (z < nome.Port.CellsLen(key)) {
+                if (nome.Port.CellsAt(key, z) != 46) {
+                    cut += 1;
+                }
+                z += 1;
+            }
+        }
+        if (nome.Port.CellsLen(fields) < 6) {
+            start = 1;
         }
         int first = start - 1;
         int kn = nome.Port.CellsLen(key);
@@ -972,11 +1289,15 @@ public static class Hyphenreg {
     internal static int HrPattern(nome.Port.Cells cps, int from, int to, int nonstandard, nome.Port.Cells nodes, nome.Port.Cells pats, nome.Port.Cells vals, nome.Port.Cells alts, nome.Port.Bytes why) {
         // One pattern token or line, `/` read as non-standard when the
         // format has them (dic).
+        // A .dic line's pattern ends at its first white space, as
+        // libhyphen reads no further; a non-standard one's change may hold
+        // some (Hungarian `gic5csetek/cs=,3,1 ,1,9`).
         nome.Port.Cells key = nome.Port.NewCells();
         nome.Port.Cells values = nome.Port.NewCells();
         nome.Port.Cells points = nome.Port.NewCells();
         int slash = -1;
         int i = from;
+        int white = to;
         if (nonstandard == 1) {
             while ((i < to) && (slash < 0)) {
                 if (nome.Port.CellsAt(cps, i) == 47) {
@@ -984,15 +1305,28 @@ public static class Hyphenreg {
                 }
                 i += 1;
             }
+            i = from;
+            while ((i < to) && (white == to)) {
+                if (HrWhite(nome.Port.CellsAt(cps, i)) == 1) {
+                    white = i;
+                }
+                i += 1;
+            }
         }
         if (slash >= 0) {
-            if (HrNonstandard(cps, from, slash, to, key, values, points, why) < 0) {
+            int lend = slash;
+            if (white < slash) {
+                lend = white;
+            }
+            if (HrNonstandard(cps, from, lend, slash, to, key, values, points, why) < 0) {
                 return -1;
             }
-        } else if (HrLetters(cps, from, to, key, values, why) < 0) {
+        } else if (HrLetters(cps, from, white, nonstandard, key, values, why) < 0) {
             return -1;
         }
-        if (HrPut(nodes, pats, vals, alts, key, values, points, 0) < 0) {
+        // A .dic pattern repeated replaces the earlier, as libhyphen's state
+        // table does; TeX refuses a repeat, and the max merge is the generator's.
+        if (HrPut(nodes, pats, vals, alts, key, values, points, nonstandard) < 0) {
             return HrFailRun(why, HrPNsRepeated(), cps, from, to);
         }
         return 0;
@@ -1100,10 +1434,51 @@ public static class Hyphenreg {
         }
         return HrWordAt(cps, from, word);
     }
-    internal static int HrDicLines(nome.Port.Cells cps, int from, nome.Port.Cells minima, nome.Port.Cells nodes, nome.Port.Cells pats, nome.Port.Cells vals, nome.Port.Cells alts, nome.Port.Bytes why) {
-        // A libhyphen dictionary's lines after the encoding line.
+    internal static int HrNohyphenLine(nome.Port.Cells cps, int from, int to, nome.Port.Cells nohy) {
+        // NOHYPHEN's strings after the keyword, comma-separated, onto `nohy`
+        // as [length code-points...] each (a later line replaces an earlier,
+        // an empty string is none, `’` read as `'` as a word's is). -1 when
+        // there are more than 255 or one is longer.
+        int i = from;
+        int count = 0;
+        nome.Port.CellsDrop(nohy, 0);
+        while ((i < to) && ((nome.Port.CellsAt(cps, i) == 32) || (nome.Port.CellsAt(cps, i) == 9))) {
+            i += 1;
+        }
+        while (i < to) {
+            int e = i;
+            while ((e < to) && (nome.Port.CellsAt(cps, e) != 44)) {
+                e += 1;
+            }
+            if (e > i) {
+                if (((e - i) > 255) || (count >= 255)) {
+                    return -1;
+                }
+                nome.Port.CellsPush(nohy, e - i);
+                int k = i;
+                while (k < e) {
+                    if (nome.Port.CellsAt(cps, k) == 8217) {
+                        nome.Port.CellsPush(nohy, 39);
+                    } else {
+                        nome.Port.CellsPush(nohy, nome.Port.CellsAt(cps, k));
+                    }
+                    k += 1;
+                }
+                count += 1;
+            }
+            i = e + 1;
+        }
+        return 0;
+    }
+    internal static int HrDicLines(nome.Port.Cells cps, int from, nome.Port.Cells minima, nome.Port.Cells nodes, nome.Port.Cells pats, nome.Port.Cells vals, nome.Port.Cells alts, nome.Port.Cells nodes2, nome.Port.Cells pats2, nome.Port.Cells vals2, nome.Port.Cells alts2, nome.Port.Cells levels, nome.Port.Cells nohy, nome.Port.Bytes why) {
+        // A libhyphen dictionary's lines after the encoding line; those after
+        // a NEXTLEVEL go to the second builder. `levels` gets [levels
+        // compound-left compound-right] and `nohy` NOHYPHEN's strings, both
+        // the first level's (hyphen.c reads the top dictionary's only), as are
+        // the minima.
         int n = nome.Port.CellsLen(cps);
         int at = from;
+        int level = 0;
         nome.Port.Cells word = nome.Port.NewCells();
         nome.Port.Cells span = nome.Port.NewCells();
         while (at < n) {
@@ -1131,7 +1506,9 @@ public static class Hyphenreg {
                         HrSayLine(why, cps, a);
                         return -1;
                     }
-                    nome.Port.CellsSet(minima, 0, lv);
+                    if (level == 0) {
+                        nome.Port.CellsSet(minima, 0, lv);
+                    }
                     done = 1;
                 }
             }
@@ -1144,26 +1521,74 @@ public static class Hyphenreg {
                         HrSayLine(why, cps, a);
                         return -1;
                     }
-                    nome.Port.CellsSet(minima, 1, rv);
+                    if (level == 0) {
+                        nome.Port.CellsSet(minima, 1, rv);
+                    }
                     done = 1;
                 }
             }
             if (done == 0) {
                 HrSpell(word, HrWCompound());
                 if (HrPrefixAt(cps, a, b, word) == 1) {
+                    int side = 0;
+                    int skip = 21;
+                    int slot = 1;
+                    if ((a + 8) < b) {
+                        side = nome.Port.CellsAt(cps, a + 8);
+                    }
+                    if (side == 82) {
+                        skip = 22;
+                        slot = 2;
+                    }
+                    if (((side == 76) || (side == 82)) && ((a + skip) <= b)) {
+                        int cv = HrNumberAfter(cps, a + skip);
+                        if (cv < 0) {
+                            cv = 0;
+                        }
+                        if (cv > 63) {
+                            HrSay(why, HrPCompoundMinima());
+                            HrSayLine(why, cps, a);
+                            return -1;
+                        }
+                        if (level == 0) {
+                            nome.Port.CellsSet(levels, slot, cv);
+                        }
+                    }
+                    done = 1;
+                }
+            }
+            if (done == 0) {
+                HrSpell(word, HrWNohyphen());
+                if (HrPrefixAt(cps, a, b, word) == 1) {
+                    if (level == 0) {
+                        if (HrNohyphenLine(cps, a + 8, b, nohy) < 0) {
+                            HrSay(why, HrPNohyphen());
+                            HrSayLine(why, cps, a);
+                            return -1;
+                        }
+                    }
                     done = 1;
                 }
             }
             if (done == 0) {
                 HrSpell(word, HrWNextlevel());
                 if (HrPrefixAt(cps, a, b, word) == 1) {
-                    HrSay(why, HrPNextlevel());
-                    HrSayLine(why, cps, a);
-                    return -1;
+                    if (level == 1) {
+                        HrSay(why, HrPNextlevel());
+                        HrSayLine(why, cps, a);
+                        return -1;
+                    }
+                    level = 1;
+                    nome.Port.CellsSet(levels, 0, 1);
+                    done = 1;
                 }
             }
             if ((done == 0) && (ligated == 0)) {
-                if (HrPattern(cps, a, b, 1, nodes, pats, vals, alts, why) < 0) {
+                if (level == 0) {
+                    if (HrPattern(cps, a, b, 1, nodes, pats, vals, alts, why) < 0) {
+                        return -1;
+                    }
+                } else if (HrPattern(cps, a, b, 1, nodes2, pats2, vals2, alts2, why) < 0) {
                     return -1;
                 }
             }
@@ -1350,6 +1775,17 @@ public static class Hyphenreg {
         }
         return 0;
     }
+    internal static int HrPushSymbol(nome.Port.Cells @out, int sym) {
+        // A record's symbol: one unit below 63, else 63 and the symbol less
+        // 63 in two (a wide alphabet, `nome.hyphen`'s `hy-record-symbol`).
+        if (sym < 63) {
+            nome.Port.CellsPush(@out, sym);
+            return 1;
+        }
+        nome.Port.CellsPush(@out, 63);
+        HrFixed(@out, sym - 63, 2);
+        return 3;
+    }
     internal static int HrSymbol(nome.Port.Cells alphabet, int cp) {
         int lo = 0;
         int hi = nome.Port.CellsLen(alphabet) - 1;
@@ -1451,7 +1887,7 @@ public static class Hyphenreg {
             }
             n += 1;
         }
-        if (nome.Port.CellsLen(alphabet) >= 64) {
+        if (nome.Port.CellsLen(alphabet) > 4095) {
             HrSay(why, HrPAlphabet());
             HrSayInt(why, nome.Port.CellsLen(alphabet));
             return -1;
@@ -1579,6 +2015,9 @@ public static class Hyphenreg {
             }
             int f = last + ((2 * kids) + (4 * entry));
             int rsize = 1 + sum;
+            if (HrSymbol(alphabet, nome.Port.CellsAt(nodes, m * 4)) >= 63) {
+                rsize = 3 + sum;
+            }
             if ((f >= 1048576) || (sum >= 1048576)) {
                 HrSay(why, HrPTooLarge());
                 return -1;
@@ -1606,7 +2045,7 @@ public static class Hyphenreg {
                 int node = nome.Port.CellsAt(stack, nome.Port.CellsLen(stack) - 1);
                 int nf = nome.Port.CellsAt(flags, node);
                 nome.Port.CellsDrop(stack, nome.Port.CellsLen(stack) - 1);
-                nome.Port.CellsPush(body, HrSymbol(alphabet, nome.Port.CellsAt(nodes, node * 4)));
+                HrPushSymbol(body, HrSymbol(alphabet, nome.Port.CellsAt(nodes, node * 4)));
                 HrVarint(body, nf);
                 if ((((nf / 2) % 2) == 1) && ((nf % 2) == 0)) {
                     HrVarint(body, nome.Port.CellsAt(below, node));
@@ -1621,15 +2060,25 @@ public static class Hyphenreg {
             top = nome.Port.CellsAt(nodes, (top * 4) + 2);
         }
         int asize = nome.Port.CellsLen(alphabet);
-        int entriesAt = (1 + (7 * asize)) + (4 * nd);
-        int recordsAt = entriesAt + nome.Port.CellsLen(eunits);
+        int hdr = 1;
         int s = 0;
+        // A wide alphabet (64 or more) is 0 then its size in two units.
+        if (asize >= 64) {
+            hdr = 3;
+        }
+        int entriesAt = (hdr + (7 * asize)) + (4 * nd);
+        int recordsAt = entriesAt + nome.Port.CellsLen(eunits);
         if ((recordsAt + nome.Port.CellsLen(body)) >= 16777216) {
             HrSay(why, HrPTooLarge());
             return -1;
         }
         nome.Port.CellsDrop(units, 0);
-        nome.Port.CellsPush(units, asize);
+        if (hdr == 3) {
+            nome.Port.CellsPush(units, 0);
+            HrFixed(units, asize, 2);
+        } else {
+            nome.Port.CellsPush(units, asize);
+        }
         while (s < asize) {
             HrFixed(units, nome.Port.CellsAt(alphabet, s), 3);
             s += 1;
@@ -1741,7 +2190,8 @@ public static class Hyphenreg {
         return c;
     }
     internal static int HrEncoding(byte[] src, int from, int to) {
-        // A libhyphen encoding line: 0 UTF-8, 1 ISO8859-1, -1 another.
+        // A libhyphen encoding line: 0 UTF-8, 1 ISO8859-1, 2 + k the 8-bit
+        // set k of `nome.charsets`, -1 another. Case and `-`/`_` aside.
         int a = from;
         int b = to;
         nome.Port.Cells name = nome.Port.NewCells();
@@ -1755,7 +2205,7 @@ public static class Hyphenreg {
         i = a;
         while (i < b) {
             int c = HrUpper(nome.Port.BlobU8(src, i));
-            if (c != 45) {
+            if ((c != 45) && (c != 95)) {
                 nome.Port.CellsPush(name, c);
             }
             i += 1;
@@ -1776,11 +2226,17 @@ public static class Hyphenreg {
                 return 1;
             }
         }
+        int k = Charsets.CsFind(name);
+        if (k >= 0) {
+            return 2 + k;
+        }
         return -1;
     }
-    internal static int HrRead(int format, byte[] source, nome.Port.Cells minima, nome.Port.Cells nodes, nome.Port.Cells pats, nome.Port.Cells vals, nome.Port.Cells alts, nome.Port.Bytes why) {
+    internal static int HrRead(int format, byte[] source, nome.Port.Cells minima, nome.Port.Cells nodes, nome.Port.Cells pats, nome.Port.Cells vals, nome.Port.Cells alts, nome.Port.Cells nodes2, nome.Port.Cells pats2, nome.Port.Cells vals2, nome.Port.Cells alts2, nome.Port.Cells levels, nome.Port.Cells nohy, nome.Port.Bytes why) {
         // The source's patterns and exceptions into the builder, and its
-        // minima into `minima`. 0, or -1 and words in `why`.
+        // minima into `minima`; a .dic's second level (NEXTLEVEL) into the
+        // second builder, `levels` [1 compound-left compound-right]. 0, or -1
+        // and words in `why`.
         nome.Port.Cells cps = nome.Port.NewCells();
         nome.Port.Cells clean = nome.Port.NewCells();
         nome.Port.Cells blk = nome.Port.NewCells();
@@ -1809,12 +2265,39 @@ public static class Hyphenreg {
         }
         int bad = HrDecode(source, skip, latin1, cps);
         if (bad >= 0) {
-            HrSay(why, HrPUtf8());
+            if (latin1 == 0) {
+                HrSay(why, HrPUtf8());
+            } else {
+                HrSay(why, HrPCharset());
+            }
             HrSayInt(why, bad);
             return -1;
         }
         if (format == HrDic()) {
-            return HrDicLines(cps, body - skip, minima, nodes, pats, vals, alts, why);
+            if (HrDicLines(cps, body - skip, minima, nodes, pats, vals, alts, nodes2, pats2, vals2, alts2, levels, nohy, why) < 0) {
+                return -1;
+            }
+            if (nome.Port.CellsAt(levels, 0) == 1) {
+                if ((nome.Port.CellsLen(alts) > 0) || (nome.Port.CellsLen(alts2) > 0)) {
+                    HrSay(why, HrPTwoLevelNs());
+                    return -1;
+                }
+                if (nome.Port.CellsLen(pats) == 0) {
+                    if (nome.Port.CellsLen(nohy) > 0) {
+                        HrSay(why, HrPNohyphenAlone());
+                        return -1;
+                    }
+                    // An empty first level splits no word: one level, the second.
+                    nome.Port.CellsDrop(nodes, 0);
+                    nome.Port.CellsAppend(nodes, nodes2, 0, nome.Port.CellsLen(nodes2));
+                    nome.Port.CellsDrop(pats, 0);
+                    nome.Port.CellsAppend(pats, pats2, 0, nome.Port.CellsLen(pats2));
+                    nome.Port.CellsDrop(vals, 0);
+                    nome.Port.CellsAppend(vals, vals2, 0, nome.Port.CellsLen(vals2));
+                    nome.Port.CellsSet(levels, 0, 0);
+                }
+            }
+            return 0;
         }
         if (format == HrTex()) {
             HrTexMinima(cps, minima);
@@ -1824,6 +2307,8 @@ public static class Hyphenreg {
             return HrTokens(clean, 0, nome.Port.CellsLen(clean), 2, nodes, pats, vals, alts, why);
         }
         int found = HrBlock(clean, HrWPatterns(), blk);
+        nome.Port.Cells macros = nome.Port.NewCells();
+        nome.Port.Cells ex = nome.Port.NewCells();
         if (found < 0) {
             HrSay(why, HrPUnclosed());
             return -1;
@@ -1832,7 +2317,21 @@ public static class Hyphenreg {
             HrSay(why, HrPNoPatternsBlock());
             return -1;
         }
-        if (HrTokens(clean, nome.Port.CellsAt(blk, 0), nome.Port.CellsAt(blk, 1), 0, nodes, pats, vals, alts, why) < 0) {
+        int p0 = nome.Port.CellsAt(blk, 0);
+        int p1 = nome.Port.CellsAt(blk, 1);
+        int badDef = HrMacros(clean, 0, p0, macros);
+        if (badDef >= 0) {
+            int cleanN = nome.Port.CellsLen(clean);
+            int badEnd = HrNameEnd(clean, badDef + 1, cleanN);
+            return HrFailRun(why, HrPTexMacro(), clean, badDef, badEnd);
+        }
+        // The block with its macros expanded, after the text before it so
+        // that a refusal counts its line.
+        nome.Port.CellsAppend(ex, clean, 0, p0);
+        if (HrExpand(clean, p0, p1, macros, ex, 0, why) < 0) {
+            return -1;
+        }
+        if (HrTokens(ex, p0, nome.Port.CellsLen(ex), 0, nodes, pats, vals, alts, why) < 0) {
             return -1;
         }
         int more = HrBlock(clean, HrWHyphenation(), blk);
@@ -1841,7 +2340,14 @@ public static class Hyphenreg {
             return -1;
         }
         if (more > 0) {
-            if (HrTokens(clean, nome.Port.CellsAt(blk, 0), nome.Port.CellsAt(blk, 1), 1, nodes, pats, vals, alts, why) < 0) {
+            int h0 = nome.Port.CellsAt(blk, 0);
+            int h1 = nome.Port.CellsAt(blk, 1);
+            nome.Port.CellsDrop(ex, 0);
+            nome.Port.CellsAppend(ex, clean, 0, h0);
+            if (HrExpand(clean, h0, h1, macros, ex, 0, why) < 0) {
+                return -1;
+            }
+            if (HrTokens(ex, h0, nome.Port.CellsLen(ex), 1, nodes, pats, vals, alts, why) < 0) {
                 return -1;
             }
         }
@@ -1891,23 +2397,42 @@ public static class Hyphenreg {
         nome.Port.Cells alts = nome.Port.NewCells();
         nome.Port.Cells units = nome.Port.NewCells();
         int failed = 0;
+        nome.Port.Cells nodes2 = nome.Port.NewCells();
+        nome.Port.Cells pats2 = nome.Port.NewCells();
+        nome.Port.Cells vals2 = nome.Port.NewCells();
+        nome.Port.Cells alts2 = nome.Port.NewCells();
+        nome.Port.Cells units2 = nome.Port.NewCells();
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.Cells nohy = nome.Port.NewCells();
         nome.Port.CellsPush(minima, 2);
         nome.Port.CellsPush(minima, 2);
+        nome.Port.CellsPush(levels, 0);
+        nome.Port.CellsPush(levels, 0);
+        nome.Port.CellsPush(levels, 0);
         nome.Port.CellsPush(nodes, 0);
         nome.Port.CellsPush(nodes, -1);
         nome.Port.CellsPush(nodes, -1);
         nome.Port.CellsPush(nodes, -1);
+        nome.Port.CellsPush(nodes2, 0);
+        nome.Port.CellsPush(nodes2, -1);
+        nome.Port.CellsPush(nodes2, -1);
+        nome.Port.CellsPush(nodes2, -1);
         if (HrTag(tag, lower) == 0) {
             HrSay(why, HrPTag());
             failed = 1;
         }
         if (failed == 0) {
-            if (HrRead(HrFormat(format), source, minima, nodes, pats, vals, alts, why) < 0) {
+            if (HrRead(HrFormat(format), source, minima, nodes, pats, vals, alts, nodes2, pats2, vals2, alts2, levels, nohy, why) < 0) {
                 failed = 1;
             }
         }
         if (failed == 0) {
             if (HrBuild(nodes, pats, vals, alts, units, why) < 0) {
+                failed = 1;
+            }
+        }
+        if ((failed == 0) && (nome.Port.CellsAt(levels, 0) == 1)) {
+            if (HrBuild(nodes2, pats2, vals2, alts2, units2, why) < 0) {
                 failed = 1;
             }
         }
@@ -1942,10 +2467,14 @@ public static class Hyphenreg {
         int tn = nome.Port.CellsLen(lower);
         int un = nome.Port.CellsLen(units);
         int alt = 0;
+        int ext = 0;
         if (nome.Port.CellsLen(alts) > 0) {
             alt = 1;
         }
-        nome.Port.CellsPush(list, ((1 + tn) + 5) + un);
+        if (nome.Port.CellsAt(levels, 0) == 1) {
+            ext = (4 + nome.Port.CellsLen(units2)) + (1 + nome.Port.CellsLen(nohy));
+        }
+        nome.Port.CellsPush(list, (((1 + tn) + 5) + un) + ext);
         nome.Port.CellsPush(list, tn);
         nome.Port.CellsAppend(list, lower, 0, tn);
         nome.Port.CellsPush(list, nome.Port.CellsAt(minima, 0));
@@ -1954,6 +2483,21 @@ public static class Hyphenreg {
         nome.Port.CellsPush(list, HrTurkic(lower));
         nome.Port.CellsPush(list, un);
         nome.Port.CellsAppend(list, units, 0, un);
+        if (ext > 0) {
+            int strings = 0;
+            int q = 0;
+            while (q < nome.Port.CellsLen(nohy)) {
+                strings += 1;
+                q = (q + 1) + nome.Port.CellsAt(nohy, q);
+            }
+            nome.Port.CellsPush(list, 1);
+            nome.Port.CellsPush(list, nome.Port.CellsAt(levels, 1));
+            nome.Port.CellsPush(list, nome.Port.CellsAt(levels, 2));
+            nome.Port.CellsPush(list, nome.Port.CellsLen(units2));
+            nome.Port.CellsAppend(list, units2, 0, nome.Port.CellsLen(units2));
+            nome.Port.CellsPush(list, strings);
+            nome.Port.CellsAppend(list, nohy, 0, nome.Port.CellsLen(nohy));
+        }
         return 1;
     }
     public static int HrUnits(nome.Port.Cells list, byte[] tag, nome.Port.Cells @out) {
@@ -1981,27 +2525,69 @@ public static class Hyphenreg {
         nome.Port.BytesPush(@out, v % 256);
         return 0;
     }
+    internal static int HrRecExt(nome.Port.Cells list, int at) {
+        // Where record `at`'s second level starts, or -1 for one level.
+        int tn = nome.Port.CellsAt(list, at + 1);
+        int u = ((at + 2) + tn) + 4;
+        int e = (u + 1) + nome.Port.CellsAt(list, u);
+        if (e < ((at + 1) + nome.Port.CellsAt(list, at))) {
+            return e;
+        }
+        return -1;
+    }
+    internal static int HrNohySize(nome.Port.Cells list, int e) {
+        // A second level's NOHYPHEN strings as the blob holds them, in bytes.
+        int nh = (e + 4) + nome.Port.CellsAt(list, e + 3);
+        int nc = nome.Port.CellsAt(list, nh);
+        int size = 1;
+        int q = nh + 1;
+        int k = 0;
+        while (k < nc) {
+            size += 1 + (3 * nome.Port.CellsAt(list, q));
+            q = (q + 1) + nome.Port.CellsAt(list, q);
+            k += 1;
+        }
+        return size;
+    }
     public static int HrPack(nome.Port.Cells list, nome.Port.Bytes @out) {
         // The registry as the blob `nome.hyphen` reads (its layout is
-        // there): nothing for an empty one. Answers how many dictionaries.
+        // there): nothing for an empty one. Answers how many directory
+        // records, two for a dictionary of two levels.
         int count = 0;
         int at = 0;
         int tags = 0;
+        int extra = 0;
         while (at < nome.Port.CellsLen(list)) {
+            int e0 = HrRecExt(list, at);
             count += 1;
             tags += nome.Port.CellsAt(list, at + 1);
+            if (e0 >= 0) {
+                count += 1;
+                extra += HrNohySize(list, e0);
+            }
             at = (at + nome.Port.CellsAt(list, at)) + 1;
         }
         if (count == 0) {
             return 0;
         }
-        int tagAt = 4 + (16 * count);
-        int trieAt = (4 + (16 * count)) + tags;
+        int dirEnd = 4 + (16 * count);
+        int tagAt = dirEnd;
+        int nhAt = dirEnd + tags;
+        int trieAt = (dirEnd + tags) + extra;
         HrPutBe32(@out, count);
         at = 0;
         while (at < nome.Port.CellsLen(list)) {
             int tn = nome.Port.CellsAt(list, at + 1);
             int m = (at + 2) + tn;
+            int e1 = HrRecExt(list, at);
+            int lv = 0;
+            int cl = 0;
+            int cr = 0;
+            if (e1 >= 0) {
+                lv = 1;
+                cl = nome.Port.CellsAt(list, e1 + 1);
+                cr = nome.Port.CellsAt(list, e1 + 2);
+            }
             HrPutBe32(@out, trieAt);
             HrPutBe32(@out, tagAt);
             nome.Port.BytesPush(@out, tn);
@@ -2009,11 +2595,26 @@ public static class Hyphenreg {
             nome.Port.BytesPush(@out, nome.Port.CellsAt(list, m + 1));
             nome.Port.BytesPush(@out, nome.Port.CellsAt(list, m + 2));
             nome.Port.BytesPush(@out, nome.Port.CellsAt(list, m + 3));
-            nome.Port.BytesPush(@out, 0);
-            nome.Port.BytesPush(@out, 0);
-            nome.Port.BytesPush(@out, 0);
+            nome.Port.BytesPush(@out, lv);
+            nome.Port.BytesPush(@out, cl);
+            nome.Port.BytesPush(@out, cr);
             tagAt += tn;
             trieAt += nome.Port.CellsAt(list, m + 4);
+            if (e1 >= 0) {
+                // The second level's record: found by no tag.
+                HrPutBe32(@out, trieAt);
+                HrPutBe32(@out, nhAt);
+                nome.Port.BytesPush(@out, 0);
+                nome.Port.BytesPush(@out, nome.Port.CellsAt(list, m));
+                nome.Port.BytesPush(@out, nome.Port.CellsAt(list, m + 1));
+                nome.Port.BytesPush(@out, 0);
+                nome.Port.BytesPush(@out, nome.Port.CellsAt(list, m + 3));
+                nome.Port.BytesPush(@out, 2);
+                nome.Port.BytesPush(@out, cl);
+                nome.Port.BytesPush(@out, cr);
+                trieAt += nome.Port.CellsAt(list, e1 + 3);
+                nhAt += HrNohySize(list, e1);
+            }
             at = (at + nome.Port.CellsAt(list, at)) + 1;
         }
         at = 0;
@@ -2028,13 +2629,48 @@ public static class Hyphenreg {
         }
         at = 0;
         while (at < nome.Port.CellsLen(list)) {
+            int e2 = HrRecExt(list, at);
+            if (e2 >= 0) {
+                int nh = (e2 + 4) + nome.Port.CellsAt(list, e2 + 3);
+                int nc = nome.Port.CellsAt(list, nh);
+                int q = nh + 1;
+                int s = 0;
+                nome.Port.BytesPush(@out, nc);
+                while (s < nc) {
+                    int ln = nome.Port.CellsAt(list, q);
+                    int j = 0;
+                    nome.Port.BytesPush(@out, ln);
+                    while (j < ln) {
+                        int cp = nome.Port.CellsAt(list, (q + 1) + j);
+                        nome.Port.BytesPush(@out, (cp / 65536) % 256);
+                        nome.Port.BytesPush(@out, (cp / 256) % 256);
+                        nome.Port.BytesPush(@out, cp % 256);
+                        j += 1;
+                    }
+                    q = (q + 1) + ln;
+                    s += 1;
+                }
+            }
+            at = (at + nome.Port.CellsAt(list, at)) + 1;
+        }
+        at = 0;
+        while (at < nome.Port.CellsLen(list)) {
             int tn3 = nome.Port.CellsAt(list, at + 1);
             int u = ((at + 2) + tn3) + 4;
             int un = nome.Port.CellsAt(list, u);
-            int q = 0;
-            while (q < un) {
-                nome.Port.BytesPush(@out, nome.Port.CellsAt(list, (u + 1) + q));
-                q += 1;
+            int e3 = HrRecExt(list, at);
+            int r = 0;
+            while (r < un) {
+                nome.Port.BytesPush(@out, nome.Port.CellsAt(list, (u + 1) + r));
+                r += 1;
+            }
+            if (e3 >= 0) {
+                int un2 = nome.Port.CellsAt(list, e3 + 3);
+                int r2 = 0;
+                while (r2 < un2) {
+                    nome.Port.BytesPush(@out, nome.Port.CellsAt(list, (e3 + 4) + r2));
+                    r2 += 1;
+                }
             }
             at = (at + nome.Port.CellsAt(list, at)) + 1;
         }

@@ -62,7 +62,7 @@ public static class Hyphenregtest {
         nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\n% a comment\nLEFTHYPHENMIN 1\na1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), 24, "a libhyphen dictionary");
         nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\na1\n.ba2\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 1, 1), 4, "a word-start pattern");
         nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a12b"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), -1, "two digits in a row");
-        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1b,"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), -1, "a character no pattern holds");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1b"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), -1, "a control character no pattern holds");
         nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("tex"), nome.Port.TextBlob("a1"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), -1, "a TeX file without a block");
         nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("pdf"), nome.Port.TextBlob("a1"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), -1, "a format nome does not read");
     }
@@ -142,10 +142,220 @@ public static class Hyphenregtest {
         nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nas5szon2y\n"), nome.Port.TextCells("asszony")), 200, "a plain break adds none");
         nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nc1k/k=k,1,2\n"), nome.Port.TextCells("acka")), -1, "a change that removes a letter is refused");
         nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nc1k/xk=k,1,2\n"), nome.Port.TextCells("acka")), -1, "a change that rewrites a kept letter before the break is refused");
-        nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nas5szon2y/sz,2,1\n"), nome.Port.TextCells("asszony")), -1, "a change without `=` is refused");
+        nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nas5szon2y/sz,2,1\n"), nome.Port.TextCells("asszony")), 200, "a change without `=` marks no break: its pattern is read as the plain one");
+        nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nas5szon2y/asz=szony\n"), nome.Port.TextCells("asszony")), 211, "without start and cut the change is the whole pattern");
+        nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nas5szon2y/a=s=z,1,3\n"), nome.Port.TextCells("asszony")), -1, "a change with two `=` is refused");
         nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nas5szon2y/sz=,9,1\n"), nome.Port.TextCells("asszony")), -1, "a change outside its pattern is refused");
         nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nas5szon2y/sz=,2,1\nas5szon2y\n"), nome.Port.TextCells("asszony")), -1, "a repeated non-standard pattern is refused");
         nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nas2szon2y/sz=,2,1\n"), nome.Port.TextCells("asszony")), 0, "no odd point in its region: it never changes a word");
-        nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nNEXTLEVEL\nas5szon2y\n"), nome.Port.TextCells("asszony")), -1, "a second level is refused");
+        nome.Port.AssertEq(Insert(nome.Port.TextBlob("UTF-8\nb1b\nNEXTLEVEL\nas5szon2y/sz=,2,1\n"), nome.Port.TextCells("asszony")), -1, "a non-standard pattern in a two-level dictionary is refused");
+    }
+    internal static int Utf8Of(nome.Port.Cells cps, nome.Port.Cells @out) {
+        int i = 0;
+        while (i < nome.Port.CellsLen(cps)) {
+            int cp = nome.Port.CellsAt(cps, i);
+            if (cp < 128) {
+                nome.Port.CellsPush(@out, cp);
+            } else if (cp < 2048) {
+                nome.Port.CellsPush(@out, 192 + (cp / 64));
+                nome.Port.CellsPush(@out, 128 + (cp % 64));
+            } else {
+                nome.Port.CellsPush(@out, 224 + (cp / 4096));
+                nome.Port.CellsPush(@out, 128 + ((cp / 64) % 64));
+                nome.Port.CellsPush(@out, 128 + (cp % 64));
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int WideSource(nome.Port.Cells c, int extra) {
+        // `a1 e1 я2ω` and `extra` more one-letter patterns `x1`, Cyrillic,
+        // Greek then Hebrew: past 63 letters the alphabet is wide. From 70,
+        // `ז2ח` too, two letters numbered past 63.
+        int i = 0;
+        nome.Port.CellsPush(c, 97);
+        nome.Port.CellsPush(c, 49);
+        nome.Port.CellsPush(c, 32);
+        nome.Port.CellsPush(c, 101);
+        nome.Port.CellsPush(c, 49);
+        nome.Port.CellsPush(c, 32);
+        nome.Port.CellsPush(c, 1103);
+        nome.Port.CellsPush(c, 50);
+        nome.Port.CellsPush(c, 969);
+        nome.Port.CellsPush(c, 32);
+        if (extra >= 70) {
+            nome.Port.CellsPush(c, 1494);
+            nome.Port.CellsPush(c, 50);
+            nome.Port.CellsPush(c, 1495);
+            nome.Port.CellsPush(c, 32);
+        }
+        while (i < extra) {
+            int cp = 1072 + i;
+            if (i >= 32) {
+                cp = 945 + (i - 32);
+            }
+            if (i >= 57) {
+                cp = 1488 + (i - 57);
+            }
+            nome.Port.CellsPush(c, cp);
+            nome.Port.CellsPush(c, 49);
+            nome.Port.CellsPush(c, 32);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int WideTopUnit(int extra) {
+        // The largest unit of the registered trie: six bits, under 64.
+        nome.Port.Cells c = nome.Port.NewCells();
+        nome.Port.Cells b = nome.Port.NewCells();
+        nome.Port.Cells list = nome.Port.NewCells();
+        nome.Port.Bytes msg = nome.Port.NewBytes();
+        nome.Port.Cells units = nome.Port.NewCells();
+        int top = 0;
+        int i = 0;
+        WideSource(c, extra);
+        Utf8Of(c, b);
+        if (Hyphenreg.HrRegister(list, nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.CellsBlob(b), msg) == 0) {
+            return -1;
+        }
+        Hyphenreg.HrUnits(list, nome.Port.TextBlob("pl"), units);
+        while (i < nome.Port.CellsLen(units)) {
+            if (nome.Port.CellsAt(units, i) > top) {
+                top = nome.Port.CellsAt(units, i);
+            }
+            i += 1;
+        }
+        return top;
+    }
+    internal static int WideBreaks(int extra, nome.Port.Cells word) {
+        nome.Port.Cells c = nome.Port.NewCells();
+        nome.Port.Cells b = nome.Port.NewCells();
+        WideSource(c, extra);
+        Utf8Of(c, b);
+        return Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.CellsBlob(b), nome.Port.TextCells("pl"), word, 1, 1);
+    }
+    [Xunit.Fact]
+    public static void TestADictionaryOfMoreThan63LettersIsAWideTrie() {
+        // Each listed letter scores the gap after it 1, `я2ω` puts 2 between
+        // я and ω and `ז2ח` 2 between ז and ח: Liang's maximum. The alphabet is
+        // `a`, `e` and the extra letters (я is extra 31, ω 56, א 57).
+        nome.Port.AssertEq(WideBreaks(60, nome.Port.TextCells("bаяωb")), 24, "narrow, 62 letters");
+        nome.Port.AssertEq(WideBreaks(80, nome.Port.TextCells("bаяωb")), 24, "wide, 84 letters, the same breaks");
+        nome.Port.AssertEq(WideBreaks(80, nome.Port.TextCells("bаαאb")), 234, "letters numbered past 63");
+        nome.Port.AssertEq(WideBreaks(80, nome.Port.TextCells("bזחb")), 3, "a pattern of two of them");
+        nome.Port.AssertEq(WideBreaks(80, nome.Port.TextCells("bדb")), 2, "symbol 62, one unit");
+        nome.Port.AssertEq(WideBreaks(80, nome.Port.TextCells("bהb")), 2, "symbol 63, the first escaped");
+        nome.Port.AssertEq(WideTopUnit(62), 63, "every unit of a wide trie is six bits");
+        nome.Port.AssertEq(WideTopUnit(80), 63, "however many letters");
+        nome.Port.AssertEq(WideBreaks(61, nome.Port.TextCells("bαאb")), 23, "an alphabet of 63, the last narrow one");
+        nome.Port.AssertEq(WideBreaks(62, nome.Port.TextCells("bαאb")), 23, "and of 64, the first wide one");
+    }
+    [Xunit.Fact]
+    public static void TestAPatternLetterMayBePunctuationOrASymbol() {
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("grc"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1 4δ᾿"), nome.Port.TextCells("grc"), nome.Port.TextCells("bababa"), 2, 2), 24, "Greek's psili, a modifier symbol");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("cu"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1 8꙾8"), nome.Port.TextCells("cu"), nome.Port.TextCells("bababa"), 2, 2), 24, "Church Slavonic's kavyka");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("am"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1 2፡1"), nome.Port.TextCells("am"), nome.Port.TextCells("baba፡ba"), 2, 2), 25, "Ethiopic's wordspace, a letter of the word");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("be"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\nб1`\na1\n"), nome.Port.TextCells("be"), nome.Port.TextCells("aб`a"), 1, 1), 12, "Belarusian's grave accent");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1 b\\1"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), -1, "never TeX's backslash");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1 b1"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), -1, "nor a private-use character");
+    }
+    [Xunit.Fact]
+    public static void TestADicReadsWhatLibhyphenReads() {
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\na21\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), 24, "two digits in a row: the last");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\na12\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), 0, "the last even");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a21"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), -1, "TeX's are still refused");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\na2\na1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), 24, "a repeated pattern replaces the earlier");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\na1 % a remark\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), 24, "a line's pattern ends at white space");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\nNOHYPHEN ba\na1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), 24, "NOHYPHEN in one level is read past");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\nNEXTLEVEL\na1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), 24, "an empty first level is one level");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\nb1b\nNEXTLEVEL\na1\nNEXTLEVEL\ne1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), -1, "a third level is refused");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\nNOHYPHEN ba\nNEXTLEVEL\na1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 2, 2), -1, "NOHYPHEN without a first level's patterns");
+    }
+    [Xunit.Fact]
+    public static void TestNextlevelSplitsACompoundAndHyphenatesItsParts() {
+        // Level one: a boundary between two b's. Level two: a break after
+        // each a. `ababbaba` is `abab` + `baba`: the boundary after four
+        // letters, `a-bab` and `ba-ba` inside, and the compound minima (2)
+        // drop `aba-b` and `b-aba` at the boundary (hyphen.c's arithmetic).
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\nLEFTHYPHENMIN 1\nRIGHTHYPHENMIN 1\nb1b\nNEXTLEVEL\na1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("ababbaba"), 1, 1), 1346, "no compound minima");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\nCOMPOUNDLEFTHYPHENMIN 2\nCOMPOUNDRIGHTHYPHENMIN 2\nb1b\nNEXTLEVEL\na1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("ababbaba"), 1, 1), 146, "the compound minima");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\nb2b\nNEXTLEVEL\na1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("ababbaba"), 1, 1), 136, "no boundary: the second level alone");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\nNOHYPHEN ba\nq1q\nNEXTLEVEL\na1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 1, 1), 0, "NOHYPHEN clears the gaps either side");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\nNOHYPHEN zz,x\nq1q\nNEXTLEVEL\na1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("baxba"), 1, 1), 0, "of each string it names");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.TextBlob("UTF-8\nq1q\nNEXTLEVEL\nNOHYPHEN ba\na1\n"), nome.Port.TextCells("pl"), nome.Port.TextCells("bababa"), 1, 1), 24, "but only the first level's");
+    }
+    internal static int EightBit(int which) {
+        // `a`-like letters in 8-bit sets: 0 ISO8859-2 `ą` (0xB1), 1 KOI8-R
+        // `а` (0xC1), 2 cp1252's undefined 0x81.
+        nome.Port.Cells c = nome.Port.NewCells();
+        nome.Port.Cells w = nome.Port.NewCells();
+        if (which == 0) {
+            nome.Port.CellsPush(c, 73);
+            nome.Port.CellsPush(c, 83);
+            nome.Port.CellsPush(c, 79);
+            nome.Port.CellsPush(c, 56);
+            nome.Port.CellsPush(c, 56);
+            nome.Port.CellsPush(c, 53);
+            nome.Port.CellsPush(c, 57);
+            nome.Port.CellsPush(c, 45);
+            nome.Port.CellsPush(c, 50);
+            nome.Port.CellsPush(c, 10);
+            nome.Port.CellsPush(c, 177);
+            nome.Port.CellsPush(c, 49);
+            nome.Port.CellsPush(c, 10);
+            nome.Port.CellsPush(w, 98);
+            nome.Port.CellsPush(w, 261);
+            nome.Port.CellsPush(w, 98);
+            nome.Port.CellsPush(w, 261);
+            nome.Port.CellsPush(w, 98);
+            nome.Port.CellsPush(w, 261);
+        }
+        if (which == 1) {
+            nome.Port.CellsPush(c, 75);
+            nome.Port.CellsPush(c, 79);
+            nome.Port.CellsPush(c, 73);
+            nome.Port.CellsPush(c, 56);
+            nome.Port.CellsPush(c, 45);
+            nome.Port.CellsPush(c, 82);
+            nome.Port.CellsPush(c, 10);
+            nome.Port.CellsPush(c, 193);
+            nome.Port.CellsPush(c, 49);
+            nome.Port.CellsPush(c, 10);
+            nome.Port.CellsPush(w, 1073);
+            nome.Port.CellsPush(w, 1072);
+            nome.Port.CellsPush(w, 1073);
+            nome.Port.CellsPush(w, 1072);
+            nome.Port.CellsPush(w, 1073);
+            nome.Port.CellsPush(w, 1072);
+        }
+        if (which == 2) {
+            nome.Port.CellsPush(c, 99);
+            nome.Port.CellsPush(c, 112);
+            nome.Port.CellsPush(c, 49);
+            nome.Port.CellsPush(c, 50);
+            nome.Port.CellsPush(c, 53);
+            nome.Port.CellsPush(c, 50);
+            nome.Port.CellsPush(c, 10);
+            nome.Port.CellsPush(c, 129);
+            nome.Port.CellsPush(c, 49);
+            nome.Port.CellsPush(c, 10);
+            nome.Port.CellsPush(w, 98);
+            nome.Port.CellsPush(w, 97);
+        }
+        return Breaks(nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), nome.Port.CellsBlob(c), nome.Port.TextCells("pl"), w, 2, 2);
+    }
+    [Xunit.Fact]
+    public static void TestADicInAn8BitSetIsDecoded() {
+        nome.Port.AssertEq(EightBit(0), 24, "ISO8859-2");
+        nome.Port.AssertEq(EightBit(1), 24, "KOI8-R");
+        nome.Port.AssertEq(EightBit(2), -1, "a byte its set leaves undefined");
+    }
+    [Xunit.Fact]
+    public static void TestATexFileSMacrosAreExpanded() {
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("eo"), nome.Port.TextBlob("tex"), nome.Port.TextBlob("\\def\\v#1{#11 }\\patterns{\\v{a} \\v{e}}"), nome.Port.TextCells("eo"), nome.Port.TextCells("bababa"), 2, 2), 24, "a one-parameter def");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("eo"), nome.Port.TextBlob("tex"), nome.Port.TextBlob("\\def\\w#1{#11 }\\edef\\v#1{\\w{#1}}\\patterns{\\v{a}}"), nome.Port.TextCells("eo"), nome.Port.TextCells("bababa"), 2, 2), 24, "one macro through another");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("eo"), nome.Port.TextBlob("tex"), nome.Port.TextBlob("\\def\\v{a1}\\patterns{\\v}"), nome.Port.TextCells("eo"), nome.Port.TextCells("bababa"), 2, 2), 24, "and one of no parameter");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("eo"), nome.Port.TextBlob("tex"), nome.Port.TextBlob("\\patterns{\\v{a}}"), nome.Port.TextCells("eo"), nome.Port.TextCells("bababa"), 2, 2), -1, "an undefined one is refused");
+        nome.Port.AssertEq(Breaks(nome.Port.TextBlob("eo"), nome.Port.TextBlob("tex"), nome.Port.TextBlob("\\def\\v#1#2{#1}\\patterns{a1}"), nome.Port.TextCells("eo"), nome.Port.TextCells("bababa"), 2, 2), -1, "as is one of two parameters");
     }
 }

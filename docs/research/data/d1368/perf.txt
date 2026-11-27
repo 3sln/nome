@@ -1,0 +1,16 @@
+D1368 vs main 9059592b (D1367), five interleaved rounds (order alternating), Go driver --stage=render --base --root, CPU s (children user+sys). small60 = smalldoc.py 0..59, book12 = benchbook.py 12, book12-hyphens-XX = the same with <html lang=XX> and p{hyphens:auto} (the English, French and Hungarian built-ins). No dictionary registered: the built-in paths, which walk the trie code a registered narrow dictionary walks.
+small60 base: min 1.525 median 1.573  1.573 1.546 1.609 1.525 1.621
+small60 head: min 1.505 median 1.520  1.669 1.505 1.520 1.512 1.638
+small60 outputs identical: True
+book12 base: min 0.644 median 0.670  0.672 0.737 0.670 0.644 0.664
+book12 head: min 0.650 median 0.688  0.689 0.688 0.699 0.651 0.650
+book12 outputs identical: True
+book12-hyphens-en base: min 0.694 median 0.711  0.730 0.711 0.775 0.696 0.694
+book12-hyphens-en head: min 0.697 median 0.730  0.731 0.730 0.751 0.697 0.703
+book12-hyphens-en outputs identical: True
+book12-hyphens-fr base: min 0.697 median 0.724  0.728 0.724 0.739 0.699 0.697
+book12-hyphens-fr head: min 0.690 median 0.700  0.740 0.711 0.695 0.690 0.700
+book12-hyphens-fr outputs identical: True
+book12-hyphens-hu base: min 0.753 median 0.760  0.788 0.760 0.753 0.784 0.754
+book12-hyphens-hu head: min 0.745 median 0.757  0.779 0.775 0.745 0.754 0.757
+book12-hyphens-hu outputs identical: True

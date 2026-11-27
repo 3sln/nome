@@ -42,11 +42,15 @@ func hyBuiltinHeader(dictionary int32) int32 {
 
 func HyMeta(reg []byte, dictionary int32, f int32) int32 {
 	// A dictionary's field: 0 its first unit, 1 left-min, 2 right-min,
-	// 3 has-non-standard-points, 4 Turkic case folding.
+	// 3 has-non-standard-points, 4 Turkic case folding, 5 levels,
+	// 6 and 7 the compound minima (B15's second level).
 	var builtin int32 = 11
 	if dictionary < builtin {
 		if f == 0 {
 			return hyBuiltinHeader(dictionary)
+		}
+		if f >= 5 {
+			return 0
 		}
 		if f == 4 {
 			if (dictionary < 0) || (dictionary >= 11) {
@@ -109,6 +113,9 @@ func HyRegisteredFind(reg []byte, text *port.Cells, from int32, to int32) int32 
 		if tlen > (to - from) {
 			same = 0
 		}
+		if port.BlobU8(reg, rec+13) == 2 {
+			same = 0
+		}
 		for (same == 1) && (i < tlen) {
 			if hyTagLower(textV[from+i]) != port.BlobU8(reg, tag+i) {
 				same = 0
@@ -164,13 +171,42 @@ func hyVarint(reg []byte, at int32) int32 {
 	return (x * 8) + n
 }
 
+func hyBase(reg []byte, header int32) int32 {
+	// Where a dictionary's alphabet starts. Its first unit is the
+	// alphabet's size, 1 to 63; a WIDE dictionary (B15: the Indic
+	// scripts, Thai, Ethiopic) has 0 there and the size in the next two.
+	if hyphtable.HyUnitIn(reg, header) == 0 {
+		return header + 3
+	}
+	return header + 1
+}
+
+func hySize(reg []byte, header int32) int32 {
+	var u int32 = hyphtable.HyUnitIn(reg, header)
+	if u == 0 {
+		return hyFixed(reg, header+1, 2)
+	}
+	return u
+}
+
+func hyRecordSymbol(reg []byte, at int32) int32 {
+	// A record's symbol times 4 plus the units it takes: one below 63,
+	// else 63 then the symbol less 63 in two units (a wide alphabet).
+	var u int32 = hyphtable.HyUnitIn(reg, at)
+	if u == 63 {
+		return ((63 + hyFixed(reg, at+1, 2)) * 4) + 3
+	}
+	return (u * 4) + 1
+}
+
 func hySymbol(reg []byte, header int32, cp int32) int32 {
 	// A letter's index in the dictionary's alphabet, or -1.
+	var base int32 = hyBase(reg, header)
 	var lo int32 = 0
-	var hi int32 = hyphtable.HyUnitIn(reg, header) - 1
+	var hi int32 = hySize(reg, header) - 1
 	for lo <= hi {
 		var mid int32 = lo + ((hi - lo) / 2)
-		var letter int32 = hyFixed(reg, (header+1)+(mid*3), 3)
+		var letter int32 = hyFixed(reg, base+(mid*3), 3)
 		if letter == cp {
 			return mid
 		}
@@ -192,18 +228,24 @@ func hyChild(reg []byte, first int32, symbol int32) int32 {
 	var at int32 = first
 	for at >= 0 {
 		var letter int32 = hyphtable.HyUnitIn(reg, at)
+		var width int32 = 1
+		if letter == 63 {
+			var wide int32 = hyRecordSymbol(reg, at)
+			letter = wide / 4
+			width = 3
+		}
 		if letter == symbol {
 			return at
 		}
 		if letter > symbol {
 			return -1
 		}
-		var packed int32 = hyVarint(reg, at+1)
+		var packed int32 = hyVarint(reg, at+width)
 		var flags int32 = packed / 8
 		if (flags % 2) == 1 {
 			return -1
 		}
-		at = (at + 1) + (packed % 8)
+		at = (at + width) + (packed % 8)
 		if ((flags / 2) % 2) == 1 {
 			var skip int32 = hyVarint(reg, at)
 			at = (at + (skip % 8)) + (skip / 8)
@@ -304,33 +346,245 @@ func hyWalk(reg []byte, dotted *port.Cells, out *port.Cells, alt *port.Cells, he
 	// Every pattern starting at dotted's `at`, shortest first: the
 	// walk down the trie along the word's symbols.
 	var dn int32 = int32(len(dottedV))
-	var size int32 = hyphtable.HyUnitIn(reg, header)
+	var u0 int32 = hyphtable.HyUnitIn(reg, header)
+	var base int32 = header + 1
+	var size int32 = u0
 	var first int32 = dottedV[at]
 	if first < 0 {
 		return 0
 	}
-	var relative int32 = hyFixed(reg, (header+1)+((size*3)+(first*4)), 4)
+	if u0 == 0 {
+		base = header + 3
+		size = hyFixed(reg, header+1, 2)
+	}
+	var relative int32 = hyFixed(reg, base+((size*3)+(first*4)), 4)
 	var node int32 = -1
 	var k int32 = at
 	if relative > 0 {
 		node = header + relative
 	}
 	for node >= 0 {
-		var packed int32 = hyVarint(reg, node+1)
+		var width int32 = 1
+		if hyphtable.HyUnitIn(reg, node) == 63 {
+			width = 3
+		}
+		var packed int32 = hyVarint(reg, node+width)
 		var flags int32 = packed / 8
 		var entry int32 = flags / 4
 		var kids int32 = (flags / 2) % 2
-		var child int32 = (node + 1) + (packed % 8)
+		var child int32 = (node + width) + (packed % 8)
 		if (kids == 1) && ((flags % 2) == 0) {
 			child += hyVarint(reg, child) % 8
 		}
 		if entry > 0 {
-			hyApply(reg, out, alt, header+hyFixed(reg, (header+1)+((size*7)+((entry-1)*4)), 4), at, hasAlts)
+			hyApply(reg, out, alt, header+hyFixed(reg, base+((size*7)+((entry-1)*4)), 4), at, hasAlts)
 		}
 		node = -1
 		k += 1
 		if (kids == 1) && (k < dn) {
 			node = hyChild(reg, child, dottedV[k])
+		}
+	}
+	return 0
+}
+
+func hyRaw(reg []byte, letters *port.Cells, from int32, to int32, dictionary int32, h *port.Cells) int32 {
+	lettersV := letters.V
+	// One level's points over `letters[from, to)` as a word of its own:
+	// `h` gets a value a letter, the gap after it, the last one 0.
+	var rd *port.Cells = port.NewCells()
+	var ro *port.Cells = port.NewCells()
+	var ra *port.Cells = port.NewCells()
+	var header int32 = HyMeta(reg, dictionary, 0)
+	var i int32 = from
+	port.CellsPush(rd, 46)
+	for i < to {
+		port.CellsPush(rd, lettersV[i])
+		i += 1
+	}
+	port.CellsPush(rd, 46)
+	var rn int32 = port.CellsLen(rd)
+	var k int32 = 0
+	var at int32 = 0
+	for k <= rn {
+		port.CellsPush(ro, 0)
+		k += 1
+	}
+	k = 0
+	for k < rn {
+		port.CellsSet(rd, k, hySymbol(reg, header, port.CellsAt(rd, k)))
+		k += 1
+	}
+	for at < (rn - 1) {
+		hyWalk(reg, rd, ro, ra, header, at, 0)
+		at += 1
+	}
+	port.CellsDrop(h, 0)
+	k = 0
+	for k < (to - from) {
+		if k < ((to - from) - 1) {
+			port.CellsPush(h, port.CellsAt(ro, k+2))
+		} else {
+			port.CellsPush(h, 0)
+		}
+		k += 1
+	}
+	return 0
+}
+
+func hyLevel(reg []byte, letters *port.Cells, from int32, to int32, dictionary int32, h *port.Cells, lend int32, rend int32, depth int32, work *port.Cells) int32 {
+	// `letters[from, to)` through the first level and, where it has no
+	// boundary, the second; `lend`/`rend` 1 where the part ends the word.
+	var ws int32 = to - from
+	var split int32 = 0
+	var begin int32 = 0
+	var i int32 = 0
+	hyRaw(reg, letters, from, to, dictionary, h)
+	if (depth < 32) && (port.CellsAt(work, 0) >= ws) {
+		split = 1
+		port.CellsSet(work, 0, port.CellsAt(work, 0)-ws)
+	}
+	for (split == 1) && (i < ws) {
+		if ((port.CellsAt(h, i) % 2) == 1) || ((begin > 0) && ((i + 1) == ws)) {
+			if (i - begin) > 0 {
+				var sub int32 = (i - begin) + 1
+				var h2 *port.Cells = port.NewCells()
+				var l2 int32 = lend
+				var r2 int32 = rend
+				var j int32 = 0
+				if sub >= ws {
+					sub = ws - 1
+				}
+				if sub < 1 {
+					sub = 1
+				}
+				if begin > 0 {
+					l2 = 0
+				}
+				if (port.CellsAt(h, i) % 2) == 1 {
+					r2 = 0
+				}
+				hyLevel(reg, letters, from+begin, (from+begin)+sub, dictionary, h2, l2, r2, depth+1, work)
+				for j < (i - begin) {
+					port.CellsSet(h, begin+j, port.CellsAt(h2, j))
+					j += 1
+				}
+			}
+			begin = i + 1
+		}
+		i += 1
+	}
+	if begin == 0 {
+		var cl int32 = HyMeta(reg, dictionary, 6)
+		var cr int32 = HyMeta(reg, dictionary, 7)
+		var q int32 = 0
+		var c int32 = 0
+		var p int32 = ws - 1
+		hyRaw(reg, letters, from, to, dictionary+1, h)
+		if lend == 0 {
+			for ((q + 1) < cl) && (q < ws) {
+				port.CellsSet(h, q, 0)
+				q += 1
+			}
+		}
+		if rend == 0 {
+			for (c < cr) && (p > 0) {
+				port.CellsSet(h, p, 0)
+				p -= 1
+				c += 1
+			}
+		}
+	}
+	return 0
+}
+
+func hyCp3(reg []byte, at int32) int32 {
+	return (((port.BlobU8(reg, at) * 256) + port.BlobU8(reg, at+1)) * 256) + port.BlobU8(reg, at+2)
+}
+
+func hyNohyphen(reg []byte, letters *port.Cells, h *port.Cells, dictionary int32) int32 {
+	lettersV := letters.V
+	hV := h.V
+	// NOHYPHEN: no break after a string's last letter or before its first.
+	var rec int32 = HyRegisteredRecord((dictionary + 1) - 11)
+	var at int32 = HyBe32(reg, rec+4)
+	var count int32 = port.BlobU8(reg, at)
+	var n int32 = int32(len(lettersV))
+	var p int32 = at + 1
+	var s int32 = 0
+	for s < count {
+		var slen int32 = port.BlobU8(reg, p)
+		var k int32 = 0
+		for (k + slen) <= n {
+			var same int32 = 1
+			var q int32 = 0
+			for (same == 1) && (q < slen) {
+				if lettersV[k+q] != hyCp3(reg, (p+1)+(q*3)) {
+					same = 0
+				}
+				q += 1
+			}
+			if same == 1 {
+				hV[(k+slen)-1] = 0
+				if k > 0 {
+					hV[k-1] = 0
+				}
+			}
+			k += 1
+		}
+		p = (p + 1) + (slen * 3)
+		s += 1
+	}
+	return 0
+}
+
+func hyTwoLevel(reg []byte, dotted *port.Cells, out *port.Cells, dictionary int32) int32 {
+	dottedV := dotted.V
+	outV := out.V
+	// A two-level dictionary's points, written into `out` as the walk
+	// writes them: the gap after letter j at j + 2.
+	var dn int32 = int32(len(dottedV))
+	var n int32 = dn - 2
+	var letters *port.Cells = port.NewCells()
+	var h *port.Cells = port.NewCells()
+	var work *port.Cells = port.NewCells()
+	var i int32 = 1
+	if n < 1 {
+		return 0
+	}
+	for i < (dn - 1) {
+		port.CellsPush(letters, dottedV[i])
+		i += 1
+	}
+	port.CellsPush(work, 32*(n+100))
+	hyLevel(reg, letters, 0, n, dictionary, h, 1, 1, 0, work)
+	hyNohyphen(reg, letters, h, dictionary)
+	var j int32 = 0
+	for j < n {
+		outV[j+2] = port.CellsAt(h, j)
+		j += 1
+	}
+	return 0
+}
+
+func HyWordChar(reg []byte, dictionary int32, cp int32) int32 {
+	// B15: 1 when a REGISTERED dictionary's patterns hold `cp` -- a
+	// character the caller would not take for a letter, punctuation or
+	// a symbol or a joiner -- so a word runs on through it, as TeX's
+	// lccode and libhyphen's bytes make it. Never the word boundary `.`
+	// or the hyphens `-` and `‐`, where a compound's parts are words.
+	if (cp == 46) || ((cp == 45) || (cp == 8208)) {
+		return 0
+	}
+	if dictionary < 11 {
+		return 0
+	}
+	if hySymbol(reg, HyMeta(reg, dictionary, 0), cp) >= 0 {
+		return 1
+	}
+	if HyMeta(reg, dictionary, 5) == 1 {
+		if hySymbol(reg, HyMeta(reg, dictionary+1, 0), cp) >= 0 {
+			return 1
 		}
 	}
 	return 0
@@ -374,6 +628,11 @@ func HyPointsIn(reg []byte, word *port.Cells, dotted *port.Cells, out *port.Cell
 			port.CellsPush(alt, -1)
 		}
 		k += 1
+	}
+	if dictionary >= 11 {
+		if HyMeta(reg, dictionary, 5) == 1 {
+			return hyTwoLevel(reg, dotted, out, dictionary)
+		}
 	}
 	var header int32 = HyMeta(reg, dictionary, 0)
 	var s int32 = 0

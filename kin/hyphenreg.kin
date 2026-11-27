@@ -16,24 +16,34 @@
 ;;   pat   hyph-utf8's `hyph-xx.pat.txt`, patterns separated by white space;
 ;;         a word with no digit is an exception, so the `.hyp.txt` may follow.
 ;;   dic   LibreOffice/Hunspell's `hyph_xx_YY.dic` (libhyphen): an encoding
-;;         line (UTF-8 or ISO8859-1), a pattern a line, LEFTHYPHENMIN and
-;;         RIGHTHYPHENMIN, and libhyphen's non-standard `pat1tern/change,
-;;         start,cut` where the change adds letters before the hyphen
-;;         (Hungarian `asz-szony`). COMPOUNDLEFTHYPHENMIN and
-;;         COMPOUNDRIGHTHYPHENMIN only qualify a second level and are read
-;;         past; NEXTLEVEL (that second level) is refused. Lines over the
-;;         presentation ligatures U+FB00-U+FB06 are left out, as the
-;;         generator leaves them out (HTML carries letters).
+;;         line (UTF-8, ISO8859-1 and the 8-bit sets of `nome.charsets`), a
+;;         pattern a line up to its first white space, LEFTHYPHENMIN and
+;;         RIGHTHYPHENMIN, two digits in a row the last (libhyphen writes each
+;;         over the one before), and libhyphen's non-standard `pat1tern/
+;;         change[,start,cut]` where the change adds letters before the
+;;         hyphen (Hungarian `asz-szony`); a change with no `=` marks no
+;;         break, so its pattern is read as the plain one. NEXTLEVEL (B15)
+;;         makes the lines before it a first level of COMPOUND-WORD patterns
+;;         and the lines after it the second, with that first level's
+;;         COMPOUNDLEFTHYPHENMIN, COMPOUNDRIGHTHYPHENMIN and NOHYPHEN -- the
+;;         way `nome.hyphen` walks it is hyphen.c's; a file of one level reads
+;;         those past, as libhyphen does. Lines over the presentation
+;;         ligatures U+FB00-U+FB06 are left out, as the generator leaves them
+;;         out (HTML carries letters).
 ;;
 ;; WHAT THE TRIE CANNOT HOLD IS REFUSED, NAMED, at registration: a character
-;; that is not a letter, mark, digit or one of `.'’‐-` and the joiners, two
-;; digits in a row, more than 63 distinct characters, a pattern of 63 letters
-;; or more, a non-standard change that removes letters or rewrites the text
-;; after the break, bytes that are not the encoding. Nothing here panics: a
-;; refusal is an answer of 0 and words in `msg`.
+;; that is not a letter, mark, number, punctuation, symbol or joiner (or is
+;; TeX's `\`, `{`, `}`), two digits in a row outside a .dic, more than 4,095
+;; distinct characters, a pattern of 63 letters or more, a non-standard change
+;; that removes letters or rewrites the text after the break, bytes that are
+;; not the encoding, a TeX macro other than a one-parameter `\def`. Nothing
+;; here panics: a refusal is an answer of 0 and words in `msg`.
 ;;
 ;; THE REGISTRY is a Cells the host's config owns, a record a dictionary:
 ;;   [size tag-length tag... left right has-alts turkic unit-count units...]
+;; and, for a dictionary of two levels, after them
+;;   [1 compound-left compound-right unit-count units... nohyphen-count
+;;    (length code-points...)...]
 ;; with `size` the record's length after it; a later registration for a tag
 ;; replaces the earlier one. `hr-pack` writes it as the blob `nome.hyphen`
 ;; reads (its layout is documented there).
@@ -48,6 +58,7 @@
             [nome.usedtext :refer [ut-hyphens ut-hyphen-language ut-lang-attr]]
             [nome.lines :refer [ln-hy-auto]]
             [nome.kwtable :refer [kw-space]]
+            [nome.charsets :refer [cs-find cs-byte]]
             [kin.lang :refer [defdata defn declarefn return let set while if comment do
                               and or + - * < > <= >= == != quot rem]]))
 
@@ -58,17 +69,17 @@
          "the format is not one nome reads: say tex (a hyph-utf8 .tex), pat (a hyph-utf8 .pat.txt, exceptions allowed as words without digits) or dic (a LibreOffice/Hunspell .dic)"
          "the language tag is not a well-formed BCP 47 tag (subtags of 1 to 8 letters or digits separated by -, the first of 2 to 8 letters or the private-use x)"
          "the bytes are not UTF-8 at byte "
-         "the first line names an encoding nome does not read: UTF-8 and ISO8859-1 are read, so convert the file (iconv) and make its first line UTF-8"
+         "the first line names an encoding nome does not read (UTF-8, ISO8859-1 to ISO8859-16, KOI8-R, KOI8-U, microsoft-cp1250 to microsoft-cp1258 and TIS620-2533 are read), so convert the file (iconv) and make its first line UTF-8"
          "there is no \\patterns{...} block"
          "a \\patterns or \\hyphenation block has no closing }"
          "a pattern has a character nome's patterns cannot hold, "
          "a pattern has two digits in a row: "
-         "a non-standard pattern is not pattern/change,start,cut with one = in its change: "
+         "a non-standard pattern is not pattern/change[,start,cut] with at most one = in its change: "
          "a non-standard change reaches outside its pattern: "
          "a non-standard change removes letters or rewrites the text after the break, which nome cannot print (only letters added before the hyphen): "
          "a non-standard pattern is repeated: "
-         "NEXTLEVEL starts a second level of (compound-word) patterns, which nome does not read"
-         "the dictionary uses more than 63 distinct characters, which nome's trie cannot hold: "
+         "a second NEXTLEVEL starts a third level of patterns, which neither libhyphen nor nome reads"
+         "the dictionary uses more than 4,095 distinct characters, which nome's trie cannot hold: "
          "the dictionary is too large for nome's trie"
          "the dictionary has no patterns"
          "a pattern is too long (62 letters at most): "
@@ -81,7 +92,14 @@
          "a pattern has no letters: "
          " in "
          ", "
-         "; and more"]
+         "; and more"
+         "the bytes are not the encoding its first line names, at byte "
+         "a pattern has a TeX control sequence nome does not expand: "
+         "a TeX macro nome cannot read (a \\def or \\edef of at most one parameter, #1, its argument in braces): "
+         "a dictionary of two levels (NEXTLEVEL) has a non-standard pattern, which nome reads in one level only"
+         "NOHYPHEN names more than 255 strings or one of more than 255 characters"
+         "the first level has NOHYPHEN strings but no patterns"
+         "COMPOUNDLEFTHYPHENMIN or COMPOUNDRIGHTHYPHENMIN is not a number from 0 to 63"]
   :accessors {^I32 hr-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 hr-p-prefix [] (return 0))
@@ -113,6 +131,13 @@
 (defn ^I32 hr-p-in [] (return 26))
 (defn ^I32 hr-p-comma [] (return 27))
 (defn ^I32 hr-p-more [] (return 28))
+(defn ^I32 hr-p-charset [] (return 29))
+(defn ^I32 hr-p-tex-control [] (return 30))
+(defn ^I32 hr-p-tex-macro [] (return 31))
+(defn ^I32 hr-p-two-level-ns [] (return 32))
+(defn ^I32 hr-p-nohyphen [] (return 33))
+(defn ^I32 hr-p-nohyphen-alone [] (return 34))
+(defn ^I32 hr-p-compound-minima [] (return 35))
 
 ;; The formats, as `hr-format` answers them.
 (defn ^:pub ^I32 hr-tex [] (return 1))
@@ -213,14 +238,18 @@
   (return 0))
 
 (defn ^:pub ^I32 hr-letter [^I32 c]
-  (comment "What a pattern's letter may be: a letter or a mark (General")
-  (comment "Category L or M), the joiners U+200C and U+200D an Indic")
-  (comment "pattern holds, the word boundary `.`, the apostrophes `'` and `’`,")
-  (comment "and the hyphens `‐` and `-`.")
-  (if (or (== c 46) (or (== c 39) (or (== c 8217) (or (== c 8208) (== c 45))))) (return 1))
+  (comment "What a pattern's letter may be: a character of General Category")
+  (comment "L, M, N, P or S -- a letter, mark, number, punctuation or symbol,")
+  (comment "the word boundary `.` and the apostrophes and hyphens among them --")
+  (comment "and the joiners U+200C and U+200D an Indic pattern holds. TeX's")
+  (comment "lccode and libhyphen's bytes make each such one a letter: Greek's")
+  (comment "psili U+1FBF, Church Slavonic's kavyka U+A67E, Ethiopic's wordspace")
+  (comment "U+1361, Belarusian's U+0060 (B15). Never TeX's `\\`, `{` or `}`. ASCII")
+  (comment "digits are a pattern's values and are read before this is asked.")
+  (if (or (== c 92) (or (== c 123) (== c 125))) (return 0))
   (if (or (== c 8204) (== c 8205)) (return 1))
   (let [^I32 cls (uc-class-of c)]
-    (if (and (>= cls 1) (<= cls 8)) (return 1)))
+    (if (and (>= cls 1) (<= cls 22)) (return 1)))
   (return 0))
 
 ;; ----------------------------------------------------------------- input
@@ -231,14 +260,20 @@
     (if (and (>= c lo) (<= c hi)) (return 1)))
   (return 0))
 
-(defn ^:pub ^I32 hr-decode [^Blob src ^I32 from ^I32 latin1 ^:mut ^Cells cps]
-  (comment "`src` from byte `from` as code points onto `cps`, UTF-8 checked")
-  (comment "strictly (no overlong form, surrogate or code point past")
-  (comment "U+10FFFF) or read as ISO8859-1. -1, or the byte that is not UTF-8.")
+(defn ^:pub ^I32 hr-decode [^Blob src ^I32 from ^I32 enc ^:mut ^Cells cps]
+  (comment "`src` from byte `from` as code points onto `cps`: `enc` 0 UTF-8,")
+  (comment "checked strictly (no overlong form, surrogate or code point past")
+  (comment "U+10FFFF), 1 ISO8859-1, 2 + k the 8-bit set k of `nome.charsets`.")
+  (comment "-1, or the byte that is not the encoding.")
   (let [^I32 n (blob-len src) ^:mut ^I32 i from]
     (while (< i n)
       (let [^I32 c (blob-u8 src i)]
-        (if (or (< c 128) (== latin1 1))
+        (if (and (>= enc 2) (>= c 128))
+          (let [^I32 mapped (cs-byte (- enc 2) c)]
+            (if (< mapped 0) (return i))
+            (cells-push cps mapped)
+            (set i (+ i 1)))
+        (if (or (< c 128) (== enc 1))
           (do (cells-push cps c) (set i (+ i 1)))
           (if (and (>= c 194) (<= c 223))
             (do (if (== (hr-cont src (+ i 1) 128 191) 0) (return i))
@@ -266,7 +301,7 @@
                                         (+ (* (- (blob-u8 src (+ i 2)) 128) 64)
                                            (- (blob-u8 src (+ i 3)) 128)))))
                   (set i (+ i 4)))
-                (return i)))))))
+                (return i))))))))
     (return -1)))
 
 (defn ^I32 hr-word-at [^Cells cps ^I32 at ^Cells word]
@@ -328,6 +363,13 @@
     (do (cells-push word 78) (cells-push word 69) (cells-push word 88) (cells-push word 84)
         (cells-push word 76) (cells-push word 69) (cells-push word 86) (cells-push word 69)
         (cells-push word 76)))
+  (if (== k 10)
+    (do (cells-push word 78) (cells-push word 79) (cells-push word 72) (cells-push word 89)
+        (cells-push word 80) (cells-push word 72) (cells-push word 69) (cells-push word 78)))
+  (if (== k 11)
+    (do (cells-push word 100) (cells-push word 101) (cells-push word 102)))
+  (if (== k 12)
+    (do (cells-push word 101) (cells-push word 100) (cells-push word 101) (cells-push word 102)))
   (return (cells-len word)))
 
 (defn ^I32 hr-w-patterns [] (return 0))
@@ -340,6 +382,9 @@
 (defn ^I32 hr-w-righthyphenmin [] (return 7))
 (defn ^I32 hr-w-compound [] (return 8))
 (defn ^I32 hr-w-nextlevel [] (return 9))
+(defn ^I32 hr-w-nohyphen [] (return 10))
+(defn ^I32 hr-w-def [] (return 11))
+(defn ^I32 hr-w-edef [] (return 12))
 
 (defn ^I32 hr-number-after [^Cells cps ^I32 at]
   (comment "The decimal number after white space from `at`, or -1.")
@@ -386,6 +431,18 @@
         (set i (+ i 1)))))
   (return 0))
 
+(defn ^I32 hr-group-end [^Cells cps ^I32 open]
+  (comment "The `}` closing the `{` at `open`, braces nested, or -1.")
+  (let [^I32 n (cells-len cps) ^:mut ^I32 depth 0 ^:mut ^I32 i open]
+    (while (< i n)
+      (let [^I32 c (cells-at cps i)]
+        (if (== c 123) (set depth (+ depth 1)))
+        (if (== c 125)
+          (do (set depth (- depth 1))
+              (if (== depth 0) (return i))))
+        (set i (+ i 1)))))
+  (return -1))
+
 (defn ^I32 hr-block [^Cells cps ^I32 kind ^:mut ^Cells blk]
   (comment "`\\patterns{...}` (kind 0) or `\\hyphenation{...}` (1): the")
   (comment "first name followed, past white space, by `{`; blk gets the")
@@ -398,14 +455,128 @@
             (let [^:mut ^I32 j (+ at (cells-len word))]
               (while (and (< j n) (== (hr-white (cells-at cps j)) 1)) (set j (+ j 1)))
               (if (and (< j n) (== (cells-at cps j) 123))
-                (let [^:mut ^I32 e (+ j 1)]
-                  (while (and (< e n) (!= (cells-at cps e) 125)) (set e (+ e 1)))
-                  (if (>= e n) (return -1))
+                (let [^I32 e (hr-group-end cps j)]
+                  (if (< e 0) (return -1))
                   (cells-drop blk 0)
                   (cells-push blk (+ j 1))
                   (cells-push blk e)
                   (return 1)))
               (set at (+ at 1)))))))
+  (return 0))
+
+;; ------------------------------------------------------------ TeX macros
+;;
+;; B15: hyph-utf8's Esperanto builds its patterns with macros, `\def\adj#1{#1a.
+;; #1aj. ...}` and `\nom{1a2d}` inside \patterns. What is mechanical is read:
+;; a `\def` or `\edef` of a control word with no parameter or one, `#1`, its
+;; body in braces, and inside a block each use expanded, its argument in
+;; braces, until no control sequence is left (an `\edef` expanded where it is
+;; used, which is the same while nothing is defined twice). Any other control
+;; sequence in a block is refused, named.
+
+(defn ^I32 hr-tex-letter [^I32 c]
+  (if (or (and (>= c 65) (<= c 90)) (and (>= c 97) (<= c 122))) (return 1))
+  (return 0))
+
+(defn ^I32 hr-name-end [^Cells cps ^I32 at ^I32 to]
+  (comment "Past a control sequence's name from `at`, just after its `\\`:")
+  (comment "a control word's letters, else one character.")
+  (let [^:mut ^I32 i at]
+    (while (and (< i to) (== (hr-tex-letter (cells-at cps i)) 1)) (set i (+ i 1)))
+    (if (and (== i at) (< i to)) (return (+ i 1)))
+    (return i)))
+
+(defn ^I32 hr-same-run [^Cells cps ^I32 from ^I32 to ^Cells word]
+  (if (!= (- to from) (cells-len word)) (return 0))
+  (return (hr-word-at cps from word)))
+
+(defn ^I32 hr-macros [^Cells cps ^I32 from ^I32 to ^:mut ^Cells macros]
+  (comment "Every `\\def` and `\\edef` in `cps[from, to)` onto `macros`, a")
+  (comment "record each, `[name-length name... parameters body-length body...]`.")
+  (comment "-1, or where one nome cannot read starts.")
+  (let [^Cells wdef (new-cells) ^Cells wedef (new-cells) ^:mut ^I32 i from]
+    (hr-spell wdef (hr-w-def))
+    (hr-spell wedef (hr-w-edef))
+    (while (< i to)
+      (if (!= (cells-at cps i) 92)
+        (set i (+ i 1))
+        (let [^I32 ne (hr-name-end cps (+ i 1) to)]
+          (if (or (== (hr-same-run cps (+ i 1) ne wdef) 1) (== (hr-same-run cps (+ i 1) ne wedef) 1))
+            (let [^:mut ^I32 j ne ^:mut ^I32 params 0]
+              (while (and (< j to) (== (hr-white (cells-at cps j)) 1)) (set j (+ j 1)))
+              (if (or (>= j to) (!= (cells-at cps j) 92)) (return i))
+              (let [^I32 me (hr-name-end cps (+ j 1) to)]
+                (if (== me (+ j 1)) (return i))
+                (cells-push macros (- me (+ j 1)))
+                (cells-append macros cps (+ j 1) (- me (+ j 1)))
+                (set j me)
+                (if (and (< (+ j 1) to) (and (== (cells-at cps j) 35) (== (cells-at cps (+ j 1)) 49)))
+                  (do (set params 1) (set j (+ j 2))))
+                (if (and (< j to) (== (cells-at cps j) 35)) (return i))
+                (while (and (< j to) (== (hr-white (cells-at cps j)) 1)) (set j (+ j 1)))
+                (if (or (>= j to) (!= (cells-at cps j) 123)) (return i))
+                (let [^I32 shut (hr-group-end cps j)]
+                  (if (or (< shut 0) (>= shut to)) (return i))
+                  (cells-push macros params)
+                  (cells-push macros (- shut (+ j 1)))
+                  (cells-append macros cps (+ j 1) (- shut (+ j 1)))
+                  (set i (+ shut 1)))))
+            (set i ne))))))
+  (return -1))
+
+(defn ^I32 hr-macro-find [^Cells macros ^Cells cps ^I32 from ^I32 to]
+  (comment "The record the last `\\def` of the name `cps[from, to)` made, or -1.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 found -1 ^I32 n (cells-len macros)]
+    (while (< at n)
+      (let [^I32 nl (cells-at macros at) ^:mut ^I32 same 1 ^:mut ^I32 k 0]
+        (if (!= nl (- to from)) (set same 0))
+        (while (and (== same 1) (< k nl))
+          (do (if (!= (cells-at macros (+ (+ at 1) k)) (cells-at cps (+ from k))) (set same 0))
+              (set k (+ k 1))))
+        (if (== same 1) (set found at))
+        (set at (+ (+ at (+ nl 3)) (cells-at macros (+ (+ at nl) 2))))))
+    (return found)))
+
+(defn ^I32 hr-expand [^Cells cps ^I32 from ^I32 to ^Cells macros ^:mut ^Cells out ^I32 depth
+                      ^:mut ^Bytes why]
+  (comment "`cps[from, to)` onto `out` with every macro use expanded, each")
+  (comment "newline a use spanned kept after it so lines still count. 0, or -1")
+  (comment "and words in `why`.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (let [^I32 c (cells-at cps i)]
+        (if (!= c 92)
+          (do (cells-push out c) (set i (+ i 1)))
+          (let [^I32 ne (hr-name-end cps (+ i 1) to)
+                ^I32 m (hr-macro-find macros cps (+ i 1) ne)]
+            (if (or (< m 0) (> depth 16))
+              (return (hr-fail-run why (hr-p-tex-control) cps i ne)))
+            (let [^I32 nl (cells-at macros m)
+                  ^I32 params (cells-at macros (+ (+ m 1) nl))
+                  ^I32 bl (cells-at macros (+ (+ m 2) nl))
+                  ^I32 body (+ (+ m 3) nl)
+                  ^Cells made (new-cells)
+                  ^:mut ^I32 a0 0 ^:mut ^I32 a1 0 ^:mut ^I32 j ne ^:mut ^I32 q 0]
+              (if (== params 1)
+                (do (while (and (< j to) (== (hr-white (cells-at cps j)) 1)) (set j (+ j 1)))
+                    (if (or (>= j to) (!= (cells-at cps j) 123))
+                      (return (hr-fail-run why (hr-p-tex-macro) cps i ne)))
+                    (let [^I32 shut (hr-group-end cps j)]
+                      (if (or (< shut 0) (>= shut to))
+                        (return (hr-fail-run why (hr-p-tex-macro) cps i ne)))
+                      (set a0 (+ j 1))
+                      (set a1 shut)
+                      (set j (+ shut 1)))))
+              (while (< q bl)
+                (let [^I32 b (cells-at macros (+ body q))]
+                  (if (and (== b 35) (and (< (+ q 1) bl) (== (cells-at macros (+ (+ body q) 1)) 49)))
+                    (do (cells-append made cps a0 (- a1 a0)) (set q (+ q 2)))
+                    (do (cells-push made b) (set q (+ q 1))))))
+              (if (< (hr-expand made 0 (cells-len made) macros out (+ depth 1) why) 0) (return -1))
+              (let [^:mut ^I32 w i]
+                (while (< w j)
+                  (do (if (== (cells-at cps w) 10) (cells-push out 10)) (set w (+ w 1)))))
+              (set i j)))))))
   (return 0))
 
 ;; --------------------------------------------------------------- builder
@@ -464,22 +635,26 @@
         (cells-set nodes (+ (* node 4) 3) p)
         (return 1)))))
 
-(defn ^I32 hr-letters [^Cells cps ^I32 from ^I32 to ^:mut ^Cells key ^:mut ^Cells values
+(defn ^I32 hr-letters [^Cells cps ^I32 from ^I32 to ^I32 dic ^:mut ^Cells key ^:mut ^Cells values
                        ^:mut ^Bytes why]
   (comment "A pattern's letters and its value at each gap, the digit before")
   (comment "each letter and the one after the last (Liang's notation). -1 and")
   (comment "words in `why` for a character a pattern cannot hold, two digits")
-  (comment "in a row, no letters, or 62 letters or more.")
+  (comment "in a row (in a .dic the last of them, as libhyphen writes each over")
+  (comment "the one before: German's `aktionärs11ausschüsse`), no letters, or")
+  (comment "62 letters or more.")
   (cells-drop key 0)
   (cells-drop values 0)
   (let [^:mut ^I32 i from ^:mut ^I32 pending 0 ^:mut ^I32 digit 0]
     (while (< i to)
       (let [^I32 c (cells-at cps i)]
         (if (== (hr-digit c) 1)
-          (do (if (== digit 1) (return (hr-fail-run why (hr-p-digits) cps from to)))
+          (do (if (and (== digit 1) (== dic 0)) (return (hr-fail-run why (hr-p-digits) cps from to)))
               (set pending (- c 48))
               (set digit 1))
-          (do (if (== (hr-letter c) 0)
+          (do (if (== c 92)
+                (return (hr-fail-run why (hr-p-tex-control) cps from to)))
+              (if (== (hr-letter c) 0)
                 (do (hr-say why (hr-p-char))
                     (hr-say-hex why c)
                     (hr-say why (hr-p-in))
@@ -513,7 +688,7 @@
           (set i (+ i 1))))
     (return v)))
 
-(defn ^I32 hr-nonstandard [^Cells cps ^I32 from ^I32 slash ^I32 to ^:mut ^Cells key
+(defn ^I32 hr-nonstandard [^Cells cps ^I32 from ^I32 lend ^I32 slash ^I32 to ^:mut ^Cells key
                            ^:mut ^Cells values ^:mut ^Cells points ^:mut ^Bytes why]
   (comment "libhyphen's `pattern/change,start,cut` (README.nonstandard), as")
   (comment "kin/scripts/hyphen.py reads it: where the pattern wins an odd point")
@@ -523,7 +698,11 @@
   (comment "the text after the break the source's own; `points` gets")
   (comment "`[count (slot length letters...)...]`. Any other odd point is")
   (comment "refused; a pattern with no odd point in its region never changes")
-  (comment "a word and is read as a plain one.")
+  (comment "a word and is read as a plain one. Without `,start,cut` (or with")
+  (comment "a cut of 0) the change is the whole pattern's letters bar its dots,")
+  (comment "libhyphen's reading; a change with no `=` marks no break and its")
+  (comment "pattern is read as the plain one (Albanian's `a3dh4/e`).")
+  (comment "The letters end at `lend`, the slash or a white space before it.")
   (cells-drop points 0)
   (let [^Cells fields (new-cells) ^Cells span (new-cells)
         ^:mut ^I32 i (+ slash 1) ^:mut ^I32 field (+ slash 1)]
@@ -534,17 +713,25 @@
                 (cells-push fields (cells-at span 1))
                 (set field (+ i 1))))
           (set i (+ i 1))))
-    (if (< (cells-len fields) 6) (return (hr-fail-run why (hr-p-ns-shape) cps from to)))
     (let [^I32 c0 (cells-at fields 0) ^I32 c1 (cells-at fields 1)
-          ^:mut ^I32 eq -1 ^:mut ^I32 eqs 0 ^:mut ^I32 j c0]
+          ^:mut ^I32 eq -1 ^:mut ^I32 eqs 0 ^:mut ^I32 j c0
+          ^:mut ^I32 start 1 ^:mut ^I32 cut 0]
       (while (< j c1)
         (do (if (== (cells-at cps j) 61) (do (set eq j) (set eqs (+ eqs 1))))
             (set j (+ j 1))))
-      (if (!= eqs 1) (return (hr-fail-run why (hr-p-ns-shape) cps from to)))
-      (let [^I32 start (hr-int cps (cells-at fields 2) (cells-at fields 3))
-            ^I32 cut (hr-int cps (cells-at fields 4) (cells-at fields 5))]
-        (if (or (< start 0) (< cut 0)) (return (hr-fail-run why (hr-p-ns-shape) cps from to)))
-        (if (< (hr-letters cps from slash key values why) 0) (return -1))
+      (if (> eqs 1) (return (hr-fail-run why (hr-p-ns-shape) cps from to)))
+      (if (>= (cells-len fields) 6)
+        (do (set start (hr-int cps (cells-at fields 2) (cells-at fields 3)))
+            (set cut (hr-int cps (cells-at fields 4) (cells-at fields 5)))))
+      (if (or (< start 0) (< cut 0)) (return (hr-fail-run why (hr-p-ns-shape) cps from to)))
+      (if (< (hr-letters cps from lend 1 key values why) 0) (return -1))
+      (if (== eqs 0) (return 0))
+      (if (== cut 0)
+        (let [^:mut ^I32 z 0]
+          (while (< z (cells-len key))
+            (do (if (!= (cells-at key z) 46) (set cut (+ cut 1))) (set z (+ z 1))))))
+      (if (< (cells-len fields) 6) (set start 1))
+      (do
         (let [^:mut ^I32 first (- start 1)
               ^I32 kn (cells-len key)
               ^I32 before-n (- eq c0)
@@ -593,16 +780,27 @@
                        ^:mut ^Bytes why]
   (comment "One pattern token or line, `/` read as non-standard when the")
   (comment "format has them (dic).")
+  (comment "A .dic line's pattern ends at its first white space, as")
+  (comment "libhyphen reads no further; a non-standard one's change may hold")
+  (comment "some (Hungarian `gic5csetek/cs=,3,1 ,1,9`).")
   (let [^Cells key (new-cells) ^Cells values (new-cells) ^Cells points (new-cells)
-        ^:mut ^I32 slash -1 ^:mut ^I32 i from]
+        ^:mut ^I32 slash -1 ^:mut ^I32 i from ^:mut ^I32 white to]
     (if (== nonstandard 1)
-      (while (and (< i to) (< slash 0))
-        (do (if (== (cells-at cps i) 47) (set slash i))
-            (set i (+ i 1)))))
+      (do (while (and (< i to) (< slash 0))
+            (do (if (== (cells-at cps i) 47) (set slash i))
+                (set i (+ i 1))))
+          (set i from)
+          (while (and (< i to) (== white to))
+            (do (if (== (hr-white (cells-at cps i)) 1) (set white i))
+                (set i (+ i 1))))))
     (if (>= slash 0)
-      (if (< (hr-nonstandard cps from slash to key values points why) 0) (return -1))
-      (if (< (hr-letters cps from to key values why) 0) (return -1)))
-    (if (< (hr-put nodes pats vals alts key values points 0) 0)
+      (let [^:mut ^I32 lend slash]
+        (if (< white slash) (set lend white))
+        (if (< (hr-nonstandard cps from lend slash to key values points why) 0) (return -1)))
+      (if (< (hr-letters cps from white nonstandard key values why) 0) (return -1)))
+    (comment "A .dic pattern repeated replaces the earlier, as libhyphen's state")
+    (comment "table does; TeX refuses a repeat, and the max merge is the generator's.")
+    (if (< (hr-put nodes pats vals alts key values points nonstandard) 0)
       (return (hr-fail-run why (hr-p-ns-repeated) cps from to)))
     (return 0)))
 
@@ -671,11 +869,38 @@
   (if (> (+ from (cells-len word)) to) (return 0))
   (return (hr-word-at cps from word)))
 
+(defn ^I32 hr-nohyphen-line [^Cells cps ^I32 from ^I32 to ^:mut ^Cells nohy]
+  (comment "NOHYPHEN's strings after the keyword, comma-separated, onto `nohy`")
+  (comment "as [length code-points...] each (a later line replaces an earlier,")
+  (comment "an empty string is none, `’` read as `'` as a word's is). -1 when")
+  (comment "there are more than 255 or one is longer.")
+  (let [^:mut ^I32 i from ^:mut ^I32 count 0]
+    (cells-drop nohy 0)
+    (while (and (< i to) (or (== (cells-at cps i) 32) (== (cells-at cps i) 9))) (set i (+ i 1)))
+    (while (< i to)
+      (let [^:mut ^I32 e i]
+        (while (and (< e to) (!= (cells-at cps e) 44)) (set e (+ e 1)))
+        (if (> e i)
+          (do (if (or (> (- e i) 255) (>= count 255)) (return -1))
+              (cells-push nohy (- e i))
+              (let [^:mut ^I32 k i]
+                (while (< k e)
+                  (do (if (== (cells-at cps k) 8217) (cells-push nohy 39) (cells-push nohy (cells-at cps k)))
+                      (set k (+ k 1)))))
+              (set count (+ count 1))))
+        (set i (+ e 1)))))
+  (return 0))
+
 (defn ^I32 hr-dic-lines [^Cells cps ^I32 from ^:mut ^Cells minima
                          ^:mut ^Cells nodes ^:mut ^Cells pats ^:mut ^Cells vals ^:mut ^Cells alts
-                         ^:mut ^Bytes why]
-  (comment "A libhyphen dictionary's lines after the encoding line.")
-  (let [^I32 n (cells-len cps) ^:mut ^I32 at from
+                         ^:mut ^Cells nodes2 ^:mut ^Cells pats2 ^:mut ^Cells vals2 ^:mut ^Cells alts2
+                         ^:mut ^Cells levels ^:mut ^Cells nohy ^:mut ^Bytes why]
+  (comment "A libhyphen dictionary's lines after the encoding line; those after")
+  (comment "a NEXTLEVEL go to the second builder. `levels` gets [levels")
+  (comment "compound-left compound-right] and `nohy` NOHYPHEN's strings, both")
+  (comment "the first level's (hyphen.c reads the top dictionary's only), as are")
+  (comment "the minima.")
+  (let [^I32 n (cells-len cps) ^:mut ^I32 at from ^:mut ^I32 level 0
         ^Cells word (new-cells) ^Cells span (new-cells)]
     (while (< at n)
       (let [^:mut ^I32 end at ^:mut ^I32 ligated 0]
@@ -691,7 +916,7 @@
                   (let [^I32 lv (hr-number-after cps (+ a 13))]
                     (if (or (< lv 1) (> lv 63))
                       (do (hr-say why (hr-p-minima)) (hr-say-line why cps a) (return -1)))
-                    (cells-set minima 0 lv)
+                    (if (== level 0) (cells-set minima 0 lv))
                     (set done 1)))))
           (if (== done 0)
             (do (hr-spell word (hr-w-righthyphenmin))
@@ -699,17 +924,40 @@
                   (let [^I32 rv (hr-number-after cps (+ a 14))]
                     (if (or (< rv 1) (> rv 63))
                       (do (hr-say why (hr-p-minima)) (hr-say-line why cps a) (return -1)))
-                    (cells-set minima 1 rv)
+                    (if (== level 0) (cells-set minima 1 rv))
                     (set done 1)))))
           (if (== done 0)
             (do (hr-spell word (hr-w-compound))
-                (if (== (hr-prefix-at cps a b word) 1) (set done 1))))
+                (if (== (hr-prefix-at cps a b word) 1)
+                  (let [^:mut ^I32 side 0 ^:mut ^I32 skip 21 ^:mut ^I32 slot 1]
+                    (if (< (+ a 8) b) (set side (cells-at cps (+ a 8))))
+                    (if (== side 82) (do (set skip 22) (set slot 2)))
+                    (if (and (or (== side 76) (== side 82)) (<= (+ a skip) b))
+                      (let [^:mut ^I32 cv (hr-number-after cps (+ a skip))]
+                        (if (< cv 0) (set cv 0))
+                        (if (> cv 63)
+                          (do (hr-say why (hr-p-compound-minima)) (hr-say-line why cps a) (return -1)))
+                        (if (== level 0) (cells-set levels slot cv))))
+                    (set done 1)))))
+          (if (== done 0)
+            (do (hr-spell word (hr-w-nohyphen))
+                (if (== (hr-prefix-at cps a b word) 1)
+                  (do (if (== level 0)
+                        (if (< (hr-nohyphen-line cps (+ a 8) b nohy) 0)
+                          (do (hr-say why (hr-p-nohyphen)) (hr-say-line why cps a) (return -1))))
+                      (set done 1)))))
           (if (== done 0)
             (do (hr-spell word (hr-w-nextlevel))
                 (if (== (hr-prefix-at cps a b word) 1)
-                  (do (hr-say why (hr-p-nextlevel)) (hr-say-line why cps a) (return -1)))))
+                  (do (if (== level 1)
+                        (do (hr-say why (hr-p-nextlevel)) (hr-say-line why cps a) (return -1)))
+                      (set level 1)
+                      (cells-set levels 0 1)
+                      (set done 1)))))
           (if (and (== done 0) (== ligated 0))
-            (if (< (hr-pattern cps a b 1 nodes pats vals alts why) 0) (return -1))))
+            (if (== level 0)
+              (if (< (hr-pattern cps a b 1 nodes pats vals alts why) 0) (return -1))
+              (if (< (hr-pattern cps a b 1 nodes2 pats2 vals2 alts2 why) 0) (return -1)))))
         (set at (+ end 1)))))
   (return 0))
 
@@ -806,6 +1054,14 @@
         (set k (- k 1)))))
   (return 0))
 
+(defn ^I32 hr-push-symbol [^:mut ^Cells out ^I32 sym]
+  (comment "A record's symbol: one unit below 63, else 63 and the symbol less")
+  (comment "63 in two (a wide alphabet, `nome.hyphen`'s `hy-record-symbol`).")
+  (if (< sym 63) (do (cells-push out sym) (return 1)))
+  (cells-push out 63)
+  (hr-fixed out (- sym 63) 2)
+  (return 3))
+
 (defn ^I32 hr-symbol [^Cells alphabet ^I32 cp]
   (let [^:mut ^I32 lo 0 ^:mut ^I32 hi (- (cells-len alphabet) 1)]
     (while (<= lo hi)
@@ -868,7 +1124,7 @@
                       (cells-set alphabet (- at 1) cp)
                       (set at (- at 1))))))
           (set n (+ n 1)))))
-    (if (>= (cells-len alphabet) 64)
+    (if (> (cells-len alphabet) 4095)
       (do (hr-say why (hr-p-alphabet)) (hr-say-int why (cells-len alphabet)) (return -1)))
     (comment "The entries, distinct, ranked by how many patterns share each.")
     (let [^Cells ents (new-cells) ^Cells eoff (new-cells) ^Cells idx (new-cells)
@@ -946,7 +1202,9 @@
                     (set entry (+ (cells-at rank (cells-at pent pat)) 1))))
                 (if (< (cells-at nodes (+ (* m 4) 2)) 0) (set last 1))
                 (if (>= (cells-at nodes (+ (* m 4) 1)) 0) (set kids 1))
-                (let [^I32 f (+ last (+ (* 2 kids) (* 4 entry))) ^:mut ^I32 rsize (+ 1 sum)]
+                (let [^I32 f (+ last (+ (* 2 kids) (* 4 entry)))
+                      ^:mut ^I32 rsize (+ 1 sum)]
+                  (if (>= (hr-symbol alphabet (cells-at nodes (* m 4))) 63) (set rsize (+ 3 sum)))
                   (if (or (>= f 1048576) (>= sum 1048576))
                     (do (hr-say why (hr-p-too-large)) (return -1)))
                   (set rsize (+ rsize (hr-varint-len f)))
@@ -968,7 +1226,7 @@
                       (let [^I32 node (cells-at stack (- (cells-len stack) 1))
                             ^I32 nf (cells-at flags node)]
                         (cells-drop stack (- (cells-len stack) 1))
-                        (cells-push body (hr-symbol alphabet (cells-at nodes (* node 4))))
+                        (hr-push-symbol body (hr-symbol alphabet (cells-at nodes (* node 4))))
                         (hr-varint body nf)
                         (if (and (== (rem (quot nf 2) 2) 1) (== (rem nf 2) 0))
                           (hr-varint body (cells-at below node)))
@@ -978,13 +1236,18 @@
                           (cells-push stack (cells-at nodes (+ (* node 4) 1))))))
                     (set top (cells-at nodes (+ (* top 4) 2)))))
               (let [^I32 asize (cells-len alphabet)
-                    ^I32 entries-at (+ (+ 1 (* 7 asize)) (* 4 nd))
-                    ^I32 records-at (+ entries-at (cells-len eunits))
+                    ^:mut ^I32 hdr 1
                     ^:mut ^I32 s 0]
+                (comment "A wide alphabet (64 or more) is 0 then its size in two units.")
+                (if (>= asize 64) (set hdr 3))
+                (let [^I32 entries-at (+ (+ hdr (* 7 asize)) (* 4 nd))
+                      ^I32 records-at (+ entries-at (cells-len eunits))]
                 (if (>= (+ records-at (cells-len body)) 16777216)
                   (do (hr-say why (hr-p-too-large)) (return -1)))
                 (cells-drop units 0)
-                (cells-push units asize)
+                (if (== hdr 3)
+                  (do (cells-push units 0) (hr-fixed units asize 2))
+                  (cells-push units asize))
                 (while (< s asize)
                   (do (hr-fixed units (cells-at alphabet s) 3) (set s (+ s 1))))
                 (set s 0)
@@ -998,7 +1261,7 @@
                   (do (hr-fixed units (+ entries-at (cells-at epos s)) 4) (set s (+ s 1))))
                 (cells-append units eunits 0 (cells-len eunits))
                 (cells-append units body 0 (cells-len body))
-                (return 0)))))))))
+                (return 0))))))))))
 
 ;; ------------------------------------------------------------- the tags
 
@@ -1049,14 +1312,15 @@
   (return c))
 
 (defn ^I32 hr-encoding [^Blob src ^I32 from ^I32 to]
-  (comment "A libhyphen encoding line: 0 UTF-8, 1 ISO8859-1, -1 another.")
+  (comment "A libhyphen encoding line: 0 UTF-8, 1 ISO8859-1, 2 + k the 8-bit")
+  (comment "set k of `nome.charsets`, -1 another. Case and `-`/`_` aside.")
   (let [^:mut ^I32 a from ^:mut ^I32 b to ^Cells name (new-cells) ^:mut ^I32 i 0]
     (while (and (< a b) (== (hr-white (blob-u8 src a)) 1)) (set a (+ a 1)))
     (while (and (< a b) (== (hr-white (blob-u8 src (- b 1))) 1)) (set b (- b 1)))
     (set i a)
     (while (< i b)
       (do (let [^I32 c (hr-upper (blob-u8 src i))]
-            (if (!= c 45) (cells-push name c)))
+            (if (and (!= c 45) (!= c 95)) (cells-push name c)))
           (set i (+ i 1))))
     (comment "UTF8, ISO88591, LATIN1 once dashes are dropped.")
     (if (== (cells-len name) 4)
@@ -1074,13 +1338,18 @@
                (and (== (cells-at name 2) 84) (and (== (cells-at name 3) 73)
                (and (== (cells-at name 4) 78) (== (cells-at name 5) 49))))))
         (return 1)))
+    (let [^I32 k (cs-find name)]
+      (if (>= k 0) (return (+ 2 k))))
     (return -1)))
 
 (defn ^I32 hr-read [^I32 format ^Blob source ^:mut ^Cells minima
                     ^:mut ^Cells nodes ^:mut ^Cells pats ^:mut ^Cells vals ^:mut ^Cells alts
-                    ^:mut ^Bytes why]
+                    ^:mut ^Cells nodes2 ^:mut ^Cells pats2 ^:mut ^Cells vals2 ^:mut ^Cells alts2
+                    ^:mut ^Cells levels ^:mut ^Cells nohy ^:mut ^Bytes why]
   (comment "The source's patterns and exceptions into the builder, and its")
-  (comment "minima into `minima`. 0, or -1 and words in `why`.")
+  (comment "minima into `minima`; a .dic's second level (NEXTLEVEL) into the")
+  (comment "second builder, `levels` [1 compound-left compound-right]. 0, or -1")
+  (comment "and words in `why`.")
   (let [^Cells cps (new-cells) ^Cells clean (new-cells) ^Cells blk (new-cells)
         ^:mut ^I32 latin1 0 ^:mut ^I32 skip 0 ^:mut ^I32 body 0]
     (if (< format 0) (do (hr-say why (hr-p-format)) (return -1)))
@@ -1096,23 +1365,54 @@
           (set latin1 enc)
           (set body nl))))
     (let [^I32 bad (hr-decode source skip latin1 cps)]
-      (if (>= bad 0) (do (hr-say why (hr-p-utf8)) (hr-say-int why bad) (return -1))))
+      (if (>= bad 0)
+        (do (if (== latin1 0) (hr-say why (hr-p-utf8)) (hr-say why (hr-p-charset)))
+            (hr-say-int why bad) (return -1))))
     (if (== format (hr-dic))
-      (return (hr-dic-lines cps (- body skip) minima nodes pats vals alts why)))
+      (do (if (< (hr-dic-lines cps (- body skip) minima nodes pats vals alts
+                               nodes2 pats2 vals2 alts2 levels nohy why) 0)
+            (return -1))
+          (if (== (cells-at levels 0) 1)
+            (do (if (or (> (cells-len alts) 0) (> (cells-len alts2) 0))
+                  (do (hr-say why (hr-p-two-level-ns)) (return -1)))
+                (if (== (cells-len pats) 0)
+                  (do (if (> (cells-len nohy) 0)
+                        (do (hr-say why (hr-p-nohyphen-alone)) (return -1)))
+                      (comment "An empty first level splits no word: one level, the second.")
+                      (cells-drop nodes 0) (cells-append nodes nodes2 0 (cells-len nodes2))
+                      (cells-drop pats 0) (cells-append pats pats2 0 (cells-len pats2))
+                      (cells-drop vals 0) (cells-append vals vals2 0 (cells-len vals2))
+                      (cells-set levels 0 0)))))
+          (return 0)))
     (if (== format (hr-tex)) (hr-tex-minima cps minima))
     (hr-strip-comments cps clean)
     (if (== format (hr-pat))
       (return (hr-tokens clean 0 (cells-len clean) 2 nodes pats vals alts why)))
-    (let [^I32 found (hr-block clean (hr-w-patterns) blk)]
+    (let [^I32 found (hr-block clean (hr-w-patterns) blk)
+          ^Cells macros (new-cells) ^Cells ex (new-cells)]
       (if (< found 0) (do (hr-say why (hr-p-unclosed)) (return -1)))
       (if (== found 0) (do (hr-say why (hr-p-no-patterns-block)) (return -1)))
-      (if (< (hr-tokens clean (cells-at blk 0) (cells-at blk 1) 0 nodes pats vals alts why) 0)
-        (return -1)))
-    (let [^I32 more (hr-block clean (hr-w-hyphenation) blk)]
-      (if (< more 0) (do (hr-say why (hr-p-unclosed)) (return -1)))
-      (if (> more 0)
-        (if (< (hr-tokens clean (cells-at blk 0) (cells-at blk 1) 1 nodes pats vals alts why) 0)
-          (return -1))))
+      (let [^I32 p0 (cells-at blk 0) ^I32 p1 (cells-at blk 1)
+            ^I32 bad-def (hr-macros clean 0 p0 macros)]
+        (if (>= bad-def 0)
+          (let [^I32 clean-n (cells-len clean)
+                ^I32 bad-end (hr-name-end clean (+ bad-def 1) clean-n)]
+            (return (hr-fail-run why (hr-p-tex-macro) clean bad-def bad-end))))
+        (comment "The block with its macros expanded, after the text before it so")
+        (comment "that a refusal counts its line.")
+        (cells-append ex clean 0 p0)
+        (if (< (hr-expand clean p0 p1 macros ex 0 why) 0) (return -1))
+        (if (< (hr-tokens ex p0 (cells-len ex) 0 nodes pats vals alts why) 0)
+          (return -1)))
+      (let [^I32 more (hr-block clean (hr-w-hyphenation) blk)]
+        (if (< more 0) (do (hr-say why (hr-p-unclosed)) (return -1)))
+        (if (> more 0)
+          (let [^I32 h0 (cells-at blk 0) ^I32 h1 (cells-at blk 1)]
+            (cells-drop ex 0)
+            (cells-append ex clean 0 h0)
+            (if (< (hr-expand clean h0 h1 macros ex 0 why) 0) (return -1))
+            (if (< (hr-tokens ex h0 (cells-len ex) 1 nodes pats vals alts why) 0)
+              (return -1))))))
     (return 0)))
 
 (defn ^I32 hr-turkic [^Cells tag]
@@ -1139,17 +1439,25 @@
   (comment "refusal in words in `msg` and `list` as it was.")
   (let [^Cells lower (new-cells) ^Bytes why (new-bytes) ^Cells minima (new-cells)
         ^Cells nodes (new-cells) ^Cells pats (new-cells) ^Cells vals (new-cells)
-        ^Cells alts (new-cells) ^Cells units (new-cells) ^:mut ^I32 failed 0]
+        ^Cells alts (new-cells) ^Cells units (new-cells) ^:mut ^I32 failed 0
+        ^Cells nodes2 (new-cells) ^Cells pats2 (new-cells) ^Cells vals2 (new-cells)
+        ^Cells alts2 (new-cells) ^Cells units2 (new-cells) ^Cells levels (new-cells)
+        ^Cells nohy (new-cells)]
     (cells-push minima 2)
     (cells-push minima 2)
+    (cells-push levels 0) (cells-push levels 0) (cells-push levels 0)
     (cells-push nodes 0) (cells-push nodes -1) (cells-push nodes -1) (cells-push nodes -1)
+    (cells-push nodes2 0) (cells-push nodes2 -1) (cells-push nodes2 -1) (cells-push nodes2 -1)
     (if (== (hr-tag tag lower) 0)
       (do (hr-say why (hr-p-tag)) (set failed 1)))
     (if (== failed 0)
-      (if (< (hr-read (hr-format format) source minima nodes pats vals alts why) 0)
+      (if (< (hr-read (hr-format format) source minima nodes pats vals alts
+                      nodes2 pats2 vals2 alts2 levels nohy why) 0)
         (set failed 1)))
     (if (== failed 0)
       (if (< (hr-build nodes pats vals alts units why) 0) (set failed 1)))
+    (if (and (== failed 0) (== (cells-at levels 0) 1))
+      (if (< (hr-build nodes2 pats2 vals2 alts2 units2 why) 0) (set failed 1)))
     (if (== failed 1)
       (let [^:mut ^I32 b 0]
         (hr-say msg (hr-p-prefix))
@@ -1168,9 +1476,12 @@
           (set at (+ (+ at size) 1))))
       (cells-drop list 0)
       (cells-append list kept 0 (cells-len kept)))
-    (let [^I32 tn (cells-len lower) ^I32 un (cells-len units) ^:mut ^I32 alt 0]
+    (let [^I32 tn (cells-len lower) ^I32 un (cells-len units) ^:mut ^I32 alt 0
+          ^:mut ^I32 ext 0]
       (if (> (cells-len alts) 0) (set alt 1))
-      (cells-push list (+ (+ (+ 1 tn) 5) un))
+      (if (== (cells-at levels 0) 1)
+        (set ext (+ (+ 4 (cells-len units2)) (+ 1 (cells-len nohy)))))
+      (cells-push list (+ (+ (+ (+ 1 tn) 5) un) ext))
       (cells-push list tn)
       (cells-append list lower 0 tn)
       (cells-push list (cells-at minima 0))
@@ -1178,7 +1489,18 @@
       (cells-push list alt)
       (cells-push list (hr-turkic lower))
       (cells-push list un)
-      (cells-append list units 0 un))
+      (cells-append list units 0 un)
+      (if (> ext 0)
+        (let [^:mut ^I32 strings 0 ^:mut ^I32 q 0]
+          (while (< q (cells-len nohy))
+            (do (set strings (+ strings 1)) (set q (+ (+ q 1) (cells-at nohy q)))))
+          (cells-push list 1)
+          (cells-push list (cells-at levels 1))
+          (cells-push list (cells-at levels 2))
+          (cells-push list (cells-len units2))
+          (cells-append list units2 0 (cells-len units2))
+          (cells-push list strings)
+          (cells-append list nohy 0 (cells-len nohy)))))
     (return 1)))
 
 (defn ^:pub ^I32 hr-units [^Cells list ^Blob tag ^:mut ^Cells out]
@@ -1202,21 +1524,48 @@
   (bytes-push out (rem v 256))
   (return 0))
 
+(defn ^I32 hr-rec-ext [^Cells list ^I32 at]
+  (comment "Where record `at`'s second level starts, or -1 for one level.")
+  (let [^I32 tn (cells-at list (+ at 1)) ^I32 u (+ (+ (+ at 2) tn) 4)
+        ^I32 e (+ (+ u 1) (cells-at list u))]
+    (if (< e (+ (+ at 1) (cells-at list at))) (return e))
+    (return -1)))
+
+(defn ^I32 hr-nohy-size [^Cells list ^I32 e]
+  (comment "A second level's NOHYPHEN strings as the blob holds them, in bytes.")
+  (let [^I32 nh (+ (+ e 4) (cells-at list (+ e 3))) ^I32 nc (cells-at list nh)
+        ^:mut ^I32 size 1 ^:mut ^I32 q (+ nh 1) ^:mut ^I32 k 0]
+    (while (< k nc)
+      (do (set size (+ size (+ 1 (* 3 (cells-at list q)))))
+          (set q (+ (+ q 1) (cells-at list q)))
+          (set k (+ k 1))))
+    (return size)))
+
 (defn ^:pub ^I32 hr-pack [^Cells list ^:mut ^Bytes out]
   (comment "The registry as the blob `nome.hyphen` reads (its layout is")
-  (comment "there): nothing for an empty one. Answers how many dictionaries.")
-  (let [^:mut ^I32 count 0 ^:mut ^I32 at 0 ^:mut ^I32 tags 0]
+  (comment "there): nothing for an empty one. Answers how many directory")
+  (comment "records, two for a dictionary of two levels.")
+  (let [^:mut ^I32 count 0 ^:mut ^I32 at 0 ^:mut ^I32 tags 0 ^:mut ^I32 extra 0]
     (while (< at (cells-len list))
-      (do (set count (+ count 1))
-          (set tags (+ tags (cells-at list (+ at 1))))
-          (set at (+ (+ at (cells-at list at)) 1))))
+      (let [^I32 e0 (hr-rec-ext list at)]
+        (set count (+ count 1))
+        (set tags (+ tags (cells-at list (+ at 1))))
+        (if (>= e0 0)
+          (do (set count (+ count 1))
+              (set extra (+ extra (hr-nohy-size list e0)))))
+        (set at (+ (+ at (cells-at list at)) 1))))
     (if (== count 0) (return 0))
-    (let [^:mut ^I32 tag-at (+ 4 (* 16 count))
-          ^:mut ^I32 trie-at (+ (+ 4 (* 16 count)) tags)]
+    (let [^I32 dir-end (+ 4 (* 16 count))
+          ^:mut ^I32 tag-at dir-end
+          ^:mut ^I32 nh-at (+ dir-end tags)
+          ^:mut ^I32 trie-at (+ (+ dir-end tags) extra)]
       (hr-put-be32 out count)
       (set at 0)
       (while (< at (cells-len list))
-        (let [^I32 tn (cells-at list (+ at 1)) ^I32 m (+ (+ at 2) tn)]
+        (let [^I32 tn (cells-at list (+ at 1)) ^I32 m (+ (+ at 2) tn) ^I32 e1 (hr-rec-ext list at)
+              ^:mut ^I32 lv 0 ^:mut ^I32 cl 0 ^:mut ^I32 cr 0]
+          (if (>= e1 0)
+            (do (set lv 1) (set cl (cells-at list (+ e1 1))) (set cr (cells-at list (+ e1 2)))))
           (hr-put-be32 out trie-at)
           (hr-put-be32 out tag-at)
           (bytes-push out tn)
@@ -1224,9 +1573,21 @@
           (bytes-push out (cells-at list (+ m 1)))
           (bytes-push out (cells-at list (+ m 2)))
           (bytes-push out (cells-at list (+ m 3)))
-          (bytes-push out 0) (bytes-push out 0) (bytes-push out 0)
+          (bytes-push out lv) (bytes-push out cl) (bytes-push out cr)
           (set tag-at (+ tag-at tn))
           (set trie-at (+ trie-at (cells-at list (+ m 4))))
+          (if (>= e1 0)
+            (do (comment "The second level's record: found by no tag.")
+                (hr-put-be32 out trie-at)
+                (hr-put-be32 out nh-at)
+                (bytes-push out 0)
+                (bytes-push out (cells-at list m))
+                (bytes-push out (cells-at list (+ m 1)))
+                (bytes-push out 0)
+                (bytes-push out (cells-at list (+ m 3)))
+                (bytes-push out 2) (bytes-push out cl) (bytes-push out cr)
+                (set trie-at (+ trie-at (cells-at list (+ e1 3))))
+                (set nh-at (+ nh-at (hr-nohy-size list e1)))))
           (set at (+ (+ at (cells-at list at)) 1))))
       (set at 0)
       (while (< at (cells-len list))
@@ -1235,9 +1596,31 @@
           (set at (+ (+ at (cells-at list at)) 1))))
       (set at 0)
       (while (< at (cells-len list))
+        (let [^I32 e2 (hr-rec-ext list at)]
+          (if (>= e2 0)
+            (let [^I32 nh (+ (+ e2 4) (cells-at list (+ e2 3))) ^I32 nc (cells-at list nh)
+                  ^:mut ^I32 q (+ nh 1) ^:mut ^I32 s 0]
+              (bytes-push out nc)
+              (while (< s nc)
+                (let [^I32 ln (cells-at list q) ^:mut ^I32 j 0]
+                  (bytes-push out ln)
+                  (while (< j ln)
+                    (let [^I32 cp (cells-at list (+ (+ q 1) j))]
+                      (bytes-push out (rem (quot cp 65536) 256))
+                      (bytes-push out (rem (quot cp 256) 256))
+                      (bytes-push out (rem cp 256))
+                      (set j (+ j 1))))
+                  (set q (+ (+ q 1) ln))
+                  (set s (+ s 1))))))
+          (set at (+ (+ at (cells-at list at)) 1))))
+      (set at 0)
+      (while (< at (cells-len list))
         (let [^I32 tn3 (cells-at list (+ at 1)) ^I32 u (+ (+ (+ at 2) tn3) 4)
-              ^I32 un (cells-at list u) ^:mut ^I32 q 0]
-          (while (< q un) (do (bytes-push out (cells-at list (+ (+ u 1) q))) (set q (+ q 1))))
+              ^I32 un (cells-at list u) ^I32 e3 (hr-rec-ext list at) ^:mut ^I32 r 0]
+          (while (< r un) (do (bytes-push out (cells-at list (+ (+ u 1) r))) (set r (+ r 1))))
+          (if (>= e3 0)
+            (let [^I32 un2 (cells-at list (+ e3 3)) ^:mut ^I32 r2 0]
+              (while (< r2 un2) (do (bytes-push out (cells-at list (+ (+ e3 4) r2))) (set r2 (+ r2 1))))))
           (set at (+ (+ at (cells-at list at)) 1))))
       (return count))))
 

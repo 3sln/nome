@@ -1,0 +1,27 @@
+RED: this branch's kin/scripts/engine.go 'registered hyphenation' rows run against main 9059592b's generated Go and host (D1367): the 8 new rows fail (each a refusal), the 16 D1364 rows pass.
+    registered hyphenation: a dictionary of more than 63 letters
+      want "2"
+      got  "refused: hyphenation dictionary `pl`: the dictionary uses more than 63 distinct characters, which nome's trie cannot hold: 76"
+    registered hyphenation: a pattern's punctuation is a letter of the word
+      want "21"
+      got  "refused: hyphenation dictionary `pl`: a pattern has a character nome's patterns cannot hold, U+00B7 in `: 2·2 (line 1)1"
+    registered hyphenation: libhyphen's two digits in a row are the last
+      want "21"
+      got  "refused: hyphenation dictionary `pl`: a pattern has two digits in a row: a21 (line 2)refused: hyphenation dictionary `pl`: a pattern has two digits in a row: a12 (line 2)"
+    registered hyphenation: NEXTLEVEL hyphenates a compound's parts
+      want "2"
+      got  "refused: hyphenation dictionary `pl`: NEXTLEVEL starts a second level of (compound-word) patterns, which nome does not read (line 3)"
+    registered hyphenation: NOHYPHEN clears a two-level dictionary's breaks
+      want "1"
+      got  "refused: hyphenation dictionary `pl`: a pattern has a character nome's patterns cannot hold, U+0020 in `: NOHYPHEN ba (line 2)"
+    registered hyphenation: a dictionary in ISO8859-2
+      want "2"
+      got  "refused: hyphenation dictionary `pl`: the first line names an encoding nome does not read: UTF-8 and ISO8859-1 are read, so convert the file (iconv) and make its first line UTF-8"
+    registered hyphenation: a TeX file's macros are expanded
+      want "2"
+      got  "refused: hyphenation dictionary `eo`: a pattern has a character nome's patterns cannot hold, U+005C in `: \\v{a (line 1)"
+    registered hyphenation: an undefined TeX macro is refused
+      want "refused: hyphenation dictionary `eo`: a pattern has a TeX control sequence nome does not expand: \\v (line 1)"
+      got  "refused: hyphenation dictionary `eo`: a pattern has a character nome's patterns cannot hold, U+005C in `: \\v{a (line 1)"
+  engine: 16 of 24 (66.7%)
+exit status 1

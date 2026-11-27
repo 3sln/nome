@@ -744,7 +744,7 @@ func LnFitBand(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, 
 	return LnLineCount(out)
 }
 
-func lnLetter(cp int32, dictionary int32) int32 {
+func lnLetter(reg []byte, cp int32, dictionary int32) int32 {
 	// Keep English's ASCII tokenisation. The hyph-utf8 dictionaries
 	// also match accented letters and may contain apostrophes.
 	if dictionary == 0 {
@@ -760,6 +760,13 @@ func lnLetter(cp int32, dictionary int32) int32 {
 	var cls int32 = uctable.UcClassOf(cp)
 	if (cls >= 1) && (cls <= 8) {
 		return 1
+	}
+	// B15: a registered dictionary's own punctuation, symbols, digits
+	// and joiners (Greek psili, Ethiopic wordspace, ZWJ) are its letters.
+	if dictionary >= 11 {
+		if ((cls >= 9) && (cls <= 22)) || ((cp == 8204) || (cp == 8205)) {
+			return hyphen.HyWordChar(reg, dictionary, cp)
+		}
 	}
 	return 0
 }
@@ -891,7 +898,7 @@ func LnHyphensIn(reg []byte, text *port.Cells, word *port.Cells, dotted *port.Ce
 	var n int32 = int32(len(textV))
 	var origin *port.Cells = port.NewCells()
 	for i < to {
-		if lnLetter(textV[i], dictionary) == 0 {
+		if lnLetter(reg, textV[i], dictionary) == 0 {
 			i += 1
 		} else {
 			var end int32 = i
@@ -900,7 +907,7 @@ func LnHyphensIn(reg []byte, text *port.Cells, word *port.Cells, dotted *port.Ce
 			var composed int32 = 0
 			port.CellsDrop(word, 0)
 			for (end < to) && (scanning == 1) {
-				if lnLetter(textV[end], dictionary) == 1 {
+				if lnLetter(reg, textV[end], dictionary) == 1 {
 					if textV[end] >= 768 {
 						marked = 1
 					}
@@ -915,12 +922,12 @@ func LnHyphensIn(reg []byte, text *port.Cells, word *port.Cells, dotted *port.Ce
 			}
 			var whole int32 = 1
 			if (i == from) && (from > 0) {
-				if lnLetter(textV[from-1], dictionary) == 1 {
+				if lnLetter(reg, textV[from-1], dictionary) == 1 {
 					whole = 0
 				}
 			}
 			if (end == to) && (to < n) {
-				if lnLetter(textV[to], dictionary) == 1 {
+				if lnLetter(reg, textV[to], dictionary) == 1 {
 					whole = 0
 				}
 			}

@@ -1,0 +1,107 @@
+D1368: nome's registered hyphenation against libhyphen's own `example -d` (hnj_hyphen_hyphenate2: NEXTLEVEL, minima,
+NOHYPHEN, non-standard), libhyphen built offline from hunspell/hyphen c281a333 (2026-11-24) into .cache. Tools in
+libhyphen/ (compare.py, regall.go/.sh, fetch_libhyphen.py). For each dictionary: a word list from its own patterns
+(each pattern's letters, and random joins of two to six; words with a hyphen left out, and with an apostrophe for
+one-level files, where libhyphen adds its implicit apostrophe/hyphen level); libhyphen runs on the file after
+substrings.pl's union of embedded patterns, applied per level (libhyphen applies only the longest matching state's
+pattern, so an unprocessed file gives it fewer matches than Liang's algorithm); nome registers the upstream file as
+the catalogue fetches it (a .tex as .tex, macros and all; libhyphen gets its expanded \patterns block as a .dic with
+the typesetting minima), minima the dictionary's own. 63 dictionaries, 859,392 words, 180 differ, all explained:
+  sa (31): two- and three-letter Latin words where libhyphen's rhmin loop stops at j > 0 and so never enforces a
+           right minimum of 3 on a word that short (hyphen.c's hnj_hyphen_rhmin); nome keeps the minimum.
+  sq_AL (124): `a3dh4/e`, a change with no `=`: libhyphen rewrites `adh` as `e` and marks no break; nome reads the
+           plain pattern (same break positions, the letters as written).
+  af_ZA (8): `.er2f11`: substrings.pl's expansion misaligns a double digit; on the file as written Liang (and nome)
+           has 2r1f2 outrank it (`erfewi` has no break after `erf`).
+  hu_HU (17): a non-standard break at a word's start (`ccs` -> `cs=cs`): libhyphen's lhmin counts the replacement,
+           nome the source letters (the built-in Hungarian does the same).
+On the raw, unprocessed upstream files libhyphen differs far more (af_ZA 19%, de_DE 7%, mn_MN 58%, sq_AL 8% of words)
+for the reason above; nome is Liang's algorithm on the patterns as written.
+
+hyph-utf8/as: 5882 words, 4811 breaks, 0 differ
+hyph-utf8/bn: 5882 words, 4811 breaks, 0 differ
+hyph-utf8/gu: 5861 words, 4789 breaks, 0 differ
+hyph-utf8/hi: 5870 words, 4921 breaks, 0 differ
+hyph-utf8/kn: 5871 words, 4900 breaks, 0 differ
+hyph-utf8/ml: 5924 words, 4659 breaks, 0 differ
+hyph-utf8/mr: 5870 words, 4921 breaks, 0 differ
+hyph-utf8/or: 5842 words, 4913 breaks, 0 differ
+hyph-utf8/sa: 5975 words, 5662 breaks, 31 differ
+    aï: libhyphen a=ï nome aï
+    asೖ: libhyphen a=sೖ nome asೖ
+    aü: libhyphen a=ü nome aü
+    aïॡ: libhyphen a=ïॡ nome aïॡ
+    aüೊ: libhyphen a=üೊ nome aüೊ
+    aüഌ: libhyphen a=üഌ nome aüഌ
+hyph-utf8/te: 5882 words, 4915 breaks, 0 differ
+hyph-utf8/th: 20921 words, 56722 breaks, 0 differ
+hyph-utf8/cu: 30000 words, 52794 breaks, 0 differ
+hyph-utf8/el-monoton: 4979 words, 5130 breaks, 0 differ
+hyph-utf8/el-polyton: 5910 words, 16889 breaks, 0 differ
+hyph-utf8/grc: 18913 words, 127895 breaks, 0 differ
+hyph-utf8/eo: 10489 words, 54470 breaks, 0 differ
+hyph-utf8/mul-ethi: 5998 words, 7074 breaks, 0 differ
+hyph-utf8/de-1996: 30000 words, 67227 breaks, 0 differ
+hyph-utf8/fr: 5422 words, 23042 breaks, 0 differ
+hyph-utf8/pl: 18424 words, 54805 breaks, 0 differ
+hyph-utf8/ru: 9220 words, 16985 breaks, 0 differ
+hyph-utf8/ta: 5875 words, 5012 breaks, 0 differ
+hyph-utf8/pa: 5826 words, 4739 breaks, 0 differ
+libreoffice/th_TH: 24068 words, 74559 breaks, 0 differ
+libreoffice/as_IN: 5882 words, 4811 breaks, 0 differ
+libreoffice/kn_IN: 5871 words, 4900 breaks, 0 differ
+libreoffice/mr_IN: 6087 words, 20168 breaks, 0 differ
+libreoffice/or_IN: 5842 words, 4913 breaks, 0 differ
+libreoffice/te_IN: 5882 words, 4915 breaks, 0 differ
+libreoffice/be_BY: 10759 words, 37454 breaks, 0 differ
+libreoffice/de_AT: 30000 words, 156646 breaks, 0 differ
+libreoffice/de_CH: 30000 words, 156646 breaks, 0 differ
+libreoffice/de_DE: 30000 words, 156646 breaks, 0 differ
+libreoffice/fr: 4549 words, 11941 breaks, 0 differ
+libreoffice/mn_MN: 6707 words, 36005 breaks, 0 differ
+libreoffice/sq_AL: 30000 words, 141255 breaks, 124 differ
+    acjadhëmbungj: libhyphen ac=jeë=m=bungj nome ac=ja=dhë=m=bungj
+    adh: libhyphen e nome adh
+    adha: libhyphen ea nome adha
+    adhaosvjeendmbë: libhyphen ea=os=v=je=e=n=d=m=bë nome adha=os=v=je=e=n=d=m=bë
+    adharrengkredhbis: libhyphen ea=rrengkredhbis nome adha=rrengkredhbis
+    adhauesinongekrënd: libhyphen ea=u=esi=no=n=ge=k=rënd nome adha=u=esi=no=n=ge=k=rënd
+libreoffice/af_ZA: 16347 words, 66075 breaks, 8 differ
+    erfbruiningykinlingeakuitulpm: libhyphen erf=brui=ningyk=in=lin=ge=ak=ui=t=ulpm nome erfbrui=ningyk=in=lin=ge=ak=ui=t=ulpm
+    erfburgestraats: libhyphen erf=bur=ge=straats nome erfbur=ge=straats
+    erfeie: libhyphen erf=eie nome erfeie
+    erfgersjigntorcikuit: libhyphen erf=gers=jig=ntor=cik=uit nome erfgers=jig=ntor=cik=uit
+    erfkontrarklirtisadvo: libhyphen erf=kontrar=klir=tis=ad=vo nome erfkontrar=klir=tis=ad=vo
+    erfkragtigedrampspuugbuitji: libhyphen erf=krag=ti=ged=ramp=spuug=bui=t=ji nome erfkrag=ti=ged=ramp=spuug=bui=t=ji
+libreoffice/hu_HU: 30000 words, 45242 breaks, 17 differ
+    ccsal: libhyphen cs=csal nome ccsal
+    ccsel: libhyphen cs=csel nome ccsel
+    ccsá: libhyphen cs=csá nome ccsá
+    ccsé: libhyphen cs=csé nome ccsé
+    ddze: libhyphen dz=dze nome ddze
+    ddzsel: libhyphen dzs=dzsel nome ddzsel
+libreoffice/cs_CZ: 17388 words, 47402 breaks, 0 differ
+libreoffice/el_GR: 1810 words, 1170 breaks, 0 differ
+libreoffice/et_EE: 17964 words, 43038 breaks, 0 differ
+libreoffice/hr_HR: 6391 words, 15465 breaks, 0 differ
+libreoffice/lt: 6845 words, 16073 breaks, 0 differ
+libreoffice/lv_LV: 30000 words, 83231 breaks, 0 differ
+libreoffice/pl_PL: 22168 words, 72221 breaks, 0 differ
+libreoffice/sk_SK: 11634 words, 36477 breaks, 0 differ
+libreoffice/sl_SI: 6101 words, 19070 breaks, 0 differ
+libreoffice/sr-Latn: 16385 words, 65720 breaks, 0 differ
+libreoffice/sr: 16010 words, 64172 breaks, 0 differ
+libreoffice/bg_BG: 24626 words, 43653 breaks, 0 differ
+libreoffice/da_DK: 6902 words, 23746 breaks, 0 differ
+libreoffice/es: 25171 words, 124645 breaks, 0 differ
+libreoffice/is: 26860 words, 58258 breaks, 0 differ
+libreoffice/it_IT: 4583 words, 8969 breaks, 0 differ
+libreoffice/nb_NO: 30000 words, 65198 breaks, 0 differ
+libreoffice/nn_NO: 30000 words, 65198 breaks, 0 differ
+libreoffice/pa_IN: 5826 words, 4739 breaks, 0 differ
+libreoffice/pt_BR: 6856 words, 25529 breaks, 0 differ
+libreoffice/pt_PT: 6003 words, 17904 breaks, 0 differ
+libreoffice/ro_RO: 24674 words, 57734 breaks, 0 differ
+libreoffice/sv: 30000 words, 90210 breaks, 0 differ
+libreoffice/uk_UA: 6532 words, 40111 breaks, 0 differ
+libreoffice/zu_ZA: 5833 words, 12822 breaks, 0 differ

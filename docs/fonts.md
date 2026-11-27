@@ -321,10 +321,14 @@ if err := cfg.Hyphenation("pl", "tex", pl); err != nil {
 Rust `cfg.hyphenation("pl", "tex", &bytes)?`, Java
 `cfg.hyphenation("pl", "tex", bytes)`, C# `cfg.Hyphenation("pl", "tex", bytes)`,
 JavaScript `config.hyphenation("pl", "tex", bytes)`. Formats: `tex`
-(hyph-utf8 `hyph-xx.tex`), `pat` (hyph-utf8 `hyph-xx.pat.txt`, optionally
-followed by the `.hyp.txt` exceptions) and `dic` (LibreOffice/Hunspell
-`hyph_xx_YY.dic`, UTF-8 or ISO8859-1, with its LEFTHYPHENMIN/RIGHTHYPHENMIN
-and the non-standard patterns that add letters before the hyphen). The
+(hyph-utf8 `hyph-xx.tex`, Esperanto's macros included), `pat` (hyph-utf8
+`hyph-xx.pat.txt`, optionally followed by the `.hyp.txt` exceptions) and
+`dic` (LibreOffice/Hunspell `hyph_xx_YY.dic` in UTF-8, ISO8859-1 to -16,
+KOI8-R/U, microsoft-cp1250 to -cp1258 or TIS620-2533, with its
+LEFTHYPHENMIN/RIGHTHYPHENMIN, the non-standard patterns that add letters
+before the hyphen, and libhyphen's NEXTLEVEL compound-word level with its
+COMPOUND*HYPHENMIN and NOHYPHEN). Scripts of more than 63 letters (the Indic
+scripts, Thai, Ethiopic) are held too. The
 dictionary answers for its tag and longer tags (`de-CH` for
 `de-CH-1996`), the longest registered match winning, and replaces the
 built-in one for those tags. A dictionary nome cannot hold is refused at the

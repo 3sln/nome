@@ -9571,6 +9571,32 @@ func main() {
 			regLines([][3]string{{"pl", "tex", `\patterns{a1 e1}\hyphenation{bababa}`}}, "pl", "bababa"), "1")
 		check("registered hyphenation: a Turkish registration folds a dotted capital I",
 			regLines([][3]string{{"tr", "tex", trSource}}, "tr", "GELİŞTİRİLEMEDİ"), "6")
+		// B15's widening (SPEC "Registered dictionaries"): what libhyphen and
+		// hyph-utf8 hold that D1364 refused. Each was refused before.
+		var wide strings.Builder
+		wide.WriteString("a1 e1 i1 o1 u1 y1")
+		for i := 0; i < 70; i++ {
+			fmt.Fprintf(&wide, " %c1", rune(0x430+i))
+		}
+		check("registered hyphenation: a dictionary of more than 63 letters",
+			regLines([][3]string{{"pl", "pat", wide.String()}}, "pl", "bababa"), "2")
+		check("registered hyphenation: a pattern's punctuation is a letter of the word",
+			fmt.Sprint(regLines([][3]string{{"pl", "pat", "a1 2·2"}}, "pl", "bab·bab"),
+				regLines([][3]string{{"pl", "pat", "a1"}}, "pl", "bab·bab")), "21")
+		check("registered hyphenation: libhyphen's two digits in a row are the last",
+			fmt.Sprint(regLines([][3]string{{"pl", "dic", "UTF-8\na21\n"}}, "pl", "bababa"),
+				regLines([][3]string{{"pl", "dic", "UTF-8\na12\n"}}, "pl", "bababa")), "21")
+		check("registered hyphenation: NEXTLEVEL hyphenates a compound's parts",
+			regLines([][3]string{{"pl", "dic", "UTF-8\nb1b\nNEXTLEVEL\na1\n"}}, "pl", "bababa"), "2")
+		check("registered hyphenation: NOHYPHEN clears a two-level dictionary's breaks",
+			regLines([][3]string{{"pl", "dic", "UTF-8\nNOHYPHEN ba\nq1q\nNEXTLEVEL\na1\n"}}, "pl", "bababa"), "1")
+		check("registered hyphenation: a dictionary in ISO8859-2",
+			regLines([][3]string{{"pl", "dic", "ISO8859-2\n\xb11\n"}}, "pl", "bąbąbą"), "2")
+		check("registered hyphenation: a TeX file's macros are expanded",
+			regLines([][3]string{{"eo", "tex", `\def\v#1{#11 }\patterns{\v{a}}`}}, "eo", "bababa"), "2")
+		check("registered hyphenation: an undefined TeX macro is refused",
+			regLines([][3]string{{"eo", "tex", `\patterns{a1 \v{a}}`}}, "eo", "bababa"),
+			"refused: hyphenation dictionary `eo`: a pattern has a TeX control sequence nome does not expand: \\v (line 1)")
 		// Refused at registration, with the reason, and the config unchanged.
 		cfg := nomeapi.NewConfig()
 		okErr := cfg.Hyphenation("pl", "pat", vowels)

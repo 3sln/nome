@@ -4,6 +4,7 @@
 package hyphenreg
 
 import (
+	"nome/charsets"
 	"nome/dom"
 	"nome/kwtable"
 	"nome/lines"
@@ -12,40 +13,46 @@ import (
 	"nome/usedtext"
 )
 
-var hrPhrases [1536]int32 = [1536]int32{
-	29, 59, 24, 83, 3, 86, 169, 255, 151, 406, 32, 438, 140, 578, 32, 610,
-	50, 660, 55, 715, 35, 750, 81, 831, 51, 882, 140, 1022, 36, 1058, 85, 1143,
-	85, 1228, 43, 1271, 30, 1301, 44, 1345, 58, 1403, 60, 1463, 7, 1470, 1, 1471,
-	2, 1473, 21, 1494, 26, 1520, 4, 1524, 2, 1526, 10, 104, 121, 112, 104, 101,
-	110, 97, 116, 105, 111, 110, 32, 100, 105, 99, 116, 105, 111, 110, 97, 114,
-	121, 32, 96, 96, 58, 32, 116, 104, 101, 32, 102, 111, 114, 109, 97, 116,
-	32, 105, 115, 32, 110, 111, 116, 32, 111, 110, 101, 32, 110, 111, 109, 101,
-	32, 114, 101, 97, 100, 115, 58, 32, 115, 97, 121, 32, 116, 101, 120, 32,
-	40, 97, 32, 104, 121, 112, 104, 45, 117, 116, 102, 56, 32, 46, 116, 101,
-	120, 41, 44, 32, 112, 97, 116, 32, 40, 97, 32, 104, 121, 112, 104, 45,
-	117, 116, 102, 56, 32, 46, 112, 97, 116, 46, 116, 120, 116, 44, 32, 101,
-	120, 99, 101, 112, 116, 105, 111, 110, 115, 32, 97, 108, 108, 111, 119, 101,
-	100, 32, 97, 115, 32, 119, 111, 114, 100, 115, 32, 119, 105, 116, 104, 111,
-	117, 116, 32, 100, 105, 103, 105, 116, 115, 41, 32, 111, 114, 32, 100, 105,
-	99, 32, 40, 97, 32, 76, 105, 98, 114, 101, 79, 102, 102, 105, 99, 101,
-	47, 72, 117, 110, 115, 112, 101, 108, 108, 32, 46, 100, 105, 99, 41, 116,
-	104, 101, 32, 108, 97, 110, 103, 117, 97, 103, 101, 32, 116, 97, 103, 32,
-	105, 115, 32, 110, 111, 116, 32, 97, 32, 119, 101, 108, 108, 45, 102, 111,
-	114, 109, 101, 100, 32, 66, 67, 80, 32, 52, 55, 32, 116, 97, 103, 32,
-	40, 115, 117, 98, 116, 97, 103, 115, 32, 111, 102, 32, 49, 32, 116, 111,
-	32, 56, 32, 108, 101, 116, 116, 101, 114, 115, 32, 111, 114, 32, 100, 105,
-	103, 105, 116, 115, 32, 115, 101, 112, 97, 114, 97, 116, 101, 100, 32, 98,
-	121, 32, 45, 44, 32, 116, 104, 101, 32, 102, 105, 114, 115, 116, 32, 111,
-	102, 32, 50, 32, 116, 111, 32, 56, 32, 108, 101, 116, 116, 101, 114, 115,
-	32, 111, 114, 32, 116, 104, 101, 32, 112, 114, 105, 118, 97, 116, 101, 45,
-	117, 115, 101, 32, 120, 41, 116, 104, 101, 32, 98, 121, 116, 101, 115, 32,
-	97, 114, 101, 32, 110, 111, 116, 32, 85, 84, 70, 45, 56, 32, 97, 116,
-	32, 98, 121, 116, 101, 32, 116, 104, 101, 32, 102, 105, 114, 115, 116, 32,
-	108, 105, 110, 101, 32, 110, 97, 109, 101, 115, 32, 97, 110, 32, 101, 110,
-	99, 111, 100, 105, 110, 103, 32, 110, 111, 109, 101, 32, 100, 111, 101, 115,
-	32, 110, 111, 116, 32, 114, 101, 97, 100, 58, 32, 85, 84, 70, 45, 56,
-	32, 97, 110, 100, 32, 73, 83, 79, 56, 56, 53, 57, 45, 49, 32, 97,
-	114, 101, 32, 114, 101, 97, 100, 44, 32, 115, 111, 32, 99, 111, 110, 118,
+var hrPhrases [2172]int32 = [2172]int32{
+	36, 73, 24, 97, 3, 100, 169, 269, 151, 420, 32, 452, 222, 674, 32, 706,
+	50, 756, 55, 811, 35, 846, 91, 937, 51, 988, 140, 1128, 36, 1164, 91, 1255,
+	88, 1343, 43, 1386, 30, 1416, 44, 1460, 58, 1518, 60, 1578, 7, 1585, 1, 1586,
+	2, 1588, 21, 1609, 26, 1635, 4, 1639, 2, 1641, 10, 1651, 61, 1712, 59, 1771,
+	101, 1872, 101, 1973, 71, 2044, 52, 2096, 76, 104, 121, 112, 104, 101, 110, 97,
+	116, 105, 111, 110, 32, 100, 105, 99, 116, 105, 111, 110, 97, 114, 121, 32,
+	96, 96, 58, 32, 116, 104, 101, 32, 102, 111, 114, 109, 97, 116, 32, 105,
+	115, 32, 110, 111, 116, 32, 111, 110, 101, 32, 110, 111, 109, 101, 32, 114,
+	101, 97, 100, 115, 58, 32, 115, 97, 121, 32, 116, 101, 120, 32, 40, 97,
+	32, 104, 121, 112, 104, 45, 117, 116, 102, 56, 32, 46, 116, 101, 120, 41,
+	44, 32, 112, 97, 116, 32, 40, 97, 32, 104, 121, 112, 104, 45, 117, 116,
+	102, 56, 32, 46, 112, 97, 116, 46, 116, 120, 116, 44, 32, 101, 120, 99,
+	101, 112, 116, 105, 111, 110, 115, 32, 97, 108, 108, 111, 119, 101, 100, 32,
+	97, 115, 32, 119, 111, 114, 100, 115, 32, 119, 105, 116, 104, 111, 117, 116,
+	32, 100, 105, 103, 105, 116, 115, 41, 32, 111, 114, 32, 100, 105, 99, 32,
+	40, 97, 32, 76, 105, 98, 114, 101, 79, 102, 102, 105, 99, 101, 47, 72,
+	117, 110, 115, 112, 101, 108, 108, 32, 46, 100, 105, 99, 41, 116, 104, 101,
+	32, 108, 97, 110, 103, 117, 97, 103, 101, 32, 116, 97, 103, 32, 105, 115,
+	32, 110, 111, 116, 32, 97, 32, 119, 101, 108, 108, 45, 102, 111, 114, 109,
+	101, 100, 32, 66, 67, 80, 32, 52, 55, 32, 116, 97, 103, 32, 40, 115,
+	117, 98, 116, 97, 103, 115, 32, 111, 102, 32, 49, 32, 116, 111, 32, 56,
+	32, 108, 101, 116, 116, 101, 114, 115, 32, 111, 114, 32, 100, 105, 103, 105,
+	116, 115, 32, 115, 101, 112, 97, 114, 97, 116, 101, 100, 32, 98, 121, 32,
+	45, 44, 32, 116, 104, 101, 32, 102, 105, 114, 115, 116, 32, 111, 102, 32,
+	50, 32, 116, 111, 32, 56, 32, 108, 101, 116, 116, 101, 114, 115, 32, 111,
+	114, 32, 116, 104, 101, 32, 112, 114, 105, 118, 97, 116, 101, 45, 117, 115,
+	101, 32, 120, 41, 116, 104, 101, 32, 98, 121, 116, 101, 115, 32, 97, 114,
+	101, 32, 110, 111, 116, 32, 85, 84, 70, 45, 56, 32, 97, 116, 32, 98,
+	121, 116, 101, 32, 116, 104, 101, 32, 102, 105, 114, 115, 116, 32, 108, 105,
+	110, 101, 32, 110, 97, 109, 101, 115, 32, 97, 110, 32, 101, 110, 99, 111,
+	100, 105, 110, 103, 32, 110, 111, 109, 101, 32, 100, 111, 101, 115, 32, 110,
+	111, 116, 32, 114, 101, 97, 100, 32, 40, 85, 84, 70, 45, 56, 44, 32,
+	73, 83, 79, 56, 56, 53, 57, 45, 49, 32, 116, 111, 32, 73, 83, 79,
+	56, 56, 53, 57, 45, 49, 54, 44, 32, 75, 79, 73, 56, 45, 82, 44,
+	32, 75, 79, 73, 56, 45, 85, 44, 32, 109, 105, 99, 114, 111, 115, 111,
+	102, 116, 45, 99, 112, 49, 50, 53, 48, 32, 116, 111, 32, 109, 105, 99,
+	114, 111, 115, 111, 102, 116, 45, 99, 112, 49, 50, 53, 56, 32, 97, 110,
+	100, 32, 84, 73, 83, 54, 50, 48, 45, 50, 53, 51, 51, 32, 97, 114,
+	101, 32, 114, 101, 97, 100, 41, 44, 32, 115, 111, 32, 99, 111, 110, 118,
 	101, 114, 116, 32, 116, 104, 101, 32, 102, 105, 108, 101, 32, 40, 105, 99,
 	111, 110, 118, 41, 32, 97, 110, 100, 32, 109, 97, 107, 101, 32, 105, 116,
 	115, 32, 102, 105, 114, 115, 116, 32, 108, 105, 110, 101, 32, 85, 84, 70,
@@ -62,53 +69,87 @@ var hrPhrases [1536]int32 = [1536]int32{
 	105, 116, 115, 32, 105, 110, 32, 97, 32, 114, 111, 119, 58, 32, 97, 32,
 	110, 111, 110, 45, 115, 116, 97, 110, 100, 97, 114, 100, 32, 112, 97, 116,
 	116, 101, 114, 110, 32, 105, 115, 32, 110, 111, 116, 32, 112, 97, 116, 116,
-	101, 114, 110, 47, 99, 104, 97, 110, 103, 101, 44, 115, 116, 97, 114, 116,
-	44, 99, 117, 116, 32, 119, 105, 116, 104, 32, 111, 110, 101, 32, 61, 32,
-	105, 110, 32, 105, 116, 115, 32, 99, 104, 97, 110, 103, 101, 58, 32, 97,
-	32, 110, 111, 110, 45, 115, 116, 97, 110, 100, 97, 114, 100, 32, 99, 104,
-	97, 110, 103, 101, 32, 114, 101, 97, 99, 104, 101, 115, 32, 111, 117, 116,
-	115, 105, 100, 101, 32, 105, 116, 115, 32, 112, 97, 116, 116, 101, 114, 110,
-	58, 32, 97, 32, 110, 111, 110, 45, 115, 116, 97, 110, 100, 97, 114, 100,
-	32, 99, 104, 97, 110, 103, 101, 32, 114, 101, 109, 111, 118, 101, 115, 32,
-	108, 101, 116, 116, 101, 114, 115, 32, 111, 114, 32, 114, 101, 119, 114, 105,
-	116, 101, 115, 32, 116, 104, 101, 32, 116, 101, 120, 116, 32, 97, 102, 116,
-	101, 114, 32, 116, 104, 101, 32, 98, 114, 101, 97, 107, 44, 32, 119, 104,
-	105, 99, 104, 32, 110, 111, 109, 101, 32, 99, 97, 110, 110, 111, 116, 32,
-	112, 114, 105, 110, 116, 32, 40, 111, 110, 108, 121, 32, 108, 101, 116, 116,
-	101, 114, 115, 32, 97, 100, 100, 101, 100, 32, 98, 101, 102, 111, 114, 101,
-	32, 116, 104, 101, 32, 104, 121, 112, 104, 101, 110, 41, 58, 32, 97, 32,
-	110, 111, 110, 45, 115, 116, 97, 110, 100, 97, 114, 100, 32, 112, 97, 116,
-	116, 101, 114, 110, 32, 105, 115, 32, 114, 101, 112, 101, 97, 116, 101, 100,
-	58, 32, 78, 69, 88, 84, 76, 69, 86, 69, 76, 32, 115, 116, 97, 114,
-	116, 115, 32, 97, 32, 115, 101, 99, 111, 110, 100, 32, 108, 101, 118, 101,
-	108, 32, 111, 102, 32, 40, 99, 111, 109, 112, 111, 117, 110, 100, 45, 119,
-	111, 114, 100, 41, 32, 112, 97, 116, 116, 101, 114, 110, 115, 44, 32, 119,
-	104, 105, 99, 104, 32, 110, 111, 109, 101, 32, 100, 111, 101, 115, 32, 110,
-	111, 116, 32, 114, 101, 97, 100, 116, 104, 101, 32, 100, 105, 99, 116, 105,
+	101, 114, 110, 47, 99, 104, 97, 110, 103, 101, 91, 44, 115, 116, 97, 114,
+	116, 44, 99, 117, 116, 93, 32, 119, 105, 116, 104, 32, 97, 116, 32, 109,
+	111, 115, 116, 32, 111, 110, 101, 32, 61, 32, 105, 110, 32, 105, 116, 115,
+	32, 99, 104, 97, 110, 103, 101, 58, 32, 97, 32, 110, 111, 110, 45, 115,
+	116, 97, 110, 100, 97, 114, 100, 32, 99, 104, 97, 110, 103, 101, 32, 114,
+	101, 97, 99, 104, 101, 115, 32, 111, 117, 116, 115, 105, 100, 101, 32, 105,
+	116, 115, 32, 112, 97, 116, 116, 101, 114, 110, 58, 32, 97, 32, 110, 111,
+	110, 45, 115, 116, 97, 110, 100, 97, 114, 100, 32, 99, 104, 97, 110, 103,
+	101, 32, 114, 101, 109, 111, 118, 101, 115, 32, 108, 101, 116, 116, 101, 114,
+	115, 32, 111, 114, 32, 114, 101, 119, 114, 105, 116, 101, 115, 32, 116, 104,
+	101, 32, 116, 101, 120, 116, 32, 97, 102, 116, 101, 114, 32, 116, 104, 101,
+	32, 98, 114, 101, 97, 107, 44, 32, 119, 104, 105, 99, 104, 32, 110, 111,
+	109, 101, 32, 99, 97, 110, 110, 111, 116, 32, 112, 114, 105, 110, 116, 32,
+	40, 111, 110, 108, 121, 32, 108, 101, 116, 116, 101, 114, 115, 32, 97, 100,
+	100, 101, 100, 32, 98, 101, 102, 111, 114, 101, 32, 116, 104, 101, 32, 104,
+	121, 112, 104, 101, 110, 41, 58, 32, 97, 32, 110, 111, 110, 45, 115, 116,
+	97, 110, 100, 97, 114, 100, 32, 112, 97, 116, 116, 101, 114, 110, 32, 105,
+	115, 32, 114, 101, 112, 101, 97, 116, 101, 100, 58, 32, 97, 32, 115, 101,
+	99, 111, 110, 100, 32, 78, 69, 88, 84, 76, 69, 86, 69, 76, 32, 115,
+	116, 97, 114, 116, 115, 32, 97, 32, 116, 104, 105, 114, 100, 32, 108, 101,
+	118, 101, 108, 32, 111, 102, 32, 112, 97, 116, 116, 101, 114, 110, 115, 44,
+	32, 119, 104, 105, 99, 104, 32, 110, 101, 105, 116, 104, 101, 114, 32, 108,
+	105, 98, 104, 121, 112, 104, 101, 110, 32, 110, 111, 114, 32, 110, 111, 109,
+	101, 32, 114, 101, 97, 100, 115, 116, 104, 101, 32, 100, 105, 99, 116, 105,
 	111, 110, 97, 114, 121, 32, 117, 115, 101, 115, 32, 109, 111, 114, 101, 32,
-	116, 104, 97, 110, 32, 54, 51, 32, 100, 105, 115, 116, 105, 110, 99, 116,
-	32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 44, 32, 119, 104, 105,
-	99, 104, 32, 110, 111, 109, 101, 39, 115, 32, 116, 114, 105, 101, 32, 99,
-	97, 110, 110, 111, 116, 32, 104, 111, 108, 100, 58, 32, 116, 104, 101, 32,
-	100, 105, 99, 116, 105, 111, 110, 97, 114, 121, 32, 105, 115, 32, 116, 111,
-	111, 32, 108, 97, 114, 103, 101, 32, 102, 111, 114, 32, 110, 111, 109, 101,
-	39, 115, 32, 116, 114, 105, 101, 116, 104, 101, 32, 100, 105, 99, 116, 105,
-	111, 110, 97, 114, 121, 32, 104, 97, 115, 32, 110, 111, 32, 112, 97, 116,
-	116, 101, 114, 110, 115, 97, 32, 112, 97, 116, 116, 101, 114, 110, 32, 105,
-	115, 32, 116, 111, 111, 32, 108, 111, 110, 103, 32, 40, 54, 50, 32, 108,
-	101, 116, 116, 101, 114, 115, 32, 97, 116, 32, 109, 111, 115, 116, 41, 58,
-	32, 97, 110, 32, 101, 120, 99, 101, 112, 116, 105, 111, 110, 32, 104, 97,
-	115, 32, 97, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 32, 110, 111,
-	109, 101, 39, 115, 32, 112, 97, 116, 116, 101, 114, 110, 115, 32, 99, 97,
-	110, 110, 111, 116, 32, 104, 111, 108, 100, 44, 32, 76, 69, 70, 84, 72,
-	89, 80, 72, 69, 78, 77, 73, 78, 32, 111, 114, 32, 82, 73, 71, 72,
-	84, 72, 89, 80, 72, 69, 78, 77, 73, 78, 32, 105, 115, 32, 110, 111,
-	116, 32, 97, 32, 110, 117, 109, 98, 101, 114, 32, 102, 114, 111, 109, 32,
-	49, 32, 116, 111, 32, 54, 51, 32, 40, 108, 105, 110, 101, 32, 41, 85,
-	43, 97, 110, 32, 101, 120, 99, 101, 112, 116, 105, 111, 110, 32, 105, 115,
-	32, 101, 109, 112, 116, 121, 97, 32, 112, 97, 116, 116, 101, 114, 110, 32,
-	104, 97, 115, 32, 110, 111, 32, 108, 101, 116, 116, 101, 114, 115, 58, 32,
-	32, 105, 110, 32, 44, 32, 59, 32, 97, 110, 100, 32, 109, 111, 114, 101,
+	116, 104, 97, 110, 32, 52, 44, 48, 57, 53, 32, 100, 105, 115, 116, 105,
+	110, 99, 116, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 44, 32,
+	119, 104, 105, 99, 104, 32, 110, 111, 109, 101, 39, 115, 32, 116, 114, 105,
+	101, 32, 99, 97, 110, 110, 111, 116, 32, 104, 111, 108, 100, 58, 32, 116,
+	104, 101, 32, 100, 105, 99, 116, 105, 111, 110, 97, 114, 121, 32, 105, 115,
+	32, 116, 111, 111, 32, 108, 97, 114, 103, 101, 32, 102, 111, 114, 32, 110,
+	111, 109, 101, 39, 115, 32, 116, 114, 105, 101, 116, 104, 101, 32, 100, 105,
+	99, 116, 105, 111, 110, 97, 114, 121, 32, 104, 97, 115, 32, 110, 111, 32,
+	112, 97, 116, 116, 101, 114, 110, 115, 97, 32, 112, 97, 116, 116, 101, 114,
+	110, 32, 105, 115, 32, 116, 111, 111, 32, 108, 111, 110, 103, 32, 40, 54,
+	50, 32, 108, 101, 116, 116, 101, 114, 115, 32, 97, 116, 32, 109, 111, 115,
+	116, 41, 58, 32, 97, 110, 32, 101, 120, 99, 101, 112, 116, 105, 111, 110,
+	32, 104, 97, 115, 32, 97, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114,
+	32, 110, 111, 109, 101, 39, 115, 32, 112, 97, 116, 116, 101, 114, 110, 115,
+	32, 99, 97, 110, 110, 111, 116, 32, 104, 111, 108, 100, 44, 32, 76, 69,
+	70, 84, 72, 89, 80, 72, 69, 78, 77, 73, 78, 32, 111, 114, 32, 82,
+	73, 71, 72, 84, 72, 89, 80, 72, 69, 78, 77, 73, 78, 32, 105, 115,
+	32, 110, 111, 116, 32, 97, 32, 110, 117, 109, 98, 101, 114, 32, 102, 114,
+	111, 109, 32, 49, 32, 116, 111, 32, 54, 51, 32, 40, 108, 105, 110, 101,
+	32, 41, 85, 43, 97, 110, 32, 101, 120, 99, 101, 112, 116, 105, 111, 110,
+	32, 105, 115, 32, 101, 109, 112, 116, 121, 97, 32, 112, 97, 116, 116, 101,
+	114, 110, 32, 104, 97, 115, 32, 110, 111, 32, 108, 101, 116, 116, 101, 114,
+	115, 58, 32, 32, 105, 110, 32, 44, 32, 59, 32, 97, 110, 100, 32, 109,
+	111, 114, 101, 116, 104, 101, 32, 98, 121, 116, 101, 115, 32, 97, 114, 101,
+	32, 110, 111, 116, 32, 116, 104, 101, 32, 101, 110, 99, 111, 100, 105, 110,
+	103, 32, 105, 116, 115, 32, 102, 105, 114, 115, 116, 32, 108, 105, 110, 101,
+	32, 110, 97, 109, 101, 115, 44, 32, 97, 116, 32, 98, 121, 116, 101, 32,
+	97, 32, 112, 97, 116, 116, 101, 114, 110, 32, 104, 97, 115, 32, 97, 32,
+	84, 101, 88, 32, 99, 111, 110, 116, 114, 111, 108, 32, 115, 101, 113, 117,
+	101, 110, 99, 101, 32, 110, 111, 109, 101, 32, 100, 111, 101, 115, 32, 110,
+	111, 116, 32, 101, 120, 112, 97, 110, 100, 58, 32, 97, 32, 84, 101, 88,
+	32, 109, 97, 99, 114, 111, 32, 110, 111, 109, 101, 32, 99, 97, 110, 110,
+	111, 116, 32, 114, 101, 97, 100, 32, 40, 97, 32, 92, 100, 101, 102, 32,
+	111, 114, 32, 92, 101, 100, 101, 102, 32, 111, 102, 32, 97, 116, 32, 109,
+	111, 115, 116, 32, 111, 110, 101, 32, 112, 97, 114, 97, 109, 101, 116, 101,
+	114, 44, 32, 35, 49, 44, 32, 105, 116, 115, 32, 97, 114, 103, 117, 109,
+	101, 110, 116, 32, 105, 110, 32, 98, 114, 97, 99, 101, 115, 41, 58, 32,
+	97, 32, 100, 105, 99, 116, 105, 111, 110, 97, 114, 121, 32, 111, 102, 32,
+	116, 119, 111, 32, 108, 101, 118, 101, 108, 115, 32, 40, 78, 69, 88, 84,
+	76, 69, 86, 69, 76, 41, 32, 104, 97, 115, 32, 97, 32, 110, 111, 110,
+	45, 115, 116, 97, 110, 100, 97, 114, 100, 32, 112, 97, 116, 116, 101, 114,
+	110, 44, 32, 119, 104, 105, 99, 104, 32, 110, 111, 109, 101, 32, 114, 101,
+	97, 100, 115, 32, 105, 110, 32, 111, 110, 101, 32, 108, 101, 118, 101, 108,
+	32, 111, 110, 108, 121, 78, 79, 72, 89, 80, 72, 69, 78, 32, 110, 97,
+	109, 101, 115, 32, 109, 111, 114, 101, 32, 116, 104, 97, 110, 32, 50, 53,
+	53, 32, 115, 116, 114, 105, 110, 103, 115, 32, 111, 114, 32, 111, 110, 101,
+	32, 111, 102, 32, 109, 111, 114, 101, 32, 116, 104, 97, 110, 32, 50, 53,
+	53, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 116, 104, 101, 32,
+	102, 105, 114, 115, 116, 32, 108, 101, 118, 101, 108, 32, 104, 97, 115, 32,
+	78, 79, 72, 89, 80, 72, 69, 78, 32, 115, 116, 114, 105, 110, 103, 115,
+	32, 98, 117, 116, 32, 110, 111, 32, 112, 97, 116, 116, 101, 114, 110, 115,
+	67, 79, 77, 80, 79, 85, 78, 68, 76, 69, 70, 84, 72, 89, 80, 72,
+	69, 78, 77, 73, 78, 32, 111, 114, 32, 67, 79, 77, 80, 79, 85, 78,
+	68, 82, 73, 71, 72, 84, 72, 89, 80, 72, 69, 78, 77, 73, 78, 32,
+	105, 115, 32, 110, 111, 116, 32, 97, 32, 110, 117, 109, 98, 101, 114, 32,
+	102, 114, 111, 109, 32, 48, 32, 116, 111, 32, 54, 51,
 }
 
 func hrPPrefix() int32 {
@@ -225,6 +266,34 @@ func hrPComma() int32 {
 
 func hrPMore() int32 {
 	return 28
+}
+
+func hrPCharset() int32 {
+	return 29
+}
+
+func hrPTexControl() int32 {
+	return 30
+}
+
+func hrPTexMacro() int32 {
+	return 31
+}
+
+func hrPTwoLevelNs() int32 {
+	return 32
+}
+
+func hrPNohyphen() int32 {
+	return 33
+}
+
+func hrPNohyphenAlone() int32 {
+	return 34
+}
+
+func hrPCompoundMinima() int32 {
+	return 35
 }
 
 func HrTex() int32 {
@@ -391,18 +460,22 @@ func hrDigit(c int32) int32 {
 }
 
 func HrLetter(c int32) int32 {
-	// What a pattern's letter may be: a letter or a mark (General
-	// Category L or M), the joiners U+200C and U+200D an Indic
-	// pattern holds, the word boundary `.`, the apostrophes `'` and `’`,
-	// and the hyphens `‐` and `-`.
-	if (c == 46) || ((c == 39) || ((c == 8217) || ((c == 8208) || (c == 45)))) {
-		return 1
+	// What a pattern's letter may be: a character of General Category
+	// L, M, N, P or S -- a letter, mark, number, punctuation or symbol,
+	// the word boundary `.` and the apostrophes and hyphens among them --
+	// and the joiners U+200C and U+200D an Indic pattern holds. TeX's
+	// lccode and libhyphen's bytes make each such one a letter: Greek's
+	// psili U+1FBF, Church Slavonic's kavyka U+A67E, Ethiopic's wordspace
+	// U+1361, Belarusian's U+0060 (B15). Never TeX's `\`, `{` or `}`. ASCII
+	// digits are a pattern's values and are read before this is asked.
+	if (c == 92) || ((c == 123) || (c == 125)) {
+		return 0
 	}
 	if (c == 8204) || (c == 8205) {
 		return 1
 	}
 	var cls int32 = uctable.UcClassOf(c)
-	if (cls >= 1) && (cls <= 8) {
+	if (cls >= 1) && (cls <= 22) {
 		return 1
 	}
 	return 0
@@ -419,15 +492,23 @@ func hrCont(src []byte, i int32, lo int32, hi int32) int32 {
 	return 0
 }
 
-func HrDecode(src []byte, from int32, latin1 int32, cps *port.Cells) int32 {
-	// `src` from byte `from` as code points onto `cps`, UTF-8 checked
-	// strictly (no overlong form, surrogate or code point past
-	// U+10FFFF) or read as ISO8859-1. -1, or the byte that is not UTF-8.
+func HrDecode(src []byte, from int32, enc int32, cps *port.Cells) int32 {
+	// `src` from byte `from` as code points onto `cps`: `enc` 0 UTF-8,
+	// checked strictly (no overlong form, surrogate or code point past
+	// U+10FFFF), 1 ISO8859-1, 2 + k the 8-bit set k of `nome.charsets`.
+	// -1, or the byte that is not the encoding.
 	var n int32 = port.BlobLen(src)
 	var i int32 = from
 	for i < n {
 		var c int32 = port.BlobU8(src, i)
-		if (c < 128) || (latin1 == 1) {
+		if (enc >= 2) && (c >= 128) {
+			var mapped int32 = charsets.CsByte(enc-2, c)
+			if mapped < 0 {
+				return i
+			}
+			port.CellsPush(cps, mapped)
+			i += 1
+		} else if (c < 128) || (enc == 1) {
 			port.CellsPush(cps, c)
 			i += 1
 		} else if (c >= 194) && (c <= 223) {
@@ -634,6 +715,27 @@ func hrSpell(word *port.Cells, k int32) int32 {
 		port.CellsPush(word, 69)
 		port.CellsPush(word, 76)
 	}
+	if k == 10 {
+		port.CellsPush(word, 78)
+		port.CellsPush(word, 79)
+		port.CellsPush(word, 72)
+		port.CellsPush(word, 89)
+		port.CellsPush(word, 80)
+		port.CellsPush(word, 72)
+		port.CellsPush(word, 69)
+		port.CellsPush(word, 78)
+	}
+	if k == 11 {
+		port.CellsPush(word, 100)
+		port.CellsPush(word, 101)
+		port.CellsPush(word, 102)
+	}
+	if k == 12 {
+		port.CellsPush(word, 101)
+		port.CellsPush(word, 100)
+		port.CellsPush(word, 101)
+		port.CellsPush(word, 102)
+	}
 	return port.CellsLen(word)
 }
 
@@ -675,6 +777,18 @@ func hrWCompound() int32 {
 
 func hrWNextlevel() int32 {
 	return 9
+}
+
+func hrWNohyphen() int32 {
+	return 10
+}
+
+func hrWDef() int32 {
+	return 11
+}
+
+func hrWEdef() int32 {
+	return 12
 }
 
 func hrNumberAfter(cps *port.Cells, at int32) int32 {
@@ -757,6 +871,28 @@ func hrStripComments(cps *port.Cells, out *port.Cells) int32 {
 	return 0
 }
 
+func hrGroupEnd(cps *port.Cells, open int32) int32 {
+	cpsV := cps.V
+	// The `}` closing the `{` at `open`, braces nested, or -1.
+	var n int32 = int32(len(cpsV))
+	var depth int32 = 0
+	var i int32 = open
+	for i < n {
+		var c int32 = cpsV[i]
+		if c == 123 {
+			depth += 1
+		}
+		if c == 125 {
+			depth -= 1
+			if depth == 0 {
+				return i
+			}
+		}
+		i += 1
+	}
+	return -1
+}
+
 func hrBlock(cps *port.Cells, kind int32, blk *port.Cells) int32 {
 	cpsV := cps.V
 	// `\patterns{...}` (kind 0) or `\hyphenation{...}` (1): the
@@ -774,11 +910,8 @@ func hrBlock(cps *port.Cells, kind int32, blk *port.Cells) int32 {
 				j += 1
 			}
 			if (j < n) && (cpsV[j] == 123) {
-				var e int32 = j + 1
-				for (e < n) && (cpsV[e] != 125) {
-					e += 1
-				}
-				if e >= n {
+				var e int32 = hrGroupEnd(cps, j)
+				if e < 0 {
 					return -1
 				}
 				port.CellsDrop(blk, 0)
@@ -787,6 +920,188 @@ func hrBlock(cps *port.Cells, kind int32, blk *port.Cells) int32 {
 				return 1
 			}
 			at += 1
+		}
+	}
+	return 0
+}
+
+func hrTexLetter(c int32) int32 {
+	if ((c >= 65) && (c <= 90)) || ((c >= 97) && (c <= 122)) {
+		return 1
+	}
+	return 0
+}
+
+func hrNameEnd(cps *port.Cells, at int32, to int32) int32 {
+	cpsV := cps.V
+	// Past a control sequence's name from `at`, just after its `\`:
+	// a control word's letters, else one character.
+	var i int32 = at
+	for (i < to) && (hrTexLetter(cpsV[i]) == 1) {
+		i += 1
+	}
+	if (i == at) && (i < to) {
+		return i + 1
+	}
+	return i
+}
+
+func hrSameRun(cps *port.Cells, from int32, to int32, word *port.Cells) int32 {
+	wordV := word.V
+	if (to - from) != int32(len(wordV)) {
+		return 0
+	}
+	return hrWordAt(cps, from, word)
+}
+
+func hrMacros(cps *port.Cells, from int32, to int32, macros *port.Cells) int32 {
+	// Every `\def` and `\edef` in `cps[from, to)` onto `macros`, a
+	// record each, `[name-length name... parameters body-length body...]`.
+	// -1, or where one nome cannot read starts.
+	var wdef *port.Cells = port.NewCells()
+	var wedef *port.Cells = port.NewCells()
+	var i int32 = from
+	hrSpell(wdef, hrWDef())
+	hrSpell(wedef, hrWEdef())
+	for i < to {
+		if port.CellsAt(cps, i) != 92 {
+			i += 1
+		} else {
+			var ne int32 = hrNameEnd(cps, i+1, to)
+			if (hrSameRun(cps, i+1, ne, wdef) == 1) || (hrSameRun(cps, i+1, ne, wedef) == 1) {
+				var j int32 = ne
+				var params int32 = 0
+				for (j < to) && (HrWhite(port.CellsAt(cps, j)) == 1) {
+					j += 1
+				}
+				if (j >= to) || (port.CellsAt(cps, j) != 92) {
+					return i
+				}
+				var me int32 = hrNameEnd(cps, j+1, to)
+				if me == (j + 1) {
+					return i
+				}
+				port.CellsPush(macros, me-(j+1))
+				port.CellsAppend(macros, cps, j+1, me-(j+1))
+				j = me
+				if ((j + 1) < to) && ((port.CellsAt(cps, j) == 35) && (port.CellsAt(cps, j+1) == 49)) {
+					params = 1
+					j += 2
+				}
+				if (j < to) && (port.CellsAt(cps, j) == 35) {
+					return i
+				}
+				for (j < to) && (HrWhite(port.CellsAt(cps, j)) == 1) {
+					j += 1
+				}
+				if (j >= to) || (port.CellsAt(cps, j) != 123) {
+					return i
+				}
+				var shut int32 = hrGroupEnd(cps, j)
+				if (shut < 0) || (shut >= to) {
+					return i
+				}
+				port.CellsPush(macros, params)
+				port.CellsPush(macros, shut-(j+1))
+				port.CellsAppend(macros, cps, j+1, shut-(j+1))
+				i = shut + 1
+			} else {
+				i = ne
+			}
+		}
+	}
+	return -1
+}
+
+func hrMacroFind(macros *port.Cells, cps *port.Cells, from int32, to int32) int32 {
+	macrosV := macros.V
+	cpsV := cps.V
+	// The record the last `\def` of the name `cps[from, to)` made, or -1.
+	var at int32 = 0
+	var found int32 = -1
+	var n int32 = int32(len(macrosV))
+	for at < n {
+		var nl int32 = macrosV[at]
+		var same int32 = 1
+		var k int32 = 0
+		if nl != (to - from) {
+			same = 0
+		}
+		for (same == 1) && (k < nl) {
+			if macrosV[(at+1)+k] != cpsV[from+k] {
+				same = 0
+			}
+			k += 1
+		}
+		if same == 1 {
+			found = at
+		}
+		at = (at + (nl + 3)) + macrosV[(at+nl)+2]
+	}
+	return found
+}
+
+func hrExpand(cps *port.Cells, from int32, to int32, macros *port.Cells, out *port.Cells, depth int32, why *port.Bytes) int32 {
+	// `cps[from, to)` onto `out` with every macro use expanded, each
+	// newline a use spanned kept after it so lines still count. 0, or -1
+	// and words in `why`.
+	var i int32 = from
+	for i < to {
+		var c int32 = port.CellsAt(cps, i)
+		if c != 92 {
+			port.CellsPush(out, c)
+			i += 1
+		} else {
+			var ne int32 = hrNameEnd(cps, i+1, to)
+			var m int32 = hrMacroFind(macros, cps, i+1, ne)
+			if (m < 0) || (depth > 16) {
+				return hrFailRun(why, hrPTexControl(), cps, i, ne)
+			}
+			var nl int32 = port.CellsAt(macros, m)
+			var params int32 = port.CellsAt(macros, (m+1)+nl)
+			var bl int32 = port.CellsAt(macros, (m+2)+nl)
+			var body int32 = (m + 3) + nl
+			var made *port.Cells = port.NewCells()
+			var a0 int32 = 0
+			var a1 int32 = 0
+			var j int32 = ne
+			var q int32 = 0
+			if params == 1 {
+				for (j < to) && (HrWhite(port.CellsAt(cps, j)) == 1) {
+					j += 1
+				}
+				if (j >= to) || (port.CellsAt(cps, j) != 123) {
+					return hrFailRun(why, hrPTexMacro(), cps, i, ne)
+				}
+				var shut int32 = hrGroupEnd(cps, j)
+				if (shut < 0) || (shut >= to) {
+					return hrFailRun(why, hrPTexMacro(), cps, i, ne)
+				}
+				a0 = j + 1
+				a1 = shut
+				j = shut + 1
+			}
+			for q < bl {
+				var b int32 = port.CellsAt(macros, body+q)
+				if (b == 35) && (((q + 1) < bl) && (port.CellsAt(macros, (body+q)+1) == 49)) {
+					port.CellsAppend(made, cps, a0, a1-a0)
+					q += 2
+				} else {
+					port.CellsPush(made, b)
+					q += 1
+				}
+			}
+			if hrExpand(made, 0, port.CellsLen(made), macros, out, depth+1, why) < 0 {
+				return -1
+			}
+			var w int32 = i
+			for w < j {
+				if port.CellsAt(cps, w) == 10 {
+					port.CellsPush(out, 10)
+				}
+				w += 1
+			}
+			i = j
 		}
 	}
 	return 0
@@ -863,12 +1178,14 @@ func hrPut(nodes *port.Cells, pats *port.Cells, vals *port.Cells, alts *port.Cel
 	return 1
 }
 
-func hrLetters(cps *port.Cells, from int32, to int32, key *port.Cells, values *port.Cells, why *port.Bytes) int32 {
+func hrLetters(cps *port.Cells, from int32, to int32, dic int32, key *port.Cells, values *port.Cells, why *port.Bytes) int32 {
 	cpsV := cps.V
 	// A pattern's letters and its value at each gap, the digit before
 	// each letter and the one after the last (Liang's notation). -1 and
 	// words in `why` for a character a pattern cannot hold, two digits
-	// in a row, no letters, or 62 letters or more.
+	// in a row (in a .dic the last of them, as libhyphen writes each over
+	// the one before: German's `aktionärs11ausschüsse`), no letters, or
+	// 62 letters or more.
 	port.CellsDrop(key, 0)
 	port.CellsDrop(values, 0)
 	var i int32 = from
@@ -877,12 +1194,15 @@ func hrLetters(cps *port.Cells, from int32, to int32, key *port.Cells, values *p
 	for i < to {
 		var c int32 = cpsV[i]
 		if hrDigit(c) == 1 {
-			if digit == 1 {
+			if (digit == 1) && (dic == 0) {
 				return hrFailRun(why, hrPDigits(), cps, from, to)
 			}
 			pending = c - 48
 			digit = 1
 		} else {
+			if c == 92 {
+				return hrFailRun(why, hrPTexControl(), cps, from, to)
+			}
 			if HrLetter(c) == 0 {
 				hrSay(why, hrPChar())
 				hrSayHex(why, c)
@@ -942,7 +1262,7 @@ func hrInt(cps *port.Cells, from int32, to int32) int32 {
 	return v
 }
 
-func hrNonstandard(cps *port.Cells, from int32, slash int32, to int32, key *port.Cells, values *port.Cells, points *port.Cells, why *port.Bytes) int32 {
+func hrNonstandard(cps *port.Cells, from int32, lend int32, slash int32, to int32, key *port.Cells, values *port.Cells, points *port.Cells, why *port.Bytes) int32 {
 	cpsV := cps.V
 	// libhyphen's `pattern/change,start,cut` (README.nonstandard), as
 	// kin/scripts/hyphen.py reads it: where the pattern wins an odd point
@@ -952,7 +1272,11 @@ func hrNonstandard(cps *port.Cells, from int32, slash int32, to int32, key *port
 	// the text after the break the source's own; `points` gets
 	// `[count (slot length letters...)...]`. Any other odd point is
 	// refused; a pattern with no odd point in its region never changes
-	// a word and is read as a plain one.
+	// a word and is read as a plain one. Without `,start,cut` (or with
+	// a cut of 0) the change is the whole pattern's letters bar its dots,
+	// libhyphen's reading; a change with no `=` marks no break and its
+	// pattern is read as the plain one (Albanian's `a3dh4/e`).
+	// The letters end at `lend`, the slash or a white space before it.
 	port.CellsDrop(points, 0)
 	var fields *port.Cells = port.NewCells()
 	var span *port.Cells = port.NewCells()
@@ -967,14 +1291,13 @@ func hrNonstandard(cps *port.Cells, from int32, slash int32, to int32, key *port
 		}
 		i += 1
 	}
-	if port.CellsLen(fields) < 6 {
-		return hrFailRun(why, hrPNsShape(), cps, from, to)
-	}
 	var c0 int32 = port.CellsAt(fields, 0)
 	var c1 int32 = port.CellsAt(fields, 1)
 	var eq int32 = -1
 	var eqs int32 = 0
 	var j int32 = c0
+	var start int32 = 1
+	var cut int32 = 0
 	for j < c1 {
 		if cpsV[j] == 61 {
 			eq = j
@@ -982,16 +1305,33 @@ func hrNonstandard(cps *port.Cells, from int32, slash int32, to int32, key *port
 		}
 		j += 1
 	}
-	if eqs != 1 {
+	if eqs > 1 {
 		return hrFailRun(why, hrPNsShape(), cps, from, to)
 	}
-	var start int32 = hrInt(cps, port.CellsAt(fields, 2), port.CellsAt(fields, 3))
-	var cut int32 = hrInt(cps, port.CellsAt(fields, 4), port.CellsAt(fields, 5))
+	if port.CellsLen(fields) >= 6 {
+		start = hrInt(cps, port.CellsAt(fields, 2), port.CellsAt(fields, 3))
+		cut = hrInt(cps, port.CellsAt(fields, 4), port.CellsAt(fields, 5))
+	}
 	if (start < 0) || (cut < 0) {
 		return hrFailRun(why, hrPNsShape(), cps, from, to)
 	}
-	if hrLetters(cps, from, slash, key, values, why) < 0 {
+	if hrLetters(cps, from, lend, 1, key, values, why) < 0 {
 		return -1
+	}
+	if eqs == 0 {
+		return 0
+	}
+	if cut == 0 {
+		var z int32 = 0
+		for z < port.CellsLen(key) {
+			if port.CellsAt(key, z) != 46 {
+				cut += 1
+			}
+			z += 1
+		}
+	}
+	if port.CellsLen(fields) < 6 {
+		start = 1
 	}
 	var first int32 = start - 1
 	var kn int32 = port.CellsLen(key)
@@ -1064,11 +1404,15 @@ func hrPattern(cps *port.Cells, from int32, to int32, nonstandard int32, nodes *
 	cpsV := cps.V
 	// One pattern token or line, `/` read as non-standard when the
 	// format has them (dic).
+	// A .dic line's pattern ends at its first white space, as
+	// libhyphen reads no further; a non-standard one's change may hold
+	// some (Hungarian `gic5csetek/cs=,3,1 ,1,9`).
 	var key *port.Cells = port.NewCells()
 	var values *port.Cells = port.NewCells()
 	var points *port.Cells = port.NewCells()
 	var slash int32 = -1
 	var i int32 = from
+	var white int32 = to
 	if nonstandard == 1 {
 		for (i < to) && (slash < 0) {
 			if cpsV[i] == 47 {
@@ -1076,15 +1420,28 @@ func hrPattern(cps *port.Cells, from int32, to int32, nonstandard int32, nodes *
 			}
 			i += 1
 		}
+		i = from
+		for (i < to) && (white == to) {
+			if HrWhite(cpsV[i]) == 1 {
+				white = i
+			}
+			i += 1
+		}
 	}
 	if slash >= 0 {
-		if hrNonstandard(cps, from, slash, to, key, values, points, why) < 0 {
+		var lend int32 = slash
+		if white < slash {
+			lend = white
+		}
+		if hrNonstandard(cps, from, lend, slash, to, key, values, points, why) < 0 {
 			return -1
 		}
-	} else if hrLetters(cps, from, to, key, values, why) < 0 {
+	} else if hrLetters(cps, from, white, nonstandard, key, values, why) < 0 {
 		return -1
 	}
-	if hrPut(nodes, pats, vals, alts, key, values, points, 0) < 0 {
+	// A .dic pattern repeated replaces the earlier, as libhyphen's state
+	// table does; TeX refuses a repeat, and the max merge is the generator's.
+	if hrPut(nodes, pats, vals, alts, key, values, points, nonstandard) < 0 {
 		return hrFailRun(why, hrPNsRepeated(), cps, from, to)
 	}
 	return 0
@@ -1199,12 +1556,56 @@ func hrPrefixAt(cps *port.Cells, from int32, to int32, word *port.Cells) int32 {
 	return hrWordAt(cps, from, word)
 }
 
-func hrDicLines(cps *port.Cells, from int32, minima *port.Cells, nodes *port.Cells, pats *port.Cells, vals *port.Cells, alts *port.Cells, why *port.Bytes) int32 {
+func hrNohyphenLine(cps *port.Cells, from int32, to int32, nohy *port.Cells) int32 {
+	cpsV := cps.V
+	// NOHYPHEN's strings after the keyword, comma-separated, onto `nohy`
+	// as [length code-points...] each (a later line replaces an earlier,
+	// an empty string is none, `’` read as `'` as a word's is). -1 when
+	// there are more than 255 or one is longer.
+	var i int32 = from
+	var count int32 = 0
+	port.CellsDrop(nohy, 0)
+	for (i < to) && ((cpsV[i] == 32) || (cpsV[i] == 9)) {
+		i += 1
+	}
+	for i < to {
+		var e int32 = i
+		for (e < to) && (cpsV[e] != 44) {
+			e += 1
+		}
+		if e > i {
+			if ((e - i) > 255) || (count >= 255) {
+				return -1
+			}
+			port.CellsPush(nohy, e-i)
+			var k int32 = i
+			for k < e {
+				if cpsV[k] == 8217 {
+					port.CellsPush(nohy, 39)
+				} else {
+					port.CellsPush(nohy, cpsV[k])
+				}
+				k += 1
+			}
+			count += 1
+		}
+		i = e + 1
+	}
+	return 0
+}
+
+func hrDicLines(cps *port.Cells, from int32, minima *port.Cells, nodes *port.Cells, pats *port.Cells, vals *port.Cells, alts *port.Cells, nodes2 *port.Cells, pats2 *port.Cells, vals2 *port.Cells, alts2 *port.Cells, levels *port.Cells, nohy *port.Cells, why *port.Bytes) int32 {
 	cpsV := cps.V
 	minimaV := minima.V
-	// A libhyphen dictionary's lines after the encoding line.
+	levelsV := levels.V
+	// A libhyphen dictionary's lines after the encoding line; those after
+	// a NEXTLEVEL go to the second builder. `levels` gets [levels
+	// compound-left compound-right] and `nohy` NOHYPHEN's strings, both
+	// the first level's (hyphen.c reads the top dictionary's only), as are
+	// the minima.
 	var n int32 = int32(len(cpsV))
 	var at int32 = from
+	var level int32 = 0
 	var word *port.Cells = port.NewCells()
 	var span *port.Cells = port.NewCells()
 	for at < n {
@@ -1232,7 +1633,9 @@ func hrDicLines(cps *port.Cells, from int32, minima *port.Cells, nodes *port.Cel
 					hrSayLine(why, cps, a)
 					return -1
 				}
-				minimaV[0] = lv
+				if level == 0 {
+					minimaV[0] = lv
+				}
 				done = 1
 			}
 		}
@@ -1245,26 +1648,74 @@ func hrDicLines(cps *port.Cells, from int32, minima *port.Cells, nodes *port.Cel
 					hrSayLine(why, cps, a)
 					return -1
 				}
-				minimaV[1] = rv
+				if level == 0 {
+					minimaV[1] = rv
+				}
 				done = 1
 			}
 		}
 		if done == 0 {
 			hrSpell(word, hrWCompound())
 			if hrPrefixAt(cps, a, b, word) == 1 {
+				var side int32 = 0
+				var skip int32 = 21
+				var slot int32 = 1
+				if (a + 8) < b {
+					side = cpsV[a+8]
+				}
+				if side == 82 {
+					skip = 22
+					slot = 2
+				}
+				if ((side == 76) || (side == 82)) && ((a + skip) <= b) {
+					var cv int32 = hrNumberAfter(cps, a+skip)
+					if cv < 0 {
+						cv = 0
+					}
+					if cv > 63 {
+						hrSay(why, hrPCompoundMinima())
+						hrSayLine(why, cps, a)
+						return -1
+					}
+					if level == 0 {
+						levelsV[slot] = cv
+					}
+				}
+				done = 1
+			}
+		}
+		if done == 0 {
+			hrSpell(word, hrWNohyphen())
+			if hrPrefixAt(cps, a, b, word) == 1 {
+				if level == 0 {
+					if hrNohyphenLine(cps, a+8, b, nohy) < 0 {
+						hrSay(why, hrPNohyphen())
+						hrSayLine(why, cps, a)
+						return -1
+					}
+				}
 				done = 1
 			}
 		}
 		if done == 0 {
 			hrSpell(word, hrWNextlevel())
 			if hrPrefixAt(cps, a, b, word) == 1 {
-				hrSay(why, hrPNextlevel())
-				hrSayLine(why, cps, a)
-				return -1
+				if level == 1 {
+					hrSay(why, hrPNextlevel())
+					hrSayLine(why, cps, a)
+					return -1
+				}
+				level = 1
+				levelsV[0] = 1
+				done = 1
 			}
 		}
 		if (done == 0) && (ligated == 0) {
-			if hrPattern(cps, a, b, 1, nodes, pats, vals, alts, why) < 0 {
+			if level == 0 {
+				if hrPattern(cps, a, b, 1, nodes, pats, vals, alts, why) < 0 {
+					return -1
+				}
+			} else if hrPattern(cps, a, b, 1, nodes2, pats2, vals2, alts2, why) < 0 {
 				return -1
 			}
 		}
@@ -1462,6 +1913,18 @@ func hrFixed(out *port.Cells, x int32, n int32) int32 {
 	return 0
 }
 
+func hrPushSymbol(out *port.Cells, sym int32) int32 {
+	// A record's symbol: one unit below 63, else 63 and the symbol less
+	// 63 in two (a wide alphabet, `nome.hyphen`'s `hy-record-symbol`).
+	if sym < 63 {
+		port.CellsPush(out, sym)
+		return 1
+	}
+	port.CellsPush(out, 63)
+	hrFixed(out, sym-63, 2)
+	return 3
+}
+
 func hrSymbol(alphabet *port.Cells, cp int32) int32 {
 	alphabetV := alphabet.V
 	var lo int32 = 0
@@ -1572,7 +2035,7 @@ func HrBuild(nodes *port.Cells, pats *port.Cells, vals *port.Cells, alts *port.C
 		}
 		n += 1
 	}
-	if port.CellsLen(alphabet) >= 64 {
+	if port.CellsLen(alphabet) > 4095 {
 		hrSay(why, hrPAlphabet())
 		hrSayInt(why, port.CellsLen(alphabet))
 		return -1
@@ -1700,6 +2163,9 @@ func HrBuild(nodes *port.Cells, pats *port.Cells, vals *port.Cells, alts *port.C
 		}
 		var f int32 = last + ((2 * kids) + (4 * entry))
 		var rsize int32 = 1 + sum
+		if hrSymbol(alphabet, nodesV[m*4]) >= 63 {
+			rsize = 3 + sum
+		}
 		if (f >= 1048576) || (sum >= 1048576) {
 			hrSay(why, hrPTooLarge())
 			return -1
@@ -1727,7 +2193,7 @@ func HrBuild(nodes *port.Cells, pats *port.Cells, vals *port.Cells, alts *port.C
 			var node int32 = port.CellsAt(stack, port.CellsLen(stack)-1)
 			var nf int32 = port.CellsAt(flags, node)
 			port.CellsDrop(stack, port.CellsLen(stack)-1)
-			port.CellsPush(body, hrSymbol(alphabet, nodesV[node*4]))
+			hrPushSymbol(body, hrSymbol(alphabet, nodesV[node*4]))
 			hrVarint(body, nf)
 			if (((nf / 2) % 2) == 1) && ((nf % 2) == 0) {
 				hrVarint(body, port.CellsAt(below, node))
@@ -1742,15 +2208,25 @@ func HrBuild(nodes *port.Cells, pats *port.Cells, vals *port.Cells, alts *port.C
 		top = nodesV[(top*4)+2]
 	}
 	var asize int32 = port.CellsLen(alphabet)
-	var entriesAt int32 = (1 + (7 * asize)) + (4 * nd)
-	var recordsAt int32 = entriesAt + port.CellsLen(eunits)
+	var hdr int32 = 1
 	var s int32 = 0
+	// A wide alphabet (64 or more) is 0 then its size in two units.
+	if asize >= 64 {
+		hdr = 3
+	}
+	var entriesAt int32 = (hdr + (7 * asize)) + (4 * nd)
+	var recordsAt int32 = entriesAt + port.CellsLen(eunits)
 	if (recordsAt + port.CellsLen(body)) >= 16777216 {
 		hrSay(why, hrPTooLarge())
 		return -1
 	}
 	port.CellsDrop(units, 0)
-	port.CellsPush(units, asize)
+	if hdr == 3 {
+		port.CellsPush(units, 0)
+		hrFixed(units, asize, 2)
+	} else {
+		port.CellsPush(units, asize)
+	}
 	for s < asize {
 		hrFixed(units, port.CellsAt(alphabet, s), 3)
 		s += 1
@@ -1867,7 +2343,8 @@ func hrUpper(c int32) int32 {
 }
 
 func hrEncoding(src []byte, from int32, to int32) int32 {
-	// A libhyphen encoding line: 0 UTF-8, 1 ISO8859-1, -1 another.
+	// A libhyphen encoding line: 0 UTF-8, 1 ISO8859-1, 2 + k the 8-bit
+	// set k of `nome.charsets`, -1 another. Case and `-`/`_` aside.
 	var a int32 = from
 	var b int32 = to
 	var name *port.Cells = port.NewCells()
@@ -1881,7 +2358,7 @@ func hrEncoding(src []byte, from int32, to int32) int32 {
 	i = a
 	for i < b {
 		var c int32 = hrUpper(port.BlobU8(src, i))
-		if c != 45 {
+		if (c != 45) && (c != 95) {
 			port.CellsPush(name, c)
 		}
 		i += 1
@@ -1902,12 +2379,19 @@ func hrEncoding(src []byte, from int32, to int32) int32 {
 			return 1
 		}
 	}
+	var k int32 = charsets.CsFind(name)
+	if k >= 0 {
+		return 2 + k
+	}
 	return -1
 }
 
-func hrRead(format int32, source []byte, minima *port.Cells, nodes *port.Cells, pats *port.Cells, vals *port.Cells, alts *port.Cells, why *port.Bytes) int32 {
+func hrRead(format int32, source []byte, minima *port.Cells, nodes *port.Cells, pats *port.Cells, vals *port.Cells, alts *port.Cells, nodes2 *port.Cells, pats2 *port.Cells, vals2 *port.Cells, alts2 *port.Cells, levels *port.Cells, nohy *port.Cells, why *port.Bytes) int32 {
+	levelsV := levels.V
 	// The source's patterns and exceptions into the builder, and its
-	// minima into `minima`. 0, or -1 and words in `why`.
+	// minima into `minima`; a .dic's second level (NEXTLEVEL) into the
+	// second builder, `levels` [1 compound-left compound-right]. 0, or -1
+	// and words in `why`.
 	var cps *port.Cells = port.NewCells()
 	var clean *port.Cells = port.NewCells()
 	var blk *port.Cells = port.NewCells()
@@ -1936,12 +2420,39 @@ func hrRead(format int32, source []byte, minima *port.Cells, nodes *port.Cells, 
 	}
 	var bad int32 = HrDecode(source, skip, latin1, cps)
 	if bad >= 0 {
-		hrSay(why, hrPUtf8())
+		if latin1 == 0 {
+			hrSay(why, hrPUtf8())
+		} else {
+			hrSay(why, hrPCharset())
+		}
 		hrSayInt(why, bad)
 		return -1
 	}
 	if format == HrDic() {
-		return hrDicLines(cps, body-skip, minima, nodes, pats, vals, alts, why)
+		if hrDicLines(cps, body-skip, minima, nodes, pats, vals, alts, nodes2, pats2, vals2, alts2, levels, nohy, why) < 0 {
+			return -1
+		}
+		if levelsV[0] == 1 {
+			if (port.CellsLen(alts) > 0) || (port.CellsLen(alts2) > 0) {
+				hrSay(why, hrPTwoLevelNs())
+				return -1
+			}
+			if port.CellsLen(pats) == 0 {
+				if port.CellsLen(nohy) > 0 {
+					hrSay(why, hrPNohyphenAlone())
+					return -1
+				}
+				// An empty first level splits no word: one level, the second.
+				port.CellsDrop(nodes, 0)
+				port.CellsAppend(nodes, nodes2, 0, port.CellsLen(nodes2))
+				port.CellsDrop(pats, 0)
+				port.CellsAppend(pats, pats2, 0, port.CellsLen(pats2))
+				port.CellsDrop(vals, 0)
+				port.CellsAppend(vals, vals2, 0, port.CellsLen(vals2))
+				levelsV[0] = 0
+			}
+		}
+		return 0
 	}
 	if format == HrTex() {
 		hrTexMinima(cps, minima)
@@ -1951,6 +2462,8 @@ func hrRead(format int32, source []byte, minima *port.Cells, nodes *port.Cells, 
 		return hrTokens(clean, 0, port.CellsLen(clean), 2, nodes, pats, vals, alts, why)
 	}
 	var found int32 = hrBlock(clean, hrWPatterns(), blk)
+	var macros *port.Cells = port.NewCells()
+	var ex *port.Cells = port.NewCells()
 	if found < 0 {
 		hrSay(why, hrPUnclosed())
 		return -1
@@ -1959,7 +2472,21 @@ func hrRead(format int32, source []byte, minima *port.Cells, nodes *port.Cells, 
 		hrSay(why, hrPNoPatternsBlock())
 		return -1
 	}
-	if hrTokens(clean, port.CellsAt(blk, 0), port.CellsAt(blk, 1), 0, nodes, pats, vals, alts, why) < 0 {
+	var p0 int32 = port.CellsAt(blk, 0)
+	var p1 int32 = port.CellsAt(blk, 1)
+	var badDef int32 = hrMacros(clean, 0, p0, macros)
+	if badDef >= 0 {
+		var cleanN int32 = port.CellsLen(clean)
+		var badEnd int32 = hrNameEnd(clean, badDef+1, cleanN)
+		return hrFailRun(why, hrPTexMacro(), clean, badDef, badEnd)
+	}
+	// The block with its macros expanded, after the text before it so
+	// that a refusal counts its line.
+	port.CellsAppend(ex, clean, 0, p0)
+	if hrExpand(clean, p0, p1, macros, ex, 0, why) < 0 {
+		return -1
+	}
+	if hrTokens(ex, p0, port.CellsLen(ex), 0, nodes, pats, vals, alts, why) < 0 {
 		return -1
 	}
 	var more int32 = hrBlock(clean, hrWHyphenation(), blk)
@@ -1968,7 +2495,14 @@ func hrRead(format int32, source []byte, minima *port.Cells, nodes *port.Cells, 
 		return -1
 	}
 	if more > 0 {
-		if hrTokens(clean, port.CellsAt(blk, 0), port.CellsAt(blk, 1), 1, nodes, pats, vals, alts, why) < 0 {
+		var h0 int32 = port.CellsAt(blk, 0)
+		var h1 int32 = port.CellsAt(blk, 1)
+		port.CellsDrop(ex, 0)
+		port.CellsAppend(ex, clean, 0, h0)
+		if hrExpand(clean, h0, h1, macros, ex, 0, why) < 0 {
+			return -1
+		}
+		if hrTokens(ex, h0, port.CellsLen(ex), 1, nodes, pats, vals, alts, why) < 0 {
 			return -1
 		}
 	}
@@ -2024,23 +2558,42 @@ func HrRegister(list *port.Cells, tag []byte, format []byte, source []byte, msg 
 	var alts *port.Cells = port.NewCells()
 	var units *port.Cells = port.NewCells()
 	var failed int32 = 0
+	var nodes2 *port.Cells = port.NewCells()
+	var pats2 *port.Cells = port.NewCells()
+	var vals2 *port.Cells = port.NewCells()
+	var alts2 *port.Cells = port.NewCells()
+	var units2 *port.Cells = port.NewCells()
+	var levels *port.Cells = port.NewCells()
+	var nohy *port.Cells = port.NewCells()
 	port.CellsPush(minima, 2)
 	port.CellsPush(minima, 2)
+	port.CellsPush(levels, 0)
+	port.CellsPush(levels, 0)
+	port.CellsPush(levels, 0)
 	port.CellsPush(nodes, 0)
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, -1)
+	port.CellsPush(nodes2, 0)
+	port.CellsPush(nodes2, -1)
+	port.CellsPush(nodes2, -1)
+	port.CellsPush(nodes2, -1)
 	if HrTag(tag, lower) == 0 {
 		hrSay(why, hrPTag())
 		failed = 1
 	}
 	if failed == 0 {
-		if hrRead(HrFormat(format), source, minima, nodes, pats, vals, alts, why) < 0 {
+		if hrRead(HrFormat(format), source, minima, nodes, pats, vals, alts, nodes2, pats2, vals2, alts2, levels, nohy, why) < 0 {
 			failed = 1
 		}
 	}
 	if failed == 0 {
 		if HrBuild(nodes, pats, vals, alts, units, why) < 0 {
+			failed = 1
+		}
+	}
+	if (failed == 0) && (port.CellsAt(levels, 0) == 1) {
+		if HrBuild(nodes2, pats2, vals2, alts2, units2, why) < 0 {
 			failed = 1
 		}
 	}
@@ -2075,10 +2628,14 @@ func HrRegister(list *port.Cells, tag []byte, format []byte, source []byte, msg 
 	var tn int32 = port.CellsLen(lower)
 	var un int32 = port.CellsLen(units)
 	var alt int32 = 0
+	var ext int32 = 0
 	if port.CellsLen(alts) > 0 {
 		alt = 1
 	}
-	port.CellsPush(list, ((1+tn)+5)+un)
+	if port.CellsAt(levels, 0) == 1 {
+		ext = (4 + port.CellsLen(units2)) + (1 + port.CellsLen(nohy))
+	}
+	port.CellsPush(list, (((1+tn)+5)+un)+ext)
 	port.CellsPush(list, tn)
 	port.CellsAppend(list, lower, 0, tn)
 	port.CellsPush(list, port.CellsAt(minima, 0))
@@ -2087,6 +2644,21 @@ func HrRegister(list *port.Cells, tag []byte, format []byte, source []byte, msg 
 	port.CellsPush(list, hrTurkic(lower))
 	port.CellsPush(list, un)
 	port.CellsAppend(list, units, 0, un)
+	if ext > 0 {
+		var strings int32 = 0
+		var q int32 = 0
+		for q < port.CellsLen(nohy) {
+			strings += 1
+			q = (q + 1) + port.CellsAt(nohy, q)
+		}
+		port.CellsPush(list, 1)
+		port.CellsPush(list, port.CellsAt(levels, 1))
+		port.CellsPush(list, port.CellsAt(levels, 2))
+		port.CellsPush(list, port.CellsLen(units2))
+		port.CellsAppend(list, units2, 0, port.CellsLen(units2))
+		port.CellsPush(list, strings)
+		port.CellsAppend(list, nohy, 0, port.CellsLen(nohy))
+	}
 	return 1
 }
 
@@ -2117,28 +2689,74 @@ func hrPutBe32(out *port.Bytes, v int32) int32 {
 	return 0
 }
 
+func hrRecExt(list *port.Cells, at int32) int32 {
+	listV := list.V
+	// Where record `at`'s second level starts, or -1 for one level.
+	var tn int32 = listV[at+1]
+	var u int32 = ((at + 2) + tn) + 4
+	var e int32 = (u + 1) + listV[u]
+	if e < ((at + 1) + listV[at]) {
+		return e
+	}
+	return -1
+}
+
+func hrNohySize(list *port.Cells, e int32) int32 {
+	listV := list.V
+	// A second level's NOHYPHEN strings as the blob holds them, in bytes.
+	var nh int32 = (e + 4) + listV[e+3]
+	var nc int32 = listV[nh]
+	var size int32 = 1
+	var q int32 = nh + 1
+	var k int32 = 0
+	for k < nc {
+		size += 1 + (3 * listV[q])
+		q = (q + 1) + listV[q]
+		k += 1
+	}
+	return size
+}
+
 func HrPack(list *port.Cells, out *port.Bytes) int32 {
 	listV := list.V
 	// The registry as the blob `nome.hyphen` reads (its layout is
-	// there): nothing for an empty one. Answers how many dictionaries.
+	// there): nothing for an empty one. Answers how many directory
+	// records, two for a dictionary of two levels.
 	var count int32 = 0
 	var at int32 = 0
 	var tags int32 = 0
+	var extra int32 = 0
 	for at < int32(len(listV)) {
+		var e0 int32 = hrRecExt(list, at)
 		count += 1
 		tags += listV[at+1]
+		if e0 >= 0 {
+			count += 1
+			extra += hrNohySize(list, e0)
+		}
 		at = (at + listV[at]) + 1
 	}
 	if count == 0 {
 		return 0
 	}
-	var tagAt int32 = 4 + (16 * count)
-	var trieAt int32 = (4 + (16 * count)) + tags
+	var dirEnd int32 = 4 + (16 * count)
+	var tagAt int32 = dirEnd
+	var nhAt int32 = dirEnd + tags
+	var trieAt int32 = (dirEnd + tags) + extra
 	hrPutBe32(out, count)
 	at = 0
 	for at < int32(len(listV)) {
 		var tn int32 = listV[at+1]
 		var m int32 = (at + 2) + tn
+		var e1 int32 = hrRecExt(list, at)
+		var lv int32 = 0
+		var cl int32 = 0
+		var cr int32 = 0
+		if e1 >= 0 {
+			lv = 1
+			cl = listV[e1+1]
+			cr = listV[e1+2]
+		}
 		hrPutBe32(out, trieAt)
 		hrPutBe32(out, tagAt)
 		port.BytesPush(out, tn)
@@ -2146,11 +2764,26 @@ func HrPack(list *port.Cells, out *port.Bytes) int32 {
 		port.BytesPush(out, listV[m+1])
 		port.BytesPush(out, listV[m+2])
 		port.BytesPush(out, listV[m+3])
-		port.BytesPush(out, 0)
-		port.BytesPush(out, 0)
-		port.BytesPush(out, 0)
+		port.BytesPush(out, lv)
+		port.BytesPush(out, cl)
+		port.BytesPush(out, cr)
 		tagAt += tn
 		trieAt += listV[m+4]
+		if e1 >= 0 {
+			// The second level's record: found by no tag.
+			hrPutBe32(out, trieAt)
+			hrPutBe32(out, nhAt)
+			port.BytesPush(out, 0)
+			port.BytesPush(out, listV[m])
+			port.BytesPush(out, listV[m+1])
+			port.BytesPush(out, 0)
+			port.BytesPush(out, listV[m+3])
+			port.BytesPush(out, 2)
+			port.BytesPush(out, cl)
+			port.BytesPush(out, cr)
+			trieAt += listV[e1+3]
+			nhAt += hrNohySize(list, e1)
+		}
 		at = (at + listV[at]) + 1
 	}
 	at = 0
@@ -2165,13 +2798,48 @@ func HrPack(list *port.Cells, out *port.Bytes) int32 {
 	}
 	at = 0
 	for at < int32(len(listV)) {
+		var e2 int32 = hrRecExt(list, at)
+		if e2 >= 0 {
+			var nh int32 = (e2 + 4) + listV[e2+3]
+			var nc int32 = listV[nh]
+			var q int32 = nh + 1
+			var s int32 = 0
+			port.BytesPush(out, nc)
+			for s < nc {
+				var ln int32 = listV[q]
+				var j int32 = 0
+				port.BytesPush(out, ln)
+				for j < ln {
+					var cp int32 = listV[(q+1)+j]
+					port.BytesPush(out, (cp/65536)%256)
+					port.BytesPush(out, (cp/256)%256)
+					port.BytesPush(out, cp%256)
+					j += 1
+				}
+				q = (q + 1) + ln
+				s += 1
+			}
+		}
+		at = (at + listV[at]) + 1
+	}
+	at = 0
+	for at < int32(len(listV)) {
 		var tn3 int32 = listV[at+1]
 		var u int32 = ((at + 2) + tn3) + 4
 		var un int32 = listV[u]
-		var q int32 = 0
-		for q < un {
-			port.BytesPush(out, listV[(u+1)+q])
-			q += 1
+		var e3 int32 = hrRecExt(list, at)
+		var r int32 = 0
+		for r < un {
+			port.BytesPush(out, listV[(u+1)+r])
+			r += 1
+		}
+		if e3 >= 0 {
+			var un2 int32 = listV[e3+3]
+			var r2 int32 = 0
+			for r2 < un2 {
+				port.BytesPush(out, listV[(e3+4)+r2])
+				r2 += 1
+			}
 		}
 		at = (at + listV[at]) + 1
 	}

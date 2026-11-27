@@ -666,7 +666,7 @@ public static class Lines {
         }
         return LnLineCount(@out);
     }
-    internal static int LnLetter(int cp, int dictionary) {
+    internal static int LnLetter(byte[] reg, int cp, int dictionary) {
         // Keep English's ASCII tokenisation. The hyph-utf8 dictionaries
         // also match accented letters and may contain apostrophes.
         if (dictionary == 0) {
@@ -682,6 +682,13 @@ public static class Lines {
         int cls = Uctable.UcClassOf(cp);
         if ((cls >= 1) && (cls <= 8)) {
             return 1;
+        }
+        // B15: a registered dictionary's own punctuation, symbols, digits
+        // and joiners (Greek psili, Ethiopic wordspace, ZWJ) are its letters.
+        if (dictionary >= 11) {
+            if (((cls >= 9) && (cls <= 22)) || ((cp == 8204) || (cp == 8205))) {
+                return Hyphen.HyWordChar(reg, dictionary, cp);
+            }
         }
         return 0;
     }
@@ -804,7 +811,7 @@ public static class Lines {
         int n = nome.Port.CellsLen(text);
         nome.Port.Cells origin = nome.Port.NewCells();
         while (i < to) {
-            if (LnLetter(nome.Port.CellsAt(text, i), dictionary) == 0) {
+            if (LnLetter(reg, nome.Port.CellsAt(text, i), dictionary) == 0) {
                 i += 1;
             } else {
                 int end = i;
@@ -813,7 +820,7 @@ public static class Lines {
                 int composed = 0;
                 nome.Port.CellsDrop(word, 0);
                 while ((end < to) && (scanning == 1)) {
-                    if (LnLetter(nome.Port.CellsAt(text, end), dictionary) == 1) {
+                    if (LnLetter(reg, nome.Port.CellsAt(text, end), dictionary) == 1) {
                         if (nome.Port.CellsAt(text, end) >= 768) {
                             marked = 1;
                         }
@@ -828,12 +835,12 @@ public static class Lines {
                 }
                 int whole = 1;
                 if ((i == from) && (from > 0)) {
-                    if (LnLetter(nome.Port.CellsAt(text, from - 1), dictionary) == 1) {
+                    if (LnLetter(reg, nome.Port.CellsAt(text, from - 1), dictionary) == 1) {
                         whole = 0;
                     }
                 }
                 if ((end == to) && (to < n)) {
-                    if (LnLetter(nome.Port.CellsAt(text, to), dictionary) == 1) {
+                    if (LnLetter(reg, nome.Port.CellsAt(text, to), dictionary) == 1) {
                         whole = 0;
                     }
                 }

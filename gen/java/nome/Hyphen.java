@@ -33,11 +33,15 @@ public final class Hyphen {
     }
     public static int hyMeta(byte[] reg, int dictionary, int f) {
         // A dictionary's field: 0 its first unit, 1 left-min, 2 right-min,
-        // 3 has-non-standard-points, 4 Turkic case folding.
+        // 3 has-non-standard-points, 4 Turkic case folding, 5 levels,
+        // 6 and 7 the compound minima (B15's second level).
         int builtin = 11;
         if (dictionary < builtin) {
             if (f == 0) {
                 return hyBuiltinHeader(dictionary);
+            }
+            if (f >= 5) {
+                return 0;
             }
             if (f == 4) {
                 if ((dictionary < 0) || (dictionary >= 11)) {
@@ -94,6 +98,9 @@ public final class Hyphen {
             if (tlen > (to - from)) {
                 same = 0;
             }
+            if (nome.Port.blobU8(reg, rec + 13) == 2) {
+                same = 0;
+            }
             while ((same == 1) && (i < tlen)) {
                 if (hyTagLower(nome.Port.cellsAt(text, from + i)) != nome.Port.blobU8(reg, tag + i)) {
                     same = 0;
@@ -146,13 +153,39 @@ public final class Hyphen {
         }
         return (x * 8) + n;
     }
+    public static int hyBase(byte[] reg, int header) {
+        // Where a dictionary's alphabet starts. Its first unit is the
+        // alphabet's size, 1 to 63; a WIDE dictionary (B15: the Indic
+        // scripts, Thai, Ethiopic) has 0 there and the size in the next two.
+        if (Hyphtable.hyUnitIn(reg, header) == 0) {
+            return header + 3;
+        }
+        return header + 1;
+    }
+    public static int hySize(byte[] reg, int header) {
+        int u = Hyphtable.hyUnitIn(reg, header);
+        if (u == 0) {
+            return hyFixed(reg, header + 1, 2);
+        }
+        return u;
+    }
+    public static int hyRecordSymbol(byte[] reg, int at) {
+        // A record's symbol times 4 plus the units it takes: one below 63,
+        // else 63 then the symbol less 63 in two units (a wide alphabet).
+        int u = Hyphtable.hyUnitIn(reg, at);
+        if (u == 63) {
+            return ((63 + hyFixed(reg, at + 1, 2)) * 4) + 3;
+        }
+        return (u * 4) + 1;
+    }
     public static int hySymbol(byte[] reg, int header, int cp) {
         // A letter's index in the dictionary's alphabet, or -1.
+        int base = hyBase(reg, header);
         int lo = 0;
-        int hi = Hyphtable.hyUnitIn(reg, header) - 1;
+        int hi = hySize(reg, header) - 1;
         while (lo <= hi) {
             int mid = lo + ((hi - lo) / 2);
-            int letter = hyFixed(reg, (header + 1) + (mid * 3), 3);
+            int letter = hyFixed(reg, base + (mid * 3), 3);
             if (letter == cp) {
                 return mid;
             }
@@ -173,18 +206,24 @@ public final class Hyphen {
         int at = first;
         while (at >= 0) {
             int letter = Hyphtable.hyUnitIn(reg, at);
+            int width = 1;
+            if (letter == 63) {
+                int wide = hyRecordSymbol(reg, at);
+                letter = wide / 4;
+                width = 3;
+            }
             if (letter == symbol) {
                 return at;
             }
             if (letter > symbol) {
                 return -1;
             }
-            int packed = hyVarint(reg, at + 1);
+            int packed = hyVarint(reg, at + width);
             int flags = packed / 8;
             if ((flags % 2) == 1) {
                 return -1;
             }
-            at = (at + 1) + (packed % 8);
+            at = (at + width) + (packed % 8);
             if (((flags / 2) % 2) == 1) {
                 int skip = hyVarint(reg, at);
                 at = (at + (skip % 8)) + (skip / 8);
@@ -276,33 +315,234 @@ public final class Hyphen {
         // Every pattern starting at dotted's `at`, shortest first: the
         // walk down the trie along the word's symbols.
         int dn = nome.Port.cellsLen(dotted);
-        int size = Hyphtable.hyUnitIn(reg, header);
+        int u0 = Hyphtable.hyUnitIn(reg, header);
+        int base = header + 1;
+        int size = u0;
         int first = nome.Port.cellsAt(dotted, at);
         if (first < 0) {
             return 0;
         }
-        int relative = hyFixed(reg, (header + 1) + ((size * 3) + (first * 4)), 4);
+        if (u0 == 0) {
+            base = header + 3;
+            size = hyFixed(reg, header + 1, 2);
+        }
+        int relative = hyFixed(reg, base + ((size * 3) + (first * 4)), 4);
         int node = -1;
         int k = at;
         if (relative > 0) {
             node = header + relative;
         }
         while (node >= 0) {
-            int packed = hyVarint(reg, node + 1);
+            int width = 1;
+            if (Hyphtable.hyUnitIn(reg, node) == 63) {
+                width = 3;
+            }
+            int packed = hyVarint(reg, node + width);
             int flags = packed / 8;
             int entry = flags / 4;
             int kids = (flags / 2) % 2;
-            int child = (node + 1) + (packed % 8);
+            int child = (node + width) + (packed % 8);
             if ((kids == 1) && ((flags % 2) == 0)) {
                 child += hyVarint(reg, child) % 8;
             }
             if (entry > 0) {
-                hyApply(reg, out, alt, header + hyFixed(reg, (header + 1) + ((size * 7) + ((entry - 1) * 4)), 4), at, hasAlts);
+                hyApply(reg, out, alt, header + hyFixed(reg, base + ((size * 7) + ((entry - 1) * 4)), 4), at, hasAlts);
             }
             node = -1;
             k += 1;
             if ((kids == 1) && (k < dn)) {
                 node = hyChild(reg, child, nome.Port.cellsAt(dotted, k));
+            }
+        }
+        return 0;
+    }
+    public static int hyRaw(byte[] reg, nome.Port.Cells letters, int from, int to, int dictionary, nome.Port.Cells h) {
+        // One level's points over `letters[from, to)` as a word of its own:
+        // `h` gets a value a letter, the gap after it, the last one 0.
+        nome.Port.Cells rd = nome.Port.newCells();
+        nome.Port.Cells ro = nome.Port.newCells();
+        nome.Port.Cells ra = nome.Port.newCells();
+        int header = hyMeta(reg, dictionary, 0);
+        int i = from;
+        nome.Port.cellsPush(rd, 46);
+        while (i < to) {
+            nome.Port.cellsPush(rd, nome.Port.cellsAt(letters, i));
+            i += 1;
+        }
+        nome.Port.cellsPush(rd, 46);
+        int rn = nome.Port.cellsLen(rd);
+        int k = 0;
+        int at = 0;
+        while (k <= rn) {
+            nome.Port.cellsPush(ro, 0);
+            k += 1;
+        }
+        k = 0;
+        while (k < rn) {
+            nome.Port.cellsSet(rd, k, hySymbol(reg, header, nome.Port.cellsAt(rd, k)));
+            k += 1;
+        }
+        while (at < (rn - 1)) {
+            hyWalk(reg, rd, ro, ra, header, at, 0);
+            at += 1;
+        }
+        nome.Port.cellsDrop(h, 0);
+        k = 0;
+        while (k < (to - from)) {
+            if (k < ((to - from) - 1)) {
+                nome.Port.cellsPush(h, nome.Port.cellsAt(ro, k + 2));
+            } else {
+                nome.Port.cellsPush(h, 0);
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int hyLevel(byte[] reg, nome.Port.Cells letters, int from, int to, int dictionary, nome.Port.Cells h, int lend, int rend, int depth, nome.Port.Cells work) {
+        // `letters[from, to)` through the first level and, where it has no
+        // boundary, the second; `lend`/`rend` 1 where the part ends the word.
+        int ws = to - from;
+        int split = 0;
+        int begin = 0;
+        int i = 0;
+        hyRaw(reg, letters, from, to, dictionary, h);
+        if ((depth < 32) && (nome.Port.cellsAt(work, 0) >= ws)) {
+            split = 1;
+            nome.Port.cellsSet(work, 0, nome.Port.cellsAt(work, 0) - ws);
+        }
+        while ((split == 1) && (i < ws)) {
+            if (((nome.Port.cellsAt(h, i) % 2) == 1) || ((begin > 0) && ((i + 1) == ws))) {
+                if ((i - begin) > 0) {
+                    int sub = (i - begin) + 1;
+                    nome.Port.Cells h2 = nome.Port.newCells();
+                    int l2 = lend;
+                    int r2 = rend;
+                    int j = 0;
+                    if (sub >= ws) {
+                        sub = ws - 1;
+                    }
+                    if (sub < 1) {
+                        sub = 1;
+                    }
+                    if (begin > 0) {
+                        l2 = 0;
+                    }
+                    if ((nome.Port.cellsAt(h, i) % 2) == 1) {
+                        r2 = 0;
+                    }
+                    hyLevel(reg, letters, from + begin, (from + begin) + sub, dictionary, h2, l2, r2, depth + 1, work);
+                    while (j < (i - begin)) {
+                        nome.Port.cellsSet(h, begin + j, nome.Port.cellsAt(h2, j));
+                        j += 1;
+                    }
+                }
+                begin = i + 1;
+            }
+            i += 1;
+        }
+        if (begin == 0) {
+            int cl = hyMeta(reg, dictionary, 6);
+            int cr = hyMeta(reg, dictionary, 7);
+            int q = 0;
+            int c = 0;
+            int p = ws - 1;
+            hyRaw(reg, letters, from, to, dictionary + 1, h);
+            if (lend == 0) {
+                while (((q + 1) < cl) && (q < ws)) {
+                    nome.Port.cellsSet(h, q, 0);
+                    q += 1;
+                }
+            }
+            if (rend == 0) {
+                while ((c < cr) && (p > 0)) {
+                    nome.Port.cellsSet(h, p, 0);
+                    p -= 1;
+                    c += 1;
+                }
+            }
+        }
+        return 0;
+    }
+    public static int hyCp3(byte[] reg, int at) {
+        return (((nome.Port.blobU8(reg, at) * 256) + nome.Port.blobU8(reg, at + 1)) * 256) + nome.Port.blobU8(reg, at + 2);
+    }
+    public static int hyNohyphen(byte[] reg, nome.Port.Cells letters, nome.Port.Cells h, int dictionary) {
+        // NOHYPHEN: no break after a string's last letter or before its first.
+        int rec = hyRegisteredRecord((dictionary + 1) - 11);
+        int at = hyBe32(reg, rec + 4);
+        int count = nome.Port.blobU8(reg, at);
+        int n = nome.Port.cellsLen(letters);
+        int p = at + 1;
+        int s = 0;
+        while (s < count) {
+            int slen = nome.Port.blobU8(reg, p);
+            int k = 0;
+            while ((k + slen) <= n) {
+                int same = 1;
+                int q = 0;
+                while ((same == 1) && (q < slen)) {
+                    if (nome.Port.cellsAt(letters, k + q) != hyCp3(reg, (p + 1) + (q * 3))) {
+                        same = 0;
+                    }
+                    q += 1;
+                }
+                if (same == 1) {
+                    nome.Port.cellsSet(h, (k + slen) - 1, 0);
+                    if (k > 0) {
+                        nome.Port.cellsSet(h, k - 1, 0);
+                    }
+                }
+                k += 1;
+            }
+            p = (p + 1) + (slen * 3);
+            s += 1;
+        }
+        return 0;
+    }
+    public static int hyTwoLevel(byte[] reg, nome.Port.Cells dotted, nome.Port.Cells out, int dictionary) {
+        // A two-level dictionary's points, written into `out` as the walk
+        // writes them: the gap after letter j at j + 2.
+        int dn = nome.Port.cellsLen(dotted);
+        int n = dn - 2;
+        nome.Port.Cells letters = nome.Port.newCells();
+        nome.Port.Cells h = nome.Port.newCells();
+        nome.Port.Cells work = nome.Port.newCells();
+        int i = 1;
+        if (n < 1) {
+            return 0;
+        }
+        while (i < (dn - 1)) {
+            nome.Port.cellsPush(letters, nome.Port.cellsAt(dotted, i));
+            i += 1;
+        }
+        nome.Port.cellsPush(work, 32 * (n + 100));
+        hyLevel(reg, letters, 0, n, dictionary, h, 1, 1, 0, work);
+        hyNohyphen(reg, letters, h, dictionary);
+        int j = 0;
+        while (j < n) {
+            nome.Port.cellsSet(out, j + 2, nome.Port.cellsAt(h, j));
+            j += 1;
+        }
+        return 0;
+    }
+    public static int hyWordChar(byte[] reg, int dictionary, int cp) {
+        // B15: 1 when a REGISTERED dictionary's patterns hold `cp` -- a
+        // character the caller would not take for a letter, punctuation or
+        // a symbol or a joiner -- so a word runs on through it, as TeX's
+        // lccode and libhyphen's bytes make it. Never the word boundary `.`
+        // or the hyphens `-` and `‐`, where a compound's parts are words.
+        if ((cp == 46) || ((cp == 45) || (cp == 8208))) {
+            return 0;
+        }
+        if (dictionary < 11) {
+            return 0;
+        }
+        if (hySymbol(reg, hyMeta(reg, dictionary, 0), cp) >= 0) {
+            return 1;
+        }
+        if (hyMeta(reg, dictionary, 5) == 1) {
+            if (hySymbol(reg, hyMeta(reg, dictionary + 1, 0), cp) >= 0) {
+                return 1;
             }
         }
         return 0;
@@ -344,6 +584,11 @@ public final class Hyphen {
                 nome.Port.cellsPush(alt, -1);
             }
             k += 1;
+        }
+        if (dictionary >= 11) {
+            if (hyMeta(reg, dictionary, 5) == 1) {
+                return hyTwoLevel(reg, dotted, out, dictionary);
+            }
         }
         int header = hyMeta(reg, dictionary, 0);
         int s = 0;

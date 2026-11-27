@@ -72,9 +72,10 @@ bad = {
     'two digits': ('pat', 'a12b', 'two digits in a row'),
     'no block': ('tex', '% nothing here\n', 'no \\patterns{...} block'),
     'unclosed': ('tex', '\\patterns{ a1b ', 'no closing }'),
-    'bad character': ('pat', 'a1b$', 'cannot hold, U+0024'),
-    'bad encoding': ('dic', 'KOI8-R\na1b\n', 'encoding nome does not read'),
-    'nextlevel': ('dic', 'UTF-8\na1b\nNEXTLEVEL\nc1d\n', 'NEXTLEVEL'),
+    # D1368 reads `$`, KOI8-R and a second level; these are what it still refuses.
+    'bad character': ('pat', 'a1b\x07', 'cannot hold, U+0007'),
+    'bad encoding': ('dic', 'EBCDIC-US\na1b\n', 'encoding nome does not read'),
+    'a third level': ('dic', 'UTF-8\na1b\nNEXTLEVEL\nc1d\nNEXTLEVEL\ne1f\n', 'third level'),
     'letter-removing change': ('dic', 'UTF-8\nc1k/k=k,1,2\n', 'removes letters'),
     'unknown format': ('hyph', 'a1b', 'the format is not one nome reads'),
 }
