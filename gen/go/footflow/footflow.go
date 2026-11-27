@@ -791,8 +791,8 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			name = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root)
 		}
 		pagenames.PnContext(cpg, name, pageCpg)
-		var pw int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoAreaWidth())
-		var ph int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoAreaHeight())
+		var pw int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoInlineField(mode))
+		var ph int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoRoomField(mode))
 		var pageRoom int32 = blocklayout.BlFragmentRoom(ph)
 		var styled int32 = footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo)
 		var overhead int32 = footarea.FaOverhead(ainfo)
@@ -1026,8 +1026,8 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			if round.RdTableBlankBefore(boxes, kids, brk, tokens, model, root, (page+1)+lead, round.RdProgression(mode, dir)) == 1 {
 				var blank int32 = port.CellsLen(pagefrags)
 				var nextName int32 = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root)
-				var bw int32 = flowpage.FgCell(pcache, nextName, blank, prog, pagectx.PcxGeoAreaWidth())
-				var bh int32 = flowpage.FgCell(pcache, nextName, blank, prog, pagectx.PcxGeoAreaHeight())
+				var bw int32 = flowpage.FgCell(pcache, nextName, blank, prog, pagectx.PcxGeoInlineField(mode))
+				var bh int32 = flowpage.FgCell(pcache, nextName, blank, prog, pagectx.PcxGeoRoomField(mode))
 				port.CellsPush(pagefrags, -1)
 				port.CellsPush(pbudget, 0)
 				port.CellsPush(sizes, bw)

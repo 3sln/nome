@@ -13,7 +13,7 @@
             [nome.textfaces :refer [tf-box-parents]]
             [nome.flowpage :refer [fg-pending fg-cell fg-frame fg-layout-model]]
             [nome.pagenames :refer [pn-context]]
-            [nome.pagectx :refer [pcx-geo-area-width pcx-geo-area-height]]
+            [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field]]
             [nome.footarea :refer [fa-style fa-overhead fa-limit]]
             [nome.footpara :refer [fp-layout fp-costs]]
             [nome.display :refer [ot-block it-grid it-flex]]
@@ -644,8 +644,8 @@
         (if (== done 0)
           (set name (fg-pending cpg boxes kids ptext pnames pused lines tokens root)))
         (pn-context cpg name page-cpg)
-        (let [^I32 pw (fg-cell pcache name page prog (pcx-geo-area-width))
-            ^I32 ph (fg-cell pcache name page prog (pcx-geo-area-height))
+        (let [^I32 pw (fg-cell pcache name page prog (pcx-geo-inline-field mode))
+            ^I32 ph (fg-cell pcache name page prog (pcx-geo-room-field mode))
             ^I32 page-room (bl-fragment-room ph)
             ^I32 styled (fa-style page-cpg cdt cdx cdb t rows rel page prog pw ph
                                   font vw vh ainfo)
@@ -841,8 +841,8 @@
                                           (+ (+ page 1) lead) (rd-progression mode dir)) 1)
               (let [^I32 blank (cells-len pagefrags)
                     ^I32 next-name (fg-pending cpg boxes kids ptext pnames pused lines tokens root)
-                    ^I32 bw (fg-cell pcache next-name blank prog (pcx-geo-area-width))
-                    ^I32 bh (fg-cell pcache next-name blank prog (pcx-geo-area-height))]
+                    ^I32 bw (fg-cell pcache next-name blank prog (pcx-geo-inline-field mode))
+                    ^I32 bh (fg-cell pcache next-name blank prog (pcx-geo-room-field mode))]
                 (cells-push pagefrags -1) (cells-push pbudget 0) (cells-push sizes bw) (cells-push sizes bh)
                 (fg-frame pcache next-name blank prog pframes))))))))
     (rd-token-pages frags links pagefrags pages)

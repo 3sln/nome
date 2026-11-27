@@ -578,9 +578,9 @@ public final class Engine {
             nome.Port.cellsAt(info, nome.Projloop.pjInfoPages()),
             nome.Port.cellsAt(info, nome.Projloop.pjInfoRounds()),
             nome.Port.cellsAt(info, nome.Projloop.pjInfoSettled()) == 1, frags, placed,
-            windows, m.mode, texts, runs, uni, nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaWidth()),
-            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaHeight()),
-            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoStride() + nome.Pagectx.pcxGeoAreaHeight()), geo,
+            windows, m.mode, texts, runs, uni, nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoInlineField(m.mode)),
+            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoRoomField(m.mode)),
+            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoStride() + nome.Pagectx.pcxGeoRoomField(m.mode)), geo,
             nome.Port.cellsAt(info, nome.Projloop.pjInfoProgression()));
         p.medium = m;
         p.missing = nome.Port.cellsAt(info, nome.Projloop.pjInfoMissing());

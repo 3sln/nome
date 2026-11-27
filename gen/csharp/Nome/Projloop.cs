@@ -264,8 +264,11 @@ public static class Projloop {
     }
     public static int PjFirstArea(nome.Port.Cells geo, int mode, nome.Port.Cells @out) {
         // The first page's page area, physical width then height, from
-        // the geometry rows (whose extents are logical). Answers 2.
-        return PjMediumBox(nome.Port.CellsAt(geo, Pagectx.PcxGeoAreaWidth()), nome.Port.CellsAt(geo, Pagectx.PcxGeoAreaHeight()), mode, @out);
+        // the geometry rows (physical in every mode, B9). Answers 2.
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsPush(@out, nome.Port.CellsAt(geo, Pagectx.PcxGeoAreaWidth()));
+        nome.Port.CellsPush(@out, nome.Port.CellsAt(geo, Pagectx.PcxGeoAreaHeight()));
+        return 2;
     }
     public static int PjUseViewport(nome.Port.Cells vp, nome.Port.Cells geo, int mode) {
         // Makes a projection's viewport, its first page's area from its
@@ -652,13 +655,13 @@ public static class Projloop {
         }
         int prog = Round.RdProjectionProgression(brk, broot, mode, dir);
         if (flow == 1) {
-            Flowpage.FgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, nome.Port.BytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, pmetrics);
+            Flowpage.FgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, nome.Port.BytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, mode, pmetrics);
             pvary = nome.Port.CellsAt(pmetrics, 1);
             pwidth = nome.Port.CellsAt(pmetrics, 0);
         }
-        inline = nome.Port.CellsAt(geo, Pagectx.PcxGeoAreaWidth());
-        firstRoom = nome.Port.CellsAt(geo, Pagectx.PcxGeoAreaHeight());
-        nextRoom = nome.Port.CellsAt(geo, Pagectx.PcxGeoStride() + Pagectx.PcxGeoAreaHeight());
+        inline = nome.Port.CellsAt(geo, Pagectx.PcxGeoInlineField(mode));
+        firstRoom = nome.Port.CellsAt(geo, Pagectx.PcxGeoRoomField(mode));
+        nextRoom = nome.Port.CellsAt(geo, Pagectx.PcxGeoStride() + Pagectx.PcxGeoRoomField(mode));
         // THE PAGE SIZES: one row, page 0's; every page after it falls
         // back to `next-room` (`rd-page-avail`/`rd-page-room`).
         nome.Port.CellsPush(psizes, inline);
@@ -790,7 +793,7 @@ public static class Projloop {
             // through each placement's window (D1015).
             Round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced);
             if (flow == 1) {
-                Flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, dir, rounds + 1, rwindows, origins, bands);
+                Flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
             } else {
                 Round.RdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
                 Round.RdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
@@ -923,7 +926,7 @@ public static class Projloop {
         Round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, placed);
         Round.RdPlaceOut(frags, links, noteout, placed);
         if (flow == 1) {
-            Flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, broot, inline, dir, windows);
+            Flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, windows);
         } else {
             Round.RdLineWindows(frags, placed, lines, heights, model, brk, nome.Port.NewCells(), windows);
         }

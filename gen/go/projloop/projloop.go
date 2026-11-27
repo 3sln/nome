@@ -329,8 +329,11 @@ func PjMediumBox(inline int32, firstRoom int32, mode int32, out *port.Cells) int
 func PjFirstArea(geo *port.Cells, mode int32, out *port.Cells) int32 {
 	geoV := geo.V
 	// The first page's page area, physical width then height, from
-	// the geometry rows (whose extents are logical). Answers 2.
-	return PjMediumBox(geoV[pagectx.PcxGeoAreaWidth()], geoV[pagectx.PcxGeoAreaHeight()], mode, out)
+	// the geometry rows (physical in every mode, B9). Answers 2.
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, geoV[pagectx.PcxGeoAreaWidth()])
+	port.CellsPush(out, geoV[pagectx.PcxGeoAreaHeight()])
+	return 2
 }
 
 func PjUseViewport(vp *port.Cells, geo *port.Cells, mode int32) int32 {
@@ -740,13 +743,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	var prog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
 	if flow == 1 {
-		flowpage.FgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, port.BytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, pmetrics)
+		flowpage.FgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, port.BytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, mode, pmetrics)
 		pvary = port.CellsAt(pmetrics, 1)
 		pwidth = port.CellsAt(pmetrics, 0)
 	}
-	inline = port.CellsAt(geo, pagectx.PcxGeoAreaWidth())
-	firstRoom = port.CellsAt(geo, pagectx.PcxGeoAreaHeight())
-	nextRoom = port.CellsAt(geo, pagectx.PcxGeoStride()+pagectx.PcxGeoAreaHeight())
+	inline = port.CellsAt(geo, pagectx.PcxGeoInlineField(mode))
+	firstRoom = port.CellsAt(geo, pagectx.PcxGeoRoomField(mode))
+	nextRoom = port.CellsAt(geo, pagectx.PcxGeoStride()+pagectx.PcxGeoRoomField(mode))
 	// THE PAGE SIZES: one row, page 0's; every page after it falls
 	// back to `next-room` (`rd-page-avail`/`rd-page-room`).
 	port.CellsPush(psizes, inline)
@@ -878,7 +881,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// through each placement's window (D1015).
 		round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced)
 		if flow == 1 {
-			flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, dir, rounds+1, rwindows, origins, bands)
+			flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, rounds+1, rwindows, origins, bands)
 		} else {
 			round.RdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows)
 			round.RdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands)
@@ -1011,7 +1014,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, placed)
 	round.RdPlaceOut(frags, links, noteout, placed)
 	if flow == 1 {
-		flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, broot, inline, dir, windows)
+		flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, windows)
 	} else {
 		round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
 	}

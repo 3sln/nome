@@ -542,10 +542,21 @@ public static class Cascadelooptest {
         nome.Port.AssertEq(nome.Port.CellsAt(geo2, 0), 50000, "no @page: the medium's box");
         nome.Port.AssertEq(nome.Port.CellsAt(geo2, 1), 60000, "the first page's room");
         nome.Port.AssertEq(nome.Port.CellsAt(geo2, 7), 40000, "a later page's");
+        // A VERTICAL MEDIUM'S BOX AS IT SITS (B9): its inline size is
+        // its height and its room its width.
+        nome.Port.CellsDrop(geo2, 0);
+        Cascadeloop.CwPageGeometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2);
+        nome.Port.AssertEq(nome.Port.CellsAt(geo2, 0), 60000, "vertical, no @page: the room is the width");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo2, 1), 50000, "and the inline size the height");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo2, 6), 40000, "a later page's room is its width");
+        nome.Port.AssertEq(Pagectx.PcxGeoInlineField(1), 5, "a vertical mode's inline size is the area's height");
+        nome.Port.AssertEq(Pagectx.PcxGeoRoomField(1), 4, "and its room the area's width");
+        nome.Port.AssertEq(Pagectx.PcxGeoInlineField(0), 4, "a horizontal one's the width");
         nome.Port.CellsDrop(geo2, 0);
         LtPage(nome.Port.TextBlob("@page { size: 400px 300px }"), cpg2, cdt2, cdx2, cdb2);
         Cascadeloop.CwPageGeometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2);
-        nome.Port.AssertEq(nome.Port.CellsAt(geo2, 0), 50000, "vertical: the medium's, unchanged");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo2, 0), 25600, "vertical: `size` is the width");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo2, 1), 19200, "then the height, as in a horizontal mode");
         nome.Port.AssertEq(nome.Port.CellsAt(geo2, 3), 0, "...");
     }
     internal static int LtEntry(nome.Port.Cells kp, nome.Port.Cells stamp) {

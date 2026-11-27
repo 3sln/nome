@@ -264,8 +264,11 @@ public final class Projloop {
     }
     public static int pjFirstArea(nome.Port.Cells geo, int mode, nome.Port.Cells out) {
         // The first page's page area, physical width then height, from
-        // the geometry rows (whose extents are logical). Answers 2.
-        return pjMediumBox(nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaWidth()), nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaHeight()), mode, out);
+        // the geometry rows (physical in every mode, B9). Answers 2.
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaWidth()));
+        nome.Port.cellsPush(out, nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaHeight()));
+        return 2;
     }
     public static int pjUseViewport(nome.Port.Cells vp, nome.Port.Cells geo, int mode) {
         // Makes a projection's viewport, its first page's area from its
@@ -652,13 +655,13 @@ public final class Projloop {
         }
         int prog = Round.rdProjectionProgression(brk, broot, mode, dir);
         if (flow == 1) {
-            Flowpage.fgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, nome.Port.bytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, pmetrics);
+            Flowpage.fgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, nome.Port.bytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, mode, pmetrics);
             pvary = nome.Port.cellsAt(pmetrics, 1);
             pwidth = nome.Port.cellsAt(pmetrics, 0);
         }
-        inline = nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaWidth());
-        firstRoom = nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaHeight());
-        nextRoom = nome.Port.cellsAt(geo, Pagectx.pcxGeoStride() + Pagectx.pcxGeoAreaHeight());
+        inline = nome.Port.cellsAt(geo, Pagectx.pcxGeoInlineField(mode));
+        firstRoom = nome.Port.cellsAt(geo, Pagectx.pcxGeoRoomField(mode));
+        nextRoom = nome.Port.cellsAt(geo, Pagectx.pcxGeoStride() + Pagectx.pcxGeoRoomField(mode));
         // THE PAGE SIZES: one row, page 0's; every page after it falls
         // back to `next-room` (`rd-page-avail`/`rd-page-room`).
         nome.Port.cellsPush(psizes, inline);
@@ -790,7 +793,7 @@ public final class Projloop {
             // through each placement's window (D1015).
             Round.rdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced);
             if (flow == 1) {
-                Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, dir, rounds + 1, rwindows, origins, bands);
+                Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
             } else {
                 Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
                 Round.rdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
@@ -923,7 +926,7 @@ public final class Projloop {
         Round.rdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, placed);
         Round.rdPlaceOut(frags, links, noteout, placed);
         if (flow == 1) {
-            Flowpage.fgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, broot, inline, dir, windows);
+            Flowpage.fgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, windows);
         } else {
             Round.rdLineWindows(frags, placed, lines, heights, model, brk, nome.Port.newCells(), windows);
         }

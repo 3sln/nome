@@ -654,8 +654,8 @@ pub fn cw_page_geometry_progression(cpg: &mut crate::port::Cells, cdt: &mut Vec<
     // The page geometry rows the projection takes (`pcx-geo-stride`
     // cells each): the first page, a left page, a right page -- each
     // the medium's box unless `@page`'s `size` won, inset by the
-    // winning margins; a vertical writing mode the medium's box
-    // unchanged. Every host's `pageGeometry`. Answers 3.
+    // winning margins, physical in every writing mode
+    // (`pcx-geo-inline-field`). Every host's `pageGeometry`. Answers 3.
     let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut k: i32 = 0;
     while k < 3 {
@@ -672,52 +672,49 @@ pub fn cw_page_geometry_progression(cpg: &mut crate::port::Cells, cdt: &mut Vec<
         if k == 2 {
             c = 3;
         }
-        if wm_vertical(mode) == 1 {
-            crate::port::cells_push(geo, inline);
-            crate::port::cells_push(geo, dh);
-            crate::port::cells_push(geo, 0);
-            crate::port::cells_push(geo, 0);
-            crate::port::cells_push(geo, inline);
-            crate::port::cells_push(geo, dh);
-        } else {
-            let size: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let row: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let v: &mut Vec<u8> = &mut Vec::<u8>::new();
-            let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let mut kind: i32 = pcx_size_invalid();
-            let mut i: i32 = 0;
-            crate::port::cells_drop(cand, 0);
-            while (i * 7) < crate::port::cells_len(cpg) {
-                if crate::port::cells_at(cpg, i * 7) == c {
-                    let mut f: i32 = 1;
-                    while f < 7 {
-                        let cv: i32 = crate::port::cells_at(cpg, (i * 7) + f);
-                        crate::port::cells_push(cand, cv);
-                        f += 1;
-                    }
+        let size: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let row: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut kind: i32 = pcx_size_invalid();
+        let mut i: i32 = 0;
+        crate::port::cells_drop(cand, 0);
+        while (i * 7) < crate::port::cells_len(cpg) {
+            if crate::port::cells_at(cpg, i * 7) == c {
+                let mut f: i32 = 1;
+                while f < 7 {
+                    let cv: i32 = crate::port::cells_at(cpg, (i * 7) + f);
+                    crate::port::cells_push(cand, cv);
+                    f += 1;
                 }
-                i += 1;
             }
-            if cw_page_value(cand, cdt, cdx, cdb, -1, v, toks) == 1 {
-                let nt: i32 = crate::port::cells_len(toks);
-                ctx_fill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
-                kind = pcx_size(size, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(v)[..], toks, 0, nt);
-            }
+            i += 1;
+        }
+        if cw_page_value(cand, cdt, cdx, cdb, -1, v, toks) == 1 {
+            let nt: i32 = crate::port::cells_len(toks);
+            ctx_fill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+            kind = pcx_size(size, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(v)[..], toks, 0, nt);
+        }
+        // THE MEDIUM'S BOX AS IT SITS (B9): a vertical medium's
+        // inline size is its height and its room its width.
+        if wm_vertical(mode) == 1 {
+            pcx_page_box(row, kind, size, dh, inline);
+        } else {
             pcx_page_box(row, kind, size, inline, dh);
-            let w: i32 = crate::port::cells_at(row, 0);
-            let h: i32 = crate::port::cells_at(row, 1);
-            let mt: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_top(), h, font, vw, vh);
-            let mr: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_right(), w, font, vw, vh);
-            let mb: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_bottom(), h, font, vw, vh);
-            let ml: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_left(), w, font, vw, vh);
-            let mut g: i32 = 0;
-            pcx_page_area(row, mt, mr, mb, ml);
-            while g < pcx_geo_stride() {
-                let gv: i32 = crate::port::cells_at(row, g);
-                crate::port::cells_push(geo, gv);
-                g += 1;
-            }
+        }
+        let w: i32 = crate::port::cells_at(row, 0);
+        let h: i32 = crate::port::cells_at(row, 1);
+        let mt: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_top(), h, font, vw, vh);
+        let mr: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_right(), w, font, vw, vh);
+        let mb: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_bottom(), h, font, vw, vh);
+        let ml: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_left(), w, font, vw, vh);
+        let mut g: i32 = 0;
+        pcx_page_area(row, mt, mr, mb, ml);
+        while g < pcx_geo_stride() {
+            let gv: i32 = crate::port::cells_at(row, g);
+            crate::port::cells_push(geo, gv);
+            g += 1;
         }
         k += 1;
     }

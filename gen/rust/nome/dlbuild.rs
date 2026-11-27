@@ -516,12 +516,56 @@ pub(crate) fn db_wave(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32,
     }
     return 2 * (steps + 1);
 }
+pub(crate) fn db_stroke(runs: &mut crate::port::Cells, r: i32, x: i32, y: i32, space: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // The decoration stroke at `r` in the run arena, moved by (x, y)
+    // onto the page and drawn in its STYLE (D933): `solid` a filled
+    // rectangle, `dotted` and `dashed` the runs of marks a border side
+    // is (`bd-run` and `bd-mark`, D922) along the stroke's length at its
+    // thickness, and `wavy` `db-wave`'s band. Answers how many commands
+    // it wrote.
+    let mut wrote: i32 = 0;
+    let sx: i32 = lu_add(crate::port::cells_at(runs, r + 1), x);
+    let sy: i32 = lu_add(crate::port::cells_at(runs, r + 2), y);
+    let sw: i32 = crate::port::cells_at(runs, r + 3);
+    let sh: i32 = crate::port::cells_at(runs, r + 4);
+    let colour: i32 = crate::port::cells_at(runs, r + 5);
+    let style: i32 = crate::port::cells_at(runs, r + 6);
+    if style == dk_wavy() {
+        db_wave(quad, sx, sy, sw, sh);
+        dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+        wrote += 1;
+    }
+    if (style == dk_dotted()) || (style == dk_dashed()) {
+        let mut mstyle: i32 = bd_dashed();
+        let mut dot: i32 = 0;
+        if style == dk_dotted() {
+            mstyle = bd_dotted();
+            dot = 1;
+        }
+        bd_run(quad, sw, sh, mstyle);
+        if crate::port::cells_len(quad) >= 2 {
+            let count: i32 = crate::port::cells_at(quad, 0);
+            let mark: i32 = crate::port::cells_at(quad, 1);
+            let mut i: i32 = 0;
+            while i < count {
+                db_mark(quad, sx + bd_mark(i, count, sw, mark), sy, mark, sh, dot);
+                dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+                wrote += 1;
+                i += 1;
+            }
+        }
+    }
+    if style == dk_solid() {
+        db_rect(quad, sx, sy, sw, sh);
+        // IN ITS OWN COLOUR (D917), the sixth cell.
+        dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+        wrote += 1;
+    }
+    return wrote;
+}
 pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, kind: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's decoration strokes of one KIND, each moved onto the
-    // page and drawn in its STYLE (D933): `solid` a filled rectangle,
-    // `dotted` and `dashed` the runs of marks a border side is (`bd-run`
-    // and `bd-mark`, D922) along the stroke's length at its thickness,
-    // and `wavy` `db-wave`'s band. Answers how many commands it wrote.
+    // page (`db-stroke`). Answers how many commands it wrote.
     let at: i32 = tx_decos_at(texts, r#box);
     let n: i32 = tx_decos(texts, r#box);
     let space: i32 = tx_space(texts, r#box);
@@ -535,43 +579,7 @@ pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port:
         // ONLY THE STROKES ON THIS FRAGMENT'S LINES (D987).
         if crate::port::cells_at(runs, r) == kind {
             if rd_lw_holds(windows, p, crate::port::cells_at(runs, r + 2), crate::port::cells_at(runs, r + 4)) == 1 {
-                let sx: i32 = lu_add(crate::port::cells_at(runs, r + 1), x);
-                let sy: i32 = lu_add(crate::port::cells_at(runs, r + 2), y);
-                let sw: i32 = crate::port::cells_at(runs, r + 3);
-                let sh: i32 = crate::port::cells_at(runs, r + 4);
-                let colour: i32 = crate::port::cells_at(runs, r + 5);
-                let style: i32 = crate::port::cells_at(runs, r + 6);
-                if style == dk_wavy() {
-                    db_wave(quad, sx, sy, sw, sh);
-                    dl_put_fill(tape, ra_nonzero(), space, colour, quad);
-                    wrote += 1;
-                }
-                if (style == dk_dotted()) || (style == dk_dashed()) {
-                    let mut mstyle: i32 = bd_dashed();
-                    let mut dot: i32 = 0;
-                    if style == dk_dotted() {
-                        mstyle = bd_dotted();
-                        dot = 1;
-                    }
-                    bd_run(quad, sw, sh, mstyle);
-                    if crate::port::cells_len(quad) >= 2 {
-                        let count: i32 = crate::port::cells_at(quad, 0);
-                        let mark: i32 = crate::port::cells_at(quad, 1);
-                        let mut i: i32 = 0;
-                        while i < count {
-                            db_mark(quad, sx + bd_mark(i, count, sw, mark), sy, mark, sh, dot);
-                            dl_put_fill(tape, ra_nonzero(), space, colour, quad);
-                            wrote += 1;
-                            i += 1;
-                        }
-                    }
-                }
-                if style == dk_solid() {
-                    db_rect(quad, sx, sy, sw, sh);
-                    // IN ITS OWN COLOUR (D917), the sixth cell.
-                    dl_put_fill(tape, ra_nonzero(), space, colour, quad);
-                    wrote += 1;
-                }
+                wrote += db_stroke(runs, r, x, y, space, quad, tape);
             }
         }
         k += 1;
@@ -734,22 +742,101 @@ pub(crate) fn db_turn(mut quad: &mut crate::port::Cells, px: i32, py: i32, mut t
     crate::port::cells_push(quad, (py - px) * 16);
     return dl_put_transform(tape, quad);
 }
-pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, px: i32, py: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
-    // B9: one box's text in `vertical-rl` or `sideways-rl`, its lines
-    // laid out in their own frame (inline x, block y, as horizontal
-    // lines are) and turned onto the page about the fragment's
-    // top-right corner (px, py). A SIDEWAYS glyph is drawn in the turned
-    // frame, so it lies on its side; an UPRIGHT one (`tx-vflags`) is
-    // drawn unturned where the frame puts its origin, (px - y, py + x),
-    // `nome.vertical` having already placed that origin. A stretch of
-    // one face, one orientation and one kind of cluster is one command,
-    // in run order, so a text extractor reads the characters in their
-    // logical order. Decorations are bands of the frame and turn with
-    // it. Answers how many commands it wrote.
+pub(crate) fn db_turn_back(mut quad: &mut crate::port::Cells, x: i32, y: i32, h: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    // `sideways-lr`'s quarter turn COUNTER-clockwise (css-writing-modes-4
+    // 2.1: its line-over side is the left): the frame's x (inline) runs
+    // UP the page from the fragment's bottom edge y + h and its y (block)
+    // rightward from its left edge x, so a frame point (X, Y) at (x +
+    // inline, y + shift) lands at (x + Y - y, y + h + x - X).
+    crate::port::cells_drop(quad, 0);
+    crate::port::cells_push(quad, 0);
+    crate::port::cells_push(quad, -65536);
+    crate::port::cells_push(quad, 65536);
+    crate::port::cells_push(quad, 0);
+    crate::port::cells_push(quad, (x - y) * 16);
+    crate::port::cells_push(quad, ((x + y) + h) * 16);
+    return dl_put_transform(tape, quad);
+}
+pub(crate) fn db_line_pivot(runs: &mut crate::port::Cells, bands: i32, li: i32, x: i32, shift: i32) -> i32 {
+    // `vertical-lr`'s pivot for line `li`: its lines stack left to right
+    // while each keeps its over side on the RIGHT (css-writing-modes-4
+    // 2.1), so a line is turned clockwise as a `vertical-rl` one is,
+    // about the x that puts its band where it stacks: the band [T, T +
+    // H] of the frame (`bands`, three cells a line from the text pass),
+    // moved by the window's `shift`, is [x + T + shift, x + T + H +
+    // shift] on the page, and the turn takes a frame y to pivot - y, so
+    // the pivot is x + 2T + H + 2 shift.
+    let top: i32 = crate::port::cells_at(runs, bands + (li * 3));
+    let height: i32 = crate::port::cells_at(runs, (bands + (li * 3)) + 1);
+    return (x + ((2 * top) + height)) + (2 * shift);
+}
+pub(crate) fn db_strokes_lr(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, bands: i32, lines: i32, x: i32, py: i32, kind: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // `vertical-lr`'s decoration strokes of one KIND, each turned about
+    // its own line's pivot (`db-line-pivot`): the first line whose
+    // band's third cell, the strokes drawn up to its end, passes the
+    // stroke's index -- not the band its rectangle falls in, since an
+    // underline may lie past its line's under edge. Answers how many
+    // commands it wrote.
+    let at: i32 = tx_decos_at(texts, r#box);
+    let n: i32 = tx_decos(texts, r#box);
     let space: i32 = tx_space(texts, r#box);
+    let shift: i32 = rd_lw_at(windows, p, rd_lw_shift());
+    let inline: i32 = rd_lw_inline(windows, p);
+    let mut k: i32 = 0;
+    let mut wrote: i32 = 0;
+    if at < 0 {
+        return 0;
+    }
+    while k < n {
+        let r: i32 = at + (k * dk_stride());
+        if crate::port::cells_at(runs, r) == kind {
+            if rd_lw_holds(windows, p, crate::port::cells_at(runs, r + 2), crate::port::cells_at(runs, r + 4)) == 1 {
+                let mut li: i32 = 0;
+                let mut found: i32 = 0;
+                while li < lines {
+                    if found == 0 {
+                        if k < crate::port::cells_at(runs, (bands + (li * 3)) + 2) {
+                            found = li + 1;
+                        }
+                    }
+                    li += 1;
+                }
+                if found > 0 {
+                    let pivot: i32 = db_line_pivot(runs, bands, found - 1, x, shift);
+                    db_turn(quad, pivot, py, tape);
+                    wrote = (wrote + 2) + db_stroke(runs, r, pivot + inline, py + shift, space, quad, tape);
+                    dl_put_untransform(tape);
+                }
+            }
+        }
+        k += 1;
+    }
+    return wrote;
+}
+pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, h: i32, mode: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // B9: one box's text in a vertical writing mode, its lines laid
+    // out in their own frame (inline x, block y, as horizontal lines
+    // are) and turned onto the page. `vertical-rl` and `sideways-rl`
+    // turn a quarter clockwise about the fragment's top-right corner
+    // (px, py); `vertical-lr` turns each line clockwise about its own
+    // pivot (`db-line-pivot`), and `sideways-lr` the whole fragment
+    // counter-clockwise (`db-turn-back`). A SIDEWAYS glyph is drawn in
+    // the turned frame, so it lies on its side; an UPRIGHT one
+    // (`tx-vflags`) is drawn unturned where the frame puts its origin,
+    // (px - y, py + x), `nome.vertical` having already placed that
+    // origin. A stretch of one face, one orientation and one kind of
+    // cluster is one command, in run order, so a text extractor reads
+    // the characters in their logical order. Decorations are bands of
+    // the frame and turn with it. Answers how many commands it wrote.
+    let space: i32 = tx_space(texts, r#box);
+    let mut lr: i32 = 0;
+    let mut back: i32 = 0;
+    let mut px: i32 = x + w;
+    let py: i32 = y;
     let from: i32 = rd_lw_at(windows, p, rd_lw_from());
     let to: i32 = rd_lw_at(windows, p, rd_lw_to());
-    let fx: i32 = px + rd_lw_inline(windows, p);
+    let shift: i32 = rd_lw_at(windows, p, rd_lw_shift());
+    let mut fx: i32 = (x + w) + rd_lw_inline(windows, p);
     let fy: i32 = py + rd_lw_at(windows, p, rd_lw_shift());
     let lines: i32 = tx_lines(texts, r#box);
     let font: i32 = tx_font(texts, r#box);
@@ -757,6 +844,7 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
     let colour: i32 = tx_colour(texts, r#box);
     let meta_at: i32 = tx_cell(texts, r#box, 10, 0) - 1;
     let vf: i32 = tx_vflags(texts, r#box);
+    let bands: i32 = vf - (3 * lines);
     let glyphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let actual: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut at: i32 = tx_runs_at(texts, r#box);
@@ -767,10 +855,28 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
     if at < 0 {
         return 0;
     }
+    if mode == wm_vertical_lr() {
+        lr = 1;
+    }
+    if mode == wm_sideways_lr() {
+        back = 1;
+    }
+    if back == 1 {
+        px = x;
+        fx = x + rd_lw_inline(windows, p);
+    }
     if tx_decos(texts, r#box) > 0 {
-        db_turn(quad, px, py, tape);
-        wrote = (wrote + 2) + db_strokes(texts, runs, windows, p, r#box, fx, fy, dk_beneath(), quad, tape);
-        dl_put_untransform(tape);
+        if lr == 1 {
+            wrote += db_strokes_lr(texts, runs, windows, p, r#box, bands, lines, x, py, dk_beneath(), quad, tape);
+        } else {
+            if back == 1 {
+                db_turn_back(quad, x, y, h, tape);
+            } else {
+                db_turn(quad, px, py, tape);
+            }
+            wrote = (wrote + 2) + db_strokes(texts, runs, windows, p, r#box, fx, fy, dk_beneath(), quad, tape);
+            dl_put_untransform(tape);
+        }
     }
     while li < lines {
         let count: i32 = crate::port::cells_at(runs, at);
@@ -780,6 +886,10 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
             if (li < from) || (li >= to) {
                 shown = 0;
             }
+        }
+        if lr == 1 {
+            px = db_line_pivot(runs, bands, li, x, shift);
+            fx = px + rd_lw_inline(windows, p);
         }
         while g < count {
             let key: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3));
@@ -860,7 +970,11 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
             }
             if shown == 1 {
                 if flag == 0 {
-                    db_turn(quad, px, py, tape);
+                    if back == 1 {
+                        db_turn_back(quad, x, y, h, tape);
+                    } else {
+                        db_turn(quad, px, py, tape);
+                    }
                     wrote += 1;
                 }
                 if (meta_at < 0) || (mcode == -1) {
@@ -881,9 +995,17 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
         li += 1;
     }
     if tx_decos(texts, r#box) > 0 {
-        db_turn(quad, px, py, tape);
-        wrote = (wrote + 2) + db_strokes(texts, runs, windows, p, r#box, fx, fy, dk_through(), quad, tape);
-        dl_put_untransform(tape);
+        if lr == 1 {
+            wrote += db_strokes_lr(texts, runs, windows, p, r#box, bands, lines, x, py, dk_through(), quad, tape);
+        } else {
+            if back == 1 {
+                db_turn_back(quad, x, y, h, tape);
+            } else {
+                db_turn(quad, px, py, tape);
+            }
+            wrote = (wrote + 2) + db_strokes(texts, runs, windows, p, r#box, fx, fy, dk_through(), quad, tape);
+            dl_put_untransform(tape);
+        }
     }
     return wrote;
 }
@@ -991,13 +1113,15 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     }
     return wrote;
 }
-pub(crate) fn db_glyphs_in(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, mode: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
-    // `db-glyphs` in the fragment's writing mode (B9): a `vertical-rl`
-    // or `sideways-rl` fragment's text is turned about its top-right
-    // corner (`db-vertical-text`); mathematics keeps its own frame.
-    if (mode == wm_vertical_rl()) || (mode == wm_sideways_rl()) {
+pub(crate) fn db_glyphs_in(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, h: i32, mode: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // `db-glyphs` in the fragment's writing mode (B9): a vertical
+    // fragment's text is turned onto the page (`db-vertical-text`) --
+    // a `-lr` one only where the text pass set it vertically
+    // (`tx-vflags`, with its line bands); mathematics keeps its own
+    // frame.
+    if ((mode == wm_vertical_rl()) || (mode == wm_sideways_rl())) || (((mode == wm_vertical_lr()) || (mode == wm_sideways_lr())) && (tx_vflags(texts, r#box) >= 0)) {
         if (tx_font(texts, r#box) != -1157) && (tx_space(texts, r#box) != bg_none()) {
-            return db_vertical_text(texts, runs, windows, p, r#box, x + w, y, quad, tape);
+            return db_vertical_text(texts, runs, windows, p, r#box, x, y, w, h, mode, quad, tape);
         }
     }
     return db_glyphs(texts, runs, windows, p, r#box, x, y, quad, tape);
@@ -1101,7 +1225,7 @@ pub fn db_text_copies(src: &mut crate::port::Cells, dx: i32, dy: i32, color: i32
     }
     return wrote;
 }
-pub(crate) fn db_text_shadows(radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, mode: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_text_shadows(radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, h: i32, mode: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let start: i32 = sv_start(radii);
     let mut at: i32 = sv_last(radii, r#box);
     let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1114,7 +1238,7 @@ pub(crate) fn db_text_shadows(radii: &mut crate::port::Cells, texts: &mut crate:
     }
     crate::port::cells_set(local, 4, 0);
     crate::port::cells_set(local, 5, -1);
-    db_glyphs_in(local, runs, windows, p, 0, x, y, w, mode, quad, source);
+    db_glyphs_in(local, runs, windows, p, 0, x, y, w, h, mode, quad, source);
     if crate::port::cells_len(source) == 0 {
         return 0;
     }
@@ -1142,7 +1266,7 @@ pub(crate) fn db_text_shadows(radii: &mut crate::port::Cells, texts: &mut crate:
     }
     return wrote;
 }
-pub(crate) fn db_transparent_foreground(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, mode: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_transparent_foreground(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, h: i32, mode: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let source: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
@@ -1154,7 +1278,7 @@ pub(crate) fn db_transparent_foreground(texts: &mut crate::port::Cells, runs: &m
     }
     crate::port::cells_set(local, 4, 0);
     crate::port::cells_set(local, 5, -16777216);
-    db_glyphs_in(local, runs, windows, p, 0, x, y, w, mode, quad, source);
+    db_glyphs_in(local, runs, windows, p, 0, x, y, w, h, mode, quad, source);
     if crate::port::cells_len(source) == 0 {
         return 0;
     }
@@ -3141,7 +3265,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                             if tagged == 1 {
                                 dl_put_owner(tape, -1);
                             }
-                            wrote += db_text_shadows(radii, texts, runs, windows, p, r#box, x, y, w, fmode, quad, tape);
+                            wrote += db_text_shadows(radii, texts, runs, windows, p, r#box, x, y, w, h, fmode, quad, tape);
                             if tagged == 1 {
                                 if rd_lw_repeated(windows, p) == 1 {
                                     dl_put_owner(tape, -1);
@@ -3150,10 +3274,10 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                                 }
                             }
                             if tx_space(texts, r#box) == bg_none() {
-                                wrote += db_transparent_foreground(texts, runs, windows, p, r#box, x, y, w, fmode, quad, tape);
+                                wrote += db_transparent_foreground(texts, runs, windows, p, r#box, x, y, w, h, fmode, quad, tape);
                             }
                         }
-                        let g: i32 = db_glyphs_in(texts, runs, windows, p, r#box, x, y, w, fmode, quad, tape);
+                        let g: i32 = db_glyphs_in(texts, runs, windows, p, r#box, x, y, w, h, fmode, quad, tape);
                         wrote += g;
                     }
                     if clip >= 0 {

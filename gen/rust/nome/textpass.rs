@@ -1550,6 +1550,17 @@ pub fn tp_line_baseline(lbase: &mut crate::port::Cells, lbat: &mut crate::port::
     }
     return crate::port::cells_at(lbase, i);
 }
+pub(crate) fn tp_vertical_lr(t: &[u8], rows: &mut crate::port::Cells, el: i32, orient: &mut crate::port::Cells) -> i32 {
+    // 1 for a paragraph the text pass sets vertically (`orient`) in
+    // `vertical-lr`, whose lines painting turns one at a time.
+    if crate::port::cells_len(orient) == 0 {
+        return 0;
+    }
+    if ut_writing_mode(t, rows, el) == wm_vertical_lr() {
+        return 1;
+    }
+    return 0;
+}
 pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, el: i32, root: i32, colour: i32, count: i32, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, indent: i32, hflags: &mut crate::port::Cells, hmarks: &mut crate::port::Cells, hglyphs: &mut crate::port::Cells, hadvances: &mut crate::port::Cells, hglyph: i32, hyw: i32, pface: i32, bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, feature_mode: i32, clamped: i32, initial: &mut crate::port::Cells, orient: &mut crate::port::Cells) -> i32 {
     // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
     // line, only the glyphs whose characters that box owns, in VISUAL
@@ -1576,6 +1587,8 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let strokes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let metadata: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let vflags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vbands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vlr: i32 = tp_vertical_lr(t, rows, el, orient);
     let ext: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lext: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1749,7 +1762,15 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                 crate::port::cells_drop(strokes, 0);
                 crate::port::cells_drop(metadata, 0);
                 crate::port::cells_drop(vflags, 0);
+                crate::port::cells_drop(vbands, 0);
                 while i < count {
+                    // B9: `vertical-lr`'s LINE BANDS, each line's top and
+                    // height in the frame and how many decoration strokes
+                    // the lines up to it drew, for painting's per-line turn.
+                    if vlr == 1 {
+                        crate::port::cells_push(vbands, (y0 + crate::port::cells_at(ltop, i)) + crate::port::cells_at(cum, i));
+                        crate::port::cells_push(vbands, crate::port::cells_at(lheight, i));
+                    }
                     // A BOX NOT ON THIS LINE (D1103) writes no glyph there.
                     if tp_on_line(lown, lownat, i, tb) == 0 {
                         crate::port::cells_push(runs, 0);
@@ -1863,6 +1884,9 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                         crate::port::cells_push(runs, nn);
                         crate::port::cells_append(runs, run, 0, crate::port::cells_len(run));
                     }
+                    if vlr == 1 {
+                        crate::port::cells_push(vbands, crate::port::cells_len(strokes) / dk_stride());
+                    }
                     i += 1;
                 }
                 let row: i32 = tb * tx_stride();
@@ -1906,7 +1930,11 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                         crate::port::cells_push(runs, crate::port::cells_at(strokes, c2));
                         c2 += 1;
                     }
-                } else if crate::port::cells_len(metadata) > 0 {
+                }
+                // THE FEATURE TEXT'S SOURCE (ActualText), decorated or
+                // not: it was the decoration `if`'s else arm, so an
+                // underlined ligature lost it.
+                if crate::port::cells_len(metadata) > 0 {
                     let mat: i32 = crate::port::cells_len(runs);
                     let mut mc: i32 = 0;
                     crate::port::cells_set(texts, row + 10, mat + 1);
@@ -1916,9 +1944,11 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                     }
                 }
                 // B9: WHICH GLYPHS STAND UPRIGHT, one cell a drawn
-                // glyph in run order, for `db-glyphs`.
+                // glyph in run order, for `db-glyphs`, after
+                // `vertical-lr`'s three cells a line of bands.
                 crate::port::cells_set(texts, row + 11, 0);
                 if crate::port::cells_len(orient) > 0 {
+                    crate::port::cells_append(runs, vbands, 0, crate::port::cells_len(vbands));
                     let vat: i32 = crate::port::cells_len(runs);
                     crate::port::cells_set(texts, row + 11, vat + 1);
                     crate::port::cells_append(runs, vflags, 0, crate::port::cells_len(vflags));

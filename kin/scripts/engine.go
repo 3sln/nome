@@ -15555,6 +15555,29 @@ func main() {
 				spans = append(spans, string(utf16.Decode(units)))
 			}
 			check("R3: synthesized small capitals are one run under one span", fmt.Sprint(spans), "[term]")
+			// AND A DECORATED RUN KEEPS ITS SPAN: the decoration strokes and
+			// the feature text's source are both stored with the box's row.
+			underPDF := inflated(eng.Render(`<html lang=en><style>@font-face{font-family:F;src:url(LiberationSansBold.ttf)}body{margin:0;font:16px/32px F}p{margin:0}</style><p>Ab <span style="font-variant:small-caps;text-decoration:underline">term</span> cd</p>`, nomeapi.Medium{Inline: 600 * 64, FirstRoom: 200 * 64, NextRoom: 200 * 64}))
+			underSpans := []string{}
+			for _, m := range regexp.MustCompile(`/ActualText <([0-9A-Fa-f]*)>`).FindAllSubmatch(underPDF, -1) {
+				wide, _ := hex.DecodeString(string(m[1]))
+				var units []uint16
+				for i := 2; i+1 < len(wide); i += 2 {
+					units = append(units, uint16(wide[i])<<8|uint16(wide[i+1]))
+				}
+				underSpans = append(underSpans, string(utf16.Decode(units)))
+			}
+			check("R3: an underlined feature run keeps its span", fmt.Sprint(underSpans), "[term]")
+			if need("pdftotext", "R3: an underlined feature run extracts as its source") {
+				tmp, err := os.CreateTemp("", "nome-underfeature-*.pdf")
+				if err != nil { panic(err) }
+				tmp.Write(eng.Render(`<html lang=en><style>@font-face{font-family:F;src:url(LiberationSansBold.ttf)}body{margin:0;font:16px/32px F}p{margin:0}</style><p>Ab <span style="font-variant:small-caps;text-decoration:underline">term</span> cd</p>`, nomeapi.Medium{Inline: 600 * 64, FirstRoom: 200 * 64, NextRoom: 200 * 64}))
+				tmp.Close()
+				out, err := exec.Command("pdftotext", tmp.Name(), "-").Output()
+				os.Remove(tmp.Name())
+				if err != nil { panic(err) }
+				check("R3: an underlined feature run extracts as its source", strings.Join(strings.Fields(string(out)), " "), "Ab term cd")
+			}
 			check("R3: and the plain words are text objects of their own, not spans",
 				fmt.Sprint(bytes.Count(synthPDF, []byte(" BT")) + bytes.Count(synthPDF, []byte("\nBT"))), "3")
 		}
@@ -15893,15 +15916,18 @@ func main() {
         return nomeapi.New(cfg)
       }
       ecjk, elatin := vengine(cjk), vengine(latin)
+      mediaBoxesOf := func(pdf []byte) string {
+        return strings.Join(regexp.MustCompile(`/MediaBox \[[^\]]*\]`).FindAllString(string(pdf), -1), " ")
+      }
       vdoc := func(css, body string) string {
         return `<style>@font-face{font-family:V;src:url(v.otf)}html{writing-mode:vertical-rl}body{margin:0;font:125px/125px V}` + css + `</style><body>` + body
       }
-      vtape := func(e *nomeapi.Engine, html string, m nomeapi.Medium) string {
+      vpaint := func(e *nomeapi.Engine, html string, m nomeapi.Medium, fills bool, page int32) string {
         d := e.Expand(html)
         d.Resolve(e)
         pr := e.Project(d, m)
         tape := port.NewCells()
-        pr.DisplayList(e, d, 0, tape)
+        pr.DisplayList(e, d, page, tape)
         var out []string
         var mx []int64
         for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
@@ -15912,6 +15938,17 @@ func main() {
             continue
           }
           if op == 14 { mx = nil; continue }
+          // A FILL (a decoration stroke) as its turned bounding box.
+          if fills && op == displaylist.DlFill() {
+            first := displaylist.DlFillPathAt(tape, at)
+            var x0, y0, x1, y1 int64 = 1 << 40, 1 << 40, -(1 << 40), -(1 << 40)
+            for k := int32(0); k < port.CellsAt(tape, first+1); k++ {
+              x, y := int64(port.CellsAt(tape, first+2+2*k)), int64(port.CellsAt(tape, first+3+2*k))
+              if mx != nil { x, y = (mx[0]*x+mx[2]*y)/65536+mx[4]/16, (mx[1]*x+mx[3]*y)/65536+mx[5]/16 }
+              x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+            }
+            out = append(out, fmt.Sprintf("fill %d..%d,%d..%d", x0, x1, y0, y1))
+          }
           if op != displaylist.DlGlyphs() && op != 29 { continue }
           for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
             x, y := int64(displaylist.DlGlyphX(tape, at, g)), int64(displaylist.DlGlyphY(tape, at, g))
@@ -15920,12 +15957,14 @@ func main() {
               x, y = (mx[0]*x+mx[2]*y)/65536+mx[4]/16, (mx[1]*x+mx[3]*y)/65536+mx[5]/16
               turned = "r"
               if mx[1] == 0 { turned = "s" }
+              if mx[1] < 0 { turned = "l" }
             }
             out = append(out, fmt.Sprintf("%d%s@%d,%d", displaylist.DlGlyphId(tape, at, g), turned, x, y))
           }
         }
         return strings.Join(out, " ")
       }
+      vtape := func(e *nomeapi.Engine, html string, m nomeapi.Medium) string { return vpaint(e, html, m, false, 0) }
       check("B9 vertical: ideographs stand upright, centred on the line, VORG below the pen",
         vtape(ecjk, vdoc("", "日本"), vmedium), "82@11200,7040 85@11200,15040")
       check("B9 vertical: brackets, comma, full stop and the long vowel take their vert forms",
@@ -15975,6 +16014,52 @@ func main() {
         vtape(ecjk, `<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:125px/125px V}p{margin:0;writing-mode:vertical-rl}</style><p>日「`,
           nomeapi.Medium{Inline: 300 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}),
         "82@0,7488 37@8000,7488")
+      // VERTICAL-LR AND SIDEWAYS-LR (css-writing-modes-4 2.1, 5.1). The lines
+      // stack left to right; a `vertical-lr` line keeps its over side on the
+      // RIGHT, so each line is the `vertical-rl` line turned clockwise about
+      // its own pivot, while `sideways-lr` turns the whole frame
+      // counter-clockwise (`l`), its over side on the left and its inline
+      // axis running up from the bottom (4000px = 256000 LU). The 600px media
+      // hold three lines: a 125px line [0, 8000], a 250px one [8000, 24000]
+      // (the span's line-height) and a 125px one [24000, 32000]. In
+      // `vertical-lr` an upright ideograph fills its 8000 LU line, so it
+      // starts at its band's left edge (0, 12000 is the tall band's middle
+      // less 4000, 24000); the sideways A's baseline is 7488 + 4000 (the
+      // tall line's extra half-leading) from the band's RIGHT edge, 24000 -
+      // 11488 = 12512; each underline lies on the line's under (left) side,
+      // 8488..8888 LU from its over edge, which the 125px first line puts
+      // left of the page. In `sideways-lr` the same distances run from each
+      // band's LEFT edge: baselines 7488 and 8000 + 11488 = 19488 and
+      // 24000 + 7488 = 31488, underlines 8488..8888 beyond them.
+      lrmedium := nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalLr(), Dir: wm.WmLtr()}
+      slrmedium := nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmSidewaysLr(), Dir: wm.WmLtr()}
+      lrdoc := func(mode string) string {
+        return `<style>@font-face{font-family:V;src:url(v.otf)}html{writing-mode:` + mode + `}body{margin:0;font:125px/125px V;height:250px;text-decoration:underline}</style><body>日本語<span style="line-height:250px">A</span>日本`
+      }
+      check("B9 vertical: vertical-lr stacks lines left to right, each with its over side on the right",
+        vpaint(ecjk, lrdoc("vertical-lr"), lrmedium, true, 0),
+        "fill -888..-488,0..16000 fill 11112..11512,0..8000 82@0,7040 85@0,15040 92@12000,7040 fill 11112..11512,8000..12864 18r@12512,8000 fill 23112..23512,0..16000 82@24000,7040 85@24000,15040")
+      check("B9 vertical: sideways-lr turns every character counter-clockwise, over side left",
+        vpaint(ecjk, lrdoc("sideways-lr"), slrmedium, true, 0),
+        "fill 8488..8888,240000..256000 fill 20488..20888,248000..256000 82l@7488,256000 85l@7488,248000 92l@19488,256000 fill 20488..20888,243136..248000 18l@19488,248000 fill 32488..32888,240000..256000 82l@31488,256000 85l@31488,248000")
+      // A LINE ON A LATER PAGE: on a 300px medium the tall line starts page
+      // two, its window shifted 8000 LU back, so its band is [0, 16000] and
+      // its pivot moves by twice the shift: the ideograph at 8000 - 4000,
+      // the A's baseline at 16000 - 11488. (The first line's underline,
+      // which lies past that line's band, is held by page two's window as
+      // in `vertical-rl`: strokes are windowed by their extent, D987.)
+      check("B9 vertical: a vertical-lr line on a later page turns about its shifted pivot",
+        vpaint(ecjk, lrdoc("vertical-lr"), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64, Mode: wm.WmVerticalLr(), Dir: wm.WmLtr()}, true, 1),
+        "fill -8888..-8488,0..16000 fill 3112..3512,0..8000 92@4000,7040 fill 3112..3512,8000..12864 18r@4512,8000")
+      // A LINE MOVED PAST A FLOAT keeps its band: the float spans the
+      // whole inline size and is 100px (6400 LU) thick, so the lines (its
+      // drop, `cum`) start at 6400 and 14400 -- as in `vertical-rl`, from
+      // the other side -- and each turns about its own moved band.
+      check("B9 vertical: a vertical-lr line moved past a float turns about its own band",
+        vpaint(ecjk, `<style>@font-face{font-family:V;src:url(v.otf)}html{writing-mode:vertical-lr}body{margin:0;font:125px/125px V;height:250px}i{float:left;width:100px;height:250px}</style><body>日本<i></i>語A`, lrmedium, true, 0),
+        "82@6400,7040 85@6400,15040 92@14400,7040 18r@14912,8000")
+      check("B9 vertical: vertical-lr's page box is the medium's physical size",
+        mediaBoxesOf(ecjk.Render(lrdoc("vertical-lr"), lrmedium)), "/MediaBox [0 0 450 3000]")
       // THE ORACLE, RUN: every glyph of an upright run where HarfBuzz puts it.
       if need("hb-shape", "B9 vertical: hb-shape --direction=ttb agrees") {
         for _, o := range []struct {
@@ -15998,15 +16083,38 @@ func main() {
           }
           html := fmt.Sprintf(`<style>@font-face{font-family:V;src:url(%s)}html{writing-mode:vertical-rl;text-orientation:upright}body{margin:0;font:%dpx/%dpx V}</style><body>%s`, o.src, o.size, o.size, o.text)
           check("B9 vertical: hb-shape --direction=ttb agrees, "+o.name, vtape(o.e, html, vmedium), strings.Join(want, " "))
+          // AND IN VERTICAL-LR, whose one line is the band [0, line height]
+          // at the page's left edge: each x is the vertical-rl one moved by
+          // the line height (twice the centre) less the 19200 LU page.
+          var lrwant []string
+          pen = 0
+          for _, g := range hb {
+            lrwant = append(lrwant, fmt.Sprintf("%d@%d,%d", g.G, o.centre+g.Dx*o.unit, pen-g.Dy*o.unit))
+            pen -= g.Ay * o.unit
+          }
+          lrhtml := strings.Replace(html, "vertical-rl", "vertical-lr", 1)
+          check("B9 vertical: hb-shape --direction=ttb agrees in vertical-lr, "+o.name,
+            vtape(o.e, lrhtml, nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64, Mode: wm.WmVerticalLr(), Dir: wm.WmLtr()}), strings.Join(lrwant, " "))
         }
       }
+      // THE PAGE BOX IS THE PAGE AS IT SITS: a vertical medium's inline size
+      // is its height and its room its width, so the 300px by 4000px medium
+      // is a 225 by 3000 point `/MediaBox`, and an `@page { size }` wins as
+      // it does in a horizontal document (css-page-3 7.1: `size` is the page
+      // box's width then height whatever the writing mode).
+      check("B9 vertical: a vertical medium's page box is its physical size",
+        mediaBoxesOf(ecjk.Render(vdoc("", "日本"), vmedium)), "/MediaBox [0 0 225 3000]")
+      check("B9 vertical: @page size is the page box's width then height in a vertical document",
+        mediaBoxesOf(ecjk.Render(strings.Replace(vdoc("", "日本"), `<style>`, `<style>@page{size:400px 600px;margin:0}`, 1), vmedium)), "/MediaBox [0 0 300 450]")
       // THE PDF KEEPS THE LOGICAL ORDER: each stretch is one command in run
       // order, upright and turned alike, so the content stream reads as the
       // source does (`-raw`; Poppler breaks the column into lines, which the
-      // row ignores). A square medium, because the emitted page box does not
-      // yet follow a vertical medium's axes (ROADMAP B9).
+      // row ignores). The tall medium, three columns of 32 ideographs over
+      // two pages: every character, the last line's included, is inside the
+      // page box.
       if need("pdftotext", "B9 vertical: the PDF's text is in logical order") {
-        pdf := ecjk.Render(vdoc("", "日本AB語"), nomeapi.Medium{Inline: 2000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()})
+        long := strings.Repeat("日本語", 30)
+        pdf := ecjk.Render(vdoc("", "日本AB語"+long+"END"), vmedium)
         tmp, err := os.CreateTemp("", "nome-vertical-*.pdf")
         if err != nil { panic(err) }
         tmp.Write(pdf)
@@ -16014,7 +16122,19 @@ func main() {
         out, err := exec.Command("pdftotext", "-raw", tmp.Name(), "-").Output()
         os.Remove(tmp.Name())
         if err != nil { panic(err) }
-        check("B9 vertical: the PDF's text is in logical order", strings.Join(strings.Fields(string(out)), ""), "日本AB語")
+        check("B9 vertical: the PDF's text is in logical order", strings.Join(strings.Fields(string(out)), ""), "日本AB語"+long+"END")
+        for _, lr := range []struct{ mode string; wmode int32 }{{"vertical-lr", wm.WmVerticalLr()}, {"sideways-lr", wm.WmSidewaysLr()}} {
+          pdf := ecjk.Render(strings.Replace(vdoc("", "日本AB語"+long+"END"), "vertical-rl", lr.mode, 1),
+            nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64, Mode: lr.wmode, Dir: wm.WmLtr()})
+          tmp, err := os.CreateTemp("", "nome-vertical-*.pdf")
+          if err != nil { panic(err) }
+          tmp.Write(pdf)
+          tmp.Close()
+          out, err := exec.Command("pdftotext", "-raw", tmp.Name(), "-").Output()
+          os.Remove(tmp.Name())
+          if err != nil { panic(err) }
+          check("B9 vertical: the PDF's text is in logical order in "+lr.mode, strings.Join(strings.Fields(string(out)), ""), "日本AB語"+long+"END")
+        }
       }
     }
 

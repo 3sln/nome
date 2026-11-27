@@ -197,7 +197,7 @@ public static class Flowpage {
         }
         return 0;
     }
-    public static int FgMetrics(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cache, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells nodes, byte[] names, nome.Port.Cells pages, nome.Port.Cells used, byte[] t, nome.Port.Cells rows, int firstName, int rel, int prog, int font, int vw, int vh, nome.Port.Cells info) {
+    public static int FgMetrics(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cache, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells nodes, byte[] names, nome.Port.Cells pages, nome.Port.Cells used, byte[] t, nome.Port.Cells rows, int firstName, int rel, int prog, int font, int vw, int vh, int mode, nome.Port.Cells info) {
         nome.Port.CellsDrop(info, 0);
         nome.Port.Cells needed = nome.Port.NewCells();
         nome.Port.Cells normalized = nome.Port.NewCells();
@@ -228,8 +228,8 @@ public static class Flowpage {
                 int p = 0;
                 Pagenames.PnContext(cpg, i, normalized);
                 while (p < 3) {
-                    int w = FgCell(cache, i, p, prog, Pagectx.PcxGeoAreaWidth());
-                    int h = FgCell(cache, i, p, prog, Pagectx.PcxGeoAreaHeight());
+                    int w = FgCell(cache, i, p, prog, Pagectx.PcxGeoInlineField(mode));
+                    int h = FgCell(cache, i, p, prog, Pagectx.PcxGeoRoomField(mode));
                     if (w > maxWidth) {
                         maxWidth = w;
                     }
@@ -398,7 +398,7 @@ public static class Flowpage {
         Blocklayout.BmResolveBlocks(@out, localFacts, boxes, kids, root, height);
         return 0;
     }
-    internal static int FgAdjust(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells raw, nome.Port.Cells @base, nome.Port.Cells frames, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells brk, nome.Port.Cells intr, nome.Port.Cells gridcols, int tracks, int tables, int root, int nominal, int dir, nome.Port.Cells windows) {
+    internal static int FgAdjust(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells raw, nome.Port.Cells @base, nome.Port.Cells frames, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells brk, nome.Port.Cells intr, nome.Port.Cells gridcols, int tracks, int tables, int root, int nominal, int mode, int dir, nome.Port.Cells windows) {
         nome.Port.Cells actual = nome.Port.NewCells();
         nome.Port.Cells widths = nome.Port.NewCells();
         int prevWidth = -1;
@@ -421,8 +421,8 @@ public static class Flowpage {
         }
         while (page < pages) {
             int at = (page * Footpayload.FpdFrameStride()) + 1;
-            int width = nome.Port.CellsAt(frames, at + Pagectx.PcxGeoAreaWidth());
-            int height = nome.Port.CellsAt(frames, at + Pagectx.PcxGeoAreaHeight());
+            int width = nome.Port.CellsAt(frames, at + Pagectx.PcxGeoInlineField(mode));
+            int height = nome.Port.CellsAt(frames, at + Pagectx.PcxGeoRoomField(mode));
             if ((width != prevWidth) || (height != prevHeight)) {
                 FgLayoutModel(raw, @base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, root, width, height, dir, actual);
                 FgContent(actual, boxes, kids, root, width, dir, widths);
@@ -453,22 +453,22 @@ public static class Flowpage {
         }
         return 0;
     }
-    public static int FgWindows(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells raw, nome.Port.Cells model, nome.Port.Cells frames, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells brk, nome.Port.Cells intr, nome.Port.Cells gridcols, int tracks, int tables, int root, int width, int dir, nome.Port.Cells windows) {
+    public static int FgWindows(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells raw, nome.Port.Cells model, nome.Port.Cells frames, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells brk, nome.Port.Cells intr, nome.Port.Cells gridcols, int tracks, int tables, int root, int width, int mode, int dir, nome.Port.Cells windows) {
         nome.Port.Cells @base = nome.Port.NewCells();
         nome.Port.Cells widths = nome.Port.NewCells();
         FgCopy(model, @base);
         FgContent(@base, boxes, kids, root, width, dir, widths);
         Round.RdLineWindows(frags, placed, lines, heights, @base, brk, nome.Port.NewCells(), windows);
-        FgAdjust(boxes, kids, facts, raw, @base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows);
+        FgAdjust(boxes, kids, facts, raw, @base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, mode, dir, windows);
         return 0;
     }
-    public static int FgBands(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells raw, nome.Port.Cells model, nome.Port.Cells frames, nome.Port.Cells budget, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells intr, nome.Port.Cells gridcols, int tracks, int tables, int root, int width, int dir, int ordinal, nome.Port.Cells windows, nome.Port.Cells origins, nome.Port.Cells bands) {
+    public static int FgBands(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells raw, nome.Port.Cells model, nome.Port.Cells frames, nome.Port.Cells budget, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells intr, nome.Port.Cells gridcols, int tracks, int tables, int root, int width, int mode, int dir, int ordinal, nome.Port.Cells windows, nome.Port.Cells origins, nome.Port.Cells bands) {
         nome.Port.Cells @base = nome.Port.NewCells();
         nome.Port.Cells widths = nome.Port.NewCells();
         FgCopy(model, @base);
         FgContent(@base, boxes, kids, root, width, dir, widths);
         Round.RdLineWindows(frags, placed, lines, heights, @base, brk, nome.Port.NewCells(), windows);
-        FgAdjust(boxes, kids, facts, raw, @base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows);
+        FgAdjust(boxes, kids, facts, raw, @base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, mode, dir, windows);
         return Round.RdFrameBands(frags, placed, boxes, kids, facts, @base, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
     }
 }

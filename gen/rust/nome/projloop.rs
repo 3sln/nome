@@ -299,8 +299,11 @@ pub fn pj_medium_box(inline: i32, first_room: i32, mode: i32, mut out: &mut crat
 }
 pub fn pj_first_area(geo: &mut crate::port::Cells, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The first page's page area, physical width then height, from
-    // the geometry rows (whose extents are logical). Answers 2.
-    return pj_medium_box(crate::port::cells_at(geo, pcx_geo_area_width()), crate::port::cells_at(geo, pcx_geo_area_height()), mode, out);
+    // the geometry rows (physical in every mode, B9). Answers 2.
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, crate::port::cells_at(geo, pcx_geo_area_width()));
+    crate::port::cells_push(out, crate::port::cells_at(geo, pcx_geo_area_height()));
+    return 2;
 }
 pub fn pj_use_viewport(mut vp: &mut crate::port::Cells, geo: &mut crate::port::Cells, mode: i32) -> i32 {
     // Makes a projection's viewport, its first page's area from its
@@ -687,13 +690,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     }
     let prog: i32 = rd_projection_progression(brk, broot, mode, dir);
     if flow == 1 {
-        fg_metrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, &(ptext)[..], pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, pmetrics);
+        fg_metrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, &(ptext)[..], pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, mode, pmetrics);
         pvary = crate::port::cells_at(pmetrics, 1);
         pwidth = crate::port::cells_at(pmetrics, 0);
     }
-    inline = crate::port::cells_at(geo, pcx_geo_area_width());
-    first_room = crate::port::cells_at(geo, pcx_geo_area_height());
-    next_room = crate::port::cells_at(geo, pcx_geo_stride() + pcx_geo_area_height());
+    inline = crate::port::cells_at(geo, pcx_geo_inline_field(mode));
+    first_room = crate::port::cells_at(geo, pcx_geo_room_field(mode));
+    next_room = crate::port::cells_at(geo, pcx_geo_stride() + pcx_geo_room_field(mode));
     // THE PAGE SIZES: one row, page 0's; every page after it falls
     // back to `next-room` (`rd-page-avail`/`rd-page-room`).
     crate::port::cells_push(psizes, inline);
@@ -825,7 +828,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // through each placement's window (D1015).
         rd_placements(frags, links, pagefrags, psizes, inline, next_room, rplaced);
         if flow == 1 {
-            fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, broot, inline, dir, rounds + 1, rwindows, origins, bands);
+            fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
         } else {
             rd_line_windows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
             rd_para_bands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
@@ -958,7 +961,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     rd_placements(frags, links, pagefrags, psizes, inline, next_room, placed);
     rd_place_out(frags, links, noteout, placed);
     if flow == 1 {
-        fg_windows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, track_intr, gridcols, tracks, tables, broot, inline, dir, windows);
+        fg_windows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, track_intr, gridcols, tracks, tables, broot, inline, mode, dir, windows);
     } else {
         rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
     }

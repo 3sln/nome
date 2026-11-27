@@ -10,6 +10,7 @@ import (
 	"nome/csstokens"
 	"nome/dom"
 	"nome/layers"
+	"nome/pagectx"
 	"nome/port"
 	"nome/propname"
 	"nome/props"
@@ -564,10 +565,21 @@ func TestThePageGeometryReadsTheKeptTexts(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(geo2, 0), 50000, "no @page: the medium's box")
 	port.AssertEq(t, port.CellsAt(geo2, 1), 60000, "the first page's room")
 	port.AssertEq(t, port.CellsAt(geo2, 7), 40000, "a later page's")
+	// A VERTICAL MEDIUM'S BOX AS IT SITS (B9): its inline size is
+	// its height and its room its width.
+	port.CellsDrop(geo2, 0)
+	cascadeloop.CwPageGeometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2)
+	port.AssertEq(t, port.CellsAt(geo2, 0), 60000, "vertical, no @page: the room is the width")
+	port.AssertEq(t, port.CellsAt(geo2, 1), 50000, "and the inline size the height")
+	port.AssertEq(t, port.CellsAt(geo2, 6), 40000, "a later page's room is its width")
+	port.AssertEq(t, pagectx.PcxGeoInlineField(1), 5, "a vertical mode's inline size is the area's height")
+	port.AssertEq(t, pagectx.PcxGeoRoomField(1), 4, "and its room the area's width")
+	port.AssertEq(t, pagectx.PcxGeoInlineField(0), 4, "a horizontal one's the width")
 	port.CellsDrop(geo2, 0)
 	ltPage(port.TextBlob("@page { size: 400px 300px }"), cpg2, cdt2, cdx2, cdb2)
 	cascadeloop.CwPageGeometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2)
-	port.AssertEq(t, port.CellsAt(geo2, 0), 50000, "vertical: the medium's, unchanged")
+	port.AssertEq(t, port.CellsAt(geo2, 0), 25600, "vertical: `size` is the width")
+	port.AssertEq(t, port.CellsAt(geo2, 1), 19200, "then the height, as in a horizontal mode")
 	port.AssertEq(t, port.CellsAt(geo2, 3), 0, "...")
 }
 

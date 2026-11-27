@@ -587,13 +587,59 @@ func dbWave(path *port.Cells, x int32, y int32, w int32, h int32) int32 {
 	return 2 * (steps + 1)
 }
 
+func dbStroke(runs *port.Cells, r int32, x int32, y int32, space int32, quad *port.Cells, tape *port.Cells) int32 {
+	runsV := runs.V
+	// The decoration stroke at `r` in the run arena, moved by (x, y)
+	// onto the page and drawn in its STYLE (D933): `solid` a filled
+	// rectangle, `dotted` and `dashed` the runs of marks a border side
+	// is (`bd-run` and `bd-mark`, D922) along the stroke's length at its
+	// thickness, and `wavy` `db-wave`'s band. Answers how many commands
+	// it wrote.
+	var wrote int32 = 0
+	var sx int32 = lu.LuAdd(runsV[r+1], x)
+	var sy int32 = lu.LuAdd(runsV[r+2], y)
+	var sw int32 = runsV[r+3]
+	var sh int32 = runsV[r+4]
+	var colour int32 = runsV[r+5]
+	var style int32 = runsV[r+6]
+	if style == DkWavy() {
+		dbWave(quad, sx, sy, sw, sh)
+		displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+		wrote += 1
+	}
+	if (style == DkDotted()) || (style == DkDashed()) {
+		var mstyle int32 = border.BdDashed()
+		var dot int32 = 0
+		if style == DkDotted() {
+			mstyle = border.BdDotted()
+			dot = 1
+		}
+		border.BdRun(quad, sw, sh, mstyle)
+		if port.CellsLen(quad) >= 2 {
+			var count int32 = port.CellsAt(quad, 0)
+			var mark int32 = port.CellsAt(quad, 1)
+			var i int32 = 0
+			for i < count {
+				dbMark(quad, sx+border.BdMark(i, count, sw, mark), sy, mark, sh, dot)
+				displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+				wrote += 1
+				i += 1
+			}
+		}
+	}
+	if style == DkSolid() {
+		dbRect(quad, sx, sy, sw, sh)
+		// IN ITS OWN COLOUR (D917), the sixth cell.
+		displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+		wrote += 1
+	}
+	return wrote
+}
+
 func dbStrokes(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, kind int32, quad *port.Cells, tape *port.Cells) int32 {
 	runsV := runs.V
 	// One box's decoration strokes of one KIND, each moved onto the
-	// page and drawn in its STYLE (D933): `solid` a filled rectangle,
-	// `dotted` and `dashed` the runs of marks a border side is (`bd-run`
-	// and `bd-mark`, D922) along the stroke's length at its thickness,
-	// and `wavy` `db-wave`'s band. Answers how many commands it wrote.
+	// page (`db-stroke`). Answers how many commands it wrote.
 	var at int32 = TxDecosAt(texts, box)
 	var n int32 = TxDecos(texts, box)
 	var space int32 = TxSpace(texts, box)
@@ -607,43 +653,7 @@ func dbStrokes(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32
 		// ONLY THE STROKES ON THIS FRAGMENT'S LINES (D987).
 		if runsV[r] == kind {
 			if round.RdLwHolds(windows, p, runsV[r+2], runsV[r+4]) == 1 {
-				var sx int32 = lu.LuAdd(runsV[r+1], x)
-				var sy int32 = lu.LuAdd(runsV[r+2], y)
-				var sw int32 = runsV[r+3]
-				var sh int32 = runsV[r+4]
-				var colour int32 = runsV[r+5]
-				var style int32 = runsV[r+6]
-				if style == DkWavy() {
-					dbWave(quad, sx, sy, sw, sh)
-					displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
-					wrote += 1
-				}
-				if (style == DkDotted()) || (style == DkDashed()) {
-					var mstyle int32 = border.BdDashed()
-					var dot int32 = 0
-					if style == DkDotted() {
-						mstyle = border.BdDotted()
-						dot = 1
-					}
-					border.BdRun(quad, sw, sh, mstyle)
-					if port.CellsLen(quad) >= 2 {
-						var count int32 = port.CellsAt(quad, 0)
-						var mark int32 = port.CellsAt(quad, 1)
-						var i int32 = 0
-						for i < count {
-							dbMark(quad, sx+border.BdMark(i, count, sw, mark), sy, mark, sh, dot)
-							displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
-							wrote += 1
-							i += 1
-						}
-					}
-				}
-				if style == DkSolid() {
-					dbRect(quad, sx, sy, sw, sh)
-					// IN ITS OWN COLOUR (D917), the sixth cell.
-					displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
-					wrote += 1
-				}
+				wrote += dbStroke(runs, r, x, y, space, quad, tape)
 			}
 		}
 		k += 1
@@ -814,23 +824,107 @@ func dbTurn(quad *port.Cells, px int32, py int32, tape *port.Cells) int32 {
 	return displaylist.DlPutTransform(tape, quad)
 }
 
-func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, px int32, py int32, quad *port.Cells, tape *port.Cells) int32 {
+func dbTurnBack(quad *port.Cells, x int32, y int32, h int32, tape *port.Cells) int32 {
+	// `sideways-lr`'s quarter turn COUNTER-clockwise (css-writing-modes-4
+	// 2.1: its line-over side is the left): the frame's x (inline) runs
+	// UP the page from the fragment's bottom edge y + h and its y (block)
+	// rightward from its left edge x, so a frame point (X, Y) at (x +
+	// inline, y + shift) lands at (x + Y - y, y + h + x - X).
+	port.CellsDrop(quad, 0)
+	port.CellsPush(quad, 0)
+	port.CellsPush(quad, -65536)
+	port.CellsPush(quad, 65536)
+	port.CellsPush(quad, 0)
+	port.CellsPush(quad, (x-y)*16)
+	port.CellsPush(quad, ((x+y)+h)*16)
+	return displaylist.DlPutTransform(tape, quad)
+}
+
+func dbLinePivot(runs *port.Cells, bands int32, li int32, x int32, shift int32) int32 {
 	runsV := runs.V
-	// B9: one box's text in `vertical-rl` or `sideways-rl`, its lines
-	// laid out in their own frame (inline x, block y, as horizontal
-	// lines are) and turned onto the page about the fragment's
-	// top-right corner (px, py). A SIDEWAYS glyph is drawn in the turned
-	// frame, so it lies on its side; an UPRIGHT one (`tx-vflags`) is
-	// drawn unturned where the frame puts its origin, (px - y, py + x),
-	// `nome.vertical` having already placed that origin. A stretch of
-	// one face, one orientation and one kind of cluster is one command,
-	// in run order, so a text extractor reads the characters in their
-	// logical order. Decorations are bands of the frame and turn with
-	// it. Answers how many commands it wrote.
+	// `vertical-lr`'s pivot for line `li`: its lines stack left to right
+	// while each keeps its over side on the RIGHT (css-writing-modes-4
+	// 2.1), so a line is turned clockwise as a `vertical-rl` one is,
+	// about the x that puts its band where it stacks: the band [T, T +
+	// H] of the frame (`bands`, three cells a line from the text pass),
+	// moved by the window's `shift`, is [x + T + shift, x + T + H +
+	// shift] on the page, and the turn takes a frame y to pivot - y, so
+	// the pivot is x + 2T + H + 2 shift.
+	var top int32 = runsV[bands+(li*3)]
+	var height int32 = runsV[(bands+(li*3))+1]
+	return (x + ((2 * top) + height)) + (2 * shift)
+}
+
+func dbStrokesLr(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, bands int32, lines int32, x int32, py int32, kind int32, quad *port.Cells, tape *port.Cells) int32 {
+	runsV := runs.V
+	// `vertical-lr`'s decoration strokes of one KIND, each turned about
+	// its own line's pivot (`db-line-pivot`): the first line whose
+	// band's third cell, the strokes drawn up to its end, passes the
+	// stroke's index -- not the band its rectangle falls in, since an
+	// underline may lie past its line's under edge. Answers how many
+	// commands it wrote.
+	var at int32 = TxDecosAt(texts, box)
+	var n int32 = TxDecos(texts, box)
 	var space int32 = TxSpace(texts, box)
+	var shift int32 = round.RdLwAt(windows, p, round.RdLwShift())
+	var inline int32 = round.RdLwInline(windows, p)
+	var k int32 = 0
+	var wrote int32 = 0
+	if at < 0 {
+		return 0
+	}
+	for k < n {
+		var r int32 = at + (k * DkStride())
+		if runsV[r] == kind {
+			if round.RdLwHolds(windows, p, runsV[r+2], runsV[r+4]) == 1 {
+				var li int32 = 0
+				var found int32 = 0
+				for li < lines {
+					if found == 0 {
+						if k < runsV[(bands+(li*3))+2] {
+							found = li + 1
+						}
+					}
+					li += 1
+				}
+				if found > 0 {
+					var pivot int32 = dbLinePivot(runs, bands, found-1, x, shift)
+					dbTurn(quad, pivot, py, tape)
+					wrote = (wrote + 2) + dbStroke(runs, r, pivot+inline, py+shift, space, quad, tape)
+					displaylist.DlPutUntransform(tape)
+				}
+			}
+		}
+		k += 1
+	}
+	return wrote
+}
+
+func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
+	runsV := runs.V
+	// B9: one box's text in a vertical writing mode, its lines laid
+	// out in their own frame (inline x, block y, as horizontal lines
+	// are) and turned onto the page. `vertical-rl` and `sideways-rl`
+	// turn a quarter clockwise about the fragment's top-right corner
+	// (px, py); `vertical-lr` turns each line clockwise about its own
+	// pivot (`db-line-pivot`), and `sideways-lr` the whole fragment
+	// counter-clockwise (`db-turn-back`). A SIDEWAYS glyph is drawn in
+	// the turned frame, so it lies on its side; an UPRIGHT one
+	// (`tx-vflags`) is drawn unturned where the frame puts its origin,
+	// (px - y, py + x), `nome.vertical` having already placed that
+	// origin. A stretch of one face, one orientation and one kind of
+	// cluster is one command, in run order, so a text extractor reads
+	// the characters in their logical order. Decorations are bands of
+	// the frame and turn with it. Answers how many commands it wrote.
+	var space int32 = TxSpace(texts, box)
+	var lr int32 = 0
+	var back int32 = 0
+	var px int32 = x + w
+	var py int32 = y
 	var from int32 = round.RdLwAt(windows, p, round.RdLwFrom())
 	var to int32 = round.RdLwAt(windows, p, round.RdLwTo())
-	var fx int32 = px + round.RdLwInline(windows, p)
+	var shift int32 = round.RdLwAt(windows, p, round.RdLwShift())
+	var fx int32 = (x + w) + round.RdLwInline(windows, p)
 	var fy int32 = py + round.RdLwAt(windows, p, round.RdLwShift())
 	var lines int32 = TxLines(texts, box)
 	var font int32 = TxFont(texts, box)
@@ -838,6 +932,7 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 	var colour int32 = TxColour(texts, box)
 	var metaAt int32 = txCell(texts, box, 10, 0) - 1
 	var vf int32 = TxVflags(texts, box)
+	var bands int32 = vf - (3 * lines)
 	var glyphs *port.Cells = port.NewCells()
 	var actual *port.Cells = port.NewCells()
 	var at int32 = TxRunsAt(texts, box)
@@ -848,10 +943,28 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 	if at < 0 {
 		return 0
 	}
+	if mode == wm.WmVerticalLr() {
+		lr = 1
+	}
+	if mode == wm.WmSidewaysLr() {
+		back = 1
+	}
+	if back == 1 {
+		px = x
+		fx = x + round.RdLwInline(windows, p)
+	}
 	if TxDecos(texts, box) > 0 {
-		dbTurn(quad, px, py, tape)
-		wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, DkBeneath(), quad, tape)
-		displaylist.DlPutUntransform(tape)
+		if lr == 1 {
+			wrote += dbStrokesLr(texts, runs, windows, p, box, bands, lines, x, py, DkBeneath(), quad, tape)
+		} else {
+			if back == 1 {
+				dbTurnBack(quad, x, y, h, tape)
+			} else {
+				dbTurn(quad, px, py, tape)
+			}
+			wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, DkBeneath(), quad, tape)
+			displaylist.DlPutUntransform(tape)
+		}
 	}
 	for li < lines {
 		var count int32 = runsV[at]
@@ -861,6 +974,10 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 			if (li < from) || (li >= to) {
 				shown = 0
 			}
+		}
+		if lr == 1 {
+			px = dbLinePivot(runs, bands, li, x, shift)
+			fx = px + round.RdLwInline(windows, p)
 		}
 		for g < count {
 			var key int32 = runsV[(at+1)+(g*3)]
@@ -941,7 +1058,11 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 			}
 			if shown == 1 {
 				if flag == 0 {
-					dbTurn(quad, px, py, tape)
+					if back == 1 {
+						dbTurnBack(quad, x, y, h, tape)
+					} else {
+						dbTurn(quad, px, py, tape)
+					}
 					wrote += 1
 				}
 				if (metaAt < 0) || (mcode == -1) {
@@ -962,9 +1083,17 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 		li += 1
 	}
 	if TxDecos(texts, box) > 0 {
-		dbTurn(quad, px, py, tape)
-		wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, DkThrough(), quad, tape)
-		displaylist.DlPutUntransform(tape)
+		if lr == 1 {
+			wrote += dbStrokesLr(texts, runs, windows, p, box, bands, lines, x, py, DkThrough(), quad, tape)
+		} else {
+			if back == 1 {
+				dbTurnBack(quad, x, y, h, tape)
+			} else {
+				dbTurn(quad, px, py, tape)
+			}
+			wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, DkThrough(), quad, tape)
+			displaylist.DlPutUntransform(tape)
+		}
 	}
 	return wrote
 }
@@ -1075,13 +1204,15 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	return wrote
 }
 
-func dbGlyphsIn(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
-	// `db-glyphs` in the fragment's writing mode (B9): a `vertical-rl`
-	// or `sideways-rl` fragment's text is turned about its top-right
-	// corner (`db-vertical-text`); mathematics keeps its own frame.
-	if (mode == wm.WmVerticalRl()) || (mode == wm.WmSidewaysRl()) {
+func dbGlyphsIn(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
+	// `db-glyphs` in the fragment's writing mode (B9): a vertical
+	// fragment's text is turned onto the page (`db-vertical-text`) --
+	// a `-lr` one only where the text pass set it vertically
+	// (`tx-vflags`, with its line bands); mathematics keeps its own
+	// frame.
+	if ((mode == wm.WmVerticalRl()) || (mode == wm.WmSidewaysRl())) || (((mode == wm.WmVerticalLr()) || (mode == wm.WmSidewaysLr())) && (TxVflags(texts, box) >= 0)) {
 		if (TxFont(texts, box) != -1157) && (TxSpace(texts, box) != BgNone()) {
-			return dbVerticalText(texts, runs, windows, p, box, x+w, y, quad, tape)
+			return dbVerticalText(texts, runs, windows, p, box, x, y, w, h, mode, quad, tape)
 		}
 	}
 	return dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape)
@@ -1188,7 +1319,7 @@ func DbTextCopies(src *port.Cells, dx int32, dy int32, color int32, out *port.Ce
 	return wrote
 }
 
-func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
+func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
 	radiiV := radii.V
 	var start int32 = shadowvalue.SvStart(radii)
 	var at int32 = shadowvalue.SvLast(radii, box)
@@ -1202,7 +1333,7 @@ func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windo
 	}
 	port.CellsSet(local, 4, 0)
 	port.CellsSet(local, 5, -1)
-	dbGlyphsIn(local, runs, windows, p, 0, x, y, w, mode, quad, source)
+	dbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, quad, source)
 	if port.CellsLen(source) == 0 {
 		return 0
 	}
@@ -1231,7 +1362,7 @@ func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windo
 	return wrote
 }
 
-func dbTransparentForeground(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
+func dbTransparentForeground(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
 	var local *port.Cells = port.NewCells()
 	var source *port.Cells = port.NewCells()
 	var i int32 = 0
@@ -1243,7 +1374,7 @@ func dbTransparentForeground(texts *port.Cells, runs *port.Cells, windows *port.
 	}
 	port.CellsSet(local, 4, 0)
 	port.CellsSet(local, 5, -16777216)
-	dbGlyphsIn(local, runs, windows, p, 0, x, y, w, mode, quad, source)
+	dbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, quad, source)
 	if port.CellsLen(source) == 0 {
 		return 0
 	}
@@ -3310,7 +3441,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 							if tagged == 1 {
 								displaylist.DlPutOwner(tape, -1)
 							}
-							wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, w, fmode, quad, tape)
+							wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape)
 							if tagged == 1 {
 								if round.RdLwRepeated(windows, p) == 1 {
 									displaylist.DlPutOwner(tape, -1)
@@ -3319,10 +3450,10 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 								}
 							}
 							if TxSpace(texts, box) == BgNone() {
-								wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, fmode, quad, tape)
+								wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape)
 							}
 						}
-						var g int32 = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, fmode, quad, tape)
+						var g int32 = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape)
 						wrote += g
 					}
 					if clip >= 0 {

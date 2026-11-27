@@ -722,8 +722,8 @@ func CwPageGeometryProgression(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells
 	// The page geometry rows the projection takes (`pcx-geo-stride`
 	// cells each): the first page, a left page, a right page -- each
 	// the medium's box unless `@page`'s `size` won, inset by the
-	// winning margins; a vertical writing mode the medium's box
-	// unchanged. Every host's `pageGeometry`. Answers 3.
+	// winning margins, physical in every writing mode
+	// (`pcx-geo-inline-field`). Every host's `pageGeometry`. Answers 3.
 	var cand *port.Cells = port.NewCells()
 	var k int32 = 0
 	for k < 3 {
@@ -740,52 +740,49 @@ func CwPageGeometryProgression(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells
 		if k == 2 {
 			c = 3
 		}
-		if wm.WmVertical(mode) == 1 {
-			port.CellsPush(geo, inline)
-			port.CellsPush(geo, dh)
-			port.CellsPush(geo, 0)
-			port.CellsPush(geo, 0)
-			port.CellsPush(geo, inline)
-			port.CellsPush(geo, dh)
-		} else {
-			var size *port.Cells = port.NewCells()
-			var row *port.Cells = port.NewCells()
-			var v *port.Bytes = port.NewBytes()
-			var toks *port.Cells = port.NewCells()
-			var ctx *port.Cells = port.NewCells()
-			var kind int32 = pagectx.PcxSizeInvalid()
-			var i int32 = 0
-			port.CellsDrop(cand, 0)
-			for (i * 7) < int32(len(cpgV)) {
-				if cpgV[i*7] == c {
-					var f int32 = 1
-					for f < 7 {
-						var cv int32 = cpgV[(i*7)+f]
-						port.CellsPush(cand, cv)
-						f += 1
-					}
+		var size *port.Cells = port.NewCells()
+		var row *port.Cells = port.NewCells()
+		var v *port.Bytes = port.NewBytes()
+		var toks *port.Cells = port.NewCells()
+		var ctx *port.Cells = port.NewCells()
+		var kind int32 = pagectx.PcxSizeInvalid()
+		var i int32 = 0
+		port.CellsDrop(cand, 0)
+		for (i * 7) < int32(len(cpgV)) {
+			if cpgV[i*7] == c {
+				var f int32 = 1
+				for f < 7 {
+					var cv int32 = cpgV[(i*7)+f]
+					port.CellsPush(cand, cv)
+					f += 1
 				}
-				i += 1
 			}
-			if cwPageValue(cand, cdt, cdx, cdb, -1, v, toks) == 1 {
-				var nt int32 = port.CellsLen(toks)
-				cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0)
-				kind = pagectx.PcxSize(size, port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(v), toks, 0, nt)
-			}
+			i += 1
+		}
+		if cwPageValue(cand, cdt, cdx, cdb, -1, v, toks) == 1 {
+			var nt int32 = port.CellsLen(toks)
+			cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0)
+			kind = pagectx.PcxSize(size, port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(v), toks, 0, nt)
+		}
+		// THE MEDIUM'S BOX AS IT SITS (B9): a vertical medium's
+		// inline size is its height and its room its width.
+		if wm.WmVertical(mode) == 1 {
+			pagectx.PcxPageBox(row, kind, size, dh, inline)
+		} else {
 			pagectx.PcxPageBox(row, kind, size, inline, dh)
-			var w int32 = port.CellsAt(row, 0)
-			var h int32 = port.CellsAt(row, 1)
-			var mt int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginTop(), h, font, vw, vh)
-			var mr int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginRight(), w, font, vw, vh)
-			var mb int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginBottom(), h, font, vw, vh)
-			var ml int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginLeft(), w, font, vw, vh)
-			var g int32 = 0
-			pagectx.PcxPageArea(row, mt, mr, mb, ml)
-			for g < pagectx.PcxGeoStride() {
-				var gv int32 = port.CellsAt(row, g)
-				port.CellsPush(geo, gv)
-				g += 1
-			}
+		}
+		var w int32 = port.CellsAt(row, 0)
+		var h int32 = port.CellsAt(row, 1)
+		var mt int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginTop(), h, font, vw, vh)
+		var mr int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginRight(), w, font, vw, vh)
+		var mb int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginBottom(), h, font, vw, vh)
+		var ml int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginLeft(), w, font, vw, vh)
+		var g int32 = 0
+		pagectx.PcxPageArea(row, mt, mr, mb, ml)
+		for g < pagectx.PcxGeoStride() {
+			var gv int32 = port.CellsAt(row, g)
+			port.CellsPush(geo, gv)
+			g += 1
 		}
 		k += 1
 	}

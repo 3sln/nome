@@ -50,6 +50,7 @@
                                     ctx-fill
                                     cx-basis cx-basis-ok]]
             [nome.pagesize :refer [pz-auto pz-name-index pz-width pz-height]]
+            [nome.wm :refer [wm-vertical]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -825,6 +826,17 @@
 (defn ^:pub ^I32 pcx-geo-area-top [] (return 3))
 (defn ^:pub ^I32 pcx-geo-area-width [] (return 4))
 (defn ^:pub ^I32 pcx-geo-area-height [] (return 5))
+;; THE ROWS ARE PHYSICAL in every writing mode (B9): the box and the area as
+;; the page sits, width across and height down, so `/MediaBox`, the flip, the
+;; margin boxes and a raster read them as they are. Layout asks for the
+;; area's LOGICAL extents through these two: the inline size is the area's
+;; height in a vertical mode and the room its width.
+(defn ^:pub ^I32 pcx-geo-inline-field [^I32 mode]
+  (if (== (wm-vertical mode) 1) (return (pcx-geo-area-height)))
+  (return (pcx-geo-area-width)))
+(defn ^:pub ^I32 pcx-geo-room-field [^I32 mode]
+  (if (== (wm-vertical mode) 1) (return (pcx-geo-area-width)))
+  (return (pcx-geo-area-height)))
 
 (defn ^:pub ^I32 pcx-page-box [^:mut ^Cells out ^I32 kind ^Cells size
                                ^I32 dw ^I32 dh]

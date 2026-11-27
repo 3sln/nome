@@ -18,7 +18,7 @@
             [nome.namedpage :refer [np-resolve np-used np-applies np-from np-to np-start np-forced]]
             [nome.pagenames :refer [pn-count pn-find pn-context]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
-            [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height]]
+            [nome.pagectx :refer [pcx-geo-stride pcx-geo-inline-field pcx-geo-room-field]]
             [nome.round :refer [rd-page-left rd-fp-count rd-fp-at rd-fp-box rd-fp-page
                                 rd-lw-at rd-lw-from rd-lw-shift rd-lw-rules
                                 rd-lw-rule-x rd-lw-rule-step rd-lw-stride
@@ -186,7 +186,7 @@
 (defn ^:pub ^I32 fg-metrics [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells cache
                               ^Cells boxes ^Cells kids ^Cells facts ^Cells nodes
                               ^Blob names ^Cells pages ^Cells used ^Blob t ^Cells rows
-                              ^I32 first-name ^I32 rel ^I32 prog ^I32 font ^I32 vw ^I32 vh
+                              ^I32 first-name ^I32 rel ^I32 prog ^I32 font ^I32 vw ^I32 vh ^I32 mode
                               ^:mut ^Cells info]
   (cells-drop info 0)
   (let [^Cells needed (new-cells) ^Cells normalized (new-cells) ^Cells area (new-cells)
@@ -207,8 +207,8 @@
             (let [^:mut ^I32 p 0]
               (pn-context cpg i normalized)
               (while (< p 3)
-                (do (let [^I32 w (fg-cell cache i p prog (pcx-geo-area-width))
-                          ^I32 h (fg-cell cache i p prog (pcx-geo-area-height))]
+                (do (let [^I32 w (fg-cell cache i p prog (pcx-geo-inline-field mode))
+                          ^I32 h (fg-cell cache i p prog (pcx-geo-room-field mode))]
                       (if (> w max-width) (set max-width w))
                       (fa-style normalized cdt cdx cdb t rows rel p prog w h font vw vh area)
                       (if (< common 0) (set common (cells-at area 0)))
@@ -367,7 +367,7 @@
 ;; origin, while its window remains in the original logical line coordinates.
 (defn ^I32 fg-adjust [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells base ^Cells frames
                         ^Cells placed ^Cells lines ^Cells brk ^Cells intr ^Cells gridcols
-                        ^I32 tracks ^I32 tables ^I32 root ^I32 nominal ^I32 dir ^:mut ^Cells windows]
+                        ^I32 tracks ^I32 tables ^I32 root ^I32 nominal ^I32 mode ^I32 dir ^:mut ^Cells windows]
   (let [^Cells actual (new-cells) ^Cells widths (new-cells)
         ^:mut ^I32 prev-width -1 ^:mut ^I32 prev-height -1
         ^Cells heads (new-cells) ^Cells next (new-cells)
@@ -384,8 +384,8 @@
           (set p (- p 1))))
     (while (< page pages)
       (do (let [^I32 at (+ (* page (fpd-frame-stride)) 1)
-                ^I32 width (cells-at frames (+ at (pcx-geo-area-width)))
-                ^I32 height (cells-at frames (+ at (pcx-geo-area-height)))]
+                ^I32 width (cells-at frames (+ at (pcx-geo-inline-field mode)))
+                ^I32 height (cells-at frames (+ at (pcx-geo-room-field mode)))]
             (if (or (!= width prev-width) (!= height prev-height))
               (do (fg-layout-model raw base boxes kids facts intr gridcols tracks tables nominal root width height dir actual)
                   (fg-content actual boxes kids root width dir widths)
@@ -412,20 +412,20 @@
 
 (defn ^:pub ^I32 fg-windows [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells model ^Cells frames
                               ^Cells placed ^Cells frags ^Cells lines ^Cells heights ^Cells brk
-                              ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 root ^I32 width ^I32 dir ^:mut ^Cells windows]
+                              ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 root ^I32 width ^I32 mode ^I32 dir ^:mut ^Cells windows]
   (let [^Cells base (new-cells) ^Cells widths (new-cells)]
     (fg-copy model base) (fg-content base boxes kids root width dir widths)
     (rd-line-windows frags placed lines heights base brk (new-cells) windows)
-    (fg-adjust boxes kids facts raw base frames placed lines brk intr gridcols tracks tables root width dir windows))
+    (fg-adjust boxes kids facts raw base frames placed lines brk intr gridcols tracks tables root width mode dir windows))
   (return 0))
 
 (defn ^:pub ^I32 fg-bands [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells model ^Cells frames ^Cells budget
                             ^Cells placed ^Cells frags ^Cells lines ^Cells heights ^Cells brk ^Cells shapes
-                            ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 root ^I32 width ^I32 dir
+                            ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 root ^I32 width ^I32 mode ^I32 dir
                             ^I32 ordinal ^:mut ^Cells windows ^:mut ^Cells origins ^:mut ^Cells bands]
   (let [^Cells base (new-cells) ^Cells widths (new-cells)]
     (fg-copy model base) (fg-content base boxes kids root width dir widths)
     (rd-line-windows frags placed lines heights base brk (new-cells) windows)
-    (fg-adjust boxes kids facts raw base frames placed lines brk intr gridcols tracks tables root width dir windows)
+    (fg-adjust boxes kids facts raw base frames placed lines brk intr gridcols tracks tables root width mode dir windows)
     (return (rd-frame-bands frags placed boxes kids facts base lines heights windows
                             shapes widths budget ordinal origins bands))))

@@ -239,7 +239,7 @@ func FgRootGeo(cache *port.Cells, id int32, geo *port.Cells) int32 {
 	return 0
 }
 
-func FgMetrics(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cache *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *port.Cells, names []byte, pages *port.Cells, used *port.Cells, t []byte, rows *port.Cells, firstName int32, rel int32, prog int32, font int32, vw int32, vh int32, info *port.Cells) int32 {
+func FgMetrics(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cache *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *port.Cells, names []byte, pages *port.Cells, used *port.Cells, t []byte, rows *port.Cells, firstName int32, rel int32, prog int32, font int32, vw int32, vh int32, mode int32, info *port.Cells) int32 {
 	port.CellsDrop(info, 0)
 	var needed *port.Cells = port.NewCells()
 	var normalized *port.Cells = port.NewCells()
@@ -270,8 +270,8 @@ func FgMetrics(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cell
 			var p int32 = 0
 			pagenames.PnContext(cpg, i, normalized)
 			for p < 3 {
-				var w int32 = FgCell(cache, i, p, prog, pagectx.PcxGeoAreaWidth())
-				var h int32 = FgCell(cache, i, p, prog, pagectx.PcxGeoAreaHeight())
+				var w int32 = FgCell(cache, i, p, prog, pagectx.PcxGeoInlineField(mode))
+				var h int32 = FgCell(cache, i, p, prog, pagectx.PcxGeoRoomField(mode))
 				if w > maxWidth {
 					maxWidth = w
 				}
@@ -455,7 +455,7 @@ func FgLayoutModel(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids 
 	return 0
 }
 
-func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, root int32, nominal int32, dir int32, windows *port.Cells) int32 {
+func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, base *port.Cells, frames *port.Cells, placed *port.Cells, lines *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, root int32, nominal int32, mode int32, dir int32, windows *port.Cells) int32 {
 	framesV := frames.V
 	windowsV := windows.V
 	var actual *port.Cells = port.NewCells()
@@ -480,8 +480,8 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 	}
 	for page < pages {
 		var at int32 = (page * footpayload.FpdFrameStride()) + 1
-		var width int32 = framesV[at+pagectx.PcxGeoAreaWidth()]
-		var height int32 = framesV[at+pagectx.PcxGeoAreaHeight()]
+		var width int32 = framesV[at+pagectx.PcxGeoInlineField(mode)]
+		var height int32 = framesV[at+pagectx.PcxGeoRoomField(mode)]
 		if (width != prevWidth) || (height != prevHeight) {
 			FgLayoutModel(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, root, width, height, dir, actual)
 			fgContent(actual, boxes, kids, root, width, dir, widths)
@@ -513,22 +513,22 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 	return 0
 }
 
-func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, root int32, width int32, dir int32, windows *port.Cells) int32 {
+func FgWindows(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, root int32, width int32, mode int32, dir int32, windows *port.Cells) int32 {
 	var base *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
 	fgCopy(model, base)
 	fgContent(base, boxes, kids, root, width, dir, widths)
 	round.RdLineWindows(frags, placed, lines, heights, base, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows)
+	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, mode, dir, windows)
 	return 0
 }
 
-func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, root int32, width int32, dir int32, ordinal int32, windows *port.Cells, origins *port.Cells, bands *port.Cells) int32 {
+func FgBands(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.Cells, model *port.Cells, frames *port.Cells, budget *port.Cells, placed *port.Cells, frags *port.Cells, lines *port.Cells, heights *port.Cells, brk *port.Cells, shapes *port.Cells, intr *port.Cells, gridcols *port.Cells, tracks int32, tables int32, root int32, width int32, mode int32, dir int32, ordinal int32, windows *port.Cells, origins *port.Cells, bands *port.Cells) int32 {
 	var base *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
 	fgCopy(model, base)
 	fgContent(base, boxes, kids, root, width, dir, widths)
 	round.RdLineWindows(frags, placed, lines, heights, base, brk, port.NewCells(), windows)
-	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, dir, windows)
+	fgAdjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, mode, dir, windows)
 	return round.RdFrameBands(frags, placed, boxes, kids, facts, base, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands)
 }

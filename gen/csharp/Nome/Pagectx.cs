@@ -945,6 +945,18 @@ public static class Pagectx {
     public static int PcxGeoAreaHeight() {
         return 5;
     }
+    public static int PcxGeoInlineField(int mode) {
+        if (Wm.WmVertical(mode) == 1) {
+            return PcxGeoAreaHeight();
+        }
+        return PcxGeoAreaWidth();
+    }
+    public static int PcxGeoRoomField(int mode) {
+        if (Wm.WmVertical(mode) == 1) {
+            return PcxGeoAreaWidth();
+        }
+        return PcxGeoAreaHeight();
+    }
     public static int PcxPageBox(nome.Port.Cells @out, int kind, nome.Port.Cells size, int dw, int dh) {
         // The page box's two dimensions into `out`, emptied first: the
         // `size` winner's when it was definite, and the medium's own

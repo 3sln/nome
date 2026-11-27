@@ -7,6 +7,7 @@ use crate::nome::computed::*;
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
 use crate::nome::layers::*;
+use crate::nome::pagectx::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
 use crate::nome::selectors::*;
@@ -550,10 +551,21 @@ fn test_the_page_geometry_reads_the_kept_texts() {
     crate::port::assert_eq(crate::port::cells_at(geo2, 0), 50000, "no @page: the medium's box");
     crate::port::assert_eq(crate::port::cells_at(geo2, 1), 60000, "the first page's room");
     crate::port::assert_eq(crate::port::cells_at(geo2, 7), 40000, "a later page's");
+    // A VERTICAL MEDIUM'S BOX AS IT SITS (B9): its inline size is
+    // its height and its room its width.
+    crate::port::cells_drop(geo2, 0);
+    cw_page_geometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2);
+    crate::port::assert_eq(crate::port::cells_at(geo2, 0), 60000, "vertical, no @page: the room is the width");
+    crate::port::assert_eq(crate::port::cells_at(geo2, 1), 50000, "and the inline size the height");
+    crate::port::assert_eq(crate::port::cells_at(geo2, 6), 40000, "a later page's room is its width");
+    crate::port::assert_eq(pcx_geo_inline_field(1), 5, "a vertical mode's inline size is the area's height");
+    crate::port::assert_eq(pcx_geo_room_field(1), 4, "and its room the area's width");
+    crate::port::assert_eq(pcx_geo_inline_field(0), 4, "a horizontal one's the width");
     crate::port::cells_drop(geo2, 0);
     lt_page(&crate::port::text_blob("@page { size: 400px 300px }")[..], cpg2, cdt2, cdx2, cdb2);
     cw_page_geometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2);
-    crate::port::assert_eq(crate::port::cells_at(geo2, 0), 50000, "vertical: the medium's, unchanged");
+    crate::port::assert_eq(crate::port::cells_at(geo2, 0), 25600, "vertical: `size` is the width");
+    crate::port::assert_eq(crate::port::cells_at(geo2, 1), 19200, "then the height, as in a horizontal mode");
     crate::port::assert_eq(crate::port::cells_at(geo2, 3), 0, "...");
 }
 pub(crate) fn lt_entry(kp: &mut crate::port::Cells, stamp: &mut crate::port::Cells) -> i32 {

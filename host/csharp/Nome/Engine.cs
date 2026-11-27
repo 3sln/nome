@@ -711,9 +711,9 @@ public sealed class Engine {
             nome.Port.CellsAt(info, nome.Projloop.PjInfoPages()),
             nome.Port.CellsAt(info, nome.Projloop.PjInfoRounds()),
             nome.Port.CellsAt(info, nome.Projloop.PjInfoSettled()) == 1, frags, placed,
-            windows, m.Mode, texts, runs, uni, nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaWidth()),
-            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaHeight()),
-            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoStride() + nome.Pagectx.PcxGeoAreaHeight()), geo,
+            windows, m.Mode, texts, runs, uni, nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoInlineField(m.Mode)),
+            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoRoomField(m.Mode)),
+            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoStride() + nome.Pagectx.PcxGeoRoomField(m.Mode)), geo,
             nome.Port.CellsAt(info, nome.Projloop.PjInfoProgression()));
         p.Medium = m;
         p.Missing = nome.Port.CellsAt(info, nome.Projloop.PjInfoMissing());

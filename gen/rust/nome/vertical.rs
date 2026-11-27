@@ -132,14 +132,14 @@ pub fn vt_active(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::por
     // fragment out in (ROADMAP P5.14: an orthogonal flow is still laid
     // out in the document's mode, so turning its glyphs would turn text
     // on a horizontal line). 1 vertical, 2 sideways-only, 0 neither.
-    // ONLY THE RIGHT-TO-LEFT MODES: painting turns a `-rl` line about
-    // its fragment's right edge (`nome.dlbuild`), and an `-lr` line,
-    // whose lines stack the other way while each keeps its over side
-    // on the right, is not turned yet.
+    // `vertical-lr` sets characters as `vertical-rl` does (its lines
+    // keep their over side on the right, css-writing-modes-4 2.1; only
+    // their stacking differs, which is painting's) and `sideways-lr`
+    // lays every one down as `sideways-rl` does, turned the other way.
     let mode: i32 = ut_writing_mode(t, rows, el);
     let mut root: i32 = el;
     let mut up: i32 = node_at(nodes, el, nf_parent());
-    if (mode != wm_vertical_rl()) && (mode != wm_sideways_rl()) {
+    if ((mode != wm_vertical_rl()) && (mode != wm_sideways_rl())) && ((mode != wm_vertical_lr()) && (mode != wm_sideways_lr())) {
         return 0;
     }
     // THE ROOT ELEMENT: the last element up the parent chain.
@@ -155,13 +155,10 @@ pub fn vt_active(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::por
     if ut_writing_mode(t, rows, root) != mode {
         return 0;
     }
-    if mode == wm_vertical_rl() {
+    if (mode == wm_vertical_rl()) || (mode == wm_vertical_lr()) {
         return 1;
     }
-    if mode == wm_sideways_rl() {
-        return 2;
-    }
-    return 0;
+    return 2;
 }
 pub fn vt_orientations(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, el: i32, active: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `out` gets one cell per character of the paragraph (`vt-of`), its

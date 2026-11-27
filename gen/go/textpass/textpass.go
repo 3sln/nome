@@ -1663,6 +1663,19 @@ func TpLineBaseline(lbase *port.Cells, lbat *port.Cells, lbw *port.Cells, lbv *p
 	return lbaseV[i]
 }
 
+func tpVerticalLr(t []byte, rows *port.Cells, el int32, orient *port.Cells) int32 {
+	orientV := orient.V
+	// 1 for a paragraph the text pass sets vertically (`orient`) in
+	// `vertical-lr`, whose lines painting turns one at a time.
+	if int32(len(orientV)) == 0 {
+		return 0
+	}
+	if usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalLr() {
+		return 1
+	}
+	return 0
+}
+
 func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32, clamped int32, initial *port.Cells, orient *port.Cells) int32 {
 	ownerV := owner.V
 	levelsV := levels.V
@@ -1689,7 +1702,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	// a VISUAL PIECE, as is each link's rectangle (D956, bidi S5). A
 	// hidden text box files no row (D889). A hyphenated line draws its
 	// hyphen in the paragraph's face where the line ends (D894).
-	__scratchParagraphRuns := port.BorrowScratch("nome.textpass/paragraph-runs", 29)
+	__scratchParagraphRuns := port.BorrowScratch("nome.textpass/paragraph-runs", 30)
 	defer __scratchParagraphRuns.Release()
 	var size int32 = usedlen.UlFontSize(sizes, el, root)
 	var align int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
@@ -1705,26 +1718,28 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	var strokes *port.Cells = &__scratchParagraphRuns.Cells[6]
 	var metadata *port.Cells = &__scratchParagraphRuns.Cells[7]
 	var vflags *port.Cells = &__scratchParagraphRuns.Cells[8]
-	var ext *port.Cells = &__scratchParagraphRuns.Cells[9]
-	var lext *port.Cells = &__scratchParagraphRuns.Cells[10]
-	var toks *port.Cells = &__scratchParagraphRuns.Cells[11]
-	var prog *port.Cells = &__scratchParagraphRuns.Cells[12]
-	var ops *port.Cells = &__scratchParagraphRuns.Cells[13]
-	var stack *port.Cells = &__scratchParagraphRuns.Cells[14]
-	var ctx *port.Cells = &__scratchParagraphRuns.Cells[15]
-	var col *port.Cells = &__scratchParagraphRuns.Cells[16]
-	var ltop *port.Cells = &__scratchParagraphRuns.Cells[17]
-	var lown *port.Cells = &__scratchParagraphRuns.Cells[18]
-	var lownat *port.Cells = &__scratchParagraphRuns.Cells[19]
-	var cline *port.Cells = &__scratchParagraphRuns.Cells[20]
-	var sfirst *port.Cells = &__scratchParagraphRuns.Cells[21]
-	var slast *port.Cells = &__scratchParagraphRuns.Cells[22]
-	var lheight *port.Cells = &__scratchParagraphRuns.Cells[23]
-	var lbase *port.Cells = &__scratchParagraphRuns.Cells[24]
-	var lbat *port.Cells = &__scratchParagraphRuns.Cells[25]
-	var lbw *port.Cells = &__scratchParagraphRuns.Cells[26]
-	var lbv *port.Cells = &__scratchParagraphRuns.Cells[27]
-	var ellipsisPlan *port.Cells = &__scratchParagraphRuns.Cells[28]
+	var vbands *port.Cells = &__scratchParagraphRuns.Cells[9]
+	var vlr int32 = tpVerticalLr(t, rows, el, orient)
+	var ext *port.Cells = &__scratchParagraphRuns.Cells[10]
+	var lext *port.Cells = &__scratchParagraphRuns.Cells[11]
+	var toks *port.Cells = &__scratchParagraphRuns.Cells[12]
+	var prog *port.Cells = &__scratchParagraphRuns.Cells[13]
+	var ops *port.Cells = &__scratchParagraphRuns.Cells[14]
+	var stack *port.Cells = &__scratchParagraphRuns.Cells[15]
+	var ctx *port.Cells = &__scratchParagraphRuns.Cells[16]
+	var col *port.Cells = &__scratchParagraphRuns.Cells[17]
+	var ltop *port.Cells = &__scratchParagraphRuns.Cells[18]
+	var lown *port.Cells = &__scratchParagraphRuns.Cells[19]
+	var lownat *port.Cells = &__scratchParagraphRuns.Cells[20]
+	var cline *port.Cells = &__scratchParagraphRuns.Cells[21]
+	var sfirst *port.Cells = &__scratchParagraphRuns.Cells[22]
+	var slast *port.Cells = &__scratchParagraphRuns.Cells[23]
+	var lheight *port.Cells = &__scratchParagraphRuns.Cells[24]
+	var lbase *port.Cells = &__scratchParagraphRuns.Cells[25]
+	var lbat *port.Cells = &__scratchParagraphRuns.Cells[26]
+	var lbw *port.Cells = &__scratchParagraphRuns.Cells[27]
+	var lbv *port.Cells = &__scratchParagraphRuns.Cells[28]
+	var ellipsisPlan *port.Cells = &__scratchParagraphRuns.Cells[29]
 	var ellipsisOnce int32 = 0
 	var ellipsisGlyph int32 = -1
 	var ellipsisX int32 = 0
@@ -1878,7 +1893,15 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				port.CellsDrop(strokes, 0)
 				port.CellsDrop(metadata, 0)
 				port.CellsDrop(vflags, 0)
+				port.CellsDrop(vbands, 0)
 				for i < count {
+					// B9: `vertical-lr`'s LINE BANDS, each line's top and
+					// height in the frame and how many decoration strokes
+					// the lines up to it drew, for painting's per-line turn.
+					if vlr == 1 {
+						port.CellsPush(vbands, (y0+port.CellsAt(ltop, i))+cumV[i])
+						port.CellsPush(vbands, port.CellsAt(lheight, i))
+					}
 					// A BOX NOT ON THIS LINE (D1103) writes no glyph there.
 					if TpOnLine(lown, lownat, i, tb) == 0 {
 						port.CellsPush(runs, 0)
@@ -1992,6 +2015,9 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 						port.CellsPush(runs, nn)
 						port.CellsAppend(runs, run, 0, port.CellsLen(run))
 					}
+					if vlr == 1 {
+						port.CellsPush(vbands, port.CellsLen(strokes)/dlbuild.DkStride())
+					}
 					i += 1
 				}
 				var row int32 = tb * dlbuild.TxStride()
@@ -2035,7 +2061,11 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 						port.CellsPush(runs, port.CellsAt(strokes, c2))
 						c2 += 1
 					}
-				} else if port.CellsLen(metadata) > 0 {
+				}
+				// THE FEATURE TEXT'S SOURCE (ActualText), decorated or
+				// not: it was the decoration `if`'s else arm, so an
+				// underlined ligature lost it.
+				if port.CellsLen(metadata) > 0 {
 					var mat int32 = port.CellsLen(runs)
 					var mc int32 = 0
 					textsV[row+10] = (mat + 1)
@@ -2045,9 +2075,11 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					}
 				}
 				// B9: WHICH GLYPHS STAND UPRIGHT, one cell a drawn
-				// glyph in run order, for `db-glyphs`.
+				// glyph in run order, for `db-glyphs`, after
+				// `vertical-lr`'s three cells a line of bands.
 				textsV[row+11] = 0
 				if int32(len(orientV)) > 0 {
+					port.CellsAppend(runs, vbands, 0, port.CellsLen(vbands))
 					var vat int32 = port.CellsLen(runs)
 					textsV[row+11] = (vat + 1)
 					port.CellsAppend(runs, vflags, 0, port.CellsLen(vflags))

@@ -634,8 +634,8 @@ public final class Cascadeloop {
         // The page geometry rows the projection takes (`pcx-geo-stride`
         // cells each): the first page, a left page, a right page -- each
         // the medium's box unless `@page`'s `size` won, inset by the
-        // winning margins; a vertical writing mode the medium's box
-        // unchanged. Every host's `pageGeometry`. Answers 3.
+        // winning margins, physical in every writing mode
+        // (`pcx-geo-inline-field`). Every host's `pageGeometry`. Answers 3.
         nome.Port.Cells cand = nome.Port.newCells();
         int k = 0;
         while (k < 3) {
@@ -652,52 +652,49 @@ public final class Cascadeloop {
             if (k == 2) {
                 c = 3;
             }
-            if (Wm.wmVertical(mode) == 1) {
-                nome.Port.cellsPush(geo, inline);
-                nome.Port.cellsPush(geo, dh);
-                nome.Port.cellsPush(geo, 0);
-                nome.Port.cellsPush(geo, 0);
-                nome.Port.cellsPush(geo, inline);
-                nome.Port.cellsPush(geo, dh);
-            } else {
-                nome.Port.Cells size = nome.Port.newCells();
-                nome.Port.Cells row = nome.Port.newCells();
-                nome.Port.Bytes v = nome.Port.newBytes();
-                nome.Port.Cells toks = nome.Port.newCells();
-                nome.Port.Cells ctx = nome.Port.newCells();
-                int kind = Pagectx.pcxSizeInvalid();
-                int i = 0;
-                nome.Port.cellsDrop(cand, 0);
-                while ((i * 7) < nome.Port.cellsLen(cpg)) {
-                    if (nome.Port.cellsAt(cpg, i * 7) == c) {
-                        int f = 1;
-                        while (f < 7) {
-                            int cv = nome.Port.cellsAt(cpg, (i * 7) + f);
-                            nome.Port.cellsPush(cand, cv);
-                            f += 1;
-                        }
+            nome.Port.Cells size = nome.Port.newCells();
+            nome.Port.Cells row = nome.Port.newCells();
+            nome.Port.Bytes v = nome.Port.newBytes();
+            nome.Port.Cells toks = nome.Port.newCells();
+            nome.Port.Cells ctx = nome.Port.newCells();
+            int kind = Pagectx.pcxSizeInvalid();
+            int i = 0;
+            nome.Port.cellsDrop(cand, 0);
+            while ((i * 7) < nome.Port.cellsLen(cpg)) {
+                if (nome.Port.cellsAt(cpg, i * 7) == c) {
+                    int f = 1;
+                    while (f < 7) {
+                        int cv = nome.Port.cellsAt(cpg, (i * 7) + f);
+                        nome.Port.cellsPush(cand, cv);
+                        f += 1;
                     }
-                    i += 1;
                 }
-                if (cwPageValue(cand, cdt, cdx, cdb, -1, v, toks) == 1) {
-                    int nt = nome.Port.cellsLen(toks);
-                    Cssvalues.ctxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
-                    kind = Pagectx.pcxSize(size, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, nome.Port.bytesBlob(v), toks, 0, nt);
-                }
+                i += 1;
+            }
+            if (cwPageValue(cand, cdt, cdx, cdb, -1, v, toks) == 1) {
+                int nt = nome.Port.cellsLen(toks);
+                Cssvalues.ctxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+                kind = Pagectx.pcxSize(size, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, nome.Port.bytesBlob(v), toks, 0, nt);
+            }
+            // THE MEDIUM'S BOX AS IT SITS (B9): a vertical medium's
+            // inline size is its height and its room its width.
+            if (Wm.wmVertical(mode) == 1) {
+                Pagectx.pcxPageBox(row, kind, size, dh, inline);
+            } else {
                 Pagectx.pcxPageBox(row, kind, size, inline, dh);
-                int w = nome.Port.cellsAt(row, 0);
-                int h = nome.Port.cellsAt(row, 1);
-                int mt = cwPageMargin(cand, cdt, cdx, cdb, Props.propMarginTop(), h, font, vw, vh);
-                int mr = cwPageMargin(cand, cdt, cdx, cdb, Props.propMarginRight(), w, font, vw, vh);
-                int mb = cwPageMargin(cand, cdt, cdx, cdb, Props.propMarginBottom(), h, font, vw, vh);
-                int ml = cwPageMargin(cand, cdt, cdx, cdb, Props.propMarginLeft(), w, font, vw, vh);
-                int g = 0;
-                Pagectx.pcxPageArea(row, mt, mr, mb, ml);
-                while (g < Pagectx.pcxGeoStride()) {
-                    int gv = nome.Port.cellsAt(row, g);
-                    nome.Port.cellsPush(geo, gv);
-                    g += 1;
-                }
+            }
+            int w = nome.Port.cellsAt(row, 0);
+            int h = nome.Port.cellsAt(row, 1);
+            int mt = cwPageMargin(cand, cdt, cdx, cdb, Props.propMarginTop(), h, font, vw, vh);
+            int mr = cwPageMargin(cand, cdt, cdx, cdb, Props.propMarginRight(), w, font, vw, vh);
+            int mb = cwPageMargin(cand, cdt, cdx, cdb, Props.propMarginBottom(), h, font, vw, vh);
+            int ml = cwPageMargin(cand, cdt, cdx, cdb, Props.propMarginLeft(), w, font, vw, vh);
+            int g = 0;
+            Pagectx.pcxPageArea(row, mt, mr, mb, ml);
+            while (g < Pagectx.pcxGeoStride()) {
+                int gv = nome.Port.cellsAt(row, g);
+                nome.Port.cellsPush(geo, gv);
+                g += 1;
             }
             k += 1;
         }

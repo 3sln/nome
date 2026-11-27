@@ -9,6 +9,7 @@ use crate::nome::layers::*;
 use crate::nome::pagesel::*;
 use crate::nome::pagesize::*;
 use crate::nome::sheet::*;
+use crate::nome::wm::*;
 
 pub fn pcx_spec(sels: &mut crate::port::Cells, i: i32) -> i32 {
     // §4.4's three components as ONE comparable number, with f the most
@@ -949,6 +950,18 @@ pub fn pcx_geo_area_width() -> i32 {
 }
 pub fn pcx_geo_area_height() -> i32 {
     return 5;
+}
+pub fn pcx_geo_inline_field(mode: i32) -> i32 {
+    if wm_vertical(mode) == 1 {
+        return pcx_geo_area_height();
+    }
+    return pcx_geo_area_width();
+}
+pub fn pcx_geo_room_field(mode: i32) -> i32 {
+    if wm_vertical(mode) == 1 {
+        return pcx_geo_area_width();
+    }
+    return pcx_geo_area_height();
 }
 pub fn pcx_page_box(mut out: &mut crate::port::Cells, kind: i32, size: &mut crate::port::Cells, dw: i32, dh: i32) -> i32 {
     // The page box's two dimensions into `out`, emptied first: the

@@ -970,22 +970,30 @@ This stage owns:
   This also applies to generated page-margin text after a `font` shorthand
   resets its line height. No usable face metrics still means no measured text.
 
-  **Vertical text (B9, D1353):** in a `vertical-rl` or `sideways-rl`
-  document -- the root element's writing mode, which is the mode layout lays
+  **Vertical text (B9, D1353, D1355):** in a `vertical-rl`, `sideways-rl`,
+  `vertical-lr` or `sideways-lr` document -- the root element's writing mode,
+  which is the mode layout lays
   every fragment out in -- `nome.vertical` sets each character upright or
   sideways by css-writing-modes-4 §5.1. `text-orientation: mixed` reads UAX
   #50's Vertical_Orientation (`kin/votable.kin`, generated from the vendored
   Unicode 18.0.0 `VerticalOrientation.txt`): `U` and `Tu` upright, `R`
   sideways, `Tr` upright where the font's `vert` substitutes it and sideways
   where it does not. `upright` and `sideways` set every character, and
-  `sideways-rl` sets every character sideways whatever `text-orientation`
-  says; a combining mark, a ZWJ or a variation selector takes its base's
+  `sideways-rl` and `sideways-lr` set every character sideways whatever
+  `text-orientation` says; a combining mark, a ZWJ or a variation selector takes its base's
   orientation. Lines are laid out in their own frame (inline along x, block
   along y) exactly as horizontal lines are, from the same ascent, descent
   and `line-height` -- `vhea`'s line metrics are not read, as Blink and
   HarfBuzz do not -- and painted a quarter turn clockwise about the
   fragment's top-right corner, so a sideways glyph lies on its alphabetic
-  baseline. An upright glyph is rewritten after shaping: its `vert`
+  baseline. css-writing-modes-4 2.1: a `vertical-lr` line keeps its over
+  side on the right while the lines stack left to right, so each line is
+  turned clockwise about its own pivot, the x that lands its frame band [T,
+  T + H] at [x + T, x + T + H] (x + 2T + H, plus twice the fragment's
+  shift); a `sideways-lr` fragment's over side is on the left and its
+  inline axis runs up, so it is turned a quarter counter-clockwise about its
+  bottom-left corner. Decoration strokes turn with their own line (the text
+  pass records how many each line drew). An upright glyph is rewritten after shaping: its `vert`
   alternate (the shaper's own GSUB plan over the run), its `vmtx` advance
   height (ascender minus descender for a font without `vmtx`), its vertical
   origin as its inline offset (`VORG`; else a TrueType glyph's `yMax` plus its
@@ -999,11 +1007,15 @@ This stage owns:
   combined -- are set horizontally inside one em of the line, on the
   alphabetic baseline under the em's centre and centred on the central
   baseline; a composition wider than the em is compressed to it by a
-  horizontal scale of its glyphs (§9.1.1), not by width variants. NOT YET:
-  `vertical-lr` and `sideways-lr` (lines stack the other way while each keeps
-  its over side on the right), the emitted page box of a vertical medium (it
-  follows the medium's inline size and room as width and height), vertical `text-overflow`, and an orthogonal flow's text,
-  which is laid out in the document's mode (P5.14) and so is not turned.
+  horizontal scale of its glyphs (§9.1.1), not by width variants. THE PAGE
+  GEOMETRY ROWS ARE PHYSICAL in every writing mode (`pcx-geo-*`): a vertical
+  medium's inline size is its page box's height and its room the width, so
+  the `/MediaBox` is the page as it sits, and `@page { size }` is width then
+  height (css-page-3 7.1) whatever the mode; layout reads the area's logical
+  extents through `pcx-geo-inline-field` / `pcx-geo-room-field`. NOT YET:
+  vertical `text-overflow` (the marker is horizontal-only, below), and an
+  orthogonal flow's text, which is laid out in the document's mode (P5.14)
+  and so is not turned.
 
   **HTML transforms (D1173):** Kin resolves translate/scale/rotate/skew/matrix
   lists, transform-origin and transform-box against placed physical reference

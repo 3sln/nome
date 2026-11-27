@@ -1,0 +1,18 @@
+{
+ "inputs": 1223,
+ "identical": 1212,
+ "changed": [
+  "test/adjoin/css2-box.html",
+  "test/background/css-backgrounds-3.html",
+  "test/firstletter/css-pseudo-4.html",
+  "test/floats/css2-visuren.html",
+  "test/linebox/css2-visudet.html",
+  "test/pagebox/css-page-3.html",
+  "test/paint/css2-zindex.html",
+  "test/sizing/css2-visudet.html",
+  "test/tables/css2-tables.html",
+  "test/woff/woff1.html",
+  "test/wspace/css-text-3.html"
+ ],
+ "why": "each change is decorated feature text gaining its ActualText span (item 2): page sizes and counts equal; pdftotext identical except three CJK fallback citations in two documents that now extract as their source"
+}

@@ -491,12 +491,56 @@ public static class Dlbuild {
         }
         return 2 * (steps + 1);
     }
+    internal static int DbStroke(nome.Port.Cells runs, int r, int x, int y, int space, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // The decoration stroke at `r` in the run arena, moved by (x, y)
+        // onto the page and drawn in its STYLE (D933): `solid` a filled
+        // rectangle, `dotted` and `dashed` the runs of marks a border side
+        // is (`bd-run` and `bd-mark`, D922) along the stroke's length at its
+        // thickness, and `wavy` `db-wave`'s band. Answers how many commands
+        // it wrote.
+        int wrote = 0;
+        int sx = Lu.LuAdd(nome.Port.CellsAt(runs, r + 1), x);
+        int sy = Lu.LuAdd(nome.Port.CellsAt(runs, r + 2), y);
+        int sw = nome.Port.CellsAt(runs, r + 3);
+        int sh = nome.Port.CellsAt(runs, r + 4);
+        int colour = nome.Port.CellsAt(runs, r + 5);
+        int style = nome.Port.CellsAt(runs, r + 6);
+        if (style == DkWavy()) {
+            DbWave(quad, sx, sy, sw, sh);
+            Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
+            wrote += 1;
+        }
+        if ((style == DkDotted()) || (style == DkDashed())) {
+            int mstyle = Border.BdDashed();
+            int dot = 0;
+            if (style == DkDotted()) {
+                mstyle = Border.BdDotted();
+                dot = 1;
+            }
+            Border.BdRun(quad, sw, sh, mstyle);
+            if (nome.Port.CellsLen(quad) >= 2) {
+                int count = nome.Port.CellsAt(quad, 0);
+                int mark = nome.Port.CellsAt(quad, 1);
+                int i = 0;
+                while (i < count) {
+                    DbMark(quad, sx + Border.BdMark(i, count, sw, mark), sy, mark, sh, dot);
+                    Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
+                    wrote += 1;
+                    i += 1;
+                }
+            }
+        }
+        if (style == DkSolid()) {
+            DbRect(quad, sx, sy, sw, sh);
+            // IN ITS OWN COLOUR (D917), the sixth cell.
+            Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
+            wrote += 1;
+        }
+        return wrote;
+    }
     internal static int DbStrokes(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int kind, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's decoration strokes of one KIND, each moved onto the
-        // page and drawn in its STYLE (D933): `solid` a filled rectangle,
-        // `dotted` and `dashed` the runs of marks a border side is (`bd-run`
-        // and `bd-mark`, D922) along the stroke's length at its thickness,
-        // and `wavy` `db-wave`'s band. Answers how many commands it wrote.
+        // page (`db-stroke`). Answers how many commands it wrote.
         int at = TxDecosAt(texts, box);
         int n = TxDecos(texts, box);
         int space = TxSpace(texts, box);
@@ -510,43 +554,7 @@ public static class Dlbuild {
             // ONLY THE STROKES ON THIS FRAGMENT'S LINES (D987).
             if (nome.Port.CellsAt(runs, r) == kind) {
                 if (Round.RdLwHolds(windows, p, nome.Port.CellsAt(runs, r + 2), nome.Port.CellsAt(runs, r + 4)) == 1) {
-                    int sx = Lu.LuAdd(nome.Port.CellsAt(runs, r + 1), x);
-                    int sy = Lu.LuAdd(nome.Port.CellsAt(runs, r + 2), y);
-                    int sw = nome.Port.CellsAt(runs, r + 3);
-                    int sh = nome.Port.CellsAt(runs, r + 4);
-                    int colour = nome.Port.CellsAt(runs, r + 5);
-                    int style = nome.Port.CellsAt(runs, r + 6);
-                    if (style == DkWavy()) {
-                        DbWave(quad, sx, sy, sw, sh);
-                        Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
-                        wrote += 1;
-                    }
-                    if ((style == DkDotted()) || (style == DkDashed())) {
-                        int mstyle = Border.BdDashed();
-                        int dot = 0;
-                        if (style == DkDotted()) {
-                            mstyle = Border.BdDotted();
-                            dot = 1;
-                        }
-                        Border.BdRun(quad, sw, sh, mstyle);
-                        if (nome.Port.CellsLen(quad) >= 2) {
-                            int count = nome.Port.CellsAt(quad, 0);
-                            int mark = nome.Port.CellsAt(quad, 1);
-                            int i = 0;
-                            while (i < count) {
-                                DbMark(quad, sx + Border.BdMark(i, count, sw, mark), sy, mark, sh, dot);
-                                Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
-                                wrote += 1;
-                                i += 1;
-                            }
-                        }
-                    }
-                    if (style == DkSolid()) {
-                        DbRect(quad, sx, sy, sw, sh);
-                        // IN ITS OWN COLOUR (D917), the sixth cell.
-                        Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
-                        wrote += 1;
-                    }
+                    wrote += DbStroke(runs, r, x, y, space, quad, tape);
                 }
             }
             k += 1;
@@ -709,22 +717,101 @@ public static class Dlbuild {
         nome.Port.CellsPush(quad, (py - px) * 16);
         return Displaylist.DlPutTransform(tape, quad);
     }
-    internal static int DbVerticalText(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int px, int py, nome.Port.Cells quad, nome.Port.Cells tape) {
-        // B9: one box's text in `vertical-rl` or `sideways-rl`, its lines
-        // laid out in their own frame (inline x, block y, as horizontal
-        // lines are) and turned onto the page about the fragment's
-        // top-right corner (px, py). A SIDEWAYS glyph is drawn in the turned
-        // frame, so it lies on its side; an UPRIGHT one (`tx-vflags`) is
-        // drawn unturned where the frame puts its origin, (px - y, py + x),
-        // `nome.vertical` having already placed that origin. A stretch of
-        // one face, one orientation and one kind of cluster is one command,
-        // in run order, so a text extractor reads the characters in their
-        // logical order. Decorations are bands of the frame and turn with
-        // it. Answers how many commands it wrote.
+    internal static int DbTurnBack(nome.Port.Cells quad, int x, int y, int h, nome.Port.Cells tape) {
+        // `sideways-lr`'s quarter turn COUNTER-clockwise (css-writing-modes-4
+        // 2.1: its line-over side is the left): the frame's x (inline) runs
+        // UP the page from the fragment's bottom edge y + h and its y (block)
+        // rightward from its left edge x, so a frame point (X, Y) at (x +
+        // inline, y + shift) lands at (x + Y - y, y + h + x - X).
+        nome.Port.CellsDrop(quad, 0);
+        nome.Port.CellsPush(quad, 0);
+        nome.Port.CellsPush(quad, -65536);
+        nome.Port.CellsPush(quad, 65536);
+        nome.Port.CellsPush(quad, 0);
+        nome.Port.CellsPush(quad, (x - y) * 16);
+        nome.Port.CellsPush(quad, ((x + y) + h) * 16);
+        return Displaylist.DlPutTransform(tape, quad);
+    }
+    internal static int DbLinePivot(nome.Port.Cells runs, int bands, int li, int x, int shift) {
+        // `vertical-lr`'s pivot for line `li`: its lines stack left to right
+        // while each keeps its over side on the RIGHT (css-writing-modes-4
+        // 2.1), so a line is turned clockwise as a `vertical-rl` one is,
+        // about the x that puts its band where it stacks: the band [T, T +
+        // H] of the frame (`bands`, three cells a line from the text pass),
+        // moved by the window's `shift`, is [x + T + shift, x + T + H +
+        // shift] on the page, and the turn takes a frame y to pivot - y, so
+        // the pivot is x + 2T + H + 2 shift.
+        int top = nome.Port.CellsAt(runs, bands + (li * 3));
+        int height = nome.Port.CellsAt(runs, (bands + (li * 3)) + 1);
+        return (x + ((2 * top) + height)) + (2 * shift);
+    }
+    internal static int DbStrokesLr(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int bands, int lines, int x, int py, int kind, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // `vertical-lr`'s decoration strokes of one KIND, each turned about
+        // its own line's pivot (`db-line-pivot`): the first line whose
+        // band's third cell, the strokes drawn up to its end, passes the
+        // stroke's index -- not the band its rectangle falls in, since an
+        // underline may lie past its line's under edge. Answers how many
+        // commands it wrote.
+        int at = TxDecosAt(texts, box);
+        int n = TxDecos(texts, box);
         int space = TxSpace(texts, box);
+        int shift = Round.RdLwAt(windows, p, Round.RdLwShift());
+        int inline = Round.RdLwInline(windows, p);
+        int k = 0;
+        int wrote = 0;
+        if (at < 0) {
+            return 0;
+        }
+        while (k < n) {
+            int r = at + (k * DkStride());
+            if (nome.Port.CellsAt(runs, r) == kind) {
+                if (Round.RdLwHolds(windows, p, nome.Port.CellsAt(runs, r + 2), nome.Port.CellsAt(runs, r + 4)) == 1) {
+                    int li = 0;
+                    int found = 0;
+                    while (li < lines) {
+                        if (found == 0) {
+                            if (k < nome.Port.CellsAt(runs, (bands + (li * 3)) + 2)) {
+                                found = li + 1;
+                            }
+                        }
+                        li += 1;
+                    }
+                    if (found > 0) {
+                        int pivot = DbLinePivot(runs, bands, found - 1, x, shift);
+                        DbTurn(quad, pivot, py, tape);
+                        wrote = (wrote + 2) + DbStroke(runs, r, pivot + inline, py + shift, space, quad, tape);
+                        Displaylist.DlPutUntransform(tape);
+                    }
+                }
+            }
+            k += 1;
+        }
+        return wrote;
+    }
+    internal static int DbVerticalText(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int h, int mode, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // B9: one box's text in a vertical writing mode, its lines laid
+        // out in their own frame (inline x, block y, as horizontal lines
+        // are) and turned onto the page. `vertical-rl` and `sideways-rl`
+        // turn a quarter clockwise about the fragment's top-right corner
+        // (px, py); `vertical-lr` turns each line clockwise about its own
+        // pivot (`db-line-pivot`), and `sideways-lr` the whole fragment
+        // counter-clockwise (`db-turn-back`). A SIDEWAYS glyph is drawn in
+        // the turned frame, so it lies on its side; an UPRIGHT one
+        // (`tx-vflags`) is drawn unturned where the frame puts its origin,
+        // (px - y, py + x), `nome.vertical` having already placed that
+        // origin. A stretch of one face, one orientation and one kind of
+        // cluster is one command, in run order, so a text extractor reads
+        // the characters in their logical order. Decorations are bands of
+        // the frame and turn with it. Answers how many commands it wrote.
+        int space = TxSpace(texts, box);
+        int lr = 0;
+        int back = 0;
+        int px = x + w;
+        int py = y;
         int from = Round.RdLwAt(windows, p, Round.RdLwFrom());
         int to = Round.RdLwAt(windows, p, Round.RdLwTo());
-        int fx = px + Round.RdLwInline(windows, p);
+        int shift = Round.RdLwAt(windows, p, Round.RdLwShift());
+        int fx = (x + w) + Round.RdLwInline(windows, p);
         int fy = py + Round.RdLwAt(windows, p, Round.RdLwShift());
         int lines = TxLines(texts, box);
         int font = TxFont(texts, box);
@@ -732,6 +819,7 @@ public static class Dlbuild {
         int colour = TxColour(texts, box);
         int metaAt = TxCell(texts, box, 10, 0) - 1;
         int vf = TxVflags(texts, box);
+        int bands = vf - (3 * lines);
         nome.Port.Cells glyphs = nome.Port.NewCells();
         nome.Port.Cells actual = nome.Port.NewCells();
         int at = TxRunsAt(texts, box);
@@ -742,10 +830,28 @@ public static class Dlbuild {
         if (at < 0) {
             return 0;
         }
+        if (mode == Wm.WmVerticalLr()) {
+            lr = 1;
+        }
+        if (mode == Wm.WmSidewaysLr()) {
+            back = 1;
+        }
+        if (back == 1) {
+            px = x;
+            fx = x + Round.RdLwInline(windows, p);
+        }
         if (TxDecos(texts, box) > 0) {
-            DbTurn(quad, px, py, tape);
-            wrote = (wrote + 2) + DbStrokes(texts, runs, windows, p, box, fx, fy, DkBeneath(), quad, tape);
-            Displaylist.DlPutUntransform(tape);
+            if (lr == 1) {
+                wrote += DbStrokesLr(texts, runs, windows, p, box, bands, lines, x, py, DkBeneath(), quad, tape);
+            } else {
+                if (back == 1) {
+                    DbTurnBack(quad, x, y, h, tape);
+                } else {
+                    DbTurn(quad, px, py, tape);
+                }
+                wrote = (wrote + 2) + DbStrokes(texts, runs, windows, p, box, fx, fy, DkBeneath(), quad, tape);
+                Displaylist.DlPutUntransform(tape);
+            }
         }
         while (li < lines) {
             int count = nome.Port.CellsAt(runs, at);
@@ -755,6 +861,10 @@ public static class Dlbuild {
                 if ((li < from) || (li >= to)) {
                     shown = 0;
                 }
+            }
+            if (lr == 1) {
+                px = DbLinePivot(runs, bands, li, x, shift);
+                fx = px + Round.RdLwInline(windows, p);
             }
             while (g < count) {
                 int key = nome.Port.CellsAt(runs, (at + 1) + (g * 3));
@@ -835,7 +945,11 @@ public static class Dlbuild {
                 }
                 if (shown == 1) {
                     if (flag == 0) {
-                        DbTurn(quad, px, py, tape);
+                        if (back == 1) {
+                            DbTurnBack(quad, x, y, h, tape);
+                        } else {
+                            DbTurn(quad, px, py, tape);
+                        }
                         wrote += 1;
                     }
                     if ((metaAt < 0) || (mcode == -1)) {
@@ -856,9 +970,17 @@ public static class Dlbuild {
             li += 1;
         }
         if (TxDecos(texts, box) > 0) {
-            DbTurn(quad, px, py, tape);
-            wrote = (wrote + 2) + DbStrokes(texts, runs, windows, p, box, fx, fy, DkThrough(), quad, tape);
-            Displaylist.DlPutUntransform(tape);
+            if (lr == 1) {
+                wrote += DbStrokesLr(texts, runs, windows, p, box, bands, lines, x, py, DkThrough(), quad, tape);
+            } else {
+                if (back == 1) {
+                    DbTurnBack(quad, x, y, h, tape);
+                } else {
+                    DbTurn(quad, px, py, tape);
+                }
+                wrote = (wrote + 2) + DbStrokes(texts, runs, windows, p, box, fx, fy, DkThrough(), quad, tape);
+                Displaylist.DlPutUntransform(tape);
+            }
         }
         return wrote;
     }
@@ -966,13 +1088,15 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    internal static int DbGlyphsIn(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int mode, nome.Port.Cells quad, nome.Port.Cells tape) {
-        // `db-glyphs` in the fragment's writing mode (B9): a `vertical-rl`
-        // or `sideways-rl` fragment's text is turned about its top-right
-        // corner (`db-vertical-text`); mathematics keeps its own frame.
-        if ((mode == Wm.WmVerticalRl()) || (mode == Wm.WmSidewaysRl())) {
+    internal static int DbGlyphsIn(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int h, int mode, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // `db-glyphs` in the fragment's writing mode (B9): a vertical
+        // fragment's text is turned onto the page (`db-vertical-text`) --
+        // a `-lr` one only where the text pass set it vertically
+        // (`tx-vflags`, with its line bands); mathematics keeps its own
+        // frame.
+        if (((mode == Wm.WmVerticalRl()) || (mode == Wm.WmSidewaysRl())) || (((mode == Wm.WmVerticalLr()) || (mode == Wm.WmSidewaysLr())) && (TxVflags(texts, box) >= 0))) {
             if ((TxFont(texts, box) != -1157) && (TxSpace(texts, box) != BgNone())) {
-                return DbVerticalText(texts, runs, windows, p, box, x + w, y, quad, tape);
+                return DbVerticalText(texts, runs, windows, p, box, x, y, w, h, mode, quad, tape);
             }
         }
         return DbGlyphs(texts, runs, windows, p, box, x, y, quad, tape);
@@ -1076,7 +1200,7 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    internal static int DbTextShadows(nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int mode, nome.Port.Cells quad, nome.Port.Cells tape) {
+    internal static int DbTextShadows(nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int h, int mode, nome.Port.Cells quad, nome.Port.Cells tape) {
         int start = Shadowvalue.SvStart(radii);
         int at = Shadowvalue.SvLast(radii, box);
         nome.Port.Cells local = nome.Port.NewCells();
@@ -1089,7 +1213,7 @@ public static class Dlbuild {
         }
         nome.Port.CellsSet(local, 4, 0);
         nome.Port.CellsSet(local, 5, -1);
-        DbGlyphsIn(local, runs, windows, p, 0, x, y, w, mode, quad, source);
+        DbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, quad, source);
         if (nome.Port.CellsLen(source) == 0) {
             return 0;
         }
@@ -1117,7 +1241,7 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    internal static int DbTransparentForeground(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int mode, nome.Port.Cells quad, nome.Port.Cells tape) {
+    internal static int DbTransparentForeground(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int h, int mode, nome.Port.Cells quad, nome.Port.Cells tape) {
         nome.Port.Cells local = nome.Port.NewCells();
         nome.Port.Cells source = nome.Port.NewCells();
         int i = 0;
@@ -1129,7 +1253,7 @@ public static class Dlbuild {
         }
         nome.Port.CellsSet(local, 4, 0);
         nome.Port.CellsSet(local, 5, -16777216);
-        DbGlyphsIn(local, runs, windows, p, 0, x, y, w, mode, quad, source);
+        DbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, quad, source);
         if (nome.Port.CellsLen(source) == 0) {
             return 0;
         }
@@ -3116,7 +3240,7 @@ public static class Dlbuild {
                                 if (tagged == 1) {
                                     Displaylist.DlPutOwner(tape, -1);
                                 }
-                                wrote += DbTextShadows(radii, texts, runs, windows, p, box, x, y, w, fmode, quad, tape);
+                                wrote += DbTextShadows(radii, texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape);
                                 if (tagged == 1) {
                                     if (Round.RdLwRepeated(windows, p) == 1) {
                                         Displaylist.DlPutOwner(tape, -1);
@@ -3125,10 +3249,10 @@ public static class Dlbuild {
                                     }
                                 }
                                 if (TxSpace(texts, box) == BgNone()) {
-                                    wrote += DbTransparentForeground(texts, runs, windows, p, box, x, y, w, fmode, quad, tape);
+                                    wrote += DbTransparentForeground(texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape);
                                 }
                             }
-                            int g = DbGlyphsIn(texts, runs, windows, p, box, x, y, w, fmode, quad, tape);
+                            int g = DbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, fmode, quad, tape);
                             wrote += g;
                         }
                         if (clip >= 0) {

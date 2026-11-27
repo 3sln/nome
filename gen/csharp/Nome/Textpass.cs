@@ -1500,6 +1500,17 @@ public static class Textpass {
         }
         return nome.Port.CellsAt(lbase, i);
     }
+    internal static int TpVerticalLr(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells orient) {
+        // 1 for a paragraph the text pass sets vertically (`orient`) in
+        // `vertical-lr`, whose lines painting turns one at a time.
+        if (nome.Port.CellsLen(orient) == 0) {
+            return 0;
+        }
+        if (Usedtext.UtWritingMode(t, rows, el) == Wm.WmVerticalLr()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, nome.Port.Cells hmarks, nome.Port.Cells hglyphs, nome.Port.Cells hadvances, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode, int clamped, nome.Port.Cells initial, nome.Port.Cells orient) {
         // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
         // line, only the glyphs whose characters that box owns, in VISUAL
@@ -1526,6 +1537,8 @@ public static class Textpass {
         nome.Port.Cells strokes = nome.Port.NewCells();
         nome.Port.Cells metadata = nome.Port.NewCells();
         nome.Port.Cells vflags = nome.Port.NewCells();
+        nome.Port.Cells vbands = nome.Port.NewCells();
+        int vlr = TpVerticalLr(t, rows, el, orient);
         nome.Port.Cells ext = nome.Port.NewCells();
         nome.Port.Cells lext = nome.Port.NewCells();
         nome.Port.Cells toks = nome.Port.NewCells();
@@ -1699,7 +1712,15 @@ public static class Textpass {
                     nome.Port.CellsDrop(strokes, 0);
                     nome.Port.CellsDrop(metadata, 0);
                     nome.Port.CellsDrop(vflags, 0);
+                    nome.Port.CellsDrop(vbands, 0);
                     while (i < count) {
+                        // B9: `vertical-lr`'s LINE BANDS, each line's top and
+                        // height in the frame and how many decoration strokes
+                        // the lines up to it drew, for painting's per-line turn.
+                        if (vlr == 1) {
+                            nome.Port.CellsPush(vbands, (y0 + nome.Port.CellsAt(ltop, i)) + nome.Port.CellsAt(cum, i));
+                            nome.Port.CellsPush(vbands, nome.Port.CellsAt(lheight, i));
+                        }
                         // A BOX NOT ON THIS LINE (D1103) writes no glyph there.
                         if (TpOnLine(lown, lownat, i, tb) == 0) {
                             nome.Port.CellsPush(runs, 0);
@@ -1813,6 +1834,9 @@ public static class Textpass {
                             nome.Port.CellsPush(runs, nn);
                             nome.Port.CellsAppend(runs, run, 0, nome.Port.CellsLen(run));
                         }
+                        if (vlr == 1) {
+                            nome.Port.CellsPush(vbands, nome.Port.CellsLen(strokes) / Dlbuild.DkStride());
+                        }
                         i += 1;
                     }
                     int row = tb * Dlbuild.TxStride();
@@ -1856,7 +1880,11 @@ public static class Textpass {
                             nome.Port.CellsPush(runs, nome.Port.CellsAt(strokes, c2));
                             c2 += 1;
                         }
-                    } else if (nome.Port.CellsLen(metadata) > 0) {
+                    }
+                    // THE FEATURE TEXT'S SOURCE (ActualText), decorated or
+                    // not: it was the decoration `if`'s else arm, so an
+                    // underlined ligature lost it.
+                    if (nome.Port.CellsLen(metadata) > 0) {
                         int mat = nome.Port.CellsLen(runs);
                         int mc = 0;
                         nome.Port.CellsSet(texts, row + 10, mat + 1);
@@ -1866,9 +1894,11 @@ public static class Textpass {
                         }
                     }
                     // B9: WHICH GLYPHS STAND UPRIGHT, one cell a drawn
-                    // glyph in run order, for `db-glyphs`.
+                    // glyph in run order, for `db-glyphs`, after
+                    // `vertical-lr`'s three cells a line of bands.
                     nome.Port.CellsSet(texts, row + 11, 0);
                     if (nome.Port.CellsLen(orient) > 0) {
+                        nome.Port.CellsAppend(runs, vbands, 0, nome.Port.CellsLen(vbands));
                         int vat = nome.Port.CellsLen(runs);
                         nome.Port.CellsSet(texts, row + 11, vat + 1);
                         nome.Port.CellsAppend(runs, vflags, 0, nome.Port.CellsLen(vflags));

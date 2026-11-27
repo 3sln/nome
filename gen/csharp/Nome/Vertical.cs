@@ -122,14 +122,14 @@ public static class Vertical {
         // fragment out in (ROADMAP P5.14: an orthogonal flow is still laid
         // out in the document's mode, so turning its glyphs would turn text
         // on a horizontal line). 1 vertical, 2 sideways-only, 0 neither.
-        // ONLY THE RIGHT-TO-LEFT MODES: painting turns a `-rl` line about
-        // its fragment's right edge (`nome.dlbuild`), and an `-lr` line,
-        // whose lines stack the other way while each keeps its over side
-        // on the right, is not turned yet.
+        // `vertical-lr` sets characters as `vertical-rl` does (its lines
+        // keep their over side on the right, css-writing-modes-4 2.1; only
+        // their stacking differs, which is painting's) and `sideways-lr`
+        // lays every one down as `sideways-rl` does, turned the other way.
         int mode = Usedtext.UtWritingMode(t, rows, el);
         int root = el;
         int up = Dom.NodeAt(nodes, el, Dom.NfParent());
-        if ((mode != Wm.WmVerticalRl()) && (mode != Wm.WmSidewaysRl())) {
+        if (((mode != Wm.WmVerticalRl()) && (mode != Wm.WmSidewaysRl())) && ((mode != Wm.WmVerticalLr()) && (mode != Wm.WmSidewaysLr()))) {
             return 0;
         }
         // THE ROOT ELEMENT: the last element up the parent chain.
@@ -145,13 +145,10 @@ public static class Vertical {
         if (Usedtext.UtWritingMode(t, rows, root) != mode) {
             return 0;
         }
-        if (mode == Wm.WmVerticalRl()) {
+        if ((mode == Wm.WmVerticalRl()) || (mode == Wm.WmVerticalLr())) {
             return 1;
         }
-        if (mode == Wm.WmSidewaysRl()) {
-            return 2;
-        }
-        return 0;
+        return 2;
     }
     public static int VtOrientations(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cps, nome.Port.Cells owner, int el, int active, nome.Port.Cells @out) {
         // `out` gets one cell per character of the paragraph (`vt-of`), its

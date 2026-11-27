@@ -723,8 +723,8 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             name = fg_pending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
         }
         pn_context(cpg, name, page_cpg);
-        let pw: i32 = fg_cell(pcache, name, page, prog, pcx_geo_area_width());
-        let ph: i32 = fg_cell(pcache, name, page, prog, pcx_geo_area_height());
+        let pw: i32 = fg_cell(pcache, name, page, prog, pcx_geo_inline_field(mode));
+        let ph: i32 = fg_cell(pcache, name, page, prog, pcx_geo_room_field(mode));
         let page_room: i32 = bl_fragment_room(ph);
         let styled: i32 = fa_style(page_cpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
         let overhead: i32 = fa_overhead(ainfo);
@@ -958,8 +958,8 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             if rd_table_blank_before(boxes, kids, brk, tokens, model, root, (page + 1) + lead, rd_progression(mode, dir)) == 1 {
                 let blank: i32 = crate::port::cells_len(pagefrags);
                 let next_name: i32 = fg_pending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
-                let bw: i32 = fg_cell(pcache, next_name, blank, prog, pcx_geo_area_width());
-                let bh: i32 = fg_cell(pcache, next_name, blank, prog, pcx_geo_area_height());
+                let bw: i32 = fg_cell(pcache, next_name, blank, prog, pcx_geo_inline_field(mode));
+                let bh: i32 = fg_cell(pcache, next_name, blank, prog, pcx_geo_room_field(mode));
                 crate::port::cells_push(pagefrags, -1);
                 crate::port::cells_push(pbudget, 0);
                 crate::port::cells_push(sizes, bw);

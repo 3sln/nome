@@ -150,7 +150,7 @@
                                   cap-height hhea-ascender x-height]]
             [nome.lu :refer [lu-scale lu-add]]
             [nome.sizing :refer [sz-auto sz-is-auto]]
-            [nome.wm :refer [wm-horizontal-tb wm-ltr]]
+            [nome.wm :refer [wm-horizontal-tb wm-ltr wm-vertical-lr]]
             [nome.vertical :refer [vt-active vt-orientations vt-shape]]
             [nome.dlbuild :refer [tx-stride bg-none dk-stride dk-beneath
                                   dk-through dk-dotted dk-dashed dk-wavy]]
@@ -1498,6 +1498,13 @@
           (set k (+ k 1))))
     (return (cells-at lbase i))))
 
+(defn ^I32 tp-vertical-lr [^Blob t ^Cells rows ^I32 el ^Cells orient]
+  (comment "1 for a paragraph the text pass sets vertically (`orient`) in")
+  (comment "`vertical-lr`, whose lines painting turns one at a time.")
+  (if (== (cells-len orient) 0) (return 0))
+  (if (== (ut-writing-mode t rows el) (wm-vertical-lr)) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 tp-para-runs [^Cells boxes ^Cells nodes ^Cells attrs
                                ^Cells text ^Blob t ^Cells rows ^Cells sizes
                                ^Cells lens ^Blobs faces ^Cells memo
@@ -1535,6 +1542,8 @@
         ^Cells decs (new-cells)
         ^Cells strokes (new-cells) ^Cells metadata (new-cells)
         ^Cells vflags (new-cells)
+        ^Cells vbands (new-cells)
+        ^I32 vlr (tp-vertical-lr t rows el orient)
         ^Cells ext (new-cells)
         ^Cells lext (new-cells)
         ^Cells toks (new-cells)
@@ -1681,8 +1690,15 @@
                           (if (== tb (cells-at initial 8))
                             (set tsize (cells-at initial 2)))))
                       (cells-drop strokes 0) (cells-drop metadata 0) (cells-drop vflags 0)
+                      (cells-drop vbands 0)
                       (while (< i count)
-                        (do (comment "A BOX NOT ON THIS LINE (D1103) writes no glyph there.")
+                        (do (comment "B9: `vertical-lr`'s LINE BANDS, each line's top and")
+                            (comment "height in the frame and how many decoration strokes")
+                            (comment "the lines up to it drew, for painting's per-line turn.")
+                            (if (== vlr 1)
+                              (do (cells-push vbands (+ (+ y0 (cells-at ltop i)) (cells-at cum i)))
+                                  (cells-push vbands (cells-at lheight i))))
+                            (comment "A BOX NOT ON THIS LINE (D1103) writes no glyph there.")
                             (if (== (tp-on-line lown lownat i tb) 0)
                               (cells-push runs 0)
                               (let [^I32 band-s (cells-at bstart i)
@@ -1788,6 +1804,7 @@
                                               (set nn (+ nn 1))))))))))
                                 (cells-push runs nn)
                                 (cells-append runs run 0 (cells-len run))))
+                            (if (== vlr 1) (cells-push vbands (quot (cells-len strokes) (dk-stride))))
                             (set i (+ i 1))))
                       (let [^I32 row (* tb (tx-stride))
                             ^I32 ks (cells-len strokes)]
@@ -1822,19 +1839,24 @@
                             (cells-set texts (+ row 8) (quot ks (dk-stride)))
                             (while (< c2 ks)
                               (do (cells-push runs (cells-at strokes c2))
-                                  (set c2 (+ c2 1)))))
+                                  (set c2 (+ c2 1))))))
+                        (comment "THE FEATURE TEXT'S SOURCE (ActualText), decorated or")
+                        (comment "not: it was the decoration `if`'s else arm, so an")
+                        (comment "underlined ligature lost it.")
                         (if (> (cells-len metadata) 0)
                           (let [^I32 mat (cells-len runs) ^:mut ^I32 mc 0]
                             (cells-set texts (+ row 10) (+ mat 1))
                             (while (< mc (cells-len metadata))
-                              (do (cells-push runs (cells-at metadata mc)) (set mc (+ mc 1)))))))
+                              (do (cells-push runs (cells-at metadata mc)) (set mc (+ mc 1))))))
                         (comment "B9: WHICH GLYPHS STAND UPRIGHT, one cell a drawn")
-                        (comment "glyph in run order, for `db-glyphs`.")
+                        (comment "glyph in run order, for `db-glyphs`, after")
+                        (comment "`vertical-lr`'s three cells a line of bands.")
                         (cells-set texts (+ row 11) 0)
                         (if (> (cells-len orient) 0)
-                          (let [^I32 vat (cells-len runs)]
-                            (cells-set texts (+ row 11) (+ vat 1))
-                            (cells-append runs vflags 0 (cells-len vflags))))))))))
+                          (do (cells-append runs vbands 0 (cells-len vbands))
+                              (let [^I32 vat (cells-len runs)]
+                                (cells-set texts (+ row 11) (+ vat 1))
+                                (cells-append runs vflags 0 (cells-len vflags)))))))))))
             (set k (+ k 1)))))
     (el-restore ellipsis-plan buf)
     (return 0)))

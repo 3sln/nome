@@ -705,8 +705,8 @@ public static class Footflow {
                 name = Flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
             }
             Pagenames.PnContext(cpg, name, pageCpg);
-            int pw = Flowpage.FgCell(pcache, name, page, prog, Pagectx.PcxGeoAreaWidth());
-            int ph = Flowpage.FgCell(pcache, name, page, prog, Pagectx.PcxGeoAreaHeight());
+            int pw = Flowpage.FgCell(pcache, name, page, prog, Pagectx.PcxGeoInlineField(mode));
+            int ph = Flowpage.FgCell(pcache, name, page, prog, Pagectx.PcxGeoRoomField(mode));
             int pageRoom = Blocklayout.BlFragmentRoom(ph);
             int styled = Footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
             int overhead = Footarea.FaOverhead(ainfo);
@@ -940,8 +940,8 @@ public static class Footflow {
                 if (Round.RdTableBlankBefore(boxes, kids, brk, tokens, model, root, (page + 1) + lead, Round.RdProgression(mode, dir)) == 1) {
                     int blank = nome.Port.CellsLen(pagefrags);
                     int nextName = Flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
-                    int bw = Flowpage.FgCell(pcache, nextName, blank, prog, Pagectx.PcxGeoAreaWidth());
-                    int bh = Flowpage.FgCell(pcache, nextName, blank, prog, Pagectx.PcxGeoAreaHeight());
+                    int bw = Flowpage.FgCell(pcache, nextName, blank, prog, Pagectx.PcxGeoInlineField(mode));
+                    int bh = Flowpage.FgCell(pcache, nextName, blank, prog, Pagectx.PcxGeoRoomField(mode));
                     nome.Port.CellsPush(pagefrags, -1);
                     nome.Port.CellsPush(pbudget, 0);
                     nome.Port.CellsPush(sizes, bw);

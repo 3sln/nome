@@ -705,8 +705,8 @@ public final class Footflow {
                 name = Flowpage.fgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
             }
             Pagenames.pnContext(cpg, name, pageCpg);
-            int pw = Flowpage.fgCell(pcache, name, page, prog, Pagectx.pcxGeoAreaWidth());
-            int ph = Flowpage.fgCell(pcache, name, page, prog, Pagectx.pcxGeoAreaHeight());
+            int pw = Flowpage.fgCell(pcache, name, page, prog, Pagectx.pcxGeoInlineField(mode));
+            int ph = Flowpage.fgCell(pcache, name, page, prog, Pagectx.pcxGeoRoomField(mode));
             int pageRoom = Blocklayout.blFragmentRoom(ph);
             int styled = Footarea.faStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
             int overhead = Footarea.faOverhead(ainfo);
@@ -940,8 +940,8 @@ public final class Footflow {
                 if (Round.rdTableBlankBefore(boxes, kids, brk, tokens, model, root, (page + 1) + lead, Round.rdProgression(mode, dir)) == 1) {
                     int blank = nome.Port.cellsLen(pagefrags);
                     int nextName = Flowpage.fgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
-                    int bw = Flowpage.fgCell(pcache, nextName, blank, prog, Pagectx.pcxGeoAreaWidth());
-                    int bh = Flowpage.fgCell(pcache, nextName, blank, prog, Pagectx.pcxGeoAreaHeight());
+                    int bw = Flowpage.fgCell(pcache, nextName, blank, prog, Pagectx.pcxGeoInlineField(mode));
+                    int bh = Flowpage.fgCell(pcache, nextName, blank, prog, Pagectx.pcxGeoRoomField(mode));
                     nome.Port.cellsPush(pagefrags, -1);
                     nome.Port.cellsPush(pbudget, 0);
                     nome.Port.cellsPush(sizes, bw);

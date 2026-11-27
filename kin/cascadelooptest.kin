@@ -69,6 +69,7 @@
                                       cw-texts-begin cw-kept-stamp
                                       cw-kept-find cw-kept-replay]]
             [nome.sheet :refer [build]]
+            [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field]]
             [nome.layers :refer [ly-scan ly-order]]
 
             [kin.lang :refer [defn return let set while if do comment
@@ -591,11 +592,23 @@
     (assert-eq (cells-at geo2 0) 50000 "no @page: the medium's box")
     (assert-eq (cells-at geo2 1) 60000 "the first page's room")
     (assert-eq (cells-at geo2 7) 40000 "a later page's")
+    (comment "A VERTICAL MEDIUM'S BOX AS IT SITS (B9): its inline size is")
+    (comment "its height and its room its width.")
+    (cells-drop geo2 0)
+    (cw-page-geometry cpg2 cdt2 cdx2 cdb2 1024 51200 38400 1 0 50000 60000
+                      40000 geo2)
+    (assert-eq (cells-at geo2 0) 60000 "vertical, no @page: the room is the width")
+    (assert-eq (cells-at geo2 1) 50000 "and the inline size the height")
+    (assert-eq (cells-at geo2 6) 40000 "a later page's room is its width")
+    (assert-eq (pcx-geo-inline-field 1) 5 "a vertical mode's inline size is the area's height")
+    (assert-eq (pcx-geo-room-field 1) 4 "and its room the area's width")
+    (assert-eq (pcx-geo-inline-field 0) 4 "a horizontal one's the width")
     (cells-drop geo2 0)
     (lt-page (text-blob "@page { size: 400px 300px }") cpg2 cdt2 cdx2 cdb2)
     (cw-page-geometry cpg2 cdt2 cdx2 cdb2 1024 51200 38400 1 0 50000 60000
                       40000 geo2)
-    (assert-eq (cells-at geo2 0) 50000 "vertical: the medium's, unchanged")
+    (assert-eq (cells-at geo2 0) 25600 "vertical: `size` is the width")
+    (assert-eq (cells-at geo2 1) 19200 "then the height, as in a horizontal mode")
     (assert-eq (cells-at geo2 3) 0 "...")))
 
 (defn ^I32 lt-entry [^Cells kp ^Cells stamp]

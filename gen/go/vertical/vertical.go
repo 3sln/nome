@@ -150,14 +150,14 @@ func VtActive(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
 	// fragment out in (ROADMAP P5.14: an orthogonal flow is still laid
 	// out in the document's mode, so turning its glyphs would turn text
 	// on a horizontal line). 1 vertical, 2 sideways-only, 0 neither.
-	// ONLY THE RIGHT-TO-LEFT MODES: painting turns a `-rl` line about
-	// its fragment's right edge (`nome.dlbuild`), and an `-lr` line,
-	// whose lines stack the other way while each keeps its over side
-	// on the right, is not turned yet.
+	// `vertical-lr` sets characters as `vertical-rl` does (its lines
+	// keep their over side on the right, css-writing-modes-4 2.1; only
+	// their stacking differs, which is painting's) and `sideways-lr`
+	// lays every one down as `sideways-rl` does, turned the other way.
 	var mode int32 = usedtext.UtWritingMode(t, rows, el)
 	var root int32 = el
 	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
-	if (mode != wm.WmVerticalRl()) && (mode != wm.WmSidewaysRl()) {
+	if ((mode != wm.WmVerticalRl()) && (mode != wm.WmSidewaysRl())) && ((mode != wm.WmVerticalLr()) && (mode != wm.WmSidewaysLr())) {
 		return 0
 	}
 	// THE ROOT ELEMENT: the last element up the parent chain.
@@ -173,13 +173,10 @@ func VtActive(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
 	if usedtext.UtWritingMode(t, rows, root) != mode {
 		return 0
 	}
-	if mode == wm.WmVerticalRl() {
+	if (mode == wm.WmVerticalRl()) || (mode == wm.WmVerticalLr()) {
 		return 1
 	}
-	if mode == wm.WmSidewaysRl() {
-		return 2
-	}
-	return 0
+	return 2
 }
 
 func VtOrientations(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, cps *port.Cells, owner *port.Cells, el int32, active int32, out *port.Cells) int32 {

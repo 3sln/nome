@@ -13,6 +13,7 @@ import (
 	"nome/pagesize"
 	"nome/port"
 	"nome/sheet"
+	"nome/wm"
 )
 
 func PcxSpec(sels *port.Cells, i int32) int32 {
@@ -1012,6 +1013,20 @@ func PcxGeoAreaWidth() int32 {
 
 func PcxGeoAreaHeight() int32 {
 	return 5
+}
+
+func PcxGeoInlineField(mode int32) int32 {
+	if wm.WmVertical(mode) == 1 {
+		return PcxGeoAreaHeight()
+	}
+	return PcxGeoAreaWidth()
+}
+
+func PcxGeoRoomField(mode int32) int32 {
+	if wm.WmVertical(mode) == 1 {
+		return PcxGeoAreaWidth()
+	}
+	return PcxGeoAreaHeight()
 }
 
 func PcxPageBox(out *port.Cells, kind int32, size *port.Cells, dw int32, dh int32) int32 {

@@ -64,7 +64,8 @@
             [nome.clip :refer [cp-content cp-padding cp-border]]
             [nome.background :refer [bg-layer]]
             [nome.raster :refer [ra-nonzero]]
-            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-sideways-rl]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-sideways-rl
+                             wm-vertical-lr wm-sideways-lr]]
             [kin.lang :refer [defn return let set while if comment do and or
                               + - * < > <= >= == != quot rem]]))
 
@@ -612,27 +613,15 @@
           (set j (- j 1)))))
     (return (* 2 (+ steps 1)))))
 
-(defn ^I32 db-strokes [^Cells texts ^Cells runs ^Cells windows ^I32 p
-                       ^I32 box ^I32 x ^I32 y
-                       ^I32 kind ^:mut ^Cells quad ^:mut ^Cells tape]
-  (comment "One box's decoration strokes of one KIND, each moved onto the")
-  (comment "page and drawn in its STYLE (D933): `solid` a filled rectangle,")
-  (comment "`dotted` and `dashed` the runs of marks a border side is (`bd-run`")
-  (comment "and `bd-mark`, D922) along the stroke's length at its thickness,")
-  (comment "and `wavy` `db-wave`'s band. Answers how many commands it wrote.")
-  (let [^I32 at (tx-decos-at texts box)
-        ^I32 n (tx-decos texts box)
-        ^I32 space (tx-space texts box)
-        ^:mut ^I32 k 0
-        ^:mut ^I32 wrote 0]
-    (if (< at 0)
-      (return 0))
-    (while (< k n)
-      (do (let [^I32 r (+ at (* k (dk-stride)))]
-            (comment "ONLY THE STROKES ON THIS FRAGMENT'S LINES (D987).")
-            (if (== (cells-at runs r) kind)
-              (if (== (rd-lw-holds windows p (cells-at runs (+ r 2))
-                                   (cells-at runs (+ r 4))) 1)
+(defn ^I32 db-stroke [^Cells runs ^I32 r ^I32 x ^I32 y ^I32 space
+                      ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "The decoration stroke at `r` in the run arena, moved by (x, y)")
+  (comment "onto the page and drawn in its STYLE (D933): `solid` a filled")
+  (comment "rectangle, `dotted` and `dashed` the runs of marks a border side")
+  (comment "is (`bd-run` and `bd-mark`, D922) along the stroke's length at its")
+  (comment "thickness, and `wavy` `db-wave`'s band. Answers how many commands")
+  (comment "it wrote.")
+  (let [^:mut ^I32 wrote 0]
               (let [^I32 sx (lu-add (cells-at runs (+ r 1)) x)
                     ^I32 sy (lu-add (cells-at runs (+ r 2)) y)
                     ^I32 sw (cells-at runs (+ r 3))
@@ -664,7 +653,28 @@
                   (do (db-rect quad sx sy sw sh)
                       (comment "IN ITS OWN COLOUR (D917), the sixth cell.")
                       (dl-put-fill tape (ra-nonzero) space colour quad)
-                      (set wrote (+ wrote 1))))))))
+                      (set wrote (+ wrote 1)))))
+    (return wrote)))
+
+(defn ^I32 db-strokes [^Cells texts ^Cells runs ^Cells windows ^I32 p
+                       ^I32 box ^I32 x ^I32 y
+                       ^I32 kind ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "One box's decoration strokes of one KIND, each moved onto the")
+  (comment "page (`db-stroke`). Answers how many commands it wrote.")
+  (let [^I32 at (tx-decos-at texts box)
+        ^I32 n (tx-decos texts box)
+        ^I32 space (tx-space texts box)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 wrote 0]
+    (if (< at 0)
+      (return 0))
+    (while (< k n)
+      (do (let [^I32 r (+ at (* k (dk-stride)))]
+            (comment "ONLY THE STROKES ON THIS FRAGMENT'S LINES (D987).")
+            (if (== (cells-at runs r) kind)
+              (if (== (rd-lw-holds windows p (cells-at runs (+ r 2))
+                                   (cells-at runs (+ r 4))) 1)
+                (set wrote (+ wrote (db-stroke runs r x y space quad tape))))))
           (set k (+ k 1))))
     (return wrote)))
 
@@ -781,24 +791,92 @@
   (cells-push quad (* (+ px py) 16)) (cells-push quad (* (- py px) 16))
   (return (dl-put-transform tape quad)))
 
+(defn ^I32 db-turn-back [^:mut ^Cells quad ^I32 x ^I32 y ^I32 h ^:mut ^Cells tape]
+  (comment "`sideways-lr`'s quarter turn COUNTER-clockwise (css-writing-modes-4")
+  (comment "2.1: its line-over side is the left): the frame's x (inline) runs")
+  (comment "UP the page from the fragment's bottom edge y + h and its y (block)")
+  (comment "rightward from its left edge x, so a frame point (X, Y) at (x +")
+  (comment "inline, y + shift) lands at (x + Y - y, y + h + x - X).")
+  (cells-drop quad 0)
+  (cells-push quad 0) (cells-push quad -65536) (cells-push quad 65536) (cells-push quad 0)
+  (cells-push quad (* (- x y) 16)) (cells-push quad (* (+ (+ x y) h) 16))
+  (return (dl-put-transform tape quad)))
+
+(defn ^I32 db-line-pivot [^Cells runs ^I32 bands ^I32 li ^I32 x ^I32 shift]
+  (comment "`vertical-lr`'s pivot for line `li`: its lines stack left to right")
+  (comment "while each keeps its over side on the RIGHT (css-writing-modes-4")
+  (comment "2.1), so a line is turned clockwise as a `vertical-rl` one is,")
+  (comment "about the x that puts its band where it stacks: the band [T, T +")
+  (comment "H] of the frame (`bands`, three cells a line from the text pass),")
+  (comment "moved by the window's `shift`, is [x + T + shift, x + T + H +")
+  (comment "shift] on the page, and the turn takes a frame y to pivot - y, so")
+  (comment "the pivot is x + 2T + H + 2 shift.")
+  (let [^I32 top (cells-at runs (+ bands (* li 3)))
+        ^I32 height (cells-at runs (+ (+ bands (* li 3)) 1))]
+    (return (+ (+ x (+ (* 2 top) height)) (* 2 shift)))))
+
+(defn ^I32 db-strokes-lr [^Cells texts ^Cells runs ^Cells windows ^I32 p
+                          ^I32 box ^I32 bands ^I32 lines ^I32 x ^I32 py
+                          ^I32 kind ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "`vertical-lr`'s decoration strokes of one KIND, each turned about")
+  (comment "its own line's pivot (`db-line-pivot`): the first line whose")
+  (comment "band's third cell, the strokes drawn up to its end, passes the")
+  (comment "stroke's index -- not the band its rectangle falls in, since an")
+  (comment "underline may lie past its line's under edge. Answers how many")
+  (comment "commands it wrote.")
+  (let [^I32 at (tx-decos-at texts box)
+        ^I32 n (tx-decos texts box)
+        ^I32 space (tx-space texts box)
+        ^I32 shift (rd-lw-at windows p (rd-lw-shift))
+        ^I32 inline (rd-lw-inline windows p)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 wrote 0]
+    (if (< at 0) (return 0))
+    (while (< k n)
+      (do (let [^I32 r (+ at (* k (dk-stride)))]
+            (if (== (cells-at runs r) kind)
+              (if (== (rd-lw-holds windows p (cells-at runs (+ r 2))
+                                   (cells-at runs (+ r 4))) 1)
+                (let [^:mut ^I32 li 0 ^:mut ^I32 found 0]
+                  (while (< li lines)
+                    (do (if (== found 0)
+                          (if (< k (cells-at runs (+ (+ bands (* li 3)) 2)))
+                            (set found (+ li 1))))
+                        (set li (+ li 1))))
+                  (if (> found 0)
+                    (let [^I32 pivot (db-line-pivot runs bands (- found 1) x shift)]
+                      (db-turn quad pivot py tape)
+                      (set wrote (+ (+ wrote 2) (db-stroke runs r (+ pivot inline) (+ py shift) space quad tape)))
+                      (dl-put-untransform tape)))))))
+          (set k (+ k 1))))
+    (return wrote)))
+
 (defn ^I32 db-vertical-text [^Cells texts ^Cells runs ^Cells windows ^I32 p
-                             ^I32 box ^I32 px ^I32 py
+                             ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^I32 mode
                              ^:mut ^Cells quad ^:mut ^Cells tape]
-  (comment "B9: one box's text in `vertical-rl` or `sideways-rl`, its lines")
-  (comment "laid out in their own frame (inline x, block y, as horizontal")
-  (comment "lines are) and turned onto the page about the fragment's")
-  (comment "top-right corner (px, py). A SIDEWAYS glyph is drawn in the turned")
-  (comment "frame, so it lies on its side; an UPRIGHT one (`tx-vflags`) is")
-  (comment "drawn unturned where the frame puts its origin, (px - y, py + x),")
-  (comment "`nome.vertical` having already placed that origin. A stretch of")
-  (comment "one face, one orientation and one kind of cluster is one command,")
-  (comment "in run order, so a text extractor reads the characters in their")
-  (comment "logical order. Decorations are bands of the frame and turn with")
-  (comment "it. Answers how many commands it wrote.")
+  (comment "B9: one box's text in a vertical writing mode, its lines laid")
+  (comment "out in their own frame (inline x, block y, as horizontal lines")
+  (comment "are) and turned onto the page. `vertical-rl` and `sideways-rl`")
+  (comment "turn a quarter clockwise about the fragment's top-right corner")
+  (comment "(px, py); `vertical-lr` turns each line clockwise about its own")
+  (comment "pivot (`db-line-pivot`), and `sideways-lr` the whole fragment")
+  (comment "counter-clockwise (`db-turn-back`). A SIDEWAYS glyph is drawn in")
+  (comment "the turned frame, so it lies on its side; an UPRIGHT one")
+  (comment "(`tx-vflags`) is drawn unturned where the frame puts its origin,")
+  (comment "(px - y, py + x), `nome.vertical` having already placed that")
+  (comment "origin. A stretch of one face, one orientation and one kind of")
+  (comment "cluster is one command, in run order, so a text extractor reads")
+  (comment "the characters in their logical order. Decorations are bands of")
+  (comment "the frame and turn with it. Answers how many commands it wrote.")
   (let [^I32 space (tx-space texts box)
+        ^:mut ^I32 lr 0
+        ^:mut ^I32 back 0
+        ^:mut ^I32 px (+ x w)
+        ^I32 py y
         ^I32 from (rd-lw-at windows p (rd-lw-from))
         ^I32 to (rd-lw-at windows p (rd-lw-to))
-        ^I32 fx (+ px (rd-lw-inline windows p))
+        ^I32 shift (rd-lw-at windows p (rd-lw-shift))
+        ^:mut ^I32 fx (+ (+ x w) (rd-lw-inline windows p))
         ^I32 fy (+ py (rd-lw-at windows p (rd-lw-shift)))
         ^I32 lines (tx-lines texts box)
         ^I32 font (tx-font texts box)
@@ -806,6 +884,7 @@
         ^I32 colour (tx-colour texts box)
         ^I32 meta-at (- (tx-cell texts box 10 0) 1)
         ^I32 vf (tx-vflags texts box)
+        ^I32 bands (- vf (* 3 lines))
         ^Cells glyphs (new-cells) ^Cells actual (new-cells)
         ^:mut ^I32 at (tx-runs-at texts box)
         ^:mut ^I32 meta meta-at
@@ -813,13 +892,22 @@
         ^:mut ^I32 li 0
         ^:mut ^I32 wrote 0]
     (if (< at 0) (return 0))
+    (if (== mode (wm-vertical-lr)) (set lr 1))
+    (if (== mode (wm-sideways-lr)) (set back 1))
+    (if (== back 1)
+      (do (set px x) (set fx (+ x (rd-lw-inline windows p)))))
     (if (> (tx-decos texts box) 0)
-      (do (db-turn quad px py tape)
-          (set wrote (+ (+ wrote 2) (db-strokes texts runs windows p box fx fy (dk-beneath) quad tape)))
-          (dl-put-untransform tape)))
+      (if (== lr 1)
+        (set wrote (+ wrote (db-strokes-lr texts runs windows p box bands lines x py (dk-beneath) quad tape)))
+        (do (if (== back 1) (db-turn-back quad x y h tape) (db-turn quad px py tape))
+            (set wrote (+ (+ wrote 2) (db-strokes texts runs windows p box fx fy (dk-beneath) quad tape)))
+            (dl-put-untransform tape))))
     (while (< li lines)
       (let [^I32 count (cells-at runs at) ^:mut ^I32 g 0 ^:mut ^I32 shown 1]
         (if (>= to 0) (if (or (< li from) (>= li to)) (set shown 0)))
+        (if (== lr 1)
+          (do (set px (db-line-pivot runs bands li x shift))
+              (set fx (+ px (rd-lw-inline windows p)))))
         (while (< g count)
           (let [^I32 key (cells-at runs (+ (+ at 1) (* g 3)))
                 ^I32 code (quot key 65536)
@@ -868,7 +956,9 @@
                   (dl-put-transform tape quad)
                   (set wrote (+ wrote 1)))))
             (if (== shown 1)
-              (do (if (== flag 0) (do (db-turn quad px py tape) (set wrote (+ wrote 1))))
+              (do (if (== flag 0)
+                    (do (if (== back 1) (db-turn-back quad x y h tape) (db-turn quad px py tape))
+                        (set wrote (+ wrote 1))))
                   (if (or (< meta-at 0) (== mcode -1))
                     (dl-put-glyphs tape gfont size space colour glyphs)
                     (dl-put-text-run tape gfont (sh-synthesis-size size mcode) colour glyphs actual))
@@ -880,9 +970,11 @@
         (set at (+ (+ at 1) (* count 3)))
         (set li (+ li 1))))
     (if (> (tx-decos texts box) 0)
-      (do (db-turn quad px py tape)
-          (set wrote (+ (+ wrote 2) (db-strokes texts runs windows p box fx fy (dk-through) quad tape)))
-          (dl-put-untransform tape)))
+      (if (== lr 1)
+        (set wrote (+ wrote (db-strokes-lr texts runs windows p box bands lines x py (dk-through) quad tape)))
+        (do (if (== back 1) (db-turn-back quad x y h tape) (db-turn quad px py tape))
+            (set wrote (+ (+ wrote 2) (db-strokes texts runs windows p box fx fy (dk-through) quad tape)))
+            (dl-put-untransform tape))))
     (return wrote)))
 
 (defn ^I32 db-glyphs [^Cells texts ^Cells runs ^Cells windows ^I32 p
@@ -980,14 +1072,18 @@
       (return wrote))))
 
 (defn ^I32 db-glyphs-in [^Cells texts ^Cells runs ^Cells windows ^I32 p
-                         ^I32 box ^I32 x ^I32 y ^I32 w ^I32 mode
+                         ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^I32 mode
                          ^:mut ^Cells quad ^:mut ^Cells tape]
-  (comment "`db-glyphs` in the fragment's writing mode (B9): a `vertical-rl`")
-  (comment "or `sideways-rl` fragment's text is turned about its top-right")
-  (comment "corner (`db-vertical-text`); mathematics keeps its own frame.")
-  (if (or (== mode (wm-vertical-rl)) (== mode (wm-sideways-rl)))
+  (comment "`db-glyphs` in the fragment's writing mode (B9): a vertical")
+  (comment "fragment's text is turned onto the page (`db-vertical-text`) --")
+  (comment "a `-lr` one only where the text pass set it vertically")
+  (comment "(`tx-vflags`, with its line bands); mathematics keeps its own")
+  (comment "frame.")
+  (if (or (or (== mode (wm-vertical-rl)) (== mode (wm-sideways-rl)))
+          (and (or (== mode (wm-vertical-lr)) (== mode (wm-sideways-lr)))
+               (>= (tx-vflags texts box) 0)))
     (if (and (!= (tx-font texts box) -1157) (!= (tx-space texts box) (bg-none)))
-      (return (db-vertical-text texts runs windows p box (+ x w) y quad tape))))
+      (return (db-vertical-text texts runs windows p box x y w h mode quad tape))))
   (return (db-glyphs texts runs windows p box x y quad tape)))
 
 ;; Native glyph copies retain the original logical text, as Chrome prints
@@ -1044,11 +1140,11 @@
     (if (== op (dl-clip-pop)) (do (dl-put-unclip out) (set wrote (+ wrote 1))))
     (set at (dl-next src at))))
   (return wrote)))
-(defn ^I32 db-text-shadows [^Cells radii ^Cells texts ^Cells runs ^Cells windows ^I32 p ^I32 box ^I32 x ^I32 y ^I32 w ^I32 mode ^:mut ^Cells quad ^:mut ^Cells tape]
+(defn ^I32 db-text-shadows [^Cells radii ^Cells texts ^Cells runs ^Cells windows ^I32 p ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^I32 mode ^:mut ^Cells quad ^:mut ^Cells tape]
  (let [^I32 start (sv-start radii) ^:mut ^I32 at (sv-last radii box) ^Cells local (new-cells) ^Cells source (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 wrote 0]
   (while (< i (tx-stride)) (do (cells-push local (tx-cell texts box i 0)) (set i (+ i 1))))
   (cells-set local 4 0) (cells-set local 5 -1)
-  (db-glyphs-in local runs windows p 0 x y w mode quad source)
+  (db-glyphs-in local runs windows p 0 x y w h mode quad source)
   (if (== (cells-len source) 0) (return 0))
   (while (>= at start)
    (do (if (!= (cells-at radii at) box) (return wrote))
@@ -1059,11 +1155,11 @@
       (if (> blur 0) (do (dl-put-unblur tape) (set wrote (+ wrote 2))))))
     (set at (- at 7)))) (return wrote)))
 
-(defn ^I32 db-transparent-foreground [^Cells texts ^Cells runs ^Cells windows ^I32 p ^I32 box ^I32 x ^I32 y ^I32 w ^I32 mode ^:mut ^Cells quad ^:mut ^Cells tape]
+(defn ^I32 db-transparent-foreground [^Cells texts ^Cells runs ^Cells windows ^I32 p ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^I32 mode ^:mut ^Cells quad ^:mut ^Cells tape]
  (let [^Cells local (new-cells) ^Cells source (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 at 0 ^:mut ^I32 written 2]
   (while (< i (tx-stride)) (do (cells-push local (tx-cell texts box i 0)) (set i (+ i 1))))
   (cells-set local 4 0) (cells-set local 5 -16777216)
-  (db-glyphs-in local runs windows p 0 x y w mode quad source)
+  (db-glyphs-in local runs windows p 0 x y w h mode quad source)
   (if (== (cells-len source) 0) (return 0))
   (dl-put-text-mode tape 3)
   (while (< at (cells-len source))
@@ -2576,12 +2672,12 @@
                             (if (== pic 0)
                               (do (if (or (and (< shadow-start (cells-len radii)) (== (sv-has radii box 2) 1)) (and (== filter-programs 1) (== (tx-space texts box) (bg-none))))
                                     (do (if (== tagged 1) (dl-put-owner tape -1))
-                                        (set wrote (+ wrote (db-text-shadows radii texts runs windows p box x y w fmode quad tape)))
+                                        (set wrote (+ wrote (db-text-shadows radii texts runs windows p box x y w h fmode quad tape)))
                                         (if (== tagged 1)
                                           (if (== (rd-lw-repeated windows p) 1) (dl-put-owner tape -1) (dl-put-owner tape box)))
                                         (if (== (tx-space texts box) (bg-none))
-                                          (set wrote (+ wrote (db-transparent-foreground texts runs windows p box x y w fmode quad tape))))))
-                                  (let [^I32 g (db-glyphs-in texts runs windows p box x y w fmode quad tape)]
+                                          (set wrote (+ wrote (db-transparent-foreground texts runs windows p box x y w h fmode quad tape))))))
+                                  (let [^I32 g (db-glyphs-in texts runs windows p box x y w h fmode quad tape)]
                                     (set wrote (+ wrote g)))))
                             (if (>= clip 0) (dl-put-unclip tape))
                             (if (== tagged 1) (dl-put-owner tape -1))))))
