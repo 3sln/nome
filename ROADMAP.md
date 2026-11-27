@@ -16230,6 +16230,13 @@ issues if nome ever needs them.
 
 ## Parking lot
 
+- **A vertical underline can land on the next page's fragment (D1355 note).**
+  When the font fills the whole line, the underline sits outside its own
+  line's band, and at a page break the stroke is drawn with the following
+  page's fragment instead of its line's. `vertical-rl` did this before
+  D1355 (which matches strokes to lines by a per-line count when turning);
+  the D1355 test comment records it. Needs a fixture and a decision on which
+  fragment owns a stroke outside its line's band.
 - **Complex-script shaping left by D1356 (B9).** USE's vowel constraints
   (`hb-ot-shaper-vowel-constraints.cc`: a dotted circle inserted before an
   independent vowel plus a matra that spells another vowel, Devanagari to
