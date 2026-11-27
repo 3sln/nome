@@ -616,7 +616,7 @@ The property table and curated status above govern the rendering claim.
 | `text-transform` | `none`, `uppercase`, `lowercase`, `capitalize`, `full-width`, `full-size-kana` |
 | `unicode-bidi` | `normal`, `embed`, `isolate`, `bidi-override`, `isolate-override`, `plaintext` |
 | `special-casing` | `tr`, `az`, `lt` |
-| `hyphen-language` | `en`, `de`, `fr`, `es`, `it`, `nl`, `pt`, `da` |
+| `hyphen-language` | `en`, `de`, `fr`, `es`, `it`, `nl`, `pt`, `da`, `sv`, `hu` |
 | `lang-attr` | `lang` |
 | `float-side` | `left`, `right`, `footnote`, `-nome-column-footnote` |
 | `out-of-flow` | `absolute`, `fixed` |

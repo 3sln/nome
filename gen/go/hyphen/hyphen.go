@@ -20,93 +20,115 @@ func HyLower(cp int32) int32 {
 }
 
 func HyLeft(dictionary int32) int32 {
-	return hyphtable.HyphDictionaries[dictionary*5+3]
+	return hyphtable.HyphDictionaries[dictionary*4+1]
 }
 
 func HyRight(dictionary int32) int32 {
-	return hyphtable.HyphDictionaries[dictionary*5+4]
+	return hyphtable.HyphDictionaries[dictionary*4+2]
 }
 
-func hyRow(dictionary int32, row int32, field int32) int32 {
-	if dictionary == 0 {
-		return hyphtable.HyphRows[row*5+field]
-	}
-	var base int32 = row * 5
-	if field == 0 {
-		return hyphtable.HyExtraRow(base) + (32768 * hyphtable.HyExtraRow(base+1))
-	}
-	if field == 2 {
-		return hyphtable.HyExtraRow(base+2) + (32768 * hyphtable.HyExtraRow(base+3))
-	}
-	var packed int32 = hyphtable.HyExtraRow(base + 4)
-	if field == 1 {
-		return packed / 1024
-	}
-	if field == 3 {
-		return (packed / 32) % 32
-	}
-	return packed % 32
-}
-
-func hyLetterAt(dictionary int32, i int32) int32 {
-	if dictionary == 0 {
-		return hyphtable.HyphChars[i]
-	}
-	return hyphtable.HyExtraChar(i)
-}
-
-func hyScoreAt(dictionary int32, i int32) int32 {
-	if dictionary == 0 {
-		return hyphtable.HyphValues[i]
-	}
-	return hyphtable.HyExtraValue(i)
-}
-
-func hyCompare(word *port.Cells, from int32, span int32, row int32, dictionary int32) int32 {
-	wordV := word.V
-	// Compare a substring and a pattern by code point. A prefix sorts first.
-	if (from + span) > int32(len(wordV)) {
-		return -1
-	}
-	var off int32 = hyRow(dictionary, row, 0)
-	var plen int32 = hyRow(dictionary, row, 1)
+func hyFixed(at int32, n int32) int32 {
+	// A number written in `n` units, high first.
+	var x int32 = 0
 	var i int32 = 0
-	for i < span {
-		if i >= plen {
-			return 1
-		}
-		var a int32 = wordV[from+i]
-		var b int32 = hyLetterAt(dictionary, off+i)
-		if a < b {
-			return -1
-		}
-		if a > b {
-			return 1
-		}
+	for i < n {
+		x = (x * 64) + hyphtable.HyUnit(at+i)
 		i += 1
 	}
-	if plen > span {
-		return -1
-	}
-	return 0
+	return x
 }
 
-func hyFind(word *port.Cells, from int32, span int32, dictionary int32, first int32, end int32) int32 {
-	var lo int32 = first
-	var hi int32 = end - 1
+func hyVarint(at int32) int32 {
+	// A varint -- five bits a unit, low first, 32 on all but the last --
+	// as its value times 8 plus the units it took.
+	var x int32 = 0
+	var scale int32 = 1
+	var n int32 = 0
+	var more int32 = 1
+	for more == 1 {
+		var u int32 = hyphtable.HyUnit(at + n)
+		n += 1
+		if u < 32 {
+			x += u * scale
+			more = 0
+		} else {
+			x += (u - 32) * scale
+			scale *= 32
+		}
+	}
+	return (x * 8) + n
+}
+
+func hySymbol(header int32, cp int32) int32 {
+	// A letter's index in the dictionary's alphabet, or -1.
+	var lo int32 = 0
+	var hi int32 = hyphtable.HyUnit(header) - 1
 	for lo <= hi {
 		var mid int32 = lo + ((hi - lo) / 2)
-		var cmp int32 = hyCompare(word, from, span, mid, dictionary)
-		if cmp == 0 {
+		var letter int32 = hyFixed((header+1)+(mid*3), 3)
+		if letter == cp {
 			return mid
 		}
-		if cmp < 0 {
-			hi = mid - 1
-		} else {
+		if letter < cp {
 			lo = mid + 1
+		} else {
+			hi = mid - 1
 		}
 	}
 	return -1
+}
+
+func hyChild(first int32, symbol int32) int32 {
+	// The record among the siblings from `first` whose letter is
+	// `symbol`, or -1. Siblings are sorted, so a larger one ends it.
+	if symbol < 0 {
+		return -1
+	}
+	var at int32 = first
+	for at >= 0 {
+		var letter int32 = hyphtable.HyUnit(at)
+		if letter == symbol {
+			return at
+		}
+		if letter > symbol {
+			return -1
+		}
+		var packed int32 = hyVarint(at + 1)
+		var flags int32 = packed / 8
+		if (flags % 2) == 1 {
+			return -1
+		}
+		at = (at + 1) + (packed % 8)
+		if ((flags / 2) % 2) == 1 {
+			var skip int32 = hyVarint(at)
+			at = (at + (skip % 8)) + (skip / 8)
+		}
+	}
+	return -1
+}
+
+func hyOwn(alts int32, slot int32) int32 {
+	// The point an entry, whose point count is at `alts`, has at gap
+	// `slot` of its pattern, or -1.
+	var n int32 = hyphtable.HyUnit(alts)
+	var at int32 = alts + 1
+	var i int32 = 0
+	for i < n {
+		if hyphtable.HyUnit(at) == slot {
+			return at
+		}
+		at = (at + 2) + (3 * hyphtable.HyUnit(at+1))
+		i += 1
+	}
+	return -1
+}
+
+func HyAltLength(alt int32) int32 {
+	return hyphtable.HyUnit(alt + 1)
+}
+
+func HyAltLetter(alt int32, i int32) int32 {
+	return hyFixed((alt+2)+(i*3), 3)
 }
 
 func hyDottedLetter(dotted *port.Cells, cp int32, dictionary int32) int32 {
@@ -126,20 +148,95 @@ func hyDottedLetter(dotted *port.Cells, cp int32, dictionary int32) int32 {
 	return 0
 }
 
-func hyPointsIn(word *port.Cells, dotted *port.Cells, out *port.Cells, dictionary int32) int32 {
+func hyApply(out *port.Cells, alt *port.Cells, entry int32, at int32, hasAlts int32) int32 {
+	outV := out.V
+	altV := alt.V
+	// One pattern's entry, the pattern starting at dotted's `at`.
+	var start int32 = hyphtable.HyUnit(entry)
+	var width int32 = hyphtable.HyUnit(entry + 1)
+	var alts int32 = (entry + 2) + width
+	var ownCount int32 = hyphtable.HyUnit(alts)
+	var v int32 = 0
+	for v < width {
+		var slot int32 = (at + start) + v
+		var value int32 = hyphtable.HyUnit((entry + 2) + v)
+		if slot < int32(len(outV)) {
+			var held int32 = outV[slot]
+			if value > held {
+				outV[slot] = value
+				if hasAlts == 1 {
+					altV[slot] = hyOwn(alts, start+v)
+				}
+			}
+			if (value == held) && (ownCount > 0) {
+				var own int32 = hyOwn(alts, start+v)
+				if own >= 0 {
+					altV[slot] = own
+				}
+			}
+		}
+		v += 1
+	}
+	return 0
+}
+
+func hyWalk(dotted *port.Cells, out *port.Cells, alt *port.Cells, header int32, at int32, hasAlts int32) int32 {
+	dottedV := dotted.V
+	// Every pattern starting at dotted's `at`, shortest first: the
+	// walk down the trie along the word's symbols.
+	var dn int32 = int32(len(dottedV))
+	var size int32 = hyphtable.HyUnit(header)
+	var first int32 = dottedV[at]
+	if first < 0 {
+		return 0
+	}
+	var relative int32 = hyFixed((header+1)+((size*3)+(first*4)), 4)
+	var node int32 = -1
+	var k int32 = at
+	if relative > 0 {
+		node = header + relative
+	}
+	for node >= 0 {
+		var packed int32 = hyVarint(node + 1)
+		var flags int32 = packed / 8
+		var entry int32 = flags / 4
+		var kids int32 = (flags / 2) % 2
+		var child int32 = (node + 1) + (packed % 8)
+		if (kids == 1) && ((flags % 2) == 0) {
+			child += hyVarint(child) % 8
+		}
+		if entry > 0 {
+			hyApply(out, alt, header+hyFixed((header+1)+((size*7)+((entry-1)*4)), 4), at, hasAlts)
+		}
+		node = -1
+		k += 1
+		if (kids == 1) && (k < dn) {
+			node = hyChild(child, dottedV[k])
+		}
+	}
+	return 0
+}
+
+func hyPointsIn(word *port.Cells, dotted *port.Cells, out *port.Cells, alt *port.Cells, dictionary int32) int32 {
 	wordV := word.V
 	// The priority at every position of the word, highest wins.
 	//
 	// `dotted` is the word lower-cased with a dot at each end, because
 	// a pattern that begins with a dot is one that only matches at the
 	// start of a word -- the dot is how Liang wrote `word boundary`
-	// and it is a character in the table like any other.
+	// and it is a character in the table like any other. Once built it
+	// is rewritten as the dictionary's symbols, -1 for a letter no
+	// pattern has.
 	//
 	// `out` comes back with one priority per position of DOTTED plus
 	// one, which is one more than the word has letters: position i is
 	// the gap before dotted's character i, so the caller's break after
 	// k letters is out's i = k + 1.
+	//
+	// `alt` is empty for a dictionary with no non-standard points, and
+	// otherwise holds the winning insert at each position, or -1.
 	var n int32 = int32(len(wordV))
+	var hasAlts int32 = hyphtable.HyphDictionaries[dictionary*4+3]
 	port.CellsDrop(dotted, 0)
 	port.CellsPush(dotted, 46)
 	var i int32 = 0
@@ -151,45 +248,32 @@ func hyPointsIn(word *port.Cells, dotted *port.Cells, out *port.Cells, dictionar
 	var dn int32 = port.CellsLen(dotted)
 	var k int32 = 0
 	port.CellsDrop(out, 0)
+	port.CellsDrop(alt, 0)
 	for k <= dn {
 		port.CellsPush(out, 0)
+		if hasAlts == 1 {
+			port.CellsPush(alt, -1)
+		}
 		k += 1
 	}
-	var first int32 = hyphtable.HyphDictionaries[dictionary*5+0]
-	var end int32 = hyphtable.HyphDictionaries[dictionary*5+1]
-	var longest int32 = hyphtable.HyphDictionaries[dictionary*5+2]
+	var header int32 = hyphtable.HyphDictionaries[dictionary*4+0]
+	var s int32 = 0
 	var at int32 = 0
+	if header < 0 {
+		return 0
+	}
+	for s < dn {
+		port.CellsSet(dotted, s, hySymbol(header, port.CellsAt(dotted, s)))
+		s += 1
+	}
 	for at < (dn - 1) {
-		var span int32 = 1
-		var room int32 = dn - at
-		for span <= longest {
-			if span <= room {
-				var row int32 = hyFind(dotted, at, span, dictionary, first, end)
-				if row >= 0 {
-					var voff int32 = hyRow(dictionary, row, 2)
-					var vlen int32 = hyRow(dictionary, row, 3)
-					var start int32 = hyRow(dictionary, row, 4)
-					var v int32 = 0
-					for v < vlen {
-						var slot int32 = (at + start) + v
-						var value int32 = hyScoreAt(dictionary, voff+v)
-						if slot <= dn {
-							if value > port.CellsAt(out, slot) {
-								port.CellsSet(out, slot, value)
-							}
-						}
-						v += 1
-					}
-				}
-			}
-			span += 1
-		}
+		hyWalk(dotted, out, alt, header, at, hasAlts)
 		at += 1
 	}
 	return 0
 }
 
-func HyBreaksIn(word *port.Cells, dotted *port.Cells, out *port.Cells, left int32, right int32, dictionary int32) int32 {
+func HyBreaksIn(word *port.Cells, dotted *port.Cells, out *port.Cells, alt *port.Cells, left int32, right int32, dictionary int32) int32 {
 	wordV := word.V
 	// Where the word may break: one cell per break, counted in
 	// LETTERS, so 2 means `after two letters`. `out` is reused for the
@@ -199,8 +283,11 @@ func HyBreaksIn(word *port.Cells, dotted *port.Cells, out *port.Cells, left int3
 	// which is `hyphenate-limit-chars` and is the caller's: American
 	// English wants two and three, the dictionary says so in a header
 	// this reader ignores, and CSS lets a stylesheet say otherwise.
+	// `alt` comes back beside `out`: each break's non-standard insert
+	// (`hy-alt-length`, `hy-alt-letter`), or -1 for a plain break.
 	var n int32 = int32(len(wordV))
-	hyPointsIn(word, dotted, out, dictionary)
+	hyPointsIn(word, dotted, out, alt, dictionary)
+	var hasAlt int32 = port.CellsLen(alt)
 	var i int32 = 0
 	var keep int32 = 0
 	for i < port.CellsLen(out) {
@@ -209,6 +296,9 @@ func HyBreaksIn(word *port.Cells, dotted *port.Cells, out *port.Cells, left int3
 			if after >= left {
 				if after <= (n - right) {
 					port.CellsSet(out, keep, after)
+					if hasAlt > 0 {
+						port.CellsSet(alt, keep, port.CellsAt(alt, i))
+					}
 					keep += 1
 				}
 			}
@@ -216,11 +306,20 @@ func HyBreaksIn(word *port.Cells, dotted *port.Cells, out *port.Cells, left int3
 		i += 1
 	}
 	port.CellsDrop(out, keep)
+	if hasAlt > 0 {
+		port.CellsDrop(alt, keep)
+	} else {
+		var k int32 = 0
+		for k < keep {
+			port.CellsPush(alt, -1)
+			k += 1
+		}
+	}
 	return 0
 }
 
-func HyBreaks(word *port.Cells, dotted *port.Cells, out *port.Cells, left int32, right int32) int32 {
-	return HyBreaksIn(word, dotted, out, left, right, 0)
+func HyBreaks(word *port.Cells, dotted *port.Cells, out *port.Cells, alt *port.Cells, left int32, right int32) int32 {
+	return HyBreaksIn(word, dotted, out, alt, left, right, 0)
 }
 
 func hyProbeCp(i int32) int32 {
@@ -265,13 +364,14 @@ func Probe(word *port.Cells, dotted *port.Cells, out *port.Cells) int32 {
 	// are where an arm could be off by one without the patterns
 	// noticing.
 	var acc int32 = 419
+	var alt *port.Cells = port.NewCells()
 	var i int32 = 0
 	port.CellsDrop(word, 0)
 	for i < 11 {
 		port.CellsPush(word, hyProbeCp(i))
 		i += 1
 	}
-	hyPointsIn(word, dotted, out, 0)
+	hyPointsIn(word, dotted, out, alt, 0)
 	var n int32 = port.CellsLen(out)
 	var k int32 = 0
 	acc = (acc * 31) + (n + 1)
@@ -281,7 +381,7 @@ func Probe(word *port.Cells, dotted *port.Cells, out *port.Cells) int32 {
 	}
 	var lim int32 = 1
 	for lim <= 3 {
-		HyBreaks(word, dotted, out, lim, lim)
+		HyBreaks(word, dotted, out, alt, lim, lim)
 		var bn int32 = port.CellsLen(out)
 		var b int32 = 0
 		acc = (acc * 31) + (bn + 1)

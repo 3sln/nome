@@ -697,27 +697,104 @@ public static class Lines {
         }
         return 0;
     }
-    public static int LnHyphensIn(nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells @out, int from, int to, int dictionary, int left, int right, int minimum) {
+    internal static int LnComposeWord(nome.Port.Cells text, int from, int to, nome.Port.Cells word, nome.Port.Cells origin) {
+        // UAX #15 NFC of the word `text[from, to)`, for patterns written
+        // composed. Each run from a starter (combining class 0) to the
+        // next is composed alone and `origin` gets, per composed character,
+        // the source index a break before it lands on, or -1 inside a run,
+        // and the end. Runs compose alone exactly when their concatenation
+        // is the whole word's NFC (Hangul jamo and the starters that
+        // compose backward are the exceptions); otherwise `word` is left
+        // as the source and 0 is returned.
+        nome.Port.Cells piece = nome.Port.NewCells();
+        nome.Port.Cells made = nome.Port.NewCells();
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        nome.Port.Cells joined = nome.Port.NewCells();
+        nome.Port.Cells whole = nome.Port.NewCells();
+        int s = from;
+        nome.Port.CellsDrop(origin, 0);
+        while (s < to) {
+            int t = s + 1;
+            while ((t < to) && (Normalize.NzCccOf(nome.Port.CellsAt(text, t)) != 0)) {
+                t += 1;
+            }
+            nome.Port.CellsDrop(piece, 0);
+            int c = s;
+            while (c < t) {
+                nome.Port.CellsPush(piece, nome.Port.CellsAt(text, c));
+                c += 1;
+            }
+            Normalize.NzNfc(piece, made, tmp);
+            int m = 0;
+            while (m < nome.Port.CellsLen(made)) {
+                nome.Port.CellsPush(joined, nome.Port.CellsAt(made, m));
+                if (m == 0) {
+                    nome.Port.CellsPush(origin, s);
+                } else {
+                    nome.Port.CellsPush(origin, -1);
+                }
+                m += 1;
+            }
+            s = t;
+        }
+        nome.Port.CellsPush(origin, to);
+        nome.Port.CellsDrop(piece, 0);
+        int w = from;
+        while (w < to) {
+            nome.Port.CellsPush(piece, nome.Port.CellsAt(text, w));
+            w += 1;
+        }
+        Normalize.NzNfc(piece, whole, tmp);
+        if (nome.Port.CellsLen(whole) != nome.Port.CellsLen(joined)) {
+            return 0;
+        }
+        int q = 0;
+        while (q < nome.Port.CellsLen(whole)) {
+            if (nome.Port.CellsAt(whole, q) != nome.Port.CellsAt(joined, q)) {
+                return 0;
+            }
+            q += 1;
+        }
+        nome.Port.CellsDrop(word, 0);
+        int r = 0;
+        while (r < nome.Port.CellsLen(joined)) {
+            nome.Port.CellsPush(word, nome.Port.CellsAt(joined, r));
+            r += 1;
+        }
+        return 1;
+    }
+    public static int LnHyphensIn(nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells galt, nome.Port.Cells @out, nome.Port.Cells oalt, int from, int to, int dictionary, int left, int right, int minimum) {
         // Append automatic break indices for a same-language span. Skip words
         // straddling a language change. These are positions into the source,
         // and only grapheme boundaries may become break opportunities.
         // A negative minimum keeps the dictionary's own character counts.
+        // `oalt` gets each break's non-standard insert beside `out`, or -1.
+        // A word with a combining mark is matched in NFC (`ln-compose-word`).
         int i = from;
         int n = nome.Port.CellsLen(text);
+        nome.Port.Cells origin = nome.Port.NewCells();
         while (i < to) {
             if (LnLetter(nome.Port.CellsAt(text, i), dictionary) == 0) {
                 i += 1;
             } else {
                 int end = i;
                 int scanning = 1;
+                int marked = 0;
+                int composed = 0;
                 nome.Port.CellsDrop(word, 0);
                 while ((end < to) && (scanning == 1)) {
                     if (LnLetter(nome.Port.CellsAt(text, end), dictionary) == 1) {
+                        if (nome.Port.CellsAt(text, end) >= 768) {
+                            marked = 1;
+                        }
                         nome.Port.CellsPush(word, nome.Port.CellsAt(text, end));
                         end += 1;
                     } else {
                         scanning = 0;
                     }
+                }
+                if ((marked == 1) && (dictionary != 0)) {
+                    composed = LnComposeWord(text, i, end, word, origin);
                 }
                 int whole = 1;
                 if ((i == from) && (from > 0)) {
@@ -736,14 +813,20 @@ public static class Lines {
                         length = LnHyphenCharacters(text, i, end);
                     }
                     if ((length >= minimum) && ((length - left) >= right)) {
-                        Hyphen.HyBreaksIn(word, dotted, got, left, right, dictionary);
+                        Hyphen.HyBreaksIn(word, dotted, got, galt, left, right, dictionary);
                         int k = 0;
                         int prefix = 0;
                         int countedTo = i;
                         while (k < nome.Port.CellsLen(got)) {
                             int at = i + nome.Port.CellsAt(got, k);
                             int enough = 1;
-                            if (minimum >= 0) {
+                            if (composed == 1) {
+                                at = nome.Port.CellsAt(origin, nome.Port.CellsAt(got, k));
+                                if (at < 0) {
+                                    enough = 0;
+                                }
+                            }
+                            if ((minimum >= 0) && (enough == 1)) {
                                 prefix += LnHyphenCharacters(text, countedTo, at);
                                 countedTo = at;
                                 if ((at <= i) || (at >= end) || (prefix < left) || ((length - prefix) < right)) {
@@ -752,6 +835,7 @@ public static class Lines {
                             }
                             if ((enough == 1) && ((dictionary == 0) || (Graphemes.GrBreakFrom(text, i, at) == 1))) {
                                 nome.Port.CellsPush(@out, at);
+                                nome.Port.CellsPush(oalt, nome.Port.CellsAt(galt, k));
                             }
                             k += 1;
                         }
@@ -768,7 +852,7 @@ public static class Lines {
             return 0;
         }
         int to = nome.Port.CellsLen(text);
-        return LnHyphensIn(text, word, dotted, got, @out, 0, to, 0, left, right, -1);
+        return LnHyphensIn(text, word, dotted, got, nome.Port.NewCells(), @out, nome.Port.NewCells(), 0, to, 0, left, right, -1);
     }
     internal static int LnHasPoint(nome.Port.Cells hyps, int at) {
         // Is `at` one of the hyphenation points? A SCAN, because a

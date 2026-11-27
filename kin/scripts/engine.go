@@ -9387,10 +9387,23 @@ func main() {
 		{"nl", "waterleiding", 2},
 		{"pt-BR", "extraordinário", 2},
 		{"da", "arbejdsplads", 2},
+		{"sv-SE", "järnvägsstation", 3},
 	} {
 		body := `<section lang="` + tc.lang + `"><p style="font:16px monospace;width:80px;hyphens:auto">` + tc.word + `</p></section>`
 		check("international hyphenation: "+tc.lang, fmt.Sprint(linesOf(body)), fmt.Sprint(tc.lines))
 	}
+	// UAX #15: the hyph-utf8 patterns are NFC, so a word typed decomposed
+	// (e + U+0301) is matched after canonical composition and its breaks map
+	// back to source grapheme boundaries. 40px holds four 9.6px glyphs, so
+	// `ré-ap-pa-ri-tion` is five lines; matched decomposed, the first point
+	// would be `réap-` and the word could not keep to four glyphs a line.
+	nfdLines := func(lang, word string) int {
+		return linesOf(`<p lang="` + lang + `" style="font:16px monospace;width:40px;hyphens:auto">` + word + `</p>`)
+	}
+	check("international hyphenation: a decomposed word is matched composed",
+		fmt.Sprint(nfdLines("fr", "réapparition"), nfdLines("fr", "re&#x301;apparition")), "5 5")
+	check("international hyphenation: a decomposed capital is matched composed",
+		fmt.Sprint(nfdLines("fr", "RE&#x301;APPARITION")), "5")
 	check("international hyphenation: inline language",
 		fmt.Sprint(linesOf(`<p lang="zxx" style="font:16px monospace;width:80px;hyphens:auto"><span lang="es">extraordinario</span></p>`)),
 		"2")
@@ -9466,6 +9479,22 @@ func main() {
 			"1 0")
 		check("hyphenation controls: the inline run supplies the character limits",
 			fmt.Sprint(linesOf(`<p lang=es style="font:16px monospace;width:80px;hyphens:auto"><span style="hyphenate-limit-chars:15">extraordinario</span></p>`)), "1")
+		// P3.12 NON-STANDARD HYPHENATION: Hungarian's `as5szon2y/sz=,2,1`
+		// breaks `asszony` as `asz-szony`, so the first line prints a `z` the
+		// source does not have there, and keeps the case of the letter before.
+		hungarian := func(word string, cp int32) int {
+			return marks(`width:40px;hyphens:auto`, `<span lang="hu">`+word+`</span>`, cp)
+		}
+		check("non-standard hyphenation: the break adds the dictionary's letters",
+			fmt.Sprint(hungarian("asszony", 's'), hungarian("asszony", 'z'),
+				hungarian("asszony", 0x2010)+hungarian("asszony", '-')), "1 1 1")
+		check("non-standard hyphenation: the added letters follow the case before",
+			fmt.Sprint(hungarian("ASSZONY", 'S'), hungarian("ASSZONY", 'Z'), hungarian("Asszony", 'z'), hungarian("Asszony", 'Z')), "1 1 1 0")
+		check("non-standard hyphenation: a custom hyphen string follows the letters",
+			fmt.Sprint(marks(`width:40px;hyphens:auto;hyphenate-character:'='`, `<span lang="hu">asszony</span>`, '='),
+				marks(`width:40px;hyphens:auto;hyphenate-character:'='`, `<span lang="hu">asszony</span>`, 'z')), "1 1")
+		check("non-standard hyphenation: a plain break in the same dictionary adds nothing",
+			fmt.Sprint(linesOf(`<p lang="hu" style="font:16px monospace;width:50px;hyphens:auto">pénztárgép</p>`)), "3")
 		softLimit := func(value string) int {
 			return linesOf(`<p style="font:16px monospace;width:42px;hyphenate-limit-chars:` + value + `">AB&shy;CDEF</p>`)
 		}

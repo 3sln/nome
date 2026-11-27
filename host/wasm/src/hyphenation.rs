@@ -16,15 +16,12 @@ pub fn ready() -> bool {
     loaded
 }
 
-pub fn get(index: i32, start: usize, count: usize) -> i32 {
-    if index < 0 || index as usize >= count {
+pub fn get(index: i32) -> i32 {
+    if index < 0 || index as usize >= PACK_BYTES {
         return 0;
     }
     DATA.with(|data| match data.get() {
-        Some(bytes) => {
-            let at = (start + index as usize) * 2;
-            u16::from_le_bytes([bytes[at], bytes[at + 1]]) as i32
-        }
+        Some(bytes) => bytes[index as usize] as i32,
         None => 0,
     })
 }

@@ -2873,13 +2873,25 @@ case-insensitive. An empty or unsupported language supplies no automatic
 breaks. Adjacent runs with the same dictionary are treated as one span for
 word finding. When a word crosses a language change it receives no dictionary
 breaks. The bundled dictionaries cover English (US), Danish, Dutch, French,
-German (reformed spelling), Italian, Portuguese and Spanish. By default, English and
+German (reformed spelling), Hungarian, Italian, Portuguese, Spanish and
+Swedish. By default, English and
 Portuguese leave two letters before and three after a break. The other
-dictionaries leave two on either side. Kin generates the pattern tables and
-exceptions from pinned sources. Native packages include all the tables.
+dictionaries leave two on either side. A word containing a combining mark is
+matched after UAX #15 canonical composition (NFC, the patterns' form), and
+each break maps back to a grapheme boundary of the source text. A
+non-standard pattern (libhyphen's `pat/change,start,cut`) can make a break
+add letters before the hyphen: Hungarian `asszony` breaks as `asz-szony`.
+The added letters take the case of the letter before the break, are
+measured with the hyphen string, and print with it. Only that shape is
+read; a change that removes letters or rewrites the text after the break is
+refused by the generator. Kin generates the pattern tables and
+exceptions from pinned sources, each dictionary a trie of its patterns in
+six-bit units that the matcher walks where it lies, with nothing decoded
+first. Native packages include all the tables, as two string literals.
 WebAssembly includes English directly. Its JavaScript SDK acquires the
-optional package during the first layout that needs another dictionary, then
-repeats that layout with the validated data.
+optional package -- the other dictionaries' units, the same bytes -- during
+the first layout that needs another dictionary, then repeats that layout
+with the validated data.
 See [the dictionary inventory](test/hyphen/README.md).
 
 ### 5.2 Host ports (hand-written per target, kin-tagged, linkage annotated)

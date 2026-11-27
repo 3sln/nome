@@ -30,7 +30,7 @@ def main():
         for name in ('package.json', 'index.mjs'):
             shutil.copyfile(Path(__file__).with_name(name), stage / name)
         notices = [ROOT / f'release/hyphenation/Hyphenation-{group}.txt'
-                   for group in ('MIT', 'Portuguese')]
+                   for group in ('MIT', 'Portuguese', 'Swedish', 'Hungarian')]
         (stage / 'THIRD_PARTY_NOTICES.md').write_text(
             '# Hyphenation pattern notices\n\n' +
             '\n'.join(path.read_text() for path in notices))

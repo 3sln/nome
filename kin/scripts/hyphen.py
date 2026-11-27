@@ -14,11 +14,28 @@ The digits are priorities -- the highest one at a position wins, and an ODD
 winner is a place the word may break. Liang's whole algorithm is that
 sentence plus a dictionary.
 
-The rows are sorted by their letters so the reader can binary-search them; the
-letters and the values live in two flat arrays because patterns vary in
-length and a fixed-width row would be mostly padding.
+EACH DICTIONARY IS A TRIE of its patterns' letters, written as six-bit units
+in one string literal (`nome.lang/units`) and walked where it lies by
+`nome.hyphen`: from each letter of the word the walk meets every pattern that
+starts there, shortest first. As arrays of numbers the ten dictionaries
+were 8.6 MB of Kin and 33 MB of Java, a store instruction per cell; as units
+they are under 0.9 MB in each. The layout is documented at `pack` below, and
+the generator reads every pattern back through the reader's walk before it
+writes anything.
+
+NON-STANDARD PATTERNS (libhyphen's README.nonstandard) are
+`pat1tern/change,start,cut`: where the pattern wins an odd point inside its
+change region, letters `start .. start + cut - 1` (1-based, a leading dot not
+counted) become `change`, whose `=` is the break. The reader supports the
+shape every pinned non-standard pattern reduces to once the unchanged letters
+are cancelled: the text after the break is the source's own, and `change`
+adds letters before the hyphen (Hungarian `asz-szony` for `asszony`). Each is
+a row of `hyph-alts` keyed by the pattern's row and the point's slot. A
+pattern whose change does not reduce to that shape keeps its points as plain
+breaks; the generator counts them and refuses a count it was not told.
 """
 from pathlib import Path
+from collections import Counter
 from hashlib import sha256
 import re
 import sys
@@ -28,10 +45,22 @@ IGNORED = ("%", "#", "LEFTHYPHENMIN", "RIGHTHYPHENMIN",
            "COMPOUNDLEFTHYPHENMIN", "COMPOUNDRIGHTHYPHENMIN", "NEXTLEVEL")
 
 root = Path(sys.argv[1])
-TEX_TAGS = ("de-1996", "fr", "es", "it", "nl", "pt", "da")
+TEX_TAGS = ("de-1996", "fr", "es", "it", "nl", "pt", "da", "sv")
+# LibreOffice dictionaries with non-standard patterns, after the TeX ones.
+DIC_TAGS = ("hu_HU",)
+# Non-standard points kept as plain breaks, by dictionary. Hungarian:
+# `gic5csetek/cs=,3,1 ,1,9`, whose change region holds no odd point.
+PLAIN_NONSTANDARD = {"hu_HU": 1}
+# Patterns over the presentation-form ligatures U+FB00-U+FB06 (`ﬁl5lye`),
+# copies of the plain-letter patterns for text a word processor ligated.
+# HTML text carries the letters, so the generator leaves these out and
+# counts them.
+LIGATURE_PATTERNS = {"hu_HU": 11703}
 
 pins = dict(reversed(line.split()) for line in (root / "SHA256SUMS").read_text().splitlines())
-expected_files = {"hyph_en_US.dic", *(f"tex/hyph-{tag}.tex" for tag in TEX_TAGS)}
+expected_files = {"hyph_en_US.dic", *(f"tex/hyph-{tag}.tex" for tag in TEX_TAGS),
+                  *(f"libreoffice/hyph_{tag}.dic" for tag in DIC_TAGS),
+                  *(f"libreoffice/README_hyph_{tag}.txt" for tag in DIC_TAGS)}
 if pins.keys() != expected_files:
     raise ValueError("hyphenation source pins do not match the dictionary list")
 for name, digest in pins.items():
@@ -39,21 +68,80 @@ for name, digest in pins.items():
         raise ValueError(f"hyphenation checksum mismatch: {name}")
 
 
-def parse_patterns(lines):
+def nonstandard(line, plain):
+    """Split `pat/change,start,cut` into the plain pattern and its points.
+
+    Returns the pattern text and {slot: insert}, where slot k is the gap
+    before the key's letter k and insert the letters added before the
+    hyphen there. Unsupported points are counted in `plain`.
+    """
+    pattern, change = line.split("/", 1)
+    fields = [field.strip() for field in change.split(",")]
+    if len(fields) < 3 or fields[0].count("=") != 1:
+        raise ValueError(f"unsupported non-standard pattern: {line!r}")
+    before_text, after_text = fields[0].split("=")
+    start, cut = int(fields[1]), int(fields[2])
+    pairs = parse(pattern)
+    key = "".join(letter for _, letter in pairs)
+    first = start - 1 + (1 if pattern.startswith(".") else 0)
+    region = key[first:first + cut]
+    if len(region) != cut:
+        raise ValueError(f"non-standard change outside its pattern: {line!r}")
+    points, odd = {}, 0
+    for slot, (digit, _) in enumerate(pairs):
+        if not digit or int(digit) % 2 == 0 or not first <= slot <= first + cut:
+            continue
+        odd += 1
+        kept_before, kept_after = region[:slot - first], region[slot - first:]
+        if after_text == kept_after and before_text.startswith(kept_before) \
+                and len(before_text) > len(kept_before):
+            points[slot] = before_text[len(kept_before):]
+        else:
+            plain.append(line)
+    if odd == 0:
+        plain.append(line)
+    return pattern, points
+
+
+def parse_patterns(lines, alternatives=None, plain=None):
     patterns = {}
     for line in lines:
         line = line.strip()
         if not line or line.startswith(IGNORED):
             continue
+        points = {}
+        if "/" in line and alternatives is not None:
+            line, points = nonstandard(line, plain)
         if not all(c.isalpha() or c in "0123456789.'’‐-" for c in line):
             raise ValueError(f"unsupported hyphenation pattern: {line!r}")
         tags, values = zip(*[(s, int(d or "0")) for d, s in parse(line)])
         key = "".join(tags)
         if key in patterns:
             old = patterns[key]
-            values = tuple(max(a, b) for a, b in zip(old, values))
+            merged = tuple(max(a, b) for a, b in zip(old, values))
+            if alternatives is not None and (points or key in alternatives):
+                raise ValueError(f"non-standard pattern repeated: {line!r}")
+            values = merged
         patterns[key] = values
+        if points:
+            alternatives[key] = points
     return patterns
+
+
+def dic_patterns(tag):
+    lines = (root / "libreoffice" / f"hyph_{tag}.dic").read_text(encoding="utf-8").splitlines()
+    if lines[0] != "UTF-8":
+        raise ValueError("expected a UTF-8 dictionary")
+    alternatives, plain = {}, []
+    ligated = [line for line in lines[1:] if any(0xFB00 <= ord(c) <= 0xFB06 for c in line)]
+    if len(ligated) != LIGATURE_PATTERNS[tag]:
+        raise ValueError(f"{tag}: {len(ligated)} ligature patterns")
+    patterns = parse_patterns([line for line in lines[1:]
+                               if not any(0xFB00 <= ord(c) <= 0xFB06 for c in line)],
+                              alternatives, plain)
+    if len(plain) != PLAIN_NONSTANDARD[tag]:
+        raise ValueError(f"{tag}: {len(plain)} non-standard points kept plain: {plain}")
+    return patterns, alternatives
 
 
 def english_patterns():
@@ -81,30 +169,204 @@ def tex_patterns(tag):
     return patterns
 
 
-def arrays(patterns):
-    chars, vals, rows = [], [], []
-    for key, weights in sorted(patterns.items()):
-        nonzero = [i for i, weight in enumerate(weights) if weight]
-        if not nonzero:
-            continue
-        start = nonzero[0]
-        values = weights[start:nonzero[-1] + 1]
-        rows.append((len(chars), len(key), len(vals), len(values), start))
-        chars.extend(map(ord, key))
-        vals.extend(values)
-    return chars, vals, rows
+# ------------------------------------------------------------------ the pack
+#
+# Six-bit units (`nome.lang/units`). A dictionary is, at its first unit:
+#
+#   [A]                    the alphabet's size, A < 64
+#   A x 3 units            its code points, ascending; a letter's SYMBOL is
+#                          its index
+#   A x 4 units            per symbol, the record of the one-letter prefix,
+#                          relative to the dictionary, or 0
+#   E x 4 units            per value entry, its offset from the dictionary
+#   the entries            [start count value... alt-count alt...], an alt
+#                          [slot length letter x 3 units...]
+#   the records            the trie in preorder
+#
+# A RECORD is a trie node seen from its parent: [symbol flags skip?
+# children...] where `flags` is a varint `last + 2 * children + 4 * entry`
+# (entry 0 is none, else the entry's index + 1), and `skip`, a varint, is
+# the length of the children and present when there are children and a
+# sibling after them. Siblings are sorted by symbol. A varint is five bits a
+# unit, low first, 32 set on all but the last.
+#
+# AN ENTRY is a pattern's values -- `start` leading zeros chopped, then
+# `count` priorities -- and its non-standard points, each the gap `slot` of
+# the pattern's letters and the letters it adds before the hyphen. Patterns
+# share entries: Hungarian's 94,116 patterns have 2,025 distinct ones, most
+# frequent first so the commonest index is the shortest varint.
 
 
-patterns = english_patterns()
-chars, vals, rows = arrays(patterns)
-maxlen = max(row[1] for row in rows)
+def varint(x):
+    assert 0 <= x < 1 << 20, x
+    out = []
+    while x >= 32:
+        out.append(32 | (x & 31))
+        x >>= 5
+    out.append(x)
+    return out
 
 
-def flat(xs, per=16, ind=" " * 9):
-    out = [ind + " ".join(str(x) for x in xs[i:i + per])
-           for i in range(0, len(xs), per)]
-    return "\n".join(out)[len(ind):]
+def fixed(x, n):
+    assert 0 <= x < 1 << (6 * n), (x, n)
+    return [(x >> (6 * (n - 1 - i))) & 63 for i in range(n)]
 
+
+def entry_of(key, weights, alternatives):
+    nonzero = [i for i, weight in enumerate(weights) if weight]
+    if not nonzero:
+        return None
+    start = nonzero[0]
+    return (start, tuple(weights[start:nonzero[-1] + 1]),
+            tuple(sorted(alternatives.get(key, {}).items())))
+
+
+def pack(patterns, alternatives):
+    """One dictionary's units, addressed from its first."""
+    alphabet = sorted({c for key in patterns for c in key})
+    assert len(alphabet) < 64 and all(ord(c) < 1 << 18 for c in alphabet)
+    symbol = {c: i for i, c in enumerate(alphabet)}
+    counts = Counter(entry for key, weights in patterns.items()
+                     if (entry := entry_of(key, weights, alternatives)))
+    ranked = sorted(counts, key=lambda entry: (-counts[entry], entry))
+    index = {entry: i for i, entry in enumerate(ranked)}
+    if set(alternatives) - {key for key, w in patterns.items() if entry_of(key, w, alternatives)}:
+        raise ValueError("a non-standard pattern without values")
+    root = {}
+    for key, weights in patterns.items():
+        node = None
+        children = root
+        for c in key:
+            node = children.setdefault(symbol[c], [{}, 0])
+            children = node[0]
+        entry = entry_of(key, weights, alternatives)
+        if entry is not None:
+            node[1] = index[entry] + 1
+    size = len(alphabet)
+    entries, offsets = [], []
+    for start, values, alts in ranked:
+        offsets.append(len(entries))
+        assert start < 64 and len(values) < 64 and len(alts) < 64
+        entries += [start, len(values), *values, len(alts)]
+        for slot, insert in alts:
+            assert slot < 64 and len(insert) < 64
+            entries += [slot, len(insert)] + [u for c in insert for u in fixed(ord(c), 3)]
+    entries_at = 1 + 7 * size + 4 * len(ranked)
+    records_at = entries_at + len(entries)
+
+    def records(children):
+        out, starts = [], {}
+        items = sorted(children.items())
+        for n, (s, (kids, entry)) in enumerate(items):
+            last = n == len(items) - 1
+            below = records(kids)[0] if kids else []
+            starts[s] = len(out)
+            out += [s] + varint(last + 2 * bool(kids) + 4 * entry)
+            if kids and not last:
+                out += varint(len(below))
+            out += below
+        return out, starts
+
+    body, starts = records(root)
+    return ([size] + [u for c in alphabet for u in fixed(ord(c), 3)]
+            + [u for s in range(size)
+               for u in fixed(records_at + starts[s] if s in starts else 0, 4)]
+            + [u for offset in offsets for u in fixed(entries_at + offset, 4)]
+            + entries + body)
+
+
+def points(units, at, word, starts=None, alphabets={}):
+    """The reader's walk, here so the generator can check what it wrote."""
+    def fixed_at(a, n):
+        x = 0
+        for i in range(n):
+            x = x * 64 + units[a + i]
+        return x
+
+    def varint_at(a):
+        x, shift, n = 0, 0, 0
+        while True:
+            u = units[a + n]
+            n += 1
+            x |= (u & 31) << shift
+            shift += 5
+            if u < 32:
+                return x, n
+    size = units[at]
+    key = (id(units), at)
+    if key not in alphabets:
+        alphabets[key] = {chr(fixed_at(at + 1 + 3 * i, 3)): i for i in range(size)}
+    symbols = [alphabets[key].get(c, -1) for c in word]
+    found = {}
+    for first in range(len(word)) if starts is None else starts:
+        s = symbols[first]
+        relative = fixed_at(at + 1 + 3 * size + 4 * s, 4) if s >= 0 else 0
+        node, k = (at + relative if relative else -1), first
+        while node >= 0:
+            flags, n = varint_at(node + 1)
+            child = node + 1 + n
+            if flags & 2 and not flags & 1:
+                child += varint_at(child)[1]
+            if flags >> 2:
+                entry = at + fixed_at(at + 1 + 7 * size + 4 * ((flags >> 2) - 1), 4)
+                count = units[entry + 1]
+                alts, a = {}, entry + 3 + count
+                for _ in range(units[entry + 2 + count]):
+                    length = units[a + 1]
+                    alts[units[a]] = "".join(chr(fixed_at(a + 2 + 3 * i, 3)) for i in range(length))
+                    a += 2 + 3 * length
+                found[word[first:k + 1]] = (units[entry], tuple(units[entry + 2:entry + 2 + count]),
+                                            tuple(sorted(alts.items())))
+            node, k = -1, k + 1
+            if flags & 2 and k < len(word) and symbols[k] >= 0:
+                while True:
+                    s, (f, n) = units[child], varint_at(child + 1)
+                    if s >= symbols[k]:
+                        node = child if s == symbols[k] else -1
+                        break
+                    if f & 1:
+                        break
+                    child += 1 + n
+                    if f & 2:
+                        skip, m = varint_at(child)
+                        child += m + skip
+    return found
+
+
+def checked(patterns, alternatives, units):
+    """Every pattern reads back as its entry, through the reader's walk."""
+    for key, weights in patterns.items():
+        if points(units, 0, key, (0,)).get(key) != entry_of(key, weights, alternatives):
+            raise ValueError(f"the pack does not read back {key!r}")
+    return units
+
+
+def lines(units, per=100):
+    text = "".join(chr(48 + u) for u in units).replace("\\", "\\\\")
+    out, i = [], 0
+    while i < len(text):
+        j = min(i + per, len(text))
+        if text[j - 1] == "\\" and (len(text[i:j]) - len(text[i:j].rstrip("\\"))) % 2:
+            j += 1
+        out.append(text[i:j])
+        i = j
+    return "\n         ".join(f'"{line}"' for line in out)
+
+
+english = checked(english_patterns(), {}, pack(english_patterns(), {}))
+extra = []
+# [first-unit left-min right-min has-non-standard-points], English first.
+dictionaries = [(0, 2, 3, 0)]
+# Matches the primary subtag order in nome.kwtable.
+for tag in TEX_TAGS + DIC_TAGS:
+    alternatives = {}
+    if tag in DIC_TAGS:
+        source, alternatives = dic_patterns(tag)
+    else:
+        source = tex_patterns(tag)
+    dictionaries.append((len(english) + len(extra), 2, 3 if tag == "pt" else 2,
+                         1 if alternatives else 0))
+    extra += checked(source, alternatives, pack(source, alternatives))
 
 print(f''';; The hyphenation patterns, generated by kin/scripts/hyphen.py.
 ;;
@@ -115,88 +377,40 @@ print(f''';; The hyphenation patterns, generated by kin/scripts/hyphen.py.
 ;; priorities: the highest at a position wins and an ODD winner is a place the
 ;; word may break.
 ;;
-;; The rows are sorted by their letters, so a reader can binary-search them.
-;; A row is `[chars-offset chars-length values-offset values-length
-;; value-start]`, where `value-start` is how many leading zeros were chopped
-;; off the pattern's values: the longest run of them is at the front and
-;; storing the offset is shorter than storing the zeros.
+;; EACH DICTIONARY IS A TRIE of its patterns' letters in six-bit units, read
+;; where it lies by `nome.hyphen`; kin/scripts/hyphen.py documents the layout.
+;; English is one string and the others another, the address of a unit being
+;; its place in English then the rest, because the WebAssembly build loads
+;; the second when a page first asks for it (tools/wasm_hyphenation.py).
 (ns nome.hyphtable
   (:require [nome.lang :refer [I32]]
-            [kin.lang :refer [defdata defn return if + - * < >= quot rem]]))
+            [kin.lang :refer [defdata defn return if comment - <]]))
 
-(defdata ^:pub hyph-chars
-  :emitter kin.lang/flat-array
-  :data [{flat(chars)}]
-  :accessors {{^I32 hy-char-count [^I32 ignored]
-              ^I32 hy-char [^I32 ignored ^I32 i]}})
+(defdata hy-english-pack
+  :emitter nome.lang/units
+  :data [{lines(english)}]
+  :accessors {{^I32 hy-english-size [^I32 ignored]
+              ^I32 hy-english-at [^I32 ignored ^I32 i]}})
 
-(defdata ^:pub hyph-values
-  :emitter kin.lang/flat-array
-  :data [{flat(vals)}]
-  :accessors {{^I32 hy-value-count [^I32 ignored]
-              ^I32 hy-value [^I32 ignored ^I32 i]}})
+(defdata hy-extra-pack
+  :emitter nome.lang/units
+  :data [{lines(extra)}]
+  :accessors {{^I32 hy-extra-size [^I32 ignored]
+              ^I32 hy-extra-at [^I32 ignored ^I32 i]}})
 
-(defdata ^:pub hyph-rows
-  :emitter kin.lang/flat-array
-  :stride 5
-  :data [{flat([x for r in rows for x in r], per=15)}]
-  :accessors {{^I32 hy-pattern-count [^I32 ignored]
-              ^I32 hy-pattern-at [^I32 ignored ^I32 i ^I32 f]}})
+(defn ^:pub ^I32 hy-extra-unit [^I32 i]
+  (return (hy-extra-at 0 i)))
 
-(defdata ^:pub hyph-longest
-  :emitter kin.lang/flat-array
-  :data [{maxlen}]
-  :accessors {{^I32 hy-longest-count [^I32 ignored]
-              ^I32 hy-longest [^I32 ignored ^I32 i]}})''')
+(defn ^:pub ^I32 hy-unit [^I32 at]
+  (comment "The unit at an address: English's, then the other dictionaries'.")
+  (if (< at {len(english)})
+    (return (hy-english-at 0 at)))
+  (return (hy-extra-unit (- at {len(english)}))))
 
-
-def chunked(name, values):
-    # Java assignment literals beyond the signed-short range consume one
-    # constant-pool entry per distinct index. Keep each array inside it.
-    assert all(0 <= v < 32768 for v in values), name
-    chunk = 32768
-    for i, start in enumerate(range(0, len(values), chunk)):
-        print(f"""
-(defdata {name}-{i}
-  :emitter kin.lang/flat-array
-  :data [{flat(values[start:start + chunk])}]
-  :accessors {{^I32 {name}-at-{i} [^I32 ignored ^I32 i]}})""")
-    print(f"\n(defn ^:pub ^I32 {name} [^I32 i]")
-    for i, start in enumerate(range(0, len(values), chunk)):
-        print(f"  (if (< i {start + chunk}) (return ({name}-at-{i} 0 (- i {start}))))")
-    print("  (return 0))")
-
-
-extra_chars, extra_values, extra_rows = [], [], []
-dictionaries = [(0, len(rows), maxlen, 2, 3)]
-
-# Matches the primary subtag order in nome.kwtable.
-for tag in TEX_TAGS:
-    letters, weights, entries = arrays(tex_patterns(tag))
-    start = len(extra_rows) // 5
-    longest = max(row[1] for row in entries)
-    dictionaries.append((start, start + len(entries), longest, 2, 3 if tag == "pt" else 2))
-    for coff, length, voff, count, trim in entries:
-        coff += len(extra_chars)
-        voff += len(extra_values)
-        assert max(length, count, trim) < 32
-        extra_rows.extend((coff % 32768, coff // 32768, voff % 32768, voff // 32768,
-                           length * 1024 + count * 32 + trim))
-    extra_chars.extend(letters)
-    extra_values.extend(weights)
-
-print("""
-;; Each dictionary gives [first-row end-row longest-pattern left-min right-min].
-;; English still uses the arrays above. The other dictionaries share these
-;; arrays, with two 15-bit cells per offset and three 5-bit fields per row.
-""")
-chunked("hy-extra-char", extra_chars)
-chunked("hy-extra-value", extra_values)
-chunked("hy-extra-row", extra_rows)
-print(f"""
+;; Each dictionary gives [first-unit left-min right-min has-non-standard-points].
 (defdata ^:pub hyph-dictionaries
   :emitter kin.lang/flat-array
-  :stride 5
-  :data [{flat([value for row in dictionaries for value in row], per=5)}]
+  :stride 4
+  :data [{" ".join(" ".join(map(str, row)) for row in dictionaries)}]
   :accessors {{^I32 hy-dictionary-count [^I32 ignored]
-              ^I32 hy-dictionary [^I32 ignored ^I32 i ^I32 f]}})""")
+              ^I32 hy-dictionary [^I32 ignored ^I32 i ^I32 f]}})''')

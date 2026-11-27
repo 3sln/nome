@@ -1,0 +1,24 @@
+the trie, local, NOME_REQUIRE_TOOLS=1 (exit, FAIL lines, seconds)
+hyphen exit 0 fails 0 (1251 of 1251, after the tie word)
+tables exit 0 fails 0 9s
+api-diff exit 0 fails 0 0s
+seams exit 0 fails 0 1s
+release-check exit 0 fails 0 1s
+docs --lint exit 0 fails 0 8s
+gen kin/hello.kin exit 0 fails 0 0s
+unit exit 0 fails 0 81s
+engine exit 0 fails 0 74s (4301 of 4301)
+limits exit 0 fails 0 99s
+identity exit 0 fails 0 89s
+driver exit 0 fails 0 199s
+check exit 0 fails 0 39s
+harnesses exit 0 fails 0 101s
+lines exit 0 fails 0 7s
+linebreak exit 0 fails 0 2s
+normalize exit 0 fails 0 2s
+textcomplete exit 0 fails 0 68s
+wasm exit 0 fails 0 89s (optional pattern data loads once, supports nine languages and rejects corrupted bytes)
+wpt exit 0 fails 0 34s
+reftest exit 0 fails 0 31s
+drift exit 0 fails 0 (on the amended commit)
+done

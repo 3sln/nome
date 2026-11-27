@@ -295,7 +295,10 @@ about 0.1 MB, and draws the same pixels.
 Set the text's language with HTML `lang` and opt in with CSS `hyphens: auto`.
 For example, `<p lang="fr-CA" style="hyphens:auto">` uses the French
 dictionary. The engine provides English (US), Danish, Dutch, French, German
-(reformed spelling), Italian, Portuguese and Spanish. Inline elements can
+(reformed spelling), Hungarian, Italian, Portuguese, Spanish and Swedish.
+Hungarian's non-standard breaks add letters before the hyphen (`asszony`
+breaks as `asz-szony`), and a word typed with combining marks hyphenates as
+its composed form. Inline elements can
 override the inherited language. Native engines include all the dictionaries,
 which work with any font that covers the text. The dictionaries' minimum prefix
 and suffix lengths determine which breaks are available.

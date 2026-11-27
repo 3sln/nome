@@ -9,6 +9,7 @@ import (
 	"nome/hyphen"
 	"nome/lengthplans"
 	"nome/linebreak"
+	"nome/normalize"
 	"nome/port"
 	"nome/shape"
 	"nome/uctable"
@@ -775,28 +776,107 @@ func LnHyphenMinima(limits *port.Cells, prefix int32, suffix int32, defaultLeft 
 	return 0
 }
 
-func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, from int32, to int32, dictionary int32, left int32, right int32, minimum int32) int32 {
+func lnComposeWord(text *port.Cells, from int32, to int32, word *port.Cells, origin *port.Cells) int32 {
+	textV := text.V
+	// UAX #15 NFC of the word `text[from, to)`, for patterns written
+	// composed. Each run from a starter (combining class 0) to the
+	// next is composed alone and `origin` gets, per composed character,
+	// the source index a break before it lands on, or -1 inside a run,
+	// and the end. Runs compose alone exactly when their concatenation
+	// is the whole word's NFC (Hangul jamo and the starters that
+	// compose backward are the exceptions); otherwise `word` is left
+	// as the source and 0 is returned.
+	var piece *port.Cells = port.NewCells()
+	var made *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var joined *port.Cells = port.NewCells()
+	var whole *port.Cells = port.NewCells()
+	var s int32 = from
+	port.CellsDrop(origin, 0)
+	for s < to {
+		var t int32 = s + 1
+		for (t < to) && (normalize.NzCccOf(textV[t]) != 0) {
+			t += 1
+		}
+		port.CellsDrop(piece, 0)
+		var c int32 = s
+		for c < t {
+			port.CellsPush(piece, textV[c])
+			c += 1
+		}
+		normalize.NzNfc(piece, made, tmp)
+		var m int32 = 0
+		for m < port.CellsLen(made) {
+			port.CellsPush(joined, port.CellsAt(made, m))
+			if m == 0 {
+				port.CellsPush(origin, s)
+			} else {
+				port.CellsPush(origin, -1)
+			}
+			m += 1
+		}
+		s = t
+	}
+	port.CellsPush(origin, to)
+	port.CellsDrop(piece, 0)
+	var w int32 = from
+	for w < to {
+		port.CellsPush(piece, textV[w])
+		w += 1
+	}
+	normalize.NzNfc(piece, whole, tmp)
+	if port.CellsLen(whole) != port.CellsLen(joined) {
+		return 0
+	}
+	var q int32 = 0
+	for q < port.CellsLen(whole) {
+		if port.CellsAt(whole, q) != port.CellsAt(joined, q) {
+			return 0
+		}
+		q += 1
+	}
+	port.CellsDrop(word, 0)
+	var r int32 = 0
+	for r < port.CellsLen(joined) {
+		port.CellsPush(word, port.CellsAt(joined, r))
+		r += 1
+	}
+	return 1
+}
+
+func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, galt *port.Cells, out *port.Cells, oalt *port.Cells, from int32, to int32, dictionary int32, left int32, right int32, minimum int32) int32 {
 	textV := text.V
 	// Append automatic break indices for a same-language span. Skip words
 	// straddling a language change. These are positions into the source,
 	// and only grapheme boundaries may become break opportunities.
 	// A negative minimum keeps the dictionary's own character counts.
+	// `oalt` gets each break's non-standard insert beside `out`, or -1.
+	// A word with a combining mark is matched in NFC (`ln-compose-word`).
 	var i int32 = from
 	var n int32 = int32(len(textV))
+	var origin *port.Cells = port.NewCells()
 	for i < to {
 		if lnLetter(textV[i], dictionary) == 0 {
 			i += 1
 		} else {
 			var end int32 = i
 			var scanning int32 = 1
+			var marked int32 = 0
+			var composed int32 = 0
 			port.CellsDrop(word, 0)
 			for (end < to) && (scanning == 1) {
 				if lnLetter(textV[end], dictionary) == 1 {
+					if textV[end] >= 768 {
+						marked = 1
+					}
 					port.CellsPush(word, textV[end])
 					end += 1
 				} else {
 					scanning = 0
 				}
+			}
+			if (marked == 1) && (dictionary != 0) {
+				composed = lnComposeWord(text, i, end, word, origin)
 			}
 			var whole int32 = 1
 			if (i == from) && (from > 0) {
@@ -815,14 +895,20 @@ func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *po
 					length = LnHyphenCharacters(text, i, end)
 				}
 				if (length >= minimum) && ((length - left) >= right) {
-					hyphen.HyBreaksIn(word, dotted, got, left, right, dictionary)
+					hyphen.HyBreaksIn(word, dotted, got, galt, left, right, dictionary)
 					var k int32 = 0
 					var prefix int32 = 0
 					var countedTo int32 = i
 					for k < port.CellsLen(got) {
 						var at int32 = i + port.CellsAt(got, k)
 						var enough int32 = 1
-						if minimum >= 0 {
+						if composed == 1 {
+							at = port.CellsAt(origin, port.CellsAt(got, k))
+							if at < 0 {
+								enough = 0
+							}
+						}
+						if (minimum >= 0) && (enough == 1) {
 							prefix += LnHyphenCharacters(text, countedTo, at)
 							countedTo = at
 							if (at <= i) || (at >= end) || (prefix < left) || ((length - prefix) < right) {
@@ -831,6 +917,7 @@ func LnHyphensIn(text *port.Cells, word *port.Cells, dotted *port.Cells, got *po
 						}
 						if (enough == 1) && ((dictionary == 0) || (graphemes.GrBreakFrom(text, i, at) == 1)) {
 							port.CellsPush(out, at)
+							port.CellsPush(oalt, port.CellsAt(galt, k))
 						}
 						k += 1
 					}
@@ -849,7 +936,7 @@ func LnHyphens(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port
 		return 0
 	}
 	var to int32 = int32(len(textV))
-	return LnHyphensIn(text, word, dotted, got, out, 0, to, 0, left, right, -1)
+	return LnHyphensIn(text, word, dotted, got, port.NewCells(), out, port.NewCells(), 0, to, 0, left, right, -1)
 }
 
 func lnHasPoint(hyps *port.Cells, at int32) int32 {

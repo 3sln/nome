@@ -468,9 +468,9 @@ pub fn tp_link_of(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     }
     return -1;
 }
-pub(crate) fn tp_hyphen_span(cps: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut out: &mut crate::port::Cells, from: i32, to: i32, dict: i32, limits: &mut crate::port::Cells, unrestricted: i32) -> i32 {
+pub(crate) fn tp_hyphen_span(cps: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut galt: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut alts: &mut crate::port::Cells, from: i32, to: i32, dict: i32, limits: &mut crate::port::Cells, unrestricted: i32) -> i32 {
     if unrestricted == 1 {
-        return ln_hyphens_in(cps, word, dotted, got, out, from, to, dict, 1, 1, -1);
+        return ln_hyphens_in(cps, word, dotted, got, galt, out, alts, from, to, dict, 1, 1, -1);
     }
     let mut leading: i32 = hy_left(dict);
     let mut trailing: i32 = hy_right(dict);
@@ -492,17 +492,19 @@ pub(crate) fn tp_hyphen_span(cps: &mut crate::port::Cells, mut word: &mut crate:
             }
         }
     }
-    return ln_hyphens_in(cps, word, dotted, got, out, from, to, dict, leading, trailing, whole);
+    return ln_hyphens_in(cps, word, dotted, got, galt, out, alts, from, to, dict, leading, trailing, whole);
 }
-pub(crate) fn tp_hyphen_points(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32, unrestricted: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_hyphen_points(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32, unrestricted: i32, mut out: &mut crate::port::Cells, mut alts: &mut crate::port::Cells) -> i32 {
     // Merge adjacent runs of the same content language before word
     // finding, so styling alone never creates a word boundary.
+    // `alts` gets each point's non-standard insert, or -1.
     let n: i32 = crate::port::cells_len(cps);
     let base: i32 = ut_hyphen_language(nodes, attrs, text, el);
     let limits: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let word: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let dotted: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let galt: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut from: i32 = 0;
     let mut dict: i32 = -1;
     let mut previous: i32 = -2;
@@ -520,7 +522,7 @@ pub(crate) fn tp_hyphen_points(boxes: &mut crate::port::Cells, nodes: &mut crate
             }
             if dict != next {
                 if dict >= 0 {
-                    tp_hyphen_span(cps, word, dotted, got, out, from, i, dict, limits, unrestricted);
+                    tp_hyphen_span(cps, word, dotted, got, galt, out, alts, from, i, dict, limits, unrestricted);
                 }
                 from = i;
                 dict = next;
@@ -530,9 +532,19 @@ pub(crate) fn tp_hyphen_points(boxes: &mut crate::port::Cells, nodes: &mut crate
         i += 1;
     }
     if dict >= 0 {
-        tp_hyphen_span(cps, word, dotted, got, out, from, n, dict, limits, unrestricted);
+        tp_hyphen_span(cps, word, dotted, got, galt, out, alts, from, n, dict, limits, unrestricted);
     }
     return crate::port::cells_len(out);
+}
+pub(crate) fn tp_has_alt(alts: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(alts) {
+        if crate::port::cells_at(alts, i) >= 0 {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
 }
 pub(crate) fn tp_hyphen_mark(face: &[u8], fi: i32, size: i32, upem: i32, script: i32, dir: i32, chars: &mut crate::port::Cells, authored: i32, mut placed: &mut crate::port::Cells) -> i32 {
     if authored == 0 {
@@ -579,8 +591,60 @@ pub(crate) fn tp_hyphen_point_style(boxes: &mut crate::port::Cells, nodes: &mut 
     }
     return paragraph;
 }
-pub(crate) fn tp_hyphen_share_mark(memo: &mut crate::port::Cells, faces: &[&[u8]], t: &[u8], rows: &mut crate::port::Cells, element: i32, owner: i32, face: i32, point_size: i32, script: i32, dir: i32, mut glyphs: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut advances: &mut crate::port::Cells, mut last: &mut crate::port::Cells) -> i32 {
-    if crate::port::cells_len(last) == 5 {
+pub(crate) fn tp_hyphen_insert(font: &[u8], alt: i32, before: i32, authored: i32, mut chars: &mut crate::port::Cells) -> i32 {
+    // A non-standard break (P3.12) prints the dictionary's letters
+    // before its hyphen: Hungarian `asz-szony` for `asszony`. They are
+    // upper case after an upper-case letter, as `ASZ-SZONY`.
+    let made: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let low: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut upper: i32 = 0;
+    let mut i: i32 = 0;
+    if cm_map(cm_lower(), before, low) == 1 {
+        if crate::port::cells_at(low, 0) != before {
+            upper = 1;
+        }
+    }
+    while i < hy_alt_length(alt) {
+        let letter: i32 = hy_alt_letter(alt, i);
+        let mut j: i32 = 0;
+        crate::port::cells_drop(low, 0);
+        if upper == 1 {
+            if cm_map(cm_upper(), letter, low) != 1 {
+                crate::port::cells_drop(low, 0);
+                crate::port::cells_push(low, letter);
+            }
+        } else {
+            crate::port::cells_push(low, letter);
+        }
+        while j < crate::port::cells_len(low) {
+            crate::port::cells_push(made, crate::port::cells_at(low, j));
+            j += 1;
+        }
+        i += 1;
+    }
+    if authored == 0 {
+        crate::port::cells_drop(chars, 0);
+        if glyph_for(font, 8208) > 0 {
+            crate::port::cells_push(chars, 8208);
+        } else {
+            crate::port::cells_push(chars, 45);
+        }
+    }
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(chars) {
+        crate::port::cells_push(made, crate::port::cells_at(chars, k));
+        k += 1;
+    }
+    crate::port::cells_drop(chars, 0);
+    let mut m: i32 = 0;
+    while m < crate::port::cells_len(made) {
+        crate::port::cells_push(chars, crate::port::cells_at(made, m));
+        m += 1;
+    }
+    return 1;
+}
+pub(crate) fn tp_hyphen_share_mark(memo: &mut crate::port::Cells, faces: &[&[u8]], t: &[u8], rows: &mut crate::port::Cells, element: i32, owner: i32, face: i32, point_size: i32, script: i32, dir: i32, alt: i32, before: i32, mut glyphs: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut advances: &mut crate::port::Cells, mut last: &mut crate::port::Cells) -> i32 {
+    if (alt < 0) && (crate::port::cells_len(last) == 5) {
         if (crate::port::cells_at(last, 0) == owner) && (crate::port::cells_at(last, 1) == face) {
             if (crate::port::cells_at(last, 2) == point_size) && (crate::port::cells_at(last, 3) == script) {
                 if crate::port::cells_at(last, 4) == dir {
@@ -590,10 +654,13 @@ pub(crate) fn tp_hyphen_share_mark(memo: &mut crate::port::Cells, faces: &[&[u8]
         }
     }
     let chars: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let authored: i32 = ut_hyphenate_string(t, rows, element, chars);
+    let mut authored: i32 = ut_hyphenate_string(t, rows, element, chars);
     let first: i32 = crate::port::cells_len(glyphs);
     let font: &[u8] = (faces)[(face) as usize];
     let upem: i32 = tf_upem(memo, face);
+    if alt >= 0 {
+        authored = tp_hyphen_insert(font, alt, before, authored, chars);
+    }
     let width: i32 = tp_hyphen_mark(font, face, point_size, upem, script, dir, chars, authored, glyphs);
     let end: i32 = crate::port::cells_len(glyphs);
     crate::port::cells_push(marks, owner);
@@ -601,14 +668,16 @@ pub(crate) fn tp_hyphen_share_mark(memo: &mut crate::port::Cells, faces: &[&[u8]
     crate::port::cells_push(marks, end);
     crate::port::cells_push(advances, width);
     crate::port::cells_drop(last, 0);
-    crate::port::cells_push(last, owner);
-    crate::port::cells_push(last, face);
-    crate::port::cells_push(last, point_size);
-    crate::port::cells_push(last, script);
-    crate::port::cells_push(last, dir);
+    if alt < 0 {
+        crate::port::cells_push(last, owner);
+        crate::port::cells_push(last, face);
+        crate::port::cells_push(last, point_size);
+        crate::port::cells_push(last, script);
+        crate::port::cells_push(last, dir);
+    }
     return crate::port::cells_len(advances);
 }
-pub(crate) fn tp_hyphen_control_points(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, scripts: &mut crate::port::Cells, levels: &mut crate::port::Cells, paragraph: i32, automatic: &mut crate::port::Cells, mut points: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells, mut advances: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_hyphen_control_points(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, scripts: &mut crate::port::Cells, levels: &mut crate::port::Cells, paragraph: i32, automatic: &mut crate::port::Cells, alts: &mut crate::port::Cells, mut points: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells, mut advances: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(cps);
     let automatic_count: i32 = crate::port::cells_len(automatic);
     let script_count: i32 = crate::port::cells_len(scripts);
@@ -639,8 +708,10 @@ pub(crate) fn tp_hyphen_control_points(boxes: &mut crate::port::Cells, nodes: &m
             let cp: i32 = crate::port::cells_at(cps, i);
             let after: i32 = i + 1;
             let mut auto_point: i32 = 0;
+            let mut auto_alt: i32 = -1;
             if auto_index < automatic_count {
                 if crate::port::cells_at(automatic, auto_index) == after {
+                    auto_alt = crate::port::cells_at(alts, auto_index);
                     auto_index += 1;
                     auto_point = 1;
                 }
@@ -683,7 +754,10 @@ pub(crate) fn tp_hyphen_control_points(boxes: &mut crate::port::Cells, nodes: &m
                         if i < level_count {
                             direction = crate::port::cells_at(levels, i) % 2;
                         }
-                        let mark: i32 = tp_hyphen_share_mark(memo, faces, t, rows, style, b, face, size, ot_script, direction, glyphs, marks, advances, mark_key);
+                        if cp == 173 {
+                            auto_alt = -1;
+                        }
+                        let mark: i32 = tp_hyphen_share_mark(memo, faces, t, rows, style, b, face, size, ot_script, direction, auto_alt, cp, glyphs, marks, advances, mark_key);
                         crate::port::cells_set(points, i, mark);
                     }
                 }
@@ -2489,6 +2563,8 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let hmode: i32 = ut_hyphens(t, rows, el);
     let mut line_limit: i32 = -1;
     let mut zone_plan: i32 = -1;
+    let hyps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hyalts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut controlled: i32 = 0;
     if (soft_hyphen == 1) || (hmode == ln_hy_auto()) {
         if ut_sparse_count(rows, us_hyphenate_limit_lines()) > 0 {
@@ -2504,14 +2580,26 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
             controlled = 1;
         }
     }
+    // A NON-STANDARD BREAK (P3.12) prints its own letters, so a
+    // paragraph with one takes the per-point marks below.
+    if (controlled == 0) && (hmode == ln_hy_auto()) {
+        if crate::port::cells_len(flts) == 0 {
+            if tp_hyphen_points(boxes, nodes, attrs, text, cps, owner, t, rows, el, 0, hyps, hyalts) > 0 {
+                if tp_has_alt(hyalts) == 1 {
+                    controlled = 1;
+                }
+            }
+        }
+    }
     if controlled == 1 {
         let automatic: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let points: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let raw_breaks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let alts: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if hmode == ln_hy_auto() {
-            tp_hyphen_points(boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic);
+            tp_hyphen_points(boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic, alts);
         }
-        tp_hyphen_control_points(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, points, hmarks, hglyphs, hadvances);
+        tp_hyphen_control_points(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, alts, points, hmarks, hglyphs, hadvances);
         ln_fit_hyphens_controlled(cps, buf, lx, points, hadvances, avail, indent, line_limit, lens, zone_plan, flts, lh, raw_breaks, spots);
         count = pa_unpack_hyphen_lines(raw_breaks, out, hflags);
     }
@@ -2538,9 +2626,8 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // takes the author's soft hyphens away. Not banded.
     if (hmode != ln_hy_manual()) && (controlled == 0) {
         if banded == 0 {
-            let hyps: &mut crate::port::Cells = &mut crate::port::Cells::new();
             if hmode == ln_hy_auto() {
-                if tp_hyphen_points(boxes, nodes, attrs, text, cps, owner, t, rows, el, 0, hyps) > 0 {
+                if crate::port::cells_len(hyps) > 0 {
                     let hsize: i32 = ul_font_size(sizes, el, root);
                     hglyph = pa_hyphen_glyph((faces)[(pface) as usize]);
                     if hsize > 0 {

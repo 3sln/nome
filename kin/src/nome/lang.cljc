@@ -10,7 +10,8 @@
   What belongs here is what is nome's: the tags, and in time the layout forms
   and the host linkage. The test for whether something belongs is whether
   another kin project would want it."
-  (:require [kin]
+  (:require [clojure.string :as str]
+            [kin]
             [kin.lang :as kl]))
 
 ;; ---------------------------------------------------------------- the tags
@@ -246,6 +247,100 @@
     (kl/flat-array ctx (assoc decl :data
                               (vec (concat [t] (butlast heads) out
                                            (map int (apply str (apply concat words)))))))))
+
+;; ------------------------------------------------------------- unit strings
+;;
+;; A TABLE TOO BIG TO BE CODE. `kin.lang/flat-array` writes a number per
+;; element, which Java turns into a store instruction per element: the
+;; hyphenation patterns as arrays were 33 MB of Java (D1361). This emitter
+;; takes SIX-BIT UNITS written as characters `0` (0) to `o` (63), one string
+;; per line, and lays them out as ONE STRING LITERAL -- a byte string in Rust,
+;; a string in Go and C#, and in Java, whose constant pool holds at most
+;; 65535 bytes a string, strings of at most 60000 units copied into a `byte[]`
+;; once when the class loads. A unit costs one byte of source, two for `\`.
+;;
+;;     (defdata hy-english-pack
+;;       :emitter nome.lang/units
+;;       :data ["0A3o..." "..."]
+;;       :accessors {^I32 hy-english-size [^I32 ignored]
+;;                   ^I32 hy-english-at [^I32 ignored ^I32 i]})
+;;
+;; The count accessor is a literal; the indexing one answers the unit, 0 to
+;; 63. What the units mean is the reader's (`nome.hyphen`).
+
+(def ^:private units-java-part
+  "Units per Java string constant: 65535 bytes of modified UTF-8, and a unit
+  is one byte of it."
+  60000)
+
+(defn units
+  "The `nome.lang/units` data emitter: six-bit units as one string literal."
+  [ctx {:keys [data accessors] bound :binding}]
+  (let [lines (vec data)
+        _ (doseq [line lines]
+            (when-not (and (string? line) (re-matches #"[0-o]*" line))
+              (throw (ex-info (str "nome.lang/units: `" bound "` has a line that"
+                                   " is not units `0` to `o`: " (pr-str line))
+                              {:binding bound}))))
+        n (reduce + (map count lines))
+        ind (kin/indent-of ctx)
+        unit (get-in ctx [:targets (:target ctx) :indent-unit] "    ")
+        quoted (fn [line] (str/replace line "\\" "\\\\"))
+        chain (fn [ls] (str/join (str " +\n" ind unit)
+                                 (map #(str "\"" (quoted %) "\"") ls)))
+        at (case (:target ctx)
+             :rust "(({unit}" :go "(int32({unit}" :csharp "({unit}" :java "{unit}")
+        index (case (:target ctx)
+                :rust (str at bound "[({1}) as usize] as i32) - 48)")
+                :go (str at bound "[{1}]) - 48)")
+                :csharp (str at bound "[{1}] - 48)")
+                :java (str at bound "[{1}]"))]
+    (doseq [{:keys [name arity]} accessors]
+      (when-not (#{1 2} arity)
+        (throw (ex-info (str "nome.lang/units: `" name "` takes " (dec arity)
+                             " indices; a unit string has a count (none) and"
+                             " a unit (one).")
+                        {:binding bound :accessor name}))))
+    (merge
+     (case (:target ctx)
+       ;; `\` AT THE END OF A LINE continues a Rust string and skips the next
+       ;; line's indentation, so the literal is one value however it wraps.
+       :rust {:type "&[u8]"
+              :expr (str "b\"" (str/join (str "\\\n" ind unit) (map quoted lines)) "\"")}
+       :go {:type "string" :expr (chain lines)}
+       :csharp {:type "string" :expr (chain lines)}
+       :java (let [parts (loop [ls lines part [] size 0 out []]
+                           (cond
+                             (empty? ls) (if (seq part) (conj out part) out)
+                             (> (+ size (count (first ls))) units-java-part)
+                             (recur ls [] 0 (conj out part))
+                             :else (recur (rest ls) (conj part (first ls))
+                                          (+ size (count (first ls))) out)))
+                   fill (str "unpack" bound)]
+               {:type "byte[]"
+                :expr (str fill "()")
+                :helpers (concat
+                          [(str "private static byte[] " fill "() {")
+                           (str "    byte[] units = new byte[" n "];")
+                           "    String[] parts = {"]
+                          (map-indexed
+                           (fn [i part]
+                             (str "        " (str/replace (chain part) (str "\n" ind unit) "\n            ")
+                                  (when (< i (dec (count parts))) ",")))
+                           parts)
+                          ["    };"
+                           "    int at = 0;"
+                           "    for (String part : parts) {"
+                           "        for (int i = 0; i < part.length(); i++) {"
+                           "            units[at++] = (byte) (part.charAt(i) - 48);"
+                           "        }"
+                           "    }"
+                           "    return units;"
+                           "}"])})
+       (throw (ex-info (str "nome.lang/units does not speak " (:target ctx))
+                       {:binding bound})))
+     {:accessors (into {} (for [{:keys [name arity]} accessors]
+                            [name (if (= 1 arity) (str n) index)]))})))
 
 (def ^:private fresh-cells
   (kl/call {:go "port.NewCells()"

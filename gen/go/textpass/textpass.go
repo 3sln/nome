@@ -491,10 +491,10 @@ func TpLinkOf(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tel int32,
 	return -1
 }
 
-func tpHyphenSpan(cps *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, from int32, to int32, dict int32, limits *port.Cells, unrestricted int32) int32 {
+func tpHyphenSpan(cps *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, galt *port.Cells, out *port.Cells, alts *port.Cells, from int32, to int32, dict int32, limits *port.Cells, unrestricted int32) int32 {
 	limitsV := limits.V
 	if unrestricted == 1 {
-		return lines.LnHyphensIn(cps, word, dotted, got, out, from, to, dict, 1, 1, -1)
+		return lines.LnHyphensIn(cps, word, dotted, got, galt, out, alts, from, to, dict, 1, 1, -1)
 	}
 	var leading int32 = hyphen.HyLeft(dict)
 	var trailing int32 = hyphen.HyRight(dict)
@@ -516,20 +516,22 @@ func tpHyphenSpan(cps *port.Cells, word *port.Cells, dotted *port.Cells, got *po
 			}
 		}
 	}
-	return lines.LnHyphensIn(cps, word, dotted, got, out, from, to, dict, leading, trailing, whole)
+	return lines.LnHyphensIn(cps, word, dotted, got, galt, out, alts, from, to, dict, leading, trailing, whole)
 }
 
-func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, cps *port.Cells, owner *port.Cells, t []byte, rows *port.Cells, el int32, unrestricted int32, out *port.Cells) int32 {
+func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, cps *port.Cells, owner *port.Cells, t []byte, rows *port.Cells, el int32, unrestricted int32, out *port.Cells, alts *port.Cells) int32 {
 	cpsV := cps.V
 	ownerV := owner.V
 	// Merge adjacent runs of the same content language before word
 	// finding, so styling alone never creates a word boundary.
+	// `alts` gets each point's non-standard insert, or -1.
 	var n int32 = int32(len(cpsV))
 	var base int32 = usedtext.UtHyphenLanguage(nodes, attrs, text, el)
 	var limits *port.Cells = port.NewCells()
 	var word *port.Cells = port.NewCells()
 	var dotted *port.Cells = port.NewCells()
 	var got *port.Cells = port.NewCells()
+	var galt *port.Cells = port.NewCells()
 	var from int32 = 0
 	var dict int32 = -1
 	var previous int32 = -2
@@ -547,7 +549,7 @@ func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 			}
 			if dict != next {
 				if dict >= 0 {
-					tpHyphenSpan(cps, word, dotted, got, out, from, i, dict, limits, unrestricted)
+					tpHyphenSpan(cps, word, dotted, got, galt, out, alts, from, i, dict, limits, unrestricted)
 				}
 				from = i
 				dict = next
@@ -557,9 +559,21 @@ func tpHyphenPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		i += 1
 	}
 	if dict >= 0 {
-		tpHyphenSpan(cps, word, dotted, got, out, from, n, dict, limits, unrestricted)
+		tpHyphenSpan(cps, word, dotted, got, galt, out, alts, from, n, dict, limits, unrestricted)
 	}
 	return port.CellsLen(out)
+}
+
+func tpHasAlt(alts *port.Cells) int32 {
+	altsV := alts.V
+	var i int32 = 0
+	for i < int32(len(altsV)) {
+		if altsV[i] >= 0 {
+			return 1
+		}
+		i += 1
+	}
+	return 0
 }
 
 func tpHyphenMark(face []byte, fi int32, size int32, upem int32, script int32, dir int32, chars *port.Cells, authored int32, placed *port.Cells) int32 {
@@ -610,8 +624,61 @@ func tpHyphenPointStyle(boxes *port.Cells, nodes *port.Cells, owner *port.Cells,
 	return paragraph
 }
 
-func tpHyphenShareMark(memo *port.Cells, faces [][]byte, t []byte, rows *port.Cells, element int32, owner int32, face int32, pointSize int32, script int32, dir int32, glyphs *port.Cells, marks *port.Cells, advances *port.Cells, last *port.Cells) int32 {
-	if port.CellsLen(last) == 5 {
+func tpHyphenInsert(font []byte, alt int32, before int32, authored int32, chars *port.Cells) int32 {
+	// A non-standard break (P3.12) prints the dictionary's letters
+	// before its hyphen: Hungarian `asz-szony` for `asszony`. They are
+	// upper case after an upper-case letter, as `ASZ-SZONY`.
+	var made *port.Cells = port.NewCells()
+	var low *port.Cells = port.NewCells()
+	var upper int32 = 0
+	var i int32 = 0
+	if casemap.CmMap(casemap.CmLower(), before, low) == 1 {
+		if port.CellsAt(low, 0) != before {
+			upper = 1
+		}
+	}
+	for i < hyphen.HyAltLength(alt) {
+		var letter int32 = hyphen.HyAltLetter(alt, i)
+		var j int32 = 0
+		port.CellsDrop(low, 0)
+		if upper == 1 {
+			if casemap.CmMap(casemap.CmUpper(), letter, low) != 1 {
+				port.CellsDrop(low, 0)
+				port.CellsPush(low, letter)
+			}
+		} else {
+			port.CellsPush(low, letter)
+		}
+		for j < port.CellsLen(low) {
+			port.CellsPush(made, port.CellsAt(low, j))
+			j += 1
+		}
+		i += 1
+	}
+	if authored == 0 {
+		port.CellsDrop(chars, 0)
+		if cmap.GlyphFor(font, 8208) > 0 {
+			port.CellsPush(chars, 8208)
+		} else {
+			port.CellsPush(chars, 45)
+		}
+	}
+	var k int32 = 0
+	for k < port.CellsLen(chars) {
+		port.CellsPush(made, port.CellsAt(chars, k))
+		k += 1
+	}
+	port.CellsDrop(chars, 0)
+	var m int32 = 0
+	for m < port.CellsLen(made) {
+		port.CellsPush(chars, port.CellsAt(made, m))
+		m += 1
+	}
+	return 1
+}
+
+func tpHyphenShareMark(memo *port.Cells, faces [][]byte, t []byte, rows *port.Cells, element int32, owner int32, face int32, pointSize int32, script int32, dir int32, alt int32, before int32, glyphs *port.Cells, marks *port.Cells, advances *port.Cells, last *port.Cells) int32 {
+	if (alt < 0) && (port.CellsLen(last) == 5) {
 		if (port.CellsAt(last, 0) == owner) && (port.CellsAt(last, 1) == face) {
 			if (port.CellsAt(last, 2) == pointSize) && (port.CellsAt(last, 3) == script) {
 				if port.CellsAt(last, 4) == dir {
@@ -625,6 +692,9 @@ func tpHyphenShareMark(memo *port.Cells, faces [][]byte, t []byte, rows *port.Ce
 	var first int32 = port.CellsLen(glyphs)
 	var font []byte = (faces)[face]
 	var upem int32 = textfaces.TfUpem(memo, face)
+	if alt >= 0 {
+		authored = tpHyphenInsert(font, alt, before, authored, chars)
+	}
 	var width int32 = tpHyphenMark(font, face, pointSize, upem, script, dir, chars, authored, glyphs)
 	var end int32 = port.CellsLen(glyphs)
 	port.CellsPush(marks, owner)
@@ -632,15 +702,17 @@ func tpHyphenShareMark(memo *port.Cells, faces [][]byte, t []byte, rows *port.Ce
 	port.CellsPush(marks, end)
 	port.CellsPush(advances, width)
 	port.CellsDrop(last, 0)
-	port.CellsPush(last, owner)
-	port.CellsPush(last, face)
-	port.CellsPush(last, pointSize)
-	port.CellsPush(last, script)
-	port.CellsPush(last, dir)
+	if alt < 0 {
+		port.CellsPush(last, owner)
+		port.CellsPush(last, face)
+		port.CellsPush(last, pointSize)
+		port.CellsPush(last, script)
+		port.CellsPush(last, dir)
+	}
 	return port.CellsLen(advances)
 }
 
-func tpHyphenControlPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, chface *port.Cells, csizes *port.Cells, scripts *port.Cells, levels *port.Cells, paragraph int32, automatic *port.Cells, points *port.Cells, marks *port.Cells, glyphs *port.Cells, advances *port.Cells) int32 {
+func tpHyphenControlPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, chface *port.Cells, csizes *port.Cells, scripts *port.Cells, levels *port.Cells, paragraph int32, automatic *port.Cells, alts *port.Cells, points *port.Cells, marks *port.Cells, glyphs *port.Cells, advances *port.Cells) int32 {
 	cpsV := cps.V
 	ownerV := owner.V
 	chfaceV := chface.V
@@ -648,6 +720,7 @@ func tpHyphenControlPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cel
 	scriptsV := scripts.V
 	levelsV := levels.V
 	automaticV := automatic.V
+	altsV := alts.V
 	var n int32 = int32(len(cpsV))
 	var automaticCount int32 = int32(len(automaticV))
 	var scriptCount int32 = int32(len(scriptsV))
@@ -678,8 +751,10 @@ func tpHyphenControlPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cel
 			var cp int32 = cpsV[i]
 			var after int32 = i + 1
 			var autoPoint int32 = 0
+			var autoAlt int32 = -1
 			if autoIndex < automaticCount {
 				if automaticV[autoIndex] == after {
+					autoAlt = altsV[autoIndex]
 					autoIndex += 1
 					autoPoint = 1
 				}
@@ -722,7 +797,10 @@ func tpHyphenControlPoints(boxes *port.Cells, nodes *port.Cells, attrs *port.Cel
 						if i < levelCount {
 							direction = levelsV[i] % 2
 						}
-						var mark int32 = tpHyphenShareMark(memo, faces, t, rows, style, b, face, size, otScript, direction, glyphs, marks, advances, markKey)
+						if cp == 173 {
+							autoAlt = -1
+						}
+						var mark int32 = tpHyphenShareMark(memo, faces, t, rows, style, b, face, size, otScript, direction, autoAlt, cp, glyphs, marks, advances, markKey)
 						port.CellsSet(points, i, mark)
 					}
 				}
@@ -2654,6 +2732,8 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var hmode int32 = usedtext.UtHyphens(t, rows, el)
 	var lineLimit int32 = -1
 	var zonePlan int32 = -1
+	var hyps *port.Cells = port.NewCells()
+	var hyalts *port.Cells = port.NewCells()
 	var controlled int32 = 0
 	if (softHyphen == 1) || (hmode == lines.LnHyAuto()) {
 		if usedtext.UtSparseCount(rows, usedtext.UsHyphenateLimitLines()) > 0 {
@@ -2669,14 +2749,26 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 			controlled = 1
 		}
 	}
+	// A NON-STANDARD BREAK (P3.12) prints its own letters, so a
+	// paragraph with one takes the per-point marks below.
+	if (controlled == 0) && (hmode == lines.LnHyAuto()) {
+		if port.CellsLen(flts) == 0 {
+			if tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, 0, hyps, hyalts) > 0 {
+				if tpHasAlt(hyalts) == 1 {
+					controlled = 1
+				}
+			}
+		}
+	}
 	if controlled == 1 {
 		var automatic *port.Cells = port.NewCells()
 		var points *port.Cells = port.NewCells()
 		var rawBreaks *port.Cells = port.NewCells()
+		var alts *port.Cells = port.NewCells()
 		if hmode == lines.LnHyAuto() {
-			tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic)
+			tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic, alts)
 		}
-		tpHyphenControlPoints(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, points, hmarks, hglyphs, hadvances)
+		tpHyphenControlPoints(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, alts, points, hmarks, hglyphs, hadvances)
 		lines.LnFitHyphensControlled(cps, buf, lx, points, hadvances, avail, indent, lineLimit, lens, zonePlan, flts, lh, rawBreaks, spots)
 		count = para.PaUnpackHyphenLines(rawBreaks, out, hflags)
 	}
@@ -2703,9 +2795,8 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// takes the author's soft hyphens away. Not banded.
 	if (hmode != lines.LnHyManual()) && (controlled == 0) {
 		if banded == 0 {
-			var hyps *port.Cells = port.NewCells()
 			if hmode == lines.LnHyAuto() {
-				if tpHyphenPoints(boxes, nodes, attrs, text, cps, owner, t, rows, el, 0, hyps) > 0 {
+				if port.CellsLen(hyps) > 0 {
 					var hsize int32 = usedlen.UlFontSize(sizes, el, root)
 					hglyph = para.PaHyphenGlyph((faces)[pface])
 					if hsize > 0 {

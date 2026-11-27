@@ -43,7 +43,26 @@ func main() {
 	}
 	defer f.Close()
 
-	word, dotted, out := port.NewCells(), port.NewCells(), port.NewCells()
+	word, dotted, out, alt := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+	// A break is its letter count, and `+letters` where a non-standard
+	// pattern adds letters before the hyphen.
+	answer := func() []string {
+		var got []string
+		for i := int32(0); i < port.CellsLen(out); i++ {
+			s := strconv.Itoa(int(port.CellsAt(out, i)))
+			if a := port.CellsAt(alt, i); a >= 0 {
+				s += "+"
+				for k := int32(0); k < hyphen.HyAltLength(a); k++ {
+					s += string(rune(hyphen.HyAltLetter(a, k)))
+				}
+			}
+			got = append(got, s)
+		}
+		if port.CellsLen(alt) != port.CellsLen(out) {
+			got = append(got, "alt-length-mismatch")
+		}
+		return got
+	}
 	n := 0
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
@@ -69,15 +88,14 @@ func main() {
 			note(fmt.Sprintf("dictionary %d has incorrect minima for %s", dictionary, w))
 			continue
 		}
-		var want []int32
+		var want []string
 		if len(parts) == 5 {
 			for _, p := range strings.Split(parts[4], ",") {
-				v, err := strconv.Atoi(p)
-				if err != nil {
+				if _, err := strconv.Atoi(strings.SplitN(p, "+", 2)[0]); err != nil {
 					fmt.Printf("  FAIL %q: %v\n", line, err)
 					os.Exit(1)
 				}
-				want = append(want, int32(v))
+				want = append(want, p)
 			}
 		}
 
@@ -88,11 +106,8 @@ func main() {
 			}
 		}
 		fill(w)
-		hyphen.HyBreaksIn(word, dotted, out, int32(left), int32(right), int32(dictionary))
-		var got []int32
-		for i := int32(0); i < port.CellsLen(out); i++ {
-			got = append(got, port.CellsAt(out, i))
-		}
+		hyphen.HyBreaksIn(word, dotted, out, alt, int32(left), int32(right), int32(dictionary))
+		got := answer()
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			note(fmt.Sprintf("dictionary %d, %s: %v, oracle says %v", dictionary, w, got, want))
 			continue
@@ -101,7 +116,8 @@ func main() {
 
 		// the limits hold whatever the patterns say
 		bad := false
-		for _, p := range got {
+		for i := int32(0); i < port.CellsLen(out); i++ {
+			p := port.CellsAt(out, i)
 			if int(p) < left || int(p) > utf8.RuneCountInString(w)-right {
 				note(fmt.Sprintf("%s: a break after %d letters, and the "+
 					"limits are %d and %d", w, p, left, right))
@@ -117,11 +133,8 @@ func main() {
 		// and the case of the word makes no difference
 		first, size := utf8.DecodeRuneInString(w)
 		fill(string(unicode.ToUpper(first)) + w[size:])
-		hyphen.HyBreaksIn(word, dotted, out, int32(left), int32(right), int32(dictionary))
-		var upper []int32
-		for i := int32(0); i < port.CellsLen(out); i++ {
-			upper = append(upper, port.CellsAt(out, i))
-		}
+		hyphen.HyBreaksIn(word, dotted, out, alt, int32(left), int32(right), int32(dictionary))
+		upper := answer()
 		if fmt.Sprint(upper) != fmt.Sprint(got) {
 			note(fmt.Sprintf("%s: %v, and capitalised %v", w, got, upper))
 			continue

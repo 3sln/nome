@@ -45,12 +45,14 @@ const languages = [
   ["it", "organizzazione"],
   ["nl", "waterleiding"],
   ["pt-BR", "extraordinário"],
+  ["sv", "järnvägsstation"],
+  ["hu", "asszonyokkal"],
 ];
 for (const [language, word] of languages) {
   assert.notDeepEqual(await engine.render(document(language, word, "auto"), medium),
                       await engine.render(document(language, word, "manual"), medium), language);
 }
-assert.equal(requests, 1, "the loaded pack serves all seven languages");
+assert.equal(requests, 1, "the loaded pack serves all nine languages");
 
 const retry = await open();
 corrupt = true;
@@ -62,4 +64,4 @@ const fallback = await import(pathToFileURL(sdkWithoutPack));
 const withoutPack = (await fallback.loadFrom(wasm)).engine();
 assert.deepEqual(await withoutPack.render(french, medium), manual);
 assert.equal(requests, 3, "an unavailable pack requests no bytes");
-console.log("optional pattern data loads once, supports seven languages and rejects corrupted bytes");
+console.log("optional pattern data loads once, supports nine languages and rejects corrupted bytes");

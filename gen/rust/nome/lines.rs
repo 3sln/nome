@@ -6,6 +6,7 @@ use crate::nome::graphemes::*;
 use crate::nome::hyphen::*;
 use crate::nome::lengthplans::*;
 use crate::nome::linebreak::*;
+use crate::nome::normalize::*;
 use crate::nome::shape::*;
 use crate::nome::uctable::*;
 use crate::nome::wspace::*;
@@ -702,27 +703,104 @@ pub fn ln_hyphen_minima(limits: &mut crate::port::Cells, prefix: i32, suffix: i3
     }
     return 0;
 }
-pub fn ln_hyphens_in(text: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut out: &mut crate::port::Cells, from: i32, to: i32, dictionary: i32, left: i32, right: i32, minimum: i32) -> i32 {
+pub(crate) fn ln_compose_word(text: &mut crate::port::Cells, from: i32, to: i32, mut word: &mut crate::port::Cells, mut origin: &mut crate::port::Cells) -> i32 {
+    // UAX #15 NFC of the word `text[from, to)`, for patterns written
+    // composed. Each run from a starter (combining class 0) to the
+    // next is composed alone and `origin` gets, per composed character,
+    // the source index a break before it lands on, or -1 inside a run,
+    // and the end. Runs compose alone exactly when their concatenation
+    // is the whole word's NFC (Hangul jamo and the starters that
+    // compose backward are the exceptions); otherwise `word` is left
+    // as the source and 0 is returned.
+    let piece: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let made: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let joined: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut s: i32 = from;
+    crate::port::cells_drop(origin, 0);
+    while s < to {
+        let mut t: i32 = s + 1;
+        while (t < to) && (nz_ccc_of(crate::port::cells_at(text, t)) != 0) {
+            t += 1;
+        }
+        crate::port::cells_drop(piece, 0);
+        let mut c: i32 = s;
+        while c < t {
+            crate::port::cells_push(piece, crate::port::cells_at(text, c));
+            c += 1;
+        }
+        nz_nfc(piece, made, tmp);
+        let mut m: i32 = 0;
+        while m < crate::port::cells_len(made) {
+            crate::port::cells_push(joined, crate::port::cells_at(made, m));
+            if m == 0 {
+                crate::port::cells_push(origin, s);
+            } else {
+                crate::port::cells_push(origin, -1);
+            }
+            m += 1;
+        }
+        s = t;
+    }
+    crate::port::cells_push(origin, to);
+    crate::port::cells_drop(piece, 0);
+    let mut w: i32 = from;
+    while w < to {
+        crate::port::cells_push(piece, crate::port::cells_at(text, w));
+        w += 1;
+    }
+    nz_nfc(piece, whole, tmp);
+    if crate::port::cells_len(whole) != crate::port::cells_len(joined) {
+        return 0;
+    }
+    let mut q: i32 = 0;
+    while q < crate::port::cells_len(whole) {
+        if crate::port::cells_at(whole, q) != crate::port::cells_at(joined, q) {
+            return 0;
+        }
+        q += 1;
+    }
+    crate::port::cells_drop(word, 0);
+    let mut r: i32 = 0;
+    while r < crate::port::cells_len(joined) {
+        crate::port::cells_push(word, crate::port::cells_at(joined, r));
+        r += 1;
+    }
+    return 1;
+}
+pub fn ln_hyphens_in(text: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut galt: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut oalt: &mut crate::port::Cells, from: i32, to: i32, dictionary: i32, left: i32, right: i32, minimum: i32) -> i32 {
     // Append automatic break indices for a same-language span. Skip words
     // straddling a language change. These are positions into the source,
     // and only grapheme boundaries may become break opportunities.
     // A negative minimum keeps the dictionary's own character counts.
+    // `oalt` gets each break's non-standard insert beside `out`, or -1.
+    // A word with a combining mark is matched in NFC (`ln-compose-word`).
     let mut i: i32 = from;
     let n: i32 = crate::port::cells_len(text);
+    let origin: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while i < to {
         if ln_letter(crate::port::cells_at(text, i), dictionary) == 0 {
             i += 1;
         } else {
             let mut end: i32 = i;
             let mut scanning: i32 = 1;
+            let mut marked: i32 = 0;
+            let mut composed: i32 = 0;
             crate::port::cells_drop(word, 0);
             while (end < to) && (scanning == 1) {
                 if ln_letter(crate::port::cells_at(text, end), dictionary) == 1 {
+                    if crate::port::cells_at(text, end) >= 768 {
+                        marked = 1;
+                    }
                     crate::port::cells_push(word, crate::port::cells_at(text, end));
                     end += 1;
                 } else {
                     scanning = 0;
                 }
+            }
+            if (marked == 1) && (dictionary != 0) {
+                composed = ln_compose_word(text, i, end, word, origin);
             }
             let mut whole: i32 = 1;
             if (i == from) && (from > 0) {
@@ -741,14 +819,20 @@ pub fn ln_hyphens_in(text: &mut crate::port::Cells, mut word: &mut crate::port::
                     length = ln_hyphen_characters(text, i, end);
                 }
                 if (length >= minimum) && ((length - left) >= right) {
-                    hy_breaks_in(word, dotted, got, left, right, dictionary);
+                    hy_breaks_in(word, dotted, got, galt, left, right, dictionary);
                     let mut k: i32 = 0;
                     let mut prefix: i32 = 0;
                     let mut counted_to: i32 = i;
                     while k < crate::port::cells_len(got) {
-                        let at: i32 = i + crate::port::cells_at(got, k);
+                        let mut at: i32 = i + crate::port::cells_at(got, k);
                         let mut enough: i32 = 1;
-                        if minimum >= 0 {
+                        if composed == 1 {
+                            at = crate::port::cells_at(origin, crate::port::cells_at(got, k));
+                            if at < 0 {
+                                enough = 0;
+                            }
+                        }
+                        if (minimum >= 0) && (enough == 1) {
                             prefix += ln_hyphen_characters(text, counted_to, at);
                             counted_to = at;
                             if (at <= i) || (at >= end) || (prefix < left) || ((length - prefix) < right) {
@@ -757,6 +841,7 @@ pub fn ln_hyphens_in(text: &mut crate::port::Cells, mut word: &mut crate::port::
                         }
                         if (enough == 1) && ((dictionary == 0) || (gr_break_from(text, i, at) == 1)) {
                             crate::port::cells_push(out, at);
+                            crate::port::cells_push(oalt, crate::port::cells_at(galt, k));
                         }
                         k += 1;
                     }
@@ -773,7 +858,7 @@ pub fn ln_hyphens(text: &mut crate::port::Cells, mut word: &mut crate::port::Cel
         return 0;
     }
     let to: i32 = crate::port::cells_len(text);
-    return ln_hyphens_in(text, word, dotted, got, out, 0, to, 0, left, right, -1);
+    return ln_hyphens_in(text, word, dotted, got, &mut crate::port::Cells::new(), out, &mut crate::port::Cells::new(), 0, to, 0, left, right, -1);
 }
 pub(crate) fn ln_has_point(hyps: &mut crate::port::Cells, at: i32) -> i32 {
     // Is `at` one of the hyphenation points? A SCAN, because a

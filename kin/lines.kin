@@ -26,6 +26,7 @@
                                     lb-wb-normal]]
             [nome.wspace :refer [ws-pre ws-pre-wrap ws-break-spaces ws-wraps ws-other-separator ws-collapses]]
             [nome.hyphen :refer [hy-lower hy-breaks-in]]
+            [nome.normalize :refer [nz-ccc-of nz-nfc]]
             [nome.lengthplans :refer [lp-eval]]
             [nome.uctable :refer [uc-class-of]]
             [nome.graphemes :refer [gr-break-between gr-break-from]]
@@ -746,26 +747,81 @@
         (return 1))))
   (return 0))
 
+(defn ^I32 ln-compose-word [^Cells text ^I32 from ^I32 to ^:mut ^Cells word
+                           ^:mut ^Cells origin]
+  (comment "UAX #15 NFC of the word `text[from, to)`, for patterns written")
+  (comment "composed. Each run from a starter (combining class 0) to the")
+  (comment "next is composed alone and `origin` gets, per composed character,")
+  (comment "the source index a break before it lands on, or -1 inside a run,")
+  (comment "and the end. Runs compose alone exactly when their concatenation")
+  (comment "is the whole word's NFC (Hangul jamo and the starters that")
+  (comment "compose backward are the exceptions); otherwise `word` is left")
+  (comment "as the source and 0 is returned.")
+  (let [^Cells piece (new-cells) ^Cells made (new-cells) ^Cells tmp (new-cells)
+        ^Cells joined (new-cells) ^Cells whole (new-cells)
+        ^:mut ^I32 s from]
+    (cells-drop origin 0)
+    (while (< s to)
+      (let [^:mut ^I32 t (+ s 1)]
+        (while (and (< t to) (!= (nz-ccc-of (cells-at text t)) 0))
+          (set t (+ t 1)))
+        (cells-drop piece 0)
+        (let [^:mut ^I32 c s]
+          (while (< c t)
+            (do (cells-push piece (cells-at text c)) (set c (+ c 1)))))
+        (nz-nfc piece made tmp)
+        (let [^:mut ^I32 m 0]
+          (while (< m (cells-len made))
+            (do (cells-push joined (cells-at made m))
+                (if (== m 0) (cells-push origin s) (cells-push origin -1))
+                (set m (+ m 1)))))
+        (set s t)))
+    (cells-push origin to)
+    (cells-drop piece 0)
+    (let [^:mut ^I32 w from]
+      (while (< w to)
+        (do (cells-push piece (cells-at text w)) (set w (+ w 1)))))
+    (nz-nfc piece whole tmp)
+    (if (!= (cells-len whole) (cells-len joined)) (return 0))
+    (let [^:mut ^I32 q 0]
+      (while (< q (cells-len whole))
+        (do (if (!= (cells-at whole q) (cells-at joined q)) (return 0))
+            (set q (+ q 1)))))
+    (cells-drop word 0)
+    (let [^:mut ^I32 r 0]
+      (while (< r (cells-len joined))
+        (do (cells-push word (cells-at joined r)) (set r (+ r 1)))))
+    (return 1)))
+
 (defn ^:pub ^I32 ln-hyphens-in [^Cells text ^:mut ^Cells word ^:mut ^Cells dotted
-                                ^:mut ^Cells got ^:mut ^Cells out
+                                ^:mut ^Cells got ^:mut ^Cells galt
+                                ^:mut ^Cells out ^:mut ^Cells oalt
                                 ^I32 from ^I32 to ^I32 dictionary ^I32 left ^I32 right ^I32 minimum]
   (comment "Append automatic break indices for a same-language span. Skip words")
   (comment "straddling a language change. These are positions into the source,")
   (comment "and only grapheme boundaries may become break opportunities.")
   (comment "A negative minimum keeps the dictionary's own character counts.")
+  (comment "`oalt` gets each break's non-standard insert beside `out`, or -1.")
+  (comment "A word with a combining mark is matched in NFC (`ln-compose-word`).")
   (let [^:mut ^I32 i from
-        ^I32 n (cells-len text)]
+        ^I32 n (cells-len text)
+        ^Cells origin (new-cells)]
     (while (< i to)
       (do (if (== (ln-letter (cells-at text i) dictionary) 0)
             (set i (+ i 1))
             (let [^:mut ^I32 end i
-                  ^:mut ^I32 scanning 1]
+                  ^:mut ^I32 scanning 1
+                  ^:mut ^I32 marked 0
+                  ^:mut ^I32 composed 0]
               (cells-drop word 0)
               (while (and (< end to) (== scanning 1))
                 (if (== (ln-letter (cells-at text end) dictionary) 1)
-                  (do (cells-push word (cells-at text end))
+                  (do (if (>= (cells-at text end) 768) (set marked 1))
+                      (cells-push word (cells-at text end))
                       (set end (+ end 1)))
                   (set scanning 0)))
+              (if (and (== marked 1) (!= dictionary 0))
+                (set composed (ln-compose-word text i end word origin)))
               (let [^:mut ^I32 whole 1]
                 (if (and (== i from) (> from 0))
                   (if (== (ln-letter (cells-at text (- from 1)) dictionary) 1)
@@ -778,21 +834,25 @@
                     (if (>= minimum 0)
                       (set length (ln-hyphen-characters text i end)))
                     (if (and (>= length minimum) (>= (- length left) right))
-                      (do (hy-breaks-in word dotted got left right dictionary)
+                      (do (hy-breaks-in word dotted got galt left right dictionary)
                           (let [^:mut ^I32 k 0
                                 ^:mut ^I32 prefix 0
                                 ^:mut ^I32 counted-to i]
                             (while (< k (cells-len got))
-                              (let [^I32 at (+ i (cells-at got k))
+                              (let [^:mut ^I32 at (+ i (cells-at got k))
                                     ^:mut ^I32 enough 1]
-                                (if (>= minimum 0)
+                                (if (== composed 1)
+                                  (do (set at (cells-at origin (cells-at got k)))
+                                      (if (< at 0) (set enough 0))))
+                                (if (and (>= minimum 0) (== enough 1))
                                   (do (set prefix (+ prefix (ln-hyphen-characters text counted-to at)))
                                       (set counted-to at)
                                       (if (or (<= at i) (>= at end) (< prefix left) (< (- length prefix) right))
                                         (set enough 0))))
                                 (if (and (== enough 1)
                                          (or (== dictionary 0) (== (gr-break-from text i at) 1)))
-                                  (cells-push out at))
+                                  (do (cells-push out at)
+                                      (cells-push oalt (cells-at galt k))))
                                 (set k (+ k 1))))))))))
               (set i end)))))
     (return (cells-len out))))
@@ -804,7 +864,7 @@
   (if (!= mode (ln-hy-auto))
     (return 0))
   (let [^I32 to (cells-len text)]
-    (return (ln-hyphens-in text word dotted got out 0 to 0 left right -1))))
+    (return (ln-hyphens-in text word dotted got (new-cells) out (new-cells) 0 to 0 left right -1))))
 
 (defn ^I32 ln-has-point [^Cells hyps ^I32 at]
   (comment "Is `at` one of the hyphenation points? A SCAN, because a")

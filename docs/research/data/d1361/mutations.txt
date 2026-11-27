@@ -1,0 +1,24 @@
+applied alt-never
+alt-never RED (hyphen)   hyphen: 1224 of 1232 (99.4%)
+applied alt-unshifted
+alt-unshifted RED (hyphen)   hyphen: 1221 of 1230 (99.3%)
+applied nfc-off
+nfc-off RED (engine)   engine: 22 of 24 (91.7%)
+applied case-off
+case-off RED (engine)   engine: 23 of 24 (95.8%)
+applied route-off
+route-off RED (engine)   engine: 22 of 24 (91.7%)
+done
+
+the trie reader (nome.hyphen over nome.hyphtable's units; host/wasm/src/hyphenation.rs)
+varint-scale RED (hyphen)   hyphen: 60 of 456 (13.2%)          a varint's second unit scaled by 16, not 32
+child-no-skip RED (hyphen)   hyphen: 54 of 452 (11.9%)         a sibling scan does not skip the children
+tie-never-replaces SURVIVED (hyphen)   hyphen: 1248 of 1248    an equal non-standard value never replaces the insert
+  -> no gate word met the tie; test/hyphen/tex/words.txt gains `visszacsempésszük`, whose last break (visszacsempész-szük) is an equal value from a non-standard pattern
+tie-never-replaces RED (hyphen)   hyphen: 1248 of 1249 (99.9%)
+leaves-only RED (hyphen)   hyphen: 420 of 696 (60.3%)          only a leaf's entry is applied
+symbol-search RED (hyphen)   hyphen: 159 of 522 (30.5%)        the alphabet search steps lo by 2
+fixed-radix RED (hyphen)   panic: index out of range           a fixed number read in radix 63
+wasm-off-by-one RED (wasm)   FAIL the optional Wasm hyphenation pack   the fetched pack read one unit early
+sources restored by hash (kin/hyphen.kin f19bc5269826, host/wasm/src/hyphenation.rs f530427ec0ee) and re-emitted
+done
