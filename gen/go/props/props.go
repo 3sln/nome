@@ -2056,6 +2056,10 @@ func PropTextEmphasisPosition() int32 {
 	return 451
 }
 
+func PropHangingPunctuation() int32 {
+	return 237
+}
+
 func PropExtensionStart() int32 {
 	return 511
 }

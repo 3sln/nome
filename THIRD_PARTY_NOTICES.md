@@ -13,6 +13,12 @@ download URLs, SHA-256, lengths and CRC32 are pinned in [release/fonts.edn](rele
   [authors](release/licenses/STIXTwoMath-AUTHORS.txt),
   [trademarks](release/licenses/STIXTwoMath-TRADEMARKS.txt).
 
+The built-in Thai line-breaking dictionary (`kin/segthai.kin`, generated from
+test/segment/thaidict.txt) is ICU's `thaidict.txt` (release-76-1, unmodified
+word list): Copyright (C) 2016 and later Unicode, Inc. and others; Copyright
+(c) 2006-2015 International Business Machines Corporation, Apple Inc., and
+others. Unicode License V3. [Licence](release/licenses/ICU-LICENSE.txt).
+
 These notices cover the production font bundle; historical test-fixture licences
 and provenance remain alongside their fixtures under test/.
 

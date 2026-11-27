@@ -193,11 +193,13 @@ func rtMetric(m *port.Cells, asc int32, desc int32, lh int32, align int32, shift
 	port.CellsPush(m, shift)
 	port.CellsPush(m, parent)
 	port.CellsPush(m, 500)
+	port.CellsPush(m, 0)
+	port.CellsPush(m, 0)
 	return 0
 }
 
 func rtMetrics(m *port.Cells, four int32, five int32) int32 {
-	// Boxes 0..8, one row of `lb-stride` each: 2 the paragraph (the
+	// Boxes 0..8, one row of `pa-metric-stride` each: 2 the paragraph (the
 	// strut), 3 plain text, 4 aligned `four` inside inline 1 (raised),
 	// 5 aligned `five` hanging from box 4's row, 6 large text, 7 a box
 	// on no line.
@@ -210,7 +212,7 @@ func rtMetrics(m *port.Cells, four int32, five int32) int32 {
 	rtMetric(m, 1800, 400, 2600, linebox.LbBaseline(), 0, 0)
 	rtMetric(m, 800, 200, 1200, linebox.LbSub(), 0, 0)
 	rtMetric(m, 800, 200, 1200, linebox.LbBaseline(), 0, 0)
-	return linebox.LbStride()
+	return para.PaMetricStride()
 }
 
 func rtDiffers(a int32, b int32) int32 {

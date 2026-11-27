@@ -65,7 +65,7 @@
                                    us-font-style us-font-stretch
                                    us-font-variation-settings us-font-optical-sizing
                                    us-font-synthesis-weight us-font-synthesis-style
-                                   us-font-synthesis us-initial-letter ut-initial-pseudo ut-sparse-count ut-writing-mode]]
+                                   us-font-synthesis us-initial-letter ut-initial-pseudo ut-sparse-count ut-writing-mode us-text-emphasis-style ut-sparse-any]]
             [nome.usedlen :refer [ul-font-size ul-used-line-height ul-align
                                   ul-align-shift]]
             [nome.csstokens :refer [css-tokenize-range ct-semicolon ct-comma ct-whitespace ct-comment ct-ident]]
@@ -92,7 +92,8 @@
                                   lb-script-shift-font lb-atomic-ascent
                                   lb-atomic-descent]]
             [nome.para :refer [pa-metric-parents pa-metric-parent
-                               pa-atomic-box]]
+                               pa-atomic-box pa-metric-stride]]
+            [nome.emphasis :refer [em-mark-of em-reach]]
             [nome.blocklayout :refer [bm-at bm-float bm-block-size
                                       bm-min-block bm-max-block
                                       bm-edges-block-start bm-edges-block-end
@@ -995,7 +996,7 @@
 ;; ----------------------------------------------------------- line metrics
 
 (defn ^:pub ^I32 tf-line-metrics [^Cells boxes ^Cells kids ^Cells nodes
-                                  ^Cells text ^Blob t ^Cells rows ^Cells sizes
+                                  ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes
                                   ^Cells lens ^Cells imgs ^Blobs faces
                                   ^Cells ff ^Cells fnm ^Cells ftx
                                   ^:mut ^Cells memo ^Cells model ^I32 root
@@ -1008,6 +1009,8 @@
   (comment "box answers for its parent element, an anonymous box for the")
   (comment "nearest element above it (D1005); an atomic inline showing a")
   (comment "picture is its margin box (D927). Every host's `lineMetrics`.")
+  (comment "B14: and two cells more (`pa-metric-stride`), how far the box's")
+  (comment "emphasis marks reach past its baseline over and under it.")
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
         ^Cells parents (new-cells)
@@ -1015,9 +1018,10 @@
         ^I32 nf (blobs-len faces)
         ^I32 initial-count (ut-sparse-count rows (us-initial-letter))
         ^Cells em (new-cells)
+        ^I32 emphatic (ut-sparse-any rows (us-text-emphasis-style))
         ^:mut ^I32 b 0]
-    (cells-reserve out (* n 7))
-    (cells-fill em (* (node-count nodes) 7) 0)
+    (cells-reserve out (* n (pa-metric-stride)))
+    (cells-fill em (* (node-count nodes) 9) 0)
     (pa-metric-parents boxes kids nodes parents)
     (tf-box-parents boxes kids up)
     (while (< b n)
@@ -1029,7 +1033,9 @@
                 ^:mut ^I32 lh 0
                 ^:mut ^I32 xh 0
                 ^:mut ^I32 align (lb-baseline)
-                ^:mut ^I32 shift 0]
+                ^:mut ^I32 shift 0
+                ^:mut ^I32 eover 0
+                ^:mut ^I32 eunder 0]
             (if (< el 0)
               (set el (tf-ancestor-el boxes up b)))
             (if (>= el 0)
@@ -1040,13 +1046,15 @@
             (comment "answers for its parent -- so each element is measured once")
             (comment "a pass, not once a box.")
             (if (>= el 0)
-              (if (== (cells-at em (* el 7)) 1)
-                (do (set asc (cells-at em (+ (* el 7) 1)))
-                    (set desc (cells-at em (+ (* el 7) 2)))
-                    (set lh (cells-at em (+ (* el 7) 3)))
-                    (set align (cells-at em (+ (* el 7) 4)))
-                    (set shift (cells-at em (+ (* el 7) 5)))
-                    (set xh (cells-at em (+ (* el 7) 6))))
+              (if (== (cells-at em (* el 9)) 1)
+                (do (set asc (cells-at em (+ (* el 9) 1)))
+                    (set desc (cells-at em (+ (* el 9) 2)))
+                    (set lh (cells-at em (+ (* el 9) 3)))
+                    (set align (cells-at em (+ (* el 9) 4)))
+                    (set shift (cells-at em (+ (* el 9) 5)))
+                    (set xh (cells-at em (+ (* el 9) 6)))
+                    (set eover (cells-at em (+ (* el 9) 7)))
+                    (set eunder (cells-at em (+ (* el 9) 8))))
                 (do
                   (if (>= el 0)
                     (if (> nf 0)
@@ -1082,13 +1090,27 @@
                                           (superscript-y-offset
                                            (blobs-at faces f))
                                           upem))))))))
-                    (cells-set em (* el 7) 1)
-                    (cells-set em (+ (* el 7) 1) asc)
-                    (cells-set em (+ (* el 7) 2) desc)
-                    (cells-set em (+ (* el 7) 3) lh)
-                    (cells-set em (+ (* el 7) 4) align)
-                    (cells-set em (+ (* el 7) 5) shift)
-                    (cells-set em (+ (* el 7) 6) xh))))
+                    (comment "B14: EMPHASIS MARKS' REACH (`nome.emphasis`), in the")
+                    (comment "element's own face like its ascent.")
+                    (if (and (> emphatic 0) (and (>= f 0) (> upem 0)))
+                      (let [^I32 mark (em-mark-of t rows nodes attrs text el)]
+                        (if (> mark 0)
+                          (let [^I32 esize (ul-font-size sizes el root)
+                                ^I32 eside (rem mark 2)
+                                ^:mut ^I32 evert 0]
+                            (if (!= (ut-writing-mode t rows el) (wm-horizontal-tb)) (set evert 1))
+                            (if (== eside 1)
+                              (set eover (em-reach (blobs-at faces f) upem esize asc desc 1 evert))
+                              (set eunder (em-reach (blobs-at faces f) upem esize asc desc 0 evert)))))))
+                    (cells-set em (* el 9) 1)
+                    (cells-set em (+ (* el 9) 1) asc)
+                    (cells-set em (+ (* el 9) 2) desc)
+                    (cells-set em (+ (* el 9) 3) lh)
+                    (cells-set em (+ (* el 9) 4) align)
+                    (cells-set em (+ (* el 9) 5) shift)
+                    (cells-set em (+ (* el 9) 6) xh)
+                    (cells-set em (+ (* el 9) 7) eover)
+                    (cells-set em (+ (* el 9) 8) eunder))))
             (comment "A cell's vertical-align aligns the cell in its row (17.5.3),")
             (comment "not its own inline text against the line's strut (10.8.1).")
             (let [^:mut ^I32 cell-context 0 ^I32 original-el (bx-at boxes b (bf-el))]
@@ -1155,17 +1177,24 @@
                         (set asc (lb-atomic-ascent hgt 0 0 1))
                         (set desc (lb-atomic-descent hgt 0 0 1))
                         (set lh hgt)))))))
+            (comment "AN ATOMIC INLINE DRAWS NO MARKS OF ITS OWN (B14): its")
+            (comment "text's lines are its own paragraph's.")
+            (if (== (pa-atomic-box boxes b) 1)
+              (do (set eover 0) (set eunder 0)))
             (if (!= initial-count 0)
               (if (>= (ut-initial-pseudo nodes text rows el) 0)
                 (if (== (ut-writing-mode t rows el) (wm-horizontal-tb))
                   (do (set asc 0) (set desc 0) (set lh 0)
-                      (set align (lb-baseline)) (set shift 0)))))
+                      (set align (lb-baseline)) (set shift 0)
+                      (set eover 0) (set eunder 0)))))
             (cells-push out asc)
             (cells-push out desc)
             (cells-push out lh)
             (cells-push out align)
             (cells-push out shift)
             (cells-push out (pa-metric-parent parents b))
-            (cells-push out xh))
+            (cells-push out xh)
+            (cells-push out eover)
+            (cells-push out eunder))
           (set b (+ b 1))))
     (return n)))

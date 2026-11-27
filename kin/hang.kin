@@ -1,0 +1,205 @@
+;; B14: HANGING PUNCTUATION (css-text-3 9.2, `hanging-punctuation`). A
+;; punctuation mark at a line's edge may HANG: it is drawn outside the line
+;; box (into the indent, the padding, the margin) and its advance is not
+;; measured when the line is fitted, aligned or justified (9.2's hanging
+;; glyphs).
+;;
+;;   `first`     an opening bracket or quote (Ps, Pi, Pf, U+0022, U+0027) or
+;;               an ideographic space at the start of the paragraph's first
+;;               line;
+;;   `last`      a closing bracket or quote (Pe, Pf, Pi, U+0022, U+0027) at
+;;               the end of its last line;
+;;   `force-end` a stop or comma (U+002C U+002E U+060C U+06D4 U+3001 U+3002
+;;               U+FF0C U+FF0E U+FE50 U+FE51 U+FE52 U+FF61 U+FF64) at the end
+;;               of any line;
+;;   `allow-end` the same, only where the line does not otherwise fit (before
+;;               justification).
+;;
+;; At most one character hangs at each edge, the one at the edge. Each is the
+;; value of the character's own element (the property applies to text).
+;;
+;; THE FIT: the breaker measures a line through the line index's edge columns
+;; (`nome.lines`' `ln-edge-debt`, D1367): a hangable mark's whole advance is
+;; the debt of a line whose measured part starts or ends at it, replacing what
+;; `nome.cjkspace` wrote there for the same edge (a hanging mark's trim and
+;; gaps are part of what hangs). `allow-end` is fitted the same way: that is
+;; what `only if it does not otherwise fit` asks of a breaker.
+;;
+;; AFTER THE BREAK (`hg-lines`, after `cj-lines`'s trims): a mark that hangs
+;; keeps its glyph but loses its advance -- at the line's visual left edge it
+;; is moved back by the advance, at its right edge it is drawn where the pen
+;; stops -- and the line's width loses it, so `text-align` and justification
+;; place the rest as if it were not there.
+(ns nome.hang
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-set cells-push cells-drop]]
+            [nome.uctable :refer [uc-class-of]]
+            [nome.usedtext :refer [ut-hanging-punctuation us-hanging-punctuation ut-sparse-any]]
+            [nome.para :refer [pa-owner-el]]
+            [nome.shape :refer [sh-buffer-len sh-cluster-at sh-advance-at sh-set-advance
+                                sh-x-offset-at sh-set-x-offset]]
+            [nome.lines :refer [ln-line-count ln-line-start ln-visible-line-end ln-line-width
+                                ln-edge-marker ln-core-len]]
+            [kin.lang :refer [defn return let set while if comment do and or
+                              + - * < > <= >= == != quot rem bit-and]]))
+
+(defn ^:pub ^I32 hg-first [] (return 1))
+(defn ^:pub ^I32 hg-force [] (return 2))
+(defn ^:pub ^I32 hg-allow [] (return 4))
+(defn ^:pub ^I32 hg-last [] (return 8))
+
+(defn ^:pub ^I32 hg-opening [^I32 cp]
+  (comment "What `first` hangs: Ps, Pi, Pf, the two ASCII quotes, U+3000.")
+  (if (or (== cp 34) (or (== cp 39) (== cp 12288))) (return 1))
+  (let [^I32 gc (uc-class-of cp)]
+    (if (or (== gc 14) (or (== gc 16) (== gc 17))) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 hg-closing [^I32 cp]
+  (comment "What `last` hangs: Pe, Pi, Pf, the two ASCII quotes.")
+  (if (or (== cp 34) (== cp 39)) (return 1))
+  (let [^I32 gc (uc-class-of cp)]
+    (if (or (== gc 15) (or (== gc 16) (== gc 17))) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 hg-stop [^I32 cp]
+  (comment "What `force-end` and `allow-end` hang: 9.2's stops and commas.")
+  (if (or (== cp 44) (== cp 46)) (return 1))
+  (if (or (== cp 1548) (== cp 1748)) (return 1))
+  (if (or (== cp 12289) (== cp 12290)) (return 1))
+  (if (or (== cp 65292) (== cp 65294)) (return 1))
+  (if (and (>= cp 65104) (<= cp 65106)) (return 1))
+  (if (or (== cp 65377) (== cp 65380)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 hg-kind [^I32 cp ^I32 value]
+  (comment "Which edges character `cp` may hang at under `value`")
+  (comment "(`ut-hanging-punctuation`'s bits), as the same bits.")
+  (let [^:mut ^I32 k 0]
+    (if (== value 0) (return 0))
+    (if (!= (bit-and value (hg-first)) 0) (if (== (hg-opening cp) 1) (set k (+ k (hg-first)))))
+    (if (!= (bit-and value (hg-last)) 0) (if (== (hg-closing cp) 1) (set k (+ k (hg-last)))))
+    (if (== (hg-stop cp) 1)
+      (do (if (!= (bit-and value (hg-force)) 0) (set k (+ k (hg-force)))
+            (if (!= (bit-and value (hg-allow)) 0) (set k (+ k (hg-allow)))))))
+    (return k)))
+
+(defn ^:pub ^I32 hg-prepare [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                             ^Cells cps ^Cells owner ^I32 el ^:mut ^Cells out]
+  (comment "Each character's `hg-kind`, by its own inline's value; EMPTY when")
+  (comment "no character may hang, the common case. Answers how many may.")
+  (cells-drop out 0)
+  (if (== (ut-sparse-any rows (us-hanging-punctuation)) 0) (return 0))
+  (let [^:mut ^I32 i 0 ^:mut ^I32 last -1 ^:mut ^I32 value 0 ^:mut ^I32 n 0
+        ^I32 count (cells-len cps)]
+    (while (< i count)
+      (let [^I32 box (cells-at owner i)]
+        (if (!= box last)
+          (let [^:mut ^I32 oe (pa-owner-el boxes nodes box)]
+            (if (< oe 0) (set oe el))
+            (set value (ut-hanging-punctuation t rows oe))
+            (set last box)))
+        (let [^I32 k (hg-kind (cells-at cps i) value)]
+          (if (and (> k 0) (== n 0))
+            (let [^:mut ^I32 z 0]
+              (while (< z i) (do (cells-push out 0) (set z (+ z 1))))))
+          (if (> k 0) (set n (+ n 1)))
+          (if (> n 0) (cells-push out k)))
+        (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 hg-advance [^Cells buf ^I32 c]
+  (comment "Character `c`'s cluster's advance: its glyphs' sum.")
+  (let [^I32 n (sh-buffer-len buf) ^:mut ^I32 g 0 ^:mut ^I32 sum 0]
+    (while (< g n)
+      (do (if (== (sh-cluster-at buf g) c) (set sum (+ sum (sh-advance-at buf g))))
+          (set g (+ g 1))))
+    (return sum)))
+
+(defn ^:pub ^I32 hg-last-end [^Cells cps]
+  (comment "Where the paragraph's measured text ends: after its last")
+  (comment "character that is not white space or a line break.")
+  (let [^:mut ^I32 e (cells-len cps)]
+    (while (> e 0)
+      (let [^I32 c (cells-at cps (- e 1))]
+        (if (or (== c 32) (or (== c 9) (or (== c 10) (or (== c 13) (== c 8232)))))
+          (set e (- e 1))
+          (return e))))
+    (return 0)))
+
+(defn ^:pub ^I32 hg-index [^Cells cps ^Cells buf ^Cells hang ^:mut ^Cells lx]
+  (comment "The edge columns' hanging debts (see the header), appending the")
+  (comment "columns where `cj-index` wrote none. Answers 1 when it wrote.")
+  (let [^I32 n (cells-len cps)]
+    (if (== (cells-len hang) 0) (return 0))
+    (if (!= (cells-len hang) n) (return 0))
+    (if (== (cells-len lx) 0) (return 0))
+    (if (!= (cells-at lx 0) n) (return 0))
+    (if (== (ln-core-len lx) (cells-len lx))
+      (let [^:mut ^I32 z 0]
+        (while (< z (* (+ n 1) 2)) (do (cells-push lx 0) (set z (+ z 1))))
+        (cells-push lx (ln-edge-marker))))
+    (let [^I32 at (ln-core-len lx) ^I32 tail (hg-last-end cps) ^:mut ^I32 p 1]
+      (comment "END[p] for a line whose measured part ends after character")
+      (comment "p - 1; START[0] for the first line.")
+      (while (<= p n)
+        (let [^I32 k (cells-at hang (- p 1))]
+          (if (or (!= (bit-and k (+ (hg-force) (hg-allow))) 0)
+                  (and (!= (bit-and k (hg-last)) 0) (== p tail)))
+            (cells-set lx (+ at p) (- 0 (hg-advance buf (- p 1)))))
+          (set p (+ p 1))))
+      (if (> n 0)
+        (if (!= (bit-and (cells-at hang 0) (hg-first)) 0)
+          (cells-set lx (+ (+ at n) 1) (- 0 (hg-advance buf 0))))))
+    (return 1)))
+
+(defn ^I32 hg-hang [^:mut ^Cells buf ^I32 c ^I32 left]
+  (comment "Character `c` hangs: each of its glyphs loses its advance and")
+  (comment "keeps its place after the pen (or, at the line's visual left")
+  (comment "edge, the cluster's whole advance before it). Answers the width")
+  (comment "the line loses.")
+  (let [^I32 sum (hg-advance buf c) ^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 g 0 ^:mut ^I32 behind 0 ^:mut ^I32 back 0]
+    (if (== left 1) (set back sum))
+    (while (< g n)
+      (do (if (== (sh-cluster-at buf g) c)
+            (let [^I32 a (sh-advance-at buf g) ^I32 xo (sh-x-offset-at buf g)]
+              (sh-set-advance buf g 0)
+              (sh-set-x-offset buf g (- (+ xo behind) back))
+              (set behind (+ behind a))))
+          (set g (+ g 1))))
+    (return sum)))
+
+(defn ^:pub ^I32 hg-lines [^Cells cps ^:mut ^Cells buf ^Cells hang ^:mut ^Cells out
+                           ^Cells rooms ^I32 indent ^I32 rtl]
+  (comment "After the break (and `cj-lines`): each line's hanging marks (see")
+  (comment "the header). `rooms` each line's available inline size, the")
+  (comment "first's less the indent. Answers how many marks hang.")
+  (if (== (cells-len hang) 0) (return 0))
+  (if (!= (cells-len hang) (cells-len cps)) (return 0))
+  (let [^I32 count (ln-line-count out) ^I32 n (cells-len cps) ^I32 tail (hg-last-end cps)
+        ^:mut ^I32 li 0 ^:mut ^I32 hung 0]
+    (while (< li count)
+      (let [^I32 from (ln-line-start out li)
+            ^I32 to (ln-visible-line-end cps out li)
+            ^:mut ^I32 w (ln-line-width out li)
+            ^:mut ^I32 room 0
+            ^I32 was (ln-line-width out li)]
+        (if (< li (cells-len rooms)) (set room (cells-at rooms li)))
+        (if (== li 0) (set room (- room indent)))
+        (if (and (>= from 0) (and (< from to) (<= to n)))
+          (do (if (and (== li 0) (== from 0))
+                (if (!= (bit-and (cells-at hang 0) (hg-first)) 0)
+                  (do (set w (- w (hg-hang buf 0 (- 1 rtl))))
+                      (set hung (+ hung 1)))))
+              (let [^I32 e (- to 1) ^I32 k (cells-at hang (- to 1)) ^:mut ^I32 hangs 0]
+                (if (and (!= (bit-and k (hg-last)) 0) (== to tail)) (set hangs 1))
+                (if (!= (bit-and k (hg-force)) 0) (set hangs 1))
+                (if (!= (bit-and k (hg-allow)) 0) (if (> w room) (set hangs 1)))
+                (if (and (== hangs 1) (or (> e 0) (> li 0)))
+                  (do (set w (- w (hg-hang buf e rtl)))
+                      (set hung (+ hung 1)))))))
+        (if (!= w was)
+          (cells-set out (+ (* li 3) 2) w))
+        (set li (+ li 1))))
+    (return hung)))

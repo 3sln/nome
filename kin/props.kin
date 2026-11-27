@@ -1270,6 +1270,7 @@
 (defn ^:pub ^I32 prop-text-emphasis-style [] (return 452))
 (defn ^:pub ^I32 prop-text-emphasis-color [] (return 450))
 (defn ^:pub ^I32 prop-text-emphasis-position [] (return 451))
+(defn ^:pub ^I32 prop-hanging-punctuation [] (return 237))
 (defn ^:pub ^I32 prop-extension-start [] (return 511))
 (defn ^:pub ^I32 prop-legacy-start [] (return 516))
 (defn ^:pub ^I32 prop-webkit-box-orient [] (return 516))

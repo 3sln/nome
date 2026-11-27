@@ -17153,6 +17153,191 @@ func main() {
       }
     }
 
+    // B14 EMPHASIS MARKS (css-text-decor-4 3). NotoSansCJKjpEmphasis.otf
+    // (test/fonts/README.md) at 125px: upem 1000, hhea 1160/-288, so an
+    // ideograph (語 gid 113) is 8000 LU, the ascent 9280, the descent 2304 and
+    // a 125px line's baseline 7488 (half-leading -1792). A mark is the face's
+    // glyph at half the size (4000 LU an em; ● 45, ○ 43, ◉ 42, ◎ 44, ▲ 40,
+    // △ 41, ﹅ 129, ﹆ 130 are 1000 units, • 33 is 340): over the text its
+    // baseline is the ascent plus the mark line's half-size descent (1152)
+    // above the text's, and the line grows to hold the mark line's half-size
+    // ascent (4640) too -- 9280 + 5792 = 15072 above the baseline. A run with
+    // an empty ActualText is `T`, `s` its size where not the row's 8000, `c`
+    // its colour where not black.
+    if filter == "" || strings.Contains("B14 emphasis", filter) || strings.Contains("B14 hanging", filter) {
+      efont, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansCJKjpEmphasis.otf"))
+      if err != nil { panic(err) }
+      ecfg := nomeapi.NewConfig()
+      ecfg.BaseURL = "https://emphasis.test/"
+      ecfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: efont} })
+      eeng := nomeapi.New(ecfg)
+      edoc := func(css, lang, body string) string {
+        return `<style>@font-face{font-family:E;src:url(e.otf)}body{margin:0;font:125px/125px E}` + css + `</style><body lang=` + lang + `>` + body
+      }
+      etape := func(m nomeapi.Medium, html string) string {
+        d := eeng.Expand(html)
+        d.Resolve(eeng)
+        pr := eeng.Project(d, m)
+        tape := port.NewCells()
+        pr.DisplayList(eeng, d, 0, tape)
+        var out []string
+        var mx []int64
+        for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+          op := displaylist.DlOp(tape, at)
+          if op == 13 {
+            mx = nil
+            for k := int32(0); k < 6; k++ { mx = append(mx, int64(port.CellsAt(tape, at+2+k))) }
+            continue
+          }
+          if op == 14 { mx = nil; continue }
+          if op != displaylist.DlGlyphs() && op != 29 { continue }
+          var run []string
+          if op == 29 && displaylist.DlActualCount(tape, at) == 0 { run = append(run, "T") }
+          if sz := displaylist.DlGlyphSize(tape, at); sz != 8000 { run = append(run, fmt.Sprintf("s%d", sz)) }
+          if c := uint32(displaylist.DlGlyphColour(tape, at)); c != 0xff000000 { run = append(run, fmt.Sprintf("c%08x", c)) }
+          for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
+            x, y := int64(displaylist.DlGlyphX(tape, at, g)), int64(displaylist.DlGlyphY(tape, at, g))
+            turned := ""
+            if mx != nil { x, y = (mx[0]*x+mx[2]*y)/65536+mx[4]/16, (mx[1]*x+mx[3]*y)/65536+mx[5]/16; turned = "r" }
+            run = append(run, fmt.Sprintf("%d%s@%d,%d", displaylist.DlGlyphId(tape, at, g), turned, x, y))
+          }
+          out = append(out, strings.Join(run, " "))
+        }
+        return strings.Join(out, " | ")
+      }
+      ehm := nomeapi.Medium{Inline: 600 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}
+      et := func(css, lang, body string) string { return etape(ehm, edoc(css, lang, body)) }
+      // THE MARK (3.1): a fill alone is a circle in horizontal text, a shape
+      // alone is filled; centred over each 8000 LU ideograph, a 4000 LU mark
+      // starts 2000 in.
+      check("B14 emphasis: filled alone is a filled circle over each character, the line grown for it",
+        et("body{text-emphasis-style:filled}", "ja", "語語"), "113@0,15072 113@8000,15072 | T s4000 45@2000,4640 45@10000,4640")
+      check("B14 emphasis: none draws nothing and grows nothing",
+        et("body{text-emphasis-style:none}", "ja", "語語"), "113@0,7488 113@8000,7488")
+      check("B14 emphasis: open sesame is U+FE46",
+        et("body{text-emphasis-style:open sesame}", "ja", "語語"), "113@0,15072 113@8000,15072 | T s4000 130@2000,4640 130@10000,4640")
+      check("B14 emphasis: a dot alone is a filled U+2022, centred though narrow",
+        et("body{text-emphasis-style:dot}", "ja", "語"), "113@0,15072 | T s4000 33@3320,4640")
+      check("B14 emphasis: double-circle and triangle, filled and open",
+        et("b{text-emphasis-style:double-circle}i{text-emphasis-style:open triangle}", "ja", "<b>語</b><i>語</i>"), "113@0,15072 | T s4000 42@2000,4640 | 113@8000,15072 | T s4000 41@10000,4640")
+      check("B14 emphasis: a string's first character is the mark",
+        et("body{text-emphasis-style:'語x'}", "ja", "語"), "113@0,15072 | T s4000 113@2000,4640")
+      check("B14 emphasis: the shorthand sets the style and the colour",
+        et("body{text-emphasis:triangle red}", "ja", "語"), "113@0,15072 | T s4000 cffff0000 40@2000,4640")
+      // WHICH CHARACTERS (3.1): not separators nor punctuation, but # (which
+      // 3.1 keeps) and a letter.
+      check("B14 emphasis: no mark on a space or an ideographic comma, one on # and a letter",
+        et("body{text-emphasis-style:filled}", "ja", "語 、#A"), "113@0,15072 1@8000,15072 48@9792,15072 3@17792,15072 22@22232,15072 | T s4000 45@2000,4640 45@18012,4640 45@22664,4640")
+      // THE SIDE (3.3): under puts the mark line below the descent; auto is
+      // under for Chinese.
+      check("B14 emphasis: under sets the marks below the text and grows the line downward",
+        et("body{text-emphasis-style:filled;text-emphasis-position:under}", "ja", "語"), "113@0,7488 | T s4000 45@2000,14432")
+      check("B14 emphasis: auto is under for Chinese",
+        et("body{text-emphasis-style:filled}", "zh", "語"), "114@0,7488 | T s4000 45@2000,14432")
+      check("B14 emphasis: auto is under for Traditional Chinese too",
+        et("body{text-emphasis-style:filled}", "zh-TW", "語"), "114@0,7488 | T s4000 45@2000,14432")
+      check("B14 emphasis: over right is over for Chinese too",
+        et("body{text-emphasis-style:filled;text-emphasis-position:over right}", "zh", "語"), "114@0,15072 | T s4000 45@2000,4640")
+      // THE ROOM (3.5): a line whose half-leading already holds the mark line
+      // does not grow.
+      check("B14 emphasis: a line tall enough already does not grow",
+        et("body{text-emphasis-style:filled;line-height:400px}", "ja", "語"), "113@0,16288 | T s4000 45@2000,5856")
+      check("B14 emphasis: only an emphasized element's text is marked",
+        et("b{text-emphasis-style:filled}", "ja", "語<b>語</b>語"), "113@0,15072 | 113@8000,15072 | T s4000 45@10000,4640 | 113@16000,15072")
+      check("B14 emphasis: an annotation is not marked (the UA sheet's rt none)",
+        et("body{text-emphasis-style:filled;text-emphasis-position:under}", "ja", "<ruby>日<rt>語</rt></ruby>"), "T s4000 113@2000,3744 | 103@0,11488 | T s4000 45@2000,18432")
+      check("B14 emphasis: a justified line's mark stays centred on its character",
+        etape(nomeapi.Medium{Inline: 300 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}, edoc("body{text-emphasis-style:filled;text-align:justify;text-align-last:justify}", "ja", "語語")), "113@0,15072 113@11200,15072 | T s4000 45@2000,4640 45@13200,4640")
+      // VERTICAL (3.3): right is the over side; the mark stands upright.
+      evm := nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}
+      check("B14 emphasis: in vertical-rl a fill alone is a sesame to the right of each character",
+        etape(evm, edoc("html{writing-mode:vertical-rl}body{text-emphasis-style:filled}", "ja", "語語")), "113@26400,7040 113@26400,15040 | T s4000 129@34400,5520 129@34400,13520")
+      check("B14 emphasis: in vertical-rl left puts it to the left",
+        etape(evm, edoc("html{writing-mode:vertical-rl}body{text-emphasis-style:filled;text-emphasis-position:over left}", "ja", "語語")), "113@30400,7040 113@30400,15040 | T s4000 129@26400,5520 129@26400,13520")
+      // HANGING PUNCTUATION (css-text-3 9.2), in the same face: 「 50, 」 51,
+      // 、 48, 。 49 are fullwidth (8000 LU), and `halt` halves each. Three
+      // ideographs fill a 24000 LU line; a hanging mark is drawn outside it
+      // and not measured.
+      hw := func(w int32, css, body string) string {
+        return etape(nomeapi.Medium{Inline: w, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}, edoc(css, "ja", body))
+      }
+      check("B14 hanging: without it an opening bracket starts the line and the closing one waits",
+        hw(24000, "", "「語語」"), "50@0,7488 113@8000,7488 | 113@0,15488 51@8000,15488")
+      check("B14 hanging: first hangs the opening bracket into the margin, so the paragraph fits one line",
+        hw(24000, "body{hanging-punctuation:first}", "「語語」"), "50@-8000,7488 113@0,7488 113@8000,7488 51@16000,7488")
+      check("B14 hanging: first hangs into the indent",
+        hw(24000, "body{hanging-punctuation:first;text-indent:125px}", "「語"), "50@0,7488 113@8000,7488")
+      check("B14 hanging: first is the first line's only, not a later line's",
+        hw(24000, "body{hanging-punctuation:first}", "語語語「語"), "113@0,7488 113@8000,7488 113@16000,7488 | 50@0,15488 113@8000,15488")
+      check("B14 hanging: last hangs the paragraph's closing bracket past the line end",
+        hw(24000, "body{hanging-punctuation:last}", "語語語」"), "113@0,7488 113@8000,7488 113@16000,7488 51@24000,7488")
+      check("B14 hanging: last does not hang a closing bracket that ends an earlier line",
+        hw(24000, "body{hanging-punctuation:last;text-align:right}", "語語」語語"), "113@0,7488 113@8000,7488 51@16000,7488 | 113@8000,15488 113@16000,15488")
+      check("B14 hanging: without it a comma that does not fit takes its ideograph to the next line",
+        hw(24000, "", "語語語、語"), "113@0,7488 113@8000,7488 | 113@0,15488 48@8000,15488 113@16000,15488")
+      check("B14 hanging: force-end hangs a comma at any line end",
+        hw(24000, "body{hanging-punctuation:force-end}", "語語語、語"), "113@0,7488 113@8000,7488 113@16000,7488 48@24000,7488 | 113@0,15488")
+      check("B14 hanging: force-end hangs it even where it fits, so the line aligns without it",
+        hw(24000, "body{hanging-punctuation:force-end;text-align:right}", "語語、語"), "113@8000,7488 113@16000,7488 48@24000,7488 | 113@16000,15488")
+      check("B14 hanging: allow-end hangs only a comma that does not otherwise fit",
+        hw(24000, "body{hanging-punctuation:allow-end;text-align:right}", "語語、語"), "113@0,7488 113@8000,7488 48@16000,7488 | 113@16000,15488")
+      check("B14 hanging: allow-end hangs the comma that does not fit",
+        hw(24000, "body{hanging-punctuation:allow-end}", "語語語、語"), "113@0,7488 113@8000,7488 113@16000,7488 48@24000,7488 | 113@0,15488")
+      check("B14 hanging: a justified line stretches without its hanging comma",
+        hw(28000, "body{hanging-punctuation:force-end;text-align:justify}", "語語語、語語"), "113@0,7488 113@10000,7488 113@20000,7488 48@28000,7488 | 113@0,15488 113@8000,15488")
+      check("B14 hanging: a bracket trimmed by text-spacing-trim hangs trimmed, its ink just outside",
+        hw(24000, "body{hanging-punctuation:first;text-spacing-trim:trim-start}", "「語語」"), "50@-8000,7488 113@0,7488 113@8000,7488 51@16000,7488")
+      check("B14 hanging: only the element's own value counts",
+        hw(24000, "b{hanging-punctuation:force-end}", "語語<b>語、</b>語"), "113@0,7488 113@8000,7488 | 113@16000,7488 48@24000,7488 | 113@0,15488")
+      if need("pdftotext", "B14 emphasis: the PDF's text has no marks in it") {
+        pdf := eeng.Render(edoc("body{text-emphasis-style:filled}", "ja", "語語"), ehm)
+        tmp, err := os.CreateTemp("", "nome-emphasis-*.pdf")
+        if err != nil { panic(err) }
+        tmp.Write(pdf)
+        tmp.Close()
+        out, err := exec.Command("pdftotext", tmp.Name(), "-").Output()
+        os.Remove(tmp.Name())
+        if err != nil { panic(err) }
+        check("B14 emphasis: the PDF's text has no marks in it", strings.Join(strings.Fields(string(out)), ""), "語語")
+      }
+    }
+
+    // B14 THAI SEGMENTATION (UAX #14 SA): NotoSansThaiSubset.ttf, a run of
+    // Thai broken where ICU's word iterator breaks it (Intl.Segmenter in
+    // Node 24: ภาษา|ไทย|เป็น|ภาษา|ที่|มี|ระดับ|เสียง), the lines read back
+    // with pdftotext (which reads this subset's marks back as other
+    // letters: เป็น as เปปน -- the breaks are what is checked).
+    if filter == "" || strings.Contains("B14 Thai", filter) {
+      if need("pdftotext", "B14 Thai: a run of Thai breaks between dictionary words") {
+        tfont, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansThaiSubset.ttf"))
+        if err != nil { panic(err) }
+        tcfg := nomeapi.NewConfig()
+        tcfg.BaseURL = "https://thai.test/"
+        tcfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: tfont} })
+        teng := nomeapi.New(tcfg)
+        tlines := func(w int32, css, body string) string {
+          pdf := teng.Render(`<style>@font-face{font-family:T;src:url(t.ttf)}body{margin:0;font:40px/60px T}`+css+`</style><body lang=th>`+body, nomeapi.Medium{Inline: w, FirstRoom: 2000 * 64, NextRoom: 2000 * 64})
+          tmp, err := os.CreateTemp("", "nome-thai-*.pdf")
+          if err != nil { panic(err) }
+          tmp.Write(pdf)
+          tmp.Close()
+          out, err := exec.Command("pdftotext", tmp.Name(), "-").Output()
+          os.Remove(tmp.Name())
+          if err != nil { panic(err) }
+          return strings.Join(strings.Fields(string(out)), "|")
+        }
+        thai := "ภาษาไทยเป็นภาษาที่มีระดับเสียง"
+        check("B14 Thai: a run of Thai breaks between dictionary words",
+          tlines(200*64, "", thai), "ภาษาไทย|เปปนภาษาททมท|ระดดบเสทยง")
+        check("B14 Thai: a narrower line breaks at every word",
+          tlines(90*64, "", thai), "ภาษา|ไทย|เปปน|ภาษา|ททมท|ระดดบ|เสทยง")
+        check("B14 Thai: min-content is the longest word",
+          tlines(2000*64, "div{width:min-content}", "<div>"+thai+"</div>"), "ภาษา|ไทย|เปปน|ภาษา|ทท|มท|ระดดบ|เสทยง")
+        check("B14 Thai: word-break: keep-all does not stop a dictionary break",
+          tlines(200*64, "body{word-break:keep-all}", thai), "ภาษาไทย|เปปนภาษาททมท|ระดดบเสทยง")
+      }
+    }
+
     // D1175: Text Decoration3 4/5.1. Shadow copies retain original glyph ids;
     // independent unshadowed origins let CSS px*64 predict their displacement.
     {

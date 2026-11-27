@@ -62,6 +62,7 @@ one lttable    kin/lttable.kin       kin/scripts/langtags.py test
 one intable    kin/intable.kin       kin/scripts/indictable.py test
 one charsets   kin/charsets.kin      python3 kin/scripts/charsets.py --stdout
 one casetable  kin/casetable.kin     kin/scripts/casetable.py test/normalize/UnicodeData.txt test/normalize/SpecialCasing.txt
+one segthai    kin/segthai.kin       python3 kin/scripts/segdict.py test/segment/thaidict.txt
 one hyphen     kin/hyphtable.kin     python3 kin/scripts/hyphen.py test/hyphen
 one hyphdefaults kin/hyphdefaults.kin python3 kin/scripts/hyphen.py test/hyphen --defaults
 

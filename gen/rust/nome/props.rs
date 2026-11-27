@@ -1827,6 +1827,9 @@ pub fn prop_text_emphasis_color() -> i32 {
 pub fn prop_text_emphasis_position() -> i32 {
     return 451;
 }
+pub fn prop_hanging_punctuation() -> i32 {
+    return 237;
+}
 pub fn prop_extension_start() -> i32 {
     return 511;
 }

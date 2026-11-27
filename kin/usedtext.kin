@@ -32,7 +32,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
-            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -98,14 +98,14 @@
                                   kwt-page-float-edge kwt-text-orientation kwt-text-combine-upright
                                   kwt-text-autospace kwt-text-spacing-trim
                                   kwt-ruby-position kwt-ruby-align kwt-ruby-overhang
-                                  kwt-text-emphasis-style kwt-text-emphasis-position
+                                  kwt-text-emphasis-style kwt-text-emphasis-position kwt-hanging-punctuation
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
                                   kwt-box-decoration-break kwt-bg-repeat kwt-bg-attachment
                                   kwt-legacy-box kwt-box-orient
                                   kwt-visual-box]]
-            [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs nf-start
+            [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs nf-start utf8-cp
                               attr-at af-next af-name af-name-span af-value
                               af-value-span]]
             [nome.para :refer [pa-align-pack pa-ws-mode pa-ub-normal pa-ub-embed
@@ -405,7 +405,9 @@
 (defn ^:pub ^I32 us-text-emphasis-style [] (return 200))
 (defn ^:pub ^I32 us-text-emphasis-color [] (return 201))
 (defn ^:pub ^I32 us-text-emphasis-position [] (return 202))
-(defn ^:pub ^I32 ut-extra-count [] (return 70))
+;; B14: css-text-3 9.2's `hanging-punctuation` (`nome.hang`).
+(defn ^:pub ^I32 us-hanging-punctuation [] (return 203))
+(defn ^:pub ^I32 ut-extra-count [] (return 71))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 64) (return (prop-ruby-position)))
   (if (== field 65) (return (prop-ruby-align)))
@@ -413,6 +415,7 @@
   (if (== field 67) (return (prop-text-emphasis-style)))
   (if (== field 68) (return (prop-text-emphasis-color)))
   (if (== field 69) (return (prop-text-emphasis-position)))
+  (if (== field 70) (return (prop-hanging-punctuation)))
   (if (== field 62) (return (prop-text-autospace)))
   (if (== field 63) (return (prop-text-spacing-trim)))
   (if (== field 59) (return (prop-text-orientation)))
@@ -489,6 +492,7 @@
     (do (if (== prop (prop-text-emphasis-style)) (return 67))
         (if (== prop (prop-text-emphasis-color)) (return 68))
         (return 69)))
+  (if (== prop (prop-hanging-punctuation)) (return 70))
   (if (== prop (prop-text-autospace)) (return 62))
   (if (== prop (prop-text-spacing-trim)) (return 63))
   (if (== prop (prop-quotes)) (return 57))
@@ -770,6 +774,20 @@
       (if (or (< k 0) (>= k width)) (return -1))
       (return (cells-at rows (+ end k))))))
 
+(defn ^:pub ^I32 ut-sparse-any [^Cells rows ^I32 slot]
+  ;; 1 when some sparse row names `slot`: the presence table's count where
+  ;; it has one, else one walk of the sparse rows (a slot past the table,
+  ;; B14's emphasis slots; asked once a pass, not once a paragraph).
+  (let [^I32 counted (ut-sparse-count rows slot)]
+    (if (>= counted 0) (if (> counted 0) (return 1) (return 0)))
+    (let [^I32 end (ut-sparse-end rows)]
+      (if (< end 0) (return 0))
+      (let [^:mut ^I32 at (cells-at rows (- (cells-len rows) 3))]
+        (while (< at end)
+          (do (if (== (cells-at rows (+ at 1)) slot) (return 1))
+              (set at (+ at 5))))
+        (return 0)))))
+
 (defn ^:pub ^I32 ut-dense-len [^Cells rows]
   (let [^I32 n (cells-len rows)]
     (if (>= n 3)
@@ -947,6 +965,58 @@
   (comment "`auto | spaces`) as 0 auto (initial), 1 spaces.")
   (if (== (ut-word t rows el (us-ruby-overhang) (kwt-ruby-overhang)) 1) (return 1))
   (return 0))
+
+(defn ^:pub ^I32 ut-text-emphasis-style [^Blob t ^Cells rows ^I32 el]
+  (comment "B14: `text-emphasis-style` (css-text-decor-4 3.1) as 0 for `none`")
+  (comment "(the initial value, and a node with no row), else the fill times")
+  (comment "8 plus the shape -- fill 0 unsaid, 1 filled, 2 open; shape 0")
+  (comment "unsaid, 1 dot, 2 circle, 3 double-circle, 4 triangle, 5 sesame --")
+  (comment "or, for a `<string>`, minus its first code point.")
+  (let [^I32 bits (ut-words-bits t rows el (us-text-emphasis-style) (kwt-text-emphasis-style))]
+    (if (<= bits 1) (return 0))
+    (if (!= (bit-and bits 1073741824) 0)
+      (let [^I32 i (ut-at rows el (us-text-emphasis-style))
+            ^:mut ^I32 at (cells-at rows i)
+            ^I32 end (+ at (cells-at rows (+ i 1)))]
+        (while (and (< at end) (or (== (blob-u8 t at) 32) (== (blob-u8 t at) 9)))
+          (set at (+ at 1)))
+        (if (>= at end) (return 0))
+        (let [^I32 q (blob-u8 t at)]
+          (if (or (== q 34) (== q 39))
+            (let [^I32 from (+ at 1)]
+              (if (>= from end) (return 0))
+              (if (== (blob-u8 t from) q) (return 0))
+              (return (- 0 (utf8-cp t from end))))))
+        (return 0)))
+    (let [^:mut ^I32 fill 0 ^:mut ^I32 shape 0 ^:mut ^I32 w 3]
+      (if (!= (bit-and bits 2) 0) (set fill 1))
+      (if (!= (bit-and bits 4) 0) (set fill 2))
+      (while (<= w 7)
+        (do (if (!= (bit-and bits (ut-word-bit w)) 0) (set shape (- w 2)))
+            (set w (+ w 1))))
+      (return (+ (* fill 8) shape)))))
+
+(defn ^:pub ^I32 ut-hanging-punctuation [^Blob t ^Cells rows ^I32 el]
+  (comment "B14: `hanging-punctuation` (css-text-3 9.2) as bits: 1 `first`,")
+  (comment "2 `force-end`, 4 `allow-end`, 8 `last`; 0 for `none` (the")
+  (comment "initial value, and a node with no row).")
+  (let [^I32 bits (ut-words-bits t rows el (us-hanging-punctuation) (kwt-hanging-punctuation))]
+    (if (<= bits 1) (return 0))
+    (if (!= (bit-and bits 1073741824) 0) (return 0))
+    (return (quot bits 2))))
+
+(defn ^:pub ^I32 ut-text-emphasis-position [^Blob t ^Cells rows ^I32 el]
+  (comment "B14: `text-emphasis-position` (css-text-decor-4 3.3) as 0 for")
+  (comment "`auto` (nome's initial value, and a node with no row), else 1")
+  (comment "over or 2 under, plus 4 for `left` (`right` and no side word are")
+  (comment "nought).")
+  (let [^I32 bits (ut-words-bits t rows el (us-text-emphasis-position) (kwt-text-emphasis-position))]
+    (if (<= bits 1) (return 0))
+    (if (!= (bit-and bits 1073741824) 0) (return 0))
+    (let [^:mut ^I32 code 1]
+      (if (!= (bit-and bits 4) 0) (set code 2))
+      (if (!= (bit-and bits 16) 0) (set code (+ code 4)))
+      (return code))))
 
 (defn ^:pub ^I32 ut-page-float-reference [^Blob t ^Cells rows ^I32 el]
   (return (ut-word t rows el (us-float-reference) (kwt-page-float-reference))))

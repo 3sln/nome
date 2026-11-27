@@ -1,0 +1,36 @@
+docs: exit 0 FAIL-lines 0 110s
+api-diff: exit 0 FAIL-lines 0 0s
+seams: exit 0 FAIL-lines 0 1s
+release-check: exit 0 FAIL-lines 0 1s
+docs --lint: exit 0 FAIL-lines 0 6s
+gen kin/hello.kin: exit 0 FAIL-lines 0 0s
+tables: exit 0 FAIL-lines 0 15s
+unit: exit 0 FAIL-lines 0 97s
+engine: exit 0 FAIL-lines 0 108s
+limits: exit 0 FAIL-lines 0 94s
+identity: exit 0 FAIL-lines 0 71s
+driver: exit 0 FAIL-lines 0 63s
+check: exit 1 FAIL-lines 4 29s   (para's `bb check` probe built seven-cell metrics rows; given the two new cells, rerun below)
+harnesses: exit 0 FAIL-lines 0 93s
+ua: exit 0 FAIL-lines 0 4s
+values: exit 0 FAIL-lines 0 2s
+props: exit 0 FAIL-lines 0 1s
+linebreak: exit 0 FAIL-lines 0 1s
+lines: exit 0 FAIL-lines 0 4s
+linebox: exit 0 FAIL-lines 0 1s
+shape: exit 0 FAIL-lines 0 6s
+textcomplete: exit 0 FAIL-lines 0 54s
+wpt: exit 0 FAIL-lines 0 33s
+reftest: exit 0 FAIL-lines 0 27s
+after the probe fix (kin/para.kin's `probe` only), on the committed tree:
+check: exit 0 FAIL-lines 0 89s
+release-check: exit 0 FAIL-lines 0 2s
+docs --lint: exit 0 FAIL-lines 0 6s
+unit: exit 0 FAIL-lines 0 88s
+engine: exit 0 FAIL-lines 0 115s
+tables: exit 0 FAIL-lines 0 11s
+seams: exit 0 FAIL-lines 0 0s
+api-diff: exit 0 FAIL-lines 0 1s
+gen kin/hello.kin: exit 0 FAIL-lines 0 1s
+engine: 4461 of 4461 (100.0%) with NOME_REQUIRE_TOOLS=1 (no SKIP); unit 1574 laws each on go, rust and csharp. Each gate run locally, one at a time, rebased on D1370 (fb69d705); green = exit 0 and no FAIL.
+drift (on the commit): exit 0 FAIL-lines 0 62s; docs --lint again after test/fonts/README.md: exit 0

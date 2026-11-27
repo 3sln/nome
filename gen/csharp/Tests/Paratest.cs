@@ -447,17 +447,17 @@ public static class Paratest {
         nome.Port.AssertEq(Round.RdPageOf(state, 4), 1, "and the second's on page 1");
     }
     internal static int PushMetrics(nome.Port.Cells metrics, int box, int ascent, int descent, int height, int align) {
-        int want = (box + 1) * Linebox.LbStride();
+        int want = (box + 1) * Para.PaMetricStride();
         while (nome.Port.CellsLen(metrics) < want) {
             nome.Port.CellsPush(metrics, 0);
         }
-        nome.Port.CellsSet(metrics, box * Linebox.LbStride(), ascent);
-        nome.Port.CellsSet(metrics, (box * Linebox.LbStride()) + 1, descent);
-        nome.Port.CellsSet(metrics, (box * Linebox.LbStride()) + 2, height);
-        nome.Port.CellsSet(metrics, (box * Linebox.LbStride()) + 3, align);
-        nome.Port.CellsSet(metrics, (box * Linebox.LbStride()) + 4, 0);
-        nome.Port.CellsSet(metrics, (box * Linebox.LbStride()) + 5, 0);
-        nome.Port.CellsSet(metrics, (box * Linebox.LbStride()) + 6, 400);
+        nome.Port.CellsSet(metrics, box * Para.PaMetricStride(), ascent);
+        nome.Port.CellsSet(metrics, (box * Para.PaMetricStride()) + 1, descent);
+        nome.Port.CellsSet(metrics, (box * Para.PaMetricStride()) + 2, height);
+        nome.Port.CellsSet(metrics, (box * Para.PaMetricStride()) + 3, align);
+        nome.Port.CellsSet(metrics, (box * Para.PaMetricStride()) + 4, 0);
+        nome.Port.CellsSet(metrics, (box * Para.PaMetricStride()) + 5, 0);
+        nome.Port.CellsSet(metrics, (box * Para.PaMetricStride()) + 6, 400);
         return 0;
     }
     internal static int TwoOwners(nome.Port.Cells owner, int n) {
@@ -523,7 +523,7 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaMetricAt(metrics, 7, 0), 0, "box 7 has no ascent recorded");
         nome.Port.AssertEq(Para.PaMetricAt(metrics, 99, 2), 0, "nor has a box past the end");
         nome.Port.AssertEq(Para.PaMetricAt(metrics, -1, 2), 0, "nor has not-a-box");
-        nome.Port.AssertEq(nome.Port.CellsLen(metrics), 28, "four rows of seven");
+        nome.Port.AssertEq(nome.Port.CellsLen(metrics), 36, "four rows of nine");
         nome.Port.AssertEq(Para.PaMetricAt(metrics, 4, 0), 0, "and the box that begins where the arena ends reads nought");
         Para.PaLines(run, buf, 60, @out);
         nome.Port.AssertEq(Para.PaLineBoxHeight(@out, owner, metrics, 3, 0, lbs), 1024, "so every line is the strut's own height");
@@ -1242,6 +1242,9 @@ public static class Paratest {
         nome.Port.CellsPush(m, shift);
         nome.Port.CellsPush(m, 0);
         nome.Port.CellsPush(m, asc / 2);
+        // and no emphasis marks (B14, `pa-metric-stride`).
+        nome.Port.CellsPush(m, 0);
+        nome.Port.CellsPush(m, 0);
         return 0;
     }
     [Xunit.Fact]
@@ -1273,7 +1276,7 @@ public static class Paratest {
         PushShifted(m, 12, 4, 20, 0, 0);
         PushShifted(m, 12, 4, 20, 2, 4);
         PushShifted(m, 12, 4, 20, 2, 4);
-        nome.Port.CellsSet(m, (2 * 7) + 5, 2);
+        nome.Port.CellsSet(m, (2 * Para.PaMetricStride()) + 5, 2);
         nome.Port.CellsPush(owner, 0);
         nome.Port.CellsPush(owner, 2);
         nome.Port.CellsPush(owner, 2);
@@ -1799,5 +1802,33 @@ public static class Paratest {
         BidiLevels(latin, 0, 0, 0, levels);
         nome.Port.AssertEq(Bidi.BdMirrorBrackets(latin, levels, 0, 3, cps), 0, "left-to-right brackets are themselves");
         nome.Port.AssertEq(nome.Port.CellsAt(cps, 0), 40, "unchanged");
+    }
+    [Xunit.Fact]
+    public static void TestEmphasisMarksGrowTheirLine() {
+        nome.Port.Cells m = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells lbs = nome.Port.NewCells();
+        PushShifted(m, 12, 4, 20, 0, 0);
+        PushShifted(m, 12, 4, 20, 0, 0);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 3);
+        nome.Port.CellsPush(@out, 30);
+        nome.Port.AssertEq(Para.PaLineBoxHeight(@out, owner, m, 0, 0, lbs), 20, "no marks, no growth");
+        nome.Port.AssertEq(Para.PaLineBoxes(@out, owner, m, 0, 0, lbs), 2, "the strut and the run");
+        nome.Port.CellsSet(m, Para.PaMetricStride() + Para.PaEmphOver(), 30);
+        nome.Port.AssertEq(Para.PaLineBoxes(@out, owner, m, 0, 0, lbs), 3, "and a row for the marks");
+        nome.Port.AssertEq(nome.Port.CellsAt(lbs, (2 * 7) + 5), 1, "hanging from the run's own row");
+        nome.Port.AssertEq(Para.PaLineBoxHeight(@out, owner, m, 0, 0, lbs), 36, "the line grows over");
+        nome.Port.AssertEq(Para.PaBoxBaselineOf(@out, owner, m, 0, 0, 1, lbs), 30, "and its baseline drops");
+        nome.Port.CellsSet(m, Para.PaMetricStride() + Para.PaEmphOver(), 10);
+        nome.Port.AssertEq(Para.PaLineBoxHeight(@out, owner, m, 0, 0, lbs), 20, "marks within the half-leading grow nothing");
+        nome.Port.CellsSet(m, Para.PaMetricStride() + Para.PaEmphOver(), 0);
+        nome.Port.CellsSet(m, Para.PaMetricStride() + Para.PaEmphUnder(), 10);
+        nome.Port.AssertEq(Para.PaLineBoxHeight(@out, owner, m, 0, 0, lbs), 24, "under, the line grows downward");
+        nome.Port.AssertEq(Para.PaBoxBaselineOf(@out, owner, m, 0, 0, 1, lbs), 14, "and its baseline stays");
     }
 }

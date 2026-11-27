@@ -622,6 +622,24 @@ public static class Dlbuild {
         }
         return 0;
     }
+    internal static int DbMetaNext(nome.Port.Cells runs, int meta) {
+        // Where the glyph after this one's metadata starts: its code, its
+        // character count and its characters -- or, for an emphasis mark
+        // (B14, count -1), its colour.
+        int chars = nome.Port.CellsAt(runs, meta + 1);
+        if (chars < 0) {
+            return meta + 3;
+        }
+        return (meta + 2) + chars;
+    }
+    public static int DbMetaSize(int size, int code) {
+        // The size a run of this metadata code is drawn at: an emphasis
+        // mark (-2, B14) at half the row's, css-text-decor-4 3.1.
+        if (code == -2) {
+            return size / 2;
+        }
+        return Shape.ShSynthesisSize(size, code);
+    }
     internal static int DbFeatureText(nome.Port.Cells runs, int lines, int start, int metaStart, int font, int size, int space, int colour, int x, int y, int from, int to, nome.Port.Cells actual, nome.Port.Cells tape) {
         nome.Port.Cells glyphs = nome.Port.NewCells();
         int at = start;
@@ -643,9 +661,13 @@ public static class Dlbuild {
                 int packedFace = key / 65536;
                 int face = font;
                 int collecting = 1;
+                int tint = colour;
                 int spacing = DbSpacingCluster(runs, meta);
                 if (packedFace > 0) {
                     face = packedFace - 1;
+                }
+                if (code == -2) {
+                    tint = nome.Port.CellsAt(runs, meta + 2);
                 }
                 nome.Port.CellsDrop(actual, 0);
                 nome.Port.CellsDrop(glyphs, 0);
@@ -666,17 +688,22 @@ public static class Dlbuild {
                         nome.Port.CellsPush(glyphs, x + nome.Port.CellsAt(runs, glyphCell + 1));
                         nome.Port.CellsPush(glyphs, y + nome.Port.CellsAt(runs, glyphCell + 2));
                     }
-                    meta = (meta + 2) + chars;
+                    meta = DbMetaNext(runs, meta);
                     g += 1;
                     collecting = 0;
                     // THE NEXT GLYPH JOINS: one of this cluster's, or the
-                    // next cluster's when it is of this kind, code and face.
+                    // next cluster's when it is of this kind, code and face;
+                    // an emphasis mark the next mark of its colour.
                     if (g < count) {
                         int nextCode = nome.Port.CellsAt(runs, meta);
                         int nextChars = nome.Port.CellsAt(runs, meta + 1);
                         int nextKey = nome.Port.CellsAt(runs, (at + 1) + (g * 3));
                         if ((nextKey / 65536) == packedFace) {
-                            if (code == -1) {
+                            if (code == -2) {
+                                if ((nextCode == -2) && (nome.Port.CellsAt(runs, meta + 2) == tint)) {
+                                    collecting = 1;
+                                }
+                            } else if (code == -1) {
                                 if ((nextCode == -1) && (nextChars > 0)) {
                                     collecting = 1;
                                 }
@@ -694,7 +721,7 @@ public static class Dlbuild {
                     if (code == -1) {
                         Displaylist.DlPutGlyphs(tape, face, size, space, colour, glyphs);
                     } else {
-                        Displaylist.DlPutTextRun(tape, face, Shape.ShSynthesisSize(size, code), colour, glyphs, actual);
+                        Displaylist.DlPutTextRun(tape, face, DbMetaSize(size, code), tint, glyphs, actual);
                     }
                     wrote += 1;
                 }
@@ -871,6 +898,7 @@ public static class Dlbuild {
                 int code = key / 65536;
                 int flag = 0;
                 int mcode = -1;
+                int mtint = colour;
                 int e = g;
                 int gfont = font;
                 if (vf >= 0) {
@@ -878,6 +906,9 @@ public static class Dlbuild {
                 }
                 if (metaAt >= 0) {
                     mcode = nome.Port.CellsAt(runs, meta);
+                }
+                if (mcode == -2) {
+                    mtint = nome.Port.CellsAt(runs, meta + 2);
                 }
                 if (code > 0) {
                     gfont = code - 1;
@@ -915,7 +946,7 @@ public static class Dlbuild {
                                 nome.Port.CellsPush(actual, nome.Port.CellsAt(runs, (meta + 2) + c));
                                 c += 1;
                             }
-                            meta = (meta + 2) + chars;
+                            meta = DbMetaNext(runs, meta);
                         }
                         e += 1;
                     } else {
@@ -955,7 +986,7 @@ public static class Dlbuild {
                     if ((metaAt < 0) || (mcode == -1)) {
                         Displaylist.DlPutGlyphs(tape, gfont, size, space, colour, glyphs);
                     } else {
-                        Displaylist.DlPutTextRun(tape, gfont, Shape.ShSynthesisSize(size, mcode), colour, glyphs, actual);
+                        Displaylist.DlPutTextRun(tape, gfont, DbMetaSize(size, mcode), mtint, glyphs, actual);
                     }
                     wrote += 1;
                     if ((flag == 0) || ((flag > 100000) && (flag < 165536))) {

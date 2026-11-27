@@ -590,8 +590,11 @@ public final class Usedtext {
     public static int usTextEmphasisPosition() {
         return 202;
     }
+    public static int usHangingPunctuation() {
+        return 203;
+    }
     public static int utExtraCount() {
-        return 70;
+        return 71;
     }
     public static int utExtraProp(int field) {
         if (field == 64) {
@@ -611,6 +614,9 @@ public final class Usedtext {
         }
         if (field == 69) {
             return Props.propTextEmphasisPosition();
+        }
+        if (field == 70) {
+            return Props.propHangingPunctuation();
         }
         if (field == 62) {
             return Props.propTextAutospace();
@@ -821,6 +827,9 @@ public final class Usedtext {
                 return 68;
             }
             return 69;
+        }
+        if (prop == Props.propHangingPunctuation()) {
+            return 70;
         }
         if (prop == Props.propTextAutospace()) {
             return 62;
@@ -1517,6 +1526,28 @@ public final class Usedtext {
         }
         return nome.Port.cellsAt(rows, end + k);
     }
+    public static int utSparseAny(nome.Port.Cells rows, int slot) {
+        int counted = utSparseCount(rows, slot);
+        if (counted >= 0) {
+            if (counted > 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        int end = utSparseEnd(rows);
+        if (end < 0) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(rows, nome.Port.cellsLen(rows) - 3);
+        while (at < end) {
+            if (nome.Port.cellsAt(rows, at + 1) == slot) {
+                return 1;
+            }
+            at += 5;
+        }
+        return 0;
+    }
     public static int utDenseLen(nome.Port.Cells rows) {
         int n = nome.Port.cellsLen(rows);
         if (n >= 3) {
@@ -1784,6 +1815,90 @@ public final class Usedtext {
             return 1;
         }
         return 0;
+    }
+    public static int utTextEmphasisStyle(byte[] t, nome.Port.Cells rows, int el) {
+        // B14: `text-emphasis-style` (css-text-decor-4 3.1) as 0 for `none`
+        // (the initial value, and a node with no row), else the fill times
+        // 8 plus the shape -- fill 0 unsaid, 1 filled, 2 open; shape 0
+        // unsaid, 1 dot, 2 circle, 3 double-circle, 4 triangle, 5 sesame --
+        // or, for a `<string>`, minus its first code point.
+        int bits = utWordsBits(t, rows, el, usTextEmphasisStyle(), Kwtable.kwtTextEmphasisStyle());
+        if (bits <= 1) {
+            return 0;
+        }
+        if ((bits & 1073741824) != 0) {
+            int i = utAt(rows, el, usTextEmphasisStyle());
+            int at = nome.Port.cellsAt(rows, i);
+            int end = at + nome.Port.cellsAt(rows, i + 1);
+            while ((at < end) && ((nome.Port.blobU8(t, at) == 32) || (nome.Port.blobU8(t, at) == 9))) {
+                at += 1;
+            }
+            if (at >= end) {
+                return 0;
+            }
+            int q = nome.Port.blobU8(t, at);
+            if ((q == 34) || (q == 39)) {
+                int from = at + 1;
+                if (from >= end) {
+                    return 0;
+                }
+                if (nome.Port.blobU8(t, from) == q) {
+                    return 0;
+                }
+                return 0 - Dom.utf8Cp(t, from, end);
+            }
+            return 0;
+        }
+        int fill = 0;
+        int shape = 0;
+        int w = 3;
+        if ((bits & 2) != 0) {
+            fill = 1;
+        }
+        if ((bits & 4) != 0) {
+            fill = 2;
+        }
+        while (w <= 7) {
+            if ((bits & utWordBit(w)) != 0) {
+                shape = w - 2;
+            }
+            w += 1;
+        }
+        return (fill * 8) + shape;
+    }
+    public static int utHangingPunctuation(byte[] t, nome.Port.Cells rows, int el) {
+        // B14: `hanging-punctuation` (css-text-3 9.2) as bits: 1 `first`,
+        // 2 `force-end`, 4 `allow-end`, 8 `last`; 0 for `none` (the
+        // initial value, and a node with no row).
+        int bits = utWordsBits(t, rows, el, usHangingPunctuation(), Kwtable.kwtHangingPunctuation());
+        if (bits <= 1) {
+            return 0;
+        }
+        if ((bits & 1073741824) != 0) {
+            return 0;
+        }
+        return bits / 2;
+    }
+    public static int utTextEmphasisPosition(byte[] t, nome.Port.Cells rows, int el) {
+        // B14: `text-emphasis-position` (css-text-decor-4 3.3) as 0 for
+        // `auto` (nome's initial value, and a node with no row), else 1
+        // over or 2 under, plus 4 for `left` (`right` and no side word are
+        // nought).
+        int bits = utWordsBits(t, rows, el, usTextEmphasisPosition(), Kwtable.kwtTextEmphasisPosition());
+        if (bits <= 1) {
+            return 0;
+        }
+        if ((bits & 1073741824) != 0) {
+            return 0;
+        }
+        int code = 1;
+        if ((bits & 4) != 0) {
+            code = 2;
+        }
+        if ((bits & 16) != 0) {
+            code += 4;
+        }
+        return code;
     }
     public static int utPageFloatReference(byte[] t, nome.Port.Cells rows, int el) {
         return utWord(t, rows, el, usFloatReference(), Kwtable.kwtPageFloatReference());

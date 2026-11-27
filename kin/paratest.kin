@@ -37,7 +37,7 @@
             [nome.para :refer [pa-context pa-inline-box pa-gather pa-lines
                                pa-height pa-line-height pa-line-top
                                pa-first-line pa-lines-of pa-owner-of
-                               pa-metric-at pa-line-boxes pa-line-box-height
+                               pa-metric-at pa-metric-stride pa-emph-over pa-emph-under pa-line-boxes pa-line-box-height
                                pa-height-of pa-line-top-of pa-atomic-box
                                pa-object pa-object-widths pa-float-objects pa-abs-box pa-abs-objects pa-lines-t pa-lines-indent pa-run-of
                                pa-lines-band pa-band-avail
@@ -539,19 +539,19 @@
 ;; shape, so filling it is a copy and not a conversion.
 (defn ^I32 push-metrics [^:mut ^Cells metrics ^I32 box ^I32 ascent
                          ^I32 descent ^I32 height ^I32 align]
-  (let [^I32 want (* (+ box 1) (lb-stride))]
+  (let [^I32 want (* (+ box 1) (pa-metric-stride))]
     (while (< (cells-len metrics) want)
       (cells-push metrics 0)))
-  (cells-set metrics (* box (lb-stride)) ascent)
-  (cells-set metrics (+ (* box (lb-stride)) 1) descent)
-  (cells-set metrics (+ (* box (lb-stride)) 2) height)
-  (cells-set metrics (+ (* box (lb-stride)) 3) align)
-  (cells-set metrics (+ (* box (lb-stride)) 4) 0)
+  (cells-set metrics (* box (pa-metric-stride)) ascent)
+  (cells-set metrics (+ (* box (pa-metric-stride)) 1) descent)
+  (cells-set metrics (+ (* box (pa-metric-stride)) 2) height)
+  (cells-set metrics (+ (* box (pa-metric-stride)) 3) align)
+  (cells-set metrics (+ (* box (pa-metric-stride)) 4) 0)
   ;; the parent cell is NOT a box here: `pa-copy-metrics` writes the row it
   ;; belongs to, so whatever is in this one is ignored
-  (cells-set metrics (+ (* box (lb-stride)) 5) 0)
+  (cells-set metrics (+ (* box (pa-metric-stride)) 5) 0)
   ;; and an x-height of 400, which is the 16px face these laws use throughout
-  (cells-set metrics (+ (* box (lb-stride)) 6) 400)
+  (cells-set metrics (+ (* box (pa-metric-stride)) 6) 400)
   (return 0))
 
 ;; Box 7 owns the first ten characters and box 9 the rest, which is the shape
@@ -628,7 +628,7 @@
     ;; AND THE BOX EXACTLY ONE ROW PAST THE END, which is the row a
     ;; less-than-or-equal would read and the arena would not hold: the arena is
     ;; four rows here, so box four begins at the first cell that is not there.
-    (assert-eq (cells-len metrics) 28 "four rows of seven")
+    (assert-eq (cells-len metrics) 36 "four rows of nine")
     (assert-eq (pa-metric-at metrics 4 0) 0
                "and the box that begins where the arena ends reads nought")
     (pa-lines run buf 60 out)
@@ -1463,6 +1463,8 @@
   (cells-push m asc) (cells-push m desc) (cells-push m lh)
   (cells-push m align) (cells-push m shift) (cells-push m 0)
   (cells-push m (quot asc 2))
+  (comment "and no emphasis marks (B14, `pa-metric-stride`).")
+  (cells-push m 0) (cells-push m 0)
   (return 0))
 
 ;; A RAISED BOX IS DRAWN ABOVE ITS LINE'S BASELINE (D900): box 1 is `super`
@@ -1495,7 +1497,7 @@
     (push-shifted m 12 4 20 0 0)
     (push-shifted m 12 4 20 2 4)
     (push-shifted m 12 4 20 2 4)
-    (cells-set m (+ (* 2 7) 5) 2)
+    (cells-set m (+ (* 2 (pa-metric-stride)) 5) 2)
     (cells-push owner 0) (cells-push owner 2) (cells-push owner 2)
     (cells-push out 0) (cells-push out 3) (cells-push out 30)
     (assert-eq (pa-line-boxes out owner m 0 0 lbs) 4
@@ -1947,3 +1949,29 @@
     (assert-eq (bd-mirror-brackets latin levels 0 3 cps) 0
                "left-to-right brackets are themselves")
     (assert-eq (cells-at cps 0) 40 "unchanged")))
+
+;; B14: A RUN WITH EMPHASIS MARKS BRINGS A ROW FOR THEM (css-text-decor-4 3.5),
+;; after every chain so no box's row moves, hanging from the run's own row on
+;; its baseline: box 1 reaches 30 over its baseline, past the 14 its line's
+;; half-leading gives, so the line grows to 30 + 6 and the baseline drops to 30;
+;; reaching 10 under it, past the 6 below, the line is 14 + 10.
+(deftest test-emphasis-marks-grow-their-line
+  (let [^:mut ^Cells m (new-cells) ^:mut ^Cells out (new-cells)
+        ^:mut ^Cells owner (new-cells) ^:mut ^Cells lbs (new-cells)]
+    (push-shifted m 12 4 20 0 0)
+    (push-shifted m 12 4 20 0 0)
+    (cells-push owner 1) (cells-push owner 1) (cells-push owner 1)
+    (cells-push out 0) (cells-push out 3) (cells-push out 30)
+    (assert-eq (pa-line-box-height out owner m 0 0 lbs) 20 "no marks, no growth")
+    (assert-eq (pa-line-boxes out owner m 0 0 lbs) 2 "the strut and the run")
+    (cells-set m (+ (pa-metric-stride) (pa-emph-over)) 30)
+    (assert-eq (pa-line-boxes out owner m 0 0 lbs) 3 "and a row for the marks")
+    (assert-eq (cells-at lbs (+ (* 2 7) 5)) 1 "hanging from the run's own row")
+    (assert-eq (pa-line-box-height out owner m 0 0 lbs) 36 "the line grows over")
+    (assert-eq (pa-box-baseline-of out owner m 0 0 1 lbs) 30 "and its baseline drops")
+    (cells-set m (+ (pa-metric-stride) (pa-emph-over)) 10)
+    (assert-eq (pa-line-box-height out owner m 0 0 lbs) 20 "marks within the half-leading grow nothing")
+    (cells-set m (+ (pa-metric-stride) (pa-emph-over)) 0)
+    (cells-set m (+ (pa-metric-stride) (pa-emph-under)) 10)
+    (assert-eq (pa-line-box-height out owner m 0 0 lbs) 24 "under, the line grows downward")
+    (assert-eq (pa-box-baseline-of out owner m 0 0 1 lbs) 14 "and its baseline stays")))

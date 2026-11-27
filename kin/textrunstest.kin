@@ -17,7 +17,7 @@
             [nome.lines :refer [ln-line-start ln-line-end ln-visible-end]]
             [nome.linebox :refer [lb-stride lb-baseline lb-super lb-sub
                                   lb-top lb-bottom lb-length]]
-            [nome.para :refer [pa-box-baseline-of pa-line-box-height]]
+            [nome.para :refer [pa-box-baseline-of pa-line-box-height pa-metric-stride]]
             [nome.textpass :refer [tp-line-owners tp-on-line tp-line-slices
                                    tp-line-table tp-line-baseline]]
             [kin.lang :refer [defn return let set while if do comment
@@ -172,10 +172,12 @@
   (cells-push m shift)
   (cells-push m parent)
   (cells-push m 500)
+  (cells-push m 0)
+  (cells-push m 0)
   (return 0))
 
 (defn ^I32 rt-metrics [^:mut ^Cells m ^I32 four ^I32 five]
-  (comment "Boxes 0..8, one row of `lb-stride` each: 2 the paragraph (the")
+  (comment "Boxes 0..8, one row of `pa-metric-stride` each: 2 the paragraph (the")
   (comment "strut), 3 plain text, 4 aligned `four` inside inline 1 (raised),")
   (comment "5 aligned `five` hanging from box 4's row, 6 large text, 7 a box")
   (comment "on no line.")
@@ -188,7 +190,7 @@
   (rt-metric m 1800 400 2600 (lb-baseline) 0 0)
   (rt-metric m 800 200 1200 (lb-sub) 0 0)
   (rt-metric m 800 200 1200 (lb-baseline) 0 0)
-  (return (lb-stride)))
+  (return (pa-metric-stride)))
 
 (defn ^I32 rt-differs [^I32 a ^I32 b]
   (if (!= a b)

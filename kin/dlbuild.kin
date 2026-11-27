@@ -733,6 +733,20 @@
 ;; that share its synthesis code and face into ONE text run under ONE
 ;; ActualText, their characters in order. Before, every cluster of a feature
 ;; document was a text object and a span of its own (D1171).
+(defn ^I32 db-meta-next [^Cells runs ^I32 meta]
+  (comment "Where the glyph after this one's metadata starts: its code, its")
+  (comment "character count and its characters -- or, for an emphasis mark")
+  (comment "(B14, count -1), its colour.")
+  (let [^I32 chars (cells-at runs (+ meta 1))]
+    (if (< chars 0) (return (+ meta 3)))
+    (return (+ (+ meta 2) chars))))
+
+(defn ^:pub ^I32 db-meta-size [^I32 size ^I32 code]
+  (comment "The size a run of this metadata code is drawn at: an emphasis")
+  (comment "mark (-2, B14) at half the row's, css-text-decor-4 3.1.")
+  (if (== code -2) (return (quot size 2)))
+  (return (sh-synthesis-size size code)))
+
 (defn ^I32 db-feature-text [^Cells runs ^I32 lines ^I32 start ^I32 meta-start
                              ^I32 font ^I32 size ^I32 space ^I32 colour ^I32 x ^I32 y
                              ^I32 from ^I32 to ^:mut ^Cells actual ^:mut ^Cells tape]
@@ -745,8 +759,10 @@
                 ^I32 key (cells-at runs (+ (+ at 1) (* g 3)))
                 ^I32 packed-face (quot key 65536) ^:mut ^I32 face font
                 ^:mut ^I32 collecting 1
+                ^:mut ^I32 tint colour
                 ^I32 spacing (db-spacing-cluster runs meta)]
             (if (> packed-face 0) (set face (- packed-face 1)))
+            (if (== code -2) (set tint (cells-at runs (+ meta 2))))
             (cells-drop actual 0) (cells-drop glyphs 0)
             (while (== collecting 1)
               (let [^I32 glyph-cell (+ (+ at 1) (* g 3)) ^I32 glyph-key (cells-at runs glyph-cell)
@@ -759,25 +775,28 @@
                       (cells-push glyphs (lu-add (cells-at runs (+ glyph-cell 2)) y)))
                   (do (cells-push glyphs (+ x (cells-at runs (+ glyph-cell 1))))
                       (cells-push glyphs (+ y (cells-at runs (+ glyph-cell 2))))))
-                (set meta (+ (+ meta 2) chars))
+                (set meta (db-meta-next runs meta))
                 (set g (+ g 1)) (set collecting 0)
                 (comment "THE NEXT GLYPH JOINS: one of this cluster's, or the")
-                (comment "next cluster's when it is of this kind, code and face.")
+                (comment "next cluster's when it is of this kind, code and face;")
+                (comment "an emphasis mark the next mark of its colour.")
                 (if (< g count)
                   (let [^I32 next-code (cells-at runs meta)
                         ^I32 next-chars (cells-at runs (+ meta 1))
                         ^I32 next-key (cells-at runs (+ (+ at 1) (* g 3)))]
                     (if (== (quot next-key 65536) packed-face)
-                      (if (== code -1)
-                        (if (and (== next-code -1) (> next-chars 0)) (set collecting 1))
-                        (if (and (== next-code code) (== next-chars 0)) (set collecting 1)
-                          (if (and (== next-code code) (> next-chars 0))
-                            (if (and (== spacing 0) (== (db-spacing-cluster runs meta) 0))
-                              (set collecting 1))))))))))
+                      (if (== code -2)
+                        (if (and (== next-code -2) (== (cells-at runs (+ meta 2)) tint)) (set collecting 1))
+                        (if (== code -1)
+                          (if (and (== next-code -1) (> next-chars 0)) (set collecting 1))
+                          (if (and (== next-code code) (== next-chars 0)) (set collecting 1)
+                            (if (and (== next-code code) (> next-chars 0))
+                              (if (and (== spacing 0) (== (db-spacing-cluster runs meta) 0))
+                                (set collecting 1)))))))))))
             (if (== shown 1)
               (do (if (== code -1)
                     (dl-put-glyphs tape face size space colour glyphs)
-                    (dl-put-text-run tape face (sh-synthesis-size size code) colour glyphs actual))
+                    (dl-put-text-run tape face (db-meta-size size code) tint glyphs actual))
                   (set wrote (+ wrote 1))))))
         (set at (+ (+ at 1) (* count 3))) (set line (+ line 1))))
     (return wrote)))
@@ -911,10 +930,11 @@
         (while (< g count)
           (let [^I32 key (cells-at runs (+ (+ at 1) (* g 3)))
                 ^I32 code (quot key 65536)
-                ^:mut ^I32 flag 0 ^:mut ^I32 mcode -1
+                ^:mut ^I32 flag 0 ^:mut ^I32 mcode -1 ^:mut ^I32 mtint colour
                 ^:mut ^I32 e g ^:mut ^I32 gfont font]
             (if (>= vf 0) (set flag (cells-at runs (+ vf fi))))
             (if (>= meta-at 0) (set mcode (cells-at runs meta)))
+            (if (== mcode -2) (set mtint (cells-at runs (+ meta 2))))
             (if (> code 0) (set gfont (- code 1)))
             (cells-drop glyphs 0) (cells-drop actual 0)
             (comment "THE STRETCH: glyphs after this one of its face, its")
@@ -938,7 +958,7 @@
                         (let [^I32 chars (cells-at runs (+ meta 1)) ^:mut ^I32 c 0]
                           (while (< c chars)
                             (do (cells-push actual (cells-at runs (+ (+ meta 2) c))) (set c (+ c 1))))
-                          (set meta (+ (+ meta 2) chars))))
+                          (set meta (db-meta-next runs meta))))
                       (set e (+ e 1)))
                     (set going 0)))))
             (comment "A COMBINED stretch compressed to its em (9.1.1) is scaled")
@@ -961,7 +981,7 @@
                         (set wrote (+ wrote 1))))
                   (if (or (< meta-at 0) (== mcode -1))
                     (dl-put-glyphs tape gfont size space colour glyphs)
-                    (dl-put-text-run tape gfont (sh-synthesis-size size mcode) colour glyphs actual))
+                    (dl-put-text-run tape gfont (db-meta-size size mcode) mtint glyphs actual))
                   (set wrote (+ wrote 1))
                   (if (or (== flag 0) (and (> flag 100000) (< flag 165536)))
                     (do (dl-put-untransform tape) (set wrote (+ wrote 1))))))

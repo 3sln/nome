@@ -90,6 +90,8 @@ public static class Inlinerecttest {
         nome.Port.CellsPush(rows, shift);
         nome.Port.CellsPush(rows, parent);
         nome.Port.CellsPush(rows, 5);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 0);
         return 0;
     }
     [Xunit.Fact]

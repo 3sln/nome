@@ -180,10 +180,12 @@ public static class Textrunstest {
         nome.Port.CellsPush(m, shift);
         nome.Port.CellsPush(m, parent);
         nome.Port.CellsPush(m, 500);
+        nome.Port.CellsPush(m, 0);
+        nome.Port.CellsPush(m, 0);
         return 0;
     }
     internal static int RtMetrics(nome.Port.Cells m, int four, int five) {
-        // Boxes 0..8, one row of `lb-stride` each: 2 the paragraph (the
+        // Boxes 0..8, one row of `pa-metric-stride` each: 2 the paragraph (the
         // strut), 3 plain text, 4 aligned `four` inside inline 1 (raised),
         // 5 aligned `five` hanging from box 4's row, 6 large text, 7 a box
         // on no line.
@@ -196,7 +198,7 @@ public static class Textrunstest {
         RtMetric(m, 1800, 400, 2600, Linebox.LbBaseline(), 0, 0);
         RtMetric(m, 800, 200, 1200, Linebox.LbSub(), 0, 0);
         RtMetric(m, 800, 200, 1200, Linebox.LbBaseline(), 0, 0);
-        return Linebox.LbStride();
+        return Para.PaMetricStride();
     }
     internal static int RtDiffers(int a, int b) {
         if (a != b) {

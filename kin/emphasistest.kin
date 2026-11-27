@@ -1,0 +1,78 @@
+;; Laws for B14's emphasis marks (css-text-decor-4 3): the mark each style
+;; names, the side each position takes, and which characters are marked.
+;; The geometry through the whole pipeline is `bb engine`'s (`B14 emphasis`).
+(ns nome.emphasistest
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.test :refer [deftest assert-eq]]
+            [nome.port :refer [cells-push]]
+            [nome.emphasis :refer [em-mark-cp em-over em-marked]]
+            [nome.usedtext :refer [ut-region-sc ut-region-tc ut-region-jp]]
+            [nome.wm :refer [wm-horizontal-tb wm-sideways-lr wm-vertical-lr]]
+            [kin.lang :refer [defn return let if + - * < <= ==]]))
+
+(deftest test-each-style-names-its-mark
+  (assert-eq (em-mark-cp 0 0) 0 "none")
+  (assert-eq (em-mark-cp 8 0) 9679 "filled alone is a filled circle in horizontal text")
+  (assert-eq (em-mark-cp 8 1) 65093 "and a filled sesame in vertical text")
+  (assert-eq (em-mark-cp 16 0) 9675 "open alone is an open circle")
+  (assert-eq (em-mark-cp 16 1) 65094 "and an open sesame in vertical text")
+  (assert-eq (em-mark-cp 1 0) 8226 "a shape alone is filled: dot")
+  (assert-eq (em-mark-cp 17 0) 9702 "open dot")
+  (assert-eq (em-mark-cp 3 0) 9673 "double-circle")
+  (assert-eq (em-mark-cp 19 0) 9678 "open double-circle")
+  (assert-eq (em-mark-cp 4 1) 9650 "triangle, whatever the mode")
+  (assert-eq (em-mark-cp 20 0) 9651 "open triangle")
+  (assert-eq (em-mark-cp 5 0) 65093 "sesame in horizontal text too")
+  (assert-eq (em-mark-cp -35486 0) 35486 "a string's first character"))
+
+(deftest test-each-position-takes-its-side
+  (assert-eq (em-over 0 (ut-region-jp) (wm-horizontal-tb)) 1 "auto is over")
+  (assert-eq (em-over 0 -1 (wm-horizontal-tb)) 1 "with no language too")
+  (assert-eq (em-over 0 (ut-region-sc) (wm-horizontal-tb)) 0 "and under for Simplified Chinese")
+  (assert-eq (em-over 0 (ut-region-tc) (wm-horizontal-tb)) 0 "and Traditional")
+  (assert-eq (em-over 1 (ut-region-sc) (wm-horizontal-tb)) 1 "over is over for Chinese")
+  (assert-eq (em-over 2 -1 (wm-horizontal-tb)) 0 "under")
+  (assert-eq (em-over 6 -1 (wm-horizontal-tb)) 0 "under left is under")
+  (assert-eq (em-over 5 -1 (wm-horizontal-tb)) 1 "over left is over")
+  (assert-eq (em-over 0 (ut-region-sc) (wm-vertical-lr)) 1 "auto is right in vertical text, Chinese too")
+  (assert-eq (em-over 2 -1 (wm-vertical-lr)) 1 "under alone is right in vertical text")
+  (assert-eq (em-over 5 -1 (wm-vertical-lr)) 0 "left is the line's under side")
+  (assert-eq (em-over 1 -1 (wm-sideways-lr)) 0 "right is under in sideways-lr, whose over is left")
+  (assert-eq (em-over 5 -1 (wm-sideways-lr)) 1 "and left over"))
+
+(defn ^I32 emt-one [^I32 a]
+  (let [^Cells c (new-cells)]
+    (cells-push c a)
+    (return (em-marked c 0 1))))
+
+(defn ^I32 emt-two [^I32 a ^I32 b]
+  (let [^Cells c (new-cells)]
+    (cells-push c a) (cells-push c b)
+    (return (em-marked c 0 2))))
+
+(deftest test-which-characters-are-marked
+  (assert-eq (emt-one 35486) 1 "an ideograph")
+  (assert-eq (emt-one 12363) 1 "kana")
+  (assert-eq (emt-one 65) 1 "a letter")
+  (assert-eq (emt-one 48) 1 "a digit")
+  (assert-eq (emt-one 32) 0 "not a space")
+  (assert-eq (emt-one 12288) 0 "nor an ideographic space")
+  (assert-eq (emt-two 32 769) 1 "but a space carrying a combining mark")
+  (assert-eq (emt-two 32 65) 0 "and not one followed by a letter of another cluster")
+  (assert-eq (emt-one 12289) 0 "no ideographic comma")
+  (assert-eq (emt-one 12290) 0 "no ideographic full stop")
+  (assert-eq (emt-one 12300) 0 "no corner bracket")
+  (assert-eq (emt-one 46) 0 "no full stop")
+  (assert-eq (emt-one 35) 1 "but #")
+  (assert-eq (emt-one 37) 1 "and %")
+  (assert-eq (emt-one 8240) 1 "and per mille")
+  (assert-eq (emt-one 167) 1 "and the section sign")
+  (assert-eq (emt-one 12349) 1 "and the part alternation mark")
+  (assert-eq (emt-one 65283) 1 "and a fullwidth #, NFKD #")
+  (assert-eq (emt-one 65131) 1 "and a small @")
+  (assert-eq (emt-one 65290) 0 "but not a fullwidth asterisk")
+  (assert-eq (emt-one 9) 0 "nor a control")
+  (assert-eq (emt-one 8203) 0 "nor a format character")
+  (assert-eq (emt-one 888) 0 "nor an unassigned one")
+  (assert-eq (emt-one 65532) 0 "nor an object")
+  (assert-eq (emt-one 43) 1 "a symbol is marked"))

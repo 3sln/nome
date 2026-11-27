@@ -182,10 +182,12 @@ pub(crate) fn rt_metric(mut m: &mut crate::port::Cells, asc: i32, desc: i32, lh:
     crate::port::cells_push(m, shift);
     crate::port::cells_push(m, parent);
     crate::port::cells_push(m, 500);
+    crate::port::cells_push(m, 0);
+    crate::port::cells_push(m, 0);
     return 0;
 }
 pub(crate) fn rt_metrics(mut m: &mut crate::port::Cells, four: i32, five: i32) -> i32 {
-    // Boxes 0..8, one row of `lb-stride` each: 2 the paragraph (the
+    // Boxes 0..8, one row of `pa-metric-stride` each: 2 the paragraph (the
     // strut), 3 plain text, 4 aligned `four` inside inline 1 (raised),
     // 5 aligned `five` hanging from box 4's row, 6 large text, 7 a box
     // on no line.
@@ -198,7 +200,7 @@ pub(crate) fn rt_metrics(mut m: &mut crate::port::Cells, four: i32, five: i32) -
     rt_metric(m, 1800, 400, 2600, lb_baseline(), 0, 0);
     rt_metric(m, 800, 200, 1200, lb_sub(), 0, 0);
     rt_metric(m, 800, 200, 1200, lb_baseline(), 0, 0);
-    return lb_stride();
+    return pa_metric_stride();
 }
 pub(crate) fn rt_differs(a: i32, b: i32) -> i32 {
     if a != b {

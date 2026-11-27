@@ -807,8 +807,12 @@ func UsTextEmphasisPosition() int32 {
 	return 202
 }
 
+func UsHangingPunctuation() int32 {
+	return 203
+}
+
 func UtExtraCount() int32 {
-	return 70
+	return 71
 }
 
 func UtExtraProp(field int32) int32 {
@@ -829,6 +833,9 @@ func UtExtraProp(field int32) int32 {
 	}
 	if field == 69 {
 		return props.PropTextEmphasisPosition()
+	}
+	if field == 70 {
+		return props.PropHangingPunctuation()
 	}
 	if field == 62 {
 		return props.PropTextAutospace()
@@ -1040,6 +1047,9 @@ func UtExtraField(prop int32) int32 {
 			return 68
 		}
 		return 69
+	}
+	if prop == props.PropHangingPunctuation() {
+		return 70
 	}
 	if prop == props.PropTextAutospace() {
 		return 62
@@ -1747,6 +1757,30 @@ func UtSparseCount(rows *port.Cells, slot int32) int32 {
 	return rowsV[end+k]
 }
 
+func UtSparseAny(rows *port.Cells, slot int32) int32 {
+	rowsV := rows.V
+	var counted int32 = UtSparseCount(rows, slot)
+	if counted >= 0 {
+		if counted > 0 {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	var end int32 = UtSparseEnd(rows)
+	if end < 0 {
+		return 0
+	}
+	var at int32 = rowsV[int32(len(rowsV))-3]
+	for at < end {
+		if rowsV[at+1] == slot {
+			return 1
+		}
+		at += 5
+	}
+	return 0
+}
+
 func UtDenseLen(rows *port.Cells) int32 {
 	rowsV := rows.V
 	var n int32 = int32(len(rowsV))
@@ -2034,6 +2068,94 @@ func UtRubyOverhang(t []byte, rows *port.Cells, el int32) int32 {
 		return 1
 	}
 	return 0
+}
+
+func UtTextEmphasisStyle(t []byte, rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
+	// B14: `text-emphasis-style` (css-text-decor-4 3.1) as 0 for `none`
+	// (the initial value, and a node with no row), else the fill times
+	// 8 plus the shape -- fill 0 unsaid, 1 filled, 2 open; shape 0
+	// unsaid, 1 dot, 2 circle, 3 double-circle, 4 triangle, 5 sesame --
+	// or, for a `<string>`, minus its first code point.
+	var bits int32 = utWordsBits(t, rows, el, UsTextEmphasisStyle(), kwtable.KwtTextEmphasisStyle())
+	if bits <= 1 {
+		return 0
+	}
+	if (bits & 1073741824) != 0 {
+		var i int32 = UtAt(rows, el, UsTextEmphasisStyle())
+		var at int32 = rowsV[i]
+		var end int32 = at + rowsV[i+1]
+		for (at < end) && ((port.BlobU8(t, at) == 32) || (port.BlobU8(t, at) == 9)) {
+			at += 1
+		}
+		if at >= end {
+			return 0
+		}
+		var q int32 = port.BlobU8(t, at)
+		if (q == 34) || (q == 39) {
+			var from int32 = at + 1
+			if from >= end {
+				return 0
+			}
+			if port.BlobU8(t, from) == q {
+				return 0
+			}
+			return 0 - dom.Utf8Cp(t, from, end)
+		}
+		return 0
+	}
+	var fill int32 = 0
+	var shape int32 = 0
+	var w int32 = 3
+	if (bits & 2) != 0 {
+		fill = 1
+	}
+	if (bits & 4) != 0 {
+		fill = 2
+	}
+	for w <= 7 {
+		if (bits & utWordBit(w)) != 0 {
+			shape = w - 2
+		}
+		w += 1
+	}
+	return (fill * 8) + shape
+}
+
+func UtHangingPunctuation(t []byte, rows *port.Cells, el int32) int32 {
+	// B14: `hanging-punctuation` (css-text-3 9.2) as bits: 1 `first`,
+	// 2 `force-end`, 4 `allow-end`, 8 `last`; 0 for `none` (the
+	// initial value, and a node with no row).
+	var bits int32 = utWordsBits(t, rows, el, UsHangingPunctuation(), kwtable.KwtHangingPunctuation())
+	if bits <= 1 {
+		return 0
+	}
+	if (bits & 1073741824) != 0 {
+		return 0
+	}
+	return bits / 2
+}
+
+func UtTextEmphasisPosition(t []byte, rows *port.Cells, el int32) int32 {
+	// B14: `text-emphasis-position` (css-text-decor-4 3.3) as 0 for
+	// `auto` (nome's initial value, and a node with no row), else 1
+	// over or 2 under, plus 4 for `left` (`right` and no side word are
+	// nought).
+	var bits int32 = utWordsBits(t, rows, el, UsTextEmphasisPosition(), kwtable.KwtTextEmphasisPosition())
+	if bits <= 1 {
+		return 0
+	}
+	if (bits & 1073741824) != 0 {
+		return 0
+	}
+	var code int32 = 1
+	if (bits & 4) != 0 {
+		code = 2
+	}
+	if (bits & 16) != 0 {
+		code += 4
+	}
+	return code
 }
 
 func UtPageFloatReference(t []byte, rows *port.Cells, el int32) int32 {

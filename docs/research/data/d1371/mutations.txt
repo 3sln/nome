@@ -1,0 +1,14 @@
+D1371 mutants (each applied to the kin source, emitted, its gate run, restored; .mutation-lock held), 12 of 12 RED:
+M1 kept punctuation not marked (emphasis.kin): RED engine "B14 emphasis" 17 of 18
+M2 no line-box row for marks (para.kin): RED 7 of 18
+M3 auto never under for Traditional Chinese (emphasis.kin): SURVIVED the first run (the only Chinese row was zh, Simplified); a zh-TW row was added -- RED 18 of 19
+M4 mark not centred (textpass.kin): RED 4 of 18
+M5 vertical mark on the wrong side (textpass.kin): RED 16 of 18
+M6 allow-end hangs a mark that fits exactly (hang.kin, > to >=): RED "B14 hanging" 13 of 14
+M7 first not measured off (hang.kin, START[0] debt 0): RED 12 of 14
+M8 last hangs at a line end before the paragraph's (hang.kin, == tail to <= tail): RED 13 of 14 (the first spelling dropped `tail` and failed to compile, and `>= tail` was equivalent; both rewritten)
+M9 a hanging start not moved back (hang.kin): RED 11 of 14
+M10 unknown pieces not merged (segment.kin): RED unit (TestThaiRunsSplitIntoDictionaryWords)
+M11 a cluster may end after U+0E44 (segment.kin, 3652 to 3651): SURVIVED the first run (the law asked only after U+0E40); a law for SARA AI MAIMALAI was added -- RED unit (TestAClusterNeverSplits)
+M12 more pieces preferred at equal unknown characters (segment.kin): RED "B14 Thai" 2 of 4
+After the runs no mutant text was left in the sources and the tree was emitted again.

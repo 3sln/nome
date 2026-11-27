@@ -2779,6 +2779,15 @@ pub fn pa_owner_of(owner: &mut crate::port::Cells, at: i32) -> i32 {
     }
     return crate::port::cells_at(owner, at);
 }
+pub fn pa_metric_stride() -> i32 {
+    return 9;
+}
+pub fn pa_emph_over() -> i32 {
+    return 7;
+}
+pub fn pa_emph_under() -> i32 {
+    return 8;
+}
 pub fn pa_metric_at(metrics: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     // One box's line-box metric, or NOUGHT for a box nobody measured --
     // which is an ascent, a descent and a line height of nothing and a
@@ -2787,7 +2796,7 @@ pub fn pa_metric_at(metrics: &mut crate::port::Cells, r#box: i32, field: i32) ->
     if r#box < 0 {
         return 0;
     }
-    let at: i32 = (r#box * lb_stride()) + field;
+    let at: i32 = (r#box * pa_metric_stride()) + field;
     if at >= crate::port::cells_len(metrics) {
         return 0;
     }
@@ -2921,17 +2930,51 @@ pub fn pa_line_boxes(out: &mut crate::port::Cells, owner: &mut crate::port::Cell
         return lb_count(lbs);
     }
     let end: i32 = ln_line_end(out, line);
-    let mut at: i32 = ln_line_start(out, line);
+    let start: i32 = ln_line_start(out, line);
+    let mut at: i32 = start;
     let mut was: i32 = -1;
+    let mut marked: i32 = 0;
     while at < end {
         let who: i32 = pa_owner_of(owner, at);
         if who != was {
             // WITH ITS ANCESTORS (D935), each run bringing the
             // chain of inline boxes it sits in.
             pa_push_chain(metrics, lbs, who, 0);
+            if (pa_metric_at(metrics, who, pa_emph_over()) > 0) || (pa_metric_at(metrics, who, pa_emph_under()) > 0) {
+                marked = 1;
+            }
             was = who;
         }
         at += 1;
+    }
+    // B14: A RUN WITH EMPHASIS MARKS brings a row for them, after every
+    // chain so no box's row moves: hanging from the run's own row on
+    // its baseline, as tall as the marks reach past it on their side
+    // (css-text-decor-4 3.5, the line grown as ruby grows it, only
+    // where nothing else on the line already reaches as far).
+    if marked == 1 {
+        let mut m: i32 = start;
+        let mut mwas: i32 = -1;
+        let mut row: i32 = 0;
+        while m < end {
+            let mwho: i32 = pa_owner_of(owner, m);
+            if mwho != mwas {
+                let above: i32 = pa_metric_at(metrics, mwho, pa_emph_over());
+                let below: i32 = pa_metric_at(metrics, mwho, pa_emph_under());
+                row += pa_chain_len(metrics, mwho, 0);
+                mwas = mwho;
+                if (above > 0) || (below > 0) {
+                    crate::port::cells_push(lbs, above);
+                    crate::port::cells_push(lbs, below);
+                    crate::port::cells_push(lbs, above + below);
+                    crate::port::cells_push(lbs, lb_baseline());
+                    crate::port::cells_push(lbs, 0);
+                    crate::port::cells_push(lbs, row);
+                    crate::port::cells_push(lbs, 0);
+                }
+            }
+            m += 1;
+        }
     }
     return lb_count(lbs);
 }
@@ -3105,6 +3148,9 @@ pub fn probe(mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cel
         crate::port::cells_push(metrics, 0);
         crate::port::cells_push(metrics, 0);
         crate::port::cells_push(metrics, 400);
+        // and no emphasis marks (B14, `pa-metric-stride`).
+        crate::port::cells_push(metrics, 0);
+        crate::port::cells_push(metrics, 0);
         m += 1;
     }
     let mut avail: i32 = 1280;
@@ -3509,6 +3555,59 @@ pub fn pa_cluster_source_end(buf: &mut crate::port::Cells, glyph: i32, chars: i3
         }
     }
     return end;
+}
+pub fn pa_cluster_walk_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, stretch: i32, vis: &mut crate::port::Cells, mut ext: &mut crate::port::Cells) -> i32 {
+    // B14: each CLUSTER box `who` draws on this line, in `pa-run-of-v`'s
+    // visual order and on its pen, as four cells onto `ext`: its first
+    // character, the character after it, and the pen before its first
+    // glyph and after its last -- a justified line's expansion after it
+    // not counted, so a mark centred on it is centred on the glyph.
+    // THE SAME WALK AS `pa-run-walk`'s, which it must stay. Answers how
+    // many clusters.
+    crate::port::cells_drop(ext, 0);
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_line_end(text, out, line);
+    let first: i32 = pa_walk_first(buf, from, to, vis, 1);
+    let last: i32 = pa_walk_last(buf, from, to, vis, 1);
+    if first < 0 {
+        return 0;
+    }
+    let mut pen: i32 = x0;
+    let mut n: i32 = 0;
+    let mut k: i32 = 0;
+    let mut which: i32 = 0;
+    let mut seen: i32 = -1;
+    let mut open: i32 = -1;
+    let width: i32 = ln_line_width(out, line);
+    let words: i32 = ln_opportunities(text, from, to);
+    let opps: i32 = pa_stretch_count(text, buf, vis, 1, first, last, from, to, stretch);
+    while k < (last - first) {
+        let i: i32 = pa_step(vis, 1, first, k);
+        let c: i32 = sh_cluster_at(buf, i);
+        if (sh_hidden_at(buf, i) == 0) && ((who < 0) || (crate::port::cells_at(owner, c) == who)) {
+            if c != open {
+                crate::port::cells_push(ext, c);
+                crate::port::cells_push(ext, pa_cluster_source_end(buf, i, crate::port::cells_len(text)));
+                crate::port::cells_push(ext, pen);
+                crate::port::cells_push(ext, pen);
+                open = c;
+                n += 1;
+            }
+            pen = lu_add(pen, sh_advance_at(buf, i));
+            crate::port::cells_set(ext, crate::port::cells_len(ext) - 1, pen);
+        } else {
+            pen = lu_add(pen, sh_advance_at(buf, i));
+        }
+        if stretch != -1 {
+            if pa_stretch_point(text, buf, vis, 1, first, k, last, stretch, c, seen, words) == 1 {
+                pen = lu_add(pen, ln_expansion(pa_stretch_width(stretch), width, opps, which));
+                which += 1;
+            }
+        }
+        seen = c;
+        k += 1;
+    }
+    return n;
 }
 pub fn pa_run_source_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, vis: &mut crate::port::Cells, mut metadata: &mut crate::port::Cells) -> i32 {
     let from: i32 = ln_line_start(out, line);

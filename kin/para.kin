@@ -71,7 +71,7 @@
             [nome.sizing :refer [sz-is-auto]]
             [nome.linebox :refer [zl-ignored zl-text zl-space zl-inline-box
                                   zl-in-flow zl-newline
-                                  lb-stride lb-count lb-height
+                                  lb-stride lb-count lb-height lb-baseline
                                   lb-baseline-from-top
                                   lb-row-baseline-from-top]]
             [nome.lu :refer [lu-mul lu-add lu-sub lu-scale]]
@@ -2559,6 +2559,14 @@
 ;; this join writes hangs from the strut: correct for a line whose boxes are
 ;; siblings, and P3.11c's remaining leaf for one whose boxes are not.
 
+;; B14: A BOX'S METRICS ROW IS NINE CELLS, `nome.linebox`'s seven and then
+;; how far past the box's baseline its emphasis marks reach over it and under
+;; it (`nome.emphasis`, 0 for none), which `pa-line-boxes` turns into rows of
+;; their own. A line-box row stays seven.
+(defn ^:pub ^I32 pa-metric-stride [] (return 9))
+(defn ^:pub ^I32 pa-emph-over [] (return 7))
+(defn ^:pub ^I32 pa-emph-under [] (return 8))
+
 (defn ^:pub ^I32 pa-metric-at [^Cells metrics ^I32 box ^I32 field]
   (comment "One box's line-box metric, or NOUGHT for a box nobody measured --")
   (comment "which is an ascent, a descent and a line height of nothing and a")
@@ -2566,7 +2574,7 @@
   (comment "nothing to a maximum rather than breaking one.")
   (if (< box 0)
     (return 0))
-  (let [^I32 at (+ (* box (lb-stride)) field)]
+  (let [^I32 at (+ (* box (pa-metric-stride)) field)]
     (if (>= at (cells-len metrics))
       (return 0))
     (return (cells-at metrics at))))
@@ -2693,16 +2701,40 @@
   (if (>= line (ln-line-count out))
     (return (lb-count lbs)))
   (let [^I32 end (ln-line-end out line)
-        ^:mut ^I32 at (ln-line-start out line)
-        ^:mut ^I32 was -1]
+        ^I32 start (ln-line-start out line)
+        ^:mut ^I32 at start
+        ^:mut ^I32 was -1
+        ^:mut ^I32 marked 0]
     (while (< at end)
       (do (let [^I32 who (pa-owner-of owner at)]
             (if (!= who was)
               (do (comment "WITH ITS ANCESTORS (D935), each run bringing the")
                   (comment "chain of inline boxes it sits in.")
                   (pa-push-chain metrics lbs who 0)
+                  (if (or (> (pa-metric-at metrics who (pa-emph-over)) 0)
+                          (> (pa-metric-at metrics who (pa-emph-under)) 0))
+                    (set marked 1))
                   (set was who))))
-          (set at (+ at 1)))))
+          (set at (+ at 1))))
+    (comment "B14: A RUN WITH EMPHASIS MARKS brings a row for them, after every")
+    (comment "chain so no box's row moves: hanging from the run's own row on")
+    (comment "its baseline, as tall as the marks reach past it on their side")
+    (comment "(css-text-decor-4 3.5, the line grown as ruby grows it, only")
+    (comment "where nothing else on the line already reaches as far).")
+    (if (== marked 1)
+      (let [^:mut ^I32 m start ^:mut ^I32 mwas -1 ^:mut ^I32 row 0]
+        (while (< m end)
+          (do (let [^I32 mwho (pa-owner-of owner m)]
+                (if (!= mwho mwas)
+                  (let [^I32 above (pa-metric-at metrics mwho (pa-emph-over))
+                        ^I32 below (pa-metric-at metrics mwho (pa-emph-under))]
+                    (set row (+ row (pa-chain-len metrics mwho 0)))
+                    (set mwas mwho)
+                    (if (or (> above 0) (> below 0))
+                      (do (cells-push lbs above) (cells-push lbs below)
+                          (cells-push lbs (+ above below)) (cells-push lbs (lb-baseline))
+                          (cells-push lbs 0) (cells-push lbs row) (cells-push lbs 0))))))
+              (set m (+ m 1)))))))
   (return (lb-count lbs)))
 
 (defn ^:pub ^I32 pa-line-box-height [^Cells out ^Cells owner ^Cells metrics
@@ -2892,6 +2924,9 @@
             (cells-push metrics 0)
             (cells-push metrics 0)
             (cells-push metrics 400)
+            (comment "and no emphasis marks (B14, `pa-metric-stride`).")
+            (cells-push metrics 0)
+            (cells-push metrics 0)
             (set m (+ m 1)))))
     (let [^:mut ^I32 avail 1280]
       (while (<= avail 20480)
@@ -3305,6 +3340,54 @@
     (if (< right (sh-buffer-len buf))
       (let [^I32 after (sh-cluster-at buf right)] (if (and (> after cl) (< after end)) (set end after))))
     (return end)))
+
+(defn ^:pub ^I32 pa-cluster-walk-v [^Cells text ^Cells buf ^Cells out ^Cells owner
+                                    ^I32 who ^I32 line ^I32 x0 ^I32 stretch
+                                    ^Cells vis ^:mut ^Cells ext]
+  (comment "B14: each CLUSTER box `who` draws on this line, in `pa-run-of-v`'s")
+  (comment "visual order and on its pen, as four cells onto `ext`: its first")
+  (comment "character, the character after it, and the pen before its first")
+  (comment "glyph and after its last -- a justified line's expansion after it")
+  (comment "not counted, so a mark centred on it is centred on the glyph.")
+  (comment "THE SAME WALK AS `pa-run-walk`'s, which it must stay. Answers how")
+  (comment "many clusters.")
+  (cells-drop ext 0)
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-line-end text out line)
+        ^I32 first (pa-walk-first buf from to vis 1)
+        ^I32 last (pa-walk-last buf from to vis 1)]
+    (if (< first 0) (return 0))
+    (let [^:mut ^I32 pen x0
+          ^:mut ^I32 n 0
+          ^:mut ^I32 k 0
+          ^:mut ^I32 which 0
+          ^:mut ^I32 seen -1
+          ^:mut ^I32 open -1
+          ^I32 width (ln-line-width out line)
+          ^I32 words (ln-opportunities text from to)
+          ^I32 opps (pa-stretch-count text buf vis 1 first last from to stretch)]
+      (while (< k (- last first))
+        (let [^I32 i (pa-step vis 1 first k)
+              ^I32 c (sh-cluster-at buf i)]
+          (if (and (== (sh-hidden-at buf i) 0)
+                   (or (< who 0) (== (cells-at owner c) who)))
+            (do (if (!= c open)
+                  (do (cells-push ext c)
+                      (cells-push ext (pa-cluster-source-end buf i (cells-len text)))
+                      (cells-push ext pen)
+                      (cells-push ext pen)
+                      (set open c)
+                      (set n (+ n 1))))
+                (set pen (lu-add pen (sh-advance-at buf i)))
+                (cells-set ext (- (cells-len ext) 1) pen))
+            (set pen (lu-add pen (sh-advance-at buf i))))
+          (if (!= stretch -1)
+            (if (== (pa-stretch-point text buf vis 1 first k last stretch c seen words) 1)
+              (do (set pen (lu-add pen (ln-expansion (pa-stretch-width stretch) width opps which)))
+                  (set which (+ which 1)))))
+          (set seen c)
+          (set k (+ k 1))))
+      (return n))))
 
 (defn ^:pub ^I32 pa-run-source-v [^Cells text ^Cells buf ^Cells out ^Cells owner
                                    ^I32 who ^I32 line ^Cells vis ^:mut ^Cells metadata]

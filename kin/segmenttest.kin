@@ -1,0 +1,89 @@
+;; Laws for B14's Thai segmentation (`nome.segment`): the dictionary is found,
+;; a run splits where ICU's word break iterator splits it (each expectation is
+;; `Intl.Segmenter('th', {granularity: 'word'})`'s, Node 24's ICU), a piece no
+;; word covers stays whole, and the line index gains the opportunities.
+(ns nome.segmenttest
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at blob-len]]
+            [nome.dom :refer [utf8-cp utf8-size]]
+            [nome.segment :refer [sg-thai sg-may-end sg-segment sg-words-at sg-break-tailor sg-has-thai]]
+            [nome.linebreak :refer [lb-opportunity lb-no-break]]
+            [kin.lang :refer [defn return let set while if do comment + - * < <= ==]]))
+
+(defn ^I32 sgt-text [^Blob b ^:mut ^Cells out]
+  (let [^:mut ^I32 i 0 ^I32 n (blob-len b)]
+    (while (< i n)
+      (do (cells-push out (utf8-cp b i n))
+          (set i (+ i (utf8-size b i n)))))
+    (return (cells-len out))))
+
+(defn ^I32 sgt-cut [^Blob b ^I32 k]
+  (comment "The `k`-th boundary of the text's segmentation, or -1.")
+  (let [^Cells cps (new-cells) ^Cells out (new-cells)]
+    (sgt-text b cps)
+    (sg-segment cps 0 (cells-len cps) out)
+    (if (< k (cells-len out)) (return (cells-at out k)))
+    (return -1)))
+
+(defn ^I32 sgt-count [^Blob b]
+  (let [^Cells cps (new-cells) ^Cells out (new-cells)]
+    (sgt-text b cps)
+    (return (sg-segment cps 0 (cells-len cps) out))))
+
+(deftest test-thai-runs-split-into-dictionary-words
+  (let [^Blob a (text-blob "ภาษาไทยเป็นภาษาที่มีระดับเสียง")]
+    (assert-eq (sgt-count a) 7 "ภาษา|ไทย|เป็น|ภาษา|ที่|มี|ระดับ|เสียง")
+    (assert-eq (sgt-cut a 0) 4 "after ภาษา")
+    (assert-eq (sgt-cut a 1) 7 "after ไทย")
+    (assert-eq (sgt-cut a 2) 11 "after เป็น")
+    (assert-eq (sgt-cut a 3) 15 "after the second ภาษา")
+    (assert-eq (sgt-cut a 4) 18 "after ที่")
+    (assert-eq (sgt-cut a 5) 20 "after มี")
+    (assert-eq (sgt-cut a 6) 25 "after ระดับ"))
+  (let [^Blob b (text-blob "เขาไปกรุงเทพฯ")]
+    (assert-eq (sgt-count b) 2 "เขา|ไป|กรุงเทพฯ, the abbreviation sign in its word")
+    (assert-eq (sgt-cut b 1) 5 "after ไป"))
+  (let [^Blob c (text-blob "ฟฟฟฟภาษาไทย")]
+    (assert-eq (sgt-count c) 2 "ฟฟฟฟ|ภาษา|ไทย: the unknown piece stays whole")
+    (assert-eq (sgt-cut c 0) 4 "and ends where a word begins")))
+
+(deftest test-a-cluster-never-splits
+  (let [^Cells cps (new-cells)]
+    (sgt-text (text-blob "เป็นกำ") cps)
+    (assert-eq (sg-may-end cps 1) 0 "not after a leading vowel")
+    (assert-eq (sg-may-end cps 2) 0 "not before a combining mark")
+    (assert-eq (sg-may-end cps 4) 1 "between two clusters")
+    (assert-eq (sg-may-end cps 5) 0 "not before SARA AM"))
+  (let [^Cells mai (new-cells)]
+    (sgt-text (text-blob "ไทย") mai)
+    (assert-eq (sg-may-end mai 1) 0 "not after SARA AI MAIMALAI, the last leading vowel")
+    (assert-eq (sg-may-end mai 2) 1 "but after the cluster it leads"))
+  (assert-eq (sg-thai 3585) 1 "ก is segmented")
+  (assert-eq (sg-thai 3664) 0 "a Thai digit is not")
+  (assert-eq (sg-thai 3713) 0 "nor is Lao"))
+
+(deftest test-the-dictionary-is-found
+  (let [^Cells cps (new-cells) ^Cells out (new-cells)]
+    (sgt-text (text-blob "ภาษาไทย") cps)
+    (assert-eq (sg-words-at cps 0 7 out) 3 "three words start at ภ: ภา, ภาษ, ภาษา")
+    (assert-eq (cells-at out 0) 2 "shortest first")
+    (assert-eq (cells-at out 2) 4 "ภาษา")
+    (assert-eq (sg-words-at cps 4 7 out) 2 "two at ไ: ไท, ไทย")
+    (assert-eq (cells-at out 1) 3 "ไทย")
+    (assert-eq (sg-words-at cps 0 3 out) 2 "none past the run's end")
+    (assert-eq (sg-words-at cps 1 7 out) 0 "none at า")))
+
+(deftest test-the-line-index-gains-the-breaks
+  (let [^Cells cps (new-cells) ^Cells lx (new-cells) ^:mut ^I32 i 0]
+    (sgt-text (text-blob "ภาษาไทย") cps)
+    (assert-eq (sg-has-thai cps) 1 "Thai text")
+    (comment "An index of seven characters, every answer no break.")
+    (cells-push lx 7) (cells-push lx 0)
+    (while (<= i 7) (do (cells-push lx (* i 100)) (set i (+ i 1))))
+    (set i 0)
+    (while (< i 7) (do (cells-push lx (lb-no-break)) (set i (+ i 1))))
+    (assert-eq (sg-break-tailor cps (new-cells) lx) 1 "one opportunity added")
+    (assert-eq (cells-at lx (+ 10 3)) (lb-opportunity) "between ภาษา and ไทย")
+    (assert-eq (cells-at lx (+ 10 2)) (lb-no-break) "and nowhere else")
+    (assert-eq (cells-at lx (+ 10 4)) (lb-no-break) "nor after it")))

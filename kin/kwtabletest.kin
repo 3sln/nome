@@ -34,7 +34,8 @@
                                   kwt-legacy-box kwt-box-orient kwt-caption-page
                                   kwt-text-autospace kwt-text-spacing-trim
                                   kwt-ruby-position kwt-ruby-align kwt-ruby-overhang
-                                  kwt-text-emphasis-style kwt-text-emphasis-position]]
+                                  kwt-text-emphasis-style kwt-text-emphasis-position
+                                  kwt-hanging-punctuation]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -198,7 +199,11 @@
   (assert-eq (kw-index (text-blob "sesame") 0 6 (kwt-text-emphasis-style)) 7
              "text-emphasis-style ends at sesame")
   (assert-eq (kw-index (text-blob "left") 0 4 (kwt-text-emphasis-position)) 4
-             "text-emphasis-position ends at left"))
+             "text-emphasis-position ends at left")
+  (assert-eq (kw-index (text-blob "allow-end") 0 9 (kwt-hanging-punctuation)) 3
+             "hanging-punctuation's allow-end")
+  (assert-eq (kw-index (text-blob "last") 0 4 (kwt-hanging-punctuation)) 4
+             "hanging-punctuation ends at last"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 7 "text-align includes match-parent")

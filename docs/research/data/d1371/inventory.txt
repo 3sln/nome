@@ -1,0 +1,1 @@
+1032 documents (test/**/*.html) rendered by driver-go --stage=render at fb69d705 (main, D1370) and at this change: 1031 byte-identical; differing: test/wspace/css-text-3.html (its Thai sample now breaks between words, by design)

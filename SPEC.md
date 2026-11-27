@@ -1207,6 +1207,64 @@ This stage owns:
   Not done: `ruby-merge` (jukugo), `inter-character`, an `RB` tag for an
   anonymous base, overhang suppressed at a line's edge.
 
+  **Emphasis marks are glyphs set like a centred ruby (B14, css-text-decor-4
+  3).** `text-emphasis-style` names the mark: dot U+2022/U+25E6, circle
+  U+25CF/U+25CB, double-circle U+25C9/U+25CE, triangle U+25B2/U+25B3,
+  sesame U+FE45/U+FE46 (filled/open; a shape alone filled; a fill alone a
+  circle in horizontal and a sesame in vertical writing modes), or a
+  `<string>`'s first character. It is drawn as a glyph of the text's face --
+  the face fallback picks when that face lacks it; a mark no face has is not
+  drawn (3.1 allows a synthesized shape; nome draws none) -- at half the
+  element's font size, in `text-emphasis-color` (`currentcolor` the text's
+  colour), once per cluster (`nome.emphasis`): not on separators (a space
+  carrying a combining mark is marked), Cc, Cf, Cn, an object (U+FFFC), nor
+  punctuation other than what NFKD-normalizes to `# % ‰ ‱ ٪ ؉ ؊ & ⁊ @ § ¶ ⁋
+  ⁓ 〽`. It is centred over the cluster's advance (a justified line's
+  expansion not counted); in horizontal text its baseline is the text's
+  ascent plus the mark line's half-size descent above the text's (over) or
+  the descent plus its ascent below (under); in vertical text it stands
+  upright, centred on the character, beside the character's em box about the
+  central baseline. `text-emphasis-position`: `over`/`under` horizontally,
+  `right`/`left` vertically (right the line's over side but in
+  `sideways-lr`); nome's initial `auto` is `over right`, and `under right`
+  for content in Chinese (the draft's UA sheet). A run with marks grows its
+  line as ruby does (3.5): a line-box row of its own hangs from the run's row
+  on its baseline, reaching the mark line's top (or bottom), so a line grows
+  only where nothing else reaches as far (its half-leading included). The
+  marks carry an empty ActualText, so extracted text has none; annotations
+  have none (the UA sheet's `rt { text-emphasis: none }`). Not done: marks
+  outside a ruby annotation on the same side (a base's marks sit between it
+  and its annotation), the font's `ruby` feature, `text-emphasis-skip`, the
+  marks of a sideways vertical mode drawn upright.
+
+  **Hanging punctuation (B14, css-text-3 9.2).** `hanging-punctuation`, each
+  character by its own element's value: `first` an opening bracket or quote
+  (Ps, Pi, Pf, U+0022, U+0027) or U+3000 that starts the paragraph's first
+  line, `last` a closing one (Pe, Pi, Pf, U+0022, U+0027) that ends its last
+  line, `force-end` a stop or comma (U+002C, U+002E, U+060C, U+06D4, U+3001,
+  U+3002, U+FF0C, U+FF0E, U+FE50-U+FE52, U+FF61, U+FF64) at any line end,
+  `allow-end` the same only where the line does not fit without hanging it,
+  before justification. At most the one character at each edge hangs. The
+  line breaker does not measure a hangable mark at a line's edge (the line
+  index's edge columns, which take the mark's whole advance in place of the
+  `text-spacing-trim` change there); after the break a mark that hangs keeps
+  its glyph and loses its advance -- drawn outside the line's visual left or
+  right edge, into the indent, padding or margin -- and the line is aligned
+  and justified without it. `text-spacing-trim` trims first, so a trimmed
+  mark hangs trimmed. Not done: inline padding or borders between the mark
+  and the edge do not stop it hanging; intrinsic sizes still measure it.
+
+  **Thai breaks between dictionary words (B14, UAX #14 SA, css-text-3
+  5.1).** A run of Thai letters and marks (U+0E01-U+0E3A, U+0E40-U+0E4E) is
+  segmented with ICU's Thai word list (release-76-1, the Unicode licence,
+  built in as `nome.segthai`): the segmentation leaving the fewest characters
+  outside a dictionary word, then the fewest pieces, where a piece no word
+  covers runs to the next place a Thai character cluster may end (not before
+  a combining mark, ะ, า, ำ, ๅ or ๆ, not after เ แ โ ใ ไ) and unknown pieces
+  next to each other are one; each boundary is a break opportunity where UAX
+  #14 had none. Lao, Khmer and Myanmar are not segmented (they break only
+  where UAX #14 or `overflow-wrap` lets them).
+
   **CSS font controls select shaping plans (D1171).** Kin applies face
   feature descriptors, inherited `font-variant-*`/`font-kerning`, tracking
   suppression, then `font-feature-settings`. Four-ASCII tags are case-sensitive;

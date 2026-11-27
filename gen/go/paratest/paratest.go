@@ -473,17 +473,17 @@ func TestADocumentOfTextPaginates(t *testing.T) {
 }
 
 func pushMetrics(metrics *port.Cells, box int32, ascent int32, descent int32, height int32, align int32) int32 {
-	var want int32 = (box + 1) * linebox.LbStride()
+	var want int32 = (box + 1) * para.PaMetricStride()
 	for port.CellsLen(metrics) < want {
 		port.CellsPush(metrics, 0)
 	}
-	port.CellsSet(metrics, box*linebox.LbStride(), ascent)
-	port.CellsSet(metrics, (box*linebox.LbStride())+1, descent)
-	port.CellsSet(metrics, (box*linebox.LbStride())+2, height)
-	port.CellsSet(metrics, (box*linebox.LbStride())+3, align)
-	port.CellsSet(metrics, (box*linebox.LbStride())+4, 0)
-	port.CellsSet(metrics, (box*linebox.LbStride())+5, 0)
-	port.CellsSet(metrics, (box*linebox.LbStride())+6, 400)
+	port.CellsSet(metrics, box*para.PaMetricStride(), ascent)
+	port.CellsSet(metrics, (box*para.PaMetricStride())+1, descent)
+	port.CellsSet(metrics, (box*para.PaMetricStride())+2, height)
+	port.CellsSet(metrics, (box*para.PaMetricStride())+3, align)
+	port.CellsSet(metrics, (box*para.PaMetricStride())+4, 0)
+	port.CellsSet(metrics, (box*para.PaMetricStride())+5, 0)
+	port.CellsSet(metrics, (box*para.PaMetricStride())+6, 400)
 	return 0
 }
 
@@ -550,7 +550,7 @@ func TestAnUnmeasuredBoxContributesNothing(t *testing.T) {
 	port.AssertEq(t, para.PaMetricAt(metrics, 7, 0), 0, "box 7 has no ascent recorded")
 	port.AssertEq(t, para.PaMetricAt(metrics, 99, 2), 0, "nor has a box past the end")
 	port.AssertEq(t, para.PaMetricAt(metrics, -1, 2), 0, "nor has not-a-box")
-	port.AssertEq(t, port.CellsLen(metrics), 28, "four rows of seven")
+	port.AssertEq(t, port.CellsLen(metrics), 36, "four rows of nine")
 	port.AssertEq(t, para.PaMetricAt(metrics, 4, 0), 0, "and the box that begins where the arena ends reads nought")
 	para.PaLines(run, buf, 60, out)
 	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 3, 0, lbs), 1024, "so every line is the strut's own height")
@@ -1278,6 +1278,9 @@ func pushShifted(m *port.Cells, asc int32, desc int32, lh int32, align int32, sh
 	port.CellsPush(m, shift)
 	port.CellsPush(m, 0)
 	port.CellsPush(m, asc/2)
+	// and no emphasis marks (B14, `pa-metric-stride`).
+	port.CellsPush(m, 0)
+	port.CellsPush(m, 0)
 	return 0
 }
 
@@ -1309,7 +1312,7 @@ func TestARaisedBoxInARaisedBoxIsRaisedTwice(t *testing.T) {
 	pushShifted(m, 12, 4, 20, 0, 0)
 	pushShifted(m, 12, 4, 20, 2, 4)
 	pushShifted(m, 12, 4, 20, 2, 4)
-	port.CellsSet(m, (2*7)+5, 2)
+	port.CellsSet(m, (2*para.PaMetricStride())+5, 2)
 	port.CellsPush(owner, 0)
 	port.CellsPush(owner, 2)
 	port.CellsPush(owner, 2)
@@ -1836,4 +1839,32 @@ func TestABracketAtAnOddLevelIsItsPair(t *testing.T) {
 	bidiLevels(latin, 0, 0, 0, levels)
 	port.AssertEq(t, bidi.BdMirrorBrackets(latin, levels, 0, 3, cps), 0, "left-to-right brackets are themselves")
 	port.AssertEq(t, port.CellsAt(cps, 0), 40, "unchanged")
+}
+
+func TestEmphasisMarksGrowTheirLine(t *testing.T) {
+	var m *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var lbs *port.Cells = port.NewCells()
+	pushShifted(m, 12, 4, 20, 0, 0)
+	pushShifted(m, 12, 4, 20, 0, 0)
+	port.CellsPush(owner, 1)
+	port.CellsPush(owner, 1)
+	port.CellsPush(owner, 1)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 3)
+	port.CellsPush(out, 30)
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, m, 0, 0, lbs), 20, "no marks, no growth")
+	port.AssertEq(t, para.PaLineBoxes(out, owner, m, 0, 0, lbs), 2, "the strut and the run")
+	port.CellsSet(m, para.PaMetricStride()+para.PaEmphOver(), 30)
+	port.AssertEq(t, para.PaLineBoxes(out, owner, m, 0, 0, lbs), 3, "and a row for the marks")
+	port.AssertEq(t, port.CellsAt(lbs, (2*7)+5), 1, "hanging from the run's own row")
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, m, 0, 0, lbs), 36, "the line grows over")
+	port.AssertEq(t, para.PaBoxBaselineOf(out, owner, m, 0, 0, 1, lbs), 30, "and its baseline drops")
+	port.CellsSet(m, para.PaMetricStride()+para.PaEmphOver(), 10)
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, m, 0, 0, lbs), 20, "marks within the half-leading grow nothing")
+	port.CellsSet(m, para.PaMetricStride()+para.PaEmphOver(), 0)
+	port.CellsSet(m, para.PaMetricStride()+para.PaEmphUnder(), 10)
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, m, 0, 0, lbs), 24, "under, the line grows downward")
+	port.AssertEq(t, para.PaBoxBaselineOf(out, owner, m, 0, 0, 1, lbs), 14, "and its baseline stays")
 }

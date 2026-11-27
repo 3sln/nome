@@ -1,0 +1,15 @@
+    B14 Thai: a run of Thai breaks between dictionary words
+      want "ภาษาไทย|เปปนภาษาททมท|ระดดบเสทยง"
+      got  "ภาษาไทยเปปน"
+    B14 Thai: a narrower line breaks at every word
+      want "ภาษา|ไทย|เปปน|ภาษา|ททมท|ระดดบ|เสทยง"
+      got  "ภาษาไ"
+    B14 Thai: min-content is the longest word
+      want "ภาษา|ไทย|เปปน|ภาษา|ทท|มท|ระดดบ|เสทยง"
+      got  "ภาษาไทยเปปนภาษาททมทระดดบเสทยง"
+    B14 Thai: word-break: keep-all does not stop a dictionary break
+      want "ภาษาไทย|เปปนภาษาททมท|ระดดบเสทยง"
+      got  "ภาษาไทยเปปน"
+  engine: 0 of 4 (0.0%)
+exit status 1
+Error while executing task: engine

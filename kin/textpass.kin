@@ -55,7 +55,7 @@
             [nome.usedtext :refer [ut-line-clamp us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
                                    us-initial-letter ut-initial-letter ut-initial-pseudo ut-sparse-count
                                    ut-text-transform ut-line-alignment ut-text-justify ut-rtl
-                                   ut-unicode-bidi ut-hyphens ut-hyphen-limits ut-hyphen-language ut-ot-language
+                                   ut-unicode-bidi ut-hyphens ut-hyphen-limits ut-hyphen-language ut-ot-language us-text-emphasis-color us-text-emphasis-style
                                    ut-hyphenate-string ut-hyphenate-lines
                                    us-hyphenate-character us-hyphenate-limit-chars
                                    us-hyphenate-limit-lines us-hyphenate-limit-zone
@@ -95,7 +95,7 @@
                                pa-place-atomics-v pa-line-slices pa-counted-height
                                pa-line-top-of pa-box-baseline-of
                                pa-line-box-height pa-line-boxes
-                               pa-owner-of pa-chain-len
+                               pa-owner-of pa-chain-len pa-metric-stride pa-emph-over pa-emph-under pa-cluster-walk-v
                                pa-unicode-faced pa-visual-glyphs
                                pa-align-main pa-line-offset pa-line-stretch pa-run-of-v
                                pa-run-pieces-v pa-metric-at pa-ub-normal
@@ -152,8 +152,11 @@
             [nome.lu :refer [lu-scale lu-add]]
             [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr wm-vertical-lr]]
-            [nome.vertical :refer [vt-active vt-orientations vt-shape]]
+            [nome.vertical :refer [vt-active vt-orientations vt-shape vt-origin]]
+            [nome.emphasis :refer [em-mark-of em-marked em-half-ascent em-half-descent]]
             [nome.cjkspace :refer [cj-engaged cj-prepare cj-lines cj-index]]
+            [nome.hang :refer [hg-prepare hg-index hg-lines]]
+            [nome.segment :refer [sg-has-thai sg-break-tailor]]
             [nome.dlbuild :refer [tx-stride bg-none dk-stride dk-beneath
                                   dk-through dk-dotted dk-dashed dk-wavy]]
             [nome.displaylist :refer [dl-srgb]]
@@ -237,10 +240,12 @@
   (comment "from here to the end of this pass.")
   (if (== (bx-at boxes b (bf-outer)) (ot-inline))
     (if (or (== (pa-float-box facts model b) 1) (== (pa-abs-box facts model b) 1))
-      (let [^I32 zat (* b (lb-stride))]
+      (let [^I32 zat (* b (pa-metric-stride))]
         (cells-set lmetrics zat 0)
         (cells-set lmetrics (+ zat 1) 0)
         (cells-set lmetrics (+ zat 2) 0)
+        (cells-set lmetrics (+ zat (pa-emph-over)) 0)
+        (cells-set lmetrics (+ zat (pa-emph-under)) 0)
         (return 0))))
   (comment "ONLY AN INLINE-LEVEL BOX IS ON A LINE (R4): a block, a table or")
   (comment "a cell with children and a definite width passed the test below,")
@@ -302,7 +307,7 @@
               (if (== (ut-blank t rows el (us-overflow-y)) 0)
                 (if (!= (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0)
                   (set visible 0)))))
-        (let [^I32 at (* b (lb-stride))]
+        (let [^I32 at (* b (pa-metric-stride))]
           (cells-set lmetrics at (lb-atomic-ascent hgt base has visible))
           (cells-set lmetrics (+ at 1) (lb-atomic-descent hgt base has visible))
           (cells-set lmetrics (+ at 2) hgt))
@@ -1080,6 +1085,67 @@
           (set i (+ i 1))))
     (return psize)))
 
+(defn ^:pub ^I32 tp-emph-stride [] (return 7))
+
+(defn ^:pub ^I32 tp-emphasis-plan [^Cells boxes ^Cells nodes ^Cells attrs
+                                   ^Cells text ^Blob t ^Cells rows ^Cells sizes
+                                   ^Blobs faces ^Cells ff ^Cells fnm ^Cells ftx
+                                   ^Cells cover ^Cells ranges ^:mut ^Cells memo
+                                   ^Cells lmetrics ^Cells owner ^Cells bface ^I32 root
+                                   ^:mut ^Cells emph]
+  (comment "B14: EACH TEXT BOX'S EMPHASIS MARK (`nome.emphasis`), seven cells")
+  (comment "a box that has one: the box, the mark's glyph with its face above")
+  (comment "it as a run's glyph carries it, its advance and vertical origin")
+  (comment "at half the box's size, 1 for the over side, and the half-size")
+  (comment "ascent and descent of the box's own face (what its line grew by,")
+  (comment "`tf-line-metrics`). The mark is the box's face's glyph if it has")
+  (comment "one, else the face fallback picks for it (D915); a mark no face")
+  (comment "can draw is not drawn (3.1 lets a UA synthesize it; nome does")
+  (comment "not). Answers how many boxes have marks.")
+  (cells-drop emph 0)
+  (let [^:mut ^I32 i 0 ^:mut ^I32 last -1 ^:mut ^I32 n 0]
+    (while (< i (cells-len owner))
+      (let [^I32 box (cells-at owner i)]
+        (if (!= box last)
+          (let [^I32 oe (pa-owner-el boxes nodes box)]
+            (set last box)
+            (comment "Only a box whose line metrics reach for marks asks.")
+            (if (and (>= oe 0) (or (> (pa-metric-at lmetrics box (pa-emph-over)) 0)
+                                   (> (pa-metric-at lmetrics box (pa-emph-under)) 0)))
+              (let [^I32 mark (em-mark-of t rows nodes attrs text oe)]
+                (if (> mark 0)
+                  (let [^I32 cp (quot mark 2)
+                        ^I32 f (cells-at bface box)
+                        ^:mut ^I32 mf f
+                        ^I32 size (ul-font-size sizes oe root)
+                        ^I32 half (quot size 2)]
+                    (if (== (tf-covers-memo faces cover ranges memo f cp) 0)
+                      (set mf (tf-face-drawing t rows nodes attrs text faces ff fnm ftx
+                                               cover ranges memo oe cp)))
+                    (if (>= mf 0)
+                      (let [^I32 g (glyph-for (blobs-at faces mf) cp)
+                            ^I32 mupem (tf-upem memo mf)
+                            ^I32 fupem (tf-upem memo f)]
+                        (if (and (> g 0) (> mupem 0))
+                          (do (cells-push emph box)
+                              (cells-push emph (+ g (* (+ mf 1) (sh-face-unit))))
+                              (cells-push emph (lu-scale (advance (blobs-at faces mf) g) half mupem))
+                              (cells-push emph (lu-scale (vt-origin (blobs-at faces mf) g) half mupem))
+                              (cells-push emph (rem mark 2))
+                              (cells-push emph (em-half-ascent (blobs-at faces f) fupem size))
+                              (cells-push emph (em-half-descent (blobs-at faces f) fupem size))
+                              (set n (+ n 1))))))))))))
+        (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 tp-emph-row [^Cells emph ^I32 box]
+  (comment "Where box `box`'s row of `tp-emphasis-plan` starts, or -1.")
+  (let [^:mut ^I32 r 0]
+    (while (< r (cells-len emph))
+      (do (if (== (cells-at emph r) box) (return r))
+          (set r (+ r (tp-emph-stride)))))
+    (return -1)))
+
 (defn ^:pub ^I32 tp-char-langs [^Cells boxes ^Cells nodes ^Cells attrs
                                 ^Cells text ^Cells owner ^I32 el ^:mut ^Cells out]
   (comment "B9 S4: each character's content language as the shaper takes it")
@@ -1627,6 +1693,57 @@
   (if (== (ut-writing-mode t rows el) (wm-vertical-lr)) (return 1))
   (return 0))
 
+(defn ^I32 tp-emphasis-marks [^Cells cps ^Cells buf ^Cells out ^Cells owner
+                              ^Cells lmetrics ^Cells emph ^I32 erow ^I32 tb ^I32 i
+                              ^I32 lx ^I32 ly ^I32 stretch ^I32 tsize ^I32 ecolour
+                              ^I32 vertical ^Cells vis ^:mut ^Cells eext ^:mut ^Cells run
+                              ^:mut ^Cells metadata ^:mut ^Cells vflags]
+  (comment "B14: box `tb`'s emphasis marks on line `i`, after its glyphs: one")
+  (comment "a cluster `em-marked` keeps, centred over the cluster's advance")
+  (comment "(`pa-cluster-walk-v`, the run's own walk), its baseline outside the")
+  (comment "text's ascent by the mark's half-size descent (over) or outside its")
+  (comment "descent by its ascent (under). In vertical text it stands upright")
+  (comment "(its upright flag), centred on the cluster, to the right or left of")
+  (comment "the character's em box about the central baseline")
+  (comment "(`nome.vertical`'s centre). Each carries an empty ActualText in")
+  (comment "the mark's colour (`-2 -1 colour`: `nome.dlbuild` draws it at half")
+  (comment "the row's size), so a reader extracts only the text. Answers how")
+  (comment "many marks.")
+  (let [^I32 key (cells-at emph (+ erow 1))
+        ^I32 madv (cells-at emph (+ erow 2))
+        ^I32 mvorg (cells-at emph (+ erow 3))
+        ^I32 over (cells-at emph (+ erow 4))
+        ^I32 masc (cells-at emph (+ erow 5))
+        ^I32 mdesc (cells-at emph (+ erow 6))
+        ^I32 asc (pa-metric-at lmetrics tb 0)
+        ^I32 desc (pa-metric-at lmetrics tb 1)
+        ^I32 msz (quot tsize 2)
+        ^I32 ncl (pa-cluster-walk-v cps buf out owner tb i lx stretch vis eext)
+        ^:mut ^I32 gy (+ (+ ly desc) masc)
+        ^:mut ^I32 q 0 ^:mut ^I32 n 0]
+    (if (== over 1) (set gy (- (- ly asc) mdesc)))
+    (if (> vertical 0)
+      (let [^I32 centre (quot (- asc desc) 2)
+            ^:mut ^I32 yc (+ (- ly centre) (+ (quot tsize 2) (quot msz 2)))]
+        (if (== over 1) (set yc (- (- ly centre) (+ (quot tsize 2) (quot msz 2)))))
+        (set gy (+ yc (quot madv 2)))))
+    (while (< q ncl)
+      (let [^I32 c0 (cells-at eext (* q 4))
+            ^I32 c1 (cells-at eext (+ (* q 4) 1))
+            ^I32 lo (cells-at eext (+ (* q 4) 2))
+            ^I32 hi (cells-at eext (+ (* q 4) 3))]
+        (if (== (em-marked cps c0 c1) 1)
+          (do (cells-push run key)
+              (if (> vertical 0)
+                (cells-push run (+ (- (quot (+ lo hi) 2) (quot msz 2)) mvorg))
+                (cells-push run (+ lo (quot (- (- hi lo) madv) 2))))
+              (cells-push run gy)
+              (cells-push metadata -2) (cells-push metadata -1) (cells-push metadata ecolour)
+              (if (> vertical 0) (cells-push vflags 1))
+              (set n (+ n 1))))
+        (set q (+ q 1))))
+    (return n)))
+
 (defn ^:pub ^I32 tp-para-runs [^Cells boxes ^Cells nodes ^Cells attrs
                                ^Cells text ^Blob t ^Cells rows ^Cells sizes
                                ^Cells lens ^Blobs faces ^Cells memo
@@ -1639,7 +1756,8 @@
                                ^I32 pface ^Cells bface ^:mut ^Cells seen
                                ^:mut ^Cells texts ^:mut ^Cells runs
                                ^:mut ^Cells links ^:mut ^Cells wrote ^I32 feature-mode
-                               ^I32 clamped ^Cells initial ^Cells orient ^Cells up]
+                               ^I32 clamped ^Cells initial ^Cells orient ^Cells up
+                               ^Cells emph]
   (comment "THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per")
   (comment "line, only the glyphs whose characters that box owns, in VISUAL")
   (comment "order (bidi S3), positioned in the paragraph's border box from")
@@ -1688,6 +1806,7 @@
         ^Cells lbw (new-cells)
         ^Cells lbv (new-cells)
         ^Cells ellipsis-plan (new-cells)
+        ^Cells eext (new-cells)
         ^:mut ^I32 ellipsis-once 0 ^:mut ^I32 ellipsis-glyph -1 ^:mut ^I32 ellipsis-x 0
         ^:mut ^I32 ellipsis-line 0
         ^:mut ^I32 clip-text 0
@@ -1799,6 +1918,9 @@
                           ^I32 dupem (tf-upem memo tface)
                           ^I32 at (cells-len runs)
                           ^I32 link (tp-link-of nodes attrs text tel el)
+                          ^I32 erow (tp-emph-row emph tb)
+                          ^:mut ^I32 ecolour colour
+                          ^:mut ^I32 bmeta meta-mode
                           ^:mut ^I32 i 0]
                       (if (>= pe 0)
                         (let [^I32 pv (ul-font-size sizes pe root)]
@@ -1809,6 +1931,17 @@
                               (do (set tcolour 0) (set tspace (bg-none)))))
                           (if (> pv 0)
                             (set tsize pv))))
+                      (comment "B14: A BOX WITH EMPHASIS MARKS draws them in")
+                      (comment "`text-emphasis-color` (its text's colour for")
+                      (comment "`currentcolor`, the initial value), and every glyph")
+                      (comment "of its row carries its source, the marks none.")
+                      (if (>= erow 0)
+                        (do (set bmeta (+ bmeta 1))
+                            (set ecolour tcolour)
+                            (if (and (>= pe 0) (>= (ut-at rows pe (us-text-emphasis-color)) 0))
+                              (if (== (pf-colour t rows toks prog ops stack ctx
+                                                 col pe (us-text-emphasis-color)) 1)
+                                (set ecolour (cells-at col 0))))))
                       (let [^I32 initial-run (cells-len initial)]
                         (if (> initial-run 8)
                           (if (== tb (cells-at initial 8))
@@ -1858,7 +1991,7 @@
                                     (while (< zg nn)
                                       (do (cells-push metadata 0) (cells-push metadata 0)
                                           (set zg (+ zg 1)))))
-                                  (if (== feature-mode 1)
+                                  (if (or (== feature-mode 1) (>= erow 0))
                                     (pa-run-source-v cps buf out owner tb i vis metadata)))
                                 (if (> (cells-len orient) 0)
                                   (pa-run-orient-v cps buf out owner tb i vis orient vflags))
@@ -1913,7 +2046,7 @@
                                                 (do (cells-push run (cells-at hglyphs first))
                                                     (cells-push run (+ start-x (cells-at hglyphs (+ first 1))))
                                                     (cells-push run (- ly (cells-at hglyphs (+ first 2))))
-                                                    (if (> meta-mode 0)
+                                                    (if (> bmeta 0)
                                                       (do (cells-push metadata 0) (cells-push metadata 0)))
                                                     (if (> (cells-len orient) 0) (cells-push vflags 0))
                                                     (set nn (+ nn 1))
@@ -1930,11 +2063,16 @@
                                                                 (sh-face-unit))))
                                               (cells-push run (- (+ lx lw) hyw))
                                               (cells-push run ly)
-                                              (if (> meta-mode 0)
+                                              (if (> bmeta 0)
                                                 (do (cells-push metadata 0) (cells-push metadata 1)
                                                     (cells-push metadata (pa-hyphen-source (blobs-at faces pface) hglyph))))
                                               (if (> (cells-len orient) 0) (cells-push vflags 0))
                                               (set nn (+ nn 1))))))))))
+                                (if (>= erow 0)
+                                  (set nn (+ nn (tp-emphasis-marks cps buf out owner lmetrics emph erow
+                                                                   tb i lx ly stretch tsize ecolour
+                                                                   (cells-len orient) vis eext run
+                                                                   metadata vflags))))
                                 (cells-push runs nn)
                                 (cells-append runs run 0 (cells-len run))))
                             (if (== vlr 1) (cells-push vbands (quot (cells-len strokes) (dk-stride))))
@@ -2221,16 +2359,22 @@
               ^Cells letters (new-cells)
               ^Cells words (new-cells)
               ^Cells cjk (new-cells)
+              ^Cells emph (new-cells)
+              ^Cells hangable (new-cells)
               ^I32 initial-from (tp-initial-owner boxes nodes text t rows cps owner el initial)
               ^:mut ^I32 initial-to initial-from
               ^:mut ^I32 ob 0 ^:mut ^I32 letter-active 0 ^:mut ^I32 character-justify 0
-              ^:mut ^I32 soft-hyphen 0 ^:mut ^I32 rubies 0]
+              ^:mut ^I32 soft-hyphen 0 ^:mut ^I32 rubies 0
+              ^I32 thai (sg-has-thai cps)]
           (if (>= initial-from 0)
             (let [^I32 ibox (cells-at owner initial-from)]
               (while (and (< initial-to (cells-len owner)) (== (cells-at owner initial-to) ibox))
                 (set initial-to (+ initial-to 1)))
               (tp-initial-size faces memo chface csizes pface psize lh initial-from initial-to initial)))
           (if (== (ff-face-used memo chface) 1) (set feature-mode 1))
+          (comment "B14: EACH BOX'S EMPHASIS MARK, when some style has one.")
+          (tp-emphasis-plan boxes nodes attrs text t rows sizes faces ff fnm ftx
+                            cover ranges memo lmetrics owner bface root emph)
           (comment "AND `letter-spacing` AND `word-spacing` (D891), each")
           (comment "character's own inline's, added to the advances.")
           (let [^:mut ^I32 i 0
@@ -2307,6 +2451,8 @@
           (if (== (cj-engaged cps) 1)
             (if (== (vt-active nodes t rows el (tp-flow-el boxes up model b)) 0)
               (cj-prepare boxes nodes attrs text t rows faces cps owner csizes el buf cjk)))
+          (comment "B14: which characters may hang (`nome.hang`, css-text-3 9.2).")
+          (hg-prepare boxes nodes t rows cps owner el hangable)
           (let-scratch paragraph-fit [^Cells out (new-cells)
                 ^Cells lx (new-cells)
                 ^Cells painted (new-cells)
@@ -2352,6 +2498,7 @@
             (if (or (!= (bit-and gathered 4) 0) (== (cb-optional rows) 1))
               (cb-build boxes nodes attrs text t rows cps owner el controls boundaries))
             (cb-index-ws cps controls boundaries lx)
+            (if (== thai 1) (sg-break-tailor cps controls lx))
             (tp-para-intrinsic boxes kids facts model intr cps buf lx owner b
                                minlines maxlines)
             (ln-refine cps buf precision lx painted)
@@ -2363,6 +2510,7 @@
             (comment "below tries before it gives a break up (after the")
             (comment "intrinsic sizes, which measure the paragraph unbroken).")
             (cj-index cps cjk lx)
+            (hg-index cps buf hangable lx)
             (comment "A FIRST LINE'S SECOND BREAKING KEEPS THE FIRST'S INTRINSIC")
             (comment "SIZES (CD15): at its max-content all of it is the first line")
             (comment "and styled, which is how the first breaking measured it.")
@@ -2460,8 +2608,10 @@
                           (if (> rubies 0) (rb-break-tailor boxes cps owner lx))
                           (if (== (bit-and gathered 3) 2) (ib-index boxes t rows model cps owner buf lx))
                           (cb-index-ws cps controls boundaries lx)
+                          (if (== thai 1) (sg-break-tailor cps controls lx))
                           (ln-refine cps buf precision lx painted)
                           (cj-index cps cjk lx)
+                          (hg-index cps buf hangable lx)
                           (set count (pa-lines-indent-x cps buf lx avail out
                                                         indent))
                           (pa-retab cps buf out tabw half indent))))))
@@ -2503,6 +2653,7 @@
                     (if (or (!= (bit-and gathered 4) 0) (== (cb-optional rows) 1))
               (cb-build boxes nodes attrs text t rows cps owner el controls boundaries))
                     (cb-index-ws cps controls boundaries painted)
+                    (if (== thai 1) (sg-break-tailor cps controls painted))
                     (ln-render-lines cps controls out)))
               ;; Fractions choose breaks, while painted widths follow the
               ;; unchanged glyph advances. This preserves intrinsic sizing,
@@ -2533,7 +2684,7 @@
                                      levels letters flts spots b el root avail
                                      indent banded lh count hflags hmarks hglyphs hadvances hglyph hyw
                                      pface wrote up (cells-len consumed) rects feature-mode
-                                     clamped initial orient cjk)))))))))
+                                     clamped initial orient cjk emph hangable)))))))))
 
 (defn ^:pub ^I32 tp-para-lines [^Cells boxes ^Cells nodes ^Cells attrs
                                 ^Cells text ^Blob t ^Cells rows
@@ -2553,7 +2704,8 @@
                                 ^I32 count ^Cells hflags ^Cells hmarks ^Cells hglyphs ^Cells hadvances ^I32 hglyph
                                 ^I32 hyw ^I32 pface ^:mut ^Cells wrote
                                 ^Cells up ^I32 traced ^:mut ^Cells rects ^I32 feature-mode
-                                ^I32 clamped ^Cells initial ^Cells orient ^:mut ^Cells cjk]
+                                ^I32 clamped ^Cells initial ^Cells orient ^:mut ^Cells cjk
+                                ^Cells emph ^Cells hangable]
   (comment "What a broken paragraph's lines move. EACH BANDED LINE'S DROP")
   (comment "past a float, added to its height and every baseline after it,")
   (comment "and its own room and start; no letter spacing at a line's end")
@@ -2614,6 +2766,7 @@
                 (set control-line (+ control-line 1)))))))
     (pa-trim-spacing cps buf letters out)
     (cj-lines cps buf cjk out bavail indent)
+    (hg-lines cps buf hangable out bavail indent (ut-rtl t rows el))
     (tp-para-anchors facts model cps buf out owner indent)
     (let [^I32 align (rb-line-alignment t rows nodes boxes up b el)
           ^I32 x0 (bm-at model b (bm-edges-inline-start))
@@ -2688,7 +2841,7 @@
                       cps owner buf out levels lmetrics lbs model b el root
                       colour count bstart bavail cum indent hflags hmarks hglyphs hadvances hglyph
                       hyw pface bface seen texts runs links wrote feature-mode
-                      clamped initial orient up)))
+                      clamped initial orient up emph)))
     (return 1)))
 
 ;; ------------------------------------- the incremental pass (CP P6c, D1071)
@@ -3493,7 +3646,7 @@
       (do (tf-face-set faces fdesc fspan nnodes ff fnm ftx cover ranges memo)
           (tf-face-sizes memo sizes root)))
     (sh-pos-digest-start pd (blobs-len faces))
-    (tf-line-metrics boxes kids nodes text t rows sizes lens imgs faces ff fnm ftx
+    (tf-line-metrics boxes kids nodes attrs text t rows sizes lens imgs faces ff fnm ftx
                      memo model root lmetrics)
     (comment "EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with")
     (comment "every box's parent; only an element's inline box is asked.")
@@ -3745,7 +3898,9 @@
               (let [^I32 count (cells-at runs at) ^:mut ^I32 g 0]
                 (while (< g count)
                   (let [^I32 code (cells-at runs meta) ^I32 chars (cells-at runs (+ meta 1))
-                        ^I32 next (+ (+ meta 2) chars) ^:mut ^I32 alone 1]
+                        ^:mut ^I32 next (+ (+ meta 2) chars) ^:mut ^I32 alone 1]
+                    (comment "B14: an emphasis mark's is three cells, its colour last.")
+                    (if (< chars 0) (set next (+ meta 3)))
                     (comment "A CLUSTER OF SEVERAL GLYPHS: those after its first say")
                     (comment "no character (`pa-run-source-v`).")
                     (if (< (+ g 1) count)

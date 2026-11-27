@@ -340,3 +340,18 @@ and `vmtx` (vertical advances), and `GSUB` `vert`/`vrt2` (the brackets,
 the ideographic comma and full stop and the prolonged sound mark have
 vertical alternates; `㎝` and `Ⅰ` have `VORG` origins of their own, 772 and
 866 against the default 880). The oracle is `hb-shape --direction=ttb`, run.
+
+### NotoSansCJKjpEmphasis.otf (B14, D1371)
+
+A second subset of the same pinned Noto Sans CJK JP Regular (licence as
+above), made with HarfBuzz 14.3.1 for the emphasis-mark and hanging
+punctuation rows (`bb engine`'s `B14 emphasis` and `B14 hanging`): the
+vertical fixture's text plus the marks css-text-decor-4 3.1 names, some kana
+and the punctuation 3.1 keeps:
+
+    hb-subset NotoSansCJKjp-Regular.otf --layout-features='*' \
+      --text="日本語縦書きテスト漢字永「」『』（）、。ー〜…㎝ⅠABCabcxyz0123456789 ()!?：；•◦●○◉◎▲△﹅﹆かなひらがカタ！？#%&@§　"
+
+SHA-256 `8ecf34759ebf66a72a598de2e20fca7c70b09252edb9254c4297d36808af91e1`,
+34,400 bytes. Its glyph ids are its own (語 113, ● 45, ﹅ 129, • 33 at 340
+units); the oracle is `hb-shape`, run.

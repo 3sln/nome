@@ -2613,6 +2613,9 @@ public final class Props {
     public static int propTextEmphasisPosition() {
         return 451;
     }
+    public static int propHangingPunctuation() {
+        return 237;
+    }
     public static int propExtensionStart() {
         return 511;
     }

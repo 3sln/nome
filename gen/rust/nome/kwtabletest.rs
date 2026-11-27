@@ -89,6 +89,8 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("spaces")[..], 0, 6, kwt_ruby_overhang()), 1, "ruby-overhang has spaces second");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("sesame")[..], 0, 6, kwt_text_emphasis_style()), 7, "text-emphasis-style ends at sesame");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("left")[..], 0, 4, kwt_text_emphasis_position()), 4, "text-emphasis-position ends at left");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("allow-end")[..], 0, 9, kwt_hanging_punctuation()), 3, "hanging-punctuation's allow-end");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("last")[..], 0, 4, kwt_hanging_punctuation()), 4, "hanging-punctuation ends at last");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

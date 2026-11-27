@@ -726,6 +726,27 @@ func dbSpacingCluster(runs *port.Cells, meta int32) int32 {
 	return 0
 }
 
+func dbMetaNext(runs *port.Cells, meta int32) int32 {
+	runsV := runs.V
+	// Where the glyph after this one's metadata starts: its code, its
+	// character count and its characters -- or, for an emphasis mark
+	// (B14, count -1), its colour.
+	var chars int32 = runsV[meta+1]
+	if chars < 0 {
+		return meta + 3
+	}
+	return (meta + 2) + chars
+}
+
+func DbMetaSize(size int32, code int32) int32 {
+	// The size a run of this metadata code is drawn at: an emphasis
+	// mark (-2, B14) at half the row's, css-text-decor-4 3.1.
+	if code == -2 {
+		return size / 2
+	}
+	return shape.ShSynthesisSize(size, code)
+}
+
 func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, font int32, size int32, space int32, colour int32, x int32, y int32, from int32, to int32, actual *port.Cells, tape *port.Cells) int32 {
 	runsV := runs.V
 	var glyphs *port.Cells = port.NewCells()
@@ -748,9 +769,13 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 			var packedFace int32 = key / 65536
 			var face int32 = font
 			var collecting int32 = 1
+			var tint int32 = colour
 			var spacing int32 = dbSpacingCluster(runs, meta)
 			if packedFace > 0 {
 				face = packedFace - 1
+			}
+			if code == -2 {
+				tint = runsV[meta+2]
 			}
 			port.CellsDrop(actual, 0)
 			port.CellsDrop(glyphs, 0)
@@ -771,17 +796,22 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 					port.CellsPush(glyphs, x+runsV[glyphCell+1])
 					port.CellsPush(glyphs, y+runsV[glyphCell+2])
 				}
-				meta = (meta + 2) + chars
+				meta = dbMetaNext(runs, meta)
 				g += 1
 				collecting = 0
 				// THE NEXT GLYPH JOINS: one of this cluster's, or the
-				// next cluster's when it is of this kind, code and face.
+				// next cluster's when it is of this kind, code and face;
+				// an emphasis mark the next mark of its colour.
 				if g < count {
 					var nextCode int32 = runsV[meta]
 					var nextChars int32 = runsV[meta+1]
 					var nextKey int32 = runsV[(at+1)+(g*3)]
 					if (nextKey / 65536) == packedFace {
-						if code == -1 {
+						if code == -2 {
+							if (nextCode == -2) && (runsV[meta+2] == tint) {
+								collecting = 1
+							}
+						} else if code == -1 {
 							if (nextCode == -1) && (nextChars > 0) {
 								collecting = 1
 							}
@@ -799,7 +829,7 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 				if code == -1 {
 					displaylist.DlPutGlyphs(tape, face, size, space, colour, glyphs)
 				} else {
-					displaylist.DlPutTextRun(tape, face, shape.ShSynthesisSize(size, code), colour, glyphs, actual)
+					displaylist.DlPutTextRun(tape, face, DbMetaSize(size, code), tint, glyphs, actual)
 				}
 				wrote += 1
 			}
@@ -984,6 +1014,7 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 			var code int32 = key / 65536
 			var flag int32 = 0
 			var mcode int32 = -1
+			var mtint int32 = colour
 			var e int32 = g
 			var gfont int32 = font
 			if vf >= 0 {
@@ -991,6 +1022,9 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 			}
 			if metaAt >= 0 {
 				mcode = runsV[meta]
+			}
+			if mcode == -2 {
+				mtint = runsV[meta+2]
 			}
 			if code > 0 {
 				gfont = code - 1
@@ -1028,7 +1062,7 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 							port.CellsPush(actual, runsV[(meta+2)+c])
 							c += 1
 						}
-						meta = (meta + 2) + chars
+						meta = dbMetaNext(runs, meta)
 					}
 					e += 1
 				} else {
@@ -1068,7 +1102,7 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 				if (metaAt < 0) || (mcode == -1) {
 					displaylist.DlPutGlyphs(tape, gfont, size, space, colour, glyphs)
 				} else {
-					displaylist.DlPutTextRun(tape, gfont, shape.ShSynthesisSize(size, mcode), colour, glyphs, actual)
+					displaylist.DlPutTextRun(tape, gfont, DbMetaSize(size, mcode), mtint, glyphs, actual)
 				}
 				wrote += 1
 				if (flag == 0) || ((flag > 100000) && (flag < 165536)) {

@@ -1,0 +1,145 @@
+;; B14: EMPHASIS MARKS (css-text-decor-4 3, the Editor's Draft of 2026-08).
+;; What this module answers, for `nome.textpass` (which draws the marks with
+;; each line's glyphs) and `nome.textfaces` (which grows the line for them):
+;;
+;;   THE MARK (3.1): `text-emphasis-style`'s shape and fill as the code point
+;;   the draft names -- dot U+2022/U+25E6, circle U+25CF/U+25CB, double
+;;   circle U+25C9/U+25CE, triangle U+25B2/U+25B3, sesame U+FE45/U+FE46,
+;;   filled/open -- a shape alone filled, a fill alone a circle in
+;;   horizontal text and a sesame in vertical, or a `<string>`'s first
+;;   character. It is drawn as a glyph of the element's font (with
+;;   fallback), at half the element's font size, centred over its
+;;   character's advance like a centred ruby annotation.
+;;
+;;   WHICH CHARACTERS (3.1): every typographic character unit (a cluster)
+;;   but separators (Z*; a space carrying a combining mark is marked),
+;;   control, format and unassigned characters (Cc, Cf, Cn), and
+;;   punctuation (P*) other than what NFKD-normalizes to one of
+;;   `# % ‰ ‱ ٪ ؉ ؊ & ⁊ @ § ¶ ⁋ ⁓ 〽`.
+;;
+;;   THE SIDE (3.3): `over`/`under` in horizontal text, `right`/`left` in
+;;   vertical text (right the line's over side, but in `sideways-lr`);
+;;   nome's initial `auto` is the draft's `over right`, and `under right`
+;;   for Chinese (the draft's UA sheet: `:lang(zh)`).
+;;
+;;   THE ROOM (3.5): marks change the line height as ruby does -- outside
+;;   the text's ascent (or descent), as tall as the mark's half-size line
+;;   (its ascent plus descent), and a line grows only where that reaches
+;;   past what the line already holds (`nome.para`'s `pa-line-boxes`).
+(ns nome.emphasis
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-at cells-len]]
+            [nome.uctable :refer [uc-class-of]]
+            [nome.usedtext :refer [ut-text-emphasis-style ut-text-emphasis-position
+                                   ut-cjk-region ut-region-sc ut-region-tc ut-writing-mode]]
+            [nome.wm :refer [wm-horizontal-tb wm-sideways-lr]]
+            [nome.metrics :refer [hhea-ascender hhea-descender]]
+            [nome.lu :refer [lu-scale]]
+            [kin.lang :refer [defn return let set while if comment do and or
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 em-mark-cp [^I32 style ^I32 vertical]
+  (comment "The mark's code point for `ut-text-emphasis-style`'s code, 0 for")
+  (comment "none. `vertical` 1 for a vertical typographic mode.")
+  (if (== style 0) (return 0))
+  (if (< style 0) (return (- 0 style)))
+  (let [^:mut ^I32 fill (quot style 8) ^:mut ^I32 shape (rem style 8)]
+    (if (== shape 0)
+      (if (== vertical 1) (set shape 5) (set shape 2)))
+    (if (== fill 0) (set fill 1))
+    (if (== shape 1) (if (== fill 1) (return 8226) (return 9702)))
+    (if (== shape 2) (if (== fill 1) (return 9679) (return 9675)))
+    (if (== shape 3) (if (== fill 1) (return 9673) (return 9678)))
+    (if (== shape 4) (if (== fill 1) (return 9650) (return 9651)))
+    (if (== fill 1) (return 65093))
+    (return 65094)))
+
+(defn ^:pub ^I32 em-over [^I32 position ^I32 region ^I32 mode]
+  (comment "1 when the marks go on the line's OVER side (above the baseline")
+  (comment "in the line's own frame), 0 its under side: `position` is")
+  (comment "`ut-text-emphasis-position`'s code, `region` `ut-cjk-region`'s,")
+  (comment "`mode` the writing mode.")
+  (if (== mode (wm-horizontal-tb))
+    (do (if (== position 0)
+          (do (if (or (== region (ut-region-sc)) (== region (ut-region-tc))) (return 0))
+              (return 1)))
+        (if (== (rem position 4) 2) (return 0))
+        (return 1)))
+  (let [^:mut ^I32 right 1]
+    (if (>= position 4) (set right 0))
+    (if (== mode (wm-sideways-lr))
+      (return (- 1 right)))
+    (return right)))
+
+(defn ^:pub ^I32 em-mark-of [^Blob t ^Cells rows ^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "Element `el`'s mark as `cp * 2 + over`, or 0 for none.")
+  (if (< el 0) (return 0))
+  (let [^I32 style (ut-text-emphasis-style t rows el)]
+    (if (== style 0) (return 0))
+    (let [^I32 mode (ut-writing-mode t rows el)
+          ^:mut ^I32 vertical 0]
+      (if (!= mode (wm-horizontal-tb)) (set vertical 1))
+      (let [^I32 cp (em-mark-cp style vertical)
+            ^I32 position (ut-text-emphasis-position t rows el)
+            ^:mut ^I32 region -1]
+        (if (<= cp 0) (return 0))
+        (if (and (== position 0) (== vertical 0))
+          (set region (ut-cjk-region nodes attrs text el)))
+        (return (+ (* cp 2) (em-over position region mode)))))))
+
+(defn ^I32 em-kept-punctuation [^I32 cp]
+  (comment "The punctuation 3.1 marks anyway: what NFKD-normalizes to # % ‰")
+  (comment "‱ ٪ ؉ ؊ & ⁊ @ § ¶ ⁋ ⁓ 〽 -- those, their fullwidth forms (U+FF03,")
+  (comment "FF05, FF06, FF20) and their small forms (U+FE5F, FE60, FE6A, FE6B).")
+  (if (or (== cp 35) (or (== cp 37) (or (== cp 38) (== cp 64)))) (return 1))
+  (if (or (== cp 167) (== cp 182)) (return 1))
+  (if (or (== cp 1545) (or (== cp 1546) (== cp 1642))) (return 1))
+  (if (or (== cp 8240) (or (== cp 8241) (or (== cp 8266) (or (== cp 8267) (== cp 8275))))) (return 1))
+  (if (== cp 12349) (return 1))
+  (if (or (== cp 65283) (or (== cp 65285) (or (== cp 65286) (== cp 65312)))) (return 1))
+  (if (or (== cp 65119) (or (== cp 65120) (or (== cp 65130) (== cp 65131)))) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 em-marked [^Cells cps ^I32 from ^I32 to]
+  (comment "1 when the cluster of characters `from` up to `to` takes a mark")
+  (comment "(3.1). An object (U+FFFC, an atomic inline) takes none: it is")
+  (comment "not a character of the text.")
+  (if (or (< from 0) (>= from (cells-len cps))) (return 0))
+  (let [^I32 cp (cells-at cps from)]
+    (if (== cp 65532) (return 0))
+    (let [^I32 gc (uc-class-of cp)]
+      (if (or (== gc 0) (or (== gc 26) (== gc 27))) (return 0))
+      (if (and (>= gc 12) (<= gc 18)) (return (em-kept-punctuation cp)))
+      (if (and (>= gc 23) (<= gc 25))
+        (let [^:mut ^I32 k (+ from 1)]
+          (while (and (< k to) (< k (cells-len cps)))
+            (let [^I32 kc (uc-class-of (cells-at cps k))]
+              (if (and (>= kc 6) (<= kc 8)) (return 1))
+              (set k (+ k 1))))
+          (return 0)))
+      (return 1))))
+
+(defn ^:pub ^I32 em-half-ascent [^Blob face ^I32 upem ^I32 size]
+  (comment "The mark's line's ascent: the element's face at half its size.")
+  (if (<= upem 0) (return 0))
+  (return (lu-scale (hhea-ascender face) (quot size 2) upem)))
+
+(defn ^:pub ^I32 em-half-descent [^Blob face ^I32 upem ^I32 size]
+  (if (<= upem 0) (return 0))
+  (return (lu-scale (- 0 (hhea-descender face)) (quot size 2) upem)))
+
+(defn ^:pub ^I32 em-reach [^Blob face ^I32 upem ^I32 size ^I32 asc ^I32 desc
+                           ^I32 over ^I32 vertical]
+  (comment "How far past the baseline the marks reach, on their side: in")
+  (comment "horizontal text the text's ascent (or descent) and the mark's")
+  (comment "line; in vertical text, where an upright character's em box is")
+  (comment "centred on the line's central baseline (`nome.vertical`), half")
+  (comment "its em beyond that centre and the mark's em (half the size).")
+  (if (== vertical 1)
+    (let [^I32 centre (quot (- asc desc) 2)
+          ^I32 out (+ (quot size 2) (quot size 2))]
+      (if (== over 1) (return (+ centre out)))
+      (return (- out centre))))
+  (let [^I32 band (+ (em-half-ascent face upem size) (em-half-descent face upem size))]
+    (if (== over 1) (return (+ asc band)))
+    (return (+ desc band))))

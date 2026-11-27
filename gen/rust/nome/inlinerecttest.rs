@@ -96,6 +96,8 @@ pub(crate) fn font_row(mut rows: &mut crate::port::Cells, asc: i32, desc: i32, h
     crate::port::cells_push(rows, shift);
     crate::port::cells_push(rows, parent);
     crate::port::cells_push(rows, 5);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 0);
     return 0;
 }
 #[test]

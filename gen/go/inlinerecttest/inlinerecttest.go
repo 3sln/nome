@@ -104,6 +104,8 @@ func fontRow(rows *port.Cells, asc int32, desc int32, height int32, shift int32,
 	port.CellsPush(rows, shift)
 	port.CellsPush(rows, parent)
 	port.CellsPush(rows, 5)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 0)
 	return 0
 }
 

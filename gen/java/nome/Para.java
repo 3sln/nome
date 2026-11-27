@@ -2762,6 +2762,15 @@ public final class Para {
         }
         return nome.Port.cellsAt(owner, at);
     }
+    public static int paMetricStride() {
+        return 9;
+    }
+    public static int paEmphOver() {
+        return 7;
+    }
+    public static int paEmphUnder() {
+        return 8;
+    }
     public static int paMetricAt(nome.Port.Cells metrics, int box, int field) {
         // One box's line-box metric, or NOUGHT for a box nobody measured --
         // which is an ascent, a descent and a line height of nothing and a
@@ -2770,7 +2779,7 @@ public final class Para {
         if (box < 0) {
             return 0;
         }
-        int at = (box * Linebox.lbStride()) + field;
+        int at = (box * paMetricStride()) + field;
         if (at >= nome.Port.cellsLen(metrics)) {
             return 0;
         }
@@ -2904,17 +2913,51 @@ public final class Para {
             return Linebox.lbCount(lbs);
         }
         int end = Lines.lnLineEnd(out, line);
-        int at = Lines.lnLineStart(out, line);
+        int start = Lines.lnLineStart(out, line);
+        int at = start;
         int was = -1;
+        int marked = 0;
         while (at < end) {
             int who = paOwnerOf(owner, at);
             if (who != was) {
                 // WITH ITS ANCESTORS (D935), each run bringing the
                 // chain of inline boxes it sits in.
                 paPushChain(metrics, lbs, who, 0);
+                if ((paMetricAt(metrics, who, paEmphOver()) > 0) || (paMetricAt(metrics, who, paEmphUnder()) > 0)) {
+                    marked = 1;
+                }
                 was = who;
             }
             at += 1;
+        }
+        // B14: A RUN WITH EMPHASIS MARKS brings a row for them, after every
+        // chain so no box's row moves: hanging from the run's own row on
+        // its baseline, as tall as the marks reach past it on their side
+        // (css-text-decor-4 3.5, the line grown as ruby grows it, only
+        // where nothing else on the line already reaches as far).
+        if (marked == 1) {
+            int m = start;
+            int mwas = -1;
+            int row = 0;
+            while (m < end) {
+                int mwho = paOwnerOf(owner, m);
+                if (mwho != mwas) {
+                    int above = paMetricAt(metrics, mwho, paEmphOver());
+                    int below = paMetricAt(metrics, mwho, paEmphUnder());
+                    row += paChainLen(metrics, mwho, 0);
+                    mwas = mwho;
+                    if ((above > 0) || (below > 0)) {
+                        nome.Port.cellsPush(lbs, above);
+                        nome.Port.cellsPush(lbs, below);
+                        nome.Port.cellsPush(lbs, above + below);
+                        nome.Port.cellsPush(lbs, Linebox.lbBaseline());
+                        nome.Port.cellsPush(lbs, 0);
+                        nome.Port.cellsPush(lbs, row);
+                        nome.Port.cellsPush(lbs, 0);
+                    }
+                }
+                m += 1;
+            }
         }
         return Linebox.lbCount(lbs);
     }
@@ -3088,6 +3131,9 @@ public final class Para {
             nome.Port.cellsPush(metrics, 0);
             nome.Port.cellsPush(metrics, 0);
             nome.Port.cellsPush(metrics, 400);
+            // and no emphasis marks (B14, `pa-metric-stride`).
+            nome.Port.cellsPush(metrics, 0);
+            nome.Port.cellsPush(metrics, 0);
             m += 1;
         }
         int avail = 1280;
@@ -3492,6 +3538,59 @@ public final class Para {
             }
         }
         return end;
+    }
+    public static int paClusterWalkV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int stretch, nome.Port.Cells vis, nome.Port.Cells ext) {
+        // B14: each CLUSTER box `who` draws on this line, in `pa-run-of-v`'s
+        // visual order and on its pen, as four cells onto `ext`: its first
+        // character, the character after it, and the pen before its first
+        // glyph and after its last -- a justified line's expansion after it
+        // not counted, so a mark centred on it is centred on the glyph.
+        // THE SAME WALK AS `pa-run-walk`'s, which it must stay. Answers how
+        // many clusters.
+        nome.Port.cellsDrop(ext, 0);
+        int from = Lines.lnLineStart(out, line);
+        int to = Lines.lnVisibleLineEnd(text, out, line);
+        int first = paWalkFirst(buf, from, to, vis, 1);
+        int last = paWalkLast(buf, from, to, vis, 1);
+        if (first < 0) {
+            return 0;
+        }
+        int pen = x0;
+        int n = 0;
+        int k = 0;
+        int which = 0;
+        int seen = -1;
+        int open = -1;
+        int width = Lines.lnLineWidth(out, line);
+        int words = Lines.lnOpportunities(text, from, to);
+        int opps = paStretchCount(text, buf, vis, 1, first, last, from, to, stretch);
+        while (k < (last - first)) {
+            int i = paStep(vis, 1, first, k);
+            int c = Shape.shClusterAt(buf, i);
+            if ((Shape.shHiddenAt(buf, i) == 0) && ((who < 0) || (nome.Port.cellsAt(owner, c) == who))) {
+                if (c != open) {
+                    nome.Port.cellsPush(ext, c);
+                    nome.Port.cellsPush(ext, paClusterSourceEnd(buf, i, nome.Port.cellsLen(text)));
+                    nome.Port.cellsPush(ext, pen);
+                    nome.Port.cellsPush(ext, pen);
+                    open = c;
+                    n += 1;
+                }
+                pen = Lu.luAdd(pen, Shape.shAdvanceAt(buf, i));
+                nome.Port.cellsSet(ext, nome.Port.cellsLen(ext) - 1, pen);
+            } else {
+                pen = Lu.luAdd(pen, Shape.shAdvanceAt(buf, i));
+            }
+            if (stretch != -1) {
+                if (paStretchPoint(text, buf, vis, 1, first, k, last, stretch, c, seen, words) == 1) {
+                    pen = Lu.luAdd(pen, Lines.lnExpansion(paStretchWidth(stretch), width, opps, which));
+                    which += 1;
+                }
+            }
+            seen = c;
+            k += 1;
+        }
+        return n;
     }
     public static int paRunSourceV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, nome.Port.Cells vis, nome.Port.Cells metadata) {
         int from = Lines.lnLineStart(out, line);

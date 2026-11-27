@@ -2968,6 +2968,18 @@ func PaOwnerOf(owner *port.Cells, at int32) int32 {
 	return ownerV[at]
 }
 
+func PaMetricStride() int32 {
+	return 9
+}
+
+func PaEmphOver() int32 {
+	return 7
+}
+
+func PaEmphUnder() int32 {
+	return 8
+}
+
 func PaMetricAt(metrics *port.Cells, box int32, field int32) int32 {
 	metricsV := metrics.V
 	// One box's line-box metric, or NOUGHT for a box nobody measured --
@@ -2977,7 +2989,7 @@ func PaMetricAt(metrics *port.Cells, box int32, field int32) int32 {
 	if box < 0 {
 		return 0
 	}
-	var at int32 = (box * linebox.LbStride()) + field
+	var at int32 = (box * PaMetricStride()) + field
 	if at >= int32(len(metricsV)) {
 		return 0
 	}
@@ -3118,17 +3130,51 @@ func PaLineBoxes(out *port.Cells, owner *port.Cells, metrics *port.Cells, box in
 		return linebox.LbCount(lbs)
 	}
 	var end int32 = lines.LnLineEnd(out, line)
-	var at int32 = lines.LnLineStart(out, line)
+	var start int32 = lines.LnLineStart(out, line)
+	var at int32 = start
 	var was int32 = -1
+	var marked int32 = 0
 	for at < end {
 		var who int32 = PaOwnerOf(owner, at)
 		if who != was {
 			// WITH ITS ANCESTORS (D935), each run bringing the
 			// chain of inline boxes it sits in.
 			paPushChain(metrics, lbs, who, 0)
+			if (PaMetricAt(metrics, who, PaEmphOver()) > 0) || (PaMetricAt(metrics, who, PaEmphUnder()) > 0) {
+				marked = 1
+			}
 			was = who
 		}
 		at += 1
+	}
+	// B14: A RUN WITH EMPHASIS MARKS brings a row for them, after every
+	// chain so no box's row moves: hanging from the run's own row on
+	// its baseline, as tall as the marks reach past it on their side
+	// (css-text-decor-4 3.5, the line grown as ruby grows it, only
+	// where nothing else on the line already reaches as far).
+	if marked == 1 {
+		var m int32 = start
+		var mwas int32 = -1
+		var row int32 = 0
+		for m < end {
+			var mwho int32 = PaOwnerOf(owner, m)
+			if mwho != mwas {
+				var above int32 = PaMetricAt(metrics, mwho, PaEmphOver())
+				var below int32 = PaMetricAt(metrics, mwho, PaEmphUnder())
+				row += PaChainLen(metrics, mwho, 0)
+				mwas = mwho
+				if (above > 0) || (below > 0) {
+					port.CellsPush(lbs, above)
+					port.CellsPush(lbs, below)
+					port.CellsPush(lbs, above+below)
+					port.CellsPush(lbs, linebox.LbBaseline())
+					port.CellsPush(lbs, 0)
+					port.CellsPush(lbs, row)
+					port.CellsPush(lbs, 0)
+				}
+			}
+			m += 1
+		}
 	}
 	return linebox.LbCount(lbs)
 }
@@ -3318,6 +3364,9 @@ func Probe(para *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells
 		port.CellsPush(metrics, 0)
 		port.CellsPush(metrics, 0)
 		port.CellsPush(metrics, 400)
+		// and no emphasis marks (B14, `pa-metric-stride`).
+		port.CellsPush(metrics, 0)
+		port.CellsPush(metrics, 0)
 		m += 1
 	}
 	var avail int32 = 1280
@@ -3745,6 +3794,62 @@ func PaClusterSourceEnd(buf *port.Cells, glyph int32, chars int32) int32 {
 		}
 	}
 	return end
+}
+
+func PaClusterWalkV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, stretch int32, vis *port.Cells, ext *port.Cells) int32 {
+	textV := text.V
+	ownerV := owner.V
+	// B14: each CLUSTER box `who` draws on this line, in `pa-run-of-v`'s
+	// visual order and on its pen, as four cells onto `ext`: its first
+	// character, the character after it, and the pen before its first
+	// glyph and after its last -- a justified line's expansion after it
+	// not counted, so a mark centred on it is centred on the glyph.
+	// THE SAME WALK AS `pa-run-walk`'s, which it must stay. Answers how
+	// many clusters.
+	port.CellsDrop(ext, 0)
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
+	var first int32 = paWalkFirst(buf, from, to, vis, 1)
+	var last int32 = paWalkLast(buf, from, to, vis, 1)
+	if first < 0 {
+		return 0
+	}
+	var pen int32 = x0
+	var n int32 = 0
+	var k int32 = 0
+	var which int32 = 0
+	var seen int32 = -1
+	var open int32 = -1
+	var width int32 = lines.LnLineWidth(out, line)
+	var words int32 = lines.LnOpportunities(text, from, to)
+	var opps int32 = paStretchCount(text, buf, vis, 1, first, last, from, to, stretch)
+	for k < (last - first) {
+		var i int32 = paStep(vis, 1, first, k)
+		var c int32 = shape.ShClusterAt(buf, i)
+		if (shape.ShHiddenAt(buf, i) == 0) && ((who < 0) || (ownerV[c] == who)) {
+			if c != open {
+				port.CellsPush(ext, c)
+				port.CellsPush(ext, PaClusterSourceEnd(buf, i, int32(len(textV))))
+				port.CellsPush(ext, pen)
+				port.CellsPush(ext, pen)
+				open = c
+				n += 1
+			}
+			pen = lu.LuAdd(pen, shape.ShAdvanceAt(buf, i))
+			port.CellsSet(ext, port.CellsLen(ext)-1, pen)
+		} else {
+			pen = lu.LuAdd(pen, shape.ShAdvanceAt(buf, i))
+		}
+		if stretch != -1 {
+			if paStretchPoint(text, buf, vis, 1, first, k, last, stretch, c, seen, words) == 1 {
+				pen = lu.LuAdd(pen, lines.LnExpansion(PaStretchWidth(stretch), width, opps, which))
+				which += 1
+			}
+		}
+		seen = c
+		k += 1
+	}
+	return n
 }
 
 func PaRunSourceV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, vis *port.Cells, metadata *port.Cells) int32 {

@@ -460,17 +460,17 @@ fn test_a_document_of_text_paginates() {
     crate::port::assert_eq(rd_page_of(state, 4), 1, "and the second's on page 1");
 }
 pub(crate) fn push_metrics(mut metrics: &mut crate::port::Cells, r#box: i32, ascent: i32, descent: i32, height: i32, align: i32) -> i32 {
-    let want: i32 = (r#box + 1) * lb_stride();
+    let want: i32 = (r#box + 1) * pa_metric_stride();
     while crate::port::cells_len(metrics) < want {
         crate::port::cells_push(metrics, 0);
     }
-    crate::port::cells_set(metrics, r#box * lb_stride(), ascent);
-    crate::port::cells_set(metrics, (r#box * lb_stride()) + 1, descent);
-    crate::port::cells_set(metrics, (r#box * lb_stride()) + 2, height);
-    crate::port::cells_set(metrics, (r#box * lb_stride()) + 3, align);
-    crate::port::cells_set(metrics, (r#box * lb_stride()) + 4, 0);
-    crate::port::cells_set(metrics, (r#box * lb_stride()) + 5, 0);
-    crate::port::cells_set(metrics, (r#box * lb_stride()) + 6, 400);
+    crate::port::cells_set(metrics, r#box * pa_metric_stride(), ascent);
+    crate::port::cells_set(metrics, (r#box * pa_metric_stride()) + 1, descent);
+    crate::port::cells_set(metrics, (r#box * pa_metric_stride()) + 2, height);
+    crate::port::cells_set(metrics, (r#box * pa_metric_stride()) + 3, align);
+    crate::port::cells_set(metrics, (r#box * pa_metric_stride()) + 4, 0);
+    crate::port::cells_set(metrics, (r#box * pa_metric_stride()) + 5, 0);
+    crate::port::cells_set(metrics, (r#box * pa_metric_stride()) + 6, 400);
     return 0;
 }
 pub(crate) fn two_owners(mut owner: &mut crate::port::Cells, n: i32) -> i32 {
@@ -536,7 +536,7 @@ fn test_an_unmeasured_box_contributes_nothing() {
     crate::port::assert_eq(pa_metric_at(metrics, 7, 0), 0, "box 7 has no ascent recorded");
     crate::port::assert_eq(pa_metric_at(metrics, 99, 2), 0, "nor has a box past the end");
     crate::port::assert_eq(pa_metric_at(metrics, -1, 2), 0, "nor has not-a-box");
-    crate::port::assert_eq(crate::port::cells_len(metrics), 28, "four rows of seven");
+    crate::port::assert_eq(crate::port::cells_len(metrics), 36, "four rows of nine");
     crate::port::assert_eq(pa_metric_at(metrics, 4, 0), 0, "and the box that begins where the arena ends reads nought");
     pa_lines(run, buf, 60, out);
     crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 0, lbs), 1024, "so every line is the strut's own height");
@@ -1255,6 +1255,9 @@ pub(crate) fn push_shifted(mut m: &mut crate::port::Cells, asc: i32, desc: i32, 
     crate::port::cells_push(m, shift);
     crate::port::cells_push(m, 0);
     crate::port::cells_push(m, asc / 2);
+    // and no emphasis marks (B14, `pa-metric-stride`).
+    crate::port::cells_push(m, 0);
+    crate::port::cells_push(m, 0);
     return 0;
 }
 #[test]
@@ -1286,7 +1289,7 @@ fn test_a_raised_box_in_a_raised_box_is_raised_twice() {
     push_shifted(m, 12, 4, 20, 0, 0);
     push_shifted(m, 12, 4, 20, 2, 4);
     push_shifted(m, 12, 4, 20, 2, 4);
-    crate::port::cells_set(m, (2 * 7) + 5, 2);
+    crate::port::cells_set(m, (2 * pa_metric_stride()) + 5, 2);
     crate::port::cells_push(owner, 0);
     crate::port::cells_push(owner, 2);
     crate::port::cells_push(owner, 2);
@@ -1812,4 +1815,32 @@ fn test_a_bracket_at_an_odd_level_is_its_pair() {
     bidi_levels(latin, 0, 0, 0, levels);
     crate::port::assert_eq(bd_mirror_brackets(latin, levels, 0, 3, cps), 0, "left-to-right brackets are themselves");
     crate::port::assert_eq(crate::port::cells_at(cps, 0), 40, "unchanged");
+}
+#[test]
+fn test_emphasis_marks_grow_their_line() {
+    let mut m: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut lbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_shifted(m, 12, 4, 20, 0, 0);
+    push_shifted(m, 12, 4, 20, 0, 0);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 3);
+    crate::port::cells_push(out, 30);
+    crate::port::assert_eq(pa_line_box_height(out, owner, m, 0, 0, lbs), 20, "no marks, no growth");
+    crate::port::assert_eq(pa_line_boxes(out, owner, m, 0, 0, lbs), 2, "the strut and the run");
+    crate::port::cells_set(m, pa_metric_stride() + pa_emph_over(), 30);
+    crate::port::assert_eq(pa_line_boxes(out, owner, m, 0, 0, lbs), 3, "and a row for the marks");
+    crate::port::assert_eq(crate::port::cells_at(lbs, (2 * 7) + 5), 1, "hanging from the run's own row");
+    crate::port::assert_eq(pa_line_box_height(out, owner, m, 0, 0, lbs), 36, "the line grows over");
+    crate::port::assert_eq(pa_box_baseline_of(out, owner, m, 0, 0, 1, lbs), 30, "and its baseline drops");
+    crate::port::cells_set(m, pa_metric_stride() + pa_emph_over(), 10);
+    crate::port::assert_eq(pa_line_box_height(out, owner, m, 0, 0, lbs), 20, "marks within the half-leading grow nothing");
+    crate::port::cells_set(m, pa_metric_stride() + pa_emph_over(), 0);
+    crate::port::cells_set(m, pa_metric_stride() + pa_emph_under(), 10);
+    crate::port::assert_eq(pa_line_box_height(out, owner, m, 0, 0, lbs), 24, "under, the line grows downward");
+    crate::port::assert_eq(pa_box_baseline_of(out, owner, m, 0, 0, 1, lbs), 14, "and its baseline stays");
 }

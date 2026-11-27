@@ -1234,7 +1234,7 @@ public final class Textfaces {
         }
         return rowsn;
     }
-    public static int tfLineMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, nome.Port.Cells model, int root, nome.Port.Cells out) {
+    public static int tfLineMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, nome.Port.Cells model, int root, nome.Port.Cells out) {
         // `nome.linebox`'s arena, seven cells a box (D896): the ascent,
         // descent and x-height of the box's own face at its own size, its
         // used `line-height` (the content area for `normal`), its
@@ -1243,6 +1243,8 @@ public final class Textfaces {
         // box answers for its parent element, an anonymous box for the
         // nearest element above it (D1005); an atomic inline showing a
         // picture is its margin box (D927). Every host's `lineMetrics`.
+        // B14: and two cells more (`pa-metric-stride`), how far the box's
+        // emphasis marks reach past its baseline over and under it.
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells parents = nome.Port.newCells();
@@ -1250,8 +1252,9 @@ public final class Textfaces {
         int nf = (faces).length;
         int initialCount = Usedtext.utSparseCount(rows, Usedtext.usInitialLetter());
         nome.Port.Cells em = nome.Port.newCells();
+        int emphatic = Usedtext.utSparseAny(rows, Usedtext.usTextEmphasisStyle());
         int b = 0;
-        nome.Port.cellsFill(em, Dom.nodeCount(nodes) * 7, 0);
+        nome.Port.cellsFill(em, Dom.nodeCount(nodes) * 9, 0);
         Para.paMetricParents(boxes, kids, nodes, parents);
         tfBoxParents(boxes, kids, up);
         while (b < n) {
@@ -1264,6 +1267,8 @@ public final class Textfaces {
             int xh = 0;
             int align = Linebox.lbBaseline();
             int shift = 0;
+            int eover = 0;
+            int eunder = 0;
             if (el < 0) {
                 el = tfAncestorEl(boxes, up, b);
             }
@@ -1277,13 +1282,15 @@ public final class Textfaces {
             // answers for its parent -- so each element is measured once
             // a pass, not once a box.
             if (el >= 0) {
-                if (nome.Port.cellsAt(em, el * 7) == 1) {
-                    asc = nome.Port.cellsAt(em, (el * 7) + 1);
-                    desc = nome.Port.cellsAt(em, (el * 7) + 2);
-                    lh = nome.Port.cellsAt(em, (el * 7) + 3);
-                    align = nome.Port.cellsAt(em, (el * 7) + 4);
-                    shift = nome.Port.cellsAt(em, (el * 7) + 5);
-                    xh = nome.Port.cellsAt(em, (el * 7) + 6);
+                if (nome.Port.cellsAt(em, el * 9) == 1) {
+                    asc = nome.Port.cellsAt(em, (el * 9) + 1);
+                    desc = nome.Port.cellsAt(em, (el * 9) + 2);
+                    lh = nome.Port.cellsAt(em, (el * 9) + 3);
+                    align = nome.Port.cellsAt(em, (el * 9) + 4);
+                    shift = nome.Port.cellsAt(em, (el * 9) + 5);
+                    xh = nome.Port.cellsAt(em, (el * 9) + 6);
+                    eover = nome.Port.cellsAt(em, (el * 9) + 7);
+                    eunder = nome.Port.cellsAt(em, (el * 9) + 8);
                 } else {
                     if (el >= 0) {
                         if (nf > 0) {
@@ -1318,13 +1325,33 @@ public final class Textfaces {
                             }
                         }
                     }
-                    nome.Port.cellsSet(em, el * 7, 1);
-                    nome.Port.cellsSet(em, (el * 7) + 1, asc);
-                    nome.Port.cellsSet(em, (el * 7) + 2, desc);
-                    nome.Port.cellsSet(em, (el * 7) + 3, lh);
-                    nome.Port.cellsSet(em, (el * 7) + 4, align);
-                    nome.Port.cellsSet(em, (el * 7) + 5, shift);
-                    nome.Port.cellsSet(em, (el * 7) + 6, xh);
+                    // B14: EMPHASIS MARKS' REACH (`nome.emphasis`), in the
+                    // element's own face like its ascent.
+                    if ((emphatic > 0) && ((f >= 0) && (upem > 0))) {
+                        int mark = Emphasis.emMarkOf(t, rows, nodes, attrs, text, el);
+                        if (mark > 0) {
+                            int esize = Usedlen.ulFontSize(sizes, el, root);
+                            int eside = mark % 2;
+                            int evert = 0;
+                            if (Usedtext.utWritingMode(t, rows, el) != Wm.wmHorizontalTb()) {
+                                evert = 1;
+                            }
+                            if (eside == 1) {
+                                eover = Emphasis.emReach((faces)[f], upem, esize, asc, desc, 1, evert);
+                            } else {
+                                eunder = Emphasis.emReach((faces)[f], upem, esize, asc, desc, 0, evert);
+                            }
+                        }
+                    }
+                    nome.Port.cellsSet(em, el * 9, 1);
+                    nome.Port.cellsSet(em, (el * 9) + 1, asc);
+                    nome.Port.cellsSet(em, (el * 9) + 2, desc);
+                    nome.Port.cellsSet(em, (el * 9) + 3, lh);
+                    nome.Port.cellsSet(em, (el * 9) + 4, align);
+                    nome.Port.cellsSet(em, (el * 9) + 5, shift);
+                    nome.Port.cellsSet(em, (el * 9) + 6, xh);
+                    nome.Port.cellsSet(em, (el * 9) + 7, eover);
+                    nome.Port.cellsSet(em, (el * 9) + 8, eunder);
                 }
             }
             // A cell's vertical-align aligns the cell in its row (17.5.3),
@@ -1406,6 +1433,12 @@ public final class Textfaces {
                     }
                 }
             }
+            // AN ATOMIC INLINE DRAWS NO MARKS OF ITS OWN (B14): its
+            // text's lines are its own paragraph's.
+            if (Para.paAtomicBox(boxes, b) == 1) {
+                eover = 0;
+                eunder = 0;
+            }
             if (initialCount != 0) {
                 if (Usedtext.utInitialPseudo(nodes, text, rows, el) >= 0) {
                     if (Usedtext.utWritingMode(t, rows, el) == Wm.wmHorizontalTb()) {
@@ -1414,6 +1447,8 @@ public final class Textfaces {
                         lh = 0;
                         align = Linebox.lbBaseline();
                         shift = 0;
+                        eover = 0;
+                        eunder = 0;
                     }
                 }
             }
@@ -1424,6 +1459,8 @@ public final class Textfaces {
             nome.Port.cellsPush(out, shift);
             nome.Port.cellsPush(out, Para.paMetricParent(parents, b));
             nome.Port.cellsPush(out, xh);
+            nome.Port.cellsPush(out, eover);
+            nome.Port.cellsPush(out, eunder);
             b += 1;
         }
         return n;

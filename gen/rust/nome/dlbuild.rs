@@ -647,6 +647,24 @@ pub(crate) fn db_spacing_cluster(runs: &mut crate::port::Cells, meta: i32) -> i3
     }
     return 0;
 }
+pub(crate) fn db_meta_next(runs: &mut crate::port::Cells, meta: i32) -> i32 {
+    // Where the glyph after this one's metadata starts: its code, its
+    // character count and its characters -- or, for an emphasis mark
+    // (B14, count -1), its colour.
+    let chars: i32 = crate::port::cells_at(runs, meta + 1);
+    if chars < 0 {
+        return meta + 3;
+    }
+    return (meta + 2) + chars;
+}
+pub fn db_meta_size(size: i32, code: i32) -> i32 {
+    // The size a run of this metadata code is drawn at: an emphasis
+    // mark (-2, B14) at half the row's, css-text-decor-4 3.1.
+    if code == -2 {
+        return size / 2;
+    }
+    return sh_synthesis_size(size, code);
+}
 pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: i32, meta_start: i32, font: i32, size: i32, space: i32, colour: i32, x: i32, y: i32, from: i32, to: i32, mut actual: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let glyphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut at: i32 = start;
@@ -668,9 +686,13 @@ pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: 
             let packed_face: i32 = key / 65536;
             let mut face: i32 = font;
             let mut collecting: i32 = 1;
+            let mut tint: i32 = colour;
             let spacing: i32 = db_spacing_cluster(runs, meta);
             if packed_face > 0 {
                 face = packed_face - 1;
+            }
+            if code == -2 {
+                tint = crate::port::cells_at(runs, meta + 2);
             }
             crate::port::cells_drop(actual, 0);
             crate::port::cells_drop(glyphs, 0);
@@ -691,17 +713,22 @@ pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: 
                     crate::port::cells_push(glyphs, x + crate::port::cells_at(runs, glyph_cell + 1));
                     crate::port::cells_push(glyphs, y + crate::port::cells_at(runs, glyph_cell + 2));
                 }
-                meta = (meta + 2) + chars;
+                meta = db_meta_next(runs, meta);
                 g += 1;
                 collecting = 0;
                 // THE NEXT GLYPH JOINS: one of this cluster's, or the
-                // next cluster's when it is of this kind, code and face.
+                // next cluster's when it is of this kind, code and face;
+                // an emphasis mark the next mark of its colour.
                 if g < count {
                     let next_code: i32 = crate::port::cells_at(runs, meta);
                     let next_chars: i32 = crate::port::cells_at(runs, meta + 1);
                     let next_key: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3));
                     if (next_key / 65536) == packed_face {
-                        if code == -1 {
+                        if code == -2 {
+                            if (next_code == -2) && (crate::port::cells_at(runs, meta + 2) == tint) {
+                                collecting = 1;
+                            }
+                        } else if code == -1 {
                             if (next_code == -1) && (next_chars > 0) {
                                 collecting = 1;
                             }
@@ -719,7 +746,7 @@ pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: 
                 if code == -1 {
                     dl_put_glyphs(tape, face, size, space, colour, glyphs);
                 } else {
-                    dl_put_text_run(tape, face, sh_synthesis_size(size, code), colour, glyphs, actual);
+                    dl_put_text_run(tape, face, db_meta_size(size, code), tint, glyphs, actual);
                 }
                 wrote += 1;
             }
@@ -896,6 +923,7 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
             let code: i32 = key / 65536;
             let mut flag: i32 = 0;
             let mut mcode: i32 = -1;
+            let mut mtint: i32 = colour;
             let mut e: i32 = g;
             let mut gfont: i32 = font;
             if vf >= 0 {
@@ -903,6 +931,9 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
             }
             if meta_at >= 0 {
                 mcode = crate::port::cells_at(runs, meta);
+            }
+            if mcode == -2 {
+                mtint = crate::port::cells_at(runs, meta + 2);
             }
             if code > 0 {
                 gfont = code - 1;
@@ -940,7 +971,7 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
                             crate::port::cells_push(actual, crate::port::cells_at(runs, (meta + 2) + c));
                             c += 1;
                         }
-                        meta = (meta + 2) + chars;
+                        meta = db_meta_next(runs, meta);
                     }
                     e += 1;
                 } else {
@@ -980,7 +1011,7 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
                 if (meta_at < 0) || (mcode == -1) {
                     dl_put_glyphs(tape, gfont, size, space, colour, glyphs);
                 } else {
-                    dl_put_text_run(tape, gfont, sh_synthesis_size(size, mcode), colour, glyphs, actual);
+                    dl_put_text_run(tape, gfont, db_meta_size(size, mcode), mtint, glyphs, actual);
                 }
                 wrote += 1;
                 if (flag == 0) || ((flag > 100000) && (flag < 165536)) {

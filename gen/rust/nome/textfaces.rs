@@ -8,6 +8,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::emphasis::*;
 use crate::nome::faceinstance::*;
 use crate::nome::featuretags::*;
 use crate::nome::fontfeatures::*;
@@ -1257,7 +1258,7 @@ pub fn tf_derive_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     }
     return rowsn;
 }
-pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `nome.linebox`'s arena, seven cells a box (D896): the ascent,
     // descent and x-height of the box's own face at its own size, its
     // used `line-height` (the content area for `normal`), its
@@ -1266,6 +1267,8 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     // box answers for its parent element, an anonymous box for the
     // nearest element above it (D1005); an atomic inline showing a
     // picture is its margin box (D927). Every host's `lineMetrics`.
+    // B14: and two cells more (`pa-metric-stride`), how far the box's
+    // emphasis marks reach past its baseline over and under it.
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1273,8 +1276,9 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let nf: i32 = (faces).len() as i32;
     let initial_count: i32 = ut_sparse_count(rows, us_initial_letter());
     let em: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let emphatic: i32 = ut_sparse_any(rows, us_text_emphasis_style());
     let mut b: i32 = 0;
-    crate::port::cells_fill(em, node_count(nodes) * 7, 0);
+    crate::port::cells_fill(em, node_count(nodes) * 9, 0);
     pa_metric_parents(boxes, kids, nodes, parents);
     tf_box_parents(boxes, kids, up);
     while b < n {
@@ -1287,6 +1291,8 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         let mut xh: i32 = 0;
         let mut align: i32 = lb_baseline();
         let mut shift: i32 = 0;
+        let mut eover: i32 = 0;
+        let mut eunder: i32 = 0;
         if el < 0 {
             el = tf_ancestor_el(boxes, up, b);
         }
@@ -1300,13 +1306,15 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         // answers for its parent -- so each element is measured once
         // a pass, not once a box.
         if el >= 0 {
-            if crate::port::cells_at(em, el * 7) == 1 {
-                asc = crate::port::cells_at(em, (el * 7) + 1);
-                desc = crate::port::cells_at(em, (el * 7) + 2);
-                lh = crate::port::cells_at(em, (el * 7) + 3);
-                align = crate::port::cells_at(em, (el * 7) + 4);
-                shift = crate::port::cells_at(em, (el * 7) + 5);
-                xh = crate::port::cells_at(em, (el * 7) + 6);
+            if crate::port::cells_at(em, el * 9) == 1 {
+                asc = crate::port::cells_at(em, (el * 9) + 1);
+                desc = crate::port::cells_at(em, (el * 9) + 2);
+                lh = crate::port::cells_at(em, (el * 9) + 3);
+                align = crate::port::cells_at(em, (el * 9) + 4);
+                shift = crate::port::cells_at(em, (el * 9) + 5);
+                xh = crate::port::cells_at(em, (el * 9) + 6);
+                eover = crate::port::cells_at(em, (el * 9) + 7);
+                eunder = crate::port::cells_at(em, (el * 9) + 8);
             } else {
                 if el >= 0 {
                     if nf > 0 {
@@ -1341,13 +1349,33 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         }
                     }
                 }
-                crate::port::cells_set(em, el * 7, 1);
-                crate::port::cells_set(em, (el * 7) + 1, asc);
-                crate::port::cells_set(em, (el * 7) + 2, desc);
-                crate::port::cells_set(em, (el * 7) + 3, lh);
-                crate::port::cells_set(em, (el * 7) + 4, align);
-                crate::port::cells_set(em, (el * 7) + 5, shift);
-                crate::port::cells_set(em, (el * 7) + 6, xh);
+                // B14: EMPHASIS MARKS' REACH (`nome.emphasis`), in the
+                // element's own face like its ascent.
+                if (emphatic > 0) && ((f >= 0) && (upem > 0)) {
+                    let mark: i32 = em_mark_of(t, rows, nodes, attrs, text, el);
+                    if mark > 0 {
+                        let esize: i32 = ul_font_size(sizes, el, root);
+                        let eside: i32 = mark % 2;
+                        let mut evert: i32 = 0;
+                        if ut_writing_mode(t, rows, el) != wm_horizontal_tb() {
+                            evert = 1;
+                        }
+                        if eside == 1 {
+                            eover = em_reach((faces)[(f) as usize], upem, esize, asc, desc, 1, evert);
+                        } else {
+                            eunder = em_reach((faces)[(f) as usize], upem, esize, asc, desc, 0, evert);
+                        }
+                    }
+                }
+                crate::port::cells_set(em, el * 9, 1);
+                crate::port::cells_set(em, (el * 9) + 1, asc);
+                crate::port::cells_set(em, (el * 9) + 2, desc);
+                crate::port::cells_set(em, (el * 9) + 3, lh);
+                crate::port::cells_set(em, (el * 9) + 4, align);
+                crate::port::cells_set(em, (el * 9) + 5, shift);
+                crate::port::cells_set(em, (el * 9) + 6, xh);
+                crate::port::cells_set(em, (el * 9) + 7, eover);
+                crate::port::cells_set(em, (el * 9) + 8, eunder);
             }
         }
         // A cell's vertical-align aligns the cell in its row (17.5.3),
@@ -1429,6 +1457,12 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 }
             }
         }
+        // AN ATOMIC INLINE DRAWS NO MARKS OF ITS OWN (B14): its
+        // text's lines are its own paragraph's.
+        if pa_atomic_box(boxes, b) == 1 {
+            eover = 0;
+            eunder = 0;
+        }
         if initial_count != 0 {
             if ut_initial_pseudo(nodes, text, rows, el) >= 0 {
                 if ut_writing_mode(t, rows, el) == wm_horizontal_tb() {
@@ -1437,6 +1471,8 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                     lh = 0;
                     align = lb_baseline();
                     shift = 0;
+                    eover = 0;
+                    eunder = 0;
                 }
             }
         }
@@ -1447,6 +1483,8 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         crate::port::cells_push(out, shift);
         crate::port::cells_push(out, pa_metric_parent(parents, b));
         crate::port::cells_push(out, xh);
+        crate::port::cells_push(out, eover);
+        crate::port::cells_push(out, eunder);
         b += 1;
     }
     return n;

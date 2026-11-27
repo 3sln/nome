@@ -91,6 +91,8 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("spaces"), 0, 6, Kwtable.KwtRubyOverhang()), 1, "ruby-overhang has spaces second");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("sesame"), 0, 6, Kwtable.KwtTextEmphasisStyle()), 7, "text-emphasis-style ends at sesame");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("left"), 0, 4, Kwtable.KwtTextEmphasisPosition()), 4, "text-emphasis-position ends at left");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("allow-end"), 0, 9, Kwtable.KwtHangingPunctuation()), 3, "hanging-punctuation's allow-end");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("last"), 0, 4, Kwtable.KwtHangingPunctuation()), 4, "hanging-punctuation ends at last");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

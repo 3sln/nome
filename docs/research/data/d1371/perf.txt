@@ -1,0 +1,17 @@
+D1371 vs fb69d705 (main, D1370), five interleaved rounds (order alternating), driver-go --stage=render, CPU s (children user+sys), on a loaded machine (load 9-21 on 10 cores). small60 = bench/path10x/smalldoc.py 0..59, book12 = kin/scripts/benchbook.py 12, emphasis = 600 Japanese paragraphs (NotoSansCJKjpEmphasis.otf 16px/1.8) each with an <em> of eight ideographs under text-emphasis: filled sesame, emphasis-none = the same without the marks, thai = 600 Thai paragraphs of 30 dictionary words each (NotoSansThaiSubset.ttf 16px/1.6, lang=th), generated with seed 1370.
+small60 base: min 1.657 median 1.735  1.735 1.858 1.744 1.657 1.719
+small60 head: min 1.652 median 1.783  1.652 1.805 1.783 1.659 1.825
+small60 outputs identical: True
+book12 base: min 0.853 median 0.927  0.859 0.853 1.044 0.937 0.927
+book12 head: min 0.850 median 0.940  0.880 0.850 1.029 0.940 0.977
+book12 outputs identical: True
+emphasis base: min 0.498 median 0.509  0.509 0.498 0.570 0.550 0.503
+emphasis head: min 0.509 median 0.563  0.568 0.509 0.633 0.563 0.513
+emphasis outputs identical: False (the marks are drawn, by design)
+emphasis-none base: min 0.494 median 0.498  0.572 0.498 0.545 0.494 0.495
+emphasis-none head: min 0.489 median 0.511  0.514 0.501 0.511 0.569 0.489
+emphasis-none outputs identical: True
+thai base: min 0.747 median 0.772  0.786 0.775 0.769 0.747 0.772
+thai head: min 0.914 median 0.946  0.914 0.946 0.965 0.942 0.978
+thai outputs identical: False (the paragraphs now break between words, by design)
+Small documents, the book and unemphasized Japanese are within the noise (the minima agree within 1%). Marks cost about 2% at the minimum on a document where a fifth of the text carries them. Thai costs about 22% more: each paragraph's dictionary DP probes the 1,649-block word list once per character and candidate length (sg-probe's binary search and block scan), and the lines that now break are more lines to set.

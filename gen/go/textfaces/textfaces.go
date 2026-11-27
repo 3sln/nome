@@ -11,6 +11,7 @@ import (
 	"nome/cssvalues"
 	"nome/display"
 	"nome/dom"
+	"nome/emphasis"
 	"nome/faceinstance"
 	"nome/featuretags"
 	"nome/fontfeatures"
@@ -1346,7 +1347,7 @@ func TfDerivePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	return rowsn
 }
 
-func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, model *port.Cells, root int32, out *port.Cells) int32 {
+func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, model *port.Cells, root int32, out *port.Cells) int32 {
 	// `nome.linebox`'s arena, seven cells a box (D896): the ascent,
 	// descent and x-height of the box's own face at its own size, its
 	// used `line-height` (the content area for `normal`), its
@@ -1355,6 +1356,8 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 	// box answers for its parent element, an anonymous box for the
 	// nearest element above it (D1005); an atomic inline showing a
 	// picture is its margin box (D927). Every host's `lineMetrics`.
+	// B14: and two cells more (`pa-metric-stride`), how far the box's
+	// emphasis marks reach past its baseline over and under it.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
 	var parents *port.Cells = port.NewCells()
@@ -1362,9 +1365,10 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 	var nf int32 = int32(len(faces))
 	var initialCount int32 = usedtext.UtSparseCount(rows, usedtext.UsInitialLetter())
 	var em *port.Cells = port.NewCells()
+	var emphatic int32 = usedtext.UtSparseAny(rows, usedtext.UsTextEmphasisStyle())
 	var b int32 = 0
-	port.CellsReserve(out, n*7)
-	port.CellsFill(em, dom.NodeCount(nodes)*7, 0)
+	port.CellsReserve(out, n*para.PaMetricStride())
+	port.CellsFill(em, dom.NodeCount(nodes)*9, 0)
 	para.PaMetricParents(boxes, kids, nodes, parents)
 	TfBoxParents(boxes, kids, up)
 	for b < n {
@@ -1377,6 +1381,8 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 		var xh int32 = 0
 		var align int32 = linebox.LbBaseline()
 		var shift int32 = 0
+		var eover int32 = 0
+		var eunder int32 = 0
 		if el < 0 {
 			el = TfAncestorEl(boxes, up, b)
 		}
@@ -1390,13 +1396,15 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 		// answers for its parent -- so each element is measured once
 		// a pass, not once a box.
 		if el >= 0 {
-			if port.CellsAt(em, el*7) == 1 {
-				asc = port.CellsAt(em, (el*7)+1)
-				desc = port.CellsAt(em, (el*7)+2)
-				lh = port.CellsAt(em, (el*7)+3)
-				align = port.CellsAt(em, (el*7)+4)
-				shift = port.CellsAt(em, (el*7)+5)
-				xh = port.CellsAt(em, (el*7)+6)
+			if port.CellsAt(em, el*9) == 1 {
+				asc = port.CellsAt(em, (el*9)+1)
+				desc = port.CellsAt(em, (el*9)+2)
+				lh = port.CellsAt(em, (el*9)+3)
+				align = port.CellsAt(em, (el*9)+4)
+				shift = port.CellsAt(em, (el*9)+5)
+				xh = port.CellsAt(em, (el*9)+6)
+				eover = port.CellsAt(em, (el*9)+7)
+				eunder = port.CellsAt(em, (el*9)+8)
 			} else {
 				if el >= 0 {
 					if nf > 0 {
@@ -1431,13 +1439,33 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 						}
 					}
 				}
-				port.CellsSet(em, el*7, 1)
-				port.CellsSet(em, (el*7)+1, asc)
-				port.CellsSet(em, (el*7)+2, desc)
-				port.CellsSet(em, (el*7)+3, lh)
-				port.CellsSet(em, (el*7)+4, align)
-				port.CellsSet(em, (el*7)+5, shift)
-				port.CellsSet(em, (el*7)+6, xh)
+				// B14: EMPHASIS MARKS' REACH (`nome.emphasis`), in the
+				// element's own face like its ascent.
+				if (emphatic > 0) && ((f >= 0) && (upem > 0)) {
+					var mark int32 = emphasis.EmMarkOf(t, rows, nodes, attrs, text, el)
+					if mark > 0 {
+						var esize int32 = usedlen.UlFontSize(sizes, el, root)
+						var eside int32 = mark % 2
+						var evert int32 = 0
+						if usedtext.UtWritingMode(t, rows, el) != wm.WmHorizontalTb() {
+							evert = 1
+						}
+						if eside == 1 {
+							eover = emphasis.EmReach((faces)[f], upem, esize, asc, desc, 1, evert)
+						} else {
+							eunder = emphasis.EmReach((faces)[f], upem, esize, asc, desc, 0, evert)
+						}
+					}
+				}
+				port.CellsSet(em, el*9, 1)
+				port.CellsSet(em, (el*9)+1, asc)
+				port.CellsSet(em, (el*9)+2, desc)
+				port.CellsSet(em, (el*9)+3, lh)
+				port.CellsSet(em, (el*9)+4, align)
+				port.CellsSet(em, (el*9)+5, shift)
+				port.CellsSet(em, (el*9)+6, xh)
+				port.CellsSet(em, (el*9)+7, eover)
+				port.CellsSet(em, (el*9)+8, eunder)
 			}
 		}
 		// A cell's vertical-align aligns the cell in its row (17.5.3),
@@ -1519,6 +1547,12 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 				}
 			}
 		}
+		// AN ATOMIC INLINE DRAWS NO MARKS OF ITS OWN (B14): its
+		// text's lines are its own paragraph's.
+		if para.PaAtomicBox(boxes, b) == 1 {
+			eover = 0
+			eunder = 0
+		}
 		if initialCount != 0 {
 			if usedtext.UtInitialPseudo(nodes, text, rows, el) >= 0 {
 				if usedtext.UtWritingMode(t, rows, el) == wm.WmHorizontalTb() {
@@ -1527,6 +1561,8 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 					lh = 0
 					align = linebox.LbBaseline()
 					shift = 0
+					eover = 0
+					eunder = 0
 				}
 			}
 		}
@@ -1537,6 +1573,8 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 		port.CellsPush(out, shift)
 		port.CellsPush(out, para.PaMetricParent(parents, b))
 		port.CellsPush(out, xh)
+		port.CellsPush(out, eover)
+		port.CellsPush(out, eunder)
 		b += 1
 	}
 	return n

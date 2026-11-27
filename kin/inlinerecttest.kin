@@ -66,6 +66,7 @@
 (defn ^I32 font-row [^:mut ^Cells rows ^I32 asc ^I32 desc ^I32 height ^I32 shift ^I32 parent]
   (cells-push rows asc) (cells-push rows desc) (cells-push rows height)
   (cells-push rows (lb-length)) (cells-push rows shift) (cells-push rows parent) (cells-push rows 5)
+  (cells-push rows 0) (cells-push rows 0)
   (return 0))
 
 (deftest test-inline-font-baseline-follows-text-aliases-and-nested-ancestor-rows

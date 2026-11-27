@@ -607,8 +607,11 @@ pub fn us_text_emphasis_color() -> i32 {
 pub fn us_text_emphasis_position() -> i32 {
     return 202;
 }
+pub fn us_hanging_punctuation() -> i32 {
+    return 203;
+}
 pub fn ut_extra_count() -> i32 {
-    return 70;
+    return 71;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 64 {
@@ -628,6 +631,9 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     }
     if field == 69 {
         return prop_text_emphasis_position();
+    }
+    if field == 70 {
+        return prop_hanging_punctuation();
     }
     if field == 62 {
         return prop_text_autospace();
@@ -838,6 +844,9 @@ pub fn ut_extra_field(prop: i32) -> i32 {
             return 68;
         }
         return 69;
+    }
+    if prop == prop_hanging_punctuation() {
+        return 70;
     }
     if prop == prop_text_autospace() {
         return 62;
@@ -1534,6 +1543,28 @@ pub fn ut_sparse_count(rows: &mut crate::port::Cells, slot: i32) -> i32 {
     }
     return crate::port::cells_at(rows, end + k);
 }
+pub fn ut_sparse_any(rows: &mut crate::port::Cells, slot: i32) -> i32 {
+    let counted: i32 = ut_sparse_count(rows, slot);
+    if counted >= 0 {
+        if counted > 0 {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    let end: i32 = ut_sparse_end(rows);
+    if end < 0 {
+        return 0;
+    }
+    let mut at: i32 = crate::port::cells_at(rows, crate::port::cells_len(rows) - 3);
+    while at < end {
+        if crate::port::cells_at(rows, at + 1) == slot {
+            return 1;
+        }
+        at += 5;
+    }
+    return 0;
+}
 pub fn ut_dense_len(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
     if n >= 3 {
@@ -1801,6 +1832,90 @@ pub fn ut_ruby_overhang(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32
         return 1;
     }
     return 0;
+}
+pub fn ut_text_emphasis_style(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B14: `text-emphasis-style` (css-text-decor-4 3.1) as 0 for `none`
+    // (the initial value, and a node with no row), else the fill times
+    // 8 plus the shape -- fill 0 unsaid, 1 filled, 2 open; shape 0
+    // unsaid, 1 dot, 2 circle, 3 double-circle, 4 triangle, 5 sesame --
+    // or, for a `<string>`, minus its first code point.
+    let bits: i32 = ut_words_bits(t, rows, el, us_text_emphasis_style(), kwt_text_emphasis_style());
+    if bits <= 1 {
+        return 0;
+    }
+    if (bits & 1073741824) != 0 {
+        let i: i32 = ut_at(rows, el, us_text_emphasis_style());
+        let mut at: i32 = crate::port::cells_at(rows, i);
+        let end: i32 = at + crate::port::cells_at(rows, i + 1);
+        while (at < end) && ((crate::port::blob_u8(t, at) == 32) || (crate::port::blob_u8(t, at) == 9)) {
+            at += 1;
+        }
+        if at >= end {
+            return 0;
+        }
+        let q: i32 = crate::port::blob_u8(t, at);
+        if (q == 34) || (q == 39) {
+            let from: i32 = at + 1;
+            if from >= end {
+                return 0;
+            }
+            if crate::port::blob_u8(t, from) == q {
+                return 0;
+            }
+            return 0 - utf8_cp(t, from, end);
+        }
+        return 0;
+    }
+    let mut fill: i32 = 0;
+    let mut shape: i32 = 0;
+    let mut w: i32 = 3;
+    if (bits & 2) != 0 {
+        fill = 1;
+    }
+    if (bits & 4) != 0 {
+        fill = 2;
+    }
+    while w <= 7 {
+        if (bits & ut_word_bit(w)) != 0 {
+            shape = w - 2;
+        }
+        w += 1;
+    }
+    return (fill * 8) + shape;
+}
+pub fn ut_hanging_punctuation(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B14: `hanging-punctuation` (css-text-3 9.2) as bits: 1 `first`,
+    // 2 `force-end`, 4 `allow-end`, 8 `last`; 0 for `none` (the
+    // initial value, and a node with no row).
+    let bits: i32 = ut_words_bits(t, rows, el, us_hanging_punctuation(), kwt_hanging_punctuation());
+    if bits <= 1 {
+        return 0;
+    }
+    if (bits & 1073741824) != 0 {
+        return 0;
+    }
+    return bits / 2;
+}
+pub fn ut_text_emphasis_position(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B14: `text-emphasis-position` (css-text-decor-4 3.3) as 0 for
+    // `auto` (nome's initial value, and a node with no row), else 1
+    // over or 2 under, plus 4 for `left` (`right` and no side word are
+    // nought).
+    let bits: i32 = ut_words_bits(t, rows, el, us_text_emphasis_position(), kwt_text_emphasis_position());
+    if bits <= 1 {
+        return 0;
+    }
+    if (bits & 1073741824) != 0 {
+        return 0;
+    }
+    let mut code: i32 = 1;
+    if (bits & 4) != 0 {
+        code = 2;
+    }
+    if (bits & 16) != 0 {
+        code += 4;
+    }
+    return code;
 }
 pub fn ut_page_float_reference(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     return ut_word(t, rows, el, us_float_reference(), kwt_page_float_reference());

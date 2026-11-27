@@ -1,0 +1,54 @@
+;; Laws for B14's hanging punctuation (css-text-3 9.2): which characters
+;; each value may hang, and the line index's edge debts it writes. The
+;; geometry through the whole pipeline is `bb engine`'s (`B14 hanging`).
+(ns nome.hangtest
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.test :refer [deftest assert-eq]]
+            [nome.port :refer [cells-push cells-len cells-at]]
+            [nome.hang :refer [hg-kind hg-first hg-force hg-allow hg-last hg-last-end hg-index]]
+            [nome.lines :refer [ln-edge-debt ln-edge-marker]]
+            [kin.lang :refer [defn return let if while do set comment + - * < <= ==]]))
+
+(deftest test-each-value-hangs-its-marks
+  (assert-eq (hg-kind 12300 1) (hg-first) "first: a corner bracket")
+  (assert-eq (hg-kind 40 1) (hg-first) "first: a parenthesis")
+  (assert-eq (hg-kind 8220 1) (hg-first) "first: an opening curly quote")
+  (assert-eq (hg-kind 34 1) (hg-first) "first: a straight quote")
+  (assert-eq (hg-kind 12288 1) (hg-first) "first: an ideographic space")
+  (assert-eq (hg-kind 41 1) 0 "but not a closing parenthesis")
+  (assert-eq (hg-kind 12301 8) (hg-last) "last: a closing corner bracket")
+  (assert-eq (hg-kind 8221 8) (hg-last) "last: a closing curly quote")
+  (assert-eq (hg-kind 12300 8) 0 "but not an opening bracket")
+  (assert-eq (hg-kind 8220 9) (+ (hg-first) (hg-last)) "a curly quote is Pi: either edge")
+  (assert-eq (hg-kind 12289 2) (hg-force) "force-end: an ideographic comma")
+  (assert-eq (hg-kind 46 2) (hg-force) "force-end: a full stop")
+  (assert-eq (hg-kind 65380 2) (hg-force) "force-end: a halfwidth comma")
+  (assert-eq (hg-kind 1748 4) (hg-allow) "allow-end: the Urdu full stop")
+  (assert-eq (hg-kind 33 2) 0 "not an exclamation mark")
+  (assert-eq (hg-kind 12289 1) 0 "first does not hang a comma")
+  (assert-eq (hg-kind 12289 0) 0 "none hangs nothing"))
+
+(deftest test-hanging-marks-are-not-measured-at-line-edges
+  (let [^Cells cps (new-cells) ^Cells buf (new-cells) ^Cells marks (new-cells) ^Cells lx (new-cells)
+        ^:mut ^I32 i 0]
+    (comment "「語、語」 , each 100 wide, the first `first`, the comma")
+    (comment "`force-end`, the last `last`; an index with no edge columns.")
+    (cells-push cps 12300) (cells-push cps 35486) (cells-push cps 12289)
+    (cells-push cps 35486) (cells-push cps 12301) (cells-push cps 32)
+    (while (< i 6)
+      (do (cells-push buf 1) (cells-push buf i) (cells-push buf 0) (cells-push buf 100)
+          (cells-push buf 0) (cells-push buf 0) (cells-push buf -1) (cells-push buf 0)
+          (cells-push buf 0) (cells-push buf 0) (cells-push buf 1) (cells-push buf 0)
+          (set i (+ i 1))))
+    (cells-push marks (hg-first)) (cells-push marks 0) (cells-push marks (hg-force))
+    (cells-push marks 0) (cells-push marks (hg-last)) (cells-push marks 0)
+    (cells-push lx 6) (cells-push lx 0) (cells-push lx 0) (cells-push lx 0)
+    (assert-eq (hg-last-end cps) 5 "the paragraph's text ends before its space")
+    (assert-eq (hg-index cps buf marks lx) 1 "the columns are written")
+    (assert-eq (cells-at lx (- (cells-len lx) 1)) (ln-edge-marker) "behind their marker")
+    (assert-eq (ln-edge-debt lx 0 2) -100 "a first line loses its opening bracket")
+    (assert-eq (ln-edge-debt lx 1 3) -100 "a line ending at the comma loses it")
+    (assert-eq (ln-edge-debt lx 1 2) 0 "one ending before it does not")
+    (assert-eq (ln-edge-debt lx 0 3) -200 "both edges at once")
+    (assert-eq (ln-edge-debt lx 3 5) -100 "the paragraph's last bracket hangs")
+    (assert-eq (ln-edge-debt lx 1 5) -100 "from any line start but the first")))

@@ -1610,6 +1610,8 @@ WELL_KNOWN += ["text-autospace", "text-spacing-trim"]
 # B14: css-ruby-1 3/4 and css-text-decor-4 3, read by `nome.ruby`.
 WELL_KNOWN += ["ruby-position", "ruby-align", "ruby-overhang",
                "text-emphasis-style", "text-emphasis-color", "text-emphasis-position"]
+# B14: css-text-3 9.2, read by `nome.hang`.
+WELL_KNOWN += ["hanging-punctuation"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

@@ -183,3 +183,34 @@ outside any ruby on that side, and they grow the line as ruby does.
 
 Both features touch `bb identity`, `bb paint` and `bb ua` besides the usual
 set, and each is a decision row of its own.
+
+## What B14's fourth slice did (emphasis marks, hanging punctuation, Thai)
+
+- **Emphasis marks** went along the pieces above, with these choices
+  (`nome.emphasis`, SPEC "Emphasis marks"): the marks are GLYPHS IN THE TEXT
+  BOX'S OWN RUN ROW, appended after each line's glyphs, each with three
+  cells of feature-run metadata `-2 -1 colour` -- code -2 is drawn at half
+  the row's size (`db-meta-size`), a character count of -1 means "the
+  colour follows, no ActualText" -- so `nome.dlbuild` draws them as an
+  empty-ActualText text run in `text-emphasis-color`, and nothing about the
+  texts arena's twelve cells changed. Not `/Artifact`: an empty ActualText
+  is what ruby annotations already use, and both keep the extracted text
+  clean. The placement uses the element's PRIMARY face's half-size ascent
+  and descent even when the mark's glyph falls back to another face, so the
+  line's growth and the drawing agree exactly. THE LINE GROWS through a
+  line-box row per marked run, appended after every chain (so no other
+  box's row index moves; `ir-baseline` and `tp-line-table` count chains),
+  hanging from the run's own row on its baseline; the reach is two more
+  cells of the per-box metrics row (`pa-metric-stride` 9, `nome.linebox`'s
+  rows stay seven). `text-emphasis-*`'s sparse slots (200-202) are past the
+  presence table's 63, so `ut-sparse-any` walks the sparse rows once a pass.
+- **Hanging punctuation** (`nome.hang`) reuses D1367's edge columns for the
+  fit and mutates the shaped buffer after the break, like `cj-lines`: a
+  hanging glyph keeps its place relative to the pen but loses its advance,
+  which is all `text-align`, justification and every glyph walk need.
+- **Thai** (`nome.segment`, `nome.segthai`): a dictionary DP over ICU's
+  word list, matching `Intl.Segmenter('th')` on all 130 boundaries of the
+  eight-sentence sample used while writing it. hyph-utf8's Thai patterns
+  (thailatex) were tried first as a segmenter, since they register today:
+  they split syllables (ภา|ษา) and miss word joins (ไทยมีชื่ออย่าง), so they
+  are not one.
