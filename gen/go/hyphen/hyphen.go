@@ -27,6 +27,14 @@ func HyRight(dictionary int32) int32 {
 	return hyphtable.HyphDictionaries[dictionary*4+2]
 }
 
+func HyTurkic(dictionary int32) int32 {
+	// 1 for a dictionary whose words fold case as Turkish does (D1363).
+	if (dictionary < 0) || (dictionary >= 11) {
+		return 0
+	}
+	return hyphtable.HyphTurkic[dictionary*1+0]
+}
+
 func hyFixed(at int32, n int32) int32 {
 	// A number written in `n` units, high first.
 	var x int32 = 0
@@ -139,6 +147,20 @@ func hyDottedLetter(dotted *port.Cells, cp int32, dictionary int32) int32 {
 	if cp == 8217 {
 		port.CellsPush(dotted, 39)
 		return 0
+	}
+	// D1363: a Turkish word folds `I` to dotless `ı` and `İ` to `i`
+	// (SpecialCasing.txt's `tr` rows), where Unicode's default folds `I`
+	// to `i` and `İ` to two characters no pattern has. A decomposed `İ`
+	// (`I` U+0307) is already composed here (`nome.hyphen`'s NFC).
+	if HyTurkic(dictionary) == 1 {
+		if cp == 73 {
+			port.CellsPush(dotted, 305)
+			return 0
+		}
+		if cp == 304 {
+			port.CellsPush(dotted, 105)
+			return 0
+		}
 	}
 	var at int32 = port.CellsLen(dotted)
 	if casemap.CmMap(casemap.CmLower(), cp, dotted) != 1 {

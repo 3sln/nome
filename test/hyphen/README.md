@@ -36,10 +36,12 @@ reproducing the generated Kin table.
 | Spanish | 5.0, 2019-09-24 | MIT/X11 |
 | Swedish | 1994-03-03 | LPPL 1.2 or later |
 | Hungarian | huhyphn v20110815, patch 2025-12-13 | MPL 1.1 (of MPL/GPL/LGPL) |
+| Turkish | 2011-08-10 | LPPL 1.0 or later |
 
 Swedish is hyph-utf8's `hyph-sv.tex`, unmodified, under the LaTeX Project
 Public License: nome ships a table generated from it, never a modified copy
-of the file, and the notice carries the LPPL 1.3c text. Hungarian is
+of the file, and the notice carries the LPPL 1.3c text; Turkish, hyph-utf8's
+`hyph-tr.tex` (LPPL 1.0 or later), is taken the same way. Hungarian is
 LibreOffice's `hyph_hu_HU.dic` (under `libreoffice/`, from
 [dictionaries at 0f7ce30](https://github.com/LibreOffice/dictionaries/tree/0f7ce308ab88755131a3811ce493b00932f2c89c/hu_HU)),
 the one pinned dictionary with libhyphen's non-standard patterns, taken under
@@ -51,7 +53,21 @@ The engine packages carry these notices.
 [MIT](../../release/hyphenation/Hyphenation-MIT.txt),
 [Portuguese](../../release/hyphenation/Hyphenation-Portuguese.txt),
 [Swedish](../../release/hyphenation/Hyphenation-Swedish.txt),
-[Hungarian](../../release/hyphenation/Hyphenation-Hungarian.txt).
+[Hungarian](../../release/hyphenation/Hyphenation-Hungarian.txt),
+[Turkish](../../release/hyphenation/Hyphenation-Turkish.txt).
+
+## Turkish case folding
+
+Turkish has two letters i: dotted `i`/`İ` and dotless `ı`/`I`. Unicode's
+default lower case maps `I` to `i` and `İ` to `i` plus U+0307, two
+characters no pattern has, so a Turkish word folds as SpecialCasing.txt's
+`tr` rows say (`I` to `ı`, `İ` to `i`) before the patterns see it
+(`hy-turkic`, D1363). A decomposed `İ` (`I` U+0307) is composed first. The
+text is the paragraph's after `text-transform`, which already upper-cases
+`i` to `İ` in `tr` and `az`. hyph-utf8 has no Azerbaijani or Crimean Tatar
+patterns; `az` and `crh` text is not hyphenated. Turkish is the eleventh
+dictionary, after Hungarian, so the optional Wasm pack's earlier addresses
+stand.
 
 ## Non-standard patterns
 

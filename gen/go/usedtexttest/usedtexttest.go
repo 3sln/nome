@@ -194,7 +194,7 @@ func TestTextTransformAndTheLanguage(t *testing.T) {
 	dom.AddAttr(nodes, attrs, n3, 0, 4, 15, 3)
 	port.AssertEq(t, tt(rows, nodes, attrs, text, n0), (casemap.TtUppercase()+casemap.TtFullWidth())+casemap.TtLangTr(), "uppercase full-width, in Turkish")
 	port.AssertEq(t, tt(rows, nodes, attrs, text, n1), casemap.TtNone(), "no case asked, so no language either")
-	port.AssertEq(t, usedtext.UtHyphenLanguage(nodes, attrs, text, n1), -1, "TR has no dictionary")
+	port.AssertEq(t, usedtext.UtHyphenLanguage(nodes, attrs, text, n1), 10, "TR is the Turkish dictionary (D1363)")
 	port.AssertEq(t, usedtext.UtHyphenLanguage(nodes, attrs, text, n2), 0, "en-GB uses the English dictionary")
 	port.AssertEq(t, usedtext.UtHyphenLanguage(nodes, attrs, text, n3), -1, "eng has no dictionary")
 }

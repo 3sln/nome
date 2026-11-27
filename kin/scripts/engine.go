@@ -9404,6 +9404,24 @@ func main() {
 		fmt.Sprint(nfdLines("fr", "réapparition"), nfdLines("fr", "re&#x301;apparition")), "5 5")
 	check("international hyphenation: a decomposed capital is matched composed",
 		fmt.Sprint(nfdLines("fr", "RE&#x301;APPARITION")), "5")
+	// D1363: Turkish folds `İ` to `i` (and `I` to dotless `ı`) before the
+	// patterns see it. 40px holds four 9.6px glyphs, three letters and the
+	// hyphen; the dictionary oracle (Turkish folding) gives the points
+	// GE-LİŞ-Tİ-Rİ-LE-ME-Dİ, so GE- LİŞ- Tİ- Rİ- LE- MEDİ, six lines. Folded
+	// by Unicode's default, `İ` is two characters no pattern has, nothing
+	// forbids a break before it (points 3, 6 and 8 too), and the lines are
+	// GEL- İŞT- İRİ- LE- MEDİ, five.
+	trLines := func(lang, css, word string) int {
+		return linesOf(`<p lang="` + lang + `" style="font:16px monospace;width:40px;hyphens:auto;` + css + `">` + word + `</p>`)
+	}
+	check("international hyphenation: Turkish folds a dotted capital I",
+		fmt.Sprint(trLines("tr", "", "GELİŞTİRİLEMEDİ"), trLines("tr-TR", "", "geliştirilemedi")), "6 6")
+	check("international hyphenation: Turkish after text-transform uppercase",
+		fmt.Sprint(trLines("tr", "text-transform:uppercase", "geliştirilemedi")), "6")
+	check("international hyphenation: Turkish dotted capital decomposed",
+		fmt.Sprint(trLines("tr", "", "GELI&#x307;ŞTI&#x307;RI&#x307;LEMEDI&#x307;")), "6")
+	check("international hyphenation: Azerbaijani has no dictionary",
+		fmt.Sprint(trLines("az", "", "geliştirilemedi")), "1")
 	check("international hyphenation: inline language",
 		fmt.Sprint(linesOf(`<p lang="zxx" style="font:16px monospace;width:80px;hyphens:auto"><span lang="es">extraordinario</span></p>`)),
 		"2")
@@ -15997,11 +16015,57 @@ func main() {
         {"an inline's own lang splits the run", "NotoSansDevanagari-Regular.ttf", `<body lang=hi>ल<span lang=ne>झ</span><span lang=mr>ल</span>`, "54@0 593@678 580@1602"},
         {"lang reaches the CSS feature path", "NotoSansDevanagari-Regular.ttf", `<body lang=mr style="font-feature-settings:'kern' 1">लश`, "580@0 585@699"},
         {"lang ur selects Urdu digits", "NotoSansArabicSubset.ttf", `<body lang=ur>۴`, "136@0"},
+        // D1363: HarfBuzz's multi-subtag rules and `-x-hbot`
+        // (`hb-shape --language=L NotoSansCJKjpVertical.otf 書漢`).
+        {"lang zh-HK asks for ZHH", "NotoSansCJKjpVertical.otf", `<body lang=zh-HK>書漢`, "84@0 89@1000"},
+        {"lang zh-TW asks for ZHT", "NotoSansCJKjpVertical.otf", `<body lang=zh-TW>書漢`, "83@0 89@1000"},
+        {"lang zh-Hans-HK takes the script rule first", "NotoSansCJKjpVertical.otf", `<body lang=zh-Hans-HK>書漢`, "83@0 94@1000"},
+        {"lang zh-MO falls back from ZHTM to ZHH", "NotoSansCJKjpVertical.otf", `<body lang=ZH_mo>書漢`, "84@0 89@1000"},
+        {"lang x-hbot names the language system", "NotoSansCJKjpVertical.otf", `<body lang=ja-x-hbot-5a484820>書漢`, "84@0 89@1000"},
+        {"an inline zh-HK inside zh-TW splits the run", "NotoSansCJKjpVertical.otf", `<body lang=zh-TW>書<span lang=zh-HK>書</span>`, "83@0 84@1000"},
         {"forced rtl Devanagari reph keeps Indic shaping", "NotoSansDevanagari-Regular.ttf", "<bdo dir=rtl>र्का</bdo>", "25@0 66@762 52@1021 81@1407"},
         {"forced rtl Devanagari half form keeps Indic shaping", "NotoSansDevanagari-Regular.ttf", "<bdo dir=rtl>क्ति</bdo>", "607@0 40@259 25@829 81@1370"},
         {"forced rtl Javanese keeps USE", "NotoSansJavaneseSubset.ttf", "<bdo dir=rtl>ꦏꦾ ꦏꦺ</bdo>", "90@0 22@677 1@1898 22@2158 98@3379"},
       } {
         check("B9 complex scripts: "+r.name, b9Glyphs(r.font, r.body), r.want)
+      }
+      // D1363: SVG text takes its content language as HTML text does. Its
+      // glyphs are drawn in the page's PDF by code, and the CID-keyed subset
+      // keeps each glyph's original id as its code (D1360), so the codes
+      // shown are HarfBuzz's glyph ids (`hb-shape --language=L ... 書漢`).
+      {
+        font, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansCJKjpVertical.otf"))
+        if err != nil { panic(err) }
+        cfg := nomeapi.NewConfig()
+        cfg.BaseURL = "https://b9.test/"
+        cfg.Resolver("https", func(string) resources.Outcome {
+          return resources.Outcome{Kind: resources.Found, Bytes: font}
+        })
+        e := nomeapi.New(cfg)
+        shown := regexp.MustCompile(`<([0-9A-Fa-f]+)>\]?\s*T[jJ]`)
+        svgGlyphs := func(body string) string {
+          html := `<style>@font-face{font-family:F;src:url(f.otf)}body{margin:0}</style>` + body
+          operations := inflated(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
+          var ids []string
+          for _, m := range shown.FindAllSubmatch(operations, -1) {
+            v, _ := strconv.ParseUint(string(m[1]), 16, 32)
+            ids = append(ids, fmt.Sprint(v))
+          }
+          return strings.Join(ids, " ")
+        }
+        svg := func(attrs, inner string) string {
+          return `<svg width=300 height=200><text x=0 y=100 font-family=F font-size=100` + attrs + `>` + inner + `</text></svg>`
+        }
+        for _, r := range []struct{ name, body, want string }{
+          {"SVG text lang zh-HK asks for ZHH", svg(" lang=zh-HK", "書漢"), "84 89"},
+          {"SVG text lang zh-TW asks for ZHT", svg(" lang=zh-TW", "書漢"), "83 89"},
+          {"SVG text inherits the document's lang", `<body lang=zh-HK>` + svg("", "書漢"), "84 89"},
+          {"SVG root's own lang outranks the document's", `<body lang=zh-HK><svg lang=zh-TW width=300 height=200><text x=0 y=100 font-family=F font-size=100>書漢</text></svg>`, "83 89"},
+          {"SVG tspan lang splits the run",svg(" lang=zh-TW", "書<tspan lang=zh-HK>書</tspan>"), "83 84"},
+          {"SVG text without lang keeps dflt", svg("", "書漢"), "83 88"},
+        } {
+          check("B9 complex scripts: "+r.name, svgGlyphs(r.body), r.want)
+        }
       }
       // A reordered syllable's PDF text is its source, through ActualText.
       {

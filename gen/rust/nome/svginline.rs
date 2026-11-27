@@ -9,6 +9,7 @@ use crate::nome::svgasset::*;
 use crate::nome::svgdata::*;
 use crate::nome::svgstyle::*;
 use crate::nome::tags::*;
+use crate::nome::usedtext::*;
 use crate::nome::vectorpath::*;
 
 pub fn sl_root(nodes: &mut crate::port::Cells, el: i32) -> i32 {
@@ -65,6 +66,15 @@ pub(crate) fn sl_copy(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
             let attr: i32 = add_attr(own, oa, made, name, attr_at(attrs, a, af_name_span()), value, attr_at(attrs, a, af_value_span()));
             attr_put(oa, attr, af_ns(), attr_at(attrs, a, af_ns()));
             a = attr_at(attrs, a, af_next());
+        }
+        if depth == 0 {
+            let up: i32 = node_at(nodes, el, nf_parent());
+            let inherited: i32 = ut_lang_attr(nodes, attrs, text, up);
+            if (inherited >= 0) && (ut_lang_attr(nodes, attrs, text, el) == inherited) {
+                let lname: i32 = sl_text(text, attr_at(attrs, inherited, af_name()), attr_at(attrs, inherited, af_name_span()), ot);
+                let lvalue: i32 = sl_text(text, attr_at(attrs, inherited, af_value()), attr_at(attrs, inherited, af_value_span()), ot);
+                add_attr(own, oa, made, lname, attr_at(attrs, inherited, af_name_span()), lvalue, attr_at(attrs, inherited, af_value_span()));
+            }
         }
         while child >= 0 {
             let copied: i32 = sl_copy(nodes, attrs, text, child, wanted, depth + 1, own, oa, ot, selected);

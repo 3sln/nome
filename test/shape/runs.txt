@@ -1554,6 +1554,23 @@ Arab ur - 06F4 06F7
 Arab sd - 06F4 06F7
 Arab ks - 06F4 06F7
 Arab urd - 06F4
+# ---- D1363: HarfBuzz's multi-subtag rules and `-x-hbot` ----------------
+# zh-HK asks for ZHH (shu takes its Hong Kong form), zh-TW for ZHT, zh-MO
+# for ZHTM then ZHH, zh-Hans-HK for ZHS (the script rule comes first), the
+# extended subtag yue for ZHH, and `-hbot` names the system itself.
+@font NotoSansCJKjpVertical.otf
+Hani zh-HK - 66F8 6F22
+Hani zh-TW - 66F8 6F22
+Hani zh-MO - 66F8 6F22
+Hani zh-Hans-HK - 66F8 6F22
+Hani zh-Hant - 66F8 6F22
+Hani zh-yue - 66F8 6F22
+Hani zh_hk - 66F8 6F22
+Hani zh-Latn-HK - 66F8 6F22
+Hani zh-x-hk - 66F8 6F22
+Hani x-hbotzhh - 66F8 6F22
+Hani ja-x-hbot-5a484820 - 66F8 6F22
+Hani ja - 66F8 6F22
 
 # ---- B9: the other six Indic scripts, Khmer, Myanmar, Thai and Lao ------
 # HarfBuzz's own shapers for them (`hb-ot-shaper-indic`, `-khmer`,
@@ -1787,6 +1804,36 @@ Thai dflt - 0E01 0E33 0E48
 # Thai words
 Thai dflt - 0E19 0E49 0E33 0E15 0E32 0E25
 Thai dflt - 0E01 0E33 0E25 0E31 0E07
+# ---- D1363: Thai's PUA fallback (`do_thai_pua_shaping`) ------------------
+# NotoSansThaiPUA.ttf has no GSUB and reaches its shifted marks through
+# private-use code points (test/fonts/thai-pua.py), as pre-OpenType Thai
+# fonts did. A tone over a plain consonant shifts down, over an ascender
+# (po pla) shifts left, after an above vowel on an ascender shifts left;
+# a below vowel under yo ying or tho than removes the base's descender, under
+# a strict descender (do chada) shifts down; shift-down-left falls back to
+# the Mac code points.
+@font NotoSansThaiPUA.ttf
+Thai dflt - 0E01 0E48
+Thai dflt - 0E1B 0E48
+Thai dflt - 0E1B 0E34 0E48 0E19
+Thai dflt - 0E01 0E34 0E48
+Thai dflt - 0E0D 0E38
+Thai dflt - 0E10 0E39
+Thai dflt - 0E0E 0E38
+Thai dflt - 0E0F 0E3A
+Thai dflt - 0E1B 0E31 0E49
+Thai dflt - 0E1B 0E4D 0E48
+Thai dflt - 0E1D 0E49
+Thai dflt - 0E1F 0E4A 0E35
+Thai dflt - 0E01 0E33 0E48
+Thai dflt - 0E19 0E49 0E33
+Thai dflt - 0E1B 0E49 0E33
+Thai dflt - 0E01 0E47 0E4C
+Thai dflt - 0E48
+Thai dflt - 0E20 0E39 0E48
+Thai dflt - 0E1B 0E47
+Thai dflt - 0E2A 0E27 0E31 0E2A 0E14 0E35 0E04 0E23 0E31 0E1A
+Thai dflt - 0E1B 0E35 0E48 0E1B 0E38 0E49 0E19
 @font NotoSansLaoSubset.ttf
 # Lao sara am decomposes and its nikhahit moves back
 Laoo dflt - 0E81 0EB3
@@ -1817,3 +1864,223 @@ Mong dflt - 1820 1821 180B 1822
 Mong dflt - 182D 180C 1820 1828
 Mong dflt - 1828 180B
 Mong dflt - 1830 180B 1820 180D
+
+# ---- D1363: the old-specification Indic rules (`is_old_spec`) ---------
+# Each face names the pre-2005 tag (`deva`, `beng`...) where its source named
+# the `*2` one (test/fonts/legacy-indic.py), so HarfBuzz and nome shape every
+# case above again by the old rules over the same lookups.
+@font NotoSansDevanagariLegacy.ttf
+Deva dflt - 0915 093F
+Deva dflt - 0915 094D 0924 093F
+Deva dflt - 0930 094D 0915
+Deva dflt - 0930 094D 0915 093E
+Deva dflt - 092A 094D 0930
+Deva dflt - 0915 094D 200C 0937
+Deva dflt - 0915 094D 200D 0937
+Deva dflt - 0915 093F 0915 093F
+Deva dflt - 093F
+Deva dflt - 0915 093C 093F
+Deva dflt - 0930 094D 0915 093F 0902
+Deva dflt - 0915 094D 0938 094D 0924 094D 0930
+Deva dflt - 0928 092E 0938 094D 0924 0947
+Deva dflt - 0939 093F 0928 094D 0926 0940
+Deva dflt - 0936 094D 0930 0926 094D 0927 093E
+Deva dflt - 0926 0943 0937 094D 091F 093F
+Deva dflt - 092A 094D 0930 093E 0930 094D 0925 0928 093E
+Deva dflt - 0915 0930 094D 092E
+Deva dflt - 0935 0943 0915 094D 0937
+Deva dflt - 0938 094D 0935 093E 0938 094D 0925 094D 092F
+Deva dflt - 0915 0930 094D 0924 093E
+Deva dflt - 0915 0943 0937 094D 0923
+Deva dflt - 0938 0902 0938 094D 0915 0943 0924
+Deva dflt - 0936 094D 0930 0940
+Deva dflt - 0915 094D 0937 0947 0924 094D 0930
+Deva dflt - 0915 093C 0940 092E 0924
+Deva dflt - 091C 094D 091E 093E 0924
+Deva dflt - 0938 0902 0917 0940 0924
+Deva dflt - 0938 094D 0924 094D 0930 0940
+Deva dflt - 0939 0943 0926 092F
+Deva dflt - 0906 0901 0916
+Deva dflt - 0938 094D 0924 092E 094D 092D
+Deva dflt - 0928 093F 0930 094D 092E 093E 0923
+Deva dflt - 0938 094D 092E 0943 0924 093F
+Deva dflt - 0930 094D 0935 094D 092F 0941
+Deva dflt - 0930 0947 0020 092B 093C 093E 0907 0932
+Deva dflt - 0915 094D 093F
+Deva dflt - 0915 093F 093F
+Deva dflt - 0930 094D 200D 0915
+Deva dflt - 0930 094D 0926 094D 092E 093F
+Deva dflt - 0930 094D 0927 094D 092E 093F
+Deva dflt - 0924 094D 0915 094D 200C
+Deva dflt - 0938 094D 092E 093F 0924
+Deva mr - 0932 0936
+Deva mr - 0932 093F
+Deva mar - 0932 0936
+Deva ne - 091D 096B 096E 096F
+Deva npi - 091D 096B
+Deva hi - 0932 091D 096B
+Deva zz - 0932 091D
+Deva dflt - 0905 093E
+Deva dflt - 0905 093E 0915
+Deva dflt - 0930 094D 0907
+Deva dflt - 0930 094D 0907 0915
+Deva dflt - 090F 0947
+@font NotoSansBengaliLegacy.ttf
+Beng dflt - 0995 09BF
+Beng dflt - 0995 09CD 09A4 09BF
+Beng dflt - 09B0 09CD 0995
+Beng dflt - 09B0 09CD 0995 09CB
+Beng dflt - 0995 09CB
+Beng dflt - 0995 09CC
+Beng dflt - 0995 09CD 09B0
+Beng dflt - 0995 09CD 09AF
+Beng dflt - 0995 09CD 09B7 09BF
+Beng dflt - 09BF
+Beng dflt - 0995 09CD 200C 09B7
+Beng dflt - 09AC 09BE 0982 09B2 09BE
+Beng dflt - 09A8 09AE 09B8 09CD 0995 09BE 09B0
+Beng dflt - 09B6 0995 09CD 09A4 09BF
+Beng dflt - 0995 09B0 09CD 09AE
+Beng dflt - 09AC 09B0 09CD 09A3
+Beng dflt - 09AF 09C1 0995 09CD 09A4 09BE 0995 09CD 09B7 09B0
+Beng dflt - 09AA 09C3 09A5 09BF 09AC 09C0
+Beng dflt - 099C 09CD 099E 09BE 09A8
+Beng dflt - 09AC 09BF 09B6 09CD 09AC
+Beng dflt - 09B8 09CD 09AC 09BE 09B8 09CD 09A5 09CD 09AF
+Beng dflt - 09B6 09BF 0995 09CD 09B7 09BE 09B0 09CD 09A5 09C0
+Beng dflt - 09B6 09CD 09B0 09A6 09CD 09A7 09BE
+Beng dflt - 09CE 0995
+Beng dflt - 09B0 09CD 200D 0995
+Beng dflt - 09A6 09C7 09B6
+Beng dflt - 09AF 09A6 09BF
+Beng dflt - 09AE 09C1 09A6 09CD 09B0 09A3
+Beng dflt - 09AA 09CD 09B0 09AF 09C1 0995 09CD 09A4 09BF
+Beng dflt - 0985 09BE
+@font NotoSansGujaratiLegacy.ttf
+Gujr dflt - 0A95
+Gujr dflt - 0A95 0ABF
+Gujr dflt - 0A95 0AC0
+Gujr dflt - 0A95 0ACD 0AB0
+Gujr dflt - 0AB0 0ACD 0A95
+Gujr dflt - 0AB0 0ACD 0A95 0ABF
+Gujr dflt - 0AB0 0ACD 0A95 0A82
+Gujr dflt - 0A95 0ACD 0AA4
+Gujr dflt - 0A95 0ACD 0AB7
+Gujr dflt - 0AB8 0ACD 0AA4 0ACD 0AB0 0AC0
+Gujr dflt - 0AB8 0ACD 0AA4 0ABF
+Gujr dflt - 0A95 0ACD 200D 0AA4
+Gujr dflt - 0A95 0ACD 200C 0AA4
+Gujr dflt - 0A9C 0ABC 0ABE
+Gujr dflt - 0ABF
+Gujr dflt - 0A95 0ABF 0ABF
+Gujr dflt - 0A85 0ABE
+Gujr dflt - 0A85 0AC7
+Gujr dflt - 0A95 0AC5 0ABE
+Gujr dflt - 0A97 0AC1 0A9C 0AB0 0ABE 0AA4 0AC0
+Gujr dflt - 0AAA 0ACD 0AB0 0AC7 0AAE 0020 0AB8 0ACD 0AA4 0ACD 0AB0 0AC0
+Gujr gu - 0AB0 0ACD 0A95 0ABF
+@font NotoSansGurmukhiLegacy.ttf
+Guru dflt - 0A15 0A3F
+Guru dflt - 0A15 0A4D 0A30
+Guru dflt - 0A15 0A4D 0A35
+Guru dflt - 0A15 0A4D 0A39
+Guru dflt - 0A2A 0A4D 0A30 0A40
+Guru dflt - 0A15 0A02 0A40
+Guru dflt - 0A15 0A70
+Guru dflt - 0A15 0A71 0A15
+Guru dflt - 0A15 0A75
+Guru dflt - 0A72 0A3F
+Guru dflt - 0A73 0A41
+Guru dflt - 0A05 0A3E
+Guru dflt - 0A3F
+Guru dflt - 0A2A 0A70 0A1C 0A3E 0A2C 0A40
+Guru dflt - 0A38 0A4D 0A35 0A3E 0A17 0A24
+@font NotoSansOriyaLegacy.ttf
+Orya dflt - 0B15 0B47
+Orya dflt - 0B15 0B48
+Orya dflt - 0B15 0B4B
+Orya dflt - 0B15 0B4C
+Orya dflt - 0B30 0B4D 0B15
+Orya dflt - 0B30 0B4D 0B15 0B3F
+Orya dflt - 0B30 0B4D 0B15 0B41
+Orya dflt - 0B15 0B01
+Orya dflt - 0B15 0B41 0B01
+Orya dflt - 0B15 0B4D 0B37
+Orya dflt - 0B38 0B4D 0B24 0B4D 0B30 0B40
+Orya dflt - 0B15 0B4D 0B2F
+Orya dflt - 0B05 0B3E
+Orya dflt - 0B47
+Orya dflt - 0B2E 0B28 0B4D 0B26 0B3F 0B30
+@font NotoSansTamilLegacy.ttf
+Taml dflt - 0B95 0BC6
+Taml dflt - 0B95 0BCA
+Taml dflt - 0B95 0BCB
+Taml dflt - 0B95 0BCC
+Taml dflt - 0B95 0BC1
+Taml dflt - 0B95 0BCD 0B95 0BC6
+Taml dflt - 0B95 0BCD 0BB7 0BC6
+Taml dflt - 0BB8 0BCD 0BB0 0BC0
+Taml dflt - 0BC6
+Taml dflt - 0BA4 0BAE 0BBF 0BB4 0BCD
+@font NotoSansTeluguLegacy.ttf
+Telu dflt - 0C15 0C3F
+Telu dflt - 0C15 0C41
+Telu dflt - 0C15 0C48
+Telu dflt - 0C15 0C4A
+Telu dflt - 0C15 0C4D 0C15
+Telu dflt - 0C15 0C4D 0C37
+Telu dflt - 0C38 0C4D 0C24 0C4D 0C30 0C40
+Telu dflt - 0C15 0C4D 0C30
+Telu dflt - 0C30 0C4D 0C15
+Telu dflt - 0C30 0C4D 200D 0C15
+Telu dflt - 0C30 0C4D 200D 0C15 0C3F
+Telu dflt - 0C15 0C3F 0C55
+Telu dflt - 0C15 0C46 0C55
+Telu dflt - 0C3F
+Telu dflt - 0C24 0C46 0C32 0C41 0C17 0C41
+@font NotoSansKannadaLegacy.ttf
+Knda dflt - 0C95 0CBF
+Knda dflt - 0C95 0CC0
+Knda dflt - 0C95 0CC7
+Knda dflt - 0C95 0CC8
+Knda dflt - 0C95 0CCA
+Knda dflt - 0C95 0CCB
+Knda dflt - 0CB0 0CCD 0C95
+Knda dflt - 0CB0 0CCD 0C95 0CBF
+Knda dflt - 0CB0 0CCD 0C95 0C82
+Knda dflt - 0CB0 0CCD 0C95 0CCD 0CB7 0CBE
+Knda dflt - 0CB0 0CCD 200D 0C95
+Knda dflt - 0C95 0CCD 0C95
+Knda dflt - 0C95 0CCD 0CB7
+Knda dflt - 0CB8 0CCD 0CA4 0CCD 0CB0 0CC0
+Knda dflt - 0C95 0CCD 0CB0 0CC6
+Knda dflt - 0C95 0CCD 0C95 0CCD
+Knda dflt - 0C89 0CBE
+Knda dflt - 0CBF
+Knda dflt - 0C95 0CA8 0CCD 0CA8 0CA4
+Knda dflt - 0CAC 0CC6 0C82 0C97 0CB3 0CC2 0CB0 0CC1
+@font NotoSansMalayalamLegacy.ttf
+Mlym dflt - 0D15 0D46
+Mlym dflt - 0D15 0D47
+Mlym dflt - 0D15 0D4A
+Mlym dflt - 0D15 0D4B
+Mlym dflt - 0D15 0D4C
+Mlym dflt - 0D15 0D4D 0D30
+Mlym dflt - 0D15 0D4D 0D30 0D46
+Mlym dflt - 0D15 0D4D 0D30 0D3E
+Mlym dflt - 0D15 0D4D 0D15
+Mlym dflt - 0D28 0D4D 0D24
+Mlym dflt - 0D38 0D4D 0D24 0D4D 0D30 0D40
+Mlym dflt - 0D15 0D4D 0D32
+Mlym dflt - 0D15 0D4D 0D35
+Mlym dflt - 0D15 0D4D 0D2F
+Mlym dflt - 0D4E 0D15
+Mlym dflt - 0D4E 0D15 0D3E
+Mlym dflt - 0D7B
+Mlym dflt - 0D28 0D4D 200D
+Mlym dflt - 0D15 0D4D 200C 0D15
+Mlym dflt - 0D0E 0D46
+Mlym dflt - 0D46
+Mlym dflt - 0D2E 0D32 0D2F 0D3E 0D33 0D02
+Mlym dflt - 0D15 0D47 0D30  0D33 0D02
+Mlym ml - 0D2E 0D32 0D2F 0D3E 0D33 0D02

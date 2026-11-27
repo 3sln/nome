@@ -415,7 +415,16 @@ Oriya candrabindu, broken clusters and the vowel constraints.
 Khmer's Coeng+Ro `pref` and `cfar`, its pre-base and split vowels and
 robat; Myanmar's kinzi, medial Ra, pre-base vowel, stacks and asat; Thai's
 and Lao's SARA AM, decomposed and its NIKHAHIT moved back over a tone
-mark. Thai's PUA fallback for a face with no Thai GSUB is not done.
+mark.
+
+THAI'S PUA FALLBACK (D1363, `sh-thai-pua`): a Thai run in a face whose GSUB
+names no `thai` script has its marks moved to the face's private-use glyphs
+by HarfBuzz's two cluster state machines (`do_thai_pua_shaping`): a tone
+over a plain consonant shifts down, over an ascender shifts left, after an
+above vowel on an ascender shifts left; a below vowel under yo ying or tho
+than takes the descender-less base, under a strict descender shifts down;
+the Windows code points first, then the Mac ones. The 21 rows use
+`NotoSansThaiPUA.ttf` (no GSUB, PUA cmap entries; test/fonts/thai-pua.py).
 
 ## Vowel constraints and Mongolian (D1358)
 
@@ -474,3 +483,27 @@ A row's language field is a BCP 47 subtag when it is lower case: `hb-shape
 `hb-ot-tag-table.hh`, vendored here with `HARFBUZZ-COPYING`) on the other.
 Noto Sans Devanagari has `MAR ` and `NEP ` language systems and the Arabic
 subset `URD `, `SND ` and `KSH `.
+
+THE WHOLE TAG IS READ AS HARFBUZZ READS IT (D1363): `-x-hbot` names a
+system itself, then HarfBuzz's multi-subtag rules (`zh-HK`, `el-polyton`,
+`art-lojban`, `i-navajo`...: `hb_ot_tags_from_complex_language`, generated
+code that `kin/scripts/langtags.py` reads as data and refuses to read if
+its shape changes), then the primary or extended subtag. `langtags.txt`
+holds HarfBuzz 14.3.1's own answers (`langtags-oracle.c` over
+`langtags-inputs.py`'s 37,419 tags: every table subtag, every rule string
+where it must and must not match, `-hbot` in each spelling, seeded random
+tags) and the gate reads each through `ut-language-key` and `sh-lang-tag`.
+Eleven are read as `dflt` by decision (a tag whose first byte is a
+lower-case letter or not printable ASCII). The `Hani` rows shape the CJK
+fixture under `zh-HK`, `zh-TW`, `zh-MO`, `zh-Hans-HK`, `zh-yue` and two
+`-hbot` spellings: its `ZHH `, `ZHT ` and `ZHS ` systems draw 書 and 漢
+differently.
+
+## The old-specification Indic rules (D1363)
+
+The 206 rows after the last heading shape every Indic case again in a face
+whose GSUB and GPOS name the pre-2005 tag (`deva`, `beng`, `gujr`, `guru`,
+`orya`, `taml`, `telu`, `knda`, `mlym`; test/fonts/legacy-indic.py), which
+is when HarfBuzz uses the old rules. 42 of them come out differently from the
+same subset under its `*2` tag (Tamil none), and nome agrees with
+`hb-shape` on all 206.

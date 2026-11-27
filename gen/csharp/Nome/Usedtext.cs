@@ -1796,17 +1796,317 @@ public static class Usedtext {
         }
         return key;
     }
-    public static int UtOtLanguage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
-        // B9 S4: the nearest `lang`'s language as the shaper takes it -- its
-        // primary subtag packed by `ut-subtag-key`, or an extended language
-        // subtag where one follows (`zh-yue`, HarfBuzz's rule: three letters
-        // in a tag of six or more) -- which `sh-langsys` maps to OpenType
-        // language systems. OpenType's `dflt` where none says or the value
-        // is not a language.
-        int a = UtLangAttr(nodes, attrs, text, el);
+    internal static int UtLc(nome.Port.Cells text, int from, int n, int i) {
+        // The canonical character at `i` of a tag of `n`, 0 outside it.
+        if ((i < 0) || (i >= n)) {
+            return 0;
+        }
+        int c = nome.Port.CellsAt(text, from + i);
+        if ((c >= 65) && (c <= 90)) {
+            return c + 32;
+        }
+        if (c == 95) {
+            return 45;
+        }
+        return c;
+    }
+    internal static int UtTagChar(int c) {
+        // 1 for a character `canon_map` keeps: a letter, digit, `-`, `_`.
+        if ((c >= 97) && (c <= 122)) {
+            return 1;
+        }
+        if ((c >= 65) && (c <= 90)) {
+            return 1;
+        }
+        if ((c >= 48) && (c <= 57)) {
+            return 1;
+        }
+        if ((c == 45) || (c == 95)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int UtAlnum(int c) {
+        if ((c >= 97) && (c <= 122)) {
+            return 1;
+        }
+        if ((c >= 48) && (c <= 57)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int UtDashFrom(nome.Port.Cells text, int from, int n, int i) {
+        // The first `-` at or after `i`, or -1 (`strchr`).
+        int k = i;
+        while (k < n) {
+            if (UtLc(text, from, n, k) == 45) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    internal static int UtCxEq(nome.Port.Cells text, int from, int n, int at, int a, int span) {
+        // 1 when the tag holds the rule string `a` of `span` at `at`.
+        if ((at < 0) || ((at + span) > n)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < span) {
+            if (UtLc(text, from, n, at + i) != Lttable.LtCxChars[(a + i) * 1 + 0]) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int UtCxSubtag(nome.Port.Cells text, int from, int n, int start, int limit, int a, int span) {
+        // HarfBuzz's `subtag_matches`: the first occurrence of `a` at or
+        // after `start` not followed by a letter or digit, found before
+        // the limit -- searching on past one that is followed by one.
+        if ((limit - start) < span) {
+            return 0;
+        }
+        int at = start;
+        while ((at + span) <= n) {
+            if (UtCxEq(text, from, n, at, a, span) == 1) {
+                if (at >= limit) {
+                    return 0;
+                }
+                if (UtAlnum(UtLc(text, from, n, at + span)) == 0) {
+                    return 1;
+                }
+                at += span;
+            } else {
+                at += 1;
+            }
+        }
+        return 0;
+    }
+    public static int UtCxRule(nome.Port.Cells text, int from, int n, int limit) {
+        // 1 + the first multi-subtag rule (`nome.lttable`'s `lt-cx-rows`)
+        // the tag matches, or 0: HarfBuzz's
+        // `hb_ot_tags_from_complex_language`. Variants first, behind its
+        // guard (seven characters before the limit, and a dash before the
+        // limit with five more); then the rules for the first letter. Every
+        // rule needs a dash (the generator checks), so a tag without one
+        // costs one scan.
+        int p = UtDashFrom(text, from, n, 0);
+        int c0 = UtLc(text, from, n, 0);
+        int rows = 148;
+        int r = 0;
+        if (p < 0) {
+            return 0;
+        }
+        while (r < rows) {
+            int kind = Lttable.LtCxRows[r * 8 + 0];
+            int a = Lttable.LtCxRows[r * 8 + 2];
+            int alen = Lttable.LtCxRows[r * 8 + 3];
+            if (kind == 0) {
+                if ((limit >= 7) && ((p < limit) && ((limit - p) >= 5))) {
+                    if (UtCxSubtag(text, from, n, p, limit, a, alen) == 1) {
+                        return r + 1;
+                    }
+                }
+            } else if (Lttable.LtCxRows[r * 8 + 1] == c0) {
+                if (kind == 1) {
+                    if (((n - 1) == alen) && (UtCxEq(text, from, n, 1, a, alen) == 1)) {
+                        return r + 1;
+                    }
+                }
+                if (kind == 2) {
+                    if (((limit - 1) >= alen) && (UtCxEq(text, from, n, 1, a, alen) == 1)) {
+                        int next = UtLc(text, from, n, 1 + alen);
+                        if ((next == 0) || (next == 45)) {
+                            return r + 1;
+                        }
+                    }
+                }
+                if (kind == 3) {
+                    if ((UtCxEq(text, from, n, 1, a, alen) == 1) && (UtCxSubtag(text, from, n, 0, limit, Lttable.LtCxRows[r * 8 + 4], Lttable.LtCxRows[r * 8 + 5]) == 1)) {
+                        return r + 1;
+                    }
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    internal static int UtHex(int c) {
+        if ((c >= 48) && (c <= 57)) {
+            return c - 48;
+        }
+        if ((c >= 97) && (c <= 102)) {
+            return c - 87;
+        }
+        return -1;
+    }
+    internal static int UtHbot(nome.Port.Cells text, int from, int n, int privateAt) {
+        // HarfBuzz's `parse_private_use_subtag` for `-hbot`: the tag it
+        // names, `dflt` for one nome cannot carry (the module comment), or
+        // 0 where there is none and the language is read as usual. The
+        // first `-hbot` decides, followed by anything (`strstr`).
+        int at = privateAt;
+        int s = -1;
+        while ((s < 0) && ((at + 5) <= n)) {
+            if ((UtLc(text, from, n, at) == 45) && ((UtLc(text, from, n, at + 1) == 104) && ((UtLc(text, from, n, at + 2) == 98) && ((UtLc(text, from, n, at + 3) == 111) && (UtLc(text, from, n, at + 4) == 116))))) {
+                s = at + 5;
+            }
+            at += 1;
+        }
+        if (s < 0) {
+            return 0;
+        }
+        int tag = 0;
+        int lead = 0;
+        int i = 0;
+        if (UtLc(text, from, n, s) == 45) {
+            while (i < 8) {
+                int d = UtHex(UtLc(text, from, n, (s + 1) + i));
+                if (d < 0) {
+                    return 0;
+                }
+                if (i < 2) {
+                    lead = (lead * 16) + d;
+                } else {
+                    tag = (tag * 16) + d;
+                }
+                i += 1;
+            }
+            // Eight hex digits or none (HarfBuzz then reads the tag as
+            // usual); a first byte past printable ASCII is not carried.
+            if ((lead < 32) || (lead > 126)) {
+                return 1684434036;
+            }
+            tag = (lead * 16777216) + tag;
+        } else {
+            while ((i < 4) && (UtAlnum(UtLc(text, from, n, s + i)) == 1)) {
+                int c = UtLc(text, from, n, s + i);
+                if ((c >= 97) && (c <= 122)) {
+                    tag = (tag * 256) + (c - 32);
+                } else {
+                    tag = (tag * 256) + c;
+                }
+                i += 1;
+            }
+            if (i == 0) {
+                return 0;
+            }
+            while (i < 4) {
+                tag = (tag * 256) + 32;
+                i += 1;
+            }
+        }
+        if ((tag & -538976289) == 1145457748) {
+            tag ^= 538976288;
+        }
+        int first = tag / 16777216;
+        if ((first >= 97) && ((first <= 122) && (tag != 1684434036))) {
+            return 1684434036;
+        }
+        return tag;
+    }
+    public static int UtLanguageKey(nome.Port.Cells text, int from, int to) {
+        // The shaper's language (`sh-lang-tag`) for the BCP 47 tag in
+        // `text` from `from` to `to`, read as HarfBuzz reads it (above).
+        int n = 0;
         int dflt = 1684434036;
-        if (a < 0) {
+        int limit = -1;
+        int privateAt = -1;
+        int x = 0;
+        while (((from + n) < to) && (UtTagChar(nome.Port.CellsAt(text, from + n)) == 1)) {
+            n += 1;
+        }
+        if (n == 0) {
             return dflt;
+        }
+        if ((UtLc(text, from, n, 0) == 120) && (UtLc(text, from, n, 1) == 45)) {
+            privateAt = 0;
+            x = 1;
+        } else {
+            int s = 1;
+            while (s < n) {
+                if ((UtLc(text, from, n, s - 1) == 45) && (UtLc(text, from, n, s + 1) == 45)) {
+                    if (limit < 0) {
+                        limit = s - 1;
+                    }
+                    if (UtLc(text, from, n, s) == 120) {
+                        privateAt = s;
+                        s = n;
+                    }
+                }
+                s += 1;
+            }
+            if (limit < 0) {
+                limit = n;
+            }
+        }
+        if (privateAt >= 0) {
+            int named = UtHbot(text, from, n, privateAt);
+            if (named != 0) {
+                return named;
+            }
+        }
+        // A tag that is all private use names nothing else (HarfBuzz
+        // reads it with no limit).
+        if (x == 1) {
+            return dflt;
+        }
+        int rule = UtCxRule(text, from, n, limit);
+        if (rule > 0) {
+            return rule;
+        }
+        int dash = UtDashFrom(text, from, n, 0);
+        int start = 0;
+        int span = 0;
+        if ((dash >= 0) && (limit >= 6)) {
+            int after = UtDashFrom(text, from, n, dash + 1);
+            int ext = (n - dash) - 1;
+            int c = UtLc(text, from, n, dash + 1);
+            if (after >= 0) {
+                ext = (after - dash) - 1;
+            }
+            if ((ext == 3) && ((c >= 97) && (c <= 122))) {
+                start = dash + 1;
+            }
+        }
+        int cut = UtDashFrom(text, from, n, start);
+        if (cut >= 0) {
+            span = cut - start;
+        } else {
+            span = limit - start;
+        }
+        // HarfBuzz's last case, an unlisted three-letter first subtag
+        // upper-cased, is not reached with `span` other than 2 or 3.
+        if ((span < 2) || (span > 3)) {
+            return dflt;
+        }
+        int key = 0;
+        int i = 0;
+        while (i < 4) {
+            int c = 32;
+            if (i < span) {
+                c = UtLc(text, from, n, start + i);
+                // A digit after the first letter is packed as it is:
+                // no table row names it, and `sh-lang-tag` clears
+                // the same bits HarfBuzz does (`ab1` asks for `AB` 0x11).
+                if ((i == 0) && ((c < 97) || (c > 122))) {
+                    return dflt;
+                }
+            }
+            key = (key * 256) + c;
+            i += 1;
+        }
+        return key;
+    }
+    public static int UtOtLanguage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // B9 S4: the nearest `lang`'s language as the shaper takes it
+        // (`ut-language-key`, HarfBuzz's reading, D1363), which
+        // `sh-langsys` maps to OpenType language systems. OpenType's `dflt`
+        // where none says or the value is not a language.
+        int a = UtLangAttr(nodes, attrs, text, el);
+        if (a < 0) {
+            return 1684434036;
         }
         int from = Dom.AttrAt(attrs, a, Dom.AfValue());
         int to = from + Dom.AttrAt(attrs, a, Dom.AfValueSpan());
@@ -1816,27 +2116,7 @@ public static class Usedtext {
         while ((from < to) && (Kwtable.KwSpace(nome.Port.CellsAt(text, to - 1)) == 1)) {
             to -= 1;
         }
-        int cut = from;
-        while ((cut < to) && (nome.Port.CellsAt(text, cut) != 45)) {
-            cut += 1;
-        }
-        if ((cut < to) && ((to - from) >= 6)) {
-            int next = cut + 1;
-            while ((next < to) && (nome.Port.CellsAt(text, next) != 45)) {
-                next += 1;
-            }
-            if ((next - (cut + 1)) == 3) {
-                int ext = UtSubtagKey(text, cut + 1, next);
-                if (ext != 0) {
-                    return ext;
-                }
-            }
-        }
-        int key = UtSubtagKey(text, from, cut);
-        if (key == 0) {
-            return dflt;
-        }
-        return key;
+        return UtLanguageKey(text, from, to);
     }
     public static int UtRegionJp() {
         return 0;

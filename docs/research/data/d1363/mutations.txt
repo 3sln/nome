@@ -1,0 +1,28 @@
+D1363 mutants: each applied alone to the source, the gate run (`kin/scripts/cap 1800 bb <gate>`), the source restored and re-emitted.
+
+M1  ut-cx-rule matches nothing (no multi-subtag rules)            RED shape 1167073 of 1168911
+M2  kind 3 ignores its subtag (`zh-` matches without `-hk`)        RED shape 1168516 of 1168919
+M3  subtag_matches stops at the first occurrence                    RED shape 1181986 of 1182176 (*)
+M4  no limit at a singleton (`-x-`, `-u-` subtags read as variants) RED shape 1168658 of 1168921
+M5  `-hbot` DFLT does not flip case                                 RED shape 1168919 of 1168923
+M6  a rule's second tag is not tried (`zh-MO`: ZHTM then ZHH)       RED shape 1168786 of 1168921
+M7  SVG text's per-character languages all `dflt`                    RED engine "B9 complex scripts" 40 of 45
+M8  an inline SVG root inherits no `lang`                           RED engine "B9 complex scripts" 44 of 45
+M9  Turkish does not fold U+0130 to `i`                             RED hyphen 1284 of 1285
+M10 no Thai PUA fallback                                            RED shape 1168902 of 1168917
+M11 an above vowel on an ascender does not shift left               RED shape 1168911 of 1168917
+M12 no Mac PUA fallback                                             RED shape 1168915 of 1168919
+M13 remove-descender does nothing                                   RED shape 1182174 of 1182176
+M14 old-spec faces shaped by the new rules                          RED shape 1182096 of 1182138
+
+(*) M3 SURVIVED the first run (shape 1168923 of 1168923): no corpus tag held a
+rule string followed by a letter and then the same string again, which is the
+only case where HarfBuzz's search goes on past the first occurrence. The
+inputs now add `lang + subtag + "x" + subtag`, `zh-hkx-hk`, `el-polytonx-polyton`
+and every prefix rule followed by a near-miss region; the corpus grew to
+37,419 tags and M3 is RED.
+
+M7 and M13 were first written so the mutant left a local unused, which Go
+refuses to compile -- a RED that proves nothing. They were rewritten (M7 pushes
+`dflt` for every character; M13 writes the base back unchanged) and are RED on
+assertions.

@@ -1286,13 +1286,22 @@ This stage owns:
 
   **`lang` selects the OpenType language system.** A run also ends where the
   content language of its characters changes (each inline's nearest HTML
-  `lang`). The primary subtag -- or a three-letter extended language subtag
-  -- maps to OpenType language-system tags through HarfBuzz's generated
-  table (`kin/lttable.kin`, `bb tables`), tried in order before the script's
-  default language system: `mr` selects `MAR `, `ur` `URD `, and a
-  three-letter subtag the table does not name its own letters upper-cased
-  unless the table blocks it. HarfBuzz's multi-subtag rules (`zh-HK`,
-  `-polyton`) and private-use `-x-hbot` tags are not read.
+  `lang`), in HTML and in SVG text alike (an inline SVG root inherits its
+  HTML ancestors' `lang`). The tag is read as HarfBuzz's
+  `hb_ot_tags_from_script_and_language` reads it (`ut-language-key`): a
+  private-use `-x-hbotXXXX` or `-x-hbot-` plus eight hex digits names the
+  language system itself; else HarfBuzz's multi-subtag rules, generated from
+  its tag table in its order (`zh-HK` selects `ZHH `, `zh-MO` `ZHTM ` then
+  `ZHH `, `el-polyton` `PGR `, `art-lojban` `JBO `); else the primary subtag
+  -- or a three-letter extended language subtag -- through the same table
+  (`kin/lttable.kin`, `bb tables`). The tags are tried in order, at most
+  three, before the script's default language system: `mr` selects `MAR `,
+  `ur` `URD `, and a three-letter subtag the table does not name its own
+  letters upper-cased unless the table blocks it. `bb shape` holds 37,419
+  tags against HarfBuzz's own answers. Not read: `-x-hbsc` (the script
+  comes from the text), and a `-hbot` tag or first subtag whose first byte
+  is a lower-case letter or not printable ASCII (no registered tag is one),
+  which selects the default.
 
   **Normalization comes first and it is not optional.** HarfBuzz normalizes a
   buffer before it applies a single lookup, so `e` followed by U+0301 shapes as
@@ -2873,8 +2882,9 @@ case-insensitive. An empty or unsupported language supplies no automatic
 breaks. Adjacent runs with the same dictionary are treated as one span for
 word finding. When a word crosses a language change it receives no dictionary
 breaks. The bundled dictionaries cover English (US), Danish, Dutch, French,
-German (reformed spelling), Hungarian, Italian, Portuguese, Spanish and
-Swedish. By default, English and
+German (reformed spelling), Hungarian, Italian, Portuguese, Spanish,
+Swedish and Turkish. A Turkish word folds case as Turkish does (`I` to
+dotless `ı`, `İ` to `i`) before its patterns are matched. By default, English and
 Portuguese leave two letters before and three after a break. The other
 dictionaries leave two on either side. A word containing a combining mark is
 matched after UAX #15 canonical composition (NFC, the patterns' form), and

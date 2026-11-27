@@ -20,6 +20,7 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("da")[..], 0, 2, kwt_hyphen_language()), 7, "Danish dictionary");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("sv")[..], 0, 2, kwt_hyphen_language()), 8, "Swedish dictionary");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("hu")[..], 0, 2, kwt_hyphen_language()), 9, "Hungarian dictionary");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("tr")[..], 0, 2, kwt_hyphen_language()), 10, "Turkish dictionary");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("lang")[..], 0, 4, kwt_lang_attr()), 0, "lang");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("right")[..], 0, 5, kwt_float_side()), 1, "float's right is word 1");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("-NOME-column-footnote")[..], 0, 21, kwt_float_side()), 3, "float ends at the column footnote (SPEC 12.2)");

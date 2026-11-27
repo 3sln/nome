@@ -926,32 +926,66 @@ public final class Shape {
         }
         return 0;
     }
+    public static int shLangTag(int lang, int k) {
+        // The `k`th OpenType language-system tag (from 0) a shaper language
+        // asks for, in the order to try, or 0 past the last. HarfBuzz asks
+        // for at most three (`HB_OT_MAX_TAGS_PER_LANGUAGE`). A language is
+        // one of four things (`ut-language-key`):
+        //   `dflt`, which asks for nothing;
+        //   a BCP 47 subtag packed like a tag (`mr  `, `nome.lttable`): its
+        //     table rows, or a three-letter subtag the table does not name
+        //     as its own letters upper-cased -- unless the table blocks it;
+        //   1 + a multi-subtag rule's row (below 2^24, D1363: `zh-HK`,
+        //     `el-polyton`, `art-lojban`): that rule's one or two tags;
+        //   an OpenType tag itself (`-x-hbotMAR`, or a caller's `MAR `).
+        if ((k < 0) || (k >= 3)) {
+            return 0;
+        }
+        if (lang == shTagDfltLang()) {
+            return 0;
+        }
+        if ((lang > 0) && (lang < 16777216)) {
+            if ((lang > 148) || (k > 1)) {
+                return 0;
+            }
+            return Lttable.LT_CX_ROWS[(lang - 1) * 8 + (6 + k)];
+        }
+        if (shBcp47Key(lang) == 1) {
+            int row = Lttable.ltFirst(lang);
+            if (row >= 0) {
+                if (Lttable.ltKeyAt(row + k) != lang) {
+                    return 0;
+                }
+                return Lttable.ltTagAt(row + k);
+            }
+            if ((k == 0) && (((lang % 256) == 32) && (((lang / 256) % 256) != 32))) {
+                return lang - 538976256;
+            }
+            return 0;
+        }
+        if (k == 0) {
+            return lang;
+        }
+        return 0;
+    }
     public static int shLangsys(byte[] b, int scriptOff, int lang) {
         // The LangSys for a language, falling back to the script's default
         // one. `dflt` names the default explicitly and is the same thing.
         // 
-        // S4: A BCP 47 SUBTAG TRIES ITS OPENTYPE TAGS IN ORDER
-        // (`nome.lttable`, HarfBuzz's `hb_ot_tags_from_language` and
+        // S4: A LANGUAGE TRIES ITS OPENTYPE TAGS IN ORDER (`sh-lang-tag`,
+        // HarfBuzz's `hb_ot_tags_from_script_and_language` and
         // `hb_ot_layout_script_select_language`): `mr` asks for `MAR `,
-        // and a three-letter subtag the table does not name for its own
-        // letters upper-cased -- unless the table blocks it. HarfBuzz asks
-        // for at most three.
+        // `zh-HK` for `ZHH `, a blocked subtag for nothing.
         int found = -1;
-        if (shBcp47Key(lang) == 1) {
-            int row = Lttable.ltFirst(lang);
-            if (row >= 0) {
-                int k = row;
-                while ((found < 0) && ((k < (row + 3)) && (Lttable.ltKeyAt(k) == lang))) {
-                    if (Lttable.ltTagAt(k) != 0) {
-                        found = shLangsysRecord(b, scriptOff, Lttable.ltTagAt(k));
-                    }
-                    k += 1;
-                }
-            } else if (((lang % 256) == 32) && (((lang / 256) % 256) != 32)) {
-                found = shLangsysRecord(b, scriptOff, lang - 538976256);
+        int k = 0;
+        while ((found < 0) && (k < 3)) {
+            int tag = shLangTag(lang, k);
+            if (tag == 0) {
+                k = 3;
+            } else {
+                found = shLangsysRecord(b, scriptOff, tag);
+                k += 1;
             }
-        } else if (lang != shTagDfltLang()) {
-            found = shLangsysRecord(b, scriptOff, lang);
         }
         if (found >= 0) {
             return found;
@@ -6806,7 +6840,7 @@ public final class Shape {
         // NIKHAHIT moved back over the above-base marks before it, and what
         // it moved over and the grapheme before take one cluster (Uniscribe's
         // behaviour, not the OpenType Thai specification's). The PUA
-        // fallback for a font with no Thai GSUB is not done.
+        // fallback for a face with no Thai GSUB follows (`sh-thai-pua`).
         nome.Port.cellsDrop(out, 0);
         nome.Port.cellsDrop(ocls, 0);
         // A merge that reaches the last character written goes on into
@@ -6853,6 +6887,176 @@ public final class Shape {
             } else {
                 nome.Port.cellsPush(out, cp);
                 nome.Port.cellsPush(ocls, cl);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static final int[] SH_THAI_PUA_ROWS = {
+        1, 3656, 63242, 63627,
+        1, 3657, 63243, 63630,
+        1, 3658, 63244, 63633,
+        1, 3659, 63245, 63636,
+        1, 3660, 63246, 63639,
+        1, 3640, 63256, 63643,
+        1, 3641, 63257, 63644,
+        1, 3642, 63258, 63645,
+        3, 3656, 63237, 63628,
+        3, 3657, 63238, 63631,
+        3, 3658, 63239, 63634,
+        3, 3659, 63240, 63637,
+        3, 3660, 63241, 63640,
+        2, 3656, 63251, 63626,
+        2, 3657, 63252, 63629,
+        2, 3658, 63253, 63632,
+        2, 3659, 63254, 63635,
+        2, 3660, 63255, 63638,
+        2, 3633, 63248, 63620,
+        2, 3636, 63233, 63621,
+        2, 3637, 63234, 63622,
+        2, 3638, 63235, 63623,
+        2, 3639, 63236, 63624,
+        2, 3655, 63250, 63625,
+        2, 3661, 63249, 63641,
+        4, 3597, 63247, 63642,
+        4, 3600, 63232, 63646
+    };
+    public static int shThaiConsonant(int u) {
+        // 0 NC, 1 AC (an ascender), 2 RC (a removable descender), 3 DC (a
+        // strict descender), 4 not a consonant.
+        if ((u == 3611) || ((u == 3613) || (u == 3615))) {
+            return 1;
+        }
+        if ((u == 3597) || (u == 3600)) {
+            return 2;
+        }
+        if ((u == 3598) || (u == 3599)) {
+            return 3;
+        }
+        if ((u >= 3585) && (u <= 3630)) {
+            return 0;
+        }
+        return 4;
+    }
+    public static int shThaiMark(int u) {
+        // 0 AV (above vowel), 1 BV (below vowel), 2 T (tone), 3 not a mark.
+        if ((u == 3633) || (((u >= 3636) && (u <= 3639)) || ((u == 3655) || ((u >= 3661) && (u <= 3662))))) {
+            return 0;
+        }
+        if ((u >= 3640) && (u <= 3642)) {
+            return 1;
+        }
+        if ((u >= 3656) && (u <= 3660)) {
+            return 2;
+        }
+        return 3;
+    }
+    public static int shThaiAboveEdge(int state, int mark) {
+        // `thai_above_state_machine`: action * 4 + next state (T0..T3).
+        if (state == 0) {
+            if (mark == 0) {
+                return 3;
+            }
+            if (mark == 1) {
+                return 0;
+            }
+            return 7;
+        }
+        if (state == 1) {
+            if (mark == 0) {
+                return 10;
+            }
+            if (mark == 1) {
+                return 1;
+            }
+            return 14;
+        }
+        if (state == 2) {
+            if (mark == 0) {
+                return 3;
+            }
+            if (mark == 1) {
+                return 2;
+            }
+            return 11;
+        }
+        return 3;
+    }
+    public static int shThaiBelowEdge(int state, int mark) {
+        // `thai_below_state_machine`: action * 4 + next state (B0..B2).
+        if (state == 0) {
+            if (mark == 1) {
+                return 2;
+            }
+            return 0;
+        }
+        if (state == 1) {
+            if (mark == 1) {
+                return 18;
+            }
+            return 1;
+        }
+        if (mark == 1) {
+            return 6;
+        }
+        return 2;
+    }
+    public static int shThaiPuaOf(byte[] b, int u, int action) {
+        int r = 0;
+        while (r < 27) {
+            if ((SH_THAI_PUA_ROWS[r * 4 + 0] == action) && (SH_THAI_PUA_ROWS[r * 4 + 1] == u)) {
+                if (Cmap.glyphFor(b, SH_THAI_PUA_ROWS[r * 4 + 2]) > 0) {
+                    return SH_THAI_PUA_ROWS[r * 4 + 2];
+                }
+                if (Cmap.glyphFor(b, SH_THAI_PUA_ROWS[r * 4 + 3]) > 0) {
+                    return SH_THAI_PUA_ROWS[r * 4 + 3];
+                }
+                return u;
+            }
+            r += 1;
+        }
+        return u;
+    }
+    public static int shThaiPua(byte[] b, nome.Port.Cells cps) {
+        // The fallback over the preprocessed characters, in place.
+        int above = 3;
+        int below = 2;
+        int base = 0;
+        int i = 0;
+        while (i < nome.Port.cellsLen(cps)) {
+            int u = nome.Port.cellsAt(cps, i);
+            int mark = shThaiMark(u);
+            if (mark == 3) {
+                int ct = shThaiConsonant(u);
+                above = 0;
+                if (ct == 1) {
+                    above = 1;
+                }
+                if (ct == 4) {
+                    above = 3;
+                }
+                below = 0;
+                if (ct == 2) {
+                    below = 1;
+                }
+                if (ct >= 3) {
+                    below = 2;
+                }
+                base = i;
+            } else {
+                int ae = shThaiAboveEdge(above, mark);
+                int be = shThaiBelowEdge(below, mark);
+                int action = ae / 4;
+                above = ae % 4;
+                below = be % 4;
+                if (action == 0) {
+                    action = be / 4;
+                }
+                if (action == 4) {
+                    nome.Port.cellsSet(cps, base, shThaiPuaOf(b, nome.Port.cellsAt(cps, base), 4));
+                } else if (action > 0) {
+                    nome.Port.cellsSet(cps, i, shThaiPuaOf(b, u, action));
+                }
             }
             i += 1;
         }
@@ -7121,6 +7325,12 @@ public final class Shape {
             shPreClusters(cps, cls);
             if (kind == 5) {
                 shThaiPreprocess(cps, cls, pre, pcls);
+                // `found_script` false: no GSUB, or none naming `thai`.
+                if (script == 1952997737) {
+                    if ((gsub < 0) || (shScriptRecord(b, gsub, script) < 0)) {
+                        shThaiPua(b, pre);
+                    }
+                }
                 shNormalizeC(b, pre, pcls, norm, work);
             } else {
                 if (kind <= 2) {

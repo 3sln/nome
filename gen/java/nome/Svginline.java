@@ -60,6 +60,15 @@ public final class Svginline {
                 Dom.attrPut(oa, attr, Dom.afNs(), Dom.attrAt(attrs, a, Dom.afNs()));
                 a = Dom.attrAt(attrs, a, Dom.afNext());
             }
+            if (depth == 0) {
+                int up = Dom.nodeAt(nodes, el, Dom.nfParent());
+                int inherited = Usedtext.utLangAttr(nodes, attrs, text, up);
+                if ((inherited >= 0) && (Usedtext.utLangAttr(nodes, attrs, text, el) == inherited)) {
+                    int lname = slText(text, Dom.attrAt(attrs, inherited, Dom.afName()), Dom.attrAt(attrs, inherited, Dom.afNameSpan()), ot);
+                    int lvalue = slText(text, Dom.attrAt(attrs, inherited, Dom.afValue()), Dom.attrAt(attrs, inherited, Dom.afValueSpan()), ot);
+                    Dom.addAttr(own, oa, made, lname, Dom.attrAt(attrs, inherited, Dom.afNameSpan()), lvalue, Dom.attrAt(attrs, inherited, Dom.afValueSpan()));
+                }
+            }
             while (child >= 0) {
                 int copied = slCopy(nodes, attrs, text, child, wanted, depth + 1, own, oa, ot, selected);
                 if (copied == -2) {

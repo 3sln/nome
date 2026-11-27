@@ -19,6 +19,13 @@ pub fn hy_left(dictionary: i32) -> i32 {
 pub fn hy_right(dictionary: i32) -> i32 {
     return HYPH_DICTIONARIES[(dictionary * 4 + 2) as usize];
 }
+pub fn hy_turkic(dictionary: i32) -> i32 {
+    // 1 for a dictionary whose words fold case as Turkish does (D1363).
+    if (dictionary < 0) || (dictionary >= 11) {
+        return 0;
+    }
+    return HYPH_TURKIC[(dictionary * 1 + 0) as usize];
+}
 pub(crate) fn hy_fixed(at: i32, n: i32) -> i32 {
     // A number written in `n` units, high first.
     let mut x: i32 = 0;
@@ -124,6 +131,20 @@ pub(crate) fn hy_dotted_letter(mut dotted: &mut crate::port::Cells, cp: i32, dic
     if cp == 8217 {
         crate::port::cells_push(dotted, 39);
         return 0;
+    }
+    // D1363: a Turkish word folds `I` to dotless `ı` and `İ` to `i`
+    // (SpecialCasing.txt's `tr` rows), where Unicode's default folds `I`
+    // to `i` and `İ` to two characters no pattern has. A decomposed `İ`
+    // (`I` U+0307) is already composed here (`nome.hyphen`'s NFC).
+    if hy_turkic(dictionary) == 1 {
+        if cp == 73 {
+            crate::port::cells_push(dotted, 305);
+            return 0;
+        }
+        if cp == 304 {
+            crate::port::cells_push(dotted, 105);
+            return 0;
+        }
     }
     let at: i32 = crate::port::cells_len(dotted);
     if cm_map(cm_lower(), cp, dotted) != 1 {

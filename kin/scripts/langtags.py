@@ -21,9 +21,27 @@ source here (HarfBuzz's "Old MIT" licence, test/shape/HARFBUZZ-COPYING):
 
 Rows are (subtag, tag), the subtag packed like a tag with trailing spaces,
 sorted by subtag with each subtag's tags in HarfBuzz's order; a blocked
-subtag has one row with tag 0. HarfBuzz's multi-subtag rules
-(`hb_ot_tags_from_complex_language`: `zh-HK`, `-polyton`...) are code, not
-table, and are not here.
+subtag has one row with tag 0.
+
+HarfBuzz's multi-subtag rules (`hb_ot_tags_from_complex_language`, generated
+code in the same file: `zh-HK`, `-polyton`, `art-lojban`...) are read as data
+too (D1363): the generated function is a fixed sequence of four condition
+shapes, each followed by one or two tags, and the parser below refuses any
+shape it does not know. `lt-cx-rows` keeps them in HarfBuzz's order:
+
+  kind first a-from a-len b-from b-len tag1 tag2
+
+  kind 0  a variant anywhere before the private-use part, `subtag_matches
+          (p, limit, a)` -- the block guarded by a dash and seven characters;
+  kind 1  the whole tag is `first` + a (`strcmp`);
+  kind 2  `lang_matches (&lang_str[1], limit, a)`: first + a, then the end
+          or a dash;
+  kind 3  `strncmp (&lang_str[1], a)` and `subtag_matches (lang_str, limit,
+          b)` (`zh-` ... `-hk`).
+
+`a` and `b` index `lt-cx-chars`; tag2 is 0 for a single tag. The matcher is
+`ut-language-key` (`kin/usedtext.kin`), which reads HarfBuzz's
+`hb-ot-tag.cc` around this function as code.
 """
 import os
 import re
@@ -71,6 +89,101 @@ blocked = [pack(t) for t in re.findall(TAG, block("ot_languages3_blocked"))]
 for k in blocked:
     rows.append((k, 0))
 
+# ---- hb_ot_tags_from_complex_language, read as data.
+cm = re.search(r"hb_ot_tags_from_complex_language \(const char.*?\n\{\n(.*?)\n\}\n", text, re.S)
+if not cm:
+    raise SystemExit("langtags.py: no hb_ot_tags_from_complex_language")
+cbody = re.sub(r"/\*.*?\*/", "", cm.group(1), flags=re.S)
+if cbody.count("\nout:\n") != 1:
+    raise SystemExit("langtags.py: the complex rules have no single `out:`")
+cpre, csw = cbody.split("\nout:\n")
+chead = """  if (limit - lang_str >= 7)
+  {
+    const char *p = strchr (lang_str, '-');
+    if (!p || p >= limit || limit - p < 5) goto out;"""
+if not cpre.startswith(chead):
+    raise SystemExit("langtags.py: the variant block's guard changed")
+cpre = cpre[len(chead):]
+
+
+def cx_tags(b):
+    b = b.strip()
+    one = re.fullmatch(r"tags\[0\] = %s;\s*\*count = 1;" % TAG, b)
+    if one:
+        return [pack(one.groups())]
+    many = re.fullmatch(r"unsigned int i;\s*hb_tag_t possible_tags\[\] = \{(.*?)\};\s*"
+                        r"for \(i = 0; i < (\d) && i < \*count; i\+\+\)\s*"
+                        r"tags\[i\] = possible_tags\[i\];\s*\*count = i;", b, re.S)
+    if many:
+        ts = [pack(t) for t in re.findall(TAG, many.group(1))]
+        if len(ts) != int(many.group(2)):
+            raise SystemExit("langtags.py: a tag list's count disagrees")
+        return ts
+    raise SystemExit("langtags.py: unknown complex-rule body %r" % b)
+
+
+crules = []
+
+
+def cx_parse(seg, first):
+    pos = 0
+    while True:
+        m = re.match(r"\s*if \((.*?)\)\s*\{(.*?)return true;\s*\}", seg[pos:], re.S)
+        if not m:
+            return seg[pos:]
+        cond = " ".join(m.group(1).split())
+        ts = cx_tags(m.group(2))
+        pos += m.end()
+        shapes = [(0, r'subtag_matches \(p, limit, "([^"]*)", (\d+)\)'),
+                  (1, r'0 == strcmp \(&lang_str\[1\], "([^"]*)"\)'),
+                  (2, r'lang_matches \(&lang_str\[1\], limit, "([^"]*)", (\d+)\)'),
+                  (3, r'0 == strncmp \(&lang_str\[1\], "([^"]*)", (\d+)\) && '
+                      r'subtag_matches \(lang_str, limit, "([^"]*)", (\d+)\)')]
+        for kind, rx in shapes:
+            if (kind == 0) != (first is None):
+                continue
+            c = re.fullmatch(rx, cond)
+            if not c:
+                continue
+            g = c.groups()
+            a, b = g[0], (g[2] if kind == 3 else "")
+            if kind in (0, 2, 3) and len(a) != int(g[1]):
+                raise SystemExit("langtags.py: a length disagrees in %r" % cond)
+            if kind == 3 and len(b) != int(g[3]):
+                raise SystemExit("langtags.py: a length disagrees in %r" % cond)
+            if len(ts) > 2:
+                raise SystemExit("langtags.py: a rule has more than two tags")
+            if "-" not in a + b:
+                raise SystemExit("langtags.py: %r needs no dash (the matcher's fast path)" % cond)
+            crules.append((kind, ord(first) if first else 0, a, b, ts))
+            break
+        else:
+            raise SystemExit("langtags.py: unknown complex-rule condition %r" % cond)
+
+
+if cx_parse(cpre, None).strip() != "}":
+    raise SystemExit("langtags.py: the variant block has more than its rules")
+csw = csw.strip()
+if not (csw.startswith("switch (lang_str[0])\n  {") and csw.endswith("}\n  return false;")):
+    raise SystemExit("langtags.py: the complex switch changed shape")
+csw = csw[len("switch (lang_str[0])\n  {"):-len("}\n  return false;")]
+ccases = re.findall(r"case '(.)':(.*?)break;", csw, re.S)
+if re.sub(r"case '(.)':(.*?)break;", "", csw, flags=re.S).strip():
+    raise SystemExit("langtags.py: the complex switch has more than cases")
+for first, seg in ccases:
+    if cx_parse(seg, first).strip():
+        raise SystemExit("langtags.py: case %r has more than its rules" % first)
+cchars = []
+crows = []
+for kind, first, a, b, ts in crules:
+    af = len(cchars)
+    cchars.extend(ord(ch) for ch in a)
+    bf = len(cchars)
+    cchars.extend(ord(ch) for ch in b)
+    crows.append((kind, first, af, len(a), bf, len(b), ts[0], ts[1] if len(ts) > 1 else 0))
+if len(crows) < 140:
+    raise SystemExit("langtags.py: only %d complex rules" % len(crows))
+
 # Stable by subtag: each subtag's rows keep HarfBuzz's order.
 keys = {}
 for k, _ in rows:
@@ -117,6 +230,30 @@ for i, (k, v) in enumerate(rows):
 print("]")
 print("  :accessors {^I32 lt-row-count [^I32 ignored]")
 print("              ^I32 lt-row-at [^I32 ignored ^I32 row ^I32 field]})")
+print("""
+;; HarfBuzz's multi-subtag rules, in its order (the header above): kind,
+;; first letter, a from/len, b from/len into `lt-cx-chars`, one or two tags.
+;; %d rules: %d variants, %d whole tags, %d prefixes, %d prefix+subtag.""" %
+      (len(crows), *[sum(1 for r in crows if r[0] == k) for k in range(4)]))
+print("(defdata ^:pub lt-cx-rows")
+print("  :emitter kin.lang/flat-array")
+print("  :stride 8")
+print("  :data [", end="")
+for i, r in enumerate(crows):
+    print(("\n         " if i else "") + " ".join(str(x) for x in r), end="")
+print("]")
+print("  :accessors {^I32 lt-cx-count [^I32 ignored]")
+print("              ^I32 lt-cx-at [^I32 ignored ^I32 row ^I32 field]})")
+print()
+print("(defdata ^:pub lt-cx-chars")
+print("  :emitter kin.lang/flat-array")
+print("  :stride 1")
+print("  :data [", end="")
+for i in range(0, len(cchars), 20):
+    print(("\n         " if i else "") + " ".join(str(x) for x in cchars[i:i + 20]), end="")
+print("]")
+print("  :accessors {^I32 lt-cx-char-count [^I32 ignored]")
+print("              ^I32 lt-cx-char-at [^I32 ignored ^I32 row ^I32 field]})")
 print("""
 (defn ^:pub ^I32 lt-first [^I32 key]
   (comment "The first row for a packed subtag, or -1.")

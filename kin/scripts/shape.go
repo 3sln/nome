@@ -26,6 +26,7 @@ import (
 	"nome/port"
 	"nome/shape"
 	"nome/textfaces"
+	"nome/usedtext"
 	"nome/wordcache"
 )
 
@@ -50,6 +51,17 @@ func tag(s string) int32 {
 		v = v*256 + int32(c)
 	}
 	return v
+}
+
+// langKey is a case's language field as the shaper takes it: the BCP 47 tag
+// read as HTML's `lang` is (`ut-language-key`, D1363), which `dflt` passes
+// through as itself, so the field means what hb-shape's `--language` does.
+func langKey(s string) int32 {
+	cells := port.NewCells()
+	for _, r := range s {
+		port.CellsPush(cells, int32(r))
+	}
+	return usedtext.UtLanguageKey(cells, 0, port.CellsLen(cells))
 }
 
 // otScript is the OpenType tag for an ISO 15924 script code, which for every
@@ -518,7 +530,7 @@ func main() {
 			name  string
 			table int32
 		}{{"GSUB", gsub}, {"GPOS", gpos}} {
-			shape.ShPlan(blob, t.table, otScript(row.script), tag(row.lang),
+			shape.ShPlan(blob, t.table, otScript(row.script), langKey(row.lang),
 				want, plan)
 			for i := int32(0); i < port.CellsLen(plan)/3; i++ {
 				idx := port.CellsAt(plan, i*3+1)
@@ -663,7 +675,7 @@ func main() {
 			for j := range src {
 				src[j] = port.CellsAt(cps, int32(j))
 			}
-			shape.ShShape(blob, cps, otScript(row.script), tag(row.lang),
+			shape.ShShape(blob, cps, otScript(row.script), langKey(row.lang),
 				want, buf, norm, work, plan, rtl)
 			var got []int32
 			for j := int32(0); j < shape.ShBufferLen(buf); j++ {
@@ -678,7 +690,7 @@ func main() {
 				continue
 			}
 			pass++
-			shape.ShShapeX(blob, cps, otScript(row.script), tag(row.lang),
+			shape.ShShapeX(blob, cps, otScript(row.script), langKey(row.lang),
 				want, dbuf, norm, work, plan, rtl, pd, 0)
 			var dgot []int32
 			for j := int32(0); j < shape.ShBufferLen(dbuf); j++ {
@@ -700,7 +712,7 @@ func main() {
 			// give back exactly the visual run HarfBuzz printed.
 			if rtl == 1 {
 				shape.ShShapeLogical(blob, cps, otScript(row.script),
-					tag(row.lang), want, lbuf, lnorm, lwork, lplan, rtl)
+					langKey(row.lang), want, lbuf, lnorm, lwork, lplan, rtl)
 				n := shape.ShBufferLen(lbuf)
 				glv, order := port.NewCells(), port.NewCells()
 				ordered := true
@@ -746,7 +758,7 @@ func main() {
 					}
 				}
 				fill(half, 0, int(k))
-				shape.ShShape(blob, half, otScript(row.script), tag(row.lang),
+				shape.ShShape(blob, half, otScript(row.script), langKey(row.lang),
 					want, lbuf, lnorm, lwork, lplan, rtl)
 				var left []int32
 				for j := int32(0); j < shape.ShBufferLen(lbuf); j++ {
@@ -755,7 +767,7 @@ func main() {
 						shape.ShXOffsetAt(lbuf, j), shape.ShYOffsetAt(lbuf, j))
 				}
 				fill(half, int(k), len(src))
-				shape.ShShape(blob, half, otScript(row.script), tag(row.lang),
+				shape.ShShape(blob, half, otScript(row.script), langKey(row.lang),
 					want, rbuf, rnorm, rwork, rplan, rtl)
 				var right []int32
 				for j := int32(0); j < shape.ShBufferLen(rbuf); j++ {
@@ -912,12 +924,12 @@ func main() {
 					port.CellsPush(text, c)
 				}
 				shape.ShShapeLogicalX(blob, text, otScript(row.script),
-					tag(row.lang), want, buf, norm, work, plan, rtl, wpd, 0)
+					langKey(row.lang), want, buf, norm, work, plan, rtl, wpd, 0)
 				whole := rowsOf(buf)
 				for round := 0; round < 2; round++ {
 					before := wordcache.WcUnits(wc)
 					wordcache.WcShapeRun(blob, 0, text, otScript(row.script),
-						tag(row.lang), want, wbuf, norm, work, plan, rtl, wpd,
+						langKey(row.lang), want, wbuf, norm, work, plan, rtl, wpd,
 						wc, cut, unit, ubuf)
 					if round == 1 && wordcache.WcUnits(wc) == before &&
 						before > 0 {
@@ -967,7 +979,7 @@ func main() {
 						}
 					}
 					wordcache.WcShapeAppend(blob, 0, text, otScript(row.script),
-						tag(row.lang), want, part, norm, work, plan, rtl, wpd,
+						langKey(row.lang), want, part, norm, work, plan, rtl, wpd,
 						awc, cut, unit, ubuf, pbuf, 5, sizes, 1000, 1)
 					shape.ShAppend(ebuf, buf, 5, sizes, 1000, 1)
 					if got, exp := rowsOf(pbuf), rowsOf(ebuf); got != exp {
@@ -1042,6 +1054,83 @@ func main() {
 		}
 		fmt.Printf("  %d ASCII coverage questions through the memo against "+
 			"the cmap (D1104), covered by face %v\n", asked, yes)
+	}
+
+	// --- BCP 47 tags to OpenType language systems, against HarfBuzz ---------
+	//
+	// D1363: test/shape/langtags.txt is HarfBuzz 14.3.1's own answer
+	// (`hb_ot_tags_from_script_and_language`, test/shape/langtags-oracle.c)
+	// for every subtag and multi-subtag rule in the vendored table, in the
+	// places each must and must not match, `-hbot` in each spelling and
+	// seeded random tags. nome reads each with `ut-language-key` and lists
+	// what `sh-lang-tag` asks for. HarfBuzz trying `dflt` is nome asking for
+	// nothing (both then take `dflt`), and a tag whose first byte is no
+	// printable ASCII or a lower-case letter -- `-hbot-6d617220`, `1ab` -- is
+	// read as `dflt` by decision (kin/usedtext.kin), counted apart.
+	{
+		f, err := os.Open(filepath.Join(repo, "test", "shape", "langtags.txt"))
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		sc := bufio.NewScanner(f)
+		cells := port.NewCells()
+		asked, odd, wrong := 0, 0, 0
+		for sc.Scan() {
+			lang, answer, ok := strings.Cut(sc.Text(), "\t")
+			if !ok {
+				continue
+			}
+			var expect []int32
+			unreadable := false
+			if answer != "-" {
+				for _, h := range strings.Split(answer, ",") {
+					v, err := strconv.ParseUint(h, 16, 32)
+					if err != nil {
+						fmt.Printf("  FAIL langtags.txt: %q\n", sc.Text())
+						os.Exit(1)
+					}
+					first := v >> 24
+					if first < 0x20 || first > 0x7e || (first >= 'a' && first <= 'z' && v != 0x64666c74) {
+						unreadable = true
+					}
+					if v != 0x64666c74 {
+						expect = append(expect, int32(v))
+					}
+				}
+			}
+			if unreadable {
+				expect = nil
+				odd++
+			}
+			port.CellsDrop(cells, 0)
+			for _, r := range lang {
+				port.CellsPush(cells, int32(r))
+			}
+			key := usedtext.UtLanguageKey(cells, 0, port.CellsLen(cells))
+			var got []int32
+			for k := int32(0); k < 3; k++ {
+				t := shape.ShLangTag(key, k)
+				if t == 0 {
+					break
+				}
+				got = append(got, t)
+			}
+			asked++
+			if fmt.Sprint(got) == fmt.Sprint(expect) {
+				pass++
+			} else {
+				wrong++
+				note(fmt.Sprintf("lang %q: nome %v, HarfBuzz %v", lang, got, expect))
+			}
+		}
+		f.Close()
+		fmt.Printf("  %d BCP 47 tags against HarfBuzz's language systems (D1363), "+
+			"%d wrong, %d read as dflt by decision\n", asked, wrong, odd)
+		if asked < 30000 {
+			fmt.Printf("  FAIL only %d language tags\n", asked)
+			fail++
+		}
 	}
 
 	fmt.Printf("  %d cases against hb-shape\n", len(rows))

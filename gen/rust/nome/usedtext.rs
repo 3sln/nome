@@ -13,6 +13,7 @@ use crate::nome::dom::*;
 use crate::nome::flexcross::*;
 use crate::nome::kwtable::*;
 use crate::nome::lines::*;
+use crate::nome::lttable::*;
 use crate::nome::paintcolor::*;
 use crate::nome::para::*;
 use crate::nome::props::*;
@@ -1811,17 +1812,317 @@ pub(crate) fn ut_subtag_key(text: &mut crate::port::Cells, from: i32, to: i32) -
     }
     return key;
 }
-pub fn ut_ot_language(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
-    // B9 S4: the nearest `lang`'s language as the shaper takes it -- its
-    // primary subtag packed by `ut-subtag-key`, or an extended language
-    // subtag where one follows (`zh-yue`, HarfBuzz's rule: three letters
-    // in a tag of six or more) -- which `sh-langsys` maps to OpenType
-    // language systems. OpenType's `dflt` where none says or the value
-    // is not a language.
-    let a: i32 = ut_lang_attr(nodes, attrs, text, el);
+pub(crate) fn ut_lc(text: &mut crate::port::Cells, from: i32, n: i32, i: i32) -> i32 {
+    // The canonical character at `i` of a tag of `n`, 0 outside it.
+    if (i < 0) || (i >= n) {
+        return 0;
+    }
+    let c: i32 = crate::port::cells_at(text, from + i);
+    if (c >= 65) && (c <= 90) {
+        return c + 32;
+    }
+    if c == 95 {
+        return 45;
+    }
+    return c;
+}
+pub(crate) fn ut_tag_char(c: i32) -> i32 {
+    // 1 for a character `canon_map` keeps: a letter, digit, `-`, `_`.
+    if (c >= 97) && (c <= 122) {
+        return 1;
+    }
+    if (c >= 65) && (c <= 90) {
+        return 1;
+    }
+    if (c >= 48) && (c <= 57) {
+        return 1;
+    }
+    if (c == 45) || (c == 95) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn ut_alnum(c: i32) -> i32 {
+    if (c >= 97) && (c <= 122) {
+        return 1;
+    }
+    if (c >= 48) && (c <= 57) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn ut_dash_from(text: &mut crate::port::Cells, from: i32, n: i32, i: i32) -> i32 {
+    // The first `-` at or after `i`, or -1 (`strchr`).
+    let mut k: i32 = i;
+    while k < n {
+        if ut_lc(text, from, n, k) == 45 {
+            return k;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub(crate) fn ut_cx_eq(text: &mut crate::port::Cells, from: i32, n: i32, at: i32, a: i32, span: i32) -> i32 {
+    // 1 when the tag holds the rule string `a` of `span` at `at`.
+    if (at < 0) || ((at + span) > n) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < span {
+        if ut_lc(text, from, n, at + i) != LT_CX_CHARS[((a + i) * 1 + 0) as usize] {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn ut_cx_subtag(text: &mut crate::port::Cells, from: i32, n: i32, start: i32, limit: i32, a: i32, span: i32) -> i32 {
+    // HarfBuzz's `subtag_matches`: the first occurrence of `a` at or
+    // after `start` not followed by a letter or digit, found before
+    // the limit -- searching on past one that is followed by one.
+    if (limit - start) < span {
+        return 0;
+    }
+    let mut at: i32 = start;
+    while (at + span) <= n {
+        if ut_cx_eq(text, from, n, at, a, span) == 1 {
+            if at >= limit {
+                return 0;
+            }
+            if ut_alnum(ut_lc(text, from, n, at + span)) == 0 {
+                return 1;
+            }
+            at += span;
+        } else {
+            at += 1;
+        }
+    }
+    return 0;
+}
+pub fn ut_cx_rule(text: &mut crate::port::Cells, from: i32, n: i32, limit: i32) -> i32 {
+    // 1 + the first multi-subtag rule (`nome.lttable`'s `lt-cx-rows`)
+    // the tag matches, or 0: HarfBuzz's
+    // `hb_ot_tags_from_complex_language`. Variants first, behind its
+    // guard (seven characters before the limit, and a dash before the
+    // limit with five more); then the rules for the first letter. Every
+    // rule needs a dash (the generator checks), so a tag without one
+    // costs one scan.
+    let p: i32 = ut_dash_from(text, from, n, 0);
+    let c0: i32 = ut_lc(text, from, n, 0);
+    let rows: i32 = 148;
+    let mut r: i32 = 0;
+    if p < 0 {
+        return 0;
+    }
+    while r < rows {
+        let kind: i32 = LT_CX_ROWS[(r * 8 + 0) as usize];
+        let a: i32 = LT_CX_ROWS[(r * 8 + 2) as usize];
+        let alen: i32 = LT_CX_ROWS[(r * 8 + 3) as usize];
+        if kind == 0 {
+            if (limit >= 7) && ((p < limit) && ((limit - p) >= 5)) {
+                if ut_cx_subtag(text, from, n, p, limit, a, alen) == 1 {
+                    return r + 1;
+                }
+            }
+        } else if LT_CX_ROWS[(r * 8 + 1) as usize] == c0 {
+            if kind == 1 {
+                if ((n - 1) == alen) && (ut_cx_eq(text, from, n, 1, a, alen) == 1) {
+                    return r + 1;
+                }
+            }
+            if kind == 2 {
+                if ((limit - 1) >= alen) && (ut_cx_eq(text, from, n, 1, a, alen) == 1) {
+                    let next: i32 = ut_lc(text, from, n, 1 + alen);
+                    if (next == 0) || (next == 45) {
+                        return r + 1;
+                    }
+                }
+            }
+            if kind == 3 {
+                if (ut_cx_eq(text, from, n, 1, a, alen) == 1) && (ut_cx_subtag(text, from, n, 0, limit, LT_CX_ROWS[(r * 8 + 4) as usize], LT_CX_ROWS[(r * 8 + 5) as usize]) == 1) {
+                    return r + 1;
+                }
+            }
+        }
+        r += 1;
+    }
+    return 0;
+}
+pub(crate) fn ut_hex(c: i32) -> i32 {
+    if (c >= 48) && (c <= 57) {
+        return c - 48;
+    }
+    if (c >= 97) && (c <= 102) {
+        return c - 87;
+    }
+    return -1;
+}
+pub(crate) fn ut_hbot(text: &mut crate::port::Cells, from: i32, n: i32, private_at: i32) -> i32 {
+    // HarfBuzz's `parse_private_use_subtag` for `-hbot`: the tag it
+    // names, `dflt` for one nome cannot carry (the module comment), or
+    // 0 where there is none and the language is read as usual. The
+    // first `-hbot` decides, followed by anything (`strstr`).
+    let mut at: i32 = private_at;
+    let mut s: i32 = -1;
+    while (s < 0) && ((at + 5) <= n) {
+        if (ut_lc(text, from, n, at) == 45) && ((ut_lc(text, from, n, at + 1) == 104) && ((ut_lc(text, from, n, at + 2) == 98) && ((ut_lc(text, from, n, at + 3) == 111) && (ut_lc(text, from, n, at + 4) == 116)))) {
+            s = at + 5;
+        }
+        at += 1;
+    }
+    if s < 0 {
+        return 0;
+    }
+    let mut tag: i32 = 0;
+    let mut lead: i32 = 0;
+    let mut i: i32 = 0;
+    if ut_lc(text, from, n, s) == 45 {
+        while i < 8 {
+            let d: i32 = ut_hex(ut_lc(text, from, n, (s + 1) + i));
+            if d < 0 {
+                return 0;
+            }
+            if i < 2 {
+                lead = (lead * 16) + d;
+            } else {
+                tag = (tag * 16) + d;
+            }
+            i += 1;
+        }
+        // Eight hex digits or none (HarfBuzz then reads the tag as
+        // usual); a first byte past printable ASCII is not carried.
+        if (lead < 32) || (lead > 126) {
+            return 1684434036;
+        }
+        tag = (lead * 16777216) + tag;
+    } else {
+        while (i < 4) && (ut_alnum(ut_lc(text, from, n, s + i)) == 1) {
+            let c: i32 = ut_lc(text, from, n, s + i);
+            if (c >= 97) && (c <= 122) {
+                tag = (tag * 256) + (c - 32);
+            } else {
+                tag = (tag * 256) + c;
+            }
+            i += 1;
+        }
+        if i == 0 {
+            return 0;
+        }
+        while i < 4 {
+            tag = (tag * 256) + 32;
+            i += 1;
+        }
+    }
+    if (tag & -538976289) == 1145457748 {
+        tag ^= 538976288;
+    }
+    let first: i32 = tag / 16777216;
+    if (first >= 97) && ((first <= 122) && (tag != 1684434036)) {
+        return 1684434036;
+    }
+    return tag;
+}
+pub fn ut_language_key(text: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The shaper's language (`sh-lang-tag`) for the BCP 47 tag in
+    // `text` from `from` to `to`, read as HarfBuzz reads it (above).
+    let mut n: i32 = 0;
     let dflt: i32 = 1684434036;
-    if a < 0 {
+    let mut limit: i32 = -1;
+    let mut private_at: i32 = -1;
+    let mut x: i32 = 0;
+    while ((from + n) < to) && (ut_tag_char(crate::port::cells_at(text, from + n)) == 1) {
+        n += 1;
+    }
+    if n == 0 {
         return dflt;
+    }
+    if (ut_lc(text, from, n, 0) == 120) && (ut_lc(text, from, n, 1) == 45) {
+        private_at = 0;
+        x = 1;
+    } else {
+        let mut s: i32 = 1;
+        while s < n {
+            if (ut_lc(text, from, n, s - 1) == 45) && (ut_lc(text, from, n, s + 1) == 45) {
+                if limit < 0 {
+                    limit = s - 1;
+                }
+                if ut_lc(text, from, n, s) == 120 {
+                    private_at = s;
+                    s = n;
+                }
+            }
+            s += 1;
+        }
+        if limit < 0 {
+            limit = n;
+        }
+    }
+    if private_at >= 0 {
+        let named: i32 = ut_hbot(text, from, n, private_at);
+        if named != 0 {
+            return named;
+        }
+    }
+    // A tag that is all private use names nothing else (HarfBuzz
+    // reads it with no limit).
+    if x == 1 {
+        return dflt;
+    }
+    let rule: i32 = ut_cx_rule(text, from, n, limit);
+    if rule > 0 {
+        return rule;
+    }
+    let dash: i32 = ut_dash_from(text, from, n, 0);
+    let mut start: i32 = 0;
+    let mut span: i32 = 0;
+    if (dash >= 0) && (limit >= 6) {
+        let after: i32 = ut_dash_from(text, from, n, dash + 1);
+        let mut ext: i32 = (n - dash) - 1;
+        let c: i32 = ut_lc(text, from, n, dash + 1);
+        if after >= 0 {
+            ext = (after - dash) - 1;
+        }
+        if (ext == 3) && ((c >= 97) && (c <= 122)) {
+            start = dash + 1;
+        }
+    }
+    let cut: i32 = ut_dash_from(text, from, n, start);
+    if cut >= 0 {
+        span = cut - start;
+    } else {
+        span = limit - start;
+    }
+    // HarfBuzz's last case, an unlisted three-letter first subtag
+    // upper-cased, is not reached with `span` other than 2 or 3.
+    if (span < 2) || (span > 3) {
+        return dflt;
+    }
+    let mut key: i32 = 0;
+    let mut i: i32 = 0;
+    while i < 4 {
+        let mut c: i32 = 32;
+        if i < span {
+            c = ut_lc(text, from, n, start + i);
+            // A digit after the first letter is packed as it is:
+            // no table row names it, and `sh-lang-tag` clears
+            // the same bits HarfBuzz does (`ab1` asks for `AB` 0x11).
+            if (i == 0) && ((c < 97) || (c > 122)) {
+                return dflt;
+            }
+        }
+        key = (key * 256) + c;
+        i += 1;
+    }
+    return key;
+}
+pub fn ut_ot_language(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // B9 S4: the nearest `lang`'s language as the shaper takes it
+    // (`ut-language-key`, HarfBuzz's reading, D1363), which
+    // `sh-langsys` maps to OpenType language systems. OpenType's `dflt`
+    // where none says or the value is not a language.
+    let a: i32 = ut_lang_attr(nodes, attrs, text, el);
+    if a < 0 {
+        return 1684434036;
     }
     let mut from: i32 = attr_at(attrs, a, af_value());
     let mut to: i32 = from + attr_at(attrs, a, af_value_span());
@@ -1831,27 +2132,7 @@ pub fn ut_ot_language(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     while (from < to) && (kw_space(crate::port::cells_at(text, to - 1)) == 1) {
         to -= 1;
     }
-    let mut cut: i32 = from;
-    while (cut < to) && (crate::port::cells_at(text, cut) != 45) {
-        cut += 1;
-    }
-    if (cut < to) && ((to - from) >= 6) {
-        let mut next: i32 = cut + 1;
-        while (next < to) && (crate::port::cells_at(text, next) != 45) {
-            next += 1;
-        }
-        if (next - (cut + 1)) == 3 {
-            let ext: i32 = ut_subtag_key(text, cut + 1, next);
-            if ext != 0 {
-                return ext;
-            }
-        }
-    }
-    let key: i32 = ut_subtag_key(text, from, cut);
-    if key == 0 {
-        return dflt;
-    }
-    return key;
+    return ut_language_key(text, from, to);
 }
 pub fn ut_region_jp() -> i32 {
     return 0;

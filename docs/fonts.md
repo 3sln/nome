@@ -295,7 +295,7 @@ about 0.1 MB, and draws the same pixels.
 Set the text's language with HTML `lang` and opt in with CSS `hyphens: auto`.
 For example, `<p lang="fr-CA" style="hyphens:auto">` uses the French
 dictionary. The engine provides English (US), Danish, Dutch, French, German
-(reformed spelling), Hungarian, Italian, Portuguese, Spanish and Swedish.
+(reformed spelling), Hungarian, Italian, Portuguese, Spanish, Swedish and Turkish.
 Hungarian's non-standard breaks add letters before the hyphen (`asszony`
 breaks as `asz-szony`), and a word typed with combining marks hyphenates as
 its composed form. Inline elements can

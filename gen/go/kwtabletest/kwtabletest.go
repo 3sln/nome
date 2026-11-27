@@ -25,6 +25,7 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("da"), 0, 2, kwtable.KwtHyphenLanguage()), 7, "Danish dictionary")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("sv"), 0, 2, kwtable.KwtHyphenLanguage()), 8, "Swedish dictionary")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("hu"), 0, 2, kwtable.KwtHyphenLanguage()), 9, "Hungarian dictionary")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("tr"), 0, 2, kwtable.KwtHyphenLanguage()), 10, "Turkish dictionary")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("lang"), 0, 4, kwtable.KwtLangAttr()), 0, "lang")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("right"), 0, 5, kwtable.KwtFloatSide()), 1, "float's right is word 1")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("-NOME-column-footnote"), 0, 21, kwtable.KwtFloatSide()), 3, "float ends at the column footnote (SPEC 12.2)")

@@ -22,6 +22,7 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("da"), 0, 2, Kwtable.KwtHyphenLanguage()), 7, "Danish dictionary");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("sv"), 0, 2, Kwtable.KwtHyphenLanguage()), 8, "Swedish dictionary");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("hu"), 0, 2, Kwtable.KwtHyphenLanguage()), 9, "Hungarian dictionary");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("tr"), 0, 2, Kwtable.KwtHyphenLanguage()), 10, "Turkish dictionary");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("lang"), 0, 4, Kwtable.KwtLangAttr()), 0, "lang");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("right"), 0, 5, Kwtable.KwtFloatSide()), 1, "float's right is word 1");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("-NOME-column-footnote"), 0, 21, Kwtable.KwtFloatSide()), 3, "float ends at the column footnote (SPEC 12.2)");

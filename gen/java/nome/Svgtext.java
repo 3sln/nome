@@ -970,8 +970,30 @@ public final class Svgtext {
                     }
                     pc += 1;
                 }
+                // B9, D1363: each character's content language reaches the shaper
+                // as an HTML paragraph's does (`tp-char-langs`): the nearest `lang`
+                // of the element that holds it, empty when all are `dflt`.
                 int psize = nome.Port.cellsAt(sizes, 0);
-                Textpass.tpParaShapeConfig(faces, memo, chunk, levels, scripts, chface, sizes, psize, buf, pd, wc, nome.Port.newCells(), suppressLigatures);
+                nome.Port.Cells langs = nome.Port.newCells();
+                int lc = start;
+                int langEl = -2;
+                int lang = Textpass.tpLangDflt();
+                int anyLang = 0;
+                while (lc < end) {
+                    if (nome.Port.cellsAt(who, lc) != langEl) {
+                        langEl = nome.Port.cellsAt(who, lc);
+                        lang = Usedtext.utOtLanguage(nodes, attrs, text, langEl);
+                        if (lang != Textpass.tpLangDflt()) {
+                            anyLang = 1;
+                        }
+                    }
+                    nome.Port.cellsPush(langs, lang);
+                    lc += 1;
+                }
+                if (anyLang == 0) {
+                    nome.Port.cellsDrop(langs, 0);
+                }
+                Textpass.tpParaShapeLangs(faces, memo, chunk, levels, scripts, chface, sizes, psize, buf, pd, wc, nome.Port.newCells(), suppressLigatures, langs);
                 Para.paUnicodeFaced(chunk, buf, uni);
                 while (g < Shape.shBufferLen(buf)) {
                     if (nome.Port.cellsAt(sizes, Shape.shClusterAt(buf, g)) == 0) {

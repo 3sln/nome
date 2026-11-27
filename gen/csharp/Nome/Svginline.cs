@@ -60,6 +60,15 @@ public static class Svginline {
                 Dom.AttrPut(oa, attr, Dom.AfNs(), Dom.AttrAt(attrs, a, Dom.AfNs()));
                 a = Dom.AttrAt(attrs, a, Dom.AfNext());
             }
+            if (depth == 0) {
+                int up = Dom.NodeAt(nodes, el, Dom.NfParent());
+                int inherited = Usedtext.UtLangAttr(nodes, attrs, text, up);
+                if ((inherited >= 0) && (Usedtext.UtLangAttr(nodes, attrs, text, el) == inherited)) {
+                    int lname = SlText(text, Dom.AttrAt(attrs, inherited, Dom.AfName()), Dom.AttrAt(attrs, inherited, Dom.AfNameSpan()), ot);
+                    int lvalue = SlText(text, Dom.AttrAt(attrs, inherited, Dom.AfValue()), Dom.AttrAt(attrs, inherited, Dom.AfValueSpan()), ot);
+                    Dom.AddAttr(own, oa, made, lname, Dom.AttrAt(attrs, inherited, Dom.AfNameSpan()), lvalue, Dom.AttrAt(attrs, inherited, Dom.AfValueSpan()));
+                }
+            }
             while (child >= 0) {
                 int copied = SlCopy(nodes, attrs, text, child, wanted, depth + 1, own, oa, ot, selected);
                 if (copied == -2) {

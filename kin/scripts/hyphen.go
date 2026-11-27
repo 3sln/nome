@@ -132,7 +132,12 @@ func main() {
 
 		// and the case of the word makes no difference
 		first, size := utf8.DecodeRuneInString(w)
-		fill(string(unicode.ToUpper(first)) + w[size:])
+		capital := unicode.ToUpper(first)
+		if hyphen.HyTurkic(int32(dictionary)) == 1 {
+			// Turkish capitals: i is İ and ı is I (D1363).
+			capital = unicode.TurkishCase.ToUpper(first)
+		}
+		fill(string(capital) + w[size:])
 		hyphen.HyBreaksIn(word, dotted, out, alt, int32(left), int32(right), int32(dictionary))
 		upper := answer()
 		if fmt.Sprint(upper) != fmt.Sprint(got) {

@@ -32,8 +32,8 @@
             [nome.ustable :refer [us-category us-next us-accepts us-script us-joins]]
             [nome.intable :refer [in-category in-position in-next in-accepts in-vowel-first
                                   in-vowel-rows in-vowel-field in-nonword]]
-            [nome.lttable :refer [lt-first lt-key-at lt-tag-at]]
-            [kin.lang :refer [defn declarefn return let set while if comment do
+            [nome.lttable :refer [lt-first lt-key-at lt-tag-at lt-cx-count lt-cx-at]]
+            [kin.lang :refer [defn defdata declarefn return let set while if comment do
                               and or + - * < > <= >= == != quot rem]]))
 
 ;; --------------------------------------------------------------- the tags
@@ -517,29 +517,50 @@
     (if (and (>= first 97) (<= first 122)) (return 1)))
   (return 0))
 
+(defn ^:pub ^I32 sh-lang-tag [^I32 lang ^I32 k]
+  (comment "The `k`th OpenType language-system tag (from 0) a shaper language")
+  (comment "asks for, in the order to try, or 0 past the last. HarfBuzz asks")
+  (comment "for at most three (`HB_OT_MAX_TAGS_PER_LANGUAGE`). A language is")
+  (comment "one of four things (`ut-language-key`):")
+  (comment "  `dflt`, which asks for nothing;")
+  (comment "  a BCP 47 subtag packed like a tag (`mr  `, `nome.lttable`): its")
+  (comment "    table rows, or a three-letter subtag the table does not name")
+  (comment "    as its own letters upper-cased -- unless the table blocks it;")
+  (comment "  1 + a multi-subtag rule's row (below 2^24, D1363: `zh-HK`,")
+  (comment "    `el-polyton`, `art-lojban`): that rule's one or two tags;")
+  (comment "  an OpenType tag itself (`-x-hbotMAR`, or a caller's `MAR `).")
+  (if (or (< k 0) (>= k 3)) (return 0))
+  (if (== lang (sh-tag-dflt-lang)) (return 0))
+  (if (and (> lang 0) (< lang 16777216))
+    (do (if (or (> lang (lt-cx-count 0)) (> k 1)) (return 0))
+        (return (lt-cx-at 0 (- lang 1) (+ 6 k)))))
+  (if (== (sh-bcp47-key lang) 1)
+    (let [^I32 row (lt-first lang)]
+      (if (>= row 0)
+        (do (if (!= (lt-key-at (+ row k)) lang) (return 0))
+            (return (lt-tag-at (+ row k)))))
+      (if (and (== k 0) (and (== (rem lang 256) 32) (!= (rem (quot lang 256) 256) 32)))
+        (return (- lang 538976256)))
+      (return 0)))
+  (if (== k 0) (return lang))
+  (return 0))
+
 (defn ^I32 sh-langsys [^Blob b ^I32 script-off ^I32 lang]
   (comment "The LangSys for a language, falling back to the script's default")
   (comment "one. `dflt` names the default explicitly and is the same thing.")
   (comment "")
-  (comment "S4: A BCP 47 SUBTAG TRIES ITS OPENTYPE TAGS IN ORDER")
-  (comment "(`nome.lttable`, HarfBuzz's `hb_ot_tags_from_language` and")
+  (comment "S4: A LANGUAGE TRIES ITS OPENTYPE TAGS IN ORDER (`sh-lang-tag`,")
+  (comment "HarfBuzz's `hb_ot_tags_from_script_and_language` and")
   (comment "`hb_ot_layout_script_select_language`): `mr` asks for `MAR `,")
-  (comment "and a three-letter subtag the table does not name for its own")
-  (comment "letters upper-cased -- unless the table blocks it. HarfBuzz asks")
-  (comment "for at most three.")
-  (let [^:mut ^I32 found -1]
-    (if (== (sh-bcp47-key lang) 1)
-      (let [^I32 row (lt-first lang)]
-        (if (>= row 0)
-          (let [^:mut ^I32 k row]
-            (while (and (< found 0) (and (< k (+ row 3)) (== (lt-key-at k) lang)))
-              (do (if (!= (lt-tag-at k) 0)
-                    (set found (sh-langsys-record b script-off (lt-tag-at k))))
-                  (set k (+ k 1)))))
-          (if (and (== (rem lang 256) 32) (!= (rem (quot lang 256) 256) 32))
-            (set found (sh-langsys-record b script-off (- lang 538976256))))))
-      (if (!= lang (sh-tag-dflt-lang))
-        (set found (sh-langsys-record b script-off lang))))
+  (comment "`zh-HK` for `ZHH `, a blocked subtag for nothing.")
+  (let [^:mut ^I32 found -1
+        ^:mut ^I32 k 0]
+    (while (and (< found 0) (< k 3))
+      (let [^I32 tag (sh-lang-tag lang k)]
+        (if (== tag 0)
+          (set k 3)
+          (do (set found (sh-langsys-record b script-off tag))
+              (set k (+ k 1))))))
     (if (>= found 0)
       (return found))
     (let [^I32 d (fb-u16 b script-off)]
@@ -5203,7 +5224,7 @@
   (comment "NIKHAHIT moved back over the above-base marks before it, and what")
   (comment "it moved over and the grapheme before take one cluster (Uniscribe's")
   (comment "behaviour, not the OpenType Thai specification's). The PUA")
-  (comment "fallback for a font with no Thai GSUB is not done.")
+  (comment "fallback for a face with no Thai GSUB follows (`sh-thai-pua`).")
   (cells-drop out 0)
   (cells-drop ocls 0)
   (comment "A merge that reaches the last character written goes on into")
@@ -5241,6 +5262,109 @@
             (set ren-to (cells-at ocls (- end 1))))
           (do (cells-push out cp)
               (cells-push ocls cl)))
+        (set i (+ i 1)))))
+  (return 0))
+
+;; ------------------------------------------- Thai's PUA fallback (D1363)
+;;
+;; HarfBuzz's `do_thai_pua_shaping` (`hb-ot-shaper-thai.cc`): a Thai run in a
+;; face whose GSUB names no `thai` script -- the Windows and Mac Thai fonts
+;; that predate OpenType Thai -- has its marks (and a consonant's descender)
+;; moved to the face's private-use glyphs by two state machines over each
+;; cluster, above and below: a tone mark over a consonant with no other
+;; above mark shifts down, one after an ascender's above vowel shifts left,
+;; a below vowel under YO YING or THO THAN removes the base's descender.
+;; Each row is (action, character, Windows PUA, Mac PUA); the Windows one is
+;; taken where the face has it, else the Mac one, else the character stays.
+;; Actions: 1 shift down, 2 shift left, 3 shift down-left, 4 remove the
+;; descender.
+
+(defdata sh-thai-pua-rows
+  :emitter kin.lang/flat-array
+  :stride 4
+  :data [1 3656 63242 63627  1 3657 63243 63630  1 3658 63244 63633
+         1 3659 63245 63636  1 3660 63246 63639  1 3640 63256 63643
+         1 3641 63257 63644  1 3642 63258 63645
+         3 3656 63237 63628  3 3657 63238 63631  3 3658 63239 63634
+         3 3659 63240 63637  3 3660 63241 63640
+         2 3656 63251 63626  2 3657 63252 63629  2 3658 63253 63632
+         2 3659 63254 63635  2 3660 63255 63638  2 3633 63248 63620
+         2 3636 63233 63621  2 3637 63234 63622  2 3638 63235 63623
+         2 3639 63236 63624  2 3655 63250 63625  2 3661 63249 63641
+         4 3597 63247 63642  4 3600 63232 63646]
+  :accessors {^I32 sh-thai-pua-count [^I32 ignored]
+              ^I32 sh-thai-pua-at [^I32 ignored ^I32 row ^I32 field]})
+
+(defn ^I32 sh-thai-consonant [^I32 u]
+  (comment "0 NC, 1 AC (an ascender), 2 RC (a removable descender), 3 DC (a")
+  (comment "strict descender), 4 not a consonant.")
+  (if (or (== u 3611) (or (== u 3613) (== u 3615))) (return 1))
+  (if (or (== u 3597) (== u 3600)) (return 2))
+  (if (or (== u 3598) (== u 3599)) (return 3))
+  (if (and (>= u 3585) (<= u 3630)) (return 0))
+  (return 4))
+
+(defn ^I32 sh-thai-mark [^I32 u]
+  (comment "0 AV (above vowel), 1 BV (below vowel), 2 T (tone), 3 not a mark.")
+  (if (or (== u 3633) (or (and (>= u 3636) (<= u 3639))
+                          (or (== u 3655) (and (>= u 3661) (<= u 3662)))))
+    (return 0))
+  (if (and (>= u 3640) (<= u 3642)) (return 1))
+  (if (and (>= u 3656) (<= u 3660)) (return 2))
+  (return 3))
+
+(defn ^I32 sh-thai-above-edge [^I32 state ^I32 mark]
+  (comment "`thai_above_state_machine`: action * 4 + next state (T0..T3).")
+  (if (== state 0) (do (if (== mark 0) (return 3)) (if (== mark 1) (return 0)) (return 7)))
+  (if (== state 1) (do (if (== mark 0) (return 10)) (if (== mark 1) (return 1)) (return 14)))
+  (if (== state 2) (do (if (== mark 0) (return 3)) (if (== mark 1) (return 2)) (return 11)))
+  (return 3))
+
+(defn ^I32 sh-thai-below-edge [^I32 state ^I32 mark]
+  (comment "`thai_below_state_machine`: action * 4 + next state (B0..B2).")
+  (if (== state 0) (do (if (== mark 1) (return 2)) (return 0)))
+  (if (== state 1) (do (if (== mark 1) (return 18)) (return 1)))
+  (if (== mark 1) (return 6))
+  (return 2))
+
+(defn ^I32 sh-thai-pua-of [^Blob b ^I32 u ^I32 action]
+  (let [^:mut ^I32 r 0]
+    (while (< r (sh-thai-pua-count 0))
+      (do (if (and (== (sh-thai-pua-at 0 r 0) action) (== (sh-thai-pua-at 0 r 1) u))
+            (do (if (> (glyph-for b (sh-thai-pua-at 0 r 2)) 0) (return (sh-thai-pua-at 0 r 2)))
+                (if (> (glyph-for b (sh-thai-pua-at 0 r 3)) 0) (return (sh-thai-pua-at 0 r 3)))
+                (return u)))
+          (set r (+ r 1)))))
+  (return u))
+
+(defn ^:pub ^I32 sh-thai-pua [^Blob b ^:mut ^Cells cps]
+  (comment "The fallback over the preprocessed characters, in place.")
+  (let [^:mut ^I32 above 3
+        ^:mut ^I32 below 2
+        ^:mut ^I32 base 0
+        ^:mut ^I32 i 0]
+    (while (< i (cells-len cps))
+      (let [^I32 u (cells-at cps i)
+            ^I32 mark (sh-thai-mark u)]
+        (if (== mark 3)
+          (let [^I32 ct (sh-thai-consonant u)]
+            (set above 0)
+            (if (== ct 1) (set above 1))
+            (if (== ct 4) (set above 3))
+            (set below 0)
+            (if (== ct 2) (set below 1))
+            (if (>= ct 3) (set below 2))
+            (set base i))
+          (let [^I32 ae (sh-thai-above-edge above mark)
+                ^I32 be (sh-thai-below-edge below mark)
+                ^:mut ^I32 action (quot ae 4)]
+            (set above (rem ae 4))
+            (set below (rem be 4))
+            (if (== action 0) (set action (quot be 4)))
+            (if (== action 4)
+              (cells-set cps base (sh-thai-pua-of b (cells-at cps base) 4))
+              (if (> action 0)
+                (cells-set cps i (sh-thai-pua-of b u action))))))
         (set i (+ i 1)))))
   (return 0))
 
@@ -5445,6 +5569,10 @@
         (sh-pre-clusters cps cls)
         (if (== kind 5)
           (do (sh-thai-preprocess cps cls pre pcls)
+              (comment "`found_script` false: no GSUB, or none naming `thai`.")
+              (if (== script 1952997737)
+                (if (or (< gsub 0) (< (sh-script-record b gsub script) 0))
+                  (sh-thai-pua b pre)))
               (sh-normalize-c b pre pcls norm work))
           (do (if (<= kind 2)
                 (sh-vowel-constraints script cps cls flip pre pcls)

@@ -290,6 +290,39 @@ mark attachment classes through coverage-format chains (Oriya `pres`),
 Malayalam's pre-base Ra and dot reph, Telugu's ZWJ reph and Khmer's `cfar`.
 The oracle is `hb-shape` (`bb shape`, `bb engine` "B9 complex scripts").
 
+### Legacy Indic and pre-OpenType Thai faces (B9, D1363)
+
+Made from the faces above with fontTools 4.55.3 (`pip install
+fonttools==4.55.3` in a scratch venv; SIL OFL 1.1 like their sources,
+`NotoSansIndic-OFL.txt`), by two scripts here, deterministically:
+
+    venv/bin/python -I test/fonts/legacy-indic.py test/fonts test/shape/runs.txt
+    venv/bin/python -I test/fonts/thai-pua.py test/fonts/NotoSansThaiSubset.ttf \
+        test/fonts/NotoSansThaiPUA.ttf
+
+`legacy-indic.py` subsets each Indic face to its script's `bb shape`
+characters and renames its GSUB and GPOS `*2` script to the pre-2005 tag
+(`dev2` to `deva`...), so HarfBuzz and nome shape it by the old
+specification's rules (`is_old_spec`); no OFL face pinned here ships only the
+old tags. 42 of its 206 cases shape differently from the same subset under
+the `*2` tag. `thai-pua.py` drops the Thai face's GSUB and maps the
+private-use code points HarfBuzz's `do_thai_pua_shaping` uses (Windows
+U+F700-F71A, Mac U+F88C-F898 for the shifted-down-left tones) to the
+face's own shifted and descender-less glyphs, as pre-OpenType Thai fonts did.
+
+| File | Source | SHA-256 |
+| --- | --- | --- |
+| `NotoSansDevanagariLegacy.ttf` | `NotoSansDevanagari-Regular.ttf` | `c3d96683a2bcf1c9049a4f309e10f4b1c77dd15290f09022a040642408367db8` |
+| `NotoSansBengaliLegacy.ttf` | `NotoSansBengali-Regular.ttf` | `08075f250839b906c5c3095c8f4945277fb96aaacdaff0fe140c6d30333eeab2` |
+| `NotoSansGujaratiLegacy.ttf` | `NotoSansGujaratiSubset.ttf` | `47d8c17b167a2da1ad49441ab8b1b9ef5caf566d337b7788f27a18bb770cd2ef` |
+| `NotoSansGurmukhiLegacy.ttf` | `NotoSansGurmukhiSubset.ttf` | `fd73cae947dcc8ffd5ecce291134248e9f84f24ff859e587ffa2f0ea4c9ad464` |
+| `NotoSansOriyaLegacy.ttf` | `NotoSansOriyaSubset.ttf` | `40881b561345167450fccd84e0ab40cdbf9e89fa80933cde09ea17413ce2388d` |
+| `NotoSansTamilLegacy.ttf` | `NotoSansTamil-Regular.ttf` | `1873bfbdd1f8af55b824a52077020fae97cdfa2f0f9459fb4445dc84dd28442f` |
+| `NotoSansTeluguLegacy.ttf` | `NotoSansTeluguSubset.ttf` | `7f4c90654d9ebfbd4211f75907d4c440031c2ff163b89ff22e456da25c47181a` |
+| `NotoSansKannadaLegacy.ttf` | `NotoSansKannadaSubset.ttf` | `ce2fc125ed4747b1f4dd886ac853b1a84c30a33b0a052b9765f2088ba60ba6f2` |
+| `NotoSansMalayalamLegacy.ttf` | `NotoSansMalayalamSubset.ttf` | `661cda9ee5c2c496de8a26d3c71fff309fbe29b4cb61afe849f39fdd353f348d` |
+| `NotoSansThaiPUA.ttf` | `NotoSansThaiSubset.ttf` | `ffa92813a33023ae152a308c48aa6c031bd6dc4f13e2839ba69a5c26ff7a2424` |
+
 ### NotoSansCJKjpVertical.otf (B9)
 
 A subset of the D1324 font pack's pinned Noto Sans CJK JP Regular

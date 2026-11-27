@@ -20,6 +20,13 @@ public final class Hyphen {
     public static int hyRight(int dictionary) {
         return Hyphtable.HYPH_DICTIONARIES[dictionary * 4 + 2];
     }
+    public static int hyTurkic(int dictionary) {
+        // 1 for a dictionary whose words fold case as Turkish does (D1363).
+        if ((dictionary < 0) || (dictionary >= 11)) {
+            return 0;
+        }
+        return Hyphtable.HYPH_TURKIC[dictionary * 1 + 0];
+    }
     public static int hyFixed(int at, int n) {
         // A number written in `n` units, high first.
         int x = 0;
@@ -125,6 +132,20 @@ public final class Hyphen {
         if (cp == 8217) {
             nome.Port.cellsPush(dotted, 39);
             return 0;
+        }
+        // D1363: a Turkish word folds `I` to dotless `ı` and `İ` to `i`
+        // (SpecialCasing.txt's `tr` rows), where Unicode's default folds `I`
+        // to `i` and `İ` to two characters no pattern has. A decomposed `İ`
+        // (`I` U+0307) is already composed here (`nome.hyphen`'s NFC).
+        if (hyTurkic(dictionary) == 1) {
+            if (cp == 73) {
+                nome.Port.cellsPush(dotted, 305);
+                return 0;
+            }
+            if (cp == 304) {
+                nome.Port.cellsPush(dotted, 105);
+                return 0;
+            }
         }
         int at = nome.Port.cellsLen(dotted);
         if (Casemap.cmMap(Casemap.cmLower(), cp, dotted) != 1) {

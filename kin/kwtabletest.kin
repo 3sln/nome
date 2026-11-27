@@ -59,6 +59,7 @@
   (assert-eq (kw-index (text-blob "da") 0 2 (kwt-hyphen-language)) 7 "Danish dictionary")
   (assert-eq (kw-index (text-blob "sv") 0 2 (kwt-hyphen-language)) 8 "Swedish dictionary")
   (assert-eq (kw-index (text-blob "hu") 0 2 (kwt-hyphen-language)) 9 "Hungarian dictionary")
+  (assert-eq (kw-index (text-blob "tr") 0 2 (kwt-hyphen-language)) 10 "Turkish dictionary")
   (assert-eq (kw-index (text-blob "lang") 0 4 (kwt-lang-attr)) 0 "lang")
   (assert-eq (kw-index (text-blob "right") 0 5 (kwt-float-side)) 1
              "float's right is word 1")

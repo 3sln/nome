@@ -933,32 +933,66 @@ pub fn sh_bcp47_key(lang: i32) -> i32 {
     }
     return 0;
 }
+pub fn sh_lang_tag(lang: i32, k: i32) -> i32 {
+    // The `k`th OpenType language-system tag (from 0) a shaper language
+    // asks for, in the order to try, or 0 past the last. HarfBuzz asks
+    // for at most three (`HB_OT_MAX_TAGS_PER_LANGUAGE`). A language is
+    // one of four things (`ut-language-key`):
+    //   `dflt`, which asks for nothing;
+    //   a BCP 47 subtag packed like a tag (`mr  `, `nome.lttable`): its
+    //     table rows, or a three-letter subtag the table does not name
+    //     as its own letters upper-cased -- unless the table blocks it;
+    //   1 + a multi-subtag rule's row (below 2^24, D1363: `zh-HK`,
+    //     `el-polyton`, `art-lojban`): that rule's one or two tags;
+    //   an OpenType tag itself (`-x-hbotMAR`, or a caller's `MAR `).
+    if (k < 0) || (k >= 3) {
+        return 0;
+    }
+    if lang == sh_tag_dflt_lang() {
+        return 0;
+    }
+    if (lang > 0) && (lang < 16777216) {
+        if (lang > 148) || (k > 1) {
+            return 0;
+        }
+        return LT_CX_ROWS[((lang - 1) * 8 + (6 + k)) as usize];
+    }
+    if sh_bcp47_key(lang) == 1 {
+        let row: i32 = lt_first(lang);
+        if row >= 0 {
+            if lt_key_at(row + k) != lang {
+                return 0;
+            }
+            return lt_tag_at(row + k);
+        }
+        if (k == 0) && (((lang % 256) == 32) && (((lang / 256) % 256) != 32)) {
+            return lang - 538976256;
+        }
+        return 0;
+    }
+    if k == 0 {
+        return lang;
+    }
+    return 0;
+}
 pub(crate) fn sh_langsys(b: &[u8], script_off: i32, lang: i32) -> i32 {
     // The LangSys for a language, falling back to the script's default
     // one. `dflt` names the default explicitly and is the same thing.
     // 
-    // S4: A BCP 47 SUBTAG TRIES ITS OPENTYPE TAGS IN ORDER
-    // (`nome.lttable`, HarfBuzz's `hb_ot_tags_from_language` and
+    // S4: A LANGUAGE TRIES ITS OPENTYPE TAGS IN ORDER (`sh-lang-tag`,
+    // HarfBuzz's `hb_ot_tags_from_script_and_language` and
     // `hb_ot_layout_script_select_language`): `mr` asks for `MAR `,
-    // and a three-letter subtag the table does not name for its own
-    // letters upper-cased -- unless the table blocks it. HarfBuzz asks
-    // for at most three.
+    // `zh-HK` for `ZHH `, a blocked subtag for nothing.
     let mut found: i32 = -1;
-    if sh_bcp47_key(lang) == 1 {
-        let row: i32 = lt_first(lang);
-        if row >= 0 {
-            let mut k: i32 = row;
-            while (found < 0) && ((k < (row + 3)) && (lt_key_at(k) == lang)) {
-                if lt_tag_at(k) != 0 {
-                    found = sh_langsys_record(b, script_off, lt_tag_at(k));
-                }
-                k += 1;
-            }
-        } else if ((lang % 256) == 32) && (((lang / 256) % 256) != 32) {
-            found = sh_langsys_record(b, script_off, lang - 538976256);
+    let mut k: i32 = 0;
+    while (found < 0) && (k < 3) {
+        let tag: i32 = sh_lang_tag(lang, k);
+        if tag == 0 {
+            k = 3;
+        } else {
+            found = sh_langsys_record(b, script_off, tag);
+            k += 1;
         }
-    } else if lang != sh_tag_dflt_lang() {
-        found = sh_langsys_record(b, script_off, lang);
     }
     if found >= 0 {
         return found;
@@ -6813,7 +6847,7 @@ pub fn sh_thai_preprocess(cps: &mut crate::port::Cells, cls: &mut crate::port::C
     // NIKHAHIT moved back over the above-base marks before it, and what
     // it moved over and the grapheme before take one cluster (Uniscribe's
     // behaviour, not the OpenType Thai specification's). The PUA
-    // fallback for a font with no Thai GSUB is not done.
+    // fallback for a face with no Thai GSUB follows (`sh-thai-pua`).
     crate::port::cells_drop(out, 0);
     crate::port::cells_drop(ocls, 0);
     // A merge that reaches the last character written goes on into
@@ -6860,6 +6894,176 @@ pub fn sh_thai_preprocess(cps: &mut crate::port::Cells, cls: &mut crate::port::C
         } else {
             crate::port::cells_push(out, cp);
             crate::port::cells_push(ocls, cl);
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) static SH_THAI_PUA_ROWS: [i32; 108] = [
+    1, 3656, 63242, 63627,
+    1, 3657, 63243, 63630,
+    1, 3658, 63244, 63633,
+    1, 3659, 63245, 63636,
+    1, 3660, 63246, 63639,
+    1, 3640, 63256, 63643,
+    1, 3641, 63257, 63644,
+    1, 3642, 63258, 63645,
+    3, 3656, 63237, 63628,
+    3, 3657, 63238, 63631,
+    3, 3658, 63239, 63634,
+    3, 3659, 63240, 63637,
+    3, 3660, 63241, 63640,
+    2, 3656, 63251, 63626,
+    2, 3657, 63252, 63629,
+    2, 3658, 63253, 63632,
+    2, 3659, 63254, 63635,
+    2, 3660, 63255, 63638,
+    2, 3633, 63248, 63620,
+    2, 3636, 63233, 63621,
+    2, 3637, 63234, 63622,
+    2, 3638, 63235, 63623,
+    2, 3639, 63236, 63624,
+    2, 3655, 63250, 63625,
+    2, 3661, 63249, 63641,
+    4, 3597, 63247, 63642,
+    4, 3600, 63232, 63646
+];
+pub(crate) fn sh_thai_consonant(u: i32) -> i32 {
+    // 0 NC, 1 AC (an ascender), 2 RC (a removable descender), 3 DC (a
+    // strict descender), 4 not a consonant.
+    if (u == 3611) || ((u == 3613) || (u == 3615)) {
+        return 1;
+    }
+    if (u == 3597) || (u == 3600) {
+        return 2;
+    }
+    if (u == 3598) || (u == 3599) {
+        return 3;
+    }
+    if (u >= 3585) && (u <= 3630) {
+        return 0;
+    }
+    return 4;
+}
+pub(crate) fn sh_thai_mark(u: i32) -> i32 {
+    // 0 AV (above vowel), 1 BV (below vowel), 2 T (tone), 3 not a mark.
+    if (u == 3633) || (((u >= 3636) && (u <= 3639)) || ((u == 3655) || ((u >= 3661) && (u <= 3662)))) {
+        return 0;
+    }
+    if (u >= 3640) && (u <= 3642) {
+        return 1;
+    }
+    if (u >= 3656) && (u <= 3660) {
+        return 2;
+    }
+    return 3;
+}
+pub(crate) fn sh_thai_above_edge(state: i32, mark: i32) -> i32 {
+    // `thai_above_state_machine`: action * 4 + next state (T0..T3).
+    if state == 0 {
+        if mark == 0 {
+            return 3;
+        }
+        if mark == 1 {
+            return 0;
+        }
+        return 7;
+    }
+    if state == 1 {
+        if mark == 0 {
+            return 10;
+        }
+        if mark == 1 {
+            return 1;
+        }
+        return 14;
+    }
+    if state == 2 {
+        if mark == 0 {
+            return 3;
+        }
+        if mark == 1 {
+            return 2;
+        }
+        return 11;
+    }
+    return 3;
+}
+pub(crate) fn sh_thai_below_edge(state: i32, mark: i32) -> i32 {
+    // `thai_below_state_machine`: action * 4 + next state (B0..B2).
+    if state == 0 {
+        if mark == 1 {
+            return 2;
+        }
+        return 0;
+    }
+    if state == 1 {
+        if mark == 1 {
+            return 18;
+        }
+        return 1;
+    }
+    if mark == 1 {
+        return 6;
+    }
+    return 2;
+}
+pub(crate) fn sh_thai_pua_of(b: &[u8], u: i32, action: i32) -> i32 {
+    let mut r: i32 = 0;
+    while r < 27 {
+        if (SH_THAI_PUA_ROWS[(r * 4 + 0) as usize] == action) && (SH_THAI_PUA_ROWS[(r * 4 + 1) as usize] == u) {
+            if glyph_for(b, SH_THAI_PUA_ROWS[(r * 4 + 2) as usize]) > 0 {
+                return SH_THAI_PUA_ROWS[(r * 4 + 2) as usize];
+            }
+            if glyph_for(b, SH_THAI_PUA_ROWS[(r * 4 + 3) as usize]) > 0 {
+                return SH_THAI_PUA_ROWS[(r * 4 + 3) as usize];
+            }
+            return u;
+        }
+        r += 1;
+    }
+    return u;
+}
+pub fn sh_thai_pua(b: &[u8], mut cps: &mut crate::port::Cells) -> i32 {
+    // The fallback over the preprocessed characters, in place.
+    let mut above: i32 = 3;
+    let mut below: i32 = 2;
+    let mut base: i32 = 0;
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(cps) {
+        let u: i32 = crate::port::cells_at(cps, i);
+        let mark: i32 = sh_thai_mark(u);
+        if mark == 3 {
+            let ct: i32 = sh_thai_consonant(u);
+            above = 0;
+            if ct == 1 {
+                above = 1;
+            }
+            if ct == 4 {
+                above = 3;
+            }
+            below = 0;
+            if ct == 2 {
+                below = 1;
+            }
+            if ct >= 3 {
+                below = 2;
+            }
+            base = i;
+        } else {
+            let ae: i32 = sh_thai_above_edge(above, mark);
+            let be: i32 = sh_thai_below_edge(below, mark);
+            let mut action: i32 = ae / 4;
+            above = ae % 4;
+            below = be % 4;
+            if action == 0 {
+                action = be / 4;
+            }
+            if action == 4 {
+                crate::port::cells_set(cps, base, sh_thai_pua_of(b, crate::port::cells_at(cps, base), 4));
+            } else if action > 0 {
+                crate::port::cells_set(cps, i, sh_thai_pua_of(b, u, action));
+            }
         }
         i += 1;
     }
@@ -7128,6 +7332,12 @@ pub(crate) fn sh_shape_native(b: &[u8], cps: &mut crate::port::Cells, script: i3
         sh_pre_clusters(cps, cls);
         if kind == 5 {
             sh_thai_preprocess(cps, cls, pre, pcls);
+            // `found_script` false: no GSUB, or none naming `thai`.
+            if script == 1952997737 {
+                if (gsub < 0) || (sh_script_record(b, gsub, script) < 0) {
+                    sh_thai_pua(b, pre);
+                }
+            }
             sh_normalize_c(b, pre, pcls, norm, work);
         } else {
             if kind <= 2 {

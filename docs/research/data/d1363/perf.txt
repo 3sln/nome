@@ -1,0 +1,10 @@
+D1363 vs 0bb89c60 (main before D1363), five interleaved rounds, driver-go --stage=render, CPU s (children user+sys). small60 = smalldoc.py 0..59, book12 = benchbook.py 12, book12-lang = the same with <html lang=zh-Hant-HK> (every box reads the whole tag through the multi-subtag rules).
+small60 base: min 1.515 median 1.537  1.542 1.537 1.648 1.522 1.515
+small60 head: min 1.499 median 1.543  1.649 1.499 1.546 1.536 1.543
+small60 outputs identical: True
+book12 base: min 0.647 median 0.684  0.717 0.647 0.649 0.741 0.684
+book12 head: min 0.647 median 0.675  0.679 0.647 0.667 0.685 0.675
+book12 outputs identical: True
+book12-lang base: min 0.634 median 0.665  0.685 0.660 0.676 0.634 0.665
+book12-lang head: min 0.643 median 0.674  0.674 0.725 0.657 0.643 0.677
+book12-lang outputs identical: True

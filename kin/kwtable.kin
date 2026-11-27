@@ -36,7 +36,7 @@
          [unicode-bidi "normal" "embed" "isolate" "bidi-override"
           "isolate-override" "plaintext"]
          [special-casing "tr" "az" "lt"]
-         [hyphen-language "en" "de" "fr" "es" "it" "nl" "pt" "da" "sv" "hu"]
+         [hyphen-language "en" "de" "fr" "es" "it" "nl" "pt" "da" "sv" "hu" "tr"]
          [lang-attr "lang"]
          [float-side "left" "right" "footnote" "-nome-column-footnote"]
          [out-of-flow "absolute" "fixed"]

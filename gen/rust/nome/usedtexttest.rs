@@ -179,7 +179,7 @@ fn test_text_transform_and_the_language() {
     add_attr(nodes, attrs, n3, 0, 4, 15, 3);
     crate::port::assert_eq(tt(rows, nodes, attrs, text, n0), (tt_uppercase() + tt_full_width()) + tt_lang_tr(), "uppercase full-width, in Turkish");
     crate::port::assert_eq(tt(rows, nodes, attrs, text, n1), tt_none(), "no case asked, so no language either");
-    crate::port::assert_eq(ut_hyphen_language(nodes, attrs, text, n1), -1, "TR has no dictionary");
+    crate::port::assert_eq(ut_hyphen_language(nodes, attrs, text, n1), 10, "TR is the Turkish dictionary (D1363)");
     crate::port::assert_eq(ut_hyphen_language(nodes, attrs, text, n2), 0, "en-GB uses the English dictionary");
     crate::port::assert_eq(ut_hyphen_language(nodes, attrs, text, n3), -1, "eng has no dictionary");
 }

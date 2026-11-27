@@ -255,7 +255,7 @@
                  "uppercase full-width, in Turkish")
       (assert-eq (tt rows nodes attrs text n1) (tt-none)
                  "no case asked, so no language either")
-      (assert-eq (ut-hyphen-language nodes attrs text n1) -1 "TR has no dictionary")
+      (assert-eq (ut-hyphen-language nodes attrs text n1) 10 "TR is the Turkish dictionary (D1363)")
       (assert-eq (ut-hyphen-language nodes attrs text n2) 0 "en-GB uses the English dictionary")
       (assert-eq (ut-hyphen-language nodes attrs text n3) -1 "eng has no dictionary"))))
 

@@ -1,0 +1,25 @@
+unit exit=0 FAIL=0 87s |   ok   one law, three languages
+shape exit=0 FAIL=0 9s |   shape: 1182176 of 1182176 (100.0%)
+engine exit=0 FAIL=0 83s |   engine: 4317 of 4317 (100.0%)
+limits exit=0 FAIL=0 112s |   ok   an oversized tree grant still refuses before host recursion -- the tree depth limit is 256 and this document reac
+identity exit=0 FAIL=0 80s |   ok   rust and go agree on a 20133482 byte Document
+driver exit=0 FAIL=0 164s |   ok   one CLI, built twice, answers the same bytes where the hosts agree
+check exit=0 FAIL=0 36s |   ok   one source, four languages, one answer
+harnesses exit=0 FAIL=0 85s |   ok   every program on a foreign runtime is capped
+fonts exit=0 FAIL=0 404s |   ok   native artifacts contain all 14 exact fonts; wasm contains none; npm package packed locally only
+textcomplete exit=0 FAIL=0 64s | 
+wasm exit=0 FAIL=0 81s |   ok   JS render awaits async expanders and external stylesheet resolution; returned PDF bytes are owned
+wpt exit=0 FAIL=0 37s | wpt PASS
+reftest exit=0 FAIL=0 47s | reftest PASS
+hyphen exit=0 FAIL=0 3s |   hyphen: 1287 of 1287 (100.0%)
+script exit=0 FAIL=0 1s |   script: 3342462 of 3342462 (100.0%)
+lines exit=0 FAIL=0 9s |   lines: 1884 of 1884 (100.0%)
+linebreak exit=0 FAIL=0 2s |   linebreak: 1152912 of 1152912 (100.0%)
+normalize exit=0 FAIL=0 1s |   normalize: 2613407 of 2613407 (100.0%)
+tables exit=0 FAIL=0 9s |   ok   every generated table matches its source data
+api-diff exit=0 FAIL=0 0s | ok embedder declarations and host/api-differences agree
+seams exit=0 FAIL=0 0s | 
+release-check exit=0 FAIL=0 2s | ok release laws 32
+docs --lint exit=0 FAIL=0 7s | ok adopter links and every fenced block classified; nine snippets match displayed code
+gen kin/hello.kin exit=0 FAIL=0 1s | 
+DONE

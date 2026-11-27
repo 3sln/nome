@@ -169,7 +169,7 @@ public static class Usedtexttest {
         Dom.AddAttr(nodes, attrs, n3, 0, 4, 15, 3);
         nome.Port.AssertEq(Tt(rows, nodes, attrs, text, n0), (Casemap.TtUppercase() + Casemap.TtFullWidth()) + Casemap.TtLangTr(), "uppercase full-width, in Turkish");
         nome.Port.AssertEq(Tt(rows, nodes, attrs, text, n1), Casemap.TtNone(), "no case asked, so no language either");
-        nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nodes, attrs, text, n1), -1, "TR has no dictionary");
+        nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nodes, attrs, text, n1), 10, "TR is the Turkish dictionary (D1363)");
         nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nodes, attrs, text, n2), 0, "en-GB uses the English dictionary");
         nome.Port.AssertEq(Usedtext.UtHyphenLanguage(nodes, attrs, text, n3), -1, "eng has no dictionary");
     }

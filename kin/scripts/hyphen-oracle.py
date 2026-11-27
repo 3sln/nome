@@ -61,7 +61,10 @@ def pattern_overlays(patterns):
         yield "".join(letters), scores, inserts
 
 
-def breaks(word, overlays, exceptions, left, right):
+def breaks(word, overlays, exceptions, left, right, turkic=False):
+    if turkic:
+        # SpecialCasing.txt's `tr` rows: dotless I, dotted capital I.
+        word = word.replace("I", "\u0131").replace("\u0130", "i")
     word = word.lower()
     added = {}
     if word in exceptions:
@@ -117,7 +120,8 @@ def main(root):
         overlays = list(pattern_overlays(patterns))
         right = 3 if lang == "pt" else 2
         for word in words:
-            print(dictionary, 2, right, word, breaks(word, overlays, exceptions, 2, right))
+            print(dictionary, 2, right, word,
+                  breaks(word, overlays, exceptions, 2, right, lang == "tr"))
 
 
 if __name__ == "__main__":

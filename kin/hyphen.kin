@@ -21,10 +21,10 @@
   (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.hyphtable :refer [hy-unit hy-dictionary]]
+            [nome.hyphtable :refer [hy-unit hy-dictionary hy-turkic-at hy-turkic-count]]
             [nome.casemap :refer [cm-map cm-lower]]
             [kin.lang :refer [defn return let set while if comment do
-                              and + - * < > <= >= == != quot rem]]))
+                              and or + - * < > <= >= == != quot rem]]))
 
 (defn ^:pub ^I32 hy-lower [^I32 cp]
   (comment "Keep the original English fast path.")
@@ -38,6 +38,11 @@
 
 (defn ^:pub ^I32 hy-right [^I32 dictionary]
   (return (hy-dictionary 0 dictionary 2)))
+
+(defn ^:pub ^I32 hy-turkic [^I32 dictionary]
+  (comment "1 for a dictionary whose words fold case as Turkish does (D1363).")
+  (if (or (< dictionary 0) (>= dictionary (hy-turkic-count 0))) (return 0))
+  (return (hy-turkic-at 0 dictionary 0)))
 
 ;; ------------------------------------------------------------ the trie
 ;;
@@ -138,6 +143,13 @@
     (do (cells-push dotted (hy-lower cp)) (return 0)))
   (if (== cp 8217)
     (do (cells-push dotted 39) (return 0)))
+  (comment "D1363: a Turkish word folds `I` to dotless `ı` and `İ` to `i`")
+  (comment "(SpecialCasing.txt's `tr` rows), where Unicode's default folds `I`")
+  (comment "to `i` and `İ` to two characters no pattern has. A decomposed `İ`")
+  (comment "(`I` U+0307) is already composed here (`nome.hyphen`'s NFC).")
+  (if (== (hy-turkic dictionary) 1)
+    (do (if (== cp 73) (do (cells-push dotted 305) (return 0)))
+        (if (== cp 304) (do (cells-push dotted 105) (return 0)))))
   (let [^I32 at (cells-len dotted)]
     (if (!= (cm-map (cm-lower) cp dotted) 1)
       (do (cells-drop dotted at) (cells-push dotted cp))))

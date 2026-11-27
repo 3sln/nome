@@ -23,6 +23,7 @@ use crate::nome::svgtextpath::*;
 use crate::nome::svgtextstyle::*;
 use crate::nome::textfaces::*;
 use crate::nome::textpass::*;
+use crate::nome::usedtext::*;
 use crate::nome::vectorpath::*;
 
 pub fn st_font_pack(ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
@@ -990,8 +991,30 @@ pub fn st_layout_mode(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
                 }
                 pc += 1;
             }
+            // B9, D1363: each character's content language reaches the shaper
+            // as an HTML paragraph's does (`tp-char-langs`): the nearest `lang`
+            // of the element that holds it, empty when all are `dflt`.
             let psize: i32 = crate::port::cells_at(sizes, 0);
-            tp_para_shape_config(faces, memo, chunk, levels, scripts, chface, sizes, psize, buf, pd, wc, &mut crate::port::Cells::new(), suppress_ligatures);
+            let langs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut lc: i32 = start;
+            let mut lang_el: i32 = -2;
+            let mut lang: i32 = tp_lang_dflt();
+            let mut any_lang: i32 = 0;
+            while lc < end {
+                if crate::port::cells_at(who, lc) != lang_el {
+                    lang_el = crate::port::cells_at(who, lc);
+                    lang = ut_ot_language(nodes, attrs, text, lang_el);
+                    if lang != tp_lang_dflt() {
+                        any_lang = 1;
+                    }
+                }
+                crate::port::cells_push(langs, lang);
+                lc += 1;
+            }
+            if any_lang == 0 {
+                crate::port::cells_drop(langs, 0);
+            }
+            tp_para_shape_langs(faces, memo, chunk, levels, scripts, chface, sizes, psize, buf, pd, wc, &mut crate::port::Cells::new(), suppress_ligatures, langs);
             pa_unicode_faced(chunk, buf, uni);
             while g < sh_buffer_len(buf) {
                 if crate::port::cells_at(sizes, sh_cluster_at(buf, g)) == 0 {

@@ -13,6 +13,7 @@ import (
 	"nome/svgdata"
 	"nome/svgstyle"
 	"nome/tags"
+	"nome/usedtext"
 	"nome/vectorpath"
 )
 
@@ -73,6 +74,15 @@ func slCopy(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, wa
 			var attr int32 = dom.AddAttr(own, oa, made, name, dom.AttrAt(attrs, a, dom.AfNameSpan()), value, dom.AttrAt(attrs, a, dom.AfValueSpan()))
 			dom.AttrPut(oa, attr, dom.AfNs(), dom.AttrAt(attrs, a, dom.AfNs()))
 			a = dom.AttrAt(attrs, a, dom.AfNext())
+		}
+		if depth == 0 {
+			var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+			var inherited int32 = usedtext.UtLangAttr(nodes, attrs, text, up)
+			if (inherited >= 0) && (usedtext.UtLangAttr(nodes, attrs, text, el) == inherited) {
+				var lname int32 = slText(text, dom.AttrAt(attrs, inherited, dom.AfName()), dom.AttrAt(attrs, inherited, dom.AfNameSpan()), ot)
+				var lvalue int32 = slText(text, dom.AttrAt(attrs, inherited, dom.AfValue()), dom.AttrAt(attrs, inherited, dom.AfValueSpan()), ot)
+				dom.AddAttr(own, oa, made, lname, dom.AttrAt(attrs, inherited, dom.AfNameSpan()), lvalue, dom.AttrAt(attrs, inherited, dom.AfValueSpan()))
+			}
 		}
 		for child >= 0 {
 			var copied int32 = slCopy(nodes, attrs, text, child, wanted, depth+1, own, oa, ot, selected)

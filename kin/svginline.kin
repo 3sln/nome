@@ -14,6 +14,7 @@
             [nome.propname :refer [property-row]]
             [nome.substitute :refer [su-value su-text]]
             [nome.tags :refer [tag-svg]]
+            [nome.usedtext :refer [ut-lang-attr]]
             [nome.svgasset :refer [sa-pack sa-context-set sa-unpack sa-restyle]]
             [kin.lang :refer [defn declarefn return let set while if do + - * quot < > <= >= == != and or]]))
 (defn ^:pub ^I32 sl-root [^Cells nodes ^I32 el]
@@ -44,6 +45,17 @@
                   ^I32 value (sl-text text (attr-at attrs a (af-value)) (attr-at attrs a (af-value-span)) ot)
                   ^I32 attr (add-attr own oa made name (attr-at attrs a (af-name-span)) value (attr-at attrs a (af-value-span)))]
               (attr-put oa attr (af-ns) (attr-at attrs a (af-ns))) (set a (attr-at attrs a (af-next)))))
+          ;; B9, D1363: an inline root's copy is a document of its own, so the
+          ;; content language its HTML ancestors give it (HTML's "language of
+          ;; a node", inherited) is written onto the copied root as `lang`
+          ;; where the root has none, and SVG text shapes in it.
+          (if (== depth 0)
+            (let [^I32 up (node-at nodes el (nf-parent))
+                  ^I32 inherited (ut-lang-attr nodes attrs text up)]
+              (if (and (>= inherited 0) (== (ut-lang-attr nodes attrs text el) inherited))
+                (let [^I32 lname (sl-text text (attr-at attrs inherited (af-name)) (attr-at attrs inherited (af-name-span)) ot)
+                      ^I32 lvalue (sl-text text (attr-at attrs inherited (af-value)) (attr-at attrs inherited (af-value-span)) ot)]
+                  (add-attr own oa made lname (attr-at attrs inherited (af-name-span)) lvalue (attr-at attrs inherited (af-value-span)))))))
           (while (>= child 0)
             (let [^I32 copied (sl-copy nodes attrs text child wanted (+ depth 1) own oa ot selected)]
               (if (== copied -2) (return -2)) (if (>= copied 0) (append-child own made copied))

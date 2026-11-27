@@ -27,6 +27,7 @@ import (
 	"nome/svgtextstyle"
 	"nome/textfaces"
 	"nome/textpass"
+	"nome/usedtext"
 	"nome/vectorpath"
 )
 
@@ -1053,8 +1054,30 @@ func StLayoutMode(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 				}
 				pc += 1
 			}
+			// B9, D1363: each character's content language reaches the shaper
+			// as an HTML paragraph's does (`tp-char-langs`): the nearest `lang`
+			// of the element that holds it, empty when all are `dflt`.
 			var psize int32 = port.CellsAt(sizes, 0)
-			textpass.TpParaShapeConfig(faces, memo, chunk, levels, scripts, chface, sizes, psize, buf, pd, wc, port.NewCells(), suppressLigatures)
+			var langs *port.Cells = port.NewCells()
+			var lc int32 = start
+			var langEl int32 = -2
+			var lang int32 = textpass.TpLangDflt()
+			var anyLang int32 = 0
+			for lc < end {
+				if port.CellsAt(who, lc) != langEl {
+					langEl = port.CellsAt(who, lc)
+					lang = usedtext.UtOtLanguage(nodes, attrs, text, langEl)
+					if lang != textpass.TpLangDflt() {
+						anyLang = 1
+					}
+				}
+				port.CellsPush(langs, lang)
+				lc += 1
+			}
+			if anyLang == 0 {
+				port.CellsDrop(langs, 0)
+			}
+			textpass.TpParaShapeLangs(faces, memo, chunk, levels, scripts, chface, sizes, psize, buf, pd, wc, port.NewCells(), suppressLigatures, langs)
 			para.PaUnicodeFaced(chunk, buf, uni)
 			for g < shape.ShBufferLen(buf) {
 				if port.CellsAt(sizes, shape.ShClusterAt(buf, g)) == 0 {

@@ -18,7 +18,8 @@
            [nome.csstokens :refer [css-tokenize]]
            [nome.metrics :refer [units-per-em hhea-ascender hhea-descender x-height advance bbox-x-min bbox-x-max bbox-y-min bbox-y-max]]
            [nome.textfaces :refer [tf-memo-init]]
-           [nome.textpass :refer [tp-script-runs tp-para-shape-config]]
+           [nome.textpass :refer [tp-script-runs tp-para-shape-langs tp-lang-dflt]]
+           [nome.usedtext :refer [ut-ot-language]]
            [nome.para :refer [pa-bidi-levels pa-unicode-faced pa-span]]
            [nome.bidi :refer [bd-reorder]]
            [nome.shape :refer [sh-default-features sh-buffer-len sh-glyph-at sh-cluster-at sh-hidden-at sh-advance-at sh-x-offset-at sh-y-offset-at]]
@@ -441,8 +442,19 @@
        (if (or (!= (cells-at who pc) (cells-at who start))
                 (or (!= (cells-at paint 43) 0) (!= (cells-at sizes (- pc start)) (cells-at sizes 0)))) (set suppress-ligatures 1))
        (set pc (+ pc 1)))))
-    (let [^I32 psize (cells-at sizes 0)]
-     (tp-para-shape-config faces memo chunk levels scripts chface sizes psize buf pd wc (new-cells) suppress-ligatures))
+    (comment "B9, D1363: each character's content language reaches the shaper")
+    (comment "as an HTML paragraph's does (`tp-char-langs`): the nearest `lang`")
+    (comment "of the element that holds it, empty when all are `dflt`.")
+    (let [^I32 psize (cells-at sizes 0) ^Cells langs (new-cells)
+          ^:mut ^I32 lc start ^:mut ^I32 lang-el -2 ^:mut ^I32 lang (tp-lang-dflt) ^:mut ^I32 any-lang 0]
+     (while (< lc end)
+      (do (if (!= (cells-at who lc) lang-el)
+           (do (set lang-el (cells-at who lc))
+               (set lang (ut-ot-language nodes attrs text lang-el))
+               (if (!= lang (tp-lang-dflt)) (set any-lang 1))))
+          (cells-push langs lang) (set lc (+ lc 1))))
+     (if (== any-lang 0) (cells-drop langs 0))
+     (tp-para-shape-langs faces memo chunk levels scripts chface sizes psize buf pd wc (new-cells) suppress-ligatures langs))
     (pa-unicode-faced chunk buf uni)
     (while (< g (sh-buffer-len buf))
      (do (if (== (cells-at sizes (sh-cluster-at buf g)) 0)
