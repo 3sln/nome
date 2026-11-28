@@ -1,0 +1,10 @@
+{
+ "before": "Go driver --stage=render at main ac678c5e",
+ "after": "Go driver --stage=render, D1379 tree rebased on ac678c5e",
+ "inputs": 1027,
+ "identical": 1026,
+ "changed": ["test/driver/render/doc.html"],
+ "timeouts": [],
+ "refused_both": 0,
+ "why": "its `position: absolute; writing-mode: vertical-rl` box in a horizontal page is now an orthogonal flow root, laid out vertically and placed by its turned size; no other tracked input holds an orthogonal positioned box, flex or grid item, caption, multicol root, replaced element or a vertical text-overflow line"
+}

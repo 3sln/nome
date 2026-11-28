@@ -2120,6 +2120,20 @@ public final class Round {
         }
         return wrote;
     }
+    public static int rdOrthoColumns(nome.Port.Cells model, nome.Port.Cells intr, int b, int constraint) {
+        int count = Blocklayout.bmAt(model, b, Blocklayout.bmMcCount());
+        int gap = Lu.luClamp(Blocklayout.bmAt(model, b, Blocklayout.bmMcGap()));
+        int lo = Blocklayout.blInAt(intr, b, Blocklayout.blInMin());
+        int hi = Blocklayout.blInAt(intr, b, Blocklayout.blInMax());
+        int cw = Ortho.orColumnWidth(count, Blocklayout.bmAt(model, b, Blocklayout.bmMcWidth()), gap, lo, hi, constraint);
+        int one = Ortho.orFit(lo, hi, constraint);
+        if (hi <= cw) {
+            nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmMcWidth(), cw);
+            return Ortho.orUsedInline(0, hi, 0);
+        }
+        nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmMcWidth(), one);
+        return one;
+    }
     public static int rdOrthoWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells parents, int inline, int room, int mode) {
         int n = Boxtree.bxCount(boxes);
         int b = 0;
@@ -2185,6 +2199,13 @@ public final class Round {
                         constraint = 0;
                     }
                     used = Blocklayout.bmClampInline(model, b, Ortho.orFit(Blocklayout.blInAt(intr, b, Blocklayout.blInMin()), Blocklayout.blInAt(intr, b, Blocklayout.blInMax()), constraint));
+                    // A MULTICOL ROOT (7.3.2's multi-column case): its used
+                    // column width from `or-column-width` over the constraint,
+                    // written as its `column-width` so layout keeps it.
+                    if (Multicol.muIsMulticol(Blocklayout.bmAt(model, b, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, b, Blocklayout.bmMcCount())) == 1) {
+                        int cused = rdOrthoColumns(model, intr, b, constraint);
+                        used = Blocklayout.bmClampInline(model, b, cused);
+                    }
                     if (used < 0) {
                         used = 0;
                     }
@@ -2296,7 +2317,9 @@ public final class Round {
             if (cb >= 0) {
                 wide = nome.Port.cellsAt(widths, cb) + ((Blocklayout.bmAt(model, cb, Blocklayout.bmEdgesInlineStart()) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart())) + (Blocklayout.bmAt(model, cb, Blocklayout.bmEdgesInlineEnd()) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineEnd())));
             }
-            if ((Sizing.szIsAuto(Blocklayout.bmPctOf(model, box)) == 1) && ((Blocklayout.bmAt(model, box, Blocklayout.bmShrunk()) == 1) || (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1))) {
+            // NOT AN ORTHOGONAL ONE (B9): its inline size is 7.3.2's, on
+            // the containing block's other axis (`rd-ortho-widths`).
+            if (((Sizing.szIsAuto(Blocklayout.bmPctOf(model, box)) == 1) && (Blocklayout.bmOrthoMode(model, box) < 0)) && ((Blocklayout.bmAt(model, box, Blocklayout.bmShrunk()) == 1) || (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1))) {
                 int ls = Layoutplans.mpEval(model, box, 102, wide, rdFxInset(rows, i, rdFxInlineStart(), rdFxInlineStartPct(), wide));
                 int le = Layoutplans.mpEval(model, box, 103, wide, rdFxInset(rows, i, rdFxInlineEnd(), rdFxInlineEndPct(), wide));
                 if ((ls != Positioned.poAuto()) || (le != Positioned.poAuto())) {
@@ -2372,7 +2395,17 @@ public final class Round {
             m = 0;
             while (m < take) {
                 int kid = rdFlexKid(boxes, kids, facts, b, start + m);
-                if (kid >= 0) {
+                // B9: AN ORTHOGONAL ITEM's used main size is its
+                // turned border box along the row, which `bl-flex-row`
+                // gives its fragment: kept in its basis cell, a length
+                // now, so a second resolve answers the same. Its own
+                // inline size stays 7.3.2's.
+                if ((kid >= 0) && (Blocklayout.bmOrthoMode(model, kid) >= 0)) {
+                    nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmFlexBasis(), nome.Port.cellsAt(target, m));
+                    nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmBasisPct(), Sizing.szAuto());
+                    nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmFlexLine(), ln);
+                }
+                if ((kid >= 0) && (Blocklayout.bmOrthoMode(model, kid) < 0)) {
                     nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), nome.Port.cellsAt(target, m));
                     Layoutplans.mpOwned(model, kid, 0);
                     // THE FLEXED WIDTH IS THE USED ONE, a percentage
@@ -2588,7 +2621,7 @@ public final class Round {
                     while (k < count) {
                         int kid = Boxtree.bxKid(boxes, kids, b, k);
                         if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
-                            if ((Sizing.szIsAuto(stretchCross) == 0) && (Blocklayout.bmAt(model, kid, Blocklayout.bmAlignSelf()) == Flexcross.caStretch())) {
+                            if (((Sizing.szIsAuto(stretchCross) == 0) && (Blocklayout.bmOrthoMode(model, kid) < 0)) && (Blocklayout.bmAt(model, kid, Blocklayout.bmAlignSelf()) == Flexcross.caStretch())) {
                                 Aspectratio.arRowHeight(model, kid, stretchCross);
                                 Layoutplans.mpStretch(model, kid, stretchCross);
                             }
@@ -2601,6 +2634,35 @@ public final class Round {
                             int lo = Blocklayout.bmAt(model, kid, Blocklayout.bmMinInlineSize());
                             int hi = Blocklayout.bmAt(model, kid, Blocklayout.bmMaxInlineSize());
                             int hyp = 0;
+                            int edges = (Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd())));
+                            int oedge = Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesBlockEnd());
+                            int ortho = Blocklayout.bmOrthoMode(model, kid);
+                            // B9: AN ORTHOGONAL ITEM's main axis is its own BLOCK
+                            // axis (css-writing-modes-4 7.3, css-flexbox-1 9.2):
+                            // its width there is its `height`-or-`width` that
+                            // runs along the row -- its block size, border box --
+                            // its content size its turned block size (`in-turn`,
+                            // a border box, so no edges of its own are added) and
+                            // its clamps its block ones. Only its margins, read in
+                            // the container's mode (`lo-orthogonal`), are extra.
+                            if (ortho >= 0) {
+                                int obs = Blocklayout.bmAt(model, kid, Blocklayout.bmBlockSize());
+                                int omin = Blocklayout.bmAt(model, kid, Blocklayout.bmMinBlock());
+                                int omax = Blocklayout.bmAt(model, kid, Blocklayout.bmMaxBlock());
+                                width = Sizing.szAuto();
+                                if ((Sizing.szIsAuto(obs) == 0) && ((obs >= 0) && (Blocklayout.bmContentBlock(model, kid) == 0))) {
+                                    width = obs + oedge;
+                                }
+                                hi = omax;
+                                if (omax >= 0) {
+                                    hi = omax + oedge;
+                                }
+                                lo = 0;
+                                if (omin > 0) {
+                                    lo = omin + oedge;
+                                }
+                                edges = Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()));
+                            }
                             if (Sizing.szIsAuto(width) == 0) {
                                 base = width;
                             }
@@ -2617,7 +2679,7 @@ public final class Round {
                             // AN AUTHORED `min-width: 0` IS NOUGHT (D1234,
                             // css-flexbox-1 4.5): only `auto` is the automatic
                             // minimum, which both used to read off the nought.
-                            if ((lo == 0) && (((Modelmeta.mmHeadAt(model, Layoutplans.mpAddress(kid)) < 0) && (Blocklayout.bmExplicitMin(model, kid) == 0)) || ((Layoutplans.mpFlags(model, kid) & 1) == 1))) {
+                            if ((lo == 0) && (((Modelmeta.mmHeadAt(model, Layoutplans.mpAddress(kid)) < 0) && ((ortho >= 0) || (Blocklayout.bmExplicitMin(model, kid) == 0))) || ((Layoutplans.mpFlags(model, kid) & 1) == 1))) {
                                 lo = imin;
                                 if (Sizing.szIsAuto(width) == 0) {
                                     if (width < lo) {
@@ -2625,7 +2687,7 @@ public final class Round {
                                     }
                                 }
                             }
-                            if (Aspectratio.arFlags(model, kid) != 0) {
+                            if ((Aspectratio.arFlags(model, kid) != 0) && (ortho < 0)) {
                                 if ((Blocklayout.bmAt(model, kid, Blocklayout.bmMinInlineSize()) == 0) || ((Aspectratio.arFlags(model, kid) & 32) == 32)) {
                                     lo = Aspectratio.arFlexMinimum(model, kid, imin, width);
                                 }
@@ -2647,7 +2709,7 @@ public final class Round {
                             nome.Port.cellsPush(items, Blocklayout.bmAt(model, kid, Blocklayout.bmFlexShrink()));
                             nome.Port.cellsPush(items, lo);
                             nome.Port.cellsPush(items, hi);
-                            nome.Port.cellsPush(items, (Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()))));
+                            nome.Port.cellsPush(items, edges);
                             got += 1;
                         }
                         k += 1;
@@ -3055,6 +3117,31 @@ public final class Round {
         }
         return n;
     }
+    public static int rdGridOrthoShift(nome.Port.Cells model, nome.Port.Cells intr, int kid, int w) {
+        // B9: where an ORTHOGONAL grid item sits in its `w`-wide area along
+        // the row axis -- `justify-self` `end` or `center` moves it by the
+        // room its turned size leaves (its definite block size and block
+        // edges, else its turned one, `in-turn`'s); a stretched one fills it
+        // (`bl-grid-ortho-stretch`). Its own inline size is 7.3.2's and is
+        // not written here.
+        int js = Blocklayout.bmAt(model, kid, Blocklayout.bmJustifySelf());
+        int fill = w - (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd())));
+        int obs = Blocklayout.bmAt(model, kid, Blocklayout.bmBlockSize());
+        int used = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
+        if ((Sizing.szIsAuto(obs) == 0) && ((obs >= 0) && (Blocklayout.bmContentBlock(model, kid) == 0))) {
+            used = obs + (Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesBlockEnd()));
+        }
+        if (used > fill) {
+            used = fill;
+        }
+        if (js == Flexcross.caFlexEnd()) {
+            return fill - used;
+        }
+        if (js == Flexcross.caCenter()) {
+            return (fill - used) / 2;
+        }
+        return 0;
+    }
     public static int rdGridWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells gridcols, nome.Port.Cells widths, nome.Port.Cells gpitems, nome.Port.Cells gpout, nome.Port.Cells gpgrid, nome.Port.Cells tracks, nome.Port.Cells rtracks, nome.Port.Cells gitems, nome.Port.Cells sizes, nome.Port.Cells gscratch, nome.Port.Cells subcols, int root, int inline, int dir) {
         // Every grid container's items placed and its columns sized
         // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
@@ -3261,9 +3348,21 @@ public final class Round {
                         // these tracks are about to decide, so the item
                         // contributes as `auto` -- and a picture's size
                         // cell, its natural width, is no definite one.
-                        if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid)) == 0) {
+                        if ((Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid)) == 0) && (Blocklayout.bmOrthoMode(model, kid) < 0)) {
                             if ((Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 1) && (Blocklayout.bmCompressible(model, kid) == 0)) {
                                 lo = Blocklayout.bmInlineOf(model, kid);
+                                hi = lo;
+                            }
+                        }
+                        // B9: AN ORTHOGONAL ITEM contributes its turned block
+                        // size (`in-turn`, a border box: no edges of its own
+                        // on this axis), or its definite block size and block
+                        // edges; only its margins are extra.
+                        if (Blocklayout.bmOrthoMode(model, kid) >= 0) {
+                            int obs = Blocklayout.bmAt(model, kid, Blocklayout.bmBlockSize());
+                            edge = Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()));
+                            if ((Sizing.szIsAuto(obs) == 0) && ((obs >= 0) && (Blocklayout.bmContentBlock(model, kid) == 0))) {
+                                lo = obs + (Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesBlockEnd()));
                                 hi = lo;
                             }
                         }
@@ -3324,65 +3423,70 @@ public final class Round {
                             w += Gridtrack.gtBase(sizes, col + c);
                             c += 1;
                         }
-                        int fill = w - ((Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()))));
-                        int auto = Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid));
-                        int js = Blocklayout.bmAt(model, kid, Blocklayout.bmJustifySelf());
-                        int used = fill;
-                        // `stretch` FILLS THE AREA and anything else
-                        // is `fit-content` (css-grid-1 §6.2, D963):
-                        // the max-content width, no less than the
-                        // min-content one, no more than the area --
-                        // and the space left moves it for `end` and
-                        // `center`. A definite width is its own.
-                        if (js != Flexcross.caStretch()) {
-                            used = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
-                            if (used > fill) {
-                                used = fill;
-                            }
-                            if (used < Blocklayout.blInAt(intr, kid, Blocklayout.blInMin())) {
-                                used = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
-                            }
+                        if (Blocklayout.bmOrthoMode(model, kid) >= 0) {
+                            x += rdGridOrthoShift(model, intr, kid, w);
                         }
-                        if (auto == 0) {
-                            used = Blocklayout.bmInlineOf(model, kid);
-                        }
-                        // AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
-                        // 11.1: the grid area is the item's containing
-                        // block), written as a length, as D1220 does for
-                        // an atomic inline whose containing block is
-                        // settled -- left a percentage, layout took it of
-                        // the grid container.
-                        if (Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 0) {
-                            used = Blocklayout.bmUsedInline(model, kid, w);
-                            nome.Port.cellsSet(model, at + Blocklayout.bmInlineSize(), used);
-                            nome.Port.cellsSet(model, at + Blocklayout.bmInlinePct(), Sizing.szAuto());
-                        }
-                        // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
-                        // (`img{max-width:100%}`): the walk resolved the
-                        // clamp against the container's content width,
-                        // before the tracks existed; scaled to the area it
-                        // is the same percentage of the right block.
-                        if ((Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 1) && (Blocklayout.bmCompressible(model, kid) == 1)) {
-                            int cmax = Blocklayout.bmAt(model, kid, Blocklayout.bmMaxInlineSize());
-                            int basis = nome.Port.cellsAt(widths, b);
-                            if ((cmax >= 0) && (basis > 0)) {
-                                int amax = Lu.luScale(cmax, w, basis);
-                                nome.Port.cellsSet(model, at + Blocklayout.bmMaxInlineSize(), amax);
-                                if (used > amax) {
-                                    used = amax;
+                        if (Blocklayout.bmOrthoMode(model, kid) < 0) {
+                            int fill = w - ((Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()))));
+                            int auto = Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid));
+                            int js = Blocklayout.bmAt(model, kid, Blocklayout.bmJustifySelf());
+                            int used = fill;
+                            // `stretch` FILLS THE AREA and anything else
+                            // is `fit-content` (css-grid-1 §6.2, D963):
+                            // the max-content width, no less than the
+                            // min-content one, no more than the area --
+                            // and the space left moves it for `end` and
+                            // `center`. A definite width is its own.
+                            if (js != Flexcross.caStretch()) {
+                                used = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
+                                if (used > fill) {
+                                    used = fill;
+                                }
+                                if (used < Blocklayout.blInAt(intr, kid, Blocklayout.blInMin())) {
+                                    used = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
                                 }
                             }
-                        }
-                        if (auto == 1) {
-                            if (Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 1) {
-                                nome.Port.cellsSet(model, at + Blocklayout.bmInlineSize(), used);
+                            if (auto == 0) {
+                                used = Blocklayout.bmInlineOf(model, kid);
                             }
-                        }
-                        if (js == Flexcross.caFlexEnd()) {
-                            x += fill - used;
-                        }
-                        if (js == Flexcross.caCenter()) {
-                            x += (fill - used) / 2;
+                            // AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
+                            // 11.1: the grid area is the item's containing
+                            // block), written as a length, as D1220 does for
+                            // an atomic inline whose containing block is
+                            // settled -- left a percentage, layout took it of
+                            // the grid container.
+                            if (Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 0) {
+                                used = Blocklayout.bmUsedInline(model, kid, w);
+                                nome.Port.cellsSet(model, at + Blocklayout.bmInlineSize(), used);
+                                nome.Port.cellsSet(model, at + Blocklayout.bmInlinePct(), Sizing.szAuto());
+                            }
+                            // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
+                            // (`img{max-width:100%}`): the walk resolved the
+                            // clamp against the container's content width,
+                            // before the tracks existed; scaled to the area it
+                            // is the same percentage of the right block.
+                            if ((Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 1) && (Blocklayout.bmCompressible(model, kid) == 1)) {
+                                int cmax = Blocklayout.bmAt(model, kid, Blocklayout.bmMaxInlineSize());
+                                int basis = nome.Port.cellsAt(widths, b);
+                                if ((cmax >= 0) && (basis > 0)) {
+                                    int amax = Lu.luScale(cmax, w, basis);
+                                    nome.Port.cellsSet(model, at + Blocklayout.bmMaxInlineSize(), amax);
+                                    if (used > amax) {
+                                        used = amax;
+                                    }
+                                }
+                            }
+                            if (auto == 1) {
+                                if (Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 1) {
+                                    nome.Port.cellsSet(model, at + Blocklayout.bmInlineSize(), used);
+                                }
+                            }
+                            if (js == Flexcross.caFlexEnd()) {
+                                x += fill - used;
+                            }
+                            if (js == Flexcross.caCenter()) {
+                                x += (fill - used) / 2;
+                            }
                         }
                         if (rdColSubgrid(gridcols, boxes, kid) == 1) {
                             rdSubgridRecord(subcols, model, sizes, kid, col + 1, span, gap);
@@ -5284,6 +5388,63 @@ public final class Round {
         }
         return Blocklayout.bmUsedInline(model, box, avail);
     }
+    public static int rdFxTurnedField(int om, int mode, int term) {
+        int side = Wm.wmPhysical(term, mode, Wm.wmLtr());
+        if (Wm.wmPhysical(Wm.lgInlineEnd(), om, Wm.wmLtr()) == side) {
+            return rdFxInlineEnd();
+        }
+        if (Wm.wmPhysical(Wm.lgBlockStart(), om, Wm.wmLtr()) == side) {
+            return rdFxBlockStart();
+        }
+        if (Wm.wmPhysical(Wm.lgBlockEnd(), om, Wm.wmLtr()) == side) {
+            return rdFxBlockEnd();
+        }
+        return rdFxInlineStart();
+    }
+    public static int rdFxTurnedInset(nome.Port.Cells model, int box, nome.Port.Cells fixed, int i, int om, int mode, int term, int size) {
+        // That inset resolved against `size`, through the same `mp-eval` slot
+        // (100 block-start, 101 block-end, 102 inline-start, 103 inline-end of
+        // the row's order) `rd-fx-one` reads it by.
+        int f = rdFxTurnedField(om, mode, term);
+        int slot = 102;
+        if (f == rdFxInlineEnd()) {
+            slot = 103;
+        }
+        if (f == rdFxBlockStart()) {
+            slot = 100;
+        }
+        if (f == rdFxBlockEnd()) {
+            slot = 101;
+        }
+        return Layoutplans.mpEval(model, box, slot, size, rdFxInset(fixed, i, f, f + (rdFxInlineStartPct() - rdFxInlineStart()), size));
+    }
+    public static int rdFxOrtho(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob, int rtl) {
+        int box = rdFxAt(fixed, i, rdFxBox());
+        nome.Port.cellsDrop(fxtokens, 0);
+        nome.Port.cellsDrop(flts, 0);
+        int frag = Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, room, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+        int w = Fragment.frAt(frags, frag, Fragment.ffInlineSize());
+        int h = Fragment.frAt(frags, frag, Fragment.ffBlockSize());
+        int om = Blocklayout.bmOrthoMode(model, box);
+        int ls = rdFxTurnedInset(model, box, fixed, i, om, mode, Wm.lgInlineStart(), avail);
+        int le = rdFxTurnedInset(model, box, fixed, i, om, mode, Wm.lgInlineEnd(), avail);
+        int bs = rdFxTurnedInset(model, box, fixed, i, om, mode, Wm.lgBlockStart(), room);
+        int be = rdFxTurnedInset(model, box, fixed, i, om, mode, Wm.lgBlockEnd(), room);
+        Positioned.poInline(avail, 0, 0, 0, 0, w, ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), w, w, rtl, poi);
+        Positioned.poBlock(room, 0, 0, 0, 0, h, bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxAt(fixed, i, rdFxBlockHypo()), h, pob);
+        int pw = Geom.gmWidth(avail, room, mode);
+        int ph = Geom.gmHeight(avail, room, mode);
+        int cw = Geom.gmWidth(w, h, mode);
+        int ch = Geom.gmHeight(w, h, mode);
+        int li = oi + Positioned.poStart(poi);
+        int lb = ob + Positioned.poStart(pob);
+        nome.Port.cellsPush(placed, page);
+        nome.Port.cellsPush(placed, box);
+        nome.Port.cellsPush(placed, frag);
+        nome.Port.cellsPush(placed, Geom.gmX(li, lb, mode, Wm.wmLtr(), pw, ph, cw, ch));
+        nome.Port.cellsPush(placed, Geom.gmY(li, lb, mode, Wm.wmLtr(), pw, ph, cw, ch));
+        return frag;
+    }
     public static int rdFxOne(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob) {
         // One fixed box on one page, appended to the placements.
         // `oi` and `ob` are where the containing block's padding box starts
@@ -5301,6 +5462,10 @@ public final class Round {
         // lay the box's own contents out in its own mode.
         if (rdFxAt(fixed, i, rdFxDir()) != Wm.wmLtr()) {
             rtl = 1;
+        }
+        int om = Blocklayout.bmOrthoMode(model, box);
+        if ((om >= 0) && (om != mode)) {
+            return rdFxOrtho(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, page, i, avail, room, mode, dir, oi, ob, rtl);
         }
         // §10.3.7 against the PAGE AREA, which is what `avail` is here:
         // the same number `rd-page-frags` lays the root out in, because

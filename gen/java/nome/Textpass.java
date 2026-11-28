@@ -1853,6 +1853,9 @@ public final class Textpass {
         int ellipsisX = 0;
         int ellipsisLine = 0;
         int clipText = 0;
+        nome.Port.Cells emarker = nome.Port.newCells();
+        int markerUp = 0;
+        int markerCentre = 0;
         int li = 0;
         tpLineTable(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
         // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -1892,8 +1895,28 @@ public final class Textpass {
             }
         }
         nome.Port.cellsPush(vstart, nome.Port.cellsLen(visall));
-        if ((count == 1) && (Usedtext.utWritingMode(t, rows, el) == Wm.wmHorizontalTb())) {
-            int overflow = Overflowpaint.ovFlags(Overflowpaint.ovAxis(t, rows, el, Usedtext.usOverflowX()), Overflowpaint.ovAxis(t, rows, el, Usedtext.usOverflowY()));
+        // B9: AND A VERTICAL ONE (`orient` holds its characters' orientations):
+        // its inline axis is the page's vertical, so its inline overflow is
+        // `overflow-y`'s, and its marker is shaped in the line's own frame
+        // (`vt-marker`), upright or sideways as U+2026 would be.
+        if ((nome.Port.cellsLen(orient) > 0) && (Shape.shBufferLen(buf) > 0)) {
+            int mcl = Shape.shClusterAt(buf, 0);
+            int mtb = -1;
+            if ((mcl >= 0) && (mcl < nome.Port.cellsLen(owner))) {
+                mtb = nome.Port.cellsAt(owner, mcl);
+            }
+            markerUp = Vertical.vtMarkerUpright(t, rows, el);
+            if (mtb >= 0) {
+                markerCentre = (Para.paMetricAt(lmetrics, mtb, 0) - Para.paMetricAt(lmetrics, mtb, 1)) / 2;
+            }
+        }
+        if ((count == 1) && ((Usedtext.utWritingMode(t, rows, el) == Wm.wmHorizontalTb()) || (nome.Port.cellsLen(orient) > 0))) {
+            int ox = Overflowpaint.ovAxis(t, rows, el, Usedtext.usOverflowX());
+            int oy = Overflowpaint.ovAxis(t, rows, el, Usedtext.usOverflowY());
+            int overflow = Overflowpaint.ovFlags(ox, oy);
+            if (nome.Port.cellsLen(orient) > 0) {
+                overflow = Overflowpaint.ovFlags(oy, ox);
+            }
             // CD22: only `text-overflow: ellipsis` cuts the line at its own
             // edge, where the marker goes. `clip` (the initial value) clips
             // inline content at the block's overflow clip edge (css-overflow-3
@@ -1909,8 +1932,8 @@ public final class Textpass {
                     clipText = 1;
                 }
                 if (Usedtext.utWord(t, rows, el, Usedtext.usTextOverflow(), Kwtable.kwtTextOverflow()) == 1) {
-                    int font = Cmap.glyphFor((faces)[pface], 8230);
-                    int markWidth = Lu.luScale(Metrics.advance((faces)[pface], font), size, Metrics.unitsPerEm((faces)[pface]));
+                    int font = Vertical.vtMarker((faces)[pface], Cmap.glyphFor((faces)[pface], 8230), size, markerCentre, markerUp, emarker);
+                    int markWidth = nome.Port.cellsAt(emarker, 1);
                     int lineOrigin = x0 + Para.paLineOffset(cps, buf, out, 0, align, rtl, nome.Port.cellsAt(bavail, 0), indent);
                     if (Ellipsis.elPlan(cps, buf, visall, lineOrigin, x0, x0 + nome.Port.cellsAt(bavail, 0), rtl, markWidth, ellipsisPlan) == 1) {
                         ellipsisGlyph = font;
@@ -1928,8 +1951,8 @@ public final class Textpass {
             int left = x0 + nome.Port.cellsAt(bstart, last);
             int room = nome.Port.cellsAt(bavail, last);
             int lineOrigin = left + Para.paLineOffset(cps, buf, out, last, align, rtl, room, indent);
-            int font = Cmap.glyphFor((faces)[pface], 8230);
-            int markWidth = Lu.luScale(Metrics.advance((faces)[pface], font), size, Metrics.unitsPerEm((faces)[pface]));
+            int font = Vertical.vtMarker((faces)[pface], Cmap.glyphFor((faces)[pface], 8230), size, markerCentre, markerUp, emarker);
+            int markWidth = nome.Port.cellsAt(emarker, 1);
             int vfrom = nome.Port.cellsAt(vstart, last);
             int vto = nome.Port.cellsAt(vstart, last + 1);
             nome.Port.Cells lastvis = nome.Port.newCells();
@@ -2184,12 +2207,18 @@ public final class Textpass {
                         nome.Port.cellsPush(runs, pface);
                         nome.Port.cellsPush(runs, size);
                         nome.Port.cellsPush(runs, colour);
-                        nome.Port.cellsPush(runs, ellipsisX);
-                        nome.Port.cellsPush(runs, markerY);
+                        if (nome.Port.cellsLen(emarker) >= 4) {
+                            nome.Port.cellsPush(runs, ellipsisX + nome.Port.cellsAt(emarker, 2));
+                            nome.Port.cellsPush(runs, markerY - nome.Port.cellsAt(emarker, 3));
+                        } else {
+                            nome.Port.cellsPush(runs, ellipsisX);
+                            nome.Port.cellsPush(runs, markerY);
+                        }
                         nome.Port.cellsPush(runs, x0);
                         nome.Port.cellsPush(runs, x0 + nome.Port.cellsAt(bavail, 0));
                         nome.Port.cellsPush(runs, ellipsisOnce);
                         ellipsisOnce = 1;
+                        nome.Port.cellsPush(runs, markerUp);
                     }
                     if (ks > 0) {
                         int sat = nome.Port.cellsLen(runs);

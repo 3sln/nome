@@ -571,11 +571,35 @@ pub(crate) fn lo_item_parent(nodes: &mut crate::port::Cells, present: &mut crate
     }
     return -1;
 }
+pub(crate) fn lo_row_el(nodes: &mut crate::port::Cells, present: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, el: i32) -> i32 {
+    // B9: whose writing mode an element's row is read in. Its own, but for
+    // a REPLACED element, an inline SVG root or a `<math>` root set in a
+    // perpendicular parent: an atomic box has no flow of its own for its
+    // mode to lay out (css-writing-modes-4 7.3 sizes it in its containing
+    // block's axes), and its `width` and `height` are physical, so it is
+    // read in its parent's mode -- else the parent took its height for its
+    // width and set it transposed. Answers that element.
+    if el < 0 {
+        return el;
+    }
+    if (pf_image_width(imgs, el) < 0) && ((sl_root(nodes, el) == 0) && (md_math(nodes, el) == 0)) {
+        return el;
+    }
+    let pel: i32 = lo_item_parent(nodes, present, el);
+    if pel < 0 {
+        return el;
+    }
+    if or_perpendicular(lo_mode(wmd, el), lo_mode(wmd, pel)) == 0 {
+        return el;
+    }
+    return pel;
+}
 pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, present: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: i32, el: i32, isroot: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // One element's (or text node's) facts and model row; see
     // `lo-layout-facts`.
-    let mode: i32 = lo_mode(wmd, el);
-    let used: i32 = wm_used_dir(mode, lo_dir(wmd, el), wm_mixed());
+    let mel: i32 = lo_row_el(nodes, present, imgs, wmd, el);
+    let mode: i32 = lo_mode(wmd, mel);
+    let used: i32 = wm_used_dir(mode, lo_dir(wmd, mel), wm_mixed());
     let mbs: i32 = ul_edge(t, rows, lens, el, ul_margin(), lg_block_start(), mode, used);
     let mbe: i32 = ul_edge(t, rows, lens, el, ul_margin(), lg_block_end(), mode, used);
     let mis: i32 = ul_edge(t, rows, lens, el, ul_margin(), lg_inline_start(), mode, used);
@@ -1041,6 +1065,22 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
         if (ok == 1) && (bx_at(boxes, b, bf_inner()) == it_table_cell()) {
             cell = 1;
         }
+        // B9: AN ABSOLUTELY POSITIONED OR FIXED BOX too, whatever its
+        // parent: a block container (its outer half may be the inline
+        // placeholder's, CSS 2.1 9.7 blockifies it) sized by 7.3.2 and
+        // placed by its turned size (`rd-fx-one`).
+        if (ok == 1) && (cell == 0) {
+            if ut_word(t, rows, el, us_position(), kwt_out_of_flow()) >= 0 {
+                cell = 2;
+                if (bx_at(boxes, b, bf_inner()) != it_flow()) && (bx_at(boxes, b, bf_inner()) != it_flow_root()) {
+                    ok = 0;
+                }
+            }
+        }
+        // B9: A CAPTION too, a block container in its table's wrapper.
+        if (ok == 1) && ((cell == 0) && (bx_at(boxes, b, bf_inner()) == it_table_caption())) {
+            cell = 3;
+        }
         if (ok == 1) && (cell == 0) {
             if bx_at(boxes, b, bf_outer()) != ot_block() {
                 ok = 0;
@@ -1048,7 +1088,9 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
             if (bx_at(boxes, b, bf_inner()) != it_flow()) && (bx_at(boxes, b, bf_inner()) != it_flow_root()) {
                 ok = 0;
             }
-            if (bx_at(boxes, pb, bf_inner()) != it_flow()) && ((bx_at(boxes, pb, bf_inner()) != it_flow_root()) && (bx_at(boxes, pb, bf_inner()) != it_table_cell())) {
+            // B9: OR A FLEX OR GRID ITEM, its main or column size its
+            // turned block size (`rd-flex-widths`, `rd-grid-widths`).
+            if ((bx_at(boxes, pb, bf_inner()) != it_flow()) && (bx_at(boxes, pb, bf_inner()) != it_flex())) && (((bx_at(boxes, pb, bf_inner()) != it_flow_root()) && (bx_at(boxes, pb, bf_inner()) != it_grid())) && (bx_at(boxes, pb, bf_inner()) != it_table_cell())) {
                 ok = 0;
             }
             // D1359: OR A FLOAT, sized by 7.3.2 like an in-flow root
@@ -1059,9 +1101,6 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
             }
         }
         if ok == 1 {
-            if mu_is_multicol(bm_at(model, b, bm_mc_width()), bm_at(model, b, bm_mc_count())) == 1 {
-                ok = 0;
-            }
             if pf_image_width(imgs, el) >= 0 {
                 ok = 0;
             }
@@ -1242,7 +1281,8 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         let el: i32 = bx_at(boxes, b, bf_el());
         if pf_image_width(imgs, el) >= 0 {
             if lo_picture_deferred(t, rows, lens, el) == 1 {
-                let mode: i32 = lo_mode(wmd, el);
+                let rel: i32 = lo_row_el(nodes, present, imgs, wmd, el);
+                let mode: i32 = lo_mode(wmd, rel);
                 let rw: i32 = pf_natural(imgs, el, 2);
                 let rh: i32 = pf_natural(imgs, el, 3);
                 let nw: i32 = pf_natural(imgs, el, 0);

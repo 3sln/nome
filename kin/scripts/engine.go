@@ -17112,6 +17112,138 @@ func main() {
       check("B9 vertical: an auto start margin puts an orthogonal flow root at its parent's end",
         vtape(ecjk, hdoc("", `<p style="margin-left:auto">日</p>`), hmedium),
         "82@30400,7040")
+      // ORTHOGONAL POSITIONED BOXES (css-writing-modes-4 7.3): a vertical-rl
+      // `<p>` that is absolutely positioned or fixed is laid out in its own
+      // mode at 7.3.2's inline size (250px, its max-content) and its offsets
+      // solved on its TURNED box, one 125px column (8000 LU) wide and 250px
+      // tall. `right: 0` in the 600px containing block puts it at 38400 -
+      // 8000 = 30400; `top/left: 10px` at 640, its glyphs 640 + 7040 down;
+      // `bottom: 0` on the 2000px page at 128000 - 16000 = 112000 (+ 7040);
+      // with no offsets it sits at its static position, below the 125px
+      // block (8000 + 7040). At main each was laid out horizontally.
+      check("B9 vertical: an orthogonal absolute box is placed by its turned size",
+        vtape(ecjk, hdoc("", `<div style="position:relative"><p style="position:absolute;top:0;right:0">日本</p></div><div>日</div>`), hmedium),
+        "82@0,7488 82@30400,7040 85@30400,15040")
+      check("B9 vertical: an orthogonal absolute box's top and left are its parent's",
+        vtape(ecjk, hdoc("", `<div style="position:relative"><p style="position:absolute;top:10px;left:10px">日本</p></div><div>日</div>`), hmedium),
+        "82@0,7488 82@640,7680 85@640,15680")
+      check("B9 vertical: an orthogonal fixed box's bottom is solved on its turned size",
+        vtape(ecjk, hdoc("", `<p style="position:fixed;bottom:0;right:0">日本</p>`), hmedium),
+        "82@30400,119040 85@30400,127040")
+      check("B9 vertical: an orthogonal absolute box with no offsets is at its static position",
+        vtape(ecjk, hdoc("", `<div>日</div><p style="position:absolute">日本</p>`), hmedium),
+        "82@0,7488 82@0,15040 85@0,23040")
+      // ORTHOGONAL FLEX ITEMS (css-flexbox-1 9 over 7.3): in a row the
+      // item's main size is its block size -- its turned 125px column as
+      // the content size (main 8000, the next item at 8000), `flex: 0 0
+      // 200px` (12800, its line at its block-start side, 12800 - 8000), or
+      // grown to the 475px the 125px item leaves (30400, line at 22400, the
+      // background filling it). In a column its main size is its inline
+      // size and `stretch` makes it as wide as the line (its column at the
+      // right, 38400 - 8000); growing it to the 600px column's rest makes
+      // it 30400 tall. At main each was a horizontal box.
+      check("B9 vertical: an orthogonal flex row item's main size is its block size",
+        vtape(ecjk, hdoc("", `<div style="display:flex"><p>日本</p><div>日</div></div>`), hmedium),
+        "82@0,7040 85@0,15040 82@8000,7488")
+      check("B9 vertical: an orthogonal flex row item's basis is along its block axis",
+        vtape(ecjk, hdoc("", `<div style="display:flex"><p style="flex:0 0 200px">日本</p><div>日</div></div>`), hmedium),
+        "82@4800,7040 85@4800,15040 82@12800,7488")
+      check("B9 vertical: an orthogonal flex row item grows along its block axis",
+        vpaint(ecjk, hdoc("", `<div style="display:flex"><p style="flex:1;background:#f00">日本</p><div>日</div></div>`), hmedium, true, 0),
+        "fill 0..30400,0..16000 82@22400,7040 85@22400,15040 82@30400,7488")
+      check("B9 vertical: an orthogonal flex column item is stretched across its line",
+        vtape(ecjk, hdoc("", `<div style="display:flex;flex-direction:column"><p>日本</p><div>日</div></div>`), hmedium),
+        "82@30400,7040 85@30400,15040 82@0,23488")
+      check("B9 vertical: an unstretched orthogonal flex column item keeps its inline size",
+        vtape(ecjk, hdoc("", `<div style="display:flex;flex-direction:column;align-items:flex-start"><p>日本</p><div>日</div></div>`), hmedium),
+        "82@0,7040 85@0,15040 82@0,23488")
+      check("B9 vertical: an orthogonal flex column item grows along its inline axis",
+        vpaint(ecjk, hdoc("", `<div style="display:flex;flex-direction:column;height:600px"><p style="flex:1;background:#f00">日本</p><div>日</div></div>`), hmedium, true, 0),
+        "fill 0..38400,0..30400 82@30400,7040 85@30400,15040 82@0,37888")
+      // ORTHOGONAL GRID ITEMS (css-grid-2 over 7.3): an item's column
+      // contribution is its turned block size, so two `auto` columns of
+      // 8000 share the 22400 left (19200 each) and the stretched item fills
+      // its column (its line at 19200 - 8000); `justify-self: end` in a
+      // 300px column puts its 8000 at 19200 - 8000 and the `auto` column
+      // takes the rest. At main its contribution was its 250px inline size.
+      check("B9 vertical: an orthogonal grid item contributes its block size and stretches",
+        vtape(ecjk, hdoc("", `<div style="display:grid;grid-template-columns:auto auto"><p>日本</p><div>日</div></div>`), hmedium),
+        "82@11200,7040 85@11200,15040 82@19200,7488")
+      check("B9 vertical: an orthogonal grid item is justified on its turned size",
+        vtape(ecjk, hdoc("", `<div style="display:grid;grid-template-columns:300px auto"><p style="justify-self:end">日本</p><div>日</div></div>`), hmedium),
+        "82@11200,7040 85@11200,15040 82@19200,7488")
+      // AN ORTHOGONAL MULTICOL ROOT whose content does not wrap at its
+      // used column width (7.3.2: or-column-width over the 2000px fallback,
+      // 750px for its six ideographs) is its max-content inline size, one
+      // column. AN ORTHOGONAL CAPTION is a column 125px wide and 250px tall
+      // above its table. AN ORTHOGONAL REPLACED ELEMENT keeps its physical
+      // size: the block after a 100x50 vertical SVG is 50px down (at main
+      // its height was read as its 100px inline size).
+      check("B9 vertical: an orthogonal multicol root that does not wrap is one column",
+        vtape(ecjk, hdoc("", `<div style="columns:2;column-gap:0;writing-mode:vertical-rl"><div>日本語日本語</div></div>`), hmedium),
+        "82@0,7040 85@0,15040 92@0,23040 82@0,31040 85@0,39040 92@0,47040")
+      check("B9 vertical: an orthogonal caption is laid out in its own mode",
+        vtape(ecjk, hdoc("table,caption,td{font:125px/125px V}", `<table style="border-spacing:0"><caption style="writing-mode:vertical-rl">日本</caption><tr><td style="padding:0">日</table><div>日</div>`), hmedium),
+        "82@0,7040 85@0,15040 82@0,23488 82@0,31488")
+      check("B9 vertical: an orthogonal replaced element keeps its physical size",
+        vtape(ecjk, hdoc("", `<div><svg style="writing-mode:vertical-rl;display:block" width="100" height="50"><rect width="100" height="50" fill="red"/></svg></div><div>日</div>`), hmedium),
+        "82@0,10688")
+      // VERTICAL `text-overflow` (D1355's three pieces): a one-line paragraph
+      // 300px tall (its inline size) with `overflow: hidden; text-overflow:
+      // ellipsis` clips on `overflow-y` and keeps 日 (8000) and the marker
+      // (U+2026, UAX #50 `R`: sideways, its 1000-unit hmtx advance) inside
+      // 19200. Sideways it is drawn turned on the line's alphabetic baseline
+      // (38400 - 7488 = 30912 under vertical-rl, 8000 - 7488 under
+      // vertical-lr); upright (`text-orientation: upright`) it is its `vert`
+      // glyph (101, as a lone upright U+2026 is set) at its VORG origin. In
+      // an orthogonal flow root too. At main all six glyphs were drawn.
+      toe := ".e{height:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+      check("B9 vertical: text-overflow ellipsis cuts a vertical line on overflow-y",
+        vtape(ecjk, vdoc(toe, `<div class=e>日本語日本語</div>`), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}),
+        "82@30400,7040 28r@30912,8000")
+      // THE AXIS: `overflow-y: clip` alone cuts it, `overflow-x: clip` alone
+      // (its block axis) does not.
+      check("B9 vertical: overflow-y alone cuts a vertical line",
+        vtape(ecjk, vdoc(".e{height:300px;overflow-y:clip;text-overflow:ellipsis;white-space:nowrap}", `<div class=e>日本語日本語</div>`), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}),
+        "82@30400,7040 28r@30912,8000")
+      check("B9 vertical: overflow-x alone does not cut a vertical line",
+        vtape(ecjk, vdoc(".e{height:300px;overflow-x:clip;text-overflow:ellipsis;white-space:nowrap}", `<div class=e>日本語日本語</div>`), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}),
+        "82@30400,7040 85@30400,15040 92@30400,23040 82@30400,31040 85@30400,39040 92@30400,47040")
+      // AND THE CUT IS A PAGE CLIP along the line's inline extent -- the
+      // paragraph's 0..19200 down the page, unbounded across it -- inside
+      // the box's own overflow clip (its 125px column at 30400).
+      {
+        d := ecjk.Expand(vdoc(toe, `<div class=e>日本語日本語</div>`))
+        d.Resolve(ecjk)
+        pr := ecjk.Project(d, nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()})
+        tape := port.NewCells()
+        pr.DisplayList(ecjk, d, 0, tape)
+        var clips []string
+        for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+          if displaylist.DlOp(tape, at) != displaylist.DlClipPush() { continue }
+          pa := displaylist.DlClipPathAt(tape, at)
+          var x0, y0, x1, y1 int64 = 1 << 40, 1 << 40, -(1 << 40), -(1 << 40)
+          for k := int32(0); k < port.CellsAt(tape, pa+1); k++ {
+            x, y := int64(port.CellsAt(tape, pa+2+2*k)), int64(port.CellsAt(tape, pa+3+2*k))
+            x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+          }
+          clips = append(clips, fmt.Sprintf("%d..%d,%d..%d", x0, x1, y0, y1))
+        }
+        check("B9 vertical: a vertical text-overflow cut clips the line's inline extent", strings.Join(clips, " "),
+          "30400..38400,0..19200 -134217728..134217727,0..19200")
+      }
+      check("B9 vertical: an upright text-overflow marker is its vert glyph",
+        vtape(ecjk, vdoc(toe+".e{text-orientation:upright}", `<div class=e>日本語日本語</div>`), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}),
+        "82@30400,7040 101@30400,15040")
+      check("B9 vertical: text-overflow in vertical-lr turns the marker with its line",
+        vtape(ecjk, vdoc("html{writing-mode:vertical-lr}"+toe, `<div class=e>日本語日本語</div>`), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalLr(), Dir: wm.WmLtr()}),
+        "82@0,7040 28r@512,8000")
+      check("B9 vertical: text-overflow in sideways-rl",
+        vtape(ecjk, vdoc("html{writing-mode:sideways-rl}"+toe, `<div class=e>日本語日本語</div>`), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmSidewaysRl(), Dir: wm.WmLtr()}),
+        "82r@30912,0 28r@30912,8000")
+      check("B9 vertical: text-overflow in an orthogonal flow root",
+        vtape(ecjk, hdoc("", `<p style="height:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">日本語日本語</p>`), hmedium),
+        "82@0,7040 28r@512,8000")
       // VERTICAL-LR AND SIDEWAYS-LR (css-writing-modes-4 2.1, 5.1). The lines
       // stack left to right; a `vertical-lr` line keeps its over side on the
       // RIGHT, so each line is the `vertical-rl` line turned clockwise about
@@ -17210,6 +17342,19 @@ func main() {
       // row ignores). The tall medium, three columns of 32 ideographs over
       // two pages: every character, the last line's included, is inside the
       // page box.
+      // AND THE CUT LINE EXTRACTS AS WHAT IT SHOWS: the visible 日 and the
+      // marker's U+2026 (its glyph carries the character).
+      if need("pdftotext", "B9 vertical: a vertical text-overflow line extracts as its visible text and U+2026") {
+        pdf := ecjk.Render(vdoc(".e{height:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}", `<div class=e>日本語日本語</div>`), vmedium)
+        tmp, err := os.CreateTemp("", "nome-vertical-*.pdf")
+        if err != nil { panic(err) }
+        tmp.Write(pdf)
+        tmp.Close()
+        out, err := exec.Command("pdftotext", "-raw", tmp.Name(), "-").Output()
+        os.Remove(tmp.Name())
+        if err != nil { panic(err) }
+        check("B9 vertical: a vertical text-overflow line extracts as its visible text and U+2026", strings.Join(strings.Fields(string(out)), ""), "日…")
+      }
       if need("pdftotext", "B9 vertical: the PDF's text is in logical order") {
         long := strings.Repeat("日本語", 30)
         pdf := ecjk.Render(vdoc("", "日本AB語"+long+"END"), vmedium)

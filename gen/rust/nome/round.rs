@@ -2150,6 +2150,20 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
     }
     return wrote;
 }
+pub(crate) fn rd_ortho_columns(mut model: &mut crate::port::Cells, intr: &mut crate::port::Cells, b: i32, constraint: i32) -> i32 {
+    let count: i32 = bm_at(model, b, bm_mc_count());
+    let gap: i32 = lu_clamp(bm_at(model, b, bm_mc_gap()));
+    let lo: i32 = bl_in_at(intr, b, bl_in_min());
+    let hi: i32 = bl_in_at(intr, b, bl_in_max());
+    let cw: i32 = or_column_width(count, bm_at(model, b, bm_mc_width()), gap, lo, hi, constraint);
+    let one: i32 = or_fit(lo, hi, constraint);
+    if hi <= cw {
+        crate::port::cells_set(model, (b * bm_stride()) + bm_mc_width(), cw);
+        return or_used_inline(0, hi, 0);
+    }
+    crate::port::cells_set(model, (b * bm_stride()) + bm_mc_width(), one);
+    return one;
+}
 pub fn rd_ortho_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, inline: i32, room: i32, mode: i32) -> i32 {
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
@@ -2215,6 +2229,13 @@ pub fn rd_ortho_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::po
                     constraint = 0;
                 }
                 used = bm_clamp_inline(model, b, or_fit(bl_in_at(intr, b, bl_in_min()), bl_in_at(intr, b, bl_in_max()), constraint));
+                // A MULTICOL ROOT (7.3.2's multi-column case): its used
+                // column width from `or-column-width` over the constraint,
+                // written as its `column-width` so layout keeps it.
+                if mu_is_multicol(bm_at(model, b, bm_mc_width()), bm_at(model, b, bm_mc_count())) == 1 {
+                    let cused: i32 = rd_ortho_columns(model, intr, b, constraint);
+                    used = bm_clamp_inline(model, b, cused);
+                }
                 if used < 0 {
                     used = 0;
                 }
@@ -2326,7 +2347,9 @@ pub fn rd_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port
         if cb >= 0 {
             wide = crate::port::cells_at(widths, cb) + ((bm_at(model, cb, bm_edges_inline_start()) - bm_at(model, cb, bm_border_inline_start())) + (bm_at(model, cb, bm_edges_inline_end()) - bm_at(model, cb, bm_border_inline_end())));
         }
-        if (sz_is_auto(bm_pct_of(model, r#box)) == 1) && ((bm_at(model, r#box, bm_shrunk()) == 1) || (sz_is_auto(bm_inline_of(model, r#box)) == 1)) {
+        // NOT AN ORTHOGONAL ONE (B9): its inline size is 7.3.2's, on
+        // the containing block's other axis (`rd-ortho-widths`).
+        if ((sz_is_auto(bm_pct_of(model, r#box)) == 1) && (bm_ortho_mode(model, r#box) < 0)) && ((bm_at(model, r#box, bm_shrunk()) == 1) || (sz_is_auto(bm_inline_of(model, r#box)) == 1)) {
             let ls: i32 = mp_eval(model, r#box, 102, wide, rd_fx_inset(rows, i, rd_fx_inline_start(), rd_fx_inline_start_pct(), wide));
             let le: i32 = mp_eval(model, r#box, 103, wide, rd_fx_inset(rows, i, rd_fx_inline_end(), rd_fx_inline_end_pct(), wide));
             if (ls != po_auto()) || (le != po_auto()) {
@@ -2402,7 +2425,17 @@ pub(crate) fn rd_flex_lines(mut model: &mut crate::port::Cells, boxes: &mut crat
         m = 0;
         while m < take {
             let kid: i32 = rd_flex_kid(boxes, kids, facts, b, start + m);
-            if kid >= 0 {
+            // B9: AN ORTHOGONAL ITEM's used main size is its
+            // turned border box along the row, which `bl-flex-row`
+            // gives its fragment: kept in its basis cell, a length
+            // now, so a second resolve answers the same. Its own
+            // inline size stays 7.3.2's.
+            if (kid >= 0) && (bm_ortho_mode(model, kid) >= 0) {
+                crate::port::cells_set(model, (kid * bm_stride()) + bm_flex_basis(), crate::port::cells_at(target, m));
+                crate::port::cells_set(model, (kid * bm_stride()) + bm_basis_pct(), sz_auto());
+                crate::port::cells_set(model, (kid * bm_stride()) + bm_flex_line(), ln);
+            }
+            if (kid >= 0) && (bm_ortho_mode(model, kid) < 0) {
                 crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_size(), crate::port::cells_at(target, m));
                 mp_owned(model, kid, 0);
                 // THE FLEXED WIDTH IS THE USED ONE, a percentage
@@ -2618,19 +2651,48 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 while k < count {
                     let kid: i32 = bx_kid(boxes, kids, b, k);
                     if af_at(facts, kid, af_flow()) == 1 {
-                        if (sz_is_auto(stretch_cross) == 0) && (bm_at(model, kid, bm_align_self()) == ca_stretch()) {
+                        if ((sz_is_auto(stretch_cross) == 0) && (bm_ortho_mode(model, kid) < 0)) && (bm_at(model, kid, bm_align_self()) == ca_stretch()) {
                             ar_row_height(model, kid, stretch_cross);
                             mp_stretch(model, kid, stretch_cross);
                         }
                         let basis: i32 = bm_at(model, kid, bm_flex_basis());
                         let containing_width: i32 = crate::port::cells_at(widths, b);
                         let allocated_width: i32 = bm_used_inline(model, kid, containing_width);
-                        let width: i32 = mp_base(model, kid, 0, containing_width, allocated_width);
+                        let mut width: i32 = mp_base(model, kid, 0, containing_width, allocated_width);
                         let imin: i32 = bl_in_at(intr, kid, bl_in_min());
                         let mut base: i32 = bl_in_at(intr, kid, bl_in_max());
                         let mut lo: i32 = bm_at(model, kid, bm_min_inline_size());
-                        let hi: i32 = bm_at(model, kid, bm_max_inline_size());
+                        let mut hi: i32 = bm_at(model, kid, bm_max_inline_size());
                         let mut hyp: i32 = 0;
+                        let mut edges: i32 = (bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end())));
+                        let oedge: i32 = bm_at(model, kid, bm_edges_block_start()) + bm_at(model, kid, bm_edges_block_end());
+                        let ortho: i32 = bm_ortho_mode(model, kid);
+                        // B9: AN ORTHOGONAL ITEM's main axis is its own BLOCK
+                        // axis (css-writing-modes-4 7.3, css-flexbox-1 9.2):
+                        // its width there is its `height`-or-`width` that
+                        // runs along the row -- its block size, border box --
+                        // its content size its turned block size (`in-turn`,
+                        // a border box, so no edges of its own are added) and
+                        // its clamps its block ones. Only its margins, read in
+                        // the container's mode (`lo-orthogonal`), are extra.
+                        if ortho >= 0 {
+                            let obs: i32 = bm_at(model, kid, bm_block_size());
+                            let omin: i32 = bm_at(model, kid, bm_min_block());
+                            let omax: i32 = bm_at(model, kid, bm_max_block());
+                            width = sz_auto();
+                            if (sz_is_auto(obs) == 0) && ((obs >= 0) && (bm_content_block(model, kid) == 0)) {
+                                width = obs + oedge;
+                            }
+                            hi = omax;
+                            if omax >= 0 {
+                                hi = omax + oedge;
+                            }
+                            lo = 0;
+                            if omin > 0 {
+                                lo = omin + oedge;
+                            }
+                            edges = bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end()));
+                        }
                         if sz_is_auto(width) == 0 {
                             base = width;
                         }
@@ -2647,7 +2709,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         // AN AUTHORED `min-width: 0` IS NOUGHT (D1234,
                         // css-flexbox-1 4.5): only `auto` is the automatic
                         // minimum, which both used to read off the nought.
-                        if (lo == 0) && (((mm_head_at(model, mp_address(kid)) < 0) && (bm_explicit_min(model, kid) == 0)) || ((mp_flags(model, kid) & 1) == 1)) {
+                        if (lo == 0) && (((mm_head_at(model, mp_address(kid)) < 0) && ((ortho >= 0) || (bm_explicit_min(model, kid) == 0))) || ((mp_flags(model, kid) & 1) == 1)) {
                             lo = imin;
                             if sz_is_auto(width) == 0 {
                                 if width < lo {
@@ -2655,7 +2717,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                                 }
                             }
                         }
-                        if ar_flags(model, kid) != 0 {
+                        if (ar_flags(model, kid) != 0) && (ortho < 0) {
                             if (bm_at(model, kid, bm_min_inline_size()) == 0) || ((ar_flags(model, kid) & 32) == 32) {
                                 lo = ar_flex_minimum(model, kid, imin, width);
                             }
@@ -2677,7 +2739,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         crate::port::cells_push(items, bm_at(model, kid, bm_flex_shrink()));
                         crate::port::cells_push(items, lo);
                         crate::port::cells_push(items, hi);
-                        crate::port::cells_push(items, (bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end()))));
+                        crate::port::cells_push(items, edges);
                         got += 1;
                     }
                     k += 1;
@@ -3085,6 +3147,31 @@ pub(crate) fn rd_subgrid_tracks(subcols: &mut crate::port::Cells, b: i32, mut tr
     }
     return n;
 }
+pub(crate) fn rd_grid_ortho_shift(model: &mut crate::port::Cells, intr: &mut crate::port::Cells, kid: i32, w: i32) -> i32 {
+    // B9: where an ORTHOGONAL grid item sits in its `w`-wide area along
+    // the row axis -- `justify-self` `end` or `center` moves it by the
+    // room its turned size leaves (its definite block size and block
+    // edges, else its turned one, `in-turn`'s); a stretched one fills it
+    // (`bl-grid-ortho-stretch`). Its own inline size is 7.3.2's and is
+    // not written here.
+    let js: i32 = bm_at(model, kid, bm_justify_self());
+    let fill: i32 = w - (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end())));
+    let obs: i32 = bm_at(model, kid, bm_block_size());
+    let mut used: i32 = bl_in_at(intr, kid, bl_in_max());
+    if (sz_is_auto(obs) == 0) && ((obs >= 0) && (bm_content_block(model, kid) == 0)) {
+        used = obs + (bm_at(model, kid, bm_edges_block_start()) + bm_at(model, kid, bm_edges_block_end()));
+    }
+    if used > fill {
+        used = fill;
+    }
+    if js == ca_flex_end() {
+        return fill - used;
+    }
+    if js == ca_center() {
+        return (fill - used) / 2;
+    }
+    return 0;
+}
 pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut gpitems: &mut crate::port::Cells, mut gpout: &mut crate::port::Cells, mut gpgrid: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut rtracks: &mut crate::port::Cells, mut gitems: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut gscratch: &mut crate::port::Cells, mut subcols: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
     // Every grid container's items placed and its columns sized
     // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
@@ -3283,7 +3370,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 crate::port::cells_drop(gitems, 0);
                 while i < got {
                     let kid: i32 = rd_flex_kid(boxes, kids, facts, b, i);
-                    let edge: i32 = (bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end())));
+                    let mut edge: i32 = (bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end())));
                     let mut lo: i32 = bl_in_at(intr, kid, bl_in_min());
                     let mut hi: i32 = bl_in_at(intr, kid, bl_in_max());
                     // A PERCENTAGE WIDTH IS CYCLIC HERE (D1234,
@@ -3291,9 +3378,21 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     // these tracks are about to decide, so the item
                     // contributes as `auto` -- and a picture's size
                     // cell, its natural width, is no definite one.
-                    if sz_is_auto(bm_inline_of(model, kid)) == 0 {
+                    if (sz_is_auto(bm_inline_of(model, kid)) == 0) && (bm_ortho_mode(model, kid) < 0) {
                         if (sz_is_auto(bm_pct_of(model, kid)) == 1) && (bm_compressible(model, kid) == 0) {
                             lo = bm_inline_of(model, kid);
+                            hi = lo;
+                        }
+                    }
+                    // B9: AN ORTHOGONAL ITEM contributes its turned block
+                    // size (`in-turn`, a border box: no edges of its own
+                    // on this axis), or its definite block size and block
+                    // edges; only its margins are extra.
+                    if bm_ortho_mode(model, kid) >= 0 {
+                        let obs: i32 = bm_at(model, kid, bm_block_size());
+                        edge = bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end()));
+                        if (sz_is_auto(obs) == 0) && ((obs >= 0) && (bm_content_block(model, kid) == 0)) {
+                            lo = obs + (bm_at(model, kid, bm_edges_block_start()) + bm_at(model, kid, bm_edges_block_end()));
                             hi = lo;
                         }
                     }
@@ -3354,65 +3453,70 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         w += gt_base(sizes, col + c);
                         c += 1;
                     }
-                    let fill: i32 = w - ((bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end()))));
-                    let auto: i32 = sz_is_auto(bm_inline_of(model, kid));
-                    let js: i32 = bm_at(model, kid, bm_justify_self());
-                    let mut used: i32 = fill;
-                    // `stretch` FILLS THE AREA and anything else
-                    // is `fit-content` (css-grid-1 §6.2, D963):
-                    // the max-content width, no less than the
-                    // min-content one, no more than the area --
-                    // and the space left moves it for `end` and
-                    // `center`. A definite width is its own.
-                    if js != ca_stretch() {
-                        used = bl_in_at(intr, kid, bl_in_max());
-                        if used > fill {
-                            used = fill;
-                        }
-                        if used < bl_in_at(intr, kid, bl_in_min()) {
-                            used = bl_in_at(intr, kid, bl_in_min());
-                        }
+                    if bm_ortho_mode(model, kid) >= 0 {
+                        x += rd_grid_ortho_shift(model, intr, kid, w);
                     }
-                    if auto == 0 {
-                        used = bm_inline_of(model, kid);
-                    }
-                    // AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
-                    // 11.1: the grid area is the item's containing
-                    // block), written as a length, as D1220 does for
-                    // an atomic inline whose containing block is
-                    // settled -- left a percentage, layout took it of
-                    // the grid container.
-                    if sz_is_auto(bm_pct_of(model, kid)) == 0 {
-                        used = bm_used_inline(model, kid, w);
-                        crate::port::cells_set(model, at + bm_inline_size(), used);
-                        crate::port::cells_set(model, at + bm_inline_pct(), sz_auto());
-                    }
-                    // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
-                    // (`img{max-width:100%}`): the walk resolved the
-                    // clamp against the container's content width,
-                    // before the tracks existed; scaled to the area it
-                    // is the same percentage of the right block.
-                    if (sz_is_auto(bm_pct_of(model, kid)) == 1) && (bm_compressible(model, kid) == 1) {
-                        let cmax: i32 = bm_at(model, kid, bm_max_inline_size());
-                        let basis: i32 = crate::port::cells_at(widths, b);
-                        if (cmax >= 0) && (basis > 0) {
-                            let amax: i32 = lu_scale(cmax, w, basis);
-                            crate::port::cells_set(model, at + bm_max_inline_size(), amax);
-                            if used > amax {
-                                used = amax;
+                    if bm_ortho_mode(model, kid) < 0 {
+                        let fill: i32 = w - ((bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end()))));
+                        let auto: i32 = sz_is_auto(bm_inline_of(model, kid));
+                        let js: i32 = bm_at(model, kid, bm_justify_self());
+                        let mut used: i32 = fill;
+                        // `stretch` FILLS THE AREA and anything else
+                        // is `fit-content` (css-grid-1 §6.2, D963):
+                        // the max-content width, no less than the
+                        // min-content one, no more than the area --
+                        // and the space left moves it for `end` and
+                        // `center`. A definite width is its own.
+                        if js != ca_stretch() {
+                            used = bl_in_at(intr, kid, bl_in_max());
+                            if used > fill {
+                                used = fill;
+                            }
+                            if used < bl_in_at(intr, kid, bl_in_min()) {
+                                used = bl_in_at(intr, kid, bl_in_min());
                             }
                         }
-                    }
-                    if auto == 1 {
-                        if sz_is_auto(bm_pct_of(model, kid)) == 1 {
-                            crate::port::cells_set(model, at + bm_inline_size(), used);
+                        if auto == 0 {
+                            used = bm_inline_of(model, kid);
                         }
-                    }
-                    if js == ca_flex_end() {
-                        x += fill - used;
-                    }
-                    if js == ca_center() {
-                        x += (fill - used) / 2;
+                        // AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
+                        // 11.1: the grid area is the item's containing
+                        // block), written as a length, as D1220 does for
+                        // an atomic inline whose containing block is
+                        // settled -- left a percentage, layout took it of
+                        // the grid container.
+                        if sz_is_auto(bm_pct_of(model, kid)) == 0 {
+                            used = bm_used_inline(model, kid, w);
+                            crate::port::cells_set(model, at + bm_inline_size(), used);
+                            crate::port::cells_set(model, at + bm_inline_pct(), sz_auto());
+                        }
+                        // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
+                        // (`img{max-width:100%}`): the walk resolved the
+                        // clamp against the container's content width,
+                        // before the tracks existed; scaled to the area it
+                        // is the same percentage of the right block.
+                        if (sz_is_auto(bm_pct_of(model, kid)) == 1) && (bm_compressible(model, kid) == 1) {
+                            let cmax: i32 = bm_at(model, kid, bm_max_inline_size());
+                            let basis: i32 = crate::port::cells_at(widths, b);
+                            if (cmax >= 0) && (basis > 0) {
+                                let amax: i32 = lu_scale(cmax, w, basis);
+                                crate::port::cells_set(model, at + bm_max_inline_size(), amax);
+                                if used > amax {
+                                    used = amax;
+                                }
+                            }
+                        }
+                        if auto == 1 {
+                            if sz_is_auto(bm_pct_of(model, kid)) == 1 {
+                                crate::port::cells_set(model, at + bm_inline_size(), used);
+                            }
+                        }
+                        if js == ca_flex_end() {
+                            x += fill - used;
+                        }
+                        if js == ca_center() {
+                            x += (fill - used) / 2;
+                        }
                     }
                     if rd_col_subgrid(gridcols, boxes, kid) == 1 {
                         rd_subgrid_record(subcols, model, sizes, kid, col + 1, span, gap);
@@ -5314,6 +5418,63 @@ pub(crate) fn rd_fx_size(model: &mut crate::port::Cells, r#box: i32, avail: i32)
     }
     return bm_used_inline(model, r#box, avail);
 }
+pub(crate) fn rd_fx_turned_field(om: i32, mode: i32, term: i32) -> i32 {
+    let side: i32 = wm_physical(term, mode, wm_ltr());
+    if wm_physical(lg_inline_end(), om, wm_ltr()) == side {
+        return rd_fx_inline_end();
+    }
+    if wm_physical(lg_block_start(), om, wm_ltr()) == side {
+        return rd_fx_block_start();
+    }
+    if wm_physical(lg_block_end(), om, wm_ltr()) == side {
+        return rd_fx_block_end();
+    }
+    return rd_fx_inline_start();
+}
+pub(crate) fn rd_fx_turned_inset(model: &mut crate::port::Cells, r#box: i32, fixed: &mut crate::port::Cells, i: i32, om: i32, mode: i32, term: i32, size: i32) -> i32 {
+    // That inset resolved against `size`, through the same `mp-eval` slot
+    // (100 block-start, 101 block-end, 102 inline-start, 103 inline-end of
+    // the row's order) `rd-fx-one` reads it by.
+    let f: i32 = rd_fx_turned_field(om, mode, term);
+    let mut slot: i32 = 102;
+    if f == rd_fx_inline_end() {
+        slot = 103;
+    }
+    if f == rd_fx_block_start() {
+        slot = 100;
+    }
+    if f == rd_fx_block_end() {
+        slot = 101;
+    }
+    return mp_eval(model, r#box, slot, size, rd_fx_inset(fixed, i, f, f + (rd_fx_inline_start_pct() - rd_fx_inline_start()), size));
+}
+pub(crate) fn rd_fx_ortho(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32, oi: i32, ob: i32, rtl: i32) -> i32 {
+    let r#box: i32 = rd_fx_at(fixed, i, rd_fx_box());
+    crate::port::cells_drop(fxtokens, 0);
+    crate::port::cells_drop(flts, 0);
+    let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, r#box, room, lu_none(), -1, bk_type_page(), mode, dir);
+    let w: i32 = fr_at(frags, frag, ff_inline_size());
+    let h: i32 = fr_at(frags, frag, ff_block_size());
+    let om: i32 = bm_ortho_mode(model, r#box);
+    let ls: i32 = rd_fx_turned_inset(model, r#box, fixed, i, om, mode, lg_inline_start(), avail);
+    let le: i32 = rd_fx_turned_inset(model, r#box, fixed, i, om, mode, lg_inline_end(), avail);
+    let bs: i32 = rd_fx_turned_inset(model, r#box, fixed, i, om, mode, lg_block_start(), room);
+    let be: i32 = rd_fx_turned_inset(model, r#box, fixed, i, om, mode, lg_block_end(), room);
+    po_inline(avail, 0, 0, 0, 0, w, ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), w, w, rtl, poi);
+    po_block(room, 0, 0, 0, 0, h, bs, be, bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_at(fixed, i, rd_fx_block_hypo()), h, pob);
+    let pw: i32 = gm_width(avail, room, mode);
+    let ph: i32 = gm_height(avail, room, mode);
+    let cw: i32 = gm_width(w, h, mode);
+    let ch: i32 = gm_height(w, h, mode);
+    let li: i32 = oi + po_start(poi);
+    let lb: i32 = ob + po_start(pob);
+    crate::port::cells_push(placed, page);
+    crate::port::cells_push(placed, r#box);
+    crate::port::cells_push(placed, frag);
+    crate::port::cells_push(placed, gm_x(li, lb, mode, wm_ltr(), pw, ph, cw, ch));
+    crate::port::cells_push(placed, gm_y(li, lb, mode, wm_ltr(), pw, ph, cw, ch));
+    return frag;
+}
 pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32, oi: i32, ob: i32) -> i32 {
     // One fixed box on one page, appended to the placements.
     // `oi` and `ob` are where the containing block's padding box starts
@@ -5331,6 +5492,10 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // lay the box's own contents out in its own mode.
     if rd_fx_at(fixed, i, rd_fx_dir()) != wm_ltr() {
         rtl = 1;
+    }
+    let om: i32 = bm_ortho_mode(model, r#box);
+    if (om >= 0) && (om != mode) {
+        return rd_fx_ortho(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, page, i, avail, room, mode, dir, oi, ob, rtl);
     }
     // §10.3.7 against the PAGE AREA, which is what `avail` is here:
     // the same number `rd-page-frags` lays the root out in, because

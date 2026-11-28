@@ -883,6 +883,8 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
     let mut fi: i32 = 0;
     let mut li: i32 = 0;
     let mut wrote: i32 = 0;
+    let vrecord: i32 = tx_cell(texts, r#box, 9, 0) - 1;
+    let mut vclip: i32 = 0;
     if at < 0 {
         return 0;
     }
@@ -895,6 +897,23 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
     if back == 1 {
         px = x;
         fx = x + rd_lw_inline(windows, p);
+    }
+    // B9: `text-overflow`'s CUT (`tx-cell 9`'s record, as `db-glyphs`
+    // reads it): the line's inline extent, which runs down the page --
+    // up it under `sideways-lr` -- clipped on the page, unturned.
+    if (vrecord >= 0) && ((vrecord + 10) < crate::port::cells_len(runs)) {
+        if crate::port::cells_at(runs, vrecord) == el_magic() {
+            let inl: i32 = rd_lw_inline(windows, p);
+            let c0: i32 = crate::port::cells_at(runs, vrecord + 7);
+            let c1: i32 = crate::port::cells_at(runs, vrecord + 8);
+            if back == 1 {
+                db_rect(quad, -134217728, (y + h) - (inl + c1), 268435455, c1 - c0);
+            } else {
+                db_rect(quad, -134217728, (py + inl) + c0, 268435455, c1 - c0);
+            }
+            dl_put_clip(tape, ra_nonzero(), quad);
+            vclip = 1;
+        }
     }
     if tx_decos(texts, r#box) > 0 {
         if lr == 1 {
@@ -1041,6 +1060,36 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
             wrote = (wrote + 2) + db_strokes(texts, runs, windows, p, r#box, fx, fy, dk_through(), quad, tape);
             dl_put_untransform(tape);
         }
+    }
+    // AND THE MARKER where the text pass put it in the line's frame:
+    // upright where the frame puts its origin, as an upright glyph is,
+    // else turned with the frame. Once, as `db-glyphs` draws it.
+    if vclip == 1 {
+        if (crate::port::cells_at(runs, vrecord + 1) >= 0) && (crate::port::cells_at(runs, vrecord + 9) == 0) {
+            let mtext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let gx: i32 = crate::port::cells_at(runs, vrecord + 5);
+            let gy: i32 = crate::port::cells_at(runs, vrecord + 6);
+            crate::port::cells_push(mtext, 8230);
+            if lr == 1 {
+                px = db_line_pivot(runs, bands, 0, x, shift);
+                fx = px + rd_lw_inline(windows, p);
+            }
+            if crate::port::cells_at(runs, vrecord + 10) == 1 {
+                dl_put_text_glyph(tape, crate::port::cells_at(runs, vrecord + 2), crate::port::cells_at(runs, vrecord + 3), crate::port::cells_at(runs, vrecord + 4), crate::port::cells_at(runs, vrecord + 1), lu_sub(px, lu_add(gy, fy - py)), lu_add(py + (fx - px), gx), mtext);
+            } else {
+                if back == 1 {
+                    db_turn_back(quad, x, y, h, tape);
+                } else {
+                    db_turn(quad, px, py, tape);
+                }
+                dl_put_text_glyph(tape, crate::port::cells_at(runs, vrecord + 2), crate::port::cells_at(runs, vrecord + 3), crate::port::cells_at(runs, vrecord + 4), crate::port::cells_at(runs, vrecord + 1), lu_add(gx, fx), lu_add(gy, fy), mtext);
+                dl_put_untransform(tape);
+                wrote += 2;
+            }
+            wrote += 1;
+        }
+        dl_put_unclip(tape);
+        wrote += 2;
     }
     return wrote;
 }

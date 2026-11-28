@@ -539,11 +539,35 @@ public static class Layoutfill {
         }
         return -1;
     }
+    internal static int LoRowEl(nome.Port.Cells nodes, nome.Port.Cells present, nome.Port.Cells imgs, nome.Port.Cells wmd, int el) {
+        // B9: whose writing mode an element's row is read in. Its own, but for
+        // a REPLACED element, an inline SVG root or a `<math>` root set in a
+        // perpendicular parent: an atomic box has no flow of its own for its
+        // mode to lay out (css-writing-modes-4 7.3 sizes it in its containing
+        // block's axes), and its `width` and `height` are physical, so it is
+        // read in its parent's mode -- else the parent took its height for its
+        // width and set it transposed. Answers that element.
+        if (el < 0) {
+            return el;
+        }
+        if ((Paintfill.PfImageWidth(imgs, el) < 0) && ((Svginline.SlRoot(nodes, el) == 0) && (Mathdata.MdMath(nodes, el) == 0))) {
+            return el;
+        }
+        int pel = LoItemParent(nodes, present, el);
+        if (pel < 0) {
+            return el;
+        }
+        if (Ortho.OrPerpendicular(LoMode(wmd, el), LoMode(wmd, pel)) == 0) {
+            return el;
+        }
+        return pel;
+    }
     internal static int LoFactsRow(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells source, nome.Port.Cells present, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int el, int isroot, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // One element's (or text node's) facts and model row; see
         // `lo-layout-facts`.
-        int mode = LoMode(wmd, el);
-        int used = Wm.WmUsedDir(mode, LoDir(wmd, el), Wm.WmMixed());
+        int mel = LoRowEl(nodes, present, imgs, wmd, el);
+        int mode = LoMode(wmd, mel);
+        int used = Wm.WmUsedDir(mode, LoDir(wmd, mel), Wm.WmMixed());
         int mbs = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlMargin(), Wm.LgBlockStart(), mode, used);
         int mbe = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlMargin(), Wm.LgBlockEnd(), mode, used);
         int mis = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlMargin(), Wm.LgInlineStart(), mode, used);
@@ -1009,6 +1033,22 @@ public static class Layoutfill {
             if ((ok == 1) && (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTableCell())) {
                 cell = 1;
             }
+            // B9: AN ABSOLUTELY POSITIONED OR FIXED BOX too, whatever its
+            // parent: a block container (its outer half may be the inline
+            // placeholder's, CSS 2.1 9.7 blockifies it) sized by 7.3.2 and
+            // placed by its turned size (`rd-fx-one`).
+            if ((ok == 1) && (cell == 0)) {
+                if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtOutOfFlow()) >= 0) {
+                    cell = 2;
+                    if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()) && (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlowRoot())) {
+                        ok = 0;
+                    }
+                }
+            }
+            // B9: A CAPTION too, a block container in its table's wrapper.
+            if ((ok == 1) && ((cell == 0) && (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTableCaption()))) {
+                cell = 3;
+            }
             if ((ok == 1) && (cell == 0)) {
                 if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtBlock()) {
                     ok = 0;
@@ -1016,7 +1056,9 @@ public static class Layoutfill {
                 if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()) && (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlowRoot())) {
                     ok = 0;
                 }
-                if ((Boxtree.BxAt(boxes, pb, Boxtree.BfInner()) != Display.ItFlow()) && ((Boxtree.BxAt(boxes, pb, Boxtree.BfInner()) != Display.ItFlowRoot()) && (Boxtree.BxAt(boxes, pb, Boxtree.BfInner()) != Display.ItTableCell()))) {
+                // B9: OR A FLEX OR GRID ITEM, its main or column size its
+                // turned block size (`rd-flex-widths`, `rd-grid-widths`).
+                if (((Boxtree.BxAt(boxes, pb, Boxtree.BfInner()) != Display.ItFlow()) && (Boxtree.BxAt(boxes, pb, Boxtree.BfInner()) != Display.ItFlex())) && (((Boxtree.BxAt(boxes, pb, Boxtree.BfInner()) != Display.ItFlowRoot()) && (Boxtree.BxAt(boxes, pb, Boxtree.BfInner()) != Display.ItGrid())) && (Boxtree.BxAt(boxes, pb, Boxtree.BfInner()) != Display.ItTableCell()))) {
                     ok = 0;
                 }
                 // D1359: OR A FLOAT, sized by 7.3.2 like an in-flow root
@@ -1027,9 +1069,6 @@ public static class Layoutfill {
                 }
             }
             if (ok == 1) {
-                if (Multicol.MuIsMulticol(Blocklayout.BmAt(model, b, Blocklayout.BmMcWidth()), Blocklayout.BmAt(model, b, Blocklayout.BmMcCount())) == 1) {
-                    ok = 0;
-                }
                 if (Paintfill.PfImageWidth(imgs, el) >= 0) {
                     ok = 0;
                 }
@@ -1210,7 +1249,8 @@ public static class Layoutfill {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             if (Paintfill.PfImageWidth(imgs, el) >= 0) {
                 if (LoPictureDeferred(t, rows, lens, el) == 1) {
-                    int mode = LoMode(wmd, el);
+                    int rel = LoRowEl(nodes, present, imgs, wmd, el);
+                    int mode = LoMode(wmd, rel);
                     int rw = Paintfill.PfNatural(imgs, el, 2);
                     int rh = Paintfill.PfNatural(imgs, el, 3);
                     int nw = Paintfill.PfNatural(imgs, el, 0);

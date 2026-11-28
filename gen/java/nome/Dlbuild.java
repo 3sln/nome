@@ -857,6 +857,8 @@ public final class Dlbuild {
         int fi = 0;
         int li = 0;
         int wrote = 0;
+        int vrecord = txCell(texts, box, 9, 0) - 1;
+        int vclip = 0;
         if (at < 0) {
             return 0;
         }
@@ -869,6 +871,23 @@ public final class Dlbuild {
         if (back == 1) {
             px = x;
             fx = x + Round.rdLwInline(windows, p);
+        }
+        // B9: `text-overflow`'s CUT (`tx-cell 9`'s record, as `db-glyphs`
+        // reads it): the line's inline extent, which runs down the page --
+        // up it under `sideways-lr` -- clipped on the page, unturned.
+        if ((vrecord >= 0) && ((vrecord + 10) < nome.Port.cellsLen(runs))) {
+            if (nome.Port.cellsAt(runs, vrecord) == Ellipsis.elMagic()) {
+                int inl = Round.rdLwInline(windows, p);
+                int c0 = nome.Port.cellsAt(runs, vrecord + 7);
+                int c1 = nome.Port.cellsAt(runs, vrecord + 8);
+                if (back == 1) {
+                    dbRect(quad, -134217728, (y + h) - (inl + c1), 268435455, c1 - c0);
+                } else {
+                    dbRect(quad, -134217728, (py + inl) + c0, 268435455, c1 - c0);
+                }
+                Displaylist.dlPutClip(tape, Raster.raNonzero(), quad);
+                vclip = 1;
+            }
         }
         if (txDecos(texts, box) > 0) {
             if (lr == 1) {
@@ -1015,6 +1034,36 @@ public final class Dlbuild {
                 wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, dkThrough(), quad, tape);
                 Displaylist.dlPutUntransform(tape);
             }
+        }
+        // AND THE MARKER where the text pass put it in the line's frame:
+        // upright where the frame puts its origin, as an upright glyph is,
+        // else turned with the frame. Once, as `db-glyphs` draws it.
+        if (vclip == 1) {
+            if ((nome.Port.cellsAt(runs, vrecord + 1) >= 0) && (nome.Port.cellsAt(runs, vrecord + 9) == 0)) {
+                nome.Port.Cells mtext = nome.Port.newCells();
+                int gx = nome.Port.cellsAt(runs, vrecord + 5);
+                int gy = nome.Port.cellsAt(runs, vrecord + 6);
+                nome.Port.cellsPush(mtext, 8230);
+                if (lr == 1) {
+                    px = dbLinePivot(runs, bands, 0, x, shift);
+                    fx = px + Round.rdLwInline(windows, p);
+                }
+                if (nome.Port.cellsAt(runs, vrecord + 10) == 1) {
+                    Displaylist.dlPutTextGlyph(tape, nome.Port.cellsAt(runs, vrecord + 2), nome.Port.cellsAt(runs, vrecord + 3), nome.Port.cellsAt(runs, vrecord + 4), nome.Port.cellsAt(runs, vrecord + 1), Lu.luSub(px, Lu.luAdd(gy, fy - py)), Lu.luAdd(py + (fx - px), gx), mtext);
+                } else {
+                    if (back == 1) {
+                        dbTurnBack(quad, x, y, h, tape);
+                    } else {
+                        dbTurn(quad, px, py, tape);
+                    }
+                    Displaylist.dlPutTextGlyph(tape, nome.Port.cellsAt(runs, vrecord + 2), nome.Port.cellsAt(runs, vrecord + 3), nome.Port.cellsAt(runs, vrecord + 4), nome.Port.cellsAt(runs, vrecord + 1), Lu.luAdd(gx, fx), Lu.luAdd(gy, fy), mtext);
+                    Displaylist.dlPutUntransform(tape);
+                    wrote += 2;
+                }
+                wrote += 1;
+            }
+            Displaylist.dlPutUnclip(tape);
+            wrote += 2;
         }
         return wrote;
     }

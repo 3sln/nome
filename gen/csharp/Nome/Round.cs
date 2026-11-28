@@ -2120,6 +2120,20 @@ public static class Round {
         }
         return wrote;
     }
+    internal static int RdOrthoColumns(nome.Port.Cells model, nome.Port.Cells intr, int b, int constraint) {
+        int count = Blocklayout.BmAt(model, b, Blocklayout.BmMcCount());
+        int gap = Lu.LuClamp(Blocklayout.BmAt(model, b, Blocklayout.BmMcGap()));
+        int lo = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMin());
+        int hi = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMax());
+        int cw = Ortho.OrColumnWidth(count, Blocklayout.BmAt(model, b, Blocklayout.BmMcWidth()), gap, lo, hi, constraint);
+        int one = Ortho.OrFit(lo, hi, constraint);
+        if (hi <= cw) {
+            nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmMcWidth(), cw);
+            return Ortho.OrUsedInline(0, hi, 0);
+        }
+        nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmMcWidth(), one);
+        return one;
+    }
     public static int RdOrthoWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells parents, int inline, int room, int mode) {
         int n = Boxtree.BxCount(boxes);
         int b = 0;
@@ -2185,6 +2199,13 @@ public static class Round {
                         constraint = 0;
                     }
                     used = Blocklayout.BmClampInline(model, b, Ortho.OrFit(Blocklayout.BlInAt(intr, b, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, b, Blocklayout.BlInMax()), constraint));
+                    // A MULTICOL ROOT (7.3.2's multi-column case): its used
+                    // column width from `or-column-width` over the constraint,
+                    // written as its `column-width` so layout keeps it.
+                    if (Multicol.MuIsMulticol(Blocklayout.BmAt(model, b, Blocklayout.BmMcWidth()), Blocklayout.BmAt(model, b, Blocklayout.BmMcCount())) == 1) {
+                        int cused = RdOrthoColumns(model, intr, b, constraint);
+                        used = Blocklayout.BmClampInline(model, b, cused);
+                    }
                     if (used < 0) {
                         used = 0;
                     }
@@ -2296,7 +2317,9 @@ public static class Round {
             if (cb >= 0) {
                 wide = nome.Port.CellsAt(widths, cb) + ((Blocklayout.BmAt(model, cb, Blocklayout.BmEdgesInlineStart()) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart())) + (Blocklayout.BmAt(model, cb, Blocklayout.BmEdgesInlineEnd()) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineEnd())));
             }
-            if ((Sizing.SzIsAuto(Blocklayout.BmPctOf(model, box)) == 1) && ((Blocklayout.BmAt(model, box, Blocklayout.BmShrunk()) == 1) || (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1))) {
+            // NOT AN ORTHOGONAL ONE (B9): its inline size is 7.3.2's, on
+            // the containing block's other axis (`rd-ortho-widths`).
+            if (((Sizing.SzIsAuto(Blocklayout.BmPctOf(model, box)) == 1) && (Blocklayout.BmOrthoMode(model, box) < 0)) && ((Blocklayout.BmAt(model, box, Blocklayout.BmShrunk()) == 1) || (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1))) {
                 int ls = Layoutplans.MpEval(model, box, 102, wide, RdFxInset(rows, i, RdFxInlineStart(), RdFxInlineStartPct(), wide));
                 int le = Layoutplans.MpEval(model, box, 103, wide, RdFxInset(rows, i, RdFxInlineEnd(), RdFxInlineEndPct(), wide));
                 if ((ls != Positioned.PoAuto()) || (le != Positioned.PoAuto())) {
@@ -2372,7 +2395,17 @@ public static class Round {
             m = 0;
             while (m < take) {
                 int kid = RdFlexKid(boxes, kids, facts, b, start + m);
-                if (kid >= 0) {
+                // B9: AN ORTHOGONAL ITEM's used main size is its
+                // turned border box along the row, which `bl-flex-row`
+                // gives its fragment: kept in its basis cell, a length
+                // now, so a second resolve answers the same. Its own
+                // inline size stays 7.3.2's.
+                if ((kid >= 0) && (Blocklayout.BmOrthoMode(model, kid) >= 0)) {
+                    nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmFlexBasis(), nome.Port.CellsAt(target, m));
+                    nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmBasisPct(), Sizing.SzAuto());
+                    nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmFlexLine(), ln);
+                }
+                if ((kid >= 0) && (Blocklayout.BmOrthoMode(model, kid) < 0)) {
                     nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), nome.Port.CellsAt(target, m));
                     Layoutplans.MpOwned(model, kid, 0);
                     // THE FLEXED WIDTH IS THE USED ONE, a percentage
@@ -2588,7 +2621,7 @@ public static class Round {
                     while (k < count) {
                         int kid = Boxtree.BxKid(boxes, kids, b, k);
                         if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
-                            if ((Sizing.SzIsAuto(stretchCross) == 0) && (Blocklayout.BmAt(model, kid, Blocklayout.BmAlignSelf()) == Flexcross.CaStretch())) {
+                            if (((Sizing.SzIsAuto(stretchCross) == 0) && (Blocklayout.BmOrthoMode(model, kid) < 0)) && (Blocklayout.BmAt(model, kid, Blocklayout.BmAlignSelf()) == Flexcross.CaStretch())) {
                                 Aspectratio.ArRowHeight(model, kid, stretchCross);
                                 Layoutplans.MpStretch(model, kid, stretchCross);
                             }
@@ -2601,6 +2634,35 @@ public static class Round {
                             int lo = Blocklayout.BmAt(model, kid, Blocklayout.BmMinInlineSize());
                             int hi = Blocklayout.BmAt(model, kid, Blocklayout.BmMaxInlineSize());
                             int hyp = 0;
+                            int edges = (Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd())));
+                            int oedge = Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesBlockEnd());
+                            int ortho = Blocklayout.BmOrthoMode(model, kid);
+                            // B9: AN ORTHOGONAL ITEM's main axis is its own BLOCK
+                            // axis (css-writing-modes-4 7.3, css-flexbox-1 9.2):
+                            // its width there is its `height`-or-`width` that
+                            // runs along the row -- its block size, border box --
+                            // its content size its turned block size (`in-turn`,
+                            // a border box, so no edges of its own are added) and
+                            // its clamps its block ones. Only its margins, read in
+                            // the container's mode (`lo-orthogonal`), are extra.
+                            if (ortho >= 0) {
+                                int obs = Blocklayout.BmAt(model, kid, Blocklayout.BmBlockSize());
+                                int omin = Blocklayout.BmAt(model, kid, Blocklayout.BmMinBlock());
+                                int omax = Blocklayout.BmAt(model, kid, Blocklayout.BmMaxBlock());
+                                width = Sizing.SzAuto();
+                                if ((Sizing.SzIsAuto(obs) == 0) && ((obs >= 0) && (Blocklayout.BmContentBlock(model, kid) == 0))) {
+                                    width = obs + oedge;
+                                }
+                                hi = omax;
+                                if (omax >= 0) {
+                                    hi = omax + oedge;
+                                }
+                                lo = 0;
+                                if (omin > 0) {
+                                    lo = omin + oedge;
+                                }
+                                edges = Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd()));
+                            }
                             if (Sizing.SzIsAuto(width) == 0) {
                                 @base = width;
                             }
@@ -2617,7 +2679,7 @@ public static class Round {
                             // AN AUTHORED `min-width: 0` IS NOUGHT (D1234,
                             // css-flexbox-1 4.5): only `auto` is the automatic
                             // minimum, which both used to read off the nought.
-                            if ((lo == 0) && (((Modelmeta.MmHeadAt(model, Layoutplans.MpAddress(kid)) < 0) && (Blocklayout.BmExplicitMin(model, kid) == 0)) || ((Layoutplans.MpFlags(model, kid) & 1) == 1))) {
+                            if ((lo == 0) && (((Modelmeta.MmHeadAt(model, Layoutplans.MpAddress(kid)) < 0) && ((ortho >= 0) || (Blocklayout.BmExplicitMin(model, kid) == 0))) || ((Layoutplans.MpFlags(model, kid) & 1) == 1))) {
                                 lo = imin;
                                 if (Sizing.SzIsAuto(width) == 0) {
                                     if (width < lo) {
@@ -2625,7 +2687,7 @@ public static class Round {
                                     }
                                 }
                             }
-                            if (Aspectratio.ArFlags(model, kid) != 0) {
+                            if ((Aspectratio.ArFlags(model, kid) != 0) && (ortho < 0)) {
                                 if ((Blocklayout.BmAt(model, kid, Blocklayout.BmMinInlineSize()) == 0) || ((Aspectratio.ArFlags(model, kid) & 32) == 32)) {
                                     lo = Aspectratio.ArFlexMinimum(model, kid, imin, width);
                                 }
@@ -2647,7 +2709,7 @@ public static class Round {
                             nome.Port.CellsPush(items, Blocklayout.BmAt(model, kid, Blocklayout.BmFlexShrink()));
                             nome.Port.CellsPush(items, lo);
                             nome.Port.CellsPush(items, hi);
-                            nome.Port.CellsPush(items, (Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd()))));
+                            nome.Port.CellsPush(items, edges);
                             got += 1;
                         }
                         k += 1;
@@ -3055,6 +3117,31 @@ public static class Round {
         }
         return n;
     }
+    internal static int RdGridOrthoShift(nome.Port.Cells model, nome.Port.Cells intr, int kid, int w) {
+        // B9: where an ORTHOGONAL grid item sits in its `w`-wide area along
+        // the row axis -- `justify-self` `end` or `center` moves it by the
+        // room its turned size leaves (its definite block size and block
+        // edges, else its turned one, `in-turn`'s); a stretched one fills it
+        // (`bl-grid-ortho-stretch`). Its own inline size is 7.3.2's and is
+        // not written here.
+        int js = Blocklayout.BmAt(model, kid, Blocklayout.BmJustifySelf());
+        int fill = w - (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd())));
+        int obs = Blocklayout.BmAt(model, kid, Blocklayout.BmBlockSize());
+        int used = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
+        if ((Sizing.SzIsAuto(obs) == 0) && ((obs >= 0) && (Blocklayout.BmContentBlock(model, kid) == 0))) {
+            used = obs + (Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesBlockEnd()));
+        }
+        if (used > fill) {
+            used = fill;
+        }
+        if (js == Flexcross.CaFlexEnd()) {
+            return fill - used;
+        }
+        if (js == Flexcross.CaCenter()) {
+            return (fill - used) / 2;
+        }
+        return 0;
+    }
     public static int RdGridWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells gridcols, nome.Port.Cells widths, nome.Port.Cells gpitems, nome.Port.Cells gpout, nome.Port.Cells gpgrid, nome.Port.Cells tracks, nome.Port.Cells rtracks, nome.Port.Cells gitems, nome.Port.Cells sizes, nome.Port.Cells gscratch, nome.Port.Cells subcols, int root, int inline, int dir) {
         // Every grid container's items placed and its columns sized
         // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
@@ -3261,9 +3348,21 @@ public static class Round {
                         // these tracks are about to decide, so the item
                         // contributes as `auto` -- and a picture's size
                         // cell, its natural width, is no definite one.
-                        if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, kid)) == 0) {
+                        if ((Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, kid)) == 0) && (Blocklayout.BmOrthoMode(model, kid) < 0)) {
                             if ((Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 1) && (Blocklayout.BmCompressible(model, kid) == 0)) {
                                 lo = Blocklayout.BmInlineOf(model, kid);
+                                hi = lo;
+                            }
+                        }
+                        // B9: AN ORTHOGONAL ITEM contributes its turned block
+                        // size (`in-turn`, a border box: no edges of its own
+                        // on this axis), or its definite block size and block
+                        // edges; only its margins are extra.
+                        if (Blocklayout.BmOrthoMode(model, kid) >= 0) {
+                            int obs = Blocklayout.BmAt(model, kid, Blocklayout.BmBlockSize());
+                            edge = Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd()));
+                            if ((Sizing.SzIsAuto(obs) == 0) && ((obs >= 0) && (Blocklayout.BmContentBlock(model, kid) == 0))) {
+                                lo = obs + (Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesBlockEnd()));
                                 hi = lo;
                             }
                         }
@@ -3324,65 +3423,70 @@ public static class Round {
                             w += Gridtrack.GtBase(sizes, col + c);
                             c += 1;
                         }
-                        int fill = w - ((Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd()))));
-                        int auto = Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, kid));
-                        int js = Blocklayout.BmAt(model, kid, Blocklayout.BmJustifySelf());
-                        int used = fill;
-                        // `stretch` FILLS THE AREA and anything else
-                        // is `fit-content` (css-grid-1 §6.2, D963):
-                        // the max-content width, no less than the
-                        // min-content one, no more than the area --
-                        // and the space left moves it for `end` and
-                        // `center`. A definite width is its own.
-                        if (js != Flexcross.CaStretch()) {
-                            used = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
-                            if (used > fill) {
-                                used = fill;
-                            }
-                            if (used < Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin())) {
-                                used = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
-                            }
+                        if (Blocklayout.BmOrthoMode(model, kid) >= 0) {
+                            x += RdGridOrthoShift(model, intr, kid, w);
                         }
-                        if (auto == 0) {
-                            used = Blocklayout.BmInlineOf(model, kid);
-                        }
-                        // AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
-                        // 11.1: the grid area is the item's containing
-                        // block), written as a length, as D1220 does for
-                        // an atomic inline whose containing block is
-                        // settled -- left a percentage, layout took it of
-                        // the grid container.
-                        if (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 0) {
-                            used = Blocklayout.BmUsedInline(model, kid, w);
-                            nome.Port.CellsSet(model, at + Blocklayout.BmInlineSize(), used);
-                            nome.Port.CellsSet(model, at + Blocklayout.BmInlinePct(), Sizing.SzAuto());
-                        }
-                        // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
-                        // (`img{max-width:100%}`): the walk resolved the
-                        // clamp against the container's content width,
-                        // before the tracks existed; scaled to the area it
-                        // is the same percentage of the right block.
-                        if ((Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 1) && (Blocklayout.BmCompressible(model, kid) == 1)) {
-                            int cmax = Blocklayout.BmAt(model, kid, Blocklayout.BmMaxInlineSize());
-                            int basis = nome.Port.CellsAt(widths, b);
-                            if ((cmax >= 0) && (basis > 0)) {
-                                int amax = Lu.LuScale(cmax, w, basis);
-                                nome.Port.CellsSet(model, at + Blocklayout.BmMaxInlineSize(), amax);
-                                if (used > amax) {
-                                    used = amax;
+                        if (Blocklayout.BmOrthoMode(model, kid) < 0) {
+                            int fill = w - ((Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd()))));
+                            int auto = Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, kid));
+                            int js = Blocklayout.BmAt(model, kid, Blocklayout.BmJustifySelf());
+                            int used = fill;
+                            // `stretch` FILLS THE AREA and anything else
+                            // is `fit-content` (css-grid-1 §6.2, D963):
+                            // the max-content width, no less than the
+                            // min-content one, no more than the area --
+                            // and the space left moves it for `end` and
+                            // `center`. A definite width is its own.
+                            if (js != Flexcross.CaStretch()) {
+                                used = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
+                                if (used > fill) {
+                                    used = fill;
+                                }
+                                if (used < Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin())) {
+                                    used = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
                                 }
                             }
-                        }
-                        if (auto == 1) {
-                            if (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 1) {
-                                nome.Port.CellsSet(model, at + Blocklayout.BmInlineSize(), used);
+                            if (auto == 0) {
+                                used = Blocklayout.BmInlineOf(model, kid);
                             }
-                        }
-                        if (js == Flexcross.CaFlexEnd()) {
-                            x += fill - used;
-                        }
-                        if (js == Flexcross.CaCenter()) {
-                            x += (fill - used) / 2;
+                            // AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
+                            // 11.1: the grid area is the item's containing
+                            // block), written as a length, as D1220 does for
+                            // an atomic inline whose containing block is
+                            // settled -- left a percentage, layout took it of
+                            // the grid container.
+                            if (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 0) {
+                                used = Blocklayout.BmUsedInline(model, kid, w);
+                                nome.Port.CellsSet(model, at + Blocklayout.BmInlineSize(), used);
+                                nome.Port.CellsSet(model, at + Blocklayout.BmInlinePct(), Sizing.SzAuto());
+                            }
+                            // A PICTURE WHOSE `max-width` IS THE PERCENTAGE
+                            // (`img{max-width:100%}`): the walk resolved the
+                            // clamp against the container's content width,
+                            // before the tracks existed; scaled to the area it
+                            // is the same percentage of the right block.
+                            if ((Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 1) && (Blocklayout.BmCompressible(model, kid) == 1)) {
+                                int cmax = Blocklayout.BmAt(model, kid, Blocklayout.BmMaxInlineSize());
+                                int basis = nome.Port.CellsAt(widths, b);
+                                if ((cmax >= 0) && (basis > 0)) {
+                                    int amax = Lu.LuScale(cmax, w, basis);
+                                    nome.Port.CellsSet(model, at + Blocklayout.BmMaxInlineSize(), amax);
+                                    if (used > amax) {
+                                        used = amax;
+                                    }
+                                }
+                            }
+                            if (auto == 1) {
+                                if (Sizing.SzIsAuto(Blocklayout.BmPctOf(model, kid)) == 1) {
+                                    nome.Port.CellsSet(model, at + Blocklayout.BmInlineSize(), used);
+                                }
+                            }
+                            if (js == Flexcross.CaFlexEnd()) {
+                                x += fill - used;
+                            }
+                            if (js == Flexcross.CaCenter()) {
+                                x += (fill - used) / 2;
+                            }
                         }
                         if (RdColSubgrid(gridcols, boxes, kid) == 1) {
                             RdSubgridRecord(subcols, model, sizes, kid, col + 1, span, gap);
@@ -5284,6 +5388,63 @@ public static class Round {
         }
         return Blocklayout.BmUsedInline(model, box, avail);
     }
+    internal static int RdFxTurnedField(int om, int mode, int term) {
+        int side = Wm.WmPhysical(term, mode, Wm.WmLtr());
+        if (Wm.WmPhysical(Wm.LgInlineEnd(), om, Wm.WmLtr()) == side) {
+            return RdFxInlineEnd();
+        }
+        if (Wm.WmPhysical(Wm.LgBlockStart(), om, Wm.WmLtr()) == side) {
+            return RdFxBlockStart();
+        }
+        if (Wm.WmPhysical(Wm.LgBlockEnd(), om, Wm.WmLtr()) == side) {
+            return RdFxBlockEnd();
+        }
+        return RdFxInlineStart();
+    }
+    internal static int RdFxTurnedInset(nome.Port.Cells model, int box, nome.Port.Cells @fixed, int i, int om, int mode, int term, int size) {
+        // That inset resolved against `size`, through the same `mp-eval` slot
+        // (100 block-start, 101 block-end, 102 inline-start, 103 inline-end of
+        // the row's order) `rd-fx-one` reads it by.
+        int f = RdFxTurnedField(om, mode, term);
+        int slot = 102;
+        if (f == RdFxInlineEnd()) {
+            slot = 103;
+        }
+        if (f == RdFxBlockStart()) {
+            slot = 100;
+        }
+        if (f == RdFxBlockEnd()) {
+            slot = 101;
+        }
+        return Layoutplans.MpEval(model, box, slot, size, RdFxInset(@fixed, i, f, f + (RdFxInlineStartPct() - RdFxInlineStart()), size));
+    }
+    internal static int RdFxOrtho(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells @fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob, int rtl) {
+        int box = RdFxAt(@fixed, i, RdFxBox());
+        nome.Port.CellsDrop(fxtokens, 0);
+        nome.Port.CellsDrop(flts, 0);
+        int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, room, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+        int w = Fragment.FrAt(frags, frag, Fragment.FfInlineSize());
+        int h = Fragment.FrAt(frags, frag, Fragment.FfBlockSize());
+        int om = Blocklayout.BmOrthoMode(model, box);
+        int ls = RdFxTurnedInset(model, box, @fixed, i, om, mode, Wm.LgInlineStart(), avail);
+        int le = RdFxTurnedInset(model, box, @fixed, i, om, mode, Wm.LgInlineEnd(), avail);
+        int bs = RdFxTurnedInset(model, box, @fixed, i, om, mode, Wm.LgBlockStart(), room);
+        int be = RdFxTurnedInset(model, box, @fixed, i, om, mode, Wm.LgBlockEnd(), room);
+        Positioned.PoInline(avail, 0, 0, 0, 0, w, ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), w, w, rtl, poi);
+        Positioned.PoBlock(room, 0, 0, 0, 0, h, bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxAt(@fixed, i, RdFxBlockHypo()), h, pob);
+        int pw = Geom.GmWidth(avail, room, mode);
+        int ph = Geom.GmHeight(avail, room, mode);
+        int cw = Geom.GmWidth(w, h, mode);
+        int ch = Geom.GmHeight(w, h, mode);
+        int li = oi + Positioned.PoStart(poi);
+        int lb = ob + Positioned.PoStart(pob);
+        nome.Port.CellsPush(placed, page);
+        nome.Port.CellsPush(placed, box);
+        nome.Port.CellsPush(placed, frag);
+        nome.Port.CellsPush(placed, Geom.GmX(li, lb, mode, Wm.WmLtr(), pw, ph, cw, ch));
+        nome.Port.CellsPush(placed, Geom.GmY(li, lb, mode, Wm.WmLtr(), pw, ph, cw, ch));
+        return frag;
+    }
     internal static int RdFxOne(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells @fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob) {
         // One fixed box on one page, appended to the placements.
         // `oi` and `ob` are where the containing block's padding box starts
@@ -5301,6 +5462,10 @@ public static class Round {
         // lay the box's own contents out in its own mode.
         if (RdFxAt(@fixed, i, RdFxDir()) != Wm.WmLtr()) {
             rtl = 1;
+        }
+        int om = Blocklayout.BmOrthoMode(model, box);
+        if ((om >= 0) && (om != mode)) {
+            return RdFxOrtho(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, page, i, avail, room, mode, dir, oi, ob, rtl);
         }
         // §10.3.7 against the PAGE AREA, which is what `avail` is here:
         // the same number `rd-page-frags` lays the root out in, because

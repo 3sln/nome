@@ -1,0 +1,19 @@
+D1379 mutants, each baked into kin/*.kin under .mutation-lock, re-emitted, `kin/scripts/engine "B9 vertical"` (82 rows), restored.
+lo-orthogonal admits no positioned box: RED, 78 of 82
+rd-fx-turned-field always answers the row's inline-start inset: RED, 81 of 82
+bl-flex-ortho-main does not set the flexed main size: RED, 80 of 82
+rd-flex-widths counts an orthogonal row item's own inline edges: RED, 81 of 82
+bl-grid-ortho-stretch does not stretch: RED, 81 of 82
+rd-grid-ortho-shift ignores justify-self: end: RED, 81 of 82
+rd-grid-widths keeps an orthogonal item's 7.3.2 inline size as its column contribution: RED, 81 of 82
+bl-flex-ortho-cross does not stretch a column item: RED, 80 of 82
+rd-flex-column-widths writes an orthogonal column item's inline size: SURVIVED -- the guard was dead (rd-ortho-widths has already written a definite inline size, so the `auto` test there never holds for a root); removed
+lo-row-el keeps a replaced element's own mode: RED, 81 of 82
+lo-orthogonal admits no caption: RED, 81 of 82
+rd-ortho-columns does not write the used column width: RED, 81 of 82
+a vertical line's inline overflow is read on overflow-x: RED, 80 of 82
+vt-marker-upright always sideways: RED, 81 of 82
+vt-marker keeps the horizontal glyph upright: RED, 81 of 82
+db-vertical-text draws an upright marker turned: RED, 81 of 82
+db-vertical-text clips nothing: RED, 74 of 82
+16 of 17 RED; the one survivor was dead code and is gone.

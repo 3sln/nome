@@ -3286,6 +3286,57 @@ public final class Blocklayout {
         }
         return (part * 2) + sstop;
     }
+    public static int blFlexOrthoMain(nome.Port.Cells frags, nome.Port.Cells model, int kid, int f) {
+        // B9: AN ORTHOGONAL ROW ITEM's fragment, turned to the row's axes by
+        // `bl-ortho`, takes its flexed main size (`rd-flex-widths` left it in
+        // the basis cell) as its inline size: along the row lies its own block
+        // axis, which its lines stack in and do not depend on, so -- as a
+        // stretched item's cross size is -- the size is set, not laid out again.
+        if (bmOrthoMode(model, kid) < 0) {
+            return 0;
+        }
+        int basis = bmAt(model, kid, bmFlexBasis());
+        if ((Sizing.szIsAuto(basis) == 0) && (basis >= 0)) {
+            nome.Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffInlineSize(), basis);
+        }
+        return 1;
+    }
+    public static int rdIsStretchAt(nome.Port.Cells model, int kid) {
+        // Whether a column item is stretched across its line: `align-self:
+        // stretch` with neither inline margin `auto` (css-flexbox-1 9.4 step 11).
+        if (Sizing.szIsAuto(bmAt(model, kid, bmMarginInlineStart())) == 1) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(bmAt(model, kid, bmMarginInlineEnd())) == 1) {
+            return 0;
+        }
+        if (bmAt(model, kid, bmAlignSelf()) == Flexcross.caStretch()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blFlexOrthoCross(nome.Port.Cells frags, nome.Port.Cells model, int kid, int f, int inner, int stretch) {
+        // B9: AN ORTHOGONAL COLUMN ITEM, turned to the column's axes, is as
+        // wide as its turned block size; stretched, it fills the column's
+        // line (`inner`, its margins taken off) where its size on that axis,
+        // its own block size, is `auto` -- set, as a row item's main size is
+        // (`bl-flex-ortho-main`), since its lines stack along it.
+        if (bmOrthoMode(model, kid) < 0) {
+            return 0;
+        }
+        if (stretch == 0) {
+            return 0;
+        }
+        int bs = bmAt(model, kid, bmBlockSize());
+        int fill = inner - (blMargin(bmAt(model, kid, bmMarginInlineStart())) + blMargin(bmAt(model, kid, bmMarginInlineEnd())));
+        if ((Sizing.szIsAuto(bs) == 0) && (bmContentBlock(model, kid) == 0)) {
+            return 0;
+        }
+        if (fill > Fragment.frAt(frags, f, Fragment.ffInlineSize())) {
+            nome.Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffInlineSize(), fill);
+        }
+        return 1;
+    }
     public static int blFlexRow(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir, int reverse, int forced) {
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
@@ -3318,6 +3369,7 @@ public final class Blocklayout {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
             if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
                 int f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+                blFlexOrthoMain(frags, model, kid, f);
                 blBuffer(kidbuf, f, 0, 0);
                 count += 1;
             }
@@ -4296,6 +4348,8 @@ public final class Blocklayout {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
             if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
                 int f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+                int ostretch = rdIsStretchAt(model, kid);
+                blFlexOrthoCross(frags, model, kid, f, inner, ostretch);
                 blBuffer(kidbuf, f, 0, 0);
                 count += 1;
             }
@@ -5051,6 +5105,34 @@ public final class Blocklayout {
         nome.Port.cellsDrop(kidbuf, gcbase);
         return (gtall * 2) + gstop;
     }
+    public static int blGridOrthoStretch(nome.Port.Cells frags, nome.Port.Cells model, int kid, int f) {
+        // B9: AN ORTHOGONAL GRID ITEM's fragment, turned to the grid's axes by
+        // `bl-ortho`, is as wide as its turned block size; `justify-self:
+        // stretch` makes it fill its area less its margins (css-grid-2 11.3,
+        // css-align-3 6.1) where its size along the row axis -- its own block
+        // size -- is `auto`. Its lines stack along that axis and do not depend
+        // on it, so the size is set, as a stretched flex item's cross size is.
+        if (bmOrthoMode(model, kid) < 0) {
+            return 0;
+        }
+        if (bmAt(model, kid, bmJustifySelf()) != Flexcross.caStretch()) {
+            return 0;
+        }
+        int ms = bmAt(model, kid, bmMarginInlineStart());
+        int me = bmAt(model, kid, bmMarginInlineEnd());
+        int bs = bmAt(model, kid, bmBlockSize());
+        if ((Sizing.szIsAuto(ms) == 1) || (Sizing.szIsAuto(me) == 1)) {
+            return 0;
+        }
+        if ((Sizing.szIsAuto(bs) == 0) && (bmContentBlock(model, kid) == 0)) {
+            return 0;
+        }
+        int fill = bmAt(model, kid, bmGridW()) - (blMargin(ms) + blMargin(me));
+        if (fill > Fragment.frAt(frags, f, Fragment.ffInlineSize())) {
+            nome.Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffInlineSize(), fill);
+        }
+        return 1;
+    }
     public static int blGrid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir) {
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
@@ -5111,6 +5193,7 @@ public final class Blocklayout {
                 } else {
                     f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
                 }
+                blGridOrthoStretch(frags, model, kid, f);
                 blBuffer(kidbuf, f, 0, 0);
                 if (last > nrows) {
                     nrows = last;

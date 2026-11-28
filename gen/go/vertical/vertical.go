@@ -319,6 +319,54 @@ func vtVert(b []byte, script int32, raw *port.Cells, work *port.Cells, plan *por
 	return 1
 }
 
+func VtMarker(b []byte, g int32, size int32, centre int32, up int32, out *port.Cells) int32 {
+	// B9: the `text-overflow` marker's glyph `g` (U+2026's) shaped alone
+	// in its line's frame, as `vt-shape` shapes a paragraph's glyphs: its
+	// glyph, its advance (the mark's width), its inline offset and its
+	// block offset into `out`, in layout units at `size`. Sideways (`up`
+	// 0) it is the horizontal glyph on the baseline; upright, its `vert`
+	// alternate, `vmtx` advance and vertical origin, its horizontal
+	// advance centred on the central baseline `centre` above the
+	// alphabetic one. Not on the paragraph's buffer, which `el-plan` and
+	// `el-restore` rewrite. Answers the glyph.
+	var upem int32 = metrics.UnitsPerEm(b)
+	var raw *port.Cells = port.NewCells()
+	var work *port.Cells = port.NewCells()
+	var plan *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	var vg int32 = g
+	port.CellsDrop(out, 0)
+	if up == 0 {
+		port.CellsPush(out, g)
+		port.CellsPush(out, lu.LuScale(metrics.Advance(b, g), size, upem))
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return g
+	}
+	port.CellsPush(raw, g)
+	if vtVert(b, script.ScOtTag(script.ScOtScript(8230)), raw, work, plan, want) == 1 {
+		vg = port.CellsAt(work, 0)
+	}
+	port.CellsPush(out, vg)
+	port.CellsPush(out, lu.LuScale(VtAdvance(b, vg), size, upem))
+	port.CellsPush(out, lu.LuScale(VtOrigin(b, vg), size, upem))
+	port.CellsPush(out, centre-(lu.LuScale(metrics.Advance(b, vg), size, upem)/2))
+	return vg
+}
+
+func VtMarkerUpright(t []byte, rows *port.Cells, el int32) int32 {
+	// Whether a vertical line's marker stands upright: `vertical-rl` or
+	// `vertical-lr` under its `text-orientation`, UAX #50 for `mixed`.
+	var mode int32 = usedtext.UtWritingMode(t, rows, el)
+	if (mode == wm.WmSidewaysRl()) || (mode == wm.WmSidewaysLr()) {
+		return 0
+	}
+	if VtOf(8230, usedtext.UtTextOrientation(t, rows, el)) == VtSideways() {
+		return 0
+	}
+	return 1
+}
+
 func vtCombine(buf *port.Cells, owner *port.Cells, csizes *port.Cells, lmetrics *port.Cells, orient *port.Cells, from int32) int32 {
 	bufV := buf.V
 	ownerV := owner.V

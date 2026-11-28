@@ -2013,7 +2013,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	// a VISUAL PIECE, as is each link's rectangle (D956, bidi S5). A
 	// hidden text box files no row (D889). A hyphenated line draws its
 	// hyphen in the paragraph's face where the line ends (D894).
-	__scratchParagraphRuns := port.BorrowScratch("nome.textpass/paragraph-runs", 31)
+	__scratchParagraphRuns := port.BorrowScratch("nome.textpass/paragraph-runs", 32)
 	defer __scratchParagraphRuns.Release()
 	var size int32 = usedlen.UlFontSize(sizes, el, root)
 	var align int32 = ruby.RbLineAlignment(t, rows, nodes, boxes, up, b, el)
@@ -2059,6 +2059,9 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	var ellipsisX int32 = 0
 	var ellipsisLine int32 = 0
 	var clipText int32 = 0
+	var emarker *port.Cells = &__scratchParagraphRuns.Cells[31]
+	var markerUp int32 = 0
+	var markerCentre int32 = 0
 	var li int32 = 0
 	TpLineTable(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv)
 	// EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -2098,8 +2101,28 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 		}
 	}
 	port.CellsPush(vstart, port.CellsLen(visall))
-	if (count == 1) && (usedtext.UtWritingMode(t, rows, el) == wm.WmHorizontalTb()) {
-		var overflow int32 = overflowpaint.OvFlags(overflowpaint.OvAxis(t, rows, el, usedtext.UsOverflowX()), overflowpaint.OvAxis(t, rows, el, usedtext.UsOverflowY()))
+	// B9: AND A VERTICAL ONE (`orient` holds its characters' orientations):
+	// its inline axis is the page's vertical, so its inline overflow is
+	// `overflow-y`'s, and its marker is shaped in the line's own frame
+	// (`vt-marker`), upright or sideways as U+2026 would be.
+	if (int32(len(orientV)) > 0) && (shape.ShBufferLen(buf) > 0) {
+		var mcl int32 = shape.ShClusterAt(buf, 0)
+		var mtb int32 = -1
+		if (mcl >= 0) && (mcl < int32(len(ownerV))) {
+			mtb = ownerV[mcl]
+		}
+		markerUp = vertical.VtMarkerUpright(t, rows, el)
+		if mtb >= 0 {
+			markerCentre = (para.PaMetricAt(lmetrics, mtb, 0) - para.PaMetricAt(lmetrics, mtb, 1)) / 2
+		}
+	}
+	if (count == 1) && ((usedtext.UtWritingMode(t, rows, el) == wm.WmHorizontalTb()) || (int32(len(orientV)) > 0)) {
+		var ox int32 = overflowpaint.OvAxis(t, rows, el, usedtext.UsOverflowX())
+		var oy int32 = overflowpaint.OvAxis(t, rows, el, usedtext.UsOverflowY())
+		var overflow int32 = overflowpaint.OvFlags(ox, oy)
+		if int32(len(orientV)) > 0 {
+			overflow = overflowpaint.OvFlags(oy, ox)
+		}
 		// CD22: only `text-overflow: ellipsis` cuts the line at its own
 		// edge, where the marker goes. `clip` (the initial value) clips
 		// inline content at the block's overflow clip edge (css-overflow-3
@@ -2115,8 +2138,8 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				clipText = 1
 			}
 			if usedtext.UtWord(t, rows, el, usedtext.UsTextOverflow(), kwtable.KwtTextOverflow()) == 1 {
-				var font int32 = cmap.GlyphFor((faces)[pface], 8230)
-				var markWidth int32 = lu.LuScale(metrics.Advance((faces)[pface], font), size, metrics.UnitsPerEm((faces)[pface]))
+				var font int32 = vertical.VtMarker((faces)[pface], cmap.GlyphFor((faces)[pface], 8230), size, markerCentre, markerUp, emarker)
+				var markWidth int32 = port.CellsAt(emarker, 1)
 				var lineOrigin int32 = x0 + para.PaLineOffset(cps, buf, out, 0, align, rtl, bavailV[0], indent)
 				if ellipsis.ElPlan(cps, buf, visall, lineOrigin, x0, x0+bavailV[0], rtl, markWidth, ellipsisPlan) == 1 {
 					ellipsisGlyph = font
@@ -2134,8 +2157,8 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 		var left int32 = x0 + bstartV[last]
 		var room int32 = bavailV[last]
 		var lineOrigin int32 = left + para.PaLineOffset(cps, buf, out, last, align, rtl, room, indent)
-		var font int32 = cmap.GlyphFor((faces)[pface], 8230)
-		var markWidth int32 = lu.LuScale(metrics.Advance((faces)[pface], font), size, metrics.UnitsPerEm((faces)[pface]))
+		var font int32 = vertical.VtMarker((faces)[pface], cmap.GlyphFor((faces)[pface], 8230), size, markerCentre, markerUp, emarker)
+		var markWidth int32 = port.CellsAt(emarker, 1)
 		var vfrom int32 = port.CellsAt(vstart, last)
 		var vto int32 = port.CellsAt(vstart, last+1)
 		var lastvis *port.Cells = port.NewCells()
@@ -2390,12 +2413,18 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					port.CellsPush(runs, pface)
 					port.CellsPush(runs, size)
 					port.CellsPush(runs, colour)
-					port.CellsPush(runs, ellipsisX)
-					port.CellsPush(runs, markerY)
+					if port.CellsLen(emarker) >= 4 {
+						port.CellsPush(runs, ellipsisX+port.CellsAt(emarker, 2))
+						port.CellsPush(runs, markerY-port.CellsAt(emarker, 3))
+					} else {
+						port.CellsPush(runs, ellipsisX)
+						port.CellsPush(runs, markerY)
+					}
 					port.CellsPush(runs, x0)
 					port.CellsPush(runs, x0+bavailV[0])
 					port.CellsPush(runs, ellipsisOnce)
 					ellipsisOnce = 1
+					port.CellsPush(runs, markerUp)
 				}
 				if ks > 0 {
 					var sat int32 = port.CellsLen(runs)

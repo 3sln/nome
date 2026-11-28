@@ -292,6 +292,52 @@ pub(crate) fn vt_vert(b: &[u8], script: i32, raw: &mut crate::port::Cells, mut w
     }
     return 1;
 }
+pub fn vt_marker(b: &[u8], g: i32, size: i32, centre: i32, up: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // B9: the `text-overflow` marker's glyph `g` (U+2026's) shaped alone
+    // in its line's frame, as `vt-shape` shapes a paragraph's glyphs: its
+    // glyph, its advance (the mark's width), its inline offset and its
+    // block offset into `out`, in layout units at `size`. Sideways (`up`
+    // 0) it is the horizontal glyph on the baseline; upright, its `vert`
+    // alternate, `vmtx` advance and vertical origin, its horizontal
+    // advance centred on the central baseline `centre` above the
+    // alphabetic one. Not on the paragraph's buffer, which `el-plan` and
+    // `el-restore` rewrite. Answers the glyph.
+    let upem: i32 = units_per_em(b);
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plan: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut vg: i32 = g;
+    crate::port::cells_drop(out, 0);
+    if up == 0 {
+        crate::port::cells_push(out, g);
+        crate::port::cells_push(out, lu_scale(advance(b, g), size, upem));
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        return g;
+    }
+    crate::port::cells_push(raw, g);
+    if vt_vert(b, sc_ot_tag(sc_ot_script(8230)), raw, work, plan, want) == 1 {
+        vg = crate::port::cells_at(work, 0);
+    }
+    crate::port::cells_push(out, vg);
+    crate::port::cells_push(out, lu_scale(vt_advance(b, vg), size, upem));
+    crate::port::cells_push(out, lu_scale(vt_origin(b, vg), size, upem));
+    crate::port::cells_push(out, centre - (lu_scale(advance(b, vg), size, upem) / 2));
+    return vg;
+}
+pub fn vt_marker_upright(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // Whether a vertical line's marker stands upright: `vertical-rl` or
+    // `vertical-lr` under its `text-orientation`, UAX #50 for `mixed`.
+    let mode: i32 = ut_writing_mode(t, rows, el);
+    if (mode == wm_sideways_rl()) || (mode == wm_sideways_lr()) {
+        return 0;
+    }
+    if vt_of(8230, ut_text_orientation(t, rows, el)) == vt_sideways() {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn vt_combine(mut buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, csizes: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut orient: &mut crate::port::Cells, from: i32) -> i32 {
     // 9.1: one COMPOSITION, the glyphs from `from` on whose characters
     // are combined and in one text box, set horizontally inside one em

@@ -1853,6 +1853,9 @@ public static class Textpass {
         int ellipsisX = 0;
         int ellipsisLine = 0;
         int clipText = 0;
+        nome.Port.Cells emarker = nome.Port.NewCells();
+        int markerUp = 0;
+        int markerCentre = 0;
         int li = 0;
         TpLineTable(@out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
         // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -1892,8 +1895,28 @@ public static class Textpass {
             }
         }
         nome.Port.CellsPush(vstart, nome.Port.CellsLen(visall));
-        if ((count == 1) && (Usedtext.UtWritingMode(t, rows, el) == Wm.WmHorizontalTb())) {
-            int overflow = Overflowpaint.OvFlags(Overflowpaint.OvAxis(t, rows, el, Usedtext.UsOverflowX()), Overflowpaint.OvAxis(t, rows, el, Usedtext.UsOverflowY()));
+        // B9: AND A VERTICAL ONE (`orient` holds its characters' orientations):
+        // its inline axis is the page's vertical, so its inline overflow is
+        // `overflow-y`'s, and its marker is shaped in the line's own frame
+        // (`vt-marker`), upright or sideways as U+2026 would be.
+        if ((nome.Port.CellsLen(orient) > 0) && (Shape.ShBufferLen(buf) > 0)) {
+            int mcl = Shape.ShClusterAt(buf, 0);
+            int mtb = -1;
+            if ((mcl >= 0) && (mcl < nome.Port.CellsLen(owner))) {
+                mtb = nome.Port.CellsAt(owner, mcl);
+            }
+            markerUp = Vertical.VtMarkerUpright(t, rows, el);
+            if (mtb >= 0) {
+                markerCentre = (Para.PaMetricAt(lmetrics, mtb, 0) - Para.PaMetricAt(lmetrics, mtb, 1)) / 2;
+            }
+        }
+        if ((count == 1) && ((Usedtext.UtWritingMode(t, rows, el) == Wm.WmHorizontalTb()) || (nome.Port.CellsLen(orient) > 0))) {
+            int ox = Overflowpaint.OvAxis(t, rows, el, Usedtext.UsOverflowX());
+            int oy = Overflowpaint.OvAxis(t, rows, el, Usedtext.UsOverflowY());
+            int overflow = Overflowpaint.OvFlags(ox, oy);
+            if (nome.Port.CellsLen(orient) > 0) {
+                overflow = Overflowpaint.OvFlags(oy, ox);
+            }
             // CD22: only `text-overflow: ellipsis` cuts the line at its own
             // edge, where the marker goes. `clip` (the initial value) clips
             // inline content at the block's overflow clip edge (css-overflow-3
@@ -1909,8 +1932,8 @@ public static class Textpass {
                     clipText = 1;
                 }
                 if (Usedtext.UtWord(t, rows, el, Usedtext.UsTextOverflow(), Kwtable.KwtTextOverflow()) == 1) {
-                    int font = Cmap.GlyphFor((faces)[pface], 8230);
-                    int markWidth = Lu.LuScale(Metrics.Advance((faces)[pface], font), size, Metrics.UnitsPerEm((faces)[pface]));
+                    int font = Vertical.VtMarker((faces)[pface], Cmap.GlyphFor((faces)[pface], 8230), size, markerCentre, markerUp, emarker);
+                    int markWidth = nome.Port.CellsAt(emarker, 1);
                     int lineOrigin = x0 + Para.PaLineOffset(cps, buf, @out, 0, align, rtl, nome.Port.CellsAt(bavail, 0), indent);
                     if (Ellipsis.ElPlan(cps, buf, visall, lineOrigin, x0, x0 + nome.Port.CellsAt(bavail, 0), rtl, markWidth, ellipsisPlan) == 1) {
                         ellipsisGlyph = font;
@@ -1928,8 +1951,8 @@ public static class Textpass {
             int left = x0 + nome.Port.CellsAt(bstart, last);
             int room = nome.Port.CellsAt(bavail, last);
             int lineOrigin = left + Para.PaLineOffset(cps, buf, @out, last, align, rtl, room, indent);
-            int font = Cmap.GlyphFor((faces)[pface], 8230);
-            int markWidth = Lu.LuScale(Metrics.Advance((faces)[pface], font), size, Metrics.UnitsPerEm((faces)[pface]));
+            int font = Vertical.VtMarker((faces)[pface], Cmap.GlyphFor((faces)[pface], 8230), size, markerCentre, markerUp, emarker);
+            int markWidth = nome.Port.CellsAt(emarker, 1);
             int vfrom = nome.Port.CellsAt(vstart, last);
             int vto = nome.Port.CellsAt(vstart, last + 1);
             nome.Port.Cells lastvis = nome.Port.NewCells();
@@ -2184,12 +2207,18 @@ public static class Textpass {
                         nome.Port.CellsPush(runs, pface);
                         nome.Port.CellsPush(runs, size);
                         nome.Port.CellsPush(runs, colour);
-                        nome.Port.CellsPush(runs, ellipsisX);
-                        nome.Port.CellsPush(runs, markerY);
+                        if (nome.Port.CellsLen(emarker) >= 4) {
+                            nome.Port.CellsPush(runs, ellipsisX + nome.Port.CellsAt(emarker, 2));
+                            nome.Port.CellsPush(runs, markerY - nome.Port.CellsAt(emarker, 3));
+                        } else {
+                            nome.Port.CellsPush(runs, ellipsisX);
+                            nome.Port.CellsPush(runs, markerY);
+                        }
                         nome.Port.CellsPush(runs, x0);
                         nome.Port.CellsPush(runs, x0 + nome.Port.CellsAt(bavail, 0));
                         nome.Port.CellsPush(runs, ellipsisOnce);
                         ellipsisOnce = 1;
+                        nome.Port.CellsPush(runs, markerUp);
                     }
                     if (ks > 0) {
                         int sat = nome.Port.CellsLen(runs);

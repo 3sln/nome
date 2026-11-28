@@ -1047,13 +1047,39 @@ This stage owns:
   broken again at the row height (they could change only in a row taller than
   the fallback), so `text-align` does not see the stretched length. It spans
   rows as any cell does and a row split across pages keeps it whole on the
-  first. NOT YET: an orthogonal positioned box, flex or grid item, caption,
-  multicol container, replaced element or root child (laid out in the
-  parent's mode as before, glyphs unturned); one taller than a page (sliced
-  in the parent's axis only: 7.3.4 lets breaks fall only between its lines,
-  which run across the page's block axis, so its own block axis cannot carry
-  page breaks); and vertical `text-overflow` (the marker is horizontal-only,
-  below).
+  first. AN ABSOLUTELY POSITIONED OR FIXED ROOT (D1379, whatever its parent)
+  is laid out first, turned, and CSS 2.1 10.3.7/10.6.4 are then solved on its
+  turned border box, its offsets read in the containing block's mode
+  (`rd-fx-ortho`). A FLEX OR GRID ITEM ROOT: its main-size (row) or column
+  contribution is its turned block size (or its definite block size and block
+  edges), its clamps its block ones; the used main size of a row item, and
+  the `stretch` size of a grid item or a column item across the line, is set
+  on its turned fragment along its own block axis (its lines stack along it
+  and do not depend on it), while its inline size stays 7.3.2's -- a column
+  item's main size (its inline size) grows or shrinks as a fragment size, its
+  lines not broken again. A CAPTION is a root in its table's wrapper. A
+  MULTICOL ROOT takes 7.3.2's multi-column case: its used column width is
+  `or-column-width` over the constraint and, where its content does not wrap
+  at it, its inline size is its max-content one, one column. A REPLACED
+  ELEMENT, an inline SVG root or a `<math>` root in a perpendicular parent is
+  no root: its row is read in its parent's mode (its `width`/`height` are
+  physical and it has no flow of its own). NOT YET: a multicol root whose
+  content wraps at its column width is one column at 7.3.2's plain fit (the
+  column fill does not fragment an orthogonal root's content between
+  columns); the root element's body child (HTML's body would give the root
+  its used mode, css-writing-modes-4 8, while the page's mode is the medium's
+  here); one taller than a page (sliced in the parent's axis only: 7.3.4 lets
+  breaks fall only between its lines, which run across the page's block axis,
+  so its own block axis cannot carry page breaks).
+  VERTICAL `text-overflow` (D1379): a one-line vertical paragraph clips its
+  inline overflow on `overflow-y` (its inline axis is the page's vertical),
+  and its marker is shaped alone in the line's frame (`vt-marker`): U+2026 is
+  UAX #50 `R`, so under `mixed` it is the horizontal glyph drawn sideways on
+  the baseline, and upright (`text-orientation: upright`) it is its `vert`
+  alternate with its `vmtx` advance as the mark's width and its vertical
+  origin. The cut is a page clip along the line's inline extent and the
+  marker is drawn as the line's glyphs are, turned with the frame
+  (`db-vertical-text`).
 
   **HTML transforms (D1173):** Kin resolves translate/scale/rotate/skew/matrix
   lists, transform-origin and transform-box against placed physical reference
@@ -1073,14 +1099,15 @@ This stage owns:
   Paint ancestry follows CSS2.1 containing blocks for absolute/fixed
   descendants. Root/body overflow propagates to the page viewport.
   Each fragment uses its own clip; slice also intersects the joined rounded
-  outline, while clone repeats its full decoration. One horizontal line
+  outline, while clone repeats its full decoration. One line
   supports `text-overflow:clip` (cut at the padding edge by the overflow clip,
   D1247; a form control's value keeps its content-area cut) and visual-end
   `ellipsis` (cut at the line edge), preserving layout,
   whole grapheme/shaping clusters and the first character or atomic inline.
   Elided atomic subtrees do not paint. Markers use the block's font/color/
-  baseline and are clipped when space is insufficient. Vertical ellipsis and
-  overflow-clip-margin remain outside this production path.
+  baseline and are clipped when space is insufficient; a vertical line's is
+  shaped in its own frame (Text, vertical `text-overflow`). `overflow-clip-margin`
+  remains outside this production path.
 
   **`line-clamp` (D1321)**, css-overflow-4 13: `line-clamp: N` stops a block's
   own lines at the Nth (`max-lines`, `continue: discard`) -- the lines after it
@@ -1791,7 +1818,7 @@ footnote counter resets and the excluded call contexts remain open.
   a stylesheet duplex preference; default simplex allows an enabled descriptor.
   See [settings](docs/settings.md) for the supported values and tests.
 
-  **`marks` and `bleed` are emitted (P6.6, D1378).** Each page reads the two
+  **`marks` and `bleed` are emitted (P6.6, D1379).** Each page reads the two
   descriptors from its own page context (named, `:first`, left/right), and a
   page with marks or a non-zero used bleed is a sheet of its own: the page
   box sits in past its bleed and a 6pt mark band (`im-band`), its content is

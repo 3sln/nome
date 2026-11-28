@@ -3702,6 +3702,43 @@
             (set sl (+ sl 1)))))
     (return (+ (* part 2) sstop))))
 
+(defn ^I32 bl-flex-ortho-main [^:mut ^Cells frags ^Cells model ^I32 kid ^I32 f]
+  (comment "B9: AN ORTHOGONAL ROW ITEM's fragment, turned to the row's axes by")
+  (comment "`bl-ortho`, takes its flexed main size (`rd-flex-widths` left it in")
+  (comment "the basis cell) as its inline size: along the row lies its own block")
+  (comment "axis, which its lines stack in and do not depend on, so -- as a")
+  (comment "stretched item's cross size is -- the size is set, not laid out again.")
+  (if (< (bm-ortho-mode model kid) 0) (return 0))
+  (let [^I32 basis (bm-at model kid (bm-flex-basis))]
+    (if (and (== (sz-is-auto basis) 0) (>= basis 0))
+      (cells-set frags (+ (* f (fr-stride)) (ff-inline-size)) basis)))
+  (return 1))
+
+(defn ^I32 rd-is-stretch-at [^Cells model ^I32 kid]
+  (comment "Whether a column item is stretched across its line: `align-self:")
+  (comment "stretch` with neither inline margin `auto` (css-flexbox-1 9.4 step 11).")
+  (if (== (sz-is-auto (bm-at model kid (bm-margin-inline-start))) 1) (return 0))
+  (if (== (sz-is-auto (bm-at model kid (bm-margin-inline-end))) 1) (return 0))
+  (if (== (bm-at model kid (bm-align-self)) (ca-stretch)) (return 1))
+  (return 0))
+
+(defn ^I32 bl-flex-ortho-cross [^:mut ^Cells frags ^Cells model ^I32 kid ^I32 f
+                                ^I32 inner ^I32 stretch]
+  (comment "B9: AN ORTHOGONAL COLUMN ITEM, turned to the column's axes, is as")
+  (comment "wide as its turned block size; stretched, it fills the column's")
+  (comment "line (`inner`, its margins taken off) where its size on that axis,")
+  (comment "its own block size, is `auto` -- set, as a row item's main size is")
+  (comment "(`bl-flex-ortho-main`), since its lines stack along it.")
+  (if (< (bm-ortho-mode model kid) 0) (return 0))
+  (if (== stretch 0) (return 0))
+  (let [^I32 bs (bm-at model kid (bm-block-size))
+        ^I32 fill (- inner (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
+                              (bl-margin (bm-at model kid (bm-margin-inline-end)))))]
+    (if (and (== (sz-is-auto bs) 0) (== (bm-content-block model kid) 0)) (return 0))
+    (if (> fill (fr-at frags f (ff-inline-size)))
+      (cells-set frags (+ (* f (fr-stride)) (ff-inline-size)) fill)))
+  (return 1))
+
 (defn ^I32 bl-flex-row [^:mut ^Cells frags ^:mut ^Cells links
                         ^:mut ^Cells results ^:mut ^Cells struts
                         ^:mut ^Cells kidbuf
@@ -3747,6 +3784,7 @@
                                       kids facts cands model flts brk lines
                                       tokens intr heights kid inner (lu-none) -1
                                       (bk-type-page) mode dir)]
+                (bl-flex-ortho-main frags model kid f)
                 (bl-buffer kidbuf f 0 0)
                 (set count (+ count 1)))))
           (set k (+ k 1))))
@@ -4735,6 +4773,8 @@
                                       kids facts cands model flts brk lines
                                       tokens intr heights kid inner (lu-none) -1
                                       (bk-type-page) mode dir)]
+                (let [^I32 ostretch (rd-is-stretch-at model kid)]
+                  (bl-flex-ortho-cross frags model kid f inner ostretch))
                 (bl-buffer kidbuf f 0 0)
                 (set count (+ count 1)))))
           (set k (+ k 1))))
@@ -5503,6 +5543,25 @@
     (cells-drop kidbuf gcbase)
     (return (+ (* gtall 2) gstop))))
 
+(defn ^I32 bl-grid-ortho-stretch [^:mut ^Cells frags ^Cells model ^I32 kid ^I32 f]
+  (comment "B9: AN ORTHOGONAL GRID ITEM's fragment, turned to the grid's axes by")
+  (comment "`bl-ortho`, is as wide as its turned block size; `justify-self:")
+  (comment "stretch` makes it fill its area less its margins (css-grid-2 11.3,")
+  (comment "css-align-3 6.1) where its size along the row axis -- its own block")
+  (comment "size -- is `auto`. Its lines stack along that axis and do not depend")
+  (comment "on it, so the size is set, as a stretched flex item's cross size is.")
+  (if (< (bm-ortho-mode model kid) 0) (return 0))
+  (if (!= (bm-at model kid (bm-justify-self)) (ca-stretch)) (return 0))
+  (let [^I32 ms (bm-at model kid (bm-margin-inline-start))
+        ^I32 me (bm-at model kid (bm-margin-inline-end))
+        ^I32 bs (bm-at model kid (bm-block-size))]
+    (if (or (== (sz-is-auto ms) 1) (== (sz-is-auto me) 1)) (return 0))
+    (if (and (== (sz-is-auto bs) 0) (== (bm-content-block model kid) 0)) (return 0))
+    (let [^I32 fill (- (bm-at model kid (bm-grid-w)) (+ (bl-margin ms) (bl-margin me)))]
+      (if (> fill (fr-at frags f (ff-inline-size)))
+        (cells-set frags (+ (* f (fr-stride)) (ff-inline-size)) fill))))
+  (return 1))
+
 (defn ^:pub ^I32 bl-grid [^:mut ^Cells frags ^:mut ^Cells links
                     ^:mut ^Cells results ^:mut ^Cells struts
                     ^:mut ^Cells kidbuf
@@ -5575,6 +5634,7 @@
                                       kids facts cands model flts brk lines
                                       tokens intr heights kid inner (lu-none) -1
                                       (bk-type-page) mode dir)))
+                (bl-grid-ortho-stretch frags model kid f)
                 (bl-buffer kidbuf f 0 0)
                 (if (> last nrows)
                   (set nrows last))

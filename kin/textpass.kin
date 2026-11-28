@@ -152,7 +152,7 @@
             [nome.lu :refer [lu-scale lu-add]]
             [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr wm-vertical-lr]]
-            [nome.vertical :refer [vt-active vt-orientations vt-shape vt-origin]]
+            [nome.vertical :refer [vt-active vt-orientations vt-shape vt-origin vt-marker vt-marker-upright]]
             [nome.emphasis :refer [em-mark-of em-marked em-half-ascent em-half-descent]]
             [nome.cjkspace :refer [cj-engaged cj-prepare cj-lines cj-index]]
             [nome.hang :refer [hg-prepare hg-index hg-lines]]
@@ -1810,6 +1810,7 @@
         ^:mut ^I32 ellipsis-once 0 ^:mut ^I32 ellipsis-glyph -1 ^:mut ^I32 ellipsis-x 0
         ^:mut ^I32 ellipsis-line 0
         ^:mut ^I32 clip-text 0
+        ^Cells emarker (new-cells) ^:mut ^I32 marker-up 0 ^:mut ^I32 marker-centre 0
         ^:mut ^I32 li 0]
     (tp-line-table out owner lmetrics b count lbs lheight lbase lbat lbw lbv)
     (comment "EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the")
@@ -1843,8 +1844,20 @@
             (cells-append visall vis 0 (cells-len vis))
             (set li (+ li 1)))))
     (cells-push vstart (cells-len visall))
-    (if (and (== count 1) (== (ut-writing-mode t rows el) (wm-horizontal-tb)))
-      (let [^I32 overflow (ov-flags (ov-axis t rows el (us-overflow-x)) (ov-axis t rows el (us-overflow-y)))]
+    (comment "B9: AND A VERTICAL ONE (`orient` holds its characters' orientations):")
+    (comment "its inline axis is the page's vertical, so its inline overflow is")
+    (comment "`overflow-y`'s, and its marker is shaped in the line's own frame")
+    (comment "(`vt-marker`), upright or sideways as U+2026 would be.")
+    (if (and (> (cells-len orient) 0) (> (sh-buffer-len buf) 0))
+      (let [^I32 mcl (sh-cluster-at buf 0) ^:mut ^I32 mtb -1]
+        (if (and (>= mcl 0) (< mcl (cells-len owner))) (set mtb (cells-at owner mcl)))
+        (set marker-up (vt-marker-upright t rows el))
+        (if (>= mtb 0)
+          (set marker-centre (quot (- (pa-metric-at lmetrics mtb 0) (pa-metric-at lmetrics mtb 1)) 2)))))
+    (if (and (== count 1) (or (== (ut-writing-mode t rows el) (wm-horizontal-tb)) (> (cells-len orient) 0)))
+      (let [^I32 ox (ov-axis t rows el (us-overflow-x)) ^I32 oy (ov-axis t rows el (us-overflow-y))
+            ^:mut ^I32 overflow (ov-flags ox oy)]
+        (if (> (cells-len orient) 0) (set overflow (ov-flags oy ox)))
         (comment "CD22: only `text-overflow: ellipsis` cuts the line at its own")
         (comment "edge, where the marker goes. `clip` (the initial value) clips")
         (comment "inline content at the block's overflow clip edge (css-overflow-3")
@@ -1860,8 +1873,9 @@
                       (== (fl-text-control boxes nodes b) 1))
                 (set clip-text 1))
               (if (== (ut-word t rows el (us-text-overflow) (kwt-text-overflow)) 1)
-                (let [^I32 font (glyph-for (blobs-at faces pface) 8230)
-                      ^I32 mark-width (lu-scale (advance (blobs-at faces pface) font) size (units-per-em (blobs-at faces pface)))
+                (let [^I32 font (vt-marker (blobs-at faces pface) (glyph-for (blobs-at faces pface) 8230)
+                                           size marker-centre marker-up emarker)
+                      ^I32 mark-width (cells-at emarker 1)
                       ^I32 line-origin (+ x0 (pa-line-offset cps buf out 0 align rtl (cells-at bavail 0) indent))]
                   (if (== (el-plan cps buf visall line-origin x0 (+ x0 (cells-at bavail 0)) rtl mark-width ellipsis-plan) 1)
                     (do (set ellipsis-glyph font)
@@ -1875,8 +1889,9 @@
             ^I32 left (+ x0 (cells-at bstart last))
             ^I32 room (cells-at bavail last)
             ^I32 line-origin (+ left (pa-line-offset cps buf out last align rtl room indent))
-            ^I32 font (glyph-for (blobs-at faces pface) 8230)
-            ^I32 mark-width (lu-scale (advance (blobs-at faces pface) font) size (units-per-em (blobs-at faces pface)))
+            ^I32 font (vt-marker (blobs-at faces pface) (glyph-for (blobs-at faces pface) 8230)
+                                 size marker-centre marker-up emarker)
+            ^I32 mark-width (cells-at emarker 1)
             ^I32 vfrom (cells-at vstart last)
             ^I32 vto (cells-at vstart (+ last 1))
             ^Cells lastvis (new-cells)]
@@ -2100,9 +2115,13 @@
                             (cells-set texts (+ row 9) (+ eat 1))
                             (cells-push runs (el-magic)) (cells-push runs ellipsis-glyph)
                             (cells-push runs pface) (cells-push runs size) (cells-push runs colour)
-                            (cells-push runs ellipsis-x) (cells-push runs marker-y)
+                            (if (>= (cells-len emarker) 4)
+                              (do (cells-push runs (+ ellipsis-x (cells-at emarker 2)))
+                                  (cells-push runs (- marker-y (cells-at emarker 3))))
+                              (do (cells-push runs ellipsis-x) (cells-push runs marker-y)))
                             (cells-push runs x0) (cells-push runs (+ x0 (cells-at bavail 0)))
-                            (cells-push runs ellipsis-once) (set ellipsis-once 1)))
+                            (cells-push runs ellipsis-once) (set ellipsis-once 1)
+                            (cells-push runs marker-up)))
                         (if (> ks 0)
                           (let [^I32 sat (cells-len runs)
                                 ^:mut ^I32 c2 0]

@@ -601,12 +601,37 @@ func loItemParent(nodes *port.Cells, present *port.Cells, el int32) int32 {
 	return -1
 }
 
+func loRowEl(nodes *port.Cells, present *port.Cells, imgs *port.Cells, wmd *port.Cells, el int32) int32 {
+	// B9: whose writing mode an element's row is read in. Its own, but for
+	// a REPLACED element, an inline SVG root or a `<math>` root set in a
+	// perpendicular parent: an atomic box has no flow of its own for its
+	// mode to lay out (css-writing-modes-4 7.3 sizes it in its containing
+	// block's axes), and its `width` and `height` are physical, so it is
+	// read in its parent's mode -- else the parent took its height for its
+	// width and set it transposed. Answers that element.
+	if el < 0 {
+		return el
+	}
+	if (paintfill.PfImageWidth(imgs, el) < 0) && ((svginline.SlRoot(nodes, el) == 0) && (mathdata.MdMath(nodes, el) == 0)) {
+		return el
+	}
+	var pel int32 = loItemParent(nodes, present, el)
+	if pel < 0 {
+		return el
+	}
+	if ortho.OrPerpendicular(LoMode(wmd, el), LoMode(wmd, pel)) == 0 {
+		return el
+	}
+	return pel
+}
+
 func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, present *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, b int32, el int32, isroot int32, root int32, facts *port.Cells, model *port.Cells) int32 {
 	sourceV := source.V
 	// One element's (or text node's) facts and model row; see
 	// `lo-layout-facts`.
-	var mode int32 = LoMode(wmd, el)
-	var used int32 = wm.WmUsedDir(mode, LoDir(wmd, el), wm.WmMixed())
+	var mel int32 = loRowEl(nodes, present, imgs, wmd, el)
+	var mode int32 = LoMode(wmd, mel)
+	var used int32 = wm.WmUsedDir(mode, LoDir(wmd, mel), wm.WmMixed())
 	var mbs int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), wm.LgBlockStart(), mode, used)
 	var mbe int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), wm.LgBlockEnd(), mode, used)
 	var mis int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), wm.LgInlineStart(), mode, used)
@@ -1077,6 +1102,22 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 		if (ok == 1) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableCell()) {
 			cell = 1
 		}
+		// B9: AN ABSOLUTELY POSITIONED OR FIXED BOX too, whatever its
+		// parent: a block container (its outer half may be the inline
+		// placeholder's, CSS 2.1 9.7 blockifies it) sized by 7.3.2 and
+		// placed by its turned size (`rd-fx-one`).
+		if (ok == 1) && (cell == 0) {
+			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtOutOfFlow()) >= 0 {
+				cell = 2
+				if (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlowRoot()) {
+					ok = 0
+				}
+			}
+		}
+		// B9: A CAPTION too, a block container in its table's wrapper.
+		if (ok == 1) && ((cell == 0) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableCaption())) {
+			cell = 3
+		}
 		if (ok == 1) && (cell == 0) {
 			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtBlock() {
 				ok = 0
@@ -1084,7 +1125,9 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 			if (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlowRoot()) {
 				ok = 0
 			}
-			if (boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItFlow()) && ((boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItFlowRoot()) && (boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItTableCell())) {
+			// B9: OR A FLEX OR GRID ITEM, its main or column size its
+			// turned block size (`rd-flex-widths`, `rd-grid-widths`).
+			if ((boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItFlow()) && (boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItFlex())) && (((boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItFlowRoot()) && (boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItGrid())) && (boxtree.BxAt(boxes, pb, boxtree.BfInner()) != display.ItTableCell())) {
 				ok = 0
 			}
 			// D1359: OR A FLOAT, sized by 7.3.2 like an in-flow root
@@ -1095,9 +1138,6 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 			}
 		}
 		if ok == 1 {
-			if multicol.MuIsMulticol(blocklayout.BmAt(model, b, blocklayout.BmMcWidth()), blocklayout.BmAt(model, b, blocklayout.BmMcCount())) == 1 {
-				ok = 0
-			}
 			if paintfill.PfImageWidth(imgs, el) >= 0 {
 				ok = 0
 			}
@@ -1281,7 +1321,8 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if paintfill.PfImageWidth(imgs, el) >= 0 {
 			if loPictureDeferred(t, rows, lens, el) == 1 {
-				var mode int32 = LoMode(wmd, el)
+				var rel int32 = loRowEl(nodes, present, imgs, wmd, el)
+				var mode int32 = LoMode(wmd, rel)
 				var rw int32 = paintfill.PfNatural(imgs, el, 2)
 				var rh int32 = paintfill.PfNatural(imgs, el, 3)
 				var nw int32 = paintfill.PfNatural(imgs, el, 0)

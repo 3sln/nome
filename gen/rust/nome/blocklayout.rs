@@ -3307,6 +3307,57 @@ pub(crate) fn bl_flex_line_split(mut frags: &mut crate::port::Cells, mut links: 
     }
     return (part * 2) + sstop;
 }
+pub(crate) fn bl_flex_ortho_main(mut frags: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32, f: i32) -> i32 {
+    // B9: AN ORTHOGONAL ROW ITEM's fragment, turned to the row's axes by
+    // `bl-ortho`, takes its flexed main size (`rd-flex-widths` left it in
+    // the basis cell) as its inline size: along the row lies its own block
+    // axis, which its lines stack in and do not depend on, so -- as a
+    // stretched item's cross size is -- the size is set, not laid out again.
+    if bm_ortho_mode(model, kid) < 0 {
+        return 0;
+    }
+    let basis: i32 = bm_at(model, kid, bm_flex_basis());
+    if (sz_is_auto(basis) == 0) && (basis >= 0) {
+        crate::port::cells_set(frags, (f * fr_stride()) + ff_inline_size(), basis);
+    }
+    return 1;
+}
+pub(crate) fn rd_is_stretch_at(model: &mut crate::port::Cells, kid: i32) -> i32 {
+    // Whether a column item is stretched across its line: `align-self:
+    // stretch` with neither inline margin `auto` (css-flexbox-1 9.4 step 11).
+    if sz_is_auto(bm_at(model, kid, bm_margin_inline_start())) == 1 {
+        return 0;
+    }
+    if sz_is_auto(bm_at(model, kid, bm_margin_inline_end())) == 1 {
+        return 0;
+    }
+    if bm_at(model, kid, bm_align_self()) == ca_stretch() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_flex_ortho_cross(mut frags: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32, f: i32, inner: i32, stretch: i32) -> i32 {
+    // B9: AN ORTHOGONAL COLUMN ITEM, turned to the column's axes, is as
+    // wide as its turned block size; stretched, it fills the column's
+    // line (`inner`, its margins taken off) where its size on that axis,
+    // its own block size, is `auto` -- set, as a row item's main size is
+    // (`bl-flex-ortho-main`), since its lines stack along it.
+    if bm_ortho_mode(model, kid) < 0 {
+        return 0;
+    }
+    if stretch == 0 {
+        return 0;
+    }
+    let bs: i32 = bm_at(model, kid, bm_block_size());
+    let fill: i32 = inner - (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end())));
+    if (sz_is_auto(bs) == 0) && (bm_content_block(model, kid) == 0) {
+        return 0;
+    }
+    if fill > fr_at(frags, f, ff_inline_size()) {
+        crate::port::cells_set(frags, (f * fr_stride()) + ff_inline_size(), fill);
+    }
+    return 1;
+}
 pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32, reverse: i32, forced: i32) -> i32 {
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
@@ -3339,6 +3390,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         if af_at(facts, kid, af_flow()) == 1 {
             let f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), -1, bk_type_page(), mode, dir);
+            bl_flex_ortho_main(frags, model, kid, f);
             bl_buffer(kidbuf, f, 0, 0);
             count += 1;
         }
@@ -4317,6 +4369,8 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         if af_at(facts, kid, af_flow()) == 1 {
             let f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), -1, bk_type_page(), mode, dir);
+            let ostretch: i32 = rd_is_stretch_at(model, kid);
+            bl_flex_ortho_cross(frags, model, kid, f, inner, ostretch);
             bl_buffer(kidbuf, f, 0, 0);
             count += 1;
         }
@@ -5072,6 +5126,34 @@ pub(crate) fn bl_grid_split(mut frags: &mut crate::port::Cells, mut links: &mut 
     crate::port::cells_drop(kidbuf, gcbase);
     return (gtall * 2) + gstop;
 }
+pub(crate) fn bl_grid_ortho_stretch(mut frags: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32, f: i32) -> i32 {
+    // B9: AN ORTHOGONAL GRID ITEM's fragment, turned to the grid's axes by
+    // `bl-ortho`, is as wide as its turned block size; `justify-self:
+    // stretch` makes it fill its area less its margins (css-grid-2 11.3,
+    // css-align-3 6.1) where its size along the row axis -- its own block
+    // size -- is `auto`. Its lines stack along that axis and do not depend
+    // on it, so the size is set, as a stretched flex item's cross size is.
+    if bm_ortho_mode(model, kid) < 0 {
+        return 0;
+    }
+    if bm_at(model, kid, bm_justify_self()) != ca_stretch() {
+        return 0;
+    }
+    let ms: i32 = bm_at(model, kid, bm_margin_inline_start());
+    let me: i32 = bm_at(model, kid, bm_margin_inline_end());
+    let bs: i32 = bm_at(model, kid, bm_block_size());
+    if (sz_is_auto(ms) == 1) || (sz_is_auto(me) == 1) {
+        return 0;
+    }
+    if (sz_is_auto(bs) == 0) && (bm_content_block(model, kid) == 0) {
+        return 0;
+    }
+    let fill: i32 = bm_at(model, kid, bm_grid_w()) - (bl_margin(ms) + bl_margin(me));
+    if fill > fr_at(frags, f, ff_inline_size()) {
+        crate::port::cells_set(frags, (f * fr_stride()) + ff_inline_size(), fill);
+    }
+    return 1;
+}
 pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
@@ -5132,6 +5214,7 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
             } else {
                 f = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), -1, bk_type_page(), mode, dir);
             }
+            bl_grid_ortho_stretch(frags, model, kid, f);
             bl_buffer(kidbuf, f, 0, 0);
             if last > nrows {
                 nrows = last;

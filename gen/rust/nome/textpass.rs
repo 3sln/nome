@@ -1908,6 +1908,9 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let mut ellipsis_x: i32 = 0;
     let mut ellipsis_line: i32 = 0;
     let mut clip_text: i32 = 0;
+    let emarker: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut marker_up: i32 = 0;
+    let mut marker_centre: i32 = 0;
     let mut li: i32 = 0;
     tp_line_table(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
     // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -1947,8 +1950,28 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
         }
     }
     crate::port::cells_push(vstart, crate::port::cells_len(visall));
-    if (count == 1) && (ut_writing_mode(t, rows, el) == wm_horizontal_tb()) {
-        let overflow: i32 = ov_flags(ov_axis(t, rows, el, us_overflow_x()), ov_axis(t, rows, el, us_overflow_y()));
+    // B9: AND A VERTICAL ONE (`orient` holds its characters' orientations):
+    // its inline axis is the page's vertical, so its inline overflow is
+    // `overflow-y`'s, and its marker is shaped in the line's own frame
+    // (`vt-marker`), upright or sideways as U+2026 would be.
+    if (crate::port::cells_len(orient) > 0) && (sh_buffer_len(buf) > 0) {
+        let mcl: i32 = sh_cluster_at(buf, 0);
+        let mut mtb: i32 = -1;
+        if (mcl >= 0) && (mcl < crate::port::cells_len(owner)) {
+            mtb = crate::port::cells_at(owner, mcl);
+        }
+        marker_up = vt_marker_upright(t, rows, el);
+        if mtb >= 0 {
+            marker_centre = (pa_metric_at(lmetrics, mtb, 0) - pa_metric_at(lmetrics, mtb, 1)) / 2;
+        }
+    }
+    if (count == 1) && ((ut_writing_mode(t, rows, el) == wm_horizontal_tb()) || (crate::port::cells_len(orient) > 0)) {
+        let ox: i32 = ov_axis(t, rows, el, us_overflow_x());
+        let oy: i32 = ov_axis(t, rows, el, us_overflow_y());
+        let mut overflow: i32 = ov_flags(ox, oy);
+        if crate::port::cells_len(orient) > 0 {
+            overflow = ov_flags(oy, ox);
+        }
         // CD22: only `text-overflow: ellipsis` cuts the line at its own
         // edge, where the marker goes. `clip` (the initial value) clips
         // inline content at the block's overflow clip edge (css-overflow-3
@@ -1964,8 +1987,8 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                 clip_text = 1;
             }
             if ut_word(t, rows, el, us_text_overflow(), kwt_text_overflow()) == 1 {
-                let font: i32 = glyph_for((faces)[(pface) as usize], 8230);
-                let mark_width: i32 = lu_scale(advance((faces)[(pface) as usize], font), size, units_per_em((faces)[(pface) as usize]));
+                let font: i32 = vt_marker((faces)[(pface) as usize], glyph_for((faces)[(pface) as usize], 8230), size, marker_centre, marker_up, emarker);
+                let mark_width: i32 = crate::port::cells_at(emarker, 1);
                 let line_origin: i32 = x0 + pa_line_offset(cps, buf, out, 0, align, rtl, crate::port::cells_at(bavail, 0), indent);
                 if el_plan(cps, buf, visall, line_origin, x0, x0 + crate::port::cells_at(bavail, 0), rtl, mark_width, ellipsis_plan) == 1 {
                     ellipsis_glyph = font;
@@ -1983,8 +2006,8 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
         let left: i32 = x0 + crate::port::cells_at(bstart, last);
         let room: i32 = crate::port::cells_at(bavail, last);
         let line_origin: i32 = left + pa_line_offset(cps, buf, out, last, align, rtl, room, indent);
-        let font: i32 = glyph_for((faces)[(pface) as usize], 8230);
-        let mark_width: i32 = lu_scale(advance((faces)[(pface) as usize], font), size, units_per_em((faces)[(pface) as usize]));
+        let font: i32 = vt_marker((faces)[(pface) as usize], glyph_for((faces)[(pface) as usize], 8230), size, marker_centre, marker_up, emarker);
+        let mark_width: i32 = crate::port::cells_at(emarker, 1);
         let vfrom: i32 = crate::port::cells_at(vstart, last);
         let vto: i32 = crate::port::cells_at(vstart, last + 1);
         let lastvis: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2239,12 +2262,18 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                     crate::port::cells_push(runs, pface);
                     crate::port::cells_push(runs, size);
                     crate::port::cells_push(runs, colour);
-                    crate::port::cells_push(runs, ellipsis_x);
-                    crate::port::cells_push(runs, marker_y);
+                    if crate::port::cells_len(emarker) >= 4 {
+                        crate::port::cells_push(runs, ellipsis_x + crate::port::cells_at(emarker, 2));
+                        crate::port::cells_push(runs, marker_y - crate::port::cells_at(emarker, 3));
+                    } else {
+                        crate::port::cells_push(runs, ellipsis_x);
+                        crate::port::cells_push(runs, marker_y);
+                    }
                     crate::port::cells_push(runs, x0);
                     crate::port::cells_push(runs, x0 + crate::port::cells_at(bavail, 0));
                     crate::port::cells_push(runs, ellipsis_once);
                     ellipsis_once = 1;
+                    crate::port::cells_push(runs, marker_up);
                 }
                 if ks > 0 {
                     let sat: i32 = crate::port::cells_len(runs);

@@ -2307,6 +2307,22 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 	return wrote
 }
 
+func rdOrthoColumns(model *port.Cells, intr *port.Cells, b int32, constraint int32) int32 {
+	modelV := model.V
+	var count int32 = blocklayout.BmAt(model, b, blocklayout.BmMcCount())
+	var gap int32 = lu.LuClamp(blocklayout.BmAt(model, b, blocklayout.BmMcGap()))
+	var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
+	var hi int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMax())
+	var cw int32 = ortho.OrColumnWidth(count, blocklayout.BmAt(model, b, blocklayout.BmMcWidth()), gap, lo, hi, constraint)
+	var one int32 = ortho.OrFit(lo, hi, constraint)
+	if hi <= cw {
+		modelV[(b*blocklayout.BmStride())+blocklayout.BmMcWidth()] = cw
+		return ortho.OrUsedInline(0, hi, 0)
+	}
+	modelV[(b*blocklayout.BmStride())+blocklayout.BmMcWidth()] = one
+	return one
+}
+
 func RdOrthoWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, parents *port.Cells, inline int32, room int32, mode int32) int32 {
 	modelV := model.V
 	var n int32 = boxtree.BxCount(boxes)
@@ -2373,6 +2389,13 @@ func RdOrthoWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr 
 					constraint = 0
 				}
 				used = blocklayout.BmClampInline(model, b, ortho.OrFit(blocklayout.BlInAt(intr, b, blocklayout.BlInMin()), blocklayout.BlInAt(intr, b, blocklayout.BlInMax()), constraint))
+				// A MULTICOL ROOT (7.3.2's multi-column case): its used
+				// column width from `or-column-width` over the constraint,
+				// written as its `column-width` so layout keeps it.
+				if multicol.MuIsMulticol(blocklayout.BmAt(model, b, blocklayout.BmMcWidth()), blocklayout.BmAt(model, b, blocklayout.BmMcCount())) == 1 {
+					var cused int32 = rdOrthoColumns(model, intr, b, constraint)
+					used = blocklayout.BmClampInline(model, b, cused)
+				}
 				if used < 0 {
 					used = 0
 				}
@@ -2486,7 +2509,9 @@ func RdAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *p
 		if cb >= 0 {
 			wide = port.CellsAt(widths, cb) + ((blocklayout.BmAt(model, cb, blocklayout.BmEdgesInlineStart()) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())) + (blocklayout.BmAt(model, cb, blocklayout.BmEdgesInlineEnd()) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())))
 		}
-		if (sizing.SzIsAuto(blocklayout.BmPctOf(model, box)) == 1) && ((blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1) || (sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1)) {
+		// NOT AN ORTHOGONAL ONE (B9): its inline size is 7.3.2's, on
+		// the containing block's other axis (`rd-ortho-widths`).
+		if ((sizing.SzIsAuto(blocklayout.BmPctOf(model, box)) == 1) && (blocklayout.BmOrthoMode(model, box) < 0)) && ((blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1) || (sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1)) {
 			var ls int32 = layoutplans.MpEval(model, box, 102, wide, rdFxInset(rows, i, RdFxInlineStart(), RdFxInlineStartPct(), wide))
 			var le int32 = layoutplans.MpEval(model, box, 103, wide, rdFxInset(rows, i, RdFxInlineEnd(), RdFxInlineEndPct(), wide))
 			if (ls != positioned.PoAuto()) || (le != positioned.PoAuto()) {
@@ -2566,7 +2591,17 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 		m = 0
 		for m < take {
 			var kid int32 = rdFlexKid(boxes, kids, facts, b, start+m)
-			if kid >= 0 {
+			// B9: AN ORTHOGONAL ITEM's used main size is its
+			// turned border box along the row, which `bl-flex-row`
+			// gives its fragment: kept in its basis cell, a length
+			// now, so a second resolve answers the same. Its own
+			// inline size stays 7.3.2's.
+			if (kid >= 0) && (blocklayout.BmOrthoMode(model, kid) >= 0) {
+				modelV[(kid*blocklayout.BmStride())+blocklayout.BmFlexBasis()] = port.CellsAt(target, m)
+				modelV[(kid*blocklayout.BmStride())+blocklayout.BmBasisPct()] = sizing.SzAuto()
+				modelV[(kid*blocklayout.BmStride())+blocklayout.BmFlexLine()] = ln
+			}
+			if (kid >= 0) && (blocklayout.BmOrthoMode(model, kid) < 0) {
 				modelV[(kid*blocklayout.BmStride())+blocklayout.BmInlineSize()] = port.CellsAt(target, m)
 				layoutplans.MpOwned(model, kid, 0)
 				// THE FLEXED WIDTH IS THE USED ONE, a percentage
@@ -2790,7 +2825,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				for k < count {
 					var kid int32 = boxtree.BxKid(boxes, kids, b, k)
 					if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-						if (sizing.SzIsAuto(stretchCross) == 0) && (blocklayout.BmAt(model, kid, blocklayout.BmAlignSelf()) == flexcross.CaStretch()) {
+						if ((sizing.SzIsAuto(stretchCross) == 0) && (blocklayout.BmOrthoMode(model, kid) < 0)) && (blocklayout.BmAt(model, kid, blocklayout.BmAlignSelf()) == flexcross.CaStretch()) {
 							aspectratio.ArRowHeight(model, kid, stretchCross)
 							layoutplans.MpStretch(model, kid, stretchCross)
 						}
@@ -2803,6 +2838,35 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						var lo int32 = blocklayout.BmAt(model, kid, blocklayout.BmMinInlineSize())
 						var hi int32 = blocklayout.BmAt(model, kid, blocklayout.BmMaxInlineSize())
 						var hyp int32 = 0
+						var edges int32 = (blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd())))
+						var oedge int32 = blocklayout.BmAt(model, kid, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesBlockEnd())
+						var ortho int32 = blocklayout.BmOrthoMode(model, kid)
+						// B9: AN ORTHOGONAL ITEM's main axis is its own BLOCK
+						// axis (css-writing-modes-4 7.3, css-flexbox-1 9.2):
+						// its width there is its `height`-or-`width` that
+						// runs along the row -- its block size, border box --
+						// its content size its turned block size (`in-turn`,
+						// a border box, so no edges of its own are added) and
+						// its clamps its block ones. Only its margins, read in
+						// the container's mode (`lo-orthogonal`), are extra.
+						if ortho >= 0 {
+							var obs int32 = blocklayout.BmAt(model, kid, blocklayout.BmBlockSize())
+							var omin int32 = blocklayout.BmAt(model, kid, blocklayout.BmMinBlock())
+							var omax int32 = blocklayout.BmAt(model, kid, blocklayout.BmMaxBlock())
+							width = sizing.SzAuto()
+							if (sizing.SzIsAuto(obs) == 0) && ((obs >= 0) && (blocklayout.BmContentBlock(model, kid) == 0)) {
+								width = obs + oedge
+							}
+							hi = omax
+							if omax >= 0 {
+								hi = omax + oedge
+							}
+							lo = 0
+							if omin > 0 {
+								lo = omin + oedge
+							}
+							edges = blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))
+						}
 						if sizing.SzIsAuto(width) == 0 {
 							base = width
 						}
@@ -2819,7 +2883,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						// AN AUTHORED `min-width: 0` IS NOUGHT (D1234,
 						// css-flexbox-1 4.5): only `auto` is the automatic
 						// minimum, which both used to read off the nought.
-						if (lo == 0) && (((modelmeta.MmHeadAt(model, layoutplans.MpAddress(kid)) < 0) && (blocklayout.BmExplicitMin(model, kid) == 0)) || ((layoutplans.MpFlags(model, kid) & 1) == 1)) {
+						if (lo == 0) && (((modelmeta.MmHeadAt(model, layoutplans.MpAddress(kid)) < 0) && ((ortho >= 0) || (blocklayout.BmExplicitMin(model, kid) == 0))) || ((layoutplans.MpFlags(model, kid) & 1) == 1)) {
 							lo = imin
 							if sizing.SzIsAuto(width) == 0 {
 								if width < lo {
@@ -2827,7 +2891,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 								}
 							}
 						}
-						if aspectratio.ArFlags(model, kid) != 0 {
+						if (aspectratio.ArFlags(model, kid) != 0) && (ortho < 0) {
 							if (blocklayout.BmAt(model, kid, blocklayout.BmMinInlineSize()) == 0) || ((aspectratio.ArFlags(model, kid) & 32) == 32) {
 								lo = aspectratio.ArFlexMinimum(model, kid, imin, width)
 							}
@@ -2849,7 +2913,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						port.CellsPush(items, blocklayout.BmAt(model, kid, blocklayout.BmFlexShrink()))
 						port.CellsPush(items, lo)
 						port.CellsPush(items, hi)
-						port.CellsPush(items, (blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd()))+(blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart()))+blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))))
+						port.CellsPush(items, edges)
 						got += 1
 					}
 					k += 1
@@ -3281,6 +3345,32 @@ func rdSubgridTracks(subcols *port.Cells, b int32, tracks *port.Cells, tmp *port
 	return n
 }
 
+func rdGridOrthoShift(model *port.Cells, intr *port.Cells, kid int32, w int32) int32 {
+	// B9: where an ORTHOGONAL grid item sits in its `w`-wide area along
+	// the row axis -- `justify-self` `end` or `center` moves it by the
+	// room its turned size leaves (its definite block size and block
+	// edges, else its turned one, `in-turn`'s); a stretched one fills it
+	// (`bl-grid-ortho-stretch`). Its own inline size is 7.3.2's and is
+	// not written here.
+	var js int32 = blocklayout.BmAt(model, kid, blocklayout.BmJustifySelf())
+	var fill int32 = w - (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd())))
+	var obs int32 = blocklayout.BmAt(model, kid, blocklayout.BmBlockSize())
+	var used int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
+	if (sizing.SzIsAuto(obs) == 0) && ((obs >= 0) && (blocklayout.BmContentBlock(model, kid) == 0)) {
+		used = obs + (blocklayout.BmAt(model, kid, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesBlockEnd()))
+	}
+	if used > fill {
+		used = fill
+	}
+	if js == flexcross.CaFlexEnd() {
+		return fill - used
+	}
+	if js == flexcross.CaCenter() {
+		return (fill - used) / 2
+	}
+	return 0
+}
+
 func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, widths *port.Cells, gpitems *port.Cells, gpout *port.Cells, gpgrid *port.Cells, tracks *port.Cells, rtracks *port.Cells, gitems *port.Cells, sizes *port.Cells, gscratch *port.Cells, subcols *port.Cells, root int32, inline int32, dir int32) int32 {
 	// Every grid container's items placed and its columns sized
 	// (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
@@ -3487,9 +3577,21 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					// these tracks are about to decide, so the item
 					// contributes as `auto` -- and a picture's size
 					// cell, its natural width, is no definite one.
-					if sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid)) == 0 {
+					if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid)) == 0) && (blocklayout.BmOrthoMode(model, kid) < 0) {
 						if (sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 1) && (blocklayout.BmCompressible(model, kid) == 0) {
 							lo = blocklayout.BmInlineOf(model, kid)
+							hi = lo
+						}
+					}
+					// B9: AN ORTHOGONAL ITEM contributes its turned block
+					// size (`in-turn`, a border box: no edges of its own
+					// on this axis), or its definite block size and block
+					// edges; only its margins are extra.
+					if blocklayout.BmOrthoMode(model, kid) >= 0 {
+						var obs int32 = blocklayout.BmAt(model, kid, blocklayout.BmBlockSize())
+						edge = blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))
+						if (sizing.SzIsAuto(obs) == 0) && ((obs >= 0) && (blocklayout.BmContentBlock(model, kid) == 0)) {
+							lo = obs + (blocklayout.BmAt(model, kid, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesBlockEnd()))
 							hi = lo
 						}
 					}
@@ -3550,65 +3652,70 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						w += gridtrack.GtBase(sizes, col+c)
 						c += 1
 					}
-					var fill int32 = w - ((blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))))
-					var auto int32 = sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid))
-					var js int32 = blocklayout.BmAt(model, kid, blocklayout.BmJustifySelf())
-					var used int32 = fill
-					// `stretch` FILLS THE AREA and anything else
-					// is `fit-content` (css-grid-1 §6.2, D963):
-					// the max-content width, no less than the
-					// min-content one, no more than the area --
-					// and the space left moves it for `end` and
-					// `center`. A definite width is its own.
-					if js != flexcross.CaStretch() {
-						used = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
-						if used > fill {
-							used = fill
-						}
-						if used < blocklayout.BlInAt(intr, kid, blocklayout.BlInMin()) {
-							used = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
-						}
+					if blocklayout.BmOrthoMode(model, kid) >= 0 {
+						x += rdGridOrthoShift(model, intr, kid, w)
 					}
-					if auto == 0 {
-						used = blocklayout.BmInlineOf(model, kid)
-					}
-					// AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
-					// 11.1: the grid area is the item's containing
-					// block), written as a length, as D1220 does for
-					// an atomic inline whose containing block is
-					// settled -- left a percentage, layout took it of
-					// the grid container.
-					if sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 0 {
-						used = blocklayout.BmUsedInline(model, kid, w)
-						port.CellsSet(model, at+blocklayout.BmInlineSize(), used)
-						port.CellsSet(model, at+blocklayout.BmInlinePct(), sizing.SzAuto())
-					}
-					// A PICTURE WHOSE `max-width` IS THE PERCENTAGE
-					// (`img{max-width:100%}`): the walk resolved the
-					// clamp against the container's content width,
-					// before the tracks existed; scaled to the area it
-					// is the same percentage of the right block.
-					if (sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 1) && (blocklayout.BmCompressible(model, kid) == 1) {
-						var cmax int32 = blocklayout.BmAt(model, kid, blocklayout.BmMaxInlineSize())
-						var basis int32 = port.CellsAt(widths, b)
-						if (cmax >= 0) && (basis > 0) {
-							var amax int32 = lu.LuScale(cmax, w, basis)
-							port.CellsSet(model, at+blocklayout.BmMaxInlineSize(), amax)
-							if used > amax {
-								used = amax
+					if blocklayout.BmOrthoMode(model, kid) < 0 {
+						var fill int32 = w - ((blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))))
+						var auto int32 = sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid))
+						var js int32 = blocklayout.BmAt(model, kid, blocklayout.BmJustifySelf())
+						var used int32 = fill
+						// `stretch` FILLS THE AREA and anything else
+						// is `fit-content` (css-grid-1 §6.2, D963):
+						// the max-content width, no less than the
+						// min-content one, no more than the area --
+						// and the space left moves it for `end` and
+						// `center`. A definite width is its own.
+						if js != flexcross.CaStretch() {
+							used = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
+							if used > fill {
+								used = fill
+							}
+							if used < blocklayout.BlInAt(intr, kid, blocklayout.BlInMin()) {
+								used = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
 							}
 						}
-					}
-					if auto == 1 {
-						if sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 1 {
-							port.CellsSet(model, at+blocklayout.BmInlineSize(), used)
+						if auto == 0 {
+							used = blocklayout.BmInlineOf(model, kid)
 						}
-					}
-					if js == flexcross.CaFlexEnd() {
-						x += fill - used
-					}
-					if js == flexcross.CaCenter() {
-						x += (fill - used) / 2
+						// AND IT RESOLVES AGAINST THE AREA (D1234; css-grid-1
+						// 11.1: the grid area is the item's containing
+						// block), written as a length, as D1220 does for
+						// an atomic inline whose containing block is
+						// settled -- left a percentage, layout took it of
+						// the grid container.
+						if sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 0 {
+							used = blocklayout.BmUsedInline(model, kid, w)
+							port.CellsSet(model, at+blocklayout.BmInlineSize(), used)
+							port.CellsSet(model, at+blocklayout.BmInlinePct(), sizing.SzAuto())
+						}
+						// A PICTURE WHOSE `max-width` IS THE PERCENTAGE
+						// (`img{max-width:100%}`): the walk resolved the
+						// clamp against the container's content width,
+						// before the tracks existed; scaled to the area it
+						// is the same percentage of the right block.
+						if (sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 1) && (blocklayout.BmCompressible(model, kid) == 1) {
+							var cmax int32 = blocklayout.BmAt(model, kid, blocklayout.BmMaxInlineSize())
+							var basis int32 = port.CellsAt(widths, b)
+							if (cmax >= 0) && (basis > 0) {
+								var amax int32 = lu.LuScale(cmax, w, basis)
+								port.CellsSet(model, at+blocklayout.BmMaxInlineSize(), amax)
+								if used > amax {
+									used = amax
+								}
+							}
+						}
+						if auto == 1 {
+							if sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 1 {
+								port.CellsSet(model, at+blocklayout.BmInlineSize(), used)
+							}
+						}
+						if js == flexcross.CaFlexEnd() {
+							x += fill - used
+						}
+						if js == flexcross.CaCenter() {
+							x += (fill - used) / 2
+						}
 					}
 					if rdColSubgrid(gridcols, boxes, kid) == 1 {
 						rdSubgridRecord(subcols, model, sizes, kid, col+1, span, gap)
@@ -5626,6 +5733,66 @@ func rdFxSize(model *port.Cells, box int32, avail int32) int32 {
 	return blocklayout.BmUsedInline(model, box, avail)
 }
 
+func rdFxTurnedField(om int32, mode int32, term int32) int32 {
+	var side int32 = wm.WmPhysical(term, mode, wm.WmLtr())
+	if wm.WmPhysical(wm.LgInlineEnd(), om, wm.WmLtr()) == side {
+		return RdFxInlineEnd()
+	}
+	if wm.WmPhysical(wm.LgBlockStart(), om, wm.WmLtr()) == side {
+		return RdFxBlockStart()
+	}
+	if wm.WmPhysical(wm.LgBlockEnd(), om, wm.WmLtr()) == side {
+		return RdFxBlockEnd()
+	}
+	return RdFxInlineStart()
+}
+
+func rdFxTurnedInset(model *port.Cells, box int32, fixed *port.Cells, i int32, om int32, mode int32, term int32, size int32) int32 {
+	// That inset resolved against `size`, through the same `mp-eval` slot
+	// (100 block-start, 101 block-end, 102 inline-start, 103 inline-end of
+	// the row's order) `rd-fx-one` reads it by.
+	var f int32 = rdFxTurnedField(om, mode, term)
+	var slot int32 = 102
+	if f == RdFxInlineEnd() {
+		slot = 103
+	}
+	if f == RdFxBlockStart() {
+		slot = 100
+	}
+	if f == RdFxBlockEnd() {
+		slot = 101
+	}
+	return layoutplans.MpEval(model, box, slot, size, rdFxInset(fixed, i, f, f+(RdFxInlineStartPct()-RdFxInlineStart()), size))
+}
+
+func rdFxOrtho(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, page int32, i int32, avail int32, room int32, mode int32, dir int32, oi int32, ob int32, rtl int32) int32 {
+	var box int32 = RdFxAt(fixed, i, RdFxBox())
+	port.CellsDrop(fxtokens, 0)
+	port.CellsDrop(flts, 0)
+	var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, room, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+	var w int32 = fragment.FrAt(frags, frag, fragment.FfInlineSize())
+	var h int32 = fragment.FrAt(frags, frag, fragment.FfBlockSize())
+	var om int32 = blocklayout.BmOrthoMode(model, box)
+	var ls int32 = rdFxTurnedInset(model, box, fixed, i, om, mode, wm.LgInlineStart(), avail)
+	var le int32 = rdFxTurnedInset(model, box, fixed, i, om, mode, wm.LgInlineEnd(), avail)
+	var bs int32 = rdFxTurnedInset(model, box, fixed, i, om, mode, wm.LgBlockStart(), room)
+	var be int32 = rdFxTurnedInset(model, box, fixed, i, om, mode, wm.LgBlockEnd(), room)
+	positioned.PoInline(avail, 0, 0, 0, 0, w, ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), w, w, rtl, poi)
+	positioned.PoBlock(room, 0, 0, 0, 0, h, bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), h, pob)
+	var pw int32 = geom.GmWidth(avail, room, mode)
+	var ph int32 = geom.GmHeight(avail, room, mode)
+	var cw int32 = geom.GmWidth(w, h, mode)
+	var ch int32 = geom.GmHeight(w, h, mode)
+	var li int32 = oi + positioned.PoStart(poi)
+	var lb int32 = ob + positioned.PoStart(pob)
+	port.CellsPush(placed, page)
+	port.CellsPush(placed, box)
+	port.CellsPush(placed, frag)
+	port.CellsPush(placed, geom.GmX(li, lb, mode, wm.WmLtr(), pw, ph, cw, ch))
+	port.CellsPush(placed, geom.GmY(li, lb, mode, wm.WmLtr(), pw, ph, cw, ch))
+	return frag
+}
+
 func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, page int32, i int32, avail int32, room int32, mode int32, dir int32, oi int32, ob int32) int32 {
 	// One fixed box on one page, appended to the placements.
 	// `oi` and `ob` are where the containing block's padding box starts
@@ -5643,6 +5810,10 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// lay the box's own contents out in its own mode.
 	if RdFxAt(fixed, i, RdFxDir()) != wm.WmLtr() {
 		rtl = 1
+	}
+	var om int32 = blocklayout.BmOrthoMode(model, box)
+	if (om >= 0) && (om != mode) {
+		return rdFxOrtho(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, page, i, avail, room, mode, dir, oi, ob, rtl)
 	}
 	// §10.3.7 against the PAGE AREA, which is what `avail` is here:
 	// the same number `rd-page-frags` lays the root out in, because

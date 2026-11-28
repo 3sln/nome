@@ -255,6 +255,43 @@
     (if (!= (sh-buffer-len work) n) (return 0))
     (return 1)))
 
+(defn ^:pub ^I32 vt-marker [^Blob b ^I32 g ^I32 size ^I32 centre ^I32 up
+                            ^:mut ^Cells out]
+  (comment "B9: the `text-overflow` marker's glyph `g` (U+2026's) shaped alone")
+  (comment "in its line's frame, as `vt-shape` shapes a paragraph's glyphs: its")
+  (comment "glyph, its advance (the mark's width), its inline offset and its")
+  (comment "block offset into `out`, in layout units at `size`. Sideways (`up`")
+  (comment "0) it is the horizontal glyph on the baseline; upright, its `vert`")
+  (comment "alternate, `vmtx` advance and vertical origin, its horizontal")
+  (comment "advance centred on the central baseline `centre` above the")
+  (comment "alphabetic one. Not on the paragraph's buffer, which `el-plan` and")
+  (comment "`el-restore` rewrite. Answers the glyph.")
+  (let [^I32 upem (units-per-em b)
+        ^Cells raw (new-cells) ^Cells work (new-cells) ^Cells plan (new-cells)
+        ^Cells want (new-cells)
+        ^:mut ^I32 vg g]
+    (cells-drop out 0)
+    (if (== up 0)
+      (do (cells-push out g) (cells-push out (lu-scale (advance b g) size upem))
+          (cells-push out 0) (cells-push out 0)
+          (return g)))
+    (cells-push raw g)
+    (if (== (vt-vert b (sc-ot-tag (sc-ot-script 8230)) raw work plan want) 1)
+      (set vg (cells-at work 0)))
+    (cells-push out vg)
+    (cells-push out (lu-scale (vt-advance b vg) size upem))
+    (cells-push out (lu-scale (vt-origin b vg) size upem))
+    (cells-push out (- centre (quot (lu-scale (advance b vg) size upem) 2)))
+    (return vg)))
+
+(defn ^:pub ^I32 vt-marker-upright [^Blob t ^Cells rows ^I32 el]
+  (comment "Whether a vertical line's marker stands upright: `vertical-rl` or")
+  (comment "`vertical-lr` under its `text-orientation`, UAX #50 for `mixed`.")
+  (let [^I32 mode (ut-writing-mode t rows el)]
+    (if (or (== mode (wm-sideways-rl)) (== mode (wm-sideways-lr))) (return 0))
+    (if (== (vt-of 8230 (ut-text-orientation t rows el)) (vt-sideways)) (return 0))
+    (return 1)))
+
 (defn ^I32 vt-combine [^:mut ^Cells buf ^Cells owner ^Cells csizes ^Cells lmetrics
                        ^:mut ^Cells orient ^I32 from]
   (comment "9.1: one COMPOSITION, the glyphs from `from` on whose characters")

@@ -58,7 +58,7 @@
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
             [nome.tablepage :refer [tp-repeated]]
-            [nome.ortho :refer [or-fit or-fallback]]
+            [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn]]
             [nome.blocklayout :refer [bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
                                       bl-token-at bl-split-base bl-fragment-room
@@ -2376,6 +2376,31 @@
           (set b (+ b 1))))
     (return wrote)))
 
+;; B9: AN ORTHOGONAL MULTICOL ROOT, css-writing-modes-4 7.3.2's multi-column
+;; case. Its used column width is `or-column-width` (the shrink-to-fit fit over
+;; the constraint, less `(column-count - 1)` gaps where the count is given, or
+;; the computed `column-width`); content that does not wrap at that width makes
+;; its used inline size its max-content one, one column (`or-used-inline`). The
+;; used width is written as its `column-width`, so `nome.multicol`'s count and
+;; width in layout come back to it. CONTENT THAT WRAPS would fill several
+;; columns along its inline axis, each as long as its stretch-fit block size
+;; (`or-column-length`), and NOT YET: the column fill does not fragment an
+;; orthogonal root's content between its columns, so such a root is ONE column
+;; at 7.3.2's plain fit, its lines wrapped to it, rather than columns whose
+;; lines run past their box. Answers the inline size.
+(defn ^I32 rd-ortho-columns [^:mut ^Cells model ^Cells intr ^I32 b ^I32 constraint]
+  (let [^I32 count (bm-at model b (bm-mc-count))
+        ^I32 gap (lu-clamp (bm-at model b (bm-mc-gap)))
+        ^I32 lo (bl-in-at intr b (bl-in-min))
+        ^I32 hi (bl-in-at intr b (bl-in-max))
+        ^I32 cw (or-column-width count (bm-at model b (bm-mc-width)) gap lo hi constraint)
+        ^I32 one (or-fit lo hi constraint)]
+    (if (<= hi cw)
+      (do (cells-set model (+ (* b (bm-stride)) (bm-mc-width)) cw)
+          (return (or-used-inline 0 hi 0))))
+    (cells-set model (+ (* b (bm-stride)) (bm-mc-width)) one)
+    (return one)))
+
 ;; B9 (D1357): AN ORTHOGONAL FLOW ROOT'S `auto` INLINE SIZE, css-writing-modes-4
 ;; 7.3.2: `min(max-content, max(min-content, constraint))`, the constraint 7.3.1's
 ;; fallback -- the containing block's block size where it is fixed, else the
@@ -2441,6 +2466,13 @@
                   (set used (bm-clamp-inline model b (or-fit (bl-in-at intr b (bl-in-min))
                                                              (bl-in-at intr b (bl-in-max))
                                                              constraint)))
+                  (comment "A MULTICOL ROOT (7.3.2's multi-column case): its used")
+                  (comment "column width from `or-column-width` over the constraint,")
+                  (comment "written as its `column-width` so layout keeps it.")
+                  (if (== (mu-is-multicol (bm-at model b (bm-mc-width))
+                                          (bm-at model b (bm-mc-count))) 1)
+                    (let [^I32 cused (rd-ortho-columns model intr b constraint)]
+                      (set used (bm-clamp-inline model b cused))))
                   (if (< used 0) (set used 0))
                   (if (== (sz-is-auto (bm-inline-of model b)) 1)
                     (do (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
@@ -2541,7 +2573,9 @@
               (set wide (+ (cells-at widths cb)
                            (+ (- (bm-at model cb (bm-edges-inline-start)) (bm-at model cb (bm-border-inline-start)))
                               (- (bm-at model cb (bm-edges-inline-end)) (bm-at model cb (bm-border-inline-end)))))))
-            (if (and (== (sz-is-auto (bm-pct-of model box)) 1)
+            (comment "NOT AN ORTHOGONAL ONE (B9): its inline size is 7.3.2's, on")
+            (comment "the containing block's other axis (`rd-ortho-widths`).")
+            (if (and (and (== (sz-is-auto (bm-pct-of model box)) 1) (< (bm-ortho-mode model box) 0))
                      (or (== (bm-at model box (bm-shrunk)) 1) (== (sz-is-auto (bm-inline-of model box)) 1)))
               (let [^I32 ls (mp-eval model box 102 wide (rd-fx-inset rows i (rd-fx-inline-start) (rd-fx-inline-start-pct) wide))
                     ^I32 le (mp-eval model box 103 wide (rd-fx-inset rows i (rd-fx-inline-end) (rd-fx-inline-end-pct) wide))]
@@ -2619,7 +2653,16 @@
               (set m 0)
               (while (< m take)
                 (do (let [^I32 kid (rd-flex-kid boxes kids facts b (+ start m))]
-                      (if (>= kid 0)
+                      (comment "B9: AN ORTHOGONAL ITEM's used main size is its")
+                      (comment "turned border box along the row, which `bl-flex-row`")
+                      (comment "gives its fragment: kept in its basis cell, a length")
+                      (comment "now, so a second resolve answers the same. Its own")
+                      (comment "inline size stays 7.3.2's.")
+                      (if (and (>= kid 0) (>= (bm-ortho-mode model kid) 0))
+                        (do (cells-set model (+ (* kid (bm-stride)) (bm-flex-basis)) (cells-at target m))
+                            (cells-set model (+ (* kid (bm-stride)) (bm-basis-pct)) (sz-auto))
+                            (cells-set model (+ (* kid (bm-stride)) (bm-flex-line)) ln)))
+                      (if (and (>= kid 0) (< (bm-ortho-mode model kid) 0))
                         (do (cells-set model (+ (* kid (bm-stride)) (bm-inline-size))
                                        (cells-at target m))
                             (mp-owned model kid 0)
@@ -2823,18 +2866,47 @@
                 (while (< k count)
                   (do (let [^I32 kid (bx-kid boxes kids b k)]
                         (if (== (af-at facts kid (af-flow)) 1)
-                          (do (if (and (== (sz-is-auto stretch-cross) 0) (== (bm-at model kid (bm-align-self)) (ca-stretch)))
+                          (do (if (and (and (== (sz-is-auto stretch-cross) 0) (< (bm-ortho-mode model kid) 0))
+                                       (== (bm-at model kid (bm-align-self)) (ca-stretch)))
                                 (do (ar-row-height model kid stretch-cross)
                                     (mp-stretch model kid stretch-cross)))
                           (let [^I32 basis (bm-at model kid (bm-flex-basis))
                                 ^I32 containing-width (cells-at widths b)
                                 ^I32 allocated-width (bm-used-inline model kid containing-width)
-                                ^I32 width (mp-base model kid 0 containing-width allocated-width)
+                                ^:mut ^I32 width (mp-base model kid 0 containing-width allocated-width)
                                 ^I32 imin (bl-in-at intr kid (bl-in-min))
                                 ^:mut ^I32 base (bl-in-at intr kid (bl-in-max))
                                 ^:mut ^I32 lo (bm-at model kid (bm-min-inline-size))
-                                ^I32 hi (bm-at model kid (bm-max-inline-size))
-                                ^:mut ^I32 hyp 0]
+                                ^:mut ^I32 hi (bm-at model kid (bm-max-inline-size))
+                                ^:mut ^I32 hyp 0
+                                ^:mut ^I32 edges (+ (+ (bm-at model kid (bm-edges-inline-start))
+                                                       (bm-at model kid (bm-edges-inline-end)))
+                                                    (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
+                                                       (bl-margin (bm-at model kid (bm-margin-inline-end)))))
+                                ^I32 oedge (+ (bm-at model kid (bm-edges-block-start))
+                                              (bm-at model kid (bm-edges-block-end)))
+                                ^I32 ortho (bm-ortho-mode model kid)]
+                            (comment "B9: AN ORTHOGONAL ITEM's main axis is its own BLOCK")
+                            (comment "axis (css-writing-modes-4 7.3, css-flexbox-1 9.2):")
+                            (comment "its width there is its `height`-or-`width` that")
+                            (comment "runs along the row -- its block size, border box --")
+                            (comment "its content size its turned block size (`in-turn`,")
+                            (comment "a border box, so no edges of its own are added) and")
+                            (comment "its clamps its block ones. Only its margins, read in")
+                            (comment "the container's mode (`lo-orthogonal`), are extra.")
+                            (if (>= ortho 0)
+                              (let [^I32 obs (bm-at model kid (bm-block-size))
+                                    ^I32 omin (bm-at model kid (bm-min-block))
+                                    ^I32 omax (bm-at model kid (bm-max-block))]
+                                (set width (sz-auto))
+                                (if (and (== (sz-is-auto obs) 0) (and (>= obs 0) (== (bm-content-block model kid) 0)))
+                                  (set width (+ obs oedge)))
+                                (set hi omax)
+                                (if (>= omax 0) (set hi (+ omax oedge)))
+                                (set lo 0)
+                                (if (> omin 0) (set lo (+ omin oedge)))
+                                (set edges (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
+                                              (bl-margin (bm-at model kid (bm-margin-inline-end)))))))
                             (if (== (sz-is-auto width) 0)
                               (set base width))
                             (if (== (sz-is-auto basis) 0)
@@ -2850,12 +2922,12 @@
                             (comment "AN AUTHORED `min-width: 0` IS NOUGHT (D1234,")
                             (comment "css-flexbox-1 4.5): only `auto` is the automatic")
                             (comment "minimum, which both used to read off the nought.")
-                            (if (and (== lo 0) (or (and (< (mm-head-at model (mp-address kid)) 0) (== (bm-explicit-min model kid) 0)) (== (bit-and (mp-flags model kid) 1) 1)))
+                            (if (and (== lo 0) (or (and (< (mm-head-at model (mp-address kid)) 0) (or (>= ortho 0) (== (bm-explicit-min model kid) 0))) (== (bit-and (mp-flags model kid) 1) 1)))
                               (do (set lo imin)
                                   (if (== (sz-is-auto width) 0)
                                     (if (< width lo)
                                       (set lo width)))))
-                            (if (!= (ar-flags model kid) 0)
+                            (if (and (!= (ar-flags model kid) 0) (< ortho 0))
                               (if (or (== (bm-at model kid (bm-min-inline-size)) 0) (== (bit-and (ar-flags model kid) 32) 32))
                                 (set lo (ar-flex-minimum model kid imin width))))
                             (set hyp base)
@@ -2872,11 +2944,7 @@
                             (cells-push items (bm-at model kid (bm-flex-shrink)))
                             (cells-push items lo)
                             (cells-push items hi)
-                            (cells-push items
-                                        (+ (+ (bm-at model kid (bm-edges-inline-start))
-                                              (bm-at model kid (bm-edges-inline-end)))
-                                           (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
-                                              (bl-margin (bm-at model kid (bm-margin-inline-end))))))
+                            (cells-push items edges)
                             (set got (+ got 1))))))
                       (set k (+ k 1))))
                 (if (> got 0)
@@ -3255,6 +3323,26 @@
           (set j (+ j 1))))
     (return n)))
 
+(defn ^I32 rd-grid-ortho-shift [^Cells model ^Cells intr ^I32 kid ^I32 w]
+  (comment "B9: where an ORTHOGONAL grid item sits in its `w`-wide area along")
+  (comment "the row axis -- `justify-self` `end` or `center` moves it by the")
+  (comment "room its turned size leaves (its definite block size and block")
+  (comment "edges, else its turned one, `in-turn`'s); a stretched one fills it")
+  (comment "(`bl-grid-ortho-stretch`). Its own inline size is 7.3.2's and is")
+  (comment "not written here.")
+  (let [^I32 js (bm-at model kid (bm-justify-self))
+        ^I32 fill (- w (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
+                          (bl-margin (bm-at model kid (bm-margin-inline-end)))))
+        ^I32 obs (bm-at model kid (bm-block-size))
+        ^:mut ^I32 used (bl-in-at intr kid (bl-in-max))]
+    (if (and (== (sz-is-auto obs) 0) (and (>= obs 0) (== (bm-content-block model kid) 0)))
+      (set used (+ obs (+ (bm-at model kid (bm-edges-block-start))
+                          (bm-at model kid (bm-edges-block-end))))))
+    (if (> used fill) (set used fill))
+    (if (== js (ca-flex-end)) (return (- fill used)))
+    (if (== js (ca-center)) (return (quot (- fill used) 2)))
+    (return 0)))
+
 (defn ^:pub ^I32 rd-grid-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
                                  ^Cells facts ^Cells intr ^Cells gridcols
                                  ^:mut ^Cells widths ^:mut ^Cells gpitems
@@ -3443,7 +3531,7 @@
                   (cells-drop gitems 0)
                   (while (< i got)
                     (do (let [^I32 kid (rd-flex-kid boxes kids facts b i)
-                              ^I32 edge (+ (+ (bm-at model kid (bm-edges-inline-start))
+                              ^:mut ^I32 edge (+ (+ (bm-at model kid (bm-edges-inline-start))
                                               (bm-at model kid (bm-edges-inline-end)))
                                            (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
                                               (bl-margin (bm-at model kid (bm-margin-inline-end)))))
@@ -3454,11 +3542,23 @@
                           (comment "these tracks are about to decide, so the item")
                           (comment "contributes as `auto` -- and a picture's size")
                           (comment "cell, its natural width, is no definite one.")
-                          (if (== (sz-is-auto (bm-inline-of model kid)) 0)
+                          (if (and (== (sz-is-auto (bm-inline-of model kid)) 0) (< (bm-ortho-mode model kid) 0))
                             (if (and (== (sz-is-auto (bm-pct-of model kid)) 1)
                                      (== (bm-compressible model kid) 0))
                               (do (set lo (bm-inline-of model kid))
                                   (set hi lo))))
+                          (comment "B9: AN ORTHOGONAL ITEM contributes its turned block")
+                          (comment "size (`in-turn`, a border box: no edges of its own")
+                          (comment "on this axis), or its definite block size and block")
+                          (comment "edges; only its margins are extra.")
+                          (if (>= (bm-ortho-mode model kid) 0)
+                            (let [^I32 obs (bm-at model kid (bm-block-size))]
+                              (set edge (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
+                                           (bl-margin (bm-at model kid (bm-margin-inline-end)))))
+                              (if (and (== (sz-is-auto obs) 0) (and (>= obs 0) (== (bm-content-block model kid) 0)))
+                                (do (set lo (+ obs (+ (bm-at model kid (bm-edges-block-start))
+                                                      (bm-at model kid (bm-edges-block-end)))))
+                                    (set hi lo)))))
                           (comment "A COLUMN SUBGRID CONTRIBUTES ITS ITEMS AND NOT")
                           (comment "ITSELF (D1322, §9.4).")
                           (if (== (rd-col-subgrid gridcols boxes kid) 1)
@@ -3509,6 +3609,9 @@
                           (while (< c span)
                             (do (set w (+ w (gt-base sizes (+ col c))))
                                 (set c (+ c 1))))
+                          (if (>= (bm-ortho-mode model kid) 0)
+                            (set x (+ x (rd-grid-ortho-shift model intr kid w))))
+                          (if (< (bm-ortho-mode model kid) 0)
                           (let [^I32 fill (- w (+ (+ (bm-at model kid (bm-edges-inline-start))
                                                      (bm-at model kid (bm-edges-inline-end)))
                                                   (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
@@ -3560,7 +3663,7 @@
                             (if (== js (ca-flex-end))
                               (set x (+ x (- fill used))))
                             (if (== js (ca-center))
-                              (set x (+ x (quot (- fill used) 2)))))
+                              (set x (+ x (quot (- fill used) 2))))))
                           (if (== (rd-col-subgrid gridcols boxes kid) 1)
                             (rd-subgrid-record subcols model sizes kid (+ col 1) span gap))
                           (cells-set model (+ at (bm-grid-x)) x)
@@ -5376,6 +5479,82 @@
   (if (== (bm-at model box (bm-shrunk)) 1) (return (sz-auto)))
   (return (bm-used-inline model box avail)))
 
+;; WHICH OF A ROW'S FOUR INSETS (`rd-fx-inline-start` ..) IS THE SIDE `term` of
+;; `mode` NAMES, for a box whose row `lo-out-row` wrote in its own mode `om`:
+;; the four are physical sides in `om`'s logical order.
+(defn ^I32 rd-fx-turned-field [^I32 om ^I32 mode ^I32 term]
+  (let [^I32 side (wm-physical term mode (wm-ltr))]
+    (if (== (wm-physical (lg-inline-end) om (wm-ltr)) side) (return (rd-fx-inline-end)))
+    (if (== (wm-physical (lg-block-start) om (wm-ltr)) side) (return (rd-fx-block-start)))
+    (if (== (wm-physical (lg-block-end) om (wm-ltr)) side) (return (rd-fx-block-end)))
+    (return (rd-fx-inline-start))))
+
+(defn ^I32 rd-fx-turned-inset [^Cells model ^I32 box ^Cells fixed ^I32 i ^I32 om
+                               ^I32 mode ^I32 term ^I32 size]
+  (comment "That inset resolved against `size`, through the same `mp-eval` slot")
+  (comment "(100 block-start, 101 block-end, 102 inline-start, 103 inline-end of")
+  (comment "the row's order) `rd-fx-one` reads it by.")
+  (let [^I32 f (rd-fx-turned-field om mode term)
+        ^:mut ^I32 slot 102]
+    (if (== f (rd-fx-inline-end)) (set slot 103))
+    (if (== f (rd-fx-block-start)) (set slot 100))
+    (if (== f (rd-fx-block-end)) (set slot 101))
+    (return (mp-eval model box slot size
+                     (rd-fx-inset fixed i f (+ f (- (rd-fx-inline-start-pct) (rd-fx-inline-start))) size)))))
+
+;; B9: AN ORTHOGONAL POSITIONED BOX (css-writing-modes-4 7.3), its inline size
+;; 7.3.2's (`rd-ortho-widths`) along the containing block's block axis. It is
+;; laid out FIRST, whole in its own mode and turned to the containing block's
+;; axes (`bl-ortho`), and only then are CSS 2.1 10.3.7 and 10.6.4 solved, each
+;; on its turned border box -- a definite width and height with no edges of
+;; their own, because its own edges lie on the other axes and are inside the
+;; fragment already -- so its offsets and `auto` margins (`lo-orthogonal`
+;; reads them in its parent's mode) place a box of its physical size.
+(defn ^I32 rd-fx-ortho [^:mut ^Cells frags ^:mut ^Cells links
+                        ^:mut ^Cells results ^:mut ^Cells struts
+                        ^:mut ^Cells kidbuf ^:mut ^Cells placed
+                        ^:mut ^Cells fxtokens ^:mut ^Cells cands
+                        ^:mut ^Cells poi ^:mut ^Cells pob
+                        ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                        ^:mut ^Cells flts ^Cells brk ^Cells lines ^Cells intr
+                        ^Cells heights ^Cells fixed
+                        ^I32 page ^I32 i ^I32 avail ^I32 room ^I32 mode
+                        ^I32 dir ^I32 oi ^I32 ob ^I32 rtl]
+  (let [^I32 box (rd-fx-at fixed i (rd-fx-box))]
+    (cells-drop fxtokens 0)
+    (cells-drop flts 0)
+    (let [^I32 frag (bl-layout frags links results struts kidbuf boxes kids
+                               facts cands model flts brk lines fxtokens
+                               intr heights box room (lu-none) -1
+                               (bk-type-page) mode dir)
+          ^I32 w (fr-at frags frag (ff-inline-size))
+          ^I32 h (fr-at frags frag (ff-block-size))
+          ^I32 om (bm-ortho-mode model box)
+          ^I32 ls (rd-fx-turned-inset model box fixed i om mode (lg-inline-start) avail)
+          ^I32 le (rd-fx-turned-inset model box fixed i om mode (lg-inline-end) avail)
+          ^I32 bs (rd-fx-turned-inset model box fixed i om mode (lg-block-start) room)
+          ^I32 be (rd-fx-turned-inset model box fixed i om mode (lg-block-end) room)]
+      (po-inline avail 0 0 0 0 w ls le
+                 (bm-at model box (bm-margin-inline-start))
+                 (bm-at model box (bm-margin-inline-end))
+                 (rd-fx-at fixed i (rd-fx-inline-hypo)) w w rtl poi)
+      (po-block room 0 0 0 0 h bs be
+                (bm-at model box (bm-margin-block-start))
+                (bm-at model box (bm-margin-block-end))
+                (rd-fx-at fixed i (rd-fx-block-hypo)) h pob)
+      (let [^I32 pw (gm-width avail room mode)
+            ^I32 ph (gm-height avail room mode)
+            ^I32 cw (gm-width w h mode)
+            ^I32 ch (gm-height w h mode)
+            ^I32 li (+ oi (po-start poi))
+            ^I32 lb (+ ob (po-start pob))]
+        (cells-push placed page)
+        (cells-push placed box)
+        (cells-push placed frag)
+        (cells-push placed (gm-x li lb mode (wm-ltr) pw ph cw ch))
+        (cells-push placed (gm-y li lb mode (wm-ltr) pw ph cw ch)))
+      (return frag))))
+
 (defn ^I32 rd-fx-one [^:mut ^Cells frags ^:mut ^Cells links
                       ^:mut ^Cells results ^:mut ^Cells struts
                       ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -5400,6 +5579,12 @@
     (comment "lay the box's own contents out in its own mode.")
     (if (!= (rd-fx-at fixed i (rd-fx-dir)) (wm-ltr))
       (set rtl 1))
+    (let [^I32 om (bm-ortho-mode model box)]
+      (if (and (>= om 0) (!= om mode))
+        (return (rd-fx-ortho frags links results struts kidbuf placed fxtokens
+                             cands poi pob boxes kids facts model flts brk lines
+                             intr heights fixed page i avail room mode dir oi ob
+                             rtl))))
     (comment "§10.3.7 against the PAGE AREA, which is what `avail` is here:")
     (comment "the same number `rd-page-frags` lays the root out in, because")
     (comment "§9.6.1 says the page area is the containing block.")

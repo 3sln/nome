@@ -3611,6 +3611,62 @@ func blFlexLineSplit(frags *port.Cells, links *port.Cells, results *port.Cells, 
 	return (part * 2) + sstop
 }
 
+func blFlexOrthoMain(frags *port.Cells, model *port.Cells, kid int32, f int32) int32 {
+	fragsV := frags.V
+	// B9: AN ORTHOGONAL ROW ITEM's fragment, turned to the row's axes by
+	// `bl-ortho`, takes its flexed main size (`rd-flex-widths` left it in
+	// the basis cell) as its inline size: along the row lies its own block
+	// axis, which its lines stack in and do not depend on, so -- as a
+	// stretched item's cross size is -- the size is set, not laid out again.
+	if BmOrthoMode(model, kid) < 0 {
+		return 0
+	}
+	var basis int32 = BmAt(model, kid, BmFlexBasis())
+	if (sizing.SzIsAuto(basis) == 0) && (basis >= 0) {
+		fragsV[(f*fragment.FrStride())+fragment.FfInlineSize()] = basis
+	}
+	return 1
+}
+
+func rdIsStretchAt(model *port.Cells, kid int32) int32 {
+	// Whether a column item is stretched across its line: `align-self:
+	// stretch` with neither inline margin `auto` (css-flexbox-1 9.4 step 11).
+	if sizing.SzIsAuto(BmAt(model, kid, BmMarginInlineStart())) == 1 {
+		return 0
+	}
+	if sizing.SzIsAuto(BmAt(model, kid, BmMarginInlineEnd())) == 1 {
+		return 0
+	}
+	if BmAt(model, kid, BmAlignSelf()) == flexcross.CaStretch() {
+		return 1
+	}
+	return 0
+}
+
+func blFlexOrthoCross(frags *port.Cells, model *port.Cells, kid int32, f int32, inner int32, stretch int32) int32 {
+	fragsV := frags.V
+	// B9: AN ORTHOGONAL COLUMN ITEM, turned to the column's axes, is as
+	// wide as its turned block size; stretched, it fills the column's
+	// line (`inner`, its margins taken off) where its size on that axis,
+	// its own block size, is `auto` -- set, as a row item's main size is
+	// (`bl-flex-ortho-main`), since its lines stack along it.
+	if BmOrthoMode(model, kid) < 0 {
+		return 0
+	}
+	if stretch == 0 {
+		return 0
+	}
+	var bs int32 = BmAt(model, kid, BmBlockSize())
+	var fill int32 = inner - (BlMargin(BmAt(model, kid, BmMarginInlineStart())) + BlMargin(BmAt(model, kid, BmMarginInlineEnd())))
+	if (sizing.SzIsAuto(bs) == 0) && (BmContentBlock(model, kid) == 0) {
+		return 0
+	}
+	if fill > fragment.FrAt(frags, f, fragment.FfInlineSize()) {
+		fragsV[(f*fragment.FrStride())+fragment.FfInlineSize()] = fill
+	}
+	return 1
+}
+
 func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, reverse int32, forced int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
@@ -3643,6 +3699,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
 			var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+			blFlexOrthoMain(frags, model, kid, f)
 			blBuffer(kidbuf, f, 0, 0)
 			count += 1
 		}
@@ -4641,6 +4698,8 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
 			var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+			var ostretch int32 = rdIsStretchAt(model, kid)
+			blFlexOrthoCross(frags, model, kid, f, inner, ostretch)
 			blBuffer(kidbuf, f, 0, 0)
 			count += 1
 		}
@@ -5432,6 +5491,36 @@ func blGridSplit(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	return (gtall * 2) + gstop
 }
 
+func blGridOrthoStretch(frags *port.Cells, model *port.Cells, kid int32, f int32) int32 {
+	fragsV := frags.V
+	// B9: AN ORTHOGONAL GRID ITEM's fragment, turned to the grid's axes by
+	// `bl-ortho`, is as wide as its turned block size; `justify-self:
+	// stretch` makes it fill its area less its margins (css-grid-2 11.3,
+	// css-align-3 6.1) where its size along the row axis -- its own block
+	// size -- is `auto`. Its lines stack along that axis and do not depend
+	// on it, so the size is set, as a stretched flex item's cross size is.
+	if BmOrthoMode(model, kid) < 0 {
+		return 0
+	}
+	if BmAt(model, kid, BmJustifySelf()) != flexcross.CaStretch() {
+		return 0
+	}
+	var ms int32 = BmAt(model, kid, BmMarginInlineStart())
+	var me int32 = BmAt(model, kid, BmMarginInlineEnd())
+	var bs int32 = BmAt(model, kid, BmBlockSize())
+	if (sizing.SzIsAuto(ms) == 1) || (sizing.SzIsAuto(me) == 1) {
+		return 0
+	}
+	if (sizing.SzIsAuto(bs) == 0) && (BmContentBlock(model, kid) == 0) {
+		return 0
+	}
+	var fill int32 = BmAt(model, kid, BmGridW()) - (BlMargin(ms) + BlMargin(me))
+	if fill > fragment.FrAt(frags, f, fragment.FfInlineSize()) {
+		fragsV[(f*fragment.FrStride())+fragment.FfInlineSize()] = fill
+	}
+	return 1
+}
+
 func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
@@ -5492,6 +5581,7 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 			} else {
 				f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
 			}
+			blGridOrthoStretch(frags, model, kid, f)
 			blBuffer(kidbuf, f, 0, 0)
 			if last > nrows {
 				nrows = last

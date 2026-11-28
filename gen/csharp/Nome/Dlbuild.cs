@@ -857,6 +857,8 @@ public static class Dlbuild {
         int fi = 0;
         int li = 0;
         int wrote = 0;
+        int vrecord = TxCell(texts, box, 9, 0) - 1;
+        int vclip = 0;
         if (at < 0) {
             return 0;
         }
@@ -869,6 +871,23 @@ public static class Dlbuild {
         if (back == 1) {
             px = x;
             fx = x + Round.RdLwInline(windows, p);
+        }
+        // B9: `text-overflow`'s CUT (`tx-cell 9`'s record, as `db-glyphs`
+        // reads it): the line's inline extent, which runs down the page --
+        // up it under `sideways-lr` -- clipped on the page, unturned.
+        if ((vrecord >= 0) && ((vrecord + 10) < nome.Port.CellsLen(runs))) {
+            if (nome.Port.CellsAt(runs, vrecord) == Ellipsis.ElMagic()) {
+                int inl = Round.RdLwInline(windows, p);
+                int c0 = nome.Port.CellsAt(runs, vrecord + 7);
+                int c1 = nome.Port.CellsAt(runs, vrecord + 8);
+                if (back == 1) {
+                    DbRect(quad, -134217728, (y + h) - (inl + c1), 268435455, c1 - c0);
+                } else {
+                    DbRect(quad, -134217728, (py + inl) + c0, 268435455, c1 - c0);
+                }
+                Displaylist.DlPutClip(tape, Raster.RaNonzero(), quad);
+                vclip = 1;
+            }
         }
         if (TxDecos(texts, box) > 0) {
             if (lr == 1) {
@@ -1015,6 +1034,36 @@ public static class Dlbuild {
                 wrote = (wrote + 2) + DbStrokes(texts, runs, windows, p, box, fx, fy, DkThrough(), quad, tape);
                 Displaylist.DlPutUntransform(tape);
             }
+        }
+        // AND THE MARKER where the text pass put it in the line's frame:
+        // upright where the frame puts its origin, as an upright glyph is,
+        // else turned with the frame. Once, as `db-glyphs` draws it.
+        if (vclip == 1) {
+            if ((nome.Port.CellsAt(runs, vrecord + 1) >= 0) && (nome.Port.CellsAt(runs, vrecord + 9) == 0)) {
+                nome.Port.Cells mtext = nome.Port.NewCells();
+                int gx = nome.Port.CellsAt(runs, vrecord + 5);
+                int gy = nome.Port.CellsAt(runs, vrecord + 6);
+                nome.Port.CellsPush(mtext, 8230);
+                if (lr == 1) {
+                    px = DbLinePivot(runs, bands, 0, x, shift);
+                    fx = px + Round.RdLwInline(windows, p);
+                }
+                if (nome.Port.CellsAt(runs, vrecord + 10) == 1) {
+                    Displaylist.DlPutTextGlyph(tape, nome.Port.CellsAt(runs, vrecord + 2), nome.Port.CellsAt(runs, vrecord + 3), nome.Port.CellsAt(runs, vrecord + 4), nome.Port.CellsAt(runs, vrecord + 1), Lu.LuSub(px, Lu.LuAdd(gy, fy - py)), Lu.LuAdd(py + (fx - px), gx), mtext);
+                } else {
+                    if (back == 1) {
+                        DbTurnBack(quad, x, y, h, tape);
+                    } else {
+                        DbTurn(quad, px, py, tape);
+                    }
+                    Displaylist.DlPutTextGlyph(tape, nome.Port.CellsAt(runs, vrecord + 2), nome.Port.CellsAt(runs, vrecord + 3), nome.Port.CellsAt(runs, vrecord + 4), nome.Port.CellsAt(runs, vrecord + 1), Lu.LuAdd(gx, fx), Lu.LuAdd(gy, fy), mtext);
+                    Displaylist.DlPutUntransform(tape);
+                    wrote += 2;
+                }
+                wrote += 1;
+            }
+            Displaylist.DlPutUnclip(tape);
+            wrote += 2;
         }
         return wrote;
     }

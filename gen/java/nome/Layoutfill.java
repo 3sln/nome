@@ -539,11 +539,35 @@ public final class Layoutfill {
         }
         return -1;
     }
+    public static int loRowEl(nome.Port.Cells nodes, nome.Port.Cells present, nome.Port.Cells imgs, nome.Port.Cells wmd, int el) {
+        // B9: whose writing mode an element's row is read in. Its own, but for
+        // a REPLACED element, an inline SVG root or a `<math>` root set in a
+        // perpendicular parent: an atomic box has no flow of its own for its
+        // mode to lay out (css-writing-modes-4 7.3 sizes it in its containing
+        // block's axes), and its `width` and `height` are physical, so it is
+        // read in its parent's mode -- else the parent took its height for its
+        // width and set it transposed. Answers that element.
+        if (el < 0) {
+            return el;
+        }
+        if ((Paintfill.pfImageWidth(imgs, el) < 0) && ((Svginline.slRoot(nodes, el) == 0) && (Mathdata.mdMath(nodes, el) == 0))) {
+            return el;
+        }
+        int pel = loItemParent(nodes, present, el);
+        if (pel < 0) {
+            return el;
+        }
+        if (Ortho.orPerpendicular(loMode(wmd, el), loMode(wmd, pel)) == 0) {
+            return el;
+        }
+        return pel;
+    }
     public static int loFactsRow(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells source, nome.Port.Cells present, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int el, int isroot, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // One element's (or text node's) facts and model row; see
         // `lo-layout-facts`.
-        int mode = loMode(wmd, el);
-        int used = Wm.wmUsedDir(mode, loDir(wmd, el), Wm.wmMixed());
+        int mel = loRowEl(nodes, present, imgs, wmd, el);
+        int mode = loMode(wmd, mel);
+        int used = Wm.wmUsedDir(mode, loDir(wmd, mel), Wm.wmMixed());
         int mbs = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulMargin(), Wm.lgBlockStart(), mode, used);
         int mbe = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulMargin(), Wm.lgBlockEnd(), mode, used);
         int mis = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulMargin(), Wm.lgInlineStart(), mode, used);
@@ -1009,6 +1033,22 @@ public final class Layoutfill {
             if ((ok == 1) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTableCell())) {
                 cell = 1;
             }
+            // B9: AN ABSOLUTELY POSITIONED OR FIXED BOX too, whatever its
+            // parent: a block container (its outer half may be the inline
+            // placeholder's, CSS 2.1 9.7 blockifies it) sized by 7.3.2 and
+            // placed by its turned size (`rd-fx-one`).
+            if ((ok == 1) && (cell == 0)) {
+                if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtOutOfFlow()) >= 0) {
+                    cell = 2;
+                    if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlow()) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlowRoot())) {
+                        ok = 0;
+                    }
+                }
+            }
+            // B9: A CAPTION too, a block container in its table's wrapper.
+            if ((ok == 1) && ((cell == 0) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTableCaption()))) {
+                cell = 3;
+            }
             if ((ok == 1) && (cell == 0)) {
                 if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otBlock()) {
                     ok = 0;
@@ -1016,7 +1056,9 @@ public final class Layoutfill {
                 if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlow()) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlowRoot())) {
                     ok = 0;
                 }
-                if ((Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itFlow()) && ((Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itFlowRoot()) && (Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itTableCell()))) {
+                // B9: OR A FLEX OR GRID ITEM, its main or column size its
+                // turned block size (`rd-flex-widths`, `rd-grid-widths`).
+                if (((Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itFlow()) && (Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itFlex())) && (((Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itFlowRoot()) && (Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itGrid())) && (Boxtree.bxAt(boxes, pb, Boxtree.bfInner()) != Display.itTableCell()))) {
                     ok = 0;
                 }
                 // D1359: OR A FLOAT, sized by 7.3.2 like an in-flow root
@@ -1027,9 +1069,6 @@ public final class Layoutfill {
                 }
             }
             if (ok == 1) {
-                if (Multicol.muIsMulticol(Blocklayout.bmAt(model, b, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, b, Blocklayout.bmMcCount())) == 1) {
-                    ok = 0;
-                }
                 if (Paintfill.pfImageWidth(imgs, el) >= 0) {
                     ok = 0;
                 }
@@ -1210,7 +1249,8 @@ public final class Layoutfill {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if (Paintfill.pfImageWidth(imgs, el) >= 0) {
                 if (loPictureDeferred(t, rows, lens, el) == 1) {
-                    int mode = loMode(wmd, el);
+                    int rel = loRowEl(nodes, present, imgs, wmd, el);
+                    int mode = loMode(wmd, rel);
                     int rw = Paintfill.pfNatural(imgs, el, 2);
                     int rh = Paintfill.pfNatural(imgs, el, 3);
                     int nw = Paintfill.pfNatural(imgs, el, 0);

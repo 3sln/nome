@@ -974,6 +974,8 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 	var fi int32 = 0
 	var li int32 = 0
 	var wrote int32 = 0
+	var vrecord int32 = txCell(texts, box, 9, 0) - 1
+	var vclip int32 = 0
 	if at < 0 {
 		return 0
 	}
@@ -986,6 +988,23 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 	if back == 1 {
 		px = x
 		fx = x + round.RdLwInline(windows, p)
+	}
+	// B9: `text-overflow`'s CUT (`tx-cell 9`'s record, as `db-glyphs`
+	// reads it): the line's inline extent, which runs down the page --
+	// up it under `sideways-lr` -- clipped on the page, unturned.
+	if (vrecord >= 0) && ((vrecord + 10) < int32(len(runsV))) {
+		if runsV[vrecord] == ellipsis.ElMagic() {
+			var inl int32 = round.RdLwInline(windows, p)
+			var c0 int32 = runsV[vrecord+7]
+			var c1 int32 = runsV[vrecord+8]
+			if back == 1 {
+				dbRect(quad, -134217728, (y+h)-(inl+c1), 268435455, c1-c0)
+			} else {
+				dbRect(quad, -134217728, (py+inl)+c0, 268435455, c1-c0)
+			}
+			displaylist.DlPutClip(tape, raster.RaNonzero(), quad)
+			vclip = 1
+		}
 	}
 	if TxDecos(texts, box) > 0 {
 		if lr == 1 {
@@ -1132,6 +1151,36 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 			wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, DkThrough(), quad, tape)
 			displaylist.DlPutUntransform(tape)
 		}
+	}
+	// AND THE MARKER where the text pass put it in the line's frame:
+	// upright where the frame puts its origin, as an upright glyph is,
+	// else turned with the frame. Once, as `db-glyphs` draws it.
+	if vclip == 1 {
+		if (runsV[vrecord+1] >= 0) && (runsV[vrecord+9] == 0) {
+			var mtext *port.Cells = port.NewCells()
+			var gx int32 = runsV[vrecord+5]
+			var gy int32 = runsV[vrecord+6]
+			port.CellsPush(mtext, 8230)
+			if lr == 1 {
+				px = dbLinePivot(runs, bands, 0, x, shift)
+				fx = px + round.RdLwInline(windows, p)
+			}
+			if runsV[vrecord+10] == 1 {
+				displaylist.DlPutTextGlyph(tape, runsV[vrecord+2], runsV[vrecord+3], runsV[vrecord+4], runsV[vrecord+1], lu.LuSub(px, lu.LuAdd(gy, fy-py)), lu.LuAdd(py+(fx-px), gx), mtext)
+			} else {
+				if back == 1 {
+					dbTurnBack(quad, x, y, h, tape)
+				} else {
+					dbTurn(quad, px, py, tape)
+				}
+				displaylist.DlPutTextGlyph(tape, runsV[vrecord+2], runsV[vrecord+3], runsV[vrecord+4], runsV[vrecord+1], lu.LuAdd(gx, fx), lu.LuAdd(gy, fy), mtext)
+				displaylist.DlPutUntransform(tape)
+				wrote += 2
+			}
+			wrote += 1
+		}
+		displaylist.DlPutUnclip(tape)
+		wrote += 2
 	}
 	return wrote
 }

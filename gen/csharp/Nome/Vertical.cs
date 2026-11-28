@@ -282,6 +282,52 @@ public static class Vertical {
         }
         return 1;
     }
+    public static int VtMarker(byte[] b, int g, int size, int centre, int up, nome.Port.Cells @out) {
+        // B9: the `text-overflow` marker's glyph `g` (U+2026's) shaped alone
+        // in its line's frame, as `vt-shape` shapes a paragraph's glyphs: its
+        // glyph, its advance (the mark's width), its inline offset and its
+        // block offset into `out`, in layout units at `size`. Sideways (`up`
+        // 0) it is the horizontal glyph on the baseline; upright, its `vert`
+        // alternate, `vmtx` advance and vertical origin, its horizontal
+        // advance centred on the central baseline `centre` above the
+        // alphabetic one. Not on the paragraph's buffer, which `el-plan` and
+        // `el-restore` rewrite. Answers the glyph.
+        int upem = Metrics.UnitsPerEm(b);
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells work = nome.Port.NewCells();
+        nome.Port.Cells plan = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        int vg = g;
+        nome.Port.CellsDrop(@out, 0);
+        if (up == 0) {
+            nome.Port.CellsPush(@out, g);
+            nome.Port.CellsPush(@out, Lu.LuScale(Metrics.Advance(b, g), size, upem));
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 0);
+            return g;
+        }
+        nome.Port.CellsPush(raw, g);
+        if (VtVert(b, Script.ScOtTag(Script.ScOtScript(8230)), raw, work, plan, want) == 1) {
+            vg = nome.Port.CellsAt(work, 0);
+        }
+        nome.Port.CellsPush(@out, vg);
+        nome.Port.CellsPush(@out, Lu.LuScale(VtAdvance(b, vg), size, upem));
+        nome.Port.CellsPush(@out, Lu.LuScale(VtOrigin(b, vg), size, upem));
+        nome.Port.CellsPush(@out, centre - (Lu.LuScale(Metrics.Advance(b, vg), size, upem) / 2));
+        return vg;
+    }
+    public static int VtMarkerUpright(byte[] t, nome.Port.Cells rows, int el) {
+        // Whether a vertical line's marker stands upright: `vertical-rl` or
+        // `vertical-lr` under its `text-orientation`, UAX #50 for `mixed`.
+        int mode = Usedtext.UtWritingMode(t, rows, el);
+        if ((mode == Wm.WmSidewaysRl()) || (mode == Wm.WmSidewaysLr())) {
+            return 0;
+        }
+        if (VtOf(8230, Usedtext.UtTextOrientation(t, rows, el)) == VtSideways()) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int VtCombine(nome.Port.Cells buf, nome.Port.Cells owner, nome.Port.Cells csizes, nome.Port.Cells lmetrics, nome.Port.Cells orient, int from) {
         // 9.1: one COMPOSITION, the glyphs from `from` on whose characters
         // are combined and in one text box, set horizontally inside one em

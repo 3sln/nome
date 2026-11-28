@@ -913,12 +913,26 @@
         ^:mut ^I32 meta meta-at
         ^:mut ^I32 fi 0
         ^:mut ^I32 li 0
-        ^:mut ^I32 wrote 0]
+        ^:mut ^I32 wrote 0
+        ^I32 vrecord (- (tx-cell texts box 9 0) 1)
+        ^:mut ^I32 vclip 0]
     (if (< at 0) (return 0))
     (if (== mode (wm-vertical-lr)) (set lr 1))
     (if (== mode (wm-sideways-lr)) (set back 1))
     (if (== back 1)
       (do (set px x) (set fx (+ x (rd-lw-inline windows p)))))
+    (comment "B9: `text-overflow`'s CUT (`tx-cell 9`'s record, as `db-glyphs`")
+    (comment "reads it): the line's inline extent, which runs down the page --")
+    (comment "up it under `sideways-lr` -- clipped on the page, unturned.")
+    (if (and (>= vrecord 0) (< (+ vrecord 10) (cells-len runs)))
+      (if (== (cells-at runs vrecord) (el-magic))
+        (let [^I32 inl (rd-lw-inline windows p)
+              ^I32 c0 (cells-at runs (+ vrecord 7)) ^I32 c1 (cells-at runs (+ vrecord 8))]
+          (if (== back 1)
+            (db-rect quad -134217728 (- (+ y h) (+ inl c1)) 268435455 (- c1 c0))
+            (db-rect quad -134217728 (+ (+ py inl) c0) 268435455 (- c1 c0)))
+          (dl-put-clip tape (ra-nonzero) quad)
+          (set vclip 1))))
     (if (> (tx-decos texts box) 0)
       (if (== lr 1)
         (set wrote (+ wrote (db-strokes-lr texts runs windows p box bands lines x py (dk-beneath) quad tape)))
@@ -999,6 +1013,30 @@
         (do (if (== back 1) (db-turn-back quad x y h tape) (db-turn quad px py tape))
             (set wrote (+ (+ wrote 2) (db-strokes texts runs windows p box fx fy (dk-through) quad tape)))
             (dl-put-untransform tape))))
+    (comment "AND THE MARKER where the text pass put it in the line's frame:")
+    (comment "upright where the frame puts its origin, as an upright glyph is,")
+    (comment "else turned with the frame. Once, as `db-glyphs` draws it.")
+    (if (== vclip 1)
+      (do (if (and (>= (cells-at runs (+ vrecord 1)) 0) (== (cells-at runs (+ vrecord 9)) 0))
+            (let [^Cells mtext (new-cells)
+                  ^I32 gx (cells-at runs (+ vrecord 5)) ^I32 gy (cells-at runs (+ vrecord 6))]
+              (cells-push mtext 8230)
+              (if (== lr 1)
+                (do (set px (db-line-pivot runs bands 0 x shift))
+                    (set fx (+ px (rd-lw-inline windows p)))))
+              (if (== (cells-at runs (+ vrecord 10)) 1)
+                (dl-put-text-glyph tape (cells-at runs (+ vrecord 2)) (cells-at runs (+ vrecord 3))
+                                   (cells-at runs (+ vrecord 4)) (cells-at runs (+ vrecord 1))
+                                   (lu-sub px (lu-add gy (- fy py))) (lu-add (+ py (- fx px)) gx) mtext)
+                (do (if (== back 1) (db-turn-back quad x y h tape) (db-turn quad px py tape))
+                    (dl-put-text-glyph tape (cells-at runs (+ vrecord 2)) (cells-at runs (+ vrecord 3))
+                                       (cells-at runs (+ vrecord 4)) (cells-at runs (+ vrecord 1))
+                                       (lu-add gx fx) (lu-add gy fy) mtext)
+                    (dl-put-untransform tape)
+                    (set wrote (+ wrote 2))))
+              (set wrote (+ wrote 1))))
+          (dl-put-unclip tape)
+          (set wrote (+ wrote 2))))
     (return wrote)))
 
 (defn ^I32 db-glyphs [^Cells texts ^Cells runs ^Cells windows ^I32 p
