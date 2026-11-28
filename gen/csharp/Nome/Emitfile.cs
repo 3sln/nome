@@ -448,7 +448,7 @@ public static class Emitfile {
         }
         return 0;
     }
-    internal static int EfLabel(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state, int pages, int page, int el, nome.Port.Cells stringsRead, nome.Port.Cells strings, nome.Port.Cells names, nome.Port.Cells values, nome.Port.Cells data) {
+    internal static int EfLabel(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state, int pages, int page, int el, nome.Port.Cells geo, nome.Port.Cells pindex, nome.Port.Cells stringsRead, nome.Port.Cells strings, nome.Port.Cells names, nome.Port.Cells values, nome.Port.Cells data) {
         // CSS Content 3 3.2: evaluate a label at the originating element,
         // using the same counter tree and page strings as generated content.
         int from = Usedtext.UtFrom(t, rows, el, Usedtext.UsBookmarkLabel());
@@ -533,15 +533,48 @@ public static class Emitfile {
                 if (kind == Contentlist.CiTarget()) {
                     int tfn = Xref.XrFnAt(t, toks, token);
                     if ((tfn == Xref.XrFnCounter()) || (tfn == Xref.XrFnCounters())) {
-                        int troot = EfLabelRoot(nodes, el);
-                        int tback = nome.Port.CellsLen(text);
-                        int tk = tback;
-                        Generated.GnTargetText(gcx, nodes, attrs, text, troot, t, toks, token, el);
-                        while (tk < nome.Port.CellsLen(text)) {
-                            nome.Port.CellsPush(label, nome.Port.CellsAt(text, tk));
-                            tk += 1;
+                        int cname = Xref.XrArgAt(toks, token, nome.Port.CellsLen(toks), 1);
+                        int pw = -1;
+                        if (cname >= 0) {
+                            if (nome.Port.CellsAt(toks, cname) == Csstokens.CtIdent()) {
+                                pw = Generated.GnPageName(t, toks, cname);
+                            }
                         }
-                        nome.Port.CellsDrop(text, tback);
+                        if (pw >= 0) {
+                            int proot = EfLabelRoot(nodes, el);
+                            int ptarget = Generated.GnTargetEl(nodes, attrs, text, proot, t, toks, token, el);
+                            if (ptarget >= 0) {
+                                int pv = pages;
+                                int tpage = 0;
+                                if (nome.Port.CellsLen(pindex) == 0) {
+                                    Pageref.XpPageIndex(boxes, state, nome.Port.NewCells(), Dom.NodeCount(nodes), pages, pindex);
+                                }
+                                if (ptarget < nome.Port.CellsLen(pindex)) {
+                                    tpage = nome.Port.CellsAt(pindex, ptarget);
+                                }
+                                if (tpage < 0) {
+                                    tpage = 0;
+                                }
+                                if (pw == 0) {
+                                    pv = Pagectx.PcxPageCounter(geo, tpage);
+                                }
+                                nome.Port.CellsDrop(piece, 0);
+                                int pstyle = Generated.GnTargetStyle(gcx, t, toks, token, el);
+                                Counterformat.CfText(gcx, pstyle, pv, piece);
+                                int plen = nome.Port.CellsLen(piece);
+                                nome.Port.CellsAppend(label, piece, 0, plen);
+                            }
+                        } else {
+                            int troot = EfLabelRoot(nodes, el);
+                            int tback = nome.Port.CellsLen(text);
+                            int tk = tback;
+                            Generated.GnTargetText(gcx, nodes, attrs, text, troot, t, toks, token, el);
+                            while (tk < nome.Port.CellsLen(text)) {
+                                nome.Port.CellsPush(label, nome.Port.CellsAt(text, tk));
+                                tk += 1;
+                            }
+                            nome.Port.CellsDrop(text, tback);
+                        }
                     }
                 }
                 if (kind == Contentlist.CiStringFn()) {
@@ -566,6 +599,7 @@ public static class Emitfile {
     public static int EfBookmarks(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells placed, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells marks, nome.Port.Cells data) {
         nome.Port.Cells seen = nome.Port.NewCells();
         nome.Port.Cells stringsRead = nome.Port.NewCells();
+        nome.Port.Cells pindex = nome.Port.NewCells();
         nome.Port.Cells strings = nome.Port.NewCells();
         nome.Port.Cells names = nome.Port.NewCells();
         nome.Port.Cells values = nome.Port.NewCells();
@@ -592,7 +626,7 @@ public static class Emitfile {
                                 markState = Bookmark.BoClosed();
                             }
                             int at = nome.Port.CellsLen(data);
-                            int n = EfLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, stringsRead, strings, names, values, data);
+                            int n = EfLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data);
                             Emitloop.EpBookmarkRow((int) level, markState, tp, top, at, n, marks);
                         }
                     }

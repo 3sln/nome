@@ -271,9 +271,12 @@
   (return (cells-at out (+ (* k 2) 1))))
 
 ;; The optional computed style table follows the dense break rows.
-;; Each row is reference, edge, snap distance and snap side.
+;; Each row is reference, edge, snap distance, snap side and the authored
+;; `float-defer` (B12): 0 for `none` or 0, N > 0 to wait N fragmentainers
+;; past the anchor's, -1 for `last` (or -1, the same container).
 (defn ^:pub ^I32 pf-style-tag [] (return -1328001))
-(defn ^:pub ^I32 pf-style-stride [] (return 4))
+(defn ^:pub ^I32 pf-style-stride [] (return 5))
+(defn ^:pub ^I32 pf-style-defer-last [] (return -1))
 
 (defn ^I32 pf-near-edge [^I32 gap ^I32 reach]
   (comment "The distance from the natural border edge may have either sign.")

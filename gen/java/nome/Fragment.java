@@ -161,6 +161,27 @@ public final class Fragment {
     public static int frPageAnchor() {
         return -6;
     }
+    public static int frPfWaitForever() {
+        return 1000000;
+    }
+    public static int frPfWait(int side, int left) {
+        return -1330000 - ((left * 2) + side);
+    }
+    public static int frPfIsWait(int v) {
+        if (v > -1330000) {
+            return 0;
+        }
+        if (v < (-1330001 - (frPfWaitForever() * 2))) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int frPfWaitSide(int v) {
+        return (-1330000 - v) % 2;
+    }
+    public static int frPfWaitLeft(int v) {
+        return (-1330000 - v) / 2;
+    }
     public static int frNoteAnchor() {
         return -7;
     }

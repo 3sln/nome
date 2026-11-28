@@ -184,6 +184,23 @@ func LbPageFloats(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cel
 				refs |= ref + 1
 				port.CellsSet(brk, at, ref+1)
 				port.CellsSet(brk, at+1, edge)
+				// B12: the authored `float-defer` (5.1). A negative
+				// integer other than -1 counts back from a last
+				// container layout does not know yet, so it is read
+				// as nought, the anchor's own (SPEC 12.2).
+				var fdefer *port.Cells = port.NewCells()
+				var dk int32 = usedtext.UtFloatDefer(t, rows, el, fdefer)
+				if dk == 2 {
+					port.CellsSet(brk, at+4, pagefloat.PfStyleDeferLast())
+				}
+				if dk == 1 {
+					if port.CellsAt(fdefer, 1) > 0 {
+						port.CellsSet(brk, at+4, port.CellsAt(fdefer, 1))
+					}
+					if port.CellsAt(fdefer, 1) == -1 {
+						port.CellsSet(brk, at+4, pagefloat.PfStyleDeferLast())
+					}
+				}
 				if (edge == 3) || (edge == 4) {
 					port.CellsSet(brk, at+1, edge-2)
 				}

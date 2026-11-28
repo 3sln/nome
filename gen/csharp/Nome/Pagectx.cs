@@ -1027,6 +1027,9 @@ public static class Pagectx {
     public static int PcxPageSheetStride() {
         return 2;
     }
+    public static int PcxPageCountMarker() {
+        return -1148;
+    }
     public static int PcxPageBgiStart(nome.Port.Cells geo) {
         // Where the image section's marker is, or -1 when it has none.
         int @base = 3 * PcxGeoStride();
@@ -1064,7 +1067,46 @@ public static class Pagectx {
         if (nome.Port.CellsAt(geo, @base) == PcxPageSheetMarker()) {
             @base = (@base + 2) + (nome.Port.CellsAt(geo, @base + 1) * PcxPageSheetStride());
         }
+        if ((@base + 1) >= nome.Port.CellsLen(geo)) {
+            return @base;
+        }
+        if (nome.Port.CellsAt(geo, @base) == PcxPageCountMarker()) {
+            @base = (@base + 2) + nome.Port.CellsAt(geo, @base + 1);
+        }
         return @base;
+    }
+    public static int PcxPageCounter(nome.Port.Cells geo, int page) {
+        // B12: the `page` counter's value on `page` (from 0): the counter
+        // section's cell, or the page's ordinal when the geometry has none.
+        int @base = 3 * PcxGeoStride();
+        if ((@base + 1) >= nome.Port.CellsLen(geo)) {
+            return page + 1;
+        }
+        if (nome.Port.CellsAt(geo, @base) == PcxPageBgMarker()) {
+            @base = (@base + 2) + (nome.Port.CellsAt(geo, @base + 1) * PcxPageBgStride());
+        }
+        if ((@base + 1) >= nome.Port.CellsLen(geo)) {
+            return page + 1;
+        }
+        if (nome.Port.CellsAt(geo, @base) == PcxPageBgiMarker()) {
+            @base = (@base + 2) + (nome.Port.CellsAt(geo, @base + 1) * PcxPageBgiStride());
+        }
+        if ((@base + 1) >= nome.Port.CellsLen(geo)) {
+            return page + 1;
+        }
+        if (nome.Port.CellsAt(geo, @base) == PcxPageSheetMarker()) {
+            @base = (@base + 2) + (nome.Port.CellsAt(geo, @base + 1) * PcxPageSheetStride());
+        }
+        if ((@base + 1) >= nome.Port.CellsLen(geo)) {
+            return page + 1;
+        }
+        if (nome.Port.CellsAt(geo, @base) != PcxPageCountMarker()) {
+            return page + 1;
+        }
+        if ((page < 0) || (page >= nome.Port.CellsAt(geo, @base + 1))) {
+            return page + 1;
+        }
+        return nome.Port.CellsAt(geo, (@base + 2) + page);
     }
     public static int PcxPageSheet(nome.Port.Cells geo, int page, int field) {
         // P6.6: a page's declared `marks` (field 0) or `bleed` (field 1)

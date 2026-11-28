@@ -249,7 +249,10 @@ pub fn pf_style_tag() -> i32 {
     return -1328001;
 }
 pub fn pf_style_stride() -> i32 {
-    return 4;
+    return 5;
+}
+pub fn pf_style_defer_last() -> i32 {
+    return -1;
 }
 pub(crate) fn pf_near_edge(gap: i32, reach: i32) -> i32 {
     // The distance from the natural border edge may have either sign.

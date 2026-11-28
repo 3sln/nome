@@ -790,6 +790,55 @@ func main() {
         check("B12 capage: with extensions off the property is unknown",fills(off,top("all"),1,-16776961),"")
     }
 
+    // B12: `-nome-caption-page` IN A VERTICAL TABLE. The rule is per fragment
+    // of the wrapper in its own block axis, so in vertical-rl the same pages
+    // (100px of block room, now physically wide, 400px of inline) hold the
+    // same parts turned. Logical sizes, so the sheet says what the
+    // horizontal one does.
+    {
+        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=nomeapi.New(cfg)
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:6400,NextRoom:6400,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()}
+        sheet:=`<style>html{writing-mode:vertical-rl}body{margin:0}table{inline-size:200px;border-spacing:0}td{padding:0;block-size:40px;background:red}caption{line-height:20px;background:blue}</style>`
+        fills:=func(body string, page int32, colour int32) string {
+            d:=e.Expand(sheet+body);d.Resolve(e);pr:=e.Project(d,med);if page>=pr.Pages() {return "none"};t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(body string, page int32) string { return fills(body,page,-16776961) }
+        red:=func(body string, page int32) string { return fills(body,page,-65536) }
+        rows:=strings.Repeat(`<tr><td></td></tr>`,4)
+        top:=func(v string) string { return `<table><caption style="-nome-caption-page:`+v+`">c</caption>`+rows+`</table>` }
+        bot:=func(v string) string { return `<table><caption style="caption-side:bottom;-nome-caption-page:`+v+`">c</caption>`+rows+`</table>` }
+        // Block offset b of size s is x = 100 - b - s px (block-start is the
+        // right edge), each part 200px = 12800 high. `first`: the caption at
+        // 0-20px (x 80px = 5120) and two rows at 20-60/60-100px (x 40/0px);
+        // page two's rows at 0-40/40-80px (x 60/20px).
+        check("B12 capage vertical: a first top caption is on the first fragment only",
+            blue(top("first"),0)+" | "+blue(top("first"),1)+" | "+red(top("first"),0)+" | "+red(top("first"),1),
+            "5120,0,1280,12800 |  | 2560,0,2560,12800 0,0,2560,12800 | 3840,0,2560,12800 1280,0,2560,12800")
+        check("B12 capage vertical: a following top caption heads the continuation",
+            blue(top("following"),0)+" | "+blue(top("following"),1)+" | "+red(top("following"),1),
+            " | 5120,0,1280,12800 | 2560,0,2560,12800 0,0,2560,12800")
+        check("B12 capage vertical: an all top caption repeats",
+            blue(top("all"),0)+" | "+blue(top("all"),1)+" | "+red(top("all"),1),
+            "5120,0,1280,12800 | 5120,0,1280,12800 | 2560,0,2560,12800 0,0,2560,12800")
+        // Bottom: reserved at the block end (80-100px, x 0) after two rows.
+        check("B12 capage vertical: a first bottom caption ends the first fragment",
+            blue(bot("first"),0)+" | "+blue(bot("first"),1)+" | "+red(bot("first"),0),
+            "0,0,1280,12800 |  | 3840,0,2560,12800 1280,0,2560,12800")
+        check("B12 capage vertical: an all bottom caption is reserved on every page",
+            blue(bot("all"),0)+" | "+blue(bot("all"),1)+" | "+red(bot("all"),1),
+            "0,0,1280,12800 | 0,0,1280,12800 | 3840,0,2560,12800 1280,0,2560,12800")
+        glyphs:=func(body string, page int32) int { d:=e.Expand(sheet+body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);n:=0
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if displaylist.DlOp(t,a)==displaylist.DlGlyphs() {n++} };return n }
+        check("B12 capage vertical: a repeated caption draws its text on every page",
+            fmt.Sprint(glyphs(top("all"),0)," ",glyphs(top("all"),1)," ",glyphs(top("first"),1)),"1 1 0")
+    }
+
     // D1218: css-break-3 2.1 -- content overflowing a fixed-size box is a
     // parallel flow: it breaks at the fragmentainer's end and carries on at
     // the next one's top, while the box ends where its size does and what
@@ -4686,6 +4735,36 @@ func main() {
 			block("20px") + colFloat + figure("height:10px;float-reference:page;float:snap-block(15px,end)") + `</div>`
 		check("page floats: page snap measures the anchor before column reservations",
 			bands(snapPriority, 0, blue), "0,0,12800,3840 0,5120,12800,640")
+		// B12: AN AUTHORED `float-defer` (css-page-floats 5.1). A positive N
+		// makes the Nth page after the anchor's the initial float reference;
+		// the 150px block runs over three 100px pages, so `1` lands the float
+		// at the second page's top (the flow below it, 80px = 5120), `2` at
+		// the third's, and a bottom float at the second page's foot.
+		deferred1 := block("30px") + figure("height:20px;float-reference:page;float:top;float-defer:1") + block("150px")
+		check("B12 float-defer: a positive value moves the initial reference on",
+			bands(deferred1, 0, blue)+" / "+bands(deferred1, 1, blue)+" / "+bands(deferred1, 1, red),
+			" / 0,0,25600,1280 / 0,1280,25600,5120")
+		deferred2 := block("30px") + figure("height:20px;float-reference:page;float:top;float-defer:2") + block("250px")
+		check("B12 float-defer: two pages on",
+			bands(deferred2, 1, blue)+" / "+bands(deferred2, 2, blue), " / 0,0,25600,1280")
+		deferredEnd := block("30px") + figure("height:20px;float-reference:page;float:bottom;float-defer:1") + block("150px")
+		check("B12 float-defer: a deferred bottom float takes the later page's foot",
+			bands(deferredEnd, 0, blue)+" / "+bands(deferredEnd, 1, blue), " / 0,5120,25600,1280")
+		// Past the last page is the last page (5.1: `If N is larger than the
+		// order number of the last fragmentation container ... N is the order
+		// number of the last`): the flow ends on page two, and so does `last`
+		// and -1, which is the same container; no third page is made.
+		beyond := func(value string) string {
+			doc := block("30px") + figure("height:20px;float-reference:page;float:top;float-defer:"+value) + block("100px")
+			return bands(doc, 0, blue) + " / " + bands(doc, 1, blue) + " / " + bands(doc, 2, blue)
+		}
+		check("B12 float-defer: a count past the last page, last and -1 take the last page",
+			beyond("5")+" | "+beyond("last")+" | "+beyond("-1")+" | "+beyond("0"),
+			" / 0,0,25600,1280 /  |  / 0,0,25600,1280 /  |  / 0,0,25600,1280 /  | 0,0,25600,1280 /  / ")
+		colDefer := `<div style="columns:2;column-gap:0;column-fill:auto;height:100px">` +
+			figure("height:20px;float-reference:column;float:top;float-defer:1") + block("150px") + `</div>`
+		check("B12 float-defer: a column float waits a column",
+			bands(colDefer, 0, blue), "12800,0,12800,1280")
 	}
 
 	// GCPM 3 2.2,2.4.1: a 20px note's bottom is at the 100px page
@@ -9664,6 +9743,27 @@ func main() {
 			markTitle(`<div style="counter-reset:fig 2"><section style="counter-reset:fig 6"><p id=f style="counter-increment:fig">x</p></section></div>` +
 				`<h1 style="bookmark-label:'See ' target-counter(url(#f), fig, upper-roman) ' / ' target-counters('#f', fig, '.') '|' target-counter(attr(data-x), fig)">Heading</h1>`),
 			"See VII / 2.7|")
+		// B12: a target's `page` is the page counter where the target's first
+		// box lands (page three of three here: the ordinal, no page context
+		// touching the counter) and `pages` the total.
+		check("B12 bookmark labels: target-counter page and pages read the target's page",
+			markTitle(`<h1 style="bookmark-label:'p. ' target-counter(url(#t), page) ' of ' target-counter('#t', pages) ' ' target-counter(url(#t), page, upper-roman)">Heading</h1>` +
+				`<p style="break-before:page">two</p><p id=t style="break-before:page">three</p>`),
+			"p. 3 of 3 III")
+		// And after a page context's reset: css-page-3 6.1 resets then
+		// increments, so `counter-reset: page 10` on the first page makes it
+		// 11 and the third page 13; `pages` is still the total (6.1: its
+		// reset and increment have no effect), and `target-counters` is the
+		// one level the page counter has.
+		check("B12 bookmark labels: a target's page counter follows the page contexts",
+			markTitle(`<style>@page:first{counter-reset:page 10}</style>` +
+				`<h1 style="bookmark-label:target-counter(url(#t), page, lower-roman) '/' target-counters(url(#t), page, '.') '/' target-counter(url(#t), pages)">Heading</h1>` +
+				`<p style="break-before:page">two</p><p id=t style="break-before:page">three</p>`),
+			"xiii/13/3")
+		check("B12 bookmark labels: a target on the label's own page reads that page",
+			markTitle(`<style>@page{counter-increment:page 5}</style><p>one</p><p style="break-before:page">two</p>` +
+				`<h1 id=h style="bookmark-label:target-counter(url(#h), page) '|' target-counter(url(#missing), page) '|'">Heading</h1>`),
+			"10||")
 		check("bookmark labels: generated content supplies its alternative text",
 			markTitle(`<style>h1::before{content:linear-gradient(red,blue) 'Visual caption' / 'Diagram'}</style>` +
 				`<h1 style="bookmark-label:content(before) ': ' content(text)">Heading</h1>`),
@@ -10294,6 +10394,25 @@ func main() {
 		}
 		check("hyphenation controls: a non-hyphenated line resets the successive limit",
 			fmt.Sprint(successive("no-limit"), successive("1")), "5 4")
+		// B12: `hyphenate-limit-last: always` (css-text-4 6.3.6) keeps the
+		// last full line -- the line before the last -- unhyphenated. Eight
+		// monospace cells a line: `AAA BBB=` / `CCCC` becomes `AAA` /
+		// `BBBCCCC`, the first line losing its mark. Where the hyphenated
+		// line is not the last full one (`CCCC DD` is), it keeps its mark;
+		// `page` is the break-side form alone, which nome does not read, so
+		// the paragraph is as `none` leaves it; and a last full line with no
+		// other wrap (`DDDDDD=`) keeps its break rather than overflow.
+		lastMarks := func(value, body string) int {
+			return marks(`font:16px monospace;width:80px;hyphenate-character:'=';hyphenate-limit-last:`+value, body, '=')
+		}
+		check("B12 hyphenate-limit-last: always unhyphenates the last full line",
+			fmt.Sprint(lastMarks("none", "AAA BBB&shy;CCCC"), lastMarks("always", "AAA BBB&shy;CCCC"),
+				lastMarks("page", "AAA BBB&shy;CCCC")), "1 0 1")
+		check("B12 hyphenate-limit-last: an earlier hyphenated line keeps its break",
+			fmt.Sprint(lastMarks("always", "AAA BBB&shy;CCCC DD EEE&shy;FFFF")), "1")
+		check("B12 hyphenate-limit-last: keeps a break the last full line cannot avoid",
+			fmt.Sprint(lastMarks("always", "DDDDDD&shy;EEEEE"),
+				linesOf(`<p style="font:16px monospace;width:80px;hyphenate-limit-last:always">DDDDDD&shy;EEEEE</p>`)), "1 2")
 	}
 	// AND A HYPHENATED PARAGRAPH KEEPS ITS INDENT (D899): `ln-fit-hyphens` had
 	// no first-line indent, so the first line was fitted to the whole column

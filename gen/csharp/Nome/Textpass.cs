@@ -2770,6 +2770,7 @@ public static class Textpass {
         int hmode = Usedtext.UtHyphens(t, rows, el);
         int lineLimit = -1;
         int zonePlan = -1;
+        int limitLast = 0;
         nome.Port.Cells hyps = nome.Port.NewCells();
         nome.Port.Cells hyalts = nome.Port.NewCells();
         nome.Port.Bytes noreg = nome.Port.NewBytes();
@@ -2786,6 +2787,13 @@ public static class Textpass {
             }
             if (Usedtext.UtSparseCount(rows, Usedtext.UsHyphenateLimitZone()) > 0) {
                 zonePlan = Usedlen.UlHyphenZonePlan(lens, el);
+            }
+            // B12: only `always` has a paragraph form; the break
+            // side of `column`, `page` and `spread` is not read
+            // (SPEC 12.2).
+            if (Usedtext.UtHyphenateLast(t, rows, el) == 1) {
+                limitLast = 1;
+                controlled = 1;
             }
             if ((softHyphen == 1) || ((lineLimit >= 0) || (zonePlan >= 0))) {
                 controlled = 1;
@@ -2814,7 +2822,7 @@ public static class Textpass {
                 TpHyphenPoints(reg, boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic, alts);
             }
             TpHyphenControlPoints(reg, boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, alts, points, hmarks, hglyphs, hadvances);
-            Lines.LnFitHyphensControlled(cps, buf, lx, points, hadvances, avail, indent, lineLimit, lens, zonePlan, flts, lh, rawBreaks, spots);
+            Lines.LnFitHyphensControlled(cps, buf, lx, points, hadvances, avail, indent, lineLimit, lens, zonePlan, limitLast, flts, lh, rawBreaks, spots);
             count = Para.PaUnpackHyphenLines(rawBreaks, @out, hflags);
         }
         // BESIDE A FLOAT (P3.13 S4): the last round's bands for

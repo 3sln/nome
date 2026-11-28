@@ -593,8 +593,14 @@ public static class Usedtext {
     public static int UsHangingPunctuation() {
         return 203;
     }
+    public static int UsHyphenateLimitLast() {
+        return 204;
+    }
+    public static int UsFloatDefer() {
+        return 205;
+    }
     public static int UtExtraCount() {
-        return 71;
+        return 73;
     }
     public static int UtExtraProp(int field) {
         if (field == 64) {
@@ -617,6 +623,12 @@ public static class Usedtext {
         }
         if (field == 70) {
             return Props.PropHangingPunctuation();
+        }
+        if (field == 71) {
+            return Props.PropHyphenateLimitLast();
+        }
+        if (field == 72) {
+            return Props.PropFloatDefer();
         }
         if (field == 62) {
             return Props.PropTextAutospace();
@@ -830,6 +842,12 @@ public static class Usedtext {
         }
         if (prop == Props.PropHangingPunctuation()) {
             return 70;
+        }
+        if (prop == Props.PropHyphenateLimitLast()) {
+            return 71;
+        }
+        if (prop == Props.PropFloatDefer()) {
+            return 72;
         }
         if (prop == Props.PropTextAutospace()) {
             return 62;
@@ -3152,6 +3170,42 @@ public static class Usedtext {
             return -1;
         }
         return (int) value;
+    }
+    public static int UtHyphenateLast(byte[] t, nome.Port.Cells rows, int el) {
+        // B12: `hyphenate-limit-last` (css-text-4 6.3.6) as its word's index,
+        // 0 `none` (the initial value, and a node with no row) to 4 `spread`.
+        int w = UtWord(t, rows, el, UsHyphenateLimitLast(), Kwtable.KwtHyphenateLimitLast());
+        if (w < 0) {
+            return 0;
+        }
+        return w;
+    }
+    public static int UtFloatDefer(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells @out) {
+        // B12: `float-defer` (css-page-floats 5.1) into `out` as two cells,
+        // `nome.pagefloat`'s kind (0 none, 1 an integer, 2 last) and the
+        // integer. `none`, an absent row and anything else answer 0 0.
+        nome.Port.CellsDrop(@out, 0);
+        int w = UtWord(t, rows, el, UsFloatDefer(), Kwtable.KwtFloatDefer());
+        if (w == 1) {
+            nome.Port.CellsPush(@out, 2);
+            nome.Port.CellsPush(@out, 0);
+            return 2;
+        }
+        if (w < 0) {
+            if (UtAt(rows, el, UsFloatDefer()) >= 0) {
+                long v = UtInteger(t, rows, el, UsFloatDefer());
+                if ((v >= ((long) -1000000)) && (v <= ((long) 1000000))) {
+                    if (v != ((long) 0)) {
+                        nome.Port.CellsPush(@out, 1);
+                        nome.Port.CellsPush(@out, (int) v);
+                        return 1;
+                    }
+                }
+            }
+        }
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 0);
+        return 0;
     }
     public static int UtInitialLetter(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells @out) {
         // Append the size in CSS number units and the whole-line sink.

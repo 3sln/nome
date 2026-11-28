@@ -159,6 +159,27 @@ pub fn fr_pf_placed() -> i32 {
 pub fn fr_page_anchor() -> i32 {
     return -6;
 }
+pub fn fr_pf_wait_forever() -> i32 {
+    return 1000000;
+}
+pub fn fr_pf_wait(side: i32, left: i32) -> i32 {
+    return -1330000 - ((left * 2) + side);
+}
+pub fn fr_pf_is_wait(v: i32) -> i32 {
+    if v > -1330000 {
+        return 0;
+    }
+    if v < (-1330001 - (fr_pf_wait_forever() * 2)) {
+        return 0;
+    }
+    return 1;
+}
+pub fn fr_pf_wait_side(v: i32) -> i32 {
+    return (-1330000 - v) % 2;
+}
+pub fn fr_pf_wait_left(v: i32) -> i32 {
+    return (-1330000 - v) / 2;
+}
 pub fn fr_note_anchor() -> i32 {
     return -7;
 }

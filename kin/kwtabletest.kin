@@ -35,7 +35,7 @@
                                   kwt-text-autospace kwt-text-spacing-trim
                                   kwt-ruby-position kwt-ruby-align kwt-ruby-overhang
                                   kwt-text-emphasis-style kwt-text-emphasis-position
-                                  kwt-hanging-punctuation]]
+                                  kwt-hanging-punctuation kwt-hyphenate-limit-last kwt-float-defer]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -203,7 +203,13 @@
   (assert-eq (kw-index (text-blob "allow-end") 0 9 (kwt-hanging-punctuation)) 3
              "hanging-punctuation's allow-end")
   (assert-eq (kw-index (text-blob "last") 0 4 (kwt-hanging-punctuation)) 4
-             "hanging-punctuation ends at last"))
+             "hanging-punctuation ends at last")
+  (assert-eq (kw-index (text-blob "always") 0 6 (kwt-hyphenate-limit-last)) 1
+             "hyphenate-limit-last has always second")
+  (assert-eq (kw-index (text-blob "spread") 0 6 (kwt-hyphenate-limit-last)) 4
+             "hyphenate-limit-last ends at spread")
+  (assert-eq (kw-index (text-blob "last") 0 4 (kwt-float-defer)) 1
+             "float-defer has last second"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 7 "text-align includes match-parent")

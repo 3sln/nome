@@ -1987,9 +1987,17 @@ Page reservations precede column reservations. A float that needs more
 room carries its chosen edge in the break token and is considered again
 on the next fragmentainer. Pending floats can extend pagination after
 in-flow content has ended. The production path covers horizontal
-block-flow anchors and automatic space-based deferral. Authored
-`float-defer`, inline-axis placement, `wrap-flow`, and `float-offset`
-remain open.
+block-flow anchors and automatic space-based deferral. An authored
+`float-defer` (5.1, B12) makes a positive N wait N fragmentainers past the
+anchor's: the float leaves a waiting marker in each break token, counting
+down, and is placed by the solver in the Nth. A fragmentainer in which the
+flow ends is the last one, so a float still waiting there -- N past the
+end, `last`, or -1, which names the last container -- is placed in it: the
+frame is laid out again with those floats its own (if they then push the
+flow on, the frame is no longer the last, and that is accepted). Other
+negative integers count back from a last container that layout does not
+know while it runs and are read as nought, the anchor's container.
+Inline-axis placement, `wrap-flow`, and `float-offset` remain open.
 
 **Nor does the block-size a box has consumed** (css-break-3 §5.3, D1214,
 D1215). A box with a definite block-size or a `min-height` is not given its
@@ -2303,8 +2311,11 @@ are additions rather than rewrites.
   images and generated content groups, including empty alternatives
   (D1334). An in-document `target-counter()` or `target-counters()` is the
   named counter at the target element, formatted as in generated content
-  (D1362). A target's `page` or `pages` counter contributes nothing to a
-  title yet.
+  (D1362). A target's `page` counter is that counter's value on the page
+  the target's first box lands on (the reading generated content's page
+  references take), after the page contexts' resets and increments, and
+  `pages` is the total; a projection carries the per-page values in its
+  geometry only when a page context sets the counter (B12).
 
   Tagging is opt in through the existing output settings: `pdf-ua: yes`
   (`NOME_SETTING_PROFILE_UA=1` at the port), or a PDF/A level `a`, requests
@@ -4616,9 +4627,9 @@ spec's semantics**, on by default, even where only Prince ships it today.
 | leaders — `leader()` | css-content-3 |
 | cross-references — `target-counter()`, `target-text()` | css-content-3 |
 | bookmarks — `bookmark-level`, `bookmark-label`, `bookmark-state` | css-content-3 |
-| page floats — `float: top`/`bottom`/`block-start`/`block-end`/`snap-block()`, `float-reference` | css-page-floats-3 |
+| page floats — `float: top`/`bottom`/`block-start`/`block-end`/`snap-block()`, `float-reference`, `float-defer` | css-page-floats-3 |
 | `@page`, margin boxes, named pages, `marks`, `bleed` | css-page-3 |
-| `hyphenate-character`, `hyphenate-limit-chars`, `hyphenate-limit-lines`, `hyphenate-limit-zone` | css-text-4 |
+| `hyphenate-character`, `hyphenate-limit-chars`, `hyphenate-limit-lines`, `hyphenate-limit-zone`, `hyphenate-limit-last` | css-text-4 |
 | `image-resolution` | css-images-4 |
 
 Note that leaders, cross-references and bookmarks live in **css-content-3**, not
@@ -4639,7 +4650,18 @@ no visible marker. The paragraph's `hyphenate-limit-lines` caps consecutive
 lines that end at hyphenation opportunities. Its `hyphenate-limit-zone` is
 the maximum unfilled space allowed before pulling part of the next word
 onto a line with a natural break. A percentage resolves against the line's
-available inline space, including lines beside floats. Under `hyphens: none`,
+available inline space, including lines beside floats. Its
+`hyphenate-limit-last: always` keeps the last full line (the line before the
+last) from ending at a hyphenation opportunity (§6.3.6, B12): the greedy fit
+is refitted with that line's discretionary breaks withheld, which only moves
+text later, until the last full line has no break or is one already refitted.
+A refitted line with no natural wrap keeps its break rather than overflow,
+and if the last full line still ends in one the first fit stands. The
+break-side half of `always`, and `column`, `page` and `spread`, which are only
+that half, are not applied: the line fitter runs before fragmentation, and
+which line ends a page is the projection's answer a round later -- taking it
+would make line breaking depend on page breaking across rounds (SPEC 2.2.1's
+loop) for a soft preference. Under `hyphens: none`,
 conditional soft hyphens are suppressed. Visible hyphens keep their ordinary
 Unicode line-break opportunities.
 

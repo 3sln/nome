@@ -63,7 +63,8 @@
                                     ss-after]]
             [nome.wspace :refer [ws-string]]
             [nome.sheet :refer [ref-decode]]
-            [nome.counters :refer [ct-page-value ct-pages-value]]
+            [nome.counters :refer [ct-page-value ct-pages-value ct-pg-has-reset ct-pg-reset
+                                   ct-pg-has-increment ct-pg-by]]
             [nome.running :refer [rn-of rn-default rn-none]]
             [nome.counterstyle :refer [cs-predefined cs-text cs-name-none]]
             [nome.counterdata :refer [cr-lookup]]
@@ -2001,6 +2002,30 @@
                 (if (and (>= code 4) (< code 68)) (return 1)))))
           (set at (+ at 7)))))
   (return 0))
+
+(defn ^:pub ^I32 mg-page-counter-values [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                         ^Cells geo ^I32 pages ^I32 prog ^:mut ^Cells out]
+  (comment "B12: each page's `counter(page)` value into `out`, for emission's")
+  (comment "bookmark labels (`target-counter(url, page)`), folded once from the")
+  (comment "first page as `ct-page-value` folds it. Writes NOTHING and answers")
+  (comment "0 when no page context resets or increments the counter, the")
+  (comment "value then being the page's ordinal, which is what a reader of an")
+  (comment "absent section assumes (`pcx-page-counter`).")
+  (cells-drop out 0)
+  (comment "No `@page` rule at all is no page context touching the counter.")
+  (if (== (cells-len cpg) 0) (return 0))
+  (let [^Cells pgc (new-cells) ^:mut ^I32 any 0 ^:mut ^I32 v 0 ^:mut ^I32 p 0]
+    (mg-page-counters-core cpg cdt cdx cdb pages prog pgc geo)
+    (while (< p pages)
+      (do (if (== (ct-pg-has-reset pgc p) 1)
+            (do (set v (ct-pg-reset pgc p)) (set any 1)))
+          (if (== (ct-pg-has-increment pgc p) 1) (set any 1))
+          (set v (+ v (ct-pg-by pgc p)))
+          (cells-push out v)
+          (set p (+ p 1))))
+    (if (== any 0)
+      (do (cells-drop out 0) (return 0)))
+    (return pages)))
 
 (defn ^:pub ^I32 mg-page-backgrounds [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                                      ^Cells geo ^Blob t ^Cells drows ^I32 rel

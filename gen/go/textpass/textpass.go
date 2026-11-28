@@ -3002,6 +3002,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var hmode int32 = usedtext.UtHyphens(t, rows, el)
 	var lineLimit int32 = -1
 	var zonePlan int32 = -1
+	var limitLast int32 = 0
 	var hyps *port.Cells = port.NewCells()
 	var hyalts *port.Cells = port.NewCells()
 	var noreg *port.Bytes = port.NewBytes()
@@ -3018,6 +3019,13 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		}
 		if usedtext.UtSparseCount(rows, usedtext.UsHyphenateLimitZone()) > 0 {
 			zonePlan = usedlen.UlHyphenZonePlan(lens, el)
+		}
+		// B12: only `always` has a paragraph form; the break
+		// side of `column`, `page` and `spread` is not read
+		// (SPEC 12.2).
+		if usedtext.UtHyphenateLast(t, rows, el) == 1 {
+			limitLast = 1
+			controlled = 1
 		}
 		if (softHyphen == 1) || ((lineLimit >= 0) || (zonePlan >= 0)) {
 			controlled = 1
@@ -3046,7 +3054,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 			tpHyphenPoints(reg, boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic, alts)
 		}
 		tpHyphenControlPoints(reg, boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, alts, points, hmarks, hglyphs, hadvances)
-		lines.LnFitHyphensControlled(cps, buf, lx, points, hadvances, avail, indent, lineLimit, lens, zonePlan, flts, lh, rawBreaks, spots)
+		lines.LnFitHyphensControlled(cps, buf, lx, points, hadvances, avail, indent, lineLimit, lens, zonePlan, limitLast, flts, lh, rawBreaks, spots)
 		count = para.PaUnpackHyphenLines(rawBreaks, out, hflags)
 	}
 	// BESIDE A FLOAT (P3.13 S4): the last round's bands for

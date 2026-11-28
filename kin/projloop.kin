@@ -70,12 +70,14 @@
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
-            [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-pass mg-page-counters mg-page-counters-frames]]
+            [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-pass mg-page-counters mg-page-counters-frames
+                                 mg-page-counter-values]]
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
                                   pcx-geo-inline-field pcx-geo-room-field
                                   pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride
-                                  pcx-page-bg-stride pcx-page-sheet-marker pcx-page-sheet-stride]]
+                                  pcx-page-bg-stride pcx-page-sheet-marker pcx-page-sheet-stride
+                                  pcx-page-count-marker]]
             [nome.pagesize :refer [pz-used-bleed]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
             [nome.wm :refer [wm-vertical]]
@@ -1064,6 +1066,16 @@
           (cells-push geo (quot (cells-len psheet) (pcx-page-sheet-stride)))
           (while (< si (cells-len psheet))
             (do (cells-push geo (cells-at psheet si)) (set si (+ si 1))))))
+      (comment "B12: AND THE PAGE COUNTER SECTION (`pcx-page-count-marker`),")
+      (comment "when some page context sets `page`: a bookmark label's")
+      (comment "`target-counter(url, page)` is evaluated at emission.")
+      (let [^Cells pvals (new-cells) ^:mut ^I32 pvi 0]
+        (if (> (mg-page-counter-values cpg cdt cdx cdb pview (cells-len pagefrags)
+                                       (rd-projection-progression brk broot mode dir) pvals) 0)
+          (do (cells-push geo (pcx-page-count-marker))
+              (cells-push geo (cells-len pvals))
+              (while (< pvi (cells-len pvals))
+                (do (cells-push geo (cells-at pvals pvi)) (set pvi (+ pvi 1)))))))
       (if (== flow 1)
         (let [^Cells atape (new-cells) ^Cells combined (new-cells) ^:mut ^I32 a 0]
           (fa-tape cpg cdt cdx cdb t rows relem arects pframes (cells-len pagefrags)

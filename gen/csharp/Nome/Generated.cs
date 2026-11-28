@@ -801,6 +801,33 @@ public static class Generated {
         }
         return target;
     }
+    public static int GnTargetStyle(nome.Port.Cells gcx, byte[] b, nome.Port.Cells toks, int t, int el) {
+        // The counter style a `target-counter()`/`target-counters()` at
+        // token `t` of element `el`'s value names: -1 for none given (the
+        // default), -2 for `none`, else its rule in `el`'s scope.
+        int n = nome.Port.CellsLen(toks);
+        int fnk = Xref.XrFnAt(b, toks, t);
+        int st = Xref.XrStyleAt(toks, t, n, fnk);
+        if (st < 0) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(toks, st) != Csstokens.CtIdent()) {
+            return -1;
+        }
+        nome.Port.Cells name = nome.Port.NewCells();
+        int at = nome.Port.CellsAt(toks, st + 1);
+        int e = at + nome.Port.CellsAt(toks, st + 2);
+        int q = at;
+        while (q < e) {
+            nome.Port.CellsPush(name, Csstokens.NameCp(b, q, e));
+            q = Csstokens.NameNext(b, q, e);
+        }
+        if (Counterstyle.CsNameNone(name, 0, nome.Port.CellsLen(name)) == 1) {
+            return -2;
+        }
+        int scope = Counterdata.CrScope(gcx, el);
+        return Counterdata.CrLookup(gcx, name, 0, nome.Port.CellsLen(name), scope);
+    }
     public static int GnTargetText(nome.Port.Cells gcx, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] b, nome.Port.Cells toks, int t, int el) {
         // An in-document `target-counter()`/`target-counters()` item's
         // text onto `text`: the counter at the target ELEMENT's row, in the
@@ -815,30 +842,11 @@ public static class Generated {
         }
         int n = nome.Port.CellsLen(toks);
         int fnk = Xref.XrFnAt(b, toks, t);
-        int st = Xref.XrStyleAt(toks, t, n, fnk);
         int sep = Xref.XrSepAt(toks, t, n, fnk);
-        int style = -1;
+        int style = GnTargetStyle(gcx, b, toks, t, el);
         int detail = 0;
         if (fnk == Xref.XrFnCounters()) {
             detail = 1;
-        }
-        if (st >= 0) {
-            if (nome.Port.CellsAt(toks, st) == Csstokens.CtIdent()) {
-                nome.Port.Cells name = nome.Port.NewCells();
-                int at = nome.Port.CellsAt(toks, st + 1);
-                int e = at + nome.Port.CellsAt(toks, st + 2);
-                int q = at;
-                while (q < e) {
-                    nome.Port.CellsPush(name, Csstokens.NameCp(b, q, e));
-                    q = Csstokens.NameNext(b, q, e);
-                }
-                if (Counterstyle.CsNameNone(name, 0, nome.Port.CellsLen(name)) == 1) {
-                    style = -2;
-                } else {
-                    int scope = Counterdata.CrScope(gcx, el);
-                    style = Counterdata.CrLookup(gcx, name, 0, nome.Port.CellsLen(name), scope);
-                }
-            }
         }
         int trow = GxErow(gcx, target);
         return GxCounterText(gcx, b, toks, t, c, sep, style, detail, trow, text);

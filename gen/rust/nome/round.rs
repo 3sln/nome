@@ -1031,7 +1031,7 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
         }
         // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
         // own cell: place me at the next page's top.
-        if (stop == fr_deferred()) || ((stop == fr_pf_deferred_start()) || ((stop == fr_pf_deferred_end()) || (stop == fr_pf_placed()))) {
+        if (stop == fr_deferred()) || ((stop == fr_pf_deferred_start()) || ((stop == fr_pf_deferred_end()) || ((stop == fr_pf_placed()) || (fr_pf_is_wait(stop) == 1)))) {
             if r#box < boxes {
                 crate::port::cells_set(tokens, r#box, stop);
             }

@@ -811,8 +811,16 @@ func UsHangingPunctuation() int32 {
 	return 203
 }
 
+func UsHyphenateLimitLast() int32 {
+	return 204
+}
+
+func UsFloatDefer() int32 {
+	return 205
+}
+
 func UtExtraCount() int32 {
-	return 71
+	return 73
 }
 
 func UtExtraProp(field int32) int32 {
@@ -836,6 +844,12 @@ func UtExtraProp(field int32) int32 {
 	}
 	if field == 70 {
 		return props.PropHangingPunctuation()
+	}
+	if field == 71 {
+		return props.PropHyphenateLimitLast()
+	}
+	if field == 72 {
+		return props.PropFloatDefer()
 	}
 	if field == 62 {
 		return props.PropTextAutospace()
@@ -1050,6 +1064,12 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropHangingPunctuation() {
 		return 70
+	}
+	if prop == props.PropHyphenateLimitLast() {
+		return 71
+	}
+	if prop == props.PropFloatDefer() {
+		return 72
 	}
 	if prop == props.PropTextAutospace() {
 		return 62
@@ -3493,6 +3513,44 @@ func UtHyphenateLines(t []byte, rows *port.Cells, el int32) int32 {
 		return -1
 	}
 	return int32(value)
+}
+
+func UtHyphenateLast(t []byte, rows *port.Cells, el int32) int32 {
+	// B12: `hyphenate-limit-last` (css-text-4 6.3.6) as its word's index,
+	// 0 `none` (the initial value, and a node with no row) to 4 `spread`.
+	var w int32 = UtWord(t, rows, el, UsHyphenateLimitLast(), kwtable.KwtHyphenateLimitLast())
+	if w < 0 {
+		return 0
+	}
+	return w
+}
+
+func UtFloatDefer(t []byte, rows *port.Cells, el int32, out *port.Cells) int32 {
+	// B12: `float-defer` (css-page-floats 5.1) into `out` as two cells,
+	// `nome.pagefloat`'s kind (0 none, 1 an integer, 2 last) and the
+	// integer. `none`, an absent row and anything else answer 0 0.
+	port.CellsDrop(out, 0)
+	var w int32 = UtWord(t, rows, el, UsFloatDefer(), kwtable.KwtFloatDefer())
+	if w == 1 {
+		port.CellsPush(out, 2)
+		port.CellsPush(out, 0)
+		return 2
+	}
+	if w < 0 {
+		if UtAt(rows, el, UsFloatDefer()) >= 0 {
+			var v int64 = UtInteger(t, rows, el, UsFloatDefer())
+			if (v >= int64(-1000000)) && (v <= int64(1000000)) {
+				if v != int64(0) {
+					port.CellsPush(out, 1)
+					port.CellsPush(out, int32(v))
+					return 1
+				}
+			}
+		}
+	}
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	return 0
 }
 
 func UtInitialLetter(t []byte, rows *port.Cells, el int32, out *port.Cells) int32 {

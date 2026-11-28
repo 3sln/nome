@@ -905,6 +905,35 @@ func GnTargetEl(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int
 	return target
 }
 
+func GnTargetStyle(gcx *port.Cells, b []byte, toks *port.Cells, t int32, el int32) int32 {
+	toksV := toks.V
+	// The counter style a `target-counter()`/`target-counters()` at
+	// token `t` of element `el`'s value names: -1 for none given (the
+	// default), -2 for `none`, else its rule in `el`'s scope.
+	var n int32 = int32(len(toksV))
+	var fnk int32 = xref.XrFnAt(b, toks, t)
+	var st int32 = xref.XrStyleAt(toks, t, n, fnk)
+	if st < 0 {
+		return -1
+	}
+	if toksV[st] != csstokens.CtIdent() {
+		return -1
+	}
+	var name *port.Cells = port.NewCells()
+	var at int32 = toksV[st+1]
+	var e int32 = at + toksV[st+2]
+	var q int32 = at
+	for q < e {
+		port.CellsPush(name, csstokens.NameCp(b, q, e))
+		q = csstokens.NameNext(b, q, e)
+	}
+	if counterstyle.CsNameNone(name, 0, port.CellsLen(name)) == 1 {
+		return -2
+	}
+	var scope int32 = counterdata.CrScope(gcx, el)
+	return counterdata.CrLookup(gcx, name, 0, port.CellsLen(name), scope)
+}
+
 func GnTargetText(gcx *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, b []byte, toks *port.Cells, t int32, el int32) int32 {
 	toksV := toks.V
 	// An in-document `target-counter()`/`target-counters()` item's
@@ -920,30 +949,11 @@ func GnTargetText(gcx *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	}
 	var n int32 = int32(len(toksV))
 	var fnk int32 = xref.XrFnAt(b, toks, t)
-	var st int32 = xref.XrStyleAt(toks, t, n, fnk)
 	var sep int32 = xref.XrSepAt(toks, t, n, fnk)
-	var style int32 = -1
+	var style int32 = GnTargetStyle(gcx, b, toks, t, el)
 	var detail int32 = 0
 	if fnk == xref.XrFnCounters() {
 		detail = 1
-	}
-	if st >= 0 {
-		if toksV[st] == csstokens.CtIdent() {
-			var name *port.Cells = port.NewCells()
-			var at int32 = toksV[st+1]
-			var e int32 = at + toksV[st+2]
-			var q int32 = at
-			for q < e {
-				port.CellsPush(name, csstokens.NameCp(b, q, e))
-				q = csstokens.NameNext(b, q, e)
-			}
-			if counterstyle.CsNameNone(name, 0, port.CellsLen(name)) == 1 {
-				style = -2
-			} else {
-				var scope int32 = counterdata.CrScope(gcx, el)
-				style = counterdata.CrLookup(gcx, name, 0, port.CellsLen(name), scope)
-			}
-		}
 	}
 	var trow int32 = GxErow(gcx, target)
 	return GxCounterText(gcx, b, toks, t, c, sep, style, detail, trow, text)

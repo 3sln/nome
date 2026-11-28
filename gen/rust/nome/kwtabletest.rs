@@ -91,6 +91,9 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("left")[..], 0, 4, kwt_text_emphasis_position()), 4, "text-emphasis-position ends at left");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("allow-end")[..], 0, 9, kwt_hanging_punctuation()), 3, "hanging-punctuation's allow-end");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("last")[..], 0, 4, kwt_hanging_punctuation()), 4, "hanging-punctuation ends at last");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("always")[..], 0, 6, kwt_hyphenate_limit_last()), 1, "hyphenate-limit-last has always second");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("spread")[..], 0, 6, kwt_hyphenate_limit_last()), 4, "hyphenate-limit-last ends at spread");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("last")[..], 0, 4, kwt_float_defer()), 1, "float-defer has last second");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

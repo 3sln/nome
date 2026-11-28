@@ -2770,6 +2770,7 @@ public final class Textpass {
         int hmode = Usedtext.utHyphens(t, rows, el);
         int lineLimit = -1;
         int zonePlan = -1;
+        int limitLast = 0;
         nome.Port.Cells hyps = nome.Port.newCells();
         nome.Port.Cells hyalts = nome.Port.newCells();
         nome.Port.Bytes noreg = nome.Port.newBytes();
@@ -2786,6 +2787,13 @@ public final class Textpass {
             }
             if (Usedtext.utSparseCount(rows, Usedtext.usHyphenateLimitZone()) > 0) {
                 zonePlan = Usedlen.ulHyphenZonePlan(lens, el);
+            }
+            // B12: only `always` has a paragraph form; the break
+            // side of `column`, `page` and `spread` is not read
+            // (SPEC 12.2).
+            if (Usedtext.utHyphenateLast(t, rows, el) == 1) {
+                limitLast = 1;
+                controlled = 1;
             }
             if ((softHyphen == 1) || ((lineLimit >= 0) || (zonePlan >= 0))) {
                 controlled = 1;
@@ -2814,7 +2822,7 @@ public final class Textpass {
                 tpHyphenPoints(reg, boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic, alts);
             }
             tpHyphenControlPoints(reg, boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, alts, points, hmarks, hglyphs, hadvances);
-            Lines.lnFitHyphensControlled(cps, buf, lx, points, hadvances, avail, indent, lineLimit, lens, zonePlan, flts, lh, rawBreaks, spots);
+            Lines.lnFitHyphensControlled(cps, buf, lx, points, hadvances, avail, indent, lineLimit, lens, zonePlan, limitLast, flts, lh, rawBreaks, spots);
             count = Para.paUnpackHyphenLines(rawBreaks, out, hflags);
         }
         // BESIDE A FLOAT (P3.13 S4): the last round's bands for

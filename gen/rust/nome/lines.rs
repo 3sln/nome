@@ -1084,7 +1084,7 @@ pub(crate) fn ln_hyphen_controlled_line(text: &mut crate::port::Cells, buf: &mut
                 stop = 1;
             }
         }
-        if (stop == 0) && ((allow == 1) && (point > 0)) {
+        if (stop == 0) && ((allow >= 1) && (point > 0)) {
             if (ln_css_at(lx, i, 0) < 0) || (ln_css_wraps(lx, i) == 1) {
                 let with_mark: i32 = ln_width_x(text, buf, lx, start, end) + crate::port::cells_at(advances, point - 1);
                 if with_mark <= room {
@@ -1095,6 +1095,11 @@ pub(crate) fn ln_hyphen_controlled_line(text: &mut crate::port::Cells, buf: &mut
             }
         }
         i += 1;
+    }
+    // B12: `allow` 2 is a line `hyphenate-limit-last` would rather not
+    // end in a break: it takes one only where it has no natural wrap.
+    if (allow == 2) && (natural >= 0) {
+        discretionary = -1;
     }
     if discretionary > natural {
         if (natural < 0) || ((room - width) > zone) {
@@ -1118,7 +1123,17 @@ pub(crate) fn ln_hyphen_controlled_line(text: &mut crate::port::Cells, buf: &mut
     crate::port::cells_push(out, 0);
     return natural;
 }
-pub fn ln_fit_hyphens_controlled(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, points: &mut crate::port::Cells, advances: &mut crate::port::Cells, avail: i32, indent: i32, limit: i32, lengths: &mut crate::port::Cells, zone_plan: i32, flts: &mut crate::port::Cells, height: i32, mut out: &mut crate::port::Cells, mut spots: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ln_avoids(avoid: &mut crate::port::Cells, start: i32) -> i32 {
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(avoid) {
+        if crate::port::cells_at(avoid, k) == start {
+            return 1;
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn ln_fit_hyphens_pass(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, points: &mut crate::port::Cells, advances: &mut crate::port::Cells, avail: i32, indent: i32, limit: i32, lengths: &mut crate::port::Cells, zone_plan: i32, avoid: &mut crate::port::Cells, flts: &mut crate::port::Cells, height: i32, mut out: &mut crate::port::Cells, mut spots: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(text);
     let banded: i32 = crate::port::cells_len(flts);
     let mut start: i32 = 0;
@@ -1142,6 +1157,13 @@ pub fn ln_fit_hyphens_controlled(text: &mut crate::port::Cells, buf: &mut crate:
         if (limit >= 0) && (streak >= limit) {
             allow = 0;
         }
+        if crate::port::cells_len(avoid) > 0 {
+            if allow == 1 {
+                if ln_avoids(avoid, start) == 1 {
+                    allow = 2;
+                }
+            }
+        }
         let mut zone: i32 = 0;
         if zone_plan >= 0 {
             let value: i32 = lp_eval(lengths, zone_plan, room);
@@ -1159,6 +1181,38 @@ pub fn ln_fit_hyphens_controlled(text: &mut crate::port::Cells, buf: &mut crate:
         top += height;
     }
     return crate::port::cells_len(out) / lh_stride();
+}
+pub fn ln_fit_hyphens_controlled(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, points: &mut crate::port::Cells, advances: &mut crate::port::Cells, avail: i32, indent: i32, limit: i32, lengths: &mut crate::port::Cells, zone_plan: i32, last: i32, flts: &mut crate::port::Cells, height: i32, mut out: &mut crate::port::Cells, mut spots: &mut crate::port::Cells) -> i32 {
+    // B12: `last` 1 is `hyphenate-limit-last: always`'s paragraph form
+    // (css-text-4 6.3.6): `the last full line of the element` -- the
+    // line before the last, the last never ending in a break -- `should
+    // not be hyphenated`. The fit is greedy, so which line is the last
+    // full one is known only after it: a hyphenated one is refitted
+    // with no discretionary break from its start, which can only push
+    // text later, so each refit's last full line is at or after the one
+    // before and the loop ends within the paragraph's line count.
+    let avoid: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut count: i32 = ln_fit_hyphens_pass(text, buf, lx, points, advances, avail, indent, limit, lengths, zone_plan, avoid, flts, height, out, spots);
+    let mut guard: i32 = 0;
+    if last == 1 {
+        while (count >= 2) && (guard <= count) {
+            let row: i32 = (count - 2) * lh_stride();
+            if crate::port::cells_at(out, row + 3) <= 0 {
+                return count;
+            }
+            // A last full line that keeps its break even refitted (a word
+            // with no other opportunity, `ln-hyphen-controlled-line`'s
+            // allow 2) gains nothing from the refits: the first fit stands.
+            if ln_avoids(avoid, crate::port::cells_at(out, row)) == 1 {
+                crate::port::cells_drop(avoid, 0);
+                return ln_fit_hyphens_pass(text, buf, lx, points, advances, avail, indent, limit, lengths, zone_plan, avoid, flts, height, out, spots);
+            }
+            crate::port::cells_push(avoid, crate::port::cells_at(out, row));
+            guard += 1;
+            count = ln_fit_hyphens_pass(text, buf, lx, points, advances, avail, indent, limit, lengths, zone_plan, avoid, flts, height, out, spots);
+        }
+    }
+    return count;
 }
 pub fn ln_fit_hyphens_ti(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut out: &mut crate::port::Cells, indent: i32) -> i32 {
     let none: &mut crate::port::Cells = &mut crate::port::Cells::new();

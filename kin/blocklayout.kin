@@ -88,7 +88,8 @@
                                    ff-inline-size ff-break ff-box fr-stride ff-mode ff-turned-shift
                                    ff-count ff-baseline-first ff-baseline-last
                                    fr-has-baseline fr-deferred fr-page-anchor fr-note-anchor fr-pf-placed
-                                   fr-pf-deferred-start fr-pf-deferred-end fl-at fl-stride
+                                   fr-pf-deferred-start fr-pf-deferred-end fr-pf-wait fr-pf-is-wait
+                                   fr-pf-wait-side fr-pf-wait-left fr-pf-wait-forever fl-at fl-stride
                                    fl-frag fl-inline-offset fl-block-offset
                                    ff-first ff-consumed fr-consumed-set
                                    fr-band-set ff-band-start ff-band-size
@@ -7913,7 +7914,13 @@
                        ^Cells boxes ^Cells kids ^Cells facts ^Cells model
                        ^Cells lines ^Cells intr ^Cells heights
                        ^I32 mode ^I32 dir ^:mut ^Cells owners ^:mut ^Cells floats
-                       ^:mut ^Cells reservations ^:mut ^Cells positions]
+                       ^:mut ^Cells reservations ^:mut ^Cells positions
+                       ^:mut ^Cells waits ^I32 force]
+  (comment "B12: `waits` gets a box and its marker for each float an authored")
+  (comment "`float-defer` keeps out of this frame (css-page-floats 5.1: its")
+  (comment "initial float reference is the Nth container past the anchor's, or")
+  (comment "the last). `force` 1 places them here: the flow ended in this")
+  (comment "frame, which is the last container, the clamp 5.1 gives N.")
   (let [^Cells f (new-cells) ^Cells l (new-cells) ^Cells res (new-cells)
         ^Cells st (new-cells) ^Cells scratch (new-cells) ^Cells clean (new-cells)
         ^Cells candidates (new-cells) ^Cells isolated (new-cells)
@@ -7926,6 +7933,28 @@
               (if (== saved (fr-pf-deferred-start)) (set side (pf-block-start)))
               (if (== saved (fr-pf-deferred-end)) (set side (pf-block-end)))
               (if (== saved (fr-pf-placed)) (set side -1))
+              (if (== (fr-pf-is-wait saved) 1)
+                (let [^I32 wside (fr-pf-wait-side saved) ^I32 left (fr-pf-wait-left saved)]
+                  (set side (pf-block-start))
+                  (if (== wside 1) (set side (pf-block-end)))
+                  (if (and (> left 0) (== force 0))
+                    (do (cells-push waits box)
+                        (cells-push waits (fr-pf-wait wside (- left 1)))
+                        (set side -1)))))
+              (if (and (>= side 0) (and (== force 0) (== (fr-pf-is-wait saved) 0)))
+                (if (and (> (cells-at anchors box) 0)
+                         (and (!= saved (fr-pf-deferred-start)) (!= saved (fr-pf-deferred-end))))
+                  (let [^I32 authored (bl-pf-style-at brk base box 4)
+                        ^:mut ^I32 wside 0]
+                    (if (== side (pf-block-end)) (set wside 1))
+                    (if (> authored 0)
+                      (do (cells-push waits box)
+                          (cells-push waits (fr-pf-wait wside (- authored 1)))
+                          (set side -1)))
+                    (if (< authored 0)
+                      (do (cells-push waits box)
+                          (cells-push waits (fr-pf-wait wside (fr-pf-wait-forever)))
+                          (set side -1))))))
               (if (>= side 0)
                 (let [^I32 measured (bl-layout f l res st scratch boxes kids facts candidates
                                                model isolated brk lines clean intr heights box
@@ -7937,12 +7966,12 @@
                   (cells-push floats size) (cells-push floats 0)
                   (cells-drop f 0) (cells-drop l 0) (cells-drop res 0)))))
           (set box (+ box 1)))))
-  (if (> (cells-len owners) 0)
+  (if (> (+ (cells-len owners) (cells-len waits)) 0)
     (do (cells-push reservations room)
         (cells-push reservations 0)
         (cells-push reservations 0)
-        (pf-run floats reservations positions)))
-  (return (cells-len owners)))
+        (if (> (cells-len owners) 0) (pf-run floats reservations positions))))
+  (return (+ (cells-len owners) (quot (cells-len waits) 2))))
 
 ;; Real placements are attached after the shifted normal flow. Copy the
 ;; provisional root row to scratch and remove it before building children,
@@ -7973,7 +8002,7 @@
                                 ^Cells boxes ^Cells kids ^Cells facts ^Cells model
                                 ^:mut ^Cells flts ^Cells brk ^Cells lines
                                 ^Cells intr ^Cells heights
-                                ^Cells owners ^Cells floats ^Cells positions
+                                ^Cells owners ^Cells floats ^Cells positions ^Cells waits
                                 ^I32 provisional ^I32 start ^I32 avail ^I32 room ^I32 retry-room
                                 ^I32 inline-origin ^I32 frame-dir ^I32 mode ^I32 dir]
   (let [^Cells root (new-cells) ^Cells answer (new-cells)
@@ -8004,6 +8033,13 @@
                     (if (== side (pf-block-end)) (set status (fr-pf-deferred-end))))))
             (bl-pf-nonflow-marker frags results box mode status))
           (set k (+ k 1))))
+    (comment "B12: each float an authored `float-defer` holds back marks what")
+    (comment "it still waits for, and the frame is not the flow's last.")
+    (set k 0)
+    (while (< k (cells-len waits))
+      (do (bl-pf-nonflow-marker frags results (cells-at waits k) mode (cells-at waits (+ k 1)))
+          (set pending 1)
+          (set k (+ k 2))))
     (let [^I32 first (cells-at root (ff-first))
           ^I32 total (cells-at root (ff-count))
           ^I32 new-first (fl-count links)
@@ -8207,9 +8243,10 @@
                 (set inline-origin (- (- isize frame-inline) inline-origin)))))
         (cells-fill anchors n 0)
         (bl-pf-anchors frags links brk base anchors probe 0 room kind)
-        (let [^I32 count (bl-pf-plan anchors brk tokens base kind frame-inline room
-                                    boxes kids facts model lines intr heights mode dir
-                                    owners floats reservations positions)]
+        (let [^Cells waits (new-cells)
+              ^:mut ^I32 count (bl-pf-plan anchors brk tokens base kind frame-inline room
+                                          boxes kids facts model lines intr heights mode dir
+                                          owners floats reservations positions waits 0)]
           (if (and (== count 0) (== mixed 0)) (return probe))
           (cells-drop frags mark-frags) (cells-drop links mark-links)
           (cells-drop results mark-results) (cells-drop struts mark-struts)
@@ -8218,29 +8255,54 @@
             (return (bl-layout frags links results struts kidbuf boxes kids facts cands
                                model flts brk lines tokens intr heights box avail room
                                -1 kind mode dir)))
-          (let [^I32 original (bl-tok-open tokens boxes)
-                ^I32 undo (cells-len tokens)
-                ^I32 top (pf-used-start reservations 0)
-                ^I32 bottom (pf-used-end reservations 0)
-                ^I32 remaining (- room (+ top bottom))
-                ^I32 retry-room (lu-max room next-room)
-                ^:mut ^I32 k 0]
-            (if (< remaining room)
-              (let [^I32 flags-at (+ n 2)
-                    ^I32 active-flags (cells-at tokens flags-at)]
-                (bl-tok-set tokens flags-at (bit-or active-flags 2))))
-            (while (< k count)
-              (do (bl-tok-set tokens (cells-at owners k) (fr-pf-placed))
-                  (set k (+ k 1))))
-            (let [^I32 flow (bl-layout frags links results struts kidbuf boxes kids facts cands
-                                       model flts brk lines tokens intr heights box avail remaining
-                                       -1 kind mode dir)]
-              (bl-tok-undo tokens undo)
-              (cells-drop tokens original)
-              (return (bl-pf-frame-output frags links results struts kidbuf cands
-                                          boxes kids facts model flts brk lines intr heights
-                                          owners floats positions flow top frame-inline room retry-room
-                                          inline-origin frame-dir mode dir)))))))))
+          (let [^:mut ^I32 pass 0 ^:mut ^I32 answer -1]
+            (while (< pass 2)
+              (let [^I32 original (bl-tok-open tokens boxes)
+                    ^I32 undo (cells-len tokens)
+                    ^I32 top (pf-used-start reservations 0)
+                    ^I32 bottom (pf-used-end reservations 0)
+                    ^I32 remaining (- room (+ top bottom))
+                    ^I32 retry-room (lu-max room next-room)
+                    ^:mut ^I32 k 0]
+                (if (< remaining room)
+                  (let [^I32 flags-at (+ n 2)
+                        ^I32 active-flags (cells-at tokens flags-at)]
+                    (bl-tok-set tokens flags-at (bit-or active-flags 2))))
+                (while (< k (cells-len owners))
+                  (do (bl-tok-set tokens (cells-at owners k) (fr-pf-placed))
+                      (set k (+ k 1))))
+                (set k 0)
+                (while (< k (cells-len waits))
+                  (do (bl-tok-set tokens (cells-at waits k) (fr-pf-placed))
+                      (set k (+ k 2))))
+                (let [^I32 flow (bl-layout frags links results struts kidbuf boxes kids facts cands
+                                           model flts brk lines tokens intr heights box avail remaining
+                                           -1 kind mode dir)]
+                  (bl-tok-undo tokens undo)
+                  (cells-drop tokens original)
+                  (comment "B12: A FLOW THAT ENDS HERE ENDS THE WAITING: this is the")
+                  (comment "last container, so a float waiting past it is placed")
+                  (comment "in it (5.1's clamp, and `last`) -- the frame is laid")
+                  (comment "out again with those floats its own.")
+                  (if (and (== pass 0)
+                           (and (> (cells-len waits) 0)
+                                (== (fr-at frags flow (ff-break)) (fr-complete))))
+                    (do (cells-drop frags mark-frags) (cells-drop links mark-links)
+                        (cells-drop results mark-results) (cells-drop struts mark-struts)
+                        (cells-drop kidbuf mark-buf) (cells-drop flts mark-floats)
+                        (cells-drop owners 0) (cells-drop floats 0)
+                        (cells-drop reservations 0) (cells-drop positions 0)
+                        (cells-drop waits 0)
+                        (bl-pf-plan anchors brk tokens base kind frame-inline room
+                                    boxes kids facts model lines intr heights mode dir
+                                    owners floats reservations positions waits 1)
+                        (set pass 1))
+                    (do (set answer (bl-pf-frame-output frags links results struts kidbuf cands
+                                                        boxes kids facts model flts brk lines intr heights
+                                                        owners floats positions waits flow top frame-inline room retry-room
+                                                        inline-origin frame-dir mode dir))
+                        (set pass 2))))))
+            (return answer)))))))
 
 (defn ^I32 bl-pf-anchor-action [^Cells brk ^Cells tokens ^Cells boxes ^I32 base ^I32 kid ^I32 kind]
   (if (< base 0) (return 0))
@@ -8252,7 +8314,8 @@
     (if (or (== ref 1) (== kind (bk-type-column)))
       (let [^I32 status (bl-token-at tokens kid)]
         (if (or (== status (fr-pf-placed))
-                (or (== status (fr-pf-deferred-start)) (== status (fr-pf-deferred-end))))
+                (or (== status (fr-pf-deferred-start))
+                    (or (== status (fr-pf-deferred-end)) (== (fr-pf-is-wait status) 1))))
           (return 2))
         (if (<= (bl-pf-style-at brk base kid 1) 2) (return 1)))))
   (return 0))

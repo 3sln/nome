@@ -801,6 +801,33 @@ public final class Generated {
         }
         return target;
     }
+    public static int gnTargetStyle(nome.Port.Cells gcx, byte[] b, nome.Port.Cells toks, int t, int el) {
+        // The counter style a `target-counter()`/`target-counters()` at
+        // token `t` of element `el`'s value names: -1 for none given (the
+        // default), -2 for `none`, else its rule in `el`'s scope.
+        int n = nome.Port.cellsLen(toks);
+        int fnk = Xref.xrFnAt(b, toks, t);
+        int st = Xref.xrStyleAt(toks, t, n, fnk);
+        if (st < 0) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(toks, st) != Csstokens.ctIdent()) {
+            return -1;
+        }
+        nome.Port.Cells name = nome.Port.newCells();
+        int at = nome.Port.cellsAt(toks, st + 1);
+        int e = at + nome.Port.cellsAt(toks, st + 2);
+        int q = at;
+        while (q < e) {
+            nome.Port.cellsPush(name, Csstokens.nameCp(b, q, e));
+            q = Csstokens.nameNext(b, q, e);
+        }
+        if (Counterstyle.csNameNone(name, 0, nome.Port.cellsLen(name)) == 1) {
+            return -2;
+        }
+        int scope = Counterdata.crScope(gcx, el);
+        return Counterdata.crLookup(gcx, name, 0, nome.Port.cellsLen(name), scope);
+    }
     public static int gnTargetText(nome.Port.Cells gcx, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] b, nome.Port.Cells toks, int t, int el) {
         // An in-document `target-counter()`/`target-counters()` item's
         // text onto `text`: the counter at the target ELEMENT's row, in the
@@ -815,30 +842,11 @@ public final class Generated {
         }
         int n = nome.Port.cellsLen(toks);
         int fnk = Xref.xrFnAt(b, toks, t);
-        int st = Xref.xrStyleAt(toks, t, n, fnk);
         int sep = Xref.xrSepAt(toks, t, n, fnk);
-        int style = -1;
+        int style = gnTargetStyle(gcx, b, toks, t, el);
         int detail = 0;
         if (fnk == Xref.xrFnCounters()) {
             detail = 1;
-        }
-        if (st >= 0) {
-            if (nome.Port.cellsAt(toks, st) == Csstokens.ctIdent()) {
-                nome.Port.Cells name = nome.Port.newCells();
-                int at = nome.Port.cellsAt(toks, st + 1);
-                int e = at + nome.Port.cellsAt(toks, st + 2);
-                int q = at;
-                while (q < e) {
-                    nome.Port.cellsPush(name, Csstokens.nameCp(b, q, e));
-                    q = Csstokens.nameNext(b, q, e);
-                }
-                if (Counterstyle.csNameNone(name, 0, nome.Port.cellsLen(name)) == 1) {
-                    style = -2;
-                } else {
-                    int scope = Counterdata.crScope(gcx, el);
-                    style = Counterdata.crLookup(gcx, name, 0, nome.Port.cellsLen(name), scope);
-                }
-            }
         }
         int trow = gxErow(gcx, target);
         return gxCounterText(gcx, b, toks, t, c, sep, style, detail, trow, text);

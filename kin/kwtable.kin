@@ -110,7 +110,9 @@
          [text-emphasis-style "none" "filled" "open" "dot" "circle" "double-circle"
           "triangle" "sesame"]
          [text-emphasis-position "auto" "over" "under" "right" "left"]
-         [hanging-punctuation "none" "first" "force-end" "allow-end" "last"]]
+         [hanging-punctuation "none" "first" "force-end" "allow-end" "last"]
+         [hyphenate-limit-last "none" "always" "column" "page" "spread"]
+         [float-defer "none" "last"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -231,6 +233,10 @@
 (defn ^:pub ^I32 kwt-text-emphasis-position [] (return 70))
 ;; B14: css-text-3 9.2's `hanging-punctuation` words (`nome.hang`).
 (defn ^:pub ^I32 kwt-hanging-punctuation [] (return 71))
+;; B12: css-text-4 6.3.6's `hyphenate-limit-last` (`nome.lines`) and
+;; css-page-floats 5.1's two `float-defer` words (`nome.layoutbreak`).
+(defn ^:pub ^I32 kwt-hyphenate-limit-last [] (return 72))
+(defn ^:pub ^I32 kwt-float-defer [] (return 73))
 
 (defn ^I32 kw-head [^I32 table]
   (return (kw-words-at 0 (+ 1 table))))

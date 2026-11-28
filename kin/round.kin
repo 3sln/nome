@@ -104,7 +104,7 @@
                                    ff-baseline-first ff-box ff-block-size ff-count ff-break
                                    ff-inline-size ff-padding ff-border
                                    fr-complete fr-is-complete fr-resume-at
-                                   fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-note-anchor
+                                   fr-deferred fr-pf-deferred-start fr-pf-deferred-end fr-pf-placed fr-pf-is-wait fr-note-anchor
                                    fr-push fr-no-baseline ff-mode ff-flow ff-turned-shift ff-consumed]]
             [nome.floats :refer [fl-side-frame-start fl-side-frame-end]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
@@ -1239,7 +1239,8 @@
             (comment "own cell: place me at the next page's top.")
             (if (or (== stop (fr-deferred))
                     (or (== stop (fr-pf-deferred-start))
-                        (or (== stop (fr-pf-deferred-end)) (== stop (fr-pf-placed)))))
+                        (or (== stop (fr-pf-deferred-end))
+                            (or (== stop (fr-pf-placed)) (== (fr-pf-is-wait stop) 1)))))
               (if (< box boxes)
                 (cells-set tokens box stop))))
           (set r (+ r 1))))

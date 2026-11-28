@@ -30,7 +30,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set cells-append]]
             [nome.lu :refer [lu-none lu-clamp]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 (declarefn fr-stride)
 (declarefn fl-stride)
@@ -200,6 +200,21 @@
 (defn ^:pub ^I32 fr-pf-deferred-end [] (return -4))
 (defn ^:pub ^I32 fr-pf-placed [] (return -5))
 (defn ^:pub ^I32 fr-page-anchor [] (return -6))
+;; B12: AN AUTHORED `float-defer` WAITS (css-page-floats 5.1): the float's
+;; marker names its edge (0 block-start, 1 block-end) and how many more
+;; fragmentainers it passes before the one it is placed in; `last` waits
+;; `fr-pf-wait-forever`, which only the flow's end ends.
+(defn ^:pub ^I32 fr-pf-wait-forever [] (return 1000000))
+(defn ^:pub ^I32 fr-pf-wait [^I32 side ^I32 left]
+  (return (- -1330000 (+ (* left 2) side))))
+(defn ^:pub ^I32 fr-pf-is-wait [^I32 v]
+  (if (> v -1330000) (return 0))
+  (if (< v (- -1330001 (* (fr-pf-wait-forever) 2))) (return 0))
+  (return 1))
+(defn ^:pub ^I32 fr-pf-wait-side [^I32 v]
+  (return (rem (- -1330000 v) 2)))
+(defn ^:pub ^I32 fr-pf-wait-left [^I32 v]
+  (return (quot (- -1330000 v) 2)))
 ;; A column footnote's call (SPEC 12.2, `-nome-column-footnote`): a row of
 ;; the note's body box under the calling paragraph, no size, at the calling
 ;; line's bottom, its inline size the line's height -- what the multicol

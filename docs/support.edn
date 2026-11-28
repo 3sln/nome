@@ -38,15 +38,15 @@
   {:name "Hyphenation limits" :properties "hyphenate-limit-chars"
    :status "partial" :note "Whole-word and side minima are inherited per inline run and apply to dictionary opportunities and explicit soft hyphens, including beside floats."
    :refs ["D1325" "D1332" "SPEC.md"]}
-  {:name "Custom hyphen strings and line controls" :properties "hyphenate-character|hyphenate-limit-lines|hyphenate-limit-zone"
-   :status "partial" :note "The line fitter measures and paints authored hyphen strings, caps consecutive hyphenated lines, and resolves the zone against each line's available inline space."
-   :refs ["D1332" "SPEC.md"]}
+  {:name "Custom hyphen strings and line controls" :properties "hyphenate-character|hyphenate-limit-lines|hyphenate-limit-zone|hyphenate-limit-last"
+   :status "partial" :note "The line fitter measures and paints authored hyphen strings, caps consecutive hyphenated lines, resolves the zone against each line's available inline space, and under hyphenate-limit-last: always keeps the last full line unhyphenated. The break-side forms (column, page, spread) are not applied."
+   :refs ["D1332" "D1381" "SPEC.md"]}
   {:name "Initial-letter layout" :properties "initial-letter"
    :status "partial" :note "Horizontal alphabetic ::first-letter supports cap-height sizing, drop and raise keywords, explicit sink, and following-line exclusions within the paragraph."
    :refs ["D1328" "SPEC.md"]}
   {:name "Page and column floats" :properties "float-reference|float-defer|float-offset"
-   :status "partial" :note "Horizontal block anchors reserve page or column edges for top, bottom and block-axis snapping, and defer floats that need more room. Authored float-defer and float-offset, inline-axis placement and wrap-flow remain open."
-   :refs ["D355" "D1330" "SPEC.md"]}
+   :status "partial" :note "Horizontal block anchors reserve page or column edges for top, bottom and block-axis snapping, and defer floats that need more room. An authored positive float-defer, last and -1 are honored; other negative values, float-offset, inline-axis placement and wrap-flow remain open."
+   :refs ["D355" "D1330" "D1381" "SPEC.md"]}
   {:name "PDF bookmark labels" :properties "bookmark-label"
    :status "partial" :note "Titles combine literal strings, text sources, counters, attributes, destination-page strings, nested quotes, leader patterns, same-document target-text(), in-document target-counter() and target-counters(), and image alternatives. Target page counters remain open."
    :refs ["D1325" "D1334" "D1362" "SPEC.md"]}

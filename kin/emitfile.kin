@@ -19,15 +19,16 @@
                               attr-at af-name af-name-span af-next af-value af-value-span text-eq]]
             [nome.boxtree :refer [bx-count bx-at bf-el pg-wrapper pg-text-node pg-before pg-after pg-marker pg-self]]
             [nome.generated :refer [gn-picture-list gn-attr-text gn-counter-text-scope gx-erow gn-fl-container gn-fl-find gn-fl-lead
-                                    gn-target-el gn-target-text gn-quote-pairs-range gn-quote-text]]
-            [nome.xref :refer [xr-fn-at xr-fn-text xr-fn-counter xr-fn-counters xr-which-at]]
+                                    gn-target-el gn-target-text gn-quote-pairs-range gn-quote-text
+                                    gn-page-name gn-target-style]]
+            [nome.xref :refer [xr-fn-at xr-fn-text xr-fn-counter xr-fn-counters xr-which-at xr-arg-at]]
             [nome.genalt :refer [ga-alt-at ga-alt-span]]
             [nome.layoutfill :refer [lo-attr]]
             [nome.tags :refer [tag-img]]
             [nome.leader :refer [ld-arg-at ld-chars ld-clean]]
             [nome.firstletter :refer [fl-extent]]
             [nome.counterdata :refer [cr-scope]]
-            [nome.csstokens :refer [css-tokenize-range]]
+            [nome.csstokens :refer [css-tokenize-range ct-ident]]
             [nome.contentlist :refer [cl-read cl-count cl-kind cl-token cl-detail
                                       ci-string ci-contents ci-content-fn ci-attr ci-counter ci-string-fn ci-quote ci-leader ci-target]]
             [nome.sheet :refer [ref-decode]]
@@ -53,7 +54,10 @@
             [nome.url :refer [clean parse field serialize uf-valid]]
             [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-one-up ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
-            [nome.pagectx :refer [pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height]]
+            [nome.pagectx :refer [pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
+                                  pcx-page-counter]]
+            [nome.pageref :refer [xp-page-index]]
+            [nome.counterformat :refer [cf-text]]
             [nome.displaylist :refer [dl-put-transform dl-put-untransform]]
             [nome.rasterdl :refer [rdl-render]]
             [nome.png :refer [pn-encode]]
@@ -385,7 +389,7 @@
 
 (defn ^I32 ef-label [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^:mut ^Cells text
                      ^Blob t ^Cells rows ^Cells pgen ^Cells gcx ^Cells state
-                     ^I32 pages ^I32 page ^I32 el
+                     ^I32 pages ^I32 page ^I32 el ^Cells geo ^:mut ^Cells pindex
                      ^:mut ^Cells strings-read ^:mut ^Cells strings
                      ^:mut ^Cells names ^:mut ^Cells values ^:mut ^Cells data]
   (comment "CSS Content 3 3.2: evaluate a label at the originating element,")
@@ -447,17 +451,41 @@
                   ;; B12: an in-document `target-counter()` or
                   ;; `target-counters()` reads the counter at the target
                   ;; element's row, as generated content does (D1116). The
-                  ;; projection's `page` and `pages` answer nothing here.
+                  ;; `page` and `pages` counters are the projection's: the
+                  ;; page counter's value on the page the target's first box
+                  ;; landed on (`xp-page-index`, the reading generated
+                  ;; content's page references take, D1113) and the total.
                   (if (== kind (ci-target))
                     (let [^I32 tfn (xr-fn-at t toks token)]
                       (if (or (== tfn (xr-fn-counter)) (== tfn (xr-fn-counters)))
-                        (let [^I32 troot (ef-label-root nodes el)
-                              ^I32 tback (cells-len text)
-                              ^:mut ^I32 tk tback]
-                          (gn-target-text gcx nodes attrs text troot t toks token el)
-                          (while (< tk (cells-len text))
-                            (do (cells-push label (cells-at text tk)) (set tk (+ tk 1))))
-                          (cells-drop text tback)))))
+                        (let [^I32 cname (xr-arg-at toks token (cells-len toks) 1)
+                              ^:mut ^I32 pw -1]
+                          (if (>= cname 0)
+                            (if (== (cells-at toks cname) (ct-ident))
+                              (set pw (gn-page-name t toks cname))))
+                          (if (>= pw 0)
+                            (let [^I32 proot (ef-label-root nodes el)
+                                  ^I32 ptarget (gn-target-el nodes attrs text proot t toks token el)]
+                              (if (>= ptarget 0)
+                                (let [^:mut ^I32 pv pages ^:mut ^I32 tpage 0]
+                                  (if (== (cells-len pindex) 0)
+                                    (xp-page-index boxes state (new-cells) (node-count nodes) pages pindex))
+                                  (if (< ptarget (cells-len pindex))
+                                    (set tpage (cells-at pindex ptarget)))
+                                  (if (< tpage 0) (set tpage 0))
+                                  (if (== pw 0) (set pv (pcx-page-counter geo tpage)))
+                                  (cells-drop piece 0)
+                                  (let [^I32 pstyle (gn-target-style gcx t toks token el)]
+                                    (cf-text gcx pstyle pv piece))
+                                  (let [^I32 plen (cells-len piece)]
+                                    (cells-append label piece 0 plen)))))
+                            (let [^I32 troot (ef-label-root nodes el)
+                                  ^I32 tback (cells-len text)
+                                  ^:mut ^I32 tk tback]
+                              (gn-target-text gcx nodes attrs text troot t toks token el)
+                              (while (< tk (cells-len text))
+                                (do (cells-push label (cells-at text tk)) (set tk (+ tk 1))))
+                              (cells-drop text tback)))))))
                   (if (== kind (ci-string-fn))
                     (do (if (== (cells-len strings-read) 0)
                           (do (if (> (cells-len kids) 0)
@@ -475,7 +503,7 @@
                                ^Cells placed ^Cells geo ^I32 prog ^I32 pages
                                ^Cells kids ^Cells pgen ^Cells gcx ^Cells state
                                ^:mut ^Cells marks ^:mut ^Cells data]
-  (let [^Cells seen (new-cells) ^Cells strings-read (new-cells)
+  (let [^Cells seen (new-cells) ^Cells strings-read (new-cells) ^Cells pindex (new-cells)
         ^Cells strings (new-cells) ^Cells names (new-cells) ^Cells values (new-cells)
         ^:mut ^I32 b 0]
     (while (< b (node-count nodes)) (do (cells-push seen 0) (set b (+ b 1))))
@@ -497,7 +525,7 @@
                                 (set mark-state (bo-closed)))
                               (let [^I32 at (cells-len data)
                                     ^I32 n (ef-label boxes kids nodes attrs text t rows pgen gcx state
-                                                     pages tp el strings-read strings names values data)]
+                                                     pages tp el geo pindex strings-read strings names values data)]
                                 (ep-bookmark-row (i32 level) mark-state tp top at n marks)))))))))))
           (set b (+ b 1)))))
   (return 0))

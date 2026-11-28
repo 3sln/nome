@@ -9,6 +9,7 @@ import (
 	"nome/boxtree"
 	"nome/contentlist"
 	"nome/counterdata"
+	"nome/counterformat"
 	"nome/csstokens"
 	"nome/displaylist"
 	"nome/docurl"
@@ -26,6 +27,7 @@ import (
 	"nome/link"
 	"nome/margin"
 	"nome/pagectx"
+	"nome/pageref"
 	"nome/paintfill"
 	"nome/pdfdl"
 	"nome/pdfjob"
@@ -516,7 +518,7 @@ func efLabelSource(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []b
 	return 0
 }
 
-func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, pages int32, page int32, el int32, stringsRead *port.Cells, strings *port.Cells, names *port.Cells, values *port.Cells, data *port.Cells) int32 {
+func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, pages int32, page int32, el int32, geo *port.Cells, pindex *port.Cells, stringsRead *port.Cells, strings *port.Cells, names *port.Cells, values *port.Cells, data *port.Cells) int32 {
 	// CSS Content 3 3.2: evaluate a label at the originating element,
 	// using the same counter tree and page strings as generated content.
 	var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsBookmarkLabel())
@@ -601,15 +603,48 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			if kind == contentlist.CiTarget() {
 				var tfn int32 = xref.XrFnAt(t, toks, token)
 				if (tfn == xref.XrFnCounter()) || (tfn == xref.XrFnCounters()) {
-					var troot int32 = efLabelRoot(nodes, el)
-					var tback int32 = port.CellsLen(text)
-					var tk int32 = tback
-					generated.GnTargetText(gcx, nodes, attrs, text, troot, t, toks, token, el)
-					for tk < port.CellsLen(text) {
-						port.CellsPush(label, port.CellsAt(text, tk))
-						tk += 1
+					var cname int32 = xref.XrArgAt(toks, token, port.CellsLen(toks), 1)
+					var pw int32 = -1
+					if cname >= 0 {
+						if port.CellsAt(toks, cname) == csstokens.CtIdent() {
+							pw = generated.GnPageName(t, toks, cname)
+						}
 					}
-					port.CellsDrop(text, tback)
+					if pw >= 0 {
+						var proot int32 = efLabelRoot(nodes, el)
+						var ptarget int32 = generated.GnTargetEl(nodes, attrs, text, proot, t, toks, token, el)
+						if ptarget >= 0 {
+							var pv int32 = pages
+							var tpage int32 = 0
+							if port.CellsLen(pindex) == 0 {
+								pageref.XpPageIndex(boxes, state, port.NewCells(), dom.NodeCount(nodes), pages, pindex)
+							}
+							if ptarget < port.CellsLen(pindex) {
+								tpage = port.CellsAt(pindex, ptarget)
+							}
+							if tpage < 0 {
+								tpage = 0
+							}
+							if pw == 0 {
+								pv = pagectx.PcxPageCounter(geo, tpage)
+							}
+							port.CellsDrop(piece, 0)
+							var pstyle int32 = generated.GnTargetStyle(gcx, t, toks, token, el)
+							counterformat.CfText(gcx, pstyle, pv, piece)
+							var plen int32 = port.CellsLen(piece)
+							port.CellsAppend(label, piece, 0, plen)
+						}
+					} else {
+						var troot int32 = efLabelRoot(nodes, el)
+						var tback int32 = port.CellsLen(text)
+						var tk int32 = tback
+						generated.GnTargetText(gcx, nodes, attrs, text, troot, t, toks, token, el)
+						for tk < port.CellsLen(text) {
+							port.CellsPush(label, port.CellsAt(text, tk))
+							tk += 1
+						}
+						port.CellsDrop(text, tback)
+					}
 				}
 			}
 			if kind == contentlist.CiStringFn() {
@@ -635,6 +670,7 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, geo *port.Cells, prog int32, pages int32, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, marks *port.Cells, data *port.Cells) int32 {
 	var seen *port.Cells = port.NewCells()
 	var stringsRead *port.Cells = port.NewCells()
+	var pindex *port.Cells = port.NewCells()
 	var strings *port.Cells = port.NewCells()
 	var names *port.Cells = port.NewCells()
 	var values *port.Cells = port.NewCells()
@@ -661,7 +697,7 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 							markState = bookmark.BoClosed()
 						}
 						var at int32 = port.CellsLen(data)
-						var n int32 = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, stringsRead, strings, names, values, data)
+						var n int32 = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data)
 						emitloop.EpBookmarkRow(int32(level), markState, tp, top, at, n, marks)
 					}
 				}

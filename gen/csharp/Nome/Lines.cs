@@ -1078,7 +1078,7 @@ public static class Lines {
                     stop = 1;
                 }
             }
-            if ((stop == 0) && ((allow == 1) && (point > 0))) {
+            if ((stop == 0) && ((allow >= 1) && (point > 0))) {
                 if ((LnCssAt(lx, i, 0) < 0) || (LnCssWraps(lx, i) == 1)) {
                     int withMark = LnWidthX(text, buf, lx, start, end) + nome.Port.CellsAt(advances, point - 1);
                     if (withMark <= room) {
@@ -1089,6 +1089,11 @@ public static class Lines {
                 }
             }
             i += 1;
+        }
+        // B12: `allow` 2 is a line `hyphenate-limit-last` would rather not
+        // end in a break: it takes one only where it has no natural wrap.
+        if ((allow == 2) && (natural >= 0)) {
+            discretionary = -1;
         }
         if (discretionary > natural) {
             if ((natural < 0) || ((room - width) > zone)) {
@@ -1112,7 +1117,17 @@ public static class Lines {
         nome.Port.CellsPush(@out, 0);
         return natural;
     }
-    public static int LnFitHyphensControlled(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells points, nome.Port.Cells advances, int avail, int indent, int limit, nome.Port.Cells lengths, int zonePlan, nome.Port.Cells flts, int height, nome.Port.Cells @out, nome.Port.Cells spots) {
+    internal static int LnAvoids(nome.Port.Cells avoid, int start) {
+        int k = 0;
+        while (k < nome.Port.CellsLen(avoid)) {
+            if (nome.Port.CellsAt(avoid, k) == start) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int LnFitHyphensPass(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells points, nome.Port.Cells advances, int avail, int indent, int limit, nome.Port.Cells lengths, int zonePlan, nome.Port.Cells avoid, nome.Port.Cells flts, int height, nome.Port.Cells @out, nome.Port.Cells spots) {
         int n = nome.Port.CellsLen(text);
         int banded = nome.Port.CellsLen(flts);
         int start = 0;
@@ -1136,6 +1151,13 @@ public static class Lines {
             if ((limit >= 0) && (streak >= limit)) {
                 allow = 0;
             }
+            if (nome.Port.CellsLen(avoid) > 0) {
+                if (allow == 1) {
+                    if (LnAvoids(avoid, start) == 1) {
+                        allow = 2;
+                    }
+                }
+            }
             int zone = 0;
             if (zonePlan >= 0) {
                 int value = Lengthplans.LpEval(lengths, zonePlan, room);
@@ -1153,6 +1175,38 @@ public static class Lines {
             top += height;
         }
         return nome.Port.CellsLen(@out) / LhStride();
+    }
+    public static int LnFitHyphensControlled(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells points, nome.Port.Cells advances, int avail, int indent, int limit, nome.Port.Cells lengths, int zonePlan, int last, nome.Port.Cells flts, int height, nome.Port.Cells @out, nome.Port.Cells spots) {
+        // B12: `last` 1 is `hyphenate-limit-last: always`'s paragraph form
+        // (css-text-4 6.3.6): `the last full line of the element` -- the
+        // line before the last, the last never ending in a break -- `should
+        // not be hyphenated`. The fit is greedy, so which line is the last
+        // full one is known only after it: a hyphenated one is refitted
+        // with no discretionary break from its start, which can only push
+        // text later, so each refit's last full line is at or after the one
+        // before and the loop ends within the paragraph's line count.
+        nome.Port.Cells avoid = nome.Port.NewCells();
+        int count = LnFitHyphensPass(text, buf, lx, points, advances, avail, indent, limit, lengths, zonePlan, avoid, flts, height, @out, spots);
+        int guard = 0;
+        if (last == 1) {
+            while ((count >= 2) && (guard <= count)) {
+                int row = (count - 2) * LhStride();
+                if (nome.Port.CellsAt(@out, row + 3) <= 0) {
+                    return count;
+                }
+                // A last full line that keeps its break even refitted (a word
+                // with no other opportunity, `ln-hyphen-controlled-line`'s
+                // allow 2) gains nothing from the refits: the first fit stands.
+                if (LnAvoids(avoid, nome.Port.CellsAt(@out, row)) == 1) {
+                    nome.Port.CellsDrop(avoid, 0);
+                    return LnFitHyphensPass(text, buf, lx, points, advances, avail, indent, limit, lengths, zonePlan, avoid, flts, height, @out, spots);
+                }
+                nome.Port.CellsPush(avoid, nome.Port.CellsAt(@out, row));
+                guard += 1;
+                count = LnFitHyphensPass(text, buf, lx, points, advances, avail, indent, limit, lengths, zonePlan, avoid, flts, height, @out, spots);
+            }
+        }
+        return count;
     }
     public static int LnFitHyphensTi(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells @out, int indent) {
         nome.Port.Cells none = nome.Port.NewCells();

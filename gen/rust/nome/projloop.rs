@@ -1131,6 +1131,19 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             si += 1;
         }
     }
+    // B12: AND THE PAGE COUNTER SECTION (`pcx-page-count-marker`),
+    // when some page context sets `page`: a bookmark label's
+    // `target-counter(url, page)` is evaluated at emission.
+    let pvals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut pvi: i32 = 0;
+    if mg_page_counter_values(cpg, cdt, cdx, cdb, pview, crate::port::cells_len(pagefrags), rd_projection_progression(brk, broot, mode, dir), pvals) > 0 {
+        crate::port::cells_push(geo, pcx_page_count_marker());
+        crate::port::cells_push(geo, crate::port::cells_len(pvals));
+        while pvi < crate::port::cells_len(pvals) {
+            crate::port::cells_push(geo, crate::port::cells_at(pvals, pvi));
+            pvi += 1;
+        }
+    }
     if flow == 1 {
         let atape: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let combined: &mut crate::port::Cells = &mut crate::port::Cells::new();

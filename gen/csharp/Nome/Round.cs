@@ -1001,7 +1001,7 @@ public static class Round {
             }
             // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
             // own cell: place me at the next page's top.
-            if ((stop == Fragment.FrDeferred()) || ((stop == Fragment.FrPfDeferredStart()) || ((stop == Fragment.FrPfDeferredEnd()) || (stop == Fragment.FrPfPlaced())))) {
+            if ((stop == Fragment.FrDeferred()) || ((stop == Fragment.FrPfDeferredStart()) || ((stop == Fragment.FrPfDeferredEnd()) || ((stop == Fragment.FrPfPlaced()) || (Fragment.FrPfIsWait(stop) == 1))))) {
                 if (box < boxes) {
                     nome.Port.CellsSet(tokens, box, stop);
                 }

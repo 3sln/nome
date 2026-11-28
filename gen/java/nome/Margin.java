@@ -2318,6 +2318,41 @@ public final class Margin {
         }
         return 0;
     }
+    public static int mgPageCounterValues(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, int pages, int prog, nome.Port.Cells out) {
+        // B12: each page's `counter(page)` value into `out`, for emission's
+        // bookmark labels (`target-counter(url, page)`), folded once from the
+        // first page as `ct-page-value` folds it. Writes NOTHING and answers
+        // 0 when no page context resets or increments the counter, the
+        // value then being the page's ordinal, which is what a reader of an
+        // absent section assumes (`pcx-page-counter`).
+        nome.Port.cellsDrop(out, 0);
+        // No `@page` rule at all is no page context touching the counter.
+        if (nome.Port.cellsLen(cpg) == 0) {
+            return 0;
+        }
+        nome.Port.Cells pgc = nome.Port.newCells();
+        int any = 0;
+        int v = 0;
+        int p = 0;
+        mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, pgc, geo);
+        while (p < pages) {
+            if (Counters.ctPgHasReset(pgc, p) == 1) {
+                v = Counters.ctPgReset(pgc, p);
+                any = 1;
+            }
+            if (Counters.ctPgHasIncrement(pgc, p) == 1) {
+                any = 1;
+            }
+            v += Counters.ctPgBy(pgc, p);
+            nome.Port.cellsPush(out, v);
+            p += 1;
+        }
+        if (any == 0) {
+            nome.Port.cellsDrop(out, 0);
+            return 0;
+        }
+        return pages;
+    }
     public static int mgPageBackgrounds(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, byte[] t, nome.Port.Cells drows, int rel, int pages, int mode, int prog, nome.Port.Cells out) {
         // CD21, css-page-3 3.1: each page's page background, the page
         // context's own `background-color` (the page box is an element

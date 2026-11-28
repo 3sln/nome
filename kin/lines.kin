@@ -1061,7 +1061,7 @@
                       (set width natural-width)
                       (if (== op 2) (set stop 1)))
                   (do (set over end) (set stop 1)))))
-            (if (and (== stop 0) (and (== allow 1) (> point 0)))
+            (if (and (== stop 0) (and (>= allow 1) (> point 0)))
               (if (or (< (ln-css-at lx i 0) 0) (== (ln-css-wraps lx i) 1))
                 (let [^I32 with-mark (+ (ln-width-x text buf lx start end)
                                         (cells-at advances (- point 1)))]
@@ -1072,6 +1072,9 @@
           (set i (+ i 1))))
     ;; The zone only decides whether to pull part of another word onto a
     ;; line with a natural break. It cannot prevent splitting the first word.
+    (comment "B12: `allow` 2 is a line `hyphenate-limit-last` would rather not")
+    (comment "end in a break: it takes one only where it has no natural wrap.")
+    (if (and (== allow 2) (>= natural 0)) (set discretionary -1))
     (if (> discretionary natural)
       (if (or (< natural 0) (> (- room width) zone))
         (do (cells-push out start) (cells-push out discretionary)
@@ -1086,12 +1089,19 @@
     (cells-push out width) (cells-push out 0)
     (return natural)))
 
-(defn ^:pub ^I32 ln-fit-hyphens-controlled [^Cells text ^Cells buf ^Cells lx
-                                          ^Cells points ^Cells advances
-                                          ^I32 avail ^I32 indent ^I32 limit
-                                          ^Cells lengths ^I32 zone-plan
-                                          ^Cells flts ^I32 height
-                                          ^:mut ^Cells out ^:mut ^Cells spots]
+(defn ^I32 ln-avoids [^Cells avoid ^I32 start]
+  (let [^:mut ^I32 k 0]
+    (while (< k (cells-len avoid))
+      (do (if (== (cells-at avoid k) start) (return 1))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 ln-fit-hyphens-pass [^Cells text ^Cells buf ^Cells lx
+                                ^Cells points ^Cells advances
+                                ^I32 avail ^I32 indent ^I32 limit
+                                ^Cells lengths ^I32 zone-plan ^Cells avoid
+                                ^Cells flts ^I32 height
+                                ^:mut ^Cells out ^:mut ^Cells spots]
   (let [^I32 n (cells-len text)
         ^I32 banded (cells-len flts)
         ^:mut ^I32 start 0 ^:mut ^I32 top 0 ^:mut ^I32 streak 0]
@@ -1107,6 +1117,9 @@
                     (cells-push spots top))))
             (if (== start 0) (set room (- room indent)))
             (if (and (>= limit 0) (>= streak limit)) (set allow 0))
+            (if (> (cells-len avoid) 0)
+              (if (== allow 1)
+                (if (== (ln-avoids avoid start) 1) (set allow 2))))
             (let [^:mut ^I32 zone 0]
               (if (>= zone-plan 0)
                 (let [^I32 value (lp-eval lengths zone-plan room)]
@@ -1119,6 +1132,41 @@
                 (set start end)
                 (set top (+ top height)))))))
     (return (quot (cells-len out) (lh-stride)))))
+
+(defn ^:pub ^I32 ln-fit-hyphens-controlled [^Cells text ^Cells buf ^Cells lx
+                                          ^Cells points ^Cells advances
+                                          ^I32 avail ^I32 indent ^I32 limit
+                                          ^Cells lengths ^I32 zone-plan ^I32 last
+                                          ^Cells flts ^I32 height
+                                          ^:mut ^Cells out ^:mut ^Cells spots]
+  (comment "B12: `last` 1 is `hyphenate-limit-last: always`'s paragraph form")
+  (comment "(css-text-4 6.3.6): `the last full line of the element` -- the")
+  (comment "line before the last, the last never ending in a break -- `should")
+  (comment "not be hyphenated`. The fit is greedy, so which line is the last")
+  (comment "full one is known only after it: a hyphenated one is refitted")
+  (comment "with no discretionary break from its start, which can only push")
+  (comment "text later, so each refit's last full line is at or after the one")
+  (comment "before and the loop ends within the paragraph's line count.")
+  (let [^Cells avoid (new-cells)
+        ^:mut ^I32 count (ln-fit-hyphens-pass text buf lx points advances avail indent limit
+                                              lengths zone-plan avoid flts height out spots)
+        ^:mut ^I32 guard 0]
+    (if (== last 1)
+      (while (and (>= count 2) (<= guard count))
+        (let [^I32 row (* (- count 2) (lh-stride))]
+          (if (<= (cells-at out (+ row 3)) 0) (return count))
+          (comment "A last full line that keeps its break even refitted (a word")
+          (comment "with no other opportunity, `ln-hyphen-controlled-line`'s")
+          (comment "allow 2) gains nothing from the refits: the first fit stands.")
+          (if (== (ln-avoids avoid (cells-at out row)) 1)
+            (do (cells-drop avoid 0)
+                (return (ln-fit-hyphens-pass text buf lx points advances avail indent limit
+                                             lengths zone-plan avoid flts height out spots))))
+          (cells-push avoid (cells-at out row))
+          (set guard (+ guard 1))
+          (set count (ln-fit-hyphens-pass text buf lx points advances avail indent limit
+                                          lengths zone-plan avoid flts height out spots)))))
+    (return count)))
 
 (defn ^:pub ^I32 ln-fit-hyphens-ti [^Cells text ^Cells buf ^I32 avail
                                     ^Cells hyps ^I32 hyw ^I32 mode

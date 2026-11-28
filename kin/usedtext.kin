@@ -32,7 +32,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
-            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -99,6 +99,7 @@
                                   kwt-text-autospace kwt-text-spacing-trim
                                   kwt-ruby-position kwt-ruby-align kwt-ruby-overhang
                                   kwt-text-emphasis-style kwt-text-emphasis-position kwt-hanging-punctuation
+                                  kwt-hyphenate-limit-last kwt-float-defer
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
@@ -407,7 +408,11 @@
 (defn ^:pub ^I32 us-text-emphasis-position [] (return 202))
 ;; B14: css-text-3 9.2's `hanging-punctuation` (`nome.hang`).
 (defn ^:pub ^I32 us-hanging-punctuation [] (return 203))
-(defn ^:pub ^I32 ut-extra-count [] (return 71))
+;; B12: css-text-4 6.3.6 (`nome.lines`) and css-page-floats 5.1
+;; (`nome.blocklayout`'s page floats).
+(defn ^:pub ^I32 us-hyphenate-limit-last [] (return 204))
+(defn ^:pub ^I32 us-float-defer [] (return 205))
+(defn ^:pub ^I32 ut-extra-count [] (return 73))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 64) (return (prop-ruby-position)))
   (if (== field 65) (return (prop-ruby-align)))
@@ -416,6 +421,8 @@
   (if (== field 68) (return (prop-text-emphasis-color)))
   (if (== field 69) (return (prop-text-emphasis-position)))
   (if (== field 70) (return (prop-hanging-punctuation)))
+  (if (== field 71) (return (prop-hyphenate-limit-last)))
+  (if (== field 72) (return (prop-float-defer)))
   (if (== field 62) (return (prop-text-autospace)))
   (if (== field 63) (return (prop-text-spacing-trim)))
   (if (== field 59) (return (prop-text-orientation)))
@@ -493,6 +500,8 @@
         (if (== prop (prop-text-emphasis-color)) (return 68))
         (return 69)))
   (if (== prop (prop-hanging-punctuation)) (return 70))
+  (if (== prop (prop-hyphenate-limit-last)) (return 71))
+  (if (== prop (prop-float-defer)) (return 72))
   (if (== prop (prop-text-autospace)) (return 62))
   (if (== prop (prop-text-spacing-trim)) (return 63))
   (if (== prop (prop-quotes)) (return 57))
@@ -1983,6 +1992,30 @@
   (let [^I64 value (ut-integer t rows el (us-hyphenate-limit-lines))]
     (if (or (< value (i64 0)) (> value (i64 2147483647))) (return -1))
     (return (i32 value))))
+
+(defn ^:pub ^I32 ut-hyphenate-last [^Blob t ^Cells rows ^I32 el]
+  (comment "B12: `hyphenate-limit-last` (css-text-4 6.3.6) as its word's index,")
+  (comment "0 `none` (the initial value, and a node with no row) to 4 `spread`.")
+  (let [^I32 w (ut-word t rows el (us-hyphenate-limit-last) (kwt-hyphenate-limit-last))]
+    (if (< w 0) (return 0))
+    (return w)))
+
+(defn ^:pub ^I32 ut-float-defer [^Blob t ^Cells rows ^I32 el ^:mut ^Cells out]
+  (comment "B12: `float-defer` (css-page-floats 5.1) into `out` as two cells,")
+  (comment "`nome.pagefloat`'s kind (0 none, 1 an integer, 2 last) and the")
+  (comment "integer. `none`, an absent row and anything else answer 0 0.")
+  (cells-drop out 0)
+  (let [^I32 w (ut-word t rows el (us-float-defer) (kwt-float-defer))]
+    (if (== w 1)
+      (do (cells-push out 2) (cells-push out 0) (return 2)))
+    (if (< w 0)
+      (if (>= (ut-at rows el (us-float-defer)) 0)
+        (let [^I64 v (ut-integer t rows el (us-float-defer))]
+          (if (and (>= v (i64 -1000000)) (<= v (i64 1000000)))
+            (if (!= v (i64 0))
+              (do (cells-push out 1) (cells-push out (i32 v)) (return 1))))))))
+  (cells-push out 0) (cells-push out 0)
+  (return 0))
 
 (defn ^:pub ^I32 ut-initial-letter [^Blob t ^Cells rows ^I32 el ^:mut ^Cells out]
   (comment "Append the size in CSS number units and the whole-line sink.")

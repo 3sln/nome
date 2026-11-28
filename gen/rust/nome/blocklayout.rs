@@ -7687,7 +7687,12 @@ pub(crate) fn bl_pf_block_offset(model: &mut crate::port::Cells, r#box: i32, fra
     }
     return lu_add(lu_sub(frame, lu_add(offset, size)), margin);
 }
-pub(crate) fn bl_pf_plan(anchors: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, base: i32, kind: i32, avail: i32, room: i32, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mode: i32, dir: i32, mut owners: &mut crate::port::Cells, mut floats: &mut crate::port::Cells, mut reservations: &mut crate::port::Cells, mut positions: &mut crate::port::Cells) -> i32 {
+pub(crate) fn bl_pf_plan(anchors: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, base: i32, kind: i32, avail: i32, room: i32, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mode: i32, dir: i32, mut owners: &mut crate::port::Cells, mut floats: &mut crate::port::Cells, mut reservations: &mut crate::port::Cells, mut positions: &mut crate::port::Cells, mut waits: &mut crate::port::Cells, force: i32) -> i32 {
+    // B12: `waits` gets a box and its marker for each float an authored
+    // `float-defer` keeps out of this frame (css-page-floats 5.1: its
+    // initial float reference is the Nth container past the anchor's, or
+    // the last). `force` 1 places them here: the flow ended in this
+    // frame, which is the last container, the clamp 5.1 gives N.
     let f: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let l: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let res: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -7711,6 +7716,38 @@ pub(crate) fn bl_pf_plan(anchors: &mut crate::port::Cells, brk: &mut crate::port
             if saved == fr_pf_placed() {
                 side = -1;
             }
+            if fr_pf_is_wait(saved) == 1 {
+                let wside: i32 = fr_pf_wait_side(saved);
+                let left: i32 = fr_pf_wait_left(saved);
+                side = pf_block_start();
+                if wside == 1 {
+                    side = pf_block_end();
+                }
+                if (left > 0) && (force == 0) {
+                    crate::port::cells_push(waits, r#box);
+                    crate::port::cells_push(waits, fr_pf_wait(wside, left - 1));
+                    side = -1;
+                }
+            }
+            if (side >= 0) && ((force == 0) && (fr_pf_is_wait(saved) == 0)) {
+                if (crate::port::cells_at(anchors, r#box) > 0) && ((saved != fr_pf_deferred_start()) && (saved != fr_pf_deferred_end())) {
+                    let authored: i32 = bl_pf_style_at(brk, base, r#box, 4);
+                    let mut wside: i32 = 0;
+                    if side == pf_block_end() {
+                        wside = 1;
+                    }
+                    if authored > 0 {
+                        crate::port::cells_push(waits, r#box);
+                        crate::port::cells_push(waits, fr_pf_wait(wside, authored - 1));
+                        side = -1;
+                    }
+                    if authored < 0 {
+                        crate::port::cells_push(waits, r#box);
+                        crate::port::cells_push(waits, fr_pf_wait(wside, fr_pf_wait_forever()));
+                        side = -1;
+                    }
+                }
+            }
             if side >= 0 {
                 let measured: i32 = bl_layout(f, l, res, st, scratch, boxes, kids, facts, candidates, model, isolated, brk, lines, clean, intr, heights, r#box, avail, lu_none(), -1, -1, mode, dir);
                 let size: i32 = bl_pf_outer_block(f, model, measured, r#box);
@@ -7729,13 +7766,15 @@ pub(crate) fn bl_pf_plan(anchors: &mut crate::port::Cells, brk: &mut crate::port
         }
         r#box += 1;
     }
-    if crate::port::cells_len(owners) > 0 {
+    if (crate::port::cells_len(owners) + crate::port::cells_len(waits)) > 0 {
         crate::port::cells_push(reservations, room);
         crate::port::cells_push(reservations, 0);
         crate::port::cells_push(reservations, 0);
-        pf_run(floats, reservations, positions);
+        if crate::port::cells_len(owners) > 0 {
+            pf_run(floats, reservations, positions);
+        }
     }
-    return crate::port::cells_len(owners);
+    return crate::port::cells_len(owners) + (crate::port::cells_len(waits) / 2);
 }
 pub(crate) fn bl_pf_root_copy(mut frags: &mut crate::port::Cells, mut results: &mut crate::port::Cells, frag: i32, mut row: &mut crate::port::Cells, mut answer: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = 0;
@@ -7757,7 +7796,7 @@ pub(crate) fn bl_pf_nonflow_marker(mut frags: &mut crate::port::Cells, mut resul
     br_set(results, frag, 0, 0, 0);
     return frag;
 }
-pub(crate) fn bl_pf_frame_output(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, owners: &mut crate::port::Cells, floats: &mut crate::port::Cells, positions: &mut crate::port::Cells, provisional: i32, start: i32, avail: i32, room: i32, retry_room: i32, inline_origin: i32, frame_dir: i32, mode: i32, dir: i32) -> i32 {
+pub(crate) fn bl_pf_frame_output(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, owners: &mut crate::port::Cells, floats: &mut crate::port::Cells, positions: &mut crate::port::Cells, waits: &mut crate::port::Cells, provisional: i32, start: i32, avail: i32, room: i32, retry_room: i32, inline_origin: i32, frame_dir: i32, mode: i32, dir: i32) -> i32 {
     let root: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let answer: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let paint: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -7793,6 +7832,14 @@ pub(crate) fn bl_pf_frame_output(mut frags: &mut crate::port::Cells, mut links: 
         }
         bl_pf_nonflow_marker(frags, results, r#box, mode, status);
         k += 1;
+    }
+    // B12: each float an authored `float-defer` holds back marks what
+    // it still waits for, and the frame is not the flow's last.
+    k = 0;
+    while k < crate::port::cells_len(waits) {
+        bl_pf_nonflow_marker(frags, results, crate::port::cells_at(waits, k), mode, crate::port::cells_at(waits, k + 1));
+        pending = 1;
+        k += 2;
     }
     let first: i32 = crate::port::cells_at(root, ff_first());
     let total: i32 = crate::port::cells_at(root, ff_count());
@@ -8018,7 +8065,8 @@ pub fn bl_layout_frame(mut frags: &mut crate::port::Cells, mut links: &mut crate
     }
     crate::port::cells_fill(anchors, n, 0);
     bl_pf_anchors(frags, links, brk, base, anchors, probe, 0, room, kind);
-    let count: i32 = bl_pf_plan(anchors, brk, tokens, base, kind, frame_inline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions);
+    let waits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut count: i32 = bl_pf_plan(anchors, brk, tokens, base, kind, frame_inline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, 0);
     if (count == 0) && (mixed == 0) {
         return probe;
     }
@@ -8031,26 +8079,57 @@ pub fn bl_layout_frame(mut frags: &mut crate::port::Cells, mut links: &mut crate
     if count == 0 {
         return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, -1, kind, mode, dir);
     }
-    let original: i32 = bl_tok_open(tokens, boxes);
-    let undo: i32 = crate::port::cells_len(tokens);
-    let top: i32 = pf_used_start(reservations, 0);
-    let bottom: i32 = pf_used_end(reservations, 0);
-    let remaining: i32 = room - (top + bottom);
-    let retry_room: i32 = lu_max(room, next_room);
-    let mut k: i32 = 0;
-    if remaining < room {
-        let flags_at: i32 = n + 2;
-        let active_flags: i32 = crate::port::cells_at(tokens, flags_at);
-        bl_tok_set(tokens, flags_at, active_flags | 2);
+    let mut pass: i32 = 0;
+    let mut answer: i32 = -1;
+    while pass < 2 {
+        let original: i32 = bl_tok_open(tokens, boxes);
+        let undo: i32 = crate::port::cells_len(tokens);
+        let top: i32 = pf_used_start(reservations, 0);
+        let bottom: i32 = pf_used_end(reservations, 0);
+        let remaining: i32 = room - (top + bottom);
+        let retry_room: i32 = lu_max(room, next_room);
+        let mut k: i32 = 0;
+        if remaining < room {
+            let flags_at: i32 = n + 2;
+            let active_flags: i32 = crate::port::cells_at(tokens, flags_at);
+            bl_tok_set(tokens, flags_at, active_flags | 2);
+        }
+        while k < crate::port::cells_len(owners) {
+            bl_tok_set(tokens, crate::port::cells_at(owners, k), fr_pf_placed());
+            k += 1;
+        }
+        k = 0;
+        while k < crate::port::cells_len(waits) {
+            bl_tok_set(tokens, crate::port::cells_at(waits, k), fr_pf_placed());
+            k += 2;
+        }
+        let flow: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, remaining, -1, kind, mode, dir);
+        bl_tok_undo(tokens, undo);
+        crate::port::cells_drop(tokens, original);
+        // B12: A FLOW THAT ENDS HERE ENDS THE WAITING: this is the
+        // last container, so a float waiting past it is placed
+        // in it (5.1's clamp, and `last`) -- the frame is laid
+        // out again with those floats its own.
+        if (pass == 0) && ((crate::port::cells_len(waits) > 0) && (fr_at(frags, flow, ff_break()) == fr_complete())) {
+            crate::port::cells_drop(frags, mark_frags);
+            crate::port::cells_drop(links, mark_links);
+            crate::port::cells_drop(results, mark_results);
+            crate::port::cells_drop(struts, mark_struts);
+            crate::port::cells_drop(kidbuf, mark_buf);
+            crate::port::cells_drop(flts, mark_floats);
+            crate::port::cells_drop(owners, 0);
+            crate::port::cells_drop(floats, 0);
+            crate::port::cells_drop(reservations, 0);
+            crate::port::cells_drop(positions, 0);
+            crate::port::cells_drop(waits, 0);
+            bl_pf_plan(anchors, brk, tokens, base, kind, frame_inline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, 1);
+            pass = 1;
+        } else {
+            answer = bl_pf_frame_output(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frame_inline, room, retry_room, inline_origin, frame_dir, mode, dir);
+            pass = 2;
+        }
     }
-    while k < count {
-        bl_tok_set(tokens, crate::port::cells_at(owners, k), fr_pf_placed());
-        k += 1;
-    }
-    let flow: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, remaining, -1, kind, mode, dir);
-    bl_tok_undo(tokens, undo);
-    crate::port::cells_drop(tokens, original);
-    return bl_pf_frame_output(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, flow, top, frame_inline, room, retry_room, inline_origin, frame_dir, mode, dir);
+    return answer;
 }
 pub(crate) fn bl_pf_anchor_action(brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, base: i32, kid: i32, kind: i32) -> i32 {
     if base < 0 {
@@ -8070,7 +8149,7 @@ pub(crate) fn bl_pf_anchor_action(brk: &mut crate::port::Cells, tokens: &mut cra
     }
     if (r#ref == 1) || (kind == bk_type_column()) {
         let status: i32 = bl_token_at(tokens, kid);
-        if (status == fr_pf_placed()) || ((status == fr_pf_deferred_start()) || (status == fr_pf_deferred_end())) {
+        if (status == fr_pf_placed()) || ((status == fr_pf_deferred_start()) || ((status == fr_pf_deferred_end()) || (fr_pf_is_wait(status) == 1))) {
             return 2;
         }
         if bl_pf_style_at(brk, base, kid, 1) <= 2 {

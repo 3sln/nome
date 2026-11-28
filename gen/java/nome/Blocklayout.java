@@ -7666,7 +7666,12 @@ public final class Blocklayout {
         }
         return Lu.luAdd(Lu.luSub(frame, Lu.luAdd(offset, size)), margin);
     }
-    public static int blPfPlan(nome.Port.Cells anchors, nome.Port.Cells brk, nome.Port.Cells tokens, int base, int kind, int avail, int room, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, int mode, int dir, nome.Port.Cells owners, nome.Port.Cells floats, nome.Port.Cells reservations, nome.Port.Cells positions) {
+    public static int blPfPlan(nome.Port.Cells anchors, nome.Port.Cells brk, nome.Port.Cells tokens, int base, int kind, int avail, int room, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, int mode, int dir, nome.Port.Cells owners, nome.Port.Cells floats, nome.Port.Cells reservations, nome.Port.Cells positions, nome.Port.Cells waits, int force) {
+        // B12: `waits` gets a box and its marker for each float an authored
+        // `float-defer` keeps out of this frame (css-page-floats 5.1: its
+        // initial float reference is the Nth container past the anchor's, or
+        // the last). `force` 1 places them here: the flow ended in this
+        // frame, which is the last container, the clamp 5.1 gives N.
         nome.Port.Cells f = nome.Port.newCells();
         nome.Port.Cells l = nome.Port.newCells();
         nome.Port.Cells res = nome.Port.newCells();
@@ -7690,6 +7695,38 @@ public final class Blocklayout {
                 if (saved == Fragment.frPfPlaced()) {
                     side = -1;
                 }
+                if (Fragment.frPfIsWait(saved) == 1) {
+                    int wside = Fragment.frPfWaitSide(saved);
+                    int left = Fragment.frPfWaitLeft(saved);
+                    side = Pagefloat.pfBlockStart();
+                    if (wside == 1) {
+                        side = Pagefloat.pfBlockEnd();
+                    }
+                    if ((left > 0) && (force == 0)) {
+                        nome.Port.cellsPush(waits, box);
+                        nome.Port.cellsPush(waits, Fragment.frPfWait(wside, left - 1));
+                        side = -1;
+                    }
+                }
+                if ((side >= 0) && ((force == 0) && (Fragment.frPfIsWait(saved) == 0))) {
+                    if ((nome.Port.cellsAt(anchors, box) > 0) && ((saved != Fragment.frPfDeferredStart()) && (saved != Fragment.frPfDeferredEnd()))) {
+                        int authored = blPfStyleAt(brk, base, box, 4);
+                        int wside = 0;
+                        if (side == Pagefloat.pfBlockEnd()) {
+                            wside = 1;
+                        }
+                        if (authored > 0) {
+                            nome.Port.cellsPush(waits, box);
+                            nome.Port.cellsPush(waits, Fragment.frPfWait(wside, authored - 1));
+                            side = -1;
+                        }
+                        if (authored < 0) {
+                            nome.Port.cellsPush(waits, box);
+                            nome.Port.cellsPush(waits, Fragment.frPfWait(wside, Fragment.frPfWaitForever()));
+                            side = -1;
+                        }
+                    }
+                }
                 if (side >= 0) {
                     int measured = blLayout(f, l, res, st, scratch, boxes, kids, facts, candidates, model, isolated, brk, lines, clean, intr, heights, box, avail, Lu.luNone(), -1, -1, mode, dir);
                     int size = blPfOuterBlock(f, model, measured, box);
@@ -7708,13 +7745,15 @@ public final class Blocklayout {
             }
             box += 1;
         }
-        if (nome.Port.cellsLen(owners) > 0) {
+        if ((nome.Port.cellsLen(owners) + nome.Port.cellsLen(waits)) > 0) {
             nome.Port.cellsPush(reservations, room);
             nome.Port.cellsPush(reservations, 0);
             nome.Port.cellsPush(reservations, 0);
-            Pagefloat.pfRun(floats, reservations, positions);
+            if (nome.Port.cellsLen(owners) > 0) {
+                Pagefloat.pfRun(floats, reservations, positions);
+            }
         }
-        return nome.Port.cellsLen(owners);
+        return nome.Port.cellsLen(owners) + (nome.Port.cellsLen(waits) / 2);
     }
     public static int blPfRootCopy(nome.Port.Cells frags, nome.Port.Cells results, int frag, nome.Port.Cells row, nome.Port.Cells answer) {
         int i = 0;
@@ -7736,7 +7775,7 @@ public final class Blocklayout {
         brSet(results, frag, 0, 0, 0);
         return frag;
     }
-    public static int blPfFrameOutput(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells owners, nome.Port.Cells floats, nome.Port.Cells positions, int provisional, int start, int avail, int room, int retryRoom, int inlineOrigin, int frameDir, int mode, int dir) {
+    public static int blPfFrameOutput(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells owners, nome.Port.Cells floats, nome.Port.Cells positions, nome.Port.Cells waits, int provisional, int start, int avail, int room, int retryRoom, int inlineOrigin, int frameDir, int mode, int dir) {
         nome.Port.Cells root = nome.Port.newCells();
         nome.Port.Cells answer = nome.Port.newCells();
         nome.Port.Cells paint = nome.Port.newCells();
@@ -7772,6 +7811,14 @@ public final class Blocklayout {
             }
             blPfNonflowMarker(frags, results, box, mode, status);
             k += 1;
+        }
+        // B12: each float an authored `float-defer` holds back marks what
+        // it still waits for, and the frame is not the flow's last.
+        k = 0;
+        while (k < nome.Port.cellsLen(waits)) {
+            blPfNonflowMarker(frags, results, nome.Port.cellsAt(waits, k), mode, nome.Port.cellsAt(waits, k + 1));
+            pending = 1;
+            k += 2;
         }
         int first = nome.Port.cellsAt(root, Fragment.ffFirst());
         int total = nome.Port.cellsAt(root, Fragment.ffCount());
@@ -7997,7 +8044,8 @@ public final class Blocklayout {
         }
         nome.Port.cellsFill(anchors, n, 0);
         blPfAnchors(frags, links, brk, base, anchors, probe, 0, room, kind);
-        int count = blPfPlan(anchors, brk, tokens, base, kind, frameInline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions);
+        nome.Port.Cells waits = nome.Port.newCells();
+        int count = blPfPlan(anchors, brk, tokens, base, kind, frameInline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, 0);
         if ((count == 0) && (mixed == 0)) {
             return probe;
         }
@@ -8010,26 +8058,57 @@ public final class Blocklayout {
         if (count == 0) {
             return blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, -1, kind, mode, dir);
         }
-        int original = blTokOpen(tokens, boxes);
-        int undo = nome.Port.cellsLen(tokens);
-        int top = Pagefloat.pfUsedStart(reservations, 0);
-        int bottom = Pagefloat.pfUsedEnd(reservations, 0);
-        int remaining = room - (top + bottom);
-        int retryRoom = Lu.luMax(room, nextRoom);
-        int k = 0;
-        if (remaining < room) {
-            int flagsAt = n + 2;
-            int activeFlags = nome.Port.cellsAt(tokens, flagsAt);
-            blTokSet(tokens, flagsAt, activeFlags | 2);
+        int pass = 0;
+        int answer = -1;
+        while (pass < 2) {
+            int original = blTokOpen(tokens, boxes);
+            int undo = nome.Port.cellsLen(tokens);
+            int top = Pagefloat.pfUsedStart(reservations, 0);
+            int bottom = Pagefloat.pfUsedEnd(reservations, 0);
+            int remaining = room - (top + bottom);
+            int retryRoom = Lu.luMax(room, nextRoom);
+            int k = 0;
+            if (remaining < room) {
+                int flagsAt = n + 2;
+                int activeFlags = nome.Port.cellsAt(tokens, flagsAt);
+                blTokSet(tokens, flagsAt, activeFlags | 2);
+            }
+            while (k < nome.Port.cellsLen(owners)) {
+                blTokSet(tokens, nome.Port.cellsAt(owners, k), Fragment.frPfPlaced());
+                k += 1;
+            }
+            k = 0;
+            while (k < nome.Port.cellsLen(waits)) {
+                blTokSet(tokens, nome.Port.cellsAt(waits, k), Fragment.frPfPlaced());
+                k += 2;
+            }
+            int flow = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, remaining, -1, kind, mode, dir);
+            blTokUndo(tokens, undo);
+            nome.Port.cellsDrop(tokens, original);
+            // B12: A FLOW THAT ENDS HERE ENDS THE WAITING: this is the
+            // last container, so a float waiting past it is placed
+            // in it (5.1's clamp, and `last`) -- the frame is laid
+            // out again with those floats its own.
+            if ((pass == 0) && ((nome.Port.cellsLen(waits) > 0) && (Fragment.frAt(frags, flow, Fragment.ffBreak()) == Fragment.frComplete()))) {
+                nome.Port.cellsDrop(frags, markFrags);
+                nome.Port.cellsDrop(links, markLinks);
+                nome.Port.cellsDrop(results, markResults);
+                nome.Port.cellsDrop(struts, markStruts);
+                nome.Port.cellsDrop(kidbuf, markBuf);
+                nome.Port.cellsDrop(flts, markFloats);
+                nome.Port.cellsDrop(owners, 0);
+                nome.Port.cellsDrop(floats, 0);
+                nome.Port.cellsDrop(reservations, 0);
+                nome.Port.cellsDrop(positions, 0);
+                nome.Port.cellsDrop(waits, 0);
+                blPfPlan(anchors, brk, tokens, base, kind, frameInline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, 1);
+                pass = 1;
+            } else {
+                answer = blPfFrameOutput(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frameInline, room, retryRoom, inlineOrigin, frameDir, mode, dir);
+                pass = 2;
+            }
         }
-        while (k < count) {
-            blTokSet(tokens, nome.Port.cellsAt(owners, k), Fragment.frPfPlaced());
-            k += 1;
-        }
-        int flow = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, remaining, -1, kind, mode, dir);
-        blTokUndo(tokens, undo);
-        nome.Port.cellsDrop(tokens, original);
-        return blPfFrameOutput(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, flow, top, frameInline, room, retryRoom, inlineOrigin, frameDir, mode, dir);
+        return answer;
     }
     public static int blPfAnchorAction(nome.Port.Cells brk, nome.Port.Cells tokens, nome.Port.Cells boxes, int base, int kid, int kind) {
         if (base < 0) {
@@ -8049,7 +8128,7 @@ public final class Blocklayout {
         }
         if ((ref == 1) || (kind == Breaks.bkTypeColumn())) {
             int status = blTokenAt(tokens, kid);
-            if ((status == Fragment.frPfPlaced()) || ((status == Fragment.frPfDeferredStart()) || (status == Fragment.frPfDeferredEnd()))) {
+            if ((status == Fragment.frPfPlaced()) || ((status == Fragment.frPfDeferredStart()) || ((status == Fragment.frPfDeferredEnd()) || (Fragment.frPfIsWait(status) == 1)))) {
                 return 2;
             }
             if (blPfStyleAt(brk, base, kid, 1) <= 2) {

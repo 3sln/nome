@@ -91,7 +91,7 @@ bad = {
     'a truncated pack': fontpack.read_bytes()[:-1],
     'a face that is not the pinned one': pack('bad', [(2, 'bengali', '', flipped)]),
     'a dictionary nome refuses': pack('bad', [(1, 'pl', 'pat', b'a1 e1'), (1, 'cs', 'pat', b'a12b')]),
-    'another version': b'NOMEPACK\x02' + pack('bad', [(3, 'n', '', b'x')])[9:],
+    'another version': b'NOMEPACK\x03' + pack('bad', [(3, 'n', '', b'x')])[9:],
 }
 for name, data in bad.items():
     (work / (name.replace(' ', '-') + '.nomepack')).write_bytes(data)

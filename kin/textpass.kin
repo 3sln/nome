@@ -59,6 +59,7 @@
                                    ut-hyphenate-string ut-hyphenate-lines
                                    us-hyphenate-character us-hyphenate-limit-chars
                                    us-hyphenate-limit-lines us-hyphenate-limit-zone
+                                   ut-hyphenate-last
                                    us-color us-text-decoration-color
                                    us-text-decoration-line
                                    us-text-decoration-style us-overflow-x
@@ -2560,6 +2561,7 @@
                   ^I32 hmode (ut-hyphens t rows el)
                   ^:mut ^I32 line-limit -1
                   ^:mut ^I32 zone-plan -1
+                  ^:mut ^I32 limit-last 0
                   ^Cells hyps (new-cells) ^Cells hyalts (new-cells)
                   ^Bytes noreg (new-bytes)
                   ^:mut ^Blob reg (bytes-blob noreg)
@@ -2574,6 +2576,11 @@
                       (set line-limit (ut-hyphenate-lines t rows el)))
                     (if (> (ut-sparse-count rows (us-hyphenate-limit-zone)) 0)
                       (set zone-plan (ul-hyphen-zone-plan lens el)))
+                    (comment "B12: only `always` has a paragraph form; the break")
+                    (comment "side of `column`, `page` and `spread` is not read")
+                    (comment "(SPEC 12.2).")
+                    (if (== (ut-hyphenate-last t rows el) 1)
+                      (do (set limit-last 1) (set controlled 1)))
                     (if (or (== soft-hyphen 1) (or (>= line-limit 0) (>= zone-plan 0)))
                       (set controlled 1))
                     (if (or (> (ut-sparse-count rows (us-hyphenate-character)) 0)
@@ -2594,7 +2601,7 @@
                   (tp-hyphen-control-points reg boxes nodes attrs text t rows faces memo
                     cps owner chface csizes scripts levels el automatic alts points hmarks hglyphs hadvances)
                   (ln-fit-hyphens-controlled cps buf lx points hadvances avail indent line-limit
-                    lens zone-plan flts lh raw-breaks spots)
+                    lens zone-plan limit-last flts lh raw-breaks spots)
                   (set count (pa-unpack-hyphen-lines raw-breaks out hflags))))
               (comment "BESIDE A FLOAT (P3.13 S4): the last round's bands for")
               (comment "this paragraph, mirrored by its OWN direction (D1018),")

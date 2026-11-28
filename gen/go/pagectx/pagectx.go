@@ -1091,6 +1091,10 @@ func PcxPageSheetStride() int32 {
 	return 2
 }
 
+func PcxPageCountMarker() int32 {
+	return -1148
+}
+
 func PcxPageBgiStart(geo *port.Cells) int32 {
 	geoV := geo.V
 	// Where the image section's marker is, or -1 when it has none.
@@ -1131,7 +1135,48 @@ func PcxGeoBase(geo *port.Cells) int32 {
 	if geoV[base] == PcxPageSheetMarker() {
 		base = (base + 2) + (geoV[base+1] * PcxPageSheetStride())
 	}
+	if (base + 1) >= int32(len(geoV)) {
+		return base
+	}
+	if geoV[base] == PcxPageCountMarker() {
+		base = (base + 2) + geoV[base+1]
+	}
 	return base
+}
+
+func PcxPageCounter(geo *port.Cells, page int32) int32 {
+	geoV := geo.V
+	// B12: the `page` counter's value on `page` (from 0): the counter
+	// section's cell, or the page's ordinal when the geometry has none.
+	var base int32 = 3 * PcxGeoStride()
+	if (base + 1) >= int32(len(geoV)) {
+		return page + 1
+	}
+	if geoV[base] == PcxPageBgMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageBgStride())
+	}
+	if (base + 1) >= int32(len(geoV)) {
+		return page + 1
+	}
+	if geoV[base] == PcxPageBgiMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageBgiStride())
+	}
+	if (base + 1) >= int32(len(geoV)) {
+		return page + 1
+	}
+	if geoV[base] == PcxPageSheetMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageSheetStride())
+	}
+	if (base + 1) >= int32(len(geoV)) {
+		return page + 1
+	}
+	if geoV[base] != PcxPageCountMarker() {
+		return page + 1
+	}
+	if (page < 0) || (page >= geoV[base+1]) {
+		return page + 1
+	}
+	return geoV[(base+2)+page]
 }
 
 func PcxPageSheet(geo *port.Cells, page int32, field int32) int32 {

@@ -39,4 +39,5 @@ page-break-after      mdn                host BreakValues -- the legacy break-af
 page-break-inside     mdn                host BreakValues -- the legacy break-inside
 hyphenate-limit-lines css-text-4         nome.lines -- successive hyphenated lines, §6.3.5
 hyphenate-limit-zone  css-text-4         nome.lines -- room before justification, §6.3.3
+hyphenate-limit-last  css-text-4         nome.lines -- the last full line unhyphenated, §6.3.6 (B12)
 text-spacing-trim     css-text-4         nome.cjkspace -- fullwidth punctuation trimming, §8.5 (B14)

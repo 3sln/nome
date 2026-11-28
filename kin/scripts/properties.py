@@ -1612,6 +1612,9 @@ WELL_KNOWN += ["ruby-position", "ruby-align", "ruby-overhang",
                "text-emphasis-style", "text-emphasis-color", "text-emphasis-position"]
 # B14: css-text-3 9.2, read by `nome.hang`.
 WELL_KNOWN += ["hanging-punctuation"]
+# B12: css-text-4 6.3.6, read by `nome.lines`; css-page-floats 5.1, read by
+# `nome.layoutbreak`.
+WELL_KNOWN += ["hyphenate-limit-last", "float-defer"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

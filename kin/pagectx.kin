@@ -861,6 +861,13 @@
 ;; page has marks or a used bleed.
 (defn ^:pub ^I32 pcx-page-sheet-marker [] (return -1147))
 (defn ^:pub ^I32 pcx-page-sheet-stride [] (return 2))
+;; B12: AND THE PAGE COUNTER SECTION, after the sheeting section's (or in
+;; its place): the marker, the page count P, then one cell a page -- the
+;; `page` counter's value there (`mg-page-counter-values`), which a bookmark
+;; label's `target-counter(url, page)` reads at emission. Written only when
+;; some page context resets or increments `page`; without it a page's value
+;; is its ordinal.
+(defn ^:pub ^I32 pcx-page-count-marker [] (return -1148))
 (defn ^:pub ^I32 pcx-page-bgi-start [^Cells geo]
   (comment "Where the image section's marker is, or -1 when it has none.")
   (let [^:mut ^I32 base (* 3 (pcx-geo-stride))]
@@ -881,7 +888,27 @@
     (if (>= (+ base 1) (cells-len geo)) (return base))
     (if (== (cells-at geo base) (pcx-page-sheet-marker))
       (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-sheet-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return base))
+    (if (== (cells-at geo base) (pcx-page-count-marker))
+      (set base (+ (+ base 2) (cells-at geo (+ base 1)))))
     (return base)))
+(defn ^:pub ^I32 pcx-page-counter [^Cells geo ^I32 page]
+  (comment "B12: the `page` counter's value on `page` (from 0): the counter")
+  (comment "section's cell, or the page's ordinal when the geometry has none.")
+  (let [^:mut ^I32 base (* 3 (pcx-geo-stride))]
+    (if (>= (+ base 1) (cells-len geo)) (return (+ page 1)))
+    (if (== (cells-at geo base) (pcx-page-bg-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bg-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return (+ page 1)))
+    (if (== (cells-at geo base) (pcx-page-bgi-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bgi-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return (+ page 1)))
+    (if (== (cells-at geo base) (pcx-page-sheet-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-sheet-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return (+ page 1)))
+    (if (!= (cells-at geo base) (pcx-page-count-marker)) (return (+ page 1)))
+    (if (or (< page 0) (>= page (cells-at geo (+ base 1)))) (return (+ page 1)))
+    (return (cells-at geo (+ (+ base 2) page)))))
 (defn ^:pub ^I32 pcx-page-sheet [^Cells geo ^I32 page ^I32 field]
   (comment "P6.6: a page's declared `marks` (field 0) or `bleed` (field 1)")
   (comment "from the sheeting section, or -1 when the geometry has none --")

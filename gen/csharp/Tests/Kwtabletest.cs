@@ -93,6 +93,9 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("left"), 0, 4, Kwtable.KwtTextEmphasisPosition()), 4, "text-emphasis-position ends at left");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("allow-end"), 0, 9, Kwtable.KwtHangingPunctuation()), 3, "hanging-punctuation's allow-end");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("last"), 0, 4, Kwtable.KwtHangingPunctuation()), 4, "hanging-punctuation ends at last");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("always"), 0, 6, Kwtable.KwtHyphenateLimitLast()), 1, "hyphenate-limit-last has always second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("spread"), 0, 6, Kwtable.KwtHyphenateLimitLast()), 4, "hyphenate-limit-last ends at spread");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("last"), 0, 4, Kwtable.KwtFloatDefer()), 1, "float-defer has last second");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

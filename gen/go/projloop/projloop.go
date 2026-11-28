@@ -1187,6 +1187,19 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			si += 1
 		}
 	}
+	// B12: AND THE PAGE COUNTER SECTION (`pcx-page-count-marker`),
+	// when some page context sets `page`: a bookmark label's
+	// `target-counter(url, page)` is evaluated at emission.
+	var pvals *port.Cells = port.NewCells()
+	var pvi int32 = 0
+	if margin.MgPageCounterValues(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), pvals) > 0 {
+		port.CellsPush(geo, pagectx.PcxPageCountMarker())
+		port.CellsPush(geo, port.CellsLen(pvals))
+		for pvi < port.CellsLen(pvals) {
+			port.CellsPush(geo, port.CellsAt(pvals, pvi))
+			pvi += 1
+		}
+	}
 	if flow == 1 {
 		var atape *port.Cells = port.NewCells()
 		var combined *port.Cells = port.NewCells()

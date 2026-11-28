@@ -2361,6 +2361,41 @@ pub(crate) fn mg_frame_has_any(cpg: &mut crate::port::Cells, geo: &mut crate::po
     }
     return 0;
 }
+pub fn mg_page_counter_values(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // B12: each page's `counter(page)` value into `out`, for emission's
+    // bookmark labels (`target-counter(url, page)`), folded once from the
+    // first page as `ct-page-value` folds it. Writes NOTHING and answers
+    // 0 when no page context resets or increments the counter, the
+    // value then being the page's ordinal, which is what a reader of an
+    // absent section assumes (`pcx-page-counter`).
+    crate::port::cells_drop(out, 0);
+    // No `@page` rule at all is no page context touching the counter.
+    if crate::port::cells_len(cpg) == 0 {
+        return 0;
+    }
+    let pgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut any: i32 = 0;
+    let mut v: i32 = 0;
+    let mut p: i32 = 0;
+    mg_page_counters_core(cpg, cdt, cdx, cdb, pages, prog, pgc, geo);
+    while p < pages {
+        if ct_pg_has_reset(pgc, p) == 1 {
+            v = ct_pg_reset(pgc, p);
+            any = 1;
+        }
+        if ct_pg_has_increment(pgc, p) == 1 {
+            any = 1;
+        }
+        v += ct_pg_by(pgc, p);
+        crate::port::cells_push(out, v);
+        p += 1;
+    }
+    if any == 0 {
+        crate::port::cells_drop(out, 0);
+        return 0;
+    }
+    return pages;
+}
 pub fn mg_page_backgrounds(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, t: &[u8], drows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
     // CD21, css-page-3 3.1: each page's page background, the page
     // context's own `background-color` (the page box is an element

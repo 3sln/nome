@@ -1181,7 +1181,7 @@ func lnHyphenControlledLine(text *port.Cells, buf *port.Cells, lx *port.Cells, p
 				stop = 1
 			}
 		}
-		if (stop == 0) && ((allow == 1) && (point > 0)) {
+		if (stop == 0) && ((allow >= 1) && (point > 0)) {
 			if (LnCssAt(lx, i, 0) < 0) || (LnCssWraps(lx, i) == 1) {
 				var withMark int32 = LnWidthX(text, buf, lx, start, end) + advancesV[point-1]
 				if withMark <= room {
@@ -1192,6 +1192,11 @@ func lnHyphenControlledLine(text *port.Cells, buf *port.Cells, lx *port.Cells, p
 			}
 		}
 		i += 1
+	}
+	// B12: `allow` 2 is a line `hyphenate-limit-last` would rather not
+	// end in a break: it takes one only where it has no natural wrap.
+	if (allow == 2) && (natural >= 0) {
+		discretionary = -1
 	}
 	if discretionary > natural {
 		if (natural < 0) || ((room - width) > zone) {
@@ -1216,7 +1221,20 @@ func lnHyphenControlledLine(text *port.Cells, buf *port.Cells, lx *port.Cells, p
 	return natural
 }
 
-func LnFitHyphensControlled(text *port.Cells, buf *port.Cells, lx *port.Cells, points *port.Cells, advances *port.Cells, avail int32, indent int32, limit int32, lengths *port.Cells, zonePlan int32, flts *port.Cells, height int32, out *port.Cells, spots *port.Cells) int32 {
+func lnAvoids(avoid *port.Cells, start int32) int32 {
+	avoidV := avoid.V
+	var k int32 = 0
+	for k < int32(len(avoidV)) {
+		if avoidV[k] == start {
+			return 1
+		}
+		k += 1
+	}
+	return 0
+}
+
+func lnFitHyphensPass(text *port.Cells, buf *port.Cells, lx *port.Cells, points *port.Cells, advances *port.Cells, avail int32, indent int32, limit int32, lengths *port.Cells, zonePlan int32, avoid *port.Cells, flts *port.Cells, height int32, out *port.Cells, spots *port.Cells) int32 {
+	avoidV := avoid.V
 	fltsV := flts.V
 	var n int32 = port.CellsLen(text)
 	var banded int32 = int32(len(fltsV))
@@ -1241,6 +1259,13 @@ func LnFitHyphensControlled(text *port.Cells, buf *port.Cells, lx *port.Cells, p
 		if (limit >= 0) && (streak >= limit) {
 			allow = 0
 		}
+		if int32(len(avoidV)) > 0 {
+			if allow == 1 {
+				if lnAvoids(avoid, start) == 1 {
+					allow = 2
+				}
+			}
+		}
 		var zone int32 = 0
 		if zonePlan >= 0 {
 			var value int32 = lengthplans.LpEval(lengths, zonePlan, room)
@@ -1258,6 +1283,39 @@ func LnFitHyphensControlled(text *port.Cells, buf *port.Cells, lx *port.Cells, p
 		top += height
 	}
 	return port.CellsLen(out) / LhStride()
+}
+
+func LnFitHyphensControlled(text *port.Cells, buf *port.Cells, lx *port.Cells, points *port.Cells, advances *port.Cells, avail int32, indent int32, limit int32, lengths *port.Cells, zonePlan int32, last int32, flts *port.Cells, height int32, out *port.Cells, spots *port.Cells) int32 {
+	// B12: `last` 1 is `hyphenate-limit-last: always`'s paragraph form
+	// (css-text-4 6.3.6): `the last full line of the element` -- the
+	// line before the last, the last never ending in a break -- `should
+	// not be hyphenated`. The fit is greedy, so which line is the last
+	// full one is known only after it: a hyphenated one is refitted
+	// with no discretionary break from its start, which can only push
+	// text later, so each refit's last full line is at or after the one
+	// before and the loop ends within the paragraph's line count.
+	var avoid *port.Cells = port.NewCells()
+	var count int32 = lnFitHyphensPass(text, buf, lx, points, advances, avail, indent, limit, lengths, zonePlan, avoid, flts, height, out, spots)
+	var guard int32 = 0
+	if last == 1 {
+		for (count >= 2) && (guard <= count) {
+			var row int32 = (count - 2) * LhStride()
+			if port.CellsAt(out, row+3) <= 0 {
+				return count
+			}
+			// A last full line that keeps its break even refitted (a word
+			// with no other opportunity, `ln-hyphen-controlled-line`'s
+			// allow 2) gains nothing from the refits: the first fit stands.
+			if lnAvoids(avoid, port.CellsAt(out, row)) == 1 {
+				port.CellsDrop(avoid, 0)
+				return lnFitHyphensPass(text, buf, lx, points, advances, avail, indent, limit, lengths, zonePlan, avoid, flts, height, out, spots)
+			}
+			port.CellsPush(avoid, port.CellsAt(out, row))
+			guard += 1
+			count = lnFitHyphensPass(text, buf, lx, points, advances, avail, indent, limit, lengths, zonePlan, avoid, flts, height, out, spots)
+		}
+	}
+	return count
 }
 
 func LnFitHyphensTi(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, out *port.Cells, indent int32) int32 {

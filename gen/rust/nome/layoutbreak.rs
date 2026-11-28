@@ -171,6 +171,23 @@ pub fn lb_page_floats(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
                 refs |= r#ref + 1;
                 crate::port::cells_set(brk, at, r#ref + 1);
                 crate::port::cells_set(brk, at + 1, edge);
+                // B12: the authored `float-defer` (5.1). A negative
+                // integer other than -1 counts back from a last
+                // container layout does not know yet, so it is read
+                // as nought, the anchor's own (SPEC 12.2).
+                let fdefer: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let dk: i32 = ut_float_defer(t, rows, el, fdefer);
+                if dk == 2 {
+                    crate::port::cells_set(brk, at + 4, pf_style_defer_last());
+                }
+                if dk == 1 {
+                    if crate::port::cells_at(fdefer, 1) > 0 {
+                        crate::port::cells_set(brk, at + 4, crate::port::cells_at(fdefer, 1));
+                    }
+                    if crate::port::cells_at(fdefer, 1) == -1 {
+                        crate::port::cells_set(brk, at + 4, pf_style_defer_last());
+                    }
+                }
                 if (edge == 3) || (edge == 4) {
                     crate::port::cells_set(brk, at + 1, edge - 2);
                 }

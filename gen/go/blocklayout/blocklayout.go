@@ -8151,8 +8151,13 @@ func blPfBlockOffset(model *port.Cells, box int32, frame int32, offset int32, si
 	return lu.LuAdd(lu.LuSub(frame, lu.LuAdd(offset, size)), margin)
 }
 
-func blPfPlan(anchors *port.Cells, brk *port.Cells, tokens *port.Cells, base int32, kind int32, avail int32, room int32, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, owners *port.Cells, floats *port.Cells, reservations *port.Cells, positions *port.Cells) int32 {
+func blPfPlan(anchors *port.Cells, brk *port.Cells, tokens *port.Cells, base int32, kind int32, avail int32, room int32, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, owners *port.Cells, floats *port.Cells, reservations *port.Cells, positions *port.Cells, waits *port.Cells, force int32) int32 {
 	anchorsV := anchors.V
+	// B12: `waits` gets a box and its marker for each float an authored
+	// `float-defer` keeps out of this frame (css-page-floats 5.1: its
+	// initial float reference is the Nth container past the anchor's, or
+	// the last). `force` 1 places them here: the flow ended in this
+	// frame, which is the last container, the clamp 5.1 gives N.
 	var f *port.Cells = port.NewCells()
 	var l *port.Cells = port.NewCells()
 	var res *port.Cells = port.NewCells()
@@ -8176,6 +8181,38 @@ func blPfPlan(anchors *port.Cells, brk *port.Cells, tokens *port.Cells, base int
 			if saved == fragment.FrPfPlaced() {
 				side = -1
 			}
+			if fragment.FrPfIsWait(saved) == 1 {
+				var wside int32 = fragment.FrPfWaitSide(saved)
+				var left int32 = fragment.FrPfWaitLeft(saved)
+				side = pagefloat.PfBlockStart()
+				if wside == 1 {
+					side = pagefloat.PfBlockEnd()
+				}
+				if (left > 0) && (force == 0) {
+					port.CellsPush(waits, box)
+					port.CellsPush(waits, fragment.FrPfWait(wside, left-1))
+					side = -1
+				}
+			}
+			if (side >= 0) && ((force == 0) && (fragment.FrPfIsWait(saved) == 0)) {
+				if (anchorsV[box] > 0) && ((saved != fragment.FrPfDeferredStart()) && (saved != fragment.FrPfDeferredEnd())) {
+					var authored int32 = blPfStyleAt(brk, base, box, 4)
+					var wside int32 = 0
+					if side == pagefloat.PfBlockEnd() {
+						wside = 1
+					}
+					if authored > 0 {
+						port.CellsPush(waits, box)
+						port.CellsPush(waits, fragment.FrPfWait(wside, authored-1))
+						side = -1
+					}
+					if authored < 0 {
+						port.CellsPush(waits, box)
+						port.CellsPush(waits, fragment.FrPfWait(wside, fragment.FrPfWaitForever()))
+						side = -1
+					}
+				}
+			}
 			if side >= 0 {
 				var measured int32 = BlLayout(f, l, res, st, scratch, boxes, kids, facts, candidates, model, isolated, brk, lines, clean, intr, heights, box, avail, lu.LuNone(), -1, -1, mode, dir)
 				var size int32 = blPfOuterBlock(f, model, measured, box)
@@ -8194,13 +8231,15 @@ func blPfPlan(anchors *port.Cells, brk *port.Cells, tokens *port.Cells, base int
 		}
 		box += 1
 	}
-	if port.CellsLen(owners) > 0 {
+	if (port.CellsLen(owners) + port.CellsLen(waits)) > 0 {
 		port.CellsPush(reservations, room)
 		port.CellsPush(reservations, 0)
 		port.CellsPush(reservations, 0)
-		pagefloat.PfRun(floats, reservations, positions)
+		if port.CellsLen(owners) > 0 {
+			pagefloat.PfRun(floats, reservations, positions)
+		}
 	}
-	return port.CellsLen(owners)
+	return port.CellsLen(owners) + (port.CellsLen(waits) / 2)
 }
 
 func blPfRootCopy(frags *port.Cells, results *port.Cells, frag int32, row *port.Cells, answer *port.Cells) int32 {
@@ -8225,8 +8264,9 @@ func blPfNonflowMarker(frags *port.Cells, results *port.Cells, box int32, mode i
 	return frag
 }
 
-func blPfFrameOutput(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, owners *port.Cells, floats *port.Cells, positions *port.Cells, provisional int32, start int32, avail int32, room int32, retryRoom int32, inlineOrigin int32, frameDir int32, mode int32, dir int32) int32 {
+func blPfFrameOutput(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, owners *port.Cells, floats *port.Cells, positions *port.Cells, waits *port.Cells, provisional int32, start int32, avail int32, room int32, retryRoom int32, inlineOrigin int32, frameDir int32, mode int32, dir int32) int32 {
 	ownersV := owners.V
+	waitsV := waits.V
 	var root *port.Cells = port.NewCells()
 	var answer *port.Cells = port.NewCells()
 	var paint *port.Cells = port.NewCells()
@@ -8262,6 +8302,14 @@ func blPfFrameOutput(frags *port.Cells, links *port.Cells, results *port.Cells, 
 		}
 		blPfNonflowMarker(frags, results, box, mode, status)
 		k += 1
+	}
+	// B12: each float an authored `float-defer` holds back marks what
+	// it still waits for, and the frame is not the flow's last.
+	k = 0
+	for k < int32(len(waitsV)) {
+		blPfNonflowMarker(frags, results, waitsV[k], mode, waitsV[k+1])
+		pending = 1
+		k += 2
 	}
 	var first int32 = port.CellsAt(root, fragment.FfFirst())
 	var total int32 = port.CellsAt(root, fragment.FfCount())
@@ -8501,7 +8549,8 @@ func BlLayoutFrame(frags *port.Cells, links *port.Cells, results *port.Cells, st
 	}
 	port.CellsFill(anchors, n, 0)
 	blPfAnchors(frags, links, brk, base, anchors, probe, 0, room, kind)
-	var count int32 = blPfPlan(anchors, brk, tokens, base, kind, frameInline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions)
+	var waits *port.Cells = port.NewCells()
+	var count int32 = blPfPlan(anchors, brk, tokens, base, kind, frameInline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, 0)
 	if (count == 0) && (mixed == 0) {
 		return probe
 	}
@@ -8514,26 +8563,57 @@ func BlLayoutFrame(frags *port.Cells, links *port.Cells, results *port.Cells, st
 	if count == 0 {
 		return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, -1, kind, mode, dir)
 	}
-	var original int32 = BlTokOpen(tokens, boxes)
-	var undo int32 = port.CellsLen(tokens)
-	var top int32 = pagefloat.PfUsedStart(reservations, 0)
-	var bottom int32 = pagefloat.PfUsedEnd(reservations, 0)
-	var remaining int32 = room - (top + bottom)
-	var retryRoom int32 = lu.LuMax(room, nextRoom)
-	var k int32 = 0
-	if remaining < room {
-		var flagsAt int32 = n + 2
-		var activeFlags int32 = port.CellsAt(tokens, flagsAt)
-		BlTokSet(tokens, flagsAt, activeFlags|2)
+	var pass int32 = 0
+	var answer int32 = -1
+	for pass < 2 {
+		var original int32 = BlTokOpen(tokens, boxes)
+		var undo int32 = port.CellsLen(tokens)
+		var top int32 = pagefloat.PfUsedStart(reservations, 0)
+		var bottom int32 = pagefloat.PfUsedEnd(reservations, 0)
+		var remaining int32 = room - (top + bottom)
+		var retryRoom int32 = lu.LuMax(room, nextRoom)
+		var k int32 = 0
+		if remaining < room {
+			var flagsAt int32 = n + 2
+			var activeFlags int32 = port.CellsAt(tokens, flagsAt)
+			BlTokSet(tokens, flagsAt, activeFlags|2)
+		}
+		for k < port.CellsLen(owners) {
+			BlTokSet(tokens, port.CellsAt(owners, k), fragment.FrPfPlaced())
+			k += 1
+		}
+		k = 0
+		for k < port.CellsLen(waits) {
+			BlTokSet(tokens, port.CellsAt(waits, k), fragment.FrPfPlaced())
+			k += 2
+		}
+		var flow int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, remaining, -1, kind, mode, dir)
+		BlTokUndo(tokens, undo)
+		port.CellsDrop(tokens, original)
+		// B12: A FLOW THAT ENDS HERE ENDS THE WAITING: this is the
+		// last container, so a float waiting past it is placed
+		// in it (5.1's clamp, and `last`) -- the frame is laid
+		// out again with those floats its own.
+		if (pass == 0) && ((port.CellsLen(waits) > 0) && (fragment.FrAt(frags, flow, fragment.FfBreak()) == fragment.FrComplete())) {
+			port.CellsDrop(frags, markFrags)
+			port.CellsDrop(links, markLinks)
+			port.CellsDrop(results, markResults)
+			port.CellsDrop(struts, markStruts)
+			port.CellsDrop(kidbuf, markBuf)
+			port.CellsDrop(flts, markFloats)
+			port.CellsDrop(owners, 0)
+			port.CellsDrop(floats, 0)
+			port.CellsDrop(reservations, 0)
+			port.CellsDrop(positions, 0)
+			port.CellsDrop(waits, 0)
+			blPfPlan(anchors, brk, tokens, base, kind, frameInline, room, boxes, kids, facts, model, lines, intr, heights, mode, dir, owners, floats, reservations, positions, waits, 1)
+			pass = 1
+		} else {
+			answer = blPfFrameOutput(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, waits, flow, top, frameInline, room, retryRoom, inlineOrigin, frameDir, mode, dir)
+			pass = 2
+		}
 	}
-	for k < count {
-		BlTokSet(tokens, port.CellsAt(owners, k), fragment.FrPfPlaced())
-		k += 1
-	}
-	var flow int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, remaining, -1, kind, mode, dir)
-	BlTokUndo(tokens, undo)
-	port.CellsDrop(tokens, original)
-	return blPfFrameOutput(frags, links, results, struts, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, intr, heights, owners, floats, positions, flow, top, frameInline, room, retryRoom, inlineOrigin, frameDir, mode, dir)
+	return answer
 }
 
 func blPfAnchorAction(brk *port.Cells, tokens *port.Cells, boxes *port.Cells, base int32, kid int32, kind int32) int32 {
@@ -8554,7 +8634,7 @@ func blPfAnchorAction(brk *port.Cells, tokens *port.Cells, boxes *port.Cells, ba
 	}
 	if (ref == 1) || (kind == breaks.BkTypeColumn()) {
 		var status int32 = BlTokenAt(tokens, kid)
-		if (status == fragment.FrPfPlaced()) || ((status == fragment.FrPfDeferredStart()) || (status == fragment.FrPfDeferredEnd())) {
+		if (status == fragment.FrPfPlaced()) || ((status == fragment.FrPfDeferredStart()) || ((status == fragment.FrPfDeferredEnd()) || (fragment.FrPfIsWait(status) == 1))) {
 			return 2
 		}
 		if blPfStyleAt(brk, base, kid, 1) <= 2 {

@@ -96,6 +96,9 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("left"), 0, 4, kwtable.KwtTextEmphasisPosition()), 4, "text-emphasis-position ends at left")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("allow-end"), 0, 9, kwtable.KwtHangingPunctuation()), 3, "hanging-punctuation's allow-end")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("last"), 0, 4, kwtable.KwtHangingPunctuation()), 4, "hanging-punctuation ends at last")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("always"), 0, 6, kwtable.KwtHyphenateLimitLast()), 1, "hyphenate-limit-last has always second")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("spread"), 0, 6, kwtable.KwtHyphenateLimitLast()), 4, "hyphenate-limit-last ends at spread")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("last"), 0, 4, kwtable.KwtFloatDefer()), 1, "float-defer has last second")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

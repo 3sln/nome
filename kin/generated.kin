@@ -774,6 +774,27 @@
       (return -1))
     (return target)))
 
+(defn ^:pub ^I32 gn-target-style [^Cells gcx ^Blob b ^Cells toks ^I32 t ^I32 el]
+  (comment "The counter style a `target-counter()`/`target-counters()` at")
+  (comment "token `t` of element `el`'s value names: -1 for none given (the")
+  (comment "default), -2 for `none`, else its rule in `el`'s scope.")
+  (let [^I32 n (cells-len toks)
+        ^I32 fnk (xr-fn-at b toks t)
+        ^I32 st (xr-style-at toks t n fnk)]
+    (if (< st 0) (return -1))
+    (if (!= (cells-at toks st) (ct-ident)) (return -1))
+    (let [^Cells name (new-cells)
+          ^I32 at (cells-at toks (+ st 1))
+          ^I32 e (+ at (cells-at toks (+ st 2)))
+          ^:mut ^I32 q at]
+      (while (< q e)
+        (do (cells-push name (name-cp b q e))
+            (set q (name-next b q e))))
+      (if (== (cs-name-none name 0 (cells-len name)) 1)
+        (return -2))
+      (let [^I32 scope (cr-scope gcx el)]
+        (return (cr-lookup gcx name 0 (cells-len name) scope))))))
+
 (defn ^:pub ^I32 gn-target-text [^Cells gcx ^Cells nodes ^Cells attrs
                                  ^:mut ^Cells text ^I32 root ^Blob b
                                  ^Cells toks ^I32 t ^I32 el]
@@ -788,25 +809,11 @@
         (return 0))
       (let [^I32 n (cells-len toks)
             ^I32 fnk (xr-fn-at b toks t)
-            ^I32 st (xr-style-at toks t n fnk)
             ^I32 sep (xr-sep-at toks t n fnk)
-            ^:mut ^I32 style -1
+            ^I32 style (gn-target-style gcx b toks t el)
             ^:mut ^I32 detail 0]
         (if (== fnk (xr-fn-counters))
           (set detail 1))
-        (if (>= st 0)
-          (if (== (cells-at toks st) (ct-ident))
-            (let [^Cells name (new-cells)
-                  ^I32 at (cells-at toks (+ st 1))
-                  ^I32 e (+ at (cells-at toks (+ st 2)))
-                  ^:mut ^I32 q at]
-              (while (< q e)
-                (do (cells-push name (name-cp b q e))
-                    (set q (name-next b q e))))
-              (if (== (cs-name-none name 0 (cells-len name)) 1)
-                (set style -2)
-                (let [^I32 scope (cr-scope gcx el)]
-                  (set style (cr-lookup gcx name 0 (cells-len name) scope)))))))
         (let [^I32 trow (gx-erow gcx target)]
           (return (gx-counter-text gcx b toks t c sep style detail trow
                                    text)))))))

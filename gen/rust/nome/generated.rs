@@ -831,6 +831,33 @@ pub fn gn_target_el(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cel
     }
     return target;
 }
+pub fn gn_target_style(gcx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, t: i32, el: i32) -> i32 {
+    // The counter style a `target-counter()`/`target-counters()` at
+    // token `t` of element `el`'s value names: -1 for none given (the
+    // default), -2 for `none`, else its rule in `el`'s scope.
+    let n: i32 = crate::port::cells_len(toks);
+    let fnk: i32 = xr_fn_at(b, toks, t);
+    let st: i32 = xr_style_at(toks, t, n, fnk);
+    if st < 0 {
+        return -1;
+    }
+    if crate::port::cells_at(toks, st) != ct_ident() {
+        return -1;
+    }
+    let name: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let at: i32 = crate::port::cells_at(toks, st + 1);
+    let e: i32 = at + crate::port::cells_at(toks, st + 2);
+    let mut q: i32 = at;
+    while q < e {
+        crate::port::cells_push(name, name_cp(b, q, e));
+        q = name_next(b, q, e);
+    }
+    if cs_name_none(name, 0, crate::port::cells_len(name)) == 1 {
+        return -2;
+    }
+    let scope: i32 = cr_scope(gcx, el);
+    return cr_lookup(gcx, name, 0, crate::port::cells_len(name), scope);
+}
 pub fn gn_target_text(gcx: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, root: i32, b: &[u8], toks: &mut crate::port::Cells, t: i32, el: i32) -> i32 {
     // An in-document `target-counter()`/`target-counters()` item's
     // text onto `text`: the counter at the target ELEMENT's row, in the
@@ -845,30 +872,11 @@ pub fn gn_target_text(gcx: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     }
     let n: i32 = crate::port::cells_len(toks);
     let fnk: i32 = xr_fn_at(b, toks, t);
-    let st: i32 = xr_style_at(toks, t, n, fnk);
     let sep: i32 = xr_sep_at(toks, t, n, fnk);
-    let mut style: i32 = -1;
+    let style: i32 = gn_target_style(gcx, b, toks, t, el);
     let mut detail: i32 = 0;
     if fnk == xr_fn_counters() {
         detail = 1;
-    }
-    if st >= 0 {
-        if crate::port::cells_at(toks, st) == ct_ident() {
-            let name: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let at: i32 = crate::port::cells_at(toks, st + 1);
-            let e: i32 = at + crate::port::cells_at(toks, st + 2);
-            let mut q: i32 = at;
-            while q < e {
-                crate::port::cells_push(name, name_cp(b, q, e));
-                q = name_next(b, q, e);
-            }
-            if cs_name_none(name, 0, crate::port::cells_len(name)) == 1 {
-                style = -2;
-            } else {
-                let scope: i32 = cr_scope(gcx, el);
-                style = cr_lookup(gcx, name, 0, crate::port::cells_len(name), scope);
-            }
-        }
     }
     let trow: i32 = gx_erow(gcx, target);
     return gx_counter_text(gcx, b, toks, t, c, sep, style, detail, trow, text);

@@ -448,7 +448,7 @@ public final class Emitfile {
         }
         return 0;
     }
-    public static int efLabel(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state, int pages, int page, int el, nome.Port.Cells stringsRead, nome.Port.Cells strings, nome.Port.Cells names, nome.Port.Cells values, nome.Port.Cells data) {
+    public static int efLabel(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state, int pages, int page, int el, nome.Port.Cells geo, nome.Port.Cells pindex, nome.Port.Cells stringsRead, nome.Port.Cells strings, nome.Port.Cells names, nome.Port.Cells values, nome.Port.Cells data) {
         // CSS Content 3 3.2: evaluate a label at the originating element,
         // using the same counter tree and page strings as generated content.
         int from = Usedtext.utFrom(t, rows, el, Usedtext.usBookmarkLabel());
@@ -533,15 +533,48 @@ public final class Emitfile {
                 if (kind == Contentlist.ciTarget()) {
                     int tfn = Xref.xrFnAt(t, toks, token);
                     if ((tfn == Xref.xrFnCounter()) || (tfn == Xref.xrFnCounters())) {
-                        int troot = efLabelRoot(nodes, el);
-                        int tback = nome.Port.cellsLen(text);
-                        int tk = tback;
-                        Generated.gnTargetText(gcx, nodes, attrs, text, troot, t, toks, token, el);
-                        while (tk < nome.Port.cellsLen(text)) {
-                            nome.Port.cellsPush(label, nome.Port.cellsAt(text, tk));
-                            tk += 1;
+                        int cname = Xref.xrArgAt(toks, token, nome.Port.cellsLen(toks), 1);
+                        int pw = -1;
+                        if (cname >= 0) {
+                            if (nome.Port.cellsAt(toks, cname) == Csstokens.ctIdent()) {
+                                pw = Generated.gnPageName(t, toks, cname);
+                            }
                         }
-                        nome.Port.cellsDrop(text, tback);
+                        if (pw >= 0) {
+                            int proot = efLabelRoot(nodes, el);
+                            int ptarget = Generated.gnTargetEl(nodes, attrs, text, proot, t, toks, token, el);
+                            if (ptarget >= 0) {
+                                int pv = pages;
+                                int tpage = 0;
+                                if (nome.Port.cellsLen(pindex) == 0) {
+                                    Pageref.xpPageIndex(boxes, state, nome.Port.newCells(), Dom.nodeCount(nodes), pages, pindex);
+                                }
+                                if (ptarget < nome.Port.cellsLen(pindex)) {
+                                    tpage = nome.Port.cellsAt(pindex, ptarget);
+                                }
+                                if (tpage < 0) {
+                                    tpage = 0;
+                                }
+                                if (pw == 0) {
+                                    pv = Pagectx.pcxPageCounter(geo, tpage);
+                                }
+                                nome.Port.cellsDrop(piece, 0);
+                                int pstyle = Generated.gnTargetStyle(gcx, t, toks, token, el);
+                                Counterformat.cfText(gcx, pstyle, pv, piece);
+                                int plen = nome.Port.cellsLen(piece);
+                                nome.Port.cellsAppend(label, piece, 0, plen);
+                            }
+                        } else {
+                            int troot = efLabelRoot(nodes, el);
+                            int tback = nome.Port.cellsLen(text);
+                            int tk = tback;
+                            Generated.gnTargetText(gcx, nodes, attrs, text, troot, t, toks, token, el);
+                            while (tk < nome.Port.cellsLen(text)) {
+                                nome.Port.cellsPush(label, nome.Port.cellsAt(text, tk));
+                                tk += 1;
+                            }
+                            nome.Port.cellsDrop(text, tback);
+                        }
                     }
                 }
                 if (kind == Contentlist.ciStringFn()) {
@@ -566,6 +599,7 @@ public final class Emitfile {
     public static int efBookmarks(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells placed, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells marks, nome.Port.Cells data) {
         nome.Port.Cells seen = nome.Port.newCells();
         nome.Port.Cells stringsRead = nome.Port.newCells();
+        nome.Port.Cells pindex = nome.Port.newCells();
         nome.Port.Cells strings = nome.Port.newCells();
         nome.Port.Cells names = nome.Port.newCells();
         nome.Port.Cells values = nome.Port.newCells();
@@ -592,7 +626,7 @@ public final class Emitfile {
                                 markState = Bookmark.boClosed();
                             }
                             int at = nome.Port.cellsLen(data);
-                            int n = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, stringsRead, strings, names, values, data);
+                            int n = efLabel(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, stringsRead, strings, names, values, data);
                             Emitloop.epBookmarkRow((int) level, markState, tp, top, at, n, marks);
                         }
                     }

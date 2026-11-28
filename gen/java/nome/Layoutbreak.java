@@ -158,6 +158,23 @@ public final class Layoutbreak {
                     refs |= ref + 1;
                     nome.Port.cellsSet(brk, at, ref + 1);
                     nome.Port.cellsSet(brk, at + 1, edge);
+                    // B12: the authored `float-defer` (5.1). A negative
+                    // integer other than -1 counts back from a last
+                    // container layout does not know yet, so it is read
+                    // as nought, the anchor's own (SPEC 12.2).
+                    nome.Port.Cells fdefer = nome.Port.newCells();
+                    int dk = Usedtext.utFloatDefer(t, rows, el, fdefer);
+                    if (dk == 2) {
+                        nome.Port.cellsSet(brk, at + 4, Pagefloat.pfStyleDeferLast());
+                    }
+                    if (dk == 1) {
+                        if (nome.Port.cellsAt(fdefer, 1) > 0) {
+                            nome.Port.cellsSet(brk, at + 4, nome.Port.cellsAt(fdefer, 1));
+                        }
+                        if (nome.Port.cellsAt(fdefer, 1) == -1) {
+                            nome.Port.cellsSet(brk, at + 4, Pagefloat.pfStyleDeferLast());
+                        }
+                    }
                     if ((edge == 3) || (edge == 4)) {
                         nome.Port.cellsSet(brk, at + 1, edge - 2);
                     }

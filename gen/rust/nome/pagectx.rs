@@ -1033,6 +1033,9 @@ pub fn pcx_page_sheet_marker() -> i32 {
 pub fn pcx_page_sheet_stride() -> i32 {
     return 2;
 }
+pub fn pcx_page_count_marker() -> i32 {
+    return -1148;
+}
 pub fn pcx_page_bgi_start(geo: &mut crate::port::Cells) -> i32 {
     // Where the image section's marker is, or -1 when it has none.
     let mut base: i32 = 3 * pcx_geo_stride();
@@ -1070,7 +1073,46 @@ pub fn pcx_geo_base(geo: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_at(geo, base) == pcx_page_sheet_marker() {
         base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_sheet_stride());
     }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return base;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_count_marker() {
+        base = (base + 2) + crate::port::cells_at(geo, base + 1);
+    }
     return base;
+}
+pub fn pcx_page_counter(geo: &mut crate::port::Cells, page: i32) -> i32 {
+    // B12: the `page` counter's value on `page` (from 0): the counter
+    // section's cell, or the page's ordinal when the geometry has none.
+    let mut base: i32 = 3 * pcx_geo_stride();
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return page + 1;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_bg_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bg_stride());
+    }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return page + 1;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_bgi_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bgi_stride());
+    }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return page + 1;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_sheet_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_sheet_stride());
+    }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return page + 1;
+    }
+    if crate::port::cells_at(geo, base) != pcx_page_count_marker() {
+        return page + 1;
+    }
+    if (page < 0) || (page >= crate::port::cells_at(geo, base + 1)) {
+        return page + 1;
+    }
+    return crate::port::cells_at(geo, (base + 2) + page);
 }
 pub fn pcx_page_sheet(geo: &mut crate::port::Cells, page: i32, field: i32) -> i32 {
     // P6.6: a page's declared `marks` (field 0) or `bleed` (field 1)

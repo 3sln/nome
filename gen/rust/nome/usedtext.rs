@@ -610,8 +610,14 @@ pub fn us_text_emphasis_position() -> i32 {
 pub fn us_hanging_punctuation() -> i32 {
     return 203;
 }
+pub fn us_hyphenate_limit_last() -> i32 {
+    return 204;
+}
+pub fn us_float_defer() -> i32 {
+    return 205;
+}
 pub fn ut_extra_count() -> i32 {
-    return 71;
+    return 73;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 64 {
@@ -634,6 +640,12 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     }
     if field == 70 {
         return prop_hanging_punctuation();
+    }
+    if field == 71 {
+        return prop_hyphenate_limit_last();
+    }
+    if field == 72 {
+        return prop_float_defer();
     }
     if field == 62 {
         return prop_text_autospace();
@@ -847,6 +859,12 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_hanging_punctuation() {
         return 70;
+    }
+    if prop == prop_hyphenate_limit_last() {
+        return 71;
+    }
+    if prop == prop_float_defer() {
+        return 72;
     }
     if prop == prop_text_autospace() {
         return 62;
@@ -3169,6 +3187,42 @@ pub fn ut_hyphenate_lines(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i
         return -1;
     }
     return value as i32;
+}
+pub fn ut_hyphenate_last(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B12: `hyphenate-limit-last` (css-text-4 6.3.6) as its word's index,
+    // 0 `none` (the initial value, and a node with no row) to 4 `spread`.
+    let w: i32 = ut_word(t, rows, el, us_hyphenate_limit_last(), kwt_hyphenate_limit_last());
+    if w < 0 {
+        return 0;
+    }
+    return w;
+}
+pub fn ut_float_defer(t: &[u8], rows: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // B12: `float-defer` (css-page-floats 5.1) into `out` as two cells,
+    // `nome.pagefloat`'s kind (0 none, 1 an integer, 2 last) and the
+    // integer. `none`, an absent row and anything else answer 0 0.
+    crate::port::cells_drop(out, 0);
+    let w: i32 = ut_word(t, rows, el, us_float_defer(), kwt_float_defer());
+    if w == 1 {
+        crate::port::cells_push(out, 2);
+        crate::port::cells_push(out, 0);
+        return 2;
+    }
+    if w < 0 {
+        if ut_at(rows, el, us_float_defer()) >= 0 {
+            let v: i64 = ut_integer(t, rows, el, us_float_defer());
+            if (v >= (-1000000 as i64)) && (v <= (1000000 as i64)) {
+                if v != (0 as i64) {
+                    crate::port::cells_push(out, 1);
+                    crate::port::cells_push(out, v as i32);
+                    return 1;
+                }
+            }
+        }
+    }
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    return 0;
 }
 pub fn ut_initial_letter(t: &[u8], rows: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Append the size in CSS number units and the whole-line sink.

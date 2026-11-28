@@ -6,6 +6,7 @@ use crate::nome::bookmark::*;
 use crate::nome::boxtree::*;
 use crate::nome::contentlist::*;
 use crate::nome::counterdata::*;
+use crate::nome::counterformat::*;
 use crate::nome::csstokens::*;
 use crate::nome::displaylist::*;
 use crate::nome::docurl::*;
@@ -23,6 +24,7 @@ use crate::nome::leader::*;
 use crate::nome::link::*;
 use crate::nome::margin::*;
 use crate::nome::pagectx::*;
+use crate::nome::pageref::*;
 use crate::nome::paintfill::*;
 use crate::nome::pdfdl::*;
 use crate::nome::pdfjob::*;
@@ -491,7 +493,7 @@ pub(crate) fn ef_label_source(nodes: &mut crate::port::Cells, attrs: &mut crate:
     }
     return 0;
 }
-pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, page: i32, el: i32, mut strings_read: &mut crate::port::Cells, mut strings: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut values: &mut crate::port::Cells, mut data: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, page: i32, el: i32, geo: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut strings_read: &mut crate::port::Cells, mut strings: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut values: &mut crate::port::Cells, mut data: &mut crate::port::Cells) -> i32 {
     // CSS Content 3 3.2: evaluate a label at the originating element,
     // using the same counter tree and page strings as generated content.
     let from: i32 = ut_from(t, rows, el, us_bookmark_label());
@@ -576,15 +578,48 @@ pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
             if kind == ci_target() {
                 let tfn: i32 = xr_fn_at(t, toks, token);
                 if (tfn == xr_fn_counter()) || (tfn == xr_fn_counters()) {
-                    let troot: i32 = ef_label_root(nodes, el);
-                    let tback: i32 = crate::port::cells_len(text);
-                    let mut tk: i32 = tback;
-                    gn_target_text(gcx, nodes, attrs, text, troot, t, toks, token, el);
-                    while tk < crate::port::cells_len(text) {
-                        crate::port::cells_push(label, crate::port::cells_at(text, tk));
-                        tk += 1;
+                    let cname: i32 = xr_arg_at(toks, token, crate::port::cells_len(toks), 1);
+                    let mut pw: i32 = -1;
+                    if cname >= 0 {
+                        if crate::port::cells_at(toks, cname) == ct_ident() {
+                            pw = gn_page_name(t, toks, cname);
+                        }
                     }
-                    crate::port::cells_drop(text, tback);
+                    if pw >= 0 {
+                        let proot: i32 = ef_label_root(nodes, el);
+                        let ptarget: i32 = gn_target_el(nodes, attrs, text, proot, t, toks, token, el);
+                        if ptarget >= 0 {
+                            let mut pv: i32 = pages;
+                            let mut tpage: i32 = 0;
+                            if crate::port::cells_len(pindex) == 0 {
+                                xp_page_index(boxes, state, &mut crate::port::Cells::new(), node_count(nodes), pages, pindex);
+                            }
+                            if ptarget < crate::port::cells_len(pindex) {
+                                tpage = crate::port::cells_at(pindex, ptarget);
+                            }
+                            if tpage < 0 {
+                                tpage = 0;
+                            }
+                            if pw == 0 {
+                                pv = pcx_page_counter(geo, tpage);
+                            }
+                            crate::port::cells_drop(piece, 0);
+                            let pstyle: i32 = gn_target_style(gcx, t, toks, token, el);
+                            cf_text(gcx, pstyle, pv, piece);
+                            let plen: i32 = crate::port::cells_len(piece);
+                            crate::port::cells_append(label, piece, 0, plen);
+                        }
+                    } else {
+                        let troot: i32 = ef_label_root(nodes, el);
+                        let tback: i32 = crate::port::cells_len(text);
+                        let mut tk: i32 = tback;
+                        gn_target_text(gcx, nodes, attrs, text, troot, t, toks, token, el);
+                        while tk < crate::port::cells_len(text) {
+                            crate::port::cells_push(label, crate::port::cells_at(text, tk));
+                            tk += 1;
+                        }
+                        crate::port::cells_drop(text, tback);
+                    }
                 }
             }
             if kind == ci_string_fn() {
@@ -609,6 +644,7 @@ pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
 pub fn ef_bookmarks(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, placed: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, pages: i32, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, mut marks: &mut crate::port::Cells, mut data: &mut crate::port::Cells) -> i32 {
     let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let strings_read: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pindex: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let strings: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let values: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -635,7 +671,7 @@ pub fn ef_bookmarks(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                             mark_state = bo_closed();
                         }
                         let at: i32 = crate::port::cells_len(data);
-                        let n: i32 = ef_label(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, strings_read, strings, names, values, data);
+                        let n: i32 = ef_label(boxes, kids, nodes, attrs, text, t, rows, pgen, gcx, state, pages, tp, el, geo, pindex, strings_read, strings, names, values, data);
                         ep_bookmark_row(level as i32, mark_state, tp, top, at, n, marks);
                     }
                 }

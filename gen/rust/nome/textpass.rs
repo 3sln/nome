@@ -2825,6 +2825,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let hmode: i32 = ut_hyphens(t, rows, el);
     let mut line_limit: i32 = -1;
     let mut zone_plan: i32 = -1;
+    let mut limit_last: i32 = 0;
     let hyps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let hyalts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let noreg: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -2841,6 +2842,13 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         }
         if ut_sparse_count(rows, us_hyphenate_limit_zone()) > 0 {
             zone_plan = ul_hyphen_zone_plan(lens, el);
+        }
+        // B12: only `always` has a paragraph form; the break
+        // side of `column`, `page` and `spread` is not read
+        // (SPEC 12.2).
+        if ut_hyphenate_last(t, rows, el) == 1 {
+            limit_last = 1;
+            controlled = 1;
         }
         if (soft_hyphen == 1) || ((line_limit >= 0) || (zone_plan >= 0)) {
             controlled = 1;
@@ -2869,7 +2877,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
             tp_hyphen_points(reg, boxes, nodes, attrs, text, cps, owner, t, rows, el, 1, automatic, alts);
         }
         tp_hyphen_control_points(reg, boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, chface, csizes, scripts, levels, el, automatic, alts, points, hmarks, hglyphs, hadvances);
-        ln_fit_hyphens_controlled(cps, buf, lx, points, hadvances, avail, indent, line_limit, lens, zone_plan, flts, lh, raw_breaks, spots);
+        ln_fit_hyphens_controlled(cps, buf, lx, points, hadvances, avail, indent, line_limit, lens, zone_plan, limit_last, flts, lh, raw_breaks, spots);
         count = pa_unpack_hyphen_lines(raw_breaks, out, hflags);
     }
     // BESIDE A FLOAT (P3.13 S4): the last round's bands for

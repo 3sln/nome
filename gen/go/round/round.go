@@ -1092,7 +1092,7 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 		}
 		// AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
 		// own cell: place me at the next page's top.
-		if (stop == fragment.FrDeferred()) || ((stop == fragment.FrPfDeferredStart()) || ((stop == fragment.FrPfDeferredEnd()) || (stop == fragment.FrPfPlaced()))) {
+		if (stop == fragment.FrDeferred()) || ((stop == fragment.FrPfDeferredStart()) || ((stop == fragment.FrPfDeferredEnd()) || ((stop == fragment.FrPfPlaced()) || (fragment.FrPfIsWait(stop) == 1)))) {
 			if box < boxes {
 				port.CellsSet(tokens, box, stop)
 			}

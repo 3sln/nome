@@ -593,8 +593,14 @@ public final class Usedtext {
     public static int usHangingPunctuation() {
         return 203;
     }
+    public static int usHyphenateLimitLast() {
+        return 204;
+    }
+    public static int usFloatDefer() {
+        return 205;
+    }
     public static int utExtraCount() {
-        return 71;
+        return 73;
     }
     public static int utExtraProp(int field) {
         if (field == 64) {
@@ -617,6 +623,12 @@ public final class Usedtext {
         }
         if (field == 70) {
             return Props.propHangingPunctuation();
+        }
+        if (field == 71) {
+            return Props.propHyphenateLimitLast();
+        }
+        if (field == 72) {
+            return Props.propFloatDefer();
         }
         if (field == 62) {
             return Props.propTextAutospace();
@@ -830,6 +842,12 @@ public final class Usedtext {
         }
         if (prop == Props.propHangingPunctuation()) {
             return 70;
+        }
+        if (prop == Props.propHyphenateLimitLast()) {
+            return 71;
+        }
+        if (prop == Props.propFloatDefer()) {
+            return 72;
         }
         if (prop == Props.propTextAutospace()) {
             return 62;
@@ -3152,6 +3170,42 @@ public final class Usedtext {
             return -1;
         }
         return (int) value;
+    }
+    public static int utHyphenateLast(byte[] t, nome.Port.Cells rows, int el) {
+        // B12: `hyphenate-limit-last` (css-text-4 6.3.6) as its word's index,
+        // 0 `none` (the initial value, and a node with no row) to 4 `spread`.
+        int w = utWord(t, rows, el, usHyphenateLimitLast(), Kwtable.kwtHyphenateLimitLast());
+        if (w < 0) {
+            return 0;
+        }
+        return w;
+    }
+    public static int utFloatDefer(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells out) {
+        // B12: `float-defer` (css-page-floats 5.1) into `out` as two cells,
+        // `nome.pagefloat`'s kind (0 none, 1 an integer, 2 last) and the
+        // integer. `none`, an absent row and anything else answer 0 0.
+        nome.Port.cellsDrop(out, 0);
+        int w = utWord(t, rows, el, usFloatDefer(), Kwtable.kwtFloatDefer());
+        if (w == 1) {
+            nome.Port.cellsPush(out, 2);
+            nome.Port.cellsPush(out, 0);
+            return 2;
+        }
+        if (w < 0) {
+            if (utAt(rows, el, usFloatDefer()) >= 0) {
+                long v = utInteger(t, rows, el, usFloatDefer());
+                if ((v >= ((long) -1000000)) && (v <= ((long) 1000000))) {
+                    if (v != ((long) 0)) {
+                        nome.Port.cellsPush(out, 1);
+                        nome.Port.cellsPush(out, (int) v);
+                        return 1;
+                    }
+                }
+            }
+        }
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 0);
+        return 0;
     }
     public static int utInitialLetter(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells out) {
         // Append the size in CSS number units and the whole-line sink.

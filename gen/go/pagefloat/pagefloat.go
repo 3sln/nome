@@ -302,7 +302,11 @@ func PfStyleTag() int32 {
 }
 
 func PfStyleStride() int32 {
-	return 4
+	return 5
+}
+
+func PfStyleDeferLast() int32 {
+	return -1
 }
 
 func pfNearEdge(gap int32, reach int32) int32 {

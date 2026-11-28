@@ -252,7 +252,10 @@ public final class Pagefloat {
         return -1328001;
     }
     public static int pfStyleStride() {
-        return 4;
+        return 5;
+    }
+    public static int pfStyleDeferLast() {
+        return -1;
     }
     public static int pfNearEdge(int gap, int reach) {
         // The distance from the natural border edge may have either sign.

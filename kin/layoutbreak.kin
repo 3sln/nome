@@ -4,7 +4,7 @@
 (ns nome.layoutbreak
   (:require [nome.htmltransform :refer [ht-active ht-any]]
             [nome.usedlen :refer [ul-font-size]]
-            [nome.pagefloat :refer [pf-style-tag pf-style-stride]]
+            [nome.pagefloat :refer [pf-style-tag pf-style-stride pf-style-defer-last]]
             [nome.tablepage :refer [tp-caption-tag tp-caption-host]]
             [nome.cssvalues :refer [ctx-fill abs-length ev-invalid math-value]]
             [nome.csstokens :refer [css-tokenize-range]]
@@ -19,7 +19,7 @@
             [nome.usedtext :refer [ut-at ut-integer ut-box-decoration-break us-break-before
                                    us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-writing-mode ut-white-space us-overflow-y
                                    ut-page-float-reference ut-page-float-edge ut-sparse-count us-float-reference
-                                   us-float ut-float-eligible ut-from ut-to us-caption-page]]
+                                   us-float ut-float-eligible ut-from ut-to us-caption-page ut-float-defer]]
             [nome.kwtable :refer [kwt-layout-word kwt-overflow kwt-page-float-edge kwt-caption-page
                                   kwt-text-align kw-index kw-trim-left kw-trim-right]]
             [nome.wm :refer [wm-horizontal-tb]]
@@ -141,6 +141,16 @@
                     (set refs (bit-or refs (+ ref 1)))
                     (cells-set brk at (+ ref 1))
                     (cells-set brk (+ at 1) edge)
+                    (comment "B12: the authored `float-defer` (5.1). A negative")
+                    (comment "integer other than -1 counts back from a last")
+                    (comment "container layout does not know yet, so it is read")
+                    (comment "as nought, the anchor's own (SPEC 12.2).")
+                    (let [^Cells fdefer (new-cells)
+                          ^I32 dk (ut-float-defer t rows el fdefer)]
+                      (if (== dk 2) (cells-set brk (+ at 4) (pf-style-defer-last)))
+                      (if (== dk 1)
+                        (do (if (> (cells-at fdefer 1) 0) (cells-set brk (+ at 4) (cells-at fdefer 1)))
+                            (if (== (cells-at fdefer 1) -1) (cells-set brk (+ at 4) (pf-style-defer-last))))))
                     (if (or (== edge 3) (== edge 4)) (cells-set brk (+ at 1) (- edge 2)))
                     (if (> edge 4)
                       (do (cells-set brk (+ at 1) 3)

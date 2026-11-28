@@ -2483,6 +2483,43 @@ func mgFrameHasAny(cpg *port.Cells, geo *port.Cells) int32 {
 	return 0
 }
 
+func MgPageCounterValues(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, pages int32, prog int32, out *port.Cells) int32 {
+	cpgV := cpg.V
+	// B12: each page's `counter(page)` value into `out`, for emission's
+	// bookmark labels (`target-counter(url, page)`), folded once from the
+	// first page as `ct-page-value` folds it. Writes NOTHING and answers
+	// 0 when no page context resets or increments the counter, the
+	// value then being the page's ordinal, which is what a reader of an
+	// absent section assumes (`pcx-page-counter`).
+	port.CellsDrop(out, 0)
+	// No `@page` rule at all is no page context touching the counter.
+	if int32(len(cpgV)) == 0 {
+		return 0
+	}
+	var pgc *port.Cells = port.NewCells()
+	var any int32 = 0
+	var v int32 = 0
+	var p int32 = 0
+	mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, pgc, geo)
+	for p < pages {
+		if counters.CtPgHasReset(pgc, p) == 1 {
+			v = counters.CtPgReset(pgc, p)
+			any = 1
+		}
+		if counters.CtPgHasIncrement(pgc, p) == 1 {
+			any = 1
+		}
+		v += counters.CtPgBy(pgc, p)
+		port.CellsPush(out, v)
+		p += 1
+	}
+	if any == 0 {
+		port.CellsDrop(out, 0)
+		return 0
+	}
+	return pages
+}
+
 func MgPageBackgrounds(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, t []byte, drows *port.Cells, rel int32, pages int32, mode int32, prog int32, out *port.Cells) int32 {
 	// CD21, css-page-3 3.1: each page's page background, the page
 	// context's own `background-color` (the page box is an element

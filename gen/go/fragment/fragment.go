@@ -202,6 +202,32 @@ func FrPageAnchor() int32 {
 	return -6
 }
 
+func FrPfWaitForever() int32 {
+	return 1000000
+}
+
+func FrPfWait(side int32, left int32) int32 {
+	return -1330000 - ((left * 2) + side)
+}
+
+func FrPfIsWait(v int32) int32 {
+	if v > -1330000 {
+		return 0
+	}
+	if v < (-1330001 - (FrPfWaitForever() * 2)) {
+		return 0
+	}
+	return 1
+}
+
+func FrPfWaitSide(v int32) int32 {
+	return (-1330000 - v) % 2
+}
+
+func FrPfWaitLeft(v int32) int32 {
+	return (-1330000 - v) / 2
+}
+
 func FrNoteAnchor() int32 {
 	return -7
 }

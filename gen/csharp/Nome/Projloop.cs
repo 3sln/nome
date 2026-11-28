@@ -1095,6 +1095,19 @@ public static class Projloop {
                 si += 1;
             }
         }
+        // B12: AND THE PAGE COUNTER SECTION (`pcx-page-count-marker`),
+        // when some page context sets `page`: a bookmark label's
+        // `target-counter(url, page)` is evaluated at emission.
+        nome.Port.Cells pvals = nome.Port.NewCells();
+        int pvi = 0;
+        if (Margin.MgPageCounterValues(cpg, cdt, cdx, cdb, pview, nome.Port.CellsLen(pagefrags), Round.RdProjectionProgression(brk, broot, mode, dir), pvals) > 0) {
+            nome.Port.CellsPush(geo, Pagectx.PcxPageCountMarker());
+            nome.Port.CellsPush(geo, nome.Port.CellsLen(pvals));
+            while (pvi < nome.Port.CellsLen(pvals)) {
+                nome.Port.CellsPush(geo, nome.Port.CellsAt(pvals, pvi));
+                pvi += 1;
+            }
+        }
         if (flow == 1) {
             nome.Port.Cells atape = nome.Port.NewCells();
             nome.Port.Cells combined = nome.Port.NewCells();
