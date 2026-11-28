@@ -500,7 +500,36 @@ func ImFlipped(side int32, flip int32) int32 {
 	return 0
 }
 
-func ImOrder(mode int32, up int32, n int32, sheet int32, side int32, slot int32, flip int32) int32 {
+func ImGathering(n int32, sig int32, sheet int32, field int32) int32 {
+	// P6.6: which gathering a folded sheet is in, as three numbers:
+	// field 0 the first page index of its gathering, 1 its pages
+	// (four a sheet), 2 the sheet's place in it counted from the
+	// outside. `sig` sheets a gathering; 0 is one gathering of all of
+	// them -- the folio stack, its first page 0 and its pages
+	// `im-leaves`. The last gathering holds what is left, and the
+	// blank padding stays at the end of the job, so a gathering's
+	// pages are a run of the padded sequence.
+	var total int32 = ImLeaves(n) / 4
+	var per int32 = sig
+	if (per <= 0) || (per > total) {
+		per = total
+	}
+	var g int32 = sheet / per
+	var first int32 = g * per
+	var count int32 = per
+	if (first + count) > total {
+		count = total - first
+	}
+	if field == 0 {
+		return first * 4
+	}
+	if field == 1 {
+		return count * 4
+	}
+	return sheet - first
+}
+
+func ImOrderSig(mode int32, up int32, n int32, sheet int32, side int32, slot int32, flip int32, sig int32) int32 {
 	// The page at a PHYSICAL slot of a physical side, counting pages
 	// from zero, or -1 for a slot no page reaches -- which is the
 	// padding a folded stack needs and the short last sheet a cut one
@@ -537,21 +566,24 @@ func ImOrder(mode int32, up int32, n int32, sheet int32, side int32, slot int32,
 		at = ImReverse(slot, up)
 	}
 	if mode == ImFold() {
-		var leaves int32 = ImLeaves(n)
+		var base int32 = ImGathering(n, sig, sheet, 0)
+		var leaves int32 = ImGathering(n, sig, sheet, 1)
+		var local int32 = ImGathering(n, sig, sheet, 2)
 		var page int32 = -1
+		// The folio's formula within the sheet's gathering.
 		if side == 0 {
 			if at == 0 {
-				page = (leaves - 1) - (2 * sheet)
+				page = base + ((leaves - 1) - (2 * local))
 			}
 			if at == 1 {
-				page = 2 * sheet
+				page = base + (2 * local)
 			}
 		} else {
 			if at == 0 {
-				page = (2 * sheet) + 1
+				page = base + ((2 * local) + 1)
 			}
 			if at == 1 {
-				page = (leaves - 2) - (2 * sheet)
+				page = base + ((leaves - 2) - (2 * local))
 			}
 		}
 		if page >= n {
@@ -564,6 +596,10 @@ func ImOrder(mode int32, up int32, n int32, sheet int32, side int32, slot int32,
 		return -1
 	}
 	return place
+}
+
+func ImOrder(mode int32, up int32, n int32, sheet int32, side int32, slot int32, flip int32) int32 {
+	return ImOrderSig(mode, up, n, sheet, side, slot, flip, 0)
 }
 
 func Probe(tape *port.Cells, bytes *port.Cells) int32 {

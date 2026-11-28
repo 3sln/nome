@@ -45,12 +45,24 @@ func JbOutputCondition() int32 {
 	return 8
 }
 
-func JbKinds() int32 {
+func JbSignature() int32 {
 	return 9
 }
 
+func JbCreep() int32 {
+	return 10
+}
+
+func JbSheetSize() int32 {
+	return 11
+}
+
+func JbKinds() int32 {
+	return 12
+}
+
 func JbOutputIntent() int32 {
-	return 9
+	return 12
 }
 
 func JbName() int32 {
@@ -83,8 +95,14 @@ func JbFind(name []byte) int32 {
 		}
 		k += 1
 	}
-	for k < JbKinds() {
+	for k < JbSignature() {
 		if colourwords.XwBlob(name, colourwords.XwSetColorConversion()+(k-JbColorConversion())) == 1 {
+			return k
+		}
+		k += 1
+	}
+	for k < JbKinds() {
+		if cryptwords.CwBlob(name, cryptwords.CwSetSignature()+(k-JbSignature())) == 1 {
 			return k
 		}
 		k += 1
@@ -167,6 +185,125 @@ func jbXword(c *port.Cells, at int32, n int32) int32 {
 	return -1
 }
 
+func JbWhole(c *port.Cells, at int32, n int32) int32 {
+	cV := c.V
+	// Digits only, at most six of them, as a number; -1 otherwise.
+	if (n == 0) || (n > 6) {
+		return -1
+	}
+	var v int32 = 0
+	var i int32 = 0
+	for i < n {
+		var d int32 = cV[at+i] - 48
+		if (d < 0) || (d > 9) {
+			return -1
+		}
+		v = (v * 10) + d
+		i += 1
+	}
+	return v
+}
+
+func JbLength(c *port.Cells, at int32, n int32) int32 {
+	cV := c.V
+	// `creep`'s value in layout units (1/64 px), or -1. The integer
+	// and the four-decimal fraction are converted apart, so nothing
+	// overflows: lu = whole*num/den + frac*num/(den*10000), each
+	// half rounded to the nearest unit.
+	var e int32 = n
+	var num int32 = 256
+	var den int32 = 3
+	// The unit: two letters at the end, else points.
+	if n >= 2 {
+		var a int32 = cV[at+(n-2)]
+		var b int32 = cV[at+(n-1)]
+		if (a == 112) && (b == 116) {
+			e = n - 2
+		}
+		if (a == 109) && (b == 109) {
+			e = n - 2
+			num = 61440
+			den = 254
+		}
+		if (a == 105) && (b == 110) {
+			e = n - 2
+			num = 6144
+			den = 1
+		}
+		if (a == 112) && (b == 120) {
+			e = n - 2
+			num = 64
+			den = 1
+		}
+	}
+	var i int32 = 0
+	var whole int32 = 0
+	var frac int32 = 0
+	var digits int32 = 0
+	var point int32 = 0
+	var seen int32 = 0
+	for i < e {
+		var ch int32 = cV[at+i]
+		if ch == 46 {
+			if point == 1 {
+				return -1
+			}
+			point = 1
+		} else {
+			var d int32 = ch - 48
+			if (d < 0) || (d > 9) {
+				return -1
+			}
+			seen = 1
+			if point == 0 {
+				whole = (whole * 10) + d
+				if whole > 1000 {
+					return -1
+				}
+			} else {
+				if digits >= 4 {
+					return -1
+				}
+				frac = (frac * 10) + d
+				digits += 1
+			}
+		}
+		i += 1
+	}
+	if seen == 0 {
+		return -1
+	}
+	for digits < 4 {
+		frac *= 10
+		digits += 1
+	}
+	return ((((whole * num) * 2) + den) / (den * 2)) + ((((frac * num) * 2) + (den * 10000)) / (den * 20000))
+}
+
+func JbSheetDim(c *port.Cells, at int32, n int32, axis int32) int32 {
+	cV := c.V
+	// Axis 0's or 1's length of a `W H` value, or -1.
+	var sp int32 = -1
+	var i int32 = 0
+	for i < n {
+		if (sp < 0) && (cV[at+i] == 32) {
+			sp = i
+		}
+		i += 1
+	}
+	if sp < 1 {
+		return -1
+	}
+	var rest int32 = sp + 1
+	for (rest < n) && (cV[at+rest] == 32) {
+		rest += 1
+	}
+	if axis == 0 {
+		return JbLength(c, at, sp)
+	}
+	return JbLength(c, at+rest, n-rest)
+}
+
 func JbSet(job *port.Cells, kind int32, value []byte) int32 {
 	// Appends a text setting, checked. A password is truncated to 127
 	// bytes, ISO 32000-2 7.6.4.3.3's own rule; it is UTF-8 as given
@@ -224,6 +361,22 @@ func JbSet(job *port.Cells, kind int32, value []byte) int32 {
 				panic("`output-condition` takes 1 to 127 printable ASCII characters")
 			}
 			c += 1
+		}
+	}
+	if kind == JbSignature() {
+		var sheets int32 = JbWhole(v, 0, n)
+		if (sheets < 1) || (sheets > 256) {
+			panic("`signature` takes a whole number of sheets from 1 to 256")
+		}
+	}
+	if kind == JbSheetSize() {
+		if (JbSheetDim(v, 0, n, 0) <= 0) || (JbSheetDim(v, 0, n, 1) <= 0) {
+			panic("`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px)")
+		}
+	}
+	if kind == JbCreep() {
+		if JbLength(v, 0, n) < 0 {
+			panic("`creep` takes a length such as 0.1mm or 0.25pt (pt, mm, in or px; up to 1000, four decimals)")
 		}
 	}
 	port.CellsPush(job, 1)
@@ -569,4 +722,34 @@ func JbCopy(job *port.Cells, rec int32, field int32, out *port.Cells) int32 {
 		i += 1
 	}
 	return port.CellsLen(out)
+}
+
+func JbSignatureOf(job *port.Cells) int32 {
+	jobV := job.V
+	// Sheets a gathering, or 0: the whole job is one.
+	var at int32 = JbTextAt(job, JbSignature())
+	if at < 0 {
+		return 0
+	}
+	return JbWhole(job, at+1, jobV[at])
+}
+
+func JbCreepOf(job *port.Cells) int32 {
+	jobV := job.V
+	// Creep a nested sheet, in layout units, or 0.
+	var at int32 = JbTextAt(job, JbCreep())
+	if at < 0 {
+		return 0
+	}
+	return JbLength(job, at+1, jobV[at])
+}
+
+func JbSheetOf(job *port.Cells, axis int32) int32 {
+	jobV := job.V
+	// The chosen sheet's width (axis 0) or height (1), or 0: none.
+	var at int32 = JbTextAt(job, JbSheetSize())
+	if at < 0 {
+		return 0
+	}
+	return JbSheetDim(job, at+1, jobV[at], axis)
 }

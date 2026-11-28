@@ -252,6 +252,75 @@ public static class Pagectx {
             }
             return 101;
         }
+        if (which == 12) {
+            if (k == 0) {
+                return 109;
+            }
+            if (k == 1) {
+                return 97;
+            }
+            if (k == 2) {
+                return 114;
+            }
+            if (k == 3) {
+                return 107;
+            }
+            return 115;
+        }
+        if (which == 13) {
+            if (k == 0) {
+                return 98;
+            }
+            if (k == 1) {
+                return 108;
+            }
+            if (k == 2) {
+                return 101;
+            }
+            if (k == 3) {
+                return 101;
+            }
+            return 100;
+        }
+        if (which == 14) {
+            if (k == 0) {
+                return 99;
+            }
+            if (k == 1) {
+                return 114;
+            }
+            if (k == 2) {
+                return 111;
+            }
+            return 112;
+        }
+        if (which == 15) {
+            if (k == 0) {
+                return 99;
+            }
+            if (k == 1) {
+                return 114;
+            }
+            if (k == 2) {
+                return 111;
+            }
+            if (k == 3) {
+                return 115;
+            }
+            return 115;
+        }
+        if (which == 16) {
+            if (k == 0) {
+                return 110;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            if (k == 2) {
+                return 110;
+            }
+            return 101;
+        }
         if (which == 10) {
             if (k == 0) {
                 return 115;
@@ -276,6 +345,21 @@ public static class Pagectx {
         return 111;
     }
     internal static int PcxWordSize(int which) {
+        if (which == 12) {
+            return 5;
+        }
+        if (which == 13) {
+            return 5;
+        }
+        if (which == 14) {
+            return 4;
+        }
+        if (which == 15) {
+            return 5;
+        }
+        if (which == 16) {
+            return 4;
+        }
         if (which == 11) {
             return 8;
         }
@@ -322,7 +406,7 @@ public static class Pagectx {
         }
         return end;
     }
-    internal static int PcxWordIs(byte[] b, int j, int to, int which) {
+    public static int PcxWordIs(byte[] b, int j, int to, int which) {
         // Is the span one of the seven words? Folded and decoded, which is
         // what makes `@TOP-CENTER` and `@top-cent\65 r` the same box.
         int size = PcxWordSize(which);
@@ -836,6 +920,57 @@ public static class Pagectx {
         // is a parse error and gets no default.
         return PcxSizeInvalid();
     }
+    public static int PcxMarksProp() {
+        return -3;
+    }
+    public static int PcxBleedProp() {
+        return -4;
+    }
+    public static int PcxMarksValue(byte[] b, nome.Port.Cells toks, int from, int to) {
+        // §7.2's `none | [ crop || cross ]` as `nome.pagesize`'s two bits
+        // (`pz-marks-*`), or -1 when the value is not in the grammar: an
+        // unknown word, a repeated one, `none` beside another, nothing.
+        int i = from;
+        int bits = 0;
+        int none = 0;
+        int words = 0;
+        while (i < to) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k == Csstokens.CtIdent()) {
+                int at = nome.Port.CellsAt(toks, i + 1);
+                int end = nome.Port.CellsAt(toks, i + 1) + nome.Port.CellsAt(toks, i + 2);
+                words += 1;
+                if (PcxWordIs(b, at, end, 14) == 1) {
+                    if (Pagesize.PzHasCrop(bits) == 1) {
+                        return -1;
+                    }
+                    bits += 1;
+                } else if (PcxWordIs(b, at, end, 15) == 1) {
+                    if (Pagesize.PzHasCross(bits) == 1) {
+                        return -1;
+                    }
+                    bits += 2;
+                } else if (PcxWordIs(b, at, end, 16) == 1) {
+                    none = 1;
+                } else {
+                    return -1;
+                }
+            } else if ((k != Csstokens.CtWhitespace()) && (k != Csstokens.CtComment())) {
+                return -1;
+            }
+            i += 3;
+        }
+        if (words == 0) {
+            return -1;
+        }
+        if (none == 1) {
+            if (words == 1) {
+                return Pagesize.PzMarksNone();
+            }
+            return -1;
+        }
+        return bits;
+    }
     public static int PcxOnlySize(nome.Port.Cells cand, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks, int from) {
         // Every candidate from `from` on that is in the descriptor bucket
         // and is NOT `size`, moved to -2 -- a property row nothing asks
@@ -850,7 +985,17 @@ public static class Pagectx {
                 int at = nome.Port.CellsAt(toks, t + 1);
                 int end = nome.Port.CellsAt(toks, t + 1) + nome.Port.CellsAt(toks, t + 2);
                 if (PcxWordIs(b, at, end, 10) == 0) {
-                    nome.Port.CellsSet(cand, (i * Cascade.CandStride()) + Cascade.CfProp(), -2);
+                    int code = -2;
+                    // P6.6: `marks` and `bleed` keep buckets of their
+                    // own, so the sheeting cascade (`mg-page-sheeting`)
+                    // asks `cc-winner` for them as it asks for `size`.
+                    if (PcxWordIs(b, at, end, 12) == 1) {
+                        code = PcxMarksProp();
+                    }
+                    if (PcxWordIs(b, at, end, 13) == 1) {
+                        code = PcxBleedProp();
+                    }
+                    nome.Port.CellsSet(cand, (i * Cascade.CandStride()) + Cascade.CfProp(), code);
                     moved += 1;
                 }
             }
@@ -875,6 +1020,12 @@ public static class Pagectx {
     }
     public static int PcxPageBgiStride() {
         return 13;
+    }
+    public static int PcxPageSheetMarker() {
+        return -1147;
+    }
+    public static int PcxPageSheetStride() {
+        return 2;
     }
     public static int PcxPageBgiStart(nome.Port.Cells geo) {
         // Where the image section's marker is, or -1 when it has none.
@@ -907,7 +1058,42 @@ public static class Pagectx {
         if (nome.Port.CellsAt(geo, @base) == PcxPageBgiMarker()) {
             @base = (@base + 2) + (nome.Port.CellsAt(geo, @base + 1) * PcxPageBgiStride());
         }
+        if ((@base + 1) >= nome.Port.CellsLen(geo)) {
+            return @base;
+        }
+        if (nome.Port.CellsAt(geo, @base) == PcxPageSheetMarker()) {
+            @base = (@base + 2) + (nome.Port.CellsAt(geo, @base + 1) * PcxPageSheetStride());
+        }
         return @base;
+    }
+    public static int PcxPageSheet(nome.Port.Cells geo, int page, int field) {
+        // P6.6: a page's declared `marks` (field 0) or `bleed` (field 1)
+        // from the sheeting section, or -1 when the geometry has none --
+        // a document with no marks and no bleed, which is every page's
+        // `none` and a used bleed of nought.
+        int @base = 3 * PcxGeoStride();
+        if ((@base + 1) >= nome.Port.CellsLen(geo)) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(geo, @base) == PcxPageBgMarker()) {
+            @base = (@base + 2) + (nome.Port.CellsAt(geo, @base + 1) * PcxPageBgStride());
+        }
+        if ((@base + 1) >= nome.Port.CellsLen(geo)) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(geo, @base) == PcxPageBgiMarker()) {
+            @base = (@base + 2) + (nome.Port.CellsAt(geo, @base + 1) * PcxPageBgiStride());
+        }
+        if ((@base + 1) >= nome.Port.CellsLen(geo)) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(geo, @base) != PcxPageSheetMarker()) {
+            return -1;
+        }
+        if ((page < 0) || (page >= nome.Port.CellsAt(geo, @base + 1))) {
+            return -1;
+        }
+        return nome.Port.CellsAt(geo, ((@base + 2) + (page * PcxPageSheetStride())) + field);
     }
     public static int PcxPageBg(nome.Port.Cells geo, int page, int field) {
         // A page's background cell `field` (0 space .. 5 height), or -1

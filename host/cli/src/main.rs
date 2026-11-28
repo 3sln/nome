@@ -7,7 +7,7 @@ use nome::{Config, Engine, Medium, resources};
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
+const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -97,12 +97,25 @@ fn run() -> Result<(), String> {
                 let name = path.file_name().and_then(|n| n.to_str()).ok_or("--attach needs a file name")?;
                 cfg.attach(name, &data, mime, rel, desc, "");
             }
-            "-o" | "--output" | "--format" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--segmentation" | "--font-pack" | "--pack" | "--lockfile" | "--catalogue" => {
+            "-o" | "--output" | "--format" | "--impose" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--segmentation" | "--font-pack" | "--pack" | "--lockfile" | "--catalogue" => {
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
                 match arg.as_str() {
                     "-o" | "--output" => output = Some(PathBuf::from(value)),
                     // The output format by its setting's own words (P5.15).
                     "--format" => { cfg.setting("output-format", &value); }
+                    // P6.6: imposition by its job settings' own words. A
+                    // booklet is the saddle-stitched folio printed duplex
+                    // about the short edge; `nup=N` is N page boxes a side.
+                    // Later `--setting`s (signature, creep, sheet-size,
+                    // duplex) refine it.
+                    "--impose" => match value.as_str() {
+                        "booklet" => { cfg.setting("imposition", "fold"); cfg.setting("n-up", "2"); cfg.setting("duplex", "flip-short-edge"); }
+                        "none" => { cfg.setting("imposition", "cut"); cfg.setting("n-up", "1"); }
+                        v => match v.strip_prefix("nup=") {
+                            Some(n) => { cfg.setting("imposition", "cut"); cfg.setting("n-up", n); }
+                            None => return Err(format!("--impose {v}: booklet, nup=N or none")),
+                        },
+                    },
                     "--root" => root = Some(value),
                     "--allow-host" => hosts.push(value),
                     "--hyphenation" => hyphenation.push(hyphenation_arg(&value)?),

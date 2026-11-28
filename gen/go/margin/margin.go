@@ -17,6 +17,7 @@ import (
 	"nome/counters"
 	"nome/counterstyle"
 	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/dom"
@@ -31,6 +32,7 @@ import (
 	"nome/pagebox"
 	"nome/pagectx"
 	"nome/pagenames"
+	"nome/pagesize"
 	"nome/paintfill"
 	"nome/port"
 	"nome/propname"
@@ -2533,6 +2535,64 @@ func MgPageBackgrounds(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *p
 		port.CellsPush(out, 0-mgGeo(geo, prog, p, 2))
 		port.CellsPush(out, mgGeo(geo, prog, p, 0))
 		port.CellsPush(out, mgGeo(geo, prog, p, 1))
+		p += 1
+	}
+	if any == 0 {
+		port.CellsDrop(out, 0)
+	}
+	return any
+}
+
+func MgPageSheeting(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, pages int32, prog int32, font int32, vw int32, vh int32, out *port.Cells) int32 {
+	cpgV := cpg.V
+	port.CellsDrop(out, 0)
+	// NO DECLARATION, NO WALK: a sheet that never says `marks` or
+	// `bleed` has no row in either bucket, so every page is the page
+	// box as it was and the per-page cascade is not asked.
+	var r int32 = 0
+	var seen int32 = 0
+	for ((r * 7) + 1) < int32(len(cpgV)) {
+		var prop int32 = cpgV[(r*7)+1]
+		if (prop == pagectx.PcxMarksProp()) || (prop == pagectx.PcxBleedProp()) {
+			seen = 1
+		}
+		r += 1
+	}
+	if seen == 0 {
+		return 0
+	}
+	var pcand *port.Cells = port.NewCells()
+	var v *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var any int32 = 0
+	var p int32 = 0
+	cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0)
+	for p < pages {
+		var marks int32 = pagesize.PzMarksNone()
+		var bleed int32 = pagesize.PzBleedAuto()
+		mgFrameCands(cpg, geo, p, MgContext(p, prog), pcand)
+		if MgText(pcand, pagectx.PcxMarksProp(), cdt, cdx, cdb, v) == 1 {
+			port.CellsDrop(toks, 0)
+			csstokens.CssTokenize(toks, port.BytesBlob(v))
+			var m int32 = pagectx.PcxMarksValue(port.BytesBlob(v), toks, 0, port.CellsLen(toks))
+			if m >= 0 {
+				marks = m
+			}
+		}
+		if MgText(pcand, pagectx.PcxBleedProp(), cdt, cdx, cdb, v) == 1 {
+			port.CellsDrop(toks, 0)
+			csstokens.CssTokenize(toks, port.BytesBlob(v))
+			var b int32 = pagectx.PcxUsed(port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(v), toks, 0, port.CellsLen(toks), pagesize.PzBleedAuto())
+			if b != pagesize.PzAuto() {
+				bleed = b
+			}
+		}
+		if (marks != pagesize.PzMarksNone()) || (pagesize.PzUsedBleed(bleed, marks) != 0) {
+			any = 1
+		}
+		port.CellsPush(out, marks)
+		port.CellsPush(out, bleed)
 		p += 1
 	}
 	if any == 0 {

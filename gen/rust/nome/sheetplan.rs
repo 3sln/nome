@@ -3,6 +3,8 @@
 
 use crate::nome::impose::*;
 use crate::nome::lu::*;
+use crate::nome::pagesize::*;
+use crate::nome::pdfwrite::*;
 
 pub fn ip_check(mode: i32, up: i32, tagged: i32) -> i32 {
     if im_ordered(mode, up) == 0 {
@@ -16,7 +18,35 @@ pub fn ip_check(mode: i32, up: i32, tagged: i32) -> i32 {
 pub fn ip_page_at(mode: i32, up: i32, n: i32, side: i32, slot: i32, flip: i32) -> i32 {
     return im_order(mode, up, n, side / im_sides(mode), side % im_sides(mode), slot, flip);
 }
-pub fn ip_plan(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: i32, mut mapping: &mut crate::port::Cells, mut sheets: &mut crate::port::Cells) -> i32 {
+pub fn ip_page_at_sig(mode: i32, up: i32, n: i32, side: i32, slot: i32, flip: i32, sig: i32) -> i32 {
+    // P6.6: the same with `sig` sheets a gathering (0, one gathering).
+    return im_order_sig(mode, up, n, side / im_sides(mode), side % im_sides(mode), slot, flip, sig);
+}
+pub fn ip_offset(sizes: &mut crate::port::Cells, n: i32, mode: i32, up: i32, bleed: i32, marks: i32, chosen: i32, axis: i32) -> i32 {
+    // How far the computed sheet sits in on the chosen one along `axis`.
+    if chosen <= 0 {
+        return 0;
+    }
+    let mut m: i32 = 0;
+    let mut p: i32 = 0;
+    let mut s: i32 = 0;
+    while p < n {
+        if crate::port::cells_at(sizes, (p * 2) + axis) > m {
+            m = crate::port::cells_at(sizes, (p * 2) + axis);
+        }
+        p += 1;
+    }
+    if axis == 0 {
+        s = im_sheet_width(mode, up, m, bleed, marks);
+    } else {
+        s = im_sheet_height(mode, up, m, bleed, marks);
+    }
+    if chosen < s {
+        panic!("{}", "imposition-sheet-too-small");
+    }
+    return (chosen - s) / 2;
+}
+pub fn ip_plan_folded(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: i32, bleed: i32, marks: i32, sig: i32, creep: i32, fw: i32, fh: i32, mut mapping: &mut crate::port::Cells, mut sheets: &mut crate::port::Cells) -> i32 {
     ip_check(mode, up, 0);
     crate::port::cells_drop(mapping, 0);
     crate::port::cells_drop(sheets, 0);
@@ -35,26 +65,43 @@ pub fn ip_plan(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: i32, mu
         crate::port::cells_push(mapping, 0);
         p += 1;
     }
-    let sw: i32 = im_sheet_width(mode, up, pw, 0, 0);
-    let sh: i32 = im_sheet_height(mode, up, ph, 0, 0);
+    let mut sw: i32 = im_sheet_width(mode, up, pw, bleed, marks);
+    let mut sh: i32 = im_sheet_height(mode, up, ph, bleed, marks);
     let mut side: i32 = 0;
+    let ox: i32 = ip_offset(sizes, n, mode, up, bleed, marks, fw, 0);
+    let oy: i32 = ip_offset(sizes, n, mode, up, bleed, marks, fh, 1);
+    if fw > 0 {
+        sw = fw;
+        sh = fh;
+    }
     while side < count {
         crate::port::cells_push(sheets, sw);
         crate::port::cells_push(sheets, sh);
         let mut slot: i32 = 0;
         let turn: i32 = im_flipped(side % sides, flip);
         while slot < im_slots(up) {
-            let logical: i32 = ip_page_at(mode, up, n, side, slot, flip);
+            let logical: i32 = ip_page_at_sig(mode, up, n, side, slot, flip, sig);
             if logical >= 0 {
                 let h: i32 = crate::port::cells_at(sizes, (logical * 2) + 1);
-                let mut x: i32 = im_page_x(mode, up, slot, pw, 0, 0);
-                let mut y: i32 = lu_add(im_page_y(mode, up, slot, ph, 0, 0), lu_sub(ph, h));
+                let mut x: i32 = im_page_x(mode, up, slot, pw, bleed, marks);
+                let mut y: i32 = lu_add(im_page_y(mode, up, slot, ph, bleed, marks), lu_sub(ph, h));
                 let mut sign: i32 = 1;
                 if turn == 1 {
                     sign = -1;
                     x = lu_add(x, pw);
-                    y = lu_add(im_page_y(mode, up, slot, ph, 0, 0), h);
+                    y = lu_add(im_page_y(mode, up, slot, ph, bleed, marks), h);
                 }
+                if (mode == im_fold()) && (creep != 0) {
+                    let depth: i32 = im_gathering(n, sig, side / sides, 2);
+                    let dx: i32 = creep * depth;
+                    if im_slot_col(slot, up) == 0 {
+                        x += dx;
+                    } else {
+                        x -= dx;
+                    }
+                }
+                x += ox;
+                y += oy;
                 crate::port::cells_set(mapping, logical * 4, side);
                 crate::port::cells_set(mapping, (logical * 4) + 1, sign);
                 crate::port::cells_set(mapping, (logical * 4) + 2, x);
@@ -65,6 +112,12 @@ pub fn ip_plan(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: i32, mu
         side += 1;
     }
     return count;
+}
+pub fn ip_plan_marked(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: i32, bleed: i32, marks: i32, mut mapping: &mut crate::port::Cells, mut sheets: &mut crate::port::Cells) -> i32 {
+    return ip_plan_folded(sizes, mode, up, flip, bleed, marks, 0, 0, 0, 0, mapping, sheets);
+}
+pub fn ip_plan(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: i32, mut mapping: &mut crate::port::Cells, mut sheets: &mut crate::port::Cells) -> i32 {
+    return ip_plan_marked(sizes, mode, up, flip, 0, 0, mapping, sheets);
 }
 pub fn ip_page(mapping: &mut crate::port::Cells, page: i32) -> i32 {
     if crate::port::cells_len(mapping) == 0 {
@@ -103,4 +156,306 @@ pub fn ip_rect(mapping: &mut crate::port::Cells, page: i32, rect: &mut crate::po
     crate::port::cells_push(out, lu_max(ax, bx));
     crate::port::cells_push(out, lu_max(ay, by));
     return 0;
+}
+pub fn ip_sheet_stride() -> i32 {
+    return 4;
+}
+pub fn ip_sheeted(psheet: &mut crate::port::Cells, page: i32) -> i32 {
+    // Whether one-up `page` is on a sheet of its own: it has marks or
+    // a used bleed (css-page-3 7.2's `none` and 7.3's nought are
+    // the page box as it was).
+    if ((page + 1) * ip_sheet_stride()) >= (crate::port::cells_len(psheet) + 1) {
+        return 0;
+    }
+    let at: i32 = page * ip_sheet_stride();
+    let marks: i32 = crate::port::cells_at(psheet, at + 3);
+    if marks != pz_marks_none() {
+        return 1;
+    }
+    if pz_used_bleed(crate::port::cells_at(psheet, at + 2), marks) != 0 {
+        return 1;
+    }
+    return 0;
+}
+pub fn ip_job_bleed(psheet: &mut crate::port::Cells) -> i32 {
+    // An n-up sheet's one bleed: the largest used bleed of any page,
+    // since the band is the sheet's and every cell must hold its page's.
+    let mut b: i32 = 0;
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(psheet) {
+        let u: i32 = pz_used_bleed(crate::port::cells_at(psheet, at + 2), crate::port::cells_at(psheet, at + 3));
+        if u > b {
+            b = u;
+        }
+        at += ip_sheet_stride();
+    }
+    return b;
+}
+pub fn ip_job_marks(psheet: &mut crate::port::Cells) -> i32 {
+    // And its marks: every kind any page asks for.
+    let mut crop: i32 = 0;
+    let mut cross: i32 = 0;
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(psheet) {
+        if pz_has_crop(crate::port::cells_at(psheet, at + 3)) == 1 {
+            crop = 1;
+        }
+        if pz_has_cross(crate::port::cells_at(psheet, at + 3)) == 1 {
+            cross = 2;
+        }
+        at += ip_sheet_stride();
+    }
+    return crop + cross;
+}
+pub(crate) fn ip_ascii(mut out: &mut crate::port::Cells, a: i32, b: i32, c: i32, d: i32) -> i32 {
+    // Up to four bytes; a nought is no byte.
+    if a > 0 {
+        crate::port::cells_push(out, a);
+    }
+    if b > 0 {
+        crate::port::cells_push(out, b);
+    }
+    if c > 0 {
+        crate::port::cells_push(out, c);
+    }
+    if d > 0 {
+        crate::port::cells_push(out, d);
+    }
+    return 0;
+}
+pub fn ip_sheet_open(mut out: &mut crate::port::Cells, pw: i32, ph: i32, bleed: i32, marks: i32) -> i32 {
+    // The operators ahead of a one-up sheeted page's own: save, move
+    // the page box in past its bleed and band, and clip to the bleed
+    // area, because 7.3 says the rendering `is clipped` there.
+    // `q 1 0 0 1 i i cm -b -b w h re W n`, into `out` emptied first.
+    let b: i32 = pz_used_bleed(bleed, marks);
+    let inset: i32 = im_page_x(im_cut(), 1, 0, pw, bleed, marks);
+    crate::port::cells_drop(out, 0);
+    ip_ascii(out, 113, 10, 49, 32);
+    ip_ascii(out, 48, 32, 48, 32);
+    ip_ascii(out, 49, 32, 0, 0);
+    pw_lu(out, inset);
+    pw_space(out);
+    pw_lu(out, inset);
+    ip_ascii(out, 32, 99, 109, 10);
+    pw_lu(out, 0 - b);
+    pw_space(out);
+    pw_lu(out, 0 - b);
+    pw_space(out);
+    pw_lu(out, lu_add(pw, 2 * b));
+    pw_space(out);
+    pw_lu(out, lu_add(ph, 2 * b));
+    ip_ascii(out, 32, 114, 101, 32);
+    ip_ascii(out, 87, 32, 110, 10);
+    return crate::port::cells_len(out);
+}
+pub fn ip_marks_ops(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i32, ph: i32, bleed: i32, marks: i32, ox: i32, oy: i32) -> i32 {
+    // Every mark `im-marks` answers for this sheet, appended to `out`
+    // as stroked segments in the sheet's own space: an artifact (ISO
+    // 32000-1 14.8.2.2, so tagged output reads it as no content),
+    // 0.25 pt DeviceGray black. Answers how many segments.
+    let segs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = im_marks(segs, mode, up, pw, ph, bleed, marks);
+    let mut k: i32 = 0;
+    if n == 0 {
+        return 0;
+    }
+    ip_ascii(out, 47, 65, 114, 116);
+    ip_ascii(out, 105, 102, 97, 99);
+    ip_ascii(out, 116, 32, 66, 77);
+    ip_ascii(out, 67, 32, 113, 32);
+    ip_ascii(out, 48, 32, 71, 32);
+    ip_ascii(out, 48, 46, 50, 53);
+    ip_ascii(out, 32, 119, 10, 0);
+    if (ox != 0) || (oy != 0) {
+        ip_ascii(out, 49, 32, 48, 32);
+        ip_ascii(out, 48, 32, 49, 32);
+        pw_lu(out, ox);
+        pw_space(out);
+        pw_lu(out, oy);
+        ip_ascii(out, 32, 99, 109, 10);
+    }
+    while k < n {
+        pw_lu(out, crate::port::cells_at(segs, k * 4));
+        pw_space(out);
+        pw_lu(out, crate::port::cells_at(segs, (k * 4) + 1));
+        ip_ascii(out, 32, 109, 32, 0);
+        pw_lu(out, crate::port::cells_at(segs, (k * 4) + 2));
+        pw_space(out);
+        pw_lu(out, crate::port::cells_at(segs, (k * 4) + 3));
+        ip_ascii(out, 32, 108, 32, 83);
+        ip_ascii(out, 10, 0, 0, 0);
+        k += 1;
+    }
+    ip_ascii(out, 81, 32, 69, 77);
+    ip_ascii(out, 67, 10, 0, 0);
+    return n;
+}
+pub fn ip_sheet_close(mut out: &mut crate::port::Cells, pw: i32, ph: i32, bleed: i32, marks: i32) -> i32 {
+    // After a one-up sheeted page's operators: restore, then its marks.
+    ip_ascii(out, 10, 81, 10, 0);
+    ip_marks_ops(out, im_cut(), 1, pw, ph, bleed, marks, 0, 0);
+    return crate::port::cells_len(out);
+}
+pub fn ip_box_stride() -> i32 {
+    return 9;
+}
+pub(crate) fn ip_even(k: i32, ox: i32, oy: i32) -> i32 {
+    // A rectangle's cell k moves by ox (x cells, even k) or oy.
+    if (k % 2) == 0 {
+        return ox;
+    }
+    return oy;
+}
+pub fn ip_boxes_on(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i32, ph: i32, bleed: i32, marks: i32, ox: i32, oy: i32, chosen: i32) -> i32 {
+    // One side's row onto `out`, on a sheet `chosen` (1) or computed
+    // (0), the computed one at (ox, oy) on it. Answers its flags. On a
+    // chosen sheet the boxes differ from the media box, so both are
+    // written: the bleed box the computed sheet less its band, the
+    // trim box where there is one block.
+    let bb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut flags: i32 = 0;
+    let mut k: i32 = 0;
+    if im_bleed_box(bb, mode, up, pw, ph, bleed, marks) == 1 {
+        flags = 1;
+    }
+    if im_trim_box(tb, mode, up, pw, ph, bleed, marks) == 1 {
+        flags += 2;
+    }
+    if chosen == 1 {
+        let band: i32 = im_band(marks);
+        if (flags % 2) == 0 {
+            crate::port::cells_drop(bb, 0);
+            crate::port::cells_push(bb, band);
+            crate::port::cells_push(bb, band);
+            crate::port::cells_push(bb, im_sheet_width(mode, up, pw, bleed, marks) - band);
+            crate::port::cells_push(bb, im_sheet_height(mode, up, ph, bleed, marks) - band);
+            flags += 1;
+        }
+        if (flags < 2) && (im_blocks(mode, up) == 1) {
+            crate::port::cells_drop(tb, 0);
+            crate::port::cells_push(tb, im_block_x(mode, up, 0, pw, bleed, marks));
+            crate::port::cells_push(tb, im_block_y(mode, up, 0, ph, bleed, marks));
+            crate::port::cells_push(tb, im_block_x(mode, up, 0, pw, bleed, marks) + im_block_width(mode, up, pw));
+            crate::port::cells_push(tb, im_block_y(mode, up, 0, ph, bleed, marks) + im_block_height(mode, up, ph));
+            flags += 2;
+        }
+    }
+    crate::port::cells_push(out, flags);
+    while k < 4 {
+        if crate::port::cells_len(bb) > 0 {
+            crate::port::cells_push(out, crate::port::cells_at(bb, k) + ip_even(k, ox, oy));
+        } else {
+            crate::port::cells_push(out, 0);
+        }
+        k += 1;
+    }
+    k = 0;
+    while k < 4 {
+        if crate::port::cells_len(tb) > 0 {
+            crate::port::cells_push(out, crate::port::cells_at(tb, k) + ip_even(k, ox, oy));
+        } else {
+            crate::port::cells_push(out, 0);
+        }
+        k += 1;
+    }
+    return flags;
+}
+pub fn ip_boxes(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i32, ph: i32, bleed: i32, marks: i32) -> i32 {
+    return ip_boxes_on(out, mode, up, pw, ph, bleed, marks, 0, 0, 0);
+}
+pub fn ip_box_of(pboxes: &mut crate::port::Cells, side: i32, field: i32) -> i32 {
+    // Cell `field` of a side's row, or 0 when there is no row: no box.
+    let at: i32 = (side * ip_box_stride()) + field;
+    if (side < 0) || (at >= crate::port::cells_len(pboxes)) {
+        return 0;
+    }
+    return crate::port::cells_at(pboxes, at);
+}
+pub fn ip_write_boxes(mut out: &mut crate::port::Cells, pboxes: &mut crate::port::Cells, side: i32) -> i32 {
+    // `/BleedBox [..] /TrimBox [..] ` for one side, as its flags say.
+    let flags: i32 = ip_box_of(pboxes, side, 0);
+    let mut which: i32 = 0;
+    while which < 2 {
+        if ((flags / (which + 1)) % 2) == 1 {
+            let at: i32 = 1 + (which * 4);
+            let mut k: i32 = 0;
+            crate::port::cells_push(out, 47);
+            if which == 0 {
+                ip_ascii(out, 66, 108, 101, 101);
+                ip_ascii(out, 100, 0, 0, 0);
+            } else {
+                ip_ascii(out, 84, 114, 105, 109);
+            }
+            ip_ascii(out, 66, 111, 120, 32);
+            pw_array_open(out);
+            while k < 4 {
+                if k > 0 {
+                    pw_space(out);
+                }
+                pw_lu(out, ip_box_of(pboxes, side, at + k));
+                k += 1;
+            }
+            pw_array_close(out);
+            pw_space(out);
+        }
+        which += 1;
+    }
+    return flags;
+}
+pub fn ip_cell(sizes: &mut crate::port::Cells, n: i32, axis: i32) -> i32 {
+    // An n-up cell's width (axis 0) or height (1): the largest page's.
+    let mut m: i32 = 0;
+    let mut p: i32 = 0;
+    while p < n {
+        if crate::port::cells_at(sizes, (p * 2) + axis) > m {
+            m = crate::port::cells_at(sizes, (p * 2) + axis);
+        }
+        p += 1;
+    }
+    return m;
+}
+pub fn ip_fold_clip(mut out: &mut crate::port::Cells, mode: i32, up: i32, slot: i32, cw: i32, ch: i32, bleed: i32, marks: i32, ox: i32, oy: i32) -> i32 {
+    // A FOLDED page bleeds only past the block's edge: its neighbour
+    // abuts it across the fold, so its bleed area is its cell grown on
+    // the sides that are the block's outside. `re W n` in sheet space,
+    // ahead of the placement's `cm`, or nothing when there is no
+    // bleed or the pages are cut apart (each Form's BBox is its clip).
+    let b: i32 = pz_used_bleed(bleed, marks);
+    if (mode != im_fold()) || (b == 0) {
+        return 0;
+    }
+    let col: i32 = im_slot_col(slot, up);
+    let row: i32 = im_slot_row(slot, up);
+    let mut x0: i32 = im_page_x(mode, up, slot, cw, bleed, marks);
+    let mut y0: i32 = im_page_y(mode, up, slot, ch, bleed, marks);
+    let mut x1: i32 = 0;
+    let mut y1: i32 = 0;
+    x0 += ox;
+    y0 += oy;
+    x1 = x0 + cw;
+    y1 = y0 + ch;
+    if col == 0 {
+        x0 -= b;
+    }
+    if col == (im_cols(up) - 1) {
+        x1 += b;
+    }
+    if row == 0 {
+        y1 += b;
+    }
+    if row == (im_rows(up) - 1) {
+        y0 -= b;
+    }
+    pw_lu(out, x0);
+    pw_space(out);
+    pw_lu(out, y0);
+    pw_space(out);
+    pw_lu(out, x1 - x0);
+    pw_space(out);
+    pw_lu(out, y1 - y0);
+    ip_ascii(out, 32, 114, 101, 32);
+    ip_ascii(out, 87, 32, 110, 32);
+    return 1;
 }

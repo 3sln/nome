@@ -2772,8 +2772,9 @@ public static class Pdfdl {
     internal static int PdTrimBox(nome.Port.Cells @out, nome.Port.Cells sizes, int q) {
         // PDF/X's TrimBox (ISO 15930-4 6.1.1, -7 6.2.1: every page shall
         // have a TrimBox or an ArtBox): the page box, which is the finished
-        // page when nothing bleeds -- an imposed or bleeding job is refused
-        // before this (`pdfx-imposition`).
+        // page when nothing bleeds -- an n-up job is refused before this
+        // (`pdfx-imposition`), and a page with marks or a bleed writes its
+        // own (P6.6, `ip-write-boxes`), so this is the rest.
         Colourwords.XwWrite(@out, Colourwords.XwTrimKey());
         Pdfwrite.PwInt(@out, 0);
         Pdfwrite.PwSpace(@out);
@@ -3636,7 +3637,7 @@ public static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return 0;
     }
-    internal static int PdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells mapping, nome.Port.Cells fields, nome.Port.Cells job) {
+    internal static int PdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells mapping, nome.Port.Cells fields, nome.Port.Cells job, nome.Port.Cells pboxes, int imposed) {
         // The content streams, the page tree and the catalog: what
         // `pd-body` writes once everything a page names is written.
         int n = PdPages(index);
@@ -3799,10 +3800,13 @@ public static class Pdfdl {
             Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (q * PdSizeStride()) + 1));
             Pdfwrite.PwArrayClose(@out);
             Pdfwrite.PwSpace(@out);
-            if (Pdfjob.JbPdfx(job) > 0) {
+            // P6.6's BleedBox and TrimBox (`ip-boxes`); PDF/X's TrimBox is
+            // the page box where the sheeting wrote none (`pd-trim-box`).
+            int sheetBoxes = Sheetplan.IpWriteBoxes(@out, pboxes, q);
+            if ((Pdfjob.JbPdfx(job) > 0) && (((sheetBoxes / 2) % 2) == 0)) {
                 PdTrimBox(@out, sizes, q);
             }
-            if (nome.Port.CellsLen(mapping) == 0) {
+            if (imposed == 0) {
                 PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst);
             } else {
                 nome.Port.Cells sheetPictures = nome.Port.NewCells();
@@ -3811,7 +3815,7 @@ public static class Pdfdl {
                 int jobFlip = Extension.XnDuplexFlip(Extensionpdf.XpDuplex(preferences));
                 int sheetSlot = 0;
                 while (sheetSlot < Impose.ImSlots(jobUp)) {
-                    int sheetPage = Sheetplan.IpPageAt(jobMode, jobUp, nome.Port.CellsLen(xobjects) / 2, q, sheetSlot, jobFlip);
+                    int sheetPage = Sheetplan.IpPageAtSig(jobMode, jobUp, nome.Port.CellsLen(xobjects) / 2, q, sheetSlot, jobFlip, Pdfjob.JbSignatureOf(job));
                     if (sheetPage >= 0) {
                         nome.Port.CellsPush(sheetPictures, sheetPage);
                         nome.Port.CellsPush(sheetPictures, nome.Port.CellsAt(xobjects, (sheetPage * 2) + 1));
@@ -3939,7 +3943,7 @@ public static class Pdfdl {
         }
         return root;
     }
-    internal static int PdLogicalForm(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, int logical, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+    internal static int PdLogicalForm(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, int logical, int bleed, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
         int lat = nome.Port.CellsAt(index, logical * PdIndexStride());
         int lmany = nome.Port.CellsAt(index, (logical * PdIndexStride()) + 1);
         if (lmany < 0) {
@@ -3959,14 +3963,16 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         PdNForm(@out);
         Pdfwrite.PwSpace(@out);
+        // P6.6: the BBox is the page's BLEED AREA, css-page-3 7.3's clip;
+        // nought bleed is the page box as it always was.
         Pdfwrite.PwArrayOpen(@out);
-        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwLu(@out, 0 - bleed);
         Pdfwrite.PwSpace(@out);
-        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwLu(@out, 0 - bleed);
         Pdfwrite.PwSpace(@out);
-        Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, logical * 2));
+        Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, logical * 2) + bleed);
         Pdfwrite.PwSpace(@out);
-        Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (logical * 2) + 1));
+        Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (logical * 2) + 1) + bleed);
         Pdfwrite.PwArrayClose(@out);
         Pdfwrite.PwSpace(@out);
         PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst);
@@ -3990,10 +3996,13 @@ public static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return @object;
     }
-    internal static int PdImposedPages(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells job) {
+    internal static int PdImposedPages(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells job, nome.Port.Cells psheet) {
         int n = PdPages(index);
         int mode = Settings.SkOf(Settings.SkMode());
         int up = Settings.SkOf(Settings.SkUp());
+        int jbleed = Sheetplan.IpJobBleed(psheet);
+        int jmarks = Sheetplan.IpJobMarks(psheet);
+        nome.Port.Cells pboxes = nome.Port.NewCells();
         int flip = Extension.XnDuplexFlip(Extensionpdf.XpDuplex(preferences));
         nome.Port.Cells mapping = nome.Port.NewCells();
         nome.Port.Cells sheets = nome.Port.NewCells();
@@ -4001,9 +4010,12 @@ public static class Pdfdl {
         nome.Port.Cells physical = nome.Port.NewCells();
         nome.Port.Cells pi = nome.Port.NewCells();
         int logical = 0;
-        Sheetplan.IpPlan(sizes, mode, up, flip, mapping, sheets);
+        // P6.6: the sheet's one bleed and band (`ip-job-bleed`, `ip-job-marks`):
+        // a cell or a block grows by both, and the marks are the sheet's.
+        // And a folded job's gatherings and creep (`nome.pdfjob`).
+        Sheetplan.IpPlanFolded(sizes, mode, up, flip, jbleed, jmarks, Pdfjob.JbSignatureOf(job), Pdfjob.JbCreepOf(job), Pdfjob.JbSheetOf(job, 0), Pdfjob.JbSheetOf(job, 1), mapping, sheets);
         while (logical < n) {
-            int pageObject = PdLogicalForm(streams, index, sizes, logical, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            int pageObject = PdLogicalForm(streams, index, sizes, logical, Pagesize.PzUsedBleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             nome.Port.CellsPush(pageobjects, logical);
             nome.Port.CellsPush(pageobjects, pageObject);
             logical += 1;
@@ -4014,12 +4026,13 @@ public static class Pdfdl {
             int start = nome.Port.CellsLen(physical);
             int slot = 0;
             while (slot < Impose.ImSlots(up)) {
-                int page = Sheetplan.IpPageAt(mode, up, n, side, slot, flip);
+                int page = Sheetplan.IpPageAtSig(mode, up, n, side, slot, flip, Pdfjob.JbSignatureOf(job));
                 if (page >= 0) {
                     int sign = nome.Port.CellsAt(mapping, (page * 4) + 1);
                     int tx = nome.Port.CellsAt(mapping, (page * 4) + 2);
                     int ty = nome.Port.CellsAt(mapping, (page * 4) + 3);
                     PdWord(physical, 113, 32, 0, 0, 0, 0, 0, 0);
+                    Sheetplan.IpFoldClip(physical, mode, up, slot, Sheetplan.IpCell(sizes, n, 0), Sheetplan.IpCell(sizes, n, 1), jbleed, jmarks, Sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 0), 0), Sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 1), 1));
                     Pdfwrite.PwInt(physical, sign);
                     PdWord(physical, 32, 48, 32, 48, 32, 0, 0, 0);
                     Pdfwrite.PwInt(physical, sign);
@@ -4033,13 +4046,26 @@ public static class Pdfdl {
                 }
                 slot += 1;
             }
+            if ((nome.Port.CellsLen(psheet) > 0) || (Pdfjob.JbSheetOf(job, 0) > 0)) {
+                int cw = Sheetplan.IpCell(sizes, n, 0);
+                int ch = Sheetplan.IpCell(sizes, n, 1);
+                int ox = Sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 0), 0);
+                int oy = Sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 1), 1);
+                int chosen = 0;
+                // The cell is the largest page, as `ip-plan-folded` made it.
+                if (Pdfjob.JbSheetOf(job, 0) > 0) {
+                    chosen = 1;
+                }
+                Sheetplan.IpMarksOps(physical, mode, up, cw, ch, jbleed, jmarks, ox, oy);
+                Sheetplan.IpBoxesOn(pboxes, mode, up, cw, ch, jbleed, jmarks, ox, oy, chosen);
+            }
             nome.Port.CellsPush(pi, start);
             nome.Port.CellsPush(pi, nome.Port.CellsLen(physical) - start);
             side += 1;
         }
-        return PdPagesOf(physical, pi, sheets, nome.Port.NewCells(), nome.Port.NewCells(), pageobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), -1, annots, abytes, marks, mbytes, nome.Port.NewCells(), metadata, meta, preferences, mapping, nome.Port.NewCells(), job);
+        return PdPagesOf(physical, pi, sheets, nome.Port.NewCells(), nome.Port.NewCells(), pageobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), -1, annots, abytes, marks, mbytes, nome.Port.NewCells(), metadata, meta, preferences, mapping, nome.Port.NewCells(), job, pboxes, 1);
     }
-    internal static int PdProfileBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job) {
+    internal static int PdProfileBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job, nome.Port.Cells psheet) {
         // Everything after the fonts: images, patterns, content streams,
         // the page tree and the catalog. Answers the catalog's number, or
         // -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -4145,16 +4171,60 @@ public static class Pdfdl {
             }
             gk += 1;
         }
-        if (Settings.SkOf(Settings.SkUp()) > 1) {
-            return PdImposedPages(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job);
+        // P6.6: a chosen sheet imposes even one-up, a page a side -- in
+        // Forms, so tagged output refuses as n-up does.
+        if ((Pdfjob.JbSheetOf(job, 0) > 0) && (nome.Port.CellsLen(tags) > 0)) {
+            throw new System.ArgumentException("imposition-tagged-pdf");
         }
-        return PdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, nome.Port.NewCells(), fields, job);
+        if ((Settings.SkOf(Settings.SkUp()) > 1) || (Pdfjob.JbSheetOf(job, 0) > 0)) {
+            return PdImposedPages(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet);
+        }
+        // P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND
+        // BAND (`ip-sheet-open`), so its links and destinations move with
+        // it -- the n-up mapping's shape, a sheet side a page -- and it
+        // writes its BleedBox and TrimBox. No sheeted page, no mapping.
+        nome.Port.Cells mapping = nome.Port.NewCells();
+        nome.Port.Cells pboxes = nome.Port.NewCells();
+        int any = 0;
+        int lp = 0;
+        while (lp < PdPages(index)) {
+            if (Sheetplan.IpSheeted(psheet, lp) == 1) {
+                int at = lp * Sheetplan.IpSheetStride();
+                int spw = nome.Port.CellsAt(psheet, at);
+                int sph = nome.Port.CellsAt(psheet, at + 1);
+                int sbl = nome.Port.CellsAt(psheet, at + 2);
+                int smk = nome.Port.CellsAt(psheet, at + 3);
+                int inset = Impose.ImPageX(Impose.ImCut(), 1, 0, spw, sbl, smk);
+                any = 1;
+                nome.Port.CellsPush(mapping, lp);
+                nome.Port.CellsPush(mapping, 1);
+                nome.Port.CellsPush(mapping, inset);
+                nome.Port.CellsPush(mapping, inset);
+                Sheetplan.IpBoxes(pboxes, Impose.ImCut(), 1, spw, sph, sbl, smk);
+            } else {
+                nome.Port.CellsPush(mapping, lp);
+                nome.Port.CellsPush(mapping, 1);
+                nome.Port.CellsPush(mapping, 0);
+                nome.Port.CellsPush(mapping, 0);
+                int z = 0;
+                while (z < Sheetplan.IpBoxStride()) {
+                    nome.Port.CellsPush(pboxes, 0);
+                    z += 1;
+                }
+            }
+            lp += 1;
+        }
+        if (any == 0) {
+            nome.Port.CellsDrop(mapping, 0);
+            nome.Port.CellsDrop(pboxes, 0);
+        }
+        return PdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0);
     }
     public static int PdTaggedBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags) {
-        return PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        return PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
     }
     public static int PdDocumentBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells preferences) {
-        return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, nome.Port.NewCells(), nome.Port.NewCells());
+        return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
     }
     internal static int PdXPreflight(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells meta, nome.Port.Cells alphas, nome.Port.Cells forms, nome.Port.Cells images, nome.Port.Cells imgbytes, nome.Port.Cells job) {
         // B13: what a PDF/X claim forbids of the DOCUMENT, by name, before
@@ -4217,7 +4287,7 @@ public static class Pdfdl {
         }
         return 0;
     }
-    public static int PdFormsDocumentBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job) {
+    public static int PdFormsDocumentBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job, nome.Port.Cells psheet) {
         PdJobCheck(job);
         nome.Port.Cells meta = nome.Port.NewCells();
         int transparency = 0;
@@ -4272,7 +4342,7 @@ public static class Pdfdl {
         int metadata = Pdfprofile.PmWrite(@out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job);
         nome.Port.Cells kept = nome.Port.NewCells();
         int keptN = PdXAnnots(annots, job, kept);
-        int root = PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job);
+        int root = PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job, psheet);
         if (keptN < 0) {
             return -1;
         }

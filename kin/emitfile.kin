@@ -4,7 +4,7 @@
 (ns nome.emitfile
   (:require [nome.sheetplan :refer [ip-check]]
             [nome.settings :refer [sk-of sk-mode sk-up sk-forms-on sk-output-format sk-raster-dpi sk-svg-text]]
-            [nome.pdfjob :refer [jb-option]]
+            [nome.pdfjob :refer [jb-option jb-sheet-of]]
             [nome.formfield :refer [fd-build]]
             [nome.acroform :refer [af-widgets af-w af-w-set afw-page afw-x afw-y afw-w afw-h afw-el afw-row af-margin]]
             [nome.tagged :refer [st-enabled]]
@@ -51,7 +51,7 @@
             [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-one-up ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height]]
             [nome.displaylist :refer [dl-put-transform dl-put-untransform]]
@@ -537,6 +537,8 @@
                        boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
                        fields (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
+(declarefn ef-file-sheeted)
+
 (defn ^:pub ^I32 ef-file-job [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
                           ^Cells imgbytes ^Cells images ^Cells patterns ^Cells gforms ^Cells gbytes
@@ -544,6 +546,18 @@
                           ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
                           ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences ^:mut ^Cells fields
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state]
+  (return (ef-file-sheeted faces keeps kspan uni streams index sizes alphas imgbytes images patterns gforms gbytes
+                           boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
+                           fields job kids pgen gcx state (new-cells))))
+
+(defn ^:pub ^I32 ef-file-sheeted [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
+                          ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
+                          ^Cells imgbytes ^Cells images ^Cells patterns ^Cells gforms ^Cells gbytes
+                          ^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
+                          ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
+                          ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences ^:mut ^Cells fields
+                          ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state ^Cells psheet]
+  (comment "`ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).")
   (if (<= (pd-pages index) 0) (return -1))
   (let [^Cells xref (new-cells) ^Cells base (new-cells) ^Cells tmp (new-cells)
         ^Cells flags (new-cells) ^Cells fbytes (new-cells) ^Cells lo (new-cells)
@@ -572,7 +586,7 @@
                   kids pgen gcx state marks mbytes)
     (if (< (pd-forms-document-body streams index sizes fonts alphas imgbytes images
                 (new-cells) (new-cells) (new-cells) out xref 1 zout ztmp zst zhead zprev zbest ztoks
-                patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text preferences fields job) 0)
+                patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text preferences fields job psheet) 0)
       (do (cells-drop out 0) (return -1))))
   (return (cells-len out)))
 
@@ -689,6 +703,12 @@
     (if (>= choice 0) (return choice)))
   (return (sk-of kind)))
 
+(defn ^I32 ef-wrap-one-up [^Cells job]
+  (comment "P6.6: a one-up sheeted page wraps its own stream unless the job")
+  (comment "chose a sheet, which imposes every page one a side instead.")
+  (if (> (jb-sheet-of job 0) 0) (return 0))
+  (return (ep-one-up)))
+
 (defn ^:pub ^I32 ef-emit-budget [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
                           ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
@@ -724,7 +744,7 @@
         ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
         ^Cells patterns (new-cells) ^Cells gforms (new-cells) ^Cells gbytes (new-cells)
         ^Cells alphas (new-cells) ^Cells keeps (new-cells) ^Cells kspan (new-cells)
-        ^Cells fields (new-cells)]
+        ^Cells fields (new-cells) ^Cells psheet (new-cells)]
     (comment "FILLABLE FORMS (`nome.acroform`): the table first, so each page's")
     (comment "widgets can take their paint as the page is emitted. Two")
     (comment "combinations refuse by name rather than writing a file that")
@@ -741,10 +761,11 @@
       (pd-transform job xform)
       (ep-pages-colour steps colours borders radii paintimages lattice paintindex placed windows
                 frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
-                patterns gforms gbytes alphas keeps kspan tags limit-budget fields xform))
-    (return (ef-file-job faces keeps kspan uni streams index sizes alphas imgbytes images patterns
+                patterns gforms gbytes alphas keeps kspan tags limit-budget fields xform psheet
+                (ef-wrap-one-up job)))
+    (return (ef-file-sheeted faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                     gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
-                    geo prog tags out preferences fields job kids pgen gcx state))))
+                    geo prog tags out preferences fields job kids pgen gcx state psheet))))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex

@@ -2377,6 +2377,62 @@ public final class Margin {
         }
         return any;
     }
+    public static int mgPageSheeting(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, int pages, int prog, int font, int vw, int vh, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        // NO DECLARATION, NO WALK: a sheet that never says `marks` or
+        // `bleed` has no row in either bucket, so every page is the page
+        // box as it was and the per-page cascade is not asked.
+        int r = 0;
+        int seen = 0;
+        while (((r * 7) + 1) < nome.Port.cellsLen(cpg)) {
+            int prop = nome.Port.cellsAt(cpg, (r * 7) + 1);
+            if ((prop == Pagectx.pcxMarksProp()) || (prop == Pagectx.pcxBleedProp())) {
+                seen = 1;
+            }
+            r += 1;
+        }
+        if (seen == 0) {
+            return 0;
+        }
+        nome.Port.Cells pcand = nome.Port.newCells();
+        nome.Port.Bytes v = nome.Port.newBytes();
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        int any = 0;
+        int p = 0;
+        Cssvalues.ctxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+        while (p < pages) {
+            int marks = Pagesize.pzMarksNone();
+            int bleed = Pagesize.pzBleedAuto();
+            mgFrameCands(cpg, geo, p, mgContext(p, prog), pcand);
+            if (mgText(pcand, Pagectx.pcxMarksProp(), cdt, cdx, cdb, v) == 1) {
+                nome.Port.cellsDrop(toks, 0);
+                Csstokens.cssTokenize(toks, nome.Port.bytesBlob(v));
+                int m = Pagectx.pcxMarksValue(nome.Port.bytesBlob(v), toks, 0, nome.Port.cellsLen(toks));
+                if (m >= 0) {
+                    marks = m;
+                }
+            }
+            if (mgText(pcand, Pagectx.pcxBleedProp(), cdt, cdx, cdb, v) == 1) {
+                nome.Port.cellsDrop(toks, 0);
+                Csstokens.cssTokenize(toks, nome.Port.bytesBlob(v));
+                int b = Pagectx.pcxUsed(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, nome.Port.bytesBlob(v), toks, 0, nome.Port.cellsLen(toks), Pagesize.pzBleedAuto());
+                if (b != Pagesize.pzAuto()) {
+                    bleed = b;
+                }
+            }
+            if ((marks != Pagesize.pzMarksNone()) || (Pagesize.pzUsedBleed(bleed, marks) != 0)) {
+                any = 1;
+            }
+            nome.Port.cellsPush(out, marks);
+            nome.Port.cellsPush(out, bleed);
+            p += 1;
+        }
+        if (any == 0) {
+            nome.Port.cellsDrop(out, 0);
+        }
+        return any;
+    }
     public static int mgLayerFixed(nome.Port.Bytes attach, int layer, nome.Port.Cells item) {
         // 1 when the page context's `background-attachment` text says
         // `fixed` for `layer`, reduced modulo its list (B6).

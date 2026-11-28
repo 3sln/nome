@@ -1,9 +1,15 @@
-;; Logical pages to physical sheet sides. No PDF syntax and no host decisions.
+;; Logical pages to physical sheet sides, and (P6.6) the few operators and
+;; box keys a sheet adds around them. No host decisions.
 (ns nome.sheetplan
- (:require [nome.lang :refer [I32 Cells]]
+ (:require [nome.lang :refer [I32 Cells new-cells]]
            [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop]]
-           [nome.impose :refer [im-slots im-sheets im-sides im-order im-ordered
-                                 im-sheet-width im-sheet-height im-page-x im-page-y im-flipped]]
+           [nome.impose :refer [im-slots im-sheets im-sides im-order im-order-sig im-ordered im-gathering
+                                 im-sheet-width im-sheet-height im-page-x im-page-y im-flipped
+                                 im-cut im-fold im-marks im-bleed-box im-trim-box im-band
+                                 im-slot-col im-slot-row im-cols im-rows
+                                 im-blocks im-block-x im-block-y im-block-width im-block-height]]
+           [nome.pagesize :refer [pz-used-bleed pz-marks-none pz-has-crop pz-has-cross]]
+           [nome.pdfwrite :refer [pw-lu pw-int pw-space pw-array-open pw-array-close]]
            [nome.lu :refer [lu-add lu-sub lu-mul lu-min lu-max]]
            [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or panic]]))
 
@@ -15,9 +21,39 @@
 (defn ^:pub ^I32 ip-page-at [^I32 mode ^I32 up ^I32 n ^I32 side ^I32 slot ^I32 flip]
  (return (im-order mode up n (quot side (im-sides mode)) (rem side (im-sides mode)) slot flip)))
 
+(defn ^:pub ^I32 ip-page-at-sig [^I32 mode ^I32 up ^I32 n ^I32 side ^I32 slot ^I32 flip ^I32 sig]
+ (comment "P6.6: the same with `sig` sheets a gathering (0, one gathering).")
+ (return (im-order-sig mode up n (quot side (im-sides mode)) (rem side (im-sides mode)) slot flip sig)))
+
 ;; Four cells per logical page: sheet-side index, sign (+1 or -1), x/y translation.
 ;; All translations are layout units; streams convert them to PDF points once.
-(defn ^:pub ^I32 ip-plan [^Cells sizes ^I32 mode ^I32 up ^I32 flip
+;; P6.6: THE SAME PLAN WITH THE SHEET'S BLEED AND MARKS (css-page-3 7.2, 7.3),
+;; one pair for the whole job because a sheet has one band: every cell grows
+;; by the bleed and the band on each side (`im-cut`), or the block does
+;; (`im-fold`). Nought and none are `ip-plan`'s sheet, cell for cell.
+;; AND A FOLDED JOB'S SIGNATURES AND CREEP: `sig` sheets a gathering (0, one
+;; gathering) and `creep` layout units a sheet nested inside another of its
+;; gathering, each page moved that far toward the fold for every sheet
+;; outside it -- the outermost sheet stays, the innermost moves most. The
+;; trim block, its marks and boxes do not move: creep is the content's.
+;; AND A CHOSEN SHEET (`fw` by `fh`, 0 for none), which the computed one is
+;; centred on -- css-page-3 7.5's first choice -- or refused by name when it
+;; does not fit: 7.4's other choices scale or crop, and a press sheet that
+;; cannot hold the imposition is a job error, not a layout question.
+(defn ^:pub ^I32 ip-offset [^Cells sizes ^I32 n ^I32 mode ^I32 up ^I32 bleed ^I32 marks
+                            ^I32 chosen ^I32 axis]
+ (comment "How far the computed sheet sits in on the chosen one along `axis`.")
+ (if (<= chosen 0) (return 0))
+ (let [^:mut ^I32 m 0 ^:mut ^I32 p 0 ^:mut ^I32 s 0]
+  (while (< p n)
+   (do (if (> (cells-at sizes (+ (* p 2) axis)) m) (set m (cells-at sizes (+ (* p 2) axis))))
+       (set p (+ p 1))))
+  (if (== axis 0) (set s (im-sheet-width mode up m bleed marks)) (set s (im-sheet-height mode up m bleed marks)))
+  (if (< chosen s) (panic "imposition-sheet-too-small"))
+  (return (quot (- chosen s) 2))))
+
+(defn ^:pub ^I32 ip-plan-folded [^Cells sizes ^I32 mode ^I32 up ^I32 flip
+                          ^I32 bleed ^I32 marks ^I32 sig ^I32 creep ^I32 fw ^I32 fh
                           ^:mut ^Cells mapping ^:mut ^Cells sheets]
  (ip-check mode up 0)
  (cells-drop mapping 0) (cells-drop sheets 0)
@@ -29,24 +65,34 @@
        (set ph (lu-max ph (cells-at sizes (+ (* p 2) 1))))
        (cells-push mapping -1) (cells-push mapping 1)
        (cells-push mapping 0) (cells-push mapping 0) (set p (+ p 1))))
-  (let [^I32 sw (im-sheet-width mode up pw 0 0)
-        ^I32 sh (im-sheet-height mode up ph 0 0) ^:mut ^I32 side 0]
+  (let [^:mut ^I32 sw (im-sheet-width mode up pw bleed marks)
+        ^:mut ^I32 sh (im-sheet-height mode up ph bleed marks) ^:mut ^I32 side 0
+        ^I32 ox (ip-offset sizes n mode up bleed marks fw 0)
+        ^I32 oy (ip-offset sizes n mode up bleed marks fh 1)]
+   (if (> fw 0) (do (set sw fw) (set sh fh)))
    (while (< side count)
     (do (cells-push sheets sw) (cells-push sheets sh)
         (let [^:mut ^I32 slot 0 ^I32 turn (im-flipped (rem side sides) flip)]
          (while (< slot (im-slots up))
-          (do (let [^I32 logical (ip-page-at mode up n side slot flip)]
+          (do (let [^I32 logical (ip-page-at-sig mode up n side slot flip sig)]
                (if (>= logical 0)
                 (let [^I32 h (cells-at sizes (+ (* logical 2) 1))
-                      ^:mut ^I32 x (im-page-x mode up slot pw 0 0)
-                      ^:mut ^I32 y (lu-add (im-page-y mode up slot ph 0 0) (lu-sub ph h))
+                      ^:mut ^I32 x (im-page-x mode up slot pw bleed marks)
+                      ^:mut ^I32 y (lu-add (im-page-y mode up slot ph bleed marks) (lu-sub ph h))
                       ^:mut ^I32 sign 1]
                  ;; Smaller pages align at the cell's top left. A turned
                  ;; verso rotates the page about that same cell's center.
                  (if (== turn 1)
                   (do (set sign -1)
                       (set x (lu-add x pw))
-                      (set y (lu-add (im-page-y mode up slot ph 0 0) h))))
+                      (set y (lu-add (im-page-y mode up slot ph bleed marks) h))))
+                 (if (and (== mode (im-fold)) (!= creep 0))
+                  (let [^I32 depth (im-gathering n sig (quot side sides) 2)
+                        ^I32 dx (* creep depth)]
+                   (if (== (im-slot-col slot up) 0)
+                    (set x (+ x dx))
+                    (set x (- x dx)))))
+                 (set x (+ x ox)) (set y (+ y oy))
                  (cells-set mapping (* logical 4) side)
                  (cells-set mapping (+ (* logical 4) 1) sign)
                  (cells-set mapping (+ (* logical 4) 2) x)
@@ -54,6 +100,15 @@
               (set slot (+ slot 1)))))
         (set side (+ side 1)))))
   (return count)))
+
+(defn ^:pub ^I32 ip-plan-marked [^Cells sizes ^I32 mode ^I32 up ^I32 flip
+                          ^I32 bleed ^I32 marks
+                          ^:mut ^Cells mapping ^:mut ^Cells sheets]
+ (return (ip-plan-folded sizes mode up flip bleed marks 0 0 0 0 mapping sheets)))
+
+(defn ^:pub ^I32 ip-plan [^Cells sizes ^I32 mode ^I32 up ^I32 flip
+                          ^:mut ^Cells mapping ^:mut ^Cells sheets]
+ (return (ip-plan-marked sizes mode up flip 0 0 mapping sheets)))
 
 (defn ^:pub ^I32 ip-page [^Cells mapping ^I32 page]
  (if (== (cells-len mapping) 0) (return page))
@@ -83,3 +138,206 @@
   (cells-push out (lu-min ax bx)) (cells-push out (lu-min ay by))
   (cells-push out (lu-max ax bx)) (cells-push out (lu-max ay by)))
  (return 0))
+
+;; ------------------------------------------------- P6.6: marks and boxes
+;;
+;; `psheet` is four cells a logical page -- its page box width and height and
+;; its declared `bleed` and `marks` (`pcx-page-sheet`) -- or empty when no page
+;; has marks or a used bleed, which is every document before P6.6 and keeps
+;; its bytes.
+
+(defn ^:pub ^I32 ip-sheet-stride [] (return 4))
+
+(defn ^:pub ^I32 ip-sheeted [^Cells psheet ^I32 page]
+  (comment "Whether one-up `page` is on a sheet of its own: it has marks or")
+  (comment "a used bleed (css-page-3 7.2's `none` and 7.3's nought are")
+  (comment "the page box as it was).")
+  (if (>= (* (+ page 1) (ip-sheet-stride)) (+ (cells-len psheet) 1))
+    (return 0))
+  (let [^I32 at (* page (ip-sheet-stride))
+        ^I32 marks (cells-at psheet (+ at 3))]
+    (if (!= marks (pz-marks-none)) (return 1))
+    (if (!= (pz-used-bleed (cells-at psheet (+ at 2)) marks) 0) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 ip-job-bleed [^Cells psheet]
+  (comment "An n-up sheet's one bleed: the largest used bleed of any page,")
+  (comment "since the band is the sheet's and every cell must hold its page's.")
+  (let [^:mut ^I32 b 0 ^:mut ^I32 at 0]
+    (while (< at (cells-len psheet))
+      (let [^I32 u (pz-used-bleed (cells-at psheet (+ at 2)) (cells-at psheet (+ at 3)))]
+        (if (> u b) (set b u))
+        (set at (+ at (ip-sheet-stride)))))
+    (return b)))
+
+(defn ^:pub ^I32 ip-job-marks [^Cells psheet]
+  (comment "And its marks: every kind any page asks for.")
+  (let [^:mut ^I32 crop 0 ^:mut ^I32 cross 0 ^:mut ^I32 at 0]
+    (while (< at (cells-len psheet))
+      (do (if (== (pz-has-crop (cells-at psheet (+ at 3))) 1) (set crop 1))
+          (if (== (pz-has-cross (cells-at psheet (+ at 3))) 1) (set cross 2))
+          (set at (+ at (ip-sheet-stride)))))
+    (return (+ crop cross))))
+
+(defn ^I32 ip-ascii [^:mut ^Cells out ^I32 a ^I32 b ^I32 c ^I32 d]
+  (comment "Up to four bytes; a nought is no byte.")
+  (if (> a 0) (cells-push out a)) (if (> b 0) (cells-push out b))
+  (if (> c 0) (cells-push out c)) (if (> d 0) (cells-push out d))
+  (return 0))
+
+(defn ^:pub ^I32 ip-sheet-open [^:mut ^Cells out ^I32 pw ^I32 ph ^I32 bleed ^I32 marks]
+  (comment "The operators ahead of a one-up sheeted page's own: save, move")
+  (comment "the page box in past its bleed and band, and clip to the bleed")
+  (comment "area, because 7.3 says the rendering `is clipped` there.")
+  (comment "`q 1 0 0 1 i i cm -b -b w h re W n`, into `out` emptied first.")
+  (let [^I32 b (pz-used-bleed bleed marks)
+        ^I32 inset (im-page-x (im-cut) 1 0 pw bleed marks)]
+    (cells-drop out 0)
+    (ip-ascii out 113 10 49 32) (ip-ascii out 48 32 48 32) (ip-ascii out 49 32 0 0)
+    (pw-lu out inset) (pw-space out) (pw-lu out inset) (ip-ascii out 32 99 109 10)
+    (pw-lu out (- 0 b)) (pw-space out) (pw-lu out (- 0 b)) (pw-space out)
+    (pw-lu out (lu-add pw (* 2 b))) (pw-space out) (pw-lu out (lu-add ph (* 2 b)))
+    (ip-ascii out 32 114 101 32) (ip-ascii out 87 32 110 10))
+  (return (cells-len out)))
+
+(defn ^:pub ^I32 ip-marks-ops [^:mut ^Cells out ^I32 mode ^I32 up ^I32 pw ^I32 ph
+                               ^I32 bleed ^I32 marks ^I32 ox ^I32 oy]
+  (comment "Every mark `im-marks` answers for this sheet, appended to `out`")
+  (comment "as stroked segments in the sheet's own space: an artifact (ISO")
+  (comment "32000-1 14.8.2.2, so tagged output reads it as no content),")
+  (comment "0.25 pt DeviceGray black. Answers how many segments.")
+  (let [^Cells segs (new-cells) ^I32 n (im-marks segs mode up pw ph bleed marks)
+        ^:mut ^I32 k 0]
+    (if (== n 0) (return 0))
+    (ip-ascii out 47 65 114 116) (ip-ascii out 105 102 97 99) (ip-ascii out 116 32 66 77)
+    (ip-ascii out 67 32 113 32) (ip-ascii out 48 32 71 32) (ip-ascii out 48 46 50 53)
+    (ip-ascii out 32 119 10 0)
+    (if (or (!= ox 0) (!= oy 0))
+      (do (ip-ascii out 49 32 48 32) (ip-ascii out 48 32 49 32)
+          (pw-lu out ox) (pw-space out) (pw-lu out oy) (ip-ascii out 32 99 109 10)))
+    (while (< k n)
+      (do (pw-lu out (cells-at segs (* k 4))) (pw-space out)
+          (pw-lu out (cells-at segs (+ (* k 4) 1))) (ip-ascii out 32 109 32 0)
+          (pw-lu out (cells-at segs (+ (* k 4) 2))) (pw-space out)
+          (pw-lu out (cells-at segs (+ (* k 4) 3))) (ip-ascii out 32 108 32 83)
+          (ip-ascii out 10 0 0 0)
+          (set k (+ k 1))))
+    (ip-ascii out 81 32 69 77) (ip-ascii out 67 10 0 0)
+    (return n)))
+
+(defn ^:pub ^I32 ip-sheet-close [^:mut ^Cells out ^I32 pw ^I32 ph ^I32 bleed ^I32 marks]
+  (comment "After a one-up sheeted page's operators: restore, then its marks.")
+  (ip-ascii out 10 81 10 0)
+  (ip-marks-ops out (im-cut) 1 pw ph bleed marks 0 0)
+  (return (cells-len out)))
+
+;; P6.6: ISO 32000-1 14.11.2's boxes a sheet side writes beside its MediaBox,
+;; `ip-box-stride` cells a side: which are written (bit 0 BleedBox, bit 1
+;; TrimBox), then each rectangle's four cells (x0 y0 x1 y1, layout units, the
+;; sheet's PDF space). `nome.impose` decides which say anything (a box equal
+;; to its default is not written). THE PDF/X WRITER READS THEM HERE: a
+;; one-up sheeted page's TrimBox is its page box and its BleedBox the page
+;; box grown by the used bleed.
+(defn ^:pub ^I32 ip-box-stride [] (return 9))
+
+(defn ^I32 ip-even [^I32 k ^I32 ox ^I32 oy]
+  (comment "A rectangle's cell k moves by ox (x cells, even k) or oy.")
+  (if (== (rem k 2) 0) (return ox))
+  (return oy))
+
+(defn ^:pub ^I32 ip-boxes-on [^:mut ^Cells out ^I32 mode ^I32 up ^I32 pw ^I32 ph
+                           ^I32 bleed ^I32 marks ^I32 ox ^I32 oy ^I32 chosen]
+  (comment "One side's row onto `out`, on a sheet `chosen` (1) or computed")
+  (comment "(0), the computed one at (ox, oy) on it. Answers its flags. On a")
+  (comment "chosen sheet the boxes differ from the media box, so both are")
+  (comment "written: the bleed box the computed sheet less its band, the")
+  (comment "trim box where there is one block.")
+  (let [^Cells bb (new-cells) ^Cells tb (new-cells) ^:mut ^I32 flags 0 ^:mut ^I32 k 0]
+    (if (== (im-bleed-box bb mode up pw ph bleed marks) 1) (set flags 1))
+    (if (== (im-trim-box tb mode up pw ph bleed marks) 1) (set flags (+ flags 2)))
+    (if (== chosen 1)
+      (let [^I32 band (im-band marks)]
+        (if (== (rem flags 2) 0)
+          (do (cells-drop bb 0)
+              (cells-push bb band) (cells-push bb band)
+              (cells-push bb (- (im-sheet-width mode up pw bleed marks) band))
+              (cells-push bb (- (im-sheet-height mode up ph bleed marks) band))
+              (set flags (+ flags 1))))
+        (if (and (< flags 2) (== (im-blocks mode up) 1))
+          (do (cells-drop tb 0)
+              (cells-push tb (im-block-x mode up 0 pw bleed marks))
+              (cells-push tb (im-block-y mode up 0 ph bleed marks))
+              (cells-push tb (+ (im-block-x mode up 0 pw bleed marks) (im-block-width mode up pw)))
+              (cells-push tb (+ (im-block-y mode up 0 ph bleed marks) (im-block-height mode up ph)))
+              (set flags (+ flags 2))))))
+    (cells-push out flags)
+    (while (< k 4)
+      (do (if (> (cells-len bb) 0) (cells-push out (+ (cells-at bb k) (ip-even k ox oy))) (cells-push out 0))
+          (set k (+ k 1))))
+    (set k 0)
+    (while (< k 4)
+      (do (if (> (cells-len tb) 0) (cells-push out (+ (cells-at tb k) (ip-even k ox oy))) (cells-push out 0))
+          (set k (+ k 1))))
+    (return flags)))
+
+(defn ^:pub ^I32 ip-boxes [^:mut ^Cells out ^I32 mode ^I32 up ^I32 pw ^I32 ph
+                           ^I32 bleed ^I32 marks]
+  (return (ip-boxes-on out mode up pw ph bleed marks 0 0 0)))
+
+(defn ^:pub ^I32 ip-box-of [^Cells pboxes ^I32 side ^I32 field]
+  (comment "Cell `field` of a side's row, or 0 when there is no row: no box.")
+  (let [^I32 at (+ (* side (ip-box-stride)) field)]
+    (if (or (< side 0) (>= at (cells-len pboxes))) (return 0))
+    (return (cells-at pboxes at))))
+
+(defn ^:pub ^I32 ip-write-boxes [^:mut ^Cells out ^Cells pboxes ^I32 side]
+  (comment "`/BleedBox [..] /TrimBox [..] ` for one side, as its flags say.")
+  (let [^I32 flags (ip-box-of pboxes side 0) ^:mut ^I32 which 0]
+    (while (< which 2)
+      (do (if (== (rem (quot flags (+ which 1)) 2) 1)
+            (let [^I32 at (+ 1 (* which 4)) ^:mut ^I32 k 0]
+              (cells-push out 47)
+              (if (== which 0)
+                (do (ip-ascii out 66 108 101 101) (ip-ascii out 100 0 0 0))
+                (ip-ascii out 84 114 105 109))
+              (ip-ascii out 66 111 120 32)
+              (pw-array-open out)
+              (while (< k 4)
+                (do (if (> k 0) (pw-space out))
+                    (pw-lu out (ip-box-of pboxes side (+ at k)))
+                    (set k (+ k 1))))
+              (pw-array-close out) (pw-space out)))
+          (set which (+ which 1))))
+    (return flags)))
+
+(defn ^:pub ^I32 ip-cell [^Cells sizes ^I32 n ^I32 axis]
+  (comment "An n-up cell's width (axis 0) or height (1): the largest page's.")
+  (let [^:mut ^I32 m 0 ^:mut ^I32 p 0]
+    (while (< p n)
+      (do (if (> (cells-at sizes (+ (* p 2) axis)) m) (set m (cells-at sizes (+ (* p 2) axis))))
+          (set p (+ p 1))))
+    (return m)))
+
+(defn ^:pub ^I32 ip-fold-clip [^:mut ^Cells out ^I32 mode ^I32 up ^I32 slot ^I32 cw ^I32 ch
+                               ^I32 bleed ^I32 marks ^I32 ox ^I32 oy]
+  (comment "A FOLDED page bleeds only past the block's edge: its neighbour")
+  (comment "abuts it across the fold, so its bleed area is its cell grown on")
+  (comment "the sides that are the block's outside. `re W n` in sheet space,")
+  (comment "ahead of the placement's `cm`, or nothing when there is no")
+  (comment "bleed or the pages are cut apart (each Form's BBox is its clip).")
+  (let [^I32 b (pz-used-bleed bleed marks)]
+    (if (or (!= mode (im-fold)) (== b 0)) (return 0))
+    (let [^I32 col (im-slot-col slot up) ^I32 row (im-slot-row slot up)
+          ^:mut ^I32 x0 (im-page-x mode up slot cw bleed marks)
+          ^:mut ^I32 y0 (im-page-y mode up slot ch bleed marks)
+          ^:mut ^I32 x1 0 ^:mut ^I32 y1 0]
+      (set x0 (+ x0 ox)) (set y0 (+ y0 oy))
+      (set x1 (+ x0 cw)) (set y1 (+ y0 ch))
+      (if (== col 0) (set x0 (- x0 b)))
+      (if (== col (- (im-cols up) 1)) (set x1 (+ x1 b)))
+      (if (== row 0) (set y1 (+ y1 b)))
+      (if (== row (- (im-rows up) 1)) (set y0 (- y0 b)))
+      (pw-lu out x0) (pw-space out) (pw-lu out y0) (pw-space out)
+      (pw-lu out (- x1 x0)) (pw-space out) (pw-lu out (- y1 y0))
+      (ip-ascii out 32 114 101 32) (ip-ascii out 87 32 110 32)
+      (return 1))))

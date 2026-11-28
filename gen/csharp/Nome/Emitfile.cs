@@ -624,6 +624,10 @@ public static class Emitfile {
         return EfFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
     }
     public static int EfFileJob(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells tags, nome.Port.Cells @out, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state) {
+        return EfFileSheeted(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, nome.Port.NewCells());
+    }
+    public static int EfFileSheeted(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells tags, nome.Port.Cells @out, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells psheet) {
+        // `ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).
         if (Pdfdl.PdPages(index) <= 0) {
             return -1;
         }
@@ -675,7 +679,7 @@ public static class Emitfile {
             EfWidgets(geo, prog, fields, annots, tags);
         }
         EfBookmarks(boxes, nodes, attrs, text, t, rows, placed, geo, prog, Pdfdl.PdPages(index), kids, pgen, gcx, state, marks, mbytes);
-        if (Pdfdl.PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), @out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, nome.Port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields, job) < 0) {
+        if (Pdfdl.PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), @out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, nome.Port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields, job, psheet) < 0) {
             nome.Port.CellsDrop(@out, 0);
             return -1;
         }
@@ -823,6 +827,14 @@ public static class Emitfile {
         }
         return Settings.SkOf(kind);
     }
+    internal static int EfWrapOneUp(nome.Port.Cells job) {
+        // P6.6: a one-up sheeted page wraps its own stream unless the job
+        // chose a sheet, which imposes every page one a side instead.
+        if (Pdfjob.JbSheetOf(job, 0) > 0) {
+            return 0;
+        }
+        return Emitloop.EpOneUp();
+    }
     public static int EfEmitBudget(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells @out, nome.Port.Cells limitBudget, nome.Port.Cells preferences) {
         return EfEmitJob(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, limitBudget, preferences, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
     }
@@ -847,6 +859,7 @@ public static class Emitfile {
         nome.Port.Cells keeps = nome.Port.NewCells();
         nome.Port.Cells kspan = nome.Port.NewCells();
         nome.Port.Cells fields = nome.Port.NewCells();
+        nome.Port.Cells psheet = nome.Port.NewCells();
         // FILLABLE FORMS (`nome.acroform`): the table first, so each page's
         // widgets can take their paint as the page is emitted. Two
         // combinations refuse by name rather than writing a file that
@@ -867,8 +880,8 @@ public static class Emitfile {
         EfImageRows(pictures, imgbytes, images);
         nome.Port.Cells xform = nome.Port.NewCells();
         Pdfdl.PdTransform(job, xform);
-        Emitloop.EpPagesColour(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform);
-        return EfFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state);
+        Emitloop.EpPagesColour(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, EfWrapOneUp(job));
+        return EfFileSheeted(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out, preferences, fields, job, kids, pgen, gcx, state, psheet);
     }
     public static int EfEmit(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells @out) {
         return EfEmitBudget(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, @out, nome.Port.NewCells(), nome.Port.NewCells());

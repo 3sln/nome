@@ -19,6 +19,9 @@ variables; wasm uses configuration without an environment.
 | `n-up` | `1` | Integer from 1 through 64 page boxes per sheet side |
 | `imposition` | `cut` | `fold` requires two-up; see below |
 | `duplex` | `simplex` | `flip-long-edge`, `flip-short-edge` |
+| `signature` | whole job | Sheets nested into one folded gathering, 1 through 256; see below |
+| `creep` | none | A length (`0.1mm`, `0.25pt`; `pt`, `mm`, `in`, `px`) each nested folded sheet moves its pages toward the fold |
+| `sheet-size` | computed | `WIDTH HEIGHT` (e.g. `420mm 297mm`): the press sheet an imposition is centred on |
 | `forms` | `static` | `interactive` makes HTML controls fillable AcroForm fields; see below |
 | `encryption` | `none` | `aes-256` writes the ISO 32000-2 revision 6 security handler; see below |
 | `user-password` | none | Text needed to open an encrypted file; needs `encryption: aes-256` |
@@ -173,6 +176,43 @@ extensions are enabled. Default simplex alone adds no viewer preference.
 URI annotations move with their logical page. Internal links and outline
 destinations target the physical sheet side and transformed x/y location.
 Outlines retain their logical hierarchy and order, including folio ordering.
+
+`imposition: fold` nests every sheet into one saddle-stitched gathering by
+default. `signature: N` gathers N sheets at a time instead, each gathering
+ordered as its own folio and the blank padding at the end of the job.
+`creep` moves the pages of a sheet nested inside others toward the fold by
+the given length for every sheet outside it; the trim block, its marks and
+boxes stay where they are. `sheet-size` centres the computed sheet on a press
+sheet of that size (css-page-3 7.5), one-up included (each page then becomes a
+Form, so tagged output refuses as with n-up); a computed sheet larger than the
+chosen one refuses `imposition-sheet-too-small`. The CLI spells the common
+cases as `--impose booklet` (fold, two-up, `flip-short-edge`), `--impose
+nup=N` and `--impose none`.
+
+```sh unverified: illustrative command for a built CLI
+nome book.html -o booklet.pdf --impose booklet --setting signature=4 --setting creep=0.1mm --setting "sheet-size=420mm 297mm"
+```
+
+### Crop marks, registration marks and bleed
+
+css-page-3's `@page` descriptors `marks: crop | cross | crop cross | none`
+and `bleed: auto | <length>` are document style, not job settings, and work
+in every imposition. A page with marks or a non-zero bleed (`auto` is 6pt with
+`crop`, else 0) becomes a sheet: the page box is moved in past its bleed and a
+6pt mark band, its content is clipped to the bleed area, and the page
+background (the `@page` context's own) extends over the bleed area. Crop marks
+extend every page-box edge outward from the bleed edge; registration crosses
+sit outside the middle of each side of the trim block. The page writes
+`BleedBox` (the sheet less the mark band) and `TrimBox` (the finished page)
+when they differ from its `MediaBox`; links and destinations move with the
+content. Marks are 0.25pt black strokes marked as artifacts, so PDF/UA and
+PDF/A output stays valid. Under n-up the sheet takes the largest bleed and
+every mark any page asks for; a cut multi-up sheet writes no single
+`TrimBox`. PNG and SVG pages are the page box alone.
+
+```text unverified: illustrative CSS or maintainer command; outside packaged quickstarts
+@page { marks: crop cross; bleed: 3mm }
+```
 
 Tagged PDF with n-up greater than one refuses with `imposition-tagged-pdf`,
 including PDF/UA and the tagged PDF/A profiles. ISO 32000's marked-content and

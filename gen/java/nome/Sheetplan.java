@@ -17,7 +17,35 @@ public final class Sheetplan {
     public static int ipPageAt(int mode, int up, int n, int side, int slot, int flip) {
         return Impose.imOrder(mode, up, n, side / Impose.imSides(mode), side % Impose.imSides(mode), slot, flip);
     }
-    public static int ipPlan(nome.Port.Cells sizes, int mode, int up, int flip, nome.Port.Cells mapping, nome.Port.Cells sheets) {
+    public static int ipPageAtSig(int mode, int up, int n, int side, int slot, int flip, int sig) {
+        // P6.6: the same with `sig` sheets a gathering (0, one gathering).
+        return Impose.imOrderSig(mode, up, n, side / Impose.imSides(mode), side % Impose.imSides(mode), slot, flip, sig);
+    }
+    public static int ipOffset(nome.Port.Cells sizes, int n, int mode, int up, int bleed, int marks, int chosen, int axis) {
+        // How far the computed sheet sits in on the chosen one along `axis`.
+        if (chosen <= 0) {
+            return 0;
+        }
+        int m = 0;
+        int p = 0;
+        int s = 0;
+        while (p < n) {
+            if (nome.Port.cellsAt(sizes, (p * 2) + axis) > m) {
+                m = nome.Port.cellsAt(sizes, (p * 2) + axis);
+            }
+            p += 1;
+        }
+        if (axis == 0) {
+            s = Impose.imSheetWidth(mode, up, m, bleed, marks);
+        } else {
+            s = Impose.imSheetHeight(mode, up, m, bleed, marks);
+        }
+        if (chosen < s) {
+            throw new IllegalArgumentException("imposition-sheet-too-small");
+        }
+        return (chosen - s) / 2;
+    }
+    public static int ipPlanFolded(nome.Port.Cells sizes, int mode, int up, int flip, int bleed, int marks, int sig, int creep, int fw, int fh, nome.Port.Cells mapping, nome.Port.Cells sheets) {
         ipCheck(mode, up, 0);
         nome.Port.cellsDrop(mapping, 0);
         nome.Port.cellsDrop(sheets, 0);
@@ -36,26 +64,43 @@ public final class Sheetplan {
             nome.Port.cellsPush(mapping, 0);
             p += 1;
         }
-        int sw = Impose.imSheetWidth(mode, up, pw, 0, 0);
-        int sh = Impose.imSheetHeight(mode, up, ph, 0, 0);
+        int sw = Impose.imSheetWidth(mode, up, pw, bleed, marks);
+        int sh = Impose.imSheetHeight(mode, up, ph, bleed, marks);
         int side = 0;
+        int ox = ipOffset(sizes, n, mode, up, bleed, marks, fw, 0);
+        int oy = ipOffset(sizes, n, mode, up, bleed, marks, fh, 1);
+        if (fw > 0) {
+            sw = fw;
+            sh = fh;
+        }
         while (side < count) {
             nome.Port.cellsPush(sheets, sw);
             nome.Port.cellsPush(sheets, sh);
             int slot = 0;
             int turn = Impose.imFlipped(side % sides, flip);
             while (slot < Impose.imSlots(up)) {
-                int logical = ipPageAt(mode, up, n, side, slot, flip);
+                int logical = ipPageAtSig(mode, up, n, side, slot, flip, sig);
                 if (logical >= 0) {
                     int h = nome.Port.cellsAt(sizes, (logical * 2) + 1);
-                    int x = Impose.imPageX(mode, up, slot, pw, 0, 0);
-                    int y = Lu.luAdd(Impose.imPageY(mode, up, slot, ph, 0, 0), Lu.luSub(ph, h));
+                    int x = Impose.imPageX(mode, up, slot, pw, bleed, marks);
+                    int y = Lu.luAdd(Impose.imPageY(mode, up, slot, ph, bleed, marks), Lu.luSub(ph, h));
                     int sign = 1;
                     if (turn == 1) {
                         sign = -1;
                         x = Lu.luAdd(x, pw);
-                        y = Lu.luAdd(Impose.imPageY(mode, up, slot, ph, 0, 0), h);
+                        y = Lu.luAdd(Impose.imPageY(mode, up, slot, ph, bleed, marks), h);
                     }
+                    if ((mode == Impose.imFold()) && (creep != 0)) {
+                        int depth = Impose.imGathering(n, sig, side / sides, 2);
+                        int dx = creep * depth;
+                        if (Impose.imSlotCol(slot, up) == 0) {
+                            x += dx;
+                        } else {
+                            x -= dx;
+                        }
+                    }
+                    x += ox;
+                    y += oy;
                     nome.Port.cellsSet(mapping, logical * 4, side);
                     nome.Port.cellsSet(mapping, (logical * 4) + 1, sign);
                     nome.Port.cellsSet(mapping, (logical * 4) + 2, x);
@@ -66,6 +111,12 @@ public final class Sheetplan {
             side += 1;
         }
         return count;
+    }
+    public static int ipPlanMarked(nome.Port.Cells sizes, int mode, int up, int flip, int bleed, int marks, nome.Port.Cells mapping, nome.Port.Cells sheets) {
+        return ipPlanFolded(sizes, mode, up, flip, bleed, marks, 0, 0, 0, 0, mapping, sheets);
+    }
+    public static int ipPlan(nome.Port.Cells sizes, int mode, int up, int flip, nome.Port.Cells mapping, nome.Port.Cells sheets) {
+        return ipPlanMarked(sizes, mode, up, flip, 0, 0, mapping, sheets);
     }
     public static int ipPage(nome.Port.Cells mapping, int page) {
         if (nome.Port.cellsLen(mapping) == 0) {
@@ -104,5 +155,307 @@ public final class Sheetplan {
         nome.Port.cellsPush(out, Lu.luMax(ax, bx));
         nome.Port.cellsPush(out, Lu.luMax(ay, by));
         return 0;
+    }
+    public static int ipSheetStride() {
+        return 4;
+    }
+    public static int ipSheeted(nome.Port.Cells psheet, int page) {
+        // Whether one-up `page` is on a sheet of its own: it has marks or
+        // a used bleed (css-page-3 7.2's `none` and 7.3's nought are
+        // the page box as it was).
+        if (((page + 1) * ipSheetStride()) >= (nome.Port.cellsLen(psheet) + 1)) {
+            return 0;
+        }
+        int at = page * ipSheetStride();
+        int marks = nome.Port.cellsAt(psheet, at + 3);
+        if (marks != Pagesize.pzMarksNone()) {
+            return 1;
+        }
+        if (Pagesize.pzUsedBleed(nome.Port.cellsAt(psheet, at + 2), marks) != 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ipJobBleed(nome.Port.Cells psheet) {
+        // An n-up sheet's one bleed: the largest used bleed of any page,
+        // since the band is the sheet's and every cell must hold its page's.
+        int b = 0;
+        int at = 0;
+        while (at < nome.Port.cellsLen(psheet)) {
+            int u = Pagesize.pzUsedBleed(nome.Port.cellsAt(psheet, at + 2), nome.Port.cellsAt(psheet, at + 3));
+            if (u > b) {
+                b = u;
+            }
+            at += ipSheetStride();
+        }
+        return b;
+    }
+    public static int ipJobMarks(nome.Port.Cells psheet) {
+        // And its marks: every kind any page asks for.
+        int crop = 0;
+        int cross = 0;
+        int at = 0;
+        while (at < nome.Port.cellsLen(psheet)) {
+            if (Pagesize.pzHasCrop(nome.Port.cellsAt(psheet, at + 3)) == 1) {
+                crop = 1;
+            }
+            if (Pagesize.pzHasCross(nome.Port.cellsAt(psheet, at + 3)) == 1) {
+                cross = 2;
+            }
+            at += ipSheetStride();
+        }
+        return crop + cross;
+    }
+    public static int ipAscii(nome.Port.Cells out, int a, int b, int c, int d) {
+        // Up to four bytes; a nought is no byte.
+        if (a > 0) {
+            nome.Port.cellsPush(out, a);
+        }
+        if (b > 0) {
+            nome.Port.cellsPush(out, b);
+        }
+        if (c > 0) {
+            nome.Port.cellsPush(out, c);
+        }
+        if (d > 0) {
+            nome.Port.cellsPush(out, d);
+        }
+        return 0;
+    }
+    public static int ipSheetOpen(nome.Port.Cells out, int pw, int ph, int bleed, int marks) {
+        // The operators ahead of a one-up sheeted page's own: save, move
+        // the page box in past its bleed and band, and clip to the bleed
+        // area, because 7.3 says the rendering `is clipped` there.
+        // `q 1 0 0 1 i i cm -b -b w h re W n`, into `out` emptied first.
+        int b = Pagesize.pzUsedBleed(bleed, marks);
+        int inset = Impose.imPageX(Impose.imCut(), 1, 0, pw, bleed, marks);
+        nome.Port.cellsDrop(out, 0);
+        ipAscii(out, 113, 10, 49, 32);
+        ipAscii(out, 48, 32, 48, 32);
+        ipAscii(out, 49, 32, 0, 0);
+        Pdfwrite.pwLu(out, inset);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, inset);
+        ipAscii(out, 32, 99, 109, 10);
+        Pdfwrite.pwLu(out, 0 - b);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, 0 - b);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, Lu.luAdd(pw, 2 * b));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, Lu.luAdd(ph, 2 * b));
+        ipAscii(out, 32, 114, 101, 32);
+        ipAscii(out, 87, 32, 110, 10);
+        return nome.Port.cellsLen(out);
+    }
+    public static int ipMarksOps(nome.Port.Cells out, int mode, int up, int pw, int ph, int bleed, int marks, int ox, int oy) {
+        // Every mark `im-marks` answers for this sheet, appended to `out`
+        // as stroked segments in the sheet's own space: an artifact (ISO
+        // 32000-1 14.8.2.2, so tagged output reads it as no content),
+        // 0.25 pt DeviceGray black. Answers how many segments.
+        nome.Port.Cells segs = nome.Port.newCells();
+        int n = Impose.imMarks(segs, mode, up, pw, ph, bleed, marks);
+        int k = 0;
+        if (n == 0) {
+            return 0;
+        }
+        ipAscii(out, 47, 65, 114, 116);
+        ipAscii(out, 105, 102, 97, 99);
+        ipAscii(out, 116, 32, 66, 77);
+        ipAscii(out, 67, 32, 113, 32);
+        ipAscii(out, 48, 32, 71, 32);
+        ipAscii(out, 48, 46, 50, 53);
+        ipAscii(out, 32, 119, 10, 0);
+        if ((ox != 0) || (oy != 0)) {
+            ipAscii(out, 49, 32, 48, 32);
+            ipAscii(out, 48, 32, 49, 32);
+            Pdfwrite.pwLu(out, ox);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwLu(out, oy);
+            ipAscii(out, 32, 99, 109, 10);
+        }
+        while (k < n) {
+            Pdfwrite.pwLu(out, nome.Port.cellsAt(segs, k * 4));
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwLu(out, nome.Port.cellsAt(segs, (k * 4) + 1));
+            ipAscii(out, 32, 109, 32, 0);
+            Pdfwrite.pwLu(out, nome.Port.cellsAt(segs, (k * 4) + 2));
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwLu(out, nome.Port.cellsAt(segs, (k * 4) + 3));
+            ipAscii(out, 32, 108, 32, 83);
+            ipAscii(out, 10, 0, 0, 0);
+            k += 1;
+        }
+        ipAscii(out, 81, 32, 69, 77);
+        ipAscii(out, 67, 10, 0, 0);
+        return n;
+    }
+    public static int ipSheetClose(nome.Port.Cells out, int pw, int ph, int bleed, int marks) {
+        // After a one-up sheeted page's operators: restore, then its marks.
+        ipAscii(out, 10, 81, 10, 0);
+        ipMarksOps(out, Impose.imCut(), 1, pw, ph, bleed, marks, 0, 0);
+        return nome.Port.cellsLen(out);
+    }
+    public static int ipBoxStride() {
+        return 9;
+    }
+    public static int ipEven(int k, int ox, int oy) {
+        // A rectangle's cell k moves by ox (x cells, even k) or oy.
+        if ((k % 2) == 0) {
+            return ox;
+        }
+        return oy;
+    }
+    public static int ipBoxesOn(nome.Port.Cells out, int mode, int up, int pw, int ph, int bleed, int marks, int ox, int oy, int chosen) {
+        // One side's row onto `out`, on a sheet `chosen` (1) or computed
+        // (0), the computed one at (ox, oy) on it. Answers its flags. On a
+        // chosen sheet the boxes differ from the media box, so both are
+        // written: the bleed box the computed sheet less its band, the
+        // trim box where there is one block.
+        nome.Port.Cells bb = nome.Port.newCells();
+        nome.Port.Cells tb = nome.Port.newCells();
+        int flags = 0;
+        int k = 0;
+        if (Impose.imBleedBox(bb, mode, up, pw, ph, bleed, marks) == 1) {
+            flags = 1;
+        }
+        if (Impose.imTrimBox(tb, mode, up, pw, ph, bleed, marks) == 1) {
+            flags += 2;
+        }
+        if (chosen == 1) {
+            int band = Impose.imBand(marks);
+            if ((flags % 2) == 0) {
+                nome.Port.cellsDrop(bb, 0);
+                nome.Port.cellsPush(bb, band);
+                nome.Port.cellsPush(bb, band);
+                nome.Port.cellsPush(bb, Impose.imSheetWidth(mode, up, pw, bleed, marks) - band);
+                nome.Port.cellsPush(bb, Impose.imSheetHeight(mode, up, ph, bleed, marks) - band);
+                flags += 1;
+            }
+            if ((flags < 2) && (Impose.imBlocks(mode, up) == 1)) {
+                nome.Port.cellsDrop(tb, 0);
+                nome.Port.cellsPush(tb, Impose.imBlockX(mode, up, 0, pw, bleed, marks));
+                nome.Port.cellsPush(tb, Impose.imBlockY(mode, up, 0, ph, bleed, marks));
+                nome.Port.cellsPush(tb, Impose.imBlockX(mode, up, 0, pw, bleed, marks) + Impose.imBlockWidth(mode, up, pw));
+                nome.Port.cellsPush(tb, Impose.imBlockY(mode, up, 0, ph, bleed, marks) + Impose.imBlockHeight(mode, up, ph));
+                flags += 2;
+            }
+        }
+        nome.Port.cellsPush(out, flags);
+        while (k < 4) {
+            if (nome.Port.cellsLen(bb) > 0) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(bb, k) + ipEven(k, ox, oy));
+            } else {
+                nome.Port.cellsPush(out, 0);
+            }
+            k += 1;
+        }
+        k = 0;
+        while (k < 4) {
+            if (nome.Port.cellsLen(tb) > 0) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(tb, k) + ipEven(k, ox, oy));
+            } else {
+                nome.Port.cellsPush(out, 0);
+            }
+            k += 1;
+        }
+        return flags;
+    }
+    public static int ipBoxes(nome.Port.Cells out, int mode, int up, int pw, int ph, int bleed, int marks) {
+        return ipBoxesOn(out, mode, up, pw, ph, bleed, marks, 0, 0, 0);
+    }
+    public static int ipBoxOf(nome.Port.Cells pboxes, int side, int field) {
+        // Cell `field` of a side's row, or 0 when there is no row: no box.
+        int at = (side * ipBoxStride()) + field;
+        if ((side < 0) || (at >= nome.Port.cellsLen(pboxes))) {
+            return 0;
+        }
+        return nome.Port.cellsAt(pboxes, at);
+    }
+    public static int ipWriteBoxes(nome.Port.Cells out, nome.Port.Cells pboxes, int side) {
+        // `/BleedBox [..] /TrimBox [..] ` for one side, as its flags say.
+        int flags = ipBoxOf(pboxes, side, 0);
+        int which = 0;
+        while (which < 2) {
+            if (((flags / (which + 1)) % 2) == 1) {
+                int at = 1 + (which * 4);
+                int k = 0;
+                nome.Port.cellsPush(out, 47);
+                if (which == 0) {
+                    ipAscii(out, 66, 108, 101, 101);
+                    ipAscii(out, 100, 0, 0, 0);
+                } else {
+                    ipAscii(out, 84, 114, 105, 109);
+                }
+                ipAscii(out, 66, 111, 120, 32);
+                Pdfwrite.pwArrayOpen(out);
+                while (k < 4) {
+                    if (k > 0) {
+                        Pdfwrite.pwSpace(out);
+                    }
+                    Pdfwrite.pwLu(out, ipBoxOf(pboxes, side, at + k));
+                    k += 1;
+                }
+                Pdfwrite.pwArrayClose(out);
+                Pdfwrite.pwSpace(out);
+            }
+            which += 1;
+        }
+        return flags;
+    }
+    public static int ipCell(nome.Port.Cells sizes, int n, int axis) {
+        // An n-up cell's width (axis 0) or height (1): the largest page's.
+        int m = 0;
+        int p = 0;
+        while (p < n) {
+            if (nome.Port.cellsAt(sizes, (p * 2) + axis) > m) {
+                m = nome.Port.cellsAt(sizes, (p * 2) + axis);
+            }
+            p += 1;
+        }
+        return m;
+    }
+    public static int ipFoldClip(nome.Port.Cells out, int mode, int up, int slot, int cw, int ch, int bleed, int marks, int ox, int oy) {
+        // A FOLDED page bleeds only past the block's edge: its neighbour
+        // abuts it across the fold, so its bleed area is its cell grown on
+        // the sides that are the block's outside. `re W n` in sheet space,
+        // ahead of the placement's `cm`, or nothing when there is no
+        // bleed or the pages are cut apart (each Form's BBox is its clip).
+        int b = Pagesize.pzUsedBleed(bleed, marks);
+        if ((mode != Impose.imFold()) || (b == 0)) {
+            return 0;
+        }
+        int col = Impose.imSlotCol(slot, up);
+        int row = Impose.imSlotRow(slot, up);
+        int x0 = Impose.imPageX(mode, up, slot, cw, bleed, marks);
+        int y0 = Impose.imPageY(mode, up, slot, ch, bleed, marks);
+        int x1 = 0;
+        int y1 = 0;
+        x0 += ox;
+        y0 += oy;
+        x1 = x0 + cw;
+        y1 = y0 + ch;
+        if (col == 0) {
+            x0 -= b;
+        }
+        if (col == (Impose.imCols(up) - 1)) {
+            x1 += b;
+        }
+        if (row == 0) {
+            y1 += b;
+        }
+        if (row == (Impose.imRows(up) - 1)) {
+            y0 -= b;
+        }
+        Pdfwrite.pwLu(out, x0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, y0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, x1 - x0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, y1 - y0);
+        ipAscii(out, 32, 114, 101, 32);
+        ipAscii(out, 87, 32, 110, 32);
+        return 1;
     }
 }

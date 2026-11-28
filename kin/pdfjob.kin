@@ -25,11 +25,11 @@
   (:require [nome.lang :refer [I32 Cells Blob new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop blob-len blob-u8]]
             [nome.colourwords :refer [xw-blob xw-cells xw-set-color-conversion xw-cmyk xw-x1a xw-x3 xw-x4]]
-            [nome.cryptwords :refer [cw-blob cw-cells cw-set-encryption cw-none cw-aes-256
+            [nome.cryptwords :refer [cw-blob cw-cells cw-set-encryption cw-set-signature cw-none cw-aes-256
                                      cw-on cw-all cw-perm-print cw-fx-minimum
                                      cw-rel-source cw-rel-unspecified]]
             [kin.lang :refer [defn return let set while if do comment panic
-                              + - * < > <= >= == != and or bit-or]]))
+                              + - * < > <= >= == != and or bit-or quot]]))
 
 ;; The kinds, in `nome.cryptwords`' order of their names.
 (defn ^:pub ^I32 jb-encryption [] (return 0))
@@ -42,10 +42,14 @@
 (defn ^:pub ^I32 jb-color-conversion [] (return 6))
 (defn ^:pub ^I32 jb-pdf-x [] (return 7))
 (defn ^:pub ^I32 jb-output-condition [] (return 8))
-(defn ^:pub ^I32 jb-kinds [] (return 9))
+;; P6.6, in `nome.cryptwords`' order of their names (after object-streams).
+(defn ^:pub ^I32 jb-signature [] (return 9))
+(defn ^:pub ^I32 jb-creep [] (return 10))
+(defn ^:pub ^I32 jb-sheet-size [] (return 11))
+(defn ^:pub ^I32 jb-kinds [] (return 12))
 ;; The output intent's ICC profile: bytes and not text, so not a setting a
 ;; name reaches; `jb-intent` stores it as one, in the same record shape.
-(defn ^:pub ^I32 jb-output-intent [] (return 9))
+(defn ^:pub ^I32 jb-output-intent [] (return 12))
 
 ;; An attachment's fields, in record order.
 (defn ^:pub ^I32 jb-name [] (return 0))
@@ -61,8 +65,11 @@
     (while (< k (jb-color-conversion))
       (do (if (== (cw-blob name (+ (cw-set-encryption) k)) 1) (return k))
           (set k (+ k 1))))
-    (while (< k (jb-kinds))
+    (while (< k (jb-signature))
       (do (if (== (xw-blob name (+ (xw-set-color-conversion) (- k (jb-color-conversion)))) 1) (return k))
+          (set k (+ k 1))))
+    (while (< k (jb-kinds))
+      (do (if (== (cw-blob name (+ (cw-set-signature) (- k (jb-signature)))) 1) (return k))
           (set k (+ k 1)))))
   (return -1))
 
@@ -109,6 +116,72 @@
   (if (== (xw-cells c at n (xw-x4)) 1) (return 4))
   (return -1))
 
+;; P6.6: A FOLDED JOB'S SIGNATURE AND CREEP. `signature` is how many sheets
+;; are nested into one gathering before the next begins (a whole number from
+;; 1 to 256; unset, the whole job is one gathering, the saddle-stitched
+;; booklet). `creep` is how far each sheet nested inside another moves its
+;; pages toward the fold, to make up for the paper the outer sheets wrap
+;; round it: a number with up to four decimals and `pt` (the default), `mm`,
+;; `in` or `px`, at most 1000 of them.
+
+(defn ^:pub ^I32 jb-whole [^Cells c ^I32 at ^I32 n]
+  (comment "Digits only, at most six of them, as a number; -1 otherwise.")
+  (if (or (== n 0) (> n 6)) (return -1))
+  (let [^:mut ^I32 v 0 ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 d (- (cells-at c (+ at i)) 48)]
+        (if (or (< d 0) (> d 9)) (return -1))
+        (set v (+ (* v 10) d))
+        (set i (+ i 1))))
+    (return v)))
+
+(defn ^:pub ^I32 jb-length [^Cells c ^I32 at ^I32 n]
+  (comment "`creep`'s value in layout units (1/64 px), or -1. The integer")
+  (comment "and the four-decimal fraction are converted apart, so nothing")
+  (comment "overflows: lu = whole*num/den + frac*num/(den*10000), each")
+  (comment "half rounded to the nearest unit.")
+  (let [^:mut ^I32 e n ^:mut ^I32 num 256 ^:mut ^I32 den 3]
+    (comment "The unit: two letters at the end, else points.")
+    (if (>= n 2)
+      (let [^I32 a (cells-at c (+ at (- n 2))) ^I32 b (cells-at c (+ at (- n 1)))]
+        (if (and (== a 112) (== b 116)) (set e (- n 2)))
+        (if (and (== a 109) (== b 109)) (do (set e (- n 2)) (set num 61440) (set den 254)))
+        (if (and (== a 105) (== b 110)) (do (set e (- n 2)) (set num 6144) (set den 1)))
+        (if (and (== a 112) (== b 120)) (do (set e (- n 2)) (set num 64) (set den 1)))))
+    (let [^:mut ^I32 i 0 ^:mut ^I32 whole 0 ^:mut ^I32 frac 0 ^:mut ^I32 digits 0
+          ^:mut ^I32 point 0 ^:mut ^I32 seen 0]
+      (while (< i e)
+        (let [^I32 ch (cells-at c (+ at i))]
+          (if (== ch 46)
+            (do (if (== point 1) (return -1)) (set point 1))
+            (let [^I32 d (- ch 48)]
+              (if (or (< d 0) (> d 9)) (return -1))
+              (set seen 1)
+              (if (== point 0)
+                (do (set whole (+ (* whole 10) d)) (if (> whole 1000) (return -1)))
+                (do (if (>= digits 4) (return -1))
+                    (set frac (+ (* frac 10) d)) (set digits (+ digits 1))))))
+          (set i (+ i 1))))
+      (if (== seen 0) (return -1))
+      (while (< digits 4) (do (set frac (* frac 10)) (set digits (+ digits 1))))
+      (return (+ (quot (+ (* (* whole num) 2) den) (* den 2))
+                 (quot (+ (* (* frac num) 2) (* den 10000)) (* den 20000)))))))
+
+;; P6.6: `sheet-size` is the press sheet an imposition is centred on (css-page-3
+;; 7.5's first choice), `WIDTH HEIGHT` -- so a landscape sheet is the wider
+;; first. Unset, the sheet is exactly what the cells, bleed and marks need.
+(defn ^:pub ^I32 jb-sheet-dim [^Cells c ^I32 at ^I32 n ^I32 axis]
+  (comment "Axis 0's or 1's length of a `W H` value, or -1.")
+  (let [^:mut ^I32 sp -1 ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (and (< sp 0) (== (cells-at c (+ at i)) 32)) (set sp i))
+          (set i (+ i 1))))
+    (if (< sp 1) (return -1))
+    (let [^:mut ^I32 rest (+ sp 1)]
+      (while (and (< rest n) (== (cells-at c (+ at rest)) 32)) (set rest (+ rest 1)))
+      (if (== axis 0) (return (jb-length c at sp)))
+      (return (jb-length c (+ at rest) (- n rest))))))
+
 (defn ^:pub ^I32 jb-set [^:mut ^Cells job ^I32 kind ^Blob value]
   (comment "Appends a text setting, checked. A password is truncated to 127")
   (comment "bytes, ISO 32000-2 7.6.4.3.3's own rule; it is UTF-8 as given")
@@ -142,6 +215,17 @@
               (do (if (or (< (cells-at v c) 32) (> (cells-at v c) 126))
                     (panic "`output-condition` takes 1 to 127 printable ASCII characters"))
                   (set c (+ c 1)))))))
+
+    (if (== kind (jb-signature))
+      (let [^I32 sheets (jb-whole v 0 n)]
+        (if (or (< sheets 1) (> sheets 256))
+          (panic "`signature` takes a whole number of sheets from 1 to 256"))))
+    (if (== kind (jb-sheet-size))
+      (if (or (<= (jb-sheet-dim v 0 n 0) 0) (<= (jb-sheet-dim v 0 n 1) 0))
+        (panic "`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px)")))
+    (if (== kind (jb-creep))
+      (if (< (jb-length v 0 n) 0)
+        (panic "`creep` takes a length such as 0.1mm or 0.25pt (pt, mm, in or px; up to 1000, four decimals)")))
     (cells-push job 1) (cells-push job kind) (cells-push job n)
     (set i 0)
     (while (< i n) (do (cells-push job (cells-at v i)) (set i (+ i 1)))))
@@ -337,3 +421,21 @@
   (let [^I32 p (jb-field job rec field) ^:mut ^I32 i 0]
     (while (< i (cells-at job p)) (do (cells-push out (cells-at job (+ (+ p 1) i))) (set i (+ i 1)))))
   (return (cells-len out)))
+
+(defn ^:pub ^I32 jb-signature-of [^Cells job]
+  (comment "Sheets a gathering, or 0: the whole job is one.")
+  (let [^I32 at (jb-text-at job (jb-signature))]
+    (if (< at 0) (return 0))
+    (return (jb-whole job (+ at 1) (cells-at job at)))))
+
+(defn ^:pub ^I32 jb-creep-of [^Cells job]
+  (comment "Creep a nested sheet, in layout units, or 0.")
+  (let [^I32 at (jb-text-at job (jb-creep))]
+    (if (< at 0) (return 0))
+    (return (jb-length job (+ at 1) (cells-at job at)))))
+
+(defn ^:pub ^I32 jb-sheet-of [^Cells job ^I32 axis]
+  (comment "The chosen sheet's width (axis 0) or height (1), or 0: none.")
+  (let [^I32 at (jb-text-at job (jb-sheet-size))]
+    (if (< at 0) (return 0))
+    (return (jb-sheet-dim job (+ at 1) (cells-at job at) axis))))

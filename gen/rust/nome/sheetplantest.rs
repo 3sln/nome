@@ -2,6 +2,8 @@
 // source: nome.sheetplantest
 
 use crate::nome::impose::*;
+use crate::nome::pagesize::*;
+use crate::nome::pdfjob::*;
 use crate::nome::sheetplan::*;
 
 pub(crate) fn ipt_sizes(mut sizes: &mut crate::port::Cells, n: i32, w: i32, h: i32) -> i32 {
@@ -121,4 +123,101 @@ fn test_sheet_plan_empty_and_legacy_maps_have_no_side_effects() {
     ip_rect(mapping, 0, rect, out);
     crate::port::assert_eq(crate::port::cells_at(out, 0), 200, "legacy rectangle order stays byte-identical");
     crate::port::assert_eq(crate::port::cells_at(out, 2), 50, "only an imposed rectangle is normalized");
+}
+#[test]
+fn test_sheet_plan_marked_cells_grow_by_bleed_and_band() {
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mapping: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sheets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ipt_sizes(sizes, 2, 100, 200);
+    crate::port::assert_eq(ip_plan_marked(sizes, im_cut(), 2, im_flip_long(), 30, 3, mapping, sheets), 1, "two pages, one side");
+    crate::port::assert_eq(crate::port::cells_at(sheets, 0), 2368, "two cells of 100+2*(30+512)");
+    crate::port::assert_eq(crate::port::cells_at(sheets, 1), 1284, "one row of 200+2*542");
+    crate::port::assert_eq(ip_x(mapping, 0, 0), 542, "first page in past bleed and band");
+    crate::port::assert_eq(ip_x(mapping, 1, 0), 1726, "second cell starts at 1184, page at +542");
+    crate::port::assert_eq(ip_y(mapping, 0, 0), 542, "page bottom above the bottom band");
+    ip_plan_marked(sizes, im_fold(), 2, im_flip_long(), 30, 3, mapping, sheets);
+    crate::port::assert_eq(crate::port::cells_at(sheets, 0), 1284, "a folded block: 2*100 + 2*542");
+    crate::port::assert_eq(ip_x(mapping, 0, 0), 642, "page zero front right, abutting at the fold");
+}
+#[test]
+fn test_sheet_plan_signatures_gather_folios() {
+    // Twelve pages, one sheet a gathering: 4 1 / 2 3, 8 5 / 6 7 (zero-based 3 0 1 2).
+    crate::port::assert_eq(im_order_sig(im_fold(), 2, 12, 0, 0, 0, im_flip_long(), 1), 3, "first gathering's last page front left");
+    crate::port::assert_eq(im_order_sig(im_fold(), 2, 12, 1, 0, 0, im_flip_long(), 1), 7, "second gathering starts at four");
+    crate::port::assert_eq(im_order_sig(im_fold(), 2, 12, 1, 1, 1, im_flip_long(), 1), 6, "its back right");
+    crate::port::assert_eq(im_order_sig(im_fold(), 2, 12, 1, 0, 0, im_flip_long(), 0), 9, "one gathering: the folio stack");
+    crate::port::assert_eq(im_order_sig(im_fold(), 2, 12, 2, 0, 1, im_flip_long(), 2), 8, "two sheets a gathering: the last holds what is left");
+    crate::port::assert_eq(im_gathering(10, 2, 2, 1), 4, "ten pads to twelve: the last of two-sheet gatherings has one sheet");
+    crate::port::assert_eq(im_gathering(12, 2, 1, 2), 1, "the second sheet of a gathering is one in");
+    crate::port::assert_eq(ip_page_at_sig(im_fold(), 2, 12, 3, 0, im_flip_long(), 2), 3, "side 3 is sheet 1 back, left page 3");
+}
+#[test]
+fn test_sheet_plan_creep_moves_nested_pages_to_the_fold() {
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mapping: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sheets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ipt_sizes(sizes, 8, 100, 200);
+    ip_plan_folded(sizes, im_fold(), 2, im_flip_long(), 0, 0, 0, 5, 0, 0, mapping, sheets);
+    crate::port::assert_eq(ip_x(mapping, 0, 0), 100, "the outer sheet does not creep");
+    crate::port::assert_eq(ip_x(mapping, 7, 0), 0, "nor its left page");
+    crate::port::assert_eq(ip_x(mapping, 2, 0), 95, "a nested right page moves left, toward the fold");
+    crate::port::assert_eq(ip_x(mapping, 5, 0), 5, "a nested left page moves right");
+    ip_plan_folded(sizes, im_fold(), 2, im_flip_long(), 0, 0, 1, 5, 0, 0, mapping, sheets);
+    crate::port::assert_eq(ip_x(mapping, 2, 0), 100, "one sheet a gathering: every sheet is outermost");
+}
+#[test]
+fn test_sheet_plan_chosen_sheet_centres_or_refuses() {
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mapping: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sheets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ipt_sizes(sizes, 4, 100, 200);
+    ip_plan_folded(sizes, im_fold(), 2, im_flip_long(), 0, 0, 0, 0, 300, 260, mapping, sheets);
+    crate::port::assert_eq(crate::port::cells_at(sheets, 0), 300, "the chosen width");
+    crate::port::assert_eq(crate::port::cells_at(sheets, 1), 260, "and height");
+    crate::port::assert_eq(ip_x(mapping, 0, 0), 150, "the 200-wide block centred: 50 in, page zero at +100");
+    crate::port::assert_eq(ip_y(mapping, 0, 0), 30, "and 30 up");
+    crate::port::assert_eq(ip_offset(sizes, 4, im_fold(), 2, 0, 0, 300, 0), 50, "the offset itself");
+    crate::port::assert_eq(ip_offset(sizes, 4, im_fold(), 2, 0, 0, 0, 0), 0, "no chosen sheet, no offset");
+}
+#[test]
+fn test_sheet_boxes_and_job_sheeting() {
+    let psheet: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(psheet, 100);
+    crate::port::cells_push(psheet, 200);
+    crate::port::cells_push(psheet, pz_bleed_auto());
+    crate::port::cells_push(psheet, 0);
+    crate::port::cells_push(psheet, 100);
+    crate::port::cells_push(psheet, 200);
+    crate::port::cells_push(psheet, pz_bleed_auto());
+    crate::port::cells_push(psheet, 1);
+    crate::port::assert_eq(ip_sheeted(psheet, 0), 0, "none and auto: the page as it was");
+    crate::port::assert_eq(ip_sheeted(psheet, 1), 1, "crop: a sheet");
+    crate::port::assert_eq(ip_sheeted(psheet, 2), 0, "past the rows: none");
+    crate::port::assert_eq(ip_job_bleed(psheet), 512, "auto with crop is 6pt");
+    crate::port::assert_eq(ip_job_marks(psheet), 1, "crop only");
+    crate::port::assert_eq(ip_boxes(boxes, im_cut(), 1, 100, 200, pz_bleed_auto(), 1), 3, "bleed and trim boxes");
+    crate::port::assert_eq(crate::port::cells_at(boxes, 1), 512, "bleed box: the sheet less the band");
+    crate::port::assert_eq(crate::port::cells_at(boxes, 5), 1024, "trim box: the page box, past bleed and band");
+    crate::port::assert_eq(crate::port::cells_at(boxes, 7), 1124, "its right edge");
+    crate::port::assert_eq(ip_boxes(boxes, im_cut(), 2, 100, 200, 0, 1), 1, "two pages cut: no one trim box");
+    crate::port::assert_eq(ip_boxes_on(boxes, im_fold(), 2, 100, 200, 0, 0, 10, 20, 1), 3, "a chosen sheet writes both");
+    crate::port::assert_eq(crate::port::cells_at(boxes, 24), 20, "the trim box moved by the offset");
+}
+#[test]
+fn test_job_lengths_and_signatures() {
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(c, 50);
+    crate::port::cells_push(c, 46);
+    crate::port::cells_push(c, 50);
+    crate::port::cells_push(c, 53);
+    crate::port::cells_push(c, 112);
+    crate::port::cells_push(c, 116);
+    crate::port::assert_eq(jb_length(c, 0, 6), 192, "2.25pt is 192 units");
+    crate::port::assert_eq(jb_length(c, 0, 4), 192, "2.25, points by default");
+    crate::port::assert_eq(jb_length(c, 0, 1), 171, "2pt rounds to 171 units");
+    crate::port::assert_eq(jb_whole(c, 0, 1), 2, "a whole number");
+    crate::port::assert_eq(jb_whole(c, 0, 3), -1, "not with a point");
+    crate::port::assert_eq(jb_length(c, 1, 1), -1, "a point alone is no length");
 }

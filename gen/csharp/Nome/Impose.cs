@@ -454,7 +454,35 @@ public static class Impose {
         }
         return 0;
     }
-    public static int ImOrder(int mode, int up, int n, int sheet, int side, int slot, int flip) {
+    public static int ImGathering(int n, int sig, int sheet, int field) {
+        // P6.6: which gathering a folded sheet is in, as three numbers:
+        // field 0 the first page index of its gathering, 1 its pages
+        // (four a sheet), 2 the sheet's place in it counted from the
+        // outside. `sig` sheets a gathering; 0 is one gathering of all of
+        // them -- the folio stack, its first page 0 and its pages
+        // `im-leaves`. The last gathering holds what is left, and the
+        // blank padding stays at the end of the job, so a gathering's
+        // pages are a run of the padded sequence.
+        int total = ImLeaves(n) / 4;
+        int per = sig;
+        if ((per <= 0) || (per > total)) {
+            per = total;
+        }
+        int g = sheet / per;
+        int first = g * per;
+        int count = per;
+        if ((first + count) > total) {
+            count = total - first;
+        }
+        if (field == 0) {
+            return first * 4;
+        }
+        if (field == 1) {
+            return count * 4;
+        }
+        return sheet - first;
+    }
+    public static int ImOrderSig(int mode, int up, int n, int sheet, int side, int slot, int flip, int sig) {
         // The page at a PHYSICAL slot of a physical side, counting pages
         // from zero, or -1 for a slot no page reaches -- which is the
         // padding a folded stack needs and the short last sheet a cut one
@@ -491,21 +519,24 @@ public static class Impose {
             at = ImReverse(slot, up);
         }
         if (mode == ImFold()) {
-            int leaves = ImLeaves(n);
+            int @base = ImGathering(n, sig, sheet, 0);
+            int leaves = ImGathering(n, sig, sheet, 1);
+            int local = ImGathering(n, sig, sheet, 2);
             int page = -1;
+            // The folio's formula within the sheet's gathering.
             if (side == 0) {
                 if (at == 0) {
-                    page = (leaves - 1) - (2 * sheet);
+                    page = @base + ((leaves - 1) - (2 * local));
                 }
                 if (at == 1) {
-                    page = 2 * sheet;
+                    page = @base + (2 * local);
                 }
             } else {
                 if (at == 0) {
-                    page = (2 * sheet) + 1;
+                    page = @base + ((2 * local) + 1);
                 }
                 if (at == 1) {
-                    page = (leaves - 2) - (2 * sheet);
+                    page = @base + ((leaves - 2) - (2 * local));
                 }
             }
             if (page >= n) {
@@ -518,6 +549,9 @@ public static class Impose {
             return -1;
         }
         return place;
+    }
+    public static int ImOrder(int mode, int up, int n, int sheet, int side, int slot, int flip) {
+        return ImOrderSig(mode, up, n, sheet, side, slot, flip, 0);
     }
     public static int Probe(nome.Port.Cells tape, nome.Port.Cells bytes) {
         // Through the identity gate: the grid for every count to twenty,

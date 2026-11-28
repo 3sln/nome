@@ -2169,6 +2169,165 @@ func main() {
         cfg.Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex").Setting("pdf-ua","no");nomeapi.New(cfg)
     }
 
+    // P6.6, css-page-3 7.2/7.3 and ISO 32000-1 14.11.2: `marks` and `bleed`.
+    // Page box 96x64px = 72x48pt. `marks: crop cross; bleed: 6pt`: the band is
+    // 6pt (`im-band`), so the page box sits 12pt in: MediaBox 72+24 by 48+24 =
+    // [0 0 96 72], BleedBox the sheet less the band [6 6 90 66], TrimBox the
+    // page box [12 12 84 60]. Eight crop segments (two beyond each end of four
+    // edges) and four crosses of two segments: 16 strokes a page. `crop` alone:
+    // bleed auto = 6pt, the same boxes, 8 strokes. `cross` alone: bleed auto
+    // = 0, so [0 0 84 60], page at 6. `bleed: 3pt` and no marks: no band, so
+    // no BleedBox (it is the media box) and [0 0 78 54], TrimBox [3 3 75 51]
+    // (3pt is 4px, a whole number of layout units; 4pt is not).
+    // Two-up cut: two 96pt cells, [0 0 192 72], no TrimBox (two finished
+    // pages), 32 strokes. Folio: one block of 144x48 + 2*12 = [0 0 168 72],
+    // TrimBox [12 12 156 60], crop 2*(2+1)+2*(1+1) = 10 plus 8 cross = 18.
+    {
+        page:=func(rule string) string {
+            return `<!doctype html><html lang=en><head><title>Marks</title><style>@page{size:96px 64px;margin:0;background:rgb(0,0,255)}`+rule+`body{margin:0;font:12px sans-serif}p{margin:0}p+p{break-before:page}</style></head><body><p><a href="#two">to two</a></p><p id=two>two</p><p>three</p></body></html>`
+        }
+        medium:=nomeapi.Medium{Inline:6144,FirstRoom:4096,NextRoom:4096}
+        render:=func(src string, kv ...string) (pdf []byte, why string) {
+            defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}()
+            cfg:=nomeapi.NewConfig()
+            for i:=0;i+1<len(kv);i+=2 {cfg.Setting(kv[i],kv[i+1])}
+            return nomeapi.New(cfg).Render(src,medium),""
+        }
+        reset:=func(){nomeapi.New(nomeapi.NewConfig().Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex").Setting("pdf-ua","no").Setting("conformance","none"))}
+        inStreams:=func(pdf []byte, needle string) int {
+            n:=0
+            for _,s:=range regexp.MustCompile(`(?s)stream\r?\n(.*?)endstream`).FindAllSubmatch(pdf,-1) {
+                body:=s[1]
+                if r,err:=zlib.NewReader(bytes.NewReader(body));err==nil {if b,err:=io.ReadAll(r);err==nil {body=b}}
+                n+=bytes.Count(body,[]byte(needle))
+            }
+            return n
+        }
+        strokes:=func(pdf []byte) int {return inStreams(pdf," l S\n")}
+        base,_:=render(page(""))
+        for _,row:=range []struct{name,rule,media,bleedbox,trim string;strokes int}{
+            {"crop cross","@page{marks:crop cross;bleed:6pt}","/MediaBox [0 0 96 72]","/BleedBox [6 6 90 66]","/TrimBox [12 12 84 60]",48},
+            {"crop","@page{marks:crop}","/MediaBox [0 0 96 72]","/BleedBox [6 6 90 66]","/TrimBox [12 12 84 60]",24},
+            {"cross","@page{marks:cross}","/MediaBox [0 0 84 60]","/BleedBox [6 6 78 54]","/TrimBox [6 6 78 54]",24},
+            {"bleed only","@page{bleed:3pt}","/MediaBox [0 0 78 54]","","/TrimBox [3 3 75 51]",0},
+        } {
+            pdf,why:=render(page(row.rule))
+            check("P6.6 "+row.name+": renders",why,"")
+            check("P6.6 "+row.name+": media boxes",fmt.Sprint(bytes.Count(pdf,[]byte(row.media))),"3")
+            if row.bleedbox!="" {check("P6.6 "+row.name+": bleed boxes",fmt.Sprint(bytes.Count(pdf,[]byte(row.bleedbox))),"3")} else {check("P6.6 "+row.name+": no bleed box",fmt.Sprint(bytes.Count(pdf,[]byte("/BleedBox"))),"0")}
+            check("P6.6 "+row.name+": trim boxes",fmt.Sprint(bytes.Count(pdf,[]byte(row.trim))),"3")
+            check("P6.6 "+row.name+": mark strokes",fmt.Sprint(strokes(pdf)),fmt.Sprint(row.strokes))
+            tmp,err:=os.CreateTemp("","nome-engine-marks-*.pdf");if err!=nil{panic(err)}
+            tmp.Write(pdf);tmp.Close()
+            if need("qpdf","P6.6 "+row.name+": qpdf --check"){_,err=exec.Command("qpdf","--check",tmp.Name()).CombinedOutput();check("P6.6 "+row.name+": qpdf --check",fmt.Sprint(err),"<nil>")}
+            os.Remove(tmp.Name())
+        }
+        // `none`, and an invalid `crop crop` (one keyword twice is outside
+        // `[ crop || cross ]`), are the page as it was: the old bytes.
+        for _,rule:=range []string{"@page{marks:none}","@page{marks:crop crop}","@page{marks:none crop}","@page{bleed:0}","@page{bleed:auto}"} {
+            pdf,_:=render(page(rule))
+            check("P6.6 "+rule+": old bytes",fmt.Sprint(bytes.Equal(base,pdf)),"true")
+        }
+        // A first-page-only rule: page one is a sheet, pages two and three
+        // keep their 72x48 boxes and write no other box.
+        pdf,_:=render(page("@page:first{marks:crop}"))
+        check("P6.6 :first: sheet then pages",fmt.Sprint(bytes.Count(pdf,[]byte("/MediaBox [0 0 96 72]")),bytes.Count(pdf,[]byte("/MediaBox [0 0 72 48]")),bytes.Count(pdf,[]byte("/TrimBox"))),"1 2 1")
+        // The link moves with its page: base's /Rect plus 12pt on each axis.
+        rect:=func(pdf []byte) string {m:=regexp.MustCompile(`/Rect \[([-0-9. ]+)\]`).FindSubmatch(pdf);if m==nil {return "none"};return string(m[1])}
+        shift:=func(r string, by float64) string {var out []string;for _,f:=range strings.Fields(r){v,_:=strconv.ParseFloat(f,64);out=append(out,strconv.FormatFloat(v+by,'f',-1,64))};return strings.Join(out," ")}
+        marked,_:=render(page("@page{marks:crop cross;bleed:6pt}"))
+        check("P6.6: the link's /Rect moves in past bleed and band",rect(marked),shift(rect(base),12))
+        check("P6.6: its /Dest x is the trim edge",fmt.Sprint(bytes.Contains(marked,[]byte("/XYZ 12 "))),"true")
+        // Raster at 288 dpi (4 px a point), sheet 96x72pt: inside the page
+        // (40,36) and in the bleed (8,36) blue -- 3.1: the page background's
+        // painting area is the bleed area; in the band between marks (3,20)
+        // white; the left cross's vertical arm (3,36) and the bottom-left
+        // crop mark, the page's left edge extended (12,69), ink.
+        if need("pdftoppm","P6.6: raster") {
+            f,err:=os.CreateTemp("","nome-engine-marks-*.pdf");if err!=nil {panic(err)}
+            f.Write(marked);f.Close();defer os.Remove(f.Name())
+            if err:=exec.Command("pdftoppm","-r","288","-singlefile","-f","1","-l","1",f.Name(),f.Name()).Run();err!=nil {panic(err)}
+            raw,_:=os.ReadFile(f.Name()+".ppm");os.Remove(f.Name()+".ppm")
+            hdr:=regexp.MustCompile(`^P6\s+(\d+)\s+(\d+)\s+\d+\s`).FindSubmatch(raw)
+            w,_:=strconv.Atoi(string(hdr[1]))
+            px:=func(x,y float64) string {at:=len(hdr[0])+((int(y*4)+1)*w+int(x*4)+1)*3;r,g,b:=raw[at],raw[at+1],raw[at+2]
+                switch {case b>200&&r<80&&g<80: return "blue";case r>230&&g>230&&b>230: return "white"};return "ink"}
+            check("P6.6: raster page, bleed, band, cross, crop",strings.Join([]string{px(40,36),px(8,36),px(3,20),px(2.9,36),px(11.9,69)}," "),"blue blue white ink ink")
+        }
+        for _,row:=range []struct{name,mode,up,media,bleedbox,trim string;sides,strokes int}{
+            {"two-up","cut","2","/MediaBox [0 0 192 72]","/BleedBox [6 6 186 66]","",2,64},
+            {"folio","fold","2","/MediaBox [0 0 168 72]","/BleedBox [6 6 162 66]","/TrimBox [12 12 156 60]",2,36},
+        } {
+            pdf,why:=render(page("@page{marks:crop cross;bleed:6pt}"),"imposition",row.mode,"n-up",row.up)
+            check("P6.6 "+row.name+": renders",why,"")
+            check("P6.6 "+row.name+": media and bleed boxes",fmt.Sprint(bytes.Count(pdf,[]byte(row.media)),bytes.Count(pdf,[]byte(row.bleedbox))),fmt.Sprint(row.sides," ",row.sides))
+            if row.trim=="" {check("P6.6 "+row.name+": no trim box",fmt.Sprint(bytes.Count(pdf,[]byte("/TrimBox"))),"0")} else {check("P6.6 "+row.name+": trim boxes",fmt.Sprint(bytes.Count(pdf,[]byte(row.trim))),fmt.Sprint(row.sides))}
+            check("P6.6 "+row.name+": mark strokes",fmt.Sprint(strokes(pdf)),fmt.Sprint(row.strokes))
+            check("P6.6 "+row.name+": Forms clip to the bleed area",fmt.Sprint(bytes.Count(pdf,[]byte("/BBox [-6 -6 78 54]"))),"3")
+            // A folded page bleeds only past the block's outside: the left
+            // slot's clip is its cell (12..84 by 12..60) grown left, down and
+            // up by 6, the right slot's right, down and up -- never across
+            // the fold at 84. Three pages: slot 0 holds one (page 1, back),
+            // slot 1 two. A cut sheet has no such clip.
+            if row.mode=="fold" {check("P6.6 folio: clips stop at the fold",fmt.Sprint(inStreams(pdf,"q 6 6 78 60 re W n "),inStreams(pdf,"q 84 6 78 60 re W n ")),"1 2")} else {check("P6.6 two-up: no fold clip",fmt.Sprint(inStreams(pdf," re W n 1 0 0 1 ")),"0")}
+        }
+        // Tagged output keeps the page stream (no Form) and marks the marks
+        // as artifacts, so PDF/UA stays open to it.
+        pdf,why:=render(page("@page{marks:crop cross;bleed:6pt}"),"pdf-ua","yes")
+        check("P6.6 tagged: renders",why,"")
+        check("P6.6 tagged: boxes, no Form, marks as artifacts",fmt.Sprint(bytes.Count(pdf,[]byte("/TrimBox [12 12 84 60]")),bytes.Count(pdf,[]byte("/Subtype /Form")),inStreams(pdf,"/Artifact BMC q 0 G")),"3 0 3")
+        // Folded jobs (nome.pdfjob settings). Twelve 72x48pt pages; the
+        // placements in sheet-side order (front left, front right, back
+        // left, back right), from each side's `/ImN Do`. One gathering is the
+        // folio stack: 11 0 | 1 10, 9 2 | 3 8, 7 4 | 5 6. One sheet a
+        // signature: 3 0 1 2 | 7 4 5 6 | 11 8 9 10. Two: 7 0 1 6 5 2 3 4,
+        // then the one sheet left, 11 8 9 10.
+        var twelve strings.Builder
+        twelve.WriteString(`<!doctype html><style>@page{size:96px 64px;margin:0}body{margin:0}p{margin:0;break-after:page}</style>`)
+        for i:=1;i<=12;i++ {fmt.Fprintf(&twelve,"<p>%d</p>",i)}
+        placed:=func(pdf []byte) string {
+            var out []string
+            for _,s:=range regexp.MustCompile(`(?s)stream\r?\n(.*?)endstream`).FindAllSubmatch(pdf,-1) {
+                body:=s[1]
+                if r,err:=zlib.NewReader(bytes.NewReader(body));err==nil {if b,err:=io.ReadAll(r);err==nil {body=b}}
+                for _,m:=range regexp.MustCompile(`1 0 0 1 ([-0-9.]+) [-0-9.]+ cm /Im(\d+) Do`).FindAllSubmatch(body,-1) {out=append(out,string(m[2])+"@"+string(m[1]))}
+            }
+            return strings.Join(out," ")
+        }
+        order:=func(pdf []byte) string {return regexp.MustCompile(`@[-0-9.]+`).ReplaceAllString(placed(pdf),"")}
+        for _,row:=range []struct{sig,want string}{
+            {"","11 0 1 10 9 2 3 8 7 4 5 6"},
+            {"1","3 0 1 2 7 4 5 6 11 8 9 10"},
+            {"2","7 0 1 6 5 2 3 4 11 8 9 10"},
+        } {
+            kv:=[]string{"imposition","fold","n-up","2"}
+            if row.sig!="" {kv=append(kv,"signature",row.sig)}
+            pdf,why:=render(twelve.String(),kv...)
+            check("P6.6 signature "+row.sig+": order",why+order(pdf),row.want)
+        }
+        // Creep 6pt a sheet: sheet 1 (one sheet outside it) moves its pages
+        // 6pt toward the fold, sheet 2 12pt; the outer sheet stays.
+        pdf,why=render(twelve.String(),"imposition","fold","n-up","2","creep","6pt")
+        check("P6.6 creep: x per placement",why+placed(pdf),"11@0 0@72 1@0 10@72 9@6 2@66 3@6 8@66 7@12 4@60 5@12 6@60")
+        // A chosen sheet, 300x201pt (whole layout units): the 144x48 block at
+        // (78, 76.5), its trim and bleed boxes there; one-up, the 72x48 page at
+        // (114, 76.5). Too small refuses; tagged one-up on a chosen sheet
+        // refuses as n-up does (the pages become Forms).
+        pdf,why=render(twelve.String(),"imposition","fold","n-up","2","sheet-size","300pt 201pt")
+        check("P6.6 sheet-size fold: boxes",why+fmt.Sprint(bytes.Count(pdf,[]byte("/MediaBox [0 0 300 201]")),bytes.Count(pdf,[]byte("/TrimBox [78 76.5 222 124.5]")),bytes.Count(pdf,[]byte("/BleedBox [78 76.5 222 124.5]"))),"6 6 6")
+        pdf,why=render(page(""),"sheet-size","300pt 201pt")
+        check("P6.6 sheet-size one-up: boxes",why+fmt.Sprint(bytes.Count(pdf,[]byte("/MediaBox [0 0 300 201]")),bytes.Count(pdf,[]byte("/TrimBox [114 76.5 186 124.5]"))),"3 3")
+        _,why=render(twelve.String(),"imposition","fold","n-up","2","sheet-size","100pt 100pt")
+        check("P6.6 sheet-size: too small refuses",why,"imposition-sheet-too-small")
+        _,why=render(page(""),"sheet-size","300pt 201pt","pdf-ua","yes")
+        check("P6.6 sheet-size: tagged refuses",why,"imposition-tagged-pdf")
+        for _,bad:=range [][2]string{{"signature","0"},{"signature","2.5"},{"creep","abc"},{"creep","1.12345pt"},{"sheet-size","300pt"}} {
+            _,why=render(page(""),bad[0],bad[1])
+            check("P6.6 "+bad[0]+"="+bad[1]+": refused by name",fmt.Sprint(strings.Contains(why,"`"+bad[0]+"`")),"true")
+        }
+        reset()
+    }
+
     // D1294: ISO 32000-1 12.7 -- `forms: interactive` makes HTML controls AcroForm
     // fields whose appearances are the static marks, moved; `static` is the default.
     // Sixteen controls: three text inputs, a textarea, two checkboxes, three radios
@@ -2318,6 +2477,15 @@ func main() {
         }
         x4:=nomeapi.New(xcfg("PDF/X-4")).Render(page,medium)
         check("B13: PDF/X-4's XMP names it",fmt.Sprint(bytes.Contains(x4,[]byte("<pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>")),bytes.Contains(x4,[]byte("<xmpMM:RenditionClass>default"))),"true true")
+        // D1378 (P6.6): a page with marks and a bleed writes its own
+        // TrimBox -- the page box, 12pt in on a 96x72 sheet -- and PDF/X adds
+        // no second one; the marks are DeviceGray, which PDF/X admits.
+        marked:=nomeapi.New(xcfg("PDF/X-4")).Render(doc(dated,`<style>@page{size:96px 64px;margin:0;marks:crop cross;bleed:6pt}</style><p>x</p>`),medium)
+        check("D1378: PDF/X-4 with marks: one TrimBox, the page box",fmt.Sprint(bytes.Count(marked,[]byte("/TrimBox")),bytes.Count(marked,[]byte("/TrimBox [12 12 84 60]")),bytes.Count(marked,[]byte("/BleedBox [6 6 90 66]"))),"1 1 1")
+        if need("qpdf","D1378 PDF/X with marks"){
+            out,_:=exec.Command("python3",filepath.Join(os.Args[1],"..","..","kin","scripts","pdfxcheck.py"),tmpPDF(marked),"4").CombinedOutput()
+            check("D1378: the PDF/X checklist passes a marked page",strings.TrimSpace(string(out)),"ok")
+        }
         x1:=nomeapi.New(xcfg("PDF/X-1a")).Render(page,medium)
         check("B13: PDF/X-1a's Info names it twice",fmt.Sprint(bytes.Contains(x1,[]byte("/GTS_PDFXVersion (PDF/X-1a:2003) /GTS_PDFXConformance (PDF/X-1a:2003) /Trapped /False"))),"true")
         check("B13: PDF/X-1a is a classic cross-reference table",fmt.Sprint(bytes.Contains(x1,[]byte("\nxref\n")),bytes.Contains(x1,[]byte("/XRef"))),"true false")
@@ -6054,9 +6222,11 @@ func main() {
 		fmt.Sprint(strings.Count(slides, "/Type /Page ")), "3")
 	// A DESCRIPTOR WRITTEN AFTER `size` IS NOT `size`: `marks` has no property
 	// row either, and the cascade's descriptor bucket would hand it the win.
+	// Since D1378 `marks: crop` is drawn (P6.6): the 960x540pt page box is
+	// the TrimBox, 6pt of auto bleed and a 6pt band in from a 984x564 sheet.
 	check("and a later descriptor does not displace size",
 		fmt.Sprint(strings.Contains(paged(`@page{size:1280px 720px;marks:crop}`,
-			`<p style="height:10px">a</p>`), "/MediaBox [0 0 960 540]")), "true")
+			`<p style="height:10px">a</p>`), "/MediaBox [0 0 984 564] /BleedBox [6 6 978 558] /TrimBox [12 12 972 552]")), "true")
 	mediaBox := regexp.MustCompile(`/MediaBox \[[^\]]*\]`)
 	// 210mm by 148mm, each rounded to a 64th of a pixel first: 595.2756pt
 	// and 419.5276pt to the millimetre, and these to the LayoutUnit.

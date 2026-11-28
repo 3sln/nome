@@ -14,6 +14,7 @@ use crate::nome::counterformat::*;
 use crate::nome::counters::*;
 use crate::nome::counterstyle::*;
 use crate::nome::csstokens::*;
+use crate::nome::cssvalues::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
@@ -28,6 +29,7 @@ use crate::nome::lu::*;
 use crate::nome::pagebox::*;
 use crate::nome::pagectx::*;
 use crate::nome::pagenames::*;
+use crate::nome::pagesize::*;
 use crate::nome::paintfill::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
@@ -2411,6 +2413,62 @@ pub fn mg_page_backgrounds(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx:
         crate::port::cells_push(out, 0 - mg_geo(geo, prog, p, 2));
         crate::port::cells_push(out, mg_geo(geo, prog, p, 0));
         crate::port::cells_push(out, mg_geo(geo, prog, p, 1));
+        p += 1;
+    }
+    if any == 0 {
+        crate::port::cells_drop(out, 0);
+    }
+    return any;
+}
+pub fn mg_page_sheeting(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, prog: i32, font: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    // NO DECLARATION, NO WALK: a sheet that never says `marks` or
+    // `bleed` has no row in either bucket, so every page is the page
+    // box as it was and the per-page cascade is not asked.
+    let mut r: i32 = 0;
+    let mut seen: i32 = 0;
+    while ((r * 7) + 1) < crate::port::cells_len(cpg) {
+        let prop: i32 = crate::port::cells_at(cpg, (r * 7) + 1);
+        if (prop == pcx_marks_prop()) || (prop == pcx_bleed_prop()) {
+            seen = 1;
+        }
+        r += 1;
+    }
+    if seen == 0 {
+        return 0;
+    }
+    let pcand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut any: i32 = 0;
+    let mut p: i32 = 0;
+    ctx_fill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+    while p < pages {
+        let mut marks: i32 = pz_marks_none();
+        let mut bleed: i32 = pz_bleed_auto();
+        mg_frame_cands(cpg, geo, p, mg_context(p, prog), pcand);
+        if mg_text(pcand, pcx_marks_prop(), cdt, cdx, cdb, v) == 1 {
+            crate::port::cells_drop(toks, 0);
+            css_tokenize(toks, &(v)[..]);
+            let m: i32 = pcx_marks_value(&(v)[..], toks, 0, crate::port::cells_len(toks));
+            if m >= 0 {
+                marks = m;
+            }
+        }
+        if mg_text(pcand, pcx_bleed_prop(), cdt, cdx, cdb, v) == 1 {
+            crate::port::cells_drop(toks, 0);
+            css_tokenize(toks, &(v)[..]);
+            let b: i32 = pcx_used(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(v)[..], toks, 0, crate::port::cells_len(toks), pz_bleed_auto());
+            if b != pz_auto() {
+                bleed = b;
+            }
+        }
+        if (marks != pz_marks_none()) || (pz_used_bleed(bleed, marks) != 0) {
+            any = 1;
+        }
+        crate::port::cells_push(out, marks);
+        crate::port::cells_push(out, bleed);
         p += 1;
     }
     if any == 0 {

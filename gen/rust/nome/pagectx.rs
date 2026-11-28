@@ -258,6 +258,75 @@ pub(crate) fn pcx_word_byte(which: i32, k: i32) -> i32 {
         }
         return 101;
     }
+    if which == 12 {
+        if k == 0 {
+            return 109;
+        }
+        if k == 1 {
+            return 97;
+        }
+        if k == 2 {
+            return 114;
+        }
+        if k == 3 {
+            return 107;
+        }
+        return 115;
+    }
+    if which == 13 {
+        if k == 0 {
+            return 98;
+        }
+        if k == 1 {
+            return 108;
+        }
+        if k == 2 {
+            return 101;
+        }
+        if k == 3 {
+            return 101;
+        }
+        return 100;
+    }
+    if which == 14 {
+        if k == 0 {
+            return 99;
+        }
+        if k == 1 {
+            return 114;
+        }
+        if k == 2 {
+            return 111;
+        }
+        return 112;
+    }
+    if which == 15 {
+        if k == 0 {
+            return 99;
+        }
+        if k == 1 {
+            return 114;
+        }
+        if k == 2 {
+            return 111;
+        }
+        if k == 3 {
+            return 115;
+        }
+        return 115;
+    }
+    if which == 16 {
+        if k == 0 {
+            return 110;
+        }
+        if k == 1 {
+            return 111;
+        }
+        if k == 2 {
+            return 110;
+        }
+        return 101;
+    }
     if which == 10 {
         if k == 0 {
             return 115;
@@ -282,6 +351,21 @@ pub(crate) fn pcx_word_byte(which: i32, k: i32) -> i32 {
     return 111;
 }
 pub(crate) fn pcx_word_size(which: i32) -> i32 {
+    if which == 12 {
+        return 5;
+    }
+    if which == 13 {
+        return 5;
+    }
+    if which == 14 {
+        return 4;
+    }
+    if which == 15 {
+        return 5;
+    }
+    if which == 16 {
+        return 4;
+    }
     if which == 11 {
         return 8;
     }
@@ -328,7 +412,7 @@ pub(crate) fn pcx_word_end(b: &[u8], j: i32, end: i32) -> i32 {
     }
     return end;
 }
-pub(crate) fn pcx_word_is(b: &[u8], j: i32, to: i32, which: i32) -> i32 {
+pub fn pcx_word_is(b: &[u8], j: i32, to: i32, which: i32) -> i32 {
     // Is the span one of the seven words? Folded and decoded, which is
     // what makes `@TOP-CENTER` and `@top-cent\65 r` the same box.
     let size: i32 = pcx_word_size(which);
@@ -842,6 +926,57 @@ pub fn pcx_size(mut out: &mut crate::port::Cells, mut prog: &mut crate::port::Ce
     // is a parse error and gets no default.
     return pcx_size_invalid();
 }
+pub fn pcx_marks_prop() -> i32 {
+    return -3;
+}
+pub fn pcx_bleed_prop() -> i32 {
+    return -4;
+}
+pub fn pcx_marks_value(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // §7.2's `none | [ crop || cross ]` as `nome.pagesize`'s two bits
+    // (`pz-marks-*`), or -1 when the value is not in the grammar: an
+    // unknown word, a repeated one, `none` beside another, nothing.
+    let mut i: i32 = from;
+    let mut bits: i32 = 0;
+    let mut none: i32 = 0;
+    let mut words: i32 = 0;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k == ct_ident() {
+            let at: i32 = crate::port::cells_at(toks, i + 1);
+            let end: i32 = crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2);
+            words += 1;
+            if pcx_word_is(b, at, end, 14) == 1 {
+                if pz_has_crop(bits) == 1 {
+                    return -1;
+                }
+                bits += 1;
+            } else if pcx_word_is(b, at, end, 15) == 1 {
+                if pz_has_cross(bits) == 1 {
+                    return -1;
+                }
+                bits += 2;
+            } else if pcx_word_is(b, at, end, 16) == 1 {
+                none = 1;
+            } else {
+                return -1;
+            }
+        } else if (k != ct_whitespace()) && (k != ct_comment()) {
+            return -1;
+        }
+        i += 3;
+    }
+    if words == 0 {
+        return -1;
+    }
+    if none == 1 {
+        if words == 1 {
+            return pz_marks_none();
+        }
+        return -1;
+    }
+    return bits;
+}
 pub fn pcx_only_size(mut cand: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32) -> i32 {
     // Every candidate from `from` on that is in the descriptor bucket
     // and is NOT `size`, moved to -2 -- a property row nothing asks
@@ -856,7 +991,17 @@ pub fn pcx_only_size(mut cand: &mut crate::port::Cells, decls: &mut crate::port:
             let at: i32 = crate::port::cells_at(toks, t + 1);
             let end: i32 = crate::port::cells_at(toks, t + 1) + crate::port::cells_at(toks, t + 2);
             if pcx_word_is(b, at, end, 10) == 0 {
-                crate::port::cells_set(cand, (i * cand_stride()) + cf_prop(), -2);
+                let mut code: i32 = -2;
+                // P6.6: `marks` and `bleed` keep buckets of their
+                // own, so the sheeting cascade (`mg-page-sheeting`)
+                // asks `cc-winner` for them as it asks for `size`.
+                if pcx_word_is(b, at, end, 12) == 1 {
+                    code = pcx_marks_prop();
+                }
+                if pcx_word_is(b, at, end, 13) == 1 {
+                    code = pcx_bleed_prop();
+                }
+                crate::port::cells_set(cand, (i * cand_stride()) + cf_prop(), code);
                 moved += 1;
             }
         }
@@ -881,6 +1026,12 @@ pub fn pcx_page_bgi_marker() -> i32 {
 }
 pub fn pcx_page_bgi_stride() -> i32 {
     return 13;
+}
+pub fn pcx_page_sheet_marker() -> i32 {
+    return -1147;
+}
+pub fn pcx_page_sheet_stride() -> i32 {
+    return 2;
 }
 pub fn pcx_page_bgi_start(geo: &mut crate::port::Cells) -> i32 {
     // Where the image section's marker is, or -1 when it has none.
@@ -913,7 +1064,42 @@ pub fn pcx_geo_base(geo: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_at(geo, base) == pcx_page_bgi_marker() {
         base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bgi_stride());
     }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return base;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_sheet_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_sheet_stride());
+    }
     return base;
+}
+pub fn pcx_page_sheet(geo: &mut crate::port::Cells, page: i32, field: i32) -> i32 {
+    // P6.6: a page's declared `marks` (field 0) or `bleed` (field 1)
+    // from the sheeting section, or -1 when the geometry has none --
+    // a document with no marks and no bleed, which is every page's
+    // `none` and a used bleed of nought.
+    let mut base: i32 = 3 * pcx_geo_stride();
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_bg_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bg_stride());
+    }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_bgi_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bgi_stride());
+    }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, base) != pcx_page_sheet_marker() {
+        return -1;
+    }
+    if (page < 0) || (page >= crate::port::cells_at(geo, base + 1)) {
+        return -1;
+    }
+    return crate::port::cells_at(geo, ((base + 2) + (page * pcx_page_sheet_stride())) + field);
 }
 pub fn pcx_page_bg(geo: &mut crate::port::Cells, page: i32, field: i32) -> i32 {
     // A page's background cell `field` (0 space .. 5 height), or -1

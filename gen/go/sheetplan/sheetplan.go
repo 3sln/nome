@@ -6,6 +6,8 @@ package sheetplan
 import (
 	"nome/impose"
 	"nome/lu"
+	"nome/pagesize"
+	"nome/pdfwrite"
 	"nome/port"
 )
 
@@ -23,7 +25,38 @@ func IpPageAt(mode int32, up int32, n int32, side int32, slot int32, flip int32)
 	return impose.ImOrder(mode, up, n, side/impose.ImSides(mode), side%impose.ImSides(mode), slot, flip)
 }
 
-func IpPlan(sizes *port.Cells, mode int32, up int32, flip int32, mapping *port.Cells, sheets *port.Cells) int32 {
+func IpPageAtSig(mode int32, up int32, n int32, side int32, slot int32, flip int32, sig int32) int32 {
+	// P6.6: the same with `sig` sheets a gathering (0, one gathering).
+	return impose.ImOrderSig(mode, up, n, side/impose.ImSides(mode), side%impose.ImSides(mode), slot, flip, sig)
+}
+
+func IpOffset(sizes *port.Cells, n int32, mode int32, up int32, bleed int32, marks int32, chosen int32, axis int32) int32 {
+	sizesV := sizes.V
+	// How far the computed sheet sits in on the chosen one along `axis`.
+	if chosen <= 0 {
+		return 0
+	}
+	var m int32 = 0
+	var p int32 = 0
+	var s int32 = 0
+	for p < n {
+		if sizesV[(p*2)+axis] > m {
+			m = sizesV[(p*2)+axis]
+		}
+		p += 1
+	}
+	if axis == 0 {
+		s = impose.ImSheetWidth(mode, up, m, bleed, marks)
+	} else {
+		s = impose.ImSheetHeight(mode, up, m, bleed, marks)
+	}
+	if chosen < s {
+		panic("imposition-sheet-too-small")
+	}
+	return (chosen - s) / 2
+}
+
+func IpPlanFolded(sizes *port.Cells, mode int32, up int32, flip int32, bleed int32, marks int32, sig int32, creep int32, fw int32, fh int32, mapping *port.Cells, sheets *port.Cells) int32 {
 	sizesV := sizes.V
 	IpCheck(mode, up, 0)
 	port.CellsDrop(mapping, 0)
@@ -43,26 +76,43 @@ func IpPlan(sizes *port.Cells, mode int32, up int32, flip int32, mapping *port.C
 		port.CellsPush(mapping, 0)
 		p += 1
 	}
-	var sw int32 = impose.ImSheetWidth(mode, up, pw, 0, 0)
-	var sh int32 = impose.ImSheetHeight(mode, up, ph, 0, 0)
+	var sw int32 = impose.ImSheetWidth(mode, up, pw, bleed, marks)
+	var sh int32 = impose.ImSheetHeight(mode, up, ph, bleed, marks)
 	var side int32 = 0
+	var ox int32 = IpOffset(sizes, n, mode, up, bleed, marks, fw, 0)
+	var oy int32 = IpOffset(sizes, n, mode, up, bleed, marks, fh, 1)
+	if fw > 0 {
+		sw = fw
+		sh = fh
+	}
 	for side < count {
 		port.CellsPush(sheets, sw)
 		port.CellsPush(sheets, sh)
 		var slot int32 = 0
 		var turn int32 = impose.ImFlipped(side%sides, flip)
 		for slot < impose.ImSlots(up) {
-			var logical int32 = IpPageAt(mode, up, n, side, slot, flip)
+			var logical int32 = IpPageAtSig(mode, up, n, side, slot, flip, sig)
 			if logical >= 0 {
 				var h int32 = sizesV[(logical*2)+1]
-				var x int32 = impose.ImPageX(mode, up, slot, pw, 0, 0)
-				var y int32 = lu.LuAdd(impose.ImPageY(mode, up, slot, ph, 0, 0), lu.LuSub(ph, h))
+				var x int32 = impose.ImPageX(mode, up, slot, pw, bleed, marks)
+				var y int32 = lu.LuAdd(impose.ImPageY(mode, up, slot, ph, bleed, marks), lu.LuSub(ph, h))
 				var sign int32 = 1
 				if turn == 1 {
 					sign = -1
 					x = lu.LuAdd(x, pw)
-					y = lu.LuAdd(impose.ImPageY(mode, up, slot, ph, 0, 0), h)
+					y = lu.LuAdd(impose.ImPageY(mode, up, slot, ph, bleed, marks), h)
 				}
+				if (mode == impose.ImFold()) && (creep != 0) {
+					var depth int32 = impose.ImGathering(n, sig, side/sides, 2)
+					var dx int32 = creep * depth
+					if impose.ImSlotCol(slot, up) == 0 {
+						x += dx
+					} else {
+						x -= dx
+					}
+				}
+				x += ox
+				y += oy
 				port.CellsSet(mapping, logical*4, side)
 				port.CellsSet(mapping, (logical*4)+1, sign)
 				port.CellsSet(mapping, (logical*4)+2, x)
@@ -73,6 +123,14 @@ func IpPlan(sizes *port.Cells, mode int32, up int32, flip int32, mapping *port.C
 		side += 1
 	}
 	return count
+}
+
+func IpPlanMarked(sizes *port.Cells, mode int32, up int32, flip int32, bleed int32, marks int32, mapping *port.Cells, sheets *port.Cells) int32 {
+	return IpPlanFolded(sizes, mode, up, flip, bleed, marks, 0, 0, 0, 0, mapping, sheets)
+}
+
+func IpPlan(sizes *port.Cells, mode int32, up int32, flip int32, mapping *port.Cells, sheets *port.Cells) int32 {
+	return IpPlanMarked(sizes, mode, up, flip, 0, 0, mapping, sheets)
 }
 
 func IpPage(mapping *port.Cells, page int32) int32 {
@@ -120,4 +178,327 @@ func IpRect(mapping *port.Cells, page int32, rect *port.Cells, out *port.Cells) 
 	port.CellsPush(out, lu.LuMax(ax, bx))
 	port.CellsPush(out, lu.LuMax(ay, by))
 	return 0
+}
+
+func IpSheetStride() int32 {
+	return 4
+}
+
+func IpSheeted(psheet *port.Cells, page int32) int32 {
+	psheetV := psheet.V
+	// Whether one-up `page` is on a sheet of its own: it has marks or
+	// a used bleed (css-page-3 7.2's `none` and 7.3's nought are
+	// the page box as it was).
+	if ((page + 1) * IpSheetStride()) >= (int32(len(psheetV)) + 1) {
+		return 0
+	}
+	var at int32 = page * IpSheetStride()
+	var marks int32 = psheetV[at+3]
+	if marks != pagesize.PzMarksNone() {
+		return 1
+	}
+	if pagesize.PzUsedBleed(psheetV[at+2], marks) != 0 {
+		return 1
+	}
+	return 0
+}
+
+func IpJobBleed(psheet *port.Cells) int32 {
+	psheetV := psheet.V
+	// An n-up sheet's one bleed: the largest used bleed of any page,
+	// since the band is the sheet's and every cell must hold its page's.
+	var b int32 = 0
+	var at int32 = 0
+	for at < int32(len(psheetV)) {
+		var u int32 = pagesize.PzUsedBleed(psheetV[at+2], psheetV[at+3])
+		if u > b {
+			b = u
+		}
+		at += IpSheetStride()
+	}
+	return b
+}
+
+func IpJobMarks(psheet *port.Cells) int32 {
+	psheetV := psheet.V
+	// And its marks: every kind any page asks for.
+	var crop int32 = 0
+	var cross int32 = 0
+	var at int32 = 0
+	for at < int32(len(psheetV)) {
+		if pagesize.PzHasCrop(psheetV[at+3]) == 1 {
+			crop = 1
+		}
+		if pagesize.PzHasCross(psheetV[at+3]) == 1 {
+			cross = 2
+		}
+		at += IpSheetStride()
+	}
+	return crop + cross
+}
+
+func ipAscii(out *port.Cells, a int32, b int32, c int32, d int32) int32 {
+	// Up to four bytes; a nought is no byte.
+	if a > 0 {
+		port.CellsPush(out, a)
+	}
+	if b > 0 {
+		port.CellsPush(out, b)
+	}
+	if c > 0 {
+		port.CellsPush(out, c)
+	}
+	if d > 0 {
+		port.CellsPush(out, d)
+	}
+	return 0
+}
+
+func IpSheetOpen(out *port.Cells, pw int32, ph int32, bleed int32, marks int32) int32 {
+	// The operators ahead of a one-up sheeted page's own: save, move
+	// the page box in past its bleed and band, and clip to the bleed
+	// area, because 7.3 says the rendering `is clipped` there.
+	// `q 1 0 0 1 i i cm -b -b w h re W n`, into `out` emptied first.
+	var b int32 = pagesize.PzUsedBleed(bleed, marks)
+	var inset int32 = impose.ImPageX(impose.ImCut(), 1, 0, pw, bleed, marks)
+	port.CellsDrop(out, 0)
+	ipAscii(out, 113, 10, 49, 32)
+	ipAscii(out, 48, 32, 48, 32)
+	ipAscii(out, 49, 32, 0, 0)
+	pdfwrite.PwLu(out, inset)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, inset)
+	ipAscii(out, 32, 99, 109, 10)
+	pdfwrite.PwLu(out, 0-b)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, 0-b)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, lu.LuAdd(pw, 2*b))
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, lu.LuAdd(ph, 2*b))
+	ipAscii(out, 32, 114, 101, 32)
+	ipAscii(out, 87, 32, 110, 10)
+	return port.CellsLen(out)
+}
+
+func IpMarksOps(out *port.Cells, mode int32, up int32, pw int32, ph int32, bleed int32, marks int32, ox int32, oy int32) int32 {
+	// Every mark `im-marks` answers for this sheet, appended to `out`
+	// as stroked segments in the sheet's own space: an artifact (ISO
+	// 32000-1 14.8.2.2, so tagged output reads it as no content),
+	// 0.25 pt DeviceGray black. Answers how many segments.
+	var segs *port.Cells = port.NewCells()
+	var n int32 = impose.ImMarks(segs, mode, up, pw, ph, bleed, marks)
+	var k int32 = 0
+	if n == 0 {
+		return 0
+	}
+	ipAscii(out, 47, 65, 114, 116)
+	ipAscii(out, 105, 102, 97, 99)
+	ipAscii(out, 116, 32, 66, 77)
+	ipAscii(out, 67, 32, 113, 32)
+	ipAscii(out, 48, 32, 71, 32)
+	ipAscii(out, 48, 46, 50, 53)
+	ipAscii(out, 32, 119, 10, 0)
+	if (ox != 0) || (oy != 0) {
+		ipAscii(out, 49, 32, 48, 32)
+		ipAscii(out, 48, 32, 49, 32)
+		pdfwrite.PwLu(out, ox)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwLu(out, oy)
+		ipAscii(out, 32, 99, 109, 10)
+	}
+	for k < n {
+		pdfwrite.PwLu(out, port.CellsAt(segs, k*4))
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwLu(out, port.CellsAt(segs, (k*4)+1))
+		ipAscii(out, 32, 109, 32, 0)
+		pdfwrite.PwLu(out, port.CellsAt(segs, (k*4)+2))
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwLu(out, port.CellsAt(segs, (k*4)+3))
+		ipAscii(out, 32, 108, 32, 83)
+		ipAscii(out, 10, 0, 0, 0)
+		k += 1
+	}
+	ipAscii(out, 81, 32, 69, 77)
+	ipAscii(out, 67, 10, 0, 0)
+	return n
+}
+
+func IpSheetClose(out *port.Cells, pw int32, ph int32, bleed int32, marks int32) int32 {
+	// After a one-up sheeted page's operators: restore, then its marks.
+	ipAscii(out, 10, 81, 10, 0)
+	IpMarksOps(out, impose.ImCut(), 1, pw, ph, bleed, marks, 0, 0)
+	return port.CellsLen(out)
+}
+
+func IpBoxStride() int32 {
+	return 9
+}
+
+func ipEven(k int32, ox int32, oy int32) int32 {
+	// A rectangle's cell k moves by ox (x cells, even k) or oy.
+	if (k % 2) == 0 {
+		return ox
+	}
+	return oy
+}
+
+func IpBoxesOn(out *port.Cells, mode int32, up int32, pw int32, ph int32, bleed int32, marks int32, ox int32, oy int32, chosen int32) int32 {
+	// One side's row onto `out`, on a sheet `chosen` (1) or computed
+	// (0), the computed one at (ox, oy) on it. Answers its flags. On a
+	// chosen sheet the boxes differ from the media box, so both are
+	// written: the bleed box the computed sheet less its band, the
+	// trim box where there is one block.
+	var bb *port.Cells = port.NewCells()
+	var tb *port.Cells = port.NewCells()
+	var flags int32 = 0
+	var k int32 = 0
+	if impose.ImBleedBox(bb, mode, up, pw, ph, bleed, marks) == 1 {
+		flags = 1
+	}
+	if impose.ImTrimBox(tb, mode, up, pw, ph, bleed, marks) == 1 {
+		flags += 2
+	}
+	if chosen == 1 {
+		var band int32 = impose.ImBand(marks)
+		if (flags % 2) == 0 {
+			port.CellsDrop(bb, 0)
+			port.CellsPush(bb, band)
+			port.CellsPush(bb, band)
+			port.CellsPush(bb, impose.ImSheetWidth(mode, up, pw, bleed, marks)-band)
+			port.CellsPush(bb, impose.ImSheetHeight(mode, up, ph, bleed, marks)-band)
+			flags += 1
+		}
+		if (flags < 2) && (impose.ImBlocks(mode, up) == 1) {
+			port.CellsDrop(tb, 0)
+			port.CellsPush(tb, impose.ImBlockX(mode, up, 0, pw, bleed, marks))
+			port.CellsPush(tb, impose.ImBlockY(mode, up, 0, ph, bleed, marks))
+			port.CellsPush(tb, impose.ImBlockX(mode, up, 0, pw, bleed, marks)+impose.ImBlockWidth(mode, up, pw))
+			port.CellsPush(tb, impose.ImBlockY(mode, up, 0, ph, bleed, marks)+impose.ImBlockHeight(mode, up, ph))
+			flags += 2
+		}
+	}
+	port.CellsPush(out, flags)
+	for k < 4 {
+		if port.CellsLen(bb) > 0 {
+			port.CellsPush(out, port.CellsAt(bb, k)+ipEven(k, ox, oy))
+		} else {
+			port.CellsPush(out, 0)
+		}
+		k += 1
+	}
+	k = 0
+	for k < 4 {
+		if port.CellsLen(tb) > 0 {
+			port.CellsPush(out, port.CellsAt(tb, k)+ipEven(k, ox, oy))
+		} else {
+			port.CellsPush(out, 0)
+		}
+		k += 1
+	}
+	return flags
+}
+
+func IpBoxes(out *port.Cells, mode int32, up int32, pw int32, ph int32, bleed int32, marks int32) int32 {
+	return IpBoxesOn(out, mode, up, pw, ph, bleed, marks, 0, 0, 0)
+}
+
+func IpBoxOf(pboxes *port.Cells, side int32, field int32) int32 {
+	pboxesV := pboxes.V
+	// Cell `field` of a side's row, or 0 when there is no row: no box.
+	var at int32 = (side * IpBoxStride()) + field
+	if (side < 0) || (at >= int32(len(pboxesV))) {
+		return 0
+	}
+	return pboxesV[at]
+}
+
+func IpWriteBoxes(out *port.Cells, pboxes *port.Cells, side int32) int32 {
+	// `/BleedBox [..] /TrimBox [..] ` for one side, as its flags say.
+	var flags int32 = IpBoxOf(pboxes, side, 0)
+	var which int32 = 0
+	for which < 2 {
+		if ((flags / (which + 1)) % 2) == 1 {
+			var at int32 = 1 + (which * 4)
+			var k int32 = 0
+			port.CellsPush(out, 47)
+			if which == 0 {
+				ipAscii(out, 66, 108, 101, 101)
+				ipAscii(out, 100, 0, 0, 0)
+			} else {
+				ipAscii(out, 84, 114, 105, 109)
+			}
+			ipAscii(out, 66, 111, 120, 32)
+			pdfwrite.PwArrayOpen(out)
+			for k < 4 {
+				if k > 0 {
+					pdfwrite.PwSpace(out)
+				}
+				pdfwrite.PwLu(out, IpBoxOf(pboxes, side, at+k))
+				k += 1
+			}
+			pdfwrite.PwArrayClose(out)
+			pdfwrite.PwSpace(out)
+		}
+		which += 1
+	}
+	return flags
+}
+
+func IpCell(sizes *port.Cells, n int32, axis int32) int32 {
+	sizesV := sizes.V
+	// An n-up cell's width (axis 0) or height (1): the largest page's.
+	var m int32 = 0
+	var p int32 = 0
+	for p < n {
+		if sizesV[(p*2)+axis] > m {
+			m = sizesV[(p*2)+axis]
+		}
+		p += 1
+	}
+	return m
+}
+
+func IpFoldClip(out *port.Cells, mode int32, up int32, slot int32, cw int32, ch int32, bleed int32, marks int32, ox int32, oy int32) int32 {
+	// A FOLDED page bleeds only past the block's edge: its neighbour
+	// abuts it across the fold, so its bleed area is its cell grown on
+	// the sides that are the block's outside. `re W n` in sheet space,
+	// ahead of the placement's `cm`, or nothing when there is no
+	// bleed or the pages are cut apart (each Form's BBox is its clip).
+	var b int32 = pagesize.PzUsedBleed(bleed, marks)
+	if (mode != impose.ImFold()) || (b == 0) {
+		return 0
+	}
+	var col int32 = impose.ImSlotCol(slot, up)
+	var row int32 = impose.ImSlotRow(slot, up)
+	var x0 int32 = impose.ImPageX(mode, up, slot, cw, bleed, marks)
+	var y0 int32 = impose.ImPageY(mode, up, slot, ch, bleed, marks)
+	var x1 int32 = 0
+	var y1 int32 = 0
+	x0 += ox
+	y0 += oy
+	x1 = x0 + cw
+	y1 = y0 + ch
+	if col == 0 {
+		x0 -= b
+	}
+	if col == (impose.ImCols(up) - 1) {
+		x1 += b
+	}
+	if row == 0 {
+		y1 += b
+	}
+	if row == (impose.ImRows(up) - 1) {
+		y0 -= b
+	}
+	pdfwrite.PwLu(out, x0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, y0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, x1-x0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, y1-y0)
+	ipAscii(out, 32, 114, 101, 32)
+	ipAscii(out, 87, 32, 110, 32)
+	return 1
 }

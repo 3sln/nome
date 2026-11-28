@@ -454,7 +454,35 @@ pub fn im_flipped(side: i32, flip: i32) -> i32 {
     }
     return 0;
 }
-pub fn im_order(mode: i32, up: i32, n: i32, sheet: i32, side: i32, slot: i32, flip: i32) -> i32 {
+pub fn im_gathering(n: i32, sig: i32, sheet: i32, field: i32) -> i32 {
+    // P6.6: which gathering a folded sheet is in, as three numbers:
+    // field 0 the first page index of its gathering, 1 its pages
+    // (four a sheet), 2 the sheet's place in it counted from the
+    // outside. `sig` sheets a gathering; 0 is one gathering of all of
+    // them -- the folio stack, its first page 0 and its pages
+    // `im-leaves`. The last gathering holds what is left, and the
+    // blank padding stays at the end of the job, so a gathering's
+    // pages are a run of the padded sequence.
+    let total: i32 = im_leaves(n) / 4;
+    let mut per: i32 = sig;
+    if (per <= 0) || (per > total) {
+        per = total;
+    }
+    let g: i32 = sheet / per;
+    let first: i32 = g * per;
+    let mut count: i32 = per;
+    if (first + count) > total {
+        count = total - first;
+    }
+    if field == 0 {
+        return first * 4;
+    }
+    if field == 1 {
+        return count * 4;
+    }
+    return sheet - first;
+}
+pub fn im_order_sig(mode: i32, up: i32, n: i32, sheet: i32, side: i32, slot: i32, flip: i32, sig: i32) -> i32 {
     // The page at a PHYSICAL slot of a physical side, counting pages
     // from zero, or -1 for a slot no page reaches -- which is the
     // padding a folded stack needs and the short last sheet a cut one
@@ -491,21 +519,24 @@ pub fn im_order(mode: i32, up: i32, n: i32, sheet: i32, side: i32, slot: i32, fl
         at = im_reverse(slot, up);
     }
     if mode == im_fold() {
-        let leaves: i32 = im_leaves(n);
+        let base: i32 = im_gathering(n, sig, sheet, 0);
+        let leaves: i32 = im_gathering(n, sig, sheet, 1);
+        let local: i32 = im_gathering(n, sig, sheet, 2);
         let mut page: i32 = -1;
+        // The folio's formula within the sheet's gathering.
         if side == 0 {
             if at == 0 {
-                page = (leaves - 1) - (2 * sheet);
+                page = base + ((leaves - 1) - (2 * local));
             }
             if at == 1 {
-                page = 2 * sheet;
+                page = base + (2 * local);
             }
         } else {
             if at == 0 {
-                page = (2 * sheet) + 1;
+                page = base + ((2 * local) + 1);
             }
             if at == 1 {
-                page = (leaves - 2) - (2 * sheet);
+                page = base + ((leaves - 2) - (2 * local));
             }
         }
         if page >= n {
@@ -518,6 +549,9 @@ pub fn im_order(mode: i32, up: i32, n: i32, sheet: i32, side: i32, slot: i32, fl
         return -1;
     }
     return place;
+}
+pub fn im_order(mode: i32, up: i32, n: i32, sheet: i32, side: i32, slot: i32, flip: i32) -> i32 {
+    return im_order_sig(mode, up, n, sheet, side, slot, flip, 0);
 }
 pub fn probe(mut tape: &mut crate::port::Cells, mut bytes: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: the grid for every count to twenty,

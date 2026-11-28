@@ -67,7 +67,11 @@
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width
                                   pcx-geo-box-height pcx-geo-area-left
                                   pcx-geo-area-top pcx-geo-area-width pcx-geo-area-height pcx-footnote-tape-marker
-                                  pcx-geo-base pcx-page-bg pcx-page-bgi-start pcx-page-bgi-stride]]
+                                  pcx-geo-base pcx-page-bg pcx-page-bgi-start pcx-page-bgi-stride
+                                  pcx-page-sheet]]
+            [nome.sheetplan :refer [ip-sheeted ip-sheet-open ip-sheet-close ip-sheet-stride]]
+            [nome.impose :refer [im-cut im-sheet-width im-sheet-height]]
+            [nome.settings :refer [sk-of sk-up]]
             [nome.round :refer [rd-page-left]]
             [nome.wm :refer [wm-horizontal-tb]]
             [kin.lang :refer [declarefn defn return let set while if do panic comment rem quot
@@ -718,6 +722,12 @@
         (set i (+ i 3)))))
   (return 0))
 
+(defn ^:pub ^I32 ep-one-up []
+  (comment "P6.6: whether one-up pages are their own sheets in their own")
+  (comment "streams -- one-up and no chosen sheet, which would impose them.")
+  (if (<= (sk-of (sk-up)) 1) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 ep-pages-budget [^Cells steps ^Cells colours ^Cells borders
                            ^Cells radii ^Cells images ^Cells lattice
                            ^Cells index ^Cells placed ^Cells windows
@@ -768,7 +778,7 @@
   (return (ep-pages-colour steps colours borders radii images lattice index placed windows
                            frags texts runs mode geo prog pages imgrows imgbytes svgprepared bgbase faces
                            streams pindex psizes patterns gforms gbytes alphas keeps kspan tags
-                           limit-budget fields (new-cells))))
+                           limit-budget fields (new-cells) (new-cells) (ep-one-up))))
 
 (defn ^:pub ^I32 ep-pages-colour [^Cells steps ^Cells colours ^Cells borders
                            ^Cells radii ^Cells images ^Cells lattice
@@ -781,7 +791,7 @@
                            ^:mut ^Cells gforms ^:mut ^Cells gbytes
                            ^:mut ^Cells alphas ^:mut ^Cells keeps
                            ^:mut ^Cells kspan ^:mut ^Cells tags ^:mut ^Cells limit-budget ^:mut ^Cells fields
-                           ^:mut ^Cells xform]
+                           ^:mut ^Cells xform ^:mut ^Cells psheet ^I32 wrap]
   (comment "Every page's display list as a content stream: the area moved")
   (comment "right by the left margin ahead of the page's operators (D959),")
   (comment "flipped against the box less the top margin, one entry of")
@@ -877,9 +887,28 @@
           (if (> (cells-len sidx) 0)
             (ep-form-aps subs sidx radii imgrows bgbase pg (ep-page-geo geo prog pg (pcx-geo-area-left)) patterns gforms gbytes kseen fields)))
         (pd-shift shift (ep-page-geo geo prog pg (pcx-geo-area-left)))
-        (ep-page-stream shift ops streams pindex whole zout ztmp zst zhead zprev zbest ztoks)
-        (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-width)))
-        (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-height)))
+        (comment "P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up")
+        (comment "is its own sheet: its operators moved in past the bleed and")
+        (comment "the band and clipped to the bleed area, its marks after them,")
+        (comment "and the sheet's size where the page box's was. `psheet` keeps")
+        (comment "each page's box, bleed and marks for the PDF boxes.")
+        (let [^I32 bw (ep-page-geo geo prog pg (pcx-geo-box-width))
+              ^I32 bh (ep-page-geo geo prog pg (pcx-geo-box-height))
+              ^I32 smarks (pcx-page-sheet geo pg 0) ^I32 sbleed (pcx-page-sheet geo pg 1)]
+          (if (>= smarks 0)
+            (do (cells-push psheet bw) (cells-push psheet bh)
+                (cells-push psheet sbleed) (cells-push psheet smarks)))
+          (if (and (== wrap 1) (== (ip-sheeted psheet pg) 1))
+            (let [^Cells pre (new-cells)]
+              (ip-sheet-open pre bw bh sbleed smarks)
+              (ep-copy shift pre)
+              (ip-sheet-close ops bw bh sbleed smarks)
+              (ep-page-stream pre ops streams pindex whole zout ztmp zst zhead zprev zbest ztoks)
+              (cells-push psizes (im-sheet-width (im-cut) 1 bw sbleed smarks))
+              (cells-push psizes (im-sheet-height (im-cut) 1 bh sbleed smarks)))
+            (do (ep-page-stream shift ops streams pindex whole zout ztmp zst zhead zprev zbest ztoks)
+                (cells-push psizes bw)
+                (cells-push psizes bh))))
         (set pg (+ pg 1))))
     ;; SVG Forms are prepared before emission and can be the only users of a
     ;; face. Scan every resolved Form, including masks and nested instances.

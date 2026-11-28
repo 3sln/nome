@@ -829,6 +829,14 @@ public static class Emitloop {
         }
         return 0;
     }
+    public static int EpOneUp() {
+        // P6.6: whether one-up pages are their own sheets in their own
+        // streams -- one-up and no chosen sheet, which would impose them.
+        if (Settings.SkOf(Settings.SkUp()) <= 1) {
+            return 1;
+        }
+        return 0;
+    }
     public static int EpPagesBudget(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget) {
         return EpPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, nome.Port.NewCells());
     }
@@ -864,9 +872,9 @@ public static class Emitloop {
         return svg;
     }
     public static int EpPagesFields(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget, nome.Port.Cells fields) {
-        return EpPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, nome.Port.NewCells());
+        return EpPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, nome.Port.NewCells(), nome.Port.NewCells(), EpOneUp());
     }
-    public static int EpPagesColour(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget, nome.Port.Cells fields, nome.Port.Cells xform) {
+    public static int EpPagesColour(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget, nome.Port.Cells fields, nome.Port.Cells xform, nome.Port.Cells psheet, int wrap) {
         // Every page's display list as a content stream: the area moved
         // right by the left margin ahead of the page's operators (D959),
         // flipped against the box less the top margin, one entry of
@@ -984,9 +992,34 @@ public static class Emitloop {
                 EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), patterns, gforms, gbytes, kseen, fields);
             }
             Pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()));
-            EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
-            nome.Port.CellsPush(psizes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()));
-            nome.Port.CellsPush(psizes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxHeight()));
+            // P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
+            // is its own sheet: its operators moved in past the bleed and
+            // the band and clipped to the bleed area, its marks after them,
+            // and the sheet's size where the page box's was. `psheet` keeps
+            // each page's box, bleed and marks for the PDF boxes.
+            int bw = EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth());
+            int bh = EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxHeight());
+            int smarks = Pagectx.PcxPageSheet(geo, pg, 0);
+            int sbleed = Pagectx.PcxPageSheet(geo, pg, 1);
+            if (smarks >= 0) {
+                nome.Port.CellsPush(psheet, bw);
+                nome.Port.CellsPush(psheet, bh);
+                nome.Port.CellsPush(psheet, sbleed);
+                nome.Port.CellsPush(psheet, smarks);
+            }
+            if ((wrap == 1) && (Sheetplan.IpSheeted(psheet, pg) == 1)) {
+                nome.Port.Cells pre = nome.Port.NewCells();
+                Sheetplan.IpSheetOpen(pre, bw, bh, sbleed, smarks);
+                EpCopy(shift, pre);
+                Sheetplan.IpSheetClose(ops, bw, bh, sbleed, smarks);
+                EpPageStream(pre, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                nome.Port.CellsPush(psizes, Impose.ImSheetWidth(Impose.ImCut(), 1, bw, sbleed, smarks));
+                nome.Port.CellsPush(psizes, Impose.ImSheetHeight(Impose.ImCut(), 1, bh, sbleed, smarks));
+            } else {
+                EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                nome.Port.CellsPush(psizes, bw);
+                nome.Port.CellsPush(psizes, bh);
+            }
             pg += 1;
         }
         if (svg == 1) {

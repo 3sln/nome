@@ -24,6 +24,7 @@ import (
 	"nome/fontsubset"
 	"nome/impose"
 	"nome/link"
+	"nome/pagesize"
 	"nome/pdfattach"
 	"nome/pdfblend"
 	"nome/pdfcrypt"
@@ -2972,8 +2973,9 @@ func pdTrimBox(out *port.Cells, sizes *port.Cells, q int32) int32 {
 	sizesV := sizes.V
 	// PDF/X's TrimBox (ISO 15930-4 6.1.1, -7 6.2.1: every page shall
 	// have a TrimBox or an ArtBox): the page box, which is the finished
-	// page when nothing bleeds -- an imposed or bleeding job is refused
-	// before this (`pdfx-imposition`).
+	// page when nothing bleeds -- an n-up job is refused before this
+	// (`pdfx-imposition`), and a page with marks or a bleed writes its
+	// own (P6.6, `ip-write-boxes`), so this is the rest.
 	colourwords.XwWrite(out, colourwords.XwTrimKey())
 	pdfwrite.PwInt(out, 0)
 	pdfwrite.PwSpace(out)
@@ -3867,7 +3869,7 @@ func pdFormObjects(fields *port.Cells, pre int32, abase int32, fonts *port.Cells
 	return 0
 }
 
-func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, mapping *port.Cells, fields *port.Cells, job *port.Cells) int32 {
+func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, mapping *port.Cells, fields *port.Cells, job *port.Cells, pboxes *port.Cells, imposed int32) int32 {
 	indexV := index.V
 	sizesV := sizes.V
 	formsV := forms.V
@@ -4037,10 +4039,13 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		pdfwrite.PwLu(out, sizesV[(q*PdSizeStride())+1])
 		pdfwrite.PwArrayClose(out)
 		pdfwrite.PwSpace(out)
-		if pdfjob.JbPdfx(job) > 0 {
+		// P6.6's BleedBox and TrimBox (`ip-boxes`); PDF/X's TrimBox is
+		// the page box where the sheeting wrote none (`pd-trim-box`).
+		var sheetBoxes int32 = sheetplan.IpWriteBoxes(out, pboxes, q)
+		if (pdfjob.JbPdfx(job) > 0) && (((sheetBoxes / 2) % 2) == 0) {
 			pdTrimBox(out, sizes, q)
 		}
-		if int32(len(mappingV)) == 0 {
+		if imposed == 0 {
 			pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst)
 		} else {
 			var sheetPictures *port.Cells = port.NewCells()
@@ -4049,7 +4054,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 			var jobFlip int32 = extension.XnDuplexFlip(extensionpdf.XpDuplex(preferences))
 			var sheetSlot int32 = 0
 			for sheetSlot < impose.ImSlots(jobUp) {
-				var sheetPage int32 = sheetplan.IpPageAt(jobMode, jobUp, port.CellsLen(xobjects)/2, q, sheetSlot, jobFlip)
+				var sheetPage int32 = sheetplan.IpPageAtSig(jobMode, jobUp, port.CellsLen(xobjects)/2, q, sheetSlot, jobFlip, pdfjob.JbSignatureOf(job))
 				if sheetPage >= 0 {
 					port.CellsPush(sheetPictures, sheetPage)
 					port.CellsPush(sheetPictures, port.CellsAt(xobjects, (sheetPage*2)+1))
@@ -4178,7 +4183,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	return root
 }
 
-func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, logical int32, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, logical int32, bleed int32, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	indexV := index.V
 	sizesV := sizes.V
 	var lat int32 = indexV[logical*PdIndexStride()]
@@ -4200,14 +4205,16 @@ func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, lo
 	pdfwrite.PwSpace(out)
 	pdNForm(out)
 	pdfwrite.PwSpace(out)
+	// P6.6: the BBox is the page's BLEED AREA, css-page-3 7.3's clip;
+	// nought bleed is the page box as it always was.
 	pdfwrite.PwArrayOpen(out)
-	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwLu(out, 0-bleed)
 	pdfwrite.PwSpace(out)
-	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwLu(out, 0-bleed)
 	pdfwrite.PwSpace(out)
-	pdfwrite.PwLu(out, sizesV[logical*2])
+	pdfwrite.PwLu(out, sizesV[logical*2]+bleed)
 	pdfwrite.PwSpace(out)
-	pdfwrite.PwLu(out, sizesV[(logical*2)+1])
+	pdfwrite.PwLu(out, sizesV[(logical*2)+1]+bleed)
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwSpace(out)
 	pdResources(out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst)
@@ -4232,10 +4239,14 @@ func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, lo
 	return object
 }
 
-func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, job *port.Cells) int32 {
+func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, job *port.Cells, psheet *port.Cells) int32 {
+	psheetV := psheet.V
 	var n int32 = PdPages(index)
 	var mode int32 = settings.SkOf(settings.SkMode())
 	var up int32 = settings.SkOf(settings.SkUp())
+	var jbleed int32 = sheetplan.IpJobBleed(psheet)
+	var jmarks int32 = sheetplan.IpJobMarks(psheet)
+	var pboxes *port.Cells = port.NewCells()
 	var flip int32 = extension.XnDuplexFlip(extensionpdf.XpDuplex(preferences))
 	var mapping *port.Cells = port.NewCells()
 	var sheets *port.Cells = port.NewCells()
@@ -4243,9 +4254,12 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 	var physical *port.Cells = port.NewCells()
 	var pi *port.Cells = port.NewCells()
 	var logical int32 = 0
-	sheetplan.IpPlan(sizes, mode, up, flip, mapping, sheets)
+	// P6.6: the sheet's one bleed and band (`ip-job-bleed`, `ip-job-marks`):
+	// a cell or a block grows by both, and the marks are the sheet's.
+	// And a folded job's gatherings and creep (`nome.pdfjob`).
+	sheetplan.IpPlanFolded(sizes, mode, up, flip, jbleed, jmarks, pdfjob.JbSignatureOf(job), pdfjob.JbCreepOf(job), pdfjob.JbSheetOf(job, 0), pdfjob.JbSheetOf(job, 1), mapping, sheets)
 	for logical < n {
-		var pageObject int32 = pdLogicalForm(streams, index, sizes, logical, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		var pageObject int32 = pdLogicalForm(streams, index, sizes, logical, pagesize.PzUsedBleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		port.CellsPush(pageobjects, logical)
 		port.CellsPush(pageobjects, pageObject)
 		logical += 1
@@ -4256,12 +4270,13 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 		var start int32 = port.CellsLen(physical)
 		var slot int32 = 0
 		for slot < impose.ImSlots(up) {
-			var page int32 = sheetplan.IpPageAt(mode, up, n, side, slot, flip)
+			var page int32 = sheetplan.IpPageAtSig(mode, up, n, side, slot, flip, pdfjob.JbSignatureOf(job))
 			if page >= 0 {
 				var sign int32 = port.CellsAt(mapping, (page*4)+1)
 				var tx int32 = port.CellsAt(mapping, (page*4)+2)
 				var ty int32 = port.CellsAt(mapping, (page*4)+3)
 				pdWord(physical, 113, 32, 0, 0, 0, 0, 0, 0)
+				sheetplan.IpFoldClip(physical, mode, up, slot, sheetplan.IpCell(sizes, n, 0), sheetplan.IpCell(sizes, n, 1), jbleed, jmarks, sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 0), 0), sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 1), 1))
 				pdfwrite.PwInt(physical, sign)
 				pdWord(physical, 32, 48, 32, 48, 32, 0, 0, 0)
 				pdfwrite.PwInt(physical, sign)
@@ -4275,18 +4290,32 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 			}
 			slot += 1
 		}
+		if (int32(len(psheetV)) > 0) || (pdfjob.JbSheetOf(job, 0) > 0) {
+			var cw int32 = sheetplan.IpCell(sizes, n, 0)
+			var ch int32 = sheetplan.IpCell(sizes, n, 1)
+			var ox int32 = sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 0), 0)
+			var oy int32 = sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 1), 1)
+			var chosen int32 = 0
+			// The cell is the largest page, as `ip-plan-folded` made it.
+			if pdfjob.JbSheetOf(job, 0) > 0 {
+				chosen = 1
+			}
+			sheetplan.IpMarksOps(physical, mode, up, cw, ch, jbleed, jmarks, ox, oy)
+			sheetplan.IpBoxesOn(pboxes, mode, up, cw, ch, jbleed, jmarks, ox, oy, chosen)
+		}
 		port.CellsPush(pi, start)
 		port.CellsPush(pi, port.CellsLen(physical)-start)
 		side += 1
 	}
-	return pdPagesOf(physical, pi, sheets, port.NewCells(), port.NewCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, port.NewCells(), port.NewCells(), port.NewCells(), -1, annots, abytes, marks, mbytes, port.NewCells(), metadata, meta, preferences, mapping, port.NewCells(), job)
+	return pdPagesOf(physical, pi, sheets, port.NewCells(), port.NewCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, port.NewCells(), port.NewCells(), port.NewCells(), -1, annots, abytes, marks, mbytes, port.NewCells(), metadata, meta, preferences, mapping, port.NewCells(), job, pboxes, 1)
 }
 
-func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells) int32 {
+func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, psheet *port.Cells) int32 {
 	imagesV := images.V
 	patternsV := patterns.V
 	formsV := forms.V
 	tagsV := tags.V
+	psheetV := psheet.V
 	// Everything after the fonts: images, patterns, content streams,
 	// the page tree and the catalog. Answers the catalog's number, or
 	// -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -4392,18 +4421,62 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 		}
 		gk += 1
 	}
-	if settings.SkOf(settings.SkUp()) > 1 {
-		return pdImposedPages(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job)
+	// P6.6: a chosen sheet imposes even one-up, a page a side -- in
+	// Forms, so tagged output refuses as n-up does.
+	if (pdfjob.JbSheetOf(job, 0) > 0) && (int32(len(tagsV)) > 0) {
+		panic("imposition-tagged-pdf")
 	}
-	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, port.NewCells(), fields, job)
+	if (settings.SkOf(settings.SkUp()) > 1) || (pdfjob.JbSheetOf(job, 0) > 0) {
+		return pdImposedPages(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet)
+	}
+	// P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND
+	// BAND (`ip-sheet-open`), so its links and destinations move with
+	// it -- the n-up mapping's shape, a sheet side a page -- and it
+	// writes its BleedBox and TrimBox. No sheeted page, no mapping.
+	var mapping *port.Cells = port.NewCells()
+	var pboxes *port.Cells = port.NewCells()
+	var any int32 = 0
+	var lp int32 = 0
+	for lp < PdPages(index) {
+		if sheetplan.IpSheeted(psheet, lp) == 1 {
+			var at int32 = lp * sheetplan.IpSheetStride()
+			var spw int32 = psheetV[at]
+			var sph int32 = psheetV[at+1]
+			var sbl int32 = psheetV[at+2]
+			var smk int32 = psheetV[at+3]
+			var inset int32 = impose.ImPageX(impose.ImCut(), 1, 0, spw, sbl, smk)
+			any = 1
+			port.CellsPush(mapping, lp)
+			port.CellsPush(mapping, 1)
+			port.CellsPush(mapping, inset)
+			port.CellsPush(mapping, inset)
+			sheetplan.IpBoxes(pboxes, impose.ImCut(), 1, spw, sph, sbl, smk)
+		} else {
+			port.CellsPush(mapping, lp)
+			port.CellsPush(mapping, 1)
+			port.CellsPush(mapping, 0)
+			port.CellsPush(mapping, 0)
+			var z int32 = 0
+			for z < sheetplan.IpBoxStride() {
+				port.CellsPush(pboxes, 0)
+				z += 1
+			}
+		}
+		lp += 1
+	}
+	if any == 0 {
+		port.CellsDrop(mapping, 0)
+		port.CellsDrop(pboxes, 0)
+	}
+	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0)
 }
 
 func PdTaggedBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells) int32 {
-	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells) int32 {
-	return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, port.NewCells(), port.NewCells())
+	return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func pdXPreflight(nodes *port.Cells, attrs *port.Cells, text *port.Cells, meta *port.Cells, alphas *port.Cells, forms *port.Cells, images *port.Cells, imgbytes *port.Cells, job *port.Cells) int32 {
@@ -4471,7 +4544,7 @@ func pdXPreflight(nodes *port.Cells, attrs *port.Cells, text *port.Cells, meta *
 	return 0
 }
 
-func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells) int32 {
+func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, psheet *port.Cells) int32 {
 	alphasV := alphas.V
 	imagesV := images.V
 	formsV := forms.V
@@ -4529,7 +4602,7 @@ func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cel
 	var metadata int32 = pdfprofile.PmWrite(out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job)
 	var kept *port.Cells = port.NewCells()
 	var keptN int32 = pdXAnnots(annots, job, kept)
-	var root int32 = pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job)
+	var root int32 = pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job, psheet)
 	if keptN < 0 {
 		return -1
 	}

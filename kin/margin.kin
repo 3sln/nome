@@ -104,7 +104,11 @@
             [nome.pagectx :refer [pcx-boxes pcx-geo-box-width pcx-geo-box-height
                                   pcx-geo-area-left pcx-geo-area-top
                                   pcx-geo-area-width pcx-geo-area-height
-                                  pcx-page-bgi-stride pcx-page-item]]
+                                  pcx-page-bgi-stride pcx-page-item
+                                  pcx-marks-prop pcx-bleed-prop pcx-marks-value
+                                  pcx-used]]
+            [nome.pagesize :refer [pz-marks-none pz-bleed-auto pz-used-bleed pz-auto]]
+            [nome.cssvalues :refer [ctx-fill]]
             [nome.round :refer [rd-page-left rd-place-out rd-place-atomics]]
             [nome.emitloop :refer [ep-paint-inputs ep-page-geo]]
             [nome.dlbuild :refer [db-page-ix im-stride bg-none]]
@@ -2033,6 +2037,50 @@
         (cells-push out space) (cells-push out word)
         (cells-push out (- 0 (mg-geo geo prog p 5))) (cells-push out (- 0 (mg-geo geo prog p 2)))
         (cells-push out (mg-geo geo prog p 0)) (cells-push out (mg-geo geo prog p 1))
+        (set p (+ p 1))))
+    (if (== any 0) (cells-drop out 0))
+    (return any)))
+
+;; P6.6, css-page-3 §7.2 and §7.3: EACH PAGE'S SHEETING DESCRIPTORS, from
+;; the page context that page reads (its name, else first/left/right), like
+;; its background. Two cells a page: `marks` as `nome.pagesize`'s bits and
+;; `bleed` as layout units or `pz-bleed-auto` -- the DECLARED values; the
+;; used bleed (`pz-used-bleed`) reads the marks. An invalid value is the
+;; initial one. `out` stays EMPTY when no page has marks or a used bleed, so
+;; such a document's geometry, and its bytes, are as before.
+(defn ^:pub ^I32 mg-page-sheeting [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                  ^Cells geo ^I32 pages ^I32 prog ^I32 font
+                                  ^I32 vw ^I32 vh ^:mut ^Cells out]
+  (cells-drop out 0)
+  (comment "NO DECLARATION, NO WALK: a sheet that never says `marks` or")
+  (comment "`bleed` has no row in either bucket, so every page is the page")
+  (comment "box as it was and the per-page cascade is not asked.")
+  (let [^:mut ^I32 r 0 ^:mut ^I32 seen 0]
+    (while (< (+ (* r 7) 1) (cells-len cpg))
+      (do (let [^I32 prop (cells-at cpg (+ (* r 7) 1))]
+            (if (or (== prop (pcx-marks-prop)) (== prop (pcx-bleed-prop))) (set seen 1)))
+          (set r (+ r 1))))
+    (if (== seen 0) (return 0)))
+  (let [^Cells pcand (new-cells) ^Bytes v (new-bytes) ^Cells toks (new-cells)
+        ^Cells ctx (new-cells) ^:mut ^I32 any 0 ^:mut ^I32 p 0]
+    (ctx-fill ctx font font 0 0 0 0 vw vh 0)
+    (while (< p pages)
+      (let [^:mut ^I32 marks (pz-marks-none) ^:mut ^I32 bleed (pz-bleed-auto)]
+        (mg-frame-cands cpg geo p (mg-context p prog) pcand)
+        (if (== (mg-text pcand (pcx-marks-prop) cdt cdx cdb v) 1)
+          (do (cells-drop toks 0)
+              (css-tokenize toks (bytes-blob v))
+              (let [^I32 m (pcx-marks-value (bytes-blob v) toks 0 (cells-len toks))]
+                (if (>= m 0) (set marks m)))))
+        (if (== (mg-text pcand (pcx-bleed-prop) cdt cdx cdb v) 1)
+          (do (cells-drop toks 0)
+              (css-tokenize toks (bytes-blob v))
+              (let [^I32 b (pcx-used (new-cells) (new-cells) (new-cells) ctx (bytes-blob v)
+                                     toks 0 (cells-len toks) (pz-bleed-auto))]
+                (if (!= b (pz-auto)) (set bleed b)))))
+        (if (or (!= marks (pz-marks-none)) (!= (pz-used-bleed bleed marks) 0))
+          (set any 1))
+        (cells-push out marks) (cells-push out bleed)
         (set p (+ p 1))))
     (if (== any 0) (cells-drop out 0))
     (return any)))

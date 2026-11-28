@@ -25,6 +25,7 @@ use crate::nome::margin::*;
 use crate::nome::modelmeta::*;
 use crate::nome::pagectx::*;
 use crate::nome::pageref::*;
+use crate::nome::pagesize::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
 use crate::nome::settle::*;
@@ -40,6 +41,29 @@ use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 use crate::nome::wm::*;
 
+pub(crate) fn pj_bleed_rects(mut rows: &mut crate::port::Cells, psheet: &mut crate::port::Cells, stride: i32, page: i32, rect: i32) -> i32 {
+    if crate::port::cells_len(psheet) == 0 {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_len(rows) / stride;
+    let mut r: i32 = 0;
+    while r < n {
+        let mut pg: i32 = r;
+        let at: i32 = r * stride;
+        if page >= 0 {
+            pg = crate::port::cells_at(rows, at + page);
+        }
+        if (pg >= 0) && ((pg * 2) < crate::port::cells_len(psheet)) {
+            let b: i32 = pz_used_bleed(crate::port::cells_at(psheet, (pg * 2) + 1), crate::port::cells_at(psheet, pg * 2));
+            crate::port::cells_set(rows, at + rect, crate::port::cells_at(rows, at + rect) - b);
+            crate::port::cells_set(rows, at + (rect + 1), crate::port::cells_at(rows, at + (rect + 1)) - b);
+            crate::port::cells_set(rows, at + (rect + 2), crate::port::cells_at(rows, at + (rect + 2)) + (2 * b));
+            crate::port::cells_set(rows, at + (rect + 3), crate::port::cells_at(rows, at + (rect + 3)) + (2 * b));
+        }
+        r += 1;
+    }
+    return 1;
+}
 pub fn pj_info_pages() -> i32 {
     return 0;
 }
@@ -1062,13 +1086,19 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
     // every reader of a page's geometry already holds (`ep-page-tape`).
     let mtape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let psheet: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fpd_frame_view(geo, pframes, pview);
     mg_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, rd_projection_progression(brk, broot, mode, dir), root, vw, vh);
     crate::port::cells_drop(geo, 3 * pcx_geo_stride());
+    // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
+    // first, because the page background's painting area IS the
+    // bleed area (3.1): its rectangles grow by the used bleed.
+    mg_page_sheeting(cpg, cdt, cdx, cdb, pview, crate::port::cells_len(pagefrags), rd_projection_progression(brk, broot, mode, dir), root, vw, vh, psheet);
     // THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.
     let pbg: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut bgi: i32 = 0;
     mg_page_backgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, crate::port::cells_len(pagefrags), mode, rd_projection_progression(brk, broot, mode, dir), pbg);
+    pj_bleed_rects(pbg, psheet, pcx_page_bg_stride(), -1, 2);
     if crate::port::cells_len(pbg) > 0 {
         crate::port::cells_push(geo, pcx_page_bg_marker());
         crate::port::cells_push(geo, crate::port::cells_len(pagefrags));
@@ -1081,12 +1111,24 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let pbi: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut bii: i32 = 0;
     mg_page_bg_images(cpg, cdt, cdx, cdb, pview, t, rows, relem, crate::port::cells_len(pagefrags), mode, rd_projection_progression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi);
+    pj_bleed_rects(pbi, psheet, pcx_page_bgi_stride(), 0, 3);
     if crate::port::cells_len(pbi) > 0 {
         crate::port::cells_push(geo, pcx_page_bgi_marker());
         crate::port::cells_push(geo, crate::port::cells_len(pbi) / pcx_page_bgi_stride());
         while bii < crate::port::cells_len(pbi) {
             crate::port::cells_push(geo, crate::port::cells_at(pbi, bii));
             bii += 1;
+        }
+    }
+    // P6.6: AND THE SHEETING SECTION, when some page has marks or a
+    // bleed (`pcx-page-sheet`).
+    if crate::port::cells_len(psheet) > 0 {
+        let mut si: i32 = 0;
+        crate::port::cells_push(geo, pcx_page_sheet_marker());
+        crate::port::cells_push(geo, crate::port::cells_len(psheet) / pcx_page_sheet_stride());
+        while si < crate::port::cells_len(psheet) {
+            crate::port::cells_push(geo, crate::port::cells_at(psheet, si));
+            si += 1;
         }
     }
     if flow == 1 {

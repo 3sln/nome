@@ -32,11 +32,20 @@ public final class Pdfjob {
     public static int jbOutputCondition() {
         return 8;
     }
-    public static int jbKinds() {
+    public static int jbSignature() {
         return 9;
     }
+    public static int jbCreep() {
+        return 10;
+    }
+    public static int jbSheetSize() {
+        return 11;
+    }
+    public static int jbKinds() {
+        return 12;
+    }
     public static int jbOutputIntent() {
-        return 9;
+        return 12;
     }
     public static int jbName() {
         return 0;
@@ -63,8 +72,14 @@ public final class Pdfjob {
             }
             k += 1;
         }
-        while (k < jbKinds()) {
+        while (k < jbSignature()) {
             if (Colourwords.xwBlob(name, Colourwords.xwSetColorConversion() + (k - jbColorConversion())) == 1) {
+                return k;
+            }
+            k += 1;
+        }
+        while (k < jbKinds()) {
+            if (Cryptwords.cwBlob(name, Cryptwords.cwSetSignature() + (k - jbSignature())) == 1) {
                 return k;
             }
             k += 1;
@@ -141,6 +156,119 @@ public final class Pdfjob {
         }
         return -1;
     }
+    public static int jbWhole(nome.Port.Cells c, int at, int n) {
+        // Digits only, at most six of them, as a number; -1 otherwise.
+        if ((n == 0) || (n > 6)) {
+            return -1;
+        }
+        int v = 0;
+        int i = 0;
+        while (i < n) {
+            int d = nome.Port.cellsAt(c, at + i) - 48;
+            if ((d < 0) || (d > 9)) {
+                return -1;
+            }
+            v = (v * 10) + d;
+            i += 1;
+        }
+        return v;
+    }
+    public static int jbLength(nome.Port.Cells c, int at, int n) {
+        // `creep`'s value in layout units (1/64 px), or -1. The integer
+        // and the four-decimal fraction are converted apart, so nothing
+        // overflows: lu = whole*num/den + frac*num/(den*10000), each
+        // half rounded to the nearest unit.
+        int e = n;
+        int num = 256;
+        int den = 3;
+        // The unit: two letters at the end, else points.
+        if (n >= 2) {
+            int a = nome.Port.cellsAt(c, at + (n - 2));
+            int b = nome.Port.cellsAt(c, at + (n - 1));
+            if ((a == 112) && (b == 116)) {
+                e = n - 2;
+            }
+            if ((a == 109) && (b == 109)) {
+                e = n - 2;
+                num = 61440;
+                den = 254;
+            }
+            if ((a == 105) && (b == 110)) {
+                e = n - 2;
+                num = 6144;
+                den = 1;
+            }
+            if ((a == 112) && (b == 120)) {
+                e = n - 2;
+                num = 64;
+                den = 1;
+            }
+        }
+        int i = 0;
+        int whole = 0;
+        int frac = 0;
+        int digits = 0;
+        int point = 0;
+        int seen = 0;
+        while (i < e) {
+            int ch = nome.Port.cellsAt(c, at + i);
+            if (ch == 46) {
+                if (point == 1) {
+                    return -1;
+                }
+                point = 1;
+            } else {
+                int d = ch - 48;
+                if ((d < 0) || (d > 9)) {
+                    return -1;
+                }
+                seen = 1;
+                if (point == 0) {
+                    whole = (whole * 10) + d;
+                    if (whole > 1000) {
+                        return -1;
+                    }
+                } else {
+                    if (digits >= 4) {
+                        return -1;
+                    }
+                    frac = (frac * 10) + d;
+                    digits += 1;
+                }
+            }
+            i += 1;
+        }
+        if (seen == 0) {
+            return -1;
+        }
+        while (digits < 4) {
+            frac *= 10;
+            digits += 1;
+        }
+        return ((((whole * num) * 2) + den) / (den * 2)) + ((((frac * num) * 2) + (den * 10000)) / (den * 20000));
+    }
+    public static int jbSheetDim(nome.Port.Cells c, int at, int n, int axis) {
+        // Axis 0's or 1's length of a `W H` value, or -1.
+        int sp = -1;
+        int i = 0;
+        while (i < n) {
+            if ((sp < 0) && (nome.Port.cellsAt(c, at + i) == 32)) {
+                sp = i;
+            }
+            i += 1;
+        }
+        if (sp < 1) {
+            return -1;
+        }
+        int rest = sp + 1;
+        while ((rest < n) && (nome.Port.cellsAt(c, at + rest) == 32)) {
+            rest += 1;
+        }
+        if (axis == 0) {
+            return jbLength(c, at, sp);
+        }
+        return jbLength(c, at + rest, n - rest);
+    }
     public static int jbSet(nome.Port.Cells job, int kind, byte[] value) {
         // Appends a text setting, checked. A password is truncated to 127
         // bytes, ISO 32000-2 7.6.4.3.3's own rule; it is UTF-8 as given
@@ -198,6 +326,22 @@ public final class Pdfjob {
                     throw new IllegalArgumentException("`output-condition` takes 1 to 127 printable ASCII characters");
                 }
                 c += 1;
+            }
+        }
+        if (kind == jbSignature()) {
+            int sheets = jbWhole(v, 0, n);
+            if ((sheets < 1) || (sheets > 256)) {
+                throw new IllegalArgumentException("`signature` takes a whole number of sheets from 1 to 256");
+            }
+        }
+        if (kind == jbSheetSize()) {
+            if ((jbSheetDim(v, 0, n, 0) <= 0) || (jbSheetDim(v, 0, n, 1) <= 0)) {
+                throw new IllegalArgumentException("`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px)");
+            }
+        }
+        if (kind == jbCreep()) {
+            if (jbLength(v, 0, n) < 0) {
+                throw new IllegalArgumentException("`creep` takes a length such as 0.1mm or 0.25pt (pt, mm, in or px; up to 1000, four decimals)");
             }
         }
         nome.Port.cellsPush(job, 1);
@@ -506,5 +650,29 @@ public final class Pdfjob {
             i += 1;
         }
         return nome.Port.cellsLen(out);
+    }
+    public static int jbSignatureOf(nome.Port.Cells job) {
+        // Sheets a gathering, or 0: the whole job is one.
+        int at = jbTextAt(job, jbSignature());
+        if (at < 0) {
+            return 0;
+        }
+        return jbWhole(job, at + 1, nome.Port.cellsAt(job, at));
+    }
+    public static int jbCreepOf(nome.Port.Cells job) {
+        // Creep a nested sheet, in layout units, or 0.
+        int at = jbTextAt(job, jbCreep());
+        if (at < 0) {
+            return 0;
+        }
+        return jbLength(job, at + 1, nome.Port.cellsAt(job, at));
+    }
+    public static int jbSheetOf(nome.Port.Cells job, int axis) {
+        // The chosen sheet's width (axis 0) or height (1), or 0: none.
+        int at = jbTextAt(job, jbSheetSize());
+        if (at < 0) {
+            return 0;
+        }
+        return jbSheetDim(job, at + 1, nome.Port.cellsAt(job, at), axis);
     }
 }

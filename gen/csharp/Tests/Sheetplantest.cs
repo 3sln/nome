@@ -123,4 +123,101 @@ public static class Sheetplantest {
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 200, "legacy rectangle order stays byte-identical");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 50, "only an imposed rectangle is normalized");
     }
+    [Xunit.Fact]
+    public static void TestSheetPlanMarkedCellsGrowByBleedAndBand() {
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells mapping = nome.Port.NewCells();
+        nome.Port.Cells sheets = nome.Port.NewCells();
+        IptSizes(sizes, 2, 100, 200);
+        nome.Port.AssertEq(Sheetplan.IpPlanMarked(sizes, Impose.ImCut(), 2, Impose.ImFlipLong(), 30, 3, mapping, sheets), 1, "two pages, one side");
+        nome.Port.AssertEq(nome.Port.CellsAt(sheets, 0), 2368, "two cells of 100+2*(30+512)");
+        nome.Port.AssertEq(nome.Port.CellsAt(sheets, 1), 1284, "one row of 200+2*542");
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 0, 0), 542, "first page in past bleed and band");
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 1, 0), 1726, "second cell starts at 1184, page at +542");
+        nome.Port.AssertEq(Sheetplan.IpY(mapping, 0, 0), 542, "page bottom above the bottom band");
+        Sheetplan.IpPlanMarked(sizes, Impose.ImFold(), 2, Impose.ImFlipLong(), 30, 3, mapping, sheets);
+        nome.Port.AssertEq(nome.Port.CellsAt(sheets, 0), 1284, "a folded block: 2*100 + 2*542");
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 0, 0), 642, "page zero front right, abutting at the fold");
+    }
+    [Xunit.Fact]
+    public static void TestSheetPlanSignaturesGatherFolios() {
+        // Twelve pages, one sheet a gathering: 4 1 / 2 3, 8 5 / 6 7 (zero-based 3 0 1 2).
+        nome.Port.AssertEq(Impose.ImOrderSig(Impose.ImFold(), 2, 12, 0, 0, 0, Impose.ImFlipLong(), 1), 3, "first gathering's last page front left");
+        nome.Port.AssertEq(Impose.ImOrderSig(Impose.ImFold(), 2, 12, 1, 0, 0, Impose.ImFlipLong(), 1), 7, "second gathering starts at four");
+        nome.Port.AssertEq(Impose.ImOrderSig(Impose.ImFold(), 2, 12, 1, 1, 1, Impose.ImFlipLong(), 1), 6, "its back right");
+        nome.Port.AssertEq(Impose.ImOrderSig(Impose.ImFold(), 2, 12, 1, 0, 0, Impose.ImFlipLong(), 0), 9, "one gathering: the folio stack");
+        nome.Port.AssertEq(Impose.ImOrderSig(Impose.ImFold(), 2, 12, 2, 0, 1, Impose.ImFlipLong(), 2), 8, "two sheets a gathering: the last holds what is left");
+        nome.Port.AssertEq(Impose.ImGathering(10, 2, 2, 1), 4, "ten pads to twelve: the last of two-sheet gatherings has one sheet");
+        nome.Port.AssertEq(Impose.ImGathering(12, 2, 1, 2), 1, "the second sheet of a gathering is one in");
+        nome.Port.AssertEq(Sheetplan.IpPageAtSig(Impose.ImFold(), 2, 12, 3, 0, Impose.ImFlipLong(), 2), 3, "side 3 is sheet 1 back, left page 3");
+    }
+    [Xunit.Fact]
+    public static void TestSheetPlanCreepMovesNestedPagesToTheFold() {
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells mapping = nome.Port.NewCells();
+        nome.Port.Cells sheets = nome.Port.NewCells();
+        IptSizes(sizes, 8, 100, 200);
+        Sheetplan.IpPlanFolded(sizes, Impose.ImFold(), 2, Impose.ImFlipLong(), 0, 0, 0, 5, 0, 0, mapping, sheets);
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 0, 0), 100, "the outer sheet does not creep");
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 7, 0), 0, "nor its left page");
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 2, 0), 95, "a nested right page moves left, toward the fold");
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 5, 0), 5, "a nested left page moves right");
+        Sheetplan.IpPlanFolded(sizes, Impose.ImFold(), 2, Impose.ImFlipLong(), 0, 0, 1, 5, 0, 0, mapping, sheets);
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 2, 0), 100, "one sheet a gathering: every sheet is outermost");
+    }
+    [Xunit.Fact]
+    public static void TestSheetPlanChosenSheetCentresOrRefuses() {
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells mapping = nome.Port.NewCells();
+        nome.Port.Cells sheets = nome.Port.NewCells();
+        IptSizes(sizes, 4, 100, 200);
+        Sheetplan.IpPlanFolded(sizes, Impose.ImFold(), 2, Impose.ImFlipLong(), 0, 0, 0, 0, 300, 260, mapping, sheets);
+        nome.Port.AssertEq(nome.Port.CellsAt(sheets, 0), 300, "the chosen width");
+        nome.Port.AssertEq(nome.Port.CellsAt(sheets, 1), 260, "and height");
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 0, 0), 150, "the 200-wide block centred: 50 in, page zero at +100");
+        nome.Port.AssertEq(Sheetplan.IpY(mapping, 0, 0), 30, "and 30 up");
+        nome.Port.AssertEq(Sheetplan.IpOffset(sizes, 4, Impose.ImFold(), 2, 0, 0, 300, 0), 50, "the offset itself");
+        nome.Port.AssertEq(Sheetplan.IpOffset(sizes, 4, Impose.ImFold(), 2, 0, 0, 0, 0), 0, "no chosen sheet, no offset");
+    }
+    [Xunit.Fact]
+    public static void TestSheetBoxesAndJobSheeting() {
+        nome.Port.Cells psheet = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.CellsPush(psheet, 100);
+        nome.Port.CellsPush(psheet, 200);
+        nome.Port.CellsPush(psheet, Pagesize.PzBleedAuto());
+        nome.Port.CellsPush(psheet, 0);
+        nome.Port.CellsPush(psheet, 100);
+        nome.Port.CellsPush(psheet, 200);
+        nome.Port.CellsPush(psheet, Pagesize.PzBleedAuto());
+        nome.Port.CellsPush(psheet, 1);
+        nome.Port.AssertEq(Sheetplan.IpSheeted(psheet, 0), 0, "none and auto: the page as it was");
+        nome.Port.AssertEq(Sheetplan.IpSheeted(psheet, 1), 1, "crop: a sheet");
+        nome.Port.AssertEq(Sheetplan.IpSheeted(psheet, 2), 0, "past the rows: none");
+        nome.Port.AssertEq(Sheetplan.IpJobBleed(psheet), 512, "auto with crop is 6pt");
+        nome.Port.AssertEq(Sheetplan.IpJobMarks(psheet), 1, "crop only");
+        nome.Port.AssertEq(Sheetplan.IpBoxes(boxes, Impose.ImCut(), 1, 100, 200, Pagesize.PzBleedAuto(), 1), 3, "bleed and trim boxes");
+        nome.Port.AssertEq(nome.Port.CellsAt(boxes, 1), 512, "bleed box: the sheet less the band");
+        nome.Port.AssertEq(nome.Port.CellsAt(boxes, 5), 1024, "trim box: the page box, past bleed and band");
+        nome.Port.AssertEq(nome.Port.CellsAt(boxes, 7), 1124, "its right edge");
+        nome.Port.AssertEq(Sheetplan.IpBoxes(boxes, Impose.ImCut(), 2, 100, 200, 0, 1), 1, "two pages cut: no one trim box");
+        nome.Port.AssertEq(Sheetplan.IpBoxesOn(boxes, Impose.ImFold(), 2, 100, 200, 0, 0, 10, 20, 1), 3, "a chosen sheet writes both");
+        nome.Port.AssertEq(nome.Port.CellsAt(boxes, 24), 20, "the trim box moved by the offset");
+    }
+    [Xunit.Fact]
+    public static void TestJobLengthsAndSignatures() {
+        nome.Port.Cells c = nome.Port.NewCells();
+        nome.Port.CellsPush(c, 50);
+        nome.Port.CellsPush(c, 46);
+        nome.Port.CellsPush(c, 50);
+        nome.Port.CellsPush(c, 53);
+        nome.Port.CellsPush(c, 112);
+        nome.Port.CellsPush(c, 116);
+        nome.Port.AssertEq(Pdfjob.JbLength(c, 0, 6), 192, "2.25pt is 192 units");
+        nome.Port.AssertEq(Pdfjob.JbLength(c, 0, 4), 192, "2.25, points by default");
+        nome.Port.AssertEq(Pdfjob.JbLength(c, 0, 1), 171, "2pt rounds to 171 units");
+        nome.Port.AssertEq(Pdfjob.JbWhole(c, 0, 1), 2, "a whole number");
+        nome.Port.AssertEq(Pdfjob.JbWhole(c, 0, 3), -1, "not with a point");
+        nome.Port.AssertEq(Pdfjob.JbLength(c, 1, 1), -1, "a point alone is no length");
+    }
 }

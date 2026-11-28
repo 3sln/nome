@@ -49,10 +49,11 @@
             [nome.cssvalues :refer [abs-length ev-length ev-number math-value
                                     ctx-fill
                                     cx-basis cx-basis-ok]]
-            [nome.pagesize :refer [pz-auto pz-name-index pz-width pz-height]]
+            [nome.pagesize :refer [pz-auto pz-name-index pz-width pz-height
+                                  pz-has-crop pz-has-cross pz-marks-none]]
             [nome.wm :refer [wm-vertical]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot and or]]))
 
 (defn ^:pub ^I32 pcx-spec [^Cells sels ^I32 i]
   (comment "§4.4's three components as ONE comparable number, with f the most")
@@ -204,6 +205,21 @@
         (if (== k 2) (return 111)) (if (== k 3) (return 116))
         (if (== k 4) (return 110)) (if (== k 5) (return 111))
         (if (== k 6) (return 116)) (return 101)))
+  (if (== which 12)
+    (do (if (== k 0) (return 109)) (if (== k 1) (return 97)) (if (== k 2) (return 114)) (if (== k 3) (return 107))
+        (return 115)))
+  (if (== which 13)
+    (do (if (== k 0) (return 98)) (if (== k 1) (return 108)) (if (== k 2) (return 101)) (if (== k 3) (return 101))
+        (return 100)))
+  (if (== which 14)
+    (do (if (== k 0) (return 99)) (if (== k 1) (return 114)) (if (== k 2) (return 111))
+        (return 112)))
+  (if (== which 15)
+    (do (if (== k 0) (return 99)) (if (== k 1) (return 114)) (if (== k 2) (return 111)) (if (== k 3) (return 115))
+        (return 115)))
+  (if (== which 16)
+    (do (if (== k 0) (return 110)) (if (== k 1) (return 111)) (if (== k 2) (return 110))
+        (return 101)))
   (if (== which 10)
     (do (if (== k 0) (return 115))
         (if (== k 1) (return 105))
@@ -215,6 +231,11 @@
   (return 111))
 
 (defn ^I32 pcx-word-size [^I32 which]
+  (if (== which 12) (return 5))
+  (if (== which 13) (return 5))
+  (if (== which 14) (return 4))
+  (if (== which 15) (return 5))
+  (if (== which 16) (return 4))
   (if (== which 11) (return 8))
   (if (== which 0) (return 3))
   (if (== which 1) (return 6))
@@ -239,7 +260,7 @@
           (set k (name-next b k end))))
     (return end)))
 
-(defn ^I32 pcx-word-is [^Blob b ^I32 j ^I32 to ^I32 which]
+(defn ^:pub ^I32 pcx-word-is [^Blob b ^I32 j ^I32 to ^I32 which]
   (comment "Is the span one of the seven words? Folded and decoded, which is")
   (comment "what makes `@TOP-CENTER` and `@top-cent\\65 r` the same box.")
   (let [^I32 size (pcx-word-size which)
@@ -747,6 +768,41 @@
 ;; fills its length context with that axis' dimension, and only then makes the
 ;; four margins numbers for `pcx-page-area`.
 
+;; P6.6: THE TWO SHEETING DESCRIPTORS' BUCKETS. css-page-3 §7.2 `marks` and
+;; §7.3 `bleed` describe the page, so they cascade per page context like
+;; `size`; each gets a bucket of its own below -2 (nothing else asks there).
+(defn ^:pub ^I32 pcx-marks-prop [] (return -3))
+(defn ^:pub ^I32 pcx-bleed-prop [] (return -4))
+
+(defn ^:pub ^I32 pcx-marks-value [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "§7.2's `none | [ crop || cross ]` as `nome.pagesize`'s two bits")
+  (comment "(`pz-marks-*`), or -1 when the value is not in the grammar: an")
+  (comment "unknown word, a repeated one, `none` beside another, nothing.")
+  (let [^:mut ^I32 i from ^:mut ^I32 bits 0 ^:mut ^I32 none 0 ^:mut ^I32 words 0]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (== k (ct-ident))
+              (let [^I32 at (cells-at toks (+ i 1))
+                    ^I32 end (+ (cells-at toks (+ i 1)) (cells-at toks (+ i 2)))]
+                (set words (+ words 1))
+                (if (== (pcx-word-is b at end 14) 1)
+                  (do (if (== (pz-has-crop bits) 1) (return -1))
+                      (set bits (+ bits 1)))
+                  (if (== (pcx-word-is b at end 15) 1)
+                    (do (if (== (pz-has-cross bits) 1) (return -1))
+                        (set bits (+ bits 2)))
+                    (if (== (pcx-word-is b at end 16) 1)
+                      (set none 1)
+                      (return -1)))))
+              (if (and (!= k (ct-whitespace)) (!= k (ct-comment)))
+                (return -1))))
+          (set i (+ i 3))))
+    (if (== words 0) (return -1))
+    (if (== none 1)
+      (do (if (== words 1) (return (pz-marks-none)))
+          (return -1)))
+    (return bits)))
+
 (defn ^:pub ^I32 pcx-only-size [^:mut ^Cells cand ^Cells decls ^Blob b
                                 ^Cells toks ^I32 from]
   (comment "Every candidate from `from` on that is in the descriptor bucket")
@@ -762,8 +818,14 @@
                   ^I32 at (cells-at toks (+ t 1))
                   ^I32 end (+ (cells-at toks (+ t 1)) (cells-at toks (+ t 2)))]
               (if (== (pcx-word-is b at end 10) 0)
-                (do (cells-set cand (+ (* i (cand-stride)) (cf-prop)) -2)
-                    (set moved (+ moved 1))))))
+                (let [^:mut ^I32 code -2]
+                  (comment "P6.6: `marks` and `bleed` keep buckets of their")
+                  (comment "own, so the sheeting cascade (`mg-page-sheeting`)")
+                  (comment "asks `cc-winner` for them as it asks for `size`.")
+                  (if (== (pcx-word-is b at end 12) 1) (set code (pcx-marks-prop)))
+                  (if (== (pcx-word-is b at end 13) 1) (set code (pcx-bleed-prop)))
+                  (cells-set cand (+ (* i (cand-stride)) (cf-prop)) code)
+                  (set moved (+ moved 1))))))
           (set i (+ i 1))))
     (return moved)))
 
@@ -793,6 +855,12 @@
 ;; then `pcx-page-bgi-stride` cells a layer (`mg-page-bg-images`).
 (defn ^:pub ^I32 pcx-page-bgi-marker [] (return -1146))
 (defn ^:pub ^I32 pcx-page-bgi-stride [] (return 13))
+;; P6.6: AND THE SHEETING SECTION, after the background images' (or in
+;; their place): the marker, the page count P, then two cells a page --
+;; `mg-page-sheeting`'s declared `marks` and `bleed`. Written only when some
+;; page has marks or a used bleed.
+(defn ^:pub ^I32 pcx-page-sheet-marker [] (return -1147))
+(defn ^:pub ^I32 pcx-page-sheet-stride [] (return 2))
 (defn ^:pub ^I32 pcx-page-bgi-start [^Cells geo]
   (comment "Where the image section's marker is, or -1 when it has none.")
   (let [^:mut ^I32 base (* 3 (pcx-geo-stride))]
@@ -810,7 +878,26 @@
     (if (>= (+ base 1) (cells-len geo)) (return base))
     (if (== (cells-at geo base) (pcx-page-bgi-marker))
       (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bgi-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return base))
+    (if (== (cells-at geo base) (pcx-page-sheet-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-sheet-stride)))))
     (return base)))
+(defn ^:pub ^I32 pcx-page-sheet [^Cells geo ^I32 page ^I32 field]
+  (comment "P6.6: a page's declared `marks` (field 0) or `bleed` (field 1)")
+  (comment "from the sheeting section, or -1 when the geometry has none --")
+  (comment "a document with no marks and no bleed, which is every page's")
+  (comment "`none` and a used bleed of nought.")
+  (let [^:mut ^I32 base (* 3 (pcx-geo-stride))]
+    (if (>= (+ base 1) (cells-len geo)) (return -1))
+    (if (== (cells-at geo base) (pcx-page-bg-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bg-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return -1))
+    (if (== (cells-at geo base) (pcx-page-bgi-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bgi-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return -1))
+    (if (!= (cells-at geo base) (pcx-page-sheet-marker)) (return -1))
+    (if (or (< page 0) (>= page (cells-at geo (+ base 1)))) (return -1))
+    (return (cells-at geo (+ (+ (+ base 2) (* page (pcx-page-sheet-stride))) field)))))
 (defn ^:pub ^I32 pcx-page-bg [^Cells geo ^I32 page ^I32 field]
   (comment "A page's background cell `field` (0 space .. 5 height), or -1")
   (comment "when the geometry has no section or no row for `page`.")

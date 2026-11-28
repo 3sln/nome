@@ -31,11 +31,20 @@ pub fn jb_pdf_x() -> i32 {
 pub fn jb_output_condition() -> i32 {
     return 8;
 }
-pub fn jb_kinds() -> i32 {
+pub fn jb_signature() -> i32 {
     return 9;
 }
+pub fn jb_creep() -> i32 {
+    return 10;
+}
+pub fn jb_sheet_size() -> i32 {
+    return 11;
+}
+pub fn jb_kinds() -> i32 {
+    return 12;
+}
 pub fn jb_output_intent() -> i32 {
-    return 9;
+    return 12;
 }
 pub fn jb_name() -> i32 {
     return 0;
@@ -62,8 +71,14 @@ pub fn jb_find(name: &[u8]) -> i32 {
         }
         k += 1;
     }
-    while k < jb_kinds() {
+    while k < jb_signature() {
         if xw_blob(name, xw_set_color_conversion() + (k - jb_color_conversion())) == 1 {
+            return k;
+        }
+        k += 1;
+    }
+    while k < jb_kinds() {
+        if cw_blob(name, cw_set_signature() + (k - jb_signature())) == 1 {
             return k;
         }
         k += 1;
@@ -140,6 +155,119 @@ pub(crate) fn jb_xword(c: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
     }
     return -1;
 }
+pub fn jb_whole(c: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
+    // Digits only, at most six of them, as a number; -1 otherwise.
+    if (n == 0) || (n > 6) {
+        return -1;
+    }
+    let mut v: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        let d: i32 = crate::port::cells_at(c, at + i) - 48;
+        if (d < 0) || (d > 9) {
+            return -1;
+        }
+        v = (v * 10) + d;
+        i += 1;
+    }
+    return v;
+}
+pub fn jb_length(c: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
+    // `creep`'s value in layout units (1/64 px), or -1. The integer
+    // and the four-decimal fraction are converted apart, so nothing
+    // overflows: lu = whole*num/den + frac*num/(den*10000), each
+    // half rounded to the nearest unit.
+    let mut e: i32 = n;
+    let mut num: i32 = 256;
+    let mut den: i32 = 3;
+    // The unit: two letters at the end, else points.
+    if n >= 2 {
+        let a: i32 = crate::port::cells_at(c, at + (n - 2));
+        let b: i32 = crate::port::cells_at(c, at + (n - 1));
+        if (a == 112) && (b == 116) {
+            e = n - 2;
+        }
+        if (a == 109) && (b == 109) {
+            e = n - 2;
+            num = 61440;
+            den = 254;
+        }
+        if (a == 105) && (b == 110) {
+            e = n - 2;
+            num = 6144;
+            den = 1;
+        }
+        if (a == 112) && (b == 120) {
+            e = n - 2;
+            num = 64;
+            den = 1;
+        }
+    }
+    let mut i: i32 = 0;
+    let mut whole: i32 = 0;
+    let mut frac: i32 = 0;
+    let mut digits: i32 = 0;
+    let mut point: i32 = 0;
+    let mut seen: i32 = 0;
+    while i < e {
+        let ch: i32 = crate::port::cells_at(c, at + i);
+        if ch == 46 {
+            if point == 1 {
+                return -1;
+            }
+            point = 1;
+        } else {
+            let d: i32 = ch - 48;
+            if (d < 0) || (d > 9) {
+                return -1;
+            }
+            seen = 1;
+            if point == 0 {
+                whole = (whole * 10) + d;
+                if whole > 1000 {
+                    return -1;
+                }
+            } else {
+                if digits >= 4 {
+                    return -1;
+                }
+                frac = (frac * 10) + d;
+                digits += 1;
+            }
+        }
+        i += 1;
+    }
+    if seen == 0 {
+        return -1;
+    }
+    while digits < 4 {
+        frac *= 10;
+        digits += 1;
+    }
+    return ((((whole * num) * 2) + den) / (den * 2)) + ((((frac * num) * 2) + (den * 10000)) / (den * 20000));
+}
+pub fn jb_sheet_dim(c: &mut crate::port::Cells, at: i32, n: i32, axis: i32) -> i32 {
+    // Axis 0's or 1's length of a `W H` value, or -1.
+    let mut sp: i32 = -1;
+    let mut i: i32 = 0;
+    while i < n {
+        if (sp < 0) && (crate::port::cells_at(c, at + i) == 32) {
+            sp = i;
+        }
+        i += 1;
+    }
+    if sp < 1 {
+        return -1;
+    }
+    let mut rest: i32 = sp + 1;
+    while (rest < n) && (crate::port::cells_at(c, at + rest) == 32) {
+        rest += 1;
+    }
+    if axis == 0 {
+        return jb_length(c, at, sp);
+    }
+    return jb_length(c, at + rest, n - rest);
+}
 pub fn jb_set(mut job: &mut crate::port::Cells, kind: i32, value: &[u8]) -> i32 {
     // Appends a text setting, checked. A password is truncated to 127
     // bytes, ISO 32000-2 7.6.4.3.3's own rule; it is UTF-8 as given
@@ -197,6 +325,22 @@ pub fn jb_set(mut job: &mut crate::port::Cells, kind: i32, value: &[u8]) -> i32 
                 panic!("{}", "`output-condition` takes 1 to 127 printable ASCII characters");
             }
             c += 1;
+        }
+    }
+    if kind == jb_signature() {
+        let sheets: i32 = jb_whole(v, 0, n);
+        if (sheets < 1) || (sheets > 256) {
+            panic!("{}", "`signature` takes a whole number of sheets from 1 to 256");
+        }
+    }
+    if kind == jb_sheet_size() {
+        if (jb_sheet_dim(v, 0, n, 0) <= 0) || (jb_sheet_dim(v, 0, n, 1) <= 0) {
+            panic!("{}", "`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px)");
+        }
+    }
+    if kind == jb_creep() {
+        if jb_length(v, 0, n) < 0 {
+            panic!("{}", "`creep` takes a length such as 0.1mm or 0.25pt (pt, mm, in or px; up to 1000, four decimals)");
         }
     }
     crate::port::cells_push(job, 1);
@@ -505,4 +649,28 @@ pub fn jb_copy(job: &mut crate::port::Cells, rec: i32, field: i32, mut out: &mut
         i += 1;
     }
     return crate::port::cells_len(out);
+}
+pub fn jb_signature_of(job: &mut crate::port::Cells) -> i32 {
+    // Sheets a gathering, or 0: the whole job is one.
+    let at: i32 = jb_text_at(job, jb_signature());
+    if at < 0 {
+        return 0;
+    }
+    return jb_whole(job, at + 1, crate::port::cells_at(job, at));
+}
+pub fn jb_creep_of(job: &mut crate::port::Cells) -> i32 {
+    // Creep a nested sheet, in layout units, or 0.
+    let at: i32 = jb_text_at(job, jb_creep());
+    if at < 0 {
+        return 0;
+    }
+    return jb_length(job, at + 1, crate::port::cells_at(job, at));
+}
+pub fn jb_sheet_of(job: &mut crate::port::Cells, axis: i32) -> i32 {
+    // The chosen sheet's width (axis 0) or height (1), or 0: none.
+    let at: i32 = jb_text_at(job, jb_sheet_size());
+    if at < 0 {
+        return 0;
+    }
+    return jb_sheet_dim(job, at + 1, crate::port::cells_at(job, at), axis);
 }

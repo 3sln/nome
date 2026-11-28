@@ -101,7 +101,7 @@
                                   pz-marks-none]]
             [nome.pdfwrite :refer [pw-int pw-digits]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+                              + - * < > <= >= == != quot rem and or]]))
 
 ;; ------------------------------------------------------------- the modes
 
@@ -574,8 +574,26 @@
     (return 1))
   (return 0))
 
-(defn ^:pub ^I32 im-order [^I32 mode ^I32 up ^I32 n ^I32 sheet ^I32 side
-                           ^I32 slot ^I32 flip]
+(defn ^:pub ^I32 im-gathering [^I32 n ^I32 sig ^I32 sheet ^I32 field]
+  (comment "P6.6: which gathering a folded sheet is in, as three numbers:")
+  (comment "field 0 the first page index of its gathering, 1 its pages")
+  (comment "(four a sheet), 2 the sheet's place in it counted from the")
+  (comment "outside. `sig` sheets a gathering; 0 is one gathering of all of")
+  (comment "them -- the folio stack, its first page 0 and its pages")
+  (comment "`im-leaves`. The last gathering holds what is left, and the")
+  (comment "blank padding stays at the end of the job, so a gathering's")
+  (comment "pages are a run of the padded sequence.")
+  (let [^I32 total (quot (im-leaves n) 4) ^:mut ^I32 per sig]
+    (if (or (<= per 0) (> per total)) (set per total))
+    (let [^I32 g (quot sheet per) ^I32 first (* g per)
+          ^:mut ^I32 count per]
+      (if (> (+ first count) total) (set count (- total first)))
+      (if (== field 0) (return (* first 4)))
+      (if (== field 1) (return (* count 4)))
+      (return (- sheet first)))))
+
+(defn ^:pub ^I32 im-order-sig [^I32 mode ^I32 up ^I32 n ^I32 sheet ^I32 side
+                           ^I32 slot ^I32 flip ^I32 sig]
   (comment "The page at a PHYSICAL slot of a physical side, counting pages")
   (comment "from zero, or -1 for a slot no page reaches -- which is the")
   (comment "padding a folded stack needs and the short last sheet a cut one")
@@ -604,17 +622,20 @@
     (if (== (im-flipped side flip) 1)
       (set at (im-reverse slot up)))
     (if (== mode (im-fold))
-      (do (let [^I32 leaves (im-leaves n)
+      (do (let [^I32 base (im-gathering n sig sheet 0)
+                ^I32 leaves (im-gathering n sig sheet 1)
+                ^I32 local (im-gathering n sig sheet 2)
                 ^:mut ^I32 page -1]
+            (comment "The folio's formula within the sheet's gathering.")
             (if (== side 0)
               (do (if (== at 0)
-                    (set page (- (- leaves 1) (* 2 sheet))))
+                    (set page (+ base (- (- leaves 1) (* 2 local)))))
                   (if (== at 1)
-                    (set page (* 2 sheet))))
+                    (set page (+ base (* 2 local)))))
               (do (if (== at 0)
-                    (set page (+ (* 2 sheet) 1)))
+                    (set page (+ base (+ (* 2 local) 1))))
                   (if (== at 1)
-                    (set page (- (- leaves 2) (* 2 sheet))))))
+                    (set page (+ base (- (- leaves 2) (* 2 local)))))))
             (if (>= page n)
               (return -1))
             (return page))))
@@ -622,6 +643,10 @@
       (if (>= place n)
         (return -1))
       (return place))))
+
+(defn ^:pub ^I32 im-order [^I32 mode ^I32 up ^I32 n ^I32 sheet ^I32 side
+                           ^I32 slot ^I32 flip]
+  (return (im-order-sig mode up n sheet side slot flip 0)))
 
 ;; ------------------------------------------------------------- the probe
 

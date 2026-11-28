@@ -5,6 +5,29 @@ package nome;
 
 
 public final class Projloop {
+    public static int pjBleedRects(nome.Port.Cells rows, nome.Port.Cells psheet, int stride, int page, int rect) {
+        if (nome.Port.cellsLen(psheet) == 0) {
+            return 0;
+        }
+        int n = nome.Port.cellsLen(rows) / stride;
+        int r = 0;
+        while (r < n) {
+            int pg = r;
+            int at = r * stride;
+            if (page >= 0) {
+                pg = nome.Port.cellsAt(rows, at + page);
+            }
+            if ((pg >= 0) && ((pg * 2) < nome.Port.cellsLen(psheet))) {
+                int b = Pagesize.pzUsedBleed(nome.Port.cellsAt(psheet, (pg * 2) + 1), nome.Port.cellsAt(psheet, pg * 2));
+                nome.Port.cellsSet(rows, at + rect, nome.Port.cellsAt(rows, at + rect) - b);
+                nome.Port.cellsSet(rows, at + (rect + 1), nome.Port.cellsAt(rows, at + (rect + 1)) - b);
+                nome.Port.cellsSet(rows, at + (rect + 2), nome.Port.cellsAt(rows, at + (rect + 2)) + (2 * b));
+                nome.Port.cellsSet(rows, at + (rect + 3), nome.Port.cellsAt(rows, at + (rect + 3)) + (2 * b));
+            }
+            r += 1;
+        }
+        return 1;
+    }
     public static int pjInfoPages() {
         return 0;
     }
@@ -1027,13 +1050,19 @@ public final class Projloop {
         // THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
         // every reader of a page's geometry already holds (`ep-page-tape`).
         nome.Port.Cells mtape = nome.Port.newCells();
+        nome.Port.Cells psheet = nome.Port.newCells();
         Footpayload.fpdFrameView(geo, pframes, pview);
         Margin.mgPass(cpg, cdt, cdx, cdb, pview, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh);
         nome.Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());
+        // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
+        // first, because the page background's painting area IS the
+        // bleed area (3.1): its rectangles grow by the used bleed.
+        Margin.mgPageSheeting(cpg, cdt, cdx, cdb, pview, nome.Port.cellsLen(pagefrags), Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, psheet);
         // THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.
         nome.Port.Cells pbg = nome.Port.newCells();
         int bgi = 0;
         Margin.mgPageBackgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.cellsLen(pagefrags), mode, Round.rdProjectionProgression(brk, broot, mode, dir), pbg);
+        pjBleedRects(pbg, psheet, Pagectx.pcxPageBgStride(), -1, 2);
         if (nome.Port.cellsLen(pbg) > 0) {
             nome.Port.cellsPush(geo, Pagectx.pcxPageBgMarker());
             nome.Port.cellsPush(geo, nome.Port.cellsLen(pagefrags));
@@ -1046,12 +1075,24 @@ public final class Projloop {
         nome.Port.Cells pbi = nome.Port.newCells();
         int bii = 0;
         Margin.mgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.cellsLen(pagefrags), mode, Round.rdProjectionProgression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi);
+        pjBleedRects(pbi, psheet, Pagectx.pcxPageBgiStride(), 0, 3);
         if (nome.Port.cellsLen(pbi) > 0) {
             nome.Port.cellsPush(geo, Pagectx.pcxPageBgiMarker());
             nome.Port.cellsPush(geo, nome.Port.cellsLen(pbi) / Pagectx.pcxPageBgiStride());
             while (bii < nome.Port.cellsLen(pbi)) {
                 nome.Port.cellsPush(geo, nome.Port.cellsAt(pbi, bii));
                 bii += 1;
+            }
+        }
+        // P6.6: AND THE SHEETING SECTION, when some page has marks or a
+        // bleed (`pcx-page-sheet`).
+        if (nome.Port.cellsLen(psheet) > 0) {
+            int si = 0;
+            nome.Port.cellsPush(geo, Pagectx.pcxPageSheetMarker());
+            nome.Port.cellsPush(geo, nome.Port.cellsLen(psheet) / Pagectx.pcxPageSheetStride());
+            while (si < nome.Port.cellsLen(psheet)) {
+                nome.Port.cellsPush(geo, nome.Port.cellsAt(psheet, si));
+                si += 1;
             }
         }
         if (flow == 1) {

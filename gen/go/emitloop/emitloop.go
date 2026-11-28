@@ -21,6 +21,7 @@ import (
 	"nome/htmlclip"
 	"nome/htmlmask"
 	"nome/imagerender"
+	"nome/impose"
 	"nome/maskeffect"
 	"nome/overflowpaint"
 	"nome/pagectx"
@@ -33,8 +34,10 @@ import (
 	"nome/port"
 	"nome/raster"
 	"nome/round"
+	"nome/settings"
 	"nome/shadowraster"
 	"nome/shadowvalue"
+	"nome/sheetplan"
 	"nome/svgimage"
 	"nome/tablepaint"
 	"nome/tagged"
@@ -919,6 +922,15 @@ func EpFormAps(subs *port.Cells, sidx *port.Cells, radii *port.Cells, imgrows *p
 	return 0
 }
 
+func EpOneUp() int32 {
+	// P6.6: whether one-up pages are their own sheets in their own
+	// streams -- one-up and no chosen sheet, which would impose them.
+	if settings.SkOf(settings.SkUp()) <= 1 {
+		return 1
+	}
+	return 0
+}
+
 func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells) int32 {
 	return EpPagesFields(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, port.NewCells())
 }
@@ -957,10 +969,10 @@ func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *p
 }
 
 func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells) int32 {
-	return EpPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, port.NewCells())
+	return EpPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, port.NewCells(), port.NewCells(), EpOneUp())
 }
 
-func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells) int32 {
+func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32) int32 {
 	// Every page's display list as a content stream: the area moved
 	// right by the left margin ahead of the page's operators (D959),
 	// flipped against the box less the top margin, one entry of
@@ -1078,9 +1090,34 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 			EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), patterns, gforms, gbytes, kseen, fields)
 		}
 		pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))
-		EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
-		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()))
-		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxHeight()))
+		// P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up
+		// is its own sheet: its operators moved in past the bleed and
+		// the band and clipped to the bleed area, its marks after them,
+		// and the sheet's size where the page box's was. `psheet` keeps
+		// each page's box, bleed and marks for the PDF boxes.
+		var bw int32 = EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth())
+		var bh int32 = EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxHeight())
+		var smarks int32 = pagectx.PcxPageSheet(geo, pg, 0)
+		var sbleed int32 = pagectx.PcxPageSheet(geo, pg, 1)
+		if smarks >= 0 {
+			port.CellsPush(psheet, bw)
+			port.CellsPush(psheet, bh)
+			port.CellsPush(psheet, sbleed)
+			port.CellsPush(psheet, smarks)
+		}
+		if (wrap == 1) && (sheetplan.IpSheeted(psheet, pg) == 1) {
+			var pre *port.Cells = port.NewCells()
+			sheetplan.IpSheetOpen(pre, bw, bh, sbleed, smarks)
+			EpCopy(shift, pre)
+			sheetplan.IpSheetClose(ops, bw, bh, sbleed, smarks)
+			EpPageStream(pre, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			port.CellsPush(psizes, impose.ImSheetWidth(impose.ImCut(), 1, bw, sbleed, smarks))
+			port.CellsPush(psizes, impose.ImSheetHeight(impose.ImCut(), 1, bh, sbleed, smarks))
+		} else {
+			EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			port.CellsPush(psizes, bw)
+			port.CellsPush(psizes, bh)
+		}
 		pg += 1
 	}
 	if svg == 1 {

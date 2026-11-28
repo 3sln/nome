@@ -28,6 +28,7 @@ import (
 	"nome/modelmeta"
 	"nome/pagectx"
 	"nome/pageref"
+	"nome/pagesize"
 	"nome/port"
 	"nome/props"
 	"nome/round"
@@ -44,6 +45,32 @@ import (
 	"nome/usedtext"
 	"nome/wm"
 )
+
+func pjBleedRects(rows *port.Cells, psheet *port.Cells, stride int32, page int32, rect int32) int32 {
+	rowsV := rows.V
+	psheetV := psheet.V
+	if int32(len(psheetV)) == 0 {
+		return 0
+	}
+	var n int32 = int32(len(rowsV)) / stride
+	var r int32 = 0
+	for r < n {
+		var pg int32 = r
+		var at int32 = r * stride
+		if page >= 0 {
+			pg = rowsV[at+page]
+		}
+		if (pg >= 0) && ((pg * 2) < int32(len(psheetV))) {
+			var b int32 = pagesize.PzUsedBleed(psheetV[(pg*2)+1], psheetV[pg*2])
+			rowsV[at+rect] = (rowsV[at+rect] - b)
+			rowsV[at+(rect+1)] = (rowsV[at+(rect+1)] - b)
+			rowsV[at+(rect+2)] = (rowsV[at+(rect+2)] + (2 * b))
+			rowsV[at+(rect+3)] = (rowsV[at+(rect+3)] + (2 * b))
+		}
+		r += 1
+	}
+	return 1
+}
 
 func PjInfoPages() int32 {
 	return 0
@@ -1115,13 +1142,19 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
 	// every reader of a page's geometry already holds (`ep-page-tape`).
 	var mtape *port.Cells = port.NewCells()
+	var psheet *port.Cells = port.NewCells()
 	footpayload.FpdFrameView(geo, pframes, pview)
 	margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh)
 	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())
+	// P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
+	// first, because the page background's painting area IS the
+	// bleed area (3.1): its rectangles grow by the used bleed.
+	margin.MgPageSheeting(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, psheet)
 	// THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.
 	var pbg *port.Cells = port.NewCells()
 	var bgi int32 = 0
 	margin.MgPageBackgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, round.RdProjectionProgression(brk, broot, mode, dir), pbg)
+	pjBleedRects(pbg, psheet, pagectx.PcxPageBgStride(), -1, 2)
 	if port.CellsLen(pbg) > 0 {
 		port.CellsPush(geo, pagectx.PcxPageBgMarker())
 		port.CellsPush(geo, port.CellsLen(pagefrags))
@@ -1134,12 +1167,24 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pbi *port.Cells = port.NewCells()
 	var bii int32 = 0
 	margin.MgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, round.RdProjectionProgression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi)
+	pjBleedRects(pbi, psheet, pagectx.PcxPageBgiStride(), 0, 3)
 	if port.CellsLen(pbi) > 0 {
 		port.CellsPush(geo, pagectx.PcxPageBgiMarker())
 		port.CellsPush(geo, port.CellsLen(pbi)/pagectx.PcxPageBgiStride())
 		for bii < port.CellsLen(pbi) {
 			port.CellsPush(geo, port.CellsAt(pbi, bii))
 			bii += 1
+		}
+	}
+	// P6.6: AND THE SHEETING SECTION, when some page has marks or a
+	// bleed (`pcx-page-sheet`).
+	if port.CellsLen(psheet) > 0 {
+		var si int32 = 0
+		port.CellsPush(geo, pagectx.PcxPageSheetMarker())
+		port.CellsPush(geo, port.CellsLen(psheet)/pagectx.PcxPageSheetStride())
+		for si < port.CellsLen(psheet) {
+			port.CellsPush(geo, port.CellsAt(psheet, si))
+			si += 1
 		}
 	}
 	if flow == 1 {

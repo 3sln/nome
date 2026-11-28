@@ -266,6 +266,75 @@ func pcxWordByte(which int32, k int32) int32 {
 		}
 		return 101
 	}
+	if which == 12 {
+		if k == 0 {
+			return 109
+		}
+		if k == 1 {
+			return 97
+		}
+		if k == 2 {
+			return 114
+		}
+		if k == 3 {
+			return 107
+		}
+		return 115
+	}
+	if which == 13 {
+		if k == 0 {
+			return 98
+		}
+		if k == 1 {
+			return 108
+		}
+		if k == 2 {
+			return 101
+		}
+		if k == 3 {
+			return 101
+		}
+		return 100
+	}
+	if which == 14 {
+		if k == 0 {
+			return 99
+		}
+		if k == 1 {
+			return 114
+		}
+		if k == 2 {
+			return 111
+		}
+		return 112
+	}
+	if which == 15 {
+		if k == 0 {
+			return 99
+		}
+		if k == 1 {
+			return 114
+		}
+		if k == 2 {
+			return 111
+		}
+		if k == 3 {
+			return 115
+		}
+		return 115
+	}
+	if which == 16 {
+		if k == 0 {
+			return 110
+		}
+		if k == 1 {
+			return 111
+		}
+		if k == 2 {
+			return 110
+		}
+		return 101
+	}
 	if which == 10 {
 		if k == 0 {
 			return 115
@@ -291,6 +360,21 @@ func pcxWordByte(which int32, k int32) int32 {
 }
 
 func pcxWordSize(which int32) int32 {
+	if which == 12 {
+		return 5
+	}
+	if which == 13 {
+		return 5
+	}
+	if which == 14 {
+		return 4
+	}
+	if which == 15 {
+		return 5
+	}
+	if which == 16 {
+		return 4
+	}
 	if which == 11 {
 		return 8
 	}
@@ -339,7 +423,7 @@ func pcxWordEnd(b []byte, j int32, end int32) int32 {
 	return end
 }
 
-func pcxWordIs(b []byte, j int32, to int32, which int32) int32 {
+func PcxWordIs(b []byte, j int32, to int32, which int32) int32 {
 	// Is the span one of the seven words? Folded and decoded, which is
 	// what makes `@TOP-CENTER` and `@top-cent\65 r` the same box.
 	var size int32 = pcxWordSize(which)
@@ -365,7 +449,7 @@ func pcxWord(b []byte, j int32, to int32) int32 {
 	// Which of the seven words the span is, or -1.
 	var w int32 = 0
 	for w < 7 {
-		if pcxWordIs(b, j, to, w) == 1 {
+		if PcxWordIs(b, j, to, w) == 1 {
 			return w
 		}
 		w += 1
@@ -483,7 +567,7 @@ func PcxBox(b []byte, toks *port.Cells, i int32) int32 {
 	if at >= end {
 		return -1
 	}
-	if pcxWordIs(b, at, end, 11) == 1 {
+	if PcxWordIs(b, at, end, 11) == 1 {
 		return PcxFootnoteBox()
 	}
 	var e1 int32 = pcxWordEnd(b, at, end)
@@ -639,7 +723,7 @@ func PcxIsAuto(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	if found < 0 {
 		return 0
 	}
-	return pcxWordIs(b, toksV[found+1], toksV[found+1]+toksV[found+2], 9)
+	return PcxWordIs(b, toksV[found+1], toksV[found+1]+toksV[found+2], 9)
 }
 
 func PcxUsed(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32, fallback int32) int32 {
@@ -767,14 +851,14 @@ func PcxSize(out *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cel
 			if (j + 3) != e {
 				return PcxSizeInvalid()
 			}
-			if pcxWordIs(b, at, end, 9) == 1 {
+			if PcxWordIs(b, at, end, 9) == 1 {
 				autos += 1
-			} else if pcxWordIs(b, at, end, 7) == 1 {
+			} else if PcxWordIs(b, at, end, 7) == 1 {
 				if orient >= 0 {
 					return PcxSizeInvalid()
 				}
 				orient = 0
-			} else if pcxWordIs(b, at, end, 8) == 1 {
+			} else if PcxWordIs(b, at, end, 8) == 1 {
 				if orient >= 0 {
 					return PcxSizeInvalid()
 				}
@@ -885,6 +969,61 @@ func PcxSize(out *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cel
 	return PcxSizeInvalid()
 }
 
+func PcxMarksProp() int32 {
+	return -3
+}
+
+func PcxBleedProp() int32 {
+	return -4
+}
+
+func PcxMarksValue(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
+	// §7.2's `none | [ crop || cross ]` as `nome.pagesize`'s two bits
+	// (`pz-marks-*`), or -1 when the value is not in the grammar: an
+	// unknown word, a repeated one, `none` beside another, nothing.
+	var i int32 = from
+	var bits int32 = 0
+	var none int32 = 0
+	var words int32 = 0
+	for i < to {
+		var k int32 = toksV[i]
+		if k == csstokens.CtIdent() {
+			var at int32 = toksV[i+1]
+			var end int32 = toksV[i+1] + toksV[i+2]
+			words += 1
+			if PcxWordIs(b, at, end, 14) == 1 {
+				if pagesize.PzHasCrop(bits) == 1 {
+					return -1
+				}
+				bits += 1
+			} else if PcxWordIs(b, at, end, 15) == 1 {
+				if pagesize.PzHasCross(bits) == 1 {
+					return -1
+				}
+				bits += 2
+			} else if PcxWordIs(b, at, end, 16) == 1 {
+				none = 1
+			} else {
+				return -1
+			}
+		} else if (k != csstokens.CtWhitespace()) && (k != csstokens.CtComment()) {
+			return -1
+		}
+		i += 3
+	}
+	if words == 0 {
+		return -1
+	}
+	if none == 1 {
+		if words == 1 {
+			return pagesize.PzMarksNone()
+		}
+		return -1
+	}
+	return bits
+}
+
 func PcxOnlySize(cand *port.Cells, decls *port.Cells, b []byte, toks *port.Cells, from int32) int32 {
 	candV := cand.V
 	toksV := toks.V
@@ -900,8 +1039,18 @@ func PcxOnlySize(cand *port.Cells, decls *port.Cells, b []byte, toks *port.Cells
 			var t int32 = sheet.DeclAt(decls, cascade.CandAt(cand, i, cascade.CfDecl()), sheet.DfName())
 			var at int32 = toksV[t+1]
 			var end int32 = toksV[t+1] + toksV[t+2]
-			if pcxWordIs(b, at, end, 10) == 0 {
-				candV[(i*cascade.CandStride())+cascade.CfProp()] = -2
+			if PcxWordIs(b, at, end, 10) == 0 {
+				var code int32 = -2
+				// P6.6: `marks` and `bleed` keep buckets of their
+				// own, so the sheeting cascade (`mg-page-sheeting`)
+				// asks `cc-winner` for them as it asks for `size`.
+				if PcxWordIs(b, at, end, 12) == 1 {
+					code = PcxMarksProp()
+				}
+				if PcxWordIs(b, at, end, 13) == 1 {
+					code = PcxBleedProp()
+				}
+				candV[(i*cascade.CandStride())+cascade.CfProp()] = code
 				moved += 1
 			}
 		}
@@ -932,6 +1081,14 @@ func PcxPageBgiMarker() int32 {
 
 func PcxPageBgiStride() int32 {
 	return 13
+}
+
+func PcxPageSheetMarker() int32 {
+	return -1147
+}
+
+func PcxPageSheetStride() int32 {
+	return 2
 }
 
 func PcxPageBgiStart(geo *port.Cells) int32 {
@@ -968,7 +1125,44 @@ func PcxGeoBase(geo *port.Cells) int32 {
 	if geoV[base] == PcxPageBgiMarker() {
 		base = (base + 2) + (geoV[base+1] * PcxPageBgiStride())
 	}
+	if (base + 1) >= int32(len(geoV)) {
+		return base
+	}
+	if geoV[base] == PcxPageSheetMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageSheetStride())
+	}
 	return base
+}
+
+func PcxPageSheet(geo *port.Cells, page int32, field int32) int32 {
+	geoV := geo.V
+	// P6.6: a page's declared `marks` (field 0) or `bleed` (field 1)
+	// from the sheeting section, or -1 when the geometry has none --
+	// a document with no marks and no bleed, which is every page's
+	// `none` and a used bleed of nought.
+	var base int32 = 3 * PcxGeoStride()
+	if (base + 1) >= int32(len(geoV)) {
+		return -1
+	}
+	if geoV[base] == PcxPageBgMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageBgStride())
+	}
+	if (base + 1) >= int32(len(geoV)) {
+		return -1
+	}
+	if geoV[base] == PcxPageBgiMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageBgiStride())
+	}
+	if (base + 1) >= int32(len(geoV)) {
+		return -1
+	}
+	if geoV[base] != PcxPageSheetMarker() {
+		return -1
+	}
+	if (page < 0) || (page >= geoV[base+1]) {
+		return -1
+	}
+	return geoV[((base+2)+(page*PcxPageSheetStride()))+field]
 }
 
 func PcxPageBg(geo *port.Cells, page int32, field int32) int32 {

@@ -1791,14 +1791,47 @@ footnote counter resets and the excluded call contexts remain open.
   a stylesheet duplex preference; default simplex allows an enabled descriptor.
   See [settings](docs/settings.md) for the supported values and tests.
 
-  **And the sheet is computed from the page, never chosen.** css-page-3 §7.4
-  lists five things a user agent should do when a page box does not fit the
-  target sheet, in order of preference; none of them arises here, because
-  nothing in this engine picks a target sheet. The sheet is exactly as large as
-  the pages, their bleed and their marks require. §7.2's own note says what that
-  costs — `crop marks and registration marks are only visible if the page box
-  is smaller than the printable area` — so an operator who feeds A4 to an
-  A4-plus-marks sheet loses the marks. That is the note's statement, not a bug.
+  **`marks` and `bleed` are emitted (P6.6, D1378).** Each page reads the two
+  descriptors from its own page context (named, `:first`, left/right), and a
+  page with marks or a non-zero used bleed is a sheet of its own: the page
+  box sits in past its bleed and a 6pt mark band (`im-band`), its content is
+  clipped to the bleed area (§7.3), the page background's painting area is
+  the bleed area (§3.1), and crop marks (every page-box edge extended, from
+  the bleed edge outward) and registration crosses (one outside each side's
+  midpoint of the trim block) are stroked in the band as `/Artifact` marked
+  content. The page writes ISO 32000-1 §14.11.2's `BleedBox` (the sheet less
+  the band) and `TrimBox` (the page box) where they differ from the
+  `MediaBox`; `CropBox` and `ArtBox` are not written (§14.11.2.1's default
+  chain). One-up keeps the page's own content stream — a prefix and suffix
+  around it, links and destinations moved with it — so tagged output stays
+  valid. Under n-up the sheet has one bleed (the largest used) and every mark
+  any page asks for; each logical page's Form BBox is its bleed area, and a
+  folded page bleeds only past the block's outside edges. A document without
+  marks and bleed is byte-identical. Printer's marks as `PrinterMark`
+  annotations (§14.11.3) and the marks' registration colour (`/Separation
+  /All`, which belongs with the colour/output-intent work) are not done.
+
+  **Folded jobs take signatures and creep, and a sheet may be chosen.** The
+  job settings `signature` (sheets nested into one gathering; unset, the
+  whole job is one saddle-stitched gathering), `creep` (a length each nested
+  sheet's pages move toward the fold, per sheet outside them; the trim block
+  and its marks stay) and `sheet-size` (`WIDTH HEIGHT`) are job inputs like
+  imposition itself. The CLI's `--impose booklet|nup=N|none` spells the
+  common cases.
+
+  **The sheet is computed from the page unless one is chosen.** css-page-3
+  §7.4 lists five things a user agent should do when a page box does not fit
+  the target sheet, in order of preference. By default nothing picks a target
+  sheet, so none arises: the sheet is exactly as large as the pages, their
+  bleed and their marks require. §7.2's own note says what that costs —
+  `crop marks and registration marks are only visible if the page box is
+  smaller than the printable area` — so an operator who feeds A4 to an
+  A4-plus-marks sheet loses the marks. That is the note's statement, not a
+  bug. An imposition given a `sheet-size` is centred on it (§7.5's first
+  choice) and its boxes say where; a computed sheet larger than the chosen
+  one refuses `imposition-sheet-too-small` rather than taking §7.4's scaling
+  or cropping, because a press sheet that cannot hold the job is a job
+  error. One-up pages ignore `sheet-size` (left: SPEC/ROADMAP P6.6).
 
 Output is the **box model IR**: a fragment tree of absolutely positioned,
 absolutely sized boxes, with resolved colours, resolved fonts, resolved glyph

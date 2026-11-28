@@ -5,6 +5,29 @@ namespace nome;
 
 
 public static class Projloop {
+    internal static int PjBleedRects(nome.Port.Cells rows, nome.Port.Cells psheet, int stride, int page, int rect) {
+        if (nome.Port.CellsLen(psheet) == 0) {
+            return 0;
+        }
+        int n = nome.Port.CellsLen(rows) / stride;
+        int r = 0;
+        while (r < n) {
+            int pg = r;
+            int at = r * stride;
+            if (page >= 0) {
+                pg = nome.Port.CellsAt(rows, at + page);
+            }
+            if ((pg >= 0) && ((pg * 2) < nome.Port.CellsLen(psheet))) {
+                int b = Pagesize.PzUsedBleed(nome.Port.CellsAt(psheet, (pg * 2) + 1), nome.Port.CellsAt(psheet, pg * 2));
+                nome.Port.CellsSet(rows, at + rect, nome.Port.CellsAt(rows, at + rect) - b);
+                nome.Port.CellsSet(rows, at + (rect + 1), nome.Port.CellsAt(rows, at + (rect + 1)) - b);
+                nome.Port.CellsSet(rows, at + (rect + 2), nome.Port.CellsAt(rows, at + (rect + 2)) + (2 * b));
+                nome.Port.CellsSet(rows, at + (rect + 3), nome.Port.CellsAt(rows, at + (rect + 3)) + (2 * b));
+            }
+            r += 1;
+        }
+        return 1;
+    }
     public static int PjInfoPages() {
         return 0;
     }
@@ -1027,13 +1050,19 @@ public static class Projloop {
         // THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
         // every reader of a page's geometry already holds (`ep-page-tape`).
         nome.Port.Cells mtape = nome.Port.NewCells();
+        nome.Port.Cells psheet = nome.Port.NewCells();
         Footpayload.FpdFrameView(geo, pframes, pview);
         Margin.MgPass(cpg, cdt, cdx, cdb, pview, nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, @out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.CellsLen(pagefrags), mode, dir, Round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh);
         nome.Port.CellsDrop(geo, 3 * Pagectx.PcxGeoStride());
+        // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
+        // first, because the page background's painting area IS the
+        // bleed area (3.1): its rectangles grow by the used bleed.
+        Margin.MgPageSheeting(cpg, cdt, cdx, cdb, pview, nome.Port.CellsLen(pagefrags), Round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, psheet);
         // THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.
         nome.Port.Cells pbg = nome.Port.NewCells();
         int bgi = 0;
         Margin.MgPageBackgrounds(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.CellsLen(pagefrags), mode, Round.RdProjectionProgression(brk, broot, mode, dir), pbg);
+        PjBleedRects(pbg, psheet, Pagectx.PcxPageBgStride(), -1, 2);
         if (nome.Port.CellsLen(pbg) > 0) {
             nome.Port.CellsPush(geo, Pagectx.PcxPageBgMarker());
             nome.Port.CellsPush(geo, nome.Port.CellsLen(pagefrags));
@@ -1046,12 +1075,24 @@ public static class Projloop {
         nome.Port.Cells pbi = nome.Port.NewCells();
         int bii = 0;
         Margin.MgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.CellsLen(pagefrags), mode, Round.RdProjectionProgression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi);
+        PjBleedRects(pbi, psheet, Pagectx.PcxPageBgiStride(), 0, 3);
         if (nome.Port.CellsLen(pbi) > 0) {
             nome.Port.CellsPush(geo, Pagectx.PcxPageBgiMarker());
             nome.Port.CellsPush(geo, nome.Port.CellsLen(pbi) / Pagectx.PcxPageBgiStride());
             while (bii < nome.Port.CellsLen(pbi)) {
                 nome.Port.CellsPush(geo, nome.Port.CellsAt(pbi, bii));
                 bii += 1;
+            }
+        }
+        // P6.6: AND THE SHEETING SECTION, when some page has marks or a
+        // bleed (`pcx-page-sheet`).
+        if (nome.Port.CellsLen(psheet) > 0) {
+            int si = 0;
+            nome.Port.CellsPush(geo, Pagectx.PcxPageSheetMarker());
+            nome.Port.CellsPush(geo, nome.Port.CellsLen(psheet) / Pagectx.PcxPageSheetStride());
+            while (si < nome.Port.CellsLen(psheet)) {
+                nome.Port.CellsPush(geo, nome.Port.CellsAt(psheet, si));
+                si += 1;
             }
         }
         if (flow == 1) {

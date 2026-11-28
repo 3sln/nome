@@ -327,11 +327,21 @@ def cli_checks(binary,app):
     run(binary,'invoice.html','-o','tagged.pdf','--setting','pdf-ua=yes',cwd=app)
     assert (app/'plain.pdf').read_bytes()!=(app/'tagged.pdf').read_bytes(),'CLI setting has no effect'
     assert b'/StructTreeRoot' in (app/'tagged.pdf').read_bytes()
+    # P6.6: `--impose` is the imposition settings' shorthand, the same bytes.
+    run(binary,'invoice.html','-o','booklet.pdf','--impose','booklet',cwd=app)
+    run(binary,'invoice.html','-o','folio.pdf','--setting','imposition=fold','--setting','n-up=2','--setting','duplex=flip-short-edge',cwd=app)
+    assert (app/'booklet.pdf').read_bytes()==(app/'folio.pdf').read_bytes(),'--impose booklet is not the folio settings'
+    run(binary,'invoice.html','-o','nup.pdf','--impose','nup=4',cwd=app)
+    run(binary,'invoice.html','-o','nup4.pdf','--setting','n-up=4',cwd=app)
+    assert (app/'nup.pdf').read_bytes()==(app/'nup4.pdf').read_bytes(),'--impose nup=4 is not n-up=4'
+    run(binary,'invoice.html','-o','unimposed.pdf','--impose','none',cwd=app)
+    assert (app/'unimposed.pdf').read_bytes()==(app/'plain.pdf').read_bytes(),'--impose none moved the bytes'
     for args,word in [(['invoice.html','-o','refused.pdf','--limit','nodes=0'],'nodes'),
                       (['invoice.html','-o','refused.pdf','--limit','nodes=2147483648'],'i32'),
                       (['invoice.html','-o','refused.pdf','--setting','unknown=value'],'setting'),
                       (['invoice.html','-o','refused.pdf','--limit'],'requires'),
-                      (['invoice.html','-o','refused.pdf','--bogus'],'unknown')]:
+                      (['invoice.html','-o','refused.pdf','--bogus'],'unknown'),
+                      (['invoice.html','-o','refused.pdf','--impose','trifold'],'booklet')]:
         r=subprocess.run([str(binary),*args],cwd=app,env=ENV,capture_output=True,text=True)
         assert r.returncode!=0 and word in r.stderr and not (app/'refused.pdf').exists(),('CLI refusal',args,r.stderr)
     # Root and HTTP flags exercise the stock resolvers through a real CSS load.

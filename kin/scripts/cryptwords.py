@@ -31,6 +31,8 @@ WORDS = [
  ('set-encryption','encryption'), ('set-user-password','user-password'),
  ('set-owner-password','owner-password'), ('set-permissions','permissions'),
  ('set-factur-x','factur-x'), ('set-object-streams','object-streams'),
+ # P6.6: a folded job's signature (sheets a gathering) and creep
+ ('set-signature','signature'), ('set-creep','creep'), ('set-sheet-size','sheet-size'),
  ('none','none'), ('aes-256','aes-256'), ('on','on'), ('off','off'), ('all','all'),
  # permission words, in ISO 32000-2 Table 22 bit order 3,4,5,6,9,10,11,12
  ('perm-print','print'), ('perm-modify','modify'), ('perm-copy','copy'),

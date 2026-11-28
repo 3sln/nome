@@ -70,11 +70,13 @@
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
-            [nome.margin :refer [mg-page-bg-images mg-page-backgrounds mg-pass mg-page-counters mg-page-counters-frames]]
+            [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-pass mg-page-counters mg-page-counters-frames]]
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
                                   pcx-geo-inline-field pcx-geo-room-field
-                                  pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride]]
+                                  pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride
+                                  pcx-page-bg-stride pcx-page-sheet-marker pcx-page-sheet-stride]]
+            [nome.pagesize :refer [pz-used-bleed]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
             [nome.wm :refer [wm-vertical]]
             [nome.textpass :refer [tp-text-pass-inc tp-text-pass-inc-changes tp-pack-text tp-plain-clusters tc-stat-broken
@@ -83,6 +85,25 @@
                               + - * < > <= >= == != and or]]))
 
 ;; ------------------------------------------------------------- the answer
+
+;; P6.6, css-page-3 3.1: A PAGE BACKGROUND'S PAINTING AREA IS THE BLEED
+;; AREA, so each row's rectangle (four cells from `rect`) grows by its page's
+;; used bleed on every side; the page is cell `page` of the row, or the row's
+;; own index when `page` is negative. Nothing moves when `psheet` is empty.
+(defn ^I32 pj-bleed-rects [^:mut ^Cells rows ^Cells psheet ^I32 stride ^I32 page ^I32 rect]
+  (if (== (cells-len psheet) 0) (return 0))
+  (let [^I32 n (quot (cells-len rows) stride) ^:mut ^I32 r 0]
+    (while (< r n)
+      (let [^:mut ^I32 pg r ^I32 at (* r stride)]
+        (if (>= page 0) (set pg (cells-at rows (+ at page))))
+        (if (and (>= pg 0) (< (* pg 2) (cells-len psheet)))
+          (let [^I32 b (pz-used-bleed (cells-at psheet (+ (* pg 2) 1)) (cells-at psheet (* pg 2)))]
+            (cells-set rows (+ at rect) (- (cells-at rows (+ at rect)) b))
+            (cells-set rows (+ at (+ rect 1)) (- (cells-at rows (+ at (+ rect 1))) b))
+            (cells-set rows (+ at (+ rect 2)) (+ (cells-at rows (+ at (+ rect 2))) (* 2 b)))
+            (cells-set rows (+ at (+ rect 3)) (+ (cells-at rows (+ at (+ rect 3))) (* 2 b)))))
+        (set r (+ r 1)))))
+  (return 1))
 
 (defn ^:pub ^I32 pj-info-pages [] (return 0))
 (defn ^:pub ^I32 pj-info-rounds [] (return 1))
@@ -1004,17 +1025,23 @@
     (comment "declaration texts, `geo` the page geometry rows.")
     (comment "THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which")
     (comment "every reader of a page's geometry already holds (`ep-page-tape`).")
-    (let [^Cells mtape (new-cells)]
+    (let [^Cells mtape (new-cells) ^Cells psheet (new-cells)]
       (fpd-frame-view geo pframes pview)
       (mg-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
                text pgen pimg imgs gcx out sizes lens t rows faces fdesc
                fspan uni mtape relem (cells-len pagefrags) mode dir
                (rd-projection-progression brk broot mode dir) root vw vh)
       (cells-drop geo (* 3 (pcx-geo-stride)))
+      (comment "P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),")
+      (comment "first, because the page background's painting area IS the")
+      (comment "bleed area (3.1): its rectangles grow by the used bleed.")
+      (mg-page-sheeting cpg cdt cdx cdb pview (cells-len pagefrags)
+                        (rd-projection-progression brk broot mode dir) root vw vh psheet)
       (comment "THE PAGE BACKGROUNDS FIRST (CD21), when any page has one.")
       (let [^Cells pbg (new-cells) ^:mut ^I32 bgi 0]
         (mg-page-backgrounds cpg cdt cdx cdb pview t rows relem (cells-len pagefrags) mode
                              (rd-projection-progression brk broot mode dir) pbg)
+        (pj-bleed-rects pbg psheet (pcx-page-bg-stride) -1 2)
         (if (> (cells-len pbg) 0)
           (do (cells-push geo (pcx-page-bg-marker)) (cells-push geo (cells-len pagefrags))
               (while (< bgi (cells-len pbg))
@@ -1023,11 +1050,20 @@
       (let [^Cells pbi (new-cells) ^:mut ^I32 bii 0]
         (mg-page-bg-images cpg cdt cdx cdb pview t rows relem (cells-len pagefrags) mode
                            (rd-projection-progression brk broot mode dir) cimg sizes root vw vh pbi)
+        (pj-bleed-rects pbi psheet (pcx-page-bgi-stride) 0 3)
         (if (> (cells-len pbi) 0)
           (do (cells-push geo (pcx-page-bgi-marker))
               (cells-push geo (quot (cells-len pbi) (pcx-page-bgi-stride)))
               (while (< bii (cells-len pbi))
                 (do (cells-push geo (cells-at pbi bii)) (set bii (+ bii 1)))))))
+      (comment "P6.6: AND THE SHEETING SECTION, when some page has marks or a")
+      (comment "bleed (`pcx-page-sheet`).")
+      (if (> (cells-len psheet) 0)
+        (let [^:mut ^I32 si 0]
+          (cells-push geo (pcx-page-sheet-marker))
+          (cells-push geo (quot (cells-len psheet) (pcx-page-sheet-stride)))
+          (while (< si (cells-len psheet))
+            (do (cells-push geo (cells-at psheet si)) (set si (+ si 1))))))
       (if (== flow 1)
         (let [^Cells atape (new-cells) ^Cells combined (new-cells) ^:mut ^I32 a 0]
           (fa-tape cpg cdt cdx cdb t rows relem arects pframes (cells-len pagefrags)

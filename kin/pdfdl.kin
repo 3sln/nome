@@ -59,7 +59,7 @@
                                       dl-put-ungroup dl-owner dl-arg]]
             [nome.vectorpath :refer [vp-valid vp-compose vp-transform vp-error vp-limit vp-abs]]
             [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-catalog-job pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode pm-at pm-len pm-date]]
-            [nome.pdfjob :refer [jb-converting jb-has-intent jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
+            [nome.pdfjob :refer [jb-signature-of jb-creep-of jb-sheet-of jb-converting jb-has-intent jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
                                  jb-user-password jb-owner-password jb-permissions]]
             [nome.pdfattach :refer [pa-write pa-catalog pa-invoice]]
             [nome.pdfcrypt :refer [pc-setup pc-pass pc-dict pc-white]]
@@ -68,8 +68,11 @@
             [nome.profilewords :refer [px-write px-icc-len px-icc-byte px-icc-dict px-filter px-root-trailer px-root-key px-startxref px-eof]]
             [nome.settings :refer [sk-claim sk-of sk-mode sk-up sk-forms-on]]
             [nome.extensionpdf :refer [xp-catalog xp-duplex]]
-            [nome.sheetplan :refer [ip-check ip-plan ip-page ip-x ip-y ip-rect ip-page-at]]
-            [nome.impose :refer [im-slots]]
+            [nome.sheetplan :refer [ip-check ip-plan-folded ip-page ip-x ip-y ip-rect ip-page-at-sig
+                                    ip-sheeted ip-sheet-stride ip-boxes ip-box-stride ip-write-boxes
+                                    ip-job-bleed ip-job-marks ip-marks-ops ip-cell ip-fold-clip ip-offset ip-boxes-on]]
+            [nome.impose :refer [im-slots im-cut im-page-x]]
+            [nome.pagesize :refer [pz-used-bleed]]
             [nome.extension :refer [xn-duplex-flip]]
             [nome.conform :refer [cn-part cn-ua cn-requires cn-req-unicode cn-allows cn-jpx]]
             [nome.tagged :refer [st-enabled st-begin st-artifact st-emc st-write st-root-key st-mark-info
@@ -2350,8 +2353,9 @@
 (defn ^I32 pd-trim-box [^:mut ^Cells out ^Cells sizes ^I32 q]
   (comment "PDF/X's TrimBox (ISO 15930-4 6.1.1, -7 6.2.1: every page shall")
   (comment "have a TrimBox or an ArtBox): the page box, which is the finished")
-  (comment "page when nothing bleeds -- an imposed or bleeding job is refused")
-  (comment "before this (`pdfx-imposition`).")
+  (comment "page when nothing bleeds -- an n-up job is refused before this")
+  (comment "(`pdfx-imposition`), and a page with marks or a bleed writes its")
+  (comment "own (P6.6, `ip-write-boxes`), so this is the rest.")
   (xw-write out (xw-trim-key))
   (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
   (pw-lu out (cells-at sizes (* q (pd-size-stride)))) (pw-space out)
@@ -3091,7 +3095,7 @@
                         ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
                         ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences ^Cells mapping
-                        ^Cells fields ^Cells job]
+                        ^Cells fields ^Cells job ^Cells pboxes ^I32 imposed]
   (comment "The content streams, the page tree and the catalog: what")
   (comment "`pd-body` writes once everything a page names is written.")
   (let [^I32 n (pd-pages index) ^I32 fpre (pw-objects xref)]
@@ -3237,14 +3241,17 @@
               (pw-lu out (cells-at sizes (+ (* q (pd-size-stride)) 1)))
               (pw-array-close out)
               (pw-space out)
-              (if (> (jb-pdfx job) 0) (pd-trim-box out sizes q))
-              (if (== (cells-len mapping) 0)
+              (comment "P6.6's BleedBox and TrimBox (`ip-boxes`); PDF/X's TrimBox is")
+              (comment "the page box where the sheeting wrote none (`pd-trim-box`).")
+              (let [^I32 sheet-boxes (ip-write-boxes out pboxes q)]
+                (if (and (> (jb-pdfx job) 0) (== (rem (quot sheet-boxes 2) 2) 0)) (pd-trim-box out sizes q)))
+              (if (== imposed 0)
                 (pd-resources out fonts alphas xobjects patterns pobjs q forms ffirst)
                 (let [^Cells sheet-pictures (new-cells) ^I32 job-mode (sk-of (sk-mode))
                       ^I32 job-up (sk-of (sk-up)) ^I32 job-flip (xn-duplex-flip (xp-duplex preferences))
                       ^:mut ^I32 sheet-slot 0]
                   (while (< sheet-slot (im-slots job-up))
-                    (do (let [^I32 sheet-page (ip-page-at job-mode job-up (quot (cells-len xobjects) 2) q sheet-slot job-flip)]
+                    (do (let [^I32 sheet-page (ip-page-at-sig job-mode job-up (quot (cells-len xobjects) 2) q sheet-slot job-flip (jb-signature-of job))]
                           (if (>= sheet-page 0)
                             (do (cells-push sheet-pictures sheet-page)
                                 (cells-push sheet-pictures (cells-at xobjects (+ (* sheet-page 2) 1))))))
@@ -3346,7 +3353,7 @@
 
 ;; Original logical-page programs become self-contained Form XObjects. Their
 ;; dictionaries retain page-local pattern/group resources and BBox clipping.
-(defn ^I32 pd-logical-form [^Cells streams ^Cells index ^Cells sizes ^I32 logical
+(defn ^I32 pd-logical-form [^Cells streams ^Cells index ^Cells sizes ^I32 logical ^I32 bleed
                            ^Cells fonts ^Cells alphas ^Cells xobjects
                            ^Cells patterns ^Cells pobjs ^Cells forms ^I32 ffirst
                            ^I32 flate ^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells xref
@@ -3361,9 +3368,11 @@
  (let [^:mut ^I32 zlib flate ^I32 object (pw-open out xref)]
   (if (< (cells-at index (+ (* logical (pd-index-stride)) 1)) 0) (set zlib 1))
   (pw-dict-open out) (pw-space out) (pd-n-form out) (pw-space out)
-  (pw-array-open out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
-  (pw-lu out (cells-at sizes (* logical 2))) (pw-space out)
-  (pw-lu out (cells-at sizes (+ (* logical 2) 1))) (pw-array-close out) (pw-space out)
+  (comment "P6.6: the BBox is the page's BLEED AREA, css-page-3 7.3's clip;")
+  (comment "nought bleed is the page box as it always was.")
+  (pw-array-open out) (pw-lu out (- 0 bleed)) (pw-space out) (pw-lu out (- 0 bleed)) (pw-space out)
+  (pw-lu out (+ (cells-at sizes (* logical 2)) bleed)) (pw-space out)
+  (pw-lu out (+ (cells-at sizes (+ (* logical 2) 1)) bleed)) (pw-array-close out) (pw-space out)
   (pd-resources out fonts alphas xobjects patterns pobjs logical forms ffirst)
   (pd-n-length out) (pw-space out)
   (if (== zlib 1)
@@ -3381,15 +3390,22 @@
                         ^:mut ^Cells zst ^:mut ^Cells zhead ^:mut ^Cells zprev
                         ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
-                        ^Cells marks ^Cells mbytes ^I32 metadata ^Cells meta ^Cells preferences ^Cells job]
+                        ^Cells marks ^Cells mbytes ^I32 metadata ^Cells meta ^Cells preferences ^Cells job
+                        ^Cells psheet]
  (let [^I32 n (pd-pages index) ^I32 mode (sk-of (sk-mode)) ^I32 up (sk-of (sk-up))
+       ^I32 jbleed (ip-job-bleed psheet) ^I32 jmarks (ip-job-marks psheet)
+       ^Cells pboxes (new-cells)
        ^I32 flip (xn-duplex-flip (xp-duplex preferences))
        ^Cells mapping (new-cells) ^Cells sheets (new-cells)
        ^Cells pageobjects (new-cells) ^Cells physical (new-cells) ^Cells pi (new-cells)
        ^:mut ^I32 logical 0]
-  (ip-plan sizes mode up flip mapping sheets)
+  (comment "P6.6: the sheet's one bleed and band (`ip-job-bleed`, `ip-job-marks`):")
+  (comment "a cell or a block grows by both, and the marks are the sheet's.")
+  (comment "And a folded job's gatherings and creep (`nome.pdfjob`).")
+  (ip-plan-folded sizes mode up flip jbleed jmarks (jb-signature-of job) (jb-creep-of job)
+                  (jb-sheet-of job 0) (jb-sheet-of job 1) mapping sheets)
   (while (< logical n)
-   (do (let [^I32 page-object (pd-logical-form streams index sizes logical fonts alphas xobjects
+   (do (let [^I32 page-object (pd-logical-form streams index sizes logical (pz-used-bleed jbleed jmarks) fonts alphas xobjects
                   patterns pobjs forms ffirst flate buf out xref zout ztmp zst zhead zprev zbest ztoks)]
         (cells-push pageobjects logical) (cells-push pageobjects page-object))
        (set logical (+ logical 1))))
@@ -3397,12 +3413,15 @@
    (while (< side side-count)
     (let [^I32 start (cells-len physical) ^:mut ^I32 slot 0]
      (while (< slot (im-slots up))
-      (do (let [^I32 page (ip-page-at mode up n side slot flip)]
+      (do (let [^I32 page (ip-page-at-sig mode up n side slot flip (jb-signature-of job))]
            (if (>= page 0)
             (let [^I32 sign (cells-at mapping (+ (* page 4) 1))
                   ^I32 tx (cells-at mapping (+ (* page 4) 2))
                   ^I32 ty (cells-at mapping (+ (* page 4) 3))]
              (pd-word physical 113 32 0 0 0 0 0 0)
+             (ip-fold-clip physical mode up slot (ip-cell sizes n 0) (ip-cell sizes n 1) jbleed jmarks
+                           (ip-offset sizes n mode up jbleed jmarks (jb-sheet-of job 0) 0)
+                           (ip-offset sizes n mode up jbleed jmarks (jb-sheet-of job 1) 1))
              (pw-int physical sign) (pd-word physical 32 48 32 48 32 0 0 0)
              (pw-int physical sign) (pw-space physical)
              (pw-lu physical tx) (pw-space physical) (pw-lu physical ty)
@@ -3410,11 +3429,20 @@
              (pd-image-name physical page)
              (pd-word physical 32 68 111 32 81 10 0 0))))
           (set slot (+ slot 1))))
+     (if (or (> (cells-len psheet) 0) (> (jb-sheet-of job 0) 0))
+      (let [^I32 cw (ip-cell sizes n 0) ^I32 ch (ip-cell sizes n 1)
+            ^I32 ox (ip-offset sizes n mode up jbleed jmarks (jb-sheet-of job 0) 0)
+            ^I32 oy (ip-offset sizes n mode up jbleed jmarks (jb-sheet-of job 1) 1)
+            ^:mut ^I32 chosen 0]
+       (comment "The cell is the largest page, as `ip-plan-folded` made it.")
+       (if (> (jb-sheet-of job 0) 0) (set chosen 1))
+       (ip-marks-ops physical mode up cw ch jbleed jmarks ox oy)
+       (ip-boxes-on pboxes mode up cw ch jbleed jmarks ox oy chosen)))
      (cells-push pi start) (cells-push pi (- (cells-len physical) start))
      (set side (+ side 1)))))
   (return (pd-pages-of physical pi sheets (new-cells) (new-cells) pageobjects buf out xref
                flate zout ztmp zst zhead zprev zbest ztoks (new-cells) (new-cells)
-               (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping (new-cells) job))))
+               (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping (new-cells) job pboxes 1))))
 
 (defn ^I32 pd-profile-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -3427,7 +3455,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences
-                          ^Cells fields ^Cells job]
+                          ^Cells fields ^Cells job ^Cells psheet]
   (comment "Everything after the fonts: images, patterns, content streams,")
   (comment "the page tree and the catalog. Answers the catalog's number, or")
   (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
@@ -3512,14 +3540,37 @@
               (if (< ffirst 0)
                 (set ffirst fobj)))
             (set gk (+ gk 1))))
-      (if (> (sk-of (sk-up)) 1)
+      (comment "P6.6: a chosen sheet imposes even one-up, a page a side -- in")
+      (comment "Forms, so tagged output refuses as n-up does.")
+      (if (and (> (jb-sheet-of job 0) 0) (> (cells-len tags) 0)) (panic "imposition-tagged-pdf"))
+      (if (or (> (sk-of (sk-up)) 1) (> (jb-sheet-of job 0) 0))
         (return (pd-imposed-pages streams index sizes fonts alphas xobjects buf out xref flate
                     zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms ffirst annots abytes
-                    marks mbytes metadata meta preferences job)))
-      (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
-                           xref flate zout ztmp zst zhead zprev zbest ztoks
-                           patterns pobjs forms ffirst annots abytes marks
-                           mbytes tags metadata meta preferences (new-cells) fields job)))))
+                    marks mbytes metadata meta preferences job psheet)))
+      (comment "P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND")
+      (comment "BAND (`ip-sheet-open`), so its links and destinations move with")
+      (comment "it -- the n-up mapping's shape, a sheet side a page -- and it")
+      (comment "writes its BleedBox and TrimBox. No sheeted page, no mapping.")
+      (let [^Cells mapping (new-cells) ^Cells pboxes (new-cells) ^:mut ^I32 any 0 ^:mut ^I32 lp 0]
+        (while (< lp (pd-pages index))
+          (do (if (== (ip-sheeted psheet lp) 1)
+                (let [^I32 at (* lp (ip-sheet-stride))
+                      ^I32 spw (cells-at psheet at) ^I32 sph (cells-at psheet (+ at 1))
+                      ^I32 sbl (cells-at psheet (+ at 2)) ^I32 smk (cells-at psheet (+ at 3))
+                      ^I32 inset (im-page-x (im-cut) 1 0 spw sbl smk)]
+                  (set any 1)
+                  (cells-push mapping lp) (cells-push mapping 1)
+                  (cells-push mapping inset) (cells-push mapping inset)
+                  (ip-boxes pboxes (im-cut) 1 spw sph sbl smk))
+                (do (cells-push mapping lp) (cells-push mapping 1)
+                    (cells-push mapping 0) (cells-push mapping 0)
+                    (let [^:mut ^I32 z 0] (while (< z (ip-box-stride)) (do (cells-push pboxes 0) (set z (+ z 1)))))))
+              (set lp (+ lp 1))))
+        (if (== any 0) (do (cells-drop mapping 0) (cells-drop pboxes 0)))
+        (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
+                             xref flate zout ztmp zst zhead zprev zbest ztoks
+                             patterns pobjs forms ffirst annots abytes marks
+                             mbytes tags metadata meta preferences mapping fields job pboxes 0))))))
 
 
 (defn ^:pub ^I32 pd-tagged-body [^Cells streams ^Cells index ^Cells sizes
@@ -3533,7 +3584,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ]
-  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells) (new-cells) (new-cells) (new-cells))))
+  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 pd-document-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -3548,7 +3599,7 @@
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text ^Cells preferences]
   (return (pd-forms-document-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate
                                   zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes
-                                  marks mbytes tags nodes attrs text preferences (new-cells) (new-cells))))
+                                  marks mbytes tags nodes attrs text preferences (new-cells) (new-cells) (new-cells))))
 
 (declarefn pd-x-annots)
 
@@ -3599,7 +3650,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text ^Cells preferences
-                          ^Cells fields ^Cells job]
+                          ^Cells fields ^Cells job ^Cells psheet]
   (pd-job-check job)
   (let [^Cells meta (new-cells) ^:mut ^I32 transparency 0 ^:mut ^I32 cmyk 0
         ^:mut ^I32 a 0 ^:mut ^I32 im 0]
@@ -3626,7 +3677,7 @@
           (pm-refuse (pm-issue (sk-claim) meta tags transparency cmyk))))
     (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks job)
           ^Cells kept (new-cells) ^I32 kept-n (pd-x-annots annots job kept)
-          ^I32 root (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes kept abytes marks mbytes tags metadata meta preferences fields job)]
+          ^I32 root (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes kept abytes marks mbytes tags metadata meta preferences fields job psheet)]
       (if (< kept-n 0) (return -1))
       (comment "B13: the finished file asked once more, of its bytes (`nome.pdfxcheck`).")
       (if (and (>= root 0) (> (jb-pdfx job) 0))
