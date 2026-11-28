@@ -568,6 +568,65 @@ public static class Dlbuild {
         }
         return wrote;
     }
+    internal static int DbKappa(int v) {
+        return (int) ((((long) v) * ((long) 36195)) / ((long) 65536));
+    }
+    internal static int DbMathStroke(nome.Port.Cells runs, int r, int x, int y, int space, int colour, nome.Port.Cells tape) {
+        int kind = nome.Port.CellsAt(runs, r + 6) % 16;
+        int width = (nome.Port.CellsAt(runs, r + 6) / 16) * 16;
+        int x0 = (x + nome.Port.CellsAt(runs, r + 3)) * 16;
+        int y0 = (y + nome.Port.CellsAt(runs, r + 4)) * 16;
+        int dx = nome.Port.CellsAt(runs, r + 5) * 16;
+        int dy = nome.Port.CellsAt(runs, r + 2) * 16;
+        nome.Port.Cells path = nome.Port.NewCells();
+        if (kind == 1) {
+            Vectorpath.VpMove(path, x0, y0);
+            Vectorpath.VpLine(path, x0 + dx, y0 + dy);
+        }
+        if (kind == 2) {
+            int rx = dx / 2;
+            int ry = dy / 2;
+            int cx = x0 + rx;
+            int cy = y0 + ry;
+            int kx = DbKappa(rx);
+            int ky = DbKappa(ry);
+            Vectorpath.VpMove(path, cx + rx, cy);
+            Vectorpath.VpCubic(path, cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry);
+            Vectorpath.VpCubic(path, cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy);
+            Vectorpath.VpCubic(path, cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry);
+            Vectorpath.VpCubic(path, cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy);
+            Vectorpath.VpClose(path);
+        }
+        if (kind == 3) {
+            int radius = dy / 4;
+            int x1 = x0 + dx;
+            int y1 = y0 + dy;
+            if ((dx / 4) < radius) {
+                radius = dx / 4;
+            }
+            int k = radius - DbKappa(radius);
+            Vectorpath.VpMove(path, x0 + radius, y0);
+            Vectorpath.VpLine(path, x1 - radius, y0);
+            Vectorpath.VpCubic(path, x1 - k, y0, x1, y0 + k, x1, y0 + radius);
+            Vectorpath.VpLine(path, x1, y1 - radius);
+            Vectorpath.VpCubic(path, x1, y1 - k, x1 - k, y1, x1 - radius, y1);
+            Vectorpath.VpLine(path, x0 + radius, y1);
+            Vectorpath.VpCubic(path, x0 + k, y1, x0, y1 - k, x0, y1 - radius);
+            Vectorpath.VpLine(path, x0, y0 + radius);
+            Vectorpath.VpCubic(path, x0, y0 + k, x0 + k, y0, x0 + radius, y0);
+            Vectorpath.VpClose(path);
+        }
+        if (kind == 4) {
+            int c = (dx * 4) / 3;
+            Vectorpath.VpMove(path, x0, y0);
+            Vectorpath.VpCubic(path, x0 + c, y0 + (dy / 4), x0 + c, (y0 + dy) - (dy / 4), x0, y0 + dy);
+        }
+        if (nome.Port.CellsLen(path) == 0) {
+            return 0;
+        }
+        Displaylist.DlPutStroke(tape, space, colour, width, 0, 0, 262144, 0, nome.Port.NewCells(), path);
+        return 1;
+    }
     internal static int DbMath(nome.Port.Cells runs, int start, int x, int y, int space, nome.Port.Cells quad, nome.Port.Cells tape) {
         int count = nome.Port.CellsAt(runs, start);
         int i = 0;
@@ -578,7 +637,9 @@ public static class Dlbuild {
             int size = nome.Port.CellsAt(runs, r + 2);
             int colour = nome.Port.CellsAt(runs, r + 7);
             int end = i + 1;
-            if (key < 0) {
+            if (key == -4) {
+                DbMathStroke(runs, r, x, y, space, colour, tape);
+            } else if (key < 0) {
                 DbRect(quad, x + nome.Port.CellsAt(runs, r + 3), y + nome.Port.CellsAt(runs, r + 4), nome.Port.CellsAt(runs, r + 5), size);
                 Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
             } else if (nome.Port.CellsAt(runs, r + 5) < 0) {

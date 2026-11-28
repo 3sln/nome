@@ -37,7 +37,29 @@ public static class Mathdata {
         110, 97, 110, 110, 111, 116, 97, 116, 105, 111, 110, 45, 120, 109, 108, 118,
         111, 102, 102, 115, 101, 116, 99, 111, 108, 117, 109, 110, 115, 112, 97, 110,
         114, 111, 119, 115, 112, 97, 110, 105, 110, 102, 105, 110, 105, 116, 121, 110,
-        111, 110, 101
+        111, 110, 101, 109, 102, 101, 110, 99, 101, 100, 111, 112, 101, 110, 99, 108,
+        111, 115, 101, 115, 101, 112, 97, 114, 97, 116, 111, 114, 115, 109, 101, 110,
+        99, 108, 111, 115, 101, 110, 111, 116, 97, 116, 105, 111, 110, 108, 111, 110,
+        103, 100, 105, 118, 97, 99, 116, 117, 97, 114, 105, 97, 108, 114, 97, 100,
+        105, 99, 97, 108, 98, 111, 120, 114, 111, 117, 110, 100, 101, 100, 98, 111,
+        120, 99, 105, 114, 99, 108, 101, 108, 101, 102, 116, 114, 105, 103, 104, 116,
+        116, 111, 112, 98, 111, 116, 116, 111, 109, 117, 112, 100, 105, 97, 103, 111,
+        110, 97, 108, 115, 116, 114, 105, 107, 101, 100, 111, 119, 110, 100, 105, 97,
+        103, 111, 110, 97, 108, 115, 116, 114, 105, 107, 101, 118, 101, 114, 116, 105,
+        99, 97, 108, 115, 116, 114, 105, 107, 101, 104, 111, 114, 105, 122, 111, 110,
+        116, 97, 108, 115, 116, 114, 105, 107, 101, 109, 97, 100, 114, 117, 119, 98,
+        117, 112, 100, 105, 97, 103, 111, 110, 97, 108, 97, 114, 114, 111, 119, 112,
+        104, 97, 115, 111, 114, 97, 110, 103, 108, 101, 109, 108, 97, 98, 101, 108,
+        101, 100, 116, 114, 115, 105, 100, 101, 109, 105, 110, 108, 97, 98, 101, 108,
+        115, 112, 97, 99, 105, 110, 103, 109, 103, 108, 121, 112, 104, 115, 114, 99,
+        97, 108, 116, 118, 97, 108, 105, 103, 110, 108, 105, 110, 101, 98, 114, 101,
+        97, 107, 110, 101, 119, 108, 105, 110, 101, 110, 111, 98, 114, 101, 97, 107,
+        103, 111, 111, 100, 98, 114, 101, 97, 107, 98, 97, 100, 98, 114, 101, 97,
+        107, 105, 110, 100, 101, 110, 116, 115, 104, 105, 102, 116, 108, 105, 110, 101,
+        98, 114, 101, 97, 107, 115, 116, 121, 108, 101, 97, 102, 116, 101, 114, 108,
+        101, 102, 116, 111, 118, 101, 114, 108, 97, 112, 114, 105, 103, 104, 116, 111,
+        118, 101, 114, 108, 97, 112, 100, 117, 112, 108, 105, 99, 97, 116, 101, 98,
+        101, 102, 111, 114, 101
     };
     public static readonly int[] MathNames = new int[] {
         0, 4,
@@ -111,7 +133,49 @@ public static class Mathdata {
         470, 10,
         480, 7,
         487, 8,
-        495, 4
+        495, 4,
+        499, 7,
+        506, 4,
+        510, 5,
+        515, 10,
+        525, 8,
+        533, 8,
+        541, 7,
+        548, 9,
+        557, 7,
+        564, 3,
+        567, 10,
+        577, 6,
+        583, 4,
+        587, 5,
+        592, 3,
+        595, 6,
+        601, 16,
+        617, 18,
+        635, 14,
+        649, 16,
+        665, 7,
+        672, 15,
+        687, 11,
+        698, 10,
+        708, 4,
+        712, 15,
+        727, 6,
+        733, 3,
+        736, 3,
+        739, 6,
+        745, 9,
+        754, 7,
+        761, 7,
+        768, 9,
+        777, 8,
+        785, 11,
+        796, 14,
+        810, 5,
+        815, 11,
+        826, 12,
+        838, 9,
+        847, 6
     };
     public static int MnMath() {
         return 0;
@@ -328,6 +392,132 @@ public static class Mathdata {
     }
     public static int MnNone() {
         return 71;
+    }
+    public static int MnBefore() {
+        return 113;
+    }
+    public static int MnMfenced() {
+        return 72;
+    }
+    public static int MnOpen() {
+        return 73;
+    }
+    public static int MnClose() {
+        return 74;
+    }
+    public static int MnSeparators() {
+        return 75;
+    }
+    public static int MnMenclose() {
+        return 76;
+    }
+    public static int MnNotation() {
+        return 77;
+    }
+    public static int MnLongdiv() {
+        return 78;
+    }
+    public static int MnActuarial() {
+        return 79;
+    }
+    public static int MnRadical() {
+        return 80;
+    }
+    public static int MnBox() {
+        return 81;
+    }
+    public static int MnRoundedbox() {
+        return 82;
+    }
+    public static int MnCircle() {
+        return 83;
+    }
+    public static int MnLeft() {
+        return 84;
+    }
+    public static int MnRight() {
+        return 85;
+    }
+    public static int MnTop() {
+        return 86;
+    }
+    public static int MnBottom() {
+        return 87;
+    }
+    public static int MnUpdiagonalstrike() {
+        return 88;
+    }
+    public static int MnDowndiagonalstrike() {
+        return 89;
+    }
+    public static int MnVerticalstrike() {
+        return 90;
+    }
+    public static int MnHorizontalstrike() {
+        return 91;
+    }
+    public static int MnMadruwb() {
+        return 92;
+    }
+    public static int MnUpdiagonalarrow() {
+        return 93;
+    }
+    public static int MnPhasorangle() {
+        return 94;
+    }
+    public static int MnMlabeledtr() {
+        return 95;
+    }
+    public static int MnSide() {
+        return 96;
+    }
+    public static int MnMinlabelspacing() {
+        return 97;
+    }
+    public static int MnMglyph() {
+        return 98;
+    }
+    public static int MnSrc() {
+        return 99;
+    }
+    public static int MnAlt() {
+        return 100;
+    }
+    public static int MnValign() {
+        return 101;
+    }
+    public static int MnLinebreak() {
+        return 102;
+    }
+    public static int MnNewline() {
+        return 103;
+    }
+    public static int MnNobreak() {
+        return 104;
+    }
+    public static int MnGoodbreak() {
+        return 105;
+    }
+    public static int MnBadbreak() {
+        return 106;
+    }
+    public static int MnIndentshift() {
+        return 107;
+    }
+    public static int MnLinebreakstyle() {
+        return 108;
+    }
+    public static int MnAfter() {
+        return 109;
+    }
+    public static int MnLeftoverlap() {
+        return 110;
+    }
+    public static int MnRightoverlap() {
+        return 111;
+    }
+    public static int MnDuplicate() {
+        return 112;
     }
     internal static int MdFold(int cp) {
         if ((cp >= 65) && (cp <= 90)) {

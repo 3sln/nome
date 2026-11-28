@@ -568,6 +568,65 @@ public final class Dlbuild {
         }
         return wrote;
     }
+    public static int dbKappa(int v) {
+        return (int) ((((long) v) * ((long) 36195)) / ((long) 65536));
+    }
+    public static int dbMathStroke(nome.Port.Cells runs, int r, int x, int y, int space, int colour, nome.Port.Cells tape) {
+        int kind = nome.Port.cellsAt(runs, r + 6) % 16;
+        int width = (nome.Port.cellsAt(runs, r + 6) / 16) * 16;
+        int x0 = (x + nome.Port.cellsAt(runs, r + 3)) * 16;
+        int y0 = (y + nome.Port.cellsAt(runs, r + 4)) * 16;
+        int dx = nome.Port.cellsAt(runs, r + 5) * 16;
+        int dy = nome.Port.cellsAt(runs, r + 2) * 16;
+        nome.Port.Cells path = nome.Port.newCells();
+        if (kind == 1) {
+            Vectorpath.vpMove(path, x0, y0);
+            Vectorpath.vpLine(path, x0 + dx, y0 + dy);
+        }
+        if (kind == 2) {
+            int rx = dx / 2;
+            int ry = dy / 2;
+            int cx = x0 + rx;
+            int cy = y0 + ry;
+            int kx = dbKappa(rx);
+            int ky = dbKappa(ry);
+            Vectorpath.vpMove(path, cx + rx, cy);
+            Vectorpath.vpCubic(path, cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry);
+            Vectorpath.vpCubic(path, cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy);
+            Vectorpath.vpCubic(path, cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry);
+            Vectorpath.vpCubic(path, cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy);
+            Vectorpath.vpClose(path);
+        }
+        if (kind == 3) {
+            int radius = dy / 4;
+            int x1 = x0 + dx;
+            int y1 = y0 + dy;
+            if ((dx / 4) < radius) {
+                radius = dx / 4;
+            }
+            int k = radius - dbKappa(radius);
+            Vectorpath.vpMove(path, x0 + radius, y0);
+            Vectorpath.vpLine(path, x1 - radius, y0);
+            Vectorpath.vpCubic(path, x1 - k, y0, x1, y0 + k, x1, y0 + radius);
+            Vectorpath.vpLine(path, x1, y1 - radius);
+            Vectorpath.vpCubic(path, x1, y1 - k, x1 - k, y1, x1 - radius, y1);
+            Vectorpath.vpLine(path, x0 + radius, y1);
+            Vectorpath.vpCubic(path, x0 + k, y1, x0, y1 - k, x0, y1 - radius);
+            Vectorpath.vpLine(path, x0, y0 + radius);
+            Vectorpath.vpCubic(path, x0, y0 + k, x0 + k, y0, x0 + radius, y0);
+            Vectorpath.vpClose(path);
+        }
+        if (kind == 4) {
+            int c = (dx * 4) / 3;
+            Vectorpath.vpMove(path, x0, y0);
+            Vectorpath.vpCubic(path, x0 + c, y0 + (dy / 4), x0 + c, (y0 + dy) - (dy / 4), x0, y0 + dy);
+        }
+        if (nome.Port.cellsLen(path) == 0) {
+            return 0;
+        }
+        Displaylist.dlPutStroke(tape, space, colour, width, 0, 0, 262144, 0, nome.Port.newCells(), path);
+        return 1;
+    }
     public static int dbMath(nome.Port.Cells runs, int start, int x, int y, int space, nome.Port.Cells quad, nome.Port.Cells tape) {
         int count = nome.Port.cellsAt(runs, start);
         int i = 0;
@@ -578,7 +637,9 @@ public final class Dlbuild {
             int size = nome.Port.cellsAt(runs, r + 2);
             int colour = nome.Port.cellsAt(runs, r + 7);
             int end = i + 1;
-            if (key < 0) {
+            if (key == -4) {
+                dbMathStroke(runs, r, x, y, space, colour, tape);
+            } else if (key < 0) {
                 dbRect(quad, x + nome.Port.cellsAt(runs, r + 3), y + nome.Port.cellsAt(runs, r + 4), nome.Port.cellsAt(runs, r + 5), size);
                 Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, quad);
             } else if (nome.Port.cellsAt(runs, r + 5) < 0) {

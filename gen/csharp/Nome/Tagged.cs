@@ -1082,6 +1082,23 @@ public static class Tagged {
                     }
                 }
             }
+            // B20: a Formula without aria-label or alttext reads its
+            // MathML (PDF/UA-1 7.7 asks every Formula for /Alt).
+            if ((StAt(tree, i, 1) == Roles.RoFormula()) && (StAt(tree, i, 9) < 0)) {
+                if (Mathdata.MdMath(nodes, i) == 1) {
+                    nome.Port.Cells spoken = nome.Port.NewCells();
+                    if (Mathspeak.MkSpeak(nodes, attrs, text, i, spoken) > 0) {
+                        int spokenAt = nome.Port.CellsLen(tree) - nome.Port.CellsAt(tree, 3);
+                        int sc = 0;
+                        while (sc < nome.Port.CellsLen(spoken)) {
+                            nome.Port.CellsPush(tree, nome.Port.CellsAt(spoken, sc));
+                            sc += 1;
+                        }
+                        StSet(tree, i, 8, spokenAt);
+                        StSet(tree, i, 9, nome.Port.CellsLen(spoken));
+                    }
+                }
+            }
             if (StAt(tree, i, 1) == Roles.RoLink()) {
                 nome.Port.Cells name = nome.Port.NewCells();
                 if (StLinkName(nodes, attrs, text, i, name) > 0) {

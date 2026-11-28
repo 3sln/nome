@@ -1,0 +1,194 @@
+;; Accessible mathematics (B20): an English, MathSpeak-like linearisation
+;; of a MathML subtree for a tagged Formula's /Alt when the author gave
+;; neither aria-label nor alttext (PDF/UA-1 7.7 asks every Formula for an
+;; alternate description). Structure words follow MathSpeak's verbose
+;; vocabulary (StartFraction ... Over ... EndFraction, Superscript ...
+;; Baseline); tokens read their source text, and a one-character operator
+;; or identifier from a short table reads as its name. Bounded: depth 128,
+;; 4096 code points.
+(ns nome.mathspeak
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+           [nome.dom :refer [node-at nf-kind nf-first nf-next nf-ns nf-start nf-span nk-element nk-text ns-mathml attr-at af-value af-value-span]]
+           [nome.mathdata :refer [md-kind md-attr mn-mi mn-mn mn-mo mn-mtext mn-ms mn-mspace mn-mfrac mn-msqrt mn-mroot mn-msub mn-msup mn-msubsup mn-munder mn-mover mn-munderover mn-mtable mn-mtr mn-mtd mn-mlabeledtr mn-mmultiscripts mn-mprescripts mn-none mn-mphantom mn-semantics mn-annotation mn-annotation-xml mn-maction mn-mfenced mn-open mn-close mn-separators mn-menclose mn-notation mn-mglyph mn-alt]]
+           [kin.lang :refer [defdata defn declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defdata mk-bytes :emitter kin.lang/flat-array :data [83 116 97 114 116 70 114 97 99 116 105 111 110 79 118 101 114 69 110 100 70 114 97 99 116 105 111 110 83 116 97 114 116 82 111 111 116 69 110 100 82 111 111 116 82 111 111 116 73 110 100 101 120 83 117 112 101 114 115 99 114 105 112 116 83 117 98 115 99 114 105 112 116 66 97 115 101 108 105 110 101 85 110 100 101 114 115 99 114 105 112 116 79 118 101 114 115 99 114 105 112 116 69 110 100 115 99 114 105 112 116 115 83 116 97 114 116 76 97 121 111 117 116 69 110 100 76 97 121 111 117 116 82 111 119 67 111 108 117 109 110 83 116 97 114 116 69 110 99 108 111 115 101 69 110 100 69 110 99 108 111 115 101 76 97 98 101 108 76 101 102 116 83 117 98 115 99 114 105 112 116 76 101 102 116 83 117 112 101 114 115 99 114 105 112 116 112 108 117 115 109 105 110 117 115 101 113 117 97 108 115 116 105 109 101 115 100 105 118 105 100 101 100 32 98 121 112 108 117 115 45 111 114 45 109 105 110 117 115 108 101 115 115 45 116 104 97 110 103 114 101 97 116 101 114 45 116 104 97 110 108 101 115 115 45 116 104 97 110 45 111 114 45 101 113 117 97 108 45 116 111 103 114 101 97 116 101 114 45 116 104 97 110 45 111 114 45 101 113 117 97 108 45 116 111 110 111 116 45 101 113 117 97 108 115 115 117 109 105 110 116 101 103 114 97 108 112 114 111 100 117 99 116 114 105 103 104 116 45 97 114 114 111 119 105 110 102 105 110 105 116 121 108 101 102 116 45 112 97 114 101 110 116 104 101 115 105 115 114 105 103 104 116 45 112 97 114 101 110 116 104 101 115 105 115 108 101 102 116 45 98 114 97 99 107 101 116 114 105 103 104 116 45 98 114 97 99 107 101 116 108 101 102 116 45 98 114 97 99 101 114 105 103 104 116 45 98 114 97 99 101 118 101 114 116 105 99 97 108 45 98 97 114 99 111 109 109 97 100 111 116 112 114 105 109 101 112 97 114 116 105 97 108 45 100 105 102 102 101 114 101 110 116 105 97 108 83 116 97 114 116 70 101 110 99 101 100 69 110 100 70 101 110 99 101 100] :accessors {^I32 mk-byte [^I32 ignored ^I32 at]})
+(defdata mk-spans :emitter kin.lang/flat-array :data [0 13 13 4 17 11 28 9 37 7 44 9 53 11 64 9 73 8 81 11 92 10 102 10 112 11 123 9 132 3 135 6 141 12 153 10 163 5 168 13 181 15 196 4 200 5 205 6 211 5 216 10 226 13 239 9 248 12 260 21 281 24 305 10 315 3 318 8 326 7 333 11 344 8 352 16 368 17 385 12 397 13 410 10 420 11 431 12 443 5 448 3 451 5 456 20 476 11 487 9] :accessors {^I32 mk-span [^I32 ignored ^I32 at]})
+;; Code point, phrase: the operators and identifiers read by name.
+(defdata mk-ops :emitter kin.lang/flat-array :data [43 21 45 22 8722 22 61 23 215 24 8901 45 183 45 247 25 177 26 60 27 62 28 8804 29 8805 30 8800 31 8721 32 8747 33 8719 34 8594 35 8734 36 40 37 41 38 91 39 93 40 123 41 125 42 124 43 44 44 8242 46 8706 47] :accessors {^I32 mk-op [^I32 ignored ^I32 at]})
+(defn ^:pub ^I32 mk-limit [] (return 4096))
+(defn ^I32 mk-space [^:mut ^Cells out]
+ (let [^I32 n (cells-len out)]
+  (if (> n 0) (if (!= (cells-at out (- n 1)) 32) (cells-push out 32)))) (return 0))
+(defn ^:pub ^I32 mk-phrase [^:mut ^Cells out ^I32 phrase]
+ (if (>= (cells-len out) (mk-limit)) (return 0))
+ (mk-space out)
+ (let [^I32 at (mk-span 0 (* phrase 2)) ^I32 n (mk-span 0 (+ (* phrase 2) 1)) ^:mut ^I32 i 0]
+  (while (< i n) (do (cells-push out (mk-byte 0 (+ at i))) (set i (+ i 1))))) (return 1))
+(defn ^:pub ^I32 mk-named [^I32 cp]
+ (let [^:mut ^I32 i 0]
+  (while (< i 58) (do (if (== (mk-op 0 i) cp) (return (mk-op 0 (+ i 1)))) (set i (+ i 2))))) (return -1))
+;; Source characters, white space collapsed; invisible operators U+2061-4
+;; are silent.
+(defn ^I32 mk-chars [^:mut ^Cells out ^Cells cps]
+ (let [^:mut ^I32 i 0 ^:mut ^I32 started 0]
+  (while (and (< i (cells-len cps)) (< (cells-len out) (mk-limit)))
+   (let [^I32 cp (cells-at cps i)]
+    (if (or (<= cp 32) (== cp 160)) (if (== started 1) (mk-space out))
+     (if (or (< cp 8289) (> cp 8292))
+      (do (if (== started 0) (do (mk-space out) (set started 1)))
+          (cells-push out cp))))
+    (set i (+ i 1))))) (return 0))
+(defn ^I32 mk-text [^Cells nodes ^Cells text ^I32 el ^I32 depth ^:mut ^Cells cps]
+ (if (> depth 128) (return 0))
+ (if (== (node-at nodes el (nf-kind)) (nk-text))
+  (let [^I32 at (node-at nodes el (nf-start)) ^I32 n (node-at nodes el (nf-span)) ^:mut ^I32 i 0]
+   (while (and (< i n) (< (cells-len cps) (mk-limit))) (do (cells-push cps (cells-at text (+ at i))) (set i (+ i 1)))))
+  (let [^:mut ^I32 c (node-at nodes el (nf-first))]
+   (while (>= c 0) (do (mk-text nodes text c (+ depth 1) cps) (set c (node-at nodes c (nf-next))))))) (return 0))
+;; A token: its single named character as its name, else its characters.
+(defn ^I32 mk-token-cps [^:mut ^Cells out ^Cells raw]
+ (let [^Cells cps (new-cells) ^:mut ^I32 i 0]
+  (while (< i (cells-len raw))
+   (do (let [^I32 cp (cells-at raw i)] (if (and (> cp 32) (!= cp 160)) (cells-push cps cp))) (set i (+ i 1))))
+  (if (== (cells-len cps) 1)
+   (let [^I32 phrase (mk-named (cells-at cps 0))] (if (>= phrase 0) (return (mk-phrase out phrase)))))
+  (mk-chars out raw)) (return 1))
+(defn ^I32 mk-attr-cps [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 name ^:mut ^Cells cps]
+ (let [^I32 a (md-attr nodes attrs text el name)]
+  (if (< a 0) (return 0))
+  (let [^I32 at (attr-at attrs a (af-value)) ^I32 n (attr-at attrs a (af-value-span)) ^:mut ^I32 i 0]
+   (while (< i n) (do (cells-push cps (cells-at text (+ at i))) (set i (+ i 1)))))) (return 1))
+(defn ^I32 mk-element [^Cells nodes ^I32 el]
+ (if (< el 0) (return 0))
+ (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) (ns-mathml))) (return 1)) (return 0))
+(defn ^:pub ^I32 mk-child [^Cells nodes ^I32 el ^I32 nth]
+ (let [^:mut ^I32 c (node-at nodes el (nf-first)) ^:mut ^I32 k 0]
+  (while (>= c 0)
+   (do (if (== (node-at nodes c (nf-kind)) (nk-element))
+        (do (if (== k nth) (return c)) (set k (+ k 1))))
+       (set c (node-at nodes c (nf-next)))))) (return -1))
+(defn ^I32 mk-number [^:mut ^Cells out ^I32 n]
+ (let [^Cells digits (new-cells) ^:mut ^I32 v n]
+  (mk-space out)
+  (if (== v 0) (cells-push digits 48))
+  (while (> v 0) (do (cells-push digits (+ 48 (rem v 10))) (set v (quot v 10))))
+  (let [^:mut ^I32 k (cells-len digits)]
+   (while (> k 0) (do (set k (- k 1)) (cells-push out (cells-at digits k)))))) (return 0))
+(declarefn mk-walk)
+(defn ^I32 mk-children [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 depth ^:mut ^Cells out]
+ (let [^:mut ^I32 c (node-at nodes el (nf-first))]
+  (while (>= c 0)
+   (do (if (== (node-at nodes c (nf-kind)) (nk-element)) (mk-walk nodes attrs text c (+ depth 1) out))
+       (set c (node-at nodes c (nf-next)))))) (return 0))
+(defn ^I32 mk-script [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 nth ^I32 phrase ^I32 depth ^:mut ^Cells out]
+ (let [^I32 c (mk-child nodes el nth)]
+  (if (< c 0) (return 0))
+  (if (== (md-kind nodes text c (mn-none)) 1) (return 0))
+  (if (>= phrase 0) (mk-phrase out phrase)) (mk-walk nodes attrs text c (+ depth 1) out)) (return 1))
+(defn ^I32 mk-fenced [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 depth ^:mut ^Cells out]
+ (let [^Cells opener (new-cells) ^Cells closer (new-cells) ^Cells seps (new-cells) ^Cells sep (new-cells)
+       ^:mut ^I32 c (node-at nodes el (nf-first)) ^:mut ^I32 k 0]
+  (if (== (mk-attr-cps nodes attrs text el (mn-open) opener) 0) (cells-push opener 40))
+  (if (== (mk-attr-cps nodes attrs text el (mn-close) closer) 0) (cells-push closer 41))
+  (if (== (mk-attr-cps nodes attrs text el (mn-separators) sep) 0) (cells-push sep 44))
+  (let [^:mut ^I32 i 0]
+   (while (< i (cells-len sep))
+    (do (let [^I32 cp (cells-at sep i)] (if (> cp 32) (cells-push seps cp))) (set i (+ i 1)))))
+  (mk-token-cps out opener)
+  (while (>= c 0)
+   (do (if (== (node-at nodes c (nf-kind)) (nk-element))
+        (do (if (and (> k 0) (> (cells-len seps) 0))
+             (let [^Cells one (new-cells) ^:mut ^I32 s (- k 1)]
+              (if (>= s (cells-len seps)) (set s (- (cells-len seps) 1)))
+              (cells-push one (cells-at seps s)) (mk-token-cps out one)))
+            (mk-walk nodes attrs text c (+ depth 1) out) (set k (+ k 1))))
+       (set c (node-at nodes c (nf-next)))))
+  (mk-token-cps out closer)) (return 1))
+(defn ^I32 mk-table [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 depth ^:mut ^Cells out]
+ (let [^:mut ^I32 r (node-at nodes el (nf-first)) ^:mut ^I32 row 0]
+  (mk-phrase out 12)
+  (while (>= r 0)
+   (do (if (or (== (md-kind nodes text r (mn-mtr)) 1) (== (md-kind nodes text r (mn-mlabeledtr)) 1))
+        (let [^:mut ^I32 cell (node-at nodes r (nf-first)) ^:mut ^I32 column 0 ^:mut ^I32 label 0]
+         (set row (+ row 1)) (mk-phrase out 14) (mk-number out row)
+         (if (== (md-kind nodes text r (mn-mlabeledtr)) 1) (set label 1))
+         (while (>= cell 0)
+          (do (if (== (md-kind nodes text cell (mn-mtd)) 1)
+               (do (if (== label 1) (do (mk-phrase out 18) (set label 0))
+                    (do (set column (+ column 1)) (mk-phrase out 15) (mk-number out column)))
+                   (mk-children nodes attrs text cell (+ depth 1) out)))
+              (set cell (node-at nodes cell (nf-next)))))))
+       (set r (node-at nodes r (nf-next)))))
+  (mk-phrase out 13)) (return 1))
+(defn ^I32 mk-multiscripts [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 depth ^:mut ^Cells out]
+ (let [^:mut ^I32 c (node-at nodes el (nf-first)) ^:mut ^I32 k 0 ^:mut ^I32 pre 0 ^:mut ^I32 parity 0]
+  (while (>= c 0)
+   (do (if (== (node-at nodes c (nf-kind)) (nk-element))
+        (do (if (== k 0) (mk-walk nodes attrs text c (+ depth 1) out)
+             (if (== (md-kind nodes text c (mn-mprescripts)) 1) (do (set pre 1) (set parity 0))
+              (do (if (== (md-kind nodes text c (mn-none)) 0)
+                   (do (if (== pre 0) (if (== parity 0) (mk-phrase out 7) (mk-phrase out 6))
+                        (if (== parity 0) (mk-phrase out 19) (mk-phrase out 20)))
+                       (mk-walk nodes attrs text c (+ depth 1) out)))
+                  (set parity (- 1 parity)))))
+            (set k (+ k 1))))
+       (set c (node-at nodes c (nf-next)))))
+  (if (> k 1) (mk-phrase out 8))) (return 1))
+(defn ^I32 mk-walk [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 depth ^:mut ^Cells out]
+ (if (or (> depth 128) (>= (cells-len out) (mk-limit))) (return 0))
+ (if (== (node-at nodes el (nf-kind)) (nk-text))
+  (let [^Cells cps (new-cells)] (mk-text nodes text el depth cps) (return (mk-chars out cps))))
+ (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+ (if (== (mk-element nodes el) 0)
+  (let [^Cells raw (new-cells)] (mk-text nodes text el depth raw) (return (mk-chars out raw))))
+ (if (or (or (== (md-kind nodes text el (mn-mi)) 1) (== (md-kind nodes text el (mn-mn)) 1))
+         (or (== (md-kind nodes text el (mn-mo)) 1) (== (md-kind nodes text el (mn-mtext)) 1)))
+  (let [^Cells raw (new-cells)] (mk-text nodes text el depth raw) (return (mk-token-cps out raw))))
+ (if (== (md-kind nodes text el (mn-ms)) 1)
+  (let [^Cells raw (new-cells)] (mk-text nodes text el depth raw)
+   (mk-space out) (cells-push out 34) (mk-chars out raw) (cells-push out 34) (return 1)))
+ (if (== (md-kind nodes text el (mn-mglyph)) 1)
+  (let [^Cells raw (new-cells)] (mk-attr-cps nodes attrs text el (mn-alt) raw) (return (mk-chars out raw))))
+ (if (or (or (== (md-kind nodes text el (mn-mspace)) 1) (== (md-kind nodes text el (mn-mphantom)) 1))
+         (or (== (md-kind nodes text el (mn-annotation)) 1) (== (md-kind nodes text el (mn-annotation-xml)) 1))) (return 0))
+ (if (or (== (md-kind nodes text el (mn-semantics)) 1) (== (md-kind nodes text el (mn-maction)) 1))
+  (let [^I32 first (mk-child nodes el 0)] (if (>= first 0) (mk-walk nodes attrs text first (+ depth 1) out)) (return 1)))
+ (if (== (md-kind nodes text el (mn-mfrac)) 1)
+  (do (mk-phrase out 0) (mk-script nodes attrs text el 0 -1 depth out)
+      (mk-script nodes attrs text el 1 1 depth out) (mk-phrase out 2) (return 1)))
+ (if (== (md-kind nodes text el (mn-msqrt)) 1)
+  (do (mk-phrase out 3) (mk-children nodes attrs text el depth out) (mk-phrase out 4) (return 1)))
+ (if (== (md-kind nodes text el (mn-mroot)) 1)
+  (do (mk-script nodes attrs text el 1 5 depth out) (mk-phrase out 3)
+      (mk-script nodes attrs text el 0 -1 depth out) (mk-phrase out 4) (return 1)))
+ (if (or (or (== (md-kind nodes text el (mn-msub)) 1) (== (md-kind nodes text el (mn-msup)) 1)) (== (md-kind nodes text el (mn-msubsup)) 1))
+  (do (mk-script nodes attrs text el 0 -1 depth out)
+      (if (== (md-kind nodes text el (mn-msup)) 1) (mk-script nodes attrs text el 1 6 depth out)
+       (do (mk-script nodes attrs text el 1 7 depth out) (mk-script nodes attrs text el 2 6 depth out)))
+      (mk-phrase out 8) (return 1)))
+ (if (or (or (== (md-kind nodes text el (mn-munder)) 1) (== (md-kind nodes text el (mn-mover)) 1)) (== (md-kind nodes text el (mn-munderover)) 1))
+  (do (mk-script nodes attrs text el 0 -1 depth out)
+      (if (== (md-kind nodes text el (mn-mover)) 1) (mk-script nodes attrs text el 1 10 depth out)
+       (do (mk-script nodes attrs text el 1 9 depth out) (mk-script nodes attrs text el 2 10 depth out)))
+      (mk-phrase out 11) (return 1)))
+ (if (== (md-kind nodes text el (mn-mmultiscripts)) 1) (return (mk-multiscripts nodes attrs text el depth out)))
+ (if (== (md-kind nodes text el (mn-mtable)) 1) (return (mk-table nodes attrs text el depth out)))
+ (if (== (md-kind nodes text el (mn-mfenced)) 1) (return (mk-fenced nodes attrs text el depth out)))
+ (if (== (md-kind nodes text el (mn-menclose)) 1)
+  (let [^Cells notation (new-cells)]
+   (mk-phrase out 16)
+   (if (== (mk-attr-cps nodes attrs text el (mn-notation) notation) 0)
+    (do (cells-push notation 108) (cells-push notation 111) (cells-push notation 110) (cells-push notation 103)
+        (cells-push notation 100) (cells-push notation 105) (cells-push notation 118)))
+   (mk-chars out notation) (mk-children nodes attrs text el depth out) (mk-phrase out 17) (return 1)))
+ (mk-children nodes attrs text el depth out) (return 1))
+;; The linearisation of the formula `el`, into `out` (code points).
+(defn ^:pub ^I32 mk-speak [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
+ (cells-drop out 0)
+ (if (== (mk-element nodes el) 0) (return 0))
+ (mk-children nodes attrs text el 0 out)
+ (let [^:mut ^I32 n (cells-len out)]
+  (while (and (> n 0) (== (cells-at out (- n 1)) 32)) (set n (- n 1)))
+  (if (> n (mk-limit)) (set n (mk-limit)))
+  (cells-drop out n)) (return (cells-len out)))

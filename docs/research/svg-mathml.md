@@ -2180,3 +2180,57 @@ mask-mode, CSS-weighted PDF luminosity, alpha groups, clip/opacity nesting,
 Chrome reference discrepancies, admission bounds and the separate HTML path
 are documented in [SVG masks](svg-masks.md). Advanced text/vector effects
 remain parked.
+
+
+## B20: MathML beyond Core and accessible math
+
+Chrome renders only MathML Core; everything here is additive and changes
+no Core construction. SPEC "MathML beyond Core (B20)" states the policy;
+this records why and how it is checked.
+
+**menclose** follows MathML 3 3.3.9 with Firefox-like geometry: rule
+thickness t = FractionRuleThickness, gap p = 3t, a drawn side 4t. Straight
+sides are the existing native rules (key -1); the ellipse, rounded box,
+long-division arc and slanted lines are a new math paint record (key -4,
+kind + 16*thickness) that `db-math` turns into a native `dl-stroke` path
+(butt caps, circle kappa 36195/65536). Painting stays vector in every
+backend that already draws SVG strokes. `radical` is the msqrt
+construction. `updiagonalarrow` draws its line without a head (mode 4).
+
+**mfenced** is laid out as its MathML 3 3.3.8 expansion without changing
+the DOM: implied fences and separators are shaped from the operator
+dictionary in the form their position gives them (inferred, as authored
+siblings would be), and stretched against the children plus every
+non-stretchy implied operator (each measured once and discarded), which is
+what Core 3.3.1.1 gives an authored row. The engine pins equality of box
+metrics and every glyph position against the authored expansion,
+including a stretched fence and repeating separators.
+
+**mlabeledtr** labels take no column; when the table is the whole display
+they sit at the column edges with the table centred unless that would come
+nearer a label than minlabelspacing (0.8em).
+
+**Line breaking.** Only display formulas break (inline breaking interacts
+with the paragraph's line breaker and is parked). The breakable row is the
+display's inferred row or the one reached through single mrow/mstyle
+children; opportunities are its operators (break before, after for , ;
+U+2063 or linebreakstyle=after); greedy best-rank-last-fit lines;
+continuation indent indentshift or 2em; 0.25em between lines; overflow of
+an unbreakable segment is visible, never scaled or clipped.
+
+**mglyph** sizes from width/height/valign; its `src` is not fetched (image
+ids are box-keyed in the host's picture numbering, so a math-internal
+picture needs resolve, picture-list and paint plumbing across emission),
+so it draws its `alt` and reports mode 4. Parked.
+
+**Accessible math.** `nome.mathspeak` writes a MathSpeak-like English
+linearisation into the Formula's /Alt when neither aria-label nor alttext
+exists (PDF/UA-1 7.7). Before B20 such a Formula had no /Alt at all, which
+veraPDF's PDF/UA-1 profile reports. PDF 2.0 MathML associated files remain
+an owner decision (SPEC).
+
+**Evidence (D1384).** Forty-nine `bb engine` b20 rows plus a later guard;
+40 were RED at e86624f7. Ten mutants are RED (one first survived and its
+fixture was strengthened). 1230 inputs are byte-identical except the one
+document that uses `mfenced`. A tagged report fails veraPDF PDF/UA-1 7.7 at
+main and passes here. The record is in [data/d1384](data/d1384/).

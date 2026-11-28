@@ -141,7 +141,7 @@ public final class Mathmatrix {
         }
         return 0;
     }
-    public static int mxGrid(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells rowBoxes, nome.Port.Cells boxes, nome.Port.Cells grid) {
+    public static int mxGrid(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells rowBoxes, nome.Port.Cells boxes, nome.Port.Cells grid, nome.Port.Cells labels) {
         nome.Port.Cells occupied = nome.Port.newCells();
         int at = 0;
         int nr = 0;
@@ -160,11 +160,18 @@ public final class Mathmatrix {
             int cb = rb + 1;
             int end = nome.Port.cellsLen(boxes) / 16;
             int column = 0;
+            int label = Mathdata.mdKind(nodes, text, node, Mathdata.mnMlabeledtr());
             if ((nr + 1) < total) {
                 end = nome.Port.cellsAt(rowBoxes, nr + 1);
             }
             while (cb < end) {
-                if (Dom.nodeAt(nodes, mxAt(boxes, cb, 0), Dom.nfParent()) == node) {
+                if ((label == 1) && (Dom.nodeAt(nodes, mxAt(boxes, cb, 0), Dom.nfParent()) == node)) {
+                    nome.Port.cellsPush(labels, nr);
+                    nome.Port.cellsPush(labels, cb);
+                    label = 0;
+                    cb += 1;
+                }
+                if ((cb < end) && (Dom.nodeAt(nodes, mxAt(boxes, cb, 0), Dom.nfParent()) == node)) {
                     int cellNode = mxAt(boxes, cb, 0);
                     int span = mxSpan(nodes, attrs, text, cellNode, Mathdata.mnColumnspan(), 1, 256);
                     int rspan = mxSpan(nodes, attrs, text, cellNode, Mathdata.mnRowspan(), 1, 65534);
@@ -213,7 +220,8 @@ public final class Mathmatrix {
         }
         return columns;
     }
-    public static int mxLayout(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] font, int size, int axis, int table, nome.Port.Cells rowBoxes, nome.Port.Cells boxes, nome.Port.Cells glyphs) {
+    public static int mxLayout(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] font, int size, int axis, int table, nome.Port.Cells rowBoxes, nome.Port.Cells boxes, nome.Port.Cells glyphs, int side, int labelSpace, int edgeRoom) {
+        nome.Port.Cells labels = nome.Port.newCells();
         nome.Port.Cells grid = nome.Port.newCells();
         nome.Port.Cells cols = nome.Port.newCells();
         nome.Port.Cells cells = nome.Port.newCells();
@@ -225,7 +233,7 @@ public final class Mathmatrix {
         nome.Port.Cells xs = nome.Port.newCells();
         nome.Port.Cells ys = nome.Port.newCells();
         int count = nome.Port.cellsLen(rowBoxes);
-        int columns = mxGrid(nodes, attrs, text, rowBoxes, boxes, grid);
+        int columns = mxGrid(nodes, attrs, text, rowBoxes, boxes, grid, labels);
         int el = mxAt(boxes, table, 0);
         int ex = Lu.luScale(Metrics.xHeight(font), size * 16, Metrics.unitsPerEm(font));
         int sx = mxLength(t, rows, el, Usedtext.usBorderSpacing(), size, ex, 0, 0);
@@ -270,6 +278,16 @@ public final class Mathmatrix {
                 nome.Port.cellsSet(descents, row, d);
             }
             i += 5;
+        }
+        i = 0;
+        while (i < nome.Port.cellsLen(labels)) {
+            int lr = nome.Port.cellsAt(labels, i);
+            int lb = nome.Port.cellsAt(labels, i + 1);
+            int la = mxMax(nome.Port.cellsAt(ascents, lr), mxAt(boxes, lb, 2));
+            int ld = mxMax(nome.Port.cellsAt(descents, lr), mxAt(boxes, lb, 3));
+            nome.Port.cellsSet(ascents, lr, la);
+            nome.Port.cellsSet(descents, lr, ld);
+            i += 2;
         }
         int want = mxLength(t, rows, el, Usedtext.usWidth(), size, ex, -1, 0);
         int width = Tableauto.taLayout(cols, cells, sx, want, 0, 1200000000, mins, maxs, widths);
@@ -357,6 +375,50 @@ public final class Mathmatrix {
             i += 5;
         }
         nome.Port.cellsSet(boxes, (table * 16) + 1, width);
+        if (nome.Port.cellsLen(labels) > 0) {
+            int lw = 0;
+            int tx = 0;
+            int total = 0;
+            int k = 0;
+            int spaced = width + labelSpace;
+            while (k < nome.Port.cellsLen(labels)) {
+                int lb2 = nome.Port.cellsAt(labels, k + 1);
+                lw = mxMax(lw, mxAt(boxes, lb2, 1) + mxAt(boxes, lb2, 5));
+                k += 2;
+            }
+            total = spaced + lw;
+            if (side == 1) {
+                tx = lw + labelSpace;
+            }
+            if (edgeRoom > total) {
+                tx = (edgeRoom - width) / 2;
+                if ((side == 0) && ((tx + spaced) > (edgeRoom - lw))) {
+                    tx = edgeRoom - (spaced + lw);
+                }
+                if ((side == 1) && (tx < (lw + labelSpace))) {
+                    tx = lw + labelSpace;
+                }
+                total = edgeRoom;
+            }
+            k = 0;
+            while (k < nome.Port.cellsLen(grid)) {
+                mxMove(boxes, nome.Port.cellsAt(grid, k), glyphs, tx, 0);
+                k += 5;
+            }
+            k = 0;
+            while (k < nome.Port.cellsLen(labels)) {
+                int lr2 = nome.Port.cellsAt(labels, k);
+                int lb3 = nome.Port.cellsAt(labels, k + 1);
+                int lx = 0;
+                int ly = (nome.Port.cellsAt(ys, lr2) + nome.Port.cellsAt(ascents, lr2)) - ascent;
+                if (side == 0) {
+                    lx = total - (mxAt(boxes, lb3, 1) + mxAt(boxes, lb3, 5));
+                }
+                mxMove(boxes, lb3, glyphs, lx, ly);
+                k += 2;
+            }
+            nome.Port.cellsSet(boxes, (table * 16) + 1, total);
+        }
         nome.Port.cellsSet(boxes, (table * 16) + 2, ascent);
         nome.Port.cellsSet(boxes, (table * 16) + 3, height - ascent);
         return 0;

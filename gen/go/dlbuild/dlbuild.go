@@ -33,6 +33,7 @@ import (
 	"nome/tagged"
 	"nome/transformpaint"
 	"nome/trig"
+	"nome/vectorpath"
 	"nome/wm"
 )
 
@@ -669,6 +670,68 @@ func dbStrokes(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32
 	return wrote
 }
 
+func dbKappa(v int32) int32 {
+	return int32((int64(v) * int64(36195)) / int64(65536))
+}
+
+func dbMathStroke(runs *port.Cells, r int32, x int32, y int32, space int32, colour int32, tape *port.Cells) int32 {
+	runsV := runs.V
+	var kind int32 = runsV[r+6] % 16
+	var width int32 = (runsV[r+6] / 16) * 16
+	var x0 int32 = (x + runsV[r+3]) * 16
+	var y0 int32 = (y + runsV[r+4]) * 16
+	var dx int32 = runsV[r+5] * 16
+	var dy int32 = runsV[r+2] * 16
+	var path *port.Cells = port.NewCells()
+	if kind == 1 {
+		vectorpath.VpMove(path, x0, y0)
+		vectorpath.VpLine(path, x0+dx, y0+dy)
+	}
+	if kind == 2 {
+		var rx int32 = dx / 2
+		var ry int32 = dy / 2
+		var cx int32 = x0 + rx
+		var cy int32 = y0 + ry
+		var kx int32 = dbKappa(rx)
+		var ky int32 = dbKappa(ry)
+		vectorpath.VpMove(path, cx+rx, cy)
+		vectorpath.VpCubic(path, cx+rx, cy+ky, cx+kx, cy+ry, cx, cy+ry)
+		vectorpath.VpCubic(path, cx-kx, cy+ry, cx-rx, cy+ky, cx-rx, cy)
+		vectorpath.VpCubic(path, cx-rx, cy-ky, cx-kx, cy-ry, cx, cy-ry)
+		vectorpath.VpCubic(path, cx+kx, cy-ry, cx+rx, cy-ky, cx+rx, cy)
+		vectorpath.VpClose(path)
+	}
+	if kind == 3 {
+		var radius int32 = dy / 4
+		var x1 int32 = x0 + dx
+		var y1 int32 = y0 + dy
+		if (dx / 4) < radius {
+			radius = dx / 4
+		}
+		var k int32 = radius - dbKappa(radius)
+		vectorpath.VpMove(path, x0+radius, y0)
+		vectorpath.VpLine(path, x1-radius, y0)
+		vectorpath.VpCubic(path, x1-k, y0, x1, y0+k, x1, y0+radius)
+		vectorpath.VpLine(path, x1, y1-radius)
+		vectorpath.VpCubic(path, x1, y1-k, x1-k, y1, x1-radius, y1)
+		vectorpath.VpLine(path, x0+radius, y1)
+		vectorpath.VpCubic(path, x0+k, y1, x0, y1-k, x0, y1-radius)
+		vectorpath.VpLine(path, x0, y0+radius)
+		vectorpath.VpCubic(path, x0, y0+k, x0+k, y0, x0+radius, y0)
+		vectorpath.VpClose(path)
+	}
+	if kind == 4 {
+		var c int32 = (dx * 4) / 3
+		vectorpath.VpMove(path, x0, y0)
+		vectorpath.VpCubic(path, x0+c, y0+(dy/4), x0+c, (y0+dy)-(dy/4), x0, y0+dy)
+	}
+	if port.CellsLen(path) == 0 {
+		return 0
+	}
+	displaylist.DlPutStroke(tape, space, colour, width, 0, 0, 262144, 0, port.NewCells(), path)
+	return 1
+}
+
 func dbMath(runs *port.Cells, start int32, x int32, y int32, space int32, quad *port.Cells, tape *port.Cells) int32 {
 	runsV := runs.V
 	var count int32 = runsV[start]
@@ -680,7 +743,9 @@ func dbMath(runs *port.Cells, start int32, x int32, y int32, space int32, quad *
 		var size int32 = runsV[r+2]
 		var colour int32 = runsV[r+7]
 		var end int32 = i + 1
-		if key < 0 {
+		if key == -4 {
+			dbMathStroke(runs, r, x, y, space, colour, tape)
+		} else if key < 0 {
 			dbRect(quad, x+runsV[r+3], y+runsV[r+4], runsV[r+5], size)
 			displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
 		} else if runsV[r+5] < 0 {

@@ -5,7 +5,7 @@
            [nome.boxtree :refer [bx-at bf-el bf-outer]]
            [nome.display :refer [ot-inline]]
            [nome.mathdata :refer [md-math]]
-           [nome.mathlayout :refer [ml-layout ml-at]]
+           [nome.mathlayout :refer [ml-layout-in ml-at]]
            [nome.usedlen :refer [ul-font-size]]
            [nome.usedtext :refer [us-color]]
            [nome.paintfill :refer [pf-colour pf-hidden]]
@@ -29,8 +29,10 @@
  (let [^I32 el (bx-at boxes box (bf-el))]
   (if (== (md-math nodes el) 0) (return 0))
   (let [^Cells math (new-cells) ^Cells glyphs (new-cells)
-        ^I32 size (ul-font-size sizes el root)
-        ^I32 result (ml-layout nodes attrs text t rows sizes faces ff fnm ftx cover ranges memo el root size math glyphs uni)]
+        ^I32 size (ul-font-size sizes el root) ^:mut ^I32 room available]
+   ;; B20: a display formula breaks (or carries its labels) within its column.
+   (if (== (bx-at boxes box (bf-outer)) (ot-inline)) (set room -1))
+   (let [^I32 result (ml-layout-in nodes attrs text t rows sizes faces ff fnm ftx cover ranges memo el root size room math glyphs uni)]
    (if (< result 0)
     (do (cells-set texts (+ (* box (tx-stride)) 9) -1156008) (cells-push wrote box)
         (if (== (bx-at boxes box (bf-outer)) (ot-inline)) (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) 0))
@@ -56,7 +58,7 @@
      (while (< g (cells-len glyphs))
       (let [^I32 node (cells-at glyphs g) ^Cells paint (new-cells) ^:mut ^I32 colour-slot (us-color)]
        (if (== (cells-at glyphs (+ g 1)) -3) (set colour-slot (cells-at glyphs (+ g 6))))
-       (if (and (or (>= (cells-at glyphs (+ g 1)) 0) (and (> (cells-at glyphs (+ g 2)) 0) (> (cells-at glyphs (+ g 5)) 0)))
+       (if (and (or (or (>= (cells-at glyphs (+ g 1)) 0) (== (cells-at glyphs (+ g 1)) -4)) (and (> (cells-at glyphs (+ g 2)) 0) (> (cells-at glyphs (+ g 5)) 0)))
                 (and (== (pf-hidden t rows nodes node) 0)
                 (== (pf-colour t rows (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) paint node colour-slot) 1)))
         (let [^I32 word (cells-at paint 0)]
@@ -68,4 +70,4 @@
      (cells-set runs at count)
      (cells-set texts (* box (tx-stride)) at) (cells-set texts (+ (* box (tx-stride)) 1) 1)
      (cells-set texts (+ (* box (tx-stride)) 2) -1157) (cells-set texts (+ (* box (tx-stride)) 4) (dl-srgb))
-     (return 1))))))
+     (return 1)))))))

@@ -4,6 +4,7 @@
 (ns nome.tagged
   (:require [nome.formvalue :refer [fc-type fc-attr fc-label fc-tag fc-checked]]
             [nome.mathdata :refer [md-math md-attr mn-alttext]]
+            [nome.mathspeak :refer [mk-speak]]
             [nome.svgdata :refer [sd-attr sd-blob-is sn-role sn-presentation sn-none sn-aria-hidden sn-true]]
             [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
@@ -12,7 +13,7 @@
                               af-name-span af-value af-value-span af-next first-child nf-last nf-prev nf-next nf-shadow]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bx-marker
                                   bx-generated-el]]
-            [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-form ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot]]
+            [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-form ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot ro-formula]]
             [nome.kwtable :refer [kw-space]]
             [nome.genalt :refer [ga-image ga-alt-at ga-alt-span]]
             [nome.tags :refer [tag-input tag-select tag-textarea tag-button tag-svg tag-img tag-dt tag-dd tag-a tag-figure]]
@@ -802,6 +803,15 @@
               (let [^I32 start (- (cells-len tree) (cells-at tree 3)) ^:mut ^I32 c 0]
                 (while (< c (cells-len label)) (do (cells-push tree (cells-at label c)) (set c (+ c 1))))
                 (st-set tree i 8 start) (st-set tree i 9 (cells-len label)))))))
+          (comment "B20: a Formula without aria-label or alttext reads its")
+          (comment "MathML (PDF/UA-1 7.7 asks every Formula for /Alt).")
+          (if (and (== (st-at tree i 1) (ro-formula)) (< (st-at tree i 9) 0))
+            (if (== (md-math nodes i) 1)
+              (let [^Cells spoken (new-cells)]
+                (if (> (mk-speak nodes attrs text i spoken) 0)
+                  (let [^I32 spoken-at (- (cells-len tree) (cells-at tree 3)) ^:mut ^I32 sc 0]
+                    (while (< sc (cells-len spoken)) (do (cells-push tree (cells-at spoken sc)) (set sc (+ sc 1))))
+                    (st-set tree i 8 spoken-at) (st-set tree i 9 (cells-len spoken)))))))
           (if (== (st-at tree i 1) (ro-link))
             (let [^Cells name (new-cells)]
               (if (> (st-link-name nodes attrs text i name) 0)

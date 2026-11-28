@@ -10,6 +10,7 @@ use crate::nome::genalt::*;
 use crate::nome::kwtable::*;
 use crate::nome::leader::*;
 use crate::nome::mathdata::*;
+use crate::nome::mathspeak::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::roles::*;
 use crate::nome::settings::*;
@@ -1090,6 +1091,23 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
                     }
                     st_set(tree, i, 8, start);
                     st_set(tree, i, 9, crate::port::cells_len(label));
+                }
+            }
+        }
+        // B20: a Formula without aria-label or alttext reads its
+        // MathML (PDF/UA-1 7.7 asks every Formula for /Alt).
+        if (st_at(tree, i, 1) == ro_formula()) && (st_at(tree, i, 9) < 0) {
+            if md_math(nodes, i) == 1 {
+                let spoken: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                if mk_speak(nodes, attrs, text, i, spoken) > 0 {
+                    let spoken_at: i32 = crate::port::cells_len(tree) - crate::port::cells_at(tree, 3);
+                    let mut sc: i32 = 0;
+                    while sc < crate::port::cells_len(spoken) {
+                        crate::port::cells_push(tree, crate::port::cells_at(spoken, sc));
+                        sc += 1;
+                    }
+                    st_set(tree, i, 8, spoken_at);
+                    st_set(tree, i, 9, crate::port::cells_len(spoken));
                 }
             }
         }

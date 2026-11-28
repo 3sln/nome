@@ -13,6 +13,7 @@ import (
 	"nome/kwtable"
 	"nome/leader"
 	"nome/mathdata"
+	"nome/mathspeak"
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/roles"
@@ -1150,6 +1151,23 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 					}
 					stSet(tree, i, 8, start)
 					stSet(tree, i, 9, port.CellsLen(label))
+				}
+			}
+		}
+		// B20: a Formula without aria-label or alttext reads its
+		// MathML (PDF/UA-1 7.7 asks every Formula for /Alt).
+		if (StAt(tree, i, 1) == roles.RoFormula()) && (StAt(tree, i, 9) < 0) {
+			if mathdata.MdMath(nodes, i) == 1 {
+				var spoken *port.Cells = port.NewCells()
+				if mathspeak.MkSpeak(nodes, attrs, text, i, spoken) > 0 {
+					var spokenAt int32 = port.CellsLen(tree) - port.CellsAt(tree, 3)
+					var sc int32 = 0
+					for sc < port.CellsLen(spoken) {
+						port.CellsPush(tree, port.CellsAt(spoken, sc))
+						sc += 1
+					}
+					stSet(tree, i, 8, spokenAt)
+					stSet(tree, i, 9, port.CellsLen(spoken))
 				}
 			}
 		}

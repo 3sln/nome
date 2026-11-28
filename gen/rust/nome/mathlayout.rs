@@ -506,7 +506,7 @@ pub(crate) fn ml_group(nodes: &mut crate::port::Cells, text: &mut crate::port::C
     if ml_schema(nodes, text, el) > 0 {
         return 0;
     }
-    if ((md_kind(nodes, text, el, mn_mi()) == 1) || (md_kind(nodes, text, el, mn_mn()) == 1)) || (((md_kind(nodes, text, el, mn_mo()) == 1) || (md_kind(nodes, text, el, mn_mtext()) == 1)) || (((md_kind(nodes, text, el, mn_ms()) == 1) || (md_kind(nodes, text, el, mn_mspace()) == 1)) || (((md_kind(nodes, text, el, mn_annotation()) == 1) || (md_kind(nodes, text, el, mn_annotation_xml()) == 1)) || (((md_kind(nodes, text, el, mn_mtable()) == 1) || (md_kind(nodes, text, el, mn_mtr()) == 1)) || (md_kind(nodes, text, el, mn_mtd()) == 1))))) {
+    if ((md_kind(nodes, text, el, mn_mi()) == 1) || (md_kind(nodes, text, el, mn_mn()) == 1)) || (((md_kind(nodes, text, el, mn_mo()) == 1) || (md_kind(nodes, text, el, mn_mtext()) == 1)) || (((md_kind(nodes, text, el, mn_ms()) == 1) || (md_kind(nodes, text, el, mn_mspace()) == 1)) || (((md_kind(nodes, text, el, mn_annotation()) == 1) || (md_kind(nodes, text, el, mn_annotation_xml()) == 1)) || (((md_kind(nodes, text, el, mn_mtable()) == 1) || ((md_kind(nodes, text, el, mn_mtr()) == 1) || (md_kind(nodes, text, el, mn_mlabeledtr()) == 1))) || (md_kind(nodes, text, el, mn_mtd()) == 1))))) {
         return 0;
     }
     return 1;
@@ -1400,6 +1400,751 @@ pub(crate) fn ml_padded_length(nodes: &mut crate::port::Cells, attrs: &mut crate
     }
     return ml_font_length(b, size, fallback, font);
 }
+pub(crate) fn ml_shape_token(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, ctx: &mut crate::port::Cells, face: i32, used_size: i32, used_style: i32, flags: i32, mut cps: &mut crate::port::Cells, original: &mut crate::port::Cells, auto: i32, left: i32, right: i32, mut glyphs: &mut crate::port::Cells, mut unicode: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let mut width: i32 = left;
+    let mut asc: i32 = 0;
+    let mut desc: i32 = 0;
+    let mut italic: i32 = 0;
+    let mut mode: i32 = 0;
+    let mut have_ink: i32 = 0;
+    let mut c: i32 = 0;
+    while c < crate::port::cells_len(cps) {
+        let mut cp: i32 = crate::port::cells_at(cps, c);
+        let mut f: i32 = face;
+        let mut end: i32 = c + 1;
+        let mut gathering: i32 = 1;
+        let mut run_script: i32 = sc_ot_script(cp);
+        if tf_covers(faces, cover, ranges, face, cp) == 0 {
+            f = tf_face_drawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+            if f < 0 {
+                mode |= 2;
+                if auto == 1 {
+                    cp = crate::port::cells_at(original, c);
+                    crate::port::cells_set(cps, c, cp);
+                    f = tf_face_drawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
+                }
+                if f < 0 {
+                    f = face;
+                }
+            }
+        }
+        while (end < crate::port::cells_len(cps)) && (gathering == 1) {
+            let next_cp: i32 = crate::port::cells_at(cps, end);
+            let next_script: i32 = sc_ot_script(next_cp);
+            let mut same_face: i32 = 0;
+            if f == face {
+                same_face = tf_covers(faces, cover, ranges, face, next_cp);
+            } else if tf_covers(faces, cover, ranges, face, next_cp) == 0 {
+                same_face = tf_covers(faces, cover, ranges, f, next_cp);
+            }
+            if (same_face == 1) && (((run_script <= 1) || (next_script <= 1)) || (run_script == next_script)) {
+                if run_script <= 1 {
+                    run_script = next_script;
+                }
+                end += 1;
+            } else {
+                gathering = 0;
+            }
+        }
+        let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut k: i32 = c;
+        let actual: &[u8] = (faces)[(f) as usize];
+        let em: i32 = ml_em(actual);
+        while k < end {
+            crate::port::cells_push(sub, crate::port::cells_at(cps, k));
+            k += 1;
+        }
+        if em <= 0 {
+            return -1;
+        }
+        sh_default_features(want);
+        sh_shape_logical(actual, sub, sc_ot_tag(run_script), 1684434036, want, buf, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
+        k = 0;
+        while k < sh_buffer_len(buf) {
+            if crate::port::cells_len(glyphs) >= 114688 {
+                return -1;
+            }
+            let mut g: i32 = sh_glyph_at(buf, k);
+            let x: i32 = lu_add(width, lu_scale(sh_x_offset_at(buf, k), used_size, em));
+            let mut y: i32 = 0 - lu_scale(sh_y_offset_at(buf, k), used_size, em);
+            let mut adv: i32 = sh_advance_at(buf, k);
+            if ((flags & 4) == 4) && ((used_style == 0) && (crate::port::cells_len(cps) == 1)) {
+                let display_minimum: i32 = ml_constant(actual, ctx, 3, used_size);
+                g = ml_variant(actual, ctx, g, used_size, display_minimum, 0);
+                adv = advance(actual, g);
+                crate::port::cells_set(buf, k * 12, g);
+                y = ((ml_ascent(actual, g, em, used_size) - ml_descender(actual, g, em, used_size)) / 2) - ml_constant(actual, ctx, 5, used_size);
+            }
+            let top: i32 = ml_ascent(actual, g, em, used_size) - y;
+            let bottom: i32 = ml_descender(actual, g, em, used_size) + y;
+            if sh_hidden_at(buf, k) == 0 {
+                if have_ink == 0 {
+                    asc = top;
+                    desc = bottom;
+                    have_ink = 1;
+                } else {
+                    if top > asc {
+                        asc = top;
+                    }
+                    if bottom > desc {
+                        desc = bottom;
+                    }
+                }
+                crate::port::cells_push(glyphs, el);
+                crate::port::cells_push(glyphs, g + ((f + 1) * 65536));
+                crate::port::cells_push(glyphs, used_size);
+                crate::port::cells_push(glyphs, x);
+                crate::port::cells_push(glyphs, y);
+                crate::port::cells_push(glyphs, crate::port::cells_at(cps, c + sh_cluster_at(buf, k)));
+                crate::port::cells_push(glyphs, f);
+            }
+            width = lu_add(width, lu_scale(adv, used_size, em));
+            if f == face {
+                italic = lu_scale(om_italic(actual, ctx, g), used_size, em);
+            }
+            k += 1;
+        }
+        k = 0;
+        while k < sh_buffer_len(buf) {
+            let key: i32 = sh_glyph_at(buf, k) + ((f + 1) * 65536);
+            crate::port::cells_set(buf, k * 12, key);
+            k += 1;
+        }
+        pa_unicode_faced(sub, buf, unicode);
+        c = end;
+    }
+    width = lu_add(width, right);
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, width);
+    crate::port::cells_push(out, asc);
+    crate::port::cells_push(out, desc);
+    crate::port::cells_push(out, italic);
+    crate::port::cells_push(out, mode);
+    return 0;
+}
+pub fn ml_notations(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    let a: i32 = md_attr(nodes, attrs, text, el, mn_notation());
+    if a < 0 {
+        return 1;
+    }
+    let start: i32 = attr_at(attrs, a, af_value());
+    let end: i32 = start + attr_at(attrs, a, af_value_span());
+    let mut at: i32 = start;
+    let mut bits: i32 = 0;
+    while at < end {
+        if crate::port::cells_at(text, at) <= 32 {
+            at += 1;
+        } else {
+            let mut stop: i32 = at;
+            let mut word: i32 = mn_longdiv();
+            let mut bit: i32 = 1;
+            while (stop < end) && (crate::port::cells_at(text, stop) > 32) {
+                stop += 1;
+            }
+            while word <= mn_phasorangle() {
+                if md_is(text, at, stop - at, word) == 1 {
+                    bits |= bit;
+                }
+                word += 1;
+                bit *= 2;
+            }
+            at = stop;
+        }
+    }
+    return bits;
+}
+pub(crate) fn ml_stroke(mut glyphs: &mut crate::port::Cells, el: i32, kind: i32, thickness: i32, x: i32, y: i32, dx: i32, dy: i32) -> i32 {
+    if (thickness <= 0) || (thickness > 65536) {
+        return 0;
+    }
+    crate::port::cells_push(glyphs, el);
+    crate::port::cells_push(glyphs, -4);
+    crate::port::cells_push(glyphs, dy);
+    crate::port::cells_push(glyphs, x);
+    crate::port::cells_push(glyphs, y);
+    crate::port::cells_push(glyphs, dx);
+    crate::port::cells_push(glyphs, kind + (thickness * 16));
+    return 0;
+}
+pub fn ml_enclose(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, row: i32, font: &[u8], ctx: &mut crate::port::Cells, size: i32, mut boxes: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells) -> i32 {
+    let bits: i32 = ml_notations(nodes, attrs, text, el);
+    let mut t: i32 = ml_constant(font, ctx, 38, size);
+    let w: i32 = ml_at(boxes, row, 1) + ml_at(boxes, row, 5);
+    let a: i32 = ml_at(boxes, row, 2);
+    let d: i32 = ml_at(boxes, row, 3);
+    let mut l: i32 = 0;
+    let mut r: i32 = 0;
+    let mut top: i32 = 0;
+    let mut bottom: i32 = 0;
+    let mut arc: i32 = 0;
+    let mut slant: i32 = 0;
+    if t <= 0 {
+        t = ml_max(1, lu_scale(size, 1, 20));
+    }
+    let p: i32 = t * 3;
+    let line: i32 = t * 4;
+    let left_line: i32 = bits & 72;
+    let right_line: i32 = bits & 16522;
+    let top_line: i32 = bits & 267;
+    let bottom_line: i32 = bits & 82440;
+    if left_line != 0 {
+        l = line;
+        top = ml_max(top, p);
+        bottom = ml_max(bottom, p);
+    }
+    if right_line != 0 {
+        r = line;
+        top = ml_max(top, p);
+        bottom = ml_max(bottom, p);
+    }
+    if top_line != 0 {
+        top = line;
+        l = ml_max(l, p);
+        r = ml_max(r, p);
+    }
+    if bottom_line != 0 {
+        bottom = line;
+        l = ml_max(l, p);
+        r = ml_max(r, p);
+    }
+    if (bits & 16) != 0 {
+        l = ml_max(l, line);
+        r = ml_max(r, line);
+        top = ml_max(top, line);
+        bottom = ml_max(bottom, line);
+    }
+    if (bits & 32) != 0 {
+        let ex: i32 = (p + t) + lu_scale(w + (p * 2), 2071, 10000);
+        let ey: i32 = (p + t) + lu_scale((a + d) + (p * 2), 2071, 10000);
+        l = ml_max(l, ex);
+        r = ml_max(r, ex);
+        top = ml_max(top, ey);
+        bottom = ml_max(bottom, ey);
+    }
+    if (bits & 1) != 0 {
+        arc = (((a + d) + (top + bottom)) / 5) + t;
+        l = ml_max(l, arc + p);
+    }
+    if (bits & 65536) != 0 {
+        slant = ((a + d) + (top + bottom)) / 2;
+        l = ml_max(l, slant + p);
+    }
+    let w2: i32 = (l + w) + r;
+    let a2: i32 = a + top;
+    let d2: i32 = d + bottom;
+    let h2: i32 = a2 + d2;
+    let half: i32 = t / 2;
+    ml_move(glyphs, ml_at(boxes, row, 10), crate::port::cells_len(glyphs), l, 0);
+    if left_line != 0 {
+        ml_rule(glyphs, el, 0, 0 - a2, t, h2);
+    }
+    if right_line != 0 {
+        ml_rule(glyphs, el, w2 - t, 0 - a2, t, h2);
+    }
+    if top_line != 0 {
+        ml_rule(glyphs, el, 0, 0 - a2, w2, t);
+    }
+    if bottom_line != 0 {
+        ml_rule(glyphs, el, 0, d2 - t, w2, t);
+    }
+    if (bits & 16) != 0 {
+        ml_stroke(glyphs, el, 3, t, half, (0 - a2) + half, w2 - t, h2 - t);
+    }
+    if (bits & 32) != 0 {
+        ml_stroke(glyphs, el, 2, t, half, (0 - a2) + half, w2 - t, h2 - t);
+    }
+    if (bits & 1) != 0 {
+        ml_stroke(glyphs, el, 4, t, half, (0 - a2) + half, arc, h2 - t);
+    }
+    if (bits & 65536) != 0 {
+        ml_stroke(glyphs, el, 1, t, 0, d2 - half, slant, (0 - h2) - (0 - half));
+    }
+    if (bits & 33792) != 0 {
+        ml_stroke(glyphs, el, 1, t, l, d, w, 0 - (a + d));
+    }
+    if (bits & 2048) != 0 {
+        ml_stroke(glyphs, el, 1, t, l, 0 - a, w, a + d);
+    }
+    if (bits & 4096) != 0 {
+        ml_rule(glyphs, el, (l + (w / 2)) - half, 0 - a2, t, h2);
+    }
+    if (bits & 8192) != 0 {
+        ml_rule(glyphs, el, 0, ((d - a) / 2) - half, w2, t);
+    }
+    crate::port::cells_set(boxes, (row * 16) + 1, w2);
+    crate::port::cells_set(boxes, (row * 16) + 2, a2);
+    crate::port::cells_set(boxes, (row * 16) + 3, d2);
+    crate::port::cells_set(boxes, (row * 16) + 5, 0);
+    crate::port::cells_set(boxes, (row * 16) + 12, w2 / 2);
+    if (bits & 32768) != 0 {
+        let degraded: i32 = ml_at(boxes, row, 9) | 4;
+        crate::port::cells_set(boxes, (row * 16) + 9, degraded);
+    }
+    return 0;
+}
+pub(crate) fn ml_walk_schema(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    if md_kind(nodes, text, el, mn_menclose()) == 1 {
+        if (ml_notations(nodes, attrs, text, el) & 4) != 0 {
+            return 2;
+        }
+    }
+    return ml_schema(nodes, text, el);
+}
+pub(crate) fn ml_attr_cps(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, name: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let a: i32 = md_attr(nodes, attrs, text, el, name);
+    if a < 0 {
+        return 0;
+    }
+    let mut at: i32 = attr_at(attrs, a, af_value());
+    let mut end: i32 = at + attr_at(attrs, a, af_value_span());
+    while (at < end) && (crate::port::cells_at(text, at) <= 32) {
+        at += 1;
+    }
+    while (end > at) && (crate::port::cells_at(text, end - 1) <= 32) {
+        end -= 1;
+    }
+    while at < end {
+        crate::port::cells_push(out, crate::port::cells_at(text, at));
+        at += 1;
+    }
+    return 1;
+}
+pub(crate) fn ml_fence_op(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, ctx: &mut crate::port::Cells, face: i32, used_size: i32, used_depth: i32, used_style: i32, mut cps: &mut crate::port::Cells, form: i32, ua: i32, ud: i32, mut boxes: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells, mut unicode: &mut crate::port::Cells) -> i32 {
+    let row: i32 = crate::port::cells_len(boxes) / 16;
+    let n: i32 = crate::port::cells_len(cps);
+    let mut i: i32 = 0;
+    let mut cp: i32 = -1;
+    let mut second: i32 = 0;
+    while i < 16 {
+        crate::port::cells_push(boxes, 0);
+        i += 1;
+    }
+    crate::port::cells_set(boxes, row * 16, el);
+    crate::port::cells_set(boxes, (row * 16) + 10, crate::port::cells_len(glyphs));
+    crate::port::cells_set(boxes, (row * 16) + 13, -1);
+    if (n > 0) && (n <= 2) {
+        cp = crate::port::cells_at(cps, 0);
+    }
+    if n == 2 {
+        second = crate::port::cells_at(cps, 1);
+    }
+    let op: i32 = mo_lookup_form(cp, second, form, 0);
+    let flags: i32 = (mo_value(op, 5) | 64) | (256 * mo_value(op, 6));
+    let mut left: i32 = 0;
+    let mut right: i32 = 0;
+    let shaped: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let original: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    while k < n {
+        crate::port::cells_push(original, crate::port::cells_at(cps, k));
+        k += 1;
+    }
+    if used_depth == 0 {
+        left = lu_scale(used_size, mo_value(op, 3), 18);
+        right = lu_scale(used_size, mo_value(op, 4), 18);
+    }
+    if ml_shape_token(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, used_size, used_style, flags, cps, original, 0, left, right, glyphs, unicode, shaped) < 0 {
+        return -1;
+    }
+    ml_put_box(boxes, row, crate::port::cells_at(shaped, 0), crate::port::cells_at(shaped, 1), crate::port::cells_at(shaped, 2), crate::port::cells_at(shaped, 3), flags, left, right, crate::port::cells_at(shaped, 4));
+    crate::port::cells_set(boxes, (row * 16) + 4, crate::port::cells_at(shaped, 1));
+    crate::port::cells_set(boxes, (row * 16) + 14, used_size);
+    crate::port::cells_set(boxes, (row * 16) + 11, crate::port::cells_len(glyphs));
+    crate::port::cells_set(boxes, (row * 16) + 12, crate::port::cells_at(shaped, 0) / 2);
+    if ml_stretch_operator(nodes, attrs, text, faces, el, row, boxes, glyphs, unicode, ua, ud, -1) < 0 {
+        return -1;
+    }
+    crate::port::cells_set(boxes, (row * 16) + 11, crate::port::cells_len(glyphs));
+    return row;
+}
+pub(crate) fn ml_fenced(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, ctx: &mut crate::port::Cells, face: i32, used_size: i32, used_depth: i32, used_style: i32, mut child_boxes: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells, mut unicode: &mut crate::port::Cells) -> i32 {
+    let opener: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let closer: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let seps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ordered: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = crate::port::cells_len(child_boxes);
+    let mut ua: i32 = 0;
+    let mut ud: i32 = 0;
+    let mut i: i32 = 0;
+    if ml_attr_cps(nodes, attrs, text, el, mn_open(), opener) == 0 {
+        crate::port::cells_push(opener, 40);
+    }
+    if ml_attr_cps(nodes, attrs, text, el, mn_close(), closer) == 0 {
+        crate::port::cells_push(closer, 41);
+    }
+    if ml_attr_cps(nodes, attrs, text, el, mn_separators(), raw) == 0 {
+        crate::port::cells_push(raw, 44);
+    }
+    while i < crate::port::cells_len(raw) {
+        if crate::port::cells_at(raw, i) > 32 {
+            crate::port::cells_push(seps, crate::port::cells_at(raw, i));
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < n {
+        let cb: i32 = crate::port::cells_at(child_boxes, i);
+        ua = ml_max(ua, ml_at(boxes, cb, 2));
+        ud = ml_max(ud, ml_at(boxes, cb, 3));
+        i += 1;
+    }
+    let box_mark: i32 = crate::port::cells_len(boxes);
+    let glyph_mark: i32 = crate::port::cells_len(glyphs);
+    let mut k: i32 = 0;
+    while k < (crate::port::cells_len(seps) + 2) {
+        let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut form: i32 = 0;
+        if k == 0 {
+            form = 1;
+            i = 0;
+            while i < crate::port::cells_len(opener) {
+                crate::port::cells_push(one, crate::port::cells_at(opener, i));
+                i += 1;
+            }
+        }
+        if k == 1 {
+            form = 2;
+            i = 0;
+            while i < crate::port::cells_len(closer) {
+                crate::port::cells_push(one, crate::port::cells_at(closer, i));
+                i += 1;
+            }
+        }
+        if k > 1 {
+            crate::port::cells_push(one, crate::port::cells_at(seps, k - 2));
+        }
+        if crate::port::cells_len(one) > 0 {
+            let measured: i32 = ml_fence_op(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, used_size, used_depth, used_style, one, form, -1, -1, boxes, glyphs, unicode);
+            if measured < 0 {
+                return -1;
+            }
+            if (ml_at(boxes, measured, 6) & 1) == 0 {
+                ua = ml_max(ua, ml_at(boxes, measured, 2));
+                ud = ml_max(ud, ml_at(boxes, measured, 3));
+            }
+            crate::port::cells_drop(boxes, box_mark);
+            crate::port::cells_drop(glyphs, glyph_mark);
+        }
+        k += 1;
+    }
+    if crate::port::cells_len(opener) > 0 {
+        let fence: i32 = ml_fence_op(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, used_size, used_depth, used_style, opener, 1, ua, ud, boxes, glyphs, unicode);
+        if fence < 0 {
+            return -1;
+        }
+        crate::port::cells_push(ordered, fence);
+    }
+    i = 0;
+    while i < n {
+        crate::port::cells_push(ordered, crate::port::cells_at(child_boxes, i));
+        if (i < (n - 1)) && (crate::port::cells_len(seps) > 0) {
+            let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut s: i32 = i;
+            if s >= crate::port::cells_len(seps) {
+                s = crate::port::cells_len(seps) - 1;
+            }
+            crate::port::cells_push(one, crate::port::cells_at(seps, s));
+            let separator: i32 = ml_fence_op(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, used_size, used_depth, used_style, one, 0, ua, ud, boxes, glyphs, unicode);
+            if separator < 0 {
+                return -1;
+            }
+            crate::port::cells_push(ordered, separator);
+        }
+        i += 1;
+    }
+    if crate::port::cells_len(closer) > 0 {
+        let shut: i32 = ml_fence_op(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, used_size, used_depth, used_style, closer, 2, ua, ud, boxes, glyphs, unicode);
+        if shut < 0 {
+            return -1;
+        }
+        crate::port::cells_push(ordered, shut);
+    }
+    crate::port::cells_drop(child_boxes, 0);
+    i = 0;
+    while i < crate::port::cells_len(ordered) {
+        crate::port::cells_push(child_boxes, crate::port::cells_at(ordered, i));
+        i += 1;
+    }
+    return 0;
+}
+pub fn ml_break_target(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
+    if md_attr_is(nodes, attrs, text, root, mn_display(), mn_block()) == 0 {
+        return -1;
+    }
+    let mut at: i32 = root;
+    let mut depth: i32 = 0;
+    while depth < 128 {
+        let mut c: i32 = node_at(nodes, at, nf_first());
+        let mut only: i32 = -1;
+        let mut count: i32 = 0;
+        while c >= 0 {
+            if ml_in_flow(t, rows, nodes, text, at, c) == 1 {
+                only = c;
+                count += 1;
+            }
+            c = node_at(nodes, c, nf_next());
+        }
+        if count != 1 {
+            return at;
+        }
+        if md_kind(nodes, text, only, mn_mtable()) == 1 {
+            return only;
+        }
+        if (md_kind(nodes, text, only, mn_mrow()) == 0) && (md_kind(nodes, text, only, mn_mstyle()) == 0) {
+            return at;
+        }
+        at = only;
+        depth += 1;
+    }
+    return at;
+}
+pub(crate) fn ml_break_klass(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    if md_attr_is(nodes, attrs, text, el, mn_linebreak(), mn_newline()) == 1 {
+        return 0;
+    }
+    if md_kind(nodes, text, el, mn_mo()) == 0 {
+        return -1;
+    }
+    if md_attr_is(nodes, attrs, text, el, mn_linebreak(), mn_nobreak()) == 1 {
+        return -1;
+    }
+    if md_attr_is(nodes, attrs, text, el, mn_linebreak(), mn_goodbreak()) == 1 {
+        return 1;
+    }
+    if md_attr_is(nodes, attrs, text, el, mn_linebreak(), mn_badbreak()) == 1 {
+        return 3;
+    }
+    return 2;
+}
+pub(crate) fn ml_break_after(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    if md_kind(nodes, text, el, mn_mo()) == 0 {
+        return 0;
+    }
+    if md_attr_is(nodes, attrs, text, el, mn_linebreakstyle(), mn_after()) == 1 {
+        return 1;
+    }
+    if md_attr_is(nodes, attrs, text, el, mn_linebreakstyle(), mn_before()) == 1 {
+        return 0;
+    }
+    if md_attr_is(nodes, attrs, text, el, mn_linebreakstyle(), mn_duplicate()) == 1 {
+        return 0;
+    }
+    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ml_text(nodes, text, el, 0, cps);
+    ml_trim(cps, 0);
+    if crate::port::cells_len(cps) == 1 {
+        let cp: i32 = crate::port::cells_at(cps, 0);
+        if ((cp == 44) || (cp == 59)) || (cp == 8291) {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn ml_break(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, row: i32, children: &mut crate::port::Cells, font: &[u8], size: i32, available: i32, mut boxes: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(children);
+    let xs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let opp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let indents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut w: i32 = 0;
+    let mut ic: i32 = 0;
+    let mut i: i32 = 0;
+    let mut forced: i32 = 0;
+    if (available <= 0) || (n < 2) {
+        return 0;
+    }
+    while i < n {
+        let cb: i32 = crate::port::cells_at(children, i);
+        let mut slanted: i32 = 0;
+        if (ml_at(boxes, cb, 5) != 0) && ((ml_at(boxes, cb, 6) & 64) == 0) {
+            slanted = 1;
+        }
+        if slanted == 0 {
+            w += ic;
+        }
+        crate::port::cells_push(xs, w);
+        w += ml_at(boxes, cb, 1);
+        if slanted == 1 {
+            ic = ml_at(boxes, cb, 5);
+        } else {
+            ic = 0;
+        }
+        crate::port::cells_push(opp, -1);
+        crate::port::cells_push(indents, lu_scale(size, 2, 1));
+        i += 1;
+    }
+    crate::port::cells_push(xs, w);
+    i = 0;
+    while i < n {
+        let node: i32 = ml_at(boxes, crate::port::cells_at(children, i), 0);
+        let klass: i32 = ml_break_klass(nodes, attrs, text, node);
+        if klass >= 0 {
+            let mut at: i32 = i;
+            if ml_break_after(nodes, attrs, text, node) == 1 {
+                at = i + 1;
+            }
+            if (at > 0) && (at < n) {
+                if (crate::port::cells_at(opp, at) < 0) || (klass < crate::port::cells_at(opp, at)) {
+                    crate::port::cells_set(opp, at, klass);
+                }
+                if klass == 0 {
+                    forced = 1;
+                }
+                let shift: i32 = ml_length_attr(nodes, attrs, text, node, mn_indentshift(), size, -1200000000, font);
+                if shift > -1200000000 {
+                    crate::port::cells_set(indents, at, shift);
+                }
+            }
+        }
+        i += 1;
+    }
+    if (forced == 0) && (w <= available) {
+        return 0;
+    }
+    let mut s: i32 = 0;
+    let mut indent: i32 = 0;
+    crate::port::cells_push(starts, 0);
+    while s < n {
+        let mut best: i32 = -1;
+        let mut best_klass: i32 = 9;
+        let mut first_after: i32 = -1;
+        let mut j: i32 = s + 1;
+        let mut scanning: i32 = 1;
+        while (j < n) && (scanning == 1) {
+            let klass: i32 = crate::port::cells_at(opp, j);
+            let extent: i32 = (crate::port::cells_at(xs, j) - crate::port::cells_at(xs, s)) + indent;
+            if klass >= 0 {
+                if first_after < 0 {
+                    first_after = j;
+                }
+                if klass == 0 {
+                    best = j;
+                    best_klass = 0;
+                    scanning = 0;
+                } else if extent <= available {
+                    if klass <= best_klass {
+                        best = j;
+                        best_klass = klass;
+                    }
+                }
+            }
+            j += 1;
+        }
+        if (best_klass > 0) && (((w - crate::port::cells_at(xs, s)) + indent) <= available) {
+            best = -1;
+        }
+        if (best < 0) && (((w - crate::port::cells_at(xs, s)) + indent) > available) {
+            best = first_after;
+        }
+        if best < 0 {
+            s = n;
+        } else {
+            crate::port::cells_push(starts, best);
+            indent = crate::port::cells_at(indents, best);
+            s = best;
+        }
+    }
+    crate::port::cells_push(starts, n);
+    let mut line: i32 = 0;
+    let mut baseline: i32 = 0;
+    let mut width: i32 = available;
+    let mut ascent: i32 = 0;
+    let mut previous: i32 = 0;
+    let lines: i32 = crate::port::cells_len(starts) - 1;
+    let gap: i32 = lu_scale(size, 1, 4);
+    while line < lines {
+        let from: i32 = crate::port::cells_at(starts, line);
+        let to: i32 = crate::port::cells_at(starts, line + 1);
+        let mut la: i32 = 0;
+        let mut ld: i32 = 0;
+        let mut k: i32 = from;
+        let mut indent2: i32 = 0;
+        if line > 0 {
+            indent2 = crate::port::cells_at(indents, from);
+        }
+        while k < to {
+            let cb: i32 = crate::port::cells_at(children, k);
+            la = ml_max(la, ml_at(boxes, cb, 2));
+            ld = ml_max(ld, ml_at(boxes, cb, 3));
+            k += 1;
+        }
+        if line == 0 {
+            ascent = la;
+        } else {
+            baseline = (baseline + previous) + (gap + la);
+        }
+        k = from;
+        while k < to {
+            ml_move_box(boxes, crate::port::cells_at(children, k), glyphs, indent2 - crate::port::cells_at(xs, from), baseline);
+            k += 1;
+        }
+        width = ml_max(width, indent2 + (crate::port::cells_at(xs, to) - crate::port::cells_at(xs, from)));
+        previous = ld;
+        line += 1;
+    }
+    crate::port::cells_set(boxes, (row * 16) + 1, width);
+    crate::port::cells_set(boxes, (row * 16) + 2, ascent);
+    crate::port::cells_set(boxes, (row * 16) + 3, baseline + previous);
+    crate::port::cells_set(boxes, (row * 16) + 5, 0);
+    crate::port::cells_set(boxes, (row * 16) + 12, width / 2);
+    return lines;
+}
+pub(crate) fn ml_label_side(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    if md_attr_is(nodes, attrs, text, el, mn_side(), mn_left()) == 1 {
+        return 1;
+    }
+    if md_attr_is(nodes, attrs, text, el, mn_side(), mn_leftoverlap()) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn ml_table_room(work: &mut crate::port::Cells, el: i32) -> i32 {
+    if el == crate::port::cells_at(work, 2) {
+        return crate::port::cells_at(work, 1);
+    }
+    return -1;
+}
+pub(crate) fn ml_glyph(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, ctx: &mut crate::port::Cells, face: i32, used_size: i32, used_style: i32, font: &[u8], mut glyphs: &mut crate::port::Cells, mut unicode: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let original: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shaped: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let start: i32 = crate::port::cells_len(glyphs);
+    let mut i: i32 = 0;
+    ml_attr_cps(nodes, attrs, text, el, mn_alt(), cps);
+    while i < crate::port::cells_len(cps) {
+        crate::port::cells_push(original, crate::port::cells_at(cps, i));
+        i += 1;
+    }
+    if ml_shape_token(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, used_size, used_style, 0, cps, original, 0, 0, 0, glyphs, unicode, shaped) < 0 {
+        return -1;
+    }
+    let v: i32 = ml_length_attr(nodes, attrs, text, el, mn_valign(), used_size, 0, font);
+    let h: i32 = ml_length_attr(nodes, attrs, text, el, mn_height(), used_size, -1, font);
+    let mut w: i32 = ml_length_attr(nodes, attrs, text, el, mn_width(), used_size, -1, font);
+    let mut a: i32 = crate::port::cells_at(shaped, 1) + v;
+    let mut d: i32 = crate::port::cells_at(shaped, 2) - v;
+    let mut mode: i32 = crate::port::cells_at(shaped, 4);
+    if w < 0 {
+        w = crate::port::cells_at(shaped, 0);
+    }
+    if h >= 0 {
+        a = h + v;
+        d = 0 - v;
+    }
+    ml_move(glyphs, start, crate::port::cells_len(glyphs), 0, 0 - v);
+    if md_attr(nodes, attrs, text, el, mn_src()) >= 0 {
+        mode |= 4;
+    }
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, w);
+    crate::port::cells_push(out, ml_max(0, a));
+    crate::port::cells_push(out, ml_max(0, d));
+    crate::port::cells_push(out, mode);
+    return 0;
+}
 pub(crate) fn ml_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, root: i32, size: i32, depth: i32, compact: i32, position: i32, count: i32, level: i32, increment: i32, cramped: i32, inherit_size: i32, constraint_a: i32, constraint_d: i32, constraint_w: i32, mut work: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells, mut unicode: &mut crate::port::Cells) -> i32 {
     if (level > 128) || ((crate::port::cells_len(boxes) >= 262144) || (crate::port::cells_at(work, 0) >= 65536)) {
         return -1;
@@ -1515,7 +2260,6 @@ pub(crate) fn ml_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
         let original: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut auto: i32 = 0;
         let mut c: i32 = 0;
-        let mut have_ink: i32 = 0;
         if ml_text(nodes, text, el, 0, cps) == 0 {
             return -1;
         }
@@ -1598,116 +2342,15 @@ pub(crate) fn ml_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
                 flags -= flags & 8;
             }
         }
-        width = left;
-        c = 0;
-        while c < crate::port::cells_len(cps) {
-            let mut cp: i32 = crate::port::cells_at(cps, c);
-            let mut f: i32 = face;
-            let mut end: i32 = c + 1;
-            let mut gathering: i32 = 1;
-            let mut run_script: i32 = sc_ot_script(cp);
-            if tf_covers(faces, cover, ranges, face, cp) == 0 {
-                f = tf_face_drawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
-                if f < 0 {
-                    mode |= 2;
-                    if auto == 1 {
-                        cp = crate::port::cells_at(original, c);
-                        crate::port::cells_set(cps, c, cp);
-                        f = tf_face_drawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp);
-                    }
-                    if f < 0 {
-                        f = face;
-                    }
-                }
-            }
-            while (end < crate::port::cells_len(cps)) && (gathering == 1) {
-                let next_cp: i32 = crate::port::cells_at(cps, end);
-                let next_script: i32 = sc_ot_script(next_cp);
-                let mut same_face: i32 = 0;
-                if f == face {
-                    same_face = tf_covers(faces, cover, ranges, face, next_cp);
-                } else if tf_covers(faces, cover, ranges, face, next_cp) == 0 {
-                    same_face = tf_covers(faces, cover, ranges, f, next_cp);
-                }
-                if (same_face == 1) && (((run_script <= 1) || (next_script <= 1)) || (run_script == next_script)) {
-                    if run_script <= 1 {
-                        run_script = next_script;
-                    }
-                    end += 1;
-                } else {
-                    gathering = 0;
-                }
-            }
-            let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let mut k: i32 = c;
-            let actual: &[u8] = (faces)[(f) as usize];
-            let em: i32 = ml_em(actual);
-            while k < end {
-                crate::port::cells_push(sub, crate::port::cells_at(cps, k));
-                k += 1;
-            }
-            if em <= 0 {
-                return -1;
-            }
-            sh_default_features(want);
-            sh_shape_logical(actual, sub, sc_ot_tag(run_script), 1684434036, want, buf, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
-            k = 0;
-            while k < sh_buffer_len(buf) {
-                if crate::port::cells_len(glyphs) >= 114688 {
-                    return -1;
-                }
-                let mut g: i32 = sh_glyph_at(buf, k);
-                let x: i32 = lu_add(width, lu_scale(sh_x_offset_at(buf, k), used_size, em));
-                let mut y: i32 = 0 - lu_scale(sh_y_offset_at(buf, k), used_size, em);
-                let mut adv: i32 = sh_advance_at(buf, k);
-                if ((flags & 4) == 4) && ((used_style == 0) && (crate::port::cells_len(cps) == 1)) {
-                    let display_minimum: i32 = ml_constant(actual, ctx, 3, used_size);
-                    g = ml_variant(actual, ctx, g, used_size, display_minimum, 0);
-                    adv = advance(actual, g);
-                    crate::port::cells_set(buf, k * 12, g);
-                    y = ((ml_ascent(actual, g, em, used_size) - ml_descender(actual, g, em, used_size)) / 2) - ml_constant(actual, ctx, 5, used_size);
-                }
-                let top: i32 = ml_ascent(actual, g, em, used_size) - y;
-                let bottom: i32 = ml_descender(actual, g, em, used_size) + y;
-                if sh_hidden_at(buf, k) == 0 {
-                    if have_ink == 0 {
-                        asc = top;
-                        desc = bottom;
-                        have_ink = 1;
-                    } else {
-                        if top > asc {
-                            asc = top;
-                        }
-                        if bottom > desc {
-                            desc = bottom;
-                        }
-                    }
-                    crate::port::cells_push(glyphs, el);
-                    crate::port::cells_push(glyphs, g + ((f + 1) * 65536));
-                    crate::port::cells_push(glyphs, used_size);
-                    crate::port::cells_push(glyphs, x);
-                    crate::port::cells_push(glyphs, y);
-                    crate::port::cells_push(glyphs, crate::port::cells_at(cps, c + sh_cluster_at(buf, k)));
-                    crate::port::cells_push(glyphs, f);
-                }
-                width = lu_add(width, lu_scale(adv, used_size, em));
-                if f == face {
-                    italic = lu_scale(om_italic(actual, ctx, g), used_size, em);
-                }
-                k += 1;
-            }
-            k = 0;
-            while k < sh_buffer_len(buf) {
-                let key: i32 = sh_glyph_at(buf, k) + ((f + 1) * 65536);
-                crate::port::cells_set(buf, k * 12, key);
-                k += 1;
-            }
-            pa_unicode_faced(sub, buf, unicode);
-            c = end;
+        let shaped: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if ml_shape_token(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, used_size, used_style, flags, cps, original, auto, left, right, glyphs, unicode, shaped) < 0 {
+            return -1;
         }
-        width = lu_add(width, right);
+        width = crate::port::cells_at(shaped, 0);
+        asc = crate::port::cells_at(shaped, 1);
+        desc = crate::port::cells_at(shaped, 2);
+        italic = crate::port::cells_at(shaped, 3);
+        mode |= crate::port::cells_at(shaped, 4);
     } else if md_kind(nodes, text, el, mn_mspace()) == 1 {
         width = ml_length_attr(nodes, attrs, text, el, mn_width(), used_size, 0, font);
         asc = ml_length_attr(nodes, attrs, text, el, mn_height(), used_size, 0, font);
@@ -1721,13 +2364,22 @@ pub(crate) fn ml_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
         if desc < 0 {
             desc = 0;
         }
+    } else if md_kind(nodes, text, el, mn_mglyph()) == 1 {
+        let glyph_box: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if ml_glyph(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, used_size, used_style, font, glyphs, unicode, glyph_box) < 0 {
+            return -1;
+        }
+        width = crate::port::cells_at(glyph_box, 0);
+        asc = crate::port::cells_at(glyph_box, 1);
+        desc = crate::port::cells_at(glyph_box, 2);
+        mode |= crate::port::cells_at(glyph_box, 3);
     } else {
         let mut child: i32 = node_at(nodes, el, nf_first());
         let mut children: i32 = 0;
         let mut nth: i32 = 0;
         let mut elements: i32 = 0;
         let child_boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let schema: i32 = ml_schema(nodes, text, el);
+        let schema: i32 = ml_walk_schema(nodes, attrs, text, el);
         let child_box_start: i32 = crate::port::cells_len(boxes);
         let child_glyph_start: i32 = crate::port::cells_len(glyphs);
         let mut pass: i32 = 0;
@@ -1768,7 +2420,7 @@ pub(crate) fn ml_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
                         child_position = position;
                         child_count = count;
                     }
-                    if md_kind(nodes, text, el, mn_mtr()) == 1 {
+                    if (md_kind(nodes, text, el, mn_mtr()) == 1) || (md_kind(nodes, text, el, mn_mlabeledtr()) == 1) {
                         child_position = 0;
                         child_count = 1;
                     }
@@ -1894,8 +2546,13 @@ pub(crate) fn ml_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
                 pass = 2;
             }
         }
+        if md_kind(nodes, text, el, mn_mfenced()) == 1 {
+            if ml_fenced(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, used_size, used_depth, used_style, child_boxes, boxes, glyphs, unicode) < 0 {
+                return -1;
+            }
+        }
         crate::port::cells_set(boxes, (row * 16) + 11, crate::port::cells_len(glyphs));
-        if (md_kind(nodes, text, el, mn_mtable()) == 1) || ((md_kind(nodes, text, el, mn_mtr()) == 1) && (md_kind(nodes, text, math_parent, mn_mtable()) == 1)) {
+        if (md_kind(nodes, text, el, mn_mtable()) == 1) || (((md_kind(nodes, text, el, mn_mtr()) == 1) || (md_kind(nodes, text, el, mn_mlabeledtr()) == 1)) && (md_kind(nodes, text, math_parent, mn_mtable()) == 1)) {
             let mut mt: i32 = 0;
             let mut mw: i32 = 0;
             let mut ma: i32 = 0;
@@ -1912,12 +2569,23 @@ pub(crate) fn ml_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
             ml_put_box(boxes, row, mw, ma, md, 0, 128, 0, 0, mm);
             if md_kind(nodes, text, el, mn_mtable()) == 1 {
                 let table_axis: i32 = ml_constant(font, ctx, 5, used_size);
-                if mx_layout(nodes, attrs, text, t, rows, font, used_size, table_axis, row, child_boxes, boxes, glyphs) < 0 {
+                let label_side: i32 = ml_label_side(nodes, attrs, text, el);
+                let label_space: i32 = ml_length_attr(nodes, attrs, text, el, mn_minlabelspacing(), used_size, lu_scale(used_size, 4, 5), font);
+                let table_room: i32 = ml_table_room(work, el);
+                if mx_layout(nodes, attrs, text, t, rows, font, used_size, table_axis, row, child_boxes, boxes, glyphs, label_side, label_space, table_room) < 0 {
                     return -1;
                 }
             }
         } else if ml_compose(nodes, attrs, text, el, row, schema, child_boxes, font, ctx, used_size, used_style, cramped, face, faces, boxes, glyphs, unicode, mode) < 0 {
             return -1;
+        }
+        if md_kind(nodes, text, el, mn_menclose()) == 1 {
+            ml_enclose(nodes, attrs, text, el, row, font, ctx, used_size, boxes, glyphs);
+        }
+        if (el == crate::port::cells_at(work, 2)) && ((schema == 0) && (md_kind(nodes, text, el, mn_mfenced()) == 0)) {
+            if ((md_math(nodes, el) == 1) || ((md_kind(nodes, text, el, mn_mrow()) == 1) || (md_kind(nodes, text, el, mn_mstyle()) == 1))) && (crate::port::cells_at(work, 1) > 0) {
+                ml_break(nodes, attrs, text, row, child_boxes, font, used_size, crate::port::cells_at(work, 1), boxes, glyphs);
+            }
         }
         width = ml_at(boxes, row, 1);
         asc = ml_at(boxes, row, 2);
@@ -2019,7 +2687,7 @@ pub(crate) fn ml_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     }
     return row;
 }
-pub fn ml_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, root: i32, size: i32, mut boxes: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells, mut unicode: &mut crate::port::Cells) -> i32 {
+pub fn ml_layout_in(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, root: i32, size: i32, available: i32, mut boxes: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells, mut unicode: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(boxes, 0);
     crate::port::cells_drop(glyphs, 0);
     if (md_math(nodes, el) == 0) || (((faces).len() as i32) == 0) {
@@ -2031,9 +2699,18 @@ pub fn ml_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
     }
     let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(work, 0);
+    crate::port::cells_push(work, available);
+    if available > 0 {
+        crate::port::cells_push(work, ml_break_target(t, rows, nodes, attrs, text, el));
+    } else {
+        crate::port::cells_push(work, -1);
+    }
     let result: i32 = ml_walk(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, 0, compact, 0, 1, 0, 0, 0, 0, -1, -1, -1, work, boxes, glyphs, unicode);
     if crate::port::cells_len(glyphs) > 114688 {
         return -1;
     }
     return result;
+}
+pub fn ml_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, root: i32, size: i32, mut boxes: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells, mut unicode: &mut crate::port::Cells) -> i32 {
+    return ml_layout_in(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, -1, boxes, glyphs, unicode);
 }

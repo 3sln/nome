@@ -10,7 +10,7 @@
  (:require [nome.lang :refer [I32 I64 i32 i64 Blob Blobs Bytes Cells new-cells new-bytes blobs-at blobs-len bytes-push bytes-blob]]
            [nome.port :refer [blob-len blob-u8 blob-i16 cells-at cells-len cells-push cells-set cells-drop face-pending]]
            [nome.dom :refer [node-at nf-kind nf-parent nf-first nf-next nf-prev nf-ns nf-start nf-span nk-element nk-text ns-mathml attr-at af-value af-value-span]]
-           [nome.mathdata :refer [md-kind md-math md-attr md-attr-is md-blob-is mn-math mn-mrow mn-mi mn-mn mn-mo mn-mtext mn-mspace mn-display mn-block mn-form mn-prefix mn-infix mn-postfix mn-lspace mn-rspace mn-largeop mn-movablelimits mn-stretchy mn-symmetric mn-true mn-false mn-mathvariant mn-normal mn-italic mn-scriptlevel mn-displaystyle mn-width mn-height mn-depth mn-compact mn-math-auto mn-mfrac mn-msqrt mn-mroot mn-msub mn-msup mn-msubsup mn-munder mn-mover mn-munderover mn-linethickness mn-accent mn-accentunder mn-mstyle mn-mpadded mn-minsize mn-maxsize mn-mtable mn-mtr mn-mtd mn-mmultiscripts mn-mprescripts mn-mphantom mn-merror mn-ms mn-maction mn-semantics mn-annotation mn-annotation-xml mn-voffset mn-columnspan mn-rowspan mn-infinity mn-none]]
+           [nome.mathdata :refer [md-kind md-math md-attr md-attr-is md-blob-is mn-math mn-mrow mn-mi mn-mn mn-mo mn-mtext mn-mspace mn-display mn-block mn-form mn-prefix mn-infix mn-postfix mn-lspace mn-rspace mn-largeop mn-movablelimits mn-stretchy mn-symmetric mn-true mn-false mn-mathvariant mn-normal mn-italic mn-scriptlevel mn-displaystyle mn-width mn-height mn-depth mn-compact mn-math-auto mn-mfrac mn-msqrt mn-mroot mn-msub mn-msup mn-msubsup mn-munder mn-mover mn-munderover mn-linethickness mn-accent mn-accentunder mn-mstyle mn-mpadded mn-minsize mn-maxsize mn-mtable mn-mtr mn-mtd mn-mmultiscripts mn-mprescripts mn-mphantom mn-merror mn-ms mn-maction mn-semantics mn-annotation mn-annotation-xml mn-voffset mn-columnspan mn-rowspan mn-infinity mn-none md-is mn-notation mn-longdiv mn-phasorangle mn-menclose mn-mfenced mn-open mn-close mn-separators mn-mlabeledtr mn-linebreak mn-newline mn-nobreak mn-goodbreak mn-badbreak mn-linebreakstyle mn-after mn-before mn-duplicate mn-indentshift mn-side mn-minlabelspacing mn-left mn-leftoverlap mn-mglyph mn-src mn-alt mn-valign]]
            [nome.mathstretch :refer [ms-target ms-shape]]
            [nome.mathmatrix :refer [mx-layout mx-length mx-border]]
            [nome.mathoperators :refer [mo-lookup-form mo-value]]
@@ -208,7 +208,7 @@
          (or (or (== (md-kind nodes text el (mn-mo)) 1) (== (md-kind nodes text el (mn-mtext)) 1))
              (or (or (== (md-kind nodes text el (mn-ms)) 1) (== (md-kind nodes text el (mn-mspace)) 1))
                  (or (or (== (md-kind nodes text el (mn-annotation)) 1) (== (md-kind nodes text el (mn-annotation-xml)) 1))
-                     (or (or (== (md-kind nodes text el (mn-mtable)) 1) (== (md-kind nodes text el (mn-mtr)) 1)) (== (md-kind nodes text el (mn-mtd)) 1)))))) (return 0)) (return 1))
+                     (or (or (== (md-kind nodes text el (mn-mtable)) 1) (or (== (md-kind nodes text el (mn-mtr)) 1) (== (md-kind nodes text el (mn-mlabeledtr)) 1))) (== (md-kind nodes text el (mn-mtd)) 1)))))) (return 0)) (return 1))
 (defn ^:pub ^I32 ml-space-like [^Cells nodes ^Cells text ^I32 el ^I32 depth]
  (if (> depth 128) (return 0))
  (if (or (== (md-kind nodes text el (mn-mspace)) 1) (== (md-kind nodes text el (mn-mtext)) 1)) (return 1))
@@ -631,6 +631,334 @@
    (if (and (> n 0) (== (blob-u8 b (- n 1)) 37)) (return fallback))
    (return (ml-font-length b size fallback font)))))
 
+;; One token's characters shaped into native glyphs: font fallback, script
+;; runs, display-size large operators and Unicode closure. out = width,
+;; ascent, descent, italic correction, mode bits (2 missing glyph).
+(defn ^I32 ml-shape-token [^Blob t ^Cells rows ^Cells nodes ^Cells attrs ^Cells text ^Blobs faces ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover ^Cells ranges ^:mut ^Cells memo
+                           ^I32 el ^Cells ctx ^I32 face ^I32 used-size ^I32 used-style ^I32 flags ^:mut ^Cells cps ^Cells original ^I32 auto ^I32 left ^I32 right
+                           ^:mut ^Cells glyphs ^:mut ^Cells unicode ^:mut ^Cells out]
+ (let [^:mut ^I32 width left ^:mut ^I32 asc 0 ^:mut ^I32 desc 0 ^:mut ^I32 italic 0 ^:mut ^I32 mode 0 ^:mut ^I32 have-ink 0 ^:mut ^I32 c 0]
+    (while (< c (cells-len cps))
+     (let [^:mut ^I32 cp (cells-at cps c) ^:mut ^I32 f face ^:mut ^I32 end (+ c 1) ^:mut ^I32 gathering 1 ^:mut ^I32 run-script (sc-ot-script cp)]
+      (if (== (tf-covers faces cover ranges face cp) 0)
+       (do (set f (tf-face-drawing t rows nodes attrs text faces ff fnm ftx cover ranges memo el cp))
+        (if (< f 0)
+         (do (set mode (bit-or mode 2))
+             (if (== auto 1)
+              (do (set cp (cells-at original c)) (cells-set cps c cp)
+                  (set f (tf-face-drawing t rows nodes attrs text faces ff fnm ftx cover ranges memo el cp))))
+             (if (< f 0) (set f face))))))
+      (while (and (< end (cells-len cps)) (== gathering 1))
+       (let [^I32 next-cp (cells-at cps end) ^I32 next-script (sc-ot-script next-cp)
+             ^:mut ^I32 same-face 0]
+        (if (== f face) (set same-face (tf-covers faces cover ranges face next-cp))
+         (if (== (tf-covers faces cover ranges face next-cp) 0) (set same-face (tf-covers faces cover ranges f next-cp))))
+        (if (and (== same-face 1) (or (or (<= run-script 1) (<= next-script 1)) (== run-script next-script)))
+         (do (if (<= run-script 1) (set run-script next-script)) (set end (+ end 1))) (set gathering 0))))
+      (let [^Cells sub (new-cells) ^Cells want (new-cells) ^Cells buf (new-cells) ^:mut ^I32 k c
+            ^Blob actual (blobs-at faces f) ^I32 em (ml-em actual)]
+       (while (< k end) (do (cells-push sub (cells-at cps k)) (set k (+ k 1))))
+       (if (<= em 0) (return -1))
+       (sh-default-features want)
+       (sh-shape-logical actual sub (sc-ot-tag run-script) 1684434036 want buf (new-cells) (new-cells) (new-cells) 0)
+       (set k 0)
+       (while (< k (sh-buffer-len buf))
+        (do (if (>= (cells-len glyphs) 114688) (return -1))
+        (let [^:mut ^I32 g (sh-glyph-at buf k) ^I32 x (lu-add width (lu-scale (sh-x-offset-at buf k) used-size em))
+              ^:mut ^I32 y (- 0 (lu-scale (sh-y-offset-at buf k) used-size em)) ^:mut ^I32 adv (sh-advance-at buf k)]
+         (if (and (== (bit-and flags 4) 4) (and (== used-style 0) (== (cells-len cps) 1)))
+          (let [^I32 display-minimum (ml-constant actual ctx 3 used-size)] (set g (ml-variant actual ctx g used-size display-minimum 0))
+              (set adv (advance actual g)) (cells-set buf (* k 12) g)
+              (set y (- (quot (- (ml-ascent actual g em used-size) (ml-descender actual g em used-size)) 2) (ml-constant actual ctx 5 used-size)))))
+         (let [^I32 top (- (ml-ascent actual g em used-size) y) ^I32 bottom (+ (ml-descender actual g em used-size) y)]
+         (if (== (sh-hidden-at buf k) 0)
+          (do (if (== have-ink 0)
+               (do (set asc top) (set desc bottom) (set have-ink 1))
+               (do (if (> top asc) (set asc top)) (if (> bottom desc) (set desc bottom))))
+              (cells-push glyphs el) (cells-push glyphs (+ g (* (+ f 1) 65536))) (cells-push glyphs used-size)
+              (cells-push glyphs x) (cells-push glyphs y) (cells-push glyphs (cells-at cps (+ c (sh-cluster-at buf k)))) (cells-push glyphs f)))
+         (set width (lu-add width (lu-scale adv used-size em)))
+         (if (== f face) (set italic (lu-scale (om-italic actual ctx g) used-size em))) (set k (+ k 1))))))
+       ;; Reuse the text pipeline's complete cluster-to-Unicode mapping,
+       ;; including ligatures. The prepared glyph tape remains independent.
+       (set k 0)
+       (while (< k (sh-buffer-len buf))
+        (let [^I32 key (+ (sh-glyph-at buf k) (* (+ f 1) 65536))] (cells-set buf (* k 12) key) (set k (+ k 1))))
+       (pa-unicode-faced sub buf unicode))
+      (set c end)))
+  (set width (lu-add width right))
+  (cells-drop out 0) (cells-push out width) (cells-push out asc) (cells-push out desc) (cells-push out italic) (cells-push out mode)) (return 0))
+;; B20, MathML 3 Full beyond Core. menclose notations are a bit set in the
+;; order of their vocabulary words (longdiv 1 ... phasorangle 65536); an
+;; absent attribute is longdiv (MathML 3 3.3.9.2), an empty one is none.
+(defn ^:pub ^I32 ml-notations [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (let [^I32 a (md-attr nodes attrs text el (mn-notation))]
+  (if (< a 0) (return 1))
+  (let [^I32 start (attr-at attrs a (af-value)) ^I32 end (+ start (attr-at attrs a (af-value-span)))
+        ^:mut ^I32 at start ^:mut ^I32 bits 0]
+   (while (< at end)
+    (if (<= (cells-at text at) 32) (set at (+ at 1))
+     (let [^:mut ^I32 stop at ^:mut ^I32 word (mn-longdiv) ^:mut ^I32 bit 1]
+      (while (and (< stop end) (> (cells-at text stop) 32)) (set stop (+ stop 1)))
+      (while (<= word (mn-phasorangle))
+       (do (if (== (md-is text at (- stop at) word) 1) (set bits (bit-or bits bit)))
+           (set word (+ word 1)) (set bit (* bit 2))))
+      (set at stop))))
+   (return bits))))
+;; A stroked decoration: key -4; size = dy, x/y = start or top-left, the
+;; Unicode cell = dx, the face cell = kind + 16 * thickness. Kinds: 1 line,
+;; 2 ellipse in the rectangle, 3 rounded rectangle, 4 the long-division arc.
+(defn ^I32 ml-stroke [^:mut ^Cells glyphs ^I32 el ^I32 kind ^I32 thickness ^I32 x ^I32 y ^I32 dx ^I32 dy]
+ (if (or (<= thickness 0) (> thickness 65536)) (return 0))
+ (cells-push glyphs el) (cells-push glyphs -4) (cells-push glyphs dy)
+ (cells-push glyphs x) (cells-push glyphs y) (cells-push glyphs dx) (cells-push glyphs (+ kind (* thickness 16))) (return 0))
+;; MathML 3 3.3.9 / MathML 4 Full menclose around the inferred row already
+;; composed in `row`. Rule thickness t is the font's FractionRuleThickness;
+;; the gap p between content and a line is 3t. Lines lie inside the box.
+(defn ^:pub ^I32 ml-enclose [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 row ^Blob font ^Cells ctx ^I32 size
+                            ^:mut ^Cells boxes ^:mut ^Cells glyphs]
+ (let [^I32 bits (ml-notations nodes attrs text el) ^:mut ^I32 t (ml-constant font ctx 38 size)
+       ^I32 w (+ (ml-at boxes row 1) (ml-at boxes row 5)) ^I32 a (ml-at boxes row 2) ^I32 d (ml-at boxes row 3)
+       ^:mut ^I32 l 0 ^:mut ^I32 r 0 ^:mut ^I32 top 0 ^:mut ^I32 bottom 0 ^:mut ^I32 arc 0 ^:mut ^I32 slant 0]
+  (if (<= t 0) (set t (ml-max 1 (lu-scale size 1 20))))
+  (let [^I32 p (* t 3) ^I32 line (* t 4)
+        ^I32 left-line (bit-and bits 72) ^I32 right-line (bit-and bits 16522)
+        ^I32 top-line (bit-and bits 267) ^I32 bottom-line (bit-and bits 82440)]
+   (if (!= left-line 0) (do (set l line) (set top (ml-max top p)) (set bottom (ml-max bottom p))))
+   (if (!= right-line 0) (do (set r line) (set top (ml-max top p)) (set bottom (ml-max bottom p))))
+   (if (!= top-line 0) (do (set top line) (set l (ml-max l p)) (set r (ml-max r p))))
+   (if (!= bottom-line 0) (do (set bottom line) (set l (ml-max l p)) (set r (ml-max r p))))
+   (if (!= (bit-and bits 16) 0)
+    (do (set l (ml-max l line)) (set r (ml-max r line)) (set top (ml-max top line)) (set bottom (ml-max bottom line))))
+   ;; circle: the ellipse through the corners of the content padded by p,
+   ;; whose semi-axes are sqrt(2) times the padded half extents.
+   (if (!= (bit-and bits 32) 0)
+    (let [^I32 ex (+ (+ p t) (lu-scale (+ w (* p 2)) 2071 10000)) ^I32 ey (+ (+ p t) (lu-scale (+ (+ a d) (* p 2)) 2071 10000))]
+     (set l (ml-max l ex)) (set r (ml-max r ex)) (set top (ml-max top ey)) (set bottom (ml-max bottom ey))))
+   (if (!= (bit-and bits 1) 0)
+    (do (set arc (+ (quot (+ (+ a d) (+ top bottom)) 5) t)) (set l (ml-max l (+ arc p)))))
+   (if (!= (bit-and bits 65536) 0)
+    (do (set slant (quot (+ (+ a d) (+ top bottom)) 2)) (set l (ml-max l (+ slant p)))))
+   (let [^I32 w2 (+ (+ l w) r) ^I32 a2 (+ a top) ^I32 d2 (+ d bottom) ^I32 h2 (+ a2 d2) ^I32 half (quot t 2)]
+    (ml-move glyphs (ml-at boxes row 10) (cells-len glyphs) l 0)
+    (if (!= left-line 0) (ml-rule glyphs el 0 (- 0 a2) t h2))
+    (if (!= right-line 0) (ml-rule glyphs el (- w2 t) (- 0 a2) t h2))
+    (if (!= top-line 0) (ml-rule glyphs el 0 (- 0 a2) w2 t))
+    (if (!= bottom-line 0) (ml-rule glyphs el 0 (- d2 t) w2 t))
+    (if (!= (bit-and bits 16) 0) (ml-stroke glyphs el 3 t half (+ (- 0 a2) half) (- w2 t) (- h2 t)))
+    (if (!= (bit-and bits 32) 0) (ml-stroke glyphs el 2 t half (+ (- 0 a2) half) (- w2 t) (- h2 t)))
+    (if (!= (bit-and bits 1) 0) (ml-stroke glyphs el 4 t half (+ (- 0 a2) half) arc (- h2 t)))
+    (if (!= (bit-and bits 65536) 0) (ml-stroke glyphs el 1 t 0 (- d2 half) slant (- (- 0 h2) (- 0 half))))
+    (if (!= (bit-and bits 33792) 0) (ml-stroke glyphs el 1 t l d w (- 0 (+ a d))))
+    (if (!= (bit-and bits 2048) 0) (ml-stroke glyphs el 1 t l (- 0 a) w (+ a d)))
+    (if (!= (bit-and bits 4096) 0) (ml-rule glyphs el (- (+ l (quot w 2)) half) (- 0 a2) t h2))
+    (if (!= (bit-and bits 8192) 0) (ml-rule glyphs el 0 (- (quot (- d a) 2) half) w2 t))
+    (cells-set boxes (+ (* row 16) 1) w2) (cells-set boxes (+ (* row 16) 2) a2) (cells-set boxes (+ (* row 16) 3) d2)
+    (cells-set boxes (+ (* row 16) 5) 0) (cells-set boxes (+ (* row 16) 12) (quot w2 2))
+    (if (!= (bit-and bits 32768) 0) (let [^I32 degraded (bit-or (ml-at boxes row 9) 4)] (cells-set boxes (+ (* row 16) 9) degraded)))))) (return 0))
+(defn ^I32 ml-walk-schema [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (if (== (md-kind nodes text el (mn-menclose)) 1)
+  (if (!= (bit-and (ml-notations nodes attrs text el) 4) 0) (return 2)))
+ (return (ml-schema nodes text el)))
+;; An attribute's code points, leading and trailing white space removed.
+(defn ^I32 ml-attr-cps [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 name ^:mut ^Cells out]
+ (let [^I32 a (md-attr nodes attrs text el name)]
+  (if (< a 0) (return 0))
+  (let [^:mut ^I32 at (attr-at attrs a (af-value)) ^:mut ^I32 end (+ at (attr-at attrs a (af-value-span)))]
+   (while (and (< at end) (<= (cells-at text at) 32)) (set at (+ at 1)))
+   (while (and (> end at) (<= (cells-at text (- end 1)) 32)) (set end (- end 1)))
+   (while (< at end) (do (cells-push out (cells-at text at)) (set at (+ at 1)))))) (return 1))
+;; One operator mfenced implies (MathML 3 3.3.8: <mo fence> and <mo
+;; separator>), shaped from the dictionary in the form its place gives it
+;; and stretched to the row's non-stretchy extent like an authored <mo>.
+(defn ^I32 ml-fence-op [^Blob t ^Cells rows ^Cells nodes ^Cells attrs ^Cells text ^Blobs faces ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover ^Cells ranges ^:mut ^Cells memo
+                       ^I32 el ^Cells ctx ^I32 face ^I32 used-size ^I32 used-depth ^I32 used-style ^:mut ^Cells cps ^I32 form ^I32 ua ^I32 ud
+                       ^:mut ^Cells boxes ^:mut ^Cells glyphs ^:mut ^Cells unicode]
+ (let [^I32 row (quot (cells-len boxes) 16) ^I32 n (cells-len cps) ^:mut ^I32 i 0 ^:mut ^I32 cp -1 ^:mut ^I32 second 0]
+  (while (< i 16) (do (cells-push boxes 0) (set i (+ i 1))))
+  (cells-set boxes (* row 16) el) (cells-set boxes (+ (* row 16) 10) (cells-len glyphs)) (cells-set boxes (+ (* row 16) 13) -1)
+  (if (and (> n 0) (<= n 2)) (set cp (cells-at cps 0))) (if (== n 2) (set second (cells-at cps 1)))
+  (let [^I32 op (mo-lookup-form cp second form 0) ^I32 flags (bit-or (bit-or (mo-value op 5) 64) (* 256 (mo-value op 6)))
+        ^:mut ^I32 left 0 ^:mut ^I32 right 0 ^Cells shaped (new-cells) ^Cells original (new-cells) ^:mut ^I32 k 0]
+   (while (< k n) (do (cells-push original (cells-at cps k)) (set k (+ k 1))))
+   (if (== used-depth 0)
+    (do (set left (lu-scale used-size (mo-value op 3) 18)) (set right (lu-scale used-size (mo-value op 4) 18))))
+   (if (< (ml-shape-token t rows nodes attrs text faces ff fnm ftx cover ranges memo el ctx face used-size used-style flags cps original 0 left right glyphs unicode shaped) 0) (return -1))
+   (ml-put-box boxes row (cells-at shaped 0) (cells-at shaped 1) (cells-at shaped 2) (cells-at shaped 3) flags left right (cells-at shaped 4))
+   (cells-set boxes (+ (* row 16) 4) (cells-at shaped 1)) (cells-set boxes (+ (* row 16) 14) used-size)
+   (cells-set boxes (+ (* row 16) 11) (cells-len glyphs)) (cells-set boxes (+ (* row 16) 12) (quot (cells-at shaped 0) 2))
+   (if (< (ml-stretch-operator nodes attrs text faces el row boxes glyphs unicode ua ud -1) 0) (return -1))
+   (cells-set boxes (+ (* row 16) 11) (cells-len glyphs))) (return row)))
+;; mfenced as its MathML 3 expansion: the open fence, the children with a
+;; separator between each pair (the last separator repeating), the close.
+(defn ^I32 ml-fenced [^Blob t ^Cells rows ^Cells nodes ^Cells attrs ^Cells text ^Blobs faces ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover ^Cells ranges ^:mut ^Cells memo
+                     ^I32 el ^Cells ctx ^I32 face ^I32 used-size ^I32 used-depth ^I32 used-style ^:mut ^Cells child-boxes
+                     ^:mut ^Cells boxes ^:mut ^Cells glyphs ^:mut ^Cells unicode]
+ (let [^Cells opener (new-cells) ^Cells closer (new-cells) ^Cells raw (new-cells) ^Cells seps (new-cells) ^Cells ordered (new-cells)
+       ^I32 n (cells-len child-boxes) ^:mut ^I32 ua 0 ^:mut ^I32 ud 0 ^:mut ^I32 i 0]
+  (if (== (ml-attr-cps nodes attrs text el (mn-open) opener) 0) (cells-push opener 40))
+  (if (== (ml-attr-cps nodes attrs text el (mn-close) closer) 0) (cells-push closer 41))
+  (if (== (ml-attr-cps nodes attrs text el (mn-separators) raw) 0) (cells-push raw 44))
+  (while (< i (cells-len raw)) (do (if (> (cells-at raw i) 32) (cells-push seps (cells-at raw i))) (set i (+ i 1))))
+  (set i 0)
+  (while (< i n)
+   (let [^I32 cb (cells-at child-boxes i)]
+    (set ua (ml-max ua (ml-at boxes cb 2))) (set ud (ml-max ud (ml-at boxes cb 3))) (set i (+ i 1))))
+  ;; Non-stretchy implied operators join the stretch target as authored
+  ;; siblings would (Core 3.3.1.1): measure each once, then discard it.
+  (let [^I32 box-mark (cells-len boxes) ^I32 glyph-mark (cells-len glyphs) ^:mut ^I32 k 0]
+   (while (< k (+ (cells-len seps) 2))
+    (let [^Cells one (new-cells) ^:mut ^I32 form 0]
+     (if (== k 0) (do (set form 1) (set i 0) (while (< i (cells-len opener)) (do (cells-push one (cells-at opener i)) (set i (+ i 1))))))
+     (if (== k 1) (do (set form 2) (set i 0) (while (< i (cells-len closer)) (do (cells-push one (cells-at closer i)) (set i (+ i 1))))))
+     (if (> k 1) (cells-push one (cells-at seps (- k 2))))
+     (if (> (cells-len one) 0)
+      (let [^I32 measured (ml-fence-op t rows nodes attrs text faces ff fnm ftx cover ranges memo el ctx face used-size used-depth used-style one form -1 -1 boxes glyphs unicode)]
+       (if (< measured 0) (return -1))
+       (if (== (bit-and (ml-at boxes measured 6) 1) 0)
+        (do (set ua (ml-max ua (ml-at boxes measured 2))) (set ud (ml-max ud (ml-at boxes measured 3)))))
+       (cells-drop boxes box-mark) (cells-drop glyphs glyph-mark)))
+     (set k (+ k 1)))))
+  (if (> (cells-len opener) 0)
+   (let [^I32 fence (ml-fence-op t rows nodes attrs text faces ff fnm ftx cover ranges memo el ctx face used-size used-depth used-style opener 1 ua ud boxes glyphs unicode)]
+    (if (< fence 0) (return -1)) (cells-push ordered fence)))
+  (set i 0)
+  (while (< i n)
+   (do (cells-push ordered (cells-at child-boxes i))
+       (if (and (< i (- n 1)) (> (cells-len seps) 0))
+        (let [^Cells one (new-cells) ^:mut ^I32 s i]
+         (if (>= s (cells-len seps)) (set s (- (cells-len seps) 1)))
+         (cells-push one (cells-at seps s))
+         (let [^I32 separator (ml-fence-op t rows nodes attrs text faces ff fnm ftx cover ranges memo el ctx face used-size used-depth used-style one 0 ua ud boxes glyphs unicode)]
+          (if (< separator 0) (return -1)) (cells-push ordered separator))))
+       (set i (+ i 1))))
+  (if (> (cells-len closer) 0)
+   (let [^I32 shut (ml-fence-op t rows nodes attrs text faces ff fnm ftx cover ranges memo el ctx face used-size used-depth used-style closer 2 ua ud boxes glyphs unicode)]
+    (if (< shut 0) (return -1)) (cells-push ordered shut)))
+  (cells-drop child-boxes 0) (set i 0)
+  (while (< i (cells-len ordered)) (do (cells-push child-boxes (cells-at ordered i)) (set i (+ i 1))))) (return 0))
+;; Display line breaking (MathML 3 3.3.4, nome's policy in SPEC): the
+;; breakable row is the display's own inferred row, or the row reached
+;; through single mrow/mstyle children.
+(defn ^:pub ^I32 ml-break-target [^Blob t ^Cells rows ^Cells nodes ^Cells attrs ^Cells text ^I32 root]
+ (if (== (md-attr-is nodes attrs text root (mn-display) (mn-block)) 0) (return -1))
+ (let [^:mut ^I32 at root ^:mut ^I32 depth 0]
+  (while (< depth 128)
+   (let [^:mut ^I32 c (node-at nodes at (nf-first)) ^:mut ^I32 only -1 ^:mut ^I32 count 0]
+    (while (>= c 0)
+     (do (if (== (ml-in-flow t rows nodes text at c) 1) (do (set only c) (set count (+ count 1))))
+         (set c (node-at nodes c (nf-next)))))
+    (if (!= count 1) (return at))
+    (if (== (md-kind nodes text only (mn-mtable)) 1) (return only))
+    (if (and (== (md-kind nodes text only (mn-mrow)) 0) (== (md-kind nodes text only (mn-mstyle)) 0)) (return at))
+    (set at only) (set depth (+ depth 1)))) (return at)))
+;; A break opportunity before row child i: -1 none, 0 forced, 1 good,
+;; 2 ordinary, 3 bad. An operator breaks before itself unless its style is
+;; `after` (the default for , ; and U+2063), when the break follows it.
+(defn ^I32 ml-break-klass [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (if (== (md-attr-is nodes attrs text el (mn-linebreak) (mn-newline)) 1) (return 0))
+ (if (== (md-kind nodes text el (mn-mo)) 0) (return -1))
+ (if (== (md-attr-is nodes attrs text el (mn-linebreak) (mn-nobreak)) 1) (return -1))
+ (if (== (md-attr-is nodes attrs text el (mn-linebreak) (mn-goodbreak)) 1) (return 1))
+ (if (== (md-attr-is nodes attrs text el (mn-linebreak) (mn-badbreak)) 1) (return 3))
+ (return 2))
+(defn ^I32 ml-break-after [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (if (== (md-kind nodes text el (mn-mo)) 0) (return 0))
+ (if (== (md-attr-is nodes attrs text el (mn-linebreakstyle) (mn-after)) 1) (return 1))
+ (if (== (md-attr-is nodes attrs text el (mn-linebreakstyle) (mn-before)) 1) (return 0))
+ (if (== (md-attr-is nodes attrs text el (mn-linebreakstyle) (mn-duplicate)) 1) (return 0))
+ (let [^Cells cps (new-cells)]
+  (ml-text nodes text el 0 cps) (ml-trim cps 0)
+  (if (== (cells-len cps) 1)
+   (let [^I32 cp (cells-at cps 0)] (if (or (or (== cp 44) (== cp 59)) (== cp 8291)) (return 1))))) (return 0))
+(defn ^:pub ^I32 ml-break [^Cells nodes ^Cells attrs ^Cells text ^I32 row ^Cells children ^Blob font ^I32 size ^I32 available
+                         ^:mut ^Cells boxes ^:mut ^Cells glyphs]
+ (let [^I32 n (cells-len children) ^Cells xs (new-cells) ^Cells opp (new-cells) ^Cells indents (new-cells) ^Cells starts (new-cells)
+       ^:mut ^I32 w 0 ^:mut ^I32 ic 0 ^:mut ^I32 i 0 ^:mut ^I32 forced 0]
+  (if (or (<= available 0) (< n 2)) (return 0))
+  (while (< i n)
+   (let [^I32 cb (cells-at children i) ^:mut ^I32 slanted 0]
+    (if (and (!= (ml-at boxes cb 5) 0) (== (bit-and (ml-at boxes cb 6) 64) 0)) (set slanted 1))
+    (if (== slanted 0) (set w (+ w ic)))
+    (cells-push xs w) (set w (+ w (ml-at boxes cb 1)))
+    (if (== slanted 1) (set ic (ml-at boxes cb 5)) (set ic 0))
+    (cells-push opp -1) (cells-push indents (lu-scale size 2 1)) (set i (+ i 1))))
+  (cells-push xs w)
+  (set i 0)
+  (while (< i n)
+   (let [^I32 node (ml-at boxes (cells-at children i) 0) ^I32 klass (ml-break-klass nodes attrs text node)]
+    (if (>= klass 0)
+     (let [^:mut ^I32 at i]
+      (if (== (ml-break-after nodes attrs text node) 1) (set at (+ i 1)))
+      (if (and (> at 0) (< at n))
+       (do (if (or (< (cells-at opp at) 0) (< klass (cells-at opp at))) (cells-set opp at klass))
+           (if (== klass 0) (set forced 1))
+           (let [^I32 shift (ml-length-attr nodes attrs text node (mn-indentshift) size -1200000000 font)]
+            (if (> shift -1200000000) (cells-set indents at shift)))))))
+    (set i (+ i 1))))
+  (if (and (== forced 0) (<= w available)) (return 0))
+  ;; Greedy lines: the last fitting opportunity of the best klass present.
+  (let [^:mut ^I32 s 0 ^:mut ^I32 indent 0]
+   (cells-push starts 0)
+   (while (< s n)
+    (let [^:mut ^I32 best -1 ^:mut ^I32 best-klass 9 ^:mut ^I32 first-after -1 ^:mut ^I32 j (+ s 1) ^:mut ^I32 scanning 1]
+     (while (and (< j n) (== scanning 1))
+      (do (let [^I32 klass (cells-at opp j) ^I32 extent (+ (- (cells-at xs j) (cells-at xs s)) indent)]
+            (if (>= klass 0)
+             (do (if (< first-after 0) (set first-after j))
+                 (if (== klass 0) (do (set best j) (set best-klass 0) (set scanning 0))
+                  (if (<= extent available)
+                   (if (<= klass best-klass) (do (set best j) (set best-klass klass))))))))
+          (set j (+ j 1))))
+     (if (and (> best-klass 0) (<= (+ (- w (cells-at xs s)) indent) available)) (set best -1))
+     (if (and (< best 0) (> (+ (- w (cells-at xs s)) indent) available)) (set best first-after))
+     (if (< best 0) (set s n)
+      (do (cells-push starts best) (set indent (cells-at indents best)) (set s best))))))
+  (cells-push starts n)
+  (let [^:mut ^I32 line 0 ^:mut ^I32 baseline 0 ^:mut ^I32 width available ^:mut ^I32 ascent 0 ^:mut ^I32 previous 0
+        ^I32 lines (- (cells-len starts) 1) ^I32 gap (lu-scale size 1 4)]
+   (while (< line lines)
+    (let [^I32 from (cells-at starts line) ^I32 to (cells-at starts (+ line 1)) ^:mut ^I32 la 0 ^:mut ^I32 ld 0 ^:mut ^I32 k from
+          ^:mut ^I32 indent2 0]
+     (if (> line 0) (set indent2 (cells-at indents from)))
+     (while (< k to)
+      (let [^I32 cb (cells-at children k)]
+       (set la (ml-max la (ml-at boxes cb 2))) (set ld (ml-max ld (ml-at boxes cb 3))) (set k (+ k 1))))
+     (if (== line 0) (set ascent la) (set baseline (+ (+ baseline previous) (+ gap la))))
+     (set k from)
+     (while (< k to)
+      (do (ml-move-box boxes (cells-at children k) glyphs (- indent2 (cells-at xs from)) baseline) (set k (+ k 1))))
+     (set width (ml-max width (+ indent2 (- (cells-at xs to) (cells-at xs from)))))
+     (set previous ld) (set line (+ line 1))))
+   (cells-set boxes (+ (* row 16) 1) width) (cells-set boxes (+ (* row 16) 2) ascent)
+   (cells-set boxes (+ (* row 16) 3) (+ baseline previous)) (cells-set boxes (+ (* row 16) 5) 0)
+   (cells-set boxes (+ (* row 16) 12) (quot width 2)) (return lines))))
+;; mtable `side`: 0 right (the default), 1 left; the overlap forms keep
+;; their side (nome never overlaps a label with its row).
+(defn ^I32 ml-label-side [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (if (== (md-attr-is nodes attrs text el (mn-side) (mn-left)) 1) (return 1))
+ (if (== (md-attr-is nodes attrs text el (mn-side) (mn-leftoverlap)) 1) (return 1)) (return 0))
+(defn ^I32 ml-table-room [^Cells work ^I32 el]
+ (if (== el (cells-at work 2)) (return (cells-at work 1))) (return -1))
+;; mglyph (MathML 3 3.2.1.2 / MathML 4 Full): width, height and valign
+;; size the glyph; nome does not fetch its src yet, so it draws its alt text
+;; (the fallback MathML asks for when the image cannot be displayed) and
+;; reports mode 4. out = width, ascent, descent, mode.
+(defn ^I32 ml-glyph [^Blob t ^Cells rows ^Cells nodes ^Cells attrs ^Cells text ^Blobs faces ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover ^Cells ranges ^:mut ^Cells memo
+                    ^I32 el ^Cells ctx ^I32 face ^I32 used-size ^I32 used-style ^Blob font ^:mut ^Cells glyphs ^:mut ^Cells unicode ^:mut ^Cells out]
+ (let [^Cells cps (new-cells) ^Cells original (new-cells) ^Cells shaped (new-cells) ^I32 start (cells-len glyphs) ^:mut ^I32 i 0]
+  (ml-attr-cps nodes attrs text el (mn-alt) cps)
+  (while (< i (cells-len cps)) (do (cells-push original (cells-at cps i)) (set i (+ i 1))))
+  (if (< (ml-shape-token t rows nodes attrs text faces ff fnm ftx cover ranges memo el ctx face used-size used-style 0 cps original 0 0 0 glyphs unicode shaped) 0) (return -1))
+  (let [^I32 v (ml-length-attr nodes attrs text el (mn-valign) used-size 0 font)
+        ^I32 h (ml-length-attr nodes attrs text el (mn-height) used-size -1 font)
+        ^:mut ^I32 w (ml-length-attr nodes attrs text el (mn-width) used-size -1 font)
+        ^:mut ^I32 a (+ (cells-at shaped 1) v) ^:mut ^I32 d (- (cells-at shaped 2) v) ^:mut ^I32 mode (cells-at shaped 4)]
+   (if (< w 0) (set w (cells-at shaped 0)))
+   (if (>= h 0) (do (set a (+ h v)) (set d (- 0 v))))
+   (ml-move glyphs start (cells-len glyphs) 0 (- 0 v))
+   (if (>= (md-attr nodes attrs text el (mn-src)) 0) (set mode (bit-or mode 4)))
+   (cells-drop out 0) (cells-push out w) (cells-push out (ml-max 0 a)) (cells-push out (ml-max 0 d)) (cells-push out mode))) (return 0))
 (declarefn ml-walk)
 (defn ^I32 ml-walk [^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes
                    ^Blobs faces ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover ^Cells ranges ^:mut ^Cells memo
@@ -686,7 +1014,7 @@
   (if (or (or (or (== (md-kind nodes text el (mn-mi)) 1) (== (md-kind nodes text el (mn-mn)) 1))
                (or (== (md-kind nodes text el (mn-mo)) 1) (== (md-kind nodes text el (mn-mtext)) 1)))
           (or (or (== (md-kind nodes text el (mn-ms)) 1) (== (md-kind nodes text el (mn-annotation)) 1)) (== (md-kind nodes text el (mn-annotation-xml)) 1)))
-   (let [^Cells cps (new-cells) ^Cells original (new-cells) ^:mut ^I32 auto 0 ^:mut ^I32 c 0 ^:mut ^I32 have-ink 0]
+   (let [^Cells cps (new-cells) ^Cells original (new-cells) ^:mut ^I32 auto 0 ^:mut ^I32 c 0]
     (if (== (ml-text nodes text el 0 cps) 0) (return -1)) (ml-trim cps 1)
     (if (and (== (md-kind nodes text el (mn-mi)) 1) (== (cells-len cps) 1)) (set auto 1))
     (if (== (md-attr-is nodes attrs text el (mn-mathvariant) (mn-normal)) 1) (set auto 0))
@@ -719,63 +1047,21 @@
        (if (== (md-attr-is nodes attrs text el (mn-largeop) (mn-false)) 1) (set flags (- flags (bit-and flags 4))))
        (if (== (md-attr-is nodes attrs text el (mn-movablelimits) (mn-true)) 1) (set flags (bit-or flags 8)))
        (if (== (md-attr-is nodes attrs text el (mn-movablelimits) (mn-false)) 1) (set flags (- flags (bit-and flags 8))))))))
-    (set width left) (set c 0)
-    (while (< c (cells-len cps))
-     (let [^:mut ^I32 cp (cells-at cps c) ^:mut ^I32 f face ^:mut ^I32 end (+ c 1) ^:mut ^I32 gathering 1 ^:mut ^I32 run-script (sc-ot-script cp)]
-      (if (== (tf-covers faces cover ranges face cp) 0)
-       (do (set f (tf-face-drawing t rows nodes attrs text faces ff fnm ftx cover ranges memo el cp))
-        (if (< f 0)
-         (do (set mode (bit-or mode 2))
-             (if (== auto 1)
-              (do (set cp (cells-at original c)) (cells-set cps c cp)
-                  (set f (tf-face-drawing t rows nodes attrs text faces ff fnm ftx cover ranges memo el cp))))
-             (if (< f 0) (set f face))))))
-      (while (and (< end (cells-len cps)) (== gathering 1))
-       (let [^I32 next-cp (cells-at cps end) ^I32 next-script (sc-ot-script next-cp)
-             ^:mut ^I32 same-face 0]
-        (if (== f face) (set same-face (tf-covers faces cover ranges face next-cp))
-         (if (== (tf-covers faces cover ranges face next-cp) 0) (set same-face (tf-covers faces cover ranges f next-cp))))
-        (if (and (== same-face 1) (or (or (<= run-script 1) (<= next-script 1)) (== run-script next-script)))
-         (do (if (<= run-script 1) (set run-script next-script)) (set end (+ end 1))) (set gathering 0))))
-      (let [^Cells sub (new-cells) ^Cells want (new-cells) ^Cells buf (new-cells) ^:mut ^I32 k c
-            ^Blob actual (blobs-at faces f) ^I32 em (ml-em actual)]
-       (while (< k end) (do (cells-push sub (cells-at cps k)) (set k (+ k 1))))
-       (if (<= em 0) (return -1))
-       (sh-default-features want)
-       (sh-shape-logical actual sub (sc-ot-tag run-script) 1684434036 want buf (new-cells) (new-cells) (new-cells) 0)
-       (set k 0)
-       (while (< k (sh-buffer-len buf))
-        (do (if (>= (cells-len glyphs) 114688) (return -1))
-        (let [^:mut ^I32 g (sh-glyph-at buf k) ^I32 x (lu-add width (lu-scale (sh-x-offset-at buf k) used-size em))
-              ^:mut ^I32 y (- 0 (lu-scale (sh-y-offset-at buf k) used-size em)) ^:mut ^I32 adv (sh-advance-at buf k)]
-         (if (and (== (bit-and flags 4) 4) (and (== used-style 0) (== (cells-len cps) 1)))
-          (let [^I32 display-minimum (ml-constant actual ctx 3 used-size)] (set g (ml-variant actual ctx g used-size display-minimum 0))
-              (set adv (advance actual g)) (cells-set buf (* k 12) g)
-              (set y (- (quot (- (ml-ascent actual g em used-size) (ml-descender actual g em used-size)) 2) (ml-constant actual ctx 5 used-size)))))
-         (let [^I32 top (- (ml-ascent actual g em used-size) y) ^I32 bottom (+ (ml-descender actual g em used-size) y)]
-         (if (== (sh-hidden-at buf k) 0)
-          (do (if (== have-ink 0)
-               (do (set asc top) (set desc bottom) (set have-ink 1))
-               (do (if (> top asc) (set asc top)) (if (> bottom desc) (set desc bottom))))
-              (cells-push glyphs el) (cells-push glyphs (+ g (* (+ f 1) 65536))) (cells-push glyphs used-size)
-              (cells-push glyphs x) (cells-push glyphs y) (cells-push glyphs (cells-at cps (+ c (sh-cluster-at buf k)))) (cells-push glyphs f)))
-         (set width (lu-add width (lu-scale adv used-size em)))
-         (if (== f face) (set italic (lu-scale (om-italic actual ctx g) used-size em))) (set k (+ k 1))))))
-       ;; Reuse the text pipeline's complete cluster-to-Unicode mapping,
-       ;; including ligatures. The prepared glyph tape remains independent.
-       (set k 0)
-       (while (< k (sh-buffer-len buf))
-        (let [^I32 key (+ (sh-glyph-at buf k) (* (+ f 1) 65536))] (cells-set buf (* k 12) key) (set k (+ k 1))))
-       (pa-unicode-faced sub buf unicode))
-      (set c end)))
-    (set width (lu-add width right)))
+    (let [^Cells shaped (new-cells)]
+     (if (< (ml-shape-token t rows nodes attrs text faces ff fnm ftx cover ranges memo el ctx face used-size used-style flags cps original auto left right glyphs unicode shaped) 0) (return -1))
+     (set width (cells-at shaped 0)) (set asc (cells-at shaped 1)) (set desc (cells-at shaped 2))
+     (set italic (cells-at shaped 3)) (set mode (bit-or mode (cells-at shaped 4)))))
    (if (== (md-kind nodes text el (mn-mspace)) 1)
     (do (set width (ml-length-attr nodes attrs text el (mn-width) used-size 0 font))
         (set asc (ml-length-attr nodes attrs text el (mn-height) used-size 0 font))
         (set desc (ml-length-attr nodes attrs text el (mn-depth) used-size 0 font))
         (if (< width 0) (set width 0)) (if (< asc 0) (set asc 0)) (if (< desc 0) (set desc 0)))
+    (if (== (md-kind nodes text el (mn-mglyph)) 1)
+     (let [^Cells glyph-box (new-cells)]
+      (if (< (ml-glyph t rows nodes attrs text faces ff fnm ftx cover ranges memo el ctx face used-size used-style font glyphs unicode glyph-box) 0) (return -1))
+      (set width (cells-at glyph-box 0)) (set asc (cells-at glyph-box 1)) (set desc (cells-at glyph-box 2)) (set mode (bit-or mode (cells-at glyph-box 3))))
     (let [^:mut ^I32 child (node-at nodes el (nf-first)) ^:mut ^I32 children 0 ^:mut ^I32 nth 0 ^:mut ^I32 elements 0
-          ^Cells child-boxes (new-cells) ^I32 schema (ml-schema nodes text el)
+          ^Cells child-boxes (new-cells) ^I32 schema (ml-walk-schema nodes attrs text el)
           ^I32 child-box-start (cells-len boxes) ^I32 child-glyph-start (cells-len glyphs)
           ^:mut ^I32 pass 0 ^:mut ^I32 pre-scripts 0 ^:mut ^I32 target-a constraint-a ^:mut ^I32 target-d constraint-d ^:mut ^I32 target-w constraint-w]
      (while (>= child 0)
@@ -796,7 +1082,7 @@
              ^:mut ^I32 child-a -1 ^:mut ^I32 child-d -1 ^:mut ^I32 child-w -1]
         (if (or (== children 1) (and (or (== schema 1) (>= schema 4)) (== i 0)))
          (do (set child-position position) (set child-count count)))
-        (if (== (md-kind nodes text el (mn-mtr)) 1) (do (set child-position 0) (set child-count 1)))
+        (if (or (== (md-kind nodes text el (mn-mtr)) 1) (== (md-kind nodes text el (mn-mlabeledtr)) 1)) (do (set child-position 0) (set child-count 1)))
         (if (and (>= (ml-core nodes text child 0) 0) (or (== (ml-group nodes text el) 1) (and (> schema 0) (== i 0))))
          (do (set child-a target-a) (set child-d target-d) (set child-w target-w)))
         (if (and (>= (ml-core nodes text child 0) 0) (and (>= schema 7) (and (<= schema 9) (>= target-w 0)))) (set child-w target-w))
@@ -841,9 +1127,11 @@
               (cells-drop boxes child-box-start) (cells-drop glyphs child-glyph-start) (cells-drop child-boxes 0) (set pass 1))
           (set pass 2)))
         (set pass 2))))
+     (if (== (md-kind nodes text el (mn-mfenced)) 1)
+      (if (< (ml-fenced t rows nodes attrs text faces ff fnm ftx cover ranges memo el ctx face used-size used-depth used-style child-boxes boxes glyphs unicode) 0) (return -1)))
      (cells-set boxes (+ (* row 16) 11) (cells-len glyphs))
      (if (or (== (md-kind nodes text el (mn-mtable)) 1)
-             (and (== (md-kind nodes text el (mn-mtr)) 1) (== (md-kind nodes text math-parent (mn-mtable)) 1)))
+             (and (or (== (md-kind nodes text el (mn-mtr)) 1) (== (md-kind nodes text el (mn-mlabeledtr)) 1)) (== (md-kind nodes text math-parent (mn-mtable)) 1)))
       (do (let [^:mut ^I32 mt 0 ^:mut ^I32 mw 0 ^:mut ^I32 ma 0 ^:mut ^I32 md 0 ^:mut ^I32 mm mode]
             (while (< mt (cells-len child-boxes))
              (let [^I32 mb (cells-at child-boxes mt)]
@@ -852,11 +1140,17 @@
               (set mm (bit-or mm (ml-at boxes mb 9))) (set mt (+ mt 1))))
             (ml-put-box boxes row mw ma md 0 128 0 0 mm))
           (if (== (md-kind nodes text el (mn-mtable)) 1)
-           (let [^I32 table-axis (ml-constant font ctx 5 used-size)]
-            (if (< (mx-layout nodes attrs text t rows font used-size table-axis row child-boxes boxes glyphs) 0) (return -1)))))
+           (let [^I32 table-axis (ml-constant font ctx 5 used-size) ^I32 label-side (ml-label-side nodes attrs text el)
+                 ^I32 label-space (ml-length-attr nodes attrs text el (mn-minlabelspacing) used-size (lu-scale used-size 4 5) font)
+                 ^I32 table-room (ml-table-room work el)]
+            (if (< (mx-layout nodes attrs text t rows font used-size table-axis row child-boxes boxes glyphs label-side label-space table-room) 0) (return -1)))))
       (if (< (ml-compose nodes attrs text el row schema child-boxes font ctx used-size used-style cramped face faces boxes glyphs unicode mode) 0) (return -1)))
+     (if (== (md-kind nodes text el (mn-menclose)) 1) (ml-enclose nodes attrs text el row font ctx used-size boxes glyphs))
+     (if (and (== el (cells-at work 2)) (and (== schema 0) (== (md-kind nodes text el (mn-mfenced)) 0)))
+      (if (and (or (== (md-math nodes el) 1) (or (== (md-kind nodes text el (mn-mrow)) 1) (== (md-kind nodes text el (mn-mstyle)) 1))) (> (cells-at work 1) 0))
+       (ml-break nodes attrs text row child-boxes font used-size (cells-at work 1) boxes glyphs)))
      (set width (ml-at boxes row 1)) (set asc (ml-at boxes row 2)) (set desc (ml-at boxes row 3))
-     (set italic (ml-at boxes row 5)) (set flags (ml-at boxes row 6)) (set left (ml-at boxes row 7)) (set right (ml-at boxes row 8)) (set mode (ml-at boxes row 9)))))
+     (set italic (ml-at boxes row 5)) (set flags (ml-at boxes row 6)) (set left (ml-at boxes row 7)) (set right (ml-at boxes row 8)) (set mode (ml-at boxes row 9))))))
   (if (== (md-kind nodes text el (mn-mo)) 1)
    (do (ml-put-box boxes row width asc desc italic flags left right mode)
        (if (< (ml-stretch-operator nodes attrs text faces el row boxes glyphs unicode constraint-a constraint-d constraint-w) 0) (return -1))
@@ -908,15 +1202,19 @@
       (cells-set boxes (+ (* row 16) 12) (+ (cells-at glyphs (+ single 3)) (ml-accent sf sc sg (cells-at glyphs (+ single 2))))))))
    (if (== (ml-core nodes text el 0) -1) (cells-set boxes (+ (* row 16) 12) (quot width 2))))
   (return row)))
-(defn ^:pub ^I32 ml-layout [^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes
+(defn ^:pub ^I32 ml-layout-in [^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes
                    ^Blobs faces ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover ^Cells ranges ^:mut ^Cells memo
-                   ^I32 el ^I32 root ^I32 size ^:mut ^Cells boxes ^:mut ^Cells glyphs ^:mut ^Cells unicode]
+                   ^I32 el ^I32 root ^I32 size ^I32 available ^:mut ^Cells boxes ^:mut ^Cells glyphs ^:mut ^Cells unicode]
  (cells-drop boxes 0) (cells-drop glyphs 0)
  (if (or (== (md-math nodes el) 0) (== (blobs-len faces) 0)) (return -1))
  (let [^:mut ^I32 compact 1]
   (if (== (md-attr-is nodes attrs text el (mn-display) (mn-block)) 1) (set compact 0))
-  (let [^Cells work (new-cells)] (cells-push work 0)
+  ;; work: traversal visits, the display's available width, its breakable row.
+  (let [^Cells work (new-cells)] (cells-push work 0) (cells-push work available)
+   (if (> available 0) (cells-push work (ml-break-target t rows nodes attrs text el)) (cells-push work -1))
   (let [^I32 result (ml-walk nodes attrs text t rows sizes faces ff fnm ftx cover ranges memo el root size 0 compact 0 1 0 0 0 0 -1 -1 -1 work boxes glyphs unicode)]
-   (if (> (cells-len glyphs) 114688) (return -1)) (return result))))
-
-)
+   (if (> (cells-len glyphs) 114688) (return -1)) (return result)))))
+(defn ^:pub ^I32 ml-layout [^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes
+                   ^Blobs faces ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover ^Cells ranges ^:mut ^Cells memo
+                   ^I32 el ^I32 root ^I32 size ^:mut ^Cells boxes ^:mut ^Cells glyphs ^:mut ^Cells unicode]
+ (return (ml-layout-in nodes attrs text t rows sizes faces ff fnm ftx cover ranges memo el root size -1 boxes glyphs unicode)))

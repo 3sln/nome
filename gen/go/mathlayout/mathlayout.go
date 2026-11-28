@@ -538,7 +538,7 @@ func mlGroup(nodes *port.Cells, text *port.Cells, el int32) int32 {
 	if mlSchema(nodes, text, el) > 0 {
 		return 0
 	}
-	if ((mathdata.MdKind(nodes, text, el, mathdata.MnMi()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnMn()) == 1)) || (((mathdata.MdKind(nodes, text, el, mathdata.MnMo()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnMtext()) == 1)) || (((mathdata.MdKind(nodes, text, el, mathdata.MnMs()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnMspace()) == 1)) || (((mathdata.MdKind(nodes, text, el, mathdata.MnAnnotation()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnAnnotationXml()) == 1)) || (((mathdata.MdKind(nodes, text, el, mathdata.MnMtable()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnMtr()) == 1)) || (mathdata.MdKind(nodes, text, el, mathdata.MnMtd()) == 1))))) {
+	if ((mathdata.MdKind(nodes, text, el, mathdata.MnMi()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnMn()) == 1)) || (((mathdata.MdKind(nodes, text, el, mathdata.MnMo()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnMtext()) == 1)) || (((mathdata.MdKind(nodes, text, el, mathdata.MnMs()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnMspace()) == 1)) || (((mathdata.MdKind(nodes, text, el, mathdata.MnAnnotation()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnAnnotationXml()) == 1)) || (((mathdata.MdKind(nodes, text, el, mathdata.MnMtable()) == 1) || ((mathdata.MdKind(nodes, text, el, mathdata.MnMtr()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnMlabeledtr()) == 1))) || (mathdata.MdKind(nodes, text, el, mathdata.MnMtd()) == 1))))) {
 		return 0
 	}
 	return 1
@@ -1476,6 +1476,775 @@ func mlPaddedLength(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el i
 	return mlFontLength(b, size, fallback, font)
 }
 
+func mlShapeToken(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, ctx *port.Cells, face int32, usedSize int32, usedStyle int32, flags int32, cps *port.Cells, original *port.Cells, auto int32, left int32, right int32, glyphs *port.Cells, unicode *port.Cells, out *port.Cells) int32 {
+	cpsV := cps.V
+	originalV := original.V
+	var width int32 = left
+	var asc int32 = 0
+	var desc int32 = 0
+	var italic int32 = 0
+	var mode int32 = 0
+	var haveInk int32 = 0
+	var c int32 = 0
+	for c < int32(len(cpsV)) {
+		var cp int32 = cpsV[c]
+		var f int32 = face
+		var end int32 = c + 1
+		var gathering int32 = 1
+		var runScript int32 = script.ScOtScript(cp)
+		if textfaces.TfCovers(faces, cover, ranges, face, cp) == 0 {
+			f = textfaces.TfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
+			if f < 0 {
+				mode |= 2
+				if auto == 1 {
+					cp = originalV[c]
+					cpsV[c] = cp
+					f = textfaces.TfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
+				}
+				if f < 0 {
+					f = face
+				}
+			}
+		}
+		for (end < int32(len(cpsV))) && (gathering == 1) {
+			var nextCp int32 = cpsV[end]
+			var nextScript int32 = script.ScOtScript(nextCp)
+			var sameFace int32 = 0
+			if f == face {
+				sameFace = textfaces.TfCovers(faces, cover, ranges, face, nextCp)
+			} else if textfaces.TfCovers(faces, cover, ranges, face, nextCp) == 0 {
+				sameFace = textfaces.TfCovers(faces, cover, ranges, f, nextCp)
+			}
+			if (sameFace == 1) && (((runScript <= 1) || (nextScript <= 1)) || (runScript == nextScript)) {
+				if runScript <= 1 {
+					runScript = nextScript
+				}
+				end += 1
+			} else {
+				gathering = 0
+			}
+		}
+		var sub *port.Cells = port.NewCells()
+		var want *port.Cells = port.NewCells()
+		var buf *port.Cells = port.NewCells()
+		var k int32 = c
+		var actual []byte = (faces)[f]
+		var em int32 = mlEm(actual)
+		for k < end {
+			port.CellsPush(sub, cpsV[k])
+			k += 1
+		}
+		if em <= 0 {
+			return -1
+		}
+		shape.ShDefaultFeatures(want)
+		shape.ShShapeLogical(actual, sub, script.ScOtTag(runScript), 1684434036, want, buf, port.NewCells(), port.NewCells(), port.NewCells(), 0)
+		k = 0
+		for k < shape.ShBufferLen(buf) {
+			if port.CellsLen(glyphs) >= 114688 {
+				return -1
+			}
+			var g int32 = shape.ShGlyphAt(buf, k)
+			var x int32 = lu.LuAdd(width, lu.LuScale(shape.ShXOffsetAt(buf, k), usedSize, em))
+			var y int32 = 0 - lu.LuScale(shape.ShYOffsetAt(buf, k), usedSize, em)
+			var adv int32 = shape.ShAdvanceAt(buf, k)
+			if ((flags & 4) == 4) && ((usedStyle == 0) && (int32(len(cpsV)) == 1)) {
+				var displayMinimum int32 = MlConstant(actual, ctx, 3, usedSize)
+				g = MlVariant(actual, ctx, g, usedSize, displayMinimum, 0)
+				adv = metrics.Advance(actual, g)
+				port.CellsSet(buf, k*12, g)
+				y = ((mlAscent(actual, g, em, usedSize) - mlDescender(actual, g, em, usedSize)) / 2) - MlConstant(actual, ctx, 5, usedSize)
+			}
+			var top int32 = mlAscent(actual, g, em, usedSize) - y
+			var bottom int32 = mlDescender(actual, g, em, usedSize) + y
+			if shape.ShHiddenAt(buf, k) == 0 {
+				if haveInk == 0 {
+					asc = top
+					desc = bottom
+					haveInk = 1
+				} else {
+					if top > asc {
+						asc = top
+					}
+					if bottom > desc {
+						desc = bottom
+					}
+				}
+				port.CellsPush(glyphs, el)
+				port.CellsPush(glyphs, g+((f+1)*65536))
+				port.CellsPush(glyphs, usedSize)
+				port.CellsPush(glyphs, x)
+				port.CellsPush(glyphs, y)
+				port.CellsPush(glyphs, cpsV[c+shape.ShClusterAt(buf, k)])
+				port.CellsPush(glyphs, f)
+			}
+			width = lu.LuAdd(width, lu.LuScale(adv, usedSize, em))
+			if f == face {
+				italic = lu.LuScale(otmath.OmItalic(actual, ctx, g), usedSize, em)
+			}
+			k += 1
+		}
+		k = 0
+		for k < shape.ShBufferLen(buf) {
+			var key int32 = shape.ShGlyphAt(buf, k) + ((f + 1) * 65536)
+			port.CellsSet(buf, k*12, key)
+			k += 1
+		}
+		para.PaUnicodeFaced(sub, buf, unicode)
+		c = end
+	}
+	width = lu.LuAdd(width, right)
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, width)
+	port.CellsPush(out, asc)
+	port.CellsPush(out, desc)
+	port.CellsPush(out, italic)
+	port.CellsPush(out, mode)
+	return 0
+}
+
+func MlNotations(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	textV := text.V
+	var a int32 = mathdata.MdAttr(nodes, attrs, text, el, mathdata.MnNotation())
+	if a < 0 {
+		return 1
+	}
+	var start int32 = dom.AttrAt(attrs, a, dom.AfValue())
+	var end int32 = start + dom.AttrAt(attrs, a, dom.AfValueSpan())
+	var at int32 = start
+	var bits int32 = 0
+	for at < end {
+		if textV[at] <= 32 {
+			at += 1
+		} else {
+			var stop int32 = at
+			var word int32 = mathdata.MnLongdiv()
+			var bit int32 = 1
+			for (stop < end) && (textV[stop] > 32) {
+				stop += 1
+			}
+			for word <= mathdata.MnPhasorangle() {
+				if mathdata.MdIs(text, at, stop-at, word) == 1 {
+					bits |= bit
+				}
+				word += 1
+				bit *= 2
+			}
+			at = stop
+		}
+	}
+	return bits
+}
+
+func mlStroke(glyphs *port.Cells, el int32, kind int32, thickness int32, x int32, y int32, dx int32, dy int32) int32 {
+	if (thickness <= 0) || (thickness > 65536) {
+		return 0
+	}
+	port.CellsPush(glyphs, el)
+	port.CellsPush(glyphs, -4)
+	port.CellsPush(glyphs, dy)
+	port.CellsPush(glyphs, x)
+	port.CellsPush(glyphs, y)
+	port.CellsPush(glyphs, dx)
+	port.CellsPush(glyphs, kind+(thickness*16))
+	return 0
+}
+
+func MlEnclose(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, row int32, font []byte, ctx *port.Cells, size int32, boxes *port.Cells, glyphs *port.Cells) int32 {
+	boxesV := boxes.V
+	var bits int32 = MlNotations(nodes, attrs, text, el)
+	var t int32 = MlConstant(font, ctx, 38, size)
+	var w int32 = MlAt(boxes, row, 1) + MlAt(boxes, row, 5)
+	var a int32 = MlAt(boxes, row, 2)
+	var d int32 = MlAt(boxes, row, 3)
+	var l int32 = 0
+	var r int32 = 0
+	var top int32 = 0
+	var bottom int32 = 0
+	var arc int32 = 0
+	var slant int32 = 0
+	if t <= 0 {
+		t = MlMax(1, lu.LuScale(size, 1, 20))
+	}
+	var p int32 = t * 3
+	var line int32 = t * 4
+	var leftLine int32 = bits & 72
+	var rightLine int32 = bits & 16522
+	var topLine int32 = bits & 267
+	var bottomLine int32 = bits & 82440
+	if leftLine != 0 {
+		l = line
+		top = MlMax(top, p)
+		bottom = MlMax(bottom, p)
+	}
+	if rightLine != 0 {
+		r = line
+		top = MlMax(top, p)
+		bottom = MlMax(bottom, p)
+	}
+	if topLine != 0 {
+		top = line
+		l = MlMax(l, p)
+		r = MlMax(r, p)
+	}
+	if bottomLine != 0 {
+		bottom = line
+		l = MlMax(l, p)
+		r = MlMax(r, p)
+	}
+	if (bits & 16) != 0 {
+		l = MlMax(l, line)
+		r = MlMax(r, line)
+		top = MlMax(top, line)
+		bottom = MlMax(bottom, line)
+	}
+	if (bits & 32) != 0 {
+		var ex int32 = (p + t) + lu.LuScale(w+(p*2), 2071, 10000)
+		var ey int32 = (p + t) + lu.LuScale((a+d)+(p*2), 2071, 10000)
+		l = MlMax(l, ex)
+		r = MlMax(r, ex)
+		top = MlMax(top, ey)
+		bottom = MlMax(bottom, ey)
+	}
+	if (bits & 1) != 0 {
+		arc = (((a + d) + (top + bottom)) / 5) + t
+		l = MlMax(l, arc+p)
+	}
+	if (bits & 65536) != 0 {
+		slant = ((a + d) + (top + bottom)) / 2
+		l = MlMax(l, slant+p)
+	}
+	var w2 int32 = (l + w) + r
+	var a2 int32 = a + top
+	var d2 int32 = d + bottom
+	var h2 int32 = a2 + d2
+	var half int32 = t / 2
+	mlMove(glyphs, MlAt(boxes, row, 10), port.CellsLen(glyphs), l, 0)
+	if leftLine != 0 {
+		mlRule(glyphs, el, 0, 0-a2, t, h2)
+	}
+	if rightLine != 0 {
+		mlRule(glyphs, el, w2-t, 0-a2, t, h2)
+	}
+	if topLine != 0 {
+		mlRule(glyphs, el, 0, 0-a2, w2, t)
+	}
+	if bottomLine != 0 {
+		mlRule(glyphs, el, 0, d2-t, w2, t)
+	}
+	if (bits & 16) != 0 {
+		mlStroke(glyphs, el, 3, t, half, (0-a2)+half, w2-t, h2-t)
+	}
+	if (bits & 32) != 0 {
+		mlStroke(glyphs, el, 2, t, half, (0-a2)+half, w2-t, h2-t)
+	}
+	if (bits & 1) != 0 {
+		mlStroke(glyphs, el, 4, t, half, (0-a2)+half, arc, h2-t)
+	}
+	if (bits & 65536) != 0 {
+		mlStroke(glyphs, el, 1, t, 0, d2-half, slant, (0-h2)-(0-half))
+	}
+	if (bits & 33792) != 0 {
+		mlStroke(glyphs, el, 1, t, l, d, w, 0-(a+d))
+	}
+	if (bits & 2048) != 0 {
+		mlStroke(glyphs, el, 1, t, l, 0-a, w, a+d)
+	}
+	if (bits & 4096) != 0 {
+		mlRule(glyphs, el, (l+(w/2))-half, 0-a2, t, h2)
+	}
+	if (bits & 8192) != 0 {
+		mlRule(glyphs, el, 0, ((d-a)/2)-half, w2, t)
+	}
+	boxesV[(row*16)+1] = w2
+	boxesV[(row*16)+2] = a2
+	boxesV[(row*16)+3] = d2
+	boxesV[(row*16)+5] = 0
+	boxesV[(row*16)+12] = (w2 / 2)
+	if (bits & 32768) != 0 {
+		var degraded int32 = MlAt(boxes, row, 9) | 4
+		boxesV[(row*16)+9] = degraded
+	}
+	return 0
+}
+
+func mlWalkSchema(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	if mathdata.MdKind(nodes, text, el, mathdata.MnMenclose()) == 1 {
+		if (MlNotations(nodes, attrs, text, el) & 4) != 0 {
+			return 2
+		}
+	}
+	return mlSchema(nodes, text, el)
+}
+
+func mlAttrCps(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, name int32, out *port.Cells) int32 {
+	textV := text.V
+	var a int32 = mathdata.MdAttr(nodes, attrs, text, el, name)
+	if a < 0 {
+		return 0
+	}
+	var at int32 = dom.AttrAt(attrs, a, dom.AfValue())
+	var end int32 = at + dom.AttrAt(attrs, a, dom.AfValueSpan())
+	for (at < end) && (textV[at] <= 32) {
+		at += 1
+	}
+	for (end > at) && (textV[end-1] <= 32) {
+		end -= 1
+	}
+	for at < end {
+		port.CellsPush(out, textV[at])
+		at += 1
+	}
+	return 1
+}
+
+func mlFenceOp(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, ctx *port.Cells, face int32, usedSize int32, usedDepth int32, usedStyle int32, cps *port.Cells, form int32, ua int32, ud int32, boxes *port.Cells, glyphs *port.Cells, unicode *port.Cells) int32 {
+	cpsV := cps.V
+	var row int32 = port.CellsLen(boxes) / 16
+	var n int32 = int32(len(cpsV))
+	var i int32 = 0
+	var cp int32 = -1
+	var second int32 = 0
+	for i < 16 {
+		port.CellsPush(boxes, 0)
+		i += 1
+	}
+	port.CellsSet(boxes, row*16, el)
+	port.CellsSet(boxes, (row*16)+10, port.CellsLen(glyphs))
+	port.CellsSet(boxes, (row*16)+13, -1)
+	if (n > 0) && (n <= 2) {
+		cp = cpsV[0]
+	}
+	if n == 2 {
+		second = cpsV[1]
+	}
+	var op int32 = mathoperators.MoLookupForm(cp, second, form, 0)
+	var flags int32 = (mathoperators.MoValue(op, 5) | 64) | (256 * mathoperators.MoValue(op, 6))
+	var left int32 = 0
+	var right int32 = 0
+	var shaped *port.Cells = port.NewCells()
+	var original *port.Cells = port.NewCells()
+	var k int32 = 0
+	for k < n {
+		port.CellsPush(original, cpsV[k])
+		k += 1
+	}
+	if usedDepth == 0 {
+		left = lu.LuScale(usedSize, mathoperators.MoValue(op, 3), 18)
+		right = lu.LuScale(usedSize, mathoperators.MoValue(op, 4), 18)
+	}
+	if mlShapeToken(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, usedSize, usedStyle, flags, cps, original, 0, left, right, glyphs, unicode, shaped) < 0 {
+		return -1
+	}
+	mlPutBox(boxes, row, port.CellsAt(shaped, 0), port.CellsAt(shaped, 1), port.CellsAt(shaped, 2), port.CellsAt(shaped, 3), flags, left, right, port.CellsAt(shaped, 4))
+	port.CellsSet(boxes, (row*16)+4, port.CellsAt(shaped, 1))
+	port.CellsSet(boxes, (row*16)+14, usedSize)
+	port.CellsSet(boxes, (row*16)+11, port.CellsLen(glyphs))
+	port.CellsSet(boxes, (row*16)+12, port.CellsAt(shaped, 0)/2)
+	if mlStretchOperator(nodes, attrs, text, faces, el, row, boxes, glyphs, unicode, ua, ud, -1) < 0 {
+		return -1
+	}
+	port.CellsSet(boxes, (row*16)+11, port.CellsLen(glyphs))
+	return row
+}
+
+func mlFenced(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, ctx *port.Cells, face int32, usedSize int32, usedDepth int32, usedStyle int32, childBoxes *port.Cells, boxes *port.Cells, glyphs *port.Cells, unicode *port.Cells) int32 {
+	var opener *port.Cells = port.NewCells()
+	var closer *port.Cells = port.NewCells()
+	var raw *port.Cells = port.NewCells()
+	var seps *port.Cells = port.NewCells()
+	var ordered *port.Cells = port.NewCells()
+	var n int32 = port.CellsLen(childBoxes)
+	var ua int32 = 0
+	var ud int32 = 0
+	var i int32 = 0
+	if mlAttrCps(nodes, attrs, text, el, mathdata.MnOpen(), opener) == 0 {
+		port.CellsPush(opener, 40)
+	}
+	if mlAttrCps(nodes, attrs, text, el, mathdata.MnClose(), closer) == 0 {
+		port.CellsPush(closer, 41)
+	}
+	if mlAttrCps(nodes, attrs, text, el, mathdata.MnSeparators(), raw) == 0 {
+		port.CellsPush(raw, 44)
+	}
+	for i < port.CellsLen(raw) {
+		if port.CellsAt(raw, i) > 32 {
+			port.CellsPush(seps, port.CellsAt(raw, i))
+		}
+		i += 1
+	}
+	i = 0
+	for i < n {
+		var cb int32 = port.CellsAt(childBoxes, i)
+		ua = MlMax(ua, MlAt(boxes, cb, 2))
+		ud = MlMax(ud, MlAt(boxes, cb, 3))
+		i += 1
+	}
+	var boxMark int32 = port.CellsLen(boxes)
+	var glyphMark int32 = port.CellsLen(glyphs)
+	var k int32 = 0
+	for k < (port.CellsLen(seps) + 2) {
+		var one *port.Cells = port.NewCells()
+		var form int32 = 0
+		if k == 0 {
+			form = 1
+			i = 0
+			for i < port.CellsLen(opener) {
+				port.CellsPush(one, port.CellsAt(opener, i))
+				i += 1
+			}
+		}
+		if k == 1 {
+			form = 2
+			i = 0
+			for i < port.CellsLen(closer) {
+				port.CellsPush(one, port.CellsAt(closer, i))
+				i += 1
+			}
+		}
+		if k > 1 {
+			port.CellsPush(one, port.CellsAt(seps, k-2))
+		}
+		if port.CellsLen(one) > 0 {
+			var measured int32 = mlFenceOp(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, usedSize, usedDepth, usedStyle, one, form, -1, -1, boxes, glyphs, unicode)
+			if measured < 0 {
+				return -1
+			}
+			if (MlAt(boxes, measured, 6) & 1) == 0 {
+				ua = MlMax(ua, MlAt(boxes, measured, 2))
+				ud = MlMax(ud, MlAt(boxes, measured, 3))
+			}
+			port.CellsDrop(boxes, boxMark)
+			port.CellsDrop(glyphs, glyphMark)
+		}
+		k += 1
+	}
+	if port.CellsLen(opener) > 0 {
+		var fence int32 = mlFenceOp(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, usedSize, usedDepth, usedStyle, opener, 1, ua, ud, boxes, glyphs, unicode)
+		if fence < 0 {
+			return -1
+		}
+		port.CellsPush(ordered, fence)
+	}
+	i = 0
+	for i < n {
+		port.CellsPush(ordered, port.CellsAt(childBoxes, i))
+		if (i < (n - 1)) && (port.CellsLen(seps) > 0) {
+			var one *port.Cells = port.NewCells()
+			var s int32 = i
+			if s >= port.CellsLen(seps) {
+				s = port.CellsLen(seps) - 1
+			}
+			port.CellsPush(one, port.CellsAt(seps, s))
+			var separator int32 = mlFenceOp(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, usedSize, usedDepth, usedStyle, one, 0, ua, ud, boxes, glyphs, unicode)
+			if separator < 0 {
+				return -1
+			}
+			port.CellsPush(ordered, separator)
+		}
+		i += 1
+	}
+	if port.CellsLen(closer) > 0 {
+		var shut int32 = mlFenceOp(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, usedSize, usedDepth, usedStyle, closer, 2, ua, ud, boxes, glyphs, unicode)
+		if shut < 0 {
+			return -1
+		}
+		port.CellsPush(ordered, shut)
+	}
+	port.CellsDrop(childBoxes, 0)
+	i = 0
+	for i < port.CellsLen(ordered) {
+		port.CellsPush(childBoxes, port.CellsAt(ordered, i))
+		i += 1
+	}
+	return 0
+}
+
+func MlBreakTarget(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32) int32 {
+	if mathdata.MdAttrIs(nodes, attrs, text, root, mathdata.MnDisplay(), mathdata.MnBlock()) == 0 {
+		return -1
+	}
+	var at int32 = root
+	var depth int32 = 0
+	for depth < 128 {
+		var c int32 = dom.NodeAt(nodes, at, dom.NfFirst())
+		var only int32 = -1
+		var count int32 = 0
+		for c >= 0 {
+			if mlInFlow(t, rows, nodes, text, at, c) == 1 {
+				only = c
+				count += 1
+			}
+			c = dom.NodeAt(nodes, c, dom.NfNext())
+		}
+		if count != 1 {
+			return at
+		}
+		if mathdata.MdKind(nodes, text, only, mathdata.MnMtable()) == 1 {
+			return only
+		}
+		if (mathdata.MdKind(nodes, text, only, mathdata.MnMrow()) == 0) && (mathdata.MdKind(nodes, text, only, mathdata.MnMstyle()) == 0) {
+			return at
+		}
+		at = only
+		depth += 1
+	}
+	return at
+}
+
+func mlBreakKlass(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	if mathdata.MdAttrIs(nodes, attrs, text, el, mathdata.MnLinebreak(), mathdata.MnNewline()) == 1 {
+		return 0
+	}
+	if mathdata.MdKind(nodes, text, el, mathdata.MnMo()) == 0 {
+		return -1
+	}
+	if mathdata.MdAttrIs(nodes, attrs, text, el, mathdata.MnLinebreak(), mathdata.MnNobreak()) == 1 {
+		return -1
+	}
+	if mathdata.MdAttrIs(nodes, attrs, text, el, mathdata.MnLinebreak(), mathdata.MnGoodbreak()) == 1 {
+		return 1
+	}
+	if mathdata.MdAttrIs(nodes, attrs, text, el, mathdata.MnLinebreak(), mathdata.MnBadbreak()) == 1 {
+		return 3
+	}
+	return 2
+}
+
+func mlBreakAfter(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	if mathdata.MdKind(nodes, text, el, mathdata.MnMo()) == 0 {
+		return 0
+	}
+	if mathdata.MdAttrIs(nodes, attrs, text, el, mathdata.MnLinebreakstyle(), mathdata.MnAfter()) == 1 {
+		return 1
+	}
+	if mathdata.MdAttrIs(nodes, attrs, text, el, mathdata.MnLinebreakstyle(), mathdata.MnBefore()) == 1 {
+		return 0
+	}
+	if mathdata.MdAttrIs(nodes, attrs, text, el, mathdata.MnLinebreakstyle(), mathdata.MnDuplicate()) == 1 {
+		return 0
+	}
+	var cps *port.Cells = port.NewCells()
+	mlText(nodes, text, el, 0, cps)
+	mlTrim(cps, 0)
+	if port.CellsLen(cps) == 1 {
+		var cp int32 = port.CellsAt(cps, 0)
+		if ((cp == 44) || (cp == 59)) || (cp == 8291) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func MlBreak(nodes *port.Cells, attrs *port.Cells, text *port.Cells, row int32, children *port.Cells, font []byte, size int32, available int32, boxes *port.Cells, glyphs *port.Cells) int32 {
+	childrenV := children.V
+	boxesV := boxes.V
+	var n int32 = int32(len(childrenV))
+	var xs *port.Cells = port.NewCells()
+	var opp *port.Cells = port.NewCells()
+	var indents *port.Cells = port.NewCells()
+	var starts *port.Cells = port.NewCells()
+	var w int32 = 0
+	var ic int32 = 0
+	var i int32 = 0
+	var forced int32 = 0
+	if (available <= 0) || (n < 2) {
+		return 0
+	}
+	for i < n {
+		var cb int32 = childrenV[i]
+		var slanted int32 = 0
+		if (MlAt(boxes, cb, 5) != 0) && ((MlAt(boxes, cb, 6) & 64) == 0) {
+			slanted = 1
+		}
+		if slanted == 0 {
+			w += ic
+		}
+		port.CellsPush(xs, w)
+		w += MlAt(boxes, cb, 1)
+		if slanted == 1 {
+			ic = MlAt(boxes, cb, 5)
+		} else {
+			ic = 0
+		}
+		port.CellsPush(opp, -1)
+		port.CellsPush(indents, lu.LuScale(size, 2, 1))
+		i += 1
+	}
+	port.CellsPush(xs, w)
+	i = 0
+	for i < n {
+		var node int32 = MlAt(boxes, childrenV[i], 0)
+		var klass int32 = mlBreakKlass(nodes, attrs, text, node)
+		if klass >= 0 {
+			var at int32 = i
+			if mlBreakAfter(nodes, attrs, text, node) == 1 {
+				at = i + 1
+			}
+			if (at > 0) && (at < n) {
+				if (port.CellsAt(opp, at) < 0) || (klass < port.CellsAt(opp, at)) {
+					port.CellsSet(opp, at, klass)
+				}
+				if klass == 0 {
+					forced = 1
+				}
+				var shift int32 = mlLengthAttr(nodes, attrs, text, node, mathdata.MnIndentshift(), size, -1200000000, font)
+				if shift > -1200000000 {
+					port.CellsSet(indents, at, shift)
+				}
+			}
+		}
+		i += 1
+	}
+	if (forced == 0) && (w <= available) {
+		return 0
+	}
+	var s int32 = 0
+	var indent int32 = 0
+	port.CellsPush(starts, 0)
+	for s < n {
+		var best int32 = -1
+		var bestKlass int32 = 9
+		var firstAfter int32 = -1
+		var j int32 = s + 1
+		var scanning int32 = 1
+		for (j < n) && (scanning == 1) {
+			var klass int32 = port.CellsAt(opp, j)
+			var extent int32 = (port.CellsAt(xs, j) - port.CellsAt(xs, s)) + indent
+			if klass >= 0 {
+				if firstAfter < 0 {
+					firstAfter = j
+				}
+				if klass == 0 {
+					best = j
+					bestKlass = 0
+					scanning = 0
+				} else if extent <= available {
+					if klass <= bestKlass {
+						best = j
+						bestKlass = klass
+					}
+				}
+			}
+			j += 1
+		}
+		if (bestKlass > 0) && (((w - port.CellsAt(xs, s)) + indent) <= available) {
+			best = -1
+		}
+		if (best < 0) && (((w - port.CellsAt(xs, s)) + indent) > available) {
+			best = firstAfter
+		}
+		if best < 0 {
+			s = n
+		} else {
+			port.CellsPush(starts, best)
+			indent = port.CellsAt(indents, best)
+			s = best
+		}
+	}
+	port.CellsPush(starts, n)
+	var line int32 = 0
+	var baseline int32 = 0
+	var width int32 = available
+	var ascent int32 = 0
+	var previous int32 = 0
+	var lines int32 = port.CellsLen(starts) - 1
+	var gap int32 = lu.LuScale(size, 1, 4)
+	for line < lines {
+		var from int32 = port.CellsAt(starts, line)
+		var to int32 = port.CellsAt(starts, line+1)
+		var la int32 = 0
+		var ld int32 = 0
+		var k int32 = from
+		var indent2 int32 = 0
+		if line > 0 {
+			indent2 = port.CellsAt(indents, from)
+		}
+		for k < to {
+			var cb int32 = childrenV[k]
+			la = MlMax(la, MlAt(boxes, cb, 2))
+			ld = MlMax(ld, MlAt(boxes, cb, 3))
+			k += 1
+		}
+		if line == 0 {
+			ascent = la
+		} else {
+			baseline = (baseline + previous) + (gap + la)
+		}
+		k = from
+		for k < to {
+			mlMoveBox(boxes, childrenV[k], glyphs, indent2-port.CellsAt(xs, from), baseline)
+			k += 1
+		}
+		width = MlMax(width, indent2+(port.CellsAt(xs, to)-port.CellsAt(xs, from)))
+		previous = ld
+		line += 1
+	}
+	boxesV[(row*16)+1] = width
+	boxesV[(row*16)+2] = ascent
+	boxesV[(row*16)+3] = (baseline + previous)
+	boxesV[(row*16)+5] = 0
+	boxesV[(row*16)+12] = (width / 2)
+	return lines
+}
+
+func mlLabelSide(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	if mathdata.MdAttrIs(nodes, attrs, text, el, mathdata.MnSide(), mathdata.MnLeft()) == 1 {
+		return 1
+	}
+	if mathdata.MdAttrIs(nodes, attrs, text, el, mathdata.MnSide(), mathdata.MnLeftoverlap()) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func mlTableRoom(work *port.Cells, el int32) int32 {
+	workV := work.V
+	if el == workV[2] {
+		return workV[1]
+	}
+	return -1
+}
+
+func mlGlyph(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, ctx *port.Cells, face int32, usedSize int32, usedStyle int32, font []byte, glyphs *port.Cells, unicode *port.Cells, out *port.Cells) int32 {
+	var cps *port.Cells = port.NewCells()
+	var original *port.Cells = port.NewCells()
+	var shaped *port.Cells = port.NewCells()
+	var start int32 = port.CellsLen(glyphs)
+	var i int32 = 0
+	mlAttrCps(nodes, attrs, text, el, mathdata.MnAlt(), cps)
+	for i < port.CellsLen(cps) {
+		port.CellsPush(original, port.CellsAt(cps, i))
+		i += 1
+	}
+	if mlShapeToken(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, usedSize, usedStyle, 0, cps, original, 0, 0, 0, glyphs, unicode, shaped) < 0 {
+		return -1
+	}
+	var v int32 = mlLengthAttr(nodes, attrs, text, el, mathdata.MnValign(), usedSize, 0, font)
+	var h int32 = mlLengthAttr(nodes, attrs, text, el, mathdata.MnHeight(), usedSize, -1, font)
+	var w int32 = mlLengthAttr(nodes, attrs, text, el, mathdata.MnWidth(), usedSize, -1, font)
+	var a int32 = port.CellsAt(shaped, 1) + v
+	var d int32 = port.CellsAt(shaped, 2) - v
+	var mode int32 = port.CellsAt(shaped, 4)
+	if w < 0 {
+		w = port.CellsAt(shaped, 0)
+	}
+	if h >= 0 {
+		a = h + v
+		d = 0 - v
+	}
+	mlMove(glyphs, start, port.CellsLen(glyphs), 0, 0-v)
+	if mathdata.MdAttr(nodes, attrs, text, el, mathdata.MnSrc()) >= 0 {
+		mode |= 4
+	}
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, w)
+	port.CellsPush(out, MlMax(0, a))
+	port.CellsPush(out, MlMax(0, d))
+	port.CellsPush(out, mode)
+	return 0
+}
+
 func mlWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, root int32, size int32, depth int32, compact int32, position int32, count int32, level int32, increment int32, cramped int32, inheritSize int32, constraintA int32, constraintD int32, constraintW int32, work *port.Cells, boxes *port.Cells, glyphs *port.Cells, unicode *port.Cells) int32 {
 	if (level > 128) || ((port.CellsLen(boxes) >= 262144) || (port.CellsAt(work, 0) >= 65536)) {
 		return -1
@@ -1591,7 +2360,6 @@ func mlWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, ro
 		var original *port.Cells = port.NewCells()
 		var auto int32 = 0
 		var c int32 = 0
-		var haveInk int32 = 0
 		if mlText(nodes, text, el, 0, cps) == 0 {
 			return -1
 		}
@@ -1674,116 +2442,15 @@ func mlWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, ro
 				flags -= flags & 8
 			}
 		}
-		width = left
-		c = 0
-		for c < port.CellsLen(cps) {
-			var cp int32 = port.CellsAt(cps, c)
-			var f int32 = face
-			var end int32 = c + 1
-			var gathering int32 = 1
-			var runScript int32 = script.ScOtScript(cp)
-			if textfaces.TfCovers(faces, cover, ranges, face, cp) == 0 {
-				f = textfaces.TfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
-				if f < 0 {
-					mode |= 2
-					if auto == 1 {
-						cp = port.CellsAt(original, c)
-						port.CellsSet(cps, c, cp)
-						f = textfaces.TfFaceDrawing(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, cp)
-					}
-					if f < 0 {
-						f = face
-					}
-				}
-			}
-			for (end < port.CellsLen(cps)) && (gathering == 1) {
-				var nextCp int32 = port.CellsAt(cps, end)
-				var nextScript int32 = script.ScOtScript(nextCp)
-				var sameFace int32 = 0
-				if f == face {
-					sameFace = textfaces.TfCovers(faces, cover, ranges, face, nextCp)
-				} else if textfaces.TfCovers(faces, cover, ranges, face, nextCp) == 0 {
-					sameFace = textfaces.TfCovers(faces, cover, ranges, f, nextCp)
-				}
-				if (sameFace == 1) && (((runScript <= 1) || (nextScript <= 1)) || (runScript == nextScript)) {
-					if runScript <= 1 {
-						runScript = nextScript
-					}
-					end += 1
-				} else {
-					gathering = 0
-				}
-			}
-			var sub *port.Cells = port.NewCells()
-			var want *port.Cells = port.NewCells()
-			var buf *port.Cells = port.NewCells()
-			var k int32 = c
-			var actual []byte = (faces)[f]
-			var em int32 = mlEm(actual)
-			for k < end {
-				port.CellsPush(sub, port.CellsAt(cps, k))
-				k += 1
-			}
-			if em <= 0 {
-				return -1
-			}
-			shape.ShDefaultFeatures(want)
-			shape.ShShapeLogical(actual, sub, script.ScOtTag(runScript), 1684434036, want, buf, port.NewCells(), port.NewCells(), port.NewCells(), 0)
-			k = 0
-			for k < shape.ShBufferLen(buf) {
-				if port.CellsLen(glyphs) >= 114688 {
-					return -1
-				}
-				var g int32 = shape.ShGlyphAt(buf, k)
-				var x int32 = lu.LuAdd(width, lu.LuScale(shape.ShXOffsetAt(buf, k), usedSize, em))
-				var y int32 = 0 - lu.LuScale(shape.ShYOffsetAt(buf, k), usedSize, em)
-				var adv int32 = shape.ShAdvanceAt(buf, k)
-				if ((flags & 4) == 4) && ((usedStyle == 0) && (port.CellsLen(cps) == 1)) {
-					var displayMinimum int32 = MlConstant(actual, ctx, 3, usedSize)
-					g = MlVariant(actual, ctx, g, usedSize, displayMinimum, 0)
-					adv = metrics.Advance(actual, g)
-					port.CellsSet(buf, k*12, g)
-					y = ((mlAscent(actual, g, em, usedSize) - mlDescender(actual, g, em, usedSize)) / 2) - MlConstant(actual, ctx, 5, usedSize)
-				}
-				var top int32 = mlAscent(actual, g, em, usedSize) - y
-				var bottom int32 = mlDescender(actual, g, em, usedSize) + y
-				if shape.ShHiddenAt(buf, k) == 0 {
-					if haveInk == 0 {
-						asc = top
-						desc = bottom
-						haveInk = 1
-					} else {
-						if top > asc {
-							asc = top
-						}
-						if bottom > desc {
-							desc = bottom
-						}
-					}
-					port.CellsPush(glyphs, el)
-					port.CellsPush(glyphs, g+((f+1)*65536))
-					port.CellsPush(glyphs, usedSize)
-					port.CellsPush(glyphs, x)
-					port.CellsPush(glyphs, y)
-					port.CellsPush(glyphs, port.CellsAt(cps, c+shape.ShClusterAt(buf, k)))
-					port.CellsPush(glyphs, f)
-				}
-				width = lu.LuAdd(width, lu.LuScale(adv, usedSize, em))
-				if f == face {
-					italic = lu.LuScale(otmath.OmItalic(actual, ctx, g), usedSize, em)
-				}
-				k += 1
-			}
-			k = 0
-			for k < shape.ShBufferLen(buf) {
-				var key int32 = shape.ShGlyphAt(buf, k) + ((f + 1) * 65536)
-				port.CellsSet(buf, k*12, key)
-				k += 1
-			}
-			para.PaUnicodeFaced(sub, buf, unicode)
-			c = end
+		var shaped *port.Cells = port.NewCells()
+		if mlShapeToken(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, usedSize, usedStyle, flags, cps, original, auto, left, right, glyphs, unicode, shaped) < 0 {
+			return -1
 		}
-		width = lu.LuAdd(width, right)
+		width = port.CellsAt(shaped, 0)
+		asc = port.CellsAt(shaped, 1)
+		desc = port.CellsAt(shaped, 2)
+		italic = port.CellsAt(shaped, 3)
+		mode |= port.CellsAt(shaped, 4)
 	} else if mathdata.MdKind(nodes, text, el, mathdata.MnMspace()) == 1 {
 		width = mlLengthAttr(nodes, attrs, text, el, mathdata.MnWidth(), usedSize, 0, font)
 		asc = mlLengthAttr(nodes, attrs, text, el, mathdata.MnHeight(), usedSize, 0, font)
@@ -1797,13 +2464,22 @@ func mlWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, ro
 		if desc < 0 {
 			desc = 0
 		}
+	} else if mathdata.MdKind(nodes, text, el, mathdata.MnMglyph()) == 1 {
+		var glyphBox *port.Cells = port.NewCells()
+		if mlGlyph(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, usedSize, usedStyle, font, glyphs, unicode, glyphBox) < 0 {
+			return -1
+		}
+		width = port.CellsAt(glyphBox, 0)
+		asc = port.CellsAt(glyphBox, 1)
+		desc = port.CellsAt(glyphBox, 2)
+		mode |= port.CellsAt(glyphBox, 3)
 	} else {
 		var child int32 = dom.NodeAt(nodes, el, dom.NfFirst())
 		var children int32 = 0
 		var nth int32 = 0
 		var elements int32 = 0
 		var childBoxes *port.Cells = port.NewCells()
-		var schema int32 = mlSchema(nodes, text, el)
+		var schema int32 = mlWalkSchema(nodes, attrs, text, el)
 		var childBoxStart int32 = port.CellsLen(boxes)
 		var childGlyphStart int32 = port.CellsLen(glyphs)
 		var pass int32 = 0
@@ -1844,7 +2520,7 @@ func mlWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, ro
 						childPosition = position
 						childCount = count
 					}
-					if mathdata.MdKind(nodes, text, el, mathdata.MnMtr()) == 1 {
+					if (mathdata.MdKind(nodes, text, el, mathdata.MnMtr()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnMlabeledtr()) == 1) {
 						childPosition = 0
 						childCount = 1
 					}
@@ -1970,8 +2646,13 @@ func mlWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, ro
 				pass = 2
 			}
 		}
+		if mathdata.MdKind(nodes, text, el, mathdata.MnMfenced()) == 1 {
+			if mlFenced(t, rows, nodes, attrs, text, faces, ff, fnm, ftx, cover, ranges, memo, el, ctx, face, usedSize, usedDepth, usedStyle, childBoxes, boxes, glyphs, unicode) < 0 {
+				return -1
+			}
+		}
 		port.CellsSet(boxes, (row*16)+11, port.CellsLen(glyphs))
-		if (mathdata.MdKind(nodes, text, el, mathdata.MnMtable()) == 1) || ((mathdata.MdKind(nodes, text, el, mathdata.MnMtr()) == 1) && (mathdata.MdKind(nodes, text, mathParent, mathdata.MnMtable()) == 1)) {
+		if (mathdata.MdKind(nodes, text, el, mathdata.MnMtable()) == 1) || (((mathdata.MdKind(nodes, text, el, mathdata.MnMtr()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnMlabeledtr()) == 1)) && (mathdata.MdKind(nodes, text, mathParent, mathdata.MnMtable()) == 1)) {
 			var mt int32 = 0
 			var mw int32 = 0
 			var ma int32 = 0
@@ -1988,12 +2669,23 @@ func mlWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, ro
 			mlPutBox(boxes, row, mw, ma, md, 0, 128, 0, 0, mm)
 			if mathdata.MdKind(nodes, text, el, mathdata.MnMtable()) == 1 {
 				var tableAxis int32 = MlConstant(font, ctx, 5, usedSize)
-				if mathmatrix.MxLayout(nodes, attrs, text, t, rows, font, usedSize, tableAxis, row, childBoxes, boxes, glyphs) < 0 {
+				var labelSide int32 = mlLabelSide(nodes, attrs, text, el)
+				var labelSpace int32 = mlLengthAttr(nodes, attrs, text, el, mathdata.MnMinlabelspacing(), usedSize, lu.LuScale(usedSize, 4, 5), font)
+				var tableRoom int32 = mlTableRoom(work, el)
+				if mathmatrix.MxLayout(nodes, attrs, text, t, rows, font, usedSize, tableAxis, row, childBoxes, boxes, glyphs, labelSide, labelSpace, tableRoom) < 0 {
 					return -1
 				}
 			}
 		} else if mlCompose(nodes, attrs, text, el, row, schema, childBoxes, font, ctx, usedSize, usedStyle, cramped, face, faces, boxes, glyphs, unicode, mode) < 0 {
 			return -1
+		}
+		if mathdata.MdKind(nodes, text, el, mathdata.MnMenclose()) == 1 {
+			MlEnclose(nodes, attrs, text, el, row, font, ctx, usedSize, boxes, glyphs)
+		}
+		if (el == port.CellsAt(work, 2)) && ((schema == 0) && (mathdata.MdKind(nodes, text, el, mathdata.MnMfenced()) == 0)) {
+			if ((mathdata.MdMath(nodes, el) == 1) || ((mathdata.MdKind(nodes, text, el, mathdata.MnMrow()) == 1) || (mathdata.MdKind(nodes, text, el, mathdata.MnMstyle()) == 1))) && (port.CellsAt(work, 1) > 0) {
+				MlBreak(nodes, attrs, text, row, childBoxes, font, usedSize, port.CellsAt(work, 1), boxes, glyphs)
+			}
 		}
 		width = MlAt(boxes, row, 1)
 		asc = MlAt(boxes, row, 2)
@@ -2096,7 +2788,7 @@ func mlWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, ro
 	return row
 }
 
-func MlLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, root int32, size int32, boxes *port.Cells, glyphs *port.Cells, unicode *port.Cells) int32 {
+func MlLayoutIn(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, root int32, size int32, available int32, boxes *port.Cells, glyphs *port.Cells, unicode *port.Cells) int32 {
 	port.CellsDrop(boxes, 0)
 	port.CellsDrop(glyphs, 0)
 	if (mathdata.MdMath(nodes, el) == 0) || (int32(len(faces)) == 0) {
@@ -2108,9 +2800,19 @@ func MlLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, 
 	}
 	var work *port.Cells = port.NewCells()
 	port.CellsPush(work, 0)
+	port.CellsPush(work, available)
+	if available > 0 {
+		port.CellsPush(work, MlBreakTarget(t, rows, nodes, attrs, text, el))
+	} else {
+		port.CellsPush(work, -1)
+	}
 	var result int32 = mlWalk(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, 0, compact, 0, 1, 0, 0, 0, 0, -1, -1, -1, work, boxes, glyphs, unicode)
 	if port.CellsLen(glyphs) > 114688 {
 		return -1
 	}
 	return result
+}
+
+func MlLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, el int32, root int32, size int32, boxes *port.Cells, glyphs *port.Cells, unicode *port.Cells) int32 {
+	return MlLayoutIn(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, -1, boxes, glyphs, unicode)
 }

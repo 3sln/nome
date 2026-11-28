@@ -29,6 +29,7 @@ use crate::nome::shape::*;
 use crate::nome::tagged::*;
 use crate::nome::transformpaint::*;
 use crate::nome::trig::*;
+use crate::nome::vectorpath::*;
 use crate::nome::wm::*;
 
 pub fn bg_stride() -> i32 {
@@ -594,6 +595,65 @@ pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port:
     }
     return wrote;
 }
+pub(crate) fn db_kappa(v: i32) -> i32 {
+    return (((v as i64) * (36195 as i64)) / (65536 as i64)) as i32;
+}
+pub(crate) fn db_math_stroke(runs: &mut crate::port::Cells, r: i32, x: i32, y: i32, space: i32, colour: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    let kind: i32 = crate::port::cells_at(runs, r + 6) % 16;
+    let width: i32 = (crate::port::cells_at(runs, r + 6) / 16) * 16;
+    let x0: i32 = (x + crate::port::cells_at(runs, r + 3)) * 16;
+    let y0: i32 = (y + crate::port::cells_at(runs, r + 4)) * 16;
+    let dx: i32 = crate::port::cells_at(runs, r + 5) * 16;
+    let dy: i32 = crate::port::cells_at(runs, r + 2) * 16;
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if kind == 1 {
+        vp_move(path, x0, y0);
+        vp_line(path, x0 + dx, y0 + dy);
+    }
+    if kind == 2 {
+        let rx: i32 = dx / 2;
+        let ry: i32 = dy / 2;
+        let cx: i32 = x0 + rx;
+        let cy: i32 = y0 + ry;
+        let kx: i32 = db_kappa(rx);
+        let ky: i32 = db_kappa(ry);
+        vp_move(path, cx + rx, cy);
+        vp_cubic(path, cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry);
+        vp_cubic(path, cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy);
+        vp_cubic(path, cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry);
+        vp_cubic(path, cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy);
+        vp_close(path);
+    }
+    if kind == 3 {
+        let mut radius: i32 = dy / 4;
+        let x1: i32 = x0 + dx;
+        let y1: i32 = y0 + dy;
+        if (dx / 4) < radius {
+            radius = dx / 4;
+        }
+        let k: i32 = radius - db_kappa(radius);
+        vp_move(path, x0 + radius, y0);
+        vp_line(path, x1 - radius, y0);
+        vp_cubic(path, x1 - k, y0, x1, y0 + k, x1, y0 + radius);
+        vp_line(path, x1, y1 - radius);
+        vp_cubic(path, x1, y1 - k, x1 - k, y1, x1 - radius, y1);
+        vp_line(path, x0 + radius, y1);
+        vp_cubic(path, x0 + k, y1, x0, y1 - k, x0, y1 - radius);
+        vp_line(path, x0, y0 + radius);
+        vp_cubic(path, x0, y0 + k, x0 + k, y0, x0 + radius, y0);
+        vp_close(path);
+    }
+    if kind == 4 {
+        let c: i32 = (dx * 4) / 3;
+        vp_move(path, x0, y0);
+        vp_cubic(path, x0 + c, y0 + (dy / 4), x0 + c, (y0 + dy) - (dy / 4), x0, y0 + dy);
+    }
+    if crate::port::cells_len(path) == 0 {
+        return 0;
+    }
+    dl_put_stroke(tape, space, colour, width, 0, 0, 262144, 0, &mut crate::port::Cells::new(), path);
+    return 1;
+}
 pub(crate) fn db_math(runs: &mut crate::port::Cells, start: i32, x: i32, y: i32, space: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let count: i32 = crate::port::cells_at(runs, start);
     let mut i: i32 = 0;
@@ -604,7 +664,9 @@ pub(crate) fn db_math(runs: &mut crate::port::Cells, start: i32, x: i32, y: i32,
         let size: i32 = crate::port::cells_at(runs, r + 2);
         let colour: i32 = crate::port::cells_at(runs, r + 7);
         let mut end: i32 = i + 1;
-        if key < 0 {
+        if key == -4 {
+            db_math_stroke(runs, r, x, y, space, colour, tape);
+        } else if key < 0 {
             db_rect(quad, x + crate::port::cells_at(runs, r + 3), y + crate::port::cells_at(runs, r + 4), crate::port::cells_at(runs, r + 5), size);
             dl_put_fill(tape, ra_nonzero(), space, colour, quad);
         } else if crate::port::cells_at(runs, r + 5) < 0 {

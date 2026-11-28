@@ -55,7 +55,11 @@ func MpParagraph(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var math *port.Cells = port.NewCells()
 	var glyphs *port.Cells = port.NewCells()
 	var size int32 = usedlen.UlFontSize(sizes, el, root)
-	var result int32 = mathlayout.MlLayout(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, math, glyphs, uni)
+	var room int32 = available
+	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtInline() {
+		room = -1
+	}
+	var result int32 = mathlayout.MlLayoutIn(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, room, math, glyphs, uni)
 	if result < 0 {
 		textsV[(box*dlbuild.TxStride())+9] = -1156008
 		port.CellsPush(wrote, box)
@@ -98,7 +102,7 @@ func MpParagraph(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		if port.CellsAt(glyphs, g+1) == -3 {
 			colourSlot = port.CellsAt(glyphs, g+6)
 		}
-		if ((port.CellsAt(glyphs, g+1) >= 0) || ((port.CellsAt(glyphs, g+2) > 0) && (port.CellsAt(glyphs, g+5) > 0))) && ((paintfill.PfHidden(t, rows, nodes, node) == 0) && (paintfill.PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), paint, node, colourSlot) == 1)) {
+		if (((port.CellsAt(glyphs, g+1) >= 0) || (port.CellsAt(glyphs, g+1) == -4)) || ((port.CellsAt(glyphs, g+2) > 0) && (port.CellsAt(glyphs, g+5) > 0))) && ((paintfill.PfHidden(t, rows, nodes, node) == 0) && (paintfill.PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), paint, node, colourSlot) == 1)) {
 			var word int32 = port.CellsAt(paint, 0)
 			count += 1
 			port.CellsPush(runs, node)

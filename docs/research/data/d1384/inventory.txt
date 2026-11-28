@@ -1,0 +1,3 @@
+1230 inputs, driver-go --stage=render, e86624f7 vs B20: 1229 byte-identical, 1 differ
+differ test/clip/filter-effects-1.html
+test/clip/filter-effects-1.html changes by design: it holds 21 <mfenced open=[ close=]> matrices, which now draw their fences. No document without a B20 construction changed (every math report included). Base driver-go built at e86624f7; after = this change before its rebase onto 94fc8ea2 (the rebase touched no kin/math* or mathpass/tagged/dlbuild B20 hunk).

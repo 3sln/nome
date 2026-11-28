@@ -16249,6 +16249,78 @@ func main() {
         check("math10: authored formula alternative reaches PDF",fmt.Sprint(bytes.Contains(tagged,[]byte("/Alt "+pdfWideText("calibration")))),"true")
         altOnly:=inflated(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math alttext="fallback label"><mi>x</mi></math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}))
         check("math10: alttext is used without aria-label",fmt.Sprint(bytes.Contains(altOnly,[]byte("/Alt "+pdfWideText("fallback label")))),"true")
+        // B20: MathML 3 Full beyond Core, display breaking and spoken
+        // alternatives. Written before the implementation: RED on e86624f7.
+        {
+            rule:=otmath.OmConstant(mathFont,ctx,38);t:=(rule*2048+500)/1000;p:=3*t;line:=4*t
+            x:=meta(eng,frame,`<math id=q><mi>x</mi></math>`);xa:=x[3];xd:=x[2]-x[3]
+            enc:=func(n string)string{m:=meta(eng,frame,`<math id=q><menclose notation="`+n+`"><mi>x</mi></menclose></math>`);if len(m)!=4{return "missing"};return fmt.Sprint(m[1]-x[1],m[2]-x[2],m[3]-x[3])}
+            check("b20: menclose box pads every side by p+t (3t gap, t line)",enc("box"),fmt.Sprint(2*line,2*line,line))
+            check("b20: menclose left draws one side and keeps a vertical gap",enc("left"),fmt.Sprint(line,2*p,p))
+            check("b20: menclose top",enc("top"),fmt.Sprint(2*p,line,line))
+            check("b20: menclose bottom",enc("bottom"),fmt.Sprint(2*p,line,0))
+            check("b20: menclose actuarial is top and right",enc("actuarial"),fmt.Sprint(line+p,line+p,line))
+            check("b20: menclose madruwb is right and bottom",enc("madruwb"),fmt.Sprint(line+p,line+p,p))
+            check("b20: menclose roundedbox pads like box",enc("roundedbox"),fmt.Sprint(2*line,2*line,line))
+            for _,n:=range []string{"updiagonalstrike","downdiagonalstrike","verticalstrike","horizontalstrike"}{check("b20: menclose "+n+" strikes without padding",enc(n),"0 0 0")}
+            ex:=p+t+((x[1]+2*p)*2071+5000)/10000;ey:=p+t+((xa+xd+2*p)*2071+5000)/10000
+            check("b20: menclose circle circumscribes the padded content",enc("circle"),fmt.Sprint(2*ex,2*ey,ey))
+            arc:=(xa+xd+line)/5+t
+            check("b20: menclose longdiv (the default) adds its arc and bar",enc("longdiv"),fmt.Sprint(arc+2*p,line,line))
+            dflt:=meta(eng,frame,`<math id=q><menclose><mi>x</mi></menclose></math>`);ld:=meta(eng,frame,`<math id=q><menclose notation="longdiv"><mi>x</mi></menclose></math>`)
+            check("b20: menclose without notation is longdiv",fmt.Sprint(dflt),fmt.Sprint(ld))
+            slant:=(xa+xd+line)/2
+            check("b20: menclose phasorangle slants up the left",enc("phasorangle"),fmt.Sprint(slant+2*p,line,0))
+            check("b20: menclose radical is msqrt",fmt.Sprint(meta(eng,frame,`<math id=q><menclose notation="radical"><mi>x</mi></menclose></math>`)),fmt.Sprint(meta(eng,frame,`<math id=q><msqrt><mi>x</mi></msqrt></math>`)))
+            check("b20: menclose notations combine",enc("box  circle"),fmt.Sprint(2*ex,2*ey,ey))
+            mops:=func(body string)string{d:=eng.Expand(frame+body);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64});tape:=port.NewCells();pr.DisplayList(eng,d,0,tape);f,s:=0,0;for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlFill(){f++};if displaylist.DlOp(tape,at)==displaylist.DlStroke(){s++}};return fmt.Sprint(f,s)}
+            for _,tc:=range []struct{n,want string}{{"box","4 0"},{"circle","0 1"},{"roundedbox","0 1"},{"longdiv","1 1"},{"updiagonalstrike","0 1"},{"downdiagonalstrike","0 1"},{"verticalstrike","1 0"},{"horizontalstrike","1 0"},{"phasorangle","1 1"},{"box circle updiagonalstrike","4 2"},{"","0 0"}}{
+                check("b20: menclose "+tc.n+" paints native rules and strokes",mops(`<math><menclose notation="`+tc.n+`"><mi>x</mi></menclose></math>`),tc.want)
+            }
+            circlePDF:=render(`<math><menclose notation="circle"><mi>x</mi></menclose></math>`)
+            check("b20: a circle is a native stroked cubic path, not an image",fmt.Sprint(bytes.Contains(circlePDF,[]byte(" c\n"))&&bytes.Contains(circlePDF,[]byte("S\n"))&&!bytes.Contains(circlePDF,[]byte("/Subtype /Image"))),"true")
+            same:=func(a,b string)string{return fmt.Sprint(fmt.Sprint(meta(eng,frame,`<math id=q>`+a+`</math>`))==fmt.Sprint(meta(eng,frame,`<math id=q>`+b+`</math>`)),fmt.Sprint(points(`<math>`+a+`</math>`))==fmt.Sprint(points(`<math>`+b+`</math>`)))}
+            check("b20: mfenced is its MathML 3 expansion",same(`<mfenced><mi>a</mi><mi>b</mi></mfenced>`,`<mrow><mo>(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>)</mo></mrow>`),"true true")
+            check("b20: mfenced fences stretch like authored ones",same(`<mfenced><mfrac><mi>a</mi><mi>b</mi></mfrac></mfenced>`,`<mrow><mo>(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>)</mo></mrow>`),"true true")
+            check("b20: mfenced separators repeat their last character",same(`<mfenced open="[" close="]" separators="; |"><mi>a</mi><mi>b</mi><mi>c</mi><mi>d</mi></mfenced>`,`<mrow><mo>[</mo><mi>a</mi><mo>;</mo><mi>b</mi><mo>|</mo><mi>c</mi><mo>|</mo><mi>d</mi><mo>]</mo></mrow>`),"true true")
+            check("b20: a tall non-stretchy separator sets the fences' stretch target",same(`<mstyle displaystyle="true"><mfenced separators="&#x2211;"><mi>a</mi><mi>b</mi></mfenced></mstyle>`,`<mstyle displaystyle="true"><mrow><mo>(</mo><mi>a</mi><mo>&#x2211;</mo><mi>b</mi><mo>)</mo></mrow></mstyle>`),"true true")
+            check("b20: mfenced with empty fences and separators is its children",same(`<mfenced open="" close="" separators=""><mi>a</mi><mi>b</mi></mfenced>`,`<mrow><mi>a</mi><mi>b</mi></mrow>`),"true true")
+            nine:=cmap.GlyphFor(mathFont,'9');nineW:=meta(eng,frame,`<math id=q><mn>9</mn></math>`)[1];xg:=int32(3354)
+            labeled:=points(`<math display=block><mtable><mlabeledtr><mtd><mn>9</mn></mtd><mtd><mi>x</mi></mtd></mlabeledtr></mtable></math>`)
+            got:="missing";if len(labeled[nine])==1&&len(labeled[xg])==1{got=fmt.Sprint(labeled[nine][0][0],labeled[nine][0][1]==labeled[xg][0][1])}
+            check("b20: an equation label sits at the column's end edge on its row's baseline",got,fmt.Sprint(400*64-nineW-819," true"))
+            leftLabel:=points(`<math display=block><mtable side=left><mlabeledtr><mtd><mn>9</mn></mtd><mtd><mi>x</mi></mtd></mlabeledtr></mtable></math>`)
+            got="missing";if len(leftLabel[nine])==1&&len(leftLabel[xg])==1{got=fmt.Sprint(leftLabel[nine][0][0],leftLabel[xg][0][0]>200*64-2048)}
+            check("b20: side=left puts the label at the start edge and keeps the table centred",got,"819 true")
+            plainRow:=points(`<math display=block><mtable><mtr><mtd><mi>x</mi></mtd></mtr></mtable></math>`)
+            got="missing";if len(plainRow[xg])==1&&len(labeled[xg])==1{got=fmt.Sprint(plainRow[xg][0][0]==labeled[xg][0][0])}
+            check("b20: a label does not move a centred table that has room",got,"true")
+            long:=`<math id=q display=block>`+strings.Repeat(`<mi>a</mi><mo>+</mo>`,20)+`<mi>a</mi></math>`
+            wide:=meta(eng,frame,long);one:=meta(eng,frame,`<math id=q display=block><mi>a</mi><mo>+</mo><mi>a</mi></math>`)
+            check("b20: a display formula wider than its column breaks into lines",fmt.Sprint(len(wide)==4&&wide[2]>2*one[2]),"true")
+            within:=true;for _,ps:=range points(long){for _,q:=range ps{if q[0]>=400*64{within=false}}}
+            check("b20: every glyph of the broken formula lies inside its column",fmt.Sprint(within),"true")
+            eq:=cmap.GlyphFor(mathFont,'=');ag:=int32(0);for g,ps:=range points(`<math><mi>a</mi></math>`){if len(ps)==1{ag=g}}
+            forced:=points(`<math display=block><mi>a</mi><mo linebreak="newline">=</mo><mi>b</mi></math>`)
+            got="missing";if len(forced[eq])==1&&len(forced[ag])==1{got=fmt.Sprint(forced[eq][0][0],forced[eq][0][1]>forced[ag][0][1])}
+            check("b20: linebreak=newline starts a line indented 2em before its operator",got,"4665 true")
+            shifted:=points(`<math display=block><mi>a</mi><mo linebreak="newline" indentshift="1em">=</mo><mi>b</mi></math>`)
+            got="missing";if len(shifted[eq])==1{got=fmt.Sprint(shifted[eq][0][0])}
+            check("b20: indentshift sets the continuation indent",got,"2617")
+            inline:=points(`<math><mi>a</mi><mo linebreak="newline">=</mo><mi>b</mi></math>`);row:=points(`<math><mi>a</mi><mo>=</mo><mi>b</mi></math>`)
+            check("b20: inline formulas do not break",fmt.Sprint(fmt.Sprint(inline)==fmt.Sprint(row)),"true")
+            fits:=points(`<math display=block><mi>a</mi><mo>+</mo><mi>b</mi></math>`);nobreak:=points(`<math display=block><mi>a</mi><mo linebreak="goodbreak">+</mo><mi>b</mi></math>`)
+            check("b20: a formula that fits is not broken at a goodbreak",fmt.Sprint(fmt.Sprint(fits)==fmt.Sprint(nobreak)),"true")
+            check("b20: mglyph sizes by width height and valign, reporting its unfetched image",fmt.Sprint(meta(eng,frame,`<math id=q><mglyph src="star.png" alt="star" width="1em" height="1em" valign="-.25em"/></math>`)),"[4 2048 2048 1536]")
+            star:=points(`<math><mglyph alt="*" width="1em" height="1em"/></math>`)
+            check("b20: mglyph draws its alt text while its image is not fetched",fmt.Sprint(len(star[cmap.GlyphFor(mathFont,'*')])),"1")
+            speak:=func(body,want string)string{pdf:=inflated(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math>`+body+`</math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}));return fmt.Sprint(bytes.Contains(pdf,[]byte("/Alt "+pdfWideText(want))))}
+            check("b20: a Formula without alttext reads its fraction",speak(`<mfrac><mi>a</mi><mi>b</mi></mfrac>`,"StartFraction a Over b EndFraction"),"true")
+            check("b20: scripts roots and named operators are spoken",speak(`<msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msqrt><mi>y</mi></msqrt>`,"x Superscript 2 Baseline plus StartRoot y EndRoot"),"true")
+            check("b20: mfenced is spoken with its implied fences",speak(`<mfenced><mi>a</mi><mi>b</mi></mfenced>`,"left-parenthesis a comma b right-parenthesis"),"true")
+            check("b20: an enclosure and a labelled table are spoken",speak(`<menclose notation="box"><mi>x</mi></menclose><mtable><mlabeledtr><mtd><mn>1</mn></mtd><mtd><mi>y</mi></mtd></mlabeledtr></mtable>`,"StartEnclose box x EndEnclose StartLayout Row 1 Label 1 Column 1 y EndLayout"),"true")
+            check("b20: invisible operators are silent and scripts of none are skipped",speak(`<mi>f</mi><mo>&#x2061;</mo><mmultiscripts><mi>x</mi><mn>1</mn><none/></mmultiscripts>`,"f x Subscript 1 Baseline"),"true")
+        }
     }
 
     // D1160: production CSS images, installed before implementing their paint.

@@ -147,7 +147,7 @@ pub(crate) fn mx_move(boxes: &mut crate::port::Cells, r#box: i32, mut glyphs: &m
     }
     return 0;
 }
-pub(crate) fn mx_grid(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, row_boxes: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut grid: &mut crate::port::Cells) -> i32 {
+pub(crate) fn mx_grid(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, row_boxes: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut grid: &mut crate::port::Cells, mut labels: &mut crate::port::Cells) -> i32 {
     let occupied: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut at: i32 = 0;
     let mut nr: i32 = 0;
@@ -166,11 +166,18 @@ pub(crate) fn mx_grid(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
         let mut cb: i32 = rb + 1;
         let mut end: i32 = crate::port::cells_len(boxes) / 16;
         let mut column: i32 = 0;
+        let mut label: i32 = md_kind(nodes, text, node, mn_mlabeledtr());
         if (nr + 1) < total {
             end = crate::port::cells_at(row_boxes, nr + 1);
         }
         while cb < end {
-            if node_at(nodes, mx_at(boxes, cb, 0), nf_parent()) == node {
+            if (label == 1) && (node_at(nodes, mx_at(boxes, cb, 0), nf_parent()) == node) {
+                crate::port::cells_push(labels, nr);
+                crate::port::cells_push(labels, cb);
+                label = 0;
+                cb += 1;
+            }
+            if (cb < end) && (node_at(nodes, mx_at(boxes, cb, 0), nf_parent()) == node) {
                 let cell_node: i32 = mx_at(boxes, cb, 0);
                 let mut span: i32 = mx_span(nodes, attrs, text, cell_node, mn_columnspan(), 1, 256);
                 let mut rspan: i32 = mx_span(nodes, attrs, text, cell_node, mn_rowspan(), 1, 65534);
@@ -219,7 +226,8 @@ pub(crate) fn mx_grid(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     }
     return columns;
 }
-pub fn mx_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, font: &[u8], size: i32, axis: i32, table: i32, row_boxes: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells) -> i32 {
+pub fn mx_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, font: &[u8], size: i32, axis: i32, table: i32, row_boxes: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells, side: i32, label_space: i32, edge_room: i32) -> i32 {
+    let labels: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let grid: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cols: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -231,7 +239,7 @@ pub fn mx_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
     let xs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let count: i32 = crate::port::cells_len(row_boxes);
-    let columns: i32 = mx_grid(nodes, attrs, text, row_boxes, boxes, grid);
+    let columns: i32 = mx_grid(nodes, attrs, text, row_boxes, boxes, grid, labels);
     let el: i32 = mx_at(boxes, table, 0);
     let ex: i32 = lu_scale(x_height(font), size * 16, units_per_em(font));
     let sx: i32 = mx_length(t, rows, el, us_border_spacing(), size, ex, 0, 0);
@@ -276,6 +284,16 @@ pub fn mx_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
             crate::port::cells_set(descents, row, d);
         }
         i += 5;
+    }
+    i = 0;
+    while i < crate::port::cells_len(labels) {
+        let lr: i32 = crate::port::cells_at(labels, i);
+        let lb: i32 = crate::port::cells_at(labels, i + 1);
+        let la: i32 = mx_max(crate::port::cells_at(ascents, lr), mx_at(boxes, lb, 2));
+        let ld: i32 = mx_max(crate::port::cells_at(descents, lr), mx_at(boxes, lb, 3));
+        crate::port::cells_set(ascents, lr, la);
+        crate::port::cells_set(descents, lr, ld);
+        i += 2;
     }
     let want: i32 = mx_length(t, rows, el, us_width(), size, ex, -1, 0);
     let width: i32 = ta_layout(cols, cells, sx, want, 0, 1200000000, mins, maxs, widths);
@@ -363,6 +381,50 @@ pub fn mx_layout(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
         i += 5;
     }
     crate::port::cells_set(boxes, (table * 16) + 1, width);
+    if crate::port::cells_len(labels) > 0 {
+        let mut lw: i32 = 0;
+        let mut tx: i32 = 0;
+        let mut total: i32 = 0;
+        let mut k: i32 = 0;
+        let spaced: i32 = width + label_space;
+        while k < crate::port::cells_len(labels) {
+            let lb2: i32 = crate::port::cells_at(labels, k + 1);
+            lw = mx_max(lw, mx_at(boxes, lb2, 1) + mx_at(boxes, lb2, 5));
+            k += 2;
+        }
+        total = spaced + lw;
+        if side == 1 {
+            tx = lw + label_space;
+        }
+        if edge_room > total {
+            tx = (edge_room - width) / 2;
+            if (side == 0) && ((tx + spaced) > (edge_room - lw)) {
+                tx = edge_room - (spaced + lw);
+            }
+            if (side == 1) && (tx < (lw + label_space)) {
+                tx = lw + label_space;
+            }
+            total = edge_room;
+        }
+        k = 0;
+        while k < crate::port::cells_len(grid) {
+            mx_move(boxes, crate::port::cells_at(grid, k), glyphs, tx, 0);
+            k += 5;
+        }
+        k = 0;
+        while k < crate::port::cells_len(labels) {
+            let lr2: i32 = crate::port::cells_at(labels, k);
+            let lb3: i32 = crate::port::cells_at(labels, k + 1);
+            let mut lx: i32 = 0;
+            let ly: i32 = (crate::port::cells_at(ys, lr2) + crate::port::cells_at(ascents, lr2)) - ascent;
+            if side == 0 {
+                lx = total - (mx_at(boxes, lb3, 1) + mx_at(boxes, lb3, 5));
+            }
+            mx_move(boxes, lb3, glyphs, lx, ly);
+            k += 2;
+        }
+        crate::port::cells_set(boxes, (table * 16) + 1, total);
+    }
     crate::port::cells_set(boxes, (table * 16) + 2, ascent);
     crate::port::cells_set(boxes, (table * 16) + 3, height - ascent);
     return 0;

@@ -40,7 +40,11 @@ pub fn mp_paragraph(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let math: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let glyphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let size: i32 = ul_font_size(sizes, el, root);
-    let result: i32 = ml_layout(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, math, glyphs, uni);
+    let mut room: i32 = available;
+    if bx_at(boxes, r#box, bf_outer()) == ot_inline() {
+        room = -1;
+    }
+    let result: i32 = ml_layout_in(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, room, math, glyphs, uni);
     if result < 0 {
         crate::port::cells_set(texts, (r#box * tx_stride()) + 9, -1156008);
         crate::port::cells_push(wrote, r#box);
@@ -83,7 +87,7 @@ pub fn mp_paragraph(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
         if crate::port::cells_at(glyphs, g + 1) == -3 {
             colour_slot = crate::port::cells_at(glyphs, g + 6);
         }
-        if ((crate::port::cells_at(glyphs, g + 1) >= 0) || ((crate::port::cells_at(glyphs, g + 2) > 0) && (crate::port::cells_at(glyphs, g + 5) > 0))) && ((pf_hidden(t, rows, nodes, node) == 0) && (pf_colour(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), paint, node, colour_slot) == 1)) {
+        if (((crate::port::cells_at(glyphs, g + 1) >= 0) || (crate::port::cells_at(glyphs, g + 1) == -4)) || ((crate::port::cells_at(glyphs, g + 2) > 0) && (crate::port::cells_at(glyphs, g + 5) > 0))) && ((pf_hidden(t, rows, nodes, node) == 0) && (pf_colour(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), paint, node, colour_slot) == 1)) {
             let word: i32 = crate::port::cells_at(paint, 0);
             count += 1;
             crate::port::cells_push(runs, node);

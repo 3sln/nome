@@ -165,7 +165,7 @@ func mxMove(boxes *port.Cells, box int32, glyphs *port.Cells, x int32, y int32) 
 	return 0
 }
 
-func mxGrid(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rowBoxes *port.Cells, boxes *port.Cells, grid *port.Cells) int32 {
+func mxGrid(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rowBoxes *port.Cells, boxes *port.Cells, grid *port.Cells, labels *port.Cells) int32 {
 	rowBoxesV := rowBoxes.V
 	boxesV := boxes.V
 	var occupied *port.Cells = port.NewCells()
@@ -186,11 +186,18 @@ func mxGrid(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rowBoxes *po
 		var cb int32 = rb + 1
 		var end int32 = int32(len(boxesV)) / 16
 		var column int32 = 0
+		var label int32 = mathdata.MdKind(nodes, text, node, mathdata.MnMlabeledtr())
 		if (nr + 1) < total {
 			end = rowBoxesV[nr+1]
 		}
 		for cb < end {
-			if dom.NodeAt(nodes, mxAt(boxes, cb, 0), dom.NfParent()) == node {
+			if (label == 1) && (dom.NodeAt(nodes, mxAt(boxes, cb, 0), dom.NfParent()) == node) {
+				port.CellsPush(labels, nr)
+				port.CellsPush(labels, cb)
+				label = 0
+				cb += 1
+			}
+			if (cb < end) && (dom.NodeAt(nodes, mxAt(boxes, cb, 0), dom.NfParent()) == node) {
 				var cellNode int32 = mxAt(boxes, cb, 0)
 				var span int32 = MxSpan(nodes, attrs, text, cellNode, mathdata.MnColumnspan(), 1, 256)
 				var rspan int32 = MxSpan(nodes, attrs, text, cellNode, mathdata.MnRowspan(), 1, 65534)
@@ -240,9 +247,10 @@ func mxGrid(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rowBoxes *po
 	return columns
 }
 
-func MxLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, font []byte, size int32, axis int32, table int32, rowBoxes *port.Cells, boxes *port.Cells, glyphs *port.Cells) int32 {
+func MxLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, font []byte, size int32, axis int32, table int32, rowBoxes *port.Cells, boxes *port.Cells, glyphs *port.Cells, side int32, labelSpace int32, edgeRoom int32) int32 {
 	rowBoxesV := rowBoxes.V
 	boxesV := boxes.V
+	var labels *port.Cells = port.NewCells()
 	var grid *port.Cells = port.NewCells()
 	var cols *port.Cells = port.NewCells()
 	var cells *port.Cells = port.NewCells()
@@ -254,7 +262,7 @@ func MxLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, 
 	var xs *port.Cells = port.NewCells()
 	var ys *port.Cells = port.NewCells()
 	var count int32 = int32(len(rowBoxesV))
-	var columns int32 = mxGrid(nodes, attrs, text, rowBoxes, boxes, grid)
+	var columns int32 = mxGrid(nodes, attrs, text, rowBoxes, boxes, grid, labels)
 	var el int32 = mxAt(boxes, table, 0)
 	var ex int32 = lu.LuScale(metrics.XHeight(font), size*16, metrics.UnitsPerEm(font))
 	var sx int32 = MxLength(t, rows, el, usedtext.UsBorderSpacing(), size, ex, 0, 0)
@@ -299,6 +307,16 @@ func MxLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, 
 			port.CellsSet(descents, row, d)
 		}
 		i += 5
+	}
+	i = 0
+	for i < port.CellsLen(labels) {
+		var lr int32 = port.CellsAt(labels, i)
+		var lb int32 = port.CellsAt(labels, i+1)
+		var la int32 = mxMax(port.CellsAt(ascents, lr), mxAt(boxes, lb, 2))
+		var ld int32 = mxMax(port.CellsAt(descents, lr), mxAt(boxes, lb, 3))
+		port.CellsSet(ascents, lr, la)
+		port.CellsSet(descents, lr, ld)
+		i += 2
 	}
 	var want int32 = MxLength(t, rows, el, usedtext.UsWidth(), size, ex, -1, 0)
 	var width int32 = tableauto.TaLayout(cols, cells, sx, want, 0, 1200000000, mins, maxs, widths)
@@ -386,6 +404,50 @@ func MxLayout(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, 
 		i += 5
 	}
 	boxesV[(table*16)+1] = width
+	if port.CellsLen(labels) > 0 {
+		var lw int32 = 0
+		var tx int32 = 0
+		var total int32 = 0
+		var k int32 = 0
+		var spaced int32 = width + labelSpace
+		for k < port.CellsLen(labels) {
+			var lb2 int32 = port.CellsAt(labels, k+1)
+			lw = mxMax(lw, mxAt(boxes, lb2, 1)+mxAt(boxes, lb2, 5))
+			k += 2
+		}
+		total = spaced + lw
+		if side == 1 {
+			tx = lw + labelSpace
+		}
+		if edgeRoom > total {
+			tx = (edgeRoom - width) / 2
+			if (side == 0) && ((tx + spaced) > (edgeRoom - lw)) {
+				tx = edgeRoom - (spaced + lw)
+			}
+			if (side == 1) && (tx < (lw + labelSpace)) {
+				tx = lw + labelSpace
+			}
+			total = edgeRoom
+		}
+		k = 0
+		for k < port.CellsLen(grid) {
+			mxMove(boxes, port.CellsAt(grid, k), glyphs, tx, 0)
+			k += 5
+		}
+		k = 0
+		for k < port.CellsLen(labels) {
+			var lr2 int32 = port.CellsAt(labels, k)
+			var lb3 int32 = port.CellsAt(labels, k+1)
+			var lx int32 = 0
+			var ly int32 = (port.CellsAt(ys, lr2) + port.CellsAt(ascents, lr2)) - ascent
+			if side == 0 {
+				lx = total - (mxAt(boxes, lb3, 1) + mxAt(boxes, lb3, 5))
+			}
+			mxMove(boxes, lb3, glyphs, lx, ly)
+			k += 2
+		}
+		boxesV[(table*16)+1] = total
+	}
 	boxesV[(table*16)+2] = ascent
 	boxesV[(table*16)+3] = (height - ascent)
 	return 0

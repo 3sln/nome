@@ -33,7 +33,11 @@ public static class Mathpass {
         nome.Port.Cells math = nome.Port.NewCells();
         nome.Port.Cells glyphs = nome.Port.NewCells();
         int size = Usedlen.UlFontSize(sizes, el, root);
-        int result = Mathlayout.MlLayout(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, math, glyphs, uni);
+        int room = available;
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) == Display.OtInline()) {
+            room = -1;
+        }
+        int result = Mathlayout.MlLayoutIn(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, room, math, glyphs, uni);
         if (result < 0) {
             nome.Port.CellsSet(texts, (box * Dlbuild.TxStride()) + 9, -1156008);
             nome.Port.CellsPush(wrote, box);
@@ -76,7 +80,7 @@ public static class Mathpass {
             if (nome.Port.CellsAt(glyphs, g + 1) == -3) {
                 colourSlot = nome.Port.CellsAt(glyphs, g + 6);
             }
-            if (((nome.Port.CellsAt(glyphs, g + 1) >= 0) || ((nome.Port.CellsAt(glyphs, g + 2) > 0) && (nome.Port.CellsAt(glyphs, g + 5) > 0))) && ((Paintfill.PfHidden(t, rows, nodes, node) == 0) && (Paintfill.PfColour(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), paint, node, colourSlot) == 1))) {
+            if ((((nome.Port.CellsAt(glyphs, g + 1) >= 0) || (nome.Port.CellsAt(glyphs, g + 1) == -4)) || ((nome.Port.CellsAt(glyphs, g + 2) > 0) && (nome.Port.CellsAt(glyphs, g + 5) > 0))) && ((Paintfill.PfHidden(t, rows, nodes, node) == 0) && (Paintfill.PfColour(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), paint, node, colourSlot) == 1))) {
                 int word = nome.Port.CellsAt(paint, 0);
                 count += 1;
                 nome.Port.CellsPush(runs, node);

@@ -39,7 +39,8 @@
             [nome.displaylist :refer [dl-transform dl-untransform dl-backdrop-root dl-unbackdrop-root dl-put-text-mode dl-put-untext-mode dl-fill-colour dl-glyph-space dl-actual-at dl-actual-count dl-glyphs dl-fill dl-clip-push dl-clip-pop dl-fill-path-at dl-fill-path-len dl-clip-path-at dl-fill-rule dl-clip-rule dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
-                                      dl-put-unclip dl-put-owner]]
+                                      dl-put-unclip dl-put-owner dl-put-stroke]]
+            [nome.vectorpath :refer [vp-move vp-line vp-cubic vp-close]]
             [nome.overflowpaint :refer [ov-start ov-cell ov-pick ov-next]]
             [nome.imagemeta :refer [im-clip-magic im-prefix im-find]]
             [nome.tagged :refer [st-enabled]]
@@ -684,6 +685,37 @@
           (set k (+ k 1))))
     (return wrote)))
 
+;; B20 menclose strokes (`ml-stroke`): kind + 16 * thickness in the face
+;; cell, start or top-left at x/y, dx in the Unicode cell, dy in the size.
+;; LU become vectorpath's 1/1024 px (x16); curves use the circle kappa
+;; 0.5523 (36195/65536). Butt caps, miter joins.
+(defn ^I32 db-kappa [^I32 v] (return (i32 (quot (* (i64 v) (i64 36195)) (i64 65536)))))
+(defn ^I32 db-math-stroke [^Cells runs ^I32 r ^I32 x ^I32 y ^I32 space ^I32 colour ^:mut ^Cells tape]
+ (let [^I32 kind (rem (cells-at runs (+ r 6)) 16) ^I32 width (* (quot (cells-at runs (+ r 6)) 16) 16)
+       ^I32 x0 (* (+ x (cells-at runs (+ r 3))) 16) ^I32 y0 (* (+ y (cells-at runs (+ r 4))) 16)
+       ^I32 dx (* (cells-at runs (+ r 5)) 16) ^I32 dy (* (cells-at runs (+ r 2)) 16) ^Cells path (new-cells)]
+  (if (== kind 1) (do (vp-move path x0 y0) (vp-line path (+ x0 dx) (+ y0 dy))))
+  (if (== kind 2)
+   (let [^I32 rx (quot dx 2) ^I32 ry (quot dy 2) ^I32 cx (+ x0 rx) ^I32 cy (+ y0 ry) ^I32 kx (db-kappa rx) ^I32 ky (db-kappa ry)]
+    (vp-move path (+ cx rx) cy)
+    (vp-cubic path (+ cx rx) (+ cy ky) (+ cx kx) (+ cy ry) cx (+ cy ry))
+    (vp-cubic path (- cx kx) (+ cy ry) (- cx rx) (+ cy ky) (- cx rx) cy)
+    (vp-cubic path (- cx rx) (- cy ky) (- cx kx) (- cy ry) cx (- cy ry))
+    (vp-cubic path (+ cx kx) (- cy ry) (+ cx rx) (- cy ky) (+ cx rx) cy) (vp-close path)))
+  (if (== kind 3)
+   (let [^:mut ^I32 radius (quot dy 4) ^I32 x1 (+ x0 dx) ^I32 y1 (+ y0 dy)]
+    (if (< (quot dx 4) radius) (set radius (quot dx 4)))
+    (let [^I32 k (- radius (db-kappa radius))]
+     (vp-move path (+ x0 radius) y0) (vp-line path (- x1 radius) y0)
+     (vp-cubic path (- x1 k) y0 x1 (+ y0 k) x1 (+ y0 radius)) (vp-line path x1 (- y1 radius))
+     (vp-cubic path x1 (- y1 k) (- x1 k) y1 (- x1 radius) y1) (vp-line path (+ x0 radius) y1)
+     (vp-cubic path (+ x0 k) y1 x0 (- y1 k) x0 (- y1 radius)) (vp-line path x0 (+ y0 radius))
+     (vp-cubic path x0 (+ y0 k) (+ x0 k) y0 (+ x0 radius) y0) (vp-close path))))
+  (if (== kind 4)
+   (let [^I32 c (quot (* dx 4) 3)]
+    (vp-move path x0 y0) (vp-cubic path (+ x0 c) (+ y0 (quot dy 4)) (+ x0 c) (- (+ y0 dy) (quot dy 4)) x0 (+ y0 dy))))
+  (if (== (cells-len path) 0) (return 0))
+  (dl-put-stroke tape space colour width 0 0 262144 0 (new-cells) path)) (return 1))
 ;; Slice 11 resolved atomic mathematics. Eight cells per paint record:
 ;; node, faced key (-1 rule), size/rule-height, x, y, Unicode/rule-width,
 ;; face, colour. Layout, font selection and rule geometry are already done.
@@ -692,6 +724,7 @@
   (while (< i count)
    (let [^I32 r (+ (+ start 1) (* i 8)) ^I32 key (cells-at runs (+ r 1)) ^I32 size (cells-at runs (+ r 2))
          ^I32 colour (cells-at runs (+ r 7)) ^:mut ^I32 end (+ i 1)]
+    (if (== key -4) (db-math-stroke runs r x y space colour tape)
     (if (< key 0)
      (do (db-rect quad (+ x (cells-at runs (+ r 3))) (+ y (cells-at runs (+ r 4))) (cells-at runs (+ r 5)) size)
          (dl-put-fill tape (ra-nonzero) space colour quad))
@@ -715,7 +748,7 @@
         (let [^I32 at (+ (+ start 1) (* g 8))]
          (cells-push quad (rem (cells-at runs (+ at 1)) 65536))
          (cells-push quad (+ x (cells-at runs (+ at 3)))) (cells-push quad (+ y (cells-at runs (+ at 4)))) (set g (+ g 1)))))
-      (dl-put-glyphs tape (cells-at runs (+ r 6)) size space colour quad))))
+      (dl-put-glyphs tape (cells-at runs (+ r 6)) size space colour quad)))))
     (set wrote (+ wrote 1)) (set i end))) (return wrote)))
 
 ;; Whether a cluster's characters hold a space a reader splits words at: a run

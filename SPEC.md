@@ -3064,6 +3064,86 @@ independent references are recorded in
 The remaining SVG input slices and precise limits are tracked in
 [the SVG design and results](docs/research/svg-mathml.md).
 
+**MathML beyond Core (B20).** nome lays out four MathML 3 Full / MathML 4
+Full elements that Core (and Chrome) leave out. These are additions:
+nothing that Core defines changes.
+* `menclose`. Its `notation` is a whitespace list, and when the attribute is
+  absent it is `longdiv`. The rule thickness t is the font's
+  FractionRuleThickness, and the gap between content and a line is 3t. A side
+  that draws a line (`left`, `right`, `top`, `bottom`, `box`, `actuarial`,
+  `madruwb`) grows by 4t. The two sides next to it keep the 3t gap. `circle`
+  draws the ellipse through the corners of the padded content (semi-axes √2
+  times the padded half extents). `roundedbox` uses corner radius
+  min(w, h)/4. The `longdiv` arc is (a + d + vertical padding)/5 + t wide.
+  `phasorangle` rises over half the box height. The strikes, including the
+  line of `updiagonalarrow`, cross the content without padding it.
+  `updiagonalarrow`'s head is not drawn and reports mode 4. `radical` is
+  `msqrt`. Rules are native fills and the other shapes are native PDF
+  strokes: nothing is rasterised.
+* `mfenced`. It lays out as its MathML 3 §3.3.8 expansion. The `open` fence
+  (default `(`) comes first, then the children with a separator between each
+  pair (default `,`; white space ignored; the last separator repeats), then
+  the `close` fence (default `)`). Each implied `mo` takes its dictionary
+  entry in the form its position gives it. Implied operators stretch exactly
+  as authored siblings would, and a non-stretchy implied operator joins the
+  stretch target.
+* `mlabeledtr`. Its first `mtd` is a label and takes no column. The label
+  sits on its row's baseline, on the `side` the `mtable` names (`left`, or
+  `right` by default; the `*overlap` forms keep their side). At least
+  `minlabelspacing` (default 0.8em) separates it from the table. When the
+  table is the whole of a display formula, labels sit at the column's edges
+  and the table stays centred unless that would bring it nearer a label
+  than `minlabelspacing`.
+* `mglyph`. It is sized by `width`, `height` and `valign` (MathML 3
+  §3.2.1.2). nome does not fetch its `src` yet, so it draws its `alt` text,
+  which is the fallback MathML asks for, and reports mode 4.
+
+**Display formulas wider than their column** (MathML 3 §3.3.4) break only in
+display (`display=block`) formulas. Inline formulas never break, and
+`linebreak` hints inside them are ignored.
+* The breakable row is the formula's own inferred row, or the row reached
+  through single `mrow`/`mstyle` children.
+* A break opportunity comes before each operator of that row. With
+  `linebreakstyle=after`, which is the default for `,`, `;` and U+2063, it
+  comes after the operator instead.
+* `linebreak=newline` on an `mo` or `mspace` forces a break, `nobreak`
+  forbids one, and `goodbreak`/`badbreak` rank one.
+* A formula that fits and has no forced break is never broken.
+* Otherwise lines are filled greedily. Each line ends at the last opportunity
+  that fits, taken from the best rank that fits: good before ordinary before
+  bad.
+* The first line starts at the column's start edge. Each later line is
+  indented by the breaking operator's `indentshift`, or by 2em when it has
+  none. This is nome's choice for MathML's `indentalign="auto"`.
+* Lines are 0.25em apart, ink to ink. The formula's baseline is its first
+  line's.
+* A segment with no opportunity left that still does not fit overflows the
+  column visibly. It is neither scaled nor clipped: scaling would change the
+  formula's type sizes, and clipping would lose content.
+
+**Accessible math.** A `math` element is a `Formula` structure element. Its
+`/Alt` is the first of these that exists:
+* its `aria-label`;
+* its `alttext`;
+* an English, MathSpeak-like linearisation of its MathML (`nome.mathspeak`):
+  `StartFraction a Over b EndFraction`, `x Superscript 2 Baseline`,
+  `StartRoot … EndRoot`, `StartLayout Row 1 Column 1 … EndLayout`,
+  `StartEnclose box … EndEnclose`.
+
+In the linearisation, tokens read their source text and a short table names
+single operators. Invisible operators are silent. The linearisation is
+bounded at 4096 code points. This meets PDF/UA-1 7.7.
+
+**Decision point, recorded for the owner.** Under PDF 2.0 / PDF/UA-2, a
+`Formula` would also carry its MathML source as an associated file
+(ISO 32000-2 §14.13, `/AF` on the structure element with
+`/AFRelationship /Supplement`). nome does not write this yet, for three
+reasons:
+* no PDF 2.0 output mode exists;
+* PDF/UA-2 is undecided;
+* the path is not small: it needs subtree serialisation, per-element AF
+  dictionaries and a 2.0 profile.
+
 **Slides come for free as pages.** Set `@page` to a 16:9 box and every page is a
 slide, with paged media already supplying per-slide geometry, backgrounds, and
 `:first`/named pages for title-versus-body. Any page backend then emits slides

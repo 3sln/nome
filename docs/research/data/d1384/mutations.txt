@@ -1,0 +1,14 @@
+D1384 (B20) mutants: each applied alone to the source, emitted, `kin/scripts/cap 900 bb engine b20 -v`; exact restore and re-emit afterwards. RED = compiled and engine assertions failed.
+enclose-line-3t kin/mathlayout.kin exit=1 failing_checks=9 compiled=True RED=True
+stroke-kind-ellipse-as-line kin/dlbuild.kin exit=1 failing_checks=3 compiled=True RED=True
+separator-repeats-first kin/mathlayout.kin exit=1 failing_checks=1 compiled=True RED=True
+fence-target-ignores-separators kin/mathlayout.kin exit=0 failing_checks=0 compiled=True RED=False   (first run: SURVIVED)
+break-indent-1em kin/mathlayout.kin exit=1 failing_checks=1 compiled=True RED=True
+label-left-edge kin/mathmatrix.kin exit=1 failing_checks=1 compiled=True RED=True
+speak-over-as-end kin/mathspeak.kin exit=1 failing_checks=1 compiled=True RED=True
+formula-alt-not-spoken kin/tagged.kin exit=1 failing_checks=5 compiled=True RED=True
+The survivor's cause: no fixture had a non-stretchy implied operator taller than the children. Added
+"a tall non-stretchy separator sets the fences' stretch target" (displaystyle sum as separator) and reran:
+fence-target-ignores-separators kin/mathlayout.kin exit=1 failing_checks=1 compiled=True RED=True
+mglyph-valign-ignored kin/mathlayout.kin exit=1 failing_checks=1 compiled=True RED=True
+Result: 10 of 10 RED after the fixture fix.
