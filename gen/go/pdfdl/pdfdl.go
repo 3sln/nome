@@ -860,7 +860,54 @@ func pdNSteps(out *port.Cells, which int32) int32 {
 }
 
 func PdPatternStride() int32 {
-	return 12
+	return 16
+}
+
+func pdCtmPush(ctm *port.Cells, a int32, b int32, c int32, d int32, e int32, f int32, shift int32) int32 {
+	port.CellsPush(ctm, a)
+	port.CellsPush(ctm, b)
+	port.CellsPush(ctm, c)
+	port.CellsPush(ctm, d)
+	port.CellsPush(ctm, e)
+	port.CellsPush(ctm, f)
+	port.CellsPush(ctm, shift)
+	return 0
+}
+
+func pdCtmTop(ctm *port.Cells, i int32) int32 {
+	ctmV := ctm.V
+	return ctmV[(int32(len(ctmV))-7)+i]
+}
+
+func pdCtmPop(ctm *port.Cells) int32 {
+	// The page's own frame is never popped: an unbalanced pop is
+	// walked past.
+	if port.CellsLen(ctm) > 7 {
+		port.CellsDrop(ctm, port.CellsLen(ctm)-7)
+	}
+	return 0
+}
+
+func pdCtmTransform(ctm *port.Cells, tape *port.Cells, at int32, wrote int32) int32 {
+	// A transform's frame: the top composed with the tape's matrix when
+	// `pd-vector-transform` wrote its `cm` (`wrote`), else the top again,
+	// so its untransform pops a frame either way.
+	var top *port.Cells = port.NewCells()
+	var local *port.Cells = port.NewCells()
+	var total *port.Cells = port.NewCells()
+	var i int32 = 0
+	var shift int32 = pdCtmTop(ctm, 6)
+	for i < 6 {
+		port.CellsPush(top, pdCtmTop(ctm, i))
+		port.CellsPush(local, displaylist.DlArg(tape, at, i))
+		i += 1
+	}
+	if (wrote == 1) && (vectorpath.VpCompose(top, local, total) == 1) {
+		pdCtmPush(ctm, port.CellsAt(total, 0), port.CellsAt(total, 1), port.CellsAt(total, 2), port.CellsAt(total, 3), port.CellsAt(total, 4), port.CellsAt(total, 5), shift)
+	} else {
+		pdCtmPush(ctm, port.CellsAt(top, 0), port.CellsAt(top, 1), port.CellsAt(top, 2), port.CellsAt(top, 3), port.CellsAt(top, 4), port.CellsAt(top, 5), shift)
+	}
+	return 0
 }
 
 func PdLoneStep(area int32, cell int32, off int32) int32 {
@@ -875,7 +922,7 @@ func PdLoneStep(area int32, cell int32, off int32) int32 {
 	return ((area + cell) + d) + 1
 }
 
-func pdTile(tape *port.Cells, at int32, height int32, images *port.Cells, tbase int32, page int32, left int32, patterns *port.Cells, out *port.Cells) int32 {
+func pdTile(tape *port.Cells, at int32, height int32, images *port.Cells, tbase int32, page int32, ctm *port.Cells, patterns *port.Cells, out *port.Cells) int32 {
 	// One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row
 	// in `patterns`: page, picture, cell width and height, the two
 	// steps, and the first cell's lower-left corner flipped. Answers 1,
@@ -917,10 +964,31 @@ func pdTile(tape *port.Cells, at int32, height int32, images *port.Cells, tbase 
 	port.CellsPush(patterns, th)
 	port.CellsPush(patterns, sx)
 	port.CellsPush(patterns, sy)
-	// 8.7.3.1: pattern matrices use default page coordinates; the
-	// content stream's horizontal page-area translation does not apply.
-	port.CellsPush(patterns, ox+left)
-	port.CellsPush(patterns, height-(oy+th))
+	// 8.7.3.1: the first cell's lower-left corner, (ox, oy + th) in
+	// the tape, through the CTM frame into the parent space, plus its
+	// shift, flipped. A corner too far out for the transform's
+	// precision keeps the untransformed corner.
+	var shift int32 = pdCtmTop(ctm, 6)
+	var cornerY int32 = oy + th
+	var cm *port.Cells = port.NewCells()
+	var cornerTx int32 = vectorpath.VpError()
+	var cornerTy int32 = vectorpath.VpError()
+	var cmi int32 = 0
+	for cmi < 6 {
+		port.CellsPush(cm, pdCtmTop(ctm, cmi))
+		cmi += 1
+	}
+	if (vectorpath.VpAbs(ox) < (vectorpath.VpLimit() / 16)) && (vectorpath.VpAbs(cornerY) < (vectorpath.VpLimit() / 16)) {
+		cornerTx = vectorpath.VpTransform(cm, 0, ox*16, cornerY*16, 0)
+		cornerTy = vectorpath.VpTransform(cm, 0, ox*16, cornerY*16, 1)
+	}
+	if (cornerTx == vectorpath.VpError()) || (cornerTy == vectorpath.VpError()) {
+		port.CellsPush(patterns, (ox+shift)*16)
+		port.CellsPush(patterns, (height-cornerY)*16)
+	} else {
+		port.CellsPush(patterns, cornerTx+(shift*16))
+		port.CellsPush(patterns, (height*16)-cornerTy)
+	}
 	if displaylist.DlOp(tape, at) == displaylist.DlCropTile() {
 		var iw int32 = displaylist.DlArg(tape, at, 11)
 		var ih int32 = displaylist.DlArg(tape, at, 12)
@@ -938,6 +1006,12 @@ func pdTile(tape *port.Cells, at int32, height int32, images *port.Cells, tbase 
 		port.CellsPush(patterns, 0)
 		port.CellsPush(patterns, 0)
 	}
+	// The matrix's a b c d in PDF's orientation: the tape's y runs
+	// down, so the flip on either side negates b and c.
+	port.CellsPush(patterns, pdCtmTop(ctm, 0))
+	port.CellsPush(patterns, 0-pdCtmTop(ctm, 1))
+	port.CellsPush(patterns, 0-pdCtmTop(ctm, 2))
+	port.CellsPush(patterns, pdCtmTop(ctm, 3))
 	pdOp1(out, 113)
 	pdNPattern(out)
 	pdSp(out)
@@ -1381,6 +1455,8 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 	var wrote int32 = 0
 	var owner int32 = -1
 	var pagination int32 = 0
+	var ctm *port.Cells = port.NewCells()
+	pdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, left)
 	for at < n {
 		if displaylist.DlOp(tape, at) == displaylist.DlOwner() {
 			var raw int32 = displaylist.DlArg(tape, at, 0)
@@ -1405,9 +1481,12 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 		var vectorOp int32 = displaylist.DlOp(tape, at)
 		if (vectorOp >= 10) && (vectorOp <= 14) {
 			if vectorOp == displaylist.DlTransform() {
-				wrote += pdVectorTransform(tape, at, height, out)
+				var cm int32 = pdVectorTransform(tape, at, height, out)
+				pdCtmTransform(ctm, tape, at, cm)
+				wrote += cm
 			} else if vectorOp == displaylist.DlUntransform() {
 				pdOp1(out, 81)
+				pdCtmPop(ctm)
 				wrote += 1
 			} else {
 				wrote += pdVector(tape, at, height, out)
@@ -1480,7 +1559,7 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 			wrote += pdImage(tape, at, height, images, out)
 		}
 		if (displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile()) {
-			wrote += pdTile(tape, at, height, images, tbase, page, left, patterns, out)
+			wrote += pdTile(tape, at, height, images, tbase, page, ctm, patterns, out)
 		}
 		// A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
 		// operator, which INTERSECTS the current clip with the path, and
@@ -1505,16 +1584,22 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 			pdOp1(out, 81)
 			wrote += 1
 		}
+		// A GROUP IS A FORM, whose space is the CTM at its `Do`: its
+		// tiles' frame starts again from the identity with no shift.
 		if displaylist.DlOp(tape, at) == displaylist.DlMaskPush() {
+			pdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0)
 			wrote += pdGroupOpen(forms, out, page, 0-((displaylist.DlArg(tape, at, 0)*2)+displaylist.DlArg(tape, at, 1)+1))
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlMaskPop() {
+			pdCtmPop(ctm)
 			wrote += pdGroupClose(forms, gbytes, out)
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlGroup() {
+			pdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0)
 			wrote += pdGroupOpen(forms, out, page, displaylist.DlGroupAlpha(tape, at))
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlUngroup() {
+			pdCtmPop(ctm)
 			wrote += pdGroupClose(forms, gbytes, out)
 		}
 		if markOpen == 1 {
@@ -2471,23 +2556,22 @@ func pdPatternObject(patterns *port.Cells, k int32, xobjects *port.Cells, body *
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwLu(out, patternsV[at+5])
 	pdfwrite.PwSpace(out)
-	// §8.7.3.1's `/Matrix`: pattern space to the page's default
-	// space, a translation to the first cell's lower-left corner.
+	// §8.7.3.1's `/Matrix`: pattern space to the parent stream's
+	// default space -- the tile's CTM there, moved to the first cell's
+	// lower-left corner (D1374).
 	pdNSteps(out, 2)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwArrayOpen(out)
 	pdfwrite.PwSpace(out)
-	pdfwrite.PwInt(out, 1)
+	var mk int32 = 12
+	for mk < 16 {
+		pdfwrite.PwReal(out, patternsV[at+mk], 16)
+		pdfwrite.PwSpace(out)
+		mk += 1
+	}
+	pdVectorNumber(out, patternsV[at+6])
 	pdfwrite.PwSpace(out)
-	pdfwrite.PwInt(out, 0)
-	pdfwrite.PwSpace(out)
-	pdfwrite.PwInt(out, 0)
-	pdfwrite.PwSpace(out)
-	pdfwrite.PwInt(out, 1)
-	pdfwrite.PwSpace(out)
-	pdfwrite.PwLu(out, patternsV[at+6])
-	pdfwrite.PwSpace(out)
-	pdfwrite.PwLu(out, patternsV[at+7])
+	pdVectorNumber(out, patternsV[at+7])
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwSpace(out)

@@ -2137,9 +2137,17 @@ costs.
 are additions rather than rewrites.
 
 * **Paint order** per CSS stacking rules: stacking contexts, `z-index`,
-  floats, inlines, the lot.
+  floats, inlines, the lot. An inline-level box that is positioned or makes a
+  stacking context (`opacity`, a transform, …) is its own painting unit at
+  Appendix E's step 8, an inline picture's background, border and picture
+  together, never part of its line at step 7 (D1169, D1374); so an opacity
+  group holds exactly that element and its descendants.
 * **PDF writer**: object graph, cross-reference table, content streams, page
-  tree, resource dictionaries.
+  tree, resource dictionaries. A background tile is a tiling pattern whose
+  `/Matrix` is the tile's CTM relative to its parent stream's default space
+  (ISO 32000-1 §8.7.3.1): on the page, the page area's left shift and every
+  enclosing transform; inside a group's form XObject, only the transforms
+  opened inside the form, the form's space being the CTM at its `Do` (D1374).
 * **Fonts**: embedding and subsetting, `CIDFontType2` / `CIDFontType0`, `ToUnicode`
   for extractable text. A CFF face is embedded as the bare CFF
   (`FontFile3` `/CIDFontType0C`). A name-keyed CFF keeps its glyph ids, a

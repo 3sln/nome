@@ -345,7 +345,7 @@ pub fn pa_line_owner(boxes: &mut crate::port::Cells, i: i32) -> i32 {
     if pa_inline_level(boxes, i) == 0 {
         return -1;
     }
-    if pa_kind(boxes, i) == pa_inline() {
+    if (pa_kind(boxes, i) == pa_inline()) || (pa_kind(boxes, i) == pa_inline_replaced()) {
         if (pa_positioned(boxes, i) == 1) || (pa_makes_context(boxes, i) == 1) {
             return -1;
         }
@@ -525,7 +525,9 @@ pub fn pa_unit_walk(boxes: &mut crate::port::Cells, g: i32, mode: i32, mut out: 
         // `IF THE ELEMENT IS A BLOCK-LEVEL REPLACED ELEMENT,
         // THEN: the replaced content, ATOMICALLY.` No line
         // boxes and nothing to interleave.
-        if pa_kind(boxes, g) == pa_replaced() {
+        // AN INLINE PICTURE REACHES HERE ONLY AS ITS OWN UNIT
+        // (positioned or translucent, D1374): its picture, the same.
+        if (pa_kind(boxes, g) == pa_replaced()) || (pa_kind(boxes, g) == pa_inline_replaced()) {
             pa_emit(out, g, pa_content());
             return 0;
         }
@@ -863,7 +865,7 @@ pub fn pa_unit(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, g: i
     let glo: i32 = pa_ix_lo(ix, pa_ix_group(), g);
     let ghi: i32 = pa_ix_hi(ix, pa_ix_group(), g);
     if mode == 2 {
-        if pa_kind(boxes, g) == pa_replaced() {
+        if (pa_kind(boxes, g) == pa_replaced()) || (pa_kind(boxes, g) == pa_inline_replaced()) {
             pa_emit(out, g, pa_content());
             return 0;
         }

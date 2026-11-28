@@ -769,7 +769,49 @@ public final class Pdfdl {
         return 0;
     }
     public static int pdPatternStride() {
-        return 12;
+        return 16;
+    }
+    public static int pdCtmPush(nome.Port.Cells ctm, int a, int b, int c, int d, int e, int f, int shift) {
+        nome.Port.cellsPush(ctm, a);
+        nome.Port.cellsPush(ctm, b);
+        nome.Port.cellsPush(ctm, c);
+        nome.Port.cellsPush(ctm, d);
+        nome.Port.cellsPush(ctm, e);
+        nome.Port.cellsPush(ctm, f);
+        nome.Port.cellsPush(ctm, shift);
+        return 0;
+    }
+    public static int pdCtmTop(nome.Port.Cells ctm, int i) {
+        return nome.Port.cellsAt(ctm, (nome.Port.cellsLen(ctm) - 7) + i);
+    }
+    public static int pdCtmPop(nome.Port.Cells ctm) {
+        // The page's own frame is never popped: an unbalanced pop is
+        // walked past.
+        if (nome.Port.cellsLen(ctm) > 7) {
+            nome.Port.cellsDrop(ctm, nome.Port.cellsLen(ctm) - 7);
+        }
+        return 0;
+    }
+    public static int pdCtmTransform(nome.Port.Cells ctm, nome.Port.Cells tape, int at, int wrote) {
+        // A transform's frame: the top composed with the tape's matrix when
+        // `pd-vector-transform` wrote its `cm` (`wrote`), else the top again,
+        // so its untransform pops a frame either way.
+        nome.Port.Cells top = nome.Port.newCells();
+        nome.Port.Cells local = nome.Port.newCells();
+        nome.Port.Cells total = nome.Port.newCells();
+        int i = 0;
+        int shift = pdCtmTop(ctm, 6);
+        while (i < 6) {
+            nome.Port.cellsPush(top, pdCtmTop(ctm, i));
+            nome.Port.cellsPush(local, Displaylist.dlArg(tape, at, i));
+            i += 1;
+        }
+        if ((wrote == 1) && (Vectorpath.vpCompose(top, local, total) == 1)) {
+            pdCtmPush(ctm, nome.Port.cellsAt(total, 0), nome.Port.cellsAt(total, 1), nome.Port.cellsAt(total, 2), nome.Port.cellsAt(total, 3), nome.Port.cellsAt(total, 4), nome.Port.cellsAt(total, 5), shift);
+        } else {
+            pdCtmPush(ctm, nome.Port.cellsAt(top, 0), nome.Port.cellsAt(top, 1), nome.Port.cellsAt(top, 2), nome.Port.cellsAt(top, 3), nome.Port.cellsAt(top, 4), nome.Port.cellsAt(top, 5), shift);
+        }
+        return 0;
     }
     public static int pdLoneStep(int area, int cell, int off) {
         // A step for an axis that DOES NOT REPEAT (a step of nought on the
@@ -782,7 +824,7 @@ public final class Pdfdl {
         }
         return ((area + cell) + d) + 1;
     }
-    public static int pdTile(nome.Port.Cells tape, int at, int height, nome.Port.Cells images, int tbase, int page, int left, nome.Port.Cells patterns, nome.Port.Cells out) {
+    public static int pdTile(nome.Port.Cells tape, int at, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells ctm, nome.Port.Cells patterns, nome.Port.Cells out) {
         // One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row
         // in `patterns`: page, picture, cell width and height, the two
         // steps, and the first cell's lower-left corner flipped. Answers 1,
@@ -824,10 +866,31 @@ public final class Pdfdl {
         nome.Port.cellsPush(patterns, th);
         nome.Port.cellsPush(patterns, sx);
         nome.Port.cellsPush(patterns, sy);
-        // 8.7.3.1: pattern matrices use default page coordinates; the
-        // content stream's horizontal page-area translation does not apply.
-        nome.Port.cellsPush(patterns, ox + left);
-        nome.Port.cellsPush(patterns, height - (oy + th));
+        // 8.7.3.1: the first cell's lower-left corner, (ox, oy + th) in
+        // the tape, through the CTM frame into the parent space, plus its
+        // shift, flipped. A corner too far out for the transform's
+        // precision keeps the untransformed corner.
+        int shift = pdCtmTop(ctm, 6);
+        int cornerY = oy + th;
+        nome.Port.Cells cm = nome.Port.newCells();
+        int cornerTx = Vectorpath.vpError();
+        int cornerTy = Vectorpath.vpError();
+        int cmi = 0;
+        while (cmi < 6) {
+            nome.Port.cellsPush(cm, pdCtmTop(ctm, cmi));
+            cmi += 1;
+        }
+        if ((Vectorpath.vpAbs(ox) < (Vectorpath.vpLimit() / 16)) && (Vectorpath.vpAbs(cornerY) < (Vectorpath.vpLimit() / 16))) {
+            cornerTx = Vectorpath.vpTransform(cm, 0, ox * 16, cornerY * 16, 0);
+            cornerTy = Vectorpath.vpTransform(cm, 0, ox * 16, cornerY * 16, 1);
+        }
+        if ((cornerTx == Vectorpath.vpError()) || (cornerTy == Vectorpath.vpError())) {
+            nome.Port.cellsPush(patterns, (ox + shift) * 16);
+            nome.Port.cellsPush(patterns, (height - cornerY) * 16);
+        } else {
+            nome.Port.cellsPush(patterns, cornerTx + (shift * 16));
+            nome.Port.cellsPush(patterns, (height * 16) - cornerTy);
+        }
         if (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile()) {
             int iw = Displaylist.dlArg(tape, at, 11);
             int ih = Displaylist.dlArg(tape, at, 12);
@@ -845,6 +908,12 @@ public final class Pdfdl {
             nome.Port.cellsPush(patterns, 0);
             nome.Port.cellsPush(patterns, 0);
         }
+        // The matrix's a b c d in PDF's orientation: the tape's y runs
+        // down, so the flip on either side negates b and c.
+        nome.Port.cellsPush(patterns, pdCtmTop(ctm, 0));
+        nome.Port.cellsPush(patterns, 0 - pdCtmTop(ctm, 1));
+        nome.Port.cellsPush(patterns, 0 - pdCtmTop(ctm, 2));
+        nome.Port.cellsPush(patterns, pdCtmTop(ctm, 3));
         pdOp1(out, 113);
         pdNPattern(out);
         pdSp(out);
@@ -1259,6 +1328,8 @@ public final class Pdfdl {
         int wrote = 0;
         int owner = -1;
         int pagination = 0;
+        nome.Port.Cells ctm = nome.Port.newCells();
+        pdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, left);
         while (at < n) {
             if (Displaylist.dlOp(tape, at) == Displaylist.dlOwner()) {
                 int raw = Displaylist.dlArg(tape, at, 0);
@@ -1283,9 +1354,12 @@ public final class Pdfdl {
             int vectorOp = Displaylist.dlOp(tape, at);
             if ((vectorOp >= 10) && (vectorOp <= 14)) {
                 if (vectorOp == Displaylist.dlTransform()) {
-                    wrote += pdVectorTransform(tape, at, height, out);
+                    int cm = pdVectorTransform(tape, at, height, out);
+                    pdCtmTransform(ctm, tape, at, cm);
+                    wrote += cm;
                 } else if (vectorOp == Displaylist.dlUntransform()) {
                     pdOp1(out, 81);
+                    pdCtmPop(ctm);
                     wrote += 1;
                 } else {
                     wrote += pdVector(tape, at, height, out);
@@ -1358,7 +1432,7 @@ public final class Pdfdl {
                 wrote += pdImage(tape, at, height, images, out);
             }
             if ((Displaylist.dlOp(tape, at) == Displaylist.dlTile()) || (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile())) {
-                wrote += pdTile(tape, at, height, images, tbase, page, left, patterns, out);
+                wrote += pdTile(tape, at, height, images, tbase, page, ctm, patterns, out);
             }
             // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
             // operator, which INTERSECTS the current clip with the path, and
@@ -1383,16 +1457,22 @@ public final class Pdfdl {
                 pdOp1(out, 81);
                 wrote += 1;
             }
+            // A GROUP IS A FORM, whose space is the CTM at its `Do`: its
+            // tiles' frame starts again from the identity with no shift.
             if (Displaylist.dlOp(tape, at) == Displaylist.dlMaskPush()) {
+                pdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0);
                 wrote += pdGroupOpen(forms, out, page, 0 - ((Displaylist.dlArg(tape, at, 0) * 2) + Displaylist.dlArg(tape, at, 1) + 1));
             }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlMaskPop()) {
+                pdCtmPop(ctm);
                 wrote += pdGroupClose(forms, gbytes, out);
             }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlGroup()) {
+                pdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0);
                 wrote += pdGroupOpen(forms, out, page, Displaylist.dlGroupAlpha(tape, at));
             }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlUngroup()) {
+                pdCtmPop(ctm);
                 wrote += pdGroupClose(forms, gbytes, out);
             }
             if (markOpen == 1) {
@@ -2296,23 +2376,22 @@ public final class Pdfdl {
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwLu(out, nome.Port.cellsAt(patterns, at + 5));
         Pdfwrite.pwSpace(out);
-        // §8.7.3.1's `/Matrix`: pattern space to the page's default
-        // space, a translation to the first cell's lower-left corner.
+        // §8.7.3.1's `/Matrix`: pattern space to the parent stream's
+        // default space -- the tile's CTM there, moved to the first cell's
+        // lower-left corner (D1374).
         pdNSteps(out, 2);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwArrayOpen(out);
         Pdfwrite.pwSpace(out);
-        Pdfwrite.pwInt(out, 1);
+        int mk = 12;
+        while (mk < 16) {
+            Pdfwrite.pwReal(out, nome.Port.cellsAt(patterns, at + mk), 16);
+            Pdfwrite.pwSpace(out);
+            mk += 1;
+        }
+        pdVectorNumber(out, nome.Port.cellsAt(patterns, at + 6));
         Pdfwrite.pwSpace(out);
-        Pdfwrite.pwInt(out, 0);
-        Pdfwrite.pwSpace(out);
-        Pdfwrite.pwInt(out, 0);
-        Pdfwrite.pwSpace(out);
-        Pdfwrite.pwInt(out, 1);
-        Pdfwrite.pwSpace(out);
-        Pdfwrite.pwLu(out, nome.Port.cellsAt(patterns, at + 6));
-        Pdfwrite.pwSpace(out);
-        Pdfwrite.pwLu(out, nome.Port.cellsAt(patterns, at + 7));
+        pdVectorNumber(out, nome.Port.cellsAt(patterns, at + 7));
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwArrayClose(out);
         Pdfwrite.pwSpace(out);

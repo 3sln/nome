@@ -605,8 +605,8 @@ public static class Pdfdltest {
         nome.Port.AssertEq(nome.Port.CellsAt(patterns, 3), 600, "and height");
         nome.Port.AssertEq(nome.Port.CellsAt(patterns, 4), 500, "its step across");
         nome.Port.AssertEq(nome.Port.CellsAt(patterns, 5), 700, "and down, which need not be the cell's");
-        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 6), 100, "the first cell's left edge");
-        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 7), 480, "and its BOTTOM edge flipped: 1280 less 200 less 600");
+        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 6), 1600, "the first cell's left edge, in sixteenths (D1374)");
+        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 7), 7680, "and its BOTTOM edge flipped: 1280 less 200 less 600, sixteenths");
     }
     [Xunit.Fact]
     public static void TestATilePictureIsRebasedAndAnUndrawableOneSkipped() {
@@ -659,12 +659,12 @@ public static class Pdfdltest {
         nome.Port.CellsPush(images, 0);
         Displaylist.DlPutTile(tape, 0, 1000, 2000, 3000, 4000, 500, 600, 0, 0, 900, 2300);
         Pdfdl.PdOps(tape, 9000, images, 0, 0, patterns, @out, nome.Port.NewCells(), nome.Port.NewCells(), 2048, nome.Port.NewCells());
-        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 6), 2948, "900 content units plus 2048 page-margin units");
-        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 7), 6100, "vertical positioning already uses the page height");
+        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 6), 47168, "900 content units plus 2048 page-margin units, sixteenths");
+        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 7), 97600, "vertical positioning already uses the page height");
         nome.Port.CellsDrop(patterns, 0);
         nome.Port.CellsDrop(@out, 0);
         Pdfdl.PdOps(tape, 9000, images, 0, 0, patterns, @out, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells());
-        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 6), 900, "zero-margin pattern coordinates remain identical");
+        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 6), 14400, "zero-margin pattern coordinates remain identical");
     }
     [Xunit.Fact]
     public static void TestALoneAxisStepsPastItsArea() {

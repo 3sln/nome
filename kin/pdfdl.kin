@@ -53,7 +53,7 @@
                                       dl-curve dl-stroke dl-curve-clip dl-transform dl-untransform
                                       dl-group-alpha dl-put-group
                                       dl-put-ungroup dl-owner dl-arg]]
-            [nome.vectorpath :refer [vp-valid]]
+            [nome.vectorpath :refer [vp-valid vp-compose vp-transform vp-error vp-limit vp-abs]]
             [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode pm-at pm-len]]
             [nome.pdfjob :refer [jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
                                  jb-user-password jb-owner-password jb-permissions]]
@@ -853,13 +853,60 @@
 ;; clip. Until D856 each lattice was FLATTENED into a clip and one image a
 ;; cell, and a lattice denser than 4096 cells was not drawn at all.
 ;;
-;; THE PATTERN IS THE DOCUMENT'S AND ITS GEOMETRY IS THE PAGE'S: §8.7.3.1's
-;; `/Matrix` maps pattern space to the DEFAULT coordinate space of the page
-;; the pattern is used on, so the first cell's corner is written there, flipped
-;; like everything else. So `pd-ops` records each tile as a row the file
-;; writes as its own pattern object, and the page names it.
+;; THE PATTERN IS THE DOCUMENT'S AND ITS GEOMETRY IS ITS PARENT STREAM'S:
+;; §8.7.3.1's `/Matrix` maps pattern space to `the default coordinate space of
+;; the pattern's parent content stream` -- the page's default space on the
+;; page, and inside a form XObject (an opacity or mask group) THE FORM'S space,
+;; which is the CTM where the form is painted. Neither is the CTM where the
+;; tile is painted, so the matrix carries that CTM itself: the page area's left
+;; shift (on the page only; a form is painted under it) and every transform
+;; open around the tile (D1374; until then a tile in a group was one left
+;; margin out of phase and a transformed tile ignored its transform). So
+;; `pd-ops` records each tile as a row the file writes as its own pattern
+;; object, and the page names it.
+;;
+;; A ROW: page, picture, cell width and height, the two steps, the first
+;; cell's lower-left corner flipped (in sixteenths of a layout unit, the
+;; transform's precision), the picture's crop matrix (four cells), and the
+;; matrix's a b c d (Q16, PDF's orientation).
 
-(defn ^:pub ^I32 pd-pattern-stride [] (return 12))
+(defn ^:pub ^I32 pd-pattern-stride [] (return 16))
+
+;; THE CTM STACK `pd-ops` keeps for the tiles: seven cells a frame, the tape's
+;; matrix relative to the current pattern parent space (a b c d in Q16, e f in
+;; sixteenths of a layout unit, y down as the tape is) and the horizontal shift
+;; that space adds (the page's `left`, or nought in a form).
+(defn ^I32 pd-ctm-push [^:mut ^Cells ctm ^I32 a ^I32 b ^I32 c ^I32 d ^I32 e ^I32 f ^I32 shift]
+  (cells-push ctm a) (cells-push ctm b) (cells-push ctm c) (cells-push ctm d)
+  (cells-push ctm e) (cells-push ctm f) (cells-push ctm shift)
+  (return 0))
+
+(defn ^I32 pd-ctm-top [^Cells ctm ^I32 i]
+  (return (cells-at ctm (+ (- (cells-len ctm) 7) i))))
+
+(defn ^I32 pd-ctm-pop [^:mut ^Cells ctm]
+  (comment "The page's own frame is never popped: an unbalanced pop is")
+  (comment "walked past.")
+  (if (> (cells-len ctm) 7)
+    (cells-drop ctm (- (cells-len ctm) 7)))
+  (return 0))
+
+(defn ^I32 pd-ctm-transform [^:mut ^Cells ctm ^Cells tape ^I32 at ^I32 wrote]
+  (comment "A transform's frame: the top composed with the tape's matrix when")
+  (comment "`pd-vector-transform` wrote its `cm` (`wrote`), else the top again,")
+  (comment "so its untransform pops a frame either way.")
+  (let [^Cells top (new-cells) ^Cells local (new-cells) ^Cells total (new-cells)
+        ^:mut ^I32 i 0 ^I32 shift (pd-ctm-top ctm 6)]
+    (while (< i 6)
+      (do (cells-push top (pd-ctm-top ctm i))
+          (cells-push local (dl-arg tape at i))
+          (set i (+ i 1))))
+    (if (and (== wrote 1) (== (vp-compose top local total) 1))
+      (pd-ctm-push ctm (cells-at total 0) (cells-at total 1) (cells-at total 2)
+                   (cells-at total 3) (cells-at total 4) (cells-at total 5) shift)
+      (pd-ctm-push ctm (cells-at top 0) (cells-at top 1) (cells-at top 2)
+                   (cells-at top 3) (cells-at top 4) (cells-at top 5) shift)))
+  (return 0))
 
 (defn ^:pub ^I32 pd-lone-step [^I32 area ^I32 cell ^I32 off]
   (comment "A step for an axis that DOES NOT REPEAT (a step of nought on the")
@@ -872,7 +919,7 @@
     (return (+ (+ (+ area cell) d) 1))))
 
 (defn ^I32 pd-tile [^Cells tape ^I32 at ^I32 height ^Cells images
-                    ^I32 tbase ^I32 page ^I32 left ^:mut ^Cells patterns
+                    ^I32 tbase ^I32 page ^Cells ctm ^:mut ^Cells patterns
                     ^:mut ^Cells out]
   (comment "One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row")
   (comment "in `patterns`: page, picture, cell width and height, the two")
@@ -910,10 +957,24 @@
       (cells-push patterns th)
       (cells-push patterns sx)
       (cells-push patterns sy)
-      (comment "8.7.3.1: pattern matrices use default page coordinates; the")
-      (comment "content stream's horizontal page-area translation does not apply.")
-      (cells-push patterns (+ ox left))
-      (cells-push patterns (- height (+ oy th)))
+      (comment "8.7.3.1: the first cell's lower-left corner, (ox, oy + th) in")
+      (comment "the tape, through the CTM frame into the parent space, plus its")
+      (comment "shift, flipped. A corner too far out for the transform's")
+      (comment "precision keeps the untransformed corner.")
+      (let [^I32 shift (pd-ctm-top ctm 6)
+            ^I32 corner-y (+ oy th)
+            ^Cells cm (new-cells)
+            ^:mut ^I32 corner-tx (vp-error) ^:mut ^I32 corner-ty (vp-error)
+            ^:mut ^I32 cmi 0]
+        (while (< cmi 6) (do (cells-push cm (pd-ctm-top ctm cmi)) (set cmi (+ cmi 1))))
+        (if (and (< (vp-abs ox) (quot (vp-limit) 16)) (< (vp-abs corner-y) (quot (vp-limit) 16)))
+          (do (set corner-tx (vp-transform cm 0 (* ox 16) (* corner-y 16) 0))
+              (set corner-ty (vp-transform cm 0 (* ox 16) (* corner-y 16) 1))))
+        (if (or (== corner-tx (vp-error)) (== corner-ty (vp-error)))
+          (do (cells-push patterns (* (+ ox shift) 16))
+              (cells-push patterns (* (- height corner-y) 16)))
+          (do (cells-push patterns (+ corner-tx (* shift 16)))
+              (cells-push patterns (- (* height 16) corner-ty)))))
       ;; Full source matrix, clipped by the pattern BBox to one slice.
       (if (== (dl-op tape at) (dl-crop-tile))
         (let [^I32 iw (dl-arg tape at 11) ^I32 ih (dl-arg tape at 12)
@@ -923,6 +984,12 @@
           (cells-push patterns (- 0 (be-scale cx tw cw)))
           (cells-push patterns (- th (be-scale (- ih cy) th ch))))
         (do (cells-push patterns tw) (cells-push patterns th) (cells-push patterns 0) (cells-push patterns 0)))
+      (comment "The matrix's a b c d in PDF's orientation: the tape's y runs")
+      (comment "down, so the flip on either side negates b and c.")
+      (cells-push patterns (pd-ctm-top ctm 0))
+      (cells-push patterns (- 0 (pd-ctm-top ctm 1)))
+      (cells-push patterns (- 0 (pd-ctm-top ctm 2)))
+      (cells-push patterns (pd-ctm-top ctm 3))
       (pd-op1 out 113)
       (pd-n-pattern out)
       (pd-sp out)
@@ -1205,7 +1272,9 @@
         ^:mut ^I32 at 0
         ^:mut ^I32 wrote 0
         ^:mut ^I32 owner -1
-        ^:mut ^I32 pagination 0]
+        ^:mut ^I32 pagination 0
+        ^Cells ctm (new-cells)]
+    (pd-ctm-push ctm 65536 0 0 65536 0 0 left)
     (while (< at n)
       (do (if (== (dl-op tape at) (dl-owner))
             (let [^I32 raw (dl-arg tape at 0)]
@@ -1226,9 +1295,11 @@
           (let [^I32 vector-op (dl-op tape at)]
             (if (and (>= vector-op 10) (<= vector-op 14))
               (if (== vector-op (dl-transform))
-                (set wrote (+ wrote (pd-vector-transform tape at height out)))
+                (let [^I32 cm (pd-vector-transform tape at height out)]
+                  (pd-ctm-transform ctm tape at cm)
+                  (set wrote (+ wrote cm)))
                 (if (== vector-op (dl-untransform))
-                  (do (pd-op1 out 81) (set wrote (+ wrote 1)))
+                  (do (pd-op1 out 81) (pd-ctm-pop ctm) (set wrote (+ wrote 1)))
                   (set wrote (+ wrote (pd-vector tape at height out)))))))
           (if (and (>= (dl-op tape at) 25) (<= (dl-op tape at) 26)) (pd-svg-text tape at out))
           (if (== (dl-op tape at) 43) (pb-open out (dl-arg tape at 0)))
@@ -1265,7 +1336,7 @@
           (if (== (dl-op tape at) (dl-image))
             (set wrote (+ wrote (pd-image tape at height images out))))
           (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile)))
-            (set wrote (+ wrote (pd-tile tape at height images tbase page left
+            (set wrote (+ wrote (pd-tile tape at height images tbase page ctm
                                          patterns out))))
           (comment "A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path")
           (comment "operator, which INTERSECTS the current clip with the path, and")
@@ -1286,14 +1357,19 @@
           (if (== (dl-op tape at) (dl-clip-pop))
             (do (pd-op1 out 81)
                 (set wrote (+ wrote 1))))
+          (comment "A GROUP IS A FORM, whose space is the CTM at its `Do`: its")
+          (comment "tiles' frame starts again from the identity with no shift.")
           (if (== (dl-op tape at) (dl-mask-push))
-            (set wrote (+ wrote (pd-group-open forms out page (- 0 (+ (* (dl-arg tape at 0) 2) (dl-arg tape at 1) 1))))))
-          (if (== (dl-op tape at) (dl-mask-pop)) (set wrote (+ wrote (pd-group-close forms gbytes out))))
+            (do (pd-ctm-push ctm 65536 0 0 65536 0 0 0)
+                (set wrote (+ wrote (pd-group-open forms out page (- 0 (+ (* (dl-arg tape at 0) 2) (dl-arg tape at 1) 1)))))))
+          (if (== (dl-op tape at) (dl-mask-pop))
+            (do (pd-ctm-pop ctm) (set wrote (+ wrote (pd-group-close forms gbytes out)))))
           (if (== (dl-op tape at) (dl-group))
-            (set wrote (+ wrote (pd-group-open forms out page
-                                               (dl-group-alpha tape at)))))
+            (do (pd-ctm-push ctm 65536 0 0 65536 0 0 0)
+                (set wrote (+ wrote (pd-group-open forms out page
+                                                   (dl-group-alpha tape at))))))
           (if (== (dl-op tape at) (dl-ungroup))
-            (set wrote (+ wrote (pd-group-close forms gbytes out))))
+            (do (pd-ctm-pop ctm) (set wrote (+ wrote (pd-group-close forms gbytes out)))))
           (if (== mark-open 1) (st-emc out)))
           (set at (dl-next tape at))))
     (comment "A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so")
@@ -2025,17 +2101,20 @@
       (pw-space out)
       (pw-lu out (cells-at patterns (+ at 5)))
       (pw-space out)
-      (comment "§8.7.3.1's `/Matrix`: pattern space to the page's default")
-      (comment "space, a translation to the first cell's lower-left corner.")
+      (comment "§8.7.3.1's `/Matrix`: pattern space to the parent stream's")
+      (comment "default space -- the tile's CTM there, moved to the first cell's")
+      (comment "lower-left corner (D1374).")
       (pd-n-steps out 2)
       (pw-space out)
       (pw-array-open out)
       (pw-space out)
-      (pw-int out 1) (pw-space out) (pw-int out 0) (pw-space out)
-      (pw-int out 0) (pw-space out) (pw-int out 1) (pw-space out)
-      (pw-lu out (cells-at patterns (+ at 6)))
+      (let [^:mut ^I32 mk 12]
+        (while (< mk 16)
+          (do (pw-real out (cells-at patterns (+ at mk)) 16) (pw-space out)
+              (set mk (+ mk 1)))))
+      (pd-vector-number out (cells-at patterns (+ at 6)))
       (pw-space out)
-      (pw-lu out (cells-at patterns (+ at 7)))
+      (pd-vector-number out (cells-at patterns (+ at 7)))
       (pw-space out)
       (pw-array-close out)
       (pw-space out)

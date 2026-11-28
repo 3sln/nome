@@ -380,7 +380,11 @@
   ;; its descendants share the surrounding paragraph's layout line boxes.
   ;; It paints its own background in steps 1/2, and must not paint it again
   ;; through its parent's step 6. Descendants stop at that paint boundary.
-  (if (== (pa-kind boxes i) (pa-inline))
+  ;; D1374: so does a positioned or translucent INLINE PICTURE -- step 8
+  ;; paints its background, border and picture as one unit. Left in its
+  ;; line, its picture came at step 7 under its own background, and its
+  ;; group opened there and closed at step 8, around everything between.
+  (if (or (== (pa-kind boxes i) (pa-inline)) (== (pa-kind boxes i) (pa-inline-replaced)))
     (if (or (== (pa-positioned boxes i) 1) (== (pa-makes-context boxes i) 1))
       (return -1)))
   (let [^:mut ^I32 at (pa-parent boxes i)]
@@ -526,7 +530,9 @@
       (do (comment "`IF THE ELEMENT IS A BLOCK-LEVEL REPLACED ELEMENT,")
           (comment "THEN: the replaced content, ATOMICALLY.` No line")
           (comment "boxes and nothing to interleave.")
-          (if (== (pa-kind boxes g) (pa-replaced))
+          (comment "AN INLINE PICTURE REACHES HERE ONLY AS ITS OWN UNIT")
+          (comment "(positioned or translucent, D1374): its picture, the same.")
+          (if (or (== (pa-kind boxes g) (pa-replaced)) (== (pa-kind boxes g) (pa-inline-replaced)))
             (do (pa-emit out g (pa-content))
                 (return 0)))
           (comment "`Otherwise, for each line box of that element: for")
@@ -830,7 +836,7 @@
   (let [^I32 glo (pa-ix-lo ix (pa-ix-group) g)
         ^I32 ghi (pa-ix-hi ix (pa-ix-group) g)]
     (if (== mode 2)
-      (do (if (== (pa-kind boxes g) (pa-replaced))
+      (do (if (or (== (pa-kind boxes g) (pa-replaced)) (== (pa-kind boxes g) (pa-inline-replaced)))
             (do (pa-emit out g (pa-content))
                 (return 0)))
           (let [^I32 ohi (pa-ix-hi ix (pa-ix-owner) g)

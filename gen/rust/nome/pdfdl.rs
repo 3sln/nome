@@ -801,7 +801,49 @@ pub(crate) fn pd_n_steps(mut out: &mut crate::port::Cells, which: i32) -> i32 {
     return 0;
 }
 pub fn pd_pattern_stride() -> i32 {
-    return 12;
+    return 16;
+}
+pub(crate) fn pd_ctm_push(mut ctm: &mut crate::port::Cells, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, shift: i32) -> i32 {
+    crate::port::cells_push(ctm, a);
+    crate::port::cells_push(ctm, b);
+    crate::port::cells_push(ctm, c);
+    crate::port::cells_push(ctm, d);
+    crate::port::cells_push(ctm, e);
+    crate::port::cells_push(ctm, f);
+    crate::port::cells_push(ctm, shift);
+    return 0;
+}
+pub(crate) fn pd_ctm_top(ctm: &mut crate::port::Cells, i: i32) -> i32 {
+    return crate::port::cells_at(ctm, (crate::port::cells_len(ctm) - 7) + i);
+}
+pub(crate) fn pd_ctm_pop(mut ctm: &mut crate::port::Cells) -> i32 {
+    // The page's own frame is never popped: an unbalanced pop is
+    // walked past.
+    if crate::port::cells_len(ctm) > 7 {
+        crate::port::cells_drop(ctm, crate::port::cells_len(ctm) - 7);
+    }
+    return 0;
+}
+pub(crate) fn pd_ctm_transform(mut ctm: &mut crate::port::Cells, tape: &mut crate::port::Cells, at: i32, wrote: i32) -> i32 {
+    // A transform's frame: the top composed with the tape's matrix when
+    // `pd-vector-transform` wrote its `cm` (`wrote`), else the top again,
+    // so its untransform pops a frame either way.
+    let top: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let total: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let shift: i32 = pd_ctm_top(ctm, 6);
+    while i < 6 {
+        crate::port::cells_push(top, pd_ctm_top(ctm, i));
+        crate::port::cells_push(local, dl_arg(tape, at, i));
+        i += 1;
+    }
+    if (wrote == 1) && (vp_compose(top, local, total) == 1) {
+        pd_ctm_push(ctm, crate::port::cells_at(total, 0), crate::port::cells_at(total, 1), crate::port::cells_at(total, 2), crate::port::cells_at(total, 3), crate::port::cells_at(total, 4), crate::port::cells_at(total, 5), shift);
+    } else {
+        pd_ctm_push(ctm, crate::port::cells_at(top, 0), crate::port::cells_at(top, 1), crate::port::cells_at(top, 2), crate::port::cells_at(top, 3), crate::port::cells_at(top, 4), crate::port::cells_at(top, 5), shift);
+    }
+    return 0;
 }
 pub fn pd_lone_step(area: i32, cell: i32, off: i32) -> i32 {
     // A step for an axis that DOES NOT REPEAT (a step of nought on the
@@ -814,7 +856,7 @@ pub fn pd_lone_step(area: i32, cell: i32, off: i32) -> i32 {
     }
     return ((area + cell) + d) + 1;
 }
-pub(crate) fn pd_tile(tape: &mut crate::port::Cells, at: i32, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, left: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_tile(tape: &mut crate::port::Cells, at: i32, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, ctm: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row
     // in `patterns`: page, picture, cell width and height, the two
     // steps, and the first cell's lower-left corner flipped. Answers 1,
@@ -856,10 +898,31 @@ pub(crate) fn pd_tile(tape: &mut crate::port::Cells, at: i32, height: i32, image
     crate::port::cells_push(patterns, th);
     crate::port::cells_push(patterns, sx);
     crate::port::cells_push(patterns, sy);
-    // 8.7.3.1: pattern matrices use default page coordinates; the
-    // content stream's horizontal page-area translation does not apply.
-    crate::port::cells_push(patterns, ox + left);
-    crate::port::cells_push(patterns, height - (oy + th));
+    // 8.7.3.1: the first cell's lower-left corner, (ox, oy + th) in
+    // the tape, through the CTM frame into the parent space, plus its
+    // shift, flipped. A corner too far out for the transform's
+    // precision keeps the untransformed corner.
+    let shift: i32 = pd_ctm_top(ctm, 6);
+    let corner_y: i32 = oy + th;
+    let cm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut corner_tx: i32 = vp_error();
+    let mut corner_ty: i32 = vp_error();
+    let mut cmi: i32 = 0;
+    while cmi < 6 {
+        crate::port::cells_push(cm, pd_ctm_top(ctm, cmi));
+        cmi += 1;
+    }
+    if (vp_abs(ox) < (vp_limit() / 16)) && (vp_abs(corner_y) < (vp_limit() / 16)) {
+        corner_tx = vp_transform(cm, 0, ox * 16, corner_y * 16, 0);
+        corner_ty = vp_transform(cm, 0, ox * 16, corner_y * 16, 1);
+    }
+    if (corner_tx == vp_error()) || (corner_ty == vp_error()) {
+        crate::port::cells_push(patterns, (ox + shift) * 16);
+        crate::port::cells_push(patterns, (height - corner_y) * 16);
+    } else {
+        crate::port::cells_push(patterns, corner_tx + (shift * 16));
+        crate::port::cells_push(patterns, (height * 16) - corner_ty);
+    }
     if dl_op(tape, at) == dl_crop_tile() {
         let iw: i32 = dl_arg(tape, at, 11);
         let ih: i32 = dl_arg(tape, at, 12);
@@ -877,6 +940,12 @@ pub(crate) fn pd_tile(tape: &mut crate::port::Cells, at: i32, height: i32, image
         crate::port::cells_push(patterns, 0);
         crate::port::cells_push(patterns, 0);
     }
+    // The matrix's a b c d in PDF's orientation: the tape's y runs
+    // down, so the flip on either side negates b and c.
+    crate::port::cells_push(patterns, pd_ctm_top(ctm, 0));
+    crate::port::cells_push(patterns, 0 - pd_ctm_top(ctm, 1));
+    crate::port::cells_push(patterns, 0 - pd_ctm_top(ctm, 2));
+    crate::port::cells_push(patterns, pd_ctm_top(ctm, 3));
     pd_op1(out, 113);
     pd_n_pattern(out);
     pd_sp(out);
@@ -1291,6 +1360,8 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
     let mut wrote: i32 = 0;
     let mut owner: i32 = -1;
     let mut pagination: i32 = 0;
+    let ctm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pd_ctm_push(ctm, 65536, 0, 0, 65536, 0, 0, left);
     while at < n {
         if dl_op(tape, at) == dl_owner() {
             let raw: i32 = dl_arg(tape, at, 0);
@@ -1315,9 +1386,12 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
         let vector_op: i32 = dl_op(tape, at);
         if (vector_op >= 10) && (vector_op <= 14) {
             if vector_op == dl_transform() {
-                wrote += pd_vector_transform(tape, at, height, out);
+                let cm: i32 = pd_vector_transform(tape, at, height, out);
+                pd_ctm_transform(ctm, tape, at, cm);
+                wrote += cm;
             } else if vector_op == dl_untransform() {
                 pd_op1(out, 81);
+                pd_ctm_pop(ctm);
                 wrote += 1;
             } else {
                 wrote += pd_vector(tape, at, height, out);
@@ -1390,7 +1464,7 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
             wrote += pd_image(tape, at, height, images, out);
         }
         if (dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile()) {
-            wrote += pd_tile(tape, at, height, images, tbase, page, left, patterns, out);
+            wrote += pd_tile(tape, at, height, images, tbase, page, ctm, patterns, out);
         }
         // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
         // operator, which INTERSECTS the current clip with the path, and
@@ -1415,16 +1489,22 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
             pd_op1(out, 81);
             wrote += 1;
         }
+        // A GROUP IS A FORM, whose space is the CTM at its `Do`: its
+        // tiles' frame starts again from the identity with no shift.
         if dl_op(tape, at) == dl_mask_push() {
+            pd_ctm_push(ctm, 65536, 0, 0, 65536, 0, 0, 0);
             wrote += pd_group_open(forms, out, page, 0 - ((dl_arg(tape, at, 0) * 2) + dl_arg(tape, at, 1) + 1));
         }
         if dl_op(tape, at) == dl_mask_pop() {
+            pd_ctm_pop(ctm);
             wrote += pd_group_close(forms, gbytes, out);
         }
         if dl_op(tape, at) == dl_group() {
+            pd_ctm_push(ctm, 65536, 0, 0, 65536, 0, 0, 0);
             wrote += pd_group_open(forms, out, page, dl_group_alpha(tape, at));
         }
         if dl_op(tape, at) == dl_ungroup() {
+            pd_ctm_pop(ctm);
             wrote += pd_group_close(forms, gbytes, out);
         }
         if mark_open == 1 {
@@ -2328,23 +2408,22 @@ pub(crate) fn pd_pattern_object(patterns: &mut crate::port::Cells, k: i32, xobje
     pw_space(out);
     pw_lu(out, crate::port::cells_at(patterns, at + 5));
     pw_space(out);
-    // §8.7.3.1's `/Matrix`: pattern space to the page's default
-    // space, a translation to the first cell's lower-left corner.
+    // §8.7.3.1's `/Matrix`: pattern space to the parent stream's
+    // default space -- the tile's CTM there, moved to the first cell's
+    // lower-left corner (D1374).
     pd_n_steps(out, 2);
     pw_space(out);
     pw_array_open(out);
     pw_space(out);
-    pw_int(out, 1);
+    let mut mk: i32 = 12;
+    while mk < 16 {
+        pw_real(out, crate::port::cells_at(patterns, at + mk), 16);
+        pw_space(out);
+        mk += 1;
+    }
+    pd_vector_number(out, crate::port::cells_at(patterns, at + 6));
     pw_space(out);
-    pw_int(out, 0);
-    pw_space(out);
-    pw_int(out, 0);
-    pw_space(out);
-    pw_int(out, 1);
-    pw_space(out);
-    pw_lu(out, crate::port::cells_at(patterns, at + 6));
-    pw_space(out);
-    pw_lu(out, crate::port::cells_at(patterns, at + 7));
+    pd_vector_number(out, crate::port::cells_at(patterns, at + 7));
     pw_space(out);
     pw_array_close(out);
     pw_space(out);

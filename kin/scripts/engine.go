@@ -4744,6 +4744,32 @@ func main() {
     check("page background image: over the page's colour, under the canvas",fmt.Sprint(pbiColour>=0 && pbiColour<pbiAt,pbiAt>=0 && pbiAt<pbiCanvas),"true true")
     check("page background image: a page context selects it",fmt.Sprint(strings.Count(pbiDoc(`@page{size:200px 100px}@page:first{background-image:url(a.png)}`,`<p>a</p><p class=b>b</p>`)," scn\n")),"1")
     check("page background image: none without one",fmt.Sprint(strings.Contains(pbiDoc(`@page{size:200px 100px;background:#00ff00}`,`<p>a</p>`),"/PatternType 1")),"false")
+    // D1374: A TILE'S PATTERN SPACE IS ITS PARENT STREAM'S (ISO 32000-1
+    // 8.7.3.1): the page's default space on the page, but THE FORM'S SPACE --
+    // the CTM at its `Do` -- inside an opacity group's form, and either way the
+    // tile's own CTM (the page area's left shift, a CSS transform) carries
+    // the cell. Page 200x100px, margins 10 20 30 40px: the page stream shifts
+    // 30pt right and flips at 67.5pt; a 40x20px cell is 30x15pt. A box at the
+    // area's corner moved 8px right puts its first cell at x 6pt in the
+    // area, y 67.5-15 = 52.5pt. On the page that is 36 (30 + 6); in a group's
+    // form it is 6 (the shift is the form's CTM, not its pattern space's).
+    // translate(8px,4px) on the page: 30+6, 52.5-3. scale(2) from the corner:
+    // a 60x30pt cell at the corner, lower-left 67.5-30 = 37.5. A transform
+    // inside the group: the transform without the shift.
+    tileMatrices:=func(css, body string) string {
+        doc:=pbiDoc(`@page{size:200px 100px;margin:10px 20px 30px 40px}.t{width:100px;height:20px;background:url(a.png) 0 0 / 40px 20px repeat;transform-origin:0 0}`+css,body)
+        return fmt.Sprint(regexp.MustCompile(`/Matrix \[ ([^\]]*) \]`).FindAllStringSubmatch(doc,-1))
+    }
+    check("tile phase: a page tile's cell is the area's shift plus its box",tileMatrices(``,`<div class=t style="margin-left:8px"></div>`),"[[/Matrix [ 1 0 0 1 36 52.5 ] 1 0 0 1 36 52.5]]")
+    check("tile phase: in an opacity group's form, the form's space",tileMatrices(``,`<div style="opacity:.5"><div class=t style="margin-left:8px"></div></div>`),"[[/Matrix [ 1 0 0 1 6 52.5 ] 1 0 0 1 6 52.5]]")
+    check("tile phase: space and round in a group too",tileMatrices(`.t{background-repeat:space;width:90px}.r{background-repeat:round;width:90px}`,`<div style="opacity:.5"><div class=t style="margin-left:8px"></div><div class="t r" style="margin-left:8px"></div></div>`),"[[/Matrix [ 1 0 0 1 6 52.5 ] 1 0 0 1 6 52.5] [/Matrix [ 1 0 0 1 6 37.5 ] 1 0 0 1 6 37.5]]")
+    check("tile phase: a translated tile carries its transform",tileMatrices(``,`<div class=t style="transform:translate(8px,4px)"></div>`),"[[/Matrix [ 1 0 0 1 36 49.5 ] 1 0 0 1 36 49.5]]")
+    check("tile phase: a scaled tile carries its scale",tileMatrices(``,`<div class=t style="transform:scale(2)"></div>`),"[[/Matrix [ 2 0 0 2 30 37.5 ] 2 0 0 2 30 37.5]]")
+    // rotate(90deg) from the corner: the cell's lower-left (0, 20px) in the
+    // box goes to (-20px, 0), x 30-15 = 15pt at the top 67.5; the cell's x
+    // axis runs down the page (0 -1) and its y axis right (1 0).
+    check("tile phase: a rotated tile carries its rotation",tileMatrices(``,`<div class=t style="transform:rotate(90deg)"></div>`),"[[/Matrix [ 0 -1 1 0 15 67.5 ] 0 -1 1 0 15 67.5]]")
+    check("tile phase: a transform inside a group, without the shift",tileMatrices(``,`<div style="opacity:.5"><div class=t style="transform:translate(8px,4px)"></div></div>`),"[[/Matrix [ 1 0 0 1 6 49.5 ] 1 0 0 1 6 49.5]]")
     // B6 (P5.6): GIF and JPEG 2000 reach the page. A 20x10px picture whose
     // left half is red and right half blue (JP2) or transparent (GIF), at the
     // top-left of a lime page; rasterised at 96 dpi so one CSS px is one
@@ -5635,6 +5661,28 @@ func main() {
 		opsOf(opDoc(`<div style="opacity:50%"><div style="background-color:#ff0000;height:10px"></div>`+
 			`<div style="background-color:#0000ff;height:10px;margin-top:-5px"></div></div>`)),
 		"7@128 1 1 8")
+	// D1374: AN INLINE-LEVEL REPLACED BOX THAT IS POSITIONED OR TRANSLUCENT IS
+	// ITS OWN PAINTING UNIT (Appendix E step 8; css-color-4 §3.2 paints an
+	// opacity box `as if it were a positioned element with z-index: 0`), so its
+	// picture is painted there with its background and not in its line at step
+	// 7 -- where it opened the group early, and the group closed only after
+	// everything painted between (the text after it, the next paragraph), and
+	// a positioned picture's own background was painted over it. Expected:
+	// the blue paragraph (1), the three text runs (2), then the unit: group,
+	// red background (1), picture (3), close.
+	check("a translucent inline picture is a unit painted after the line",
+		opsOf(opDoc(`<p>a<img src=p.png style="opacity:.5;background:#ff0000;width:8px"> b</p>`+
+			`<p style="background:#0000ff">c</p>`)),
+		"1 2 2 2 7@128 1 3 8")
+	check("and a relatively positioned one, its background under it",
+		opsOf(opDoc(`<p>a<img src=p.png style="position:relative;background:#ff0000;width:8px"> b</p>`+
+			`<p style="background:#0000ff">c</p>`)),
+		"1 2 2 2 1 3")
+	check("and absolutely positioned pictures in tree order, the group whole",
+		opsOf(opDoc(`<img src=p.png style="position:absolute;background:#ff0000;width:8px">`+
+			`<img src=p.png style="position:absolute;top:20px;opacity:.5;background:#00ff00;width:8px">`+
+			`<img src=p.png style="position:absolute;top:40px;background:#0000ff;width:8px">`)),
+		"1 3 7@128 1 3 8 1 3")
 	// AND A BACKGROUND COLOUR AND A BACKGROUND IMAGE ARE TWO COMMANDS, the colour
 	// UNDER the image -- Appendix E's step 2 before its step 3.
 	// AND THE AREAS ARE THE FRAGMENT'S (D925): until then the host sized them

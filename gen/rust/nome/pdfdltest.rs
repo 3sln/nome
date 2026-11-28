@@ -608,8 +608,8 @@ fn test_a_tile_is_one_fill_and_one_pattern_row() {
     crate::port::assert_eq(crate::port::cells_at(patterns, 3), 600, "and height");
     crate::port::assert_eq(crate::port::cells_at(patterns, 4), 500, "its step across");
     crate::port::assert_eq(crate::port::cells_at(patterns, 5), 700, "and down, which need not be the cell's");
-    crate::port::assert_eq(crate::port::cells_at(patterns, 6), 100, "the first cell's left edge");
-    crate::port::assert_eq(crate::port::cells_at(patterns, 7), 480, "and its BOTTOM edge flipped: 1280 less 200 less 600");
+    crate::port::assert_eq(crate::port::cells_at(patterns, 6), 1600, "the first cell's left edge, in sixteenths (D1374)");
+    crate::port::assert_eq(crate::port::cells_at(patterns, 7), 7680, "and its BOTTOM edge flipped: 1280 less 200 less 600, sixteenths");
 }
 #[test]
 fn test_a_tile_picture_is_rebased_and_an_undrawable_one_skipped() {
@@ -662,12 +662,12 @@ fn test_background_pattern_matrix_includes_the_page_area_translation() {
     crate::port::cells_push(images, 0);
     dl_put_tile(tape, 0, 1000, 2000, 3000, 4000, 500, 600, 0, 0, 900, 2300);
     pd_ops(tape, 9000, images, 0, 0, patterns, out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 2048, &mut crate::port::Cells::new());
-    crate::port::assert_eq(crate::port::cells_at(patterns, 6), 2948, "900 content units plus 2048 page-margin units");
-    crate::port::assert_eq(crate::port::cells_at(patterns, 7), 6100, "vertical positioning already uses the page height");
+    crate::port::assert_eq(crate::port::cells_at(patterns, 6), 47168, "900 content units plus 2048 page-margin units, sixteenths");
+    crate::port::assert_eq(crate::port::cells_at(patterns, 7), 97600, "vertical positioning already uses the page height");
     crate::port::cells_drop(patterns, 0);
     crate::port::cells_drop(out, 0);
     pd_ops(tape, 9000, images, 0, 0, patterns, out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
-    crate::port::assert_eq(crate::port::cells_at(patterns, 6), 900, "zero-margin pattern coordinates remain identical");
+    crate::port::assert_eq(crate::port::cells_at(patterns, 6), 14400, "zero-margin pattern coordinates remain identical");
 }
 #[test]
 fn test_a_lone_axis_steps_past_its_area() {

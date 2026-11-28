@@ -624,8 +624,8 @@ func TestATileIsOneFillAndOnePatternRow(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(patterns, 3), 600, "and height")
 	port.AssertEq(t, port.CellsAt(patterns, 4), 500, "its step across")
 	port.AssertEq(t, port.CellsAt(patterns, 5), 700, "and down, which need not be the cell's")
-	port.AssertEq(t, port.CellsAt(patterns, 6), 100, "the first cell's left edge")
-	port.AssertEq(t, port.CellsAt(patterns, 7), 480, "and its BOTTOM edge flipped: 1280 less 200 less 600")
+	port.AssertEq(t, port.CellsAt(patterns, 6), 1600, "the first cell's left edge, in sixteenths (D1374)")
+	port.AssertEq(t, port.CellsAt(patterns, 7), 7680, "and its BOTTOM edge flipped: 1280 less 200 less 600, sixteenths")
 }
 
 func TestATilePictureIsRebasedAndAnUndrawableOneSkipped(t *testing.T) {
@@ -678,12 +678,12 @@ func TestBackgroundPatternMatrixIncludesThePageAreaTranslation(t *testing.T) {
 	port.CellsPush(images, 0)
 	displaylist.DlPutTile(tape, 0, 1000, 2000, 3000, 4000, 500, 600, 0, 0, 900, 2300)
 	pdfdl.PdOps(tape, 9000, images, 0, 0, patterns, out, port.NewCells(), port.NewCells(), 2048, port.NewCells())
-	port.AssertEq(t, port.CellsAt(patterns, 6), 2948, "900 content units plus 2048 page-margin units")
-	port.AssertEq(t, port.CellsAt(patterns, 7), 6100, "vertical positioning already uses the page height")
+	port.AssertEq(t, port.CellsAt(patterns, 6), 47168, "900 content units plus 2048 page-margin units, sixteenths")
+	port.AssertEq(t, port.CellsAt(patterns, 7), 97600, "vertical positioning already uses the page height")
 	port.CellsDrop(patterns, 0)
 	port.CellsDrop(out, 0)
 	pdfdl.PdOps(tape, 9000, images, 0, 0, patterns, out, port.NewCells(), port.NewCells(), 0, port.NewCells())
-	port.AssertEq(t, port.CellsAt(patterns, 6), 900, "zero-margin pattern coordinates remain identical")
+	port.AssertEq(t, port.CellsAt(patterns, 6), 14400, "zero-margin pattern coordinates remain identical")
 }
 
 func TestALoneAxisStepsPastItsArea(t *testing.T) {

@@ -268,8 +268,14 @@ func (p *painter) lineOwner(i int32) int32 {
 	if !p.inlineLevel(i) {
 		return -1
 	}
+	// a positioned or context-making inline box or inline picture is its own
+	// painting unit (step 8), not part of its line (D1169, D1374)
+	if k := p.bs[i].kind; (k == paint.PaInline() || k == paint.PaInlineReplaced()) &&
+		(p.bs[i].positioned == 1 || p.makesContext(i)) {
+		return -1
+	}
 	for at := p.bs[i].parent; at >= 0; at = p.bs[at].parent {
-		if p.bs[at].kind != paint.PaInline() {
+		if p.bs[at].kind != paint.PaInline() || p.bs[at].positioned == 1 || p.makesContext(at) {
 			return at
 		}
 	}
@@ -278,7 +284,7 @@ func (p *painter) lineOwner(i int32) int32 {
 
 // step 6's inner walk for one box
 func (p *painter) line(g int32) {
-	if p.bs[g].kind == paint.PaReplaced() {
+	if p.bs[g].kind == paint.PaReplaced() || p.bs[g].kind == paint.PaInlineReplaced() {
 		p.emit(g, paint.PaContent())
 		return
 	}

@@ -523,9 +523,9 @@
     (assert-eq (cells-at patterns 3) 600 "and height")
     (assert-eq (cells-at patterns 4) 500 "its step across")
     (assert-eq (cells-at patterns 5) 700 "and down, which need not be the cell's")
-    (assert-eq (cells-at patterns 6) 100 "the first cell's left edge")
-    (assert-eq (cells-at patterns 7) 480
-               "and its BOTTOM edge flipped: 1280 less 200 less 600")))
+    (assert-eq (cells-at patterns 6) 1600 "the first cell's left edge, in sixteenths (D1374)")
+    (assert-eq (cells-at patterns 7) 7680
+               "and its BOTTOM edge flipped: 1280 less 200 less 600, sixteenths")))
 
 ;; AND THE PICTURE IS NUMBERED AMONG THE BACKGROUNDS, which begin at `tbase` in the
 ;; one picture table (D850) -- and a tile whose picture has no XObject writes
@@ -565,11 +565,11 @@
     (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (dl-put-tile tape 0 1000 2000 3000 4000 500 600 0 0 900 2300)
     (pd-ops tape 9000 images 0 0 patterns out (new-cells) (new-cells) 2048 (new-cells))
-    (assert-eq (cells-at patterns 6) 2948 "900 content units plus 2048 page-margin units")
-    (assert-eq (cells-at patterns 7) 6100 "vertical positioning already uses the page height")
+    (assert-eq (cells-at patterns 6) 47168 "900 content units plus 2048 page-margin units, sixteenths")
+    (assert-eq (cells-at patterns 7) 97600 "vertical positioning already uses the page height")
     (cells-drop patterns 0) (cells-drop out 0)
     (pd-ops tape 9000 images 0 0 patterns out (new-cells) (new-cells) 0 (new-cells))
-    (assert-eq (cells-at patterns 6) 900 "zero-margin pattern coordinates remain identical")))
+    (assert-eq (cells-at patterns 6) 14400 "zero-margin pattern coordinates remain identical")))
 
 (deftest test-a-lone-axis-steps-past-its-area
   (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells images (new-cells)

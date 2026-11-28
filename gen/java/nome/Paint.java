@@ -348,7 +348,7 @@ public final class Paint {
         if (paInlineLevel(boxes, i) == 0) {
             return -1;
         }
-        if (paKind(boxes, i) == paInline()) {
+        if ((paKind(boxes, i) == paInline()) || (paKind(boxes, i) == paInlineReplaced())) {
             if ((paPositioned(boxes, i) == 1) || (paMakesContext(boxes, i) == 1)) {
                 return -1;
             }
@@ -528,7 +528,9 @@ public final class Paint {
             // `IF THE ELEMENT IS A BLOCK-LEVEL REPLACED ELEMENT,
             // THEN: the replaced content, ATOMICALLY.` No line
             // boxes and nothing to interleave.
-            if (paKind(boxes, g) == paReplaced()) {
+            // AN INLINE PICTURE REACHES HERE ONLY AS ITS OWN UNIT
+            // (positioned or translucent, D1374): its picture, the same.
+            if ((paKind(boxes, g) == paReplaced()) || (paKind(boxes, g) == paInlineReplaced())) {
                 paEmit(out, g, paContent());
                 return 0;
             }
@@ -866,7 +868,7 @@ public final class Paint {
         int glo = paIxLo(ix, paIxGroup(), g);
         int ghi = paIxHi(ix, paIxGroup(), g);
         if (mode == 2) {
-            if (paKind(boxes, g) == paReplaced()) {
+            if ((paKind(boxes, g) == paReplaced()) || (paKind(boxes, g) == paInlineReplaced())) {
                 paEmit(out, g, paContent());
                 return 0;
             }
