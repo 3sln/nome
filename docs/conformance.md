@@ -10,10 +10,14 @@ B18 added three more gates and grew the WPT subset:
 
 | Suite | Gate | Cases | Pass | Expected failures | Other |
 |---|---|---:|---:|---:|---|
-| WPT static reftests | `bb wpt` | 110 | 70 | 38 | 2 font skips; css-gcpm suite skip |
+| WPT static reftests | `bb wpt` | 110 | 71 | 37 | 2 font skips; css-gcpm suite skip |
 | resvg test suite (MIT) | `bb resvg` | 67 | 45 | 22 | one suite tolerance |
-| Fragment assertions (P8.1) | `bb fragassert` | 1,197 inputs | 1,130 with no break | 67 inputs with known counts | 3,680 pages |
-| veraPDF over claims | `bb conformsweep` | 400 jobs | 333 compliant | 3 known rule failures | 64 refusals |
+| Fragment assertions (P8.1) | `bb fragassert` | 1,197 inputs | 1,174 with no break | 23 inputs with known counts | 3,683 pages |
+| veraPDF over claims | `bb conformsweep` | 400 jobs | 336 compliant | 0 known rule failures | 64 refusals |
+
+Counts as of D1385, which fixed seven of the B16 findings (the fragment
+page-of and table-spacing counts, the PDF/A number limit, `.notdef` and
+`/Interpolate`); B18 measured 70/38, 1,130/67 and 333/3.
 
 Every expected failure, known count and known rule carries a reason that
 names its owning ROADMAP batch. The list is in

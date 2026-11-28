@@ -68,6 +68,14 @@ pub(crate) fn pw_two_to(shift: i32) -> i32 {
     // Two to the power, by multiplication: a fixed-point value's
     // denominator. kin has `bit-and` and no shift, and a loop of at
     // most six turns is not worth a table.
+    // The writer's own shifts answer at once (D1385: `pw-real` asks
+    // twice for a large value).
+    if shift == 8 {
+        return 256;
+    }
+    if shift == 16 {
+        return 65536;
+    }
     let mut n: i32 = 1;
     let mut k: i32 = 0;
     while k < shift {
@@ -120,6 +128,19 @@ pub(crate) fn pw_real_abs(mut out: &mut crate::port::Cells, v: i32, shift: i32) 
     }
     return 0;
 }
+pub(crate) fn pw_abs(v: i32) -> i32 {
+    if v < 0 {
+        return 0 - v;
+    }
+    return v;
+}
+pub fn pw_profile_part_kind() -> i32 {
+    // `nome.settings`'s `sk-profile-part` setting kind, the PDF/A part.
+    // Named here and not referred, because `nome.settings` reaches this
+    // module through `nome.impose`; `kin/settingstest.kin` holds the
+    // two equal.
+    return 1;
+}
 pub fn pw_real(mut out: &mut crate::port::Cells, v: i32, shift: i32) -> i32 {
     // A NUMBER OBJECT for the fixed-point value `v / 2^shift` --
     // §7.3.3, and it writes an integer or a real as the value
@@ -155,6 +176,30 @@ pub fn pw_real(mut out: &mut crate::port::Cells, v: i32, shift: i32) -> i32 {
     // examples, so the integer part may be omitted -- and `-0.002` is
     // equally legal and reads as a number to a human. The sign is
     // written only when the value is negative, never `+`.
+    // 
+    // AND UNDER PDF/A-1 NO REAL PASSES 32767 (D1385): ISO 19005-1
+    // 6.1.12 holds a file to PDF 1.4's implementation limits (Annex C),
+    // a real's magnitude at most 32767 and an integer's 2^31 - 1. A
+    // coordinate that far out -- 455 inches past the origin, a clipped
+    // box's far edge -- is written as the nearest INTEGER, which is in
+    // the limit and which NOTE 2 lets stand for a real: half a unit at
+    // that distance moves nothing on a page. Asked only of such a value,
+    // so the ordinary number pays one comparison.
+    let mag: i32 = pw_abs(v);
+    if mag > 32767 {
+        if (mag / pw_two_to(shift)) > 32767 {
+            if crate::port::setting_of(pw_profile_part_kind()) == 1 {
+                let unit: i32 = pw_two_to(shift);
+                let whole: i32 = (mag + (unit / 2)) / unit;
+                if v < 0 {
+                    pw_int(out, 0 - whole);
+                } else {
+                    pw_int(out, whole);
+                }
+                return 0;
+            }
+        }
+    }
     if v < 0 {
         pw_put(out, 45);
         pw_real_abs(out, 0 - v, shift);

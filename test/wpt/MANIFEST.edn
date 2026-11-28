@@ -146,9 +146,7 @@
    :expect "pass"}
   {:test "css/css-page/fixedpos-003-print.html",
    :suite "css-page",
-   :expect "fail",
-   :reason
-   "B16 (B18 triage): a block with a definite height taller than the page prints one page once it holds a line box: <div style=height:300vh>text</div> (and height:2475px) makes 1 page where an empty one makes 3 (css-break-3 4.4: the remaining block-size continues on the next pages); the repeated fixed footer then has no pages to repeat on. Page count 1 vs 3."}
+   :expect "pass"}
   {:test "css/css-page/margin-boxes/content-001-print.html",
    :suite "css-page",
    :expect "fail",
@@ -217,7 +215,7 @@
    :suite "css-break",
    :expect "fail",
    :reason
-   "B16 (B18 triage): the root element's margins are not applied: html{margin-top:10in} does not push the text to page two (1 page vs 2), and html{margin-left:100px} draws text at x=0 (padding on html is honoured). CSS 2.1 8.3 gives the root box its margins; css-break-3 5.2 truncates only margins adjoining an unforced break."}
+   "B25 (since D1385, which applies the root's margins: the 10in margin now takes page one and the text starts page two): the body's 8px top margin is truncated at the top of page two as at an unforced break, where the reference (a forced break, css-break-3 5.2) keeps it; the text sits 8px high."}
   {:test "css/css-break/break-inside-avoid-multicol-001-print.html",
    :suite "css-break",
    :expect "fail",

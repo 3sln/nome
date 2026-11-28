@@ -61,7 +61,7 @@
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
             [nome.round :refer [rd-ortho-widths rd-ortho-turn rd-abs-widths rd-printed-break rd-printed-frags-reusing
-                                rd-segment-plan rd-token-pages rd-placements rd-line-windows
+                                rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-flex-widths
@@ -826,7 +826,7 @@
                     lines psizes broot inline next-room mode dir)))
           (comment "EACH PARAGRAPH'S BANDS from this round's placements, read")
           (comment "through each placement's window (D1015).")
-          (rd-placements frags links pagefrags psizes inline next-room rplaced)
+          (rd-placements-in frags links pagefrags psizes model facts inline next-room rplaced)
           (if (== flow 1)
             (fg-bands boxes kids facts praw model pframes pbudget rplaced frags lines heights brk shapes
                       track-intr gridcols tracks tables broot inline mode dir (+ rounds 1) rwindows origins bands)
@@ -938,7 +938,7 @@
     (comment "atomic inline (D927) and inline-block (D944) inside it.")
     (cells-drop placed 0)
     (cells-drop windows 0)
-    (rd-placements frags links pagefrags psizes inline next-room placed)
+    (rd-placements-in frags links pagefrags psizes model facts inline next-room placed)
     (rd-place-out frags links noteout placed)
     (if (== flow 1)
       (fg-windows boxes kids facts praw model pframes placed frags lines heights brk track-intr gridcols tracks tables broot inline mode dir windows)

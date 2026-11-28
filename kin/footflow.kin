@@ -28,7 +28,7 @@
                                       bl-consumed-at bl-consumed-cell bl-fragment-room bl-tok-undo bl-lines-stride
                                       bl-inline-offset bl-layout-frame bl-line-count
                                       bl-line-first bl-lines-span bl-break-at
-                                      bl-orphans bl-widows]]
+                                      bl-orphans bl-widows bl-root-room]]
             [nome.footnote :refer [fn-record fn-record-count fn-record-at fn-bind-line
                                    fn-policy-auto fn-display-block fn-record-stride fn-take fn-units
                                    fn-height-through fn-calls-through fn-place
@@ -37,7 +37,7 @@
             [nome.dlbuild :refer [tx-runs-at tx-lines tx-owner]]
             [nome.fragment :refer [fr-count fr-at ff-block-size ff-break ff-box ff-consumed fr-band-out
                                    fr-complete fr-is-complete fr-box-state fr-append fl-count]]
-            [nome.round :refer [rd-place-page rd-line-windows-trial rd-fp-count rd-fp-at
+            [nome.round :refer [rd-place-page-in rd-line-windows-trial rd-fp-count rd-fp-at
                                 rd-fp-page rd-fp-box rd-fp-frag rd-fp-block
                                 rd-lw-at rd-lw-from rd-lw-to rd-lw-shift
                                 rd-tokens rd-token-room rd-margins-safe-count
@@ -227,12 +227,20 @@
                        lines tokens intr heights box width used-room room
                        (bk-type-page) mode dir))))
 
+(defn ^I32 fl-root-first [^I32 page]
+  (comment "Whether this is the first page, whose root fragment sits below")
+  (comment "the root's block-start margin (D1385, `bl-root-room`).")
+  (if (== page 0) (return 1))
+  (return 0))
+
 (defn ^I32 fl-trial-place [^Cells frags ^Cells links ^I32 frag ^I32 page
                            ^Cells sizes ^I32 width ^I32 room ^Cells lines
-                           ^Cells heights ^Cells model ^Cells brk
+                           ^Cells heights ^Cells model ^Cells facts ^I32 first
+                           ^Cells brk
                            ^:mut ^Cells placed ^:mut ^Cells windows ^:mut ^Cells next]
   (cells-drop placed 0)
-  (rd-place-page frags links sizes frag page width room placed)
+  (rd-place-page-in frags links sizes model facts frag page width room first
+                    placed)
   (return (rd-line-windows-trial frags placed lines heights model brk next windows)))
 
 ;; A rejected body under line/block policy retreats the main prefix before
@@ -678,10 +686,14 @@
         (let [^:mut ^I32 want 0]
           (if (== done 0)
             (if (> n 0)
-              (let [^I32 trial (fl-layout trial-frags trial-links boxes kids main-facts main-model
-                                        brk lines intr heights current-tokens root pw mainroom mode dir capped)]
+              (let [^I32 troom (bl-root-room main-model root (fl-root-first page) mainroom)
+                    ^I32 trial (fl-layout trial-frags trial-links boxes kids main-facts main-model
+                                        brk lines intr heights current-tokens root pw troom
+                                        mode dir capped)
+                    ^I32 tfirst (fl-root-first page)]
                 (fl-trial-place trial-frags trial-links trial page sizes width room
-                                lines heights main-model brk placed windows line-next)
+                                lines heights main-model main-facts tfirst brk placed
+                                windows line-next)
                 (fl-page-calls records from note-heads note-next placed windows lines
                                heights main-model found call-ends)
                 (fl-units trial-frags placed windows lines heights main-model called
@@ -717,12 +729,16 @@
             (while (== retry 1)
               (if (== mainroom 0)
                 (set retry 0)
-                (let [^I32 frag (fl-layout trial-frags trial-links boxes kids main-facts main-model
-                                           brk lines intr heights current-tokens root pw
-                                           (lu-max 1 (lu-min mainroom (- page-room area))) mode dir capped)
+                (let [^I32 rroom (bl-root-room main-model root (fl-root-first page)
+                                               (lu-max 1 (lu-min mainroom (- page-room area))))
+                      ^I32 frag (fl-layout trial-frags trial-links boxes kids main-facts main-model
+                                           brk lines intr heights current-tokens root pw rroom
+                                           mode dir capped)
+                      ^I32 rfirst (fl-root-first page)
                       ^:mut ^I32 keep count ^:mut ^I32 retreat mainroom]
                   (fl-trial-place trial-frags trial-links frag page sizes width room
-                                  lines heights main-model brk placed windows line-next)
+                                  lines heights main-model main-facts rfirst brk placed
+                                  windows line-next)
                   (fl-page-calls records from note-heads note-next placed windows lines
                                  heights main-model found call-ends)
                   (set i 0)

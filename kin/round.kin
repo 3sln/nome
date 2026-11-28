@@ -62,6 +62,7 @@
             [nome.intrinsic :refer [in-turn]]
             [nome.blocklayout :refer [bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
                                       bl-token-at bl-split-base bl-fragment-room
+                                      bl-root-room bl-root-block bl-root-inline bl-root-margin
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-edges-block-end
@@ -98,7 +99,8 @@
                                      po-cb-block po-auto]]
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
                              wm-sideways-lr wm-horizontal-tb wm-physical
-                             lg-block-start lg-block-end lg-inline-start lg-inline-end]]
+                             lg-block-start lg-block-end lg-inline-start lg-inline-end
+                             px-top px-right px-bottom px-left]]
             [nome.fragment :refer [fr-has-baseline fr-at fr-count fl-count fr-append fr-child fr-box-state fr-band-out ff-band-size
                                    fr-first-of fr-child-inline fr-child-block
                                    ff-baseline-first ff-box ff-block-size ff-count ff-break
@@ -1463,6 +1465,17 @@
     (return (+ (rd-segment-at records id 6) delta))))
 
 
+(defn ^I32 rd-is-first [^I32 p]
+  (if (== p 0) (return 1))
+  (return 0))
+
+(defn ^I32 rd-margin-page [^Cells model ^I32 rootbox ^I32 p ^I32 room]
+  (comment "Whether page `p` is all the root's block-start margin (D1385).")
+  (if (!= p 0) (return 0))
+  (if (== room (lu-none)) (return 0))
+  (if (< (bl-root-margin model rootbox) room) (return 0))
+  (return 1))
+
 (defn ^I32 rd-page-frags-core [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
                                 ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
@@ -1536,7 +1549,9 @@
               (cells-drop flts 0)
               (let [^I32 p (cells-len pagefrags)
                     ^I32 next-physical (+ (+ p 1) (* printed lead))
-                    ^I32 available (bl-fragment-room (rd-page-room sizes p room))
+                    ;; D1385: less the root's block-start margin on the first page.
+                    ^I32 available (bl-root-room model rootbox (rd-is-first p)
+                                                 (bl-fragment-room (rd-page-room sizes p room)))
                     ^I32 next-available (bl-fragment-room (rd-page-room sizes (+ p 1) room))]
                 (rd-token-room tokens (bx-count boxes) available capped)
                 (let [^I32 entry (rd-segment-entry path starts tokens section-root p)
@@ -1560,6 +1575,12 @@
                             (do (rd-tokens frags tokens prevmark last-mark (bx-count boxes))
                                 (set prevmark last-mark)))))
                     (do (set last-mark mark) (set laid (+ laid 1))
+                ;; D1385: a root block-start margin the first page cannot hold
+                ;; with room to spare takes that page; the root starts the next
+                ;; one, the margin spent.
+                (if (== (rd-margin-page model rootbox p
+                                        (bl-fragment-room (rd-page-room sizes p room))) 1)
+                  (cells-push pagefrags -1)
                 (let [^I32 frag (bl-layout-frame frags links results struts kidbuf boxes
                                                kids facts cands model flts brk lines
                                                tokens intr heights rootbox
@@ -1585,7 +1606,7 @@
                           (do (cells-push pagefrags -1)
                               (if (> (cells-len pagefrags) most)
                                 (limit-breach (lk-pages)
-                                              (cells-len pagefrags)))))))))))))))
+                                              (cells-len pagefrags))))))))))))))))
       (if (>= section-root 0)
         (do (rd-segment-close records current (cells-len pagefrags) (fr-count frags)
                              (fl-count links) last-mark)
@@ -5209,19 +5230,54 @@
   (rd-place-link-visits placed windows links out)
   (return (quot (cells-len out) (rd-link-stride))))
 
+(defn ^I32 rd-side-shift [^I32 side ^I32 off ^I32 which]
+  (comment "What an offset `off` from physical `side` does to one of the")
+  (comment "page fragment's x (0), y (1), area width (2) and height (3): a top")
+  (comment "or left one moves the corner, a bottom or right one, which the")
+  (comment "corner does not measure from, narrows the area a `vertical-rl` or")
+  (comment "bottom-up flow measures back from.")
+  (if (== side (px-left)) (if (== which 0) (return off)))
+  (if (== side (px-top)) (if (== which 1) (return off)))
+  (if (== side (px-right)) (if (== which 2) (return (- 0 off))))
+  (if (== side (px-bottom)) (if (== which 3) (return (- 0 off))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-place-page-in [^Cells frags ^Cells links ^Cells sizes
+                                    ^Cells model ^Cells facts ^I32 pf
+                                    ^I32 page ^I32 avail ^I32 room ^I32 first
+                                    ^:mut ^Cells placed]
+  (comment "`rd-place-page` with the ROOT'S MARGINS (D1385, `bl-root-room`):")
+  (comment "the root's fragment sits at its line-left inline offset and, on")
+  (comment "its `first` fragment, below its block-start margin. An empty")
+  (comment "`model` places it at the corner, as before.")
+  (if (>= pf 0)
+    (let [^I32 pmode (fr-at frags pf (ff-mode))
+          ^I32 ai (rd-page-avail sizes page avail) ^I32 ab (rd-page-room sizes page room)
+          ^I32 rbox (fr-at frags pf (ff-box))
+          ^I32 risize (fr-at frags pf (ff-inline-size))
+          ^I32 ki (bl-root-inline model facts rbox ai risize)
+          ^I32 kb (bl-root-block model rbox first (bl-fragment-room ab))
+          ^I32 bs (wm-physical (lg-block-start) pmode (wm-ltr))
+          ^I32 ins (wm-physical (lg-inline-start) pmode (wm-ltr))
+          ^I32 x (+ (rd-side-shift bs kb 0) (rd-side-shift ins ki 0))
+          ^I32 y (+ (rd-side-shift bs kb 1) (rd-side-shift ins ki 1))
+          ^I32 w (+ (gm-width ai ab pmode)
+                    (+ (rd-side-shift bs kb 2) (rd-side-shift ins ki 2)))
+          ^I32 h (+ (gm-height ai ab pmode)
+                    (+ (rd-side-shift bs kb 3) (rd-side-shift ins ki 3)))]
+      (rd-place-descend frags links pf page x y w h placed)))
+  (return (rd-fp-count placed)))
+
 (defn ^:pub ^I32 rd-place-page [^Cells frags ^Cells links ^Cells sizes
                                  ^I32 pf ^I32 page ^I32 avail ^I32 room
                                  ^:mut ^Cells placed]
-  (if (>= pf 0)
-    (let [^I32 pmode (fr-at frags pf (ff-mode))
-          ^I32 ai (rd-page-avail sizes page avail) ^I32 ab (rd-page-room sizes page room)]
-      (rd-place-descend frags links pf page 0 0 (gm-width ai ab pmode)
-                        (gm-height ai ab pmode) placed)))
-  (return (rd-fp-count placed)))
+  (return (rd-place-page-in frags links sizes (new-cells) (new-cells) pf page
+                            avail room 0 placed)))
 
-(defn ^:pub ^I32 rd-placements [^Cells frags ^Cells links ^Cells pagefrags
-                                ^Cells sizes ^I32 avail ^I32 room
-                                ^:mut ^Cells placed]
+(defn ^:pub ^I32 rd-placements-in [^Cells frags ^Cells links ^Cells pagefrags
+                                   ^Cells sizes ^Cells model ^Cells facts
+                                   ^I32 avail ^I32 room
+                                   ^:mut ^Cells placed]
   (comment "Every fragment's placement on its page, in `rd-fp-*`'s five-cell")
   (comment "record. Answers how many.")
   (comment "")
@@ -5244,10 +5300,20 @@
     (comment "AND A SUPPRESSED PAGE (D722, -1 in `pagefrags`) HAS NOTHING ON IT:")
     (comment "a break that reached the root was never propagated there before")
     (comment "D1068, so no host had read a placement list with one in front.")
+    (comment "THE FIRST PAGE'S ROOT FRAGMENT (D1385) alone sits below the")
+    (comment "root's block-start margin, as `bl-root-room` laid it out.")
     (while (< p n)
-      (do (rd-place-page frags links sizes (cells-at pagefrags p) p avail room placed)
+      (do (rd-place-page-in frags links sizes model facts (cells-at pagefrags p) p
+                            avail room (rd-is-first p) placed)
           (set p (+ p 1))))
     (return (rd-fp-count placed))))
+
+(defn ^:pub ^I32 rd-placements [^Cells frags ^Cells links ^Cells pagefrags
+                                ^Cells sizes ^I32 avail ^I32 room
+                                ^:mut ^Cells placed]
+  (comment "`rd-placements-in` with no box model: every root at its corner.")
+  (return (rd-placements-in frags links pagefrags sizes (new-cells) (new-cells)
+                            avail room placed)))
 
 
 ;; ------------------------------------------------ the static position (D942)

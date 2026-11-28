@@ -233,6 +233,23 @@ func TestTheStateIsOneCellPerBoxInBoxOrder(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(state), 13, "and every box has a cell")
 }
 
+func TestTheStateSkipsARowNoPageHolds(t *testing.T) {
+	var fr *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	fragment.FrPush(fr, 1, 640, 320, 0, 0, 0, 256, 256, fragment.FrComplete())
+	fragment.FrPush(fr, 1, 640, 320, 0, 0, 0, 256, 256, 0)
+	fragment.FrPush(fr, 1, 640, 320, 0, 0, 0, 256, 256, fragment.FrComplete())
+	fragment.FrPush(fr, 2, 640, 320, 0, 0, 0, 256, 256, fragment.FrComplete())
+	port.CellsPush(pages, -1)
+	port.CellsPush(pages, 3)
+	port.CellsPush(pages, 2)
+	port.CellsPush(pages, -1)
+	fragment.FrBoxState(fr, pages, 3, state)
+	port.AssertEq(t, port.CellsAt(state, 1), 2, "box 1 is on the earliest page a row of it is placed on")
+	port.AssertEq(t, port.CellsAt(state, 2), -1, "and a box whose only row is unplaced answers -1")
+}
+
 func TestTheWidthDoesNotFollowTheFragmentCount(t *testing.T) {
 	var fr *port.Cells = port.NewCells()
 	var lk *port.Cells = port.NewCells()
@@ -268,6 +285,31 @@ func fsNext(s int32) int32 {
 
 func fsPick(s int32, n int32) int32 {
 	return s - ((s / n) * n)
+}
+
+func fsEarliest(fr *port.Cells, pages *port.Cells, box int32) int32 {
+	pagesV := pages.V
+	// The oracle, a scan a box (D1385): the least page of any row of
+	// `box` that is not a deferred marker and that the page list covers
+	// with a page; -1 where none is.
+	var want int32 = -1
+	var r int32 = 0
+	for r < fragment.FrCount(fr) {
+		if fragment.FrAt(fr, r, fragment.FfBox()) == box {
+			if fragment.FrAt(fr, r, fragment.FfBreak()) >= fragment.FrComplete() {
+				if r < int32(len(pagesV)) {
+					var pg int32 = pagesV[r]
+					if pg >= 0 {
+						if (want < 0) || (pg < want) {
+							want = pg
+						}
+					}
+				}
+			}
+		}
+		r += 1
+	}
+	return want
 }
 
 func TestTheStateIsEachBoxSFirstFragment(t *testing.T) {
@@ -309,19 +351,14 @@ func TestTheStateIsEachBoxSFirstFragment(t *testing.T) {
 		var b int32 = 0
 		for b < nb {
 			var f int32 = fragment.FrFirstOf(fr, b)
-			var want int32 = -1
-			if f >= 0 {
-				if f < port.CellsLen(pages) {
-					want = port.CellsAt(pages, f)
-				}
-			}
+			var want int32 = fsEarliest(fr, pages, b)
 			if f >= 0 {
 				found += 1
 			}
 			if f >= port.CellsLen(pages) {
 				skipped += 1
 			}
-			port.AssertEq(t, port.CellsAt(state, b), want, "the page of the box's first fragment")
+			port.AssertEq(t, port.CellsAt(state, b), want, "the earliest page a row of the box is placed on")
 			b += 1
 		}
 		round += 1

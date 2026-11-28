@@ -924,7 +924,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		}
 		// EACH PARAGRAPH'S BANDS from this round's placements, read
 		// through each placement's window (D1015).
-		round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced)
+		round.RdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, rplaced)
 		if flow == 1 {
 			flowpage.FgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, rounds+1, rwindows, origins, bands)
 		} else {
@@ -1056,7 +1056,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// atomic inline (D927) and inline-block (D944) inside it.
 	port.CellsDrop(placed, 0)
 	port.CellsDrop(windows, 0)
-	round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, placed)
+	round.RdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, placed)
 	round.RdPlaceOut(frags, links, noteout, placed)
 	if flow == 1 {
 		flowpage.FgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, windows)

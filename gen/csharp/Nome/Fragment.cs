@@ -265,6 +265,20 @@ public static class Fragment {
         }
         return -1;
     }
+    internal static int FrStatePage(nome.Port.Cells state, int box, int page) {
+        // Keep the earlier of `box`'s cell and `page`; -2 is unset.
+        if (page < 0) {
+            return 0;
+        }
+        int had = nome.Port.CellsAt(state, box);
+        if (had < 0) {
+            nome.Port.CellsSet(state, box, page);
+        }
+        if (had > page) {
+            nome.Port.CellsSet(state, box, page);
+        }
+        return 0;
+    }
     public static int FrBoxState(nome.Port.Cells frags, nome.Port.Cells pages, int boxes, nome.Port.Cells state) {
         // SPEC §2.2.1's state. `pages` is one cell per FRAGMENT holding
         // the page it landed on, which pagination answers; `boxes` is the
@@ -290,17 +304,19 @@ public static class Fragment {
             nome.Port.CellsPush(state, -2);
             b += 1;
         }
+        // AND THE EARLIEST PAGE A ROW IS PLACED ON, not the first row's
+        // page (D1385): a table cell, a flex item or a broken table's
+        // anonymous box is laid out first to be MEASURED, and that row is
+        // in no page tree (page -1), so 6,054 placed boxes of the B18
+        // inventory answered -1 (`bb fragassert` page-of). A box no page
+        // tree holds still answers -1.
         while (r < n) {
             int rb = FrAt(frags, r, FfBox());
             if (rb >= 0) {
                 if (rb < boxes) {
-                    if (nome.Port.CellsAt(state, rb) == -2) {
-                        if (FrAt(frags, r, FfBreak()) >= FrComplete()) {
-                            if (r < nome.Port.CellsLen(pages)) {
-                                nome.Port.CellsSet(state, rb, nome.Port.CellsAt(pages, r));
-                            } else {
-                                nome.Port.CellsSet(state, rb, -1);
-                            }
+                    if (FrAt(frags, r, FfBreak()) >= FrComplete()) {
+                        if (r < nome.Port.CellsLen(pages)) {
+                            FrStatePage(state, rb, nome.Port.CellsAt(pages, r));
                         }
                     }
                 }

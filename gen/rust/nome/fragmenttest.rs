@@ -226,6 +226,23 @@ fn test_the_state_is_one_cell_per_box_in_box_order() {
     crate::port::assert_eq(crate::port::cells_len(state), 13, "and every box has a cell");
 }
 #[test]
+fn test_the_state_skips_a_row_no_page_holds() {
+    let fr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fr_push(fr, 1, 640, 320, 0, 0, 0, 256, 256, fr_complete());
+    fr_push(fr, 1, 640, 320, 0, 0, 0, 256, 256, 0);
+    fr_push(fr, 1, 640, 320, 0, 0, 0, 256, 256, fr_complete());
+    fr_push(fr, 2, 640, 320, 0, 0, 0, 256, 256, fr_complete());
+    crate::port::cells_push(pages, -1);
+    crate::port::cells_push(pages, 3);
+    crate::port::cells_push(pages, 2);
+    crate::port::cells_push(pages, -1);
+    fr_box_state(fr, pages, 3, state);
+    crate::port::assert_eq(crate::port::cells_at(state, 1), 2, "box 1 is on the earliest page a row of it is placed on");
+    crate::port::assert_eq(crate::port::cells_at(state, 2), -1, "and a box whose only row is unplaced answers -1");
+}
+#[test]
 fn test_the_width_does_not_follow_the_fragment_count() {
     let fr: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lk: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -259,6 +276,29 @@ pub(crate) fn fs_next(s: i32) -> i32 {
 }
 pub(crate) fn fs_pick(s: i32, n: i32) -> i32 {
     return s - ((s / n) * n);
+}
+pub(crate) fn fs_earliest(fr: &mut crate::port::Cells, pages: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The oracle, a scan a box (D1385): the least page of any row of
+    // `box` that is not a deferred marker and that the page list covers
+    // with a page; -1 where none is.
+    let mut want: i32 = -1;
+    let mut r: i32 = 0;
+    while r < fr_count(fr) {
+        if fr_at(fr, r, ff_box()) == r#box {
+            if fr_at(fr, r, ff_break()) >= fr_complete() {
+                if r < crate::port::cells_len(pages) {
+                    let pg: i32 = crate::port::cells_at(pages, r);
+                    if pg >= 0 {
+                        if (want < 0) || (pg < want) {
+                            want = pg;
+                        }
+                    }
+                }
+            }
+        }
+        r += 1;
+    }
+    return want;
 }
 #[test]
 fn test_the_state_is_each_box_s_first_fragment() {
@@ -300,19 +340,14 @@ fn test_the_state_is_each_box_s_first_fragment() {
         let mut b: i32 = 0;
         while b < nb {
             let f: i32 = fr_first_of(fr, b);
-            let mut want: i32 = -1;
-            if f >= 0 {
-                if f < crate::port::cells_len(pages) {
-                    want = crate::port::cells_at(pages, f);
-                }
-            }
+            let want: i32 = fs_earliest(fr, pages, b);
             if f >= 0 {
                 found += 1;
             }
             if f >= crate::port::cells_len(pages) {
                 skipped += 1;
             }
-            crate::port::assert_eq(crate::port::cells_at(state, b), want, "the page of the box's first fragment");
+            crate::port::assert_eq(crate::port::cells_at(state, b), want, "the earliest page a row of the box is placed on");
             b += 1;
         }
         round += 1;

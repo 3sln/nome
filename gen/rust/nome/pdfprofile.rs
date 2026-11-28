@@ -269,6 +269,9 @@ pub fn pm_refuse(issue: i32) -> i32 {
     if issue == 12 {
         panic!("{}", "PDF/A-1 writer requires CIDSet inventory for embedded font subsets");
     }
+    if issue == 13 {
+        panic!("{}", "pdfa-notdef: PDF/A forbids drawing .notdef; a character no face draws");
+    }
     return 0;
 }
 pub(crate) fn pm_xml(mut out: &mut crate::port::Cells, meta: &mut crate::port::Cells, field: i32) -> i32 {
@@ -594,6 +597,21 @@ pub fn pm_trailer_keys(mut out: &mut crate::port::Cells, metadata: i32, id: &mut
     pw_hex_string(out, id);
     crate::port::cells_push(out, 93);
     pw_space(out);
+    return 0;
+}
+pub fn pm_notdef(keep: &mut crate::port::Cells) -> i32 {
+    // Whether a face draws glyph zero, `.notdef` -- which ISO 19005-2
+    // and 19005-3 6.2.11.8 forbid at every level, `b` included (D1385):
+    // what a reader shows for it is the reader's choice, so the page does
+    // not look the same everywhere. `keep` is the drawn glyphs; the
+    // subsetter adds `.notdef` itself, never through it.
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(keep) {
+        if crate::port::cells_at(keep, i) == 0 {
+            return 1;
+        }
+        i += 1;
+    }
     return 0;
 }
 pub fn pm_unicode(keep: &mut crate::port::Cells, uni: &mut crate::port::Cells) -> i32 {

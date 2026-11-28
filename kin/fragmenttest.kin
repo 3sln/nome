@@ -332,6 +332,25 @@
     (assert-eq (cells-at state 4) -1 "nor did box 4")
     (assert-eq (cells-len state) 13 "and every box has a cell")))
 
+;; D1385: A MEASURED ROW IS IN NO PAGE TREE. A table cell or flex item is laid
+;; out once to be measured and again where it is placed; the measure row comes
+;; first, on page -1, and the state is the earliest page any row is placed on.
+(deftest test-the-state-skips-a-row-no-page-holds
+  (let [^Cells fr (new-cells)
+        ^Cells pages (new-cells)
+        ^Cells state (new-cells)]
+    (fr-push fr 1 640 320 0 0 0 256 256 (fr-complete))
+    (fr-push fr 1 640 320 0 0 0 256 256 0)
+    (fr-push fr 1 640 320 0 0 0 256 256 (fr-complete))
+    (fr-push fr 2 640 320 0 0 0 256 256 (fr-complete))
+    (cells-push pages -1) (cells-push pages 3) (cells-push pages 2)
+    (cells-push pages -1)
+    (fr-box-state fr pages 3 state)
+    (assert-eq (cells-at state 1) 2
+               "box 1 is on the earliest page a row of it is placed on")
+    (assert-eq (cells-at state 2) -1
+               "and a box whose only row is unplaced answers -1")))
+
 ;; THE WIDTH IS THE BOX COUNT AND NOT THE FRAGMENT COUNT, which is §2.2.1's
 ;; whole reason for indexing this way: a round that breaks differently makes a
 ;; different number of fragments, and two states of different lengths cannot
@@ -368,7 +387,7 @@
     (assert-eq (cells-len state) 13
                "a second state into the same arena is still thirteen cells")
     (assert-eq (cells-at state 3) 1 "and says the same thing")))
-;; AND THE STATE IN ONE PASS IS EVERY BOX'S FIRST FRAGMENT (D1064). The state
+;; AND THE STATE IN ONE PASS IS EVERY BOX'S EARLIEST PLACED PAGE (D1064, D1385). The state
 ;; was one `fr-first-of` scan a box; it is now one pass over the rows. On 200
 ;; random arenas -- boxes repeated, out of range, deferred markers before and
 ;; after a box's real row, and a page list SHORTER than the rows -- each cell
@@ -379,6 +398,21 @@
 
 (defn ^I32 fs-pick [^I32 s ^I32 n]
   (return (- s (* (quot s n) n))))
+
+(defn ^I32 fs-earliest [^Cells fr ^Cells pages ^I32 box]
+  (comment "The oracle, a scan a box (D1385): the least page of any row of")
+  (comment "`box` that is not a deferred marker and that the page list covers")
+  (comment "with a page; -1 where none is.")
+  (let [^:mut ^I32 want -1 ^:mut ^I32 r 0]
+    (while (< r (fr-count fr))
+      (do (if (== (fr-at fr r (ff-box)) box)
+            (if (>= (fr-at fr r (ff-break)) (fr-complete))
+              (if (< r (cells-len pages))
+                (let [^I32 pg (cells-at pages r)]
+                  (if (>= pg 0)
+                    (if (or (< want 0) (< pg want)) (set want pg)))))))
+          (set r (+ r 1))))
+    (return want)))
 
 (deftest test-the-state-is-each-box-s-first-fragment
   (let [^Cells fr (new-cells) ^Cells lk (new-cells)
@@ -413,16 +447,13 @@
             (let [^:mut ^I32 b 0]
               (while (< b nb)
                 (do (let [^I32 f (fr-first-of fr b)
-                          ^:mut ^I32 want -1]
-                      (if (>= f 0)
-                        (if (< f (cells-len pages))
-                          (set want (cells-at pages f))))
+                          ^I32 want (fs-earliest fr pages b)]
                       (if (>= f 0)
                         (set found (+ found 1)))
                       (if (>= f (cells-len pages))
                         (set skipped (+ skipped 1)))
                       (assert-eq (cells-at state b) want
-                                 "the page of the box's first fragment"))
+                                 "the earliest page a row of the box is placed on"))
                     (set b (+ b 1))))))
           (set round (+ round 1))))
     (assert-that (> found 500) "many boxes had a fragment")

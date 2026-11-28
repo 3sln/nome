@@ -226,6 +226,23 @@ public static class Fragmenttest {
         nome.Port.AssertEq(nome.Port.CellsLen(state), 13, "and every box has a cell");
     }
     [Xunit.Fact]
+    public static void TestTheStateSkipsARowNoPageHolds() {
+        nome.Port.Cells fr = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        Fragment.FrPush(fr, 1, 640, 320, 0, 0, 0, 256, 256, Fragment.FrComplete());
+        Fragment.FrPush(fr, 1, 640, 320, 0, 0, 0, 256, 256, 0);
+        Fragment.FrPush(fr, 1, 640, 320, 0, 0, 0, 256, 256, Fragment.FrComplete());
+        Fragment.FrPush(fr, 2, 640, 320, 0, 0, 0, 256, 256, Fragment.FrComplete());
+        nome.Port.CellsPush(pages, -1);
+        nome.Port.CellsPush(pages, 3);
+        nome.Port.CellsPush(pages, 2);
+        nome.Port.CellsPush(pages, -1);
+        Fragment.FrBoxState(fr, pages, 3, state);
+        nome.Port.AssertEq(nome.Port.CellsAt(state, 1), 2, "box 1 is on the earliest page a row of it is placed on");
+        nome.Port.AssertEq(nome.Port.CellsAt(state, 2), -1, "and a box whose only row is unplaced answers -1");
+    }
+    [Xunit.Fact]
     public static void TestTheWidthDoesNotFollowTheFragmentCount() {
         nome.Port.Cells fr = nome.Port.NewCells();
         nome.Port.Cells lk = nome.Port.NewCells();
@@ -259,6 +276,29 @@ public static class Fragmenttest {
     }
     internal static int FsPick(int s, int n) {
         return s - ((s / n) * n);
+    }
+    internal static int FsEarliest(nome.Port.Cells fr, nome.Port.Cells pages, int box) {
+        // The oracle, a scan a box (D1385): the least page of any row of
+        // `box` that is not a deferred marker and that the page list covers
+        // with a page; -1 where none is.
+        int want = -1;
+        int r = 0;
+        while (r < Fragment.FrCount(fr)) {
+            if (Fragment.FrAt(fr, r, Fragment.FfBox()) == box) {
+                if (Fragment.FrAt(fr, r, Fragment.FfBreak()) >= Fragment.FrComplete()) {
+                    if (r < nome.Port.CellsLen(pages)) {
+                        int pg = nome.Port.CellsAt(pages, r);
+                        if (pg >= 0) {
+                            if ((want < 0) || (pg < want)) {
+                                want = pg;
+                            }
+                        }
+                    }
+                }
+            }
+            r += 1;
+        }
+        return want;
     }
     [Xunit.Fact]
     public static void TestTheStateIsEachBoxSFirstFragment() {
@@ -300,19 +340,14 @@ public static class Fragmenttest {
             int b = 0;
             while (b < nb) {
                 int f = Fragment.FrFirstOf(fr, b);
-                int want = -1;
-                if (f >= 0) {
-                    if (f < nome.Port.CellsLen(pages)) {
-                        want = nome.Port.CellsAt(pages, f);
-                    }
-                }
+                int want = FsEarliest(fr, pages, b);
                 if (f >= 0) {
                     found += 1;
                 }
                 if (f >= nome.Port.CellsLen(pages)) {
                     skipped += 1;
                 }
-                nome.Port.AssertEq(nome.Port.CellsAt(state, b), want, "the page of the box's first fragment");
+                nome.Port.AssertEq(nome.Port.CellsAt(state, b), want, "the earliest page a row of the box is placed on");
                 b += 1;
             }
             round += 1;

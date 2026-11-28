@@ -71,6 +71,14 @@ public final class Pdfwrite {
         // Two to the power, by multiplication: a fixed-point value's
         // denominator. kin has `bit-and` and no shift, and a loop of at
         // most six turns is not worth a table.
+        // The writer's own shifts answer at once (D1385: `pw-real` asks
+        // twice for a large value).
+        if (shift == 8) {
+            return 256;
+        }
+        if (shift == 16) {
+            return 65536;
+        }
         int n = 1;
         int k = 0;
         while (k < shift) {
@@ -123,6 +131,19 @@ public final class Pdfwrite {
         }
         return 0;
     }
+    public static int pwAbs(int v) {
+        if (v < 0) {
+            return 0 - v;
+        }
+        return v;
+    }
+    public static int pwProfilePartKind() {
+        // `nome.settings`'s `sk-profile-part` setting kind, the PDF/A part.
+        // Named here and not referred, because `nome.settings` reaches this
+        // module through `nome.impose`; `kin/settingstest.kin` holds the
+        // two equal.
+        return 1;
+    }
     public static int pwReal(nome.Port.Cells out, int v, int shift) {
         // A NUMBER OBJECT for the fixed-point value `v / 2^shift` --
         // §7.3.3, and it writes an integer or a real as the value
@@ -158,6 +179,30 @@ public final class Pdfwrite {
         // examples, so the integer part may be omitted -- and `-0.002` is
         // equally legal and reads as a number to a human. The sign is
         // written only when the value is negative, never `+`.
+        // 
+        // AND UNDER PDF/A-1 NO REAL PASSES 32767 (D1385): ISO 19005-1
+        // 6.1.12 holds a file to PDF 1.4's implementation limits (Annex C),
+        // a real's magnitude at most 32767 and an integer's 2^31 - 1. A
+        // coordinate that far out -- 455 inches past the origin, a clipped
+        // box's far edge -- is written as the nearest INTEGER, which is in
+        // the limit and which NOTE 2 lets stand for a real: half a unit at
+        // that distance moves nothing on a page. Asked only of such a value,
+        // so the ordinary number pays one comparison.
+        int mag = pwAbs(v);
+        if (mag > 32767) {
+            if ((mag / pwTwoTo(shift)) > 32767) {
+                if (nome.Port.settingOf(pwProfilePartKind()) == 1) {
+                    int unit = pwTwoTo(shift);
+                    int whole = (mag + (unit / 2)) / unit;
+                    if (v < 0) {
+                        pwInt(out, 0 - whole);
+                    } else {
+                        pwInt(out, whole);
+                    }
+                    return 0;
+                }
+            }
+        }
         if (v < 0) {
             pwPut(out, 45);
             pwRealAbs(out, 0 - v, shift);

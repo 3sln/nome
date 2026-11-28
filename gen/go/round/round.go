@@ -1407,6 +1407,27 @@ func rdSegmentReplay(frags *port.Cells, links *port.Cells, results *port.Cells, 
 	return rdSegmentAt(records, id, 6) + delta
 }
 
+func rdIsFirst(p int32) int32 {
+	if p == 0 {
+		return 1
+	}
+	return 0
+}
+
+func rdMarginPage(model *port.Cells, rootbox int32, p int32, room int32) int32 {
+	// Whether page `p` is all the root's block-start margin (D1385).
+	if p != 0 {
+		return 0
+	}
+	if room == lu.LuNone() {
+		return 0
+	}
+	if blocklayout.BlRootMargin(model, rootbox) < room {
+		return 0
+	}
+	return 1
+}
+
 func rdPageFragsCore(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32, printed int32, sectionRoot int32, path *port.Cells, starts *port.Cells, dirty *port.Cells, records *port.Cells, previous *port.Cells, oldFrags *port.Cells, oldLinks *port.Cells, oldResults *port.Cells, oldRoots *port.Cells, work *port.Cells) int32 {
 	// One fragment per page, in `pagefrags`. Answers how many pages.
 	// `printed` omits the leading empty records; their count survives
@@ -1474,7 +1495,7 @@ func rdPageFragsCore(frags *port.Cells, links *port.Cells, results *port.Cells, 
 		port.CellsDrop(flts, 0)
 		var p int32 = port.CellsLen(pagefrags)
 		var nextPhysical int32 = (p + 1) + (printed * lead)
-		var available int32 = blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room))
+		var available int32 = blocklayout.BlRootRoom(model, rootbox, rdIsFirst(p), blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room)))
 		var nextAvailable int32 = blocklayout.BlFragmentRoom(RdPageRoom(sizes, p+1, room))
 		RdTokenRoom(tokens, boxtree.BxCount(boxes), available, capped)
 		var entry int32 = rdSegmentEntry(path, starts, tokens, sectionRoot, p)
@@ -1503,26 +1524,30 @@ func rdPageFragsCore(frags *port.Cells, links *port.Cells, results *port.Cells, 
 		} else {
 			lastMark = mark
 			laid += 1
-			var frag int32 = blocklayout.BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), available, nextAvailable, breaks.BkTypePage(), mode, dir)
-			port.CellsPush(pagefrags, frag)
-			if port.CellsLen(pagefrags) > most {
-				port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))
-			}
-			if fragment.FrIsComplete(frags, frag) == 1 {
-				going = 0
+			if rdMarginPage(model, rootbox, p, blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room))) == 1 {
+				port.CellsPush(pagefrags, -1)
 			} else {
-				RdTokens(frags, tokens, prevmark, mark, boxtree.BxCount(boxes))
-				prevmark = mark
-				// AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
-				// (D721): `break-before: left` forces `one or two
-				// page breaks`, and the second one is a page with
-				// no fragment -- pushed here, where the token
-				// arena still describes the break that asked for
-				// it.
-				if RdTableBlankBefore(boxes, kids, brk, tokens, model, rootbox, nextPhysical, RdProgression(mode, dir)) == 1 {
-					port.CellsPush(pagefrags, -1)
-					if port.CellsLen(pagefrags) > most {
-						port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))
+				var frag int32 = blocklayout.BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), available, nextAvailable, breaks.BkTypePage(), mode, dir)
+				port.CellsPush(pagefrags, frag)
+				if port.CellsLen(pagefrags) > most {
+					port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))
+				}
+				if fragment.FrIsComplete(frags, frag) == 1 {
+					going = 0
+				} else {
+					RdTokens(frags, tokens, prevmark, mark, boxtree.BxCount(boxes))
+					prevmark = mark
+					// AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
+					// (D721): `break-before: left` forces `one or two
+					// page breaks`, and the second one is a page with
+					// no fragment -- pushed here, where the token
+					// arena still describes the break that asked for
+					// it.
+					if RdTableBlankBefore(boxes, kids, brk, tokens, model, rootbox, nextPhysical, RdProgression(mode, dir)) == 1 {
+						port.CellsPush(pagefrags, -1)
+						if port.CellsLen(pagefrags) > most {
+							port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))
+						}
 					}
 				}
 			}
@@ -5454,17 +5479,64 @@ func RdPlaceLinks(placed *port.Cells, windows *port.Cells, links *port.Cells, ou
 	return port.CellsLen(out) / RdLinkStride()
 }
 
-func RdPlacePage(frags *port.Cells, links *port.Cells, sizes *port.Cells, pf int32, page int32, avail int32, room int32, placed *port.Cells) int32 {
+func rdSideShift(side int32, off int32, which int32) int32 {
+	// What an offset `off` from physical `side` does to one of the
+	// page fragment's x (0), y (1), area width (2) and height (3): a top
+	// or left one moves the corner, a bottom or right one, which the
+	// corner does not measure from, narrows the area a `vertical-rl` or
+	// bottom-up flow measures back from.
+	if side == wm.PxLeft() {
+		if which == 0 {
+			return off
+		}
+	}
+	if side == wm.PxTop() {
+		if which == 1 {
+			return off
+		}
+	}
+	if side == wm.PxRight() {
+		if which == 2 {
+			return 0 - off
+		}
+	}
+	if side == wm.PxBottom() {
+		if which == 3 {
+			return 0 - off
+		}
+	}
+	return 0
+}
+
+func RdPlacePageIn(frags *port.Cells, links *port.Cells, sizes *port.Cells, model *port.Cells, facts *port.Cells, pf int32, page int32, avail int32, room int32, first int32, placed *port.Cells) int32 {
+	// `rd-place-page` with the ROOT'S MARGINS (D1385, `bl-root-room`):
+	// the root's fragment sits at its line-left inline offset and, on
+	// its `first` fragment, below its block-start margin. An empty
+	// `model` places it at the corner, as before.
 	if pf >= 0 {
 		var pmode int32 = fragment.FrAt(frags, pf, fragment.FfMode())
 		var ai int32 = RdPageAvail(sizes, page, avail)
 		var ab int32 = RdPageRoom(sizes, page, room)
-		rdPlaceDescend(frags, links, pf, page, 0, 0, geom.GmWidth(ai, ab, pmode), geom.GmHeight(ai, ab, pmode), placed)
+		var rbox int32 = fragment.FrAt(frags, pf, fragment.FfBox())
+		var risize int32 = fragment.FrAt(frags, pf, fragment.FfInlineSize())
+		var ki int32 = blocklayout.BlRootInline(model, facts, rbox, ai, risize)
+		var kb int32 = blocklayout.BlRootBlock(model, rbox, first, blocklayout.BlFragmentRoom(ab))
+		var bs int32 = wm.WmPhysical(wm.LgBlockStart(), pmode, wm.WmLtr())
+		var ins int32 = wm.WmPhysical(wm.LgInlineStart(), pmode, wm.WmLtr())
+		var x int32 = rdSideShift(bs, kb, 0) + rdSideShift(ins, ki, 0)
+		var y int32 = rdSideShift(bs, kb, 1) + rdSideShift(ins, ki, 1)
+		var w int32 = geom.GmWidth(ai, ab, pmode) + (rdSideShift(bs, kb, 2) + rdSideShift(ins, ki, 2))
+		var h int32 = geom.GmHeight(ai, ab, pmode) + (rdSideShift(bs, kb, 3) + rdSideShift(ins, ki, 3))
+		rdPlaceDescend(frags, links, pf, page, x, y, w, h, placed)
 	}
 	return RdFpCount(placed)
 }
 
-func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, sizes *port.Cells, avail int32, room int32, placed *port.Cells) int32 {
+func RdPlacePage(frags *port.Cells, links *port.Cells, sizes *port.Cells, pf int32, page int32, avail int32, room int32, placed *port.Cells) int32 {
+	return RdPlacePageIn(frags, links, sizes, port.NewCells(), port.NewCells(), pf, page, avail, room, 0, placed)
+}
+
+func RdPlacementsIn(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, sizes *port.Cells, model *port.Cells, facts *port.Cells, avail int32, room int32, placed *port.Cells) int32 {
 	pagefragsV := pagefrags.V
 	// Every fragment's placement on its page, in `rd-fp-*`'s five-cell
 	// record. Answers how many.
@@ -5488,11 +5560,18 @@ func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, s
 	// AND A SUPPRESSED PAGE (D722, -1 in `pagefrags`) HAS NOTHING ON IT:
 	// a break that reached the root was never propagated there before
 	// D1068, so no host had read a placement list with one in front.
+	// THE FIRST PAGE'S ROOT FRAGMENT (D1385) alone sits below the
+	// root's block-start margin, as `bl-root-room` laid it out.
 	for p < n {
-		RdPlacePage(frags, links, sizes, pagefragsV[p], p, avail, room, placed)
+		RdPlacePageIn(frags, links, sizes, model, facts, pagefragsV[p], p, avail, room, rdIsFirst(p), placed)
 		p += 1
 	}
 	return RdFpCount(placed)
+}
+
+func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, sizes *port.Cells, avail int32, room int32, placed *port.Cells) int32 {
+	// `rd-placements-in` with no box model: every root at its corner.
+	return RdPlacementsIn(frags, links, pagefrags, sizes, port.NewCells(), port.NewCells(), avail, room, placed)
 }
 
 func rdParentFrag(frags *port.Cells, links *port.Cells, f int32) int32 {

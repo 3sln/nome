@@ -711,6 +711,22 @@ func PdImageSampling(index *port.Cells, id int32) int32 {
 	return (pdImageCell(index, id, 5) / 2) % 4
 }
 
+func PdImageSamplingOut(index *port.Cells, id int32) int32 {
+	// The sampling the image XObject is WRITTEN with: under a PDF/A
+	// claim a smooth one (`/Interpolate true`, which ISO 19005-1 6.2.4
+	// and 19005-2/3 6.2.8.1 forbid) is dropped to the default rather than
+	// refusing the job (D1385). The hint asks the reader to resample; an
+	// absent entry is the reader's default, and the image's samples are
+	// unchanged. SPEC 12 records it among the PDF/A repairs.
+	var sampling int32 = PdImageSampling(index, id)
+	if sampling == 2 {
+		if conform.CnPart(settings.SkClaim()) > 0 {
+			return 0
+		}
+	}
+	return sampling
+}
+
 func PdDrawable(index *port.Cells, id int32) int32 {
 	// Does this image have an XObject? Only when its bytes are in the
 	// arena -- a length of nought, or a row past the end, is no.
@@ -2916,14 +2932,14 @@ func pdXobject(fonts *port.Cells, images *port.Cells, imageData *port.Cells, id 
 		}
 		if int32(len(maskV)) > 0 {
 			port.CellsDrop(none, 0)
-			smask = pdfimage.PiSamplesMode(mask, pdImageCell(images, id, 2), pdImageCell(images, id, 3), 1, pdImageCell(images, id, 12), pdfimage.PiNone(), -1, -1, none, PdImageSampling(images, id), out, xref)
+			smask = pdfimage.PiSamplesMode(mask, pdImageCell(images, id, 2), pdImageCell(images, id, 3), 1, pdImageCell(images, id, 12), pdfimage.PiNone(), -1, -1, none, PdImageSamplingOut(images, id), out, xref)
 			if smask < 0 {
 				return -1
 			}
 		}
-		return pdfimage.PiSamplesMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, colourSpace, palette, PdImageSampling(images, id), out, xref)
+		return pdfimage.PiSamplesMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, colourSpace, palette, PdImageSamplingOut(images, id), out, xref)
 	}
-	var jpeg int32 = pdfimage.PiJpegMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5)%2, colourSpace, PdImageSampling(images, id), out, xref)
+	var jpeg int32 = pdfimage.PiJpegMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5)%2, colourSpace, PdImageSamplingOut(images, id), out, xref)
 	// B6: a JPEG's EXIF orientation (cell 12) turns it in a form.
 	if jpeg < 0 {
 		return -1
@@ -3136,6 +3152,14 @@ func PdFont(face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, u
 	if conform.CnRequires(settings.SkClaim(), conform.CnReqUnicode()) == 1 {
 		if pdfprofile.PmUnicode(keep, uni) == 0 {
 			pdfprofile.PmRefuse(11)
+		}
+	}
+	// AND NO `.notdef` UNDER A PDF/A-2 OR -3 CLAIM (D1385), whatever the
+	// level: the text pass already tried every face for the character, so
+	// there is no fallback left to draw and the job is refused by name.
+	if conform.CnPart(settings.SkClaim()) >= 2 {
+		if pdfprofile.PmNotdef(keep) == 1 {
+			pdfprofile.PmRefuse(13)
 		}
 	}
 	port.CellsDrop(flags, 0)
@@ -4607,9 +4631,6 @@ func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cel
 				if pdImageCell(images, im, 12) == 1 {
 					transparency = 1
 				}
-			}
-			if (PdVectorKind(pdImageCell(images, im, 6)) == 0) && (PdImageSampling(images, im) == 2) {
-				panic("PDF/A forbids image interpolation")
 			}
 			im += 1
 		}

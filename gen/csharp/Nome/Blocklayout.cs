@@ -1549,6 +1549,77 @@ public static class Blocklayout {
         }
         return token;
     }
+    public static int BlRootMargin(nome.Port.Cells model, int box) {
+        // The root's block-start margin, nought where `model` has no row.
+        if (box < 0) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(model) < ((box + 1) * BmStride())) {
+            return 0;
+        }
+        int m = BlMargin(BmAt(model, box, BmMarginBlockStart()));
+        if (m < 0) {
+            return 0;
+        }
+        return m;
+    }
+    public static int BlRootRoom(nome.Port.Cells model, int box, int first, int room) {
+        // The room the root's fragment has: the page's, less the root's
+        // block-start margin on the `first` page. A margin the page cannot
+        // hold with room to spare is not taken here: the page loop gives it
+        // a page of its own (`rd-page-frags-core`), and a flow that cannot
+        // (the footnote flow) truncates it, never drawing content past the
+        // page.
+        if (first == 0) {
+            return room;
+        }
+        if (room == Lu.LuNone()) {
+            return room;
+        }
+        int m = BlRootMargin(model, box);
+        if (m <= 0) {
+            return room;
+        }
+        if (m >= room) {
+            return room;
+        }
+        return room - m;
+    }
+    public static int BlRootBlock(nome.Port.Cells model, int box, int first, int room) {
+        // How far the root's fragment sits from the page area's block-start
+        // edge: its block-start margin on the `first` page where
+        // `bl-root-room` took it, nought on any other.
+        if (first == 0) {
+            return 0;
+        }
+        int m = BlRootMargin(model, box);
+        if (room == Lu.LuNone()) {
+            return m;
+        }
+        if (m >= room) {
+            return 0;
+        }
+        return m;
+    }
+    public static int BlRootInline(nome.Port.Cells model, nome.Port.Cells facts, int box, int avail, int isize) {
+        // And its LINE-LEFT inline offset in the page area (`bl-flush`'s
+        // frame): 10.3.3's start margin, `auto` ones solved as for any
+        // block, mirrored for an `rtl` root.
+        if (box < 0) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(model) < ((box + 1) * BmStride())) {
+            return 0;
+        }
+        if (avail == Lu.LuNone()) {
+            return 0;
+        }
+        int off = BlInlineOffset(model, box, avail, 0);
+        if (Adjoin.AfAt(facts, box, Adjoin.AfDir()) != Wm.WmLtr()) {
+            off = (avail - off) - isize;
+        }
+        return off;
+    }
     public static int BlStride() {
         return 6;
     }
@@ -1842,7 +1913,7 @@ public static class Blocklayout {
         }
         return tall;
     }
-    internal static int BlParaSize(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights, int box, int content, int lastborder, int lastbottom, int topEdge, int bottomEdge, int escaping, int parafrom, int paralines) {
+    internal static int BlParaSize(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights, int box, int content, int lastborder, int lastbottom, int topEdge, int bottomEdge, int escaping, int parafrom, int paralines, int whole) {
         // A fragment's block size, which for a paragraph in a bounded room
         // is the LINES IT TOOK and for everything else is 10.6.3's rule.
         // 
@@ -1851,6 +1922,11 @@ public static class Blocklayout {
         // paragraph's height from ALL its lines and wrote it into the box
         // model, which is right for a paragraph that fits and is exactly
         // the overflow when it does not.
+        // AND NOT FOR ONE SIZED BY ITS DEFINITE SIZE (`bl-para-sized`,
+        // D1385): the caller takes what earlier fragments consumed off it.
+        if (whole == 1) {
+            return BlBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping);
+        }
         if (paralines < 0) {
             return BlBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping);
         }
@@ -2447,7 +2523,78 @@ public static class Blocklayout {
         }
         return sized;
     }
-    internal static int BlSizeBox(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int walking, int cut, int kind) {
+    internal static int BlAtMost(int v, int most) {
+        // A resume token past a paragraph's last line -- the past-end
+        // continuation of a size carried on (D1214) -- takes no line.
+        if (v > most) {
+            return most;
+        }
+        return v;
+    }
+    internal static int BlParaAuto(nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // Whether a paragraph's height is the author's `auto`: the cascade's
+        // fact (`af-height-auto`, a resolved percentage clears it) or a size
+        // cell the text pass wrote as its line total. The cell alone cannot
+        // say: a paragraph a projection pass replayed keeps a written line
+        // total without `bm-content-block`'s mark.
+        if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 1) {
+            return 1;
+        }
+        if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1) {
+            return 1;
+        }
+        return BmContentBlock(model, box);
+    }
+    internal static int BlMinSized(nome.Port.Cells model, int box) {
+        if (BmAt(model, box, BmMinBlock()) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int BlParaSized(nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // Whether a PARAGRAPH's size is its definite size (or minimum)
+        // rather than the lines a fragment took (D1385): a box holding line
+        // boxes whose `height` is not `auto` and whose lines all fit inside
+        // it, or whose `height` is `auto` with a `min-height`. css-break-3
+        // 4.4 consumes that size across fragments as for any other box; until
+        // D1385 `bl-para-size` measured every paginated paragraph by its
+        // lines, so `<div style=height:300vh>text</div>` was one line tall
+        // and printed one page. Lines that OVERFLOW a definite size keep the
+        // line measure: their overflow is not yet a parallel flow (D1218).
+        int total = BlLineCount(lines, box);
+        if (total <= 0) {
+            return 0;
+        }
+        // AN `auto` HEIGHT THE TEXT PASS WROTE AS THE LINE TOTAL (D1240)
+        // is still `auto` here: only an author's size is carried.
+        if (BlParaAuto(facts, model, box) == 1) {
+            return BlMinSized(model, box);
+        }
+        if (BlLinesSpan(heights, BlLineFirst(lines, box), 0, total) > Lu.LuClamp(BmAt(model, box, BmBlockSize()))) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int BlParaFloor(nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells facts, nome.Port.Cells model, int box, int whole, int sized, int parafrom, int paralines, int top, int end) {
+        // AND A MINIMUM IS NO CEILING FOR LINES EITHER: an `auto` paragraph
+        // sized by its `min-height` is never shorter than the lines this
+        // fragment holds.
+        if (whole == 0) {
+            return sized;
+        }
+        if (paralines < 0) {
+            return sized;
+        }
+        if (BlParaAuto(facts, model, box) == 0) {
+            return sized;
+        }
+        int took = Lu.LuAdd(Lu.LuAdd(BlLinesSpan(heights, BlLineFirst(lines, box), parafrom, paralines), top), end);
+        if (took > sized) {
+            return took;
+        }
+        return sized;
+    }
+    internal static int BlSizeBox(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int walking, int cut, int kind) {
         // Whether this fragment of `box` may carry a definite size (or a
         // minimum) on: a bounded room on a page, no column walk, no lines,
         // no cut measure, and a box that is not monolithic.
@@ -2471,8 +2618,11 @@ public static class Blocklayout {
         if (cut == 1) {
             return 0;
         }
+        // A PARAGRAPH ONLY WHERE ITS SIZE IS NOT ITS LINES' (D1385).
         if (BlLineCount(lines, box) > 0) {
-            return 0;
+            if (BlParaSized(lines, heights, facts, model, box) == 0) {
+                return 0;
+            }
         }
         if (Aspectratio.ArContentMin(model, box) == 1) {
             return 0;
@@ -2490,7 +2640,25 @@ public static class Blocklayout {
         }
         return 1;
     }
-    internal static int BlSizeSplits(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int pending, int content, int size, int kind) {
+    internal static int BlParaWhole(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int walking, int cut, int kind) {
+        // Whether a paragraph's fragment is sized by its box model, less
+        // what earlier fragments consumed (D1385): one whose size carries
+        // on in this room, or one measured with no room at all -- the
+        // measure a parent makes before it lays a child out against the
+        // room, which must see the rest of the size and not the lines left.
+        if (BlParaSized(lines, heights, facts, model, box) == 0) {
+            return 0;
+        }
+        if (room == Lu.LuNone()) {
+            if (walking == 0) {
+                if (cut == 0) {
+                    return 1;
+                }
+            }
+        }
+        return BlSizeBox(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind);
+    }
+    internal static int BlSizeSplits(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int pending, int content, int size, int kind) {
         // Whether this fragment ends at the room with its definite size
         // (or minimum) carried on: every child laid out and the content
         // inside the room, no pending float, and the size past the room.
@@ -2502,7 +2670,7 @@ public static class Blocklayout {
         // `bl-inside-ok` makes for a child with content, a break inside
         // before deferring it whole. It moved whole until D1216; D1214 split
         // only what no page could hold.
-        if (BlSizeBox(boxes, lines, facts, model, tokens, box, room, walking, cut, kind) == 0) {
+        if (BlSizeBox(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind) == 0) {
             return 0;
         }
         if (stopped != Fragment.FrComplete()) {
@@ -2519,14 +2687,14 @@ public static class Blocklayout {
         }
         return 1;
     }
-    internal static int BlSizeBroken(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int kind) {
+    internal static int BlSizeBroken(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int kind) {
         // Whether this fragment's CONTENT broke inside a box whose size
         // is consumed (D1215): it stopped at a child, and the fragment
         // takes the room up to what is left of its size.
         if (stopped < 0) {
             return 0;
         }
-        return BlSizeBox(boxes, lines, facts, model, tokens, box, room, walking, cut, kind);
+        return BlSizeBox(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind);
     }
     internal static int BlSplitPick(int splits, int yes, int no) {
         if (splits == 1) {
@@ -6785,6 +6953,15 @@ public static class Blocklayout {
         }
         return 0;
     }
+    internal static int BlTableRowWidth(int isize, int eis, int eie, int sx) {
+        // A row's (and a row group's) inline size: the table's border box
+        // less its two edges and its two outer spacings, never below nought.
+        int w = ((isize - eis) - eie) - (sx * 2);
+        if (w < 0) {
+            return 0;
+        }
+        return w;
+    }
     internal static int BlTableSpan(nome.Port.Cells rh, int r, int span, int sy) {
         int q = 0;
         int h = sy * (span - 1);
@@ -7156,6 +7333,9 @@ public static class Blocklayout {
         int eis = BmAt(model, box, BmEdgesInlineStart());
         int ebs = BmAt(model, box, BmEdgesBlockStart());
         int ebe = BmAt(model, box, BmEdgesBlockEnd());
+        int tsx = Tabledata.TdAt(model, box, Tabledata.TdSx());
+        int rowx = eis + tsx;
+        int roww = BlTableRowWidth(isize, eis, BmAt(model, box, BmEdgesInlineEnd()), tsx);
         nome.Port.Cells rh = nome.Port.NewCells();
         nome.Port.Cells rbases = nome.Port.NewCells();
         nome.Port.Cells rdesc = nome.Port.NewCells();
@@ -7500,13 +7680,13 @@ public static class Blocklayout {
                             BlTableShift(frags, links, f, delta);
                         }
                         nome.Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBlockSize(), full);
-                        BlBuffer(kidbuf, f, BmAt(model, cell, BmGridX()), 0);
+                        BlBuffer(kidbuf, f, BmAt(model, cell, BmGridX()) - tsx, 0);
                         ncell += 1;
                     }
                     ci += 1;
                 }
-                int span = BlFlush(links, kidbuf, mark, frags, facts, rb, isize);
-                int rf = BlFragment(model, facts, frags, rb, isize, rheight, mode, span, ncell, nome.Port.CellsAt(rbases, r), nome.Port.CellsAt(rbases, r), Fragment.FrComplete());
+                int span = BlFlush(links, kidbuf, mark, frags, facts, rb, roww);
+                int rf = BlFragment(model, facts, frags, rb, roww, rheight, mode, span, ncell, nome.Port.CellsAt(rbases, r), nome.Port.CellsAt(rbases, r), Fragment.FrComplete());
                 BrSet(results, rf, 0, 0, 0);
                 nome.Port.CellsSet(rowfrags, r, rf);
                 cursor += rheight + sy;
@@ -7523,7 +7703,7 @@ public static class Blocklayout {
             int top = nome.Port.CellsAt(rowtops, ri);
             if (rf >= 0) {
                 if (group < 0) {
-                    BlBuffer(kidbuf, rf, eis, top);
+                    BlBuffer(kidbuf, rf, rowx, top);
                     attached += 1;
                 } else if ((Tabledata.TdAt(model, group, Tabledata.TdRow()) == ri) || (ri == from)) {
                     int ng = (Tabledata.TdAt(model, group, Tabledata.TdRow()) + Tabledata.TdAt(model, group, Tabledata.TdRs())) - ri;
@@ -7547,9 +7727,9 @@ public static class Blocklayout {
                         Fragment.FrAttach(links, gf, 0, gy);
                         j += 1;
                     }
-                    int g = BlFragment(model, facts, frags, group, isize, gh, mode, first, ng, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+                    int g = BlFragment(model, facts, frags, group, roww, gh, mode, first, ng, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
                     BrSet(results, g, 0, 0, 0);
-                    BlBuffer(kidbuf, g, eis, top);
+                    BlBuffer(kidbuf, g, rowx, top);
                     attached += 1;
                 }
             }
@@ -8720,7 +8900,7 @@ public static class Blocklayout {
         if (BlLineCount(lines, box) > 0) {
             if (room != Lu.LuNone()) {
                 int total = BlLineCount(lines, box);
-                int start = BlResume(tokens, box);
+                int start = BlAtMost(BlResume(tokens, box), total);
                 int taken = BlLinesTake(brk, lines, heights, box, kidroom - topEdge, start, kind);
                 if ((start + taken) < total) {
                     stopped = start + taken;
@@ -8844,13 +9024,15 @@ public static class Blocklayout {
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int endEdge = BlWalkPick(BlPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped)), 0, walking);
-        int rawSize = BlParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
+        int whole = BlParaWhole(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind);
+        int rawSize = BlParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines, whole);
         int bsize0 = BlCutSize(cut, lastborder, BlContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5));
         int carried = BlSizeCarried(tokens, boxes, box);
         int sizedLess = BlSizeLess(bsize0, Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())), topEdge, endEdge, carried);
-        int sized = BlSizeFloor(boxes, kids, facts, model, box, content, lastborder, lastbottom, endEdge, escaping, attached, sizedLess, carried);
-        int splits = BlSizeSplits(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind);
-        int broken = BlSizeBroken(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, kind);
+        int sizedFloor = BlSizeFloor(boxes, kids, facts, model, box, content, lastborder, lastbottom, endEdge, escaping, attached, sizedLess, carried);
+        int sized = BlParaFloor(lines, heights, facts, model, box, whole, sizedFloor, parafrom, paralines, topEdge, endEdge);
+        int splits = BlSizeSplits(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind);
+        int broken = BlSizeBroken(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, stopped, kind);
         int spent = BlSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried);
         int ends = BlSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried);
         int bsize = BlOverflowSize(model, brk, box, spent, ends, BlSplitPick(splits, room, BlBrokenSize(broken, sized, room)), topEdge, carried);

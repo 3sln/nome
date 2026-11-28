@@ -2009,6 +2009,20 @@ multicol marker and the measure-cap switch. A resumed box takes only the rest
 of its size, and a fragment that breaks fills the room up to that rest. Like a
 deferred float it travels from page to page inside one round's fragmentation
 stage and never from round to round.
+A box holding line boxes is such a box too (D1385) when its author's
+`height` holds all its lines, or it has a `min-height`: it is sized by its box
+model less what was consumed, never by the lines one fragment took (an `auto`
+height the text pass wrote as the line total, `bm-content-block`, stays
+`auto`). A paragraph whose lines overflow its definite height keeps the line
+measure; that overflow is not yet the parallel flow below.
+
+**And the root's margins apply inside the page area** (css-page-3 §3.3, CSS
+2.1 §8.3, D1385). The page fragment is the root's: it is placed at its
+line-left inline offset (its `auto` margins solved as any block's), and on the
+first page below its block-start margin, which that page's room leaves out. A
+margin the first page cannot hold with room to spare is a page of its own,
+and the root starts the next one; the footnote flow truncates such a margin
+instead. The block-end margin ends the flow and adds nothing.
 
 **And overflow is a parallel flow** (css-break-3 §2.1, D1218). Content that
 overflows a box with a definite block-size breaks at the fragmentainer's end
@@ -2129,7 +2143,10 @@ comparison.
 
 **A box's page is the page its FIRST fragment landed on.** A box that
 fragments across pages is on several; the first is what a cross-reference to
-it renders, which is what the loop is iterating to settle.
+it renders, which is what the loop is iterating to settle. FIRST means the
+earliest page any fragment of the box is PLACED on (D1385): a table cell, a
+flex item or a broken table's anonymous box is also laid out once to be
+measured, and that fragment is in no page tree, so it is not the answer.
 
 Box order is deterministic without further rules because the box arena is
 append-only and built in tree order, and layout is bottom-up — a child is
@@ -2290,8 +2307,10 @@ are additions rather than rewrites.
   those scopes disappear before PDF operators and font/resource scanning.
   One encoded asset may have independent sharp/smooth XObjects. Native SVG paths
   and text stay native; the hint reaches its raster image descendants. Sampling
-  keeps encoded bytes, palettes, alpha masks and JPEG inversion intact. PDF/A
-  refuses true interpolation. See [image sampling evidence](docs/research/css-image-rendering.md).
+  keeps encoded bytes, palettes, alpha masks and JPEG inversion intact. Under a
+  PDF/A claim `smooth` is written as the default (the `/Interpolate` entry
+  absent) rather than refused (D1385): the hint asks the reader to resample,
+  which ISO 19005 forbids, and dropping it leaves the samples unchanged. See [image sampling evidence](docs/research/css-image-rendering.md).
 * **Colour**: device and ICC-based spaces, transparency groups, blend modes,
   soft masks; device CMYK, conversion to an output intent and PDF/X (below).
 * **Structure**: link annotations from `<a href>`, outlines from headings,
@@ -2425,7 +2444,12 @@ are additions rather than rewrites.
   OutputIntent; its redistribution terms and hash are recorded under
   `test/icc/`. DeviceCMYK input cannot be characterized by this RGB intent
   and is refused. Every emitted font embeds its program. Unicode-requiring
-  profiles refuse a drawn glyph without a scalar-value mapping. The writer
+  profiles refuse a drawn glyph without a scalar-value mapping. PDF/A-2 and
+  PDF/A-3 refuse a drawn `.notdef` at every level (`pdfa-notdef`, ISO
+  19005-2/3 6.2.11.8, D1385): the text pass has already tried every face, so
+  no fallback is left. Under PDF/A-1 a number whose magnitude passes 32767 is
+  written as the nearest integer (ISO 19005-1 6.1.12, PDF 1.4 Annex C's real
+  limit; integers may reach 2^31 - 1), which moves nothing on a page. The writer
   has no external-stream, LZW, JavaScript or optional-content emitter;
   encryption under any PDF/A claim is refused (`encryption-pdfa`), and
   embedded files under PDF/A-1 and PDF/A-2 (`attachments-pdfa-part`). Missing

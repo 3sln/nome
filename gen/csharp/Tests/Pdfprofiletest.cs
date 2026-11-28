@@ -144,4 +144,8 @@ public static class Pdfprofiletest {
         nome.Port.CellsSet(uni, 3, 55296);
         nome.Port.AssertEq(Pdfprofile.PmUnicode(keep, uni), 0, "a surrogate is not a scalar value");
     }
+    [Xunit.Fact]
+    public static void TestTheWriterAsksTheProfilePartSetting() {
+        nome.Port.AssertEq(Pdfwrite.PwProfilePartKind(), Settings.SkProfilePart(), "pdfwrite's PDF/A-1 number limit reads the part setting");
+    }
 }

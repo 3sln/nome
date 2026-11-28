@@ -1767,6 +1767,83 @@ func BlResume(tokens *port.Cells, box int32) int32 {
 	return token
 }
 
+func BlRootMargin(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	// The root's block-start margin, nought where `model` has no row.
+	if box < 0 {
+		return 0
+	}
+	if int32(len(modelV)) < ((box + 1) * BmStride()) {
+		return 0
+	}
+	var m int32 = BlMargin(BmAt(model, box, BmMarginBlockStart()))
+	if m < 0 {
+		return 0
+	}
+	return m
+}
+
+func BlRootRoom(model *port.Cells, box int32, first int32, room int32) int32 {
+	// The room the root's fragment has: the page's, less the root's
+	// block-start margin on the `first` page. A margin the page cannot
+	// hold with room to spare is not taken here: the page loop gives it
+	// a page of its own (`rd-page-frags-core`), and a flow that cannot
+	// (the footnote flow) truncates it, never drawing content past the
+	// page.
+	if first == 0 {
+		return room
+	}
+	if room == lu.LuNone() {
+		return room
+	}
+	var m int32 = BlRootMargin(model, box)
+	if m <= 0 {
+		return room
+	}
+	if m >= room {
+		return room
+	}
+	return room - m
+}
+
+func BlRootBlock(model *port.Cells, box int32, first int32, room int32) int32 {
+	// How far the root's fragment sits from the page area's block-start
+	// edge: its block-start margin on the `first` page where
+	// `bl-root-room` took it, nought on any other.
+	if first == 0 {
+		return 0
+	}
+	var m int32 = BlRootMargin(model, box)
+	if room == lu.LuNone() {
+		return m
+	}
+	if m >= room {
+		return 0
+	}
+	return m
+}
+
+func BlRootInline(model *port.Cells, facts *port.Cells, box int32, avail int32, isize int32) int32 {
+	modelV := model.V
+	// And its LINE-LEFT inline offset in the page area (`bl-flush`'s
+	// frame): 10.3.3's start margin, `auto` ones solved as for any
+	// block, mirrored for an `rtl` root.
+	if box < 0 {
+		return 0
+	}
+	if int32(len(modelV)) < ((box + 1) * BmStride()) {
+		return 0
+	}
+	if avail == lu.LuNone() {
+		return 0
+	}
+	var off int32 = BlInlineOffset(model, box, avail, 0)
+	if adjoin.AfAt(facts, box, adjoin.AfDir()) != wm.WmLtr() {
+		off = (avail - off) - isize
+	}
+	return off
+}
+
 func BlStride() int32 {
 	return 6
 }
@@ -2092,7 +2169,7 @@ func BlLinesSpan(heights *port.Cells, first int32, from int32, n int32) int32 {
 	return tall
 }
 
-func blParaSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, box int32, content int32, lastborder int32, lastbottom int32, topEdge int32, bottomEdge int32, escaping int32, parafrom int32, paralines int32) int32 {
+func blParaSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, box int32, content int32, lastborder int32, lastbottom int32, topEdge int32, bottomEdge int32, escaping int32, parafrom int32, paralines int32, whole int32) int32 {
 	// A fragment's block size, which for a paragraph in a bounded room
 	// is the LINES IT TOOK and for everything else is 10.6.3's rule.
 	//
@@ -2101,6 +2178,11 @@ func blParaSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 	// paragraph's height from ALL its lines and wrote it into the box
 	// model, which is right for a paragraph that fits and is exactly
 	// the overflow when it does not.
+	// AND NOT FOR ONE SIZED BY ITS DEFINITE SIZE (`bl-para-sized`,
+	// D1385): the caller takes what earlier fragments consumed off it.
+	if whole == 1 {
+		return blBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping)
+	}
 	if paralines < 0 {
 		return blBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping)
 	}
@@ -2735,7 +2817,83 @@ func blSizeFloor(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	return sized
 }
 
-func blSizeBox(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, room int32, walking int32, cut int32, kind int32) int32 {
+func blAtMost(v int32, most int32) int32 {
+	// A resume token past a paragraph's last line -- the past-end
+	// continuation of a size carried on (D1214) -- takes no line.
+	if v > most {
+		return most
+	}
+	return v
+}
+
+func blParaAuto(facts *port.Cells, model *port.Cells, box int32) int32 {
+	// Whether a paragraph's height is the author's `auto`: the cascade's
+	// fact (`af-height-auto`, a resolved percentage clears it) or a size
+	// cell the text pass wrote as its line total. The cell alone cannot
+	// say: a paragraph a projection pass replayed keeps a written line
+	// total without `bm-content-block`'s mark.
+	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 1 {
+		return 1
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1 {
+		return 1
+	}
+	return BmContentBlock(model, box)
+}
+
+func blMinSized(model *port.Cells, box int32) int32 {
+	if BmAt(model, box, BmMinBlock()) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func BlParaSized(lines *port.Cells, heights *port.Cells, facts *port.Cells, model *port.Cells, box int32) int32 {
+	// Whether a PARAGRAPH's size is its definite size (or minimum)
+	// rather than the lines a fragment took (D1385): a box holding line
+	// boxes whose `height` is not `auto` and whose lines all fit inside
+	// it, or whose `height` is `auto` with a `min-height`. css-break-3
+	// 4.4 consumes that size across fragments as for any other box; until
+	// D1385 `bl-para-size` measured every paginated paragraph by its
+	// lines, so `<div style=height:300vh>text</div>` was one line tall
+	// and printed one page. Lines that OVERFLOW a definite size keep the
+	// line measure: their overflow is not yet a parallel flow (D1218).
+	var total int32 = BlLineCount(lines, box)
+	if total <= 0 {
+		return 0
+	}
+	// AN `auto` HEIGHT THE TEXT PASS WROTE AS THE LINE TOTAL (D1240)
+	// is still `auto` here: only an author's size is carried.
+	if blParaAuto(facts, model, box) == 1 {
+		return blMinSized(model, box)
+	}
+	if BlLinesSpan(heights, BlLineFirst(lines, box), 0, total) > lu.LuClamp(BmAt(model, box, BmBlockSize())) {
+		return 0
+	}
+	return 1
+}
+
+func blParaFloor(lines *port.Cells, heights *port.Cells, facts *port.Cells, model *port.Cells, box int32, whole int32, sized int32, parafrom int32, paralines int32, top int32, end int32) int32 {
+	// AND A MINIMUM IS NO CEILING FOR LINES EITHER: an `auto` paragraph
+	// sized by its `min-height` is never shorter than the lines this
+	// fragment holds.
+	if whole == 0 {
+		return sized
+	}
+	if paralines < 0 {
+		return sized
+	}
+	if blParaAuto(facts, model, box) == 0 {
+		return sized
+	}
+	var took int32 = lu.LuAdd(lu.LuAdd(BlLinesSpan(heights, BlLineFirst(lines, box), parafrom, paralines), top), end)
+	if took > sized {
+		return took
+	}
+	return sized
+}
+
+func blSizeBox(boxes *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, room int32, walking int32, cut int32, kind int32) int32 {
 	// Whether this fragment of `box` may carry a definite size (or a
 	// minimum) on: a bounded room on a page, no column walk, no lines,
 	// no cut measure, and a box that is not monolithic.
@@ -2759,8 +2917,11 @@ func blSizeBox(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *p
 	if cut == 1 {
 		return 0
 	}
+	// A PARAGRAPH ONLY WHERE ITS SIZE IS NOT ITS LINES' (D1385).
 	if BlLineCount(lines, box) > 0 {
-		return 0
+		if BlParaSized(lines, heights, facts, model, box) == 0 {
+			return 0
+		}
 	}
 	if aspectratio.ArContentMin(model, box) == 1 {
 		return 0
@@ -2779,7 +2940,26 @@ func blSizeBox(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *p
 	return 1
 }
 
-func blSizeSplits(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, room int32, walking int32, cut int32, stopped int32, pending int32, content int32, size int32, kind int32) int32 {
+func blParaWhole(boxes *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, room int32, walking int32, cut int32, kind int32) int32 {
+	// Whether a paragraph's fragment is sized by its box model, less
+	// what earlier fragments consumed (D1385): one whose size carries
+	// on in this room, or one measured with no room at all -- the
+	// measure a parent makes before it lays a child out against the
+	// room, which must see the rest of the size and not the lines left.
+	if BlParaSized(lines, heights, facts, model, box) == 0 {
+		return 0
+	}
+	if room == lu.LuNone() {
+		if walking == 0 {
+			if cut == 0 {
+				return 1
+			}
+		}
+	}
+	return blSizeBox(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind)
+}
+
+func blSizeSplits(boxes *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, room int32, walking int32, cut int32, stopped int32, pending int32, content int32, size int32, kind int32) int32 {
 	// Whether this fragment ends at the room with its definite size
 	// (or minimum) carried on: every child laid out and the content
 	// inside the room, no pending float, and the size past the room.
@@ -2791,7 +2971,7 @@ func blSizeSplits(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model
 	// `bl-inside-ok` makes for a child with content, a break inside
 	// before deferring it whole. It moved whole until D1216; D1214 split
 	// only what no page could hold.
-	if blSizeBox(boxes, lines, facts, model, tokens, box, room, walking, cut, kind) == 0 {
+	if blSizeBox(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind) == 0 {
 		return 0
 	}
 	if stopped != fragment.FrComplete() {
@@ -2809,14 +2989,14 @@ func blSizeSplits(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model
 	return 1
 }
 
-func blSizeBroken(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, room int32, walking int32, cut int32, stopped int32, kind int32) int32 {
+func blSizeBroken(boxes *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, room int32, walking int32, cut int32, stopped int32, kind int32) int32 {
 	// Whether this fragment's CONTENT broke inside a box whose size
 	// is consumed (D1215): it stopped at a child, and the fragment
 	// takes the room up to what is left of its size.
 	if stopped < 0 {
 		return 0
 	}
-	return blSizeBox(boxes, lines, facts, model, tokens, box, room, walking, cut, kind)
+	return blSizeBox(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind)
 }
 
 func blSplitPick(splits int32, yes int32, no int32) int32 {
@@ -7225,6 +7405,16 @@ func blCutKeeps(struts *port.Cells, inner int32, brk *port.Cells, kid int32, roo
 	return 0
 }
 
+func blTableRowWidth(isize int32, eis int32, eie int32, sx int32) int32 {
+	// A row's (and a row group's) inline size: the table's border box
+	// less its two edges and its two outer spacings, never below nought.
+	var w int32 = ((isize - eis) - eie) - (sx * 2)
+	if w < 0 {
+		return 0
+	}
+	return w
+}
+
 func blTableSpan(rh *port.Cells, r int32, span int32, sy int32) int32 {
 	rhV := rh.V
 	var q int32 = 0
@@ -7629,6 +7819,9 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	var eis int32 = BmAt(model, box, BmEdgesInlineStart())
 	var ebs int32 = BmAt(model, box, BmEdgesBlockStart())
 	var ebe int32 = BmAt(model, box, BmEdgesBlockEnd())
+	var tsx int32 = tabledata.TdAt(model, box, tabledata.TdSx())
+	var rowx int32 = eis + tsx
+	var roww int32 = blTableRowWidth(isize, eis, BmAt(model, box, BmEdgesInlineEnd()), tsx)
 	var rh *port.Cells = port.NewCells()
 	var rbases *port.Cells = port.NewCells()
 	var rdesc *port.Cells = port.NewCells()
@@ -7973,13 +8166,13 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 						blTableShift(frags, links, f, delta)
 					}
 					port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfBlockSize(), full)
-					blBuffer(kidbuf, f, BmAt(model, cell, BmGridX()), 0)
+					blBuffer(kidbuf, f, BmAt(model, cell, BmGridX())-tsx, 0)
 					ncell += 1
 				}
 				ci += 1
 			}
-			var span int32 = blFlush(links, kidbuf, mark, frags, facts, rb, isize)
-			var rf int32 = blFragment(model, facts, frags, rb, isize, rheight, mode, span, ncell, port.CellsAt(rbases, r), port.CellsAt(rbases, r), fragment.FrComplete())
+			var span int32 = blFlush(links, kidbuf, mark, frags, facts, rb, roww)
+			var rf int32 = blFragment(model, facts, frags, rb, roww, rheight, mode, span, ncell, port.CellsAt(rbases, r), port.CellsAt(rbases, r), fragment.FrComplete())
 			brSet(results, rf, 0, 0, 0)
 			port.CellsSet(rowfrags, r, rf)
 			cursor += rheight + sy
@@ -7996,7 +8189,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		var top int32 = port.CellsAt(rowtops, ri)
 		if rf >= 0 {
 			if group < 0 {
-				blBuffer(kidbuf, rf, eis, top)
+				blBuffer(kidbuf, rf, rowx, top)
 				attached += 1
 			} else if (tabledata.TdAt(model, group, tabledata.TdRow()) == ri) || (ri == from) {
 				var ng int32 = (tabledata.TdAt(model, group, tabledata.TdRow()) + tabledata.TdAt(model, group, tabledata.TdRs())) - ri
@@ -8020,9 +8213,9 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 					fragment.FrAttach(links, gf, 0, gy)
 					j += 1
 				}
-				var g int32 = blFragment(model, facts, frags, group, isize, gh, mode, first, ng, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+				var g int32 = blFragment(model, facts, frags, group, roww, gh, mode, first, ng, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 				brSet(results, g, 0, 0, 0)
-				blBuffer(kidbuf, g, eis, top)
+				blBuffer(kidbuf, g, rowx, top)
 				attached += 1
 			}
 		}
@@ -9228,7 +9421,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	if BlLineCount(lines, box) > 0 {
 		if room != lu.LuNone() {
 			var total int32 = BlLineCount(lines, box)
-			var start int32 = BlResume(tokens, box)
+			var start int32 = blAtMost(BlResume(tokens, box), total)
 			var taken int32 = BlLinesTake(brk, lines, heights, box, kidroom-topEdge, start, kind)
 			if (start + taken) < total {
 				stopped = start + taken
@@ -9352,13 +9545,15 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var endEdge int32 = blWalkPick(blPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped)), 0, walking)
-	var rawSize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines)
+	var whole int32 = blParaWhole(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind)
+	var rawSize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines, whole)
 	var bsize0 int32 = BlCutSize(cut, lastborder, blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ/5))
 	var carried int32 = BlSizeCarried(tokens, boxes, box)
 	var sizedLess int32 = blSizeLess(bsize0, lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())), topEdge, endEdge, carried)
-	var sized int32 = blSizeFloor(boxes, kids, facts, model, box, content, lastborder, lastbottom, endEdge, escaping, attached, sizedLess, carried)
-	var splits int32 = blSizeSplits(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind)
-	var broken int32 = blSizeBroken(boxes, lines, facts, model, tokens, box, room, walking, cut, stopped, kind)
+	var sizedFloor int32 = blSizeFloor(boxes, kids, facts, model, box, content, lastborder, lastbottom, endEdge, escaping, attached, sizedLess, carried)
+	var sized int32 = blParaFloor(lines, heights, facts, model, box, whole, sizedFloor, parafrom, paralines, topEdge, endEdge)
+	var splits int32 = blSizeSplits(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, stopped, pending, content, sized, kind)
+	var broken int32 = blSizeBroken(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, stopped, kind)
 	var spent int32 = blSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried)
 	var ends int32 = blSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried)
 	var bsize int32 = blOverflowSize(model, brk, box, spent, ends, blSplitPick(splits, room, blBrokenSize(broken, sized, room)), topEdge, carried)

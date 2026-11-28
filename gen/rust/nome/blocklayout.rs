@@ -1570,6 +1570,77 @@ pub fn bl_resume(tokens: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return token;
 }
+pub fn bl_root_margin(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The root's block-start margin, nought where `model` has no row.
+    if r#box < 0 {
+        return 0;
+    }
+    if crate::port::cells_len(model) < ((r#box + 1) * bm_stride()) {
+        return 0;
+    }
+    let m: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_start()));
+    if m < 0 {
+        return 0;
+    }
+    return m;
+}
+pub fn bl_root_room(model: &mut crate::port::Cells, r#box: i32, first: i32, room: i32) -> i32 {
+    // The room the root's fragment has: the page's, less the root's
+    // block-start margin on the `first` page. A margin the page cannot
+    // hold with room to spare is not taken here: the page loop gives it
+    // a page of its own (`rd-page-frags-core`), and a flow that cannot
+    // (the footnote flow) truncates it, never drawing content past the
+    // page.
+    if first == 0 {
+        return room;
+    }
+    if room == lu_none() {
+        return room;
+    }
+    let m: i32 = bl_root_margin(model, r#box);
+    if m <= 0 {
+        return room;
+    }
+    if m >= room {
+        return room;
+    }
+    return room - m;
+}
+pub fn bl_root_block(model: &mut crate::port::Cells, r#box: i32, first: i32, room: i32) -> i32 {
+    // How far the root's fragment sits from the page area's block-start
+    // edge: its block-start margin on the `first` page where
+    // `bl-root-room` took it, nought on any other.
+    if first == 0 {
+        return 0;
+    }
+    let m: i32 = bl_root_margin(model, r#box);
+    if room == lu_none() {
+        return m;
+    }
+    if m >= room {
+        return 0;
+    }
+    return m;
+}
+pub fn bl_root_inline(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, avail: i32, isize: i32) -> i32 {
+    // And its LINE-LEFT inline offset in the page area (`bl-flush`'s
+    // frame): 10.3.3's start margin, `auto` ones solved as for any
+    // block, mirrored for an `rtl` root.
+    if r#box < 0 {
+        return 0;
+    }
+    if crate::port::cells_len(model) < ((r#box + 1) * bm_stride()) {
+        return 0;
+    }
+    if avail == lu_none() {
+        return 0;
+    }
+    let mut off: i32 = bl_inline_offset(model, r#box, avail, 0);
+    if af_at(facts, r#box, af_dir()) != wm_ltr() {
+        off = (avail - off) - isize;
+    }
+    return off;
+}
 pub fn bl_stride() -> i32 {
     return 6;
 }
@@ -1863,7 +1934,7 @@ pub fn bl_lines_span(heights: &mut crate::port::Cells, first: i32, from: i32, n:
     }
     return tall;
 }
-pub(crate) fn bl_para_size(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, content: i32, lastborder: i32, lastbottom: i32, top_edge: i32, bottom_edge: i32, escaping: i32, parafrom: i32, paralines: i32) -> i32 {
+pub(crate) fn bl_para_size(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, content: i32, lastborder: i32, lastbottom: i32, top_edge: i32, bottom_edge: i32, escaping: i32, parafrom: i32, paralines: i32, whole: i32) -> i32 {
     // A fragment's block size, which for a paragraph in a bounded room
     // is the LINES IT TOOK and for everything else is 10.6.3's rule.
     // 
@@ -1872,6 +1943,11 @@ pub(crate) fn bl_para_size(boxes: &mut crate::port::Cells, kids: &mut crate::por
     // paragraph's height from ALL its lines and wrote it into the box
     // model, which is right for a paragraph that fits and is exactly
     // the overflow when it does not.
+    // AND NOT FOR ONE SIZED BY ITS DEFINITE SIZE (`bl-para-sized`,
+    // D1385): the caller takes what earlier fragments consumed off it.
+    if whole == 1 {
+        return bl_block_size(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, bottom_edge, escaping);
+    }
     if paralines < 0 {
         return bl_block_size(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, bottom_edge, escaping);
     }
@@ -2468,7 +2544,78 @@ pub(crate) fn bl_size_floor(boxes: &mut crate::port::Cells, kids: &mut crate::po
     }
     return sized;
 }
-pub(crate) fn bl_size_box(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, walking: i32, cut: i32, kind: i32) -> i32 {
+pub(crate) fn bl_at_most(v: i32, most: i32) -> i32 {
+    // A resume token past a paragraph's last line -- the past-end
+    // continuation of a size carried on (D1214) -- takes no line.
+    if v > most {
+        return most;
+    }
+    return v;
+}
+pub(crate) fn bl_para_auto(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether a paragraph's height is the author's `auto`: the cascade's
+    // fact (`af-height-auto`, a resolved percentage clears it) or a size
+    // cell the text pass wrote as its line total. The cell alone cannot
+    // say: a paragraph a projection pass replayed keeps a written line
+    // total without `bm-content-block`'s mark.
+    if af_at(facts, r#box, af_height_auto()) == 1 {
+        return 1;
+    }
+    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 1 {
+        return 1;
+    }
+    return bm_content_block(model, r#box);
+}
+pub(crate) fn bl_min_sized(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if bm_at(model, r#box, bm_min_block()) > 0 {
+        return 1;
+    }
+    return 0;
+}
+pub fn bl_para_sized(lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether a PARAGRAPH's size is its definite size (or minimum)
+    // rather than the lines a fragment took (D1385): a box holding line
+    // boxes whose `height` is not `auto` and whose lines all fit inside
+    // it, or whose `height` is `auto` with a `min-height`. css-break-3
+    // 4.4 consumes that size across fragments as for any other box; until
+    // D1385 `bl-para-size` measured every paginated paragraph by its
+    // lines, so `<div style=height:300vh>text</div>` was one line tall
+    // and printed one page. Lines that OVERFLOW a definite size keep the
+    // line measure: their overflow is not yet a parallel flow (D1218).
+    let total: i32 = bl_line_count(lines, r#box);
+    if total <= 0 {
+        return 0;
+    }
+    // AN `auto` HEIGHT THE TEXT PASS WROTE AS THE LINE TOTAL (D1240)
+    // is still `auto` here: only an author's size is carried.
+    if bl_para_auto(facts, model, r#box) == 1 {
+        return bl_min_sized(model, r#box);
+    }
+    if bl_lines_span(heights, bl_line_first(lines, r#box), 0, total) > lu_clamp(bm_at(model, r#box, bm_block_size())) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_para_floor(lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, whole: i32, sized: i32, parafrom: i32, paralines: i32, top: i32, end: i32) -> i32 {
+    // AND A MINIMUM IS NO CEILING FOR LINES EITHER: an `auto` paragraph
+    // sized by its `min-height` is never shorter than the lines this
+    // fragment holds.
+    if whole == 0 {
+        return sized;
+    }
+    if paralines < 0 {
+        return sized;
+    }
+    if bl_para_auto(facts, model, r#box) == 0 {
+        return sized;
+    }
+    let took: i32 = lu_add(lu_add(bl_lines_span(heights, bl_line_first(lines, r#box), parafrom, paralines), top), end);
+    if took > sized {
+        return took;
+    }
+    return sized;
+}
+pub(crate) fn bl_size_box(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, walking: i32, cut: i32, kind: i32) -> i32 {
     // Whether this fragment of `box` may carry a definite size (or a
     // minimum) on: a bounded room on a page, no column walk, no lines,
     // no cut measure, and a box that is not monolithic.
@@ -2492,8 +2639,11 @@ pub(crate) fn bl_size_box(boxes: &mut crate::port::Cells, lines: &mut crate::por
     if cut == 1 {
         return 0;
     }
+    // A PARAGRAPH ONLY WHERE ITS SIZE IS NOT ITS LINES' (D1385).
     if bl_line_count(lines, r#box) > 0 {
-        return 0;
+        if bl_para_sized(lines, heights, facts, model, r#box) == 0 {
+            return 0;
+        }
     }
     if ar_content_min(model, r#box) == 1 {
         return 0;
@@ -2511,7 +2661,25 @@ pub(crate) fn bl_size_box(boxes: &mut crate::port::Cells, lines: &mut crate::por
     }
     return 1;
 }
-pub(crate) fn bl_size_splits(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, walking: i32, cut: i32, stopped: i32, pending: i32, content: i32, size: i32, kind: i32) -> i32 {
+pub(crate) fn bl_para_whole(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, walking: i32, cut: i32, kind: i32) -> i32 {
+    // Whether a paragraph's fragment is sized by its box model, less
+    // what earlier fragments consumed (D1385): one whose size carries
+    // on in this room, or one measured with no room at all -- the
+    // measure a parent makes before it lays a child out against the
+    // room, which must see the rest of the size and not the lines left.
+    if bl_para_sized(lines, heights, facts, model, r#box) == 0 {
+        return 0;
+    }
+    if room == lu_none() {
+        if walking == 0 {
+            if cut == 0 {
+                return 1;
+            }
+        }
+    }
+    return bl_size_box(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, kind);
+}
+pub(crate) fn bl_size_splits(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, walking: i32, cut: i32, stopped: i32, pending: i32, content: i32, size: i32, kind: i32) -> i32 {
     // Whether this fragment ends at the room with its definite size
     // (or minimum) carried on: every child laid out and the content
     // inside the room, no pending float, and the size past the room.
@@ -2523,7 +2691,7 @@ pub(crate) fn bl_size_splits(boxes: &mut crate::port::Cells, lines: &mut crate::
     // `bl-inside-ok` makes for a child with content, a break inside
     // before deferring it whole. It moved whole until D1216; D1214 split
     // only what no page could hold.
-    if bl_size_box(boxes, lines, facts, model, tokens, r#box, room, walking, cut, kind) == 0 {
+    if bl_size_box(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, kind) == 0 {
         return 0;
     }
     if stopped != fr_complete() {
@@ -2540,14 +2708,14 @@ pub(crate) fn bl_size_splits(boxes: &mut crate::port::Cells, lines: &mut crate::
     }
     return 1;
 }
-pub(crate) fn bl_size_broken(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, walking: i32, cut: i32, stopped: i32, kind: i32) -> i32 {
+pub(crate) fn bl_size_broken(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, walking: i32, cut: i32, stopped: i32, kind: i32) -> i32 {
     // Whether this fragment's CONTENT broke inside a box whose size
     // is consumed (D1215): it stopped at a child, and the fragment
     // takes the room up to what is left of its size.
     if stopped < 0 {
         return 0;
     }
-    return bl_size_box(boxes, lines, facts, model, tokens, r#box, room, walking, cut, kind);
+    return bl_size_box(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, kind);
 }
 pub(crate) fn bl_split_pick(splits: i32, yes: i32, no: i32) -> i32 {
     if splits == 1 {
@@ -6806,6 +6974,15 @@ pub(crate) fn bl_cut_keeps(struts: &mut crate::port::Cells, inner: i32, brk: &mu
     }
     return 0;
 }
+pub(crate) fn bl_table_row_width(isize: i32, eis: i32, eie: i32, sx: i32) -> i32 {
+    // A row's (and a row group's) inline size: the table's border box
+    // less its two edges and its two outer spacings, never below nought.
+    let w: i32 = ((isize - eis) - eie) - (sx * 2);
+    if w < 0 {
+        return 0;
+    }
+    return w;
+}
 pub(crate) fn bl_table_span(rh: &mut crate::port::Cells, r: i32, span: i32, sy: i32) -> i32 {
     let mut q: i32 = 0;
     let mut h: i32 = sy * (span - 1);
@@ -7177,6 +7354,9 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
     let eis: i32 = bm_at(model, r#box, bm_edges_inline_start());
     let ebs: i32 = bm_at(model, r#box, bm_edges_block_start());
     let ebe: i32 = bm_at(model, r#box, bm_edges_block_end());
+    let tsx: i32 = td_at(model, r#box, td_sx());
+    let rowx: i32 = eis + tsx;
+    let roww: i32 = bl_table_row_width(isize, eis, bm_at(model, r#box, bm_edges_inline_end()), tsx);
     let rh: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rbases: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rdesc: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -7521,13 +7701,13 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
                         bl_table_shift(frags, links, f, delta);
                     }
                     crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), full);
-                    bl_buffer(kidbuf, f, bm_at(model, cell, bm_grid_x()), 0);
+                    bl_buffer(kidbuf, f, bm_at(model, cell, bm_grid_x()) - tsx, 0);
                     ncell += 1;
                 }
                 ci += 1;
             }
-            let span: i32 = bl_flush(links, kidbuf, mark, frags, facts, rb, isize);
-            let rf: i32 = bl_fragment(model, facts, frags, rb, isize, rheight, mode, span, ncell, crate::port::cells_at(rbases, r), crate::port::cells_at(rbases, r), fr_complete());
+            let span: i32 = bl_flush(links, kidbuf, mark, frags, facts, rb, roww);
+            let rf: i32 = bl_fragment(model, facts, frags, rb, roww, rheight, mode, span, ncell, crate::port::cells_at(rbases, r), crate::port::cells_at(rbases, r), fr_complete());
             br_set(results, rf, 0, 0, 0);
             crate::port::cells_set(rowfrags, r, rf);
             cursor += rheight + sy;
@@ -7544,7 +7724,7 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
         let top: i32 = crate::port::cells_at(rowtops, ri);
         if rf >= 0 {
             if group < 0 {
-                bl_buffer(kidbuf, rf, eis, top);
+                bl_buffer(kidbuf, rf, rowx, top);
                 attached += 1;
             } else if (td_at(model, group, td_row()) == ri) || (ri == from) {
                 let mut ng: i32 = (td_at(model, group, td_row()) + td_at(model, group, td_rs())) - ri;
@@ -7568,9 +7748,9 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
                     fr_attach(links, gf, 0, gy);
                     j += 1;
                 }
-                let g: i32 = bl_fragment(model, facts, frags, group, isize, gh, mode, first, ng, fr_no_baseline(), fr_no_baseline(), fr_complete());
+                let g: i32 = bl_fragment(model, facts, frags, group, roww, gh, mode, first, ng, fr_no_baseline(), fr_no_baseline(), fr_complete());
                 br_set(results, g, 0, 0, 0);
-                bl_buffer(kidbuf, g, eis, top);
+                bl_buffer(kidbuf, g, rowx, top);
                 attached += 1;
             }
         }
@@ -8741,7 +8921,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     if bl_line_count(lines, r#box) > 0 {
         if room != lu_none() {
             let total: i32 = bl_line_count(lines, r#box);
-            let start: i32 = bl_resume(tokens, r#box);
+            let start: i32 = bl_at_most(bl_resume(tokens, r#box), total);
             let taken: i32 = bl_lines_take(brk, lines, heights, r#box, kidroom - top_edge, start, kind);
             if (start + taken) < total {
                 stopped = start + taken;
@@ -8865,13 +9045,15 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
     let end_edge: i32 = bl_walk_pick(bl_pend_edge(boxes, lines, tokens, r#box, bl_edge_end(model, brk, r#box, stopped)), 0, walking);
-    let raw_size: i32 = bl_para_size(boxes, kids, facts, model, lines, heights, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, parafrom, paralines);
+    let whole: i32 = bl_para_whole(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, kind);
+    let raw_size: i32 = bl_para_size(boxes, kids, facts, model, lines, heights, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, parafrom, paralines, whole);
     let bsize0: i32 = bl_cut_size(cut, lastborder, bl_contain(facts, model, flts, r#box, raw_size, top_edge, end_edge, emark_q / 5));
     let carried: i32 = bl_size_carried(tokens, boxes, r#box);
     let sized_less: i32 = bl_size_less(bsize0, lu_clamp(bm_at(model, r#box, bm_edges_block_start())), top_edge, end_edge, carried);
-    let sized: i32 = bl_size_floor(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, end_edge, escaping, attached, sized_less, carried);
-    let splits: i32 = bl_size_splits(boxes, lines, facts, model, tokens, r#box, room, walking, cut, stopped, pending, content, sized, kind);
-    let broken: i32 = bl_size_broken(boxes, lines, facts, model, tokens, r#box, room, walking, cut, stopped, kind);
+    let sized_floor: i32 = bl_size_floor(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, end_edge, escaping, attached, sized_less, carried);
+    let sized: i32 = bl_para_floor(lines, heights, facts, model, r#box, whole, sized_floor, parafrom, paralines, top_edge, end_edge);
+    let splits: i32 = bl_size_splits(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, stopped, pending, content, sized, kind);
+    let broken: i32 = bl_size_broken(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, stopped, kind);
     let spent: i32 = bl_size_spent(boxes, lines, facts, model, brk, tokens, r#box, carried);
     let ends: i32 = bl_size_ends(boxes, lines, facts, model, brk, r#box, broken, spent, room, top_edge, carried);
     let bsize: i32 = bl_overflow_size(model, brk, r#box, spent, ends, bl_split_pick(splits, room, bl_broken_size(broken, sized, room)), top_edge, carried);

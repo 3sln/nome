@@ -1,32 +1,8 @@
 {
- "test/acceptance/invoice-multipage.html": {
-  "page-of": {
-   "count": 164,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
  "test/acceptance/invoice-spans.html": {
   "outside-parent": {
    "count": 1,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
-  }
- },
- "test/acceptance/report-audit.html": {
-  "page-of": {
-   "count": 213,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/acceptance/statement-bank.html": {
-  "page-of": {
-   "count": 96,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/adjoin/css2-box.html": {
-  "page-of": {
-   "count": 10,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/background/css-backgrounds-3.html": {
@@ -37,56 +13,12 @@
   "outside-parent": {
    "count": 9,
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
-  },
-  "page-of": {
-   "count": 394,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/background/css-images-3.html": {
   "continuation": {
    "count": 1,
-   "reason": "B16 (B18 triage): an anonymous block box stopped with a break token and no later fragment of it is placed: the content after the break may be lost (not yet reproduced in isolation)."
-  },
-  "page-of": {
-   "count": 9,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/bookmark/css-content-3.html": {
-  "page-of": {
-   "count": 55,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/bookmark/css-gcpm-3.html": {
-  "page-of": {
-   "count": 23,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/boxtree/css-display-3.html": {
-  "page-of": {
-   "count": 20,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/breaks/css-break-3.html": {
-  "page-of": {
-   "count": 58,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/chromediff/invoice-multipage-thead.html": {
-  "page-of": {
-   "count": 65,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/chromediff/table-long-repeat.html": {
-  "page-of": {
-   "count": 15,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
+   "reason": "a box that ended with a float deferred to the next page (css-page-floats-3; here a floated image) stops at its own end (`bl-at-end`) only to tell its parent, which carries on past it with `pending` set; the float is placed at the top of the next page by an ancestor and nothing resumes the box itself, so its token has no later fragment and no content is lost (D1385 diagnosis; completing the token loses deferred floats: 16 engine rows red)."
   }
  },
  "test/chromediff/table-rowspan-colspan.html": {
@@ -113,16 +45,6 @@
   "outside-parent": {
    "count": 8,
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
-  },
-  "page-of": {
-   "count": 330,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/clip/css-shapes-1.html": {
-  "page-of": {
-   "count": 9,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/clip/filter-effects-1.html": {
@@ -133,48 +55,18 @@
   "outside-parent": {
    "count": 3,
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
-  },
-  "page-of": {
-   "count": 381,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/counters/css-counter-styles-3.html": {
   "outside-parent": {
    "count": 2,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
-  },
-  "page-of": {
-   "count": 51,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/counters/css-lists-3-ed.html": {
-  "page-of": {
-   "count": 82,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/counters/css-lists-3.html": {
-  "page-of": {
-   "count": 83,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/driver/render/table-invoice.html": {
   "outside-parent": {
    "count": 1,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
-  },
-  "page-of": {
-   "count": 120,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/driver/render/table-report.html": {
-  "page-of": {
-   "count": 695,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/flex/css-flexbox-1.html": {
@@ -183,42 +75,14 @@
    "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words)."
   },
   "outside-parent": {
-   "count": 46,
+   "count": 40,
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
-  },
-  "page-of": {
-   "count": 70,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/floats/css2-visuren.html": {
-  "outside-parent": {
-   "count": 1,
-   "reason": "B16 (B18 triage): a table row group is offset by the border-spacing (or half the collapsed border) yet keeps the table's full width, so it passes the table's far edge by that offset."
-  },
-  "page-of": {
-   "count": 12,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/grid/css-grid-2.html": {
   "outside-parent": {
    "count": 5,
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
-  },
-  "page-of": {
-   "count": 144,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/linebox/css2-visudet.html": {
-  "outside-parent": {
-   "count": 3,
-   "reason": "B16 (B18 triage): a table row group is offset by the border-spacing (or half the collapsed border) yet keeps the table's full width, so it passes the table's far edge by that offset."
-  },
-  "page-of": {
-   "count": 34,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/logical/css-logical-1.html": {
@@ -229,90 +93,28 @@
   "outside-parent": {
    "count": 6,
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
-  },
-  "page-of": {
-   "count": 500,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/mathfn/css-values-4.html": {
   "outside-parent": {
    "count": 20,
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1); a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
-  },
-  "page-of": {
-   "count": 20,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/multicol/css-multicol-1.html": {
-  "page-of": {
-   "count": 70,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/pagebox/css-page-3.html": {
   "continuation": {
    "count": 1,
-   "reason": "B16 (B18 triage): an anonymous block box stopped with a break token and no later fragment of it is placed: the content after the break may be lost (not yet reproduced in isolation)."
+   "reason": "a box that ended with a float deferred to the next page (css-page-floats-3; here a floated image) stops at its own end (`bl-at-end`) only to tell its parent, which carries on past it with `pending` set; the float is placed at the top of the next page by an ancestor and nothing resumes the box itself, so its token has no later fragment and no content is lost (D1385 diagnosis; completing the token loses deferred floats: 16 engine rows red)."
   },
   "outside-parent": {
    "count": 23,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
-  },
-  "page-of": {
-   "count": 225,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/pagefloats/css-page-floats-3.html": {
-  "page-of": {
-   "count": 16,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/png/png-3.html": {
   "outside-parent": {
    "count": 2,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
-  },
-  "page-of": {
-   "count": 153,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/running/css-gcpm-3.html": {
-  "page-of": {
-   "count": 23,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/selectors/selectors-4.html": {
-  "page-of": {
-   "count": 208,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/sizing/css2-visudet.html": {
-  "outside-parent": {
-   "count": 3,
-   "reason": "B16 (B18 triage): a table row group is offset by the border-spacing (or half the collapsed border) yet keeps the table's full width, so it passes the table's far edge by that offset."
-  },
-  "page-of": {
-   "count": 34,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/surface/compositing-1.html": {
-  "page-of": {
-   "count": 20,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/tables/css2-tables.html": {
-  "page-of": {
-   "count": 8,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/textcomplete/column-footnotes.html": {
@@ -321,76 +123,16 @@
    "reason": "A column footnote's marker (SPEC 12.2, -nome-column-footnote) is a child fragment the placement walk does not place, so the page trees cannot be rebuilt from child counts; the tree checks are skipped for this input."
   }
  },
- "test/textcomplete/tall-flex-column-monolith.html": {
-  "page-of": {
-   "count": 37,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/textcomplete/tall-flex-column-reverse.html": {
-  "page-of": {
-   "count": 48,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/textcomplete/tall-flex-column-wrap-tall.html": {
-  "page-of": {
-   "count": 25,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/textcomplete/tall-flex-column-wrap.html": {
-  "page-of": {
-   "count": 48,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/textcomplete/tall-flex-column.html": {
-  "page-of": {
-   "count": 48,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/textcomplete/tall-table-cell-text.html": {
-  "page-of": {
-   "count": 2,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/textcomplete/tall-table-row-between.html": {
-  "outside-parent": {
-   "count": 10,
-   "reason": "B16 (B18 triage): a table row group is offset by the border-spacing (or half the collapsed border) yet keeps the table's full width, so it passes the table's far edge by that offset."
-  },
-  "page-of": {
-   "count": 33,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/textcomplete/tall-table-row.html": {
-  "page-of": {
-   "count": 49,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
  "test/textcomplete/tall-table-rowspan.html": {
   "outside-parent": {
    "count": 1,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
-  },
-  "page-of": {
-   "count": 29,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/transform/css-transforms-1.html": {
   "outside-parent": {
    "count": 3,
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
-  },
-  "page-of": {
-   "count": 28,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/transform/css-transforms-2.html": {
@@ -401,128 +143,30 @@
   "outside-parent": {
    "count": 2,
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
-  },
-  "page-of": {
-   "count": 30,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/ua/rendering.html": {
   "outside-parent": {
    "count": 2,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
-  },
-  "page-of": {
-   "count": 2,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/wm/css-writing-modes-4.html": {
   "outside-parent": {
    "count": 6,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
-  },
-  "page-of": {
-   "count": 42,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/woff/woff1.html": {
-  "page-of": {
-   "count": 36,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/woff2/woff2.html": {
-  "page-of": {
-   "count": 965,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  },
  "test/wpt/css/css-break/break-nested-float-in-table-001-print.html": {
   "outside-parent": {
    "count": 3,
    "reason": "a monolithic or fixed-size box taller than the column or anonymous box holding it, overflowing it (css-break-3 4.4, CSS 2.1 11.1)."
-  },
-  "page-of": {
-   "count": 7,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/wpt/css/css-break/flexbox/single-line-column-flex-fragmentation-065-print-ref.html": {
-  "page-of": {
-   "count": 3,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/wpt/css/css-break/flexbox/single-line-column-flex-fragmentation-065-print.html": {
-  "page-of": {
-   "count": 3,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/wpt/css/css-break/table/table-fragmentation-001a-print.html": {
-  "page-of": {
-   "count": 2,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/wpt/css/css-multicol/column-balancing-paged-001-print.html": {
-  "outside-parent": {
-   "count": 1,
-   "reason": "B25 (B18 triage): a nested multicol's fragment is taller than the outer column holding it (column-balancing-paged-001-print, which still matches its reference)."
-  }
- },
- "test/wpt/css/css-tables/border-collapse-empty-cell-ref.html": {
-  "outside-parent": {
-   "count": 1,
-   "reason": "B16 (B18 triage): a table row group is offset by the border-spacing (or half the collapsed border) yet keeps the table's full width, so it passes the table's far edge by that offset."
-  }
- },
- "test/wpt/css/css-tables/border-collapse-empty-cell.html": {
-  "outside-parent": {
-   "count": 1,
-   "reason": "B16 (B18 triage): a table row group is offset by the border-spacing (or half the collapsed border) yet keeps the table's full width, so it passes the table's far edge by that offset."
-  }
- },
- "test/wpt/mathml/presentation-markup/scripts/munder-mover-align-accent-true-ref.html": {
-  "outside-parent": {
-   "count": 1,
-   "reason": "B16 (B18 triage): a table row group is offset by the border-spacing (or half the collapsed border) yet keeps the table's full width, so it passes the table's far edge by that offset."
-  }
- },
- "test/wpt/mathml/presentation-markup/scripts/munder-mover-align-accent-true.html": {
-  "outside-parent": {
-   "count": 1,
-   "reason": "B16 (B18 triage): a table row group is offset by the border-spacing (or half the collapsed border) yet keeps the table's full width, so it passes the table's far edge by that offset."
-  }
- },
- "test/wpt/mathml/presentation-markup/scripts/munderover-align-accent-false-ref.html": {
-  "outside-parent": {
-   "count": 1,
-   "reason": "B16 (B18 triage): a table row group is offset by the border-spacing (or half the collapsed border) yet keeps the table's full width, so it passes the table's far edge by that offset."
-  }
- },
- "test/wpt/mathml/presentation-markup/scripts/munderover-align-accent-false.html": {
-  "outside-parent": {
-   "count": 1,
-   "reason": "B16 (B18 triage): a table row group is offset by the border-spacing (or half the collapsed border) yet keeps the table's full width, so it passes the table's far edge by that offset."
   }
  },
  "test/wspace/css-text-3.html": {
   "outside-parent": {
-   "count": 5,
+   "count": 1,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height; content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
-  },
-  "page-of": {
-   "count": 152,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
-  }
- },
- "test/xref/css-content-3.html": {
-  "page-of": {
-   "count": 55,
-   "reason": "B16 (B18 triage): boxes placed in the page trees (table cells and their content, the items of a fragmented column flex container, a broken table's anonymous boxes) have no entry in the projection's state: Projection.PageOf answers -1 for a box that has a fragment (SPEC 2.2.1), so page-dependent content that names one may converge on a stale page."
   }
  }
 }

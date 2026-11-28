@@ -36,40 +36,59 @@ Print fragmentation (css-break, css-page) and multicol fall furthest behind.
    page, but the same box when empty makes three (probe). css-break-3 4.4:
    the remaining block size continues on the next pages. The background past
    page one is lost, and so is everything that depends on those pages. WPT
-   `css-page/fixedpos-003-print` (1 page against 3).
+   `css-page/fixedpos-003-print` (1 page against 3). **Fixed in D1385:**
+   `bl-para-size` measured every paginated paragraph by the lines it took,
+   and `bl-size-box` excluded boxes with lines from carrying a size; an
+   author's `height` holding all its lines, or a `min-height`, now carries.
 2. **The root element's margins are not applied.** `html{margin-left:100px}`
    draws text at x=0 while `html{padding-left:100px}` moves it (probe), and
    `html{margin-top:10in}` does not push the text to page two. WPT
    `css-break/root-margin-001-print`. CSS 2.1 8.3. The probe was found when a
    WPT mutant (an injected root margin) changed only one of ten mathml
-   matches.
+   matches. **Fixed in D1385:** the page fragment is the root's and was
+   never offset; it is now placed at the root's line-left offset and, on the
+   first page, below its block-start margin, which the page's room leaves
+   out (a margin the page cannot hold takes the page).
 3. **A table row group overflows its table by the border spacing.** A
    `tbody`/`thead` is offset by `border-spacing` (or half the collapsed
    border) but keeps the table's full width. `bb fragassert` outside-parent
    finds this in 10 inputs, among them css2-visudet, css2-visuren,
    tall-table-row-between and WPT border-collapse-empty-cell. A row-group
-   background would paint past the table's edge.
+   background would paint past the table's edge. **Fixed in D1385:** rows
+   and row groups start after the edges and outer spacing and end before
+   them.
 4. **Placed boxes have no `PageOf`.** Table cells and their content, the
    items of a fragmented column flex container, and a broken table's anonymous
    boxes are placed in the page trees, yet `Projection.PageOf` answers -1
    for them: 6,054 boxes in 56 inputs (`bb fragassert` page-of). SPEC 2.2.1's
    convergence state does not cover them. As a result, page-dependent content
    that names such a box, such as `target-counter(..., page)` to a cell, may
-   converge on a stale page. This is not yet shown in a document.
+   converge on a stale page. This is not yet shown in a document. **Fixed
+   in D1385:** the measure pass's row came first and is in no page tree;
+   `fr-box-state` now takes the earliest page any row is placed on.
 5. **A stopped fragment with no continuation.** An anonymous block box
    stops with a break token and no later fragment of it is placed. It shows up
    once each in css-images-3 (page 7) and css-page-3 (page 3). Content after
-   the break may be lost. Not yet reproduced in isolation.
+   the break may be lost. Not yet reproduced in isolation. **Diagnosed in
+   D1385, not a loss:** both are boxes that ended with a float deferred to
+   the next page (a 455px `float:right` image; a floated `img` in a `dd`).
+   Their at-end token is the signal their parent carries on with; the float
+   is placed on the next page by an ancestor, and nothing resumes the box
+   itself. Marking that token complete loses deferred floats (16 engine rows
+   went red), so the two counts stay listed with this reason.
 6. **PDF/A-1b: reals beyond the implementation limit.**
    report-clipped-dispatch under PDF/A-1b writes path coordinates of
    magnitude 1,572,101, probably from a clipped box, which breaks ISO
    19005-1 6.1.12 (limit 32767). The writer should clamp coordinates under
-   PDF/A-1.
+   PDF/A-1. **Fixed in D1385:** under PDF/A-1 `pw-real` writes a number
+   past 32767 as the nearest integer, which the integer limit allows.
 7. **PDF/A-2b and PDF/A-3u: `.notdef` drawn.** The driver's doc.html draws
    a character no bundled face has. The u/a levels refuse it for the missing
    Unicode mapping, but the b level writes the `.notdef` reference, which ISO
    19005-2/3 6.2.11.8 forbids at every level. The writer should refuse it, or
-   avoid it.
+   avoid it. **Fixed in D1385:** PDF/A-2 and -3 refuse a drawn `.notdef` by
+   name (`pdfa-notdef`) at every level; the 3u job wrote one too (its glyph
+   had a Unicode mapping).
 8. **Vertical and sideways text, smaller cases.** A `vertical-rl` table
    orders rows and cells in horizontal geometry (WPT
    table-progression-vrl-001). In a `sideways-lr` flex row the main axis runs
@@ -139,7 +158,9 @@ absolutely-positioned-001.
    (column-rule-002).
 4. **PDF/A and `image-rendering`.** Five acceptance documents are refused
    under PDF/A because an image asks for smooth interpolation. The refusal is
-   correct, but the writer could drop the hint and avoid it.
+   correct, but the writer could drop the hint and avoid it. **Fixed in
+   D1385:** the hint is dropped under PDF/A (the samples are unchanged), and
+   the refusal, which also fired under PDF/UA alone, is gone.
 
 ## B24: CSS leftovers
 

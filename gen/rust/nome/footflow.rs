@@ -226,9 +226,17 @@ pub(crate) fn fl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crat
     rd_token_room(tokens, bx_count(boxes), room, capped);
     return bl_layout_frame(frags, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, &mut crate::port::Cells::new(), model, &mut crate::port::Cells::new(), brk, lines, tokens, intr, heights, r#box, width, used_room, room, bk_type_page(), mode, dir);
 }
-pub(crate) fn fl_trial_place(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, frag: i32, page: i32, sizes: &mut crate::port::Cells, width: i32, room: i32, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut next: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fl_root_first(page: i32) -> i32 {
+    // Whether this is the first page, whose root fragment sits below
+    // the root's block-start margin (D1385, `bl-root-room`).
+    if page == 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn fl_trial_place(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, frag: i32, page: i32, sizes: &mut crate::port::Cells, width: i32, room: i32, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, first: i32, brk: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut next: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(placed, 0);
-    rd_place_page(frags, links, sizes, frag, page, width, room, placed);
+    rd_place_page_in(frags, links, sizes, model, facts, frag, page, width, room, first, placed);
     return rd_line_windows_trial(frags, placed, lines, heights, model, brk, next, windows);
 }
 pub(crate) fn fl_policy_trial(records: &mut crate::port::Cells, called: &mut crate::port::Cells, from: i32, count: i32, heads: &mut crate::port::Cells, next: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, page: i32, room: i32) -> i32 {
@@ -766,8 +774,10 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         let mut want: i32 = 0;
         if done == 0 {
             if n > 0 {
-                let trial: i32 = fl_layout(trial_frags, trial_links, boxes, kids, main_facts, main_model, brk, lines, intr, heights, current_tokens, root, pw, mainroom, mode, dir, capped);
-                fl_trial_place(trial_frags, trial_links, trial, page, sizes, width, room, lines, heights, main_model, brk, placed, windows, line_next);
+                let troom: i32 = bl_root_room(main_model, root, fl_root_first(page), mainroom);
+                let trial: i32 = fl_layout(trial_frags, trial_links, boxes, kids, main_facts, main_model, brk, lines, intr, heights, current_tokens, root, pw, troom, mode, dir, capped);
+                let tfirst: i32 = fl_root_first(page);
+                fl_trial_place(trial_frags, trial_links, trial, page, sizes, width, room, lines, heights, main_model, main_facts, tfirst, brk, placed, windows, line_next);
                 fl_page_calls(records, from, note_heads, note_next, placed, windows, lines, heights, main_model, found, call_ends);
                 fl_units(trial_frags, placed, windows, lines, heights, main_model, called, found, call_ends, pending, page, units);
                 let steps: i32 = fn_units(units);
@@ -805,10 +815,12 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 if mainroom == 0 {
                     retry = 0;
                 } else {
-                    let frag: i32 = fl_layout(trial_frags, trial_links, boxes, kids, main_facts, main_model, brk, lines, intr, heights, current_tokens, root, pw, lu_max(1, lu_min(mainroom, page_room - area)), mode, dir, capped);
+                    let rroom: i32 = bl_root_room(main_model, root, fl_root_first(page), lu_max(1, lu_min(mainroom, page_room - area)));
+                    let frag: i32 = fl_layout(trial_frags, trial_links, boxes, kids, main_facts, main_model, brk, lines, intr, heights, current_tokens, root, pw, rroom, mode, dir, capped);
+                    let rfirst: i32 = fl_root_first(page);
                     let mut keep: i32 = count;
                     let mut retreat: i32 = mainroom;
-                    fl_trial_place(trial_frags, trial_links, frag, page, sizes, width, room, lines, heights, main_model, brk, placed, windows, line_next);
+                    fl_trial_place(trial_frags, trial_links, frag, page, sizes, width, room, lines, heights, main_model, main_facts, rfirst, brk, placed, windows, line_next);
                     fl_page_calls(records, from, note_heads, note_next, placed, windows, lines, heights, main_model, found, call_ends);
                     i = 0;
                     while i < count {

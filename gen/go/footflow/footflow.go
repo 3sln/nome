@@ -247,9 +247,18 @@ func flLayout(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *por
 	return blocklayout.BlLayoutFrame(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, port.NewCells(), model, port.NewCells(), brk, lines, tokens, intr, heights, box, width, usedRoom, room, breaks.BkTypePage(), mode, dir)
 }
 
-func flTrialPlace(frags *port.Cells, links *port.Cells, frag int32, page int32, sizes *port.Cells, width int32, room int32, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, placed *port.Cells, windows *port.Cells, next *port.Cells) int32 {
+func flRootFirst(page int32) int32 {
+	// Whether this is the first page, whose root fragment sits below
+	// the root's block-start margin (D1385, `bl-root-room`).
+	if page == 0 {
+		return 1
+	}
+	return 0
+}
+
+func flTrialPlace(frags *port.Cells, links *port.Cells, frag int32, page int32, sizes *port.Cells, width int32, room int32, lines *port.Cells, heights *port.Cells, model *port.Cells, facts *port.Cells, first int32, brk *port.Cells, placed *port.Cells, windows *port.Cells, next *port.Cells) int32 {
 	port.CellsDrop(placed, 0)
-	round.RdPlacePage(frags, links, sizes, frag, page, width, room, placed)
+	round.RdPlacePageIn(frags, links, sizes, model, facts, frag, page, width, room, first, placed)
 	return round.RdLineWindowsTrial(frags, placed, lines, heights, model, brk, next, windows)
 }
 
@@ -834,8 +843,10 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		var want int32 = 0
 		if done == 0 {
 			if n > 0 {
-				var trial int32 = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, mainroom, mode, dir, capped)
-				flTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, brk, placed, windows, lineNext)
+				var troom int32 = blocklayout.BlRootRoom(mainModel, root, flRootFirst(page), mainroom)
+				var trial int32 = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, troom, mode, dir, capped)
+				var tfirst int32 = flRootFirst(page)
+				flTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, mainFacts, tfirst, brk, placed, windows, lineNext)
 				flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds)
 				flUnits(trialFrags, placed, windows, lines, heights, mainModel, called, found, callEnds, pending, page, units)
 				var steps int32 = footnote.FnUnits(units)
@@ -873,10 +884,12 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				if mainroom == 0 {
 					retry = 0
 				} else {
-					var frag int32 = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, lu.LuMax(1, lu.LuMin(mainroom, pageRoom-area)), mode, dir, capped)
+					var rroom int32 = blocklayout.BlRootRoom(mainModel, root, flRootFirst(page), lu.LuMax(1, lu.LuMin(mainroom, pageRoom-area)))
+					var frag int32 = flLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, rroom, mode, dir, capped)
+					var rfirst int32 = flRootFirst(page)
 					var keep int32 = count
 					var retreat int32 = mainroom
-					flTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, brk, placed, windows, lineNext)
+					flTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, mainFacts, rfirst, brk, placed, windows, lineNext)
 					flPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds)
 					i = 0
 					for i < count {

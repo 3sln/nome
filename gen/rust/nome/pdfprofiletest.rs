@@ -2,7 +2,9 @@
 // source: nome.pdfprofiletest
 
 use crate::nome::pdfprofile::*;
+use crate::nome::pdfwrite::*;
 use crate::nome::roles::*;
+use crate::nome::settings::*;
 use crate::nome::tagged::*;
 
 pub(crate) fn header(mut meta: &mut crate::port::Cells) -> i32 {
@@ -143,4 +145,8 @@ fn test_every_drawn_glyph_needs_a_unicode_answer() {
     crate::port::assert_eq(pm_unicode(keep, uni), 1, "non-BMP Unicode is valid");
     crate::port::cells_set(uni, 3, 55296);
     crate::port::assert_eq(pm_unicode(keep, uni), 0, "a surrogate is not a scalar value");
+}
+#[test]
+fn test_the_writer_asks_the_profile_part_setting() {
+    crate::port::assert_eq(pw_profile_part_kind(), sk_profile_part(), "pdfwrite's PDF/A-1 number limit reads the part setting");
 }

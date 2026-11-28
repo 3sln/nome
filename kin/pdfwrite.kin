@@ -37,7 +37,7 @@
 (ns nome.pdfwrite
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set]]
+                               cells-set setting-of]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -103,6 +103,10 @@
   (comment "Two to the power, by multiplication: a fixed-point value's")
   (comment "denominator. kin has `bit-and` and no shift, and a loop of at")
   (comment "most six turns is not worth a table.")
+  (comment "The writer's own shifts answer at once (D1385: `pw-real` asks")
+  (comment "twice for a large value).")
+  (if (== shift 8) (return 256))
+  (if (== shift 16) (return 65536))
   (let [^:mut ^I32 n 1
         ^:mut ^I32 k 0]
     (while (< k shift)
@@ -150,6 +154,17 @@
         (cells-drop out (+ mark keep)))))
   (return 0))
 
+(defn ^I32 pw-abs [^I32 v]
+  (if (< v 0) (return (- 0 v)))
+  (return v))
+
+(defn ^:pub ^I32 pw-profile-part-kind []
+  (comment "`nome.settings`'s `sk-profile-part` setting kind, the PDF/A part.")
+  (comment "Named here and not referred, because `nome.settings` reaches this")
+  (comment "module through `nome.impose`; `kin/settingstest.kin` holds the")
+  (comment "two equal.")
+  (return 1))
+
 (defn ^:pub ^I32 pw-real [^:mut ^Cells out ^I32 v ^I32 shift]
   (comment "A NUMBER OBJECT for the fixed-point value `v / 2^shift` --")
   (comment "§7.3.3, and it writes an integer or a real as the value")
@@ -185,6 +200,25 @@
   (comment "examples, so the integer part may be omitted -- and `-0.002` is")
   (comment "equally legal and reads as a number to a human. The sign is")
   (comment "written only when the value is negative, never `+`.")
+  (comment "")
+  (comment "AND UNDER PDF/A-1 NO REAL PASSES 32767 (D1385): ISO 19005-1")
+  (comment "6.1.12 holds a file to PDF 1.4's implementation limits (Annex C),")
+  (comment "a real's magnitude at most 32767 and an integer's 2^31 - 1. A")
+  (comment "coordinate that far out -- 455 inches past the origin, a clipped")
+  (comment "box's far edge -- is written as the nearest INTEGER, which is in")
+  (comment "the limit and which NOTE 2 lets stand for a real: half a unit at")
+  (comment "that distance moves nothing on a page. Asked only of such a value,")
+  (comment "so the ordinary number pays one comparison.")
+  (let [^I32 mag (pw-abs v)]
+    (if (> mag 32767)
+     (if (> (quot mag (pw-two-to shift)) 32767)
+      (if (== (setting-of (pw-profile-part-kind)) 1)
+        (let [^I32 unit (pw-two-to shift)
+              ^I32 whole (quot (+ mag (quot unit 2)) unit)]
+          (if (< v 0)
+            (pw-int out (- 0 whole))
+            (pw-int out whole))
+          (return 0))))))
   (if (< v 0)
     (do (pw-put out 45)
         (pw-real-abs out (- 0 v) shift)

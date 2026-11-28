@@ -620,6 +620,21 @@ public static class Pdfdl {
         // Sampling occupies bits1..2; filter programs and inversion are independent.
         return (PdImageCell(index, id, 5) / 2) % 4;
     }
+    public static int PdImageSamplingOut(nome.Port.Cells index, int id) {
+        // The sampling the image XObject is WRITTEN with: under a PDF/A
+        // claim a smooth one (`/Interpolate true`, which ISO 19005-1 6.2.4
+        // and 19005-2/3 6.2.8.1 forbid) is dropped to the default rather than
+        // refusing the job (D1385). The hint asks the reader to resample; an
+        // absent entry is the reader's default, and the image's samples are
+        // unchanged. SPEC 12 records it among the PDF/A repairs.
+        int sampling = PdImageSampling(index, id);
+        if (sampling == 2) {
+            if (Conform.CnPart(Settings.SkClaim()) > 0) {
+                return 0;
+            }
+        }
+        return sampling;
+    }
     public static int PdDrawable(nome.Port.Cells index, int id) {
         // Does this image have an XObject? Only when its bytes are in the
         // arena -- a length of nought, or a row past the end, is no.
@@ -2718,14 +2733,14 @@ public static class Pdfdl {
             }
             if (nome.Port.CellsLen(mask) > 0) {
                 nome.Port.CellsDrop(none, 0);
-                smask = Pdfimage.PiSamplesMode(mask, PdImageCell(images, id, 2), PdImageCell(images, id, 3), 1, PdImageCell(images, id, 12), Pdfimage.PiNone(), -1, -1, none, PdImageSampling(images, id), @out, xref);
+                smask = Pdfimage.PiSamplesMode(mask, PdImageCell(images, id, 2), PdImageCell(images, id, 3), 1, PdImageCell(images, id, 12), Pdfimage.PiNone(), -1, -1, none, PdImageSamplingOut(images, id), @out, xref);
                 if (smask < 0) {
                     return -1;
                 }
             }
-            return Pdfimage.PiSamplesMode(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 7), predictor, smask, colourSpace, palette, PdImageSampling(images, id), @out, xref);
+            return Pdfimage.PiSamplesMode(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 7), predictor, smask, colourSpace, palette, PdImageSamplingOut(images, id), @out, xref);
         }
-        int jpeg = Pdfimage.PiJpegMode(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 5) % 2, colourSpace, PdImageSampling(images, id), @out, xref);
+        int jpeg = Pdfimage.PiJpegMode(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 5) % 2, colourSpace, PdImageSamplingOut(images, id), @out, xref);
         // B6: a JPEG's EXIF orientation (cell 12) turns it in a form.
         if (jpeg < 0) {
             return -1;
@@ -2925,6 +2940,14 @@ public static class Pdfdl {
         if (Conform.CnRequires(Settings.SkClaim(), Conform.CnReqUnicode()) == 1) {
             if (Pdfprofile.PmUnicode(keep, uni) == 0) {
                 Pdfprofile.PmRefuse(11);
+            }
+        }
+        // AND NO `.notdef` UNDER A PDF/A-2 OR -3 CLAIM (D1385), whatever the
+        // level: the text pass already tried every face for the character, so
+        // there is no fallback left to draw and the job is refused by name.
+        if (Conform.CnPart(Settings.SkClaim()) >= 2) {
+            if (Pdfprofile.PmNotdef(keep) == 1) {
+                Pdfprofile.PmRefuse(13);
             }
         }
         nome.Port.CellsDrop(flags, 0);
@@ -4345,9 +4368,6 @@ public static class Pdfdl {
                     if (PdImageCell(images, im, 12) == 1) {
                         transparency = 1;
                     }
-                }
-                if ((PdVectorKind(PdImageCell(images, im, 6)) == 0) && (PdImageSampling(images, im) == 2)) {
-                    throw new System.ArgumentException("PDF/A forbids image interpolation");
                 }
                 im += 1;
             }

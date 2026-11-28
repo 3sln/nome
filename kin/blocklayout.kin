@@ -1717,6 +1717,63 @@
 ;; and the retreat possible at all -- and it means the forced case is no longer
 ;; special-cased here: `bk-class-a` answers `bk-must` for it.
 
+;; ----------------------------------------------- the root's own margins (D1385)
+;;
+;; css-page-3 3.3 and CSS 2.1 8.3: the page area is the root's containing
+;; block, and the root's margins apply inside it -- they do not collapse with
+;; anything (the root is a formatting-context root). The page fragment IS the
+;; root's fragment, laid out at the page area's corner, so until D1385 nothing
+;; ever offset it: `html{margin-left:100px}` drew text at x=0 (its inline size
+;; already left the margins out) and `html{margin-top:10in}` took no room. The
+;; block-start margin is taken once, on the root's first fragment (a later one
+;; starts at a break, which truncates it, css-break-3 5.2); the block-end one
+;; ends the flow and moves nothing.
+
+(defn ^:pub ^I32 bl-root-margin [^Cells model ^I32 box]
+  (comment "The root's block-start margin, nought where `model` has no row.")
+  (if (< box 0) (return 0))
+  (if (< (cells-len model) (* (+ box 1) (bm-stride))) (return 0))
+  (let [^I32 m (bl-margin (bm-at model box (bm-margin-block-start)))]
+    (if (< m 0) (return 0))
+    (return m)))
+
+(defn ^:pub ^I32 bl-root-room [^Cells model ^I32 box ^I32 first ^I32 room]
+  (comment "The room the root's fragment has: the page's, less the root's")
+  (comment "block-start margin on the `first` page. A margin the page cannot")
+  (comment "hold with room to spare is not taken here: the page loop gives it")
+  (comment "a page of its own (`rd-page-frags-core`), and a flow that cannot")
+  (comment "(the footnote flow) truncates it, never drawing content past the")
+  (comment "page.")
+  (if (== first 0) (return room))
+  (if (== room (lu-none)) (return room))
+  (let [^I32 m (bl-root-margin model box)]
+    (if (<= m 0) (return room))
+    (if (>= m room) (return room))
+    (return (- room m))))
+
+(defn ^:pub ^I32 bl-root-block [^Cells model ^I32 box ^I32 first ^I32 room]
+  (comment "How far the root's fragment sits from the page area's block-start")
+  (comment "edge: its block-start margin on the `first` page where")
+  (comment "`bl-root-room` took it, nought on any other.")
+  (if (== first 0) (return 0))
+  (let [^I32 m (bl-root-margin model box)]
+    (if (== room (lu-none)) (return m))
+    (if (>= m room) (return 0))
+    (return m)))
+
+(defn ^:pub ^I32 bl-root-inline [^Cells model ^Cells facts ^I32 box
+                                  ^I32 avail ^I32 isize]
+  (comment "And its LINE-LEFT inline offset in the page area (`bl-flush`'s")
+  (comment "frame): 10.3.3's start margin, `auto` ones solved as for any")
+  (comment "block, mirrored for an `rtl` root.")
+  (if (< box 0) (return 0))
+  (if (< (cells-len model) (* (+ box 1) (bm-stride))) (return 0))
+  (if (== avail (lu-none)) (return 0))
+  (let [^:mut ^I32 off (bl-inline-offset model box avail 0)]
+    (if (!= (af-at facts box (af-dir)) (wm-ltr))
+      (set off (- (- avail off) isize)))
+    (return off)))
+
 (defn ^:pub ^I32 bl-stride [] (return 6))
 (defn ^:pub ^I32 bl-before [] (return 0))
 (defn ^:pub ^I32 bl-after [] (return 1))
@@ -2094,7 +2151,7 @@
                          ^Cells lines ^Cells heights ^I32 box ^I32 content
                          ^I32 lastborder ^I32 lastbottom ^I32 top-edge
                          ^I32 bottom-edge ^I32 escaping ^I32 parafrom
-                         ^I32 paralines]
+                         ^I32 paralines ^I32 whole]
   (comment "A fragment's block size, which for a paragraph in a bounded room")
   (comment "is the LINES IT TOOK and for everything else is 10.6.3's rule.")
   (comment "")
@@ -2103,6 +2160,11 @@
   (comment "paragraph's height from ALL its lines and wrote it into the box")
   (comment "model, which is right for a paragraph that fits and is exactly")
   (comment "the overflow when it does not.")
+  (comment "AND NOT FOR ONE SIZED BY ITS DEFINITE SIZE (`bl-para-sized`,")
+  (comment "D1385): the caller takes what earlier fragments consumed off it.")
+  (if (== whole 1)
+    (return (bl-block-size boxes kids facts model box content lastborder
+                           lastbottom bottom-edge escaping)))
   (if (< paralines 0)
     (return (bl-block-size boxes kids facts model box content lastborder
                            lastbottom bottom-edge escaping)))
@@ -2793,7 +2855,68 @@
       (return raw))
     (return sized)))
 
-(defn ^I32 bl-size-box [^Cells boxes ^Cells lines ^Cells facts ^Cells model
+(defn ^I32 bl-at-most [^I32 v ^I32 most]
+  (comment "A resume token past a paragraph's last line -- the past-end")
+  (comment "continuation of a size carried on (D1214) -- takes no line.")
+  (if (> v most) (return most))
+  (return v))
+
+(defn ^I32 bl-para-auto [^Cells facts ^Cells model ^I32 box]
+  (comment "Whether a paragraph's height is the author's `auto`: the cascade's")
+  (comment "fact (`af-height-auto`, a resolved percentage clears it) or a size")
+  (comment "cell the text pass wrote as its line total. The cell alone cannot")
+  (comment "say: a paragraph a projection pass replayed keeps a written line")
+  (comment "total without `bm-content-block`'s mark.")
+  (if (== (af-at facts box (af-height-auto)) 1) (return 1))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 1) (return 1))
+  (return (bm-content-block model box)))
+
+(defn ^I32 bl-min-sized [^Cells model ^I32 box]
+  (if (> (bm-at model box (bm-min-block)) 0)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 bl-para-sized [^Cells lines ^Cells heights ^Cells facts
+                                ^Cells model ^I32 box]
+  (comment "Whether a PARAGRAPH's size is its definite size (or minimum)")
+  (comment "rather than the lines a fragment took (D1385): a box holding line")
+  (comment "boxes whose `height` is not `auto` and whose lines all fit inside")
+  (comment "it, or whose `height` is `auto` with a `min-height`. css-break-3")
+  (comment "4.4 consumes that size across fragments as for any other box; until")
+  (comment "D1385 `bl-para-size` measured every paginated paragraph by its")
+  (comment "lines, so `<div style=height:300vh>text</div>` was one line tall")
+  (comment "and printed one page. Lines that OVERFLOW a definite size keep the")
+  (comment "line measure: their overflow is not yet a parallel flow (D1218).")
+  (let [^I32 total (bl-line-count lines box)]
+    (if (<= total 0) (return 0))
+    (comment "AN `auto` HEIGHT THE TEXT PASS WROTE AS THE LINE TOTAL (D1240)")
+    (comment "is still `auto` here: only an author's size is carried.")
+    (if (== (bl-para-auto facts model box) 1)
+      (return (bl-min-sized model box)))
+    (if (> (bl-lines-span heights (bl-line-first lines box) 0 total)
+           (lu-clamp (bm-at model box (bm-block-size))))
+      (return 0))
+    (return 1)))
+
+(defn ^I32 bl-para-floor [^Cells lines ^Cells heights ^Cells facts
+                          ^Cells model ^I32 box
+                          ^I32 whole ^I32 sized ^I32 parafrom ^I32 paralines
+                          ^I32 top ^I32 end]
+  (comment "AND A MINIMUM IS NO CEILING FOR LINES EITHER: an `auto` paragraph")
+  (comment "sized by its `min-height` is never shorter than the lines this")
+  (comment "fragment holds.")
+  (if (== whole 0) (return sized))
+  (if (< paralines 0) (return sized))
+  (if (== (bl-para-auto facts model box) 0) (return sized))
+  (let [^I32 took (lu-add (lu-add (bl-lines-span heights (bl-line-first lines box)
+                                                 parafrom paralines)
+                                  top)
+                          end)]
+    (if (> took sized) (return took))
+    (return sized)))
+
+(defn ^I32 bl-size-box [^Cells boxes ^Cells lines ^Cells heights ^Cells facts
+                        ^Cells model
                         ^Cells tokens ^I32 box ^I32 room ^I32 walking
                         ^I32 cut ^I32 kind]
   (comment "Whether this fragment of `box` may carry a definite size (or a")
@@ -2808,7 +2931,9 @@
   (if (== room (lu-none)) (return 0))
   (if (== walking 1) (return 0))
   (if (== cut 1) (return 0))
-  (if (> (bl-line-count lines box) 0) (return 0))
+  (comment "A PARAGRAPH ONLY WHERE ITS SIZE IS NOT ITS LINES' (D1385).")
+  (if (> (bl-line-count lines box) 0)
+    (if (== (bl-para-sized lines heights facts model box) 0) (return 0)))
   (if (== (ar-content-min model box) 1) (return 0))
   (comment "NOR A FORMATTING-CONTEXT ROOT: `overflow` other than `visible`")
   (comment "with a definite size is monolithic (css-break-3 4.1), and the")
@@ -2819,7 +2944,23 @@
       (return 0)))
   (return 1))
 
-(defn ^I32 bl-size-splits [^Cells boxes ^Cells lines ^Cells facts ^Cells model
+(defn ^I32 bl-para-whole [^Cells boxes ^Cells lines ^Cells heights
+                          ^Cells facts ^Cells model ^Cells tokens ^I32 box
+                          ^I32 room ^I32 walking ^I32 cut ^I32 kind]
+  (comment "Whether a paragraph's fragment is sized by its box model, less")
+  (comment "what earlier fragments consumed (D1385): one whose size carries")
+  (comment "on in this room, or one measured with no room at all -- the")
+  (comment "measure a parent makes before it lays a child out against the")
+  (comment "room, which must see the rest of the size and not the lines left.")
+  (if (== (bl-para-sized lines heights facts model box) 0) (return 0))
+  (if (== room (lu-none))
+    (if (== walking 0)
+      (if (== cut 0) (return 1))))
+  (return (bl-size-box boxes lines heights facts model tokens box room
+                       walking cut kind)))
+
+(defn ^I32 bl-size-splits [^Cells boxes ^Cells lines ^Cells heights
+                           ^Cells facts ^Cells model
                            ^Cells tokens ^I32 box ^I32 room ^I32 walking
                            ^I32 cut ^I32 stopped ^I32 pending ^I32 content
                            ^I32 size ^I32 kind]
@@ -2834,8 +2975,8 @@
   (comment "`bl-inside-ok` makes for a child with content, a break inside")
   (comment "before deferring it whole. It moved whole until D1216; D1214 split")
   (comment "only what no page could hold.")
-  (if (== (bl-size-box boxes lines facts model tokens box room walking cut
-                       kind) 0)
+  (if (== (bl-size-box boxes lines heights facts model tokens box room
+                       walking cut kind) 0)
     (return 0))
   (if (!= stopped (fr-complete)) (return 0))
   (if (== pending 1) (return 0))
@@ -2843,15 +2984,16 @@
   (if (<= size room) (return 0))
   (return 1))
 
-(defn ^I32 bl-size-broken [^Cells boxes ^Cells lines ^Cells facts
+(defn ^I32 bl-size-broken [^Cells boxes ^Cells lines ^Cells heights
+                           ^Cells facts
                            ^Cells model ^Cells tokens ^I32 box ^I32 room
                            ^I32 walking ^I32 cut ^I32 stopped ^I32 kind]
   (comment "Whether this fragment's CONTENT broke inside a box whose size")
   (comment "is consumed (D1215): it stopped at a child, and the fragment")
   (comment "takes the room up to what is left of its size.")
   (if (< stopped 0) (return 0))
-  (return (bl-size-box boxes lines facts model tokens box room walking cut
-                       kind)))
+  (return (bl-size-box boxes lines heights facts model tokens box room
+                       walking cut kind)))
 
 (defn ^I32 bl-split-pick [^I32 splits ^I32 yes ^I32 no]
   (if (== splits 1)
@@ -7204,6 +7346,13 @@
 ;; -------------------------------------------------- production table grid
 ;; CSS 2.1 17.5.3: single-row minima first, then spanning-cell deficits.
 ;; A row's baseline is the greatest baseline of its baseline-aligned cells.
+(defn ^I32 bl-table-row-width [^I32 isize ^I32 eis ^I32 eie ^I32 sx]
+  (comment "A row's (and a row group's) inline size: the table's border box")
+  (comment "less its two edges and its two outer spacings, never below nought.")
+  (let [^I32 w (- (- (- isize eis) eie) (* sx 2))]
+    (if (< w 0) (return 0))
+    (return w)))
+
 (defn ^I32 bl-table-span [^Cells rh ^I32 r ^I32 span ^I32 sy]
   (let [^:mut ^I32 q 0 ^:mut ^I32 h (* sy (- span 1))]
     (while (< q span)
@@ -7514,6 +7663,15 @@
         ^I32 eis (bm-at model box (bm-edges-inline-start))
         ^I32 ebs (bm-at model box (bm-edges-block-start))
         ^I32 ebe (bm-at model box (bm-edges-block-end))
+        ;; D1385: ROWS AND ROW GROUPS SPAN THE COLUMNS, not the table's border
+        ;; box (CSS 2.1 17.5.1, css-tables-3 3.8.4): they start after the
+        ;; table's edges and the outer `border-spacing` and end before them.
+        ;; They were the table's full width at its start edge, so a row group
+        ;; overflowed the table by the spacing (B18 finding B16.3).
+        ^I32 tsx (td-at model box (td-sx))
+        ^I32 rowx (+ eis tsx)
+        ^I32 roww (bl-table-row-width isize eis
+                                      (bm-at model box (bm-edges-inline-end)) tsx)
         ^Cells rh (new-cells) ^Cells rbases (new-cells) ^Cells rdesc (new-cells)
         ^Cells cellboxes (new-cells) ^Cells cellfrags (new-cells)
         ^Cells rowfrags (new-cells) ^Cells rowtops (new-cells)
@@ -7768,11 +7926,11 @@
                                    (bm-at model cell (bm-grid-w))))
                       (bl-table-shift frags links f delta))
                     (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) full)
-                    (bl-buffer kidbuf f (bm-at model cell (bm-grid-x)) 0)
+                    (bl-buffer kidbuf f (- (bm-at model cell (bm-grid-x)) tsx) 0)
                     (set ncell (+ ncell 1))))))
               (set ci (+ ci 1))))
-          (let [^I32 span (bl-flush links kidbuf mark frags facts rb isize)
-                ^I32 rf (bl-fragment model facts frags rb isize rheight mode span ncell
+          (let [^I32 span (bl-flush links kidbuf mark frags facts rb roww)
+                ^I32 rf (bl-fragment model facts frags rb roww rheight mode span ncell
                                 (cells-at rbases r) (cells-at rbases r) (fr-complete))]
             (br-set results rf 0 0 0) (cells-set rowfrags r rf))
           (set cursor (+ cursor (+ rheight sy)))))
@@ -7784,7 +7942,7 @@
                 ^I32 rf (cells-at rowfrags ri) ^I32 top (cells-at rowtops ri)]
             (if (>= rf 0)
             (if (< group 0)
-              (do (bl-buffer kidbuf rf eis top) (set attached (+ attached 1)))
+              (do (bl-buffer kidbuf rf rowx top) (set attached (+ attached 1)))
               (if (or (== (td-at model group (td-row)) ri) (== ri from))
                 (let [^:mut ^I32 ng (- (+ (td-at model group (td-row)) (td-at model group (td-rs))) ri)
                       ^I32 first (fl-count links)
@@ -7798,9 +7956,9 @@
                               ^I32 gy (- (cells-at rowtops (+ ri j)) top)]
                           (fr-attach links gf 0 gy))
                         (set j (+ j 1))))
-                  (let [^I32 g (bl-fragment model facts frags group isize gh mode first ng
+                  (let [^I32 g (bl-fragment model facts frags group roww gh mode first ng
                                       (fr-no-baseline) (fr-no-baseline) (fr-complete))]
-                    (br-set results g 0 0 0) (bl-buffer kidbuf g eis top)
+                    (br-set results g 0 0 0) (bl-buffer kidbuf g rowx top)
                     (set attached (+ attached 1))))))))
           (set ri (+ ri 1))))
       (set attached (+ attached (bl-table-columns frags links results kidbuf boxes kids model box
@@ -9363,7 +9521,7 @@
     (if (> (bl-line-count lines box) 0)
       (if (!= room (lu-none))
         (let [^I32 total (bl-line-count lines box)
-              ^I32 start (bl-resume tokens box)
+              ^I32 start (bl-at-most (bl-resume tokens box) total)
               ^I32 taken (bl-lines-take brk lines heights box
                                         (- kidroom top-edge) start kind)]
           (if (< (+ start taken) total)
@@ -9521,11 +9679,15 @@
                                                     (bl-edge-end model brk box
                                                                  stopped))
                                       0 walking)
+          ;; D1385: a paragraph whose size is carried is sized by the box
+          ;; model, not by the lines this fragment took.
+          ^I32 whole (bl-para-whole boxes lines heights facts model tokens
+                                    box room walking cut kind)
           ;; AND A FORMATTING CONTEXT'S ROOT HOLDS ITS FLOATS (D978, §10.6.7).
           ^I32 raw-size (bl-para-size boxes kids facts model lines heights
                                       box content lastborder lastbottom
                                       top-edge end-edge escaping parafrom
-                                      paralines)
+                                      paralines whole)
           ^I32 bsize0 (bl-cut-size cut lastborder
                                    (bl-contain facts model flts box raw-size
                                                top-edge end-edge
@@ -9537,14 +9699,17 @@
                                         (lu-clamp (bm-at model box
                                                          (bm-edges-block-start)))
                                         top-edge end-edge carried)
-          ^I32 sized (bl-size-floor boxes kids facts model box content
-                                    lastborder lastbottom end-edge escaping
-                                    attached sized-less carried)
-          ^I32 splits (bl-size-splits boxes lines facts model tokens box room
-                                      walking cut stopped pending content
-                                      sized kind)
-          ^I32 broken (bl-size-broken boxes lines facts model tokens box room
-                                      walking cut stopped kind)
+          ^I32 sized-floor (bl-size-floor boxes kids facts model box content
+                                          lastborder lastbottom end-edge
+                                          escaping attached sized-less
+                                          carried)
+          ^I32 sized (bl-para-floor lines heights facts model box whole sized-floor
+                                    parafrom paralines top-edge end-edge)
+          ^I32 splits (bl-size-splits boxes lines heights facts model tokens
+                                      box room walking cut stopped pending
+                                      content sized kind)
+          ^I32 broken (bl-size-broken boxes lines heights facts model tokens
+                                      box room walking cut stopped kind)
           ;; D1218: overflow past a spent size is a parallel flow.
           ^I32 spent (bl-size-spent boxes lines facts model brk tokens box carried)
           ^I32 ends (bl-size-ends boxes lines facts model brk box broken spent

@@ -1319,6 +1319,25 @@ pub(crate) fn rd_segment_replay(mut frags: &mut crate::port::Cells, mut links: &
     }
     return rd_segment_at(records, id, 6) + delta;
 }
+pub(crate) fn rd_is_first(p: i32) -> i32 {
+    if p == 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_margin_page(model: &mut crate::port::Cells, rootbox: i32, p: i32, room: i32) -> i32 {
+    // Whether page `p` is all the root's block-start margin (D1385).
+    if p != 0 {
+        return 0;
+    }
+    if room == lu_none() {
+        return 0;
+    }
+    if bl_root_margin(model, rootbox) < room {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn rd_page_frags_core(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, printed: i32, section_root: i32, path: &mut crate::port::Cells, starts: &mut crate::port::Cells, dirty: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut previous: &mut crate::port::Cells, mut old_frags: &mut crate::port::Cells, mut old_links: &mut crate::port::Cells, mut old_results: &mut crate::port::Cells, mut old_roots: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
     // One fragment per page, in `pagefrags`. Answers how many pages.
     // `printed` omits the leading empty records; their count survives
@@ -1386,7 +1405,7 @@ pub(crate) fn rd_page_frags_core(mut frags: &mut crate::port::Cells, mut links: 
         crate::port::cells_drop(flts, 0);
         let p: i32 = crate::port::cells_len(pagefrags);
         let next_physical: i32 = (p + 1) + (printed * lead);
-        let available: i32 = bl_fragment_room(rd_page_room(sizes, p, room));
+        let available: i32 = bl_root_room(model, rootbox, rd_is_first(p), bl_fragment_room(rd_page_room(sizes, p, room)));
         let next_available: i32 = bl_fragment_room(rd_page_room(sizes, p + 1, room));
         rd_token_room(tokens, bx_count(boxes), available, capped);
         let entry: i32 = rd_segment_entry(path, starts, tokens, section_root, p);
@@ -1415,26 +1434,30 @@ pub(crate) fn rd_page_frags_core(mut frags: &mut crate::port::Cells, mut links: 
         } else {
             last_mark = mark;
             laid += 1;
-            let frag: i32 = bl_layout_frame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), available, next_available, bk_type_page(), mode, dir);
-            crate::port::cells_push(pagefrags, frag);
-            if crate::port::cells_len(pagefrags) > most {
-                crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
-            }
-            if fr_is_complete(frags, frag) == 1 {
-                going = 0;
+            if rd_margin_page(model, rootbox, p, bl_fragment_room(rd_page_room(sizes, p, room))) == 1 {
+                crate::port::cells_push(pagefrags, -1);
             } else {
-                rd_tokens(frags, tokens, prevmark, mark, bx_count(boxes));
-                prevmark = mark;
-                // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
-                // (D721): `break-before: left` forces `one or two
-                // page breaks`, and the second one is a page with
-                // no fragment -- pushed here, where the token
-                // arena still describes the break that asked for
-                // it.
-                if rd_table_blank_before(boxes, kids, brk, tokens, model, rootbox, next_physical, rd_progression(mode, dir)) == 1 {
-                    crate::port::cells_push(pagefrags, -1);
-                    if crate::port::cells_len(pagefrags) > most {
-                        crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
+                let frag: i32 = bl_layout_frame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), available, next_available, bk_type_page(), mode, dir);
+                crate::port::cells_push(pagefrags, frag);
+                if crate::port::cells_len(pagefrags) > most {
+                    crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
+                }
+                if fr_is_complete(frags, frag) == 1 {
+                    going = 0;
+                } else {
+                    rd_tokens(frags, tokens, prevmark, mark, bx_count(boxes));
+                    prevmark = mark;
+                    // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
+                    // (D721): `break-before: left` forces `one or two
+                    // page breaks`, and the second one is a page with
+                    // no fragment -- pushed here, where the token
+                    // arena still describes the break that asked for
+                    // it.
+                    if rd_table_blank_before(boxes, kids, brk, tokens, model, rootbox, next_physical, rd_progression(mode, dir)) == 1 {
+                        crate::port::cells_push(pagefrags, -1);
+                        if crate::port::cells_len(pagefrags) > most {
+                            crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
+                        }
                     }
                 }
             }
@@ -5152,16 +5175,61 @@ pub fn rd_place_links(placed: &mut crate::port::Cells, windows: &mut crate::port
     rd_place_link_visits(placed, windows, links, out);
     return crate::port::cells_len(out) / rd_link_stride();
 }
-pub fn rd_place_page(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, sizes: &mut crate::port::Cells, pf: i32, page: i32, avail: i32, room: i32, mut placed: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_side_shift(side: i32, off: i32, which: i32) -> i32 {
+    // What an offset `off` from physical `side` does to one of the
+    // page fragment's x (0), y (1), area width (2) and height (3): a top
+    // or left one moves the corner, a bottom or right one, which the
+    // corner does not measure from, narrows the area a `vertical-rl` or
+    // bottom-up flow measures back from.
+    if side == px_left() {
+        if which == 0 {
+            return off;
+        }
+    }
+    if side == px_top() {
+        if which == 1 {
+            return off;
+        }
+    }
+    if side == px_right() {
+        if which == 2 {
+            return 0 - off;
+        }
+    }
+    if side == px_bottom() {
+        if which == 3 {
+            return 0 - off;
+        }
+    }
+    return 0;
+}
+pub fn rd_place_page_in(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, sizes: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, pf: i32, page: i32, avail: i32, room: i32, first: i32, mut placed: &mut crate::port::Cells) -> i32 {
+    // `rd-place-page` with the ROOT'S MARGINS (D1385, `bl-root-room`):
+    // the root's fragment sits at its line-left inline offset and, on
+    // its `first` fragment, below its block-start margin. An empty
+    // `model` places it at the corner, as before.
     if pf >= 0 {
         let pmode: i32 = fr_at(frags, pf, ff_mode());
         let ai: i32 = rd_page_avail(sizes, page, avail);
         let ab: i32 = rd_page_room(sizes, page, room);
-        rd_place_descend(frags, links, pf, page, 0, 0, gm_width(ai, ab, pmode), gm_height(ai, ab, pmode), placed);
+        let rbox: i32 = fr_at(frags, pf, ff_box());
+        let risize: i32 = fr_at(frags, pf, ff_inline_size());
+        let ki: i32 = bl_root_inline(model, facts, rbox, ai, risize);
+        let kb: i32 = bl_root_block(model, rbox, first, bl_fragment_room(ab));
+        let bs: i32 = wm_physical(lg_block_start(), pmode, wm_ltr());
+        let ins: i32 = wm_physical(lg_inline_start(), pmode, wm_ltr());
+        let x: i32 = rd_side_shift(bs, kb, 0) + rd_side_shift(ins, ki, 0);
+        let y: i32 = rd_side_shift(bs, kb, 1) + rd_side_shift(ins, ki, 1);
+        let w: i32 = gm_width(ai, ab, pmode) + (rd_side_shift(bs, kb, 2) + rd_side_shift(ins, ki, 2));
+        let h: i32 = gm_height(ai, ab, pmode) + (rd_side_shift(bs, kb, 3) + rd_side_shift(ins, ki, 3));
+        rd_place_descend(frags, links, pf, page, x, y, w, h, placed);
     }
     return rd_fp_count(placed);
 }
-pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, sizes: &mut crate::port::Cells, avail: i32, room: i32, mut placed: &mut crate::port::Cells) -> i32 {
+pub fn rd_place_page(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, sizes: &mut crate::port::Cells, pf: i32, page: i32, avail: i32, room: i32, mut placed: &mut crate::port::Cells) -> i32 {
+    return rd_place_page_in(frags, links, sizes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), pf, page, avail, room, 0, placed);
+}
+pub fn rd_placements_in(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, sizes: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, avail: i32, room: i32, mut placed: &mut crate::port::Cells) -> i32 {
     // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
     // record. Answers how many.
     // 
@@ -5183,11 +5251,17 @@ pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Ce
     // AND A SUPPRESSED PAGE (D722, -1 in `pagefrags`) HAS NOTHING ON IT:
     // a break that reached the root was never propagated there before
     // D1068, so no host had read a placement list with one in front.
+    // THE FIRST PAGE'S ROOT FRAGMENT (D1385) alone sits below the
+    // root's block-start margin, as `bl-root-room` laid it out.
     while p < n {
-        rd_place_page(frags, links, sizes, crate::port::cells_at(pagefrags, p), p, avail, room, placed);
+        rd_place_page_in(frags, links, sizes, model, facts, crate::port::cells_at(pagefrags, p), p, avail, room, rd_is_first(p), placed);
         p += 1;
     }
     return rd_fp_count(placed);
+}
+pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, sizes: &mut crate::port::Cells, avail: i32, room: i32, mut placed: &mut crate::port::Cells) -> i32 {
+    // `rd-placements-in` with no box model: every root at its corner.
+    return rd_placements_in(frags, links, pagefrags, sizes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), avail, room, placed);
 }
 pub(crate) fn rd_parent_frag(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32) -> i32 {
     // The fragment whose child `f` is, or -1 for a root: a page

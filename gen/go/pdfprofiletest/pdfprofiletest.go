@@ -5,8 +5,10 @@ package pdfprofiletest
 
 import (
 	"nome/pdfprofile"
+	"nome/pdfwrite"
 	"nome/port"
 	"nome/roles"
+	"nome/settings"
 	"nome/tagged"
 	"testing"
 )
@@ -152,4 +154,8 @@ func TestEveryDrawnGlyphNeedsAUnicodeAnswer(t *testing.T) {
 	port.AssertEq(t, pdfprofile.PmUnicode(keep, uni), 1, "non-BMP Unicode is valid")
 	port.CellsSet(uni, 3, 55296)
 	port.AssertEq(t, pdfprofile.PmUnicode(keep, uni), 0, "a surrogate is not a scalar value")
+}
+
+func TestTheWriterAsksTheProfilePartSetting(t *testing.T) {
+	port.AssertEq(t, pdfwrite.PwProfilePartKind(), settings.SkProfilePart(), "pdfwrite's PDF/A-1 number limit reads the part setting")
 }

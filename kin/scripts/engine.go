@@ -487,6 +487,66 @@ func main() {
         check("fragmented containing block: and nothing is drawn on the first page",blue(cb("bottom:0"),0),"")
         check("fragmented containing block: top 250px lands on the second page",blue(cb("top:250px"),1),"3200,3200,3200,6400")
         check("fragmented containing block: an offset on the first page stays there",blue(cb("top:10px"),0),"3200,640,3200,6400")
+        // D1385: a box holding LINE BOXES consumes its definite size as any
+        // other box does (css-break-3 4.4). Until D1385 a paginated
+        // paragraph was as tall as its lines, so `height:300vh` with text
+        // printed one page (B18 finding B16.1); the same box empty, three.
+        glyphs:=func(body string, page int32) int { d:=doc(body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);n:=0
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if displaylist.DlOp(t,a)==displaylist.DlGlyphs() || displaylist.DlOp(t,a)==29 {n++} };return n }
+        // RESOLVED, so the text pass runs and the paragraph has line boxes:
+        // unresolved, these boxes hold no lines and pass either way.
+        rpages:=func(body string) string { d:=doc(body);d.Resolve(e);return fmt.Sprint(e.Project(d,med).Pages()) }
+        rfill:=func(body string, page int32) string {
+            d:=doc(body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        para:=`<div style="height:400px">x</div><div class=b style="height:50px"></div>`
+        check("carried size: a 400px box holding a line takes two 200px pages",rpages(para),"3")
+        check("carried size: and its sibling starts the third page",rfill(para,2),"0,0,25600,3200")
+        check("carried size: a 300px box holding a line leaves 100px on page two",rfill(`<div style="height:300px">x</div><div class=b style="height:50px"></div>`,1),"0,6400,25600,3200")
+        check("carried size: its line is drawn on the first page",fmt.Sprint(glyphs(para,0)),"1")
+        check("carried size: and not again on the next",fmt.Sprint(glyphs(para,1)),"0")
+        check("carried size: a paragraph's minimum height carries too",rpages(`<div style="min-height:400px">x</div><div style="height:50px"></div>`),"3")
+        rblue:=func(body string, page int32) string {
+            d:=doc(body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                p:=displaylist.DlFillPathAt(t,a);y0,y1:=port.CellsAt(t,p+3),port.CellsAt(t,p+3)
+                for k:=int32(1);k<4;k++ {y:=port.CellsAt(t,p+3+k*2);if y<y0 {y0=y};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(y0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        check("carried size: lines past a paragraph's minimum make it taller",rblue(`<div style="min-height:250px;line-height:100px">x<br>x<br>x</div><div class=b style="height:50px"></div>`,1),"6400,3200")
+        check("carried size: an auto paragraph broken over pages is as tall as its lines",rblue(`<div style="line-height:100px">x<br>x<br>x</div><div class=b style="height:50px"></div>`,1),"6400,3200")
+        check("carried size: a 300vh box holding a line takes three pages",rpages(`<div style="height:300vh">text</div>`),"3")
+        // D1385: css-page-3 3.3 / CSS 2.1 8.3 -- the page area is the
+        // root's containing block and the root's margins apply inside it
+        // (B18 finding B16.2: `html{margin-left:100px}` drew at x=0).
+        root:=func(css string, page int32) string { return blue(`<style>`+css+`</style><div class=b style="height:50px"></div>`,page) }
+        check("root margins: a left margin moves the root's content",root(`html{margin-left:100px}`,0),"6400,0,19200,3200")
+        check("root margins: a top margin moves it down the first page",root(`html{margin-top:50px}`,0),"0,3200,25600,3200")
+        check("root margins: auto inline margins centre a sized root",root(`html{width:200px;margin:0 auto}`,0),"6400,0,12800,3200")
+        check("root margins: an rtl root's left margin is its end margin",root(`html{direction:rtl;margin-left:100px}`,0),"6400,0,19200,3200")
+        check("root margins: a top margin the page cannot hold takes the page",pages(`<style>html{margin-top:250px}</style><div class=b style="height:50px"></div>`),"2")
+        check("root margins: and the content starts the next page at its top",root(`html{margin-top:250px}`,1),"0,0,25600,3200")
+        check("root margins: the top margin is not repeated after a break",blue(`<style>html{margin-top:50px}</style><div style="height:300px"></div><div class=b style="height:50px"></div>`,1),"0,9600,25600,3200")
+        // D1385: SPEC 2.2.1's state names every placed box's first page.
+        // A table cell is laid out once to be MEASURED, in no page tree,
+        // and that row came first, so PageOf answered -1 for every cell (B18
+        // finding B16.4: 6,054 placed boxes in `bb fragassert`).
+        pageOfTag:=func(body, tag string) string { d:=doc(body);d.Resolve(e);pr:=e.Project(d,med);var out []string
+            for b:=int32(0);b<d.BoxCount(e);b++ { if el:=d.BoxAt(e,b,boxtree.BfEl());el>=0&&d.TagName(el)==tag {out=append(out,fmt.Sprint(pr.PageOf(b)))} };return strings.Join(out," ") }
+        check("page of: a table cell is on the page its row is drawn on",pageOfTag(`<div style="height:150px"></div><table><tr><td style="height:100px">a</td></tr><tr><td>b</td></tr></table>`,"td"),"1 1")
+        check("page of: and a cell on the first page answers it",pageOfTag(`<table><tr><td>a</td></tr></table>`,"td"),"0")
+        check("page of: a column flex item likewise",pageOfTag(`<div style="height:150px"></div><div style="display:flex;flex-direction:column"><section style="height:100px"></section></div>`,"section"),"1")
+        // D1385's rows and row groups that span the columns (CSS 2.1 17.5.1)
+        // are not seen by paint, which draws a row group's background per
+        // cell; `bb fragassert`'s outside-parent check holds them.
     }
 
     // D1215: css-break-3 4.4 -- a definite block size is consumed across
@@ -5432,6 +5492,31 @@ func main() {
         refusedB6:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
         check("jp2: PDF/A-1 refuses JPXDecode by name",fmt.Sprint(strings.Contains(refusedB6(func(){b6Render("",`<img src=a.jp2 alt=j>`,nomeapi.NewConfig().Setting("conformance","PDF/A-1b"))}),"PDF/A-1 forbids JPXDecode")),"true")
         check("jp2: PDF/A-2b keeps it",fmt.Sprint(strings.Contains(string(b6Render("",`<img src=a.jp2 alt=j>`,nomeapi.NewConfig().Setting("conformance","PDF/A-2b"))),"/Filter /JPXDecode")),"true")
+        // D1385 (B18 findings): PDF/A repairs the writer makes rather than
+        // refusing, and the one it refuses by name. ISO 19005-1 6.2.4 /
+        // 19005-2 6.2.8.1 forbid /Interpolate true: the hint is dropped, the
+        // samples kept (five acceptance jobs were refused for it).
+        smooth:=`<img src=o1.jpg alt=g style="image-rendering:smooth">`
+        for _,claim:=range []string{"PDF/A-1b","PDF/A-2b","PDF/A-3u"} {
+            why:=refusedB6(func(){pdf:=b6Render("",smooth,nomeapi.NewConfig().Setting("conformance",claim));if bytes.Contains(readable(pdf),[]byte("/Interpolate true")) {panic("kept /Interpolate true")}})
+            check("PDF/A: "+claim+" drops a smooth image's interpolation hint",why,"no refusal")
+        }
+        check("PDF/A: without a claim the hint stays",fmt.Sprint(bytes.Contains(readable(b6Render("",smooth,nil)),[]byte("/Interpolate true"))),"true")
+        check("PDF/A: PDF/UA alone keeps the hint and does not refuse",refusedB6(func(){pdf:=b6Render("",smooth,nomeapi.NewConfig().Setting("pdf-ua","yes"));if !bytes.Contains(readable(pdf),[]byte("/Interpolate true")) {panic("dropped")}}),"no refusal")
+        // ISO 19005-1 6.1.12 (Annex C): no real past 32767 under PDF/A-1. A
+        // box clipped in one axis only clips the other at about 1.5 million
+        // units (report-clipped-dispatch); that far coordinate is written as
+        // the nearest integer, which the limit allows.
+        far:=`<div style="width:100px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">clipped inline overflow</div>`
+        bigReal:=regexp.MustCompile(`[0-9]{6,}\.[0-9]`)
+        check("PDF/A: PDF/A-1b writes no real past 32767",fmt.Sprint(bigReal.Match(readable(b6Render("",far,nomeapi.NewConfig().Setting("conformance","PDF/A-1b"))))),"false")
+        check("PDF/A: and without a claim the real is exact",fmt.Sprint(bigReal.Match(readable(b6Render("",far,nil)))),"true")
+        // ISO 19005-2/3 6.2.11.8: no .notdef under PDF/A-2 or -3, at any
+        // level. A Cherokee letter no bundled face draws is refused by name.
+        pua:="<p>a\u13a0b</p>"
+        check("PDF/A: PDF/A-2b refuses a drawn .notdef by name",fmt.Sprint(strings.Contains(refusedB6(func(){b6Render("",pua,nomeapi.NewConfig().Setting("conformance","PDF/A-2b"))}),"pdfa-notdef")),"true")
+        check("PDF/A: and so does PDF/A-3b",fmt.Sprint(strings.Contains(refusedB6(func(){b6Render("",pua,nomeapi.NewConfig().Setting("conformance","PDF/A-3b"))}),"pdfa-notdef")),"true")
+        check("PDF/A: PDF/A-1b still writes it",refusedB6(func(){b6Render("",pua,nomeapi.NewConfig().Setting("conformance","PDF/A-1b"))}),"no refusal")
     }
     namedAuto:=footGeometry(`.x{page:auto}`,`<p>a</p><div class=x><p>b</p><div class=tail></div></div>`,6400,6400)
     check("named page without a footnote: page auto forces no break",namedAuto["pages"]+" "+namedAuto["tail"],"1 0:0,2560,12800,1280")
@@ -5737,25 +5822,20 @@ func main() {
 			`</style></head><body>`+
 			`<p>one two three four five six seven eight</p></body></html>`,
 			2560)), "4")
-	// AND A DECLARED HEIGHT DOES NOT ADD A PAGE, which is not what I expected and
-	// is worth a row for that reason. A paragraph declared 200px tall whose lines
-	// are 160px is FOUR pages and not five: once a paragraph breaks, every fragment
-	// is as tall as the LINES IT TOOK -- `bl-para-size` says so -- and the
-	// declaration is the overflow rather than a fifth fragment of empty space.
-	//
-	// SO THE `auto` GUARD ON THE MODEL WRITE IS UNOBSERVABLE HERE, and the mutation
-	// that removes it survives. It is kept because it is still RIGHT: the model's
-	// height is what an intrinsic-sizing or overflow reader would ask for, and
-	// clobbering a declared value would be wrong for them even though fragmentation
-	// cannot tell. Whether the trailing empty fragment should exist is a question
-	// about css-break-3 and not about this pass -- parked, not answered.
-	check("and a declared height taller than the lines adds no page",
+	// AND A DECLARED HEIGHT IS CONSUMED ACROSS THE PAGES (D1385). A paragraph
+	// declared 200px tall whose lines are 160px is FIVE 40px pages: css-break-3
+	// 4.4 and 5.3 carry a definite block size across its fragments (D1214), and
+	// once its lines are done the 40px left fill a fifth page. This row said
+	// four until D1385, when `bl-para-size` measured every paginated paragraph
+	// by the lines it took -- which also made `height:300vh` with text print
+	// one page (B18 finding B16.1). The question it parked is answered there.
+	check("and a declared height taller than the lines takes its pages",
 		fmt.Sprint(txtPages(`<html><head><style>`+fontCSS+
 			`body{margin:0}`+
 			`p{margin:0;font:16px A;line-height:20px;width:60px;height:200px}`+
 			`</style></head><body>`+
 			`<p>one two three four five six seven eight</p></body></html>`,
-			2560)), "4")
+			2560)), "5")
 	// AND A ROOM THAT HOLDS THEM ALL IS ONE PAGE, so the row above is about the
 	// ROOM and not about the paragraph.
 	check("and a room that holds every line is one page",

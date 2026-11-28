@@ -188,6 +188,7 @@
   (if (== issue 10) (panic "PDF profile requires embedded fonts"))
   (if (== issue 11) (panic "PDF profile requires a Unicode mapping for every drawn glyph"))
   (if (== issue 12) (panic "PDF/A-1 writer requires CIDSet inventory for embedded font subsets"))
+  (if (== issue 13) (panic "pdfa-notdef: PDF/A forbids drawing .notdef; a character no face draws"))
   (return 0))
 
 (defn ^I32 pm-xml [^:mut ^Cells out ^Cells meta ^I32 field]
@@ -389,6 +390,18 @@
   (px-write out (px-info-key)) (pw-ref out (- metadata 1))
   (px-write out (px-id-key)) (pw-hex-string out id) (pw-hex-string out id)
   (cells-push out 93) (pw-space out)
+  (return 0))
+
+(defn ^:pub ^I32 pm-notdef [^Cells keep]
+  (comment "Whether a face draws glyph zero, `.notdef` -- which ISO 19005-2")
+  (comment "and 19005-3 6.2.11.8 forbid at every level, `b` included (D1385):")
+  (comment "what a reader shows for it is the reader's choice, so the page does")
+  (comment "not look the same everywhere. `keep` is the drawn glyphs; the")
+  (comment "subsetter adds `.notdef` itself, never through it.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len keep))
+      (do (if (== (cells-at keep i) 0) (return 1))
+          (set i (+ i 1)))))
   (return 0))
 
 (defn ^:pub ^I32 pm-unicode [^Cells keep ^Cells uni]

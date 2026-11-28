@@ -263,6 +263,20 @@ pub fn fr_first_of(frags: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return -1;
 }
+pub(crate) fn fr_state_page(mut state: &mut crate::port::Cells, r#box: i32, page: i32) -> i32 {
+    // Keep the earlier of `box`'s cell and `page`; -2 is unset.
+    if page < 0 {
+        return 0;
+    }
+    let had: i32 = crate::port::cells_at(state, r#box);
+    if had < 0 {
+        crate::port::cells_set(state, r#box, page);
+    }
+    if had > page {
+        crate::port::cells_set(state, r#box, page);
+    }
+    return 0;
+}
 pub fn fr_box_state(frags: &mut crate::port::Cells, pages: &mut crate::port::Cells, boxes: i32, mut state: &mut crate::port::Cells) -> i32 {
     // SPEC §2.2.1's state. `pages` is one cell per FRAGMENT holding
     // the page it landed on, which pagination answers; `boxes` is the
@@ -288,17 +302,19 @@ pub fn fr_box_state(frags: &mut crate::port::Cells, pages: &mut crate::port::Cel
         crate::port::cells_push(state, -2);
         b += 1;
     }
+    // AND THE EARLIEST PAGE A ROW IS PLACED ON, not the first row's
+    // page (D1385): a table cell, a flex item or a broken table's
+    // anonymous box is laid out first to be MEASURED, and that row is
+    // in no page tree (page -1), so 6,054 placed boxes of the B18
+    // inventory answered -1 (`bb fragassert` page-of). A box no page
+    // tree holds still answers -1.
     while r < n {
         let rb: i32 = fr_at(frags, r, ff_box());
         if rb >= 0 {
             if rb < boxes {
-                if crate::port::cells_at(state, rb) == -2 {
-                    if fr_at(frags, r, ff_break()) >= fr_complete() {
-                        if r < crate::port::cells_len(pages) {
-                            crate::port::cells_set(state, rb, crate::port::cells_at(pages, r));
-                        } else {
-                            crate::port::cells_set(state, rb, -1);
-                        }
+                if fr_at(frags, r, ff_break()) >= fr_complete() {
+                    if r < crate::port::cells_len(pages) {
+                        fr_state_page(state, rb, crate::port::cells_at(pages, r));
                     }
                 }
             }

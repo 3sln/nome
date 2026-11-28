@@ -1289,6 +1289,25 @@ public static class Round {
         }
         return RdSegmentAt(records, id, 6) + delta;
     }
+    internal static int RdIsFirst(int p) {
+        if (p == 0) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int RdMarginPage(nome.Port.Cells model, int rootbox, int p, int room) {
+        // Whether page `p` is all the root's block-start margin (D1385).
+        if (p != 0) {
+            return 0;
+        }
+        if (room == Lu.LuNone()) {
+            return 0;
+        }
+        if (Blocklayout.BlRootMargin(model, rootbox) < room) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int RdPageFragsCore(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed, int sectionRoot, nome.Port.Cells path, nome.Port.Cells starts, nome.Port.Cells dirty, nome.Port.Cells records, nome.Port.Cells previous, nome.Port.Cells oldFrags, nome.Port.Cells oldLinks, nome.Port.Cells oldResults, nome.Port.Cells oldRoots, nome.Port.Cells work) {
         // One fragment per page, in `pagefrags`. Answers how many pages.
         // `printed` omits the leading empty records; their count survives
@@ -1356,7 +1375,7 @@ public static class Round {
             nome.Port.CellsDrop(flts, 0);
             int p = nome.Port.CellsLen(pagefrags);
             int nextPhysical = (p + 1) + (printed * lead);
-            int available = Blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room));
+            int available = Blocklayout.BlRootRoom(model, rootbox, RdIsFirst(p), Blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room)));
             int nextAvailable = Blocklayout.BlFragmentRoom(RdPageRoom(sizes, p + 1, room));
             RdTokenRoom(tokens, Boxtree.BxCount(boxes), available, capped);
             int entry = RdSegmentEntry(path, starts, tokens, sectionRoot, p);
@@ -1385,26 +1404,30 @@ public static class Round {
             } else {
                 lastMark = mark;
                 laid += 1;
-                int frag = Blocklayout.BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), available, nextAvailable, Breaks.BkTypePage(), mode, dir);
-                nome.Port.CellsPush(pagefrags, frag);
-                if (nome.Port.CellsLen(pagefrags) > most) {
-                    nome.Port.LimitBreach(Limits.LkPages(), nome.Port.CellsLen(pagefrags));
-                }
-                if (Fragment.FrIsComplete(frags, frag) == 1) {
-                    going = 0;
+                if (RdMarginPage(model, rootbox, p, Blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room))) == 1) {
+                    nome.Port.CellsPush(pagefrags, -1);
                 } else {
-                    RdTokens(frags, tokens, prevmark, mark, Boxtree.BxCount(boxes));
-                    prevmark = mark;
-                    // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
-                    // (D721): `break-before: left` forces `one or two
-                    // page breaks`, and the second one is a page with
-                    // no fragment -- pushed here, where the token
-                    // arena still describes the break that asked for
-                    // it.
-                    if (RdTableBlankBefore(boxes, kids, brk, tokens, model, rootbox, nextPhysical, RdProgression(mode, dir)) == 1) {
-                        nome.Port.CellsPush(pagefrags, -1);
-                        if (nome.Port.CellsLen(pagefrags) > most) {
-                            nome.Port.LimitBreach(Limits.LkPages(), nome.Port.CellsLen(pagefrags));
+                    int frag = Blocklayout.BlLayoutFrame(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), available, nextAvailable, Breaks.BkTypePage(), mode, dir);
+                    nome.Port.CellsPush(pagefrags, frag);
+                    if (nome.Port.CellsLen(pagefrags) > most) {
+                        nome.Port.LimitBreach(Limits.LkPages(), nome.Port.CellsLen(pagefrags));
+                    }
+                    if (Fragment.FrIsComplete(frags, frag) == 1) {
+                        going = 0;
+                    } else {
+                        RdTokens(frags, tokens, prevmark, mark, Boxtree.BxCount(boxes));
+                        prevmark = mark;
+                        // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
+                        // (D721): `break-before: left` forces `one or two
+                        // page breaks`, and the second one is a page with
+                        // no fragment -- pushed here, where the token
+                        // arena still describes the break that asked for
+                        // it.
+                        if (RdTableBlankBefore(boxes, kids, brk, tokens, model, rootbox, nextPhysical, RdProgression(mode, dir)) == 1) {
+                            nome.Port.CellsPush(pagefrags, -1);
+                            if (nome.Port.CellsLen(pagefrags) > most) {
+                                nome.Port.LimitBreach(Limits.LkPages(), nome.Port.CellsLen(pagefrags));
+                            }
                         }
                     }
                 }
@@ -5122,16 +5145,61 @@ public static class Round {
         RdPlaceLinkVisits(placed, windows, links, @out);
         return nome.Port.CellsLen(@out) / RdLinkStride();
     }
-    public static int RdPlacePage(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells sizes, int pf, int page, int avail, int room, nome.Port.Cells placed) {
+    internal static int RdSideShift(int side, int off, int which) {
+        // What an offset `off` from physical `side` does to one of the
+        // page fragment's x (0), y (1), area width (2) and height (3): a top
+        // or left one moves the corner, a bottom or right one, which the
+        // corner does not measure from, narrows the area a `vertical-rl` or
+        // bottom-up flow measures back from.
+        if (side == Wm.PxLeft()) {
+            if (which == 0) {
+                return off;
+            }
+        }
+        if (side == Wm.PxTop()) {
+            if (which == 1) {
+                return off;
+            }
+        }
+        if (side == Wm.PxRight()) {
+            if (which == 2) {
+                return 0 - off;
+            }
+        }
+        if (side == Wm.PxBottom()) {
+            if (which == 3) {
+                return 0 - off;
+            }
+        }
+        return 0;
+    }
+    public static int RdPlacePageIn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells sizes, nome.Port.Cells model, nome.Port.Cells facts, int pf, int page, int avail, int room, int first, nome.Port.Cells placed) {
+        // `rd-place-page` with the ROOT'S MARGINS (D1385, `bl-root-room`):
+        // the root's fragment sits at its line-left inline offset and, on
+        // its `first` fragment, below its block-start margin. An empty
+        // `model` places it at the corner, as before.
         if (pf >= 0) {
             int pmode = Fragment.FrAt(frags, pf, Fragment.FfMode());
             int ai = RdPageAvail(sizes, page, avail);
             int ab = RdPageRoom(sizes, page, room);
-            RdPlaceDescend(frags, links, pf, page, 0, 0, Geom.GmWidth(ai, ab, pmode), Geom.GmHeight(ai, ab, pmode), placed);
+            int rbox = Fragment.FrAt(frags, pf, Fragment.FfBox());
+            int risize = Fragment.FrAt(frags, pf, Fragment.FfInlineSize());
+            int ki = Blocklayout.BlRootInline(model, facts, rbox, ai, risize);
+            int kb = Blocklayout.BlRootBlock(model, rbox, first, Blocklayout.BlFragmentRoom(ab));
+            int bs = Wm.WmPhysical(Wm.LgBlockStart(), pmode, Wm.WmLtr());
+            int ins = Wm.WmPhysical(Wm.LgInlineStart(), pmode, Wm.WmLtr());
+            int x = RdSideShift(bs, kb, 0) + RdSideShift(ins, ki, 0);
+            int y = RdSideShift(bs, kb, 1) + RdSideShift(ins, ki, 1);
+            int w = Geom.GmWidth(ai, ab, pmode) + (RdSideShift(bs, kb, 2) + RdSideShift(ins, ki, 2));
+            int h = Geom.GmHeight(ai, ab, pmode) + (RdSideShift(bs, kb, 3) + RdSideShift(ins, ki, 3));
+            RdPlaceDescend(frags, links, pf, page, x, y, w, h, placed);
         }
         return RdFpCount(placed);
     }
-    public static int RdPlacements(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells sizes, int avail, int room, nome.Port.Cells placed) {
+    public static int RdPlacePage(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells sizes, int pf, int page, int avail, int room, nome.Port.Cells placed) {
+        return RdPlacePageIn(frags, links, sizes, nome.Port.NewCells(), nome.Port.NewCells(), pf, page, avail, room, 0, placed);
+    }
+    public static int RdPlacementsIn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells sizes, nome.Port.Cells model, nome.Port.Cells facts, int avail, int room, nome.Port.Cells placed) {
         // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
         // record. Answers how many.
         // 
@@ -5153,11 +5221,17 @@ public static class Round {
         // AND A SUPPRESSED PAGE (D722, -1 in `pagefrags`) HAS NOTHING ON IT:
         // a break that reached the root was never propagated there before
         // D1068, so no host had read a placement list with one in front.
+        // THE FIRST PAGE'S ROOT FRAGMENT (D1385) alone sits below the
+        // root's block-start margin, as `bl-root-room` laid it out.
         while (p < n) {
-            RdPlacePage(frags, links, sizes, nome.Port.CellsAt(pagefrags, p), p, avail, room, placed);
+            RdPlacePageIn(frags, links, sizes, model, facts, nome.Port.CellsAt(pagefrags, p), p, avail, room, RdIsFirst(p), placed);
             p += 1;
         }
         return RdFpCount(placed);
+    }
+    public static int RdPlacements(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells sizes, int avail, int room, nome.Port.Cells placed) {
+        // `rd-placements-in` with no box model: every root at its corner.
+        return RdPlacementsIn(frags, links, pagefrags, sizes, nome.Port.NewCells(), nome.Port.NewCells(), avail, room, placed);
     }
     internal static int RdParentFrag(nome.Port.Cells frags, nome.Port.Cells links, int f) {
         // The fragment whose child `f` is, or -1 for a root: a page

@@ -58,7 +58,7 @@
                                       dl-group-alpha dl-put-group
                                       dl-put-ungroup dl-owner dl-arg]]
             [nome.vectorpath :refer [vp-valid vp-compose vp-transform vp-error vp-limit vp-abs]]
-            [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-catalog-job pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode pm-at pm-len pm-date]]
+            [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-catalog-job pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode pm-notdef pm-at pm-len pm-date]]
             [nome.pdfjob :refer [jb-intent-of jb-signature-of jb-creep-of jb-sheet-of jb-converting jb-has-intent jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
                                  jb-user-password jb-owner-password jb-permissions]]
             [nome.pdfattach :refer [pa-write pa-catalog pa-invoice]]
@@ -757,6 +757,18 @@
 (defn ^:pub ^I32 pd-image-sampling [^Cells index ^I32 id]
   (comment "Sampling occupies bits1..2; filter programs and inversion are independent.")
   (return (rem (quot (pd-image-cell index id 5) 2) 4)))
+
+(defn ^:pub ^I32 pd-image-sampling-out [^Cells index ^I32 id]
+  (comment "The sampling the image XObject is WRITTEN with: under a PDF/A")
+  (comment "claim a smooth one (`/Interpolate true`, which ISO 19005-1 6.2.4")
+  (comment "and 19005-2/3 6.2.8.1 forbid) is dropped to the default rather than")
+  (comment "refusing the job (D1385). The hint asks the reader to resample; an")
+  (comment "absent entry is the reader's default, and the image's samples are")
+  (comment "unchanged. SPEC 12 records it among the PDF/A repairs.")
+  (let [^I32 sampling (pd-image-sampling index id)]
+    (if (== sampling 2)
+      (if (> (cn-part (sk-claim)) 0) (return 0)))
+    (return sampling)))
 
 (defn ^:pub ^I32 pd-drawable [^Cells index ^I32 id]
   (comment "Does this image have an XObject? Only when its bytes are in the")
@@ -2313,18 +2325,18 @@
             (set smask (pi-samples-mode mask (pd-image-cell images id 2)
                                    (pd-image-cell images id 3) 1
                                    (pd-image-cell images id 12) (pi-none)
-                                   -1 -1 none (pd-image-sampling images id) out xref))
+                                   -1 -1 none (pd-image-sampling-out images id) out xref))
             (if (< smask 0)
               (return -1))))
       (return (pi-samples-mode body (pd-image-cell images id 2)
                           (pd-image-cell images id 3)
                           (pd-image-cell images id 4)
                           (pd-image-cell images id 7)
-                          predictor smask colour-space palette (pd-image-sampling images id) out xref))))
+                          predictor smask colour-space palette (pd-image-sampling-out images id) out xref))))
   (let [^I32 jpeg (pi-jpeg-mode body (pd-image-cell images id 2)
                    (pd-image-cell images id 3)
                    (pd-image-cell images id 4)
-                   (rem (pd-image-cell images id 5) 2) colour-space (pd-image-sampling images id) out xref)]
+                   (rem (pd-image-cell images id 5) 2) colour-space (pd-image-sampling-out images id) out xref)]
     (comment "B6: a JPEG's EXIF orientation (cell 12) turns it in a form.")
     (if (< jpeg 0) (return -1))
     (return (pi-oriented jpeg (pd-image-cell images id 12) out xref)))))
@@ -2498,6 +2510,11 @@
   (comment "face passes the arenas the first one filled.")
   (if (== (cn-requires (sk-claim) (cn-req-unicode)) 1)
     (if (== (pm-unicode keep uni) 0) (pm-refuse 11)))
+  (comment "AND NO `.notdef` UNDER A PDF/A-2 OR -3 CLAIM (D1385), whatever the")
+  (comment "level: the text pass already tried every face for the character, so")
+  (comment "there is no fallback left to draw and the job is refused by name.")
+  (if (>= (cn-part (sk-claim)) 2)
+    (if (== (pm-notdef keep) 1) (pm-refuse 13)))
   (cells-drop flags 0)
   (cells-drop fbytes 0)
   (cells-drop lo 0)
@@ -3690,7 +3707,6 @@
                 (if (== (pd-image-cell images im 6) (pd-kind-jpx))
                   (do (if (== (cn-allows (sk-claim) (cn-jpx)) 0) (panic "PDF/A-1 forbids JPXDecode"))
                       (if (== (pd-image-cell images im 12) 1) (set transparency 1))))
-                (if (and (== (pd-vector-kind (pd-image-cell images im 6)) 0) (== (pd-image-sampling images im) 2)) (panic "PDF/A forbids image interpolation"))
                 (set im (+ im 1))))
           (pm-refuse (pm-issue (sk-claim) meta tags transparency cmyk))))
     (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks job)

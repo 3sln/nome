@@ -10,7 +10,7 @@ and [conformance](conformance.md) before relying on a feature.
 
 The acceptance corpus is a document-level print comparison, not a CSS test-suite rate.
 Both acceptance modes passed 72/72 at D1205 without reference or tolerance changes.
-The selected static WPT subset has 70/108 matches, 38 known differences and two
+The selected static WPT subset has 71/108 matches, 37 known differences and two
 installed-font skips (B18); css-gcpm is suite-skipped (manual-only at the pinned commit).
 The resvg subset (`bb resvg`) matches 45 of its 67 SVG cases; every difference is
 listed in [the B18 findings](research/conformance-findings-2026-11.md).
@@ -29,7 +29,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-grid | 2 / 2 | 0 |
 | css-lists | 2 / 2 | 0 |
 | css-multicol | 8 / 15 | 0 |
-| css-page | 10 / 15 | 0 |
+| css-page | 11 / 15 | 0 |
 | css-tables | 2 / 2 | 0 |
 | css-text | 12 / 17 | 0 |
 | css-values | 1 / 2 | 0 |

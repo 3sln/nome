@@ -93,6 +93,11 @@ HTML
 # `currentcolor` border that has to be resolved against the element's own `color`,
 # a `dashed` side, and since D932 a letter per paragraph in a real face.
 #
+# `break-inside: avoid` keeps each paragraph whole on its own page (D1385): a
+# paragraph's definite height is consumed across pages like any box's since
+# then, so the second would otherwise fill the 20px left on page one (css-break-3
+# 4.1's class C break point, D1216's rule).
+#
 # A SECOND FILE AND NOT A WIDENING OF THE FIRST, because the two ask different
 # questions and the first one's answer is 118,422 cells long: adding a
 # declaration to it moves every colour row in the tree comparison, and a
@@ -101,7 +106,8 @@ cat > "$work/paint.html" <<'HTML'
 <!doctype html><html><head><style>
 body { margin: 0; display: contents }
 @font-face { font-family: F; src: url(face.ttf) }
-p { height: 80px; width: 200px; margin: 0; font: 16px F; line-height: 20px }
+p { height: 80px; width: 200px; margin: 0; font: 16px F; line-height: 20px;
+    break-inside: avoid }
 p:nth-child(1) { background-color: #ff0000 }
 p:nth-child(2) { background-color: rgba(0, 255, 0, 0.5);
                  border-top: 3px solid #0000ff;

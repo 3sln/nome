@@ -832,7 +832,7 @@ public final class Projloop {
             }
             // EACH PARAGRAPH'S BANDS from this round's placements, read
             // through each placement's window (D1015).
-            Round.rdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced);
+            Round.rdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, rplaced);
             if (flow == 1) {
                 Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
             } else {
@@ -964,7 +964,7 @@ public final class Projloop {
         // atomic inline (D927) and inline-block (D944) inside it.
         nome.Port.cellsDrop(placed, 0);
         nome.Port.cellsDrop(windows, 0);
-        Round.rdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, placed);
+        Round.rdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, placed);
         Round.rdPlaceOut(frags, links, noteout, placed);
         if (flow == 1) {
             Flowpage.fgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, windows);

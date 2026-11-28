@@ -5,6 +5,8 @@
             [nome.pdfprofile :refer [pm-date pm-issue pm-xmp pm-id pm-unicode]]
             [nome.roles :refer [ro-document ro-figure]]
             [nome.tagged :refer [st-stride]]
+            [nome.settings :refer [sk-profile-part]]
+            [nome.pdfwrite :refer [pw-profile-part-kind]]
             [kin.lang :refer [defn return let set while if do + * < == !=]]))
 
 (defn ^I32 header [^:mut ^Cells meta]
@@ -97,3 +99,9 @@
     (assert-eq (pm-unicode keep uni) 1 "non-BMP Unicode is valid")
     (cells-set uni 3 55296)
     (assert-eq (pm-unicode keep uni) 0 "a surrogate is not a scalar value")))
+
+;; D1385: `nome.pdfwrite` names the PDF/A part's setting kind itself, because
+;; `nome.settings` reaches it through `nome.impose`; this keeps the two equal.
+(deftest test-the-writer-asks-the-profile-part-setting
+  (assert-eq (pw-profile-part-kind) (sk-profile-part)
+             "pdfwrite's PDF/A-1 number limit reads the part setting"))

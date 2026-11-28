@@ -1,0 +1,7 @@
+Go probe inventory: every tracked test/**/*.html plus books 3 and 12 (1,197 inputs), PDF bytes,
+1971d5f0 vs this change on 1971d5f0 (before the rebases onto D1383/D1384).
+CHANGED test/wpt/css/css-break/root-margin-001-print.html 66a8d2be50dd d333ee08b020
+CHANGED test/wpt/css/css-multicol/column-balancing-paged-001-print-ref.html 30d937702a2a aa8f8cdb8138
+CHANGED test/wpt/css/css-multicol/column-balancing-paged-001-print.html d635a96556f2 ccea4864dd59
+CHANGED test/wpt/css/css-page/fixedpos-003-print.html 9ff402e43c6f 2f5171041076
+inputs 1197 changed 4

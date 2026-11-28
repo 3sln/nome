@@ -208,9 +208,17 @@ public static class Footflow {
         Round.RdTokenRoom(tokens, Boxtree.BxCount(boxes), room, capped);
         return Blocklayout.BlLayoutFrame(frags, links, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, facts, nome.Port.NewCells(), model, nome.Port.NewCells(), brk, lines, tokens, intr, heights, box, width, usedRoom, room, Breaks.BkTypePage(), mode, dir);
     }
-    internal static int FlTrialPlace(nome.Port.Cells frags, nome.Port.Cells links, int frag, int page, nome.Port.Cells sizes, int width, int room, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells next) {
+    internal static int FlRootFirst(int page) {
+        // Whether this is the first page, whose root fragment sits below
+        // the root's block-start margin (D1385, `bl-root-room`).
+        if (page == 0) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int FlTrialPlace(nome.Port.Cells frags, nome.Port.Cells links, int frag, int page, nome.Port.Cells sizes, int width, int room, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells facts, int first, nome.Port.Cells brk, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells next) {
         nome.Port.CellsDrop(placed, 0);
-        Round.RdPlacePage(frags, links, sizes, frag, page, width, room, placed);
+        Round.RdPlacePageIn(frags, links, sizes, model, facts, frag, page, width, room, first, placed);
         return Round.RdLineWindowsTrial(frags, placed, lines, heights, model, brk, next, windows);
     }
     internal static int FlPolicyTrial(nome.Port.Cells records, nome.Port.Cells called, int from, int count, nome.Port.Cells heads, nome.Port.Cells next, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, int page, int room) {
@@ -748,8 +756,10 @@ public static class Footflow {
             int want = 0;
             if (done == 0) {
                 if (n > 0) {
-                    int trial = FlLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, mainroom, mode, dir, capped);
-                    FlTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, brk, placed, windows, lineNext);
+                    int troom = Blocklayout.BlRootRoom(mainModel, root, FlRootFirst(page), mainroom);
+                    int trial = FlLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, troom, mode, dir, capped);
+                    int tfirst = FlRootFirst(page);
+                    FlTrialPlace(trialFrags, trialLinks, trial, page, sizes, width, room, lines, heights, mainModel, mainFacts, tfirst, brk, placed, windows, lineNext);
                     FlPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
                     FlUnits(trialFrags, placed, windows, lines, heights, mainModel, called, found, callEnds, pending, page, units);
                     int steps = Footnote.FnUnits(units);
@@ -787,10 +797,12 @@ public static class Footflow {
                     if (mainroom == 0) {
                         retry = 0;
                     } else {
-                        int frag = FlLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, Lu.LuMax(1, Lu.LuMin(mainroom, pageRoom - area)), mode, dir, capped);
+                        int rroom = Blocklayout.BlRootRoom(mainModel, root, FlRootFirst(page), Lu.LuMax(1, Lu.LuMin(mainroom, pageRoom - area)));
+                        int frag = FlLayout(trialFrags, trialLinks, boxes, kids, mainFacts, mainModel, brk, lines, intr, heights, currentTokens, root, pw, rroom, mode, dir, capped);
+                        int rfirst = FlRootFirst(page);
                         int keep = count;
                         int retreat = mainroom;
-                        FlTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, brk, placed, windows, lineNext);
+                        FlTrialPlace(trialFrags, trialLinks, frag, page, sizes, width, room, lines, heights, mainModel, mainFacts, rfirst, brk, placed, windows, lineNext);
                         FlPageCalls(records, from, noteHeads, noteNext, placed, windows, lines, heights, mainModel, found, callEnds);
                         i = 0;
                         while (i < count) {

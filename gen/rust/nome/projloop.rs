@@ -868,7 +868,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
         // EACH PARAGRAPH'S BANDS from this round's placements, read
         // through each placement's window (D1015).
-        rd_placements(frags, links, pagefrags, psizes, inline, next_room, rplaced);
+        rd_placements_in(frags, links, pagefrags, psizes, model, facts, inline, next_room, rplaced);
         if flow == 1 {
             fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
         } else {
@@ -1000,7 +1000,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // atomic inline (D927) and inline-block (D944) inside it.
     crate::port::cells_drop(placed, 0);
     crate::port::cells_drop(windows, 0);
-    rd_placements(frags, links, pagefrags, psizes, inline, next_room, placed);
+    rd_placements_in(frags, links, pagefrags, psizes, model, facts, inline, next_room, placed);
     rd_place_out(frags, links, noteout, placed);
     if flow == 1 {
         fg_windows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, track_intr, gridcols, tracks, tables, broot, inline, mode, dir, windows);

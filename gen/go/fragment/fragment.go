@@ -318,6 +318,22 @@ func FrFirstOf(frags *port.Cells, box int32) int32 {
 	return -1
 }
 
+func frStatePage(state *port.Cells, box int32, page int32) int32 {
+	stateV := state.V
+	// Keep the earlier of `box`'s cell and `page`; -2 is unset.
+	if page < 0 {
+		return 0
+	}
+	var had int32 = stateV[box]
+	if had < 0 {
+		stateV[box] = page
+	}
+	if had > page {
+		stateV[box] = page
+	}
+	return 0
+}
+
 func FrBoxState(frags *port.Cells, pages *port.Cells, boxes int32, state *port.Cells) int32 {
 	pagesV := pages.V
 	// SPEC §2.2.1's state. `pages` is one cell per FRAGMENT holding
@@ -344,17 +360,19 @@ func FrBoxState(frags *port.Cells, pages *port.Cells, boxes int32, state *port.C
 		port.CellsPush(state, -2)
 		b += 1
 	}
+	// AND THE EARLIEST PAGE A ROW IS PLACED ON, not the first row's
+	// page (D1385): a table cell, a flex item or a broken table's
+	// anonymous box is laid out first to be MEASURED, and that row is
+	// in no page tree (page -1), so 6,054 placed boxes of the B18
+	// inventory answered -1 (`bb fragassert` page-of). A box no page
+	// tree holds still answers -1.
 	for r < n {
 		var rb int32 = FrAt(frags, r, FfBox())
 		if rb >= 0 {
 			if rb < boxes {
-				if port.CellsAt(state, rb) == -2 {
-					if FrAt(frags, r, FfBreak()) >= FrComplete() {
-						if r < int32(len(pagesV)) {
-							port.CellsSet(state, rb, pagesV[r])
-						} else {
-							port.CellsSet(state, rb, -1)
-						}
+				if FrAt(frags, r, FfBreak()) >= FrComplete() {
+					if r < int32(len(pagesV)) {
+						frStatePage(state, rb, pagesV[r])
 					}
 				}
 			}

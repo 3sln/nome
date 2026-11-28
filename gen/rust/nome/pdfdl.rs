@@ -657,6 +657,21 @@ pub fn pd_image_sampling(index: &mut crate::port::Cells, id: i32) -> i32 {
     // Sampling occupies bits1..2; filter programs and inversion are independent.
     return (pd_image_cell(index, id, 5) / 2) % 4;
 }
+pub fn pd_image_sampling_out(index: &mut crate::port::Cells, id: i32) -> i32 {
+    // The sampling the image XObject is WRITTEN with: under a PDF/A
+    // claim a smooth one (`/Interpolate true`, which ISO 19005-1 6.2.4
+    // and 19005-2/3 6.2.8.1 forbid) is dropped to the default rather than
+    // refusing the job (D1385). The hint asks the reader to resample; an
+    // absent entry is the reader's default, and the image's samples are
+    // unchanged. SPEC 12 records it among the PDF/A repairs.
+    let sampling: i32 = pd_image_sampling(index, id);
+    if sampling == 2 {
+        if cn_part(sk_claim()) > 0 {
+            return 0;
+        }
+    }
+    return sampling;
+}
 pub fn pd_drawable(index: &mut crate::port::Cells, id: i32) -> i32 {
     // Does this image have an XObject? Only when its bytes are in the
     // arena -- a length of nought, or a row past the end, is no.
@@ -2755,14 +2770,14 @@ pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::por
         }
         if crate::port::cells_len(mask) > 0 {
             crate::port::cells_drop(none, 0);
-            smask = pi_samples_mode(mask, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), 1, pd_image_cell(images, id, 12), pi_none(), -1, -1, none, pd_image_sampling(images, id), out, xref);
+            smask = pi_samples_mode(mask, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), 1, pd_image_cell(images, id, 12), pi_none(), -1, -1, none, pd_image_sampling_out(images, id), out, xref);
             if smask < 0 {
                 return -1;
             }
         }
-        return pi_samples_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 7), predictor, smask, colour_space, palette, pd_image_sampling(images, id), out, xref);
+        return pi_samples_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 7), predictor, smask, colour_space, palette, pd_image_sampling_out(images, id), out, xref);
     }
-    let jpeg: i32 = pi_jpeg_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5) % 2, colour_space, pd_image_sampling(images, id), out, xref);
+    let jpeg: i32 = pi_jpeg_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5) % 2, colour_space, pd_image_sampling_out(images, id), out, xref);
     // B6: a JPEG's EXIF orientation (cell 12) turns it in a form.
     if jpeg < 0 {
         return -1;
@@ -2962,6 +2977,14 @@ pub fn pd_font(face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port
     if cn_requires(sk_claim(), cn_req_unicode()) == 1 {
         if pm_unicode(keep, uni) == 0 {
             pm_refuse(11);
+        }
+    }
+    // AND NO `.notdef` UNDER A PDF/A-2 OR -3 CLAIM (D1385), whatever the
+    // level: the text pass already tried every face for the character, so
+    // there is no fallback left to draw and the job is refused by name.
+    if cn_part(sk_claim()) >= 2 {
+        if pm_notdef(keep) == 1 {
+            pm_refuse(13);
         }
     }
     crate::port::cells_drop(flags, 0);
@@ -4382,9 +4405,6 @@ pub fn pd_forms_document_body(streams: &mut crate::port::Cells, index: &mut crat
                 if pd_image_cell(images, im, 12) == 1 {
                     transparency = 1;
                 }
-            }
-            if (pd_vector_kind(pd_image_cell(images, im, 6)) == 0) && (pd_image_sampling(images, im) == 2) {
-                panic!("{}", "PDF/A forbids image interpolation");
             }
             im += 1;
         }

@@ -620,6 +620,21 @@ public final class Pdfdl {
         // Sampling occupies bits1..2; filter programs and inversion are independent.
         return (pdImageCell(index, id, 5) / 2) % 4;
     }
+    public static int pdImageSamplingOut(nome.Port.Cells index, int id) {
+        // The sampling the image XObject is WRITTEN with: under a PDF/A
+        // claim a smooth one (`/Interpolate true`, which ISO 19005-1 6.2.4
+        // and 19005-2/3 6.2.8.1 forbid) is dropped to the default rather than
+        // refusing the job (D1385). The hint asks the reader to resample; an
+        // absent entry is the reader's default, and the image's samples are
+        // unchanged. SPEC 12 records it among the PDF/A repairs.
+        int sampling = pdImageSampling(index, id);
+        if (sampling == 2) {
+            if (Conform.cnPart(Settings.skClaim()) > 0) {
+                return 0;
+            }
+        }
+        return sampling;
+    }
     public static int pdDrawable(nome.Port.Cells index, int id) {
         // Does this image have an XObject? Only when its bytes are in the
         // arena -- a length of nought, or a row past the end, is no.
@@ -2718,14 +2733,14 @@ public final class Pdfdl {
             }
             if (nome.Port.cellsLen(mask) > 0) {
                 nome.Port.cellsDrop(none, 0);
-                smask = Pdfimage.piSamplesMode(mask, pdImageCell(images, id, 2), pdImageCell(images, id, 3), 1, pdImageCell(images, id, 12), Pdfimage.piNone(), -1, -1, none, pdImageSampling(images, id), out, xref);
+                smask = Pdfimage.piSamplesMode(mask, pdImageCell(images, id, 2), pdImageCell(images, id, 3), 1, pdImageCell(images, id, 12), Pdfimage.piNone(), -1, -1, none, pdImageSamplingOut(images, id), out, xref);
                 if (smask < 0) {
                     return -1;
                 }
             }
-            return Pdfimage.piSamplesMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, colourSpace, palette, pdImageSampling(images, id), out, xref);
+            return Pdfimage.piSamplesMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, colourSpace, palette, pdImageSamplingOut(images, id), out, xref);
         }
-        int jpeg = Pdfimage.piJpegMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5) % 2, colourSpace, pdImageSampling(images, id), out, xref);
+        int jpeg = Pdfimage.piJpegMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5) % 2, colourSpace, pdImageSamplingOut(images, id), out, xref);
         // B6: a JPEG's EXIF orientation (cell 12) turns it in a form.
         if (jpeg < 0) {
             return -1;
@@ -2925,6 +2940,14 @@ public final class Pdfdl {
         if (Conform.cnRequires(Settings.skClaim(), Conform.cnReqUnicode()) == 1) {
             if (Pdfprofile.pmUnicode(keep, uni) == 0) {
                 Pdfprofile.pmRefuse(11);
+            }
+        }
+        // AND NO `.notdef` UNDER A PDF/A-2 OR -3 CLAIM (D1385), whatever the
+        // level: the text pass already tried every face for the character, so
+        // there is no fallback left to draw and the job is refused by name.
+        if (Conform.cnPart(Settings.skClaim()) >= 2) {
+            if (Pdfprofile.pmNotdef(keep) == 1) {
+                Pdfprofile.pmRefuse(13);
             }
         }
         nome.Port.cellsDrop(flags, 0);
@@ -4345,9 +4368,6 @@ public final class Pdfdl {
                     if (pdImageCell(images, im, 12) == 1) {
                         transparency = 1;
                     }
-                }
-                if ((pdVectorKind(pdImageCell(images, im, 6)) == 0) && (pdImageSampling(images, im) == 2)) {
-                    throw new IllegalArgumentException("PDF/A forbids image interpolation");
                 }
                 im += 1;
             }

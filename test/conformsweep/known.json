@@ -18,7 +18,7 @@
   },
   "test/acceptance/image-sampling-register.html": {
    "refused": true,
-   "reason": "B23 (B18 triage): refused because an image asks for smooth interpolation (image-rendering), which ISO 19005 forbids as /Interpolate true; correct as a refusal, though the writer could drop the hint under PDF/A instead of refusing the job"
+   "reason": "refused at preflight, correctly: the document paints transparency (opacity, soft masks), which ISO 19005-1 6.4 forbids; not a finding"
   },
   "test/acceptance/invoice-gradient-header.html": {
    "refused": true,
@@ -35,12 +35,6 @@
   "test/acceptance/memo-text-shadows.html": {
    "refused": true,
    "reason": "refused at preflight, correctly: the document paints transparency (opacity, soft masks), which ISO 19005-1 6.4 forbids; not a finding"
-  },
-  "test/acceptance/report-clipped-dispatch.html": {
-   "rules": [
-    "ISO 19005-1:2005 6.1.12-2"
-   ],
-   "reason": "B16 (B18 triage): the content stream writes reals of magnitude 1,572,101 (a clip or path coordinate far outside the page, from a clipped box), beyond the PDF/A-1 implementation limit of 32767 (ISO 19005-1 6.1.12); the writer should clamp coordinates under PDF/A-1."
   },
   "test/acceptance/report-gradient-cover.html": {
    "refused": true,
@@ -98,7 +92,7 @@
   },
   "test/acceptance/image-sampling-register.html": {
    "refused": true,
-   "reason": "B23 (B18 triage): refused because an image asks for smooth interpolation (image-rendering), which ISO 19005 forbids as /Interpolate true; correct as a refusal, though the writer could drop the hint under PDF/A instead of refusing the job"
+   "reason": "refused at preflight, correctly: the document has no <title> (ISO 14289-1 7.1); not a finding"
   },
   "test/acceptance/invoice-inline-svg.html": {
    "refused": true,
@@ -170,31 +164,19 @@
   }
  },
  "PDF/A-2b": {
-  "test/acceptance/image-sampling-register.html": {
-   "refused": true,
-   "reason": "B23 (B18 triage): refused because an image asks for smooth interpolation (image-rendering), which ISO 19005 forbids as /Interpolate true; correct as a refusal, though the writer could drop the hint under PDF/A instead of refusing the job"
-  },
   "test/driver/render/doc.html": {
-   "rules": [
-    "ISO 19005-2:2011 6.2.11.8-1"
-   ],
-   "reason": "B16 (B18 triage): a missing glyph is drawn as .notdef (page 3, a character no bundled face has), which ISO 19005-2 6.2.11.8 forbids at every level; the b-level claim neither refuses nor avoids it (the u/a levels refuse for the missing Unicode mapping)."
+   "refused": true,
+   "reason": "refused at preflight, correctly (D1385, `pdfa-notdef`): the document draws a character no face has, and ISO 19005-2 6.2.11.8 forbids a drawn .notdef at every level; not a finding"
   }
  },
  "PDF/A-3u": {
-  "test/acceptance/image-sampling-register.html": {
-   "refused": true,
-   "reason": "B23 (B18 triage): refused because an image asks for smooth interpolation (image-rendering), which ISO 19005 forbids as /Interpolate true; correct as a refusal, though the writer could drop the hint under PDF/A instead of refusing the job"
-  },
   "test/acceptance/report-clipped-dispatch.html": {
    "refused": true,
    "reason": "refused at preflight, correctly for a u/a level: a drawn glyph has no Unicode mapping (ISO 19005-2 6.2.11.7.2); not a finding"
   },
   "test/driver/render/doc.html": {
-   "rules": [
-    "ISO 19005-3:2012 6.2.11.8-1"
-   ],
-   "reason": "B16 (B18 triage): a missing glyph is drawn as .notdef, which ISO 19005-3 6.2.11.8 forbids at every level; see the PDF/A-2b row."
+   "refused": true,
+   "reason": "refused at preflight, correctly (D1385, `pdfa-notdef`): the document draws a character no face has, and ISO 19005-3 6.2.11.8 forbids a drawn .notdef at every level; not a finding"
   }
  },
  "PDF/UA-1": {
@@ -212,7 +194,7 @@
   },
   "test/acceptance/image-sampling-register.html": {
    "refused": true,
-   "reason": "B23 (B18 triage): refused because an image asks for smooth interpolation (image-rendering), which ISO 19005 forbids as /Interpolate true; correct as a refusal, though the writer could drop the hint under PDF/A instead of refusing the job"
+   "reason": "refused at preflight, correctly: the document has no <title> (ISO 14289-1 7.1); not a finding"
   },
   "test/acceptance/invoice-inline-svg.html": {
    "refused": true,

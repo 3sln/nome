@@ -1,0 +1,37 @@
+D1385 mutants (scratch tool: one run applied mutants 1-8 together, each aimed at
+its own rows; a second run 1, 4, 5 after the paragraph rows were made to
+resolve their documents, and 5 alone against bb fragassert). .mutation-lock held,
+sources restored and re-emitted in a trap.
+
+1 bl-para-sized never true (paragraphs never carry a size)
+  run 1: SURVIVED on the D1214-block rows (the documents were not resolved, so
+         the boxes held no line boxes); killed only by "and a declared height
+         taller than the lines takes its pages". Fixture strengthened (rpages,
+         rfill resolve the document).
+  run 2: RED, engine: a 400px box holding a line takes two 200px pages; and its
+         sibling starts the third page; a 300px box holding a line leaves 100px
+         on page two; a paragraph's minimum height carries too; a 300vh box
+         holding a line takes three pages (want 3, got 1).
+2 bl-root-room takes nothing off the first page's room
+  RED, engine: root margins: the top margin is not repeated after a break.
+3 rd-place-page-in ignores the root's inline offset
+  RED, engine: root margins: a left margin moves the root's content; auto
+  inline margins centre a sized root; an rtl root's left margin is its end margin.
+4 fr-box-state keeps the first row's page (an unplaced measure row answers -1)
+  (the first form of this mutant, the page<0 guard dropped, was equivalent:
+  the minimum still recovers; replaced)
+  RED, unit (go, rust, csharp): TestTheStateSkipsARowNoPageHolds.
+5 bl-table-row-width keeps the outer border-spacing
+  RED, bb fragassert: 47 inputs FAIL outside-parent (tbody outside its table).
+  The engine's row-group background row did not see it (paint draws a row
+  group's background per cell) and was removed.
+6 pw-real's PDF/A-1 limit never applies
+  RED, engine: PDF/A: PDF/A-1b writes no real past 32767.
+7 pm-notdef never finds glyph 0
+  RED, engine: PDF/A: PDF/A-2b refuses a drawn .notdef by name; and so does PDF/A-3b.
+8 pd-image-sampling-out keeps /Interpolate true under PDF/A
+  RED, engine: PDF/A: PDF/A-1b / 2b / 3u drops a smooth image's interpolation hint.
+
+Rejected in development (not a mutant, a reverted fix): completing a child's
+at-end token when its parent carries on past it (to give the two stopped
+fragments a continuation) turned 16 deferred-float engine rows red.

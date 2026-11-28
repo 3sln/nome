@@ -259,6 +259,9 @@ public final class Pdfprofile {
         if (issue == 12) {
             throw new IllegalArgumentException("PDF/A-1 writer requires CIDSet inventory for embedded font subsets");
         }
+        if (issue == 13) {
+            throw new IllegalArgumentException("pdfa-notdef: PDF/A forbids drawing .notdef; a character no face draws");
+        }
         return 0;
     }
     public static int pmXml(nome.Port.Cells out, nome.Port.Cells meta, int field) {
@@ -584,6 +587,21 @@ public final class Pdfprofile {
         Pdfwrite.pwHexString(out, id);
         nome.Port.cellsPush(out, 93);
         Pdfwrite.pwSpace(out);
+        return 0;
+    }
+    public static int pmNotdef(nome.Port.Cells keep) {
+        // Whether a face draws glyph zero, `.notdef` -- which ISO 19005-2
+        // and 19005-3 6.2.11.8 forbid at every level, `b` included (D1385):
+        // what a reader shows for it is the reader's choice, so the page does
+        // not look the same everywhere. `keep` is the drawn glyphs; the
+        // subsetter adds `.notdef` itself, never through it.
+        int i = 0;
+        while (i < nome.Port.cellsLen(keep)) {
+            if (nome.Port.cellsAt(keep, i) == 0) {
+                return 1;
+            }
+            i += 1;
+        }
         return 0;
     }
     public static int pmUnicode(nome.Port.Cells keep, nome.Port.Cells uni) {
