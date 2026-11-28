@@ -646,9 +646,10 @@ public final class Engine {
     // R1: a stage that asked for a pending face runs again once filled.
     private nome.Projection projectFaces(nome.Document d, nome.Medium given) {
         if (d.pendingFaces()==0) return projectStage(d,given);
-        long before=nome.Port.faceWants(); nome.Projection p=projectStage(d,given);
-        if (nome.Port.faceWants()==before) return p;
-        d.fillFaces(); return projectStage(d,given);
+        while (true) {
+            long before=nome.Port.faceWants(); nome.Projection p=projectStage(d,given);
+            if (nome.Port.faceWants()==before || !d.refillFaces(before)) return p;
+        }
     }
     /// One projection and, for a document with `@container` rules, SPEC 2.2's
     /// loop one level out (D1323); see the Go host.
@@ -712,9 +713,10 @@ public final class Engine {
     public byte[] emit(nome.Projection p, nome.Document d) { long started=System.nanoTime(); byte[] result=emitFaces(p,d);nome.Limits.lkStage(System.nanoTime()-started); return result; }
     private byte[] emitFaces(nome.Projection p, nome.Document d) {
         if (d.pendingFaces()==0) return emitStage(p,d);
-        long before=nome.Port.faceWants(); byte[] out=emitStage(p,d);
-        if (nome.Port.faceWants()==before) return out;
-        d.fillFaces(); return emitStage(p,d);
+        while (true) {
+            long before=nome.Port.faceWants(); byte[] out=emitStage(p,d);
+            if (nome.Port.faceWants()==before || !d.refillFaces(before)) return out;
+        }
     }
     private byte[] emitStage(nome.Projection p, nome.Document d) {
         nome.Projection.PaintInputs paint = p.paintInputs(this, d);

@@ -1868,10 +1868,11 @@ impl Engine {
         let _stage_clock=StageClock::start();
         // R1: a stage that asked for a pending face runs again once filled.
         if d.pending_faces()==0 { return self.emit_stage(p, d); }
-        let before=port::face_wants();
-        let out=self.emit_stage(p, d);
-        if port::face_wants()!=before && d.fill_faces() { return self.emit_stage(p, d); }
-        out
+        loop {
+            let before=port::face_wants();
+            let out=self.emit_stage(p, d);
+            if port::face_wants()==before || !d.refill_faces(before) { return out; }
+        }
     }
 
     fn emit_stage(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
@@ -1914,10 +1915,11 @@ impl Engine {
         port::install_hyphenation(self.hyph);
         // R1: a stage that asked for a pending face runs again once filled.
         if d.pending_faces()==0 { return self.project_stage(d, m); }
-        let before=port::face_wants();
-        let p=self.project_stage(d, m);
-        if port::face_wants()!=before && d.fill_faces() { return self.project_stage(d, m); }
-        p
+        loop {
+            let before=port::face_wants();
+            let p=self.project_stage(d, m);
+            if port::face_wants()==before || !d.refill_faces(before) { return p; }
+        }
     }
 
     /// One projection and, for a document with `@container` rules, SPEC 2.2's
@@ -3028,13 +3030,33 @@ impl Document {
     /// Every pending face fetched, in order, through the resolve stage's own
     /// registry and charge, and unwrapped as `rs-decode-face` does. Indices do
     /// not move. Unit lengths read faces, so they are measured again.
-    fn fill_faces(&mut self) -> bool {
+    fn fill_faces(&mut self) -> bool { self.fill_wanted(-1) }
+
+    /// After a stage asked for pending faces (the want count moved past
+    /// `before`): the faces it asked for are filled (B21), or every pending
+    /// face when the wants name none still pending, as before B21. Whether
+    /// anything was filled, so the stage must run again. WebAssembly fills
+    /// every pending face, as before B21: its faces arrive deferred, a round
+    /// of the SDK's at a time, and filling only the asked ones there changed
+    /// the bundled-font suite's face table (two derived faces); see B21.
+    fn refill_faces(&mut self, before: i64) -> bool {
+        if cfg!(target_arch = "wasm32") { return self.fill_wanted(-1); }
+        self.fill_wanted(before) || self.fill_wanted(-1)
+    }
+
+    /// The pending faces asked for after the want count was `since` (-1:
+    /// every pending face). A face never asked for stays pending: no answer
+    /// of the stage read it, so its answer is the one every face filled gives.
+    fn fill_wanted(&mut self, since: i64) -> bool {
         let pending = self.pending_faces();
         if pending == 0 { return false; }
         self.ensure_resources();
         let mut res = self.res.take().unwrap();
-        for f in self.faces.iter_mut() {
-            if !f.pending { continue; }
+        for (i, f) in self.faces.iter_mut().enumerate() {
+            // A bundled face is filled asked or not (its bytes are linked in and
+            // checked once a process); an optional pack's face only when asked.
+            if !f.pending || (since >= 0 && !port::face_wanted_since(i, since)
+                && crate::nome::bundledfonts::bf_id(f.url.as_bytes()) >= crate::nome::bundledfonts::bf_count()) { continue; }
             let bytes: std::borrow::Cow<'static, [u8]> = match res.bundled(&f.url) {
                 Some(b) => std::borrow::Cow::Borrowed(b),
                 None => match res.get(&f.url) {
@@ -3278,13 +3300,14 @@ impl Document {
         // R1: a pass that asked for a pending face runs again once filled.
         // Its outputs are the caller's arenas, so they are emptied first.
         if self.pending_faces()==0 { return self.text_pass_once(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir); }
-        let before=port::face_wants();
         let marks=[port::cells_len(facts),port::cells_len(model),port::cells_len(lines),port::cells_len(heights),port::cells_len(texts),port::cells_len(runs),port::cells_len(uni),port::cells_len(atomics),port::cells_len(intr)];
-        let n=self.text_pass_once(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
-        if port::face_wants()==before || !self.fill_faces() { return n; }
-        let mut outs=[&mut *facts,&mut *model,&mut *lines,&mut *heights,&mut *texts,&mut *runs,&mut *uni,&mut *atomics,&mut *intr];
-        for k in 0..outs.len() { port::cells_drop(&mut *outs[k],marks[k]); }
-        self.text_pass_once(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir)
+        loop {
+            let before=port::face_wants();
+            let n=self.text_pass_once(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+            if port::face_wants()==before || !self.refill_faces(before) { return n; }
+            let mut outs=[&mut *facts,&mut *model,&mut *lines,&mut *heights,&mut *texts,&mut *runs,&mut *uni,&mut *atomics,&mut *intr];
+            for k in 0..outs.len() { port::cells_drop(&mut *outs[k],marks[k]); }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3668,10 +3691,12 @@ impl Document {
                             &mut self.ut_text, &mut self.ut_rows,
                             &mut self.ut_seen, byel, share, classes, buckets);
         if unitfaces::uf_stale(&mut self.ut_sizes, &mut self.nodes, &mut self.vp) == 1 {
-            let before = port::face_wants();
-            self.uf_fill();
             // R1: lengths measured against a pending face are measured again.
-            if port::face_wants() != before && self.fill_faces() { self.uf_fill(); }
+            loop {
+                let before = port::face_wants();
+                self.uf_fill();
+                if port::face_wants() == before || !self.refill_faces(before) { break; }
+            }
         }
     }
 

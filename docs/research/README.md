@@ -52,6 +52,7 @@ notes and evidence directories.
 - [path-to-10x.md](path-to-10x.md) — Workload positioning, codegen experiments and the staged throughput plan (D1088 onward).
 - [pdf-output-b4.md](pdf-output-b4.md) — Attachments, Factur-X, AES-256 encryption as a pass, object streams and PDF/A-1 CIDSet in kin, with their oracles (D1300).
 - [perf-checkpoint-2026-11.md](perf-checkpoint-2026-11.md) — Same-sitting nome vs Chrome 157 on small documents, chromediff and books; bisected D1195/D1169/D1171 regressions and recovery slices R1–R6 (D1285).
+- [perf-checkpoint-2026-11b.md](perf-checkpoint-2026-11b.md) — Checkpoint 5 (B21): D1348–D1387 against D1347, the D1371 per-paragraph presence walk bisected and fixed, per-face pending fills, and the plan for the rest of B21.
 - [feature-backlog.md](feature-backlog.md) — Ranked feature and correctness backlog after D1293: batches B1–B13 (D1295).
 - [production-readiness.md](production-readiness.md) — User-approved production slices, release constraints and dated package-name checks (D1191).
 - [resource-catalogue.md](resource-catalogue.md) — Generated licence decisions for the CLI's pinned hyphenation and font-pack catalogue: ship, fetch-only and excluded upstream files (B15, D1366).

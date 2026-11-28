@@ -109,11 +109,41 @@ func main() {
 	pending, _, after, charged = staged(`<p style="font-family:sans-serif">Uncovered: 🂡</p>`)
 	need(pending == 9 && after == 0 && charged > arimo+tinos0+size("NotoSansSymbols2-Regular.ttf"),
 		fmt.Sprintf("an uncovered character fills the pending faces: %d pending before, %d after, %d bytes", pending, after, charged))
+	// B21: A WANT FILLS THE BUNDLED FACES AND ONLY THE PACK FACES ASKED FOR.
+	// With the Devanagari and Bengali packs registered, Devanagari text asks
+	// for the Devanagari pack's face; the bundled faces are filled with it
+	// (linked bytes, verified once a process: cheaper than another run of the
+	// stage), and the Bengali pack's stays pending, its bytes uncharged. Until
+	// B21 one want filled every pending face, every registered pack's too.
+	dev, err := os.ReadFile(root + "/test/fonts/NotoSansDevanagari-Regular.ttf")
+	need(err == nil, "Devanagari pack face")
+	ben, err := os.ReadFile(root + "/test/fonts/NotoSansBengali-Regular.ttf")
+	need(err == nil, "Bengali pack face")
+	packed := func() *nome.Config {
+		c := nome.NewConfig()
+		c.FontPack("devanagari", dev)
+		c.FontPack("bengali", ben)
+		return c
+	}
+	packSource := `<html lang="en"><title>Packs</title><p>नमस्ते दुनिया</p></html>`
+	e := nome.New(packed())
+	d := e.Expand(packSource)
+	d.Resolve(e)
+	pending = d.PendingFaces()
+	pdf := e.Emit(e.Project(d, medium), d)
+	after, charged = d.PendingFaces(), d.ResourceBytes()
+	e = nome.New(packed())
+	full := e.Expand(packSource)
+	full.Resolve(e)
+	full.FaceAt(0)
+	need(bytes.Equal(pdf, e.Emit(e.Project(full, medium), full)), "a pack face left pending changes no byte")
+	need(pending == 15 && after == 1 && charged == full.ResourceBytes()-int64(len(ben)),
+		fmt.Sprintf("a want fills only the pack faces asked for: %d pending before, %d after, %d of %d bytes", pending, after, charged, full.ResourceBytes()))
     // Empty override isolates system modes from the machine running the gate.
     old,had:=os.LookupEnv("NOME_FONT_PATH");os.Setenv("NOME_FONT_PATH","")
     defer func(){if had{os.Setenv("NOME_FONT_PATH",old)}else{os.Unsetenv("NOME_FONT_PATH")}}()
     for _,mode:=range []string{"bundled+system","system+bundled"}{c:=nome.NewConfig();c.Setting("font-sources",mode);g:=nome.New(c);p:=g.Render("<p>Empty system inventory</p>",medium);need(len(p)>100,"B2 mode accepted: "+mode)}
 
 	fmt.Println("  ok   14 runtime identities, 28 integrity refusals, 1,140 kin metrics, 14 generic/alias PDFs and B2 empty-inventory modes")
-	fmt.Println("  ok   R1 faces on demand: one family fetches 5 of 14 and lays out with 9 pending; an alias reaches its family; an unknown family fetches face nought; an uncovered character fills the rest")
+	fmt.Println("  ok   R1 faces on demand: one family fetches 5 of 14 and lays out with 9 pending; an alias reaches its family; an unknown family fetches face nought; an uncovered character fills the rest; a want fills only the pack faces asked for")
 }

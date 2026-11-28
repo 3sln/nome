@@ -711,16 +711,48 @@ func FontRead(path []byte, most int32, out *Bytes) int32 {
 // R1 (D1286): A FACE THE RESOLVE STAGE LEFT PENDING was asked for. Kin's
 // face selection calls this where it would have needed a bundled face that no
 // used `font-family` list reached; the host notices the count moved, fills
-// every pending face and runs the stage again. A process-wide counter, not a
-// per-document one: another document's want can only cost this one a
-// spurious refill, never a missed one.
+// the pending faces asked for and runs the stage again. A process-wide
+// counter, not a per-document one: another document's want can only cost
+// this one a spurious refill, never a missed one.
 var faceWants atomic.Int64
+
+// FACE WANTS BY INDEX (B21): the count at which each face index was last
+// asked for, so a host fills only the faces a stage asked for since it began
+// -- not every pending face (16 MB a registered CJK pack face). An index past
+// the table, or an overflow, is a want of every face. Raised with a
+// compare-and-swap so a slower writer never lowers a later want.
+const faceWantSlots = 4096
+
+var faceWantAt [faceWantSlots + 1]atomic.Int64
+
+func raiseWant(slot *atomic.Int64, n int64) {
+	for {
+		was := slot.Load()
+		if was >= n || slot.CompareAndSwap(was, n) {
+			return
+		}
+	}
+}
 
 // @kin:link:form:face-pending: {:template "port.FacePending({0})" :import "nome/port" :arity 1}
 func FacePending(face int32) int32 {
-	faceWants.Add(1)
+	n := faceWants.Add(1)
+	if face >= 0 && face < faceWantSlots {
+		raiseWant(&faceWantAt[face], n)
+	} else {
+		raiseWant(&faceWantAt[faceWantSlots], n)
+	}
 	return 0
 }
 
 // FaceWants is how many times kin has asked for a pending face so far.
 func FaceWants() int64 { return faceWants.Load() }
+
+// FaceWantedSince is whether face index `face` was asked for after the
+// count was `since` (or an index past the table was, which wants them all).
+func FaceWantedSince(face int, since int64) bool {
+	if faceWantAt[faceWantSlots].Load() > since {
+		return true
+	}
+	return face >= 0 && face < faceWantSlots && faceWantAt[face].Load() > since
+}

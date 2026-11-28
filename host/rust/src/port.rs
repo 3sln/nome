@@ -920,10 +920,25 @@ pub fn font_read(path:&[u8],most:i32,out:&mut Vec<u8>)->i32 {
 // host fills every pending face and runs the stage again when the count moved.
 // Process-wide: another document's want can only cost a spurious refill.
 static FACE_WANTS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+// FACE WANTS BY INDEX (B21; the Go half's comment): the count at which each
+// face index was last asked for, so the host fills only the faces asked for;
+// the last slot is an index past the table, a want of every face.
+const FACE_WANT_SLOTS: usize = 4096;
+#[allow(clippy::declare_interior_mutable_const)]
+const FACE_WANT_ZERO: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+static FACE_WANT_AT: [std::sync::atomic::AtomicI64; FACE_WANT_SLOTS + 1] = [FACE_WANT_ZERO; FACE_WANT_SLOTS + 1];
 // @kin:link:form:face-pending: {:template "crate::port::face_pending({0})" :arity 1}
-pub fn face_pending(_face: i32) -> i32 {
-    FACE_WANTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+pub fn face_pending(face: i32) -> i32 {
+    let n = FACE_WANTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let slot = if face >= 0 && (face as usize) < FACE_WANT_SLOTS { face as usize } else { FACE_WANT_SLOTS };
+    FACE_WANT_AT[slot].fetch_max(n, std::sync::atomic::Ordering::SeqCst);
     0
 }
 /// How many times kin has asked for a pending face so far.
 pub fn face_wants() -> i64 { FACE_WANTS.load(std::sync::atomic::Ordering::SeqCst) }
+/// Whether face index `face` was asked for after the count was `since` (or
+/// an index past the table was, which wants them all).
+pub(crate) fn face_wanted_since(face: usize, since: i64) -> bool {
+    FACE_WANT_AT[FACE_WANT_SLOTS].load(std::sync::atomic::Ordering::SeqCst) > since
+        || (face < FACE_WANT_SLOTS && FACE_WANT_AT[face].load(std::sync::atomic::Ordering::SeqCst) > since)
+}

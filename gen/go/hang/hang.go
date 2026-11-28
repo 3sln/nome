@@ -107,10 +107,12 @@ func HgPrepare(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 	ownerV := owner.V
 	// Each character's `hg-kind`, by its own inline's value; EMPTY when
 	// no character may hang, the common case. Answers how many may.
+	// B21: NO DOCUMENT-WIDE PRESENCE CHECK HERE. `ut-sparse-any` walks
+	// every sparse row for a slot past the presence table, and this runs
+	// once a broken paragraph: book/192 paid ~4% for it (checkpoint 5).
+	// Each inline's value is a binary search, and a box whose value is
+	// `none` skips its characters' kinds.
 	port.CellsDrop(out, 0)
-	if usedtext.UtSparseAny(rows, usedtext.UsHangingPunctuation()) == 0 {
-		return 0
-	}
 	var i int32 = 0
 	var last int32 = -1
 	var value int32 = 0
@@ -126,7 +128,10 @@ func HgPrepare(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 			value = usedtext.UtHangingPunctuation(t, rows, oe)
 			last = box
 		}
-		var k int32 = HgKind(cpsV[i], value)
+		var k int32 = 0
+		if value != 0 {
+			k = HgKind(cpsV[i], value)
+		}
 		if (k > 0) && (n == 0) {
 			var z int32 = 0
 			for z < i {

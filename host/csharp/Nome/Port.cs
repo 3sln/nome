@@ -616,7 +616,25 @@ public static class Port {
     // want can only cost a spurious refill, never a missed one.
     static long faceWants;
     // @kin:link:form:face-pending: {:template "nome.Port.FacePending({0})" :arity 1}
-    public static int FacePending(int face) { System.Threading.Interlocked.Increment(ref faceWants); return 0; }
+    public static int FacePending(int face) {
+        long n = System.Threading.Interlocked.Increment(ref faceWants);
+        int slot = face >= 0 && face < FaceWantSlots ? face : FaceWantSlots;
+        while (true) {
+            long was = System.Threading.Interlocked.Read(ref faceWantAt[slot]);
+            if (was >= n || System.Threading.Interlocked.CompareExchange(ref faceWantAt[slot], n, was) == was) break;
+        }
+        return 0;
+    }
     /// <summary>How many times kin has asked for a pending face so far.</summary>
     public static long FaceWants() { return System.Threading.Interlocked.Read(ref faceWants); }
+    // FACE WANTS BY INDEX (B21; the Go half's comment): the count at which
+    // each face index was last asked for; the last slot is an index past the
+    // table, a want of every face. Raised by compare-and-swap, never lowered.
+    const int FaceWantSlots = 4096;
+    static readonly long[] faceWantAt = new long[FaceWantSlots + 1];
+    /// <summary>Whether face index <c>face</c> was asked for after the count was <c>since</c>.</summary>
+    internal static bool FaceWantedSince(int face, long since) {
+        return System.Threading.Interlocked.Read(ref faceWantAt[FaceWantSlots]) > since
+            || (face >= 0 && face < FaceWantSlots && System.Threading.Interlocked.Read(ref faceWantAt[face]) > since);
+    }
 }

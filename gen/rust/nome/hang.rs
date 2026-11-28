@@ -92,10 +92,12 @@ pub fn hg_kind(cp: i32, value: i32) -> i32 {
 pub fn hg_prepare(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Each character's `hg-kind`, by its own inline's value; EMPTY when
     // no character may hang, the common case. Answers how many may.
+    // B21: NO DOCUMENT-WIDE PRESENCE CHECK HERE. `ut-sparse-any` walks
+    // every sparse row for a slot past the presence table, and this runs
+    // once a broken paragraph: book/192 paid ~4% for it (checkpoint 5).
+    // Each inline's value is a binary search, and a box whose value is
+    // `none` skips its characters' kinds.
     crate::port::cells_drop(out, 0);
-    if ut_sparse_any(rows, us_hanging_punctuation()) == 0 {
-        return 0;
-    }
     let mut i: i32 = 0;
     let mut last: i32 = -1;
     let mut value: i32 = 0;
@@ -111,7 +113,10 @@ pub fn hg_prepare(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells
             value = ut_hanging_punctuation(t, rows, oe);
             last = r#box;
         }
-        let k: i32 = hg_kind(crate::port::cells_at(cps, i), value);
+        let mut k: i32 = 0;
+        if value != 0 {
+            k = hg_kind(crate::port::cells_at(cps, i), value);
+        }
         if (k > 0) && (n == 0) {
             let mut z: i32 = 0;
             while z < i {

@@ -1,0 +1,259 @@
+# Performance checkpoint 5 (B21, 2026-11-28)
+
+Checkpoint 5 covers D1348–D1387, the forty-odd feature commits since
+[checkpoint 4](perf-checkpoint-2026-11.md#17-ba9ba4ba5-together-against-frozen-d1344-2026-11-26)
+(frozen D1347 against D1344). It is required before 0.1.0. It reruns
+checkpoint 4's method on the same workloads, attributes the regression it
+found, fixes the one regression above 3%, and lands B21's first cheap win
+(per-face pending fills).
+
+## 1. Method
+
+Checkpoint 4's method, unchanged:
+
+- Two `kin/scripts/driver build` trees: the frozen checkpoint-4 commit
+  `53e77ab3` (D1347's code; `kin/scripts/emit` stubbed to `exit 0`, so the
+  committed `gen/` is what is built) and HEAD `c8a21c7c` (D1387).
+- `bench/path10x/rebaseline.py`. One warm-up, then three alternating
+  forward/reverse rounds for mixed (200 documents), invoices (100) and
+  chromediff (73), and for books 12 and 48. Three rounds also for book192 and
+  for realistic 12 and 48.
+- Chrome 158.0.8127.38 headless, warm, over CDP, run offline. macOS 14.6.1,
+  Go 1.21.3, Rust 1.92.0.
+- **Primary metric: median retired instructions** (`/usr/bin/time -l`), since
+  they do not depend on load. Paired CPU medians are secondary.
+- The 1-minute load was 7–17 throughout. A shared GH runner is no substitute
+  for this machine, so CPU cells move with load and with the other sessions
+  on the laptop. Two runs of the small batches stopped at the harness's
+  10 GiB free-disk guard. The mixed and invoices rows come from the run that
+  completed them, and the rest from a resumed run.
+- Go's instruction counts vary by about ±1–1.5% between runs because of
+  garbage-collector timing. The per-commit bisection below therefore uses
+  `GOGC=off` on book12/48, which reproduces to about 0.1%. Rust's counts are
+  deterministic to about 0.5% without it.
+
+## 2. Checkpoint 5 against checkpoint 4
+
+Each cell reads D1347 → D1387. "× Chrome" is docs per CPU-second over
+Chrome's, and pages/s is pages per median CPU-second.
+
+| Workload | Pages (nome/Chrome) | Go instr (G) | Go CPU (s) | Go × Chrome | Go pages/s | Rust instr (G) | Rust CPU (s) | Rust × Chrome | Rust pages/s | Chrome pages/s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| mixed | 208/215 | 23.285→23.533 (+1.1%) | 1.811→1.852 | 9.48×→9.27× | 112 | 13.847→13.957 (+0.8%) | 1.173→1.249 | 14.64×→13.74× | 166 | 13 |
+| invoices | 108/115 | 16.537→16.787 (+1.5%) | 1.331→1.358 | 6.91×→6.77× | 80 | 9.618→9.728 (+1.1%) | 0.814→0.825 | 11.30×→11.15× | 131 | 13 |
+| chromediff | 93/93 | 23.099→23.226 (+0.5%) | 1.904→1.848 | 3.21×→3.31× | 50 | 13.937→13.952 (+0.1%) | 1.136→1.166 | 5.38×→5.24× | 80 | 15 |
+| book12 | 96/96 | 8.620→8.882 (+3.0%) | 0.652→0.691 | 0.58×→0.55× | 139 | 5.090→5.202 (+2.2%) | 0.398→0.404 | 0.95×→0.94× | 238 | 253 |
+| book48 | 384/384 | 33.924→35.064 (+3.4%) | 2.583→2.732 | 0.53×→0.50× | 141 | 20.077→20.736 (+3.3%) | 1.584→1.626 | 0.86×→0.84× | 236 | 280 |
+| book192 | 1536/1536 | 139.542→145.238 (+4.1%) | 12.523→11.778 | 0.49×→0.52× | 130 | 80.791→86.670 (+7.3%) | 6.188→6.478 | 0.98×→0.94× | 237 | 252 |
+| realistic12 | 101/98 | 16.083→16.442 (+2.2%) | 1.133→1.148 | 0.28×→0.28× | 88 | 9.339→9.546 (+2.2%) | 0.647→0.653 | 0.49×→0.49× | 155 | 306 |
+| realistic48 | 394/387 | 67.170→69.043 (+2.8%) | 4.683→4.876 | 0.27×→0.26× | 81 | 39.368→40.664 (+3.3%) | 2.794→2.995 | 0.45×→0.42× | 132 | 305 |
+
+Every build kept the same page count and byte total on every workload.
+
+- **Small documents** (mixed, invoices, chromediff) grew by 0.1–1.5%. That
+  is within the 3% bar, and is the cost of forty commits' features: vertical
+  text, the Universal Shaping Engine, ruby, emphasis, hanging punctuation,
+  CJK spacing, the CMYK path and imposition.
+- **The stock books regressed above 3%**, and the regression grows with the
+  book: +2.2–3.0% at 12 chapters, +3.3–3.4% at 48, +4.1% (Go) and +7.3% (Rust)
+  at 192. A cost that grows with the number of paragraphs times the size of
+  the document is the signature of a document-wide walk run once per
+  paragraph.
+- **The realistic books** grew by 2.2–3.3%.
+- Rust's book192 at 0.94× Chrome is back below checkpoint 4's 1.00×.
+
+## 3. Attribution
+
+### 3.1 Bisection by commit
+
+Go `smalldocsgo` batch harnesses were built from each commit's committed
+`gen/go` and `host/go` (no driver build). Instructions were retired on the
+same book.
+
+book192, with the default GOGC (±1.5%):
+
+| Commit | Instructions (G) |
+|---|---:|
+| 53e77ab3 (D1347) | 137.1 |
+| 1afdbccd (D1358) | 138.6 |
+| bc6dcfb3 (D1364) | 140.5 |
+| 23723e18 (D1365) | 141.5 |
+| 9059592b (D1367) | 141.4 |
+| 5b17ce5e (D1368) | 138.2 |
+| e37e0287 (D1369) | 140.9 |
+| fb69d705 (D1370) | 140.1 |
+| **0fd27164 (D1371)** | **146.2** |
+| 26ab50e1 (D1372) | 146.6 |
+| 91209432 (D1373) | 146.8 |
+| f55dfefe (D1376) | 144.8 |
+| c8a21c7c (D1387) | 145.4 |
+
+book12 and book48 with `GOGC=off` (about 0.1%):
+
+| Commit | book12 (G) | book48 (G) |
+|---|---:|---:|
+| 53e77ab3 (D1347) | 8.759 | 34.339 |
+| 1afdbccd (D1358) | 8.802 (+0.5%) | 34.583 (+0.7%) |
+| bc6dcfb3 (D1364) | 8.827 (+0.3%) | 34.697 (+0.3%) |
+| fb69d705 (D1370) | 8.879 (+0.6%) | 34.859 (+0.5%) |
+| 0fd27164 (D1371) | 8.918 (+0.4%) | 35.224 (+1.0%) |
+| c8a21c7c (D1387) | 8.950 (+0.4%) | 35.335 (+0.3%) |
+
+- The single step is **D1371** (emphasis marks, hanging punctuation, Thai
+  dictionary segmentation): +4.3% of book192, +1.0% of book48.
+- The rest is spread evenly: about +0.3–0.7% per group of commits. Each
+  feature adds a per-paragraph or per-glyph check (vertical orientation,
+  USE/Indic shaping dispatch, ruby, CJK spacing and justification, the
+  hyphenation registry), and none is above 1% alone.
+- D1371's Go projection diagnostics (`Projection.TextCache`, `LayoutWork`) are
+  unchanged on book192: 8 rounds, 58,380 paragraph breaks, 320,916 replays,
+  4,600 page layouts, 6,152 reused. So no reuse was lost; the extra cost is
+  inside the work itself.
+
+### 3.2 The D1371 regression: a document-wide walk per broken paragraph
+
+Merged CPU profiles of three book192 runs on each side of D1371 placed the
+growth under `tp-paragraph`, in `HgPrepare` and `UtSparseAny`.
+`hg-prepare` (kin/hang.kin) runs once per broken paragraph. It starts with
+`ut-sparse-any rows (us-hanging-punctuation)`, a document-wide "does any
+element set this property".
+
+`ut-sparse-any` answers from the presence table only for slots 128–191. The
+B14 slots (emphasis 200–202, hanging punctuation 203) lie past the table, so
+it walks every sparse row of the document. Its own comment says it is meant
+to run "once a pass, not once a paragraph". `tf-line-metrics` does call it
+once a pass; `hg-prepare` calls it once a paragraph. Book192 breaks 58,380
+paragraphs, so the cost is quadratic in document size.
+
+The other suspects named for this checkpoint did not show:
+
+- Thai dictionary path: `sg-has-thai` scans only the paragraph's own
+  characters, and `sg-break-tailor` runs only for Thai.
+- Emphasis: `tp-emphasis-plan` walks the paragraph's owners, and the line
+  metrics read the per-pass flag.
+- CJK justification (D1367) and ruby (D1369): inside the ±0.5% steps.
+- Segmentation (D1373), the CMYK path (D1376/D1377), trie hyphenation
+  (D1364/D1368/D1370) and the PDF/A checks: no step at D1373, at D1376/D1377
+  or across D1364–D1370. These books neither hyphenate nor use CMYK.
+
+### 3.3 Fix (B21, kin only, byte-identical)
+
+`hg-prepare` no longer asks the document-wide question. Each inline's
+`hanging-punctuation` is one binary search (`ut-at`'s sparse lookup), and a
+box whose value is `none` skips the per-character `hg-kind`. The answer is
+the same by construction: an empty `out` and 0 when no character may hang.
+
+Go `GOGC=off` instructions, HEAD → fix:
+
+- book12: 8.950 → 8.936
+- book48: 35.335 → 35.156 (−0.5%)
+- book192: 144.76 → 140.26 (−3.1%, default GOGC)
+
+The paired four-host measurement of HEAD against the candidate is in §5.
+
+## 4. Per-face pending fills (B21)
+
+- **Before:** R1 (D1287) leaves a bundled or pack face pending until layout
+  asks for it. A single ask filled every pending face, including other
+  registered packs (16 MB each for CJK), and reran the stage. The parking
+  lot recorded this ("Filling a pending face fills them all").
+- **Recording the asks:** `face-pending(face)` now records, per face index,
+  the want count at which it was last asked. There are 4,096 slots, raised by
+  compare-and-swap so a slower writer never lowers a later want; an index
+  past the table wants every face. The table is process-wide, like the
+  counter, so another document's want can only cause a spurious fill, never
+  a missed one.
+- **Filling and rerunning:** a stage that asked fills every pending
+  *bundled* face, plus only the optional *pack* faces (`Config.FontPack`) it
+  asked for since it began, then runs again. It repeats until no face still
+  pending is asked for, and each round fills at least one face, so it ends.
+  A want that names no pending face fills them all, as before: a face whose
+  fetch failed, or an index from another numbering.
+- **Why bundled faces are filled anyway:** a first version filled only the
+  asked faces of every kind. Chromediff then cost +14% instructions on Go and
+  Rust: a fallback walk that finds its face one rerun at a time pays a whole
+  projection per rerun. A bundled face is linked into the binary and
+  verified once a process, so filling it is cheaper than another run of the
+  stage. A pack face can be 16 MB (CJK) and counts against the resource
+  byte grant.
+- **Unchanged:** `FaceAt`, `FaceBytes`, bundles (Marshal) and the derived-face
+  plan still fill everything. WebAssembly, whose faces arrive deferred one SDK
+  round at a time, also still fills every pending face. With per-face fills
+  there, the bundled-font binding suite's face table gained two derived faces
+  and its PDF changed, which `bb wasm`'s binding render caught.
+- **Code:** in each of the four hosts: Go `port.FaceWantedSince` and
+  `Document.fillWanted`/`withFaces`; Rust `face_wanted_since`, `fill_wanted`
+  and `refill_faces`; Java and C# `fillWanted`/`refillFaces`.
+- **Why the bytes cannot change:** every read of a pending face calls
+  `face-pending`. When the loop stops, every face the stage read has been
+  filled, so the stage read the same faces it would read with all of them
+  filled.
+- **Guard (`bb fonts`, operation counts):** register the Devanagari and
+  Bengali packs and render Devanagari text. The Bengali face stays pending:
+  15 pending before, 1 after, and its 200,048 bytes are not charged. The PDF
+  equals the all-faces one. On HEAD the same document fills all 15.
+- **Mutants:** four mutants, all RED. Wanting every face, no rerun after a
+  fill, and packs treated as bundled each fail `bb fonts` on that guard row or
+  on "faces on demand change no byte". `hg-prepare` computing kinds only for
+  `none` drops `bb engine "B14 hanging"` to 5 of 14.
+
+## 5. Byte identity and instruction deltas of the change
+
+**Inventory.** I rendered all 1,195 tracked `test/**/*.html` plus 10 mixed
+small documents, book12 and realistic12 (1,207 inputs). Each input went
+through `--stage=render` with all four hosts of the HEAD build and of the
+candidate, 9,656 renders. The two builds produced identical bytes on every
+input and host, the four candidate hosts agree on every input, and every
+exit was 0. The only non-native byte question, wasm, is settled by `bb wasm`
+(§4).
+
+**Instructions, HEAD → candidate** (paired, three rounds):
+
+| Workload | Go instructions (G) | Go CPU (s) | Rust instructions (G) | Rust CPU (s) |
+|---|---:|---:|---:|---:|
+| mixed | 23.901→24.035 (+0.6%) | 2.234→2.301 | 13.985→13.982 (−0.0%) | 1.385→1.391 |
+| invoices | 16.921→16.925 (+0.0%) | 1.556→1.582 | 9.729→9.760 (+0.3%) | 0.926→0.925 |
+| chromediff | 23.343→23.387 (+0.2%) | 2.271→2.317 | 14.021→13.993 (−0.2%) | 1.428→1.358 |
+| book12 | 8.855→8.858 (+0.0%) | 0.831→0.792 | 5.216→5.224 (+0.2%) | 0.491→0.472 |
+| book48 | 35.355→35.028 (−0.9%) | 3.625→3.433 | 20.900→20.561 (−1.6%) | 2.040→1.919 |
+| book192 | 145.874→141.358 (−3.1%) | 13.070→12.621 | 87.065→83.186 (−4.5%) | 7.144→7.682 |
+| realistic12 | 16.492→16.476 (−0.1%) | 1.300→1.253 | 9.609→9.579 (−0.3%) | 0.762→0.726 |
+| realistic48 | 68.934→68.803 (−0.2%) | 5.148→5.140 | 40.662→40.362 (−0.7%) | 3.189→3.175 |
+
+Page and byte totals are identical on every row. Gates ran concurrently,
+with the load at 10–20, so the CPU cells are noisy.
+
+**Net against checkpoint 4**, with D1347 → D1389 composed from the two
+sittings' instruction ratios: book192 is about +0.8% on Go and +2.5% on
+Rust, book48 +2.5% and +1.6%, and the small documents +0.6–1.5%. Every
+workload is within the 3% bar.
+
+## 6. Left for later B21 slices (plan)
+
+- **The precompiled pack trie.** A NOMEPACK v1 `trie` dictionary format whose
+  data is `hr-pack`'s registry blob for one dictionary. `hr-register` would
+  copy its units instead of parsing TeX/pattern sources, removing the slim
+  build's 0.15 s per-process parse (D1370). It needs a kin validator for
+  untrusted trie units before the hyphenator walks them (bounds and node
+  references), a `tools/resource_packs.py` writer and new pack digests in
+  `release/packs.json`. Kin, about M.
+- **S2 integer compares in `match-from`'s ancestor walk.** Thread each
+  element's integer keys (`sel-el-keys`) into `match-compound`, so `.chapter p`
+  rejects an ancestor by integer before comparing bytes. On book192 the
+  cascade's `SelMemberSpec`/`matchFrom` is about 1% of CPU, so this is small.
+- **R4 tagged-content cost** (5–7% of a book). Emit's tagged marked content
+  re-reads structure per run, and deflate is 14–18%. This is BA8 together
+  with S-E's K1/K3 codegen, which needs the kin repo and the owner's say-so.
+- **A presence table wide enough for B14's slots.** `ut-sparse-any` still
+  walks every sparse row for slots 192–205. It now runs once a pass, but a
+  wider table (one cell per extra slot) would make it O(1). The arena's
+  footer width is read by `ut-sparse-count`, `footpara` and `substitute`, so
+  widening it needs those readers moved together.
+- **Wasm per-face fills.** The SDK's deferred rounds must want only the asked
+  faces, and the derived-face plan must not run between partial fills.
+- **The remaining ~2% of book growth.** It is spread across D1353–D1385's
+  per-paragraph feature checks. BA6 (per-pass constants once) is the slice
+  that reclaims it: hoist each feature's "does this document use it" to once
+  a pass, as `tf-line-metrics` already does for emphasis.
+- **BA6–BA8, BA10 and S-E codegen** stay as planned in
+  [book-architecture.md](book-architecture.md), now behind this checkpoint.

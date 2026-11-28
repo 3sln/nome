@@ -718,15 +718,15 @@ public sealed class Document {
         // R1: a pass that asked for a pending face runs again once filled;
         // its outputs are the caller's arenas, so they are emptied first.
         if (PendingFaces() == 0) return TextPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
-        long before = nome.Port.FaceWants();
         var outs = new[] { facts, model, lines, heights, texts, runs, uni, atomics, intr };
         var marks = new int[outs.Length];
         for (int k = 0; k < outs.Length; k++) marks[k] = nome.Port.CellsLen(outs[k]);
-        int n = TextPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
-        if (nome.Port.FaceWants() == before) return n;
-        FillFaces();
-        for (int k = 0; k < outs.Length; k++) nome.Port.CellsDrop(outs[k], marks[k]);
-        return TextPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+        while (true) {
+            long before = nome.Port.FaceWants();
+            int n = TextPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+            if (nome.Port.FaceWants() == before || !RefillFaces(before)) return n;
+            for (int k = 0; k < outs.Length; k++) nome.Port.CellsDrop(outs[k], marks[k]);
+        }
     }
 
     private int TextPassOnce(nome.Engine e, nome.Port.Cells facts,
@@ -1095,13 +1095,28 @@ public sealed class Document {
     // Every pending face fetched, in order, through the resolve stage's own
     // registry and charge, and unwrapped as `rs-decode-face` does. Indices do
     // not move. Unit lengths read faces, so they are measured again.
-    internal void FillFaces() {
-        if (PendingFaces() == 0) return;
+    internal void FillFaces() { FillWanted(-1); }
+
+    // After a stage asked for pending faces (the want count moved past
+    // `before`): the faces it asked for (B21), or every pending face when the
+    // wants name none still pending. Whether anything was filled.
+    internal bool RefillFaces(long before) { return FillWanted(before) || FillWanted(-1); }
+
+    // The pending faces asked for after the want count was `since` (-1: every
+    // one). A face never asked for stays pending: no answer of the stage read
+    // it, so its answer is the one every face filled gives.
+    internal bool FillWanted(long since) {
+        if (PendingFaces() == 0) return false;
+        bool filled = false;
         nome.Resources res = ExpandResources();
         res.ChargeFrom(resBytes);
         try {
-            foreach (var f in faces) {
-                if (!f.Pending) continue;
+            for (int i = 0; i < faces.Count; i++) {
+                var f = faces[i];
+                // A bundled face is filled asked or not; an optional pack's only when asked.
+                if (!f.Pending || (since >= 0 && !nome.Port.FaceWantedSince(i, since)
+                        && nome.Bundledfonts.BfId(System.Text.Encoding.UTF8.GetBytes(f.Url)) >= nome.Bundledfonts.BfCount())) continue;
+                filled = true;
                 f.Pending = false;
                 var fetched = res.Get(f.Url);
                 if (fetched.Kind != 0) continue;
@@ -1112,7 +1127,8 @@ public sealed class Document {
                 f.UnitsPerEm = nome.Resolveplan.RpEm(f.Sfnt, result);
             }
         } finally { resBytes = res.Charged(); }
-        nome.Port.CellsDrop(utSizes, 0); nome.Port.CellsDrop(utLens, 0);
+        if (filled) { nome.Port.CellsDrop(utSizes, 0); nome.Port.CellsDrop(utLens, 0); }
+        return filled;
     }
 
     // The document's own base, which is `<base href>` resolved against the
@@ -1397,10 +1413,12 @@ public sealed class Document {
         if (nome.Unitfaces.UfStale(utSizes, Nodes, vp) != 1) {
             return;
         }
-        long before = nome.Port.FaceWants();
-        UfFill();
         // R1: lengths measured against a pending face are measured again.
-        if (nome.Port.FaceWants() != before && PendingFaces() > 0) { FillFaces(); UfFill(); }
+        while (true) {
+            long before = nome.Port.FaceWants();
+            UfFill();
+            if (nome.Port.FaceWants() == before || !RefillFaces(before)) break;
+        }
     }
 
     private void UfFill() {

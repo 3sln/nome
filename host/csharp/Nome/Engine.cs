@@ -776,9 +776,10 @@ public sealed class Engine {
     // R1: a stage that asked for a pending face runs again once filled.
     private nome.Projection ProjectFaces(nome.Document d, nome.Medium given) {
         if (d.PendingFaces()==0) return ProjectStage(d,given);
-        long before=nome.Port.FaceWants(); var p=ProjectStage(d,given);
-        if (nome.Port.FaceWants()==before) return p;
-        d.FillFaces(); return ProjectStage(d,given);
+        while (true) {
+            long before=nome.Port.FaceWants(); var p=ProjectStage(d,given);
+            if (nome.Port.FaceWants()==before || !d.RefillFaces(before)) return p;
+        }
     }
     // One projection and, for a document with `@container` rules, SPEC 2.2's
     // loop one level out (D1323); see the Go host.
@@ -840,9 +841,10 @@ public sealed class Engine {
     public byte[] Emit(nome.Projection p, nome.Document d) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitFaces(p,d);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
     private byte[] EmitFaces(nome.Projection p, nome.Document d) {
         if (d.PendingFaces()==0) return EmitStage(p,d);
-        long before=nome.Port.FaceWants(); byte[] output=EmitStage(p,d);
-        if (nome.Port.FaceWants()==before) return output;
-        d.FillFaces(); return EmitStage(p,d);
+        while (true) {
+            long before=nome.Port.FaceWants(); byte[] output=EmitStage(p,d);
+            if (nome.Port.FaceWants()==before || !d.RefillFaces(before)) return output;
+        }
     }
     private byte[] EmitStage(nome.Projection p, nome.Document d) {
         nome.Projection.PaintInputs paint = p.PaintInputsOf(this, d);

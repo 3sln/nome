@@ -627,15 +627,15 @@ public final class Document {
         // R1: a pass that asked for a pending face runs again once filled;
         // its outputs are the caller's arenas, so they are emptied first.
         if (pendingFaces() == 0) return textPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
-        long before = nome.Port.faceWants();
         nome.Port.Cells[] outs = {facts, model, lines, heights, texts, runs, uni, atomics, intr};
         int[] marks = new int[outs.length];
         for (int k = 0; k < outs.length; k++) marks[k] = nome.Port.cellsLen(outs[k]);
-        int n = textPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
-        if (nome.Port.faceWants() == before) return n;
-        fillFaces();
-        for (int k = 0; k < outs.length; k++) nome.Port.cellsDrop(outs[k], marks[k]);
-        return textPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+        while (true) {
+            long before = nome.Port.faceWants();
+            int n = textPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
+            if (nome.Port.faceWants() == before || !refillFaces(before)) return n;
+            for (int k = 0; k < outs.length; k++) nome.Port.cellsDrop(outs[k], marks[k]);
+        }
     }
 
     private int textPassOnce(nome.Engine e, nome.Port.Cells facts,
@@ -1010,13 +1010,28 @@ public final class Document {
     /// Every pending face fetched, in order, through the resolve stage's own
     /// registry and charge, and unwrapped as `rs-decode-face` does. Indices
     /// do not move. Unit lengths read faces, so they are measured again.
-    void fillFaces() {
-        if (pendingFaces() == 0) return;
+    void fillFaces() { fillWanted(-1); }
+
+    /// After a stage asked for pending faces (the want count moved past
+    /// `before`): the faces it asked for (B21), or every pending face when
+    /// the wants name none still pending. Whether anything was filled.
+    boolean refillFaces(long before) { return fillWanted(before) || fillWanted(-1); }
+
+    /// The pending faces asked for after the want count was `since` (-1:
+    /// every one). A face never asked for stays pending: no answer of the
+    /// stage read it, so its answer is the one every face filled gives.
+    boolean fillWanted(long since) {
+        if (pendingFaces() == 0) return false;
+        boolean filled = false;
         nome.Resources res = expandResources();
         res.chargeFrom(resBytes);
         try {
-            for (nome.Face f : faces) {
-                if (!f.pending) continue;
+            for (int i = 0; i < faces.size(); i++) {
+                nome.Face f = faces.get(i);
+                // A bundled face is filled asked or not; an optional pack's only when asked.
+                if (!f.pending || (since >= 0 && !nome.Port.faceWantedSince(i, since)
+                        && nome.Bundledfonts.bfId(f.url.getBytes(java.nio.charset.StandardCharsets.UTF_8)) >= nome.Bundledfonts.bfCount())) continue;
+                filled = true;
                 f.pending = false;
                 nome.Resources.Outcome fetched = res.get(f.url);
                 if (fetched.kind != 0) continue;
@@ -1027,7 +1042,8 @@ public final class Document {
                 f.unitsPerEm = nome.Resolveplan.rpEm(f.sfnt, result);
             }
         } finally { resBytes = res.charged(); }
-        nome.Port.cellsDrop(utSizes, 0); nome.Port.cellsDrop(utLens, 0);
+        if (filled) { nome.Port.cellsDrop(utSizes, 0); nome.Port.cellsDrop(utLens, 0); }
+        return filled;
     }
 
     // --- THE ELEMENT'S OWN IMAGE (P7.1 slice 3, third half) ----------------
@@ -1747,10 +1763,12 @@ public final class Document {
         if (nome.Unitfaces.ufStale(utSizes, nodes, vp) != 1) {
             return;
         }
-        long before = nome.Port.faceWants();
-        ufFill();
         // R1: lengths measured against a pending face are measured again.
-        if (nome.Port.faceWants() != before && pendingFaces() > 0) { fillFaces(); ufFill(); }
+        while (true) {
+            long before = nome.Port.faceWants();
+            ufFill();
+            if (nome.Port.faceWants() == before || !refillFaces(before)) break;
+        }
     }
 
     private void ufFill() {

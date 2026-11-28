@@ -519,7 +519,21 @@ public final class Port {
     // want can only cost a spurious refill, never a missed one.
     static final java.util.concurrent.atomic.AtomicLong FACE_WANTS = new java.util.concurrent.atomic.AtomicLong();
     // @kin:link:form:face-pending: {:template "nome.Port.facePending({0})" :arity 1}
-    public static int facePending(int face) { FACE_WANTS.incrementAndGet(); return 0; }
+    // FACE WANTS BY INDEX (B21; the Go half's comment): the count at which
+    // each face index was last asked for; the last slot is an index past the
+    // table, a want of every face.
+    static final int FACE_WANT_SLOTS = 4096;
+    static final java.util.concurrent.atomic.AtomicLongArray FACE_WANT_AT = new java.util.concurrent.atomic.AtomicLongArray(FACE_WANT_SLOTS + 1);
+    public static int facePending(int face) {
+        long n = FACE_WANTS.incrementAndGet();
+        FACE_WANT_AT.accumulateAndGet(face >= 0 && face < FACE_WANT_SLOTS ? face : FACE_WANT_SLOTS, n, Math::max);
+        return 0;
+    }
     /** How many times kin has asked for a pending face so far. */
     public static long faceWants() { return FACE_WANTS.get(); }
+    /** Whether face index {@code face} was asked for after the count was {@code since}. */
+    static boolean faceWantedSince(int face, long since) {
+        return FACE_WANT_AT.get(FACE_WANT_SLOTS) > since
+            || (face >= 0 && face < FACE_WANT_SLOTS && FACE_WANT_AT.get(face) > since);
+    }
 }

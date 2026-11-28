@@ -10,6 +10,7 @@ import (
 	"nome/annot"
 	"nome/boxtree"
 	"nome/bundle"
+	"nome/bundledfonts"
 	"nome/cascade"
 	"nome/cascadeloop"
 	"nome/cq"
@@ -1241,17 +1242,28 @@ func (d *Document) PendingFaces() int {
 // fillFaces fetches every pending face, in order, through the resolve
 // stage's own registry and charge, and unwraps it as `rs-decode-face` does.
 // Indices do not move: a pending face held its place.
-func (d *Document) fillFaces() {
+func (d *Document) fillFaces() { d.fillWanted(-1) }
+
+// fillWanted fills the pending faces kin asked for after the want count was
+// `since` (B21; -1 is every pending face) and answers whether it filled any.
+// A bundled face is filled with them, asked or not: its bytes are linked in
+// and verified once a process, so filling it costs less than the stage run
+// again that leaving it would risk. An optional pack's face never asked for
+// stays pending (16 MB for CJK): no answer of the stage read it, so the
+// stage's answer is the one every face filled would give.
+func (d *Document) fillWanted(since int64) bool {
 	if d.PendingFaces() == 0 {
-		return
+		return false
 	}
+	filled := false
 	res := d.expandResources()
 	res.ChargeFrom(d.resBytes)
 	defer func() { d.resBytes = res.Charged() }()
-	for _, f := range d.faces {
-		if !f.pending {
+	for i, f := range d.faces {
+		if !f.pending || (since >= 0 && !port.FaceWantedSince(i, since) && isPackFace(f.url)) {
 			continue
 		}
+		filled = true
 		fetched := res.Get(f.url)
 		f.pending = false
 		if fetched.Kind != resources.Found {
@@ -1266,24 +1278,35 @@ func (d *Document) fillFaces() {
 		f.Sfnt, f.Kind, f.UnitsPerEm = program, string(kind.V), resolveplan.RpEm(program, result)
 	}
 	// Unit lengths read faces (`uf-viewport-fill`); they are measured again.
-	if d.utSizes != nil {
+	if filled && d.utSizes != nil {
 		d.utSizes, d.utLens = port.NewCells(), port.NewCells()
 	}
+	return filled
+}
+
+// isPackFace is whether a pending face's url is an optional pack's
+// (`Config.FontPack`): a `nome-font:` face past the bundled fourteen.
+func isPackFace(url string) bool {
+	return bundledfonts.BfId([]byte(url)) >= bundledfonts.BfCount()
 }
 
 // withFaces runs one face-reading stage. When kin asked for a face resolve
-// left pending (`face-pending`), every pending face is filled and the stage
-// runs again: its first answer was made without that face.
+// left pending (`face-pending`), the faces it asked for are filled and the
+// stage runs again: its answer was made without them. Again until a run
+// asks for no face still pending; each round fills at least one, so it ends.
+// A want that names no pending face (a face whose fetch failed, or an index
+// another table numbered) fills every pending face, as before B21.
 func (d *Document) withFaces(stage func()) {
 	if d.PendingFaces() == 0 {
 		stage()
 		return
 	}
-	before := port.FaceWants()
-	stage()
-	if port.FaceWants() != before {
-		d.fillFaces()
+	for {
+		before := port.FaceWants()
 		stage()
+		if port.FaceWants() == before || !(d.fillWanted(before) || d.fillWanted(-1)) {
+			return
+		}
 	}
 }
 

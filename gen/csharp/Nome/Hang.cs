@@ -90,10 +90,12 @@ public static class Hang {
     public static int HgPrepare(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cps, nome.Port.Cells owner, int el, nome.Port.Cells @out) {
         // Each character's `hg-kind`, by its own inline's value; EMPTY when
         // no character may hang, the common case. Answers how many may.
+        // B21: NO DOCUMENT-WIDE PRESENCE CHECK HERE. `ut-sparse-any` walks
+        // every sparse row for a slot past the presence table, and this runs
+        // once a broken paragraph: book/192 paid ~4% for it (checkpoint 5).
+        // Each inline's value is a binary search, and a box whose value is
+        // `none` skips its characters' kinds.
         nome.Port.CellsDrop(@out, 0);
-        if (Usedtext.UtSparseAny(rows, Usedtext.UsHangingPunctuation()) == 0) {
-            return 0;
-        }
         int i = 0;
         int last = -1;
         int value = 0;
@@ -109,7 +111,10 @@ public static class Hang {
                 value = Usedtext.UtHangingPunctuation(t, rows, oe);
                 last = box;
             }
-            int k = HgKind(nome.Port.CellsAt(cps, i), value);
+            int k = 0;
+            if (value != 0) {
+                k = HgKind(nome.Port.CellsAt(cps, i), value);
+            }
             if ((k > 0) && (n == 0)) {
                 int z = 0;
                 while (z < i) {
