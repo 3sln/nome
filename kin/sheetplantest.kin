@@ -4,7 +4,7 @@
            [nome.port :refer [cells-at cells-len cells-push]]
            [nome.sheetplan :refer [ip-plan ip-page ip-page-at ip-x ip-y ip-rect
                                    ip-plan-marked ip-plan-folded ip-page-at-sig ip-sheeted
-                                   ip-job-bleed ip-job-marks ip-boxes ip-boxes-on ip-offset]]
+                                   ip-job-bleed ip-job-marks ip-boxes ip-boxes-on ip-boxes-art ip-offset]]
            [nome.impose :refer [im-cut im-fold im-flip-long im-flip-short im-order-sig im-gathering]]
            [nome.pagesize :refer [pz-bleed-auto]]
            [nome.pdfjob :refer [jb-length jb-whole jb-sheet-dim]]
@@ -152,13 +152,16 @@
   (assert-eq (ip-sheeted psheet 2) 0 "past the rows: none")
   (assert-eq (ip-job-bleed psheet) 512 "auto with crop is 6pt")
   (assert-eq (ip-job-marks psheet) 1 "crop only")
-  (assert-eq (ip-boxes boxes (im-cut) 1 100 200 (pz-bleed-auto) 1) 3 "bleed and trim boxes")
+  (assert-eq (ip-boxes boxes (im-cut) 1 100 200 (pz-bleed-auto) 1) 11 "bleed and trim boxes, and marks (8: registration colour)")
   (assert-eq (cells-at boxes 1) 512 "bleed box: the sheet less the band")
   (assert-eq (cells-at boxes 5) 1024 "trim box: the page box, past bleed and band")
   (assert-eq (cells-at boxes 7) 1124 "its right edge")
-  (assert-eq (ip-boxes boxes (im-cut) 2 100 200 0 1) 1 "two pages cut: no one trim box")
+  (assert-eq (ip-boxes boxes (im-cut) 2 100 200 0 1) 9 "two pages cut: no one trim box")
   (assert-eq (ip-boxes-on boxes (im-fold) 2 100 200 0 0 10 20 1) 3 "a chosen sheet writes both")
-  (assert-eq (cells-at boxes 24) 20 "the trim box moved by the offset")))
+  (assert-eq (cells-at boxes 24) 20 "the trim box moved by the offset")
+  (assert-eq (ip-boxes-art boxes (im-cut) 4 100 200 0 0 0 0 0 1) 4 "PDF/X four-up cut: an art box and nothing else")
+  (assert-eq (cells-at boxes 34) 200 "round the 2x2 page boxes: 200 across")
+  (assert-eq (cells-at boxes 35) 400 "and 400 up")))
 
 (deftest test-job-lengths-and-signatures
  (let [^Cells c (new-cells)]
@@ -169,3 +172,39 @@
   (assert-eq (jb-whole c 0 1) 2 "a whole number")
   (assert-eq (jb-whole c 0 3) -1 "not with a point")
   (assert-eq (jb-length c 1 1) -1 "a point alone is no length")))
+
+(deftest test-sheet-plan-quarto-turns-its-head-row
+ (comment "B13: eight pages, one quarto sheet: front 4v 3v / 7 0, back 2v 5v / 1 6.")
+ (let [^Cells sizes (new-cells) ^Cells mapping (new-cells) ^Cells sheets (new-cells)]
+  (ipt-sizes sizes 8 100 200)
+  (assert-eq (ip-plan-folded sizes (im-fold) 4 (im-flip-long) 0 0 0 0 0 0 mapping sheets) 2 "one sheet, two sides")
+  (assert-eq (cells-at sheets 0) 200 "two pages across")
+  (assert-eq (cells-at sheets 1) 400 "two down")
+  (assert-eq (ip-x mapping 0 0) 100 "page zero front bottom right, upright")
+  (assert-eq (ip-y mapping 0 0) 0 "on the bottom row")
+  (assert-eq (ip-x mapping 4 0) 100 "page four front top left, turned: its x0 at the cell's right")
+  (assert-eq (ip-y mapping 4 0) 400 "and its y0 at the cell's top")
+  (assert-eq (ip-x mapping 4 10) 90 "a turned page runs leftward")
+  (assert-eq (ip-page mapping 2) 1 "page two is on the back")
+  (ip-plan-folded sizes (im-fold) 4 (im-flip-short) 0 0 0 0 0 0 mapping sheets)
+  (assert-eq (ip-x mapping 2 0) 100 "short edge: the back turned, page two upright at the bottom right")
+  (assert-eq (ip-x mapping 6 10) 90 "and page six turned at the top left")))
+
+(deftest test-job-sheet-size-by-name
+ (comment "B13: `A4 landscape` is 297 by 210 mm in layout units -- the")
+ (comment "841.88671875 by 595.27734375 pt `@page{size:A4 landscape}` gives;")
+ (comment "a name alone is portrait; A0 is the largest sheet named.")
+ (let [^Cells c (new-cells)]
+  (cells-push c 65) (cells-push c 52) (cells-push c 32) (cells-push c 76) (cells-push c 97)
+  (cells-push c 110) (cells-push c 100) (cells-push c 115) (cells-push c 99) (cells-push c 97)
+  (cells-push c 112) (cells-push c 101)
+  (assert-eq (jb-sheet-dim c 0 12 0) 71841 "A4 landscape across")
+  (assert-eq (jb-sheet-dim c 0 12 1) 50797 "and down")
+  (assert-eq (jb-sheet-dim c 0 2 0) 50797 "A4 alone is portrait")
+  (assert-eq (jb-sheet-dim c 0 11 0) -1 "a misspelt orientation is no sheet")
+  (cells-push c 32) (cells-push c 97) (cells-push c 48)
+  (assert-eq (jb-sheet-dim c 13 2 1) 287607 "A0 is 1189 mm high: 3370.39453125 pt")
+  (cells-push c 32) (cells-push c 108) (cells-push c 97) (cells-push c 110) (cells-push c 100)
+  (cells-push c 115) (cells-push c 99) (cells-push c 97) (cells-push c 112) (cells-push c 101)
+  (assert-eq (jb-sheet-dim c 13 12 0) 287607 "A0 landscape is 1189 mm across")
+  (assert-eq (jb-sheet-dim c 13 12 1) (jb-sheet-dim c 13 2 0) "and its portrait width down")))

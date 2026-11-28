@@ -59,9 +59,13 @@ func main() {
 		}
 		return b
 	}
-	for _, name := range []string{"cmyk-lut16", "cmyk-lut8", "cmyk-mab", "cmyk-xyz16"} {
+	for _, name := range []string{"cmyk-lut16", "cmyk-lut8", "cmyk-mab", "cmyk-xyz16", "cmyk-intents"} {
 		x := port.NewCells()
 		st := cms.CmBuild(cellsOf(read(name+".icc")), x)
+		// B13: the perceptual and saturation transforms, rows of their own.
+		xi := map[string]*port.Cells{"perceptual": port.NewCells(), "saturation": port.NewCells()}
+		check(cms.CmBuildIntent(cellsOf(read(name+".icc")), cms.CmPerceptual(), xi["perceptual"]) == cms.CmOk(), name+": builds perceptual")
+		check(cms.CmBuildIntent(cellsOf(read(name+".icc")), cms.CmSaturation(), xi["saturation"]) == cms.CmOk(), name+": builds saturation")
 		check(st == cms.CmOk(), fmt.Sprintf("%s: builds (status %d)", name, st))
 		if st != cms.CmOk() {
 			continue
@@ -85,7 +89,19 @@ func main() {
 			num := func(s string) float64 { v, _ := strconv.ParseFloat(s, 64); return v }
 			v := port.NewCells()
 			rows++
-			if ins[0] == "srgb" {
+			if xo, ok := xi[ins[0]]; ok {
+				cms.CmRgbQ24(xo, int32(num(ins[1])), int32(num(ins[2])), int32(num(ins[3])), v)
+				bad := ""
+				for i := 0; i < 4; i++ {
+					got := at(v, i) / 16777216 * 100
+					d := math.Abs(got - num(want[i]))
+					worstC = math.Max(worstC, d)
+					if d > 0.05 {
+						bad = fmt.Sprintf("%s %s: channel %d %.4f, lcms %s", name, parts[0], i, got, want[i])
+					}
+				}
+				check(bad == "", bad)
+			} else if ins[0] == "srgb" {
 				cms.CmRgbQ24(x, int32(num(ins[1])), int32(num(ins[2])), int32(num(ins[3])), v)
 				bad := ""
 				for i := 0; i < 4; i++ {

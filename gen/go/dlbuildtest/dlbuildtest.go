@@ -775,6 +775,7 @@ func TestDecorationsBracketTheGlyphs(t *testing.T) {
 	port.CellsPush(runs, 64)
 	port.CellsPush(runs, 88)
 	port.CellsPush(runs, dlbuild.DkSolid())
+	port.CellsPush(runs, 0)
 	port.CellsPush(runs, dlbuild.DkBeneath())
 	port.CellsPush(runs, 0)
 	port.CellsPush(runs, 900)
@@ -782,6 +783,7 @@ func TestDecorationsBracketTheGlyphs(t *testing.T) {
 	port.CellsPush(runs, 64)
 	port.CellsPush(runs, 77)
 	port.CellsPush(runs, dlbuild.DkSolid())
+	port.CellsPush(runs, 0)
 	port.AssertEq(t, dlbuild.DbPage(order, placed, port.NewCells(), frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 3, "two strokes and a run")
 	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlFill(), "the underline first")
 	port.AssertEq(t, displaylist.DlFillColour(tape, 0), 77, "in the decoration colour")
@@ -1667,6 +1669,7 @@ func decoCommands(style int32, tape *port.Cells) int32 {
 	port.CellsPush(runs, 64)
 	port.CellsPush(runs, 77)
 	port.CellsPush(runs, style)
+	port.CellsPush(runs, 0)
 	return dlbuild.DbPage(order, placed, port.NewCells(), frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape)
 }
 

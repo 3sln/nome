@@ -962,11 +962,24 @@ func cmPcsOf(p *port.Cells, at int32) int32 {
 	return CmPcsLab()
 }
 
-func CmBuild(p *port.Cells, x *port.Cells) int32 {
+func CmPerceptual() int32 {
+	return 0
+}
+
+func CmRelative() int32 {
+	return 1
+}
+
+func CmSaturation() int32 {
+	return 2
+}
+
+func CmBuildIntent(p *port.Cells, intent int32, x *port.Cells) int32 {
 	pV := p.V
 	// The transform from sRGB to the CMYK of output profile `p`
-	// (its bytes), into `x`. Answers a `cm-` status; `x` is usable
-	// only on `cm-ok`.
+	// (its bytes) under ICC rendering intent `intent` (`cm-perceptual`,
+	// `cm-relative`, `cm-saturation`), into `x`. Answers a `cm-`
+	// status; `x` is usable only on `cm-ok`.
 	port.CellsDrop(x, 0)
 	if int32(len(pV)) < 132 {
 		return CmNotIcc()
@@ -987,6 +1000,12 @@ func CmBuild(p *port.Cells, x *port.Cells) int32 {
 	var b2a int32 = cmTableOf(p, cmSig(66, 50, 65, 49), cmSig(66, 50, 65, 48))
 	var a2b int32 = cmTableOf(p, cmSig(65, 50, 66, 49), cmSig(65, 50, 66, 48))
 	var srgb *port.Cells = port.NewCells()
+	if intent == CmPerceptual() {
+		b2a = CmTag(p, cmSig(66, 50, 65, 48))
+	}
+	if intent == CmSaturation() {
+		b2a = cmTableOf(p, cmSig(66, 50, 65, 50), cmSig(66, 50, 65, 48))
+	}
 	if b2a < 0 {
 		return CmNoTable()
 	}
@@ -1020,6 +1039,14 @@ func CmBuild(p *port.Cells, x *port.Cells) int32 {
 		}
 		port.CellsSet(x, 6, port.CellsLen(x))
 	}
+	// lcms2's forced BPC: a v4 profile's perceptual or saturation
+	// black, from sRGB's black, XYZ nought (`x[7]`, three cells).
+	if (cmU8(p, 8) >= 4) && (intent != CmRelative()) {
+		port.CellsSet(x, 7, port.CellsLen(x))
+		port.CellsPush(x, 56371)
+		port.CellsPush(x, 58269)
+		port.CellsPush(x, 48151)
+	}
 	port.CellsSet(x, 3, port.CellsLen(x))
 	var m int32 = 0
 	for m < (CmMemoSize() * 5) {
@@ -1027,6 +1054,11 @@ func CmBuild(p *port.Cells, x *port.Cells) int32 {
 		m += 1
 	}
 	return CmOk()
+}
+
+func CmBuild(p *port.Cells, x *port.Cells) int32 {
+	// `cm-build-intent` relative colorimetric, PDF's default intent.
+	return CmBuildIntent(p, CmRelative(), x)
 }
 
 func CmRgbQ24(x *port.Cells, r int32, g int32, b int32, v *port.Cells) int32 {
@@ -1041,6 +1073,22 @@ func CmRgbQ24(x *port.Cells, r int32, g int32, b int32, v *port.Cells) int32 {
 	for row < 3 {
 		port.CellsPush(v, cmRat(((int64(xV[m+(row*3)])*int64(lr))+(int64(xV[(m+(row*3))+1])*int64(lg)))+(int64(xV[(m+(row*3))+2])*int64(lb)), int64(65536)))
 		row += 1
+	}
+	var bpc int32 = xV[7]
+	if bpc >= 0 {
+		var axis int32 = 0
+		for axis < 3 {
+			var white int32 = 16777216
+			var c int32 = port.CellsAt(v, axis)
+			if axis == 0 {
+				white = cmWx()
+			}
+			if axis == 2 {
+				white = cmWz()
+			}
+			port.CellsSet(v, axis, c+cmRat((int64(white)-int64(c))*int64(xV[bpc+axis]), int64(white)))
+			axis += 1
+		}
 	}
 	var pcs int32 = xV[0]
 	if pcs != CmPcsXyz() {

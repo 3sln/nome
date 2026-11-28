@@ -521,9 +521,22 @@
 ;; for a folded one is the fold. A saddle-stitched folio is four pages per
 ;; sheet, two on each side, and the outermost sheet carries the first and last
 ;; pages: fold the stack in half and the pages come out in order. That is the
-;; one imposition every print engine must do and it is the one defined here;
-;; a quarto or an octavo signature folds twice or three times and its order is
-;; not this formula, so `im-ordered` says so rather than answering wrongly.
+;; one imposition every print engine must do.
+;;
+;; B13: AND THE QUARTO AND THE OCTAVO, which fold twice and three times. A
+;; quarto is a 2x2 side (four-up), an octavo a 4x2 one (eight-up): `im-rows`'
+;; most nearly square grid is already the press sheet's. Their order is not a
+;; formula but THE FOLDS SIMULATED, written down as a table a side (`im-local`)
+;; and checked in `bb impose` against an independent simulation that folds the
+;; sheet and reads the stack back: a quarto folds its head first (the top row
+;; goes behind, head to head) and then its spine; an octavo folds its middle,
+;; then its head, then its spine, each time the left or upper half going
+;; under. So the TOP ROW OF A TWO-ROW SIDE IS PRINTED UPSIDE DOWN
+;; (`im-turned`) -- after the head fold it is upright again -- and a sheet's
+;; `2*up` pages split in two runs, the first half at the front of its
+;; gathering and the second at the back, which for the folio is the formula
+;; above. Other counts (three-up, six-up, sixteen-up) fold in ways this does
+;; not define, and `im-ordered` still says so rather than answering wrongly.
 
 (defn ^:pub ^I32 im-sides [^I32 mode]
   (comment "A cut sheet is printed on one side -- the pages are cut apart,")
@@ -535,11 +548,63 @@
 
 (defn ^:pub ^I32 im-ordered [^I32 mode ^I32 up]
   (comment "Whether the page order for this mode and count is defined here.")
-  (comment "Folding is defined for the folio and nothing else.")
+  (comment "Folding is defined for the folio, the quarto and the octavo.")
   (if (== mode (im-fold))
-    (if (!= (im-slots up) 2)
-      (return 0)))
+    (let [^I32 s (im-slots up)]
+      (if (and (!= s 2) (and (!= s 4) (!= s 8)))
+        (return 0))))
   (return 1))
+
+(defn ^:pub ^I32 im-sheet-pages [^I32 mode ^I32 up]
+  (comment "The pages one folded sheet holds, both sides: four for a folio,")
+  (comment "eight for a quarto, sixteen for an octavo. A cut sheet's one side.")
+  (if (== mode (im-fold))
+    (return (* 2 (im-slots up))))
+  (return (im-slots up)))
+
+(defn ^:pub ^I32 im-local [^I32 up ^I32 side ^I32 at]
+  (comment "B13: which of a folded sheet's own pages, 0 to `2*up - 1`, the")
+  (comment "logical slot `at` of `side` carries -- the fold simulated (see")
+  (comment "above), slots in reading order, the back as the long-edge flip")
+  (comment "leaves it. -1 for a count that is not a folio, quarto or octavo.")
+  (let [^I32 s (im-slots up) ^I32 k (+ (* side s) at)]
+    (if (== s 2)
+      (do (if (== k 0) (return 3)) (if (== k 1) (return 0))
+          (if (== k 2) (return 1)) (if (== k 3) (return 2))))
+    (if (== s 4)
+      (do (if (== k 0) (return 4)) (if (== k 1) (return 3))
+          (if (== k 2) (return 7)) (if (== k 3) (return 0))
+          (if (== k 4) (return 2)) (if (== k 5) (return 5))
+          (if (== k 6) (return 1)) (if (== k 7) (return 6))))
+    (if (== s 8)
+      (do (if (== k 0) (return 4)) (if (== k 1) (return 11))
+          (if (== k 2) (return 8)) (if (== k 3) (return 7))
+          (if (== k 4) (return 3)) (if (== k 5) (return 12))
+          (if (== k 6) (return 15)) (if (== k 7) (return 0))
+          (if (== k 8) (return 6)) (if (== k 9) (return 9))
+          (if (== k 10) (return 10)) (if (== k 11) (return 5))
+          (if (== k 12) (return 1)) (if (== k 13) (return 14))
+          (if (== k 14) (return 13)) (if (== k 15) (return 2))))
+    (return -1)))
+
+(defn ^:pub ^I32 im-turned [^I32 mode ^I32 up ^I32 at]
+  (comment "B13: 1 when a folded side's logical slot `at` is printed upside")
+  (comment "down: the top row of a two-row side, which the head fold turns")
+  (comment "upright (the folio has one row and no head fold).")
+  (if (and (== mode (im-fold)) (> (im-rows up) 1))
+    (if (== (im-slot-row at up) 0)
+      (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 im-bifolium [^I32 up ^I32 local]
+  (comment "B13: how many conjugate leaves of its own sheet lie outside a")
+  (comment "folded sheet's page `local` at the spine: a sheet of `P` pages is")
+  (comment "`P/4` bifolia nested in each other, the first and last pages on")
+  (comment "the outermost -- nought for every folio page.")
+  (let [^I32 p (* 2 (im-slots up))]
+    (if (< local (quot p 2))
+      (return (quot local 2)))
+    (return (quot (- (- p 1) local) 2))))
 
 (defn ^:pub ^I32 im-leaves [^I32 n]
   (comment "The pages a folded stack has once it is padded: a multiple of")
@@ -550,11 +615,19 @@
     (return 0))
   (return (* (quot (+ n 3) 4) 4)))
 
+(defn ^:pub ^I32 im-leaves-of [^I32 mode ^I32 up ^I32 n]
+  (comment "B13: the same padding for any folded sheet: a multiple of the")
+  (comment "pages one sheet holds -- four, eight or sixteen.")
+  (let [^I32 per (im-sheet-pages mode up)]
+    (if (or (<= n 0) (<= per 0))
+      (return 0))
+    (return (* (quot (+ n (- per 1)) per) per))))
+
 (defn ^:pub ^I32 im-sheets [^I32 mode ^I32 up ^I32 n]
   (if (<= n 0)
     (return 0))
   (if (== mode (im-fold))
-    (return (quot (im-leaves n) 4)))
+    (return (quot (im-leaves-of mode up n) (im-sheet-pages mode up))))
   (return (quot (+ n (- (im-slots up) 1)) (im-slots up))))
 
 (defn ^:pub ^I32 im-reverse [^I32 slot ^I32 up]
@@ -574,23 +647,28 @@
     (return 1))
   (return 0))
 
-(defn ^:pub ^I32 im-gathering [^I32 n ^I32 sig ^I32 sheet ^I32 field]
+(defn ^:pub ^I32 im-gathering-of [^I32 up ^I32 n ^I32 sig ^I32 sheet ^I32 field]
   (comment "P6.6: which gathering a folded sheet is in, as three numbers:")
   (comment "field 0 the first page index of its gathering, 1 its pages")
-  (comment "(four a sheet), 2 the sheet's place in it counted from the")
+  (comment "(`2*up` a sheet), 2 the sheet's place in it counted from the")
   (comment "outside. `sig` sheets a gathering; 0 is one gathering of all of")
-  (comment "them -- the folio stack, its first page 0 and its pages")
-  (comment "`im-leaves`. The last gathering holds what is left, and the")
+  (comment "them -- the folded stack, its first page 0 and its pages")
+  (comment "`im-leaves-of`. The last gathering holds what is left, and the")
   (comment "blank padding stays at the end of the job, so a gathering's")
   (comment "pages are a run of the padded sequence.")
-  (let [^I32 total (quot (im-leaves n) 4) ^:mut ^I32 per sig]
+  (let [^I32 per-sheet (im-sheet-pages (im-fold) up)
+        ^I32 total (quot (im-leaves-of (im-fold) up n) per-sheet) ^:mut ^I32 per sig]
     (if (or (<= per 0) (> per total)) (set per total))
     (let [^I32 g (quot sheet per) ^I32 first (* g per)
           ^:mut ^I32 count per]
       (if (> (+ first count) total) (set count (- total first)))
-      (if (== field 0) (return (* first 4)))
-      (if (== field 1) (return (* count 4)))
+      (if (== field 0) (return (* first per-sheet)))
+      (if (== field 1) (return (* count per-sheet)))
       (return (- sheet first)))))
+
+(defn ^:pub ^I32 im-gathering [^I32 n ^I32 sig ^I32 sheet ^I32 field]
+  (comment "The folio's gathering (`im-gathering-of` two-up).")
+  (return (im-gathering-of 2 n sig sheet field)))
 
 (defn ^:pub ^I32 im-order-sig [^I32 mode ^I32 up ^I32 n ^I32 sheet ^I32 side
                            ^I32 slot ^I32 flip ^I32 sig]
@@ -622,20 +700,19 @@
     (if (== (im-flipped side flip) 1)
       (set at (im-reverse slot up)))
     (if (== mode (im-fold))
-      (do (let [^I32 base (im-gathering n sig sheet 0)
-                ^I32 leaves (im-gathering n sig sheet 1)
-                ^I32 local (im-gathering n sig sheet 2)
+      (do (let [^I32 base (im-gathering-of up n sig sheet 0)
+                ^I32 leaves (im-gathering-of up n sig sheet 1)
+                ^I32 local (im-gathering-of up n sig sheet 2)
+                ^I32 half (im-slots up)
+                ^I32 j (im-local up side at)
                 ^:mut ^I32 page -1]
-            (comment "The folio's formula within the sheet's gathering.")
-            (if (== side 0)
-              (do (if (== at 0)
-                    (set page (+ base (- (- leaves 1) (* 2 local)))))
-                  (if (== at 1)
-                    (set page (+ base (* 2 local)))))
-              (do (if (== at 0)
-                    (set page (+ base (+ (* 2 local) 1))))
-                  (if (== at 1)
-                    (set page (+ base (- (- leaves 2) (* 2 local)))))))
+            (comment "The sheet's own page `j`: its first half runs on from")
+            (comment "the sheets outside it at the front of the gathering, its")
+            (comment "second half runs back from theirs at the end -- the")
+            (comment "folio's `2i` and `L-1-2i` when a half is two pages.")
+            (if (< j half)
+              (set page (+ base (+ (* local half) j)))
+              (set page (+ base (+ (- leaves (* (+ local 1) half)) (- j half)))))
             (if (>= page n)
               (return -1))
             (return page))))
@@ -732,4 +809,28 @@
                             (set side (+ side 1)))))
                     (set sheet (+ sheet 1)))))
             (set flip (+ flip 1)))))
+    (comment "B13: the quarto's and the octavo's order and turns, over a")
+    (comment "stack of thirty-five in one gathering and in two-sheet ones.")
+    (let [^:mut ^I32 fup 4]
+      (while (<= fup 8)
+        (do (let [^:mut ^I32 fflip 0]
+              (while (<= fflip 1)
+                (do (let [^:mut ^I32 fsig 0]
+                      (while (<= fsig 2)
+                        (do (let [^:mut ^I32 fsheet 0]
+                              (while (< fsheet (im-sheets (im-fold) fup 35))
+                                (do (let [^:mut ^I32 fside 0]
+                                      (while (< fside 2)
+                                        (do (let [^:mut ^I32 fslot 0]
+                                              (while (< fslot fup)
+                                                (do (set acc (+ (* acc 31)
+                                                                (+ (im-order-sig (im-fold) fup 35 fsheet fside fslot fflip fsig) 2)))
+                                                    (set acc (+ (* acc 3) (im-turned (im-fold) fup fslot)))
+                                                    (set acc (+ (* acc 5) (im-bifolium fup (im-local fup fside fslot))))
+                                                    (set fslot (+ fslot 1)))))
+                                            (set fside (+ fside 1)))))
+                                    (set fsheet (+ fsheet 1)))))
+                            (set fsig (+ fsig 2)))))
+                    (set fflip (+ fflip 1)))))
+            (set fup (+ fup 4)))))
     (return acc)))

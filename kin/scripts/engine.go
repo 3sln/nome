@@ -2164,8 +2164,10 @@ func main() {
         refused:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
         cfg.Setting("n-up","2").Setting("pdf-ua","yes");e=nomeapi.New(cfg)
         check("imposition tagged: named refusal",refused(func(){e.Render(source.String(),medium)}),"imposition-tagged-pdf")
-        cfg.Setting("pdf-ua","no").Setting("n-up","4").Setting("imposition","fold");e=nomeapi.New(cfg)
-        check("imposition fold four-up: named refusal",refused(func(){e.Render(source.String(),medium)}),"imposition-unsupported-fold")
+        // B13: four-up and eight-up folds are the quarto and the octavo now;
+        // six-up (3x2) folds in no way nome.impose defines.
+        cfg.Setting("pdf-ua","no").Setting("n-up","6").Setting("imposition","fold");e=nomeapi.New(cfg)
+        check("imposition fold six-up: named refusal",refused(func(){e.Render(source.String(),medium)}),"imposition-unsupported-fold")
         cfg.Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex").Setting("pdf-ua","no");nomeapi.New(cfg)
     }
 
@@ -2275,7 +2277,28 @@ func main() {
         // as artifacts, so PDF/UA stays open to it.
         pdf,why:=render(page("@page{marks:crop cross;bleed:6pt}"),"pdf-ua","yes")
         check("P6.6 tagged: renders",why,"")
-        check("P6.6 tagged: boxes, no Form, marks as artifacts",fmt.Sprint(bytes.Count(pdf,[]byte("/TrimBox [12 12 84 60]")),bytes.Count(pdf,[]byte("/Subtype /Form")),inStreams(pdf,"/Artifact BMC q 0 G")),"3 0 3")
+        check("P6.6 tagged: boxes, no Form, marks as artifacts",fmt.Sprint(bytes.Count(pdf,[]byte("/TrimBox [12 12 84 60]")),bytes.Count(pdf,[]byte("/Subtype /Form")),inStreams(pdf,"/Artifact BMC q /All CS 1 SCN")),"3 0 3")
+        // B13: the marks are REGISTRATION COLOUR, ISO 32000-1 8.6.6.4's
+        // `/Separation /All` (every plate), grey as the alternate: each marked
+        // side names the space once and strokes in it; an unmarked page and a
+        // bleed-only one name nothing.
+        reg:="/ColorSpace << /All [ /Separation /All /DeviceGray << /FunctionType 2 /Domain [ 0 1 ] /C0 [ 1 ] /C1 [ 0 ] /N 1 >> ] >>"
+        check("B13 registration: one-up, every marked page",fmt.Sprint(bytes.Count(pdf,[]byte(reg)),inStreams(pdf," 0 G ")),"3 0")
+        pdf,_=render(page("@page{bleed:3pt}"))
+        check("B13 registration: no marks, no space",fmt.Sprint(bytes.Count(pdf,[]byte("/Separation"))),"0")
+        pdf,_=render(page("@page:first{marks:cross}"))
+        check("B13 registration: only the marked page",fmt.Sprint(bytes.Count(pdf,[]byte(reg)),inStreams(pdf,"/All CS 1 SCN")),"1 1")
+        pdf,_=render(page("@page{marks:crop}"),"imposition","fold","n-up","2")
+        check("B13 registration: a folded sheet side",fmt.Sprint(bytes.Count(pdf,[]byte(reg)),inStreams(pdf,"/All CS 1 SCN")),"2 2")
+        // A Separation /All with a DeviceGray alternate keeps a marked page
+        // PDF/A-2a and PDF/UA-1 (ISO 19005-2 6.2.4.4, one array for the name).
+        if need("verapdf","B13 registration veraPDF"){
+            tagged,_:=render(`<!doctype html><html lang=en><head><title>Marks</title><style>@page{size:A6;margin:10mm;marks:crop cross;bleed:3mm}</style></head><body><p>hello</p></body></html>`,"conformance","PDF/A-2a","pdf-ua","yes")
+            f,err:=os.CreateTemp("","nome-engine-reg-*.pdf");if err!=nil{panic(err)};f.Write(tagged);f.Close();defer os.Remove(f.Name())
+            vera:=func(flavour string)string{out,_:=exec.Command("verapdf","--flavour",flavour,f.Name()).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);if m==nil{return "no report"};return string(m[1])}
+            check("B13 registration: veraPDF PDF/A-2a and PDF/UA-1 on a marked page",vera("2a")+" "+vera("ua1")+" "+fmt.Sprint(bytes.Contains(tagged,[]byte("/Separation /All"))),"true true true")
+            reset()
+        }
         // Folded jobs (nome.pdfjob settings). Twelve 72x48pt pages; the
         // placements in sheet-side order (front left, front right, back
         // left, back right), from each side's `/ImN Do`. One gathering is the
@@ -2309,6 +2332,64 @@ func main() {
         // 6pt toward the fold, sheet 2 12pt; the outer sheet stays.
         pdf,why=render(twelve.String(),"imposition","fold","n-up","2","creep","6pt")
         check("P6.6 creep: x per placement",why+placed(pdf),"11@0 0@72 1@0 10@72 9@6 2@66 3@6 8@66 7@12 4@60 5@12 6@60")
+        // B13: THE QUARTO AND THE OCTAVO, the folds simulated (`im-local`,
+        // checked against an independent simulation in `bb impose`). A quarto
+        // side is 2x2 and its top row is printed upside down (`v`, a `-1 0 0
+        // -1` placement); sixteen pages are two nested sheets in one
+        // gathering, the outer holding 0-3 and 12-15: front 12v 3v | 15 0,
+        // back 2v 13v | 1 14 (0 backs 1 and 3 backs 2 under the long-edge
+        // flip: slot 3 is behind slot 2); the inner 8v 7v | 11 4, 6v 9v | 5
+        // 10. An octavo is one 4x2 sheet of sixteen. A short-edge flip turns
+        // the back half a turn: the outer back reads 14v 1v | 13 2.
+        var sixteen strings.Builder
+        sixteen.WriteString(`<!doctype html><style>@page{size:96px 64px;margin:0}body{margin:0}p{margin:0;break-after:page}</style>`)
+        for i:=1;i<=16;i++ {fmt.Fprintf(&sixteen,"<p>%d</p>",i)}
+        turnedAt:=func(pdf []byte) string {
+            var out []string
+            for _,s:=range regexp.MustCompile(`(?s)stream\r?\n(.*?)endstream`).FindAllSubmatch(pdf,-1) {
+                body:=s[1]
+                if r,err:=zlib.NewReader(bytes.NewReader(body));err==nil {if b,err:=io.ReadAll(r);err==nil {body=b}}
+                for _,m:=range regexp.MustCompile(`(-?1) 0 0 (-?1) ([-0-9.]+) [-0-9.]+ cm /Im(\d+) Do`).FindAllSubmatch(body,-1) {
+                    t:=string(m[4]);if string(m[1])=="-1" {t+="v"};out=append(out,t+"@"+string(m[3]))}
+            }
+            return strings.Join(out," ")
+        }
+        turnOrder:=func(pdf []byte) string {return regexp.MustCompile(`@[-0-9.]+`).ReplaceAllString(turnedAt(pdf),"")}
+        for _,row:=range []struct{name,up,duplex,want string}{
+            {"quarto","4","","12v 3v 15 0 2v 13v 1 14 8v 7v 11 4 6v 9v 5 10"},
+            {"octavo","8","","4v 11v 8v 7v 3 12 15 0 6v 9v 10v 5v 1 14 13 2"},
+            {"quarto short-edge","4","flip-short-edge","12v 3v 15 0 14v 1v 13 2 8v 7v 11 4 10v 5v 9 6"},
+        } {
+            kv:=[]string{"imposition","fold","n-up",row.up}
+            if row.duplex!="" {kv=append(kv,"duplex",row.duplex)}
+            pdf,why:=render(sixteen.String(),kv...)
+            check("B13 "+row.name+": order and turns",why+turnOrder(pdf),row.want)
+        }
+        // Quarto creep, 6pt a bifolium outside the page at its spine: a
+        // quarto sheet is two bifolia, so the outer sheet's inner pages (3, 12,
+        // 2, 13) move 6pt and the inner sheet's 18 and 12. A turned page's x
+        // is its cell's right edge; an even column's spine is to its right.
+        pdf,why=render(sixteen.String(),"imposition","fold","n-up","4","creep","6pt")
+        check("B13 quarto creep: x per placement",why+turnedAt(pdf),"12v@78 3v@138 15@0 0@72 2v@78 13v@138 1@0 14@72 8v@90 7v@126 11@12 4@60 6v@90 9v@126 5@12 10@60")
+        // An octavo has two spines on a side, between columns 0|1 and 2|3:
+        // an even column moves right and an odd one left, by its depth in
+        // bifolia (`im-bifolium`: page j of sixteen is min(j/2, (15-j)/2)).
+        pdf,why=render(sixteen.String(),"imposition","fold","n-up","8","creep","6pt")
+        check("B13 octavo creep: x per placement",why+turnedAt(pdf),"4v@84 11v@132 8v@234 7v@270 3@6 12@66 15@144 0@216 6v@90 9v@126 10v@228 5v@276 1@0 14@72 13@150 2@210")
+        // `sheet-size` by name: css-page-3 7.1's names and A2-A0, portrait
+        // unless `landscape` (A4 is 210x297mm = 595.27734375x841.88671875pt in
+        // layout units, as `@page{size:A4}` is). A bad name or orientation
+        // refuses by name.
+        pdf,why=render(sixteen.String(),"imposition","fold","n-up","8","sheet-size","a4 Landscape")
+        check("B13 sheet-size A4 landscape",why+fmt.Sprint(bytes.Count(pdf,[]byte("/MediaBox [0 0 841.88671875 595.27734375]"))),"2")
+        pdf,why=render(page(""),"sheet-size","A2")
+        check("B13 sheet-size A2",why+fmt.Sprint(bytes.Count(pdf,[]byte("/MediaBox [0 0 1190.5"))),"3")
+        pdf,why=render(page(""),"sheet-size","letter landscape")
+        check("B13 sheet-size letter landscape",why+fmt.Sprint(bytes.Count(pdf,[]byte("/MediaBox [0 0 792 612]"))),"3")
+        for _,bad:=range []string{"A3 sideways","A6","A3 landscape landscape"} {
+            _,why=render(page(""),"sheet-size",bad)
+            check("B13 sheet-size="+bad+": refused by name",fmt.Sprint(strings.Contains(why,"`sheet-size`")),"true")
+        }
         // A chosen sheet, 300x201pt (whole layout units): the 144x48 block at
         // (78, 76.5), its trim and bleed boxes there; one-up, the 72x48 page at
         // (114, 76.5). Too small refuses; tagged one-up on a chosen sheet
@@ -2436,6 +2517,11 @@ func main() {
         under:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="color:device-cmyk(0 0 0 1);text-decoration:underline">u</p><p style="color:device-cmyk(0 0 0 1);text-decoration:underline #ff0000">v</p>`),medium))
         check("B13: an underline in currentcolor is the text's ink",fmt.Sprint(strings.Count(under,"0 0 0 1 k\n")),"3")
         check("B13: an underline in its own colour stays sRGB",fmt.Sprint(strings.Contains(under,"0.99609375 0 0 rg\n")),"true")
+        // B13 (P5.7 leaf): a decoration given its OWN device-cmyk() is that
+        // ink, over sRGB text and over another ink; a line-through too.
+        own:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="color:#000;text-decoration:underline device-cmyk(1 0 0 0)">w</p><p style="color:device-cmyk(0 0 0 1);text-decoration:line-through device-cmyk(0 0.5 0 0)">x</p>`),medium))
+        check("B13: an underline in its own device-cmyk() is its ink",fmt.Sprint(strings.Count(own,"1 0 0 0 k\n"),strings.Count(own,"0 0.5 0 0 k\n")),"1 1")
+        check("B13: its naive sRGB is not written",fmt.Sprint(strings.Contains(own,"0 0.99609375 0.99609375 rg\n")),"false")
         png:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(doc("",`<p style="background:device-cmyk(0 1 1 0)">x</p>`),medium)
         check("B13: PNG output draws device-cmyk() as css-color-5's naive red",fmt.Sprint(len(png)>0),"true")
         // Conversion.
@@ -2486,6 +2572,49 @@ func main() {
             out,_:=exec.Command("python3",filepath.Join(os.Args[1],"..","..","kin","scripts","pdfxcheck.py"),tmpPDF(marked),"4").CombinedOutput()
             check("D1378: the PDF/X checklist passes a marked page",strings.TrimSpace(string(out)),"ok")
         }
+        // B13: PDF/X WITH IMPOSITION, which D1376 refused (`pdfx-imposition`)
+        // until the boxes existed. A folio of marked pages: each side's
+        // TrimBox is the folded block (two 72x48 pages, 12pt in), its BleedBox
+        // the sheet less the band, and no second TrimBox. A cut four-up sheet
+        // is four finished pages and so no TrimBox (D673): PDF/X's `TrimBox or
+        // ArtBox` is met by an ArtBox round its page boxes, here the whole
+        // 144x96 sheet. A quarto under PDF/X-1a passes the checklist too.
+        fdoc:=func(rule string,n int)string{var b strings.Builder;for i:=1;i<=n;i++{fmt.Fprintf(&b,"<p style=\"margin:0;break-after:page;color:#336699\">%d</p>",i)};return doc(dated,`<style>@page{size:96px 64px;margin:0;`+rule+`}body{margin:0}</style>`)+b.String()}
+        xjob:=func(x string,kv ...string)*nomeapi.Config{c:=xcfg(x);for i:=0;i+1<len(kv);i+=2{c.Setting(kv[i],kv[i+1])};return c}
+        var folio,cut4,quarto []byte
+        why:=refused(func(){folio=nomeapi.New(xjob("PDF/X-4","imposition","fold","n-up","2")).Render(fdoc("marks:crop cross;bleed:6pt",4),medium)})
+        check("B13: PDF/X-4 folio with marks: boxes",why+fmt.Sprint(bytes.Count(folio,[]byte("/TrimBox")),bytes.Count(folio,[]byte("/TrimBox [12 12 156 60]")),bytes.Count(folio,[]byte("/BleedBox [6 6 162 66]")),bytes.Count(folio,[]byte("/ArtBox"))),"no refusal2 2 2 0")
+        why=refused(func(){cut4=nomeapi.New(xjob("PDF/X-1a","imposition","cut","n-up","4")).Render(fdoc("",8),medium)})
+        check("B13: PDF/X-1a cut four-up: an ArtBox, no TrimBox",why+fmt.Sprint(bytes.Count(cut4,[]byte("/ArtBox [0 0 144 96]")),bytes.Count(cut4,[]byte("/TrimBox"))),"no refusal2 0")
+        why=refused(func(){quarto=nomeapi.New(xjob("PDF/X-1a","imposition","fold","n-up","4","sheet-size","A4 landscape")).Render(fdoc("marks:crop",8),medium)})
+        check("B13: PDF/X-1a quarto on a named sheet: one TrimBox a side",why+fmt.Sprint(bytes.Count(quarto,[]byte("/TrimBox")),bytes.Count(quarto,[]byte("/MediaBox [0 0 841.88671875 595.27734375]"))),"no refusal2 2")
+        if need("qpdf","B13 PDF/X imposed"){
+            for _,c:=range []struct{name,x string;pdf []byte}{{"folio","4",folio},{"cut four-up","1a",cut4},{"quarto","1a",quarto}}{
+                out,_:=exec.Command("python3",filepath.Join(os.Args[1],"..","..","kin","scripts","pdfxcheck.py"),tmpPDF(c.pdf),c.x).CombinedOutput()
+                check("B13: the PDF/X checklist passes an imposed "+c.name,strings.TrimSpace(string(out)),"ok")
+            }
+        }
+        nomeapi.New(nomeapi.NewConfig().Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex"))
+        // B13: THE RENDERING INTENT of the conversion (`rendering-intent`):
+        // test/icc/cmyk-intents.icc's three B2A tables differ, and lcms2's
+        // `transicc -t0/-t1/-t2` says rgb(128,64,200) is 33.6889 61.1734
+        // 3.8148 16.7239, 39.4522 71.5343 4.4144 18.7045 and 47.5715 79.9634
+        // 2.2873 10.4936 per cent -- in thousandths, the `k` below. Unset is
+        // relative colorimetric (ISO 32000-1 8.6.5.8's default).
+        ri:=doc(dated,`<p style="color:rgb(128,64,200)">ink</p>`)
+        for _,row:=range []struct{intent,want string}{
+            {"","0.395 0.715 0.044 0.187 k"},
+            {"perceptual","0.337 0.612 0.038 0.167 k"},
+            {"relative-colorimetric","0.395 0.715 0.044 0.187 k"},
+            {"saturation","0.476 0.8 0.023 0.105 k"},
+        }{
+            c:=nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk-intents.icc"))
+            if row.intent!="" {c.Setting("rendering-intent",row.intent)}
+            var pdf []byte
+            why:=refused(func(){pdf=nomeapi.New(c).Render(ri,medium)})
+            check("B13: rendering-intent "+row.intent+": the ink",why+fmt.Sprint(strings.Contains(ops(pdf),row.want)),"no refusaltrue")
+        }
+        check("B13: rendering-intent absolute-colorimetric is refused by name",refused(func(){nomeapi.NewConfig().Setting("rendering-intent","absolute-colorimetric")}),"`rendering-intent` takes perceptual, relative-colorimetric or saturation")
         x1:=nomeapi.New(xcfg("PDF/X-1a")).Render(page,medium)
         check("B13: PDF/X-1a's Info names it twice",fmt.Sprint(bytes.Contains(x1,[]byte("/GTS_PDFXVersion (PDF/X-1a:2003) /GTS_PDFXConformance (PDF/X-1a:2003) /Trapped /False"))),"true")
         check("B13: PDF/X-1a is a classic cross-reference table",fmt.Sprint(bytes.Contains(x1,[]byte("\nxref\n")),bytes.Contains(x1,[]byte("/XRef"))),"true false")

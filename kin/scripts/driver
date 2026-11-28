@@ -554,6 +554,39 @@ PY
     done
   done
 done
+# B13: IMPOSED JOBS, byte for byte in four hosts (the D1377 pattern): a
+# PDF/X-4 quarto of report.html on a named A3 landscape sheet with creep,
+# converted perceptually through the v4 `mBA ` profile (lcms2's forced BPC), a
+# PDF/X-1a cut four-up of invoice.html (no TrimBox, an ArtBox), both CMYK and
+# read back by the checklist; and doc.html's `marks: crop` as an octavo in
+# one-sheet signatures, the marks in registration colour on every side.
+for spec in "report.html|color-conversion=cmyk;pdf-x=PDF/X-4;output-condition=FOGRA39;imposition=fold;n-up=4;sheet-size=A3 landscape;creep=0.1mm;rendering-intent=perceptual|4" \
+            "invoice.html|color-conversion=cmyk;pdf-x=PDF/X-1a;output-condition=FOGRA39;n-up=4|1a" \
+            "doc.html|imposition=fold;n-up=8;signature=1|"; do
+  name=${spec%%|*}; rest=${spec#*|}; xpart=${rest#*|}
+  doc="$repo/test/driver/render/$name"
+  root="$repo/test"
+  export NOME_JOB_SETTINGS="${rest%%|*}"
+  export NOME_OUTPUT_INTENT="$repo/test/icc/cmyk-mab.icc"
+  label="--stage=render imposed $name ${rest%%|*}"
+  run --stage=render
+  compare "$label" assert
+  others "$label" --stage=render
+  [ -n "$xpart" ] || continue
+  if ! command -v qpdf > /dev/null; then
+    echo "  SKIP $label: qpdf not on PATH"
+    [ -z "$NOME_REQUIRE_TOOLS" ] || fails=$((fails+1))
+    continue
+  fi
+  python3 - "$out/go.txt" "$out/pdfx.pdf" <<'PY'
+import sys
+v = [int(x) for x in open(sys.argv[1]).read().split()]
+open(sys.argv[2], "wb").write(bytes(v[1:1 + v[0]]))
+PY
+  pdfx=$(python3 kin/scripts/pdfxcheck.py "$out/pdfx.pdf" "$xpart" 2>&1 || true)
+  if [ "$pdfx" = ok ]; then echo "  ok   $label: the PDF/X checklist"
+  else echo "  FAIL $label: the PDF/X checklist: $pdfx"; fails=$((fails+1)); fi
+done
 unset NOME_JOB_SETTINGS NOME_OUTPUT_INTENT
 doc=$keepdoc root=$keeproot
 # Refusals are named in kin and must reach every public host API.

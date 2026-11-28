@@ -237,7 +237,7 @@ pub fn tx_deco_colour(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
     return tx_cell(texts, r#box, 9, 0);
 }
 pub fn dk_stride() -> i32 {
-    return 7;
+    return 8;
 }
 pub fn dk_beneath() -> i32 {
     return 0;
@@ -531,9 +531,13 @@ pub(crate) fn db_stroke(runs: &mut crate::port::Cells, r: i32, x: i32, y: i32, s
     let sh: i32 = crate::port::cells_at(runs, r + 4);
     let colour: i32 = crate::port::cells_at(runs, r + 5);
     let style: i32 = crate::port::cells_at(runs, r + 6);
-    let space: i32 = cy_keep(space0, colour);
+    let mut space: i32 = cy_keep(space0, colour);
     // B13: the box's text ink only where the stroke IS
-    // its text's colour (`currentcolor`, the initial value).
+    // its text's colour (`currentcolor`, the initial value),
+    // and the stroke's own ink where it was given one.
+    if crate::port::cells_at(runs, r + 7) > 0 {
+        space = crate::port::cells_at(runs, r + 7);
+    }
     if style == dk_wavy() {
         db_wave(quad, sx, sy, sw, sh);
         dl_put_fill(tape, ra_nonzero(), space, colour, quad);

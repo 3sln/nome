@@ -2199,7 +2199,7 @@ func pdBlendResources(out *port.Cells, forms *port.Cells) int32 {
 	return 0
 }
 
-func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32, forms *port.Cells, ffirst int32) int32 {
+func pdResourcesReg(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32, forms *port.Cells, ffirst int32, reg int32) int32 {
 	fontsV := fonts.V
 	alphasV := alphas.V
 	patternsV := patterns.V
@@ -2339,9 +2339,17 @@ func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobject
 		pdfwrite.PwDictClose(out)
 		pdfwrite.PwSpace(out)
 	}
+	// B13: a side with printer's marks names their registration colour.
+	if reg == 1 {
+		sheetplan.IpWriteRegistration(out)
+	}
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwSpace(out)
 	return 1
+}
+
+func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32, forms *port.Cells, ffirst int32) int32 {
+	return pdResourcesReg(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0)
 }
 
 func pdNForm(out *port.Cells) int32 {
@@ -2942,7 +2950,7 @@ func PdTransform(job *port.Cells, xform *port.Cells) int32 {
 	}
 	var profile *port.Cells = port.NewCells()
 	pdfjob.JbText(job, pdfjob.JbOutputIntent(), profile)
-	var st int32 = cms.CmBuild(profile, xform)
+	var st int32 = cms.CmBuildIntent(profile, pdfjob.JbIntentOf(job), xform)
 	if st == cms.CmNotIcc() {
 		panic("output-intent-not-icc: the output intent is not an ICC profile")
 	}
@@ -2969,13 +2977,22 @@ func pdXClassic(job *port.Cells) int32 {
 	return 0
 }
 
+func pdXClaimed(job *port.Cells) int32 {
+	// 1 under any PDF/X claim.
+	if pdfjob.JbPdfx(job) > 0 {
+		return 1
+	}
+	return 0
+}
+
 func pdTrimBox(out *port.Cells, sizes *port.Cells, q int32) int32 {
 	sizesV := sizes.V
 	// PDF/X's TrimBox (ISO 15930-4 6.1.1, -7 6.2.1: every page shall
 	// have a TrimBox or an ArtBox): the page box, which is the finished
-	// page when nothing bleeds -- an n-up job is refused before this
-	// (`pdfx-imposition`), and a page with marks or a bleed writes its
-	// own (P6.6, `ip-write-boxes`), so this is the rest.
+	// page when nothing bleeds -- a page with marks or a bleed writes its
+	// own (P6.6, `ip-write-boxes`), a folded sheet with none is its block,
+	// and a cut sheet of several pages writes an ArtBox (B13), so this
+	// is the rest.
 	colourwords.XwWrite(out, colourwords.XwTrimKey())
 	pdfwrite.PwInt(out, 0)
 	pdfwrite.PwSpace(out)
@@ -3581,7 +3598,9 @@ func pdJobCheck(job *port.Cells) int32 {
 	// B13: what a PDF/X claim forbids of the job, before anything is
 	// written (ISO 15930-4/-6/-7 6.x): no encryption, no embedded files,
 	// no interactive form; one claim at a time here -- a combined PDF/A
-	// or PDF/UA claim is not written yet; and one finished page a page.
+	// or PDF/UA claim is not written yet. An imposed job is admitted
+	// (B13): a folded sheet's TrimBox is its block and a cut sheet of
+	// several pages writes an ArtBox (`ip-boxes-art`).
 	var x int32 = pdfjob.JbPdfx(job)
 	if x > 0 {
 		if crypt == 1 {
@@ -3595,9 +3614,6 @@ func pdJobCheck(job *port.Cells) int32 {
 		}
 		if settings.SkFormsOn() == 1 {
 			panic("pdfx-forms: PDF/X forbids interactive form fields")
-		}
-		if settings.SkOf(settings.SkUp()) > 1 {
-			panic("pdfx-imposition: nome's PDF/X has one page box a page")
 		}
 		if (pdfjob.JbPacked(job) == 1) && (x < 4) {
 			panic("object-streams-pdfx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no object streams")
@@ -4042,11 +4058,11 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		// P6.6's BleedBox and TrimBox (`ip-boxes`); PDF/X's TrimBox is
 		// the page box where the sheeting wrote none (`pd-trim-box`).
 		var sheetBoxes int32 = sheetplan.IpWriteBoxes(out, pboxes, q)
-		if (pdfjob.JbPdfx(job) > 0) && (((sheetBoxes / 2) % 2) == 0) {
+		if (pdfjob.JbPdfx(job) > 0) && ((((sheetBoxes / 2) % 2) == 0) && (((sheetBoxes / 4) % 2) == 0)) {
 			pdTrimBox(out, sizes, q)
 		}
 		if imposed == 0 {
-			pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst)
+			pdResourcesReg(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst, (sheetplan.IpBoxOf(pboxes, q, 0)/8)%2)
 		} else {
 			var sheetPictures *port.Cells = port.NewCells()
 			var jobMode int32 = settings.SkOf(settings.SkMode())
@@ -4061,7 +4077,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 				}
 				sheetSlot += 1
 			}
-			pdResources(out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst)
+			pdResourcesReg(out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst, (sheetplan.IpBoxOf(pboxes, q, 0)/8)%2)
 		}
 		pdPageAnnots(out, annots, firstStream+n, q, mapping)
 		if conform.CnUa(settings.SkClaim()) == 1 {
@@ -4290,7 +4306,7 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 			}
 			slot += 1
 		}
-		if (int32(len(psheetV)) > 0) || (pdfjob.JbSheetOf(job, 0) > 0) {
+		if (int32(len(psheetV)) > 0) || ((pdfjob.JbSheetOf(job, 0) > 0) || (pdfjob.JbPdfx(job) > 0)) {
 			var cw int32 = sheetplan.IpCell(sizes, n, 0)
 			var ch int32 = sheetplan.IpCell(sizes, n, 1)
 			var ox int32 = sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 0), 0)
@@ -4301,7 +4317,7 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 				chosen = 1
 			}
 			sheetplan.IpMarksOps(physical, mode, up, cw, ch, jbleed, jmarks, ox, oy)
-			sheetplan.IpBoxesOn(pboxes, mode, up, cw, ch, jbleed, jmarks, ox, oy, chosen)
+			sheetplan.IpBoxesArt(pboxes, mode, up, cw, ch, jbleed, jmarks, ox, oy, chosen, pdXClaimed(job))
 		}
 		port.CellsPush(pi, start)
 		port.CellsPush(pi, port.CellsLen(physical)-start)

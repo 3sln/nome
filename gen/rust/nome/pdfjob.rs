@@ -3,6 +3,7 @@
 
 use crate::nome::colourwords::*;
 use crate::nome::cryptwords::*;
+use crate::nome::pagesize::*;
 
 pub fn jb_encryption() -> i32 {
     return 0;
@@ -40,11 +41,14 @@ pub fn jb_creep() -> i32 {
 pub fn jb_sheet_size() -> i32 {
     return 11;
 }
-pub fn jb_kinds() -> i32 {
+pub fn jb_rendering_intent() -> i32 {
     return 12;
 }
+pub fn jb_kinds() -> i32 {
+    return 13;
+}
 pub fn jb_output_intent() -> i32 {
-    return 12;
+    return 13;
 }
 pub fn jb_name() -> i32 {
     return 0;
@@ -77,11 +81,14 @@ pub fn jb_find(name: &[u8]) -> i32 {
         }
         k += 1;
     }
-    while k < jb_kinds() {
+    while k < jb_rendering_intent() {
         if cw_blob(name, cw_set_signature() + (k - jb_signature())) == 1 {
             return k;
         }
         k += 1;
+    }
+    if xw_blob(name, xw_set_rendering_intent()) == 1 {
+        return jb_rendering_intent();
     }
     return -1;
 }
@@ -246,8 +253,148 @@ pub fn jb_length(c: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
     }
     return ((((whole * num) * 2) + den) / (den * 2)) + ((((frac * num) * 2) + (den * 10000)) / (den * 20000));
 }
+pub(crate) fn jb_lower(ch: i32) -> i32 {
+    if (ch >= 65) && (ch <= 90) {
+        return ch + 32;
+    }
+    return ch;
+}
+pub(crate) fn jb_orient(c: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
+    // 1 for `landscape`, 0 for `portrait` or nothing, -1 otherwise.
+    if n == 0 {
+        return 0;
+    }
+    let word_l: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let word_p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut is_land: i32 = 1;
+    let mut is_port: i32 = 1;
+    crate::port::cells_push(word_l, 108);
+    crate::port::cells_push(word_l, 97);
+    crate::port::cells_push(word_l, 110);
+    crate::port::cells_push(word_l, 100);
+    crate::port::cells_push(word_l, 115);
+    crate::port::cells_push(word_l, 99);
+    crate::port::cells_push(word_l, 97);
+    crate::port::cells_push(word_l, 112);
+    crate::port::cells_push(word_l, 101);
+    crate::port::cells_push(word_p, 112);
+    crate::port::cells_push(word_p, 111);
+    crate::port::cells_push(word_p, 114);
+    crate::port::cells_push(word_p, 116);
+    crate::port::cells_push(word_p, 114);
+    crate::port::cells_push(word_p, 97);
+    crate::port::cells_push(word_p, 105);
+    crate::port::cells_push(word_p, 116);
+    if n != 9 {
+        is_land = 0;
+    }
+    if n != 8 {
+        is_port = 0;
+    }
+    while i < n {
+        let ch: i32 = jb_lower(crate::port::cells_at(c, at + i));
+        if (is_land == 1) && (ch != crate::port::cells_at(word_l, i)) {
+            is_land = 0;
+        }
+        if (is_port == 1) && (ch != crate::port::cells_at(word_p, i)) {
+            is_port = 0;
+        }
+        i += 1;
+    }
+    if is_land == 1 {
+        return 1;
+    }
+    if is_port == 1 {
+        return 0;
+    }
+    return -1;
+}
+pub(crate) fn jb_sheet_name(c: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
+    // Which name the bytes spell: a `nome.pagesize` index (0 to 9), 10,
+    // 11 or 12 for A2, A1 and A0, or -1.
+    if (n == 2) && (jb_lower(crate::port::cells_at(c, at)) == 97) {
+        if crate::port::cells_at(c, at + 1) == 50 {
+            return 10;
+        }
+        if crate::port::cells_at(c, at + 1) == 49 {
+            return 11;
+        }
+        if crate::port::cells_at(c, at + 1) == 48 {
+            return 12;
+        }
+    }
+    let mut i: i32 = 0;
+    while i < pz_sizes() {
+        if pz_name_size(i) == n {
+            let mut k: i32 = 0;
+            let mut same: i32 = 1;
+            while k < n {
+                if jb_lower(crate::port::cells_at(c, at + k)) != pz_name_byte(i, k) {
+                    same = 0;
+                }
+                k += 1;
+            }
+            if same == 1 {
+                return i;
+            }
+        }
+        i += 1;
+    }
+    return -1;
+}
+pub fn jb_named_sheet(c: &mut crate::port::Cells, at: i32, n: i32, axis: i32) -> i32 {
+    // Axis 0's or 1's length of a named sheet, or -1.
+    let mut end: i32 = 0;
+    while (end < n) && (crate::port::cells_at(c, at + end) != 32) {
+        end += 1;
+    }
+    let name: i32 = jb_sheet_name(c, at, end);
+    let mut rest: i32 = end;
+    if name < 0 {
+        return -1;
+    }
+    while (rest < n) && (crate::port::cells_at(c, at + rest) == 32) {
+        rest += 1;
+    }
+    let land: i32 = jb_orient(c, at + rest, n - rest);
+    if land < 0 {
+        return -1;
+    }
+    if name < pz_sizes() {
+        if axis == 0 {
+            return pz_width(name, land);
+        }
+        return pz_height(name, land);
+    }
+    let mut narrow: i32 = 420;
+    let mut wide: i32 = 594;
+    if name == 11 {
+        narrow = 594;
+        wide = 841;
+    }
+    if name == 12 {
+        narrow = 841;
+        wide = 1189;
+    }
+    // Unit 0 is `nome.pagesize`'s millimetres.
+    // 7.1: `landscape` puts the longer side across.
+    let mut across: i32 = narrow;
+    let mut down: i32 = wide;
+    if land == 1 {
+        across = wide;
+        down = narrow;
+    }
+    if axis == 0 {
+        return pz_to_units(across, 0);
+    }
+    return pz_to_units(down, 0);
+}
 pub fn jb_sheet_dim(c: &mut crate::port::Cells, at: i32, n: i32, axis: i32) -> i32 {
-    // Axis 0's or 1's length of a `W H` value, or -1.
+    // Axis 0's or 1's length of a `W H` value or a name, or -1.
+    if (n > 0) && (jb_lower(crate::port::cells_at(c, at)) >= 97) {
+        return jb_named_sheet(c, at, n, axis);
+    }
     let mut sp: i32 = -1;
     let mut i: i32 = 0;
     while i < n {
@@ -267,6 +414,18 @@ pub fn jb_sheet_dim(c: &mut crate::port::Cells, at: i32, n: i32, axis: i32) -> i
         return jb_length(c, at, sp);
     }
     return jb_length(c, at + rest, n - rest);
+}
+pub(crate) fn jb_intent_word(c: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
+    // B13: 0 perceptual, 1 relative colorimetric, 2 saturation --
+    // `nome.cms`' numbers -- or -1.
+    let mut k: i32 = 0;
+    while k < 3 {
+        if xw_cells(c, at, n, xw_ri_perceptual() + k) == 1 {
+            return k;
+        }
+        k += 1;
+    }
+    return -1;
 }
 pub fn jb_set(mut job: &mut crate::port::Cells, kind: i32, value: &[u8]) -> i32 {
     // Appends a text setting, checked. A password is truncated to 127
@@ -327,6 +486,11 @@ pub fn jb_set(mut job: &mut crate::port::Cells, kind: i32, value: &[u8]) -> i32 
             c += 1;
         }
     }
+    if kind == jb_rendering_intent() {
+        if jb_intent_word(v, 0, n) < 0 {
+            panic!("{}", "`rendering-intent` takes perceptual, relative-colorimetric or saturation");
+        }
+    }
     if kind == jb_signature() {
         let sheets: i32 = jb_whole(v, 0, n);
         if (sheets < 1) || (sheets > 256) {
@@ -335,7 +499,7 @@ pub fn jb_set(mut job: &mut crate::port::Cells, kind: i32, value: &[u8]) -> i32 
     }
     if kind == jb_sheet_size() {
         if (jb_sheet_dim(v, 0, n, 0) <= 0) || (jb_sheet_dim(v, 0, n, 1) <= 0) {
-            panic!("{}", "`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px)");
+            panic!("{}", "`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px), or a name such as A3 landscape");
         }
     }
     if kind == jb_creep() {
@@ -673,4 +837,13 @@ pub fn jb_sheet_of(job: &mut crate::port::Cells, axis: i32) -> i32 {
         return 0;
     }
     return jb_sheet_dim(job, at + 1, crate::port::cells_at(job, at), axis);
+}
+pub fn jb_intent_of(job: &mut crate::port::Cells) -> i32 {
+    // B13: the conversion's ICC rendering intent, `nome.cms`' number;
+    // unset, relative colorimetric -- ISO 32000-1 8.6.5.8's default.
+    let at: i32 = jb_text_at(job, jb_rendering_intent());
+    if at < 0 {
+        return 1;
+    }
+    return jb_intent_word(job, at + 1, crate::port::cells_at(job, at));
 }

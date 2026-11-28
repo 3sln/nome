@@ -751,6 +751,7 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(runs, 64);
         nome.Port.CellsPush(runs, 88);
         nome.Port.CellsPush(runs, Dlbuild.DkSolid());
+        nome.Port.CellsPush(runs, 0);
         nome.Port.CellsPush(runs, Dlbuild.DkBeneath());
         nome.Port.CellsPush(runs, 0);
         nome.Port.CellsPush(runs, 900);
@@ -758,6 +759,7 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(runs, 64);
         nome.Port.CellsPush(runs, 77);
         nome.Port.CellsPush(runs, Dlbuild.DkSolid());
+        nome.Port.CellsPush(runs, 0);
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, nome.Port.NewCells(), frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 3, "two strokes and a run");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlFill(), "the underline first");
         nome.Port.AssertEq(Displaylist.DlFillColour(tape, 0), 77, "in the decoration colour");
@@ -1636,6 +1638,7 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(runs, 64);
         nome.Port.CellsPush(runs, 77);
         nome.Port.CellsPush(runs, style);
+        nome.Port.CellsPush(runs, 0);
         return Dlbuild.DbPage(order, placed, nome.Port.NewCells(), frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
     }
     [Xunit.Fact]

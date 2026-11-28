@@ -211,7 +211,7 @@ public final class Dlbuild {
         return txCell(texts, box, 9, 0);
     }
     public static int dkStride() {
-        return 7;
+        return 8;
     }
     public static int dkBeneath() {
         return 0;
@@ -507,7 +507,11 @@ public final class Dlbuild {
         int style = nome.Port.cellsAt(runs, r + 6);
         int space = Cmyk.cyKeep(space0, colour);
         // B13: the box's text ink only where the stroke IS
-        // its text's colour (`currentcolor`, the initial value).
+        // its text's colour (`currentcolor`, the initial value),
+        // and the stroke's own ink where it was given one.
+        if (nome.Port.cellsAt(runs, r + 7) > 0) {
+            space = nome.Port.cellsAt(runs, r + 7);
+        }
         if (style == dkWavy()) {
             dbWave(quad, sx, sy, sw, sh);
             Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, quad);

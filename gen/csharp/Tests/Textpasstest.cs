@@ -75,9 +75,10 @@ public static class Textpasstest {
         nome.Port.AssertEq(nome.Port.CellsAt(decs, 2), -1, "at the font's thickness");
         nome.Port.AssertEq(nome.Port.CellsAt(decs, 3), Dlbuild.DkWavy(), "wavy, folded");
         nome.Port.AssertEq(nome.Port.CellsAt(decs, 4), 0, "and single");
-        nome.Port.AssertEq(nome.Port.CellsAt(decs, 5), 1, "the outer one underlines");
-        nome.Port.AssertEq(nome.Port.CellsAt(decs, 6), -65536, "in its color, having no decoration colour");
-        nome.Port.AssertEq(nome.Port.CellsAt(decs, 9), 1, "and DOUBLE folds");
+        nome.Port.AssertEq(nome.Port.CellsAt(decs, 5), 0, "an sRGB green has no ink (B13)");
+        nome.Port.AssertEq(nome.Port.CellsAt(decs, 6), 1, "the outer one underlines");
+        nome.Port.AssertEq(nome.Port.CellsAt(decs, 7), -65536, "in its color, having no decoration colour");
+        nome.Port.AssertEq(nome.Port.CellsAt(decs, 10), 1, "and DOUBLE folds");
     }
     [Xunit.Fact]
     public static void TestStrokesFromAFaceWithNoTables() {
@@ -96,28 +97,32 @@ public static class Textpasstest {
         nome.Port.CellsPush(decs, 128);
         nome.Port.CellsPush(decs, Dlbuild.DkWavy());
         nome.Port.CellsPush(decs, 0);
+        nome.Port.CellsPush(decs, 0);
         // Decorator 1: a double overline at the font's thickness.
         nome.Port.CellsPush(decs, 2);
         nome.Port.CellsPush(decs, 7);
         nome.Port.CellsPush(decs, -1);
         nome.Port.CellsPush(decs, 0);
         nome.Port.CellsPush(decs, 1);
+        nome.Port.CellsPush(decs, 268435457);
         Textpass.TpPushStrokes(strokes, decs, 0, nome.Port.CellsBlob(zeros), 1000, 1024, 100, 600, 5000);
-        nome.Port.AssertEq(nome.Port.CellsLen(strokes), 14, "two strokes");
+        nome.Port.AssertEq(nome.Port.CellsLen(strokes), 16, "two strokes");
         nome.Port.AssertEq(nome.Port.CellsAt(strokes, 0), Dlbuild.DkBeneath(), "an underline is beneath");
         nome.Port.AssertEq(nome.Port.CellsAt(strokes, 2), 5000, "on the baseline, the font saying nothing");
         nome.Port.AssertEq(nome.Port.CellsAt(strokes, 3), 500, "as wide as the piece");
         nome.Port.AssertEq(nome.Port.CellsAt(strokes, 4), 128, "the decorator's thickness");
         nome.Port.AssertEq(nome.Port.CellsAt(strokes, 6), Dlbuild.DkWavy(), "in its style");
-        nome.Port.AssertEq(nome.Port.CellsAt(strokes, 7), Dlbuild.DkThrough(), "then the strike");
-        nome.Port.AssertEq(nome.Port.CellsAt(strokes, 9), 4680, "half the x-height up, less half its thickness");
+        nome.Port.AssertEq(nome.Port.CellsAt(strokes, 7), 0, "no ink of its own");
+        nome.Port.AssertEq(nome.Port.CellsAt(strokes, 8), Dlbuild.DkThrough(), "then the strike");
+        nome.Port.AssertEq(nome.Port.CellsAt(strokes, 10), 4680, "half the x-height up, less half its thickness");
         Textpass.TpPushStrokes(strokes, decs, 1, nome.Port.CellsBlob(zeros), 1000, 1024, 100, 600, 5000);
-        nome.Port.AssertEq(nome.Port.CellsLen(strokes), 28, "and two overlines");
-        nome.Port.AssertEq(nome.Port.CellsAt(strokes, 18), 64, "a sixteenth of the size thick");
-        nome.Port.AssertEq(nome.Port.CellsAt(strokes, 23), 4872, "the second two thicknesses higher");
+        nome.Port.AssertEq(nome.Port.CellsLen(strokes), 32, "and two overlines");
+        nome.Port.AssertEq(nome.Port.CellsAt(strokes, 20), 64, "a sixteenth of the size thick");
+        nome.Port.AssertEq(nome.Port.CellsAt(strokes, 23), 268435457, "in the decorator's own ink (B13)");
+        nome.Port.AssertEq(nome.Port.CellsAt(strokes, 26), 4872, "the second two thicknesses higher");
         Textpass.TpPushStrokes(strokes, decs, 1, nome.Port.CellsBlob(zeros), 0, 1024, 100, 600, 5000);
         Textpass.TpPushStrokes(strokes, decs, 1, nome.Port.CellsBlob(zeros), 1000, 1024, 600, 600, 5000);
-        nome.Port.AssertEq(nome.Port.CellsLen(strokes), 28, "no em square and no width are no strokes");
+        nome.Port.AssertEq(nome.Port.CellsLen(strokes), 32, "no em square and no width are no strokes");
     }
     [Xunit.Fact]
     public static void TestLinkOf() {

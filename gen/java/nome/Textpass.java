@@ -200,7 +200,7 @@ public final class Textpass {
         return 1;
     }
     public static int tpDecoStride() {
-        return 5;
+        return 6;
     }
     public static int tpDecoUnder() {
         return 1;
@@ -269,13 +269,19 @@ public final class Textpass {
                 int bits = tpDecorationLines(t, rows, e);
                 if (bits != 0) {
                     int colour = 0;
+                    int ink = 0;
                     int thick = -1;
                     int style = 0;
                     int dbl = 0;
                     int v = Usedlen.ulLength(lens, e, Usedlen.ulTextDecorationThickness());
                     int w = Usedtext.utWord(t, rows, e, Usedtext.usTextDecorationStyle(), Kwtable.kwtDecorationStyle());
+                    // B13: a decoration given its own device-cmyk() keeps
+                    // its ink (`pf-space`); `currentcolor` takes the text's.
                     if (Paintfill.pfColour(t, rows, toks, prog, ops, stack, ctx, col, e, Usedtext.usTextDecorationColor()) == 1) {
                         colour = nome.Port.cellsAt(col, 0);
+                        if (nome.Port.cellsLen(col) >= 2) {
+                            ink = nome.Port.cellsAt(col, 1);
+                        }
                     } else if (Paintfill.pfColour(t, rows, toks, prog, ops, stack, ctx, col, e, Usedtext.usColor()) == 1) {
                         colour = nome.Port.cellsAt(col, 0);
                     }
@@ -299,6 +305,7 @@ public final class Textpass {
                     nome.Port.cellsPush(out, thick);
                     nome.Port.cellsPush(out, style);
                     nome.Port.cellsPush(out, dbl);
+                    nome.Port.cellsPush(out, ink);
                     got += 1;
                 }
             }
@@ -306,8 +313,9 @@ public final class Textpass {
         }
         return got;
     }
-    public static int tpStroke(nome.Port.Cells strokes, int kind, int lo, int top, int w, int th, int colour, int style) {
-        // One stroke, `dk-stride` cells.
+    public static int tpStroke(nome.Port.Cells strokes, int ink, int kind, int lo, int top, int w, int th, int colour, int style) {
+        // One stroke, `dk-stride` cells; the last its device-cmyk() ink
+        // (`nome.cmyk`), or nought.
         nome.Port.cellsPush(strokes, kind);
         nome.Port.cellsPush(strokes, lo);
         nome.Port.cellsPush(strokes, top);
@@ -315,6 +323,7 @@ public final class Textpass {
         nome.Port.cellsPush(strokes, th);
         nome.Port.cellsPush(strokes, colour);
         nome.Port.cellsPush(strokes, style);
+        nome.Port.cellsPush(strokes, ink);
         return 1;
     }
     public static int tpPushStrokes(nome.Port.Cells strokes, nome.Port.Cells decs, int d, byte[] face, int upem, int size, int lo, int hi, int y) {
@@ -338,6 +347,7 @@ public final class Textpass {
         int thick = nome.Port.cellsAt(decs, at + 2);
         int style = nome.Port.cellsAt(decs, at + 3);
         int dbl = nome.Port.cellsAt(decs, at + 4);
+        int ink = nome.Port.cellsAt(decs, at + 5);
         int th = thick;
         int xh = size / 2;
         int x = Metrics.xHeight(face);
@@ -356,16 +366,16 @@ public final class Textpass {
         }
         if ((bits & tpDecoUnder()) != 0) {
             int top = y + Lu.luScale(0 - Metrics.underlinePosition(face), size, upem);
-            tpStroke(strokes, Dlbuild.dkBeneath(), lo, top, w, th, colour, style);
+            tpStroke(strokes, ink, Dlbuild.dkBeneath(), lo, top, w, th, colour, style);
             if (dbl == 1) {
-                tpStroke(strokes, Dlbuild.dkBeneath(), lo, top + (2 * th), w, th, colour, style);
+                tpStroke(strokes, ink, Dlbuild.dkBeneath(), lo, top + (2 * th), w, th, colour, style);
             }
         }
         if ((bits & tpDecoOver()) != 0) {
             int otop = y - Lu.luScale(Metrics.hheaAscender(face), size, upem);
-            tpStroke(strokes, Dlbuild.dkBeneath(), lo, otop, w, th, colour, style);
+            tpStroke(strokes, ink, Dlbuild.dkBeneath(), lo, otop, w, th, colour, style);
             if (dbl == 1) {
-                tpStroke(strokes, Dlbuild.dkBeneath(), lo, otop - (2 * th), w, th, colour, style);
+                tpStroke(strokes, ink, Dlbuild.dkBeneath(), lo, otop - (2 * th), w, th, colour, style);
             }
         }
         if ((bits & tpDecoThrough()) != 0) {
@@ -383,10 +393,10 @@ public final class Textpass {
                 ttop = y - Lu.luScale(p, size, upem);
             }
             if (dbl == 1) {
-                tpStroke(strokes, Dlbuild.dkThrough(), lo, ttop - th, w, th, colour, style);
-                tpStroke(strokes, Dlbuild.dkThrough(), lo, ttop + th, w, th, colour, style);
+                tpStroke(strokes, ink, Dlbuild.dkThrough(), lo, ttop - th, w, th, colour, style);
+                tpStroke(strokes, ink, Dlbuild.dkThrough(), lo, ttop + th, w, th, colour, style);
             } else {
-                tpStroke(strokes, Dlbuild.dkThrough(), lo, ttop, w, th, colour, style);
+                tpStroke(strokes, ink, Dlbuild.dkThrough(), lo, ttop, w, th, colour, style);
             }
         }
         return 1;

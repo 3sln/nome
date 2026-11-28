@@ -17,11 +17,11 @@ variables; wasm uses configuration without an environment.
 | `font-sources` | `bundled` | `bundled+system`, `system+bundled`; see [fonts](fonts.md) |
 | `extensions` | `off` | `on` admits registered prefixed CSS and PDF preferences |
 | `n-up` | `1` | Integer from 1 through 64 page boxes per sheet side |
-| `imposition` | `cut` | `fold` requires two-up; see below |
+| `imposition` | `cut` | `fold` takes two-up (folio), four-up (quarto) or eight-up (octavo); see below |
 | `duplex` | `simplex` | `flip-long-edge`, `flip-short-edge` |
 | `signature` | whole job | Sheets nested into one folded gathering, 1 through 256; see below |
-| `creep` | none | A length (`0.1mm`, `0.25pt`; `pt`, `mm`, `in`, `px`) each nested folded sheet moves its pages toward the fold |
-| `sheet-size` | computed | `WIDTH HEIGHT` (e.g. `420mm 297mm`): the press sheet an imposition is centred on |
+| `creep` | none | A length (`0.1mm`, `0.25pt`; `pt`, `mm`, `in`, `px`) a folded page moves toward its spine per bifolium outside it |
+| `sheet-size` | computed | `WIDTH HEIGHT` (e.g. `420mm 297mm`) or a name (`A5`..`A3`, `B5`, `B4`, `JIS-B5`, `JIS-B4`, `letter`, `legal`, `ledger`, `A2`, `A1`, `A0`) with optional `landscape`/`portrait`: the press sheet an imposition is centred on |
 | `forms` | `static` | `interactive` makes HTML controls fillable AcroForm fields; see below |
 | `encryption` | `none` | `aes-256` writes the ISO 32000-2 revision 6 security handler; see below |
 | `user-password` | none | Text needed to open an encrypted file; needs `encryption: aes-256` |
@@ -32,6 +32,7 @@ variables; wasm uses configuration without an environment.
 | `color-conversion` | `none` | `cmyk` converts sRGB colour to the output intent's CMYK; see [CMYK and PDF/X](#cmyk-and-pdfx) |
 | `pdf-x` | `none` | `PDF/X-1a`, `PDF/X-3`, `PDF/X-4`; needs an output intent and document dates |
 | `output-condition` | `Custom` | The output intent's `OutputConditionIdentifier`, e.g. `FOGRA39` (printable ASCII) |
+| `rendering-intent` | `relative-colorimetric` | `perceptual`, `saturation`: which of the output intent's B2A tables converts |
 
 Files to embed are added with Config's attach method; see below.
 
@@ -180,10 +181,14 @@ Outlines retain their logical hierarchy and order, including folio ordering.
 `imposition: fold` nests every sheet into one saddle-stitched gathering by
 default. `signature: N` gathers N sheets at a time instead, each gathering
 ordered as its own folio and the blank padding at the end of the job.
-`creep` moves the pages of a sheet nested inside others toward the fold by
-the given length for every sheet outside it; the trim block, its marks and
+With `n-up: 4` a folded sheet is a quarto (2x2, eight pages) and with
+`n-up: 8` an octavo (4x2, sixteen pages): the top row of each side is printed
+upside down, so that the head fold turns it upright. `creep` moves each
+folded page toward its spine by the given length for every bifolium outside
+it -- the sheets outside its sheet and, in a quarto or octavo, its own
+sheet's outer leaves; the trim block, its marks and
 boxes stay where they are. `sheet-size` centres the computed sheet on a press
-sheet of that size (css-page-3 7.5), one-up included (each page then becomes a
+sheet of that size (css-page-3 7.5) -- `A3 landscape` is 420 by 297 mm -- one-up included (each page then becomes a
 Form, so tagged output refuses as with n-up); a computed sheet larger than the
 chosen one refuses `imposition-sheet-too-small`. The CLI spells the common
 cases as `--impose booklet` (fold, two-up, `flip-short-edge`), `--impose
@@ -205,8 +210,9 @@ extend every page-box edge outward from the bleed edge; registration crosses
 sit outside the middle of each side of the trim block. The page writes
 `BleedBox` (the sheet less the mark band) and `TrimBox` (the finished page)
 when they differ from its `MediaBox`; links and destinations move with the
-content. Marks are 0.25pt black strokes marked as artifacts, so PDF/UA and
-PDF/A output stays valid. Under n-up the sheet takes the largest bleed and
+content. Marks are 0.25pt strokes in registration colour (`/Separation /All`,
+so they print on every plate; grey black on a screen) marked as artifacts, so
+PDF/UA and PDF/A output stays valid. Under n-up the sheet takes the largest bleed and
 every mark any page asks for; a cut multi-up sheet writes no single
 `TrimBox`. PNG and SVG pages are the page box alone.
 
@@ -386,7 +392,10 @@ ships none, because press profiles are their owners' to license:
 With `color-conversion: cmyk` every sRGB colour -- text, fills, strokes,
 borders, CSS and SVG gradients -- is converted to the intent's CMYK (ICC
 relative colorimetric, no black point compensation; profiles whose B2A table
-is `mft1`, `mft2` or `mBA `). Images keep their own space and are never
+is `mft1`, `mft2` or `mBA `). `rendering-intent: perceptual` converts through
+the profile's B2A0 table and `saturation` through B2A2 (else B2A0), with the
+black point compensation Little CMS applies to a v4 profile's perceptual and
+saturation intents. Images keep their own space and are never
 converted; a CMYK JPEG passes through. A profile that is not a CMYK output
 profile refuses `output-intent-not-cmyk` (and `-not-icc`, `-no-b2a`,
 `-unsupported`); conversion without one refuses
@@ -400,11 +409,13 @@ version each needs. Give the document `meta name="dcterms.created"` and
 them); the outline is. Refusals: `pdfx-needs-output-intent`,
 `pdfx-needs-dates`, `pdfx-transparency` (X-1a, X-3), `pdfx-1a-rgb-image`,
 `pdfx-jpx` (X-1a, X-3), `pdfx-interpolation`, `encryption-pdfx`,
-`attachments-pdfx`, `pdfx-forms`, `pdfx-imposition`, `object-streams-pdfx`
+`attachments-pdfx`, `pdfx-forms`, `object-streams-pdfx`
 (X-1a, X-3), `pdfx-combined-claim` (with PDF/A or PDF/UA), and
 `pdfx-device-rgb` when the finished file would still name RGB. veraPDF does
 not validate PDF/X; `kin/scripts/pdfxcheck.py FILE X` is the checklist `bb
-engine` runs. A claim is not a certification.
+engine` runs. A claim is not a certification. An imposed job may claim PDF/X:
+a folded sheet's `TrimBox` is its block, and a cut sheet of several pages
+writes an `ArtBox` round its page boxes instead of a trim box.
 
 ## Object streams
 

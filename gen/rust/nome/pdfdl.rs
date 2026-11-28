@@ -2063,7 +2063,7 @@ pub(crate) fn pd_blend_resources(mut out: &mut crate::port::Cells, forms: &mut c
     }
     return 0;
 }
-pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32, forms: &mut crate::port::Cells, ffirst: i32) -> i32 {
+pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32, forms: &mut crate::port::Cells, ffirst: i32, reg: i32) -> i32 {
     // A page's `/Resources`, §7.8.3's `a dictionary containing any
     // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
     // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -2198,9 +2198,16 @@ pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, fonts: &mut crate::
         pw_dict_close(out);
         pw_space(out);
     }
+    // B13: a side with printer's marks names their registration colour.
+    if reg == 1 {
+        ip_write_registration(out);
+    }
     pw_dict_close(out);
     pw_space(out);
     return 1;
+}
+pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32, forms: &mut crate::port::Cells, ffirst: i32) -> i32 {
+    return pd_resources_reg(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0);
 }
 pub(crate) fn pd_n_form(mut out: &mut crate::port::Cells) -> i32 {
     // `/Type /XObject /Subtype /Form /BBox`: §8.10.2's form XObject.
@@ -2781,7 +2788,7 @@ pub fn pd_transform(job: &mut crate::port::Cells, mut xform: &mut crate::port::C
     }
     let profile: &mut crate::port::Cells = &mut crate::port::Cells::new();
     jb_text(job, jb_output_intent(), profile);
-    let st: i32 = cm_build(profile, xform);
+    let st: i32 = cm_build_intent(profile, jb_intent_of(job), xform);
     if st == cm_not_icc() {
         panic!("{}", "output-intent-not-icc: the output intent is not an ICC profile");
     }
@@ -2806,12 +2813,20 @@ pub(crate) fn pd_x_classic(job: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
+pub(crate) fn pd_x_claimed(job: &mut crate::port::Cells) -> i32 {
+    // 1 under any PDF/X claim.
+    if jb_pdfx(job) > 0 {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn pd_trim_box(mut out: &mut crate::port::Cells, sizes: &mut crate::port::Cells, q: i32) -> i32 {
     // PDF/X's TrimBox (ISO 15930-4 6.1.1, -7 6.2.1: every page shall
     // have a TrimBox or an ArtBox): the page box, which is the finished
-    // page when nothing bleeds -- an n-up job is refused before this
-    // (`pdfx-imposition`), and a page with marks or a bleed writes its
-    // own (P6.6, `ip-write-boxes`), so this is the rest.
+    // page when nothing bleeds -- a page with marks or a bleed writes its
+    // own (P6.6, `ip-write-boxes`), a folded sheet with none is its block,
+    // and a cut sheet of several pages writes an ArtBox (B13), so this
+    // is the rest.
     xw_write(out, xw_trim_key());
     pw_int(out, 0);
     pw_space(out);
@@ -3394,7 +3409,9 @@ pub(crate) fn pd_job_check(job: &mut crate::port::Cells) -> i32 {
     // B13: what a PDF/X claim forbids of the job, before anything is
     // written (ISO 15930-4/-6/-7 6.x): no encryption, no embedded files,
     // no interactive form; one claim at a time here -- a combined PDF/A
-    // or PDF/UA claim is not written yet; and one finished page a page.
+    // or PDF/UA claim is not written yet. An imposed job is admitted
+    // (B13): a folded sheet's TrimBox is its block and a cut sheet of
+    // several pages writes an ArtBox (`ip-boxes-art`).
     let x: i32 = jb_pdfx(job);
     if x > 0 {
         if crypt == 1 {
@@ -3408,9 +3425,6 @@ pub(crate) fn pd_job_check(job: &mut crate::port::Cells) -> i32 {
         }
         if sk_forms_on() == 1 {
             panic!("{}", "pdfx-forms: PDF/X forbids interactive form fields");
-        }
-        if sk_of(sk_up()) > 1 {
-            panic!("{}", "pdfx-imposition: nome's PDF/X has one page box a page");
         }
         if (jb_packed(job) == 1) && (x < 4) {
             panic!("{}", "object-streams-pdfx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no object streams");
@@ -3840,11 +3854,11 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
         // P6.6's BleedBox and TrimBox (`ip-boxes`); PDF/X's TrimBox is
         // the page box where the sheeting wrote none (`pd-trim-box`).
         let sheet_boxes: i32 = ip_write_boxes(out, pboxes, q);
-        if (jb_pdfx(job) > 0) && (((sheet_boxes / 2) % 2) == 0) {
+        if (jb_pdfx(job) > 0) && ((((sheet_boxes / 2) % 2) == 0) && (((sheet_boxes / 4) % 2) == 0)) {
             pd_trim_box(out, sizes, q);
         }
         if imposed == 0 {
-            pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst);
+            pd_resources_reg(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst, (ip_box_of(pboxes, q, 0) / 8) % 2);
         } else {
             let sheet_pictures: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let job_mode: i32 = sk_of(sk_mode());
@@ -3859,7 +3873,7 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
                 }
                 sheet_slot += 1;
             }
-            pd_resources(out, fonts, alphas, sheet_pictures, patterns, pobjs, q, forms, ffirst);
+            pd_resources_reg(out, fonts, alphas, sheet_pictures, patterns, pobjs, q, forms, ffirst, (ip_box_of(pboxes, q, 0) / 8) % 2);
         }
         pd_page_annots(out, annots, first_stream + n, q, mapping);
         if cn_ua(sk_claim()) == 1 {
@@ -4083,7 +4097,7 @@ pub(crate) fn pd_imposed_pages(streams: &mut crate::port::Cells, index: &mut cra
             }
             slot += 1;
         }
-        if (crate::port::cells_len(psheet) > 0) || (jb_sheet_of(job, 0) > 0) {
+        if (crate::port::cells_len(psheet) > 0) || ((jb_sheet_of(job, 0) > 0) || (jb_pdfx(job) > 0)) {
             let cw: i32 = ip_cell(sizes, n, 0);
             let ch: i32 = ip_cell(sizes, n, 1);
             let ox: i32 = ip_offset(sizes, n, mode, up, jbleed, jmarks, jb_sheet_of(job, 0), 0);
@@ -4094,7 +4108,7 @@ pub(crate) fn pd_imposed_pages(streams: &mut crate::port::Cells, index: &mut cra
                 chosen = 1;
             }
             ip_marks_ops(physical, mode, up, cw, ch, jbleed, jmarks, ox, oy);
-            ip_boxes_on(pboxes, mode, up, cw, ch, jbleed, jmarks, ox, oy, chosen);
+            ip_boxes_art(pboxes, mode, up, cw, ch, jbleed, jmarks, ox, oy, chosen, pd_x_claimed(job));
         }
         crate::port::cells_push(pi, start);
         crate::port::cells_push(pi, crate::port::cells_len(physical) - start);

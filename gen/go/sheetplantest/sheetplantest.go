@@ -203,13 +203,16 @@ func TestSheetBoxesAndJobSheeting(t *testing.T) {
 	port.AssertEq(t, sheetplan.IpSheeted(psheet, 2), 0, "past the rows: none")
 	port.AssertEq(t, sheetplan.IpJobBleed(psheet), 512, "auto with crop is 6pt")
 	port.AssertEq(t, sheetplan.IpJobMarks(psheet), 1, "crop only")
-	port.AssertEq(t, sheetplan.IpBoxes(boxes, impose.ImCut(), 1, 100, 200, pagesize.PzBleedAuto(), 1), 3, "bleed and trim boxes")
+	port.AssertEq(t, sheetplan.IpBoxes(boxes, impose.ImCut(), 1, 100, 200, pagesize.PzBleedAuto(), 1), 11, "bleed and trim boxes, and marks (8: registration colour)")
 	port.AssertEq(t, port.CellsAt(boxes, 1), 512, "bleed box: the sheet less the band")
 	port.AssertEq(t, port.CellsAt(boxes, 5), 1024, "trim box: the page box, past bleed and band")
 	port.AssertEq(t, port.CellsAt(boxes, 7), 1124, "its right edge")
-	port.AssertEq(t, sheetplan.IpBoxes(boxes, impose.ImCut(), 2, 100, 200, 0, 1), 1, "two pages cut: no one trim box")
+	port.AssertEq(t, sheetplan.IpBoxes(boxes, impose.ImCut(), 2, 100, 200, 0, 1), 9, "two pages cut: no one trim box")
 	port.AssertEq(t, sheetplan.IpBoxesOn(boxes, impose.ImFold(), 2, 100, 200, 0, 0, 10, 20, 1), 3, "a chosen sheet writes both")
 	port.AssertEq(t, port.CellsAt(boxes, 24), 20, "the trim box moved by the offset")
+	port.AssertEq(t, sheetplan.IpBoxesArt(boxes, impose.ImCut(), 4, 100, 200, 0, 0, 0, 0, 0, 1), 4, "PDF/X four-up cut: an art box and nothing else")
+	port.AssertEq(t, port.CellsAt(boxes, 34), 200, "round the 2x2 page boxes: 200 across")
+	port.AssertEq(t, port.CellsAt(boxes, 35), 400, "and 400 up")
 }
 
 func TestJobLengthsAndSignatures(t *testing.T) {
@@ -226,4 +229,63 @@ func TestJobLengthsAndSignatures(t *testing.T) {
 	port.AssertEq(t, pdfjob.JbWhole(c, 0, 1), 2, "a whole number")
 	port.AssertEq(t, pdfjob.JbWhole(c, 0, 3), -1, "not with a point")
 	port.AssertEq(t, pdfjob.JbLength(c, 1, 1), -1, "a point alone is no length")
+}
+
+func TestSheetPlanQuartoTurnsItsHeadRow(t *testing.T) {
+	// B13: eight pages, one quarto sheet: front 4v 3v / 7 0, back 2v 5v / 1 6.
+	var sizes *port.Cells = port.NewCells()
+	var mapping *port.Cells = port.NewCells()
+	var sheets *port.Cells = port.NewCells()
+	iptSizes(sizes, 8, 100, 200)
+	port.AssertEq(t, sheetplan.IpPlanFolded(sizes, impose.ImFold(), 4, impose.ImFlipLong(), 0, 0, 0, 0, 0, 0, mapping, sheets), 2, "one sheet, two sides")
+	port.AssertEq(t, port.CellsAt(sheets, 0), 200, "two pages across")
+	port.AssertEq(t, port.CellsAt(sheets, 1), 400, "two down")
+	port.AssertEq(t, sheetplan.IpX(mapping, 0, 0), 100, "page zero front bottom right, upright")
+	port.AssertEq(t, sheetplan.IpY(mapping, 0, 0), 0, "on the bottom row")
+	port.AssertEq(t, sheetplan.IpX(mapping, 4, 0), 100, "page four front top left, turned: its x0 at the cell's right")
+	port.AssertEq(t, sheetplan.IpY(mapping, 4, 0), 400, "and its y0 at the cell's top")
+	port.AssertEq(t, sheetplan.IpX(mapping, 4, 10), 90, "a turned page runs leftward")
+	port.AssertEq(t, sheetplan.IpPage(mapping, 2), 1, "page two is on the back")
+	sheetplan.IpPlanFolded(sizes, impose.ImFold(), 4, impose.ImFlipShort(), 0, 0, 0, 0, 0, 0, mapping, sheets)
+	port.AssertEq(t, sheetplan.IpX(mapping, 2, 0), 100, "short edge: the back turned, page two upright at the bottom right")
+	port.AssertEq(t, sheetplan.IpX(mapping, 6, 10), 90, "and page six turned at the top left")
+}
+
+func TestJobSheetSizeByName(t *testing.T) {
+	// B13: `A4 landscape` is 297 by 210 mm in layout units -- the
+	// 841.88671875 by 595.27734375 pt `@page{size:A4 landscape}` gives;
+	// a name alone is portrait; A0 is the largest sheet named.
+	var c *port.Cells = port.NewCells()
+	port.CellsPush(c, 65)
+	port.CellsPush(c, 52)
+	port.CellsPush(c, 32)
+	port.CellsPush(c, 76)
+	port.CellsPush(c, 97)
+	port.CellsPush(c, 110)
+	port.CellsPush(c, 100)
+	port.CellsPush(c, 115)
+	port.CellsPush(c, 99)
+	port.CellsPush(c, 97)
+	port.CellsPush(c, 112)
+	port.CellsPush(c, 101)
+	port.AssertEq(t, pdfjob.JbSheetDim(c, 0, 12, 0), 71841, "A4 landscape across")
+	port.AssertEq(t, pdfjob.JbSheetDim(c, 0, 12, 1), 50797, "and down")
+	port.AssertEq(t, pdfjob.JbSheetDim(c, 0, 2, 0), 50797, "A4 alone is portrait")
+	port.AssertEq(t, pdfjob.JbSheetDim(c, 0, 11, 0), -1, "a misspelt orientation is no sheet")
+	port.CellsPush(c, 32)
+	port.CellsPush(c, 97)
+	port.CellsPush(c, 48)
+	port.AssertEq(t, pdfjob.JbSheetDim(c, 13, 2, 1), 287607, "A0 is 1189 mm high: 3370.39453125 pt")
+	port.CellsPush(c, 32)
+	port.CellsPush(c, 108)
+	port.CellsPush(c, 97)
+	port.CellsPush(c, 110)
+	port.CellsPush(c, 100)
+	port.CellsPush(c, 115)
+	port.CellsPush(c, 99)
+	port.CellsPush(c, 97)
+	port.CellsPush(c, 112)
+	port.CellsPush(c, 101)
+	port.AssertEq(t, pdfjob.JbSheetDim(c, 13, 12, 0), 287607, "A0 landscape is 1189 mm across")
+	port.AssertEq(t, pdfjob.JbSheetDim(c, 13, 12, 1), pdfjob.JbSheetDim(c, 13, 2, 0), "and its portrait width down")
 }

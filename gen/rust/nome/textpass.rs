@@ -255,7 +255,7 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
     return 1;
 }
 pub fn tp_deco_stride() -> i32 {
-    return 5;
+    return 6;
 }
 pub fn tp_deco_under() -> i32 {
     return 1;
@@ -324,13 +324,19 @@ pub fn tp_decorations(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
             let bits: i32 = tp_decoration_lines(t, rows, e);
             if bits != 0 {
                 let mut colour: i32 = 0;
+                let mut ink: i32 = 0;
                 let mut thick: i32 = -1;
                 let mut style: i32 = 0;
                 let mut dbl: i32 = 0;
                 let v: i32 = ul_length(lens, e, ul_text_decoration_thickness());
                 let w: i32 = ut_word(t, rows, e, us_text_decoration_style(), kwt_decoration_style());
+                // B13: a decoration given its own device-cmyk() keeps
+                // its ink (`pf-space`); `currentcolor` takes the text's.
                 if pf_colour(t, rows, toks, prog, ops, stack, ctx, col, e, us_text_decoration_color()) == 1 {
                     colour = crate::port::cells_at(col, 0);
+                    if crate::port::cells_len(col) >= 2 {
+                        ink = crate::port::cells_at(col, 1);
+                    }
                 } else if pf_colour(t, rows, toks, prog, ops, stack, ctx, col, e, us_color()) == 1 {
                     colour = crate::port::cells_at(col, 0);
                 }
@@ -354,6 +360,7 @@ pub fn tp_decorations(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
                 crate::port::cells_push(out, thick);
                 crate::port::cells_push(out, style);
                 crate::port::cells_push(out, dbl);
+                crate::port::cells_push(out, ink);
                 got += 1;
             }
         }
@@ -361,8 +368,9 @@ pub fn tp_decorations(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
     }
     return got;
 }
-pub(crate) fn tp_stroke(mut strokes: &mut crate::port::Cells, kind: i32, lo: i32, top: i32, w: i32, th: i32, colour: i32, style: i32) -> i32 {
-    // One stroke, `dk-stride` cells.
+pub(crate) fn tp_stroke(mut strokes: &mut crate::port::Cells, ink: i32, kind: i32, lo: i32, top: i32, w: i32, th: i32, colour: i32, style: i32) -> i32 {
+    // One stroke, `dk-stride` cells; the last its device-cmyk() ink
+    // (`nome.cmyk`), or nought.
     crate::port::cells_push(strokes, kind);
     crate::port::cells_push(strokes, lo);
     crate::port::cells_push(strokes, top);
@@ -370,6 +378,7 @@ pub(crate) fn tp_stroke(mut strokes: &mut crate::port::Cells, kind: i32, lo: i32
     crate::port::cells_push(strokes, th);
     crate::port::cells_push(strokes, colour);
     crate::port::cells_push(strokes, style);
+    crate::port::cells_push(strokes, ink);
     return 1;
 }
 pub fn tp_push_strokes(mut strokes: &mut crate::port::Cells, decs: &mut crate::port::Cells, d: i32, face: &[u8], upem: i32, size: i32, lo: i32, hi: i32, y: i32) -> i32 {
@@ -393,6 +402,7 @@ pub fn tp_push_strokes(mut strokes: &mut crate::port::Cells, decs: &mut crate::p
     let thick: i32 = crate::port::cells_at(decs, at + 2);
     let style: i32 = crate::port::cells_at(decs, at + 3);
     let dbl: i32 = crate::port::cells_at(decs, at + 4);
+    let ink: i32 = crate::port::cells_at(decs, at + 5);
     let mut th: i32 = thick;
     let mut xh: i32 = size / 2;
     let x: i32 = x_height(face);
@@ -411,16 +421,16 @@ pub fn tp_push_strokes(mut strokes: &mut crate::port::Cells, decs: &mut crate::p
     }
     if (bits & tp_deco_under()) != 0 {
         let top: i32 = y + lu_scale(0 - underline_position(face), size, upem);
-        tp_stroke(strokes, dk_beneath(), lo, top, w, th, colour, style);
+        tp_stroke(strokes, ink, dk_beneath(), lo, top, w, th, colour, style);
         if dbl == 1 {
-            tp_stroke(strokes, dk_beneath(), lo, top + (2 * th), w, th, colour, style);
+            tp_stroke(strokes, ink, dk_beneath(), lo, top + (2 * th), w, th, colour, style);
         }
     }
     if (bits & tp_deco_over()) != 0 {
         let otop: i32 = y - lu_scale(hhea_ascender(face), size, upem);
-        tp_stroke(strokes, dk_beneath(), lo, otop, w, th, colour, style);
+        tp_stroke(strokes, ink, dk_beneath(), lo, otop, w, th, colour, style);
         if dbl == 1 {
-            tp_stroke(strokes, dk_beneath(), lo, otop - (2 * th), w, th, colour, style);
+            tp_stroke(strokes, ink, dk_beneath(), lo, otop - (2 * th), w, th, colour, style);
         }
     }
     if (bits & tp_deco_through()) != 0 {
@@ -438,10 +448,10 @@ pub fn tp_push_strokes(mut strokes: &mut crate::port::Cells, decs: &mut crate::p
             ttop = y - lu_scale(p, size, upem);
         }
         if dbl == 1 {
-            tp_stroke(strokes, dk_through(), lo, ttop - th, w, th, colour, style);
-            tp_stroke(strokes, dk_through(), lo, ttop + th, w, th, colour, style);
+            tp_stroke(strokes, ink, dk_through(), lo, ttop - th, w, th, colour, style);
+            tp_stroke(strokes, ink, dk_through(), lo, ttop + th, w, th, colour, style);
         } else {
-            tp_stroke(strokes, dk_through(), lo, ttop, w, th, colour, style);
+            tp_stroke(strokes, ink, dk_through(), lo, ttop, w, th, colour, style);
         }
     }
     return 1;

@@ -315,7 +315,7 @@
 
 ;; ------------------------------------------------------------ decorations
 
-(defn ^:pub ^I32 tp-deco-stride [] (return 5))
+(defn ^:pub ^I32 tp-deco-stride [] (return 6))
 (defn ^:pub ^I32 tp-deco-under [] (return 1))
 (defn ^:pub ^I32 tp-deco-over [] (return 2))
 (defn ^:pub ^I32 tp-deco-through [] (return 4))
@@ -372,15 +372,19 @@
             (let [^I32 bits (tp-decoration-lines t rows e)]
               (if (!= bits 0)
                 (let [^:mut ^I32 colour 0
+                      ^:mut ^I32 ink 0
                       ^:mut ^I32 thick -1
                       ^:mut ^I32 style 0
                       ^:mut ^I32 dbl 0
                       ^I32 v (ul-length lens e (ul-text-decoration-thickness))
                       ^I32 w (ut-word t rows e (us-text-decoration-style)
                                       (kwt-decoration-style))]
+                  (comment "B13: a decoration given its own device-cmyk() keeps")
+                  (comment "its ink (`pf-space`); `currentcolor` takes the text's.")
                   (if (== (pf-colour t rows toks prog ops stack ctx col e
                                      (us-text-decoration-color)) 1)
-                    (set colour (cells-at col 0))
+                    (do (set colour (cells-at col 0))
+                        (if (>= (cells-len col) 2) (set ink (cells-at col 1))))
                     (if (== (pf-colour t rows toks prog ops stack ctx col e
                                        (us-color)) 1)
                       (set colour (cells-at col 0))))
@@ -395,13 +399,15 @@
                   (cells-push out thick)
                   (cells-push out style)
                   (cells-push out dbl)
+                  (cells-push out ink)
                   (set got (+ got 1))))))
           (set e (node-at nodes e (nf-parent)))))
     (return got)))
 
-(defn ^I32 tp-stroke [^:mut ^Cells strokes ^I32 kind ^I32 lo ^I32 top
+(defn ^I32 tp-stroke [^:mut ^Cells strokes ^I32 ink ^I32 kind ^I32 lo ^I32 top
                       ^I32 w ^I32 th ^I32 colour ^I32 style]
-  (comment "One stroke, `dk-stride` cells.")
+  (comment "One stroke, `dk-stride` cells; the last its device-cmyk() ink")
+  (comment "(`nome.cmyk`), or nought.")
   (cells-push strokes kind)
   (cells-push strokes lo)
   (cells-push strokes top)
@@ -409,6 +415,7 @@
   (cells-push strokes th)
   (cells-push strokes colour)
   (cells-push strokes style)
+  (cells-push strokes ink)
   (return 1))
 
 (defn ^:pub ^I32 tp-push-strokes [^:mut ^Cells strokes ^Cells decs ^I32 d
@@ -432,6 +439,7 @@
         ^I32 thick (cells-at decs (+ at 2))
         ^I32 style (cells-at decs (+ at 3))
         ^I32 dbl (cells-at decs (+ at 4))
+        ^I32 ink (cells-at decs (+ at 5))
         ^:mut ^I32 th thick
         ^:mut ^I32 xh (quot size 2)
         ^I32 x (x-height face)
@@ -447,15 +455,15 @@
     (if (!= (bit-and bits (tp-deco-under)) 0)
       (let [^I32 top (+ y (lu-scale (- 0 (underline-position face)) size
                                     upem))]
-        (tp-stroke strokes (dk-beneath) lo top w th colour style)
+        (tp-stroke strokes ink (dk-beneath) lo top w th colour style)
         (if (== dbl 1)
-          (tp-stroke strokes (dk-beneath) lo (+ top (* 2 th)) w th colour
+          (tp-stroke strokes ink (dk-beneath) lo (+ top (* 2 th)) w th colour
                      style))))
     (if (!= (bit-and bits (tp-deco-over)) 0)
       (let [^I32 otop (- y (lu-scale (hhea-ascender face) size upem))]
-        (tp-stroke strokes (dk-beneath) lo otop w th colour style)
+        (tp-stroke strokes ink (dk-beneath) lo otop w th colour style)
         (if (== dbl 1)
-          (tp-stroke strokes (dk-beneath) lo (- otop (* 2 th)) w th colour
+          (tp-stroke strokes ink (dk-beneath) lo (- otop (* 2 th)) w th colour
                      style))))
     (if (!= (bit-and bits (tp-deco-through)) 0)
       (let [^:mut ^I32 ttop (- (- y (quot xh 2)) (quot th 2))
@@ -469,11 +477,11 @@
                     (set th sz))))
               (set ttop (- y (lu-scale p size upem)))))
         (if (== dbl 1)
-          (do (tp-stroke strokes (dk-through) lo (- ttop th) w th colour
+          (do (tp-stroke strokes ink (dk-through) lo (- ttop th) w th colour
                          style)
-              (tp-stroke strokes (dk-through) lo (+ ttop th) w th colour
+              (tp-stroke strokes ink (dk-through) lo (+ ttop th) w th colour
                          style))
-          (tp-stroke strokes (dk-through) lo ttop w th colour style))))
+          (tp-stroke strokes ink (dk-through) lo ttop w th colour style))))
     (return 1)))
 
 ;; ------------------------------------------------------------------ links

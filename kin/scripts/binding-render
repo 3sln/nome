@@ -119,7 +119,7 @@ CASES.append(("svg-pages",0,[7680,3840,3840,0,0]))
 put("cases.json", json.dumps(CASES))
 ERROR_NAMES = ['nodes','pages','pixels','pixels-total','fetches','tree-depth','import-depth','stage-ms','tree-100k','tagged-nup','unsupported-fold']
 ERROR_SETTINGS = {'tagged-nup': {'pdf-ua':'yes','n-up':'2'},
-                  'unsupported-fold': {'imposition':'fold','n-up':'4'}}
+                  'unsupported-fold': {'imposition':'fold','n-up':'6'}}
 NAMED_REFUSALS = {'tagged-nup':'imposition-tagged-pdf',
                   'unsupported-fold':'imposition-unsupported-fold'}
 for name in NAMED_REFUSALS:put('prod-'+name+'.html',(repo/'test/imposition/pages.html').read_text())

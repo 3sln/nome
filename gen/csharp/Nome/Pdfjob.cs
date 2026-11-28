@@ -41,11 +41,14 @@ public static class Pdfjob {
     public static int JbSheetSize() {
         return 11;
     }
-    public static int JbKinds() {
+    public static int JbRenderingIntent() {
         return 12;
     }
+    public static int JbKinds() {
+        return 13;
+    }
     public static int JbOutputIntent() {
-        return 12;
+        return 13;
     }
     public static int JbName() {
         return 0;
@@ -78,11 +81,14 @@ public static class Pdfjob {
             }
             k += 1;
         }
-        while (k < JbKinds()) {
+        while (k < JbRenderingIntent()) {
             if (Cryptwords.CwBlob(name, Cryptwords.CwSetSignature() + (k - JbSignature())) == 1) {
                 return k;
             }
             k += 1;
+        }
+        if (Colourwords.XwBlob(name, Colourwords.XwSetRenderingIntent()) == 1) {
+            return JbRenderingIntent();
         }
         return -1;
     }
@@ -247,8 +253,148 @@ public static class Pdfjob {
         }
         return ((((whole * num) * 2) + den) / (den * 2)) + ((((frac * num) * 2) + (den * 10000)) / (den * 20000));
     }
+    internal static int JbLower(int ch) {
+        if ((ch >= 65) && (ch <= 90)) {
+            return ch + 32;
+        }
+        return ch;
+    }
+    internal static int JbOrient(nome.Port.Cells c, int at, int n) {
+        // 1 for `landscape`, 0 for `portrait` or nothing, -1 otherwise.
+        if (n == 0) {
+            return 0;
+        }
+        nome.Port.Cells wordL = nome.Port.NewCells();
+        nome.Port.Cells wordP = nome.Port.NewCells();
+        int i = 0;
+        int isLand = 1;
+        int isPort = 1;
+        nome.Port.CellsPush(wordL, 108);
+        nome.Port.CellsPush(wordL, 97);
+        nome.Port.CellsPush(wordL, 110);
+        nome.Port.CellsPush(wordL, 100);
+        nome.Port.CellsPush(wordL, 115);
+        nome.Port.CellsPush(wordL, 99);
+        nome.Port.CellsPush(wordL, 97);
+        nome.Port.CellsPush(wordL, 112);
+        nome.Port.CellsPush(wordL, 101);
+        nome.Port.CellsPush(wordP, 112);
+        nome.Port.CellsPush(wordP, 111);
+        nome.Port.CellsPush(wordP, 114);
+        nome.Port.CellsPush(wordP, 116);
+        nome.Port.CellsPush(wordP, 114);
+        nome.Port.CellsPush(wordP, 97);
+        nome.Port.CellsPush(wordP, 105);
+        nome.Port.CellsPush(wordP, 116);
+        if (n != 9) {
+            isLand = 0;
+        }
+        if (n != 8) {
+            isPort = 0;
+        }
+        while (i < n) {
+            int ch = JbLower(nome.Port.CellsAt(c, at + i));
+            if ((isLand == 1) && (ch != nome.Port.CellsAt(wordL, i))) {
+                isLand = 0;
+            }
+            if ((isPort == 1) && (ch != nome.Port.CellsAt(wordP, i))) {
+                isPort = 0;
+            }
+            i += 1;
+        }
+        if (isLand == 1) {
+            return 1;
+        }
+        if (isPort == 1) {
+            return 0;
+        }
+        return -1;
+    }
+    internal static int JbSheetName(nome.Port.Cells c, int at, int n) {
+        // Which name the bytes spell: a `nome.pagesize` index (0 to 9), 10,
+        // 11 or 12 for A2, A1 and A0, or -1.
+        if ((n == 2) && (JbLower(nome.Port.CellsAt(c, at)) == 97)) {
+            if (nome.Port.CellsAt(c, at + 1) == 50) {
+                return 10;
+            }
+            if (nome.Port.CellsAt(c, at + 1) == 49) {
+                return 11;
+            }
+            if (nome.Port.CellsAt(c, at + 1) == 48) {
+                return 12;
+            }
+        }
+        int i = 0;
+        while (i < Pagesize.PzSizes()) {
+            if (Pagesize.PzNameSize(i) == n) {
+                int k = 0;
+                int same = 1;
+                while (k < n) {
+                    if (JbLower(nome.Port.CellsAt(c, at + k)) != Pagesize.PzNameByte(i, k)) {
+                        same = 0;
+                    }
+                    k += 1;
+                }
+                if (same == 1) {
+                    return i;
+                }
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    public static int JbNamedSheet(nome.Port.Cells c, int at, int n, int axis) {
+        // Axis 0's or 1's length of a named sheet, or -1.
+        int end = 0;
+        while ((end < n) && (nome.Port.CellsAt(c, at + end) != 32)) {
+            end += 1;
+        }
+        int name = JbSheetName(c, at, end);
+        int rest = end;
+        if (name < 0) {
+            return -1;
+        }
+        while ((rest < n) && (nome.Port.CellsAt(c, at + rest) == 32)) {
+            rest += 1;
+        }
+        int land = JbOrient(c, at + rest, n - rest);
+        if (land < 0) {
+            return -1;
+        }
+        if (name < Pagesize.PzSizes()) {
+            if (axis == 0) {
+                return Pagesize.PzWidth(name, land);
+            }
+            return Pagesize.PzHeight(name, land);
+        }
+        int narrow = 420;
+        int wide = 594;
+        if (name == 11) {
+            narrow = 594;
+            wide = 841;
+        }
+        if (name == 12) {
+            narrow = 841;
+            wide = 1189;
+        }
+        // Unit 0 is `nome.pagesize`'s millimetres.
+        // 7.1: `landscape` puts the longer side across.
+        int across = narrow;
+        int down = wide;
+        if (land == 1) {
+            across = wide;
+            down = narrow;
+        }
+        if (axis == 0) {
+            return Pagesize.PzToUnits(across, 0);
+        }
+        return Pagesize.PzToUnits(down, 0);
+    }
     public static int JbSheetDim(nome.Port.Cells c, int at, int n, int axis) {
-        // Axis 0's or 1's length of a `W H` value, or -1.
+        // Axis 0's or 1's length of a `W H` value or a name, or -1.
+        if ((n > 0) && (JbLower(nome.Port.CellsAt(c, at)) >= 97)) {
+            return JbNamedSheet(c, at, n, axis);
+        }
         int sp = -1;
         int i = 0;
         while (i < n) {
@@ -268,6 +414,18 @@ public static class Pdfjob {
             return JbLength(c, at, sp);
         }
         return JbLength(c, at + rest, n - rest);
+    }
+    internal static int JbIntentWord(nome.Port.Cells c, int at, int n) {
+        // B13: 0 perceptual, 1 relative colorimetric, 2 saturation --
+        // `nome.cms`' numbers -- or -1.
+        int k = 0;
+        while (k < 3) {
+            if (Colourwords.XwCells(c, at, n, Colourwords.XwRiPerceptual() + k) == 1) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
     }
     public static int JbSet(nome.Port.Cells job, int kind, byte[] value) {
         // Appends a text setting, checked. A password is truncated to 127
@@ -328,6 +486,11 @@ public static class Pdfjob {
                 c += 1;
             }
         }
+        if (kind == JbRenderingIntent()) {
+            if (JbIntentWord(v, 0, n) < 0) {
+                throw new System.ArgumentException("`rendering-intent` takes perceptual, relative-colorimetric or saturation");
+            }
+        }
         if (kind == JbSignature()) {
             int sheets = JbWhole(v, 0, n);
             if ((sheets < 1) || (sheets > 256)) {
@@ -336,7 +499,7 @@ public static class Pdfjob {
         }
         if (kind == JbSheetSize()) {
             if ((JbSheetDim(v, 0, n, 0) <= 0) || (JbSheetDim(v, 0, n, 1) <= 0)) {
-                throw new System.ArgumentException("`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px)");
+                throw new System.ArgumentException("`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px), or a name such as A3 landscape");
             }
         }
         if (kind == JbCreep()) {
@@ -674,5 +837,14 @@ public static class Pdfjob {
             return 0;
         }
         return JbSheetDim(job, at + 1, nome.Port.CellsAt(job, at), axis);
+    }
+    public static int JbIntentOf(nome.Port.Cells job) {
+        // B13: the conversion's ICC rendering intent, `nome.cms`' number;
+        // unset, relative colorimetric -- ISO 32000-1 8.6.5.8's default.
+        int at = JbTextAt(job, JbRenderingIntent());
+        if (at < 0) {
+            return 1;
+        }
+        return JbIntentWord(job, at + 1, nome.Port.CellsAt(job, at));
     }
 }

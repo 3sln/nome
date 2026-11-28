@@ -4,6 +4,7 @@
  (:require [nome.lang :refer [I32 Cells new-cells]]
            [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop]]
            [nome.impose :refer [im-slots im-sheets im-sides im-order im-order-sig im-ordered im-gathering
+                                 im-gathering-of im-local im-turned im-bifolium im-reverse
                                  im-sheet-width im-sheet-height im-page-x im-page-y im-flipped
                                  im-cut im-fold im-marks im-bleed-box im-trim-box im-band
                                  im-slot-col im-slot-row im-cols im-rows
@@ -72,9 +73,15 @@
    (if (> fw 0) (do (set sw fw) (set sh fh)))
    (while (< side count)
     (do (cells-push sheets sw) (cells-push sheets sh)
-        (let [^:mut ^I32 slot 0 ^I32 turn (im-flipped (rem side sides) flip)]
+        (let [^:mut ^I32 slot 0 ^I32 flipped (im-flipped (rem side sides) flip)]
          (while (< slot (im-slots up))
-          (do (let [^I32 logical (ip-page-at-sig mode up n side slot flip sig)]
+          (do (let [^I32 logical (ip-page-at-sig mode up n side slot flip sig)
+                    ^:mut ^I32 at slot ^:mut ^I32 turn flipped]
+               (comment "B13: a quarto's or an octavo's top row is printed")
+               (comment "upside down (`im-turned`, in the side's logical slots),")
+               (comment "and a short-edge flip turns the whole back again.")
+               (if (== flipped 1) (set at (im-reverse slot up)))
+               (if (== (im-turned mode up at) 1) (set turn (- 1 turn)))
                (if (>= logical 0)
                 (let [^I32 h (cells-at sizes (+ (* logical 2) 1))
                       ^:mut ^I32 x (im-page-x mode up slot pw bleed marks)
@@ -86,10 +93,16 @@
                   (do (set sign -1)
                       (set x (lu-add x pw))
                       (set y (lu-add (im-page-y mode up slot ph bleed marks) h))))
+                 (comment "Creep counts the bifolia outside the page at its")
+                 (comment "spine: the sheets outside its sheet, `up/2` each, and")
+                 (comment "its own sheet's outside it (`im-bifolium`). An even")
+                 (comment "column's spine is to its right, an odd one's to its")
+                 (comment "left -- the folio's two, the octavo's two spines.")
                  (if (and (== mode (im-fold)) (!= creep 0))
-                  (let [^I32 depth (im-gathering n sig (quot side sides) 2)
+                  (let [^I32 depth (+ (* (im-gathering-of up n sig (quot side sides) 2) (quot (im-slots up) 2))
+                                      (im-bifolium up (im-local up (rem side sides) at)))
                         ^I32 dx (* creep depth)]
-                   (if (== (im-slot-col slot up) 0)
+                   (if (== (rem (im-slot-col slot up) 2) 0)
                     (set x (+ x dx))
                     (set x (- x dx)))))
                  (set x (+ x ox)) (set y (+ y oy))
@@ -205,12 +218,17 @@
   (comment "Every mark `im-marks` answers for this sheet, appended to `out`")
   (comment "as stroked segments in the sheet's own space: an artifact (ISO")
   (comment "32000-1 14.8.2.2, so tagged output reads it as no content),")
-  (comment "0.25 pt DeviceGray black. Answers how many segments.")
+  (comment "0.25 pt in REGISTRATION COLOUR. Answers how many segments.")
+  (comment "B13: 8.6.6.4's `/Separation /All` -- `painting operators shall")
+  (comment "apply tint values to all available colorants at once`, which is")
+  (comment "what `painting registration targets` needs: a mark on every plate.")
+  (comment "`/All CS 1 SCN`, the space `ip-write-registration` names.")
   (let [^Cells segs (new-cells) ^I32 n (im-marks segs mode up pw ph bleed marks)
         ^:mut ^I32 k 0]
     (if (== n 0) (return 0))
     (ip-ascii out 47 65 114 116) (ip-ascii out 105 102 97 99) (ip-ascii out 116 32 66 77)
-    (ip-ascii out 67 32 113 32) (ip-ascii out 48 32 71 32) (ip-ascii out 48 46 50 53)
+    (ip-ascii out 67 32 113 32) (ip-ascii out 47 65 108 108) (ip-ascii out 32 67 83 32)
+    (ip-ascii out 49 32 83 67) (ip-ascii out 78 32 0 0) (ip-ascii out 48 46 50 53)
     (ip-ascii out 32 119 10 0)
     (if (or (!= ox 0) (!= oy 0))
       (do (ip-ascii out 49 32 48 32) (ip-ascii out 48 32 49 32)
@@ -231,6 +249,29 @@
   (ip-marks-ops out (im-cut) 1 pw ph bleed marks 0 0)
   (return (cells-len out)))
 
+(defn ^:pub ^I32 ip-write-registration [^:mut ^Cells out]
+  (comment "B13: the resource the marks paint in, inside a `/Resources`")
+  (comment "dictionary: `/ColorSpace << /All [ /Separation /All /DeviceGray")
+  (comment "<< /FunctionType 2 /Domain [ 0 1 ] /C0 [ 1 ] /C1 [ 0 ] /N 1 >> ] >> `.")
+  (comment "ISO 32000-1 8.6.6.4 requires an alternate space and a tint")
+  (comment "transform for a device that has no such colorant (a screen, a")
+  (comment "composite proof): grey, a full tint black (7.10.3's type 2,")
+  (comment "exponential with N 1, is linear from C0 to C1). DeviceGray is")
+  (comment "admitted by every PDF/X part and by PDF/A beside its output intent,")
+  (comment "and one array for every use is 8.6.6.4's `same name, same tint")
+  (comment "transform` rule kept by construction.")
+  (ip-ascii out 47 67 111 108) (ip-ascii out 111 114 83 112) (ip-ascii out 97 99 101 32)
+  (ip-ascii out 60 60 32 47) (ip-ascii out 65 108 108 32) (ip-ascii out 91 32 47 83)
+  (ip-ascii out 101 112 97 114) (ip-ascii out 97 116 105 111) (ip-ascii out 110 32 47 65)
+  (ip-ascii out 108 108 32 47) (ip-ascii out 68 101 118 105) (ip-ascii out 99 101 71 114)
+  (ip-ascii out 97 121 32 60) (ip-ascii out 60 32 47 70) (ip-ascii out 117 110 99 116)
+  (ip-ascii out 105 111 110 84) (ip-ascii out 121 112 101 32) (ip-ascii out 50 32 47 68)
+  (ip-ascii out 111 109 97 105) (ip-ascii out 110 32 91 32) (ip-ascii out 48 32 49 32)
+  (ip-ascii out 93 32 47 67) (ip-ascii out 48 32 91 32) (ip-ascii out 49 32 93 32)
+  (ip-ascii out 47 67 49 32) (ip-ascii out 91 32 48 32) (ip-ascii out 93 32 47 78)
+  (ip-ascii out 32 49 32 62) (ip-ascii out 62 32 93 32) (ip-ascii out 62 62 32 0)
+  (return 1))
+
 ;; P6.6: ISO 32000-1 14.11.2's boxes a sheet side writes beside its MediaBox,
 ;; `ip-box-stride` cells a side: which are written (bit 0 BleedBox, bit 1
 ;; TrimBox), then each rectangle's four cells (x0 y0 x1 y1, layout units, the
@@ -245,16 +286,32 @@
   (if (== (rem k 2) 0) (return ox))
   (return oy))
 
-(defn ^:pub ^I32 ip-boxes-on [^:mut ^Cells out ^I32 mode ^I32 up ^I32 pw ^I32 ph
-                           ^I32 bleed ^I32 marks ^I32 ox ^I32 oy ^I32 chosen]
+(defn ^:pub ^I32 ip-boxes-art [^:mut ^Cells out ^I32 mode ^I32 up ^I32 pw ^I32 ph
+                           ^I32 bleed ^I32 marks ^I32 ox ^I32 oy ^I32 chosen ^I32 art]
   (comment "One side's row onto `out`, on a sheet `chosen` (1) or computed")
   (comment "(0), the computed one at (ox, oy) on it. Answers its flags. On a")
   (comment "chosen sheet the boxes differ from the media box, so both are")
   (comment "written: the bleed box the computed sheet less its band, the")
   (comment "trim box where there is one block.")
+  (comment "B13: `art` 1 is a PDF/X claim, which needs a TrimBox or an ArtBox")
+  (comment "on every page (ISO 15930-4 6.1.1, -7 6.2.1). A cut sheet of several")
+  (comment "pages has no trim box -- several finished pages, D673 -- so its")
+  (comment "second rectangle is an ART BOX instead (flag 4): the smallest one")
+  (comment "holding its page boxes, which is the extent of what the sheet")
+  (comment "means and promises no finished size. Flag 8: the side has marks,")
+  (comment "whose registration colour its resources must name.")
   (let [^Cells bb (new-cells) ^Cells tb (new-cells) ^:mut ^I32 flags 0 ^:mut ^I32 k 0]
     (if (== (im-bleed-box bb mode up pw ph bleed marks) 1) (set flags 1))
     (if (== (im-trim-box tb mode up pw ph bleed marks) 1) (set flags (+ flags 2)))
+    (if (and (== art 1) (and (!= mode (im-fold)) (> (im-blocks mode up) 1)))
+      (let [^I32 last (- (im-slots up) 1)]
+        (cells-drop tb 0)
+        (cells-push tb (im-page-x mode up 0 pw bleed marks))
+        (cells-push tb (im-page-y mode up last ph bleed marks))
+        (cells-push tb (+ (im-page-x mode up (- (im-cols up) 1) pw bleed marks) pw))
+        (cells-push tb (+ (im-page-y mode up 0 ph bleed marks) ph))
+        (set flags (+ flags 4))))
+    (if (!= marks (pz-marks-none)) (set flags (+ flags 8)))
     (if (== chosen 1)
       (let [^I32 band (im-band marks)]
         (if (== (rem flags 2) 0)
@@ -263,7 +320,7 @@
               (cells-push bb (- (im-sheet-width mode up pw bleed marks) band))
               (cells-push bb (- (im-sheet-height mode up ph bleed marks) band))
               (set flags (+ flags 1))))
-        (if (and (< flags 2) (== (im-blocks mode up) 1))
+        (if (and (== (rem (quot flags 2) 2) 0) (and (== (rem (quot flags 4) 2) 0) (== (im-blocks mode up) 1)))
           (do (cells-drop tb 0)
               (cells-push tb (im-block-x mode up 0 pw bleed marks))
               (cells-push tb (im-block-y mode up 0 ph bleed marks))
@@ -280,6 +337,10 @@
           (set k (+ k 1))))
     (return flags)))
 
+(defn ^:pub ^I32 ip-boxes-on [^:mut ^Cells out ^I32 mode ^I32 up ^I32 pw ^I32 ph
+                           ^I32 bleed ^I32 marks ^I32 ox ^I32 oy ^I32 chosen]
+  (return (ip-boxes-art out mode up pw ph bleed marks ox oy chosen 0)))
+
 (defn ^:pub ^I32 ip-boxes [^:mut ^Cells out ^I32 mode ^I32 up ^I32 pw ^I32 ph
                            ^I32 bleed ^I32 marks]
   (return (ip-boxes-on out mode up pw ph bleed marks 0 0 0)))
@@ -291,15 +352,19 @@
     (return (cells-at pboxes at))))
 
 (defn ^:pub ^I32 ip-write-boxes [^:mut ^Cells out ^Cells pboxes ^I32 side]
-  (comment "`/BleedBox [..] /TrimBox [..] ` for one side, as its flags say.")
+  (comment "`/BleedBox [..] /TrimBox [..] ` for one side, as its flags say;")
+  (comment "the second rectangle is `/ArtBox` under flag 4.")
   (let [^I32 flags (ip-box-of pboxes side 0) ^:mut ^I32 which 0]
     (while (< which 2)
-      (do (if (== (rem (quot flags (+ which 1)) 2) 1)
+      (do (if (or (== (rem (quot flags (+ which 1)) 2) 1)
+                  (and (== which 1) (== (rem (quot flags 4) 2) 1)))
             (let [^I32 at (+ 1 (* which 4)) ^:mut ^I32 k 0]
               (cells-push out 47)
               (if (== which 0)
                 (do (ip-ascii out 66 108 101 101) (ip-ascii out 100 0 0 0))
-                (ip-ascii out 84 114 105 109))
+                (if (== (rem (quot flags 4) 2) 1)
+                  (ip-ascii out 65 114 116 0)
+                  (ip-ascii out 84 114 105 109)))
               (ip-ascii out 66 111 120 32)
               (pw-array-open out)
               (while (< k 4)

@@ -200,7 +200,7 @@ public static class Textpass {
         return 1;
     }
     public static int TpDecoStride() {
-        return 5;
+        return 6;
     }
     public static int TpDecoUnder() {
         return 1;
@@ -269,13 +269,19 @@ public static class Textpass {
                 int bits = TpDecorationLines(t, rows, e);
                 if (bits != 0) {
                     int colour = 0;
+                    int ink = 0;
                     int thick = -1;
                     int style = 0;
                     int dbl = 0;
                     int v = Usedlen.UlLength(lens, e, Usedlen.UlTextDecorationThickness());
                     int w = Usedtext.UtWord(t, rows, e, Usedtext.UsTextDecorationStyle(), Kwtable.KwtDecorationStyle());
+                    // B13: a decoration given its own device-cmyk() keeps
+                    // its ink (`pf-space`); `currentcolor` takes the text's.
                     if (Paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, e, Usedtext.UsTextDecorationColor()) == 1) {
                         colour = nome.Port.CellsAt(col, 0);
+                        if (nome.Port.CellsLen(col) >= 2) {
+                            ink = nome.Port.CellsAt(col, 1);
+                        }
                     } else if (Paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, e, Usedtext.UsColor()) == 1) {
                         colour = nome.Port.CellsAt(col, 0);
                     }
@@ -299,6 +305,7 @@ public static class Textpass {
                     nome.Port.CellsPush(@out, thick);
                     nome.Port.CellsPush(@out, style);
                     nome.Port.CellsPush(@out, dbl);
+                    nome.Port.CellsPush(@out, ink);
                     got += 1;
                 }
             }
@@ -306,8 +313,9 @@ public static class Textpass {
         }
         return got;
     }
-    internal static int TpStroke(nome.Port.Cells strokes, int kind, int lo, int top, int w, int th, int colour, int style) {
-        // One stroke, `dk-stride` cells.
+    internal static int TpStroke(nome.Port.Cells strokes, int ink, int kind, int lo, int top, int w, int th, int colour, int style) {
+        // One stroke, `dk-stride` cells; the last its device-cmyk() ink
+        // (`nome.cmyk`), or nought.
         nome.Port.CellsPush(strokes, kind);
         nome.Port.CellsPush(strokes, lo);
         nome.Port.CellsPush(strokes, top);
@@ -315,6 +323,7 @@ public static class Textpass {
         nome.Port.CellsPush(strokes, th);
         nome.Port.CellsPush(strokes, colour);
         nome.Port.CellsPush(strokes, style);
+        nome.Port.CellsPush(strokes, ink);
         return 1;
     }
     public static int TpPushStrokes(nome.Port.Cells strokes, nome.Port.Cells decs, int d, byte[] face, int upem, int size, int lo, int hi, int y) {
@@ -338,6 +347,7 @@ public static class Textpass {
         int thick = nome.Port.CellsAt(decs, at + 2);
         int style = nome.Port.CellsAt(decs, at + 3);
         int dbl = nome.Port.CellsAt(decs, at + 4);
+        int ink = nome.Port.CellsAt(decs, at + 5);
         int th = thick;
         int xh = size / 2;
         int x = Metrics.XHeight(face);
@@ -356,16 +366,16 @@ public static class Textpass {
         }
         if ((bits & TpDecoUnder()) != 0) {
             int top = y + Lu.LuScale(0 - Metrics.UnderlinePosition(face), size, upem);
-            TpStroke(strokes, Dlbuild.DkBeneath(), lo, top, w, th, colour, style);
+            TpStroke(strokes, ink, Dlbuild.DkBeneath(), lo, top, w, th, colour, style);
             if (dbl == 1) {
-                TpStroke(strokes, Dlbuild.DkBeneath(), lo, top + (2 * th), w, th, colour, style);
+                TpStroke(strokes, ink, Dlbuild.DkBeneath(), lo, top + (2 * th), w, th, colour, style);
             }
         }
         if ((bits & TpDecoOver()) != 0) {
             int otop = y - Lu.LuScale(Metrics.HheaAscender(face), size, upem);
-            TpStroke(strokes, Dlbuild.DkBeneath(), lo, otop, w, th, colour, style);
+            TpStroke(strokes, ink, Dlbuild.DkBeneath(), lo, otop, w, th, colour, style);
             if (dbl == 1) {
-                TpStroke(strokes, Dlbuild.DkBeneath(), lo, otop - (2 * th), w, th, colour, style);
+                TpStroke(strokes, ink, Dlbuild.DkBeneath(), lo, otop - (2 * th), w, th, colour, style);
             }
         }
         if ((bits & TpDecoThrough()) != 0) {
@@ -383,10 +393,10 @@ public static class Textpass {
                 ttop = y - Lu.LuScale(p, size, upem);
             }
             if (dbl == 1) {
-                TpStroke(strokes, Dlbuild.DkThrough(), lo, ttop - th, w, th, colour, style);
-                TpStroke(strokes, Dlbuild.DkThrough(), lo, ttop + th, w, th, colour, style);
+                TpStroke(strokes, ink, Dlbuild.DkThrough(), lo, ttop - th, w, th, colour, style);
+                TpStroke(strokes, ink, Dlbuild.DkThrough(), lo, ttop + th, w, th, colour, style);
             } else {
-                TpStroke(strokes, Dlbuild.DkThrough(), lo, ttop, w, th, colour, style);
+                TpStroke(strokes, ink, Dlbuild.DkThrough(), lo, ttop, w, th, colour, style);
             }
         }
         return 1;

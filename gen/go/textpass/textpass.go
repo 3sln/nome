@@ -266,7 +266,7 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 }
 
 func TpDecoStride() int32 {
-	return 5
+	return 6
 }
 
 func TpDecoUnder() int32 {
@@ -341,13 +341,19 @@ func TpDecorations(t []byte, rows *port.Cells, nodes *port.Cells, lens *port.Cel
 			var bits int32 = TpDecorationLines(t, rows, e)
 			if bits != 0 {
 				var colour int32 = 0
+				var ink int32 = 0
 				var thick int32 = -1
 				var style int32 = 0
 				var dbl int32 = 0
 				var v int32 = usedlen.UlLength(lens, e, usedlen.UlTextDecorationThickness())
 				var w int32 = usedtext.UtWord(t, rows, e, usedtext.UsTextDecorationStyle(), kwtable.KwtDecorationStyle())
+				// B13: a decoration given its own device-cmyk() keeps
+				// its ink (`pf-space`); `currentcolor` takes the text's.
 				if paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, e, usedtext.UsTextDecorationColor()) == 1 {
 					colour = port.CellsAt(col, 0)
+					if port.CellsLen(col) >= 2 {
+						ink = port.CellsAt(col, 1)
+					}
 				} else if paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, e, usedtext.UsColor()) == 1 {
 					colour = port.CellsAt(col, 0)
 				}
@@ -371,6 +377,7 @@ func TpDecorations(t []byte, rows *port.Cells, nodes *port.Cells, lens *port.Cel
 				port.CellsPush(out, thick)
 				port.CellsPush(out, style)
 				port.CellsPush(out, dbl)
+				port.CellsPush(out, ink)
 				got += 1
 			}
 		}
@@ -379,8 +386,9 @@ func TpDecorations(t []byte, rows *port.Cells, nodes *port.Cells, lens *port.Cel
 	return got
 }
 
-func tpStroke(strokes *port.Cells, kind int32, lo int32, top int32, w int32, th int32, colour int32, style int32) int32 {
-	// One stroke, `dk-stride` cells.
+func tpStroke(strokes *port.Cells, ink int32, kind int32, lo int32, top int32, w int32, th int32, colour int32, style int32) int32 {
+	// One stroke, `dk-stride` cells; the last its device-cmyk() ink
+	// (`nome.cmyk`), or nought.
 	port.CellsPush(strokes, kind)
 	port.CellsPush(strokes, lo)
 	port.CellsPush(strokes, top)
@@ -388,6 +396,7 @@ func tpStroke(strokes *port.Cells, kind int32, lo int32, top int32, w int32, th 
 	port.CellsPush(strokes, th)
 	port.CellsPush(strokes, colour)
 	port.CellsPush(strokes, style)
+	port.CellsPush(strokes, ink)
 	return 1
 }
 
@@ -413,6 +422,7 @@ func TpPushStrokes(strokes *port.Cells, decs *port.Cells, d int32, face []byte, 
 	var thick int32 = decsV[at+2]
 	var style int32 = decsV[at+3]
 	var dbl int32 = decsV[at+4]
+	var ink int32 = decsV[at+5]
 	var th int32 = thick
 	var xh int32 = size / 2
 	var x int32 = metrics.XHeight(face)
@@ -431,16 +441,16 @@ func TpPushStrokes(strokes *port.Cells, decs *port.Cells, d int32, face []byte, 
 	}
 	if (bits & TpDecoUnder()) != 0 {
 		var top int32 = y + lu.LuScale(0-metrics.UnderlinePosition(face), size, upem)
-		tpStroke(strokes, dlbuild.DkBeneath(), lo, top, w, th, colour, style)
+		tpStroke(strokes, ink, dlbuild.DkBeneath(), lo, top, w, th, colour, style)
 		if dbl == 1 {
-			tpStroke(strokes, dlbuild.DkBeneath(), lo, top+(2*th), w, th, colour, style)
+			tpStroke(strokes, ink, dlbuild.DkBeneath(), lo, top+(2*th), w, th, colour, style)
 		}
 	}
 	if (bits & TpDecoOver()) != 0 {
 		var otop int32 = y - lu.LuScale(metrics.HheaAscender(face), size, upem)
-		tpStroke(strokes, dlbuild.DkBeneath(), lo, otop, w, th, colour, style)
+		tpStroke(strokes, ink, dlbuild.DkBeneath(), lo, otop, w, th, colour, style)
 		if dbl == 1 {
-			tpStroke(strokes, dlbuild.DkBeneath(), lo, otop-(2*th), w, th, colour, style)
+			tpStroke(strokes, ink, dlbuild.DkBeneath(), lo, otop-(2*th), w, th, colour, style)
 		}
 	}
 	if (bits & TpDecoThrough()) != 0 {
@@ -458,10 +468,10 @@ func TpPushStrokes(strokes *port.Cells, decs *port.Cells, d int32, face []byte, 
 			ttop = y - lu.LuScale(p, size, upem)
 		}
 		if dbl == 1 {
-			tpStroke(strokes, dlbuild.DkThrough(), lo, ttop-th, w, th, colour, style)
-			tpStroke(strokes, dlbuild.DkThrough(), lo, ttop+th, w, th, colour, style)
+			tpStroke(strokes, ink, dlbuild.DkThrough(), lo, ttop-th, w, th, colour, style)
+			tpStroke(strokes, ink, dlbuild.DkThrough(), lo, ttop+th, w, th, colour, style)
 		} else {
-			tpStroke(strokes, dlbuild.DkThrough(), lo, ttop, w, th, colour, style)
+			tpStroke(strokes, ink, dlbuild.DkThrough(), lo, ttop, w, th, colour, style)
 		}
 	}
 	return 1

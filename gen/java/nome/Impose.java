@@ -408,13 +408,143 @@ public final class Impose {
     }
     public static int imOrdered(int mode, int up) {
         // Whether the page order for this mode and count is defined here.
-        // Folding is defined for the folio and nothing else.
+        // Folding is defined for the folio, the quarto and the octavo.
         if (mode == imFold()) {
-            if (imSlots(up) != 2) {
+            int s = imSlots(up);
+            if ((s != 2) && ((s != 4) && (s != 8))) {
                 return 0;
             }
         }
         return 1;
+    }
+    public static int imSheetPages(int mode, int up) {
+        // The pages one folded sheet holds, both sides: four for a folio,
+        // eight for a quarto, sixteen for an octavo. A cut sheet's one side.
+        if (mode == imFold()) {
+            return 2 * imSlots(up);
+        }
+        return imSlots(up);
+    }
+    public static int imLocal(int up, int side, int at) {
+        // B13: which of a folded sheet's own pages, 0 to `2*up - 1`, the
+        // logical slot `at` of `side` carries -- the fold simulated (see
+        // above), slots in reading order, the back as the long-edge flip
+        // leaves it. -1 for a count that is not a folio, quarto or octavo.
+        int s = imSlots(up);
+        int k = (side * s) + at;
+        if (s == 2) {
+            if (k == 0) {
+                return 3;
+            }
+            if (k == 1) {
+                return 0;
+            }
+            if (k == 2) {
+                return 1;
+            }
+            if (k == 3) {
+                return 2;
+            }
+        }
+        if (s == 4) {
+            if (k == 0) {
+                return 4;
+            }
+            if (k == 1) {
+                return 3;
+            }
+            if (k == 2) {
+                return 7;
+            }
+            if (k == 3) {
+                return 0;
+            }
+            if (k == 4) {
+                return 2;
+            }
+            if (k == 5) {
+                return 5;
+            }
+            if (k == 6) {
+                return 1;
+            }
+            if (k == 7) {
+                return 6;
+            }
+        }
+        if (s == 8) {
+            if (k == 0) {
+                return 4;
+            }
+            if (k == 1) {
+                return 11;
+            }
+            if (k == 2) {
+                return 8;
+            }
+            if (k == 3) {
+                return 7;
+            }
+            if (k == 4) {
+                return 3;
+            }
+            if (k == 5) {
+                return 12;
+            }
+            if (k == 6) {
+                return 15;
+            }
+            if (k == 7) {
+                return 0;
+            }
+            if (k == 8) {
+                return 6;
+            }
+            if (k == 9) {
+                return 9;
+            }
+            if (k == 10) {
+                return 10;
+            }
+            if (k == 11) {
+                return 5;
+            }
+            if (k == 12) {
+                return 1;
+            }
+            if (k == 13) {
+                return 14;
+            }
+            if (k == 14) {
+                return 13;
+            }
+            if (k == 15) {
+                return 2;
+            }
+        }
+        return -1;
+    }
+    public static int imTurned(int mode, int up, int at) {
+        // B13: 1 when a folded side's logical slot `at` is printed upside
+        // down: the top row of a two-row side, which the head fold turns
+        // upright (the folio has one row and no head fold).
+        if ((mode == imFold()) && (imRows(up) > 1)) {
+            if (imSlotRow(at, up) == 0) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int imBifolium(int up, int local) {
+        // B13: how many conjugate leaves of its own sheet lie outside a
+        // folded sheet's page `local` at the spine: a sheet of `P` pages is
+        // `P/4` bifolia nested in each other, the first and last pages on
+        // the outermost -- nought for every folio page.
+        int p = 2 * imSlots(up);
+        if (local < (p / 2)) {
+            return local / 2;
+        }
+        return ((p - 1) - local) / 2;
     }
     public static int imLeaves(int n) {
         // The pages a folded stack has once it is padded: a multiple of
@@ -426,12 +556,21 @@ public final class Impose {
         }
         return ((n + 3) / 4) * 4;
     }
+    public static int imLeavesOf(int mode, int up, int n) {
+        // B13: the same padding for any folded sheet: a multiple of the
+        // pages one sheet holds -- four, eight or sixteen.
+        int per = imSheetPages(mode, up);
+        if ((n <= 0) || (per <= 0)) {
+            return 0;
+        }
+        return ((n + (per - 1)) / per) * per;
+    }
     public static int imSheets(int mode, int up, int n) {
         if (n <= 0) {
             return 0;
         }
         if (mode == imFold()) {
-            return imLeaves(n) / 4;
+            return imLeavesOf(mode, up, n) / imSheetPages(mode, up);
         }
         return (n + (imSlots(up) - 1)) / imSlots(up);
     }
@@ -454,16 +593,17 @@ public final class Impose {
         }
         return 0;
     }
-    public static int imGathering(int n, int sig, int sheet, int field) {
+    public static int imGatheringOf(int up, int n, int sig, int sheet, int field) {
         // P6.6: which gathering a folded sheet is in, as three numbers:
         // field 0 the first page index of its gathering, 1 its pages
-        // (four a sheet), 2 the sheet's place in it counted from the
+        // (`2*up` a sheet), 2 the sheet's place in it counted from the
         // outside. `sig` sheets a gathering; 0 is one gathering of all of
-        // them -- the folio stack, its first page 0 and its pages
-        // `im-leaves`. The last gathering holds what is left, and the
+        // them -- the folded stack, its first page 0 and its pages
+        // `im-leaves-of`. The last gathering holds what is left, and the
         // blank padding stays at the end of the job, so a gathering's
         // pages are a run of the padded sequence.
-        int total = imLeaves(n) / 4;
+        int perSheet = imSheetPages(imFold(), up);
+        int total = imLeavesOf(imFold(), up, n) / perSheet;
         int per = sig;
         if ((per <= 0) || (per > total)) {
             per = total;
@@ -475,12 +615,16 @@ public final class Impose {
             count = total - first;
         }
         if (field == 0) {
-            return first * 4;
+            return first * perSheet;
         }
         if (field == 1) {
-            return count * 4;
+            return count * perSheet;
         }
         return sheet - first;
+    }
+    public static int imGathering(int n, int sig, int sheet, int field) {
+        // The folio's gathering (`im-gathering-of` two-up).
+        return imGatheringOf(2, n, sig, sheet, field);
     }
     public static int imOrderSig(int mode, int up, int n, int sheet, int side, int slot, int flip, int sig) {
         // The page at a PHYSICAL slot of a physical side, counting pages
@@ -519,25 +663,20 @@ public final class Impose {
             at = imReverse(slot, up);
         }
         if (mode == imFold()) {
-            int base = imGathering(n, sig, sheet, 0);
-            int leaves = imGathering(n, sig, sheet, 1);
-            int local = imGathering(n, sig, sheet, 2);
+            int base = imGatheringOf(up, n, sig, sheet, 0);
+            int leaves = imGatheringOf(up, n, sig, sheet, 1);
+            int local = imGatheringOf(up, n, sig, sheet, 2);
+            int half = imSlots(up);
+            int j = imLocal(up, side, at);
             int page = -1;
-            // The folio's formula within the sheet's gathering.
-            if (side == 0) {
-                if (at == 0) {
-                    page = base + ((leaves - 1) - (2 * local));
-                }
-                if (at == 1) {
-                    page = base + (2 * local);
-                }
+            // The sheet's own page `j`: its first half runs on from
+            // the sheets outside it at the front of the gathering, its
+            // second half runs back from theirs at the end -- the
+            // folio's `2i` and `L-1-2i` when a half is two pages.
+            if (j < half) {
+                page = base + ((local * half) + j);
             } else {
-                if (at == 0) {
-                    page = base + ((2 * local) + 1);
-                }
-                if (at == 1) {
-                    page = base + ((leaves - 2) - (2 * local));
-                }
+                page = base + ((leaves - ((local + 1) * half)) + (j - half));
             }
             if (page >= n) {
                 return -1;
@@ -629,6 +768,35 @@ public final class Impose {
                 sheet += 1;
             }
             flip += 1;
+        }
+        // B13: the quarto's and the octavo's order and turns, over a
+        // stack of thirty-five in one gathering and in two-sheet ones.
+        int fup = 4;
+        while (fup <= 8) {
+            int fflip = 0;
+            while (fflip <= 1) {
+                int fsig = 0;
+                while (fsig <= 2) {
+                    int fsheet = 0;
+                    while (fsheet < imSheets(imFold(), fup, 35)) {
+                        int fside = 0;
+                        while (fside < 2) {
+                            int fslot = 0;
+                            while (fslot < fup) {
+                                acc = (acc * 31) + (imOrderSig(imFold(), fup, 35, fsheet, fside, fslot, fflip, fsig) + 2);
+                                acc = (acc * 3) + imTurned(imFold(), fup, fslot);
+                                acc = (acc * 5) + imBifolium(fup, imLocal(fup, fside, fslot));
+                                fslot += 1;
+                            }
+                            fside += 1;
+                        }
+                        fsheet += 1;
+                    }
+                    fsig += 2;
+                }
+                fflip += 1;
+            }
+            fup += 4;
         }
         return acc;
     }

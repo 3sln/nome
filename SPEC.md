@@ -1807,8 +1807,15 @@ footnote counter resets and the excluded call contexts remain open.
   greater than one wraps original page programs/resources in Form XObjects and
   places them through `im-order`/`im-slots`; cells use the maximum logical page
   dimensions without scaling, with smaller pages aligned top left. Fold mode
-  supports two-up folios padded to a multiple of four; other fold grids refuse
-  `imposition-unsupported-fold`. Links and outline destinations map to the
+  supports the two-up folio, the four-up (2x2) quarto and the eight-up (4x2)
+  octavo, padded to a multiple of the pages one sheet holds (four, eight,
+  sixteen); other fold grids refuse `imposition-unsupported-fold`. A quarto
+  folds its head and then its spine, an octavo its middle, its head and its
+  spine, each time the left or upper half going under; so the top row of a
+  two-row side is printed upside down (a half-turned placement), and a
+  sheet's pages are its two halves, the first at the front of its gathering
+  and the second at the back (B13, `im-local`, checked against a paper-folding
+  simulation in `bb impose`). Links and outline destinations map to the
   physical side and transformed coordinates; outline hierarchy/order stays
   logical. Projection counts stay logical. Tagged n-up refuses
   `imposition-tagged-pdf`: Form marked-content/structure-parent remapping is
@@ -1834,16 +1841,25 @@ footnote counter resets and the excluded call contexts remain open.
   valid. Under n-up the sheet has one bleed (the largest used) and every mark
   any page asks for; each logical page's Form BBox is its bleed area, and a
   folded page bleeds only past the block's outside edges. A document without
-  marks and bleed is byte-identical. Printer's marks as `PrinterMark`
-  annotations (§14.11.3) and the marks' registration colour (`/Separation
-  /All`, which belongs with the colour/output-intent work) are not done.
+  marks and bleed is byte-identical. The marks are stroked in REGISTRATION
+  COLOUR (B13): ISO 32000-1 §8.6.6.4's `/Separation /All`, which `shall apply
+  tint values to all available colorants at once` -- a mark on every plate --
+  with DeviceGray as the alternate space (a full tint is black on a screen or
+  a composite proof) and one array, named `/All` in the side's
+  `/ColorSpace` resources, wherever marks are drawn. They stay content
+  strokes: §14.11.3's `PrinterMark` annotations are an alternative a
+  workflow may strip, no conformance profile nome writes asks for them, and
+  PDF/X admits both, so nome does not write them.
 
   **Folded jobs take signatures and creep, and a sheet may be chosen.** The
   job settings `signature` (sheets nested into one gathering; unset, the
   whole job is one saddle-stitched gathering), `creep` (a length each nested
-  sheet's pages move toward the fold, per sheet outside them; the trim block
-  and its marks stay) and `sheet-size` (`WIDTH HEIGHT`) are job inputs like
-  imposition itself. The CLI's `--impose booklet|nup=N|none` spells the
+  sheet's pages move toward the fold, per bifolium outside them at the spine
+  -- a sheet nested inside others, and in a quarto or octavo the sheet's own
+  outer leaves; the trim block and its marks stay) and `sheet-size` (`WIDTH
+  HEIGHT`, or a name -- css-page-3 §7.1's `A5` to `ledger`, and `A2`, `A1`,
+  `A0` -- optionally followed by `landscape` or `portrait`, portrait by
+  default) are job inputs like imposition itself. The CLI's `--impose booklet|nup=N|none` spells the
   common cases.
 
   **The sheet is computed from the page unless one is chosen.** css-page-3
@@ -2437,8 +2453,12 @@ are additions rather than rewrites.
   their `currentcolor` decorations carry it; a decoration, shadow or other
   repaint in ANOTHER colour does not take the ink (`cy-keep`), and a pass that
   rewrites a command without knowing the space keeps the naive sRGB. SVG
-  `fill`/`stroke`, gradient stops and `@color-profile` with `color()` are
-  not carried yet (they paint the naive sRGB).
+  `fill`/`stroke` and `@color-profile` with `color()` are not carried yet
+  (they paint the naive sRGB); a decoration given its own `device-cmyk()` is
+  that ink (B13). A gradient stop is the naive sRGB by css-images-4: stops
+  are interpolated in the gradient's interpolation colour space, which
+  `device-cmyk()` is not, so the shading is sRGB (converted under an output
+  intent like any other).
 
   **An output intent is the embedder's, by bytes**: `Config.OutputIntent`
   (`output_intent`, `outputIntent`, `nome_config_output_intent`, CLI
@@ -2449,13 +2469,19 @@ are additions rather than rewrites.
   `color-conversion: cmyk`, or any PDF/X claim, every sRGB colour WORD -- a
   fill, a stroke, a glyph run, an axial, radial or mesh gradient's stops, an
   isolated group's blending space -- is converted to the intent's CMYK by
-  `nome.cms`: ICC.1:2010 relative colorimetric, no black point compensation,
-  from the pinned sRGB2014 profile's matrix and curves through the intent's
-  B2A1 (else B2A0) table, `mft1`, `mft2` or `mBA `, in fixed point at 2^24,
+  `nome.cms`: by default ICC.1:2010 relative colorimetric with no black point
+  compensation, from the pinned sRGB2014 profile's matrix and curves through
+  the intent's B2A1 (else B2A0) table; the job setting `rendering-intent:
+  perceptual | relative-colorimetric | saturation` chooses B2A0 or B2A2 (else
+  B2A0) instead, and for a v4 output profile's perceptual and saturation
+  intents applies the black point compensation Little CMS forces there (the
+  ICC's fixed perceptual black, joined to sRGB's black by lcms2's per-axis
+  scaling in the PCS); `mft1`, `mft2` or `mBA `, in fixed point at 2^24,
   interpolated as Little CMS does (trilinear for a Lab-indexed output table,
   tetrahedral otherwise) and checked against it in `bb cms`. A converted
-  component is written in thousandths. Perceptual and saturation intents,
-  black point compensation, `mpet` and named-colour tables are not
+  component is written in thousandths. Black point compensation asked for
+  under relative colorimetric (Adobe's detection by round trip and curve
+  fit), absolute colorimetric, `mpet` and named-colour tables are not
   implemented; an image is never converted -- it keeps its own space, and a
   CMYK JPEG (Adobe's inverted ones included) passes through as it is. A job
   that converts without a profile, or with one that is not a CMYK output
@@ -2482,7 +2508,7 @@ are additions rather than rewrites.
   `dcterms.created`/`dcterms.modified` dates (`pdfx-needs-dates`; Info's
   CreationDate and ModDate are required), transparency or JPEG 2000 under
   X-1a and X-3, an RGB image under X-1a, interpolated images, encryption,
-  embedded files, interactive forms, n-up imposition, object streams under
+  embedded files, interactive forms, object streams under
   X-1a and X-3, and -- for now -- a PDF/X claim combined with PDF/A or PDF/UA.
   And the finished file is ASKED before it is returned: `nome.pdfxcheck`
   reads every byte outside a stream and the inflated content of every
@@ -2490,9 +2516,14 @@ are additions rather than rewrites.
   ICC stream's `/Alternate`), an `rg`/`RG` operator, or under X-1a any
   `/ICCBased`, refuses the file (`pdfx-device-rgb`, `pdfx-1a-icc`), so a
   writer path nobody taught about colour cannot put RGB into a file that
-  claims PDF/X. veraPDF has no PDF/X profile; `kin/scripts/pdfxcheck.py` (qpdf
+  claims PDF/X. An imposed job may claim PDF/X (B13): a folded sheet's
+  `TrimBox` is its block, and a cut sheet of several pages, which has several
+  finished pages and so no trim box, writes an `ArtBox` round its page boxes
+  instead -- ISO 15930 asks for `a TrimBox or an ArtBox`. veraPDF has no PDF/X profile; `kin/scripts/pdfxcheck.py` (qpdf
   and a checklist of the rules above) is what `bb engine` runs, and a claim is
-  still not a certification. Overprint is not written.
+  still not a certification. Overprint is not written: no CSS specification
+  has a property for it (css-color-5 and css-print are silent) and this
+  specification has not added one, so nothing could ask for `/OP` or `/OPM`.
 
 ##### The display list is the backend contract
 

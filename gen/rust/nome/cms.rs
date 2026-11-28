@@ -887,10 +887,20 @@ pub(crate) fn cm_pcs_of(p: &mut crate::port::Cells, at: i32) -> i32 {
     }
     return cm_pcs_lab();
 }
-pub fn cm_build(p: &mut crate::port::Cells, mut x: &mut crate::port::Cells) -> i32 {
+pub fn cm_perceptual() -> i32 {
+    return 0;
+}
+pub fn cm_relative() -> i32 {
+    return 1;
+}
+pub fn cm_saturation() -> i32 {
+    return 2;
+}
+pub fn cm_build_intent(p: &mut crate::port::Cells, intent: i32, mut x: &mut crate::port::Cells) -> i32 {
     // The transform from sRGB to the CMYK of output profile `p`
-    // (its bytes), into `x`. Answers a `cm-` status; `x` is usable
-    // only on `cm-ok`.
+    // (its bytes) under ICC rendering intent `intent` (`cm-perceptual`,
+    // `cm-relative`, `cm-saturation`), into `x`. Answers a `cm-`
+    // status; `x` is usable only on `cm-ok`.
     crate::port::cells_drop(x, 0);
     if crate::port::cells_len(p) < 132 {
         return cm_not_icc();
@@ -908,9 +918,15 @@ pub fn cm_build(p: &mut crate::port::Cells, mut x: &mut crate::port::Cells) -> i
     if (pcs_sig != (cm_sig(76, 97, 98, 32) as i64)) && (pcs_sig != (cm_sig(88, 89, 90, 32) as i64)) {
         return cm_unsupported();
     }
-    let b2a: i32 = cm_table_of(p, cm_sig(66, 50, 65, 49), cm_sig(66, 50, 65, 48));
+    let mut b2a: i32 = cm_table_of(p, cm_sig(66, 50, 65, 49), cm_sig(66, 50, 65, 48));
     let a2b: i32 = cm_table_of(p, cm_sig(65, 50, 66, 49), cm_sig(65, 50, 66, 48));
     let srgb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if intent == cm_perceptual() {
+        b2a = cm_tag(p, cm_sig(66, 50, 65, 48));
+    }
+    if intent == cm_saturation() {
+        b2a = cm_table_of(p, cm_sig(66, 50, 65, 50), cm_sig(66, 50, 65, 48));
+    }
     if b2a < 0 {
         return cm_no_table();
     }
@@ -944,6 +960,14 @@ pub fn cm_build(p: &mut crate::port::Cells, mut x: &mut crate::port::Cells) -> i
         }
         crate::port::cells_set(x, 6, crate::port::cells_len(x));
     }
+    // lcms2's forced BPC: a v4 profile's perceptual or saturation
+    // black, from sRGB's black, XYZ nought (`x[7]`, three cells).
+    if (cm_u8(p, 8) >= 4) && (intent != cm_relative()) {
+        crate::port::cells_set(x, 7, crate::port::cells_len(x));
+        crate::port::cells_push(x, 56371);
+        crate::port::cells_push(x, 58269);
+        crate::port::cells_push(x, 48151);
+    }
     crate::port::cells_set(x, 3, crate::port::cells_len(x));
     let mut m: i32 = 0;
     while m < (cm_memo_size() * 5) {
@@ -951,6 +975,10 @@ pub fn cm_build(p: &mut crate::port::Cells, mut x: &mut crate::port::Cells) -> i
         m += 1;
     }
     return cm_ok();
+}
+pub fn cm_build(p: &mut crate::port::Cells, mut x: &mut crate::port::Cells) -> i32 {
+    // `cm-build-intent` relative colorimetric, PDF's default intent.
+    return cm_build_intent(p, cm_relative(), x);
 }
 pub fn cm_rgb_q24(x: &mut crate::port::Cells, r: i32, g: i32, b: i32, mut v: &mut crate::port::Cells) -> i32 {
     // Eight-bit sRGB to CMYK at 2^24, in `v` (cleared). No memo.
@@ -963,6 +991,22 @@ pub fn cm_rgb_q24(x: &mut crate::port::Cells, r: i32, g: i32, b: i32, mut v: &mu
     while row < 3 {
         crate::port::cells_push(v, cm_rat((((crate::port::cells_at(x, m + (row * 3)) as i64) * (lr as i64)) + ((crate::port::cells_at(x, (m + (row * 3)) + 1) as i64) * (lg as i64))) + ((crate::port::cells_at(x, (m + (row * 3)) + 2) as i64) * (lb as i64)), 65536 as i64));
         row += 1;
+    }
+    let bpc: i32 = crate::port::cells_at(x, 7);
+    if bpc >= 0 {
+        let mut axis: i32 = 0;
+        while axis < 3 {
+            let mut white: i32 = 16777216;
+            let c: i32 = crate::port::cells_at(v, axis);
+            if axis == 0 {
+                white = cm_wx();
+            }
+            if axis == 2 {
+                white = cm_wz();
+            }
+            crate::port::cells_set(v, axis, c + cm_rat(((white as i64) - (c as i64)) * (crate::port::cells_at(x, bpc + axis) as i64), white as i64));
+            axis += 1;
+        }
     }
     let pcs: i32 = crate::port::cells_at(x, 0);
     if pcs != cm_pcs_xyz() {

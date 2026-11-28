@@ -583,7 +583,7 @@ func main() {
 
 	// ------------------------------------------------------ the imposition
 	for _, mode := range []int32{impose.ImCut(), impose.ImFold()} {
-		for _, up := range []int32{1, 2, 4} {
+		for _, up := range []int32{1, 2, 3, 4, 6, 8} {
 			if impose.ImOrdered(mode, up) == 0 {
 				// An undefined order answers -1 everywhere rather than
 				// guessing: a quarto is not this formula.
@@ -628,19 +628,23 @@ func main() {
 							" %d slots", mode, up, n, blank, len(seen),
 							total))
 					// The padding is at the END, and a folded stack pads to
-					// a multiple of four.
+					// a multiple of the pages one sheet holds (B13: four,
+					// eight or sixteen).
 					if mode == impose.ImFold() {
-						ok(int32(blank) == impose.ImLeaves(n)-n,
-							fmt.Sprintf("n=%d: %d blanks, %d of padding", n,
-								blank, impose.ImLeaves(n)-n))
-						ok(impose.ImLeaves(n)%4 == 0,
-							fmt.Sprintf("n=%d pads to %d", n,
-								impose.ImLeaves(n)))
+						lv := impose.ImLeavesOf(mode, up, n)
+						ok(int32(blank) == lv-n,
+							fmt.Sprintf("%d-up n=%d: %d blanks, %d of padding", up, n,
+								blank, lv-n))
+						ok(lv%(2*up) == 0 && lv-n < 2*up,
+							fmt.Sprintf("%d-up n=%d pads to %d", up, n, lv))
+						if up == 2 {
+							ok(lv == impose.ImLeaves(n), "the folio's padding is im-leaves'")
+						}
 					}
 					// THE FOLIO'S INVARIANT: the two pages on either side of
 					// one sheet sum to the last page's index, which is what
 					// makes the fold come out in order.
-					if mode == impose.ImFold() && n%4 == 0 {
+					if mode == impose.ImFold() && up == 2 && n%4 == 0 {
 						for sh := int32(0); sh < sheets; sh++ {
 							for side := int32(0); side < 2; side++ {
 								a := impose.ImOrder(mode, up, n, sh, side, 0,
@@ -689,6 +693,8 @@ func main() {
 			}
 		}
 	}
+	foldOracle()
+
 	// A turn is an involution, and the front is never turned.
 	for up := int32(1); up <= 9; up++ {
 		for slot := int32(0); slot < up; slot++ {
@@ -846,4 +852,179 @@ func gsCheck() int {
 		}
 	}
 	return done
+}
+
+// ------------------------------------------------------ B13: the folds, simulated
+//
+// THE QUARTO AND THE OCTAVO ARE NOT A FORMULA, so the oracle folds paper. A
+// sheet is a grid of cells, each a stack of layers top to bottom, each layer
+// one piece of paper with a face up and a face down (named by the front cell
+// it belongs to) and the signs of its two reflections. A fold takes the left
+// (or upper) half, mirrors it across the crease, reverses its stack, swaps
+// each layer's faces and puts it UNDER the half that stays. At the end there
+// is one cell, and reading it is reading the book: layer i's face up is page
+// 2i, its face down 2i+1. A face's head must end pointing up, so a face that
+// was reflected top to bottom an odd number of times was printed upside
+// down; its spine is the crease of the last fold, which lies on the paper's
+// right edge if the paper was mirrored left to right an odd number of times.
+// None of this shares code or tables with nome.impose.
+type layer struct {
+	up, down [3]int // side, row, col
+	ys, xs   int
+}
+
+func simulate(rows, cols int, folds string) (page map[[3]int]int, turned map[[3]int]bool, spineRight map[[2]int]bool) {
+	g := map[[2]int][]layer{}
+	for r := 0; r < rows; r++ {
+		for c := 0; c < cols; c++ {
+			g[[2]int{r, c}] = []layer{{[3]int{0, r, c}, [3]int{1, r, c}, 1, 1}}
+		}
+	}
+	R, C := rows, cols
+	for _, f := range folds {
+		ng := map[[2]int][]layer{}
+		if f == 'h' {
+			half := R / 2
+			for r := half; r < R; r++ {
+				for c := 0; c < C; c++ {
+					stay := append([]layer{}, g[[2]int{r, c}]...)
+					mover := g[[2]int{R - 1 - r, c}]
+					for i := len(mover) - 1; i >= 0; i-- {
+						m := mover[i]
+						stay = append(stay, layer{m.down, m.up, -m.ys, m.xs})
+					}
+					ng[[2]int{r - half, c}] = stay
+				}
+			}
+			R -= half
+		} else {
+			half := C / 2
+			for r := 0; r < R; r++ {
+				for c := half; c < C; c++ {
+					stay := append([]layer{}, g[[2]int{r, c}]...)
+					mover := g[[2]int{r, C - 1 - c}]
+					for i := len(mover) - 1; i >= 0; i-- {
+						m := mover[i]
+						stay = append(stay, layer{m.down, m.up, m.ys, -m.xs})
+					}
+					ng[[2]int{r, c - half}] = stay
+				}
+			}
+			C -= half
+		}
+		g = ng
+	}
+	page, turned, spineRight = map[[3]int]int{}, map[[3]int]bool{}, map[[2]int]bool{}
+	for _, stack := range g {
+		for i, l := range stack {
+			page[l.up], page[l.down] = 2*i, 2*i+1
+			turned[l.up], turned[l.down] = l.ys < 0, l.ys < 0
+			spineRight[[2]int{l.up[1], l.up[2]}] = l.xs < 0
+		}
+	}
+	return
+}
+
+func foldOracle() {
+	fold := impose.ImFold()
+	for _, sc := range []struct {
+		up          int32
+		rows, cols  int
+		folds, name string
+	}{
+		{2, 1, 2, "v", "folio"},
+		{4, 2, 2, "hv", "quarto"},
+		{8, 2, 4, "vhv", "octavo"},
+	} {
+		ok(int(impose.ImRows(sc.up)) == sc.rows && int(impose.ImCols(sc.up)) == sc.cols,
+			sc.name+": the grid is the press sheet's")
+		page, turned, spine := simulate(sc.rows, sc.cols, sc.folds)
+		per := int32(2 * sc.rows * sc.cols)
+		ok(impose.ImSheetPages(fold, sc.up) == per, sc.name+": pages a sheet")
+		// The back is read as the long-edge flip leaves it: its slot (r, c)
+		// is the paper behind the front's (r, cols-1-c).
+		cell := func(side, at int) [3]int {
+			r, c := at/sc.cols, at%sc.cols
+			if side == 1 {
+				c = sc.cols - 1 - c
+			}
+			return [3]int{side, r, c}
+		}
+		for side := 0; side < 2; side++ {
+			for at := 0; at < sc.rows*sc.cols; at++ {
+				f := cell(side, at)
+				ok(int(impose.ImLocal(sc.up, int32(side), int32(at))) == page[f],
+					fmt.Sprintf("%s side %d slot %d: im-local %d, the folds %d", sc.name, side, at,
+						impose.ImLocal(sc.up, int32(side), int32(at)), page[f]))
+				ok((impose.ImTurned(fold, sc.up, int32(at)) == 1) == turned[f],
+					fmt.Sprintf("%s side %d slot %d: turned %d, the folds %v", sc.name, side, at,
+						impose.ImTurned(fold, sc.up, int32(at)), turned[f]))
+				// The spine: an even column's is to its right (the
+				// creep direction `nome.sheetplan` uses).
+				ok(spine[[2]int{f[1], f[2]}] == (f[2]%2 == 0),
+					fmt.Sprintf("%s cell %d,%d: spine right %v", sc.name, f[1], f[2], spine[[2]int{f[1], f[2]}]))
+			}
+		}
+		// Bifolia: leaf i and leaf P/2-1-i are one piece of paper at the
+		// spine, so a page's depth is the nearer of its leaf's two counts.
+		for j := int32(0); j < per; j++ {
+			leaf := j / 2
+			want := leaf
+			if per/2-1-leaf < want {
+				want = per/2 - 1 - leaf
+			}
+			ok(impose.ImBifolium(sc.up, j) == want,
+				fmt.Sprintf("%s page %d: bifolium %d, want %d", sc.name, j, impose.ImBifolium(sc.up, j), want))
+		}
+		// AND THE GATHERINGS ARE INSET SHEETS: m folded sheets nested one
+		// inside the next read the outer sheet's first half, the next one's
+		// ... then the innermost's second half, ... the outer's second half.
+		for _, flip := range []int32{impose.ImFlipLong(), impose.ImFlipShort()} {
+			for _, sig := range []int32{0, 1, 2, 3} {
+				for n := int32(1); n <= 3*per+1; n++ {
+					sheets := impose.ImSheets(fold, sc.up, n)
+					total := sheets
+					m := sig
+					if m <= 0 || m > total {
+						m = total
+					}
+					seen := map[int32]int{}
+					for sh := int32(0); sh < sheets; sh++ {
+						g0 := (sh / m) * m
+						count := m
+						if g0+count > total {
+							count = total - g0
+						}
+						k := sh - g0
+						base := g0 * per
+						for side := int32(0); side < 2; side++ {
+							for slot := int32(0); slot < sc.up; slot++ {
+								at := slot
+								if side == 1 && flip == impose.ImFlipShort() {
+									at = sc.up - 1 - slot
+								}
+								j := int32(page[cell(int(side), int(at))])
+								var want int32
+								if j < per/2 {
+									want = base + k*(per/2) + j
+								} else {
+									want = base + count*per - (k+1)*(per/2) + (j - per/2)
+								}
+								if want >= n {
+									want = -1
+								}
+								got := impose.ImOrderSig(fold, sc.up, n, sh, side, slot, flip, sig)
+								ok(got == want, fmt.Sprintf("%s n=%d sig=%d flip=%d sheet %d side %d slot %d: %d, want %d",
+									sc.name, n, sig, flip, sh, side, slot, got, want))
+								if got >= 0 {
+									seen[got]++
+								}
+							}
+						}
+					}
+					ok(len(seen) == int(n), fmt.Sprintf("%s n=%d sig=%d: %d pages placed", sc.name, n, sig, len(seen)))
+				}
+			}
+		}
+	}
 }

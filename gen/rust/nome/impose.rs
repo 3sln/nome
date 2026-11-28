@@ -408,13 +408,143 @@ pub fn im_sides(mode: i32) -> i32 {
 }
 pub fn im_ordered(mode: i32, up: i32) -> i32 {
     // Whether the page order for this mode and count is defined here.
-    // Folding is defined for the folio and nothing else.
+    // Folding is defined for the folio, the quarto and the octavo.
     if mode == im_fold() {
-        if im_slots(up) != 2 {
+        let s: i32 = im_slots(up);
+        if (s != 2) && ((s != 4) && (s != 8)) {
             return 0;
         }
     }
     return 1;
+}
+pub fn im_sheet_pages(mode: i32, up: i32) -> i32 {
+    // The pages one folded sheet holds, both sides: four for a folio,
+    // eight for a quarto, sixteen for an octavo. A cut sheet's one side.
+    if mode == im_fold() {
+        return 2 * im_slots(up);
+    }
+    return im_slots(up);
+}
+pub fn im_local(up: i32, side: i32, at: i32) -> i32 {
+    // B13: which of a folded sheet's own pages, 0 to `2*up - 1`, the
+    // logical slot `at` of `side` carries -- the fold simulated (see
+    // above), slots in reading order, the back as the long-edge flip
+    // leaves it. -1 for a count that is not a folio, quarto or octavo.
+    let s: i32 = im_slots(up);
+    let k: i32 = (side * s) + at;
+    if s == 2 {
+        if k == 0 {
+            return 3;
+        }
+        if k == 1 {
+            return 0;
+        }
+        if k == 2 {
+            return 1;
+        }
+        if k == 3 {
+            return 2;
+        }
+    }
+    if s == 4 {
+        if k == 0 {
+            return 4;
+        }
+        if k == 1 {
+            return 3;
+        }
+        if k == 2 {
+            return 7;
+        }
+        if k == 3 {
+            return 0;
+        }
+        if k == 4 {
+            return 2;
+        }
+        if k == 5 {
+            return 5;
+        }
+        if k == 6 {
+            return 1;
+        }
+        if k == 7 {
+            return 6;
+        }
+    }
+    if s == 8 {
+        if k == 0 {
+            return 4;
+        }
+        if k == 1 {
+            return 11;
+        }
+        if k == 2 {
+            return 8;
+        }
+        if k == 3 {
+            return 7;
+        }
+        if k == 4 {
+            return 3;
+        }
+        if k == 5 {
+            return 12;
+        }
+        if k == 6 {
+            return 15;
+        }
+        if k == 7 {
+            return 0;
+        }
+        if k == 8 {
+            return 6;
+        }
+        if k == 9 {
+            return 9;
+        }
+        if k == 10 {
+            return 10;
+        }
+        if k == 11 {
+            return 5;
+        }
+        if k == 12 {
+            return 1;
+        }
+        if k == 13 {
+            return 14;
+        }
+        if k == 14 {
+            return 13;
+        }
+        if k == 15 {
+            return 2;
+        }
+    }
+    return -1;
+}
+pub fn im_turned(mode: i32, up: i32, at: i32) -> i32 {
+    // B13: 1 when a folded side's logical slot `at` is printed upside
+    // down: the top row of a two-row side, which the head fold turns
+    // upright (the folio has one row and no head fold).
+    if (mode == im_fold()) && (im_rows(up) > 1) {
+        if im_slot_row(at, up) == 0 {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn im_bifolium(up: i32, local: i32) -> i32 {
+    // B13: how many conjugate leaves of its own sheet lie outside a
+    // folded sheet's page `local` at the spine: a sheet of `P` pages is
+    // `P/4` bifolia nested in each other, the first and last pages on
+    // the outermost -- nought for every folio page.
+    let p: i32 = 2 * im_slots(up);
+    if local < (p / 2) {
+        return local / 2;
+    }
+    return ((p - 1) - local) / 2;
 }
 pub fn im_leaves(n: i32) -> i32 {
     // The pages a folded stack has once it is padded: a multiple of
@@ -426,12 +556,21 @@ pub fn im_leaves(n: i32) -> i32 {
     }
     return ((n + 3) / 4) * 4;
 }
+pub fn im_leaves_of(mode: i32, up: i32, n: i32) -> i32 {
+    // B13: the same padding for any folded sheet: a multiple of the
+    // pages one sheet holds -- four, eight or sixteen.
+    let per: i32 = im_sheet_pages(mode, up);
+    if (n <= 0) || (per <= 0) {
+        return 0;
+    }
+    return ((n + (per - 1)) / per) * per;
+}
 pub fn im_sheets(mode: i32, up: i32, n: i32) -> i32 {
     if n <= 0 {
         return 0;
     }
     if mode == im_fold() {
-        return im_leaves(n) / 4;
+        return im_leaves_of(mode, up, n) / im_sheet_pages(mode, up);
     }
     return (n + (im_slots(up) - 1)) / im_slots(up);
 }
@@ -454,16 +593,17 @@ pub fn im_flipped(side: i32, flip: i32) -> i32 {
     }
     return 0;
 }
-pub fn im_gathering(n: i32, sig: i32, sheet: i32, field: i32) -> i32 {
+pub fn im_gathering_of(up: i32, n: i32, sig: i32, sheet: i32, field: i32) -> i32 {
     // P6.6: which gathering a folded sheet is in, as three numbers:
     // field 0 the first page index of its gathering, 1 its pages
-    // (four a sheet), 2 the sheet's place in it counted from the
+    // (`2*up` a sheet), 2 the sheet's place in it counted from the
     // outside. `sig` sheets a gathering; 0 is one gathering of all of
-    // them -- the folio stack, its first page 0 and its pages
-    // `im-leaves`. The last gathering holds what is left, and the
+    // them -- the folded stack, its first page 0 and its pages
+    // `im-leaves-of`. The last gathering holds what is left, and the
     // blank padding stays at the end of the job, so a gathering's
     // pages are a run of the padded sequence.
-    let total: i32 = im_leaves(n) / 4;
+    let per_sheet: i32 = im_sheet_pages(im_fold(), up);
+    let total: i32 = im_leaves_of(im_fold(), up, n) / per_sheet;
     let mut per: i32 = sig;
     if (per <= 0) || (per > total) {
         per = total;
@@ -475,12 +615,16 @@ pub fn im_gathering(n: i32, sig: i32, sheet: i32, field: i32) -> i32 {
         count = total - first;
     }
     if field == 0 {
-        return first * 4;
+        return first * per_sheet;
     }
     if field == 1 {
-        return count * 4;
+        return count * per_sheet;
     }
     return sheet - first;
+}
+pub fn im_gathering(n: i32, sig: i32, sheet: i32, field: i32) -> i32 {
+    // The folio's gathering (`im-gathering-of` two-up).
+    return im_gathering_of(2, n, sig, sheet, field);
 }
 pub fn im_order_sig(mode: i32, up: i32, n: i32, sheet: i32, side: i32, slot: i32, flip: i32, sig: i32) -> i32 {
     // The page at a PHYSICAL slot of a physical side, counting pages
@@ -519,25 +663,20 @@ pub fn im_order_sig(mode: i32, up: i32, n: i32, sheet: i32, side: i32, slot: i32
         at = im_reverse(slot, up);
     }
     if mode == im_fold() {
-        let base: i32 = im_gathering(n, sig, sheet, 0);
-        let leaves: i32 = im_gathering(n, sig, sheet, 1);
-        let local: i32 = im_gathering(n, sig, sheet, 2);
+        let base: i32 = im_gathering_of(up, n, sig, sheet, 0);
+        let leaves: i32 = im_gathering_of(up, n, sig, sheet, 1);
+        let local: i32 = im_gathering_of(up, n, sig, sheet, 2);
+        let half: i32 = im_slots(up);
+        let j: i32 = im_local(up, side, at);
         let mut page: i32 = -1;
-        // The folio's formula within the sheet's gathering.
-        if side == 0 {
-            if at == 0 {
-                page = base + ((leaves - 1) - (2 * local));
-            }
-            if at == 1 {
-                page = base + (2 * local);
-            }
+        // The sheet's own page `j`: its first half runs on from
+        // the sheets outside it at the front of the gathering, its
+        // second half runs back from theirs at the end -- the
+        // folio's `2i` and `L-1-2i` when a half is two pages.
+        if j < half {
+            page = base + ((local * half) + j);
         } else {
-            if at == 0 {
-                page = base + ((2 * local) + 1);
-            }
-            if at == 1 {
-                page = base + ((leaves - 2) - (2 * local));
-            }
+            page = base + ((leaves - ((local + 1) * half)) + (j - half));
         }
         if page >= n {
             return -1;
@@ -629,6 +768,35 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut bytes: &mut crate::port::Cel
             sheet += 1;
         }
         flip += 1;
+    }
+    // B13: the quarto's and the octavo's order and turns, over a
+    // stack of thirty-five in one gathering and in two-sheet ones.
+    let mut fup: i32 = 4;
+    while fup <= 8 {
+        let mut fflip: i32 = 0;
+        while fflip <= 1 {
+            let mut fsig: i32 = 0;
+            while fsig <= 2 {
+                let mut fsheet: i32 = 0;
+                while fsheet < im_sheets(im_fold(), fup, 35) {
+                    let mut fside: i32 = 0;
+                    while fside < 2 {
+                        let mut fslot: i32 = 0;
+                        while fslot < fup {
+                            acc = (acc * 31) + (im_order_sig(im_fold(), fup, 35, fsheet, fside, fslot, fflip, fsig) + 2);
+                            acc = (acc * 3) + im_turned(im_fold(), fup, fslot);
+                            acc = (acc * 5) + im_bifolium(fup, im_local(fup, fside, fslot));
+                            fslot += 1;
+                        }
+                        fside += 1;
+                    }
+                    fsheet += 1;
+                }
+                fsig += 2;
+            }
+            fflip += 1;
+        }
+        fup += 4;
     }
     return acc;
 }

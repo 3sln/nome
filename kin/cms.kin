@@ -39,9 +39,21 @@
 ;;   * an `mft1`/`mft2` matrix applies whenever the table has three inputs
 ;;     and the matrix is not the identity.
 ;;
-;; WHAT IT DOES NOT DO, and says so (SPEC "CMYK and PDF/X"): perceptual or
-;; saturation intents, black point compensation, `mpet` tables, named or
-;; multi-processing elements, absolute colorimetry, and gamut warnings.
+;; B13: AND THE OTHER TWO INTENTS AN OUTPUT TABLE HAS (`cm-build-intent`),
+;; perceptual through B2A0 and saturation through B2A2 (else B2A0, as lcms2's
+;; `_cmsReadOutputLUT` falls back), Little CMS's `transicc -t0` and `-t2`.
+;; Where lcms2 forces black point compensation it is done here too: a v4
+;; output profile's perceptual and saturation intents have a FIXED black
+;; (ICC.1:2010 6.2.1 Note, lcms2 `cmsPERCEPTUAL_BLACK_X/Y/Z`, 0.00336
+;; 0.0034731 0.00287), sRGB's darkest colorant is XYZ nought, and the two are
+;; joined in the PCS by lcms2's `ComputeBlackPointCompensation`, the per-axis
+;; scaling that keeps D50 and moves black: X' = X + bp (1 - X / D50x).
+;;
+;; WHAT IT DOES NOT DO, and says so (SPEC "CMYK and PDF/X"): black point
+;; compensation the caller asks for under relative colorimetric (lcms2's
+;; `-b`, Adobe's black point detection by a round trip and a curve fit),
+;; `mpet` tables, named or multi-processing elements, absolute colorimetry,
+;; and gamut warnings.
 (ns nome.cms
   (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i64 i32]]
             [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-push cells-set cells-drop]]
@@ -658,10 +670,15 @@
   (if (== (cm-u32 p at) (i64 (cm-sig 109 102 116 50))) (return (cm-pcs-lab16)))
   (return (cm-pcs-lab)))
 
-(defn ^:pub ^I32 cm-build [^Cells p ^:mut ^Cells x]
+(defn ^:pub ^I32 cm-perceptual [] (return 0))
+(defn ^:pub ^I32 cm-relative [] (return 1))
+(defn ^:pub ^I32 cm-saturation [] (return 2))
+
+(defn ^:pub ^I32 cm-build-intent [^Cells p ^I32 intent ^:mut ^Cells x]
   (comment "The transform from sRGB to the CMYK of output profile `p`")
-  (comment "(its bytes), into `x`. Answers a `cm-` status; `x` is usable")
-  (comment "only on `cm-ok`.")
+  (comment "(its bytes) under ICC rendering intent `intent` (`cm-perceptual`,")
+  (comment "`cm-relative`, `cm-saturation`), into `x`. Answers a `cm-`")
+  (comment "status; `x` is usable only on `cm-ok`.")
   (cells-drop x 0)
   (if (< (cells-len p) 132) (return (cm-not-icc)))
   (if (!= (cm-u32 p 36) (i64 (cm-sig 97 99 115 112))) (return (cm-not-icc)))
@@ -670,9 +687,11 @@
   (let [^I64 pcs-sig (cm-u32 p 20)]
     (if (and (!= pcs-sig (i64 (cm-sig 76 97 98 32))) (!= pcs-sig (i64 (cm-sig 88 89 90 32))))
       (return (cm-unsupported))))
-  (let [^I32 b2a (cm-table-of p (cm-sig 66 50 65 49) (cm-sig 66 50 65 48))
+  (let [^:mut ^I32 b2a (cm-table-of p (cm-sig 66 50 65 49) (cm-sig 66 50 65 48))
         ^I32 a2b (cm-table-of p (cm-sig 65 50 66 49) (cm-sig 65 50 66 48))
         ^Cells srgb (new-cells)]
+    (if (== intent (cm-perceptual)) (set b2a (cm-tag p (cm-sig 66 50 65 48))))
+    (if (== intent (cm-saturation)) (set b2a (cm-table-of p (cm-sig 66 50 65 50) (cm-sig 66 50 65 48))))
     (if (< b2a 0) (return (cm-no-table)))
     (let [^:mut ^I32 k 0] (while (< k 8) (do (cells-push x -1) (set k (+ k 1)))))
     (cm-srgb srgb)
@@ -690,10 +709,19 @@
           (cells-set x 5 (cells-len x))
           (if (< (cm-put-table p a2b 1 x) 0) (return (cm-unsupported)))
           (cells-set x 6 (cells-len x))))
+    (comment "lcms2's forced BPC: a v4 profile's perceptual or saturation")
+    (comment "black, from sRGB's black, XYZ nought (`x[7]`, three cells).")
+    (if (and (>= (cm-u8 p 8) 4) (!= intent (cm-relative)))
+      (do (cells-set x 7 (cells-len x))
+          (cells-push x 56371) (cells-push x 58269) (cells-push x 48151)))
     (cells-set x 3 (cells-len x))
     (let [^:mut ^I32 m 0]
       (while (< m (* (cm-memo-size) 5)) (do (cells-push x 0) (set m (+ m 1))))))
   (return (cm-ok)))
+
+(defn ^:pub ^I32 cm-build [^Cells p ^:mut ^Cells x]
+  (comment "`cm-build-intent` relative colorimetric, PDF's default intent.")
+  (return (cm-build-intent p (cm-relative) x)))
 
 (defn ^:pub ^I32 cm-rgb-q24 [^Cells x ^I32 r ^I32 g ^I32 b ^:mut ^Cells v]
   (comment "Eight-bit sRGB to CMYK at 2^24, in `v` (cleared). No memo.")
@@ -706,6 +734,16 @@
                                    (* (i64 (cells-at x (+ (+ m (* row 3)) 2))) (i64 lb)))
                                 (i64 65536)))
           (set row (+ row 1)))))
+  (let [^I32 bpc (cells-at x 7)]
+    (if (>= bpc 0)
+      (let [^:mut ^I32 axis 0]
+        (while (< axis 3)
+          (do (let [^:mut ^I32 white 16777216 ^I32 c (cells-at v axis)]
+                (if (== axis 0) (set white (cm-wx)))
+                (if (== axis 2) (set white (cm-wz)))
+                (cells-set v axis (+ c (cm-rat (* (- (i64 white) (i64 c)) (i64 (cells-at x (+ bpc axis))))
+                                               (i64 white)))))
+              (set axis (+ axis 1)))))))
   (let [^I32 pcs (cells-at x 0)]
     (if (!= pcs (cm-pcs-xyz))
       (cm-xyz-to-lab (cells-at v 0) (cells-at v 1) (cells-at v 2) v))

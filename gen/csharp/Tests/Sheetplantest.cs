@@ -196,13 +196,16 @@ public static class Sheetplantest {
         nome.Port.AssertEq(Sheetplan.IpSheeted(psheet, 2), 0, "past the rows: none");
         nome.Port.AssertEq(Sheetplan.IpJobBleed(psheet), 512, "auto with crop is 6pt");
         nome.Port.AssertEq(Sheetplan.IpJobMarks(psheet), 1, "crop only");
-        nome.Port.AssertEq(Sheetplan.IpBoxes(boxes, Impose.ImCut(), 1, 100, 200, Pagesize.PzBleedAuto(), 1), 3, "bleed and trim boxes");
+        nome.Port.AssertEq(Sheetplan.IpBoxes(boxes, Impose.ImCut(), 1, 100, 200, Pagesize.PzBleedAuto(), 1), 11, "bleed and trim boxes, and marks (8: registration colour)");
         nome.Port.AssertEq(nome.Port.CellsAt(boxes, 1), 512, "bleed box: the sheet less the band");
         nome.Port.AssertEq(nome.Port.CellsAt(boxes, 5), 1024, "trim box: the page box, past bleed and band");
         nome.Port.AssertEq(nome.Port.CellsAt(boxes, 7), 1124, "its right edge");
-        nome.Port.AssertEq(Sheetplan.IpBoxes(boxes, Impose.ImCut(), 2, 100, 200, 0, 1), 1, "two pages cut: no one trim box");
+        nome.Port.AssertEq(Sheetplan.IpBoxes(boxes, Impose.ImCut(), 2, 100, 200, 0, 1), 9, "two pages cut: no one trim box");
         nome.Port.AssertEq(Sheetplan.IpBoxesOn(boxes, Impose.ImFold(), 2, 100, 200, 0, 0, 10, 20, 1), 3, "a chosen sheet writes both");
         nome.Port.AssertEq(nome.Port.CellsAt(boxes, 24), 20, "the trim box moved by the offset");
+        nome.Port.AssertEq(Sheetplan.IpBoxesArt(boxes, Impose.ImCut(), 4, 100, 200, 0, 0, 0, 0, 0, 1), 4, "PDF/X four-up cut: an art box and nothing else");
+        nome.Port.AssertEq(nome.Port.CellsAt(boxes, 34), 200, "round the 2x2 page boxes: 200 across");
+        nome.Port.AssertEq(nome.Port.CellsAt(boxes, 35), 400, "and 400 up");
     }
     [Xunit.Fact]
     public static void TestJobLengthsAndSignatures() {
@@ -219,5 +222,64 @@ public static class Sheetplantest {
         nome.Port.AssertEq(Pdfjob.JbWhole(c, 0, 1), 2, "a whole number");
         nome.Port.AssertEq(Pdfjob.JbWhole(c, 0, 3), -1, "not with a point");
         nome.Port.AssertEq(Pdfjob.JbLength(c, 1, 1), -1, "a point alone is no length");
+    }
+    [Xunit.Fact]
+    public static void TestSheetPlanQuartoTurnsItsHeadRow() {
+        // B13: eight pages, one quarto sheet: front 4v 3v / 7 0, back 2v 5v / 1 6.
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells mapping = nome.Port.NewCells();
+        nome.Port.Cells sheets = nome.Port.NewCells();
+        IptSizes(sizes, 8, 100, 200);
+        nome.Port.AssertEq(Sheetplan.IpPlanFolded(sizes, Impose.ImFold(), 4, Impose.ImFlipLong(), 0, 0, 0, 0, 0, 0, mapping, sheets), 2, "one sheet, two sides");
+        nome.Port.AssertEq(nome.Port.CellsAt(sheets, 0), 200, "two pages across");
+        nome.Port.AssertEq(nome.Port.CellsAt(sheets, 1), 400, "two down");
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 0, 0), 100, "page zero front bottom right, upright");
+        nome.Port.AssertEq(Sheetplan.IpY(mapping, 0, 0), 0, "on the bottom row");
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 4, 0), 100, "page four front top left, turned: its x0 at the cell's right");
+        nome.Port.AssertEq(Sheetplan.IpY(mapping, 4, 0), 400, "and its y0 at the cell's top");
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 4, 10), 90, "a turned page runs leftward");
+        nome.Port.AssertEq(Sheetplan.IpPage(mapping, 2), 1, "page two is on the back");
+        Sheetplan.IpPlanFolded(sizes, Impose.ImFold(), 4, Impose.ImFlipShort(), 0, 0, 0, 0, 0, 0, mapping, sheets);
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 2, 0), 100, "short edge: the back turned, page two upright at the bottom right");
+        nome.Port.AssertEq(Sheetplan.IpX(mapping, 6, 10), 90, "and page six turned at the top left");
+    }
+    [Xunit.Fact]
+    public static void TestJobSheetSizeByName() {
+        // B13: `A4 landscape` is 297 by 210 mm in layout units -- the
+        // 841.88671875 by 595.27734375 pt `@page{size:A4 landscape}` gives;
+        // a name alone is portrait; A0 is the largest sheet named.
+        nome.Port.Cells c = nome.Port.NewCells();
+        nome.Port.CellsPush(c, 65);
+        nome.Port.CellsPush(c, 52);
+        nome.Port.CellsPush(c, 32);
+        nome.Port.CellsPush(c, 76);
+        nome.Port.CellsPush(c, 97);
+        nome.Port.CellsPush(c, 110);
+        nome.Port.CellsPush(c, 100);
+        nome.Port.CellsPush(c, 115);
+        nome.Port.CellsPush(c, 99);
+        nome.Port.CellsPush(c, 97);
+        nome.Port.CellsPush(c, 112);
+        nome.Port.CellsPush(c, 101);
+        nome.Port.AssertEq(Pdfjob.JbSheetDim(c, 0, 12, 0), 71841, "A4 landscape across");
+        nome.Port.AssertEq(Pdfjob.JbSheetDim(c, 0, 12, 1), 50797, "and down");
+        nome.Port.AssertEq(Pdfjob.JbSheetDim(c, 0, 2, 0), 50797, "A4 alone is portrait");
+        nome.Port.AssertEq(Pdfjob.JbSheetDim(c, 0, 11, 0), -1, "a misspelt orientation is no sheet");
+        nome.Port.CellsPush(c, 32);
+        nome.Port.CellsPush(c, 97);
+        nome.Port.CellsPush(c, 48);
+        nome.Port.AssertEq(Pdfjob.JbSheetDim(c, 13, 2, 1), 287607, "A0 is 1189 mm high: 3370.39453125 pt");
+        nome.Port.CellsPush(c, 32);
+        nome.Port.CellsPush(c, 108);
+        nome.Port.CellsPush(c, 97);
+        nome.Port.CellsPush(c, 110);
+        nome.Port.CellsPush(c, 100);
+        nome.Port.CellsPush(c, 115);
+        nome.Port.CellsPush(c, 99);
+        nome.Port.CellsPush(c, 97);
+        nome.Port.CellsPush(c, 112);
+        nome.Port.CellsPush(c, 101);
+        nome.Port.AssertEq(Pdfjob.JbSheetDim(c, 13, 12, 0), 287607, "A0 landscape is 1189 mm across");
+        nome.Port.AssertEq(Pdfjob.JbSheetDim(c, 13, 12, 1), Pdfjob.JbSheetDim(c, 13, 2, 0), "and its portrait width down");
     }
 }

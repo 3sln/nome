@@ -449,13 +449,147 @@ func ImSides(mode int32) int32 {
 
 func ImOrdered(mode int32, up int32) int32 {
 	// Whether the page order for this mode and count is defined here.
-	// Folding is defined for the folio and nothing else.
+	// Folding is defined for the folio, the quarto and the octavo.
 	if mode == ImFold() {
-		if ImSlots(up) != 2 {
+		var s int32 = ImSlots(up)
+		if (s != 2) && ((s != 4) && (s != 8)) {
 			return 0
 		}
 	}
 	return 1
+}
+
+func ImSheetPages(mode int32, up int32) int32 {
+	// The pages one folded sheet holds, both sides: four for a folio,
+	// eight for a quarto, sixteen for an octavo. A cut sheet's one side.
+	if mode == ImFold() {
+		return 2 * ImSlots(up)
+	}
+	return ImSlots(up)
+}
+
+func ImLocal(up int32, side int32, at int32) int32 {
+	// B13: which of a folded sheet's own pages, 0 to `2*up - 1`, the
+	// logical slot `at` of `side` carries -- the fold simulated (see
+	// above), slots in reading order, the back as the long-edge flip
+	// leaves it. -1 for a count that is not a folio, quarto or octavo.
+	var s int32 = ImSlots(up)
+	var k int32 = (side * s) + at
+	if s == 2 {
+		if k == 0 {
+			return 3
+		}
+		if k == 1 {
+			return 0
+		}
+		if k == 2 {
+			return 1
+		}
+		if k == 3 {
+			return 2
+		}
+	}
+	if s == 4 {
+		if k == 0 {
+			return 4
+		}
+		if k == 1 {
+			return 3
+		}
+		if k == 2 {
+			return 7
+		}
+		if k == 3 {
+			return 0
+		}
+		if k == 4 {
+			return 2
+		}
+		if k == 5 {
+			return 5
+		}
+		if k == 6 {
+			return 1
+		}
+		if k == 7 {
+			return 6
+		}
+	}
+	if s == 8 {
+		if k == 0 {
+			return 4
+		}
+		if k == 1 {
+			return 11
+		}
+		if k == 2 {
+			return 8
+		}
+		if k == 3 {
+			return 7
+		}
+		if k == 4 {
+			return 3
+		}
+		if k == 5 {
+			return 12
+		}
+		if k == 6 {
+			return 15
+		}
+		if k == 7 {
+			return 0
+		}
+		if k == 8 {
+			return 6
+		}
+		if k == 9 {
+			return 9
+		}
+		if k == 10 {
+			return 10
+		}
+		if k == 11 {
+			return 5
+		}
+		if k == 12 {
+			return 1
+		}
+		if k == 13 {
+			return 14
+		}
+		if k == 14 {
+			return 13
+		}
+		if k == 15 {
+			return 2
+		}
+	}
+	return -1
+}
+
+func ImTurned(mode int32, up int32, at int32) int32 {
+	// B13: 1 when a folded side's logical slot `at` is printed upside
+	// down: the top row of a two-row side, which the head fold turns
+	// upright (the folio has one row and no head fold).
+	if (mode == ImFold()) && (ImRows(up) > 1) {
+		if ImSlotRow(at, up) == 0 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func ImBifolium(up int32, local int32) int32 {
+	// B13: how many conjugate leaves of its own sheet lie outside a
+	// folded sheet's page `local` at the spine: a sheet of `P` pages is
+	// `P/4` bifolia nested in each other, the first and last pages on
+	// the outermost -- nought for every folio page.
+	var p int32 = 2 * ImSlots(up)
+	if local < (p / 2) {
+		return local / 2
+	}
+	return ((p - 1) - local) / 2
 }
 
 func ImLeaves(n int32) int32 {
@@ -469,12 +603,22 @@ func ImLeaves(n int32) int32 {
 	return ((n + 3) / 4) * 4
 }
 
+func ImLeavesOf(mode int32, up int32, n int32) int32 {
+	// B13: the same padding for any folded sheet: a multiple of the
+	// pages one sheet holds -- four, eight or sixteen.
+	var per int32 = ImSheetPages(mode, up)
+	if (n <= 0) || (per <= 0) {
+		return 0
+	}
+	return ((n + (per - 1)) / per) * per
+}
+
 func ImSheets(mode int32, up int32, n int32) int32 {
 	if n <= 0 {
 		return 0
 	}
 	if mode == ImFold() {
-		return ImLeaves(n) / 4
+		return ImLeavesOf(mode, up, n) / ImSheetPages(mode, up)
 	}
 	return (n + (ImSlots(up) - 1)) / ImSlots(up)
 }
@@ -500,16 +644,17 @@ func ImFlipped(side int32, flip int32) int32 {
 	return 0
 }
 
-func ImGathering(n int32, sig int32, sheet int32, field int32) int32 {
+func ImGatheringOf(up int32, n int32, sig int32, sheet int32, field int32) int32 {
 	// P6.6: which gathering a folded sheet is in, as three numbers:
 	// field 0 the first page index of its gathering, 1 its pages
-	// (four a sheet), 2 the sheet's place in it counted from the
+	// (`2*up` a sheet), 2 the sheet's place in it counted from the
 	// outside. `sig` sheets a gathering; 0 is one gathering of all of
-	// them -- the folio stack, its first page 0 and its pages
-	// `im-leaves`. The last gathering holds what is left, and the
+	// them -- the folded stack, its first page 0 and its pages
+	// `im-leaves-of`. The last gathering holds what is left, and the
 	// blank padding stays at the end of the job, so a gathering's
 	// pages are a run of the padded sequence.
-	var total int32 = ImLeaves(n) / 4
+	var perSheet int32 = ImSheetPages(ImFold(), up)
+	var total int32 = ImLeavesOf(ImFold(), up, n) / perSheet
 	var per int32 = sig
 	if (per <= 0) || (per > total) {
 		per = total
@@ -521,12 +666,17 @@ func ImGathering(n int32, sig int32, sheet int32, field int32) int32 {
 		count = total - first
 	}
 	if field == 0 {
-		return first * 4
+		return first * perSheet
 	}
 	if field == 1 {
-		return count * 4
+		return count * perSheet
 	}
 	return sheet - first
+}
+
+func ImGathering(n int32, sig int32, sheet int32, field int32) int32 {
+	// The folio's gathering (`im-gathering-of` two-up).
+	return ImGatheringOf(2, n, sig, sheet, field)
 }
 
 func ImOrderSig(mode int32, up int32, n int32, sheet int32, side int32, slot int32, flip int32, sig int32) int32 {
@@ -566,25 +716,20 @@ func ImOrderSig(mode int32, up int32, n int32, sheet int32, side int32, slot int
 		at = ImReverse(slot, up)
 	}
 	if mode == ImFold() {
-		var base int32 = ImGathering(n, sig, sheet, 0)
-		var leaves int32 = ImGathering(n, sig, sheet, 1)
-		var local int32 = ImGathering(n, sig, sheet, 2)
+		var base int32 = ImGatheringOf(up, n, sig, sheet, 0)
+		var leaves int32 = ImGatheringOf(up, n, sig, sheet, 1)
+		var local int32 = ImGatheringOf(up, n, sig, sheet, 2)
+		var half int32 = ImSlots(up)
+		var j int32 = ImLocal(up, side, at)
 		var page int32 = -1
-		// The folio's formula within the sheet's gathering.
-		if side == 0 {
-			if at == 0 {
-				page = base + ((leaves - 1) - (2 * local))
-			}
-			if at == 1 {
-				page = base + (2 * local)
-			}
+		// The sheet's own page `j`: its first half runs on from
+		// the sheets outside it at the front of the gathering, its
+		// second half runs back from theirs at the end -- the
+		// folio's `2i` and `L-1-2i` when a half is two pages.
+		if j < half {
+			page = base + ((local * half) + j)
 		} else {
-			if at == 0 {
-				page = base + ((2 * local) + 1)
-			}
-			if at == 1 {
-				page = base + ((leaves - 2) - (2 * local))
-			}
+			page = base + ((leaves - ((local + 1) * half)) + (j - half))
 		}
 		if page >= n {
 			return -1
@@ -678,6 +823,35 @@ func Probe(tape *port.Cells, bytes *port.Cells) int32 {
 			sheet += 1
 		}
 		flip += 1
+	}
+	// B13: the quarto's and the octavo's order and turns, over a
+	// stack of thirty-five in one gathering and in two-sheet ones.
+	var fup int32 = 4
+	for fup <= 8 {
+		var fflip int32 = 0
+		for fflip <= 1 {
+			var fsig int32 = 0
+			for fsig <= 2 {
+				var fsheet int32 = 0
+				for fsheet < ImSheets(ImFold(), fup, 35) {
+					var fside int32 = 0
+					for fside < 2 {
+						var fslot int32 = 0
+						for fslot < fup {
+							acc = (acc * 31) + (ImOrderSig(ImFold(), fup, 35, fsheet, fside, fslot, fflip, fsig) + 2)
+							acc = (acc * 3) + ImTurned(ImFold(), fup, fslot)
+							acc = (acc * 5) + ImBifolium(fup, ImLocal(fup, fside, fslot))
+							fslot += 1
+						}
+						fside += 1
+					}
+					fsheet += 1
+				}
+				fsig += 2
+			}
+			fflip += 1
+		}
+		fup += 4
 	}
 	return acc
 }

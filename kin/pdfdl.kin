@@ -37,7 +37,7 @@
             [nome.cmyk :refer [cy-is cy-write cy-write-space]]
             [nome.colourwords :refer [xw-write xw-trim-key]]
             [nome.pdfxcheck :refer [xc-check xc-clean xc-rgb-name xc-rgb-operator xc-icc-1a]]
-            [nome.cms :refer [cm-word cm-build cm-ok cm-not-icc cm-not-cmyk cm-no-table]]
+            [nome.cms :refer [cm-word cm-build-intent cm-ok cm-not-icc cm-not-cmyk cm-no-table]]
             [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-append blob-u8 blob-len]]
@@ -59,7 +59,7 @@
                                       dl-put-ungroup dl-owner dl-arg]]
             [nome.vectorpath :refer [vp-valid vp-compose vp-transform vp-error vp-limit vp-abs]]
             [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-catalog-job pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode pm-at pm-len pm-date]]
-            [nome.pdfjob :refer [jb-signature-of jb-creep-of jb-sheet-of jb-converting jb-has-intent jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
+            [nome.pdfjob :refer [jb-intent-of jb-signature-of jb-creep-of jb-sheet-of jb-converting jb-has-intent jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
                                  jb-user-password jb-owner-password jb-permissions]]
             [nome.pdfattach :refer [pa-write pa-catalog pa-invoice]]
             [nome.pdfcrypt :refer [pc-setup pc-pass pc-dict pc-white]]
@@ -70,7 +70,8 @@
             [nome.extensionpdf :refer [xp-catalog xp-duplex]]
             [nome.sheetplan :refer [ip-check ip-plan-folded ip-page ip-x ip-y ip-rect ip-page-at-sig
                                     ip-sheeted ip-sheet-stride ip-boxes ip-box-stride ip-write-boxes
-                                    ip-job-bleed ip-job-marks ip-marks-ops ip-cell ip-fold-clip ip-offset ip-boxes-on]]
+                                    ip-job-bleed ip-job-marks ip-marks-ops ip-cell ip-fold-clip ip-offset ip-boxes-on
+                                    ip-boxes-art ip-box-of ip-write-registration]]
             [nome.impose :refer [im-slots im-cut im-page-x]]
             [nome.pagesize :refer [pz-used-bleed]]
             [nome.extension :refer [xn-duplex-flip]]
@@ -1828,9 +1829,9 @@
        (do (pb-resource out mode) (cells-set seen mode 1)))))
     (set k (+ k 1))))) (return 0))
 
-(defn ^I32 pd-resources [^:mut ^Cells out ^Cells fonts ^Cells alphas
+(defn ^I32 pd-resources-reg [^:mut ^Cells out ^Cells fonts ^Cells alphas
                          ^Cells xobjects ^Cells patterns ^Cells pobjs
-                         ^I32 page ^Cells forms ^I32 ffirst]
+                         ^I32 page ^Cells forms ^I32 ffirst ^I32 reg]
   (comment "A page's `/Resources`, §7.8.3's `a dictionary containing any")
   (comment "resources required by the page`. AN INLINE DICTIONARY AND NOT AN")
   (comment "INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`")
@@ -1950,9 +1951,16 @@
                   (set k (+ k 1)))))
           (pw-dict-close out)
           (pw-space out)))
+    (comment "B13: a side with printer's marks names their registration colour.")
+    (if (== reg 1) (ip-write-registration out))
     (pw-dict-close out)
     (pw-space out)
     (return 1)))
+
+(defn ^I32 pd-resources [^:mut ^Cells out ^Cells fonts ^Cells alphas
+                         ^Cells xobjects ^Cells patterns ^Cells pobjs
+                         ^I32 page ^Cells forms ^I32 ffirst]
+  (return (pd-resources-reg out fonts alphas xobjects patterns pobjs page forms ffirst 0)))
 
 (defn ^I32 pd-n-form [^:mut ^Cells out]
   (comment "`/Type /XObject /Subtype /Form /BBox`: §8.10.2's form XObject.")
@@ -2335,7 +2343,7 @@
         (panic "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")))
   (let [^Cells profile (new-cells)]
     (jb-text job (jb-output-intent) profile)
-    (let [^I32 st (cm-build profile xform)]
+    (let [^I32 st (cm-build-intent profile (jb-intent-of job) xform)]
       (if (== st (cm-not-icc)) (panic "output-intent-not-icc: the output intent is not an ICC profile"))
       (if (== st (cm-not-cmyk)) (panic "output-intent-not-cmyk: the output intent's data colour space is not CMYK"))
       (if (== st (cm-no-table)) (panic "output-intent-no-b2a: the output intent has no B2A0 or B2A1 table"))
@@ -2350,12 +2358,18 @@
     (if (or (== x 1) (== x 3)) (return 1)))
   (return 0))
 
+(defn ^I32 pd-x-claimed [^Cells job]
+  (comment "1 under any PDF/X claim.")
+  (if (> (jb-pdfx job) 0) (return 1))
+  (return 0))
+
 (defn ^I32 pd-trim-box [^:mut ^Cells out ^Cells sizes ^I32 q]
   (comment "PDF/X's TrimBox (ISO 15930-4 6.1.1, -7 6.2.1: every page shall")
   (comment "have a TrimBox or an ArtBox): the page box, which is the finished")
-  (comment "page when nothing bleeds -- an n-up job is refused before this")
-  (comment "(`pdfx-imposition`), and a page with marks or a bleed writes its")
-  (comment "own (P6.6, `ip-write-boxes`), so this is the rest.")
+  (comment "page when nothing bleeds -- a page with marks or a bleed writes its")
+  (comment "own (P6.6, `ip-write-boxes`), a folded sheet with none is its block,")
+  (comment "and a cut sheet of several pages writes an ArtBox (B13), so this")
+  (comment "is the rest.")
   (xw-write out (xw-trim-key))
   (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
   (pw-lu out (cells-at sizes (* q (pd-size-stride)))) (pw-space out)
@@ -2884,7 +2898,9 @@
     (comment "B13: what a PDF/X claim forbids of the job, before anything is")
     (comment "written (ISO 15930-4/-6/-7 6.x): no encryption, no embedded files,")
     (comment "no interactive form; one claim at a time here -- a combined PDF/A")
-    (comment "or PDF/UA claim is not written yet; and one finished page a page.")
+    (comment "or PDF/UA claim is not written yet. An imposed job is admitted")
+    (comment "(B13): a folded sheet's TrimBox is its block and a cut sheet of")
+    (comment "several pages writes an ArtBox (`ip-boxes-art`).")
     (let [^I32 x (jb-pdfx job)]
       (if (> x 0)
         (do (if (== crypt 1) (panic "encryption-pdfx: PDF/X forbids encryption"))
@@ -2892,7 +2908,6 @@
             (if (or (> part 0) (== (cn-ua (sk-claim)) 1))
               (panic "pdfx-combined-claim: nome writes PDF/X alone, without PDF/A or PDF/UA"))
             (if (== (sk-forms-on) 1) (panic "pdfx-forms: PDF/X forbids interactive form fields"))
-            (if (> (sk-of (sk-up)) 1) (panic "pdfx-imposition: nome's PDF/X has one page box a page"))
             (if (and (== (jb-packed job) 1) (< x 4))
               (panic "object-streams-pdfx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no object streams"))))))
   (return 0))
@@ -3244,9 +3259,11 @@
               (comment "P6.6's BleedBox and TrimBox (`ip-boxes`); PDF/X's TrimBox is")
               (comment "the page box where the sheeting wrote none (`pd-trim-box`).")
               (let [^I32 sheet-boxes (ip-write-boxes out pboxes q)]
-                (if (and (> (jb-pdfx job) 0) (== (rem (quot sheet-boxes 2) 2) 0)) (pd-trim-box out sizes q)))
+                (if (and (> (jb-pdfx job) 0) (and (== (rem (quot sheet-boxes 2) 2) 0) (== (rem (quot sheet-boxes 4) 2) 0)))
+                  (pd-trim-box out sizes q)))
               (if (== imposed 0)
-                (pd-resources out fonts alphas xobjects patterns pobjs q forms ffirst)
+                (pd-resources-reg out fonts alphas xobjects patterns pobjs q forms ffirst
+                                  (rem (quot (ip-box-of pboxes q 0) 8) 2))
                 (let [^Cells sheet-pictures (new-cells) ^I32 job-mode (sk-of (sk-mode))
                       ^I32 job-up (sk-of (sk-up)) ^I32 job-flip (xn-duplex-flip (xp-duplex preferences))
                       ^:mut ^I32 sheet-slot 0]
@@ -3256,7 +3273,8 @@
                             (do (cells-push sheet-pictures sheet-page)
                                 (cells-push sheet-pictures (cells-at xobjects (+ (* sheet-page 2) 1))))))
                         (set sheet-slot (+ sheet-slot 1))))
-                  (pd-resources out fonts alphas sheet-pictures patterns pobjs q forms ffirst)))
+                  (pd-resources-reg out fonts alphas sheet-pictures patterns pobjs q forms ffirst
+                                    (rem (quot (ip-box-of pboxes q 0) 8) 2))))
               (pd-page-annots out annots (+ first-stream n) q mapping)
               (if (== (cn-ua (sk-claim)) 1)
                 (do (pd-word out 47 84 97 98 115 32 47 83) (pw-space out)))
@@ -3429,7 +3447,7 @@
              (pd-image-name physical page)
              (pd-word physical 32 68 111 32 81 10 0 0))))
           (set slot (+ slot 1))))
-     (if (or (> (cells-len psheet) 0) (> (jb-sheet-of job 0) 0))
+     (if (or (> (cells-len psheet) 0) (or (> (jb-sheet-of job 0) 0) (> (jb-pdfx job) 0)))
       (let [^I32 cw (ip-cell sizes n 0) ^I32 ch (ip-cell sizes n 1)
             ^I32 ox (ip-offset sizes n mode up jbleed jmarks (jb-sheet-of job 0) 0)
             ^I32 oy (ip-offset sizes n mode up jbleed jmarks (jb-sheet-of job 1) 1)
@@ -3437,7 +3455,7 @@
        (comment "The cell is the largest page, as `ip-plan-folded` made it.")
        (if (> (jb-sheet-of job 0) 0) (set chosen 1))
        (ip-marks-ops physical mode up cw ch jbleed jmarks ox oy)
-       (ip-boxes-on pboxes mode up cw ch jbleed jmarks ox oy chosen)))
+       (ip-boxes-art pboxes mode up cw ch jbleed jmarks ox oy chosen (pd-x-claimed job))))
      (cells-push pi start) (cells-push pi (- (cells-len physical) start))
      (set side (+ side 1)))))
   (return (pd-pages-of physical pi sheets (new-cells) (new-cells) pageobjects buf out xref

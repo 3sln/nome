@@ -888,10 +888,20 @@ public static class Cms {
         }
         return CmPcsLab();
     }
-    public static int CmBuild(nome.Port.Cells p, nome.Port.Cells x) {
+    public static int CmPerceptual() {
+        return 0;
+    }
+    public static int CmRelative() {
+        return 1;
+    }
+    public static int CmSaturation() {
+        return 2;
+    }
+    public static int CmBuildIntent(nome.Port.Cells p, int intent, nome.Port.Cells x) {
         // The transform from sRGB to the CMYK of output profile `p`
-        // (its bytes), into `x`. Answers a `cm-` status; `x` is usable
-        // only on `cm-ok`.
+        // (its bytes) under ICC rendering intent `intent` (`cm-perceptual`,
+        // `cm-relative`, `cm-saturation`), into `x`. Answers a `cm-`
+        // status; `x` is usable only on `cm-ok`.
         nome.Port.CellsDrop(x, 0);
         if (nome.Port.CellsLen(p) < 132) {
             return CmNotIcc();
@@ -912,6 +922,12 @@ public static class Cms {
         int b2a = CmTableOf(p, CmSig(66, 50, 65, 49), CmSig(66, 50, 65, 48));
         int a2b = CmTableOf(p, CmSig(65, 50, 66, 49), CmSig(65, 50, 66, 48));
         nome.Port.Cells srgb = nome.Port.NewCells();
+        if (intent == CmPerceptual()) {
+            b2a = CmTag(p, CmSig(66, 50, 65, 48));
+        }
+        if (intent == CmSaturation()) {
+            b2a = CmTableOf(p, CmSig(66, 50, 65, 50), CmSig(66, 50, 65, 48));
+        }
         if (b2a < 0) {
             return CmNoTable();
         }
@@ -945,6 +961,14 @@ public static class Cms {
             }
             nome.Port.CellsSet(x, 6, nome.Port.CellsLen(x));
         }
+        // lcms2's forced BPC: a v4 profile's perceptual or saturation
+        // black, from sRGB's black, XYZ nought (`x[7]`, three cells).
+        if ((CmU8(p, 8) >= 4) && (intent != CmRelative())) {
+            nome.Port.CellsSet(x, 7, nome.Port.CellsLen(x));
+            nome.Port.CellsPush(x, 56371);
+            nome.Port.CellsPush(x, 58269);
+            nome.Port.CellsPush(x, 48151);
+        }
         nome.Port.CellsSet(x, 3, nome.Port.CellsLen(x));
         int m = 0;
         while (m < (CmMemoSize() * 5)) {
@@ -952,6 +976,10 @@ public static class Cms {
             m += 1;
         }
         return CmOk();
+    }
+    public static int CmBuild(nome.Port.Cells p, nome.Port.Cells x) {
+        // `cm-build-intent` relative colorimetric, PDF's default intent.
+        return CmBuildIntent(p, CmRelative(), x);
     }
     public static int CmRgbQ24(nome.Port.Cells x, int r, int g, int b, nome.Port.Cells v) {
         // Eight-bit sRGB to CMYK at 2^24, in `v` (cleared). No memo.
@@ -964,6 +992,22 @@ public static class Cms {
         while (row < 3) {
             nome.Port.CellsPush(v, CmRat(((((long) nome.Port.CellsAt(x, m + (row * 3))) * ((long) lr)) + (((long) nome.Port.CellsAt(x, (m + (row * 3)) + 1)) * ((long) lg))) + (((long) nome.Port.CellsAt(x, (m + (row * 3)) + 2)) * ((long) lb)), (long) 65536));
             row += 1;
+        }
+        int bpc = nome.Port.CellsAt(x, 7);
+        if (bpc >= 0) {
+            int axis = 0;
+            while (axis < 3) {
+                int white = 16777216;
+                int c = nome.Port.CellsAt(v, axis);
+                if (axis == 0) {
+                    white = CmWx();
+                }
+                if (axis == 2) {
+                    white = CmWz();
+                }
+                nome.Port.CellsSet(v, axis, c + CmRat((((long) white) - ((long) c)) * ((long) nome.Port.CellsAt(x, bpc + axis)), (long) white));
+                axis += 1;
+            }
         }
         int pcs = nome.Port.CellsAt(x, 0);
         if (pcs != CmPcsXyz()) {

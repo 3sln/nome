@@ -759,6 +759,7 @@ fn test_decorations_bracket_the_glyphs() {
     crate::port::cells_push(runs, 64);
     crate::port::cells_push(runs, 88);
     crate::port::cells_push(runs, dk_solid());
+    crate::port::cells_push(runs, 0);
     crate::port::cells_push(runs, dk_beneath());
     crate::port::cells_push(runs, 0);
     crate::port::cells_push(runs, 900);
@@ -766,6 +767,7 @@ fn test_decorations_bracket_the_glyphs() {
     crate::port::cells_push(runs, 64);
     crate::port::cells_push(runs, 77);
     crate::port::cells_push(runs, dk_solid());
+    crate::port::cells_push(runs, 0);
     crate::port::assert_eq(db_page(order, placed, &mut crate::port::Cells::new(), frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 3, "two strokes and a run");
     crate::port::assert_eq(dl_op(tape, 0), dl_fill(), "the underline first");
     crate::port::assert_eq(dl_fill_colour(tape, 0), 77, "in the decoration colour");
@@ -1644,6 +1646,7 @@ pub(crate) fn deco_commands(style: i32, mut tape: &mut crate::port::Cells) -> i3
     crate::port::cells_push(runs, 64);
     crate::port::cells_push(runs, 77);
     crate::port::cells_push(runs, style);
+    crate::port::cells_push(runs, 0);
     return db_page(order, placed, &mut crate::port::Cells::new(), frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape);
 }
 #[test]

@@ -78,9 +78,20 @@ pub fn ip_plan_folded(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: 
         crate::port::cells_push(sheets, sw);
         crate::port::cells_push(sheets, sh);
         let mut slot: i32 = 0;
-        let turn: i32 = im_flipped(side % sides, flip);
+        let flipped: i32 = im_flipped(side % sides, flip);
         while slot < im_slots(up) {
             let logical: i32 = ip_page_at_sig(mode, up, n, side, slot, flip, sig);
+            let mut at: i32 = slot;
+            let mut turn: i32 = flipped;
+            // B13: a quarto's or an octavo's top row is printed
+            // upside down (`im-turned`, in the side's logical slots),
+            // and a short-edge flip turns the whole back again.
+            if flipped == 1 {
+                at = im_reverse(slot, up);
+            }
+            if im_turned(mode, up, at) == 1 {
+                turn = 1 - turn;
+            }
             if logical >= 0 {
                 let h: i32 = crate::port::cells_at(sizes, (logical * 2) + 1);
                 let mut x: i32 = im_page_x(mode, up, slot, pw, bleed, marks);
@@ -91,10 +102,15 @@ pub fn ip_plan_folded(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: 
                     x = lu_add(x, pw);
                     y = lu_add(im_page_y(mode, up, slot, ph, bleed, marks), h);
                 }
+                // Creep counts the bifolia outside the page at its
+                // spine: the sheets outside its sheet, `up/2` each, and
+                // its own sheet's outside it (`im-bifolium`). An even
+                // column's spine is to its right, an odd one's to its
+                // left -- the folio's two, the octavo's two spines.
                 if (mode == im_fold()) && (creep != 0) {
-                    let depth: i32 = im_gathering(n, sig, side / sides, 2);
+                    let depth: i32 = (im_gathering_of(up, n, sig, side / sides, 2) * (im_slots(up) / 2)) + im_bifolium(up, im_local(up, side % sides, at));
                     let dx: i32 = creep * depth;
-                    if im_slot_col(slot, up) == 0 {
+                    if (im_slot_col(slot, up) % 2) == 0 {
                         x += dx;
                     } else {
                         x -= dx;
@@ -253,7 +269,11 @@ pub fn ip_marks_ops(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i3
     // Every mark `im-marks` answers for this sheet, appended to `out`
     // as stroked segments in the sheet's own space: an artifact (ISO
     // 32000-1 14.8.2.2, so tagged output reads it as no content),
-    // 0.25 pt DeviceGray black. Answers how many segments.
+    // 0.25 pt in REGISTRATION COLOUR. Answers how many segments.
+    // B13: 8.6.6.4's `/Separation /All` -- `painting operators shall
+    // apply tint values to all available colorants at once`, which is
+    // what `painting registration targets` needs: a mark on every plate.
+    // `/All CS 1 SCN`, the space `ip-write-registration` names.
     let segs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let n: i32 = im_marks(segs, mode, up, pw, ph, bleed, marks);
     let mut k: i32 = 0;
@@ -264,7 +284,10 @@ pub fn ip_marks_ops(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i3
     ip_ascii(out, 105, 102, 97, 99);
     ip_ascii(out, 116, 32, 66, 77);
     ip_ascii(out, 67, 32, 113, 32);
-    ip_ascii(out, 48, 32, 71, 32);
+    ip_ascii(out, 47, 65, 108, 108);
+    ip_ascii(out, 32, 67, 83, 32);
+    ip_ascii(out, 49, 32, 83, 67);
+    ip_ascii(out, 78, 32, 0, 0);
     ip_ascii(out, 48, 46, 50, 53);
     ip_ascii(out, 32, 119, 10, 0);
     if (ox != 0) || (oy != 0) {
@@ -297,6 +320,49 @@ pub fn ip_sheet_close(mut out: &mut crate::port::Cells, pw: i32, ph: i32, bleed:
     ip_marks_ops(out, im_cut(), 1, pw, ph, bleed, marks, 0, 0);
     return crate::port::cells_len(out);
 }
+pub fn ip_write_registration(mut out: &mut crate::port::Cells) -> i32 {
+    // B13: the resource the marks paint in, inside a `/Resources`
+    // dictionary: `/ColorSpace << /All [ /Separation /All /DeviceGray
+    // << /FunctionType 2 /Domain [ 0 1 ] /C0 [ 1 ] /C1 [ 0 ] /N 1 >> ] >> `.
+    // ISO 32000-1 8.6.6.4 requires an alternate space and a tint
+    // transform for a device that has no such colorant (a screen, a
+    // composite proof): grey, a full tint black (7.10.3's type 2,
+    // exponential with N 1, is linear from C0 to C1). DeviceGray is
+    // admitted by every PDF/X part and by PDF/A beside its output intent,
+    // and one array for every use is 8.6.6.4's `same name, same tint
+    // transform` rule kept by construction.
+    ip_ascii(out, 47, 67, 111, 108);
+    ip_ascii(out, 111, 114, 83, 112);
+    ip_ascii(out, 97, 99, 101, 32);
+    ip_ascii(out, 60, 60, 32, 47);
+    ip_ascii(out, 65, 108, 108, 32);
+    ip_ascii(out, 91, 32, 47, 83);
+    ip_ascii(out, 101, 112, 97, 114);
+    ip_ascii(out, 97, 116, 105, 111);
+    ip_ascii(out, 110, 32, 47, 65);
+    ip_ascii(out, 108, 108, 32, 47);
+    ip_ascii(out, 68, 101, 118, 105);
+    ip_ascii(out, 99, 101, 71, 114);
+    ip_ascii(out, 97, 121, 32, 60);
+    ip_ascii(out, 60, 32, 47, 70);
+    ip_ascii(out, 117, 110, 99, 116);
+    ip_ascii(out, 105, 111, 110, 84);
+    ip_ascii(out, 121, 112, 101, 32);
+    ip_ascii(out, 50, 32, 47, 68);
+    ip_ascii(out, 111, 109, 97, 105);
+    ip_ascii(out, 110, 32, 91, 32);
+    ip_ascii(out, 48, 32, 49, 32);
+    ip_ascii(out, 93, 32, 47, 67);
+    ip_ascii(out, 48, 32, 91, 32);
+    ip_ascii(out, 49, 32, 93, 32);
+    ip_ascii(out, 47, 67, 49, 32);
+    ip_ascii(out, 91, 32, 48, 32);
+    ip_ascii(out, 93, 32, 47, 78);
+    ip_ascii(out, 32, 49, 32, 62);
+    ip_ascii(out, 62, 32, 93, 32);
+    ip_ascii(out, 62, 62, 32, 0);
+    return 1;
+}
 pub fn ip_box_stride() -> i32 {
     return 9;
 }
@@ -307,12 +373,19 @@ pub(crate) fn ip_even(k: i32, ox: i32, oy: i32) -> i32 {
     }
     return oy;
 }
-pub fn ip_boxes_on(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i32, ph: i32, bleed: i32, marks: i32, ox: i32, oy: i32, chosen: i32) -> i32 {
+pub fn ip_boxes_art(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i32, ph: i32, bleed: i32, marks: i32, ox: i32, oy: i32, chosen: i32, art: i32) -> i32 {
     // One side's row onto `out`, on a sheet `chosen` (1) or computed
     // (0), the computed one at (ox, oy) on it. Answers its flags. On a
     // chosen sheet the boxes differ from the media box, so both are
     // written: the bleed box the computed sheet less its band, the
     // trim box where there is one block.
+    // B13: `art` 1 is a PDF/X claim, which needs a TrimBox or an ArtBox
+    // on every page (ISO 15930-4 6.1.1, -7 6.2.1). A cut sheet of several
+    // pages has no trim box -- several finished pages, D673 -- so its
+    // second rectangle is an ART BOX instead (flag 4): the smallest one
+    // holding its page boxes, which is the extent of what the sheet
+    // means and promises no finished size. Flag 8: the side has marks,
+    // whose registration colour its resources must name.
     let bb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut flags: i32 = 0;
@@ -322,6 +395,18 @@ pub fn ip_boxes_on(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i32
     }
     if im_trim_box(tb, mode, up, pw, ph, bleed, marks) == 1 {
         flags += 2;
+    }
+    if (art == 1) && ((mode != im_fold()) && (im_blocks(mode, up) > 1)) {
+        let last: i32 = im_slots(up) - 1;
+        crate::port::cells_drop(tb, 0);
+        crate::port::cells_push(tb, im_page_x(mode, up, 0, pw, bleed, marks));
+        crate::port::cells_push(tb, im_page_y(mode, up, last, ph, bleed, marks));
+        crate::port::cells_push(tb, im_page_x(mode, up, im_cols(up) - 1, pw, bleed, marks) + pw);
+        crate::port::cells_push(tb, im_page_y(mode, up, 0, ph, bleed, marks) + ph);
+        flags += 4;
+    }
+    if marks != pz_marks_none() {
+        flags += 8;
     }
     if chosen == 1 {
         let band: i32 = im_band(marks);
@@ -333,7 +418,7 @@ pub fn ip_boxes_on(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i32
             crate::port::cells_push(bb, im_sheet_height(mode, up, ph, bleed, marks) - band);
             flags += 1;
         }
-        if (flags < 2) && (im_blocks(mode, up) == 1) {
+        if (((flags / 2) % 2) == 0) && ((((flags / 4) % 2) == 0) && (im_blocks(mode, up) == 1)) {
             crate::port::cells_drop(tb, 0);
             crate::port::cells_push(tb, im_block_x(mode, up, 0, pw, bleed, marks));
             crate::port::cells_push(tb, im_block_y(mode, up, 0, ph, bleed, marks));
@@ -362,6 +447,9 @@ pub fn ip_boxes_on(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i32
     }
     return flags;
 }
+pub fn ip_boxes_on(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i32, ph: i32, bleed: i32, marks: i32, ox: i32, oy: i32, chosen: i32) -> i32 {
+    return ip_boxes_art(out, mode, up, pw, ph, bleed, marks, ox, oy, chosen, 0);
+}
 pub fn ip_boxes(mut out: &mut crate::port::Cells, mode: i32, up: i32, pw: i32, ph: i32, bleed: i32, marks: i32) -> i32 {
     return ip_boxes_on(out, mode, up, pw, ph, bleed, marks, 0, 0, 0);
 }
@@ -374,17 +462,20 @@ pub fn ip_box_of(pboxes: &mut crate::port::Cells, side: i32, field: i32) -> i32 
     return crate::port::cells_at(pboxes, at);
 }
 pub fn ip_write_boxes(mut out: &mut crate::port::Cells, pboxes: &mut crate::port::Cells, side: i32) -> i32 {
-    // `/BleedBox [..] /TrimBox [..] ` for one side, as its flags say.
+    // `/BleedBox [..] /TrimBox [..] ` for one side, as its flags say;
+    // the second rectangle is `/ArtBox` under flag 4.
     let flags: i32 = ip_box_of(pboxes, side, 0);
     let mut which: i32 = 0;
     while which < 2 {
-        if ((flags / (which + 1)) % 2) == 1 {
+        if (((flags / (which + 1)) % 2) == 1) || ((which == 1) && (((flags / 4) % 2) == 1)) {
             let at: i32 = 1 + (which * 4);
             let mut k: i32 = 0;
             crate::port::cells_push(out, 47);
             if which == 0 {
                 ip_ascii(out, 66, 108, 101, 101);
                 ip_ascii(out, 100, 0, 0, 0);
+            } else if ((flags / 4) % 2) == 1 {
+                ip_ascii(out, 65, 114, 116, 0);
             } else {
                 ip_ascii(out, 84, 114, 105, 109);
             }

@@ -7,6 +7,9 @@ SPEC 9.3's offline oracle: `transicc` (lcms2's calculator) runs HERE, once,
 and `bb cms` compares nome against what it said -- so the gate needs no lcms
 on the machine that runs it. Relative colorimetric (`-t1`), no black point
 compensation, no precalculated device link (`-c0`), float output (`-n`).
+B13: and the other two intents, perceptual (`-t0`) and saturation (`-t2`),
+sRGB to CMYK, rows `perceptual` and `saturation` -- where lcms2 forces black
+point compensation (a v4 profile) it is in the answer.
 
 Two directions a profile:
 
@@ -20,7 +23,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROFILES = ['cmyk-lut16', 'cmyk-lut8', 'cmyk-mab', 'cmyk-xyz16']
+PROFILES = ['cmyk-lut16', 'cmyk-lut8', 'cmyk-mab', 'cmyk-xyz16', 'cmyk-intents']
 LEVELS = [0, 17, 51, 102, 128, 153, 204, 238, 255]
 
 
@@ -44,11 +47,15 @@ def main():
         pcs = '*XYZ' if 'xyz' in name else '*Lab'
         a = run(['-i', srgb, '-o', prof, '-t1', '-c0', '-n'], rgbs)
         b = run(['-i', prof, '-o', pcs, '-t1', '-c0', '-n'], cmyks)
+        p0 = run(['-i', srgb, '-o', prof, '-t0', '-c0', '-n'], rgbs)
+        p2 = run(['-i', srgb, '-o', prof, '-t2', '-c0', '-n'], rgbs)
         text = ['# transicc -t1 -c0 -n (LittleCMS); kin/scripts/cmscorpus.py -- do not edit']
         text += ['srgb %s -> %s' % (i, ' '.join(o)) for i, o in zip(rgbs, a)]
         text += ['pcs %s -> %s' % (i, ' '.join(o)) for i, o in zip(cmyks, b)]
+        text += ['perceptual %s -> %s' % (i, ' '.join(o)) for i, o in zip(rgbs, p0)]
+        text += ['saturation %s -> %s' % (i, ' '.join(o)) for i, o in zip(rgbs, p2)]
         (out / (name + '.txt')).write_text('\n'.join(text) + '\n')
-        print('wrote test/cms/%s.txt (%d rows)' % (name, len(a) + len(b)))
+        print('wrote test/cms/%s.txt (%d rows)' % (name, len(a) + len(b) + len(p0) + len(p2)))
 
 
 if __name__ == '__main__':

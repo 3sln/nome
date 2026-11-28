@@ -87,9 +87,10 @@
     (assert-eq (cells-at decs 2) -1 "at the font's thickness")
     (assert-eq (cells-at decs 3) (dk-wavy) "wavy, folded")
     (assert-eq (cells-at decs 4) 0 "and single")
-    (assert-eq (cells-at decs 5) 1 "the outer one underlines")
-    (assert-eq (cells-at decs 6) -65536 "in its color, having no decoration colour")
-    (assert-eq (cells-at decs 9) 1 "and DOUBLE folds")))
+    (assert-eq (cells-at decs 5) 0 "an sRGB green has no ink (B13)")
+    (assert-eq (cells-at decs 6) 1 "the outer one underlines")
+    (assert-eq (cells-at decs 7) -65536 "in its color, having no decoration colour")
+    (assert-eq (cells-at decs 10) 1 "and DOUBLE folds")))
 
 ;; A face with no tables: every metric is nought, so the strokes are the
 ;; decorator's own thickness or a sixteenth of the size, at the baseline.
@@ -101,27 +102,29 @@
     (cells-push zeros 0) (cells-push zeros 0) (cells-push zeros 0)
     (comment "Decorator 0: under and through, 128 thick, wavy, colour 9.")
     (cells-push decs 5) (cells-push decs 9) (cells-push decs 128)
-    (cells-push decs (dk-wavy)) (cells-push decs 0)
+    (cells-push decs (dk-wavy)) (cells-push decs 0) (cells-push decs 0)
     (comment "Decorator 1: a double overline at the font's thickness.")
     (cells-push decs 2) (cells-push decs 7) (cells-push decs -1)
-    (cells-push decs 0) (cells-push decs 1)
+    (cells-push decs 0) (cells-push decs 1) (cells-push decs 268435457)
     (tp-push-strokes strokes decs 0 (cells-blob zeros) 1000 1024 100 600 5000)
-    (assert-eq (cells-len strokes) 14 "two strokes")
+    (assert-eq (cells-len strokes) 16 "two strokes")
     (assert-eq (cells-at strokes 0) (dk-beneath) "an underline is beneath")
     (assert-eq (cells-at strokes 2) 5000 "on the baseline, the font saying nothing")
     (assert-eq (cells-at strokes 3) 500 "as wide as the piece")
     (assert-eq (cells-at strokes 4) 128 "the decorator's thickness")
     (assert-eq (cells-at strokes 6) (dk-wavy) "in its style")
-    (assert-eq (cells-at strokes 7) (dk-through) "then the strike")
-    (assert-eq (cells-at strokes 9) 4680
+    (assert-eq (cells-at strokes 7) 0 "no ink of its own")
+    (assert-eq (cells-at strokes 8) (dk-through) "then the strike")
+    (assert-eq (cells-at strokes 10) 4680
                "half the x-height up, less half its thickness")
     (tp-push-strokes strokes decs 1 (cells-blob zeros) 1000 1024 100 600 5000)
-    (assert-eq (cells-len strokes) 28 "and two overlines")
-    (assert-eq (cells-at strokes 18) 64 "a sixteenth of the size thick")
-    (assert-eq (cells-at strokes 23) 4872 "the second two thicknesses higher")
+    (assert-eq (cells-len strokes) 32 "and two overlines")
+    (assert-eq (cells-at strokes 20) 64 "a sixteenth of the size thick")
+    (assert-eq (cells-at strokes 23) 268435457 "in the decorator's own ink (B13)")
+    (assert-eq (cells-at strokes 26) 4872 "the second two thicknesses higher")
     (tp-push-strokes strokes decs 1 (cells-blob zeros) 0 1024 100 600 5000)
     (tp-push-strokes strokes decs 1 (cells-blob zeros) 1000 1024 600 600 5000)
-    (assert-eq (cells-len strokes) 28
+    (assert-eq (cells-len strokes) 32
                "no em square and no width are no strokes")))
 
 ;; The text "ahrefxp ": `a` 0, `href` 1, `x` 5, `p` 6, a space 7. Node 0 a

@@ -77,9 +77,20 @@ public static class Sheetplan {
             nome.Port.CellsPush(sheets, sw);
             nome.Port.CellsPush(sheets, sh);
             int slot = 0;
-            int turn = Impose.ImFlipped(side % sides, flip);
+            int flipped = Impose.ImFlipped(side % sides, flip);
             while (slot < Impose.ImSlots(up)) {
                 int logical = IpPageAtSig(mode, up, n, side, slot, flip, sig);
+                int at = slot;
+                int turn = flipped;
+                // B13: a quarto's or an octavo's top row is printed
+                // upside down (`im-turned`, in the side's logical slots),
+                // and a short-edge flip turns the whole back again.
+                if (flipped == 1) {
+                    at = Impose.ImReverse(slot, up);
+                }
+                if (Impose.ImTurned(mode, up, at) == 1) {
+                    turn = 1 - turn;
+                }
                 if (logical >= 0) {
                     int h = nome.Port.CellsAt(sizes, (logical * 2) + 1);
                     int x = Impose.ImPageX(mode, up, slot, pw, bleed, marks);
@@ -90,10 +101,15 @@ public static class Sheetplan {
                         x = Lu.LuAdd(x, pw);
                         y = Lu.LuAdd(Impose.ImPageY(mode, up, slot, ph, bleed, marks), h);
                     }
+                    // Creep counts the bifolia outside the page at its
+                    // spine: the sheets outside its sheet, `up/2` each, and
+                    // its own sheet's outside it (`im-bifolium`). An even
+                    // column's spine is to its right, an odd one's to its
+                    // left -- the folio's two, the octavo's two spines.
                     if ((mode == Impose.ImFold()) && (creep != 0)) {
-                        int depth = Impose.ImGathering(n, sig, side / sides, 2);
+                        int depth = (Impose.ImGatheringOf(up, n, sig, side / sides, 2) * (Impose.ImSlots(up) / 2)) + Impose.ImBifolium(up, Impose.ImLocal(up, side % sides, at));
                         int dx = creep * depth;
-                        if (Impose.ImSlotCol(slot, up) == 0) {
+                        if ((Impose.ImSlotCol(slot, up) % 2) == 0) {
                             x += dx;
                         } else {
                             x -= dx;
@@ -252,7 +268,11 @@ public static class Sheetplan {
         // Every mark `im-marks` answers for this sheet, appended to `out`
         // as stroked segments in the sheet's own space: an artifact (ISO
         // 32000-1 14.8.2.2, so tagged output reads it as no content),
-        // 0.25 pt DeviceGray black. Answers how many segments.
+        // 0.25 pt in REGISTRATION COLOUR. Answers how many segments.
+        // B13: 8.6.6.4's `/Separation /All` -- `painting operators shall
+        // apply tint values to all available colorants at once`, which is
+        // what `painting registration targets` needs: a mark on every plate.
+        // `/All CS 1 SCN`, the space `ip-write-registration` names.
         nome.Port.Cells segs = nome.Port.NewCells();
         int n = Impose.ImMarks(segs, mode, up, pw, ph, bleed, marks);
         int k = 0;
@@ -263,7 +283,10 @@ public static class Sheetplan {
         IpAscii(@out, 105, 102, 97, 99);
         IpAscii(@out, 116, 32, 66, 77);
         IpAscii(@out, 67, 32, 113, 32);
-        IpAscii(@out, 48, 32, 71, 32);
+        IpAscii(@out, 47, 65, 108, 108);
+        IpAscii(@out, 32, 67, 83, 32);
+        IpAscii(@out, 49, 32, 83, 67);
+        IpAscii(@out, 78, 32, 0, 0);
         IpAscii(@out, 48, 46, 50, 53);
         IpAscii(@out, 32, 119, 10, 0);
         if ((ox != 0) || (oy != 0)) {
@@ -296,6 +319,49 @@ public static class Sheetplan {
         IpMarksOps(@out, Impose.ImCut(), 1, pw, ph, bleed, marks, 0, 0);
         return nome.Port.CellsLen(@out);
     }
+    public static int IpWriteRegistration(nome.Port.Cells @out) {
+        // B13: the resource the marks paint in, inside a `/Resources`
+        // dictionary: `/ColorSpace << /All [ /Separation /All /DeviceGray
+        // << /FunctionType 2 /Domain [ 0 1 ] /C0 [ 1 ] /C1 [ 0 ] /N 1 >> ] >> `.
+        // ISO 32000-1 8.6.6.4 requires an alternate space and a tint
+        // transform for a device that has no such colorant (a screen, a
+        // composite proof): grey, a full tint black (7.10.3's type 2,
+        // exponential with N 1, is linear from C0 to C1). DeviceGray is
+        // admitted by every PDF/X part and by PDF/A beside its output intent,
+        // and one array for every use is 8.6.6.4's `same name, same tint
+        // transform` rule kept by construction.
+        IpAscii(@out, 47, 67, 111, 108);
+        IpAscii(@out, 111, 114, 83, 112);
+        IpAscii(@out, 97, 99, 101, 32);
+        IpAscii(@out, 60, 60, 32, 47);
+        IpAscii(@out, 65, 108, 108, 32);
+        IpAscii(@out, 91, 32, 47, 83);
+        IpAscii(@out, 101, 112, 97, 114);
+        IpAscii(@out, 97, 116, 105, 111);
+        IpAscii(@out, 110, 32, 47, 65);
+        IpAscii(@out, 108, 108, 32, 47);
+        IpAscii(@out, 68, 101, 118, 105);
+        IpAscii(@out, 99, 101, 71, 114);
+        IpAscii(@out, 97, 121, 32, 60);
+        IpAscii(@out, 60, 32, 47, 70);
+        IpAscii(@out, 117, 110, 99, 116);
+        IpAscii(@out, 105, 111, 110, 84);
+        IpAscii(@out, 121, 112, 101, 32);
+        IpAscii(@out, 50, 32, 47, 68);
+        IpAscii(@out, 111, 109, 97, 105);
+        IpAscii(@out, 110, 32, 91, 32);
+        IpAscii(@out, 48, 32, 49, 32);
+        IpAscii(@out, 93, 32, 47, 67);
+        IpAscii(@out, 48, 32, 91, 32);
+        IpAscii(@out, 49, 32, 93, 32);
+        IpAscii(@out, 47, 67, 49, 32);
+        IpAscii(@out, 91, 32, 48, 32);
+        IpAscii(@out, 93, 32, 47, 78);
+        IpAscii(@out, 32, 49, 32, 62);
+        IpAscii(@out, 62, 32, 93, 32);
+        IpAscii(@out, 62, 62, 32, 0);
+        return 1;
+    }
     public static int IpBoxStride() {
         return 9;
     }
@@ -306,12 +372,19 @@ public static class Sheetplan {
         }
         return oy;
     }
-    public static int IpBoxesOn(nome.Port.Cells @out, int mode, int up, int pw, int ph, int bleed, int marks, int ox, int oy, int chosen) {
+    public static int IpBoxesArt(nome.Port.Cells @out, int mode, int up, int pw, int ph, int bleed, int marks, int ox, int oy, int chosen, int art) {
         // One side's row onto `out`, on a sheet `chosen` (1) or computed
         // (0), the computed one at (ox, oy) on it. Answers its flags. On a
         // chosen sheet the boxes differ from the media box, so both are
         // written: the bleed box the computed sheet less its band, the
         // trim box where there is one block.
+        // B13: `art` 1 is a PDF/X claim, which needs a TrimBox or an ArtBox
+        // on every page (ISO 15930-4 6.1.1, -7 6.2.1). A cut sheet of several
+        // pages has no trim box -- several finished pages, D673 -- so its
+        // second rectangle is an ART BOX instead (flag 4): the smallest one
+        // holding its page boxes, which is the extent of what the sheet
+        // means and promises no finished size. Flag 8: the side has marks,
+        // whose registration colour its resources must name.
         nome.Port.Cells bb = nome.Port.NewCells();
         nome.Port.Cells tb = nome.Port.NewCells();
         int flags = 0;
@@ -321,6 +394,18 @@ public static class Sheetplan {
         }
         if (Impose.ImTrimBox(tb, mode, up, pw, ph, bleed, marks) == 1) {
             flags += 2;
+        }
+        if ((art == 1) && ((mode != Impose.ImFold()) && (Impose.ImBlocks(mode, up) > 1))) {
+            int last = Impose.ImSlots(up) - 1;
+            nome.Port.CellsDrop(tb, 0);
+            nome.Port.CellsPush(tb, Impose.ImPageX(mode, up, 0, pw, bleed, marks));
+            nome.Port.CellsPush(tb, Impose.ImPageY(mode, up, last, ph, bleed, marks));
+            nome.Port.CellsPush(tb, Impose.ImPageX(mode, up, Impose.ImCols(up) - 1, pw, bleed, marks) + pw);
+            nome.Port.CellsPush(tb, Impose.ImPageY(mode, up, 0, ph, bleed, marks) + ph);
+            flags += 4;
+        }
+        if (marks != Pagesize.PzMarksNone()) {
+            flags += 8;
         }
         if (chosen == 1) {
             int band = Impose.ImBand(marks);
@@ -332,7 +417,7 @@ public static class Sheetplan {
                 nome.Port.CellsPush(bb, Impose.ImSheetHeight(mode, up, ph, bleed, marks) - band);
                 flags += 1;
             }
-            if ((flags < 2) && (Impose.ImBlocks(mode, up) == 1)) {
+            if ((((flags / 2) % 2) == 0) && ((((flags / 4) % 2) == 0) && (Impose.ImBlocks(mode, up) == 1))) {
                 nome.Port.CellsDrop(tb, 0);
                 nome.Port.CellsPush(tb, Impose.ImBlockX(mode, up, 0, pw, bleed, marks));
                 nome.Port.CellsPush(tb, Impose.ImBlockY(mode, up, 0, ph, bleed, marks));
@@ -361,6 +446,9 @@ public static class Sheetplan {
         }
         return flags;
     }
+    public static int IpBoxesOn(nome.Port.Cells @out, int mode, int up, int pw, int ph, int bleed, int marks, int ox, int oy, int chosen) {
+        return IpBoxesArt(@out, mode, up, pw, ph, bleed, marks, ox, oy, chosen, 0);
+    }
     public static int IpBoxes(nome.Port.Cells @out, int mode, int up, int pw, int ph, int bleed, int marks) {
         return IpBoxesOn(@out, mode, up, pw, ph, bleed, marks, 0, 0, 0);
     }
@@ -373,17 +461,20 @@ public static class Sheetplan {
         return nome.Port.CellsAt(pboxes, at);
     }
     public static int IpWriteBoxes(nome.Port.Cells @out, nome.Port.Cells pboxes, int side) {
-        // `/BleedBox [..] /TrimBox [..] ` for one side, as its flags say.
+        // `/BleedBox [..] /TrimBox [..] ` for one side, as its flags say;
+        // the second rectangle is `/ArtBox` under flag 4.
         int flags = IpBoxOf(pboxes, side, 0);
         int which = 0;
         while (which < 2) {
-            if (((flags / (which + 1)) % 2) == 1) {
+            if ((((flags / (which + 1)) % 2) == 1) || ((which == 1) && (((flags / 4) % 2) == 1))) {
                 int at = 1 + (which * 4);
                 int k = 0;
                 nome.Port.CellsPush(@out, 47);
                 if (which == 0) {
                     IpAscii(@out, 66, 108, 101, 101);
                     IpAscii(@out, 100, 0, 0, 0);
+                } else if (((flags / 4) % 2) == 1) {
+                    IpAscii(@out, 65, 114, 116, 0);
                 } else {
                     IpAscii(@out, 84, 114, 105, 109);
                 }

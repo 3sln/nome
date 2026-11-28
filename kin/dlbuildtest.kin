@@ -765,10 +765,10 @@
     (comment "underline 77 -- two decorating boxes may hold one text row.")
     (cells-push runs (dk-through)) (cells-push runs 0) (cells-push runs 500)
     (cells-push runs 600) (cells-push runs 64) (cells-push runs 88)
-    (cells-push runs (dk-solid))
+    (cells-push runs (dk-solid)) (cells-push runs 0)
     (cells-push runs (dk-beneath)) (cells-push runs 0) (cells-push runs 900)
     (cells-push runs 600) (cells-push runs 64) (cells-push runs 77)
-    (cells-push runs (dk-solid))
+    (cells-push runs (dk-solid)) (cells-push runs 0)
     (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 3
                "two strokes and a run")
@@ -1615,7 +1615,7 @@
     (cells-set texts 8 1)
     (cells-push runs (dk-beneath)) (cells-push runs 0) (cells-push runs 900)
     (cells-push runs 1200) (cells-push runs 64) (cells-push runs 77)
-    (cells-push runs style)
+    (cells-push runs style) (cells-push runs 0)
     (return (db-page order placed (new-cells) frags colours borders (new-cells) texts runs
                      images lattice 0 (wm-horizontal-tb) path quad tape))))
 

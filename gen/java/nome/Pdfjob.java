@@ -41,11 +41,14 @@ public final class Pdfjob {
     public static int jbSheetSize() {
         return 11;
     }
-    public static int jbKinds() {
+    public static int jbRenderingIntent() {
         return 12;
     }
+    public static int jbKinds() {
+        return 13;
+    }
     public static int jbOutputIntent() {
-        return 12;
+        return 13;
     }
     public static int jbName() {
         return 0;
@@ -78,11 +81,14 @@ public final class Pdfjob {
             }
             k += 1;
         }
-        while (k < jbKinds()) {
+        while (k < jbRenderingIntent()) {
             if (Cryptwords.cwBlob(name, Cryptwords.cwSetSignature() + (k - jbSignature())) == 1) {
                 return k;
             }
             k += 1;
+        }
+        if (Colourwords.xwBlob(name, Colourwords.xwSetRenderingIntent()) == 1) {
+            return jbRenderingIntent();
         }
         return -1;
     }
@@ -247,8 +253,148 @@ public final class Pdfjob {
         }
         return ((((whole * num) * 2) + den) / (den * 2)) + ((((frac * num) * 2) + (den * 10000)) / (den * 20000));
     }
+    public static int jbLower(int ch) {
+        if ((ch >= 65) && (ch <= 90)) {
+            return ch + 32;
+        }
+        return ch;
+    }
+    public static int jbOrient(nome.Port.Cells c, int at, int n) {
+        // 1 for `landscape`, 0 for `portrait` or nothing, -1 otherwise.
+        if (n == 0) {
+            return 0;
+        }
+        nome.Port.Cells wordL = nome.Port.newCells();
+        nome.Port.Cells wordP = nome.Port.newCells();
+        int i = 0;
+        int isLand = 1;
+        int isPort = 1;
+        nome.Port.cellsPush(wordL, 108);
+        nome.Port.cellsPush(wordL, 97);
+        nome.Port.cellsPush(wordL, 110);
+        nome.Port.cellsPush(wordL, 100);
+        nome.Port.cellsPush(wordL, 115);
+        nome.Port.cellsPush(wordL, 99);
+        nome.Port.cellsPush(wordL, 97);
+        nome.Port.cellsPush(wordL, 112);
+        nome.Port.cellsPush(wordL, 101);
+        nome.Port.cellsPush(wordP, 112);
+        nome.Port.cellsPush(wordP, 111);
+        nome.Port.cellsPush(wordP, 114);
+        nome.Port.cellsPush(wordP, 116);
+        nome.Port.cellsPush(wordP, 114);
+        nome.Port.cellsPush(wordP, 97);
+        nome.Port.cellsPush(wordP, 105);
+        nome.Port.cellsPush(wordP, 116);
+        if (n != 9) {
+            isLand = 0;
+        }
+        if (n != 8) {
+            isPort = 0;
+        }
+        while (i < n) {
+            int ch = jbLower(nome.Port.cellsAt(c, at + i));
+            if ((isLand == 1) && (ch != nome.Port.cellsAt(wordL, i))) {
+                isLand = 0;
+            }
+            if ((isPort == 1) && (ch != nome.Port.cellsAt(wordP, i))) {
+                isPort = 0;
+            }
+            i += 1;
+        }
+        if (isLand == 1) {
+            return 1;
+        }
+        if (isPort == 1) {
+            return 0;
+        }
+        return -1;
+    }
+    public static int jbSheetName(nome.Port.Cells c, int at, int n) {
+        // Which name the bytes spell: a `nome.pagesize` index (0 to 9), 10,
+        // 11 or 12 for A2, A1 and A0, or -1.
+        if ((n == 2) && (jbLower(nome.Port.cellsAt(c, at)) == 97)) {
+            if (nome.Port.cellsAt(c, at + 1) == 50) {
+                return 10;
+            }
+            if (nome.Port.cellsAt(c, at + 1) == 49) {
+                return 11;
+            }
+            if (nome.Port.cellsAt(c, at + 1) == 48) {
+                return 12;
+            }
+        }
+        int i = 0;
+        while (i < Pagesize.pzSizes()) {
+            if (Pagesize.pzNameSize(i) == n) {
+                int k = 0;
+                int same = 1;
+                while (k < n) {
+                    if (jbLower(nome.Port.cellsAt(c, at + k)) != Pagesize.pzNameByte(i, k)) {
+                        same = 0;
+                    }
+                    k += 1;
+                }
+                if (same == 1) {
+                    return i;
+                }
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    public static int jbNamedSheet(nome.Port.Cells c, int at, int n, int axis) {
+        // Axis 0's or 1's length of a named sheet, or -1.
+        int end = 0;
+        while ((end < n) && (nome.Port.cellsAt(c, at + end) != 32)) {
+            end += 1;
+        }
+        int name = jbSheetName(c, at, end);
+        int rest = end;
+        if (name < 0) {
+            return -1;
+        }
+        while ((rest < n) && (nome.Port.cellsAt(c, at + rest) == 32)) {
+            rest += 1;
+        }
+        int land = jbOrient(c, at + rest, n - rest);
+        if (land < 0) {
+            return -1;
+        }
+        if (name < Pagesize.pzSizes()) {
+            if (axis == 0) {
+                return Pagesize.pzWidth(name, land);
+            }
+            return Pagesize.pzHeight(name, land);
+        }
+        int narrow = 420;
+        int wide = 594;
+        if (name == 11) {
+            narrow = 594;
+            wide = 841;
+        }
+        if (name == 12) {
+            narrow = 841;
+            wide = 1189;
+        }
+        // Unit 0 is `nome.pagesize`'s millimetres.
+        // 7.1: `landscape` puts the longer side across.
+        int across = narrow;
+        int down = wide;
+        if (land == 1) {
+            across = wide;
+            down = narrow;
+        }
+        if (axis == 0) {
+            return Pagesize.pzToUnits(across, 0);
+        }
+        return Pagesize.pzToUnits(down, 0);
+    }
     public static int jbSheetDim(nome.Port.Cells c, int at, int n, int axis) {
-        // Axis 0's or 1's length of a `W H` value, or -1.
+        // Axis 0's or 1's length of a `W H` value or a name, or -1.
+        if ((n > 0) && (jbLower(nome.Port.cellsAt(c, at)) >= 97)) {
+            return jbNamedSheet(c, at, n, axis);
+        }
         int sp = -1;
         int i = 0;
         while (i < n) {
@@ -268,6 +414,18 @@ public final class Pdfjob {
             return jbLength(c, at, sp);
         }
         return jbLength(c, at + rest, n - rest);
+    }
+    public static int jbIntentWord(nome.Port.Cells c, int at, int n) {
+        // B13: 0 perceptual, 1 relative colorimetric, 2 saturation --
+        // `nome.cms`' numbers -- or -1.
+        int k = 0;
+        while (k < 3) {
+            if (Colourwords.xwCells(c, at, n, Colourwords.xwRiPerceptual() + k) == 1) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
     }
     public static int jbSet(nome.Port.Cells job, int kind, byte[] value) {
         // Appends a text setting, checked. A password is truncated to 127
@@ -328,6 +486,11 @@ public final class Pdfjob {
                 c += 1;
             }
         }
+        if (kind == jbRenderingIntent()) {
+            if (jbIntentWord(v, 0, n) < 0) {
+                throw new IllegalArgumentException("`rendering-intent` takes perceptual, relative-colorimetric or saturation");
+            }
+        }
         if (kind == jbSignature()) {
             int sheets = jbWhole(v, 0, n);
             if ((sheets < 1) || (sheets > 256)) {
@@ -336,7 +499,7 @@ public final class Pdfjob {
         }
         if (kind == jbSheetSize()) {
             if ((jbSheetDim(v, 0, n, 0) <= 0) || (jbSheetDim(v, 0, n, 1) <= 0)) {
-                throw new IllegalArgumentException("`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px)");
+                throw new IllegalArgumentException("`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px), or a name such as A3 landscape");
             }
         }
         if (kind == jbCreep()) {
@@ -674,5 +837,14 @@ public final class Pdfjob {
             return 0;
         }
         return jbSheetDim(job, at + 1, nome.Port.cellsAt(job, at), axis);
+    }
+    public static int jbIntentOf(nome.Port.Cells job) {
+        // B13: the conversion's ICC rendering intent, `nome.cms`' number;
+        // unset, relative colorimetric -- ISO 32000-1 8.6.5.8's default.
+        int at = jbTextAt(job, jbRenderingIntent());
+        if (at < 0) {
+            return 1;
+        }
+        return jbIntentWord(job, at + 1, nome.Port.cellsAt(job, at));
     }
 }

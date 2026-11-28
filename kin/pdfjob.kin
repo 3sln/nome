@@ -24,10 +24,12 @@
 (ns nome.pdfjob
   (:require [nome.lang :refer [I32 Cells Blob new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop blob-len blob-u8]]
-            [nome.colourwords :refer [xw-blob xw-cells xw-set-color-conversion xw-cmyk xw-x1a xw-x3 xw-x4]]
+            [nome.colourwords :refer [xw-blob xw-cells xw-set-color-conversion xw-cmyk xw-x1a xw-x3 xw-x4
+                                      xw-set-rendering-intent xw-ri-perceptual]]
             [nome.cryptwords :refer [cw-blob cw-cells cw-set-encryption cw-set-signature cw-none cw-aes-256
                                      cw-on cw-all cw-perm-print cw-fx-minimum
                                      cw-rel-source cw-rel-unspecified]]
+            [nome.pagesize :refer [pz-sizes pz-name-size pz-name-byte pz-to-units pz-width pz-height]]
             [kin.lang :refer [defn return let set while if do comment panic
                               + - * < > <= >= == != and or bit-or quot]]))
 
@@ -46,10 +48,12 @@
 (defn ^:pub ^I32 jb-signature [] (return 9))
 (defn ^:pub ^I32 jb-creep [] (return 10))
 (defn ^:pub ^I32 jb-sheet-size [] (return 11))
-(defn ^:pub ^I32 jb-kinds [] (return 12))
+;; B13, in `nome.colourwords`' order after the PDF/X words.
+(defn ^:pub ^I32 jb-rendering-intent [] (return 12))
+(defn ^:pub ^I32 jb-kinds [] (return 13))
 ;; The output intent's ICC profile: bytes and not text, so not a setting a
 ;; name reaches; `jb-intent` stores it as one, in the same record shape.
-(defn ^:pub ^I32 jb-output-intent [] (return 12))
+(defn ^:pub ^I32 jb-output-intent [] (return 13))
 
 ;; An attachment's fields, in record order.
 (defn ^:pub ^I32 jb-name [] (return 0))
@@ -68,9 +72,10 @@
     (while (< k (jb-signature))
       (do (if (== (xw-blob name (+ (xw-set-color-conversion) (- k (jb-color-conversion)))) 1) (return k))
           (set k (+ k 1))))
-    (while (< k (jb-kinds))
+    (while (< k (jb-rendering-intent))
       (do (if (== (cw-blob name (+ (cw-set-signature) (- k (jb-signature)))) 1) (return k))
-          (set k (+ k 1)))))
+          (set k (+ k 1))))
+    (if (== (xw-blob name (xw-set-rendering-intent)) 1) (return (jb-rendering-intent))))
   (return -1))
 
 (defn ^I32 jb-word [^Cells c ^I32 at ^I32 n ^I32 first ^I32 count]
@@ -170,8 +175,80 @@
 ;; P6.6: `sheet-size` is the press sheet an imposition is centred on (css-page-3
 ;; 7.5's first choice), `WIDTH HEIGHT` -- so a landscape sheet is the wider
 ;; first. Unset, the sheet is exactly what the cells, bleed and marks need.
+;; B13: OR A NAME, css-page-3 7.1's own media names (`A5` to `ledger`, the
+;; vocabulary `size` takes) and the three larger A-series press sheets, `A2`,
+;; `A1` and `A0` (ISO 216: 420x594, 594x841, 841x1189 mm) -- `@page size` does
+;; not take those, a sheet does -- then optionally `landscape` or `portrait`,
+;; portrait by default as in 7.1: `landscape` puts the longer side across.
+(defn ^I32 jb-lower [^I32 ch]
+  (if (and (>= ch 65) (<= ch 90)) (return (+ ch 32)))
+  (return ch))
+
+(defn ^I32 jb-orient [^Cells c ^I32 at ^I32 n]
+  (comment "1 for `landscape`, 0 for `portrait` or nothing, -1 otherwise.")
+  (if (== n 0) (return 0))
+  (let [^Cells word-l (new-cells) ^Cells word-p (new-cells) ^:mut ^I32 i 0
+        ^:mut ^I32 is-land 1 ^:mut ^I32 is-port 1]
+    (cells-push word-l 108) (cells-push word-l 97) (cells-push word-l 110) (cells-push word-l 100)
+    (cells-push word-l 115) (cells-push word-l 99) (cells-push word-l 97) (cells-push word-l 112)
+    (cells-push word-l 101)
+    (cells-push word-p 112) (cells-push word-p 111) (cells-push word-p 114) (cells-push word-p 116)
+    (cells-push word-p 114) (cells-push word-p 97) (cells-push word-p 105) (cells-push word-p 116)
+    (if (!= n 9) (set is-land 0))
+    (if (!= n 8) (set is-port 0))
+    (while (< i n)
+      (let [^I32 ch (jb-lower (cells-at c (+ at i)))]
+        (if (and (== is-land 1) (!= ch (cells-at word-l i))) (set is-land 0))
+        (if (and (== is-port 1) (!= ch (cells-at word-p i))) (set is-port 0))
+        (set i (+ i 1))))
+    (if (== is-land 1) (return 1))
+    (if (== is-port 1) (return 0))
+    (return -1)))
+
+(defn ^I32 jb-sheet-name [^Cells c ^I32 at ^I32 n]
+  (comment "Which name the bytes spell: a `nome.pagesize` index (0 to 9), 10,")
+  (comment "11 or 12 for A2, A1 and A0, or -1.")
+  (if (and (== n 2) (== (jb-lower (cells-at c at)) 97))
+    (do (if (== (cells-at c (+ at 1)) 50) (return 10))
+        (if (== (cells-at c (+ at 1)) 49) (return 11))
+        (if (== (cells-at c (+ at 1)) 48) (return 12))))
+  (let [^:mut ^I32 i 0]
+    (while (< i (pz-sizes))
+      (do (if (== (pz-name-size i) n)
+            (let [^:mut ^I32 k 0 ^:mut ^I32 same 1]
+              (while (< k n)
+                (do (if (!= (jb-lower (cells-at c (+ at k))) (pz-name-byte i k)) (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1) (return i))))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 jb-named-sheet [^Cells c ^I32 at ^I32 n ^I32 axis]
+  (comment "Axis 0's or 1's length of a named sheet, or -1.")
+  (let [^:mut ^I32 end 0]
+    (while (and (< end n) (!= (cells-at c (+ at end)) 32)) (set end (+ end 1)))
+    (let [^I32 name (jb-sheet-name c at end) ^:mut ^I32 rest end]
+      (if (< name 0) (return -1))
+      (while (and (< rest n) (== (cells-at c (+ at rest)) 32)) (set rest (+ rest 1)))
+      (let [^I32 land (jb-orient c (+ at rest) (- n rest))]
+        (if (< land 0) (return -1))
+        (if (< name (pz-sizes))
+          (do (if (== axis 0) (return (pz-width name land)))
+              (return (pz-height name land))))
+        (let [^:mut ^I32 narrow 420 ^:mut ^I32 wide 594]
+          (if (== name 11) (do (set narrow 594) (set wide 841)))
+          (if (== name 12) (do (set narrow 841) (set wide 1189)))
+          (comment "Unit 0 is `nome.pagesize`'s millimetres.")
+          (comment "7.1: `landscape` puts the longer side across.")
+          (let [^:mut ^I32 across narrow ^:mut ^I32 down wide]
+            (if (== land 1) (do (set across wide) (set down narrow)))
+            (if (== axis 0) (return (pz-to-units across 0)))
+            (return (pz-to-units down 0))))))))
+
 (defn ^:pub ^I32 jb-sheet-dim [^Cells c ^I32 at ^I32 n ^I32 axis]
-  (comment "Axis 0's or 1's length of a `W H` value, or -1.")
+  (comment "Axis 0's or 1's length of a `W H` value or a name, or -1.")
+  (if (and (> n 0) (>= (jb-lower (cells-at c at)) 97))
+    (return (jb-named-sheet c at n axis)))
   (let [^:mut ^I32 sp -1 ^:mut ^I32 i 0]
     (while (< i n)
       (do (if (and (< sp 0) (== (cells-at c (+ at i)) 32)) (set sp i))
@@ -181,6 +258,15 @@
       (while (and (< rest n) (== (cells-at c (+ at rest)) 32)) (set rest (+ rest 1)))
       (if (== axis 0) (return (jb-length c at sp)))
       (return (jb-length c (+ at rest) (- n rest))))))
+
+(defn ^I32 jb-intent-word [^Cells c ^I32 at ^I32 n]
+  (comment "B13: 0 perceptual, 1 relative colorimetric, 2 saturation --")
+  (comment "`nome.cms`' numbers -- or -1.")
+  (let [^:mut ^I32 k 0]
+    (while (< k 3)
+      (do (if (== (xw-cells c at n (+ (xw-ri-perceptual) k)) 1) (return k))
+          (set k (+ k 1)))))
+  (return -1))
 
 (defn ^:pub ^I32 jb-set [^:mut ^Cells job ^I32 kind ^Blob value]
   (comment "Appends a text setting, checked. A password is truncated to 127")
@@ -216,13 +302,16 @@
                     (panic "`output-condition` takes 1 to 127 printable ASCII characters"))
                   (set c (+ c 1)))))))
 
+    (if (== kind (jb-rendering-intent))
+      (if (< (jb-intent-word v 0 n) 0)
+        (panic "`rendering-intent` takes perceptual, relative-colorimetric or saturation")))
     (if (== kind (jb-signature))
       (let [^I32 sheets (jb-whole v 0 n)]
         (if (or (< sheets 1) (> sheets 256))
           (panic "`signature` takes a whole number of sheets from 1 to 256"))))
     (if (== kind (jb-sheet-size))
       (if (or (<= (jb-sheet-dim v 0 n 0) 0) (<= (jb-sheet-dim v 0 n 1) 0))
-        (panic "`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px)")))
+        (panic "`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px), or a name such as A3 landscape")))
     (if (== kind (jb-creep))
       (if (< (jb-length v 0 n) 0)
         (panic "`creep` takes a length such as 0.1mm or 0.25pt (pt, mm, in or px; up to 1000, four decimals)")))
@@ -439,3 +528,10 @@
   (let [^I32 at (jb-text-at job (jb-sheet-size))]
     (if (< at 0) (return 0))
     (return (jb-sheet-dim job (+ at 1) (cells-at job at) axis))))
+
+(defn ^:pub ^I32 jb-intent-of [^Cells job]
+  (comment "B13: the conversion's ICC rendering intent, `nome.cms`' number;")
+  (comment "unset, relative colorimetric -- ISO 32000-1 8.6.5.8's default.")
+  (let [^I32 at (jb-text-at job (jb-rendering-intent))]
+    (if (< at 0) (return 1))
+    (return (jb-intent-word job (+ at 1) (cells-at job at)))))

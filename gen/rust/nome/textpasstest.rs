@@ -77,9 +77,10 @@ fn test_decorations_propagate_innermost_first() {
     crate::port::assert_eq(crate::port::cells_at(decs, 2), -1, "at the font's thickness");
     crate::port::assert_eq(crate::port::cells_at(decs, 3), dk_wavy(), "wavy, folded");
     crate::port::assert_eq(crate::port::cells_at(decs, 4), 0, "and single");
-    crate::port::assert_eq(crate::port::cells_at(decs, 5), 1, "the outer one underlines");
-    crate::port::assert_eq(crate::port::cells_at(decs, 6), -65536, "in its color, having no decoration colour");
-    crate::port::assert_eq(crate::port::cells_at(decs, 9), 1, "and DOUBLE folds");
+    crate::port::assert_eq(crate::port::cells_at(decs, 5), 0, "an sRGB green has no ink (B13)");
+    crate::port::assert_eq(crate::port::cells_at(decs, 6), 1, "the outer one underlines");
+    crate::port::assert_eq(crate::port::cells_at(decs, 7), -65536, "in its color, having no decoration colour");
+    crate::port::assert_eq(crate::port::cells_at(decs, 10), 1, "and DOUBLE folds");
 }
 #[test]
 fn test_strokes_from_a_face_with_no_tables() {
@@ -98,28 +99,32 @@ fn test_strokes_from_a_face_with_no_tables() {
     crate::port::cells_push(decs, 128);
     crate::port::cells_push(decs, dk_wavy());
     crate::port::cells_push(decs, 0);
+    crate::port::cells_push(decs, 0);
     // Decorator 1: a double overline at the font's thickness.
     crate::port::cells_push(decs, 2);
     crate::port::cells_push(decs, 7);
     crate::port::cells_push(decs, -1);
     crate::port::cells_push(decs, 0);
     crate::port::cells_push(decs, 1);
+    crate::port::cells_push(decs, 268435457);
     tp_push_strokes(strokes, decs, 0, &crate::port::cells_blob(zeros)[..], 1000, 1024, 100, 600, 5000);
-    crate::port::assert_eq(crate::port::cells_len(strokes), 14, "two strokes");
+    crate::port::assert_eq(crate::port::cells_len(strokes), 16, "two strokes");
     crate::port::assert_eq(crate::port::cells_at(strokes, 0), dk_beneath(), "an underline is beneath");
     crate::port::assert_eq(crate::port::cells_at(strokes, 2), 5000, "on the baseline, the font saying nothing");
     crate::port::assert_eq(crate::port::cells_at(strokes, 3), 500, "as wide as the piece");
     crate::port::assert_eq(crate::port::cells_at(strokes, 4), 128, "the decorator's thickness");
     crate::port::assert_eq(crate::port::cells_at(strokes, 6), dk_wavy(), "in its style");
-    crate::port::assert_eq(crate::port::cells_at(strokes, 7), dk_through(), "then the strike");
-    crate::port::assert_eq(crate::port::cells_at(strokes, 9), 4680, "half the x-height up, less half its thickness");
+    crate::port::assert_eq(crate::port::cells_at(strokes, 7), 0, "no ink of its own");
+    crate::port::assert_eq(crate::port::cells_at(strokes, 8), dk_through(), "then the strike");
+    crate::port::assert_eq(crate::port::cells_at(strokes, 10), 4680, "half the x-height up, less half its thickness");
     tp_push_strokes(strokes, decs, 1, &crate::port::cells_blob(zeros)[..], 1000, 1024, 100, 600, 5000);
-    crate::port::assert_eq(crate::port::cells_len(strokes), 28, "and two overlines");
-    crate::port::assert_eq(crate::port::cells_at(strokes, 18), 64, "a sixteenth of the size thick");
-    crate::port::assert_eq(crate::port::cells_at(strokes, 23), 4872, "the second two thicknesses higher");
+    crate::port::assert_eq(crate::port::cells_len(strokes), 32, "and two overlines");
+    crate::port::assert_eq(crate::port::cells_at(strokes, 20), 64, "a sixteenth of the size thick");
+    crate::port::assert_eq(crate::port::cells_at(strokes, 23), 268435457, "in the decorator's own ink (B13)");
+    crate::port::assert_eq(crate::port::cells_at(strokes, 26), 4872, "the second two thicknesses higher");
     tp_push_strokes(strokes, decs, 1, &crate::port::cells_blob(zeros)[..], 0, 1024, 100, 600, 5000);
     tp_push_strokes(strokes, decs, 1, &crate::port::cells_blob(zeros)[..], 1000, 1024, 600, 600, 5000);
-    crate::port::assert_eq(crate::port::cells_len(strokes), 28, "no em square and no width are no strokes");
+    crate::port::assert_eq(crate::port::cells_len(strokes), 32, "no em square and no width are no strokes");
 }
 #[test]
 fn test_link_of() {

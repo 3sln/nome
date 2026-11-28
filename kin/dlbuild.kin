@@ -306,7 +306,7 @@
 ;; step 7 says about the three lines: `underline`, then `overline`, then the
 ;; text, then `line-through` -- so under and over are one kind here and a
 ;; line-through the other.
-(defn ^:pub ^I32 dk-stride [] (return 7))
+(defn ^:pub ^I32 dk-stride [] (return 8))
 (defn ^:pub ^I32 dk-beneath [] (return 0))
 (defn ^:pub ^I32 dk-through [] (return 1))
 
@@ -629,9 +629,11 @@
                     ^I32 sh (cells-at runs (+ r 4))
                     ^I32 colour (cells-at runs (+ r 5))
                     ^I32 style (cells-at runs (+ r 6))
-                    ^I32 space (cy-keep space0 colour)]
+                    ^:mut ^I32 space (cy-keep space0 colour)]
                 (comment "B13: the box's text ink only where the stroke IS")
-                (comment "its text's colour (`currentcolor`, the initial value).")
+                (comment "its text's colour (`currentcolor`, the initial value),")
+                (comment "and the stroke's own ink where it was given one.")
+                (if (> (cells-at runs (+ r 7)) 0) (set space (cells-at runs (+ r 7))))
                 (if (== style (dk-wavy))
                   (do (db-wave quad sx sy sw sh)
                       (dl-put-fill tape (ra-nonzero) space colour quad)

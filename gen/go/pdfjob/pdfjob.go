@@ -6,6 +6,7 @@ package pdfjob
 import (
 	"nome/colourwords"
 	"nome/cryptwords"
+	"nome/pagesize"
 	"nome/port"
 )
 
@@ -57,12 +58,16 @@ func JbSheetSize() int32 {
 	return 11
 }
 
-func JbKinds() int32 {
+func JbRenderingIntent() int32 {
 	return 12
 }
 
+func JbKinds() int32 {
+	return 13
+}
+
 func JbOutputIntent() int32 {
-	return 12
+	return 13
 }
 
 func JbName() int32 {
@@ -101,11 +106,14 @@ func JbFind(name []byte) int32 {
 		}
 		k += 1
 	}
-	for k < JbKinds() {
+	for k < JbRenderingIntent() {
 		if cryptwords.CwBlob(name, cryptwords.CwSetSignature()+(k-JbSignature())) == 1 {
 			return k
 		}
 		k += 1
+	}
+	if colourwords.XwBlob(name, colourwords.XwSetRenderingIntent()) == 1 {
+		return JbRenderingIntent()
 	}
 	return -1
 }
@@ -280,9 +288,156 @@ func JbLength(c *port.Cells, at int32, n int32) int32 {
 	return ((((whole * num) * 2) + den) / (den * 2)) + ((((frac * num) * 2) + (den * 10000)) / (den * 20000))
 }
 
+func jbLower(ch int32) int32 {
+	if (ch >= 65) && (ch <= 90) {
+		return ch + 32
+	}
+	return ch
+}
+
+func jbOrient(c *port.Cells, at int32, n int32) int32 {
+	cV := c.V
+	// 1 for `landscape`, 0 for `portrait` or nothing, -1 otherwise.
+	if n == 0 {
+		return 0
+	}
+	var wordL *port.Cells = port.NewCells()
+	var wordP *port.Cells = port.NewCells()
+	var i int32 = 0
+	var isLand int32 = 1
+	var isPort int32 = 1
+	port.CellsPush(wordL, 108)
+	port.CellsPush(wordL, 97)
+	port.CellsPush(wordL, 110)
+	port.CellsPush(wordL, 100)
+	port.CellsPush(wordL, 115)
+	port.CellsPush(wordL, 99)
+	port.CellsPush(wordL, 97)
+	port.CellsPush(wordL, 112)
+	port.CellsPush(wordL, 101)
+	port.CellsPush(wordP, 112)
+	port.CellsPush(wordP, 111)
+	port.CellsPush(wordP, 114)
+	port.CellsPush(wordP, 116)
+	port.CellsPush(wordP, 114)
+	port.CellsPush(wordP, 97)
+	port.CellsPush(wordP, 105)
+	port.CellsPush(wordP, 116)
+	if n != 9 {
+		isLand = 0
+	}
+	if n != 8 {
+		isPort = 0
+	}
+	for i < n {
+		var ch int32 = jbLower(cV[at+i])
+		if (isLand == 1) && (ch != port.CellsAt(wordL, i)) {
+			isLand = 0
+		}
+		if (isPort == 1) && (ch != port.CellsAt(wordP, i)) {
+			isPort = 0
+		}
+		i += 1
+	}
+	if isLand == 1 {
+		return 1
+	}
+	if isPort == 1 {
+		return 0
+	}
+	return -1
+}
+
+func jbSheetName(c *port.Cells, at int32, n int32) int32 {
+	cV := c.V
+	// Which name the bytes spell: a `nome.pagesize` index (0 to 9), 10,
+	// 11 or 12 for A2, A1 and A0, or -1.
+	if (n == 2) && (jbLower(cV[at]) == 97) {
+		if cV[at+1] == 50 {
+			return 10
+		}
+		if cV[at+1] == 49 {
+			return 11
+		}
+		if cV[at+1] == 48 {
+			return 12
+		}
+	}
+	var i int32 = 0
+	for i < pagesize.PzSizes() {
+		if pagesize.PzNameSize(i) == n {
+			var k int32 = 0
+			var same int32 = 1
+			for k < n {
+				if jbLower(cV[at+k]) != pagesize.PzNameByte(i, k) {
+					same = 0
+				}
+				k += 1
+			}
+			if same == 1 {
+				return i
+			}
+		}
+		i += 1
+	}
+	return -1
+}
+
+func JbNamedSheet(c *port.Cells, at int32, n int32, axis int32) int32 {
+	cV := c.V
+	// Axis 0's or 1's length of a named sheet, or -1.
+	var end int32 = 0
+	for (end < n) && (cV[at+end] != 32) {
+		end += 1
+	}
+	var name int32 = jbSheetName(c, at, end)
+	var rest int32 = end
+	if name < 0 {
+		return -1
+	}
+	for (rest < n) && (cV[at+rest] == 32) {
+		rest += 1
+	}
+	var land int32 = jbOrient(c, at+rest, n-rest)
+	if land < 0 {
+		return -1
+	}
+	if name < pagesize.PzSizes() {
+		if axis == 0 {
+			return pagesize.PzWidth(name, land)
+		}
+		return pagesize.PzHeight(name, land)
+	}
+	var narrow int32 = 420
+	var wide int32 = 594
+	if name == 11 {
+		narrow = 594
+		wide = 841
+	}
+	if name == 12 {
+		narrow = 841
+		wide = 1189
+	}
+	// Unit 0 is `nome.pagesize`'s millimetres.
+	// 7.1: `landscape` puts the longer side across.
+	var across int32 = narrow
+	var down int32 = wide
+	if land == 1 {
+		across = wide
+		down = narrow
+	}
+	if axis == 0 {
+		return pagesize.PzToUnits(across, 0)
+	}
+	return pagesize.PzToUnits(down, 0)
+}
+
 func JbSheetDim(c *port.Cells, at int32, n int32, axis int32) int32 {
 	cV := c.V
-	// Axis 0's or 1's length of a `W H` value, or -1.
+	// Axis 0's or 1's length of a `W H` value or a name, or -1.
+	if (n > 0) && (jbLower(cV[at]) >= 97) {
+		return JbNamedSheet(c, at, n, axis)
+	}
 	var sp int32 = -1
 	var i int32 = 0
 	for i < n {
@@ -302,6 +457,19 @@ func JbSheetDim(c *port.Cells, at int32, n int32, axis int32) int32 {
 		return JbLength(c, at, sp)
 	}
 	return JbLength(c, at+rest, n-rest)
+}
+
+func jbIntentWord(c *port.Cells, at int32, n int32) int32 {
+	// B13: 0 perceptual, 1 relative colorimetric, 2 saturation --
+	// `nome.cms`' numbers -- or -1.
+	var k int32 = 0
+	for k < 3 {
+		if colourwords.XwCells(c, at, n, colourwords.XwRiPerceptual()+k) == 1 {
+			return k
+		}
+		k += 1
+	}
+	return -1
 }
 
 func JbSet(job *port.Cells, kind int32, value []byte) int32 {
@@ -363,6 +531,11 @@ func JbSet(job *port.Cells, kind int32, value []byte) int32 {
 			c += 1
 		}
 	}
+	if kind == JbRenderingIntent() {
+		if jbIntentWord(v, 0, n) < 0 {
+			panic("`rendering-intent` takes perceptual, relative-colorimetric or saturation")
+		}
+	}
 	if kind == JbSignature() {
 		var sheets int32 = JbWhole(v, 0, n)
 		if (sheets < 1) || (sheets > 256) {
@@ -371,7 +544,7 @@ func JbSet(job *port.Cells, kind int32, value []byte) int32 {
 	}
 	if kind == JbSheetSize() {
 		if (JbSheetDim(v, 0, n, 0) <= 0) || (JbSheetDim(v, 0, n, 1) <= 0) {
-			panic("`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px)")
+			panic("`sheet-size` takes a width and a height, such as 420mm 297mm (pt, mm, in or px), or a name such as A3 landscape")
 		}
 	}
 	if kind == JbCreep() {
@@ -752,4 +925,15 @@ func JbSheetOf(job *port.Cells, axis int32) int32 {
 		return 0
 	}
 	return JbSheetDim(job, at+1, jobV[at], axis)
+}
+
+func JbIntentOf(job *port.Cells) int32 {
+	jobV := job.V
+	// B13: the conversion's ICC rendering intent, `nome.cms`' number;
+	// unset, relative colorimetric -- ISO 32000-1 8.6.5.8's default.
+	var at int32 = JbTextAt(job, JbRenderingIntent())
+	if at < 0 {
+		return 1
+	}
+	return jbIntentWord(job, at+1, jobV[at])
 }

@@ -281,7 +281,7 @@ func TxDecoColour(texts *port.Cells, box int32) int32 {
 }
 
 func DkStride() int32 {
-	return 7
+	return 8
 }
 
 func DkBeneath() int32 {
@@ -605,7 +605,11 @@ func dbStroke(runs *port.Cells, r int32, x int32, y int32, space0 int32, quad *p
 	var style int32 = runsV[r+6]
 	var space int32 = cmyk.CyKeep(space0, colour)
 	// B13: the box's text ink only where the stroke IS
-	// its text's colour (`currentcolor`, the initial value).
+	// its text's colour (`currentcolor`, the initial value),
+	// and the stroke's own ink where it was given one.
+	if runsV[r+7] > 0 {
+		space = runsV[r+7]
+	}
 	if style == DkWavy() {
 		dbWave(quad, sx, sy, sw, sh)
 		displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)

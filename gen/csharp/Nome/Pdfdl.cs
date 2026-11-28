@@ -2026,7 +2026,7 @@ public static class Pdfdl {
         }
         return 0;
     }
-    internal static int PdResources(nome.Port.Cells @out, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int page, nome.Port.Cells forms, int ffirst) {
+    internal static int PdResourcesReg(nome.Port.Cells @out, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int page, nome.Port.Cells forms, int ffirst, int reg) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
         // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -2161,9 +2161,16 @@ public static class Pdfdl {
             Pdfwrite.PwDictClose(@out);
             Pdfwrite.PwSpace(@out);
         }
+        // B13: a side with printer's marks names their registration colour.
+        if (reg == 1) {
+            Sheetplan.IpWriteRegistration(@out);
+        }
         Pdfwrite.PwDictClose(@out);
         Pdfwrite.PwSpace(@out);
         return 1;
+    }
+    internal static int PdResources(nome.Port.Cells @out, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int page, nome.Port.Cells forms, int ffirst) {
+        return PdResourcesReg(@out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0);
     }
     internal static int PdNForm(nome.Port.Cells @out) {
         // `/Type /XObject /Subtype /Form /BBox`: §8.10.2's form XObject.
@@ -2744,7 +2751,7 @@ public static class Pdfdl {
         }
         nome.Port.Cells profile = nome.Port.NewCells();
         Pdfjob.JbText(job, Pdfjob.JbOutputIntent(), profile);
-        int st = Cms.CmBuild(profile, xform);
+        int st = Cms.CmBuildIntent(profile, Pdfjob.JbIntentOf(job), xform);
         if (st == Cms.CmNotIcc()) {
             throw new System.ArgumentException("output-intent-not-icc: the output intent is not an ICC profile");
         }
@@ -2769,12 +2776,20 @@ public static class Pdfdl {
         }
         return 0;
     }
+    internal static int PdXClaimed(nome.Port.Cells job) {
+        // 1 under any PDF/X claim.
+        if (Pdfjob.JbPdfx(job) > 0) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int PdTrimBox(nome.Port.Cells @out, nome.Port.Cells sizes, int q) {
         // PDF/X's TrimBox (ISO 15930-4 6.1.1, -7 6.2.1: every page shall
         // have a TrimBox or an ArtBox): the page box, which is the finished
-        // page when nothing bleeds -- an n-up job is refused before this
-        // (`pdfx-imposition`), and a page with marks or a bleed writes its
-        // own (P6.6, `ip-write-boxes`), so this is the rest.
+        // page when nothing bleeds -- a page with marks or a bleed writes its
+        // own (P6.6, `ip-write-boxes`), a folded sheet with none is its block,
+        // and a cut sheet of several pages writes an ArtBox (B13), so this
+        // is the rest.
         Colourwords.XwWrite(@out, Colourwords.XwTrimKey());
         Pdfwrite.PwInt(@out, 0);
         Pdfwrite.PwSpace(@out);
@@ -3357,7 +3372,9 @@ public static class Pdfdl {
         // B13: what a PDF/X claim forbids of the job, before anything is
         // written (ISO 15930-4/-6/-7 6.x): no encryption, no embedded files,
         // no interactive form; one claim at a time here -- a combined PDF/A
-        // or PDF/UA claim is not written yet; and one finished page a page.
+        // or PDF/UA claim is not written yet. An imposed job is admitted
+        // (B13): a folded sheet's TrimBox is its block and a cut sheet of
+        // several pages writes an ArtBox (`ip-boxes-art`).
         int x = Pdfjob.JbPdfx(job);
         if (x > 0) {
             if (crypt == 1) {
@@ -3371,9 +3388,6 @@ public static class Pdfdl {
             }
             if (Settings.SkFormsOn() == 1) {
                 throw new System.ArgumentException("pdfx-forms: PDF/X forbids interactive form fields");
-            }
-            if (Settings.SkOf(Settings.SkUp()) > 1) {
-                throw new System.ArgumentException("pdfx-imposition: nome's PDF/X has one page box a page");
             }
             if ((Pdfjob.JbPacked(job) == 1) && (x < 4)) {
                 throw new System.ArgumentException("object-streams-pdfx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no object streams");
@@ -3803,11 +3817,11 @@ public static class Pdfdl {
             // P6.6's BleedBox and TrimBox (`ip-boxes`); PDF/X's TrimBox is
             // the page box where the sheeting wrote none (`pd-trim-box`).
             int sheetBoxes = Sheetplan.IpWriteBoxes(@out, pboxes, q);
-            if ((Pdfjob.JbPdfx(job) > 0) && (((sheetBoxes / 2) % 2) == 0)) {
+            if ((Pdfjob.JbPdfx(job) > 0) && ((((sheetBoxes / 2) % 2) == 0) && (((sheetBoxes / 4) % 2) == 0))) {
                 PdTrimBox(@out, sizes, q);
             }
             if (imposed == 0) {
-                PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst);
+                PdResourcesReg(@out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst, (Sheetplan.IpBoxOf(pboxes, q, 0) / 8) % 2);
             } else {
                 nome.Port.Cells sheetPictures = nome.Port.NewCells();
                 int jobMode = Settings.SkOf(Settings.SkMode());
@@ -3822,7 +3836,7 @@ public static class Pdfdl {
                     }
                     sheetSlot += 1;
                 }
-                PdResources(@out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst);
+                PdResourcesReg(@out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst, (Sheetplan.IpBoxOf(pboxes, q, 0) / 8) % 2);
             }
             PdPageAnnots(@out, annots, firstStream + n, q, mapping);
             if (Conform.CnUa(Settings.SkClaim()) == 1) {
@@ -4046,7 +4060,7 @@ public static class Pdfdl {
                 }
                 slot += 1;
             }
-            if ((nome.Port.CellsLen(psheet) > 0) || (Pdfjob.JbSheetOf(job, 0) > 0)) {
+            if ((nome.Port.CellsLen(psheet) > 0) || ((Pdfjob.JbSheetOf(job, 0) > 0) || (Pdfjob.JbPdfx(job) > 0))) {
                 int cw = Sheetplan.IpCell(sizes, n, 0);
                 int ch = Sheetplan.IpCell(sizes, n, 1);
                 int ox = Sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 0), 0);
@@ -4057,7 +4071,7 @@ public static class Pdfdl {
                     chosen = 1;
                 }
                 Sheetplan.IpMarksOps(physical, mode, up, cw, ch, jbleed, jmarks, ox, oy);
-                Sheetplan.IpBoxesOn(pboxes, mode, up, cw, ch, jbleed, jmarks, ox, oy, chosen);
+                Sheetplan.IpBoxesArt(pboxes, mode, up, cw, ch, jbleed, jmarks, ox, oy, chosen, PdXClaimed(job));
             }
             nome.Port.CellsPush(pi, start);
             nome.Port.CellsPush(pi, nome.Port.CellsLen(physical) - start);

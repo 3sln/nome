@@ -211,7 +211,7 @@ public static class Dlbuild {
         return TxCell(texts, box, 9, 0);
     }
     public static int DkStride() {
-        return 7;
+        return 8;
     }
     public static int DkBeneath() {
         return 0;
@@ -507,7 +507,11 @@ public static class Dlbuild {
         int style = nome.Port.CellsAt(runs, r + 6);
         int space = Cmyk.CyKeep(space0, colour);
         // B13: the box's text ink only where the stroke IS
-        // its text's colour (`currentcolor`, the initial value).
+        // its text's colour (`currentcolor`, the initial value),
+        // and the stroke's own ink where it was given one.
+        if (nome.Port.CellsAt(runs, r + 7) > 0) {
+            space = nome.Port.CellsAt(runs, r + 7);
+        }
         if (style == DkWavy()) {
             DbWave(quad, sx, sy, sw, sh);
             Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);

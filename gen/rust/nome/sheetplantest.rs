@@ -197,13 +197,16 @@ fn test_sheet_boxes_and_job_sheeting() {
     crate::port::assert_eq(ip_sheeted(psheet, 2), 0, "past the rows: none");
     crate::port::assert_eq(ip_job_bleed(psheet), 512, "auto with crop is 6pt");
     crate::port::assert_eq(ip_job_marks(psheet), 1, "crop only");
-    crate::port::assert_eq(ip_boxes(boxes, im_cut(), 1, 100, 200, pz_bleed_auto(), 1), 3, "bleed and trim boxes");
+    crate::port::assert_eq(ip_boxes(boxes, im_cut(), 1, 100, 200, pz_bleed_auto(), 1), 11, "bleed and trim boxes, and marks (8: registration colour)");
     crate::port::assert_eq(crate::port::cells_at(boxes, 1), 512, "bleed box: the sheet less the band");
     crate::port::assert_eq(crate::port::cells_at(boxes, 5), 1024, "trim box: the page box, past bleed and band");
     crate::port::assert_eq(crate::port::cells_at(boxes, 7), 1124, "its right edge");
-    crate::port::assert_eq(ip_boxes(boxes, im_cut(), 2, 100, 200, 0, 1), 1, "two pages cut: no one trim box");
+    crate::port::assert_eq(ip_boxes(boxes, im_cut(), 2, 100, 200, 0, 1), 9, "two pages cut: no one trim box");
     crate::port::assert_eq(ip_boxes_on(boxes, im_fold(), 2, 100, 200, 0, 0, 10, 20, 1), 3, "a chosen sheet writes both");
     crate::port::assert_eq(crate::port::cells_at(boxes, 24), 20, "the trim box moved by the offset");
+    crate::port::assert_eq(ip_boxes_art(boxes, im_cut(), 4, 100, 200, 0, 0, 0, 0, 0, 1), 4, "PDF/X four-up cut: an art box and nothing else");
+    crate::port::assert_eq(crate::port::cells_at(boxes, 34), 200, "round the 2x2 page boxes: 200 across");
+    crate::port::assert_eq(crate::port::cells_at(boxes, 35), 400, "and 400 up");
 }
 #[test]
 fn test_job_lengths_and_signatures() {
@@ -220,4 +223,63 @@ fn test_job_lengths_and_signatures() {
     crate::port::assert_eq(jb_whole(c, 0, 1), 2, "a whole number");
     crate::port::assert_eq(jb_whole(c, 0, 3), -1, "not with a point");
     crate::port::assert_eq(jb_length(c, 1, 1), -1, "a point alone is no length");
+}
+#[test]
+fn test_sheet_plan_quarto_turns_its_head_row() {
+    // B13: eight pages, one quarto sheet: front 4v 3v / 7 0, back 2v 5v / 1 6.
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mapping: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sheets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ipt_sizes(sizes, 8, 100, 200);
+    crate::port::assert_eq(ip_plan_folded(sizes, im_fold(), 4, im_flip_long(), 0, 0, 0, 0, 0, 0, mapping, sheets), 2, "one sheet, two sides");
+    crate::port::assert_eq(crate::port::cells_at(sheets, 0), 200, "two pages across");
+    crate::port::assert_eq(crate::port::cells_at(sheets, 1), 400, "two down");
+    crate::port::assert_eq(ip_x(mapping, 0, 0), 100, "page zero front bottom right, upright");
+    crate::port::assert_eq(ip_y(mapping, 0, 0), 0, "on the bottom row");
+    crate::port::assert_eq(ip_x(mapping, 4, 0), 100, "page four front top left, turned: its x0 at the cell's right");
+    crate::port::assert_eq(ip_y(mapping, 4, 0), 400, "and its y0 at the cell's top");
+    crate::port::assert_eq(ip_x(mapping, 4, 10), 90, "a turned page runs leftward");
+    crate::port::assert_eq(ip_page(mapping, 2), 1, "page two is on the back");
+    ip_plan_folded(sizes, im_fold(), 4, im_flip_short(), 0, 0, 0, 0, 0, 0, mapping, sheets);
+    crate::port::assert_eq(ip_x(mapping, 2, 0), 100, "short edge: the back turned, page two upright at the bottom right");
+    crate::port::assert_eq(ip_x(mapping, 6, 10), 90, "and page six turned at the top left");
+}
+#[test]
+fn test_job_sheet_size_by_name() {
+    // B13: `A4 landscape` is 297 by 210 mm in layout units -- the
+    // 841.88671875 by 595.27734375 pt `@page{size:A4 landscape}` gives;
+    // a name alone is portrait; A0 is the largest sheet named.
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(c, 65);
+    crate::port::cells_push(c, 52);
+    crate::port::cells_push(c, 32);
+    crate::port::cells_push(c, 76);
+    crate::port::cells_push(c, 97);
+    crate::port::cells_push(c, 110);
+    crate::port::cells_push(c, 100);
+    crate::port::cells_push(c, 115);
+    crate::port::cells_push(c, 99);
+    crate::port::cells_push(c, 97);
+    crate::port::cells_push(c, 112);
+    crate::port::cells_push(c, 101);
+    crate::port::assert_eq(jb_sheet_dim(c, 0, 12, 0), 71841, "A4 landscape across");
+    crate::port::assert_eq(jb_sheet_dim(c, 0, 12, 1), 50797, "and down");
+    crate::port::assert_eq(jb_sheet_dim(c, 0, 2, 0), 50797, "A4 alone is portrait");
+    crate::port::assert_eq(jb_sheet_dim(c, 0, 11, 0), -1, "a misspelt orientation is no sheet");
+    crate::port::cells_push(c, 32);
+    crate::port::cells_push(c, 97);
+    crate::port::cells_push(c, 48);
+    crate::port::assert_eq(jb_sheet_dim(c, 13, 2, 1), 287607, "A0 is 1189 mm high: 3370.39453125 pt");
+    crate::port::cells_push(c, 32);
+    crate::port::cells_push(c, 108);
+    crate::port::cells_push(c, 97);
+    crate::port::cells_push(c, 110);
+    crate::port::cells_push(c, 100);
+    crate::port::cells_push(c, 115);
+    crate::port::cells_push(c, 99);
+    crate::port::cells_push(c, 97);
+    crate::port::cells_push(c, 112);
+    crate::port::cells_push(c, 101);
+    crate::port::assert_eq(jb_sheet_dim(c, 13, 12, 0), 287607, "A0 landscape is 1189 mm across");
+    crate::port::assert_eq(jb_sheet_dim(c, 13, 12, 1), jb_sheet_dim(c, 13, 2, 0), "and its portrait width down");
 }

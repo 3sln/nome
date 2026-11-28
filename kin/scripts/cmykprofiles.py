@@ -19,6 +19,12 @@ Four files, one per table type nome reads on the way out:
   cmyk-mab.icc    v4.3, Lab PCS, `mBA ` B2A0/B2A1 (B curves, matrix, M curves,
                   CLUT, A curves) and `mAB ` A2B0/A2B1
   cmyk-xyz16.icc  v2.1, XYZ PCS, `mft2` with a non-identity matrix
+
+and a fifth for the rendering intents (B13), whose three B2A tables differ:
+
+  cmyk-intents.icc  v2.1, Lab PCS, `mft2` B2A0 (perceptual: lightness
+                    compressed toward the press's range), B2A1 (as lut16)
+                    and B2A2 (saturation: chroma pushed out a third)
 """
 import math
 import struct
@@ -374,8 +380,31 @@ def build_xyz16():
         (b'B2A1', mft2(3, 4, 9, b2a, ident, ident, matrix=m, entries=64))])
 
 
+def build_intents():
+    def b2a_of(L_map, ab_gain):
+        def b2a(p):
+            L, a, b = lab_from16_legacy(tuple(inv_in_gamma(i, p[i]) * 0xFFFF for i in range(3)))
+            cmyk = xyz_to_cmyk(*lab_to_xyz(L_map(L), a * ab_gain, b * ab_gain))
+            return tuple(inv_out_s(i, cmyk[i]) for i in range(4))
+        return b2a
+
+    def a2b(p):
+        lab = xyz_to_lab(*cmyk_to_xyz(*p))
+        return tuple(v / 0xFFFF for v in lab16_legacy(*lab))
+    a2b_tag = mft2(4, 3, 5, a2b, ident, ident)
+    return profile(0x0210, b'Lab ', [
+        (b'desc', desc_tag('nome invented press, three intents')),
+        (b'cprt', text_tag('No copyright: nome test fixture')),
+        (b'wtpt', xyz_tag(*D50)),
+        (b'A2B0', a2b_tag), (b'A2B1', a2b_tag),
+        (b'B2A0', mft2(3, 4, 9, b2a_of(lambda L: 12 + 0.85 * L, 0.9), in_gamma, out_s)),
+        (b'B2A1', mft2(3, 4, 9, b2a_of(lambda L: L, 1.0), in_gamma, out_s)),
+        (b'B2A2', mft2(3, 4, 9, b2a_of(lambda L: L, 1.33), in_gamma, out_s))])
+
+
 BUILDS = {'cmyk-lut16.icc': build_lut16, 'cmyk-lut8.icc': build_lut8,
-          'cmyk-mab.icc': build_mab, 'cmyk-xyz16.icc': build_xyz16}
+          'cmyk-mab.icc': build_mab, 'cmyk-xyz16.icc': build_xyz16,
+          'cmyk-intents.icc': build_intents}
 
 
 def main():
