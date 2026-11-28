@@ -15814,6 +15814,32 @@ func main() {
 
     }
 
+	// B21: an inline SVG's copy carries only the other roots it references
+	// (`nome.svginline`): by `href`, by `url(#)` in an attribute, through a
+	// root it carries, through a sheet or an HTML ancestor's inherited value,
+	// and every root when one holds a <style>. Each row draws through a
+	// reference into ANOTHER root, so a copy that left it out loses the paint.
+	{
+		b21 := func(body string) string {
+			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}.x{fill:url(#cg)}</style>` + body
+			return string(readable(nomeapi.New(nomeapi.NewConfig()).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})))
+		}
+		defs := `<svg width="0" height="0"><symbol id="ic" viewBox="0 0 10 10"><rect width="10" height="10" fill="#00ff00"/></symbol>` +
+			`<symbol id="chain" viewBox="0 0 10 10"><rect width="10" height="10" fill="url(#far)"/></symbol></svg>`
+		far := `<svg width="0" height="0"><linearGradient id="far"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient>` +
+			`<linearGradient id="cg"><stop offset="0" stop-color="#ffff00"/><stop offset="1" stop-color="#0000ff"/></linearGradient></svg>`
+		check("svg b21: a sprite's symbol in another root draws through <use>",
+			fmt.Sprint(strings.Contains(b21(defs+`<svg width="50" height="50"><use href="#ic"/></svg>`), "0 0.99609375 0 rg")), "true")
+		check("svg b21: a symbol in a second root fills from a gradient in a third",
+			fmt.Sprint(strings.Contains(b21(defs+far+`<svg width="50" height="50"><use href="#chain"/></svg>`), "/ShadingType 2")), "true")
+		check("svg b21: a sheet's url(#) reaches a gradient in another root",
+			fmt.Sprint(strings.Contains(b21(far+`<svg width="50" height="50"><rect class="x" width="40" height="40"/></svg>`), "/ShadingType 2")), "true")
+		check("svg b21: an HTML ancestor's inherited fill reaches a gradient in another root",
+			fmt.Sprint(strings.Contains(b21(far+`<div style="fill:url(#far)"><svg width="50" height="50"><rect width="40" height="40"/></svg></div>`), "/ShadingType 2")), "true")
+		check("svg b21: a root with no reference draws without the others",
+			fmt.Sprint(strings.Contains(b21(defs+far+`<svg width="50" height="50"><rect width="40" height="40" fill="#0000ff"/></svg>`), "0 0 0.99609375 rg")), "true")
+	}
+
 	// B17: SVG input that lost content. Each row's expectation is the paint
 	// SPEC "SVG input fidelity" names, read off the page's content stream
 	// (colours print as byte/256, user px as 0.75pt).

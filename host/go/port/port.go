@@ -398,7 +398,42 @@ func (h *Hyphenation) Blob() []byte {
 	return h.blob
 }
 
-var executionFrames sync.Map
+// executionFrames maps an OS thread to its active frame. B21: a
+// copy-on-write map behind an atomic pointer, not a sync.Map, because every
+// setting and limit a stage reads looks its frame up here (dom's node bound
+// once a node: 620,000 reads a 192-chapter book), and sync.Map boxed the
+// thread id into an interface on every Load -- an allocation that, with the
+// map's own indirections, made a read cost ~0.5 us on Darwin. Frames change
+// only when an execution enters or leaves, under executionFramesMu.
+var executionFrames atomic.Pointer[map[uint64]*executionFrame]
+var executionFramesMu sync.Mutex
+
+func loadFrame(id uint64) (*executionFrame, bool) {
+	m := executionFrames.Load()
+	if m == nil {
+		return nil, false
+	}
+	f, ok := (*m)[id]
+	return f, ok
+}
+
+func storeFrame(id uint64, f *executionFrame) {
+	executionFramesMu.Lock()
+	defer executionFramesMu.Unlock()
+	next := map[uint64]*executionFrame{}
+	if m := executionFrames.Load(); m != nil {
+		for k, v := range *m {
+			next[k] = v
+		}
+	}
+	if f == nil {
+		delete(next, id)
+	} else {
+		next[id] = f
+	}
+	executionFrames.Store(&next)
+}
+
 var executionFrameCount atomic.Int64
 var installedMu sync.RWMutex
 
@@ -476,11 +511,11 @@ func currentFrame() *executionFrame {
 	// identifying its thread and loading that thread's active frame.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	value, ok := executionFrames.Load(executionThreadID())
+	value, ok := loadFrame(executionThreadID())
 	if !ok {
 		return nil
 	}
-	return value.(*executionFrame)
+	return value
 }
 
 // Enter is a structured scope; the returned restoration must be deferred.
@@ -495,8 +530,8 @@ func (c *ExecutionContext) Enter() func() {
 		}
 	}()
 	id := executionThreadID()
-	previous, had := executionFrames.Load(id)
-	if had && previous.(*executionFrame).owner == c {
+	previous, had := loadFrame(id)
+	if had && previous.owner == c {
 		entered = true
 		return runtime.UnlockOSThread
 	}
@@ -504,13 +539,13 @@ func (c *ExecutionContext) Enter() func() {
 	if !had {
 		executionFrameCount.Add(1)
 	}
-	executionFrames.Store(id, frame)
+	storeFrame(id, frame)
 	entered = true
 	return func() {
 		if had {
-			executionFrames.Store(id, previous)
+			storeFrame(id, previous)
 		} else {
-			executionFrames.Delete(id)
+			storeFrame(id, nil)
 			executionFrameCount.Add(-1)
 		}
 		runtime.UnlockOSThread()

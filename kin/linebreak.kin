@@ -16,7 +16,7 @@
 ;; base, and LB10 turns it into AL -- which is why `SP CM` breaks where
 ;; `A CM` does not.
 (ns nome.linebreak
-  (:require [nome.lang :refer [I32 Cells new-cells]]
+  (:require [nome.lang :refer [I32 Cells new-cells cells-reserve]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.graphemes :refer [gr-break-between]]
             [nome.lbtable :refer [lb-range-count lb-range-at lb-low-count
@@ -356,6 +356,9 @@
   (cells-drop memo 0)
   (let [^I32 n (cells-len text)
         ^:mut ^I32 i 0]
+    (comment "B21: the table's size is known, so it is allocated once, not grown")
+    (comment "a doubling at a time (5% of a 192-chapter book's Go CPU went to that).")
+    (cells-reserve memo (* n (lb-memo-stride)))
     (while (< i n)
       (let [^I32 raw (lb-class (cells-at text i))
             ^:mut ^I32 base -1

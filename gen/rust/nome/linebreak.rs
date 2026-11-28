@@ -437,6 +437,8 @@ pub fn lb_prepare(text: &mut crate::port::Cells, mut memo: &mut crate::port::Cel
     crate::port::cells_drop(memo, 0);
     let n: i32 = crate::port::cells_len(text);
     let mut i: i32 = 0;
+    // B21: the table's size is known, so it is allocated once, not grown
+    // a doubling at a time (5% of a 192-chapter book's Go CPU went to that).
     while i < n {
         let raw: i32 = lb_class(crate::port::cells_at(text, i));
         let mut base: i32 = -1;

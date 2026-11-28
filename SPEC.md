@@ -3754,7 +3754,21 @@ it, as TeX's lccode makes it, except `.`, `-` and `‐`. The rules:
    that has one, so every other pack is the bytes it was. nome's packs with
    word lists: `segmentation-lo`, `segmentation-km`, `segmentation-my` (one
    language each) and `southeast-asia` (the Thai face, hyph-utf8 `th`, and
-   the three). Quotes and OpenType language systems follow `lang` from
+   the three). VERSION 3 (B21) adds kind 5, a PRECOMPILED DICTIONARY: its
+   key a language tag, no format, its bytes left-min, right-min, a
+   non-standard flag (0 or 1), levels (0, one level), a four-byte unit
+   count and that many six-bit trie units (`kin/hyphenreg.kin`,
+   `hr-register-trie`), registered as the source they were made from
+   registers, record for record, with nothing parsed. The units are
+   untrusted: kin walks the whole trie once first (every unit below 64, the
+   alphabet ascending scalar values, every address inside the trie, every
+   list of siblings a tree in preorder, 64 letters deep at most, every entry
+   inside it) and refuses one that fails by name. A pack of version 1 or 2
+   holding one is refused. nome writes kind 5 only for the ten bundled
+   dictionaries, which a default build already ships compiled, so those
+   packs (the ten, `hyphenation-bundled`, `europe-west`, `europe-nordic`,
+   `europe-central-east`, `mena`) are version 3 and every other dictionary
+   is its upstream file. Quotes and OpenType language systems follow `lang` from
    built-in tables; nome reads no other per-locale data.
 
 **Segmentation dictionaries (B14/B15).** A word list the Southeast Asian

@@ -116,6 +116,242 @@ public static class Svginline {
         }
         return result;
     }
+    internal static int SlWhite(int c) {
+        if (((c == 32) || (c == 9)) || ((c == 10) || ((c == 13) || (c == 12)))) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int SlStep(int h, int c) {
+        return ((h * 31) + c) % 1000003;
+    }
+    internal static int SlCssStop(int c) {
+        // 1 for a character that ends an unescaped fragment in CSS text.
+        if (SlWhite(c) == 1) {
+            return 1;
+        }
+        if (((c == 40) || (c == 41)) || ((c == 34) || (c == 39))) {
+            return 1;
+        }
+        if (((c == 59) || (c == 44)) || (((c == 123) || (c == 125)) || (c == 33))) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int SlCssRun(int h, int c, nome.Port.Cells table) {
+        // A CSS run's next character: its hash so far, or -1 when it ends
+        // the run (its hash recorded), or -2 for a backslash.
+        if (c == 92) {
+            nome.Port.CellsSet(table, 65536, 1);
+            return -2;
+        }
+        if (SlCssStop(c) == 1) {
+            nome.Port.CellsSet(table, h % 65536, 1);
+            return -1;
+        }
+        return SlStep(h, c);
+    }
+    internal static int SlRefsCells(nome.Port.Cells src, int from, int n, nome.Port.Cells table) {
+        // Every prefix of the run after each `#` in `src[from, n)` into `table`.
+        int i = from;
+        while (i < n) {
+            if (nome.Port.CellsAt(src, i) == 35) {
+                int h = 17;
+                int j = i + 1;
+                while ((j < n) && ((j - i) < 65)) {
+                    int c = nome.Port.CellsAt(src, j);
+                    if (SlWhite(c) == 1) {
+                        j = n;
+                    } else {
+                        h = SlStep(h, c);
+                        nome.Port.CellsSet(table, h % 65536, 1);
+                        j += 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int SlRefsBytes(nome.Port.Bytes src, nome.Port.Cells table) {
+        // `sl-refs-css` over UTF-8 bytes, a byte a step: an ASCII id hashes alike.
+        int n = nome.Port.BytesLen(src);
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.BytesAt(src, i) == 35) {
+                int hb = 17;
+                int jb = i + 1;
+                while (jb < n) {
+                    int nb = SlCssRun(hb, nome.Port.BytesAt(src, jb), table);
+                    if (nb < 0) {
+                        jb = n + 1;
+                    } else {
+                        hb = nb;
+                        jb += 1;
+                    }
+                }
+                if (jb == n) {
+                    nome.Port.CellsSet(table, hb % 65536, 1);
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int SlRefsAttrs(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells table) {
+        // Each attribute value of `el` into `table`.
+        int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+        while (a >= 0) {
+            int v = Dom.AttrAt(attrs, a, Dom.AfValue());
+            SlRefsCells(text, v, v + Dom.AttrAt(attrs, a, Dom.AfValueSpan()), table);
+            a = Dom.AttrAt(attrs, a, Dom.AfNext());
+        }
+        return 0;
+    }
+    internal static int SlRefsTree(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, nome.Port.Cells table) {
+        // Every attribute value and text of `root`'s subtree into `table`.
+        int at = root;
+        while (at >= 0) {
+            if (Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkElement()) {
+                SlRefsAttrs(nodes, attrs, text, at, table);
+            } else if (Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkText()) {
+                int t = Dom.NodeAt(nodes, at, Dom.NfStart());
+                SlRefsCells(text, t, t + Dom.NodeAt(nodes, at, Dom.NfSpan()), table);
+            }
+            if (Dom.NodeAt(nodes, at, Dom.NfFirst()) >= 0) {
+                at = Dom.NodeAt(nodes, at, Dom.NfFirst());
+            } else {
+                int up = at;
+                int next = -1;
+                while ((next < 0) && ((up >= 0) && (up != root))) {
+                    next = Dom.NodeAt(nodes, up, Dom.NfNext());
+                    if (next < 0) {
+                        up = Dom.NodeAt(nodes, up, Dom.NfParent());
+                    }
+                }
+                at = next;
+            }
+        }
+        return 0;
+    }
+    internal static int SlProps(nome.Port.Cells props) {
+        // Each style slot's CSS property row, -1 for none: looked up once a
+        // copy (`property-row` is a binary search over the names), not once
+        // an element.
+        int q = 0;
+        while (q < Svgstyle.SsStride()) {
+            int word = Svgstyle.SsProp(q);
+            int at = Svgdata.SdRows[word * 2];
+            int n = Svgdata.SdRows[(word * 2) + 1];
+            nome.Port.Bytes name = nome.Port.NewBytes();
+            int k = 0;
+            while (k < n) {
+                nome.Port.BytesPush(name, Svgdata.SdWords[at + k]);
+                k += 1;
+            }
+            if (q == 12) {
+                nome.Port.BytesPush(name, 45);
+                nome.Port.BytesPush(name, 120);
+            }
+            nome.Port.CellsPush(props, Propname.PropertyRow(nome.Port.BytesBlob(name), 0, nome.Port.BytesLen(name)));
+            q += 1;
+        }
+        return 0;
+    }
+    internal static int SlRefsValues(nome.Port.Cells nodes, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells props, int root, nome.Port.Cells table) {
+        // The cascaded value of each style slot on each element of `root`'s
+        // subtree into `table`, as CSS text.
+        int at = root;
+        while (at >= 0) {
+            if (Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkElement()) {
+                int p = 0;
+                while (p < Svgstyle.SsStride()) {
+                    if ((nome.Port.CellsAt(props, p) >= 0) && (p != 60)) {
+                        nome.Port.Bytes value = nome.Port.NewBytes();
+                        Substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, nome.Port.CellsAt(props, p), value);
+                        SlRefsBytes(value, table);
+                    }
+                    p += 1;
+                }
+            }
+            if (Dom.NodeAt(nodes, at, Dom.NfFirst()) >= 0) {
+                at = Dom.NodeAt(nodes, at, Dom.NfFirst());
+            } else {
+                int up = at;
+                int next = -1;
+                while ((next < 0) && ((up >= 0) && (up != root))) {
+                    next = Dom.NodeAt(nodes, up, Dom.NfNext());
+                    if (next < 0) {
+                        up = Dom.NodeAt(nodes, up, Dom.NfParent());
+                    }
+                }
+                at = next;
+            }
+        }
+        return 0;
+    }
+    internal static int SlIdNamed(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells table) {
+        // 1 when `el`'s `id` could be named by a reference in `table`.
+        int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+        while (a >= 0) {
+            if (Dom.AttrAt(attrs, a, Dom.AfNameSpan()) == 2) {
+                int np = Dom.AttrAt(attrs, a, Dom.AfName());
+                if ((nome.Port.CellsAt(text, np) == 105) && (nome.Port.CellsAt(text, np + 1) == 100)) {
+                    int vp = Dom.AttrAt(attrs, a, Dom.AfValue());
+                    int vn = Dom.AttrAt(attrs, a, Dom.AfValueSpan());
+                    int h = 17;
+                    int k = 0;
+                    if ((vn > 64) || (nome.Port.CellsAt(table, 65536) == 1)) {
+                        return 1;
+                    }
+                    while (k < vn) {
+                        int c = nome.Port.CellsAt(text, vp + k);
+                        if (c >= 128) {
+                            return 1;
+                        }
+                        h = SlStep(h, c);
+                        k += 1;
+                    }
+                    if ((vn > 0) && (nome.Port.CellsAt(table, h % 65536) == 1)) {
+                        return 1;
+                    }
+                }
+            }
+            a = Dom.AttrAt(attrs, a, Dom.AfNext());
+        }
+        return 0;
+    }
+    internal static int SlScan(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, nome.Port.Cells table) {
+        // Over `root`'s subtree: 2 when it holds an SVG `<style>`, else 1
+        // when an id in it could be named (`table` not empty), else 0.
+        int at = root;
+        int named = 0;
+        while (at >= 0) {
+            if ((Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, at, Dom.NfNs()) == 2)) {
+                if (Svgdata.SdIs(text, Dom.NodeAt(nodes, at, Dom.NfStart()), Dom.NodeAt(nodes, at, Dom.NfSpan()), Svgdata.SnStyle()) == 1) {
+                    return 2;
+                }
+                if ((named == 0) && (nome.Port.CellsLen(table) > 0)) {
+                    named = SlIdNamed(nodes, attrs, text, at, table);
+                }
+            }
+            // Preorder: down, else along, else up and along, within `root`.
+            if (Dom.NodeAt(nodes, at, Dom.NfFirst()) >= 0) {
+                at = Dom.NodeAt(nodes, at, Dom.NfFirst());
+            } else {
+                int up = at;
+                int next = -1;
+                while ((next < 0) && ((up >= 0) && (up != root))) {
+                    next = Dom.NodeAt(nodes, up, Dom.NfNext());
+                    if (next < 0) {
+                        up = Dom.NodeAt(nodes, up, Dom.NfParent());
+                    }
+                }
+                at = next;
+            }
+        }
+        return named;
+    }
     public static int SlStyled(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] @base, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
         if (SlRoot(nodes, root) == 0) {
@@ -126,17 +362,75 @@ public static class Svginline {
         nome.Port.Cells ot = nome.Port.NewCells();
         nome.Port.Cells selected = nome.Port.NewCells();
         int el = 0;
+        nome.Port.Cells roots = nome.Port.NewCells();
+        nome.Port.Cells keep = nome.Port.NewCells();
+        int styled = 0;
+        int scope = SlScope(nodes, root);
+        int r = 0;
+        nome.Port.Cells props = nome.Port.NewCells();
+        int cascaded = nome.Port.CellsLen(style);
         Dom.NewNode(own, Dom.NkDocument(), 0, 0);
         nome.Port.CellsPush(selected, -1);
+        SlProps(props);
         while (el < Dom.NodeCount(nodes)) {
-            if ((SlRoot(nodes, el) == 1) && (SlScope(nodes, el) == SlScope(nodes, root))) {
-                int copied = SlCopy(nodes, attrs, text, el, root, 0, own, oa, ot, selected);
+            if ((SlRoot(nodes, el) == 1) && (SlScope(nodes, el) == scope)) {
+                nome.Port.CellsPush(roots, el);
+                if ((styled == 0) && (SlScan(nodes, attrs, text, el, nome.Port.NewCells()) == 2)) {
+                    styled = 1;
+                }
+            }
+            el += 1;
+        }
+        nome.Port.CellsFill(keep, nome.Port.CellsLen(roots), 1);
+        if ((styled == 0) && (nome.Port.CellsLen(roots) > 1)) {
+            nome.Port.Cells table = nome.Port.NewCells();
+            int grew = 1;
+            int up = Dom.NodeAt(nodes, root, Dom.NfParent());
+            nome.Port.CellsFill(table, 65537, 0);
+            while (up >= 0) {
+                if (Dom.NodeAt(nodes, up, Dom.NfKind()) == Dom.NkElement()) {
+                    SlRefsAttrs(nodes, attrs, text, up, table);
+                }
+                up = Dom.NodeAt(nodes, up, Dom.NfParent());
+            }
+            SlRefsTree(nodes, attrs, text, root, table);
+            if (cascaded > 0) {
+                SlRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, root, table);
+            }
+            while (r < nome.Port.CellsLen(roots)) {
+                if (nome.Port.CellsAt(roots, r) != root) {
+                    nome.Port.CellsSet(keep, r, 0);
+                }
+                r += 1;
+            }
+            while (grew == 1) {
+                grew = 0;
+                r = 0;
+                while (r < nome.Port.CellsLen(roots)) {
+                    if (nome.Port.CellsAt(keep, r) == 0) {
+                        if (SlScan(nodes, attrs, text, nome.Port.CellsAt(roots, r), table) == 1) {
+                            nome.Port.CellsSet(keep, r, 1);
+                            SlRefsTree(nodes, attrs, text, nome.Port.CellsAt(roots, r), table);
+                            if (cascaded > 0) {
+                                SlRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, nome.Port.CellsAt(roots, r), table);
+                            }
+                            grew = 1;
+                        }
+                    }
+                    r += 1;
+                }
+            }
+        }
+        r = 0;
+        while (r < nome.Port.CellsLen(roots)) {
+            if (nome.Port.CellsAt(keep, r) == 1) {
+                int copied = SlCopy(nodes, attrs, text, nome.Port.CellsAt(roots, r), root, 0, own, oa, ot, selected);
                 if (copied < 0) {
                     return 0;
                 }
                 Dom.AppendChild(own, 0, copied);
             }
-            el += 1;
+            r += 1;
         }
         if (nome.Port.CellsAt(selected, 0) < 0) {
             return 0;
@@ -158,21 +452,8 @@ public static class Svginline {
                 int p = 0;
                 if (Dom.NodeAt(nodes, source, Dom.NfKind()) == Dom.NkElement()) {
                     while (p < Svgstyle.SsStride()) {
-                        int word = Svgstyle.SsProp(p);
-                        int at = Svgdata.SdRows[word * 2];
-                        int n = Svgdata.SdRows[(word * 2) + 1];
-                        nome.Port.Bytes name = nome.Port.NewBytes();
                         nome.Port.Bytes value = nome.Port.NewBytes();
-                        int k = 0;
-                        while (k < n) {
-                            nome.Port.BytesPush(name, Svgdata.SdWords[at + k]);
-                            k += 1;
-                        }
-                        if (p == 12) {
-                            nome.Port.BytesPush(name, 45);
-                            nome.Port.BytesPush(name, 120);
-                        }
-                        int prop = Propname.PropertyRow(nome.Port.BytesBlob(name), 0, nome.Port.BytesLen(name));
+                        int prop = nome.Port.CellsAt(props, p);
                         if ((prop >= 0) && (p != 60)) {
                             if (p != 12) {
                                 nome.Port.CellsSet(ss, (((target * Svgstyle.SsStride()) + p) * 6) + 5, 0);

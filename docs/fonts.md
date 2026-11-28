@@ -327,11 +327,14 @@ if err := cfg.Pack(b); err != nil {
 Rust `cfg.pack(&bytes)?`, Java `cfg.pack(bytes)`, C# `cfg.Pack(bytes)`,
 JavaScript `config.pack(bytes)`; the CLI `--pack NAME` (fetched from its
 catalogue member by member) or `--pack FILE`. The whole pack is checked
-before anything is registered. The packs (`release/packs.json`; sizes as
-built at D1370): `hyphenation-da`, `-de`, `-es`, `-fr`, `-hu`, `-it`, `-nl`,
-`-pt`, `-sv`, `-tr` (6.5 kB to 1.0 MB, the bundled dictionaries one by one)
-and `hyphenation-bundled` (1.55 MB, all ten); `europe-west` (1.24 MB, 20
-dictionaries), `europe-nordic` (0.71 MB, 8), `europe-central-east` (1.52 MB,
+before anything is registered. The ten bundled dictionaries travel
+precompiled (pack version 3, B21): the trie units a default build already
+ships, checked before use, so registering `hyphenation-bundled` parses
+nothing (0.17 s of Go CPU a process before, 0.02 s after). The packs
+(`release/packs.json`): `hyphenation-da`, `-de`, `-es`, `-fr`, `-hu`, `-it`,
+`-nl`, `-pt`, `-sv`, `-tr` (3.2 kB to 386 kB, the bundled dictionaries one by
+one) and `hyphenation-bundled` (0.71 MB, all ten); `europe-west` (1.04 MB, 20
+dictionaries), `europe-nordic` (0.70 MB, 8), `europe-central-east` (0.88 MB,
 18), `mena` (0.30 MB: Noto Sans Arabic and Hebrew, Turkish and Kurmanji),
 `south-asia` (0.48 MB: Noto Sans Devanagari and Bengali and twelve Indic
 dictionaries), `southeast-asia` (0.13 MB: Noto Sans Thai and Thai) and

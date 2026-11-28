@@ -164,7 +164,7 @@ func bad(which int32) int32 {
 	}
 	if which == 1 {
 		putRun(p, port.TextBlob("NOMEPACK"))
-		port.BytesPush(p, 3)
+		port.BytesPush(p, 4)
 		port.BytesPush(p, 1)
 		port.BytesPush(p, 120)
 		port.BytesPush(p, 0)
@@ -289,7 +289,7 @@ func TestAMalformedPackIsRefusedWithItsReason(t *testing.T) {
 	polish(good)
 	port.AssertEq(t, checked(good), 2, "the well-formed one")
 	port.AssertEq(t, bad(0), -1, "an entry that is one byte")
-	port.AssertEq(t, bad(1), -1, "version 3")
+	port.AssertEq(t, bad(1), -1, "version 4")
 	port.AssertEq(t, bad(15), -1, "a segmentation dictionary in a version 1 pack")
 	port.AssertEq(t, bad(16), -1, "a segmentation dictionary not in icu")
 	port.AssertEq(t, bad(17), -1, "a segmentation dictionary for a malformed tag")
@@ -376,4 +376,332 @@ func TestAVersion2PackRegistersSegmentation(t *testing.T) {
 	port.AssertEq(t, respack.RpRegister(port.BytesBlob(pack), list, entries, msg), 1, "registered")
 	port.AssertEq(t, positive(segreg.SrUnits(list, port.TextBlob("lo"), units)), 1, "Lao's units")
 	port.AssertEq(t, breaksAfter(list, 0), 24, "and Polish beside them")
+}
+
+func head3(out *port.Bytes, name []byte, count int32) int32 {
+	// The same in version 3, which may hold a precompiled dictionary.
+	putRun(out, port.TextBlob("NOMEPACK"))
+	port.BytesPush(out, 3)
+	port.BytesPush(out, port.BlobLen(name))
+	putRun(out, name)
+	port.BytesPush(out, count/256)
+	port.BytesPush(out, count%256)
+	return 0
+}
+
+func putBe32(out *port.Bytes, v int32) int32 {
+	port.BytesPush(out, (v/16777216)%256)
+	port.BytesPush(out, (v/65536)%256)
+	port.BytesPush(out, (v/256)%256)
+	port.BytesPush(out, v%256)
+	return 0
+}
+
+func trieOf(format []byte, source []byte, alt int32, fault int32, out *port.Bytes) int32 {
+	// A kind 5 entry's bytes for `source` as `pl` registers it, with one
+	// fault: 0 none, 1 a unit of 64, 2 the alphabet's first two letters
+	// swapped, 3 the first letter's record addressed past the end, 4 one
+	// unit fewer than it says, 5 two levels, 6 a non-standard flag of 2,
+	// 7 the first one-letter record's letter made the second's, 8 the
+	// non-standard flag 0, 9 the last record not the last of its list.
+	var list *port.Cells = port.NewCells()
+	var msg *port.Bytes = port.NewBytes()
+	var units *port.Cells = port.NewCells()
+	var i int32 = 0
+	var n int32 = 0
+	hyphenreg.HrRegister(list, port.TextBlob("pl"), format, source, msg)
+	n = hyphenreg.HrUnits(list, port.TextBlob("pl"), units)
+	if fault == 2 {
+		var a0 int32 = port.CellsAt(units, 1)
+		var a1 int32 = port.CellsAt(units, 2)
+		var a2 int32 = port.CellsAt(units, 3)
+		port.CellsSet(units, 1, port.CellsAt(units, 4))
+		port.CellsSet(units, 2, port.CellsAt(units, 5))
+		port.CellsSet(units, 3, port.CellsAt(units, 6))
+		port.CellsSet(units, 4, a0)
+		port.CellsSet(units, 5, a1)
+		port.CellsSet(units, 6, a2)
+	}
+	if fault == 3 {
+		var roots int32 = 1 + (3 * port.CellsAt(units, 0))
+		port.CellsSet(units, roots, 62)
+		port.CellsSet(units, roots+1, 0)
+	}
+	if fault == 7 {
+		var roots7 int32 = 1 + (3 * port.CellsAt(units, 0))
+		var first int32 = (64 * port.CellsAt(units, roots7+2)) + port.CellsAt(units, roots7+3)
+		port.CellsSet(units, first, 1)
+	}
+	if fault == 9 {
+		port.CellsSet(units, n-1, port.CellsAt(units, n-1)-1)
+	}
+	i = 0
+	port.BytesPush(out, 2)
+	port.BytesPush(out, 2)
+	if fault == 6 {
+		port.BytesPush(out, 2)
+	} else if fault == 8 {
+		port.BytesPush(out, 0)
+	} else {
+		port.BytesPush(out, alt)
+	}
+	if fault == 5 {
+		port.BytesPush(out, 1)
+	} else {
+		port.BytesPush(out, 0)
+	}
+	if fault == 4 {
+		putBe32(out, n+1)
+	} else {
+		putBe32(out, n)
+	}
+	for i < n {
+		if (fault == 1) && (i == 5) {
+			port.BytesPush(out, 64)
+		} else {
+			port.BytesPush(out, port.CellsAt(units, i))
+		}
+		i += 1
+	}
+	return n
+}
+
+func chain(depth int32, out *port.Bytes) int32 {
+	// A hand-made trie of one letter, `a`, `depth` records deep, no entries.
+	port.BytesPush(out, 2)
+	port.BytesPush(out, 2)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	putBe32(out, 8+(2*depth))
+	port.BytesPush(out, 1)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 1)
+	port.BytesPush(out, 33)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 8)
+	var i int32 = 0
+	for i < depth {
+		port.BytesPush(out, 0)
+		if i == (depth - 1) {
+			port.BytesPush(out, 1)
+		} else {
+			port.BytesPush(out, 3)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func overrun(out *port.Bytes) int32 {
+	// A hand-made trie of `a` and `b` whose `a` says its children take
+	// three units where they take two, a stray unit between them and `b`.
+	port.BytesPush(out, 2)
+	port.BytesPush(out, 2)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	putBe32(out, 23)
+	port.BytesPush(out, 2)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 1)
+	port.BytesPush(out, 33)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 1)
+	port.BytesPush(out, 34)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 15)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 21)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 2)
+	port.BytesPush(out, 3)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 1)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 1)
+	port.BytesPush(out, 1)
+	return 0
+}
+
+func mispointed(out *port.Bytes) int32 {
+	// A well-formed tree of `a` and `b` whose one-letter addresses are
+	// swapped: `a` names `b`'s record and `b` names `a`'s.
+	port.BytesPush(out, 2)
+	port.BytesPush(out, 2)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	putBe32(out, 19)
+	port.BytesPush(out, 2)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 1)
+	port.BytesPush(out, 33)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 1)
+	port.BytesPush(out, 34)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 17)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 15)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 1)
+	port.BytesPush(out, 1)
+	return 0
+}
+
+func has(msg *port.Bytes, text []byte) int32 {
+	// 1 when `text` occurs in `msg`.
+	var n int32 = port.BytesLen(msg)
+	var m int32 = port.BlobLen(text)
+	var i int32 = 0
+	for (i + m) <= n {
+		var j int32 = 0
+		for (j < m) && (port.BlobU8(port.BytesBlob(msg), i+j) == port.BlobU8(text, j)) {
+			j += 1
+		}
+		if j == m {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func same(a *port.Cells, b *port.Cells) int32 {
+	// 1 when two registries pack to the same bytes.
+	var pa *port.Bytes = port.NewBytes()
+	var pb *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	hyphenreg.HrPack(a, pa)
+	hyphenreg.HrPack(b, pb)
+	if port.BytesLen(pa) == 0 {
+		return 0
+	}
+	if port.BytesLen(pa) != port.BytesLen(pb) {
+		return 0
+	}
+	for i < port.BytesLen(pa) {
+		if port.BlobU8(port.BytesBlob(pa), i) != port.BlobU8(port.BytesBlob(pb), i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func refusal(data *port.Bytes, text []byte) int32 {
+	// 1 when the pack of one precompiled dictionary `data` is refused
+	// naming `text`, the config untouched; 0 otherwise.
+	var pack *port.Bytes = port.NewBytes()
+	var list *port.Cells = port.NewCells()
+	var entries *port.Cells = port.NewCells()
+	var msg *port.Bytes = port.NewBytes()
+	head3(pack, port.TextBlob("pre"), 1)
+	entry(pack, 5, port.TextBlob("pl"), port.TextBlob(""), port.BytesBlob(data))
+	if respack.RpRegister(port.BytesBlob(pack), list, entries, msg) != 0 {
+		return 0
+	}
+	if port.CellsLen(list) != 0 {
+		return 0
+	}
+	return has(msg, text)
+}
+
+func faulty(fault int32, text []byte) int32 {
+	var data *port.Bytes = port.NewBytes()
+	trieOf(port.TextBlob("pat"), port.TextBlob("a1 e1 b2a ab1 bab3 2ee"), 0, fault, data)
+	return refusal(data, text)
+}
+
+func TestAPrecompiledDictionaryRegistersAsItsSourceDoes(t *testing.T) {
+	// B21: kind 5 carries the units `hr-register` makes of a source, and
+	// registering it is the source's registration, byte for byte.
+	var data *port.Bytes = port.NewBytes()
+	var pack *port.Bytes = port.NewBytes()
+	var list *port.Cells = port.NewCells()
+	var entries *port.Cells = port.NewCells()
+	var msg *port.Bytes = port.NewBytes()
+	var source *port.Cells = port.NewCells()
+	var m2 *port.Bytes = port.NewBytes()
+	trieOf(port.TextBlob("pat"), port.TextBlob("a1 e1"), 0, 0, data)
+	head3(pack, port.TextBlob("pre"), 2)
+	entry(pack, 5, port.TextBlob("PL"), port.TextBlob(""), port.BytesBlob(data))
+	entry(pack, 3, port.TextBlob("LICENSE-pl.txt"), port.TextBlob(""), port.TextBlob("MIT"))
+	port.AssertEq(t, checked(pack), 2, "two entries")
+	port.AssertEq(t, respack.RpRegister(port.BytesBlob(pack), list, entries, msg), 1, "registered")
+	port.AssertEq(t, port.BytesLen(msg), 0, "nothing said")
+	port.AssertEq(t, breaksAfter(list, 0), 24, "Polish hyphenates after each vowel")
+	hyphenreg.HrRegister(source, port.TextBlob("pl"), port.TextBlob("pat"), port.TextBlob("a1 e1"), m2)
+	port.AssertEq(t, same(source, list), 1, "the registry the source makes")
+}
+
+func TestAPrecompiledNonStandardDictionaryRegistersAsItsSourceDoes(t *testing.T) {
+	var data *port.Bytes = port.NewBytes()
+	var pack *port.Bytes = port.NewBytes()
+	var list *port.Cells = port.NewCells()
+	var entries *port.Cells = port.NewCells()
+	var msg *port.Bytes = port.NewBytes()
+	var source *port.Cells = port.NewCells()
+	var m2 *port.Bytes = port.NewBytes()
+	var dic []byte = port.TextBlob("UTF-8\nas5szon2y/sz=,2,1\nn1\n")
+	trieOf(port.TextBlob("dic"), dic, 1, 0, data)
+	head3(pack, port.TextBlob("pre"), 1)
+	entry(pack, 5, port.TextBlob("pl"), port.TextBlob(""), port.BytesBlob(data))
+	port.AssertEq(t, respack.RpRegister(port.BytesBlob(pack), list, entries, msg), 1, "registered")
+	hyphenreg.HrRegister(source, port.TextBlob("pl"), port.TextBlob("dic"), dic, m2)
+	port.AssertEq(t, same(source, list), 1, "the registry the source makes, points and all")
+	var d8 *port.Bytes = port.NewBytes()
+	trieOf(port.TextBlob("dic"), dic, 1, 8, d8)
+	port.AssertEq(t, refusal(d8, port.TextBlob("has non-standard points, but")), 1, "points in a dictionary that says it has none")
+}
+
+func TestAMalformedPrecompiledDictionaryIsRefusedByName(t *testing.T) {
+	var good *port.Bytes = port.NewBytes()
+	trieOf(port.TextBlob("pat"), port.TextBlob("a1 e1 b2a ab1 bab3 2ee"), 0, 0, good)
+	port.AssertEq(t, refusal(good, port.TextBlob("")), 0, "the well-formed one registers")
+	port.AssertEq(t, faulty(1, port.TextBlob("a unit of 64 or more, at unit 5")), 1, "a unit of 64")
+	port.AssertEq(t, faulty(2, port.TextBlob("alphabet is not")), 1, "an alphabet out of order")
+	port.AssertEq(t, faulty(3, port.TextBlob("outside itself")), 1, "a letter's record past the end")
+	port.AssertEq(t, faulty(4, port.TextBlob("is not left-min")), 1, "a unit count that is not the units")
+	port.AssertEq(t, faulty(5, port.TextBlob("of two levels")), 1, "two levels")
+	port.AssertEq(t, faulty(6, port.TextBlob("is not left-min")), 1, "a non-standard flag of 2")
+	port.AssertEq(t, faulty(7, port.TextBlob("not a tree in preorder")), 1, "siblings out of order")
+	port.AssertEq(t, faulty(9, port.TextBlob("outside itself")), 1, "a list that runs past the end")
+	var over *port.Bytes = port.NewBytes()
+	overrun(over)
+	port.AssertEq(t, refusal(over, port.TextBlob("not a tree in preorder")), 1, "children that end before their parent says")
+	var swapped *port.Bytes = port.NewBytes()
+	mispointed(swapped)
+	port.AssertEq(t, refusal(swapped, port.TextBlob("not a tree in preorder")), 1, "a letter's address at another letter's record")
+	var ok *port.Bytes = port.NewBytes()
+	var deep *port.Bytes = port.NewBytes()
+	chain(64, ok)
+	port.AssertEq(t, refusal(ok, port.TextBlob("")), 0, "64 letters deep registers")
+	chain(66, deep)
+	port.AssertEq(t, refusal(deep, port.TextBlob("deeper than 64")), 1, "66 letters deep does not")
+}
+
+func TestAPrecompiledDictionaryNeedsVersion3AndNoFormat(t *testing.T) {
+	var data *port.Bytes = port.NewBytes()
+	var p2 *port.Bytes = port.NewBytes()
+	var pf *port.Bytes = port.NewBytes()
+	var entries *port.Cells = port.NewCells()
+	var msg *port.Bytes = port.NewBytes()
+	trieOf(port.TextBlob("pat"), port.TextBlob("a1 e1"), 0, 0, data)
+	head2(p2, port.TextBlob("pre"), 1)
+	entry(p2, 5, port.TextBlob("pl"), port.TextBlob(""), port.BytesBlob(data))
+	port.AssertEq(t, respack.RpCheck(port.BytesBlob(p2), entries, msg), -1, "refused in version 2")
+	port.AssertEq(t, has(msg, port.TextBlob("only a version 3 pack holds")), 1, "by name")
+	head3(pf, port.TextBlob("pre"), 1)
+	entry(pf, 5, port.TextBlob("pl"), port.TextBlob("pat"), port.BytesBlob(data))
+	port.AssertEq(t, checked(pf), -1, "refused with a format")
 }

@@ -438,6 +438,8 @@ public static class Linebreak {
         nome.Port.CellsDrop(memo, 0);
         int n = nome.Port.CellsLen(text);
         int i = 0;
+        // B21: the table's size is known, so it is allocated once, not grown
+        // a doubling at a time (5% of a 192-chapter book's Go CPU went to that).
         while (i < n) {
             int raw = LbClass(nome.Port.CellsAt(text, i));
             int @base = -1;

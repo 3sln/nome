@@ -257,3 +257,66 @@ workload is within the 3% bar.
   a pass, as `tf-line-metrics` already does for emphasis.
 - **BA6–BA8, BA10 and S-E codegen** stay as planned in
   [book-architecture.md](book-architecture.md), now behind this checkpoint.
+
+## 7. Slice 2 (D1393)
+
+HEAD D1391 `f493331b` against D1393, `bench/path10x/compare.py`'s native
+arms only (three alternating rounds after a warm-up, median retired
+instructions; Chrome not rerun). Load 15–28 throughout.
+
+**What landed.**
+
+- *Precompiled pack tries.* NOMEPACK v3's kind 5 carries the ten bundled
+  dictionaries as trie units; `hr-trie-check` validates them (bounds,
+  termination by an exact preorder extent check, alphabet size and order,
+  depth 64, root addresses, entry bounds, points) and `hr-register-trie`
+  copies them. A slim build registering `hyphenation-bundled` and rendering
+  test/hyphen/bundled.html: Go 1.96G → 0.23G instructions, Rust 1.08G →
+  0.14G, the same PDF. The pack shrinks from 1.55 MB to 0.71 MB.
+- *Inline SVG.* `sl-styled` copied every SVG root into each inline root's
+  copy: n SVGs, n² root copies, each restyled, packed, hashed and projected.
+  It now carries only the roots the copy references (every root when one
+  holds a `<style>`). 120 inline SVGs: Go 392.5G → 8.9G instructions,
+  31.5 s → 0.73 s user (0.26 s → 6 ms an SVG). The same bytes.
+- *Small host and kin cleanups* that the profile pointed at but whose
+  effect is within noise: the Go port's frame lookup (0.51 → 0.28 µs a
+  setting or limit read, 620,000 reads a book192) and `lb-prepare`'s table
+  reservation.
+
+**What was measured and set aside.**
+
+| Item | Measurement (book192, Go) | Verdict |
+|---|---|---|
+| S2 ancestor-walk integer compares | 158,594 of 5,528,788 compound matches come from the ancestor walk | < 0.1%; not landed |
+| Presence table for slots 192–205 | `ut-sparse-any` called 8 times, 84,416 rows walked in all | not worth the arena change |
+| R4 deflate | ≈ 4% of CPU (pprof), `dz-tokens` 75% of it | no host deflate proposed |
+| R4 tagged content | `st-enabled` read 1,539 times; Darwin pprof's 8.7% in the thread-id syscall is sampling bias | port lookup made cheaper |
+
+The cascade's real cost is its member checks: 2,824,244 `sel-member-spec`
+calls and 1,660,444 `:is()`/`:not()` argument matches a book192. That is
+the next cascade lever, not S2.
+
+**Instructions, HEAD → D1393** (pages identical on every row):
+
+| Workload | Go (G) | Rust (G) |
+|---|---:|---:|
+| mixed | 24.035→23.868 (−0.7%) | 14.073→14.059 (−0.1%) |
+| invoices | 16.920→16.904 (−0.1%) | 9.773→9.770 (−0.0%) |
+| chromediff | 23.659→23.749 (+0.4%) | 14.041→14.056 (+0.1%) |
+| book12 | 9.098→9.037 (−0.7%) | 5.328→5.349 (+0.4%) |
+| book48 | 35.559→35.544 (−0.0%) | 21.086→21.031 (−0.3%) |
+| book192 | 147.048→147.654 (+0.4%) | 85.947→85.862 (−0.1%) |
+| realistic12 | 16.913→16.829 (−0.5%) | 9.813→9.824 (+0.1%) |
+| realistic48 | 70.721→70.523 (−0.3%) | 41.556→41.496 (−0.1%) |
+
+None of these workloads registers a pack or has an inline SVG. The rows
+are within Go's ±1% run-to-run noise and Rust's ±0.5%.
+
+**Byte identity.** 1,208 inputs × four hosts × both builds (9,664 renders):
+identical, the hosts agree, every exit 0.
+
+**Owner decision.** Packs carry compiled tries only for the ten bundled
+dictionaries, which a default build already ships compiled. Whether the
+other hyph-utf8 files (GPL, LPPL variants and others) may ship compiled in
+packs is a licence question.
+

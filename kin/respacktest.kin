@@ -3,12 +3,12 @@
 (ns nome.respacktest
   (:require [nome.lang :refer [I32 Cells Blob Bytes new-bytes bytes-blob bytes-push bytes-len]]
             [nome.test :refer [deftest assert-eq new-cells text-blob text-cells]]
-            [nome.port :refer [cells-len cells-at blob-len blob-u8]]
+            [nome.port :refer [cells-len cells-at cells-set blob-len blob-u8]]
             [nome.respack :refer [rp-check rp-register rp-stride rp-f-kind rp-f-data-len]]
-            [nome.hyphenreg :refer [hr-pack hr-register hr-merge]]
+            [nome.hyphenreg :refer [hr-pack hr-register hr-merge hr-units]]
             [nome.segreg :refer [sr-units]]
             [nome.hyphen :refer [hy-registered-find hy-registered-count hy-breaks-in]]
-            [kin.lang :refer [defn return let set while if do comment + - * < > == >= quot rem]]))
+            [kin.lang :refer [defn return let set while if do comment and + - * < > <= == != >= quot rem]]))
 
 (defn ^I32 put-run [^:mut ^Bytes out ^Blob b]
   (let [^:mut ^I32 i 0]
@@ -117,7 +117,7 @@
   (let [^Bytes p (new-bytes)]
     (if (== which 0) (do (head p (text-blob "x") 1) (bytes-push p 1)))
     (if (== which 1)
-      (do (put-run p (text-blob "NOMEPACK")) (bytes-push p 3) (bytes-push p 1) (bytes-push p 120)
+      (do (put-run p (text-blob "NOMEPACK")) (bytes-push p 4) (bytes-push p 1) (bytes-push p 120)
           (bytes-push p 0) (bytes-push p 1)
           (entry p 3 (text-blob "n") (text-blob "") (text-blob "x"))))
     (if (== which 2) (do (head p (text-blob "Europe") 1) (entry p 3 (text-blob "n") (text-blob "") (text-blob "x"))))
@@ -166,7 +166,7 @@
     (polish good)
     (assert-eq (checked good) 2 "the well-formed one"))
   (assert-eq (bad 0) -1 "an entry that is one byte")
-  (assert-eq (bad 1) -1 "version 3")
+  (assert-eq (bad 1) -1 "version 4")
   (assert-eq (bad 15) -1 "a segmentation dictionary in a version 1 pack")
   (assert-eq (bad 16) -1 "a segmentation dictionary not in icu")
   (assert-eq (bad 17) -1 "a segmentation dictionary for a malformed tag")
@@ -229,3 +229,205 @@
     (assert-eq (rp-register (bytes-blob pack) list entries msg) 1 "registered")
     (assert-eq (positive (sr-units list (text-blob "lo") units)) 1 "Lao's units")
     (assert-eq (breaks-after list 0) 24 "and Polish beside them")))
+
+;; ------------------------------------------------ precompiled dictionaries
+
+(defn ^I32 head3 [^:mut ^Bytes out ^Blob name ^I32 count]
+  (comment "The same in version 3, which may hold a precompiled dictionary.")
+  (put-run out (text-blob "NOMEPACK"))
+  (bytes-push out 3)
+  (bytes-push out (blob-len name))
+  (put-run out name)
+  (bytes-push out (quot count 256))
+  (bytes-push out (rem count 256))
+  (return 0))
+
+(defn ^I32 put-be32 [^:mut ^Bytes out ^I32 v]
+  (bytes-push out (rem (quot v 16777216) 256))
+  (bytes-push out (rem (quot v 65536) 256))
+  (bytes-push out (rem (quot v 256) 256))
+  (bytes-push out (rem v 256))
+  (return 0))
+
+(defn ^I32 trie-of [^Blob format ^Blob source ^I32 alt ^I32 fault ^:mut ^Bytes out]
+  (comment "A kind 5 entry's bytes for `source` as `pl` registers it, with one")
+  (comment "fault: 0 none, 1 a unit of 64, 2 the alphabet's first two letters")
+  (comment "swapped, 3 the first letter's record addressed past the end, 4 one")
+  (comment "unit fewer than it says, 5 two levels, 6 a non-standard flag of 2,")
+  (comment "7 the first one-letter record's letter made the second's, 8 the")
+  (comment "non-standard flag 0, 9 the last record not the last of its list.")
+  (let [^Cells list (new-cells) ^Bytes msg (new-bytes) ^Cells units (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 n 0]
+    (hr-register list (text-blob "pl") format source msg)
+    (set n (hr-units list (text-blob "pl") units))
+    (if (== fault 2)
+      (let [^I32 a0 (cells-at units 1) ^I32 a1 (cells-at units 2) ^I32 a2 (cells-at units 3)]
+        (cells-set units 1 (cells-at units 4)) (cells-set units 2 (cells-at units 5))
+        (cells-set units 3 (cells-at units 6))
+        (cells-set units 4 a0) (cells-set units 5 a1) (cells-set units 6 a2)))
+    (if (== fault 3)
+      (let [^I32 roots (+ 1 (* 3 (cells-at units 0)))]
+        (cells-set units roots 62) (cells-set units (+ roots 1) 0)))
+    (if (== fault 7)
+      (let [^I32 roots7 (+ 1 (* 3 (cells-at units 0)))
+            ^I32 first (+ (* 64 (cells-at units (+ roots7 2))) (cells-at units (+ roots7 3)))]
+        (cells-set units first 1)))
+    (if (== fault 9) (cells-set units (- n 1) (- (cells-at units (- n 1)) 1)))
+    (set i 0)
+    (bytes-push out 2)
+    (bytes-push out 2)
+    (if (== fault 6) (bytes-push out 2) (if (== fault 8) (bytes-push out 0) (bytes-push out alt)))
+    (if (== fault 5) (bytes-push out 1) (bytes-push out 0))
+    (if (== fault 4) (put-be32 out (+ n 1)) (put-be32 out n))
+    (while (< i n)
+      (do (if (and (== fault 1) (== i 5)) (bytes-push out 64) (bytes-push out (cells-at units i)))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 chain [^I32 depth ^:mut ^Bytes out]
+  (comment "A hand-made trie of one letter, `a`, `depth` records deep, no entries.")
+  (bytes-push out 2) (bytes-push out 2) (bytes-push out 0) (bytes-push out 0)
+  (put-be32 out (+ 8 (* 2 depth)))
+  (bytes-push out 1)
+  (bytes-push out 0) (bytes-push out 1) (bytes-push out 33)
+  (bytes-push out 0) (bytes-push out 0) (bytes-push out 0) (bytes-push out 8)
+  (let [^:mut ^I32 i 0]
+    (while (< i depth)
+      (do (bytes-push out 0)
+          (if (== i (- depth 1)) (bytes-push out 1) (bytes-push out 3))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 overrun [^:mut ^Bytes out]
+  (comment "A hand-made trie of `a` and `b` whose `a` says its children take")
+  (comment "three units where they take two, a stray unit between them and `b`.")
+  (bytes-push out 2) (bytes-push out 2) (bytes-push out 0) (bytes-push out 0)
+  (put-be32 out 23)
+  (bytes-push out 2)
+  (bytes-push out 0) (bytes-push out 1) (bytes-push out 33)
+  (bytes-push out 0) (bytes-push out 1) (bytes-push out 34)
+  (bytes-push out 0) (bytes-push out 0) (bytes-push out 0) (bytes-push out 15)
+  (bytes-push out 0) (bytes-push out 0) (bytes-push out 0) (bytes-push out 21)
+  (bytes-push out 0) (bytes-push out 2) (bytes-push out 3)
+  (bytes-push out 0) (bytes-push out 1)
+  (bytes-push out 0)
+  (bytes-push out 1) (bytes-push out 1)
+  (return 0))
+
+(defn ^I32 mispointed [^:mut ^Bytes out]
+  (comment "A well-formed tree of `a` and `b` whose one-letter addresses are")
+  (comment "swapped: `a` names `b`'s record and `b` names `a`'s.")
+  (bytes-push out 2) (bytes-push out 2) (bytes-push out 0) (bytes-push out 0)
+  (put-be32 out 19)
+  (bytes-push out 2)
+  (bytes-push out 0) (bytes-push out 1) (bytes-push out 33)
+  (bytes-push out 0) (bytes-push out 1) (bytes-push out 34)
+  (bytes-push out 0) (bytes-push out 0) (bytes-push out 0) (bytes-push out 17)
+  (bytes-push out 0) (bytes-push out 0) (bytes-push out 0) (bytes-push out 15)
+  (bytes-push out 0) (bytes-push out 0)
+  (bytes-push out 1) (bytes-push out 1)
+  (return 0))
+
+(defn ^I32 has [^Bytes msg ^Blob text]
+  (comment "1 when `text` occurs in `msg`.")
+  (let [^I32 n (bytes-len msg) ^I32 m (blob-len text) ^:mut ^I32 i 0]
+    (while (<= (+ i m) n)
+      (let [^:mut ^I32 j 0]
+        (while (and (< j m) (== (blob-u8 (bytes-blob msg) (+ i j)) (blob-u8 text j))) (set j (+ j 1)))
+        (if (== j m) (return 1))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 same [^Cells a ^Cells b]
+  (comment "1 when two registries pack to the same bytes.")
+  (let [^Bytes pa (new-bytes) ^Bytes pb (new-bytes) ^:mut ^I32 i 0]
+    (hr-pack a pa)
+    (hr-pack b pb)
+    (if (== (bytes-len pa) 0) (return 0))
+    (if (!= (bytes-len pa) (bytes-len pb)) (return 0))
+    (while (< i (bytes-len pa))
+      (do (if (!= (blob-u8 (bytes-blob pa) i) (blob-u8 (bytes-blob pb) i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 refusal [^Bytes data ^Blob text]
+  (comment "1 when the pack of one precompiled dictionary `data` is refused")
+  (comment "naming `text`, the config untouched; 0 otherwise.")
+  (let [^Bytes pack (new-bytes) ^Cells list (new-cells) ^Cells entries (new-cells) ^Bytes msg (new-bytes)]
+    (head3 pack (text-blob "pre") 1)
+    (entry pack 5 (text-blob "pl") (text-blob "") (bytes-blob data))
+    (if (!= (rp-register (bytes-blob pack) list entries msg) 0) (return 0))
+    (if (!= (cells-len list) 0) (return 0))
+    (return (has msg text))))
+
+(defn ^I32 faulty [^I32 fault ^Blob text]
+  (let [^Bytes data (new-bytes)]
+    (trie-of (text-blob "pat") (text-blob "a1 e1 b2a ab1 bab3 2ee") 0 fault data)
+    (return (refusal data text))))
+
+(deftest test-a-precompiled-dictionary-registers-as-its-source-does
+  (comment "B21: kind 5 carries the units `hr-register` makes of a source, and")
+  (comment "registering it is the source's registration, byte for byte.")
+  (let [^Bytes data (new-bytes) ^Bytes pack (new-bytes) ^Cells list (new-cells)
+        ^Cells entries (new-cells) ^Bytes msg (new-bytes) ^Cells source (new-cells) ^Bytes m2 (new-bytes)]
+    (trie-of (text-blob "pat") (text-blob "a1 e1") 0 0 data)
+    (head3 pack (text-blob "pre") 2)
+    (entry pack 5 (text-blob "PL") (text-blob "") (bytes-blob data))
+    (entry pack 3 (text-blob "LICENSE-pl.txt") (text-blob "") (text-blob "MIT"))
+    (assert-eq (checked pack) 2 "two entries")
+    (assert-eq (rp-register (bytes-blob pack) list entries msg) 1 "registered")
+    (assert-eq (bytes-len msg) 0 "nothing said")
+    (assert-eq (breaks-after list 0) 24 "Polish hyphenates after each vowel")
+    (hr-register source (text-blob "pl") (text-blob "pat") (text-blob "a1 e1") m2)
+    (assert-eq (same source list) 1 "the registry the source makes")))
+
+(deftest test-a-precompiled-non-standard-dictionary-registers-as-its-source-does
+  (let [^Bytes data (new-bytes) ^Bytes pack (new-bytes) ^Cells list (new-cells)
+        ^Cells entries (new-cells) ^Bytes msg (new-bytes) ^Cells source (new-cells) ^Bytes m2 (new-bytes)
+        ^Blob dic (text-blob "UTF-8\nas5szon2y/sz=,2,1\nn1\n")]
+    (trie-of (text-blob "dic") dic 1 0 data)
+    (head3 pack (text-blob "pre") 1)
+    (entry pack 5 (text-blob "pl") (text-blob "") (bytes-blob data))
+    (assert-eq (rp-register (bytes-blob pack) list entries msg) 1 "registered")
+    (hr-register source (text-blob "pl") (text-blob "dic") dic m2)
+    (assert-eq (same source list) 1 "the registry the source makes, points and all")
+    (let [^Bytes d8 (new-bytes)]
+      (trie-of (text-blob "dic") dic 1 8 d8)
+      (assert-eq (refusal d8 (text-blob "has non-standard points, but")) 1
+                 "points in a dictionary that says it has none"))))
+
+(deftest test-a-malformed-precompiled-dictionary-is-refused-by-name
+  (let [^Bytes good (new-bytes)]
+    (trie-of (text-blob "pat") (text-blob "a1 e1 b2a ab1 bab3 2ee") 0 0 good)
+    (assert-eq (refusal good (text-blob "")) 0 "the well-formed one registers"))
+  (assert-eq (faulty 1 (text-blob "a unit of 64 or more, at unit 5")) 1 "a unit of 64")
+  (assert-eq (faulty 2 (text-blob "alphabet is not")) 1 "an alphabet out of order")
+  (assert-eq (faulty 3 (text-blob "outside itself")) 1 "a letter's record past the end")
+  (assert-eq (faulty 4 (text-blob "is not left-min")) 1 "a unit count that is not the units")
+  (assert-eq (faulty 5 (text-blob "of two levels")) 1 "two levels")
+  (assert-eq (faulty 6 (text-blob "is not left-min")) 1 "a non-standard flag of 2")
+  (assert-eq (faulty 7 (text-blob "not a tree in preorder")) 1 "siblings out of order")
+  (assert-eq (faulty 9 (text-blob "outside itself")) 1 "a list that runs past the end")
+  (let [^Bytes over (new-bytes)]
+    (overrun over)
+    (assert-eq (refusal over (text-blob "not a tree in preorder")) 1 "children that end before their parent says"))
+  (let [^Bytes swapped (new-bytes)]
+    (mispointed swapped)
+    (assert-eq (refusal swapped (text-blob "not a tree in preorder")) 1 "a letter's address at another letter's record"))
+  (let [^Bytes ok (new-bytes) ^Bytes deep (new-bytes)]
+    (chain 64 ok)
+    (assert-eq (refusal ok (text-blob "")) 0 "64 letters deep registers")
+    (chain 66 deep)
+    (assert-eq (refusal deep (text-blob "deeper than 64")) 1 "66 letters deep does not")))
+
+(deftest test-a-precompiled-dictionary-needs-version-3-and-no-format
+  (let [^Bytes data (new-bytes) ^Bytes p2 (new-bytes) ^Bytes pf (new-bytes)
+        ^Cells entries (new-cells) ^Bytes msg (new-bytes)]
+    (trie-of (text-blob "pat") (text-blob "a1 e1") 0 0 data)
+    (head2 p2 (text-blob "pre") 1)
+    (entry p2 5 (text-blob "pl") (text-blob "") (bytes-blob data))
+    (assert-eq (rp-check (bytes-blob p2) entries msg) -1 "refused in version 2")
+    (assert-eq (has msg (text-blob "only a version 3 pack holds")) 1 "by name")
+    (head3 pf (text-blob "pre") 1)
+    (entry pf 5 (text-blob "pl") (text-blob "pat") (bytes-blob data))
+    (assert-eq (checked pf) -1 "refused with a format")))

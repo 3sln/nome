@@ -149,7 +149,7 @@ public static class Respacktest {
         }
         if (which == 1) {
             PutRun(p, nome.Port.TextBlob("NOMEPACK"));
-            nome.Port.BytesPush(p, 3);
+            nome.Port.BytesPush(p, 4);
             nome.Port.BytesPush(p, 1);
             nome.Port.BytesPush(p, 120);
             nome.Port.BytesPush(p, 0);
@@ -273,7 +273,7 @@ public static class Respacktest {
         Polish(good);
         nome.Port.AssertEq(Checked(good), 2, "the well-formed one");
         nome.Port.AssertEq(Bad(0), -1, "an entry that is one byte");
-        nome.Port.AssertEq(Bad(1), -1, "version 3");
+        nome.Port.AssertEq(Bad(1), -1, "version 4");
         nome.Port.AssertEq(Bad(15), -1, "a segmentation dictionary in a version 1 pack");
         nome.Port.AssertEq(Bad(16), -1, "a segmentation dictionary not in icu");
         nome.Port.AssertEq(Bad(17), -1, "a segmentation dictionary for a malformed tag");
@@ -359,5 +359,323 @@ public static class Respacktest {
         nome.Port.AssertEq(Respack.RpRegister(nome.Port.BytesBlob(pack), list, entries, msg), 1, "registered");
         nome.Port.AssertEq(Positive(Segreg.SrUnits(list, nome.Port.TextBlob("lo"), units)), 1, "Lao's units");
         nome.Port.AssertEq(BreaksAfter(list, 0), 24, "and Polish beside them");
+    }
+    internal static int Head3(nome.Port.Bytes @out, byte[] name, int count) {
+        // The same in version 3, which may hold a precompiled dictionary.
+        PutRun(@out, nome.Port.TextBlob("NOMEPACK"));
+        nome.Port.BytesPush(@out, 3);
+        nome.Port.BytesPush(@out, nome.Port.BlobLen(name));
+        PutRun(@out, name);
+        nome.Port.BytesPush(@out, count / 256);
+        nome.Port.BytesPush(@out, count % 256);
+        return 0;
+    }
+    internal static int PutBe32(nome.Port.Bytes @out, int v) {
+        nome.Port.BytesPush(@out, (v / 16777216) % 256);
+        nome.Port.BytesPush(@out, (v / 65536) % 256);
+        nome.Port.BytesPush(@out, (v / 256) % 256);
+        nome.Port.BytesPush(@out, v % 256);
+        return 0;
+    }
+    internal static int TrieOf(byte[] format, byte[] source, int alt, int fault, nome.Port.Bytes @out) {
+        // A kind 5 entry's bytes for `source` as `pl` registers it, with one
+        // fault: 0 none, 1 a unit of 64, 2 the alphabet's first two letters
+        // swapped, 3 the first letter's record addressed past the end, 4 one
+        // unit fewer than it says, 5 two levels, 6 a non-standard flag of 2,
+        // 7 the first one-letter record's letter made the second's, 8 the
+        // non-standard flag 0, 9 the last record not the last of its list.
+        nome.Port.Cells list = nome.Port.NewCells();
+        nome.Port.Bytes msg = nome.Port.NewBytes();
+        nome.Port.Cells units = nome.Port.NewCells();
+        int i = 0;
+        int n = 0;
+        Hyphenreg.HrRegister(list, nome.Port.TextBlob("pl"), format, source, msg);
+        n = Hyphenreg.HrUnits(list, nome.Port.TextBlob("pl"), units);
+        if (fault == 2) {
+            int a0 = nome.Port.CellsAt(units, 1);
+            int a1 = nome.Port.CellsAt(units, 2);
+            int a2 = nome.Port.CellsAt(units, 3);
+            nome.Port.CellsSet(units, 1, nome.Port.CellsAt(units, 4));
+            nome.Port.CellsSet(units, 2, nome.Port.CellsAt(units, 5));
+            nome.Port.CellsSet(units, 3, nome.Port.CellsAt(units, 6));
+            nome.Port.CellsSet(units, 4, a0);
+            nome.Port.CellsSet(units, 5, a1);
+            nome.Port.CellsSet(units, 6, a2);
+        }
+        if (fault == 3) {
+            int roots = 1 + (3 * nome.Port.CellsAt(units, 0));
+            nome.Port.CellsSet(units, roots, 62);
+            nome.Port.CellsSet(units, roots + 1, 0);
+        }
+        if (fault == 7) {
+            int roots7 = 1 + (3 * nome.Port.CellsAt(units, 0));
+            int first = (64 * nome.Port.CellsAt(units, roots7 + 2)) + nome.Port.CellsAt(units, roots7 + 3);
+            nome.Port.CellsSet(units, first, 1);
+        }
+        if (fault == 9) {
+            nome.Port.CellsSet(units, n - 1, nome.Port.CellsAt(units, n - 1) - 1);
+        }
+        i = 0;
+        nome.Port.BytesPush(@out, 2);
+        nome.Port.BytesPush(@out, 2);
+        if (fault == 6) {
+            nome.Port.BytesPush(@out, 2);
+        } else if (fault == 8) {
+            nome.Port.BytesPush(@out, 0);
+        } else {
+            nome.Port.BytesPush(@out, alt);
+        }
+        if (fault == 5) {
+            nome.Port.BytesPush(@out, 1);
+        } else {
+            nome.Port.BytesPush(@out, 0);
+        }
+        if (fault == 4) {
+            PutBe32(@out, n + 1);
+        } else {
+            PutBe32(@out, n);
+        }
+        while (i < n) {
+            if ((fault == 1) && (i == 5)) {
+                nome.Port.BytesPush(@out, 64);
+            } else {
+                nome.Port.BytesPush(@out, nome.Port.CellsAt(units, i));
+            }
+            i += 1;
+        }
+        return n;
+    }
+    internal static int Chain(int depth, nome.Port.Bytes @out) {
+        // A hand-made trie of one letter, `a`, `depth` records deep, no entries.
+        nome.Port.BytesPush(@out, 2);
+        nome.Port.BytesPush(@out, 2);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        PutBe32(@out, 8 + (2 * depth));
+        nome.Port.BytesPush(@out, 1);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 1);
+        nome.Port.BytesPush(@out, 33);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 8);
+        int i = 0;
+        while (i < depth) {
+            nome.Port.BytesPush(@out, 0);
+            if (i == (depth - 1)) {
+                nome.Port.BytesPush(@out, 1);
+            } else {
+                nome.Port.BytesPush(@out, 3);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int Overrun(nome.Port.Bytes @out) {
+        // A hand-made trie of `a` and `b` whose `a` says its children take
+        // three units where they take two, a stray unit between them and `b`.
+        nome.Port.BytesPush(@out, 2);
+        nome.Port.BytesPush(@out, 2);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        PutBe32(@out, 23);
+        nome.Port.BytesPush(@out, 2);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 1);
+        nome.Port.BytesPush(@out, 33);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 1);
+        nome.Port.BytesPush(@out, 34);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 15);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 21);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 2);
+        nome.Port.BytesPush(@out, 3);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 1);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 1);
+        nome.Port.BytesPush(@out, 1);
+        return 0;
+    }
+    internal static int Mispointed(nome.Port.Bytes @out) {
+        // A well-formed tree of `a` and `b` whose one-letter addresses are
+        // swapped: `a` names `b`'s record and `b` names `a`'s.
+        nome.Port.BytesPush(@out, 2);
+        nome.Port.BytesPush(@out, 2);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        PutBe32(@out, 19);
+        nome.Port.BytesPush(@out, 2);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 1);
+        nome.Port.BytesPush(@out, 33);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 1);
+        nome.Port.BytesPush(@out, 34);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 17);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 15);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 1);
+        nome.Port.BytesPush(@out, 1);
+        return 0;
+    }
+    internal static int Has(nome.Port.Bytes msg, byte[] text) {
+        // 1 when `text` occurs in `msg`.
+        int n = nome.Port.BytesLen(msg);
+        int m = nome.Port.BlobLen(text);
+        int i = 0;
+        while ((i + m) <= n) {
+            int j = 0;
+            while ((j < m) && (nome.Port.BlobU8(nome.Port.BytesBlob(msg), i + j) == nome.Port.BlobU8(text, j))) {
+                j += 1;
+            }
+            if (j == m) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int Same(nome.Port.Cells a, nome.Port.Cells b) {
+        // 1 when two registries pack to the same bytes.
+        nome.Port.Bytes pa = nome.Port.NewBytes();
+        nome.Port.Bytes pb = nome.Port.NewBytes();
+        int i = 0;
+        Hyphenreg.HrPack(a, pa);
+        Hyphenreg.HrPack(b, pb);
+        if (nome.Port.BytesLen(pa) == 0) {
+            return 0;
+        }
+        if (nome.Port.BytesLen(pa) != nome.Port.BytesLen(pb)) {
+            return 0;
+        }
+        while (i < nome.Port.BytesLen(pa)) {
+            if (nome.Port.BlobU8(nome.Port.BytesBlob(pa), i) != nome.Port.BlobU8(nome.Port.BytesBlob(pb), i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int Refusal(nome.Port.Bytes data, byte[] text) {
+        // 1 when the pack of one precompiled dictionary `data` is refused
+        // naming `text`, the config untouched; 0 otherwise.
+        nome.Port.Bytes pack = nome.Port.NewBytes();
+        nome.Port.Cells list = nome.Port.NewCells();
+        nome.Port.Cells entries = nome.Port.NewCells();
+        nome.Port.Bytes msg = nome.Port.NewBytes();
+        Head3(pack, nome.Port.TextBlob("pre"), 1);
+        Entry(pack, 5, nome.Port.TextBlob("pl"), nome.Port.TextBlob(""), nome.Port.BytesBlob(data));
+        if (Respack.RpRegister(nome.Port.BytesBlob(pack), list, entries, msg) != 0) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(list) != 0) {
+            return 0;
+        }
+        return Has(msg, text);
+    }
+    internal static int Faulty(int fault, byte[] text) {
+        nome.Port.Bytes data = nome.Port.NewBytes();
+        TrieOf(nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1 e1 b2a ab1 bab3 2ee"), 0, fault, data);
+        return Refusal(data, text);
+    }
+    [Xunit.Fact]
+    public static void TestAPrecompiledDictionaryRegistersAsItsSourceDoes() {
+        // B21: kind 5 carries the units `hr-register` makes of a source, and
+        // registering it is the source's registration, byte for byte.
+        nome.Port.Bytes data = nome.Port.NewBytes();
+        nome.Port.Bytes pack = nome.Port.NewBytes();
+        nome.Port.Cells list = nome.Port.NewCells();
+        nome.Port.Cells entries = nome.Port.NewCells();
+        nome.Port.Bytes msg = nome.Port.NewBytes();
+        nome.Port.Cells source = nome.Port.NewCells();
+        nome.Port.Bytes m2 = nome.Port.NewBytes();
+        TrieOf(nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1 e1"), 0, 0, data);
+        Head3(pack, nome.Port.TextBlob("pre"), 2);
+        Entry(pack, 5, nome.Port.TextBlob("PL"), nome.Port.TextBlob(""), nome.Port.BytesBlob(data));
+        Entry(pack, 3, nome.Port.TextBlob("LICENSE-pl.txt"), nome.Port.TextBlob(""), nome.Port.TextBlob("MIT"));
+        nome.Port.AssertEq(Checked(pack), 2, "two entries");
+        nome.Port.AssertEq(Respack.RpRegister(nome.Port.BytesBlob(pack), list, entries, msg), 1, "registered");
+        nome.Port.AssertEq(nome.Port.BytesLen(msg), 0, "nothing said");
+        nome.Port.AssertEq(BreaksAfter(list, 0), 24, "Polish hyphenates after each vowel");
+        Hyphenreg.HrRegister(source, nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1 e1"), m2);
+        nome.Port.AssertEq(Same(source, list), 1, "the registry the source makes");
+    }
+    [Xunit.Fact]
+    public static void TestAPrecompiledNonStandardDictionaryRegistersAsItsSourceDoes() {
+        nome.Port.Bytes data = nome.Port.NewBytes();
+        nome.Port.Bytes pack = nome.Port.NewBytes();
+        nome.Port.Cells list = nome.Port.NewCells();
+        nome.Port.Cells entries = nome.Port.NewCells();
+        nome.Port.Bytes msg = nome.Port.NewBytes();
+        nome.Port.Cells source = nome.Port.NewCells();
+        nome.Port.Bytes m2 = nome.Port.NewBytes();
+        byte[] dic = nome.Port.TextBlob("UTF-8\nas5szon2y/sz=,2,1\nn1\n");
+        TrieOf(nome.Port.TextBlob("dic"), dic, 1, 0, data);
+        Head3(pack, nome.Port.TextBlob("pre"), 1);
+        Entry(pack, 5, nome.Port.TextBlob("pl"), nome.Port.TextBlob(""), nome.Port.BytesBlob(data));
+        nome.Port.AssertEq(Respack.RpRegister(nome.Port.BytesBlob(pack), list, entries, msg), 1, "registered");
+        Hyphenreg.HrRegister(source, nome.Port.TextBlob("pl"), nome.Port.TextBlob("dic"), dic, m2);
+        nome.Port.AssertEq(Same(source, list), 1, "the registry the source makes, points and all");
+        nome.Port.Bytes d8 = nome.Port.NewBytes();
+        TrieOf(nome.Port.TextBlob("dic"), dic, 1, 8, d8);
+        nome.Port.AssertEq(Refusal(d8, nome.Port.TextBlob("has non-standard points, but")), 1, "points in a dictionary that says it has none");
+    }
+    [Xunit.Fact]
+    public static void TestAMalformedPrecompiledDictionaryIsRefusedByName() {
+        nome.Port.Bytes good = nome.Port.NewBytes();
+        TrieOf(nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1 e1 b2a ab1 bab3 2ee"), 0, 0, good);
+        nome.Port.AssertEq(Refusal(good, nome.Port.TextBlob("")), 0, "the well-formed one registers");
+        nome.Port.AssertEq(Faulty(1, nome.Port.TextBlob("a unit of 64 or more, at unit 5")), 1, "a unit of 64");
+        nome.Port.AssertEq(Faulty(2, nome.Port.TextBlob("alphabet is not")), 1, "an alphabet out of order");
+        nome.Port.AssertEq(Faulty(3, nome.Port.TextBlob("outside itself")), 1, "a letter's record past the end");
+        nome.Port.AssertEq(Faulty(4, nome.Port.TextBlob("is not left-min")), 1, "a unit count that is not the units");
+        nome.Port.AssertEq(Faulty(5, nome.Port.TextBlob("of two levels")), 1, "two levels");
+        nome.Port.AssertEq(Faulty(6, nome.Port.TextBlob("is not left-min")), 1, "a non-standard flag of 2");
+        nome.Port.AssertEq(Faulty(7, nome.Port.TextBlob("not a tree in preorder")), 1, "siblings out of order");
+        nome.Port.AssertEq(Faulty(9, nome.Port.TextBlob("outside itself")), 1, "a list that runs past the end");
+        nome.Port.Bytes over = nome.Port.NewBytes();
+        Overrun(over);
+        nome.Port.AssertEq(Refusal(over, nome.Port.TextBlob("not a tree in preorder")), 1, "children that end before their parent says");
+        nome.Port.Bytes swapped = nome.Port.NewBytes();
+        Mispointed(swapped);
+        nome.Port.AssertEq(Refusal(swapped, nome.Port.TextBlob("not a tree in preorder")), 1, "a letter's address at another letter's record");
+        nome.Port.Bytes ok = nome.Port.NewBytes();
+        nome.Port.Bytes deep = nome.Port.NewBytes();
+        Chain(64, ok);
+        nome.Port.AssertEq(Refusal(ok, nome.Port.TextBlob("")), 0, "64 letters deep registers");
+        Chain(66, deep);
+        nome.Port.AssertEq(Refusal(deep, nome.Port.TextBlob("deeper than 64")), 1, "66 letters deep does not");
+    }
+    [Xunit.Fact]
+    public static void TestAPrecompiledDictionaryNeedsVersion3AndNoFormat() {
+        nome.Port.Bytes data = nome.Port.NewBytes();
+        nome.Port.Bytes p2 = nome.Port.NewBytes();
+        nome.Port.Bytes pf = nome.Port.NewBytes();
+        nome.Port.Cells entries = nome.Port.NewCells();
+        nome.Port.Bytes msg = nome.Port.NewBytes();
+        TrieOf(nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1 e1"), 0, 0, data);
+        Head2(p2, nome.Port.TextBlob("pre"), 1);
+        Entry(p2, 5, nome.Port.TextBlob("pl"), nome.Port.TextBlob(""), nome.Port.BytesBlob(data));
+        nome.Port.AssertEq(Respack.RpCheck(nome.Port.BytesBlob(p2), entries, msg), -1, "refused in version 2");
+        nome.Port.AssertEq(Has(msg, nome.Port.TextBlob("only a version 3 pack holds")), 1, "by name");
+        Head3(pf, nome.Port.TextBlob("pre"), 1);
+        Entry(pf, 5, nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.BytesBlob(data));
+        nome.Port.AssertEq(Checked(pf), -1, "refused with a format");
     }
 }

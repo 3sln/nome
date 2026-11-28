@@ -57,9 +57,9 @@ def check(name, ok, detail=''):
         failed.append(name)
 
 
-def pack(name, entries):
+def pack(name, entries, version=1):
     """kin/respack.kin's format, written again here, independently."""
-    out = bytearray(b'NOMEPACK\x01') + bytes([len(name)]) + name.encode() + len(entries).to_bytes(2, 'big')
+    out = bytearray(b'NOMEPACK' + bytes([version])) + bytes([len(name)]) + name.encode() + len(entries).to_bytes(2, 'big')
     for kind, key, fmt, data in entries:
         out += bytes([kind, len(key)]) + key.encode() + bytes([len(fmt)]) + fmt.encode()
         out += len(data).to_bytes(4, 'big') + data
@@ -91,8 +91,37 @@ bad = {
     'a truncated pack': fontpack.read_bytes()[:-1],
     'a face that is not the pinned one': pack('bad', [(2, 'bengali', '', flipped)]),
     'a dictionary nome refuses': pack('bad', [(1, 'pl', 'pat', b'a1 e1'), (1, 'cs', 'pat', b'a12b')]),
-    'another version': b'NOMEPACK\x03' + pack('bad', [(3, 'n', '', b'x')])[9:],
+    'another version': b'NOMEPACK\x04' + pack('bad', [(3, 'n', '', b'x')])[9:],
 }
+
+
+def entries_of(data):
+    """A pack's entries as (kind, key, format, bytes), read here independently."""
+    at = 10 + data[9]
+    count, at, out = int.from_bytes(data[at:at + 2], 'big'), at + 2, []
+    for _ in range(count):
+        kind, klen = data[at], data[at + 1]
+        key = data[at + 2:at + 2 + klen].decode()
+        at += 2 + klen
+        flen = data[at]
+        fmt = data[at + 1:at + 1 + flen].decode()
+        at += 1 + flen
+        n = int.from_bytes(data[at:at + 4], 'big')
+        out.append((kind, key, fmt, data[at + 4:at + 4 + n]))
+        at += 4 + n
+    return out
+
+
+# B21: a precompiled dictionary (kind 5) whose units are not a trie nome may
+# walk is refused at registration, by name, in every host.
+if have('hyphenation-it'):
+    trie = [e for e in entries_of(Path(path('hyphenation-it')).read_bytes()) if e[0] == 5][0][3]
+    outside = bytearray(trie)
+    outside[8 + 1 + 3 * trie[8]:8 + 1 + 3 * trie[8] + 2] = b'\x3e\x00'
+    bad['a precompiled trie that addresses a unit outside itself'] = pack('bad', [(5, 'it', '', bytes(outside))], 3)
+    bad['a precompiled trie with a unit of 64'] = pack('bad', [(5, 'it', '', trie[:20] + b'\x40' + trie[21:])], 3)
+    bad['a precompiled dictionary in a version 1 pack'] = pack('bad', [(5, 'it', '', trie)])
+
 for name, data in bad.items():
     (work / (name.replace(' ', '-') + '.nomepack')).write_bytes(data)
 

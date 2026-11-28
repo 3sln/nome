@@ -2,21 +2,21 @@
 ;; nodes are copied; use instances never become DOM clones. IDs span SVG roots
 ;; in the same HTML document. The full HTML cascade belongs to Slice 4.
 (ns nome.svginline
-  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop]]
-            [nome.port :refer [blob-u8 cells-at cells-len cells-push cells-set cells-drop]]
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop bytes-at]]
+            [nome.port :refer [blob-u8 cells-at cells-len cells-push cells-set cells-drop cells-fill]]
             [nome.dom :refer [node-count node-at node-put new-node append-child add-attr attr-at attr-put
                               nf-kind nf-start nf-span nf-parent nf-first nf-next nf-ns nf-tag nf-attrs
                               nk-document nk-element nk-text af-name af-name-span af-value af-value-span af-ns af-next]]
             [nome.svgstyle :refer [ss-stride ss-prop ss-candidate ss-decode ss-default]]
             [nome.pdfwrite :refer [pw-int pw-real]]
             [nome.vectorpath :refer [vp-error]]
-            [nome.svgdata :refer [sd-row sd-byte]]
+            [nome.svgdata :refer [sd-row sd-byte sd-is sn-style]]
             [nome.propname :refer [property-row]]
             [nome.substitute :refer [su-value su-text]]
             [nome.tags :refer [tag-svg]]
             [nome.usedtext :refer [ut-lang-attr]]
             [nome.svgasset :refer [sa-pack sa-context-set sa-unpack sa-restyle]]
-            [kin.lang :refer [defn declarefn return let set while if do + - * quot < > <= >= == != and or]]))
+            [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 (defn ^:pub ^I32 sl-root [^Cells nodes ^I32 el]
   (if (!= (node-at nodes el (nf-tag)) (tag-svg)) (return 0))
   (if (or (!= (node-at nodes el (nf-kind)) (nk-element)) (!= (node-at nodes el (nf-ns)) 2)) (return 0))
@@ -73,17 +73,225 @@
       (if (== (cells-at info 0) at)
        (let [^I32 decoded (ss-decode (bytes-blob raw) slot result (new-cells))]
         (if (!= decoded (vp-error)) (set result decoded))))) (set i (- i 1))))) (return result)))
+;; B21: WHICH OTHER ROOTS AN INLINE ROOT'S COPY CARRIES. IDs span the SVG
+;; roots of a document, so a root's copy used to carry every root in its
+;; scope -- n inline SVGs cost n copies of n roots, restyled and packed n
+;; times (an inline SVG's 0.25 s in a document of 120). Another root matters
+;; to this one's rendering in two ways only: an element of it is referenced
+;; by an id (`href="#a"`, `url(#a)`), or it holds a `<style>` -- whose rules
+;; apply across the copy, and whose structural selectors see its siblings.
+;; So when no root in the scope holds a `<style>`, the copy carries this
+;; root and, until none is added, each other root with an id a `#` could
+;; name in the attributes and text of this root or of a root already
+;; carried, the attributes of this root's HTML ancestors, or the HTML
+;; cascade's value of each style slot on an element of those roots -- the
+;; values the restyle below reads, so a sheet's or an ancestor's inherited
+;; `fill: url(#g)` counts where it applies; else every root, as before. A
+;; reference is a `#` followed by the id's code points: in an attribute or a
+;; text, each prefix of the run after a `#` up to white space or 64
+;; characters is hashed into a table (`href` takes the value whole); in a
+;; cascaded value, the run up to CSS's delimiters (white space,
+;; `( ) " ' ; , { } !`), and a backslash in it -- an escape this scan does
+;; not decode -- keeps every root. So the test only ever over-includes: an
+;; id past 64 characters or beyond ASCII, or a hash collision, keeps its
+;; root.
+
+(defn ^I32 sl-white [^I32 c]
+  (if (or (or (== c 32) (== c 9)) (or (== c 10) (or (== c 13) (== c 12)))) (return 1))
+  (return 0))
+
+(defn ^I32 sl-step [^I32 h ^I32 c]
+  (return (rem (+ (* h 31) c) 1000003)))
+
+(defn ^I32 sl-css-stop [^I32 c]
+  (comment "1 for a character that ends an unescaped fragment in CSS text.")
+  (if (== (sl-white c) 1) (return 1))
+  (if (or (or (== c 40) (== c 41)) (or (== c 34) (== c 39))) (return 1))
+  (if (or (or (== c 59) (== c 44)) (or (or (== c 123) (== c 125)) (== c 33))) (return 1))
+  (return 0))
+
+(defn ^I32 sl-css-run [^I32 h ^I32 c ^:mut ^Cells table]
+  (comment "A CSS run's next character: its hash so far, or -1 when it ends")
+  (comment "the run (its hash recorded), or -2 for a backslash.")
+  (if (== c 92) (do (cells-set table 65536 1) (return -2)))
+  (if (== (sl-css-stop c) 1) (do (cells-set table (rem h 65536) 1) (return -1)))
+  (return (sl-step h c)))
+
+(defn ^I32 sl-refs-cells [^Cells src ^I32 from ^I32 n ^:mut ^Cells table]
+  (comment "Every prefix of the run after each `#` in `src[from, n)` into `table`.")
+  (let [^:mut ^I32 i from]
+    (while (< i n)
+      (do (if (== (cells-at src i) 35)
+            (let [^:mut ^I32 h 17 ^:mut ^I32 j (+ i 1)]
+              (while (and (< j n) (< (- j i) 65))
+                (let [^I32 c (cells-at src j)]
+                  (if (== (sl-white c) 1)
+                    (set j n)
+                    (do (set h (sl-step h c))
+                        (cells-set table (rem h 65536) 1)
+                        (set j (+ j 1))))))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 sl-refs-bytes [^Bytes src ^:mut ^Cells table]
+  (comment "`sl-refs-css` over UTF-8 bytes, a byte a step: an ASCII id hashes alike.")
+  (let [^I32 n (bytes-len src) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (bytes-at src i) 35)
+            (let [^:mut ^I32 hb 17 ^:mut ^I32 jb (+ i 1)]
+              (while (< jb n)
+                (let [^I32 nb (sl-css-run hb (bytes-at src jb) table)]
+                  (if (< nb 0) (set jb (+ n 1)) (do (set hb nb) (set jb (+ jb 1))))))
+              (if (== jb n) (cells-set table (rem hb 65536) 1))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 sl-refs-attrs [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells table]
+  (comment "Each attribute value of `el` into `table`.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (let [^I32 v (attr-at attrs a (af-value))]
+        (sl-refs-cells text v (+ v (attr-at attrs a (af-value-span))) table)
+        (set a (attr-at attrs a (af-next))))))
+  (return 0))
+
+(defn ^I32 sl-refs-tree [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells table]
+  (comment "Every attribute value and text of `root`'s subtree into `table`.")
+  (let [^:mut ^I32 at root]
+    (while (>= at 0)
+      (do (if (== (node-at nodes at (nf-kind)) (nk-element))
+            (sl-refs-attrs nodes attrs text at table)
+            (if (== (node-at nodes at (nf-kind)) (nk-text))
+              (let [^I32 t (node-at nodes at (nf-start))]
+                (sl-refs-cells text t (+ t (node-at nodes at (nf-span))) table))))
+          (if (>= (node-at nodes at (nf-first)) 0)
+            (set at (node-at nodes at (nf-first)))
+            (let [^:mut ^I32 up at ^:mut ^I32 next -1]
+              (while (and (< next 0) (and (>= up 0) (!= up root)))
+                (do (set next (node-at nodes up (nf-next)))
+                    (if (< next 0) (set up (node-at nodes up (nf-parent))))))
+              (set at next))))))
+  (return 0))
+
+(defn ^I32 sl-props [^:mut ^Cells props]
+  (comment "Each style slot's CSS property row, -1 for none: looked up once a")
+  (comment "copy (`property-row` is a binary search over the names), not once")
+  (comment "an element.")
+  (let [^:mut ^I32 q 0]
+    (while (< q (ss-stride))
+      (let [^I32 word (ss-prop q) ^I32 at (sd-row 0 (* word 2)) ^I32 n (sd-row 0 (+ (* word 2) 1))
+            ^Bytes name (new-bytes) ^:mut ^I32 k 0]
+        (while (< k n) (do (bytes-push name (sd-byte 0 (+ at k))) (set k (+ k 1))))
+        (if (== q 12) (do (bytes-push name 45) (bytes-push name 120)))
+        (cells-push props (property-row (bytes-blob name) 0 (bytes-len name)))
+        (set q (+ q 1)))))
+  (return 0))
+
+(defn ^I32 sl-refs-values [^Cells nodes ^Cells style ^Cells index ^Cells cnames ^Cells ctext ^Bytes cdt
+                           ^Cells cdx ^Cells cdb ^Cells props ^I32 root ^:mut ^Cells table]
+  (comment "The cascaded value of each style slot on each element of `root`'s")
+  (comment "subtree into `table`, as CSS text.")
+  (let [^:mut ^I32 at root]
+    (while (>= at 0)
+      (do (if (== (node-at nodes at (nf-kind)) (nk-element))
+            (let [^:mut ^I32 p 0]
+              (while (< p (ss-stride))
+                (do (if (and (>= (cells-at props p) 0) (!= p 60))
+                      (let [^Bytes value (new-bytes)]
+                        (su-text style index nodes cnames ctext cdt cdx cdb at (cells-at props p) value)
+                        (sl-refs-bytes value table)))
+                    (set p (+ p 1))))))
+          (if (>= (node-at nodes at (nf-first)) 0)
+            (set at (node-at nodes at (nf-first)))
+            (let [^:mut ^I32 up at ^:mut ^I32 next -1]
+              (while (and (< next 0) (and (>= up 0) (!= up root)))
+                (do (set next (node-at nodes up (nf-next)))
+                    (if (< next 0) (set up (node-at nodes up (nf-parent))))))
+              (set at next))))))
+  (return 0))
+
+(defn ^I32 sl-id-named [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^Cells table]
+  (comment "1 when `el`'s `id` could be named by a reference in `table`.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (attr-at attrs a (af-name-span)) 2)
+            (let [^I32 np (attr-at attrs a (af-name))]
+              (if (and (== (cells-at text np) 105) (== (cells-at text (+ np 1)) 100))
+                (let [^I32 vp (attr-at attrs a (af-value)) ^I32 vn (attr-at attrs a (af-value-span))
+                      ^:mut ^I32 h 17 ^:mut ^I32 k 0]
+                  (if (or (> vn 64) (== (cells-at table 65536) 1)) (return 1))
+                  (while (< k vn)
+                    (let [^I32 c (cells-at text (+ vp k))]
+                      (if (>= c 128) (return 1))
+                      (set h (sl-step h c))
+                      (set k (+ k 1))))
+                  (if (and (> vn 0) (== (cells-at table (rem h 65536)) 1)) (return 1))))))
+          (set a (attr-at attrs a (af-next))))))
+  (return 0))
+
+(defn ^I32 sl-scan [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^Cells table]
+  (comment "Over `root`'s subtree: 2 when it holds an SVG `<style>`, else 1")
+  (comment "when an id in it could be named (`table` not empty), else 0.")
+  (let [^:mut ^I32 at root ^:mut ^I32 named 0]
+    (while (>= at 0)
+      (do (if (and (== (node-at nodes at (nf-kind)) (nk-element)) (== (node-at nodes at (nf-ns)) 2))
+            (do (if (== (sd-is text (node-at nodes at (nf-start)) (node-at nodes at (nf-span)) (sn-style)) 1)
+                  (return 2))
+                (if (and (== named 0) (> (cells-len table) 0))
+                  (set named (sl-id-named nodes attrs text at table)))))
+          (comment "Preorder: down, else along, else up and along, within `root`.")
+          (if (>= (node-at nodes at (nf-first)) 0)
+            (set at (node-at nodes at (nf-first)))
+            (let [^:mut ^I32 up at ^:mut ^I32 next -1]
+              (while (and (< next 0) (and (>= up 0) (!= up root)))
+                (do (set next (node-at nodes up (nf-next)))
+                    (if (< next 0) (set up (node-at nodes up (nf-parent))))))
+              (set at next)))))
+    (return named)))
+
 (defn ^:pub ^I32 sl-styled [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^Blob base
                              ^Cells style ^Cells index ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^:mut ^Cells out]
   (cells-drop out 0)
   (if (== (sl-root nodes root) 0) (return 0))
-  (let [^Cells own (new-cells) ^Cells oa (new-cells) ^Cells ot (new-cells) ^Cells selected (new-cells) ^:mut ^I32 el 0]
+  (let [^Cells own (new-cells) ^Cells oa (new-cells) ^Cells ot (new-cells) ^Cells selected (new-cells) ^:mut ^I32 el 0
+        ^Cells roots (new-cells) ^Cells keep (new-cells) ^:mut ^I32 styled 0 ^I32 scope (sl-scope nodes root) ^:mut ^I32 r 0
+        ^Cells props (new-cells) ^I32 cascaded (cells-len style)]
     (new-node own (nk-document) 0 0) (cells-push selected -1)
+    (sl-props props)
     (while (< el (node-count nodes))
-      (do (if (and (== (sl-root nodes el) 1) (== (sl-scope nodes el) (sl-scope nodes root)))
-            (let [^I32 copied (sl-copy nodes attrs text el root 0 own oa ot selected)]
-              (if (< copied 0) (return 0)) (append-child own 0 copied)))
+      (do (if (and (== (sl-root nodes el) 1) (== (sl-scope nodes el) scope))
+            (do (cells-push roots el)
+                (if (and (== styled 0) (== (sl-scan nodes attrs text el (new-cells)) 2)) (set styled 1))))
           (set el (+ el 1))))
+    (cells-fill keep (cells-len roots) 1)
+    (if (and (== styled 0) (> (cells-len roots) 1))
+      (let [^Cells table (new-cells) ^:mut ^I32 grew 1 ^:mut ^I32 up (node-at nodes root (nf-parent))]
+        (cells-fill table 65537 0)
+        (while (>= up 0)
+          (do (if (== (node-at nodes up (nf-kind)) (nk-element)) (sl-refs-attrs nodes attrs text up table))
+              (set up (node-at nodes up (nf-parent)))))
+        (sl-refs-tree nodes attrs text root table)
+        (if (> cascaded 0) (sl-refs-values nodes style index cnames ctext cdt cdx cdb props root table))
+        (while (< r (cells-len roots))
+          (do (if (!= (cells-at roots r) root) (cells-set keep r 0)) (set r (+ r 1))))
+        (while (== grew 1)
+          (do (set grew 0)
+              (set r 0)
+              (while (< r (cells-len roots))
+                (do (if (== (cells-at keep r) 0)
+                      (if (== (sl-scan nodes attrs text (cells-at roots r) table) 1)
+                        (do (cells-set keep r 1)
+                            (sl-refs-tree nodes attrs text (cells-at roots r) table)
+                            (if (> cascaded 0)
+                              (sl-refs-values nodes style index cnames ctext cdt cdx cdb props (cells-at roots r) table))
+                            (set grew 1))))
+                    (set r (+ r 1))))))))
+    (set r 0)
+    (while (< r (cells-len roots))
+      (do (if (== (cells-at keep r) 1)
+            (let [^I32 copied (sl-copy nodes attrs text (cells-at roots r) root 0 own oa ot selected)]
+              (if (< copied 0) (return 0)) (append-child own 0 copied)))
+          (set r (+ r 1))))
     (if (< (cells-at selected 0) 0) (return 0))
     (if (== (sa-pack own oa ot (cells-at selected 0) out) 0) (return 0))
     (if (> (cells-len style) 0)
@@ -94,13 +302,10 @@
           (let [^I32 target (cells-at selected pair) ^I32 source (cells-at selected (+ pair 1)) ^:mut ^I32 p 0]
             (if (== (node-at nodes source (nf-kind)) (nk-element))
               (while (< p (ss-stride))
-                (let [^I32 word (ss-prop p) ^I32 at (sd-row 0 (* word 2)) ^I32 n (sd-row 0 (+ (* word 2) 1))
-                      ^Bytes name (new-bytes) ^Bytes value (new-bytes) ^:mut ^I32 k 0]
-                  (while (< k n) (do (bytes-push name (sd-byte 0 (+ at k))) (set k (+ k 1))))
-                  (if (== p 12) (do (bytes-push name 45) (bytes-push name 120)))
+                (let [^Bytes value (new-bytes)]
                   ;; B17: an SVG element's transform-origin initial is `0 0`, not the
                   ;; HTML box's `50% 50%`, so only the SVG cascade (attribute, style) sets it.
-                  (let [^I32 prop (property-row (bytes-blob name) 0 (bytes-len name))]
+                  (let [^I32 prop (cells-at props p)]
                     (if (and (>= prop 0) (!= p 60))
                       (do (if (!= p 12) (cells-set ss (+ (* (+ (* target (ss-stride)) p) 6) 5) 0))
                           (if (or (or (== p 12) (== p 41)) (or (== p 33) (== p 34)))

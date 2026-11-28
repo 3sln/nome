@@ -13,6 +13,15 @@ function of the pinned members alone, so a pack's SHA-256 is pinned in the
 catalogue beside them. A pack with a word list is version 2 (kind 4
 entries); every other pack stays version 1, byte for byte what it was.
 
+PRECOMPILED DICTIONARIES (B21). A dictionary whose member is one of the ten
+bundled sources -- the ones a default build already ships compiled, as
+kin/hyphdefaults.kin -- goes in as a kind 5 entry: the trie units
+kin/scripts/hyphen.py makes of the vendored source (`bb hyphen` checks they
+are `nome.hyphenreg`'s, unit for unit), so registering the pack parses
+nothing. Such a pack is version 3. Every other dictionary stays the upstream
+file: shipping a compiled form of it is a licence question nobody has
+answered yet.
+
 Members come from the vendored copies under test/ when their digests match,
 else from `.cache/resource-packs/<sha256>`, else (unless --offline) from
 their pinned HTTPS URLs, verified by size and SHA-256 before use. Nothing
@@ -24,7 +33,34 @@ import argparse, hashlib, json, subprocess, sys
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / '.cache/resource-packs'
 VENDORED = [ROOT / 'test/hyphen', ROOT / 'test/fonts', ROOT / 'test/segment']
-KINDS = {'hyphenation': 1, 'font': 2, 'notice': 3, 'segmentation': 4}
+KINDS = {'hyphenation': 1, 'font': 2, 'notice': 3, 'segmentation': 4, 'trie': 5}
+_TRIES = None
+
+
+def tries():
+    """{catalogue id: kind 5 entry bytes} for the ten bundled dictionaries."""
+    global _TRIES
+    if _TRIES is not None:
+        return _TRIES
+    import tempfile
+    with tempfile.TemporaryDirectory() as work:
+        out = Path(work) / 'bundled.bin'
+        subprocess.run([sys.executable, str(ROOT / 'kin/scripts/hyphen.py'), str(ROOT / 'test/hyphen'),
+                        '--defaults-blob', str(out)], check=True)
+        blob = out.read_bytes()
+    count = int.from_bytes(blob[:4], 'big')
+    recs = [blob[4 + 16 * k:20 + 16 * k] for k in range(count)]
+    starts = [int.from_bytes(r[:4], 'big') for r in recs] + [len(blob)]
+    ids = {tag: rid for tag, rid in definitions()['packs']['hyphenation-bundled']['dictionaries']}
+    _TRIES = {}
+    for k, r in enumerate(recs):
+        tag = blob[int.from_bytes(r[4:8], 'big'):int.from_bytes(r[4:8], 'big') + r[8]].decode('ascii')
+        left, right, alt, levels = r[9], r[10], r[11], r[13]
+        assert levels == 0, tag
+        units = blob[starts[k]:starts[k + 1]]
+        _TRIES[ids[tag]] = bytes([left, right, alt, 0]) + len(units).to_bytes(4, 'big') + units
+    assert len(_TRIES) == len(ids)
+    return _TRIES
 
 
 def catalogue():
@@ -82,6 +118,11 @@ def fetch(url, size, sha256, offline):
     return data
 
 
+def bundled_ids(defs):
+    """The catalogue ids of the ten bundled dictionaries' sources."""
+    return {rid for _, rid in defs['packs']['hyphenation-bundled']['dictionaries']}
+
+
 def members(name, rows=None, defs=None):
     """[(kind, key, format, catalogue row or licence pin)], in pack order."""
     rows = rows or catalogue()
@@ -91,7 +132,7 @@ def members(name, rows=None, defs=None):
     for tag, rid in spec.get('dictionaries', []):
         r = rows[rid]
         assert r['kind'] == 'hyphenation' and r['use'] == 'ship', (name, rid)
-        out.append(('hyphenation', tag, r['format'], r))
+        out.append(('trie' if rid in bundled_ids(defs) else 'hyphenation', tag, r['format'], r))
     for tag, rid in spec.get('segmentation', []):
         r = rows[rid]
         assert r['kind'] == 'segmentation' and r['use'] == 'ship', (name, rid)
@@ -109,7 +150,7 @@ def notices(name, ms, offline):
     fonts = json.loads((ROOT / 'release/font-packs.json').read_text())
     seen, out = set(), []
     for kind, key, _, r in ms:
-        if kind in ('hyphenation', 'segmentation'):
+        if kind in ('hyphenation', 'trie', 'segmentation'):
             local = defs['notices'].get(r['id'])
             if local:
                 if local in seen:
@@ -133,9 +174,16 @@ def notices(name, ms, offline):
 
 
 def write(name, offline=False, rows=None):
-    """The pack's bytes (kin/respack.kin's format, version 1, or 2 with a word list)."""
+    """The pack's bytes (kin/respack.kin's format: version 1, 2 with a word list, 3 with a precompiled dictionary)."""
     ms = members(name, rows)
-    entries = [(KINDS[k], key, fmt, fetch(r['url'], r['bytes'], r['sha256'], offline)) for k, key, fmt, r in ms]
+    entries = []
+    for k, key, fmt, r in ms:
+        if k == 'trie':
+            data = fetch(r['url'], r['bytes'], r['sha256'], offline)
+            assert (ROOT / 'test/hyphen') in _VENDORED.get(r['sha256'], ROOT).parents, (name, r['id'])
+            entries.append((KINDS[k], key, '', tries()[r['id']]))
+        else:
+            entries.append((KINDS[k], key, fmt, fetch(r['url'], r['bytes'], r['sha256'], offline)))
     entries += [(KINDS['notice'], key, '', data) for key, data in notices(name, ms, offline)]
     out = bytearray(b'NOMEPACK' + bytes([version(ms)]))
     out += bytes([len(name)]) + name.encode('ascii')
@@ -148,6 +196,8 @@ def write(name, offline=False, rows=None):
 
 
 def version(ms):
+    if any(k == 'trie' for k, _, _, _ in ms):
+        return 3
     return 2 if any(k == 'segmentation' for k, _, _, _ in ms) else 1
 
 
@@ -156,13 +206,13 @@ def row(name, data, rows=None):
     ms = members(name, rows)
     tags = []
     for k, key, _, _ in ms:
-        if k in ('hyphenation', 'segmentation') and key not in tags:
+        if k in ('hyphenation', 'trie', 'segmentation') and key not in tags:
             tags.append(key)
     licences = []
     for _, _, _, r in ms:
         if r['licence'] not in licences:
             licences.append(r['licence'])
-    spec = '+'.join((f'{key}={r["id"]}' if k in ('hyphenation', 'segmentation') else r['id']) for k, key, _, r in ms)
+    spec = '+'.join((f'{key}={r["id"]}' if k in ('hyphenation', 'trie', 'segmentation') else r['id']) for k, key, _, r in ms)
     return dict(kind='pack', id='pack/' + name, tags=tags or [name], format='nomepack', bytes=len(data),
                 sha256=hashlib.sha256(data).hexdigest(), licence=' AND '.join(f'({x})' if ' ' in x else x for x in licences),
                 use='ship', version=f'nome pack v{version(ms)}', url='pack:' + spec)

@@ -3,26 +3,31 @@
 ;; embedder registers it with ONE call (`Config.Pack` and its siblings) and
 ;; the CLI fetches it with one `nome resources fetch NAME`.
 ;;
-;; THE FORMAT (version 1, and version 2 for a pack with a segmentation
-;; dictionary), every number big-endian:
+;; THE FORMAT (version 1, version 2 for a pack with a segmentation
+;; dictionary, and version 3 for one with a precompiled dictionary), every
+;; number big-endian:
 ;;
 ;;   "NOMEPACK"      eight bytes
-;;   1 or 2          the version, one byte
+;;   1, 2 or 3       the version, one byte
 ;;   n name          the pack's name, 1 to 64 of `a-z 0-9 -`
 ;;   count           two bytes, 1 to 4,096 entries
-;;   count entries:  kind (one byte: 1 hyphenation, 2 font, 3 notice, and in
-;;                              version 2 4 segmentation)
+;;   count entries:  kind (one byte: 1 hyphenation, 2 font, 3 notice, from
+;;                              version 2 4 segmentation, and in version 3 5
+;;                              a precompiled hyphenation dictionary)
 ;;                   k key      the language tag, the font pack's name or the
 ;;                              notice's file name (1 to 255 bytes)
 ;;                   f format   `tex`, `pat` or `dic` for a hyphenation
 ;;                              dictionary, `icu` for a segmentation one,
-;;                              else empty
+;;                              else empty (a precompiled one's too)
 ;;                   length     four bytes, then the entry's bytes
 ;;
 ;; and nothing after the last entry. A dictionary is the UPSTREAM FILE as
 ;; published, in an open format `nome.hyphenreg` or `nome.segreg` reads, so a
-;; pack is never a
-;; modified copy of anything; a font is a pack face nome's catalogue pins
+;; pack is never a modified copy of anything -- or (B21, kind 5) the trie
+;; units `nome.hyphenreg` makes of such a file, which a default build already
+;; ships for the ten bundled dictionaries (`hr-register-trie`: registering it
+;; parses nothing, and its units are checked before anything walks them); a
+;; font is a pack face nome's catalogue pins
 ;; (`bf-check`: length and CRC-32); a notice is the text that licenses the
 ;; entries before it. kin/scripts/respack.py and tools/resource_packs.py
 ;; write packs; nothing here does.
@@ -37,7 +42,7 @@
                                bytes-at]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-append blob-len blob-u8
                                blob-slice]]
-            [nome.hyphenreg :refer [hr-register hr-tag hr-format]]
+            [nome.hyphenreg :refer [hr-register hr-register-trie hr-tag hr-format]]
             [nome.segreg :refer [sr-register sr-format]]
             [nome.bundledfonts :refer [bf-pack-id bf-check]]
             [kin.lang :refer [defdata defn return let set while if comment do
@@ -48,7 +53,7 @@
   :data ["resource pack: "
          "it does not start with NOMEPACK"
          "it is version "
-         ", and nome reads versions 1 and 2"
+         ", and nome reads versions 1 to 3"
          "its name is not 1 to 64 of a-z, 0-9 and -"
          "it holds no entries, or more than 4,096"
          " is cut short: the pack ends inside it"
@@ -64,7 +69,9 @@
          "pack `"
          "`: "
          " is a segmentation dictionary in a format nome does not read (icu)"
-         " is a segmentation dictionary, which a version 1 pack cannot hold"]
+         " is a segmentation dictionary, which a version 1 pack cannot hold"
+         " is a precompiled dictionary, which only a version 3 pack holds"
+         " is a precompiled dictionary with a format, which it does not take"]
   :accessors {^I32 rp-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 rp-p-prefix [] (return 0))
@@ -87,12 +94,15 @@
 (defn ^I32 rp-p-colon [] (return 17))
 (defn ^I32 rp-p-seg-format [] (return 18))
 (defn ^I32 rp-p-seg-version [] (return 19))
+(defn ^I32 rp-p-trie-version [] (return 20))
+(defn ^I32 rp-p-trie-format [] (return 21))
 
 ;; The kinds, and an entry's fields as `rp-check` lists them.
 (defn ^:pub ^I32 rp-hyphenation [] (return 1))
 (defn ^:pub ^I32 rp-font [] (return 2))
 (defn ^:pub ^I32 rp-notice [] (return 3))
 (defn ^:pub ^I32 rp-segmentation [] (return 4))
+(defn ^:pub ^I32 rp-trie [] (return 5))
 (defn ^:pub ^I32 rp-stride [] (return 7))
 (defn ^:pub ^I32 rp-f-kind [] (return 0))
 (defn ^:pub ^I32 rp-f-key [] (return 1))
@@ -155,7 +165,7 @@
     (while (< i 8)
       (do (if (!= (blob-u8 pack i) (rp-magic-at i)) (return (rp-fail msg (rp-p-magic))))
           (set i (+ i 1))))
-    (if (or (< (blob-u8 pack 8) 1) (> (blob-u8 pack 8) 2))
+    (if (or (< (blob-u8 pack 8) 1) (> (blob-u8 pack 8) 3))
       (do (rp-say msg (rp-p-prefix))
           (rp-say msg (rp-p-version))
           (rp-say-int msg (blob-u8 pack 8))
@@ -187,10 +197,14 @@
                                        (blob-u8 pack (+ lp 3)))
                           ^I32 data (+ lp 4)]
                       (if (> dlen (- n data)) (return (rp-fail-entry msg k (rp-p-short))))
-                      (if (or (< kind 1) (> kind 4)) (return (rp-fail-entry msg k (rp-p-kind))))
+                      (if (or (< kind 1) (> kind 5)) (return (rp-fail-entry msg k (rp-p-kind))))
                       (if (and (== kind (rp-segmentation)) (== (blob-u8 pack 8) 1))
                         (return (rp-fail-entry msg k (rp-p-seg-version))))
+                      (if (and (== kind (rp-trie)) (< (blob-u8 pack 8) 3))
+                        (return (rp-fail-entry msg k (rp-p-trie-version))))
                       (if (== klen 0) (return (rp-fail-entry msg k (rp-p-key))))
+                      (if (and (== kind (rp-trie)) (> flen 0))
+                        (return (rp-fail-entry msg k (rp-p-trie-format))))
                       (if (and (and (!= kind (rp-hyphenation)) (!= kind (rp-segmentation))) (> flen 0))
                         (return (rp-fail-entry msg k (rp-p-stray-format))))
                       (if (== kind (rp-segmentation))
@@ -199,12 +213,13 @@
                               ^Cells slower (new-cells)]
                           (if (== (hr-tag stag slower) 0) (return (rp-fail-entry msg k (rp-p-tag))))
                           (if (< (sr-format sformat) 0) (return (rp-fail-entry msg k (rp-p-seg-format))))))
-                      (if (== kind (rp-hyphenation))
+                      (if (or (== kind (rp-hyphenation)) (== kind (rp-trie)))
                         (let [^Blob tag (blob-slice pack key (+ key klen))
                               ^Blob format (blob-slice pack fmt (+ fmt flen))
                               ^Cells lower (new-cells)]
                           (if (== (hr-tag tag lower) 0) (return (rp-fail-entry msg k (rp-p-tag))))
-                          (if (< (hr-format format) 0) (return (rp-fail-entry msg k (rp-p-format))))))
+                          (if (and (== kind (rp-hyphenation)) (< (hr-format format) 0))
+                            (return (rp-fail-entry msg k (rp-p-format))))))
                       (if (== kind (rp-font))
                         (let [^Blob name (blob-slice pack key (+ key klen))
                               ^I32 id (bf-pack-id name)]
@@ -229,6 +244,7 @@
 (defn ^I32 rp-register-one [^:mut ^Cells work ^I32 kind ^Blob tag ^Blob format ^Blob source
                             ^:mut ^Bytes why]
   (if (== kind (rp-segmentation)) (return (sr-register work tag format source why)))
+  (if (== kind (rp-trie)) (return (hr-register-trie work tag source why)))
   (return (hr-register work tag format source why)))
 
 (defn ^:pub ^I32 rp-register [^Blob pack ^:mut ^Cells list ^:mut ^Cells entries ^:mut ^Bytes msg]
@@ -243,8 +259,9 @@
       (cells-append work list 0 (cells-len list))
       (while (< k count)
         (let [^I32 e (* k (rp-stride))]
-          (if (or (== (cells-at entries (+ e (rp-f-kind))) (rp-hyphenation))
-                  (== (cells-at entries (+ e (rp-f-kind))) (rp-segmentation)))
+          (if (or (or (== (cells-at entries (+ e (rp-f-kind))) (rp-hyphenation))
+                      (== (cells-at entries (+ e (rp-f-kind))) (rp-segmentation)))
+                  (== (cells-at entries (+ e (rp-f-kind))) (rp-trie)))
             (let [^I32 key (cells-at entries (+ e (rp-f-key)))
                   ^I32 fmt (cells-at entries (+ e (rp-f-format)))
                   ^I32 data (cells-at entries (+ e (rp-f-data)))

@@ -134,6 +134,262 @@ func slFontScalar(nodes *port.Cells, style *port.Cells, index *port.Cells, cname
 	return result
 }
 
+func slWhite(c int32) int32 {
+	if ((c == 32) || (c == 9)) || ((c == 10) || ((c == 13) || (c == 12))) {
+		return 1
+	}
+	return 0
+}
+
+func slStep(h int32, c int32) int32 {
+	return ((h * 31) + c) % 1000003
+}
+
+func slCssStop(c int32) int32 {
+	// 1 for a character that ends an unescaped fragment in CSS text.
+	if slWhite(c) == 1 {
+		return 1
+	}
+	if ((c == 40) || (c == 41)) || ((c == 34) || (c == 39)) {
+		return 1
+	}
+	if ((c == 59) || (c == 44)) || (((c == 123) || (c == 125)) || (c == 33)) {
+		return 1
+	}
+	return 0
+}
+
+func slCssRun(h int32, c int32, table *port.Cells) int32 {
+	tableV := table.V
+	// A CSS run's next character: its hash so far, or -1 when it ends
+	// the run (its hash recorded), or -2 for a backslash.
+	if c == 92 {
+		tableV[65536] = 1
+		return -2
+	}
+	if slCssStop(c) == 1 {
+		tableV[h%65536] = 1
+		return -1
+	}
+	return slStep(h, c)
+}
+
+func slRefsCells(src *port.Cells, from int32, n int32, table *port.Cells) int32 {
+	srcV := src.V
+	tableV := table.V
+	// Every prefix of the run after each `#` in `src[from, n)` into `table`.
+	var i int32 = from
+	for i < n {
+		if srcV[i] == 35 {
+			var h int32 = 17
+			var j int32 = i + 1
+			for (j < n) && ((j - i) < 65) {
+				var c int32 = srcV[j]
+				if slWhite(c) == 1 {
+					j = n
+				} else {
+					h = slStep(h, c)
+					tableV[h%65536] = 1
+					j += 1
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func slRefsBytes(src *port.Bytes, table *port.Cells) int32 {
+	tableV := table.V
+	// `sl-refs-css` over UTF-8 bytes, a byte a step: an ASCII id hashes alike.
+	var n int32 = port.BytesLen(src)
+	var i int32 = 0
+	for i < n {
+		if port.BytesAt(src, i) == 35 {
+			var hb int32 = 17
+			var jb int32 = i + 1
+			for jb < n {
+				var nb int32 = slCssRun(hb, port.BytesAt(src, jb), table)
+				if nb < 0 {
+					jb = n + 1
+				} else {
+					hb = nb
+					jb += 1
+				}
+			}
+			if jb == n {
+				tableV[hb%65536] = 1
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func slRefsAttrs(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, table *port.Cells) int32 {
+	// Each attribute value of `el` into `table`.
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for a >= 0 {
+		var v int32 = dom.AttrAt(attrs, a, dom.AfValue())
+		slRefsCells(text, v, v+dom.AttrAt(attrs, a, dom.AfValueSpan()), table)
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return 0
+}
+
+func slRefsTree(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, table *port.Cells) int32 {
+	// Every attribute value and text of `root`'s subtree into `table`.
+	var at int32 = root
+	for at >= 0 {
+		if dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkElement() {
+			slRefsAttrs(nodes, attrs, text, at, table)
+		} else if dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkText() {
+			var t int32 = dom.NodeAt(nodes, at, dom.NfStart())
+			slRefsCells(text, t, t+dom.NodeAt(nodes, at, dom.NfSpan()), table)
+		}
+		if dom.NodeAt(nodes, at, dom.NfFirst()) >= 0 {
+			at = dom.NodeAt(nodes, at, dom.NfFirst())
+		} else {
+			var up int32 = at
+			var next int32 = -1
+			for (next < 0) && ((up >= 0) && (up != root)) {
+				next = dom.NodeAt(nodes, up, dom.NfNext())
+				if next < 0 {
+					up = dom.NodeAt(nodes, up, dom.NfParent())
+				}
+			}
+			at = next
+		}
+	}
+	return 0
+}
+
+func slProps(props *port.Cells) int32 {
+	// Each style slot's CSS property row, -1 for none: looked up once a
+	// copy (`property-row` is a binary search over the names), not once
+	// an element.
+	var q int32 = 0
+	for q < svgstyle.SsStride() {
+		var word int32 = svgstyle.SsProp(q)
+		var at int32 = svgdata.SdRows[word*2]
+		var n int32 = svgdata.SdRows[(word*2)+1]
+		var name *port.Bytes = port.NewBytes()
+		var k int32 = 0
+		for k < n {
+			port.BytesPush(name, svgdata.SdWords[at+k])
+			k += 1
+		}
+		if q == 12 {
+			port.BytesPush(name, 45)
+			port.BytesPush(name, 120)
+		}
+		port.CellsPush(props, propname.PropertyRow(port.BytesBlob(name), 0, port.BytesLen(name)))
+		q += 1
+	}
+	return 0
+}
+
+func slRefsValues(nodes *port.Cells, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, props *port.Cells, root int32, table *port.Cells) int32 {
+	propsV := props.V
+	// The cascaded value of each style slot on each element of `root`'s
+	// subtree into `table`, as CSS text.
+	var at int32 = root
+	for at >= 0 {
+		if dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkElement() {
+			var p int32 = 0
+			for p < svgstyle.SsStride() {
+				if (propsV[p] >= 0) && (p != 60) {
+					var value *port.Bytes = port.NewBytes()
+					substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, propsV[p], value)
+					slRefsBytes(value, table)
+				}
+				p += 1
+			}
+		}
+		if dom.NodeAt(nodes, at, dom.NfFirst()) >= 0 {
+			at = dom.NodeAt(nodes, at, dom.NfFirst())
+		} else {
+			var up int32 = at
+			var next int32 = -1
+			for (next < 0) && ((up >= 0) && (up != root)) {
+				next = dom.NodeAt(nodes, up, dom.NfNext())
+				if next < 0 {
+					up = dom.NodeAt(nodes, up, dom.NfParent())
+				}
+			}
+			at = next
+		}
+	}
+	return 0
+}
+
+func slIdNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, table *port.Cells) int32 {
+	textV := text.V
+	tableV := table.V
+	// 1 when `el`'s `id` could be named by a reference in `table`.
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for a >= 0 {
+		if dom.AttrAt(attrs, a, dom.AfNameSpan()) == 2 {
+			var np int32 = dom.AttrAt(attrs, a, dom.AfName())
+			if (textV[np] == 105) && (textV[np+1] == 100) {
+				var vp int32 = dom.AttrAt(attrs, a, dom.AfValue())
+				var vn int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
+				var h int32 = 17
+				var k int32 = 0
+				if (vn > 64) || (tableV[65536] == 1) {
+					return 1
+				}
+				for k < vn {
+					var c int32 = textV[vp+k]
+					if c >= 128 {
+						return 1
+					}
+					h = slStep(h, c)
+					k += 1
+				}
+				if (vn > 0) && (tableV[h%65536] == 1) {
+					return 1
+				}
+			}
+		}
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return 0
+}
+
+func slScan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, table *port.Cells) int32 {
+	tableV := table.V
+	// Over `root`'s subtree: 2 when it holds an SVG `<style>`, else 1
+	// when an id in it could be named (`table` not empty), else 0.
+	var at int32 = root
+	var named int32 = 0
+	for at >= 0 {
+		if (dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, at, dom.NfNs()) == 2) {
+			if svgdata.SdIs(text, dom.NodeAt(nodes, at, dom.NfStart()), dom.NodeAt(nodes, at, dom.NfSpan()), svgdata.SnStyle()) == 1 {
+				return 2
+			}
+			if (named == 0) && (int32(len(tableV)) > 0) {
+				named = slIdNamed(nodes, attrs, text, at, table)
+			}
+		}
+		// Preorder: down, else along, else up and along, within `root`.
+		if dom.NodeAt(nodes, at, dom.NfFirst()) >= 0 {
+			at = dom.NodeAt(nodes, at, dom.NfFirst())
+		} else {
+			var up int32 = at
+			var next int32 = -1
+			for (next < 0) && ((up >= 0) && (up != root)) {
+				next = dom.NodeAt(nodes, up, dom.NfNext())
+				if next < 0 {
+					up = dom.NodeAt(nodes, up, dom.NfParent())
+				}
+			}
+			at = next
+		}
+	}
+	return named
+}
+
 func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, base []byte, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, out *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	if SlRoot(nodes, root) == 0 {
@@ -144,17 +400,75 @@ func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 	var ot *port.Cells = port.NewCells()
 	var selected *port.Cells = port.NewCells()
 	var el int32 = 0
+	var roots *port.Cells = port.NewCells()
+	var keep *port.Cells = port.NewCells()
+	var styled int32 = 0
+	var scope int32 = slScope(nodes, root)
+	var r int32 = 0
+	var props *port.Cells = port.NewCells()
+	var cascaded int32 = port.CellsLen(style)
 	dom.NewNode(own, dom.NkDocument(), 0, 0)
 	port.CellsPush(selected, -1)
+	slProps(props)
 	for el < dom.NodeCount(nodes) {
-		if (SlRoot(nodes, el) == 1) && (slScope(nodes, el) == slScope(nodes, root)) {
-			var copied int32 = slCopy(nodes, attrs, text, el, root, 0, own, oa, ot, selected)
+		if (SlRoot(nodes, el) == 1) && (slScope(nodes, el) == scope) {
+			port.CellsPush(roots, el)
+			if (styled == 0) && (slScan(nodes, attrs, text, el, port.NewCells()) == 2) {
+				styled = 1
+			}
+		}
+		el += 1
+	}
+	port.CellsFill(keep, port.CellsLen(roots), 1)
+	if (styled == 0) && (port.CellsLen(roots) > 1) {
+		var table *port.Cells = port.NewCells()
+		var grew int32 = 1
+		var up int32 = dom.NodeAt(nodes, root, dom.NfParent())
+		port.CellsFill(table, 65537, 0)
+		for up >= 0 {
+			if dom.NodeAt(nodes, up, dom.NfKind()) == dom.NkElement() {
+				slRefsAttrs(nodes, attrs, text, up, table)
+			}
+			up = dom.NodeAt(nodes, up, dom.NfParent())
+		}
+		slRefsTree(nodes, attrs, text, root, table)
+		if cascaded > 0 {
+			slRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, root, table)
+		}
+		for r < port.CellsLen(roots) {
+			if port.CellsAt(roots, r) != root {
+				port.CellsSet(keep, r, 0)
+			}
+			r += 1
+		}
+		for grew == 1 {
+			grew = 0
+			r = 0
+			for r < port.CellsLen(roots) {
+				if port.CellsAt(keep, r) == 0 {
+					if slScan(nodes, attrs, text, port.CellsAt(roots, r), table) == 1 {
+						port.CellsSet(keep, r, 1)
+						slRefsTree(nodes, attrs, text, port.CellsAt(roots, r), table)
+						if cascaded > 0 {
+							slRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, port.CellsAt(roots, r), table)
+						}
+						grew = 1
+					}
+				}
+				r += 1
+			}
+		}
+	}
+	r = 0
+	for r < port.CellsLen(roots) {
+		if port.CellsAt(keep, r) == 1 {
+			var copied int32 = slCopy(nodes, attrs, text, port.CellsAt(roots, r), root, 0, own, oa, ot, selected)
 			if copied < 0 {
 				return 0
 			}
 			dom.AppendChild(own, 0, copied)
 		}
-		el += 1
+		r += 1
 	}
 	if port.CellsAt(selected, 0) < 0 {
 		return 0
@@ -176,21 +490,8 @@ func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 			var p int32 = 0
 			if dom.NodeAt(nodes, source, dom.NfKind()) == dom.NkElement() {
 				for p < svgstyle.SsStride() {
-					var word int32 = svgstyle.SsProp(p)
-					var at int32 = svgdata.SdRows[word*2]
-					var n int32 = svgdata.SdRows[(word*2)+1]
-					var name *port.Bytes = port.NewBytes()
 					var value *port.Bytes = port.NewBytes()
-					var k int32 = 0
-					for k < n {
-						port.BytesPush(name, svgdata.SdWords[at+k])
-						k += 1
-					}
-					if p == 12 {
-						port.BytesPush(name, 45)
-						port.BytesPush(name, 120)
-					}
-					var prop int32 = propname.PropertyRow(port.BytesBlob(name), 0, port.BytesLen(name))
+					var prop int32 = port.CellsAt(props, p)
 					if (prop >= 0) && (p != 60) {
 						if p != 12 {
 							port.CellsSet(ss, (((target*svgstyle.SsStride())+p)*6)+5, 0)

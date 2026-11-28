@@ -523,6 +523,9 @@ func LbPrepare(text *port.Cells, memo *port.Cells) int32 {
 	port.CellsDrop(memo, 0)
 	var n int32 = int32(len(textV))
 	var i int32 = 0
+	// B21: the table's size is known, so it is allocated once, not grown
+	// a doubling at a time (5% of a 192-chapter book's Go CPU went to that).
+	port.CellsReserve(memo, n*lbMemoStride())
 	for i < n {
 		var raw int32 = LbClass(textV[i])
 		var base int32 = -1

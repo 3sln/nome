@@ -123,6 +123,242 @@ pub(crate) fn sl_font_scalar(nodes: &mut crate::port::Cells, style: &mut crate::
     }
     return result;
 }
+pub(crate) fn sl_white(c: i32) -> i32 {
+    if ((c == 32) || (c == 9)) || ((c == 10) || ((c == 13) || (c == 12))) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sl_step(h: i32, c: i32) -> i32 {
+    return ((h * 31) + c) % 1000003;
+}
+pub(crate) fn sl_css_stop(c: i32) -> i32 {
+    // 1 for a character that ends an unescaped fragment in CSS text.
+    if sl_white(c) == 1 {
+        return 1;
+    }
+    if ((c == 40) || (c == 41)) || ((c == 34) || (c == 39)) {
+        return 1;
+    }
+    if ((c == 59) || (c == 44)) || (((c == 123) || (c == 125)) || (c == 33)) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sl_css_run(h: i32, c: i32, mut table: &mut crate::port::Cells) -> i32 {
+    // A CSS run's next character: its hash so far, or -1 when it ends
+    // the run (its hash recorded), or -2 for a backslash.
+    if c == 92 {
+        crate::port::cells_set(table, 65536, 1);
+        return -2;
+    }
+    if sl_css_stop(c) == 1 {
+        crate::port::cells_set(table, h % 65536, 1);
+        return -1;
+    }
+    return sl_step(h, c);
+}
+pub(crate) fn sl_refs_cells(src: &mut crate::port::Cells, from: i32, n: i32, mut table: &mut crate::port::Cells) -> i32 {
+    // Every prefix of the run after each `#` in `src[from, n)` into `table`.
+    let mut i: i32 = from;
+    while i < n {
+        if crate::port::cells_at(src, i) == 35 {
+            let mut h: i32 = 17;
+            let mut j: i32 = i + 1;
+            while (j < n) && ((j - i) < 65) {
+                let c: i32 = crate::port::cells_at(src, j);
+                if sl_white(c) == 1 {
+                    j = n;
+                } else {
+                    h = sl_step(h, c);
+                    crate::port::cells_set(table, h % 65536, 1);
+                    j += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn sl_refs_bytes(src: &mut Vec<u8>, mut table: &mut crate::port::Cells) -> i32 {
+    // `sl-refs-css` over UTF-8 bytes, a byte a step: an ASCII id hashes alike.
+    let n: i32 = (src).len() as i32;
+    let mut i: i32 = 0;
+    while i < n {
+        if ((src)[(i) as usize] as i32) == 35 {
+            let mut hb: i32 = 17;
+            let mut jb: i32 = i + 1;
+            while jb < n {
+                let nb: i32 = sl_css_run(hb, (src)[(jb) as usize] as i32, table);
+                if nb < 0 {
+                    jb = n + 1;
+                } else {
+                    hb = nb;
+                    jb += 1;
+                }
+            }
+            if jb == n {
+                crate::port::cells_set(table, hb % 65536, 1);
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn sl_refs_attrs(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut table: &mut crate::port::Cells) -> i32 {
+    // Each attribute value of `el` into `table`.
+    let mut a: i32 = node_at(nodes, el, nf_attrs());
+    while a >= 0 {
+        let v: i32 = attr_at(attrs, a, af_value());
+        sl_refs_cells(text, v, v + attr_at(attrs, a, af_value_span()), table);
+        a = attr_at(attrs, a, af_next());
+    }
+    return 0;
+}
+pub(crate) fn sl_refs_tree(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut table: &mut crate::port::Cells) -> i32 {
+    // Every attribute value and text of `root`'s subtree into `table`.
+    let mut at: i32 = root;
+    while at >= 0 {
+        if node_at(nodes, at, nf_kind()) == nk_element() {
+            sl_refs_attrs(nodes, attrs, text, at, table);
+        } else if node_at(nodes, at, nf_kind()) == nk_text() {
+            let t: i32 = node_at(nodes, at, nf_start());
+            sl_refs_cells(text, t, t + node_at(nodes, at, nf_span()), table);
+        }
+        if node_at(nodes, at, nf_first()) >= 0 {
+            at = node_at(nodes, at, nf_first());
+        } else {
+            let mut up: i32 = at;
+            let mut next: i32 = -1;
+            while (next < 0) && ((up >= 0) && (up != root)) {
+                next = node_at(nodes, up, nf_next());
+                if next < 0 {
+                    up = node_at(nodes, up, nf_parent());
+                }
+            }
+            at = next;
+        }
+    }
+    return 0;
+}
+pub(crate) fn sl_props(mut props: &mut crate::port::Cells) -> i32 {
+    // Each style slot's CSS property row, -1 for none: looked up once a
+    // copy (`property-row` is a binary search over the names), not once
+    // an element.
+    let mut q: i32 = 0;
+    while q < ss_stride() {
+        let word: i32 = ss_prop(q);
+        let at: i32 = SD_ROWS[(word * 2) as usize];
+        let n: i32 = SD_ROWS[((word * 2) + 1) as usize];
+        let name: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let mut k: i32 = 0;
+        while k < n {
+            crate::port::bytes_push(name, SD_WORDS[(at + k) as usize]);
+            k += 1;
+        }
+        if q == 12 {
+            crate::port::bytes_push(name, 45);
+            crate::port::bytes_push(name, 120);
+        }
+        crate::port::cells_push(props, property_row(&(name)[..], 0, (name).len() as i32));
+        q += 1;
+    }
+    return 0;
+}
+pub(crate) fn sl_refs_values(nodes: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, props: &mut crate::port::Cells, root: i32, mut table: &mut crate::port::Cells) -> i32 {
+    // The cascaded value of each style slot on each element of `root`'s
+    // subtree into `table`, as CSS text.
+    let mut at: i32 = root;
+    while at >= 0 {
+        if node_at(nodes, at, nf_kind()) == nk_element() {
+            let mut p: i32 = 0;
+            while p < ss_stride() {
+                if (crate::port::cells_at(props, p) >= 0) && (p != 60) {
+                    let value: &mut Vec<u8> = &mut Vec::<u8>::new();
+                    su_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, crate::port::cells_at(props, p), value);
+                    sl_refs_bytes(value, table);
+                }
+                p += 1;
+            }
+        }
+        if node_at(nodes, at, nf_first()) >= 0 {
+            at = node_at(nodes, at, nf_first());
+        } else {
+            let mut up: i32 = at;
+            let mut next: i32 = -1;
+            while (next < 0) && ((up >= 0) && (up != root)) {
+                next = node_at(nodes, up, nf_next());
+                if next < 0 {
+                    up = node_at(nodes, up, nf_parent());
+                }
+            }
+            at = next;
+        }
+    }
+    return 0;
+}
+pub(crate) fn sl_id_named(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, table: &mut crate::port::Cells) -> i32 {
+    // 1 when `el`'s `id` could be named by a reference in `table`.
+    let mut a: i32 = node_at(nodes, el, nf_attrs());
+    while a >= 0 {
+        if attr_at(attrs, a, af_name_span()) == 2 {
+            let np: i32 = attr_at(attrs, a, af_name());
+            if (crate::port::cells_at(text, np) == 105) && (crate::port::cells_at(text, np + 1) == 100) {
+                let vp: i32 = attr_at(attrs, a, af_value());
+                let vn: i32 = attr_at(attrs, a, af_value_span());
+                let mut h: i32 = 17;
+                let mut k: i32 = 0;
+                if (vn > 64) || (crate::port::cells_at(table, 65536) == 1) {
+                    return 1;
+                }
+                while k < vn {
+                    let c: i32 = crate::port::cells_at(text, vp + k);
+                    if c >= 128 {
+                        return 1;
+                    }
+                    h = sl_step(h, c);
+                    k += 1;
+                }
+                if (vn > 0) && (crate::port::cells_at(table, h % 65536) == 1) {
+                    return 1;
+                }
+            }
+        }
+        a = attr_at(attrs, a, af_next());
+    }
+    return 0;
+}
+pub(crate) fn sl_scan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, table: &mut crate::port::Cells) -> i32 {
+    // Over `root`'s subtree: 2 when it holds an SVG `<style>`, else 1
+    // when an id in it could be named (`table` not empty), else 0.
+    let mut at: i32 = root;
+    let mut named: i32 = 0;
+    while at >= 0 {
+        if (node_at(nodes, at, nf_kind()) == nk_element()) && (node_at(nodes, at, nf_ns()) == 2) {
+            if sd_is(text, node_at(nodes, at, nf_start()), node_at(nodes, at, nf_span()), sn_style()) == 1 {
+                return 2;
+            }
+            if (named == 0) && (crate::port::cells_len(table) > 0) {
+                named = sl_id_named(nodes, attrs, text, at, table);
+            }
+        }
+        // Preorder: down, else along, else up and along, within `root`.
+        if node_at(nodes, at, nf_first()) >= 0 {
+            at = node_at(nodes, at, nf_first());
+        } else {
+            let mut up: i32 = at;
+            let mut next: i32 = -1;
+            while (next < 0) && ((up >= 0) && (up != root)) {
+                next = node_at(nodes, up, nf_next());
+                if next < 0 {
+                    up = node_at(nodes, up, nf_parent());
+                }
+            }
+            at = next;
+        }
+    }
+    return named;
+}
 pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, base: &[u8], style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     if sl_root(nodes, root) == 0 {
@@ -133,17 +369,75 @@ pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
     let ot: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let selected: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut el: i32 = 0;
+    let roots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keep: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut styled: i32 = 0;
+    let scope: i32 = sl_scope(nodes, root);
+    let mut r: i32 = 0;
+    let props: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cascaded: i32 = crate::port::cells_len(style);
     new_node(own, nk_document(), 0, 0);
     crate::port::cells_push(selected, -1);
+    sl_props(props);
     while el < node_count(nodes) {
-        if (sl_root(nodes, el) == 1) && (sl_scope(nodes, el) == sl_scope(nodes, root)) {
-            let copied: i32 = sl_copy(nodes, attrs, text, el, root, 0, own, oa, ot, selected);
+        if (sl_root(nodes, el) == 1) && (sl_scope(nodes, el) == scope) {
+            crate::port::cells_push(roots, el);
+            if (styled == 0) && (sl_scan(nodes, attrs, text, el, &mut crate::port::Cells::new()) == 2) {
+                styled = 1;
+            }
+        }
+        el += 1;
+    }
+    crate::port::cells_fill(keep, crate::port::cells_len(roots), 1);
+    if (styled == 0) && (crate::port::cells_len(roots) > 1) {
+        let table: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut grew: i32 = 1;
+        let mut up: i32 = node_at(nodes, root, nf_parent());
+        crate::port::cells_fill(table, 65537, 0);
+        while up >= 0 {
+            if node_at(nodes, up, nf_kind()) == nk_element() {
+                sl_refs_attrs(nodes, attrs, text, up, table);
+            }
+            up = node_at(nodes, up, nf_parent());
+        }
+        sl_refs_tree(nodes, attrs, text, root, table);
+        if cascaded > 0 {
+            sl_refs_values(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, root, table);
+        }
+        while r < crate::port::cells_len(roots) {
+            if crate::port::cells_at(roots, r) != root {
+                crate::port::cells_set(keep, r, 0);
+            }
+            r += 1;
+        }
+        while grew == 1 {
+            grew = 0;
+            r = 0;
+            while r < crate::port::cells_len(roots) {
+                if crate::port::cells_at(keep, r) == 0 {
+                    if sl_scan(nodes, attrs, text, crate::port::cells_at(roots, r), table) == 1 {
+                        crate::port::cells_set(keep, r, 1);
+                        sl_refs_tree(nodes, attrs, text, crate::port::cells_at(roots, r), table);
+                        if cascaded > 0 {
+                            sl_refs_values(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, crate::port::cells_at(roots, r), table);
+                        }
+                        grew = 1;
+                    }
+                }
+                r += 1;
+            }
+        }
+    }
+    r = 0;
+    while r < crate::port::cells_len(roots) {
+        if crate::port::cells_at(keep, r) == 1 {
+            let copied: i32 = sl_copy(nodes, attrs, text, crate::port::cells_at(roots, r), root, 0, own, oa, ot, selected);
             if copied < 0 {
                 return 0;
             }
             append_child(own, 0, copied);
         }
-        el += 1;
+        r += 1;
     }
     if crate::port::cells_at(selected, 0) < 0 {
         return 0;
@@ -165,21 +459,8 @@ pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
             let mut p: i32 = 0;
             if node_at(nodes, source, nf_kind()) == nk_element() {
                 while p < ss_stride() {
-                    let word: i32 = ss_prop(p);
-                    let at: i32 = SD_ROWS[(word * 2) as usize];
-                    let n: i32 = SD_ROWS[((word * 2) + 1) as usize];
-                    let name: &mut Vec<u8> = &mut Vec::<u8>::new();
                     let value: &mut Vec<u8> = &mut Vec::<u8>::new();
-                    let mut k: i32 = 0;
-                    while k < n {
-                        crate::port::bytes_push(name, SD_WORDS[(at + k) as usize]);
-                        k += 1;
-                    }
-                    if p == 12 {
-                        crate::port::bytes_push(name, 45);
-                        crate::port::bytes_push(name, 120);
-                    }
-                    let prop: i32 = property_row(&(name)[..], 0, (name).len() as i32);
+                    let prop: i32 = crate::port::cells_at(props, p);
                     if (prop >= 0) && (p != 60) {
                         if p != 12 {
                             crate::port::cells_set(ss, (((target * ss_stride()) + p) * 6) + 5, 0);

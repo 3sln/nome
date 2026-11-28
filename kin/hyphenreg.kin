@@ -99,7 +99,16 @@
          "a dictionary of two levels (NEXTLEVEL) has a non-standard pattern, which nome reads in one level only"
          "NOHYPHEN names more than 255 strings or one of more than 255 characters"
          "the first level has NOHYPHEN strings but no patterns"
-         "COMPOUNDLEFTHYPHENMIN or COMPOUNDRIGHTHYPHENMIN is not a number from 0 to 63"]
+         "COMPOUNDLEFTHYPHENMIN or COMPOUNDRIGHTHYPHENMIN is not a number from 0 to 63"
+         "a precompiled dictionary is not left-min, right-min, a non-standard flag of 0 or 1, levels and its unit count, then exactly that many units"
+         "a precompiled dictionary of two levels, which nome registers from its source only"
+         "a precompiled trie has a unit of 64 or more, at unit "
+         "a precompiled trie's alphabet is not 1 to 4,095 Unicode scalar values in ascending order"
+         "a precompiled trie addresses a unit outside itself"
+         "a precompiled trie's records are not a tree in preorder (a list of siblings that is out of order, names a letter outside the alphabet, or does not end where its parent says)"
+         "a precompiled trie is deeper than 64 letters"
+         "a precompiled trie's entry has non-standard points, but the dictionary says it has none"
+         "a precompiled trie's non-standard point adds a character that is not a Unicode scalar value"]
   :accessors {^I32 hr-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 hr-p-prefix [] (return 0))
@@ -138,6 +147,15 @@
 (defn ^I32 hr-p-nohyphen [] (return 33))
 (defn ^I32 hr-p-nohyphen-alone [] (return 34))
 (defn ^I32 hr-p-compound-minima [] (return 35))
+(defn ^I32 hr-p-t-layout [] (return 36))
+(defn ^I32 hr-p-t-levels [] (return 37))
+(defn ^I32 hr-p-t-unit [] (return 38))
+(defn ^I32 hr-p-t-alphabet [] (return 39))
+(defn ^I32 hr-p-t-outside [] (return 40))
+(defn ^I32 hr-p-t-tree [] (return 41))
+(defn ^I32 hr-p-t-deep [] (return 42))
+(defn ^I32 hr-p-t-points [] (return 43))
+(defn ^I32 hr-p-t-insert [] (return 44))
 
 ;; The formats, as `hr-format` answers them.
 (defn ^:pub ^I32 hr-tex [] (return 1))
@@ -1438,6 +1456,29 @@
   (if (== (cells-at list (+ (+ at 2) (cells-at list (+ at 1)))) 0) (return 1))
   (return 0))
 
+(defn ^I32 hr-refuse [^:mut ^Bytes msg ^Blob tag ^Bytes why]
+  (comment "A registration's refusal onto `msg`: the tag, then `why`. 0.")
+  (let [^:mut ^I32 b 0]
+    (hr-say msg (hr-p-prefix))
+    (while (< b (blob-len tag)) (do (bytes-push msg (blob-u8 tag b)) (set b (+ b 1))))
+    (hr-say msg (hr-p-colon))
+    (let [^:mut ^I32 w 0 ^I32 wn (bytes-len why)]
+      (while (< w wn)
+        (do (bytes-push msg (bytes-at why w)) (set w (+ w 1))))))
+  (return 0))
+
+(defn ^I32 hr-drop-tag [^:mut ^Cells list ^Cells lower]
+  (comment "Drop a dictionary already registered for the tag, keep the rest.")
+  (let [^Cells kept (new-cells) ^:mut ^I32 at 0]
+    (while (< at (cells-len list))
+      (let [^I32 size (cells-at list at)]
+        (if (or (== (hr-same-tag list at lower) 0) (== (hr-seg-record list at) 1))
+          (cells-append kept list at (+ size 1)))
+        (set at (+ (+ at size) 1))))
+    (cells-drop list 0)
+    (cells-append list kept 0 (cells-len kept)))
+  (return 0))
+
 (defn ^:pub ^I32 hr-register [^:mut ^Cells list ^Blob tag ^Blob format ^Blob source
                               ^:mut ^Bytes msg]
   (comment "Registers a dictionary for `tag` in `list`, the config's registry,")
@@ -1464,24 +1505,8 @@
       (if (< (hr-build nodes pats vals alts units why) 0) (set failed 1)))
     (if (and (== failed 0) (== (cells-at levels 0) 1))
       (if (< (hr-build nodes2 pats2 vals2 alts2 units2 why) 0) (set failed 1)))
-    (if (== failed 1)
-      (let [^:mut ^I32 b 0]
-        (hr-say msg (hr-p-prefix))
-        (while (< b (blob-len tag)) (do (bytes-push msg (blob-u8 tag b)) (set b (+ b 1))))
-        (hr-say msg (hr-p-colon))
-        (let [^:mut ^I32 w 0 ^I32 wn (bytes-len why)]
-          (while (< w wn)
-            (do (bytes-push msg (bytes-at why w)) (set w (+ w 1)))))
-        (return 0)))
-    (comment "Drop a dictionary already registered for the tag, keep the rest.")
-    (let [^Cells kept (new-cells) ^:mut ^I32 at 0]
-      (while (< at (cells-len list))
-        (let [^I32 size (cells-at list at)]
-          (if (or (== (hr-same-tag list at lower) 0) (== (hr-seg-record list at) 1))
-            (cells-append kept list at (+ size 1)))
-          (set at (+ (+ at size) 1))))
-      (cells-drop list 0)
-      (cells-append list kept 0 (cells-len kept)))
+    (if (== failed 1) (return (hr-refuse msg tag why)))
+    (hr-drop-tag list lower)
     (let [^I32 tn (cells-len lower) ^I32 un (cells-len units) ^:mut ^I32 alt 0
           ^:mut ^I32 ext 0]
       (if (> (cells-len alts) 0) (set alt 1))
@@ -1670,6 +1695,195 @@
       (while (< j fl) (do (bytes-push out (blob-u8 earlier j)) (set j (+ j 1))))
       (while (< q tl) (do (bytes-push out (blob-u8 later q)) (set q (+ q 1))))
       (return (bytes-len out)))))
+
+;; -------------------------------------------------- precompiled tries
+;;
+;; B21: A PRECOMPILED DICTIONARY carries the units `hr-build` makes of a
+;; source, so registering it parses nothing (a resource pack's kind 5 entry,
+;; `nome.respack`). Its bytes: left-min, right-min (1 to 63 each), whether
+;; it has non-standard points (0 or 1), its levels (0: one level, the one
+;; form it carries), the unit count (four bytes, big-endian), then the
+;; units, one a byte, and nothing after.
+;;
+;; THE UNITS ARE UNTRUSTED. `nome.hyphen` reads a trie where it lies and
+;; follows every address in it, so `hr-trie-check` walks the whole trie once
+;; before it is registered: every unit below 64; an alphabet of 1 to 4,095
+;; scalar values, ascending; every address -- a one-letter record, an
+;; entry, a varint, a child -- inside the trie; every list of siblings
+;; ascending, inside its alphabet, ending at its last record and where its
+;; parent says it ends; no record deeper than 64 letters (a pattern has 62
+;; at most); every entry before the records; and non-standard points only
+;; in a dictionary that says it has them, adding scalar values. A trie that
+;; passes is a tree laid out in preorder, each unit read once, so the check
+;; is linear and every walk `nome.hyphen` makes of it stays inside it and
+;; ends. One that fails is refused by name, as a source is.
+
+(defn ^I32 hr-tfix [^Blob d ^I32 t0 ^I32 at ^I32 k]
+  (comment "A number in `k` units at the trie's unit `at`, high first.")
+  (let [^:mut ^I32 x 0 ^:mut ^I32 i 0]
+    (while (< i k)
+      (do (set x (+ (* x 64) (blob-u8 d (+ t0 (+ at i))))) (set i (+ i 1))))
+    (return x)))
+
+(defn ^I32 hr-tvar [^Blob d ^I32 t0 ^I32 at ^I32 limit]
+  (comment "The varint at `at` as `hy-varint` reads it, its value times 8 plus")
+  (comment "its units; -1 when it reaches `limit` or takes more than four units")
+  (comment "(20 bits, the most `hr-varint` writes).")
+  (let [^:mut ^I32 x 0 ^:mut ^I32 scale 1 ^:mut ^I32 n 0]
+    (while (< n 4)
+      (do (if (>= (+ at n) limit) (return -1))
+          (let [^I32 u (blob-u8 d (+ t0 (+ at n)))]
+            (set n (+ n 1))
+            (if (< u 32) (return (+ (* (+ x (* u scale)) 8) n)))
+            (set x (+ x (* (- u 32) scale)))
+            (set scale (* scale 32)))))
+    (return -1)))
+
+(defn ^I32 hr-scalar [^I32 cp]
+  (if (< cp 1) (return 0))
+  (if (and (>= cp 55296) (<= cp 57343)) (return 0))
+  (return 1))
+
+(defn ^I32 hr-tlist [^Blob d ^I32 t0 ^I32 from ^I32 limit ^I32 size ^I32 depth
+                     ^:mut ^Cells st ^:mut ^Cells tops]
+  (comment "Checks the siblings from `from`, none reaching `limit`: where the")
+  (comment "last one ends, or -1 (an address outside), -2 (not a tree in")
+  (comment "preorder) or -3 (too deep). `st[0]` keeps the highest entry a")
+  (comment "record names; `tops[s]` where the one-letter record `s` starts.")
+  (if (> depth 64) (return -3))
+  (let [^:mut ^I32 at from ^:mut ^I32 prev -1]
+    (while (< at limit)
+      (let [^:mut ^I32 sym (blob-u8 d (+ t0 at)) ^:mut ^I32 w 1]
+        (if (== sym 63)
+          (do (if (> (+ at 3) limit) (return -1))
+              (set sym (+ 63 (hr-tfix d t0 (+ at 1) 2)))
+              (set w 3)))
+        (if (or (>= sym size) (<= sym prev)) (return -2))
+        (set prev sym)
+        (if (== depth 0) (cells-set tops sym at))
+        (let [^I32 packed (hr-tvar d t0 (+ at w) limit)]
+          (if (< packed 0) (return -1))
+          (let [^I32 flags (quot packed 8) ^I32 last (rem flags 2)
+                ^I32 kids (rem (quot flags 2) 2) ^I32 p (+ (+ at w) (rem packed 8))
+                ^:mut ^I32 next p]
+            (if (> (quot flags 4) (cells-at st 0)) (cells-set st 0 (quot flags 4)))
+            (if (and (== kids 1) (== last 0))
+              (let [^I32 skip (hr-tvar d t0 p limit)]
+                (if (< skip 0) (return -1))
+                (let [^I32 child (+ p (rem skip 8)) ^I32 cend (+ child (quot skip 8))]
+                  (if (> cend limit) (return -1))
+                  (let [^I32 r (hr-tlist d t0 child cend size (+ depth 1) st tops)]
+                    (if (< r 0) (return r))
+                    (if (!= r cend) (return -2)))
+                  (set next cend))))
+            (if (and (== kids 1) (== last 1))
+              (let [^I32 r2 (hr-tlist d t0 p limit size (+ depth 1) st tops)]
+                (if (< r2 0) (return r2))
+                (set next r2)))
+            (if (== last 1) (return next))
+            (set at next)))))
+    (return -1)))
+
+(defn ^I32 hr-tentry [^Blob d ^I32 t0 ^I32 at ^I32 limit ^I32 alts]
+  (comment "Checks the entry at `at`, before `limit`: 0, or the phrase of its fault.")
+  (if (> (+ at 2) limit) (return (hr-p-t-outside)))
+  (let [^I32 width (blob-u8 d (+ t0 (+ at 1))) ^I32 cn (+ (+ at 2) width)]
+    (if (>= cn limit) (return (hr-p-t-outside)))
+    (let [^I32 count (blob-u8 d (+ t0 cn)) ^:mut ^I32 q (+ cn 1) ^:mut ^I32 k 0]
+      (if (and (> count 0) (== alts 0)) (return (hr-p-t-points)))
+      (while (< k count)
+        (do (if (> (+ q 2) limit) (return (hr-p-t-outside)))
+            (let [^I32 ln (blob-u8 d (+ t0 (+ q 1))) ^:mut ^I32 j 0]
+              (if (> (+ (+ q 2) (* 3 ln)) limit) (return (hr-p-t-outside)))
+              (while (< j ln)
+                (do (if (== (hr-scalar (hr-tfix d t0 (+ (+ q 2) (* 3 j)) 3)) 0)
+                      (return (hr-p-t-insert)))
+                    (set j (+ j 1))))
+              (set q (+ (+ q 2) (* 3 ln))))
+            (set k (+ k 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 hr-trie-check [^Blob d ^I32 t0 ^I32 n ^I32 alts ^:mut ^Bytes why]
+  (comment "0 when the `n` units at `d[t0..]` are a trie `nome.hyphen` may walk")
+  (comment "(`alts` 1 when its dictionary has non-standard points); else -1")
+  (comment "with the reason in `why`.")
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (>= (blob-u8 d (+ t0 i)) 64)
+            (do (hr-say why (hr-p-t-unit)) (hr-say-int why i) (return -1)))
+          (set i (+ i 1)))))
+  (if (< n 3) (do (hr-say why (hr-p-t-outside)) (return -1)))
+  (let [^:mut ^I32 size (blob-u8 d t0) ^:mut ^I32 base 1]
+    (if (== size 0) (do (set size (hr-tfix d t0 1 2)) (set base 3)))
+    (if (or (< size 1) (> size 4095)) (do (hr-say why (hr-p-t-alphabet)) (return -1)))
+    (if (> (+ base (* 7 size)) n) (do (hr-say why (hr-p-t-outside)) (return -1)))
+    (let [^:mut ^I32 s 0 ^:mut ^I32 prev 0]
+      (while (< s size)
+        (let [^I32 cp (hr-tfix d t0 (+ base (* 3 s)) 3)]
+          (if (or (<= cp prev) (== (hr-scalar cp) 0))
+            (do (hr-say why (hr-p-t-alphabet)) (return -1)))
+          (set prev cp)
+          (set s (+ s 1)))))
+    (let [^I32 roots (+ base (* 3 size)) ^I32 table (+ base (* 7 size))
+          ^:mut ^I32 body n ^:mut ^I32 r 0
+          ^Cells st (new-cells) ^Cells tops (new-cells)]
+      (while (< r size)
+        (let [^I32 rel (hr-tfix d t0 (+ roots (* 4 r)) 4)]
+          (if (> rel 0)
+            (do (if (or (< rel table) (>= rel n)) (do (hr-say why (hr-p-t-outside)) (return -1)))
+                (if (< rel body) (set body rel))))
+          (set r (+ r 1))))
+      (if (== body n) (do (hr-say why (hr-p-empty)) (return -1)))
+      (cells-push st 0)
+      (cells-fill tops size 0)
+      (let [^I32 end (hr-tlist d t0 body n size 0 st tops)]
+        (if (== end -1) (do (hr-say why (hr-p-t-outside)) (return -1)))
+        (if (== end -3) (do (hr-say why (hr-p-t-deep)) (return -1)))
+        (if (!= end n) (do (hr-say why (hr-p-t-tree)) (return -1))))
+      (comment "Each one-letter record is where its letter's address says.")
+      (set r 0)
+      (while (< r size)
+        (do (if (!= (hr-tfix d t0 (+ roots (* 4 r)) 4) (cells-at tops r))
+              (do (hr-say why (hr-p-t-tree)) (return -1)))
+            (set r (+ r 1))))
+      (let [^I32 ne (cells-at st 0) ^:mut ^I32 e 0]
+        (if (> (+ table (* 4 ne)) body) (do (hr-say why (hr-p-t-outside)) (return -1)))
+        (while (< e ne)
+          (let [^I32 fault (hr-tentry d t0 (hr-tfix d t0 (+ table (* 4 e)) 4) body alts)]
+            (if (> fault 0) (do (hr-say why fault) (return -1)))
+            (set e (+ e 1)))))))
+  (return 0))
+
+(defn ^:pub ^I32 hr-register-trie [^:mut ^Cells list ^Blob tag ^Blob data ^:mut ^Bytes msg]
+  (comment "Registers a precompiled dictionary (its bytes above) for `tag`,")
+  (comment "as `hr-register` registers a source: 1, or 0 with the refusal in")
+  (comment "`msg` and `list` as it was. The record is the one registering the")
+  (comment "source it was made from makes, unit for unit.")
+  (let [^Cells lower (new-cells) ^Bytes why (new-bytes) ^I32 dn (blob-len data)]
+    (if (== (hr-tag tag lower) 0)
+      (do (hr-say why (hr-p-tag)) (return (hr-refuse msg tag why))))
+    (if (< dn 8) (do (hr-say why (hr-p-t-layout)) (return (hr-refuse msg tag why))))
+    (let [^I32 left (blob-u8 data 0) ^I32 right (blob-u8 data 1) ^I32 alt (blob-u8 data 2)]
+      (if (or (or (< left 1) (> left 63)) (or (< right 1) (> right 63)))
+        (do (hr-say why (hr-p-minima)) (return (hr-refuse msg tag why))))
+      (if (> alt 1) (do (hr-say why (hr-p-t-layout)) (return (hr-refuse msg tag why))))
+      (if (!= (blob-u8 data 3) 0)
+        (do (hr-say why (hr-p-t-levels)) (return (hr-refuse msg tag why))))
+      (if (or (>= (blob-u8 data 4) 128) (!= (hr-be32-at data 4) (- dn 8)))
+        (do (hr-say why (hr-p-t-layout)) (return (hr-refuse msg tag why))))
+      (if (< (hr-trie-check data 8 (- dn 8) alt why) 0) (return (hr-refuse msg tag why)))
+      (hr-drop-tag list lower)
+      (let [^I32 tn (cells-len lower) ^I32 un (- dn 8) ^:mut ^I32 u 0]
+        (cells-push list (+ (+ (+ 1 tn) 5) un))
+        (cells-push list tn)
+        (cells-append list lower 0 tn)
+        (cells-push list left)
+        (cells-push list right)
+        (cells-push list alt)
+        (cells-push list (hr-turkic lower))
+        (cells-push list un)
+        (while (< u un) (do (cells-push list (blob-u8 data (+ 8 u))) (set u (+ u 1))))))
+    (return 1)))
 
 ;; ------------------------------------------------------------- the warning
 

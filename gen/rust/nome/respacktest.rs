@@ -150,7 +150,7 @@ pub(crate) fn bad(which: i32) -> i32 {
     }
     if which == 1 {
         put_run(p, &crate::port::text_blob("NOMEPACK")[..]);
-        crate::port::bytes_push(p, 3);
+        crate::port::bytes_push(p, 4);
         crate::port::bytes_push(p, 1);
         crate::port::bytes_push(p, 120);
         crate::port::bytes_push(p, 0);
@@ -274,7 +274,7 @@ fn test_a_malformed_pack_is_refused_with_its_reason() {
     polish(good);
     crate::port::assert_eq(checked(good), 2, "the well-formed one");
     crate::port::assert_eq(bad(0), -1, "an entry that is one byte");
-    crate::port::assert_eq(bad(1), -1, "version 3");
+    crate::port::assert_eq(bad(1), -1, "version 4");
     crate::port::assert_eq(bad(15), -1, "a segmentation dictionary in a version 1 pack");
     crate::port::assert_eq(bad(16), -1, "a segmentation dictionary not in icu");
     crate::port::assert_eq(bad(17), -1, "a segmentation dictionary for a malformed tag");
@@ -360,4 +360,322 @@ fn test_a_version_2_pack_registers_segmentation() {
     crate::port::assert_eq(rp_register(&(pack)[..], list, entries, msg), 1, "registered");
     crate::port::assert_eq(positive(sr_units(list, &crate::port::text_blob("lo")[..], units)), 1, "Lao's units");
     crate::port::assert_eq(breaks_after(list, 0), 24, "and Polish beside them");
+}
+pub(crate) fn head3(mut out: &mut Vec<u8>, name: &[u8], count: i32) -> i32 {
+    // The same in version 3, which may hold a precompiled dictionary.
+    put_run(out, &crate::port::text_blob("NOMEPACK")[..]);
+    crate::port::bytes_push(out, 3);
+    crate::port::bytes_push(out, crate::port::blob_len(name));
+    put_run(out, name);
+    crate::port::bytes_push(out, count / 256);
+    crate::port::bytes_push(out, count % 256);
+    return 0;
+}
+pub(crate) fn put_be32(mut out: &mut Vec<u8>, v: i32) -> i32 {
+    crate::port::bytes_push(out, (v / 16777216) % 256);
+    crate::port::bytes_push(out, (v / 65536) % 256);
+    crate::port::bytes_push(out, (v / 256) % 256);
+    crate::port::bytes_push(out, v % 256);
+    return 0;
+}
+pub(crate) fn trie_of(format: &[u8], source: &[u8], alt: i32, fault: i32, mut out: &mut Vec<u8>) -> i32 {
+    // A kind 5 entry's bytes for `source` as `pl` registers it, with one
+    // fault: 0 none, 1 a unit of 64, 2 the alphabet's first two letters
+    // swapped, 3 the first letter's record addressed past the end, 4 one
+    // unit fewer than it says, 5 two levels, 6 a non-standard flag of 2,
+    // 7 the first one-letter record's letter made the second's, 8 the
+    // non-standard flag 0, 9 the last record not the last of its list.
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let msg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut n: i32 = 0;
+    hr_register(list, &crate::port::text_blob("pl")[..], format, source, msg);
+    n = hr_units(list, &crate::port::text_blob("pl")[..], units);
+    if fault == 2 {
+        let a0: i32 = crate::port::cells_at(units, 1);
+        let a1: i32 = crate::port::cells_at(units, 2);
+        let a2: i32 = crate::port::cells_at(units, 3);
+        crate::port::cells_set(units, 1, crate::port::cells_at(units, 4));
+        crate::port::cells_set(units, 2, crate::port::cells_at(units, 5));
+        crate::port::cells_set(units, 3, crate::port::cells_at(units, 6));
+        crate::port::cells_set(units, 4, a0);
+        crate::port::cells_set(units, 5, a1);
+        crate::port::cells_set(units, 6, a2);
+    }
+    if fault == 3 {
+        let roots: i32 = 1 + (3 * crate::port::cells_at(units, 0));
+        crate::port::cells_set(units, roots, 62);
+        crate::port::cells_set(units, roots + 1, 0);
+    }
+    if fault == 7 {
+        let roots7: i32 = 1 + (3 * crate::port::cells_at(units, 0));
+        let first: i32 = (64 * crate::port::cells_at(units, roots7 + 2)) + crate::port::cells_at(units, roots7 + 3);
+        crate::port::cells_set(units, first, 1);
+    }
+    if fault == 9 {
+        crate::port::cells_set(units, n - 1, crate::port::cells_at(units, n - 1) - 1);
+    }
+    i = 0;
+    crate::port::bytes_push(out, 2);
+    crate::port::bytes_push(out, 2);
+    if fault == 6 {
+        crate::port::bytes_push(out, 2);
+    } else if fault == 8 {
+        crate::port::bytes_push(out, 0);
+    } else {
+        crate::port::bytes_push(out, alt);
+    }
+    if fault == 5 {
+        crate::port::bytes_push(out, 1);
+    } else {
+        crate::port::bytes_push(out, 0);
+    }
+    if fault == 4 {
+        put_be32(out, n + 1);
+    } else {
+        put_be32(out, n);
+    }
+    while i < n {
+        if (fault == 1) && (i == 5) {
+            crate::port::bytes_push(out, 64);
+        } else {
+            crate::port::bytes_push(out, crate::port::cells_at(units, i));
+        }
+        i += 1;
+    }
+    return n;
+}
+pub(crate) fn chain(depth: i32, mut out: &mut Vec<u8>) -> i32 {
+    // A hand-made trie of one letter, `a`, `depth` records deep, no entries.
+    crate::port::bytes_push(out, 2);
+    crate::port::bytes_push(out, 2);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    put_be32(out, 8 + (2 * depth));
+    crate::port::bytes_push(out, 1);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 1);
+    crate::port::bytes_push(out, 33);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 8);
+    let mut i: i32 = 0;
+    while i < depth {
+        crate::port::bytes_push(out, 0);
+        if i == (depth - 1) {
+            crate::port::bytes_push(out, 1);
+        } else {
+            crate::port::bytes_push(out, 3);
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn overrun(mut out: &mut Vec<u8>) -> i32 {
+    // A hand-made trie of `a` and `b` whose `a` says its children take
+    // three units where they take two, a stray unit between them and `b`.
+    crate::port::bytes_push(out, 2);
+    crate::port::bytes_push(out, 2);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    put_be32(out, 23);
+    crate::port::bytes_push(out, 2);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 1);
+    crate::port::bytes_push(out, 33);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 1);
+    crate::port::bytes_push(out, 34);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 15);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 21);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 2);
+    crate::port::bytes_push(out, 3);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 1);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 1);
+    crate::port::bytes_push(out, 1);
+    return 0;
+}
+pub(crate) fn mispointed(mut out: &mut Vec<u8>) -> i32 {
+    // A well-formed tree of `a` and `b` whose one-letter addresses are
+    // swapped: `a` names `b`'s record and `b` names `a`'s.
+    crate::port::bytes_push(out, 2);
+    crate::port::bytes_push(out, 2);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    put_be32(out, 19);
+    crate::port::bytes_push(out, 2);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 1);
+    crate::port::bytes_push(out, 33);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 1);
+    crate::port::bytes_push(out, 34);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 17);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 15);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 1);
+    crate::port::bytes_push(out, 1);
+    return 0;
+}
+pub(crate) fn has(msg: &mut Vec<u8>, text: &[u8]) -> i32 {
+    // 1 when `text` occurs in `msg`.
+    let n: i32 = (msg).len() as i32;
+    let m: i32 = crate::port::blob_len(text);
+    let mut i: i32 = 0;
+    while (i + m) <= n {
+        let mut j: i32 = 0;
+        while (j < m) && (crate::port::blob_u8(&(msg)[..], i + j) == crate::port::blob_u8(text, j)) {
+            j += 1;
+        }
+        if j == m {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    // 1 when two registries pack to the same bytes.
+    let pa: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let pb: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    hr_pack(a, pa);
+    hr_pack(b, pb);
+    if ((pa).len() as i32) == 0 {
+        return 0;
+    }
+    if ((pa).len() as i32) != ((pb).len() as i32) {
+        return 0;
+    }
+    while i < ((pa).len() as i32) {
+        if crate::port::blob_u8(&(pa)[..], i) != crate::port::blob_u8(&(pb)[..], i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn refusal(data: &mut Vec<u8>, text: &[u8]) -> i32 {
+    // 1 when the pack of one precompiled dictionary `data` is refused
+    // naming `text`, the config untouched; 0 otherwise.
+    let pack: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let entries: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let msg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    head3(pack, &crate::port::text_blob("pre")[..], 1);
+    entry(pack, 5, &crate::port::text_blob("pl")[..], &crate::port::text_blob("")[..], &(data)[..]);
+    if rp_register(&(pack)[..], list, entries, msg) != 0 {
+        return 0;
+    }
+    if crate::port::cells_len(list) != 0 {
+        return 0;
+    }
+    return has(msg, text);
+}
+pub(crate) fn faulty(fault: i32, text: &[u8]) -> i32 {
+    let data: &mut Vec<u8> = &mut Vec::<u8>::new();
+    trie_of(&crate::port::text_blob("pat")[..], &crate::port::text_blob("a1 e1 b2a ab1 bab3 2ee")[..], 0, fault, data);
+    return refusal(data, text);
+}
+#[test]
+fn test_a_precompiled_dictionary_registers_as_its_source_does() {
+    // B21: kind 5 carries the units `hr-register` makes of a source, and
+    // registering it is the source's registration, byte for byte.
+    let data: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let pack: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let entries: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let msg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let source: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let m2: &mut Vec<u8> = &mut Vec::<u8>::new();
+    trie_of(&crate::port::text_blob("pat")[..], &crate::port::text_blob("a1 e1")[..], 0, 0, data);
+    head3(pack, &crate::port::text_blob("pre")[..], 2);
+    entry(pack, 5, &crate::port::text_blob("PL")[..], &crate::port::text_blob("")[..], &(data)[..]);
+    entry(pack, 3, &crate::port::text_blob("LICENSE-pl.txt")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("MIT")[..]);
+    crate::port::assert_eq(checked(pack), 2, "two entries");
+    crate::port::assert_eq(rp_register(&(pack)[..], list, entries, msg), 1, "registered");
+    crate::port::assert_eq((msg).len() as i32, 0, "nothing said");
+    crate::port::assert_eq(breaks_after(list, 0), 24, "Polish hyphenates after each vowel");
+    hr_register(source, &crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1 e1")[..], m2);
+    crate::port::assert_eq(same(source, list), 1, "the registry the source makes");
+}
+#[test]
+fn test_a_precompiled_non_standard_dictionary_registers_as_its_source_does() {
+    let data: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let pack: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let entries: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let msg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let source: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let m2: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let dic: &[u8] = &crate::port::text_blob("UTF-8\nas5szon2y/sz=,2,1\nn1\n")[..];
+    trie_of(&crate::port::text_blob("dic")[..], dic, 1, 0, data);
+    head3(pack, &crate::port::text_blob("pre")[..], 1);
+    entry(pack, 5, &crate::port::text_blob("pl")[..], &crate::port::text_blob("")[..], &(data)[..]);
+    crate::port::assert_eq(rp_register(&(pack)[..], list, entries, msg), 1, "registered");
+    hr_register(source, &crate::port::text_blob("pl")[..], &crate::port::text_blob("dic")[..], dic, m2);
+    crate::port::assert_eq(same(source, list), 1, "the registry the source makes, points and all");
+    let d8: &mut Vec<u8> = &mut Vec::<u8>::new();
+    trie_of(&crate::port::text_blob("dic")[..], dic, 1, 8, d8);
+    crate::port::assert_eq(refusal(d8, &crate::port::text_blob("has non-standard points, but")[..]), 1, "points in a dictionary that says it has none");
+}
+#[test]
+fn test_a_malformed_precompiled_dictionary_is_refused_by_name() {
+    let good: &mut Vec<u8> = &mut Vec::<u8>::new();
+    trie_of(&crate::port::text_blob("pat")[..], &crate::port::text_blob("a1 e1 b2a ab1 bab3 2ee")[..], 0, 0, good);
+    crate::port::assert_eq(refusal(good, &crate::port::text_blob("")[..]), 0, "the well-formed one registers");
+    crate::port::assert_eq(faulty(1, &crate::port::text_blob("a unit of 64 or more, at unit 5")[..]), 1, "a unit of 64");
+    crate::port::assert_eq(faulty(2, &crate::port::text_blob("alphabet is not")[..]), 1, "an alphabet out of order");
+    crate::port::assert_eq(faulty(3, &crate::port::text_blob("outside itself")[..]), 1, "a letter's record past the end");
+    crate::port::assert_eq(faulty(4, &crate::port::text_blob("is not left-min")[..]), 1, "a unit count that is not the units");
+    crate::port::assert_eq(faulty(5, &crate::port::text_blob("of two levels")[..]), 1, "two levels");
+    crate::port::assert_eq(faulty(6, &crate::port::text_blob("is not left-min")[..]), 1, "a non-standard flag of 2");
+    crate::port::assert_eq(faulty(7, &crate::port::text_blob("not a tree in preorder")[..]), 1, "siblings out of order");
+    crate::port::assert_eq(faulty(9, &crate::port::text_blob("outside itself")[..]), 1, "a list that runs past the end");
+    let over: &mut Vec<u8> = &mut Vec::<u8>::new();
+    overrun(over);
+    crate::port::assert_eq(refusal(over, &crate::port::text_blob("not a tree in preorder")[..]), 1, "children that end before their parent says");
+    let swapped: &mut Vec<u8> = &mut Vec::<u8>::new();
+    mispointed(swapped);
+    crate::port::assert_eq(refusal(swapped, &crate::port::text_blob("not a tree in preorder")[..]), 1, "a letter's address at another letter's record");
+    let ok: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let deep: &mut Vec<u8> = &mut Vec::<u8>::new();
+    chain(64, ok);
+    crate::port::assert_eq(refusal(ok, &crate::port::text_blob("")[..]), 0, "64 letters deep registers");
+    chain(66, deep);
+    crate::port::assert_eq(refusal(deep, &crate::port::text_blob("deeper than 64")[..]), 1, "66 letters deep does not");
+}
+#[test]
+fn test_a_precompiled_dictionary_needs_version_3_and_no_format() {
+    let data: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let p2: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let pf: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let entries: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let msg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    trie_of(&crate::port::text_blob("pat")[..], &crate::port::text_blob("a1 e1")[..], 0, 0, data);
+    head2(p2, &crate::port::text_blob("pre")[..], 1);
+    entry(p2, 5, &crate::port::text_blob("pl")[..], &crate::port::text_blob("")[..], &(data)[..]);
+    crate::port::assert_eq(rp_check(&(p2)[..], entries, msg), -1, "refused in version 2");
+    crate::port::assert_eq(has(msg, &crate::port::text_blob("only a version 3 pack holds")[..]), 1, "by name");
+    head3(pf, &crate::port::text_blob("pre")[..], 1);
+    entry(pf, 5, &crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &(data)[..]);
+    crate::port::assert_eq(checked(pf), -1, "refused with a format");
 }
