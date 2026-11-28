@@ -1,0 +1,18 @@
+[
+ {"id": "text-links",
+  "expect": ["<text xml:space=\"preserve\"", "src:url(data:font/", "Quarterly &lt;summary&gt;",
+             "<a xlink:href=\"https://example.com/report?q=1&amp;page=2\"><rect x=\"81.0625\" y=\"150.5\" width=\"62.546875\" height=\"16.75\"", "fill=\"#803010\""],
+  "absent": ["<use xlink:href=\"#g"]},
+ {"id": "text-outline", "source": "text-links", "text": "1",
+  "expect": ["<use xlink:href=\"#g", "<defs><path id=\"g"],
+  "absent": ["<text ", "@font-face"]},
+ {"id": "paint",
+  "expect": ["<linearGradient id=\"p", "<radialGradient id=\"p", "<stop offset=\"0.0500030517578125\"",
+             "xlink:href=\"data:image/png;base64,", "<g transform=\"matrix("]},
+ {"id": "images",
+  "expect": ["data:image/jpeg;base64,", "data:image/png;base64,", "image-rendering:pixelated",
+             "image-rendering:optimizeQuality", "<use xlink:href=\"#i", "<clipPath id=\"c"]},
+ {"id": "effects",
+  "expect": ["mix-blend-mode:multiply", "mix-blend-mode:screen", "<g style=\"isolation:isolate\" opacity=\"0.6\">",
+             "<clipPath id=\"c", "<mask id=\"m"]}
+]

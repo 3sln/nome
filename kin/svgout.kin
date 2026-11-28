@@ -1,0 +1,1029 @@
+;; P5.15 (B13): one standalone SVG 1.1 document a page, over the SAME prepared
+;; page tape `nome.rasterdl` walks -- the display list after `ep-lower-page`,
+;; shifted onto the page box. SPEC §2.3's claim, that a second backend is
+;; cheap because a writer consumes the display list and not the fragment
+;; tree, is what this module tests.
+;;
+;; THE MAPPING, command by command, mirrors `rdl-walk`:
+;;
+;;   * user units are CSS pixels; the root `width`/`height` are the page box
+;;     in points and `viewBox` the same box in pixels. Every number is the
+;;     tape's own fixed-point value written exactly (`pw-real`): 1/1024 px for
+;;     paths and matrices' translations, Q16 for their linear parts, layout
+;;     units (1/64 px) for glyphs, images and rings. Nothing rounds but alpha.
+;;   * a transform, a clip and a mask are `<g>` scopes, so the tape's balanced
+;;     pushes and pops become balanced elements; a clip is a `<clipPath>` in
+;;     the user space of its push. A group (`dl-group`) is an isolated `<g>`
+;;     with its opacity and blend mode; `dl-alpha-push` and the blend scope
+;;     apply to each drawing inside them, as they do in the raster backend.
+;;   * fills and strokes are `<path>`s; axial and radial shadings are
+;;     `userSpaceOnUse` gradients with their matrix and spread, and an SVG
+;;     tiling pattern (`dl-pattern-form`) is a `<pattern>`. A MESH SHADING
+;;     (conic gradients) has no SVG form, so it is the one RASTER ISLAND: the
+;;     command alone rendered by `rdl-render` at 192 dpi over its path's
+;;     bounds and placed as an `<image>`.
+;;   * an image is defined once a page as an `<image>` at its pixel size and
+;;     used in a nested `<svg>` whose viewBox maps it onto its rectangle (a
+;;     crop tile's viewBox is its sample rectangle). JPEG passes through as
+;;     its file; decoded samples are re-encoded as RGBA PNG from the same
+;;     `fr-pixel` reads the raster backend makes, palette, alpha and tint
+;;     programs included. A vector picture's tape is walked in place.
+;;   * text is `<text>` in an embedded web font (`nome.webfont`), every glyph
+;;     at its own x and y, when the face can be embedded and the `svg-text`
+;;     setting is `text`; otherwise, and for `outline`, each glyph is a
+;;     `<path>` defined once a page and `<use>`d at its origin. A glyph is
+;;     addressed by the character its subset `cmap` maps to it: its own
+;;     character when the display list's ActualText is exactly one character
+;;     a browser cannot reorder, combine or reshape (`so-plain`), else a
+;;     Private Use character, so selection and search read real text wherever
+;;     that cannot move a glyph.
+;;   * links are transparent `<a>` rectangles over the page, after its paint.
+;;
+;; WHAT HAS NO SVG FORM is refused as `rdl-walk` refuses it (an unlowered
+;; blur answers -1) or skipped as a picture nothing can show (JPEG 2000, an
+;; unprojected SVG source).
+(ns nome.svgout
+  (:require [nome.lang :refer [I32 I64 Blob Blobs Cells i32 i64 new-cells blobs-at blobs-len]]
+            [nome.port :refer [cells-len cells-at cells-set cells-push cells-drop cells-append cells-fill]]
+            [nome.displaylist :refer [dl-op dl-arg dl-len dl-next dl-fill-colour dl-glyph-colour
+                                      dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id
+                                      dl-glyph-x dl-glyph-y dl-actual-count dl-actual-at dl-floor-div
+                                      dl-fill-path-at dl-fill-path-len dl-clip-path-at dl-clip-path-len
+                                      dl-clip-rule dl-fill-rule dl-put-image dl-put-transform
+                                      dl-put-untransform]]
+            [nome.filterraster :refer [fr-match fr-decode fr-pixel]]
+            [nome.shadowvalue :refer [sv-alpha]]
+            [nome.filtermath :refer [fm-component]]
+            [nome.surface :refer [su-mul]]
+            [nome.vectorpath :refer [vp-bounds vp-stroke-pad]]
+            [nome.svgtextpath :refer [sxp-glyph]]
+            [nome.pdfwrite :refer [pw-int pw-real]]
+            [nome.base64 :refer [encode]]
+            [nome.png :refer [pn-encode pn-encode-rgba pn-crc]]
+            [nome.rasterdl :refer [rdl-render]]
+            [nome.webfont :refer [wf-ready wf-build wf-compact]]
+            [nome.svgwords :refer [sw-write sw-head sw-height sw-viewbox sw-tag-end sw-svg-end
+                                   sw-style-open sw-font-face sw-font-src sw-font-ttf sw-font-otf
+                                   sw-font-end sw-style-close sw-transform sw-open-end sw-g-close
+                                   sw-clip-open sw-clip-d sw-clip-evenodd sw-clip-use sw-g-isolate
+                                   sw-semi-blend sw-opacity sw-gt-nl sw-g-open sw-mask-open sw-mask-attrs
+                                   sw-mask-alpha sw-mask-close sw-mask-use sw-mask-use-end sw-path-open
+                                   sw-fill-evenodd sw-fill sw-fill-opacity sw-stroke sw-stroke-opacity
+                                   sw-blend-style sw-empty-end sw-stroke-width sw-cap-round sw-cap-square
+                                   sw-join-round sw-join-bevel sw-miter sw-dash sw-dash-offset
+                                   sw-linear sw-radial sw-grad-units sw-x1 sw-y1 sw-x2 sw-y2 sw-fx sw-fy
+                                   sw-fr sw-cx sw-cy sw-r sw-grad-transform sw-grad-transform-end
+                                   sw-spread-repeat sw-spread-reflect sw-stop sw-stop-color sw-stop-opacity
+                                   sw-stop-end sw-linear-end sw-radial-end sw-url-fill sw-url-stroke
+                                   sw-url-end sw-pattern-open sw-pattern-units sw-pattern-transform sw-pattern-end sw-image-def sw-width sw-height2 sw-par sw-crisp sw-smooth
+                                   sw-href-png sw-href-jpeg sw-def-end sw-svg-cell sw-cell-y sw-viewbox2
+                                   sw-overflow sw-nested-end sw-use-image sw-image-x sw-text-open
+                                   sw-font-size sw-text-x sw-text-y sw-text-end sw-glyph-def sw-d
+                                   sw-use-glyph sw-use-end sw-link-open sw-link-rect sw-link-end
+                                   sw-amp sw-lt sw-gt sw-quot sw-blend-0]]
+            [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem
+                              < > <= >= == != and or]]))
+
+;; ------------------------------------------------------------ small tables
+;;
+;; An open-addressed table of (key, key, value) triples: [capacity, count,
+;; then capacity triples], -1 marking an empty slot. Keys are never negative.
+
+(defn ^I32 so-slot [^I32 k1 ^I32 k2 ^I32 capacity]
+  (let [^I64 h (+ (* (i64 k1) (i64 40503)) (* (i64 k2) (i64 9973)))
+        ^I64 m (rem h (i64 capacity))]
+    (if (< m (i64 0)) (return (i32 (+ m (i64 capacity)))))
+    (return (i32 m))))
+
+(defn ^:pub ^I32 so-table [^:mut ^Cells t ^I32 capacity]
+  (cells-drop t 0) (cells-push t capacity) (cells-push t 0)
+  (cells-fill t (* capacity 3) -1)
+  (return 0))
+
+(defn ^:pub ^I32 so-find [^Cells t ^I32 k1 ^I32 k2]
+  (if (< (cells-len t) 2) (return -1))
+  (let [^I32 capacity (cells-at t 0) ^:mut ^I32 s (so-slot k1 k2 capacity) ^:mut ^I32 n 0]
+    (while (< n capacity)
+      (let [^I32 at (+ 2 (* s 3)) ^I32 key (cells-at t at)]
+        (if (== key -1) (return -1))
+        (if (and (== key k1) (== (cells-at t (+ at 1)) k2)) (return (cells-at t (+ at 2))))
+        (set s (+ s 1))
+        (if (== s capacity) (set s 0))
+        (set n (+ n 1))))
+    (return -1)))
+
+(declarefn so-put)
+
+(defn ^I32 so-grow [^:mut ^Cells t]
+  (let [^Cells old (new-cells) ^I32 capacity (cells-at t 0) ^:mut ^I32 i 0]
+    (cells-append old t 0 (cells-len t))
+    (so-table t (* capacity 2))
+    (while (< i capacity)
+      (let [^I32 at (+ 2 (* i 3))]
+        (if (!= (cells-at old at) -1)
+          (so-put t (cells-at old at) (cells-at old (+ at 1)) (cells-at old (+ at 2))))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 so-put [^:mut ^Cells t ^I32 k1 ^I32 k2 ^I32 v]
+  (if (> (* (+ (cells-at t 1) 1) 2) (cells-at t 0)) (so-grow t))
+  (let [^I32 capacity (cells-at t 0) ^:mut ^I32 s (so-slot k1 k2 capacity) ^:mut ^I32 n 0]
+    (while (< n capacity)
+      (let [^I32 at (+ 2 (* s 3)) ^I32 key (cells-at t at)]
+        (if (and (== key k1) (== (cells-at t (+ at 1)) k2))
+          (do (cells-set t (+ at 2) v) (return 0)))
+        (if (== key -1)
+          (let [^I32 grown (+ (cells-at t 1) 1)]
+            (cells-set t at k1) (cells-set t (+ at 1) k2) (cells-set t (+ at 2) v)
+            (cells-set t 1 grown) (return 0)))
+        (set s (+ s 1))
+        (if (== s capacity) (set s 0))
+        (set n (+ n 1)))))
+  (return -1))
+
+;; ---------------------------------------------------------------- numbers
+
+(defn ^I32 so-hex-digit [^I32 v]
+  (if (< v 10) (return (+ 48 v)))
+  (return (+ 87 v)))
+
+(defn ^I32 so-hex [^:mut ^Cells out ^I32 word]
+  (comment "`#rrggbb` from an sRGB word's three channels.")
+  (cells-push out 35)
+  (let [^:mut ^I32 c 0]
+    (while (< c 3)
+      (let [^I32 v (fm-component word c)]
+        (cells-push out (so-hex-digit (quot v 16)))
+        (cells-push out (so-hex-digit (rem v 16)))
+        (set c (+ c 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 so-opacity [^:mut ^Cells out ^I32 a]
+  (comment "An alpha byte as a/255 to three decimals, rounded half up --")
+  (comment "the one number here that is not the tape's own value written out.")
+  (let [^I32 v (quot (+ (* a 2000) 255) 510)]
+    (if (<= v 0) (do (cells-push out 48) (return 0)))
+    (if (>= v 1000) (do (cells-push out 49) (return 0)))
+    (cells-push out 48) (cells-push out 46)
+    (let [^I32 d1 (quot v 100) ^I32 d2 (rem (quot v 10) 10) ^I32 d3 (rem v 10)]
+      (cells-push out (+ 48 d1))
+      (if (or (!= d2 0) (!= d3 0)) (cells-push out (+ 48 d2)))
+      (if (!= d3 0) (cells-push out (+ 48 d3)))))
+  (return 0))
+
+(defn ^I32 so-px [^:mut ^Cells out ^I32 v] (pw-real out v 10) (return 0))
+(defn ^I32 so-lu [^:mut ^Cells out ^I32 v] (pw-real out v 6) (return 0))
+(defn ^I32 so-q16 [^:mut ^Cells out ^I32 v] (pw-real out v 16) (return 0))
+
+(defn ^I32 so-sp [^:mut ^Cells out] (cells-push out 32) (return 0))
+(defn ^I32 so-q [^:mut ^Cells out] (cells-push out 34) (return 0))
+
+(defn ^I32 so-new-id [^:mut ^Cells st]
+  (let [^I32 id (cells-at st 0)]
+    (cells-set st 0 (+ id 1))
+    (return id)))
+
+(defn ^I32 so-blend [^:mut ^Cells out ^I32 blend]
+  (if (or (<= blend 0) (> blend 15)) (return 0))
+  (sw-write out (sw-blend-style)) (sw-write out (+ (sw-blend-0) blend)) (so-q out)
+  (return 0))
+
+(defn ^I32 so-paint [^:mut ^Cells out ^I32 stroke ^I32 word ^I32 alpha ^I32 blend]
+  (comment "` fill=\"#rrggbb\"` (or the stroke's), its opacity when the colour")
+  (comment "and the scope's alpha leave less than opaque, and the blend mode.")
+  (let [^I32 a (su-mul (sv-alpha word) alpha)]
+    (if (== stroke 0) (sw-write out (sw-fill)) (sw-write out (sw-stroke)))
+    (so-hex out word)
+    (if (< a 255)
+      (do (if (== stroke 0) (sw-write out (sw-fill-opacity)) (sw-write out (sw-stroke-opacity)))
+          (so-opacity out a)))
+    (so-q out)
+    (so-blend out blend))
+  (return 0))
+
+(defn ^I32 so-alpha-blend [^:mut ^Cells out ^I32 alpha ^I32 blend]
+  (if (< alpha 255) (do (sw-write out (sw-opacity)) (so-opacity out alpha) (so-q out)))
+  (so-blend out blend)
+  (return 0))
+
+;; ------------------------------------------------------------------ paths
+
+(defn ^I32 so-pair [^:mut ^Cells out ^Cells src ^I32 at]
+  (so-px out (cells-at src at)) (so-sp out) (so-px out (cells-at src (+ at 1)))
+  (return 0))
+
+(defn ^:pub ^I32 so-vpath [^Cells src ^I32 from ^I32 end ^:mut ^Cells out]
+  (comment "A `nome.vectorpath` run (1/1024 px m/l/c/h records) as path data.")
+  (let [^:mut ^I32 p from]
+    (while (< p end)
+      (let [^I32 op (cells-at src p) ^I32 count (cells-at src (+ p 1))]
+        (if (or (< count 0) (> (+ p 2 count) end)) (return -1))
+        (if (and (== op 1) (>= count 2)) (do (cells-push out 77) (so-pair out src (+ p 2))))
+        (if (and (== op 2) (>= count 2)) (do (cells-push out 76) (so-pair out src (+ p 2))))
+        (if (and (== op 3) (>= count 6))
+          (do (cells-push out 67) (so-pair out src (+ p 2)) (so-sp out)
+              (so-pair out src (+ p 4)) (so-sp out) (so-pair out src (+ p 6))))
+        (if (== op 4) (cells-push out 90))
+        (set p (+ p 2 count)))))
+  (return 0))
+
+(defn ^:pub ^I32 so-rings [^Cells tape ^I32 first ^I32 count ^:mut ^Cells out]
+  (comment "A polygon command's rings (layout-unit points) as closed subpaths.")
+  (let [^I32 stop (+ first count) ^:mut ^I32 at first]
+    (if (>= at stop) (return 0))
+    (let [^I32 rings (cells-at tape at) ^:mut ^I32 r 0]
+      (set at (+ at 1))
+      (while (< r rings)
+        (do (if (>= at stop) (return 0))
+            (let [^I32 points (cells-at tape at) ^:mut ^I32 q 0]
+              (set at (+ at 1))
+              (if (or (< points 0) (> (+ at (* points 2)) stop)) (return -1))
+              (while (< q points)
+                (do (if (== q 0) (cells-push out 77) (cells-push out 76))
+                    (so-lu out (cells-at tape (+ at (* q 2)))) (so-sp out)
+                    (so-lu out (cells-at tape (+ at (* q 2) 1)))
+                    (set q (+ q 1))))
+              (if (> points 0) (cells-push out 90))
+              (set at (+ at (* points 2))))
+            (set r (+ r 1))))))
+  (return 0))
+
+(defn ^I32 so-clip [^Cells tape ^I32 at ^I32 next ^I32 op ^:mut ^Cells st ^:mut ^Cells out]
+  (let [^I32 id (so-new-id st) ^:mut ^I32 rule (dl-arg tape at 0)]
+    (sw-write out (sw-clip-open)) (pw-int out id) (sw-write out (sw-clip-d))
+    (if (== op 4)
+      (let [^I32 ring-at (dl-clip-path-at tape at) ^I32 ring-len (dl-clip-path-len tape at)]
+        (set rule (dl-clip-rule tape at))
+        (if (< (so-rings tape ring-at ring-len out) 0) (return -1)))
+      (if (< (so-vpath tape (+ at 3) next out) 0) (return -1)))
+    (if (== rule 1) (sw-write out (sw-clip-evenodd)))
+    (sw-write out (sw-clip-use)) (pw-int out id) (sw-write out (sw-open-end))
+    (return 0)))
+
+(defn ^I32 so-fill [^Cells tape ^I32 at ^I32 next ^I32 op ^I32 alpha ^I32 blend ^:mut ^Cells out]
+  (let [^I32 rule (dl-arg tape at 0)]
+    (sw-write out (sw-path-open))
+    (if (== op 1)
+      (let [^I32 ring-at (dl-fill-path-at tape at) ^I32 ring-len (dl-fill-path-len tape at)]
+        (if (< (so-rings tape ring-at ring-len out) 0) (return -1)))
+      (if (< (so-vpath tape (+ at 5) next out) 0) (return -1)))
+    (so-q out)
+    (if (== rule 1) (sw-write out (sw-fill-evenodd)))
+    (so-paint out 0 (dl-fill-colour tape at) alpha blend)
+    (sw-write out (sw-empty-end)))
+  (return 0))
+
+(defn ^I32 so-stroke-style [^Cells style ^I32 at ^:mut ^Cells out]
+  (comment "`style` from `at`: width, cap, join, Q16 miter, offset, dash")
+  (comment "count, dashes -- `dl-put-stroke`'s operands after the colour.")
+  (let [^I32 linecap (cells-at style (+ at 1)) ^I32 join (cells-at style (+ at 2))
+        ^I32 miter (cells-at style (+ at 3)) ^I32 ndash (cells-at style (+ at 5))]
+    (sw-write out (sw-stroke-width)) (so-px out (cells-at style at))
+    (if (== linecap 1) (sw-write out (sw-cap-round)))
+    (if (== linecap 2) (sw-write out (sw-cap-square)))
+    (if (== join 1) (sw-write out (sw-join-round)))
+    (if (== join 2) (sw-write out (sw-join-bevel)))
+    (sw-write out (sw-miter))
+    (if (< miter 65536) (cells-push out 49) (so-q16 out miter))
+    (if (> ndash 0)
+      (let [^:mut ^I32 i 0]
+        (sw-write out (sw-dash))
+        (while (< i ndash)
+          (do (if (> i 0) (so-sp out))
+              (so-px out (cells-at style (+ at 6 i))) (set i (+ i 1))))
+        (sw-write out (sw-dash-offset)) (so-px out (cells-at style (+ at 4)))))
+    (so-q out))
+  (return 0))
+
+(defn ^I32 so-stroke [^Cells tape ^I32 at ^I32 next ^I32 alpha ^I32 blend ^:mut ^Cells out]
+  (let [^I32 ndash (dl-arg tape at 7) ^I32 from (+ at 10 ndash)]
+    (if (<= (dl-arg tape at 2) 0) (return 0))
+    (sw-write out (sw-path-open))
+    (if (< (so-vpath tape from next out) 0) (return -1))
+    (so-q out)
+    (so-paint out 1 (dl-arg tape at 1) alpha blend)
+    (so-stroke-style tape (+ at 4) out)
+    (sw-write out (sw-empty-end)))
+  (return 0))
+
+;; -------------------------------------------------------------- gradients
+
+(defn ^I32 so-encode-png [^Cells pixels ^:mut ^Cells out]
+  (comment "A premultiplied surface as `data:` base64 PNG bytes.")
+  (let [^Cells encoded (new-cells)]
+    (if (!= (pn-encode pixels 0 encoded (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+                       (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) 0)
+      (return -1))
+    (let [^I32 n (cells-len encoded)] (encode out encoded 0 n)))
+  (return 0))
+
+(defn ^I32 so-island [^Cells tape ^I32 at ^I32 next ^I32 from ^I32 end ^I32 stroke-at
+                      ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase ^I32 alpha ^I32 blend
+                      ^:mut ^Cells out ^:mut ^Cells budget]
+  (comment "THE RASTER ISLAND: one command SVG cannot express (a mesh")
+  (comment "shading), rendered alone by `rdl-render` at 192 dpi over its")
+  (comment "path's bounds in the current user space and placed as an image.")
+  (comment "A pixel there is 512 path units, so the image's size is exact.")
+  (let [^Cells path (new-cells) ^Cells bounds (new-cells) ^:mut ^I32 pad 0]
+    (cells-append path tape from (- end from))
+    (if (>= stroke-at 0)
+      (set pad (vp-stroke-pad (cells-at tape stroke-at) (cells-at tape (+ stroke-at 1))
+                              (cells-at tape (+ stroke-at 2)) (cells-at tape (+ stroke-at 3)))))
+    (if (== (vp-bounds path pad bounds) 0) (return 0))
+    (let [^I32 x0 (dl-floor-div (cells-at bounds 0) 512) ^I32 y0 (dl-floor-div (cells-at bounds 1) 512)
+          ^I32 x1 (+ (dl-floor-div (- (cells-at bounds 2) 1) 512) 1)
+          ^I32 y1 (+ (dl-floor-div (- (cells-at bounds 3) 1) 512) 1)
+          ^I32 w (- x1 x0) ^I32 h (- y1 y0)]
+      (if (or (<= w 0) (<= h 0)) (return 0))
+      (if (or (> w 4096) (> h 4096)) (return -1))
+      (let [^Cells sub (new-cells) ^Cells matrix (new-cells) ^Cells pixels (new-cells)]
+        (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0) (cells-push matrix 65536)
+        (cells-push matrix (* x0 -512)) (cells-push matrix (* y0 -512))
+        (dl-put-transform sub matrix) (cells-append sub tape at (- next at)) (dl-put-untransform sub)
+        (if (< (rdl-render sub faces data rows bgbase 192 w h 0 0 pixels budget) 0) (return -1))
+        (sw-write out (sw-image-x)) (so-px out (* x0 512)) (sw-write out (sw-cell-y)) (so-px out (* y0 512))
+        (sw-write out (sw-width)) (so-px out (* w 512)) (sw-write out (sw-height2)) (so-px out (* h 512))
+        (sw-write out (sw-par)) (sw-write out (sw-href-png))
+        (if (< (so-encode-png pixels out) 0) (return -1))
+        (so-q out) (so-alpha-blend out alpha blend) (sw-write out (sw-empty-end)))))
+  (return 0))
+
+(defn ^I32 so-gradient [^Cells tape ^I32 at ^I32 next ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                        ^I32 alpha ^I32 blend ^:mut ^Cells st ^:mut ^Cells out ^:mut ^Cells budget]
+  (comment "`dl-gradient`: rule (2 a stroke), path, then the shading record.")
+  (let [^I32 rule (dl-arg tape at 0) ^I32 from (+ at 4) ^I32 end (+ from (dl-arg tape at 1))
+        ^I32 kind (cells-at tape end) ^I32 spread (cells-at tape (+ end 1))
+        ^I32 count (cells-at tape (+ end 14)) ^I32 stops (+ end 15)
+        ^:mut ^I32 stroke-at -1]
+    (if (== rule 2) (set stroke-at (+ end 17 (* count 3))))
+    (if (== kind 4)
+      (return (so-island tape at next from end stroke-at faces data rows bgbase alpha blend out budget)))
+    (if (<= count 0) (return 0))
+    (if (== (- (* (i64 (cells-at tape (+ end 8))) (i64 (cells-at tape (+ end 11))))
+               (* (i64 (cells-at tape (+ end 9))) (i64 (cells-at tape (+ end 10))))) (i64 0))
+      (return 0))
+    (let [^I32 id (so-new-id st) ^:mut ^I32 i 0]
+      (if (== kind 3)
+        (do (sw-write out (sw-radial)) (pw-int out id) (so-q out)
+            (sw-write out (sw-fx)) (so-px out (cells-at tape (+ end 2)))
+            (sw-write out (sw-fy)) (so-px out (cells-at tape (+ end 3)))
+            (sw-write out (sw-fr)) (so-px out (cells-at tape (+ end 4)))
+            (sw-write out (sw-cx)) (so-px out (cells-at tape (+ end 5)))
+            (sw-write out (sw-cy)) (so-px out (cells-at tape (+ end 6)))
+            (sw-write out (sw-r)) (so-px out (cells-at tape (+ end 7))))
+        (do (sw-write out (sw-linear)) (pw-int out id) (so-q out)
+            (sw-write out (sw-x1)) (so-px out (cells-at tape (+ end 2)))
+            (sw-write out (sw-y1)) (so-px out (cells-at tape (+ end 3)))
+            (sw-write out (sw-x2)) (so-px out (cells-at tape (+ end 4)))
+            (sw-write out (sw-y2)) (so-px out (cells-at tape (+ end 5)))))
+      (sw-write out (sw-grad-units))
+      (sw-write out (sw-grad-transform))
+      (while (< i 6)
+        (do (if (> i 0) (so-sp out))
+            (if (< i 4) (so-q16 out (cells-at tape (+ end 8 i))) (so-px out (cells-at tape (+ end 8 i))))
+            (set i (+ i 1))))
+      (sw-write out (sw-grad-transform-end))
+      (if (== spread 1) (sw-write out (sw-spread-repeat)))
+      (if (== spread 2) (sw-write out (sw-spread-reflect)))
+      (cells-push out 62)
+      (set i 0)
+      (while (< i count)
+        (let [^I32 s (+ stops (* i 3)) ^I32 sa (cells-at tape (+ s 2))]
+          (sw-write out (sw-stop)) (so-q16 out (cells-at tape s))
+          (sw-write out (sw-stop-color)) (so-hex out (cells-at tape (+ s 1)))
+          (if (< sa 65536) (do (sw-write out (sw-stop-opacity)) (so-q16 out sa)))
+          (sw-write out (sw-stop-end))
+          (set i (+ i 1))))
+      (if (== kind 3) (sw-write out (sw-radial-end)) (sw-write out (sw-linear-end)))
+      (sw-write out (sw-path-open))
+      (if (< (so-vpath tape from end out) 0) (return -1))
+      (so-q out)
+      (if (== rule 1) (sw-write out (sw-fill-evenodd)))
+      (if (== rule 2) (sw-write out (sw-url-stroke)) (sw-write out (sw-url-fill)))
+      (pw-int out id) (sw-write out (sw-url-end))
+      (so-alpha-blend out alpha blend)
+      (if (== rule 2) (so-stroke-style tape stroke-at out))
+      (sw-write out (sw-empty-end))))
+  (return 0))
+
+;; ----------------------------------------------------------------- images
+
+(defn ^I32 so-image-size [^Cells rows ^I32 id ^I32 axis]
+  (comment "An image's displayed pixel width (axis 0) or height (1): a")
+  (comment "JPEG whose EXIF orientation turns it (5 to 8) swaps the two,")
+  (comment "because the browser applies that orientation to the file.")
+  (let [^I32 base (* id 13) ^I32 kind (cells-at rows (+ base 6))
+        ^I32 orient (cells-at rows (+ base 12)) ^:mut ^I32 which axis]
+    (if (and (== kind 0) (>= orient 5) (<= orient 8)) (set which (- 1 axis)))
+    (return (cells-at rows (+ base 2 which)))))
+
+(defn ^I32 so-png-image [^I32 id ^Cells data ^Cells rows ^:mut ^Cells out]
+  (comment "Decoded samples, as `fr-pixel` reads them for the raster")
+  (comment "backend, re-encoded as straight RGBA PNG and base64.")
+  (let [^I32 base (* id 13) ^I32 w (cells-at rows (+ base 2)) ^I32 h (cells-at rows (+ base 3))
+        ^Cells raw (new-cells) ^Cells opacity (new-cells) ^Cells info (new-cells)
+        ^Cells rgba (new-cells) ^Cells encoded (new-cells) ^:mut ^I32 y 0]
+    (if (< (fr-decode id data rows raw opacity info) 0) (return -1))
+    (while (< y h)
+      (let [^:mut ^I32 x 0]
+        (while (< x w)
+          (let [^I32 word (fr-pixel id data rows raw opacity info x y 0)]
+            (cells-push rgba (fm-component word 0)) (cells-push rgba (fm-component word 1))
+            (cells-push rgba (fm-component word 2)) (cells-push rgba (sv-alpha word))
+            (set x (+ x 1))))
+        (set y (+ y 1))))
+    (if (!= (pn-encode-rgba rgba w h encoded) 0) (return -1))
+    (let [^I32 n (cells-len encoded)] (encode out encoded 0 n)))
+  (return 0))
+
+(defn ^I32 so-image-def [^I32 id ^Cells data ^Cells rows ^:mut ^Cells imgs ^:mut ^Cells out]
+  (comment "The page's `<image>` definition for a raster picture, once.")
+  (comment "Answers 1 when the picture can be drawn, 0 when no SVG")
+  (comment "renderer could show it (JPEG 2000), -1 when decoding failed.")
+  (let [^I32 have (so-find imgs id 0)]
+    (if (>= have 0) (return have)))
+  (let [^I32 base (* id 13) ^I32 kind (cells-at rows (+ base 6))
+        ^I32 from (cells-at rows base) ^I32 n (cells-at rows (+ base 1))
+        ^I32 mode (rem (quot (cells-at rows (+ base 5)) 2) 4)]
+    (if (and (!= kind 0) (!= kind 1) (!= kind 2)) (do (so-put imgs id 0 0) (return 0)))
+    (if (or (< from 0) (> (+ from n) (cells-len data))) (do (so-put imgs id 0 0) (return 0)))
+    (sw-write out (sw-image-def)) (pw-int out id)
+    (sw-write out (sw-width)) (pw-int out (so-image-size rows id 0))
+    (sw-write out (sw-height2)) (pw-int out (so-image-size rows id 1))
+    (sw-write out (sw-par))
+    (if (== mode 1) (sw-write out (sw-crisp)))
+    (if (== mode 2) (sw-write out (sw-smooth)))
+    (if (== kind 0)
+      (let [^Cells file (new-cells)]
+        (sw-write out (sw-href-jpeg))
+        (cells-append file data from n)
+        (encode out file 0 n))
+      (do (sw-write out (sw-href-png))
+          (if (< (so-png-image id data rows out) 0) (return -1))))
+    (sw-write out (sw-def-end))
+    (so-put imgs id 0 1))
+  (return 1))
+
+(defn ^I32 so-cell-open [^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells out]
+  (sw-write out (sw-svg-cell)) (so-lu out x) (sw-write out (sw-cell-y)) (so-lu out y)
+  (sw-write out (sw-width)) (so-lu out w) (sw-write out (sw-height2)) (so-lu out h)
+  (sw-write out (sw-viewbox2))
+  (return 0))
+
+(defn ^I32 so-sample [^I32 pos ^I32 extent ^I32 count]
+  (comment "`rdl-sample-index`: which of `count` samples a position in")
+  (comment "`extent` reads.")
+  (if (<= pos 0) (return 0))
+  (if (>= pos extent) (return (- count 1)))
+  (return (i32 (quot (* (i64 pos) (i64 count)) (i64 extent)))))
+
+(defn ^I32 so-scale [^I32 part ^I32 extent ^I32 whole]
+  (comment "`part` of `whole` as that share of `extent` layout units, in")
+  (comment "1/1024 px, rounded toward nought.")
+  (if (<= whole 0) (return 0))
+  (return (i32 (quot (* (* (i64 part) (i64 extent)) (i64 16)) (i64 whole)))))
+
+(declarefn so-walk)
+
+(defn ^I32 so-picture [^Cells source ^I32 at ^I32 id ^I32 op ^Blobs faces ^Cells data ^Cells rows
+                       ^I32 bgbase ^I32 alpha ^I32 blend ^I32 depth
+                       ^:mut ^Cells st ^:mut ^Cells imgs ^:mut ^Cells glyphs ^:mut ^Cells chars
+                       ^:mut ^Cells used ^Cells unimap ^:mut ^Cells finfo ^:mut ^Cells patches
+                       ^:mut ^Cells out ^:mut ^Cells budget]
+  (comment "`rdl-picture`'s geometry: an image, a tile lattice clipped to its")
+  (comment "painting area, or a crop tile, in layout units.")
+  (if (or (< id 0) (>= id (quot (cells-len rows) 13))) (return 0))
+  (let [^I32 base (* id 13) ^I32 from (cells-at rows base) ^I32 n (cells-at rows (+ base 1))
+        ^I32 iw (cells-at rows (+ base 2)) ^I32 ih (cells-at rows (+ base 3))
+        ^I32 kind (cells-at rows (+ base 6))
+        ^I32 dx (dl-arg source at 1) ^I32 dy (dl-arg source at 2)
+        ^I32 dw (dl-arg source at 3) ^I32 dh (dl-arg source at 4)
+        ^:mut ^I32 tw dw ^:mut ^I32 th dh ^:mut ^I32 ox dx ^:mut ^I32 oy dy
+        ^:mut ^I32 sx 0 ^:mut ^I32 sy 0 ^:mut ^I32 vector 0]
+    (if (or (<= n 0) (<= iw 0) (<= ih 0) (<= dw 0) (<= dh 0)) (return 0))
+    (if (!= op 3)
+      (do (set tw (dl-arg source at 5)) (set th (dl-arg source at 6))
+          (set sx (dl-arg source at 7)) (set sy (dl-arg source at 8))
+          (set ox (dl-arg source at 9)) (set oy (dl-arg source at 10))))
+    (if (or (<= tw 0) (<= th 0)) (return 0))
+    (if (or (== kind 4) (== kind 5)) (set vector 1))
+    (if (== vector 0)
+      (let [^I32 made (so-image-def id data rows imgs out)]
+        (if (< made 0) (return -1))
+        (if (== made 0) (return 0))))
+    (if (> (+ from n) (cells-len data)) (return 0))
+    (let [^:mut ^I32 first-x 0 ^:mut ^I32 first-y 0 ^:mut ^I32 last-x 0 ^:mut ^I32 last-y 0
+          ^Cells child (new-cells)]
+      (if (> sx 0)
+        (do (set first-x (+ (dl-floor-div (- dx ox tw) sx) 1))
+            (set last-x (dl-floor-div (- (+ dx dw) ox 1) sx))))
+      (if (> sy 0)
+        (do (set first-y (+ (dl-floor-div (- dy oy th) sy) 1))
+            (set last-y (dl-floor-div (- (+ dy dh) oy 1) sy))))
+      (if (> (* (i64 (+ (- last-x first-x) 1)) (i64 (+ (- last-y first-y) 1))) (i64 4096)) (return -1))
+      (if (!= op 3)
+        (let [^I32 cid (so-new-id st)]
+          (sw-write out (sw-clip-open)) (pw-int out cid) (sw-write out (sw-clip-d))
+          (cells-push out 77) (so-lu out dx) (so-sp out) (so-lu out dy)
+          (cells-push out 76) (so-lu out (+ dx dw)) (so-sp out) (so-lu out dy)
+          (cells-push out 76) (so-lu out (+ dx dw)) (so-sp out) (so-lu out (+ dy dh))
+          (cells-push out 76) (so-lu out dx) (so-sp out) (so-lu out (+ dy dh)) (cells-push out 90)
+          (sw-write out (sw-clip-use)) (pw-int out cid) (sw-write out (sw-open-end))))
+      (if (== vector 1)
+        (do (cells-append child data from n)
+            (if (or (< alpha 255) (> blend 0))
+              (do (sw-write out (sw-g-isolate))
+                  (if (> blend 0) (do (sw-write out (sw-semi-blend)) (sw-write out (+ (sw-blend-0) blend))))
+                  (so-q out)
+                  (if (< alpha 255) (do (sw-write out (sw-opacity)) (so-opacity out alpha) (so-q out)))
+                  (sw-write out (sw-gt-nl))))))
+      (let [^:mut ^I32 j first-y]
+        (while (<= j last-y)
+          (let [^:mut ^I32 i first-x]
+            (while (<= i last-x)
+              (do (so-cell-open (+ ox (* i sx)) (+ oy (* j sy)) tw th out)
+                  (if (== vector 1)
+                    (do (if (== op 32)
+                          (let [^I32 vrw (dl-arg source at 11) ^I32 vrh (dl-arg source at 12)]
+                            (comment "A crop tile of a vector picture: its sample")
+                            (comment "rectangle as a fraction of the reference size,")
+                            (comment "over the Form's canvas, clipped to the cell.")
+                            (so-px out (so-scale (dl-arg source at 13) iw vrw)) (so-sp out)
+                            (so-px out (so-scale (dl-arg source at 14) ih vrh)) (so-sp out)
+                            (so-px out (so-scale (dl-arg source at 15) iw vrw)) (so-sp out)
+                            (so-px out (so-scale (dl-arg source at 16) ih vrh)) (sw-write out (sw-par)))
+                          (do (pw-int out 0) (so-sp out) (pw-int out 0) (so-sp out)
+                              (so-lu out iw) (so-sp out) (so-lu out ih) (sw-write out (sw-par))
+                              (if (!= op 3) (sw-write out (sw-overflow)))))
+                        (sw-write out (sw-gt-nl))
+                        (let [^I32 size (cells-len child)]
+                          (if (< (so-walk child 0 size faces data rows bgbase (+ depth 1) st imgs glyphs chars
+                                          used unimap finfo patches out budget) 0)
+                            (return -1))))
+                    (do (if (== op 32)
+                          (let [^I32 rw (dl-arg source at 11) ^I32 rh (dl-arg source at 12)
+                                ^I32 cx (dl-arg source at 13) ^I32 cy (dl-arg source at 14)
+                                ^I32 left (so-sample cx rw iw) ^I32 top (so-sample cy rh ih)]
+                            (pw-int out left) (so-sp out) (pw-int out top) (so-sp out)
+                            (pw-int out (- (+ (so-sample (- (+ cx (dl-arg source at 15)) 1) rw iw) 1) left)) (so-sp out)
+                            (pw-int out (- (+ (so-sample (- (+ cy (dl-arg source at 16)) 1) rh ih) 1) top)))
+                          (do (pw-int out 0) (so-sp out) (pw-int out 0) (so-sp out)
+                              (pw-int out (so-image-size rows id 0)) (so-sp out) (pw-int out (so-image-size rows id 1))))
+                        (sw-write out (sw-par)) (sw-write out (sw-gt-nl))
+                        (sw-write out (sw-use-image)) (pw-int out id) (so-q out)
+                        (so-alpha-blend out alpha blend) (sw-write out (sw-empty-end))))
+                  (sw-write out (sw-nested-end))
+                  (set i (+ i 1)))))
+          (set j (+ j 1))))
+      (if (and (== vector 1) (or (< alpha 255) (> blend 0))) (sw-write out (sw-g-close)))
+      (if (!= op 3) (sw-write out (sw-g-close)))))
+  (return 0))
+
+(defn ^I32 so-pattern [^Cells tape ^I32 at ^I32 next ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                       ^I32 alpha ^I32 blend ^I32 depth ^:mut ^Cells st ^:mut ^Cells imgs ^:mut ^Cells glyphs
+                       ^:mut ^Cells chars ^:mut ^Cells used ^Cells unimap ^:mut ^Cells finfo
+                       ^:mut ^Cells patches ^:mut ^Cells out ^:mut ^Cells budget]
+  (comment "`dl-pattern-form`: a path filled or stroked with a tiling")
+  (comment "pattern -- cell size, cell-to-user matrix, the Form's canvas and")
+  (comment "id -- as SVG's own `<pattern>`, whose cell draws the Form as")
+  (comment "`pp-object`'s cell stream does: at 0,0 over its canvas.")
+  (let [^I32 rule (dl-arg tape at 0) ^I32 n (dl-arg tape at 1) ^I32 record (+ at 4 n)
+        ^I32 id (so-new-id st) ^Cells command (new-cells) ^:mut ^I32 i 0]
+    (if (or (< n 0) (> (+ record 11) next)) (return -1))
+    (sw-write out (sw-pattern-open)) (pw-int out id) (sw-write out (sw-pattern-units))
+    (sw-write out (sw-width)) (so-px out (cells-at tape record))
+    (sw-write out (sw-height2)) (so-px out (cells-at tape (+ record 1)))
+    (sw-write out (sw-pattern-transform))
+    (while (< i 6)
+      (do (if (> i 0) (so-sp out))
+          (if (< i 4) (so-q16 out (cells-at tape (+ record 2 i))) (so-px out (cells-at tape (+ record 2 i))))
+          (set i (+ i 1))))
+    (sw-write out (sw-open-end))
+    (dl-put-image command (cells-at tape (+ record 10)) 0 0 (cells-at tape (+ record 8)) (cells-at tape (+ record 9)))
+    (if (< (so-picture command 0 (cells-at tape (+ record 10)) 3 faces data rows bgbase 255 0 (+ depth 1) st imgs
+                       glyphs chars used unimap finfo patches out budget) 0)
+      (return -1))
+    (sw-write out (sw-pattern-end))
+    (sw-write out (sw-path-open))
+    (if (< (so-vpath tape (+ at 4) record out) 0) (return -1))
+    (so-q out)
+    (if (== rule 1) (sw-write out (sw-fill-evenodd)))
+    (if (== rule 2) (sw-write out (sw-url-stroke)) (sw-write out (sw-url-fill)))
+    (pw-int out id) (sw-write out (sw-url-end))
+    (so-alpha-blend out alpha blend)
+    (if (== rule 2) (so-stroke-style tape (+ record 11) out))
+    (sw-write out (sw-empty-end)))
+  (return 0))
+
+(defn ^I32 so-mask [^I32 mask-id ^I32 w ^I32 h ^I32 kind ^Blobs faces ^Cells data ^Cells rows
+                    ^I32 bgbase ^I32 depth ^:mut ^Cells st ^:mut ^Cells imgs ^:mut ^Cells glyphs
+                    ^:mut ^Cells chars ^:mut ^Cells used ^Cells unimap ^:mut ^Cells finfo ^:mut ^Cells patches
+                    ^:mut ^Cells out ^:mut ^Cells budget]
+  (comment "A `<mask>` holding picture `mask-id` at 0,0 w by h layout units,")
+  (comment "as `rdl-mask-image` draws it; kind 0 reads its alpha, 1 its")
+  (comment "luminance over black. Answers the mask's id.")
+  (let [^I32 id (so-new-id st) ^Cells command (new-cells)]
+    (if (or (< mask-id 0) (>= mask-id (quot (cells-len rows) 13))) (return -1))
+    (if (< (cells-at rows (+ (* mask-id 13) 6)) 4)
+      (if (< (so-image-def mask-id data rows imgs out) 0) (return -1)))
+    (sw-write out (sw-mask-open)) (pw-int out id) (sw-write out (sw-mask-attrs))
+    (if (== kind 0) (sw-write out (sw-mask-alpha)))
+    (sw-write out (sw-gt-nl))
+    (dl-put-image command mask-id 0 0 w h)
+    (if (< (so-picture command 0 mask-id 3 faces data rows bgbase 255 0 depth st imgs glyphs chars used unimap
+                       finfo patches out budget) 0)
+      (return -1))
+    (sw-write out (sw-mask-close))
+    (return id)))
+
+(defn ^I32 so-mask-open [^I32 id ^I32 alpha ^I32 blend ^:mut ^Cells out]
+  (sw-write out (sw-mask-use)) (pw-int out id) (sw-write out (sw-mask-use-end))
+  (so-alpha-blend out alpha blend) (sw-write out (sw-gt-nl))
+  (return 0))
+
+;; ----------------------------------------------------------------- glyphs
+
+(defn ^:pub ^I32 so-plain [^I32 c]
+  (comment "A character a browser will set alone at its own x and y: not")
+  (comment "right-to-left, combining, joining, a cluster's continuation, a")
+  (comment "control or Private Use (space and no-break space are positioned")
+  (comment "like any glyph under `xml:space=preserve`). Latin, Greek, Cyrillic,")
+  (comment "symbols, CJK, kana and Hangul syllables; everything else is")
+  (comment "addressed through Private Use.")
+  (if (and (>= c 32) (<= c 126)) (return 1))
+  (if (== c 173) (return 0))
+  (if (and (>= c 160) (<= c 767)) (return 1))
+  (if (and (>= c 880) (<= c 1154)) (return 1))
+  (if (and (>= c 1162) (<= c 1327)) (return 1))
+  (if (and (>= c 7680) (<= c 8191)) (return 1))
+  (if (and (>= c 8208) (<= c 8231)) (return 1))
+  (if (and (>= c 8240) (<= c 8286)) (return 1))
+  (if (and (>= c 8304) (<= c 8399)) (return 1))
+  (if (and (>= c 8448) (<= c 11263)) (return 1))
+  (if (and (>= c 12289) (<= c 12329)) (return 1))
+  (if (and (>= c 12336) (<= c 12351)) (return 1))
+  (if (and (>= c 12353) (<= c 12438)) (return 1))
+  (if (and (>= c 12443) (<= c 40959)) (return 1))
+  (if (and (>= c 44032) (<= c 55203)) (return 1))
+  (if (and (>= c 63744) (<= c 64255)) (return 1))
+  (if (and (>= c 65281) (<= c 65519)) (return 1))
+  (return 0))
+
+(defn ^I32 so-web [^:mut ^Cells finfo ^Blobs faces ^I32 face]
+  (comment "Whether a face is embedded as a web font, decided once a page")
+  (comment "and kept after the per-face counters.")
+  (let [^I32 slot (+ (* (blobs-len faces) 2) face) ^I32 have (cells-at finfo slot)]
+    (if (>= have 0) (return have))
+    (let [^Blob font (blobs-at faces face) ^I32 ok (wf-ready font)]
+      (cells-set finfo slot ok)
+      (return ok))))
+
+(defn ^I32 so-char [^Cells tape ^I32 at ^I32 face ^I32 gid ^:mut ^Cells chars ^:mut ^Cells used ^Cells unimap
+                    ^:mut ^Cells finfo]
+  (comment "The character the page's subset maps to glyph `gid`, chosen on")
+  (comment "the glyph's first use: its ActualText when that is one")
+  (comment "character, else the one character `uni` (the ToUnicode table)")
+  (comment "gives it, when that is plain and no other glyph of the face")
+  (comment "took it; else the next")
+  (comment "Private Use character from U+E000. -1 when the face's 6,400")
+  (comment "Private Use characters are spent; that glyph becomes an outline.")
+  (let [^I32 have (so-find chars face gid)]
+    (if (>= have 0) (return have)))
+  (let [^:mut ^I32 c -1 ^I32 slot (* face 2)]
+    (let [^:mut ^I32 cp (so-find unimap face gid)]
+      (if (and (== (dl-op tape at) 29) (== (dl-glyph-count tape at) 1) (== (dl-actual-count tape at) 1))
+        (let [^I32 actual (dl-actual-at tape at)] (set cp (cells-at tape actual))))
+      (if (and (>= cp 0) (== (so-plain cp) 1) (< (so-find used face cp) 0)) (set c cp)))
+    (if (< c 0)
+      (let [^I32 spare (cells-at finfo slot)]
+        (if (>= spare 6400) (return -1))
+        (set c (+ 57344 spare))
+        (cells-set finfo slot (+ spare 1))))
+    (so-put chars face gid c) (so-put used face c gid)
+    (let [^I32 mapped (+ (cells-at finfo (+ slot 1)) 1)]
+      (cells-set finfo (+ slot 1) mapped))
+    (return c)))
+
+(defn ^I32 so-utf8 [^:mut ^Cells out ^I32 c]
+  (comment "One character of element content, UTF-8, XML-escaped.")
+  (if (== c 38) (do (sw-write out (sw-amp)) (return 0)))
+  (if (== c 60) (do (sw-write out (sw-lt)) (return 0)))
+  (if (== c 62) (do (sw-write out (sw-gt)) (return 0)))
+  (if (< c 128) (do (cells-push out c) (return 0)))
+  (if (< c 2048)
+    (do (cells-push out (+ 192 (quot c 64))) (cells-push out (+ 128 (rem c 64))) (return 0)))
+  (if (< c 65536)
+    (do (cells-push out (+ 224 (quot c 4096))) (cells-push out (+ 128 (rem (quot c 64) 64)))
+        (cells-push out (+ 128 (rem c 64))) (return 0)))
+  (cells-push out (+ 240 (quot c 262144))) (cells-push out (+ 128 (rem (quot c 4096) 64)))
+  (cells-push out (+ 128 (rem (quot c 64) 64))) (cells-push out (+ 128 (rem c 64)))
+  (return 0))
+
+(defn ^I32 so-glyph-name [^:mut ^Cells out ^I32 face ^I32 gid ^I32 size]
+  (pw-int out face) (cells-push out 95) (pw-int out gid) (cells-push out 95) (pw-int out size)
+  (return 0))
+
+(defn ^I32 so-glyph-def [^Blobs faces ^I32 face ^I32 gid ^I32 size ^:mut ^Cells glyphs ^:mut ^Cells out]
+  (comment "The page's outline `<path>` for a glyph at a size, once.")
+  (comment "Answers 1 when it has ink, 0 for an empty outline.")
+  (let [^I32 key (+ (* face 65536) gid) ^I32 have (so-find glyphs key size)]
+    (if (>= have 0) (return have))
+    (let [^Blob font (blobs-at faces face) ^Cells path (new-cells)]
+      (sxp-glyph font gid size path)
+      (if (== (cells-len path) 0) (do (so-put glyphs key size 0) (return 0)))
+      (sw-write out (sw-glyph-def)) (so-glyph-name out face gid size) (sw-write out (sw-d))
+      (let [^I32 n (cells-len path)] (so-vpath path 0 n out))
+      (sw-write out (sw-def-end))
+      (so-put glyphs key size 1)
+      (return 1))))
+
+(defn ^I32 so-glyphs [^Cells tape ^I32 at ^Blobs faces ^I32 alpha ^I32 blend ^I32 invisible
+                      ^:mut ^Cells st ^:mut ^Cells glyphs ^:mut ^Cells chars ^:mut ^Cells used ^Cells unimap
+                      ^:mut ^Cells finfo ^:mut ^Cells patches ^:mut ^Cells out]
+  (let [^I32 face (dl-glyph-font tape at) ^I32 size (dl-glyph-size tape at)
+        ^I32 word (dl-glyph-colour tape at) ^I32 count (dl-glyph-count tape at)
+        ^Cells text (new-cells) ^Cells outline (new-cells) ^:mut ^I32 g 0 ^:mut ^I32 shown alpha]
+    (if (or (< face 0) (>= face (blobs-len faces))) (return 0))
+    (if (== invisible 1) (set shown 0))
+    (let [^:mut ^I32 textual 0]
+      (if (== (cells-at st 1) 0)
+        (if (== (so-web finfo faces face) 1) (set textual 1)))
+      (if (and (== invisible 1) (== textual 0)) (return 0))
+      (while (< g count)
+        (let [^I32 gid (dl-glyph-id tape at g) ^:mut ^I32 c -1]
+          (if (== textual 1) (set c (so-char tape at face gid chars used unimap finfo)))
+          (if (>= c 0)
+            (do (cells-push text c) (cells-push text (dl-glyph-x tape at g)) (cells-push text (dl-glyph-y tape at g)))
+            (if (== invisible 0)
+              (do (cells-push outline gid) (cells-push outline (dl-glyph-x tape at g))
+                  (cells-push outline (dl-glyph-y tape at g)))))
+          (set g (+ g 1)))))
+    (let [^I32 nt (quot (cells-len text) 3)]
+      (if (> nt 0)
+        (let [^:mut ^I32 k 0 ^:mut ^I32 same 1]
+          (sw-write out (sw-text-open))
+          (cells-push patches (cells-len out)) (cells-push patches face)
+          (while (< k 8) (do (cells-push out 48) (set k (+ k 1))))
+          (sw-write out (sw-font-size)) (so-lu out size)
+          (sw-write out (sw-text-x))
+          (set k 0)
+          (while (< k nt)
+            (do (if (> k 0) (so-sp out))
+                (so-lu out (cells-at text (+ (* k 3) 1)))
+                (if (!= (cells-at text (+ (* k 3) 2)) (cells-at text 2)) (set same 0))
+                (set k (+ k 1))))
+          (sw-write out (sw-text-y))
+          (set k 0)
+          (while (< k nt)
+            (do (if (> k 0) (so-sp out))
+                (so-lu out (cells-at text (+ (* k 3) 2)))
+                (if (== same 1) (set k nt) (set k (+ k 1)))))
+          (so-q out)
+          (so-paint out 0 word shown blend)
+          (cells-push out 62)
+          (set k 0)
+          (while (< k nt) (do (so-utf8 out (cells-at text (* k 3))) (set k (+ k 1))))
+          (sw-write out (sw-text-end)))))
+    (let [^I32 no (quot (cells-len outline) 3) ^Cells uses (new-cells) ^:mut ^I32 m 0]
+      (while (< m no)
+        (let [^I32 ogid (cells-at outline (* m 3))]
+          (if (== (so-glyph-def faces face ogid size glyphs out) 1)
+            (do (sw-write uses (sw-use-glyph)) (so-glyph-name uses face ogid size)
+                (sw-write uses (sw-text-x)) (so-lu uses (cells-at outline (+ (* m 3) 1)))
+                (sw-write uses (sw-text-y)) (so-lu uses (cells-at outline (+ (* m 3) 2)))
+                (sw-write uses (sw-use-end))))
+          (set m (+ m 1))))
+      (if (> (cells-len uses) 0)
+        (do (sw-write out (sw-g-open)) (so-paint out 0 word alpha blend) (sw-write out (sw-gt-nl))
+            (let [^I32 un (cells-len uses)] (cells-append out uses 0 un))
+            (sw-write out (sw-g-close))))))
+  (return 0))
+
+;; ------------------------------------------------------------------- walk
+
+(defn ^:pub ^I32 so-walk [^Cells tape ^I32 start ^I32 end ^Blobs faces ^Cells data ^Cells rows
+                          ^I32 bgbase ^I32 depth ^:mut ^Cells st ^:mut ^Cells imgs ^:mut ^Cells glyphs
+                          ^:mut ^Cells chars ^:mut ^Cells used ^Cells unimap ^:mut ^Cells finfo ^:mut ^Cells patches
+                          ^:mut ^Cells out ^:mut ^Cells budget]
+  (comment "`rdl-walk` with elements for surfaces. A nested scope (a group,")
+  (comment "a masked range, a vector picture) starts from opaque, normal,")
+  (comment "visible text, exactly as `rdl-walk` does when it recurses.")
+  (if (> depth 16) (return -1))
+  (let [^Cells scopes (new-cells) ^Cells blends (new-cells) ^Cells alphas (new-cells)
+        ^Cells text-modes (new-cells)
+        ^:mut ^I32 at start ^:mut ^I32 blend 0 ^:mut ^I32 alpha 255 ^:mut ^I32 text-mode 0]
+    (while (< at end)
+      (let [^I32 op (dl-op tape at) ^:mut ^I32 next (dl-next tape at)]
+        (if (> next end) (return -1))
+        (if (== op 13)
+          (let [^:mut ^I32 i 0]
+            (sw-write out (sw-transform))
+            (while (< i 6)
+              (do (if (> i 0) (so-sp out))
+                  (if (< i 4) (so-q16 out (cells-at tape (+ at 2 i))) (so-px out (cells-at tape (+ at 2 i))))
+                  (set i (+ i 1))))
+            (sw-write out (sw-open-end))
+            (cells-push scopes 13)))
+        (if (or (== op 14) (== op 5))
+          (let [^I32 top (- (cells-len scopes) 1) ^:mut ^I32 want 13]
+            (if (== op 5) (set want 4))
+            (if (or (< top 0) (!= (cells-at scopes top) want)) (return -1))
+            (cells-drop scopes top)
+            (sw-write out (sw-g-close))))
+        (if (or (== op 4) (== op 12))
+          (do (if (< (so-clip tape at next op st out) 0) (return -1))
+              (cells-push scopes 4)))
+        (if (== op 18) (do (cells-push alphas alpha) (set alpha (dl-arg tape at 0))))
+        (if (== op 19)
+          (let [^I32 aidx (- (cells-len alphas) 1)]
+            (if (< aidx 0) (return -1))
+            (set alpha (cells-at alphas aidx)) (cells-drop alphas aidx)))
+        (if (== op 25) (do (cells-push text-modes text-mode) (set text-mode (dl-arg tape at 0))))
+        (if (== op 26)
+          (let [^I32 tidx (- (cells-len text-modes) 1)]
+            (if (< tidx 0) (return -1))
+            (set text-mode (cells-at text-modes tidx)) (cells-drop text-modes tidx)))
+        (if (== op 43) (do (cells-push blends blend) (set blend (dl-arg tape at 0))))
+        (if (== op 44)
+          (let [^I32 bidx (- (cells-len blends) 1)]
+            (if (< bidx 0) (return -1))
+            (set blend (cells-at blends bidx)) (cells-drop blends bidx)))
+        (if (== op 7)
+          (let [^I32 stop (fr-match tape next end 7 8) ^I32 arg (dl-arg tape at 0)
+                ^I32 galpha (rem arg 256) ^I32 gblend (rem (quot arg 256) 16)]
+            (if (< stop 0) (return -1))
+            (sw-write out (sw-g-isolate))
+            (if (> gblend 0) (do (sw-write out (sw-semi-blend)) (sw-write out (+ (sw-blend-0) gblend))))
+            (so-q out)
+            (if (< galpha 255) (do (sw-write out (sw-opacity)) (so-opacity out galpha) (so-q out)))
+            (sw-write out (sw-gt-nl))
+            (if (< (so-walk tape next stop faces data rows bgbase (+ depth 1) st imgs glyphs chars used unimap
+                            finfo patches out budget) 0)
+              (return -1))
+            (sw-write out (sw-g-close))
+            (set next (dl-next tape stop))))
+        (if (or (== op 1) (== op 10))
+          (if (< (so-fill tape at next op alpha blend out) 0) (return -1)))
+        (if (== op 11)
+          (if (< (so-stroke tape at next alpha blend out) 0) (return -1)))
+        (if (== op 17)
+          (if (< (so-gradient tape at next faces data rows bgbase alpha blend st out budget) 0) (return -1)))
+        (if (or (== op 2) (== op 29))
+          (let [^:mut ^I32 invisible 0]
+            (if (== text-mode 3) (set invisible 1))
+            (if (< (so-glyphs tape at faces alpha blend invisible st glyphs chars used unimap finfo patches out) 0)
+              (return -1))))
+        (if (or (== op 3) (== op 6) (== op 32))
+          (let [^:mut ^I32 id (dl-arg tape at 0)]
+            (if (!= op 3) (set id (+ id bgbase)))
+            (if (< (so-picture tape at id op faces data rows bgbase alpha blend depth st imgs glyphs chars
+                               used unimap finfo patches out budget) 0)
+              (return -1))))
+        (if (== op 21)
+          (let [^I32 image-id (dl-arg tape at 0) ^I32 mask-id (dl-arg tape at 1)
+                ^I32 iw (dl-arg tape at 2) ^I32 ih (dl-arg tape at 3) ^Cells command (new-cells)
+                ^:mut ^I32 kind 0]
+            (if (== (dl-len tape at) 5)
+              (if (== (dl-arg tape at 4) 0) (set kind 1)))
+            (let [^I32 mid (so-mask mask-id iw ih kind faces data rows bgbase (+ depth 1) st imgs glyphs chars
+                                    used unimap finfo patches out budget)]
+              (if (< mid 0) (return -1))
+              (so-mask-open mid alpha blend out))
+            (dl-put-image command image-id 0 0 iw ih)
+            (if (< (so-picture command 0 image-id 3 faces data rows bgbase 255 0 (+ depth 1) st imgs glyphs
+                               chars used unimap finfo patches out budget) 0)
+              (return -1))
+            (sw-write out (sw-g-close))))
+        (if (== op 41)
+          (let [^I32 mstop (fr-match tape next end 41 42) ^I32 mask-of (dl-arg tape at 0)
+                ^I32 mask-kind (- 1 (dl-arg tape at 1))]
+            (if (or (< mstop 0) (< mask-of 0) (>= mask-of (quot (cells-len rows) 13))) (return -1))
+            (let [^I32 mw (cells-at rows (+ (* mask-of 13) 2)) ^I32 mh (cells-at rows (+ (* mask-of 13) 3))
+                  ^I32 sid (so-mask mask-of mw mh mask-kind faces data rows bgbase (+ depth 1) st imgs glyphs
+                                    chars used unimap finfo patches out budget)]
+              (if (< sid 0) (return -1))
+              (so-mask-open sid alpha blend out))
+            (if (< (so-walk tape next mstop faces data rows bgbase (+ depth 1) st imgs glyphs chars used unimap
+                            finfo patches out budget) 0)
+              (return -1))
+            (sw-write out (sw-g-close))
+            (set next (dl-next tape mstop))))
+        (if (== op 31)
+          (if (< (so-pattern tape at next faces data rows bgbase alpha blend depth st imgs glyphs chars used unimap
+                             finfo patches out budget) 0)
+            (return -1)))
+        (if (== op 37) (return -1))
+        (set at next)))
+    (if (or (!= (cells-len scopes) 0) (!= (cells-len blends) 0) (!= (cells-len alphas) 0)
+            (!= (cells-len text-modes) 0))
+      (return -1)))
+  (return 0))
+
+;; ------------------------------------------------------------------- page
+
+(defn ^I32 so-attr-char [^:mut ^Cells out ^I32 c]
+  (comment "One character of an attribute value, UTF-8, XML-escaped.")
+  (if (== c 34) (do (sw-write out (sw-quot)) (return 0)))
+  (return (so-utf8 out c)))
+
+(defn ^I32 so-links [^Cells annots ^Cells linkdata ^I32 page ^I32 bh ^:mut ^Cells out]
+  (comment "`ef-links`' rows for this page: a URI link as an `<a>` around a")
+  (comment "transparent rectangle. The rectangle is `lk-flip`'s, y measured")
+  (comment "up from the page box's bottom, so it is flipped back here.")
+  (let [^:mut ^I32 r 0]
+    (while (< (+ r 7) (cells-len annots))
+      (do (if (and (== (cells-at annots r) page) (== (cells-at annots (+ r 1)) 0))
+            (let [^I32 x0 (cells-at annots (+ r 2)) ^I32 y0 (cells-at annots (+ r 3))
+                  ^I32 x1 (cells-at annots (+ r 4)) ^I32 y1 (cells-at annots (+ r 5))
+                  ^I32 from (cells-at annots (+ r 6)) ^I32 n (cells-at annots (+ r 7)) ^:mut ^I32 i 0]
+              (sw-write out (sw-link-open))
+              (while (< i n)
+                (do (if (< (+ from i) (cells-len linkdata)) (so-attr-char out (cells-at linkdata (+ from i))))
+                    (set i (+ i 1))))
+              (sw-write out (sw-link-rect)) (so-lu out x0)
+              (sw-write out (sw-cell-y)) (so-lu out (- bh y1))
+              (sw-write out (sw-width)) (so-lu out (- x1 x0))
+              (sw-write out (sw-height2)) (so-lu out (- y1 y0))
+              (sw-write out (sw-link-end))))
+          (set r (+ r 8)))))
+  (return 0))
+
+(defn ^I32 so-font [^Blob font ^I32 face ^Cells chars ^:mut ^Cells body ^Cells patches ^:mut ^Cells out]
+  (comment "One face's subset as an `@font-face` rule, named `n` and the")
+  (comment "CRC-32 of its bytes, and that name patched into each `<text>`")
+  (comment "of the face -- so two pages' rules for one face agree and two")
+  (comment "different subsets do not collide when pages share a document.")
+  (let [^Cells pairs (new-cells) ^Cells bytes (new-cells) ^Cells name (new-cells)
+        ^I32 capacity (cells-at chars 0) ^:mut ^I32 i 0]
+    (while (< i capacity)
+      (let [^I32 slot (+ 2 (* i 3))]
+        (if (== (cells-at chars slot) face)
+          (do (cells-push pairs (cells-at chars (+ slot 2))) (cells-push pairs (cells-at chars (+ slot 1)))))
+        (set i (+ i 1))))
+    (if (== (cells-len pairs) 0) (return 0))
+    (if (< (wf-build font pairs bytes) 0) (return -1))
+    (let [^I64 crc (pn-crc bytes 0 (cells-len bytes)) ^:mut ^I64 div (i64 268435456) ^:mut ^I32 d 0]
+      (while (< d 8)
+        (do (cells-push name (so-hex-digit (i32 (rem (quot crc div) (i64 16)))))
+            (set div (quot div (i64 16))) (set d (+ d 1)))))
+    (let [^:mut ^I32 p 0]
+      (while (< (+ p 1) (cells-len patches))
+        (do (if (== (cells-at patches (+ p 1)) face)
+              (let [^I32 off (cells-at patches p) ^:mut ^I32 e 0]
+                (while (< e 8) (do (cells-set body (+ off e) (cells-at name e)) (set e (+ e 1))))))
+            (set p (+ p 2)))))
+    (sw-write out (sw-font-face)) (cells-append out name 0 8) (sw-write out (sw-font-src))
+    (if (== (wf-compact font) 1) (sw-write out (sw-font-otf)) (sw-write out (sw-font-ttf)))
+    (let [^I32 n (cells-len bytes)] (encode out bytes 0 n))
+    (sw-write out (sw-font-end)))
+  (return 0))
+
+(defn ^:pub ^I32 so-unimap [^Cells uni ^:mut ^Cells unimap]
+  (comment "`pa-unicode-faced`'s (face key, character) pairs as a table of")
+  (comment "(face, glyph) -> the glyph's one character, or -2 for a glyph")
+  (comment "standing for more than one (a ligature, a cluster's glyphs).")
+  (so-table unimap 64)
+  (let [^:mut ^I32 i 0]
+    (while (< (+ i 1) (cells-len uni))
+      (let [^I32 key (cells-at uni i) ^:mut ^I32 face (- (quot key 65536) 1)
+            ^I32 gid (rem key 65536) ^I32 c (cells-at uni (+ i 1))]
+        (if (< face 0) (set face 0))
+        (if (== (so-find unimap face gid) -1)
+          (so-put unimap face gid c)
+          (so-put unimap face gid -2))
+        (set i (+ i 2)))))
+  (return 0))
+
+(defn ^:pub ^I32 so-page [^Cells tape ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                          ^I32 bw ^I32 bh ^Cells annots ^Cells linkdata ^Cells unimap ^I32 page ^I32 text-setting
+                          ^:mut ^Cells out ^:mut ^Cells budget]
+  (comment "One page as a whole SVG document APPENDED to `out`. `tape` is")
+  (comment "already in page-box coordinates; `bw` and `bh` are the box in")
+  (comment "layout units; `text-setting` is 0 for `<text>`, 1 for outlines;")
+  (comment "`unimap` is `so-unimap`'s table of the document's glyph texts.")
+  (comment "Answers -1 when the tape holds what no element expresses.")
+  (let [^Cells body (new-cells) ^Cells st (new-cells) ^Cells imgs (new-cells) ^Cells glyphs (new-cells)
+        ^Cells chars (new-cells) ^Cells used (new-cells) ^Cells finfo (new-cells) ^Cells patches (new-cells)
+        ^I32 nf (blobs-len faces) ^I32 n (cells-len tape)]
+    (cells-push st 1) (cells-push st text-setting)
+    (so-table imgs 16) (so-table glyphs 64) (so-table chars 64) (so-table used 64)
+    (comment "`finfo`: per face its next Private Use index and its mapped")
+    (comment "count, then per face whether it embeds (-1 until asked).")
+    (cells-fill finfo (* nf 2) 0) (cells-fill finfo nf -1)
+    (if (< (so-walk tape 0 n faces data rows bgbase 0 st imgs glyphs chars used unimap finfo patches body budget) 0)
+      (return -1))
+    (so-links annots linkdata page bh body)
+    (sw-write out (sw-head)) (pw-real out (* bw 3) 8) (sw-write out (sw-height)) (pw-real out (* bh 3) 8)
+    (sw-write out (sw-viewbox)) (so-lu out bw) (so-sp out) (so-lu out bh) (sw-write out (sw-tag-end))
+    (if (> (cells-len patches) 0)
+      (let [^:mut ^I32 f 0]
+        (sw-write out (sw-style-open))
+        (while (< f nf)
+          (do (if (> (cells-at finfo (+ (* f 2) 1)) 0)
+                (let [^Blob font (blobs-at faces f)]
+                  (if (< (so-font font f chars body patches out) 0) (return -1))))
+              (set f (+ f 1))))
+        (sw-write out (sw-style-close))))
+    (let [^I32 size (cells-len body)] (cells-append out body 0 size))
+    (sw-write out (sw-svg-end)))
+  (return 0))

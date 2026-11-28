@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>SVG paint servers</title>
+<style>
+@page { size: 400px 300px; margin: 10px }
+body { margin: 0 }
+div { position: absolute; width: 120px; height: 80px }
+.lin { left: 0; top: 0; background: linear-gradient(30deg, #c02020, #f0d040 40%, #2040c0) }
+.rad { left: 130px; top: 0; background: radial-gradient(circle at 30% 40%, #fff, #208040 60%, #102030); border-radius: 50% }
+.rep { left: 260px; top: 0; background: repeating-linear-gradient(90deg, #333 0 6px, #ddd 6px 12px) }
+.con { left: 0; top: 100px; background: conic-gradient(from 45deg, red, yellow, lime, aqua, blue, magenta, red) }
+.dash { left: 130px; top: 100px; border: 4px dashed #a03080; border-radius: 12px; box-sizing: border-box }
+.dot { left: 260px; top: 100px; border: 6px dotted #2060a0; box-sizing: border-box; background: rgba(40, 160, 80, .35) }
+.tr { left: 20px; top: 200px; width: 80px; height: 40px; background: #e08020; transform: rotate(-12deg) skewX(10deg) }
+</style></head><body>
+<div class="lin"></div><div class="rad"></div><div class="rep"></div>
+<div class="con"></div><div class="dash"></div><div class="dot"></div><div class="tr"></div>
+</body></html>

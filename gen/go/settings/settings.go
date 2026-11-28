@@ -55,8 +55,12 @@ func SkRasterDpi() int32 {
 	return 10
 }
 
-func SkKinds() int32 {
+func SkSvgText() int32 {
 	return 11
+}
+
+func SkKinds() int32 {
+	return 12
 }
 
 func SkMostUp() int32 {
@@ -130,6 +134,9 @@ func SkMost(kind int32) int32 {
 		return acroform.AfInteractive()
 	}
 	if kind == SkOutputFormat() {
+		return 2
+	}
+	if kind == SkSvgText() {
 		return 1
 	}
 	if kind == SkRasterDpi() {

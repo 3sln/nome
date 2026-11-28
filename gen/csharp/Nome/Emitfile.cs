@@ -773,6 +773,49 @@ public static class Emitfile {
         }
         return nome.Port.CellsLen(@out);
     }
+    internal static int EfSvgPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, int textSetting, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.Cells data = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells keys = nome.Port.NewCells();
+        nome.Port.Cells annots = nome.Port.NewCells();
+        nome.Port.Cells linkdata = nome.Port.NewCells();
+        nome.Port.Cells unimap = nome.Port.NewCells();
+        int pagePictures = Emitloop.EpPageBgKeys(geo, keys);
+        int page = 0;
+        int svg = 0;
+        Svgalternative.SlApply(svgprepared, paintimages, tags);
+        EfImageRows(pictures, data, rows);
+        svg = Svgimage.SiNeeded(rows);
+        EfLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, annots, linkdata, nome.Port.NewCells());
+        Svgout.SoUnimap(uni, unimap);
+        int pidbase = (nome.Port.CellsLen(rows) / Pdfdl.PdImageStride()) - bgbase - pagePictures;
+        while (page < pages) {
+            nome.Port.Cells tape = nome.Port.NewCells();
+            nome.Port.Cells shifted = nome.Port.NewCells();
+            nome.Port.Cells matrix = nome.Port.NewCells();
+            int left = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaLeft());
+            int top = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaTop());
+            int bw = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxWidth());
+            int bh = Emitloop.EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxHeight());
+            Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, nome.Port.NewCells(), nome.Port.NewCells(), tape, paintindex, geo, tags);
+            svg = Emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget);
+            nome.Port.CellsPush(matrix, 65536);
+            nome.Port.CellsPush(matrix, 0);
+            nome.Port.CellsPush(matrix, 0);
+            nome.Port.CellsPush(matrix, 65536);
+            nome.Port.CellsPush(matrix, left * 16);
+            nome.Port.CellsPush(matrix, top * 16);
+            Displaylist.DlPutTransform(shifted, matrix);
+            Emitloop.EpCopy(tape, shifted);
+            Displaylist.DlPutUntransform(shifted);
+            if (Svgout.SoPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, @out, limitBudget) < 0) {
+                throw new System.ArgumentException("SVG output failed for this page");
+            }
+            page += 1;
+        }
+        return nome.Port.CellsLen(@out);
+    }
     internal static int EfJobSetting(nome.Port.Cells job, int kind) {
         int choice = Pdfjob.JbOption(job, kind);
         if (choice >= 0) {
@@ -787,6 +830,9 @@ public static class Emitfile {
         // `ef-emit-budget` with the job's inputs (`nome.pdfjob`).
         if (EfJobSetting(job, Settings.SkOutputFormat()) == 1) {
             return EfRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, EfJobSetting(job, Settings.SkRasterDpi()), tags, @out, limitBudget);
+        }
+        if (EfJobSetting(job, Settings.SkOutputFormat()) == 2) {
+            return EfSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, EfJobSetting(job, Settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, tags, @out, limitBudget);
         }
         Sheetplan.IpCheck(Settings.SkOf(Settings.SkMode()), Settings.SkOf(Settings.SkUp()), Tagged.StEnabled());
         nome.Port.Cells imgbytes = nome.Port.NewCells();

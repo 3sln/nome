@@ -172,9 +172,14 @@ public sealed class Engine {
                 }
                 throw Refused(value, "imposition", "cut, fold");
             case "output-format":
-                if (value != "pdf" && value != "png")
-                    throw Refused(value, "output format", "pdf, png");
-                outp[nome.Settings.SkOutputFormat()] = value == "png" ? 1 : 0;
+                if (value != "pdf" && value != "png" && value != "svg")
+                    throw Refused(value, "output format", "pdf, png, svg");
+                outp[nome.Settings.SkOutputFormat()] = value == "svg" ? 2 : value == "png" ? 1 : 0;
+                return outp;
+            case "svg-text":
+                if (value != "text" && value != "outline")
+                    throw Refused(value, "SVG text", "text, outline");
+                outp[nome.Settings.SkSvgText()] = value == "outline" ? 1 : 0;
                 return outp;
             case "raster-dpi": {
                 if (value.Contains('\0')
@@ -235,7 +240,7 @@ public sealed class Engine {
             throw new System.ArgumentException("`" + name + "` is not a setting " +
                 "nome has. It has: conformance, pdf-ua, duplex, imposition, " +
                 "extensions, n-up, font-sources, forms, encryption, user-password, " +
-                "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi.");
+                "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, svg-text.");
         }
 
         private static System.ArgumentException Refused(string value, string what,
@@ -450,7 +455,8 @@ public sealed class Engine {
             nome.Port.InstallLimit(kv.Key, kv.Value, true);
         }
         foreach (var kv in cfg.Settings) {
-            if (kv.Key == nome.Settings.SkOutputFormat() || kv.Key == nome.Settings.SkRasterDpi()) {
+            if (kv.Key == nome.Settings.SkOutputFormat() || kv.Key == nome.Settings.SkRasterDpi()
+                    || kv.Key == nome.Settings.SkSvgText()) {
                 nome.Pdfjob.JbPutOption(job, kv.Key, kv.Value);
             } else {
                 nome.Port.InstallSetting(kv.Key, kv.Value, true);

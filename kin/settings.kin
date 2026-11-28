@@ -76,7 +76,11 @@
 
 (defn ^:pub ^I32 sk-raster-dpi [] (return 10))
 
-(defn ^:pub ^I32 sk-kinds [] (return 11))
+;; P5.15: how SVG output sets glyphs -- 0 `<text>` in an embedded subset
+;; font, 1 outlines (`nome.svgout`). Read only when the format is SVG.
+(defn ^:pub ^I32 sk-svg-text [] (return 11))
+
+(defn ^:pub ^I32 sk-kinds [] (return 12))
 
 (defn ^:pub ^I32 sk-most-up []
   (comment "The most page boxes nome will put on one side of a sheet, which")
@@ -110,7 +114,8 @@
   (if (== kind (sk-duplex)) (return (xn-duplex-long)))
   (if (== kind (sk-font-sources)) (return 2))
   (if (== kind (sk-forms)) (return (af-interactive)))
-  (if (== kind (sk-output-format)) (return 1))
+  (if (== kind (sk-output-format)) (return 2))
+  (if (== kind (sk-svg-text)) (return 1))
   (if (== kind (sk-raster-dpi)) (return 2400))
   (return -1))
 

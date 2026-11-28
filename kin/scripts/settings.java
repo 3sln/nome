@@ -23,6 +23,7 @@ public class Main {
             case "forms": return nome.Settings.skForms();
             case "output-format": return nome.Settings.skOutputFormat();
             case "raster-dpi": return nome.Settings.skRasterDpi();
+            case "svg-text": return nome.Settings.skSvgText();
         case "extensions": return nome.Settings.skExtensions();
             case "profile-part": return nome.Settings.skProfilePart();
             case "profile-level": return nome.Settings.skProfileLevel();
@@ -65,7 +66,9 @@ public class Main {
         {"forms", "static"},
         {"forms", "interactive"},
         {"output-format", "png"},
+        {"output-format", "svg"},
         {"raster-dpi", "192"},
+        {"svg-text", "outline"},
             };
             StringBuilder out = new StringBuilder();
             for (String[] sv : said) {

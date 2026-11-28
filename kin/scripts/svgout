@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""bb svgout -- P5.15 (B13): is nome's SVG output the page its PDF is?
+
+Every acceptance document (test/acceptance, 72 documents) and every svgout
+fixture (test/svgout) is rendered to SVG by the Go, Rust, Java and C# drivers,
+which must agree byte for byte. Each page document must be well-formed XML
+whose root is an `<svg>` with the PDF page's size. An INDEPENDENT renderer,
+headless Chrome, then draws every page at 96 dpi after its embedded fonts
+load, and the picture is compared with Poppler's 96 dpi raster of nome's own
+PDF of the same document: the mean absolute difference of 4-pixel ink tiles
+(the acceptance metric) must stay within the tolerance below, and so must the
+worst single tile. The outline text mode (`svg-text=outline`) is drawn too.
+Fixture rows also assert the SVG constructs their document must produce.
+
+    bb svgout                    everything
+    bb svgout --only invoice     documents whose id contains it
+    bb svgout --drivers DIR      already built drivers (all four arms)
+    bb svgout --keep DIR         keep SVGs and rasters for inspection
+"""
+import argparse, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile
+import threading, zlib, hashlib, xml.etree.ElementTree as ET
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+FIXTURES = REPO/'test/svgout'
+HOSTS = ['go', 'rust', 'java', 'csharp']
+TILE = 4
+MAX_MAE = 0.02      # mean |ink| difference over 4-pixel tiles, 0..1 (text antialiasing: Chrome vs Poppler)
+MAX_TILE = 0.75     # the worst single tile
+SVG_START = b'<?xml '
+
+
+def load_acceptance():
+    loader = importlib.machinery.SourceFileLoader('nome_acceptance', str(REPO/'kin/scripts/acceptance'))
+    spec = importlib.util.spec_from_loader('nome_acceptance', loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+acc = load_acceptance()
+run = acc.run
+
+
+def render(drivers, host, html, root, fmt, text='0'):
+    binary = drivers/('render-java' if host == 'java' else 'driver-'+host)
+    if not binary.is_file():
+        raise RuntimeError(f'missing {host} driver; the four-host gate never skips an arm')
+    env = dict(os.environ, NOME_SETTING_OUTPUT_FORMAT=fmt, NOME_SETTING_SVG_TEXT=text)
+    stream = run([binary, '--stage=render', '--base=https://acceptance.invalid/', '--root='+str(root), html], env=env, timeout=300)
+    cells = stream.split()
+    data = bytes(map(int, cells[1:]))
+    assert cells and int(cells[0]) == len(data), 'malformed driver frame'
+    return data
+
+
+def pages_of(data):
+    starts = [m.start() for m in re.finditer(re.escape(SVG_START), data)]
+    assert starts and starts[0] == 0, 'SVG output does not start with an XML declaration'
+    return [data[a:b] for a, b in zip(starts, starts[1:] + [len(data)])]
+
+
+def check_page(page, size):
+    root = ET.fromstring(page)
+    assert root.tag == '{http://www.w3.org/2000/svg}svg', root.tag
+    box = [float(v) for v in root.get('viewBox').split()]
+    assert box[:2] == [0, 0], box
+    w_pt, h_pt = float(root.get('width').removesuffix('pt')), float(root.get('height').removesuffix('pt'))
+    assert abs(w_pt - box[2]*0.75) < 1e-6 and abs(h_pt - box[3]*0.75) < 1e-6, (w_pt, h_pt, box)
+    # Poppler sizes its 96 dpi raster by rounding the page box; so must ours.
+    assert (round(box[2]), round(box[3])) == size or abs(round(box[2]) - size[0]) <= 1 and abs(round(box[3]) - size[1]) <= 1, (box, size)
+    return round(box[2]), round(box[3])
+
+
+def gray(path):
+    """A Chrome screenshot (8-bit RGB or RGBA PNG, not interlaced) as the
+    (width, height, luma bytes) `acc.pgm` answers, alpha over white."""
+    data = path.read_bytes()
+    assert data[:8] == b'\x89PNG\r\n\x1a\n', 'not a PNG'
+    at, idat, head = 8, b'', None
+    while at < len(data):
+        n = int.from_bytes(data[at:at+4], 'big'); kind = data[at+4:at+8]; body = data[at+8:at+8+n]
+        if kind == b'IHDR': head = body
+        if kind == b'IDAT': idat += body
+        at += 12 + n
+    w, h = int.from_bytes(head[0:4], 'big'), int.from_bytes(head[4:8], 'big')
+    depth, colour, interlace = head[8], head[9], head[12]
+    assert depth == 8 and colour in (2, 6) and interlace == 0, (depth, colour, interlace)
+    bpp = 3 if colour == 2 else 4
+    raw, stride, prev, out = zlib.decompress(idat), w*bpp, bytearray(w*bpp), bytearray()
+    for y in range(h):
+        f, line = raw[y*(stride+1)], bytearray(raw[y*(stride+1)+1:(y+1)*(stride+1)])
+        for i in range(stride):
+            a = line[i-bpp] if i >= bpp else 0; b = prev[i]; c = prev[i-bpp] if i >= bpp else 0
+            if f == 1: line[i] = (line[i] + a) & 255
+            elif f == 2: line[i] = (line[i] + b) & 255
+            elif f == 3: line[i] = (line[i] + (a + b)//2) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2*c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        for x in range(0, stride, bpp):
+            r, g, b2 = line[x], line[x+1], line[x+2]
+            alpha = line[x+3] if bpp == 4 else 255
+            luma = (299*r + 587*g + 114*b2) / 1000
+            out.append(round((luma*alpha + 255*(255 - alpha)) / 255))
+        prev = line
+    return w, h, bytes(out)
+
+
+def compare(a, b):
+    (aw, ah, ap), (bw, bh, bp) = a, b
+    w, h = min(aw, bw), min(ah, bh)
+    crop = lambda W, p: b''.join(p[y*W:y*W+w] for y in range(h))
+    ta, tb = acc.tiles(w, h, crop(aw, ap), TILE), acc.tiles(w, h, crop(bw, bp), TILE)
+    diffs = [abs(x - y)/255 for x, y in zip(ta, tb)]
+    return sum(diffs)/len(diffs), max(diffs)
+
+
+class Server:
+    def __init__(self, root):
+        class Handler(SimpleHTTPRequestHandler):
+            def __init__(self, *a, **k): super().__init__(*a, directory=str(root), **k)
+            def log_message(self, *a): pass
+            extensions_map = {'.svg': 'image/svg+xml'}
+        self.http = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.origin = 'http://127.0.0.1:%d' % self.http.server_address[1]
+        self.thread = threading.Thread(target=self.http.serve_forever, daemon=True); self.thread.start()
+
+    def close(self):
+        self.http.shutdown(); self.http.server_close(); self.thread.join()
+
+
+def documents(only):
+    manifest = json.loads((acc.CORPUS/'manifest.json').read_text())
+    rows = [dict(id=d['id'], html=acc.CORPUS/(d['id']+'.html'), root=acc.CORPUS, expect=[]) for d in manifest['documents']]
+    fixtures = json.loads((FIXTURES/'fixtures.json').read_text())
+    rows += [dict(id="svgout/"+f["id"], html=FIXTURES/(f.get("source", f["id"])+".html"), root=FIXTURES, expect=f['expect'],
+                  absent=f.get('absent', []), text=f.get('text', '0')) for f in fixtures]
+    return [r for r in rows if not only or only in r['id']]
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--only', default='')
+    p.add_argument('--drivers', type=Path)
+    p.add_argument('--keep', type=Path)
+    a = p.parse_args()
+    acc.disk_check()
+    drivers = a.drivers or acc.build_drivers(True)
+    for host in HOSTS:
+        assert (drivers/('render-java' if host == 'java' else 'driver-'+host)).is_file(), host
+    rows = documents(a.only)
+    assert rows, 'no documents'
+    work = Path(tempfile.mkdtemp(prefix='nome-svgout-')) if not a.keep else a.keep
+    work.mkdir(parents=True, exist_ok=True)
+    chrome = acc.Chrome(work, origin='http://127.0.0.1')
+    server = Server(work)
+    fails, results, npages = 0, [], 0
+    try:
+        jobs, pending = [], []
+        for row in rows:
+            acc.disk_check()
+            name = row['id'].replace('/', '-')
+            try:
+                pdf = render(drivers, 'go', row['html'], row['root'], '0')
+                (work/(name+'.pdf')).write_bytes(pdf)
+                run(['pdftoppm', '-r', '96', '-gray', work/(name+'.pdf'), work/(name+'-pdf')])
+                rasters = sorted(work.glob(name+'-pdf-*.pgm'), key=lambda x: int(x.stem.rsplit('-', 1)[1]))
+                sizes = [acc.pgm(r)[:2] for r in rasters]
+                modes = ['0', '1'] if row.get('text', '0') == '0' else [row['text']]
+                for mode in modes:
+                    outputs = {h: render(drivers, h, row['html'], row['root'], '2', mode) for h in (HOSTS if mode == modes[0] else ['go'])}
+                    digests = {h: hashlib.sha256(d).hexdigest()[:16] for h, d in outputs.items()}
+                    assert len(set(digests.values())) == 1, ('hosts disagree', digests)
+                    data = outputs['go']
+                    for word in row['expect'] if mode == modes[0] else []:
+                        assert word.encode() in data, ('expected construct missing', word)
+                    for word in row.get('absent', []) if mode == modes[0] else []:
+                        assert word.encode() not in data, ('unexpected construct', word)
+                    pages = pages_of(data)
+                    assert len(pages) == len(rasters), ('page count', len(pages), len(rasters))
+                    for i, page in enumerate(pages):
+                        w, h = check_page(page, sizes[i])
+                        svg = work/f'{name}-{mode}-{i+1}.svg'; svg.write_bytes(page)
+                        jobs.append(dict(url=server.origin+'/'+svg.name, width=w, height=h, output=str(svg.with_suffix('.png'))))
+                        pending.append((row['id'], mode, i, rasters[i], svg.with_suffix('.png'), len(page)))
+            except Exception as error:
+                fails += 1
+                print(f'  FAIL {row["id"]}: {str(error)[-600:]}', flush=True)
+        (work/'jobs.json').write_text(json.dumps(jobs))
+        if jobs:
+            run(['node', REPO/'kin/scripts/svgout-chrome.mjs', chrome.endpoint, work/'jobs.json'], timeout=1800)
+        by_doc = {}
+        for doc, mode, i, raster, png, size in pending:
+            mae, worst = compare(acc.pgm(raster), gray(png))
+            npages += 1
+            ok = mae <= MAX_MAE and worst <= MAX_TILE
+            by_doc.setdefault((doc, mode), []).append((ok, mae, worst, size))
+            results.append(dict(document=doc, text=mode, page=i+1, mae=round(mae, 5), worst=round(worst, 3), bytes=size))
+        for (doc, mode), pages in by_doc.items():
+            label = 'text' if mode == '0' else 'outline'
+            worst_mae = max(p[1] for p in pages); worst_tile = max(p[2] for p in pages)
+            if all(p[0] for p in pages):
+                print(f'  ok   {doc} [{label}] {len(pages)} page(s), mae {worst_mae:.4f}, worst tile {worst_tile:.3f}')
+            else:
+                fails += 1
+                print(f'  FAIL {doc} [{label}]: mae {worst_mae:.4f} (max {MAX_MAE}), worst tile {worst_tile:.3f} (max {MAX_TILE})')
+    finally:
+        server.close(); chrome.close()
+        (work/'results.json').write_text(json.dumps(results, indent=1))
+        if not a.keep: shutil.rmtree(work, ignore_errors=True)
+    docs = len({r['id'] for r in rows})
+    print(f'svgout: {docs} documents, {npages} page pictures, Chrome against Poppler at 96 dpi; {fails} failure(s)')
+    if fails:
+        print('svgout FAIL'); sys.exit(1)
+    print('svgout PASS')
+
+
+if __name__ == '__main__':
+    main()

@@ -448,6 +448,42 @@ func PnEncode(buf *port.Cells, dpi int32, out *port.Cells, raw *port.Cells, cur 
 	return 0
 }
 
+func PnEncodeRgba(rgba *port.Cells, w int32, h int32, out *port.Cells) int32 {
+	// P5.15: straight (not premultiplied) 8-bit RGBA rows, `w` by `h`,
+	// as a PNG with only IHDR, IDAT and IEND -- the SVG writer's image
+	// data, where `pn-encode`'s premultiplied surface would round a
+	// translucent sample's colour on the way through. Refuses an empty
+	// image or rows of the wrong length, as `pn-encode` does.
+	port.CellsDrop(out, 0)
+	if (w <= 0) || (h <= 0) {
+		return 1
+	}
+	if port.CellsLen(rgba) != ((w * h) * 4) {
+		return 1
+	}
+	var body *port.Cells = port.NewCells()
+	var raw *port.Cells = port.NewCells()
+	var cur *port.Cells = port.NewCells()
+	var prev *port.Cells = port.NewCells()
+	var zout *port.Cells = port.NewCells()
+	var y int32 = 0
+	pnSignature(out)
+	pnIhdr(body, w, h)
+	pnChunk(out, 73, 72, 68, 82, body)
+	for y < h {
+		port.CellsDrop(cur, 0)
+		port.CellsAppend(cur, rgba, (y*w)*4, w*4)
+		PnRow(cur, prev, raw)
+		pnCopy(cur, prev)
+		y += 1
+	}
+	deflate.DzZlib(raw, zout, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pnChunk(out, 73, 68, 65, 84, zout)
+	port.CellsDrop(body, 0)
+	pnChunk(out, 73, 69, 78, 68, body)
+	return 0
+}
+
 func Probe(buf *port.Cells, out *port.Cells, raw *port.Cells, cur *port.Cells, prev *port.Cells, body *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	// Through the identity gate: a small image with a gradient in
 	// every channel -- which is a different filter choice on

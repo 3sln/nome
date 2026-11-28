@@ -7,7 +7,7 @@ use nome::{Config, Engine, Medium, resources};
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf|out.png [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--hyphenation TAG=PATH[:FORMAT]] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
+const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--hyphenation TAG=PATH[:FORMAT]] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -88,10 +88,12 @@ fn run() -> Result<(), String> {
                 let name = path.file_name().and_then(|n| n.to_str()).ok_or("--attach needs a file name")?;
                 cfg.attach(name, &data, mime, rel, desc, "");
             }
-            "-o" | "--output" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--font-pack" | "--pack" | "--lockfile" | "--catalogue" => {
+            "-o" | "--output" | "--format" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--font-pack" | "--pack" | "--lockfile" | "--catalogue" => {
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
                 match arg.as_str() {
                     "-o" | "--output" => output = Some(PathBuf::from(value)),
+                    // The output format by its setting's own words (P5.15).
+                    "--format" => { cfg.setting("output-format", &value); }
                     "--root" => root = Some(value),
                     "--allow-host" => hosts.push(value),
                     "--hyphenation" => hyphenation.push(hyphenation_arg(&value)?),
@@ -223,19 +225,31 @@ fn run() -> Result<(), String> {
         eprintln!("nome: warning: missing-hyphenation: no dictionary for {missing} (hyphens: auto breaks only at &shy;)");
         for hint in &hints { eprintln!("nome: hint: {hint}"); }
     }
-    if !bytes.starts_with(PNG_SIGNATURE) {
+    let (pages, extension) = if bytes.starts_with(PNG_SIGNATURE) {
+        (png_pages(&bytes)?, "png")
+    } else if bytes.starts_with(SVG_START) {
+        (svg_pages(&bytes), "svg")
+    } else {
         return fs::write(output, bytes).map_err(|e| e.to_string());
-    }
-    let pages = png_pages(&bytes)?;
+    };
     if pages.len() == 1 {
         return fs::write(output, pages[0]).map_err(|e| e.to_string());
     }
     let stem = output.file_stem().and_then(|name| name.to_str()).ok_or("output needs a UTF-8 filename")?;
     for (index, page) in pages.iter().enumerate() {
-        let path = output.with_file_name(format!("{stem}-{}.png", index + 1));
+        let path = output.with_file_name(format!("{stem}-{}.{extension}", index + 1));
         fs::write(&path, page).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(())
+}
+/// Each SVG page document begins with its XML declaration, which escaped
+/// content and base64 data never contain (SPEC "SVG output").
+const SVG_START: &[u8] = b"<?xml ";
+fn svg_pages(input: &[u8]) -> Vec<&[u8]> {
+    let mut starts: Vec<usize> = input.windows(SVG_START.len()).enumerate()
+        .filter(|(_, w)| *w == SVG_START).map(|(i, _)| i).collect();
+    starts.push(input.len());
+    starts.windows(2).map(|w| &input[w[0]..w[1]]).collect()
 }
 
 /// `nome resources ...` (B15): the catalogue, the cache and the lockfile.

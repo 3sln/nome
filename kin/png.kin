@@ -38,14 +38,14 @@
 ;; the conversion is lossy, which is a fact about eight-bit alpha and not
 ;; about either module.
 (ns nome.png
-  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-append]]
             [nome.surface :refer [su-width su-height su-get su-unpremul su-new
                                   su-set]]
             [nome.deflate :refer [dz-zlib]]
             [kin.lang :refer [defn return let set while if comment do and
                               + - * < > <= >= == != quot rem bit-and
-                              bit-xor]]))
+                              bit-xor or]]))
 
 ;; ------------------------------------------------------- numbers and bytes
 
@@ -476,6 +476,32 @@
   (comment "And IEND, whose `data field is empty`.")
   (cells-drop body 0)
   (pn-chunk out 73 69 78 68 body)
+  (return 0))
+
+(defn ^:pub ^I32 pn-encode-rgba [^Cells rgba ^I32 w ^I32 h ^:mut ^Cells out]
+  (comment "P5.15: straight (not premultiplied) 8-bit RGBA rows, `w` by `h`,")
+  (comment "as a PNG with only IHDR, IDAT and IEND -- the SVG writer's image")
+  (comment "data, where `pn-encode`'s premultiplied surface would round a")
+  (comment "translucent sample's colour on the way through. Refuses an empty")
+  (comment "image or rows of the wrong length, as `pn-encode` does.")
+  (cells-drop out 0)
+  (if (or (<= w 0) (<= h 0)) (return 1))
+  (if (!= (cells-len rgba) (* (* w h) 4)) (return 1))
+  (let [^Cells body (new-cells) ^Cells raw (new-cells) ^Cells cur (new-cells)
+        ^Cells prev (new-cells) ^Cells zout (new-cells) ^:mut ^I32 y 0]
+    (pn-signature out)
+    (pn-ihdr body w h)
+    (pn-chunk out 73 72 68 82 body)
+    (while (< y h)
+      (do (cells-drop cur 0)
+          (cells-append cur rgba (* (* y w) 4) (* w 4))
+          (pn-row cur prev raw)
+          (pn-copy cur prev)
+          (set y (+ y 1))))
+    (dz-zlib raw zout (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+    (pn-chunk out 73 68 65 84 zout)
+    (cells-drop body 0)
+    (pn-chunk out 73 69 78 68 body))
   (return 0))
 
 ;; ------------------------------------------------------------- the probe

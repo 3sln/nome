@@ -1,0 +1,160 @@
+(ns nome.svgouttest
+  (:require [nome.lang :refer [I32 Cells new-blobs]]
+            [nome.test :refer [deftest assert-eq new-cells text-cells]]
+            [nome.port :refer [cells-at cells-len cells-push]]
+            [nome.svgout :refer [so-page so-opacity so-plain so-unimap so-find so-table so-put so-rings]]
+            [nome.webfont :refer [wf-cmap wf-name]]
+            [nome.png :refer [pn-encode-rgba]]
+            [nome.settings :refer [sk-holds]]
+            [nome.vectorpath :refer [vp-move vp-line vp-close]]
+            [nome.displaylist :refer [dl-put-fill dl-put-group dl-put-ungroup dl-put-curve-clip dl-put-unclip
+                                      dl-put-transform dl-put-untransform dl-put-curve dl-put-stroke]]
+            [kin.lang :refer [defn return let set while if do comment and + - * < <= >= == !=]]))
+
+(defn ^I32 svt-find [^Cells hay ^Cells needle]
+  (comment "Where `needle` first occurs in `hay`, or -1.")
+  (let [^I32 n (cells-len needle) ^:mut ^I32 at 0]
+    (while (<= (+ at n) (cells-len hay))
+      (let [^:mut ^I32 k 0]
+        (while (and (< k n) (== (cells-at hay (+ at k)) (cells-at needle k))) (set k (+ k 1)))
+        (if (== k n) (return at))
+        (set at (+ at 1))))
+    (return -1)))
+
+(defn ^I32 svt-has [^Cells hay ^Cells needle]
+  (if (>= (svt-find hay needle) 0) (return 1))
+  (return 0))
+
+(defn ^I32 svt-square [^:mut ^Cells ring]
+  (comment "One ring, the unit pixel square, in layout units.")
+  (cells-push ring 1) (cells-push ring 4)
+  (cells-push ring 0) (cells-push ring 0) (cells-push ring 64) (cells-push ring 0)
+  (cells-push ring 64) (cells-push ring 64) (cells-push ring 0) (cells-push ring 64)
+  (return 0))
+
+(defn ^I32 svt-page [^Cells tape ^:mut ^Cells out]
+  (return (so-page tape (new-blobs) (new-cells) (new-cells) 0 640 320 (new-cells) (new-cells) (new-cells)
+                   0 0 out (new-cells))))
+
+(deftest test-svg-output-is-a-setting-value
+  (assert-eq (sk-holds 9 2) 1 "output-format 2 is SVG")
+  (assert-eq (sk-holds 9 3) 0 "there is no fourth format")
+  (assert-eq (sk-holds 11 1) 1 "svg-text 1 is outline")
+  (assert-eq (sk-holds 11 2) 0 "svg-text has two values"))
+
+(deftest test-svg-page-head-states-points-and-pixels
+  (let [^Cells tape (new-cells) ^Cells out (new-cells)]
+    (assert-eq (svt-page tape out) 0 "an empty page writes")
+    (assert-eq (svt-find out (text-cells "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")) 0 "the declaration first")
+    (assert-eq (svt-has out (text-cells "width=\"7.5pt\" height=\"3.75pt\" viewBox=\"0 0 10 5\">")) 1
+               "640 by 320 layout units are 7.5 by 3.75 points and 10 by 5 pixels")
+    (assert-eq (svt-has out (text-cells "</svg>\n")) 1 "the document closes")))
+
+(deftest test-svg-fill-is-an-exact-path
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells ring (new-cells)]
+    (svt-square ring)
+    (dl-put-fill tape 1 0 -65536 ring)
+    (assert-eq (svt-page tape out) 0 "a fill writes")
+    (assert-eq (svt-has out (text-cells "<path d=\"M0 0L1 0L1 1L0 1Z\" fill-rule=\"evenodd\" fill=\"#ff0000\"/>")) 1
+               "an opaque red even-odd square in pixels")))
+
+(deftest test-svg-group-opacity-and-clip-scope
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells ring (new-cells) ^Cells clip (new-cells)]
+    (svt-square ring)
+    (vp-move clip 0 0) (vp-line clip 512 0) (vp-line clip 512 1024) (vp-close clip)
+    (dl-put-group tape 128)
+    (dl-put-curve-clip tape 0 clip)
+    (dl-put-fill tape 0 0 -16776961 ring)
+    (dl-put-unclip tape)
+    (dl-put-ungroup tape)
+    (assert-eq (svt-page tape out) 0 "a group writes")
+    (assert-eq (svt-has out (text-cells "<g style=\"isolation:isolate\" opacity=\"0.502\">")) 1
+               "alpha 128 is one isolated group at 0.502")
+    (assert-eq (svt-has out (text-cells "<path d=\"M0 0L0.5 0L0.5 1Z\"/></clipPath>\n<g clip-path=\"url(#c1)\">")) 1
+               "the clip is its own path in pixels and scopes a group")
+    (assert-eq (svt-has out (text-cells "fill=\"#0000ff\"/>\n</g>\n</g>\n")) 1
+               "the blue fill closes the clip and then the group")))
+
+(deftest test-svg-unbalanced-tape-is-refused
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells matrix (new-cells)]
+    (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
+    (cells-push matrix 65536) (cells-push matrix 1024) (cells-push matrix 0)
+    (dl-put-transform tape matrix)
+    (assert-eq (svt-page tape out) -1 "a transform never popped")
+    (dl-put-untransform tape)
+    (assert-eq (svt-page tape out) 0 "and popped")
+    (assert-eq (svt-has out (text-cells "<g transform=\"matrix(1 0 0 1 1 0)\">\n</g>\n")) 1
+               "Q16 linear part and 1/1024 px translation")))
+
+(deftest test-svg-stroke-carries-its-style
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells path (new-cells) ^Cells dash (new-cells)]
+    (vp-move path 0 512) (vp-line path 4096 512)
+    (cells-push dash 2048) (cells-push dash 1024)
+    (dl-put-stroke tape 0 -2147483393 1536 1 2 655360 256 dash path)
+    (assert-eq (svt-page tape out) 0 "a stroke writes")
+    (assert-eq (svt-has out (text-cells
+      "<path d=\"M0 0.5L4 0.5\" fill=\"none\" stroke=\"#0000ff\" stroke-opacity=\"0.502\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"bevel\" stroke-miterlimit=\"10\" stroke-dasharray=\"2 1\" stroke-dashoffset=\"0.25\"/>")) 1
+      "width, round cap, bevel join, miter limit, dashes and phase")))
+
+(deftest test-svg-opacity-rounds-to-three-places
+  (let [^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells) ^Cells d (new-cells)]
+    (so-opacity a 128) (so-opacity b 255) (so-opacity c 0) (so-opacity d 51)
+    (assert-eq (svt-has a (text-cells "0.502")) 1 "128/255")
+    (assert-eq (cells-len b) 1 "opaque is 1")
+    (assert-eq (cells-at c 0) 48 "transparent is 0")
+    (assert-eq (svt-has d (text-cells "0.2")) 1 "51/255 trims its zeros")
+    (assert-eq (cells-len d) 3 "0.2")))
+
+(deftest test-svg-plain-characters
+  (assert-eq (so-plain 65) 1 "Latin")
+  (assert-eq (so-plain 32) 1 "a drawn space keeps its x under xml:space preserve")
+  (assert-eq (so-plain 10) 0 "a line feed is a control")
+  (assert-eq (so-plain 769) 0 "a combining mark clusters")
+  (assert-eq (so-plain 1488) 0 "Hebrew reorders")
+  (assert-eq (so-plain 19968) 1 "CJK")
+  (assert-eq (so-plain 57344) 0 "Private Use is the fallback's")
+  (assert-eq (so-plain 12441) 0 "the combining kana voiced mark"))
+
+(deftest test-svg-unimap-keeps-single-characters
+  (let [^Cells uni (new-cells) ^Cells table (new-cells)]
+    (comment "face 0 glyph 36 is `A`; face 1 glyph 7 is the ligature `fi`.")
+    (cells-push uni 36) (cells-push uni 65)
+    (cells-push uni (+ (* 2 65536) 7)) (cells-push uni 102)
+    (cells-push uni (+ (* 2 65536) 7)) (cells-push uni 105)
+    (so-unimap uni table)
+    (assert-eq (so-find table 0 36) 65 "one character")
+    (assert-eq (so-find table 1 7) -2 "a ligature has no single character")
+    (assert-eq (so-find table 1 36) -1 "glyph ids are per face")))
+
+(deftest test-svg-table-grows
+  (let [^Cells tbl (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 ok 1]
+    (so-table tbl 4)
+    (while (< i 100) (do (so-put tbl i (* i 3) (* i 7)) (set i (+ i 1))))
+    (set i 0)
+    (while (< i 100) (do (if (!= (so-find tbl i (* i 3)) (* i 7)) (set ok 0)) (set i (+ i 1))))
+    (assert-eq ok 1 "a hundred keys survive growth")
+    (assert-eq (cells-at tbl 1) 100 "each counted once")))
+
+(deftest test-web-font-cmap-runs
+  (let [^Cells pairs (new-cells) ^Cells out (new-cells)]
+    (cells-push pairs 65) (cells-push pairs 3) (cells-push pairs 66) (cells-push pairs 4)
+    (cells-push pairs 57344) (cells-push pairs 10)
+    (wf-cmap pairs out)
+    (assert-eq (cells-len out) 52 "a header, one record and three segments")
+    (assert-eq (+ (* (cells-at out 18) 256) (cells-at out 19)) 6 "segCountX2: A-B, U+E000, FFFF")
+    (assert-eq (+ (* (cells-at out 34) 256) (cells-at out 35)) 65 "the first segment starts at A")
+    (assert-eq (+ (* (cells-at out 26) 256) (cells-at out 27)) 66 "and runs through B")
+    (assert-eq (+ (* (cells-at out 40) 256) (cells-at out 41)) 65474 "with delta 3 - 65")))
+
+(deftest test-web-font-name-table
+  (let [^Cells out (new-cells)]
+    (wf-name out)
+    (assert-eq (cells-len out) 76 "six-byte header, four records, two strings")
+    (assert-eq (cells-at out 55) 110 "`n` of `nome` in UTF-16BE")))
+
+(deftest test-rgba-png-is-straight
+  (let [^Cells rgba (new-cells) ^Cells out (new-cells)]
+    (cells-push rgba 255) (cells-push rgba 0) (cells-push rgba 0) (cells-push rgba 1)
+    (assert-eq (pn-encode-rgba rgba 1 1 out) 0 "one translucent pixel encodes")
+    (assert-eq (cells-at out 1) 80 "the signature")
+    (assert-eq (pn-encode-rgba rgba 2 1 out) 1 "rows of the wrong length are refused")))

@@ -394,6 +394,7 @@ public static class Port {
             case 8: return "FORMS";
             case 9: return "OUTPUT_FORMAT";
             case 10: return "RASTER_DPI";
+            case 11: return "SVG_TEXT";
             default: return "UNKNOWN";
         }
     }

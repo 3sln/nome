@@ -773,6 +773,49 @@ public final class Emitfile {
         }
         return nome.Port.cellsLen(out);
     }
+    public static int efSvgPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, int textSetting, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells limitBudget) {
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.Cells data = nome.Port.newCells();
+        nome.Port.Cells rows = nome.Port.newCells();
+        nome.Port.Cells keys = nome.Port.newCells();
+        nome.Port.Cells annots = nome.Port.newCells();
+        nome.Port.Cells linkdata = nome.Port.newCells();
+        nome.Port.Cells unimap = nome.Port.newCells();
+        int pagePictures = Emitloop.epPageBgKeys(geo, keys);
+        int page = 0;
+        int svg = 0;
+        Svgalternative.slApply(svgprepared, paintimages, tags);
+        efImageRows(pictures, data, rows);
+        svg = Svgimage.siNeeded(rows);
+        efLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, annots, linkdata, nome.Port.newCells());
+        Svgout.soUnimap(uni, unimap);
+        int pidbase = (nome.Port.cellsLen(rows) / Pdfdl.pdImageStride()) - bgbase - pagePictures;
+        while (page < pages) {
+            nome.Port.Cells tape = nome.Port.newCells();
+            nome.Port.Cells shifted = nome.Port.newCells();
+            nome.Port.Cells matrix = nome.Port.newCells();
+            int left = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaLeft());
+            int top = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaTop());
+            int bw = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxWidth());
+            int bh = Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoBoxHeight());
+            Emitloop.epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, nome.Port.newCells(), nome.Port.newCells(), tape, paintindex, geo, tags);
+            svg = Emitloop.epLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget);
+            nome.Port.cellsPush(matrix, 65536);
+            nome.Port.cellsPush(matrix, 0);
+            nome.Port.cellsPush(matrix, 0);
+            nome.Port.cellsPush(matrix, 65536);
+            nome.Port.cellsPush(matrix, left * 16);
+            nome.Port.cellsPush(matrix, top * 16);
+            Displaylist.dlPutTransform(shifted, matrix);
+            Emitloop.epCopy(tape, shifted);
+            Displaylist.dlPutUntransform(shifted);
+            if (Svgout.soPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, out, limitBudget) < 0) {
+                throw new IllegalArgumentException("SVG output failed for this page");
+            }
+            page += 1;
+        }
+        return nome.Port.cellsLen(out);
+    }
     public static int efJobSetting(nome.Port.Cells job, int kind) {
         int choice = Pdfjob.jbOption(job, kind);
         if (choice >= 0) {
@@ -787,6 +830,9 @@ public final class Emitfile {
         // `ef-emit-budget` with the job's inputs (`nome.pdfjob`).
         if (efJobSetting(job, Settings.skOutputFormat()) == 1) {
             return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, Settings.skRasterDpi()), tags, out, limitBudget);
+        }
+        if (efJobSetting(job, Settings.skOutputFormat()) == 2) {
+            return efSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, efJobSetting(job, Settings.skSvgText()), boxes, nodes, attrs, text, baseurl, links, tags, out, limitBudget);
         }
         Sheetplan.ipCheck(Settings.skOf(Settings.skMode()), Settings.skOf(Settings.skUp()), Tagged.stEnabled());
         nome.Port.Cells imgbytes = nome.Port.newCells();

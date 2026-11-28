@@ -9,8 +9,9 @@ variables; wasm uses configuration without an environment.
 
 | Name | Default | Values / behavior |
 | --- | --- | --- |
-| `output-format` | `pdf` | `png` writes one raster image per logical page |
+| `output-format` | `pdf` | `png` writes one raster image per logical page; `svg` one SVG document per logical page |
 | `raster-dpi` | `96` | An integer from 1 through 2400 for PNG output |
+| `svg-text` | `text` | `outline` draws SVG glyphs as paths instead of `<text>` in an embedded font |
 | `conformance` | `none` | `PDF/A-1a`, `PDF/A-1b`, `PDF/A-2a`, `PDF/A-2b`, `PDF/A-2u`, `PDF/A-3a`, `PDF/A-3b`, `PDF/A-3u`; claims can refuse at preflight |
 | `pdf-ua` | `no` | `yes` adds PDF/UA-1 tagging/requirements independently of PDF/A |
 | `font-sources` | `bundled` | `bundled+system`, `system+bundled`; see [fonts](fonts.md) |
@@ -73,6 +74,34 @@ PDF job settings such as imposition, attachments, encryption and conformance
 apply to PDF output. The PNG renderer accepts decoded image rows and vector
 image tapes. Sampled filter effects use their documented 96 dpi working
 surfaces before page output scales them to the requested resolution.
+
+## SVG page output
+
+Use `output-format=svg` in any binding, including WebAssembly, or `--format
+svg` on the CLI. The result is one standalone SVG document per logical page,
+in page order, each starting with its own `<?xml` declaration: split the bytes
+there. The CLI writes a single page at the requested path and multiple pages as
+`name-1.svg`, `name-2.svg`, and so on.
+
+```sh unverified: illustrative command for a built CLI
+nome input.html -o pages.svg --format svg
+nome input.html -o pages.svg --format svg --setting svg-text=outline
+```
+
+Each page's root `width` and `height` are its page box in points and its
+`viewBox` the same box in CSS pixels. Text is `<text>` set in a subset of its
+font embedded as a `data:` URL, every glyph at its own position, so the page
+looks the same in any renderer that loads web fonts (browsers do; librsvg and
+resvg read only installed fonts, so use `svg-text=outline` for them). A glyph
+reads as its own character where that cannot move it -- Latin, Greek,
+Cyrillic, symbols, CJK, kana and Hangul -- so those pages select and search as
+text; other scripts' glyphs use Private Use characters. `svg-text=outline`
+draws every glyph as a path. Images are embedded as `data:` URLs (JPEG as
+itself, everything else as PNG), URI links are `<a>` elements, and blend modes,
+opacity, clips and masks are SVG's own. A conic gradient is the one part drawn
+as an embedded 192 dpi image. JPEG 2000 images are not drawn, and a JPEG's
+separate alpha plane is not applied. PDF job settings (imposition, attachments,
+encryption, conformance) apply to PDF output only.
 
 ## Extensions
 

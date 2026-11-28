@@ -34,6 +34,11 @@ Both images measure 16 by 10 pixels and record 7,559 pixels per metre.
 Go, Rust, Java, C#, C, C++, pod and Wasm/JavaScript emit identical data.
 The next case emits the same document as PDF through a default engine.
 
+`bb svgout` checks SVG output (P5.15). Four hosts write identical SVG for
+the 72 acceptance documents and the test/svgout fixtures. Headless Chrome
+draws each page at 96 dpi after its embedded fonts load, and the picture is
+compared with Poppler's raster of nome's own PDF by mean 4-pixel tile ink.
+
 The cross-host `bb check` probe also exercises the kin display-list raster
 backend. An opaque blue child occludes a red fill inside a group with alpha
 128. Both paint steps carry the same clip. Clipping the result once yields

@@ -107,6 +107,15 @@ CASE_SETTINGS["raster-png"] = {"output-format":"png", "raster-dpi":"192"}
 CASES.append(("raster-png",0,[512,320,320,0,0]))
 put("raster-pdf-control.html", (work/"raster-png.html").read_text())
 CASES.append(("raster-pdf-control",0,[512,320,320,0,0]))
+# P5.15: SVG pages, text in an embedded subset font, through every binding.
+put("svg-pages.html", """<!doctype html><style>
+    @page { size: 120px 60px; margin: 4px }
+    html, body { margin: 0; font: 12px sans-serif }
+    div { width: 20px; height: 8px; background: rgba(200, 40, 20, .5) }
+    p { break-before: page; margin: 0 }
+    </style><div></div><p>Svg page &amp; <a href="https://example.com/">link</a></p>""")
+CASE_SETTINGS["svg-pages"] = {"output-format":"svg"}
+CASES.append(("svg-pages",0,[7680,3840,3840,0,0]))
 put("cases.json", json.dumps(CASES))
 ERROR_NAMES = ['nodes','pages','pixels','pixels-total','fetches','tree-depth','import-depth','stage-ms','tree-100k','tagged-nup','unsupported-fold']
 ERROR_SETTINGS = {'tagged-nup': {'pdf-ua':'yes','n-up':'2'},
@@ -368,7 +377,7 @@ def compare(arm):
     for i,(name,_,_) in enumerate(CASES):
         expected = (work / f"rust-{i}.pdf").read_bytes()
         actual = (work / f"{arm}-{i}.pdf").read_bytes()
-        magic = b"\x89PNG\r\n\x1a\n" if name=="raster-png" else b"%PDF-"
+        magic = b"\x89PNG\r\n\x1a\n" if name=="raster-png" else b"<?xml " if name=="svg-pages" else b"%PDF-"
         assert expected.startswith(magic) and actual==expected, (arm,name,'output differs from Rust')
     for name in ERROR_NAMES:
         expected = (work / f"rust-{name}.txt").read_text()

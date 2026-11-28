@@ -1,0 +1,280 @@
+;; P5.15 (B13): a face's used glyphs as a FONT A BROWSER WILL LOAD, for the
+;; SVG page writer's `<text>` (`nome.svgout`).
+;;
+;; THE PDF SUBSET IS THE STARTING POINT AND NOT THE ANSWER. `sb-subset` keeps
+;; ISO 32000-1 Table 126's nine tables and drops `cmap`, `name`, `post` and
+;; `OS/2`, because a CIDFontType2 addresses glyphs by number. A web font is
+;; addressed by CHARACTER, and the OpenType sanitiser every browser runs
+;; refuses a file without those four (OpenType 1.9 "Required tables"). So the
+;; subset's tables are kept as they are -- glyph ids still not renumbered,
+;; `nome.fontsubset`'s own rule -- and four tables are added:
+;;
+;;   * `cmap`, BUILT HERE and not copied: format 4 under (3,1), one segment per
+;;     run of characters whose glyph ids run with them. Its characters are the
+;;     ones the page writer chose for each glyph (a real character where that
+;;     is safe to give a browser, else a Private Use one), so the browser's own
+;;     `cmap` lookup lands on exactly the glyph the display list named and no
+;;     shaping of the browser's can change it -- the subset has no GSUB, GPOS or
+;;     `kern`, and every glyph is positioned by the page writer.
+;;   * `OS/2`, the face's own, copied byte for byte.
+;;   * `name`, written: family `nome`, style `Regular`. The face's own name
+;;     table carries strings this writer cannot vouch for and the CSS family
+;;     is what a page names.
+;;   * `post`, version 3 (no glyph names), with the face's italic angle,
+;;     underline and fixed-pitch fields.
+;;
+;; A CFF FACE becomes `OTTO` around `cf-subset`'s bare CFF (or the whole
+;; `CFF ` table when that declines, as `pd-font` does), with the face's own
+;; `head`, `hhea`, `hmtx` and `maxp`.
+(ns nome.webfont
+  (:require [nome.lang :refer [I32 I64 Blob Cells i32 i64 new-cells]]
+            [nome.port :refer [blob-len cells-len cells-at cells-push cells-drop cells-set cells-append]]
+            [nome.fontbytes :refer [fb-u8 fb-u16]]
+            [nome.cmap :refer [table-offset]]
+            [nome.fontsubset :refer [sb-ready sb-subset sb-ok sb-table-len sb-sum sb-magic]]
+            [nome.cffsubset :refer [cf-subset cf-ok]]
+            [nome.pdffont :refer [pf-compact]]
+            [nome.pdfdl :refer [pd-keep-flags]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot rem
+                              < > <= >= == != and or bit-and]]))
+
+(defn ^I32 wf-tag-cmap [] (return 1668112752))
+(defn ^I32 wf-tag-os2 [] (return 1330851634))
+(defn ^I32 wf-tag-name [] (return 1851878757))
+(defn ^I32 wf-tag-post [] (return 1886352244))
+(defn ^I32 wf-tag-cff [] (return 1128678944))
+(defn ^I32 wf-tag-head [] (return 1751474532))
+(defn ^I32 wf-tag-hhea [] (return 1751672161))
+(defn ^I32 wf-tag-hmtx [] (return 1752003704))
+(defn ^I32 wf-tag-maxp [] (return 1835104368))
+
+(defn ^I32 wf-has [^Blob face ^I32 tag]
+  (if (< (sb-table-len face tag) 0) (return 0))
+  (if (< (table-offset face tag) 0) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 wf-compact [^Blob face]
+  (comment "Whether the program is CFF, which is the OpenType wrapper's")
+  (comment "version tag and the data URL's media type.")
+  (if (== (sb-ready face) 1) (return 0))
+  (return (pf-compact face)))
+
+(defn ^:pub ^I32 wf-ready [^Blob face]
+  (comment "Whether this face can be written as a web font at all. A face")
+  (comment "that cannot is drawn by the page writer as outlines.")
+  (if (< (blob-len face) 12) (return 0))
+  (if (< (sb-table-len face (wf-tag-os2)) 78) (return 0))
+  (if (== (sb-ready face) 1) (return 1))
+  (if (== (pf-compact face) 0) (return 0))
+  (if (== (wf-has face (wf-tag-cff)) 0) (return 0))
+  (if (< (sb-table-len face (wf-tag-head)) 54) (return 0))
+  (if (< (sb-table-len face (wf-tag-maxp)) 6) (return 0))
+  (if (== (wf-has face (wf-tag-hhea)) 0) (return 0))
+  (if (== (wf-has face (wf-tag-hmtx)) 0) (return 0))
+  (return 1))
+
+(defn ^I32 wf-u16 [^:mut ^Cells out ^I32 v]
+  (cells-push out (quot (bit-and v 65535) 256)) (cells-push out (bit-and v 255))
+  (return 0))
+
+(defn ^I32 wf-u32 [^:mut ^Cells out ^I64 v]
+  (let [^I64 w (rem (+ (rem v (i64 4294967296)) (i64 4294967296)) (i64 4294967296))]
+    (cells-push out (i32 (quot w (i64 16777216))))
+    (cells-push out (i32 (rem (quot w (i64 65536)) (i64 256))))
+    (cells-push out (i32 (rem (quot w (i64 256)) (i64 256))))
+    (cells-push out (i32 (rem w (i64 256)))))
+  (return 0))
+
+(defn ^I32 wf-set32 [^:mut ^Cells out ^I32 at ^I64 v]
+  (let [^I64 w (rem (+ (rem v (i64 4294967296)) (i64 4294967296)) (i64 4294967296))]
+    (cells-set out at (i32 (quot w (i64 16777216))))
+    (cells-set out (+ at 1) (i32 (rem (quot w (i64 65536)) (i64 256))))
+    (cells-set out (+ at 2) (i32 (rem (quot w (i64 256)) (i64 256))))
+    (cells-set out (+ at 3) (i32 (rem w (i64 256)))))
+  (return 0))
+
+(defn ^I32 wf-cells-u32 [^Cells c ^I32 at]
+  (return (+ (* (cells-at c at) 16777216) (* (cells-at c (+ at 1)) 65536)
+             (* (cells-at c (+ at 2)) 256) (cells-at c (+ at 3)))))
+
+(defn ^I32 wf-cells-u16 [^Cells c ^I32 at]
+  (return (+ (* (cells-at c at) 256) (cells-at c (+ at 1)))))
+
+(defn ^I32 wf-add [^:mut ^Cells tables ^:mut ^Cells index ^I32 tag ^Cells src ^I32 at ^I32 n]
+  (comment "One table into the pool: its tag, where it starts and its length.")
+  (cells-push index tag) (cells-push index (cells-len tables)) (cells-push index n)
+  (cells-append tables src at n)
+  (return 0))
+
+(defn ^I32 wf-add-face [^:mut ^Cells tables ^:mut ^Cells index ^I32 tag ^Blob face]
+  (let [^I32 at (table-offset face tag) ^I32 n (sb-table-len face tag) ^:mut ^I32 i 0]
+    (if (or (< at 0) (< n 0)) (return -1))
+    (cells-push index tag) (cells-push index (cells-len tables)) (cells-push index n)
+    (while (< i n) (do (cells-push tables (fb-u8 face (+ at i))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 wf-sort-pairs [^:mut ^Cells pairs]
+  (comment "Characters ascending, by insertion: a page's characters for one")
+  (comment "face are hundreds, and the order is the table's, not a hash's.")
+  (let [^I32 n (quot (cells-len pairs) 2) ^:mut ^I32 i 1]
+    (while (< i n)
+      (let [^I32 c (cells-at pairs (* i 2)) ^I32 g (cells-at pairs (+ (* i 2) 1)) ^:mut ^I32 j (- i 1)]
+        (while (and (>= j 0) (> (cells-at pairs (* j 2)) c))
+          (let [^I32 pc (cells-at pairs (* j 2)) ^I32 pg (cells-at pairs (+ (* j 2) 1))]
+            (cells-set pairs (* (+ j 1) 2) pc)
+            (cells-set pairs (+ (* (+ j 1) 2) 1) pg)
+            (set j (- j 1))))
+        (cells-set pairs (* (+ j 1) 2) c) (cells-set pairs (+ (* (+ j 1) 2) 1) g)
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 wf-search [^I32 n ^I32 which]
+  (comment "searchRange, entrySelector and rangeShift for `n` units of")
+  (comment "`which` bytes apiece: OpenType's binary-search header, counted.")
+  (let [^:mut ^I32 p 1 ^:mut ^I32 e 0]
+    (while (<= (* p 2) n) (do (set p (* p 2)) (set e (+ e 1))))
+    (return (+ (* e 65536) p))))
+
+(defn ^:pub ^I32 wf-cmap [^Cells sorted ^:mut ^Cells out]
+  (comment "`cmap` with one format 4 subtable under (3,1). `sorted` holds")
+  (comment "(character, glyph) pairs, characters ascending, all below FFFF.")
+  (comment "A segment covers a run where both advance by one, so its")
+  (comment "idDelta is one number; the last segment is FFFF, as format 4 requires.")
+  (let [^Cells starts (new-cells) ^Cells ends (new-cells) ^Cells deltas (new-cells)
+        ^I32 n (quot (cells-len sorted) 2) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 c (cells-at sorted (* i 2)) ^I32 g (cells-at sorted (+ (* i 2) 1))
+            ^I32 last (- (cells-len ends) 1)]
+        (if (and (>= last 0) (== (+ (cells-at ends last) 1) c)
+                 (== (bit-and (- g c) 65535) (cells-at deltas last)))
+          (cells-set ends last c)
+          (do (cells-push starts c) (cells-push ends c) (cells-push deltas (bit-and (- g c) 65535))))
+        (set i (+ i 1))))
+    (cells-push starts 65535) (cells-push ends 65535) (cells-push deltas 1)
+    (let [^I32 segs (cells-len starts) ^I32 search (wf-search segs 2)
+          ^I32 span-range (* (rem search 65536) 2) ^I32 selector (quot search 65536)
+          ^I32 length (+ 16 (* segs 8)) ^:mut ^I32 k 0]
+      (wf-u16 out 0) (wf-u16 out 1)
+      (wf-u16 out 3) (wf-u16 out 1) (wf-u32 out (i64 12))
+      (wf-u16 out 4) (wf-u16 out length) (wf-u16 out 0)
+      (wf-u16 out (* segs 2)) (wf-u16 out span-range) (wf-u16 out selector) (wf-u16 out (- (* segs 2) span-range))
+      (while (< k segs) (do (wf-u16 out (cells-at ends k)) (set k (+ k 1))))
+      (wf-u16 out 0)
+      (set k 0) (while (< k segs) (do (wf-u16 out (cells-at starts k)) (set k (+ k 1))))
+      (set k 0) (while (< k segs) (do (wf-u16 out (cells-at deltas k)) (set k (+ k 1))))
+      (set k 0) (while (< k segs) (do (wf-u16 out 0) (set k (+ k 1))))))
+  (return 0))
+
+(defn ^I32 wf-utf16 [^:mut ^Cells out ^I32 which]
+  (comment "The two strings the name table holds, as UTF-16BE: 0 `nome`,")
+  (comment "1 `Regular`.")
+  (if (== which 0)
+    (do (wf-u16 out 110) (wf-u16 out 111) (wf-u16 out 109) (wf-u16 out 101) (return 8)))
+  (wf-u16 out 82) (wf-u16 out 101) (wf-u16 out 103) (wf-u16 out 117)
+  (wf-u16 out 108) (wf-u16 out 97) (wf-u16 out 114)
+  (return 14))
+
+(defn ^I32 wf-name-record [^:mut ^Cells out ^I32 id ^I32 length ^I32 offset]
+  (wf-u16 out 3) (wf-u16 out 1) (wf-u16 out 1033) (wf-u16 out id)
+  (wf-u16 out length) (wf-u16 out offset)
+  (return 0))
+
+(defn ^:pub ^I32 wf-name [^:mut ^Cells out]
+  (comment "Format 0, four records sorted by name ID (family, subfamily,")
+  (comment "full and PostScript names), three sharing one string.")
+  (wf-u16 out 0) (wf-u16 out 4) (wf-u16 out 54)
+  (wf-name-record out 1 8 0) (wf-name-record out 2 14 8)
+  (wf-name-record out 4 8 0) (wf-name-record out 6 8 0)
+  (wf-utf16 out 0) (wf-utf16 out 1)
+  (return 0))
+
+(defn ^I32 wf-post [^Blob face ^:mut ^Cells out]
+  (comment "Version 3.0: the face's italicAngle, underline position and")
+  (comment "thickness and isFixedPitch (bytes 4 to 15), no glyph names.")
+  (let [^I32 at (table-offset face (wf-tag-post)) ^I32 n (sb-table-len face (wf-tag-post)) ^:mut ^I32 i 4]
+    (wf-u32 out (i64 196608))
+    (while (< i 16)
+      (do (if (and (>= at 0) (>= n 16)) (cells-push out (fb-u8 face (+ at i))) (cells-push out 0))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i 16) (do (cells-push out 0) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 wf-assemble [^Cells tables ^Cells index ^I32 compact ^:mut ^Cells out]
+  (comment "The directory sorted by tag, each table padded to four bytes,")
+  (comment "the checksums, and head's checkSumAdjustment last.")
+  (cells-drop out 0)
+  (let [^I32 nt (quot (cells-len index) 3) ^Cells order (new-cells) ^:mut ^I32 i 0]
+    (while (< i nt) (do (cells-push order i) (set i (+ i 1))))
+    (set i 1)
+    (while (< i nt)
+      (let [^I32 v (cells-at order i) ^:mut ^I32 j (- i 1)]
+        (while (and (>= j 0) (> (cells-at index (* (cells-at order j) 3)) (cells-at index (* v 3))))
+          (let [^I32 moved (cells-at order j)]
+            (cells-set order (+ j 1) moved) (set j (- j 1))))
+        (cells-set order (+ j 1) v) (set i (+ i 1))))
+    (if (== compact 1) (wf-u32 out (i64 1330926671)) (wf-u32 out (i64 65536)))
+    (let [^I32 search (wf-search nt 16) ^I32 dir-range (* (rem search 65536) 16)]
+      (wf-u16 out nt) (wf-u16 out dir-range) (wf-u16 out (quot search 65536)) (wf-u16 out (- (* nt 16) dir-range)))
+    (let [^:mut ^I32 z 0] (while (< z (* nt 16)) (do (cells-push out 0) (set z (+ z 1)))))
+    (let [^:mut ^I32 k 0 ^:mut ^I32 headat -1]
+      (while (< k nt)
+        (let [^I32 t (cells-at order k) ^I32 tag (cells-at index (* t 3))
+              ^I32 from (cells-at index (+ (* t 3) 1)) ^I32 n (cells-at index (+ (* t 3) 2))
+              ^I32 off (cells-len out) ^I32 rec (+ 12 (* k 16))]
+          (cells-append out tables from n)
+          (if (and (== tag (wf-tag-head)) (>= n 12))
+            (do (set headat off) (wf-set32 out (+ off 8) (i64 0))))
+          (while (!= (rem (cells-len out) 4) 0) (cells-push out 0))
+          (wf-set32 out rec (i64 tag))
+          (let [^I64 sum (sb-sum out off n)] (wf-set32 out (+ rec 4) sum))
+          (wf-set32 out (+ rec 8) (i64 off))
+          (wf-set32 out (+ rec 12) (i64 n))
+          (set k (+ k 1))))
+      (if (>= headat 0)
+        (let [^I64 total (sb-sum out 0 (cells-len out))]
+          (wf-set32 out (+ headat 8) (- (sb-magic) total))))))
+  (return 0))
+
+(defn ^:pub ^I32 wf-build [^Blob face ^Cells pairs ^:mut ^Cells out]
+  (comment "The web font for `pairs` -- (character, glyph) pairs -- into")
+  (comment "`out`. Answers 0, or -1 for a face `wf-ready` refuses.")
+  (cells-drop out 0)
+  (if (== (wf-ready face) 0) (return -1))
+  (let [^Cells keep (new-cells) ^Cells flags (new-cells) ^Cells sorted (new-cells)
+        ^Cells sub (new-cells) ^Cells lo (new-cells) ^Cells dir (new-cells)
+        ^Cells tables (new-cells) ^Cells index (new-cells) ^Cells piece (new-cells)
+        ^I32 compact (wf-compact face) ^:mut ^I32 i 0]
+    (while (< (+ i 1) (cells-len pairs))
+      (do (cells-push keep (cells-at pairs (+ i 1))) (set i (+ i 2))))
+    (pd-keep-flags face keep flags)
+    (cells-append sorted pairs 0 (cells-len pairs))
+    (wf-sort-pairs sorted)
+    (if (== compact 0)
+      (do (if (!= (sb-subset face flags sub lo dir) (sb-ok)) (return -1))
+          (let [^I32 nt (wf-cells-u16 sub 4) ^:mut ^I32 t 0]
+            (while (< t nt)
+              (let [^I32 rec (+ 12 (* t 16))]
+                (let [^I32 ttag (wf-cells-u32 sub rec) ^I32 tat (wf-cells-u32 sub (+ rec 8))
+                      ^I32 tlen (wf-cells-u32 sub (+ rec 12))]
+                  (wf-add tables index ttag sub tat tlen))
+                (set t (+ t 1))))))
+      (do (if (!= (cf-subset face flags sub) (cf-ok))
+            (do (cells-drop sub 0)
+                (let [^I32 cat (table-offset face (wf-tag-cff)) ^I32 cn (sb-table-len face (wf-tag-cff)) ^:mut ^I32 b 0]
+                  (while (< b cn) (do (cells-push sub (fb-u8 face (+ cat b))) (set b (+ b 1)))))))
+          (if (== (cells-len sub) 0) (return -1))
+          (let [^I32 cff-len (cells-len sub)] (wf-add tables index (wf-tag-cff) sub 0 cff-len))
+          (if (< (wf-add-face tables index (wf-tag-head) face) 0) (return -1))
+          (if (< (wf-add-face tables index (wf-tag-hhea) face) 0) (return -1))
+          (if (< (wf-add-face tables index (wf-tag-hmtx) face) 0) (return -1))
+          (if (< (wf-add-face tables index (wf-tag-maxp) face) 0) (return -1))))
+    (if (< (wf-add-face tables index (wf-tag-os2) face) 0) (return -1))
+    (wf-cmap sorted piece)
+    (let [^I32 cmap-len (cells-len piece)] (wf-add tables index (wf-tag-cmap) piece 0 cmap-len))
+    (cells-drop piece 0) (wf-name piece)
+    (let [^I32 name-len (cells-len piece)] (wf-add tables index (wf-tag-name) piece 0 name-len))
+    (cells-drop piece 0) (wf-post face piece)
+    (let [^I32 post-len (cells-len piece)] (wf-add tables index (wf-tag-post) piece 0 post-len))
+    (wf-assemble tables index compact out))
+  (return 0))

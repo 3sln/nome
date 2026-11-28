@@ -2357,8 +2357,8 @@ scale that alpha. Gradient paint samples the resolved shading at the same
 center. Opacity groups composite their children into an isolated surface,
 then apply inherited clips, group opacity and the blend mode when the group
 lands on its parent. Identical overflow clips that surround every step of a
-group also apply at its boundary. SVG and XPS remain possible consumers of
-the same tape.
+group also apply at its boundary. SVG output (below) consumes the same tape;
+XPS remains a possible consumer.
 
 Native and Wasm configurations accept `output-format=png` and
 `raster-dpi`. PNG is an 8-bit sRGB RGBA image for each logical page,
@@ -2368,6 +2368,61 @@ to whole pixels. The DPI defaults to 96 and may be set from 1 to 2400.
 The byte emitter returns complete PNG datastreams in page order. The CLI
 splits the streams into one file per page. PDF is the default output. Engine
 configuration retains both raster choices across other engines' emit calls.
+
+**SVG output (P5.15, D1372).** `output-format=svg` writes one standalone SVG
+1.1 document for each logical page from the prepared page tape the raster
+backend walks. The byte emitter returns the documents in page order; each
+begins with its own `<?xml` declaration, which no element content or data
+URL in a document can contain, so a reader splits the stream there. The CLI
+writes one file per page as it does for PNG (`--format svg` is shorthand for
+the setting). Each document is a function of its page alone: four hosts and
+Wasm write identical bytes.
+
+* **Units.** The root `width` and `height` are the page box in points and
+  `viewBox` the same box in CSS pixels, so user units are CSS pixels. Every
+  coordinate is the tape's fixed-point value written exactly in decimal
+  (1/1024 px paths and translations, Q16 linear matrix parts, layout units for
+  glyph origins, images and polygon rings). Only alpha rounds, to three
+  decimals of a/255.
+* **Structure.** Transforms, clips, masks and opacity groups are nested `<g>`
+  scopes, as the tape's balanced commands nest; a tape whose scopes do not
+  balance refuses the page. A clip is a `<clipPath>` in its push's user space;
+  a group is `isolation:isolate` with its opacity and blend mode; the alpha and
+  blend scopes apply to each drawing inside them. All sixteen blend modes are
+  CSS `mix-blend-mode` names.
+* **Paint.** Fills and strokes are `<path>`s with SVG's own stroke properties.
+  Axial and radial shadings are `userSpaceOnUse` gradients with their matrix
+  and spread (`repeat`, `reflect`); SVG tiling patterns are `<pattern>`s. A
+  mesh shading (CSS conic gradients) has no SVG form and is the one raster
+  island: that command alone, rendered by the kin raster backend at 192 dpi
+  over its path's bounds and placed as an `<image>`.
+* **Images** are defined once a page at their pixel size and drawn through
+  nested `<svg>` viewports (a crop tile's viewBox is its sample rectangle); a
+  tile lattice is the raster backend's lattice inside a clip of its painting
+  area. JPEG passes through as its file (EXIF orientation 5 to 8 swaps the
+  defined size, since renderers apply it); decoded samples are re-encoded as
+  straight-alpha RGBA PNG from the same decoded rows, palettes, alpha planes
+  and tint programs the PDF and raster writers read. `image-rendering` crisp
+  and smooth occurrences carry `pixelated` and `optimizeQuality`. JPEG 2000
+  and an unprojected SVG source are skipped; a JPEG's separate alpha plane and
+  tint program are not applied.
+* **Text.** With `svg-text=text` (the default) each embeddable face's glyphs
+  are `<text>` in a subset web font embedded as a `data:` URL (`nome.webfont`:
+  the PDF subset's tables plus a format 4 `cmap`, `OS/2`, a written `name` and
+  `post` 3.0; no layout tables, glyph ids unchanged). Every glyph has its own
+  x and y and `unicode-bidi: bidi-override`, so no browser shaping can move
+  it. A glyph's character is its single ToUnicode or ActualText character when
+  that character is one no renderer reorders, combines or collapses (Latin,
+  Greek, Cyrillic, symbols, CJK, kana, Hangul syllables) and no other glyph of
+  the face on the page took it; otherwise a Private Use character from
+  U+E000 (6,400 a face a page). The `@font-face` family is `n` and the CRC-32
+  of the font bytes. A face that cannot be embedded, a glyph past the Private
+  Use range, and every glyph under `svg-text=outline` are outline `<path>`s
+  defined once a page per face, glyph and size and drawn with `<use>`.
+  Invisible text (rendering mode 3) is a transparent `<text>`.
+* **Links.** URI links are transparent `<a>` rectangles over the page, after
+  its paint. Same-document links have no target in a one-page document and
+  are not written.
 
 The public `DisplayList` result counts the outer commands in the published
 tape, including native control marks, clips and ownership records (D1187).

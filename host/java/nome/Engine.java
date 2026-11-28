@@ -188,9 +188,14 @@ public final class Engine {
                 }
                 throw refused(value, "imposition", "cut, fold");
             case "output-format":
-                if (!value.equals("pdf") && !value.equals("png"))
-                    throw refused(value, "output format", "pdf, png");
-                out.put(nome.Settings.skOutputFormat(), value.equals("png") ? 1 : 0);
+                if (!value.equals("pdf") && !value.equals("png") && !value.equals("svg"))
+                    throw refused(value, "output format", "pdf, png, svg");
+                out.put(nome.Settings.skOutputFormat(), value.equals("svg") ? 2 : value.equals("png") ? 1 : 0);
+                return out;
+            case "svg-text":
+                if (!value.equals("text") && !value.equals("outline"))
+                    throw refused(value, "SVG text", "text, outline");
+                out.put(nome.Settings.skSvgText(), value.equals("outline") ? 1 : 0);
                 return out;
             case "raster-dpi": {
                 int dpi;
@@ -253,7 +258,7 @@ public final class Engine {
             throw new IllegalArgumentException("`" + name + "` is not a setting "
                 + "nome has. It has: conformance, pdf-ua, duplex, imposition, "
                 + "extensions, n-up, font-sources, forms, encryption, user-password, "
-                + "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi.");
+                + "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, svg-text.");
         }
 
         private static IllegalArgumentException refused(String value, String what,
@@ -490,7 +495,8 @@ public final class Engine {
         }
         for (java.util.Map.Entry<Integer, Integer> e : cfg.settings.entrySet()) {
             int kind = e.getKey();
-            if (kind == nome.Settings.skOutputFormat() || kind == nome.Settings.skRasterDpi()) {
+            if (kind == nome.Settings.skOutputFormat() || kind == nome.Settings.skRasterDpi()
+                    || kind == nome.Settings.skSvgText()) {
                 nome.Pdfjob.jbPutOption(job, kind, e.getValue());
             } else {
                 nome.Port.installSetting(kind, e.getValue(), true);

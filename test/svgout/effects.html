@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>SVG effects</title>
+<style>
+@page { size: 400px 280px; margin: 10px }
+body { margin: 0; font: 14px sans-serif }
+.box { position: absolute; width: 110px; height: 80px }
+.under { left: 0; top: 0; background: #2080c0 }
+.multiply { left: 40px; top: 30px; background: #e0a020; mix-blend-mode: multiply }
+.group { left: 140px; top: 0; opacity: .6; background: #c03030 }
+.group span { display: block; margin: 20px; height: 40px; background: #30c030 }
+.clip { left: 270px; top: 0; background: linear-gradient(#303080, #a0a0f0); clip-path: circle(38px at 50% 50%) }
+.radius { left: 0; top: 130px; overflow: hidden; border-radius: 30px; background: #ddd }
+.radius p { margin: 0; width: 200px; height: 30px; background: #a04020 }
+.mask { left: 140px; top: 130px; background: #208060;
+  mask-image: linear-gradient(90deg, transparent, black 70%); -webkit-mask-image: linear-gradient(90deg, transparent, black 70%) }
+.screen { left: 270px; top: 130px; background: #406020 }
+.screen b { position: absolute; left: 20px; top: 20px; width: 60px; height: 40px; background: #a0a0ff; mix-blend-mode: screen }
+</style></head><body>
+<div class="box under"></div><div class="box multiply"></div>
+<div class="box group"><span></span></div>
+<div class="box clip"></div>
+<div class="box radius"><p></p></div>
+<div class="box mask"></div>
+<div class="box screen"><b></b></div>
+</body></html>

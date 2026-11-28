@@ -304,6 +304,38 @@ func main() {
 		}()
 	}
 
+	if filter == "" || strings.Contains("public SVG: one document a page, in points and pixels", filter) {
+		got := func() (result string) {
+			defer func() {
+				if refused := recover(); refused != nil {
+					result = fmt.Sprint(refused)
+				}
+			}()
+			engine := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg"))
+			raw := string(engine.Render(`<!doctype html><style>
+				@page { size: 8px 5px; margin: 1px }
+				html, body { margin: 0 }
+				div { width: 2px; height: 2px; background: red }
+				div + div { break-before: page; background: rgba(0, 0, 255, .5) }
+				</style><div></div><div></div>`,
+				nomeapi.Medium{Inline: 8 * 64, FirstRoom: 5 * 64, NextRoom: 5 * 64}))
+			pages := strings.Split(raw, "<?xml ")
+			var out []string
+			for _, page := range pages[1:] {
+				head := regexp.MustCompile(`width="([^"]*)" height="([^"]*)" viewBox="([^"]*)"`).FindStringSubmatch(page)
+				paint := regexp.MustCompile(`<path d="M0 0L2 0L2 2L0 2Z" fill="(#[0-9a-f]{6})"( fill-opacity="[0-9.]+")?/>`).FindStringSubmatch(page)
+				if head == nil || paint == nil {
+					out = append(out, "missing")
+					continue
+				}
+				out = append(out, head[1]+" "+head[2]+" "+head[3]+" "+paint[1]+paint[2])
+			}
+			return fmt.Sprint(len(pages[0]), " ", strings.Join(out, " / "))
+		}()
+		check("public SVG: one document a page, in points and pixels", got,
+			`0 6pt 3.75pt 0 0 8 5 #ff0000 / 6pt 3.75pt 0 0 8 5 #0000ff fill-opacity="0.498"`)
+	}
+
 	if filter == "" || strings.Contains("public PNG: Config DPI rounds the page box", filter) {
 		got := func() (result string) {
 			defer func() {

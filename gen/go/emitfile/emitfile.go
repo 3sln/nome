@@ -42,6 +42,7 @@ import (
 	"nome/stringset"
 	"nome/svgalternative"
 	"nome/svgimage"
+	"nome/svgout"
 	"nome/svgtext"
 	"nome/tagged"
 	"nome/tags"
@@ -851,6 +852,50 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	return port.CellsLen(out)
 }
 
+func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, textSetting int32, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	var data *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var keys *port.Cells = port.NewCells()
+	var annots *port.Cells = port.NewCells()
+	var linkdata *port.Cells = port.NewCells()
+	var unimap *port.Cells = port.NewCells()
+	var pagePictures int32 = emitloop.EpPageBgKeys(geo, keys)
+	var page int32 = 0
+	var svg int32 = 0
+	svgalternative.SlApply(svgprepared, paintimages, tags)
+	EfImageRows(pictures, data, rows)
+	svg = svgimage.SiNeeded(rows)
+	EfLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, annots, linkdata, port.NewCells())
+	svgout.SoUnimap(uni, unimap)
+	var pidbase int32 = (port.CellsLen(rows) / pdfdl.PdImageStride()) - bgbase - pagePictures
+	for page < pages {
+		var tape *port.Cells = port.NewCells()
+		var shifted *port.Cells = port.NewCells()
+		var matrix *port.Cells = port.NewCells()
+		var left int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaLeft())
+		var top int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaTop())
+		var bw int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxWidth())
+		var bh int32 = emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight())
+		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
+		svg = emitloop.EpLowerPage(tape, radii, paintimages, geo, prog, page, pidbase, bgbase, faces, svgprepared, svg, rows, data, limitBudget)
+		port.CellsPush(matrix, 65536)
+		port.CellsPush(matrix, 0)
+		port.CellsPush(matrix, 0)
+		port.CellsPush(matrix, 65536)
+		port.CellsPush(matrix, left*16)
+		port.CellsPush(matrix, top*16)
+		displaylist.DlPutTransform(shifted, matrix)
+		emitloop.EpCopy(tape, shifted)
+		displaylist.DlPutUntransform(shifted)
+		if svgout.SoPage(shifted, faces, data, rows, bgbase, bw, bh, annots, linkdata, unimap, page, textSetting, out, limitBudget) < 0 {
+			panic("SVG output failed for this page")
+		}
+		page += 1
+	}
+	return port.CellsLen(out)
+}
+
 func efJobSetting(job *port.Cells, kind int32) int32 {
 	var choice int32 = pdfjob.JbOption(job, kind)
 	if choice >= 0 {
@@ -867,6 +912,9 @@ func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radi
 	// `ef-emit-budget` with the job's inputs (`nome.pdfjob`).
 	if efJobSetting(job, settings.SkOutputFormat()) == 1 {
 		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), tags, out, limitBudget)
+	}
+	if efJobSetting(job, settings.SkOutputFormat()) == 2 {
+		return efSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, efJobSetting(job, settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, tags, out, limitBudget)
 	}
 	sheetplan.IpCheck(settings.SkOf(settings.SkMode()), settings.SkOf(settings.SkUp()), tagged.StEnabled())
 	var imgbytes *port.Cells = port.NewCells()

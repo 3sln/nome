@@ -519,6 +519,9 @@
   softmask {:doc "Soft masks made of a group, ISO 32000-1 11.5"
             :task (apply shell "kin/scripts/softmask" (concat *command-line-args* ["" ""]))}
 
+  svgout {:doc "P5.15: SVG pages from four hosts agree and draw (Chrome) as nome's PDF does (Poppler)"
+          :task (apply shell "kin/scripts/svgout" *command-line-args*)}
+
   png {:doc "The pixel buffer as a file, PNG 3rd edition"
        :task (apply shell "kin/scripts/png" (concat *command-line-args* ["" ""]))}
 

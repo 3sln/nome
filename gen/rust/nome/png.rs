@@ -410,6 +410,41 @@ pub fn pn_encode(buf: &mut crate::port::Cells, dpi: i32, mut out: &mut crate::po
     pn_chunk(out, 73, 69, 78, 68, body);
     return 0;
 }
+pub fn pn_encode_rgba(rgba: &mut crate::port::Cells, w: i32, h: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // P5.15: straight (not premultiplied) 8-bit RGBA rows, `w` by `h`,
+    // as a PNG with only IHDR, IDAT and IEND -- the SVG writer's image
+    // data, where `pn-encode`'s premultiplied surface would round a
+    // translucent sample's colour on the way through. Refuses an empty
+    // image or rows of the wrong length, as `pn-encode` does.
+    crate::port::cells_drop(out, 0);
+    if (w <= 0) || (h <= 0) {
+        return 1;
+    }
+    if crate::port::cells_len(rgba) != ((w * h) * 4) {
+        return 1;
+    }
+    let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cur: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut y: i32 = 0;
+    pn_signature(out);
+    pn_ihdr(body, w, h);
+    pn_chunk(out, 73, 72, 68, 82, body);
+    while y < h {
+        crate::port::cells_drop(cur, 0);
+        crate::port::cells_append(cur, rgba, (y * w) * 4, w * 4);
+        pn_row(cur, prev, raw);
+        pn_copy(cur, prev);
+        y += 1;
+    }
+    dz_zlib(raw, zout, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    pn_chunk(out, 73, 68, 65, 84, zout);
+    crate::port::cells_drop(body, 0);
+    pn_chunk(out, 73, 69, 78, 68, body);
+    return 0;
+}
 pub fn probe(mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mut cur: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut body: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a small image with a gradient in
     // every channel -- which is a different filter choice on

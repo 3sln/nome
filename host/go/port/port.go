@@ -606,6 +606,8 @@ func settingSpec(kind int32) (string, int32) {
 		return "OUTPUT_FORMAT", 0
 	case 10:
 		return "RASTER_DPI", 96
+	case 11:
+		return "SVG_TEXT", 0
 	}
 	return "UNKNOWN", 0
 }

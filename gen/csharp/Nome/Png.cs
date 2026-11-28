@@ -411,6 +411,41 @@ public static class Png {
         PnChunk(@out, 73, 69, 78, 68, body);
         return 0;
     }
+    public static int PnEncodeRgba(nome.Port.Cells rgba, int w, int h, nome.Port.Cells @out) {
+        // P5.15: straight (not premultiplied) 8-bit RGBA rows, `w` by `h`,
+        // as a PNG with only IHDR, IDAT and IEND -- the SVG writer's image
+        // data, where `pn-encode`'s premultiplied surface would round a
+        // translucent sample's colour on the way through. Refuses an empty
+        // image or rows of the wrong length, as `pn-encode` does.
+        nome.Port.CellsDrop(@out, 0);
+        if ((w <= 0) || (h <= 0)) {
+            return 1;
+        }
+        if (nome.Port.CellsLen(rgba) != ((w * h) * 4)) {
+            return 1;
+        }
+        nome.Port.Cells body = nome.Port.NewCells();
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells cur = nome.Port.NewCells();
+        nome.Port.Cells prev = nome.Port.NewCells();
+        nome.Port.Cells zout = nome.Port.NewCells();
+        int y = 0;
+        PnSignature(@out);
+        PnIhdr(body, w, h);
+        PnChunk(@out, 73, 72, 68, 82, body);
+        while (y < h) {
+            nome.Port.CellsDrop(cur, 0);
+            nome.Port.CellsAppend(cur, rgba, (y * w) * 4, w * 4);
+            PnRow(cur, prev, raw);
+            PnCopy(cur, prev);
+            y += 1;
+        }
+        Deflate.DzZlib(raw, zout, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        PnChunk(@out, 73, 68, 65, 84, zout);
+        nome.Port.CellsDrop(body, 0);
+        PnChunk(@out, 73, 69, 78, 68, body);
+        return 0;
+    }
     public static int Probe(nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells raw, nome.Port.Cells cur, nome.Port.Cells prev, nome.Port.Cells body, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
         // Through the identity gate: a small image with a gradient in
         // every channel -- which is a different filter choice on

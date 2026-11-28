@@ -38,8 +38,11 @@ public final class Settings {
     public static int skRasterDpi() {
         return 10;
     }
-    public static int skKinds() {
+    public static int skSvgText() {
         return 11;
+    }
+    public static int skKinds() {
+        return 12;
     }
     public static int skMostUp() {
         // The most page boxes nome will put on one side of a sheet, which
@@ -110,6 +113,9 @@ public final class Settings {
             return Acroform.afInteractive();
         }
         if (kind == skOutputFormat()) {
+            return 2;
+        }
+        if (kind == skSvgText()) {
             return 1;
         }
         if (kind == skRasterDpi()) {

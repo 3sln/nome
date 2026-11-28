@@ -576,7 +576,13 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
         "output-format" => match value {
             "pdf" => vec![(sk::sk_output_format(), 0)],
             "png" => vec![(sk::sk_output_format(), 1)],
-            _ => bad("output format", "pdf, png"),
+            "svg" => vec![(sk::sk_output_format(), 2)],
+            _ => bad("output format", "pdf, png, svg"),
+        },
+        "svg-text" => match value {
+            "text" => vec![(sk::sk_svg_text(), 0)],
+            "outline" => vec![(sk::sk_svg_text(), 1)],
+            _ => bad("SVG text", "text, outline"),
         },
         "raster-dpi" => {
             let dpi: i32 = value.parse().unwrap_or(0);
@@ -619,7 +625,7 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
         _ => panic!("`{}` is not a setting nome has. It has: conformance, pdf-ua, \
                      duplex, imposition, extensions, n-up, font-sources, forms, \
                      encryption, user-password, owner-password, permissions, factur-x, \
-                     object-streams, output-format, raster-dpi.", name),
+                     object-streams, output-format, raster-dpi, svg-text.", name),
     }
 }
 
@@ -944,7 +950,8 @@ impl Engine {
         // through the registry comment, which is what staleness compares.
         let mut cfg = cfg.clone();
         for (kind, v) in cfg.settings.iter() {
-            if *kind == sk::sk_output_format() || *kind == sk::sk_raster_dpi() {
+            if *kind == sk::sk_output_format() || *kind == sk::sk_raster_dpi()
+                || *kind == sk::sk_svg_text() {
                 crate::nome::pdfjob::jb_put_option(&mut cfg.job, *kind, *v);
             } else {
                 port::install_setting(*kind, Some(*v));
