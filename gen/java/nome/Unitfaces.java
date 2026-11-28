@@ -123,12 +123,12 @@ public final class Unitfaces {
         }
         return asked;
     }
-    public static int ufUsedFill(byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, int root, int vw, int vh) {
+    public static int ufUsedFill(byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, nome.Port.Cells cqv, int root, int vw, int vh) {
         // `ul-fill` with the face table's `ch` and `ex`: every host's and
         // every synthetic document's door to the used lengths (D1213).
         nome.Port.Cells um = nome.Port.newCells();
         ufMetrics(faces, fdesc, fspan, t, rows, nodes, nome.Port.cellsLen(sizes), um);
-        return Usedlen.ulFill(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, root, vw, vh);
+        return Usedlen.ulFill(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, cqv, root, vw, vh);
     }
     public static int ufStale(nome.Port.Cells sizes, nome.Port.Cells nodes, nome.Port.Cells vp) {
         // Whether a document's used lengths want `uf-viewport-fill`: a node
@@ -159,6 +159,6 @@ public final class Unitfaces {
             nome.Port.cellsDrop(sizes, 0);
             nome.Port.cellsDrop(lens, 0);
         }
-        return ufUsedFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), share, root, w, h);
+        return ufUsedFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), share, vp, root, w, h);
     }
 }

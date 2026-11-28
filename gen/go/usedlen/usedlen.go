@@ -274,7 +274,53 @@ func UlUnitCtx(ctx *port.Cells, um *port.Cells, el int32, size int32) int32 {
 	return 0
 }
 
-func ulSizeGet(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, um *port.Cells, root int32, vw int32, vh int32, el int32) int32 {
+func UlCqHead() int32 {
+	return 4
+}
+
+func UlCqStride() int32 {
+	return 6
+}
+
+func UlCqBase() int32 {
+	return 4
+}
+
+func UlCqCtx(ctx *port.Cells, cqv *port.Cells, nodes *port.Cells, el int32) int32 {
+	ctxV := ctx.V
+	cqvV := cqv.V
+	// B24: the `cq*` units' axes for an element (css-contain-3 6.1):
+	// the inline size of its nearest ancestor query container of
+	// either type, the block size of its nearest `size` one, each the
+	// small viewport's (`ctx-fill`'s) where there is none.
+	var b int32 = UlCqBase()
+	if int32(len(cqvV)) <= (b + UlCqHead()) {
+		return 0
+	}
+	var nn int32 = cqvV[b+3]
+	var a int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var gotI int32 = 0
+	var gotB int32 = 0
+	for (a >= 0) && ((gotI * gotB) == 0) {
+		if a < nn {
+			var row int32 = (b + UlCqHead()) + (a * UlCqStride())
+			var kind int32 = cqvV[row]
+			if (kind > 0) && (gotI == 0) {
+				gotI = 1
+				ctxV[cssvalues.CxCqi()] = cqvV[row+1]
+				ctxV[cssvalues.CxCqVertical()] = cqvV[row+5]
+			}
+			if (kind == 2) && (gotB == 0) {
+				gotB = 1
+				ctxV[cssvalues.CxCqb()] = cqvV[row+2]
+			}
+		}
+		a = dom.NodeAt(nodes, a, dom.NfParent())
+	}
+	return gotI + gotB
+}
+
+func ulSizeGet(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, el int32) int32 {
 	// THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each
 	// host walked by recursion with a memo and now this does, over the
 	// table: a declaration is computed WHERE IT WAS WRITTEN, so an
@@ -303,12 +349,12 @@ func ulSizeGet(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 	}
 	var w int32 = usedtext.UtWriter(rows, el, usedtext.UsFontSize())
 	if w != el {
-		var inherited int32 = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, w)
+		var inherited int32 = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w)
 		port.CellsSet(sizes, el, inherited)
 		return inherited
 	}
 	var parent int32 = dom.NodeAt(nodes, el, dom.NfParent())
-	var base int32 = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, parent)
+	var base int32 = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, parent)
 	var i int32 = usedtext.UtAt(rows, el, usedtext.UsFontSize())
 	var size int32 = base
 	if i >= 0 {
@@ -325,6 +371,7 @@ func ulSizeGet(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 			// A font-relative unit in `font-size` is the PARENT's
 			// font (css-values-4 6.1.1).
 			UlUnitCtx(ctx, um, parent, base)
+			UlCqCtx(ctx, cqv, nodes, el)
 			port.CellsSet(ctx, cssvalues.CxBasis(), base)
 			port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
 			var got int32 = cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, n)
@@ -409,7 +456,18 @@ func UlHyphenZonePlan(lens *port.Cells, el int32) int32 {
 	return lengthplans.LpFind(lens, (el*UlPlanCount())+UlCount())
 }
 
-func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, root int32, vw int32, vh int32) int32 {
+func ulCqRep(share *port.Cells, cqv *port.Cells, el int32) int32 {
+	cqvV := cqv.V
+	// `sy-rep-of`, but no sharing once containers are measured: a
+	// `cq*` length is a function of the containers around a node,
+	// which its style class does not capture (B24).
+	if int32(len(cqvV)) > (UlCqBase() + UlCqHead()) {
+		return el
+	}
+	return styleshare.SyRepOf(share, el)
+}
+
+func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32) int32 {
 	// Extend `sizes` and `lens` to every node the table has rows for.
 	// The four scratch arenas and `ctx` are the host's, handed in once;
 	// nothing in them is read after this returns.
@@ -440,19 +498,19 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	port.CellsFill(sizes, n-first, -1)
 	e = first
 	for e < n {
-		var rep int32 = styleshare.SyRepOf(share, e)
+		var rep int32 = ulCqRep(share, cqv, e)
 		if rep < e {
 			var known int32 = port.CellsAt(sizes, rep)
 			if known >= 0 {
 				port.CellsSet(sizes, e, known)
 			}
 		}
-		ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, e)
+		ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, e)
 		e += 1
 	}
 	var el int32 = port.CellsLen(lens) / (UlCount() * UlStride())
 	for el < n {
-		var lrep int32 = styleshare.SyRepOf(share, el)
+		var lrep int32 = ulCqRep(share, cqv, el)
 		var k int32 = 0
 		var late int32 = 0
 		if lrep < el {
@@ -487,6 +545,19 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 				csstokens.CssTokenizeRange(toks, t, lfrom, lto)
 				cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0)
 				UlUnitCtx(ctx, um, lw, em)
+				UlCqCtx(ctx, cqv, nodes, lw)
+				// B24: A PERCENTAGE `letter-spacing` OR
+				// `word-spacing` IS OF THE ELEMENT'S OWN FONT
+				// SIZE (css-text-4 8.1/8.2): the computed value
+				// keeps the percentage, so an inherited 10% is
+				// this node's em and not its writer's, while
+				// an `em` in the same `calc()` stays the writer's.
+				if (k == UlLetterSpacing()) || (k == UlWordSpacing()) {
+					if ulHasPctAt(t, lfrom, lto) == 1 {
+						port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+						port.CellsSet(ctx, cssvalues.CxBasis(), UlFontSize(sizes, el, root))
+					}
+				}
 				var got int32 = cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, port.CellsLen(toks))
 				if got != cssvalues.EvInvalid() {
 					sort = got

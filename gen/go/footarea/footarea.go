@@ -42,7 +42,7 @@ func faBox(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t
 	margin.MgCands(cpg, cascadeloop.CwMarginCode(ctx, pagectx.PcxFootnoteBox()), bcand)
 	margin.MgBoxRows(rows, mt, cache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16)
 	var at []byte = port.BytesBlob(mt)
-	usedlen.UlFill(at, rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh)
+	usedlen.UlFill(at, rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh)
 	layoutfill.LoDisplay(nodes, port.NewCells(), port.NewCells(), at, rows, port.NewCells(), 1, 0, port.NewCells(), port.NewCells(), port.NewCells(), disp)
 	var br int32 = boxtree.BtBuild(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), nodes, port.NewCells(), port.NewCells(), disp, port.NewCells(), 0)
 	layoutfill.LoLayoutFacts(boxes, kids, nodes, port.NewCells(), at, rows, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), br, root, facts, model)

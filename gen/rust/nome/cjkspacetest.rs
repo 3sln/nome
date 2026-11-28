@@ -207,6 +207,25 @@ fn test_keep_all_holds_hangul_together() {
     crate::port::assert_eq(lb_break_between_t(keep, text, 0), lb_no_break(), "keep-all does not");
     crate::port::assert_eq(lb_break_between_t(keep, text, 2), lb_opportunity(), "but the space is still a break");
 }
+#[test]
+fn test_auto_phrase_breaks_between_phrases() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keep: i32 = lb_tailor(0, lb_wb_keep_all(), 1);
+    let phrase: i32 = lb_tailor(0, lb_wb_auto_phrase(), 1);
+    crate::port::cells_push(text, 26481);
+    crate::port::cells_push(text, 20140);
+    crate::port::cells_push(text, 12408);
+    crate::port::cells_push(text, 34892);
+    crate::port::cells_push(text, 12365);
+    crate::port::cells_push(text, 12414);
+    crate::port::assert_eq(lb_break_between_t(0, text, 0), lb_opportunity(), "normal breaks between ideographs");
+    crate::port::assert_eq(lb_break_between_t(phrase, text, 0), lb_no_break(), "auto-phrase keeps 東京 together");
+    crate::port::assert_eq(lb_break_between_t(phrase, text, 1), lb_no_break(), "and 京へ");
+    crate::port::assert_eq(lb_break_between_t(phrase, text, 2), lb_opportunity(), "but breaks after the particle へ before 行");
+    crate::port::assert_eq(lb_break_between_t(keep, text, 2), lb_no_break(), "where keep-all does not");
+    crate::port::assert_eq(lb_break_between_t(phrase, text, 3), lb_no_break(), "and keeps 行き together");
+    crate::port::assert_eq(lb_break_between_t(phrase, text, 4), lb_no_break(), "and きま");
+}
 pub(crate) fn cjt_marks(st: &mut crate::port::Cells, cps: &mut crate::port::Cells, value: i32) -> i32 {
     // 「語」 with each mark's trim half an em (8000 LU), nothing trimmed.
     let kinds: &mut crate::port::Cells = &mut crate::port::Cells::new();

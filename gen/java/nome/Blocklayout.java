@@ -1438,7 +1438,8 @@ public final class Blocklayout {
         if ((Sizing.szIsAuto(computed) == 0) && (Aspectratio.arContentMin(model, box) == 0)) {
             return Lu.luAdd(Lu.luAdd(Lu.luClamp(computed), Lu.luClamp(bmAt(model, box, bmEdgesBlockStart()))), bottomEdge);
         }
-        if (Adjoin.ajLastInFlow(boxes, kids, facts, box) == -1) {
+        // B24: BLOCK-SIZE CONTAINMENT is case four whatever the box holds.
+        if ((Adjoin.ajLastInFlow(boxes, kids, facts, box) == -1) || (Aspectratio.arSizeContained(model, box) == 1)) {
             return Lu.luAdd(Lu.luClamp(bmAt(model, box, bmEdgesBlockStart())), bottomEdge);
         }
         if (Adjoin.ajLastParent(boxes, kids, facts, box) == 0) {
@@ -7493,6 +7494,16 @@ public final class Blocklayout {
                 }
             }
             spanCell += 1;
+        }
+        // B24: A COLLAPSED ROW IS REMOVED (CSS 2.1 17.5.5): no height,
+        // after its cells have sized the columns and the spans. Its
+        // cells inherit the collapse and paint nothing.
+        int cr = 0;
+        while (cr < nr) {
+            if (Aspectratio.arCollapsed(model, nome.Port.cellsAt(model, rp + cr)) == 1) {
+                nome.Port.cellsSet(rh, cr, 0);
+            }
+            cr += 1;
         }
         blTableHeight(model, box, nr, sy, rh);
         // B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel

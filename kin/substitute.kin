@@ -38,14 +38,14 @@
             [nome.tags :refer [tag-th]]
             [nome.cascade :refer [or-ua]]
             [nome.kwtable :refer [kw-index kwt-text-align]]
-            [nome.props :refer [prop-text-align prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
+            [nome.props :refer [prop-font-size prop-text-align prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-whitespace]]
             [nome.computed :refer [cv-specified sv-at sv-find vf-el vf-sheet vf-origin
                                    vf-decl vf-prop vf-wide vf-overall
                                    sv-count]]
             [nome.custom :refer [cp-is-custom cp-index cp-key cn-count cn-at
                                  nf-init-at nf-init-span cn-find
-                                 cn-syntax-node var-at var-arg var-fallback
+                                 cn-syntax-node cn-syntax-type var-at var-arg var-fallback
                                  var-fallback-end]]
             [nome.values :refer [check-value check-node decl-wide vr-invalid wk-initial
                                  wk-inherit wk-unset wk-revert
@@ -55,6 +55,7 @@
             [nome.cascadeloop :refer [cw-text-at cw-text-len cw-text-var
                                       cw-text-url cw-css-space]]
             [nome.styleshare :refer [sy-fill]]
+            [nome.grammar :refer [api-ty-length api-ty-length-percentage]]
             [nome.usedtext :refer [ut-slot-count ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence]]
             [kin.lang :refer [defn declarefn return let set while if do
                               comment quot rem bit-or + - * < > <= >= == != and
@@ -331,6 +332,55 @@
     (if (== (node-at nodes at (nf-tag)) (tag-th)) (return 1)))
   (return 0))
 
+(defn ^I32 su-lone-length-writer [^Cells style ^Cells index ^Cells nodes
+                                  ^Cells cnames ^Cells ctext ^Bytes cdt
+                                  ^Cells cdx ^Cells cdb ^I32 el ^Bytes raw
+                                  ^I32 depth]
+  (comment "B24 (P2.18): COMPUTED-VALUE-TIME COERCION IN THE PRODUCTION")
+  (comment "HOSTS. A declaration that is one `var()` of a custom property")
+  (comment "registered `<length>` or `<length-percentage>` takes that")
+  (comment "property's COMPUTED value, an absolute length -- so its relative")
+  (comment "units are the custom property's writer's, not this declaration's")
+  (comment "(css-properties-values-api-1 2.4). The used lengths resolve a")
+  (comment "value where its WRITER is (D1038), so the coercion is the")
+  (comment "writer: the custom property's, answered here, or -1 for any other")
+  (comment "declaration -- a `var()` among other tokens keeps its own, which")
+  (comment "is the gap left.")
+  (let [^Cells toks (new-cells)]
+    (css-tokenize toks (bytes-blob raw))
+    (let [^I32 n (cells-len toks)
+          ^I32 j (var-at (bytes-blob raw) toks 0 n)]
+      (if (< j 0)
+        (return -1))
+      (let [^I32 shut (var-fallback-end toks j n)
+            ^I32 arg (var-arg toks j n)
+            ^:mut ^I32 k 0]
+        (if (< arg 0)
+          (return -1))
+        (comment "Nothing but white space around the one `var()`.")
+        (while (< k n)
+          (do (if (or (< k j) (> k shut))
+                (if (!= (cells-at toks k) (ct-whitespace))
+                  (return -1)))
+              (set k (+ k 3))))
+        (let [^I32 at (cells-at toks (+ arg 1))
+              ^I32 i (cn-find cnames ctext (bytes-blob raw) at
+                              (+ at (cells-at toks (+ arg 2))))]
+          (if (< i 0)
+            (return -1))
+          (let [^I32 ty (cn-syntax-type cnames ctext (cp-key i))]
+            (if (and (!= ty (api-ty-length)) (!= ty (api-ty-length-percentage)))
+              (return -1))
+            (let [^Bytes v (new-bytes)
+                  ^Cells vinfo (new-cells)]
+              (if (== (su-value style index nodes cnames ctext cdt cdx cdb el
+                                (cp-key i) (+ depth 1) v vinfo)
+                      0)
+                (return -1))
+              (if (< (cells-len vinfo) 1)
+                (return -1))
+              (return (cells-at vinfo 0)))))))))
+
 (defn ^:pub ^I32 su-value [^Cells style ^Cells index ^Cells nodes
                            ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
                            ^Cells cdb ^I32 el ^I32 row ^I32 depth
@@ -403,6 +453,12 @@
         (if (== ok 0)
           (return (su-unset style index nodes cnames ctext cdt cdx cdb el row
                             depth out info)))
+        (comment "Not `font-size`, whose writer is read as the size it inherits.")
+        (if (and (!= (cp-is-custom row) 1) (!= row (prop-font-size)))
+          (let [^I32 cw (su-lone-length-writer style index nodes cnames ctext
+                                               cdt cdx cdb at raw depth)]
+            (if (>= cw 0)
+              (return (su-answer info cw r)))))
         (return (su-answer info at r))))))
 
 (defn ^:pub ^I32 su-text [^Cells style ^Cells index ^Cells nodes ^Cells cnames

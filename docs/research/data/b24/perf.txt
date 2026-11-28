@@ -1,0 +1,4 @@
+small-before min 1.066 median 1.081 1.072 1.100 1.129 1.081 1.066
+small-after min 1.030 median 1.074 1.074 1.074 1.124 1.098 1.030
+book-before min 0.709 median 0.729 0.709 0.779 0.759 0.729 0.722
+book-after min 0.700 median 0.746 0.769 0.719 0.746 0.755 0.700

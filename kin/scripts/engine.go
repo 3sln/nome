@@ -1670,6 +1670,23 @@ func main() {
         check("subgrid: (control) as wide as the same word in a plain item",blue(`<div class=g style="display:grid;grid-template-columns:auto 1fr"><div>Wwwwwwww</div><div>b</div></div>`),"[0,0,6147,1135 6147,0,19453,1135]")
         check("subgrid: and the parent's gap is its gap",blue(`<div style="display:grid;grid-template-columns:100px 1fr;column-gap:20px"><div class=g style="grid-column:1 / span 2;display:grid;grid-template-columns:subgrid"><div>a</div><div>b</div></div></div>`),"[0,0,6400,1135 7680,0,17920,1135]")
         check("subgrid: on a box that is not a grid item it is none",blue(`<div class=g style="display:grid;grid-template-columns:subgrid"><div>a</div><div>b</div></div>`),"[0,0,25600,1135 0,1135,25600,1135]")
+        // B24: the Compatibility Standard's legacy horizontal flexbox. A
+        // `-webkit-box` whose `-webkit-box-orient` is horizontal (initial) lays
+        // its children out in a row; its items neither grow nor shrink (their
+        // `-webkit-box-flex` is nought), so three 200px items overflow the
+        // 400px medium. A vertical one stays the flow-root D1321 clamps.
+        // B24: `visibility: collapse` on a flex item (css-flexbox-1 4.4) leaves
+        // a strut: no main size, so the next item takes its place, while its
+        // cross size still holds the line open -- the others stretch to its
+        // 40px. It paints nothing.
+        check("B24 collapse: a collapsed flex item takes no room on the line",blue(`<div class=g style="display:flex"><div style="width:100px">a</div><div style="width:50px;visibility:collapse">b</div><div style="width:50px">c</div></div>`),"[0,0,6400,1135 6400,0,3200,1135]")
+        check("B24 collapse: and its cross size holds the line open",blue(`<div class=g style="display:flex"><div style="width:100px">a</div><div style="width:50px;height:40px;visibility:collapse">b</div><div style="width:50px">c</div></div>`),"[0,0,6400,2560 6400,0,3200,2560]")
+        check("B24 collapse: (control) hidden keeps its room",blue(`<div class=g style="display:flex"><div style="width:100px">a</div><div style="width:50px;visibility:hidden">b</div><div style="width:50px">c</div></div>`),"[0,0,6400,1135 9600,0,3200,1135]")
+        check("B24 legacy -webkit-box: horizontal is a row",blue(`<div class=g style="display:-webkit-box"><div style="width:100px">a</div><div style="width:50px">b</div></div>`),"[0,0,6400,1135 6400,0,3200,1135]")
+        check("B24 legacy -webkit-box: its items do not shrink",blue(`<div class=g style="display:-webkit-box"><div style="width:200px">a</div><div style="width:200px">b</div><div style="width:200px">c</div></div>`),"[0,0,12800,1135 12800,0,12800,1135 25600,0,12800,1135]")
+        check("B24 legacy -webkit-box: (control) a flex row's do",blue(`<div class=g style="display:flex"><div style="width:200px">a</div><div style="width:200px">b</div><div style="width:200px">c</div></div>`),"[0,0,8534,1135 8534,0,8534,1135 17068,0,8534,1135]")
+        check("B24 legacy -webkit-box: vertical stacks its children",blue(`<div class=g style="display:-webkit-box;-webkit-box-orient:vertical"><div style="width:100px">a</div><div style="width:50px">b</div></div>`),"[0,0,6400,1135 0,1135,3200,1135]")
+        check("B24 legacy -webkit-box: flex-direction does not turn it",blue(`<div class=g style="display:-webkit-box;flex-direction:column"><div style="width:100px">a</div><div style="width:50px">b</div></div>`),"[0,0,6400,1135 6400,0,3200,1135]")
         check("grid implicit tracks: and grid-auto-columns too",blue(`<div class=g style="display:grid;grid-template-columns:100px;grid-auto-columns:50px 70px"><div style="grid-row:1;grid-column:2">b</div><div style="grid-row:1;grid-column:3">c</div><div style="grid-row:1;grid-column:1">a</div></div>`),"[6400,0,3200,1135 9600,0,4480,1135 0,0,6400,1135]")
     }
 
@@ -1710,6 +1727,38 @@ func main() {
         // holds -- and a query cannot move the size it read.
         check("@container: an inline-block container shrinks as if empty",cqFills(`@container (width > 10px) {.t{background:blue}} .t{width:50px}`,box("display:inline-block;container-type:inline-size",t)),"[]")
         check("@container: (control) a plain inline-block shrinks to its content",cqFills(`.t{width:50px;background:blue}`,box("display:inline-block",t)),"[0,273,3200,640]")
+        // B24: the container query length units (css-contain-3 6.1): 1% of
+        // the nearest ancestor query container's content box -- any type for
+        // the inline axis, a `size` one for the block axis -- else the small
+        // viewport (the medium: 400px by 800px). `.u` boxes are blue, 5px tall.
+        u:=func(style string) string {return `<div class=u style="`+style+`"></div>`}
+        ucss:=`.u{height:5px;background:blue}`
+        check("B24 cq units: cqw is of the container's width",cqFills(ucss,box("container-type:inline-size;width:300px",u("width:50cqw"))),"[0,0,9600,320]")
+        check("B24 cq units: and cqi too",cqFills(ucss,box("container-type:inline-size;width:300px",u("width:50cqi"))),"[0,0,9600,320]")
+        check("B24 cq units: with no container they are the viewport's",cqFills(ucss,box("width:300px",u("width:50cqw"))),"[0,0,12800,320]")
+        check("B24 cq units: an inline-size container has no block axis to give",cqFills(ucss,box("container-type:inline-size;width:300px;height:200px",u("width:10px;height:1cqh"))),"[0,0,640,512]")
+        check("B24 cq units: a size container does",cqFills(ucss,box("container-type:size;width:300px;height:200px",u("width:10px;height:10cqb"))),"[0,0,640,1280]")
+        check("B24 cq units: cqmin and cqmax",cqFills(ucss,box("container-type:size;width:300px;height:200px",u("width:10cqmax;height:10cqmin"))),"[0,0,1920,1280]")
+        check("B24 cq units: the nearest container is the one",cqFills(ucss,box("container-type:inline-size;width:300px",box("container-type:inline-size;width:100px",u("width:50cqw")))),"[0,0,3200,320]")
+        check("B24 cq units: in a calc() and a margin",cqFills(ucss,box("container-type:inline-size;width:300px",u("width:calc(10cqw + 10px);margin-left:10cqi"))),"[1920,0,2560,320]")
+        // css-conditional-5 9.1's logical size features.
+        check("B24 @container: inline-size is the container's inline size",cqFills(`@container (inline-size > 200px) {.t{background:blue}}`,box("container-type:inline-size;width:300px",t)),"[0,0,19200,640]")
+        check("B24 @container: and min-inline-size",cqFills(`@container (min-inline-size: 301px) {.t{background:blue}}`,box("container-type:inline-size;width:300px",t)),"[]")
+        check("B24 @container: an inline-size container answers no block-size query",cqFills(`@container (block-size > 1px) {.t{background:blue}}`,box("container-type:inline-size;width:300px;height:50px",t)),"[]")
+        check("B24 @container: a size container does",cqFills(`@container (block-size > 40px) {.t{background:blue}}`,box("container-type:size;width:300px;height:50px",t)),"[0,0,19200,640]")
+        check("B24 @container: inline-size is no media feature a page has",cqFills(`@media (inline-size > 1px) {.t{background:blue}}`,box("width:300px",t)),"[]")
+        // css-contain-3 3.1: a `size` container's block size is an empty
+        // box's: its 5px padding each side, whatever it holds.
+        check("B24 containment: a size container is as tall as if it were empty",cqFills(`.c{background:blue;padding:5px 0}`,`<div class=c style="container-type:size"><div style="height:50px"></div></div>`),"[0,0,25600,640]")
+        check("B24 containment: (control) an inline-size one holds its content",cqFills(`.c{background:blue;padding:5px 0}`,`<div class=c style="container-type:inline-size"><div style="height:50px"></div></div>`),"[0,0,25600,3840]")
+        // B24 (P2.18): a registered `<length>` computes to an absolute
+        // length where it is declared, so `width: var(--w)` on a 20px box
+        // reading a 2em declared on a 10px one is 20px; unregistered, the
+        // text travels and it is 40px. In the production hosts.
+        pcss:=`#a{font-size:10px;--w:2em} #c{font-size:20px;width:var(--w);height:5px;background:blue}`
+        preg:=`@property --w{syntax:"<length>";inherits:true;initial-value:0px}`
+        check("B24 @property: a registered length is computed where it is declared",cqFills(preg+pcss,`<div id=a><div id=c></div></div>`),"[0,0,1280,320]")
+        check("B24 @property: (control) an unregistered one is text",cqFills(pcss,`<div id=a><div id=c></div></div>`),"[0,0,2560,320]")
         check("@container: not and or",cqFills(`@container not ((width < 100px) or (width > 400px)) {.t{background:blue}}`,box("container-type:inline-size;width:300px",t)),"[0,0,19200,640]")
     }
 
@@ -1764,6 +1813,11 @@ func main() {
         check("CD25: and in a float",ink(`<div style="width:100px"><div style="float:left"><img src=a.png style="width:100%"></div></div>`),"[I0,0,6400,3200]")
         check("CD25: and in an auto table cell",ink(`<table style="width:100px;border-spacing:0"><tr><td style="padding:0"><img src=a.png style="width:100%"></td></tr></table>`),"[I0,0,6400,3200]")
         check("CD25: a half-width picture in an inline-block with room is half its natural width",ink(`<span style="display:inline-block"><img src=a.png style="width:50%"></span>`),"[I0,0,12800,6400]")
+        // B24: a collapsed table row is removed (CSS 2.1 17.5.5): the row
+        // after it moves up into its place; a hidden one keeps its 30px.
+        trow:=func(vis string) string {return `<table style="border-spacing:0"><tr><td class=b style="width:100px;height:20px;padding:0">a</td></tr><tr style="visibility:`+vis+`"><td style="height:30px;padding:0">b</td></tr><tr><td class=b style="height:20px;padding:0">c</td></tr></table>`}
+        check("B24 collapse: a collapsed table row takes no height",ink(trow("collapse")),"[0,0,6400,1280 0,1280,6400,1280]")
+        check("B24 collapse: (control) a hidden one does",ink(trow("hidden")),"[0,0,6400,1280 0,3200,6400,1280]")
         check("grid item percentage: of its area, not of the grid",ink(`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="width:50%;height:5px"></div><div class=b style="height:5px"></div></div>`),"[0,0,3200,320 6400,0,6400,320]")
         long:=`<div class=b style="flex:1;height:5px;%s">Loooooooooooooooooooooooooooooooooong</div><div class=b style="flex:1;height:5px"></div>`
         check("flex min-width: an authored nought is no automatic minimum",ink(`<div style="display:flex;width:100px">`+fmt.Sprintf(long,"min-width:0")+`</div>`,`<div style="display:flex;width:100px">`+fmt.Sprintf(long,"")+`</div>`),"[0,0,3200,320 3200,0,3200,320] [0,0,19058,320 19058,0,0,320]")
@@ -10186,6 +10240,25 @@ func main() {
 	check("and an inherited 1em is its writer's and not the child's",
 		fmt.Sprint(lastX(`<p style="font-size:10px;letter-spacing:1em">ab<span style="font-size:40px">cd</span>ef</p>`) ==
 			lastX(`<p style="font-size:10px;letter-spacing:10px">ab<span style="font-size:40px">cd</span>ef</p>`)), "true")
+	// B24: A PERCENTAGE SPACING IS OF THE ELEMENT'S OWN FONT SIZE (css-text-4
+	// 8.1/8.2, WPT letter-spacing-percent-001 and word-spacing-percent-001):
+	// the computed value keeps the percentage, so it is inherited as one and
+	// each element takes it of its own font size, while an `em` beside it in a
+	// `calc()` is its writer's. It was nought.
+	check("B24: a percentage letter-spacing is of the element's own font size",
+		fmt.Sprint(lastX(`<p>ab<span style="font-size:32px;letter-spacing:10%">cd</span>ef</p>`) ==
+			lastX(`<p>ab<span style="font-size:32px;letter-spacing:3.2px">cd</span>ef</p>`)), "true")
+	check("B24: and an inherited one is each child's, not its writer's",
+		fmt.Sprint(lastX(`<p style="font-size:10px;letter-spacing:10%">ab<span style="font-size:40px">cd</span>ef</p>`) ==
+			lastX(`<p style="font-size:10px;letter-spacing:1px">ab<span style="font-size:40px;letter-spacing:4px">cd</span>ef</p>`)), "true")
+	check("B24: and in a calc() the em is the writer's and the percentage the child's",
+		fmt.Sprint(lastX(`<p style="font-size:10px;letter-spacing:calc(.1em + 10%)">ab<span style="font-size:40px">cd</span>ef</p>`) ==
+			lastX(`<p style="font-size:10px;letter-spacing:2px">ab<span style="font-size:40px;letter-spacing:5px">cd</span>ef</p>`)), "true")
+	check("B24: a percentage word-spacing is of the element's own font size too",
+		fmt.Sprint(lastX(`<p style="font-size:10px;word-spacing:50%">a b<span style="font-size:40px"> c d</span> e</p>`) ==
+			lastX(`<p style="font-size:10px;word-spacing:5px">a b<span style="font-size:40px;word-spacing:20px"> c d</span> e</p>`),
+			lastX(`<p style="font-size:10px;word-spacing:50%">a b<span style="font-size:40px"> c d</span> e</p>`) ==
+				lastX(`<p style="font-size:10px">a b<span style="font-size:40px"> c d</span> e</p>`)), "true false")
 	check("and a unitless line-height multiplies the font size",
 		fmt.Sprint(yAt(`<p style="line-height:2">ab</p><p>x</p>`, true) ==
 			yAt(`<p style="line-height:32px">ab</p><p>x</p>`, true)), "true")

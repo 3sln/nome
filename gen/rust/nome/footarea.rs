@@ -37,7 +37,7 @@ pub(crate) fn fa_box(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut 
     mg_cands(cpg, cw_margin_code(ctx, pcx_footnote_box()), bcand);
     mg_box_rows(rows, mt, cache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16);
     let at: &[u8] = &(mt)[..];
-    ul_fill(at, rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh);
+    ul_fill(at, rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh);
     lo_display(nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), at, rows, &mut crate::port::Cells::new(), 1, 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), disp);
     let br: i32 = bt_build(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), disp, &mut crate::port::Cells::new(), 0);
     lo_layout_facts(boxes, kids, nodes, &mut crate::port::Cells::new(), at, rows, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), br, root, facts, model);

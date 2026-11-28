@@ -4879,6 +4879,8 @@ spec's semantics**, on by default, even where only Prince ships it today.
 | `@page`, margin boxes, named pages, `marks`, `bleed` | css-page-3 |
 | `hyphenate-character`, `hyphenate-limit-chars`, `hyphenate-limit-lines`, `hyphenate-limit-zone`, `hyphenate-limit-last` | css-text-4 |
 | `image-resolution` | css-images-4 |
+| percentage `letter-spacing` and `word-spacing`; `word-break: auto-phrase` | css-text-4 |
+| `cqw`/`cqh`/`cqi`/`cqb`/`cqmin`/`cqmax`, `inline-size`/`block-size` container features | css-contain-3, css-conditional-5 |
 
 Note that leaders, cross-references and bookmarks live in **css-content-3**, not
 in gcpm-3 — gcpm-3 says so explicitly. Getting that wrong would mean
@@ -4912,6 +4914,25 @@ would make line breaking depend on page breaking across rounds (SPEC 2.2.1's
 loop) for a soft preference. Under `hyphens: none`,
 conditional soft hyphens are suppressed. Visible hyphens keep their ordinary
 Unicode line-break opportunities.
+
+A percentage `letter-spacing` or `word-spacing` (CSS Text 4 §8.1/§8.2, B24)
+is of the element's OWN computed font size: the computed value keeps the
+percentage, so an inherited `10%` is each descendant's em while an `em` beside
+it in a `calc()` is resolved where it was written.
+
+`word-break: auto-phrase` (CSS Text 4 §5.1, B24) is analysed for Japanese
+(`lang` `ja`) only, and is `normal` for any other language: `keep-all` between
+letters plus a soft wrap opportunity at each phrase boundary, found by the
+script-transition rule (after hiragana, before kanji or katakana). Phrase
+detection is the UA's; Chrome's is a learned model, so a sentence can break
+at different phrases there.
+
+A `cq*` length (CSS Containment 3 §6.1, B24) is of the element's nearest
+ancestor query container from the last layout, the inline axis from one of
+either type and the block axis from a `size` one, else of the small viewport
+(the first page's area). Like a container query, it is answered from the last
+projection: a document that uses one projects again once its containers are
+measured (SPEC 2.2.1's loop, at most `cq-rounds` more times).
 
 ### 12.2 No specification, but needed — prefixed AND flagged
 

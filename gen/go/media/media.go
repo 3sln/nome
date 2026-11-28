@@ -160,7 +160,7 @@ func McScreen() int32 {
 }
 
 func MediaSize() int32 {
-	return (38 * McStride()) + 2
+	return (40 * McStride()) + 2
 }
 
 func MediaAt(mctx *port.Cells, code int32, slot int32) int32 {
@@ -434,7 +434,7 @@ func FeatureRow(b []byte, at int32, end int32) int32 {
 	// The row for a feature name, or -1. The table is generated
 	// sorted, so this is a binary search over the spec's own list.
 	var lo int32 = 0
-	var hi int32 = 38
+	var hi int32 = 40
 	for lo < hi {
 		var mid int32 = lo + ((hi - lo) / 2)
 		var c int32 = nameCmp(b, at, end, mid)
@@ -1673,7 +1673,7 @@ func EvalMedia(stack *port.Cells, prog *port.Cells, mctx *port.Cells, vctx *port
 
 func MediaTypeSlot() int32 {
 	// Where the medium's own type lives: past every feature's pair.
-	return 38 * McStride()
+	return 40 * McStride()
 }
 
 func Matches(stack *port.Cells, prog *port.Cells, mctx *port.Cells, vctx *port.Cells) int32 {
@@ -1754,7 +1754,7 @@ var mdDeviceText [600]int32 = [600]int32{
 	102, 101, 114, 101, 110, 99, 101, 59,
 }
 
-var mdSizeText [115]int32 = [115]int32{
+var mdSizeText [138]int32 = [138]int32{
 	119, 105, 100, 116, 104, 59, 104, 101, 105, 103, 104, 116, 59, 100, 101, 118,
 	105, 99, 101, 45, 119, 105, 100, 116, 104, 59, 100, 101, 118, 105, 99, 101,
 	45, 104, 101, 105, 103, 104, 116, 59, 97, 115, 112, 101, 99, 116, 45, 114,
@@ -1762,7 +1762,8 @@ var mdSizeText [115]int32 = [115]int32{
 	99, 116, 45, 114, 97, 116, 105, 111, 59, 114, 101, 115, 111, 108, 117, 116,
 	105, 111, 110, 59, 111, 114, 105, 101, 110, 116, 97, 116, 105, 111, 110, 59,
 	112, 111, 114, 116, 114, 97, 105, 116, 59, 108, 97, 110, 100, 115, 99, 97,
-	112, 101, 59,
+	112, 101, 59, 105, 110, 108, 105, 110, 101, 45, 115, 105, 122, 101, 59, 98,
+	108, 111, 99, 107, 45, 115, 105, 122, 101, 59,
 }
 
 func mdWord(b []byte, k int32) int32 {
@@ -1842,7 +1843,7 @@ func MdFill(out *port.Cells, w int32, h int32, dpr int32) int32 {
 		i += 1
 	}
 	i = 0
-	for i < 115 {
+	for i < 138 {
 		port.BytesPush(size, mdSizeText[i])
 		i += 1
 	}
@@ -1890,14 +1891,18 @@ func MdFill(out *port.Cells, w int32, h int32, dpr int32) int32 {
 	return 0
 }
 
-func MdContainer(out *port.Cells, w int32, h int32) int32 {
+func MdContainer(out *port.Cells, inl int32, blk int32, vertical int32) int32 {
 	// The medium a CONTAINER query is asked against (D1323): only the
 	// size features css-conditional-5 9.1 gives a query container --
-	// `width`, `height`, `aspect-ratio`, `orientation` -- for a `w` by
-	// `h` content box in LayoutUnits, `h` -1 where the container has
-	// no block-size containment (`inline-size`), so a height test is
-	// false rather than unknown, `feature-truth`'s absent. Every other
-	// feature is absent: a device fact is not a container's.
+	// `width`, `height`, `inline-size`, `block-size` (B24),
+	// `aspect-ratio`, `orientation` -- for a content box `inl` by `blk`
+	// in LayoutUnits along the container's own axes, `vertical` 1 where
+	// its inline axis is vertical. `blk` is -1 where the container has
+	// no block-size containment (`inline-size`), so a test of that axis
+	// -- `block-size`, and `height` or `width` whichever it is -- is
+	// false rather than unknown, `feature-truth`'s absent, and so are
+	// the ratio and the orientation. Every other feature is absent: a
+	// device fact is not a container's.
 	var size *port.Bytes = port.NewBytes()
 	var i int32 = 0
 	port.CellsDrop(out, 0)
@@ -1906,14 +1911,28 @@ func MdContainer(out *port.Cells, w int32, h int32) int32 {
 		i += 1
 	}
 	i = 0
-	for i < 115 {
+	for i < 138 {
 		port.BytesPush(size, mdSizeText[i])
 		i += 1
 	}
 	var s []byte = port.BytesBlob(size)
-	mdSet(out, s, 0, w)
-	if h >= 0 {
-		mdSet(out, s, 1, h)
+	var wslot int32 = 0
+	var hslot int32 = 1
+	if vertical == 1 {
+		wslot = 1
+		hslot = 0
+	}
+	mdSet(out, s, 10, inl)
+	mdSet(out, s, wslot, inl)
+	if blk >= 0 {
+		var w int32 = inl
+		var h int32 = blk
+		if vertical == 1 {
+			w = blk
+			h = inl
+		}
+		mdSet(out, s, 11, blk)
+		mdSet(out, s, hslot, blk)
 		if h > 0 {
 			mdSet(out, s, 4, int32((int64(w)*int64(1000000))/int64(h)))
 		}

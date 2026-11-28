@@ -2890,13 +2890,20 @@ func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 			break
 		}
 	}
+	// B24: a `cq*` length also reads the containers' sizes.
+	// The text the projection used, not refreshed: `used` would extend
+	// the tables for the nodes the projection generated, and the next
+	// stage does that in its own order.
+	if !any && d.utb != nil {
+		any = cq.CqUnitsIn(d.utb.V) == 1
+	}
 	if !any {
 		return p
 	}
 	for round := int32(0); round < cq.CqRounds(); round++ {
 		t, r, _, _ := d.lens()
 		if cq.CqMeasure(d.cqTable(), d.Nodes, d.boxes, p.frags, t, r,
-			d.cfg.RootFontSize, m.Inline, m.FirstRoom) == 0 {
+			d.cfg.RootFontSize, m.Inline, m.FirstRoom, d.vp) == 0 {
 			break
 		}
 		e.cascade(d)

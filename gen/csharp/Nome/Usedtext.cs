@@ -3483,6 +3483,24 @@ public static class Usedtext {
         }
         return 0;
     }
+    public static int UtLegacyFlexbox(byte[] t, nome.Port.Cells rows, int el) {
+        // B24: is `el` the Compatibility Standard's LEGACY HORIZONTAL
+        // FLEXBOX -- `display: -webkit-box` or `-webkit-inline-box` whose
+        // `-webkit-box-orient` is `horizontal` (the initial value) or
+        // `inline-axis`? A `vertical` or `block-axis` one stays the
+        // flow-root the `-webkit-line-clamp` idiom clamps (D1321).
+        if (el < 0) {
+            return 0;
+        }
+        if (UtWord(t, rows, el, UsDisplay(), Kwtable.KwtLegacyBox()) < 0) {
+            return 0;
+        }
+        int o = UtWord(t, rows, el, UsWebkitBoxOrient(), Kwtable.KwtBoxOrient());
+        if ((o == 1) || (o == 3)) {
+            return 0;
+        }
+        return 1;
+    }
     public static int UtClipActive(byte[] t, nome.Port.Cells rows, int el) {
         int from = UtFrom(t, rows, el, UsClipPath());
         int to = UtTo(t, rows, el, UsClipPath());

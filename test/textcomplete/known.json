@@ -386,8 +386,8 @@
   ]
  },
  "test/wpt/css/css-text/letter-spacing/letter-spacing-percent-001.html": {
-  "missing": 2,
-  "reason": "reader: letter-spacing extracts \"AB C 123\" for ABC123 (the letters are drawn); the percentage spacing itself is the known B24 reftest failure",
+  "missing": 8,
+  "reason": "reader: letter-spacing extracts \"AB C 123\" for ABC123 (the letters are drawn); since B24 (D1394) the percentage lines are spaced too, so all eight ABC123 split, and the WPT reftest passes",
   "sample": [
    "abc123"
   ]

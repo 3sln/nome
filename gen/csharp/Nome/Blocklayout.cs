@@ -1438,7 +1438,8 @@ public static class Blocklayout {
         if ((Sizing.SzIsAuto(computed) == 0) && (Aspectratio.ArContentMin(model, box) == 0)) {
             return Lu.LuAdd(Lu.LuAdd(Lu.LuClamp(computed), Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))), bottomEdge);
         }
-        if (Adjoin.AjLastInFlow(boxes, kids, facts, box) == -1) {
+        // B24: BLOCK-SIZE CONTAINMENT is case four whatever the box holds.
+        if ((Adjoin.AjLastInFlow(boxes, kids, facts, box) == -1) || (Aspectratio.ArSizeContained(model, box) == 1)) {
             return Lu.LuAdd(Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())), bottomEdge);
         }
         if (Adjoin.AjLastParent(boxes, kids, facts, box) == 0) {
@@ -7493,6 +7494,16 @@ public static class Blocklayout {
                 }
             }
             spanCell += 1;
+        }
+        // B24: A COLLAPSED ROW IS REMOVED (CSS 2.1 17.5.5): no height,
+        // after its cells have sized the columns and the spans. Its
+        // cells inherit the collapse and paint nothing.
+        int cr = 0;
+        while (cr < nr) {
+            if (Aspectratio.ArCollapsed(model, nome.Port.CellsAt(model, rp + cr)) == 1) {
+                nome.Port.CellsSet(rh, cr, 0);
+            }
+            cr += 1;
         }
         BlTableHeight(model, box, nr, sy, rh);
         // B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel

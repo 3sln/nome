@@ -3,7 +3,7 @@
 (ns nome.cssbreak
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
-            [nome.usedtext :refer [ut-sparse-count ut-white-space ut-word ut-cjk-region ut-region-kr
+            [nome.usedtext :refer [ut-sparse-count ut-white-space ut-word ut-cjk-region ut-region-jp ut-region-kr
                                    us-word-break us-overflow-wrap us-line-break]]
             [nome.kwtable :refer [kwt-word-break kwt-overflow-wrap kwt-line-break]]
             [nome.dom :refer [node-at nf-parent]]
@@ -75,6 +75,11 @@
                 (if (< ow 0) (set ow 0))
                 (if (< strict 0) (set strict 0))
                 (if (== wb 3) (do (set wb 0) (set ow 2)))
+                (comment "B24: `auto-phrase` analyses Japanese and is `normal`")
+                (comment "for any other language (css-text-4 5.1).")
+                (if (== wb 4)
+                  (if (!= (ut-cjk-region nodes attrs text oe) (ut-region-jp))
+                    (set wb 0)))
                 ;; §5.2's `if the writing system is Chinese or Japanese`
                 ;; (B14): the writing system the CJK region rule reads from
                 ;; `lang` (D1360) -- `ja`, and Chinese however it is tagged,

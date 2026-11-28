@@ -9,11 +9,12 @@ use crate::nome::dom::*;
 use crate::nome::fragment::*;
 use crate::nome::media::*;
 use crate::nome::sheet::*;
+use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 use crate::nome::wm::*;
 
 pub fn cq_head() -> i32 {
-    return 4;
+    return ul_cq_head();
 }
 pub fn cq_rounds() -> i32 {
     // How many times the hosts cascade and project again for a
@@ -23,7 +24,7 @@ pub fn cq_rounds() -> i32 {
     return 4;
 }
 pub fn cq_stride() -> i32 {
-    return 5;
+    return ul_cq_stride();
 }
 pub(crate) fn cq_hash(t: &[u8], at: i32, end: i32) -> i32 {
     // A name's bytes as one number: a `<custom-ident>` is compared
@@ -74,11 +75,13 @@ pub(crate) fn cq_edge(frags: &mut crate::port::Cells, at: i32, k: i32) -> i32 {
     }
     return v;
 }
-pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cells, boxes: &mut crate::port::Cells, frags: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
+pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cells, boxes: &mut crate::port::Cells, frags: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut vp: &mut crate::port::Cells) -> i32 {
     // Every query container's type, names and content box from a
     // projection's fragments -- each element's first -- into `cq`.
     // Answers 1 when the table changed, which is when the hosts
-    // cascade and project again, and 0 when it is what it was.
+    // cascade and project again, and 0 when it is what it was. The
+    // table is copied into `vp` from `ul-cq-base` on (B24), which is
+    // where the used lengths read their `cq*` units' containers.
     let nn: i32 = node_count(nodes);
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -148,6 +151,7 @@ pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cell
                         }
                         crate::port::cells_set(next, row + 1, inl);
                         crate::port::cells_set(next, row + 2, blk);
+                        crate::port::cells_set(next, row + 5, wm_vertical(crate::port::cells_at(frags, at + ff_flow())));
                     }
                 }
             }
@@ -188,6 +192,15 @@ pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     }
     if same == 1 {
         return 0;
+    }
+    while crate::port::cells_len(vp) < ul_cq_base() {
+        crate::port::cells_push(vp, -1);
+    }
+    crate::port::cells_drop(vp, ul_cq_base());
+    j = 0;
+    while j < crate::port::cells_len(next) {
+        crate::port::cells_push(vp, crate::port::cells_at(next, j));
+        j += 1;
     }
     crate::port::cells_drop(cq, 0);
     j = 0;
@@ -303,7 +316,7 @@ pub(crate) fn cq_one(cq: &mut crate::port::Cells, nodes: &mut crate::port::Cells
     if crate::port::cells_at(cq, row) == 2 {
         h = crate::port::cells_at(cq, row + 2);
     }
-    md_container(medium, crate::port::cells_at(cq, row + 1), h);
+    md_container(medium, crate::port::cells_at(cq, row + 1), h, crate::port::cells_at(cq, row + 5));
     ctx_fill(ctx, crate::port::cells_at(cq, 0), crate::port::cells_at(cq, 0), 0, 0, 0, 0, crate::port::cells_at(cq, 1), crate::port::cells_at(cq, 2), 0);
     if parse_media(prog, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, toks, from, to) == 0 {
         return 0;
@@ -330,4 +343,29 @@ pub fn cq_rule_holds(cq: &mut crate::port::Cells, applies: &mut crate::port::Cel
         r = rule_at(rules, r, rf_parent());
     }
     return 1;
+}
+pub fn cq_units_in(t: &[u8]) -> i32 {
+    // B24: does the computed text hold a `cq*` length -- a digit or a
+    // point, then `cq` and one of `w h i b m`, in either case? A
+    // document whose lengths name a query container projects again
+    // once its containers are measured, as one with `@container`
+    // rules does.
+    let n: i32 = crate::port::blob_len(t);
+    let mut i: i32 = 1;
+    while (i + 2) < n {
+        let c: i32 = ut_cq_fold(crate::port::blob_u8(t, i));
+        if c == 99 {
+            if ut_cq_fold(crate::port::blob_u8(t, i + 1)) == 113 {
+                let p: i32 = crate::port::blob_u8(t, i - 1);
+                let a: i32 = ut_cq_fold(crate::port::blob_u8(t, i + 2));
+                if ((p >= 48) && (p <= 57)) || (p == 46) {
+                    if ((a == 119) || (a == 104)) || (((a == 105) || (a == 98)) || (a == 109)) {
+                        return 1;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
 }

@@ -1,0 +1,14 @@
+{
+ "decision": "D1394 (B24)",
+ "method": "kin/scripts/overflow-inventory, four cohorts: every input rendered by all four hosts with drivers built from the B24 tree against four-host drivers built at main 08739832 (D1392)",
+ "inputs": 1502,
+ "identical": 1499,
+ "changed": 3,
+ "changes": [
+  "test/wpt/css/css-text/letter-spacing/letter-spacing-percent-001.html",
+  "test/wpt/css/css-text/word-break/auto-phrase/word-break-auto-phrase-001.html",
+  "test/wpt/css/css-text/word-spacing/word-spacing-percent-001.html"
+ ],
+ "why": "the three WPT cases B24 fixes (percentage letter-spacing, word-spacing, word-break: auto-phrase); each now matches its reference",
+ "all_four_agree": true
+}

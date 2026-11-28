@@ -564,8 +564,24 @@
 ;; `calc()` was invalid, which is exactly what a time did before D558. The
 ;; canonical unit is `fr` itself, so there is nothing to convert. See D564.
 (defn ^:pub ^I32 lk-fr [] (return 32))
+;; B24: THE CONTAINER QUERY LENGTH UNITS (css-contain-3 6.1), each 1% of an
+;; axis of the element's nearest eligible query container -- `cqw` its width,
+;; `cqh` its height, `cqi`/`cqb` its inline and block size, `cqmin`/`cqmax`
+;; the smaller and larger of those two -- or of the small viewport where
+;; there is none. A run of their own after `fr`, so the ranges below name it.
+(defn ^:pub ^I32 lk-cqw [] (return 33))
+(defn ^:pub ^I32 lk-cqh [] (return 34))
+(defn ^:pub ^I32 lk-cqi [] (return 35))
+(defn ^:pub ^I32 lk-cqb [] (return 36))
+(defn ^:pub ^I32 lk-cqmin [] (return 37))
+(defn ^:pub ^I32 lk-cqmax [] (return 38))
 
 (defn ^:pub ^I32 time-limit [] (return 2000000000))
+
+(defn ^:pub ^I32 is-cq [^I32 kind]
+  (if (< kind (lk-cqw)) (return 0))
+  (if (> kind (lk-cqmax)) (return 0))
+  (return 1))
 
 (defn ^:pub ^I32 is-time [^I32 kind]
   (if (== kind (lk-s)) (return 1))
@@ -828,6 +844,17 @@
   (if (== (unit-is3 b at end 109 97 120) 1) (return (lk-vmax)))
   (return (lk-none)))
 
+(defn ^I32 cq-axis [^Blob b ^I32 at ^I32 end]
+  (comment "B24: the axis of a container query unit, from the part after")
+  (comment "the `cq`.")
+  (if (== (unit-is3 b at end 119 -1 -1) 1) (return (lk-cqw)))
+  (if (== (unit-is3 b at end 104 -1 -1) 1) (return (lk-cqh)))
+  (if (== (unit-is3 b at end 105 -1 -1) 1) (return (lk-cqi)))
+  (if (== (unit-is3 b at end 98 -1 -1) 1) (return (lk-cqb)))
+  (if (== (unit-is3 b at end 109 105 110) 1) (return (lk-cqmin)))
+  (if (== (unit-is3 b at end 109 97 120) 1) (return (lk-cqmax)))
+  (return (lk-none)))
+
 (defn ^I32 root-relative [^Blob b ^I32 at ^I32 end]
   (comment "The font-relative units that take an `r` prefix, from the part")
   (comment "after it.")
@@ -860,6 +887,11 @@
     (if (== c0 100)
       (if (== (unit-cp b at end 1) 118)
         (return (viewport-axis b (unit-skip b at end 2) end))))
+    (if (== c0 99)
+      (if (== (unit-cp b at end 1) 113)
+        (let [^I32 cq (cq-axis b (unit-skip b at end 2) end)]
+          (if (!= cq (lk-none))
+            (return cq)))))
     (if (== c0 114)
       (let [^I32 r (root-relative b (unit-skip b at end 1) end)]
         (if (!= r (lk-none))
@@ -1415,7 +1447,10 @@
 (defn ^:pub ^I32 cx-rel-2 [] (return 21))
 (defn ^:pub ^I32 cx-rel-alpha [] (return 22))
 (defn ^:pub ^I32 cx-rel-mask [] (return 23))
-(defn ^:pub ^I32 ctx-size [] (return 24))
+(defn ^:pub ^I32 cx-cqi [] (return 24))
+(defn ^:pub ^I32 cx-cqb [] (return 25))
+(defn ^:pub ^I32 cx-cq-vertical [] (return 26))
+(defn ^:pub ^I32 ctx-size [] (return 27))
 
 (defn ^:pub ^I32 ctx-fill [^:mut ^Cells ctx ^I32 font ^I32 root ^I32 capx
                           ^I32 rcapx ^I32 lh ^I32 rlh ^I32 vw ^I32 vh
@@ -1455,6 +1490,14 @@
   (cells-set ctx (cx-vw) vw)
   (cells-set ctx (cx-vh) vh)
   (cells-set ctx (cx-vertical) vertical)
+  (comment "B24: NO QUERY CONTAINER IS THE SMALL VIEWPORT (css-contain-3")
+  (comment "6.1), until `cq-unit-ctx` says otherwise.")
+  (if (== vertical 1)
+    (do (cells-set ctx (cx-cqi) vh)
+        (cells-set ctx (cx-cqb) vw))
+    (do (cells-set ctx (cx-cqi) vw)
+        (cells-set ctx (cx-cqb) vh)))
+  (cells-set ctx (cx-cq-vertical) vertical)
   (return 0))
 
 ;; THE DOCUMENT'S VIEWPORT ARENA (D1226). Viewport units are the first page's
@@ -1539,6 +1582,7 @@
   (comment "run, and `lk-percent` and `lk-number` sit below them on purpose")
   (comment "because neither is a unit a length is written in.")
   (if (== kind (lk-px)) (return 1))
+  (if (== (is-cq kind) 1) (return 1))
   (if (< kind (lk-em)) (return 0))
   (if (> kind (lk-vmax)) (return 0))
   (return 1))
@@ -1566,6 +1610,28 @@
     (return 1))
   (return 1))
 
+(defn ^I32 resolve-cq [^Cells ctx ^I32 kind ^I32 v]
+  (comment "B24: a container query length, against the context's container")
+  (comment "axes (`cx-cqi`, `cx-cqb`: the query containers' inline and block")
+  (comment "content sizes, the small viewport's where there is none) and")
+  (comment "whether the inline one is vertical (`cx-cq-vertical`).")
+  (let [^I32 p (round-div v 100)
+        ^I32 ci (cells-at ctx (cx-cqi))
+        ^I32 cb (cells-at ctx (cx-cqb))]
+    (if (== kind (lk-cqi)) (return (mul-one-signed p ci)))
+    (if (== kind (lk-cqb)) (return (mul-one-signed p cb)))
+    (if (== kind (lk-cqw))
+      (do (if (== (cells-at ctx (cx-cq-vertical)) 1) (return (mul-one-signed p cb)))
+          (return (mul-one-signed p ci))))
+    (if (== kind (lk-cqh))
+      (do (if (== (cells-at ctx (cx-cq-vertical)) 1) (return (mul-one-signed p ci)))
+          (return (mul-one-signed p cb))))
+    (if (== kind (lk-cqmin))
+      (do (if (< ci cb) (return (mul-one-signed p ci)))
+          (return (mul-one-signed p cb))))
+    (if (> ci cb) (return (mul-one-signed p ci)))
+    (return (mul-one-signed p cb))))
+
 (defn ^:pub ^I32 resolve-dim [^Cells ctx ^I32 kind ^I32 v]
   (comment "One literal in 1/64 of a pixel. Only called where")
   (comment "`dim-resolvable` says it can be.")
@@ -1573,6 +1639,8 @@
     (return v))
   (if (== kind (lk-percent))
     (return (lu-clamp (mul-one-signed v (cells-at ctx (cx-basis))))))
+  (if (== (is-cq kind) 1)
+    (return (resolve-cq ctx kind v)))
   (if (== (is-viewport kind) 1)
     (return (resolve-viewport kind v (cells-at ctx (cx-vw))
                               (cells-at ctx (cx-vh))

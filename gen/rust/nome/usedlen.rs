@@ -227,7 +227,47 @@ pub fn ul_unit_ctx(mut ctx: &mut crate::port::Cells, um: &mut crate::port::Cells
     }
     return 0;
 }
-pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, um: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32) -> i32 {
+pub fn ul_cq_head() -> i32 {
+    return 4;
+}
+pub fn ul_cq_stride() -> i32 {
+    return 6;
+}
+pub fn ul_cq_base() -> i32 {
+    return 4;
+}
+pub fn ul_cq_ctx(mut ctx: &mut crate::port::Cells, cqv: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // B24: the `cq*` units' axes for an element (css-contain-3 6.1):
+    // the inline size of its nearest ancestor query container of
+    // either type, the block size of its nearest `size` one, each the
+    // small viewport's (`ctx-fill`'s) where there is none.
+    let b: i32 = ul_cq_base();
+    if crate::port::cells_len(cqv) <= (b + ul_cq_head()) {
+        return 0;
+    }
+    let nn: i32 = crate::port::cells_at(cqv, b + 3);
+    let mut a: i32 = node_at(nodes, el, nf_parent());
+    let mut got_i: i32 = 0;
+    let mut got_b: i32 = 0;
+    while (a >= 0) && ((got_i * got_b) == 0) {
+        if a < nn {
+            let row: i32 = (b + ul_cq_head()) + (a * ul_cq_stride());
+            let kind: i32 = crate::port::cells_at(cqv, row);
+            if (kind > 0) && (got_i == 0) {
+                got_i = 1;
+                crate::port::cells_set(ctx, cx_cqi(), crate::port::cells_at(cqv, row + 1));
+                crate::port::cells_set(ctx, cx_cq_vertical(), crate::port::cells_at(cqv, row + 5));
+            }
+            if (kind == 2) && (got_b == 0) {
+                got_b = 1;
+                crate::port::cells_set(ctx, cx_cqb(), crate::port::cells_at(cqv, row + 2));
+            }
+        }
+        a = node_at(nodes, a, nf_parent());
+    }
+    return got_i + got_b;
+}
+pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32) -> i32 {
     // THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each
     // host walked by recursion with a memo and now this does, over the
     // table: a declaration is computed WHERE IT WAS WRITTEN, so an
@@ -256,12 +296,12 @@ pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut c
     }
     let w: i32 = ut_writer(rows, el, us_font_size());
     if w != el {
-        let inherited: i32 = ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, w);
+        let inherited: i32 = ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w);
         crate::port::cells_set(sizes, el, inherited);
         return inherited;
     }
     let parent: i32 = node_at(nodes, el, nf_parent());
-    let base: i32 = ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, parent);
+    let base: i32 = ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, parent);
     let i: i32 = ut_at(rows, el, us_font_size());
     let mut size: i32 = base;
     if i >= 0 {
@@ -278,6 +318,7 @@ pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut c
             // A font-relative unit in `font-size` is the PARENT's
             // font (css-values-4 6.1.1).
             ul_unit_ctx(ctx, um, parent, base);
+            ul_cq_ctx(ctx, cqv, nodes, el);
             crate::port::cells_set(ctx, cx_basis(), base);
             crate::port::cells_set(ctx, cx_basis_ok(), 1);
             let got: i32 = abs_length(prog, ops, stack, ctx, t, toks, 0, n);
@@ -357,7 +398,16 @@ pub(crate) fn ul_close_hyphen_zone(t: &[u8], rows: &mut crate::port::Cells, size
 pub fn ul_hyphen_zone_plan(lens: &mut crate::port::Cells, el: i32) -> i32 {
     return lp_find(lens, (el * ul_plan_count()) + ul_count());
 }
-pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
+pub(crate) fn ul_cq_rep(share: &mut crate::port::Cells, cqv: &mut crate::port::Cells, el: i32) -> i32 {
+    // `sy-rep-of`, but no sharing once containers are measured: a
+    // `cq*` length is a function of the containers around a node,
+    // which its style class does not capture (B24).
+    if crate::port::cells_len(cqv) > (ul_cq_base() + ul_cq_head()) {
+        return el;
+    }
+    return sy_rep_of(share, el);
+}
+pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
     // Extend `sizes` and `lens` to every node the table has rows for.
     // The four scratch arenas and `ctx` are the host's, handed in once;
     // nothing in them is read after this returns.
@@ -388,19 +438,19 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     crate::port::cells_fill(sizes, n - first, -1);
     e = first;
     while e < n {
-        let rep: i32 = sy_rep_of(share, e);
+        let rep: i32 = ul_cq_rep(share, cqv, e);
         if rep < e {
             let known: i32 = crate::port::cells_at(sizes, rep);
             if known >= 0 {
                 crate::port::cells_set(sizes, e, known);
             }
         }
-        ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, e);
+        ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, e);
         e += 1;
     }
     let mut el: i32 = crate::port::cells_len(lens) / (ul_count() * ul_stride());
     while el < n {
-        let lrep: i32 = sy_rep_of(share, el);
+        let lrep: i32 = ul_cq_rep(share, cqv, el);
         let mut k: i32 = 0;
         let mut late: i32 = 0;
         if lrep < el {
@@ -435,6 +485,19 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
                 css_tokenize_range(toks, t, lfrom, lto);
                 ctx_fill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
                 ul_unit_ctx(ctx, um, lw, em);
+                ul_cq_ctx(ctx, cqv, nodes, lw);
+                // B24: A PERCENTAGE `letter-spacing` OR
+                // `word-spacing` IS OF THE ELEMENT'S OWN FONT
+                // SIZE (css-text-4 8.1/8.2): the computed value
+                // keeps the percentage, so an inherited 10% is
+                // this node's em and not its writer's, while
+                // an `em` in the same `calc()` stays the writer's.
+                if (k == ul_letter_spacing()) || (k == ul_word_spacing()) {
+                    if ul_has_pct_at(t, lfrom, lto) == 1 {
+                        crate::port::cells_set(ctx, cx_basis_ok(), 1);
+                        crate::port::cells_set(ctx, cx_basis(), ul_font_size(sizes, el, root));
+                    }
+                }
                 let got: i32 = abs_length(prog, ops, stack, ctx, t, toks, 0, crate::port::cells_len(toks));
                 if got != ev_invalid() {
                     sort = got;

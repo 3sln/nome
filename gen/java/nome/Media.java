@@ -117,7 +117,7 @@ public final class Media {
         return 2;
     }
     public static int mediaSize() {
-        return (38 * mcStride()) + 2;
+        return (40 * mcStride()) + 2;
     }
     public static int mediaAt(nome.Port.Cells mctx, int code, int slot) {
         return nome.Port.cellsAt(mctx, (code * mcStride()) + slot);
@@ -366,7 +366,7 @@ public final class Media {
         // The row for a feature name, or -1. The table is generated
         // sorted, so this is a binary search over the spec's own list.
         int lo = 0;
-        int hi = 38;
+        int hi = 40;
         while (lo < hi) {
             int mid = lo + ((hi - lo) / 2);
             int c = nameCmp(b, at, end, mid);
@@ -1540,7 +1540,7 @@ public final class Media {
     }
     public static int mediaTypeSlot() {
         // Where the medium's own type lives: past every feature's pair.
-        return 38 * mcStride();
+        return 40 * mcStride();
     }
     public static int matches(nome.Port.Cells stack, nome.Port.Cells prog, nome.Port.Cells mctx, nome.Port.Cells vctx) {
         // Yes or no. UNKNOWN IS NO -- Media Queries 4 says a query that
@@ -1625,7 +1625,8 @@ public final class Media {
         99, 116, 45, 114, 97, 116, 105, 111, 59, 114, 101, 115, 111, 108, 117, 116,
         105, 111, 110, 59, 111, 114, 105, 101, 110, 116, 97, 116, 105, 111, 110, 59,
         112, 111, 114, 116, 114, 97, 105, 116, 59, 108, 97, 110, 100, 115, 99, 97,
-        112, 101, 59
+        112, 101, 59, 105, 110, 108, 105, 110, 101, 45, 115, 105, 122, 101, 59, 98,
+        108, 111, 99, 107, 45, 115, 105, 122, 101, 59
     };
     public static int mdWord(byte[] b, int k) {
         // Where the `k`th `;`-ended word of `b` starts.
@@ -1698,7 +1699,7 @@ public final class Media {
             i += 1;
         }
         i = 0;
-        while (i < 115) {
+        while (i < 138) {
             nome.Port.bytesPush(size, MD_SIZE_TEXT[i]);
             i += 1;
         }
@@ -1745,14 +1746,18 @@ public final class Media {
         nome.Port.cellsSet(out, mediaTypeSlot(), mcPrint());
         return 0;
     }
-    public static int mdContainer(nome.Port.Cells out, int w, int h) {
+    public static int mdContainer(nome.Port.Cells out, int inl, int blk, int vertical) {
         // The medium a CONTAINER query is asked against (D1323): only the
         // size features css-conditional-5 9.1 gives a query container --
-        // `width`, `height`, `aspect-ratio`, `orientation` -- for a `w` by
-        // `h` content box in LayoutUnits, `h` -1 where the container has
-        // no block-size containment (`inline-size`), so a height test is
-        // false rather than unknown, `feature-truth`'s absent. Every other
-        // feature is absent: a device fact is not a container's.
+        // `width`, `height`, `inline-size`, `block-size` (B24),
+        // `aspect-ratio`, `orientation` -- for a content box `inl` by `blk`
+        // in LayoutUnits along the container's own axes, `vertical` 1 where
+        // its inline axis is vertical. `blk` is -1 where the container has
+        // no block-size containment (`inline-size`), so a test of that axis
+        // -- `block-size`, and `height` or `width` whichever it is -- is
+        // false rather than unknown, `feature-truth`'s absent, and so are
+        // the ratio and the orientation. Every other feature is absent: a
+        // device fact is not a container's.
         nome.Port.Bytes size = nome.Port.newBytes();
         int i = 0;
         nome.Port.cellsDrop(out, 0);
@@ -1761,14 +1766,28 @@ public final class Media {
             i += 1;
         }
         i = 0;
-        while (i < 115) {
+        while (i < 138) {
             nome.Port.bytesPush(size, MD_SIZE_TEXT[i]);
             i += 1;
         }
         byte[] s = nome.Port.bytesBlob(size);
-        mdSet(out, s, 0, w);
-        if (h >= 0) {
-            mdSet(out, s, 1, h);
+        int wslot = 0;
+        int hslot = 1;
+        if (vertical == 1) {
+            wslot = 1;
+            hslot = 0;
+        }
+        mdSet(out, s, 10, inl);
+        mdSet(out, s, wslot, inl);
+        if (blk >= 0) {
+            int w = inl;
+            int h = blk;
+            if (vertical == 1) {
+                w = blk;
+                h = inl;
+            }
+            mdSet(out, s, 11, blk);
+            mdSet(out, s, hslot, blk);
             if (h > 0) {
                 mdSet(out, s, 4, (int) ((((long) w) * ((long) 1000000)) / ((long) h)));
             }

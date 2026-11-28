@@ -302,14 +302,10 @@
    :expect "pass"}
   {:test "css/css-text/letter-spacing/letter-spacing-percent-001.html",
    :suite "css-text",
-   :expect "fail",
-   :reason
-   "B24 (B18 triage): percentage letter-spacing (css-text-4 8.2, relative to the font size) is not applied, and calc(em + %) with it. 17394 pixels."}
+   :expect "pass"}
   {:test "css/css-text/word-spacing/word-spacing-percent-001.html",
    :suite "css-text",
-   :expect "fail",
-   :reason
-   "B24 (B18 triage): percentage word-spacing (css-text-4 8.1, relative to the font size since css-text-4) is not applied. 15015 pixels."}
+   :expect "pass"}
   {:test "css/css-text/hyphens/hyphens-vertical-001.html",
    :suite "css-text",
    :expect "fail",
@@ -320,9 +316,7 @@
    :expect "pass"}
   {:test "css/css-text/word-break/auto-phrase/word-break-auto-phrase-001.html",
    :suite "css-text",
-   :expect "fail",
-   :reason
-   "B24 (B18 triage): word-break:auto-phrase (css-text-4 5.2) is not implemented (no Japanese phrase segmentation; it should behave as keep-all with phrase breaks); the min-content box breaks per character. 12391 pixels."}
+   :expect "pass"}
   {:test "css/css-writing-modes/ch-units-vrl-004.html",
    :suite "css-writing-modes",
    :expect "pass"}

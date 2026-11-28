@@ -469,8 +469,42 @@ func LkFr() int32 {
 	return 32
 }
 
+func LkCqw() int32 {
+	return 33
+}
+
+func LkCqh() int32 {
+	return 34
+}
+
+func LkCqi() int32 {
+	return 35
+}
+
+func LkCqb() int32 {
+	return 36
+}
+
+func LkCqmin() int32 {
+	return 37
+}
+
+func LkCqmax() int32 {
+	return 38
+}
+
 func TimeLimit() int32 {
 	return 2000000000
+}
+
+func IsCq(kind int32) int32 {
+	if kind < LkCqw() {
+		return 0
+	}
+	if kind > LkCqmax() {
+		return 0
+	}
+	return 1
 }
 
 func IsTime(kind int32) int32 {
@@ -813,6 +847,30 @@ func viewportAxis(b []byte, at int32, end int32) int32 {
 	return LkNone()
 }
 
+func cqAxis(b []byte, at int32, end int32) int32 {
+	// B24: the axis of a container query unit, from the part after
+	// the `cq`.
+	if unitIs3(b, at, end, 119, -1, -1) == 1 {
+		return LkCqw()
+	}
+	if unitIs3(b, at, end, 104, -1, -1) == 1 {
+		return LkCqh()
+	}
+	if unitIs3(b, at, end, 105, -1, -1) == 1 {
+		return LkCqi()
+	}
+	if unitIs3(b, at, end, 98, -1, -1) == 1 {
+		return LkCqb()
+	}
+	if unitIs3(b, at, end, 109, 105, 110) == 1 {
+		return LkCqmin()
+	}
+	if unitIs3(b, at, end, 109, 97, 120) == 1 {
+		return LkCqmax()
+	}
+	return LkNone()
+}
+
 func rootRelative(b []byte, at int32, end int32) int32 {
 	// The font-relative units that take an `r` prefix, from the part
 	// after it.
@@ -863,6 +921,14 @@ func UnitKind(b []byte, at int32, end int32) int32 {
 	if c0 == 100 {
 		if unitCp(b, at, end, 1) == 118 {
 			return viewportAxis(b, unitSkip(b, at, end, 2), end)
+		}
+	}
+	if c0 == 99 {
+		if unitCp(b, at, end, 1) == 113 {
+			var cq int32 = cqAxis(b, unitSkip(b, at, end, 2), end)
+			if cq != LkNone() {
+				return cq
+			}
 		}
 	}
 	if c0 == 114 {
@@ -1696,8 +1762,20 @@ func CxRelMask() int32 {
 	return 23
 }
 
-func CtxSize() int32 {
+func CxCqi() int32 {
 	return 24
+}
+
+func CxCqb() int32 {
+	return 25
+}
+
+func CxCqVertical() int32 {
+	return 26
+}
+
+func CtxSize() int32 {
+	return 27
 }
 
 func CtxFill(ctx *port.Cells, font int32, root int32, capx int32, rcapx int32, lh int32, rlh int32, vw int32, vh int32, vertical int32) int32 {
@@ -1737,6 +1815,16 @@ func CtxFill(ctx *port.Cells, font int32, root int32, capx int32, rcapx int32, l
 	port.CellsSet(ctx, CxVw(), vw)
 	port.CellsSet(ctx, CxVh(), vh)
 	port.CellsSet(ctx, CxVertical(), vertical)
+	// B24: NO QUERY CONTAINER IS THE SMALL VIEWPORT (css-contain-3
+	// 6.1), until `cq-unit-ctx` says otherwise.
+	if vertical == 1 {
+		port.CellsSet(ctx, CxCqi(), vh)
+		port.CellsSet(ctx, CxCqb(), vw)
+	} else {
+		port.CellsSet(ctx, CxCqi(), vw)
+		port.CellsSet(ctx, CxCqb(), vh)
+	}
+	port.CellsSet(ctx, CxCqVertical(), vertical)
 	return 0
 }
 
@@ -1852,6 +1940,9 @@ func IsLength(kind int32) int32 {
 	if kind == LkPx() {
 		return 1
 	}
+	if IsCq(kind) == 1 {
+		return 1
+	}
 	if kind < LkEm() {
 		return 0
 	}
@@ -1890,6 +1981,45 @@ func DimResolvable(ctx *port.Cells, kind int32) int32 {
 	return 1
 }
 
+func resolveCq(ctx *port.Cells, kind int32, v int32) int32 {
+	ctxV := ctx.V
+	// B24: a container query length, against the context's container
+	// axes (`cx-cqi`, `cx-cqb`: the query containers' inline and block
+	// content sizes, the small viewport's where there is none) and
+	// whether the inline one is vertical (`cx-cq-vertical`).
+	var p int32 = lu.RoundDiv(v, 100)
+	var ci int32 = ctxV[CxCqi()]
+	var cb int32 = ctxV[CxCqb()]
+	if kind == LkCqi() {
+		return mulOneSigned(p, ci)
+	}
+	if kind == LkCqb() {
+		return mulOneSigned(p, cb)
+	}
+	if kind == LkCqw() {
+		if ctxV[CxCqVertical()] == 1 {
+			return mulOneSigned(p, cb)
+		}
+		return mulOneSigned(p, ci)
+	}
+	if kind == LkCqh() {
+		if ctxV[CxCqVertical()] == 1 {
+			return mulOneSigned(p, ci)
+		}
+		return mulOneSigned(p, cb)
+	}
+	if kind == LkCqmin() {
+		if ci < cb {
+			return mulOneSigned(p, ci)
+		}
+		return mulOneSigned(p, cb)
+	}
+	if ci > cb {
+		return mulOneSigned(p, ci)
+	}
+	return mulOneSigned(p, cb)
+}
+
 func ResolveDim(ctx *port.Cells, kind int32, v int32) int32 {
 	ctxV := ctx.V
 	// One literal in 1/64 of a pixel. Only called where
@@ -1899,6 +2029,9 @@ func ResolveDim(ctx *port.Cells, kind int32, v int32) int32 {
 	}
 	if kind == LkPercent() {
 		return lu.LuClamp(mulOneSigned(v, ctxV[CxBasis()]))
+	}
+	if IsCq(kind) == 1 {
+		return resolveCq(ctx, kind, v)
 	}
 	if isViewport(kind) == 1 {
 		return ResolveViewport(kind, v, ctxV[CxVw()], ctxV[CxVh()], ctxV[CxVertical()])

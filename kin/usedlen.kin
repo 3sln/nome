@@ -64,7 +64,7 @@
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.cssvalues :refer [abs-length abs-length-split abs-font-size parse-math-range
                                     ctx-fill mul-div cx-ex cx-ch
-                                    cx-basis cx-basis-ok math-value one
+                                    cx-basis cx-basis-ok cx-cqi cx-cqb cx-cq-vertical math-value one
                                     ev-length ev-number ev-percent
                                     ev-invalid]]
             [nome.valuelist :refer [vl-item]]
@@ -207,10 +207,52 @@
     (if (> ch 0) (cells-set ctx (cx-ch) ch))
     (return 0)))
 
+;; ------------------------------------------------- the container axes (B24)
+;;
+;; `cqv` IS THE DOCUMENT'S VIEWPORT ARENA (`nome.cssvalues`' `vp`), whose
+;; first four cells are the viewport pairs and whose tail, from cell 4, is
+;; `nome.cq`'s container table as the last layout measured it (`cq-measure`
+;; writes both): a head of `ul-cq-head` cells -- the root font size, the
+;; viewport, the node count -- then `ul-cq-stride` cells a node: the container
+;; type (0 none, 1 inline-size, 2 size), the content box's inline and block
+;; size, where its names start and how many, and whether its inline axis is
+;; vertical. The layout is defined here because both readers need it and this
+;; is the lower of the two.
+
+(defn ^:pub ^I32 ul-cq-head [] (return 4))
+(defn ^:pub ^I32 ul-cq-stride [] (return 6))
+(defn ^:pub ^I32 ul-cq-base [] (return 4))
+
+(defn ^:pub ^I32 ul-cq-ctx [^:mut ^Cells ctx ^Cells cqv ^Cells nodes ^I32 el]
+  (comment "B24: the `cq*` units' axes for an element (css-contain-3 6.1):")
+  (comment "the inline size of its nearest ancestor query container of")
+  (comment "either type, the block size of its nearest `size` one, each the")
+  (comment "small viewport's (`ctx-fill`'s) where there is none.")
+  (let [^I32 b (ul-cq-base)]
+    (if (<= (cells-len cqv) (+ b (ul-cq-head)))
+      (return 0))
+    (let [^I32 nn (cells-at cqv (+ b 3))
+          ^:mut ^I32 a (node-at nodes el (nf-parent))
+          ^:mut ^I32 got-i 0
+          ^:mut ^I32 got-b 0]
+      (while (and (>= a 0) (== (* got-i got-b) 0))
+        (do (if (< a nn)
+              (let [^I32 row (+ (+ b (ul-cq-head)) (* a (ul-cq-stride)))
+                    ^I32 kind (cells-at cqv row)]
+                (if (and (> kind 0) (== got-i 0))
+                  (do (set got-i 1)
+                      (cells-set ctx (cx-cqi) (cells-at cqv (+ row 1)))
+                      (cells-set ctx (cx-cq-vertical) (cells-at cqv (+ row 5)))))
+                (if (and (== kind 2) (== got-b 0))
+                  (do (set got-b 1)
+                      (cells-set ctx (cx-cqb) (cells-at cqv (+ row 2)))))))
+            (set a (node-at nodes a (nf-parent)))))
+      (return (+ got-i got-b)))))
+
 (defn ^I32 ul-size-get [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                         ^:mut ^Cells toks ^:mut ^Cells prog ^:mut ^Cells ops
-                        ^:mut ^Cells stack ^:mut ^Cells ctx ^Cells um ^I32 root
-                        ^I32 vw ^I32 vh ^I32 el]
+                        ^:mut ^Cells stack ^:mut ^Cells ctx ^Cells um ^Cells cqv
+                        ^I32 root ^I32 vw ^I32 vh ^I32 el]
   (comment "THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each")
   (comment "host walked by recursion with a memo and now this does, over the")
   (comment "table: a declaration is computed WHERE IT WAS WRITTEN, so an")
@@ -236,12 +278,12 @@
   (let [^I32 w (ut-writer rows el (us-font-size))]
     (if (!= w el)
       (let [^I32 inherited (ul-size-get t rows nodes sizes toks prog ops
-                                        stack ctx um root vw vh w)]
+                                        stack ctx um cqv root vw vh w)]
         (cells-set sizes el inherited)
         (return inherited))))
   (let [^I32 parent (node-at nodes el (nf-parent))
         ^I32 base (ul-size-get t rows nodes sizes toks prog ops stack ctx
-                               um root vw vh parent)
+                               um cqv root vw vh parent)
         ^I32 i (ut-at rows el (us-font-size))
         ^:mut ^I32 size base]
     (if (>= i 0)
@@ -257,6 +299,7 @@
                 (comment "A font-relative unit in `font-size` is the PARENT's")
                 (comment "font (css-values-4 6.1.1).")
                 (ul-unit-ctx ctx um parent base)
+                (ul-cq-ctx ctx cqv nodes el)
                 (cells-set ctx (cx-basis) base)
                 (cells-set ctx (cx-basis-ok) 1)
                 (let [^I32 got (abs-length prog ops stack ctx t toks 0 n)]
@@ -332,12 +375,20 @@
 (defn ^:pub ^I32 ul-hyphen-zone-plan [^Cells lens ^I32 el]
   (return (lp-find lens (+ (* el (ul-plan-count)) (ul-count)))))
 
+(defn ^I32 ul-cq-rep [^Cells share ^Cells cqv ^I32 el]
+  (comment "`sy-rep-of`, but no sharing once containers are measured: a")
+  (comment "`cq*` length is a function of the containers around a node,")
+  (comment "which its style class does not capture (B24).")
+  (if (> (cells-len cqv) (+ (ul-cq-base) (ul-cq-head)))
+    (return el))
+  (return (sy-rep-of share el)))
+
 (defn ^:pub ^I32 ul-fill [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                           ^:mut ^Cells lens ^:mut ^Cells toks
                           ^:mut ^Cells prog ^:mut ^Cells ops
                           ^:mut ^Cells stack ^:mut ^Cells ctx
                           ^:mut ^Cells split ^Cells share ^Cells um
-                          ^I32 root ^I32 vw ^I32 vh]
+                          ^Cells cqv ^I32 root ^I32 vw ^I32 vh]
   (comment "Extend `sizes` and `lens` to every node the table has rows for.")
   (comment "The four scratch arenas and `ctx` are the host's, handed in once;")
   (comment "nothing in them is read after this returns.")
@@ -366,16 +417,16 @@
     (cells-fill sizes (- n first) -1)
     (set e first)
     (while (< e n)
-      (do (let [^I32 rep (sy-rep-of share e)]
+      (do (let [^I32 rep (ul-cq-rep share cqv e)]
             (if (< rep e)
               (let [^I32 known (cells-at sizes rep)]
                 (if (>= known 0)
                   (cells-set sizes e known)))))
-          (ul-size-get t rows nodes sizes toks prog ops stack ctx um root vw vh e)
+          (ul-size-get t rows nodes sizes toks prog ops stack ctx um cqv root vw vh e)
           (set e (+ e 1))))
     (let [^:mut ^I32 el (quot (cells-len lens) (* (ul-count) (ul-stride)))]
       (while (< el n)
-        (do (let [^I32 lrep (sy-rep-of share el)
+        (do (let [^I32 lrep (ul-cq-rep share cqv el)
                   ^:mut ^I32 k 0 ^:mut ^I32 late 0]
               (if (< lrep el)
                 (let [^I32 lbase (* (* lrep (ul-count)) (ul-stride))
@@ -407,6 +458,17 @@
                           (css-tokenize-range toks t lfrom lto)
                           (ctx-fill ctx em root 0 0 0 0 vw vh 0)
                           (ul-unit-ctx ctx um lw em)
+                          (ul-cq-ctx ctx cqv nodes lw)
+                          (comment "B24: A PERCENTAGE `letter-spacing` OR")
+                          (comment "`word-spacing` IS OF THE ELEMENT'S OWN FONT")
+                          (comment "SIZE (css-text-4 8.1/8.2): the computed value")
+                          (comment "keeps the percentage, so an inherited 10% is")
+                          (comment "this node's em and not its writer's, while")
+                          (comment "an `em` in the same `calc()` stays the writer's.")
+                          (if (or (== k (ul-letter-spacing)) (== k (ul-word-spacing)))
+                            (if (== (ul-has-pct-at t lfrom lto) 1)
+                              (do (cells-set ctx (cx-basis-ok) 1)
+                                  (cells-set ctx (cx-basis) (ul-font-size sizes el root)))))
                           (let [^I32 got (abs-length prog ops stack ctx t toks
                                                      0 (cells-len toks))]
                             (if (!= got (ev-invalid))

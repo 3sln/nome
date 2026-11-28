@@ -425,7 +425,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         i += 1;
     }
     let lt: &[u8] = &(mt)[..];
-    uf_used_fill(faces, fdesc, fspan, lt, localrows, ns, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh);
+    uf_used_fill(faces, fdesc, fspan, lt, localrows, ns, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh);
     lo_display(ns, attrs, txt, lt, localrows, imgs, 1, area, pimg, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), disp);
     i = from;
     while i < (from + want) {

@@ -118,7 +118,7 @@ pub fn mc_screen() -> i32 {
     return 2;
 }
 pub fn media_size() -> i32 {
-    return (38 * mc_stride()) + 2;
+    return (40 * mc_stride()) + 2;
 }
 pub fn media_at(mctx: &mut crate::port::Cells, code: i32, slot: i32) -> i32 {
     return crate::port::cells_at(mctx, (code * mc_stride()) + slot);
@@ -367,7 +367,7 @@ pub fn feature_row(b: &[u8], at: i32, end: i32) -> i32 {
     // The row for a feature name, or -1. The table is generated
     // sorted, so this is a binary search over the spec's own list.
     let mut lo: i32 = 0;
-    let mut hi: i32 = 38;
+    let mut hi: i32 = 40;
     while lo < hi {
         let mid: i32 = lo + ((hi - lo) / 2);
         let c: i32 = name_cmp(b, at, end, mid);
@@ -1541,7 +1541,7 @@ pub fn eval_media(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Ce
 }
 pub fn media_type_slot() -> i32 {
     // Where the medium's own type lives: past every feature's pair.
-    return 38 * mc_stride();
+    return 40 * mc_stride();
 }
 pub fn matches(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cells, mctx: &mut crate::port::Cells, vctx: &mut crate::port::Cells) -> i32 {
     // Yes or no. UNKNOWN IS NO -- Media Queries 4 says a query that
@@ -1618,7 +1618,7 @@ pub(crate) static MD_DEVICE_TEXT: [i32; 600] = [
     110, 115, 112, 97, 114, 101, 110, 99, 121, 58, 110, 111, 45, 112, 114, 101,
     102, 101, 114, 101, 110, 99, 101, 59
 ];
-pub(crate) static MD_SIZE_TEXT: [i32; 115] = [
+pub(crate) static MD_SIZE_TEXT: [i32; 138] = [
     119, 105, 100, 116, 104, 59, 104, 101, 105, 103, 104, 116, 59, 100, 101, 118,
     105, 99, 101, 45, 119, 105, 100, 116, 104, 59, 100, 101, 118, 105, 99, 101,
     45, 104, 101, 105, 103, 104, 116, 59, 97, 115, 112, 101, 99, 116, 45, 114,
@@ -1626,7 +1626,8 @@ pub(crate) static MD_SIZE_TEXT: [i32; 115] = [
     99, 116, 45, 114, 97, 116, 105, 111, 59, 114, 101, 115, 111, 108, 117, 116,
     105, 111, 110, 59, 111, 114, 105, 101, 110, 116, 97, 116, 105, 111, 110, 59,
     112, 111, 114, 116, 114, 97, 105, 116, 59, 108, 97, 110, 100, 115, 99, 97,
-    112, 101, 59
+    112, 101, 59, 105, 110, 108, 105, 110, 101, 45, 115, 105, 122, 101, 59, 98,
+    108, 111, 99, 107, 45, 115, 105, 122, 101, 59
 ];
 pub(crate) fn md_word(b: &[u8], k: i32) -> i32 {
     // Where the `k`th `;`-ended word of `b` starts.
@@ -1699,7 +1700,7 @@ pub fn md_fill(mut out: &mut crate::port::Cells, w: i32, h: i32, dpr: i32) -> i3
         i += 1;
     }
     i = 0;
-    while i < 115 {
+    while i < 138 {
         crate::port::bytes_push(size, MD_SIZE_TEXT[(i) as usize]);
         i += 1;
     }
@@ -1746,14 +1747,18 @@ pub fn md_fill(mut out: &mut crate::port::Cells, w: i32, h: i32, dpr: i32) -> i3
     crate::port::cells_set(out, media_type_slot(), mc_print());
     return 0;
 }
-pub fn md_container(mut out: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
+pub fn md_container(mut out: &mut crate::port::Cells, inl: i32, blk: i32, vertical: i32) -> i32 {
     // The medium a CONTAINER query is asked against (D1323): only the
     // size features css-conditional-5 9.1 gives a query container --
-    // `width`, `height`, `aspect-ratio`, `orientation` -- for a `w` by
-    // `h` content box in LayoutUnits, `h` -1 where the container has
-    // no block-size containment (`inline-size`), so a height test is
-    // false rather than unknown, `feature-truth`'s absent. Every other
-    // feature is absent: a device fact is not a container's.
+    // `width`, `height`, `inline-size`, `block-size` (B24),
+    // `aspect-ratio`, `orientation` -- for a content box `inl` by `blk`
+    // in LayoutUnits along the container's own axes, `vertical` 1 where
+    // its inline axis is vertical. `blk` is -1 where the container has
+    // no block-size containment (`inline-size`), so a test of that axis
+    // -- `block-size`, and `height` or `width` whichever it is -- is
+    // false rather than unknown, `feature-truth`'s absent, and so are
+    // the ratio and the orientation. Every other feature is absent: a
+    // device fact is not a container's.
     let size: &mut Vec<u8> = &mut Vec::<u8>::new();
     let mut i: i32 = 0;
     crate::port::cells_drop(out, 0);
@@ -1762,14 +1767,28 @@ pub fn md_container(mut out: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
         i += 1;
     }
     i = 0;
-    while i < 115 {
+    while i < 138 {
         crate::port::bytes_push(size, MD_SIZE_TEXT[(i) as usize]);
         i += 1;
     }
     let s: &[u8] = &(size)[..];
-    md_set(out, s, 0, w);
-    if h >= 0 {
-        md_set(out, s, 1, h);
+    let mut wslot: i32 = 0;
+    let mut hslot: i32 = 1;
+    if vertical == 1 {
+        wslot = 1;
+        hslot = 0;
+    }
+    md_set(out, s, 10, inl);
+    md_set(out, s, wslot, inl);
+    if blk >= 0 {
+        let mut w: i32 = inl;
+        let mut h: i32 = blk;
+        if vertical == 1 {
+            w = blk;
+            h = inl;
+        }
+        md_set(out, s, 11, blk);
+        md_set(out, s, hslot, blk);
         if h > 0 {
             md_set(out, s, 4, (((w as i64) * (1000000 as i64)) / (h as i64)) as i32);
         }

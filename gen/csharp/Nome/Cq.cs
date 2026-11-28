@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Cq {
     public static int CqHead() {
-        return 4;
+        return Usedlen.UlCqHead();
     }
     public static int CqRounds() {
         // How many times the hosts cascade and project again for a
@@ -16,7 +16,7 @@ public static class Cq {
         return 4;
     }
     public static int CqStride() {
-        return 5;
+        return Usedlen.UlCqStride();
     }
     internal static int CqHash(byte[] t, int at, int end) {
         // A name's bytes as one number: a `<custom-ident>` is compared
@@ -67,11 +67,13 @@ public static class Cq {
         }
         return v;
     }
-    public static int CqMeasure(nome.Port.Cells cq, nome.Port.Cells nodes, nome.Port.Cells boxes, nome.Port.Cells frags, byte[] t, nome.Port.Cells rows, int root, int vw, int vh) {
+    public static int CqMeasure(nome.Port.Cells cq, nome.Port.Cells nodes, nome.Port.Cells boxes, nome.Port.Cells frags, byte[] t, nome.Port.Cells rows, int root, int vw, int vh, nome.Port.Cells vp) {
         // Every query container's type, names and content box from a
         // projection's fragments -- each element's first -- into `cq`.
         // Answers 1 when the table changed, which is when the hosts
-        // cascade and project again, and 0 when it is what it was.
+        // cascade and project again, and 0 when it is what it was. The
+        // table is copied into `vp` from `ul-cq-base` on (B24), which is
+        // where the used lengths read their `cq*` units' containers.
         int nn = Dom.NodeCount(nodes);
         nome.Port.Cells next = nome.Port.NewCells();
         nome.Port.Cells names = nome.Port.NewCells();
@@ -141,6 +143,7 @@ public static class Cq {
                             }
                             nome.Port.CellsSet(next, row + 1, inl);
                             nome.Port.CellsSet(next, row + 2, blk);
+                            nome.Port.CellsSet(next, row + 5, Wm.WmVertical(nome.Port.CellsAt(frags, at + Fragment.FfFlow())));
                         }
                     }
                 }
@@ -181,6 +184,15 @@ public static class Cq {
         }
         if (same == 1) {
             return 0;
+        }
+        while (nome.Port.CellsLen(vp) < Usedlen.UlCqBase()) {
+            nome.Port.CellsPush(vp, -1);
+        }
+        nome.Port.CellsDrop(vp, Usedlen.UlCqBase());
+        j = 0;
+        while (j < nome.Port.CellsLen(next)) {
+            nome.Port.CellsPush(vp, nome.Port.CellsAt(next, j));
+            j += 1;
         }
         nome.Port.CellsDrop(cq, 0);
         j = 0;
@@ -296,7 +308,7 @@ public static class Cq {
         if (nome.Port.CellsAt(cq, row) == 2) {
             h = nome.Port.CellsAt(cq, row + 2);
         }
-        Media.MdContainer(medium, nome.Port.CellsAt(cq, row + 1), h);
+        Media.MdContainer(medium, nome.Port.CellsAt(cq, row + 1), h, nome.Port.CellsAt(cq, row + 5));
         Cssvalues.CtxFill(ctx, nome.Port.CellsAt(cq, 0), nome.Port.CellsAt(cq, 0), 0, 0, 0, 0, nome.Port.CellsAt(cq, 1), nome.Port.CellsAt(cq, 2), 0);
         if (Media.ParseMedia(prog, nome.Port.NewCells(), nome.Port.NewCells(), b, toks, from, to) == 0) {
             return 0;
@@ -323,5 +335,30 @@ public static class Cq {
             r = Sheet.RuleAt(rules, r, Sheet.RfParent());
         }
         return 1;
+    }
+    public static int CqUnitsIn(byte[] t) {
+        // B24: does the computed text hold a `cq*` length -- a digit or a
+        // point, then `cq` and one of `w h i b m`, in either case? A
+        // document whose lengths name a query container projects again
+        // once its containers are measured, as one with `@container`
+        // rules does.
+        int n = nome.Port.BlobLen(t);
+        int i = 1;
+        while ((i + 2) < n) {
+            int c = Usedtext.UtCqFold(nome.Port.BlobU8(t, i));
+            if (c == 99) {
+                if (Usedtext.UtCqFold(nome.Port.BlobU8(t, i + 1)) == 113) {
+                    int p = nome.Port.BlobU8(t, i - 1);
+                    int a = Usedtext.UtCqFold(nome.Port.BlobU8(t, i + 2));
+                    if (((p >= 48) && (p <= 57)) || (p == 46)) {
+                        if (((a == 119) || (a == 104)) || (((a == 105) || (a == 98)) || (a == 109))) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
     }
 }

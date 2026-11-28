@@ -2726,10 +2726,26 @@ public static class Round {
                             if (hyp < lo) {
                                 hyp = lo;
                             }
+                            // B24: A COLLAPSED ITEM IS A STRUT (css-flexbox-1
+                            // 4.4): no main size, nothing to flex, and no
+                            // edges in the line's sums; its cross size still
+                            // holds the line open.
+                            if (Aspectratio.ArCollapsed(model, kid) == 1) {
+                                @base = 0;
+                                hyp = 0;
+                                lo = 0;
+                                hi = 0;
+                                edges = 0;
+                            }
                             nome.Port.CellsPush(items, @base);
                             nome.Port.CellsPush(items, hyp);
-                            nome.Port.CellsPush(items, Blocklayout.BmAt(model, kid, Blocklayout.BmFlexGrow()));
-                            nome.Port.CellsPush(items, Blocklayout.BmAt(model, kid, Blocklayout.BmFlexShrink()));
+                            if (Aspectratio.ArCollapsed(model, kid) == 1) {
+                                nome.Port.CellsPush(items, 0);
+                                nome.Port.CellsPush(items, 0);
+                            } else {
+                                nome.Port.CellsPush(items, Blocklayout.BmAt(model, kid, Blocklayout.BmFlexGrow()));
+                                nome.Port.CellsPush(items, Blocklayout.BmAt(model, kid, Blocklayout.BmFlexShrink()));
+                            }
                             nome.Port.CellsPush(items, lo);
                             nome.Port.CellsPush(items, hi);
                             nome.Port.CellsPush(items, edges);

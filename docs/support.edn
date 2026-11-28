@@ -18,8 +18,8 @@
    :status "partial" :note "Paint maps retained colors into sRGB; sampled numeric proof is not complete Color conformance."
    :refs ["D1168" "docs/research/modern-colors.md"]}
   {:name "Inline boxes and text breaks" :properties "white-space|white-space-collapse|word-break|overflow-wrap|line-break|text-wrap|text-wrap-mode"
-   :status "partial" :note "Production inline fragments and tailored line breaking; selected CSS Text WPT cases still differ."
-   :refs ["D1169" "D1170" "D1203" "D1365" "docs/research/css-text-controls.md"]}
+   :status "partial" :note "Production inline fragments and tailored line breaking; word-break: auto-phrase is keep-all with Japanese phrase breaks by a script-transition rule (D1394), normal in other languages; selected CSS Text WPT cases still differ."
+   :refs ["D1169" "D1170" "D1203" "D1365" "D1394" "docs/research/css-text-controls.md"]}
   {:name "CJK spacing" :properties "text-autospace|text-spacing-trim"
    :status "partial" :note "Horizontal text: the 1/8 em autospace gap between ideographs and Latin letters or digits (no-autospace, ideograph-alpha, ideograph-numeric; not at line edges; the innermost element at a boundary decides); fullwidth punctuation trimmed by the font's halt (half an em without one) for adjacent pairs, trim-start/trim-both/trim-all/space-first at line edges, and a line-end closing mark when the line would not fit; the line breaker measures those edge trims and gaps, so a line that fits only trimmed is kept. punctuation, replace and vertical text are not done."
    :refs ["D1365" "D1367" "SPEC.md"]}
@@ -99,11 +99,11 @@
    :status "partial" :note "JPEG EXIF Orientation 1-8 is honoured as from-image (the initial value); image-orientation: none is not implemented, and PNG/WebP EXIF is not read."
    :refs ["D1310" "SPEC.md"]}
   {:name "Line clamping" :properties "line-clamp|-webkit-line-clamp|-webkit-box-orient"
-   :status "partial" :note "line-clamp: N stops a block's own lines at the Nth (max-lines, continue: discard) and ends it in an ellipsis (block-ellipsis: auto); -webkit-line-clamp does the same on a display: -webkit-box with -webkit-box-orient: vertical (the line-clamp-N utility idiom). Lines are counted in one paragraph -- the box's own inline content -- not across descendant blocks; -webkit-box lays out as a flow-root, not as the legacy horizontal flexbox."
-   :refs ["D1321" "SPEC.md"]}
+   :status "partial" :note "line-clamp: N stops a block's own lines at the Nth (max-lines, continue: discard) and ends it in an ellipsis (block-ellipsis: auto); -webkit-line-clamp does the same on a display: -webkit-box with -webkit-box-orient: vertical (the line-clamp-N utility idiom). Lines are counted in one paragraph -- the box's own inline content -- not across descendant blocks. A horizontal -webkit-box (orient horizontal, the initial value, or inline-axis) is the legacy row flexbox, its items neither growing nor shrinking (-webkit-box-flex, -pack and -align are not read); a vertical one is the clamped flow-root."
+   :refs ["D1321" "D1394" "SPEC.md"]}
   {:name "Container queries" :properties "container|container-type|container-name"
-   :status "partial" :note "@container [name] with width, height, aspect-ratio and orientation (and not/and/or) is evaluated per element against the nearest query container's content box from the previous layout, re-cascading until it settles (at most four extra rounds); inline-size containment sizes a shrink-to-fit container as empty. In paged media a container's first fragment is measured. Not yet: inline-size/block-size features, style() and scroll-state() queries, container query units (cq*), block-size containment."
-   :refs ["D1323" "SPEC.md"]}
+   :status "partial" :note "@container [name] with width, height, aspect-ratio and orientation (and not/and/or) is evaluated per element against the nearest query container's content box from the previous layout, re-cascading until it settles (at most four extra rounds); inline-size containment sizes a shrink-to-fit container as empty. In paged media a container's first fragment is measured. inline-size and block-size features, the cqw/cqh/cqi/cqb/cqmin/cqmax units (nearest container, else the small viewport) and block-size containment for size containers (D1394). Not yet: style() and scroll-state() queries."
+   :refs ["D1323" "D1394" "SPEC.md"]}
   {:name "Nome extensions" :properties "-nome-.*"
    :status "admission only" :note "Default off; admitted candidate properties do not implement pending P6.8 layout. PDF descriptors do move bytes."
    :refs ["D1198" "ROADMAP.md#phase-6--what-print-adds" "docs/settings.md"]}

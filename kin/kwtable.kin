@@ -84,7 +84,7 @@
          [footnote-word "auto" "line" "block" "inline" "compact"]
          [footnote-atomic "inline-block" "inline-table" "inline-flex" "inline-grid"]
          [border-image-word "stretch" "repeat" "round" "space" "auto" "fill"]
-         [word-break "normal" "keep-all" "break-all" "break-word"]
+         [word-break "normal" "keep-all" "break-all" "break-word" "auto-phrase"]
          [overflow-wrap "normal" "break-word" "anywhere"]
          [line-break "auto" "loose" "normal" "strict" "anywhere"]
          [cjk "ja" "zh"]

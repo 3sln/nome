@@ -13,7 +13,7 @@
             [nome.lengthattach :refer [mp-attach mp-auto-min]]
             [nome.modelmeta :refer [mm-head-at mm-create-at]]
             [nome.tabledata :refer [td-model-stride td-slot]]
-            [nome.aspectratio :refer [ar-set ar-set-natural ar-natural-box]]
+            [nome.aspectratio :refer [ar-set ar-set-natural ar-natural-box ar-set-size-contained ar-set-collapsed]]
             [nome.aspectvalue :refer [ar-read]]
             [nome.genalt :refer [ga-image ga-size]]
             [nome.props :refer [prop-list-style-image prop-content]]
@@ -35,7 +35,7 @@
             [nome.lu :refer [lu-from-px]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
             [nome.adjoin :refer [af-push af-set af-at af-dir af-bfc af-flow aj-new-bfc]]
-            [nome.usedtext :refer [ut-word ut-from ut-to ut-blank ut-has-byte
+            [nome.usedtext :refer [us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
                                    us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
                                    us-flex-direction us-justify-content
@@ -62,7 +62,7 @@
                                   ul-width ul-height ul-min-width
                                   ul-max-width ul-min-height ul-max-height
                                   ul-pct ul-pct-add ul-min ul-max]]
-            [nome.kwtable :refer [kwt-flex-direction kwt-justify-content
+            [nome.kwtable :refer [kwt-visibility kwt-flex-direction kwt-justify-content
                                   kwt-flex-wrap kwt-align-content
                                   kwt-column-fill kwt-column-span kwt-layout-word
                                   kwt-border-image-word
@@ -183,9 +183,14 @@
           (if (== (ut-has-byte t rows el (us-flex-basis) 37) 1)
             (bm-set-basis-pct model row (ul-pct-of t rows el (ul-flex-basis)))
             (set basis (ul-length lens el (ul-flex-basis)))))))
-    (bm-set-flex-item model row (lo-number t rows el (us-flex-grow) 0)
-                      (lo-number t rows el (us-flex-shrink) 1000) basis
-                      (ut-flex-align t rows nodes el)))
+    (comment "B24: A LEGACY BOX'S ITEMS NEITHER GROW NOR SHRINK -- their")
+    (comment "`-webkit-box-flex` is nought, which nome does not read -- and")
+    (comment "its own `flex-direction` and `flex-wrap` are not its orient's.")
+    (if (== (ut-legacy-flexbox t rows (node-at nodes el (nf-parent))) 1)
+      (bm-set-flex-item model row 0 0 basis (ut-flex-align t rows nodes el))
+      (bm-set-flex-item model row (lo-number t rows el (us-flex-grow) 0)
+                        (lo-number t rows el (us-flex-shrink) 1000) basis
+                        (ut-flex-align t rows nodes el))))
   (let [^:mut ^I32 dir (ut-word t rows el (us-flex-direction)
                                 (kwt-flex-direction))
         ^:mut ^I32 wrap (ut-word t rows el (us-flex-wrap) (kwt-flex-wrap))
@@ -195,6 +200,9 @@
       (set dir 0))
     (if (< wrap 0)
       (set wrap 0))
+    (if (== (ut-legacy-flexbox t rows el) 1)
+      (do (set dir 0)
+          (set wrap 0)))
     (if (>= dir 2)
       (do (set main (ul-row-gap))
           (set cross (ul-column-gap))))
@@ -762,6 +770,14 @@
                 ^I32 natural-inline (gm-inline-size natural-w natural-h mode)
                 ^I32 natural-block (gm-block-size natural-w natural-h mode)]
             (ar-set-natural model row natural-inline natural-block))))
+      (comment "B24: A `size` QUERY CONTAINER IS SIZE-CONTAINED in its block")
+      (comment "axis too (css-contain-3 3.1): its automatic block size is an")
+      (comment "empty box's, so a block-size query cannot move what it read.")
+      (if (== (ut-container-type t rows el) 2)
+        (ar-set-size-contained model row))
+      (comment "B24: `visibility: collapse` (a flex item's strut, css-flexbox-1 4.4).")
+      (if (== (ut-word t rows el (us-visibility) (kwt-visibility)) 1)
+        (ar-set-collapsed model row))
       (lo-flex-cells t rows lens nodes el row model)
       (let [^I32 multicol (lo-multicol-cells t rows sizes lens el
                                              (bx-at boxes b (bf-inner))
@@ -1276,6 +1292,12 @@
     (while (< f (dp-size))
       (do (cells-set disp (+ base f) (cells-at out f))
           (set f (+ f 1))))
+    (comment "B24: A HORIZONTAL `-webkit-box` IS THE LEGACY FLEXBOX (the")
+    (comment "Compatibility Standard), laid out as a row flex container; only")
+    (comment "a vertical one stays D1321's clamped flow-root.")
+    (if (== (cells-at disp (+ base (dp-inner))) (it-flow-root))
+      (if (== (ut-legacy-flexbox t rows el) 1)
+        (cells-set disp (+ base (dp-inner)) (it-flex))))
     (comment "WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what")
     (comment "makes it one (D745); 15.4.1's one prose override, `display`")
     (comment "computing to `none` irrespective of CSS rules, written after")

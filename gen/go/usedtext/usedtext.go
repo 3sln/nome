@@ -3841,6 +3841,25 @@ func UtLineClamp(t []byte, rows *port.Cells, el int32) int32 {
 	return 0
 }
 
+func UtLegacyFlexbox(t []byte, rows *port.Cells, el int32) int32 {
+	// B24: is `el` the Compatibility Standard's LEGACY HORIZONTAL
+	// FLEXBOX -- `display: -webkit-box` or `-webkit-inline-box` whose
+	// `-webkit-box-orient` is `horizontal` (the initial value) or
+	// `inline-axis`? A `vertical` or `block-axis` one stays the
+	// flow-root the `-webkit-line-clamp` idiom clamps (D1321).
+	if el < 0 {
+		return 0
+	}
+	if UtWord(t, rows, el, UsDisplay(), kwtable.KwtLegacyBox()) < 0 {
+		return 0
+	}
+	var o int32 = UtWord(t, rows, el, UsWebkitBoxOrient(), kwtable.KwtBoxOrient())
+	if (o == 1) || (o == 3) {
+		return 0
+	}
+	return 1
+}
+
 func UtClipActive(t []byte, rows *port.Cells, el int32) int32 {
 	var from int32 = UtFrom(t, rows, el, UsClipPath())
 	var to int32 = UtTo(t, rows, el, UsClipPath())

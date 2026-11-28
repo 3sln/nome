@@ -94,7 +94,8 @@ public sealed class Document {
     // Does any sheet hold a rule under `@container` (D1323)?
     internal bool ContainerRules() {
         foreach (var s in Sheets) if (nome.Cq.CqAny(s.Applies) == 1) return true;
-        return false;
+        // B24: a `cq*` length also reads the containers' sizes.
+        return nome.Cq.CqUnitsIn(utText) == 1;
     }
 
     // The containers a projection's fragments measured into `cq`, 1 when the
@@ -103,7 +104,7 @@ public sealed class Document {
     internal int MeasureContainers(nome.Engine e, nome.Port.Cells frags, nome.Medium m) {
         Used();
         if (nome.Cq.CqMeasure(cq, Nodes, boxes, frags, utText, utRows, Cfg.RootFontSize,
-                m.Inline, m.FirstRoom) == 0) return 0;
+                m.Inline, m.FirstRoom, vp) == 0) return 0;
         Cascade(e); disp = null; pgen = null; boxBuilt = false;
         return 1;
     }

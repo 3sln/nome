@@ -141,7 +141,14 @@ func LoFlexCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells
 			}
 		}
 	}
-	blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, usedtext.UsFlexShrink(), 1000), basis, usedtext.UtFlexAlign(t, rows, nodes, el))
+	// B24: A LEGACY BOX'S ITEMS NEITHER GROW NOR SHRINK -- their
+	// `-webkit-box-flex` is nought, which nome does not read -- and
+	// its own `flex-direction` and `flex-wrap` are not its orient's.
+	if usedtext.UtLegacyFlexbox(t, rows, dom.NodeAt(nodes, el, dom.NfParent())) == 1 {
+		blocklayout.BmSetFlexItem(model, row, 0, 0, basis, usedtext.UtFlexAlign(t, rows, nodes, el))
+	} else {
+		blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, usedtext.UsFlexShrink(), 1000), basis, usedtext.UtFlexAlign(t, rows, nodes, el))
+	}
 	var dir int32 = usedtext.UtWord(t, rows, el, usedtext.UsFlexDirection(), kwtable.KwtFlexDirection())
 	var wrap int32 = usedtext.UtWord(t, rows, el, usedtext.UsFlexWrap(), kwtable.KwtFlexWrap())
 	var main int32 = usedlen.UlColumnGap()
@@ -150,6 +157,10 @@ func LoFlexCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells
 		dir = 0
 	}
 	if wrap < 0 {
+		wrap = 0
+	}
+	if usedtext.UtLegacyFlexbox(t, rows, el) == 1 {
+		dir = 0
 		wrap = 0
 	}
 	if dir >= 2 {
@@ -843,6 +854,16 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 		var naturalBlock int32 = geom.GmBlockSize(naturalW, naturalH, mode)
 		aspectratio.ArSetNatural(model, row, naturalInline, naturalBlock)
 	}
+	// B24: A `size` QUERY CONTAINER IS SIZE-CONTAINED in its block
+	// axis too (css-contain-3 3.1): its automatic block size is an
+	// empty box's, so a block-size query cannot move what it read.
+	if usedtext.UtContainerType(t, rows, el) == 2 {
+		aspectratio.ArSetSizeContained(model, row)
+	}
+	// B24: `visibility: collapse` (a flex item's strut, css-flexbox-1 4.4).
+	if usedtext.UtWord(t, rows, el, usedtext.UsVisibility(), kwtable.KwtVisibility()) == 1 {
+		aspectratio.ArSetCollapsed(model, row)
+	}
 	LoFlexCells(t, rows, lens, nodes, el, row, model)
 	var multicol int32 = LoMulticolCells(t, rows, sizes, lens, el, boxtree.BxAt(boxes, b, boxtree.BfInner()), boxtree.BxAt(boxes, b, boxtree.BfOuter()), row, root, model)
 	var cs int32 = LoGridLine(t, rows, toks, names, text, el, usedtext.UsGridColumnStart(), 0)
@@ -1509,6 +1530,14 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	for f < display.DpSize() {
 		dispV[base+f] = port.CellsAt(out, f)
 		f += 1
+	}
+	// B24: A HORIZONTAL `-webkit-box` IS THE LEGACY FLEXBOX (the
+	// Compatibility Standard), laid out as a row flex container; only
+	// a vertical one stays D1321's clamped flow-root.
+	if dispV[base+display.DpInner()] == display.ItFlowRoot() {
+		if usedtext.UtLegacyFlexbox(t, rows, el) == 1 {
+			dispV[base+display.DpInner()] = display.ItFlex()
+		}
 	}
 	// WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what
 	// makes it one (D745); 15.4.1's one prose override, `display`

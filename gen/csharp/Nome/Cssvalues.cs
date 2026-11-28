@@ -407,8 +407,35 @@ public static class Cssvalues {
     public static int LkFr() {
         return 32;
     }
+    public static int LkCqw() {
+        return 33;
+    }
+    public static int LkCqh() {
+        return 34;
+    }
+    public static int LkCqi() {
+        return 35;
+    }
+    public static int LkCqb() {
+        return 36;
+    }
+    public static int LkCqmin() {
+        return 37;
+    }
+    public static int LkCqmax() {
+        return 38;
+    }
     public static int TimeLimit() {
         return 2000000000;
+    }
+    public static int IsCq(int kind) {
+        if (kind < LkCqw()) {
+            return 0;
+        }
+        if (kind > LkCqmax()) {
+            return 0;
+        }
+        return 1;
     }
     public static int IsTime(int kind) {
         if (kind == LkS()) {
@@ -732,6 +759,29 @@ public static class Cssvalues {
         }
         return LkNone();
     }
+    internal static int CqAxis(byte[] b, int at, int end) {
+        // B24: the axis of a container query unit, from the part after
+        // the `cq`.
+        if (UnitIs3(b, at, end, 119, -1, -1) == 1) {
+            return LkCqw();
+        }
+        if (UnitIs3(b, at, end, 104, -1, -1) == 1) {
+            return LkCqh();
+        }
+        if (UnitIs3(b, at, end, 105, -1, -1) == 1) {
+            return LkCqi();
+        }
+        if (UnitIs3(b, at, end, 98, -1, -1) == 1) {
+            return LkCqb();
+        }
+        if (UnitIs3(b, at, end, 109, 105, 110) == 1) {
+            return LkCqmin();
+        }
+        if (UnitIs3(b, at, end, 109, 97, 120) == 1) {
+            return LkCqmax();
+        }
+        return LkNone();
+    }
     internal static int RootRelative(byte[] b, int at, int end) {
         // The font-relative units that take an `r` prefix, from the part
         // after it.
@@ -781,6 +831,14 @@ public static class Cssvalues {
         if (c0 == 100) {
             if (UnitCp(b, at, end, 1) == 118) {
                 return ViewportAxis(b, UnitSkip(b, at, end, 2), end);
+            }
+        }
+        if (c0 == 99) {
+            if (UnitCp(b, at, end, 1) == 113) {
+                int cq = CqAxis(b, UnitSkip(b, at, end, 2), end);
+                if (cq != LkNone()) {
+                    return cq;
+                }
             }
         }
         if (c0 == 114) {
@@ -1528,8 +1586,17 @@ public static class Cssvalues {
     public static int CxRelMask() {
         return 23;
     }
-    public static int CtxSize() {
+    public static int CxCqi() {
         return 24;
+    }
+    public static int CxCqb() {
+        return 25;
+    }
+    public static int CxCqVertical() {
+        return 26;
+    }
+    public static int CtxSize() {
+        return 27;
     }
     public static int CtxFill(nome.Port.Cells ctx, int font, int root, int capx, int rcapx, int lh, int rlh, int vw, int vh, int vertical) {
         // The context, from the metrics a caller can actually have.
@@ -1568,6 +1635,16 @@ public static class Cssvalues {
         nome.Port.CellsSet(ctx, CxVw(), vw);
         nome.Port.CellsSet(ctx, CxVh(), vh);
         nome.Port.CellsSet(ctx, CxVertical(), vertical);
+        // B24: NO QUERY CONTAINER IS THE SMALL VIEWPORT (css-contain-3
+        // 6.1), until `cq-unit-ctx` says otherwise.
+        if (vertical == 1) {
+            nome.Port.CellsSet(ctx, CxCqi(), vh);
+            nome.Port.CellsSet(ctx, CxCqb(), vw);
+        } else {
+            nome.Port.CellsSet(ctx, CxCqi(), vw);
+            nome.Port.CellsSet(ctx, CxCqb(), vh);
+        }
+        nome.Port.CellsSet(ctx, CxCqVertical(), vertical);
         return 0;
     }
     public static int VpWidth(nome.Port.Cells vp, int vw) {
@@ -1674,6 +1751,9 @@ public static class Cssvalues {
         if (kind == LkPx()) {
             return 1;
         }
+        if (IsCq(kind) == 1) {
+            return 1;
+        }
         if (kind < LkEm()) {
             return 0;
         }
@@ -1709,6 +1789,43 @@ public static class Cssvalues {
         }
         return 1;
     }
+    internal static int ResolveCq(nome.Port.Cells ctx, int kind, int v) {
+        // B24: a container query length, against the context's container
+        // axes (`cx-cqi`, `cx-cqb`: the query containers' inline and block
+        // content sizes, the small viewport's where there is none) and
+        // whether the inline one is vertical (`cx-cq-vertical`).
+        int p = Lu.RoundDiv(v, 100);
+        int ci = nome.Port.CellsAt(ctx, CxCqi());
+        int cb = nome.Port.CellsAt(ctx, CxCqb());
+        if (kind == LkCqi()) {
+            return MulOneSigned(p, ci);
+        }
+        if (kind == LkCqb()) {
+            return MulOneSigned(p, cb);
+        }
+        if (kind == LkCqw()) {
+            if (nome.Port.CellsAt(ctx, CxCqVertical()) == 1) {
+                return MulOneSigned(p, cb);
+            }
+            return MulOneSigned(p, ci);
+        }
+        if (kind == LkCqh()) {
+            if (nome.Port.CellsAt(ctx, CxCqVertical()) == 1) {
+                return MulOneSigned(p, ci);
+            }
+            return MulOneSigned(p, cb);
+        }
+        if (kind == LkCqmin()) {
+            if (ci < cb) {
+                return MulOneSigned(p, ci);
+            }
+            return MulOneSigned(p, cb);
+        }
+        if (ci > cb) {
+            return MulOneSigned(p, ci);
+        }
+        return MulOneSigned(p, cb);
+    }
     public static int ResolveDim(nome.Port.Cells ctx, int kind, int v) {
         // One literal in 1/64 of a pixel. Only called where
         // `dim-resolvable` says it can be.
@@ -1717,6 +1834,9 @@ public static class Cssvalues {
         }
         if (kind == LkPercent()) {
             return Lu.LuClamp(MulOneSigned(v, nome.Port.CellsAt(ctx, CxBasis())));
+        }
+        if (IsCq(kind) == 1) {
+            return ResolveCq(ctx, kind, v);
         }
         if (IsViewport(kind) == 1) {
             return ResolveViewport(kind, v, nome.Port.CellsAt(ctx, CxVw()), nome.Port.CellsAt(ctx, CxVh()), nome.Port.CellsAt(ctx, CxVertical()));

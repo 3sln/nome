@@ -2137,7 +2137,7 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     let n: i32 = crate::port::cells_len(inst) / mg_inst_stride();
     let mut mroot: i32 = -1;
     let mut i: i32 = 0;
-    uf_used_fill(faces, fdesc, fspan, tb, mrows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh);
+    uf_used_fill(faces, fdesc, fspan, tb, mrows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh);
     // A CLONE'S FONT SIZE AND LENGTHS ARE THE ONES IT HAD WHERE IT
     // STOOD, which its own ancestors decided (css-gcpm-3 1.2.1).
     let np: i32 = crate::port::cells_len(pairs) / 2;

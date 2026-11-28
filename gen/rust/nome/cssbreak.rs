@@ -113,6 +113,13 @@ pub fn cb_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 wb = 0;
                 ow = 2;
             }
+            // B24: `auto-phrase` analyses Japanese and is `normal`
+            // for any other language (css-text-4 5.1).
+            if wb == 4 {
+                if ut_cjk_region(nodes, attrs, text, oe) != ut_region_jp() {
+                    wb = 0;
+                }
+            }
             if (strict != 0) || (wb != 0) {
                 let region: i32 = ut_cjk_region(nodes, attrs, text, oe);
                 if (region >= 0) && (region != ut_region_kr()) {

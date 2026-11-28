@@ -334,6 +334,53 @@ func LbWbBreakWord() int32 {
 	return 3
 }
 
+func LbWbAutoPhrase() int32 {
+	return 4
+}
+
+func lbHiragana(cp int32) int32 {
+	if (cp >= 12353) && (cp <= 12438) {
+		return 1
+	}
+	return 0
+}
+
+func lbPhraseStart(cp int32) int32 {
+	// A kanji (with the iteration mark) or a katakana letter, which a
+	// content word starts with.
+	if (cp >= 19968) && (cp <= 40959) {
+		return 1
+	}
+	if (cp >= 13312) && (cp <= 19903) {
+		return 1
+	}
+	if (cp >= 63744) && (cp <= 64255) {
+		return 1
+	}
+	if cp == 12293 {
+		return 1
+	}
+	if (cp >= 12449) && (cp <= 12538) {
+		return 1
+	}
+	return 0
+}
+
+func LbPhraseBoundary(text *port.Cells, at int32) int32 {
+	textV := text.V
+	// Is there a Japanese phrase boundary between `at` and `at + 1`?
+	if at < 0 {
+		return 0
+	}
+	if (at + 1) >= int32(len(textV)) {
+		return 0
+	}
+	if lbHiragana(textV[at]) == 0 {
+		return 0
+	}
+	return lbPhraseStart(textV[at+1])
+}
+
 func LbTailor(strictness int32, words int32, cjk int32) int32 {
 	// The three inputs as ONE number, because they travel together
 	// through every rule in this file and three parameters on fourteen
@@ -1674,7 +1721,7 @@ func lbBreakBetweenM(tailor int32, text *port.Cells, memo *port.Cells, at int32)
 		}
 		return answer
 	}
-	if LbTailorWords(tailor) == LbWbKeepAll() {
+	if (LbTailorWords(tailor) == LbWbKeepAll()) || ((LbTailorWords(tailor) == LbWbAutoPhrase()) && (LbPhraseBoundary(text, at) == 0)) {
 		if answer == LbOpportunity() {
 			if LbLetterish(lbAtM(tailor, text, memo, at)) == 1 {
 				if LbLetterish(lbAtM(tailor, text, memo, at+1)) == 1 {

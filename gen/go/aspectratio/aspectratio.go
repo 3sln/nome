@@ -48,7 +48,55 @@ func ArFlags(model *port.Cells, box int32) int32 {
 	if (box < 0) || (at >= int32(len(modelV))) {
 		return 0
 	}
+	return modelV[at] & 127
+}
+
+func arRawFlags(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	// Cell 66 whole, the B24 bits (128 and up) with the ratio's.
+	var at int32 = (box * tabledata.TdModelStride()) + 66
+	if (box < 0) || (at >= int32(len(modelV))) {
+		return 0
+	}
 	return modelV[at]
+}
+
+func ArSetSizeContained(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	var at int32 = (box * tabledata.TdModelStride()) + 66
+	if (box < 0) || (at >= int32(len(modelV))) {
+		return 0
+	}
+	if (modelV[at] & 128) == 0 {
+		modelV[at] = (modelV[at] + 128)
+	}
+	return 1
+}
+
+func ArSizeContained(model *port.Cells, box int32) int32 {
+	if (arRawFlags(model, box) & 128) == 128 {
+		return 1
+	}
+	return 0
+}
+
+func ArSetCollapsed(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	var at int32 = (box * tabledata.TdModelStride()) + 66
+	if (box < 0) || (at >= int32(len(modelV))) {
+		return 0
+	}
+	if (modelV[at] & 256) == 0 {
+		modelV[at] = (modelV[at] + 256)
+	}
+	return 1
+}
+
+func ArCollapsed(model *port.Cells, box int32) int32 {
+	if (arRawFlags(model, box) & 256) == 256 {
+		return 1
+	}
+	return 0
 }
 
 func ArContentMin(model *port.Cells, box int32) int32 {
@@ -367,6 +415,7 @@ func ArRowHeight(model *port.Cells, box int32, parent int32) int32 {
 	var content int32 = ArClampContent(model, box, 1, room)
 	var stored int32 = arStyleValue(model, box, 1, content)
 	modelV[row+8] = stored
-	modelV[row+66] = (flags - 1)
+	var raw int32 = arRawFlags(model, box)
+	modelV[row+66] = (raw - 1)
 	return 1
 }

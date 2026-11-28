@@ -100,7 +100,14 @@ public final class Layoutfill {
                 }
             }
         }
-        Blocklayout.bmSetFlexItem(model, row, loNumber(t, rows, el, Usedtext.usFlexGrow(), 0), loNumber(t, rows, el, Usedtext.usFlexShrink(), 1000), basis, Usedtext.utFlexAlign(t, rows, nodes, el));
+        // B24: A LEGACY BOX'S ITEMS NEITHER GROW NOR SHRINK -- their
+        // `-webkit-box-flex` is nought, which nome does not read -- and
+        // its own `flex-direction` and `flex-wrap` are not its orient's.
+        if (Usedtext.utLegacyFlexbox(t, rows, Dom.nodeAt(nodes, el, Dom.nfParent())) == 1) {
+            Blocklayout.bmSetFlexItem(model, row, 0, 0, basis, Usedtext.utFlexAlign(t, rows, nodes, el));
+        } else {
+            Blocklayout.bmSetFlexItem(model, row, loNumber(t, rows, el, Usedtext.usFlexGrow(), 0), loNumber(t, rows, el, Usedtext.usFlexShrink(), 1000), basis, Usedtext.utFlexAlign(t, rows, nodes, el));
+        }
         int dir = Usedtext.utWord(t, rows, el, Usedtext.usFlexDirection(), Kwtable.kwtFlexDirection());
         int wrap = Usedtext.utWord(t, rows, el, Usedtext.usFlexWrap(), Kwtable.kwtFlexWrap());
         int main = Usedlen.ulColumnGap();
@@ -109,6 +116,10 @@ public final class Layoutfill {
             dir = 0;
         }
         if (wrap < 0) {
+            wrap = 0;
+        }
+        if (Usedtext.utLegacyFlexbox(t, rows, el) == 1) {
+            dir = 0;
             wrap = 0;
         }
         if (dir >= 2) {
@@ -779,6 +790,16 @@ public final class Layoutfill {
             int naturalBlock = Geom.gmBlockSize(naturalW, naturalH, mode);
             Aspectratio.arSetNatural(model, row, naturalInline, naturalBlock);
         }
+        // B24: A `size` QUERY CONTAINER IS SIZE-CONTAINED in its block
+        // axis too (css-contain-3 3.1): its automatic block size is an
+        // empty box's, so a block-size query cannot move what it read.
+        if (Usedtext.utContainerType(t, rows, el) == 2) {
+            Aspectratio.arSetSizeContained(model, row);
+        }
+        // B24: `visibility: collapse` (a flex item's strut, css-flexbox-1 4.4).
+        if (Usedtext.utWord(t, rows, el, Usedtext.usVisibility(), Kwtable.kwtVisibility()) == 1) {
+            Aspectratio.arSetCollapsed(model, row);
+        }
         loFlexCells(t, rows, lens, nodes, el, row, model);
         int multicol = loMulticolCells(t, rows, sizes, lens, el, Boxtree.bxAt(boxes, b, Boxtree.bfInner()), Boxtree.bxAt(boxes, b, Boxtree.bfOuter()), row, root, model);
         int cs = loGridLine(t, rows, toks, names, text, el, Usedtext.usGridColumnStart(), 0);
@@ -1428,6 +1449,14 @@ public final class Layoutfill {
         while (f < Display.dpSize()) {
             nome.Port.cellsSet(disp, base + f, nome.Port.cellsAt(out, f));
             f += 1;
+        }
+        // B24: A HORIZONTAL `-webkit-box` IS THE LEGACY FLEXBOX (the
+        // Compatibility Standard), laid out as a row flex container; only
+        // a vertical one stays D1321's clamped flow-root.
+        if (nome.Port.cellsAt(disp, base + Display.dpInner()) == Display.itFlowRoot()) {
+            if (Usedtext.utLegacyFlexbox(t, rows, el) == 1) {
+                nome.Port.cellsSet(disp, base + Display.dpInner(), Display.itFlex());
+            }
         }
         // WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what
         // makes it one (D745); 15.4.1's one prose override, `display`

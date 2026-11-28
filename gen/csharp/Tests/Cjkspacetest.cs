@@ -205,6 +205,25 @@ public static class Cjkspacetest {
         nome.Port.AssertEq(Linebreak.LbBreakBetweenT(keep, text, 0), Linebreak.LbNoBreak(), "keep-all does not");
         nome.Port.AssertEq(Linebreak.LbBreakBetweenT(keep, text, 2), Linebreak.LbOpportunity(), "but the space is still a break");
     }
+    [Xunit.Fact]
+    public static void TestAutoPhraseBreaksBetweenPhrases() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        int keep = Linebreak.LbTailor(0, Linebreak.LbWbKeepAll(), 1);
+        int phrase = Linebreak.LbTailor(0, Linebreak.LbWbAutoPhrase(), 1);
+        nome.Port.CellsPush(text, 26481);
+        nome.Port.CellsPush(text, 20140);
+        nome.Port.CellsPush(text, 12408);
+        nome.Port.CellsPush(text, 34892);
+        nome.Port.CellsPush(text, 12365);
+        nome.Port.CellsPush(text, 12414);
+        nome.Port.AssertEq(Linebreak.LbBreakBetweenT(0, text, 0), Linebreak.LbOpportunity(), "normal breaks between ideographs");
+        nome.Port.AssertEq(Linebreak.LbBreakBetweenT(phrase, text, 0), Linebreak.LbNoBreak(), "auto-phrase keeps 東京 together");
+        nome.Port.AssertEq(Linebreak.LbBreakBetweenT(phrase, text, 1), Linebreak.LbNoBreak(), "and 京へ");
+        nome.Port.AssertEq(Linebreak.LbBreakBetweenT(phrase, text, 2), Linebreak.LbOpportunity(), "but breaks after the particle へ before 行");
+        nome.Port.AssertEq(Linebreak.LbBreakBetweenT(keep, text, 2), Linebreak.LbNoBreak(), "where keep-all does not");
+        nome.Port.AssertEq(Linebreak.LbBreakBetweenT(phrase, text, 3), Linebreak.LbNoBreak(), "and keeps 行き together");
+        nome.Port.AssertEq(Linebreak.LbBreakBetweenT(phrase, text, 4), Linebreak.LbNoBreak(), "and きま");
+    }
     internal static int CjtMarks(nome.Port.Cells st, nome.Port.Cells cps, int value) {
         // 「語」 with each mark's trim half an em (8000 LU), nothing trimmed.
         nome.Port.Cells kinds = nome.Port.NewCells();

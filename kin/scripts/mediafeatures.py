@@ -57,6 +57,21 @@ for d in media["descriptors"]:
         kind, words = FK_KEYWORD, parts
     feats.append((d["name"], kind, words))
 
+# B24: AND THE CONTAINER SIZE FEATURES `@media` HAS NOT GOT, from
+# css-conditional-5's own `@container` descriptors beside the snapshot the
+# property grammars come from: `inline-size` and `block-size` (9.1), which a
+# container query evaluates and no medium supplies -- `md-fill` leaves them
+# absent, so in `@media` they are false. Only the size (`<length>`) ones:
+# `scroll-state()`'s features are not size features.
+import pathlib
+_cond = pathlib.Path(__file__).resolve().parents[2] / "test/props/webref/css-conditional-5.json"
+_have = {f[0] for f in feats}
+for a in json.load(open(_cond))["atrules"]:
+    if a["name"] == "@container":
+        for d in a["descriptors"]:
+            if d["name"] not in _have and d["value"].strip() == "<length>":
+                feats.append((d["name"], FK_LENGTH, []))
+
 feats.sort()
 blob, words_blob, rows, wspans = [], [], [], []
 for name, kind, words in feats:

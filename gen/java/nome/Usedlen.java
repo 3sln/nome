@@ -215,7 +215,47 @@ public final class Usedlen {
         }
         return 0;
     }
-    public static int ulSizeGet(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells um, int root, int vw, int vh, int el) {
+    public static int ulCqHead() {
+        return 4;
+    }
+    public static int ulCqStride() {
+        return 6;
+    }
+    public static int ulCqBase() {
+        return 4;
+    }
+    public static int ulCqCtx(nome.Port.Cells ctx, nome.Port.Cells cqv, nome.Port.Cells nodes, int el) {
+        // B24: the `cq*` units' axes for an element (css-contain-3 6.1):
+        // the inline size of its nearest ancestor query container of
+        // either type, the block size of its nearest `size` one, each the
+        // small viewport's (`ctx-fill`'s) where there is none.
+        int b = ulCqBase();
+        if (nome.Port.cellsLen(cqv) <= (b + ulCqHead())) {
+            return 0;
+        }
+        int nn = nome.Port.cellsAt(cqv, b + 3);
+        int a = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int gotI = 0;
+        int gotB = 0;
+        while ((a >= 0) && ((gotI * gotB) == 0)) {
+            if (a < nn) {
+                int row = (b + ulCqHead()) + (a * ulCqStride());
+                int kind = nome.Port.cellsAt(cqv, row);
+                if ((kind > 0) && (gotI == 0)) {
+                    gotI = 1;
+                    nome.Port.cellsSet(ctx, Cssvalues.cxCqi(), nome.Port.cellsAt(cqv, row + 1));
+                    nome.Port.cellsSet(ctx, Cssvalues.cxCqVertical(), nome.Port.cellsAt(cqv, row + 5));
+                }
+                if ((kind == 2) && (gotB == 0)) {
+                    gotB = 1;
+                    nome.Port.cellsSet(ctx, Cssvalues.cxCqb(), nome.Port.cellsAt(cqv, row + 2));
+                }
+            }
+            a = Dom.nodeAt(nodes, a, Dom.nfParent());
+        }
+        return gotI + gotB;
+    }
+    public static int ulSizeGet(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells um, nome.Port.Cells cqv, int root, int vw, int vh, int el) {
         // THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each
         // host walked by recursion with a memo and now this does, over the
         // table: a declaration is computed WHERE IT WAS WRITTEN, so an
@@ -244,12 +284,12 @@ public final class Usedlen {
         }
         int w = Usedtext.utWriter(rows, el, Usedtext.usFontSize());
         if (w != el) {
-            int inherited = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, w);
+            int inherited = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w);
             nome.Port.cellsSet(sizes, el, inherited);
             return inherited;
         }
         int parent = Dom.nodeAt(nodes, el, Dom.nfParent());
-        int base = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, parent);
+        int base = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, parent);
         int i = Usedtext.utAt(rows, el, Usedtext.usFontSize());
         int size = base;
         if (i >= 0) {
@@ -266,6 +306,7 @@ public final class Usedlen {
                 // A font-relative unit in `font-size` is the PARENT's
                 // font (css-values-4 6.1.1).
                 ulUnitCtx(ctx, um, parent, base);
+                ulCqCtx(ctx, cqv, nodes, el);
                 nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), base);
                 nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
                 int got = Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, n);
@@ -345,7 +386,16 @@ public final class Usedlen {
     public static int ulHyphenZonePlan(nome.Port.Cells lens, int el) {
         return Lengthplans.lpFind(lens, (el * ulPlanCount()) + ulCount());
     }
-    public static int ulFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, nome.Port.Cells um, int root, int vw, int vh) {
+    public static int ulCqRep(nome.Port.Cells share, nome.Port.Cells cqv, int el) {
+        // `sy-rep-of`, but no sharing once containers are measured: a
+        // `cq*` length is a function of the containers around a node,
+        // which its style class does not capture (B24).
+        if (nome.Port.cellsLen(cqv) > (ulCqBase() + ulCqHead())) {
+            return el;
+        }
+        return Styleshare.syRepOf(share, el);
+    }
+    public static int ulFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, nome.Port.Cells um, nome.Port.Cells cqv, int root, int vw, int vh) {
         // Extend `sizes` and `lens` to every node the table has rows for.
         // The four scratch arenas and `ctx` are the host's, handed in once;
         // nothing in them is read after this returns.
@@ -376,19 +426,19 @@ public final class Usedlen {
         nome.Port.cellsFill(sizes, n - first, -1);
         e = first;
         while (e < n) {
-            int rep = Styleshare.syRepOf(share, e);
+            int rep = ulCqRep(share, cqv, e);
             if (rep < e) {
                 int known = nome.Port.cellsAt(sizes, rep);
                 if (known >= 0) {
                     nome.Port.cellsSet(sizes, e, known);
                 }
             }
-            ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, root, vw, vh, e);
+            ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, e);
             e += 1;
         }
         int el = nome.Port.cellsLen(lens) / (ulCount() * ulStride());
         while (el < n) {
-            int lrep = Styleshare.syRepOf(share, el);
+            int lrep = ulCqRep(share, cqv, el);
             int k = 0;
             int late = 0;
             if (lrep < el) {
@@ -423,6 +473,19 @@ public final class Usedlen {
                     Csstokens.cssTokenizeRange(toks, t, lfrom, lto);
                     Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
                     ulUnitCtx(ctx, um, lw, em);
+                    ulCqCtx(ctx, cqv, nodes, lw);
+                    // B24: A PERCENTAGE `letter-spacing` OR
+                    // `word-spacing` IS OF THE ELEMENT'S OWN FONT
+                    // SIZE (css-text-4 8.1/8.2): the computed value
+                    // keeps the percentage, so an inherited 10% is
+                    // this node's em and not its writer's, while
+                    // an `em` in the same `calc()` stays the writer's.
+                    if ((k == ulLetterSpacing()) || (k == ulWordSpacing())) {
+                        if (ulHasPctAt(t, lfrom, lto) == 1) {
+                            nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
+                            nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), ulFontSize(sizes, el, root));
+                        }
+                    }
                     int got = Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks));
                     if (got != Cssvalues.evInvalid()) {
                         sort = got;

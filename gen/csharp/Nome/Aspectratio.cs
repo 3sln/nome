@@ -37,7 +37,47 @@ public static class Aspectratio {
         if ((box < 0) || (at >= nome.Port.CellsLen(model))) {
             return 0;
         }
+        return nome.Port.CellsAt(model, at) & 127;
+    }
+    internal static int ArRawFlags(nome.Port.Cells model, int box) {
+        // Cell 66 whole, the B24 bits (128 and up) with the ratio's.
+        int at = (box * Tabledata.TdModelStride()) + 66;
+        if ((box < 0) || (at >= nome.Port.CellsLen(model))) {
+            return 0;
+        }
         return nome.Port.CellsAt(model, at);
+    }
+    public static int ArSetSizeContained(nome.Port.Cells model, int box) {
+        int at = (box * Tabledata.TdModelStride()) + 66;
+        if ((box < 0) || (at >= nome.Port.CellsLen(model))) {
+            return 0;
+        }
+        if ((nome.Port.CellsAt(model, at) & 128) == 0) {
+            nome.Port.CellsSet(model, at, nome.Port.CellsAt(model, at) + 128);
+        }
+        return 1;
+    }
+    public static int ArSizeContained(nome.Port.Cells model, int box) {
+        if ((ArRawFlags(model, box) & 128) == 128) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ArSetCollapsed(nome.Port.Cells model, int box) {
+        int at = (box * Tabledata.TdModelStride()) + 66;
+        if ((box < 0) || (at >= nome.Port.CellsLen(model))) {
+            return 0;
+        }
+        if ((nome.Port.CellsAt(model, at) & 256) == 0) {
+            nome.Port.CellsSet(model, at, nome.Port.CellsAt(model, at) + 256);
+        }
+        return 1;
+    }
+    public static int ArCollapsed(nome.Port.Cells model, int box) {
+        if ((ArRawFlags(model, box) & 256) == 256) {
+            return 1;
+        }
+        return 0;
     }
     public static int ArContentMin(nome.Port.Cells model, int box) {
         if ((ArFlags(model, box) & 5) == 5) {
@@ -321,7 +361,8 @@ public static class Aspectratio {
         int content = ArClampContent(model, box, 1, room);
         int stored = ArStyleValue(model, box, 1, content);
         nome.Port.CellsSet(model, row + 8, stored);
-        nome.Port.CellsSet(model, row + 66, flags - 1);
+        int raw = ArRawFlags(model, box);
+        nome.Port.CellsSet(model, row + 66, raw - 1);
         return 1;
     }
 }

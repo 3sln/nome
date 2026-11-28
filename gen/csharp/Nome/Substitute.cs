@@ -288,6 +288,58 @@ public static class Substitute {
         }
         return 0;
     }
+    internal static int SuLoneLengthWriter(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, nome.Port.Bytes raw, int depth) {
+        // B24 (P2.18): COMPUTED-VALUE-TIME COERCION IN THE PRODUCTION
+        // HOSTS. A declaration that is one `var()` of a custom property
+        // registered `<length>` or `<length-percentage>` takes that
+        // property's COMPUTED value, an absolute length -- so its relative
+        // units are the custom property's writer's, not this declaration's
+        // (css-properties-values-api-1 2.4). The used lengths resolve a
+        // value where its WRITER is (D1038), so the coercion is the
+        // writer: the custom property's, answered here, or -1 for any other
+        // declaration -- a `var()` among other tokens keeps its own, which
+        // is the gap left.
+        nome.Port.Cells toks = nome.Port.NewCells();
+        Csstokens.CssTokenize(toks, nome.Port.BytesBlob(raw));
+        int n = nome.Port.CellsLen(toks);
+        int j = Custom.VarAt(nome.Port.BytesBlob(raw), toks, 0, n);
+        if (j < 0) {
+            return -1;
+        }
+        int shut = Custom.VarFallbackEnd(toks, j, n);
+        int arg = Custom.VarArg(toks, j, n);
+        int k = 0;
+        if (arg < 0) {
+            return -1;
+        }
+        // Nothing but white space around the one `var()`.
+        while (k < n) {
+            if ((k < j) || (k > shut)) {
+                if (nome.Port.CellsAt(toks, k) != Csstokens.CtWhitespace()) {
+                    return -1;
+                }
+            }
+            k += 3;
+        }
+        int at = nome.Port.CellsAt(toks, arg + 1);
+        int i = Custom.CnFind(cnames, ctext, nome.Port.BytesBlob(raw), at, at + nome.Port.CellsAt(toks, arg + 2));
+        if (i < 0) {
+            return -1;
+        }
+        int ty = Custom.CnSyntaxType(cnames, ctext, Custom.CpKey(i));
+        if ((ty != Grammar.ApiTyLength()) && (ty != Grammar.ApiTyLengthPercentage())) {
+            return -1;
+        }
+        nome.Port.Bytes v = nome.Port.NewBytes();
+        nome.Port.Cells vinfo = nome.Port.NewCells();
+        if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Custom.CpKey(i), depth + 1, v, vinfo) == 0) {
+            return -1;
+        }
+        if (nome.Port.CellsLen(vinfo) < 1) {
+            return -1;
+        }
+        return nome.Port.CellsAt(vinfo, 0);
+    }
     public static int SuValue(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int row, int depth, nome.Port.Bytes @out, nome.Port.Cells info) {
         // A property's computed value on an element as text, with every
         // `var()` gone and the result re-checked (substitute.go's
@@ -381,6 +433,13 @@ public static class Substitute {
         }
         if (ok == 0) {
             return SuUnset(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth, @out, info);
+        }
+        // Not `font-size`, whose writer is read as the size it inherits.
+        if ((Custom.CpIsCustom(row) != 1) && (row != Props.PropFontSize())) {
+            int cw = SuLoneLengthWriter(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, depth);
+            if (cw >= 0) {
+                return SuAnswer(info, cw, r);
+            }
         }
         return SuAnswer(info, at, r);
     }

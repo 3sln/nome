@@ -17,7 +17,9 @@ import (
 	"nome/csstokens"
 	"nome/custom"
 	"nome/dom"
+	"nome/grammar"
 	"nome/port"
+	"nome/props"
 	"nome/propname"
 	"nome/values"
 	"strings"
@@ -256,8 +258,21 @@ func ResolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 		if !ok {
 			return unset(el, row, depth)
 		}
+		// B24 (D1394): a declaration that is ONE `var()` of a custom
+		// property registered `<length>` or `<length-percentage>` takes the
+		// computed value of that property, so its writer -- where its
+		// relative units resolve -- is the custom property's. Not for
+		// `font-size`, whose writer is read as the size it inherits.
+		writer := at
+		if custom.CpIsCustom(row) != 1 && row != props.PropFontSize() {
+			if key, lone := loneRegisteredLength(cnames, ctext, raw); lone {
+				if v := value(at, key, depth+1); !v.Initial {
+					writer = v.At
+				}
+			}
+		}
 		return Resolved{Text: coerced(coerce, row, at, out), Fresh: true,
-			At: at, Row: r}
+			At: writer, Row: r}
 	}
 	// unset is what a declaration invalid at computed-value time becomes:
 	// the property's inherited value if it inherits, its initial value
@@ -281,6 +296,41 @@ func ResolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 		return Resolved{Initial: true, Row: -1}
 	}
 	return value
+}
+
+// loneRegisteredLength answers the key of the custom property a
+// declaration's whole text is one `var()` of, when that property is
+// registered `<length>` or `<length-percentage>` (B24).
+func loneRegisteredLength(cnames, ctext *port.Cells, raw string) (int32, bool) {
+	b := []byte(raw)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	n := port.CellsLen(toks)
+	j := custom.VarAt(b, toks, 0, n)
+	if j < 0 {
+		return 0, false
+	}
+	shut := custom.VarFallbackEnd(toks, j, n)
+	arg := custom.VarArg(toks, j, n)
+	if arg < 0 {
+		return 0, false
+	}
+	for k := int32(0); k < n; k += 3 {
+		if (k < j || k > shut) && port.CellsAt(toks, k) != csstokens.CtWhitespace() {
+			return 0, false
+		}
+	}
+	at := port.CellsAt(toks, arg+1)
+	i := custom.CnFind(cnames, ctext, b, at, at+port.CellsAt(toks, arg+2))
+	if i < 0 {
+		return 0, false
+	}
+	key := custom.CpKey(i)
+	ty := custom.CnSyntaxType(cnames, ctext, key)
+	if ty != grammar.ApiTyLength() && ty != grammar.ApiTyLengthPercentage() {
+		return 0, false
+	}
+	return key, true
 }
 
 // coerced is a registered custom property's COMPUTED value.

@@ -1295,6 +1295,9 @@
 ;;
 ;;   width;height;device-width;device-height;aspect-ratio;
 ;;   device-aspect-ratio;resolution;orientation;portrait;landscape;
+;;   inline-size;block-size;
+;;
+;; the last two a container's only (B24, css-conditional-5 9.1).
 
 (defdata md-device-text
   :emitter kin.lang/flat-array
@@ -1342,7 +1345,8 @@
          118 105 99 101 45 97 115 112 101 99 116 45 114 97 116 105 111 59 114
          101 115 111 108 117 116 105 111 110 59 111 114 105 101 110 116 97 116
          105 111 110 59 112 111 114 116 114 97 105 116 59 108 97 110 100 115 99
-         97 112 101 59]
+         97 112 101 59 105 110 108 105 110 101 45 115 105 122 101 59 98 108
+         111 99 107 45 115 105 122 101 59]
   :accessors {^I32 md-size-len [^I32 ignored]
               ^I32 md-size-byte [^I32 ignored ^I32 i]})
 
@@ -1447,14 +1451,18 @@
     (cells-set out (media-type-slot) (mc-print))
     (return 0)))
 
-(defn ^:pub ^I32 md-container [^:mut ^Cells out ^I32 w ^I32 h]
+(defn ^:pub ^I32 md-container [^:mut ^Cells out ^I32 inl ^I32 blk ^I32 vertical]
   (comment "The medium a CONTAINER query is asked against (D1323): only the")
   (comment "size features css-conditional-5 9.1 gives a query container --")
-  (comment "`width`, `height`, `aspect-ratio`, `orientation` -- for a `w` by")
-  (comment "`h` content box in LayoutUnits, `h` -1 where the container has")
-  (comment "no block-size containment (`inline-size`), so a height test is")
-  (comment "false rather than unknown, `feature-truth`'s absent. Every other")
-  (comment "feature is absent: a device fact is not a container's.")
+  (comment "`width`, `height`, `inline-size`, `block-size` (B24),")
+  (comment "`aspect-ratio`, `orientation` -- for a content box `inl` by `blk`")
+  (comment "in LayoutUnits along the container's own axes, `vertical` 1 where")
+  (comment "its inline axis is vertical. `blk` is -1 where the container has")
+  (comment "no block-size containment (`inline-size`), so a test of that axis")
+  (comment "-- `block-size`, and `height` or `width` whichever it is -- is")
+  (comment "false rather than unknown, `feature-truth`'s absent, and so are")
+  (comment "the ratio and the orientation. Every other feature is absent: a")
+  (comment "device fact is not a container's.")
   (let [^Bytes size (new-bytes)
         ^:mut ^I32 i 0]
     (cells-drop out 0)
@@ -1465,15 +1473,27 @@
     (while (< i (md-size-len 0))
       (do (bytes-push size (md-size-byte 0 i))
           (set i (+ i 1))))
-    (let [^Blob s (bytes-blob size)]
-      (md-set out s 0 w)
-      (if (>= h 0)
-        (do (md-set out s 1 h)
-            (if (> h 0)
-              (md-set out s 4 (i32 (quot (* (i64 w) (i64 1000000)) (i64 h)))))
-            (let [^I32 o (md-word s 7)
-                  ^:mut ^I32 kw (md-word s 8)]
-              (if (> w h)
-                (set kw (md-word s 9)))
-              (md-key out s o (md-end s o) kw (md-end s kw))))))
+    (let [^Blob s (bytes-blob size)
+          ^:mut ^I32 wslot 0
+          ^:mut ^I32 hslot 1]
+      (if (== vertical 1)
+        (do (set wslot 1)
+            (set hslot 0)))
+      (md-set out s 10 inl)
+      (md-set out s wslot inl)
+      (if (>= blk 0)
+        (let [^:mut ^I32 w inl
+              ^:mut ^I32 h blk]
+          (if (== vertical 1)
+            (do (set w blk)
+                (set h inl)))
+          (md-set out s 11 blk)
+          (md-set out s hslot blk)
+          (if (> h 0)
+            (md-set out s 4 (i32 (quot (* (i64 w) (i64 1000000)) (i64 h)))))
+          (let [^I32 o (md-word s 7)
+                ^:mut ^I32 kw (md-word s 8)]
+            (if (> w h)
+              (set kw (md-word s 9)))
+            (md-key out s o (md-end s o) kw (md-end s kw))))))
     (return 0)))

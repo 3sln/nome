@@ -28,7 +28,31 @@
 (defn ^:pub ^I32 ar-flags [^Cells model ^I32 box]
  (let [^I32 at (+ (* box (td-model-stride)) 66)]
   (if (or (< box 0) (>= at (cells-len model))) (return 0))
+  (return (bit-and (cells-at model at) 127))))
+(defn ^I32 ar-raw-flags [^Cells model ^I32 box]
+ (comment "Cell 66 whole, the B24 bits (128 and up) with the ratio's.")
+ (let [^I32 at (+ (* box (td-model-stride)) 66)]
+  (if (or (< box 0) (>= at (cells-len model))) (return 0))
   (return (cells-at model at))))
+;; B24: bit 128 is BLOCK-SIZE CONTAINMENT (css-contain-3 3.1, a `size` query
+;; container): the box's automatic block size is that of a box with no
+;; content. Kept beside the ratio flags, which mask it out.
+(defn ^:pub ^I32 ar-set-size-contained [^:mut ^Cells model ^I32 box]
+ (let [^I32 at (+ (* box (td-model-stride)) 66)]
+  (if (or (< box 0) (>= at (cells-len model))) (return 0))
+  (if (== (bit-and (cells-at model at) 128) 0) (cells-set model at (+ (cells-at model at) 128)))
+  (return 1)))
+(defn ^:pub ^I32 ar-size-contained [^Cells model ^I32 box]
+ (if (== (bit-and (ar-raw-flags model box) 128) 128) (return 1)) (return 0))
+;; AND BIT 256 IS `visibility: collapse` on a flex item (B24, css-flexbox-1
+;; 4.4): a strut of no main size.
+(defn ^:pub ^I32 ar-set-collapsed [^:mut ^Cells model ^I32 box]
+ (let [^I32 at (+ (* box (td-model-stride)) 66)]
+  (if (or (< box 0) (>= at (cells-len model))) (return 0))
+  (if (== (bit-and (cells-at model at) 256) 0) (cells-set model at (+ (cells-at model at) 256)))
+  (return 1)))
+(defn ^:pub ^I32 ar-collapsed [^Cells model ^I32 box]
+ (if (== (bit-and (ar-raw-flags model box) 256) 256) (return 1)) (return 0))
 (defn ^:pub ^I32 ar-content-min [^Cells model ^I32 box]
  (if (== (bit-and (ar-flags model box) 5) 5) (return 1)) (return 0))
 (defn ^I32 ar-size-field [^I32 block] (if (== block 1) (return 8)) (return 9))
@@ -157,4 +181,5 @@
   (if (or (== (sz-is-auto start) 1) (== (sz-is-auto end) 1)) (return 0))
   (let [^I32 edge (ar-edges model box 1) ^I32 room (ar-clamp (- (- (- parent start) end) edge) 0 -1)
         ^I32 content (ar-clamp-content model box 1 room) ^I32 stored (ar-style-value model box 1 content)]
-   (cells-set model (+ row 8) stored) (cells-set model (+ row 66) (- flags 1)))) (return 1))
+   (cells-set model (+ row 8) stored)
+   (let [^I32 raw (ar-raw-flags model box)] (cells-set model (+ row 66) (- raw 1))))) (return 1))

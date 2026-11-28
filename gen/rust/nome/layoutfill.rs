@@ -132,7 +132,14 @@ pub fn lo_flex_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::
             }
         }
     }
-    bm_set_flex_item(model, row, lo_number(t, rows, el, us_flex_grow(), 0), lo_number(t, rows, el, us_flex_shrink(), 1000), basis, ut_flex_align(t, rows, nodes, el));
+    // B24: A LEGACY BOX'S ITEMS NEITHER GROW NOR SHRINK -- their
+    // `-webkit-box-flex` is nought, which nome does not read -- and
+    // its own `flex-direction` and `flex-wrap` are not its orient's.
+    if ut_legacy_flexbox(t, rows, node_at(nodes, el, nf_parent())) == 1 {
+        bm_set_flex_item(model, row, 0, 0, basis, ut_flex_align(t, rows, nodes, el));
+    } else {
+        bm_set_flex_item(model, row, lo_number(t, rows, el, us_flex_grow(), 0), lo_number(t, rows, el, us_flex_shrink(), 1000), basis, ut_flex_align(t, rows, nodes, el));
+    }
     let mut dir: i32 = ut_word(t, rows, el, us_flex_direction(), kwt_flex_direction());
     let mut wrap: i32 = ut_word(t, rows, el, us_flex_wrap(), kwt_flex_wrap());
     let mut main: i32 = ul_column_gap();
@@ -141,6 +148,10 @@ pub fn lo_flex_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::
         dir = 0;
     }
     if wrap < 0 {
+        wrap = 0;
+    }
+    if ut_legacy_flexbox(t, rows, el) == 1 {
+        dir = 0;
         wrap = 0;
     }
     if dir >= 2 {
@@ -811,6 +822,16 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
         let natural_block: i32 = gm_block_size(natural_w, natural_h, mode);
         ar_set_natural(model, row, natural_inline, natural_block);
     }
+    // B24: A `size` QUERY CONTAINER IS SIZE-CONTAINED in its block
+    // axis too (css-contain-3 3.1): its automatic block size is an
+    // empty box's, so a block-size query cannot move what it read.
+    if ut_container_type(t, rows, el) == 2 {
+        ar_set_size_contained(model, row);
+    }
+    // B24: `visibility: collapse` (a flex item's strut, css-flexbox-1 4.4).
+    if ut_word(t, rows, el, us_visibility(), kwt_visibility()) == 1 {
+        ar_set_collapsed(model, row);
+    }
     lo_flex_cells(t, rows, lens, nodes, el, row, model);
     let multicol: i32 = lo_multicol_cells(t, rows, sizes, lens, el, bx_at(boxes, b, bf_inner()), bx_at(boxes, b, bf_outer()), row, root, model);
     let cs: i32 = lo_grid_line(t, rows, toks, names, text, el, us_grid_column_start(), 0);
@@ -1460,6 +1481,14 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
     while f < dp_size() {
         crate::port::cells_set(disp, base + f, crate::port::cells_at(out, f));
         f += 1;
+    }
+    // B24: A HORIZONTAL `-webkit-box` IS THE LEGACY FLEXBOX (the
+    // Compatibility Standard), laid out as a row flex container; only
+    // a vertical one stays D1321's clamped flow-root.
+    if crate::port::cells_at(disp, base + dp_inner()) == it_flow_root() {
+        if ut_legacy_flexbox(t, rows, el) == 1 {
+            crate::port::cells_set(disp, base + dp_inner(), it_flex());
+        }
     }
     // WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what
     // makes it one (D745); 15.4.1's one prose override, `display`

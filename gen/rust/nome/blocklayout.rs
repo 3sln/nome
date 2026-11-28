@@ -1459,7 +1459,8 @@ pub(crate) fn bl_block_size_raw(boxes: &mut crate::port::Cells, kids: &mut crate
     if (sz_is_auto(computed) == 0) && (ar_content_min(model, r#box) == 0) {
         return lu_add(lu_add(lu_clamp(computed), lu_clamp(bm_at(model, r#box, bm_edges_block_start()))), bottom_edge);
     }
-    if aj_last_in_flow(boxes, kids, facts, r#box) == -1 {
+    // B24: BLOCK-SIZE CONTAINMENT is case four whatever the box holds.
+    if (aj_last_in_flow(boxes, kids, facts, r#box) == -1) || (ar_size_contained(model, r#box) == 1) {
         return lu_add(lu_clamp(bm_at(model, r#box, bm_edges_block_start())), bottom_edge);
     }
     if aj_last_parent(boxes, kids, facts, r#box) == 0 {
@@ -7514,6 +7515,16 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
             }
         }
         span_cell += 1;
+    }
+    // B24: A COLLAPSED ROW IS REMOVED (CSS 2.1 17.5.5): no height,
+    // after its cells have sized the columns and the spans. Its
+    // cells inherit the collapse and paint nothing.
+    let mut cr: i32 = 0;
+    while cr < nr {
+        if ar_collapsed(model, crate::port::cells_at(model, rp + cr)) == 1 {
+            crate::port::cells_set(rh, cr, 0);
+        }
+        cr += 1;
     }
     bl_table_height(model, r#box, nr, sy, rh);
     // B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel

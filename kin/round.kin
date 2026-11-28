@@ -35,7 +35,7 @@
 (ns nome.round
   (:require [nome.layoutplans :refer [mp-address mp-flags mp-eval mp-base mp-owned mp-has mp-stretch mp-inline mp-block]]
             [nome.modelmeta :refer [mm-head-at mm-set-base-at]]
-            [nome.aspectratio :refer [ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
+            [nome.aspectratio :refer [ar-collapsed ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
             [nome.lang :refer [I32 Blob Cells new-cells cells-reserve]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-fill cells-append limit-of limit-breach]]
@@ -2960,10 +2960,18 @@
                                 (set hyp hi)))
                             (if (< hyp lo)
                               (set hyp lo))
+                            (comment "B24: A COLLAPSED ITEM IS A STRUT (css-flexbox-1")
+                            (comment "4.4): no main size, nothing to flex, and no")
+                            (comment "edges in the line's sums; its cross size still")
+                            (comment "holds the line open.")
+                            (if (== (ar-collapsed model kid) 1)
+                              (do (set base 0) (set hyp 0) (set lo 0) (set hi 0) (set edges 0)))
                             (cells-push items base)
                             (cells-push items hyp)
-                            (cells-push items (bm-at model kid (bm-flex-grow)))
-                            (cells-push items (bm-at model kid (bm-flex-shrink)))
+                            (if (== (ar-collapsed model kid) 1)
+                              (do (cells-push items 0) (cells-push items 0))
+                              (do (cells-push items (bm-at model kid (bm-flex-grow)))
+                                  (cells-push items (bm-at model kid (bm-flex-shrink)))))
                             (cells-push items lo)
                             (cells-push items hi)
                             (cells-push items edges)

@@ -185,6 +185,11 @@ absolutely-positioned-001.
 `letter-spacing` and `word-spacing` percentages (css-text-4), and
 `word-break: auto-phrase`, are not implemented.
 
+Fixed in B24 (D1394): percentages are of the element's own font size, and
+`auto-phrase` is `keep-all` with a Japanese phrase-boundary rule; the three
+WPT cases (letter-spacing-percent-001, word-spacing-percent-001,
+word-break-auto-phrase-001) pass.
+
 ## B25: print layout leftovers
 
 1. **Margin-box widths:** an `@bottom-left` box with empty content is sized

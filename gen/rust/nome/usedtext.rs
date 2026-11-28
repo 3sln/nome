@@ -3500,6 +3500,24 @@ pub fn ut_line_clamp(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     }
     return 0;
 }
+pub fn ut_legacy_flexbox(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B24: is `el` the Compatibility Standard's LEGACY HORIZONTAL
+    // FLEXBOX -- `display: -webkit-box` or `-webkit-inline-box` whose
+    // `-webkit-box-orient` is `horizontal` (the initial value) or
+    // `inline-axis`? A `vertical` or `block-axis` one stays the
+    // flow-root the `-webkit-line-clamp` idiom clamps (D1321).
+    if el < 0 {
+        return 0;
+    }
+    if ut_word(t, rows, el, us_display(), kwt_legacy_box()) < 0 {
+        return 0;
+    }
+    let o: i32 = ut_word(t, rows, el, us_webkit_box_orient(), kwt_box_orient());
+    if (o == 1) || (o == 3) {
+        return 0;
+    }
+    return 1;
+}
 pub fn ut_clip_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     let from: i32 = ut_from(t, rows, el, us_clip_path());
     let to: i32 = ut_to(t, rows, el, us_clip_path());

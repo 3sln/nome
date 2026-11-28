@@ -1,0 +1,15 @@
+M1 a percentage spacing is of the writer's font size: RED -- rc=1; B24: and an inherited one is each child's, not its writer's | B24: and in a calc() the em is the writer's and the percentage the child's | B24: a percentage word-spacing is of the element's own font size too
+M2 word-spacing keeps no percentage: RED -- rc=1; B24: a percentage word-spacing is of the element's own font size too
+M3 cqw reads the block axis: RED -- rc=1; B24 cq units: cqw is of the container's width | B24 cq units: with no container they are the viewport's | B24 cq units: the nearest container is the one
+M4 any container gives the block axis: RED -- rc=1; B24 cq units: an inline-size container has no block axis to give
+M5 the nearest container is not the first: RED -- rc=1; B24 cq units: the nearest container is the one
+M6 a document with only cq units projects once: RED -- rc=1; B24 cq units: cqw is of the container's width | B24 cq units: and cqi too | B24 cq units: a size container does
+M7 inline-size is not a container feature: RED -- rc=1; B24 @container: inline-size is the container's inline size
+M8 block-size containment is ignored: RED -- rc=1; B24 containment: a size container is as tall as if it were empty
+M9 a horizontal -webkit-box stays a flow-root: RED -- rc=1; B24 legacy -webkit-box: horizontal is a row | B24 legacy -webkit-box: its items do not shrink | B24 legacy -webkit-box: flex-direction does not turn it
+M10 a legacy box's items shrink: RED -- rc=1; B24 legacy -webkit-box: its items do not shrink
+M11 a collapsed flex item keeps its main size: RED -- rc=1; B24 collapse: a collapsed flex item takes no room on the line | B24 collapse: and its cross size holds the line open
+M12 a collapsed table row keeps its height: RED -- rc=1; B24 collapse: a collapsed table row takes no height
+M13 a registered length keeps the declaration's writer: RED -- rc=1; B24 @property: a registered length is computed where it is declared
+M14 auto-phrase finds no phrase: RED -- rc=1; FAIL go | --- FAIL: TestAutoPhraseBreaksBetweenPhrases (0.00s) | FAIL
+M15 auto-phrase is normal: RED -- rc=1; FAIL go | --- FAIL: TestAutoPhraseBreaksBetweenPhrases (0.00s) | FAIL

@@ -7,6 +7,7 @@ use crate::nome::computed::*;
 use crate::nome::csstokens::*;
 use crate::nome::custom::*;
 use crate::nome::dom::*;
+use crate::nome::grammar::*;
 use crate::nome::kwtable::*;
 use crate::nome::pending::*;
 use crate::nome::propname::*;
@@ -299,6 +300,58 @@ pub(crate) fn su_th_rule(style: &mut crate::port::Cells, nodes: &mut crate::port
     }
     return 0;
 }
+pub(crate) fn su_lone_length_writer(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, raw: &mut Vec<u8>, depth: i32) -> i32 {
+    // B24 (P2.18): COMPUTED-VALUE-TIME COERCION IN THE PRODUCTION
+    // HOSTS. A declaration that is one `var()` of a custom property
+    // registered `<length>` or `<length-percentage>` takes that
+    // property's COMPUTED value, an absolute length -- so its relative
+    // units are the custom property's writer's, not this declaration's
+    // (css-properties-values-api-1 2.4). The used lengths resolve a
+    // value where its WRITER is (D1038), so the coercion is the
+    // writer: the custom property's, answered here, or -1 for any other
+    // declaration -- a `var()` among other tokens keeps its own, which
+    // is the gap left.
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(toks, &(raw)[..]);
+    let n: i32 = crate::port::cells_len(toks);
+    let j: i32 = var_at(&(raw)[..], toks, 0, n);
+    if j < 0 {
+        return -1;
+    }
+    let shut: i32 = var_fallback_end(toks, j, n);
+    let arg: i32 = var_arg(toks, j, n);
+    let mut k: i32 = 0;
+    if arg < 0 {
+        return -1;
+    }
+    // Nothing but white space around the one `var()`.
+    while k < n {
+        if (k < j) || (k > shut) {
+            if crate::port::cells_at(toks, k) != ct_whitespace() {
+                return -1;
+            }
+        }
+        k += 3;
+    }
+    let at: i32 = crate::port::cells_at(toks, arg + 1);
+    let i: i32 = cn_find(cnames, ctext, &(raw)[..], at, at + crate::port::cells_at(toks, arg + 2));
+    if i < 0 {
+        return -1;
+    }
+    let ty: i32 = cn_syntax_type(cnames, ctext, cp_key(i));
+    if (ty != api_ty_length()) && (ty != api_ty_length_percentage()) {
+        return -1;
+    }
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let vinfo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, cp_key(i), depth + 1, v, vinfo) == 0 {
+        return -1;
+    }
+    if crate::port::cells_len(vinfo) < 1 {
+        return -1;
+    }
+    return crate::port::cells_at(vinfo, 0);
+}
 pub fn su_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, row: i32, depth: i32, mut out: &mut Vec<u8>, mut info: &mut crate::port::Cells) -> i32 {
     // A property's computed value on an element as text, with every
     // `var()` gone and the result re-checked (substitute.go's
@@ -392,6 +445,13 @@ pub fn su_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, 
     }
     if ok == 0 {
         return su_unset(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth, out, info);
+    }
+    // Not `font-size`, whose writer is read as the size it inherits.
+    if (cp_is_custom(row) != 1) && (row != prop_font_size()) {
+        let cw: i32 = su_lone_length_writer(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, depth);
+        if cw >= 0 {
+            return su_answer(info, cw, r);
+        }
     }
     return su_answer(info, at, r);
 }

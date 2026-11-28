@@ -336,8 +336,8 @@ public static class Stylesharetest {
         }
         nome.Port.AssertEq(Styleshare.SyRep(sy, classes, rows, nodes, n2), n1, "2 takes 1");
         Styleshare.SyCopy(rows, sy, classes, nodes, n2);
-        Usedlen.UlFill(nome.Port.TextBlob("2em"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), sy, nome.Port.NewCells(), 1024, 51200, 38400);
-        Usedlen.UlFill(nome.Port.TextBlob("2em"), rows, nodes, sizes2, lens2, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
+        Usedlen.UlFill(nome.Port.TextBlob("2em"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), sy, nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
+        Usedlen.UlFill(nome.Port.TextBlob("2em"), rows, nodes, sizes2, lens2, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
         nome.Port.AssertEq(Usedlen.UlFontSize(sizes, n1, 1024), 2048, "2em of the root's 16px");
         nome.Port.AssertEq(Usedlen.UlFontSize(sizes, n2, 1024), 2048, "and the copy the same");
         nome.Port.AssertEq(Usedlen.UlFontSize(sizes2, n2, 1024), 2048, "as computing it");

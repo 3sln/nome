@@ -125,10 +125,9 @@
 
 (defn ^I32 boxfill [^Cells rows ^Cells nodes ^:mut ^Cells sizes
                     ^:mut ^Cells lens]
-  (return (ul-fill
-           (text-blob "auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")
+  (return (ul-fill            (text-blob "auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")
            rows nodes sizes lens (new-cells) (new-cells) (new-cells)
-           (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 1024
+           (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 1024
            51200 38400)))
 
 (defn ^I32 edge [^Cells rows ^Cells lens ^I32 el ^I32 base ^I32 term]
@@ -183,10 +182,9 @@
 
 (defn ^I32 fill [^Cells rows ^Cells nodes ^:mut ^Cells sizes
                  ^:mut ^Cells lens]
-  (return (ul-fill
-           (text-blob "medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")
+  (return (ul-fill            (text-blob "medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")
            rows nodes sizes lens (new-cells) (new-cells) (new-cells)
-           (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 1024
+           (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 1024
            51200 38400)))
 
 (defn ^I32 lh [^Cells rows ^Cells lens ^Cells sizes ^I32 el]
@@ -423,10 +421,9 @@
 
 (defn ^I32 remainingfill [^Cells rows ^Cells nodes ^:mut ^Cells sizes
                           ^:mut ^Cells lens]
-  (return (ul-fill
-           (text-blob "10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)")
+  (return (ul-fill            (text-blob "10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)")
            rows nodes sizes lens (new-cells) (new-cells) (new-cells)
-           (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 1024
+           (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 1024
            51200 38400)))
 
 (defn ^I32 rem [^Cells rows ^Cells lens ^I32 el ^I32 k ^I32 what]

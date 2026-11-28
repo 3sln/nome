@@ -126,6 +126,13 @@ func CbBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				wb = 0
 				ow = 2
 			}
+			// B24: `auto-phrase` analyses Japanese and is `normal`
+			// for any other language (css-text-4 5.1).
+			if wb == 4 {
+				if usedtext.UtCjkRegion(nodes, attrs, text, oe) != usedtext.UtRegionJp() {
+					wb = 0
+				}
+			}
 			if (strict != 0) || (wb != 0) {
 				var region int32 = usedtext.UtCjkRegion(nodes, attrs, text, oe)
 				if (region >= 0) && (region != usedtext.UtRegionKr()) {

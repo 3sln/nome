@@ -2726,10 +2726,26 @@ public final class Round {
                             if (hyp < lo) {
                                 hyp = lo;
                             }
+                            // B24: A COLLAPSED ITEM IS A STRUT (css-flexbox-1
+                            // 4.4): no main size, nothing to flex, and no
+                            // edges in the line's sums; its cross size still
+                            // holds the line open.
+                            if (Aspectratio.arCollapsed(model, kid) == 1) {
+                                base = 0;
+                                hyp = 0;
+                                lo = 0;
+                                hi = 0;
+                                edges = 0;
+                            }
                             nome.Port.cellsPush(items, base);
                             nome.Port.cellsPush(items, hyp);
-                            nome.Port.cellsPush(items, Blocklayout.bmAt(model, kid, Blocklayout.bmFlexGrow()));
-                            nome.Port.cellsPush(items, Blocklayout.bmAt(model, kid, Blocklayout.bmFlexShrink()));
+                            if (Aspectratio.arCollapsed(model, kid) == 1) {
+                                nome.Port.cellsPush(items, 0);
+                                nome.Port.cellsPush(items, 0);
+                            } else {
+                                nome.Port.cellsPush(items, Blocklayout.bmAt(model, kid, Blocklayout.bmFlexGrow()));
+                                nome.Port.cellsPush(items, Blocklayout.bmAt(model, kid, Blocklayout.bmFlexShrink()));
+                            }
                             nome.Port.cellsPush(items, lo);
                             nome.Port.cellsPush(items, hi);
                             nome.Port.cellsPush(items, edges);

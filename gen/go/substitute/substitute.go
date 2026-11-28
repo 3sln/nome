@@ -10,6 +10,7 @@ import (
 	"nome/csstokens"
 	"nome/custom"
 	"nome/dom"
+	"nome/grammar"
 	"nome/kwtable"
 	"nome/pending"
 	"nome/port"
@@ -322,6 +323,59 @@ func suThRule(style *port.Cells, nodes *port.Cells, r int32, prop int32) int32 {
 	return 0
 }
 
+func suLoneLengthWriter(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, raw *port.Bytes, depth int32) int32 {
+	// B24 (P2.18): COMPUTED-VALUE-TIME COERCION IN THE PRODUCTION
+	// HOSTS. A declaration that is one `var()` of a custom property
+	// registered `<length>` or `<length-percentage>` takes that
+	// property's COMPUTED value, an absolute length -- so its relative
+	// units are the custom property's writer's, not this declaration's
+	// (css-properties-values-api-1 2.4). The used lengths resolve a
+	// value where its WRITER is (D1038), so the coercion is the
+	// writer: the custom property's, answered here, or -1 for any other
+	// declaration -- a `var()` among other tokens keeps its own, which
+	// is the gap left.
+	var toks *port.Cells = port.NewCells()
+	csstokens.CssTokenize(toks, port.BytesBlob(raw))
+	var n int32 = port.CellsLen(toks)
+	var j int32 = custom.VarAt(port.BytesBlob(raw), toks, 0, n)
+	if j < 0 {
+		return -1
+	}
+	var shut int32 = custom.VarFallbackEnd(toks, j, n)
+	var arg int32 = custom.VarArg(toks, j, n)
+	var k int32 = 0
+	if arg < 0 {
+		return -1
+	}
+	// Nothing but white space around the one `var()`.
+	for k < n {
+		if (k < j) || (k > shut) {
+			if port.CellsAt(toks, k) != csstokens.CtWhitespace() {
+				return -1
+			}
+		}
+		k += 3
+	}
+	var at int32 = port.CellsAt(toks, arg+1)
+	var i int32 = custom.CnFind(cnames, ctext, port.BytesBlob(raw), at, at+port.CellsAt(toks, arg+2))
+	if i < 0 {
+		return -1
+	}
+	var ty int32 = custom.CnSyntaxType(cnames, ctext, custom.CpKey(i))
+	if (ty != grammar.ApiTyLength()) && (ty != grammar.ApiTyLengthPercentage()) {
+		return -1
+	}
+	var v *port.Bytes = port.NewBytes()
+	var vinfo *port.Cells = port.NewCells()
+	if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, custom.CpKey(i), depth+1, v, vinfo) == 0 {
+		return -1
+	}
+	if port.CellsLen(vinfo) < 1 {
+		return -1
+	}
+	return port.CellsAt(vinfo, 0)
+}
+
 func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, row int32, depth int32, out *port.Bytes, info *port.Cells) int32 {
 	// A property's computed value on an element as text, with every
 	// `var()` gone and the result re-checked (substitute.go's
@@ -415,6 +469,13 @@ func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 	}
 	if ok == 0 {
 		return SuUnset(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth, out, info)
+	}
+	// Not `font-size`, whose writer is read as the size it inherits.
+	if (custom.CpIsCustom(row) != 1) && (row != props.PropFontSize()) {
+		var cw int32 = suLoneLengthWriter(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, depth)
+		if cw >= 0 {
+			return suAnswer(info, cw, r)
+		}
 	}
 	return suAnswer(info, at, r)
 }

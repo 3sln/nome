@@ -100,7 +100,14 @@ public static class Layoutfill {
                 }
             }
         }
-        Blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, Usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, Usedtext.UsFlexShrink(), 1000), basis, Usedtext.UtFlexAlign(t, rows, nodes, el));
+        // B24: A LEGACY BOX'S ITEMS NEITHER GROW NOR SHRINK -- their
+        // `-webkit-box-flex` is nought, which nome does not read -- and
+        // its own `flex-direction` and `flex-wrap` are not its orient's.
+        if (Usedtext.UtLegacyFlexbox(t, rows, Dom.NodeAt(nodes, el, Dom.NfParent())) == 1) {
+            Blocklayout.BmSetFlexItem(model, row, 0, 0, basis, Usedtext.UtFlexAlign(t, rows, nodes, el));
+        } else {
+            Blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, Usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, Usedtext.UsFlexShrink(), 1000), basis, Usedtext.UtFlexAlign(t, rows, nodes, el));
+        }
         int dir = Usedtext.UtWord(t, rows, el, Usedtext.UsFlexDirection(), Kwtable.KwtFlexDirection());
         int wrap = Usedtext.UtWord(t, rows, el, Usedtext.UsFlexWrap(), Kwtable.KwtFlexWrap());
         int main = Usedlen.UlColumnGap();
@@ -109,6 +116,10 @@ public static class Layoutfill {
             dir = 0;
         }
         if (wrap < 0) {
+            wrap = 0;
+        }
+        if (Usedtext.UtLegacyFlexbox(t, rows, el) == 1) {
+            dir = 0;
             wrap = 0;
         }
         if (dir >= 2) {
@@ -779,6 +790,16 @@ public static class Layoutfill {
             int naturalBlock = Geom.GmBlockSize(naturalW, naturalH, mode);
             Aspectratio.ArSetNatural(model, row, naturalInline, naturalBlock);
         }
+        // B24: A `size` QUERY CONTAINER IS SIZE-CONTAINED in its block
+        // axis too (css-contain-3 3.1): its automatic block size is an
+        // empty box's, so a block-size query cannot move what it read.
+        if (Usedtext.UtContainerType(t, rows, el) == 2) {
+            Aspectratio.ArSetSizeContained(model, row);
+        }
+        // B24: `visibility: collapse` (a flex item's strut, css-flexbox-1 4.4).
+        if (Usedtext.UtWord(t, rows, el, Usedtext.UsVisibility(), Kwtable.KwtVisibility()) == 1) {
+            Aspectratio.ArSetCollapsed(model, row);
+        }
         LoFlexCells(t, rows, lens, nodes, el, row, model);
         int multicol = LoMulticolCells(t, rows, sizes, lens, el, Boxtree.BxAt(boxes, b, Boxtree.BfInner()), Boxtree.BxAt(boxes, b, Boxtree.BfOuter()), row, root, model);
         int cs = LoGridLine(t, rows, toks, names, text, el, Usedtext.UsGridColumnStart(), 0);
@@ -1428,6 +1449,14 @@ public static class Layoutfill {
         while (f < Display.DpSize()) {
             nome.Port.CellsSet(disp, @base + f, nome.Port.CellsAt(@out, f));
             f += 1;
+        }
+        // B24: A HORIZONTAL `-webkit-box` IS THE LEGACY FLEXBOX (the
+        // Compatibility Standard), laid out as a row flex container; only
+        // a vertical one stays D1321's clamped flow-root.
+        if (nome.Port.CellsAt(disp, @base + Display.DpInner()) == Display.ItFlowRoot()) {
+            if (Usedtext.UtLegacyFlexbox(t, rows, el) == 1) {
+                nome.Port.CellsSet(disp, @base + Display.DpInner(), Display.ItFlex());
+            }
         }
         // WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what
         // makes it one (D745); 15.4.1's one prose override, `display`

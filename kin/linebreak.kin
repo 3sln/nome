@@ -21,7 +21,7 @@
             [nome.graphemes :refer [gr-break-between]]
             [nome.lbtable :refer [lb-range-count lb-range-at lb-low-count
                                   lb-low-at]]
-            [kin.lang :refer [defn return let set while if comment do or
+            [kin.lang :refer [defn return let set while if comment do or and
                               + - * < > <= >= == != quot]]))
 
 ;; --------------------------------------------------------------- the classes
@@ -205,6 +205,36 @@
 ;; `normal` because it IS `normal` to every rule that reads a class, and the
 ;; `overflow-wrap: anywhere` half belongs to whoever asks for the fit.
 (defn ^:pub ^I32 lb-wb-break-word [] (return 3))
+
+;; B24: `auto-phrase` (css-text-4 5.1) is `normal` with language-specific
+;; analysis keeping related words together. For Japanese -- the only language
+;; a caller asks it for -- that is `keep-all` between letters plus a soft wrap
+;; opportunity at each PHRASE (bunsetsu) boundary, which this finds by the
+;; script-transition rule: after a run of hiragana (the particles and verb
+;; endings a phrase ends with) where a kanji or katakana word begins. A
+;; heuristic, as phrase detection is the UA's (Chrome's is a learned model).
+(defn ^:pub ^I32 lb-wb-auto-phrase [] (return 4))
+
+(defn ^I32 lb-hiragana [^I32 cp]
+  (if (and (>= cp 12353) (<= cp 12438)) (return 1))
+  (return 0))
+
+(defn ^I32 lb-phrase-start [^I32 cp]
+  (comment "A kanji (with the iteration mark) or a katakana letter, which a")
+  (comment "content word starts with.")
+  (if (and (>= cp 19968) (<= cp 40959)) (return 1))
+  (if (and (>= cp 13312) (<= cp 19903)) (return 1))
+  (if (and (>= cp 63744) (<= cp 64255)) (return 1))
+  (if (== cp 12293) (return 1))
+  (if (and (>= cp 12449) (<= cp 12538)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 lb-phrase-boundary [^Cells text ^I32 at]
+  (comment "Is there a Japanese phrase boundary between `at` and `at + 1`?")
+  (if (< at 0) (return 0))
+  (if (>= (+ at 1) (cells-len text)) (return 0))
+  (if (== (lb-hiragana (cells-at text at)) 0) (return 0))
+  (return (lb-phrase-start (cells-at text (+ at 1)))))
 
 (defn ^:pub ^I32 lb-tailor [^I32 strictness ^I32 words ^I32 cjk]
   (comment "The three inputs as ONE number, because they travel together")
@@ -1112,7 +1142,9 @@
           (if (== (gr-break-between text at) 1)
             (return (lb-opportunity)))
           (return answer)))
-    (if (== (lb-tailor-words tailor) (lb-wb-keep-all))
+    (if (or (== (lb-tailor-words tailor) (lb-wb-keep-all))
+            (and (== (lb-tailor-words tailor) (lb-wb-auto-phrase))
+                 (== (lb-phrase-boundary text at) 0)))
       (if (== answer (lb-opportunity))
         (if (== (lb-letterish (lb-at-m tailor text memo at)) 1)
           (if (== (lb-letterish (lb-at-m tailor text memo (+ at 1))) 1)

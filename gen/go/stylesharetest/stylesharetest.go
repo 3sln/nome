@@ -346,8 +346,8 @@ func TestUlFillCopiesASharedNode(t *testing.T) {
 	}
 	port.AssertEq(t, styleshare.SyRep(sy, classes, rows, nodes, n2), n1, "2 takes 1")
 	styleshare.SyCopy(rows, sy, classes, nodes, n2)
-	usedlen.UlFill(port.TextBlob("2em"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), sy, port.NewCells(), 1024, 51200, 38400)
-	usedlen.UlFill(port.TextBlob("2em"), rows, nodes, sizes2, lens2, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
+	usedlen.UlFill(port.TextBlob("2em"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), sy, port.NewCells(), port.NewCells(), 1024, 51200, 38400)
+	usedlen.UlFill(port.TextBlob("2em"), rows, nodes, sizes2, lens2, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
 	port.AssertEq(t, usedlen.UlFontSize(sizes, n1, 1024), 2048, "2em of the root's 16px")
 	port.AssertEq(t, usedlen.UlFontSize(sizes, n2, 1024), 2048, "and the copy the same")
 	port.AssertEq(t, usedlen.UlFontSize(sizes2, n2, 1024), 2048, "as computing it")

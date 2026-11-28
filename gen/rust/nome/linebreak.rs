@@ -261,6 +261,48 @@ pub fn lb_wb_break_all() -> i32 {
 pub fn lb_wb_break_word() -> i32 {
     return 3;
 }
+pub fn lb_wb_auto_phrase() -> i32 {
+    return 4;
+}
+pub(crate) fn lb_hiragana(cp: i32) -> i32 {
+    if (cp >= 12353) && (cp <= 12438) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn lb_phrase_start(cp: i32) -> i32 {
+    // A kanji (with the iteration mark) or a katakana letter, which a
+    // content word starts with.
+    if (cp >= 19968) && (cp <= 40959) {
+        return 1;
+    }
+    if (cp >= 13312) && (cp <= 19903) {
+        return 1;
+    }
+    if (cp >= 63744) && (cp <= 64255) {
+        return 1;
+    }
+    if cp == 12293 {
+        return 1;
+    }
+    if (cp >= 12449) && (cp <= 12538) {
+        return 1;
+    }
+    return 0;
+}
+pub fn lb_phrase_boundary(text: &mut crate::port::Cells, at: i32) -> i32 {
+    // Is there a Japanese phrase boundary between `at` and `at + 1`?
+    if at < 0 {
+        return 0;
+    }
+    if (at + 1) >= crate::port::cells_len(text) {
+        return 0;
+    }
+    if lb_hiragana(crate::port::cells_at(text, at)) == 0 {
+        return 0;
+    }
+    return lb_phrase_start(crate::port::cells_at(text, at + 1));
+}
 pub fn lb_tailor(strictness: i32, words: i32, cjk: i32) -> i32 {
     // The three inputs as ONE number, because they travel together
     // through every rule in this file and three parameters on fourteen
@@ -1538,7 +1580,7 @@ pub(crate) fn lb_break_between_m(tailor: i32, text: &mut crate::port::Cells, mem
         }
         return answer;
     }
-    if lb_tailor_words(tailor) == lb_wb_keep_all() {
+    if (lb_tailor_words(tailor) == lb_wb_keep_all()) || ((lb_tailor_words(tailor) == lb_wb_auto_phrase()) && (lb_phrase_boundary(text, at) == 0)) {
         if answer == lb_opportunity() {
             if lb_letterish(lb_at_m(tailor, text, memo, at)) == 1 {
                 if lb_letterish(lb_at_m(tailor, text, memo, at + 1)) == 1 {

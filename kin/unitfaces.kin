@@ -124,14 +124,14 @@
                                ^:mut ^Cells lens ^:mut ^Cells toks
                                ^:mut ^Cells prog ^:mut ^Cells ops
                                ^:mut ^Cells stack ^:mut ^Cells ctx
-                               ^:mut ^Cells split ^Cells share ^I32 root
-                               ^I32 vw ^I32 vh]
+                               ^:mut ^Cells split ^Cells share ^Cells cqv
+                               ^I32 root ^I32 vw ^I32 vh]
   (comment "`ul-fill` with the face table's `ch` and `ex`: every host's and")
   (comment "every synthetic document's door to the used lengths (D1213).")
   (let [^Cells um (new-cells)]
     (uf-metrics faces fdesc fspan t rows nodes (cells-len sizes) um)
     (return (ul-fill t rows nodes sizes lens toks prog ops stack ctx split
-                     share um root vw vh))))
+                     share um cqv root vw vh))))
 
 (defn ^:pub ^I32 uf-stale [^Cells sizes ^Cells nodes ^Cells vp]
   (comment "Whether a document's used lengths want `uf-viewport-fill`: a node")
@@ -162,4 +162,4 @@
           (cells-drop lens 0)))
     (return (uf-used-fill faces fdesc fspan t rows nodes sizes lens (new-cells)
                           (new-cells) (new-cells) (new-cells) (new-cells)
-                          (new-cells) share root w h))))
+                          (new-cells) share vp root w h))))

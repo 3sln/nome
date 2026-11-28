@@ -2756,10 +2756,26 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         if hyp < lo {
                             hyp = lo;
                         }
+                        // B24: A COLLAPSED ITEM IS A STRUT (css-flexbox-1
+                        // 4.4): no main size, nothing to flex, and no
+                        // edges in the line's sums; its cross size still
+                        // holds the line open.
+                        if ar_collapsed(model, kid) == 1 {
+                            base = 0;
+                            hyp = 0;
+                            lo = 0;
+                            hi = 0;
+                            edges = 0;
+                        }
                         crate::port::cells_push(items, base);
                         crate::port::cells_push(items, hyp);
-                        crate::port::cells_push(items, bm_at(model, kid, bm_flex_grow()));
-                        crate::port::cells_push(items, bm_at(model, kid, bm_flex_shrink()));
+                        if ar_collapsed(model, kid) == 1 {
+                            crate::port::cells_push(items, 0);
+                            crate::port::cells_push(items, 0);
+                        } else {
+                            crate::port::cells_push(items, bm_at(model, kid, bm_flex_grow()));
+                            crate::port::cells_push(items, bm_at(model, kid, bm_flex_shrink()));
+                        }
                         crate::port::cells_push(items, lo);
                         crate::port::cells_push(items, hi);
                         crate::port::cells_push(items, edges);

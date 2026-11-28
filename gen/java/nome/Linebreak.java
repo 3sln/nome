@@ -262,6 +262,48 @@ public final class Linebreak {
     public static int lbWbBreakWord() {
         return 3;
     }
+    public static int lbWbAutoPhrase() {
+        return 4;
+    }
+    public static int lbHiragana(int cp) {
+        if ((cp >= 12353) && (cp <= 12438)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lbPhraseStart(int cp) {
+        // A kanji (with the iteration mark) or a katakana letter, which a
+        // content word starts with.
+        if ((cp >= 19968) && (cp <= 40959)) {
+            return 1;
+        }
+        if ((cp >= 13312) && (cp <= 19903)) {
+            return 1;
+        }
+        if ((cp >= 63744) && (cp <= 64255)) {
+            return 1;
+        }
+        if (cp == 12293) {
+            return 1;
+        }
+        if ((cp >= 12449) && (cp <= 12538)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lbPhraseBoundary(nome.Port.Cells text, int at) {
+        // Is there a Japanese phrase boundary between `at` and `at + 1`?
+        if (at < 0) {
+            return 0;
+        }
+        if ((at + 1) >= nome.Port.cellsLen(text)) {
+            return 0;
+        }
+        if (lbHiragana(nome.Port.cellsAt(text, at)) == 0) {
+            return 0;
+        }
+        return lbPhraseStart(nome.Port.cellsAt(text, at + 1));
+    }
     public static int lbTailor(int strictness, int words, int cjk) {
         // The three inputs as ONE number, because they travel together
         // through every rule in this file and three parameters on fourteen
@@ -1539,7 +1581,7 @@ public final class Linebreak {
             }
             return answer;
         }
-        if (lbTailorWords(tailor) == lbWbKeepAll()) {
+        if ((lbTailorWords(tailor) == lbWbKeepAll()) || ((lbTailorWords(tailor) == lbWbAutoPhrase()) && (lbPhraseBoundary(text, at) == 0))) {
             if (answer == lbOpportunity()) {
                 if (lbLetterish(lbAtM(tailor, text, memo, at)) == 1) {
                     if (lbLetterish(lbAtM(tailor, text, memo, at + 1)) == 1) {

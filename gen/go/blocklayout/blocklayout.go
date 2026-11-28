@@ -1649,7 +1649,8 @@ func blBlockSizeRaw(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mode
 	if (sizing.SzIsAuto(computed) == 0) && (aspectratio.ArContentMin(model, box) == 0) {
 		return lu.LuAdd(lu.LuAdd(lu.LuClamp(computed), lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))), bottomEdge)
 	}
-	if adjoin.AjLastInFlow(boxes, kids, facts, box) == -1 {
+	// B24: BLOCK-SIZE CONTAINMENT is case four whatever the box holds.
+	if (adjoin.AjLastInFlow(boxes, kids, facts, box) == -1) || (aspectratio.ArSizeContained(model, box) == 1) {
 		return lu.LuAdd(lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())), bottomEdge)
 	}
 	if adjoin.AjLastParent(boxes, kids, facts, box) == 0 {
@@ -7980,6 +7981,16 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 			}
 		}
 		spanCell += 1
+	}
+	// B24: A COLLAPSED ROW IS REMOVED (CSS 2.1 17.5.5): no height,
+	// after its cells have sized the columns and the spans. Its
+	// cells inherit the collapse and paint nothing.
+	var cr int32 = 0
+	for cr < nr {
+		if aspectratio.ArCollapsed(model, port.CellsAt(model, rp+cr)) == 1 {
+			port.CellsSet(rh, cr, 0)
+		}
+		cr += 1
 	}
 	blTableHeight(model, box, nr, sy, rh)
 	// B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel

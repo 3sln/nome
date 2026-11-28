@@ -1926,8 +1926,11 @@ impl Engine {
     /// loop one level out (D1323); see the Go host.
     fn project_stage(&self, d: &mut Document, m: Medium) -> Projection {
         let mut p = self.project_once(d, m);
+        // B24: a `cq*` length also reads the containers' sizes.
         if !d.sheets.iter_mut().any(|s| cq::cq_any(&mut s.applies) == 1) {
-            return p;
+            if cq::cq_units_in(&d.ut_text) == 0 {
+                return p;
+            }
         }
         for _ in 0..cq::cq_rounds() {
             d.used();
@@ -1935,7 +1938,7 @@ impl Engine {
                 let (boxes, _, _) = d.boxes.as_mut().unwrap();
                 cq::cq_measure(&mut d.cq, &mut d.nodes, boxes, &mut p.frags,
                                &d.ut_text, &mut d.ut_rows, d.cfg.root_font_size,
-                               m.inline, m.first_room)
+                               m.inline, m.first_room, &mut d.vp)
             };
             if changed == 0 {
                 break;

@@ -13,12 +13,13 @@ import (
 	"nome/media"
 	"nome/port"
 	"nome/sheet"
+	"nome/usedlen"
 	"nome/usedtext"
 	"nome/wm"
 )
 
 func CqHead() int32 {
-	return 4
+	return usedlen.UlCqHead()
 }
 
 func CqRounds() int32 {
@@ -30,7 +31,7 @@ func CqRounds() int32 {
 }
 
 func CqStride() int32 {
-	return 5
+	return usedlen.UlCqStride()
 }
 
 func cqHash(t []byte, at int32, end int32) int32 {
@@ -87,12 +88,14 @@ func cqEdge(frags *port.Cells, at int32, k int32) int32 {
 	return v
 }
 
-func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port.Cells, t []byte, rows *port.Cells, root int32, vw int32, vh int32) int32 {
+func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port.Cells, t []byte, rows *port.Cells, root int32, vw int32, vh int32, vp *port.Cells) int32 {
 	fragsV := frags.V
 	// Every query container's type, names and content box from a
 	// projection's fragments -- each element's first -- into `cq`.
 	// Answers 1 when the table changed, which is when the hosts
-	// cascade and project again, and 0 when it is what it was.
+	// cascade and project again, and 0 when it is what it was. The
+	// table is copied into `vp` from `ul-cq-base` on (B24), which is
+	// where the used lengths read their `cq*` units' containers.
 	var nn int32 = dom.NodeCount(nodes)
 	var next *port.Cells = port.NewCells()
 	var names *port.Cells = port.NewCells()
@@ -162,6 +165,7 @@ func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port
 						}
 						port.CellsSet(next, row+1, inl)
 						port.CellsSet(next, row+2, blk)
+						port.CellsSet(next, row+5, wm.WmVertical(fragsV[at+fragment.FfFlow()]))
 					}
 				}
 			}
@@ -202,6 +206,15 @@ func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port
 	}
 	if same == 1 {
 		return 0
+	}
+	for port.CellsLen(vp) < usedlen.UlCqBase() {
+		port.CellsPush(vp, -1)
+	}
+	port.CellsDrop(vp, usedlen.UlCqBase())
+	j = 0
+	for j < port.CellsLen(next) {
+		port.CellsPush(vp, port.CellsAt(next, j))
+		j += 1
 	}
 	port.CellsDrop(cq, 0)
 	j = 0
@@ -328,7 +341,7 @@ func cqOne(cq *port.Cells, nodes *port.Cells, rules *port.Cells, b []byte, toks 
 	if cqV[row] == 2 {
 		h = cqV[row+2]
 	}
-	media.MdContainer(medium, cqV[row+1], h)
+	media.MdContainer(medium, cqV[row+1], h, cqV[row+5])
 	cssvalues.CtxFill(ctx, cqV[0], cqV[0], 0, 0, 0, 0, cqV[1], cqV[2], 0)
 	if media.ParseMedia(prog, port.NewCells(), port.NewCells(), b, toks, from, to) == 0 {
 		return 0
@@ -356,4 +369,30 @@ func CqRuleHolds(cq *port.Cells, applies *port.Cells, rules *port.Cells, b []byt
 		r = sheet.RuleAt(rules, r, sheet.RfParent())
 	}
 	return 1
+}
+
+func CqUnitsIn(t []byte) int32 {
+	// B24: does the computed text hold a `cq*` length -- a digit or a
+	// point, then `cq` and one of `w h i b m`, in either case? A
+	// document whose lengths name a query container projects again
+	// once its containers are measured, as one with `@container`
+	// rules does.
+	var n int32 = port.BlobLen(t)
+	var i int32 = 1
+	for (i + 2) < n {
+		var c int32 = usedtext.UtCqFold(port.BlobU8(t, i))
+		if c == 99 {
+			if usedtext.UtCqFold(port.BlobU8(t, i+1)) == 113 {
+				var p int32 = port.BlobU8(t, i-1)
+				var a int32 = usedtext.UtCqFold(port.BlobU8(t, i+2))
+				if ((p >= 48) && (p <= 57)) || (p == 46) {
+					if ((a == 119) || (a == 104)) || (((a == 105) || (a == 98)) || (a == 109)) {
+						return 1
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
 }

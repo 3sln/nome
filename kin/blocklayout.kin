@@ -38,7 +38,7 @@
             [nome.layoutplans :refer [mp-inline mp-block mp-gaps mp-flags mp-eval mp-base mp-owned]]
             [nome.modelmeta :refer [mm-row-count mm-base-at mm-set-flag-at]]
             [nome.lang :refer [I32 Cells new-cells]]
-            [nome.aspectratio :refer [ar-height ar-width ar-content-min ar-clamp ar-flags ar-block-base ar-flex-block-minimum]]
+            [nome.aspectratio :refer [ar-collapsed ar-size-contained ar-height ar-width ar-content-min ar-clamp ar-flags ar-block-base ar-flex-block-minimum]]
             [nome.replacedsize :refer [nr-inline nr-block nr-fit nr-base]]
             [nome.tablepage :refer [tp-fragments tp-rows tp-caption-tag tp-caption-auto tp-caption-shown tp-caption-host]]
             [nome.tabledata :refer [td-model-stride td-slot td-at td-base
@@ -1541,7 +1541,8 @@
                               (lu-clamp (bm-at model box
                                                (bm-edges-block-start))))
                       bottom-edge)))
-    (if (== (aj-last-in-flow boxes kids facts box) -1)
+    (comment "B24: BLOCK-SIZE CONTAINMENT is case four whatever the box holds.")
+    (if (or (== (aj-last-in-flow boxes kids facts box) -1) (== (ar-size-contained model box) 1))
       (return (lu-add (lu-clamp (bm-at model box (bm-edges-block-start)))
                       bottom-edge)))
     ;; CASE TWO. The last child's bottom margin did not escape, so `inner`
@@ -7786,6 +7787,14 @@
                         (cells-set rh (+ start j) (+ had add)))
                       (set j (+ j 1)))))))
           (set span-cell (+ span-cell 1)))))
+    (comment "B24: A COLLAPSED ROW IS REMOVED (CSS 2.1 17.5.5): no height,")
+    (comment "after its cells have sized the columns and the spans. Its")
+    (comment "cells inherit the collapse and paint nothing.")
+    (let [^:mut ^I32 cr 0]
+      (while (< cr nr)
+        (do (if (== (ar-collapsed model (cells-at model (+ rp cr))) 1)
+              (cells-set rh cr 0))
+            (set cr (+ cr 1)))))
     (bl-table-height model box nr sy rh)
     (comment "B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel")
     (comment "flows (`bl-split-wants`), and a row this fragment continues is")

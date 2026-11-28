@@ -319,7 +319,7 @@
       (let [^Blob lt (bytes-blob mt)]
         (uf-used-fill faces fdesc fspan lt localrows ns sizes lens (new-cells)
                       (new-cells) (new-cells) (new-cells) (new-cells)
-                      (new-cells) (new-cells) root vw vh)
+                      (new-cells) (new-cells) (new-cells) root vw vh)
         (lo-display ns attrs txt lt localrows imgs 1 area pimg (new-cells)
                     (new-cells) disp)
         (set i from)

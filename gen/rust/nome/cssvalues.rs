@@ -410,8 +410,35 @@ pub fn lk_dppx() -> i32 {
 pub fn lk_fr() -> i32 {
     return 32;
 }
+pub fn lk_cqw() -> i32 {
+    return 33;
+}
+pub fn lk_cqh() -> i32 {
+    return 34;
+}
+pub fn lk_cqi() -> i32 {
+    return 35;
+}
+pub fn lk_cqb() -> i32 {
+    return 36;
+}
+pub fn lk_cqmin() -> i32 {
+    return 37;
+}
+pub fn lk_cqmax() -> i32 {
+    return 38;
+}
 pub fn time_limit() -> i32 {
     return 2000000000;
+}
+pub fn is_cq(kind: i32) -> i32 {
+    if kind < lk_cqw() {
+        return 0;
+    }
+    if kind > lk_cqmax() {
+        return 0;
+    }
+    return 1;
 }
 pub fn is_time(kind: i32) -> i32 {
     if kind == lk_s() {
@@ -735,6 +762,29 @@ pub(crate) fn viewport_axis(b: &[u8], at: i32, end: i32) -> i32 {
     }
     return lk_none();
 }
+pub(crate) fn cq_axis(b: &[u8], at: i32, end: i32) -> i32 {
+    // B24: the axis of a container query unit, from the part after
+    // the `cq`.
+    if unit_is3(b, at, end, 119, -1, -1) == 1 {
+        return lk_cqw();
+    }
+    if unit_is3(b, at, end, 104, -1, -1) == 1 {
+        return lk_cqh();
+    }
+    if unit_is3(b, at, end, 105, -1, -1) == 1 {
+        return lk_cqi();
+    }
+    if unit_is3(b, at, end, 98, -1, -1) == 1 {
+        return lk_cqb();
+    }
+    if unit_is3(b, at, end, 109, 105, 110) == 1 {
+        return lk_cqmin();
+    }
+    if unit_is3(b, at, end, 109, 97, 120) == 1 {
+        return lk_cqmax();
+    }
+    return lk_none();
+}
 pub(crate) fn root_relative(b: &[u8], at: i32, end: i32) -> i32 {
     // The font-relative units that take an `r` prefix, from the part
     // after it.
@@ -784,6 +834,14 @@ pub fn unit_kind(b: &[u8], at: i32, end: i32) -> i32 {
     if c0 == 100 {
         if unit_cp(b, at, end, 1) == 118 {
             return viewport_axis(b, unit_skip(b, at, end, 2), end);
+        }
+    }
+    if c0 == 99 {
+        if unit_cp(b, at, end, 1) == 113 {
+            let cq: i32 = cq_axis(b, unit_skip(b, at, end, 2), end);
+            if cq != lk_none() {
+                return cq;
+            }
         }
     }
     if c0 == 114 {
@@ -1531,8 +1589,17 @@ pub fn cx_rel_alpha() -> i32 {
 pub fn cx_rel_mask() -> i32 {
     return 23;
 }
-pub fn ctx_size() -> i32 {
+pub fn cx_cqi() -> i32 {
     return 24;
+}
+pub fn cx_cqb() -> i32 {
+    return 25;
+}
+pub fn cx_cq_vertical() -> i32 {
+    return 26;
+}
+pub fn ctx_size() -> i32 {
+    return 27;
 }
 pub fn ctx_fill(mut ctx: &mut crate::port::Cells, font: i32, root: i32, capx: i32, rcapx: i32, lh: i32, rlh: i32, vw: i32, vh: i32, vertical: i32) -> i32 {
     // The context, from the metrics a caller can actually have.
@@ -1571,6 +1638,16 @@ pub fn ctx_fill(mut ctx: &mut crate::port::Cells, font: i32, root: i32, capx: i3
     crate::port::cells_set(ctx, cx_vw(), vw);
     crate::port::cells_set(ctx, cx_vh(), vh);
     crate::port::cells_set(ctx, cx_vertical(), vertical);
+    // B24: NO QUERY CONTAINER IS THE SMALL VIEWPORT (css-contain-3
+    // 6.1), until `cq-unit-ctx` says otherwise.
+    if vertical == 1 {
+        crate::port::cells_set(ctx, cx_cqi(), vh);
+        crate::port::cells_set(ctx, cx_cqb(), vw);
+    } else {
+        crate::port::cells_set(ctx, cx_cqi(), vw);
+        crate::port::cells_set(ctx, cx_cqb(), vh);
+    }
+    crate::port::cells_set(ctx, cx_cq_vertical(), vertical);
     return 0;
 }
 pub fn vp_width(vp: &mut crate::port::Cells, vw: i32) -> i32 {
@@ -1677,6 +1754,9 @@ pub fn is_length(kind: i32) -> i32 {
     if kind == lk_px() {
         return 1;
     }
+    if is_cq(kind) == 1 {
+        return 1;
+    }
     if kind < lk_em() {
         return 0;
     }
@@ -1712,6 +1792,43 @@ pub fn dim_resolvable(ctx: &mut crate::port::Cells, kind: i32) -> i32 {
     }
     return 1;
 }
+pub(crate) fn resolve_cq(ctx: &mut crate::port::Cells, kind: i32, v: i32) -> i32 {
+    // B24: a container query length, against the context's container
+    // axes (`cx-cqi`, `cx-cqb`: the query containers' inline and block
+    // content sizes, the small viewport's where there is none) and
+    // whether the inline one is vertical (`cx-cq-vertical`).
+    let p: i32 = round_div(v, 100);
+    let ci: i32 = crate::port::cells_at(ctx, cx_cqi());
+    let cb: i32 = crate::port::cells_at(ctx, cx_cqb());
+    if kind == lk_cqi() {
+        return mul_one_signed(p, ci);
+    }
+    if kind == lk_cqb() {
+        return mul_one_signed(p, cb);
+    }
+    if kind == lk_cqw() {
+        if crate::port::cells_at(ctx, cx_cq_vertical()) == 1 {
+            return mul_one_signed(p, cb);
+        }
+        return mul_one_signed(p, ci);
+    }
+    if kind == lk_cqh() {
+        if crate::port::cells_at(ctx, cx_cq_vertical()) == 1 {
+            return mul_one_signed(p, ci);
+        }
+        return mul_one_signed(p, cb);
+    }
+    if kind == lk_cqmin() {
+        if ci < cb {
+            return mul_one_signed(p, ci);
+        }
+        return mul_one_signed(p, cb);
+    }
+    if ci > cb {
+        return mul_one_signed(p, ci);
+    }
+    return mul_one_signed(p, cb);
+}
 pub fn resolve_dim(ctx: &mut crate::port::Cells, kind: i32, v: i32) -> i32 {
     // One literal in 1/64 of a pixel. Only called where
     // `dim-resolvable` says it can be.
@@ -1720,6 +1837,9 @@ pub fn resolve_dim(ctx: &mut crate::port::Cells, kind: i32, v: i32) -> i32 {
     }
     if kind == lk_percent() {
         return lu_clamp(mul_one_signed(v, crate::port::cells_at(ctx, cx_basis())));
+    }
+    if is_cq(kind) == 1 {
+        return resolve_cq(ctx, kind, v);
     }
     if is_viewport(kind) == 1 {
         return resolve_viewport(kind, v, crate::port::cells_at(ctx, cx_vw()), crate::port::cells_at(ctx, cx_vh()), crate::port::cells_at(ctx, cx_vertical()));

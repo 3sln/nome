@@ -1792,7 +1792,7 @@
         ^:mut ^I32 i 0]
     (uf-used-fill faces fdesc fspan tb mrows nodes sizes lens (new-cells)
                   (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
-                  (new-cells) root vw vh)
+                  (new-cells) (new-cells) root vw vh)
     (comment "A CLONE'S FONT SIZE AND LENGTHS ARE THE ONES IT HAD WHERE IT")
     (comment "STOOD, which its own ancestors decided (css-gcpm-3 1.2.1).")
     (let [^I32 np (quot (cells-len pairs) 2)

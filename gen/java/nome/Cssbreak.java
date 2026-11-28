@@ -109,6 +109,13 @@ public final class Cssbreak {
                     wb = 0;
                     ow = 2;
                 }
+                // B24: `auto-phrase` analyses Japanese and is `normal`
+                // for any other language (css-text-4 5.1).
+                if (wb == 4) {
+                    if (Usedtext.utCjkRegion(nodes, attrs, text, oe) != Usedtext.utRegionJp()) {
+                        wb = 0;
+                    }
+                }
                 if ((strict != 0) || (wb != 0)) {
                     int region = Usedtext.utCjkRegion(nodes, attrs, text, oe);
                     if ((region >= 0) && (region != Usedtext.utRegionKr())) {

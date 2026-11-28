@@ -2932,10 +2932,26 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						if hyp < lo {
 							hyp = lo
 						}
+						// B24: A COLLAPSED ITEM IS A STRUT (css-flexbox-1
+						// 4.4): no main size, nothing to flex, and no
+						// edges in the line's sums; its cross size still
+						// holds the line open.
+						if aspectratio.ArCollapsed(model, kid) == 1 {
+							base = 0
+							hyp = 0
+							lo = 0
+							hi = 0
+							edges = 0
+						}
 						port.CellsPush(items, base)
 						port.CellsPush(items, hyp)
-						port.CellsPush(items, blocklayout.BmAt(model, kid, blocklayout.BmFlexGrow()))
-						port.CellsPush(items, blocklayout.BmAt(model, kid, blocklayout.BmFlexShrink()))
+						if aspectratio.ArCollapsed(model, kid) == 1 {
+							port.CellsPush(items, 0)
+							port.CellsPush(items, 0)
+						} else {
+							port.CellsPush(items, blocklayout.BmAt(model, kid, blocklayout.BmFlexGrow()))
+							port.CellsPush(items, blocklayout.BmAt(model, kid, blocklayout.BmFlexShrink()))
+						}
 						port.CellsPush(items, lo)
 						port.CellsPush(items, hi)
 						port.CellsPush(items, edges)

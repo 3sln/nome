@@ -27,12 +27,14 @@
 ;; width and height (a query's `rem` and `vw`), the node count -- then five
 ;; cells a node: the container type (0 none, 1 inline-size, 2 size), the
 ;; content box's inline and block size (LayoutUnits), where its names start
-;; and how many, the names being hashes after the rows.
+;; and how many, the names being hashes after the rows, and (B24) whether the
+;; container's inline axis is vertical. `nome.usedlen` defines the layout and
+;; reads a copy of it, kept in the viewport arena's tail, for the `cq*` units.
 (ns nome.cq
   (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i64 i32 mul64
                                add64 shr64]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
-                               cells-drop blob-u8]]
+                               cells-drop blob-u8 blob-len]]
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.fragment :refer [fr-stride ff-box ff-inline-size
@@ -46,17 +48,18 @@
             [nome.usedtext :refer [ut-at us-container-name ut-cq-fold ut-cq-word-is
                                    ut-cq-space ut-container-type]]
             [nome.conds :refer [cd-applies]]
+            [nome.usedlen :refer [ul-cq-head ul-cq-stride ul-cq-base]]
             [kin.lang :refer [defn return let set while if comment do and or
                               + - * < > <= >= == != quot bit-xor]]))
 
-(defn ^:pub ^I32 cq-head [] (return 4))
+(defn ^:pub ^I32 cq-head [] (return (ul-cq-head)))
 (defn ^:pub ^I32 cq-rounds []
   (comment "How many times the hosts cascade and project again for a")
   (comment "changed table, after the first projection: a container nested")
   (comment "in a container settles a round later than its parent, and a")
   (comment "`size` container's block-size query can move what it measured.")
   (return 4))
-(defn ^:pub ^I32 cq-stride [] (return 5))
+(defn ^:pub ^I32 cq-stride [] (return (ul-cq-stride)))
 
 (defn ^I32 cq-hash [^Blob t ^I32 at ^I32 end]
   (comment "A name's bytes as one number: a `<custom-ident>` is compared")
@@ -101,11 +104,13 @@
 
 (defn ^:pub ^I32 cq-measure [^:mut ^Cells cq ^Cells nodes ^Cells boxes
                              ^Cells frags ^Blob t ^Cells rows ^I32 root
-                             ^I32 vw ^I32 vh]
+                             ^I32 vw ^I32 vh ^:mut ^Cells vp]
   (comment "Every query container's type, names and content box from a")
   (comment "projection's fragments -- each element's first -- into `cq`.")
   (comment "Answers 1 when the table changed, which is when the hosts")
-  (comment "cascade and project again, and 0 when it is what it was.")
+  (comment "cascade and project again, and 0 when it is what it was. The")
+  (comment "table is copied into `vp` from `ul-cq-base` on (B24), which is")
+  (comment "where the used lengths read their `cq*` units' containers.")
   (let [^I32 nn (node-count nodes)
         ^Cells next (new-cells)
         ^Cells names (new-cells)
@@ -168,7 +173,8 @@
                               (if (< inl 0) (set inl 0))
                               (if (< blk 0) (set blk 0))
                               (cells-set next (+ row 1) inl)
-                              (cells-set next (+ row 2) blk))))))))
+                              (cells-set next (+ row 2) blk)
+                              (cells-set next (+ row 5) (wm-vertical (cells-at frags (+ at (ff-flow))))))))))))
               (set f (+ f 1)))))))
     (comment "A CONTAINER WITH NO FRAGMENT (`display: none` inside it, say)")
     (comment "has no size, and is no query container: the specification's")
@@ -197,6 +203,13 @@
             (set j (+ j 1))))
       (if (== same 1)
         (return 0))
+      (while (< (cells-len vp) (ul-cq-base))
+        (cells-push vp -1))
+      (cells-drop vp (ul-cq-base))
+      (set j 0)
+      (while (< j (cells-len next))
+        (do (cells-push vp (cells-at next j))
+            (set j (+ j 1))))
       (cells-drop cq 0)
       (set j 0)
       (while (< j (cells-len next))
@@ -286,7 +299,7 @@
             ^Cells stack (new-cells)]
         (if (== (cells-at cq row) 2)
           (set h (cells-at cq (+ row 2))))
-        (md-container medium (cells-at cq (+ row 1)) h)
+        (md-container medium (cells-at cq (+ row 1)) h (cells-at cq (+ row 5)))
         (ctx-fill ctx (cells-at cq 0) (cells-at cq 0) 0 0 0 0
                   (cells-at cq 1) (cells-at cq 2) 0)
         (if (== (parse-media prog (new-cells) (new-cells) b toks from to) 0)
@@ -309,3 +322,23 @@
                 (return 0))))
           (set r (rule-at rules r (rf-parent)))))
     (return 1)))
+
+(defn ^:pub ^I32 cq-units-in [^Blob t]
+  (comment "B24: does the computed text hold a `cq*` length -- a digit or a")
+  (comment "point, then `cq` and one of `w h i b m`, in either case? A")
+  (comment "document whose lengths name a query container projects again")
+  (comment "once its containers are measured, as one with `@container`")
+  (comment "rules does.")
+  (let [^I32 n (blob-len t)
+        ^:mut ^I32 i 1]
+    (while (< (+ i 2) n)
+      (do (let [^I32 c (ut-cq-fold (blob-u8 t i))]
+            (if (== c 99)
+              (if (== (ut-cq-fold (blob-u8 t (+ i 1))) 113)
+                (let [^I32 p (blob-u8 t (- i 1))
+                      ^I32 a (ut-cq-fold (blob-u8 t (+ i 2)))]
+                  (if (or (and (>= p 48) (<= p 57)) (== p 46))
+                    (if (or (or (== a 119) (== a 104)) (or (or (== a 105) (== a 98)) (== a 109)))
+                      (return 1)))))))
+          (set i (+ i 1))))
+    (return 0)))

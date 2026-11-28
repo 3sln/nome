@@ -1397,7 +1397,8 @@ public final class Document {
     /// Does any sheet hold a rule under `@container` (D1323)?
     boolean containerRules() {
         for (nome.StyleSheet s : sheets) if (nome.Cq.cqAny(s.applies) == 1) return true;
-        return false;
+        // B24: a `cq*` length also reads the containers' sizes.
+        return nome.Cq.cqUnitsIn(utText) == 1;
     }
 
     /// The containers a projection's fragments measured into `cq`, 1 when the
@@ -1406,7 +1407,7 @@ public final class Document {
     int measureContainers(nome.Engine e, nome.Port.Cells frags, nome.Medium m) {
         used();
         if (nome.Cq.cqMeasure(cq, nodes, boxes, frags, utText, utRows, cfg.rootFontSize,
-                m.inline, m.firstRoom) == 0) return 0;
+                m.inline, m.firstRoom, vp) == 0) return 0;
         cascade(e); disp = null; pgen = null; boxBuilt = false;
         return 1;
     }

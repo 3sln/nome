@@ -215,6 +215,25 @@ func TestKeepAllHoldsHangulTogether(t *testing.T) {
 	port.AssertEq(t, linebreak.LbBreakBetweenT(keep, text, 2), linebreak.LbOpportunity(), "but the space is still a break")
 }
 
+func TestAutoPhraseBreaksBetweenPhrases(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var keep int32 = linebreak.LbTailor(0, linebreak.LbWbKeepAll(), 1)
+	var phrase int32 = linebreak.LbTailor(0, linebreak.LbWbAutoPhrase(), 1)
+	port.CellsPush(text, 26481)
+	port.CellsPush(text, 20140)
+	port.CellsPush(text, 12408)
+	port.CellsPush(text, 34892)
+	port.CellsPush(text, 12365)
+	port.CellsPush(text, 12414)
+	port.AssertEq(t, linebreak.LbBreakBetweenT(0, text, 0), linebreak.LbOpportunity(), "normal breaks between ideographs")
+	port.AssertEq(t, linebreak.LbBreakBetweenT(phrase, text, 0), linebreak.LbNoBreak(), "auto-phrase keeps 東京 together")
+	port.AssertEq(t, linebreak.LbBreakBetweenT(phrase, text, 1), linebreak.LbNoBreak(), "and 京へ")
+	port.AssertEq(t, linebreak.LbBreakBetweenT(phrase, text, 2), linebreak.LbOpportunity(), "but breaks after the particle へ before 行")
+	port.AssertEq(t, linebreak.LbBreakBetweenT(keep, text, 2), linebreak.LbNoBreak(), "where keep-all does not")
+	port.AssertEq(t, linebreak.LbBreakBetweenT(phrase, text, 3), linebreak.LbNoBreak(), "and keeps 行き together")
+	port.AssertEq(t, linebreak.LbBreakBetweenT(phrase, text, 4), linebreak.LbNoBreak(), "and きま")
+}
+
 func cjtMarks(st *port.Cells, cps *port.Cells, value int32) int32 {
 	// 「語」 with each mark's trim half an em (8000 LU), nothing trimmed.
 	var kinds *port.Cells = port.NewCells()

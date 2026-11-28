@@ -38,7 +38,47 @@ pub fn ar_flags(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     if (r#box < 0) || (at >= crate::port::cells_len(model)) {
         return 0;
     }
+    return crate::port::cells_at(model, at) & 127;
+}
+pub(crate) fn ar_raw_flags(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Cell 66 whole, the B24 bits (128 and up) with the ratio's.
+    let at: i32 = (r#box * td_model_stride()) + 66;
+    if (r#box < 0) || (at >= crate::port::cells_len(model)) {
+        return 0;
+    }
     return crate::port::cells_at(model, at);
+}
+pub fn ar_set_size_contained(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let at: i32 = (r#box * td_model_stride()) + 66;
+    if (r#box < 0) || (at >= crate::port::cells_len(model)) {
+        return 0;
+    }
+    if (crate::port::cells_at(model, at) & 128) == 0 {
+        crate::port::cells_set(model, at, crate::port::cells_at(model, at) + 128);
+    }
+    return 1;
+}
+pub fn ar_size_contained(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if (ar_raw_flags(model, r#box) & 128) == 128 {
+        return 1;
+    }
+    return 0;
+}
+pub fn ar_set_collapsed(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let at: i32 = (r#box * td_model_stride()) + 66;
+    if (r#box < 0) || (at >= crate::port::cells_len(model)) {
+        return 0;
+    }
+    if (crate::port::cells_at(model, at) & 256) == 0 {
+        crate::port::cells_set(model, at, crate::port::cells_at(model, at) + 256);
+    }
+    return 1;
+}
+pub fn ar_collapsed(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if (ar_raw_flags(model, r#box) & 256) == 256 {
+        return 1;
+    }
+    return 0;
 }
 pub fn ar_content_min(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     if (ar_flags(model, r#box) & 5) == 5 {
@@ -322,6 +362,7 @@ pub fn ar_row_height(mut model: &mut crate::port::Cells, r#box: i32, parent: i32
     let content: i32 = ar_clamp_content(model, r#box, 1, room);
     let stored: i32 = ar_style_value(model, r#box, 1, content);
     crate::port::cells_set(model, row + 8, stored);
-    crate::port::cells_set(model, row + 66, flags - 1);
+    let raw: i32 = ar_raw_flags(model, r#box);
+    crate::port::cells_set(model, row + 66, raw - 1);
     return 1;
 }

@@ -50,7 +50,7 @@
     (mg-box-rows rows mt cache bcand pcand cdt cdx cdb 1 0 16)
     (let [^Blob at (bytes-blob mt)]
       (ul-fill at rows nodes sizes lens (new-cells) (new-cells) (new-cells)
-               (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) root vw vh)
+               (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) root vw vh)
       (lo-display nodes (new-cells) (new-cells) at rows (new-cells) 1 0
                   (new-cells) (new-cells) (new-cells) disp)
       (let [^I32 br (bt-build boxes kids (new-cells) (new-cells) (new-cells)

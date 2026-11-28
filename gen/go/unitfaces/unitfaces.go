@@ -136,12 +136,12 @@ func UfMetrics(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *
 	return asked
 }
 
-func UfUsedFill(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, root int32, vw int32, vh int32) int32 {
+func UfUsedFill(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32) int32 {
 	// `ul-fill` with the face table's `ch` and `ex`: every host's and
 	// every synthetic document's door to the used lengths (D1213).
 	var um *port.Cells = port.NewCells()
 	UfMetrics(faces, fdesc, fspan, t, rows, nodes, port.CellsLen(sizes), um)
-	return usedlen.UlFill(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, root, vw, vh)
+	return usedlen.UlFill(t, rows, nodes, sizes, lens, toks, prog, ops, stack, ctx, split, share, um, cqv, root, vw, vh)
 }
 
 func UfStale(sizes *port.Cells, nodes *port.Cells, vp *port.Cells) int32 {
@@ -176,5 +176,5 @@ func UfViewportFill(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, r
 		port.CellsDrop(sizes, 0)
 		port.CellsDrop(lens, 0)
 	}
-	return UfUsedFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), share, root, w, h)
+	return UfUsedFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), share, vp, root, w, h)
 }

@@ -107,7 +107,7 @@ func box(rows *port.Cells, node int32) int32 {
 }
 
 func boxfill(rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells) int32 {
-	return usedlen.UlFill(port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
+	return usedlen.UlFill(port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
 }
 
 func edge(rows *port.Cells, lens *port.Cells, el int32, base int32, term int32) int32 {
@@ -173,7 +173,7 @@ func build(rows *port.Cells, nodes *port.Cells) int32 {
 }
 
 func fill(rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells) int32 {
-	return usedlen.UlFill(port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
+	return usedlen.UlFill(port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
 }
 
 func lh(rows *port.Cells, lens *port.Cells, sizes *port.Cells, el int32) int32 {
@@ -375,7 +375,7 @@ func remaining(rows *port.Cells) int32 {
 }
 
 func remainingfill(rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells) int32 {
-	return usedlen.UlFill(port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
+	return usedlen.UlFill(port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
 }
 
 func rem(rows *port.Cells, lens *port.Cells, el int32, k int32, what int32) int32 {
