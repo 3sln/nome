@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""B18: a pinned resvg-test-suite subset, nome's SVG input against resvg's PNGs.
+
+A GATE, the WPT ratchet's shape (kin/scripts/reftest) for SVG input. Each case
+is one upstream `tests/<area>/<feature>/<name>.svg` and the `.png` resvg
+committed for it (rendered at 300px wide, crates/resvg/tests/README.md). The
+SVG is the only content of a page exactly the PNG's size: `<img src>` sized
+to the PNG, `@page { size: Wpx Hpx; margin: 0 }`, so the 96 dpi raster of
+nome's PDF and the reference PNG have the same pixel grid.
+
+THE COMPARISON IS TOLERANT, and on purpose: the reference comes from another
+rasterizer (tiny-skia), so antialiased edges differ by construction. A pixel
+DIFFERS when any RGB channel (both sides composited over white) is more than
+`:channel` levels apart; a case MATCHES when no more than `:pixels` of its
+pixels differ. Both bounds are the manifest's, one pair for the whole suite,
+chosen so a shape's antialiased outline passes and a wrong fill, a missing
+element or a shifted shape does not (docs/conformance.md has the
+calibration). A case may not carry its own bound.
+
+THE RATCHET is WPT's: an expected pass that does not match is RED, an expected
+failure (with its reason) that does is reported as NEW PASS, a render error,
+a host disagreement, a bad pin or a missing file is RED whatever the row says.
+The four hosts must write identical PDF bytes; Poppler is the pinned one of
+test/reftests/rasterizer.edn.
+
+    bb resvg                       the gate
+    bb resvg --lint                manifest, pins and dependency audit only
+    bb resvg --shard I/N           stable manifest order, 1-based
+    bb resvg --output PATH         per-case metrics and verdicts as JSON
+    bb resvg --drivers DIR         reuse a `kin/scripts/driver build`
+"""
+from pathlib import Path
+import argparse, hashlib, json, os, platform, re, runpy, shutil, signal, struct, subprocess, tempfile, zlib
+
+REPO = Path(__file__).resolve().parents[2]
+ROOT = REPO / 'test/resvg'
+HOSTS = ('go', 'rust', 'java', 'csharp')
+BASE = 'https://resvg.invalid/'
+ref = runpy.run_path(str(Path(__file__).with_name('reftest')), run_name='resvg_reftest_api')
+run, edn, ppm = ref['run'], ref['edn'], ref['ppm']
+
+
+def png_rgb(data):
+    """Any non-interlaced PNG (grey, RGB, palette, grey+alpha, RGBA; 1-16 bit) as RGB over white."""
+    assert data[:8] == b'\x89PNG\r\n\x1a\n', 'not a PNG'
+    at, idat, plte, trns = 8, bytearray(), None, None
+    while at < len(data):
+        size, kind = struct.unpack_from('>I4s', data, at)
+        body = data[at + 8:at + 8 + size]
+        assert zlib.crc32(data[at + 4:at + 8 + size]) == struct.unpack_from('>I', data, at + 8 + size)[0], 'PNG CRC'
+        at += size + 12
+        if kind == b'IHDR':
+            w, h, depth, ctype, _, _, interlace = struct.unpack('>IIBBBBB', body)
+            assert interlace == 0, 'interlaced PNG'
+        elif kind == b'PLTE': plte = body
+        elif kind == b'tRNS': trns = body
+        elif kind == b'IDAT': idat += body
+        elif kind == b'IEND': break
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[ctype]
+    bpp = max(1, channels * depth // 8)
+    stride = (w * channels * depth + 7) // 8
+    raw = zlib.decompress(bytes(idat))
+    assert len(raw) == (stride + 1) * h, 'PNG sample size'
+    prev = bytearray(stride)
+    out = bytearray()
+    for y in range(h):
+        f = raw[y * (stride + 1)]
+        row = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = row[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            if f == 1: row[i] = (row[i] + a) & 255
+            elif f == 2: row[i] = (row[i] + b) & 255
+            elif f == 3: row[i] = (row[i] + (a + b) // 2) & 255
+            elif f == 4:
+                p = a + b - c; pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                row[i] = (row[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+            elif f: raise ValueError('PNG filter')
+        prev = row
+        if depth == 16:
+            samples = [row[i] for i in range(0, stride, 2)]
+        elif depth == 8:
+            samples = list(row)
+        else:
+            samples = []
+            for byte in row:
+                for s in range(8 - depth, -1, -depth):
+                    samples.append((byte >> s) & ((1 << depth) - 1))
+            samples = samples[:w * channels]
+            if ctype != 3:
+                samples = [v * 255 // ((1 << depth) - 1) for v in samples]
+        for x in range(w):
+            px = samples[x * channels:(x + 1) * channels]
+            if ctype == 0:
+                r = g = bl = px[0]; al = 0 if trns and depth == 8 and px[0] == struct.unpack('>H', trns)[0] else 255
+            elif ctype == 2:
+                r, g, bl = px; al = 255
+            elif ctype == 3:
+                r, g, bl = plte[3 * px[0]:3 * px[0] + 3]; al = trns[px[0]] if trns and px[0] < len(trns) else 255
+            elif ctype == 4:
+                r = g = bl = px[0]; al = px[1]
+            else:
+                r, g, bl, al = px
+            out.extend((v * al + 127) // 255 + 255 - al for v in (r, g, bl))
+    return w, h, bytes(out)
+
+
+def differ(left, right, channel):
+    """Pixels whose largest channel difference exceeds `channel`, and the largest difference."""
+    count = worst = 0
+    for i in range(0, len(left), 3):
+        d = max(abs(left[i] - right[i]), abs(left[i + 1] - right[i + 1]), abs(left[i + 2] - right[i + 2]))
+        if d > worst: worst = d
+        if d > channel: count += 1
+    return count, worst
+
+
+def self_check():
+    def chunk(kind, body):
+        return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body))
+    def png(ctype, depth, rows, extra=b''):
+        head = struct.pack('>IIBBBBB', 2, 1, depth, ctype, 0, 0, 0)
+        return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', head) + extra
+                + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+    rgba = png(6, 8, b'\x00' + bytes([255, 0, 0, 255, 0, 0, 255, 0]))
+    assert png_rgb(rgba) == (2, 1, bytes([255, 0, 0, 255, 255, 255])), 'RGBA over white'
+    pal = png(3, 1, b'\x00\x40', chunk(b'PLTE', bytes([0, 128, 0, 9, 9, 9])))
+    assert png_rgb(pal) == (2, 1, bytes([0, 128, 0, 9, 9, 9])), '1-bit palette'
+    sub = png(2, 8, b'\x01' + bytes([10, 20, 30, 5, 5, 5]))
+    assert png_rgb(sub) == (2, 1, bytes([10, 20, 30, 15, 25, 35])), 'Sub filter'
+    a, b = bytes([0, 0, 0, 255, 255, 255]), bytes([40, 0, 0, 255, 255, 0])
+    assert differ(a, b, 32) == (2, 255) and differ(a, b, 255) == (0, 255), 'channel bound'
+    print('resvg comparator controls PASS', flush=True)
+
+
+def size_of(svg_png):
+    w, h = struct.unpack('>II', svg_png[16:24])
+    return w, h
+
+
+def validate(manifest):
+    assert re.fullmatch('[0-9a-f]{40}', manifest['commit']), 'resvg commit'
+    tol = manifest['tolerance']
+    assert set(tol) == {'channel', 'pixels'} and all(type(v) == int and v >= 0 for v in tol.values()), tol
+    actual = {p.relative_to(ROOT).as_posix() for p in ROOT.rglob('*') if p.is_file() and p.name not in ('MANIFEST.edn', 'README.md')}
+    assert actual == set(manifest['files']), ('resvg file inventory', sorted(actual ^ set(manifest['files']))[:5])
+    for name, digest in manifest['files'].items():
+        assert hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == digest, 'resvg pin: ' + name
+    assert 'LICENSE-MIT' in manifest['files'], 'Missing resvg licence'
+    rows = manifest['tests']
+    names = [r['test'] for r in rows]
+    assert names and len(names) == len(set(names)), 'Empty/duplicate resvg tests'
+    listed = set()
+    for r in rows:
+        assert set(r) <= {'test', 'expect', 'reason'}, ('per-case bounds are not allowed', r)
+        assert r['expect'] in ('pass', 'fail'), r
+        assert r['expect'] == 'pass' or r.get('reason', '').strip(), 'Missing failure reason: ' + r['test']
+        svg = 'tests/' + r['test']
+        assert svg.endswith('.svg') and svg in manifest['files'] and svg[:-4] + '.png' in manifest['files'], r
+        listed |= {svg, svg[:-4] + '.png'}
+        text = (ROOT / svg).read_text(encoding='utf-8')
+        # Self-contained only: no file, font or network the case would fetch.
+        for href in re.findall(r'(?:xlink:)?href\s*=\s*["\']([^"\']*)["\']', text) + re.findall(r'url\(\s*["\']?([^)"\']*)', text):
+            assert href.startswith(('#', 'data:')) or href == '', ('external resource', svg, href)
+        assert not re.search(r'<text\b|@import|<script\b', text), ('text, imports and scripts are out of this subset', svg)
+    assert actual - listed == {'LICENSE-MIT'}, ('unlisted resvg file', sorted(actual - listed - {'LICENSE-MIT'})[:5])
+    return rows
+
+
+def main():
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(SystemExit(143)))
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--drivers', type=Path); p.add_argument('--output', type=Path)
+    p.add_argument('--shard'); p.add_argument('--lint', action='store_true'); p.add_argument('--self-test', action='store_true')
+    a = p.parse_args(); self_check()
+    if a.self_test: return
+    os.chdir(REPO)
+    assert shutil.disk_usage(REPO).free >= 10 * 1024 ** 3, 'STOP disk free below 10 GiB'
+    manifest = edn(ROOT / 'MANIFEST.edn'); rows = validate(manifest); tol = manifest['tolerance']
+    if a.lint: print('resvg manifest/pin audit PASS'); return
+    config = edn(REPO / 'test/reftests/rasterizer.edn')
+    version = subprocess.run(['pdftoppm', '-v'], capture_output=True, check=True).stderr.decode().splitlines()[0]
+    assert version == 'pdftoppm version ' + config['versions'][platform.system()], ('Unpinned rasterizer', version)
+    if a.shard:
+        i, n = map(int, a.shard.split('/')); assert 1 <= i <= n
+        rows = [r for j, r in enumerate(rows) if j % n == i - 1]
+    api = runpy.run_path(str(REPO / 'kin/scripts/acceptance'), run_name='resvg_acceptance_api')
+    drivers = a.drivers or api['build_drivers'](True)
+    for host in HOSTS: assert (drivers / ('render-java' if host == 'java' else 'driver-' + host)).is_file(), host
+    results = []
+    with tempfile.TemporaryDirectory(prefix='nome-resvg-') as tmp:
+        w = Path(tmp)
+        for row in rows:
+            svg = 'tests/' + row['test']
+            reference = png_rgb((ROOT / (svg[:-4] + '.png')).read_bytes())
+            width, height = reference[:2]
+            h = hashlib.sha256(svg.encode()).hexdigest()[:16]
+            source = w / (h + '.html')
+            source.write_text('<!DOCTYPE html><html><head><style>@page{size:%dpx %dpx;margin:0}'
+                              'html,body{margin:0}img{display:block;width:%dpx;height:%dpx}</style></head>'
+                              '<body><img src="%s%s"></body></html>' % (width, height, width, height, BASE, svg),
+                              encoding='utf-8')
+            hashes = {}
+            for host in HOSTS:
+                binary = drivers / ('render-java' if host == 'java' else 'driver-' + host)
+                stream = run([binary, '--stage=render', '--base=' + BASE, '--root=' + str(ROOT), source])
+                cells = stream.split(); data = bytes(map(int, cells[1:]))
+                assert cells and int(cells[0]) == len(data) and data.startswith(b'%PDF-'), ('Malformed PDF', host, svg)
+                hashes[host] = hashlib.sha256(data).hexdigest()
+                if host == 'go': (w / (h + '.pdf')).write_bytes(data)
+            assert len(set(hashes.values())) == 1, ('Host output disagreement', svg, hashes)
+            run(['qpdf', '--check', w / (h + '.pdf')])
+            run(['pdftoppm', '-r', str(config['dpi']), '-aa', 'yes', '-aaVector', 'yes', w / (h + '.pdf'), w / h])
+            pages = sorted(w.glob(h + '-*.ppm'))
+            images = [ppm(x) for x in pages]
+            for x in pages: x.unlink()
+            if len(images) != 1 or images[0][:2] != (width, height):
+                metrics = {'pages': len(images), 'size': [list(i[:2]) for i in images], 'want': [width, height]}
+                matched = False
+            else:
+                count, worst = differ(images[0][2], reference[2], tol['channel'])
+                metrics = {'pixels': count, 'max-difference': worst}
+                matched = count <= tol['pixels']
+            actual = 'pass' if matched else 'fail'
+            regression = row['expect'] == 'pass' and not matched
+            results.append(dict(test=row['test'], expect=row['expect'], actual=actual, metrics=metrics,
+                                pdf_sha256=hashes['go'], regression=regression))
+            label = ('REGRESSION' if regression else 'NEW PASS' if row['expect'] == 'fail' and matched
+                     else 'KNOWN-DIFFERENCE' if not matched else 'PASS')
+            print(label, row['test'], json.dumps(metrics), flush=True)
+    areas = {}
+    for r in results:
+        area = r['test'].split('/')[0]
+        areas.setdefault(area, {'pass': 0, 'fail': 0})[r['actual']] += 1
+    for area, c in sorted(areas.items()):
+        print(f"{area}: {c['pass']}/{c['pass'] + c['fail']} match", flush=True)
+    if a.output:
+        a.output.parent.mkdir(parents=True, exist_ok=True)
+        a.output.write_text(json.dumps(dict(upstream_commit=manifest['commit'], rasterizer=version, tolerance=tol,
+                                            areas=areas, results=results), indent=2) + '\n')
+    assert not any(r['regression'] for r in results), 'pass to fail regression'
+    print('resvg PASS', flush=True)
+
+
+if __name__ == '__main__':
+    try: main()
+    except Exception as e: print('FAIL', e, flush=True); raise

@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""P8.1 (B18): general fragment assertions over the inventory.
+
+A GATE. `bb reftest`, `bb wpt` and `bb textcomplete` say a picture or the
+text is right; none says the FRAGMENT TREE behind it is sane, and a raster
+diff of a misplaced box tells you that pagination changed and never why
+(TESTING.md 1). This gate projects every inventory input -- each tracked
+`test/**/*.html` plus books 3 and 12 -- with the production pipeline and the
+driver's medium (`kin/scripts/fragassert.go`, Go host) and checks seven
+invariants of the placed fragments:
+
+    page-range      every placement is on one of the document's pages
+    page-of         a box's first placed fragment is on Projection.PageOf(box)
+    size            no fragment has a negative inline or block size
+    continuation    a fragment that stopped has a later fragment of its box
+    order           in the page trees a box that finished does not stop again
+    off-page        no fragment with an area lies wholly outside its page box
+    outside-parent  a child's border box is inside its parent's (1px slack),
+                    unless the parent shows a slice band (css-break-3 4.4)
+
+plus `trees`: the page trees could be rebuilt from the child counts.
+
+THE KNOWN LIST, test/fragassert/known.json, names each input allowed a
+nonzero count for a check, the count, and why (`overflow: visible` content
+that legitimately leaves its box, a known engine gap with its ROADMAP batch).
+An input may break a check AT MOST its listed number of times; more, or any
+unlisted break, fails. Fewer is reported (`IMPROVED`) so the list can be
+tightened with `--write`, which rewrites the counts and keeps the reasons; a
+new entry it adds says `TODO`, which the gate refuses until a reason is
+written. Five of the checks are listed for no input today and are, in
+effect, strict.
+
+    bb fragassert                    the gate
+    bb fragassert --shard I/N        a stable 1-based shard of the inventory
+    bb fragassert --only PATH...     these inputs only
+    bb fragassert --write            rewrite known.json's counts (review it)
+    bb fragassert --jobs N           parallel inputs (default 4)
+"""
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+import argparse, hashlib, json, os, shutil, subprocess, sys, tempfile
+
+REPO = Path(__file__).resolve().parents[2]
+KNOWN = REPO / 'test/fragassert/known.json'
+CHECKS = ('page-range', 'page-of', 'size', 'continuation', 'order', 'off-page', 'outside-parent', 'trees')
+BASE = 'https://example.org/d/'
+
+
+def run(args, timeout=600, **kw):
+    return subprocess.run([str(a) for a in args], check=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, timeout=timeout, **kw).stdout
+
+
+def build():
+    """The measuring program, built once a source state into .cache/fragassert/<stamp>."""
+    run([REPO / 'kin/scripts/emit'])
+    stamp = hashlib.sha256()
+    sources = sorted((REPO / 'gen/go').rglob('*.go')) + sorted((REPO / 'host/go').rglob('*.go')) + [REPO / 'kin/scripts/fragassert.go']
+    for s in sources:
+        stamp.update(str(s.relative_to(REPO)).encode() + b'\0' + s.read_bytes())
+    stamp.update(run(['go', 'version']))
+    out = REPO / '.cache/fragassert' / stamp.hexdigest()[:16]
+    binary = out / 'fragassert'
+    if binary.is_file():
+        return binary
+    for old in (REPO / '.cache/fragassert').glob('*') if (REPO / '.cache/fragassert').is_dir() else []:
+        shutil.rmtree(old, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix='nome-fragassert-') as tmp:
+        work = Path(tmp)
+        for m in (REPO / 'gen/go').iterdir():
+            (work / m.name).mkdir()
+            shutil.copy(m / (m.name + '.go'), work / m.name)
+        for h in (REPO / 'host/go').iterdir():
+            if h.is_dir():
+                shutil.copytree(h, work / h.name, dirs_exist_ok=True)
+        (work / 'go.mod').write_text('module nome\n\ngo 1.21\n')
+        shutil.copy(REPO / 'kin/scripts/fragassert.go', work / 'main.go')
+        out.mkdir(parents=True, exist_ok=True)
+        run(['go', 'build', '-trimpath', '-o', binary, '.'], cwd=work, timeout=900)
+    return binary
+
+
+def inventory(work):
+    cases = []
+    for name in run(['git', '-C', REPO, 'ls-files', 'test']).decode().splitlines():
+        if name.endswith('.html'):
+            root = REPO / 'test/acceptance' if name.startswith('test/acceptance/') else REPO / 'test'
+            cases.append((name, REPO / name, root))
+    for n in (3, 12):
+        path = work / ('book-%d.html' % n)
+        path.write_bytes(run(['python3', REPO / 'kin/scripts/benchbook.py', n]))
+        cases.append(('book/%d' % n, path, REPO / 'test'))
+    return cases
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--shard'); p.add_argument('--only', nargs='+'); p.add_argument('--write', action='store_true')
+    p.add_argument('--jobs', type=int, default=4); p.add_argument('--timeout', type=int, default=300)
+    p.add_argument('--output', type=Path)
+    a = p.parse_args()
+    assert shutil.disk_usage(REPO).free >= 10 * 1024 ** 3, 'STOP disk free below 10 GiB'
+    known = json.loads(KNOWN.read_text())
+    for name, row in known.items():
+        assert set(row) <= set(CHECKS), (name, row)
+        for c, entry in row.items():
+            assert type(entry['count']) == int and entry['count'] > 0, (name, c)
+            assert entry.get('reason', '').strip() and entry['reason'] != 'TODO', ('known entry needs a reason', name, c)
+    binary = build()
+    with tempfile.TemporaryDirectory(prefix='nome-fragassert-run-') as tmp:
+        cases = inventory(Path(tmp))
+        names = {c[0] for c in cases}
+        stale = sorted(set(known) - names)
+        assert not stale or a.only or a.shard, ('known.json names inputs the inventory lacks', stale[:5])
+        if a.only:
+            cases = [c for c in cases if c[0] in a.only]
+            assert len(cases) == len(a.only), 'unknown --only input'
+        if a.shard:
+            i, n = map(int, a.shard.split('/')); assert 1 <= i <= n
+            cases = [c for j, c in enumerate(cases) if j % n == i - 1]
+
+        def measure(case):
+            name, path, root = case
+            text = path.read_text(errors='replace')
+            extra = ['extensions=on'] if 'extensions' in text[:4000] and 'textcomplete' in text[:4000] else []
+            try:
+                return name, json.loads(run([binary, BASE, root, path] + extra, timeout=a.timeout)), None
+            except subprocess.CalledProcessError as e:
+                return name, None, 'error: ' + e.stderr.decode(errors='replace').strip()[-300:]
+            except subprocess.TimeoutExpired:
+                return name, None, 'timeout after %ds' % a.timeout
+
+        results, failures, improved = {}, [], []
+        with ThreadPoolExecutor(a.jobs) as ex:
+            for name, got, err in ex.map(measure, cases):
+                if err:
+                    failures.append(name)
+                    print('FAIL', name, err, flush=True)
+                    continue
+                counts = {c: v['count'] for c, v in got['checks'].items()}
+                counts['trees'] = 0 if got['trees'] else 1
+                results[name] = dict(got, counts=counts)
+                allowed = {c: e['count'] for c, e in known.get(name, {}).items()}
+                over = {c: (v, allowed.get(c, 0)) for c, v in counts.items() if v > allowed.get(c, 0)}
+                under = {c: (v, allowed[c]) for c, v in counts.items() if c in allowed and v < allowed[c]}
+                if over:
+                    failures.append(name)
+                    ex_ = {c: got['checks'].get(c, {}).get('examples', []) for c in over}
+                    print('FAIL', name, json.dumps(over), json.dumps(ex_), flush=True)
+                elif under:
+                    improved.append(name)
+                    print('IMPROVED', name, json.dumps(under), flush=True)
+    totals = {c: sum(r['counts'][c] for r in results.values()) for c in CHECKS}
+    inputs_with = {c: sum(1 for r in results.values() if r['counts'][c]) for c in CHECKS}
+    print('inputs', len(results), 'pages', sum(r['pages'] for r in results.values()),
+          'placements', sum(r['placements'] for r in results.values()), flush=True)
+    for c in CHECKS:
+        print('  %-15s %6d breaks in %4d inputs' % (c, totals[c], inputs_with[c]), flush=True)
+    if a.output:
+        a.output.write_text(json.dumps(results, indent=1) + '\n')
+    if a.write:
+        new = {}
+        for name, r in sorted(results.items()):
+            row = {c: {'count': v, 'reason': known.get(name, {}).get(c, {}).get('reason', 'TODO')}
+                   for c, v in r['counts'].items() if v}
+            if row:
+                new[name] = row
+        if a.only or a.shard:
+            merged = {k: v for k, v in known.items() if k not in results}
+            merged.update(new); new = dict(sorted(merged.items()))
+        KNOWN.write_text(json.dumps(new, indent=1, ensure_ascii=False) + '\n')
+        print('wrote', KNOWN, flush=True)
+        return
+    assert not failures, '%d inputs break a fragment assertion beyond test/fragassert/known.json' % len(failures)
+    print('fragassert PASS (%d improved)' % len(improved), flush=True)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as e:
+        print('FAIL', e, flush=True)
+        raise

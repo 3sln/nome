@@ -1,10 +1,23 @@
-# Static reftests and the WPT subset
+# Static reftests, the WPT and resvg subsets, fragment assertions and veraPDF
 
 `bb reftest` renders the 21 feature cases in `test/reftests/<feature>/` and
 all their `<link rel="match">` references through nome. `bb wpt` uses the same
 runner for the pinned subset in `test/wpt/MANIFEST.edn`. Neither gate uses a
 browser or the network. Hosts and engine behavior are unchanged by D1205.
 These small seeds establish executable coverage, not complete CSS conformance.
+
+B18 added three more gates and grew the WPT subset:
+
+| Suite | Gate | Cases | Pass | Expected failures | Other |
+|---|---|---:|---:|---:|---|
+| WPT static reftests | `bb wpt` | 110 | 70 | 38 | 2 font skips; css-gcpm suite skip |
+| resvg test suite (MIT) | `bb resvg` | 67 | 45 | 22 | one suite tolerance |
+| Fragment assertions (P8.1) | `bb fragassert` | 1,197 inputs | 1,130 with no break | 67 inputs with known counts | 3,680 pages |
+| veraPDF over claims | `bb conformsweep` | 400 jobs | 333 compliant | 3 known rule failures | 64 refusals |
+
+Every expected failure, known count and known rule carries a reason that
+names its owning ROADMAP batch. The list is in
+[conformance-findings-2026-11.md](research/conformance-findings-2026-11.md).
 
 Run either gate with `--rasterizer kin` for the bundled 96 dpi rasterizer.
 The runner requires identical PNG bytes from Go, Rust, Java and C#. It decodes
@@ -115,13 +128,15 @@ relative and root-relative resources without network I/O. The HTML input path
 is used; the two installed-CSSTest-font XHTML cases are skipped, and a flex
 XHTML case requiring XML self-closing semantics was excluded during selection.
 
-The manifest names all 14 requested suites. At this pin `css-gcpm` has 20 manual
+The manifest names all 16 requested suites (B18 added css-writing-modes and
+mathml, whose tests live under `mathml/`). At this pin `css-gcpm` has 20 manual
 HTML tests and no `rel=match` tests. Its suite-level skip records that constraint;
 manual tests are not vendored or counted as passing. Two css-fonts cases have
 individual skip reasons because they require installed CSSTest fonts. The
-remaining 24 cases execute. D1207–D1212 diagnosed every D1205 expected
-difference against its specification; each remaining reason states its cause
-and evidence (see the triage below).
+remaining 108 cases execute. D1207–D1212 diagnosed every D1205 expected
+difference against its specification. Each remaining reason states its cause
+and evidence (see the triage below). Each B18 reason starts with its owning
+batch and `B18 triage`.
 
 ## Ratchet and commands
 
@@ -187,18 +202,24 @@ with one stated substitution, used only as evidence.
 Evidence (mutations, gate logs and the four-host inventory) is under
 `docs/research/data/d1207/` to `d1212/`.
 
-## Rates (D1205, updated through D1218; macOS Poppler 26.08.0)
+## Rates (B18; macOS Poppler 26.08.0)
 
-Rates count executed tests; skips are separate. This is a selected smoke subset,
-not a rate over an entire upstream suite.
+Rates count executed tests, and skips are counted separately. This is a
+selected subset, not a rate over an entire upstream suite. D1205 vendored 26
+cases. B18 added 84 cases from the same pinned commit: print-relevant static
+`rel=match` tests from css-page, css-break, css-multicol, css-text,
+css-writing-modes and mathml (the last two are new suites in the runner).
+They were chosen from up to 50 candidates per suite in a Go-only pre-run, so
+that each suite keeps passes as a ratchet and enough documented failures to
+show its gaps.
 
 | Suite | Pass / executed | Rate | Skips |
 |---|---:|---:|---:|
-| css-page | 2 / 2 | 100% | 0 |
-| css-break | 1 / 2 | 50% | 0 |
+| css-page | 10 / 15 | 66.7% | 0 |
+| css-break | 9 / 16 | 56.3% | 0 |
 | css-gcpm | 0 / 0 | N/A | suite: 20 upstream manual tests excluded |
 | css-fonts | 1 / 1 | 100% | 2 |
-| css-text | 2 / 2 | 100% | 0 |
+| css-text | 12 / 17 | 70.6% | 0 |
 | css-tables | 2 / 2 | 100% | 0 |
 | css-flexbox | 0 / 1 | 0% | 0 |
 | css-grid | 2 / 2 | 100% | 0 |
@@ -207,8 +228,15 @@ not a rate over an entire upstream suite.
 | css-values | 1 / 2 | 50% | 0 |
 | css-counter-styles | 2 / 2 | 100% | 0 |
 | css-lists | 2 / 2 | 100% | 0 |
-| css-multicol | 0 / 2 | 0% | 0 |
-| **Total** | **18 / 24** | **75.0%** | **2 cases + 1 suite** |
+| css-multicol | 8 / 15 | 53.3% | 0 |
+| css-writing-modes | 8 / 13 | 61.5% | 0 |
+| mathml | 10 / 16 | 62.5% | 0 |
+| **Total** | **70 / 108** | **64.8%** | **2 cases + 1 suite** |
+
+The 84 added files total 170,673 bytes, pinned by SHA-256 like the rest. The
+whole gate runs in about 3.5 minutes locally (four 50-second shards). The
+selection excluded two candidates whose verdict depends on WPT's default 5in
+by 3in page rather than on the engine.
 
 Local seeds pass 15/15. The runner's controls reject wrong pixels, page counts,
 dimensions, truncated PPMs and regressions. Five mutations disable pixel checks,
@@ -238,3 +266,101 @@ engine bound or pixel budget is dropped or relaxed. Inventory receipts are
 compressed `.json.gz` files; raw gate logs are gzip-compressed too. Summary,
 source fingerprints, five RED mutation receipts and the gcpm audit are alongside
 them in `docs/research/data/d1205/`.
+
+## resvg subset (B18)
+
+`bb resvg` checks SVG input against a pinned subset of
+[resvg's test suite](https://github.com/linebender/resvg) (tag v0.50.0,
+`crates/resvg/tests/tests`, Apache-2.0 OR MIT, taken under MIT;
+`test/resvg/LICENSE-MIT`). It covers 67 cases with no text and no external
+resource, chosen across shapes, painting, paint servers, masking, structure
+and filters. Each case is the upstream `.svg` and the `.png` resvg rendered
+for it at 300 px wide. Nome draws the SVG as an `<img>` exactly the PNG's
+size on a page of that size with no margin. The four hosts must agree on the
+PDF bytes. Poppler (the pinned version) rasterizes it at 96 dpi, and both
+sides are composited over white.
+
+The comparison is tolerant because the reference comes from another
+rasterizer, tiny-skia. A pixel differs when an RGB channel is more than 64
+levels away, and a case matches when at most 400 of its 90,000 pixels differ.
+That pair is the manifest's and covers the whole suite. A case cannot carry
+its own bound. Calibration over 938 candidates: the 1.5 px antialiased image
+frame every resvg test draws differs by 32-64 levels on about 2,400 pixels,
+and by more than 64 on 4. At a 64-level threshold, 598 candidates are within
+400 pixels and 624 within 900. A mutation that draws the same SVG 2 px
+smaller (a 0.7% scale change) turns all 23 passes of a half-suite run RED.
+
+| Area | Match | Expected failures |
+|---|---:|---:|
+| shapes | 9 | 5 |
+| painting | 14 | 6 |
+| paint-servers | 5 | 4 |
+| masking | 6 | 1 |
+| structure | 8 | 3 |
+| filters | 3 | 3 |
+| **Total** | **45** | **22** |
+
+The ratchet is WPT's: an expected pass that does not match is RED, and an
+expected failure that matches prints `NEW PASS`. The largest gap is B17's:
+circles, ellipses and rounded rectangles vanish when drawn at about 250 px or
+more.
+
+## Fragment assertions (B18, P8.1)
+
+`bb fragassert` projects every inventory input (each tracked
+`test/**/*.html`, plus books 3 and 12) with the Go host and the driver's
+medium. It then reads the placement list and the fragment arena. These are
+internal arenas, read through `reflect` in the test program
+`kin/scripts/fragassert.go`, so the host API is unchanged. It checks the
+following on every placed fragment:
+
+| Check | Rule | Breaks / inputs |
+|---|---|---:|
+| page-range | every placement is on one of the document's pages | 0 / 0 |
+| page-of | a box's first placed fragment is on `Projection.PageOf(box)` | 6,054 / 56 |
+| size | no negative inline or block size | 0 / 0 |
+| continuation | a fragment that stopped has a later fragment of its box | 2 / 2 |
+| order | in the page trees, a box that finished does not stop again later | 0 / 0 |
+| off-page | no fragment with an area lies wholly outside its page box | 215 / 7 |
+| outside-parent | a child's border box is inside its parent's, with 1px slack | 177 / 32 |
+| trees | the page trees rebuild from child counts | 1 / 1 |
+
+Overflow that CSS allows is not counted. A child may leave its parent when it
+is a float, positioned or transformed, when it has a negative margin, indent
+or spacing, when the parent's or the child's own size in that axis is not
+`auto` or the parent's overflow is not `visible`, or when the parent shows a
+slice band. A positioned box may also leave the page. Everything else is
+listed per input and per check in `test/fragassert/known.json` with a count
+and a reason. An input may break a check at most that many times, and fewer
+breaks print `IMPROVED`. Three checks have no breaks in any input and are, in
+effect, strict. The run covers 3,680 pages and 144,228 placements, in about
+6 minutes as six shards.
+
+## PDF/A and PDF/UA sweep (B18)
+
+`bb conformsweep` renders the 72 acceptance documents and the 8 driver
+render documents under five claims: PDF/A-1b, PDF/A-2b, PDF/A-3u, PDF/A-2a
+with PDF/UA-1, and PDF/UA-1 alone. veraPDF 1.30.4 validates every file nome
+writes, using the matching flavours (both 2a and ua1 for the combined claim).
+A job nome refuses at preflight writes no file and claims nothing. Such jobs
+are counted and listed in `test/conformsweep/known.json`, so a claim cannot
+turn into a refusal unseen. A written file must be compliant, or its failed
+rules must be listed with a reason.
+
+| Claim | Written | Compliant | Known failures | Refused |
+|---|---:|---:|---:|---:|
+| PDF/A-1b | 61 | 60 | 1 | 19 |
+| PDF/A-2b | 79 | 78 | 1 | 1 |
+| PDF/A-3u | 78 | 77 | 1 | 2 |
+| PDF/A-2a + PDF/UA-1 | 59 | 59 | 0 | 21 |
+| PDF/UA-1 | 59 | 59 | 0 | 21 |
+
+The three failures are B16's: reals beyond PDF/A-1's 32767 limit in one
+document, and a `.notdef` glyph that PDF/A-2b and PDF/A-3u forbid. The
+refusals are correct ones (missing `lang`, missing `<title>`, a Figure
+without alt text, transparency under PDF/A-1, a glyph with no Unicode mapping
+at the u/a levels), apart from five `image-rendering` refusals that B23 could
+avoid. veraPDF is GPLv3+/MPLv2+ and its validation profiles
+([veraPDF-validation-profiles](https://github.com/veraPDF/veraPDF-validation-profiles))
+are CC BY 4.0. Nothing of either is vendored; the gate runs the installed
+tool (`~/.local/bin/verapdf` or `PATH`).

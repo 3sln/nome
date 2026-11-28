@@ -595,6 +595,12 @@
            :task (apply shell "kin/scripts/reftest" *command-line-args*)}
   wpt {:doc "Pinned static WPT CSS reftests with per-suite pass/fail/skip ratchets."
        :task (apply shell "kin/scripts/wpt" *command-line-args*)}
+  conformsweep {:doc "B18: every PDF/A and PDF/UA claim nome makes over the acceptance and driver documents, through veraPDF, with a known-failure ratchet."
+                :task (apply shell "kin/scripts/conformsweep" *command-line-args*)}
+  fragassert {:doc "P8.1 (B18): general fragment assertions (page range, PageOf, sizes, continuations, order, off-page, child in parent) over the inventory, with a known-count ratchet."
+              :task (apply shell "kin/scripts/fragassert" *command-line-args*)}
+  resvg {:doc "B18: a pinned resvg-suite subset, nome's SVG input against resvg's PNGs under one tolerance, with an expected-failure ratchet."
+         :task (apply shell "kin/scripts/resvg" *command-line-args*)}
   fuzz-native {:doc "Bounded local Go native parser/codec/render exploration; --output records the run."
                :task (apply shell "kin/scripts/fuzz-native" *command-line-args*)}
   fuzz-replay {:doc "Committed parser/codec/render failures agree in four hosts under a peak-RSS bound."

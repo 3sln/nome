@@ -56,8 +56,10 @@ def table():
              '## Measured coverage', '',
              'The acceptance corpus is a document-level print comparison, not a CSS test-suite rate.',
              'Both acceptance modes passed 72/72 at D1205 without reference or tolerance changes.',
-             'The selected static WPT subset has 18/24 matches, 6 known differences and two',
-             'installed-font skips; css-gcpm is suite-skipped (manual-only at the pinned commit).',
+             'The selected static WPT subset has 70/108 matches, 38 known differences and two',
+             'installed-font skips (B18); css-gcpm is suite-skipped (manual-only at the pinned commit).',
+             'The resvg subset (`bb resvg`) matches 45 of its 67 SVG cases; every difference is',
+             'listed in [the B18 findings](research/conformance-findings-2026-11.md).',
              'These are macOS Poppler 26.08.0 measurements; Linux 24.02.0 is configured but unexecuted.',
              'The counts below derive from committed expectations, not a new WPT run.', '',
              '| WPT suite | Expected matches / executed | Skipped |', '| --- | ---: | ---: |']

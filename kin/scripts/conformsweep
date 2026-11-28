@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""B18: every PDF/A and PDF/UA claim nome makes over a broad sample, through veraPDF.
+
+A GATE. `bb conform` checks nome's own claim logic (11,004 assertions) and
+`bb engine` runs veraPDF on a handful of hand-made files; neither asks the
+reference validator about ordinary documents. This one renders a sample --
+the 72 acceptance documents and the 8 driver render documents -- under five
+claims and hands every file nome PRODUCED to veraPDF with the matching
+flavour:
+
+    PDF/A-1b             conformance=PDF/A-1b                 veraPDF 1b
+    PDF/A-2b             conformance=PDF/A-2b                 veraPDF 2b
+    PDF/A-3u             conformance=PDF/A-3u                 veraPDF 3u
+    PDF/A-2a+UA-1        conformance=PDF/A-2a, pdf-ua=yes     veraPDF 2a and ua1
+    PDF/UA-1             pdf-ua=yes                           veraPDF ua1
+
+A REFUSAL IS NOT A CLAIM: a job nome refuses at preflight (SPEC 2.3: a
+conformance claim it cannot keep is an error, not a quiet downgrade) writes
+no file, and is counted, not validated. An output that IS written claims the
+profile in its XMP, and must be compliant: every failed veraPDF rule must be
+listed for that document and claim in test/conformsweep/known.json, with the
+reason and the ROADMAP batch that owns it. A rule failing beyond the list
+fails the gate; a listed rule that passes is reported (`IMPROVED`) so the
+list can shrink. Refusals beyond those listed under `refused` also fail, so a
+claim cannot silently turn into a refusal.
+
+The Go driver renders (the four hosts write identical bytes: `bb identity`,
+`bb wpt`); veraPDF is ~/.local/bin/verapdf or the one on PATH. veraPDF is
+GPLv3+/MPLv2+ and its validation profiles are CC BY 4.0; nothing of either is
+vendored -- the gate runs the installed tool.
+
+    bb conformsweep                     the gate
+    bb conformsweep --claim PDF/A-2b    one claim (repeatable)
+    bb conformsweep --output PATH       every verdict and failed rule as JSON
+"""
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+import argparse, json, os, re, runpy, shutil, subprocess, tempfile
+import xml.etree.ElementTree as ET
+
+REPO = Path(__file__).resolve().parents[2]
+KNOWN = REPO / 'test/conformsweep/known.json'
+CLAIMS = {
+    'PDF/A-1b': (['conformance=PDF/A-1b'], ['1b']),
+    'PDF/A-2b': (['conformance=PDF/A-2b'], ['2b']),
+    'PDF/A-3u': (['conformance=PDF/A-3u'], ['3u']),
+    'PDF/A-2a+UA-1': (['conformance=PDF/A-2a', 'pdf-ua=yes'], ['2a', 'ua1']),
+    'PDF/UA-1': (['pdf-ua=yes'], ['ua1']),
+}
+BASE = 'https://example.org/d/'
+
+
+def verapdf():
+    home = Path.home() / '.local/bin/verapdf'
+    found = str(home) if home.is_file() else shutil.which('verapdf')
+    assert found, 'veraPDF is required (not on PATH or ~/.local/bin)'
+    return found
+
+
+def sample():
+    docs = [(p.relative_to(REPO).as_posix(), p, REPO / 'test/acceptance') for p in sorted((REPO / 'test/acceptance').glob('*.html'))]
+    docs += [(p.relative_to(REPO).as_posix(), p, REPO / 'test') for p in sorted((REPO / 'test/driver/render').glob('*.html'))]
+    return docs
+
+
+def validate(tool, flavour, pdfs):
+    """{pdf path: (compliant, sorted failed rule ids)} from one veraPDF run."""
+    out = subprocess.run([tool, '--flavour', flavour] + [str(p) for p in pdfs], stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, timeout=1800).stdout
+    root = ET.fromstring(out[out.index(b'<?xml'):] if b'<?xml' in out else out)
+    verdicts = {}
+    for job in root.iter('job'):
+        name = job.find('item/name').text
+        report = job.find('validationReport')
+        if report is None:
+            verdicts[name] = (False, ['no report: ' + (job.findtext('taskException/exceptionMessage') or 'job failed')])
+            continue
+        failed = sorted({'%s %s-%s' % (r.get('specification'), r.get('clause'), r.get('testNumber'))
+                         for r in report.iter('rule') if r.get('status') == 'failed'})
+        verdicts[name] = (report.get('isCompliant') == 'true', failed)
+    return verdicts
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--claim', action='append', choices=sorted(CLAIMS)); p.add_argument('--drivers', type=Path)
+    p.add_argument('--output', type=Path); p.add_argument('--jobs', type=int, default=4)
+    a = p.parse_args()
+    assert shutil.disk_usage(REPO).free >= 10 * 1024 ** 3, 'STOP disk free below 10 GiB'
+    known = json.loads(KNOWN.read_text())
+    for claim, rows in known.items():
+        assert claim in CLAIMS, claim
+        for doc, row in rows.items():
+            assert row.get('reason', '').strip(), ('known entry needs a reason', claim, doc)
+            assert row.get('refused') is True or row.get('rules'), (claim, doc)
+    tool = verapdf()
+    api = runpy.run_path(str(REPO / 'kin/scripts/acceptance'), run_name='conformsweep_api')
+    drivers = a.drivers or api['build_drivers'](False)
+    driver = drivers / 'driver-go'
+    docs = sample()
+    results, failures, improved = {}, [], []
+    with tempfile.TemporaryDirectory(prefix='nome-conformsweep-') as tmp:
+        w = Path(tmp)
+        for claim in a.claim or sorted(CLAIMS):
+            settings, flavours = CLAIMS[claim]
+            expected = known.get(claim, {})
+
+            def render(doc):
+                name, path, root = doc
+                pdf = w / (re.sub(r'[^A-Za-z0-9]+', '_', claim + '_' + name) + '.pdf')
+                r = subprocess.run([driver, '--stage=render', '--base=' + BASE, '--root=' + str(root)]
+                                   + ['--setting=' + s for s in settings] + [path],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+                if r.returncode:
+                    lines = [l for l in r.stderr.decode(errors='replace').splitlines() if l.strip()]
+                    return name, None, (lines[0] if lines else 'exit %d' % r.returncode)[:300]
+                cells = r.stdout.split(); data = bytes(map(int, cells[1:]))
+                assert int(cells[0]) == len(data) and data.startswith(b'%PDF-'), ('malformed PDF', name)
+                pdf.write_bytes(data)
+                return name, pdf, None
+
+            with ThreadPoolExecutor(a.jobs) as ex:
+                rendered = list(ex.map(render, docs))
+            made = {name: pdf for name, pdf, _ in rendered if pdf}
+            for name, pdf, err in rendered:
+                if pdf:
+                    continue
+                results.setdefault(claim, {})[name] = {'refused': err}
+                if not expected.get(name, {}).get('refused'):
+                    failures.append((claim, name)); print('FAIL', claim, name, 'refused:', err, flush=True)
+            verdicts = {}
+            for flavour in flavours:
+                for path, v in validate(tool, flavour, list(made.values())).items():
+                    verdicts.setdefault(Path(path).name, {})[flavour] = v
+            for name, pdf in made.items():
+                got = verdicts.get(pdf.name, {})
+                failed = sorted({rule for f in flavours for rule in got.get(f, (False, ['no verdict']))[1]})
+                compliant = all(got.get(f, (False,))[0] for f in flavours)
+                results.setdefault(claim, {})[name] = {'compliant': compliant, 'failed': failed}
+                allowed = set(expected.get(name, {}).get('rules', []))
+                if expected.get(name, {}).get('refused'):
+                    failures.append((claim, name)); print('FAIL', claim, name, 'was a listed refusal and now renders', flush=True)
+                elif set(failed) - allowed:
+                    failures.append((claim, name)); print('FAIL', claim, name, sorted(set(failed) - allowed), flush=True)
+                elif allowed - set(failed):
+                    improved.append((claim, name)); print('IMPROVED', claim, name, sorted(allowed - set(failed)), flush=True)
+                elif failed:
+                    print('KNOWN-RULE', claim, name, failed, flush=True)
+            rows = results.get(claim, {})
+            print('%s: %d rendered, %d compliant, %d with known failures, %d refused' % (
+                claim, len(made), sum(1 for r in rows.values() if r.get('compliant')),
+                sum(1 for r in rows.values() if 'failed' in r and r['failed']),
+                sum(1 for r in rows.values() if 'refused' in r)), flush=True)
+    if a.output:
+        a.output.write_text(json.dumps(results, indent=1) + '\n')
+    assert not failures, '%d claims fail beyond test/conformsweep/known.json' % len(failures)
+    print('conformsweep PASS (%d improved)' % len(improved), flush=True)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as e:
+        print('FAIL', e, flush=True)
+        raise

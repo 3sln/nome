@@ -10,15 +10,17 @@ and [conformance](conformance.md) before relying on a feature.
 
 The acceptance corpus is a document-level print comparison, not a CSS test-suite rate.
 Both acceptance modes passed 72/72 at D1205 without reference or tolerance changes.
-The selected static WPT subset has 18/24 matches, 6 known differences and two
-installed-font skips; css-gcpm is suite-skipped (manual-only at the pinned commit).
+The selected static WPT subset has 70/108 matches, 38 known differences and two
+installed-font skips (B18); css-gcpm is suite-skipped (manual-only at the pinned commit).
+The resvg subset (`bb resvg`) matches 45 of its 67 SVG cases; every difference is
+listed in [the B18 findings](research/conformance-findings-2026-11.md).
 These are macOS Poppler 26.08.0 measurements; Linux 24.02.0 is configured but unexecuted.
 The counts below derive from committed expectations, not a new WPT run.
 
 | WPT suite | Expected matches / executed | Skipped |
 | --- | ---: | ---: |
 | css-backgrounds | 1 / 2 | 0 |
-| css-break | 1 / 2 | 0 |
+| css-break | 9 / 16 | 0 |
 | css-color | 2 / 2 | 0 |
 | css-counter-styles | 2 / 2 | 0 |
 | css-flexbox | 0 / 1 | 0 |
@@ -26,11 +28,13 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-gcpm | 0 / 0 | suite |
 | css-grid | 2 / 2 | 0 |
 | css-lists | 2 / 2 | 0 |
-| css-multicol | 0 / 2 | 0 |
-| css-page | 2 / 2 | 0 |
+| css-multicol | 8 / 15 | 0 |
+| css-page | 10 / 15 | 0 |
 | css-tables | 2 / 2 | 0 |
-| css-text | 2 / 2 | 0 |
+| css-text | 12 / 17 | 0 |
 | css-values | 1 / 2 | 0 |
+| css-writing-modes | 8 / 13 | 0 |
+| mathml | 10 / 16 | 0 |
 
 ## Curated rendering status
 

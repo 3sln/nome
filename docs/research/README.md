@@ -20,6 +20,7 @@ notes and evidence directories.
 - [chromediff.md](chromediff.md) — Report-only Chrome differential on 73 realistic documents: triaged nome bugs CD1–CD23 with repros, and keep-nome cases.
 - [cjk-ruby-emphasis.md](cjk-ruby-emphasis.md) — Ruby and emphasis marks: what parses today and the plan for B14's next slice (D1367).
 - [cmyk-pdfx.md](cmyk-pdfx.md) — device-cmyk() as a display-list space, an integer ICC CMM against Little CMS, PDF/X-1a/3/4 rules and their checklist, no shipped press profile (B13).
+- [conformance-findings-2026-11.md](conformance-findings-2026-11.md) — B18: every expected failure of the grown WPT, resvg, fragment-assertion and veraPDF suites, with its likely cause and owning batch.
 - [css-aspect-ratio.md](css-aspect-ratio.md) — Preferred ratios, replaced sizing and flex automatic minimums (D1177).
 - [css-blending.md](css-blending.md) — Native PDF blend modes, isolation and backdrop ownership (D1183).
 - [css-counter-rules.md](css-counter-rules.md) — Named counter-style registries, inheritance, scopes and cycle handling (D1180).

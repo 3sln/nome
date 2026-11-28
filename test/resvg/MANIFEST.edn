@@ -1,0 +1,388 @@
+{:upstream "https://github.com/linebender/resvg",
+ :tag "v0.50.0",
+ :commit "5bdbae64eefadc4bf0caa56dcf91702037929086",
+ :source "crates/resvg/tests/tests (tests/ here); LICENSE-MIT from the repository root (resvg is Apache-2.0 OR MIT; taken under MIT)",
+ :tolerance {:channel 64, :pixels 400},
+ :tests
+ [{:test "shapes/line/no-coordinates.svg", :expect "pass"}
+  {:test "shapes/path/A.svg", :expect "pass"}
+  {:test "shapes/path/M-C-S.svg", :expect "pass"}
+  {:test "shapes/path/M-H-H.svg", :expect "pass"}
+  {:test "shapes/polygon/simple-case.svg", :expect "pass"}
+  {:test "shapes/polyline/simple-case.svg", :expect "pass"}
+  {:test "shapes/rect/q-values.svg", :expect "pass"}
+  {:test "shapes/rect/rem-values.svg", :expect "pass"}
+  {:test "shapes/rect/negative-width-attribute-processing.svg", :expect "pass"}
+  {:test "painting/fill/currentColor.svg", :expect "pass"}
+  {:test "painting/fill/icc-color.svg", :expect "pass"}
+  {:test "painting/fill-rule/evenodd.svg", :expect "pass"}
+  {:test "painting/stroke/control-points-clamping-1.svg", :expect "pass"}
+  {:test "painting/stroke-linejoin/bevel.svg", :expect "pass"}
+  {:test "painting/stroke-linejoin/miter-clip.svg", :expect "pass"}
+  {:test "painting/stroke-linejoin/round.svg", :expect "pass"}
+  {:test "painting/stroke-linecap/round.svg", :expect "pass"}
+  {:test "painting/stroke-linecap/square.svg", :expect "pass"}
+  {:test "painting/stroke-miterlimit/valid-value.svg", :expect "pass"}
+  {:test "painting/stroke-dasharray/n-0.svg", :expect "pass"}
+  {:test "painting/marker/marker-on-line.svg", :expect "pass"}
+  {:test "painting/marker/marker-on-polygon.svg", :expect "pass"}
+  {:test "painting/marker/inheritance-1.svg", :expect "pass"}
+  {:test "paint-servers/linearGradient/default-attributes.svg", :expect "pass"}
+  {:test "paint-servers/linearGradient/gradientTransform.svg", :expect "pass"}
+  {:test "paint-servers/linearGradient/attributes-via-xlink-href.svg", :expect "pass"}
+  {:test "paint-servers/radialGradient/default-attributes.svg", :expect "pass"}
+  {:test "paint-servers/radialGradient/fr=0.5.svg", :expect "pass"}
+  {:test "masking/clipPath/clip-path-on-child.svg", :expect "pass"}
+  {:test "masking/clipPath/clip-path-on-children.svg", :expect "pass"}
+  {:test "masking/clipPath/circle-shorthand.svg", :expect "pass"}
+  {:test "masking/mask/mask-on-child.svg", :expect "pass"}
+  {:test "masking/mask/color-interpolation=linearRGB.svg", :expect "pass"}
+  {:test "masking/mask/half-width-region-with-rotation.svg", :expect "pass"}
+  {:test "structure/use/from-defs.svg", :expect "pass"}
+  {:test "structure/use/cSS-rules.svg", :expect "pass"}
+  {:test "structure/symbol/simple-case.svg", :expect "pass"}
+  {:test "structure/symbol/opacity-on-symbol.svg", :expect "pass"}
+  {:test "structure/transform/matrix.svg", :expect "pass"}
+  {:test "structure/transform/nested-transforms-1.svg", :expect "pass"}
+  {:test "structure/style/class-selector.svg", :expect "pass"}
+  {:test "structure/style/attribute-selector.svg", :expect "pass"}
+  {:test "filters/feGaussianBlur/stdDeviation-with-multiple-values.svg", :expect "pass"}
+  {:test "filters/filter-functions/hue-rotate-function-45.svg", :expect "pass"}
+  {:test "filters/filter-functions/grayscale-and-opacity.svg", :expect "pass"}
+  {:test "shapes/circle/simple-case.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): basic shapes built from elliptical arcs (circle, ellipse, rect with rx/ry) draw nothing once the SVG is drawn at about 250 CSS px or more: this 200-unit viewBox at 300px loses its green circle (the same picture at 100 and 200px draws it, and a path with C or A segments draws at any size)."}
+  {:test "shapes/ellipse/simple-case.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): the arc-shape loss of shapes/circle/simple-case: the ellipse vanishes at 300px."}
+  {:test "shapes/rect/rounded-rect.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): the arc-shape loss of shapes/circle/simple-case: a rect with rx/ry vanishes at 300px, leaving the red path it should cover."}
+  {:test "paint-servers/pattern/simple-case.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): the pattern-filled rect has rx/ry and vanishes with its pattern at 300px (the arc-shape loss of shapes/circle/simple-case); at 200px the tiles draw."}
+  {:test "painting/fill/hsl-120-100percent-25percent.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): hsl()/hsla() and rgba() with percentages in SVG fill/stop-color presentation attributes are not parsed as colours (CSS Color 4 via SVG 2 13.2), so the shape is painted with the fallback/initial colour."}
+  {:test "painting/fill/rgba-0-127-0-50percent.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): rgba() with a percentage alpha in a fill attribute is not parsed (see hsl-120-100percent-25percent)."}
+  {:test "paint-servers/stop/hsla-color.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): hsla() in stop-color is not parsed (see painting/fill/hsl-120-100percent-25percent)."}
+  {:test "painting/fill/funcIRI-with-a-fallback-color.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): a paint `url(#missing) green` must use its fallback colour (SVG 2 13.2); nome paints none."}
+  {:test "painting/paint-order/stroke.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): paint-order is not implemented (ROADMAP B17); the stroke is drawn over the fill."}
+  {:test "painting/context/in-use.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): context-fill/context-stroke (SVG 2 13.3) in a <use>d element are not resolved to the referencing element's paint."}
+  {:test "structure/switch/simple-case.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): <switch> renders no child (ROADMAP B17 `<switch>`/`systemLanguage`)."}
+  {:test "structure/systemLanguage/on-svg.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): systemLanguage conditional processing (ROADMAP B17)."}
+  {:test "structure/transform-origin/center.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): transform-origin on SVG elements (css-transforms-1 and SVG 2 8.5) is ignored; the rotation turns about the user-space origin."}
+  {:test "painting/stroke-dasharray/none.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): stroke-dasharray=\"none\" (and zero-sum or negative lists, which also mean solid) does not draw the solid stroke resvg draws. 1438 pixels."}
+  {:test "shapes/rect/mm-values.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): absolute-unit lengths (mm) in SVG geometry attributes are not converted at 96 px/in; the rect is mis-sized."}
+  {:test "shapes/rect/percentage-values-1.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): percentage x/y/width/height in SVG geometry attributes are not resolved against the viewport (SVG 2 8.9)."}
+  {:test "masking/clipPath/self-recursive.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): a self-referencing clip-path is an error that makes the element not render (SVG 2 / css-masking-1 error handling); nome renders it."}
+  {:test "paint-servers/radialGradient/fr=0.7.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): a focal radius fr larger than r (SVG 2 13.4.2) is not handled as resvg/Chrome do."}
+  {:test "paint-servers/linearGradient/spreadMethod=repeat.svg", :expect "fail",
+   :reason
+   "B17 (B18 triage): spreadMethod=repeat is drawn as pad (PDF axial shadings only extend; a repeat needs the stops tiled). 1145 pixels."}
+  {:test "filters/feOffset/simple-case.svg", :expect "fail",
+   :reason
+   "B19 (B18 triage): SVG filter primitives (filter=url(#f) with feOffset) are not applied (ROADMAP B19 filter graphs); the source is drawn unfiltered."}
+  {:test "filters/feFlood/seagreen.svg", :expect "fail",
+   :reason
+   "B19 (B18 triage): feFlood is not applied (ROADMAP B19 filter graphs)."}
+  {:test "filters/feGaussianBlur/simple-case.svg", :expect "fail",
+   :reason
+   "B19 (B18 triage): an SVG feGaussianBlur primitive is not applied (ROADMAP B19; CSS blur() is, as a raster island); the shape is sharp. 5700 pixels."}],
+ :files
+ {"LICENSE-MIT"
+  "f5d934dc281b44e0003ee461ac740b18b6629a454decd872c774d34e4ee0b21d",
+  "tests/filters/feFlood/seagreen.png"
+  "f043972956f7aa657e4e2b55c0ab0dd14a3d57b2b8742ea8c2bb8aebfe3358c3",
+  "tests/filters/feFlood/seagreen.svg"
+  "0fb62aebc877f89525064719faf5ddad32cef13d3ed2e0bdf853f9ecd41d7d39",
+  "tests/filters/feGaussianBlur/simple-case.png"
+  "11f993cace731a4b44ec755cd6522d997efde0f16d7c7030aafd6176325385e4",
+  "tests/filters/feGaussianBlur/simple-case.svg"
+  "95468e1dff6e43bc0dd702796cc0b4c5242e2fa46a0909ff7fe7a20416fd1f19",
+  "tests/filters/feGaussianBlur/stdDeviation-with-multiple-values.png"
+  "5214fe3062ddf964a1244f893faa76bac697ca79314a9812340175ba48708c01",
+  "tests/filters/feGaussianBlur/stdDeviation-with-multiple-values.svg"
+  "4a4d83a807661166dd59d7b1bb450db434b289ab45230cb1c043e16d521ae1a0",
+  "tests/filters/feOffset/simple-case.png"
+  "f5ef86b3cd15b9ad95f3ff5abb2aae06e37449aa9102418ca9c85d2b6c77a9e1",
+  "tests/filters/feOffset/simple-case.svg"
+  "a4d1b3ecd73cc314b6305bf90c3b82b3205d97909066bf1e73b27c31bb902bbe",
+  "tests/filters/filter-functions/grayscale-and-opacity.png"
+  "a631925980382504d0a7a474214229c0e6f18688a2b84e96b0db71fc756bae98",
+  "tests/filters/filter-functions/grayscale-and-opacity.svg"
+  "38e8eea59b5c6db57cb8132d2deae38304bda6dde7cab24dda25a511fe6c99f1",
+  "tests/filters/filter-functions/hue-rotate-function-45.png"
+  "afa711d2a134dd31297e3c2f0b65a0d198f3cd4c69b2091f15c28315f061d04f",
+  "tests/filters/filter-functions/hue-rotate-function-45.svg"
+  "b321312331bc9f0658d5daa2880d23bf85d9f1eaa6428789e348976737f9a15b",
+  "tests/masking/clipPath/circle-shorthand.png"
+  "c45dc6c31f7a6d738cd513e060e5a2a31d81b5df2c4ec208b610d0279f8a89b4",
+  "tests/masking/clipPath/circle-shorthand.svg"
+  "beda0fe640147d7ec4c4570e1a05efc5a88eb0ed943fb820c78ec777228715e3",
+  "tests/masking/clipPath/clip-path-on-child.png"
+  "814915cdbaca55ebd8b80b93e2c9676ba774f7cd0e7abf19db1188e8686415c0",
+  "tests/masking/clipPath/clip-path-on-child.svg"
+  "4c3cbea9d2126fe99d9314119a2eeea2a00e874c0c84a985a463acab89dc6d69",
+  "tests/masking/clipPath/clip-path-on-children.png"
+  "ef132287d2687247a0b94d711b06f06a4cebd2df6c6ab21e0de1dd3f978e1bf1",
+  "tests/masking/clipPath/clip-path-on-children.svg"
+  "157dbda906001c5834fb1e602b6d7d2a31e2190b6bdd299029c75dc845859ddf",
+  "tests/masking/clipPath/self-recursive.png"
+  "6d98ecd13db38d12e7c221a370928fcb885835f60279bf6861ba308d96f6336f",
+  "tests/masking/clipPath/self-recursive.svg"
+  "23f5d06c74c424c286c4b10aae47f418b2f0229741ccb8343c9c93cbdd353343",
+  "tests/masking/mask/color-interpolation=linearRGB.png"
+  "5b3a72a5b7683651d0a94f3aae454ce89062e0bb41c496f55416e0c759c9e018",
+  "tests/masking/mask/color-interpolation=linearRGB.svg"
+  "8def7c295dc65eea0d664f22496a7257acdf04c732c39121c5174a3dabb89869",
+  "tests/masking/mask/half-width-region-with-rotation.png"
+  "10507cd8b02c322b29d584c68138e1829a84e3325196e68bd72e8b7f8f865c3b",
+  "tests/masking/mask/half-width-region-with-rotation.svg"
+  "daa8b63469255c8af60b5d8bee53e6049b9aa95ac15a080041a10b2c88c3630e",
+  "tests/masking/mask/mask-on-child.png"
+  "f811498dbb9ebbc232acf28741a1bef5f114e0e8062dd5f1e808966a22195296",
+  "tests/masking/mask/mask-on-child.svg"
+  "68d536a9bead0bb25793989ce3ca2f5720c1617b6ce8d65bdf54971b07e6edde",
+  "tests/paint-servers/linearGradient/attributes-via-xlink-href.png"
+  "c9f3ca5e28ab6102a2b415613dd9a9f319f52c22a6b3da3c7f26db667b8f73bf",
+  "tests/paint-servers/linearGradient/attributes-via-xlink-href.svg"
+  "4e02a421ee76bbd23e419570e5cefc1e30c7c81088e474bcf331b6a05f86b297",
+  "tests/paint-servers/linearGradient/default-attributes.png"
+  "551297199ab1b875d24d35e0028978f4bad42eef96fe94a1b2737909073fa3a7",
+  "tests/paint-servers/linearGradient/default-attributes.svg"
+  "cd708a7c8acb93a426a02067a748ce95e43dcbdf399c7e3568ab8f51661a5417",
+  "tests/paint-servers/linearGradient/gradientTransform.png"
+  "b53954d53b8e0d80fd7cf2e7116978f22c58441eafb9a2e144f087fa0febf36a",
+  "tests/paint-servers/linearGradient/gradientTransform.svg"
+  "9dac29457a15f4c47fa255dad0e17ff281b5830fae086296c349343965fb2286",
+  "tests/paint-servers/linearGradient/spreadMethod=repeat.png"
+  "e89cf5977d3e517bb8851e3676ab3c09abd1a0d67190c27a670620e8e29150d7",
+  "tests/paint-servers/linearGradient/spreadMethod=repeat.svg"
+  "2678943fc9a0ace84a5398062236ec9bf7ee8b85ab71f474b8b397a2600fdf35",
+  "tests/paint-servers/pattern/simple-case.png"
+  "4f702a15b0a4774c7e10f34f620d665e67be11a547c648fb6792dcb66803541c",
+  "tests/paint-servers/pattern/simple-case.svg"
+  "27dd48b8c1598204b7476170590d8bb58233d8c33502df26fdfff6b5085dd8d5",
+  "tests/paint-servers/radialGradient/default-attributes.png"
+  "28d898c033038c07c48971768ec5921f546871d4e7c7b672526a7fa933f733c3",
+  "tests/paint-servers/radialGradient/default-attributes.svg"
+  "30c5772c3ad49495c7a9389b3882c85e05869a6842a9a0f894e8e59b77ce51ac",
+  "tests/paint-servers/radialGradient/fr=0.5.png"
+  "7257c517be507b914a7e16bb82104998859ebfe0b05b55ed4e805ed93a736bb4",
+  "tests/paint-servers/radialGradient/fr=0.5.svg"
+  "482cc8a682d34c9fc40000a5b235c401c7c0ef3e344dc01c94ca3a518f8c9899",
+  "tests/paint-servers/radialGradient/fr=0.7.png"
+  "3d4fc23c10198eda0b19a92450d9db2b5502210334a0a3ac80a35b306e7d9e76",
+  "tests/paint-servers/radialGradient/fr=0.7.svg"
+  "9ad802887afa2ad895f997f63418d711cc58db39b1cd7692adb27691110c0523",
+  "tests/paint-servers/stop/hsla-color.png"
+  "55011afa6bf0e7c0ef21526a6cd5ef381842a694da110359fa7554584a0ec95b",
+  "tests/paint-servers/stop/hsla-color.svg"
+  "624273354689f6b89a3b9e15783f6a561259a6034f9f77ba3d0caa766352a174",
+  "tests/painting/context/in-use.png"
+  "4e9feda4b033519e25425c0117f953dbf45e53a190b3b7dfee04ef676e649638",
+  "tests/painting/context/in-use.svg"
+  "a3aa33853abedc12e66d6bb5ae7246decbc7dc6e9966ef20ecf4f0cf85e1f9f9",
+  "tests/painting/fill-rule/evenodd.png"
+  "5e23920d8396ef8a7ddf6a30a1b57be885d5aaa0f90f7fa953065a11d8a0807e",
+  "tests/painting/fill-rule/evenodd.svg"
+  "8b49835c2f6f3efb06e8d94b8f0be3280745eadceb2e2956d43524a2a7ecd8b8",
+  "tests/painting/fill/currentColor.png"
+  "5137bb82421031c4b1a73ab07cf13598070af22c51474c1711935028a6ce584f",
+  "tests/painting/fill/currentColor.svg"
+  "56ac2fec8efee283b44d4b6b90af2f8720fceb62414f116a21f7985da6a2cb8f",
+  "tests/painting/fill/funcIRI-with-a-fallback-color.png"
+  "551297199ab1b875d24d35e0028978f4bad42eef96fe94a1b2737909073fa3a7",
+  "tests/painting/fill/funcIRI-with-a-fallback-color.svg"
+  "c0c4d15a98a459426d7c241247de756a1928eb65aa5aa361137c075917db506d",
+  "tests/painting/fill/hsl-120-100percent-25percent.png"
+  "c70f08cded30f433419050c4972ce97777b4ee1844d0f350f2a26edc6cb1800f",
+  "tests/painting/fill/hsl-120-100percent-25percent.svg"
+  "39d622015ba6ffb2a13497a4ca164c7ea203609a9f09eff016809e6a8f66258c",
+  "tests/painting/fill/icc-color.png"
+  "a30f4af1396f28e0450c191396a34c2578513e19188cbb5376c86a194f8bbeeb",
+  "tests/painting/fill/icc-color.svg"
+  "b395f6e142cbb0867a46faff41f5ca1b3fc740a72f9b5f6b97f1abf88400ec1e",
+  "tests/painting/fill/rgba-0-127-0-50percent.png"
+  "9cc08e41fdb2a8acbdecff1d47e52988d6cd9dc2816c17e4a514eeb17b3c1a23",
+  "tests/painting/fill/rgba-0-127-0-50percent.svg"
+  "d8855b0b0af1c1cde05c37ed730f2fd92fd78b6483e4246b2c5ada8ab2a0999b",
+  "tests/painting/marker/inheritance-1.png"
+  "2e119283217edc86ae0905eaed530e40ecb5e4b26e12fda75cd906b7c8411438",
+  "tests/painting/marker/inheritance-1.svg"
+  "e9e9488b30ba8bad9ada2bb8c4d6222d80e786672dbf1bcfaaeb0493af7f2475",
+  "tests/painting/marker/marker-on-line.png"
+  "b3d6941541acefb90309d023e98dc660fad6a6185cd5b8390ea3950bf3fab45c",
+  "tests/painting/marker/marker-on-line.svg"
+  "31d82958deb231c172ead99c86d3387a3860e55d98625398cfcf62e83d75a2d5",
+  "tests/painting/marker/marker-on-polygon.png"
+  "16624943970a341074998162be4a32f0f8b874e25958dd6bc68b65e09da43847",
+  "tests/painting/marker/marker-on-polygon.svg"
+  "aa1dd0f88a792523fc51ce9a2fd6ac67b7147b2674acf95be2644ca6babc198c",
+  "tests/painting/paint-order/stroke.png"
+  "e5e2a67a452b87eb3baf4cfac6a2ef6e54f6bb61b6e96f7a1600cc0a06113909",
+  "tests/painting/paint-order/stroke.svg"
+  "30799191d9fec6847d7378cf0c84ec41fb45b2ea2883e77f76bef80a31ccddc9",
+  "tests/painting/stroke-dasharray/n-0.png"
+  "90346d7b1ae6babec67939b90441644e4ad17f45236ec906060dde8f6b698e40",
+  "tests/painting/stroke-dasharray/n-0.svg"
+  "59a1ce6b46e00593b3411aa6d4a7e3cf5d8f306dc6fa2c11cbed7475639b8ea5",
+  "tests/painting/stroke-dasharray/none.png"
+  "7800afc919dad172a51a34a596641d64b7ab0cc7d815a90e09d00787e8e1ea13",
+  "tests/painting/stroke-dasharray/none.svg"
+  "e8f1038b06a50cfcd8cc936ccb24593989e56eeb2db9a2eb011612f2beba35a2",
+  "tests/painting/stroke-linecap/round.png"
+  "2f7f470a63408f0571ce866e28997e9b0fc4b7d63c3fa00b9f6594204f0326d0",
+  "tests/painting/stroke-linecap/round.svg"
+  "cf9ebf7c425f6e604e489cb97c39d0222b370353535925e93099ae11ff6aebc0",
+  "tests/painting/stroke-linecap/square.png"
+  "9958d17715623c7c7995f7d72e92476444fc06ec033b81afd86e1bbe6aa19db1",
+  "tests/painting/stroke-linecap/square.svg"
+  "7085def5b60f98df5540a217aa499631d4d794d1fdeb5e896529e5605d5e0741",
+  "tests/painting/stroke-linejoin/bevel.png"
+  "cabfa0c741693c643c03d96dfccadee2371594de81b819234483a8287fc5b8b9",
+  "tests/painting/stroke-linejoin/bevel.svg"
+  "11bc6b0d598899df076487b5a738cb4eebc2e9b83d4dc1c2ee6ba73f33824a36",
+  "tests/painting/stroke-linejoin/miter-clip.png"
+  "f71437b4fa7861355017f1569b45ca82e4a8a85773ee9581fafd60e8b6c644a3",
+  "tests/painting/stroke-linejoin/miter-clip.svg"
+  "84b7e0337a85b4820c2075ff6890bd93b7da4acd9b490b8eb7be36e3ce7a8ca0",
+  "tests/painting/stroke-linejoin/round.png"
+  "ab68e34323c077c8e152cf9a1f013328890170abfb6b072067e29aff9edd3b40",
+  "tests/painting/stroke-linejoin/round.svg"
+  "3b761d48e7177085bd4358cdfa6d5be7fa316112ec4fd1bb62276db0e9db78df",
+  "tests/painting/stroke-miterlimit/valid-value.png"
+  "d1443dc61c2c73e620be6990ec6bfbcaba8eb85473964e5275a6e706bf460d84",
+  "tests/painting/stroke-miterlimit/valid-value.svg"
+  "a4b0aa7d2881fbcddca9ea52fd909a9039fc357c1e2ae2d1d2104cd42473780f",
+  "tests/painting/stroke/control-points-clamping-1.png"
+  "18998aa477758d2696a57e10e0602f2c222e9dee9319dc015407966d84111ca8",
+  "tests/painting/stroke/control-points-clamping-1.svg"
+  "35edb45caa8111fd2b936d3f7ccacd552eb72b8c4a11d13f7b1a9e8bc53478f1",
+  "tests/shapes/circle/simple-case.png"
+  "490fbb6b7d7bef0216f2e3005ca5d62ed4eb2a98376f91a91fc8e3f5c2d6a651",
+  "tests/shapes/circle/simple-case.svg"
+  "da625722a9347301fa99f9e1f55541eb46dbaed427483b45f564dc6b42ee2999",
+  "tests/shapes/ellipse/simple-case.png"
+  "e71920d447e42325c44652605133f50448330707e2563078479f49e5b34c755f",
+  "tests/shapes/ellipse/simple-case.svg"
+  "392aafaa884d76c0486e7786119c54a22015f36f26e00ebf40b6cbc7c33d16cb",
+  "tests/shapes/line/no-coordinates.png"
+  "47b705d0ca751f14bc856bf6a29767ddad416a02025c7f192ce949dc756c3fc3",
+  "tests/shapes/line/no-coordinates.svg"
+  "f522f0ce15b2f111b43cb50f724fb59214fa6ec1b92f3729bbf5c8fa2b02b514",
+  "tests/shapes/path/A.png"
+  "0e5e50d7550f5cf73abf626fdbc513c4d9dcf9113d9ab71f46b97a0a6027ea23",
+  "tests/shapes/path/A.svg"
+  "eb3b4a1a8664543e2faee350f53b5a3d16cc6119fa4724efd3bf668d1586bc16",
+  "tests/shapes/path/M-C-S.png"
+  "b41c5e3b493f31c6a72a91e1a7257327193f328c19663b6caf190581cc9122cb",
+  "tests/shapes/path/M-C-S.svg"
+  "83342ecc875030cedd67bb651ba97893e4693889a1ed085c54c393789fcb3840",
+  "tests/shapes/path/M-H-H.png"
+  "24e48319841131705e6fca5dbe0edb735ae36f5aab6ddb033dfdb360a2867f28",
+  "tests/shapes/path/M-H-H.svg"
+  "2a260d44e940d57b9b647ebec14cb1e5e70b61f30fcae3ce448c3f21ddb77543",
+  "tests/shapes/polygon/simple-case.png"
+  "cb32a25d28f7b685768663d16e1de88f842401b38b21e7ebb2dae30c5651ca61",
+  "tests/shapes/polygon/simple-case.svg"
+  "3832ff5d866d9f343bcd3cd12ee9d524744ad8767c5fba6731d3de67a8ac2d52",
+  "tests/shapes/polyline/simple-case.png"
+  "a806324ef556d8bc3a20d9c6209784e0c62bb1dc06fd3c5e61c20284eee6aa4a",
+  "tests/shapes/polyline/simple-case.svg"
+  "82516ac0dedb658a45f24825437675de50a5232ba5f0a0aee76cb4a236e609bf",
+  "tests/shapes/rect/mm-values.png"
+  "79dc040d9402aca00b5ce2959ee7c2275e989902dbd3b3435cca5b5a667d569c",
+  "tests/shapes/rect/mm-values.svg"
+  "7d0714b3a806478aef012053ff44ca3178c869f8442f368b18b1742cff8e7f34",
+  "tests/shapes/rect/negative-width-attribute-processing.png"
+  "899f432ac0b3417fb9791f44dc4176e46f1939b2ef4ce60219fb230993290db6",
+  "tests/shapes/rect/negative-width-attribute-processing.svg"
+  "fe261e88f1b94d3326816393fd7e8dc3867aef95214eb097f54da5ad6beb72f3",
+  "tests/shapes/rect/percentage-values-1.png"
+  "e63973abd75fb11c965e06b0bb182a8875b22f13b561218bc6cbc2c175ed717e",
+  "tests/shapes/rect/percentage-values-1.svg"
+  "e1046954d1223102621021789ad04a849f361a36ddaa8028e996051da0e652ee",
+  "tests/shapes/rect/q-values.png"
+  "867af70ceb7f14fce702512d0dc19b7a92b965b6e591e880aaf27cc8f89c18e6",
+  "tests/shapes/rect/q-values.svg"
+  "6d57ca00335e2f49829d8736b59fac3ef4eeb6fbdf043fe907aa306ab5b5edf4",
+  "tests/shapes/rect/rem-values.png"
+  "867af70ceb7f14fce702512d0dc19b7a92b965b6e591e880aaf27cc8f89c18e6",
+  "tests/shapes/rect/rem-values.svg"
+  "9ce3c1f4535ac935f2b1eed5111179c26ba85cdd877e8d016ea41b10c81f8e96",
+  "tests/shapes/rect/rounded-rect.png"
+  "b1531f1605152be2a9be1a2aff0cdd27102c2250ebbb3cdc57b2f5654fc84f0a",
+  "tests/shapes/rect/rounded-rect.svg"
+  "133c3db6440e09b32f963d78779d346eef65061ae323fd0014c1552f2f7ccf54",
+  "tests/structure/style/attribute-selector.png"
+  "95c6294aa159dde8620582b3b5ab81a8c7789bcddd887f80c584cd1ee23be290",
+  "tests/structure/style/attribute-selector.svg"
+  "2333a2cbb8136acb25ebad41c37e63ff3c37fc853b63e68e3876fd3c110d29a6",
+  "tests/structure/style/class-selector.png"
+  "5137bb82421031c4b1a73ab07cf13598070af22c51474c1711935028a6ce584f",
+  "tests/structure/style/class-selector.svg"
+  "a20748d3f27d4181eb004d4069b8f20154849e760d7bd65c7b4316f0fbe3aa1f",
+  "tests/structure/switch/simple-case.png"
+  "5137bb82421031c4b1a73ab07cf13598070af22c51474c1711935028a6ce584f",
+  "tests/structure/switch/simple-case.svg"
+  "fd18f400e1fa5dd03cba15d0b728efa190c0ee496deaa85cbd25a3af7344349a",
+  "tests/structure/symbol/opacity-on-symbol.png"
+  "1652f47fc19191a3a514fd0058fe27b6b469ea44eece8d276d0d669f38f74a03",
+  "tests/structure/symbol/opacity-on-symbol.svg"
+  "17376b435d565ce4056140ab4daa75e59baba1efdd76dfeba242eef20676e388",
+  "tests/structure/symbol/simple-case.png"
+  "5137bb82421031c4b1a73ab07cf13598070af22c51474c1711935028a6ce584f",
+  "tests/structure/symbol/simple-case.svg"
+  "a6cd13cb63132b2ce1142d30aa6724bc4a5a34fee6b384669d7c9fa5040d5726",
+  "tests/structure/systemLanguage/on-svg.png"
+  "808b87684a25bfa198631b67b929a24cb7d79e356fb8a305d3882d6f1071ec2f",
+  "tests/structure/systemLanguage/on-svg.svg"
+  "fd42815340f8ed84864c2a69d2a563783f2c4441974e0a799226f185b601959c",
+  "tests/structure/transform-origin/center.png"
+  "ddfab9bd12dc21be23d4bafcc87585502879882cbf05e6bca7726d60c17739d7",
+  "tests/structure/transform-origin/center.svg"
+  "42456d82296f73248af593fc30decc85ef344efc3e29a2f4086ca1fc0910c5a1",
+  "tests/structure/transform/matrix.png"
+  "27440030af96f5359561426434d9dafe198ff03de6e2228dd963a5f086b70da0",
+  "tests/structure/transform/matrix.svg"
+  "a8c9df8cb459cb12982f96bdb19e13df6ecbca7e4239eb218f1877a11a9eeb5b",
+  "tests/structure/transform/nested-transforms-1.png"
+  "eb3a3c4af5a50b86f42efa5da1eac0ecb7272c83abaf7c85a3056890db9688c0",
+  "tests/structure/transform/nested-transforms-1.svg"
+  "797bd3de8c313ff888f258eeb27fddce12411415fa6e1ab55b20693abe0f956c",
+  "tests/structure/use/cSS-rules.png"
+  "5137bb82421031c4b1a73ab07cf13598070af22c51474c1711935028a6ce584f",
+  "tests/structure/use/cSS-rules.svg"
+  "0db248f013e7bc91f29443cfac52fd5493f77e0830524998629f7f88496d081e",
+  "tests/structure/use/from-defs.png"
+  "5137bb82421031c4b1a73ab07cf13598070af22c51474c1711935028a6ce584f",
+  "tests/structure/use/from-defs.svg"
+  "dd97872db6eadd0ad8711eab6dc5d2368e2a1d120afda551ba56f804eb913dca"}}

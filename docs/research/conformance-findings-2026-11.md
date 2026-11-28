@@ -1,0 +1,198 @@
+# Conformance findings, November 2026 (B18)
+
+B18 grew the conformance suites without changing the engine. Every difference
+it found is recorded as an expected failure (WPT, resvg), a known count
+(`bb fragassert`) or a known rule (`bb conformsweep`). This note lists each
+one, its likely cause and the ROADMAP batch that owns it: B16, B17, B19, B20,
+B23, B24 or B25. "Likely" means the cause comes from reading the test and, where
+noted, from a probe. It is not a confirmed diagnosis; the owning batch confirms
+it with an engine row before fixing. Counts and suites are in
+[docs/conformance.md](../conformance.md).
+
+Measured on macOS with Poppler 26.08.0, veraPDF 1.30.4, and the four hosts at
+the commit that adds this note, rebased on D1381.
+
+## The suites in one table
+
+| Suite | Gate | Cases | Pass | Expected failures | Other |
+|---|---|---:|---:|---:|---|
+| WPT static reftests | `bb wpt` | 110 | 70 | 38 | 2 font skips; css-gcpm suite skip |
+| resvg test suite (MIT) | `bb resvg` | 67 | 45 | 22 | one tolerance for the suite |
+| Fragment assertions (P8.1) | `bb fragassert` | 1,197 inputs | 1,130 with no break | 67 inputs with known counts | 3,680 pages, 144,228 placements |
+| veraPDF over claims | `bb conformsweep` | 400 jobs | 333 compliant | 3 known rule failures | 64 correct refusals |
+
+A wider WPT sample, run once with the Go driver only and not committed as a
+gate, gives the rates behind the selection. It took up to 50 static
+`rel=match` candidates per suite at the pinned commit, all `-print` tests
+first. The matches were css-break 12/50, css-multicol 15/50, css-page 12/50,
+css-text 33/50, css-writing-modes 17/50 and mathml 27/50 (4 rendered blank).
+Print fragmentation (css-break, css-page) and multicol fall furthest behind.
+
+## B16: wrong output in implemented features
+
+1. **A block with a definite height taller than the page prints one page
+   once it holds a line box.** `<div style="height:300vh">text</div>` makes
+   one page. With `height:2475px` and a red background it also makes one
+   page, but the same box when empty makes three (probe). css-break-3 4.4:
+   the remaining block size continues on the next pages. The background past
+   page one is lost, and so is everything that depends on those pages. WPT
+   `css-page/fixedpos-003-print` (1 page against 3).
+2. **The root element's margins are not applied.** `html{margin-left:100px}`
+   draws text at x=0 while `html{padding-left:100px}` moves it (probe), and
+   `html{margin-top:10in}` does not push the text to page two. WPT
+   `css-break/root-margin-001-print`. CSS 2.1 8.3. The probe was found when a
+   WPT mutant (an injected root margin) changed only one of ten mathml
+   matches.
+3. **A table row group overflows its table by the border spacing.** A
+   `tbody`/`thead` is offset by `border-spacing` (or half the collapsed
+   border) but keeps the table's full width. `bb fragassert` outside-parent
+   finds this in 10 inputs, among them css2-visudet, css2-visuren,
+   tall-table-row-between and WPT border-collapse-empty-cell. A row-group
+   background would paint past the table's edge.
+4. **Placed boxes have no `PageOf`.** Table cells and their content, the
+   items of a fragmented column flex container, and a broken table's anonymous
+   boxes are placed in the page trees, yet `Projection.PageOf` answers -1
+   for them: 6,054 boxes in 56 inputs (`bb fragassert` page-of). SPEC 2.2.1's
+   convergence state does not cover them. As a result, page-dependent content
+   that names such a box, such as `target-counter(..., page)` to a cell, may
+   converge on a stale page. This is not yet shown in a document.
+5. **A stopped fragment with no continuation.** An anonymous block box
+   stops with a break token and no later fragment of it is placed. It shows up
+   once each in css-images-3 (page 7) and css-page-3 (page 3). Content after
+   the break may be lost. Not yet reproduced in isolation.
+6. **PDF/A-1b: reals beyond the implementation limit.**
+   report-clipped-dispatch under PDF/A-1b writes path coordinates of
+   magnitude 1,572,101, probably from a clipped box, which breaks ISO
+   19005-1 6.1.12 (limit 32767). The writer should clamp coordinates under
+   PDF/A-1.
+7. **PDF/A-2b and PDF/A-3u: `.notdef` drawn.** The driver's doc.html draws
+   a character no bundled face has. The u/a levels refuse it for the missing
+   Unicode mapping, but the b level writes the `.notdef` reference, which ISO
+   19005-2/3 6.2.11.8 forbids at every level. The writer should refuse it, or
+   avoid it.
+8. **Vertical and sideways text, smaller cases.** A `vertical-rl` table
+   orders rows and cells in horizontal geometry (WPT
+   table-progression-vrl-001). In a `sideways-lr` flex row the main axis runs
+   top to bottom (sideways-lr-main-axis). A soft hyphen in vertical text
+   draws a different hyphen than U+2010 (hyphens-vertical-001).
+   `text-combine-upright` composes `letter-spacing` (it must ignore it,
+   text-combine-upright-letter-spacing-001). Greek uppercase with
+   `lang=el` differs from the precomposed reference
+   (text-transform-tailoring-003).
+
+## B17: SVG input that loses content
+
+1. **Arc-built shapes vanish in large SVGs.** `<circle>`, `<ellipse>` and
+   `<rect rx ry>` draw nothing once the SVG is drawn at about 250 CSS px or
+   more. resvg's 300 px renders lose them all; the same files at 100 and
+   200 px draw them (probe). Inline `<svg width=300>` loses a `<circle r=40>`
+   too. A `<path>` with `C` or `A` segments draws at any size, so the fault is
+   in the basic-shape-to-path conversion at large sizes. All 6 circle tests,
+   10 of 12 ellipse tests and the rounded-rect tests fail for this reason, and
+   so do 34 of 38 pattern tests, whose shapes have `rx`. resvg
+   `shapes/circle/simple-case`, `shapes/ellipse/simple-case`,
+   `shapes/rect/rounded-rect` and `paint-servers/pattern/simple-case` are
+   in the gate.
+2. **Colour syntax in presentation attributes.** `hsl()`, `hsla()` and
+   `rgba()` with a percentage alpha are not parsed in `fill` and
+   `stop-color`, which leaves the shape in its fallback colour. resvg
+   painting/fill hsl-*, rgba-*, and paint-servers/stop/hsla-color.
+3. **Paint fallback.** `fill="url(#missing) green"` paints nothing instead of
+   green.
+4. **ROADMAP B17 items confirmed:** `paint-order` (painting/paint-order),
+   `<switch>`/`systemLanguage`, and `<foreignObject>` HTML content (WPT
+   mathml integration-point-1).
+5. **Smaller gaps:** `context-fill`/`context-stroke` through `<use>`;
+   `transform-origin` on SVG elements; `stroke-dasharray="none"` (also
+   zero-sum or negative lists, which mean solid); `mm` and percentage lengths
+   in geometry attributes; a self-referencing `clip-path` should disable
+   rendering; radial `fr` larger than `r`; `spreadMethod="repeat"` drawn as
+   pad.
+
+## B19: SVG filter graphs
+
+`filter="url(#f)"` with `feOffset`, `feFlood` or `feGaussianBlur` is not
+applied (resvg filters/*; 2 of 9 feOffset and 0 of 9 feFlood cases match in
+the sample). The CSS `filter` functions mostly match (15 of 37).
+
+## B20: MathML beyond Core
+
+Percentages in `mspace` attributes are resolved, but MathML Core rejects
+them. Embellished-operator spacing (`mo` lspace/rspace on an embellished
+`mfrac`/`msub`) differs, and so does `munderover` alignment with
+`accent=false`. Padding, border and margin on `mrow` are not laid out, and
+`position:absolute` inside math is not taken out of the math layout. These
+are WPT mathml mspace-percentage-001, mo-lspace-rspace-2,
+munderover-align-accent-false, padding-border-margin-001 and
+absolutely-positioned-001.
+
+## B23: paint leftovers
+
+1. **Margin-box and page-box borders are not painted.** An `@page{border}`,
+   and margin boxes with `content:""` and borders, draw nothing (probe image).
+   Percentage `width`/`height` on margin boxes are not applied either. WPT
+   margin-boxes/auto-margins-001-print and dimensions-001-print.
+2. **Vertical page backgrounds.** A `vertical-rl` root paginates
+   horizontally first: body-background-vrl-print gives 3 pages against 2.
+3. **Column-rule paint order.** The rule is drawn over the column content
+   when it should be drawn under it, just after the multicol's background
+   (column-rule-002).
+4. **PDF/A and `image-rendering`.** Five acceptance documents are refused
+   under PDF/A because an image asks for smooth interpolation. The refusal is
+   correct, but the writer could drop the hint and avoid it.
+
+## B24: CSS leftovers
+
+`letter-spacing` and `word-spacing` percentages (css-text-4), and
+`word-break: auto-phrase`, are not implemented.
+
+## B25: print layout leftovers
+
+1. **Margin-box widths:** an `@bottom-left` box with empty content is sized
+   100 px where css-page-3 5.3.2 gives 200 (margin-boxes/content-001-print).
+2. **Table fragmentation:** a one-cell table taller than the page prints 4
+   pages where its block equivalent prints 2. The table's decorations and
+   spacing are not consumed once (table-fragmentation-001a-print).
+3. **Forced breaks in flex:** `break-before:page` on a column flex item is not
+   honoured (single-line-column-flex-fragmentation-068a-print). Breaks on
+   items of a nested multi-line row flex line are not propagated
+   (multi-line-row-flex-fragmentation-082a-print).
+4. **Absolutely positioned descendants of absolutely positioned boxes**
+   overflowing the page make no pages. D1298 paginates only boxes of the
+   initial containing block, so overflowing-block-print's reference prints
+   one page.
+5. **Multicol:** two `break-inside:avoid` boxes taller than a column print 3
+   pages instead of fragmenting across columns
+   (break-inside-avoid-multicol-001-print). `column-span:all` on tables, flex
+   and grid boxes is ignored (multicol-span-all-005). Other gaps: a multicol's
+   first baseline for flex baseline alignment (baseline-000), scroll
+   containers that should be monolithic in columns (overflow-unsplittable-001)
+   and min-content width with spanners (multicol-width-004). A nested
+   multicol's fragment is also taller than its outer column
+   (`bb fragassert`, column-balancing-paged-001-print, which still matches
+   its reference).
+6. **Writing modes:** body's `writing-mode` is not propagated to the
+   principal writing mode (wm-propagation-body-041), and an orthogonal flow
+   ignores the ICB's available size (available-size-006, 2 pages against 1).
+
+## Not findings
+
+The following stay in the known lists with their reasons, but they are not
+engine faults:
+
+- correct preflight refusals: missing `lang` or `<title>`, Figure without
+  alt text, transparency under PDF/A-1, missing Unicode mapping at the u/a
+  levels;
+- `bb fragassert` counts for CSS-legitimate overflow: wide tables and `pre`
+  content in auto-width containers, cells spanning rows, monolithic boxes
+  taller than their column, and tables wider than the page clipped by the
+  page box (D1298);
+- the column-footnote document, whose unplaced marker makes the page trees
+  unreadable.
+
+Two WPT candidates were left out because their verdict depends on WPT's
+default 5in by 3in page, not on the engine: css-page/media-queries-001-print
+and css-multicol/auto-fill-auto-size-001-print (10 pixels, a rasterizer
+edge). Injecting a 5in by 3in `@page` for every `-print` test was also
+measured: it fixed one css-break case and broke six css-page cases, so the
+transport stays as D1205 left it.

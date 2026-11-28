@@ -1,0 +1,23 @@
+D1382 (B18) mutation receipts. Each mutant was applied under .mutation-lock,
+run, and restored from the committed bytes (git checkout / a saved copy) in the
+same step; `git status` was clean afterwards.
+
+M1 kin/round.kin rd-place-descend: `(cells-push placed y)` ->
+   `(cells-push placed (lu-add y 64000))` (every placed fragment 1000px lower).
+   bb fragassert --only invoice-spans, tall-float, basic-pagination-002-print:
+   RED, exit 1: off-page 74 breaks in 3 inputs (outside-parent 1). kin/round.kin
+   and gen/ restored with git checkout.
+
+M2 kin/scripts/reftest WPT transport: test documents (not references) get
+   `html{padding-left:1px}`. bb wpt --suite mathml: RED, exit 1: all 10
+   expected passes REGRESSION. (A first version injected `html{margin-left:1px}`
+   and only 1 of 10 regressed: nome ignores the root's margins, finding B16-2.)
+
+M3 kin/scripts/resvg: the <img> drawn 2px smaller than its page (298 of 300,
+   a 0.7% scale change). bb resvg --shard 1/2: RED, exit 1: all 23 expected
+   passes REGRESSION -- the 64-level / 400-pixel tolerance does not hide a
+   moved or resized shape.
+
+M4 kin/scripts/conformsweep: the PDF/A-2b claim validated as veraPDF flavour
+   2a (a level the files do not claim). bb conformsweep --claim PDF/A-2b: RED,
+   exit 1: 79 FAIL lines -- failed rules reach the verdict.

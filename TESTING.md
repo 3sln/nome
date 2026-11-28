@@ -17,8 +17,13 @@ metrics and extracted words instead of full PNGs to keep the repository small.
 `docs/research/acceptance.md` records every current failure. D1205 adds
 `bb reftest` and `bb wpt`: per-feature match references and a pinned static WPT
 subset, four-host PDF identity, exact/documented-fuzzy page pixels and explicit
-pass/fail/skip ratchets. See `docs/conformance.md`. The broader fragment-assertion
-design below remains open in P8.1.
+pass/fail/skip ratchets. See `docs/conformance.md`. B18 grew the WPT subset to
+110 print-relevant cases and added three gates. `bb resvg` compares SVG input
+with a pinned resvg-suite subset under one tolerance. `bb fragassert` checks
+general fragment invariants (page range, PageOf, sizes, continuations, order,
+off-page and child-in-parent) over the whole inventory, against a known-count
+list. `bb conformsweep` runs veraPDF over every PDF/A and PDF/UA claim on 80
+documents.
 
 ---
 
