@@ -37,6 +37,16 @@ public class Render {
         final String b = base, r = root;
         nome.Engine.Config cfg = nome.Engine.newConfig();
         cfg.baseURL = base;
+        // NOME_JOB_SETTINGS=name=value;... and NOME_OUTPUT_INTENT=path (D1377).
+        String jobSettings = System.getenv("NOME_JOB_SETTINGS");
+        if (jobSettings != null) {
+            for (String spec : jobSettings.split(";")) {
+                int eq = spec.indexOf('=');
+                if (eq > 0) cfg.setting(spec.substring(0, eq), spec.substring(eq + 1));
+            }
+        }
+        String intentPath = System.getenv("NOME_OUTPUT_INTENT");
+        if (intentPath != null && !intentPath.isEmpty()) cfg.outputIntent(Files.readAllBytes(Path.of(intentPath)));
         // NOME_FONT_PACKS=name=path;name=path registers optional font packs (B9).
         String specs = System.getenv("NOME_FONT_PACKS");
         if (specs != null) {

@@ -1453,6 +1453,13 @@ static class Driver {
     static nome.Engine Make(string baseUrl, string root) {
         var cfg = nome.Engine.NewConfig();
         cfg.BaseURL = baseUrl;
+        // NOME_JOB_SETTINGS=name=value;... and NOME_OUTPUT_INTENT=path (D1377).
+        foreach (var spec in (System.Environment.GetEnvironmentVariable("NOME_JOB_SETTINGS") ?? "").Split(';')) {
+            int eq = spec.IndexOf('=');
+            if (eq > 0) cfg.Setting(spec.Substring(0, eq), spec.Substring(eq + 1));
+        }
+        var intentPath = System.Environment.GetEnvironmentVariable("NOME_OUTPUT_INTENT");
+        if (!string.IsNullOrEmpty(intentPath)) cfg.OutputIntent(System.IO.File.ReadAllBytes(intentPath));
         // NOME_FONT_PACKS=name=path;name=path registers optional font packs (B9).
         foreach (var spec in (System.Environment.GetEnvironmentVariable("NOME_FONT_PACKS") ?? "").Split(';')) {
             int eq = spec.IndexOf('=');

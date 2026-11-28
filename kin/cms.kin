@@ -43,8 +43,8 @@
 ;; saturation intents, black point compensation, `mpet` tables, named or
 ;; multi-processing elements, absolute colorimetry, and gamut warnings.
 (ns nome.cms
-  (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32]]
-            [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop]]
+  (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i64 i32]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-push cells-set cells-drop]]
             [nome.convert :refer [cv-powr cv-lab-f cv-lab-finv cv-cube]]
             [nome.profilewords :refer [px-icc-len px-icc-byte]]
             [kin.lang :refer [defn declarefn return let set while if comment do
@@ -771,19 +771,63 @@
 
 ;; ------------------------------------------------------------- the probe
 
-(defn ^:pub ^I32 probe [^Cells p]
-  (comment "Through the identity gate: a transform built from `p` and the")
-  (comment "CMYK of a spread of sRGB colours, so four languages must agree")
-  (comment "on every table, curve and interpolation in it.")
-  (let [^Cells x (new-cells) ^Cells out (new-cells) ^:mut ^I32 acc 7019
-        ^I32 st (cm-build p x)]
-    (set acc (+ (* acc 31) (+ st 1)))
-    (if (!= st (cm-ok)) (return acc))
-    (let [^:mut ^I32 i 0]
-      (while (< i 64)
-        (do (cells-drop out 0)
-            (cm-word x (+ (* (rem (* i 37) 256) 65536) (+ (* (rem (* i 91) 256) 256) (rem (* i 53) 256))) out)
-            (let [^:mut ^I32 j 0]
-              (while (< j 4) (do (set acc (+ (* acc 31) (cells-at out j))) (set j (+ j 1)))))
-            (set i (+ i 1)))))
+(defn ^I32 cm-fold-q24 [^I32 acc ^Cells v]
+  (comment "`acc` with every value of `v` folded in, in the engine's")
+  (comment "usual `* 31 +` hash.")
+  (let [^:mut ^I32 a acc ^:mut ^I32 fi 0]
+    (while (< fi (cells-len v))
+      (do (set a (+ (* a 31) (cells-at v fi))) (set fi (+ fi 1))))
+    (return a)))
+
+(defn ^:pub ^I32 probe [^Blob b]
+  (comment "Through the identity gate: a transform built from the profile")
+  (comment "`b` (its bytes) and a deterministic spread of colours through")
+  (comment "it, so four languages must agree on every table, curve and")
+  (comment "interpolation in it. sRGB to CMYK at 2^24 (not thousandths: a")
+  (comment "last-place difference is the point) for the eight corners, a")
+  (comment "grey ramp and 300 pseudo-random colours; the memoised `cm-word`")
+  (comment "path for a few; and CMYK to the PCS through the A2B table for")
+  (comment "the corners of the ink cube and 100 pseudo-random inks.")
+  (let [^Cells p (new-cells) ^Cells x (new-cells) ^Cells v (new-cells)
+        ^Cells out (new-cells) ^:mut ^I32 acc 7019 ^:mut ^I32 pi 0]
+    (while (< pi (blob-len b))
+      (do (cells-push p (blob-u8 b pi)) (set pi (+ pi 1))))
+    (let [^I32 st (cm-build p x)]
+      (set acc (+ (* acc 31) (+ st 1)))
+      (if (!= st (cm-ok)) (return acc)))
+    (let [^:mut ^I32 c 0]
+      (while (< c 8)
+        (do (cm-rgb-q24 x (* (rem c 2) 255) (* (rem (quot c 2) 2) 255) (* (quot c 4) 255) v)
+            (set acc (cm-fold-q24 acc v))
+            (set c (+ c 1)))))
+    (let [^:mut ^I32 g 0]
+      (while (<= g 255)
+        (do (cm-rgb-q24 x g g g v)
+            (set acc (cm-fold-q24 acc v))
+            (set g (+ g 15)))))
+    (let [^:mut ^I32 s 12345 ^:mut ^I32 n 0]
+      (while (< n 300)
+        (do (set s (rem (+ (* s 1237) 4321) 65521))
+            (let [^I32 r (rem s 256)]
+              (set s (rem (+ (* s 1237) 4321) 65521))
+              (let [^I32 gg (rem s 256)]
+                (set s (rem (+ (* s 1237) 4321) 65521))
+                (let [^I32 bb (rem s 256)]
+                  (cm-rgb-q24 x r gg bb v)
+                  (set acc (cm-fold-q24 acc v))
+                  (if (< n 64)
+                    (do (cells-drop out 0)
+                        (cm-word x (+ (* r 65536) (+ (* gg 256) bb)) out)
+                        (set acc (cm-fold-q24 acc out)))))))
+            (set n (+ n 1)))))
+    (let [^:mut ^I32 k 0]
+      (while (< k 116)
+        (do (if (< k 16)
+              (cm-cmyk-pcs x (* (rem k 2) (cm-one)) (* (rem (quot k 2) 2) (cm-one))
+                           (* (rem (quot k 4) 2) (cm-one)) (* (quot k 8) (cm-one)) v)
+              (do (comment "A pseudo-random ink, each component a fraction of one.")
+                  (cm-cmyk-pcs x (* (rem (* k 37) 256) 65793) (* (rem (* k 91) 256) 65793)
+                               (* (rem (* k 53) 256) 65793) (* (rem (* k 19) 256) 65793) v)))
+            (set acc (cm-fold-q24 acc v))
+            (set k (+ k 1)))))
     (return acc)))

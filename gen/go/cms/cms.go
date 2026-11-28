@@ -1132,28 +1132,83 @@ func CmWord(x *port.Cells, word int32, out *port.Cells) int32 {
 	return 0
 }
 
-func Probe(p *port.Cells) int32 {
-	// Through the identity gate: a transform built from `p` and the
-	// CMYK of a spread of sRGB colours, so four languages must agree
-	// on every table, curve and interpolation in it.
+func cmFoldQ24(acc int32, v *port.Cells) int32 {
+	vV := v.V
+	// `acc` with every value of `v` folded in, in the engine's
+	// usual `* 31 +` hash.
+	var a int32 = acc
+	var fi int32 = 0
+	for fi < int32(len(vV)) {
+		a = (a * 31) + vV[fi]
+		fi += 1
+	}
+	return a
+}
+
+func Probe(b []byte) int32 {
+	// Through the identity gate: a transform built from the profile
+	// `b` (its bytes) and a deterministic spread of colours through
+	// it, so four languages must agree on every table, curve and
+	// interpolation in it. sRGB to CMYK at 2^24 (not thousandths: a
+	// last-place difference is the point) for the eight corners, a
+	// grey ramp and 300 pseudo-random colours; the memoised `cm-word`
+	// path for a few; and CMYK to the PCS through the A2B table for
+	// the corners of the ink cube and 100 pseudo-random inks.
+	var p *port.Cells = port.NewCells()
 	var x *port.Cells = port.NewCells()
+	var v *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	var acc int32 = 7019
+	var pi int32 = 0
+	for pi < port.BlobLen(b) {
+		port.CellsPush(p, port.BlobU8(b, pi))
+		pi += 1
+	}
 	var st int32 = CmBuild(p, x)
 	acc = (acc * 31) + (st + 1)
 	if st != CmOk() {
 		return acc
 	}
-	var i int32 = 0
-	for i < 64 {
-		port.CellsDrop(out, 0)
-		CmWord(x, (((i*37)%256)*65536)+((((i*91)%256)*256)+((i*53)%256)), out)
-		var j int32 = 0
-		for j < 4 {
-			acc = (acc * 31) + port.CellsAt(out, j)
-			j += 1
+	var c int32 = 0
+	for c < 8 {
+		CmRgbQ24(x, (c%2)*255, ((c/2)%2)*255, (c/4)*255, v)
+		acc = cmFoldQ24(acc, v)
+		c += 1
+	}
+	var g int32 = 0
+	for g <= 255 {
+		CmRgbQ24(x, g, g, g, v)
+		acc = cmFoldQ24(acc, v)
+		g += 15
+	}
+	var s int32 = 12345
+	var n int32 = 0
+	for n < 300 {
+		s = ((s * 1237) + 4321) % 65521
+		var r int32 = s % 256
+		s = ((s * 1237) + 4321) % 65521
+		var gg int32 = s % 256
+		s = ((s * 1237) + 4321) % 65521
+		var bb int32 = s % 256
+		CmRgbQ24(x, r, gg, bb, v)
+		acc = cmFoldQ24(acc, v)
+		if n < 64 {
+			port.CellsDrop(out, 0)
+			CmWord(x, (r*65536)+((gg*256)+bb), out)
+			acc = cmFoldQ24(acc, out)
 		}
-		i += 1
+		n += 1
+	}
+	var k int32 = 0
+	for k < 116 {
+		if k < 16 {
+			CmCmykPcs(x, (k%2)*CmOne(), ((k/2)%2)*CmOne(), ((k/4)%2)*CmOne(), (k/8)*CmOne(), v)
+		} else {
+			// A pseudo-random ink, each component a fraction of one.
+			CmCmykPcs(x, ((k*37)%256)*65793, ((k*91)%256)*65793, ((k*53)%256)*65793, ((k*19)%256)*65793, v)
+		}
+		acc = cmFoldQ24(acc, v)
+		k += 1
 	}
 	return acc
 }

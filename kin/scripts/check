@@ -133,7 +133,7 @@ fi
 # in the inline-style probe. The stylesheet dump moves margin and width.
 # B14 (D1365) adds `text-spacing-trim` (css-text-4 8.5): the same two folds
 # move with the shifted longhand IDs, identically in all four targets.
-expected="6 21 6 88 2 99577 749 559866760 497719067 2067684852 1705079068 22153296 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 1094463847 84040411 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 -1703660848 1944511885 321712348 -1779845328 -542198123 1725650709 1555584548 775677115 -482958441 -376577291 -1811524877 2127206309 1294240360 1209697884 -699960360 1237076860 1447654505 235916868 1820135983 -1966554817 -1832613707 -1144132419 -522771258 642010567 -642720383 -664219215 -759304309 -698250122 173521400 1836356681 928147860 307170624 -111128555 1924147976 723217137 1232592770 260399328 -702048927 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 -1729161381 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 -62953705 1204667078 -1322932421 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 -1333269596 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 365295732 -1973338023 265110570 425140819 161482206 1 1 37629 2320 8405056"
+expected="6 21 6 88 2 99577 749 559866760 497719067 2067684852 1705079068 22153296 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 1094463847 84040411 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 -1703660848 1944511885 321712348 -1779845328 -542198123 1725650709 1555584548 775677115 -482958441 -376577291 -1811524877 2127206309 1294240360 1209697884 -699960360 1237076860 1447654505 235916868 1820135983 -1966554817 -1832613707 -1144132419 -522771258 642010567 -642720383 -664219215 -759304309 -698250122 173521400 1836356681 928147860 307170624 -111128555 1924147976 723217137 1232592770 260399328 -702048927 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 -1729161381 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 -62953705 1204667078 -1322932421 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 -1333269596 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 365295732 -1973338023 265110570 425140819 161482206 1 1 37629 2320 8405056 2035652891 -1829082906 1942241812 2065993019"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -146,6 +146,12 @@ jpg="$PWD/test/jpeg/rgb-420.jpg"
 # one it is handed has an alpha channel so that every branch of the sample
 # reader is on the way.
 pic="$PWD/test/pngread/rgba8.png"
+# AND THE FOUR CMYK PROFILES D1376 built, one per table type (`mft1`, `mft2`,
+# `mBA ` and `mAB `, in test/icc): `nome.cms` evaluates a profile, and a probe
+# handed none (D1376's own) proved only that four languages can say "no
+# profile". Each language reads them and converts a fixed spread of colours,
+# so a wrong table, curve or interpolation in one arm answers differently.
+icc="$PWD/test/icc"
 
 # THE CLOCK AND THE ENTROPY ARE PINNED, which is the whole point of their being
 # injectable (SPEC 7). They are the only two values in a PDF that do not come
@@ -569,7 +575,7 @@ const DATAURL: &[u8] = b"data:image/png ; CHARSET=x ;base64,iVBORw0KGgoAAAANSUhE
 const SHEET: &[u8] = b"@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 const MATH: &[u8] = b"calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))";
 const PARSE: &[u8] = b"<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
-use nome::{annot, boxtree, wm, lu, geom, cspace, fragment, ortho, strut, logical, adjoin, sizing, blocklayout, graphemes, words, bidi, script, linebreak, lines, linebox, hyphen, floats, breaks, pagebox, counterstyle, counters, settle, flexline, gridplace, gridtrack, subgrid, tablefix, tableauto, tableborder, fragmentainer, tablepage, multicol, pagecol, earlybreak, breakprop, linefrag, csdefs, cjknum, ethiopic, automin, flexcross, flexmain, gridline, gridgap, subline, pagefloat, paint, inflate, raster, displaylist, dlbuild, pdfdl, pdfwrite, deflate, woff, outline, cff, cffsubset, gif, jp2, running, wspace, stringset, firstletter, xref, leader, contentlist, marker, mask, exclusion, dest, pdfpage, quotes, impose, footnote, conform, xntable, extension, settings, round, para, intrinsic, pagesel, pagectx, namedpage, pagesize, positioned, glyphpath, surface, blend, png, fontsubset, pdffont, jpeg, pdfimage, pngread, icc, cmyk, pdfxcheck, background, objectfit, radius, shadow, trig, gradient, border, blur, pow, cxtable, convert, mix, transform, clip, filter, link, bookmark, roles, mathfn, normalize, shape, bundle, display, bytes, cascade, cells, cmap, urange, url, dataurl, csstokens, cssvalues, custom, docurl, dom, computed, expand, flat, fontctx, fontface, layers, media, metrics, propname, registry, selectors, sheet, shorthand, slots, supports, tree, values, fixpoint, pagespike, gsub, hello, ir, splitmix, stamp, tokens, tracks};
+use nome::{annot, boxtree, wm, lu, geom, cspace, fragment, ortho, strut, logical, adjoin, sizing, blocklayout, graphemes, words, bidi, script, linebreak, lines, linebox, hyphen, floats, breaks, pagebox, counterstyle, counters, settle, flexline, gridplace, gridtrack, subgrid, tablefix, tableauto, tableborder, fragmentainer, tablepage, multicol, pagecol, earlybreak, breakprop, linefrag, csdefs, cjknum, ethiopic, automin, flexcross, flexmain, gridline, gridgap, subline, pagefloat, paint, inflate, raster, displaylist, dlbuild, pdfdl, pdfwrite, deflate, woff, outline, cff, cffsubset, gif, jp2, running, wspace, stringset, firstletter, xref, leader, contentlist, marker, mask, exclusion, dest, pdfpage, quotes, impose, footnote, conform, xntable, extension, settings, round, para, intrinsic, pagesel, pagectx, namedpage, pagesize, positioned, glyphpath, surface, blend, png, fontsubset, pdffont, jpeg, pdfimage, pngread, icc, cmyk, cms, pdfxcheck, background, objectfit, radius, shadow, trig, gradient, border, blur, pow, cxtable, convert, mix, transform, clip, filter, link, bookmark, roles, mathfn, normalize, shape, bundle, display, bytes, cascade, cells, cmap, urange, url, dataurl, csstokens, cssvalues, custom, docurl, dom, computed, expand, flat, fontctx, fontface, layers, media, metrics, propname, registry, selectors, sheet, shorthand, slots, supports, tree, values, fixpoint, pagespike, gsub, hello, ir, splitmix, stamp, tokens, tracks};
 fn main() {
     let font = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
     let jpg = std::fs::read(std::env::args().nth(2).unwrap()).unwrap();
@@ -593,7 +599,7 @@ fn main() {
         tree::build(SLOTS, &mut sn, &mut sa, &mut stx, &mut k1, &mut k2,
                     &mut k3, &mut k4);
     }
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), pagespike::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -1101,7 +1107,11 @@ fn main() {
                             &mut port::Cells::new(), &mut port::Cells::new(),
                             &mut port::Cells::new(), &mut port::Cells::new(),
                             &mut port::Cells::new()),
-             nome::rasterdl::rdl_probe());
+             nome::rasterdl::rdl_probe(),
+             cms::probe(&std::fs::read(std::path::Path::new(&std::env::args().nth(4).unwrap()).join("cmyk-lut8.icc")).unwrap()),
+             cms::probe(&std::fs::read(std::path::Path::new(&std::env::args().nth(4).unwrap()).join("cmyk-lut16.icc")).unwrap()),
+             cms::probe(&std::fs::read(std::path::Path::new(&std::env::args().nth(4).unwrap()).join("cmyk-mab.icc")).unwrap()),
+             cms::probe(&std::fs::read(std::path::Path::new(&std::env::args().nth(4).unwrap()).join("cmyk-xyz16.icc")).unwrap()));
     let mut sink = String::new();
     ir::emit_layout(&mut sink, 100);
     println!("{}", sink.trim_end());
@@ -1160,7 +1170,7 @@ fn gpos_kern(font: &[u8]) -> i32 {
 }
 MAIN
 if build=$(cd "$work/rust" && rustc $rustflags -o prog main.rs 2>&1); then
-  report "rust   " "$(cd "$work/rust" && ./prog "$font" "$jpg" "$pic")"
+  report "rust   " "$(cd "$work/rust" && ./prog "$font" "$jpg" "$pic" "$icc")"
 else
   refused rust "$build"
 fi
@@ -1443,6 +1453,7 @@ import (
 	"nome/pngread"
 	"nome/icc"
 	"nome/cmyk"
+	"nome/cms"
 	"nome/pdfxcheck"
 	"nome/background"
 	"nome/objectfit"
@@ -1793,6 +1804,7 @@ func main() {
 	font, _ := os.ReadFile(os.Args[1])
 	jpg, _ := os.ReadFile(os.Args[2])
 	pic, _ := os.ReadFile(os.Args[3])
+	iccFile := func(n string) []byte { b, _ := os.ReadFile(os.Args[4] + "/" + n); return b }
 	fmt.Println(hello.Gcd(12, 18), hello.Gcd(42, 63), hello.LabelBytes(),
 		pagespike.Paginate(100), fixpoint.Settle(100),
 		bytes.Probe([]byte{0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE}),
@@ -2017,7 +2029,11 @@ func main() {
 		valueProbe(),
 		supportsProbe(),
 		urlProbe(),
-		dataProbe(), rasterdl.RdlProbe())
+		dataProbe(), rasterdl.RdlProbe(),
+		cms.Probe(iccFile("cmyk-lut8.icc")),
+		cms.Probe(iccFile("cmyk-lut16.icc")),
+		cms.Probe(iccFile("cmyk-mab.icc")),
+		cms.Probe(iccFile("cmyk-xyz16.icc")))
 	var sink strings.Builder
 	ir.EmitLayout(&sink, 100)
 	fmt.Println(strings.TrimRight(sink.String(), " "))
@@ -2038,7 +2054,7 @@ MAIN
 # rewrites anything it dislikes, so silence means the file is already what Go
 # would have written.
 gofmt -l gen/go/ | while read -r f; do echo "  FAIL gofmt would rewrite $f"; exit 1; done
-if out=$(cd "$work/go" && go run . "$font" "$jpg" "$pic" 2>&1); then
+if out=$(cd "$work/go" && go run . "$font" "$jpg" "$pic" "$icc" 2>&1); then
   report "go     " "$out"
 else
   refused go "$out"
@@ -2618,7 +2634,11 @@ public class Main {
                            + " " + supportsProbe()
                            + " " + urlProbe()
                            + " " + dataProbe()
-                           + " " + nome.Rasterdl.rdlProbe());
+                           + " " + nome.Rasterdl.rdlProbe()
+                           + " " + nome.Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-lut8.icc")))
+                           + " " + nome.Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-lut16.icc")))
+                           + " " + nome.Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-mab.icc")))
+                           + " " + nome.Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-xyz16.icc"))));
         StringBuilder sink = new StringBuilder();
         nome.Ir.emitLayout(sink, 100);
         System.out.println(sink.toString().stripTrailing());
@@ -2650,7 +2670,7 @@ public class Main {
 }
 MAIN
   if out=$(cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/Flat.java nome/Slots.java nome/Supports.java nome/Grammar.java nome/Values.java nome/Props.java nome/Propname.java nome/Media.java nome/Mediafeatures.java nome/Cssparse.java nome/Sheet.java nome/Cssvalues.java nome/Colornames.java nome/Annot.java nome/Cascade.java nome/Layers.java nome/Computed.java nome/Shorthand.java nome/Custom.java nome/Conds.java nome/Docurl.java nome/Metrics.java nome/Fontbytes.java nome/Fontadmit.java nome/Systemfontmeta.java nome/Systemfontdata.java nome/Fontctx.java nome/Fontface.java nome/Urange.java nome/Bundle.java nome/Display.java nome/Boxtree.java nome/Expand.java nome/Registry.java nome/Selectors.java nome/Csstokens.java nome/Tags.java nome/Tree.java nome/Dom.java nome/Cells.java nome/Entities.java nome/Hello.java nome/Pagespike.java nome/Fixpoint.java nome/Bytes.java nome/Limits.java nome/Cmap.java nome/Idna.java nome/Idnatable.java nome/Punycode.java nome/Url.java nome/Base64.java nome/Mime.java nome/Dataurl.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Splitmix.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
-             && "$JDK/bin/java" Main "$font" "$jpg" "$pic" 2>&1); then
+             && "$JDK/bin/java" Main "$font" "$jpg" "$pic" "$icc" 2>&1); then
     report "java   " "$out"
   else
     refused java "$out"
@@ -2923,7 +2943,11 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + SupportsProbe()
                          + " " + UrlProbe()
                          + " " + DataProbe()
-                         + " " + nome.Rasterdl.RdlProbe());
+                         + " " + nome.Rasterdl.RdlProbe()
+                         + " " + nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-lut8.icc")))
+                         + " " + nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-lut16.icc")))
+                         + " " + nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-mab.icc")))
+                         + " " + nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-xyz16.icc"))));
 var sink = new System.Text.StringBuilder();
 nome.Ir.EmitLayout(sink, 100);
 System.Console.WriteLine(sink.ToString().TrimEnd());
@@ -3199,7 +3223,7 @@ MAIN
   </PropertyGroup>
 </Project>
 PROJ
-  if out=$(cd "$work/cs" && "$nome_cap" 900 dotnet run -v q -- "$font" "$jpg" "$pic" 2>&1); then
+  if out=$(cd "$work/cs" && "$nome_cap" 900 dotnet run -v q -- "$font" "$jpg" "$pic" "$icc" 2>&1); then
     report "csharp " "$out"
   else
     refused csharp "$out"

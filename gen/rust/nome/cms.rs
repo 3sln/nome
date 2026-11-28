@@ -1047,28 +1047,81 @@ pub fn cm_word(mut x: &mut crate::port::Cells, word: i32, mut out: &mut crate::p
     }
     return 0;
 }
-pub fn probe(p: &mut crate::port::Cells) -> i32 {
-    // Through the identity gate: a transform built from `p` and the
-    // CMYK of a spread of sRGB colours, so four languages must agree
-    // on every table, curve and interpolation in it.
+pub(crate) fn cm_fold_q24(acc: i32, v: &mut crate::port::Cells) -> i32 {
+    // `acc` with every value of `v` folded in, in the engine's
+    // usual `* 31 +` hash.
+    let mut a: i32 = acc;
+    let mut fi: i32 = 0;
+    while fi < crate::port::cells_len(v) {
+        a = (a * 31) + crate::port::cells_at(v, fi);
+        fi += 1;
+    }
+    return a;
+}
+pub fn probe(b: &[u8]) -> i32 {
+    // Through the identity gate: a transform built from the profile
+    // `b` (its bytes) and a deterministic spread of colours through
+    // it, so four languages must agree on every table, curve and
+    // interpolation in it. sRGB to CMYK at 2^24 (not thousandths: a
+    // last-place difference is the point) for the eight corners, a
+    // grey ramp and 300 pseudo-random colours; the memoised `cm-word`
+    // path for a few; and CMYK to the PCS through the A2B table for
+    // the corners of the ink cube and 100 pseudo-random inks.
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let x: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut acc: i32 = 7019;
+    let mut pi: i32 = 0;
+    while pi < crate::port::blob_len(b) {
+        crate::port::cells_push(p, crate::port::blob_u8(b, pi));
+        pi += 1;
+    }
     let st: i32 = cm_build(p, x);
     acc = (acc * 31) + (st + 1);
     if st != cm_ok() {
         return acc;
     }
-    let mut i: i32 = 0;
-    while i < 64 {
-        crate::port::cells_drop(out, 0);
-        cm_word(x, (((i * 37) % 256) * 65536) + ((((i * 91) % 256) * 256) + ((i * 53) % 256)), out);
-        let mut j: i32 = 0;
-        while j < 4 {
-            acc = (acc * 31) + crate::port::cells_at(out, j);
-            j += 1;
+    let mut c: i32 = 0;
+    while c < 8 {
+        cm_rgb_q24(x, (c % 2) * 255, ((c / 2) % 2) * 255, (c / 4) * 255, v);
+        acc = cm_fold_q24(acc, v);
+        c += 1;
+    }
+    let mut g: i32 = 0;
+    while g <= 255 {
+        cm_rgb_q24(x, g, g, g, v);
+        acc = cm_fold_q24(acc, v);
+        g += 15;
+    }
+    let mut s: i32 = 12345;
+    let mut n: i32 = 0;
+    while n < 300 {
+        s = ((s * 1237) + 4321) % 65521;
+        let r: i32 = s % 256;
+        s = ((s * 1237) + 4321) % 65521;
+        let gg: i32 = s % 256;
+        s = ((s * 1237) + 4321) % 65521;
+        let bb: i32 = s % 256;
+        cm_rgb_q24(x, r, gg, bb, v);
+        acc = cm_fold_q24(acc, v);
+        if n < 64 {
+            crate::port::cells_drop(out, 0);
+            cm_word(x, (r * 65536) + ((gg * 256) + bb), out);
+            acc = cm_fold_q24(acc, out);
         }
-        i += 1;
+        n += 1;
+    }
+    let mut k: i32 = 0;
+    while k < 116 {
+        if k < 16 {
+            cm_cmyk_pcs(x, (k % 2) * cm_one(), ((k / 2) % 2) * cm_one(), ((k / 4) % 2) * cm_one(), (k / 8) * cm_one(), v);
+        } else {
+            // A pseudo-random ink, each component a fraction of one.
+            cm_cmyk_pcs(x, ((k * 37) % 256) * 65793, ((k * 91) % 256) * 65793, ((k * 53) % 256) * 65793, ((k * 19) % 256) * 65793, v);
+        }
+        acc = cm_fold_q24(acc, v);
+        k += 1;
     }
     return acc;
 }

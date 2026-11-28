@@ -412,6 +412,21 @@ func main() {
 		cfg.Setting(kv[0], kv[1])
 	}
 	cfg.BaseURL = o.base
+	// NOME_JOB_SETTINGS=name=value;... and NOME_OUTPUT_INTENT=path (D1377):
+	// the string settings and the press profile of a CMYK / PDF/X job, the
+	// same four lines in every driver so the four hosts render one job.
+	for _, spec := range strings.Split(os.Getenv("NOME_JOB_SETTINGS"), ";") {
+		if i := strings.Index(spec, "="); i > 0 {
+			cfg.Setting(spec[:i], spec[i+1:])
+		}
+	}
+	if path := os.Getenv("NOME_OUTPUT_INTENT"); path != "" {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			die(err.Error())
+		}
+		cfg.OutputIntent(b)
+	}
 	// NOME_FONT_PACKS=name=path;name=path registers optional font packs (B9).
 	for _, spec := range strings.Split(os.Getenv("NOME_FONT_PACKS"), ";") {
 		if i := strings.Index(spec, "="); i > 0 {

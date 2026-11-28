@@ -358,6 +358,22 @@ fn main() {
     cfg.viewport_width = o.vw;
     cfg.viewport_height = o.vh;
     cfg.base_url = o.base.clone();
+    // NOME_JOB_SETTINGS=name=value;... and NOME_OUTPUT_INTENT=path (D1377).
+    if let Ok(specs) = std::env::var("NOME_JOB_SETTINGS") {
+        for spec in specs.split(';') {
+            if let Some(i) = spec.find('=') {
+                if i > 0 {
+                    cfg.setting(&spec[..i], &spec[i + 1..]);
+                }
+            }
+        }
+    }
+    if let Ok(path) = std::env::var("NOME_OUTPUT_INTENT") {
+        match std::fs::read(&path) {
+            Ok(b) => cfg.output_intent(&b),
+            Err(e) => die(&format!("{}", e)),
+        }
+    }
     // NOME_FONT_PACKS=name=path;name=path registers optional font packs (B9).
     if let Ok(specs) = std::env::var("NOME_FONT_PACKS") {
         for spec in specs.split(';') {

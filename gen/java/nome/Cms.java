@@ -1048,28 +1048,81 @@ public final class Cms {
         }
         return 0;
     }
-    public static int probe(nome.Port.Cells p) {
-        // Through the identity gate: a transform built from `p` and the
-        // CMYK of a spread of sRGB colours, so four languages must agree
-        // on every table, curve and interpolation in it.
+    public static int cmFoldQ24(int acc, nome.Port.Cells v) {
+        // `acc` with every value of `v` folded in, in the engine's
+        // usual `* 31 +` hash.
+        int a = acc;
+        int fi = 0;
+        while (fi < nome.Port.cellsLen(v)) {
+            a = (a * 31) + nome.Port.cellsAt(v, fi);
+            fi += 1;
+        }
+        return a;
+    }
+    public static int probe(byte[] b) {
+        // Through the identity gate: a transform built from the profile
+        // `b` (its bytes) and a deterministic spread of colours through
+        // it, so four languages must agree on every table, curve and
+        // interpolation in it. sRGB to CMYK at 2^24 (not thousandths: a
+        // last-place difference is the point) for the eight corners, a
+        // grey ramp and 300 pseudo-random colours; the memoised `cm-word`
+        // path for a few; and CMYK to the PCS through the A2B table for
+        // the corners of the ink cube and 100 pseudo-random inks.
+        nome.Port.Cells p = nome.Port.newCells();
         nome.Port.Cells x = nome.Port.newCells();
+        nome.Port.Cells v = nome.Port.newCells();
         nome.Port.Cells out = nome.Port.newCells();
         int acc = 7019;
+        int pi = 0;
+        while (pi < nome.Port.blobLen(b)) {
+            nome.Port.cellsPush(p, nome.Port.blobU8(b, pi));
+            pi += 1;
+        }
         int st = cmBuild(p, x);
         acc = (acc * 31) + (st + 1);
         if (st != cmOk()) {
             return acc;
         }
-        int i = 0;
-        while (i < 64) {
-            nome.Port.cellsDrop(out, 0);
-            cmWord(x, (((i * 37) % 256) * 65536) + ((((i * 91) % 256) * 256) + ((i * 53) % 256)), out);
-            int j = 0;
-            while (j < 4) {
-                acc = (acc * 31) + nome.Port.cellsAt(out, j);
-                j += 1;
+        int c = 0;
+        while (c < 8) {
+            cmRgbQ24(x, (c % 2) * 255, ((c / 2) % 2) * 255, (c / 4) * 255, v);
+            acc = cmFoldQ24(acc, v);
+            c += 1;
+        }
+        int g = 0;
+        while (g <= 255) {
+            cmRgbQ24(x, g, g, g, v);
+            acc = cmFoldQ24(acc, v);
+            g += 15;
+        }
+        int s = 12345;
+        int n = 0;
+        while (n < 300) {
+            s = ((s * 1237) + 4321) % 65521;
+            int r = s % 256;
+            s = ((s * 1237) + 4321) % 65521;
+            int gg = s % 256;
+            s = ((s * 1237) + 4321) % 65521;
+            int bb = s % 256;
+            cmRgbQ24(x, r, gg, bb, v);
+            acc = cmFoldQ24(acc, v);
+            if (n < 64) {
+                nome.Port.cellsDrop(out, 0);
+                cmWord(x, (r * 65536) + ((gg * 256) + bb), out);
+                acc = cmFoldQ24(acc, out);
             }
-            i += 1;
+            n += 1;
+        }
+        int k = 0;
+        while (k < 116) {
+            if (k < 16) {
+                cmCmykPcs(x, (k % 2) * cmOne(), ((k / 2) % 2) * cmOne(), ((k / 4) % 2) * cmOne(), (k / 8) * cmOne(), v);
+            } else {
+                // A pseudo-random ink, each component a fraction of one.
+                cmCmykPcs(x, ((k * 37) % 256) * 65793, ((k * 91) % 256) * 65793, ((k * 53) % 256) * 65793, ((k * 19) % 256) * 65793, v);
+            }
+            acc = cmFoldQ24(acc, v);
+            k += 1;
         }
         return acc;
     }
