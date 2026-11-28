@@ -11,6 +11,8 @@
 # on purpose: it exists for the one target that cannot. The header says so at the
 # top, at length, because the temptation to reuse the facade is real and the reason
 # not to is not obvious from either file alone.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 repo=$(pwd)
 work="${TMPDIR:-/tmp}/nome-capi"
@@ -627,7 +629,7 @@ if command -v go > /dev/null; then
   mkdir -p "$work/go/gcheck"
   cp kin/scripts/expanders.go "$work/go/gcheck/main.go"
   if (cd "$work/go" && guarded 180 "$work/exp.go.txt" "$work/exp.go.err" \
-        go run ./gcheck "$repo/test/engine/expanders.txt"); then
+        "$nome_cap" 3600 go run ./gcheck "$repo/test/engine/expanders.txt"); then
     goArm=1
   else
     echo "  FAIL the Go arm does not run the expander fixtures:"

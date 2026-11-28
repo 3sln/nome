@@ -10,7 +10,14 @@
 // the Java and C# ports made, one language further out.
 
 /** Load the module and answer a handle to it. */
-export function load(wasmPath: string): Promise<Nome>;
+export function load(wasmPath: string, options?: LoadOptions): Promise<Nome>;
+
+/**
+ * `fixedEntropy` fixes the random source an encrypted PDF's key, salts and IVs
+ * come from, as `NOME_FIXED_ENTROPY` does natively -- for tests only. Without it
+ * the SDK supplies `crypto.getRandomValues` bytes before each emission.
+ */
+export interface LoadOptions { fixedEntropy?: bigint | number | string; }
 
 /** Opt-in stock resolvers, registered with Config.resolver. Timeouts are ms. */
 export interface StockResolver { readonly stock: "files" | "http"; }
@@ -23,7 +30,7 @@ export interface Resolution { kind: 0 | 1 | 2 | 3; bytes?: Uint8Array; message?:
 
 
 /** The module from bytes already in hand -- a browser fetches its own. */
-export function loadFrom(bytes: BufferSource): Promise<Nome>;
+export function loadFrom(bytes: BufferSource, options?: LoadOptions): Promise<Nome>;
 
 /**
  * An error carrying nome's own wording for a named failure -- a breached limit (SPEC

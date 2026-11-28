@@ -13,6 +13,8 @@
 # WHAT IS UNDER TEST IS WHICH DECLARATION, not what it computes to. The
 # specified value is a declaration or the property's initial value, and this
 # prints whichever it is -- so a row reads as the CSS an author wrote.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -40,4 +42,4 @@ cp kin/scripts/computed.go "$work/main.go"
 cp kin/scripts/valuefmt.go "$work/valuefmt.go"
 mkdir -p "$work/nome"
 cp kin/scripts/substitute.go "$work/nome/"
-cd "$work" && go run . "$repo/test/computed" "$1" "$2"
+cd "$work" && "$nome_cap" 3600 go run . "$repo/test/computed" "$1" "$2"

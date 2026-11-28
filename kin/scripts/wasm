@@ -13,6 +13,8 @@
 # language boundary and reads bytes out of linear memory, which is why three names --
 # `child_text`, `shadow_text` and `quirks` -- left `host/api-differences.txt` when it
 # arrived: the deferral's own reason was that no embedder had asked.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 repo=$(pwd)
 work="${TMPDIR:-/tmp}/nome-wasm"
@@ -606,7 +608,7 @@ GOMAIN
   # make the JS arm loop, and a mutation on a fixture can make BOTH loop. The Go arm
   # is where a hang is least expected and therefore worst.
   if (cd "$work/go" && guarded 180 "$work/corpus.go.txt" "$work/corpus.go.err" \
-        go run ./wasmcheck "$repo/test/engine/cascade.txt"); then
+        "$nome_cap" 3600 go run ./wasmcheck "$repo/test/engine/cascade.txt"); then
     goArm=1
   else
     echo "  FAIL the Go arm does not run the corpus:"
@@ -905,7 +907,7 @@ if command -v go > /dev/null && [ -d "$work/go" ]; then
   mkdir -p "$work/go/expcheck"
   cp kin/scripts/expanders.go "$work/go/expcheck/main.go"
   if (cd "$work/go" && guarded 180 "$work/exp.go.txt" "$work/exp.go.err" \
-        go run ./expcheck "$repo/test/engine/expanders.txt"); then
+        "$nome_cap" 3600 go run ./expcheck "$repo/test/engine/expanders.txt"); then
     goExp=1
   else
     echo "  FAIL the Go arm does not run the expander fixtures:"

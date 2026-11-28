@@ -43,6 +43,10 @@ Use this binding’s Config setting/limit methods before constructing the engine
 `config-attach` embeds a text file (Factur-X with `factur-x` and `PDF/A-3b`),
 and `encryption` set to `aes-256` with `user-password`, `owner-password` and
 `permissions` encrypts the PDF (AES-256, R6); `object-streams` `on` packs it.
+`(config-hyphenation cfg "pl" "pat" hex)`, `(config-segmentation cfg "lo" "icu"
+hex)` and `(config-pack cfg hex)` register a hyphenation dictionary, a word list
+and a resource pack from hex bytes, as every binding does; a refusal is an
+error with kin's reason.
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

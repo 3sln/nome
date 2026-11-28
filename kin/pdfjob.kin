@@ -29,6 +29,7 @@
             [nome.cryptwords :refer [cw-blob cw-cells cw-set-encryption cw-set-signature cw-none cw-aes-256
                                      cw-on cw-all cw-perm-print cw-fx-minimum
                                      cw-rel-source cw-rel-unspecified]]
+            [nome.saslprep :refer [sp-prep sp-utf8-in sp-utf8-out]]
             [nome.pagesize :refer [pz-sizes pz-name-size pz-name-byte pz-to-units pz-width pz-height]]
             [kin.lang :refer [defn return let set while if do comment panic
                               + - * < > <= >= == != and or bit-or quot]]))
@@ -269,13 +270,23 @@
   (return -1))
 
 (defn ^:pub ^I32 jb-set [^:mut ^Cells job ^I32 kind ^Blob value]
-  (comment "Appends a text setting, checked. A password is truncated to 127")
-  (comment "bytes, ISO 32000-2 7.6.4.3.3's own rule; it is UTF-8 as given")
-  (comment "(SASLprep is the caller's: nome does not normalise it).")
+  (comment "Appends a text setting, checked. A password is prepared by")
+  (comment "SASLprep (RFC 4013, `nome.saslprep`), as UTF-8, then cut to 127")
+  (comment "bytes -- ISO 32000-2 7.6.4.3.3's rule, in its order (B22).")
   (if (or (< kind 0) (>= kind (jb-kinds))) (panic "job-setting-unknown"))
   (let [^Cells v (new-cells) ^:mut ^I32 n (blob-len value) ^:mut ^I32 i 0]
-    (if (and (or (== kind (jb-user-password)) (== kind (jb-owner-password))) (> n 127)) (set n 127))
-    (while (< i n) (do (cells-push v (blob-u8 value i)) (set i (+ i 1))))
+    (if (or (== kind (jb-user-password)) (== kind (jb-owner-password)))
+      (let [^Cells cps (new-cells) ^Cells prepped (new-cells)]
+        (sp-utf8-in value cps)
+        (let [^I32 r (sp-prep cps prepped)]
+          (if (== r 1)
+            (panic "password-saslprep: a password holds a character SASLprep (RFC 4013 2.3) prohibits -- a control, private-use, non-character, surrogate, display-changing or tagging character, or bytes that are not UTF-8"))
+          (if (== r 2)
+            (panic "password-saslprep: a password breaks SASLprep's bidi rule (RFC 3454 6): right-to-left text may not mix with left-to-right text, and must start and end the password")))
+        (sp-utf8-out prepped v)
+        (set n (cells-len v))
+        (if (> n 127) (set n 127)))
+      (while (< i n) (do (cells-push v (blob-u8 value i)) (set i (+ i 1)))))
     (if (== kind (jb-encryption))
       (if (< (jb-word v 0 n (cw-none) 2) 0)
         (panic "`encryption` takes none or aes-256")))

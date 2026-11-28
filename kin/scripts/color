@@ -14,6 +14,8 @@
 # scored without gating while it was not green, which is the discipline P2.6e
 # settled -- a corpus becomes a gate once it passes, because the way to make it
 # pass early is to vendor only the rows that already do.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -33,4 +35,4 @@ cp host/go/port/*.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/color.go "$work/main.go"
 cp kin/scripts/valuefmt.go "$work/valuefmt.go"
-cd "$work" && go run . "$repo/test/css-parse:$repo/test/color4" "$1" "$2"
+cd "$work" && "$nome_cap" 3600 go run . "$repo/test/css-parse:$repo/test/color4" "$1" "$2"

@@ -1184,54 +1184,24 @@ public sealed class Document {
         foreach (var kv in Lys) {
             nome.Layers.LyOrder(kv.Value, Ords[kv.Key]);
         }
-        // THE `style` ATTRIBUTES, each a sheet of its own -- the Go half's
-        // `cascade` is the argument for every step (D577, D608, D564, D175).
+        // THE `style` ATTRIBUTES, each a sheet of its own, built by kin's
+        // `rb-style-attr` (HK.6; D577, D608, D564, D175).
         var inlineEl = new System.Collections.Generic.List<int>();
         foreach (int el in Elements()) {
             string v = Attr(el, "style");
-            if (v.Trim().Length == 0) {
+            if (v.Length == 0) {
                 continue;
             }
-            byte[] ab = System.Text.Encoding.UTF8.GetBytes(v);
-            var istyle = new nome.StyleSheet(ab, nome.Cascade.OrAuthor(), 0,
+            var istyle = new nome.StyleSheet(new byte[0], nome.Cascade.OrAuthor(), 0,
                                              true);
-            nome.Csstokens.CssTokenize(istyle.Toks, ab);
-            // THE LEXICON, exactly as `BuildSheet` gives it to a sheet's bytes
-            // (D608): an attribute is a sheet for this purpose too, and a
-            // shorthand expanded below reads text the attribute may not contain.
-            if (nome.Shorthand.SynBase(ab) < 0) {
-                var grown = new byte[ab.Length
-                                     + nome.Shorthand.SynText.Length];
-                System.Array.Copy(ab, 0, grown, 0, ab.Length);
-                for (int i = 0; i < nome.Shorthand.SynText.Length; i++) {
-                    grown[ab.Length + i] = (byte) nome.Shorthand.SynText[i];
-                }
-                ab = grown;
-                istyle.Src = ab;
+            var outb = nome.Port.NewBytes();
+            istyle.At = nome.Resolvesheet.RbStyleAttr(
+                System.Text.Encoding.UTF8.GetBytes(v), outb, istyle.Rules,
+                istyle.Decls, istyle.Sels, istyle.Toks);
+            if (istyle.At < 0) {
+                continue;
             }
-            istyle.At = nome.Sheet.BuildStyle(istyle.Rules, istyle.Decls,
-                istyle.Sels, nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), ab, istyle.Toks);
-            // THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is not a
-            // place where an invalid declaration becomes valid, and skipping it
-            // would let `style="width: 1s"` reach the cascade where
-            // `p { width: 1s }` cannot (D564).
-            nome.Values.CheckSheet(nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), istyle.Rules, istyle.Decls, ab,
-                istyle.Toks);
-            // AND THE SHORTHANDS, AFTER the prune, for the reason `BuildSheet`'s
-            // own order is in that order: a declaration whose value its property
-            // cannot take is dropped before it can be spread over four longhands
-            // (D175).
-            nome.Shorthand.ShExpand(istyle.Rules, istyle.Decls,
-                nome.Port.NewCells(), istyle.Toks, ab, nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells());
+            istyle.Src = nome.Port.BytesBlob(outb);
             Inline.Add(istyle);
             inlineEl.Add(el);
         }

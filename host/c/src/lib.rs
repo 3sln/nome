@@ -375,6 +375,50 @@ pub unsafe extern "C" fn nome_config_attach(cfg: *mut nome_api::Config,
     })
 }
 
+/// A registration's outcome as the C API answers one (B22): 0, or -1 with
+/// kin's reason in `nome_last_error` and the config unchanged.
+fn registered(outcome: std::result::Result<(), String>) -> i32 {
+    match outcome {
+        Ok(()) => 0,
+        Err(why) => { LAST_ERROR.with(|e| *e.borrow_mut() = why); -1 }
+    }
+}
+
+unsafe fn owned(p: *const u8, len: i32) -> Vec<u8> {
+    if p.is_null() || len <= 0 { Vec::new() } else { std::slice::from_raw_parts(p, len as usize).to_vec() }
+}
+
+/// A hyphenation dictionary (B15, D1364; B22); see `nome_config_hyphenation`.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_hyphenation(cfg: *mut nome_api::Config,
+    tag: *const u8, tag_len: i32, format: *const u8, format_len: i32,
+    data: *const u8, data_len: i32) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    let bytes = owned(data, data_len);
+    let (t, f) = (text(tag, tag_len), text(format, format_len));
+    guard(-1, || registered(k.hyphenation(&t, &f, &bytes)))
+}
+
+/// A segmentation word list (B14/B15, D1373; B22); see `nome_config_segmentation`.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_segmentation(cfg: *mut nome_api::Config,
+    tag: *const u8, tag_len: i32, format: *const u8, format_len: i32,
+    data: *const u8, data_len: i32) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    let bytes = owned(data, data_len);
+    let (t, f) = (text(tag, tag_len), text(format, format_len));
+    guard(-1, || registered(k.segmentation(&t, &f, &bytes)))
+}
+
+/// A resource pack (B15, D1370; B22); see `nome_config_pack`.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_pack(cfg: *mut nome_api::Config,
+    data: *const u8, data_len: i32) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    let bytes = owned(data, data_len);
+    guard(-1, || registered(k.pack(&bytes)))
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_limit(cfg: *mut nome_api::Config,
     name: *const u8, name_len: i32, value: i32) -> i32 {

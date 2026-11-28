@@ -428,21 +428,36 @@ public final class Pdfjob {
         return -1;
     }
     public static int jbSet(nome.Port.Cells job, int kind, byte[] value) {
-        // Appends a text setting, checked. A password is truncated to 127
-        // bytes, ISO 32000-2 7.6.4.3.3's own rule; it is UTF-8 as given
-        // (SASLprep is the caller's: nome does not normalise it).
+        // Appends a text setting, checked. A password is prepared by
+        // SASLprep (RFC 4013, `nome.saslprep`), as UTF-8, then cut to 127
+        // bytes -- ISO 32000-2 7.6.4.3.3's rule, in its order (B22).
         if ((kind < 0) || (kind >= jbKinds())) {
             throw new IllegalArgumentException("job-setting-unknown");
         }
         nome.Port.Cells v = nome.Port.newCells();
         int n = nome.Port.blobLen(value);
         int i = 0;
-        if (((kind == jbUserPassword()) || (kind == jbOwnerPassword())) && (n > 127)) {
-            n = 127;
-        }
-        while (i < n) {
-            nome.Port.cellsPush(v, nome.Port.blobU8(value, i));
-            i += 1;
+        if ((kind == jbUserPassword()) || (kind == jbOwnerPassword())) {
+            nome.Port.Cells cps = nome.Port.newCells();
+            nome.Port.Cells prepped = nome.Port.newCells();
+            Saslprep.spUtf8In(value, cps);
+            int r = Saslprep.spPrep(cps, prepped);
+            if (r == 1) {
+                throw new IllegalArgumentException("password-saslprep: a password holds a character SASLprep (RFC 4013 2.3) prohibits -- a control, private-use, non-character, surrogate, display-changing or tagging character, or bytes that are not UTF-8");
+            }
+            if (r == 2) {
+                throw new IllegalArgumentException("password-saslprep: a password breaks SASLprep's bidi rule (RFC 3454 6): right-to-left text may not mix with left-to-right text, and must start and end the password");
+            }
+            Saslprep.spUtf8Out(prepped, v);
+            n = nome.Port.cellsLen(v);
+            if (n > 127) {
+                n = 127;
+            }
+        } else {
+            while (i < n) {
+                nome.Port.cellsPush(v, nome.Port.blobU8(value, i));
+                i += 1;
+            }
         }
         if (kind == jbEncryption()) {
             if (jbWord(v, 0, n, Cryptwords.cwNone(), 2) < 0) {

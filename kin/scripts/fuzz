@@ -64,7 +64,7 @@ if command -v go > /dev/null; then
   printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
   mkdir -p "$work/go/dump"
   cp kin/scripts/repeat.go "$work/go/dump/main.go"
-  if (cd "$work/go" && go run ./dump "$work/generated.txt" dump \
+  if (cd "$work/go" && "$nome_cap" 3600 go run ./dump "$work/generated.txt" dump \
         > "$work/go.txt" 2> "$work/go.err"); then
     ran_go=1
   else
@@ -118,7 +118,7 @@ if [ -x "$JDK/bin/javac" ]; then
   cp kin/scripts/repeat.java "$work/java/Main.java"
   if (cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java \
         > "$work/java.build" 2>&1 \
-      && "$JDK/bin/java" Main "$work/generated.txt" dump > "$work/java.txt" \
+      && "$nome_cap" 3600 "$JDK/bin/java" Main "$work/generated.txt" dump > "$work/java.txt" \
            2> "$work/java.err"); then
     ran_java=1
   else

@@ -125,23 +125,36 @@ async function stockResolve(engine, options, url) {
   } finally {clearTimeout(timer);x.nome_stock_drop(h);}
 }
 
-export async function load(wasmPath) {
+export async function load(wasmPath, options) {
   const bytes = await (await import("node:fs/promises")).readFile(wasmPath);
-  return loadFrom(bytes);
+  return loadFrom(bytes, options);
 }
 
 // The module from bytes already in hand -- a browser fetches its own.
-export async function loadFrom(bytes) {
+//
+// `options.fixedEntropy` FIXES THE RANDOM SOURCE for tests (B22), as
+// `NOME_FIXED_ENTROPY` does natively: an encrypted PDF is then a pure function
+// of the document and the seed, byte-identical to the native hosts'. Never in
+// production.
+export async function loadFrom(bytes, options) {
   const { instance } = await WebAssembly.instantiate(bytes, {});
-  return new Nome(instance);
+  return new Nome(instance, options);
 }
 
 // The module, wrapped. One instance holds many engines and many documents, which is
 // what the handle tables on the other side are for.
 export class Nome {
   #x;
-  constructor(instance) {
+  constructor(instance, options = {}) {
     this.#x = instance.exports;
+    // THE RANDOM SOURCE wasm32-unknown-unknown lacks (B22): a fixed seed for a
+    // test, else `_entropy` hands the module the platform's CSPRNG bytes
+    // before each emission.
+    this._fixedEntropy = options?.fixedEntropy !== undefined;
+    if (this._fixedEntropy) {
+      const seed = BigInt.asIntN(64, BigInt(options.fixedEntropy));
+      this.#x.nome_entropy_fixed(Number(BigInt.asIntN(32, seed)), Number(BigInt.asIntN(32, seed >> 32n)), 1);
+    }
     // THE PANIC CHANNEL, READ WHILE THE MODULE IS STILL HEALTHY. nome reports a
     // breached limit and a refused document by name (SPEC §5.5, §2.0.1), which in
     // this build is a `panic!` -- and a panic in wasm is an ABORT, so the trap takes
@@ -241,6 +254,17 @@ export class Nome {
   _said(n) { return this.#said(n); }
   _saidInts(n) { return this.#saidInts(n); }
   _free(p, n) { this.#x.nome_dealloc(p, n); }
+  // `crypto.getRandomValues` bytes for the module's random source, eight a
+  // seed: an encrypted file's key, salts and IVs (SPEC 7.2). Without a Web
+  // Crypto random source the module gets none and encryption refuses
+  // `entropy-unavailable` by name.
+  _entropy() {
+    if (this._fixedEntropy) return;
+    const random = globalThis.crypto?.getRandomValues;
+    if (typeof random !== "function") return;
+    const [p, n] = this.#send(globalThis.crypto.getRandomValues(new Uint8Array(64)));
+    try { this.#x.nome_entropy(p, n); } finally { this._free(p, n); }
+  }
 }
 
 /** Page-area geometry in LayoutUnits (1/64 CSS px). */
@@ -590,6 +614,7 @@ export class Engine {
             continue;
           }
           started=performance.now();
+          this._nome._entropy();
           const n=this._nome._guardCall(()=>this._x.nome_emit_projected(this._id,doc._h,projection));
           if (n < 0) throw new Error("nome: cannot emit document");
           this._checkStage(started);

@@ -232,6 +232,31 @@ public:
             throw Error(detail::last_error());
         return *this;
     }
+    // Registered dictionaries and resource packs (SPEC 5.3, B15; B22): a
+    // refusal throws nome::Error with kin's reason and leaves the config as
+    // it was. hyphenation's formats are "tex", "pat" and "dic";
+    // segmentation's is "icu".
+    Config &hyphenation(std::string_view tag, std::string_view format,
+                        const std::vector<uint8_t> &dictionary) {
+        if (nome_config_hyphenation(raw_, tag.data(), static_cast<int32_t>(tag.size()),
+                                    format.data(), static_cast<int32_t>(format.size()),
+                                    dictionary.data(), static_cast<int32_t>(dictionary.size())) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
+    Config &segmentation(std::string_view tag, std::string_view format,
+                         const std::vector<uint8_t> &words) {
+        if (nome_config_segmentation(raw_, tag.data(), static_cast<int32_t>(tag.size()),
+                                     format.data(), static_cast<int32_t>(format.size()),
+                                     words.data(), static_cast<int32_t>(words.size())) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
+    Config &pack(const std::vector<uint8_t> &pack) {
+        if (nome_config_pack(raw_, pack.data(), static_cast<int32_t>(pack.size())) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
     Config &limit(std::string_view name, int32_t value) {
         if (nome_config_limit(raw_, name.data(), static_cast<int32_t>(name.size()), value) < 0)
             throw Error(detail::last_error());

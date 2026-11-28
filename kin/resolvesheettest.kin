@@ -2,14 +2,14 @@
   (:require [nome.lang :refer [I32 Cells Bytes Blob new-cells new-bytes bytes-blob bytes-len bytes-at bytes-push]]
             [nome.test :refer [deftest assert-eq text-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-set blob-len]]
-            [nome.resolvesheet :refer [rb-build rb-parse rb-mark]]
+            [nome.resolvesheet :refer [rb-build rb-parse rb-mark rb-style-attr rb-blank]]
             [nome.sheetcache :refer [sc-load sc-match]]
             [nome.ua :refer [ua-fill hints-fill quirks-fill encoding-fill]]
             [nome.custom :refer [cn-find cn-inherits cp-key]]
             [nome.sheet :refer [rule-count rule-at rf-first-decl decl-at df-next]]
             [nome.media :refer [media-size media-type-slot mc-print]]
             [nome.shorthand :refer [syn-base syn-text-len]]
-            [kin.lang :refer [defn return let set while if do + - quot < >= == !=]]))
+            [kin.lang :refer [defn return let set while if do comment + - quot < >= == !=]]))
 
 (defn ^I32 rbt-medium [^Cells m]
   (let [^:mut ^I32 i 0]
@@ -33,6 +33,25 @@
     (assert-eq (rbt-chain rules decls 2) 3 "three flex longhands, invalid colour dropped")
     (assert-eq (bytes-len out) (+ (blob-len src) (syn-text-len 0)) "lexicon appended once")
     (assert-eq (syn-base (bytes-blob out)) (blob-len src) "synthetic token bytes stay in range")))
+
+(deftest test-a-style-attribute-is-a-sheet-kin-builds
+  (comment "HK.6 (B22): the attribute's bytes plus the lexicon, one")
+  (comment "declaration-list rule, the validity pass, then the shorthands.")
+  (let [^Blob src (text-blob "flex: 1; color: bogus; width: 1s; margin: 1px 2px")
+        ^Bytes out (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells)
+        ^I32 at (rb-style-attr src out rules decls (new-cells) (new-cells))]
+    (assert-eq at 0 "the rule build-style answers")
+    (assert-eq (rbt-chain rules decls at) 7 "three flex and four margin longhands; colour and width dropped")
+    (assert-eq (bytes-len out) (+ (blob-len src) (syn-text-len 0)) "the lexicon appended")
+    (assert-eq (syn-base (bytes-blob out)) (blob-len src) "after the attribute's own bytes"))
+  (let [^Bytes ws (new-bytes) ^Bytes vt (new-bytes)]
+    (bytes-push ws 32) (bytes-push ws 9) (bytes-push ws 10) (bytes-push ws 13) (bytes-push ws 12)
+    (bytes-push vt 32) (bytes-push vt 11)
+    (assert-eq (rb-style-attr (bytes-blob ws) (new-bytes) (new-cells) (new-cells) (new-cells) (new-cells)) -1
+               "ASCII white space is no sheet")
+    (assert-eq (rb-blank (bytes-blob vt)) 0 "a vertical tab is not HTML white space"))
+  (assert-eq (rb-blank (text-blob "")) 1 "nor is nothing")
+  (assert-eq (rb-blank (text-blob " x ")) 0 "a declaration is"))
 
 (deftest test-resolve-sheet-import-media-marks-rather-than-prunes
   (let [^Cells rules (new-cells) ^Cells applies (new-cells) ^Cells medium (new-cells)]

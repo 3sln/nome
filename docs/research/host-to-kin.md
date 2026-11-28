@@ -75,7 +75,7 @@ unchanged.
 | HK.3 | the text pass | done (D1054, D1055: `tp-text-pass`) |
 | HK.4 | `Project`, `Emit`, `DisplayList`, `Render` and the projection loop | `Project` done (D1070: `pj-project`); the page walk done (D1074: `nome.emitloop`); done (emission D1123, root forced-break suppression D1124) |
 | HK.5 | generated content and markers | done (D1114–D1116) |
-| HK.6 | substitution and the computed value: `Value`, `cascadeAs`, `pseudo*` | the cascade's loop (D1104: `nome.cascadeloop`, each sheet handed in by one call), and substitution, `Value`/`pseudo*` and the computed-text table's fill (D1106: `nome.substitute`, the declarations' texts kept at hand-in) done; `pageGeometry`'s `@page` cascade too (D1107); the `style` attributes' sheets left |
+| HK.6 | substitution and the computed value: `Value`, `cascadeAs`, `pseudo*` | the cascade's loop (D1104: `nome.cascadeloop`, each sheet handed in by one call), and substitution, `Value`/`pseudo*` and the computed-text table's fill (D1106: `nome.substitute`, the declarations' texts kept at hand-in) done; `pageGeometry`'s `@page` cascade too (D1107); the `style` attributes' sheets too (D1387, `rb-style-attr`) |
 | HK.7 | the resolve phase as a kin state machine | done (D1125: `rs-next`/`rs-apply`) |
 
 **Host lines** (the four main host files: `document.go`, `nome.rs`,
@@ -87,9 +87,10 @@ to the harnesses) (and Java's and C#'s `Engine` files, which held their loops, l
 
 ### What remains
 
-HK.6's `style` attribute sheets remain in the hosts: the attribute's bytes
-joined with the shorthand lexicon. The cascade, substitution, computed-text
-fill and page geometry are already kin's. HK.0–HK.5 and HK.7 are complete.
+Nothing of HK.0–HK.7: D1387 moved HK.6's last item, the `style` attribute
+sheets (the attribute's bytes joined with the shorthand lexicon, built,
+checked and expanded), into kin's `rb-style-attr`; the hosts keep only the
+arenas, for `sheetAt` and the bundle.
 
 Native work remains the expansion/Context/Provider stack, resource I/O and
 handle storage, Config/Engine/public API, native codec/port bindings and Task

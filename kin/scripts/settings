@@ -124,7 +124,7 @@ rust|$(cd "$work/rust" && ./prog "$1")"
   [ "$have_go" -eq 1 ] && answers="$answers
 go|$(cd "$work/go" && ./prog "$1")"
   [ "$have_java" -eq 1 ] && answers="$answers
-java|$(cd "$work/java" && "$JDK/bin/java" Main "$1")"
+java|$(cd "$work/java" && "$nome_cap" 3600 "$JDK/bin/java" Main "$1")"
   [ "$have_cs" -eq 1 ] && answers="$answers
 csharp|$(cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/set.dll "$1")"
   true

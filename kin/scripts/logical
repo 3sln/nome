@@ -12,6 +12,8 @@
 # this is about a declaration's VALUE -- the two properties that take a
 # flow-relative one, and the six whose physical `left`/`right` or `top`/`bottom`
 # are read against somebody's writing mode.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -30,4 +32,4 @@ mkdir -p "$work/port"
 cp host/go/port/*.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/logical.go "$work/main.go"
-cd "$work" && go run . "$repo" "$1" "$2"
+cd "$work" && "$nome_cap" 3600 go run . "$repo" "$1" "$2"

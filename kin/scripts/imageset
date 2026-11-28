@@ -8,6 +8,8 @@
 # A gate: it exits non-zero on any failure. `test/imageset/README.md` says
 # why the candidates come out in `nome.srcset`'s row shape.
 
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -28,4 +30,4 @@ mkdir -p "$work/port"
 cp host/go/port/*.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/imageset.go "$work/main.go"
-cd "$work" && go run . "$repo/test/imageset" "$1" "$2"
+cd "$work" && "$nome_cap" 3600 go run . "$repo/test/imageset" "$1" "$2"

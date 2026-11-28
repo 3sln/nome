@@ -72,6 +72,9 @@ Use this binding’s Config setting/limit methods before constructing the engine
 `nome_config_attach` embeds a file (Factur-X with `factur-x` and `PDF/A-3b`), and
 `encryption` set to `aes-256` with `user-password`, `owner-password` and
 `permissions` encrypts the PDF (AES-256, R6); `object-streams` `on` packs it.
+`nome_config_hyphenation`, `nome_config_segmentation` and `nome_config_pack`
+register a hyphenation dictionary, a word list and a resource pack, as every
+binding does; a refusal returns -1 with kin's reason in `nome_last_error`.
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

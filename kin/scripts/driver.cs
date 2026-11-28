@@ -1442,9 +1442,17 @@ static class Driver {
     // AND THE BUNDLE (D954): the resolved `Document` marshalled, which is
     // `driver.go`'s `--stage=bundle` -- P2.24's identity question, asked of
     // the C# host.
+    // A FILE'S BYTES AS UTF-8, A LEADING BYTE ORDER MARK KEPT (B22), as the
+    // Go, Rust and Java drivers read it: `File.ReadAllText` drops a UTF-8 mark
+    // and decodes a UTF-16 one, so a marked input was a different document
+    // here. Kin's `bom-skip` reads the mark; an invalid byte is U+FFFD.
+    static string Source(string file) {
+        return new System.Text.UTF8Encoding(false).GetString(System.IO.File.ReadAllBytes(file));
+    }
+
     static int Bundle(string file, string baseUrl, string root) {
         var eng = Make(baseUrl, root);
-        var d = eng.Expand(System.IO.File.ReadAllText(file, System.Text.Encoding.UTF8));
+        var d = eng.Expand(Source(file));
         if (root != "") d.Resolve(eng);
         Console.Out.Write(d.Marshal());
         return 0;
@@ -1497,7 +1505,7 @@ static class Driver {
 
     static int Render(string file, string baseUrl, string root) {
         var eng = Make(baseUrl, root);
-        string html=System.IO.File.ReadAllText(file, System.Text.Encoding.UTF8);
+        string html=Source(file);
         var medium=new nome.Medium(40800,52800,52800,nome.Wm.WmHorizontalTb(),nome.Wm.WmLtr());
         byte[] pdf=eng.Render(html,medium);
         if (System.Environment.GetEnvironmentVariable("NOME_SVG_CACHE_TEST")=="1") {

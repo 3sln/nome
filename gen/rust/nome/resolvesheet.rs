@@ -33,6 +33,45 @@ pub fn rb_parse(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::
     sh_expand(rules, decls, &mut crate::port::Cells::new(), toks, b, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     return 0;
 }
+pub fn rb_blank(b: &[u8]) -> i32 {
+    // 1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,
+    // space) -- an empty `style` attribute declares nothing and is no
+    // sheet (HK.6). Hosts once trimmed with four different rules.
+    let mut i: i32 = 0;
+    while i < crate::port::blob_len(b) {
+        let c: i32 = crate::port::blob_u8(b, i);
+        if (c != 32) && (c != 9) && (c != 10) && (c != 12) && (c != 13) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn rb_style_attr(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
+    // A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
+    // bytes tokenized, the shorthand lexicon appended to `out` as to
+    // every sheet's, one declaration-list rule built (`build-style`),
+    // the validity pass every sheet gets, then the shorthands expanded
+    // after it. Answers the rule, or -1 for a blank attribute, which is
+    // no sheet. `out` is the sheet's source from here on.
+    if rb_blank(attr) == 1 {
+        return -1;
+    }
+    css_tokenize(toks, attr);
+    rp_copy(out, attr, 0, crate::port::blob_len(attr));
+    if syn_base(attr) < 0 {
+        let mut i: i32 = 0;
+        while i < 84 {
+            crate::port::bytes_push(out, SYN_TEXT[(i) as usize]);
+            i += 1;
+        }
+    }
+    let b: &[u8] = &(out)[..];
+    let at: i32 = build_style(rules, decls, sels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, toks);
+    check_sheet(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), rules, decls, b, toks);
+    sh_expand(rules, decls, &mut crate::port::Cells::new(), toks, b, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    return at;
+}
 pub(crate) fn rb_applies(mut applies: &mut crate::port::Cells, rules: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mq: &[u8], w: i32, h: i32, dpr: i32, root: i32) -> i32 {
     // Each rule's condition mark against a `w` by `h` page (`md-fill`),
     // a query's own lengths against the root font size and that page;

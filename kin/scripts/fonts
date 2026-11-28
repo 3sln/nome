@@ -1,5 +1,7 @@
 #!/bin/sh
 # B1 pins, runtime integrity, mappings and actual embedded-host PDF equality.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -20,7 +22,7 @@ for h in host/go/*/; do
 done
 printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
 cp kin/scripts/fonts.go "$work/go/main.go"
-(cd "$work/go" && go run . "$repo")
+(cd "$work/go" && "$nome_cap" 3600 go run . "$repo")
 [ "${1:-}" = --probe ] && exit 0
 ./kin/scripts/driver build > "$work/build.log" 2>&1 || { cat "$work/build.log"; exit 1; }
 drivers=$(sed -n 's/.* into //p;s/.* in //p' "$work/build.log" | tail -1)

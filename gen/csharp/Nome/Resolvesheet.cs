@@ -24,6 +24,45 @@ public static class Resolvesheet {
         Shorthand.ShExpand(rules, decls, nome.Port.NewCells(), toks, b, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         return 0;
     }
+    public static int RbBlank(byte[] b) {
+        // 1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,
+        // space) -- an empty `style` attribute declares nothing and is no
+        // sheet (HK.6). Hosts once trimmed with four different rules.
+        int i = 0;
+        while (i < nome.Port.BlobLen(b)) {
+            int c = nome.Port.BlobU8(b, i);
+            if ((c != 32) && (c != 9) && (c != 10) && (c != 12) && (c != 13)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int RbStyleAttr(byte[] attr, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks) {
+        // A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
+        // bytes tokenized, the shorthand lexicon appended to `out` as to
+        // every sheet's, one declaration-list rule built (`build-style`),
+        // the validity pass every sheet gets, then the shorthands expanded
+        // after it. Answers the rule, or -1 for a blank attribute, which is
+        // no sheet. `out` is the sheet's source from here on.
+        if (RbBlank(attr) == 1) {
+            return -1;
+        }
+        Csstokens.CssTokenize(toks, attr);
+        Resolveplan.RpCopy(@out, attr, 0, nome.Port.BlobLen(attr));
+        if (Shorthand.SynBase(attr) < 0) {
+            int i = 0;
+            while (i < 84) {
+                nome.Port.BytesPush(@out, Shorthand.SynText[i]);
+                i += 1;
+            }
+        }
+        byte[] b = nome.Port.BytesBlob(@out);
+        int at = Sheet.BuildStyle(rules, decls, sels, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, toks);
+        Values.CheckSheet(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), rules, decls, b, toks);
+        Shorthand.ShExpand(rules, decls, nome.Port.NewCells(), toks, b, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        return at;
+    }
     internal static int RbApplies(nome.Port.Cells applies, nome.Port.Cells rules, byte[] b, nome.Port.Cells toks, byte[] mq, int w, int h, int dpr, int root) {
         // Each rule's condition mark against a `w` by `h` page (`md-fill`),
         // a query's own lengths against the root font size and that page;

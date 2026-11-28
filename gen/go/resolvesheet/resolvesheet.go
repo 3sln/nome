@@ -39,6 +39,47 @@ func RbParse(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, 
 	return 0
 }
 
+func RbBlank(b []byte) int32 {
+	// 1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,
+	// space) -- an empty `style` attribute declares nothing and is no
+	// sheet (HK.6). Hosts once trimmed with four different rules.
+	var i int32 = 0
+	for i < port.BlobLen(b) {
+		var c int32 = port.BlobU8(b, i)
+		if (c != 32) && (c != 9) && (c != 10) && (c != 12) && (c != 13) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func RbStyleAttr(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells) int32 {
+	// A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
+	// bytes tokenized, the shorthand lexicon appended to `out` as to
+	// every sheet's, one declaration-list rule built (`build-style`),
+	// the validity pass every sheet gets, then the shorthands expanded
+	// after it. Answers the rule, or -1 for a blank attribute, which is
+	// no sheet. `out` is the sheet's source from here on.
+	if RbBlank(attr) == 1 {
+		return -1
+	}
+	csstokens.CssTokenize(toks, attr)
+	resolveplan.RpCopy(out, attr, 0, port.BlobLen(attr))
+	if shorthand.SynBase(attr) < 0 {
+		var i int32 = 0
+		for i < 84 {
+			port.BytesPush(out, shorthand.SynText[i])
+			i += 1
+		}
+	}
+	var b []byte = port.BytesBlob(out)
+	var at int32 = sheet.BuildStyle(rules, decls, sels, port.NewCells(), port.NewCells(), port.NewCells(), b, toks)
+	values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), rules, decls, b, toks)
+	shorthand.ShExpand(rules, decls, port.NewCells(), toks, b, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	return at
+}
+
 func rbApplies(applies *port.Cells, rules *port.Cells, b []byte, toks *port.Cells, mq []byte, w int32, h int32, dpr int32, root int32) int32 {
 	// Each rule's condition mark against a `w` by `h` page (`md-fill`),
 	// a query's own lengths against the root font size and that page;

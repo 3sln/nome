@@ -6,6 +6,8 @@
 #
 # The oracle reads the original dictionaries at gate time.
 
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -29,7 +31,7 @@ cp kin/scripts/hyphen.go "$work/main.go"
 
 "$py" kin/scripts/hyphen-oracle.py test/hyphen > "$work/oracle.txt"
 
-(cd "$work" && go run . "$repo" "$work/oracle.txt" "$1" "$2")
+(cd "$work" && "$nome_cap" 3600 go run . "$repo" "$work/oracle.txt" "$1" "$2")
 
 # B15: dictionaries registered at run time (their units, and the four
 # hosts' PDFs).

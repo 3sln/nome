@@ -298,6 +298,24 @@ pub fn clock_seconds() -> i64 {
     }
 }
 
+// THE EMBEDDER'S RANDOM SOURCE where the platform has none (B22, the wasm
+// binding): a fixed seed, or a pool of random bytes the embedder supplies,
+// eight a seed. Read only on wasm32-unknown-unknown.
+thread_local! {
+    static ENTROPY: std::cell::RefCell<(Option<i64>, Vec<u8>)> = std::cell::RefCell::new((None, Vec::new()));
+}
+
+/// Replaces the pool with `bytes` from the embedder's CSPRNG.
+pub fn entropy_supply(bytes: &[u8]) {
+    ENTROPY.with(|e| { let mut e = e.borrow_mut(); e.1.clear(); e.1.extend_from_slice(bytes); });
+}
+
+/// Fixes every seed to `seed` (a test's `NOME_FIXED_ENTROPY`), or `None` to
+/// read the pool again.
+pub fn entropy_fix(seed: Option<i64>) {
+    ENTROPY.with(|e| e.borrow_mut().0 = seed);
+}
+
 // EntropySeed is the ONE THING ONLY A HOST CAN ANSWER: an unpredictable
 // number, or the fixed one a test asked for. The mixing that turns it into
 // words is `nome.splitmix`, in kin, once. D646.
@@ -310,10 +328,23 @@ pub fn entropy_seed() -> i64 {
             // THE PLATFORM'S RANDOM SOURCE (D1300): an encrypted PDF's file key
             // and salts come from this. `/dev/urandom` where there is one;
             // elsewhere std's OS-seeded SipHash keys, mixed with the clock.
-            // wasm32-unknown-unknown has no random source and no clock: a seed
-            // there would be a constant, so encryption refuses by name.
+            // wasm32-unknown-unknown has no random source and no clock, so its
+            // embedder supplies one (B22): the JS SDK hands the module
+            // `crypto.getRandomValues` bytes before each emission
+            // (`nome_entropy`), or fixes the seed for a test
+            // (`nome_entropy_fixed`). Without either, encryption refuses by name.
             if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
-                panic!("entropy-unavailable: this build has no random source; encrypt with a native binding");
+                return ENTROPY.with(|e| {
+                    let mut e = e.borrow_mut();
+                    if let Some(seed) = e.0 { return seed; }
+                    if e.1.len() < 8 {
+                        panic!("entropy-unavailable: this module was given no random bytes; the JavaScript SDK supplies crypto.getRandomValues, a raw embedder calls nome_entropy before emitting");
+                    }
+                    let mut b = [0u8; 8];
+                    b.copy_from_slice(&e.1[..8]);
+                    e.1.drain(..8);
+                    i64::from_le_bytes(b)
+                });
             }
             use std::io::Read;
             let mut b = [0u8; 8];

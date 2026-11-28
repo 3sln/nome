@@ -42,6 +42,33 @@ public static class Resolvesheettest {
         nome.Port.AssertEq(Shorthand.SynBase(nome.Port.BytesBlob(@out)), nome.Port.BlobLen(src), "synthetic token bytes stay in range");
     }
     [Xunit.Fact]
+    public static void TestAStyleAttributeIsASheetKinBuilds() {
+        // HK.6 (B22): the attribute's bytes plus the lexicon, one
+        // declaration-list rule, the validity pass, then the shorthands.
+        byte[] src = nome.Port.TextBlob("flex: 1; color: bogus; width: 1s; margin: 1px 2px");
+        nome.Port.Bytes @out = nome.Port.NewBytes();
+        nome.Port.Cells rules = nome.Port.NewCells();
+        nome.Port.Cells decls = nome.Port.NewCells();
+        int at = Resolvesheet.RbStyleAttr(src, @out, rules, decls, nome.Port.NewCells(), nome.Port.NewCells());
+        nome.Port.AssertEq(at, 0, "the rule build-style answers");
+        nome.Port.AssertEq(RbtChain(rules, decls, at), 7, "three flex and four margin longhands; colour and width dropped");
+        nome.Port.AssertEq(nome.Port.BytesLen(@out), nome.Port.BlobLen(src) + 84, "the lexicon appended");
+        nome.Port.AssertEq(Shorthand.SynBase(nome.Port.BytesBlob(@out)), nome.Port.BlobLen(src), "after the attribute's own bytes");
+        nome.Port.Bytes ws = nome.Port.NewBytes();
+        nome.Port.Bytes vt = nome.Port.NewBytes();
+        nome.Port.BytesPush(ws, 32);
+        nome.Port.BytesPush(ws, 9);
+        nome.Port.BytesPush(ws, 10);
+        nome.Port.BytesPush(ws, 13);
+        nome.Port.BytesPush(ws, 12);
+        nome.Port.BytesPush(vt, 32);
+        nome.Port.BytesPush(vt, 11);
+        nome.Port.AssertEq(Resolvesheet.RbStyleAttr(nome.Port.BytesBlob(ws), nome.Port.NewBytes(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()), -1, "ASCII white space is no sheet");
+        nome.Port.AssertEq(Resolvesheet.RbBlank(nome.Port.BytesBlob(vt)), 0, "a vertical tab is not HTML white space");
+        nome.Port.AssertEq(Resolvesheet.RbBlank(nome.Port.TextBlob("")), 1, "nor is nothing");
+        nome.Port.AssertEq(Resolvesheet.RbBlank(nome.Port.TextBlob(" x ")), 0, "a declaration is");
+    }
+    [Xunit.Fact]
     public static void TestResolveSheetImportMediaMarksRatherThanPrunes() {
         nome.Port.Cells rules = nome.Port.NewCells();
         nome.Port.Cells applies = nome.Port.NewCells();

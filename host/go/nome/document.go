@@ -15,7 +15,6 @@ import (
 	"nome/cq"
 	"nome/computed"
 	"nome/counters"
-	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/custom"
 	"nome/docurl"
@@ -43,15 +42,12 @@ import (
 	"nome/registry"
 	"nome/resources"
 	"nome/selectors"
-	"nome/sheet"
-	"nome/shorthand"
 	"nome/slots"
 	"nome/srcset"
 	"nome/textfaces"
 	"nome/textpass"
 	"nome/tree"
 	"nome/url"
-	"nome/values"
 )
 
 // A Document is stage 1's value: the DOM, the stylesheets, and the cascade's
@@ -1399,9 +1395,9 @@ func (e *Engine) media(d *Document, m Medium) {
 // made it is the staleness nothing would notice (D778).
 //
 // THE `style` ATTRIBUTES ARE BUILT HERE, before the property order is final
-// (D577): an attribute declares, so it is a sheet for this purpose, and its
-// bytes are the attribute's own plus the shorthand lexicon (D608). The same
-// validity pass and the same expansion every sheet gets (D564, D175).
+// (D577): an attribute declares, so it is a sheet for this purpose. Kin's
+// `rb-style-attr` builds it (HK.6): its bytes plus the shorthand lexicon
+// (D608), the validity pass and the expansion every sheet gets (D564, D175).
 func (e *Engine) cascade(d *Document) {
 	for code := range d.pstyle {
 		delete(d.pstyle, code)
@@ -1421,32 +1417,21 @@ func (e *Engine) cascade(d *Document) {
 	var inlineEl []int32
 	for _, el := range d.Elements() {
 		v := d.attr(el, "style")
-		if strings.TrimSpace(v) == "" {
+		if v == "" {
 			continue
 		}
-		ab := []byte(v)
-		is := &Sheet{Src: ab, Rules: port.NewCells(),
+		is := &Sheet{Rules: port.NewCells(),
 			Decls: port.NewCells(), Sels: port.NewCells(),
 			Toks: port.NewCells(), Owner: port.NewCells(),
 			Applies: port.NewCells(), Origin: cascade.OrAuthor(),
 			Inline: true}
-		csstokens.CssTokenize(is.Toks, ab)
-		if shorthand.SynBase(ab) < 0 {
-			for _, c := range shorthand.SynText {
-				ab = append(ab, byte(c))
-			}
-			is.Src = ab
+		out := port.NewBytes()
+		is.at = resolvesheet.RbStyleAttr([]byte(v), out,
+			is.Rules, is.Decls, is.Sels, is.Toks)
+		if is.at < 0 {
+			continue
 		}
-		is.at = sheet.BuildStyle(is.Rules, is.Decls, is.Sels,
-			port.NewCells(), port.NewCells(), port.NewCells(), ab, is.Toks)
-		values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(),
-			is.Rules, is.Decls, ab, is.Toks)
-		shorthand.ShExpand(is.Rules, is.Decls, port.NewCells(), is.Toks,
-			ab, port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells())
+		is.Src = out.V
 		d.inline = append(d.inline, is)
 		inlineEl = append(inlineEl, el)
 	}

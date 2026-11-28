@@ -2604,46 +2604,24 @@ impl Engine {
             layers::ly_order(&mut d.lys[i].1, &mut ord);
             d.ords[i].1 = ord;
         }
-        // THE `style` ATTRIBUTES, each a sheet of its own -- the Go half's
-        // `cascade` is the argument for every step (D577, D608, D564, D175).
+        // THE `style` ATTRIBUTES, each a sheet of its own, built by kin's
+        // `rb-style-attr` (HK.6; D577, D608, D564, D175).
         let mut inline_el: Vec<i32> = Vec::new();
         for el in d.elements() {
             let sv = d.attr(el, "style");
-            if sv.trim().is_empty() {
+            if sv.is_empty() {
                 continue;
             }
-            let mut ab = sv.into_bytes();
             let mut is = placeholder();
             is.loaded = true;
             is.inline = true;
-            csstokens::css_tokenize(&mut is.toks, &ab);
-            if shorthand::syn_base(&ab) < 0 {
-                for c in shorthand::SYN_TEXT.iter() {
-                    ab.push(*c as u8);
-                }
+            let mut out = Vec::new();
+            is.at = resolvesheet::rb_style_attr(sv.as_bytes(), &mut out, &mut is.rules,
+                                                &mut is.decls, &mut is.sels, &mut is.toks);
+            if is.at < 0 {
+                continue;
             }
-            is.src = ab.clone();
-            is.at = sheet::build_style(
-                &mut is.rules, &mut is.decls, &mut is.sels,
-                &mut port::Cells::new(), &mut port::Cells::new(),
-                &mut port::Cells::new(), &ab, &mut is.toks,
-            );
-            values::check_sheet(
-                &mut port::Cells::new(), &mut port::Cells::new(),
-                &mut port::Cells::new(), &mut port::Cells::new(),
-                &mut port::Cells::new(), &mut port::Cells::new(),
-                &mut port::Cells::new(), &mut port::Cells::new(),
-                &mut port::Cells::new(),
-                &mut is.rules, &mut is.decls, &ab, &mut is.toks,
-            );
-            shorthand::sh_expand(
-                &mut is.rules, &mut is.decls, &mut port::Cells::new(),
-                &mut is.toks, &ab,
-                &mut port::Cells::new(), &mut port::Cells::new(),
-                &mut port::Cells::new(), &mut port::Cells::new(),
-                &mut port::Cells::new(), &mut port::Cells::new(),
-                &mut port::Cells::new(), &mut port::Cells::new(),
-            );
+            is.src = out;
             d.inline.push(is);
             inline_el.push(el);
         }

@@ -287,30 +287,43 @@ echo "  ok   every open roadmap item names only things that exist"
 # rule that lives in many files is kept by a check in one, or it is kept by
 # nobody the day a new gate is written.
 #
-# ONLY `dotnet` BECAUSE ONLY `dotnet` HAS HUNG, which is a boundary with its reason
-# rather than an oversight. The JVM, `rustc`, `cargo` and `go run` are runtimes a
-# gate could hang in too, and extending this is adding a name to `RUNTIMES` --
-# but capping twenty-six invocations nobody has seen hang, on a guess, would be
-# guarding the wrong thing first.
+# AND `go run` AND THE JVM SINCE B22. Only `dotnet` had hung, and capping on a
+# guess was guarding the wrong thing first (D845); but the group kill made adding
+# them safe, and a hang in either -- a mutant that stops a loop, a deadlocked
+# arm -- would have been the same twenty-five hours. So every `go run` and every
+# `"$JDK/bin/java"` a gate script starts runs under `"$nome_cap" 3600`, an hour
+# no healthy run comes near, and this holds them to it. Heredocs (embedded
+# programs) and quoted prose are not commands and are not read.
 python3 - "$repo" <<'PY' || { echo "  FAIL a program on a foreign runtime is not capped"; exit 1; }
 import os, re, sys
 
 repo = sys.argv[1]
-RUNTIMES = [r"\bdotnet (build|out/|run\b)"]
+RUNTIMES = [r"\bdotnet (build|out/|run\b)", r"(?<![\w/-])go run(?=[ \t])", r'"\$JDK/bin/java"(?= )']
+DEFS = ('nome_cap="$(pwd)/kin/scripts/cap"', 'nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"')
 bad = 0
 scripts = os.path.join(repo, "kin", "scripts")
 for name in sorted(os.listdir(scripts)):
     p = os.path.join(scripts, name)
-    if not os.path.isfile(p) or name.endswith((".go", ".py", ".fea")) \
+    if not os.path.isfile(p) or name.endswith((".go", ".py", ".fea", ".java", ".cs", ".rs", ".json", ".txt", ".edn", ".clj")) \
        or name == "cap" or name == "harnesses":
         continue
     lines = open(p).read().split("\n")
     uses = False
+    heredoc = None
     for i, line in enumerate(lines):
+        if heredoc is not None:
+            if line.strip() == heredoc:
+                heredoc = None
+            continue
         if line.lstrip().startswith("#"):
             continue
+        h = re.search(r"<<-?\s*'?\"?(\w+)'?\"?", line)
+        if h:
+            heredoc = h.group(1)
         for rt in RUNTIMES:
             for m in re.finditer(rt, line):
+                if line[:m.start()].count("'") % 2 == 1 or line[:m.start()].count("`") % 2 == 1:
+                    continue
                 # CAPPED MEANS THE CAP IS THE THING RUNNING IT: `"$nome_cap" 900`
                 # immediately before the runtime's name.
                 before = line[:m.start()]
@@ -325,8 +338,7 @@ for name in sorted(os.listdir(scripts)):
     # AND A GATE THAT USES THE CAP DEFINES IT, because an unset variable expands
     # to nothing and `"" 900 dotnet` is a command named the empty string -- which
     # fails, but fails as `command not found` and not as the thing it is.
-    if uses and not any(l.startswith('nome_cap="$(pwd)/kin/scripts/cap"')
-                        for l in lines):
+    if uses and not any(l.startswith(DEFS) for l in lines):
         bad += 1
         print("    %s uses `$nome_cap` and never sets it" % name)
 sys.exit(1 if bad else 0)

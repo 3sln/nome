@@ -14,6 +14,8 @@
 # resolves the specified value, builds a length context from the element's own
 # computed font size, and prints A NUMBER OF PIXELS. Anything wrong anywhere
 # in that chain shows up here as the wrong number.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -41,4 +43,4 @@ cp kin/scripts/absolute.go "$work/main.go"
 cp kin/scripts/valuefmt.go "$work/valuefmt.go"
 mkdir -p "$work/nome"
 cp kin/scripts/substitute.go "$work/nome/"
-cd "$work" && go run . "$repo/test/absolute" "$1" "$2"
+cd "$work" && "$nome_cap" 3600 go run . "$repo/test/absolute" "$1" "$2"

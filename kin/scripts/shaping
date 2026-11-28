@@ -16,6 +16,8 @@
 #   2. a set of kerning pairs through `GPOS` -- where the failure is silence:
 #      a lookup missed reports zero, which is exactly what a font with no pair
 #      reports, so only comparing against a shaper that found it says anything.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 
@@ -75,7 +77,7 @@ func main() {
 MAIN
 
 # --- 1. every printable ASCII codepoint ------------------------------------
-(cd "$work" && go run . "$font" glyphs) | LC_ALL=C sort -n > "$work/ours.txt"
+(cd "$work" && "$nome_cap" 3600 go run . "$font" glyphs) | LC_ALL=C sort -n > "$work/ours.txt"
 
 # hb-shape one character at a time, because a single string would let
 # ligatures and reordering change the mapping and this is asking about `cmap`
@@ -108,7 +110,7 @@ fi
 # -76, -113, -152, -188, -227 and -264, which is every value the font uses
 # more than fifty times.
 pairs="AT,AV,LT,LV,11,AW,FA,LW,Aw,RV,RW,TO,Av,Ay,Ly,RY,F.,T.,T:,T;,AY,LY,V.,YA,P.,W-"
-(cd "$work" && go run . "$font" kern "$pairs") > "$work/kern-ours.txt"
+(cd "$work" && "$nome_cap" 3600 go run . "$font" kern "$pairs") > "$work/kern-ours.txt"
 
 fails=0
 checked=0

@@ -14,6 +14,8 @@
 # `bb values`' question and was settled before this module existed. So the
 # cases are the production's own alternatives, one each, and the compositions
 # that a table of contents actually writes.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -32,4 +34,4 @@ mkdir -p "$work/port"
 cp host/go/port/*.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/contentlist.go "$work/main.go"
-cd "$work" && go run . "$repo" "$1" "$2"
+cd "$work" && "$nome_cap" 3600 go run . "$repo" "$1" "$2"

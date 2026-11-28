@@ -2,13 +2,13 @@
 ;; Hosts bind the source and native arena fields; every ordering decision is here.
 (ns nome.resolvesheet
   (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells bytes-len bytes-push bytes-blob]]
-            [nome.port :refer [cells-len cells-at cells-set cells-push cells-drop blob-len]]
+            [nome.port :refer [cells-len cells-at cells-set cells-push cells-drop blob-len blob-u8]]
             [nome.media :refer [md-fill]]
             [nome.cssvalues :refer [ctx-fill]]
             [nome.wm :refer [wm-vertical]]
             [nome.resolveplan :refer [rp-copy rp-media]]
             [nome.csstokens :refer [css-tokenize]]
-            [nome.sheet :refer [build]]
+            [nome.sheet :refer [build build-style]]
             [nome.custom :refer [cp-register cp-scan]]
             [nome.values :refer [check-sheet]]
             [nome.shorthand :refer [syn-base syn-text-len syn-byte-at sh-expand]]
@@ -36,6 +36,39 @@
     (sh-expand rules decls (new-cells) toks b (new-cells) (new-cells) (new-cells)
                (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)))
   (return 0))
+
+(defn ^:pub ^I32 rb-blank [^Blob b]
+  (comment "1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,")
+  (comment "space) -- an empty `style` attribute declares nothing and is no")
+  (comment "sheet (HK.6). Hosts once trimmed with four different rules.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b))
+      (let [^I32 c (blob-u8 b i)]
+        (if (and (!= c 32) (!= c 9) (!= c 10) (!= c 12) (!= c 13)) (return 0))
+        (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 rb-style-attr [^Blob attr ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+                               ^:mut ^Cells sels ^:mut ^Cells toks]
+  (comment "A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its")
+  (comment "bytes tokenized, the shorthand lexicon appended to `out` as to")
+  (comment "every sheet's, one declaration-list rule built (`build-style`),")
+  (comment "the validity pass every sheet gets, then the shorthands expanded")
+  (comment "after it. Answers the rule, or -1 for a blank attribute, which is")
+  (comment "no sheet. `out` is the sheet's source from here on.")
+  (if (== (rb-blank attr) 1) (return -1))
+  (css-tokenize toks attr)
+  (rp-copy out attr 0 (blob-len attr))
+  (if (< (syn-base attr) 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i (syn-text-len 0)) (do (bytes-push out (syn-byte-at 0 i)) (set i (+ i 1))))))
+  (let [^Blob b (bytes-blob out)
+        ^I32 at (build-style rules decls sels (new-cells) (new-cells) (new-cells) b toks)]
+    (check-sheet (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+                 (new-cells) (new-cells) (new-cells) (new-cells) rules decls b toks)
+    (sh-expand rules decls (new-cells) toks b (new-cells) (new-cells) (new-cells)
+               (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+    (return at)))
 
 (defn ^I32 rb-applies [^:mut ^Cells applies ^Cells rules ^Blob b ^Cells toks
                        ^Blob mq ^I32 w ^I32 h ^I32 dpr ^I32 root]

@@ -8,6 +8,7 @@ import (
 	"nome/cryptwords"
 	"nome/pagesize"
 	"nome/port"
+	"nome/saslprep"
 )
 
 func JbEncryption() int32 {
@@ -473,21 +474,36 @@ func jbIntentWord(c *port.Cells, at int32, n int32) int32 {
 }
 
 func JbSet(job *port.Cells, kind int32, value []byte) int32 {
-	// Appends a text setting, checked. A password is truncated to 127
-	// bytes, ISO 32000-2 7.6.4.3.3's own rule; it is UTF-8 as given
-	// (SASLprep is the caller's: nome does not normalise it).
+	// Appends a text setting, checked. A password is prepared by
+	// SASLprep (RFC 4013, `nome.saslprep`), as UTF-8, then cut to 127
+	// bytes -- ISO 32000-2 7.6.4.3.3's rule, in its order (B22).
 	if (kind < 0) || (kind >= JbKinds()) {
 		panic("job-setting-unknown")
 	}
 	var v *port.Cells = port.NewCells()
 	var n int32 = port.BlobLen(value)
 	var i int32 = 0
-	if ((kind == JbUserPassword()) || (kind == JbOwnerPassword())) && (n > 127) {
-		n = 127
-	}
-	for i < n {
-		port.CellsPush(v, port.BlobU8(value, i))
-		i += 1
+	if (kind == JbUserPassword()) || (kind == JbOwnerPassword()) {
+		var cps *port.Cells = port.NewCells()
+		var prepped *port.Cells = port.NewCells()
+		saslprep.SpUtf8In(value, cps)
+		var r int32 = saslprep.SpPrep(cps, prepped)
+		if r == 1 {
+			panic("password-saslprep: a password holds a character SASLprep (RFC 4013 2.3) prohibits -- a control, private-use, non-character, surrogate, display-changing or tagging character, or bytes that are not UTF-8")
+		}
+		if r == 2 {
+			panic("password-saslprep: a password breaks SASLprep's bidi rule (RFC 3454 6): right-to-left text may not mix with left-to-right text, and must start and end the password")
+		}
+		saslprep.SpUtf8Out(prepped, v)
+		n = port.CellsLen(v)
+		if n > 127 {
+			n = 127
+		}
+	} else {
+		for i < n {
+			port.CellsPush(v, port.BlobU8(value, i))
+			i += 1
+		}
 	}
 	if kind == JbEncryption() {
 		if jbWord(v, 0, n, cryptwords.CwNone(), 2) < 0 {

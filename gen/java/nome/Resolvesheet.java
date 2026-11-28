@@ -24,6 +24,45 @@ public final class Resolvesheet {
         Shorthand.shExpand(rules, decls, nome.Port.newCells(), toks, b, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
         return 0;
     }
+    public static int rbBlank(byte[] b) {
+        // 1 when every byte is ASCII white space (HTML's: tab, LF, FF, CR,
+        // space) -- an empty `style` attribute declares nothing and is no
+        // sheet (HK.6). Hosts once trimmed with four different rules.
+        int i = 0;
+        while (i < nome.Port.blobLen(b)) {
+            int c = nome.Port.blobU8(b, i);
+            if ((c != 32) && (c != 9) && (c != 10) && (c != 12) && (c != 13)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int rbStyleAttr(byte[] attr, nome.Port.Bytes out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks) {
+        // A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
+        // bytes tokenized, the shorthand lexicon appended to `out` as to
+        // every sheet's, one declaration-list rule built (`build-style`),
+        // the validity pass every sheet gets, then the shorthands expanded
+        // after it. Answers the rule, or -1 for a blank attribute, which is
+        // no sheet. `out` is the sheet's source from here on.
+        if (rbBlank(attr) == 1) {
+            return -1;
+        }
+        Csstokens.cssTokenize(toks, attr);
+        Resolveplan.rpCopy(out, attr, 0, nome.Port.blobLen(attr));
+        if (Shorthand.synBase(attr) < 0) {
+            int i = 0;
+            while (i < 84) {
+                nome.Port.bytesPush(out, Shorthand.SYN_TEXT[i]);
+                i += 1;
+            }
+        }
+        byte[] b = nome.Port.bytesBlob(out);
+        int at = Sheet.buildStyle(rules, decls, sels, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, toks);
+        Values.checkSheet(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), rules, decls, b, toks);
+        Shorthand.shExpand(rules, decls, nome.Port.newCells(), toks, b, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        return at;
+    }
     public static int rbApplies(nome.Port.Cells applies, nome.Port.Cells rules, byte[] b, nome.Port.Cells toks, byte[] mq, int w, int h, int dpr, int root) {
         // Each rule's condition mark against a `w` by `h` page (`md-fill`),
         // a query's own lengths against the root font size and that page;

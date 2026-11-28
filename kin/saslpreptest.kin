@@ -1,0 +1,99 @@
+;; B22: SASLprep against RFC 4013 3's seven examples, each table's edges,
+;; the bidi rule, and the job table's order (prep, UTF-8, then 127 bytes).
+(ns nome.saslpreptest
+  (:require [nome.lang :refer [I32 Cells Blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop blob-len blob-u8]]
+            [nome.saslprep :refer [sp-prep sp-mapped sp-prohibited sp-utf8-in sp-utf8-out]]
+            [nome.pdfjob :refer [jb-set jb-text jb-user-password jb-owner-password]]
+            [kin.lang :refer [defn return let set while if do comment + - < == !=]]))
+
+(defn ^I32 prep-text [^Blob b ^:mut ^Cells out]
+  (comment "SASLprep of UTF-8 `b` into UTF-8 `out`; the verdict.")
+  (let [^Cells cps (new-cells) ^Cells prepped (new-cells)]
+    (sp-utf8-in b cps)
+    (let [^I32 r (sp-prep cps prepped)]
+      (cells-drop out 0)
+      (sp-utf8-out prepped out)
+      (return r))))
+
+(defn ^I32 same-text [^Cells got ^Blob want]
+  (if (!= (cells-len got) (blob-len want)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len got))
+      (do (if (!= (cells-at got i) (blob-u8 want i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(deftest test-rfc-4013-examples
+  (let [^Cells out (new-cells)]
+    (assert-eq (prep-text (text-blob "I­X") out) 0 "1: SOFT HYPHEN mapped to nothing")
+    (assert-eq (same-text out (text-blob "IX")) 1 "1: IX")
+    (assert-eq (prep-text (text-blob "user") out) 0 "2: no transformation")
+    (assert-eq (same-text out (text-blob "user")) 1 "2: user")
+    (assert-eq (prep-text (text-blob "USER") out) 0 "3: case preserved")
+    (assert-eq (same-text out (text-blob "USER")) 1 "3: USER")
+    (assert-eq (prep-text (text-blob "ª") out) 0 "4: output is NFKC")
+    (assert-eq (same-text out (text-blob "a")) 1 "4: a")
+    (assert-eq (prep-text (text-blob "Ⅸ") out) 0 "5: output is NFKC")
+    (assert-eq (same-text out (text-blob "IX")) 1 "5: IX")
+    (assert-eq (prep-text (text-blob "a\u0007") out) 1 "6: a prohibited character")
+    (assert-eq (prep-text (text-blob "ا1") out) 2 "7: the bidirectional check")))
+
+(deftest test-saslprep-tables
+  (let [^Cells out (new-cells)]
+    (assert-eq (sp-mapped 160) 32 "NO-BREAK SPACE is SPACE (C.1.2)")
+    (assert-eq (sp-mapped 12288) 32 "IDEOGRAPHIC SPACE is SPACE")
+    (assert-eq (sp-mapped 8203) 32 "ZERO WIDTH SPACE: C.1.2 asked first")
+    (assert-eq (sp-mapped 8204) -1 "ZWNJ is mapped to nothing (B.1)")
+    (assert-eq (sp-mapped 65279) -1 "ZWNBSP is mapped to nothing")
+    (assert-eq (sp-mapped 65039) -1 "VS16 is mapped to nothing")
+    (assert-eq (sp-mapped 65040) 65040 "U+FE10 is not")
+    (assert-eq (prep-text (text-blob "a b​c") out) 0 "spaces mapped")
+    (assert-eq (same-text out (text-blob "a b c")) 1 "to SPACE")
+    (assert-eq (sp-prohibited 31) 1 "C.2.1")
+    (assert-eq (sp-prohibited 32) 0 "SPACE is allowed")
+    (assert-eq (sp-prohibited 127) 1 "DEL")
+    (assert-eq (sp-prohibited 159) 1 "C.2.2 C1 control")
+    (assert-eq (sp-prohibited 160) 1 "C.1.2 in the output")
+    (assert-eq (sp-prohibited 161) 0 "U+00A1 is allowed")
+    (assert-eq (sp-prohibited 57344) 1 "C.3 private use")
+    (assert-eq (sp-prohibited 63743) 1 "C.3's end")
+    (assert-eq (sp-prohibited 63744) 0 "U+F900 is not private use")
+    (assert-eq (sp-prohibited 65534) 1 "C.4 U+FFFE")
+    (assert-eq (sp-prohibited 131071) 1 "C.4 U+1FFFF")
+    (assert-eq (sp-prohibited 131069) 0 "U+1FFFD is not a non-character")
+    (assert-eq (sp-prohibited 64976) 1 "C.4 U+FDD0")
+    (assert-eq (sp-prohibited 65533) 1 "C.6 REPLACEMENT CHARACTER")
+    (assert-eq (sp-prohibited 12283) 1 "C.7")
+    (assert-eq (sp-prohibited 8207) 1 "C.8 RLM")
+    (assert-eq (sp-prohibited 8238) 1 "C.8 RLO")
+    (assert-eq (sp-prohibited 917536) 1 "C.9 tag")
+    (assert-eq (sp-prohibited 917632) 0 "past the tags")
+    (assert-eq (prep-text (text-blob "اب") out) 0 "right-to-left throughout")
+    (assert-eq (prep-text (text-blob "اaب") out) 2 "RandAL mixed with L")
+    (assert-eq (prep-text (text-blob "1ا") out) 2 "RandAL not first")
+    (assert-eq (prep-text (text-blob "א1ב") out) 0 "a digit inside is allowed")))
+
+(deftest test-saslprep-utf8
+  (let [^Cells cps (new-cells) ^Cells out (new-cells)]
+    (sp-utf8-in (text-blob "aé€😀") cps)
+    (assert-eq (cells-len cps) 4 "four code points")
+    (assert-eq (cells-at cps 1) 233 "two bytes")
+    (assert-eq (cells-at cps 2) 8364 "three bytes")
+    (assert-eq (cells-at cps 3) 128512 "four bytes")
+    (sp-utf8-out cps out)
+    (assert-eq (same-text out (text-blob "aé€😀")) 1 "and back")))
+
+(deftest test-the-job-table-preps-passwords
+  (let [^Cells job (new-cells) ^Cells v (new-cells) ^Cells long (new-cells)
+        ^:mut ^I32 i 0]
+    (jb-set job (jb-user-password) (text-blob "Ⅸ­"))
+    (jb-text job (jb-user-password) v)
+    (assert-eq (same-text v (text-blob "IX")) 1 "a password is prepared")
+    (comment "126 a's then U+00AA: prepared to 127 bytes, so it is not cut")
+    (while (< i 126) (do (cells-push long 97) (set i (+ i 1))))
+    (jb-set job (jb-owner-password) (text-blob "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaªb"))
+    (jb-text job (jb-owner-password) v)
+    (assert-eq (cells-len v) 127 "cut to 127 bytes after the prep")
+    (assert-eq (cells-at v 126) 97 "U+00AA became a, then the cut")))

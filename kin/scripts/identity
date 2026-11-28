@@ -1239,7 +1239,7 @@ for mode in tree resolved paint; do
   # café.html's non-ASCII byte -- see locale-bytes. Go/Rust decode argv as
   # raw bytes regardless of locale, so they stay on plain `C` above.
   if [ -f "$work/java/Main.class" ]; then
-    arm "java locale $mode" env NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity java $mode" "$JDK/bin/java" -cp "$work/java" Main "$input" "$mode" "$extra"
+    arm "java locale $mode" env NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity java $mode" "$nome_cap" 3600 "$JDK/bin/java" -cp "$work/java" Main "$input" "$mode" "$extra"
   fi
   if [ -f "$work/cs/out/csid.dll" ]; then
     arm "csharp locale $mode" env NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity csharp $mode" dotnet "$work/cs/out/csid.dll" "$input" "$mode" "$extra"

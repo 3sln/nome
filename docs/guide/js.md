@@ -37,8 +37,11 @@ Await render: the SDK resolves resources and bundled fonts asynchronously and re
 Use this binding’s Config setting/limit methods before constructing the engine.
 `forms` set to `interactive` makes HTML controls fillable PDF fields.
 `config.attach(name, bytes, {mime, relationship})` embeds a file (Factur-X with
-`factur-x` and `PDF/A-3b`); `object-streams` `on` packs the PDF. Encryption
-needs a random source this wasm build lacks and refuses `entropy-unavailable`.
+`factur-x` and `PDF/A-3b`); `object-streams` `on` packs the PDF. `encryption`
+`aes-256` takes its keys from `crypto.getRandomValues`, which the SDK hands the
+module before every render; `load(path, {fixedEntropy})` fixes the seed for
+tests only. A raw wasm embedder calls `nome_entropy` with random bytes first,
+or encryption refuses `entropy-unavailable`.
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

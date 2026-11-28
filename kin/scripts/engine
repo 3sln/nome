@@ -11,6 +11,8 @@
 # into kin directly and wires the stages itself; this one calls `nome.New` and
 # `engine.Expand` the way an embedder would, which is the only way to find out
 # whether the pieces compose.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -40,4 +42,4 @@ printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 mkdir -p "$work/fuzzharness"
 cp test/fuzz/shared/fuzzlib.go "$work/fuzzharness/"
 cp kin/scripts/engine.go "$work/main.go"
-cd "$work" && go run . "$repo/test/engine" "$1" "$2"
+cd "$work" && "$nome_cap" 3600 go run . "$repo/test/engine" "$1" "$2"

@@ -46,6 +46,33 @@ fn test_resolve_sheet_registers_before_pruning_and_expands_after_keying() {
     crate::port::assert_eq(syn_base(&(out)[..]), crate::port::blob_len(src), "synthetic token bytes stay in range");
 }
 #[test]
+fn test_a_style_attribute_is_a_sheet_kin_builds() {
+    // HK.6 (B22): the attribute's bytes plus the lexicon, one
+    // declaration-list rule, the validity pass, then the shorthands.
+    let src: &[u8] = &crate::port::text_blob("flex: 1; color: bogus; width: 1s; margin: 1px 2px")[..];
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let at: i32 = rb_style_attr(src, out, rules, decls, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    crate::port::assert_eq(at, 0, "the rule build-style answers");
+    crate::port::assert_eq(rbt_chain(rules, decls, at), 7, "three flex and four margin longhands; colour and width dropped");
+    crate::port::assert_eq((out).len() as i32, crate::port::blob_len(src) + 84, "the lexicon appended");
+    crate::port::assert_eq(syn_base(&(out)[..]), crate::port::blob_len(src), "after the attribute's own bytes");
+    let ws: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let vt: &mut Vec<u8> = &mut Vec::<u8>::new();
+    crate::port::bytes_push(ws, 32);
+    crate::port::bytes_push(ws, 9);
+    crate::port::bytes_push(ws, 10);
+    crate::port::bytes_push(ws, 13);
+    crate::port::bytes_push(ws, 12);
+    crate::port::bytes_push(vt, 32);
+    crate::port::bytes_push(vt, 11);
+    crate::port::assert_eq(rb_style_attr(&(ws)[..], &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()), -1, "ASCII white space is no sheet");
+    crate::port::assert_eq(rb_blank(&(vt)[..]), 0, "a vertical tab is not HTML white space");
+    crate::port::assert_eq(rb_blank(&crate::port::text_blob("")[..]), 1, "nor is nothing");
+    crate::port::assert_eq(rb_blank(&crate::port::text_blob(" x ")[..]), 0, "a declaration is");
+}
+#[test]
 fn test_resolve_sheet_import_media_marks_rather_than_prunes() {
     let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let applies: &mut crate::port::Cells = &mut crate::port::Cells::new();

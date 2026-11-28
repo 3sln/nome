@@ -1,5 +1,7 @@
 #!/bin/sh
 # Color4 local-MINDE fixed-point error against the independent double oracle.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -eu
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -13,4 +15,4 @@ printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/gamut.go "$work/main.go"
 kin/scripts/cap 180 node kin/scripts/gamut-oracle.mjs > "$work/reference.json"
 cd "$work"
-go run . "$work/reference.json"
+"$nome_cap" 3600 go run . "$work/reference.json"

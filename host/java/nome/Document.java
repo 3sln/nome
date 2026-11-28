@@ -1246,53 +1246,24 @@ public final class Document {
         for (java.util.Map.Entry<Integer, nome.Port.Cells> en : lys.entrySet()) {
             nome.Layers.lyOrder(en.getValue(), ords.get(en.getKey()));
         }
-        // THE `style` ATTRIBUTES, each a sheet of its own -- the Go half's
-        // `cascade` is the argument for every step (D577, D608, D564, D175).
+        // THE `style` ATTRIBUTES, each a sheet of its own, built by kin's
+        // `rb-style-attr` (HK.6; D577, D608, D564, D175).
         java.util.List<Integer> inlineEl = new java.util.ArrayList<>();
         for (int el : elements()) {
             String v = attr(el, "style");
-            if (v.trim().isEmpty()) {
+            if (v.isEmpty()) {
                 continue;
             }
-            byte[] ab = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            nome.StyleSheet is = new nome.StyleSheet(ab,
+            nome.StyleSheet is = new nome.StyleSheet(new byte[0],
                 nome.Cascade.orAuthor(), 0, true);
-            nome.Csstokens.cssTokenize(is.toks, is.src);
-            // THE LEXICON, exactly as `buildSheet` gives it to a sheet's bytes
-            // (D608): an attribute is a sheet for this purpose too, and a
-            // shorthand expanded below reads text the attribute may not
-            // contain -- `style="flex: 1"` wants `0%`.
-            if (nome.Shorthand.synBase(is.src) < 0) {
-                byte[] grown =
-                    new byte[is.src.length + nome.Shorthand.SYN_TEXT.length];
-                System.arraycopy(is.src, 0, grown, 0, is.src.length);
-                for (int i = 0; i < nome.Shorthand.SYN_TEXT.length; i++) {
-                    grown[is.src.length + i] =
-                        (byte) nome.Shorthand.SYN_TEXT[i];
-                }
-                is.src = grown;
+            nome.Port.Bytes out = nome.Port.newBytes();
+            is.at = nome.Resolvesheet.rbStyleAttr(
+                v.getBytes(java.nio.charset.StandardCharsets.UTF_8), out,
+                is.rules, is.decls, is.sels, is.toks);
+            if (is.at < 0) {
+                continue;
             }
-            is.at = nome.Sheet.buildStyle(is.rules, is.decls, is.sels,
-                nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), is.src, is.toks);
-            // THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is not a
-            // place where an invalid declaration becomes valid, and skipping it
-            // would let `style="width: 1s"` reach the cascade where
-            // `p { width: 1s }` cannot (D564).
-            nome.Values.checkSheet(nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), is.rules, is.decls, is.src, is.toks);
-            // AND THE SHORTHANDS: an attribute is not a place where
-            // `margin: 1px 2px` means something different from what it means in
-            // a rule. AFTER the prune, for the reason `buildSheet`'s own order
-            // is in that order (D175).
-            nome.Shorthand.shExpand(is.rules, is.decls, nome.Port.newCells(),
-                is.toks, is.src, nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells());
+            is.src = nome.Port.bytesBlob(out);
             inline.add(is);
             inlineEl.add(el);
         }

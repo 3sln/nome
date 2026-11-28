@@ -165,7 +165,7 @@ func main() {
 	}
 }
 GOMAIN
-  if (cd "$work/go" && go run ./sheetcheck > "$work/sheets.go.txt" \
+  if (cd "$work/go" && "$nome_cap" 3600 go run ./sheetcheck > "$work/sheets.go.txt" \
         2> "$work/sheets.go.err"); then
     sheetsGo=1
   else
@@ -210,7 +210,7 @@ public class SheetCheck {
 JMAIN
   if (cd "$work/jsheets" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java SheetCheck.java \
         2> "$work/sheets.java.err" \
-      && "$JDK/bin/java" -cp . SheetCheck > "$work/sheets.java.txt" \
+      && "$nome_cap" 3600 "$JDK/bin/java" -cp . SheetCheck > "$work/sheets.java.txt" \
         2>> "$work/sheets.java.err"); then
     sheetsJava=1
   else
@@ -854,7 +854,7 @@ func main() {
 	}
 }
 GOMAIN
-  if (cd "$work/go" && go run ./casccheck "$repo/test/engine/cascade.txt" \
+  if (cd "$work/go" && "$nome_cap" 3600 go run ./casccheck "$repo/test/engine/cascade.txt" \
         > "$work/casc.go.txt" 2> "$work/casc.go.err"); then
     cascGo=1
   else
@@ -1353,7 +1353,7 @@ public class CascCheck {
 JMAIN
     if (cd "$work/jcasc" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java CascCheck.java \
           2> "$work/casc.java.err" \
-        && "$JDK/bin/java" -cp . CascCheck \
+        && "$nome_cap" 3600 "$JDK/bin/java" -cp . CascCheck \
              "$repo/test/engine/cascade.txt" > "$work/casc.java.txt" \
           2>> "$work/casc.java.err"); then
       cascJava=1

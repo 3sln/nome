@@ -334,7 +334,9 @@ fn main() {
             None => die("stdin is not a bundle this build can read"),
         }
     }
-    let src = match std::fs::read_to_string(&o.input) {
+    // A FILE'S BYTES AS UTF-8, a leading byte order mark kept for kin's
+    // `bom-skip` and an invalid byte U+FFFD, as every driver reads it (B22).
+    let src = match std::fs::read(&o.input).map(|b| String::from_utf8_lossy(&b).into_owned()) {
         Ok(s) => s,
         Err(e) => die(&format!("{}", e)),
     };

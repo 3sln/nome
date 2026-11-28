@@ -469,6 +469,36 @@ for doc in "$repo/test/driver/render/doc.html" "$repo/test/woff/woff1.html" \
   # AND THE OTHER TWO HOSTS (D953), through the same file.
   others "$label" --stage=render
 done
+# A FILE'S BYTES, BOM AND ALL, IN EVERY HOST (B22, D1206's note). C#'s
+# `File.ReadAllText` dropped a UTF-8 byte order mark and DECODED a UTF-16 one,
+# while Go passed the bytes and Rust and Java refused bytes that were not
+# UTF-8; so a BOM-led input was a different document in C# (D1297 found it
+# twice). Every driver now reads the file's bytes as UTF-8, a leading mark
+# kept for kin's `bom-skip` (HTML 13.2.3.2), invalid bytes as U+FFFD: a UTF-8
+# BOM prints the unmarked file's PDF, and a UTF-16 one -- which a host that
+# hands nome text cannot sniff -- prints the same replacement text in all four.
+bomdir=$(mktemp -d "${TMPDIR:-/tmp}/nome-driver-bom.XXXXXX")
+plain='<!doctype html><title>BOM</title><p style="font:16px serif">byte order mark</p>'
+printf '%s' "$plain" > "$bomdir/plain.html"
+{ printf '\357\273\277'; printf '%s' "$plain"; } > "$bomdir/bom-utf8.html"
+python3 -c 'import sys; open(sys.argv[1],"wb").write(b"\xff\xfe"+sys.argv[2].encode("utf-16-le"))' \
+  "$bomdir/bom-utf16le.html" "$plain"
+root="$repo/test"
+doc="$bomdir/plain.html"; "$out/driver-go" --base="$base" --root="$root" --stage=render "$doc" > "$bomdir/plain.txt"
+for doc in "$bomdir/bom-utf8.html" "$bomdir/bom-utf16le.html"; do
+  label="--stage=render $(basename "$doc")"
+  run --stage=render
+  compare "$label" assert
+  others "$label" --stage=render
+done
+doc="$bomdir/bom-utf8.html"; run --stage=render
+if cmp -s "$out/go.txt" "$bomdir/plain.txt"; then
+  echo "  ok   a UTF-8 byte order mark is not content: the marked file prints the plain one's PDF"
+else
+  echo "  FAIL a UTF-8 byte order mark changed the PDF"
+  fails=$((fails+1))
+fi
+rm -rf "$bomdir"
 # The same invoice and report, now requesting tagged output through the
 # existing configuration port. Compare the actual PDF across all four hosts.
 export NOME_SETTING_PROFILE_UA=1

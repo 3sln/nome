@@ -11,6 +11,8 @@
 # says the alternative -- marking it `:throws true`, which cascades to every
 # caller of the fixpoint -- is "not free in Go". This is the number that was
 # missing from that sentence. See `bench/README.md`.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 
@@ -21,4 +23,4 @@ trap 'rm -rf "$work"' EXIT
 
 cp bench/go/throwcost.go "$work/main.go"
 printf 'module throwcost\n\ngo 1.21\n' > "$work/go.mod"
-cd "$work" && go run .
+cd "$work" && "$nome_cap" 3600 go run .

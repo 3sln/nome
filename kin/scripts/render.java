@@ -9,6 +9,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public class Render {
+    // A FILE'S BYTES AS UTF-8, a leading byte order mark kept for kin's
+    // `bom-skip` and an invalid byte U+FFFD, as every driver reads it (B22):
+    // `Files.readString` refused bytes that are not UTF-8.
+    static String source(String file) throws java.io.IOException {
+        return new String(Files.readAllBytes(Path.of(file)), java.nio.charset.StandardCharsets.UTF_8);
+    }
     public static void main(String[] argv) throws Exception {
         java.util.Locale.setDefault(java.util.Locale.ROOT);
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
@@ -95,12 +101,12 @@ public class Render {
         // AND THE BUNDLE (D954): the resolved `Document` marshalled, which is
         // `driver.go`'s `--stage=bundle` asked of the Java host.
         if (stage.equals("bundle")) {
-            nome.Document d = eng.expand(Files.readString(Path.of(file), java.nio.charset.StandardCharsets.UTF_8));
+            nome.Document d = eng.expand(source(file));
             if (!root.isEmpty()) d.resolve(eng);
             System.out.print(d.marshal());
             return;
         }
-        String html=Files.readString(Path.of(file), java.nio.charset.StandardCharsets.UTF_8);
+        String html=source(file);
         nome.Medium medium=new nome.Medium(40800,52800,52800,nome.Wm.wmHorizontalTb(),nome.Wm.wmLtr());
         byte[] pdf=eng.render(html,medium);
         if ("1".equals(System.getenv("NOME_SVG_CACHE_TEST"))) {

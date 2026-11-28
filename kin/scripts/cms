@@ -8,6 +8,8 @@
 # built by kin/scripts/cmykprofiles.py (checked here to be what it builds);
 # Little CMS's answers are test/cms, from kin/scripts/cmscorpus.py.
 
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -27,4 +29,4 @@ mkdir -p "$work/port"
 cp host/go/port/*.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/cms.go "$work/main.go"
-cd "$work" && GOCACHE="$repo/.cache/go-build" go run . "$repo" "$1" "$2"
+cd "$work" && GOCACHE="$repo/.cache/go-build" "$nome_cap" 3600 go run . "$repo" "$1" "$2"

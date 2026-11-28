@@ -510,6 +510,7 @@ const VARS: &[&str] = &[
     "config-expander", "config-resolver", "config-provider",
     "engine", "expand", "parse", "settle", "resolve",
     "config-setting", "config-limit", "config-attach", "config-output-intent", "config-files", "config-http", "medium", "render", "emit",
+    "config-hyphenation", "config-segmentation", "config-pack",
     "driver", "driver-next", "driver-apply", "driver-drop",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
     "is-custom", "live", "resource",
@@ -573,6 +574,22 @@ fn invoke(var: &str, a: &[Json]) -> Json {
                              &arg(5).text(), &arg(6).text());
                 }
             });
+            Json::Null
+        }
+        // Registered dictionaries and resource packs (SPEC 5.3, B15; B22):
+        // config, tag, format, hex bytes -- or config, hex bytes for a pack.
+        // Hex as `supply`'s resources are, because a pack is binary. A
+        // refusal is an error carrying kin's reason; the config is unchanged.
+        "config-hyphenation" | "config-segmentation" | "config-pack" => {
+            let outcome = CONFIGS.with(|c| match c.borrow_mut().get_mut(arg(0).i32() as usize) {
+                Some(k) => match var {
+                    "config-hyphenation" => k.hyphenation(&arg(1).text(), &arg(2).text(), &unhex(&arg(3).text())),
+                    "config-segmentation" => k.segmentation(&arg(1).text(), &arg(2).text(), &unhex(&arg(3).text())),
+                    _ => k.pack(&unhex(&arg(1).text())),
+                },
+                None => Err("nome: no such config".to_string()),
+            });
+            if let Err(why) = outcome { panic!("{}", why); }
             Json::Null
         }
         "medium" => MEDIA.with(|ms| {

@@ -2798,6 +2798,16 @@ func main() {
         check("B4: a password without encryption is refused",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("user-password","x")).Render(src,medium)}),"encryption-not-enabled: passwords and permissions need encryption aes-256")
         check("B4: an unknown permission is refused",fmt.Sprint(strings.Contains(refused(func(){nomeapi.NewConfig().Setting("permissions","print,fly")}),"`permissions` takes")),"true")
         check("B4: an unknown encryption is refused",refused(func(){nomeapi.NewConfig().Setting("encryption","rc4")}),"`encryption` takes none or aes-256")
+        // B22: SASLprep (RFC 4013) before the hash, as ISO 32000-2 7.6.4.3.3 asks.
+        prepCfg:=func(upw string)*nomeapi.Config{return nomeapi.NewConfig().Setting("encryption","aes-256").Setting("user-password",upw).Setting("owner-password","owner")}
+        roman:=nomeapi.New(prepCfg("\u2168\u00ad\u00a0x")).Render(src,medium)
+        check("B22: SASLprep: U+2168, a soft hyphen and a no-break space prepare to IX and a space",fmt.Sprint(bytes.Equal(roman,nomeapi.New(prepCfg("IX x")).Render(src,medium))),"true")
+        check("B22: and the plain spelling is not the same password",fmt.Sprint(bytes.Equal(roman,nomeapi.New(prepCfg("\u2168x")).Render(src,medium))),"false")
+        _,err=qpdf("--check","--password=IX x",tmpPDF(roman));check("B22: qpdf opens it with the prepared password",fmt.Sprint(err),"<nil>")
+        check("B22: SASLprep refuses a control character",fmt.Sprint(strings.HasPrefix(refused(func(){nomeapi.NewConfig().Setting("user-password","a\u0007")}),"password-saslprep: a password holds a character")),"true")
+        check("B22: and private use in the owner password",fmt.Sprint(strings.HasPrefix(refused(func(){nomeapi.NewConfig().Setting("owner-password","\ue000")}),"password-saslprep: a password holds a character")),"true")
+        check("B22: and right-to-left text mixed with left-to-right",fmt.Sprint(strings.HasPrefix(refused(func(){nomeapi.NewConfig().Setting("user-password","\u0627a\u0628")}),"password-saslprep: a password breaks SASLprep's bidi rule")),"true")
+        check("B22: right-to-left throughout is a password",refused(func(){nomeapi.NewConfig().Setting("user-password","\u0627\u0628")}),"no refusal")
         // Attachments.
         csv:=[]byte("id,total\n42,100.00\n")
         att:=nomeapi.New(nomeapi.NewConfig().Attach(nomeapi.Attachment{Name:"totals.csv",Data:csv,MIME:"text/csv",Description:"Totals"}).Attach(nomeapi.Attachment{Name:"notes.txt",Data:[]byte("hello"),Relationship:"Supplement"})).Render(src,medium)

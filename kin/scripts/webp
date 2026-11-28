@@ -1,4 +1,6 @@
 #!/bin/sh
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -eu
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -11,4 +13,4 @@ cp host/go/port/*.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/webp.go "$work/main.go"
 cd "$work"
-go run . "$repo" "$@"
+"$nome_cap" 3600 go run . "$repo" "$@"

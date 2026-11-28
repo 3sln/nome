@@ -20,7 +20,7 @@ work = build / "binding-render"
 work.mkdir(exist_ok=True)
 subprocess.run([sys.executable,str(repo/"kin/scripts/limits-fixtures"),str(work)],check=True)
 for name in ["nodes","pages"]:(work/("prod-"+name+".html")).write_text("<p>limit</p>")
-env = dict(os.environ, NOME_LIMIT_NODES="1", NOME_LIMIT_PAGES="0",
+env = dict(os.environ, NOME_FIXED_ENTROPY="4242", NOME_LIMIT_NODES="1", NOME_LIMIT_PAGES="0",
            NOME_SETTING_PROFILE_UA="0", NOME_SETTING_FONT_SOURCES="1")
 
 def run(args, cwd=None, input=None):
@@ -116,6 +116,18 @@ put("svg-pages.html", """<!doctype html><style>
     </style><div></div><p>Svg page &amp; <a href="https://example.com/">link</a></p>""")
 CASE_SETTINGS["svg-pages"] = {"output-format":"svg"}
 CASES.append(("svg-pages",0,[7680,3840,3840,0,0]))
+# B22: registered dictionaries, word lists and resource packs through every
+# binding. Polish has no built-in dictionary (a tiny synthetic one, as
+# hyphen-proof's), Lao no built-in word list (ICU's, vendored), and the
+# segmentation-lo pack carries the same list; a refusal's words are kin's.
+put("registered.html", '<!doctype html><html lang="en"><title>Registered</title><meta charset="utf-8"><style>body{margin:0}p{font:16px monospace;width:96px;hyphens:auto}</style>'
+    '<p lang="pl">konstantynopolczykami przedsiębiorstwo</p><p lang="lo" style="width:1px">ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່</p></html>')
+put("pl.pat", "a1 e1 i1 o1 u1 y1 ą1 ę1 ó1\nkon-stan-ty-no-pol-czy-ka-mi\n")
+shutil.copyfile(repo / "test/segment/laodict.txt", work / "lo.txt")
+subprocess.run([sys.executable, str(repo / "tools/resource_packs.py"), "build", "segmentation-lo", "--out", str(work), "--offline"],
+               check=True, stdout=subprocess.DEVNULL)
+REGISTERED = ["registered", "registered-pack", "after-refusals"]
+REFUSALS = ["refused-hyphenation", "refused-segmentation", "refused-pack"]
 put("cases.json", json.dumps(CASES))
 ERROR_NAMES = ['nodes','pages','pixels','pixels-total','fetches','tree-depth','import-depth','stage-ms','tree-100k','tagged-nup','unsupported-fold']
 ERROR_SETTINGS = {'tagged-nup': {'pdf-ua':'yes','n-up':'2'},
@@ -179,6 +191,24 @@ fn main() {
         assert!(msg.contains(&format!("NOME_LIMIT_{}",expected.to_uppercase().replace('-',"_"))),"wrong bound for {}: {}",name,msg);}
         std::fs::write(format!("{root}/rust-{name}.txt"),msg).unwrap();
     }
+    // B22: registered dictionaries, word lists and packs; refusals in kin's words.
+    let read=|n:&str|std::fs::read(format!("{root}/{n}")).unwrap();
+    let rsrc=String::from_utf8(read("registered.html")).unwrap();
+    let rm=||Medium{inline:19200,first_room:51200,next_room:51200,mode:0,dir:0};
+    let (pl,lo,pk)=(read("pl.pat"),read("lo.txt"),read("nome-pack-segmentation-lo.nomepack"));
+    let c=config(false);std::fs::write(format!("{root}/rust-unregistered.pdf"),Engine::new(&c).render(&rsrc,rm())).unwrap();
+    let mut c=config(false);c.hyphenation("pl","pat",&pl).unwrap();std::fs::write(format!("{root}/rust-registered-pl.pdf"),Engine::new(&c).render(&rsrc,rm())).unwrap();
+    let mut c=config(false);c.hyphenation("pl","pat",&pl).unwrap();c.segmentation("lo","icu",&lo).unwrap();std::fs::write(format!("{root}/rust-registered.pdf"),Engine::new(&c).render(&rsrc,rm())).unwrap();
+    let mut c=config(false);c.hyphenation("pl","pat",&pl).unwrap();c.pack(&pk).unwrap();std::fs::write(format!("{root}/rust-registered-pack.pdf"),Engine::new(&c).render(&rsrc,rm())).unwrap();
+    let mut c=config(false);
+    std::fs::write(format!("{root}/rust-refused-hyphenation.txt"),c.hyphenation("pl","pat",b"a12b").unwrap_err()).unwrap();
+    std::fs::write(format!("{root}/rust-refused-segmentation.txt"),c.segmentation("lo","dic",&lo).unwrap_err()).unwrap();
+    std::fs::write(format!("{root}/rust-refused-pack.txt"),c.pack(&pk[..pk.len()-1]).unwrap_err()).unwrap();
+    std::fs::write(format!("{root}/rust-after-refusals.pdf"),Engine::new(&c).render(&rsrc,rm())).unwrap();
+    // B22: an encrypted file under the fixed seed (the env's NOME_FIXED_ENTROPY), for the wasm arm.
+    let mut c=config(false);c.setting("encryption","aes-256");c.setting("user-password","\u{2168}\u{00ad}");c.setting("owner-password","owner");
+    let src=std::fs::read_to_string(format!("{root}/invoice-services.html")).unwrap();
+    std::fs::write(format!("{root}/rust-encrypted.pdf"),Engine::new(&c).render(&src,Medium{inline:38400,first_room:51200,next_room:51200,mode:0,dir:0})).unwrap();
 }
 '''
 
@@ -188,6 +218,14 @@ C = r'''
 #include <stdlib.h>
 #include <string.h>
 static void check(int b) { if(!b) { fprintf(stderr,"binding assertion failed\n"); exit(1); } }
+static char *slurp(const char *root, const char *name, long *n) {
+    char path[4096]; snprintf(path,sizeof(path),"%s/%s",root,name); FILE *f=fopen(path,"rb"); check(f!=NULL);
+    fseek(f,0,SEEK_END); *n=ftell(f); rewind(f); char *s=malloc(*n+1); check(fread(s,1,*n,f)==(size_t)*n); fclose(f); return s;
+}
+static void spit(const char *root, const char *name, const void *b, long n) {
+    char path[4096]; snprintf(path,sizeof(path),"%s/%s",root,name); FILE *f=fopen(path,"wb"); check(f!=NULL);
+    check(fwrite(b,1,n,f)==(size_t)n); fclose(f);
+}
 static nome_config *config(int ua) {
     nome_config *c=nome_config_new(); check(c!=NULL);
     check(nome_config_setting(c,"imposition",10,"cut",3)==0);check(nome_config_setting(c,"n-up",4,"1",1)==0);check(nome_config_setting(c,"duplex",6,"simplex",7)==0);check(nome_config_setting(c,"extensions",10,"off",3)==0);
@@ -232,6 +270,28 @@ int main(int argc,char **argv) {
 
  nome_config *c=config(0); check(nome_config_limit(c,"typo",4,1)==-1);
  check(nome_config_setting(c,"pdf-ua",6,"typo",4)==-1); nome_config_free(c);
+ /* B22: registered dictionaries, word lists and packs; refusals in kin's words. */
+ {
+    long hn=0,ln=0,pn=0,sn=0; char *pl=slurp(argv[1],"pl.pat",&hn),*lo=slurp(argv[1],"lo.txt",&ln);
+    char *pk=slurp(argv[1],"nome-pack-segmentation-lo.nomepack",&pn),*src=slurp(argv[1],"registered.html",&sn);
+    for(int k=0;k<3;k++){
+       nome_config *rc=config(0);
+       if(k<2) check(nome_config_hyphenation(rc,"pl",2,"pat",3,(const uint8_t*)pl,(int)hn)==0);
+       if(k==0) check(nome_config_segmentation(rc,"lo",2,"icu",3,(const uint8_t*)lo,(int)ln)==0);
+       if(k==1) check(nome_config_pack(rc,(const uint8_t*)pk,(int)pn)==0);
+       if(k==2){
+          nome_str m;
+          check(nome_config_hyphenation(rc,"pl",2,"pat",3,(const uint8_t*)"a12b",4)==-1); m=nome_last_error(); spit(argv[1],"c-refused-hyphenation.txt",m.ptr,m.len); nome_str_free(m);
+          check(nome_config_segmentation(rc,"lo",2,"dic",3,(const uint8_t*)lo,(int)ln)==-1); m=nome_last_error(); spit(argv[1],"c-refused-segmentation.txt",m.ptr,m.len); nome_str_free(m);
+          check(nome_config_pack(rc,(const uint8_t*)pk,(int)pn-1)==-1); m=nome_last_error(); spit(argv[1],"c-refused-pack.txt",m.ptr,m.len); nome_str_free(m);
+       }
+       nome_engine *re=nome_engine_new(rc); int len=0;
+       const uint8_t *b=nome_render(re,src,(int)sn,nome_medium_new(19200,51200,51200,0,0),&len); check(b!=NULL);
+       spit(argv[1],k==0?"c-registered.pdf":k==1?"c-registered-pack.pdf":"c-after-refusals.pdf",b,len);
+       nome_bytes_free(b,len); nome_engine_free(re); nome_config_free(rc);
+    }
+    free(pl); free(lo); free(pk); free(src);
+ }
  return 0;
 }
 '''
@@ -269,6 +329,24 @@ int main(int argc,char **argv) {
  bool refused=false;
  try { nome::Config c;c.setting("imposition","cut").setting("n-up","1").setting("duplex","simplex").setting("extensions","off"); c.limit("typo",1); } catch(const nome::Error&) { refused=true; }
  assert(refused);
+ // B22: registered dictionaries, word lists and packs; refusals in kin's words.
+ auto bytes_of=[&](const std::string &n){std::ifstream f(root+"/"+n,std::ios::binary);return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)),{});};
+ auto pl=bytes_of("pl.pat"),lo=bytes_of("lo.txt"),pk=bytes_of("nome-pack-segmentation-lo.nomepack"),raw=bytes_of("registered.html");
+ std::string src(raw.begin(),raw.end());
+ for(int k=0;k<3;k++){
+   nome::Config c;c.setting("imposition","cut").setting("n-up","1").setting("duplex","simplex").setting("extensions","off").setting("font-sources","bundled").setting("pdf-ua","no").limit("nodes",20000).limit("pages",1000).limit("pixels",67108864).limit("pixels-total",268435456).limit("fetches",1024).limit("tree-depth",128).limit("import-depth",32).limit("stage-ms",300000);
+   if(k<2) c.hyphenation("pl","pat",pl);
+   if(k==0) c.segmentation("lo","icu",lo);
+   if(k==1) c.pack(pk);
+   if(k==2){
+     auto refuse=[&](auto f,const char *file){bool no=false;try{f();}catch(const nome::Error &err){no=true;std::ofstream(root+"/"+file,std::ios::binary)<<err.what();}assert(no);};
+     refuse([&]{c.hyphenation("pl","pat",std::vector<uint8_t>{'a','1','2','b'});},"cpp-refused-hyphenation.txt");
+     refuse([&]{c.segmentation("lo","dic",lo);},"cpp-refused-segmentation.txt");
+     refuse([&]{c.pack(std::vector<uint8_t>(pk.begin(),pk.end()-1));},"cpp-refused-pack.txt");
+   }
+   nome::Engine e(c);auto out=e.render(src,nome::Medium(19200,51200,51200));
+   std::ofstream o(root+(k==0?"/cpp-registered.pdf":k==1?"/cpp-registered-pack.pdf":"/cpp-after-refusals.pdf"),std::ios::binary);o.write(reinterpret_cast<const char*>(out.data()),out.size());
+ }
 }
 '''
 
@@ -332,6 +410,20 @@ const e=nome.config().setting('imposition','cut').setting('n-up','1').setting('d
 const bytes=await e.render(source.replace('</head>','<link rel="stylesheet" href="mem:sheet"></head>').replace('</body>','<x-probe></x-probe></body>'),new Medium(...cases[0][2]));
 assert.equal(fetched,1); assert.equal(expanded,1);
 assert.deepEqual(Buffer.from(bytes),fs.readFileSync(root+'/rust-0.pdf'));
+// B22: encryption through the module's random source. A fixed seed prints the
+// native file (SASLprep is kin's, so the prepared password is too); the SDK's
+// crypto.getRandomValues bytes give every file fresh keys; a raw caller that
+// supplies none is refused by name.
+const encrypted=n=>n.config().setting('imposition','cut').setting('n-up','1').setting('duplex','simplex').setting('extensions','off').setting('font-sources','bundled').setting('pdf-ua','no').limit('nodes',20000).limit('pages',1000)
+  .setting('encryption','aes-256').setting('user-password','\u2168\u00ad').setting('owner-password','owner').build();
+const fixed=await load(wasm,{fixedEntropy:'4242'});
+fs.writeFileSync(root+'/js-encrypted.pdf',await encrypted(fixed).render(source,new Medium(...cases[0][2])));
+const fresh=await load(wasm);const freshEngine=encrypted(fresh);
+const one=await freshEngine.render(source,new Medium(...cases[0][2])),two=await freshEngine.render(source,new Medium(...cases[0][2]));
+assert.ok(one.length>0 && Buffer.from(one).includes('/Encrypt') && !Buffer.from(one).equals(Buffer.from(two)),'crypto.getRandomValues: fresh keys every file');
+// A caller that supplies no random bytes (the SDK's supply switched off).
+const bare=await load(wasm);bare._entropy=()=>{};
+await assert.rejects(encrypted(bare).render(source,new Medium(...cases[0][2])),/entropy-unavailable/);
 '''
 
 POD = r'''
@@ -365,6 +457,24 @@ POD = r'''
     (n/resolve e d)
     (save (str root "/pod-async.pdf") (unhex (n/emit e d (n/medium 38400 51200 51200 0 0))))
     (n/drop d))
+  ;; B22: registered dictionaries, word lists and packs; refusals in kin's words.
+  (let [bytes-of (fn [f] (java.nio.file.Files/readAllBytes (java.nio.file.Paths/get root (into-array String [f]))))
+        hexs (fn [b] (apply str (map #(format "%02x" (bit-and % 255)) b)))
+        pl (hexs (bytes-of "pl.pat")) lo (hexs (bytes-of "lo.txt")) pkb (bytes-of "nome-pack-segmentation-lo.nomepack")
+        pk (hexs pkb) src (slurp (str root "/registered.html")) m (n/medium 19200 51200 51200 0 0)]
+    (doseq [k [0 1 2]]
+      (let [c (config false)]
+        (when (< k 2) (n/config-hyphenation c "pl" "pat" pl))
+        (when (= k 0) (n/config-segmentation c "lo" "icu" lo))
+        (when (= k 1) (n/config-pack c pk))
+        (when (= k 2)
+          (doseq [[file f] [["pod-refused-hyphenation.txt" #(n/config-hyphenation c "pl" "pat" (hexs (.getBytes "a12b")))]
+                            ["pod-refused-segmentation.txt" #(n/config-segmentation c "lo" "dic" lo)]
+                            ["pod-refused-pack.txt" #(n/config-pack c (subs pk 0 (- (count pk) 2)))]]]
+            (let [msg (try (f) "no refusal" (catch Exception err (.getMessage err)))]
+              (check (not= msg "no refusal")) (spit (str root "/" file) msg))))
+        (save (str root (case k 0 "/pod-registered.pdf" 1 "/pod-registered-pack.pdf" "/pod-after-refusals.pdf"))
+              (unhex (n/render (n/engine c) src m))))))
   (pods/unload-pod loaded)
 '''
 
@@ -388,6 +498,14 @@ def compare(arm):
             assert "NOME_LIMIT_"+kind.upper().replace("-","_") in expected, (name,expected)
         assert actual == expected, f"{arm} configured {name} breach differs: {actual!r} vs {expected!r}"
     print(f"  ok   {arm}: {len(CASES)} render cases byte-identical to Rust; {len(ERROR_NAMES)} configured/default/named refusals agree (config wins over env)")
+    if arm in ["c","cpp","pod"]:
+        for name in REGISTERED:
+            want = "unregistered" if name == "after-refusals" else "registered"
+            assert (work/f"{arm}-{name}.pdf").read_bytes()==(work/f"rust-{want}.pdf").read_bytes(), f"{arm} {name} differs from Rust's {want}"
+        for name in REFUSALS:
+            expected=(work/f"rust-{name}.txt").read_text()
+            assert expected and (work/f"{arm}-{name}.txt").read_text()==expected, f"{arm} {name}: {(work/f'{arm}-{name}.txt').read_text()!r} vs {expected!r}"
+        print(f"  ok   {arm}: a registered dictionary, word list and pack print Rust's PDF; {len(REFUSALS)} refusals in kin's words, the config unchanged")
 
 
 def scenario_source(program, language):
@@ -492,14 +610,14 @@ class BindingRender {
     go = build / "go/bindingrender"
     go.mkdir(exist_ok=True)
     (go / "main.go").write_text(scenario_source(GO,"go"))
-    run(["go", "run", "./bindingrender", work], cwd=build / "go"); compare("go")
+    run([repo / "kin/scripts/cap", "3600", "go", "run", "./bindingrender", work], cwd=build / "go"); compare("go")
     jdk = Path(os.getenv("NOME_JDK", "/opt/homebrew/opt/openjdk")) / "bin"
     if not (jdk / "javac").exists():
         jdk = Path(shutil.which("javac")).parent
     java = build / "java"
     (java / "BindingRender.java").write_text(scenario_source(JAVA,"java"))
     run([jdk / "javac", "-encoding", "UTF-8", "BindingRender.java"], cwd=java)
-    run([jdk / "java", "BindingRender", work], cwd=java); compare("java")
+    run([repo / "kin/scripts/cap", "3600", jdk / "java", "BindingRender", work], cwd=java); compare("java")
     cs = work / "cs"
     cs.mkdir(exist_ok=True)
     # Reuse the main gate's compiled host library; no second engine implementation.
@@ -524,6 +642,11 @@ try:
     assert (work/"rust-7.pdf").read_bytes()!=(work/"rust-8.pdf").read_bytes(), "extensions must move the bytes"
     assert b'/HideToolbar true' not in (work/"rust-7.pdf").read_bytes()
     assert b'/HideToolbar true' in (work/"rust-8.pdf").read_bytes()
+    rb=lambda n:(work/f"rust-{n}.pdf").read_bytes()
+    assert rb("unregistered")!=rb("registered-pl")!=rb("registered"), "a registered dictionary and a word list must each move the bytes"
+    assert rb("registered-pack")==rb("registered"), "the segmentation-lo pack must print the word list's PDF"
+    assert "segmentation dictionary `lo`" in (work/"rust-refused-segmentation.txt").read_text()
+    assert "resource pack" in (work/"rust-refused-pack.txt").read_text()
     assert (work / "rust-0.pdf").read_bytes() != (work / "rust-1.pdf").read_bytes(), "setting control must move PDF bytes"
     assert (work / "rust-4.pdf").read_bytes() != (work / "rust-5.pdf").read_bytes(), "medium control must move PDF bytes"
     if mode == "capi":
@@ -533,6 +656,8 @@ try:
         run([work / "cpp", work]); compare("cpp")
     elif mode == "wasm":
         run(["node", put("render.mjs", scenario_source(JS,"js")), (repo / "sdk/js/nome.mjs").as_uri(), build / "wasm/nome.wasm", work]); compare("js")
+        assert (work/"js-encrypted.pdf").read_bytes()==(work/"rust-encrypted.pdf").read_bytes(), "a fixed-seed encrypted PDF differs from Rust's"
+        print("  ok   JS encryption: a fixed seed prints Rust's encrypted PDF; crypto.getRandomValues gives fresh keys; no random bytes is entropy-unavailable")
         print("  ok   JS render awaits async expanders and external stylesheet resolution; returned PDF bytes are owned")
     elif mode == "pod":
         run(["bb", put("render.clj", scenario_source(POD,"pod")), build / "pod/nome-pod", work]); compare("pod")

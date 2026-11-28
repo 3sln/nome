@@ -258,6 +258,22 @@ pub unsafe extern "C" fn nome_config_attach(cfg: i32, np: *const u8, nn: i32, dp
     });
 }
 
+// THE RANDOM SOURCE THIS TARGET LACKS (B22; SPEC 7.2's encryption): the
+// embedder's CSPRNG bytes, eight a seed, replacing what was left. The JS SDK
+// supplies `crypto.getRandomValues` bytes before every emission.
+#[no_mangle]
+pub unsafe extern "C" fn nome_entropy(p: *const u8, n: i32) {
+    crate::port::entropy_supply(&bytes(p, n));
+}
+
+// A fixed seed for tests, as `NOME_FIXED_ENTROPY` is natively (`on` 0 lifts
+// it): every seed is `hi << 32 | lo`.
+#[no_mangle]
+pub extern "C" fn nome_entropy_fixed(lo: i32, hi: i32, on: i32) {
+    let seed = ((hi as i64) << 32) | (lo as u32 as i64);
+    crate::port::entropy_fix(if on != 0 { Some(seed) } else { None });
+}
+
 // A hyphenation dictionary for a language tag (B15; SPEC 5.3), from its bytes in
 // `format` (`tex`, `pat` or `dic`). Parsed and packed by kin here: answers the
 // length of the refusal's words in the result buffer, or 0 when registered.

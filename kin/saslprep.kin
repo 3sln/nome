@@ -1,0 +1,158 @@
+;; B22: SASLprep (RFC 4013), the stringprep profile (RFC 3454) ISO 32000-2
+;; 7.6.4.3.3 asks of a revision 6 password before it is hashed: "processed
+;; with the SASLprep profile ... using the Normalize and BiDi options, and
+;; then converted to a UTF-8 representation" -- and only then cut to 127
+;; bytes, which `jb-set` does.
+;;
+;; THE FOUR STEPS, in RFC 3454 2's order. (1) Map: a non-ASCII space (C.1.2)
+;; becomes SPACE, a "commonly mapped to nothing" character (B.1) goes. U+200B
+;; is in both tables; C.1.2 is asked first, as RFC 4013 2.1 lists it and as
+;; the common implementations do. (2) Normalize: NFKC (`nome.normalize`).
+;; (3) Prohibit: C.1.2, C.2.1, C.2.2 and C.3 to C.9 (RFC 4013 2.3). (4) Bidi
+;; (RFC 3454 6): with any RandALCat character there is no LCat one, and the
+;; first and the last character are RandALCat.
+;;
+;; WHAT IS NOT UNICODE 3.2. Stringprep pins Unicode 3.2; NFKC and the bidi
+;; classes here are the current tables nome already carries (`nztable`,
+;; `bctable`), which differ only for characters assigned since 2002. And an
+;; unassigned code point (A.1) is allowed, as a query string allows it: a
+;; reader preps the password a person types as a query, and refusing what
+;; it accepts would make a file nobody could produce the password for no
+;; easier to open.
+(ns nome.saslprep
+  (:require [nome.lang :refer [I32 Cells Blob new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop blob-len blob-u8]]
+            [nome.normalize :refer [nz-nfkc]]
+            [nome.bctable :refer [bc-class-of]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * quot < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 sp-mapped [^I32 cp]
+  (comment "Step 1 for one character: 32 for a C.1.2 space, -1 for a B.1")
+  (comment "character mapped to nothing, else the character.")
+  (if (or (== cp 160) (== cp 5760) (== cp 8239) (== cp 8287) (== cp 12288)) (return 32))
+  (if (and (>= cp 8192) (<= cp 8203)) (return 32))
+  (if (or (== cp 173) (== cp 847) (== cp 6150) (== cp 8288) (== cp 65279)) (return -1))
+  (if (and (>= cp 6155) (<= cp 6157)) (return -1))
+  (if (and (>= cp 8203) (<= cp 8205)) (return -1))
+  (if (and (>= cp 65024) (<= cp 65039)) (return -1))
+  (return cp))
+
+(defn ^:pub ^I32 sp-prohibited [^I32 cp]
+  (comment "1 for a character RFC 4013 2.3 prohibits in the output.")
+  (comment "C.1.2 non-ASCII space")
+  (if (== (sp-mapped cp) 32) (if (!= cp 32) (return 1)))
+  (comment "C.2.1 ASCII control")
+  (if (or (< cp 32) (== cp 127)) (return 1))
+  (comment "C.2.2 non-ASCII control")
+  (if (and (>= cp 128) (<= cp 159)) (return 1))
+  (if (or (== cp 1757) (== cp 1807) (== cp 6158) (== cp 8204) (== cp 8205)) (return 1))
+  (if (or (== cp 8232) (== cp 8233) (== cp 65279)) (return 1))
+  (if (and (>= cp 8288) (<= cp 8291)) (return 1))
+  (if (and (>= cp 8298) (<= cp 8303)) (return 1))
+  (if (and (>= cp 65529) (<= cp 65532)) (return 1))
+  (if (and (>= cp 119155) (<= cp 119162)) (return 1))
+  (comment "C.3 private use")
+  (if (and (>= cp 57344) (<= cp 63743)) (return 1))
+  (if (and (>= cp 983040) (<= cp 1048573)) (return 1))
+  (if (and (>= cp 1048576) (<= cp 1114109)) (return 1))
+  (comment "C.4 non-characters: U+FDD0..U+FDEF and each plane's last two")
+  (if (and (>= cp 64976) (<= cp 65007)) (return 1))
+  (if (>= (- cp (* (quot cp 65536) 65536)) 65534) (return 1))
+  (comment "C.5 surrogates")
+  (if (and (>= cp 55296) (<= cp 57343)) (return 1))
+  (comment "C.6 inappropriate for plain text")
+  (if (and (>= cp 65529) (<= cp 65533)) (return 1))
+  (comment "C.7 inappropriate for canonical representation")
+  (if (and (>= cp 12272) (<= cp 12283)) (return 1))
+  (comment "C.8 change display properties or deprecated")
+  (if (or (== cp 832) (== cp 833) (== cp 8206) (== cp 8207)) (return 1))
+  (if (and (>= cp 8234) (<= cp 8238)) (return 1))
+  (comment "C.9 tagging")
+  (if (or (== cp 917505) (and (>= cp 917536) (<= cp 917631))) (return 1))
+  (if (> cp 1114111) (return 1))
+  (return 0))
+
+(defn ^I32 sp-randal [^I32 cp]
+  (let [^I32 c (bc-class-of cp)]
+    (if (or (== c 1) (== c 2)) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 sp-prep [^Cells in ^:mut ^Cells out]
+  (comment "SASLprep of the code points `in` into `out`. Answers 0, 1 when")
+  (comment "the result holds a prohibited character, 2 when it breaks the")
+  (comment "bidi rule.")
+  (let [^Cells mapped (new-cells) ^Cells tmp (new-cells) ^:mut ^I32 i 0]
+    (while (< i (cells-len in))
+      (let [^I32 m (sp-mapped (cells-at in i))]
+        (if (>= m 0) (cells-push mapped m))
+        (set i (+ i 1))))
+    (cells-drop out 0)
+    (nz-nfkc mapped out tmp)
+    (let [^I32 n (cells-len out) ^:mut ^I32 ral 0 ^:mut ^I32 l 0 ^:mut ^I32 k 0]
+      (while (< k n)
+        (let [^I32 cp (cells-at out k)]
+          (if (== (sp-prohibited cp) 1) (return 1))
+          (if (== (sp-randal cp) 1) (set ral 1))
+          (if (== (bc-class-of cp) 0) (set l 1))
+          (set k (+ k 1))))
+      (if (== ral 1)
+        (do (if (== l 1) (return 2))
+            (if (== (sp-randal (cells-at out 0)) 0) (return 2))
+            (if (== (sp-randal (cells-at out (- n 1))) 0) (return 2))))))
+  (return 0))
+
+(defn ^:pub ^I32 sp-utf8-in [^Blob b ^:mut ^Cells out]
+  (comment "UTF-8 bytes as code points; a byte that begins nothing valid is")
+  (comment "U+FFFD (the Encoding standard's decode), which C.6 then refuses.")
+  (cells-drop out 0)
+  (let [^I32 n (blob-len b) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 c (blob-u8 b i) ^:mut ^I32 want 0 ^:mut ^I32 cp 0 ^:mut ^I32 lo 128 ^:mut ^I32 hi 191]
+        (if (< c 128) (do (set want 0) (set cp c)))
+        (if (and (>= c 194) (<= c 223)) (do (set want 1) (set cp (- c 192))))
+        (if (and (>= c 224) (<= c 239))
+          (do (set want 2) (set cp (- c 224))
+              (if (== c 224) (set lo 160))
+              (if (== c 237) (set hi 159))))
+        (if (and (>= c 240) (<= c 244))
+          (do (set want 3) (set cp (- c 240))
+              (if (== c 240) (set lo 144))
+              (if (== c 244) (set hi 143))))
+        (if (and (>= c 128) (or (< c 194) (> c 244)))
+          (do (cells-push out 65533) (set i (+ i 1)))
+          (let [^:mut ^I32 k 1 ^:mut ^I32 ok 1]
+            (while (and (== ok 1) (<= k want))
+              (if (>= (+ i k) n)
+                (set ok 0)
+                (let [^I32 t (blob-u8 b (+ i k))]
+                  (if (or (< t lo) (> t hi))
+                    (set ok 0)
+                    (do (set cp (+ (* cp 64) (- t 128)))
+                        (set lo 128) (set hi 191)
+                        (set k (+ k 1)))))))
+            (if (== ok 1)
+              (do (cells-push out cp) (set i (+ i k)))
+              (do (cells-push out 65533) (set i (+ i k)))))))))
+  (return 0))
+
+(defn ^:pub ^I32 sp-utf8-out [^Cells cps ^:mut ^Cells out]
+  (comment "Code points as UTF-8 bytes, appended.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len cps))
+      (let [^I32 cp (cells-at cps i)]
+        (if (< cp 128)
+          (cells-push out cp)
+          (if (< cp 2048)
+            (do (cells-push out (+ 192 (quot cp 64)))
+                (cells-push out (+ 128 (- cp (* (quot cp 64) 64)))))
+            (if (< cp 65536)
+              (do (cells-push out (+ 224 (quot cp 4096)))
+                  (cells-push out (+ 128 (- (quot cp 64) (* (quot cp 4096) 64))))
+                  (cells-push out (+ 128 (- cp (* (quot cp 64) 64)))))
+              (do (cells-push out (+ 240 (quot cp 262144)))
+                  (cells-push out (+ 128 (- (quot cp 4096) (* (quot cp 262144) 64))))
+                  (cells-push out (+ 128 (- (quot cp 64) (* (quot cp 4096) 64))))
+                  (cells-push out (+ 128 (- cp (* (quot cp 64) 64))))))))
+        (set i (+ i 1)))))
+  (return 0))

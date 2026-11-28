@@ -98,6 +98,25 @@ int32_t nome_config_attach(nome_config *cfg, const char *name, int32_t name_len,
  * color-conversion cmyk. nome ships no press profile. */
 int32_t nome_config_output_intent(nome_config *cfg, const uint8_t *profile, int32_t profile_len);
 
+/* Registered dictionaries and resource packs (SPEC 5.3, B15; B22). Each
+ * returns 0, or -1 with kin's reason in nome_last_error and the config
+ * unchanged. Nothing is fetched.
+ *
+ * A hyphenation dictionary for a BCP 47 tag and every tag it prefixes, in
+ * format "tex" (hyph-utf8 hyph-xx.tex), "pat" (hyph-xx.pat.txt) or "dic"
+ * (LibreOffice hyph_xx_YY.dic); it outranks the built-in dictionary. */
+int32_t nome_config_hyphenation(nome_config *cfg, const char *tag, int32_t tag_len,
+                                const char *format, int32_t format_len,
+                                const uint8_t *data, int32_t data_len);
+/* A segmentation word list for Thai, Lao, Khmer or Myanmar, in format "icu"
+ * (ICU's brkitr laodict.txt etc., one word a line). */
+int32_t nome_config_segmentation(nome_config *cfg, const char *tag, int32_t tag_len,
+                                 const char *format, int32_t format_len,
+                                 const uint8_t *data, int32_t data_len);
+/* A resource pack (nome-pack-NAME.nomepack): its dictionaries, word lists and
+ * pack fonts, checked whole before anything is registered. */
+int32_t nome_config_pack(nome_config *cfg, const uint8_t *data, int32_t data_len);
+
 /* Opt-in stock resolvers. Lists are newline-separated canonical names.
  * HTTP: max_bytes/timeout_ms=0 and max_redirects=-1 choose kin defaults;
  * deny_private_addrs=1 is the secure default. Registers http and https. */

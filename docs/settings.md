@@ -339,8 +339,11 @@ veraPDF and Mustang on a sample invoice when they are installed.)
 is AES-256-CBC with its own IV, and the catalog declares Adobe extension level
 8. `user-password` is needed to open the file (none: it opens without one);
 `owner-password` lifts the restrictions (none: a random one nobody knows, so
-the permissions hold). Passwords are UTF-8 as given (no SASLprep) and are cut to
-127 bytes, as the standard says. `permissions` grants ISO 32000-2 Table 22's
+the permissions hold). Passwords are prepared by SASLprep (RFC 4013: non-ASCII
+spaces become a space, soft hyphens and joiners go, NFKC), as UTF-8, then cut to
+127 bytes, as the standard says; one holding a control, private-use,
+non-character, surrogate, display-changing or tagging character, or mixing
+right-to-left with left-to-right text, refuses `password-saslprep`. `permissions` grants ISO 32000-2 Table 22's
 bits; the default grants all of them, `none` none.
 
 | Word | Bit | Allows |
@@ -366,8 +369,10 @@ platform's CSPRNG (Go `crypto/rand`, Java `SecureRandom`, .NET
 with the file identifier in kin. Every encrypted file therefore has fresh keys.
 `NOME_FIXED_ENTROPY` fixes the seed for tests, which then get byte-identical
 files in four hosts; it must not be set in production. The wasm binding
-(`wasm32-unknown-unknown`) has no random source, so encryption there refuses
-`entropy-unavailable`; encrypt with a native binding.
+(`wasm32-unknown-unknown`) has no random source of its own: the JavaScript SDK
+supplies `crypto.getRandomValues` bytes before every emission (`nome_entropy`),
+and its `fixedEntropy` load option is the test seed; a raw embedder that
+supplies neither gets `entropy-unavailable`.
 
 ## CMYK and PDF/X
 

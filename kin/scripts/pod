@@ -11,6 +11,8 @@
 # reached for the second time and for a different reason than WASM's: wasm cannot be
 # re-entered, and a pod has nowhere to put the question. That two unrelated targets
 # arrive at the same interface is what a portable core interface looks like.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 repo=$(pwd)
 work="${TMPDIR:-/tmp}/nome-pod"
@@ -530,7 +532,7 @@ if command -v go > /dev/null; then
   # `kin/scripts/expanders.go` is the answers every arm is compared against.
   cp kin/scripts/expanders.go "$work/go/gcheck/main.go"
   if (cd "$work/go" && guarded 180 "$work/exp.go.txt" "$work/exp.go.err" \
-        go run ./gcheck "$repo/test/engine/expanders.txt"); then
+        "$nome_cap" 3600 go run ./gcheck "$repo/test/engine/expanders.txt"); then
     goArm=1
   else
     echo "  FAIL the Go arm does not run the expander fixtures:"

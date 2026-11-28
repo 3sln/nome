@@ -4,6 +4,7 @@
 use crate::nome::colourwords::*;
 use crate::nome::cryptwords::*;
 use crate::nome::pagesize::*;
+use crate::nome::saslprep::*;
 
 pub fn jb_encryption() -> i32 {
     return 0;
@@ -428,21 +429,36 @@ pub(crate) fn jb_intent_word(c: &mut crate::port::Cells, at: i32, n: i32) -> i32
     return -1;
 }
 pub fn jb_set(mut job: &mut crate::port::Cells, kind: i32, value: &[u8]) -> i32 {
-    // Appends a text setting, checked. A password is truncated to 127
-    // bytes, ISO 32000-2 7.6.4.3.3's own rule; it is UTF-8 as given
-    // (SASLprep is the caller's: nome does not normalise it).
+    // Appends a text setting, checked. A password is prepared by
+    // SASLprep (RFC 4013, `nome.saslprep`), as UTF-8, then cut to 127
+    // bytes -- ISO 32000-2 7.6.4.3.3's rule, in its order (B22).
     if (kind < 0) || (kind >= jb_kinds()) {
         panic!("{}", "job-setting-unknown");
     }
     let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut n: i32 = crate::port::blob_len(value);
     let mut i: i32 = 0;
-    if ((kind == jb_user_password()) || (kind == jb_owner_password())) && (n > 127) {
-        n = 127;
-    }
-    while i < n {
-        crate::port::cells_push(v, crate::port::blob_u8(value, i));
-        i += 1;
+    if (kind == jb_user_password()) || (kind == jb_owner_password()) {
+        let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let prepped: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        sp_utf8_in(value, cps);
+        let r: i32 = sp_prep(cps, prepped);
+        if r == 1 {
+            panic!("{}", "password-saslprep: a password holds a character SASLprep (RFC 4013 2.3) prohibits -- a control, private-use, non-character, surrogate, display-changing or tagging character, or bytes that are not UTF-8");
+        }
+        if r == 2 {
+            panic!("{}", "password-saslprep: a password breaks SASLprep's bidi rule (RFC 3454 6): right-to-left text may not mix with left-to-right text, and must start and end the password");
+        }
+        sp_utf8_out(prepped, v);
+        n = crate::port::cells_len(v);
+        if n > 127 {
+            n = 127;
+        }
+    } else {
+        while i < n {
+            crate::port::cells_push(v, crate::port::blob_u8(value, i));
+            i += 1;
+        }
     }
     if kind == jb_encryption() {
         if jb_word(v, 0, n, cw_none(), 2) < 0 {

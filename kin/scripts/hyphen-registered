@@ -9,6 +9,8 @@
 # rules); then the four native hosts render registered dictionaries as the
 # built-in ones (kin/scripts/hyphen-proof.py), and slim builds with resource
 # packs as default ones (kin/scripts/pack-proof.py).
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -27,7 +29,7 @@ mkdir -p "$work/port"
 cp host/go/port/*.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/hyphen-registered.go "$work/main.go"
-(cd "$work" && go run . "$repo/test/hyphen")
+(cd "$work" && "$nome_cap" 3600 go run . "$repo/test/hyphen")
 drivers=$(./kin/scripts/driver build | sed -n 's/.* in //p; s/.* into //p')
 [ -n "$drivers" ] || { echo "  FAIL the drivers did not build"; exit 1; }
 python3 kin/scripts/hyphen-proof.py "$drivers"

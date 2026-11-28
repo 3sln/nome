@@ -9,6 +9,8 @@
 # reading and no corpus -- the oracle is the properties that make the module's
 # decision safe, and the first of them is that the feedback is monotone.
 
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -27,4 +29,4 @@ mkdir -p "$work/port"
 cp host/go/port/*.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/footnote.go "$work/main.go"
-cd "$work" && go run . "$repo" "$1" "$2"
+cd "$work" && "$nome_cap" 3600 go run . "$repo" "$1" "$2"

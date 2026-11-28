@@ -8,6 +8,8 @@
 # A gate: it exits non-zero on any failure. The corpus is nome's own -- WPT's
 # cascade tests read a computed value back out of a live document, which needs
 # the whole engine and a CSSOM -- and `test/cascade/README.md` says so.
+# Every `go run` and JVM a gate starts is capped (B22): kin/scripts/cap.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -32,4 +34,4 @@ cp kin/scripts/inlinestyle.go "$work/inlinestyle.go"
 cp kin/scripts/cascadewalk.go "$work/cascadewalk.go"
 cp kin/scripts/medium.go "$work/medium.go"
 cp kin/scripts/cascade.go "$work/main.go"
-cd "$work" && go run . "$repo/test/cascade" "$1" "$2"
+cd "$work" && "$nome_cap" 3600 go run . "$repo/test/cascade" "$1" "$2"
