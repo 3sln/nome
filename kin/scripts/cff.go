@@ -163,6 +163,9 @@ func main() {
 
 	fonts := map[string][]byte{}
 	names, _ := filepath.Glob(filepath.Join(dir, "*.otf"))
+	// AND A CID-KEYED FONT (B16): a CJK pack face's Private DICTs are in
+	// its FDArray, one a Font DICT, chosen per glyph by FDSelect.
+	names = append(names, filepath.Join(dir, "..", "fonts", "NotoSansCJKjpEmphasis.otf"))
 	sort.Strings(names)
 	for _, p := range names {
 		d, err := os.ReadFile(p)

@@ -18,7 +18,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-bidi.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in bidi mirrortable bctable bptable cells limits; do
+for m in bidi mirrortable mgtable bctable bptable cells limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

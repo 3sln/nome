@@ -1302,14 +1302,11 @@ public static class Textpass {
                     rtlRun = 1;
                 }
             }
-            if (rtlRun == 1) {
-                Bidi.BdMirrorBrackets(cps, levels, start, end, sub);
-            } else {
-                int c = start;
-                while (c < end) {
-                    nome.Port.CellsPush(sub, nome.Port.CellsAt(cps, c));
-                    c += 1;
-                }
+            // L4's mirroring is the shaper's (B16), as HarfBuzz's is.
+            int c = start;
+            while (c < end) {
+                nome.Port.CellsPush(sub, nome.Port.CellsAt(cps, c));
+                c += 1;
             }
             if (psize > 0) {
                 den = Textfaces.TfUpem(memo, f);
@@ -1736,15 +1733,15 @@ public static class Textpass {
         return -1;
     }
     internal static int TpVerticalLr(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells orient) {
-        // 1 for a paragraph the text pass sets vertically (`orient`) in
-        // `vertical-lr`, whose lines painting turns one at a time.
+        // 1 for a paragraph the text pass sets vertically (`orient`), whose
+        // line bands painting reads: `vertical-lr` turns its lines one at a
+        // time, and every vertical mode draws a line's decoration strokes
+        // with the fragment that holds the line (B16), which the bands' stroke
+        // counts say.
         if (nome.Port.CellsLen(orient) == 0) {
             return 0;
         }
-        if (Usedtext.UtWritingMode(t, rows, el) == Wm.WmVerticalLr()) {
-            return 1;
-        }
-        return 0;
+        return 1;
     }
     internal static int TpEmphasisMarks(nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells owner, nome.Port.Cells lmetrics, nome.Port.Cells emph, int erow, int tb, int i, int lx, int ly, int stretch, int tsize, int ecolour, int vertical, nome.Port.Cells vis, nome.Port.Cells eext, nome.Port.Cells run, nome.Port.Cells metadata, nome.Port.Cells vflags) {
         // B14: box `tb`'s emphasis marks on line `i`, after its glyphs: one
@@ -2053,7 +2050,7 @@ public static class Textpass {
                     nome.Port.CellsDrop(vflags, 0);
                     nome.Port.CellsDrop(vbands, 0);
                     while (i < count) {
-                        // B9: `vertical-lr`'s LINE BANDS, each line's top and
+                        // B9: A VERTICAL LINE'S BANDS (B16: every mode), each line's top and
                         // height in the frame and how many decoration strokes
                         // the lines up to it drew, for painting's per-line turn.
                         if (vlr == 1) {
@@ -2267,6 +2264,28 @@ public static class Textpass {
             k += 1;
         }
         Ellipsis.ElRestore(ellipsisPlan, buf);
+        return 0;
+    }
+    internal static int TpSharedCluster(nome.Port.Cells buf) {
+        // 1 when two drawn glyphs share a cluster: a base and its mark, or
+        // a precomposed character the font draws decomposed (`é` as `e`
+        // and a combining acute). A CMap gives each glyph one string, so
+        // each copies the cluster's first character (`pa-span`, D854) and
+        // the second copies it again; the paint path's ActualText says the
+        // cluster's characters once (B16), as it does for a syllable.
+        int n = Shape.ShBufferLen(buf);
+        int i = 0;
+        int last = -1;
+        while (i < n) {
+            if (Shape.ShHiddenAt(buf, i) == 0) {
+                int c = Shape.ShClusterAt(buf, i);
+                if (c == last) {
+                    return 1;
+                }
+                last = c;
+            }
+            i += 1;
+        }
         return 0;
     }
     internal static int TpIndicSource(byte[][] faces, nome.Port.Cells scripts, nome.Port.Cells chface) {
@@ -2641,6 +2660,9 @@ public static class Textpass {
         }
         if (featureMode == 0) {
             featureMode = TpIndicSource(faces, scripts, chface);
+        }
+        if (featureMode == 0) {
+            featureMode = TpSharedCluster(buf);
         }
         // EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
         // INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE

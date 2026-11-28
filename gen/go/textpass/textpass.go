@@ -1442,14 +1442,11 @@ func TpParaShapeLangs(faces [][]byte, memo *port.Cells, cps *port.Cells, levels 
 				rtlRun = 1
 			}
 		}
-		if rtlRun == 1 {
-			bidi.BdMirrorBrackets(cps, levels, start, end, sub)
-		} else {
-			var c int32 = start
-			for c < end {
-				port.CellsPush(sub, cpsV[c])
-				c += 1
-			}
+		// L4's mirroring is the shaper's (B16), as HarfBuzz's is.
+		var c int32 = start
+		for c < end {
+			port.CellsPush(sub, cpsV[c])
+			c += 1
 		}
 		if psize > 0 {
 			den = textfaces.TfUpem(memo, f)
@@ -1923,15 +1920,15 @@ func tpFlowEl(boxes *port.Cells, up *port.Cells, model *port.Cells, b int32) int
 
 func tpVerticalLr(t []byte, rows *port.Cells, el int32, orient *port.Cells) int32 {
 	orientV := orient.V
-	// 1 for a paragraph the text pass sets vertically (`orient`) in
-	// `vertical-lr`, whose lines painting turns one at a time.
+	// 1 for a paragraph the text pass sets vertically (`orient`), whose
+	// line bands painting reads: `vertical-lr` turns its lines one at a
+	// time, and every vertical mode draws a line's decoration strokes
+	// with the fragment that holds the line (B16), which the bands' stroke
+	// counts say.
 	if int32(len(orientV)) == 0 {
 		return 0
 	}
-	if usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalLr() {
-		return 1
-	}
-	return 0
+	return 1
 }
 
 func tpEmphasisMarks(cps *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, lmetrics *port.Cells, emph *port.Cells, erow int32, tb int32, i int32, lx int32, ly int32, stretch int32, tsize int32, ecolour int32, vertical int32, vis *port.Cells, eext *port.Cells, run *port.Cells, metadata *port.Cells, vflags *port.Cells) int32 {
@@ -2259,7 +2256,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				port.CellsDrop(vflags, 0)
 				port.CellsDrop(vbands, 0)
 				for i < count {
-					// B9: `vertical-lr`'s LINE BANDS, each line's top and
+					// B9: A VERTICAL LINE'S BANDS (B16: every mode), each line's top and
 					// height in the frame and how many decoration strokes
 					// the lines up to it drew, for painting's per-line turn.
 					if vlr == 1 {
@@ -2473,6 +2470,29 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 		k += 1
 	}
 	ellipsis.ElRestore(ellipsisPlan, buf)
+	return 0
+}
+
+func tpSharedCluster(buf *port.Cells) int32 {
+	// 1 when two drawn glyphs share a cluster: a base and its mark, or
+	// a precomposed character the font draws decomposed (`é` as `e`
+	// and a combining acute). A CMap gives each glyph one string, so
+	// each copies the cluster's first character (`pa-span`, D854) and
+	// the second copies it again; the paint path's ActualText says the
+	// cluster's characters once (B16), as it does for a syllable.
+	var n int32 = shape.ShBufferLen(buf)
+	var i int32 = 0
+	var last int32 = -1
+	for i < n {
+		if shape.ShHiddenAt(buf, i) == 0 {
+			var c int32 = shape.ShClusterAt(buf, i)
+			if c == last {
+				return 1
+			}
+			last = c
+		}
+		i += 1
+	}
 	return 0
 }
 
@@ -2871,6 +2891,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	}
 	if featureMode == 0 {
 		featureMode = tpIndicSource(faces, scripts, chface)
+	}
+	if featureMode == 0 {
+		featureMode = tpSharedCluster(buf)
 	}
 	// EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
 	// INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE

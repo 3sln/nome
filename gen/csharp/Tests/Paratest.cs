@@ -1790,18 +1790,29 @@ public static class Paratest {
         nome.Port.CellsPush(text, 41);
         BidiLevels(text, 0, 0, 0, levels);
         nome.Port.AssertEq(nome.Port.CellsAt(levels, 1), 1, "the opening bracket is level one");
-        nome.Port.AssertEq(Bidi.BdMirrorBrackets(text, levels, 0, 4, cps), 2, "two mirrored");
+        nome.Port.AssertEq(Bidi.BdMirrorRun(text, levels, 0, 4, cps), 2, "two mirrored");
         nome.Port.AssertEq(nome.Port.CellsAt(cps, 0), 1488, "alef is alef");
         nome.Port.AssertEq(nome.Port.CellsAt(cps, 1), 41, "the opening bracket is shaped as closing");
         nome.Port.AssertEq(nome.Port.CellsAt(cps, 3), 40, "and the closing as opening");
-        nome.Port.AssertEq(Bidi.BdMirrorBrackets(text, levels, 1, 3, cps), 1, "a range is a range");
+        nome.Port.AssertEq(Bidi.BdMirrorRun(text, levels, 1, 3, cps), 1, "a range is a range");
         nome.Port.AssertEq(nome.Port.CellsAt(cps, 0), 41, "starting at its own first character");
         nome.Port.CellsPush(latin, 40);
         nome.Port.CellsPush(latin, 97);
         nome.Port.CellsPush(latin, 41);
         BidiLevels(latin, 0, 0, 0, levels);
-        nome.Port.AssertEq(Bidi.BdMirrorBrackets(latin, levels, 0, 3, cps), 0, "left-to-right brackets are themselves");
+        nome.Port.AssertEq(Bidi.BdMirrorRun(latin, levels, 0, 3, cps), 0, "left-to-right brackets are themselves");
         nome.Port.AssertEq(nome.Port.CellsAt(cps, 0), 40, "unchanged");
+        nome.Port.CellsDrop(text, 0);
+        nome.Port.CellsPush(text, 1488);
+        nome.Port.CellsPush(text, 60);
+        nome.Port.CellsPush(text, 8804);
+        nome.Port.CellsPush(text, 8721);
+        nome.Port.CellsPush(text, 1489);
+        BidiLevels(text, 1, 0, 0, levels);
+        nome.Port.AssertEq(Bidi.BdMirrorRun(text, levels, 0, 5, cps), 2, "less-than and less-or-equal mirror, summation has no mirror");
+        nome.Port.AssertEq(nome.Port.CellsAt(cps, 1), 62, "`<` is drawn as `>`");
+        nome.Port.AssertEq(nome.Port.CellsAt(cps, 2), 8805, "`≤` as `≥`");
+        nome.Port.AssertEq(nome.Port.CellsAt(cps, 3), 8721, "`∑` is left to the font's rtlm");
     }
     [Xunit.Fact]
     public static void TestEmphasisMarksGrowTheirLine() {

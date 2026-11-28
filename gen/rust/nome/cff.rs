@@ -275,6 +275,9 @@ pub fn cz_open(b: &[u8], mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(st, -1);
     crate::port::cells_push(st, 0);
     crate::port::cells_push(st, 0);
+    crate::port::cells_push(st, -1);
+    crate::port::cells_push(st, -1);
+    crate::port::cells_push(st, 0);
     if crate::port::blob_len(b) < 12 {
         return cz_no_cff();
     }
@@ -318,6 +321,25 @@ pub fn cz_open(b: &[u8], mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_set(st, 0, cff + cs);
     crate::port::cells_set(st, 1, gsubrs);
     crate::port::cells_set(st, 2, cz_index_count(b, cff + cs));
+    // ROS is 12 30: a CID-keyed font, whose FDArray (12 36) and
+    // FDSelect (12 37) are offsets from the table's start.
+    if cz_dict_get(b, top, topend, 12, 30, 0) >= 0 {
+        let fda: i32 = cz_dict_get(b, top, topend, 12, 36, 0);
+        let fds: i32 = cz_dict_get(b, top, topend, 12, 37, 0);
+        if (fda < 0) || (fds < 0) {
+            return cz_truncated();
+        }
+        if cz_fits(b, cff + fda, 2) == 0 {
+            return cz_truncated();
+        }
+        if cz_fits(b, cff + fds, 1) == 0 {
+            return cz_truncated();
+        }
+        crate::port::cells_set(st, 6, cff + fda);
+        crate::port::cells_set(st, 7, cff + fds);
+        crate::port::cells_set(st, 8, cff);
+        return cz_ok();
+    }
     // Private is operator 18 and carries TWO operands, the
     // size first and the offset second -- in that order,
     // which is the opposite of how a reader expects to be
@@ -345,6 +367,86 @@ pub fn cz_open(b: &[u8], mut st: &mut crate::port::Cells) -> i32 {
         }
     }
     return cz_ok();
+}
+pub fn cz_fd_of(b: &[u8], st: &mut crate::port::Cells, g: i32) -> i32 {
+    // The Font DICT glyph `g` of a CID-keyed font uses, by its
+    // FDSelect (TN 5176 §19: format 0 is a byte a glyph, format 3
+    // ranges of glyphs ending at a sentinel); -1 for a font that is
+    // not CID-keyed, -2 where the FDSelect does not say.
+    let fs: i32 = crate::port::cells_at(st, 7);
+    if fs < 0 {
+        return -1;
+    }
+    let fmt: i32 = cz_u8(b, fs);
+    if fmt == 0 {
+        if cz_fits(b, (fs + 1) + g, 1) == 0 {
+            return -2;
+        }
+        return cz_u8(b, (fs + 1) + g);
+    }
+    if fmt == 3 {
+        if cz_fits(b, fs + 1, 2) == 0 {
+            return -2;
+        }
+        let n: i32 = cz_u16(b, fs + 1);
+        let mut k: i32 = 0;
+        if cz_fits(b, fs + 3, (n * 3) + 2) == 0 {
+            return -2;
+        }
+        while k < n {
+            let r: i32 = (fs + 3) + (k * 3);
+            if (g >= cz_u16(b, r)) && (g < cz_u16(b, r + 3)) {
+                return cz_u8(b, r + 2);
+            }
+            k += 1;
+        }
+    }
+    return -2;
+}
+pub fn cz_fd_private(b: &[u8], st: &mut crate::port::Cells, fd: i32, field: i32) -> i32 {
+    // Font DICT `fd`'s Private DICT value: field 0 its local Subrs
+    // INDEX (absolute, or -1), 1 nominalWidthX, 2 defaultWidthX --
+    // the same reading `cz-open` does of a plain font's one Private
+    // DICT, with the same defaults. -2 where the FDArray has no `fd`.
+    let fda: i32 = crate::port::cells_at(st, 6);
+    let cff: i32 = crate::port::cells_at(st, 8);
+    let at: i32 = cz_index_at(b, fda, fd);
+    if at < 0 {
+        return -2;
+    }
+    let to: i32 = at + cz_index_size(b, fda, fd);
+    if cz_fits(b, at, to - at) == 0 {
+        return -2;
+    }
+    let psize: i32 = cz_dict_get(b, at, to, 18, 0, 0);
+    let poff: i32 = cz_dict_get(b, at, to, 18, 0, 1);
+    if poff < 0 {
+        if field == 0 {
+            return -1;
+        }
+        return 0;
+    }
+    let pfrom: i32 = cff + poff;
+    let pto: i32 = (cff + poff) + psize;
+    if cz_fits(b, pfrom, psize) == 0 {
+        return -2;
+    }
+    if field == 0 {
+        let subrs: i32 = cz_dict_get(b, pfrom, pto, 19, 0, 0);
+        if subrs < 0 {
+            return -1;
+        }
+        return pfrom + subrs;
+    }
+    let mut op: i32 = 20;
+    if field == 1 {
+        op = 21;
+    }
+    let v: i32 = cz_dict_get(b, pfrom, pto, op, 0, 0);
+    if v < 0 {
+        return 0;
+    }
+    return v;
 }
 pub fn cz_bias(n: i32) -> i32 {
     // TN 5177 §4.7: a subroutine number is biased so that small
@@ -592,12 +694,28 @@ pub fn cz_glyph(b: &[u8], st: &mut crate::port::Cells, g: i32, mut segs: &mut cr
     // the glyph count and another against zero would be three
     // tests any one of which could be deleted without a failure
     // (D374).
+    // A CID-KEYED FONT'S GLYPH reads its own Font DICT's local
+    // Subrs and widths (`cz-fd-of`); any other font's are `cz-open`'s.
+    let fd: i32 = cz_fd_of(b, st, g);
+    let mut lsub: i32 = cz_lsubrs(st);
+    let mut nominal: i32 = cz_nominal_width(st);
     let mut p: i32 = cz_index_at(b, cs, g);
     let mut end: i32 = 0;
     let mut nstems: i32 = 0;
     let mut width: i32 = cz_default_width(st);
     let mut wdone: i32 = 0;
     let mut going: i32 = 1;
+    if fd == -2 {
+        return cz_truncated();
+    }
+    if fd >= 0 {
+        lsub = cz_fd_private(b, st, fd, 0);
+        nominal = cz_fd_private(b, st, fd, 1);
+        width = cz_fd_private(b, st, fd, 2);
+        if (lsub == -2) || ((nominal == -2) || (width == -2)) {
+            return cz_truncated();
+        }
+    }
     if p < 0 {
         return cz_bad_glyph();
     }
@@ -695,7 +813,7 @@ pub fn cz_glyph(b: &[u8], st: &mut crate::port::Cells, g: i32, mut segs: &mut cr
                     }
                     if extra >= 0 {
                         if extra > 0 {
-                            width = cz_nominal_width(st) + cz_arg(stack, 0);
+                            width = nominal + cz_arg(stack, 0);
                         }
                         wdone = 1;
                     }
@@ -826,7 +944,7 @@ pub fn cz_glyph(b: &[u8], st: &mut crate::port::Cells, g: i32, mut segs: &mut cr
                     if crate::port::cells_len(calls) >= (cz_max_depth() * 2) {
                         return cz_overflow();
                     }
-                    let subrs: i32 = cz_lsubrs(st);
+                    let subrs: i32 = lsub;
                     if subrs < 0 {
                         return cz_bad_charstring();
                     }

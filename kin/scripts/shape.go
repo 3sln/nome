@@ -648,28 +648,17 @@ func main() {
 		shape.ShPosDigestStart(pd, 1)
 		for i, row := range batch {
 			wanted(row.features, want)
-			raw := port.NewCells()
-			odd := port.NewCells()
-			for _, cp := range row.cps {
-				port.CellsPush(raw, cp)
-				port.CellsPush(odd, 1)
-			}
 			rtl := int32(0)
 			if row.script == "Hebr" || row.script == "Arab" || row.dir == "rtl" {
 				rtl = 1
 			}
-			// L4 BEFORE SHAPING, AS THE HOST DOES IT (bidi S2): a right-to-
-			// left case is all at level one, so every paired bracket is
-			// handed to the shaper as its pair -- which is what HarfBuzz does
-			// for itself with a right-to-left direction, so `hb-shape` is
-			// given the text as written.
+			// L4 IS THE SHAPER'S, AS IT IS HARFBUZZ'S (B16): a right-to-left
+			// case is handed over as written and `nome.shape` substitutes each
+			// Bidi_Mirroring_Glyph the font has (and asks `rtlm` for the
+			// rest), so both shapers are given the same text.
 			cps := port.NewCells()
-			if rtl == 1 {
-				bidi.BdMirrorBrackets(raw, odd, 0, int32(len(row.cps)), cps)
-			} else {
-				for _, cp := range row.cps {
-					port.CellsPush(cps, cp)
-				}
+			for _, cp := range row.cps {
+				port.CellsPush(cps, cp)
 			}
 			src := make([]int32, port.CellsLen(cps))
 			for j := range src {

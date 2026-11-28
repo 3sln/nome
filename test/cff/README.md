@@ -15,7 +15,9 @@ many hints it has in a place that changes how many bytes the next operator
 occupies. Every one of those is a way to end up at the wrong byte and keep
 going.
 
-155 glyphs and 1,896 segments across two fonts, every coordinate agreeing
+396 glyphs (16 refused) and 6,412 segments across three fonts (B16 added the CID-keyed
+`NotoSansCJKjpEmphasis.otf`, whose local Subrs and widths are its Font
+DICTs', chosen per glyph by FDSelect), every coordinate agreeing
 with fontTools.
 
 ## The width is the trap

@@ -2084,3 +2084,15 @@ Mlym dflt - 0D46
 Mlym dflt - 0D2E 0D32 0D2F 0D3E 0D33 0D02
 Mlym dflt - 0D15 0D47 0D30  0D33 0D02
 Mlym ml - 0D2E 0D32 0D2F 0D3E 0D33 0D02
+@font MirrorControls.ttf
+# B16, UAX #9 L4 as HarfBuzz does it: at an odd level a character whose
+# Bidi_Mirroring_Glyph the font has is shaped as it (`<` as `>`, `(` as `)`),
+# and `rtlm` reaches every other glyph -- `∑` (no mirror), `≤` (its mirror
+# `≥` is not in this font's cmap), `/` -- but not a glyph that substitution
+# put there: `rtlm` maps `greater` to `bar`, and a mirrored `<` stays `>`.
+Hebr dflt - 05D0 003C 05D1
+Hebr dflt - 05D0 2264 2211 05D1
+Hebr dflt - 05D0 002F 003E 0028 05D1
+Latn:rtl dflt - 003C 2264 0061
+# and left to right none of it: `rtlm` is a right-to-left feature
+Latn dflt - 003C 2264 2211 002F

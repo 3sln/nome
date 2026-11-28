@@ -751,6 +751,62 @@ func main() {
 			}
 			pass++
 		}
+		// AND WHICH CHARACTER DRAWS IT (B16): `bd-mirror-glyph` against
+		// BidiMirroring.txt for every code point -- a listed one answers its
+		// mirror, every other -1 -- and every listed character is one
+		// UnicodeData.txt calls mirrored.
+		{
+			mg := map[int32]int32{}
+			f, err := os.Open(filepath.Join(repo, "test", "bidi", "BidiMirroring.txt"))
+			if err != nil {
+				note(fmt.Sprintf("BidiMirroring.txt: %v", err))
+			} else {
+				sc := bufio.NewScanner(f)
+				for sc.Scan() {
+					line := sc.Text()
+					if k := strings.IndexByte(line, '#'); k >= 0 {
+						line = line[:k]
+					}
+					p := strings.Split(line, ";")
+					if len(p) != 2 {
+						continue
+					}
+					a, e1 := strconv.ParseInt(strings.TrimSpace(p[0]), 16, 32)
+					b, e2 := strconv.ParseInt(strings.TrimSpace(p[1]), 16, 32)
+					if e1 != nil || e2 != nil {
+						continue
+					}
+					mg[int32(a)] = int32(b)
+				}
+				f.Close()
+				if len(mg) < 400 {
+					note(fmt.Sprintf("only %d mirroring pairs read", len(mg)))
+				} else {
+					pass++
+				}
+				bad := 0
+				for cp := int32(0); cp < 0x110000; cp++ {
+					want, ok := mg[cp]
+					if !ok {
+						want = -1
+					}
+					got := bidi.BdMirrorGlyph(cp)
+					if got != want || (ok && mirrortable.MrClassOf(cp) != 1) {
+						bad++
+						if bad < 4 {
+							note(fmt.Sprintf("U+%04X: the mirroring glyph is %d, "+
+								"BidiMirroring.txt says %d (mirrored %d)", cp, got,
+								want, mirrortable.MrClassOf(cp)))
+						}
+					}
+				}
+				if bad == 0 {
+					pass += 0x110000
+				} else {
+					fail += bad
+				}
+			}
+		}
 		// AND THE TABLE CHECKS ITS OWN ENDS, which is D282's other half: a
 		// borrowed corpus never reaches the last range.
 		if mirrortable.MrSelfcheck() != 1 {

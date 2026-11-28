@@ -50,7 +50,7 @@
                                pa-anchor-line pa-anchor-before
                                pa-bidi-levels pa-visual-glyphs pa-run-of-v
                                pa-run-extent-v pa-level-run-end]]
-            [nome.bidi :refer [bd-mirror-brackets]]
+            [nome.bidi :refer [bd-mirror-run]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
                                     lb-wb-break-all lb-wb-break-word]]
@@ -1938,17 +1938,26 @@
     (cells-push text 1489) (cells-push text 41)
     (bidi-levels text 0 0 0 levels)
     (assert-eq (cells-at levels 1) 1 "the opening bracket is level one")
-    (assert-eq (bd-mirror-brackets text levels 0 4 cps) 2 "two mirrored")
+    (assert-eq (bd-mirror-run text levels 0 4 cps) 2 "two mirrored")
     (assert-eq (cells-at cps 0) 1488 "alef is alef")
     (assert-eq (cells-at cps 1) 41 "the opening bracket is shaped as closing")
     (assert-eq (cells-at cps 3) 40 "and the closing as opening")
-    (assert-eq (bd-mirror-brackets text levels 1 3 cps) 1 "a range is a range")
+    (assert-eq (bd-mirror-run text levels 1 3 cps) 1 "a range is a range")
     (assert-eq (cells-at cps 0) 41 "starting at its own first character")
     (cells-push latin 40) (cells-push latin 97) (cells-push latin 41)
     (bidi-levels latin 0 0 0 levels)
-    (assert-eq (bd-mirror-brackets latin levels 0 3 cps) 0
+    (assert-eq (bd-mirror-run latin levels 0 3 cps) 0
                "left-to-right brackets are themselves")
-    (assert-eq (cells-at cps 0) 40 "unchanged")))
+    (assert-eq (cells-at cps 0) 40 "unchanged")
+    (cells-drop text 0)
+    (cells-push text 1488) (cells-push text 60) (cells-push text 8804)
+    (cells-push text 8721) (cells-push text 1489)
+    (bidi-levels text 1 0 0 levels)
+    (assert-eq (bd-mirror-run text levels 0 5 cps) 2
+               "less-than and less-or-equal mirror, summation has no mirror")
+    (assert-eq (cells-at cps 1) 62 "`<` is drawn as `>`")
+    (assert-eq (cells-at cps 2) 8805 "`≤` as `≥`")
+    (assert-eq (cells-at cps 3) 8721 "`∑` is left to the font's rtlm")))
 
 ;; B14: A RUN WITH EMPHASIS MARKS BRINGS A ROW FOR THEM (css-text-decor-4 3.5),
 ;; after every chain so no box's row moves, hanging from the run's own row on

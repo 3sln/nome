@@ -840,6 +840,55 @@
         ^I32 height (cells-at runs (+ (+ bands (* li 3)) 1))]
     (return (+ (+ x (+ (* 2 top) height)) (* 2 shift)))))
 
+(defn ^I32 db-stroke-line [^Cells runs ^I32 bands ^I32 lines ^I32 k]
+  (comment "The line stroke `k` of a vertical box belongs to: the first whose")
+  (comment "band's third cell, the strokes drawn up to its end, passes `k`;")
+  (comment "-1 when none does.")
+  (let [^:mut ^I32 li 0]
+    (while (< li lines)
+      (do (if (< k (cells-at runs (+ (+ bands (* li 3)) 2)))
+            (return li))
+          (set li (+ li 1))))
+    (return -1)))
+
+(defn ^I32 db-stroke-here [^Cells runs ^Cells windows ^I32 p ^I32 r
+                           ^I32 bands ^I32 lines ^I32 k]
+  (comment "Whether this fragment draws stroke `k` (at `r`) of a vertical")
+  (comment "box. A window of whole lines (`rd-lw-to` set) draws the strokes")
+  (comment "of ITS lines (B16): an underline may lie past its line's band --")
+  (comment "a font that fills the line puts it below the line's under edge --")
+  (comment "and windowed by its extent it was drawn with the next page's")
+  (comment "fragment, where its line is not. Other windows keep D987's")
+  (comment "extent test.")
+  (let [^I32 to (rd-lw-at windows p (rd-lw-to))]
+    (if (and (>= to 0) (>= bands 0))
+      (let [^I32 li (db-stroke-line runs bands lines k)]
+        (if (< li 0) (return 0))
+        (if (and (>= li (rd-lw-at windows p (rd-lw-from))) (< li to))
+          (return 1))
+        (return 0)))
+    (return (rd-lw-holds windows p (cells-at runs (+ r 2)) (cells-at runs (+ r 4))))))
+
+(defn ^I32 db-strokes-v [^Cells texts ^Cells runs ^Cells windows ^I32 p
+                         ^I32 box ^I32 bands ^I32 lines ^I32 x ^I32 y
+                         ^I32 kind ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "`db-strokes` for a turned vertical box: the strokes of this")
+  (comment "fragment's lines (`db-stroke-here`).")
+  (let [^I32 at (tx-decos-at texts box)
+        ^I32 n (tx-decos texts box)
+        ^I32 space (tx-space texts box)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 wrote 0]
+    (if (< at 0)
+      (return 0))
+    (while (< k n)
+      (do (let [^I32 r (+ at (* k (dk-stride)))]
+            (if (== (cells-at runs r) kind)
+              (if (== (db-stroke-here runs windows p r bands lines k) 1)
+                (set wrote (+ wrote (db-stroke runs r x y space quad tape))))))
+          (set k (+ k 1))))
+    (return wrote)))
+
 (defn ^I32 db-strokes-lr [^Cells texts ^Cells runs ^Cells windows ^I32 p
                           ^I32 box ^I32 bands ^I32 lines ^I32 x ^I32 py
                           ^I32 kind ^:mut ^Cells quad ^:mut ^Cells tape]
@@ -860,8 +909,7 @@
     (while (< k n)
       (do (let [^I32 r (+ at (* k (dk-stride)))]
             (if (== (cells-at runs r) kind)
-              (if (== (rd-lw-holds windows p (cells-at runs (+ r 2))
-                                   (cells-at runs (+ r 4))) 1)
+              (if (== (db-stroke-here runs windows p r bands lines k) 1)
                 (let [^:mut ^I32 li 0 ^:mut ^I32 found 0]
                   (while (< li lines)
                     (do (if (== found 0)
@@ -910,6 +958,7 @@
         ^I32 meta-at (- (tx-cell texts box 10 0) 1)
         ^I32 vf (tx-vflags texts box)
         ^I32 bands (- vf (* 3 lines))
+        ^:mut ^I32 vbands -1
         ^Cells glyphs (new-cells) ^Cells actual (new-cells)
         ^:mut ^I32 at (tx-runs-at texts box)
         ^:mut ^I32 meta meta-at
@@ -919,6 +968,7 @@
         ^I32 vrecord (- (tx-cell texts box 9 0) 1)
         ^:mut ^I32 vclip 0]
     (if (< at 0) (return 0))
+    (if (>= vf 0) (set vbands bands))
     (if (== mode (wm-vertical-lr)) (set lr 1))
     (if (== mode (wm-sideways-lr)) (set back 1))
     (if (== back 1)
@@ -939,7 +989,7 @@
       (if (== lr 1)
         (set wrote (+ wrote (db-strokes-lr texts runs windows p box bands lines x py (dk-beneath) quad tape)))
         (do (if (== back 1) (db-turn-back quad x y h tape) (db-turn quad px py tape))
-            (set wrote (+ (+ wrote 2) (db-strokes texts runs windows p box fx fy (dk-beneath) quad tape)))
+            (set wrote (+ (+ wrote 2) (db-strokes-v texts runs windows p box vbands lines fx fy (dk-beneath) quad tape)))
             (dl-put-untransform tape))))
     (while (< li lines)
       (let [^I32 count (cells-at runs at) ^:mut ^I32 g 0 ^:mut ^I32 shown 1]
@@ -1013,7 +1063,7 @@
       (if (== lr 1)
         (set wrote (+ wrote (db-strokes-lr texts runs windows p box bands lines x py (dk-through) quad tape)))
         (do (if (== back 1) (db-turn-back quad x y h tape) (db-turn quad px py tape))
-            (set wrote (+ (+ wrote 2) (db-strokes texts runs windows p box fx fy (dk-through) quad tape)))
+            (set wrote (+ (+ wrote 2) (db-strokes-v texts runs windows p box vbands lines fx fy (dk-through) quad tape)))
             (dl-put-untransform tape))))
     (comment "AND THE MARKER where the text pass put it in the line's frame:")
     (comment "upright where the frame puts its origin, as an upright glyph is,")

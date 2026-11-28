@@ -14,6 +14,7 @@ Unicode 18.0.0, fetched 2026-09-18:
 | file | sha256 |
 | --- | --- |
 | `BidiBrackets.txt` | `4b3b62e4a14b84ee752808c810c602534921c09a4a1bf78cfbee566d66c125b3` |
+| `BidiMirroring.txt` | `cd54810ebf52f0e61a730c8b9cb25975de6c85f6d788a559b416afd548923fd6` (fetched 2026-11-28, D-row of B16) |
 | `BidiCharacterTest.txt` | `045b24d2c8ab066951bd32fe8c6b4de34647f72b5b1c7df0265f24ab53573e01` |
 | `BidiTest.txt` | `9af2f882a4ab50912e388f069a673b94eacd82fa6d07d20a3ff7f3c759e905aa` |
 | `DerivedBidiClass.txt` | `d9e23222522551348ea1ccfbb4f62efbf98982afb95840f8959c08ed992c5607` |

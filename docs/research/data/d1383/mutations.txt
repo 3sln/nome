@@ -1,0 +1,15 @@
+M1 L4 never substitutes a mirroring glyph [shape]: RED -- rc=1;   shape: 1182247 of 1182252 (100.0%) | exit status 1 | Error while executing task: shape
+M2 rtlm reaches every glyph, a substituted mirror too [shape]: RED -- rc=1;   shape: 1182281 of 1182283 (100.0%) | exit status 1 | Error while executing task: shape
+M3 a mirror the font lacks is substituted anyway [shape]: RED -- rc=1;   shape: 1182279 of 1182281 (100.0%) | exit status 1 | Error while executing task: shape
+M4 no rtlm in a right-to-left run [shape]: RED -- rc=1;   shape: 1182269 of 1182272 (100.0%) | exit status 1 | Error while executing task: shape
+M5 the generator drops BEST FIT pairs [tables]: RED -- rc=1; FAIL mirrorglyph -- the generator failed: | mirrorglyph.py: only 364 mirroring pairs; Unicode has about 430
+M6 a CID-keyed glyph reads the Top DICT's Private DICT [cff]: RED -- rc=1;   cff: 210 of 445 (47.2%) | exit status 1 | Error while executing task: cff
+M7 a Font DICT's nominal width is its default width [cff]: RED -- rc=1;   cff: 430 of 470 (91.5%) | exit status 1 | Error while executing task: cff
+M8 an FDSelect range ends one glyph late [cff]: RED -- rc=1;   cff: 455 of 473 (96.2%) | exit status 1 | Error while executing task: cff
+M9 a scaled component offset is not scaled [outline]: RED -- rc=1;   outline: 8618 of 8625 (99.9%) | exit status 1 | Error while executing task: outline
+M10 a sheared component loses its scale01 [outline]: RED -- rc=1;   outline: 8630 of 8631 (100.0%) | exit status 1 | Error while executing task: outline
+M11 a nested transform is the component's alone [outline]: RED -- rc=1;   outline: 8630 of 8631 (100.0%) | exit status 1 | Error while executing task: outline
+M12 a vertical stroke is windowed by its extent again [engine]: RED -- rc=1; B16 vertical: a vertical-lr underline past its line's band is drawn on its line's page | B16 vertical: a vertical-rl underline past its line's band is drawn on its line's page | B16 vertical: and not on the next page's
+M13 only vertical-lr records its line bands [engine]: RED -- rc=1; B16 vertical: a vertical-rl underline past its line's band is drawn on its line's page | B16 vertical: and not on the next page's
+M14 a shared cluster is not noticed [engine]: RED -- rc=1; B16 a base and its combining mark copy once
+M15 (dropped) a hidden glyph counted as sharing its cluster: SURVIVED, equivalent on the corpus (no fixture has a hidden glyph in a visible one's cluster); removed.

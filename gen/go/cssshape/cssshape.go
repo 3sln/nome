@@ -4,7 +4,6 @@
 package cssshape
 
 import (
-	"nome/bidi"
 	"nome/casemap"
 	"nome/fontfeatures"
 	"nome/graphemes"
@@ -397,13 +396,10 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 	fontfeatures.FfCopy(wanted, want)
 	var capmode int32 = csCaps(font, script, caps, want)
 	fontfeatures.FfLow(t, usedtext.UtFrom(t, rows, el, 141), usedtext.UtTo(t, rows, el, 141), want)
-	if rtl == 1 {
-		bidi.BdMirrorBrackets(cps, levels, start, end, raw)
-	} else {
-		for i < end {
-			port.CellsPush(raw, cpsV[i])
-			i += 1
-		}
+	// L4's mirroring is the shaper's (B16), as HarfBuzz's is.
+	for i < end {
+		port.CellsPush(raw, cpsV[i])
+		i += 1
 	}
 	i = 0
 	// NO CAPS, NO MAPPING (R3): every character's mode and code is
@@ -510,11 +506,7 @@ func csDirect(font []byte, face int32, script int32, otLang int32, rtl int32, de
 	var unit *port.Cells = &__scratchRunDirect.Cells[5]
 	var ubuf *port.Cells = &__scratchRunDirect.Cells[6]
 	var first int32 = shape.ShBufferLen(buf)
-	if rtl == 1 {
-		bidi.BdMirrorBrackets(cps, levels, from, to, sub)
-	} else {
-		port.CellsAppend(sub, cps, from, to-from)
-	}
+	port.CellsAppend(sub, cps, from, to-from)
 	wordcache.WcShapeAppendX(font, face, sub, script, otLang, want, part, norm, work, plan, rtl, pd, wc, wordcache.WcCutSpace(), unit, ubuf, buf, from, sizes, den, face, precision)
 	if shape.ShSyllabicScript(script) == 1 {
 		for first < shape.ShBufferLen(buf) {

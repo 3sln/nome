@@ -48,11 +48,35 @@ def digest(flat):
     return h
 
 
+def bias(n):
+    return 107 if n < 1240 else (1131 if n < 33900 else 32768)
+
+
+def inline(charstring, private=None, gsubrs=None, depth=0):
+    """The program with every subroutine call replaced by the subroutine's
+    own program (B16: a CID-keyed font's fractions are in its local Subrs,
+    which the top program alone does not show). A call's index is the number
+    before it plus the INDEX's bias; `return` ends the inlined body."""
+    private = private or charstring.private
+    gsubrs = gsubrs if gsubrs is not None else charstring.globalSubrs
+    charstring.decompile()
+    out = []
+    for t in charstring.program:
+        if t in ("callsubr", "callgsubr") and depth < 10 and out \
+                and isinstance(out[-1], int):
+            subrs = private.Subrs if t == "callsubr" else gsubrs
+            sub = subrs[out.pop() + bias(len(subrs))]
+            out += [x for x in inline(sub, private, gsubrs, depth + 1)
+                    if x != "return"]
+            continue
+        out.append(t)
+    return out
+
+
 def refuses(charstring):
     """Whether nome answers this charstring with a code rather than a path,
     decided by reading the program the way nome reads it."""
-    charstring.decompile()
-    prog = charstring.program
+    prog = inline(charstring)
     pending = 0
     for t in prog:
         if isinstance(t, str):
@@ -96,9 +120,12 @@ def main(argv):
     w("")
 
     names = sorted(n for n in os.listdir(DIR) if n.endswith(".otf"))
+    # A CID-KEYED FONT (B16), whose local Subrs and widths are per Font DICT.
+    names += [os.path.join("..", "fonts", "NotoSansCJKjpEmphasis.otf")]
+    names.sort(key=lambda n: os.path.basename(n))
     total, segs, refused = 0, 0, 0
     for name in names:
-        stem = os.path.splitext(name)[0]
+        stem = os.path.splitext(os.path.basename(name))[0]
         f = TTFont(os.path.join(DIR, name))
         glyphs = f.getGlyphSet()
         hmtx = f["hmtx"]

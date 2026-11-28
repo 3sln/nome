@@ -1803,18 +1803,29 @@ fn test_a_bracket_at_an_odd_level_is_its_pair() {
     crate::port::cells_push(text, 41);
     bidi_levels(text, 0, 0, 0, levels);
     crate::port::assert_eq(crate::port::cells_at(levels, 1), 1, "the opening bracket is level one");
-    crate::port::assert_eq(bd_mirror_brackets(text, levels, 0, 4, cps), 2, "two mirrored");
+    crate::port::assert_eq(bd_mirror_run(text, levels, 0, 4, cps), 2, "two mirrored");
     crate::port::assert_eq(crate::port::cells_at(cps, 0), 1488, "alef is alef");
     crate::port::assert_eq(crate::port::cells_at(cps, 1), 41, "the opening bracket is shaped as closing");
     crate::port::assert_eq(crate::port::cells_at(cps, 3), 40, "and the closing as opening");
-    crate::port::assert_eq(bd_mirror_brackets(text, levels, 1, 3, cps), 1, "a range is a range");
+    crate::port::assert_eq(bd_mirror_run(text, levels, 1, 3, cps), 1, "a range is a range");
     crate::port::assert_eq(crate::port::cells_at(cps, 0), 41, "starting at its own first character");
     crate::port::cells_push(latin, 40);
     crate::port::cells_push(latin, 97);
     crate::port::cells_push(latin, 41);
     bidi_levels(latin, 0, 0, 0, levels);
-    crate::port::assert_eq(bd_mirror_brackets(latin, levels, 0, 3, cps), 0, "left-to-right brackets are themselves");
+    crate::port::assert_eq(bd_mirror_run(latin, levels, 0, 3, cps), 0, "left-to-right brackets are themselves");
     crate::port::assert_eq(crate::port::cells_at(cps, 0), 40, "unchanged");
+    crate::port::cells_drop(text, 0);
+    crate::port::cells_push(text, 1488);
+    crate::port::cells_push(text, 60);
+    crate::port::cells_push(text, 8804);
+    crate::port::cells_push(text, 8721);
+    crate::port::cells_push(text, 1489);
+    bidi_levels(text, 1, 0, 0, levels);
+    crate::port::assert_eq(bd_mirror_run(text, levels, 0, 5, cps), 2, "less-than and less-or-equal mirror, summation has no mirror");
+    crate::port::assert_eq(crate::port::cells_at(cps, 1), 62, "`<` is drawn as `>`");
+    crate::port::assert_eq(crate::port::cells_at(cps, 2), 8805, "`≤` as `≥`");
+    crate::port::assert_eq(crate::port::cells_at(cps, 3), 8721, "`∑` is left to the font's rtlm");
 }
 #[test]
 fn test_emphasis_marks_grow_their_line() {

@@ -312,7 +312,23 @@ public static class Outline {
         }
         return p;
     }
-    internal static int OgSimple(byte[] b, int head, int nc, int dx, int dy, nome.Port.Cells pts, nome.Port.Cells ends, nome.Port.Cells flags, nome.Port.Cells xs, nome.Port.Cells ys) {
+    internal static int OgPlace(int a, int c, int e, int x, int y) {
+        // One coordinate of a point under a component's transform: `a`
+        // and `c` are F2Dot14, `e` the offset in 16384ths, and the exact
+        // value rounds half up (fontTools' otRound). The identity, 16384
+        // and nought, is the point plus the offset.
+        long n = ((((long) a) * ((long) x)) + (((long) c) * ((long) y))) + (((long) e) + ((long) 8192));
+        if (n >= ((long) 0)) {
+            return (int) (n / ((long) 16384));
+        }
+        return 0 - ((int) ((((long) 16383) - n) / ((long) 16384)));
+    }
+    internal static int OgMul(int p, int q, int r, int t) {
+        // `p q + r t` in F2Dot14, rounded as `og-place` rounds: one entry
+        // of the product of two component matrices.
+        return OgPlace(p, r, 0, q, t);
+    }
+    internal static int OgSimple(byte[] b, int head, int nc, int ma, int mb, int mc, int md, int dx, int dy, nome.Port.Cells pts, nome.Port.Cells ends, nome.Port.Cells flags, nome.Port.Cells xs, nome.Port.Cells ys) {
         // One simple glyph, appended to whatever is already in `pts` and
         // `ends` -- because a composite calls this once per component
         // and the contours accumulate.
@@ -341,8 +357,8 @@ public static class Outline {
         }
         int i = 0;
         while (i < n) {
-            nome.Port.CellsPush(pts, nome.Port.CellsAt(xs, i) + dx);
-            nome.Port.CellsPush(pts, nome.Port.CellsAt(ys, i) + dy);
+            nome.Port.CellsPush(pts, OgPlace(ma, mc, dx, nome.Port.CellsAt(xs, i), nome.Port.CellsAt(ys, i)));
+            nome.Port.CellsPush(pts, OgPlace(mb, md, dy, nome.Port.CellsAt(xs, i), nome.Port.CellsAt(ys, i)));
             if ((nome.Port.CellsAt(flags, i) & OgFlagOnCurve()) != 0) {
                 nome.Port.CellsPush(pts, 1);
             } else {
@@ -375,9 +391,20 @@ public static class Outline {
     internal static int OgTwoByTwo() {
         return 128;
     }
-    internal static int OgInto(byte[] b, int glyf, int which, int dx, int dy, int depth, nome.Port.Cells pts, nome.Port.Cells ends, nome.Port.Cells flags, nome.Port.Cells xs, nome.Port.Cells ys) {
-        // One glyph's contours, appended to what is already there, moved
-        // by the offsets accumulated on the way down.
+    internal static int OgF2dot14(byte[] b, int at) {
+        return OgI16(b, at);
+    }
+    internal static int OgScaledOffset() {
+        return 2048;
+    }
+    internal static int OgUnscaledOffset() {
+        return 4096;
+    }
+    internal static int OgInto(byte[] b, int glyf, int which, int ma, int mb, int mc, int md, int dx, int dy, int depth, nome.Port.Cells pts, nome.Port.Cells ends, nome.Port.Cells flags, nome.Port.Cells xs, nome.Port.Cells ys) {
+        // One glyph's contours, appended to what is already there, under
+        // the transform accumulated on the way down: `x' = ma x + mc y +
+        // dx`, `y' = mb x + md y + dy`, the matrix F2Dot14 and the offsets
+        // in 16384ths, so a scaled parent's offsets stay exact.
         if (depth > OgDepth()) {
             return OgTooDeep();
         }
@@ -398,7 +425,7 @@ public static class Outline {
         int head = glyf + from;
         int nc = OgI16(b, glyf + from);
         if (nc > 0) {
-            return OgSimple(b, head, nc, dx, dy, pts, ends, flags, xs, ys);
+            return OgSimple(b, head, nc, ma, mb, mc, md, dx, dy, pts, ends, flags, xs, ys);
         }
         int p = head + 10;
         int going = 1;
@@ -417,17 +444,12 @@ public static class Outline {
             if ((fl & OgArgsXy()) == 0) {
                 return OgUnsupported();
             }
-            if ((fl & OgScale()) != 0) {
-                return OgUnsupported();
-            }
-            if ((fl & OgXyScale()) != 0) {
-                return OgUnsupported();
-            }
-            if ((fl & OgTwoByTwo()) != 0) {
-                return OgUnsupported();
-            }
             int ax = 0;
             int ay = 0;
+            int ka = 16384;
+            int kb = 0;
+            int kc = 0;
+            int kd = 16384;
             if ((fl & OgArgWords()) != 0) {
                 if (OgFits(b, p, 4) == 0) {
                     return OgTruncated();
@@ -443,7 +465,57 @@ public static class Outline {
                 ay = OgI8(b, p + 1);
                 p += 2;
             }
-            int bad = OgInto(b, glyf, glyph, dx + ax, dy + ay, depth + 1, pts, ends, flags, xs, ys);
+            // `WE_HAVE_A_SCALE` is one F2Dot14 for both axes,
+            // `WE_HAVE_AN_X_AND_Y_SCALE` two, and
+            // `WE_HAVE_A_TWO_BY_TWO` four: xscale, scale01,
+            // scale10, yscale, which is `x' = xscale x +
+            // scale10 y`, `y' = scale01 x + yscale y`.
+            if ((fl & OgScale()) != 0) {
+                if (OgFits(b, p, 2) == 0) {
+                    return OgTruncated();
+                }
+                ka = OgF2dot14(b, p);
+                kd = ka;
+                p += 2;
+            }
+            if ((fl & OgXyScale()) != 0) {
+                if (OgFits(b, p, 4) == 0) {
+                    return OgTruncated();
+                }
+                ka = OgF2dot14(b, p);
+                kd = OgF2dot14(b, p + 2);
+                p += 4;
+            }
+            if ((fl & OgTwoByTwo()) != 0) {
+                if (OgFits(b, p, 8) == 0) {
+                    return OgTruncated();
+                }
+                ka = OgF2dot14(b, p);
+                kb = OgF2dot14(b, p + 2);
+                kc = OgF2dot14(b, p + 4);
+                kd = OgF2dot14(b, p + 6);
+                p += 8;
+            }
+            // THE OFFSET IS NOT SCALED unless the component says
+            // `SCALED_COMPONENT_OFFSET` and not
+            // `UNSCALED_COMPONENT_OFFSET` (Microsoft's default,
+            // and fontTools' and FreeType's).
+            int ox = ax * 16384;
+            int oy = ay * 16384;
+            if (((fl & OgScaledOffset()) != 0) && ((fl & OgUnscaledOffset()) == 0)) {
+                ox = (ka * ax) + (kc * ay);
+                oy = (kb * ax) + (kd * ay);
+            }
+            // THE PARENT'S TRANSFORM AFTER THE COMPONENT'S:
+            // the product of the matrices, and the
+            // component's offset carried through the parent's.
+            int na = OgMul(ma, ka, mc, kb);
+            int nb = OgMul(mb, ka, md, kb);
+            int nc2 = OgMul(ma, kc, mc, kd);
+            int nd = OgMul(mb, kc, md, kd);
+            int ne = dx + OgPlace(ma, mc, 0, ox, oy);
+            int nf = dy + OgPlace(mb, md, 0, ox, oy);
+            int bad = OgInto(b, glyf, glyph, na, nb, nc2, nd, ne, nf, depth + 1, pts, ends, flags, xs, ys);
             if (bad != OgOk()) {
                 return bad;
             }
@@ -464,7 +536,7 @@ public static class Outline {
             return OgNoGlyf();
         }
         int glyf = OgTable(b, OgTagGlyf(), 0);
-        return OgInto(b, glyf, g, 0, 0, 0, pts, ends, flags, xs, ys);
+        return OgInto(b, glyf, g, 16384, 0, 0, 16384, 0, 0, 0, pts, ends, flags, xs, ys);
     }
     public static int OgPointCount(nome.Port.Cells pts) {
         return nome.Port.CellsLen(pts) / 3;

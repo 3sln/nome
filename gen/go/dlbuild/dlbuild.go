@@ -893,6 +893,68 @@ func dbLinePivot(runs *port.Cells, bands int32, li int32, x int32, shift int32) 
 	return (x + ((2 * top) + height)) + (2 * shift)
 }
 
+func dbStrokeLine(runs *port.Cells, bands int32, lines int32, k int32) int32 {
+	runsV := runs.V
+	// The line stroke `k` of a vertical box belongs to: the first whose
+	// band's third cell, the strokes drawn up to its end, passes `k`;
+	// -1 when none does.
+	var li int32 = 0
+	for li < lines {
+		if k < runsV[(bands+(li*3))+2] {
+			return li
+		}
+		li += 1
+	}
+	return -1
+}
+
+func dbStrokeHere(runs *port.Cells, windows *port.Cells, p int32, r int32, bands int32, lines int32, k int32) int32 {
+	runsV := runs.V
+	// Whether this fragment draws stroke `k` (at `r`) of a vertical
+	// box. A window of whole lines (`rd-lw-to` set) draws the strokes
+	// of ITS lines (B16): an underline may lie past its line's band --
+	// a font that fills the line puts it below the line's under edge --
+	// and windowed by its extent it was drawn with the next page's
+	// fragment, where its line is not. Other windows keep D987's
+	// extent test.
+	var to int32 = round.RdLwAt(windows, p, round.RdLwTo())
+	if (to >= 0) && (bands >= 0) {
+		var li int32 = dbStrokeLine(runs, bands, lines, k)
+		if li < 0 {
+			return 0
+		}
+		if (li >= round.RdLwAt(windows, p, round.RdLwFrom())) && (li < to) {
+			return 1
+		}
+		return 0
+	}
+	return round.RdLwHolds(windows, p, runsV[r+2], runsV[r+4])
+}
+
+func dbStrokesV(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, bands int32, lines int32, x int32, y int32, kind int32, quad *port.Cells, tape *port.Cells) int32 {
+	runsV := runs.V
+	// `db-strokes` for a turned vertical box: the strokes of this
+	// fragment's lines (`db-stroke-here`).
+	var at int32 = TxDecosAt(texts, box)
+	var n int32 = TxDecos(texts, box)
+	var space int32 = TxSpace(texts, box)
+	var k int32 = 0
+	var wrote int32 = 0
+	if at < 0 {
+		return 0
+	}
+	for k < n {
+		var r int32 = at + (k * DkStride())
+		if runsV[r] == kind {
+			if dbStrokeHere(runs, windows, p, r, bands, lines, k) == 1 {
+				wrote += dbStroke(runs, r, x, y, space, quad, tape)
+			}
+		}
+		k += 1
+	}
+	return wrote
+}
+
 func dbStrokesLr(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, bands int32, lines int32, x int32, py int32, kind int32, quad *port.Cells, tape *port.Cells) int32 {
 	runsV := runs.V
 	// `vertical-lr`'s decoration strokes of one KIND, each turned about
@@ -914,7 +976,7 @@ func dbStrokesLr(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int
 	for k < n {
 		var r int32 = at + (k * DkStride())
 		if runsV[r] == kind {
-			if round.RdLwHolds(windows, p, runsV[r+2], runsV[r+4]) == 1 {
+			if dbStrokeHere(runs, windows, p, r, bands, lines, k) == 1 {
 				var li int32 = 0
 				var found int32 = 0
 				for li < lines {
@@ -971,6 +1033,7 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 	var metaAt int32 = txCell(texts, box, 10, 0) - 1
 	var vf int32 = TxVflags(texts, box)
 	var bands int32 = vf - (3 * lines)
+	var vbands int32 = -1
 	var glyphs *port.Cells = port.NewCells()
 	var actual *port.Cells = port.NewCells()
 	var at int32 = TxRunsAt(texts, box)
@@ -982,6 +1045,9 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 	var vclip int32 = 0
 	if at < 0 {
 		return 0
+	}
+	if vf >= 0 {
+		vbands = bands
 	}
 	if mode == wm.WmVerticalLr() {
 		lr = 1
@@ -1019,7 +1085,7 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 			} else {
 				dbTurn(quad, px, py, tape)
 			}
-			wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, DkBeneath(), quad, tape)
+			wrote = (wrote + 2) + dbStrokesV(texts, runs, windows, p, box, vbands, lines, fx, fy, DkBeneath(), quad, tape)
 			displaylist.DlPutUntransform(tape)
 		}
 	}
@@ -1152,7 +1218,7 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 			} else {
 				dbTurn(quad, px, py, tape)
 			}
-			wrote = (wrote + 2) + dbStrokes(texts, runs, windows, p, box, fx, fy, DkThrough(), quad, tape)
+			wrote = (wrote + 2) + dbStrokesV(texts, runs, windows, p, box, vbands, lines, fx, fy, DkThrough(), quad, tape)
 			displaylist.DlPutUntransform(tape)
 		}
 	}

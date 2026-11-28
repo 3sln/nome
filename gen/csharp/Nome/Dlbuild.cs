@@ -779,6 +779,62 @@ public static class Dlbuild {
         int height = nome.Port.CellsAt(runs, (bands + (li * 3)) + 1);
         return (x + ((2 * top) + height)) + (2 * shift);
     }
+    internal static int DbStrokeLine(nome.Port.Cells runs, int bands, int lines, int k) {
+        // The line stroke `k` of a vertical box belongs to: the first whose
+        // band's third cell, the strokes drawn up to its end, passes `k`;
+        // -1 when none does.
+        int li = 0;
+        while (li < lines) {
+            if (k < nome.Port.CellsAt(runs, (bands + (li * 3)) + 2)) {
+                return li;
+            }
+            li += 1;
+        }
+        return -1;
+    }
+    internal static int DbStrokeHere(nome.Port.Cells runs, nome.Port.Cells windows, int p, int r, int bands, int lines, int k) {
+        // Whether this fragment draws stroke `k` (at `r`) of a vertical
+        // box. A window of whole lines (`rd-lw-to` set) draws the strokes
+        // of ITS lines (B16): an underline may lie past its line's band --
+        // a font that fills the line puts it below the line's under edge --
+        // and windowed by its extent it was drawn with the next page's
+        // fragment, where its line is not. Other windows keep D987's
+        // extent test.
+        int to = Round.RdLwAt(windows, p, Round.RdLwTo());
+        if ((to >= 0) && (bands >= 0)) {
+            int li = DbStrokeLine(runs, bands, lines, k);
+            if (li < 0) {
+                return 0;
+            }
+            if ((li >= Round.RdLwAt(windows, p, Round.RdLwFrom())) && (li < to)) {
+                return 1;
+            }
+            return 0;
+        }
+        return Round.RdLwHolds(windows, p, nome.Port.CellsAt(runs, r + 2), nome.Port.CellsAt(runs, r + 4));
+    }
+    internal static int DbStrokesV(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int bands, int lines, int x, int y, int kind, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // `db-strokes` for a turned vertical box: the strokes of this
+        // fragment's lines (`db-stroke-here`).
+        int at = TxDecosAt(texts, box);
+        int n = TxDecos(texts, box);
+        int space = TxSpace(texts, box);
+        int k = 0;
+        int wrote = 0;
+        if (at < 0) {
+            return 0;
+        }
+        while (k < n) {
+            int r = at + (k * DkStride());
+            if (nome.Port.CellsAt(runs, r) == kind) {
+                if (DbStrokeHere(runs, windows, p, r, bands, lines, k) == 1) {
+                    wrote += DbStroke(runs, r, x, y, space, quad, tape);
+                }
+            }
+            k += 1;
+        }
+        return wrote;
+    }
     internal static int DbStrokesLr(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int bands, int lines, int x, int py, int kind, nome.Port.Cells quad, nome.Port.Cells tape) {
         // `vertical-lr`'s decoration strokes of one KIND, each turned about
         // its own line's pivot (`db-line-pivot`): the first line whose
@@ -799,7 +855,7 @@ public static class Dlbuild {
         while (k < n) {
             int r = at + (k * DkStride());
             if (nome.Port.CellsAt(runs, r) == kind) {
-                if (Round.RdLwHolds(windows, p, nome.Port.CellsAt(runs, r + 2), nome.Port.CellsAt(runs, r + 4)) == 1) {
+                if (DbStrokeHere(runs, windows, p, r, bands, lines, k) == 1) {
                     int li = 0;
                     int found = 0;
                     while (li < lines) {
@@ -854,6 +910,7 @@ public static class Dlbuild {
         int metaAt = TxCell(texts, box, 10, 0) - 1;
         int vf = TxVflags(texts, box);
         int bands = vf - (3 * lines);
+        int vbands = -1;
         nome.Port.Cells glyphs = nome.Port.NewCells();
         nome.Port.Cells actual = nome.Port.NewCells();
         int at = TxRunsAt(texts, box);
@@ -865,6 +922,9 @@ public static class Dlbuild {
         int vclip = 0;
         if (at < 0) {
             return 0;
+        }
+        if (vf >= 0) {
+            vbands = bands;
         }
         if (mode == Wm.WmVerticalLr()) {
             lr = 1;
@@ -902,7 +962,7 @@ public static class Dlbuild {
                 } else {
                     DbTurn(quad, px, py, tape);
                 }
-                wrote = (wrote + 2) + DbStrokes(texts, runs, windows, p, box, fx, fy, DkBeneath(), quad, tape);
+                wrote = (wrote + 2) + DbStrokesV(texts, runs, windows, p, box, vbands, lines, fx, fy, DkBeneath(), quad, tape);
                 Displaylist.DlPutUntransform(tape);
             }
         }
@@ -1035,7 +1095,7 @@ public static class Dlbuild {
                 } else {
                     DbTurn(quad, px, py, tape);
                 }
-                wrote = (wrote + 2) + DbStrokes(texts, runs, windows, p, box, fx, fy, DkThrough(), quad, tape);
+                wrote = (wrote + 2) + DbStrokesV(texts, runs, windows, p, box, vbands, lines, fx, fy, DkThrough(), quad, tape);
                 Displaylist.DlPutUntransform(tape);
             }
         }

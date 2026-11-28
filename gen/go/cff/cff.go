@@ -314,6 +314,9 @@ func CzOpen(b []byte, st *port.Cells) int32 {
 	port.CellsPush(st, -1)
 	port.CellsPush(st, 0)
 	port.CellsPush(st, 0)
+	port.CellsPush(st, -1)
+	port.CellsPush(st, -1)
+	port.CellsPush(st, 0)
 	if port.BlobLen(b) < 12 {
 		return CzNoCff()
 	}
@@ -357,6 +360,25 @@ func CzOpen(b []byte, st *port.Cells) int32 {
 	port.CellsSet(st, 0, cff+cs)
 	port.CellsSet(st, 1, gsubrs)
 	port.CellsSet(st, 2, CzIndexCount(b, cff+cs))
+	// ROS is 12 30: a CID-keyed font, whose FDArray (12 36) and
+	// FDSelect (12 37) are offsets from the table's start.
+	if CzDictGet(b, top, topend, 12, 30, 0) >= 0 {
+		var fda int32 = CzDictGet(b, top, topend, 12, 36, 0)
+		var fds int32 = CzDictGet(b, top, topend, 12, 37, 0)
+		if (fda < 0) || (fds < 0) {
+			return CzTruncated()
+		}
+		if czFits(b, cff+fda, 2) == 0 {
+			return CzTruncated()
+		}
+		if czFits(b, cff+fds, 1) == 0 {
+			return CzTruncated()
+		}
+		port.CellsSet(st, 6, cff+fda)
+		port.CellsSet(st, 7, cff+fds)
+		port.CellsSet(st, 8, cff)
+		return CzOk()
+	}
 	// Private is operator 18 and carries TWO operands, the
 	// size first and the offset second -- in that order,
 	// which is the opposite of how a reader expects to be
@@ -384,6 +406,90 @@ func CzOpen(b []byte, st *port.Cells) int32 {
 		}
 	}
 	return CzOk()
+}
+
+func CzFdOf(b []byte, st *port.Cells, g int32) int32 {
+	stV := st.V
+	// The Font DICT glyph `g` of a CID-keyed font uses, by its
+	// FDSelect (TN 5176 §19: format 0 is a byte a glyph, format 3
+	// ranges of glyphs ending at a sentinel); -1 for a font that is
+	// not CID-keyed, -2 where the FDSelect does not say.
+	var fs int32 = stV[7]
+	if fs < 0 {
+		return -1
+	}
+	var fmt int32 = czU8(b, fs)
+	if fmt == 0 {
+		if czFits(b, (fs+1)+g, 1) == 0 {
+			return -2
+		}
+		return czU8(b, (fs+1)+g)
+	}
+	if fmt == 3 {
+		if czFits(b, fs+1, 2) == 0 {
+			return -2
+		}
+		var n int32 = czU16(b, fs+1)
+		var k int32 = 0
+		if czFits(b, fs+3, (n*3)+2) == 0 {
+			return -2
+		}
+		for k < n {
+			var r int32 = (fs + 3) + (k * 3)
+			if (g >= czU16(b, r)) && (g < czU16(b, r+3)) {
+				return czU8(b, r+2)
+			}
+			k += 1
+		}
+	}
+	return -2
+}
+
+func CzFdPrivate(b []byte, st *port.Cells, fd int32, field int32) int32 {
+	stV := st.V
+	// Font DICT `fd`'s Private DICT value: field 0 its local Subrs
+	// INDEX (absolute, or -1), 1 nominalWidthX, 2 defaultWidthX --
+	// the same reading `cz-open` does of a plain font's one Private
+	// DICT, with the same defaults. -2 where the FDArray has no `fd`.
+	var fda int32 = stV[6]
+	var cff int32 = stV[8]
+	var at int32 = CzIndexAt(b, fda, fd)
+	if at < 0 {
+		return -2
+	}
+	var to int32 = at + CzIndexSize(b, fda, fd)
+	if czFits(b, at, to-at) == 0 {
+		return -2
+	}
+	var psize int32 = CzDictGet(b, at, to, 18, 0, 0)
+	var poff int32 = CzDictGet(b, at, to, 18, 0, 1)
+	if poff < 0 {
+		if field == 0 {
+			return -1
+		}
+		return 0
+	}
+	var pfrom int32 = cff + poff
+	var pto int32 = (cff + poff) + psize
+	if czFits(b, pfrom, psize) == 0 {
+		return -2
+	}
+	if field == 0 {
+		var subrs int32 = CzDictGet(b, pfrom, pto, 19, 0, 0)
+		if subrs < 0 {
+			return -1
+		}
+		return pfrom + subrs
+	}
+	var op int32 = 20
+	if field == 1 {
+		op = 21
+	}
+	var v int32 = CzDictGet(b, pfrom, pto, op, 0, 0)
+	if v < 0 {
+		return 0
+	}
+	return v
 }
 
 func CzBias(n int32) int32 {
@@ -657,12 +763,28 @@ func CzGlyph(b []byte, st *port.Cells, g int32, segs *port.Cells, stack *port.Ce
 	// the glyph count and another against zero would be three
 	// tests any one of which could be deleted without a failure
 	// (D374).
+	// A CID-KEYED FONT'S GLYPH reads its own Font DICT's local
+	// Subrs and widths (`cz-fd-of`); any other font's are `cz-open`'s.
+	var fd int32 = CzFdOf(b, st, g)
+	var lsub int32 = CzLsubrs(st)
+	var nominal int32 = CzNominalWidth(st)
 	var p int32 = CzIndexAt(b, cs, g)
 	var end int32 = 0
 	var nstems int32 = 0
 	var width int32 = CzDefaultWidth(st)
 	var wdone int32 = 0
 	var going int32 = 1
+	if fd == -2 {
+		return CzTruncated()
+	}
+	if fd >= 0 {
+		lsub = CzFdPrivate(b, st, fd, 0)
+		nominal = CzFdPrivate(b, st, fd, 1)
+		width = CzFdPrivate(b, st, fd, 2)
+		if (lsub == -2) || ((nominal == -2) || (width == -2)) {
+			return CzTruncated()
+		}
+	}
 	if p < 0 {
 		return CzBadGlyph()
 	}
@@ -760,7 +882,7 @@ func CzGlyph(b []byte, st *port.Cells, g int32, segs *port.Cells, stack *port.Ce
 					}
 					if extra >= 0 {
 						if extra > 0 {
-							width = CzNominalWidth(st) + czArg(stack, 0)
+							width = nominal + czArg(stack, 0)
 						}
 						wdone = 1
 					}
@@ -891,7 +1013,7 @@ func CzGlyph(b []byte, st *port.Cells, g int32, segs *port.Cells, stack *port.Ce
 					if port.CellsLen(calls) >= (CzMaxDepth() * 2) {
 						return CzOverflow()
 					}
-					var subrs int32 = CzLsubrs(st)
+					var subrs int32 = lsub
 					if subrs < 0 {
 						return CzBadCharstring()
 					}

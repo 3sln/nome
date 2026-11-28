@@ -103,7 +103,7 @@
                                pa-ub-plaintext pa-ub-bidi-override
                                pa-ub-isolate-override]]
             [nome.casemap :refer [cm-transform tt-none cm-map cm-upper cm-lower]]
-            [nome.bidi :refer [bd-mirror-brackets bc-class bc-r bc-al bc-an
+            [nome.bidi :refer [bc-class bc-r bc-al bc-an
                                bc-lre bc-pdi]]
             [nome.script :refer [sc-tag-dflt sc-ot-tag sc-latin sc-common]]
             [nome.wordcache :refer [wc-shape-run wc-shape-append-x
@@ -1245,12 +1245,11 @@
             (if (> (cells-len levels) 0)
               (if (== (rem (cells-at levels start) 2) 1)
                 (set rtl-run 1)))
-            (if (== rtl-run 1)
-              (bd-mirror-brackets cps levels start end sub)
-              (let [^:mut ^I32 c start]
-                (while (< c end)
-                  (do (cells-push sub (cells-at cps c))
-                      (set c (+ c 1))))))
+            (comment "L4's mirroring is the shaper's (B16), as HarfBuzz's is.")
+            (let [^:mut ^I32 c start]
+              (while (< c end)
+                (do (cells-push sub (cells-at cps c))
+                    (set c (+ c 1)))))
             (if (> psize 0)
               (set den (tf-upem memo f)))
             (comment "EACH UNIT COPIED ONCE (D1104), straight into `buf`.")
@@ -1696,11 +1695,13 @@
   (return -1))
 
 (defn ^I32 tp-vertical-lr [^Blob t ^Cells rows ^I32 el ^Cells orient]
-  (comment "1 for a paragraph the text pass sets vertically (`orient`) in")
-  (comment "`vertical-lr`, whose lines painting turns one at a time.")
+  (comment "1 for a paragraph the text pass sets vertically (`orient`), whose")
+  (comment "line bands painting reads: `vertical-lr` turns its lines one at a")
+  (comment "time, and every vertical mode draws a line's decoration strokes")
+  (comment "with the fragment that holds the line (B16), which the bands' stroke")
+  (comment "counts say.")
   (if (== (cells-len orient) 0) (return 0))
-  (if (== (ut-writing-mode t rows el) (wm-vertical-lr)) (return 1))
-  (return 0))
+  (return 1))
 
 (defn ^I32 tp-emphasis-marks [^Cells cps ^Cells buf ^Cells out ^Cells owner
                               ^Cells lmetrics ^Cells emph ^I32 erow ^I32 tb ^I32 i
@@ -1973,7 +1974,7 @@
                       (cells-drop strokes 0) (cells-drop metadata 0) (cells-drop vflags 0)
                       (cells-drop vbands 0)
                       (while (< i count)
-                        (do (comment "B9: `vertical-lr`'s LINE BANDS, each line's top and")
+                        (do (comment "B9: A VERTICAL LINE'S BANDS (B16: every mode), each line's top and")
                             (comment "height in the frame and how many decoration strokes")
                             (comment "the lines up to it drew, for painting's per-line turn.")
                             (if (== vlr 1)
@@ -2158,6 +2159,24 @@
                                 (cells-append runs vflags 0 (cells-len vflags)))))))))))
             (set k (+ k 1)))))
     (el-restore ellipsis-plan buf)
+    (return 0)))
+
+(defn ^I32 tp-shared-cluster [^Cells buf]
+  (comment "1 when two drawn glyphs share a cluster: a base and its mark, or")
+  (comment "a precomposed character the font draws decomposed (`é` as `e`")
+  (comment "and a combining acute). A CMap gives each glyph one string, so")
+  (comment "each copies the cluster's first character (`pa-span`, D854) and")
+  (comment "the second copies it again; the paint path's ActualText says the")
+  (comment "cluster's characters once (B16), as it does for a syllable.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 last -1]
+    (while (< i n)
+      (do (if (== (sh-hidden-at buf i) 0)
+            (let [^I32 c (sh-cluster-at buf i)]
+              (if (== c last) (return 1))
+              (set last c)))
+          (set i (+ i 1))))
     (return 0)))
 
 (defn ^I32 tp-indic-source [^Blobs faces ^Cells scripts ^Cells chface]
@@ -2453,6 +2472,8 @@
                 (vt-shape faces cps scripts owner csizes lmetrics orient buf))))
           (if (== feature-mode 0)
             (set feature-mode (tp-indic-source faces scripts chface)))
+          (if (== feature-mode 0)
+            (set feature-mode (tp-shared-cluster buf)))
           (comment "EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN")
           (comment "INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE")
           (comment "(P3.13, P3.16), its place in the text an anchor.")

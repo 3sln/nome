@@ -4,6 +4,7 @@
 package shape
 
 import (
+	"nome/bidi"
 	"nome/cmap"
 	"nome/fontbytes"
 	"nome/igtable"
@@ -119,6 +120,10 @@ func ShMaskGlobal() int32 {
 	return 1
 }
 
+func shMaskRtlm() int32 {
+	return 256
+}
+
 func shMaskForAction(action int32) int32 {
 	// The bit for one of the seven joining features, or none for a
 	// glyph that is not part of a join. HarfBuzz's action order is
@@ -141,6 +146,21 @@ func ShMaskMatch(lookupMask int32, glyphMask int32) int32 {
 	// eight comparisons rather than one instruction -- and the masks
 	// are sums of distinct powers of two, so adding them is the same as
 	// or-ing them.
+	// The common case, a global lookup on a glyph every global lookup
+	// reaches, is answered by the first bit alone.
+	if (lookupMask % 2) == 1 {
+		if (glyphMask % 2) == 1 {
+			return 1
+		}
+	}
+	// A LOOKUP OF `rtlm` ALONE (B16) has the ninth bit and no other, and
+	// reaches a glyph of a right-to-left run whose character was not
+	// replaced by its Bidi_Mirroring_Glyph. The syllabic shapers use
+	// the ninth bit of their own masks for other things and never with
+	// it alone, so it is matched only here.
+	if (lookupMask % 512) == shMaskRtlm() {
+		return shBit(glyphMask, shMaskRtlm())
+	}
 	var bit int32 = 1
 	var hit int32 = 0
 	for bit <= 128 {
@@ -1173,7 +1193,7 @@ func shPlanMask(plan *port.Cells, i int32) int32 {
 	return planV[(i*3)+2]
 }
 
-func shPlanW(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
+func shPlanW(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out *port.Cells, where *port.Cells, mir int32) int32 {
 	// The plan for a script, a language and a set of feature tags, as
 	// (stage, lookup, mask) triples.
 	//
@@ -1205,6 +1225,13 @@ func shPlanW(b []byte, tbl int32, script int32, lang int32, want *port.Cells, ou
 		shAddFeature(b, tbl, idx, want, out, where, 0)
 		i += 1
 	}
+	// A RIGHT-TO-LEFT RUN TAKES `rtla` everywhere and `rtlm` on the
+	// glyphs whose characters were not mirrored by substitution
+	// (HarfBuzz's `hb_ot_mirror_chars` and its rtlm mask; B16).
+	if mir == 1 {
+		shAddForced(b, tbl, ls, 1920232545, 0, ShMaskGlobal(), want, out, where)
+		shAddForced(b, tbl, ls, 1920232557, 0, shMaskRtlm(), want, out, where)
+	}
 	shSortPlan(out)
 	return 0
 }
@@ -1212,7 +1239,13 @@ func shPlanW(b []byte, tbl int32, script int32, lang int32, want *port.Cells, ou
 func ShPlan(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out *port.Cells) int32 {
 	var where *port.Cells = port.NewCells()
 	shWhereStart(where)
-	return shPlanW(b, tbl, script, lang, want, out, where)
+	return shPlanW(b, tbl, script, lang, want, out, where, 0)
+}
+
+func shPlanMirror(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out *port.Cells, mir int32) int32 {
+	var where *port.Cells = port.NewCells()
+	shWhereStart(where)
+	return shPlanW(b, tbl, script, lang, want, out, where, mir)
 }
 
 func ShTagArab() int32 {
@@ -1285,7 +1318,7 @@ func shPlanArabicW(b []byte, tbl int32, lang int32, want *port.Cells, out *port.
 	}
 	shAddForced(b, tbl, ls, 1920365166, 0, ShMaskGlobal(), want, out, where)
 	shAddForced(b, tbl, ls, 1920232545, 1, ShMaskGlobal(), want, out, where)
-	shAddForced(b, tbl, ls, 1920232557, 1, ShMaskGlobal(), want, out, where)
+	shAddForced(b, tbl, ls, 1920232557, 1, shMaskRtlm(), want, out, where)
 	shAddForced(b, tbl, ls, 1937007464, 1, ShMaskGlobal(), want, out, where)
 	shAddForced(b, tbl, ls, 1667460464, 2, ShMaskGlobal(), want, out, where)
 	shAddForced(b, tbl, ls, 1819239276, 2, ShMaskGlobal(), want, out, where)
@@ -7480,8 +7513,9 @@ func ShSyllabicLangsys(b []byte, tbl int32, script int32, lang int32) int32 {
 	return ShIndicLangsys(b, tbl, script, lang)
 }
 
-func shGenericGsub(b []byte, gsub int32, cps *port.Cells, norm *port.Cells, script int32, lang int32, want *port.Cells, flip int32, work *port.Cells, plan *port.Cells, buf *port.Cells) int32 {
+func shGenericGsub(b []byte, gsub int32, cps *port.Cells, norm *port.Cells, script int32, lang int32, want *port.Cells, flip int32, work *port.Cells, plan *port.Cells, buf *port.Cells, mir int32, mflags *port.Cells) int32 {
 	normV := norm.V
+	mflagsV := mflags.V
 	port.CellsDrop(buf, 0)
 	var n int32 = int32(len(normV)) / 2
 	var i int32 = 0
@@ -7519,13 +7553,40 @@ func shGenericGsub(b []byte, gsub int32, cps *port.Cells, norm *port.Cells, scri
 			ji += 1
 		}
 	}
+	if mir == 1 {
+		var mn int32 = ShBufferLen(buf)
+		var mi int32 = 0
+		for mi < mn {
+			var cl int32 = ShClusterAt(buf, mi)
+			if cl < int32(len(mflagsV)) {
+				if mflagsV[cl] == 1 {
+					var mold int32 = ShMaskAt(buf, mi)
+					shSetMask(buf, mi, mold+shMaskRtlm())
+				}
+			}
+			mi += 1
+		}
+	}
 	if script == ShTagArab() {
 		ShPlanArabic(b, gsub, lang, want, plan)
 	} else {
-		ShPlan(b, gsub, script, lang, want, plan)
+		shPlanMirror(b, gsub, script, lang, want, plan, mir)
 	}
 	ShApply(b, gsub, plan, buf)
 	ShReverseSubst(b, gsub, plan, buf)
+	// `rtlm`'s bit is GSUB's alone: the bits above the low byte are
+	// synthesis codes to the CSS feature path (`pa-run-source-v`).
+	if mir == 1 {
+		var cn int32 = ShBufferLen(buf)
+		var ci int32 = 0
+		for ci < cn {
+			var cold int32 = ShMaskAt(buf, ci)
+			if shBit(cold, shMaskRtlm()) == 1 {
+				shSetMask(buf, ci, cold-shMaskRtlm())
+			}
+			ci += 1
+		}
+	}
 	return 0
 }
 
@@ -7616,7 +7677,47 @@ func shFallbackScript(b []byte, tbl int32) int32 {
 	return 0
 }
 
-func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32, pd *port.Cells, f int32) int32 {
+func shMirrorChars(b []byte, cps *port.Cells, out *port.Cells, flags *port.Cells) int32 {
+	cpsV := cps.V
+	// UAX #9 L4 for a right-to-left run, as HarfBuzz's
+	// `hb_ot_mirror_chars` does it: a character with a
+	// Bidi_Mirroring_Glyph the font has is replaced by it; every other
+	// character's flag is 1, which is the glyph `rtlm` may reach.
+	// Every character of the run is at its odd level, so the level
+	// test of `bd-mirrored` is the run's direction.
+	port.CellsDrop(out, 0)
+	port.CellsDrop(flags, 0)
+	var n int32 = int32(len(cpsV))
+	var i int32 = 0
+	for i < n {
+		var cp int32 = cpsV[i]
+		var m int32 = bidi.BdMirrorGlyph(cp)
+		if (m >= 0) && (cmap.GlyphFor(b, m) > 0) {
+			port.CellsPush(out, m)
+			port.CellsPush(flags, 0)
+		} else {
+			port.CellsPush(out, cp)
+			port.CellsPush(flags, 1)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32, pd *port.Cells, f int32, mir int32) int32 {
+	// `sh-shape-mirrored` over the run's characters, mirrored first
+	// when its direction is right to left (`mir`).
+	if mir == 1 {
+		var mcps *port.Cells = port.NewCells()
+		var mflags *port.Cells = port.NewCells()
+		shMirrorChars(b, cps, mcps, mflags)
+		return shShapeMirrored(b, mcps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 1, mflags)
+	}
+	var noflags *port.Cells = port.NewCells()
+	return shShapeMirrored(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 0, noflags)
+}
+
+func shShapeMirrored(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32, pd *port.Cells, f int32, mir int32, mflags *port.Cells) int32 {
 	// THE SHAPER is HarfBuzz's `hb_ot_shaper_categorize` over the GSUB
 	// script the font answers for: USE (`sh-use-langsys`), Indic for
 	// the nine Indic scripts, Khmer always, Myanmar under `mym2`, Thai
@@ -7729,7 +7830,7 @@ func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *po
 		shMyGsub(b, gsub, ls, norm, want, buf, plan)
 	}
 	if (kind == 0) || (kind == 5) {
-		shGenericGsub(b, gsub, cps, norm, script, lang, want, flip, work, plan, buf)
+		shGenericGsub(b, gsub, cps, norm, script, lang, want, flip, work, plan, buf, mir, mflags)
 	}
 	var gn int32 = ShBufferLen(buf)
 	var gi int32 = 0
@@ -7768,14 +7869,14 @@ func ShShape(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cel
 	var flip int32 = ShFlips(script, dir)
 	var rtl int32 = dir - flip
 	var none *port.Cells = port.NewCells()
-	return shShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, none, -1)
+	return shShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, none, -1, dir)
 }
 
 func ShShapeX(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, dir int32, pd *port.Cells, f int32) int32 {
 	// `sh-shape` with face `f`'s lookup digests in `pd` (D1086).
 	var flip int32 = ShFlips(script, dir)
 	var rtl int32 = dir - flip
-	return shShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f)
+	return shShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, dir)
 }
 
 func ShShapeLogical(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32) int32 {
@@ -8318,14 +8419,13 @@ func shCutTable(b []byte, tbl int32, script int32, lang int32, want *port.Cells,
 }
 
 func ShCutFree(b []byte, script int32, lang int32, want *port.Cells, g int32) int32 {
-	wantV := want.V
 	// 1 when text shaped with this script, language and feature list
 	// may be cut in front of glyph `g` and the pieces shaped apart --
 	// the section's rules -- else 0. A joining script's plan and masks
 	// are another shaper (`sh-plan-arabic`), and a glyph the font does
 	// not have is no cut at all: 0 for both.
-	if int32(len(wantV)) > 0 {
-		if wantV[0] == ShFeatureMarker() {
+	if port.CellsLen(want) > 0 {
+		if port.CellsAt(want, 0) == ShFeatureMarker() {
 			if ShTable(b, 1801810542) >= 0 {
 				return 0
 			}

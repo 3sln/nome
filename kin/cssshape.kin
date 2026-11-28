@@ -12,7 +12,6 @@
             [nome.textfaces :refer [tf-upem]]
             [nome.script :refer [sc-tag-dflt sc-ot-tag]]
             [nome.graphemes :refer [gr-break-from]]
-            [nome.bidi :refer [bd-mirror-brackets]]
             [nome.casemap :refer [cm-map cm-upper cm-lower cm-transform]]
             [nome.lu :refer [lu-scale]]
             [kin.lang :refer [defn return let set while if do comment and or + - * < > <= >= == != quot rem]]))
@@ -219,8 +218,8 @@
     (ff-copy wanted want)
     (let [^I32 capmode (cs-caps font script caps want)]
       (ff-low t (ut-from t rows el 141) (ut-to t rows el 141) want)
-      (if (== rtl 1) (bd-mirror-brackets cps levels start end raw)
-        (while (< i end) (do (cells-push raw (cells-at cps i)) (set i (+ i 1)))))
+      (comment "L4's mirroring is the shaper's (B16), as HarfBuzz's is.")
+      (while (< i end) (do (cells-push raw (cells-at cps i)) (set i (+ i 1))))
       (set i 0)
       (comment "NO CAPS, NO MAPPING (R3): every character's mode and code is")
       (comment "nought, so the case questions, the grapheme walk and the")
@@ -285,9 +284,7 @@
                            ^Cells norm (new-cells) ^Cells work (new-cells)
                            ^Cells plan (new-cells) ^Cells unit (new-cells) ^Cells ubuf (new-cells)
                            ^:mut ^I32 first (sh-buffer-len buf)]
-    (if (== rtl 1)
-      (bd-mirror-brackets cps levels from to sub)
-      (cells-append sub cps from (- to from)))
+    (cells-append sub cps from (- to from))
     (wc-shape-append-x font face sub script ot-lang want part norm work plan rtl pd wc
                        (wc-cut-space) unit ubuf buf from sizes den face precision)
     ;; The feature path keeps the mask's low byte for layout and uses the

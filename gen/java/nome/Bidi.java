@@ -223,6 +223,27 @@ public final class Bidi {
         }
         return Mirrortable.mrClassOf(cp);
     }
+    public static int bdMirrorGlyph(int cp) {
+        // `Bidi_Mirroring_Glyph` of `cp`, or -1 where BidiMirroring.txt
+        // lists none. 438 pairs, binary-searched.
+        if (cp < 40) {
+            return -1;
+        }
+        int lo = 0;
+        int hi = 438 - 1;
+        while (lo <= hi) {
+            int mid = lo + ((hi - lo) / 2);
+            int here = Mgtable.MG_ROWS[mid * 2 + 0];
+            if (cp < here) {
+                hi = mid - 1;
+            } else if (cp > here) {
+                lo = mid + 1;
+            } else {
+                return Mgtable.MG_ROWS[mid * 2 + 1];
+            }
+        }
+        return -1;
+    }
     public static int bdParagraphs(nome.Port.Cells cps, nome.Port.Cells types, nome.Port.Cells out) {
         // P1: the paragraphs of a text, as `[start, end)` pairs in `out`.
         // Answers how many -- and NOUGHT for an empty text, which has no
@@ -1229,10 +1250,10 @@ public final class Bidi {
         }
         return Bptable.BP_ROWS[row * 5 + 4];
     }
-    public static int bdMirrorBrackets(nome.Port.Cells cps, nome.Port.Cells levels, int from, int to, nome.Port.Cells out) {
-        // `cps[from, to)` onto `out`, each paired bracket at an ODD level
-        // replaced by the bracket it pairs with. `levels` is indexed as
-        // `cps` is. Answers how many were replaced.
+    public static int bdMirrorRun(nome.Port.Cells cps, nome.Port.Cells levels, int from, int to, nome.Port.Cells out) {
+        // `cps[from, to)` onto `out`, each mirrored character at an ODD
+        // level replaced by its Bidi_Mirroring_Glyph. `levels` is indexed
+        // as `cps` is. Answers how many were replaced.
         nome.Port.cellsDrop(out, 0);
         int i = from;
         int n = 0;
@@ -1240,7 +1261,7 @@ public final class Bidi {
             int cp = nome.Port.cellsAt(cps, i);
             int put = cp;
             if (bdMirrored(cp, nome.Port.cellsAt(levels, i)) == 1) {
-                int pair = bpRawPair(cp);
+                int pair = bdMirrorGlyph(cp);
                 if (pair >= 0) {
                     put = pair;
                     n += 1;

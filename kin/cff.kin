@@ -47,7 +47,7 @@
                                cells-set]]
             [nome.cmap :refer [table-offset]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem bit-and]]))
+                              + - * < > <= >= == != quot rem bit-and and or]]))
 
 (defn ^:pub ^I32 cz-ok [] (return 0))
 (defn ^:pub ^I32 cz-no-cff []
@@ -272,6 +272,13 @@
 ;;   0 the CharStrings INDEX     3 the local Subrs INDEX, or -1
 ;;   1 the global Subrs INDEX    4 nominalWidthX
 ;;   2 the number of glyphs      5 defaultWidthX
+;;   6 a CID-keyed font's FDArray INDEX, or -1
+;;   7 its FDSelect, or -1       8 the CFF table's start
+;;
+;; A CID-KEYED FONT (TN 5176 §18, B16) has no Private DICT of its own: each
+;; glyph's FDSelect entry names a Font DICT in the FDArray, and THAT one's
+;; Private DICT holds the local Subrs and the two widths. Slots 3 to 5 then
+;; stay unset and `cz-glyph` reads the glyph's own.
 
 (defn ^:pub ^I32 cz-charstrings [^Cells st] (return (cells-at st 0)))
 (defn ^:pub ^I32 cz-gsubrs [^Cells st] (return (cells-at st 1)))
@@ -288,6 +295,7 @@
   (cells-drop st 0)
   (cells-push st -1) (cells-push st -1) (cells-push st 0)
   (cells-push st -1) (cells-push st 0) (cells-push st 0)
+  (cells-push st -1) (cells-push st -1) (cells-push st 0)
   (if (< (blob-len b) 12)
     (return (cz-no-cff)))
   (let [^I32 n (blob-u16 b 4)]
@@ -322,6 +330,21 @@
             (cells-set st 0 (+ cff cs))
             (cells-set st 1 gsubrs)
             (cells-set st 2 (cz-index-count b (+ cff cs))))
+          (comment "ROS is 12 30: a CID-keyed font, whose FDArray (12 36) and")
+          (comment "FDSelect (12 37) are offsets from the table's start.")
+          (if (>= (cz-dict-get b top topend 12 30 0) 0)
+            (let [^I32 fda (cz-dict-get b top topend 12 36 0)
+                  ^I32 fds (cz-dict-get b top topend 12 37 0)]
+              (if (or (< fda 0) (< fds 0))
+                (return (cz-truncated)))
+              (if (== (cz-fits b (+ cff fda) 2) 0)
+                (return (cz-truncated)))
+              (if (== (cz-fits b (+ cff fds) 1) 0)
+                (return (cz-truncated)))
+              (cells-set st 6 (+ cff fda))
+              (cells-set st 7 (+ cff fds))
+              (cells-set st 8 cff)
+              (return (cz-ok))))
           (comment "Private is operator 18 and carries TWO operands, the")
           (comment "size first and the offset second -- in that order,")
           (comment "which is the opposite of how a reader expects to be")
@@ -344,6 +367,58 @@
                       (if (>= subrs 0)
                         (cells-set st 3 (+ pfrom subrs))))))))))))
   (return (cz-ok)))
+
+(defn ^:pub ^I32 cz-fd-of [^Blob b ^Cells st ^I32 g]
+  (comment "The Font DICT glyph `g` of a CID-keyed font uses, by its")
+  (comment "FDSelect (TN 5176 §19: format 0 is a byte a glyph, format 3")
+  (comment "ranges of glyphs ending at a sentinel); -1 for a font that is")
+  (comment "not CID-keyed, -2 where the FDSelect does not say.")
+  (let [^I32 fs (cells-at st 7)]
+    (if (< fs 0) (return -1))
+    (let [^I32 fmt (cz-u8 b fs)]
+      (if (== fmt 0)
+        (do (if (== (cz-fits b (+ (+ fs 1) g) 1) 0) (return -2))
+            (return (cz-u8 b (+ (+ fs 1) g)))))
+      (if (== fmt 3)
+        (do (if (== (cz-fits b (+ fs 1) 2) 0) (return -2))
+            (let [^I32 n (cz-u16 b (+ fs 1))
+                  ^:mut ^I32 k 0]
+              (if (== (cz-fits b (+ fs 3) (+ (* n 3) 2)) 0) (return -2))
+              (while (< k n)
+                (let [^I32 r (+ (+ fs 3) (* k 3))]
+                  (if (and (>= g (cz-u16 b r)) (< g (cz-u16 b (+ r 3))))
+                    (return (cz-u8 b (+ r 2))))
+                  (set k (+ k 1)))))))
+      (return -2))))
+
+(defn ^:pub ^I32 cz-fd-private [^Blob b ^Cells st ^I32 fd ^I32 field]
+  (comment "Font DICT `fd`'s Private DICT value: field 0 its local Subrs")
+  (comment "INDEX (absolute, or -1), 1 nominalWidthX, 2 defaultWidthX --")
+  (comment "the same reading `cz-open` does of a plain font's one Private")
+  (comment "DICT, with the same defaults. -2 where the FDArray has no `fd`.")
+  (let [^I32 fda (cells-at st 6)
+        ^I32 cff (cells-at st 8)
+        ^I32 at (cz-index-at b fda fd)]
+    (if (< at 0) (return -2))
+    (let [^I32 to (+ at (cz-index-size b fda fd))]
+      (if (== (cz-fits b at (- to at)) 0) (return -2))
+      (let [^I32 psize (cz-dict-get b at to 18 0 0)
+            ^I32 poff (cz-dict-get b at to 18 0 1)]
+        (if (< poff 0)
+          (do (if (== field 0) (return -1))
+              (return 0)))
+        (let [^I32 pfrom (+ cff poff)
+              ^I32 pto (+ (+ cff poff) psize)]
+          (if (== (cz-fits b pfrom psize) 0) (return -2))
+          (if (== field 0)
+            (let [^I32 subrs (cz-dict-get b pfrom pto 19 0 0)]
+              (if (< subrs 0) (return -1))
+              (return (+ pfrom subrs))))
+          (let [^:mut ^I32 op 20]
+            (if (== field 1) (set op 21))
+            (let [^I32 v (cz-dict-get b pfrom pto op 0 0)]
+              (if (< v 0) (return 0))
+              (return v))))))))
 
 (defn ^:pub ^I32 cz-bias [^I32 n]
   (comment "TN 5177 §4.7: a subroutine number is biased so that small")
@@ -599,12 +674,24 @@
     (comment "the glyph count and another against zero would be three")
     (comment "tests any one of which could be deleted without a failure")
     (comment "(D374).")
-    (let [^:mut ^I32 p (cz-index-at b cs g)
+    (comment "A CID-KEYED FONT'S GLYPH reads its own Font DICT's local")
+    (comment "Subrs and widths (`cz-fd-of`); any other font's are `cz-open`'s.")
+    (let [^I32 fd (cz-fd-of b st g)
+          ^:mut ^I32 lsub (cz-lsubrs st)
+          ^:mut ^I32 nominal (cz-nominal-width st)
+          ^:mut ^I32 p (cz-index-at b cs g)
           ^:mut ^I32 end 0
           ^:mut ^I32 nstems 0
           ^:mut ^I32 width (cz-default-width st)
           ^:mut ^I32 wdone 0
           ^:mut ^I32 going 1]
+      (if (== fd -2) (return (cz-truncated)))
+      (if (>= fd 0)
+        (do (set lsub (cz-fd-private b st fd 0))
+            (set nominal (cz-fd-private b st fd 1))
+            (set width (cz-fd-private b st fd 2))
+            (if (or (== lsub -2) (or (== nominal -2) (== width -2)))
+              (return (cz-truncated)))))
       (if (< p 0)
         (return (cz-bad-glyph)))
       (set end (+ p (cz-index-size b cs g)))
@@ -679,7 +766,7 @@
                                       (if (>= extra 0)
                                         (do (if (> extra 0)
                                               (set width
-                                                   (+ (cz-nominal-width st)
+                                                   (+ nominal
                                                       (cz-arg stack 0))))
                                             (set wdone 1))))))
                               (comment "A stem operator takes an EVEN number")
@@ -811,7 +898,7 @@
                                     (if (>= (cells-len calls)
                                             (* (cz-max-depth) 2))
                                       (return (cz-overflow)))
-                                    (let [^I32 subrs (cz-lsubrs st)]
+                                    (let [^I32 subrs lsub]
                                       (if (< subrs 0)
                                         (return (cz-bad-charstring)))
                                       (let [^I32 want

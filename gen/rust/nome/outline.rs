@@ -311,7 +311,23 @@ pub(crate) fn og_axis(b: &[u8], at: i32, flags: &mut crate::port::Cells, n: i32,
     }
     return p;
 }
-pub(crate) fn og_simple(b: &[u8], head: i32, nc: i32, dx: i32, dy: i32, mut pts: &mut crate::port::Cells, mut ends: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut xs: &mut crate::port::Cells, mut ys: &mut crate::port::Cells) -> i32 {
+pub(crate) fn og_place(a: i32, c: i32, e: i32, x: i32, y: i32) -> i32 {
+    // One coordinate of a point under a component's transform: `a`
+    // and `c` are F2Dot14, `e` the offset in 16384ths, and the exact
+    // value rounds half up (fontTools' otRound). The identity, 16384
+    // and nought, is the point plus the offset.
+    let n: i64 = (((a as i64) * (x as i64)) + ((c as i64) * (y as i64))) + ((e as i64) + (8192 as i64));
+    if n >= (0 as i64) {
+        return (n / (16384 as i64)) as i32;
+    }
+    return 0 - ((((16383 as i64) - n) / (16384 as i64)) as i32);
+}
+pub(crate) fn og_mul(p: i32, q: i32, r: i32, t: i32) -> i32 {
+    // `p q + r t` in F2Dot14, rounded as `og-place` rounds: one entry
+    // of the product of two component matrices.
+    return og_place(p, r, 0, q, t);
+}
+pub(crate) fn og_simple(b: &[u8], head: i32, nc: i32, ma: i32, mb: i32, mc: i32, md: i32, dx: i32, dy: i32, mut pts: &mut crate::port::Cells, mut ends: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut xs: &mut crate::port::Cells, mut ys: &mut crate::port::Cells) -> i32 {
     // One simple glyph, appended to whatever is already in `pts` and
     // `ends` -- because a composite calls this once per component
     // and the contours accumulate.
@@ -340,8 +356,8 @@ pub(crate) fn og_simple(b: &[u8], head: i32, nc: i32, dx: i32, dy: i32, mut pts:
     }
     let mut i: i32 = 0;
     while i < n {
-        crate::port::cells_push(pts, crate::port::cells_at(xs, i) + dx);
-        crate::port::cells_push(pts, crate::port::cells_at(ys, i) + dy);
+        crate::port::cells_push(pts, og_place(ma, mc, dx, crate::port::cells_at(xs, i), crate::port::cells_at(ys, i)));
+        crate::port::cells_push(pts, og_place(mb, md, dy, crate::port::cells_at(xs, i), crate::port::cells_at(ys, i)));
         if (crate::port::cells_at(flags, i) & og_flag_on_curve()) != 0 {
             crate::port::cells_push(pts, 1);
         } else {
@@ -374,9 +390,20 @@ pub(crate) fn og_xy_scale() -> i32 {
 pub(crate) fn og_two_by_two() -> i32 {
     return 128;
 }
-pub(crate) fn og_into(b: &[u8], glyf: i32, which: i32, dx: i32, dy: i32, depth: i32, mut pts: &mut crate::port::Cells, mut ends: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut xs: &mut crate::port::Cells, mut ys: &mut crate::port::Cells) -> i32 {
-    // One glyph's contours, appended to what is already there, moved
-    // by the offsets accumulated on the way down.
+pub(crate) fn og_f2dot14(b: &[u8], at: i32) -> i32 {
+    return og_i16(b, at);
+}
+pub(crate) fn og_scaled_offset() -> i32 {
+    return 2048;
+}
+pub(crate) fn og_unscaled_offset() -> i32 {
+    return 4096;
+}
+pub(crate) fn og_into(b: &[u8], glyf: i32, which: i32, ma: i32, mb: i32, mc: i32, md: i32, dx: i32, dy: i32, depth: i32, mut pts: &mut crate::port::Cells, mut ends: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut xs: &mut crate::port::Cells, mut ys: &mut crate::port::Cells) -> i32 {
+    // One glyph's contours, appended to what is already there, under
+    // the transform accumulated on the way down: `x' = ma x + mc y +
+    // dx`, `y' = mb x + md y + dy`, the matrix F2Dot14 and the offsets
+    // in 16384ths, so a scaled parent's offsets stay exact.
     if depth > og_depth() {
         return og_too_deep();
     }
@@ -397,7 +424,7 @@ pub(crate) fn og_into(b: &[u8], glyf: i32, which: i32, dx: i32, dy: i32, depth: 
     let head: i32 = glyf + from;
     let nc: i32 = og_i16(b, glyf + from);
     if nc > 0 {
-        return og_simple(b, head, nc, dx, dy, pts, ends, flags, xs, ys);
+        return og_simple(b, head, nc, ma, mb, mc, md, dx, dy, pts, ends, flags, xs, ys);
     }
     let mut p: i32 = head + 10;
     let mut going: i32 = 1;
@@ -416,17 +443,12 @@ pub(crate) fn og_into(b: &[u8], glyf: i32, which: i32, dx: i32, dy: i32, depth: 
         if (fl & og_args_xy()) == 0 {
             return og_unsupported();
         }
-        if (fl & og_scale()) != 0 {
-            return og_unsupported();
-        }
-        if (fl & og_xy_scale()) != 0 {
-            return og_unsupported();
-        }
-        if (fl & og_two_by_two()) != 0 {
-            return og_unsupported();
-        }
         let mut ax: i32 = 0;
         let mut ay: i32 = 0;
+        let mut ka: i32 = 16384;
+        let mut kb: i32 = 0;
+        let mut kc: i32 = 0;
+        let mut kd: i32 = 16384;
         if (fl & og_arg_words()) != 0 {
             if og_fits(b, p, 4) == 0 {
                 return og_truncated();
@@ -442,7 +464,57 @@ pub(crate) fn og_into(b: &[u8], glyf: i32, which: i32, dx: i32, dy: i32, depth: 
             ay = og_i8(b, p + 1);
             p += 2;
         }
-        let bad: i32 = og_into(b, glyf, glyph, dx + ax, dy + ay, depth + 1, pts, ends, flags, xs, ys);
+        // `WE_HAVE_A_SCALE` is one F2Dot14 for both axes,
+        // `WE_HAVE_AN_X_AND_Y_SCALE` two, and
+        // `WE_HAVE_A_TWO_BY_TWO` four: xscale, scale01,
+        // scale10, yscale, which is `x' = xscale x +
+        // scale10 y`, `y' = scale01 x + yscale y`.
+        if (fl & og_scale()) != 0 {
+            if og_fits(b, p, 2) == 0 {
+                return og_truncated();
+            }
+            ka = og_f2dot14(b, p);
+            kd = ka;
+            p += 2;
+        }
+        if (fl & og_xy_scale()) != 0 {
+            if og_fits(b, p, 4) == 0 {
+                return og_truncated();
+            }
+            ka = og_f2dot14(b, p);
+            kd = og_f2dot14(b, p + 2);
+            p += 4;
+        }
+        if (fl & og_two_by_two()) != 0 {
+            if og_fits(b, p, 8) == 0 {
+                return og_truncated();
+            }
+            ka = og_f2dot14(b, p);
+            kb = og_f2dot14(b, p + 2);
+            kc = og_f2dot14(b, p + 4);
+            kd = og_f2dot14(b, p + 6);
+            p += 8;
+        }
+        // THE OFFSET IS NOT SCALED unless the component says
+        // `SCALED_COMPONENT_OFFSET` and not
+        // `UNSCALED_COMPONENT_OFFSET` (Microsoft's default,
+        // and fontTools' and FreeType's).
+        let mut ox: i32 = ax * 16384;
+        let mut oy: i32 = ay * 16384;
+        if ((fl & og_scaled_offset()) != 0) && ((fl & og_unscaled_offset()) == 0) {
+            ox = (ka * ax) + (kc * ay);
+            oy = (kb * ax) + (kd * ay);
+        }
+        // THE PARENT'S TRANSFORM AFTER THE COMPONENT'S:
+        // the product of the matrices, and the
+        // component's offset carried through the parent's.
+        let na: i32 = og_mul(ma, ka, mc, kb);
+        let nb: i32 = og_mul(mb, ka, md, kb);
+        let nc2: i32 = og_mul(ma, kc, mc, kd);
+        let nd: i32 = og_mul(mb, kc, md, kd);
+        let ne: i32 = dx + og_place(ma, mc, 0, ox, oy);
+        let nf: i32 = dy + og_place(mb, md, 0, ox, oy);
+        let bad: i32 = og_into(b, glyf, glyph, na, nb, nc2, nd, ne, nf, depth + 1, pts, ends, flags, xs, ys);
         if bad != og_ok() {
             return bad;
         }
@@ -463,7 +535,7 @@ pub fn og_outline(b: &[u8], g: i32, mut pts: &mut crate::port::Cells, mut ends: 
         return og_no_glyf();
     }
     let glyf: i32 = og_table(b, og_tag_glyf(), 0);
-    return og_into(b, glyf, g, 0, 0, 0, pts, ends, flags, xs, ys);
+    return og_into(b, glyf, g, 16384, 0, 0, 16384, 0, 0, 0, pts, ends, flags, xs, ys);
 }
 pub fn og_point_count(pts: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(pts) / 3;

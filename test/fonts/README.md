@@ -153,6 +153,15 @@ here so acceptance documents use the existing pinned `fonts/` resource path.
 Source checksum and regeneration command are in `test/woff2/sources.json` and
 `kin/scripts/woff2font.py`.
 
+## MirrorControls.ttf
+
+B16's UAX #9 L4 fixture for `bb shape`. Rebuilt by `kin/scripts/mirrorfont.py`
+with fontTools 4.69.1 from Liberation Sans Bold under its OFL: sixteen
+characters, `≥`'s glyph kept but unmapped, and an `rtlm` feature that maps
+`summation`, `lessequal`, `slash` and `greater` -- so HarfBuzz's two halves of
+mirroring (the Bidi_Mirroring_Glyph where the font has it, `rtlm` on every
+other glyph and not on one substitution put there) give different glyphs.
+
 ## TextControls.ttf
 
 D1170 semantic CJK line-break probes. Rebuilt by `kin/scripts/textcontrolfont.py`

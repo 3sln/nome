@@ -351,13 +351,10 @@ public final class Cssshape {
         Fontfeatures.ffCopy(wanted, want);
         int capmode = csCaps(font, script, caps, want);
         Fontfeatures.ffLow(t, Usedtext.utFrom(t, rows, el, 141), Usedtext.utTo(t, rows, el, 141), want);
-        if (rtl == 1) {
-            Bidi.bdMirrorBrackets(cps, levels, start, end, raw);
-        } else {
-            while (i < end) {
-                nome.Port.cellsPush(raw, nome.Port.cellsAt(cps, i));
-                i += 1;
-            }
+        // L4's mirroring is the shaper's (B16), as HarfBuzz's is.
+        while (i < end) {
+            nome.Port.cellsPush(raw, nome.Port.cellsAt(cps, i));
+            i += 1;
         }
         i = 0;
         // NO CAPS, NO MAPPING (R3): every character's mode and code is
@@ -461,11 +458,7 @@ public final class Cssshape {
         nome.Port.Cells unit = nome.Port.newCells();
         nome.Port.Cells ubuf = nome.Port.newCells();
         int first = Shape.shBufferLen(buf);
-        if (rtl == 1) {
-            Bidi.bdMirrorBrackets(cps, levels, from, to, sub);
-        } else {
-            nome.Port.cellsAppend(sub, cps, from, to - from);
-        }
+        nome.Port.cellsAppend(sub, cps, from, to - from);
         Wordcache.wcShapeAppendX(font, face, sub, script, otLang, want, part, norm, work, plan, rtl, pd, wc, Wordcache.wcCutSpace(), unit, ubuf, buf, from, sizes, den, face, precision);
         if (Shape.shSyllabicScript(script) == 1) {
             while (first < Shape.shBufferLen(buf)) {

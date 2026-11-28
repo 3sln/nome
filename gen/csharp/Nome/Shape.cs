@@ -90,6 +90,9 @@ public static class Shape {
     public static int ShMaskGlobal() {
         return 1;
     }
+    internal static int ShMaskRtlm() {
+        return 256;
+    }
     internal static int ShMaskForAction(int action) {
         // The bit for one of the seven joining features, or none for a
         // glyph that is not part of a join. HarfBuzz's action order is
@@ -111,6 +114,21 @@ public static class Shape {
         // eight comparisons rather than one instruction -- and the masks
         // are sums of distinct powers of two, so adding them is the same as
         // or-ing them.
+        // The common case, a global lookup on a glyph every global lookup
+        // reaches, is answered by the first bit alone.
+        if ((lookupMask % 2) == 1) {
+            if ((glyphMask % 2) == 1) {
+                return 1;
+            }
+        }
+        // A LOOKUP OF `rtlm` ALONE (B16) has the ninth bit and no other, and
+        // reaches a glyph of a right-to-left run whose character was not
+        // replaced by its Bidi_Mirroring_Glyph. The syllabic shapers use
+        // the ninth bit of their own masks for other things and never with
+        // it alone, so it is matched only here.
+        if ((lookupMask % 512) == ShMaskRtlm()) {
+            return ShBit(glyphMask, ShMaskRtlm());
+        }
         int bit = 1;
         int hit = 0;
         while (bit <= 128) {
@@ -1099,7 +1117,7 @@ public static class Shape {
     internal static int ShPlanMask(nome.Port.Cells plan, int i) {
         return nome.Port.CellsAt(plan, (i * 3) + 2);
     }
-    internal static int ShPlanW(byte[] b, int tbl, int script, int lang, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where) {
+    internal static int ShPlanW(byte[] b, int tbl, int script, int lang, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where, int mir) {
         // The plan for a script, a language and a set of feature tags, as
         // (stage, lookup, mask) triples.
         // 
@@ -1131,13 +1149,25 @@ public static class Shape {
             ShAddFeature(b, tbl, idx, want, @out, where, 0);
             i += 1;
         }
+        // A RIGHT-TO-LEFT RUN TAKES `rtla` everywhere and `rtlm` on the
+        // glyphs whose characters were not mirrored by substitution
+        // (HarfBuzz's `hb_ot_mirror_chars` and its rtlm mask; B16).
+        if (mir == 1) {
+            ShAddForced(b, tbl, ls, 1920232545, 0, ShMaskGlobal(), want, @out, where);
+            ShAddForced(b, tbl, ls, 1920232557, 0, ShMaskRtlm(), want, @out, where);
+        }
         ShSortPlan(@out);
         return 0;
     }
     public static int ShPlan(byte[] b, int tbl, int script, int lang, nome.Port.Cells want, nome.Port.Cells @out) {
         nome.Port.Cells where = nome.Port.NewCells();
         ShWhereStart(where);
-        return ShPlanW(b, tbl, script, lang, want, @out, where);
+        return ShPlanW(b, tbl, script, lang, want, @out, where, 0);
+    }
+    internal static int ShPlanMirror(byte[] b, int tbl, int script, int lang, nome.Port.Cells want, nome.Port.Cells @out, int mir) {
+        nome.Port.Cells where = nome.Port.NewCells();
+        ShWhereStart(where);
+        return ShPlanW(b, tbl, script, lang, want, @out, where, mir);
     }
     public static int ShTagArab() {
         return 1634885986;
@@ -1204,7 +1234,7 @@ public static class Shape {
         }
         ShAddForced(b, tbl, ls, 1920365166, 0, ShMaskGlobal(), want, @out, where);
         ShAddForced(b, tbl, ls, 1920232545, 1, ShMaskGlobal(), want, @out, where);
-        ShAddForced(b, tbl, ls, 1920232557, 1, ShMaskGlobal(), want, @out, where);
+        ShAddForced(b, tbl, ls, 1920232557, 1, ShMaskRtlm(), want, @out, where);
         ShAddForced(b, tbl, ls, 1937007464, 1, ShMaskGlobal(), want, @out, where);
         ShAddForced(b, tbl, ls, 1667460464, 2, ShMaskGlobal(), want, @out, where);
         ShAddForced(b, tbl, ls, 1819239276, 2, ShMaskGlobal(), want, @out, where);
@@ -7119,7 +7149,7 @@ public static class Shape {
         }
         return ShIndicLangsys(b, tbl, script, lang);
     }
-    internal static int ShGenericGsub(byte[] b, int gsub, nome.Port.Cells cps, nome.Port.Cells norm, int script, int lang, nome.Port.Cells want, int flip, nome.Port.Cells work, nome.Port.Cells plan, nome.Port.Cells buf) {
+    internal static int ShGenericGsub(byte[] b, int gsub, nome.Port.Cells cps, nome.Port.Cells norm, int script, int lang, nome.Port.Cells want, int flip, nome.Port.Cells work, nome.Port.Cells plan, nome.Port.Cells buf, int mir, nome.Port.Cells mflags) {
         nome.Port.CellsDrop(buf, 0);
         int n = nome.Port.CellsLen(norm) / 2;
         int i = 0;
@@ -7157,13 +7187,40 @@ public static class Shape {
                 ji += 1;
             }
         }
+        if (mir == 1) {
+            int mn = ShBufferLen(buf);
+            int mi = 0;
+            while (mi < mn) {
+                int cl = ShClusterAt(buf, mi);
+                if (cl < nome.Port.CellsLen(mflags)) {
+                    if (nome.Port.CellsAt(mflags, cl) == 1) {
+                        int mold = ShMaskAt(buf, mi);
+                        ShSetMask(buf, mi, mold + ShMaskRtlm());
+                    }
+                }
+                mi += 1;
+            }
+        }
         if (script == ShTagArab()) {
             ShPlanArabic(b, gsub, lang, want, plan);
         } else {
-            ShPlan(b, gsub, script, lang, want, plan);
+            ShPlanMirror(b, gsub, script, lang, want, plan, mir);
         }
         ShApply(b, gsub, plan, buf);
         ShReverseSubst(b, gsub, plan, buf);
+        // `rtlm`'s bit is GSUB's alone: the bits above the low byte are
+        // synthesis codes to the CSS feature path (`pa-run-source-v`).
+        if (mir == 1) {
+            int cn = ShBufferLen(buf);
+            int ci = 0;
+            while (ci < cn) {
+                int cold = ShMaskAt(buf, ci);
+                if (ShBit(cold, ShMaskRtlm()) == 1) {
+                    ShSetMask(buf, ci, cold - ShMaskRtlm());
+                }
+                ci += 1;
+            }
+        }
         return 0;
     }
     internal static int ShFlipNorm(nome.Port.Cells norm, nome.Port.Cells @out) {
@@ -7248,7 +7305,44 @@ public static class Shape {
         }
         return 0;
     }
-    internal static int ShShapeNative(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, int flip, nome.Port.Cells pd, int f) {
+    internal static int ShMirrorChars(byte[] b, nome.Port.Cells cps, nome.Port.Cells @out, nome.Port.Cells flags) {
+        // UAX #9 L4 for a right-to-left run, as HarfBuzz's
+        // `hb_ot_mirror_chars` does it: a character with a
+        // Bidi_Mirroring_Glyph the font has is replaced by it; every other
+        // character's flag is 1, which is the glyph `rtlm` may reach.
+        // Every character of the run is at its odd level, so the level
+        // test of `bd-mirrored` is the run's direction.
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsDrop(flags, 0);
+        int n = nome.Port.CellsLen(cps);
+        int i = 0;
+        while (i < n) {
+            int cp = nome.Port.CellsAt(cps, i);
+            int m = Bidi.BdMirrorGlyph(cp);
+            if ((m >= 0) && (Cmap.GlyphFor(b, m) > 0)) {
+                nome.Port.CellsPush(@out, m);
+                nome.Port.CellsPush(flags, 0);
+            } else {
+                nome.Port.CellsPush(@out, cp);
+                nome.Port.CellsPush(flags, 1);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int ShShapeNative(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, int flip, nome.Port.Cells pd, int f, int mir) {
+        // `sh-shape-mirrored` over the run's characters, mirrored first
+        // when its direction is right to left (`mir`).
+        if (mir == 1) {
+            nome.Port.Cells mcps = nome.Port.NewCells();
+            nome.Port.Cells mflags = nome.Port.NewCells();
+            ShMirrorChars(b, cps, mcps, mflags);
+            return ShShapeMirrored(b, mcps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 1, mflags);
+        }
+        nome.Port.Cells noflags = nome.Port.NewCells();
+        return ShShapeMirrored(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 0, noflags);
+    }
+    internal static int ShShapeMirrored(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, int flip, nome.Port.Cells pd, int f, int mir, nome.Port.Cells mflags) {
         // THE SHAPER is HarfBuzz's `hb_ot_shaper_categorize` over the GSUB
         // script the font answers for: USE (`sh-use-langsys`), Indic for
         // the nine Indic scripts, Khmer always, Myanmar under `mym2`, Thai
@@ -7361,7 +7455,7 @@ public static class Shape {
             ShMyGsub(b, gsub, ls, norm, want, buf, plan);
         }
         if ((kind == 0) || (kind == 5)) {
-            ShGenericGsub(b, gsub, cps, norm, script, lang, want, flip, work, plan, buf);
+            ShGenericGsub(b, gsub, cps, norm, script, lang, want, flip, work, plan, buf, mir, mflags);
         }
         int gn = ShBufferLen(buf);
         int gi = 0;
@@ -7399,13 +7493,13 @@ public static class Shape {
         int flip = ShFlips(script, dir);
         int rtl = dir - flip;
         nome.Port.Cells none = nome.Port.NewCells();
-        return ShShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, none, -1);
+        return ShShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, none, -1, dir);
     }
     public static int ShShapeX(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int dir, nome.Port.Cells pd, int f) {
         // `sh-shape` with face `f`'s lookup digests in `pd` (D1086).
         int flip = ShFlips(script, dir);
         int rtl = dir - flip;
-        return ShShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f);
+        return ShShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, dir);
     }
     public static int ShShapeLogical(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl) {
         // `sh-shape`, with a right-to-left run's glyphs left in LOGICAL

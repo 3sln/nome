@@ -277,6 +277,9 @@ public static class Cff {
         nome.Port.CellsPush(st, -1);
         nome.Port.CellsPush(st, 0);
         nome.Port.CellsPush(st, 0);
+        nome.Port.CellsPush(st, -1);
+        nome.Port.CellsPush(st, -1);
+        nome.Port.CellsPush(st, 0);
         if (nome.Port.BlobLen(b) < 12) {
             return CzNoCff();
         }
@@ -320,6 +323,25 @@ public static class Cff {
         nome.Port.CellsSet(st, 0, cff + cs);
         nome.Port.CellsSet(st, 1, gsubrs);
         nome.Port.CellsSet(st, 2, CzIndexCount(b, cff + cs));
+        // ROS is 12 30: a CID-keyed font, whose FDArray (12 36) and
+        // FDSelect (12 37) are offsets from the table's start.
+        if (CzDictGet(b, top, topend, 12, 30, 0) >= 0) {
+            int fda = CzDictGet(b, top, topend, 12, 36, 0);
+            int fds = CzDictGet(b, top, topend, 12, 37, 0);
+            if ((fda < 0) || (fds < 0)) {
+                return CzTruncated();
+            }
+            if (CzFits(b, cff + fda, 2) == 0) {
+                return CzTruncated();
+            }
+            if (CzFits(b, cff + fds, 1) == 0) {
+                return CzTruncated();
+            }
+            nome.Port.CellsSet(st, 6, cff + fda);
+            nome.Port.CellsSet(st, 7, cff + fds);
+            nome.Port.CellsSet(st, 8, cff);
+            return CzOk();
+        }
         // Private is operator 18 and carries TWO operands, the
         // size first and the offset second -- in that order,
         // which is the opposite of how a reader expects to be
@@ -347,6 +369,86 @@ public static class Cff {
             }
         }
         return CzOk();
+    }
+    public static int CzFdOf(byte[] b, nome.Port.Cells st, int g) {
+        // The Font DICT glyph `g` of a CID-keyed font uses, by its
+        // FDSelect (TN 5176 §19: format 0 is a byte a glyph, format 3
+        // ranges of glyphs ending at a sentinel); -1 for a font that is
+        // not CID-keyed, -2 where the FDSelect does not say.
+        int fs = nome.Port.CellsAt(st, 7);
+        if (fs < 0) {
+            return -1;
+        }
+        int fmt = CzU8(b, fs);
+        if (fmt == 0) {
+            if (CzFits(b, (fs + 1) + g, 1) == 0) {
+                return -2;
+            }
+            return CzU8(b, (fs + 1) + g);
+        }
+        if (fmt == 3) {
+            if (CzFits(b, fs + 1, 2) == 0) {
+                return -2;
+            }
+            int n = CzU16(b, fs + 1);
+            int k = 0;
+            if (CzFits(b, fs + 3, (n * 3) + 2) == 0) {
+                return -2;
+            }
+            while (k < n) {
+                int r = (fs + 3) + (k * 3);
+                if ((g >= CzU16(b, r)) && (g < CzU16(b, r + 3))) {
+                    return CzU8(b, r + 2);
+                }
+                k += 1;
+            }
+        }
+        return -2;
+    }
+    public static int CzFdPrivate(byte[] b, nome.Port.Cells st, int fd, int field) {
+        // Font DICT `fd`'s Private DICT value: field 0 its local Subrs
+        // INDEX (absolute, or -1), 1 nominalWidthX, 2 defaultWidthX --
+        // the same reading `cz-open` does of a plain font's one Private
+        // DICT, with the same defaults. -2 where the FDArray has no `fd`.
+        int fda = nome.Port.CellsAt(st, 6);
+        int cff = nome.Port.CellsAt(st, 8);
+        int at = CzIndexAt(b, fda, fd);
+        if (at < 0) {
+            return -2;
+        }
+        int to = at + CzIndexSize(b, fda, fd);
+        if (CzFits(b, at, to - at) == 0) {
+            return -2;
+        }
+        int psize = CzDictGet(b, at, to, 18, 0, 0);
+        int poff = CzDictGet(b, at, to, 18, 0, 1);
+        if (poff < 0) {
+            if (field == 0) {
+                return -1;
+            }
+            return 0;
+        }
+        int pfrom = cff + poff;
+        int pto = (cff + poff) + psize;
+        if (CzFits(b, pfrom, psize) == 0) {
+            return -2;
+        }
+        if (field == 0) {
+            int subrs = CzDictGet(b, pfrom, pto, 19, 0, 0);
+            if (subrs < 0) {
+                return -1;
+            }
+            return pfrom + subrs;
+        }
+        int op = 20;
+        if (field == 1) {
+            op = 21;
+        }
+        int v = CzDictGet(b, pfrom, pto, op, 0, 0);
+        if (v < 0) {
+            return 0;
+        }
+        return v;
     }
     public static int CzBias(int n) {
         // TN 5177 §4.7: a subroutine number is biased so that small
@@ -594,12 +696,28 @@ public static class Cff {
         // the glyph count and another against zero would be three
         // tests any one of which could be deleted without a failure
         // (D374).
+        // A CID-KEYED FONT'S GLYPH reads its own Font DICT's local
+        // Subrs and widths (`cz-fd-of`); any other font's are `cz-open`'s.
+        int fd = CzFdOf(b, st, g);
+        int lsub = CzLsubrs(st);
+        int nominal = CzNominalWidth(st);
         int p = CzIndexAt(b, cs, g);
         int end = 0;
         int nstems = 0;
         int width = CzDefaultWidth(st);
         int wdone = 0;
         int going = 1;
+        if (fd == -2) {
+            return CzTruncated();
+        }
+        if (fd >= 0) {
+            lsub = CzFdPrivate(b, st, fd, 0);
+            nominal = CzFdPrivate(b, st, fd, 1);
+            width = CzFdPrivate(b, st, fd, 2);
+            if ((lsub == -2) || ((nominal == -2) || (width == -2))) {
+                return CzTruncated();
+            }
+        }
         if (p < 0) {
             return CzBadGlyph();
         }
@@ -697,7 +815,7 @@ public static class Cff {
                         }
                         if (extra >= 0) {
                             if (extra > 0) {
-                                width = CzNominalWidth(st) + CzArg(stack, 0);
+                                width = nominal + CzArg(stack, 0);
                             }
                             wdone = 1;
                         }
@@ -828,7 +946,7 @@ public static class Cff {
                         if (nome.Port.CellsLen(calls) >= (CzMaxDepth() * 2)) {
                             return CzOverflow();
                         }
-                        int subrs = CzLsubrs(st);
+                        int subrs = lsub;
                         if (subrs < 0) {
                             return CzBadCharstring();
                         }

@@ -52,8 +52,8 @@ corpus is code that is wrong and does not know it.
 `kin/scripts/compositefont.py` builds one from glyphs taken out of
 `SubsetLatin`, so the *outlines* are a real font's and what is synthetic is
 the composition — the thing under test. It carries a composite of a composite
-of a composite, a chain twelve deep, one scaled component and one
-point-matched one. fontTools then says what each decodes to, exactly as it
+of a composite, a chain twelve deep, one scaled component (drawn since B16)
+and one point-matched one. fontTools then says what each decodes to, exactly as it
 does for the real fonts.
 
 It found a bug on its first run. **Components are expanded depth-first**, and
@@ -69,11 +69,15 @@ expansion produces the same points in the wrong places. (D373.)
 A `refuses` row says a glyph must come back with a named code rather than an
 outline. Two reasons:
 
-* **`unsupported`** — a component that is scaled, sheared, or positioned by
-  point matching. All three are legal OpenType and all three are absent from
-  every real font here. Scaling in particular would mean choosing a rounding
-  for an F2Dot14 multiply, and SPEC §7 says rounding happens in one named
-  place; naming it against no corpus would be inventing an answer.
+* **`unsupported`** — a component positioned by point matching: legal
+  OpenType, absent from every font here. A scaled or sheared component was
+  refused too until B16, which draws it: the matrix is F2Dot14, composed down
+  the nesting at that scale, the offsets carried in 16384ths, and each point's
+  exact value rounded half up once (`og-place`) -- fontTools' otRound of its
+  floating-point coordinates. `Transforms.ttf` (`compositefont.py
+  transforms`) holds a scale, an x and y scale, a shear, a mirror, a scaled
+  offset and a scaled composite of a scaled composite, every scale a sum of
+  powers of two so fontTools' floats are exact.
 * **`too-deep`** — a chain of more than eight composites. The specification
   sets no limit, and a font that named itself as its own component would be a
   loop that never ends rather than a font that never draws.

@@ -5,6 +5,7 @@
             [nome.bctable :refer [bc-range-count bc-range-at bc-class-of]]
             [nome.bptable :refer [bp-count bp-at]]
             [nome.mirrortable :refer [mr-class-of]]
+            [nome.mgtable :refer [mg-count mg-at]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -167,18 +168,36 @@
 ;; LEVEL and not a direction, because the level is what the algorithm leaves
 ;; behind.
 ;;
-;; AND WHICH GLYPH IS NOT ANSWERED HERE. `Bidi_Mirroring_Glyph` is a second
-;; property in a file this checkout does not vendor (`BidiMirroring.txt`), and
-;; choosing a glyph is the shaper's work in any case: a font may have no
-;; mirrored glyph for a character whose property says Yes, and what to do then
-;; is a font question. What L4 asks of the bidi algorithm is WHETHER, and that
-;; is here.
+;; AND WHICH GLYPH IS THE SHAPER'S CHOICE. `Bidi_Mirroring_Glyph`
+;; (`BidiMirroring.txt`, vendored in B16 as `nome.mgtable`) names the
+;; character whose glyph draws a mirrored one, and `bd-mirror-glyph` answers
+;; it; but a font may lack that glyph, or the character may have no mirror at
+;; all (U+2211), and what to do then is a font question -- `nome.shape`
+;; substitutes the mirror where the font has it and asks the font's `rtlm`
+;; otherwise, as HarfBuzz does. What L4 asks of the bidi algorithm is WHETHER,
+;; and that is `bd-mirrored`.
 
 (defn ^:pub ^I32 bd-mirrored [^I32 cp ^I32 level]
   (comment "L4: is this character depicted by a mirrored glyph at this level?")
   (if (== (rem level 2) 0)
     (return 0))
   (return (mr-class-of cp)))
+
+(defn ^:pub ^I32 bd-mirror-glyph [^I32 cp]
+  (comment "`Bidi_Mirroring_Glyph` of `cp`, or -1 where BidiMirroring.txt")
+  (comment "lists none. 438 pairs, binary-searched.")
+  (if (< cp 40) (return -1))
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (mg-count 0) 1)]
+    (while (<= lo hi)
+      (let [^I32 mid (+ lo (quot (- hi lo) 2))
+            ^I32 here (mg-at 0 mid 0)]
+        (if (< cp here)
+          (set hi (- mid 1))
+          (if (> cp here)
+            (set lo (+ mid 1))
+            (return (mg-at 0 mid 1))))))
+    (return -1)))
 
 ;; ------------------------------------------------------------ P1 (D743)
 ;;
@@ -1136,20 +1155,20 @@
       (return -1))
     (return (bp-at 0 row 4))))
 
-;; L4 FOR THE PAIRED BRACKETS (bidi S2). `bd-mirrored` says WHEN a character
-;; is drawn mirrored; which character it becomes is `Bidi_Mirroring_Glyph`, in a
-;; file this checkout does not vendor (D744). For every pair in
-;; `BidiBrackets.txt` the two are the same thing -- a bracket's mirror is the
-;; bracket it pairs with -- so the brackets can be mirrored now and the rest of
-;; the Bidi_Mirrored characters (`<`, `>`, the maths operators) wait for the
-;; file. A SHAPER MIRRORS BY SUBSTITUTION BEFORE SHAPING, as HarfBuzz does: the
-;; character handed to the shaper is the mirror, the cluster is the original.
+;; L4 OVER A RANGE (bidi S2, B16). `bd-mirrored` says WHEN a character is
+;; drawn mirrored and `bd-mirror-glyph` which character draws it. D1021 could
+;; mirror only the paired brackets, whose pair is their mirror; with
+;; BidiMirroring.txt vendored every Bidi_Mirroring_Glyph is substituted (`<`,
+;; `>`, `≤`, the operators). The text pass no longer calls this: the shaper
+;; mirrors for itself, because only it knows whether the font has the mirror's
+;; glyph and asks `rtlm` where it has not (`sh-mirror-chars`). This is the same
+;; substitution for a caller with levels and no font.
 
-(defn ^:pub ^I32 bd-mirror-brackets [^Cells cps ^Cells levels ^I32 from
-                                     ^I32 to ^:mut ^Cells out]
-  (comment "`cps[from, to)` onto `out`, each paired bracket at an ODD level")
-  (comment "replaced by the bracket it pairs with. `levels` is indexed as")
-  (comment "`cps` is. Answers how many were replaced.")
+(defn ^:pub ^I32 bd-mirror-run [^Cells cps ^Cells levels ^I32 from
+                                ^I32 to ^:mut ^Cells out]
+  (comment "`cps[from, to)` onto `out`, each mirrored character at an ODD")
+  (comment "level replaced by its Bidi_Mirroring_Glyph. `levels` is indexed")
+  (comment "as `cps` is. Answers how many were replaced.")
   (cells-drop out 0)
   (let [^:mut ^I32 i from
         ^:mut ^I32 n 0]
@@ -1157,7 +1176,7 @@
       (do (let [^I32 cp (cells-at cps i)
                 ^:mut ^I32 put cp]
             (if (== (bd-mirrored cp (cells-at levels i)) 1)
-              (let [^I32 pair (bp-raw-pair cp)]
+              (let [^I32 pair (bd-mirror-glyph cp)]
                 (if (>= pair 0)
                   (do (set put pair)
                       (set n (+ n 1))))))

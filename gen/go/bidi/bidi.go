@@ -6,6 +6,7 @@ package bidi
 import (
 	"nome/bctable"
 	"nome/bptable"
+	"nome/mgtable"
 	"nome/mirrortable"
 	"nome/port"
 )
@@ -262,6 +263,28 @@ func BdMirrored(cp int32, level int32) int32 {
 		return 0
 	}
 	return mirrortable.MrClassOf(cp)
+}
+
+func BdMirrorGlyph(cp int32) int32 {
+	// `Bidi_Mirroring_Glyph` of `cp`, or -1 where BidiMirroring.txt
+	// lists none. 438 pairs, binary-searched.
+	if cp < 40 {
+		return -1
+	}
+	var lo int32 = 0
+	var hi int32 = 438 - 1
+	for lo <= hi {
+		var mid int32 = lo + ((hi - lo) / 2)
+		var here int32 = mgtable.MgRows[mid*2+0]
+		if cp < here {
+			hi = mid - 1
+		} else if cp > here {
+			lo = mid + 1
+		} else {
+			return mgtable.MgRows[mid*2+1]
+		}
+	}
+	return -1
 }
 
 func BdParagraphs(cps *port.Cells, types *port.Cells, out *port.Cells) int32 {
@@ -1361,12 +1384,12 @@ func BpRawPair(cp int32) int32 {
 	return bptable.BpRows[row*5+4]
 }
 
-func BdMirrorBrackets(cps *port.Cells, levels *port.Cells, from int32, to int32, out *port.Cells) int32 {
+func BdMirrorRun(cps *port.Cells, levels *port.Cells, from int32, to int32, out *port.Cells) int32 {
 	cpsV := cps.V
 	levelsV := levels.V
-	// `cps[from, to)` onto `out`, each paired bracket at an ODD level
-	// replaced by the bracket it pairs with. `levels` is indexed as
-	// `cps` is. Answers how many were replaced.
+	// `cps[from, to)` onto `out`, each mirrored character at an ODD
+	// level replaced by its Bidi_Mirroring_Glyph. `levels` is indexed
+	// as `cps` is. Answers how many were replaced.
 	port.CellsDrop(out, 0)
 	var i int32 = from
 	var n int32 = 0
@@ -1374,7 +1397,7 @@ func BdMirrorBrackets(cps *port.Cells, levels *port.Cells, from int32, to int32,
 		var cp int32 = cpsV[i]
 		var put int32 = cp
 		if BdMirrored(cp, levelsV[i]) == 1 {
-			var pair int32 = BpRawPair(cp)
+			var pair int32 = BdMirrorGlyph(cp)
 			if pair >= 0 {
 				put = pair
 				n += 1

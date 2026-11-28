@@ -805,6 +805,62 @@ pub(crate) fn db_line_pivot(runs: &mut crate::port::Cells, bands: i32, li: i32, 
     let height: i32 = crate::port::cells_at(runs, (bands + (li * 3)) + 1);
     return (x + ((2 * top) + height)) + (2 * shift);
 }
+pub(crate) fn db_stroke_line(runs: &mut crate::port::Cells, bands: i32, lines: i32, k: i32) -> i32 {
+    // The line stroke `k` of a vertical box belongs to: the first whose
+    // band's third cell, the strokes drawn up to its end, passes `k`;
+    // -1 when none does.
+    let mut li: i32 = 0;
+    while li < lines {
+        if k < crate::port::cells_at(runs, (bands + (li * 3)) + 2) {
+            return li;
+        }
+        li += 1;
+    }
+    return -1;
+}
+pub(crate) fn db_stroke_here(runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r: i32, bands: i32, lines: i32, k: i32) -> i32 {
+    // Whether this fragment draws stroke `k` (at `r`) of a vertical
+    // box. A window of whole lines (`rd-lw-to` set) draws the strokes
+    // of ITS lines (B16): an underline may lie past its line's band --
+    // a font that fills the line puts it below the line's under edge --
+    // and windowed by its extent it was drawn with the next page's
+    // fragment, where its line is not. Other windows keep D987's
+    // extent test.
+    let to: i32 = rd_lw_at(windows, p, rd_lw_to());
+    if (to >= 0) && (bands >= 0) {
+        let li: i32 = db_stroke_line(runs, bands, lines, k);
+        if li < 0 {
+            return 0;
+        }
+        if (li >= rd_lw_at(windows, p, rd_lw_from())) && (li < to) {
+            return 1;
+        }
+        return 0;
+    }
+    return rd_lw_holds(windows, p, crate::port::cells_at(runs, r + 2), crate::port::cells_at(runs, r + 4));
+}
+pub(crate) fn db_strokes_v(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, bands: i32, lines: i32, x: i32, y: i32, kind: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // `db-strokes` for a turned vertical box: the strokes of this
+    // fragment's lines (`db-stroke-here`).
+    let at: i32 = tx_decos_at(texts, r#box);
+    let n: i32 = tx_decos(texts, r#box);
+    let space: i32 = tx_space(texts, r#box);
+    let mut k: i32 = 0;
+    let mut wrote: i32 = 0;
+    if at < 0 {
+        return 0;
+    }
+    while k < n {
+        let r: i32 = at + (k * dk_stride());
+        if crate::port::cells_at(runs, r) == kind {
+            if db_stroke_here(runs, windows, p, r, bands, lines, k) == 1 {
+                wrote += db_stroke(runs, r, x, y, space, quad, tape);
+            }
+        }
+        k += 1;
+    }
+    return wrote;
+}
 pub(crate) fn db_strokes_lr(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, bands: i32, lines: i32, x: i32, py: i32, kind: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // `vertical-lr`'s decoration strokes of one KIND, each turned about
     // its own line's pivot (`db-line-pivot`): the first line whose
@@ -825,7 +881,7 @@ pub(crate) fn db_strokes_lr(texts: &mut crate::port::Cells, runs: &mut crate::po
     while k < n {
         let r: i32 = at + (k * dk_stride());
         if crate::port::cells_at(runs, r) == kind {
-            if rd_lw_holds(windows, p, crate::port::cells_at(runs, r + 2), crate::port::cells_at(runs, r + 4)) == 1 {
+            if db_stroke_here(runs, windows, p, r, bands, lines, k) == 1 {
                 let mut li: i32 = 0;
                 let mut found: i32 = 0;
                 while li < lines {
@@ -880,6 +936,7 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
     let meta_at: i32 = tx_cell(texts, r#box, 10, 0) - 1;
     let vf: i32 = tx_vflags(texts, r#box);
     let bands: i32 = vf - (3 * lines);
+    let mut vbands: i32 = -1;
     let glyphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let actual: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut at: i32 = tx_runs_at(texts, r#box);
@@ -891,6 +948,9 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
     let mut vclip: i32 = 0;
     if at < 0 {
         return 0;
+    }
+    if vf >= 0 {
+        vbands = bands;
     }
     if mode == wm_vertical_lr() {
         lr = 1;
@@ -928,7 +988,7 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
             } else {
                 db_turn(quad, px, py, tape);
             }
-            wrote = (wrote + 2) + db_strokes(texts, runs, windows, p, r#box, fx, fy, dk_beneath(), quad, tape);
+            wrote = (wrote + 2) + db_strokes_v(texts, runs, windows, p, r#box, vbands, lines, fx, fy, dk_beneath(), quad, tape);
             dl_put_untransform(tape);
         }
     }
@@ -1061,7 +1121,7 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
             } else {
                 db_turn(quad, px, py, tape);
             }
-            wrote = (wrote + 2) + db_strokes(texts, runs, windows, p, r#box, fx, fy, dk_through(), quad, tape);
+            wrote = (wrote + 2) + db_strokes_v(texts, runs, windows, p, r#box, vbands, lines, fx, fy, dk_through(), quad, tape);
             dl_put_untransform(tape);
         }
     }

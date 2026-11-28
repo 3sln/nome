@@ -350,7 +350,25 @@ func ogAxis(b []byte, at int32, flags *port.Cells, n int32, shortBit int32, same
 	return p
 }
 
-func ogSimple(b []byte, head int32, nc int32, dx int32, dy int32, pts *port.Cells, ends *port.Cells, flags *port.Cells, xs *port.Cells, ys *port.Cells) int32 {
+func ogPlace(a int32, c int32, e int32, x int32, y int32) int32 {
+	// One coordinate of a point under a component's transform: `a`
+	// and `c` are F2Dot14, `e` the offset in 16384ths, and the exact
+	// value rounds half up (fontTools' otRound). The identity, 16384
+	// and nought, is the point plus the offset.
+	var n int64 = ((int64(a) * int64(x)) + (int64(c) * int64(y))) + (int64(e) + int64(8192))
+	if n >= int64(0) {
+		return int32(n / int64(16384))
+	}
+	return 0 - int32((int64(16383)-n)/int64(16384))
+}
+
+func ogMul(p int32, q int32, r int32, t int32) int32 {
+	// `p q + r t` in F2Dot14, rounded as `og-place` rounds: one entry
+	// of the product of two component matrices.
+	return ogPlace(p, r, 0, q, t)
+}
+
+func ogSimple(b []byte, head int32, nc int32, ma int32, mb int32, mc int32, md int32, dx int32, dy int32, pts *port.Cells, ends *port.Cells, flags *port.Cells, xs *port.Cells, ys *port.Cells) int32 {
 	// One simple glyph, appended to whatever is already in `pts` and
 	// `ends` -- because a composite calls this once per component
 	// and the contours accumulate.
@@ -379,8 +397,8 @@ func ogSimple(b []byte, head int32, nc int32, dx int32, dy int32, pts *port.Cell
 	}
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(pts, port.CellsAt(xs, i)+dx)
-		port.CellsPush(pts, port.CellsAt(ys, i)+dy)
+		port.CellsPush(pts, ogPlace(ma, mc, dx, port.CellsAt(xs, i), port.CellsAt(ys, i)))
+		port.CellsPush(pts, ogPlace(mb, md, dy, port.CellsAt(xs, i), port.CellsAt(ys, i)))
 		if (port.CellsAt(flags, i) & ogFlagOnCurve()) != 0 {
 			port.CellsPush(pts, 1)
 		} else {
@@ -420,9 +438,23 @@ func ogTwoByTwo() int32 {
 	return 128
 }
 
-func ogInto(b []byte, glyf int32, which int32, dx int32, dy int32, depth int32, pts *port.Cells, ends *port.Cells, flags *port.Cells, xs *port.Cells, ys *port.Cells) int32 {
-	// One glyph's contours, appended to what is already there, moved
-	// by the offsets accumulated on the way down.
+func ogF2dot14(b []byte, at int32) int32 {
+	return ogI16(b, at)
+}
+
+func ogScaledOffset() int32 {
+	return 2048
+}
+
+func ogUnscaledOffset() int32 {
+	return 4096
+}
+
+func ogInto(b []byte, glyf int32, which int32, ma int32, mb int32, mc int32, md int32, dx int32, dy int32, depth int32, pts *port.Cells, ends *port.Cells, flags *port.Cells, xs *port.Cells, ys *port.Cells) int32 {
+	// One glyph's contours, appended to what is already there, under
+	// the transform accumulated on the way down: `x' = ma x + mc y +
+	// dx`, `y' = mb x + md y + dy`, the matrix F2Dot14 and the offsets
+	// in 16384ths, so a scaled parent's offsets stay exact.
 	if depth > OgDepth() {
 		return OgTooDeep()
 	}
@@ -443,7 +475,7 @@ func ogInto(b []byte, glyf int32, which int32, dx int32, dy int32, depth int32, 
 	var head int32 = glyf + from
 	var nc int32 = ogI16(b, glyf+from)
 	if nc > 0 {
-		return ogSimple(b, head, nc, dx, dy, pts, ends, flags, xs, ys)
+		return ogSimple(b, head, nc, ma, mb, mc, md, dx, dy, pts, ends, flags, xs, ys)
 	}
 	var p int32 = head + 10
 	var going int32 = 1
@@ -462,17 +494,12 @@ func ogInto(b []byte, glyf int32, which int32, dx int32, dy int32, depth int32, 
 		if (fl & ogArgsXy()) == 0 {
 			return OgUnsupported()
 		}
-		if (fl & ogScale()) != 0 {
-			return OgUnsupported()
-		}
-		if (fl & ogXyScale()) != 0 {
-			return OgUnsupported()
-		}
-		if (fl & ogTwoByTwo()) != 0 {
-			return OgUnsupported()
-		}
 		var ax int32 = 0
 		var ay int32 = 0
+		var ka int32 = 16384
+		var kb int32 = 0
+		var kc int32 = 0
+		var kd int32 = 16384
 		if (fl & ogArgWords()) != 0 {
 			if ogFits(b, p, 4) == 0 {
 				return OgTruncated()
@@ -488,7 +515,57 @@ func ogInto(b []byte, glyf int32, which int32, dx int32, dy int32, depth int32, 
 			ay = ogI8(b, p+1)
 			p += 2
 		}
-		var bad int32 = ogInto(b, glyf, glyph, dx+ax, dy+ay, depth+1, pts, ends, flags, xs, ys)
+		// `WE_HAVE_A_SCALE` is one F2Dot14 for both axes,
+		// `WE_HAVE_AN_X_AND_Y_SCALE` two, and
+		// `WE_HAVE_A_TWO_BY_TWO` four: xscale, scale01,
+		// scale10, yscale, which is `x' = xscale x +
+		// scale10 y`, `y' = scale01 x + yscale y`.
+		if (fl & ogScale()) != 0 {
+			if ogFits(b, p, 2) == 0 {
+				return OgTruncated()
+			}
+			ka = ogF2dot14(b, p)
+			kd = ka
+			p += 2
+		}
+		if (fl & ogXyScale()) != 0 {
+			if ogFits(b, p, 4) == 0 {
+				return OgTruncated()
+			}
+			ka = ogF2dot14(b, p)
+			kd = ogF2dot14(b, p+2)
+			p += 4
+		}
+		if (fl & ogTwoByTwo()) != 0 {
+			if ogFits(b, p, 8) == 0 {
+				return OgTruncated()
+			}
+			ka = ogF2dot14(b, p)
+			kb = ogF2dot14(b, p+2)
+			kc = ogF2dot14(b, p+4)
+			kd = ogF2dot14(b, p+6)
+			p += 8
+		}
+		// THE OFFSET IS NOT SCALED unless the component says
+		// `SCALED_COMPONENT_OFFSET` and not
+		// `UNSCALED_COMPONENT_OFFSET` (Microsoft's default,
+		// and fontTools' and FreeType's).
+		var ox int32 = ax * 16384
+		var oy int32 = ay * 16384
+		if ((fl & ogScaledOffset()) != 0) && ((fl & ogUnscaledOffset()) == 0) {
+			ox = (ka * ax) + (kc * ay)
+			oy = (kb * ax) + (kd * ay)
+		}
+		// THE PARENT'S TRANSFORM AFTER THE COMPONENT'S:
+		// the product of the matrices, and the
+		// component's offset carried through the parent's.
+		var na int32 = ogMul(ma, ka, mc, kb)
+		var nb int32 = ogMul(mb, ka, md, kb)
+		var nc2 int32 = ogMul(ma, kc, mc, kd)
+		var nd int32 = ogMul(mb, kc, md, kd)
+		var ne int32 = dx + ogPlace(ma, mc, 0, ox, oy)
+		var nf int32 = dy + ogPlace(mb, md, 0, ox, oy)
+		var bad int32 = ogInto(b, glyf, glyph, na, nb, nc2, nd, ne, nf, depth+1, pts, ends, flags, xs, ys)
 		if bad != OgOk() {
 			return bad
 		}
@@ -510,7 +587,7 @@ func OgOutline(b []byte, g int32, pts *port.Cells, ends *port.Cells, flags *port
 		return OgNoGlyf()
 	}
 	var glyf int32 = OgTable(b, OgTagGlyf(), 0)
-	return ogInto(b, glyf, g, 0, 0, 0, pts, ends, flags, xs, ys)
+	return ogInto(b, glyf, g, 16384, 0, 0, 16384, 0, 0, 0, pts, ends, flags, xs, ys)
 }
 
 func OgPointCount(pts *port.Cells) int32 {

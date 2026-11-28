@@ -1357,14 +1357,11 @@ pub fn tp_para_shape_langs(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: 
                 rtl_run = 1;
             }
         }
-        if rtl_run == 1 {
-            bd_mirror_brackets(cps, levels, start, end, sub);
-        } else {
-            let mut c: i32 = start;
-            while c < end {
-                crate::port::cells_push(sub, crate::port::cells_at(cps, c));
-                c += 1;
-            }
+        // L4's mirroring is the shaper's (B16), as HarfBuzz's is.
+        let mut c: i32 = start;
+        while c < end {
+            crate::port::cells_push(sub, crate::port::cells_at(cps, c));
+            c += 1;
         }
         if psize > 0 {
             den = tf_upem(memo, f);
@@ -1791,15 +1788,15 @@ pub(crate) fn tp_flow_el(boxes: &mut crate::port::Cells, up: &mut crate::port::C
     return -1;
 }
 pub(crate) fn tp_vertical_lr(t: &[u8], rows: &mut crate::port::Cells, el: i32, orient: &mut crate::port::Cells) -> i32 {
-    // 1 for a paragraph the text pass sets vertically (`orient`) in
-    // `vertical-lr`, whose lines painting turns one at a time.
+    // 1 for a paragraph the text pass sets vertically (`orient`), whose
+    // line bands painting reads: `vertical-lr` turns its lines one at a
+    // time, and every vertical mode draws a line's decoration strokes
+    // with the fragment that holds the line (B16), which the bands' stroke
+    // counts say.
     if crate::port::cells_len(orient) == 0 {
         return 0;
     }
-    if ut_writing_mode(t, rows, el) == wm_vertical_lr() {
-        return 1;
-    }
-    return 0;
+    return 1;
 }
 pub(crate) fn tp_emphasis_marks(cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, emph: &mut crate::port::Cells, erow: i32, tb: i32, i: i32, lx: i32, ly: i32, stretch: i32, tsize: i32, ecolour: i32, vertical: i32, vis: &mut crate::port::Cells, mut eext: &mut crate::port::Cells, mut run: &mut crate::port::Cells, mut metadata: &mut crate::port::Cells, mut vflags: &mut crate::port::Cells) -> i32 {
     // B14: box `tb`'s emphasis marks on line `i`, after its glyphs: one
@@ -2108,7 +2105,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                 crate::port::cells_drop(vflags, 0);
                 crate::port::cells_drop(vbands, 0);
                 while i < count {
-                    // B9: `vertical-lr`'s LINE BANDS, each line's top and
+                    // B9: A VERTICAL LINE'S BANDS (B16: every mode), each line's top and
                     // height in the frame and how many decoration strokes
                     // the lines up to it drew, for painting's per-line turn.
                     if vlr == 1 {
@@ -2322,6 +2319,28 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
         k += 1;
     }
     el_restore(ellipsis_plan, buf);
+    return 0;
+}
+pub(crate) fn tp_shared_cluster(buf: &mut crate::port::Cells) -> i32 {
+    // 1 when two drawn glyphs share a cluster: a base and its mark, or
+    // a precomposed character the font draws decomposed (`é` as `e`
+    // and a combining acute). A CMap gives each glyph one string, so
+    // each copies the cluster's first character (`pa-span`, D854) and
+    // the second copies it again; the paint path's ActualText says the
+    // cluster's characters once (B16), as it does for a syllable.
+    let n: i32 = sh_buffer_len(buf);
+    let mut i: i32 = 0;
+    let mut last: i32 = -1;
+    while i < n {
+        if sh_hidden_at(buf, i) == 0 {
+            let c: i32 = sh_cluster_at(buf, i);
+            if c == last {
+                return 1;
+            }
+            last = c;
+        }
+        i += 1;
+    }
     return 0;
 }
 pub(crate) fn tp_indic_source(faces: &[&[u8]], scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells) -> i32 {
@@ -2696,6 +2715,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     if feature_mode == 0 {
         feature_mode = tp_indic_source(faces, scripts, chface);
+    }
+    if feature_mode == 0 {
+        feature_mode = tp_shared_cluster(buf);
     }
     // EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
     // INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE

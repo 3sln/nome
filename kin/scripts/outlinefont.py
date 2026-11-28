@@ -37,16 +37,23 @@ OUT = os.path.join(EXTRA, "outlines.txt")
 
 # What nome refuses, and why. `og-depth` is 8: the root sits at depth 0 and
 # each component is one deeper, so a chain of nine composites is one too
-# many. A scaled, sheared or point-matched component is refused at any
-# depth -- no real font in test/fonts has one, which is why
-# kin/scripts/compositefont.py builds a font that does.
+# many. A point-matched component is refused at any depth; a scaled or
+# sheared one is drawn (B16). No real font in test/fonts has either, which
+# is why kin/scripts/compositefont.py builds fonts that do.
 OG_DEPTH = 8
 
 # The small fonts get every glyph's points written out; a large font gets a
 # spread of them and its first few composites, which is enough to say WHERE
 # a difference is. Every glyph of every font is covered by a digest row
 # regardless -- the points rows are for diagnosis, not for coverage.
-FULL = {"LookupsLatin", "SubsetLatin", "Composites"}
+FULL = {"LookupsLatin", "SubsetLatin", "Composites", "Transforms"}
+
+# THE FONTS THE CORPUS COVERS, named: test/fonts has grown past the six this
+# corpus was written over, and a regeneration for one new font must not
+# rewrite two megabytes for forty (B16 added Transforms).
+CORPUS = {"JoinOrderArabic", "LiberationSansBold", "LookupsLatin",
+          "NotoSansArabicSubset", "SubsetLatin", "VerticalLatin",
+          "Composites", "Transforms"}
 SPREAD = 97
 COMPOSITES = 30
 
@@ -74,6 +81,7 @@ def digest(coords, flags):
 def main(argv):
     try:
         from fontTools.ttLib import TTFont
+        from fontTools.misc.roundTools import otRound
     except ImportError:
         print("  SKIP fontTools is not installed")
         return 0
@@ -95,7 +103,7 @@ def main(argv):
     def sources():
         for d in (FONTS, EXTRA):
             for n in sorted(os.listdir(d)):
-                if n.endswith(".ttf"):
+                if n.endswith(".ttf") and n[:-4] in CORPUS:
                     yield os.path.join(d, n)
 
     def verdict(glyf, name, depth=0):
@@ -107,8 +115,8 @@ def main(argv):
         if depth + 1 > OG_DEPTH:
             return "too-deep"
         for c in g.components:
-            if getattr(c, "transform", None) is not None:
-                return "unsupported"
+            # A scaled or sheared component is drawn since B16; a
+            # point-matched one is still refused.
             if hasattr(c, "firstPt"):
                 return "unsupported"
         for c in g.components:
@@ -139,7 +147,9 @@ def main(argv):
                 refused += 1
                 continue
             coords, ends, flags = g.getCoordinates(glyf)
-            coords = list(coords)
+            # A transformed component's points are fractions; nome rounds
+            # the exact value half up, which is otRound (B16).
+            coords = [(otRound(x), otRound(y)) for x, y in coords]
             flags = list(flags)
             ends = list(ends)
             points += len(coords)

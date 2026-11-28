@@ -29,21 +29,22 @@
 ;;
 ;; A COMPOSITE GLYPH IS OTHER GLYPHS MOVED. `a-acute` is `a` and `acute`
 ;; with an offset, which is why a font with two hundred accented letters is
-;; not two hundred outlines. The components may in principle be scaled or
-;; sheared or aligned by matching a point to a point; NONE OF THE FONTS IN
-;; `test/fonts` DOES ANY OF THAT -- 2,817 components across five fonts, every
-;; one a plain offset -- so those forms answer `og-unsupported` rather than
-;; being implemented against nothing. Code with no corpus is code that is
-;; wrong and does not know it.
+;; not two hundred outlines. The components may be scaled or sheared
+;; (B16: a scale, an x and y scale or a two-by-two matrix, composed down the
+;; nesting -- `Composites.ttf`'s `scaled`, `xyscaled`, `sheared`, `scaledoff`
+;; and `nestscaled` against fontTools; no font in `test/fonts` has one, a
+;; pack face may) or aligned by matching a point to a point, which still
+;; answers `og-unsupported`: no font here has one, and code with no corpus is
+;; code that is wrong and does not know it.
 (ns nome.outline
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
             [nome.port :refer [blob-len blob-u8 blob-u16 blob-i16
                                cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.cmap :refer [table-offset]]
             [nome.metrics :refer [index-to-loc-format glyph-count]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot bit-and]]))
+                              + - * < > <= >= == != quot bit-and and]]))
 
 (defn ^:pub ^I32 og-ok [] (return 0))
 (defn ^:pub ^I32 og-no-glyf []
@@ -316,7 +317,23 @@
           (set i (+ i 1))))
     (return p)))
 
-(defn ^I32 og-simple [^Blob b ^I32 head ^I32 nc ^I32 dx ^I32 dy
+(defn ^I32 og-place [^I32 a ^I32 c ^I32 e ^I32 x ^I32 y]
+  (comment "One coordinate of a point under a component's transform: `a`")
+  (comment "and `c` are F2Dot14, `e` the offset in 16384ths, and the exact")
+  (comment "value rounds half up (fontTools' otRound). The identity, 16384")
+  (comment "and nought, is the point plus the offset.")
+  (let [^I64 n (+ (+ (* (i64 a) (i64 x)) (* (i64 c) (i64 y))) (+ (i64 e) (i64 8192)))]
+    (if (>= n (i64 0))
+      (return (i32 (quot n (i64 16384)))))
+    (return (- 0 (i32 (quot (- (i64 16383) n) (i64 16384)))))))
+
+(defn ^I32 og-mul [^I32 p ^I32 q ^I32 r ^I32 t]
+  (comment "`p q + r t` in F2Dot14, rounded as `og-place` rounds: one entry")
+  (comment "of the product of two component matrices.")
+  (return (og-place p r 0 q t)))
+
+(defn ^I32 og-simple [^Blob b ^I32 head ^I32 nc ^I32 ma ^I32 mb ^I32 mc ^I32 md
+                      ^I32 dx ^I32 dy
                       ^:mut ^Cells pts ^:mut ^Cells ends
                       ^:mut ^Cells flags ^:mut ^Cells xs ^:mut ^Cells ys]
   (comment "One simple glyph, appended to whatever is already in `pts` and")
@@ -344,8 +361,8 @@
               (return (og-truncated)))
             (let [^:mut ^I32 i 0]
               (while (< i n)
-                (do (cells-push pts (+ (cells-at xs i) dx))
-                    (cells-push pts (+ (cells-at ys i) dy))
+                (do (cells-push pts (og-place ma mc dx (cells-at xs i) (cells-at ys i)))
+                    (cells-push pts (og-place mb md dy (cells-at xs i) (cells-at ys i)))
                     (if (!= (bit-and (cells-at flags i)
                                      (og-flag-on-curve)) 0)
                       (cells-push pts 1)
@@ -379,11 +396,20 @@
 (defn ^I32 og-xy-scale [] (return 64))
 (defn ^I32 og-two-by-two [] (return 128))
 
-(defn ^I32 og-into [^Blob b ^I32 glyf ^I32 which ^I32 dx ^I32 dy ^I32 depth
+(defn ^I32 og-f2dot14 [^Blob b ^I32 at]
+  (return (og-i16 b at)))
+
+(defn ^I32 og-scaled-offset [] (return 2048))
+(defn ^I32 og-unscaled-offset [] (return 4096))
+
+(defn ^I32 og-into [^Blob b ^I32 glyf ^I32 which ^I32 ma ^I32 mb ^I32 mc ^I32 md
+                    ^I32 dx ^I32 dy ^I32 depth
                     ^:mut ^Cells pts ^:mut ^Cells ends ^:mut ^Cells flags
                     ^:mut ^Cells xs ^:mut ^Cells ys]
-  (comment "One glyph's contours, appended to what is already there, moved")
-  (comment "by the offsets accumulated on the way down.")
+  (comment "One glyph's contours, appended to what is already there, under")
+  (comment "the transform accumulated on the way down: `x' = ma x + mc y +")
+  (comment "dx`, `y' = mb x + md y + dy`, the matrix F2Dot14 and the offsets")
+  (comment "in 16384ths, so a scaled parent's offsets stay exact.")
   (if (> depth (og-depth))
     (return (og-too-deep)))
   (if (< which 0)
@@ -399,7 +425,7 @@
     (let [^I32 head (+ glyf from)
           ^I32 nc (og-i16 b (+ glyf from))]
       (if (> nc 0)
-        (return (og-simple b head nc dx dy pts ends flags xs ys)))
+        (return (og-simple b head nc ma mb mc md dx dy pts ends flags xs ys)))
       (let [^:mut ^I32 p (+ head 10)
             ^:mut ^I32 going 1]
         (while (== going 1)
@@ -415,14 +441,12 @@
                 (comment "assembled, and no font here has one.")
                 (if (== (bit-and fl (og-args-xy)) 0)
                   (return (og-unsupported)))
-                (if (!= (bit-and fl (og-scale)) 0)
-                  (return (og-unsupported)))
-                (if (!= (bit-and fl (og-xy-scale)) 0)
-                  (return (og-unsupported)))
-                (if (!= (bit-and fl (og-two-by-two)) 0)
-                  (return (og-unsupported)))
                 (let [^:mut ^I32 ax 0
-                      ^:mut ^I32 ay 0]
+                      ^:mut ^I32 ay 0
+                      ^:mut ^I32 ka 16384
+                      ^:mut ^I32 kb 0
+                      ^:mut ^I32 kc 0
+                      ^:mut ^I32 kd 16384]
                   (if (!= (bit-and fl (og-arg-words)) 0)
                     (do (if (== (og-fits b p 4) 0)
                           (return (og-truncated)))
@@ -434,11 +458,47 @@
                         (set ax (og-i8 b p))
                         (set ay (og-i8 b (+ p 1)))
                         (set p (+ p 2))))
-                  (let [^I32 bad (og-into b glyf glyph (+ dx ax) (+ dy ay)
-                                          (+ depth 1) pts ends flags xs
-                                          ys)]
-                    (if (!= bad (og-ok))
-                      (return bad))))
+                  (comment "`WE_HAVE_A_SCALE` is one F2Dot14 for both axes,")
+                  (comment "`WE_HAVE_AN_X_AND_Y_SCALE` two, and")
+                  (comment "`WE_HAVE_A_TWO_BY_TWO` four: xscale, scale01,")
+                  (comment "scale10, yscale, which is `x' = xscale x +")
+                  (comment "scale10 y`, `y' = scale01 x + yscale y`.")
+                  (if (!= (bit-and fl (og-scale)) 0)
+                    (do (if (== (og-fits b p 2) 0) (return (og-truncated)))
+                        (set ka (og-f2dot14 b p)) (set kd ka) (set p (+ p 2))))
+                  (if (!= (bit-and fl (og-xy-scale)) 0)
+                    (do (if (== (og-fits b p 4) 0) (return (og-truncated)))
+                        (set ka (og-f2dot14 b p)) (set kd (og-f2dot14 b (+ p 2)))
+                        (set p (+ p 4))))
+                  (if (!= (bit-and fl (og-two-by-two)) 0)
+                    (do (if (== (og-fits b p 8) 0) (return (og-truncated)))
+                        (set ka (og-f2dot14 b p)) (set kb (og-f2dot14 b (+ p 2)))
+                        (set kc (og-f2dot14 b (+ p 4))) (set kd (og-f2dot14 b (+ p 6)))
+                        (set p (+ p 8))))
+                  (comment "THE OFFSET IS NOT SCALED unless the component says")
+                  (comment "`SCALED_COMPONENT_OFFSET` and not")
+                  (comment "`UNSCALED_COMPONENT_OFFSET` (Microsoft's default,")
+                  (comment "and fontTools' and FreeType's).")
+                  (let [^:mut ^I32 ox (* ax 16384)
+                        ^:mut ^I32 oy (* ay 16384)]
+                    (if (and (!= (bit-and fl (og-scaled-offset)) 0)
+                             (== (bit-and fl (og-unscaled-offset)) 0))
+                      (do (set ox (+ (* ka ax) (* kc ay)))
+                          (set oy (+ (* kb ax) (* kd ay)))))
+                    (comment "THE PARENT'S TRANSFORM AFTER THE COMPONENT'S:")
+                    (comment "the product of the matrices, and the")
+                    (comment "component's offset carried through the parent's.")
+                    (let [^I32 na (og-mul ma ka mc kb)
+                          ^I32 nb (og-mul mb ka md kb)
+                          ^I32 nc2 (og-mul ma kc mc kd)
+                          ^I32 nd (og-mul mb kc md kd)
+                          ^I32 ne (+ dx (og-place ma mc 0 ox oy))
+                          ^I32 nf (+ dy (og-place mb md 0 ox oy))]
+                      (let [^I32 bad (og-into b glyf glyph na nb nc2 nd ne nf
+                                              (+ depth 1) pts ends flags xs
+                                              ys)]
+                        (if (!= bad (og-ok))
+                          (return bad))))))
                 (if (== (bit-and fl (og-more)) 0)
                   (set going 0))))))))
   (return (og-ok)))
@@ -455,7 +515,7 @@
   (if (== (og-ready b) 0)
     (return (og-no-glyf)))
   (let [^I32 glyf (og-table b (og-tag-glyf) 0)]
-    (return (og-into b glyf g 0 0 0 pts ends flags xs ys))))
+    (return (og-into b glyf g 16384 0 0 16384 0 0 0 pts ends flags xs ys))))
 
 (defn ^:pub ^I32 og-point-count [^Cells pts]
   (return (quot (cells-len pts) 3)))

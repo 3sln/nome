@@ -3,6 +3,7 @@
 
 use crate::nome::bctable::*;
 use crate::nome::bptable::*;
+use crate::nome::mgtable::*;
 use crate::nome::mirrortable::*;
 
 pub fn bc_l() -> i32 {
@@ -222,6 +223,27 @@ pub fn bd_mirrored(cp: i32, level: i32) -> i32 {
         return 0;
     }
     return mr_class_of(cp);
+}
+pub fn bd_mirror_glyph(cp: i32) -> i32 {
+    // `Bidi_Mirroring_Glyph` of `cp`, or -1 where BidiMirroring.txt
+    // lists none. 438 pairs, binary-searched.
+    if cp < 40 {
+        return -1;
+    }
+    let mut lo: i32 = 0;
+    let mut hi: i32 = 438 - 1;
+    while lo <= hi {
+        let mid: i32 = lo + ((hi - lo) / 2);
+        let here: i32 = MG_ROWS[(mid * 2 + 0) as usize];
+        if cp < here {
+            hi = mid - 1;
+        } else if cp > here {
+            lo = mid + 1;
+        } else {
+            return MG_ROWS[(mid * 2 + 1) as usize];
+        }
+    }
+    return -1;
 }
 pub fn bd_paragraphs(cps: &mut crate::port::Cells, types: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // P1: the paragraphs of a text, as `[start, end)` pairs in `out`.
@@ -1229,10 +1251,10 @@ pub fn bp_raw_pair(cp: i32) -> i32 {
     }
     return BP_ROWS[(row * 5 + 4) as usize];
 }
-pub fn bd_mirror_brackets(cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells) -> i32 {
-    // `cps[from, to)` onto `out`, each paired bracket at an ODD level
-    // replaced by the bracket it pairs with. `levels` is indexed as
-    // `cps` is. Answers how many were replaced.
+pub fn bd_mirror_run(cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `cps[from, to)` onto `out`, each mirrored character at an ODD
+    // level replaced by its Bidi_Mirroring_Glyph. `levels` is indexed
+    // as `cps` is. Answers how many were replaced.
     crate::port::cells_drop(out, 0);
     let mut i: i32 = from;
     let mut n: i32 = 0;
@@ -1240,7 +1262,7 @@ pub fn bd_mirror_brackets(cps: &mut crate::port::Cells, levels: &mut crate::port
         let cp: i32 = crate::port::cells_at(cps, i);
         let mut put: i32 = cp;
         if bd_mirrored(cp, crate::port::cells_at(levels, i)) == 1 {
-            let pair: i32 = bp_raw_pair(cp);
+            let pair: i32 = bd_mirror_glyph(cp);
             if pair >= 0 {
                 put = pair;
                 n += 1;

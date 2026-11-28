@@ -351,13 +351,10 @@ public static class Cssshape {
         Fontfeatures.FfCopy(wanted, want);
         int capmode = CsCaps(font, script, caps, want);
         Fontfeatures.FfLow(t, Usedtext.UtFrom(t, rows, el, 141), Usedtext.UtTo(t, rows, el, 141), want);
-        if (rtl == 1) {
-            Bidi.BdMirrorBrackets(cps, levels, start, end, raw);
-        } else {
-            while (i < end) {
-                nome.Port.CellsPush(raw, nome.Port.CellsAt(cps, i));
-                i += 1;
-            }
+        // L4's mirroring is the shaper's (B16), as HarfBuzz's is.
+        while (i < end) {
+            nome.Port.CellsPush(raw, nome.Port.CellsAt(cps, i));
+            i += 1;
         }
         i = 0;
         // NO CAPS, NO MAPPING (R3): every character's mode and code is
@@ -461,11 +458,7 @@ public static class Cssshape {
         nome.Port.Cells unit = nome.Port.NewCells();
         nome.Port.Cells ubuf = nome.Port.NewCells();
         int first = Shape.ShBufferLen(buf);
-        if (rtl == 1) {
-            Bidi.BdMirrorBrackets(cps, levels, from, to, sub);
-        } else {
-            nome.Port.CellsAppend(sub, cps, from, to - from);
-        }
+        nome.Port.CellsAppend(sub, cps, from, to - from);
         Wordcache.WcShapeAppendX(font, face, sub, script, otLang, want, part, norm, work, plan, rtl, pd, wc, Wordcache.WcCutSpace(), unit, ubuf, buf, from, sizes, den, face, precision);
         if (Shape.ShSyllabicScript(script) == 1) {
             while (first < Shape.ShBufferLen(buf)) {

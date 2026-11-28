@@ -59,6 +59,8 @@ import (
 	"nome/segthai"
 	"crypto/sha256"
 	"nome/cssshape"
+	"nome/cff"
+	"nome/svgtextpath"
 	"nome/script"
 	"nome/shape"
 	"nome/textfaces"
@@ -13885,7 +13887,9 @@ func main() {
 				pr.DisplayList(g, d, 0, tape)
 				var ops []string
 				for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
-					if displaylist.DlOp(tape, at) == displaylist.DlGlyphs() {
+					// B16: a cluster of two glyphs (this font's beh is a body
+					// and a dot) is drawn under its ActualText, opcode 29.
+					if op := displaylist.DlOp(tape, at); op == displaylist.DlGlyphs() || op == 29 {
 						for k := int32(0); k < displaylist.DlGlyphCount(tape, at); k++ {
 							ops = append(ops, fmt.Sprint(displaylist.DlGlyphId(tape, at, k), "@",
 								displaylist.DlGlyphX(tape, at, k)))
@@ -16952,6 +16956,56 @@ func main() {
           check("B9 complex scripts: "+r.name, svgGlyphs(r.body), r.want)
         }
       }
+      // B16: A CID-KEYED CFF GLYPH IS DRAWN WHERE NOME PATHS TEXT ITSELF
+      // (outline SVG text, `svgtextpath`; shadows read the same `cz-glyph`).
+      // Its local Subrs are its Font DICT's, chosen by FDSelect: glyph 28
+      // (`x`, Font DICT 10) calls one, and at HEAD `cz-open` found only the
+      // Top DICT's Private DICT -- none in a CID-keyed font -- so the call
+      // failed and nothing was drawn. 18 segments is fontTools' count
+      // (test/cff/paths.txt).
+      {
+        font, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansCJKjpEmphasis.otf"))
+        if err != nil { panic(err) }
+        path := port.NewCells()
+        ok := svgtextpath.SxpGlyph(font, 28, 64*100, path)
+        check("B16 CID-keyed CFF: a glyph calling its Font DICT's Subrs is outlined", fmt.Sprint(ok, port.CellsLen(path) > 0), "1 true")
+        cst, segs := port.NewCells(), port.NewCells()
+        cff.CzOpen(font, cst)
+        code := cff.CzGlyph(font, cst, 28, segs, port.NewCells(), port.NewCells(), port.NewCells())
+        check("B16 CID-keyed CFF: and decodes to fontTools' 18 segments", fmt.Sprint(code, cff.CzSegments(segs)), "0 18")
+      }
+      // B16: A CLUSTER OF TWO GLYPHS COPIES ITS CHARACTERS ONCE. LookupsLatin
+      // draws `e` U+0301 as two glyphs of one cluster (32 and 54), and each
+      // glyph's CMap string was the cluster's first character (`pa-span`,
+      // D854): a reader copied `xeex`. The cluster is now under one
+      // ActualText of its own characters, as a syllable is; the plain `x`s
+      // around it are not, and nor is a paragraph of one glyph a cluster.
+      {
+        latin, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "LookupsLatin.ttf"))
+        if err != nil { panic(err) }
+        cfg := nomeapi.NewConfig()
+        cfg.BaseURL = "https://b16.test/"
+        cfg.Resolver("https", func(string) resources.Outcome {
+          return resources.Outcome{Kind: resources.Found, Bytes: latin}
+        })
+        e := nomeapi.New(cfg)
+        actual := func(text string) string {
+          html := `<style>@font-face{font-family:F;src:url(f.ttf)}body{margin:0;font:100px F}</style>` + text
+          ops := inflated(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
+          var got []string
+          for _, m := range regexp.MustCompile(`/ActualText <([0-9A-Fa-f]*)>`).FindAllSubmatch(ops, -1) {
+            wide, _ := hex.DecodeString(string(m[1]))
+            var units []uint16
+            for i := 2; i+1 < len(wide); i += 2 {
+              units = append(units, uint16(wide[i])<<8|uint16(wide[i+1]))
+            }
+            got = append(got, string(utf16.Decode(units)))
+          }
+          return strings.Join(got, "|")
+        }
+        check("B16 a base and its combining mark copy once", actual("xe\u0301x"), "e\u0301")
+        check("B16 and one glyph a cluster needs no ActualText", actual("ea"), "")
+      }
       // A reordered syllable's PDF text is its source, through ActualText.
       {
         bytesOf, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansJavaneseSubset.ttf"))
@@ -17523,12 +17577,31 @@ func main() {
       // A LINE ON A LATER PAGE: on a 300px medium the tall line starts page
       // two, its window shifted 8000 LU back, so its band is [0, 16000] and
       // its pivot moves by twice the shift: the ideograph at 8000 - 4000,
-      // the A's baseline at 16000 - 11488. (The first line's underline,
-      // which lies past that line's band, is held by page two's window as
-      // in `vertical-rl`: strokes are windowed by their extent, D987.)
+      // the A's baseline at 16000 - 11488.
       check("B9 vertical: a vertical-lr line on a later page turns about its shifted pivot",
         vpaint(ecjk, lrdoc("vertical-lr"), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64, Mode: wm.WmVerticalLr(), Dir: wm.WmLtr()}, true, 1),
-        "fill -8888..-8488,0..16000 fill 3112..3512,0..8000 92@4000,7040 fill 3112..3512,8000..12864 18r@4512,8000")
+        "fill 3112..3512,0..8000 92@4000,7040 fill 3112..3512,8000..12864 18r@4512,8000")
+      // B16: AN UNDERLINE PAST ITS LINE'S BAND IS ITS LINE'S. The first
+      // line's underline lies 8488..8888 LU from its over edge, past the
+      // 8000 LU band the 125px font fills, so windowed by its extent it was
+      // page two's (D987), drawn there at -8888..-8488, off the page, and
+      // missing from page one. It is drawn with its line, on page one: at
+      // -888..-488 as on the tall medium above. In `vertical-rl` the first
+      // line's band is [11200, 19200] at the page's right edge, its
+      // underline 19200 - 8888 .. 19200 - 8488 = 10312..10712; at HEAD page
+      // two drew it (at 18312, its window's shift) with the third line's,
+      // and page one drew the tall line's `A` stroke instead. The bands that
+      // say which line a stroke is on are now recorded in every vertical
+      // mode, not only `vertical-lr`.
+      check("B16 vertical: a vertical-lr underline past its line's band is drawn on its line's page",
+        vpaint(ecjk, lrdoc("vertical-lr"), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64, Mode: wm.WmVerticalLr(), Dir: wm.WmLtr()}, true, 0),
+        "fill -888..-488,0..16000 82@0,7040 85@0,15040")
+      check("B16 vertical: a vertical-rl underline past its line's band is drawn on its line's page",
+        vpaint(ecjk, lrdoc("vertical-rl"), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}, true, 0),
+        "fill 10312..10712,0..16000 82@11200,7040 85@11200,15040")
+      check("B16 vertical: and not on the next page's",
+        vpaint(ecjk, lrdoc("vertical-rl"), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}, true, 1),
+        "fill 6312..6712,0..8000 92@7200,7040 fill 6312..6712,8000..12864 18r@7712,8000")
       // A LINE MOVED PAST A FLOAT keeps its band: the float spans the
       // whole inline size and is 100px (6400 LU) thick, so the lines (its
       // drop, `cum`) start at 6400 and 14400 -- as in `vertical-rl`, from
@@ -17668,7 +17741,9 @@ func main() {
         pr.DisplayList(ceng, d, 0, tape)
         var out []string
         for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
-          if displaylist.DlOp(tape, at) != displaylist.DlGlyphs() { continue }
+          // B16: a Hangul syllable this face draws as jamo is a cluster of
+          // several glyphs, drawn under its ActualText (opcode 29).
+          if op := displaylist.DlOp(tape, at); op != displaylist.DlGlyphs() && op != 29 { continue }
           for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
             out = append(out, fmt.Sprintf("%d@%d,%d", displaylist.DlGlyphId(tape, at, g), displaylist.DlGlyphX(tape, at, g), displaylist.DlGlyphY(tape, at, g)))
           }
@@ -18056,8 +18131,10 @@ func main() {
     // B14 THAI SEGMENTATION (UAX #14 SA): NotoSansThaiSubset.ttf, a run of
     // Thai broken where ICU's word iterator breaks it (Intl.Segmenter in
     // Node 24: ภาษา|ไทย|เป็น|ภาษา|ที่|มี|ระดับ|เสียง), the lines read back
-    // with pdftotext (which reads this subset's marks back as other
-    // letters: เป็น as เปปน -- the breaks are what is checked).
+    // with pdftotext. (Until B16 it read this subset's marks back as their
+    // bases' letters, เป็น as เปปน: a base and its mark share a cluster and
+    // each glyph's CMap string was the cluster's first character, D854; the
+    // cluster is now under one ActualText.)
     if filter == "" || strings.Contains("B14 Thai", filter) {
       if need("pdftotext", "B14 Thai: a run of Thai breaks between dictionary words") {
         tfont, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansThaiSubset.ttf"))
@@ -18079,13 +18156,13 @@ func main() {
         }
         thai := "ภาษาไทยเป็นภาษาที่มีระดับเสียง"
         check("B14 Thai: a run of Thai breaks between dictionary words",
-          tlines(200*64, "", thai), "ภาษาไทย|เปปนภาษาททมท|ระดดบเสทยง")
+          tlines(200*64, "", thai), "ภาษาไทย|เป็นภาษาที่มี|ระดับเสียง")
         check("B14 Thai: a narrower line breaks at every word",
-          tlines(90*64, "", thai), "ภาษา|ไทย|เปปน|ภาษา|ททมท|ระดดบ|เสทยง")
+          tlines(90*64, "", thai), "ภาษา|ไทย|เป็น|ภาษา|ที่มี|ระดับ|เสียง")
         check("B14 Thai: min-content is the longest word",
-          tlines(2000*64, "div{width:min-content}", "<div>"+thai+"</div>"), "ภาษา|ไทย|เปปน|ภาษา|ทท|มท|ระดดบ|เสทยง")
+          tlines(2000*64, "div{width:min-content}", "<div>"+thai+"</div>"), "ภาษา|ไทย|เป็น|ภาษา|ที่|มี|ระดับ|เสียง")
         check("B14 Thai: word-break: keep-all does not stop a dictionary break",
-          tlines(200*64, "body{word-break:keep-all}", thai), "ภาษาไทย|เปปนภาษาททมท|ระดดบเสทยง")
+          tlines(200*64, "body{word-break:keep-all}", thai), "ภาษาไทย|เป็นภาษาที่มี|ระดับเสียง")
       }
     }
 
@@ -18189,7 +18266,7 @@ func main() {
           wbr("NotoSansLaoSubset.ttf", "lo", laoWords))
         check("B14 SEA segmentation: a registered Thai list answers before the built-in one",
           lines("NotoSansThaiSubset.ttf", "th", "ภาษาไทยเป็นภาษา", reg("th", []byte("ภาษาไทย\nเป็น\nภาษา\n"))),
-          "ภาษาไทย|เปปน|ภาษา")
+          "ภาษาไทย|เป็น|ภาษา")
         check("B14 SEA segmentation: registering ICU's Thai list breaks as the built-in table does",
           lines("NotoSansThaiSubset.ttf", "th", "ภาษาไทยเป็นภาษาที่มีระดับเสียง", reg("th", thaiw)),
           lines("NotoSansThaiSubset.ttf", "th", "ภาษาไทยเป็นภาษาที่มีระดับเสียง", nil))

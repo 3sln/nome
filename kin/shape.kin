@@ -24,6 +24,7 @@
             [nome.port :refer [blob-len cells-len cells-at cells-push cells-set cells-drop cells-append]]
             [nome.fontbytes :refer [fb-u16]]
             [nome.cmap :refer [table-offset glyph-for]]
+            [nome.bidi :refer [bd-mirror-glyph]]
             [nome.metrics :refer [advance]]
             [nome.lu :refer [lu-scale]]
             [nome.normalize :refer [nz-ccc-of nz-composite nz-decompose-one]]
@@ -118,6 +119,8 @@
 
 (defn ^:pub ^I32 sh-mask-global [] (return 1))
 
+(defn ^I32 sh-mask-rtlm [] (return 256))
+
 (defn ^I32 sh-mask-for-action [^I32 action]
   (comment "The bit for one of the seven joining features, or none for a")
   (comment "glyph that is not part of a join. HarfBuzz's action order is")
@@ -137,6 +140,18 @@
   (comment "eight comparisons rather than one instruction -- and the masks")
   (comment "are sums of distinct powers of two, so adding them is the same as")
   (comment "or-ing them.")
+  (comment "The common case, a global lookup on a glyph every global lookup")
+  (comment "reaches, is answered by the first bit alone.")
+  (if (== (rem lookup-mask 2) 1)
+    (if (== (rem glyph-mask 2) 1)
+      (return 1)))
+  (comment "A LOOKUP OF `rtlm` ALONE (B16) has the ninth bit and no other, and")
+  (comment "reaches a glyph of a right-to-left run whose character was not")
+  (comment "replaced by its Bidi_Mirroring_Glyph. The syllabic shapers use")
+  (comment "the ninth bit of their own masks for other things and never with")
+  (comment "it alone, so it is matched only here.")
+  (if (== (rem lookup-mask 512) (sh-mask-rtlm))
+    (return (sh-bit glyph-mask (sh-mask-rtlm))))
   (let [^:mut ^I32 bit 1
         ^:mut ^I32 hit 0]
     (while (<= bit 128)
@@ -642,8 +657,10 @@
 (defn ^I32 sh-plan-mask [^Cells plan ^I32 i]
   (return (cells-at plan (+ (* i 3) 2))))
 
+(declarefn sh-add-forced)
+
 (defn ^I32 sh-plan-w [^Blob b ^I32 tbl ^I32 script ^I32 lang ^Cells want
-                          ^:mut ^Cells out ^:mut ^Cells where]
+                          ^:mut ^Cells out ^:mut ^Cells where ^I32 mir]
   (comment "The plan for a script, a language and a set of feature tags, as")
   (comment "(stage, lookup, mask) triples.")
   (comment "")
@@ -669,14 +686,25 @@
         (while (< i n)
           (do (let [^I32 idx (fb-u16 b (+ (+ ls 6) (* i 2)))]
                 (sh-add-feature b tbl idx want out where 0))
-              (set i (+ i 1)))))))
+              (set i (+ i 1)))))
+      (comment "A RIGHT-TO-LEFT RUN TAKES `rtla` everywhere and `rtlm` on the")
+      (comment "glyphs whose characters were not mirrored by substitution")
+      (comment "(HarfBuzz's `hb_ot_mirror_chars` and its rtlm mask; B16).")
+      (if (== mir 1)
+        (do (sh-add-forced b tbl ls 1920232545 0 (sh-mask-global) want out where)   ; rtla
+            (sh-add-forced b tbl ls 1920232557 0 (sh-mask-rtlm) want out where))))) ; rtlm
   (sh-sort-plan out)
   (return 0))
 
 (defn ^:pub ^I32 sh-plan [^Blob b ^I32 tbl ^I32 script ^I32 lang ^Cells want ^:mut ^Cells out]
   (let [^Cells where (new-cells)]
     (sh-where-start where)
-    (return (sh-plan-w b tbl script lang want out where))))
+    (return (sh-plan-w b tbl script lang want out where 0))))
+
+(defn ^I32 sh-plan-mirror [^Blob b ^I32 tbl ^I32 script ^I32 lang ^Cells want ^:mut ^Cells out ^I32 mir]
+  (let [^Cells where (new-cells)]
+    (sh-where-start where)
+    (return (sh-plan-w b tbl script lang want out where mir))))
 
 (defn ^:pub ^I32 sh-tag-arab [] (return 1634885986))
 
@@ -732,7 +760,7 @@
       ;; stage 0 and 1: the ones every shaper gets, before the joining work
       (sh-add-forced b tbl ls 1920365166 0 (sh-mask-global) want out where)   ; rvrn
       (sh-add-forced b tbl ls 1920232545 1 (sh-mask-global) want out where)   ; rtla
-      (sh-add-forced b tbl ls 1920232557 1 (sh-mask-global) want out where)   ; rtlm
+      (sh-add-forced b tbl ls 1920232557 1 (sh-mask-rtlm) want out where)     ; rtlm
       (sh-add-forced b tbl ls 1937007464 1 (sh-mask-global) want out where)   ; stch
       ;; stage 2: the ones that must run before anything looks at shapes
       (sh-add-forced b tbl ls 1667460464 2 (sh-mask-global) want out where)   ; ccmp
@@ -5407,7 +5435,8 @@
 
 (defn ^I32 sh-generic-gsub [^Blob b ^I32 gsub ^Cells cps ^Cells norm
                              ^I32 script ^I32 lang ^Cells want ^I32 flip
-                             ^:mut ^Cells work ^:mut ^Cells plan ^:mut ^Cells buf]
+                             ^:mut ^Cells work ^:mut ^Cells plan ^:mut ^Cells buf
+                             ^I32 mir ^Cells mflags]
   (cells-drop buf 0)
   (let [^I32 n (quot (cells-len norm) 2)
         ^:mut ^I32 i 0]
@@ -5445,11 +5474,31 @@
                       (if (>= a 8)
                         (sh-set-unsafe buf ji 1)))))
                 (set ji (+ ji 1)))))))
+  (if (== mir 1)
+    (let [^I32 mn (sh-buffer-len buf)
+          ^:mut ^I32 mi 0]
+      (while (< mi mn)
+        (do (let [^I32 cl (sh-cluster-at buf mi)]
+              (if (< cl (cells-len mflags))
+                (if (== (cells-at mflags cl) 1)
+                  (let [^I32 mold (sh-mask-at buf mi)]
+                    (sh-set-mask buf mi (+ mold (sh-mask-rtlm)))))))
+            (set mi (+ mi 1))))))
   (if (== script (sh-tag-arab))
     (sh-plan-arabic b gsub lang want plan)
-    (sh-plan b gsub script lang want plan))
+    (sh-plan-mirror b gsub script lang want plan mir))
   (sh-apply b gsub plan buf)
   (sh-reverse-subst b gsub plan buf)
+  (comment "`rtlm`'s bit is GSUB's alone: the bits above the low byte are")
+  (comment "synthesis codes to the CSS feature path (`pa-run-source-v`).")
+  (if (== mir 1)
+    (let [^I32 cn (sh-buffer-len buf)
+          ^:mut ^I32 ci 0]
+      (while (< ci cn)
+        (do (let [^I32 cold (sh-mask-at buf ci)]
+              (if (== (sh-bit cold (sh-mask-rtlm)) 1)
+                (sh-set-mask buf ci (- cold (sh-mask-rtlm)))))
+            (set ci (+ ci 1))))))
   (return 0))
 
 (defn ^I32 sh-flip-norm [^Cells norm ^:mut ^Cells out]
@@ -5512,10 +5561,47 @@
   (if (>= (sh-script-record b tbl (sh-tag-latn)) 0) (return 1))
   (return 0))
 
+(declarefn sh-shape-mirrored)
+
+(defn ^I32 sh-mirror-chars [^Blob b ^Cells cps ^:mut ^Cells out ^:mut ^Cells flags]
+  (comment "UAX #9 L4 for a right-to-left run, as HarfBuzz's")
+  (comment "`hb_ot_mirror_chars` does it: a character with a")
+  (comment "Bidi_Mirroring_Glyph the font has is replaced by it; every other")
+  (comment "character's flag is 1, which is the glyph `rtlm` may reach.")
+  (comment "Every character of the run is at its odd level, so the level")
+  (comment "test of `bd-mirrored` is the run's direction.")
+  (cells-drop out 0)
+  (cells-drop flags 0)
+  (let [^I32 n (cells-len cps)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 cp (cells-at cps i)
+            ^I32 m (bd-mirror-glyph cp)]
+        (if (and (>= m 0) (> (glyph-for b m) 0))
+          (do (cells-push out m) (cells-push flags 0))
+          (do (cells-push out cp) (cells-push flags 1)))
+        (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 sh-shape-native [^Blob b ^Cells cps ^I32 script ^I32 lang
                             ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
                             ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl
-                            ^I32 flip ^:mut ^Cells pd ^I32 f]
+                            ^I32 flip ^:mut ^Cells pd ^I32 f ^I32 mir]
+  (comment "`sh-shape-mirrored` over the run's characters, mirrored first")
+  (comment "when its direction is right to left (`mir`).")
+  (if (== mir 1)
+    (let [^Cells mcps (new-cells) ^Cells mflags (new-cells)]
+      (sh-mirror-chars b cps mcps mflags)
+      (return (sh-shape-mirrored b mcps script lang want buf norm work plan rtl
+                                 flip pd f 1 mflags))))
+  (let [^Cells noflags (new-cells)]
+    (return (sh-shape-mirrored b cps script lang want buf norm work plan rtl
+                               flip pd f 0 noflags))))
+
+(defn ^I32 sh-shape-mirrored [^Blob b ^Cells cps ^I32 script ^I32 lang
+                            ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
+                            ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl
+                            ^I32 flip ^:mut ^Cells pd ^I32 f ^I32 mir ^Cells mflags]
   (comment "THE SHAPER is HarfBuzz's `hb_ot_shaper_categorize` over the GSUB")
   (comment "script the font answers for: USE (`sh-use-langsys`), Indic for")
   (comment "the nine Indic scripts, Khmer always, Myanmar under `mym2`, Thai")
@@ -5589,7 +5675,7 @@
     (if (== kind 3) (sh-km-gsub b gsub ls norm want buf plan))
     (if (== kind 4) (sh-my-gsub b gsub ls norm want buf plan))
     (if (or (== kind 0) (== kind 5))
-      (sh-generic-gsub b gsub cps norm script lang want flip work plan buf))
+      (sh-generic-gsub b gsub cps norm script lang want flip work plan buf mir mflags))
     ;; THE ADVANCES COME FROM `hmtx` AND THEY COME AFTER SUBSTITUTION, because
     ;; a ligature's advance is the ligature's, not the sum of its parts.
     (let [^I32 gn (sh-buffer-len buf)
@@ -5628,7 +5714,7 @@
         ^I32 rtl (- dir flip)
         ^Cells none (new-cells)]
     (return (sh-shape-native b cps script lang want buf norm work plan rtl
-                             flip none -1))))
+                             flip none -1 dir))))
 
 (defn ^:pub ^I32 sh-shape-x [^Blob b ^Cells cps ^I32 script ^I32 lang
                              ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
@@ -5638,7 +5724,7 @@
   (let [^I32 flip (sh-flips script dir)
         ^I32 rtl (- dir flip)]
     (return (sh-shape-native b cps script lang want buf norm work plan rtl
-                             flip pd f))))
+                             flip pd f dir))))
 
 ;; A PARAGRAPH IS STORED IN LOGICAL ORDER AND DRAWN IN VISUAL ORDER (bidi S2).
 ;; Lines break over the characters, and `nome.para` reorders each line's glyphs
