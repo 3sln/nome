@@ -1200,6 +1200,18 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			pvi += 1
 		}
 	}
+	// B23: AND THE PAGE BORDER SECTION (`pcx-page-border-marker`),
+	// when some page box has a border or padding.
+	var pbd *port.Cells = port.NewCells()
+	var bdi int32 = 0
+	if margin.MgPageBorders(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, pbd) > 0 {
+		port.CellsPush(geo, pagectx.PcxPageBorderMarker())
+		port.CellsPush(geo, port.CellsLen(pbd)/pagectx.PcxPageBorderStride())
+		for bdi < port.CellsLen(pbd) {
+			port.CellsPush(geo, port.CellsAt(pbd, bdi))
+			bdi += 1
+		}
+	}
 	if flow == 1 {
 		var atape *port.Cells = port.NewCells()
 		var combined *port.Cells = port.NewCells()

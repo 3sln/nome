@@ -180,38 +180,64 @@ public final class Cssgradient {
         }
         return Vectorpath.vpError();
     }
-    public static int cgColor(byte[] b, nome.Port.Cells toks, int from, int to, nome.Port.Cells out) {
+    public static int cgColor(byte[] b, nome.Port.Cells toks, int from, int to, nome.Port.Cells out, nome.Port.Cells src) {
         nome.Port.Bytes raw = nome.Port.newBytes();
         nome.Port.Cells tt = nome.Port.newCells();
         int i = nome.Port.cellsAt(toks, from + 1);
         int end = cgFinish(toks, from, to);
+        nome.Port.Cells parsed = nome.Port.newCells();
         while (i < end) {
             nome.Port.bytesPush(raw, nome.Port.blobU8(b, i));
             i += 1;
         }
         byte[] bb = nome.Port.bytesBlob(raw);
         Csstokens.cssTokenize(tt, bb);
-        return Cssvalues.parseColor(out, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), bb, tt);
+        int kind = Cssvalues.parseColor(parsed, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), bb, tt);
+        if ((kind != Cssvalues.ckRgba()) && (kind != Cssvalues.ckSpace())) {
+            return 0;
+        }
+        int sp = Cssvalues.mixSrcSpace(parsed, 0);
+        if (sp < 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(src, sp);
+        nome.Port.cellsPush(src, Cssvalues.mixSrcComp(parsed, 0, 0));
+        nome.Port.cellsPush(src, Cssvalues.mixSrcComp(parsed, 0, 1));
+        nome.Port.cellsPush(src, Cssvalues.mixSrcComp(parsed, 0, 2));
+        nome.Port.cellsPush(src, Cssvalues.mixAlphaDown(nome.Port.cellsAt(parsed, 3)));
+        nome.Port.cellsPush(src, Cssvalues.mixSrcMask(parsed, 0));
+        nome.Port.cellsPush(src, -1);
+        Paintcolor.pcRgba(kind, parsed);
+        Svgasset.saCopy(parsed, 0, 4, out);
+        if (kind == Cssvalues.ckRgba()) {
+            return 1;
+        }
+        return 2;
     }
-    public static int cgStops(byte[] b, nome.Port.Cells toks, nome.Port.Cells parts, int first, int span, int conic, nome.Port.Cells ctx, nome.Port.Cells out) {
+    public static int cgStops(byte[] b, nome.Port.Cells toks, nome.Port.Cells parts, int first, int span, int conic, nome.Port.Cells ctx, nome.Port.Cells out, nome.Port.Cells src) {
         nome.Port.Cells raw = nome.Port.newCells();
         nome.Port.Cells given = nome.Port.newCells();
         nome.Port.Cells fixed = nome.Port.newCells();
         int i = first;
         int colors = 0;
         int previousHint = 1;
+        int modern = 1;
         while (i < (nome.Port.cellsLen(parts) / 2)) {
             int from = cgSkip(toks, nome.Port.cellsAt(parts, i * 2), nome.Port.cellsAt(parts, (i * 2) + 1));
             int end = nome.Port.cellsAt(parts, (i * 2) + 1);
             nome.Port.Cells rgba = nome.Port.newCells();
+            nome.Port.Cells row = nome.Port.newCells();
             if (from >= end) {
                 return 0;
             }
             int ce = cgEnd(toks, from, end);
-            int color = cgColor(b, toks, from, ce, rgba);
+            int color = cgColor(b, toks, from, ce, rgba, row);
             int pos = cgSkip(toks, ce, end);
             int count = 0;
-            if (color == Cssvalues.ckRgba()) {
+            if (color == 2) {
+                modern = 2;
+            }
+            if (color > 0) {
                 colors += 1;
                 previousHint = 0;
                 while ((count == 0) || (pos < end)) {
@@ -230,6 +256,7 @@ public final class Cssgradient {
                     nome.Port.cellsPush(given, v);
                     Svgasset.saCopy(rgba, 0, 3, raw);
                     nome.Port.cellsPush(raw, cgScale(nome.Port.cellsAt(rgba, 3), 65536, 100000));
+                    Svgasset.saCopy(row, 0, Mix.mxStride(), src);
                     nome.Port.cellsPush(raw, 0);
                     count += 1;
                     if (count > 2) {
@@ -252,6 +279,11 @@ public final class Cssgradient {
                 nome.Port.cellsPush(raw, 0);
                 nome.Port.cellsPush(raw, 0);
                 nome.Port.cellsPush(raw, 1);
+                int z = 0;
+                while (z < Mix.mxStride()) {
+                    nome.Port.cellsPush(src, 0);
+                    z += 1;
+                }
                 previousHint = 1;
             }
             i += 1;
@@ -269,7 +301,7 @@ public final class Cssgradient {
             Svgasset.saCopy(raw, i * 5, 5, out);
             i += 1;
         }
-        return 1;
+        return modern;
     }
     public static int cgPositionValue(byte[] b, int from, int to, int basis) {
         nome.Port.Cells toks = nome.Port.newCells();
@@ -396,7 +428,7 @@ public final class Cssgradient {
             head = 1;
         } else {
             int colorEnd = cgEnd(toks, from, end);
-            if (cgColor(b, toks, from, colorEnd, rgba) == Cssvalues.ckRgba()) {
+            if (cgColor(b, toks, from, colorEnd, rgba, nome.Port.newCells()) > 0) {
                 head = 0;
             } else {
                 head = 1;
@@ -562,6 +594,49 @@ public final class Cssgradient {
         nome.Port.cellsPush(out, alpha);
         return 0;
     }
+    public static int cgBlendIn(nome.Port.Cells stops, nome.Port.Cells src, int left, int right, int weight, int method, nome.Port.Cells out) {
+        nome.Port.Cells items = nome.Port.newCells();
+        int stride = Mix.mxStride();
+        nome.Port.Cells mapped = nome.Port.newCells();
+        Svgasset.saCopy(src, (left / 6) * stride, stride, items);
+        Svgasset.saCopy(src, (right / 6) * stride, stride, items);
+        Mix.mxStep(items, 0, 1, weight * 256, method);
+        int alpha = (nome.Port.cellsAt(items, 4) + 128) / 256;
+        if (alpha <= 0) {
+            int from = right;
+            if (nome.Port.cellsAt(stops, left + 4) > 0) {
+                from = left;
+            }
+            Svgasset.saCopy(stops, from + 1, 3, out);
+            nome.Port.cellsPush(out, 0);
+            return 0;
+        }
+        Gamut.gmSrgb(nome.Port.cellsAt(items, 0), nome.Port.cellsAt(items, 1), nome.Port.cellsAt(items, 2), nome.Port.cellsAt(items, 3), mapped);
+        nome.Port.cellsPush(out, Paintcolor.pcByte(nome.Port.cellsAt(mapped, 0)));
+        nome.Port.cellsPush(out, Paintcolor.pcByte(nome.Port.cellsAt(mapped, 1)));
+        nome.Port.cellsPush(out, Paintcolor.pcByte(nome.Port.cellsAt(mapped, 2)));
+        nome.Port.cellsPush(out, alpha);
+        return 0;
+    }
+    public static int cgMix(nome.Port.Cells stops, nome.Port.Cells src, int space, int method, int left, int right, int weight, nome.Port.Cells out) {
+        if (space < 0) {
+            return cgBlend(stops, left, right, weight, out);
+        }
+        return cgBlendIn(stops, src, left, right, weight, method, out);
+    }
+    public static int cgSame(nome.Port.Cells src, int left, int right) {
+        int stride = Mix.mxStride();
+        int l = (left / 6) * stride;
+        int r = (right / 6) * stride;
+        int k = 1;
+        while (k < 6) {
+            if (nome.Port.cellsAt(src, l + k) != nome.Port.cellsAt(src, r + k)) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
     public static int cgWeight(int at, int start, int end, int hint) {
         if (end <= start) {
             return 65536;
@@ -578,7 +653,53 @@ public final class Cssgradient {
         nome.Port.cellsPush(out, nome.Port.cellsAt(rgba, 3));
         return 0;
     }
-    public static int cgSample(nome.Port.Cells stops, nome.Port.Cells out) {
+    public static int cgFits(nome.Port.Cells cands, int a, int c) {
+        int pa = nome.Port.cellsAt(cands, a * 5);
+        int pc = nome.Port.cellsAt(cands, c * 5);
+        int j = a + 1;
+        while (j < c) {
+            int pj = nome.Port.cellsAt(cands, j * 5);
+            int ch = 1;
+            while (ch < 5) {
+                int va = nome.Port.cellsAt(cands, (a * 5) + ch);
+                int vc = nome.Port.cellsAt(cands, (c * 5) + ch);
+                int want = va + cgScale(vc - va, pj - pa, pc - pa);
+                int tol = 1;
+                if (ch == 4) {
+                    tol = 256;
+                }
+                if (Lu.luAbs(want - nome.Port.cellsAt(cands, (j * 5) + ch)) > tol) {
+                    return 0;
+                }
+                ch += 1;
+            }
+            j += 1;
+        }
+        return 1;
+    }
+    public static int cgPrune(nome.Port.Cells cands, nome.Port.Cells out) {
+        int last = (nome.Port.cellsLen(cands) / 5) - 1;
+        int a = 0;
+        while (a < last) {
+            int b = a + 1;
+            int grow = 1;
+            while (grow == 1) {
+                if ((b < last) && ((((b + 1) - a) < 64) && (cgFits(cands, a, b + 1) == 1))) {
+                    b += 1;
+                } else {
+                    grow = 0;
+                }
+            }
+            if (b < last) {
+                nome.Port.Cells rgba = nome.Port.newCells();
+                Svgasset.saCopy(cands, (b * 5) + 1, 4, rgba);
+                cgSampleRow(out, nome.Port.cellsAt(cands, b * 5), rgba);
+            }
+            a = b;
+        }
+        return 0;
+    }
+    public static int cgSample(nome.Port.Cells stops, nome.Port.Cells src, int space, int method, nome.Port.Cells out) {
         int left = 0;
         int previous = -1;
         int n = nome.Port.cellsLen(stops);
@@ -593,11 +714,11 @@ public final class Cssgradient {
                 }
             }
             if ((right < n) && (nome.Port.cellsAt(stops, left + 4) == 0)) {
-                cgBlend(stops, left, right, 0, color);
+                cgMix(stops, src, space, method, left, right, 0, color);
             } else if ((previous >= 0) && (nome.Port.cellsAt(stops, left + 4) == 0)) {
-                cgBlend(stops, previous, left, 65536, color);
+                cgMix(stops, src, space, method, previous, left, 65536, color);
             } else {
-                cgBlend(stops, left, left, 0, color);
+                cgMix(stops, src, space, method, left, left, 0, color);
             }
             cgSampleRow(out, nome.Port.cellsAt(stops, left), color);
             if (right < n) {
@@ -610,6 +731,14 @@ public final class Cssgradient {
                 int step = 1;
                 if ((hint >= 0) || (nome.Port.cellsAt(stops, left + 4) != nome.Port.cellsAt(stops, right + 4))) {
                     steps = 256;
+                }
+                if ((space >= 0) && (cgSame(src, left, right) == 0)) {
+                    steps = 256;
+                }
+                nome.Port.Cells cands = nome.Port.newCells();
+                if (space >= 0) {
+                    nome.Port.cellsPush(cands, start);
+                    Svgasset.saCopy(color, 0, 4, cands);
                 }
                 while (step < steps) {
                     int weight = step * 256;
@@ -625,10 +754,22 @@ public final class Cssgradient {
                     }
                     if ((hi > start) && (hi < end)) {
                         nome.Port.Cells rgba = nome.Port.newCells();
-                        cgBlend(stops, left, right, cgWeight(hi, start, end, hint), rgba);
-                        cgSampleRow(out, hi, rgba);
+                        cgMix(stops, src, space, method, left, right, cgWeight(hi, start, end, hint), rgba);
+                        if (space < 0) {
+                            cgSampleRow(out, hi, rgba);
+                        } else if (hi != nome.Port.cellsAt(cands, nome.Port.cellsLen(cands) - 5)) {
+                            nome.Port.cellsPush(cands, hi);
+                            Svgasset.saCopy(rgba, 0, 4, cands);
+                        }
                     }
                     step += 1;
+                }
+                if ((space >= 0) && (nome.Port.cellsLen(cands) > 5)) {
+                    nome.Port.Cells last = nome.Port.newCells();
+                    cgMix(stops, src, space, method, left, right, 65536, last);
+                    nome.Port.cellsPush(cands, end);
+                    Svgasset.saCopy(last, 0, 4, cands);
+                    cgPrune(cands, out);
                 }
             }
             previous = left;
@@ -926,11 +1067,11 @@ public final class Cssgradient {
         Displaylist.dlPutCurve(tape, 0, 1, color, path);
         return 1;
     }
-    public static int cgMirrored(nome.Port.Cells stops, int cx, int w, int h, int repeating, nome.Port.Cells tape) {
+    public static int cgMirrored(nome.Port.Cells stops, nome.Port.Cells src, int space, int method, int cx, int w, int h, int repeating, nome.Port.Cells tape) {
         int reach = 1 + Lu.luMax(Lu.luAbs(cx), Lu.luAbs(w - cx));
         nome.Port.Cells sampled = nome.Port.newCells();
         nome.Port.Cells rows = nome.Port.newCells();
-        cgSample(stops, sampled);
+        cgSample(stops, src, space, method, sampled);
         if (cgTable(sampled, repeating, 0, reach, rows) == 0) {
             nome.Port.Cells full = nome.Port.newCells();
             cgRect(full, w * 16, h * 16);
@@ -984,9 +1125,12 @@ public final class Cssgradient {
         nome.Port.Cells sampled = nome.Port.newCells();
         nome.Port.Cells rows = nome.Port.newCells();
         nome.Port.Cells path = nome.Port.newCells();
+        nome.Port.Cells src = nome.Port.newCells();
         int i = 12;
         int start = 3;
         int depth = 0;
+        int space = -1;
+        int method = Mix.mxShorter();
         while (i < nome.Port.cellsLen(asset)) {
             nome.Port.bytesPush(source, nome.Port.cellsAt(asset, i));
             i += 1;
@@ -994,16 +1138,52 @@ public final class Cssgradient {
         byte[] b = nome.Port.bytesBlob(source);
         nome.Port.Cells original = nome.Port.newCells();
         int token = 0;
+        int level = 0;
+        int head = 1;
         Csstokens.cssTokenize(original, b);
         while (token < nome.Port.cellsLen(original)) {
-            if (Gradientname.cgIs(b, original, token, 19) == 1) {
-                int space = cgSkip(original, token + 3, nome.Port.cellsLen(original));
-                if (Gradientname.cgIs(b, original, space, 20) == 1) {
-                    token = space + 3;
-                } else {
+            int tk = nome.Port.cellsAt(original, token);
+            if ((level == 1) && ((head == 1) && (Gradientname.cgIs(b, original, token, 19) == 1))) {
+                int spAt = cgSkip(original, token + 3, nome.Port.cellsLen(original));
+                if (space >= 0) {
                     return 0;
                 }
+                if (nome.Port.cellsAt(original, spAt) != Csstokens.ctIdent()) {
+                    return 0;
+                }
+                space = Cssvalues.mixSpaceKw(b, nome.Port.cellsAt(original, spAt + 1), nome.Port.cellsAt(original, spAt + 1) + nome.Port.cellsAt(original, spAt + 2));
+                if (space < 0) {
+                    return 0;
+                }
+                token = spAt + 3;
+                int mth = cgSkip(original, token, nome.Port.cellsLen(original));
+                if (nome.Port.cellsAt(original, mth) == Csstokens.ctIdent()) {
+                    int hue = Cssvalues.mixMethodKw(b, nome.Port.cellsAt(original, mth + 1), nome.Port.cellsAt(original, mth + 1) + nome.Port.cellsAt(original, mth + 2));
+                    if (hue >= 0) {
+                        int hueWord = cgSkip(original, mth + 3, nome.Port.cellsLen(original));
+                        if (Mix.mxHueSlot(space) < 0) {
+                            return 0;
+                        }
+                        if (nome.Port.cellsAt(original, hueWord) != Csstokens.ctIdent()) {
+                            return 0;
+                        }
+                        if (Cssvalues.mixWordIs(b, nome.Port.cellsAt(original, hueWord + 1), nome.Port.cellsAt(original, hueWord + 1) + nome.Port.cellsAt(original, hueWord + 2), 2) == 0) {
+                            return 0;
+                        }
+                        method = hue;
+                        token = hueWord + 3;
+                    }
+                }
             } else {
+                if ((tk == Csstokens.ctFunction()) || (tk == Csstokens.ctLparen())) {
+                    level += 1;
+                }
+                if (tk == Csstokens.ctRparen()) {
+                    level -= 1;
+                }
+                if ((level == 1) && (tk == Csstokens.ctComma())) {
+                    head = 0;
+                }
                 Svgasset.saCopy(original, token, 3, toks);
                 token += 3;
             }
@@ -1048,8 +1228,24 @@ public final class Cssgradient {
         if (first < 0) {
             return 0;
         }
-        if (cgStops(b, toks, parts, first, nome.Port.cellsAt(geo, 0), cone, ctx, stops) == 0) {
+        int kinds = cgStops(b, toks, parts, first, nome.Port.cellsAt(geo, 0), cone, ctx, stops, src);
+        if (kinds == 0) {
             return 0;
+        }
+        if ((space < 0) && (kinds == 2)) {
+            space = Convert.cvSpOklab();
+        }
+        if ((space == Convert.cvSpSrgb()) && (kinds == 1)) {
+            space = -1;
+        }
+        if (space >= 0) {
+            int srow = 0;
+            while (srow < (nome.Port.cellsLen(stops) / 6)) {
+                if (nome.Port.cellsAt(stops, (srow * 6) + 5) == 0) {
+                    Mix.mxInto(src, srow, space);
+                }
+                srow += 1;
+            }
         }
         cgRect(path, w * 16, h * 16);
         if ((form == 1) && ((nome.Port.cellsAt(geo, 0) <= 0) && (nome.Port.cellsAt(geo, 6) == 0))) {
@@ -1060,7 +1256,7 @@ public final class Cssgradient {
         int span = nome.Port.cellsAt(geo, 0);
         int last = nome.Port.cellsLen(stops) - 6;
         if ((form == 1) && ((span <= 0) && (nome.Port.cellsAt(geo, 6) == 1))) {
-            cgMirrored(stops, nome.Port.cellsAt(geo, 2), w, h, repeat, tape);
+            cgMirrored(stops, src, space, method, nome.Port.cellsAt(geo, 2), w, h, repeat, tape);
             return 1;
         }
         if ((form == 1) && ((nome.Port.cellsAt(geo, 5) <= 0) && (repeat == 0))) {
@@ -1074,7 +1270,7 @@ public final class Cssgradient {
             cgAveragePaint(stops, path, tape);
             return 1;
         }
-        if (cgSample(stops, sampled) == 0) {
+        if (cgSample(stops, src, space, method, sampled) == 0) {
             return 0;
         }
         int low = 0;

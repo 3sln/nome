@@ -868,6 +868,12 @@
 ;; some page context resets or increments `page`; without it a page's value
 ;; is its ordinal.
 (defn ^:pub ^I32 pcx-page-count-marker [] (return -1148))
+;; B23: AND THE PAGE BORDER SECTION, after the counter section's (or in its
+;; place): the marker, the page count P, then `pcx-page-border-stride` cells
+;; a page (`mg-page-borders`). Written only when some page box has a border
+;; or padding.
+(defn ^:pub ^I32 pcx-page-border-marker [] (return -1149))
+(defn ^:pub ^I32 pcx-page-border-stride [] (return 20))
 (defn ^:pub ^I32 pcx-page-bgi-start [^Cells geo]
   (comment "Where the image section's marker is, or -1 when it has none.")
   (let [^:mut ^I32 base (* 3 (pcx-geo-stride))]
@@ -891,7 +897,30 @@
     (if (>= (+ base 1) (cells-len geo)) (return base))
     (if (== (cells-at geo base) (pcx-page-count-marker))
       (set base (+ (+ base 2) (cells-at geo (+ base 1)))))
+    (if (>= (+ base 1) (cells-len geo)) (return base))
+    (if (== (cells-at geo base) (pcx-page-border-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-border-stride)))))
     (return base)))
+(defn ^:pub ^I32 pcx-page-border [^Cells geo ^I32 page ^I32 field]
+  (comment "B23: a page's border cell `field` (`mg-page-borders`), or -1 when")
+  (comment "the geometry has no border section or no row for `page`.")
+  (let [^:mut ^I32 base (* 3 (pcx-geo-stride))]
+    (if (>= (+ base 1) (cells-len geo)) (return -1))
+    (if (== (cells-at geo base) (pcx-page-bg-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bg-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return -1))
+    (if (== (cells-at geo base) (pcx-page-bgi-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-bgi-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return -1))
+    (if (== (cells-at geo base) (pcx-page-sheet-marker))
+      (set base (+ (+ base 2) (* (cells-at geo (+ base 1)) (pcx-page-sheet-stride)))))
+    (if (>= (+ base 1) (cells-len geo)) (return -1))
+    (if (== (cells-at geo base) (pcx-page-count-marker))
+      (set base (+ (+ base 2) (cells-at geo (+ base 1)))))
+    (if (>= (+ base 1) (cells-len geo)) (return -1))
+    (if (!= (cells-at geo base) (pcx-page-border-marker)) (return -1))
+    (if (or (< page 0) (>= page (cells-at geo (+ base 1)))) (return -1))
+    (return (cells-at geo (+ (+ (+ base 2) (* page (pcx-page-border-stride))) field)))))
 (defn ^:pub ^I32 pcx-page-counter [^Cells geo ^I32 page]
   (comment "B12: the `page` counter's value on `page` (from 0): the counter")
   (comment "section's cell, or the page's ordinal when the geometry has none.")

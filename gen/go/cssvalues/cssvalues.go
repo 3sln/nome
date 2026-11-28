@@ -5273,10 +5273,10 @@ func ParseColorRange(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstac
 		// is why the end is one short: `fn-name-is` says so
 		// for the four-byte names and this is the same rule
 		// for a nine-byte one.
-		if mixWordIs(b, port.CellsAt(toks, i+1), (port.CellsAt(toks, i+1)+port.CellsAt(toks, i+2))-1, 0) == 1 {
+		if MixWordIs(b, port.CellsAt(toks, i+1), (port.CellsAt(toks, i+1)+port.CellsAt(toks, i+2))-1, 0) == 1 {
 			return ColorMixFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
 		}
-		if mixWordIs(b, port.CellsAt(toks, i+1), (port.CellsAt(toks, i+1)+port.CellsAt(toks, i+2))-1, 7) == 1 {
+		if MixWordIs(b, port.CellsAt(toks, i+1), (port.CellsAt(toks, i+1)+port.CellsAt(toks, i+2))-1, 7) == 1 {
 			return ContrastColorFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
 		}
 		return CkNone()
@@ -7133,7 +7133,7 @@ func mixWordByte(i int32) int32 {
 	return -1
 }
 
-func mixWordIs(b []byte, at int32, end int32, which int32) int32 {
+func MixWordIs(b []byte, at int32, end int32, which int32) int32 {
 	// Whether an ident's name is word `which`, case-insensitively.
 	var from int32 = mixWordAt(which)
 	var upto int32 = mixWordAt(which + 1)
@@ -7155,7 +7155,7 @@ func mixWordIs(b []byte, at int32, end int32, which int32) int32 {
 	return 1
 }
 
-func mixSpaceKw(b []byte, at int32, end int32) int32 {
+func MixSpaceKw(b []byte, at int32, end int32) int32 {
 	// The interpolation space, as `nome.convert`'s tag, or -1.
 	//
 	// TEN OF THE SIXTEEN ARE THE `color()` KEYWORDS and are matched
@@ -7187,18 +7187,18 @@ func mixSpaceKw(b []byte, at int32, end int32) int32 {
 	return MixTag(CmSpaceFirst() + which)
 }
 
-func mixMethodKw(b []byte, at int32, end int32) int32 {
+func MixMethodKw(b []byte, at int32, end int32) int32 {
 	// `shorter`, `longer`, `increasing` or `decreasing`, or -1.
-	if mixWordIs(b, at, end, 3) == 1 {
+	if MixWordIs(b, at, end, 3) == 1 {
 		return mix.MxShorter()
 	}
-	if mixWordIs(b, at, end, 4) == 1 {
+	if MixWordIs(b, at, end, 4) == 1 {
 		return mix.MxLonger()
 	}
-	if mixWordIs(b, at, end, 5) == 1 {
+	if MixWordIs(b, at, end, 5) == 1 {
 		return mix.MxIncreasing()
 	}
-	if mixWordIs(b, at, end, 6) == 1 {
+	if MixWordIs(b, at, end, 6) == 1 {
 		return mix.MxDecreasing()
 	}
 	return -1
@@ -7293,7 +7293,7 @@ func MixSrcComp(out *port.Cells, sub int32, which int32) int32 {
 	return MixDown(sp, which, outV[sub+(6+which)])
 }
 
-func mixSrcMask(out *port.Cells, sub int32) int32 {
+func MixSrcMask(out *port.Cells, sub int32) int32 {
 	outV := out.V
 	// And which of its components were written `none`.
 	if (int32(len(outV)) - sub) != CmCells() {
@@ -7360,7 +7360,7 @@ func mixOneItem(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *po
 	var c1 int32 = MixSrcComp(out, sub, 1)
 	var c2 int32 = MixSrcComp(out, sub, 2)
 	var al int32 = MixAlphaDown(port.CellsAt(out, sub+3))
-	var mk int32 = mixSrcMask(out, sub)
+	var mk int32 = MixSrcMask(out, sub)
 	port.CellsDrop(out, sub)
 	if sp < 0 {
 		return 0
@@ -7421,7 +7421,7 @@ func ColorMixFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, msta
 		return CkNone()
 	}
 	if port.CellsAt(toks, j) == csstokens.CtIdent() {
-		if mixWordIs(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2), 1) == 1 {
+		if MixWordIs(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2), 1) == 1 {
 			j = noSpace(toks, j+3, n)
 			if j >= n {
 				return CkNone()
@@ -7429,7 +7429,7 @@ func ColorMixFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, msta
 			if port.CellsAt(toks, j) != csstokens.CtIdent() {
 				return CkNone()
 			}
-			to = mixSpaceKw(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2))
+			to = MixSpaceKw(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2))
 			if to < 0 {
 				return CkNone()
 			}
@@ -7438,7 +7438,7 @@ func ColorMixFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, msta
 				return CkNone()
 			}
 			if port.CellsAt(toks, j) == csstokens.CtIdent() {
-				var m int32 = mixMethodKw(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2))
+				var m int32 = MixMethodKw(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2))
 				if m >= 0 {
 					// A HUE STRATEGY NEEDS A HUE, which is
 					// what makes `in srgb longer hue`
@@ -7454,7 +7454,7 @@ func ColorMixFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, msta
 					if port.CellsAt(toks, j) != csstokens.CtIdent() {
 						return CkNone()
 					}
-					if mixWordIs(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2), 2) != 1 {
+					if MixWordIs(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2), 2) != 1 {
 						return CkNone()
 					}
 					j = noSpace(toks, j+3, n)
@@ -7708,7 +7708,7 @@ func relOrigin(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *por
 	var c1 int32 = MixSrcComp(out, sub, 1)
 	var c2 int32 = MixSrcComp(out, sub, 2)
 	var al int32 = MixAlphaDown(port.CellsAt(out, sub+3))
-	var mk int32 = mixSrcMask(out, sub)
+	var mk int32 = MixSrcMask(out, sub)
 	port.CellsDrop(out, sub)
 	if sp < 0 {
 		return -1
@@ -7846,7 +7846,7 @@ func ContrastColorFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells,
 			return CkNone()
 		}
 	}
-	var mask int32 = mixSrcMask(out, keep)
+	var mask int32 = MixSrcMask(out, keep)
 	var sp int32 = MixSrcSpace(out, keep)
 	var c0 int32 = MixSrcComp(out, keep, 0)
 	var c1 int32 = MixSrcComp(out, keep, 1)

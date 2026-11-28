@@ -4,6 +4,7 @@
 package cascadeloop
 
 import (
+	"nome/border"
 	"nome/cascade"
 	"nome/computed"
 	"nome/conds"
@@ -16,6 +17,7 @@ import (
 	"nome/extensionpdf"
 	"nome/gradientname"
 	"nome/imageset"
+	"nome/kwtable"
 	"nome/logical"
 	"nome/pagectx"
 	"nome/pagenames"
@@ -717,6 +719,127 @@ func cwPageMargin(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.
 	return pagectx.PcxUsed(port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(v), toks, 0, n, 0)
 }
 
+func cwSideProp(kind int32, side int32) int32 {
+	// Kind 0 `border-*-style`, 1 `border-*-width`, 2 `padding-*`.
+	if kind == 0 {
+		if side == 0 {
+			return props.PropBorderTopStyle()
+		}
+		if side == 1 {
+			return props.PropBorderRightStyle()
+		}
+		if side == 2 {
+			return props.PropBorderBottomStyle()
+		}
+		return props.PropBorderLeftStyle()
+	}
+	if kind == 1 {
+		if side == 0 {
+			return props.PropBorderTopWidth()
+		}
+		if side == 1 {
+			return props.PropBorderRightWidth()
+		}
+		if side == 2 {
+			return props.PropBorderBottomWidth()
+		}
+		return props.PropBorderLeftWidth()
+	}
+	if side == 0 {
+		return props.PropPaddingTop()
+	}
+	if side == 1 {
+		return props.PropPaddingRight()
+	}
+	if side == 2 {
+		return props.PropPaddingBottom()
+	}
+	return props.PropPaddingLeft()
+}
+
+func cwFirstIdent(toks *port.Cells) int32 {
+	toksV := toks.V
+	// Where the first token is, when it is an identifier; else -1.
+	var i int32 = 0
+	for i < int32(len(toksV)) {
+		var k int32 = toksV[i]
+		if k == csstokens.CtIdent() {
+			return i
+		}
+		if (k != csstokens.CtComment()) && (k != csstokens.CtWhitespace()) {
+			return -1
+		}
+		i += 3
+	}
+	return -1
+}
+
+func CwPageBorderStyle(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, side int32) int32 {
+	// The page box's `border-*-style` as `nome.border`'s code: `none`
+	// when nothing won, when a shorthand left it out (its initial value)
+	// or for anything that is not a line style.
+	var v *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	if cwPageValue(cand, cdt, cdx, cdb, cwSideProp(0, side), v, toks) == 0 {
+		return usedtext.UtBorderStyleWord(-1)
+	}
+	var at int32 = cwFirstIdent(toks)
+	if at < 0 {
+		return usedtext.UtBorderStyleWord(-1)
+	}
+	return usedtext.UtBorderStyleWord(kwtable.KwIndex(port.BytesBlob(v), port.CellsAt(toks, at+1), port.CellsAt(toks, at+1)+port.CellsAt(toks, at+2), kwtable.KwtBorderStyle()))
+}
+
+func CwPageBorder(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, side int32, font int32, vw int32, vh int32) int32 {
+	// The page box's computed border width on `side`, in 1/64 px:
+	// css-backgrounds-3 3.2's thin, medium (also the initial value a
+	// shorthand leaves) and thick are 1, 3 and 5px, and 3.1 makes it
+	// nought when the style is `none` or `hidden`.
+	var style int32 = CwPageBorderStyle(cand, cdt, cdx, cdb, side)
+	var v *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var width int32 = 192
+	if cwPageValue(cand, cdt, cdx, cdb, cwSideProp(1, side), v, toks) == 1 {
+		var at int32 = cwFirstIdent(toks)
+		if at >= 0 {
+			var from int32 = port.CellsAt(toks, at+1)
+			var n int32 = port.CellsAt(toks, at+2)
+			var c0 int32 = port.BytesAt(v, from) | 32
+			var c1 int32 = port.BytesAt(v, from+1) | 32
+			if (n == 4) && ((c0 == 116) && (c1 == 104)) {
+				width = 64
+			}
+			if (n == 5) && ((c0 == 116) && (c1 == 104)) {
+				width = 320
+			}
+		} else if port.CellsLen(toks) > 0 {
+			cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0)
+			var used int32 = pagectx.PcxUsed(port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(v), toks, 0, port.CellsLen(toks), -1)
+			if used >= 0 {
+				width = used
+			}
+		}
+	}
+	return border.BdComputedWidth(style, width)
+}
+
+func CwPageInset(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, side int32, w int32, h int32, font int32, vw int32, vh int32) int32 {
+	// Border plus padding on `side`: how far the page area sits inside
+	// the margin edge. Padding percentages are of the side's own axis,
+	// as the margins'; a negative padding is invalid and counts nought.
+	var basis int32 = w
+	if (side % 2) == 0 {
+		basis = h
+	}
+	var pad int32 = cwPageMargin(cand, cdt, cdx, cdb, cwSideProp(2, side), basis, font, vw, vh)
+	var inset int32 = CwPageBorder(cand, cdt, cdx, cdb, side, font, vw, vh)
+	if pad > 0 {
+		inset += pad
+	}
+	return inset
+}
+
 func CwPageGeometryProgression(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, font int32, vw int32, vh int32, mode int32, dir int32, inline int32, firstRoom int32, nextRoom int32, prog int32, geo *port.Cells) int32 {
 	cpgV := cpg.V
 	// The page geometry rows the projection takes (`pcx-geo-stride`
@@ -778,7 +901,7 @@ func CwPageGeometryProgression(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells
 		var mb int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginBottom(), h, font, vw, vh)
 		var ml int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginLeft(), w, font, vw, vh)
 		var g int32 = 0
-		pagectx.PcxPageArea(row, mt, mr, mb, ml)
+		pagectx.PcxPageArea(row, mt+CwPageInset(cand, cdt, cdx, cdb, 0, w, h, font, vw, vh), mr+CwPageInset(cand, cdt, cdx, cdb, 1, w, h, font, vw, vh), mb+CwPageInset(cand, cdt, cdx, cdb, 2, w, h, font, vw, vh), ml+CwPageInset(cand, cdt, cdx, cdb, 3, w, h, font, vw, vh))
 		for g < pagectx.PcxGeoStride() {
 			var gv int32 = port.CellsAt(row, g)
 			port.CellsPush(geo, gv)

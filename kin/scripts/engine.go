@@ -5570,6 +5570,131 @@ func main() {
     check("jp2: passes through whole as JPXDecode",fmt.Sprint(strings.Contains(string(b6Jp2),"/Filter /JPXDecode"),bytes.Contains(b6Jp2,b6Pics["a.jp2"])),"true true")
     check("jp2: drawn at its natural size",b6Pixels(b6Jp2,[2]int{4,4},[2]int{15,4},[2]int{25,4},[2]int{4,14}),"red blue lime lime")
     check("jp2: a bare codestream paints nothing",fmt.Sprint(strings.Contains(string(b6Render("",`<img src=bare.jp2 alt=j>`,nil)),"JPXDecode")),"false")
+    // B23: gradient interpolation spaces (css-images-4 3.1, css-color-4 12).
+    // A 200x20 `to right` red->blue strip at the page's top-left; pixel x's
+    // centre is t = (x+0.5)/200, so x 49/99 are t 0.2475/0.4975. Expected,
+    // from css-color-4's own matrices: OKLab red (0.62796 0.22486 0.12585)
+    // and blue (0.45201 -0.03246 -0.31153) meet at (0.53998 0.0962 -0.09284)
+    // = sRGB (140,83,162); in srgb-linear the midpoint is linear (.5 0 .5),
+    // sRGB 1.055*.5^(1/2.4)-.055 = .7354 = 188; in hsl red (0deg) to blue
+    // (240deg) takes the shorter arc through 300deg (magenta) and the longer
+    // through 60deg (yellow, at a quarter) and 120deg (lime, at a half). A
+    // modern stop colour interpolates in OKLab by default, legacy ones in sRGB
+    // (128,0,128). Tolerance 4: a 1/200 step of t moves a channel <= 3.
+    {
+        b23RGB:=func(raw []byte, pts ...[2]int) [][3]int {
+            fs:=strings.Fields(string(raw[:20]));w,_:=strconv.Atoi(fs[1])
+            hdr:=0;nl:=0
+            for i,c:=range raw {if c=='\n' {nl++;if nl==3 {hdr=i+1;break}}}
+            out:=[][3]int{}
+            for _,p:=range pts {at:=hdr+(p[1]*w+p[0])*3;if at+2>=len(raw) {out=append(out,[3]int{-1,-1,-1});continue};out=append(out,[3]int{int(raw[at]),int(raw[at+1]),int(raw[at+2])})}
+            return out
+        }
+        b23Near:=func(got [][3]int, want ...[3]int) string {
+            for i:=range want {
+                if i>=len(got) {return fmt.Sprint(got)}
+                for c:=0;c<3;c++ {d:=got[i][c]-want[i][c];if d< -4||d>4 {return fmt.Sprint(got)}}
+            }
+            return "near"
+        }
+        b23Pdf:=func(pdf []byte, pts ...[2]int) [][3]int {
+            if !need("pdftoppm"){return nil}
+            f,err:=os.CreateTemp("","nome-engine-b23-*.pdf");if err!=nil {panic(err)}
+            f.Write(pdf);f.Close();defer os.Remove(f.Name())
+            if err:=exec.Command("pdftoppm","-r","96","-singlefile","-f","1","-l","1",f.Name(),f.Name()).Run();err!=nil {return nil}
+            raw,err:=os.ReadFile(f.Name()+".ppm");os.Remove(f.Name()+".ppm");if err!=nil {return nil}
+            return b23RGB(raw,pts...)
+        }
+        strip:=func(bg string) string {return `<div style="width:200px;height:20px;background:`+bg+`"></div>`}
+        mid:=[][2]int{{99,10}}
+        b23:=func(bg string) string {return b23Near(b23Pdf(b6Render("",strip(bg),nil),mid...),[3]int{140,83,162})}
+        check("b23 gradient: in oklab, the midpoint is OKLab's",b23("linear-gradient(to right in oklab, red, blue)"),"near")
+        check("b23 gradient: the method may follow the direction or precede it",b23("linear-gradient(in oklab to right, red, blue)"),"near")
+        check("b23 gradient: a modern stop colour interpolates in OKLab by default",b23("linear-gradient(to right, oklab(0.62796 0.22486 0.12585), blue)"),"near")
+        check("b23 gradient: legacy stops still interpolate in sRGB by default",b23Near(b23Pdf(b6Render("",strip("linear-gradient(to right, red, blue)"),nil),mid[0]),[3]int{128,0,128}),"near")
+        check("b23 gradient: in srgb-linear",b23Near(b23Pdf(b6Render("",strip("linear-gradient(to right in srgb-linear, red, blue)"),nil),mid[0]),[3]int{188,0,188}),"near")
+        check("b23 gradient: in hsl takes the shorter hue arc",b23Near(b23Pdf(b6Render("",strip("linear-gradient(to right in hsl, red, blue)"),nil),mid[0]),[3]int{255,0,255}),"near")
+        check("b23 gradient: in hsl longer hue takes the other one",b23Near(b23Pdf(b6Render("",strip("linear-gradient(to right in hsl longer hue, red, blue)"),nil),[2]int{50,10},[2]int{100,10}),[3]int{253,255,0},[3]int{0,255,3}),"near")
+        lng:=b23Pdf(b6Render("",strip("linear-gradient(to right in oklch longer hue, red, blue)"),nil),mid[0])
+        check("b23 gradient: in oklch longer hue passes through green",fmt.Sprint(len(lng)==1&&lng[0][1]>lng[0][0]&&lng[0][1]>lng[0][2]),"true")
+        check("b23 gradient: a hue method in a space without a hue paints nothing",b6Pixels(b6Render("",strip("linear-gradient(to right in srgb longer hue, red, blue)"),nil),[2]int{99,10}),"lime")
+        check("b23 gradient: an unknown space paints nothing",b6Pixels(b6Render("",strip("linear-gradient(to right in cmyk, red, blue)"),nil),[2]int{99,10}),"lime")
+        check("b23 gradient: two methods paint nothing",b6Pixels(b6Render("",strip("linear-gradient(in oklab to right in srgb, red, blue)"),nil),[2]int{99,10}),"lime")
+        check("b23 gradient: a stop's own color-mix keeps its method",b23Near(b23Pdf(b6Render("",strip("linear-gradient(to right in srgb, color-mix(in oklab, red, blue), blue)"),nil),[2]int{1,10}),[3]int{140,83,162}),"near")
+        // Radial: a 400px circle at the strip's left edge, so x is the
+        // radius and t = (x+0.5)/400 -- x 199 is the midpoint. Conic from
+        // 90deg at the top-left corner with blue at 90deg: a point at angle
+        // a below the top edge has t = a/90deg; (99,99) is 45deg.
+        check("b23 gradient: radial in oklab",b23Near(b23Pdf(b6Render("",`<div style="width:200px;height:20px;background:radial-gradient(circle 400px at 0 50% in oklab, red, blue)"></div>`,nil),[2]int{199,10}),[3]int{140,83,162}),"near")
+        check("b23 gradient: conic in oklab",b23Near(b23Pdf(b6Render("",`<div style="width:200px;height:100px;background:conic-gradient(in oklab from 90deg at 0 0, red, blue 90deg)"></div>`,nil),[2]int{99,99}),[3]int{140,83,162}),"near")
+        check("b23 gradient: red to transparent in oklab is premultiplied",b23Near(b23Pdf(b6Render(`html{background:#fff}`,strip("linear-gradient(to right in oklab, red, transparent)"),nil),[2]int{99,10}),[3]int{255,128,128}),"near")
+        ok:=b6Render("",strip("linear-gradient(to right in oklab, red, blue)"),nil)
+        check("b23 gradient: still a native shading, with few samples",fmt.Sprint(bytes.Contains(ok,[]byte("/ShadingType 2")),len(imagesOf(ok)),bytes.Count(ok,[]byte("/C0 ["))<40),"true 0 true")
+        pngOut:=b6Render("",strip("linear-gradient(to right in oklab, red, blue)"),nomeapi.NewConfig().Setting("output-format","png"))
+        if img,err:=png.Decode(bytes.NewReader(pngOut));err!=nil {check("b23 gradient: PNG output in oklab",err.Error(),"near")} else {
+            r,g,b,_:=img.At(99,10).RGBA()
+            check("b23 gradient: PNG output in oklab",b23Near([][3]int{{int(r>>8),int(g>>8),int(b>>8)}},[3]int{140,83,162}),"near")
+        }
+        svgOut:=string(b6Render("",strip("linear-gradient(to right in oklab, red, blue)"),nomeapi.NewConfig().Setting("output-format","svg")))
+        // The SVG gradient's stops, read back and interpolated at offset 0.5.
+        svgMid:=func() [][3]int {
+            type st struct{o float64;c [3]int}
+            var sts []st
+            for _,m:=range regexp.MustCompile(`<stop offset="([0-9.]+)" stop-color="#([0-9a-f]{6})"`).FindAllStringSubmatch(svgOut,-1) {
+                o,_:=strconv.ParseFloat(m[1],64);v,_:=strconv.ParseUint(m[2],16,32)
+                sts=append(sts,st{o,[3]int{int(v>>16),int(v>>8&255),int(v&255)}})
+            }
+            for i:=1;i<len(sts);i++ {
+                if sts[i].o>=0.5&&sts[i-1].o<=0.5&&sts[i].o>sts[i-1].o {
+                    t:=(0.5-sts[i-1].o)/(sts[i].o-sts[i-1].o);var c [3]int
+                    for k:=0;k<3;k++ {c[k]=int(float64(sts[i-1].c[k])+t*float64(sts[i].c[k]-sts[i-1].c[k])+0.5)}
+                    return [][3]int{c}
+                }
+            }
+            return nil
+        }()
+        check("b23 gradient: SVG output's stops are OKLab's",b23Near(svgMid,[3]int{140,83,162}),"near")
+        // B23 (B18's finding 1): css-page-3 3 gives the page box a border and
+        // padding between its margins and the page area, and 3.1 paints the
+        // page border over the canvas (which covers the border box) and under
+        // the contents. A 20px margin, a 4px blue border and 6px padding: the
+        // border is x 20..24, the padding 24..30 shows the lime canvas, the
+        // page area -- where a 10px red block lands -- starts at 30, and the
+        // margin outside stays the page's (white).
+        pb:=b6Render(`@page{margin:20px;border:4px solid blue;padding:6px}`,`<div style="width:10px;height:10px;background:red"></div>`,nil)
+        check("b23 page border: painted between the margin and the page area",b6Pixels(pb,[2]int{22,50},[2]int{27,50},[2]int{32,32},[2]int{10,50},[2]int{177,50}),"blue lime red white blue")
+        check("b23 page border: medium currentcolor from a shorthand that names only the style",b6Pixels(b6Render(`@page{margin:20px;border:solid;color:blue}`,"",nil),[2]int{21,50},[2]int{23,50},[2]int{10,50}),"blue lime white")
+        check("b23 page border: the margin boxes stay in the margins",b6Pixels(b6Render(`@page{margin:20px;border:4px solid blue;@top-left{content:"";background:red}}`,"",nil),[2]int{30,18},[2]int{30,22}),"red blue")
+        pbPng:=b6Render(`@page{margin:20px;border:4px solid blue;padding:6px}`,"",nomeapi.NewConfig().Setting("output-format","png"))
+        if img,err:=png.Decode(bytes.NewReader(pbPng));err!=nil {check("b23 page border: PNG output",err.Error(),"")} else {
+            r,g,b,_:=img.At(22,50).RGBA()
+            check("b23 page border: PNG output",fmt.Sprint(r>>8,g>>8,b>>8),"0 0 255")
+        }
+        // A margin box's `border: solid` leaves its width and colour to the
+        // shorthand's omitted longhands, whose text is empty -- `initial`
+        // (medium, currentcolor). The top-left box starts at the left margin
+        // edge (x 30), its 3px left border x 30..33.
+        check("b23 margin box: a border from a shorthand that names only the style",b6Pixels(b6Render(`@page{margin:30px;@top-left{content:"";border:solid;color:blue}}`,"",nil),[2]int{31,15},[2]int{15,15}),"blue white")
+        // B6's left-over: a page background in a vertical medium. The page's
+        // geometry rows are physical (D1355), so the colour, a layer and the
+        // page border paint as in a horizontal one. 200x100 page, 10px margin,
+        // a 2px blue border; the first page's layer is a 20x10 red gradient at
+        // the page area's top-left corner (12,12).
+        vpg:=nomeapi.New(nomeapi.NewConfig()).Render(`<!doctype html><html lang=en><head><title>B23</title><style>`+fontCSS+`:root{writing-mode:vertical-rl}body{margin:0;font:12px A}@page{size:200px 100px;margin:10px;background:#00ff00;border:2px solid blue}@page:first{background:#00ff00 linear-gradient(red,red) no-repeat 0 0 / 20px 10px}</style></head><body><p>a</p></body></html>`,nomeapi.Medium{Inline:6400,FirstRoom:12800,NextRoom:12800,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()})
+        check("b23 vertical page: background colour, layer and border paint",b6Pixels(vpg,[2]int{5,50},[2]int{11,50},[2]int{15,15},[2]int{60,50}),"lime blue red lime")
+        // P5.7's non-isolated and knock-out groups: CSS never asks for either
+        // (compositing-1 3.2: every stacking context is an isolated group, and
+        // `mix-blend-mode` makes one; nothing in CSS knocks out). A blend at the
+        // root's level blends with the page itself -- yellow under cyan
+        // multiplied is lime -- in PDF and in PNG alike.
+        blendDoc:=`<div style="width:40px;height:40px;background:#ffff00"></div><div style="width:40px;height:40px;margin:-20px 0 0 20px;background:#00ffff;mix-blend-mode:multiply"></div>`
+        check("b23 blend: a root-level blend multiplies with the page (PDF)",b6Pixels(b6Render(`html{background:#fff}`,blendDoc,nil),[2]int{30,30}),"lime")
+        if img,err:=png.Decode(bytes.NewReader(b6Render(`html{background:#fff}`,blendDoc,nomeapi.NewConfig().Setting("output-format","png"))));err!=nil {check("b23 blend: and in PNG",err.Error(),"")} else {
+            r,g,b,_:=img.At(30,30).RGBA()
+            check("b23 blend: and in PNG",fmt.Sprint(r>>8,g>>8,b>>8),"0 255 0")
+        }
+        check("b23 margin box: and one that leaves the colour out",b6Pixels(b6Render(`@page{margin:30px;@top-left{content:"";border:3px solid;color:blue}}`,"",nil),[2]int{31,15}),"blue")
+    }
     {
         refusedB6:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
         check("jp2: PDF/A-1 refuses JPXDecode by name",fmt.Sprint(strings.Contains(refusedB6(func(){b6Render("",`<img src=a.jp2 alt=j>`,nomeapi.NewConfig().Setting("conformance","PDF/A-1b"))}),"PDF/A-1 forbids JPXDecode")),"true")

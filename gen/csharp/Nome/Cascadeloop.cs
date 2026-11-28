@@ -630,6 +630,121 @@ public static class Cascadeloop {
         int n = nome.Port.CellsLen(toks);
         return Pagectx.PcxUsed(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ctx, nome.Port.BytesBlob(v), toks, 0, n, 0);
     }
+    internal static int CwSideProp(int kind, int side) {
+        // Kind 0 `border-*-style`, 1 `border-*-width`, 2 `padding-*`.
+        if (kind == 0) {
+            if (side == 0) {
+                return Props.PropBorderTopStyle();
+            }
+            if (side == 1) {
+                return Props.PropBorderRightStyle();
+            }
+            if (side == 2) {
+                return Props.PropBorderBottomStyle();
+            }
+            return Props.PropBorderLeftStyle();
+        }
+        if (kind == 1) {
+            if (side == 0) {
+                return Props.PropBorderTopWidth();
+            }
+            if (side == 1) {
+                return Props.PropBorderRightWidth();
+            }
+            if (side == 2) {
+                return Props.PropBorderBottomWidth();
+            }
+            return Props.PropBorderLeftWidth();
+        }
+        if (side == 0) {
+            return Props.PropPaddingTop();
+        }
+        if (side == 1) {
+            return Props.PropPaddingRight();
+        }
+        if (side == 2) {
+            return Props.PropPaddingBottom();
+        }
+        return Props.PropPaddingLeft();
+    }
+    internal static int CwFirstIdent(nome.Port.Cells toks) {
+        // Where the first token is, when it is an identifier; else -1.
+        int i = 0;
+        while (i < nome.Port.CellsLen(toks)) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k == Csstokens.CtIdent()) {
+                return i;
+            }
+            if ((k != Csstokens.CtComment()) && (k != Csstokens.CtWhitespace())) {
+                return -1;
+            }
+            i += 3;
+        }
+        return -1;
+    }
+    public static int CwPageBorderStyle(nome.Port.Cells cand, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int side) {
+        // The page box's `border-*-style` as `nome.border`'s code: `none`
+        // when nothing won, when a shorthand left it out (its initial value)
+        // or for anything that is not a line style.
+        nome.Port.Bytes v = nome.Port.NewBytes();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        if (CwPageValue(cand, cdt, cdx, cdb, CwSideProp(0, side), v, toks) == 0) {
+            return Usedtext.UtBorderStyleWord(-1);
+        }
+        int at = CwFirstIdent(toks);
+        if (at < 0) {
+            return Usedtext.UtBorderStyleWord(-1);
+        }
+        return Usedtext.UtBorderStyleWord(Kwtable.KwIndex(nome.Port.BytesBlob(v), nome.Port.CellsAt(toks, at + 1), nome.Port.CellsAt(toks, at + 1) + nome.Port.CellsAt(toks, at + 2), Kwtable.KwtBorderStyle()));
+    }
+    public static int CwPageBorder(nome.Port.Cells cand, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int side, int font, int vw, int vh) {
+        // The page box's computed border width on `side`, in 1/64 px:
+        // css-backgrounds-3 3.2's thin, medium (also the initial value a
+        // shorthand leaves) and thick are 1, 3 and 5px, and 3.1 makes it
+        // nought when the style is `none` or `hidden`.
+        int style = CwPageBorderStyle(cand, cdt, cdx, cdb, side);
+        nome.Port.Bytes v = nome.Port.NewBytes();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        int width = 192;
+        if (CwPageValue(cand, cdt, cdx, cdb, CwSideProp(1, side), v, toks) == 1) {
+            int at = CwFirstIdent(toks);
+            if (at >= 0) {
+                int from = nome.Port.CellsAt(toks, at + 1);
+                int n = nome.Port.CellsAt(toks, at + 2);
+                int c0 = nome.Port.BytesAt(v, from) | 32;
+                int c1 = nome.Port.BytesAt(v, from + 1) | 32;
+                if ((n == 4) && ((c0 == 116) && (c1 == 104))) {
+                    width = 64;
+                }
+                if ((n == 5) && ((c0 == 116) && (c1 == 104))) {
+                    width = 320;
+                }
+            } else if (nome.Port.CellsLen(toks) > 0) {
+                Cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+                int used = Pagectx.PcxUsed(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ctx, nome.Port.BytesBlob(v), toks, 0, nome.Port.CellsLen(toks), -1);
+                if (used >= 0) {
+                    width = used;
+                }
+            }
+        }
+        return Border.BdComputedWidth(style, width);
+    }
+    public static int CwPageInset(nome.Port.Cells cand, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int side, int w, int h, int font, int vw, int vh) {
+        // Border plus padding on `side`: how far the page area sits inside
+        // the margin edge. Padding percentages are of the side's own axis,
+        // as the margins'; a negative padding is invalid and counts nought.
+        int basis = w;
+        if ((side % 2) == 0) {
+            basis = h;
+        }
+        int pad = CwPageMargin(cand, cdt, cdx, cdb, CwSideProp(2, side), basis, font, vw, vh);
+        int inset = CwPageBorder(cand, cdt, cdx, cdb, side, font, vw, vh);
+        if (pad > 0) {
+            inset += pad;
+        }
+        return inset;
+    }
     public static int CwPageGeometryProgression(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int font, int vw, int vh, int mode, int dir, int inline, int firstRoom, int nextRoom, int prog, nome.Port.Cells geo) {
         // The page geometry rows the projection takes (`pcx-geo-stride`
         // cells each): the first page, a left page, a right page -- each
@@ -690,7 +805,7 @@ public static class Cascadeloop {
             int mb = CwPageMargin(cand, cdt, cdx, cdb, Props.PropMarginBottom(), h, font, vw, vh);
             int ml = CwPageMargin(cand, cdt, cdx, cdb, Props.PropMarginLeft(), w, font, vw, vh);
             int g = 0;
-            Pagectx.PcxPageArea(row, mt, mr, mb, ml);
+            Pagectx.PcxPageArea(row, mt + CwPageInset(cand, cdt, cdx, cdb, 0, w, h, font, vw, vh), mr + CwPageInset(cand, cdt, cdx, cdb, 1, w, h, font, vw, vh), mb + CwPageInset(cand, cdt, cdx, cdb, 2, w, h, font, vw, vh), ml + CwPageInset(cand, cdt, cdx, cdb, 3, w, h, font, vw, vh));
             while (g < Pagectx.PcxGeoStride()) {
                 int gv = nome.Port.CellsAt(row, g);
                 nome.Port.CellsPush(geo, gv);

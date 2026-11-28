@@ -1036,6 +1036,12 @@ pub fn pcx_page_sheet_stride() -> i32 {
 pub fn pcx_page_count_marker() -> i32 {
     return -1148;
 }
+pub fn pcx_page_border_marker() -> i32 {
+    return -1149;
+}
+pub fn pcx_page_border_stride() -> i32 {
+    return 20;
+}
 pub fn pcx_page_bgi_start(geo: &mut crate::port::Cells) -> i32 {
     // Where the image section's marker is, or -1 when it has none.
     let mut base: i32 = 3 * pcx_geo_stride();
@@ -1079,7 +1085,52 @@ pub fn pcx_geo_base(geo: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_at(geo, base) == pcx_page_count_marker() {
         base = (base + 2) + crate::port::cells_at(geo, base + 1);
     }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return base;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_border_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_border_stride());
+    }
     return base;
+}
+pub fn pcx_page_border(geo: &mut crate::port::Cells, page: i32, field: i32) -> i32 {
+    // B23: a page's border cell `field` (`mg-page-borders`), or -1 when
+    // the geometry has no border section or no row for `page`.
+    let mut base: i32 = 3 * pcx_geo_stride();
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_bg_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bg_stride());
+    }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_bgi_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_bgi_stride());
+    }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_sheet_marker() {
+        base = (base + 2) + (crate::port::cells_at(geo, base + 1) * pcx_page_sheet_stride());
+    }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, base) == pcx_page_count_marker() {
+        base = (base + 2) + crate::port::cells_at(geo, base + 1);
+    }
+    if (base + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, base) != pcx_page_border_marker() {
+        return -1;
+    }
+    if (page < 0) || (page >= crate::port::cells_at(geo, base + 1)) {
+        return -1;
+    }
+    return crate::port::cells_at(geo, ((base + 2) + (page * pcx_page_border_stride())) + field);
 }
 pub fn pcx_page_counter(geo: &mut crate::port::Cells, page: i32) -> i32 {
     // B12: the `page` counter's value on `page` (from 0): the counter

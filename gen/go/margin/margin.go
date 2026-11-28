@@ -601,6 +601,20 @@ func MgWide(b *port.Bytes) int32 {
 	// A CSS-wide keyword: 1 `inherit`, 2 `initial`, 3 `unset` or
 	// `revert` (which roll back to what a margin box would have had
 	// with no author rule, the inherited or the initial value), 0 none.
+	// B23: AN EMPTY TEXT IS `initial` -- it is what a shorthand leaves
+	// an omitted longhand (`nome.shorthand`, `values/decl-wide`), so
+	// `border: solid` is a medium currentcolor border and not none.
+	var k int32 = 0
+	var blank int32 = 1
+	for k < port.BytesLen(b) {
+		if port.BytesAt(b, k) > 32 {
+			blank = 0
+		}
+		k += 1
+	}
+	if blank == 1 {
+		return 2
+	}
 	if MgBytesAre(b, 0) == 1 {
 		return 1
 	}
@@ -2033,6 +2047,19 @@ func mgGeo(geo *port.Cells, prog int32, page int32, what int32) int32 {
 	return l
 }
 
+func mgMargin(geo *port.Cells, prog int32, page int32, what int32, ins *port.Cells) int32 {
+	insV := ins.V
+	// B23: a margin (`what` 2 top .. 5 left, as `mg-geo`) as the margin
+	// boxes see it: the page box's border and padding (`ins`, four cells
+	// a page from `cw-page-inset`) are inside the margin edge, so they are
+	// taken back off the page area's offset.
+	var m int32 = mgGeo(geo, prog, page, what)
+	if (what < 2) || (((page * 4) + 3) >= int32(len(insV))) {
+		return m
+	}
+	return m - insV[(page*4)+(what-2)]
+}
+
 func mgLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, b int32, mode int32, dir int32) int32 {
 	// Box `b` laid out alone in exactly its own width -- its margins
 	// and edges around the content size the model now holds, as
@@ -2044,7 +2071,7 @@ func mgLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, b, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
 }
 
-func mgPlaceFixed(inst *port.Cells, model *port.Cells, geo *port.Cells, prog int32, i int32, out *port.Cells) int32 {
+func mgPlaceFixed(inst *port.Cells, model *port.Cells, geo *port.Cells, prog int32, i int32, ins *port.Cells, out *port.Cells) int32 {
 	// Box `i`'s FIXED dimensions (5.3.3): a top or bottom box's height,
 	// a side box's width, both of a corner's -- each from its own
 	// margin's equality, the bottom and right ones giving way at the end
@@ -2055,10 +2082,10 @@ func mgPlaceFixed(inst *port.Cells, model *port.Cells, geo *port.Cells, prog int
 	var edge int32 = mgEdgeOf(which)
 	var w int32 = mgGeo(geo, prog, p, 0)
 	var h int32 = mgGeo(geo, prog, p, 1)
-	var mt int32 = mgGeo(geo, prog, p, 2)
-	var mr int32 = mgGeo(geo, prog, p, 3)
-	var mb int32 = mgGeo(geo, prog, p, 4)
-	var ml int32 = mgGeo(geo, prog, p, 5)
+	var mt int32 = mgMargin(geo, prog, p, 2, ins)
+	var mr int32 = mgMargin(geo, prog, p, 3, ins)
+	var mb int32 = mgMargin(geo, prog, p, 4, ins)
+	var ml int32 = mgMargin(geo, prog, p, 5, ins)
 	var b int32 = miAt(inst, i, miBox())
 	// THE HEIGHT: top boxes and the two top corners against the top
 	// margin, bottom ones against the bottom margin.
@@ -2089,7 +2116,7 @@ func mgPlaceFixed(inst *port.Cells, model *port.Cells, geo *port.Cells, prog int
 	return 0
 }
 
-func mgPlaceEdge(inst *port.Cells, model *port.Cells, intr *port.Cells, geo *port.Cells, prog int32, p int32, edge int32) int32 {
+func mgPlaceEdge(inst *port.Cells, model *port.Cells, intr *port.Cells, geo *port.Cells, prog int32, p int32, edge int32, ins *port.Cells) int32 {
 	// One edge of one page, 5.3.2: its three boxes' VARIABLE
 	// dimension shared across the edge between the corners, A flush
 	// with the start, C with the end and B centred. Along the top and
@@ -2108,11 +2135,11 @@ func mgPlaceEdge(inst *port.Cells, model *port.Cells, intr *port.Cells, geo *por
 		return 0
 	}
 	if vertical == 0 {
-		origin = mgGeo(geo, prog, p, 5)
-		avail = (mgGeo(geo, prog, p, 0) - origin) - mgGeo(geo, prog, p, 3)
+		origin = mgMargin(geo, prog, p, 5, ins)
+		avail = (mgGeo(geo, prog, p, 0) - origin) - mgMargin(geo, prog, p, 3, ins)
 	} else {
-		origin = mgGeo(geo, prog, p, 2)
-		avail = (mgGeo(geo, prog, p, 1) - origin) - mgGeo(geo, prog, p, 4)
+		origin = mgMargin(geo, prog, p, 2, ins)
+		avail = (mgGeo(geo, prog, p, 1) - origin) - mgMargin(geo, prog, p, 4, ins)
 	}
 	mgPbRow(prow, inst, model, intr, ia, vertical)
 	mgPbRow(prow, inst, model, intr, ib, vertical)
@@ -2192,7 +2219,7 @@ func mgArtifactOwners(boxes *port.Cells, kids *port.Cells, inst *port.Cells, own
 	return 0
 }
 
-func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
+func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, ins *port.Cells) int32 {
 	instV := inst.V
 	pairsV := pairs.V
 	dsizesV := dsizes.V
@@ -2294,7 +2321,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	i = 0
 	for i < n {
 		if miAt(inst, i, miBox()) >= 0 {
-			mgPlaceFixed(inst, model, geo, prog, i, fixed)
+			mgPlaceFixed(inst, model, geo, prog, i, ins, fixed)
 		}
 		i += 1
 	}
@@ -2305,8 +2332,8 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	intrinsic.InFill(boxes, kids, facts, model, intr, mroot)
 	var p int32 = 0
 	for p < pages {
-		mgPlaceEdge(inst, model, intr, geo, prog, p, 0)
-		mgPlaceEdge(inst, model, intr, geo, prog, p, 2)
+		mgPlaceEdge(inst, model, intr, geo, prog, p, 0, ins)
+		mgPlaceEdge(inst, model, intr, geo, prog, p, 2, ins)
 		p += 1
 	}
 	// AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
@@ -2325,8 +2352,8 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	}
 	var p2 int32 = 0
 	for p2 < pages {
-		mgPlaceEdge(inst, model, intr, geo, prog, p2, 1)
-		mgPlaceEdge(inst, model, intr, geo, prog, p2, 3)
+		mgPlaceEdge(inst, model, intr, geo, prog, p2, 1, ins)
+		mgPlaceEdge(inst, model, intr, geo, prog, p2, 3, ins)
 		p2 += 1
 	}
 	// THE CONTENT ALIGNED AS A TABLE CELL'S (5.1): the space left in
@@ -2529,14 +2556,12 @@ func MgPageBackgrounds(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *p
 	// no bleed -- in page-area coordinates. `out` stays EMPTY when no
 	// page declares a background, so such a document is unchanged.
 	// Only the colour: a page background image is not painted yet.
-	// Horizontal writing only, as the margin boxes (`mg-pass`).
+	// Every writing mode: the rows are physical (B23).
 	port.CellsDrop(out, 0)
 	if rel < 0 {
 		return 0
 	}
-	if wm.WmVertical(mode) == 1 {
-		return 0
-	}
+	// B23: in every writing mode -- the geometry rows are physical (D1355).
 	var pcand *port.Cells = port.NewCells()
 	var v *port.Bytes = port.NewBytes()
 	var any int32 = 0
@@ -2572,6 +2597,73 @@ func MgPageBackgrounds(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *p
 		port.CellsPush(out, 0-mgGeo(geo, prog, p, 2))
 		port.CellsPush(out, mgGeo(geo, prog, p, 0))
 		port.CellsPush(out, mgGeo(geo, prog, p, 1))
+		p += 1
+	}
+	if any == 0 {
+		port.CellsDrop(out, 0)
+	}
+	return any
+}
+
+func mgGeoArea(geo *port.Cells, prog int32, page int32, axis int32) int32 {
+	// The page area's width (axis 0) or height (1).
+	if axis == 0 {
+		return emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaWidth())
+	}
+	return emitloop.EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaHeight())
+}
+
+func MgPageBorders(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, t []byte, drows *port.Cells, rel int32, pages int32, mode int32, prog int32, font int32, vw int32, vh int32, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	if rel < 0 {
+		return 0
+	}
+	// B23: in every writing mode -- the geometry rows are physical (D1355).
+	var pcand *port.Cells = port.NewCells()
+	var any int32 = 0
+	var p int32 = 0
+	for p < pages {
+		var rows *port.Cells = port.NewCells()
+		var mt *port.Bytes = port.NewBytes()
+		var icache *port.Cells = port.NewCells()
+		var bcand *port.Cells = port.NewCells()
+		var ins *port.Cells = port.NewCells()
+		var pw int32 = mgGeo(geo, prog, p, 0)
+		var ph int32 = mgGeo(geo, prog, p, 1)
+		var ci int32 = 0
+		var side int32 = 0
+		mgFrameCands(cpg, geo, p, MgContext(p, prog), pcand)
+		for ci < port.CellsLen(pcand) {
+			port.CellsPush(bcand, port.CellsAt(pcand, ci))
+			ci += 1
+		}
+		MgRootRows(rows, mt, icache, t, drows, rel)
+		MgBoxRows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16)
+		for side < 4 {
+			var width int32 = cascadeloop.CwPageBorder(pcand, cdt, cdx, cdb, side, font, vw, vh)
+			var col *port.Cells = port.NewCells()
+			var space int32 = dlbuild.BgNone()
+			var word int32 = 0
+			port.CellsPush(ins, cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, side, pw, ph, font, vw, vh))
+			if port.CellsAt(ins, side) > 0 {
+				any = 1
+			}
+			if width > 0 {
+				if paintfill.PfColour(port.BytesBlob(mt), rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), col, 1, usedtext.UsBorderTopColor()+side) == 1 {
+					space = paintfill.PfSpace(col)
+					word = port.CellsAt(col, 0)
+				}
+			}
+			port.CellsPush(out, width)
+			port.CellsPush(out, cascadeloop.CwPageBorderStyle(pcand, cdt, cdx, cdb, side))
+			port.CellsPush(out, space)
+			port.CellsPush(out, word)
+			side += 1
+		}
+		port.CellsPush(out, 0-port.CellsAt(ins, 3))
+		port.CellsPush(out, 0-port.CellsAt(ins, 0))
+		port.CellsPush(out, (mgGeoArea(geo, prog, p, 0)+port.CellsAt(ins, 3))+port.CellsAt(ins, 1))
+		port.CellsPush(out, (mgGeoArea(geo, prog, p, 1)+port.CellsAt(ins, 0))+port.CellsAt(ins, 2))
 		p += 1
 	}
 	if any == 0 {
@@ -2659,9 +2751,7 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 	if rel < 0 {
 		return 0
 	}
-	if wm.WmVertical(mode) == 1 {
-		return 0
-	}
+	// B23: in every writing mode -- the geometry rows are physical (D1355).
 	if paintfill.PfCimgCount(cimg) == 0 {
 		return 0
 	}
@@ -2823,6 +2913,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	var pimg *port.Cells = port.NewCells()
 	var imgs *port.Cells = port.NewCells()
 	var pictures *port.Cells = port.NewCells()
+	var ins *port.Cells = port.NewCells()
 	var p int32 = 0
 	generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures)
 	MgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc)
@@ -2842,6 +2933,11 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		var k int32 = MgContext(p, prog)
 		var which int32 = 0
 		mgFrameCands(cpg, geo, p, k, pcand)
+		var side int32 = 0
+		for side < 4 {
+			port.CellsPush(ins, cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, side, mgGeo(geo, prog, p, 0), mgGeo(geo, prog, p, 1), root, vw, vh))
+			side += 1
+		}
 		for which < 16 {
 			mgFrameCands(cpg, geo, p, cascadeloop.CwMarginCode(k, which), bcand)
 			if MgText(bcand, props.PropContent(), cdt, cdx, cdb, v) == 1 {
@@ -2883,5 +2979,5 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		return 0
 	}
 	mgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs)
-	return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh)
+	return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins)
 }

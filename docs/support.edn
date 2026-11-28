@@ -6,7 +6,7 @@
    :status "partial" :note "Production block/table/flex/grid/multicol layout; implicit grid tracks before line 1 and cycled grid-auto-* patterns (D1320); a column subgrid takes its parent's tracks (D1322, rows not subgridded). Selected table/grid cases match; break/flex/multicol WPT differences and broader P8.1 fragment assertions remain. This is not full CSS layout conformance."
    :refs ["SPEC.md" "D1205" "ROADMAP.md#phase-8--conformance-performance-parallelism"]}
  {:name "Gradients" :properties "background|background-image|list-style-image"
-   :status "partial" :note "Six gradient forms and sRGB interpolation; other interpolation methods remain parked. Background WPT still differs."
+   :status "partial" :note "Six gradient forms; css-images-4 interpolation methods in every color-mix() space with hue methods (B23), OKLab by default for modern stop colours. Background WPT still differs."
    :refs ["D1160" "D1163" "docs/research/css-gradients.md"]}
   {:name "Border images" :properties "border-image(-.*)?"
    :status "partial" :note "Raster/SVG/gradient nine-slice paint; see the repeating-gradient oracle gap."

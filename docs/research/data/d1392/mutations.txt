@@ -1,0 +1,6 @@
+MUTANT 0 prune tolerance huge: rc=1 RED ['  engine: 26 of 27 (96.3%)'] failing=['b23 gradient: in hsl longer hue takes the other one']
+MUTANT 1 no OKLab default for modern stops: rc=1 RED ['  engine: 26 of 27 (96.3%)'] failing=['b23 gradient: a modern stop colour interpolates in OKLab by default']
+MUTANT 3 empty text not initial: rc=1 RED ['  engine: 24 of 27 (88.9%)'] failing=['b23 page border: medium currentcolor from a shorthand that names only the style', 'b23 margin box: a border from a shorthand that names only the style', 'b23 margin box: and one that leaves the colour out']
+MUTANT 5 page border under the canvas: rc=1 RED ['  engine: 23 of 27 (85.2%)'] failing=['b23 page border: painted between the margin and the page area', 'b23 page border: medium currentcolor from a shorthand that names only the style', 'b23 page border: the margin boxes stay in the margins', 'b23 page border: PNG output']
+MUTANT 6 margin boxes keep the inset: rc=1 RED ['  engine: 26 of 27 (96.3%)'] failing=['b23 page border: the margin boxes stay in the margins']
+done

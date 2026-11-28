@@ -345,11 +345,22 @@ public final class Emitloop {
         }
         int w = epCanvasGeo(geo, page, Pagectx.pcxGeoAreaWidth());
         int h = epCanvasGeo(geo, page, Pagectx.pcxGeoAreaHeight());
+        int x = 0;
+        int y = 0;
         nome.Port.Cells rest = nome.Port.newCells();
         nome.Port.Cells path = nome.Port.newCells();
         int k = 0;
         if ((w <= 0) || (h <= 0)) {
             return 0;
+        }
+        // B23: with a page border or padding the canvas covers the
+        // page box's BORDER box (css-page-3 3.1), which the page area
+        // sits inside.
+        if (Pagectx.pcxPageBorder(geo, page, 18) > 0) {
+            x = Pagectx.pcxPageBorder(geo, page, 16);
+            y = Pagectx.pcxPageBorder(geo, page, 17);
+            w = Pagectx.pcxPageBorder(geo, page, 18);
+            h = Pagectx.pcxPageBorder(geo, page, 19);
         }
         while (k < nome.Port.cellsLen(tape)) {
             nome.Port.cellsPush(rest, nome.Port.cellsAt(tape, k));
@@ -358,14 +369,14 @@ public final class Emitloop {
         nome.Port.cellsDrop(tape, 0);
         nome.Port.cellsPush(path, 1);
         nome.Port.cellsPush(path, 4);
-        nome.Port.cellsPush(path, 0);
-        nome.Port.cellsPush(path, 0);
-        nome.Port.cellsPush(path, w);
-        nome.Port.cellsPush(path, 0);
-        nome.Port.cellsPush(path, w);
-        nome.Port.cellsPush(path, h);
-        nome.Port.cellsPush(path, 0);
-        nome.Port.cellsPush(path, h);
+        nome.Port.cellsPush(path, x);
+        nome.Port.cellsPush(path, y);
+        nome.Port.cellsPush(path, x + w);
+        nome.Port.cellsPush(path, y);
+        nome.Port.cellsPush(path, x + w);
+        nome.Port.cellsPush(path, y + h);
+        nome.Port.cellsPush(path, x);
+        nome.Port.cellsPush(path, y + h);
         Displaylist.dlPutFill(tape, Raster.raNonzero(), space, word, path);
         k = 0;
         while (k < nome.Port.cellsLen(rest)) {
@@ -373,6 +384,41 @@ public final class Emitloop {
             k += 1;
         }
         return 1;
+    }
+    public static int epPageBorder(nome.Port.Cells geo, int page, nome.Port.Cells tape) {
+        // B23, css-page-3 3.1: prepends the page box's border bands to
+        // `tape` -- under the document's contents and, once `ep-canvas` has
+        // prepended its fill, over the canvas. Answers how many it drew.
+        if (Pagectx.pcxPageBorder(geo, page, 18) <= 0) {
+            return 0;
+        }
+        nome.Port.Cells edge = nome.Port.newCells();
+        nome.Port.Cells own = nome.Port.newCells();
+        int f = 0;
+        while (f < 16) {
+            nome.Port.cellsPush(edge, Pagectx.pcxPageBorder(geo, page, f));
+            f += 1;
+        }
+        nome.Port.cellsPush(edge, 0);
+        nome.Port.cellsPush(edge, Border.bdNone());
+        nome.Port.cellsPush(edge, Dlbuild.bgNone());
+        nome.Port.cellsPush(edge, 0);
+        int drew = Dlbuild.dbPageBorder(edge, Pagectx.pcxPageBorder(geo, page, 16), Pagectx.pcxPageBorder(geo, page, 17), Pagectx.pcxPageBorder(geo, page, 18), Pagectx.pcxPageBorder(geo, page, 19), own);
+        if (nome.Port.cellsLen(own) <= 0) {
+            return 0;
+        }
+        int k = 0;
+        while (k < nome.Port.cellsLen(tape)) {
+            nome.Port.cellsPush(own, nome.Port.cellsAt(tape, k));
+            k += 1;
+        }
+        nome.Port.cellsDrop(tape, 0);
+        k = 0;
+        while (k < nome.Port.cellsLen(own)) {
+            nome.Port.cellsPush(tape, nome.Port.cellsAt(own, k));
+            k += 1;
+        }
+        return drew;
     }
     public static int epPageBgPainted(nome.Port.Cells geo, int page) {
         // Whether `ep-page-background` paints a colour on `page`.
@@ -568,6 +614,7 @@ public final class Emitloop {
             int margin = epAppendPageTape(geo, base, page, tape);
             wrote += margin;
         }
+        epPageBorder(geo, page, tape);
         epCanvas(steps, colours, geo, page, tape);
         epPageBackground(geo, page, tape);
         if (nome.Port.cellsLen(tags) > 0) {

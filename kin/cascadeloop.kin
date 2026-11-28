@@ -99,13 +99,20 @@
                                     sel-key-any sel-key-type sel-key-id
                                     sel-key-class]]
             [nome.values :refer [decl-wide]]
-            [nome.csstokens :refer [css-tokenize ct-comment]]
+            [nome.csstokens :refer [css-tokenize ct-comment ct-ident ct-whitespace]]
+            [nome.kwtable :refer [kw-index kwt-border-style]]
+            [nome.border :refer [bd-computed-width]]
             [nome.pagenames :refer [pn-sheet pn-count pn-name pn-span pn-selectors]]
             [nome.imageset :refer [is-find]]
-            [nome.usedtext :refer [ut-writing-mode-of ut-direction-of]]
+            [nome.usedtext :refer [ut-writing-mode-of ut-direction-of ut-border-style-word]]
             [nome.props :refer [prop-writing-mode prop-direction prop-margin-top
                                 prop-margin-right prop-margin-bottom
-                                prop-margin-left]]
+                                prop-margin-left prop-padding-top prop-padding-right
+                                prop-padding-bottom prop-padding-left
+                                prop-border-top-style prop-border-right-style
+                                prop-border-bottom-style prop-border-left-style
+                                prop-border-top-width prop-border-right-width
+                                prop-border-bottom-width prop-border-left-width]]
             [nome.pagectx :refer [pcx-collect pcx-collect-in pcx-only-size
                                   pcx-size pcx-size-invalid pcx-used
                                   pcx-page-box pcx-page-area pcx-geo-stride
@@ -704,6 +711,87 @@
       (return (pcx-used (new-cells) (new-cells) (new-cells) ctx (bytes-blob v)
                         toks 0 n 0)))))
 
+;; B23, css-page-3 3: THE PAGE BOX HAS A BORDER AND PADDING, between its
+;; margins and the page area -- `@page { border: solid; padding: 8px }` shrinks
+;; the page area by both. A side is 0 top, 1 right, 2 bottom, 3 left. The
+;; margin boxes stay in the margins (`mg-pass` takes the inset back off) and
+;; the border is painted from `mg-page-borders`' section.
+(defn ^I32 cw-side-prop [^I32 kind ^I32 side]
+  (comment "Kind 0 `border-*-style`, 1 `border-*-width`, 2 `padding-*`.")
+  (if (== kind 0)
+    (do (if (== side 0) (return (prop-border-top-style)))
+        (if (== side 1) (return (prop-border-right-style)))
+        (if (== side 2) (return (prop-border-bottom-style)))
+        (return (prop-border-left-style))))
+  (if (== kind 1)
+    (do (if (== side 0) (return (prop-border-top-width)))
+        (if (== side 1) (return (prop-border-right-width)))
+        (if (== side 2) (return (prop-border-bottom-width)))
+        (return (prop-border-left-width))))
+  (if (== side 0) (return (prop-padding-top)))
+  (if (== side 1) (return (prop-padding-right)))
+  (if (== side 2) (return (prop-padding-bottom)))
+  (return (prop-padding-left)))
+
+(defn ^I32 cw-first-ident [^Cells toks]
+  (comment "Where the first token is, when it is an identifier; else -1.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len toks))
+      (do (let [^I32 k (cells-at toks i)]
+            (if (== k (ct-ident)) (return i))
+            (if (and (!= k (ct-comment)) (!= k (ct-whitespace))) (return -1)))
+          (set i (+ i 3))))
+    (return -1)))
+
+(defn ^:pub ^I32 cw-page-border-style [^Cells cand ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 side]
+  (comment "The page box's `border-*-style` as `nome.border`'s code: `none`")
+  (comment "when nothing won, when a shorthand left it out (its initial value)")
+  (comment "or for anything that is not a line style.")
+  (let [^Bytes v (new-bytes) ^Cells toks (new-cells)]
+    (if (== (cw-page-value cand cdt cdx cdb (cw-side-prop 0 side) v toks) 0)
+      (return (ut-border-style-word -1)))
+    (let [^I32 at (cw-first-ident toks)]
+      (if (< at 0) (return (ut-border-style-word -1)))
+      (return (ut-border-style-word
+                (kw-index (bytes-blob v) (cells-at toks (+ at 1))
+                          (+ (cells-at toks (+ at 1)) (cells-at toks (+ at 2)))
+                          (kwt-border-style)))))))
+
+(defn ^:pub ^I32 cw-page-border [^Cells cand ^Bytes cdt ^Cells cdx ^Cells cdb
+                                 ^I32 side ^I32 font ^I32 vw ^I32 vh]
+  (comment "The page box's computed border width on `side`, in 1/64 px:")
+  (comment "css-backgrounds-3 3.2's thin, medium (also the initial value a")
+  (comment "shorthand leaves) and thick are 1, 3 and 5px, and 3.1 makes it")
+  (comment "nought when the style is `none` or `hidden`.")
+  (let [^I32 style (cw-page-border-style cand cdt cdx cdb side)
+        ^Bytes v (new-bytes) ^Cells toks (new-cells) ^Cells ctx (new-cells)
+        ^:mut ^I32 width 192]
+    (if (== (cw-page-value cand cdt cdx cdb (cw-side-prop 1 side) v toks) 1)
+      (let [^I32 at (cw-first-ident toks)]
+        (if (>= at 0)
+          (let [^I32 from (cells-at toks (+ at 1)) ^I32 n (cells-at toks (+ at 2))
+                ^I32 c0 (bit-or (bytes-at v from) 32) ^I32 c1 (bit-or (bytes-at v (+ from 1)) 32)]
+            (if (and (== n 4) (and (== c0 116) (== c1 104))) (set width 64))
+            (if (and (== n 5) (and (== c0 116) (== c1 104))) (set width 320)))
+          (if (> (cells-len toks) 0)
+            (do (ctx-fill ctx font font 0 0 0 0 vw vh 0)
+                (let [^I32 used (pcx-used (new-cells) (new-cells) (new-cells) ctx (bytes-blob v)
+                                          toks 0 (cells-len toks) -1)]
+                  (if (>= used 0) (set width used))))))))
+    (return (bd-computed-width style width))))
+
+(defn ^:pub ^I32 cw-page-inset [^Cells cand ^Bytes cdt ^Cells cdx ^Cells cdb
+                                ^I32 side ^I32 w ^I32 h ^I32 font ^I32 vw ^I32 vh]
+  (comment "Border plus padding on `side`: how far the page area sits inside")
+  (comment "the margin edge. Padding percentages are of the side's own axis,")
+  (comment "as the margins'; a negative padding is invalid and counts nought.")
+  (let [^:mut ^I32 basis w]
+    (if (== (rem side 2) 0) (set basis h))
+    (let [^I32 pad (cw-page-margin cand cdt cdx cdb (cw-side-prop 2 side) basis font vw vh)
+          ^:mut ^I32 inset (cw-page-border cand cdt cdx cdb side font vw vh)]
+      (if (> pad 0) (set inset (+ inset pad)))
+      (return inset))))
+
 (defn ^:pub ^I32 cw-page-geometry-progression [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                                    ^I32 font ^I32 vw ^I32 vh ^I32 mode
                                    ^I32 dir ^I32 inline ^I32 first-room
@@ -762,7 +850,10 @@
                   ^I32 ml (cw-page-margin cand cdt cdx cdb (prop-margin-left) w
                                           font vw vh)
                   ^:mut ^I32 g 0]
-              (pcx-page-area row mt mr mb ml)
+              (pcx-page-area row (+ mt (cw-page-inset cand cdt cdx cdb 0 w h font vw vh))
+                             (+ mr (cw-page-inset cand cdt cdx cdb 1 w h font vw vh))
+                             (+ mb (cw-page-inset cand cdt cdx cdb 2 w h font vw vh))
+                             (+ ml (cw-page-inset cand cdt cdx cdb 3 w h font vw vh)))
               (while (< g (pcx-geo-stride))
                 (let [^I32 gv (cells-at row g)]
                   (cells-push geo gv)

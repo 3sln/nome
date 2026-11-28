@@ -158,11 +158,22 @@ absolutely-positioned-001.
    and margin boxes with `content:""` and borders, draw nothing (probe image).
    Percentage `width`/`height` on margin boxes are not applied either. WPT
    margin-boxes/auto-margins-001-print and dimensions-001-print.
+   **Fixed in B23:** an omitted longhand of `border: solid` is `initial` in a
+   margin box too, and the page box has a border and padding (css-page-3 3),
+   painted between the canvas and the contents. The margin-box widths and
+   percentages are B25's.
 2. **Vertical page backgrounds.** A `vertical-rl` root paginates
    horizontally first: body-background-vrl-print gives 3 pages against 2.
+   **B23:** page backgrounds, layers and borders now paint in a vertical
+   medium; the case itself needs the root's writing mode to become the page's
+   (css-writing-modes-4 8), which B25 owns -- the page mode is the embedder's
+   `Medium.Mode`.
 3. **Column-rule paint order.** The rule is drawn over the column content
    when it should be drawn under it, just after the multicol's background
    (column-rule-002).
+   **B23:** the rules are painted in the multicol's border phase, before its
+   content, and column-rule-002 renders four squares at main; the case is
+   rechecked by `bb wpt`.
 4. **PDF/A and `image-rendering`.** Five acceptance documents are refused
    under PDF/A because an image asks for smooth interpolation. The refusal is
    correct, but the writer could drop the hint and avoid it. **Fixed in

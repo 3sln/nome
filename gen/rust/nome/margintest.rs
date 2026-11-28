@@ -186,6 +186,11 @@ fn test_the_css_wide_keywords() {
     crate::port::assert_eq(mg_wide(d), 3, "revert rolls back as unset does");
     crate::port::assert_eq(mg_wide(e), 0, "a longer word is not one");
     crate::port::assert_eq(mg_bytes_are(e, 0), 0, "...and is not `inherit`");
+    let f: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let g: &mut Vec<u8> = &mut Vec::<u8>::new();
+    mt_bytes(&crate::port::text_blob(" ")[..], g);
+    crate::port::assert_eq(mg_wide(f), 2, "B23: an omitted longhand's empty text is initial");
+    crate::port::assert_eq(mg_wide(g), 2, "B23: and so is one of white space");
 }
 pub(crate) fn mt_element(b: &[u8], page: i32, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells) -> i32 {
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();

@@ -6,6 +6,7 @@ package emitloop
 import (
 	"nome/acroform"
 	"nome/blendvalue"
+	"nome/border"
 	"nome/borderimage"
 	"nome/boxtree"
 	"nome/clipeffect"
@@ -410,11 +411,22 @@ func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int3
 	}
 	var w int32 = epCanvasGeo(geo, page, pagectx.PcxGeoAreaWidth())
 	var h int32 = epCanvasGeo(geo, page, pagectx.PcxGeoAreaHeight())
+	var x int32 = 0
+	var y int32 = 0
 	var rest *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var k int32 = 0
 	if (w <= 0) || (h <= 0) {
 		return 0
+	}
+	// B23: with a page border or padding the canvas covers the
+	// page box's BORDER box (css-page-3 3.1), which the page area
+	// sits inside.
+	if pagectx.PcxPageBorder(geo, page, 18) > 0 {
+		x = pagectx.PcxPageBorder(geo, page, 16)
+		y = pagectx.PcxPageBorder(geo, page, 17)
+		w = pagectx.PcxPageBorder(geo, page, 18)
+		h = pagectx.PcxPageBorder(geo, page, 19)
 	}
 	for k < port.CellsLen(tape) {
 		port.CellsPush(rest, port.CellsAt(tape, k))
@@ -423,14 +435,14 @@ func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int3
 	port.CellsDrop(tape, 0)
 	port.CellsPush(path, 1)
 	port.CellsPush(path, 4)
-	port.CellsPush(path, 0)
-	port.CellsPush(path, 0)
-	port.CellsPush(path, w)
-	port.CellsPush(path, 0)
-	port.CellsPush(path, w)
-	port.CellsPush(path, h)
-	port.CellsPush(path, 0)
-	port.CellsPush(path, h)
+	port.CellsPush(path, x)
+	port.CellsPush(path, y)
+	port.CellsPush(path, x+w)
+	port.CellsPush(path, y)
+	port.CellsPush(path, x+w)
+	port.CellsPush(path, y+h)
+	port.CellsPush(path, x)
+	port.CellsPush(path, y+h)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), space, word, path)
 	k = 0
 	for k < port.CellsLen(rest) {
@@ -438,6 +450,42 @@ func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int3
 		k += 1
 	}
 	return 1
+}
+
+func EpPageBorder(geo *port.Cells, page int32, tape *port.Cells) int32 {
+	// B23, css-page-3 3.1: prepends the page box's border bands to
+	// `tape` -- under the document's contents and, once `ep-canvas` has
+	// prepended its fill, over the canvas. Answers how many it drew.
+	if pagectx.PcxPageBorder(geo, page, 18) <= 0 {
+		return 0
+	}
+	var edge *port.Cells = port.NewCells()
+	var own *port.Cells = port.NewCells()
+	var f int32 = 0
+	for f < 16 {
+		port.CellsPush(edge, pagectx.PcxPageBorder(geo, page, f))
+		f += 1
+	}
+	port.CellsPush(edge, 0)
+	port.CellsPush(edge, border.BdNone())
+	port.CellsPush(edge, dlbuild.BgNone())
+	port.CellsPush(edge, 0)
+	var drew int32 = dlbuild.DbPageBorder(edge, pagectx.PcxPageBorder(geo, page, 16), pagectx.PcxPageBorder(geo, page, 17), pagectx.PcxPageBorder(geo, page, 18), pagectx.PcxPageBorder(geo, page, 19), own)
+	if port.CellsLen(own) <= 0 {
+		return 0
+	}
+	var k int32 = 0
+	for k < port.CellsLen(tape) {
+		port.CellsPush(own, port.CellsAt(tape, k))
+		k += 1
+	}
+	port.CellsDrop(tape, 0)
+	k = 0
+	for k < port.CellsLen(own) {
+		port.CellsPush(tape, port.CellsAt(own, k))
+		k += 1
+	}
+	return drew
 }
 
 func epPageBgPainted(geo *port.Cells, page int32) int32 {
@@ -642,6 +690,7 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 		var margin int32 = epAppendPageTape(geo, base, page, tape)
 		wrote += margin
 	}
+	EpPageBorder(geo, page, tape)
 	EpCanvas(steps, colours, geo, page, tape)
 	EpPageBackground(geo, page, tape)
 	if int32(len(tagsV)) > 0 {

@@ -49,7 +49,7 @@
                                   pg-before pg-after]]
             [nome.cascade :refer [cc-winner cand-at cand-count cf-sheet
                                   cf-decl]]
-            [nome.cascadeloop :refer [cw-text-at cw-text-len cw-margin-code]]
+            [nome.cascadeloop :refer [cw-text-at cw-text-len cw-margin-code cw-page-inset cw-page-border cw-page-border-style]]
             [nome.csstokens :refer [css-tokenize ct-ident ct-whitespace
                                     ct-number ct-comment ct-rparen ct-comma
                                     ct-function ct-string name-cp name-next]]
@@ -75,7 +75,7 @@
             [nome.usedtext :refer [ut-slot-count ut-slot-row ut-at ut-writer
                                    us-display us-text-align us-vertical-align
                                    us-position us-float us-string-set
-                                   us-background-color us-background-position]]
+                                   us-background-color us-background-position us-border-top-color]]
             [nome.usedtext :refer [ut-bg-repeat-half]]
             [nome.valuelist :refer [vl-item]]
             [nome.kwtable :refer [kw-index kwt-bg-attachment]]
@@ -113,7 +113,7 @@
             [nome.round :refer [rd-page-left rd-place-out rd-place-atomics]]
             [nome.emitloop :refer [ep-paint-inputs ep-page-geo]]
             [nome.dlbuild :refer [db-page-ix im-stride bg-none]]
-            [nome.paintfill :refer [pf-image-width pf-image-height pf-colour pf-cimg-count pf-cimg-stride]]
+            [nome.paintfill :refer [pf-image-width pf-image-height pf-colour pf-cimg-count pf-cimg-stride pf-space]]
             [nome.lu :refer [lu-none lu-max lu-from-px]]
             [nome.breaks :refer [bk-type-page]]
             [nome.wm :refer [wm-vertical]]
@@ -415,6 +415,13 @@
   (comment "A CSS-wide keyword: 1 `inherit`, 2 `initial`, 3 `unset` or")
   (comment "`revert` (which roll back to what a margin box would have had")
   (comment "with no author rule, the inherited or the initial value), 0 none.")
+  (comment "B23: AN EMPTY TEXT IS `initial` -- it is what a shorthand leaves")
+  (comment "an omitted longhand (`nome.shorthand`, `values/decl-wide`), so")
+  (comment "`border: solid` is a medium currentcolor border and not none.")
+  (let [^:mut ^I32 k 0 ^:mut ^I32 blank 1]
+    (while (< k (bytes-len b))
+      (do (if (> (bytes-at b k) 32) (set blank 0)) (set k (+ k 1))))
+    (if (== blank 1) (return 2)))
   (if (== (mg-bytes-are b 0) 1) (return 1))
   (if (== (mg-bytes-are b 1) 1) (return 2))
   (if (== (mg-bytes-are b 2) 1) (return 3))
@@ -1579,6 +1586,15 @@
     (if (== what 4) (return (- (- h tp) ah)))
     (return l)))
 
+(defn ^I32 mg-margin [^Cells geo ^I32 prog ^I32 page ^I32 what ^Cells ins]
+  (comment "B23: a margin (`what` 2 top .. 5 left, as `mg-geo`) as the margin")
+  (comment "boxes see it: the page box's border and padding (`ins`, four cells")
+  (comment "a page from `cw-page-inset`) are inside the margin edge, so they are")
+  (comment "taken back off the page area's offset.")
+  (let [^I32 m (mg-geo geo prog page what)]
+    (if (or (< what 2) (>= (+ (* page 4) 3) (cells-len ins))) (return m))
+    (return (- m (cells-at ins (+ (* page 4) (- what 2)))))))
+
 (defn ^I32 mg-layout [^:mut ^Cells frags ^:mut ^Cells links
                       ^:mut ^Cells results ^:mut ^Cells struts
                       ^:mut ^Cells kidbuf ^Cells boxes ^Cells kids
@@ -1604,7 +1620,7 @@
                        -1 (bk-type-page) mode dir))))
 
 (defn ^I32 mg-place-fixed [^:mut ^Cells inst ^:mut ^Cells model ^Cells geo
-                           ^I32 prog ^I32 i ^:mut ^Cells out]
+                           ^I32 prog ^I32 i ^Cells ins ^:mut ^Cells out]
   (comment "Box `i`'s FIXED dimensions (5.3.3): a top or bottom box's height,")
   (comment "a side box's width, both of a corner's -- each from its own")
   (comment "margin's equality, the bottom and right ones giving way at the end")
@@ -1615,10 +1631,10 @@
         ^I32 edge (mg-edge-of which)
         ^I32 w (mg-geo geo prog p 0)
         ^I32 h (mg-geo geo prog p 1)
-        ^I32 mt (mg-geo geo prog p 2)
-        ^I32 mr (mg-geo geo prog p 3)
-        ^I32 mb (mg-geo geo prog p 4)
-        ^I32 ml (mg-geo geo prog p 5)
+        ^I32 mt (mg-margin geo prog p 2 ins)
+        ^I32 mr (mg-margin geo prog p 3 ins)
+        ^I32 mb (mg-margin geo prog p 4 ins)
+        ^I32 ml (mg-margin geo prog p 5 ins)
         ^I32 b (mi-at inst i (mi-box))]
     (comment "THE HEIGHT: top boxes and the two top corners against the top")
     (comment "margin, bottom ones against the bottom margin.")
@@ -1645,7 +1661,7 @@
     (return 0)))
 
 (defn ^I32 mg-place-edge [^:mut ^Cells inst ^:mut ^Cells model ^Cells intr
-                          ^Cells geo ^I32 prog ^I32 p ^I32 edge]
+                          ^Cells geo ^I32 prog ^I32 p ^I32 edge ^Cells ins]
   (comment "One edge of one page, 5.3.2: its three boxes' VARIABLE")
   (comment "dimension shared across the edge between the corners, A flush")
   (comment "with the start, C with the end and B centred. Along the top and")
@@ -1663,12 +1679,12 @@
     (if (and (< ia 0) (and (< ib 0) (< ic 0)))
       (return 0))
     (if (== vertical 0)
-      (do (set origin (mg-geo geo prog p 5))
+      (do (set origin (mg-margin geo prog p 5 ins))
           (set avail (- (- (mg-geo geo prog p 0) origin)
-                        (mg-geo geo prog p 3))))
-      (do (set origin (mg-geo geo prog p 2))
+                        (mg-margin geo prog p 3 ins))))
+      (do (set origin (mg-margin geo prog p 2 ins))
           (set avail (- (- (mg-geo geo prog p 1) origin)
-                        (mg-geo geo prog p 4)))))
+                        (mg-margin geo prog p 4 ins)))))
     (mg-pb-row prow inst model intr ia vertical)
     (mg-pb-row prow inst model intr ib vertical)
     (mg-pb-row prow inst model intr ic vertical)
@@ -1740,7 +1756,7 @@
                      ^:mut ^Cells kids ^Blobs faces ^Blob fdesc
                      ^Cells fspan ^:mut ^Cells uni ^:mut ^Cells mtape
                      ^Cells geo ^I32 pages ^I32 mode ^I32 dir ^I32 prog
-                     ^I32 root ^I32 vw ^I32 vh]
+                     ^I32 root ^I32 vw ^I32 vh ^Cells ins]
   (comment "The synthetic document built, laid out and painted: see")
   (comment "`mg-pass`. Answers how many margin boxes it drew.")
   (let [^Blob tb (bytes-blob mt)
@@ -1832,7 +1848,7 @@
     (set i 0)
     (while (< i n)
       (do (if (>= (mi-at inst i (mi-box)) 0)
-            (mg-place-fixed inst model geo prog i fixed))
+            (mg-place-fixed inst model geo prog i ins fixed))
           (set i (+ i 1))))
     (comment "THE TEXT, then each paragraph's two intrinsic widths up the")
     (comment "tree, which the top and bottom edges share their widths by.")
@@ -1844,8 +1860,8 @@
       (in-fill boxes kids facts model intr mroot)
       (let [^:mut ^I32 p 0]
         (while (< p pages)
-          (do (mg-place-edge inst model intr geo prog p 0)
-              (mg-place-edge inst model intr geo prog p 2)
+          (do (mg-place-edge inst model intr geo prog p 0 ins)
+              (mg-place-edge inst model intr geo prog p 2 ins)
               (set p (+ p 1)))))
       (comment "AND AGAIN AT THE WIDTHS THEY WERE GIVEN.")
       (mg-clear-text lns heights texts runs muni atomics)
@@ -1869,8 +1885,8 @@
           (set i (+ i 1))))
     (let [^:mut ^I32 p2 0]
       (while (< p2 pages)
-        (do (mg-place-edge inst model intr geo prog p2 1)
-            (mg-place-edge inst model intr geo prog p2 3)
+        (do (mg-place-edge inst model intr geo prog p2 1 ins)
+            (mg-place-edge inst model intr geo prog p2 3 ins)
             (set p2 (+ p2 1)))))
     (comment "THE CONTENT ALIGNED AS A TABLE CELL'S (5.1): the space left in")
     (comment "the box goes above it, half of it for `middle` -- carried as")
@@ -2038,10 +2054,10 @@
   (comment "no bleed -- in page-area coordinates. `out` stays EMPTY when no")
   (comment "page declares a background, so such a document is unchanged.")
   (comment "Only the colour: a page background image is not painted yet.")
-  (comment "Horizontal writing only, as the margin boxes (`mg-pass`).")
+  (comment "Every writing mode: the rows are physical (B23).")
   (cells-drop out 0)
   (if (< rel 0) (return 0))
-  (if (== (wm-vertical mode) 1) (return 0))
+  (comment "B23: in every writing mode -- the geometry rows are physical (D1355).")
   (let [^Cells pcand (new-cells) ^Bytes v (new-bytes)
         ^:mut ^I32 any 0 ^:mut ^I32 p 0]
     (while (< p pages)
@@ -2062,6 +2078,57 @@
         (cells-push out space) (cells-push out word)
         (cells-push out (- 0 (mg-geo geo prog p 5))) (cells-push out (- 0 (mg-geo geo prog p 2)))
         (cells-push out (mg-geo geo prog p 0)) (cells-push out (mg-geo geo prog p 1))
+        (set p (+ p 1))))
+    (if (== any 0) (cells-drop out 0))
+    (return any)))
+
+(defn ^I32 mg-geo-area [^Cells geo ^I32 prog ^I32 page ^I32 axis]
+  (comment "The page area's width (axis 0) or height (1).")
+  (if (== axis 0) (return (ep-page-geo geo prog page (pcx-geo-area-width))))
+  (return (ep-page-geo geo prog page (pcx-geo-area-height))))
+
+;; B23, css-page-3 3 and 3.1: EACH PAGE BOX'S BORDER, painted over the
+;; document canvas and under the document's contents. `pcx-page-border-stride`
+;; cells a page into `out`: four sides (top, right, bottom, left) of width,
+;; `nome.border` style, colour space and word -- `nome.dlbuild`'s border arena
+;; for one box -- then the border box's x, y, width and height in page-area
+;; coordinates (the page area sits inside it by the border and padding). The
+;; colours are the page box's own (`currentcolor` its inherited `color`).
+;; `out` stays EMPTY when no page has a border or padding.
+(defn ^:pub ^I32 mg-page-borders [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                 ^Cells geo ^Blob t ^Cells drows ^I32 rel
+                                 ^I32 pages ^I32 mode ^I32 prog ^I32 font
+                                 ^I32 vw ^I32 vh ^:mut ^Cells out]
+  (cells-drop out 0)
+  (if (< rel 0) (return 0))
+  (comment "B23: in every writing mode -- the geometry rows are physical (D1355).")
+  (let [^Cells pcand (new-cells) ^:mut ^I32 any 0 ^:mut ^I32 p 0]
+    (while (< p pages)
+      (let [^Cells rows (new-cells) ^Bytes mt (new-bytes) ^Cells icache (new-cells)
+            ^Cells bcand (new-cells) ^Cells ins (new-cells)
+            ^I32 pw (mg-geo geo prog p 0) ^I32 ph (mg-geo geo prog p 1)
+            ^:mut ^I32 ci 0 ^:mut ^I32 side 0]
+        (mg-frame-cands cpg geo p (mg-context p prog) pcand)
+        (while (< ci (cells-len pcand))
+          (do (cells-push bcand (cells-at pcand ci)) (set ci (+ ci 1))))
+        (mg-root-rows rows mt icache t drows rel)
+        (mg-box-rows rows mt icache bcand pcand cdt cdx cdb 1 0 16)
+        (while (< side 4)
+          (let [^I32 width (cw-page-border pcand cdt cdx cdb side font vw vh)
+                ^Cells col (new-cells) ^:mut ^I32 space (bg-none) ^:mut ^I32 word 0]
+            (cells-push ins (cw-page-inset pcand cdt cdx cdb side pw ph font vw vh))
+            (if (> (cells-at ins side) 0) (set any 1))
+            (if (> width 0)
+              (if (== (pf-colour (bytes-blob mt) rows (new-cells) (new-cells) (new-cells)
+                                 (new-cells) (new-cells) col 1 (+ (us-border-top-color) side)) 1)
+                (do (set space (pf-space col)) (set word (cells-at col 0)))))
+            (cells-push out width)
+            (cells-push out (cw-page-border-style pcand cdt cdx cdb side))
+            (cells-push out space) (cells-push out word)
+            (set side (+ side 1))))
+        (cells-push out (- 0 (cells-at ins 3))) (cells-push out (- 0 (cells-at ins 0)))
+        (cells-push out (+ (+ (mg-geo-area geo prog p 0) (cells-at ins 3)) (cells-at ins 1)))
+        (cells-push out (+ (+ (mg-geo-area geo prog p 1) (cells-at ins 0)) (cells-at ins 2)))
         (set p (+ p 1))))
     (if (== any 0) (cells-drop out 0))
     (return any)))
@@ -2129,7 +2196,7 @@
 ;; `pcx-page-bgi-stride` cells, the bottom layer first: page, root, key item, the
 ;; painting rectangle (x y w h, page-area coordinates), and `bg-layer`'s tile
 ;; width and height, steps and origin, the origin already in page-area
-;; coordinates. Horizontal writing only, as the colour.
+;; coordinates. Every writing mode, as the colour (B23).
 (defn ^:pub ^I32 mg-page-bg-images [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                                     ^Cells geo ^Blob t ^Cells drows ^I32 rel
                                     ^I32 pages ^I32 mode ^I32 prog ^Cells cimg
@@ -2137,7 +2204,7 @@
                                     ^:mut ^Cells out]
   (cells-drop out 0)
   (if (< rel 0) (return 0))
-  (if (== (wm-vertical mode) 1) (return 0))
+  (comment "B23: in every writing mode -- the geometry rows are physical (D1355).")
   (if (== (pf-cimg-count cimg) 0) (return 0))
   (let [^Cells pcand (new-cells) ^:mut ^I32 p 0]
     (while (< p pages)
@@ -2262,6 +2329,7 @@
         ^Cells svals (new-cells)
         ^Cells pgen (new-cells) ^Cells pimg (new-cells)
         ^Cells imgs (new-cells) ^Cells pictures (new-cells)
+        ^Cells ins (new-cells)
         ^:mut ^I32 p 0]
     (gn-picture-list dboxes dnodes t rows dimgs dpgen pictures)
     (mg-page-counters-frames cpg cdt cdx cdb geo pages prog pgc)
@@ -2281,6 +2349,11 @@
       (let [^I32 k (mg-context p prog)
             ^:mut ^I32 which 0]
         (mg-frame-cands cpg geo p k pcand)
+        (let [^:mut ^I32 side 0]
+          (while (< side 4)
+            (do (cells-push ins (cw-page-inset pcand cdt cdx cdb side (mg-geo geo prog p 0)
+                                               (mg-geo geo prog p 1) root vw vh))
+                (set side (+ side 1)))))
         (while (< which 16)
           (do (mg-frame-cands cpg geo p (cw-margin-code k which) bcand)
               (if (== (mg-text bcand (prop-content) cdt cdx cdb v) 1)
@@ -2320,4 +2393,4 @@
                         pairs pgen pimg imgs)
     (return (mg-boxes inst nodes text attrs pairs dsizes dlens pgen pimg imgs pictures mrows mt mboxes
                       mkids faces fdesc fspan uni mtape geo pages mode dir prog
-                      root vw vh))))
+                      root vw vh ins))))

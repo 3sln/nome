@@ -156,17 +156,17 @@
    :suite "css-page",
    :expect "fail",
    :reason
-   "B23 (B18 triage): margin boxes' and the page box's borders are not painted (@page{border:solid} and 16 bordered margin boxes with content \"\" draw nothing); the test's paragraph also flows to a second page in the bundled default face, which the box-only reference does not have. Page count 2 vs 1."}
+   "B25 (B18 triage; B23 paints the page box's border and the margin boxes' `border: solid`): the top-center and right-middle boxes are not stretched to the available main-axis space (margin-box widths, css-page-3 5.3.2), and the test's paragraph also flows to a second page in the bundled default face, which the box-only reference does not have. Page count 2 vs 1."}
   {:test "css/css-page/margin-boxes/dimensions-001-print.html",
    :suite "css-page",
    :expect "fail",
    :reason
-   "B23 (B18 triage): margin-box borders are not painted and percentage width/height on margin boxes (css-page-3 5.3) are not applied; only the margin-box text is drawn. 9722 pixels."}
+   "B25 (B18 triage; B23 paints the margin-box borders): percentage width/height on margin boxes (css-page-3 5.3) are not applied."}
   {:test "css/css-page/body-background-vrl-print.html",
    :suite "css-page",
    :expect "fail",
    :reason
-   "B23 (B18 triage): vertical-rl root pages: the body's gradient canvas background and break-inside:avoid boxes are paginated horizontally-first (ROADMAP B23 'vertical page backgrounds'); 3 pages vs the reference's 2."}
+   "B25 (B18 triage): the vertical-rl root's writing mode does not become the page's (css-writing-modes-4 8; the page mode is the embedder's Medium.Mode), so the root is laid out as an orthogonal root on horizontal pages; 3 pages vs the reference's 2. B23 paints page backgrounds in vertical media."}
   {:test "css/css-break/abspos-in-clipped-overflow-print.html",
    :suite "css-break",
    :expect "pass"}
@@ -259,7 +259,7 @@
    :suite "css-multicol",
    :expect "fail",
    :reason
-   "B23 (B18 triage): column-rule paint order (css-multicol-1 4.5: rules are drawn just after the multicol's own background, under its content): nome draws them over the column content, so the yellow overlay does not hide them. 5400 pixels."}
+   "B25 (B18 triage, re-triaged in B23): the test renders as specified (the rules are painted in the multicol's border phase, under its content, four squares); the REFERENCE differs -- its absolutely positioned squares lose their static-position margins (margin-left 40/110px, margin-top 70px) and are drawn at the left edge."}
   {:test "css/css-multicol/overflow-unsplittable-001.html",
    :suite "css-multicol",
    :expect "fail",

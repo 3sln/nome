@@ -1782,6 +1782,20 @@ page's margin box"). Not painted: margin boxes' background images (they need
 their own resolve keys and a margin lattice), any page background in a
 vertical writing mode, and page images in the host `DisplayList` API. Page-scoped
 footnote counter resets and the excluded call contexts remain open.
+THE PAGE BOX HAS A BORDER AND PADDING (B23, css-page-3 3): the page area is
+inset from the margin edge by the page context's border widths (`thin`,
+`medium` -- also what a shorthand that leaves the width out gives -- and
+`thick` are 1, 3 and 5px; nought for `none` or `hidden`) and its padding
+(percentages of the side's own axis, as the margins'), `cw-page-inset`. The
+page-margin boxes stay in the margins (`mg-margin` takes the inset back off).
+The border is painted from a geometry section of its own
+(`pcx-page-border-marker`, twenty cells a page: four sides of width, style,
+colour space and word, then the border box) by the element border painter,
+over the document canvas -- which then covers the border box -- and under the
+contents, css-page-3 3.1's order. Page background images are still positioned
+in the page area rather than the padding area. An omitted longhand's empty
+text is `initial` in a margin box too (`mg-wide`), so `border: solid` there is
+a medium `currentcolor` border.
 
 * **Fragmentation** — the part a browser treats as an afterthought and a
   document engine cannot: page breaks, `break-before` / `-after` / `-inside`,
@@ -2986,8 +3000,19 @@ resolved in kin, including premultiplied sRGB color stops, hints, directions,
 radial sizes and positions, and conic from/at. Axial/radial PDF shadings retain
 stitching functions and gray soft masks; conics use bounded sector subdivision
 in one Type 4 mesh, with a matching gray mesh for alpha. Background lattices,
-list images and generated/replacement content share these assets. Explicit
-`in srgb` is supported; other Images 4 interpolation methods are not admitted.
+list images and generated/replacement content share these assets. A
+`<color-interpolation-method>` (css-images-4 3.1; B23) is admitted in any of the
+sixteen `color-mix()` spaces with a hue method for the polar ones: stops are
+converted to the space as `color-mix()` converts them (`mx-into`), each sample is
+one css-color-4 step (`mx-step`: missing components, hue fix-up,
+premultiplication) gamut-mapped to sRGB bytes as at every paint boundary, and a
+sample is kept only where the straight line the shading draws between kept
+rows would miss it by more than a byte (an alpha by more than 1/256). With no
+method, stops that are all legacy sRGB colours interpolate in sRGB on the exact
+path and any other stop list in OKLab (css-color-4 12.1). PDF, PNG and SVG
+output read the same sampled rows. A hue method on a space without a hue, an
+unknown space or two methods paint nothing. A repeating gradient whose period is
+nought still paints the sRGB average.
 Border-image sources also share this vector pipeline (D1163). Numerical bounds, intrinsic-free
 consumer sizing and independent Chrome discrepancies are recorded in
 [the gradient implementation record](docs/research/css-gradients.md).

@@ -222,7 +222,11 @@
     (assert-eq (mg-wide c) 3 "unset")
     (assert-eq (mg-wide d) 3 "revert rolls back as unset does")
     (assert-eq (mg-wide e) 0 "a longer word is not one")
-    (assert-eq (mg-bytes-are e 0) 0 "...and is not `inherit`")))
+    (assert-eq (mg-bytes-are e 0) 0 "...and is not `inherit`")
+    (let [^Bytes f (new-bytes) ^Bytes g (new-bytes)]
+      (mt-bytes (text-blob " ") g)
+      (assert-eq (mg-wide f) 2 "B23: an omitted longhand's empty text is initial")
+      (assert-eq (mg-wide g) 2 "B23: and so is one of white space"))))
 
 (defn ^I32 mt-element [^Blob b ^I32 page ^Cells run ^Cells rnames]
   (let [^Cells toks (new-cells)]

@@ -2516,6 +2516,11 @@ pub(crate) fn db_table_background(colours: &mut crate::port::Cells, borders: &mu
     }
     return wrote;
 }
+pub fn db_page_border(edge: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    // B23: the page box's border (`ep-page-border`), one box's four
+    // bands from a one-box border arena, square-cornered.
+    return db_bands(edge, &mut crate::port::Cells::new(), 0, x, y, w, h, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tape);
+}
 pub(crate) fn db_table_borders(borders: &mut crate::port::Cells, r#box: i32, page: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let r#ref: i32 = bs_width(borders, r#box, bs_rule());
     let mut wrote: i32 = 0;

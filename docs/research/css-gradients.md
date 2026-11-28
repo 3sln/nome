@@ -176,3 +176,45 @@ to every stage.
 D1163 adds the border-image consumer left open by D1160. Gradient slices keep
 the full resolved source viewport and reuse its vector Form/shadings through
 cropped PDF lattices. See [border-images.md](border-images.md).
+
+## B23: interpolation methods
+
+css-images-4 3.1 adds `<color-interpolation-method>` to all six functions,
+anywhere in the first argument: `in <space> [<hue-method> hue]?`. `cg-paint`
+takes it out of the tokens at the function's own nesting level (a stop's own
+`color-mix(in ...)` keeps its method), refuses a second one, an unknown space
+and a hue method on a space without a hue (css-color-4 12.4), and otherwise
+interpolates in that space:
+
+* Every stop is parsed once into a `nome.mix` row in its own space
+  (`cg-color`, with `mix-src-*`), so an out-of-gamut `oklch()` stop keeps its
+  chroma, and the row is converted into the interpolation space by `mx-into`
+  -- the same conversion, missing-component carry and powerless-hue rule
+  `color-mix()` uses. Its painted sRGB bytes (gamut-mapped by D1168's
+  `gm-srgb`) are kept for the paths that need one colour.
+* A sample between two stops is one css-color-4 12.3-12.4 step (`mx-step`) at
+  the hint-adjusted weight, gamut-mapped to bytes. A sample whose alpha is
+  nought keeps the visible neighbour's colour, as the sRGB path does, so the
+  native shading's colour and its gray mask stay independent.
+* Samples are candidates at every 1/256 of weight (the existing bisection in
+  position); `cg-prune` keeps one only where the straight line a PDF stitching
+  function, an SVG stop list or the raster shading draws between the kept rows
+  -- linear in position, in sRGB bytes -- would miss a dropped candidate by
+  more than one byte, or an alpha by more than 1/256, with at most 64
+  candidates spanned by one line. An OKLab red-to-blue strip keeps about a
+  dozen rows (the 256 candidates would make a 40 KB PDF per gradient).
+* With no method, stops that are all legacy sRGB colours (named, hex, `rgb()`,
+  `hsl()`, `hwb()`, `device-cmyk()`'s naive sRGB) interpolate in sRGB on the
+  original exact path, byte-identical to before; anything else interpolates in
+  OKLab, css-color-4 12.1's default. Before B23 a modern stop colour made the
+  gradient paint nothing.
+* Conic meshes read the same rows. Repeating gradients wrap the same rows. A
+  zero-period repeating gradient still paints the sRGB average of its stops
+  (css-images-3's average is not restated for other spaces).
+
+Engine rows `b23 gradient: ...` check the OKLab midpoint of red and blue
+(OKLab (0.53998, 0.0962, -0.09284), sRGB (140, 83, 162)), srgb-linear's
+(188, 0, 188), hsl's shorter and longer arcs, oklch longer through green,
+radial and conic midpoints, premultiplied red to transparent, the three
+refusals, a nested `color-mix()` method, and the same midpoint in PNG output
+and in the SVG output's stop list.

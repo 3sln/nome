@@ -181,6 +181,11 @@ public static class Margintest {
         nome.Port.AssertEq(Margin.MgWide(d), 3, "revert rolls back as unset does");
         nome.Port.AssertEq(Margin.MgWide(e), 0, "a longer word is not one");
         nome.Port.AssertEq(Margin.MgBytesAre(e, 0), 0, "...and is not `inherit`");
+        nome.Port.Bytes f = nome.Port.NewBytes();
+        nome.Port.Bytes g = nome.Port.NewBytes();
+        MtBytes(nome.Port.TextBlob(" "), g);
+        nome.Port.AssertEq(Margin.MgWide(f), 2, "B23: an omitted longhand's empty text is initial");
+        nome.Port.AssertEq(Margin.MgWide(g), 2, "B23: and so is one of white space");
     }
     internal static int MtElement(byte[] b, int page, nome.Port.Cells run, nome.Port.Cells rnames) {
         nome.Port.Cells toks = nome.Port.NewCells();

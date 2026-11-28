@@ -2664,6 +2664,12 @@ func dbTableBackground(colours *port.Cells, borders *port.Cells, radii *port.Cel
 	return wrote
 }
 
+func DbPageBorder(edge *port.Cells, x int32, y int32, w int32, h int32, tape *port.Cells) int32 {
+	// B23: the page box's border (`ep-page-border`), one box's four
+	// bands from a one-box border arena, square-cornered.
+	return dbBands(edge, port.NewCells(), 0, x, y, w, h, port.NewCells(), port.NewCells(), tape)
+}
+
 func dbTableBorders(borders *port.Cells, box int32, page int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	bordersV := borders.V
 	var ref int32 = BsWidth(borders, box, BsRule())

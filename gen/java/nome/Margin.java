@@ -543,6 +543,20 @@ public final class Margin {
         // A CSS-wide keyword: 1 `inherit`, 2 `initial`, 3 `unset` or
         // `revert` (which roll back to what a margin box would have had
         // with no author rule, the inherited or the initial value), 0 none.
+        // B23: AN EMPTY TEXT IS `initial` -- it is what a shorthand leaves
+        // an omitted longhand (`nome.shorthand`, `values/decl-wide`), so
+        // `border: solid` is a medium currentcolor border and not none.
+        int k = 0;
+        int blank = 1;
+        while (k < nome.Port.bytesLen(b)) {
+            if (nome.Port.bytesAt(b, k) > 32) {
+                blank = 0;
+            }
+            k += 1;
+        }
+        if (blank == 1) {
+            return 2;
+        }
         if (mgBytesAre(b, 0) == 1) {
             return 1;
         }
@@ -1883,6 +1897,17 @@ public final class Margin {
         }
         return l;
     }
+    public static int mgMargin(nome.Port.Cells geo, int prog, int page, int what, nome.Port.Cells ins) {
+        // B23: a margin (`what` 2 top .. 5 left, as `mg-geo`) as the margin
+        // boxes see it: the page box's border and padding (`ins`, four cells
+        // a page from `cw-page-inset`) are inside the margin edge, so they are
+        // taken back off the page area's offset.
+        int m = mgGeo(geo, prog, page, what);
+        if ((what < 2) || (((page * 4) + 3) >= nome.Port.cellsLen(ins))) {
+            return m;
+        }
+        return m - nome.Port.cellsAt(ins, (page * 4) + (what - 2));
+    }
     public static int mgLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int b, int mode, int dir) {
         // Box `b` laid out alone in exactly its own width -- its margins
         // and edges around the content size the model now holds, as
@@ -1893,7 +1918,7 @@ public final class Margin {
         nome.Port.cellsDrop(flts, 0);
         return Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, b, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
     }
-    public static int mgPlaceFixed(nome.Port.Cells inst, nome.Port.Cells model, nome.Port.Cells geo, int prog, int i, nome.Port.Cells out) {
+    public static int mgPlaceFixed(nome.Port.Cells inst, nome.Port.Cells model, nome.Port.Cells geo, int prog, int i, nome.Port.Cells ins, nome.Port.Cells out) {
         // Box `i`'s FIXED dimensions (5.3.3): a top or bottom box's height,
         // a side box's width, both of a corner's -- each from its own
         // margin's equality, the bottom and right ones giving way at the end
@@ -1904,10 +1929,10 @@ public final class Margin {
         int edge = mgEdgeOf(which);
         int w = mgGeo(geo, prog, p, 0);
         int h = mgGeo(geo, prog, p, 1);
-        int mt = mgGeo(geo, prog, p, 2);
-        int mr = mgGeo(geo, prog, p, 3);
-        int mb = mgGeo(geo, prog, p, 4);
-        int ml = mgGeo(geo, prog, p, 5);
+        int mt = mgMargin(geo, prog, p, 2, ins);
+        int mr = mgMargin(geo, prog, p, 3, ins);
+        int mb = mgMargin(geo, prog, p, 4, ins);
+        int ml = mgMargin(geo, prog, p, 5, ins);
         int b = miAt(inst, i, miBox());
         // THE HEIGHT: top boxes and the two top corners against the top
         // margin, bottom ones against the bottom margin.
@@ -1937,7 +1962,7 @@ public final class Margin {
         }
         return 0;
     }
-    public static int mgPlaceEdge(nome.Port.Cells inst, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells geo, int prog, int p, int edge) {
+    public static int mgPlaceEdge(nome.Port.Cells inst, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells geo, int prog, int p, int edge, nome.Port.Cells ins) {
         // One edge of one page, 5.3.2: its three boxes' VARIABLE
         // dimension shared across the edge between the corners, A flush
         // with the start, C with the end and B centred. Along the top and
@@ -1956,11 +1981,11 @@ public final class Margin {
             return 0;
         }
         if (vertical == 0) {
-            origin = mgGeo(geo, prog, p, 5);
-            avail = (mgGeo(geo, prog, p, 0) - origin) - mgGeo(geo, prog, p, 3);
+            origin = mgMargin(geo, prog, p, 5, ins);
+            avail = (mgGeo(geo, prog, p, 0) - origin) - mgMargin(geo, prog, p, 3, ins);
         } else {
-            origin = mgGeo(geo, prog, p, 2);
-            avail = (mgGeo(geo, prog, p, 1) - origin) - mgGeo(geo, prog, p, 4);
+            origin = mgMargin(geo, prog, p, 2, ins);
+            avail = (mgGeo(geo, prog, p, 1) - origin) - mgMargin(geo, prog, p, 4, ins);
         }
         mgPbRow(prow, inst, model, intr, ia, vertical);
         mgPbRow(prow, inst, model, intr, ib, vertical);
@@ -2035,7 +2060,7 @@ public final class Margin {
         }
         return 0;
     }
-    public static int mgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs, nome.Port.Cells pictures, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
+    public static int mgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs, nome.Port.Cells pictures, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh, nome.Port.Cells ins) {
         // The synthetic document built, laid out and painted: see
         // `mg-pass`. Answers how many margin boxes it drew.
         byte[] tb = nome.Port.bytesBlob(mt);
@@ -2132,7 +2157,7 @@ public final class Margin {
         i = 0;
         while (i < n) {
             if (miAt(inst, i, miBox()) >= 0) {
-                mgPlaceFixed(inst, model, geo, prog, i, fixed);
+                mgPlaceFixed(inst, model, geo, prog, i, ins, fixed);
             }
             i += 1;
         }
@@ -2143,8 +2168,8 @@ public final class Margin {
         Intrinsic.inFill(boxes, kids, facts, model, intr, mroot);
         int p = 0;
         while (p < pages) {
-            mgPlaceEdge(inst, model, intr, geo, prog, p, 0);
-            mgPlaceEdge(inst, model, intr, geo, prog, p, 2);
+            mgPlaceEdge(inst, model, intr, geo, prog, p, 0, ins);
+            mgPlaceEdge(inst, model, intr, geo, prog, p, 2, ins);
             p += 1;
         }
         // AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
@@ -2163,8 +2188,8 @@ public final class Margin {
         }
         int p2 = 0;
         while (p2 < pages) {
-            mgPlaceEdge(inst, model, intr, geo, prog, p2, 1);
-            mgPlaceEdge(inst, model, intr, geo, prog, p2, 3);
+            mgPlaceEdge(inst, model, intr, geo, prog, p2, 1, ins);
+            mgPlaceEdge(inst, model, intr, geo, prog, p2, 3, ins);
             p2 += 1;
         }
         // THE CONTENT ALIGNED AS A TABLE CELL'S (5.1): the space left in
@@ -2362,14 +2387,12 @@ public final class Margin {
         // no bleed -- in page-area coordinates. `out` stays EMPTY when no
         // page declares a background, so such a document is unchanged.
         // Only the colour: a page background image is not painted yet.
-        // Horizontal writing only, as the margin boxes (`mg-pass`).
+        // Every writing mode: the rows are physical (B23).
         nome.Port.cellsDrop(out, 0);
         if (rel < 0) {
             return 0;
         }
-        if (Wm.wmVertical(mode) == 1) {
-            return 0;
-        }
+        // B23: in every writing mode -- the geometry rows are physical (D1355).
         nome.Port.Cells pcand = nome.Port.newCells();
         nome.Port.Bytes v = nome.Port.newBytes();
         int any = 0;
@@ -2405,6 +2428,71 @@ public final class Margin {
             nome.Port.cellsPush(out, 0 - mgGeo(geo, prog, p, 2));
             nome.Port.cellsPush(out, mgGeo(geo, prog, p, 0));
             nome.Port.cellsPush(out, mgGeo(geo, prog, p, 1));
+            p += 1;
+        }
+        if (any == 0) {
+            nome.Port.cellsDrop(out, 0);
+        }
+        return any;
+    }
+    public static int mgGeoArea(nome.Port.Cells geo, int prog, int page, int axis) {
+        // The page area's width (axis 0) or height (1).
+        if (axis == 0) {
+            return Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaWidth());
+        }
+        return Emitloop.epPageGeo(geo, prog, page, Pagectx.pcxGeoAreaHeight());
+    }
+    public static int mgPageBorders(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, byte[] t, nome.Port.Cells drows, int rel, int pages, int mode, int prog, int font, int vw, int vh, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        if (rel < 0) {
+            return 0;
+        }
+        // B23: in every writing mode -- the geometry rows are physical (D1355).
+        nome.Port.Cells pcand = nome.Port.newCells();
+        int any = 0;
+        int p = 0;
+        while (p < pages) {
+            nome.Port.Cells rows = nome.Port.newCells();
+            nome.Port.Bytes mt = nome.Port.newBytes();
+            nome.Port.Cells icache = nome.Port.newCells();
+            nome.Port.Cells bcand = nome.Port.newCells();
+            nome.Port.Cells ins = nome.Port.newCells();
+            int pw = mgGeo(geo, prog, p, 0);
+            int ph = mgGeo(geo, prog, p, 1);
+            int ci = 0;
+            int side = 0;
+            mgFrameCands(cpg, geo, p, mgContext(p, prog), pcand);
+            while (ci < nome.Port.cellsLen(pcand)) {
+                nome.Port.cellsPush(bcand, nome.Port.cellsAt(pcand, ci));
+                ci += 1;
+            }
+            mgRootRows(rows, mt, icache, t, drows, rel);
+            mgBoxRows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16);
+            while (side < 4) {
+                int width = Cascadeloop.cwPageBorder(pcand, cdt, cdx, cdb, side, font, vw, vh);
+                nome.Port.Cells col = nome.Port.newCells();
+                int space = Dlbuild.bgNone();
+                int word = 0;
+                nome.Port.cellsPush(ins, Cascadeloop.cwPageInset(pcand, cdt, cdx, cdb, side, pw, ph, font, vw, vh));
+                if (nome.Port.cellsAt(ins, side) > 0) {
+                    any = 1;
+                }
+                if (width > 0) {
+                    if (Paintfill.pfColour(nome.Port.bytesBlob(mt), rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), col, 1, Usedtext.usBorderTopColor() + side) == 1) {
+                        space = Paintfill.pfSpace(col);
+                        word = nome.Port.cellsAt(col, 0);
+                    }
+                }
+                nome.Port.cellsPush(out, width);
+                nome.Port.cellsPush(out, Cascadeloop.cwPageBorderStyle(pcand, cdt, cdx, cdb, side));
+                nome.Port.cellsPush(out, space);
+                nome.Port.cellsPush(out, word);
+                side += 1;
+            }
+            nome.Port.cellsPush(out, 0 - nome.Port.cellsAt(ins, 3));
+            nome.Port.cellsPush(out, 0 - nome.Port.cellsAt(ins, 0));
+            nome.Port.cellsPush(out, (mgGeoArea(geo, prog, p, 0) + nome.Port.cellsAt(ins, 3)) + nome.Port.cellsAt(ins, 1));
+            nome.Port.cellsPush(out, (mgGeoArea(geo, prog, p, 1) + nome.Port.cellsAt(ins, 0)) + nome.Port.cellsAt(ins, 2));
             p += 1;
         }
         if (any == 0) {
@@ -2486,9 +2574,7 @@ public final class Margin {
         if (rel < 0) {
             return 0;
         }
-        if (Wm.wmVertical(mode) == 1) {
-            return 0;
-        }
+        // B23: in every writing mode -- the geometry rows are physical (D1355).
         if (Paintfill.pfCimgCount(cimg) == 0) {
             return 0;
         }
@@ -2649,6 +2735,7 @@ public final class Margin {
         nome.Port.Cells pimg = nome.Port.newCells();
         nome.Port.Cells imgs = nome.Port.newCells();
         nome.Port.Cells pictures = nome.Port.newCells();
+        nome.Port.Cells ins = nome.Port.newCells();
         int p = 0;
         Generated.gnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
         mgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
@@ -2668,6 +2755,11 @@ public final class Margin {
             int k = mgContext(p, prog);
             int which = 0;
             mgFrameCands(cpg, geo, p, k, pcand);
+            int side = 0;
+            while (side < 4) {
+                nome.Port.cellsPush(ins, Cascadeloop.cwPageInset(pcand, cdt, cdx, cdb, side, mgGeo(geo, prog, p, 0), mgGeo(geo, prog, p, 1), root, vw, vh));
+                side += 1;
+            }
             while (which < 16) {
                 mgFrameCands(cpg, geo, p, Cascadeloop.cwMarginCode(k, which), bcand);
                 if (mgText(bcand, Props.propContent(), cdt, cdx, cdb, v) == 1) {
@@ -2709,6 +2801,6 @@ public final class Margin {
             return 0;
         }
         mgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs);
-        return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh);
+        return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins);
     }
 }

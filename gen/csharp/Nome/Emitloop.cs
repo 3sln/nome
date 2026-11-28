@@ -345,11 +345,22 @@ public static class Emitloop {
         }
         int w = EpCanvasGeo(geo, page, Pagectx.PcxGeoAreaWidth());
         int h = EpCanvasGeo(geo, page, Pagectx.PcxGeoAreaHeight());
+        int x = 0;
+        int y = 0;
         nome.Port.Cells rest = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         int k = 0;
         if ((w <= 0) || (h <= 0)) {
             return 0;
+        }
+        // B23: with a page border or padding the canvas covers the
+        // page box's BORDER box (css-page-3 3.1), which the page area
+        // sits inside.
+        if (Pagectx.PcxPageBorder(geo, page, 18) > 0) {
+            x = Pagectx.PcxPageBorder(geo, page, 16);
+            y = Pagectx.PcxPageBorder(geo, page, 17);
+            w = Pagectx.PcxPageBorder(geo, page, 18);
+            h = Pagectx.PcxPageBorder(geo, page, 19);
         }
         while (k < nome.Port.CellsLen(tape)) {
             nome.Port.CellsPush(rest, nome.Port.CellsAt(tape, k));
@@ -358,14 +369,14 @@ public static class Emitloop {
         nome.Port.CellsDrop(tape, 0);
         nome.Port.CellsPush(path, 1);
         nome.Port.CellsPush(path, 4);
-        nome.Port.CellsPush(path, 0);
-        nome.Port.CellsPush(path, 0);
-        nome.Port.CellsPush(path, w);
-        nome.Port.CellsPush(path, 0);
-        nome.Port.CellsPush(path, w);
-        nome.Port.CellsPush(path, h);
-        nome.Port.CellsPush(path, 0);
-        nome.Port.CellsPush(path, h);
+        nome.Port.CellsPush(path, x);
+        nome.Port.CellsPush(path, y);
+        nome.Port.CellsPush(path, x + w);
+        nome.Port.CellsPush(path, y);
+        nome.Port.CellsPush(path, x + w);
+        nome.Port.CellsPush(path, y + h);
+        nome.Port.CellsPush(path, x);
+        nome.Port.CellsPush(path, y + h);
         Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, word, path);
         k = 0;
         while (k < nome.Port.CellsLen(rest)) {
@@ -373,6 +384,41 @@ public static class Emitloop {
             k += 1;
         }
         return 1;
+    }
+    public static int EpPageBorder(nome.Port.Cells geo, int page, nome.Port.Cells tape) {
+        // B23, css-page-3 3.1: prepends the page box's border bands to
+        // `tape` -- under the document's contents and, once `ep-canvas` has
+        // prepended its fill, over the canvas. Answers how many it drew.
+        if (Pagectx.PcxPageBorder(geo, page, 18) <= 0) {
+            return 0;
+        }
+        nome.Port.Cells edge = nome.Port.NewCells();
+        nome.Port.Cells own = nome.Port.NewCells();
+        int f = 0;
+        while (f < 16) {
+            nome.Port.CellsPush(edge, Pagectx.PcxPageBorder(geo, page, f));
+            f += 1;
+        }
+        nome.Port.CellsPush(edge, 0);
+        nome.Port.CellsPush(edge, Border.BdNone());
+        nome.Port.CellsPush(edge, Dlbuild.BgNone());
+        nome.Port.CellsPush(edge, 0);
+        int drew = Dlbuild.DbPageBorder(edge, Pagectx.PcxPageBorder(geo, page, 16), Pagectx.PcxPageBorder(geo, page, 17), Pagectx.PcxPageBorder(geo, page, 18), Pagectx.PcxPageBorder(geo, page, 19), own);
+        if (nome.Port.CellsLen(own) <= 0) {
+            return 0;
+        }
+        int k = 0;
+        while (k < nome.Port.CellsLen(tape)) {
+            nome.Port.CellsPush(own, nome.Port.CellsAt(tape, k));
+            k += 1;
+        }
+        nome.Port.CellsDrop(tape, 0);
+        k = 0;
+        while (k < nome.Port.CellsLen(own)) {
+            nome.Port.CellsPush(tape, nome.Port.CellsAt(own, k));
+            k += 1;
+        }
+        return drew;
     }
     internal static int EpPageBgPainted(nome.Port.Cells geo, int page) {
         // Whether `ep-page-background` paints a colour on `page`.
@@ -568,6 +614,7 @@ public static class Emitloop {
             int margin = EpAppendPageTape(geo, @base, page, tape);
             wrote += margin;
         }
+        EpPageBorder(geo, page, tape);
         EpCanvas(steps, colours, geo, page, tape);
         EpPageBackground(geo, page, tape);
         if (nome.Port.CellsLen(tags) > 0) {

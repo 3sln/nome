@@ -6712,7 +6712,7 @@ public static class Cssvalues {
         }
         return -1;
     }
-    internal static int MixWordIs(byte[] b, int at, int end, int which) {
+    public static int MixWordIs(byte[] b, int at, int end, int which) {
         // Whether an ident's name is word `which`, case-insensitively.
         int from = MixWordAt(which);
         int upto = MixWordAt(which + 1);
@@ -6733,7 +6733,7 @@ public static class Cssvalues {
         }
         return 1;
     }
-    internal static int MixSpaceKw(byte[] b, int at, int end) {
+    public static int MixSpaceKw(byte[] b, int at, int end) {
         // The interpolation space, as `nome.convert`'s tag, or -1.
         // 
         // TEN OF THE SIXTEEN ARE THE `color()` KEYWORDS and are matched
@@ -6764,7 +6764,7 @@ public static class Cssvalues {
         }
         return MixTag(CmSpaceFirst() + which);
     }
-    internal static int MixMethodKw(byte[] b, int at, int end) {
+    public static int MixMethodKw(byte[] b, int at, int end) {
         // `shorter`, `longer`, `increasing` or `decreasing`, or -1.
         if (MixWordIs(b, at, end, 3) == 1) {
             return Mix.MxShorter();
@@ -6861,7 +6861,7 @@ public static class Cssvalues {
         }
         return MixDown(sp, which, nome.Port.CellsAt(@out, sub + (6 + which)));
     }
-    internal static int MixSrcMask(nome.Port.Cells @out, int sub) {
+    public static int MixSrcMask(nome.Port.Cells @out, int sub) {
         // And which of its components were written `none`.
         if ((nome.Port.CellsLen(@out) - sub) != CmCells()) {
             return 0;

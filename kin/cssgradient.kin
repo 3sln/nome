@@ -6,7 +6,11 @@
            [nome.lang :refer [I32 I64 i32 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob]]
            [nome.port :refer [blob-len blob-u8 cells-at cells-len cells-set cells-push cells-drop]]
            [nome.csstokens :refer [css-tokenize css-tokenize-range ct-function ct-lparen ct-rparen ct-whitespace ct-comment ct-unit ct-comma ct-ident ct-percentage name-cp name-next]]
-           [nome.cssvalues :refer [parse-color ck-rgba ck-current abs-length ctx-fill cx-basis cx-basis-ok math-value math-angle-64 number-value parse-math-range angle-percent-program eval-math ev-length ev-percent ev-angle ev-number]]
+           [nome.cssvalues :refer [parse-color ck-rgba ck-space ck-current abs-length ctx-fill cx-basis cx-basis-ok math-value math-angle-64 number-value parse-math-range angle-percent-program eval-math ev-length ev-percent ev-angle ev-number mix-src-space mix-src-comp mix-src-mask mix-alpha-down mix-space-kw mix-method-kw mix-word-is]]
+           [nome.paintcolor :refer [pc-rgba pc-byte]]
+           [nome.mix :refer [mx-into mx-step mx-stride mx-hue-slot mx-shorter]]
+           [nome.gamut :refer [gm-srgb]]
+           [nome.convert :refer [cv-sp-srgb cv-sp-oklab]]
            [nome.gradient :refer [gd-line gd-length gd-radial gd-stops gd-wrap gd-average gd-hint]]
            [nome.trig :refer [tg-atan2 tg-sin tg-cos tg-one tg-turn]]
            [nome.lu :refer [lu-scale lu-min lu-max lu-abs lu-hypot]]
@@ -79,24 +83,40 @@
        (if (and (== kind (ev-number)) (== v 0)) (return 0))))
   (if (and (== conic 0) (== kind (ev-length))) (return v))
   (if (and (== kind (ev-number)) (== v 0)) (return 0))) (return (vp-error))))
-(defn ^I32 cg-color [^Blob b ^Cells toks ^I32 from ^I32 to ^:mut ^Cells out]
+(defn ^I32 cg-color [^Blob b ^Cells toks ^I32 from ^I32 to ^:mut ^Cells out ^:mut ^Cells src]
+ ;; B23: 0 for no colour, 1 for a legacy sRGB one, 2 for any other (css-color-4
+ ;; 12.1: only legacy colours interpolate in sRGB by default). `out` gets the
+ ;; painted bytes r g b and the alpha at a hundred thousand (a modern colour
+ ;; gamut-mapped as at every paint boundary, D1168); `src` the colour as one
+ ;; seven-cell `nome.mix` row in its own space, for interpolation elsewhere.
  (let [^Bytes raw (new-bytes) ^Cells tt (new-cells) ^:mut ^I32 i (cells-at toks (+ from 1))
-       ^I32 end (cg-finish toks from to)]
+       ^I32 end (cg-finish toks from to) ^Cells parsed (new-cells)]
   (while (< i end) (do (bytes-push raw (blob-u8 b i)) (set i (+ i 1))))
   (let [^Blob bb (bytes-blob raw)] (css-tokenize tt bb)
-   (return (parse-color out (new-cells) (new-cells) (new-cells) (new-cells) bb tt)))))
-(defn ^:pub ^I32 cg-stops [^Blob b ^Cells toks ^Cells parts ^I32 first ^I32 span ^I32 conic ^Cells ctx ^:mut ^Cells out]
+   (let [^I32 kind (parse-color parsed (new-cells) (new-cells) (new-cells) (new-cells) bb tt)]
+    (if (and (!= kind (ck-rgba)) (!= kind (ck-space))) (return 0))
+    (let [^I32 sp (mix-src-space parsed 0)]
+     (if (< sp 0) (return 0))
+     (cells-push src sp) (cells-push src (mix-src-comp parsed 0 0)) (cells-push src (mix-src-comp parsed 0 1))
+     (cells-push src (mix-src-comp parsed 0 2)) (cells-push src (mix-alpha-down (cells-at parsed 3)))
+     (cells-push src (mix-src-mask parsed 0)) (cells-push src -1))
+    (pc-rgba kind parsed) (sa-copy parsed 0 4 out)
+    (if (== kind (ck-rgba)) (return 1)) (return 2)))))
+(defn ^:pub ^I32 cg-stops [^Blob b ^Cells toks ^Cells parts ^I32 first ^I32 span ^I32 conic ^Cells ctx ^:mut ^Cells out ^:mut ^Cells src]
  ;; Authored rows: position-presence, position, r,g,b,a(Q16), hint flag.
  ;; A double-position color is expanded before fixup; hints participate in it.
+ ;; B23: `src` gets one `nome.mix` row a stop row, zeros for a hint; the
+ ;; answer is 2 when a stop is not a legacy sRGB colour, else 1.
  (let [^Cells raw (new-cells) ^Cells given (new-cells) ^Cells fixed (new-cells)
-       ^:mut ^I32 i first ^:mut ^I32 colors 0 ^:mut ^I32 previous-hint 1]
+       ^:mut ^I32 i first ^:mut ^I32 colors 0 ^:mut ^I32 previous-hint 1 ^:mut ^I32 modern 1]
   (while (< i (quot (cells-len parts) 2))
    (let [^I32 from (cg-skip toks (cells-at parts (* i 2)) (cells-at parts (+ (* i 2) 1)))
-         ^I32 end (cells-at parts (+ (* i 2) 1)) ^Cells rgba (new-cells)]
+         ^I32 end (cells-at parts (+ (* i 2) 1)) ^Cells rgba (new-cells) ^Cells row (new-cells)]
     (if (>= from end) (return 0))
-    (let [^I32 ce (cg-end toks from end) ^I32 color (cg-color b toks from ce rgba)
+    (let [^I32 ce (cg-end toks from end) ^I32 color (cg-color b toks from ce rgba row)
           ^:mut ^I32 pos (cg-skip toks ce end) ^:mut ^I32 count 0]
-     (if (== color (ck-rgba))
+     (if (== color 2) (set modern 2))
+     (if (> color 0)
       (do (set colors (+ colors 1)) (set previous-hint 0)
        (while (or (== count 0) (< pos end))
         (let [^:mut ^I32 v 0 ^:mut ^I32 has 0 ^:mut ^I32 next pos]
@@ -105,19 +125,21 @@
            (if (== v (vp-error)) (return 0))))
          (cells-push given has) (cells-push given v)
          (sa-copy rgba 0 3 raw) (cells-push raw (cg-scale (cells-at rgba 3) 65536 100000))
+         (sa-copy row 0 (mx-stride) src)
          (cells-push raw 0) (set count (+ count 1)) (if (> count 2) (return 0))
          (set pos (cg-skip toks next end)))))
       (do (if (or (== previous-hint 1) (== i (- (quot (cells-len parts) 2) 1))) (return 0))
        (let [^I32 v (cg-value b toks from end span conic ctx)] (if (== v (vp-error)) (return 0))
         (cells-push given 1) (cells-push given v))
        (cells-push raw 0) (cells-push raw 0) (cells-push raw 0) (cells-push raw 0) (cells-push raw 1)
+       (let [^:mut ^I32 z 0] (while (< z (mx-stride)) (do (cells-push src 0) (set z (+ z 1)))))
        (set previous-hint 1))))) (set i (+ i 1)))
   (if (< colors 2) (return 0))
   (if (> (cells-len raw) 1280) (return 0))
   (gd-stops fixed given span)
   (set i 0)
   (while (< i (cells-len fixed))
-   (do (cells-push out (cells-at fixed i)) (sa-copy raw (* i 5) 5 out) (set i (+ i 1))))) (return 1))
+   (do (cells-push out (cells-at fixed i)) (sa-copy raw (* i 5) 5 out) (set i (+ i 1))))) (return modern))
 (defn ^I32 cg-position-value [^Blob b ^I32 from ^I32 to ^I32 basis]
  (let [^Cells toks (new-cells) ^Cells ctx (new-cells)]
   (css-tokenize-range toks b from to) (ctx-fill ctx 1024 1024 0 0 0 0 basis basis 0)
@@ -171,7 +193,7 @@
        ^:mut ^I32 at from ^:mut ^I32 position -1 ^:mut ^I32 pre-end end ^Cells radii (new-cells)]
   (let [^Cells rgba (new-cells)] (if (>= from end) (set head 1)
    (let [^I32 color-end (cg-end toks from end)]
-    (if (== (cg-color b toks from color-end rgba) (ck-rgba)) (set head 0) (set head 1)))))
+    (if (> (cg-color b toks from color-end rgba (new-cells)) 0) (set head 0) (set head 1)))))
   (if (== form 2) (set angle 0))
   (if (and (== head 1) (< from end))
    (do
@@ -215,7 +237,7 @@
            (let [^I32 val (cg-value b toks at next basis 0 ctx)]
            (if (== val (vp-error)) (return -1)) (cells-push radii val) (set size 4))))
          (set at (cg-skip toks next pre-end)))))))
-    ;; Explicit sRGB is handled without opting into other Images 4 spaces.
+    ;; The interpolation method was taken out of the tokens by `cg-paint`.
     (if (< at pre-end) (return -1))))
   (if (== form 0)
    (let [^Cells line (new-cells)]
@@ -244,6 +266,32 @@
      (if (> a0 0) (set value (cells-at stops (+ left 1 ch))) (set value (cells-at stops (+ right 1 ch)))))
     (cells-push out value) (set ch (+ ch 1))))
   (cells-push out alpha)) (return 0))
+;; B23, css-images-4 3.5 / css-color-4 12: a <color-interpolation-method>.
+;; The stops' `nome.mix` rows are already in the interpolation space; one
+;; step of css-color-4 12.3-12.4 (missing components, hue fix-up,
+;; premultiplication) is `mx-step`'s, and the answer is gamut-mapped to the
+;; painted sRGB bytes as every other paint boundary is (D1168). A sample with
+;; no alpha keeps the visible neighbour's colour, as `cg-blend` does, so a
+;; native shading's colour and mask stay independent.
+(defn ^:pub ^I32 cg-blend-in [^Cells stops ^Cells src ^I32 left ^I32 right ^I32 weight ^I32 method ^:mut ^Cells out]
+ (let [^Cells items (new-cells) ^I32 stride (mx-stride) ^Cells mapped (new-cells)]
+  (sa-copy src (* (quot left 6) stride) stride items) (sa-copy src (* (quot right 6) stride) stride items)
+  (mx-step items 0 1 (* weight 256) method)
+  (let [^I32 alpha (quot (+ (cells-at items 4) 128) 256)]
+   (if (<= alpha 0)
+    (let [^:mut ^I32 from right]
+     (if (> (cells-at stops (+ left 4)) 0) (set from left))
+     (sa-copy stops (+ from 1) 3 out) (cells-push out 0) (return 0)))
+   (gm-srgb (cells-at items 0) (cells-at items 1) (cells-at items 2) (cells-at items 3) mapped)
+   (cells-push out (pc-byte (cells-at mapped 0))) (cells-push out (pc-byte (cells-at mapped 1)))
+   (cells-push out (pc-byte (cells-at mapped 2))) (cells-push out alpha))) (return 0))
+(defn ^I32 cg-mix [^Cells stops ^Cells src ^I32 space ^I32 method ^I32 left ^I32 right ^I32 weight ^:mut ^Cells out]
+ (if (< space 0) (return (cg-blend stops left right weight out)))
+ (return (cg-blend-in stops src left right weight method out)))
+(defn ^I32 cg-same [^Cells src ^I32 left ^I32 right]
+ ;; Whether two stops' rows are one colour, so the interval needs no samples.
+ (let [^I32 stride (mx-stride) ^I32 l (* (quot left 6) stride) ^I32 r (* (quot right 6) stride) ^:mut ^I32 k 1]
+  (while (< k 6) (do (if (!= (cells-at src (+ l k)) (cells-at src (+ r k))) (return 0)) (set k (+ k 1))))) (return 1))
 (defn ^I32 cg-weight [^I32 at ^I32 start ^I32 end ^I32 hint]
  (if (<= end start) (return 65536))
  (let [^I32 t (cg-scale (- at start) 65536 (- end start))]
@@ -253,7 +301,33 @@
  (cells-push out at)
  (cells-push out (+ -16777216 (* (cells-at rgba 0) 65536) (* (cells-at rgba 1) 256) (cells-at rgba 2)))
  (cells-push out (cells-at rgba 3)) (return 0))
-(defn ^I32 cg-sample [^Cells stops ^:mut ^Cells out]
+;; B23: samples in an interpolation space are written only where the straight
+;; line a shading draws between two kept rows (linear in position, in sRGB
+;; bytes) would miss a dropped one by more than a byte (an alpha by more than
+;; 1/256); at most 64 candidates are spanned by one line. `cands` is rows of
+;; position, r, g, b, alpha (Q16), both ends included; the ends are not written.
+(defn ^I32 cg-fits [^Cells cands ^I32 a ^I32 c]
+ (let [^I32 pa (cells-at cands (* a 5)) ^I32 pc (cells-at cands (* c 5)) ^:mut ^I32 j (+ a 1)]
+  (while (< j c)
+   (let [^I32 pj (cells-at cands (* j 5)) ^:mut ^I32 ch 1]
+    (while (< ch 5)
+     (let [^I32 va (cells-at cands (+ (* a 5) ch)) ^I32 vc (cells-at cands (+ (* c 5) ch))
+           ^I32 want (+ va (cg-scale (- vc va) (- pj pa) (- pc pa)))
+           ^:mut ^I32 tol 1]
+      (if (== ch 4) (set tol 256))
+      (if (> (lu-abs (- want (cells-at cands (+ (* j 5) ch)))) tol) (return 0))
+      (set ch (+ ch 1))))
+    (set j (+ j 1))))) (return 1))
+(defn ^I32 cg-prune [^Cells cands ^:mut ^Cells out]
+ (let [^I32 last (- (quot (cells-len cands) 5) 1) ^:mut ^I32 a 0]
+  (while (< a last)
+   (let [^:mut ^I32 b (+ a 1) ^:mut ^I32 grow 1]
+    (while (== grow 1)
+     (if (and (< b last) (and (< (- (+ b 1) a) 64) (== (cg-fits cands a (+ b 1)) 1))) (set b (+ b 1)) (set grow 0)))
+    (if (< b last)
+     (let [^Cells rgba (new-cells)] (sa-copy cands (+ (* b 5) 1) 4 rgba) (cg-sample-row out (cells-at cands (* b 5)) rgba)))
+    (set a b)))) (return 0))
+(defn ^I32 cg-sample [^Cells stops ^Cells src ^I32 space ^I32 method ^:mut ^Cells out]
  ;; Split by weight instead of distance. Even a near-end hint has no
  ;; interval with more than 1/256 premultiplied channel/alpha variation,
  ;; except the documented one-unit position quantization around a step.
@@ -262,9 +336,9 @@
    (let [^Cells color (new-cells) ^:mut ^I32 right (+ left 6) ^:mut ^I32 hint -1]
     (if (< right n)
      (if (== (cells-at stops (+ right 5)) 1) (do (set hint (cells-at stops right)) (set right (+ right 6)))))
-    (if (and (< right n) (== (cells-at stops (+ left 4)) 0)) (cg-blend stops left right 0 color)
-     (if (and (>= previous 0) (== (cells-at stops (+ left 4)) 0)) (cg-blend stops previous left 65536 color)
-      (cg-blend stops left left 0 color)))
+    (if (and (< right n) (== (cells-at stops (+ left 4)) 0)) (cg-mix stops src space method left right 0 color)
+     (if (and (>= previous 0) (== (cells-at stops (+ left 4)) 0)) (cg-mix stops src space method previous left 65536 color)
+      (cg-mix stops src space method left left 0 color)))
     (cg-sample-row out (cells-at stops left) color)
     (if (< right n)
      (do
@@ -272,14 +346,23 @@
       (let [^I32 start (cells-at stops left) ^I32 end (cells-at stops right)
             ^:mut ^I32 steps 1 ^:mut ^I32 step 1]
        (if (or (>= hint 0) (!= (cells-at stops (+ left 4)) (cells-at stops (+ right 4)))) (set steps 256))
-       (while (< step steps)
-        (let [^I32 weight (* step 256) ^:mut ^I32 lo start ^:mut ^I32 hi end]
-         (while (> (- hi lo) 1)
-          (let [^I32 mid (+ lo (quot (- hi lo) 2))]
-           (if (< (cg-weight mid start end hint) weight) (set lo mid) (set hi mid))))
-         (if (and (> hi start) (< hi end))
-          (let [^Cells rgba (new-cells)] (cg-blend stops left right (cg-weight hi start end hint) rgba) (cg-sample-row out hi rgba)))
-         (set step (+ step 1)))))))
+       (if (and (>= space 0) (== (cg-same src left right) 0)) (set steps 256))
+       (let [^Cells cands (new-cells)]
+        (if (>= space 0) (do (cells-push cands start) (sa-copy color 0 4 cands)))
+        (while (< step steps)
+         (let [^I32 weight (* step 256) ^:mut ^I32 lo start ^:mut ^I32 hi end]
+          (while (> (- hi lo) 1)
+           (let [^I32 mid (+ lo (quot (- hi lo) 2))]
+            (if (< (cg-weight mid start end hint) weight) (set lo mid) (set hi mid))))
+          (if (and (> hi start) (< hi end))
+           (let [^Cells rgba (new-cells)] (cg-mix stops src space method left right (cg-weight hi start end hint) rgba)
+            (if (< space 0) (cg-sample-row out hi rgba)
+             (if (!= hi (cells-at cands (- (cells-len cands) 5))) (do (cells-push cands hi) (sa-copy rgba 0 4 cands))))))
+          (set step (+ step 1))))
+        (if (and (>= space 0) (> (cells-len cands) 5))
+         (let [^Cells last (new-cells)]
+          (cg-mix stops src space method left right 65536 last)
+          (cells-push cands end) (sa-copy last 0 4 cands) (cg-prune cands out)))))))
     (set previous left) (set left right)))) (return 1))
 (defn ^I32 cg-channel [^I32 color ^I32 ch]
  (let [^:mut ^I32 div 65536] (if (== ch 1) (set div 256)) (if (== ch 2) (set div 1))
@@ -404,9 +487,9 @@
    (while (< ch 3)
     (do (set color (* color 256)) (if (> alpha 0) (set color (+ color (cg-scale (cells-at average ch) 255 alpha)))) (set ch (+ ch 1))))
    (set color (i32 (+ (* (i64 alpha) (i64 16777216)) (i64 color)))) (dl-put-curve tape 0 1 color path))) (return 1))
-(defn ^I32 cg-mirrored [^Cells stops ^I32 cx ^I32 w ^I32 h ^I32 repeating ^:mut ^Cells tape]
+(defn ^I32 cg-mirrored [^Cells stops ^Cells src ^I32 space ^I32 method ^I32 cx ^I32 w ^I32 h ^I32 repeating ^:mut ^Cells tape]
  (let [^I32 reach (+ 1 (lu-max (lu-abs cx) (lu-abs (- w cx)))) ^Cells sampled (new-cells) ^Cells rows (new-cells)]
-  (cg-sample stops sampled)
+  (cg-sample stops src space method sampled)
   (if (== (cg-table sampled repeating 0 reach rows) 0)
    (let [^Cells full (new-cells)] (cg-rect full (* w 16) (* h 16)) (cg-average-paint stops full tape) (return 1)))
   (let [^:mut ^I32 side 0]
@@ -423,16 +506,39 @@
  (if (or (== (cg-asset asset) 0) (or (<= w 0) (<= h 0))) (return 0))
  (let [^Bytes source (new-bytes) ^Cells toks (new-cells) ^Cells parts (new-cells) ^Cells ctx (new-cells)
        ^Cells geo (new-cells) ^Cells stops (new-cells) ^Cells sampled (new-cells) ^Cells rows (new-cells) ^Cells path (new-cells)
-       ^:mut ^I32 i 12 ^:mut ^I32 start 3 ^:mut ^I32 depth 0]
+       ^Cells src (new-cells)
+       ^:mut ^I32 i 12 ^:mut ^I32 start 3 ^:mut ^I32 depth 0 ^:mut ^I32 space -1 ^:mut ^I32 method (mx-shorter)]
   (while (< i (cells-len asset)) (do (bytes-push source (cells-at asset i)) (set i (+ i 1))))
   (let [^Blob b (bytes-blob source)]
-   (let [^Cells original (new-cells) ^:mut ^I32 token 0]
+   ;; B23, css-images-4 3.1: `<color-interpolation-method>` is
+   ;; `in <space> [<hue-method> hue]?`, anywhere in the first argument and once.
+   ;; It is taken out of the tokens here, at the function's own level only (a
+   ;; stop's `color-mix(in ...)` keeps its own); a hue method needs a polar
+   ;; space (css-color-4 12.4), and anything else paints nothing.
+   (let [^Cells original (new-cells) ^:mut ^I32 token 0 ^:mut ^I32 level 0 ^:mut ^I32 head 1]
     (css-tokenize original b)
     (while (< token (cells-len original))
-     (if (== (cg-is b original token 19) 1)
-      (let [^I32 space (cg-skip original (+ token 3) (cells-len original))]
-       (if (== (cg-is b original space 20) 1) (set token (+ space 3)) (return 0)))
-      (do (sa-copy original token 3 toks) (set token (+ token 3))))))
+     (let [^I32 tk (cells-at original token)]
+      (if (and (== level 1) (and (== head 1) (== (cg-is b original token 19) 1)))
+       (let [^I32 sp-at (cg-skip original (+ token 3) (cells-len original))]
+        (if (>= space 0) (return 0))
+        (if (!= (cells-at original sp-at) (ct-ident)) (return 0))
+        (set space (mix-space-kw b (cells-at original (+ sp-at 1)) (+ (cells-at original (+ sp-at 1)) (cells-at original (+ sp-at 2)))))
+        (if (< space 0) (return 0))
+        (set token (+ sp-at 3))
+        (let [^I32 mth (cg-skip original token (cells-len original))]
+         (if (== (cells-at original mth) (ct-ident))
+          (let [^I32 hue (mix-method-kw b (cells-at original (+ mth 1)) (+ (cells-at original (+ mth 1)) (cells-at original (+ mth 2))))]
+           (if (>= hue 0)
+            (let [^I32 hue-word (cg-skip original (+ mth 3) (cells-len original))]
+             (if (< (mx-hue-slot space) 0) (return 0))
+             (if (!= (cells-at original hue-word) (ct-ident)) (return 0))
+             (if (== (mix-word-is b (cells-at original (+ hue-word 1)) (+ (cells-at original (+ hue-word 1)) (cells-at original (+ hue-word 2))) 2) 0) (return 0))
+             (set method hue) (set token (+ hue-word 3))))))))
+       (do (if (or (== tk (ct-function)) (== tk (ct-lparen))) (set level (+ level 1)))
+        (if (== tk (ct-rparen)) (set level (- level 1)))
+        (if (and (== level 1) (== tk (ct-comma))) (set head 0))
+        (sa-copy original token 3 toks) (set token (+ token 3)))))))
    (let [^I32 kind (cg-kind b toks 0) ^I32 form (rem kind 3) ^I32 end (- (cg-next toks 0 (cells-len toks)) 3)
          ^:mut ^I32 repeat 0 ^:mut ^I32 cone 0]
     (if (== form 2) (set cone 1)) (if (>= kind 3) (set repeat 1)) (if (< kind 0) (return 0))
@@ -447,13 +553,22 @@
     (ctx-fill ctx 1024 1024 1024 1024 1280 1280 w h 0)
     (let [^I32 first (cg-geometry b toks parts kind w h ctx geo)]
      (if (< first 0) (return 0))
-     (if (== (cg-stops b toks parts first (cells-at geo 0) cone ctx stops) 0) (return 0)))
+     (let [^I32 kinds (cg-stops b toks parts first (cells-at geo 0) cone ctx stops src)]
+      (if (== kinds 0) (return 0))
+      ;; css-color-4 12.1: legacy colours interpolate in sRGB by default and
+      ;; anything else in OKLab; legacy stops in sRGB keep the exact path.
+      (if (and (< space 0) (== kinds 2)) (set space (cv-sp-oklab)))
+      (if (and (== space (cv-sp-srgb)) (== kinds 1)) (set space -1))
+      (if (>= space 0)
+       (let [^:mut ^I32 srow 0]
+        (while (< srow (quot (cells-len stops) 6))
+         (do (if (== (cells-at stops (+ (* srow 6) 5)) 0) (mx-into src srow space)) (set srow (+ srow 1))))))))
     (cg-rect path (* w 16) (* h 16))
     (if (and (== form 1) (and (<= (cells-at geo 0) 0) (== (cells-at geo 6) 0)))
      (do (cells-set geo 0 1) (cells-set geo 4 1) (cells-set geo 5 1)))
     (let [^I32 span (cells-at geo 0) ^I32 last (- (cells-len stops) 6)]
      (if (and (== form 1) (and (<= span 0) (== (cells-at geo 6) 1)))
-      (do (cg-mirrored stops (cells-at geo 2) w h repeat tape) (return 1)))
+      (do (cg-mirrored stops src space method (cells-at geo 2) w h repeat tape) (return 1)))
      (if (and (== form 1) (and (<= (cells-at geo 5) 0) (== repeat 0)))
       (let [^Cells color (new-cells)]
        (cg-blend stops last last 0 color)
@@ -462,7 +577,7 @@
         (dl-put-curve tape 0 1 word path)) (return 1)))
      (if (or (<= span 0) (and (== form 1) (<= (cells-at geo 5) 0)) (and (== repeat 1) (<= (cells-at stops last) (cells-at stops 0))))
       (do (cg-average-paint stops path tape) (return 1)))
-     (if (== (cg-sample stops sampled) 0) (return 0))
+     (if (== (cg-sample stops src space method sampled) 0) (return 0))
      (let [^:mut ^I32 low 0 ^:mut ^I32 high span]
       (if (and (== form 0) (== repeat 0))
        (do (set low (lu-min 0 (cells-at stops 0))) (set high (lu-max span (cells-at stops last)))))

@@ -2489,6 +2489,11 @@ public final class Dlbuild {
         }
         return wrote;
     }
+    public static int dbPageBorder(nome.Port.Cells edge, int x, int y, int w, int h, nome.Port.Cells tape) {
+        // B23: the page box's border (`ep-page-border`), one box's four
+        // bands from a one-box border arena, square-cornered.
+        return dbBands(edge, nome.Port.newCells(), 0, x, y, w, h, nome.Port.newCells(), nome.Port.newCells(), tape);
+    }
     public static int dbTableBorders(nome.Port.Cells borders, int box, int page, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int ref = bsWidth(borders, box, bsRule());
         int wrote = 0;

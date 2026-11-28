@@ -586,6 +586,20 @@ pub fn mg_wide(b: &mut Vec<u8>) -> i32 {
     // A CSS-wide keyword: 1 `inherit`, 2 `initial`, 3 `unset` or
     // `revert` (which roll back to what a margin box would have had
     // with no author rule, the inherited or the initial value), 0 none.
+    // B23: AN EMPTY TEXT IS `initial` -- it is what a shorthand leaves
+    // an omitted longhand (`nome.shorthand`, `values/decl-wide`), so
+    // `border: solid` is a medium currentcolor border and not none.
+    let mut k: i32 = 0;
+    let mut blank: i32 = 1;
+    while k < ((b).len() as i32) {
+        if ((b)[(k) as usize] as i32) > 32 {
+            blank = 0;
+        }
+        k += 1;
+    }
+    if blank == 1 {
+        return 2;
+    }
     if mg_bytes_are(b, 0) == 1 {
         return 1;
     }
@@ -1926,6 +1940,17 @@ pub(crate) fn mg_geo(geo: &mut crate::port::Cells, prog: i32, page: i32, what: i
     }
     return l;
 }
+pub(crate) fn mg_margin(geo: &mut crate::port::Cells, prog: i32, page: i32, what: i32, ins: &mut crate::port::Cells) -> i32 {
+    // B23: a margin (`what` 2 top .. 5 left, as `mg-geo`) as the margin
+    // boxes see it: the page box's border and padding (`ins`, four cells
+    // a page from `cw-page-inset`) are inside the margin edge, so they are
+    // taken back off the page area's offset.
+    let m: i32 = mg_geo(geo, prog, page, what);
+    if (what < 2) || (((page * 4) + 3) >= crate::port::cells_len(ins)) {
+        return m;
+    }
+    return m - crate::port::cells_at(ins, (page * 4) + (what - 2));
+}
 pub(crate) fn mg_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, b: i32, mode: i32, dir: i32) -> i32 {
     // Box `b` laid out alone in exactly its own width -- its margins
     // and edges around the content size the model now holds, as
@@ -1936,7 +1961,7 @@ pub(crate) fn mg_layout(mut frags: &mut crate::port::Cells, mut links: &mut crat
     crate::port::cells_drop(flts, 0);
     return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, b, inner, lu_none(), -1, bk_type_page(), mode, dir);
 }
-pub(crate) fn mg_place_fixed(mut inst: &mut crate::port::Cells, mut model: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, i: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn mg_place_fixed(mut inst: &mut crate::port::Cells, mut model: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, i: i32, ins: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Box `i`'s FIXED dimensions (5.3.3): a top or bottom box's height,
     // a side box's width, both of a corner's -- each from its own
     // margin's equality, the bottom and right ones giving way at the end
@@ -1947,10 +1972,10 @@ pub(crate) fn mg_place_fixed(mut inst: &mut crate::port::Cells, mut model: &mut 
     let edge: i32 = mg_edge_of(which);
     let w: i32 = mg_geo(geo, prog, p, 0);
     let h: i32 = mg_geo(geo, prog, p, 1);
-    let mt: i32 = mg_geo(geo, prog, p, 2);
-    let mr: i32 = mg_geo(geo, prog, p, 3);
-    let mb: i32 = mg_geo(geo, prog, p, 4);
-    let ml: i32 = mg_geo(geo, prog, p, 5);
+    let mt: i32 = mg_margin(geo, prog, p, 2, ins);
+    let mr: i32 = mg_margin(geo, prog, p, 3, ins);
+    let mb: i32 = mg_margin(geo, prog, p, 4, ins);
+    let ml: i32 = mg_margin(geo, prog, p, 5, ins);
     let b: i32 = mi_at(inst, i, mi_box());
     // THE HEIGHT: top boxes and the two top corners against the top
     // margin, bottom ones against the bottom margin.
@@ -1980,7 +2005,7 @@ pub(crate) fn mg_place_fixed(mut inst: &mut crate::port::Cells, mut model: &mut 
     }
     return 0;
 }
-pub(crate) fn mg_place_edge(mut inst: &mut crate::port::Cells, mut model: &mut crate::port::Cells, intr: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, p: i32, edge: i32) -> i32 {
+pub(crate) fn mg_place_edge(mut inst: &mut crate::port::Cells, mut model: &mut crate::port::Cells, intr: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, p: i32, edge: i32, ins: &mut crate::port::Cells) -> i32 {
     // One edge of one page, 5.3.2: its three boxes' VARIABLE
     // dimension shared across the edge between the corners, A flush
     // with the start, C with the end and B centred. Along the top and
@@ -1999,11 +2024,11 @@ pub(crate) fn mg_place_edge(mut inst: &mut crate::port::Cells, mut model: &mut c
         return 0;
     }
     if vertical == 0 {
-        origin = mg_geo(geo, prog, p, 5);
-        avail = (mg_geo(geo, prog, p, 0) - origin) - mg_geo(geo, prog, p, 3);
+        origin = mg_margin(geo, prog, p, 5, ins);
+        avail = (mg_geo(geo, prog, p, 0) - origin) - mg_margin(geo, prog, p, 3, ins);
     } else {
-        origin = mg_geo(geo, prog, p, 2);
-        avail = (mg_geo(geo, prog, p, 1) - origin) - mg_geo(geo, prog, p, 4);
+        origin = mg_margin(geo, prog, p, 2, ins);
+        avail = (mg_geo(geo, prog, p, 1) - origin) - mg_margin(geo, prog, p, 4, ins);
     }
     mg_pb_row(prow, inst, model, intr, ia, vertical);
     mg_pb_row(prow, inst, model, intr, ib, vertical);
@@ -2078,7 +2103,7 @@ pub(crate) fn mg_artifact_owners(boxes: &mut crate::port::Cells, kids: &mut crat
     }
     return 0;
 }
-pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, attrs: &mut crate::port::Cells, pairs: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pictures: &mut crate::port::Cells, mrows: &mut crate::port::Cells, mt: &mut Vec<u8>, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32) -> i32 {
+pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, attrs: &mut crate::port::Cells, pairs: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pictures: &mut crate::port::Cells, mrows: &mut crate::port::Cells, mt: &mut Vec<u8>, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, ins: &mut crate::port::Cells) -> i32 {
     // The synthetic document built, laid out and painted: see
     // `mg-pass`. Answers how many margin boxes it drew.
     let tb: &[u8] = &(mt)[..];
@@ -2175,7 +2200,7 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     i = 0;
     while i < n {
         if mi_at(inst, i, mi_box()) >= 0 {
-            mg_place_fixed(inst, model, geo, prog, i, fixed);
+            mg_place_fixed(inst, model, geo, prog, i, ins, fixed);
         }
         i += 1;
     }
@@ -2186,8 +2211,8 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     in_fill(boxes, kids, facts, model, intr, mroot);
     let mut p: i32 = 0;
     while p < pages {
-        mg_place_edge(inst, model, intr, geo, prog, p, 0);
-        mg_place_edge(inst, model, intr, geo, prog, p, 2);
+        mg_place_edge(inst, model, intr, geo, prog, p, 0, ins);
+        mg_place_edge(inst, model, intr, geo, prog, p, 2, ins);
         p += 1;
     }
     // AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
@@ -2206,8 +2231,8 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     }
     let mut p2: i32 = 0;
     while p2 < pages {
-        mg_place_edge(inst, model, intr, geo, prog, p2, 1);
-        mg_place_edge(inst, model, intr, geo, prog, p2, 3);
+        mg_place_edge(inst, model, intr, geo, prog, p2, 1, ins);
+        mg_place_edge(inst, model, intr, geo, prog, p2, 3, ins);
         p2 += 1;
     }
     // THE CONTENT ALIGNED AS A TABLE CELL'S (5.1): the space left in
@@ -2405,14 +2430,12 @@ pub fn mg_page_backgrounds(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx:
     // no bleed -- in page-area coordinates. `out` stays EMPTY when no
     // page declares a background, so such a document is unchanged.
     // Only the colour: a page background image is not painted yet.
-    // Horizontal writing only, as the margin boxes (`mg-pass`).
+    // Every writing mode: the rows are physical (B23).
     crate::port::cells_drop(out, 0);
     if rel < 0 {
         return 0;
     }
-    if wm_vertical(mode) == 1 {
-        return 0;
-    }
+    // B23: in every writing mode -- the geometry rows are physical (D1355).
     let pcand: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let v: &mut Vec<u8> = &mut Vec::<u8>::new();
     let mut any: i32 = 0;
@@ -2448,6 +2471,71 @@ pub fn mg_page_backgrounds(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx:
         crate::port::cells_push(out, 0 - mg_geo(geo, prog, p, 2));
         crate::port::cells_push(out, mg_geo(geo, prog, p, 0));
         crate::port::cells_push(out, mg_geo(geo, prog, p, 1));
+        p += 1;
+    }
+    if any == 0 {
+        crate::port::cells_drop(out, 0);
+    }
+    return any;
+}
+pub(crate) fn mg_geo_area(geo: &mut crate::port::Cells, prog: i32, page: i32, axis: i32) -> i32 {
+    // The page area's width (axis 0) or height (1).
+    if axis == 0 {
+        return ep_page_geo(geo, prog, page, pcx_geo_area_width());
+    }
+    return ep_page_geo(geo, prog, page, pcx_geo_area_height());
+}
+pub fn mg_page_borders(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, t: &[u8], drows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, prog: i32, font: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    if rel < 0 {
+        return 0;
+    }
+    // B23: in every writing mode -- the geometry rows are physical (D1355).
+    let pcand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut any: i32 = 0;
+    let mut p: i32 = 0;
+    while p < pages {
+        let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mt: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let icache: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bcand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let ins: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let pw: i32 = mg_geo(geo, prog, p, 0);
+        let ph: i32 = mg_geo(geo, prog, p, 1);
+        let mut ci: i32 = 0;
+        let mut side: i32 = 0;
+        mg_frame_cands(cpg, geo, p, mg_context(p, prog), pcand);
+        while ci < crate::port::cells_len(pcand) {
+            crate::port::cells_push(bcand, crate::port::cells_at(pcand, ci));
+            ci += 1;
+        }
+        mg_root_rows(rows, mt, icache, t, drows, rel);
+        mg_box_rows(rows, mt, icache, bcand, pcand, cdt, cdx, cdb, 1, 0, 16);
+        while side < 4 {
+            let width: i32 = cw_page_border(pcand, cdt, cdx, cdb, side, font, vw, vh);
+            let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut space: i32 = bg_none();
+            let mut word: i32 = 0;
+            crate::port::cells_push(ins, cw_page_inset(pcand, cdt, cdx, cdb, side, pw, ph, font, vw, vh));
+            if crate::port::cells_at(ins, side) > 0 {
+                any = 1;
+            }
+            if width > 0 {
+                if pf_colour(&(mt)[..], rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), col, 1, us_border_top_color() + side) == 1 {
+                    space = pf_space(col);
+                    word = crate::port::cells_at(col, 0);
+                }
+            }
+            crate::port::cells_push(out, width);
+            crate::port::cells_push(out, cw_page_border_style(pcand, cdt, cdx, cdb, side));
+            crate::port::cells_push(out, space);
+            crate::port::cells_push(out, word);
+            side += 1;
+        }
+        crate::port::cells_push(out, 0 - crate::port::cells_at(ins, 3));
+        crate::port::cells_push(out, 0 - crate::port::cells_at(ins, 0));
+        crate::port::cells_push(out, (mg_geo_area(geo, prog, p, 0) + crate::port::cells_at(ins, 3)) + crate::port::cells_at(ins, 1));
+        crate::port::cells_push(out, (mg_geo_area(geo, prog, p, 1) + crate::port::cells_at(ins, 0)) + crate::port::cells_at(ins, 2));
         p += 1;
     }
     if any == 0 {
@@ -2529,9 +2617,7 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
     if rel < 0 {
         return 0;
     }
-    if wm_vertical(mode) == 1 {
-        return 0;
-    }
+    // B23: in every writing mode -- the geometry rows are physical (D1355).
     if pf_cimg_count(cimg) == 0 {
         return 0;
     }
@@ -2692,6 +2778,7 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     let pimg: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let imgs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pictures: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ins: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
     gn_picture_list(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
     mg_page_counters_frames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
@@ -2711,6 +2798,11 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
         let k: i32 = mg_context(p, prog);
         let mut which: i32 = 0;
         mg_frame_cands(cpg, geo, p, k, pcand);
+        let mut side: i32 = 0;
+        while side < 4 {
+            crate::port::cells_push(ins, cw_page_inset(pcand, cdt, cdx, cdb, side, mg_geo(geo, prog, p, 0), mg_geo(geo, prog, p, 1), root, vw, vh));
+            side += 1;
+        }
         while which < 16 {
             mg_frame_cands(cpg, geo, p, cw_margin_code(k, which), bcand);
             if mg_text(bcand, prop_content(), cdt, cdx, cdb, v) == 1 {
@@ -2752,5 +2844,5 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
         return 0;
     }
     mg_clone_generated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs);
-    return mg_boxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh);
+    return mg_boxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins);
 }

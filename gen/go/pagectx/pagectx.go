@@ -1095,6 +1095,14 @@ func PcxPageCountMarker() int32 {
 	return -1148
 }
 
+func PcxPageBorderMarker() int32 {
+	return -1149
+}
+
+func PcxPageBorderStride() int32 {
+	return 20
+}
+
 func PcxPageBgiStart(geo *port.Cells) int32 {
 	geoV := geo.V
 	// Where the image section's marker is, or -1 when it has none.
@@ -1141,7 +1149,54 @@ func PcxGeoBase(geo *port.Cells) int32 {
 	if geoV[base] == PcxPageCountMarker() {
 		base = (base + 2) + geoV[base+1]
 	}
+	if (base + 1) >= int32(len(geoV)) {
+		return base
+	}
+	if geoV[base] == PcxPageBorderMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageBorderStride())
+	}
 	return base
+}
+
+func PcxPageBorder(geo *port.Cells, page int32, field int32) int32 {
+	geoV := geo.V
+	// B23: a page's border cell `field` (`mg-page-borders`), or -1 when
+	// the geometry has no border section or no row for `page`.
+	var base int32 = 3 * PcxGeoStride()
+	if (base + 1) >= int32(len(geoV)) {
+		return -1
+	}
+	if geoV[base] == PcxPageBgMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageBgStride())
+	}
+	if (base + 1) >= int32(len(geoV)) {
+		return -1
+	}
+	if geoV[base] == PcxPageBgiMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageBgiStride())
+	}
+	if (base + 1) >= int32(len(geoV)) {
+		return -1
+	}
+	if geoV[base] == PcxPageSheetMarker() {
+		base = (base + 2) + (geoV[base+1] * PcxPageSheetStride())
+	}
+	if (base + 1) >= int32(len(geoV)) {
+		return -1
+	}
+	if geoV[base] == PcxPageCountMarker() {
+		base = (base + 2) + geoV[base+1]
+	}
+	if (base + 1) >= int32(len(geoV)) {
+		return -1
+	}
+	if geoV[base] != PcxPageBorderMarker() {
+		return -1
+	}
+	if (page < 0) || (page >= geoV[base+1]) {
+		return -1
+	}
+	return geoV[((base+2)+(page*PcxPageBorderStride()))+field]
 }
 
 func PcxPageCounter(geo *port.Cells, page int32) int32 {

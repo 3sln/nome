@@ -1,0 +1,21 @@
+round 0 base small 0.81
+round 0 base book 0.96
+round 0 head small 0.83
+round 0 head book 0.91
+round 1 base small 0.83
+round 1 base book 0.92
+round 1 head small 0.74
+round 1 head book 0.85
+round 2 base small 0.79
+round 2 base book 0.92
+round 2 head small 0.83
+round 2 head book 0.87
+round 3 base small 0.75
+round 3 base book 0.91
+round 3 head small 0.77
+round 3 head book 0.89
+round 4 base small 0.74
+round 4 base book 0.92
+round 4 head small 0.77
+round 4 head book 0.92
+PERFDONE

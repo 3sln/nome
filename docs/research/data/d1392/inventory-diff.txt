@@ -1,0 +1,3 @@
+1036.pdf test/wpt/css/css-page/margin-boxes/auto-margins-001-print.html
+1038.pdf test/wpt/css/css-page/margin-boxes/dimensions-001-print.html
+inputs     1092 base-files     1092 head-files     1092 differ        2

@@ -1144,6 +1144,18 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             pvi += 1;
         }
     }
+    // B23: AND THE PAGE BORDER SECTION (`pcx-page-border-marker`),
+    // when some page box has a border or padding.
+    let pbd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut bdi: i32 = 0;
+    if mg_page_borders(cpg, cdt, cdx, cdb, pview, t, rows, relem, crate::port::cells_len(pagefrags), mode, rd_projection_progression(brk, broot, mode, dir), root, vw, vh, pbd) > 0 {
+        crate::port::cells_push(geo, pcx_page_border_marker());
+        crate::port::cells_push(geo, crate::port::cells_len(pbd) / pcx_page_border_stride());
+        while bdi < crate::port::cells_len(pbd) {
+            crate::port::cells_push(geo, crate::port::cells_at(pbd, bdi));
+            bdi += 1;
+        }
+    }
     if flow == 1 {
         let atape: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let combined: &mut crate::port::Cells = &mut crate::port::Cells::new();

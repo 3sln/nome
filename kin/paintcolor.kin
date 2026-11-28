@@ -5,7 +5,7 @@
             [nome.cssvalues :refer [parse-color ck-space ck-rgba mix-src-space mix-src-comp]]
             [nome.gamut :refer [gm-srgb]]
             [kin.lang :refer [defn return let if do quot + * ==]]))
-(defn ^I32 pc-byte [^I32 c]
+(defn ^:pub ^I32 pc-byte [^I32 c]
   (return (i32 (quot (+ (* (i64 c) (i64 255)) (i64 8388608)) (i64 16777216)))))
 (defn ^:pub ^I32 pc-rgba [^I32 kind ^:mut ^Cells out]
   (if (== kind (ck-space))

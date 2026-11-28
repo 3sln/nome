@@ -4,13 +4,17 @@
 package cssgradient
 
 import (
+	"nome/convert"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/displaylist"
+	"nome/gamut"
 	"nome/gradient"
 	"nome/gradientname"
 	"nome/kwtable"
 	"nome/lu"
+	"nome/mix"
+	"nome/paintcolor"
 	"nome/port"
 	"nome/svgasset"
 	"nome/trig"
@@ -206,22 +210,43 @@ func cgValue(b []byte, toks *port.Cells, at int32, end int32, basis int32, conic
 	return vectorpath.VpError()
 }
 
-func cgColor(b []byte, toks *port.Cells, from int32, to int32, out *port.Cells) int32 {
+func cgColor(b []byte, toks *port.Cells, from int32, to int32, out *port.Cells, src *port.Cells) int32 {
 	toksV := toks.V
 	var raw *port.Bytes = port.NewBytes()
 	var tt *port.Cells = port.NewCells()
 	var i int32 = toksV[from+1]
 	var end int32 = cgFinish(toks, from, to)
+	var parsed *port.Cells = port.NewCells()
 	for i < end {
 		port.BytesPush(raw, port.BlobU8(b, i))
 		i += 1
 	}
 	var bb []byte = port.BytesBlob(raw)
 	csstokens.CssTokenize(tt, bb)
-	return cssvalues.ParseColor(out, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), bb, tt)
+	var kind int32 = cssvalues.ParseColor(parsed, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), bb, tt)
+	if (kind != cssvalues.CkRgba()) && (kind != cssvalues.CkSpace()) {
+		return 0
+	}
+	var sp int32 = cssvalues.MixSrcSpace(parsed, 0)
+	if sp < 0 {
+		return 0
+	}
+	port.CellsPush(src, sp)
+	port.CellsPush(src, cssvalues.MixSrcComp(parsed, 0, 0))
+	port.CellsPush(src, cssvalues.MixSrcComp(parsed, 0, 1))
+	port.CellsPush(src, cssvalues.MixSrcComp(parsed, 0, 2))
+	port.CellsPush(src, cssvalues.MixAlphaDown(port.CellsAt(parsed, 3)))
+	port.CellsPush(src, cssvalues.MixSrcMask(parsed, 0))
+	port.CellsPush(src, -1)
+	paintcolor.PcRgba(kind, parsed)
+	svgasset.SaCopy(parsed, 0, 4, out)
+	if kind == cssvalues.CkRgba() {
+		return 1
+	}
+	return 2
 }
 
-func CgStops(b []byte, toks *port.Cells, parts *port.Cells, first int32, span int32, conic int32, ctx *port.Cells, out *port.Cells) int32 {
+func CgStops(b []byte, toks *port.Cells, parts *port.Cells, first int32, span int32, conic int32, ctx *port.Cells, out *port.Cells, src *port.Cells) int32 {
 	partsV := parts.V
 	var raw *port.Cells = port.NewCells()
 	var given *port.Cells = port.NewCells()
@@ -229,18 +254,23 @@ func CgStops(b []byte, toks *port.Cells, parts *port.Cells, first int32, span in
 	var i int32 = first
 	var colors int32 = 0
 	var previousHint int32 = 1
+	var modern int32 = 1
 	for i < (int32(len(partsV)) / 2) {
 		var from int32 = cgSkip(toks, partsV[i*2], partsV[(i*2)+1])
 		var end int32 = partsV[(i*2)+1]
 		var rgba *port.Cells = port.NewCells()
+		var row *port.Cells = port.NewCells()
 		if from >= end {
 			return 0
 		}
 		var ce int32 = cgEnd(toks, from, end)
-		var color int32 = cgColor(b, toks, from, ce, rgba)
+		var color int32 = cgColor(b, toks, from, ce, rgba, row)
 		var pos int32 = cgSkip(toks, ce, end)
 		var count int32 = 0
-		if color == cssvalues.CkRgba() {
+		if color == 2 {
+			modern = 2
+		}
+		if color > 0 {
 			colors += 1
 			previousHint = 0
 			for (count == 0) || (pos < end) {
@@ -259,6 +289,7 @@ func CgStops(b []byte, toks *port.Cells, parts *port.Cells, first int32, span in
 				port.CellsPush(given, v)
 				svgasset.SaCopy(rgba, 0, 3, raw)
 				port.CellsPush(raw, cgScale(port.CellsAt(rgba, 3), 65536, 100000))
+				svgasset.SaCopy(row, 0, mix.MxStride(), src)
 				port.CellsPush(raw, 0)
 				count += 1
 				if count > 2 {
@@ -281,6 +312,11 @@ func CgStops(b []byte, toks *port.Cells, parts *port.Cells, first int32, span in
 			port.CellsPush(raw, 0)
 			port.CellsPush(raw, 0)
 			port.CellsPush(raw, 1)
+			var z int32 = 0
+			for z < mix.MxStride() {
+				port.CellsPush(src, 0)
+				z += 1
+			}
 			previousHint = 1
 		}
 		i += 1
@@ -298,7 +334,7 @@ func CgStops(b []byte, toks *port.Cells, parts *port.Cells, first int32, span in
 		svgasset.SaCopy(raw, i*5, 5, out)
 		i += 1
 	}
-	return 1
+	return modern
 }
 
 func cgPositionValue(b []byte, from int32, to int32, basis int32) int32 {
@@ -431,7 +467,7 @@ func cgGeometry(b []byte, toks *port.Cells, parts *port.Cells, kind int32, w int
 		head = 1
 	} else {
 		var colorEnd int32 = cgEnd(toks, from, end)
-		if cgColor(b, toks, from, colorEnd, rgba) == cssvalues.CkRgba() {
+		if cgColor(b, toks, from, colorEnd, rgba, port.NewCells()) > 0 {
 			head = 0
 		} else {
 			head = 1
@@ -600,6 +636,54 @@ func CgBlend(stops *port.Cells, left int32, right int32, weight int32, out *port
 	return 0
 }
 
+func CgBlendIn(stops *port.Cells, src *port.Cells, left int32, right int32, weight int32, method int32, out *port.Cells) int32 {
+	stopsV := stops.V
+	var items *port.Cells = port.NewCells()
+	var stride int32 = mix.MxStride()
+	var mapped *port.Cells = port.NewCells()
+	svgasset.SaCopy(src, (left/6)*stride, stride, items)
+	svgasset.SaCopy(src, (right/6)*stride, stride, items)
+	mix.MxStep(items, 0, 1, weight*256, method)
+	var alpha int32 = (port.CellsAt(items, 4) + 128) / 256
+	if alpha <= 0 {
+		var from int32 = right
+		if stopsV[left+4] > 0 {
+			from = left
+		}
+		svgasset.SaCopy(stops, from+1, 3, out)
+		port.CellsPush(out, 0)
+		return 0
+	}
+	gamut.GmSrgb(port.CellsAt(items, 0), port.CellsAt(items, 1), port.CellsAt(items, 2), port.CellsAt(items, 3), mapped)
+	port.CellsPush(out, paintcolor.PcByte(port.CellsAt(mapped, 0)))
+	port.CellsPush(out, paintcolor.PcByte(port.CellsAt(mapped, 1)))
+	port.CellsPush(out, paintcolor.PcByte(port.CellsAt(mapped, 2)))
+	port.CellsPush(out, alpha)
+	return 0
+}
+
+func cgMix(stops *port.Cells, src *port.Cells, space int32, method int32, left int32, right int32, weight int32, out *port.Cells) int32 {
+	if space < 0 {
+		return CgBlend(stops, left, right, weight, out)
+	}
+	return CgBlendIn(stops, src, left, right, weight, method, out)
+}
+
+func cgSame(src *port.Cells, left int32, right int32) int32 {
+	srcV := src.V
+	var stride int32 = mix.MxStride()
+	var l int32 = (left / 6) * stride
+	var r int32 = (right / 6) * stride
+	var k int32 = 1
+	for k < 6 {
+		if srcV[l+k] != srcV[r+k] {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
 func cgWeight(at int32, start int32, end int32, hint int32) int32 {
 	if end <= start {
 		return 65536
@@ -619,7 +703,57 @@ func cgSampleRow(out *port.Cells, at int32, rgba *port.Cells) int32 {
 	return 0
 }
 
-func cgSample(stops *port.Cells, out *port.Cells) int32 {
+func cgFits(cands *port.Cells, a int32, c int32) int32 {
+	candsV := cands.V
+	var pa int32 = candsV[a*5]
+	var pc int32 = candsV[c*5]
+	var j int32 = a + 1
+	for j < c {
+		var pj int32 = candsV[j*5]
+		var ch int32 = 1
+		for ch < 5 {
+			var va int32 = candsV[(a*5)+ch]
+			var vc int32 = candsV[(c*5)+ch]
+			var want int32 = va + cgScale(vc-va, pj-pa, pc-pa)
+			var tol int32 = 1
+			if ch == 4 {
+				tol = 256
+			}
+			if lu.LuAbs(want-candsV[(j*5)+ch]) > tol {
+				return 0
+			}
+			ch += 1
+		}
+		j += 1
+	}
+	return 1
+}
+
+func cgPrune(cands *port.Cells, out *port.Cells) int32 {
+	candsV := cands.V
+	var last int32 = (int32(len(candsV)) / 5) - 1
+	var a int32 = 0
+	for a < last {
+		var b int32 = a + 1
+		var grow int32 = 1
+		for grow == 1 {
+			if (b < last) && ((((b + 1) - a) < 64) && (cgFits(cands, a, b+1) == 1)) {
+				b += 1
+			} else {
+				grow = 0
+			}
+		}
+		if b < last {
+			var rgba *port.Cells = port.NewCells()
+			svgasset.SaCopy(cands, (b*5)+1, 4, rgba)
+			cgSampleRow(out, candsV[b*5], rgba)
+		}
+		a = b
+	}
+	return 0
+}
+
+func cgSample(stops *port.Cells, src *port.Cells, space int32, method int32, out *port.Cells) int32 {
 	stopsV := stops.V
 	var left int32 = 0
 	var previous int32 = -1
@@ -635,11 +769,11 @@ func cgSample(stops *port.Cells, out *port.Cells) int32 {
 			}
 		}
 		if (right < n) && (stopsV[left+4] == 0) {
-			CgBlend(stops, left, right, 0, color)
+			cgMix(stops, src, space, method, left, right, 0, color)
 		} else if (previous >= 0) && (stopsV[left+4] == 0) {
-			CgBlend(stops, previous, left, 65536, color)
+			cgMix(stops, src, space, method, previous, left, 65536, color)
 		} else {
-			CgBlend(stops, left, left, 0, color)
+			cgMix(stops, src, space, method, left, left, 0, color)
 		}
 		cgSampleRow(out, stopsV[left], color)
 		if right < n {
@@ -652,6 +786,14 @@ func cgSample(stops *port.Cells, out *port.Cells) int32 {
 			var step int32 = 1
 			if (hint >= 0) || (stopsV[left+4] != stopsV[right+4]) {
 				steps = 256
+			}
+			if (space >= 0) && (cgSame(src, left, right) == 0) {
+				steps = 256
+			}
+			var cands *port.Cells = port.NewCells()
+			if space >= 0 {
+				port.CellsPush(cands, start)
+				svgasset.SaCopy(color, 0, 4, cands)
 			}
 			for step < steps {
 				var weight int32 = step * 256
@@ -667,10 +809,22 @@ func cgSample(stops *port.Cells, out *port.Cells) int32 {
 				}
 				if (hi > start) && (hi < end) {
 					var rgba *port.Cells = port.NewCells()
-					CgBlend(stops, left, right, cgWeight(hi, start, end, hint), rgba)
-					cgSampleRow(out, hi, rgba)
+					cgMix(stops, src, space, method, left, right, cgWeight(hi, start, end, hint), rgba)
+					if space < 0 {
+						cgSampleRow(out, hi, rgba)
+					} else if hi != port.CellsAt(cands, port.CellsLen(cands)-5) {
+						port.CellsPush(cands, hi)
+						svgasset.SaCopy(rgba, 0, 4, cands)
+					}
 				}
 				step += 1
+			}
+			if (space >= 0) && (port.CellsLen(cands) > 5) {
+				var last *port.Cells = port.NewCells()
+				cgMix(stops, src, space, method, left, right, 65536, last)
+				port.CellsPush(cands, end)
+				svgasset.SaCopy(last, 0, 4, cands)
+				cgPrune(cands, out)
 			}
 		}
 		previous = left
@@ -988,11 +1142,11 @@ func cgAveragePaint(stops *port.Cells, path *port.Cells, tape *port.Cells) int32
 	return 1
 }
 
-func cgMirrored(stops *port.Cells, cx int32, w int32, h int32, repeating int32, tape *port.Cells) int32 {
+func cgMirrored(stops *port.Cells, src *port.Cells, space int32, method int32, cx int32, w int32, h int32, repeating int32, tape *port.Cells) int32 {
 	var reach int32 = 1 + lu.LuMax(lu.LuAbs(cx), lu.LuAbs(w-cx))
 	var sampled *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
-	cgSample(stops, sampled)
+	cgSample(stops, src, space, method, sampled)
 	if cgTable(sampled, repeating, 0, reach, rows) == 0 {
 		var full *port.Cells = port.NewCells()
 		cgRect(full, w*16, h*16)
@@ -1048,9 +1202,12 @@ func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
 	var sampled *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
+	var src *port.Cells = port.NewCells()
 	var i int32 = 12
 	var start int32 = 3
 	var depth int32 = 0
+	var space int32 = -1
+	var method int32 = mix.MxShorter()
 	for i < int32(len(assetV)) {
 		port.BytesPush(source, assetV[i])
 		i += 1
@@ -1058,16 +1215,52 @@ func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
 	var b []byte = port.BytesBlob(source)
 	var original *port.Cells = port.NewCells()
 	var token int32 = 0
+	var level int32 = 0
+	var head int32 = 1
 	csstokens.CssTokenize(original, b)
 	for token < port.CellsLen(original) {
-		if gradientname.CgIs(b, original, token, 19) == 1 {
-			var space int32 = cgSkip(original, token+3, port.CellsLen(original))
-			if gradientname.CgIs(b, original, space, 20) == 1 {
-				token = space + 3
-			} else {
+		var tk int32 = port.CellsAt(original, token)
+		if (level == 1) && ((head == 1) && (gradientname.CgIs(b, original, token, 19) == 1)) {
+			var spAt int32 = cgSkip(original, token+3, port.CellsLen(original))
+			if space >= 0 {
 				return 0
 			}
+			if port.CellsAt(original, spAt) != csstokens.CtIdent() {
+				return 0
+			}
+			space = cssvalues.MixSpaceKw(b, port.CellsAt(original, spAt+1), port.CellsAt(original, spAt+1)+port.CellsAt(original, spAt+2))
+			if space < 0 {
+				return 0
+			}
+			token = spAt + 3
+			var mth int32 = cgSkip(original, token, port.CellsLen(original))
+			if port.CellsAt(original, mth) == csstokens.CtIdent() {
+				var hue int32 = cssvalues.MixMethodKw(b, port.CellsAt(original, mth+1), port.CellsAt(original, mth+1)+port.CellsAt(original, mth+2))
+				if hue >= 0 {
+					var hueWord int32 = cgSkip(original, mth+3, port.CellsLen(original))
+					if mix.MxHueSlot(space) < 0 {
+						return 0
+					}
+					if port.CellsAt(original, hueWord) != csstokens.CtIdent() {
+						return 0
+					}
+					if cssvalues.MixWordIs(b, port.CellsAt(original, hueWord+1), port.CellsAt(original, hueWord+1)+port.CellsAt(original, hueWord+2), 2) == 0 {
+						return 0
+					}
+					method = hue
+					token = hueWord + 3
+				}
+			}
 		} else {
+			if (tk == csstokens.CtFunction()) || (tk == csstokens.CtLparen()) {
+				level += 1
+			}
+			if tk == csstokens.CtRparen() {
+				level -= 1
+			}
+			if (level == 1) && (tk == csstokens.CtComma()) {
+				head = 0
+			}
 			svgasset.SaCopy(original, token, 3, toks)
 			token += 3
 		}
@@ -1112,8 +1305,24 @@ func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
 	if first < 0 {
 		return 0
 	}
-	if CgStops(b, toks, parts, first, port.CellsAt(geo, 0), cone, ctx, stops) == 0 {
+	var kinds int32 = CgStops(b, toks, parts, first, port.CellsAt(geo, 0), cone, ctx, stops, src)
+	if kinds == 0 {
 		return 0
+	}
+	if (space < 0) && (kinds == 2) {
+		space = convert.CvSpOklab()
+	}
+	if (space == convert.CvSpSrgb()) && (kinds == 1) {
+		space = -1
+	}
+	if space >= 0 {
+		var srow int32 = 0
+		for srow < (port.CellsLen(stops) / 6) {
+			if port.CellsAt(stops, (srow*6)+5) == 0 {
+				mix.MxInto(src, srow, space)
+			}
+			srow += 1
+		}
 	}
 	cgRect(path, w*16, h*16)
 	if (form == 1) && ((port.CellsAt(geo, 0) <= 0) && (port.CellsAt(geo, 6) == 0)) {
@@ -1124,7 +1333,7 @@ func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
 	var span int32 = port.CellsAt(geo, 0)
 	var last int32 = port.CellsLen(stops) - 6
 	if (form == 1) && ((span <= 0) && (port.CellsAt(geo, 6) == 1)) {
-		cgMirrored(stops, port.CellsAt(geo, 2), w, h, repeat, tape)
+		cgMirrored(stops, src, space, method, port.CellsAt(geo, 2), w, h, repeat, tape)
 		return 1
 	}
 	if (form == 1) && ((port.CellsAt(geo, 5) <= 0) && (repeat == 0)) {
@@ -1138,7 +1347,7 @@ func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
 		cgAveragePaint(stops, path, tape)
 		return 1
 	}
-	if cgSample(stops, sampled) == 0 {
+	if cgSample(stops, src, space, method, sampled) == 0 {
 		return 0
 	}
 	var low int32 = 0

@@ -2128,6 +2128,11 @@
         (set i (+ i 1))))
     (return wrote)))
 
+(defn ^:pub ^I32 db-page-border [^Cells edge ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells tape]
+  (comment "B23: the page box's border (`ep-page-border`), one box's four")
+  (comment "bands from a one-box border arena, square-cornered.")
+  (return (db-bands edge (new-cells) 0 x y w h (new-cells) (new-cells) tape)))
+
 (defn ^I32 db-table-borders [^Cells borders ^I32 box ^I32 page
                               ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
   (let [^I32 ref (bs-width borders box (bs-rule)) ^:mut ^I32 wrote 0]

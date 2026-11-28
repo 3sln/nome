@@ -6715,7 +6715,7 @@ pub(crate) fn mix_word_byte(i: i32) -> i32 {
     }
     return -1;
 }
-pub(crate) fn mix_word_is(b: &[u8], at: i32, end: i32, which: i32) -> i32 {
+pub fn mix_word_is(b: &[u8], at: i32, end: i32, which: i32) -> i32 {
     // Whether an ident's name is word `which`, case-insensitively.
     let from: i32 = mix_word_at(which);
     let upto: i32 = mix_word_at(which + 1);
@@ -6736,7 +6736,7 @@ pub(crate) fn mix_word_is(b: &[u8], at: i32, end: i32, which: i32) -> i32 {
     }
     return 1;
 }
-pub(crate) fn mix_space_kw(b: &[u8], at: i32, end: i32) -> i32 {
+pub fn mix_space_kw(b: &[u8], at: i32, end: i32) -> i32 {
     // The interpolation space, as `nome.convert`'s tag, or -1.
     // 
     // TEN OF THE SIXTEEN ARE THE `color()` KEYWORDS and are matched
@@ -6767,7 +6767,7 @@ pub(crate) fn mix_space_kw(b: &[u8], at: i32, end: i32) -> i32 {
     }
     return mix_tag(cm_space_first() + which);
 }
-pub(crate) fn mix_method_kw(b: &[u8], at: i32, end: i32) -> i32 {
+pub fn mix_method_kw(b: &[u8], at: i32, end: i32) -> i32 {
     // `shorter`, `longer`, `increasing` or `decreasing`, or -1.
     if mix_word_is(b, at, end, 3) == 1 {
         return mx_shorter();
@@ -6864,7 +6864,7 @@ pub fn mix_src_comp(out: &mut crate::port::Cells, sub: i32, which: i32) -> i32 {
     }
     return mix_down(sp, which, crate::port::cells_at(out, sub + (6 + which)));
 }
-pub(crate) fn mix_src_mask(out: &mut crate::port::Cells, sub: i32) -> i32 {
+pub fn mix_src_mask(out: &mut crate::port::Cells, sub: i32) -> i32 {
     // And which of its components were written `none`.
     if (crate::port::cells_len(out) - sub) != cm_cells() {
         return 0;

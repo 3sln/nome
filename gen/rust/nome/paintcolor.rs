@@ -4,7 +4,7 @@
 use crate::nome::cssvalues::*;
 use crate::nome::gamut::*;
 
-pub(crate) fn pc_byte(c: i32) -> i32 {
+pub fn pc_byte(c: i32) -> i32 {
     return ((((c as i64) * (255 as i64)) + (8388608 as i64)) / (16777216 as i64)) as i32;
 }
 pub fn pc_rgba(kind: i32, mut out: &mut crate::port::Cells) -> i32 {

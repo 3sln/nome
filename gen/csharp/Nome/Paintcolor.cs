@@ -5,7 +5,7 @@ namespace nome;
 
 
 public static class Paintcolor {
-    internal static int PcByte(int c) {
+    public static int PcByte(int c) {
         return (int) (((((long) c) * ((long) 255)) + ((long) 8388608)) / ((long) 16777216));
     }
     public static int PcRgba(int kind, nome.Port.Cells @out) {

@@ -3,6 +3,7 @@
 
 use crate::nome::acroform::*;
 use crate::nome::blendvalue::*;
+use crate::nome::border::*;
 use crate::nome::borderimage::*;
 use crate::nome::boxtree::*;
 use crate::nome::clipeffect::*;
@@ -379,13 +380,24 @@ pub fn ep_canvas(steps: &mut crate::port::Cells, colours: &mut crate::port::Cell
     if (word >= 0) && (word < 16777216) {
         return 0;
     }
-    let w: i32 = ep_canvas_geo(geo, page, pcx_geo_area_width());
-    let h: i32 = ep_canvas_geo(geo, page, pcx_geo_area_height());
+    let mut w: i32 = ep_canvas_geo(geo, page, pcx_geo_area_width());
+    let mut h: i32 = ep_canvas_geo(geo, page, pcx_geo_area_height());
+    let mut x: i32 = 0;
+    let mut y: i32 = 0;
     let rest: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut k: i32 = 0;
     if (w <= 0) || (h <= 0) {
         return 0;
+    }
+    // B23: with a page border or padding the canvas covers the
+    // page box's BORDER box (css-page-3 3.1), which the page area
+    // sits inside.
+    if pcx_page_border(geo, page, 18) > 0 {
+        x = pcx_page_border(geo, page, 16);
+        y = pcx_page_border(geo, page, 17);
+        w = pcx_page_border(geo, page, 18);
+        h = pcx_page_border(geo, page, 19);
     }
     while k < crate::port::cells_len(tape) {
         crate::port::cells_push(rest, crate::port::cells_at(tape, k));
@@ -394,14 +406,14 @@ pub fn ep_canvas(steps: &mut crate::port::Cells, colours: &mut crate::port::Cell
     crate::port::cells_drop(tape, 0);
     crate::port::cells_push(path, 1);
     crate::port::cells_push(path, 4);
-    crate::port::cells_push(path, 0);
-    crate::port::cells_push(path, 0);
-    crate::port::cells_push(path, w);
-    crate::port::cells_push(path, 0);
-    crate::port::cells_push(path, w);
-    crate::port::cells_push(path, h);
-    crate::port::cells_push(path, 0);
-    crate::port::cells_push(path, h);
+    crate::port::cells_push(path, x);
+    crate::port::cells_push(path, y);
+    crate::port::cells_push(path, x + w);
+    crate::port::cells_push(path, y);
+    crate::port::cells_push(path, x + w);
+    crate::port::cells_push(path, y + h);
+    crate::port::cells_push(path, x);
+    crate::port::cells_push(path, y + h);
     dl_put_fill(tape, ra_nonzero(), space, word, path);
     k = 0;
     while k < crate::port::cells_len(rest) {
@@ -409,6 +421,41 @@ pub fn ep_canvas(steps: &mut crate::port::Cells, colours: &mut crate::port::Cell
         k += 1;
     }
     return 1;
+}
+pub fn ep_page_border(geo: &mut crate::port::Cells, page: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    // B23, css-page-3 3.1: prepends the page box's border bands to
+    // `tape` -- under the document's contents and, once `ep-canvas` has
+    // prepended its fill, over the canvas. Answers how many it drew.
+    if pcx_page_border(geo, page, 18) <= 0 {
+        return 0;
+    }
+    let edge: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut f: i32 = 0;
+    while f < 16 {
+        crate::port::cells_push(edge, pcx_page_border(geo, page, f));
+        f += 1;
+    }
+    crate::port::cells_push(edge, 0);
+    crate::port::cells_push(edge, bd_none());
+    crate::port::cells_push(edge, bg_none());
+    crate::port::cells_push(edge, 0);
+    let drew: i32 = db_page_border(edge, pcx_page_border(geo, page, 16), pcx_page_border(geo, page, 17), pcx_page_border(geo, page, 18), pcx_page_border(geo, page, 19), own);
+    if crate::port::cells_len(own) <= 0 {
+        return 0;
+    }
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(tape) {
+        crate::port::cells_push(own, crate::port::cells_at(tape, k));
+        k += 1;
+    }
+    crate::port::cells_drop(tape, 0);
+    k = 0;
+    while k < crate::port::cells_len(own) {
+        crate::port::cells_push(tape, crate::port::cells_at(own, k));
+        k += 1;
+    }
+    return drew;
 }
 pub(crate) fn ep_page_bg_painted(geo: &mut crate::port::Cells, page: i32) -> i32 {
     // Whether `ep-page-background` paints a colour on `page`.
@@ -604,6 +651,7 @@ pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::p
         let margin: i32 = ep_append_page_tape(geo, base, page, tape);
         wrote += margin;
     }
+    ep_page_border(geo, page, tape);
     ep_canvas(steps, colours, geo, page, tape);
     ep_page_background(geo, page, tape);
     if crate::port::cells_len(tags) > 0 {

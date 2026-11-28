@@ -51,7 +51,7 @@
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders pf-set-rules pf-canvas-fixed
                                     pf-radii pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
-            [nome.dlbuild :refer [bg-space bg-colour bg-none bg-stride bs-stride bs-side-stride bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-page-area db-page-area-owned tx-stride tx-deco-colour]]
+            [nome.dlbuild :refer [bg-space bg-colour bg-none bg-stride bs-stride bs-side-stride bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-page-area db-page-area-owned tx-stride tx-deco-colour db-page-border]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-mask-push dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
@@ -68,7 +68,8 @@
                                   pcx-geo-box-height pcx-geo-area-left
                                   pcx-geo-area-top pcx-geo-area-width pcx-geo-area-height pcx-footnote-tape-marker
                                   pcx-geo-base pcx-page-bg pcx-page-bgi-start pcx-page-bgi-stride
-                                  pcx-page-sheet]]
+                                  pcx-page-sheet pcx-page-border]]
+            [nome.border :refer [bd-none]]
             [nome.sheetplan :refer [ip-sheeted ip-sheet-open ip-sheet-close ip-sheet-stride]]
             [nome.impose :refer [im-cut im-sheet-width im-sheet-height]]
             [nome.settings :refer [sk-of sk-up]]
@@ -350,21 +351,45 @@
     (let [^I32 space (bg-space colours root) ^I32 word (bg-colour colours root)]
       (if (== space (bg-none)) (return 0))
       (if (and (>= word 0) (< word 16777216)) (return 0))
-      (let [^I32 w (ep-canvas-geo geo page (pcx-geo-area-width))
-            ^I32 h (ep-canvas-geo geo page (pcx-geo-area-height))
+      (let [^:mut ^I32 w (ep-canvas-geo geo page (pcx-geo-area-width))
+            ^:mut ^I32 h (ep-canvas-geo geo page (pcx-geo-area-height))
+            ^:mut ^I32 x 0 ^:mut ^I32 y 0
             ^Cells rest (new-cells) ^Cells path (new-cells) ^:mut ^I32 k 0]
         (if (or (<= w 0) (<= h 0)) (return 0))
+        (comment "B23: with a page border or padding the canvas covers the")
+        (comment "page box's BORDER box (css-page-3 3.1), which the page area")
+        (comment "sits inside.")
+        (if (> (pcx-page-border geo page 18) 0)
+          (do (set x (pcx-page-border geo page 16)) (set y (pcx-page-border geo page 17))
+              (set w (pcx-page-border geo page 18)) (set h (pcx-page-border geo page 19))))
         (while (< k (cells-len tape))
           (do (cells-push rest (cells-at tape k)) (set k (+ k 1))))
         (cells-drop tape 0)
         (cells-push path 1) (cells-push path 4)
-        (cells-push path 0) (cells-push path 0) (cells-push path w) (cells-push path 0)
-        (cells-push path w) (cells-push path h) (cells-push path 0) (cells-push path h)
+        (cells-push path x) (cells-push path y) (cells-push path (+ x w)) (cells-push path y)
+        (cells-push path (+ x w)) (cells-push path (+ y h)) (cells-push path x) (cells-push path (+ y h))
         (dl-put-fill tape (ra-nonzero) space word path)
         (set k 0)
         (while (< k (cells-len rest))
           (do (cells-push tape (cells-at rest k)) (set k (+ k 1))))
         (return 1)))))
+
+(defn ^:pub ^I32 ep-page-border [^Cells geo ^I32 page ^:mut ^Cells tape]
+  (comment "B23, css-page-3 3.1: prepends the page box's border bands to")
+  (comment "`tape` -- under the document's contents and, once `ep-canvas` has")
+  (comment "prepended its fill, over the canvas. Answers how many it drew.")
+  (if (<= (pcx-page-border geo page 18) 0) (return 0))
+  (let [^Cells edge (new-cells) ^Cells own (new-cells) ^:mut ^I32 f 0]
+    (while (< f 16) (do (cells-push edge (pcx-page-border geo page f)) (set f (+ f 1))))
+    (cells-push edge 0) (cells-push edge (bd-none)) (cells-push edge (bg-none)) (cells-push edge 0)
+    (let [^I32 drew (db-page-border edge (pcx-page-border geo page 16) (pcx-page-border geo page 17)
+                                    (pcx-page-border geo page 18) (pcx-page-border geo page 19) own)]
+      (if (<= (cells-len own) 0) (return 0))
+      (let [^:mut ^I32 k 0]
+        (while (< k (cells-len tape)) (do (cells-push own (cells-at tape k)) (set k (+ k 1))))
+        (cells-drop tape 0) (set k 0)
+        (while (< k (cells-len own)) (do (cells-push tape (cells-at own k)) (set k (+ k 1)))))
+      (return drew))))
 
 (defn ^I32 ep-page-bg-painted [^Cells geo ^I32 page]
   (comment "Whether `ep-page-background` paints a colour on `page`.")
@@ -495,6 +520,7 @@
                                 quad tape index aw ah))
           (let [^I32 margin (ep-append-page-tape geo base page tape)]
             (set wrote (+ wrote margin)))))
+    (ep-page-border geo page tape)
     (ep-canvas steps colours geo page tape)
     (ep-page-background geo page tape)
     (if (> (cells-len tags) 0) (ep-structure-owners tags tape))

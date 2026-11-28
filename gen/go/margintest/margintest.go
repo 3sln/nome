@@ -196,6 +196,11 @@ func TestTheCssWideKeywords(t *testing.T) {
 	port.AssertEq(t, margin.MgWide(d), 3, "revert rolls back as unset does")
 	port.AssertEq(t, margin.MgWide(e), 0, "a longer word is not one")
 	port.AssertEq(t, margin.MgBytesAre(e, 0), 0, "...and is not `inherit`")
+	var f *port.Bytes = port.NewBytes()
+	var g *port.Bytes = port.NewBytes()
+	mtBytes(port.TextBlob(" "), g)
+	port.AssertEq(t, margin.MgWide(f), 2, "B23: an omitted longhand's empty text is initial")
+	port.AssertEq(t, margin.MgWide(g), 2, "B23: and so is one of white space")
 }
 
 func mtElement(b []byte, page int32, run *port.Cells, rnames *port.Cells) int32 {

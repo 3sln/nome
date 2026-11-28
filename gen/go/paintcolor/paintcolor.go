@@ -9,7 +9,7 @@ import (
 	"nome/port"
 )
 
-func pcByte(c int32) int32 {
+func PcByte(c int32) int32 {
 	return int32(((int64(c) * int64(255)) + int64(8388608)) / int64(16777216))
 }
 
@@ -23,9 +23,9 @@ func PcRgba(kind int32, out *port.Cells) int32 {
 		var mapped *port.Cells = port.NewCells()
 		gamut.GmSrgb(space, c0, c1, c2, mapped)
 		port.CellsDrop(out, 0)
-		port.CellsPush(out, pcByte(port.CellsAt(mapped, 0)))
-		port.CellsPush(out, pcByte(port.CellsAt(mapped, 1)))
-		port.CellsPush(out, pcByte(port.CellsAt(mapped, 2)))
+		port.CellsPush(out, PcByte(port.CellsAt(mapped, 0)))
+		port.CellsPush(out, PcByte(port.CellsAt(mapped, 1)))
+		port.CellsPush(out, PcByte(port.CellsAt(mapped, 2)))
 		port.CellsPush(out, alpha)
 		return cssvalues.CkRgba()
 	}

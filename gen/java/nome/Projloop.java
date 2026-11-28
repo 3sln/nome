@@ -1108,6 +1108,18 @@ public final class Projloop {
                 pvi += 1;
             }
         }
+        // B23: AND THE PAGE BORDER SECTION (`pcx-page-border-marker`),
+        // when some page box has a border or padding.
+        nome.Port.Cells pbd = nome.Port.newCells();
+        int bdi = 0;
+        if (Margin.mgPageBorders(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.cellsLen(pagefrags), mode, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, pbd) > 0) {
+            nome.Port.cellsPush(geo, Pagectx.pcxPageBorderMarker());
+            nome.Port.cellsPush(geo, nome.Port.cellsLen(pbd) / Pagectx.pcxPageBorderStride());
+            while (bdi < nome.Port.cellsLen(pbd)) {
+                nome.Port.cellsPush(geo, nome.Port.cellsAt(pbd, bdi));
+                bdi += 1;
+            }
+        }
         if (flow == 1) {
             nome.Port.Cells atape = nome.Port.newCells();
             nome.Port.Cells combined = nome.Port.newCells();
