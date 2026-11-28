@@ -38,6 +38,9 @@ pub fn tt_lang_tr() -> i32 {
 pub fn tt_lang_lt() -> i32 {
     return 32;
 }
+pub fn tt_lang_el() -> i32 {
+    return 48;
+}
 pub(crate) fn cm_before(ak: i32, acp: i32, bk: i32, bcp: i32) -> i32 {
     // Whether (ak, acp) sorts at or before (bk, bcp).
     if ak < bk {
@@ -503,6 +506,181 @@ pub(crate) fn cm_lang(lang: i32, kind: i32, para: &mut crate::port::Cells, i: i3
     }
     return -1;
 }
+pub(crate) fn cm_gk_accent() -> i32 {
+    return 1;
+}
+pub(crate) fn cm_gk_dialytika() -> i32 {
+    return 2;
+}
+pub(crate) fn cm_gk_ypo() -> i32 {
+    return 4;
+}
+pub(crate) fn cm_gk_other() -> i32 {
+    return 8;
+}
+pub(crate) fn cm_gk_vowel() -> i32 {
+    return 16;
+}
+pub(crate) fn cm_greek_mark(cp: i32) -> i32 {
+    // ICU's Greek diacritics: what a combining mark after a Greek
+    // letter is, or nought where it is not one of them. Varia, tonos,
+    // perispomeni, circumflex, tilde and inverted breve are accents;
+    // U+0344 is a dialytika and a tonos; macron, breve and the
+    // breathings are dropped without a trace.
+    if (cp == 768) || ((cp == 769) || (cp == 834)) {
+        return cm_gk_accent();
+    }
+    if (cp == 770) || ((cp == 771) || (cp == 785)) {
+        return cm_gk_accent();
+    }
+    if cp == 776 {
+        return cm_gk_dialytika();
+    }
+    if cp == 836 {
+        return cm_gk_dialytika() + cm_gk_accent();
+    }
+    if cp == 837 {
+        return cm_gk_ypo();
+    }
+    if (cp == 772) || ((cp == 774) || (cp == 787)) {
+        return cm_gk_other();
+    }
+    if (cp == 788) || (cp == 835) {
+        return cm_gk_other();
+    }
+    return 0;
+}
+pub(crate) fn cm_greek_letter(cp: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // A Greek letter's capital base and what its decomposition carries:
+    // the base times 64 plus `cm-gk-*` bits, or nought where `cp` is no
+    // Greek letter. The canonical decomposition answers it -- `ᾅ` is
+    // alpha, dasia, oxia and ypogegrammeni -- so no table is needed;
+    // `out` is scratch past its end and is left as it was found.
+    if (cp < 880) || (cp >= 8192) {
+        return 0;
+    }
+    if (cp >= 1024) && (cp < 7936) {
+        return 0;
+    }
+    let start: i32 = crate::port::cells_len(out);
+    let mut base: i32 = cp;
+    let mut flags: i32 = 0;
+    let mut more: i32 = 1;
+    while more == 1 {
+        more = nz_decompose_one(base, out);
+        if more == 1 {
+            base = crate::port::cells_at(out, start);
+            let mut k: i32 = start + 1;
+            while k < crate::port::cells_len(out) {
+                flags |= cm_greek_mark(crate::port::cells_at(out, k));
+                k += 1;
+            }
+        }
+        crate::port::cells_drop(out, start);
+    }
+    let mut upper: i32 = -1;
+    if (base >= 913) && (base <= 937) {
+        upper = base;
+    }
+    if (base >= 945) && (base <= 969) {
+        upper = base - 32;
+    }
+    if base == 962 {
+        upper = 931;
+    }
+    if (upper < 0) || (upper == 930) {
+        return 0;
+    }
+    if (upper == 913) || ((upper == 917) || (upper == 919)) {
+        flags |= cm_gk_vowel();
+    }
+    if (upper == 921) || ((upper == 927) || ((upper == 933) || (upper == 937))) {
+        flags |= cm_gk_vowel();
+    }
+    return (upper * 64) + flags;
+}
+pub(crate) fn cm_followed_by_cased(para: &mut crate::port::Cells, k: i32) -> i32 {
+    // Whether a cased letter follows from `k`, past case-ignorables:
+    // Final_Sigma's look ahead, which ICU's disjunctive eta reuses.
+    let n: i32 = crate::port::cells_len(para);
+    let mut j: i32 = k;
+    while j < n {
+        if cm_ignorable(crate::port::cells_at(para, j)) == 1 {
+            j += 1;
+        } else {
+            return cm_cased(crate::port::cells_at(para, j));
+        }
+    }
+    return 0;
+}
+pub(crate) fn cm_greek_upper(para: &mut crate::port::Cells, i: i32, state: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Character `i` uppercased by the Greek rules, or -1 where it is no
+    // Greek letter. `state` is ICU's: 1 after a cased letter, 2 after a
+    // vowel whose accent was dropped. Answers the next state plus four
+    // times the combining marks it consumed.
+    let data0: i32 = cm_greek_letter(crate::port::cells_at(para, i), out);
+    if data0 == 0 {
+        return -1;
+    }
+    let mut data: i32 = data0 % 64;
+    let mut upper: i32 = data0 / 64;
+    let mut ypo: i32 = 0;
+    let mut k: i32 = i + 1;
+    let mut next: i32 = 1;
+    let n: i32 = crate::port::cells_len(para);
+    // A DIALYTIKA ON THIS IOTA OR UPSILON where the vowel before
+    // lost its accent and had none.
+    if ((data & cm_gk_vowel()) != 0) && (((state & 2) != 0) && ((upper == 921) || (upper == 933))) {
+        data |= cm_gk_dialytika();
+    }
+    if (data & cm_gk_ypo()) != 0 {
+        ypo = 1;
+    }
+    while (k < n) && (cm_greek_mark(crate::port::cells_at(para, k)) != 0) {
+        let mark: i32 = cm_greek_mark(crate::port::cells_at(para, k));
+        data |= mark;
+        if mark == cm_gk_ypo() {
+            ypo += 1;
+        }
+        k += 1;
+    }
+    if (data & (cm_gk_vowel() + (cm_gk_accent() + cm_gk_dialytika()))) == (cm_gk_vowel() + cm_gk_accent()) {
+        next = 3;
+    }
+    // THE DISJUNCTIVE `ή` keeps its tonos, precomposed when it
+    // was written so; else a dialytika iota or upsilon is the
+    // precomposed capital.
+    let mut tonos: i32 = 0;
+    let mut dial: i32 = data & cm_gk_dialytika();
+    if (upper == 919) && (((data & cm_gk_accent()) != 0) && ((ypo == 0) && (((state & 1) == 0) && (cm_followed_by_cased(para, k) == 0)))) {
+        if k == (i + 1) {
+            upper = 905;
+        } else {
+            tonos = 1;
+        }
+    } else if dial != 0 {
+        if upper == 921 {
+            upper = 938;
+            dial = 0;
+        }
+        if upper == 933 {
+            upper = 939;
+            dial = 0;
+        }
+    }
+    crate::port::cells_push(out, upper);
+    if dial != 0 {
+        crate::port::cells_push(out, 776);
+    }
+    if tonos == 1 {
+        crate::port::cells_push(out, 769);
+    }
+    while ypo > 0 {
+        crate::port::cells_push(out, 921);
+        ypo -= 1;
+    }
+    return next + (4 * (k - (i + 1)));
+}
 pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut owned: &mut crate::port::Cells) -> i32 {
     // `para` transformed character by character by `modes` -- one
     // `tt-*` per character, each its own inline's -- into `out`, with
@@ -511,9 +689,11 @@ pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cell
     crate::port::cells_drop(owned, 0);
     let n: i32 = crate::port::cells_len(para);
     let mut i: i32 = 0;
+    let mut greek: i32 = 0;
     while i < n {
         let cp: i32 = crate::port::cells_at(para, i);
         let mut extra: i32 = 0;
+        let mut after: i32 = -1;
         let whole: i32 = crate::port::cells_at(modes, i);
         let m: i32 = whole % 4;
         let start: i32 = crate::port::cells_len(out);
@@ -540,8 +720,15 @@ pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cell
         // how many more source characters they took, or -1.
         let lang: i32 = (whole / 16) % 4;
         let mut took: i32 = -1;
-        if kind >= 0 {
-            if lang > 0 {
+        if (lang == 3) && (kind == cm_upper()) {
+            let g: i32 = cm_greek_upper(para, i, greek, out);
+            if g >= 0 {
+                took = g / 4;
+                after = g % 4;
+            }
+        }
+        if (kind >= 0) && (after < 0) {
+            if (lang > 0) && (lang < 3) {
                 took = cm_lang(lang, kind, para, i, out);
             }
         }
@@ -576,6 +763,16 @@ pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cell
         while k < added {
             crate::port::cells_push(owned, crate::port::cells_at(owner, i));
             k += 1;
+        }
+        // AND THE GREEK STATE for the next character: what the
+        // Greek rules answered, else ICU's -- a case-ignorable
+        // keeps `after a cased letter`, a cased one sets it.
+        if after >= 0 {
+            greek = after;
+        } else if cm_ignorable(cp) == 1 {
+            greek &= 1;
+        } else {
+            greek = cm_cased(cp);
         }
         // AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
         i += extra;

@@ -22,9 +22,9 @@
             [nome.casetable :refer [ct-runs-count ct-runs-at ct-specials-count
                                     ct-specials-at ct-wide-count ct-wide-at]]
             [nome.uctable :refer [uc-class-of]]
-            [nome.normalize :refer [nz-ccc-of]]
+            [nome.normalize :refer [nz-ccc-of nz-decompose-one]]
             [kin.lang :refer [defn return let set while if comment do and or
-                              + - * < > <= >= == != quot rem]]))
+                              + - * < > <= >= == != quot rem bit-and bit-or]]))
 
 (defn ^:pub ^I32 cm-upper [] (return 0))
 (defn ^:pub ^I32 cm-lower [] (return 1))
@@ -47,6 +47,11 @@
 ;; A host adds it from each character's nearest `lang`, as it adds the rest.
 (defn ^:pub ^I32 tt-lang-tr [] (return 16))
 (defn ^:pub ^I32 tt-lang-lt [] (return 32))
+;; AND GREEK (B16), the third code: css-text-3 2.1.1 names Greek as a
+;; language whose uppercase is tailored -- accents dropped -- which
+;; SpecialCasing leaves to CLDR (its `el-Upper` transform) and ICU and
+;; Firefox implement as one algorithm, `cm-greek-upper` below.
+(defn ^:pub ^I32 tt-lang-el [] (return 48))
 
 (defn ^I32 cm-before [^I32 ak ^I32 acp ^I32 bk ^I32 bcp]
   (comment "Whether (ak, acp) sorts at or before (bk, bcp).")
@@ -333,6 +338,158 @@
                 (return 0))))))
     (return -1)))
 
+;; ------------------------------------------------------------- Greek
+;;
+;; GREEK UPPERCASE DROPS ITS ACCENTS (css-text-3 2.1.1's language-sensitive
+;; mapping; CLDR's `el-Upper`; ICU's `GreekUpper`, which Firefox uses too):
+;; `ά` is `Α`, not `Ά`. Three things survive. A DIALYTIKA stays, so `ΐ` is
+;; `Ϊ` without the tonos. A TONOS ON THE FIRST VOWEL OF A DIPHTHONG becomes a
+;; dialytika on the second, because without it `ΑΙ` would read as one sound:
+;; `Νεράιδα` is `ΝΕΡΑΪΔΑ`. And `ή` standing alone, the disjunctive `or`,
+;; keeps its tonos, `Ή`. A subscript iota is written as a capital after its
+;; letter. The rules are ICU's, read letter by letter, with ICU's state: whether
+;; a cased letter came before, and whether the last letter was an accented
+;; vowel whose accent was dropped.
+
+(defn ^I32 cm-gk-accent [] (return 1))
+(defn ^I32 cm-gk-dialytika [] (return 2))
+(defn ^I32 cm-gk-ypo [] (return 4))
+(defn ^I32 cm-gk-other [] (return 8))
+(defn ^I32 cm-gk-vowel [] (return 16))
+
+(defn ^I32 cm-greek-mark [^I32 cp]
+  (comment "ICU's Greek diacritics: what a combining mark after a Greek")
+  (comment "letter is, or nought where it is not one of them. Varia, tonos,")
+  (comment "perispomeni, circumflex, tilde and inverted breve are accents;")
+  (comment "U+0344 is a dialytika and a tonos; macron, breve and the")
+  (comment "breathings are dropped without a trace.")
+  (if (or (== cp 768) (or (== cp 769) (== cp 834)))
+    (return (cm-gk-accent)))
+  (if (or (== cp 770) (or (== cp 771) (== cp 785)))
+    (return (cm-gk-accent)))
+  (if (== cp 776)
+    (return (cm-gk-dialytika)))
+  (if (== cp 836)
+    (return (+ (cm-gk-dialytika) (cm-gk-accent))))
+  (if (== cp 837)
+    (return (cm-gk-ypo)))
+  (if (or (== cp 772) (or (== cp 774) (== cp 787)))
+    (return (cm-gk-other)))
+  (if (or (== cp 788) (== cp 835))
+    (return (cm-gk-other)))
+  (return 0))
+
+(defn ^I32 cm-greek-letter [^I32 cp ^:mut ^Cells out]
+  (comment "A Greek letter's capital base and what its decomposition carries:")
+  (comment "the base times 64 plus `cm-gk-*` bits, or nought where `cp` is no")
+  (comment "Greek letter. The canonical decomposition answers it -- `ᾅ` is")
+  (comment "alpha, dasia, oxia and ypogegrammeni -- so no table is needed;")
+  (comment "`out` is scratch past its end and is left as it was found.")
+  (if (or (< cp 880) (>= cp 8192))
+    (return 0))
+  (if (and (>= cp 1024) (< cp 7936))
+    (return 0))
+  (let [^I32 start (cells-len out)
+        ^:mut ^I32 base cp
+        ^:mut ^I32 flags 0
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (do (set more (nz-decompose-one base out))
+          (if (== more 1)
+            (do (set base (cells-at out start))
+                (let [^:mut ^I32 k (+ start 1)]
+                  (while (< k (cells-len out))
+                    (do (set flags (bit-or flags
+                                           (cm-greek-mark (cells-at out k))))
+                        (set k (+ k 1)))))))
+          (cells-drop out start)))
+    (let [^:mut ^I32 upper -1]
+      (if (and (>= base 913) (<= base 937))
+        (set upper base))
+      (if (and (>= base 945) (<= base 969))
+        (set upper (- base 32)))
+      (if (== base 962)
+        (set upper 931))
+      (if (or (< upper 0) (== upper 930))
+        (return 0))
+      (if (or (== upper 913) (or (== upper 917) (== upper 919)))
+        (set flags (bit-or flags (cm-gk-vowel))))
+      (if (or (== upper 921) (or (== upper 927) (or (== upper 933)
+                                                    (== upper 937))))
+        (set flags (bit-or flags (cm-gk-vowel))))
+      (return (+ (* upper 64) flags)))))
+
+(defn ^I32 cm-followed-by-cased [^Cells para ^I32 k]
+  (comment "Whether a cased letter follows from `k`, past case-ignorables:")
+  (comment "Final_Sigma's look ahead, which ICU's disjunctive eta reuses.")
+  (let [^I32 n (cells-len para)
+        ^:mut ^I32 j k]
+    (while (< j n)
+      (if (== (cm-ignorable (cells-at para j)) 1)
+        (set j (+ j 1))
+        (return (cm-cased (cells-at para j)))))
+    (return 0)))
+
+(defn ^I32 cm-greek-upper [^Cells para ^I32 i ^I32 state ^:mut ^Cells out]
+  (comment "Character `i` uppercased by the Greek rules, or -1 where it is no")
+  (comment "Greek letter. `state` is ICU's: 1 after a cased letter, 2 after a")
+  (comment "vowel whose accent was dropped. Answers the next state plus four")
+  (comment "times the combining marks it consumed.")
+  (let [^I32 data0 (cm-greek-letter (cells-at para i) out)]
+    (if (== data0 0)
+      (return -1))
+    (let [^:mut ^I32 data (rem data0 64)
+          ^:mut ^I32 upper (quot data0 64)
+          ^:mut ^I32 ypo 0
+          ^:mut ^I32 k (+ i 1)
+          ^:mut ^I32 next 1
+          ^I32 n (cells-len para)]
+      (comment "A DIALYTIKA ON THIS IOTA OR UPSILON where the vowel before")
+      (comment "lost its accent and had none.")
+      (if (and (!= (bit-and data (cm-gk-vowel)) 0)
+               (and (!= (bit-and state 2) 0)
+                    (or (== upper 921) (== upper 933))))
+        (set data (bit-or data (cm-gk-dialytika))))
+      (if (!= (bit-and data (cm-gk-ypo)) 0)
+        (set ypo 1))
+      (while (and (< k n) (!= (cm-greek-mark (cells-at para k)) 0))
+        (let [^I32 mark (cm-greek-mark (cells-at para k))]
+          (set data (bit-or data mark))
+          (if (== mark (cm-gk-ypo))
+            (set ypo (+ ypo 1)))
+          (set k (+ k 1))))
+      (if (== (bit-and data (+ (cm-gk-vowel) (+ (cm-gk-accent)
+                                                 (cm-gk-dialytika))))
+              (+ (cm-gk-vowel) (cm-gk-accent)))
+        (set next 3))
+      (comment "THE DISJUNCTIVE `ή` keeps its tonos, precomposed when it")
+      (comment "was written so; else a dialytika iota or upsilon is the")
+      (comment "precomposed capital.")
+      (let [^:mut ^I32 tonos 0
+            ^:mut ^I32 dial (bit-and data (cm-gk-dialytika))]
+        (if (and (== upper 919)
+                 (and (!= (bit-and data (cm-gk-accent)) 0)
+                      (and (== ypo 0)
+                           (and (== (bit-and state 1) 0)
+                                (== (cm-followed-by-cased para k) 0)))))
+          (if (== k (+ i 1))
+            (set upper 905)
+            (set tonos 1))
+          (if (!= dial 0)
+            (do (if (== upper 921)
+                  (do (set upper 938) (set dial 0)))
+                (if (== upper 933)
+                  (do (set upper 939) (set dial 0))))))
+        (cells-push out upper)
+        (if (!= dial 0)
+          (cells-push out 776))
+        (if (== tonos 1)
+          (cells-push out 769))
+        (while (> ypo 0)
+          (do (cells-push out 921)
+              (set ypo (- ypo 1)))))
+      (return (+ next (* 4 (- k (+ i 1))))))))
+
 (defn ^:pub ^I32 cm-transform [^Cells modes ^Cells para ^Cells owner
                                ^:mut ^Cells out ^:mut ^Cells owned]
   (comment "`para` transformed character by character by `modes` -- one")
@@ -341,10 +498,12 @@
   (cells-drop out 0)
   (cells-drop owned 0)
   (let [^I32 n (cells-len para)
-        ^:mut ^I32 i 0]
+        ^:mut ^I32 i 0
+        ^:mut ^I32 greek 0]
     (while (< i n)
       (do (let [^I32 cp (cells-at para i)
                 ^:mut ^I32 extra 0
+                ^:mut ^I32 after -1
                 ^I32 whole (cells-at modes i)
                 ^I32 m (rem whole 4)
                 ^I32 start (cells-len out)
@@ -366,8 +525,13 @@
             (comment "how many more source characters they took, or -1.")
             (let [^I32 lang (rem (quot whole 16) 4)
                   ^:mut ^I32 took -1]
-              (if (>= kind 0)
-                (if (> lang 0)
+              (if (and (== lang 3) (== kind (cm-upper)))
+                (let [^I32 g (cm-greek-upper para i greek out)]
+                  (if (>= g 0)
+                    (do (set took (quot g 4))
+                        (set after (rem g 4))))))
+              (if (and (>= kind 0) (< after 0))
+                (if (and (> lang 0) (< lang 3))
                   (set took (cm-lang lang kind para i out))))
               (if (< took 0)
                 (if (< kind 0)
@@ -394,6 +558,14 @@
               (while (< k added)
                 (do (cells-push owned (cells-at owner i))
                     (set k (+ k 1)))))
+            (comment "AND THE GREEK STATE for the next character: what the")
+            (comment "Greek rules answered, else ICU's -- a case-ignorable")
+            (comment "keeps `after a cased letter`, a cased one sets it.")
+            (if (>= after 0)
+              (set greek after)
+              (if (== (cm-ignorable cp) 1)
+                (set greek (bit-and greek 1))
+                (set greek (cm-cased cp))))
             (comment "AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.")
             (set i (+ i extra)))
           (set i (+ i 1))))

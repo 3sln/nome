@@ -180,6 +180,13 @@ public static class Formpaint {
                     if (kind == 6) {
                         @checked = Formlayout.FlLegend(boxes, kids, nodes, text, b);
                     }
+                    if (kind == 3) {
+                        if (Formvalue.FcListbox(nodes, attrs, text, el) > 0) {
+                            kind = 8;
+                            @checked = Formvalue.FcListbox(nodes, attrs, text, el);
+                            fraction = Formvalue.FcListboxRows(nodes, attrs, text, el, nome.Port.NewCells());
+                        }
+                    }
                     nome.Port.CellsPush(merged, b);
                     nome.Port.CellsPush(merged, 5);
                     nome.Port.CellsPush(merged, kind);
@@ -470,6 +477,21 @@ public static class Formpaint {
                                 Displaylist.DlPutFill(tape, 0, 0, valueEdge, path);
                             }
                             Displaylist.DlPutUnclip(tape);
+                        }
+                    }
+                }
+                if (kind == 8) {
+                    int rowh = (h - 128) / @checked;
+                    int r = 0;
+                    int bits = fraction;
+                    if (rowh > 0) {
+                        while ((r < @checked) && (bits > 0)) {
+                            if ((bits % 2) == 1) {
+                                FpRect(path, x + 64, (y + 64) + (r * rowh), w - 128, rowh);
+                                Displaylist.DlPutFill(tape, 0, 0, -3223858, path);
+                            }
+                            bits = bits / 2;
+                            r += 1;
                         }
                     }
                 }

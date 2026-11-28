@@ -6,7 +6,7 @@
            [nome.port :refer [cells-at cells-len cells-push cells-set]]
            [nome.dom :refer [node-at nf-parent nf-tag]]
            [nome.tags :refer [tag-fieldset tag-input tag-select tag-button]]
-           [nome.formvalue :refer [fc-tag fc-type]]
+           [nome.formvalue :refer [fc-tag fc-type fc-listbox]]
            [nome.shape :refer [sh-buffer-len sh-cluster-at sh-advance-at sh-set-advance]]
            [nome.aspectratio :refer [ar-content-value]]
            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count]]
@@ -75,6 +75,7 @@
   (if (< el 0) (return 0))
   (let [^I32 from (ut-from t rows el (us-appearance)) ^I32 to (ut-to t rows el (us-appearance))]
    (if (== (- to from) 4) (return 0)))
+  (if (> (fc-listbox nodes attrs text el) 0) (return 128))
   (if (== (node-at nodes el (nf-tag)) (tag-select)) (return 256))
   (if (== (fc-type nodes attrs text el) 18) (return 64))) (return 0))
 

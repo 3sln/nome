@@ -252,6 +252,116 @@ public final class Formvalue {
         int rawSize = nome.Port.cellsLen(raw);
         return fcCopy(raw, 0, rawSize, out, 1);
     }
+    public static int fcListbox(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfTag()) != Tags.tagSelect()) {
+            return 0;
+        }
+        int multiple = fcAttr(nodes, attrs, text, el, 6);
+        int size = fcAttr(nodes, attrs, text, el, 7);
+        int rows = 1;
+        if (multiple >= 0) {
+            rows = 4;
+        }
+        if (size >= 0) {
+            int v = fcInt(text, Dom.attrAt(attrs, size, Dom.afValue()), Dom.attrAt(attrs, size, Dom.afValueSpan()));
+            if ((v > 0) && (Dom.attrAt(attrs, size, Dom.afValueSpan()) > 0)) {
+                rows = v;
+            }
+        }
+        if (rows > 256) {
+            rows = 256;
+        }
+        if (multiple >= 0) {
+            return rows;
+        }
+        if (rows > 1) {
+            return rows;
+        }
+        return 0;
+    }
+    public static int fcListboxRows(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells out) {
+        // A list box's shown text: its first `fc-listbox` items, one a row
+        // and the rows apart by U+000A (the form sheet's `white-space: pre`
+        // keeps them), an `optgroup` a header row of its `label` and its
+        // options indented under it; rows past the items hold U+00A0, so the
+        // box is as tall as its rows. Answers the selected rows as bits (row
+        // 0 the lowest; rows past 30 are not marked): every selected option
+        // with `multiple`, else the last one -- a list box selects nothing by
+        // default (4.10.7's selectedness setting is for a display size of 1).
+        nome.Port.cellsDrop(out, 0);
+        int rows = fcListbox(nodes, attrs, text, el);
+        nome.Port.Cells stack = nome.Port.newCells();
+        int multiple = fcAttr(nodes, attrs, text, el, 6);
+        int row = 0;
+        int bits = 0;
+        int bit = 1;
+        int lastbit = 0;
+        int kid = Dom.nodeAt(nodes, el, Dom.nfLast());
+        if (rows == 0) {
+            return 0;
+        }
+        while (kid >= 0) {
+            nome.Port.cellsPush(stack, kid);
+            kid = Dom.nodeAt(nodes, kid, Dom.nfPrev());
+        }
+        while ((nome.Port.cellsLen(stack) > 0) && (row < rows)) {
+            int last = nome.Port.cellsLen(stack) - 1;
+            int item = nome.Port.cellsAt(stack, last);
+            int tag = Dom.nodeAt(nodes, item, Dom.nfTag());
+            nome.Port.cellsDrop(stack, last);
+            if ((tag == Tags.tagOption()) || (tag == Tags.tagOptgroup())) {
+                if (row > 0) {
+                    nome.Port.cellsPush(out, 10);
+                }
+                if (tag == Tags.tagOption()) {
+                    int up = Dom.nodeAt(nodes, item, Dom.nfParent());
+                    if (Dom.nodeAt(nodes, up, Dom.nfTag()) == Tags.tagOptgroup()) {
+                        nome.Port.cellsPush(out, 32);
+                        nome.Port.cellsPush(out, 32);
+                        nome.Port.cellsPush(out, 32);
+                        nome.Port.cellsPush(out, 32);
+                    }
+                    fcOptionText(nodes, attrs, text, item, out);
+                    if (fcAttr(nodes, attrs, text, item, 3) >= 0) {
+                        if (row < 31) {
+                            lastbit = bit;
+                            if (multiple >= 0) {
+                                bits += bit;
+                            }
+                        }
+                    }
+                } else {
+                    int label = fcAttr(nodes, attrs, text, item, 5);
+                    int child = Dom.nodeAt(nodes, item, Dom.nfLast());
+                    if (label >= 0) {
+                        fcCopy(text, Dom.attrAt(attrs, label, Dom.afValue()), Dom.attrAt(attrs, label, Dom.afValueSpan()), out, 1);
+                    }
+                    while (child >= 0) {
+                        nome.Port.cellsPush(stack, child);
+                        child = Dom.nodeAt(nodes, child, Dom.nfPrev());
+                    }
+                }
+                row += 1;
+                if (row < 31) {
+                    bit *= 2;
+                }
+            }
+        }
+        while (row < rows) {
+            if (row > 0) {
+                nome.Port.cellsPush(out, 10);
+            }
+            nome.Port.cellsPush(out, 160);
+            row += 1;
+        }
+        if (multiple < 0) {
+            return lastbit;
+        }
+        return bits;
+    }
     // EVERY OPTION'S LABEL (P8.9 CD23, HTML 15.5.15): a drop-down box is as
     // wide as its widest option, so the text pass measures each. Each label
     // goes into `out`, its start into `starts`; answers how many.
@@ -319,6 +429,10 @@ public final class Formvalue {
         int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
         int kind = fcType(nodes, attrs, text, el);
         if (tag == Tags.tagSelect()) {
+            if (fcListbox(nodes, attrs, text, el) > 0) {
+                fcListboxRows(nodes, attrs, text, el, out);
+                return nome.Port.cellsLen(out);
+            }
             int chosen = fcOption(nodes, attrs, text, el);
             return fcOptionText(nodes, attrs, text, chosen, out);
         }

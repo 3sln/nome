@@ -195,6 +195,13 @@ pub fn fp_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
                 if kind == 6 {
                     checked = fl_legend(boxes, kids, nodes, text, b);
                 }
+                if kind == 3 {
+                    if fc_listbox(nodes, attrs, text, el) > 0 {
+                        kind = 8;
+                        checked = fc_listbox(nodes, attrs, text, el);
+                        fraction = fc_listbox_rows(nodes, attrs, text, el, &mut crate::port::Cells::new());
+                    }
+                }
                 crate::port::cells_push(merged, b);
                 crate::port::cells_push(merged, 5);
                 crate::port::cells_push(merged, kind);
@@ -485,6 +492,21 @@ pub fn fp_paint(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i
                             dl_put_fill(tape, 0, 0, value_edge, path);
                         }
                         dl_put_unclip(tape);
+                    }
+                }
+            }
+            if kind == 8 {
+                let rowh: i32 = (h - 128) / checked;
+                let mut r: i32 = 0;
+                let mut bits: i32 = fraction;
+                if rowh > 0 {
+                    while (r < checked) && (bits > 0) {
+                        if (bits % 2) == 1 {
+                            fp_rect(path, x + 64, (y + 64) + (r * rowh), w - 128, rowh);
+                            dl_put_fill(tape, 0, 0, -3223858, path);
+                        }
+                        bits = bits / 2;
+                        r += 1;
                     }
                 }
             }

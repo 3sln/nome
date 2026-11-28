@@ -2652,6 +2652,9 @@ public static class Usedtext {
             if (lang == 2) {
                 mode += Casemap.TtLangLt();
             }
+            if (lang == 3) {
+                mode += Casemap.TtLangEl();
+            }
         }
         return mode;
     }

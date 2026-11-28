@@ -1400,7 +1400,12 @@ public final class Textfaces {
             // took the line's own metrics, so `height` was ignored.
             // Not one of CSS Display 3 Appendix B's elements (a form
             // control, a canvas, an iframe) nor a `button`, whose
-            // rendering is not CSS's alone.
+            // rendering is not CSS's alone -- EXCEPT A CHECKBOX OR RADIO
+            // BUTTON (B16): it has no text line either, so its border
+            // box is its own `height` (the form sheet's 13px), as a flex
+            // item's already was; it took the input's line height less
+            // its margins (8.9px at 13.333px). Its baseline is its
+            // bottom margin edge, as an empty inline-block's.
             if (el >= 0) {
                 if (Para.paAtomicBox(boxes, b) == 1) {
                     if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) == 0) {
@@ -1410,7 +1415,7 @@ public final class Textfaces {
                             if (Sizing.szIsAuto(abs) == 0) {
                                 asized = 1;
                             }
-                        } else if ((Boxtree.bxAt(boxes, b, Boxtree.bfCount()) == 0) && ((Tags.unusualOf(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan())) == Tags.unNone()) && (Dom.nodeAt(nodes, el, Dom.nfTag()) != Tags.tagButton()))) {
+                        } else if ((Boxtree.bxAt(boxes, b, Boxtree.bfCount()) == 0) && (((Tags.unusualOf(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan())) == Tags.unNone()) || ((Formvalue.fcType(nodes, attrs, text, el) == 19) || (Formvalue.fcType(nodes, attrs, text, el) == 20))) && (Dom.nodeAt(nodes, el, Dom.nfTag()) != Tags.tagButton()))) {
                             if (Sizing.szIsAuto(abs) == 1) {
                                 abs = 0;
                             }

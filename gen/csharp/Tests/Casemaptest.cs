@@ -219,4 +219,56 @@ public static class Casemaptest {
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 65504, "the cent sign widens");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 12371, "and small ko is ko");
     }
+    internal static int Greek(int a, int b, int c, int d, nome.Port.Cells @out, int mode) {
+        nome.Port.Cells cps = nome.Port.NewCells();
+        nome.Port.Cells modes = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells owned = nome.Port.NewCells();
+        int i = 0;
+        nome.Port.CellsPush(cps, a);
+        if (b >= 0) {
+            nome.Port.CellsPush(cps, b);
+        }
+        if (c >= 0) {
+            nome.Port.CellsPush(cps, c);
+        }
+        if (d >= 0) {
+            nome.Port.CellsPush(cps, d);
+        }
+        while (i < nome.Port.CellsLen(cps)) {
+            nome.Port.CellsPush(modes, mode);
+            nome.Port.CellsPush(owner, i);
+            i += 1;
+        }
+        return Casemap.CmTransform(modes, cps, owner, @out, owned);
+    }
+    [Xunit.Fact]
+    public static void TestGreekUppercaseDropsAccents() {
+        int el = Casemap.TtUppercase() + Casemap.TtLangEl();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.AssertEq(Greek(965, 912, 945, -1, @out, el), 3, "υΐα is three");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 933, "υ is Υ");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 938, "ΐ is Ϊ, the tonos gone");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 913, "α is Α");
+        nome.Port.AssertEq(Greek(961, 940, 953, 948, @out, el), 4, "ράιδ is four");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 913, "ά is Α");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 938, "and the iota after it takes a dialytika");
+        nome.Port.AssertEq(Greek(929, 902, 921, 916, @out, el), 4, "ΡΆΙΔ too");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 913, "Ά is Α");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 938, "and Ι after it is Ϊ");
+        nome.Port.AssertEq(Greek(945, 953, -1, -1, @out, el), 2, "αι is two");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 921, "and an unaccented diphthong keeps Ι");
+        nome.Port.AssertEq(Greek(942, -1, -1, -1, @out, el), 1, "ή alone is one");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 905, "and keeps its tonos, Ή");
+        nome.Port.AssertEq(Greek(942, 964, -1, -1, @out, el), 2, "ήτ is two");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 919, "but in a word ή is Η");
+        nome.Port.AssertEq(Greek(8115, -1, -1, -1, @out, el), 2, "ᾳ is two");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 913, "Α");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 921, "and the subscript iota a capital Ι");
+        nome.Port.AssertEq(Greek(945, 769, 953, -1, @out, el), 2, "α U+0301 ι is two");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 913, "the combining acute consumed");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 938, "and passed to the iota as a dialytika");
+        nome.Port.AssertEq(Greek(940, -1, -1, -1, @out, Casemap.TtUppercase()), 1, "without the language");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 902, "ά is Ά");
+    }
 }

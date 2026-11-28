@@ -275,6 +275,118 @@ func fcOptionText(nodes *port.Cells, attrs *port.Cells, text *port.Cells, option
 	return fcCopy(raw, 0, rawSize, out, 1)
 }
 
+func FcListbox(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfTag()) != tags.TagSelect() {
+		return 0
+	}
+	var multiple int32 = FcAttr(nodes, attrs, text, el, 6)
+	var size int32 = FcAttr(nodes, attrs, text, el, 7)
+	var rows int32 = 1
+	if multiple >= 0 {
+		rows = 4
+	}
+	if size >= 0 {
+		var v int32 = fcInt(text, dom.AttrAt(attrs, size, dom.AfValue()), dom.AttrAt(attrs, size, dom.AfValueSpan()))
+		if (v > 0) && (dom.AttrAt(attrs, size, dom.AfValueSpan()) > 0) {
+			rows = v
+		}
+	}
+	if rows > 256 {
+		rows = 256
+	}
+	if multiple >= 0 {
+		return rows
+	}
+	if rows > 1 {
+		return rows
+	}
+	return 0
+}
+
+func FcListboxRows(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
+	// A list box's shown text: its first `fc-listbox` items, one a row
+	// and the rows apart by U+000A (the form sheet's `white-space: pre`
+	// keeps them), an `optgroup` a header row of its `label` and its
+	// options indented under it; rows past the items hold U+00A0, so the
+	// box is as tall as its rows. Answers the selected rows as bits (row
+	// 0 the lowest; rows past 30 are not marked): every selected option
+	// with `multiple`, else the last one -- a list box selects nothing by
+	// default (4.10.7's selectedness setting is for a display size of 1).
+	port.CellsDrop(out, 0)
+	var rows int32 = FcListbox(nodes, attrs, text, el)
+	var stack *port.Cells = port.NewCells()
+	var multiple int32 = FcAttr(nodes, attrs, text, el, 6)
+	var row int32 = 0
+	var bits int32 = 0
+	var bit int32 = 1
+	var lastbit int32 = 0
+	var kid int32 = dom.NodeAt(nodes, el, dom.NfLast())
+	if rows == 0 {
+		return 0
+	}
+	for kid >= 0 {
+		port.CellsPush(stack, kid)
+		kid = dom.NodeAt(nodes, kid, dom.NfPrev())
+	}
+	for (port.CellsLen(stack) > 0) && (row < rows) {
+		var last int32 = port.CellsLen(stack) - 1
+		var item int32 = port.CellsAt(stack, last)
+		var tag int32 = dom.NodeAt(nodes, item, dom.NfTag())
+		port.CellsDrop(stack, last)
+		if (tag == tags.TagOption()) || (tag == tags.TagOptgroup()) {
+			if row > 0 {
+				port.CellsPush(out, 10)
+			}
+			if tag == tags.TagOption() {
+				var up int32 = dom.NodeAt(nodes, item, dom.NfParent())
+				if dom.NodeAt(nodes, up, dom.NfTag()) == tags.TagOptgroup() {
+					port.CellsPush(out, 32)
+					port.CellsPush(out, 32)
+					port.CellsPush(out, 32)
+					port.CellsPush(out, 32)
+				}
+				fcOptionText(nodes, attrs, text, item, out)
+				if FcAttr(nodes, attrs, text, item, 3) >= 0 {
+					if row < 31 {
+						lastbit = bit
+						if multiple >= 0 {
+							bits += bit
+						}
+					}
+				}
+			} else {
+				var label int32 = FcAttr(nodes, attrs, text, item, 5)
+				var child int32 = dom.NodeAt(nodes, item, dom.NfLast())
+				if label >= 0 {
+					fcCopy(text, dom.AttrAt(attrs, label, dom.AfValue()), dom.AttrAt(attrs, label, dom.AfValueSpan()), out, 1)
+				}
+				for child >= 0 {
+					port.CellsPush(stack, child)
+					child = dom.NodeAt(nodes, child, dom.NfPrev())
+				}
+			}
+			row += 1
+			if row < 31 {
+				bit *= 2
+			}
+		}
+	}
+	for row < rows {
+		if row > 0 {
+			port.CellsPush(out, 10)
+		}
+		port.CellsPush(out, 160)
+		row += 1
+	}
+	if multiple < 0 {
+		return lastbit
+	}
+	return bits
+}
+
 // EVERY OPTION'S LABEL (P8.9 CD23, HTML 15.5.15): a drop-down box is as
 
 // wide as its widest option, so the text pass measures each. Each label
@@ -348,6 +460,10 @@ func FcValue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, o
 	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
 	var kind int32 = FcType(nodes, attrs, text, el)
 	if tag == tags.TagSelect() {
+		if FcListbox(nodes, attrs, text, el) > 0 {
+			FcListboxRows(nodes, attrs, text, el, out)
+			return port.CellsLen(out)
+		}
 		var chosen int32 = FcOption(nodes, attrs, text, el)
 		return fcOptionText(nodes, attrs, text, chosen, out)
 	}

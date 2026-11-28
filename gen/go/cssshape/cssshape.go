@@ -233,6 +233,9 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 			if language == 2 {
 				lang = 32
 			}
+			if language == 3 {
+				lang = 48
+			}
 			var styled int32 = fontfeatures.FfStyleFrom(t, rows, memo, face, oe, spacing, scriptTag, defaults, want)
 			var caps int32 = 0
 			var position int32 = 0

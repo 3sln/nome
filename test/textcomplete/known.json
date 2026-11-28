@@ -400,10 +400,12 @@
   ]
  },
  "test/wpt/css/css-text/text-transform/text-transform-tailoring-003.html": {
-  "missing": 1,
-  "reason": "BUG, B16 (parking lot \"What the textcomplete triage leaves\"): lang=el uppercase of U+0390 keeps the tonos as a combining acute after the dialytika (U+03AA U+0301), so the case-folded word does not match; the reference expects the tailored form without it",
+  "missing": 3,
+  "reason": "CORRECT, not a loss (B16, D1391): lang=el uppercase drops the tonos and moves a diphthong's to a dialytika (css-text-3 2.1.1, CLDR el-Upper), so the drawn ΕΥΦΥΪΑ ΝΕΡΑΪΔΑ case-folds to words the accented source does not have; the reference draws the same letters",
   "sample": [
-   "ευφυι"
+   "α",
+   "ευφυι",
+   "νεράιδα"
   ]
  },
  "test/wpt/css/css-text/word-break/word-break-break-all-inline-005.html": {

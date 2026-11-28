@@ -119,6 +119,68 @@
        (set kid (node-at nodes kid (nf-next)))))
   (let [^I32 raw-size (cells-len raw)] (return (fc-copy raw 0 raw-size out 1)))))
 
+;; A LIST BOX (B16, HTML 15.5.16): a `select` with `multiple`, or whose
+;; display size -- its `size` when that is a valid integer above nought,
+;; else 4 with `multiple` and 1 without -- is above one, is a list box of
+;; that many rows; print has no multi-select drop-down, so `multiple size=1`
+;; is a one-row list box. Answers the rows, or nought for a drop-down box.
+(defn ^:pub ^I32 fc-listbox [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (if (< el 0) (return 0))
+ (if (!= (node-at nodes el (nf-tag)) (tag-select)) (return 0))
+ (let [^I32 multiple (fc-attr nodes attrs text el 6) ^I32 size (fc-attr nodes attrs text el 7)
+       ^:mut ^I32 rows 1]
+  (if (>= multiple 0) (set rows 4))
+  (if (>= size 0)
+   (let [^I32 v (fc-int text (attr-at attrs size (af-value)) (attr-at attrs size (af-value-span)))]
+    (if (and (> v 0) (> (attr-at attrs size (af-value-span)) 0)) (set rows v))))
+  (if (> rows 256) (set rows 256))
+  (if (>= multiple 0) (return rows))
+  (if (> rows 1) (return rows))) (return 0))
+
+(defn ^:pub ^I32 fc-listbox-rows [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
+ (comment "A list box's shown text: its first `fc-listbox` items, one a row")
+ (comment "and the rows apart by U+000A (the form sheet's `white-space: pre`")
+ (comment "keeps them), an `optgroup` a header row of its `label` and its")
+ (comment "options indented under it; rows past the items hold U+00A0, so the")
+ (comment "box is as tall as its rows. Answers the selected rows as bits (row")
+ (comment "0 the lowest; rows past 30 are not marked): every selected option")
+ (comment "with `multiple`, else the last one -- a list box selects nothing by")
+ (comment "default (4.10.7's selectedness setting is for a display size of 1).")
+ (cells-drop out 0)
+ (let [^I32 rows (fc-listbox nodes attrs text el) ^Cells stack (new-cells)
+       ^I32 multiple (fc-attr nodes attrs text el 6)
+       ^:mut ^I32 row 0 ^:mut ^I32 bits 0 ^:mut ^I32 bit 1 ^:mut ^I32 lastbit 0
+       ^:mut ^I32 kid (node-at nodes el (nf-last))]
+  (if (== rows 0) (return 0))
+  (while (>= kid 0)
+   (do (cells-push stack kid) (set kid (node-at nodes kid (nf-prev)))))
+  (while (and (> (cells-len stack) 0) (< row rows))
+   (let [^I32 last (- (cells-len stack) 1) ^I32 item (cells-at stack last)
+         ^I32 tag (node-at nodes item (nf-tag))]
+    (cells-drop stack last)
+    (if (or (== tag (tag-option)) (== tag (tag-optgroup)))
+     (do (if (> row 0) (cells-push out 10))
+      (if (== tag (tag-option))
+       (let [^I32 up (node-at nodes item (nf-parent))]
+        (if (== (node-at nodes up (nf-tag)) (tag-optgroup))
+            (do (cells-push out 32) (cells-push out 32) (cells-push out 32) (cells-push out 32)))
+        (fc-option-text nodes attrs text item out)
+        (if (>= (fc-attr nodes attrs text item 3) 0)
+         (if (< row 31)
+          (do (set lastbit bit)
+           (if (>= multiple 0) (set bits (+ bits bit)))))))
+       (let [^I32 label (fc-attr nodes attrs text item 5) ^:mut ^I32 child (node-at nodes item (nf-last))]
+        (if (>= label 0)
+         (fc-copy text (attr-at attrs label (af-value)) (attr-at attrs label (af-value-span)) out 1))
+        (while (>= child 0) (do (cells-push stack child) (set child (node-at nodes child (nf-prev)))))))
+      (set row (+ row 1))
+      (if (< row 31) (set bit (* bit 2)))))))
+  (while (< row rows)
+   (do (if (> row 0) (cells-push out 10))
+    (cells-push out 160) (set row (+ row 1))))
+  (if (< multiple 0) (return lastbit))
+  (return bits)))
+
 (comment "EVERY OPTION'S LABEL (P8.9 CD23, HTML 15.5.15): a drop-down box is as")
 (comment "wide as its widest option, so the text pass measures each. Each label")
 (comment "goes into `out`, its start into `starts`; answers how many.")
@@ -154,7 +216,9 @@
  (cells-drop out 0)
  (let [^I32 tag (node-at nodes el (nf-tag)) ^I32 kind (fc-type nodes attrs text el)]
   (if (== tag (tag-select))
-   (let [^I32 chosen (fc-option nodes attrs text el)] (return (fc-option-text nodes attrs text chosen out))))
+   (do (if (> (fc-listbox nodes attrs text el) 0)
+        (do (fc-listbox-rows nodes attrs text el out) (return (cells-len out))))
+    (let [^I32 chosen (fc-option nodes attrs text el)] (return (fc-option-text nodes attrs text chosen out)))))
   (if (!= tag (tag-input)) (return -1))
   (if (or (or (== kind 19) (== kind 20)) (or (== kind 24) (== kind 25))) (return -1))
   (let [^I32 a (fc-attr nodes attrs text el 1)]

@@ -61,6 +61,7 @@
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
                               nk-element nf-start nf-span nf-tag]]
             [nome.tags :refer [unusual-of un-none tag-button]]
+            [nome.formvalue :refer [fc-type]]
             [nome.usedtext :refer [ut-at ut-from ut-to ut-cjk-region us-font-family us-font-weight
                                    us-font-style us-font-stretch
                                    us-font-variation-settings us-font-optical-sizing
@@ -1143,7 +1144,12 @@
             (comment "took the line's own metrics, so `height` was ignored.")
             (comment "Not one of CSS Display 3 Appendix B's elements (a form")
             (comment "control, a canvas, an iframe) nor a `button`, whose")
-            (comment "rendering is not CSS's alone.")
+            (comment "rendering is not CSS's alone -- EXCEPT A CHECKBOX OR RADIO")
+            (comment "BUTTON (B16): it has no text line either, so its border")
+            (comment "box is its own `height` (the form sheet's 13px), as a flex")
+            (comment "item's already was; it took the input's line height less")
+            (comment "its margins (8.9px at 13.333px). Its baseline is its")
+            (comment "bottom margin edge, as an empty inline-block's.")
             (if (>= el 0)
               (if (== (pa-atomic-box boxes b) 1)
                 (if (== (bm-at model b (bm-float)) 0)
@@ -1153,9 +1159,11 @@
                       (if (== (sz-is-auto abs) 0)
                         (set asized 1))
                       (if (and (== (bx-at boxes b (bf-count)) 0)
-                               (and (== (unusual-of text (node-at nodes el (nf-start))
-                                                    (node-at nodes el (nf-span)))
-                                        (un-none))
+                               (and (or (== (unusual-of text (node-at nodes el (nf-start))
+                                                        (node-at nodes el (nf-span)))
+                                            (un-none))
+                                        (or (== (fc-type nodes attrs text el) 19)
+                                            (== (fc-type nodes attrs text el) 20)))
                                     (!= (node-at nodes el (nf-tag)) (tag-button))))
                         (do (if (== (sz-is-auto abs) 1)
                               (set abs 0))

@@ -4312,16 +4312,14 @@ public final class Blocklayout {
         }
         return 0;
     }
-    public static int blColSlices(nome.Port.Cells tokens, nome.Port.Cells boxes, int reverse, int sz) {
+    public static int blColSlices(nome.Port.Cells tokens, nome.Port.Cells boxes, int sz) {
         // D1351: whether a column's first item that cannot break is sliced
         // ITSELF (css-break-3 4.4) rather than the whole column: it is
         // taller than a page, so moving the column gains nothing, and the
-        // items after it then fragment as usual. Not reversed: a
-        // `column-reverse` continuation lays its items out again up to the
-        // cut one, and a slice has no place in that.
-        if (reverse != 0) {
-            return 0;
-        }
+        // items after it then fragment as usual. B16: reversed too -- the
+        // visually first item of a `column-reverse` is its last, and its
+        // continuation, laid out up to it, shows it from the band's end
+        // (`bl-col-slice-in`).
         int pageroom = blPageRoom(tokens, boxes);
         if (pageroom == Lu.luNone()) {
             return 0;
@@ -4344,18 +4342,20 @@ public final class Blocklayout {
         blBand(frags, links, f, lo, room - y);
         return 0;
     }
-    public static int blColSliceIn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells tokens, nome.Port.Cells kidbuf, int box, int kmark, int count, int k0, int cresumed, int reverse) {
+    public static int blColSliceIn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells tokens, nome.Port.Cells kidbuf, int box, int kmark, int count, int k0, int cresumed, int crev) {
         // D1351: a column continuation that resumes at an item an earlier
         // page sliced shows it from that slice's end: every row moves up
         // by it and the item shows the band from there. Answers how far
-        // (0 for no slice).
-        if (reverse != 0) {
-            return 0;
-        }
+        // (0 for no slice). B16: in a `column-reverse` laid out again up to
+        // the cut item (`crev`) that item is the last row, drawn at the top.
         if (count == 0) {
             return 0;
         }
-        int f0 = nome.Port.cellsAt(kidbuf, kmark);
+        int frow = 0;
+        if (crev != 0) {
+            frow = count - 1;
+        }
+        int f0 = nome.Port.cellsAt(kidbuf, kmark + (frow * 3));
         int kb = Fragment.frAt(frags, f0, Fragment.ffBox());
         if (kb != Boxtree.bxKid(boxes, kids, box, k0)) {
             return 0;
@@ -4405,7 +4405,7 @@ public final class Blocklayout {
         nome.Port.cellsDrop(links, gmarkL);
         nome.Port.cellsDrop(results, gmarkR);
         if (row > 0) {
-            if (blColSlices(tokens, boxes, reverse, sz) == 0) {
+            if (blColSlices(tokens, boxes, sz) == 0) {
                 nome.Port.cellsDrop(kidbuf, at);
                 return blColChild(boxes, kids, box, kb);
             }
@@ -4471,14 +4471,18 @@ public final class Blocklayout {
                     }
                     return blColChild(boxes, kids, box, kb);
                 }
-                if (blColSlices(tokens, boxes, reverse, sz) == 1) {
+                if (blColSlices(tokens, boxes, sz) == 1) {
                     // The trial is dropped: the box's last row
                     // is its placement (`rd-tokens`).
                     nome.Port.cellsDrop(frags, gmarkF);
                     nome.Port.cellsDrop(links, gmarkL);
                     nome.Port.cellsDrop(results, gmarkR);
                     blColBand(frags, links, f, y, room);
-                    nome.Port.cellsDrop(kidbuf, at + 3);
+                    if (reverse != 0) {
+                        blColKeep(kidbuf, kmark, i, count);
+                    } else {
+                        nome.Port.cellsDrop(kidbuf, at + 3);
+                    }
                     return blColChild(boxes, kids, box, kb);
                 }
                 return Fragment.frComplete();
@@ -4486,6 +4490,24 @@ public final class Blocklayout {
             v += 1;
         }
         return Fragment.frComplete();
+    }
+    public static int blColRevVisual(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells tokens, nome.Port.Cells boxes, int box, int reverse, int cresumed) {
+        if (reverse == 0) {
+            return 0;
+        }
+        if (cresumed == 0) {
+            return 0;
+        }
+        if (bmAt(model, box, bmFlexWrap()) != 0) {
+            if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+                if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
+                    if (blSizeCarried(tokens, boxes, box) > 0) {
+                        return 0;
+                    }
+                }
+            }
+        }
+        return 1;
     }
     public static int blFlexCol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int kind, int mode, int dir, int reverse, int forced) {
         int isize = blInlineSize(model, box, avail, dir);
@@ -4501,16 +4523,16 @@ public final class Blocklayout {
         int ebe = Lu.luClamp(bmAt(model, box, bmEdgesBlockEnd()));
         int k0 = blColResume(tokens, boxes, box);
         int cresumed = blResumed(tokens, box);
+        int crev = blColRevVisual(model, facts, tokens, boxes, box, reverse, cresumed);
         int kend = n;
         int count = 0;
         int k = k0;
         // D1349: a `column-reverse` continuation lays out the children up
         // to and including the one it was cut at (`bl-col-split`).
-        if (reverse != 0) {
-            if (cresumed == 1) {
-                k = 0;
-                kend = k0 + 1;
-            }
+        // B16: not one whose lines were split (`bl-col-rev-visual`).
+        if (crev == 1) {
+            k = 0;
+            kend = k0 + 1;
         }
         while (k < kend) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
@@ -4632,19 +4654,17 @@ public final class Blocklayout {
                         wi += 1;
                     }
                     // D1351: an item taller than the room is a line of its
-                    // own and breaks there (`wbig`, below) -- not in a
-                    // `column-reverse`, which cannot resume a slice, and is
-                    // sliced whole as before. And a continuation whose height
+                    // own and breaks there (`wbig`, below), reversed or not
+                    // (B16: the lines are cut in box order and the next page
+                    // resumes at a line's first item). And a continuation whose height
                     // is spent but whose items are not (css-break-3 4.4: the
                     // content overflowing a box's size fragments too) still
                     // splits while an item is taller than the room.
                     if ((blSplitWants(ebs + (content + ebe), room, blPageRoom(tokens, boxes), 0) == 1) || ((wroom == 1) && (wtall == 1))) {
                         if (wlen > 0) {
-                            if ((reverse == 0) || (wtall == 0)) {
-                                wsplit = 1;
-                                wroom = 1;
-                                content = wlen;
-                            }
+                            wsplit = 1;
+                            wroom = 1;
+                            content = wlen;
                         }
                     }
                 }
@@ -4716,7 +4736,7 @@ public final class Blocklayout {
         // D1351: a continuation resuming at an item an earlier page
         // sliced shows it from where that slice ended.
         if (wfirst > 0) {
-            int cyin = blColSliceIn(frags, links, boxes, kids, tokens, kidbuf, box, kmark, wfirst, k0, cresumed, reverse);
+            int cyin = blColSliceIn(frags, links, boxes, kids, tokens, kidbuf, box, kmark, wfirst, k0, cresumed, crev);
             if (cyin > 0) {
                 if (definite == 0) {
                     content -= cyin;

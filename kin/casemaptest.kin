@@ -7,8 +7,9 @@
             [nome.casemap :refer [cm-map cm-upper cm-lower cm-title
                                   cm-transform tt-none tt-uppercase
                                   tt-lowercase tt-capitalize tt-full-width
-                                  tt-full-size-kana tt-lang-tr tt-lang-lt]]
-            [kin.lang :refer [defn return let set while if do comment + <]]))
+                                  tt-full-size-kana tt-lang-tr tt-lang-lt
+                                  tt-lang-el]]
+            [kin.lang :refer [defn return let set while if do comment + < >=]]))
 
 (defn ^I32 one [^I32 kind ^I32 cp]
   (let [^Cells out (new-cells)]
@@ -209,3 +210,50 @@
     (assert-eq (cells-at out 0) 12450 "half-width a is full-size a")
     (assert-eq (cells-at out 1) 65504 "the cent sign widens")
     (assert-eq (cells-at out 2) 12371 "and small ko is ko")))
+
+;; GREEK (B16): under `lang=el` uppercase drops the accents (css-text-3
+;; 2.1.1, CLDR `el-Upper`, ICU's GreekUpper). `ΐ` keeps its dialytika and
+;; loses the tonos; `ά` before `ι` gives the iota a dialytika (WPT
+;; text-transform-tailoring-003's `ΝΕΡΑΪΔΑ`); `ή` alone keeps its tonos;
+;; `ᾳ` is `ΑΙ`; a combining acute after `α` is consumed. Without the
+;; language `ά` is `Ά`.
+(defn ^I32 greek [^I32 a ^I32 b ^I32 c ^I32 d ^:mut ^Cells out ^I32 mode]
+  (let [^:mut ^Cells cps (new-cells) ^:mut ^Cells modes (new-cells)
+        ^:mut ^Cells owner (new-cells) ^:mut ^Cells owned (new-cells)
+        ^:mut ^I32 i 0]
+    (cells-push cps a)
+    (if (>= b 0) (cells-push cps b))
+    (if (>= c 0) (cells-push cps c))
+    (if (>= d 0) (cells-push cps d))
+    (while (< i (cells-len cps))
+      (do (cells-push modes mode) (cells-push owner i) (set i (+ i 1))))
+    (return (cm-transform modes cps owner out owned))))
+
+(deftest test-greek-uppercase-drops-accents
+  (let [^I32 el (+ (tt-uppercase) (tt-lang-el))
+        ^:mut ^Cells out (new-cells)]
+    (assert-eq (greek 965 912 945 -1 out el) 3 "υΐα is three")
+    (assert-eq (cells-at out 0) 933 "υ is Υ")
+    (assert-eq (cells-at out 1) 938 "ΐ is Ϊ, the tonos gone")
+    (assert-eq (cells-at out 2) 913 "α is Α")
+    (assert-eq (greek 961 940 953 948 out el) 4 "ράιδ is four")
+    (assert-eq (cells-at out 1) 913 "ά is Α")
+    (assert-eq (cells-at out 2) 938 "and the iota after it takes a dialytika")
+    (assert-eq (greek 929 902 921 916 out el) 4 "ΡΆΙΔ too")
+    (assert-eq (cells-at out 1) 913 "Ά is Α")
+    (assert-eq (cells-at out 2) 938 "and Ι after it is Ϊ")
+    (assert-eq (greek 945 953 -1 -1 out el) 2 "αι is two")
+    (assert-eq (cells-at out 1) 921 "and an unaccented diphthong keeps Ι")
+    (assert-eq (greek 942 -1 -1 -1 out el) 1 "ή alone is one")
+    (assert-eq (cells-at out 0) 905 "and keeps its tonos, Ή")
+    (assert-eq (greek 942 964 -1 -1 out el) 2 "ήτ is two")
+    (assert-eq (cells-at out 0) 919 "but in a word ή is Η")
+    (assert-eq (greek 8115 -1 -1 -1 out el) 2 "ᾳ is two")
+    (assert-eq (cells-at out 0) 913 "Α")
+    (assert-eq (cells-at out 1) 921 "and the subscript iota a capital Ι")
+    (assert-eq (greek 945 769 953 -1 out el) 2 "α U+0301 ι is two")
+    (assert-eq (cells-at out 0) 913 "the combining acute consumed")
+    (assert-eq (cells-at out 1) 938 "and passed to the iota as a dialytika")
+    (assert-eq (greek 940 -1 -1 -1 out (tt-uppercase)) 1
+               "without the language")
+    (assert-eq (cells-at out 0) 902 "ά is Ά")))

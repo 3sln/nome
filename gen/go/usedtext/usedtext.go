@@ -2956,6 +2956,9 @@ func UtTextTransform(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.
 		if lang == 2 {
 			mode += casemap.TtLangLt()
 		}
+		if lang == 3 {
+			mode += casemap.TtLangEl()
+		}
 	}
 	return mode
 }

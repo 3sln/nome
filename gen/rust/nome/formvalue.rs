@@ -253,6 +253,116 @@ pub(crate) fn fc_option_text(nodes: &mut crate::port::Cells, attrs: &mut crate::
     let raw_size: i32 = crate::port::cells_len(raw);
     return fc_copy(raw, 0, raw_size, out, 1);
 }
+pub fn fc_listbox(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_tag()) != tag_select() {
+        return 0;
+    }
+    let multiple: i32 = fc_attr(nodes, attrs, text, el, 6);
+    let size: i32 = fc_attr(nodes, attrs, text, el, 7);
+    let mut rows: i32 = 1;
+    if multiple >= 0 {
+        rows = 4;
+    }
+    if size >= 0 {
+        let v: i32 = fc_int(text, attr_at(attrs, size, af_value()), attr_at(attrs, size, af_value_span()));
+        if (v > 0) && (attr_at(attrs, size, af_value_span()) > 0) {
+            rows = v;
+        }
+    }
+    if rows > 256 {
+        rows = 256;
+    }
+    if multiple >= 0 {
+        return rows;
+    }
+    if rows > 1 {
+        return rows;
+    }
+    return 0;
+}
+pub fn fc_listbox_rows(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // A list box's shown text: its first `fc-listbox` items, one a row
+    // and the rows apart by U+000A (the form sheet's `white-space: pre`
+    // keeps them), an `optgroup` a header row of its `label` and its
+    // options indented under it; rows past the items hold U+00A0, so the
+    // box is as tall as its rows. Answers the selected rows as bits (row
+    // 0 the lowest; rows past 30 are not marked): every selected option
+    // with `multiple`, else the last one -- a list box selects nothing by
+    // default (4.10.7's selectedness setting is for a display size of 1).
+    crate::port::cells_drop(out, 0);
+    let rows: i32 = fc_listbox(nodes, attrs, text, el);
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let multiple: i32 = fc_attr(nodes, attrs, text, el, 6);
+    let mut row: i32 = 0;
+    let mut bits: i32 = 0;
+    let mut bit: i32 = 1;
+    let mut lastbit: i32 = 0;
+    let mut kid: i32 = node_at(nodes, el, nf_last());
+    if rows == 0 {
+        return 0;
+    }
+    while kid >= 0 {
+        crate::port::cells_push(stack, kid);
+        kid = node_at(nodes, kid, nf_prev());
+    }
+    while (crate::port::cells_len(stack) > 0) && (row < rows) {
+        let last: i32 = crate::port::cells_len(stack) - 1;
+        let item: i32 = crate::port::cells_at(stack, last);
+        let tag: i32 = node_at(nodes, item, nf_tag());
+        crate::port::cells_drop(stack, last);
+        if (tag == tag_option()) || (tag == tag_optgroup()) {
+            if row > 0 {
+                crate::port::cells_push(out, 10);
+            }
+            if tag == tag_option() {
+                let up: i32 = node_at(nodes, item, nf_parent());
+                if node_at(nodes, up, nf_tag()) == tag_optgroup() {
+                    crate::port::cells_push(out, 32);
+                    crate::port::cells_push(out, 32);
+                    crate::port::cells_push(out, 32);
+                    crate::port::cells_push(out, 32);
+                }
+                fc_option_text(nodes, attrs, text, item, out);
+                if fc_attr(nodes, attrs, text, item, 3) >= 0 {
+                    if row < 31 {
+                        lastbit = bit;
+                        if multiple >= 0 {
+                            bits += bit;
+                        }
+                    }
+                }
+            } else {
+                let label: i32 = fc_attr(nodes, attrs, text, item, 5);
+                let mut child: i32 = node_at(nodes, item, nf_last());
+                if label >= 0 {
+                    fc_copy(text, attr_at(attrs, label, af_value()), attr_at(attrs, label, af_value_span()), out, 1);
+                }
+                while child >= 0 {
+                    crate::port::cells_push(stack, child);
+                    child = node_at(nodes, child, nf_prev());
+                }
+            }
+            row += 1;
+            if row < 31 {
+                bit *= 2;
+            }
+        }
+    }
+    while row < rows {
+        if row > 0 {
+            crate::port::cells_push(out, 10);
+        }
+        crate::port::cells_push(out, 160);
+        row += 1;
+    }
+    if multiple < 0 {
+        return lastbit;
+    }
+    return bits;
+}
 // EVERY OPTION'S LABEL (P8.9 CD23, HTML 15.5.15): a drop-down box is as
 // wide as its widest option, so the text pass measures each. Each label
 // goes into `out`, its start into `starts`; answers how many.
@@ -320,6 +430,10 @@ pub fn fc_value(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     let tag: i32 = node_at(nodes, el, nf_tag());
     let kind: i32 = fc_type(nodes, attrs, text, el);
     if tag == tag_select() {
+        if fc_listbox(nodes, attrs, text, el) > 0 {
+            fc_listbox_rows(nodes, attrs, text, el, out);
+            return crate::port::cells_len(out);
+        }
         let chosen: i32 = fc_option(nodes, attrs, text, el);
         return fc_option_text(nodes, attrs, text, chosen, out);
     }

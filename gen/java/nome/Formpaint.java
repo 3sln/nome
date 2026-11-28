@@ -180,6 +180,13 @@ public final class Formpaint {
                     if (kind == 6) {
                         checked = Formlayout.flLegend(boxes, kids, nodes, text, b);
                     }
+                    if (kind == 3) {
+                        if (Formvalue.fcListbox(nodes, attrs, text, el) > 0) {
+                            kind = 8;
+                            checked = Formvalue.fcListbox(nodes, attrs, text, el);
+                            fraction = Formvalue.fcListboxRows(nodes, attrs, text, el, nome.Port.newCells());
+                        }
+                    }
                     nome.Port.cellsPush(merged, b);
                     nome.Port.cellsPush(merged, 5);
                     nome.Port.cellsPush(merged, kind);
@@ -470,6 +477,21 @@ public final class Formpaint {
                                 Displaylist.dlPutFill(tape, 0, 0, valueEdge, path);
                             }
                             Displaylist.dlPutUnclip(tape);
+                        }
+                    }
+                }
+                if (kind == 8) {
+                    int rowh = (h - 128) / checked;
+                    int r = 0;
+                    int bits = fraction;
+                    if (rowh > 0) {
+                        while ((r < checked) && (bits > 0)) {
+                            if ((bits % 2) == 1) {
+                                fpRect(path, x + 64, (y + 64) + (r * rowh), w - 128, rowh);
+                                Displaylist.dlPutFill(tape, 0, 0, -3223858, path);
+                            }
+                            bits = bits / 2;
+                            r += 1;
                         }
                     }
                 }

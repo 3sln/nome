@@ -1,0 +1,24 @@
+D1391 inventory: every tracked test/**/*.html (1,195 inputs), Go driver
+`--stage=render` with `--base`/`--root` (resolved), PDF bytes, main 0e0e309f
+vs this change on 0e0e309f (before the rebase onto D1390, which does not
+touch these modules). A first pass flagged 17; each was rendered twice more
+by both drivers, and 4 were load flakes (identical on re-run:
+filterinput/case-16, filterinput/case-86, textcomplete/column-footnotes,
+counter-suffix-ref). 13 change, all this decision:
+
+checkbox or radio on a line, now its own 13px height (was 8.9px):
+  test/acceptance/forminput/case-41.html (2 radios)
+  test/adjoin/css2-box.html, test/floats/css2-visuren.html,
+  test/linebox/css2-visudet.html, test/paint/css2-zindex.html,
+  test/sizing/css2-visudet.html, test/tables/css2-tables.html (1 checkbox each)
+  test/reftests/replaced-in-atomic/basic.html and basic-ref.html (9 checkboxes
+  each; the reftest still matches)
+checkbox/radio plus a `multiple`/`size` list box:
+  test/chromediff/form-survey.html (4 checkboxes, 20 radios)
+  test/forms/fields.html (`<select name="tags" multiple size=3>`)
+  test/selectors/content.html (`<select multiple>`, checkboxes, radios)
+Greek uppercase:
+  test/wpt/css/css-text/text-transform/text-transform-tailoring-003.html
+  (now a WPT pass)
+
+No column-reverse input in the corpus changed (none slices a tall item).

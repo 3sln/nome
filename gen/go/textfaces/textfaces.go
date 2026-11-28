@@ -17,6 +17,7 @@ import (
 	"nome/fontfeatures"
 	"nome/fontmatch"
 	"nome/fontpick"
+	"nome/formvalue"
 	"nome/linebox"
 	"nome/lu"
 	"nome/metrics"
@@ -1514,7 +1515,12 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 		// took the line's own metrics, so `height` was ignored.
 		// Not one of CSS Display 3 Appendix B's elements (a form
 		// control, a canvas, an iframe) nor a `button`, whose
-		// rendering is not CSS's alone.
+		// rendering is not CSS's alone -- EXCEPT A CHECKBOX OR RADIO
+		// BUTTON (B16): it has no text line either, so its border
+		// box is its own `height` (the form sheet's 13px), as a flex
+		// item's already was; it took the input's line height less
+		// its margins (8.9px at 13.333px). Its baseline is its
+		// bottom margin edge, as an empty inline-block's.
 		if el >= 0 {
 			if para.PaAtomicBox(boxes, b) == 1 {
 				if blocklayout.BmAt(model, b, blocklayout.BmFloat()) == 0 {
@@ -1524,7 +1530,7 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 						if sizing.SzIsAuto(abs) == 0 {
 							asized = 1
 						}
-					} else if (boxtree.BxAt(boxes, b, boxtree.BfCount()) == 0) && ((tags.UnusualOf(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan())) == tags.UnNone()) && (dom.NodeAt(nodes, el, dom.NfTag()) != tags.TagButton())) {
+					} else if (boxtree.BxAt(boxes, b, boxtree.BfCount()) == 0) && (((tags.UnusualOf(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan())) == tags.UnNone()) || ((formvalue.FcType(nodes, attrs, text, el) == 19) || (formvalue.FcType(nodes, attrs, text, el) == 20))) && (dom.NodeAt(nodes, el, dom.NfTag()) != tags.TagButton())) {
 						if sizing.SzIsAuto(abs) == 1 {
 							abs = 0
 						}

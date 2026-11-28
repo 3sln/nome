@@ -10,7 +10,7 @@ and [conformance](conformance.md) before relying on a feature.
 
 The acceptance corpus is a document-level print comparison, not a CSS test-suite rate.
 Both acceptance modes passed 72/72 at D1205 without reference or tolerance changes.
-The selected static WPT subset has 71/108 matches, 37 known differences and two
+The selected static WPT subset has 72/108 matches, 36 known differences and two
 installed-font skips (B18); css-gcpm is suite-skipped (manual-only at the pinned commit).
 The resvg subset (`bb resvg`) matches 45 of its 67 SVG cases; every difference is
 listed in [the B18 findings](research/conformance-findings-2026-11.md).
@@ -31,7 +31,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-multicol | 8 / 15 | 0 |
 | css-page | 11 / 15 | 0 |
 | css-tables | 2 / 2 | 0 |
-| css-text | 12 / 17 | 0 |
+| css-text | 13 / 17 | 0 |
 | css-values | 1 / 2 | 0 |
 | css-writing-modes | 8 / 13 | 0 |
 | mathml | 10 / 16 | 0 |
@@ -626,7 +626,7 @@ The property table and curated status above govern the rendering claim.
 | `hyphens` | `none`, `manual`, `auto` |
 | `text-transform` | `none`, `uppercase`, `lowercase`, `capitalize`, `full-width`, `full-size-kana` |
 | `unicode-bidi` | `normal`, `embed`, `isolate`, `bidi-override`, `isolate-override`, `plaintext` |
-| `special-casing` | `tr`, `az`, `lt` |
+| `special-casing` | `tr`, `az`, `lt`, `el` |
 | `hyphen-language` | `en`, `de`, `fr`, `es`, `it`, `nl`, `pt`, `da`, `sv`, `hu`, `tr` |
 | `lang-attr` | `lang` |
 | `float-side` | `left`, `right`, `footnote`, `-nome-column-footnote` |

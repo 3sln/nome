@@ -202,6 +202,9 @@ public final class Cssshape {
                 if (language == 2) {
                     lang = 32;
                 }
+                if (language == 3) {
+                    lang = 48;
+                }
                 int styled = Fontfeatures.ffStyleFrom(t, rows, memo, face, oe, spacing, scriptTag, defaults, want);
                 int caps = 0;
                 int position = 0;

@@ -38,6 +38,9 @@ public final class Casemap {
     public static int ttLangLt() {
         return 32;
     }
+    public static int ttLangEl() {
+        return 48;
+    }
     public static int cmBefore(int ak, int acp, int bk, int bcp) {
         // Whether (ak, acp) sorts at or before (bk, bcp).
         if (ak < bk) {
@@ -503,6 +506,181 @@ public final class Casemap {
         }
         return -1;
     }
+    public static int cmGkAccent() {
+        return 1;
+    }
+    public static int cmGkDialytika() {
+        return 2;
+    }
+    public static int cmGkYpo() {
+        return 4;
+    }
+    public static int cmGkOther() {
+        return 8;
+    }
+    public static int cmGkVowel() {
+        return 16;
+    }
+    public static int cmGreekMark(int cp) {
+        // ICU's Greek diacritics: what a combining mark after a Greek
+        // letter is, or nought where it is not one of them. Varia, tonos,
+        // perispomeni, circumflex, tilde and inverted breve are accents;
+        // U+0344 is a dialytika and a tonos; macron, breve and the
+        // breathings are dropped without a trace.
+        if ((cp == 768) || ((cp == 769) || (cp == 834))) {
+            return cmGkAccent();
+        }
+        if ((cp == 770) || ((cp == 771) || (cp == 785))) {
+            return cmGkAccent();
+        }
+        if (cp == 776) {
+            return cmGkDialytika();
+        }
+        if (cp == 836) {
+            return cmGkDialytika() + cmGkAccent();
+        }
+        if (cp == 837) {
+            return cmGkYpo();
+        }
+        if ((cp == 772) || ((cp == 774) || (cp == 787))) {
+            return cmGkOther();
+        }
+        if ((cp == 788) || (cp == 835)) {
+            return cmGkOther();
+        }
+        return 0;
+    }
+    public static int cmGreekLetter(int cp, nome.Port.Cells out) {
+        // A Greek letter's capital base and what its decomposition carries:
+        // the base times 64 plus `cm-gk-*` bits, or nought where `cp` is no
+        // Greek letter. The canonical decomposition answers it -- `ᾅ` is
+        // alpha, dasia, oxia and ypogegrammeni -- so no table is needed;
+        // `out` is scratch past its end and is left as it was found.
+        if ((cp < 880) || (cp >= 8192)) {
+            return 0;
+        }
+        if ((cp >= 1024) && (cp < 7936)) {
+            return 0;
+        }
+        int start = nome.Port.cellsLen(out);
+        int base = cp;
+        int flags = 0;
+        int more = 1;
+        while (more == 1) {
+            more = Normalize.nzDecomposeOne(base, out);
+            if (more == 1) {
+                base = nome.Port.cellsAt(out, start);
+                int k = start + 1;
+                while (k < nome.Port.cellsLen(out)) {
+                    flags |= cmGreekMark(nome.Port.cellsAt(out, k));
+                    k += 1;
+                }
+            }
+            nome.Port.cellsDrop(out, start);
+        }
+        int upper = -1;
+        if ((base >= 913) && (base <= 937)) {
+            upper = base;
+        }
+        if ((base >= 945) && (base <= 969)) {
+            upper = base - 32;
+        }
+        if (base == 962) {
+            upper = 931;
+        }
+        if ((upper < 0) || (upper == 930)) {
+            return 0;
+        }
+        if ((upper == 913) || ((upper == 917) || (upper == 919))) {
+            flags |= cmGkVowel();
+        }
+        if ((upper == 921) || ((upper == 927) || ((upper == 933) || (upper == 937)))) {
+            flags |= cmGkVowel();
+        }
+        return (upper * 64) + flags;
+    }
+    public static int cmFollowedByCased(nome.Port.Cells para, int k) {
+        // Whether a cased letter follows from `k`, past case-ignorables:
+        // Final_Sigma's look ahead, which ICU's disjunctive eta reuses.
+        int n = nome.Port.cellsLen(para);
+        int j = k;
+        while (j < n) {
+            if (cmIgnorable(nome.Port.cellsAt(para, j)) == 1) {
+                j += 1;
+            } else {
+                return cmCased(nome.Port.cellsAt(para, j));
+            }
+        }
+        return 0;
+    }
+    public static int cmGreekUpper(nome.Port.Cells para, int i, int state, nome.Port.Cells out) {
+        // Character `i` uppercased by the Greek rules, or -1 where it is no
+        // Greek letter. `state` is ICU's: 1 after a cased letter, 2 after a
+        // vowel whose accent was dropped. Answers the next state plus four
+        // times the combining marks it consumed.
+        int data0 = cmGreekLetter(nome.Port.cellsAt(para, i), out);
+        if (data0 == 0) {
+            return -1;
+        }
+        int data = data0 % 64;
+        int upper = data0 / 64;
+        int ypo = 0;
+        int k = i + 1;
+        int next = 1;
+        int n = nome.Port.cellsLen(para);
+        // A DIALYTIKA ON THIS IOTA OR UPSILON where the vowel before
+        // lost its accent and had none.
+        if (((data & cmGkVowel()) != 0) && (((state & 2) != 0) && ((upper == 921) || (upper == 933)))) {
+            data |= cmGkDialytika();
+        }
+        if ((data & cmGkYpo()) != 0) {
+            ypo = 1;
+        }
+        while ((k < n) && (cmGreekMark(nome.Port.cellsAt(para, k)) != 0)) {
+            int mark = cmGreekMark(nome.Port.cellsAt(para, k));
+            data |= mark;
+            if (mark == cmGkYpo()) {
+                ypo += 1;
+            }
+            k += 1;
+        }
+        if ((data & (cmGkVowel() + (cmGkAccent() + cmGkDialytika()))) == (cmGkVowel() + cmGkAccent())) {
+            next = 3;
+        }
+        // THE DISJUNCTIVE `ή` keeps its tonos, precomposed when it
+        // was written so; else a dialytika iota or upsilon is the
+        // precomposed capital.
+        int tonos = 0;
+        int dial = data & cmGkDialytika();
+        if ((upper == 919) && (((data & cmGkAccent()) != 0) && ((ypo == 0) && (((state & 1) == 0) && (cmFollowedByCased(para, k) == 0))))) {
+            if (k == (i + 1)) {
+                upper = 905;
+            } else {
+                tonos = 1;
+            }
+        } else if (dial != 0) {
+            if (upper == 921) {
+                upper = 938;
+                dial = 0;
+            }
+            if (upper == 933) {
+                upper = 939;
+                dial = 0;
+            }
+        }
+        nome.Port.cellsPush(out, upper);
+        if (dial != 0) {
+            nome.Port.cellsPush(out, 776);
+        }
+        if (tonos == 1) {
+            nome.Port.cellsPush(out, 769);
+        }
+        while (ypo > 0) {
+            nome.Port.cellsPush(out, 921);
+            ypo -= 1;
+        }
+        return next + (4 * (k - (i + 1)));
+    }
     public static int cmTransform(nome.Port.Cells modes, nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells out, nome.Port.Cells owned) {
         // `para` transformed character by character by `modes` -- one
         // `tt-*` per character, each its own inline's -- into `out`, with
@@ -511,9 +689,11 @@ public final class Casemap {
         nome.Port.cellsDrop(owned, 0);
         int n = nome.Port.cellsLen(para);
         int i = 0;
+        int greek = 0;
         while (i < n) {
             int cp = nome.Port.cellsAt(para, i);
             int extra = 0;
+            int after = -1;
             int whole = nome.Port.cellsAt(modes, i);
             int m = whole % 4;
             int start = nome.Port.cellsLen(out);
@@ -540,8 +720,15 @@ public final class Casemap {
             // how many more source characters they took, or -1.
             int lang = (whole / 16) % 4;
             int took = -1;
-            if (kind >= 0) {
-                if (lang > 0) {
+            if ((lang == 3) && (kind == cmUpper())) {
+                int g = cmGreekUpper(para, i, greek, out);
+                if (g >= 0) {
+                    took = g / 4;
+                    after = g % 4;
+                }
+            }
+            if ((kind >= 0) && (after < 0)) {
+                if ((lang > 0) && (lang < 3)) {
                     took = cmLang(lang, kind, para, i, out);
                 }
             }
@@ -576,6 +763,16 @@ public final class Casemap {
             while (k < added) {
                 nome.Port.cellsPush(owned, nome.Port.cellsAt(owner, i));
                 k += 1;
+            }
+            // AND THE GREEK STATE for the next character: what the
+            // Greek rules answered, else ICU's -- a case-ignorable
+            // keeps `after a cased letter`, a cased one sets it.
+            if (after >= 0) {
+                greek = after;
+            } else if (cmIgnorable(cp) == 1) {
+                greek &= 1;
+            } else {
+                greek = cmCased(cp);
             }
             // AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
             i += extra;

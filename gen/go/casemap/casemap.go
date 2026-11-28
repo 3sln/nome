@@ -54,6 +54,10 @@ func TtLangLt() int32 {
 	return 32
 }
 
+func TtLangEl() int32 {
+	return 48
+}
+
 func cmBefore(ak int32, acp int32, bk int32, bcp int32) int32 {
 	// Whether (ak, acp) sorts at or before (bk, bcp).
 	if ak < bk {
@@ -536,6 +540,192 @@ func cmLang(lang int32, kind int32, para *port.Cells, i int32, out *port.Cells) 
 	return -1
 }
 
+func cmGkAccent() int32 {
+	return 1
+}
+
+func cmGkDialytika() int32 {
+	return 2
+}
+
+func cmGkYpo() int32 {
+	return 4
+}
+
+func cmGkOther() int32 {
+	return 8
+}
+
+func cmGkVowel() int32 {
+	return 16
+}
+
+func cmGreekMark(cp int32) int32 {
+	// ICU's Greek diacritics: what a combining mark after a Greek
+	// letter is, or nought where it is not one of them. Varia, tonos,
+	// perispomeni, circumflex, tilde and inverted breve are accents;
+	// U+0344 is a dialytika and a tonos; macron, breve and the
+	// breathings are dropped without a trace.
+	if (cp == 768) || ((cp == 769) || (cp == 834)) {
+		return cmGkAccent()
+	}
+	if (cp == 770) || ((cp == 771) || (cp == 785)) {
+		return cmGkAccent()
+	}
+	if cp == 776 {
+		return cmGkDialytika()
+	}
+	if cp == 836 {
+		return cmGkDialytika() + cmGkAccent()
+	}
+	if cp == 837 {
+		return cmGkYpo()
+	}
+	if (cp == 772) || ((cp == 774) || (cp == 787)) {
+		return cmGkOther()
+	}
+	if (cp == 788) || (cp == 835) {
+		return cmGkOther()
+	}
+	return 0
+}
+
+func cmGreekLetter(cp int32, out *port.Cells) int32 {
+	// A Greek letter's capital base and what its decomposition carries:
+	// the base times 64 plus `cm-gk-*` bits, or nought where `cp` is no
+	// Greek letter. The canonical decomposition answers it -- `ᾅ` is
+	// alpha, dasia, oxia and ypogegrammeni -- so no table is needed;
+	// `out` is scratch past its end and is left as it was found.
+	if (cp < 880) || (cp >= 8192) {
+		return 0
+	}
+	if (cp >= 1024) && (cp < 7936) {
+		return 0
+	}
+	var start int32 = port.CellsLen(out)
+	var base int32 = cp
+	var flags int32 = 0
+	var more int32 = 1
+	for more == 1 {
+		more = normalize.NzDecomposeOne(base, out)
+		if more == 1 {
+			base = port.CellsAt(out, start)
+			var k int32 = start + 1
+			for k < port.CellsLen(out) {
+				flags |= cmGreekMark(port.CellsAt(out, k))
+				k += 1
+			}
+		}
+		port.CellsDrop(out, start)
+	}
+	var upper int32 = -1
+	if (base >= 913) && (base <= 937) {
+		upper = base
+	}
+	if (base >= 945) && (base <= 969) {
+		upper = base - 32
+	}
+	if base == 962 {
+		upper = 931
+	}
+	if (upper < 0) || (upper == 930) {
+		return 0
+	}
+	if (upper == 913) || ((upper == 917) || (upper == 919)) {
+		flags |= cmGkVowel()
+	}
+	if (upper == 921) || ((upper == 927) || ((upper == 933) || (upper == 937))) {
+		flags |= cmGkVowel()
+	}
+	return (upper * 64) + flags
+}
+
+func cmFollowedByCased(para *port.Cells, k int32) int32 {
+	paraV := para.V
+	// Whether a cased letter follows from `k`, past case-ignorables:
+	// Final_Sigma's look ahead, which ICU's disjunctive eta reuses.
+	var n int32 = int32(len(paraV))
+	var j int32 = k
+	for j < n {
+		if cmIgnorable(paraV[j]) == 1 {
+			j += 1
+		} else {
+			return cmCased(paraV[j])
+		}
+	}
+	return 0
+}
+
+func cmGreekUpper(para *port.Cells, i int32, state int32, out *port.Cells) int32 {
+	paraV := para.V
+	// Character `i` uppercased by the Greek rules, or -1 where it is no
+	// Greek letter. `state` is ICU's: 1 after a cased letter, 2 after a
+	// vowel whose accent was dropped. Answers the next state plus four
+	// times the combining marks it consumed.
+	var data0 int32 = cmGreekLetter(paraV[i], out)
+	if data0 == 0 {
+		return -1
+	}
+	var data int32 = data0 % 64
+	var upper int32 = data0 / 64
+	var ypo int32 = 0
+	var k int32 = i + 1
+	var next int32 = 1
+	var n int32 = int32(len(paraV))
+	// A DIALYTIKA ON THIS IOTA OR UPSILON where the vowel before
+	// lost its accent and had none.
+	if ((data & cmGkVowel()) != 0) && (((state & 2) != 0) && ((upper == 921) || (upper == 933))) {
+		data |= cmGkDialytika()
+	}
+	if (data & cmGkYpo()) != 0 {
+		ypo = 1
+	}
+	for (k < n) && (cmGreekMark(paraV[k]) != 0) {
+		var mark int32 = cmGreekMark(paraV[k])
+		data |= mark
+		if mark == cmGkYpo() {
+			ypo += 1
+		}
+		k += 1
+	}
+	if (data & (cmGkVowel() + (cmGkAccent() + cmGkDialytika()))) == (cmGkVowel() + cmGkAccent()) {
+		next = 3
+	}
+	// THE DISJUNCTIVE `ή` keeps its tonos, precomposed when it
+	// was written so; else a dialytika iota or upsilon is the
+	// precomposed capital.
+	var tonos int32 = 0
+	var dial int32 = data & cmGkDialytika()
+	if (upper == 919) && (((data & cmGkAccent()) != 0) && ((ypo == 0) && (((state & 1) == 0) && (cmFollowedByCased(para, k) == 0)))) {
+		if k == (i + 1) {
+			upper = 905
+		} else {
+			tonos = 1
+		}
+	} else if dial != 0 {
+		if upper == 921 {
+			upper = 938
+			dial = 0
+		}
+		if upper == 933 {
+			upper = 939
+			dial = 0
+		}
+	}
+	port.CellsPush(out, upper)
+	if dial != 0 {
+		port.CellsPush(out, 776)
+	}
+	if tonos == 1 {
+		port.CellsPush(out, 769)
+	}
+	for ypo > 0 {
+		port.CellsPush(out, 921)
+		ypo -= 1
+	}
+	return next + (4 * (k - (i + 1)))
+}
+
 func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *port.Cells, owned *port.Cells) int32 {
 	modesV := modes.V
 	paraV := para.V
@@ -547,9 +737,11 @@ func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *po
 	port.CellsDrop(owned, 0)
 	var n int32 = int32(len(paraV))
 	var i int32 = 0
+	var greek int32 = 0
 	for i < n {
 		var cp int32 = paraV[i]
 		var extra int32 = 0
+		var after int32 = -1
 		var whole int32 = modesV[i]
 		var m int32 = whole % 4
 		var start int32 = port.CellsLen(out)
@@ -576,8 +768,15 @@ func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *po
 		// how many more source characters they took, or -1.
 		var lang int32 = (whole / 16) % 4
 		var took int32 = -1
-		if kind >= 0 {
-			if lang > 0 {
+		if (lang == 3) && (kind == CmUpper()) {
+			var g int32 = cmGreekUpper(para, i, greek, out)
+			if g >= 0 {
+				took = g / 4
+				after = g % 4
+			}
+		}
+		if (kind >= 0) && (after < 0) {
+			if (lang > 0) && (lang < 3) {
 				took = cmLang(lang, kind, para, i, out)
 			}
 		}
@@ -612,6 +811,16 @@ func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *po
 		for k < added {
 			port.CellsPush(owned, ownerV[i])
 			k += 1
+		}
+		// AND THE GREEK STATE for the next character: what the
+		// Greek rules answered, else ICU's -- a case-ignorable
+		// keeps `after a cased letter`, a cased one sets it.
+		if after >= 0 {
+			greek = after
+		} else if cmIgnorable(cp) == 1 {
+			greek &= 1
+		} else {
+			greek = cmCased(cp)
 		}
 		// AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
 		i += extra

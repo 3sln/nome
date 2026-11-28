@@ -3,7 +3,7 @@
 (ns nome.formpaint
  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob i64 i32]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
-           [nome.formvalue :refer [fc-type fc-attr fc-tag fc-number fc-disabled fc-checked]]
+           [nome.formvalue :refer [fc-type fc-attr fc-tag fc-number fc-disabled fc-checked fc-listbox fc-listbox-rows]]
            [nome.dom :refer [node-at nf-kind nk-element nf-tag attr-at af-value af-value-span]]
            [nome.tags :refer [tag-select tag-fieldset]]
            [nome.formlayout :refer [fl-legend]]
@@ -97,6 +97,12 @@
            (if (== kind 5) (set color -15696880))
            (if (and (== kind 4) (< (fc-attr nodes attrs text el 1) 0)) (set fraction -1))))
          (if (== kind 6) (set checked (fl-legend boxes kids nodes text b)))
+         ;; A LIST BOX (B16, HTML 15.5.16) is kind 8: its rows in `checked`,
+         ;; its selected rows' bits in `fraction`, and no drop-down button.
+         (if (== kind 3)
+          (if (> (fc-listbox nodes attrs text el) 0)
+           (do (set kind 8) (set checked (fc-listbox nodes attrs text el))
+            (set fraction (fc-listbox-rows nodes attrs text el (new-cells))))))
          (cells-push merged b) (cells-push merged 5) (cells-push merged kind)
          (cells-push merged checked) (cells-push merged fraction) (cells-push merged edge) (cells-push merged color)
          (set count (+ count 1)))))))
@@ -236,6 +242,17 @@
                (fp-rect path x top fillw 64) (dl-put-fill tape 0 0 value-edge path)
                (fp-rect path x (- (+ top barh) 64) fillw 64) (dl-put-fill tape 0 0 value-edge path)))
              (dl-put-unclip tape))))))))
+      ;; A LIST BOX'S SELECTED ROWS (B16) behind their text: the box less
+      ;; the form sheet's 1px border cut into `checked` rows, in the
+      ;; unfocused selection grey #cecece.
+      (if (== kind 8)
+       (let [^I32 rowh (quot (- h 128) checked) ^:mut ^I32 r 0 ^:mut ^I32 bits fraction]
+        (if (> rowh 0)
+         (while (and (< r checked) (> bits 0))
+          (do (if (== (rem bits 2) 1)
+               (do (fp-rect path (+ x 64) (+ (+ y 64) (* r rowh)) (- w 128) rowh)
+                (dl-put-fill tape 0 0 -3223858 path)))
+           (set bits (quot bits 2)) (set r (+ r 1)))))))
       (if (== kind 7)
        (let [^I32 left (- (+ x w) 1344) ^I32 top (- cy 448)]
         (fp-rect path left (+ top 128) 768 704)

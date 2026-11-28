@@ -217,3 +217,55 @@ fn test_the_width_table_is_the_ucds() {
     crate::port::assert_eq(crate::port::cells_at(out, 1), 65504, "the cent sign widens");
     crate::port::assert_eq(crate::port::cells_at(out, 2), 12371, "and small ko is ko");
 }
+pub(crate) fn greek(a: i32, b: i32, c: i32, d: i32, mut out: &mut crate::port::Cells, mode: i32) -> i32 {
+    let mut cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut modes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    crate::port::cells_push(cps, a);
+    if b >= 0 {
+        crate::port::cells_push(cps, b);
+    }
+    if c >= 0 {
+        crate::port::cells_push(cps, c);
+    }
+    if d >= 0 {
+        crate::port::cells_push(cps, d);
+    }
+    while i < crate::port::cells_len(cps) {
+        crate::port::cells_push(modes, mode);
+        crate::port::cells_push(owner, i);
+        i += 1;
+    }
+    return cm_transform(modes, cps, owner, out, owned);
+}
+#[test]
+fn test_greek_uppercase_drops_accents() {
+    let el: i32 = tt_uppercase() + tt_lang_el();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(greek(965, 912, 945, -1, out, el), 3, "υΐα is three");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 933, "υ is Υ");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 938, "ΐ is Ϊ, the tonos gone");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 913, "α is Α");
+    crate::port::assert_eq(greek(961, 940, 953, 948, out, el), 4, "ράιδ is four");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 913, "ά is Α");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 938, "and the iota after it takes a dialytika");
+    crate::port::assert_eq(greek(929, 902, 921, 916, out, el), 4, "ΡΆΙΔ too");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 913, "Ά is Α");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 938, "and Ι after it is Ϊ");
+    crate::port::assert_eq(greek(945, 953, -1, -1, out, el), 2, "αι is two");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 921, "and an unaccented diphthong keeps Ι");
+    crate::port::assert_eq(greek(942, -1, -1, -1, out, el), 1, "ή alone is one");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 905, "and keeps its tonos, Ή");
+    crate::port::assert_eq(greek(942, 964, -1, -1, out, el), 2, "ήτ is two");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 919, "but in a word ή is Η");
+    crate::port::assert_eq(greek(8115, -1, -1, -1, out, el), 2, "ᾳ is two");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 913, "Α");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 921, "and the subscript iota a capital Ι");
+    crate::port::assert_eq(greek(945, 769, 953, -1, out, el), 2, "α U+0301 ι is two");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 913, "the combining acute consumed");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 938, "and passed to the iota as a dialytika");
+    crate::port::assert_eq(greek(940, -1, -1, -1, out, tt_uppercase()), 1, "without the language");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 902, "ά is Ά");
+}

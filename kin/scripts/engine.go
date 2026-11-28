@@ -1282,6 +1282,78 @@ func main() {
         // rest 50px past its foot.
         check("wrapping column split: an item outlasting the column's height still breaks (D1351)",all(c7),"4 p0[b ][r ][g 0,0,6400,12800] p1[b 6400,0,6400,12800][r ][g 0,0,6400,6400] p2[b 0,0,6400,12800][r ][g ] p3[b 0,0,6400,1920][r 0,1920,6400,1280 6400,0,6400,6400][g ] sliced 0")
         check("wrapping column split: an item that cannot break is sliced alone, not shrunk to the page (D1351)",all(c6),"2 p0[b ][r ][g 0,0,6400,19200] p1[b 6400,0,6400,3200][r ][g 0,-12800,6400,19200] sliced 2")
+        // B16: AND REVERSED (css-break-3 4.4, css-flexbox-1 10). A
+        // `column-reverse`'s visually first item is its last; one no page
+        // holds is sliced alone and its continuation, laid out up to it, shows
+        // it from the band's end (200px on page one, the last 100px at the top
+        // of page two, green below it). HEAD sliced the column whole (5).
+        r1:=`<div style="display:flex;flex-direction:column-reverse"><div class=g style="height:50px"></div><div class=b style="height:300px;overflow:hidden"></div></div>`
+        check("column-reverse: a visually first item no page holds is sliced alone (B16)",all(r1),"2 p0[b 0,0,25600,19200][r ][g ] p1[b 0,-12800,25600,19200][r ][g 0,6400,25600,3200] sliced 2")
+        // Below 50px, as c5 reversed: the item below it (300px, red 20px)
+        // fragments after the slice, red at 50px on page four (HEAD: 5 pages,
+        // 19 slices).
+        r2:=`<p style="height:50px"></p><div style="display:flex;flex-direction:column-reverse"><div><div style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b style="height:300px;overflow:hidden"></div></div>`
+        check("column-reverse: the item below a slice fragments after it (B16)",all(r2),"4 p0[b 0,3200,25600,19200][r ][g ] p1[b 0,-9600,25600,19200][r ][g ] p2[b ][r ][g ] p3[b ][r 0,3200,25600,1280][g ] sliced 2")
+        // A wrapping one split into stacks of lines (c3 reversed): the tall
+        // item's line breaks at the room and the next page resumes AT THAT
+        // ITEM in box order, each line still stacked from its foot: the
+        // 120px rest at 80px, blue at 50px in the second line (HEAD sliced
+        // the column, 8).
+        r3:=`<div style="display:flex;flex-direction:column-reverse;flex-wrap:wrap;height:400px"><div style="width:100px"><div class=g style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b style="width:100px;height:150px"></div></div>`
+        check("column-reverse: a wrapping column's tall item breaks in its own line (B16)",all(r3),"2 p0[b ][r ][g 0,0,6400,12800] p1[b 6400,3200,6400,9600][r 0,11520,6400,1280][g 0,5120,6400,6400] sliced 0")
+        // One that cannot break is sliced alone (c6 reversed; HEAD 3 pages, 5 slices).
+        r4:=`<div style="display:flex;flex-direction:column-reverse;flex-wrap:wrap;height:400px"><div class=g style="width:100px;height:300px;overflow:hidden"></div><div class=b style="width:100px;height:50px"></div></div>`
+        check("column-reverse: a wrapping column's item that cannot break is sliced alone (B16)",all(r4),"2 p0[b ][r ][g 0,0,6400,19200] p1[b 6400,9600,6400,3200][r ][g 0,-12800,6400,19200] sliced 2")
+        // And a reversed column whose lines were split resumes at the next
+        // line's first item: D1349's continuation laid out the children up to
+        // it again, drawing green and blue twice and red past the page's
+        // inline end (x 400px).
+        r5:=`<div style="display:flex;flex-direction:column-reverse;flex-wrap:wrap;height:400px"><div class=g style="width:200px;height:150px"></div><div class=b style="width:200px;height:150px"></div><div class=r style="width:200px;height:150px"></div></div>`
+        check("column-reverse: a continuation of split lines draws each item once (B16)",all(r5),"2 p0[b 12800,3200,12800,9600][r ][g 0,3200,12800,9600] p1[b ][r 0,3200,12800,9600][g ] sliced 0")
+    }
+
+    // B16: FORM CONTROLS. A checkbox or radio button on a line is its own
+    // 13px `height` (the form sheet's), as it is as a flex item: it took the
+    // control's line height less its 3px margins, 8.9px (6.7pt) tall where a
+    // flex item drew 13px (9.75pt). And a `select` with `multiple` or a
+    // display size above one is a list box (HTML 15.5.16): its rows' text,
+    // no drop-down arrow, its selected rows filled #cecece. Boxes are the
+    // bounding boxes of fills of one colour (LU, 64 a px).
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:1280000,NextRoom:1280000,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        boxes:=func(body string, colour int32) string {
+            d:=e.Expand(`<style>body{margin:0}p{margin:0}</style>`+body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);n:=port.CellsAt(t,p+1);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<n;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x1-x0,"x",y1-y0))
+            };return strings.Join(out," ")
+        }
+        first:=func(s string) string { f:=strings.Fields(s);if len(f)==0 {return ""};return f[0] }
+        check("a checkbox on a line is 13px square, as a flex item is (B16)",
+            first(boxes(`<p><input type=checkbox></p>`,-9013642))+" | "+first(boxes(`<div style="display:flex"><input type=checkbox></div>`,-9013642)),"832x832 | 832x832")
+        check("and a radio button too (B16)",
+            first(boxes(`<p><input type=radio></p>`,-9013642)),"832x832")
+        check("and a checkbox's own height counts on a line (B16)",
+            first(boxes(`<p><input type=checkbox style="height:20px;width:20px"></p>`,-9013642)),"1280x1280")
+        lb:=`<select size=3><option>Apple<option selected>Banana<option>Cherry<option>Date</select>`
+        check("a size=3 select is a list box: three rows, the selected one filled, no arrow (B16)",
+            fmt.Sprint(boxes(lb,-3223858)," | ",boxes(lb,-16777216)),"3069x953 | ")
+        mb:=`<select multiple><option selected>Apple<option>Banana<option selected>Cherry</select>`
+        check("a multiple select is a four-row list box with every selected row filled (B16)",
+            boxes(mb,-3223858),"3069x953 3069x953")
+        dd:=`<select><option>Apple<option selected>Banana</select>`
+        check("and a size=1 select stays a drop-down with its arrow and no row (B16)",
+            fmt.Sprint(boxes(dd,-3223858)=="",strings.Count(boxes(dd,-16777216),"x")),"true 1")
+        glyphs:=func(body string) int32 {
+            d:=e.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);n:=int32(0)
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if op:=displaylist.DlOp(t,a);op==displaylist.DlGlyphs()||op==29 {n+=displaylist.DlGlyphCount(t,a)} }
+            return n
+        }
+        check("and a list box draws its first display-size options and not the rest (B16)",
+            fmt.Sprint(glyphs(`<select size=2><option>Pear<option>Plum<option>Lime</select>`)),"8")
     }
 
     // D1220: inline-block sizing. CSS 2.1 10.6.6 / 10.8.1 -- an empty
@@ -7884,6 +7956,15 @@ func main() {
 	check("uppercase in Turkish draws no plain I for an i",
 		fmt.Sprint(has(dtDoc(`<p lang="tr" style="text-transform:uppercase">i</p>`), 'I'),
 			has(dtDoc(`<p style="text-transform:uppercase">i</p>`), 'I')), "false true")
+	// AND GREEK (B16): under `lang="el"` uppercase drops the accents, keeps
+	// a dialytika and moves a diphthong's tonos to a dialytika on its second
+	// vowel (css-text-3 2.1.1, CLDR el-Upper; WPT text-transform-tailoring-003).
+	gk := dtDoc(`<p lang="el" style="text-transform:uppercase">ευφυΐα Νεράιδα</p>`)
+	check("uppercase in Greek keeps the dialytika and drops the tonos",
+		fmt.Sprint(has(gk, 0x03AA), has(gk, 0x0301), has(gk, 0x0386), has(gk, 0x0399)), "true false false false")
+	gkNone := dtDoc(`<p style="text-transform:uppercase">Νεράιδα</p>`)
+	check("and without the language the tonos stays",
+		fmt.Sprint(has(gkNone, 0x0386), has(gkNone, 0x03AA)), "true false")
 	// AND `full-width` COMBINES WITH A CASE (D910): `uppercase full-width`
 	// draws no narrow `A` where `uppercase` alone does.
 	wide := dtDoc(`<p style="text-transform:uppercase full-width">ab</p>`)

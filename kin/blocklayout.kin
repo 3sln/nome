@@ -4710,14 +4710,14 @@
           (set k (+ k 1))))
     (return 0)))
 
-(defn ^I32 bl-col-slices [^Cells tokens ^Cells boxes ^I32 reverse ^I32 sz]
+(defn ^I32 bl-col-slices [^Cells tokens ^Cells boxes ^I32 sz]
   (comment "D1351: whether a column's first item that cannot break is sliced")
   (comment "ITSELF (css-break-3 4.4) rather than the whole column: it is")
   (comment "taller than a page, so moving the column gains nothing, and the")
-  (comment "items after it then fragment as usual. Not reversed: a")
-  (comment "`column-reverse` continuation lays its items out again up to the")
-  (comment "cut one, and a slice has no place in that.")
-  (if (!= reverse 0) (return 0))
+  (comment "items after it then fragment as usual. B16: reversed too -- the")
+  (comment "visually first item of a `column-reverse` is its last, and its")
+  (comment "continuation, laid out up to it, shows it from the band's end")
+  (comment "(`bl-col-slice-in`).")
   (let [^I32 pageroom (bl-page-room tokens boxes)]
     (if (== pageroom (lu-none)) (return 0))
     (if (> sz pageroom) (return 1)))
@@ -4738,14 +4738,17 @@
 (defn ^I32 bl-col-slice-in [^:mut ^Cells frags ^Cells links ^Cells boxes
                             ^Cells kids ^Cells tokens ^:mut ^Cells kidbuf
                             ^I32 box ^I32 kmark ^I32 count ^I32 k0
-                            ^I32 cresumed ^I32 reverse]
+                            ^I32 cresumed ^I32 crev]
   (comment "D1351: a column continuation that resumes at an item an earlier")
   (comment "page sliced shows it from that slice's end: every row moves up")
   (comment "by it and the item shows the band from there. Answers how far")
-  (comment "(0 for no slice).")
-  (if (!= reverse 0) (return 0))
+  (comment "(0 for no slice). B16: in a `column-reverse` laid out again up to")
+  (comment "the cut item (`crev`) that item is the last row, drawn at the top.")
   (if (== count 0) (return 0))
-  (let [^I32 f0 (cells-at kidbuf kmark)
+  (let [^:mut ^I32 frow 0]
+   (if (!= crev 0)
+     (set frow (- count 1)))
+   (let [^I32 f0 (cells-at kidbuf (+ kmark (* frow 3)))
         ^I32 kb (fr-at frags f0 (ff-box))]
     (if (!= kb (bx-kid boxes kids box k0)) (return 0))
     (let [^I32 yin (bl-slice-in tokens boxes box kb k0 cresumed)]
@@ -4757,7 +4760,7 @@
               (set r (+ r 1)))))
       (let [^I32 fsize (fr-at frags f0 (ff-block-size))]
         (bl-band frags links f0 yin fsize))
-      (return yin))))
+      (return yin)))))
 
 (defn ^I32 bl-col-big [^:mut ^Cells frags ^:mut ^Cells links
                        ^:mut ^Cells results ^:mut ^Cells struts
@@ -4799,7 +4802,7 @@
       (cells-drop links gmark-l)
       (cells-drop results gmark-r)
       (if (> row 0)
-        (if (== (bl-col-slices tokens boxes reverse sz) 0)
+        (if (== (bl-col-slices tokens boxes sz) 0)
           (do (cells-drop kidbuf at)
               (return (bl-col-child boxes kids box kb)))))
       (bl-col-band frags links f y room)
@@ -4865,18 +4868,39 @@
                               (bl-col-keep kidbuf kmark (+ i 1) count)
                               (cells-drop kidbuf at))
                             (return (bl-col-child boxes kids box kb))))
-                      (if (== (bl-col-slices tokens boxes reverse sz) 1)
+                      (if (== (bl-col-slices tokens boxes sz) 1)
                         (do (comment "The trial is dropped: the box's last row")
                             (comment "is its placement (`rd-tokens`).")
                             (cells-drop frags gmark-f)
                             (cells-drop links gmark-l)
                             (cells-drop results gmark-r)
                             (bl-col-band frags links f y room)
-                            (cells-drop kidbuf (+ at 3))
+                            (if (!= reverse 0)
+                              (bl-col-keep kidbuf kmark i count)
+                              (cells-drop kidbuf (+ at 3)))
                             (return (bl-col-child boxes kids box kb))))
                       (return (fr-complete)))))))
           (set v (+ v 1))))
     (return (fr-complete))))
+
+;; B16: A REVERSED COLUMN'S CONTINUATION IS ONE OF TWO KINDS. Cut in visual
+;; order (one line, `bl-col-split`), it lays its items out again up to the cut
+;; one, which is drawn at the top; split into stacks of lines (D1349, a
+;; wrapping column with a height no page holds), it resumes at the first item
+;; of the first line left, as an unreversed column does -- each line is
+;; reversed along the main axis only. Only the second consumes height
+;; (`fr-consumed-set`), which is how a continuation tells them apart.
+(defn ^I32 bl-col-rev-visual [^Cells model ^Cells facts ^Cells tokens
+                              ^Cells boxes ^I32 box ^I32 reverse
+                              ^I32 cresumed]
+  (if (== reverse 0) (return 0))
+  (if (== cresumed 0) (return 0))
+  (if (!= (bm-at model box (bm-flex-wrap)) 0)
+    (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+      (if (== (af-at facts box (af-height-auto)) 0)
+        (if (> (bl-size-carried tokens boxes box) 0)
+          (return 0)))))
+  (return 1))
 
 (defn ^I32 bl-flex-col [^:mut ^Cells frags ^:mut ^Cells links
                         ^:mut ^Cells results ^:mut ^Cells struts
@@ -4900,15 +4924,17 @@
         ^I32 ebe (lu-clamp (bm-at model box (bm-edges-block-end)))
         ^I32 k0 (bl-col-resume tokens boxes box)
         ^I32 cresumed (bl-resumed tokens box)
+        ^I32 crev (bl-col-rev-visual model facts tokens boxes box reverse
+                                     cresumed)
         ^:mut ^I32 kend n
         ^:mut ^I32 count 0
         ^:mut ^I32 k k0]
     (comment "D1349: a `column-reverse` continuation lays out the children up")
     (comment "to and including the one it was cut at (`bl-col-split`).")
-    (if (!= reverse 0)
-      (if (== cresumed 1)
-        (do (set k 0)
-            (set kend (+ k0 1)))))
+    (comment "B16: not one whose lines were split (`bl-col-rev-visual`).")
+    (if (== crev 1)
+      (do (set k 0)
+          (set kend (+ k0 1))))
     (while (< k kend)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
             (if (== (af-at facts kid (af-flow)) 1)
@@ -5017,9 +5043,9 @@
                       (set wtall 1))
                     (set wi (+ wi 1))))
               (comment "D1351: an item taller than the room is a line of its")
-              (comment "own and breaks there (`wbig`, below) -- not in a")
-              (comment "`column-reverse`, which cannot resume a slice, and is")
-              (comment "sliced whole as before. And a continuation whose height")
+              (comment "own and breaks there (`wbig`, below), reversed or not")
+              (comment "(B16: the lines are cut in box order and the next page")
+              (comment "resumes at a line's first item). And a continuation whose height")
               (comment "is spent but whose items are not (css-break-3 4.4: the")
               (comment "content overflowing a box's size fragments too) still")
               (comment "splits while an item is taller than the room.")
@@ -5027,10 +5053,9 @@
                                           (bl-page-room tokens boxes) 0) 1)
                       (and (== wroom 1) (== wtall 1)))
                 (if (> wlen 0)
-                  (if (or (== reverse 0) (== wtall 0))
-                    (do (set wsplit 1)
-                        (set wroom 1)
-                        (set content wlen)))))))))
+                  (do (set wsplit 1)
+                      (set wroom 1)
+                      (set content wlen))))))))
       (comment "CD11: an auto-height column's main size is its lines' height")
       (comment "clamped by its own min/max height (`bl-flex-auto-main`). When")
       (comment "the clamp moves it, the line is resolved and placed again")
@@ -5086,7 +5111,7 @@
       (comment "sliced shows it from where that slice ended.")
       (if (> wfirst 0)
         (let [^I32 cyin (bl-col-slice-in frags links boxes kids tokens kidbuf
-                                         box kmark wfirst k0 cresumed reverse)]
+                                         box kmark wfirst k0 cresumed crev)]
           (if (> cyin 0)
             (if (== definite 0)
               (set content (- content cyin))))))

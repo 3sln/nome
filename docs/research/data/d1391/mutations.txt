@@ -1,0 +1,17 @@
+D1391 mutants, 8 of 8 RED. Each was baked into the generated Go of an engine
+copy (gen/go + host/go + kin/scripts/engine.go) and the engine run with a
+filter: `Greek` (1 check) or `B16` (12 checks). RED = fewer checks pass than
+run, or the run panics.
+
+greek-no-dialytika-gain  (state & 2) never true: no dialytika after a dropped tonos   engine: 0 of 1
+greek-lang-unmapped      usedtext no longer adds tt-lang-el for `el`                 engine: 0 of 1
+rev-visual-always        a reversed continuation always lays out 0..k0 (line splits too)  engine: 9 of 12
+rev-slicein-first-row    the reversed slice shift reads row 0, not the cut item's row     RED: panic in the column harness
+rev-split-slice-drops    bl-col-split keeps rows after a reversed slice as unreversed     engine: 10 of 12
+checkbox-line-height     checkbox/radio excluded from D1220's empty-box height again      engine: 9 of 12
+listbox-kind-off         a list box records kind 3 (drop-down, arrow)                     engine: 10 of 12
+listbox-bits-ignored     no selected row is filled                                        engine: 10 of 12
+
+The Greek tailoring's other branches (precomposed dialytika capital, the
+disjunctive eta, ypogegrammeni, combining marks consumed) are pinned by the
+casemaptest law `test-greek-uppercase-drops-accents` (bb unit).

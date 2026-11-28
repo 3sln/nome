@@ -138,6 +138,9 @@ func FlTextInset(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	if (to - from) == 4 {
 		return 0
 	}
+	if formvalue.FcListbox(nodes, attrs, text, el) > 0 {
+		return 128
+	}
 	if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagSelect() {
 		return 256
 	}

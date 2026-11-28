@@ -1400,7 +1400,12 @@ public static class Textfaces {
             // took the line's own metrics, so `height` was ignored.
             // Not one of CSS Display 3 Appendix B's elements (a form
             // control, a canvas, an iframe) nor a `button`, whose
-            // rendering is not CSS's alone.
+            // rendering is not CSS's alone -- EXCEPT A CHECKBOX OR RADIO
+            // BUTTON (B16): it has no text line either, so its border
+            // box is its own `height` (the form sheet's 13px), as a flex
+            // item's already was; it took the input's line height less
+            // its margins (8.9px at 13.333px). Its baseline is its
+            // bottom margin edge, as an empty inline-block's.
             if (el >= 0) {
                 if (Para.PaAtomicBox(boxes, b) == 1) {
                     if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) == 0) {
@@ -1410,7 +1415,7 @@ public static class Textfaces {
                             if (Sizing.SzIsAuto(abs) == 0) {
                                 asized = 1;
                             }
-                        } else if ((Boxtree.BxAt(boxes, b, Boxtree.BfCount()) == 0) && ((Tags.UnusualOf(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan())) == Tags.UnNone()) && (Dom.NodeAt(nodes, el, Dom.NfTag()) != Tags.TagButton()))) {
+                        } else if ((Boxtree.BxAt(boxes, b, Boxtree.BfCount()) == 0) && (((Tags.UnusualOf(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan())) == Tags.UnNone()) || ((Formvalue.FcType(nodes, attrs, text, el) == 19) || (Formvalue.FcType(nodes, attrs, text, el) == 20))) && (Dom.NodeAt(nodes, el, Dom.NfTag()) != Tags.TagButton()))) {
                             if (Sizing.SzIsAuto(abs) == 1) {
                                 abs = 0;
                             }

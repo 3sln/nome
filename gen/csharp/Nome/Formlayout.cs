@@ -119,6 +119,9 @@ public static class Formlayout {
         if ((to - from) == 4) {
             return 0;
         }
+        if (Formvalue.FcListbox(nodes, attrs, text, el) > 0) {
+            return 128;
+        }
         if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagSelect()) {
             return 256;
         }

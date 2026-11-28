@@ -2669,6 +2669,9 @@ pub fn ut_text_transform(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut cr
         if lang == 2 {
             mode += tt_lang_lt();
         }
+        if lang == 3 {
+            mode += tt_lang_el();
+        }
     }
     return mode;
 }

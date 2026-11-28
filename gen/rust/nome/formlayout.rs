@@ -128,6 +128,9 @@ pub fn fl_text_inset(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     if (to - from) == 4 {
         return 0;
     }
+    if fc_listbox(nodes, attrs, text, el) > 0 {
+        return 128;
+    }
     if node_at(nodes, el, nf_tag()) == tag_select() {
         return 256;
     }

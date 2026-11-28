@@ -252,6 +252,116 @@ public static class Formvalue {
         int rawSize = nome.Port.CellsLen(raw);
         return FcCopy(raw, 0, rawSize, @out, 1);
     }
+    public static int FcListbox(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfTag()) != Tags.TagSelect()) {
+            return 0;
+        }
+        int multiple = FcAttr(nodes, attrs, text, el, 6);
+        int size = FcAttr(nodes, attrs, text, el, 7);
+        int rows = 1;
+        if (multiple >= 0) {
+            rows = 4;
+        }
+        if (size >= 0) {
+            int v = FcInt(text, Dom.AttrAt(attrs, size, Dom.AfValue()), Dom.AttrAt(attrs, size, Dom.AfValueSpan()));
+            if ((v > 0) && (Dom.AttrAt(attrs, size, Dom.AfValueSpan()) > 0)) {
+                rows = v;
+            }
+        }
+        if (rows > 256) {
+            rows = 256;
+        }
+        if (multiple >= 0) {
+            return rows;
+        }
+        if (rows > 1) {
+            return rows;
+        }
+        return 0;
+    }
+    public static int FcListboxRows(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells @out) {
+        // A list box's shown text: its first `fc-listbox` items, one a row
+        // and the rows apart by U+000A (the form sheet's `white-space: pre`
+        // keeps them), an `optgroup` a header row of its `label` and its
+        // options indented under it; rows past the items hold U+00A0, so the
+        // box is as tall as its rows. Answers the selected rows as bits (row
+        // 0 the lowest; rows past 30 are not marked): every selected option
+        // with `multiple`, else the last one -- a list box selects nothing by
+        // default (4.10.7's selectedness setting is for a display size of 1).
+        nome.Port.CellsDrop(@out, 0);
+        int rows = FcListbox(nodes, attrs, text, el);
+        nome.Port.Cells stack = nome.Port.NewCells();
+        int multiple = FcAttr(nodes, attrs, text, el, 6);
+        int row = 0;
+        int bits = 0;
+        int bit = 1;
+        int lastbit = 0;
+        int kid = Dom.NodeAt(nodes, el, Dom.NfLast());
+        if (rows == 0) {
+            return 0;
+        }
+        while (kid >= 0) {
+            nome.Port.CellsPush(stack, kid);
+            kid = Dom.NodeAt(nodes, kid, Dom.NfPrev());
+        }
+        while ((nome.Port.CellsLen(stack) > 0) && (row < rows)) {
+            int last = nome.Port.CellsLen(stack) - 1;
+            int item = nome.Port.CellsAt(stack, last);
+            int tag = Dom.NodeAt(nodes, item, Dom.NfTag());
+            nome.Port.CellsDrop(stack, last);
+            if ((tag == Tags.TagOption()) || (tag == Tags.TagOptgroup())) {
+                if (row > 0) {
+                    nome.Port.CellsPush(@out, 10);
+                }
+                if (tag == Tags.TagOption()) {
+                    int up = Dom.NodeAt(nodes, item, Dom.NfParent());
+                    if (Dom.NodeAt(nodes, up, Dom.NfTag()) == Tags.TagOptgroup()) {
+                        nome.Port.CellsPush(@out, 32);
+                        nome.Port.CellsPush(@out, 32);
+                        nome.Port.CellsPush(@out, 32);
+                        nome.Port.CellsPush(@out, 32);
+                    }
+                    FcOptionText(nodes, attrs, text, item, @out);
+                    if (FcAttr(nodes, attrs, text, item, 3) >= 0) {
+                        if (row < 31) {
+                            lastbit = bit;
+                            if (multiple >= 0) {
+                                bits += bit;
+                            }
+                        }
+                    }
+                } else {
+                    int label = FcAttr(nodes, attrs, text, item, 5);
+                    int child = Dom.NodeAt(nodes, item, Dom.NfLast());
+                    if (label >= 0) {
+                        FcCopy(text, Dom.AttrAt(attrs, label, Dom.AfValue()), Dom.AttrAt(attrs, label, Dom.AfValueSpan()), @out, 1);
+                    }
+                    while (child >= 0) {
+                        nome.Port.CellsPush(stack, child);
+                        child = Dom.NodeAt(nodes, child, Dom.NfPrev());
+                    }
+                }
+                row += 1;
+                if (row < 31) {
+                    bit *= 2;
+                }
+            }
+        }
+        while (row < rows) {
+            if (row > 0) {
+                nome.Port.CellsPush(@out, 10);
+            }
+            nome.Port.CellsPush(@out, 160);
+            row += 1;
+        }
+        if (multiple < 0) {
+            return lastbit;
+        }
+        return bits;
+    }
     // EVERY OPTION'S LABEL (P8.9 CD23, HTML 15.5.15): a drop-down box is as
     // wide as its widest option, so the text pass measures each. Each label
     // goes into `out`, its start into `starts`; answers how many.
@@ -319,6 +429,10 @@ public static class Formvalue {
         int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
         int kind = FcType(nodes, attrs, text, el);
         if (tag == Tags.TagSelect()) {
+            if (FcListbox(nodes, attrs, text, el) > 0) {
+                FcListboxRows(nodes, attrs, text, el, @out);
+                return nome.Port.CellsLen(@out);
+            }
             int chosen = FcOption(nodes, attrs, text, el);
             return FcOptionText(nodes, attrs, text, chosen, @out);
         }

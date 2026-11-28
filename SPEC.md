@@ -2067,7 +2067,9 @@ where no page holds that item either, the item alone is sliced (css-break-3
 end and the items after it fragmenting as usual (D1351). A
 `column-reverse` container is cut the same way in visual order -- the
 unfragmented picture cut where the page ends, its continuation laying out
-the children up to the cut one -- and a wrapping column with no height to
+the children up to the cut one, its visually first item (its last child)
+sliced alone where no page holds it and shown from the band's end on the
+next page (B16) -- and a wrapping column with no height to
 wrap in is one line and breaks as one; a wrapping column whose height no page
 holds is collected into lines against the room left, as many lines as fit
 across go on the page, and the next fragment starts at the first item of the
@@ -2078,7 +2080,10 @@ own size (not shrunk to the room the lines are collected against), breaks
 against the room or, unable to, is sliced, and the lines after it start the
 next page; a continuation is no shorter than its tallest item, since an
 item's rest outlasting the column's height is overflow, which fragments too
-(D1351; `column-reverse` keeps slicing such a column). A `wrap-reverse` row breaks between its lines in
+(D1351). A reversed column split into stacks of lines is cut the same way, in
+box order, each line stacked from its foot, and its continuation resumes at the
+first item left, not at the children up to it (B16; only this split consumes
+height, which is how a continuation tells the two apart). A `wrap-reverse` row breaks between its lines in
 box order, as `wrap` does, each fragment stacking its own lines from its foot,
 and one `wrap-reverse` line no page holds splits its items as a `nowrap` one
 does (D1349). An absolutely positioned box of the initial
@@ -3102,7 +3107,16 @@ box's chain of inline ancestors (D935) stops at the first one that is not
 control's own child -- is set on the control's line, not on that of an
 inline-block around it (D1261, CSS 2.1 §10.8). A drop-down `select` is as wide
 as its widest option label, shaped in its own face and size, plus the room its
-arrow takes, at both its min- and its max-content (D1262, HTML §15.5.15). A flex or
+arrow takes, at both its min- and its max-content (D1262, HTML §15.5.15). A
+`select` with `multiple` or a display size above one is a list box (HTML
+§15.5.16; print has no multi-select drop-down, so `multiple size=1` is one): its
+first display-size items one a row (an `optgroup` a header row of its `label`,
+its options indented), rows past the items blank so the box is its rows' height,
+no drop-down arrow, and its selected options' rows filled #cecece behind their
+text -- every selected one with `multiple`, else the last, and none by default
+(B16). A checkbox or radio button on a line is its own `height` (the form
+sheet's 13px), its baseline its bottom margin edge, as an empty inline-block's
+(B16; it took the control's line height less its margins). A flex or
 grid container's children are its items, placed by its own layout; the line the
 text pass measures for that container never places one again (D1223).
 

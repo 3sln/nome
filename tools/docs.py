@@ -56,7 +56,7 @@ def table():
              '## Measured coverage', '',
              'The acceptance corpus is a document-level print comparison, not a CSS test-suite rate.',
              'Both acceptance modes passed 72/72 at D1205 without reference or tolerance changes.',
-             'The selected static WPT subset has 71/108 matches, 37 known differences and two',
+             'The selected static WPT subset has 72/108 matches, 36 known differences and two',
              'installed-font skips (B18); css-gcpm is suite-skipped (manual-only at the pinned commit).',
              'The resvg subset (`bb resvg`) matches 45 of its 67 SVG cases; every difference is',
              'listed in [the B18 findings](research/conformance-findings-2026-11.md).',

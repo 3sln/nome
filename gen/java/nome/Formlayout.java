@@ -119,6 +119,9 @@ public final class Formlayout {
         if ((to - from) == 4) {
             return 0;
         }
+        if (Formvalue.fcListbox(nodes, attrs, text, el) > 0) {
+            return 128;
+        }
         if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagSelect()) {
             return 256;
         }

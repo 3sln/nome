@@ -14,6 +14,7 @@ use crate::nome::featuretags::*;
 use crate::nome::fontfeatures::*;
 use crate::nome::fontmatch::*;
 use crate::nome::fontpick::*;
+use crate::nome::formvalue::*;
 use crate::nome::linebox::*;
 use crate::nome::lu::*;
 use crate::nome::metrics::*;
@@ -1424,7 +1425,12 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         // took the line's own metrics, so `height` was ignored.
         // Not one of CSS Display 3 Appendix B's elements (a form
         // control, a canvas, an iframe) nor a `button`, whose
-        // rendering is not CSS's alone.
+        // rendering is not CSS's alone -- EXCEPT A CHECKBOX OR RADIO
+        // BUTTON (B16): it has no text line either, so its border
+        // box is its own `height` (the form sheet's 13px), as a flex
+        // item's already was; it took the input's line height less
+        // its margins (8.9px at 13.333px). Its baseline is its
+        // bottom margin edge, as an empty inline-block's.
         if el >= 0 {
             if pa_atomic_box(boxes, b) == 1 {
                 if bm_at(model, b, bm_float()) == 0 {
@@ -1434,7 +1440,7 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         if sz_is_auto(abs) == 0 {
                             asized = 1;
                         }
-                    } else if (bx_at(boxes, b, bf_count()) == 0) && ((unusual_of(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span())) == un_none()) && (node_at(nodes, el, nf_tag()) != tag_button())) {
+                    } else if (bx_at(boxes, b, bf_count()) == 0) && (((unusual_of(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span())) == un_none()) || ((fc_type(nodes, attrs, text, el) == 19) || (fc_type(nodes, attrs, text, el) == 20))) && (node_at(nodes, el, nf_tag()) != tag_button())) {
                         if sz_is_auto(abs) == 1 {
                             abs = 0;
                         }

@@ -317,9 +317,7 @@
    "B16 (B18 triage): a soft hyphen taken in vertical-rl does not draw the same hyphen glyph, at the same place, as an explicit U+2010 before a <br>. 272 pixels."}
   {:test "css/css-text/text-transform/text-transform-tailoring-003.html",
    :suite "css-text",
-   :expect "fail",
-   :reason
-   "B16 (B18 triage): Greek uppercasing with lang=el drops accents but does not keep the diaeresis rules (css-text-3 2.1.1 language-sensitive mapping, Unicode SpecialCasing Greek): the uppercase forms differ from the reference's precomposed letters. 1228 pixels."}
+   :expect "pass"}
   {:test "css/css-text/word-break/auto-phrase/word-break-auto-phrase-001.html",
    :suite "css-text",
    :expect "fail",

@@ -207,6 +207,13 @@ func FpBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 				if kind == 6 {
 					checked = formlayout.FlLegend(boxes, kids, nodes, text, b)
 				}
+				if kind == 3 {
+					if formvalue.FcListbox(nodes, attrs, text, el) > 0 {
+						kind = 8
+						checked = formvalue.FcListbox(nodes, attrs, text, el)
+						fraction = formvalue.FcListboxRows(nodes, attrs, text, el, port.NewCells())
+					}
+				}
 				port.CellsPush(merged, b)
 				port.CellsPush(merged, 5)
 				port.CellsPush(merged, kind)
@@ -511,6 +518,21 @@ func FpPaint(radii *port.Cells, box int32, x int32, y int32, w int32, h int32, p
 							displaylist.DlPutFill(tape, 0, 0, valueEdge, path)
 						}
 						displaylist.DlPutUnclip(tape)
+					}
+				}
+			}
+			if kind == 8 {
+				var rowh int32 = (h - 128) / checked
+				var r int32 = 0
+				var bits int32 = fraction
+				if rowh > 0 {
+					for (r < checked) && (bits > 0) {
+						if (bits % 2) == 1 {
+							fpRect(path, x+64, (y+64)+(r*rowh), w-128, rowh)
+							displaylist.DlPutFill(tape, 0, 0, -3223858, path)
+						}
+						bits = bits / 2
+						r += 1
 					}
 				}
 			}

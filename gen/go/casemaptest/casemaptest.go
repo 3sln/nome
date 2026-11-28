@@ -226,3 +226,56 @@ func TestTheWidthTableIsTheUcds(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 1), 65504, "the cent sign widens")
 	port.AssertEq(t, port.CellsAt(out, 2), 12371, "and small ko is ko")
 }
+
+func greek(a int32, b int32, c int32, d int32, out *port.Cells, mode int32) int32 {
+	var cps *port.Cells = port.NewCells()
+	var modes *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var owned *port.Cells = port.NewCells()
+	var i int32 = 0
+	port.CellsPush(cps, a)
+	if b >= 0 {
+		port.CellsPush(cps, b)
+	}
+	if c >= 0 {
+		port.CellsPush(cps, c)
+	}
+	if d >= 0 {
+		port.CellsPush(cps, d)
+	}
+	for i < port.CellsLen(cps) {
+		port.CellsPush(modes, mode)
+		port.CellsPush(owner, i)
+		i += 1
+	}
+	return casemap.CmTransform(modes, cps, owner, out, owned)
+}
+
+func TestGreekUppercaseDropsAccents(t *testing.T) {
+	var el int32 = casemap.TtUppercase() + casemap.TtLangEl()
+	var out *port.Cells = port.NewCells()
+	port.AssertEq(t, greek(965, 912, 945, -1, out, el), 3, "υΐα is three")
+	port.AssertEq(t, port.CellsAt(out, 0), 933, "υ is Υ")
+	port.AssertEq(t, port.CellsAt(out, 1), 938, "ΐ is Ϊ, the tonos gone")
+	port.AssertEq(t, port.CellsAt(out, 2), 913, "α is Α")
+	port.AssertEq(t, greek(961, 940, 953, 948, out, el), 4, "ράιδ is four")
+	port.AssertEq(t, port.CellsAt(out, 1), 913, "ά is Α")
+	port.AssertEq(t, port.CellsAt(out, 2), 938, "and the iota after it takes a dialytika")
+	port.AssertEq(t, greek(929, 902, 921, 916, out, el), 4, "ΡΆΙΔ too")
+	port.AssertEq(t, port.CellsAt(out, 1), 913, "Ά is Α")
+	port.AssertEq(t, port.CellsAt(out, 2), 938, "and Ι after it is Ϊ")
+	port.AssertEq(t, greek(945, 953, -1, -1, out, el), 2, "αι is two")
+	port.AssertEq(t, port.CellsAt(out, 1), 921, "and an unaccented diphthong keeps Ι")
+	port.AssertEq(t, greek(942, -1, -1, -1, out, el), 1, "ή alone is one")
+	port.AssertEq(t, port.CellsAt(out, 0), 905, "and keeps its tonos, Ή")
+	port.AssertEq(t, greek(942, 964, -1, -1, out, el), 2, "ήτ is two")
+	port.AssertEq(t, port.CellsAt(out, 0), 919, "but in a word ή is Η")
+	port.AssertEq(t, greek(8115, -1, -1, -1, out, el), 2, "ᾳ is two")
+	port.AssertEq(t, port.CellsAt(out, 0), 913, "Α")
+	port.AssertEq(t, port.CellsAt(out, 1), 921, "and the subscript iota a capital Ι")
+	port.AssertEq(t, greek(945, 769, 953, -1, out, el), 2, "α U+0301 ι is two")
+	port.AssertEq(t, port.CellsAt(out, 0), 913, "the combining acute consumed")
+	port.AssertEq(t, port.CellsAt(out, 1), 938, "and passed to the iota as a dialytika")
+	port.AssertEq(t, greek(940, -1, -1, -1, out, casemap.TtUppercase()), 1, "without the language")
+	port.AssertEq(t, port.CellsAt(out, 0), 902, "ά is Ά")
+}

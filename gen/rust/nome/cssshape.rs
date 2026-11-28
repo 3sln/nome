@@ -210,6 +210,9 @@ pub(crate) fn cs_configs(boxes: &mut crate::port::Cells, nodes: &mut crate::port
             if language == 2 {
                 lang = 32;
             }
+            if language == 3 {
+                lang = 48;
+            }
             let styled: i32 = ff_style_from(t, rows, memo, face, oe, spacing, script_tag, defaults, want);
             let mut caps: i32 = 0;
             let mut position: i32 = 0;

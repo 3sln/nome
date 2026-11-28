@@ -2652,6 +2652,9 @@ public final class Usedtext {
             if (lang == 2) {
                 mode += Casemap.ttLangLt();
             }
+            if (lang == 3) {
+                mode += Casemap.ttLangEl();
+            }
         }
         return mode;
     }

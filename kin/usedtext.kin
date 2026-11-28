@@ -116,7 +116,8 @@
                                 ln-hy-none ln-hy-manual ln-hy-auto]]
             [nome.casemap :refer [tt-none tt-uppercase tt-lowercase
                                   tt-capitalize tt-full-width
-                                  tt-full-size-kana tt-lang-tr tt-lang-lt]]
+                                  tt-full-size-kana tt-lang-tr tt-lang-lt
+                                  tt-lang-el]]
             [nome.border :refer [bd-none bd-hidden bd-dotted bd-dashed
                                  bd-solid bd-double bd-groove bd-ridge
                                  bd-inset bd-outset]]
@@ -1567,7 +1568,8 @@
                                        (kwt-special-casing))]
         (if (== lang 0) (set mode (+ mode (tt-lang-tr))))
         (if (== lang 1) (set mode (+ mode (tt-lang-tr))))
-        (if (== lang 2) (set mode (+ mode (tt-lang-lt))))))
+        (if (== lang 2) (set mode (+ mode (tt-lang-lt))))
+        (if (== lang 3) (set mode (+ mode (tt-lang-el))))))
     (return mode)))
 
 ;; ------------------------------------------------------------- box keywords

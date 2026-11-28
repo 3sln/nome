@@ -35,7 +35,7 @@
           "full-width" "full-size-kana"]
          [unicode-bidi "normal" "embed" "isolate" "bidi-override"
           "isolate-override" "plaintext"]
-         [special-casing "tr" "az" "lt"]
+         [special-casing "tr" "az" "lt" "el"]
          [hyphen-language "en" "de" "fr" "es" "it" "nl" "pt" "da" "sv" "hu" "tr"]
          [lang-attr "lang"]
          [float-side "left" "right" "footnote" "-nome-column-footnote"]
@@ -123,7 +123,7 @@
 (defn ^:pub ^I32 kwt-text-transform [] (return 5))
 (defn ^:pub ^I32 kwt-unicode-bidi [] (return 6))
 ;; `tr` and `az` take SpecialCasing's Turkish rules, `lt` its Lithuanian
-;; ones (D911).
+;; ones (D911), `el` CLDR's Greek uppercase (B16).
 (defn ^:pub ^I32 kwt-special-casing [] (return 7))
 (defn ^:pub ^I32 kwt-hyphen-language [] (return 8))
 (defn ^:pub ^I32 kwt-lang-attr [] (return 9))

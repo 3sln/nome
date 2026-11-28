@@ -123,7 +123,8 @@
             (if (< oe 0) (set oe el))
             (let [^I32 language (ut-primary-lang nodes attrs text oe (kwt-special-casing))]
               (if (or (== language 0) (== language 1)) (set lang 16))
-              (if (== language 2) (set lang 32)))
+              (if (== language 2) (set lang 32))
+              (if (== language 3) (set lang 48)))
             (let [^I32 styled (ff-style-from t rows memo face oe spacing script-tag defaults want)
                   ^:mut ^I32 caps 0 ^:mut ^I32 position 0 ^:mut ^I32 q 0]
               (if (> (cells-len want) (cells-len defaults)) (ff-canonical want))
