@@ -12,17 +12,20 @@
             [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-drop bytes-len bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
-            [nome.svgdata :refer [sn-filter sn-image-rendering sn-mix-blend-mode sn-isolation sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
+            [nome.svgdata :refer [sn-paint-order sn-vector-effect sn-transform-origin sn-markers sn-normal sn-non-scaling-stroke sn-filter sn-image-rendering sn-mix-blend-mode sn-isolation sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
             [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
             [nome.csstokens :refer [css-tokenize ct-whitespace ct-comment ct-ident]]
-            [nome.cssvalues :refer [parse-color alpha-one]]
+            [nome.cssvalues :refer [ck-rgba alpha-one]]
             [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-prop df-value df-value-end df-next df-important]]
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defn ^:pub ^I32 ss-stride [] (return 58))
+(defn ^:pub ^I32 ss-stride [] (return 61))
 (defn ^:pub ^I32 ss-prop [^I32 i]
+  (if (== i 58) (return (sn-paint-order)))
+  (if (== i 59) (return (sn-vector-effect)))
+  (if (== i 60) (return (sn-transform-origin)))
   (if (== i 57) (return (sn-filter)))
   (if (== i 56) (return (sn-image-rendering)))
   (if (== i 54) (return (sn-mix-blend-mode)))
@@ -72,6 +75,8 @@
   (return -1))
 (defn ^:pub ^I32 ss-current [] (return 2147483646))
 (defn ^:pub ^I32 ss-default [^I32 p]
+  (if (== p 58) (return 123))
+  (if (>= p 59) (return 0))
   (if (== p 52) (return 2))
   (if (>= p 45) (return 0))
   (if (>= p 32) (return (sx-default p)))
@@ -80,6 +85,7 @@
   (if (== p 3) (return 1024)) (if (== p 7) (return 262144))
   (if (== p 8) (return -1)) (return 0))
 (defn ^I32 ss-inherited [^I32 p]
+  (if (>= p 59) (return 0))
   (if (== p 57) (return 0))
   (if (and (>= p 54) (<= p 55)) (return 0))
   (if (and (>= p 50) (<= p 52)) (return 0))
@@ -95,6 +101,35 @@
       (if (== end (blob-len b)) (return v))
       (if (and (== (+ end 1) (blob-len b)) (== (blob-u8 b end) 37)) (return (vp-div (i64 v) (i64 100))))))
   (return fallback))
+(defn ^I32 ss-order-word [^Blob b ^I32 at ^I32 n]
+  (if (== (sd-fold-is b at n (sn-fill)) 1) (return 1))
+  (if (== (sd-fold-is b at n (sn-stroke)) 1) (return 2))
+  (if (== (sd-fold-is b at n (sn-markers)) 1) (return 3))
+  (return 0))
+;; B17, SVG 2 13.8 `paint-order`: normal | [fill || stroke || markers], as three
+;; decimal digits in painting order (fill 1, stroke 2, markers 3; normal 123).
+;; Omitted components follow in their default order.
+(defn ^:pub ^I32 ss-paint-order [^Blob b]
+  (if (== (ss-word b (sn-normal)) 1) (return 123))
+  (let [^:mut ^I32 at 0 ^:mut ^I32 code 0 ^:mut ^I32 seen 0 ^:mut ^I32 count 0 ^:mut ^I32 k 1]
+    (while (< at (blob-len b))
+      (do (while (and (< at (blob-len b)) (== (sd-white (blob-u8 b at)) 1)) (set at (+ at 1)))
+          (if (< at (blob-len b))
+            (let [^:mut ^I32 end at]
+              (while (and (< end (blob-len b)) (== (sd-white (blob-u8 b end)) 0)) (set end (+ end 1)))
+              (let [^I32 w (ss-order-word b at (- end at)) ^:mut ^I32 bit 1]
+                (if (== w 0) (return (vp-error)))
+                (if (== w 2) (set bit 2)) (if (== w 3) (set bit 4))
+                (if (!= (rem (quot seen bit) 2) 0) (return (vp-error)))
+                (set seen (+ seen bit)) (set code (+ (* code 10) w)) (set count (+ count 1)))
+              (set at end)))))
+    (if (== count 0) (return (vp-error)))
+    (while (<= k 3)
+      (let [^:mut ^I32 bit 1]
+        (if (== k 2) (set bit 2)) (if (== k 3) (set bit 4))
+        (if (== (rem (quot seen bit) 2) 0) (do (set code (+ (* code 10) k)) (set seen (+ seen bit))))
+        (set k (+ k 1))))
+    (return code)))
 (defn ^:pub ^I32 ss-decode [^Blob b ^I32 p ^I32 parent ^:mut ^Cells dash]
   (comment "One scalar or a dash sequence. vp-error is invalid, never paint.")
   (if (== (ss-word b (sn-inherit)) 1) (return parent))
@@ -102,6 +137,11 @@
   (if (== (ss-word b (sn-unset)) 1)
     (do (if (== (ss-inherited p) 1) (return parent)) (return (ss-default p))))
   (if (== p 57) (do (if (== (ss-word b (sn-none)) 1) (return 0)) (return 1)))
+  (if (== p 58) (return (ss-paint-order b)))
+  (if (== p 59)
+    (do (if (== (ss-word b (sn-non-scaling-stroke)) 1) (return 1))
+        (if (== (ss-word b (sn-none)) 1) (return 0)) (return (vp-error))))
+  (if (== p 60) (do (if (== (blob-len b) 0) (return (vp-error))) (return 1)))
   (if (== p 56) (let [^I32 mode (ir-mode b 0 (blob-len b))] (if (< mode 0) (return (vp-error))) (if (and (== mode 0) (> parent 0)) (return 3)) (return mode)))
   (if (or (== p 54) (== p 55))
     (let [^:mut ^I32 mode (bv-mode b 0 (blob-len b))]
@@ -130,8 +170,8 @@
           (if (and (== (blob-u8 b 0) 117) (== (blob-u8 b 3) 40)) (return 65536)))
         (let [^Cells alpha-tokens (new-cells) ^Cells alpha-rgba (new-cells)]
           (css-tokenize alpha-tokens b)
-          (pc-parse alpha-rgba (new-cells) (new-cells) (new-cells) (new-cells) b alpha-tokens)
-          (if (!= (cells-len alpha-rgba) 4) (return (vp-error)))
+          (if (!= (pc-parse alpha-rgba (new-cells) (new-cells) (new-cells) (new-cells) b alpha-tokens) (ck-rgba)) (return (vp-error)))
+          (if (< (cells-len alpha-rgba) 4) (return (vp-error)))
           (return (vp-div (* (i64 (cells-at alpha-rgba 3)) (i64 65536)) (i64 (alpha-one)))))))
   (if (and (or (or (== p 1) (== p 2)) (== p 27)) (>= (blob-len b) 5))
     (if (and (== (blob-u8 b 0) 117) (== (blob-u8 b 3) 40)) (return 1)))
@@ -145,10 +185,11 @@
         (if (== (ss-word b (sn-current-color)) 1) (do (if (== p 0) (return parent)) (return (ss-current))))
         (let [^Cells tokens (new-cells) ^Cells rgba (new-cells)]
           (css-tokenize tokens b)
-          (if (== p 22)
-            (parse-color rgba (new-cells) (new-cells) (new-cells) (new-cells) b tokens)
-            (pc-parse rgba (new-cells) (new-cells) (new-cells) (new-cells) b tokens))
-          (if (!= (cells-len rgba) 4) (return (vp-error)))
+          (comment "B17: hsl()/hwb() and a colour with a percentage or missing")
+          (comment "component answer the long ck-rgba form (cells 0-3 are still")
+          (comment "the bytes and alpha); the kind, not the length, is the test.")
+          (if (!= (pc-parse rgba (new-cells) (new-cells) (new-cells) (new-cells) b tokens) (ck-rgba)) (return (vp-error)))
+          (if (< (cells-len rgba) 4) (return (vp-error)))
           (if (and (== p 22) (!= (cells-at rgba 3) (alpha-one)))
             (if (== p 22)
               (let [^:mut ^I32 a (vp-div (* (i64 (cells-at rgba 3)) (i64 255)) (i64 (alpha-one)))]
@@ -315,7 +356,7 @@
                 (set context (cells-at out 33)))
              (let [^I32 decoded (ss-decode (bytes-blob raw) p context dash)]
               (if (!= decoded (vp-error))
-                (do (set v decoded) (if (and (or (or (or (== p 57) (== p 50)) (and (>= p 45) (<= p 47))) (or (or (== p 8) (== p 27)) (or (== p 1) (== p 2)))) (== v 1)) (if (== p 8) (set v at) (set v (+ at 1))))))))))
+                (do (set v decoded) (if (and (or (or (or (or (== p 57) (== p 60)) (== p 50)) (and (>= p 45) (<= p 47))) (or (or (== p 8) (== p 27)) (or (== p 1) (== p 2)))) (== v 1)) (if (== p 8) (set v at) (set v (+ at 1))))))))))
         (cells-push out v) (set p (+ p 1))))
     (comment "Carry resolved dash numbers across source-asset boundaries.")
     (if (and (== inherit-dash 1) (> (cells-len parent) (ss-stride)))

@@ -6,9 +6,18 @@ namespace nome;
 
 public static class Svgstyle {
     public static int SsStride() {
-        return 58;
+        return 61;
     }
     public static int SsProp(int i) {
+        if (i == 58) {
+            return Svgdata.SnPaintOrder();
+        }
+        if (i == 59) {
+            return Svgdata.SnVectorEffect();
+        }
+        if (i == 60) {
+            return Svgdata.SnTransformOrigin();
+        }
         if (i == 57) {
             return Svgdata.SnFilter();
         }
@@ -153,6 +162,12 @@ public static class Svgstyle {
         return 2147483646;
     }
     public static int SsDefault(int p) {
+        if (p == 58) {
+            return 123;
+        }
+        if (p >= 59) {
+            return 0;
+        }
         if (p == 52) {
             return 2;
         }
@@ -180,6 +195,9 @@ public static class Svgstyle {
         return 0;
     }
     internal static int SsInherited(int p) {
+        if (p >= 59) {
+            return 0;
+        }
         if (p == 57) {
             return 0;
         }
@@ -216,6 +234,75 @@ public static class Svgstyle {
         }
         return fallback;
     }
+    internal static int SsOrderWord(byte[] b, int at, int n) {
+        if (Svgdata.SdFoldIs(b, at, n, Svgdata.SnFill()) == 1) {
+            return 1;
+        }
+        if (Svgdata.SdFoldIs(b, at, n, Svgdata.SnStroke()) == 1) {
+            return 2;
+        }
+        if (Svgdata.SdFoldIs(b, at, n, Svgdata.SnMarkers()) == 1) {
+            return 3;
+        }
+        return 0;
+    }
+    public static int SsPaintOrder(byte[] b) {
+        if (SsWord(b, Svgdata.SnNormal()) == 1) {
+            return 123;
+        }
+        int at = 0;
+        int code = 0;
+        int seen = 0;
+        int count = 0;
+        int k = 1;
+        while (at < nome.Port.BlobLen(b)) {
+            while ((at < nome.Port.BlobLen(b)) && (Svgdata.SdWhite(nome.Port.BlobU8(b, at)) == 1)) {
+                at += 1;
+            }
+            if (at < nome.Port.BlobLen(b)) {
+                int end = at;
+                while ((end < nome.Port.BlobLen(b)) && (Svgdata.SdWhite(nome.Port.BlobU8(b, end)) == 0)) {
+                    end += 1;
+                }
+                int w = SsOrderWord(b, at, end - at);
+                int bit = 1;
+                if (w == 0) {
+                    return Vectorpath.VpError();
+                }
+                if (w == 2) {
+                    bit = 2;
+                }
+                if (w == 3) {
+                    bit = 4;
+                }
+                if (((seen / bit) % 2) != 0) {
+                    return Vectorpath.VpError();
+                }
+                seen += bit;
+                code = (code * 10) + w;
+                count += 1;
+                at = end;
+            }
+        }
+        if (count == 0) {
+            return Vectorpath.VpError();
+        }
+        while (k <= 3) {
+            int bit = 1;
+            if (k == 2) {
+                bit = 2;
+            }
+            if (k == 3) {
+                bit = 4;
+            }
+            if (((seen / bit) % 2) == 0) {
+                code = (code * 10) + k;
+                seen += bit;
+            }
+            k += 1;
+        }
+        return code;
+    }
     public static int SsDecode(byte[] b, int p, int parent, nome.Port.Cells dash) {
         // One scalar or a dash sequence. vp-error is invalid, never paint.
         if (SsWord(b, Svgdata.SnInherit()) == 1) {
@@ -236,6 +323,24 @@ public static class Svgstyle {
         if (p == 57) {
             if (SsWord(b, Svgdata.SnNone()) == 1) {
                 return 0;
+            }
+            return 1;
+        }
+        if (p == 58) {
+            return SsPaintOrder(b);
+        }
+        if (p == 59) {
+            if (SsWord(b, Svgdata.SnNonScalingStroke()) == 1) {
+                return 1;
+            }
+            if (SsWord(b, Svgdata.SnNone()) == 1) {
+                return 0;
+            }
+            return Vectorpath.VpError();
+        }
+        if (p == 60) {
+            if (nome.Port.BlobLen(b) == 0) {
+                return Vectorpath.VpError();
             }
             return 1;
         }
@@ -323,8 +428,10 @@ public static class Svgstyle {
             nome.Port.Cells alphaTokens = nome.Port.NewCells();
             nome.Port.Cells alphaRgba = nome.Port.NewCells();
             Csstokens.CssTokenize(alphaTokens, b);
-            Paintcolor.PcParse(alphaRgba, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, alphaTokens);
-            if (nome.Port.CellsLen(alphaRgba) != 4) {
+            if (Paintcolor.PcParse(alphaRgba, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, alphaTokens) != Cssvalues.CkRgba()) {
+                return Vectorpath.VpError();
+            }
+            if (nome.Port.CellsLen(alphaRgba) < 4) {
                 return Vectorpath.VpError();
             }
             return Vectorpath.VpDiv(((long) nome.Port.CellsAt(alphaRgba, 3)) * ((long) 65536), (long) Cssvalues.AlphaOne());
@@ -368,12 +475,13 @@ public static class Svgstyle {
             nome.Port.Cells tokens = nome.Port.NewCells();
             nome.Port.Cells rgba = nome.Port.NewCells();
             Csstokens.CssTokenize(tokens, b);
-            if (p == 22) {
-                Cssvalues.ParseColor(rgba, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, tokens);
-            } else {
-                Paintcolor.PcParse(rgba, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, tokens);
+            // B17: hsl()/hwb() and a colour with a percentage or missing
+            // component answer the long ck-rgba form (cells 0-3 are still
+            // the bytes and alpha); the kind, not the length, is the test.
+            if (Paintcolor.PcParse(rgba, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, tokens) != Cssvalues.CkRgba()) {
+                return Vectorpath.VpError();
             }
-            if (nome.Port.CellsLen(rgba) != 4) {
+            if (nome.Port.CellsLen(rgba) < 4) {
                 return Vectorpath.VpError();
             }
             if ((p == 22) && (nome.Port.CellsAt(rgba, 3) != Cssvalues.AlphaOne())) {
@@ -779,7 +887,7 @@ public static class Svgstyle {
                 int decoded = SsDecode(nome.Port.BytesBlob(raw), p, context, dash);
                 if (decoded != Vectorpath.VpError()) {
                     v = decoded;
-                    if (((((p == 57) || (p == 50)) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1)) {
+                    if ((((((p == 57) || (p == 60)) || (p == 50)) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1)) {
                         if (p == 8) {
                             v = at;
                         } else {

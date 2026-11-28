@@ -355,14 +355,15 @@ pub(crate) fn st_fan_out(fill: i32, mut out: &mut Vec<u8>) -> i32 {
 fn test_svg_same_source_instances_share_their_source_but_charge_its_size() {
     // D1221: a same-source <use> referent is the scope already unpacked and is not copied, but each
     // instance is still charged its source's size, so where the budget falls is unchanged: 1110 instances
-    // charged size + style variant + 256 Ki overhead fit with 950 filler groups and not with 1000 (each filler group adds 362 source cells and more style variant)
+    // charged size + style variant + 256 Ki overhead fit with 900 filler groups and not with 950 (each filler group adds its source cells and six style cells a property;
+    // B17 grew the style record from 58 to 61 cells a node, which moved the edge from 950-1000 to 900-920)
     let small: &mut Vec<u8> = &mut Vec::<u8>::new();
     let large: &mut Vec<u8> = &mut Vec::<u8>::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let refused: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    st_fan_out(950, small);
-    st_fan_out(1000, large);
+    st_fan_out(900, small);
+    st_fan_out(950, large);
     crate::port::assert_eq(st_draw(&(small)[..], 6400, 6400, tape), 1, "the fan-out fits the budget");
     st_colours(tape, colours);
     crate::port::assert_eq(crate::port::cells_len(colours), 1000, "every shared instance draws its rect");

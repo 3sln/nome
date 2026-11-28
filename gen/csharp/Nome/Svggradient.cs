@@ -16,6 +16,13 @@ public static class Svggradient {
             return -1;
         }
         start += 1;
+        // B17: the reference ends at its url()'s close, a quote or a space,
+        // so a paint with a fallback (`url(#g) green`) still finds #g.
+        int stop = start;
+        while ((stop < end) && (((nome.Port.BlobU8(raw, stop) != 41) && (nome.Port.BlobU8(raw, stop) != 39)) && ((nome.Port.BlobU8(raw, stop) != 34) && (nome.Port.BlobU8(raw, stop) > 32)))) {
+            stop += 1;
+        }
+        end = stop;
         while ((end > start) && (((nome.Port.BlobU8(raw, end - 1) == 41) || (nome.Port.BlobU8(raw, end - 1) == 39)) || ((nome.Port.BlobU8(raw, end - 1) == 34) || (nome.Port.BlobU8(raw, end - 1) == 32)))) {
             end -= 1;
         }
@@ -105,6 +112,51 @@ public static class Svggradient {
         nome.Port.CellsPush(stops, -16777216 + rgb);
         nome.Port.CellsPush(stops, a);
         return 0;
+    }
+    internal static int GrChannel(int c0, int c1, int k) {
+        int l0 = Convert.CvSrgbToLinear(Vectorpath.VpDiv(((long) c0) * ((long) 16777216), (long) 255));
+        int l1 = Convert.CvSrgbToLinear(Vectorpath.VpDiv(((long) c1) * ((long) 16777216), (long) 255));
+        int l = l0 + Vectorpath.VpDiv(((long) (l1 - l0)) * ((long) k), (long) 16);
+        int c = Vectorpath.VpDiv(((long) Convert.CvSrgbFromLinear(l)) * ((long) 255), (long) 16777216);
+        if (c < 0) {
+            c = 0;
+        }
+        if (c > 255) {
+            c = 255;
+        }
+        return c;
+    }
+    internal static int GrLinearRgb(nome.Port.Cells stops, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        int i = 0;
+        int n = nome.Port.CellsLen(stops);
+        while (i < n) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(stops, i));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(stops, i + 1));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(stops, i + 2));
+            if ((i + 3) < n) {
+                int t0 = nome.Port.CellsAt(stops, i);
+                int t1 = nome.Port.CellsAt(stops, i + 3);
+                int a0 = nome.Port.CellsAt(stops, i + 2);
+                int a1 = nome.Port.CellsAt(stops, i + 5);
+                int c0 = nome.Port.CellsAt(stops, i + 1) + 16777216;
+                int c1 = nome.Port.CellsAt(stops, i + 4) + 16777216;
+                int k = 1;
+                if (t1 > t0) {
+                    while (k < 16) {
+                        int r = GrChannel(c0 / 65536, c1 / 65536, k);
+                        int g = GrChannel((c0 / 256) % 256, (c1 / 256) % 256, k);
+                        int b = GrChannel(c0 % 256, c1 % 256, k);
+                        nome.Port.CellsPush(@out, t0 + (((t1 - t0) * k) / 16));
+                        nome.Port.CellsPush(@out, -16777216 + ((r * 65536) + ((g * 256) + b)));
+                        nome.Port.CellsPush(@out, a0 + (((a1 - a0) * k) / 16));
+                        k += 1;
+                    }
+                }
+            }
+            i += 3;
+        }
+        return 1;
     }
     public static int GrSpread(int t, int method) {
         int v = t % 65536;
@@ -372,19 +424,33 @@ public static class Svggradient {
         if (nome.Port.CellsLen(stops) > 768) {
             return 0;
         }
+        nome.Port.Cells own = nome.Port.NewCells();
+        nome.Port.Cells dense = nome.Port.NewCells();
+        Svgstyle.SsSourceCompute(nodes, styles, values, nome.Port.CellsAt(chain, 0), own);
+        if ((nome.Port.CellsLen(own) > 53) && (nome.Port.CellsAt(own, 53) == 1)) {
+            GrLinearRgb(stops, dense);
+        }
+        if ((nome.Port.CellsLen(dense) == 0) || (nome.Port.CellsLen(dense) > 768)) {
+            nome.Port.CellsDrop(dense, 0);
+            i = 0;
+            while (i < nome.Port.CellsLen(stops)) {
+                nome.Port.CellsPush(dense, nome.Port.CellsAt(stops, i));
+                i += 1;
+            }
+        }
         // Pad endpoints are explicit; a single stop is a constant function.
-        nome.Port.CellsPush(@out, 2 + (nome.Port.CellsLen(stops) / 3));
+        nome.Port.CellsPush(@out, 2 + (nome.Port.CellsLen(dense) / 3));
         nome.Port.CellsPush(@out, 0);
-        nome.Port.CellsPush(@out, nome.Port.CellsAt(stops, 1));
-        nome.Port.CellsPush(@out, nome.Port.CellsAt(stops, 2));
+        nome.Port.CellsPush(@out, nome.Port.CellsAt(dense, 1));
+        nome.Port.CellsPush(@out, nome.Port.CellsAt(dense, 2));
         i = 0;
-        while (i < nome.Port.CellsLen(stops)) {
-            nome.Port.CellsPush(@out, nome.Port.CellsAt(stops, i));
+        while (i < nome.Port.CellsLen(dense)) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(dense, i));
             i += 1;
         }
         nome.Port.CellsPush(@out, 65536);
-        nome.Port.CellsPush(@out, nome.Port.CellsAt(stops, nome.Port.CellsLen(stops) - 2));
-        nome.Port.CellsPush(@out, nome.Port.CellsAt(stops, nome.Port.CellsLen(stops) - 1));
+        nome.Port.CellsPush(@out, nome.Port.CellsAt(dense, nome.Port.CellsLen(dense) - 2));
+        nome.Port.CellsPush(@out, nome.Port.CellsAt(dense, nome.Port.CellsLen(dense) - 1));
         nome.Port.Cells domain = nome.Port.NewCells();
         if (spread == 0) {
             nome.Port.CellsPush(domain, 0);

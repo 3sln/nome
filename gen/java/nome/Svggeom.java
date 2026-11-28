@@ -349,6 +349,19 @@ public final class Svggeom {
         }
         return 1;
     }
+    public static int vgArcFit(nome.Port.Cells p, int x, int y, int rx, int ry, int rotation, int large, int sweep, int ex, int ey, int tolerance) {
+        int budget = tolerance;
+        if (budget < 1) {
+            budget = 1;
+        }
+        while (budget <= 65536) {
+            if (vgArc(p, x, y, rx, ry, rotation, large, sweep, ex, ey, budget) == 1) {
+                return 1;
+            }
+            budget *= 2;
+        }
+        return 0;
+    }
     public static int vgSectionStable(nome.Port.Cells p, int cx, int cy, int rx, int ry, int co, int si, int ax, int ay, int bx, int by, int sweep, int large, int radius, int numeric, int tolerance, int depth) {
         if (depth > 16) {
             return 0;

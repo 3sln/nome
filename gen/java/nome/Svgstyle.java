@@ -6,9 +6,18 @@ package nome;
 
 public final class Svgstyle {
     public static int ssStride() {
-        return 58;
+        return 61;
     }
     public static int ssProp(int i) {
+        if (i == 58) {
+            return Svgdata.snPaintOrder();
+        }
+        if (i == 59) {
+            return Svgdata.snVectorEffect();
+        }
+        if (i == 60) {
+            return Svgdata.snTransformOrigin();
+        }
         if (i == 57) {
             return Svgdata.snFilter();
         }
@@ -153,6 +162,12 @@ public final class Svgstyle {
         return 2147483646;
     }
     public static int ssDefault(int p) {
+        if (p == 58) {
+            return 123;
+        }
+        if (p >= 59) {
+            return 0;
+        }
         if (p == 52) {
             return 2;
         }
@@ -180,6 +195,9 @@ public final class Svgstyle {
         return 0;
     }
     public static int ssInherited(int p) {
+        if (p >= 59) {
+            return 0;
+        }
         if (p == 57) {
             return 0;
         }
@@ -216,6 +234,75 @@ public final class Svgstyle {
         }
         return fallback;
     }
+    public static int ssOrderWord(byte[] b, int at, int n) {
+        if (Svgdata.sdFoldIs(b, at, n, Svgdata.snFill()) == 1) {
+            return 1;
+        }
+        if (Svgdata.sdFoldIs(b, at, n, Svgdata.snStroke()) == 1) {
+            return 2;
+        }
+        if (Svgdata.sdFoldIs(b, at, n, Svgdata.snMarkers()) == 1) {
+            return 3;
+        }
+        return 0;
+    }
+    public static int ssPaintOrder(byte[] b) {
+        if (ssWord(b, Svgdata.snNormal()) == 1) {
+            return 123;
+        }
+        int at = 0;
+        int code = 0;
+        int seen = 0;
+        int count = 0;
+        int k = 1;
+        while (at < nome.Port.blobLen(b)) {
+            while ((at < nome.Port.blobLen(b)) && (Svgdata.sdWhite(nome.Port.blobU8(b, at)) == 1)) {
+                at += 1;
+            }
+            if (at < nome.Port.blobLen(b)) {
+                int end = at;
+                while ((end < nome.Port.blobLen(b)) && (Svgdata.sdWhite(nome.Port.blobU8(b, end)) == 0)) {
+                    end += 1;
+                }
+                int w = ssOrderWord(b, at, end - at);
+                int bit = 1;
+                if (w == 0) {
+                    return Vectorpath.vpError();
+                }
+                if (w == 2) {
+                    bit = 2;
+                }
+                if (w == 3) {
+                    bit = 4;
+                }
+                if (((seen / bit) % 2) != 0) {
+                    return Vectorpath.vpError();
+                }
+                seen += bit;
+                code = (code * 10) + w;
+                count += 1;
+                at = end;
+            }
+        }
+        if (count == 0) {
+            return Vectorpath.vpError();
+        }
+        while (k <= 3) {
+            int bit = 1;
+            if (k == 2) {
+                bit = 2;
+            }
+            if (k == 3) {
+                bit = 4;
+            }
+            if (((seen / bit) % 2) == 0) {
+                code = (code * 10) + k;
+                seen += bit;
+            }
+            k += 1;
+        }
+        return code;
+    }
     public static int ssDecode(byte[] b, int p, int parent, nome.Port.Cells dash) {
         // One scalar or a dash sequence. vp-error is invalid, never paint.
         if (ssWord(b, Svgdata.snInherit()) == 1) {
@@ -236,6 +323,24 @@ public final class Svgstyle {
         if (p == 57) {
             if (ssWord(b, Svgdata.snNone()) == 1) {
                 return 0;
+            }
+            return 1;
+        }
+        if (p == 58) {
+            return ssPaintOrder(b);
+        }
+        if (p == 59) {
+            if (ssWord(b, Svgdata.snNonScalingStroke()) == 1) {
+                return 1;
+            }
+            if (ssWord(b, Svgdata.snNone()) == 1) {
+                return 0;
+            }
+            return Vectorpath.vpError();
+        }
+        if (p == 60) {
+            if (nome.Port.blobLen(b) == 0) {
+                return Vectorpath.vpError();
             }
             return 1;
         }
@@ -323,8 +428,10 @@ public final class Svgstyle {
             nome.Port.Cells alphaTokens = nome.Port.newCells();
             nome.Port.Cells alphaRgba = nome.Port.newCells();
             Csstokens.cssTokenize(alphaTokens, b);
-            Paintcolor.pcParse(alphaRgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, alphaTokens);
-            if (nome.Port.cellsLen(alphaRgba) != 4) {
+            if (Paintcolor.pcParse(alphaRgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, alphaTokens) != Cssvalues.ckRgba()) {
+                return Vectorpath.vpError();
+            }
+            if (nome.Port.cellsLen(alphaRgba) < 4) {
                 return Vectorpath.vpError();
             }
             return Vectorpath.vpDiv(((long) nome.Port.cellsAt(alphaRgba, 3)) * ((long) 65536), (long) Cssvalues.alphaOne());
@@ -368,12 +475,13 @@ public final class Svgstyle {
             nome.Port.Cells tokens = nome.Port.newCells();
             nome.Port.Cells rgba = nome.Port.newCells();
             Csstokens.cssTokenize(tokens, b);
-            if (p == 22) {
-                Cssvalues.parseColor(rgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, tokens);
-            } else {
-                Paintcolor.pcParse(rgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, tokens);
+            // B17: hsl()/hwb() and a colour with a percentage or missing
+            // component answer the long ck-rgba form (cells 0-3 are still
+            // the bytes and alpha); the kind, not the length, is the test.
+            if (Paintcolor.pcParse(rgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, tokens) != Cssvalues.ckRgba()) {
+                return Vectorpath.vpError();
             }
-            if (nome.Port.cellsLen(rgba) != 4) {
+            if (nome.Port.cellsLen(rgba) < 4) {
                 return Vectorpath.vpError();
             }
             if ((p == 22) && (nome.Port.cellsAt(rgba, 3) != Cssvalues.alphaOne())) {
@@ -779,7 +887,7 @@ public final class Svgstyle {
                 int decoded = ssDecode(nome.Port.bytesBlob(raw), p, context, dash);
                 if (decoded != Vectorpath.vpError()) {
                     v = decoded;
-                    if (((((p == 57) || (p == 50)) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1)) {
+                    if ((((((p == 57) || (p == 60)) || (p == 50)) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1)) {
                         if (p == 8) {
                             v = at;
                         } else {

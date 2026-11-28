@@ -18,9 +18,18 @@ use crate::nome::svgtextstyle::*;
 use crate::nome::vectorpath::*;
 
 pub fn ss_stride() -> i32 {
-    return 58;
+    return 61;
 }
 pub fn ss_prop(i: i32) -> i32 {
+    if i == 58 {
+        return sn_paint_order();
+    }
+    if i == 59 {
+        return sn_vector_effect();
+    }
+    if i == 60 {
+        return sn_transform_origin();
+    }
     if i == 57 {
         return sn_filter();
     }
@@ -165,6 +174,12 @@ pub fn ss_current() -> i32 {
     return 2147483646;
 }
 pub fn ss_default(p: i32) -> i32 {
+    if p == 58 {
+        return 123;
+    }
+    if p >= 59 {
+        return 0;
+    }
     if p == 52 {
         return 2;
     }
@@ -192,6 +207,9 @@ pub fn ss_default(p: i32) -> i32 {
     return 0;
 }
 pub(crate) fn ss_inherited(p: i32) -> i32 {
+    if p >= 59 {
+        return 0;
+    }
     if p == 57 {
         return 0;
     }
@@ -228,6 +246,75 @@ pub fn ss_scalar(b: &[u8], fallback: i32) -> i32 {
     }
     return fallback;
 }
+pub(crate) fn ss_order_word(b: &[u8], at: i32, n: i32) -> i32 {
+    if sd_fold_is(b, at, n, sn_fill()) == 1 {
+        return 1;
+    }
+    if sd_fold_is(b, at, n, sn_stroke()) == 1 {
+        return 2;
+    }
+    if sd_fold_is(b, at, n, sn_markers()) == 1 {
+        return 3;
+    }
+    return 0;
+}
+pub fn ss_paint_order(b: &[u8]) -> i32 {
+    if ss_word(b, sn_normal()) == 1 {
+        return 123;
+    }
+    let mut at: i32 = 0;
+    let mut code: i32 = 0;
+    let mut seen: i32 = 0;
+    let mut count: i32 = 0;
+    let mut k: i32 = 1;
+    while at < crate::port::blob_len(b) {
+        while (at < crate::port::blob_len(b)) && (sd_white(crate::port::blob_u8(b, at)) == 1) {
+            at += 1;
+        }
+        if at < crate::port::blob_len(b) {
+            let mut end: i32 = at;
+            while (end < crate::port::blob_len(b)) && (sd_white(crate::port::blob_u8(b, end)) == 0) {
+                end += 1;
+            }
+            let w: i32 = ss_order_word(b, at, end - at);
+            let mut bit: i32 = 1;
+            if w == 0 {
+                return vp_error();
+            }
+            if w == 2 {
+                bit = 2;
+            }
+            if w == 3 {
+                bit = 4;
+            }
+            if ((seen / bit) % 2) != 0 {
+                return vp_error();
+            }
+            seen += bit;
+            code = (code * 10) + w;
+            count += 1;
+            at = end;
+        }
+    }
+    if count == 0 {
+        return vp_error();
+    }
+    while k <= 3 {
+        let mut bit: i32 = 1;
+        if k == 2 {
+            bit = 2;
+        }
+        if k == 3 {
+            bit = 4;
+        }
+        if ((seen / bit) % 2) == 0 {
+            code = (code * 10) + k;
+            seen += bit;
+        }
+        k += 1;
+    }
+    return code;
+}
 pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cells) -> i32 {
     // One scalar or a dash sequence. vp-error is invalid, never paint.
     if ss_word(b, sn_inherit()) == 1 {
@@ -248,6 +335,24 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
     if p == 57 {
         if ss_word(b, sn_none()) == 1 {
             return 0;
+        }
+        return 1;
+    }
+    if p == 58 {
+        return ss_paint_order(b);
+    }
+    if p == 59 {
+        if ss_word(b, sn_non_scaling_stroke()) == 1 {
+            return 1;
+        }
+        if ss_word(b, sn_none()) == 1 {
+            return 0;
+        }
+        return vp_error();
+    }
+    if p == 60 {
+        if crate::port::blob_len(b) == 0 {
+            return vp_error();
         }
         return 1;
     }
@@ -335,8 +440,10 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
         let alpha_tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let alpha_rgba: &mut crate::port::Cells = &mut crate::port::Cells::new();
         css_tokenize(alpha_tokens, b);
-        pc_parse(alpha_rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, alpha_tokens);
-        if crate::port::cells_len(alpha_rgba) != 4 {
+        if pc_parse(alpha_rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, alpha_tokens) != ck_rgba() {
+            return vp_error();
+        }
+        if crate::port::cells_len(alpha_rgba) < 4 {
             return vp_error();
         }
         return vp_div((crate::port::cells_at(alpha_rgba, 3) as i64) * (65536 as i64), alpha_one() as i64);
@@ -380,12 +487,13 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
         let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let rgba: &mut crate::port::Cells = &mut crate::port::Cells::new();
         css_tokenize(tokens, b);
-        if p == 22 {
-            parse_color(rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, tokens);
-        } else {
-            pc_parse(rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, tokens);
+        // B17: hsl()/hwb() and a colour with a percentage or missing
+        // component answer the long ck-rgba form (cells 0-3 are still
+        // the bytes and alpha); the kind, not the length, is the test.
+        if pc_parse(rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, tokens) != ck_rgba() {
+            return vp_error();
         }
-        if crate::port::cells_len(rgba) != 4 {
+        if crate::port::cells_len(rgba) < 4 {
             return vp_error();
         }
         if (p == 22) && (crate::port::cells_at(rgba, 3) != alpha_one()) {
@@ -791,7 +899,7 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
             let decoded: i32 = ss_decode(&(raw)[..], p, context, dash);
             if decoded != vp_error() {
                 v = decoded;
-                if ((((p == 57) || (p == 50)) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1) {
+                if (((((p == 57) || (p == 60)) || (p == 50)) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1) {
                     if p == 8 {
                         v = at;
                     } else {

@@ -4,6 +4,7 @@
 package svggradient
 
 import (
+	"nome/convert"
 	"nome/dom"
 	"nome/lu"
 	"nome/port"
@@ -25,6 +26,13 @@ func GrFind(nodes *port.Cells, attrs *port.Cells, text *port.Cells, raw []byte) 
 		return -1
 	}
 	start += 1
+	// B17: the reference ends at its url()'s close, a quote or a space,
+	// so a paint with a fallback (`url(#g) green`) still finds #g.
+	var stop int32 = start
+	for (stop < end) && (((port.BlobU8(raw, stop) != 41) && (port.BlobU8(raw, stop) != 39)) && ((port.BlobU8(raw, stop) != 34) && (port.BlobU8(raw, stop) > 32))) {
+		stop += 1
+	}
+	end = stop
 	for (end > start) && (((port.BlobU8(raw, end-1) == 41) || (port.BlobU8(raw, end-1) == 39)) || ((port.BlobU8(raw, end-1) == 34) || (port.BlobU8(raw, end-1) == 32))) {
 		end -= 1
 	}
@@ -119,6 +127,54 @@ func grStop(stops *port.Cells, offset int32, color int32, alpha int32) int32 {
 	port.CellsPush(stops, -16777216+rgb)
 	port.CellsPush(stops, a)
 	return 0
+}
+
+func grChannel(c0 int32, c1 int32, k int32) int32 {
+	var l0 int32 = convert.CvSrgbToLinear(vectorpath.VpDiv(int64(c0)*int64(16777216), int64(255)))
+	var l1 int32 = convert.CvSrgbToLinear(vectorpath.VpDiv(int64(c1)*int64(16777216), int64(255)))
+	var l int32 = l0 + vectorpath.VpDiv(int64(l1-l0)*int64(k), int64(16))
+	var c int32 = vectorpath.VpDiv(int64(convert.CvSrgbFromLinear(l))*int64(255), int64(16777216))
+	if c < 0 {
+		c = 0
+	}
+	if c > 255 {
+		c = 255
+	}
+	return c
+}
+
+func grLinearRgb(stops *port.Cells, out *port.Cells) int32 {
+	stopsV := stops.V
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	var n int32 = int32(len(stopsV))
+	for i < n {
+		port.CellsPush(out, stopsV[i])
+		port.CellsPush(out, stopsV[i+1])
+		port.CellsPush(out, stopsV[i+2])
+		if (i + 3) < n {
+			var t0 int32 = stopsV[i]
+			var t1 int32 = stopsV[i+3]
+			var a0 int32 = stopsV[i+2]
+			var a1 int32 = stopsV[i+5]
+			var c0 int32 = stopsV[i+1] + 16777216
+			var c1 int32 = stopsV[i+4] + 16777216
+			var k int32 = 1
+			if t1 > t0 {
+				for k < 16 {
+					var r int32 = grChannel(c0/65536, c1/65536, k)
+					var g int32 = grChannel((c0/256)%256, (c1/256)%256, k)
+					var b int32 = grChannel(c0%256, c1%256, k)
+					port.CellsPush(out, t0+(((t1-t0)*k)/16))
+					port.CellsPush(out, -16777216+((r*65536)+((g*256)+b)))
+					port.CellsPush(out, a0+(((a1-a0)*k)/16))
+					k += 1
+				}
+			}
+		}
+		i += 3
+	}
+	return 1
 }
 
 func GrSpread(t int32, method int32) int32 {
@@ -391,19 +447,33 @@ func GrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 	if port.CellsLen(stops) > 768 {
 		return 0
 	}
+	var own *port.Cells = port.NewCells()
+	var dense *port.Cells = port.NewCells()
+	svgstyle.SsSourceCompute(nodes, styles, values, port.CellsAt(chain, 0), own)
+	if (port.CellsLen(own) > 53) && (port.CellsAt(own, 53) == 1) {
+		grLinearRgb(stops, dense)
+	}
+	if (port.CellsLen(dense) == 0) || (port.CellsLen(dense) > 768) {
+		port.CellsDrop(dense, 0)
+		i = 0
+		for i < port.CellsLen(stops) {
+			port.CellsPush(dense, port.CellsAt(stops, i))
+			i += 1
+		}
+	}
 	// Pad endpoints are explicit; a single stop is a constant function.
-	port.CellsPush(out, 2+(port.CellsLen(stops)/3))
+	port.CellsPush(out, 2+(port.CellsLen(dense)/3))
 	port.CellsPush(out, 0)
-	port.CellsPush(out, port.CellsAt(stops, 1))
-	port.CellsPush(out, port.CellsAt(stops, 2))
+	port.CellsPush(out, port.CellsAt(dense, 1))
+	port.CellsPush(out, port.CellsAt(dense, 2))
 	i = 0
-	for i < port.CellsLen(stops) {
-		port.CellsPush(out, port.CellsAt(stops, i))
+	for i < port.CellsLen(dense) {
+		port.CellsPush(out, port.CellsAt(dense, i))
 		i += 1
 	}
 	port.CellsPush(out, 65536)
-	port.CellsPush(out, port.CellsAt(stops, port.CellsLen(stops)-2))
-	port.CellsPush(out, port.CellsAt(stops, port.CellsLen(stops)-1))
+	port.CellsPush(out, port.CellsAt(dense, port.CellsLen(dense)-2))
+	port.CellsPush(out, port.CellsAt(dense, port.CellsLen(dense)-1))
 	var domain *port.Cells = port.NewCells()
 	if spread == 0 {
 		port.CellsPush(domain, 0)

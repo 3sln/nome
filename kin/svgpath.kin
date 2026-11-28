@@ -5,7 +5,7 @@
   (:require [nome.lang :refer [I32 I64 Blob Cells i32 i64 new-cells]]
             [nome.port :refer [blob-len blob-u8 cells-at cells-set cells-push cells-len cells-drop]]
             [nome.vectorpath :refer [vp-error vp-limit vp-narrow vp-div vp-add vp-move vp-line vp-cubic vp-close vp-quadratic]]
-            [nome.svggeom :refer [vg-arc]]
+            [nome.svggeom :refer [vg-arc-fit]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * quot rem < > <= >= == != and or]]))
 (defn ^I32 sp-char [^Blob b ^I32 at]
@@ -176,7 +176,7 @@
                     (if (== u 65)
                       (let [^I32 ry (cells-at args 1) ^I32 rotation (cells-at args 2)
                             ^I32 large (cells-at args 3) ^I32 sweep (cells-at args 4)]
-                        (if (== (vg-arc p x y v0 ry rotation large sweep ex ey tolerance) 0) (return 0))))
+                        (if (== (vg-arc-fit p x y v0 ry rotation large sweep ex ey tolerance) 0) (return 0))))
                     (set x ex) (set y ey) (set last u)))))
             (cells-push ends (cells-len p))
             (if (> (cells-len p) 32768) (return 0)))))

@@ -9,7 +9,7 @@ import (
 )
 
 func ScParserVersion() int32 {
-	return 9
+	return 10
 }
 
 func ScCapacity() int32 {

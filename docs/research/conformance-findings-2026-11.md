@@ -101,6 +101,13 @@ Print fragmentation (css-break, css-page) and multicol fall furthest behind.
 
 ## B17: SVG input that loses content
 
+D1388 fixed findings 1-4 (the cause of 1 was the arc's 12-unit numeric
+floor against a budget pulled back through a CTM scaling past 4/3, not an
+overflow; `mm-values` and `percentage-values-1` are rounded rects and were
+the same loss), and of 5 context paint, `transform-origin` and the
+self-referencing clipPath; `rgba(0, 127, 0, 50%)` is resvg's outlier and
+`stroke-dasharray="none"` is edge antialiasing (svg-mathml.md "B17").
+
 1. **Arc-built shapes vanish in large SVGs.** `<circle>`, `<ellipse>` and
    `<rect rx ry>` draw nothing once the SVG is drawn at about 250 CSS px or
    more. resvg's 300 px renders lose them all; the same files at 100 and

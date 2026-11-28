@@ -1,0 +1,12 @@
+M1 a refused arc is not retried: RED -- rc=1; svg b17: a circle drawn at 300px keeps its four quarter arcs | svg b17: and its fill | svg b17: an ellipse at 300px
+M2 a paint fallback is ignored: RED -- rc=1; svg b17: a paint fallback paints its colour when the reference is missing | svg b17: and when the reference is not a paint server
+M3 a colour is tested by its length again: RED -- rc=1; svg b17: hsl() in a fill attribute is green 128 | svg b17: hwb() too
+M4 paint-order is read as normal: RED -- rc=1; svg b17: paint-order stroke paints the stroke first | svg b17: paint-order is inherited
+M5 any language matches: RED -- rc=1; svg b17: systemLanguage matches en and en-* only
+M6 a switch renders its first child unconditionally: RED -- rc=1; svg b17: switch renders its first child whose conditions hold
+M7 transform-origin is not applied: RED -- rc=1; svg b17: transform-origin turns about its point | svg b17: transform-origin center is the viewport's centre | svg b17: and right bottom is its corner
+M8 a used tree gets no context paint: RED -- rc=1; svg b17: context-fill and context-stroke in a use are its paint
+M9 a non-scaling stroke scales: RED -- rc=1; svg b17: a non-scaling stroke is stroked under the inverse CTM
+M10 a clip cycle is not broken: RED -- rc=1; svg b17: a clip-path inside the clipPath it names is ignored, and the outer clip holds
+M11 linearRGB is ignored: RED -- rc=1; svg b17: a linearRGB gradient samples its stops in linear light
+M12 an <a> is a shape again: RED -- rc=1; svg b17: an <a> draws its children

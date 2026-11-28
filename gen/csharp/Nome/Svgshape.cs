@@ -15,25 +15,25 @@ public static class Svgshape {
         Vectorpath.VpMove(path, x + rx, y);
         Vectorpath.VpLine(path, (x + w) - rx, y);
         if ((rx > 0) && (ry > 0)) {
-            if (Svggeom.VgArc(path, (x + w) - rx, y, rx, ry, 0, 0, 1, x + w, y + ry, tolerance) == 0) {
+            if (Svggeom.VgArcFit(path, (x + w) - rx, y, rx, ry, 0, 0, 1, x + w, y + ry, tolerance) == 0) {
                 return 0;
             }
         }
         Vectorpath.VpLine(path, x + w, (y + h) - ry);
         if ((rx > 0) && (ry > 0)) {
-            if (Svggeom.VgArc(path, x + w, (y + h) - ry, rx, ry, 0, 0, 1, (x + w) - rx, y + h, tolerance) == 0) {
+            if (Svggeom.VgArcFit(path, x + w, (y + h) - ry, rx, ry, 0, 0, 1, (x + w) - rx, y + h, tolerance) == 0) {
                 return 0;
             }
         }
         Vectorpath.VpLine(path, x + rx, y + h);
         if ((rx > 0) && (ry > 0)) {
-            if (Svggeom.VgArc(path, x + rx, y + h, rx, ry, 0, 0, 1, x, (y + h) - ry, tolerance) == 0) {
+            if (Svggeom.VgArcFit(path, x + rx, y + h, rx, ry, 0, 0, 1, x, (y + h) - ry, tolerance) == 0) {
                 return 0;
             }
         }
         Vectorpath.VpLine(path, x, y + ry);
         if ((rx > 0) && (ry > 0)) {
-            if (Svggeom.VgArc(path, x, y + ry, rx, ry, 0, 0, 1, x + rx, y, tolerance) == 0) {
+            if (Svggeom.VgArcFit(path, x, y + ry, rx, ry, 0, 0, 1, x + rx, y, tolerance) == 0) {
                 return 0;
             }
         }
@@ -92,10 +92,10 @@ public static class Svgshape {
                 return 1;
             }
             Vectorpath.VpMove(path, cx + rx, cy);
-            if (Svggeom.VgArc(path, cx + rx, cy, rx, ry, 0, 0, 1, cx - rx, cy, tolerance) == 0) {
+            if (Svggeom.VgArcFit(path, cx + rx, cy, rx, ry, 0, 0, 1, cx - rx, cy, tolerance) == 0) {
                 return 0;
             }
-            if (Svggeom.VgArc(path, cx - rx, cy, rx, ry, 0, 0, 1, cx + rx, cy, tolerance) == 0) {
+            if (Svggeom.VgArcFit(path, cx - rx, cy, rx, ry, 0, 0, 1, cx + rx, cy, tolerance) == 0) {
                 return 0;
             }
             Vectorpath.VpClose(path);

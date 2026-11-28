@@ -15608,6 +15608,102 @@ func main() {
 
     }
 
+	// B17: SVG input that lost content. Each row's expectation is the paint
+	// SPEC "SVG input fidelity" names, read off the page's content stream
+	// (colours print as byte/256, user px as 0.75pt).
+	{
+		b17 := func(width, height, body string) string {
+			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="` + width + `" height="` + height + `"` + body + `</svg>`
+			return string(readable(nomeapi.New(nomeapi.NewConfig()).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})))
+		}
+		ops := func(s string) string {
+			var out []string
+			for _, l := range strings.Split(s, "\n") {
+				if strings.HasSuffix(l, " rg") || strings.HasSuffix(l, " RG") || l == "f" || l == "S" || strings.HasSuffix(l, " w") {
+					out = append(out, l)
+				}
+			}
+			return strings.Join(out, "|")
+		}
+		curves := func(s string) int { return strings.Count(s, " c\n") }
+		// The arc's numeric floor is 12 path units, and a 200-unit viewBox at
+		// 300px pulls the 16-unit output budget back to 10: every arc refused.
+		big := ` viewBox="0 0 200 200">`
+		check("svg b17: a circle drawn at 300px keeps its four quarter arcs",
+			fmt.Sprint(curves(b17("300", "300", big+`<circle cx="100" cy="100" r="80" fill="#00ff00"/>`)) >= 4), "true")
+		check("svg b17: and its fill",
+			ops(b17("300", "300", big+`<circle cx="100" cy="100" r="80" fill="#00ff00"/>`)), "0 0.99609375 0 rg|f")
+		check("svg b17: an ellipse at 300px", fmt.Sprint(curves(b17("300", "300", big+`<ellipse cx="100" cy="100" rx="80" ry="40" fill="#00ff00"/>`)) >= 4), "true")
+		check("svg b17: a rounded rect at 300px has its four corners",
+			fmt.Sprint(curves(b17("300", "300", big+`<rect x="20" y="20" width="160" height="160" rx="30" fill="#00ff00"/>`)) >= 4), "true")
+		check("svg b17: a path A segment at 300px",
+			fmt.Sprint(curves(b17("300", "300", big+`<path d="M20 100 A80 80 0 0 1 180 100Z" fill="#00ff00"/>`)) >= 2), "true")
+		check("svg b17: and a circle at 1000px from a 10-unit viewBox (budget 0)",
+			fmt.Sprint(curves(b17("1000", "1000", ` viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/>`)) >= 4), "true")
+		check("svg b17: hsl() in a fill attribute is green 128",
+			ops(b17("100", "100", `><rect width="50" height="50" fill="hsl(120, 100%, 25%)"/>`)), "0 0.5 0 rg|f")
+		check("svg b17: hwb() too",
+			ops(b17("100", "100", `><rect width="50" height="50" fill="hwb(240 0% 0%)"/>`)), "0 0 0.99609375 rg|f")
+		check("svg b17: a legacy rgba() percentage alpha is the fill's opacity",
+			fmt.Sprint(strings.Contains(b17("100", "100", `><rect width="50" height="50" fill="rgba(0, 0, 255, 50%)"/>`), "/ca 0.5")), "true")
+		check("svg b17: hsla() in stop-color reaches the shading",
+			fmt.Sprint(strings.Contains(b17("100", "100", `><linearGradient id="g"><stop offset="0" stop-color="hsla(120, 100%, 25%, 0.5)"/><stop offset="1" stop-color="#0000ff"/></linearGradient><rect width="50" height="50" fill="url(#g)"/>`), "/ShadingType 2")), "true")
+		check("svg b17: a paint fallback paints its colour when the reference is missing",
+			ops(b17("100", "100", `><rect width="50" height="50" fill="url(#missing) #00ff00"/>`)), "0 0.99609375 0 rg|f")
+		check("svg b17: and none without one",
+			ops(b17("100", "100", `><rect width="50" height="50" fill="url(#missing)"/>`)), "")
+		check("svg b17: and when the reference is not a paint server",
+			ops(b17("100", "100", `><rect id="r" width="5" height="5" fill="none"/><rect width="50" height="50" fill="url(#r) #00ff00"/>`)), "0 0.99609375 0 rg|f")
+		fallback := b17("100", "100", `><linearGradient id="g"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#000000"/></linearGradient><rect width="50" height="50" fill="url(#g) #ff0000"/>`)
+		check("svg b17: a valid reference ignores its fallback",
+			fmt.Sprint(strings.Contains(fallback, "/ShadingType 2"), strings.Contains(fallback, "0.99609375 0 0 rg")), "true false")
+		check("svg b17: switch renders its first child whose conditions hold",
+			ops(b17("100", "100", `><switch><title>t</title><rect width="10" height="10" fill="#ff0000" requiredExtensions="http://example.org/bogus"/><rect width="20" height="20" fill="#00ff00"/><rect width="30" height="30" fill="#0000ff"/></switch>`)), "0 0.99609375 0 rg|f")
+		check("svg b17: systemLanguage matches en and en-* only",
+			ops(b17("100", "100", `><rect width="10" height="10" fill="#ff0000" systemLanguage="ru-RU"/><rect width="10" height="10" fill="#00ff00" systemLanguage="fr, en-GB"/><rect width="10" height="10" fill="#0000ff" systemLanguage="eng"/><rect width="10" height="10" fill="#ffff00" systemLanguage=""/>`)), "0 0.99609375 0 rg|f")
+		check("svg b17: an empty requiredExtensions is false",
+			ops(b17("100", "100", `><rect width="10" height="10" fill="#ff0000" requiredExtensions=""/>`)), "")
+		check("svg b17: paint-order stroke paints the stroke first",
+			ops(b17("100", "100", `><rect x="10" y="10" width="50" height="50" fill="#00ff00" stroke="#0000ff" stroke-width="4" paint-order="stroke"/>`)), "0 0 0.99609375 RG|3 w|S|0 0.99609375 0 rg|f")
+		check("svg b17: and normal fill first",
+			ops(b17("100", "100", `><rect x="10" y="10" width="50" height="50" fill="#00ff00" stroke="#0000ff" stroke-width="4" style="paint-order:normal"/>`)), "0 0.99609375 0 rg|f|0 0 0.99609375 RG|3 w|S")
+		check("svg b17: paint-order is inherited",
+			ops(b17("100", "100", `><g paint-order="stroke markers"><rect x="10" y="10" width="50" height="50" fill="#00ff00" stroke="#0000ff" stroke-width="4"/></g>`)), "0 0 0.99609375 RG|3 w|S|0 0.99609375 0 rg|f")
+		// rotate(90) about (50,50): x' = -y + 100, y' = x, so e = 100px (75pt).
+		check("svg b17: transform-origin turns about its point",
+			fmt.Sprint(strings.Contains(b17("100", "100", `><rect width="20" height="10" fill="#00ff00" transform="rotate(90)" transform-origin="50 50"/>`), "0 1 -1 0 75 0 cm")), "true")
+		check("svg b17: transform-origin center is the viewport's centre",
+			fmt.Sprint(strings.Contains(b17("100", "100", `><rect width="20" height="10" fill="#00ff00" transform="rotate(90)" style="transform-origin:center"/>`), "0 1 -1 0 75 0 cm")), "true")
+		check("svg b17: and right bottom is its corner",
+			fmt.Sprint(strings.Contains(b17("100", "100", `><rect width="20" height="10" fill="#00ff00" transform="rotate(90)" transform-origin="bottom right"/>`), "0 1 -1 0 150 0 cm")), "true")
+		check("svg b17: and without one the turn is about the origin",
+			fmt.Sprint(strings.Contains(b17("100", "100", `><rect width="20" height="10" fill="#00ff00" transform="rotate(90)"/>`), "0 1 -1 0 0 0 cm")), "true")
+		check("svg b17: context-fill and context-stroke in a use are its paint",
+			ops(b17("100", "100", `><defs><path id="p" fill="context-stroke" stroke="context-fill" d="M10 10H50V50Z"/></defs><use href="#p" fill="#0000ff" stroke="#00ff00"/>`)), "0 0.99609375 0 rg|f|0 0 0.99609375 RG|0.75 w|S")
+		// viewBox 20x20 into 200x100 with none: x10, y5; a 2px stroke stays 1.5pt.
+		ns := b17("200", "100", ` viewBox="0 0 20 20" preserveAspectRatio="none"><path d="M1 10H19M10 1V19" stroke="#00ff00" stroke-width="2" vector-effect="non-scaling-stroke"/>`)
+		check("svg b17: a non-scaling stroke is stroked under the inverse CTM",
+			fmt.Sprint(strings.Contains(ns, "0.100006103515625 0 0 0.1999969482421875 0 0 cm"), strings.Contains(ns, "\n1.5 w\n")), "true true")
+		check("svg b17: a scaling one is not",
+			fmt.Sprint(strings.Contains(b17("200", "100", ` viewBox="0 0 20 20" preserveAspectRatio="none"><path d="M1 10H19" stroke="#00ff00" stroke-width="2"/>`), "0.100006103515625")), "false")
+		check("svg b17: an <a> draws its children",
+			ops(b17("100", "100", `><a href="https://example.org/"><rect width="50" height="50" fill="#00ff00"/></a>`)), "0 0.99609375 0 rg|f")
+		// linearRGB black to white: the midpoint stop is linear 0.5, sRGB
+		// 1.055*0.5^(1/2.4)-0.055 = 0.73536, byte 188; a quarter is linear
+		// 0.25, sRGB 0.53710, byte 137. The shading prints them as 188/255 and
+		// 137/255 at 1/65536 (0.73726, 0.53726); in sRGB it has only its two ends.
+		lin := b17("160", "20", `><linearGradient id="g" color-interpolation="linearRGB"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#ffffff"/></linearGradient><rect width="160" height="20" fill="url(#g)"/>`)
+		srgb := b17("160", "20", `><linearGradient id="g"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#ffffff"/></linearGradient><rect width="160" height="20" fill="url(#g)"/>`)
+		check("svg b17: a linearRGB gradient samples its stops in linear light",
+			fmt.Sprint(strings.Contains(lin, "/C0 [0.7372589111328125 0.7372589111328125 0.7372589111328125 ]"), strings.Contains(lin, "/C0 [0.537261962890625 0.537261962890625 0.537261962890625 ]")), "true true")
+		check("svg b17: and an sRGB one does not",
+			fmt.Sprint(strings.Contains(srgb, "0.7372589111328125"), strings.Count(srgb, "/C0 [")), "false 1")
+		check("svg b17: a clip-path inside the clipPath it names is ignored, and the outer clip holds",
+			fmt.Sprint(strings.Contains(ops(b17("100", "100", `><clipPath id="c"><rect width="50" height="50" clip-path="url(#c)"/></clipPath><rect width="80" height="80" fill="#00ff00" clip-path="url(#c)"/><rect x="90" width="5" height="5" fill="#0000ff"/>`)), "0 0.99609375 0 rg|f|0 0 0.99609375 rg|f")), "true")
+		check("svg b17: and an ordinary clipPath still clips",
+			fmt.Sprint(strings.Contains(ops(b17("100", "100", `><clipPath id="c"><rect width="50" height="50"/></clipPath><rect width="80" height="80" fill="#00ff00" clip-path="url(#c)"/>`)), "0 0.99609375 0 rg")), "true")
+	}
+
 	// D1148 production SVG assertions, independent of the XML/path laws.
 	{
 		cfg := nomeapi.NewConfig()

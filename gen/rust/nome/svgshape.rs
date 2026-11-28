@@ -19,25 +19,25 @@ pub fn sg_rect(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32
     vp_move(path, x + rx, y);
     vp_line(path, (x + w) - rx, y);
     if (rx > 0) && (ry > 0) {
-        if vg_arc(path, (x + w) - rx, y, rx, ry, 0, 0, 1, x + w, y + ry, tolerance) == 0 {
+        if vg_arc_fit(path, (x + w) - rx, y, rx, ry, 0, 0, 1, x + w, y + ry, tolerance) == 0 {
             return 0;
         }
     }
     vp_line(path, x + w, (y + h) - ry);
     if (rx > 0) && (ry > 0) {
-        if vg_arc(path, x + w, (y + h) - ry, rx, ry, 0, 0, 1, (x + w) - rx, y + h, tolerance) == 0 {
+        if vg_arc_fit(path, x + w, (y + h) - ry, rx, ry, 0, 0, 1, (x + w) - rx, y + h, tolerance) == 0 {
             return 0;
         }
     }
     vp_line(path, x + rx, y + h);
     if (rx > 0) && (ry > 0) {
-        if vg_arc(path, x + rx, y + h, rx, ry, 0, 0, 1, x, (y + h) - ry, tolerance) == 0 {
+        if vg_arc_fit(path, x + rx, y + h, rx, ry, 0, 0, 1, x, (y + h) - ry, tolerance) == 0 {
             return 0;
         }
     }
     vp_line(path, x, y + ry);
     if (rx > 0) && (ry > 0) {
-        if vg_arc(path, x, y + ry, rx, ry, 0, 0, 1, x + rx, y, tolerance) == 0 {
+        if vg_arc_fit(path, x, y + ry, rx, ry, 0, 0, 1, x + rx, y, tolerance) == 0 {
             return 0;
         }
     }
@@ -96,10 +96,10 @@ pub fn sh_shape(styles: &mut crate::port::Cells, values: &mut crate::port::Cells
             return 1;
         }
         vp_move(path, cx + rx, cy);
-        if vg_arc(path, cx + rx, cy, rx, ry, 0, 0, 1, cx - rx, cy, tolerance) == 0 {
+        if vg_arc_fit(path, cx + rx, cy, rx, ry, 0, 0, 1, cx - rx, cy, tolerance) == 0 {
             return 0;
         }
-        if vg_arc(path, cx - rx, cy, rx, ry, 0, 0, 1, cx + rx, cy, tolerance) == 0 {
+        if vg_arc_fit(path, cx - rx, cy, rx, ry, 0, 0, 1, cx + rx, cy, tolerance) == 0 {
             return 0;
         }
         vp_close(path);

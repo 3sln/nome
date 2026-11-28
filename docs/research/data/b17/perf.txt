@@ -1,0 +1,20 @@
+B17 perf. Go driver-go built from main 2527e2f9 (before) and from this change
+(after); child user+sys CPU per job, rounds interleaved with the arm order
+alternating, load 15-21 on 10 cores.
+
+Five rounds, min/median seconds:
+small40   before 0.979/1.010  after 0.999/1.027   (40 smalldoc.py documents)
+book12    before 0.646/0.673  after 0.647/0.664   (benchbook.py 12)
+svgheavy  before 29.253/31.828  after 33.695/35.820
+
+svgheavy is 120 inline SVGs, each a 150x100 viewBox drawn at 300x200 (scale
+2): 15 circles, a rounded rect, an `A` arc, an hsl() gradient and a text. At
+scale 2 every arc was refused before, so the circles, the rect and the arc
+were not drawn; after, they are, and that geometry is the extra cost.
+
+Three rounds, the same document at scale 1 (both builds draw the same arcs):
+svgscale1 before 30.988/33.795  after 29.958/30.204
+
+No overhead where nothing was lost. Both builds take about 0.25 s CPU per
+inline SVG on this document; that cost was already there (parking lot, What
+B17 leaves).

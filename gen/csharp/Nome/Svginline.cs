@@ -173,7 +173,7 @@ public static class Svginline {
                             nome.Port.BytesPush(name, 120);
                         }
                         int prop = Propname.PropertyRow(nome.Port.BytesBlob(name), 0, nome.Port.BytesLen(name));
-                        if (prop >= 0) {
+                        if ((prop >= 0) && (p != 60)) {
                             if (p != 12) {
                                 nome.Port.CellsSet(ss, (((target * Svgstyle.SsStride()) + p) * 6) + 5, 0);
                             }

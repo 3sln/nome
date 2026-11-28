@@ -49,57 +49,27 @@
   {:test "filters/feGaussianBlur/stdDeviation-with-multiple-values.svg", :expect "pass"}
   {:test "filters/filter-functions/hue-rotate-function-45.svg", :expect "pass"}
   {:test "filters/filter-functions/grayscale-and-opacity.svg", :expect "pass"}
-  {:test "shapes/circle/simple-case.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): basic shapes built from elliptical arcs (circle, ellipse, rect with rx/ry) draw nothing once the SVG is drawn at about 250 CSS px or more: this 200-unit viewBox at 300px loses its green circle (the same picture at 100 and 200px draws it, and a path with C or A segments draws at any size)."}
-  {:test "shapes/ellipse/simple-case.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): the arc-shape loss of shapes/circle/simple-case: the ellipse vanishes at 300px."}
-  {:test "shapes/rect/rounded-rect.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): the arc-shape loss of shapes/circle/simple-case: a rect with rx/ry vanishes at 300px, leaving the red path it should cover."}
-  {:test "paint-servers/pattern/simple-case.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): the pattern-filled rect has rx/ry and vanishes with its pattern at 300px (the arc-shape loss of shapes/circle/simple-case); at 200px the tiles draw."}
-  {:test "painting/fill/hsl-120-100percent-25percent.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): hsl()/hsla() and rgba() with percentages in SVG fill/stop-color presentation attributes are not parsed as colours (CSS Color 4 via SVG 2 13.2), so the shape is painted with the fallback/initial colour."}
+  {:test "shapes/circle/simple-case.svg", :expect "pass"}
+  {:test "shapes/ellipse/simple-case.svg", :expect "pass"}
+  {:test "shapes/rect/rounded-rect.svg", :expect "pass"}
+  {:test "paint-servers/pattern/simple-case.svg", :expect "pass"}
+  {:test "painting/fill/hsl-120-100percent-25percent.svg", :expect "pass"}
+  {:test "paint-servers/stop/hsla-color.svg", :expect "pass"}
+  {:test "painting/fill/funcIRI-with-a-fallback-color.svg", :expect "pass"}
+  {:test "painting/paint-order/stroke.svg", :expect "pass"}
+  {:test "painting/context/in-use.svg", :expect "pass"}
+  {:test "structure/switch/simple-case.svg", :expect "pass"}
+  {:test "structure/systemLanguage/on-svg.svg", :expect "pass"}
+  {:test "structure/transform-origin/center.svg", :expect "pass"}
+  {:test "shapes/rect/mm-values.svg", :expect "pass"}
+  {:test "shapes/rect/percentage-values-1.svg", :expect "pass"}
+  {:test "masking/clipPath/self-recursive.svg", :expect "pass"}
   {:test "painting/fill/rgba-0-127-0-50percent.svg", :expect "fail",
    :reason
-   "B17 (B18 triage): rgba() with a percentage alpha in a fill attribute is not parsed (see hsl-120-100percent-25percent)."}
-  {:test "paint-servers/stop/hsla-color.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): hsla() in stop-color is not parsed (see painting/fill/hsl-120-100percent-25percent)."}
-  {:test "painting/fill/funcIRI-with-a-fallback-color.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): a paint `url(#missing) green` must use its fallback colour (SVG 2 13.2); nome paints none."}
-  {:test "painting/paint-order/stroke.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): paint-order is not implemented (ROADMAP B17); the stroke is drawn over the fill."}
-  {:test "painting/context/in-use.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): context-fill/context-stroke (SVG 2 13.3) in a <use>d element are not resolved to the referencing element's paint."}
-  {:test "structure/switch/simple-case.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): <switch> renders no child (ROADMAP B17 `<switch>`/`systemLanguage`)."}
-  {:test "structure/systemLanguage/on-svg.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): systemLanguage conditional processing (ROADMAP B17)."}
-  {:test "structure/transform-origin/center.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): transform-origin on SVG elements (css-transforms-1 and SVG 2 8.5) is ignored; the rotation turns about the user-space origin."}
+   "B17 (D1388): resvg's reference paints this rect black, treating the legacy `rgba(0, 127, 0, 50%)` as invalid; CSS Color 4 4.1 makes a percentage alpha valid in the legacy comma syntax too, so nome (like Chrome) paints green at half opacity. nome follows the spec: the difference is resvg's."}
   {:test "painting/stroke-dasharray/none.svg", :expect "fail",
    :reason
-   "B17 (B18 triage): stroke-dasharray=\"none\" (and zero-sum or negative lists, which also mean solid) does not draw the solid stroke resvg draws. 1438 pixels."}
-  {:test "shapes/rect/mm-values.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): absolute-unit lengths (mm) in SVG geometry attributes are not converted at 96 px/in; the rect is mis-sized."}
-  {:test "shapes/rect/percentage-values-1.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): percentage x/y/width/height in SVG geometry attributes are not resolved against the viewport (SVG 2 8.9)."}
-  {:test "masking/clipPath/self-recursive.svg", :expect "fail",
-   :reason
-   "B17 (B18 triage): a self-referencing clip-path is an error that makes the element not render (SVG 2 / css-masking-1 error handling); nome renders it."}
+   "B17 (D1388 re-triage): nome draws this stroke solid (`none` decodes to no dashes); the 1438 differing pixels are the 15px stroke's and the frame's half-pixel antialiased edges, where resvg's raster is half-covered and Poppler's is not (both edges fall on x.5 px at 300px). Not a paint difference; it stays a known difference rather than a loosened tolerance."}
   {:test "paint-servers/radialGradient/fr=0.7.svg", :expect "fail",
    :reason
    "B17 (B18 triage): a focal radius fr larger than r (SVG 2 13.4.2) is not handled as resvg/Chrome do."}

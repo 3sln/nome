@@ -191,7 +191,7 @@ func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 						port.BytesPush(name, 120)
 					}
 					var prop int32 = propname.PropertyRow(port.BytesBlob(name), 0, port.BytesLen(name))
-					if prop >= 0 {
+					if (prop >= 0) && (p != 60) {
 						if p != 12 {
 							port.CellsSet(ss, (((target*svgstyle.SsStride())+p)*6)+5, 0)
 						}

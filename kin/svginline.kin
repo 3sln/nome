@@ -98,8 +98,10 @@
                       ^Bytes name (new-bytes) ^Bytes value (new-bytes) ^:mut ^I32 k 0]
                   (while (< k n) (do (bytes-push name (sd-byte 0 (+ at k))) (set k (+ k 1))))
                   (if (== p 12) (do (bytes-push name 45) (bytes-push name 120)))
+                  ;; B17: an SVG element's transform-origin initial is `0 0`, not the
+                  ;; HTML box's `50% 50%`, so only the SVG cascade (attribute, style) sets it.
                   (let [^I32 prop (property-row (bytes-blob name) 0 (bytes-len name))]
-                    (if (>= prop 0)
+                    (if (and (>= prop 0) (!= p 60))
                       (do (if (!= p 12) (cells-set ss (+ (* (+ (* target (ss-stride)) p) 6) 5) 0))
                           (if (or (or (== p 12) (== p 41)) (or (== p 33) (== p 34)))
                             (let [^Cells writer (new-cells)]

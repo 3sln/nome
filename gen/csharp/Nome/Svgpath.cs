@@ -358,7 +358,7 @@ public static class Svgpath {
                     int rotation = nome.Port.CellsAt(args, 2);
                     int large = nome.Port.CellsAt(args, 3);
                     int sweep = nome.Port.CellsAt(args, 4);
-                    if (Svggeom.VgArc(p, x, y, v0, ry, rotation, large, sweep, ex, ey, tolerance) == 0) {
+                    if (Svggeom.VgArcFit(p, x, y, v0, ry, rotation, large, sweep, ex, ey, tolerance) == 0) {
                         return 0;
                     }
                 }

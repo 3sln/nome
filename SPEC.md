@@ -2854,7 +2854,11 @@ normalize endpoints/radii in Q28, subdivide deterministically and retain
 explicit approximation and numerical-error bounds; impossible precision,
 coordinate/control overflow, bounded input/command growth and recursion limits
 refuse transactionally. The error budget is relative to the parsed fixed-point
-input. Input coordinate/angle quantization is separate. Pull an output error
+input. SVG content callers (path `A`, circles, ellipses, rounded rects; B17)
+retry a refused arc with a doubled budget, up to 64 user units, so a shape is
+as exact as the 1/1024-unit input admits instead of vanishing when a CTM scales
+the pulled-back budget below the arc's 12-unit numeric floor; only an arc no
+such budget admits is refused. Input coordinate/angle quantization is separate. Pull an output error
 budget through the affine maximum absolute row sum before converting arcs;
 round a budget down. Control-hull bounds plus cap/join/miter reach are
 conservative stroke bounds, not exact painted bounds. See
@@ -2870,6 +2874,44 @@ CSS selector specificity/importance and style attributes apply. Inheritance,
 `currentColor`, black fill/no stroke defaults and opaque solid strokes are
 supported. The subset includes nested viewports, `viewBox`, preserve-aspect
 alignment, affine transforms, basic shapes, and all path commands.
+
+**SVG input fidelity (B17, D1388).** Colours in presentation attributes and
+`stop-color` are CSS Color 4 colours (`hsl()`, `hsla()`, `hwb()`, percentage
+alphas; the legacy `rgba(r, g, b, 50%)` is valid). A paint `url(#x) <colour>`
+paints the colour when `#x` is missing or is not a paint server, and
+`url(#x)` alone then paints none (SVG 2 13.2). `context-fill` and
+`context-stroke` in a `<use>`d tree (and a marker's) are the referencing
+element's fill and stroke; a paint server does not cross into the used tree,
+which then paints none. Conditional processing (SVG 2 5.8): nome has no user
+locale, so its one user language is `en`, and `systemLanguage` is true when a
+listed tag is `en` or begins `en-`; `requiredExtensions` names no extension
+nome supports, so any value is false; `requiredFeatures` is ignored. A false
+element is not rendered anywhere, and `<switch>` renders its first direct
+child element (descriptive elements passed over) whose conditions hold.
+`paint-order` (inherited; SVG 2 13.8) orders fill, stroke and markers.
+`transform-origin` (css-transforms-1, `transform-box: view-box`, SVG's
+initial `0 0`; set only by the SVG cascade, never by an HTML ancestor's box)
+applies `T(o) . transform . T(-o)` to an element's `transform` attribute.
+`vector-effect: non-scaling-stroke` strokes a solid stroke in the image's
+host space (the outermost SVG viewport): the path is mapped through the CTM
+and stroked under the CTM's inverse, so width and dashes do not scale; other
+`vector-effect` values are accepted and ignored. A `clip-path` on an element
+inside the `clipPath` it names is a reference cycle; that inner reference is
+ignored (the cycle is broken there, as resvg and Chrome break it) and the
+outer element is still clipped. Longer cycles stop at the 64-deep resource
+bound. `device-cmyk()` in an SVG paint is its
+naive sRGB colour; the ink does not reach SVG paint yet. The style record is
+61 cells an element (`ss-stride`; slots 58 paint-order, 59 vector-effect, 60
+transform-origin).
+
+`<foreignObject>` paints nothing, in an inline SVG and in an SVG image alike.
+In secure-static image mode (an `<img>`, a CSS image) that is the policy, as
+in browsers: an image document's foreign content stays inert. In an inline SVG
+laying the HTML out as a formatting root inside the SVG's transformed vector
+Form is an OWNER DECISION POINT (B17 left it): it needs a nested box tree and
+projection inside a replaced element's tape, and links, text extraction and
+tagging inside it. Until then the content is dropped and nothing else
+changes.
 
 Natural width, height and ratio are independent, including absence. Replaced
 sizing and object fitting consume those facts, including percentage widths

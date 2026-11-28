@@ -15,25 +15,25 @@ public final class Svgshape {
         Vectorpath.vpMove(path, x + rx, y);
         Vectorpath.vpLine(path, (x + w) - rx, y);
         if ((rx > 0) && (ry > 0)) {
-            if (Svggeom.vgArc(path, (x + w) - rx, y, rx, ry, 0, 0, 1, x + w, y + ry, tolerance) == 0) {
+            if (Svggeom.vgArcFit(path, (x + w) - rx, y, rx, ry, 0, 0, 1, x + w, y + ry, tolerance) == 0) {
                 return 0;
             }
         }
         Vectorpath.vpLine(path, x + w, (y + h) - ry);
         if ((rx > 0) && (ry > 0)) {
-            if (Svggeom.vgArc(path, x + w, (y + h) - ry, rx, ry, 0, 0, 1, (x + w) - rx, y + h, tolerance) == 0) {
+            if (Svggeom.vgArcFit(path, x + w, (y + h) - ry, rx, ry, 0, 0, 1, (x + w) - rx, y + h, tolerance) == 0) {
                 return 0;
             }
         }
         Vectorpath.vpLine(path, x + rx, y + h);
         if ((rx > 0) && (ry > 0)) {
-            if (Svggeom.vgArc(path, x + rx, y + h, rx, ry, 0, 0, 1, x, (y + h) - ry, tolerance) == 0) {
+            if (Svggeom.vgArcFit(path, x + rx, y + h, rx, ry, 0, 0, 1, x, (y + h) - ry, tolerance) == 0) {
                 return 0;
             }
         }
         Vectorpath.vpLine(path, x, y + ry);
         if ((rx > 0) && (ry > 0)) {
-            if (Svggeom.vgArc(path, x, y + ry, rx, ry, 0, 0, 1, x + rx, y, tolerance) == 0) {
+            if (Svggeom.vgArcFit(path, x, y + ry, rx, ry, 0, 0, 1, x + rx, y, tolerance) == 0) {
                 return 0;
             }
         }
@@ -92,10 +92,10 @@ public final class Svgshape {
                 return 1;
             }
             Vectorpath.vpMove(path, cx + rx, cy);
-            if (Svggeom.vgArc(path, cx + rx, cy, rx, ry, 0, 0, 1, cx - rx, cy, tolerance) == 0) {
+            if (Svggeom.vgArcFit(path, cx + rx, cy, rx, ry, 0, 0, 1, cx - rx, cy, tolerance) == 0) {
                 return 0;
             }
-            if (Svggeom.vgArc(path, cx - rx, cy, rx, ry, 0, 0, 1, cx + rx, cy, tolerance) == 0) {
+            if (Svggeom.vgArcFit(path, cx - rx, cy, rx, ry, 0, 0, 1, cx + rx, cy, tolerance) == 0) {
                 return 0;
             }
             Vectorpath.vpClose(path);

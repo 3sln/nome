@@ -358,7 +358,7 @@ public final class Svgpath {
                     int rotation = nome.Port.cellsAt(args, 2);
                     int large = nome.Port.cellsAt(args, 3);
                     int sweep = nome.Port.cellsAt(args, 4);
-                    if (Svggeom.vgArc(p, x, y, v0, ry, rotation, large, sweep, ex, ey, tolerance) == 0) {
+                    if (Svggeom.vgArcFit(p, x, y, v0, ry, rotation, large, sweep, ex, ey, tolerance) == 0) {
                         return 0;
                     }
                 }

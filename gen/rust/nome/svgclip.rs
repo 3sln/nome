@@ -13,6 +13,18 @@ use crate::nome::svgtext::*;
 use crate::nome::vectorbounds::*;
 use crate::nome::vectorpath::*;
 
+pub(crate) fn sc_inside(nodes: &mut crate::port::Cells, el: i32, clip: i32) -> i32 {
+    let mut at: i32 = node_at(nodes, el, nf_parent());
+    let mut steps: i32 = 0;
+    while (at >= 0) && (steps < 4096) {
+        if at == clip {
+            return 1;
+        }
+        at = node_at(nodes, at, nf_parent());
+        steps += 1;
+    }
+    return 0;
+}
 pub(crate) fn sc_copy_raw(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, key: i32, mut raw: &mut Vec<u8>) -> i32 {
     let at: i32 = key - 1;
     let mut i: i32 = 0;
@@ -319,6 +331,10 @@ pub(crate) fn sc_resource(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mu
         return 1;
     }
     if sd_is(text, node_at(nodes, clip, nf_start()), node_at(nodes, clip, nf_span()), sn_clip_path()) == 0 {
+        sa_copy(content, 0, crate::port::cells_len(content), out);
+        return 1;
+    }
+    if sc_inside(nodes, el, clip) == 1 {
         sa_copy(content, 0, crate::port::cells_len(content), out);
         return 1;
     }

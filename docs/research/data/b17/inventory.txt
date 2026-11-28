@@ -1,0 +1,24 @@
+B17 inventory. Go driver-go from main c8a21c7c (before; rerun after rebasing from 2527e2f9, same four hashes) and from this change
+(after), byte-compared over every tracked test/**/*.html, 200 small
+documents, books 3 and 12 and 100 SVG invoices (overflow-inventory's inputs,
+Go arm; the four hosts' agreement is bb driver's, bb identity's and bb resvg's).
+
+inputs 1497 changed 4
+CHANGED test/firstletter/css-pseudo-4.html ea0d6d50b519 0047bdcf8bf1
+CHANGED test/gradient/css-images-4.html dacfd099e977 a98105aa01cb
+CHANGED test/transform/css-transforms-1.html 4a124fa8040e 8b3492283cd8
+CHANGED test/wpt/mathml/relations/html5-tree/integration-point-1.html 98fdf8b2862b a3dc8800e5b7
+
+Each change:
+- css-pseudo-4 and css-images-4: the spec's railroad diagrams fill their
+  rects with `--railroad-fill: hsl(120,100%,90%)`. The SVG decoder refused
+  hsl() (its long ck-rgba answer), so the fill fell back to black; it is now
+  rgb(204,255,204): `0 0 0 rg` becomes `0.796875 0.99609375 0.796875 rg` (nine
+  rects in one, six in the other). Nothing else differs.
+- css-transforms-1: the same fill, and its eleven diagrams' NonTerminal boxes
+  are `<a>` elements holding a rect and a text; an `<a>` was a shape with no
+  geometry, so the boxes and their labels were dropped. They now draw (more
+  fills, strokes and text; one more Form).
+- integration-point-1: its `<foreignObject requiredExtensions="...MathML">`
+  is a false condition and is no longer walked, so an empty `q cm Q` group
+  goes. The page looks the same (foreignObject paints nothing either way).

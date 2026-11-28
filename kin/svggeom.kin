@@ -212,6 +212,23 @@
         (do (cells-set p (- end 2) ex) (cells-set p (- end 1) ey))))
     (return 1)))
 
+;; B17: SVG content callers (path `A`, circle/ellipse, rounded rect) never
+;; lose a shape to the arc's own error accounting. The fixed numeric floor of
+;; vg-rounding-bound is 12 path units (1/1024 user unit each), so a budget pulled
+;; back through a CTM that scales by more than 4/3 (16/12) refused every arc and
+;; the shape vanished (a 200-unit viewBox drawn at 300px). Retry with a doubled
+;; budget until the arc is representable: the result is as exact as the
+;; fixed-point input admits, and the refusal stays only for ill-conditioned
+;; input that no budget up to 64 user units fixes.
+(defn ^:pub ^I32 vg-arc-fit [^:mut ^Cells p ^I32 x ^I32 y ^I32 rx ^I32 ry
+                            ^I32 rotation ^I32 large ^I32 sweep ^I32 ex ^I32 ey ^I32 tolerance]
+  (let [^:mut ^I32 budget tolerance]
+    (if (< budget 1) (set budget 1))
+    (while (<= budget 65536)
+      (do (if (== (vg-arc p x y rx ry rotation large sweep ex ey budget) 1) (return 1))
+          (set budget (* budget 2))))
+    (return 0)))
+
 ;; Exact-center axis ellipses for resource viewports whose local output budget
 ;; is smaller than the general endpoint-arc center bound. Endpoint directions
 ;; start cardinal/exact. Half-angle sine/cosine are |a-b|/2 and |a+b|/2, avoiding

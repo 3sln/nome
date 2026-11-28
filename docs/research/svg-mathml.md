@@ -2234,3 +2234,41 @@ an owner decision (SPEC).
 fixture was strengthened). 1230 inputs are byte-identical except the one
 document that uses `mfenced`. A tagged report fails veraPDF PDF/UA-1 7.7 at
 main and passes here. The record is in [data/d1384](data/d1384/).
+
+## B17: content lost at large scales, and the SVG input gaps (D1388)
+
+**Root cause of the vanishing arcs.** Path coordinates are 1/1024 user unit.
+Projection pulls the 16-unit output budget back through the CTM
+(`vp-local-tolerance`), so a 200-unit viewBox drawn at 300px (scale 1.5)
+leaves 10 path units. `vg-rounding-bound` charges every endpoint arc a fixed
+numeric floor of `8 + 4*ceil(radius*eq/2^28)` -- at least 12 path units for
+any radius, from the center normalization -- and `vg-arc-core` refuses when
+that floor exceeds the budget. Above a scale of 16/12 = 4/3 every arc was
+refused, and `sh-shape` drops a refused shape whole (`sp-prefix` keeps the
+path up to the arc). Circles and ellipses are two half arcs and rounded rects
+four quarter arcs, so they vanished; a path made only of `C` never asks for a
+budget. That is why the D1382 probe saw them at 100 and 200px and not at 300.
+It was not an integer overflow, and the cubic construction was never wrong.
+
+**Fix.** `vg-arc-fit` (kin/svggeom.kin) keeps the arc primitive's refusal and
+its laws (`impossible precision is refused`, `legacy bound remains
+conservative`) and retries a refused arc with a doubled budget, up to 65536
+path units (64 user units); the SVG callers (`sp-core`'s `A`, `sh-shape`'s
+circle, ellipse and rounded corners) use it. The output is as exact as the
+fixed-point input admits; a shape is dropped only for an arc no budget admits.
+Arcs that fitted before are unchanged: the first try is the old call.
+
+**Measured on `bb resvg`** (67 cases): 45 matches before, 60 after. Fifteen
+expected failures flip: the circle, ellipse, rounded-rect and pattern cases
+(and `shapes/rect/mm-values` and `percentage-values-1`, whose rects have `rx`:
+D1382 had triaged them as unit/percentage bugs), the hsl/hsla colours (a
+colour function with a percentage or a remembered space answers the long
+`ck-rgba` form; the SVG decoder tested the length, not the kind), the paint
+fallback (`gr-find` read `#g) green` as the id), `paint-order`,
+`context-fill` through `<use>`, `<switch>`, `systemLanguage` on the root,
+`transform-origin` and the self-referencing clipPath (its inner reference is
+now ignored; before, the cycle ran into the 64-deep bound and the whole image
+failed, frame included). `rgba(0, 127, 0, 50%)`
+stays a known difference: resvg paints it black, CSS Color 4 makes it a valid
+half-transparent green, and nome now paints that. `stroke-dasharray="none"`
+was already solid; its 1438 pixels are half-pixel edge antialiasing.

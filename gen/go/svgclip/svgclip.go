@@ -18,6 +18,19 @@ import (
 	"nome/vectorpath"
 )
 
+func scInside(nodes *port.Cells, el int32, clip int32) int32 {
+	var at int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var steps int32 = 0
+	for (at >= 0) && (steps < 4096) {
+		if at == clip {
+			return 1
+		}
+		at = dom.NodeAt(nodes, at, dom.NfParent())
+		steps += 1
+	}
+	return 0
+}
+
 func scCopyRaw(styles *port.Cells, values *port.Cells, key int32, raw *port.Bytes) int32 {
 	stylesV := styles.V
 	valuesV := values.V
@@ -339,6 +352,10 @@ func scResource(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 		return 1
 	}
 	if svgdata.SdIs(text, dom.NodeAt(nodes, clip, dom.NfStart()), dom.NodeAt(nodes, clip, dom.NfSpan()), svgdata.SnClipPath()) == 0 {
+		svgasset.SaCopy(content, 0, int32(len(contentV)), out)
+		return 1
+	}
+	if scInside(nodes, el, clip) == 1 {
 		svgasset.SaCopy(content, 0, int32(len(contentV)), out)
 		return 1
 	}

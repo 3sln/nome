@@ -23,10 +23,19 @@ import (
 )
 
 func SsStride() int32 {
-	return 58
+	return 61
 }
 
 func SsProp(i int32) int32 {
+	if i == 58 {
+		return svgdata.SnPaintOrder()
+	}
+	if i == 59 {
+		return svgdata.SnVectorEffect()
+	}
+	if i == 60 {
+		return svgdata.SnTransformOrigin()
+	}
 	if i == 57 {
 		return svgdata.SnFilter()
 	}
@@ -173,6 +182,12 @@ func SsCurrent() int32 {
 }
 
 func SsDefault(p int32) int32 {
+	if p == 58 {
+		return 123
+	}
+	if p >= 59 {
+		return 0
+	}
 	if p == 52 {
 		return 2
 	}
@@ -201,6 +216,9 @@ func SsDefault(p int32) int32 {
 }
 
 func ssInherited(p int32) int32 {
+	if p >= 59 {
+		return 0
+	}
 	if p == 57 {
 		return 0
 	}
@@ -240,6 +258,77 @@ func SsScalar(b []byte, fallback int32) int32 {
 	return fallback
 }
 
+func ssOrderWord(b []byte, at int32, n int32) int32 {
+	if svgdata.SdFoldIs(b, at, n, svgdata.SnFill()) == 1 {
+		return 1
+	}
+	if svgdata.SdFoldIs(b, at, n, svgdata.SnStroke()) == 1 {
+		return 2
+	}
+	if svgdata.SdFoldIs(b, at, n, svgdata.SnMarkers()) == 1 {
+		return 3
+	}
+	return 0
+}
+
+func SsPaintOrder(b []byte) int32 {
+	if SsWord(b, svgdata.SnNormal()) == 1 {
+		return 123
+	}
+	var at int32 = 0
+	var code int32 = 0
+	var seen int32 = 0
+	var count int32 = 0
+	var k int32 = 1
+	for at < port.BlobLen(b) {
+		for (at < port.BlobLen(b)) && (svgdata.SdWhite(port.BlobU8(b, at)) == 1) {
+			at += 1
+		}
+		if at < port.BlobLen(b) {
+			var end int32 = at
+			for (end < port.BlobLen(b)) && (svgdata.SdWhite(port.BlobU8(b, end)) == 0) {
+				end += 1
+			}
+			var w int32 = ssOrderWord(b, at, end-at)
+			var bit int32 = 1
+			if w == 0 {
+				return vectorpath.VpError()
+			}
+			if w == 2 {
+				bit = 2
+			}
+			if w == 3 {
+				bit = 4
+			}
+			if ((seen / bit) % 2) != 0 {
+				return vectorpath.VpError()
+			}
+			seen += bit
+			code = (code * 10) + w
+			count += 1
+			at = end
+		}
+	}
+	if count == 0 {
+		return vectorpath.VpError()
+	}
+	for k <= 3 {
+		var bit int32 = 1
+		if k == 2 {
+			bit = 2
+		}
+		if k == 3 {
+			bit = 4
+		}
+		if ((seen / bit) % 2) == 0 {
+			code = (code * 10) + k
+			seen += bit
+		}
+		k += 1
+	}
+	return code
+}
+
 func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 	// One scalar or a dash sequence. vp-error is invalid, never paint.
 	if SsWord(b, svgdata.SnInherit()) == 1 {
@@ -260,6 +349,24 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 	if p == 57 {
 		if SsWord(b, svgdata.SnNone()) == 1 {
 			return 0
+		}
+		return 1
+	}
+	if p == 58 {
+		return SsPaintOrder(b)
+	}
+	if p == 59 {
+		if SsWord(b, svgdata.SnNonScalingStroke()) == 1 {
+			return 1
+		}
+		if SsWord(b, svgdata.SnNone()) == 1 {
+			return 0
+		}
+		return vectorpath.VpError()
+	}
+	if p == 60 {
+		if port.BlobLen(b) == 0 {
+			return vectorpath.VpError()
 		}
 		return 1
 	}
@@ -347,8 +454,10 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 		var alphaTokens *port.Cells = port.NewCells()
 		var alphaRgba *port.Cells = port.NewCells()
 		csstokens.CssTokenize(alphaTokens, b)
-		paintcolor.PcParse(alphaRgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, alphaTokens)
-		if port.CellsLen(alphaRgba) != 4 {
+		if paintcolor.PcParse(alphaRgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, alphaTokens) != cssvalues.CkRgba() {
+			return vectorpath.VpError()
+		}
+		if port.CellsLen(alphaRgba) < 4 {
 			return vectorpath.VpError()
 		}
 		return vectorpath.VpDiv(int64(port.CellsAt(alphaRgba, 3))*int64(65536), int64(cssvalues.AlphaOne()))
@@ -392,12 +501,13 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 		var tokens *port.Cells = port.NewCells()
 		var rgba *port.Cells = port.NewCells()
 		csstokens.CssTokenize(tokens, b)
-		if p == 22 {
-			cssvalues.ParseColor(rgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, tokens)
-		} else {
-			paintcolor.PcParse(rgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, tokens)
+		// B17: hsl()/hwb() and a colour with a percentage or missing
+		// component answer the long ck-rgba form (cells 0-3 are still
+		// the bytes and alpha); the kind, not the length, is the test.
+		if paintcolor.PcParse(rgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, tokens) != cssvalues.CkRgba() {
+			return vectorpath.VpError()
 		}
-		if port.CellsLen(rgba) != 4 {
+		if port.CellsLen(rgba) < 4 {
 			return vectorpath.VpError()
 		}
 		if (p == 22) && (port.CellsAt(rgba, 3) != cssvalues.AlphaOne()) {
@@ -816,7 +926,7 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 			var decoded int32 = SsDecode(port.BytesBlob(raw), p, context, dash)
 			if decoded != vectorpath.VpError() {
 				v = decoded
-				if ((((p == 57) || (p == 50)) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1) {
+				if (((((p == 57) || (p == 60)) || (p == 50)) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1) {
 					if p == 8 {
 						v = at
 					} else {

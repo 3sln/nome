@@ -16,6 +16,13 @@ public final class Svggradient {
             return -1;
         }
         start += 1;
+        // B17: the reference ends at its url()'s close, a quote or a space,
+        // so a paint with a fallback (`url(#g) green`) still finds #g.
+        int stop = start;
+        while ((stop < end) && (((nome.Port.blobU8(raw, stop) != 41) && (nome.Port.blobU8(raw, stop) != 39)) && ((nome.Port.blobU8(raw, stop) != 34) && (nome.Port.blobU8(raw, stop) > 32)))) {
+            stop += 1;
+        }
+        end = stop;
         while ((end > start) && (((nome.Port.blobU8(raw, end - 1) == 41) || (nome.Port.blobU8(raw, end - 1) == 39)) || ((nome.Port.blobU8(raw, end - 1) == 34) || (nome.Port.blobU8(raw, end - 1) == 32)))) {
             end -= 1;
         }
@@ -105,6 +112,51 @@ public final class Svggradient {
         nome.Port.cellsPush(stops, -16777216 + rgb);
         nome.Port.cellsPush(stops, a);
         return 0;
+    }
+    public static int grChannel(int c0, int c1, int k) {
+        int l0 = Convert.cvSrgbToLinear(Vectorpath.vpDiv(((long) c0) * ((long) 16777216), (long) 255));
+        int l1 = Convert.cvSrgbToLinear(Vectorpath.vpDiv(((long) c1) * ((long) 16777216), (long) 255));
+        int l = l0 + Vectorpath.vpDiv(((long) (l1 - l0)) * ((long) k), (long) 16);
+        int c = Vectorpath.vpDiv(((long) Convert.cvSrgbFromLinear(l)) * ((long) 255), (long) 16777216);
+        if (c < 0) {
+            c = 0;
+        }
+        if (c > 255) {
+            c = 255;
+        }
+        return c;
+    }
+    public static int grLinearRgb(nome.Port.Cells stops, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        int i = 0;
+        int n = nome.Port.cellsLen(stops);
+        while (i < n) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(stops, i));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(stops, i + 1));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(stops, i + 2));
+            if ((i + 3) < n) {
+                int t0 = nome.Port.cellsAt(stops, i);
+                int t1 = nome.Port.cellsAt(stops, i + 3);
+                int a0 = nome.Port.cellsAt(stops, i + 2);
+                int a1 = nome.Port.cellsAt(stops, i + 5);
+                int c0 = nome.Port.cellsAt(stops, i + 1) + 16777216;
+                int c1 = nome.Port.cellsAt(stops, i + 4) + 16777216;
+                int k = 1;
+                if (t1 > t0) {
+                    while (k < 16) {
+                        int r = grChannel(c0 / 65536, c1 / 65536, k);
+                        int g = grChannel((c0 / 256) % 256, (c1 / 256) % 256, k);
+                        int b = grChannel(c0 % 256, c1 % 256, k);
+                        nome.Port.cellsPush(out, t0 + (((t1 - t0) * k) / 16));
+                        nome.Port.cellsPush(out, -16777216 + ((r * 65536) + ((g * 256) + b)));
+                        nome.Port.cellsPush(out, a0 + (((a1 - a0) * k) / 16));
+                        k += 1;
+                    }
+                }
+            }
+            i += 3;
+        }
+        return 1;
     }
     public static int grSpread(int t, int method) {
         int v = t % 65536;
@@ -372,19 +424,33 @@ public final class Svggradient {
         if (nome.Port.cellsLen(stops) > 768) {
             return 0;
         }
+        nome.Port.Cells own = nome.Port.newCells();
+        nome.Port.Cells dense = nome.Port.newCells();
+        Svgstyle.ssSourceCompute(nodes, styles, values, nome.Port.cellsAt(chain, 0), own);
+        if ((nome.Port.cellsLen(own) > 53) && (nome.Port.cellsAt(own, 53) == 1)) {
+            grLinearRgb(stops, dense);
+        }
+        if ((nome.Port.cellsLen(dense) == 0) || (nome.Port.cellsLen(dense) > 768)) {
+            nome.Port.cellsDrop(dense, 0);
+            i = 0;
+            while (i < nome.Port.cellsLen(stops)) {
+                nome.Port.cellsPush(dense, nome.Port.cellsAt(stops, i));
+                i += 1;
+            }
+        }
         // Pad endpoints are explicit; a single stop is a constant function.
-        nome.Port.cellsPush(out, 2 + (nome.Port.cellsLen(stops) / 3));
+        nome.Port.cellsPush(out, 2 + (nome.Port.cellsLen(dense) / 3));
         nome.Port.cellsPush(out, 0);
-        nome.Port.cellsPush(out, nome.Port.cellsAt(stops, 1));
-        nome.Port.cellsPush(out, nome.Port.cellsAt(stops, 2));
+        nome.Port.cellsPush(out, nome.Port.cellsAt(dense, 1));
+        nome.Port.cellsPush(out, nome.Port.cellsAt(dense, 2));
         i = 0;
-        while (i < nome.Port.cellsLen(stops)) {
-            nome.Port.cellsPush(out, nome.Port.cellsAt(stops, i));
+        while (i < nome.Port.cellsLen(dense)) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(dense, i));
             i += 1;
         }
         nome.Port.cellsPush(out, 65536);
-        nome.Port.cellsPush(out, nome.Port.cellsAt(stops, nome.Port.cellsLen(stops) - 2));
-        nome.Port.cellsPush(out, nome.Port.cellsAt(stops, nome.Port.cellsLen(stops) - 1));
+        nome.Port.cellsPush(out, nome.Port.cellsAt(dense, nome.Port.cellsLen(dense) - 2));
+        nome.Port.cellsPush(out, nome.Port.cellsAt(dense, nome.Port.cellsLen(dense) - 1));
         nome.Port.Cells domain = nome.Port.newCells();
         if (spread == 0) {
             nome.Port.cellsPush(domain, 0);

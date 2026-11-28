@@ -7,6 +7,7 @@
             [nome.dom :refer [node-at node-count nf-first nf-next nf-start nf-span nf-parent]]
             [nome.svgdata :refer [sd-attr sd-is sd-blob-is sn-id sn-href sn-linear-gradient sn-radial-gradient sn-gradient-units sn-user-space-on-use sn-gradient-transform sn-spread-method sn-repeat sn-reflect sn-stop sn-offset sn-x1 sn-y1 sn-x2 sn-y2 sn-cx sn-cy sn-r sn-fx sn-fy sn-fr]]
             [nome.lu :refer [lu-hypot]]
+            [nome.convert :refer [cv-srgb-to-linear cv-srgb-from-linear]]
             [nome.svgstyle :refer [ss-compute ss-current ss-scalar ss-source-compute]]
             [nome.svgparse :refer [sv-length sv-transform sv-matrix sv-diagonal]]
             [nome.vectorpath :refer [vp-bounds vp-error vp-div vp-transform]]
@@ -15,6 +16,12 @@
   (let [^:mut ^I32 start 0 ^:mut ^I32 end (blob-len raw) ^:mut ^I32 el 0]
     (while (and (< start end) (!= (blob-u8 raw start) 35)) (set start (+ start 1)))
     (if (== start end) (return -1)) (set start (+ start 1))
+    (comment "B17: the reference ends at its url()'s close, a quote or a space,")
+    (comment "so a paint with a fallback (`url(#g) green`) still finds #g.")
+    (let [^:mut ^I32 stop start]
+      (while (and (< stop end) (and (and (!= (blob-u8 raw stop) 41) (!= (blob-u8 raw stop) 39))
+                                    (and (!= (blob-u8 raw stop) 34) (> (blob-u8 raw stop) 32)))) (set stop (+ stop 1)))
+      (set end stop))
     (while (and (> end start) (or (or (== (blob-u8 raw (- end 1)) 41) (== (blob-u8 raw (- end 1)) 39)) (or (== (blob-u8 raw (- end 1)) 34) (== (blob-u8 raw (- end 1)) 32)))) (set end (- end 1)))
     (while (< el (node-count nodes))
       (let [^Bytes name (new-bytes) ^:mut ^I32 i 0]
@@ -47,6 +54,38 @@
     (if (< a 0) (set a 0)) (if (> a 65536) (set a 65536))
     (if (>= n 3) (if (< t (cells-at stops (- n 3))) (set t (cells-at stops (- n 3)))))
     (cells-push stops t) (cells-push stops (+ -16777216 rgb)) (cells-push stops a)) (return 0))
+;; B17, SVG 1.1 13.2 / SVG 2 `color-interpolation: linearRGB` on a gradient:
+;; its colours interpolate in linear light. A PDF shading interpolates in its
+;; (sRGB) space, so each stop pair gains fifteen stops sampled at sixteenths in
+;; linear light and encoded back (css-color-4 14 transfer, Q24). Alpha stays
+;; linear in t. Over the 768-cell stop budget the gradient stays sRGB.
+(defn ^I32 gr-channel [^I32 c0 ^I32 c1 ^I32 k]
+  (let [^I32 l0 (cv-srgb-to-linear (vp-div (* (i64 c0) (i64 16777216)) (i64 255)))
+        ^I32 l1 (cv-srgb-to-linear (vp-div (* (i64 c1) (i64 16777216)) (i64 255)))
+        ^I32 l (+ l0 (vp-div (* (i64 (- l1 l0)) (i64 k)) (i64 16)))
+        ^:mut ^I32 c (vp-div (* (i64 (cv-srgb-from-linear l)) (i64 255)) (i64 16777216))]
+    (if (< c 0) (set c 0)) (if (> c 255) (set c 255)) (return c)))
+(defn ^I32 gr-linear-rgb [^Cells stops ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0 ^I32 n (cells-len stops)]
+    (while (< i n)
+      (do (cells-push out (cells-at stops i)) (cells-push out (cells-at stops (+ i 1))) (cells-push out (cells-at stops (+ i 2)))
+          (if (< (+ i 3) n)
+            (let [^I32 t0 (cells-at stops i) ^I32 t1 (cells-at stops (+ i 3))
+                  ^I32 a0 (cells-at stops (+ i 2)) ^I32 a1 (cells-at stops (+ i 5))
+                  ^I32 c0 (+ (cells-at stops (+ i 1)) 16777216) ^I32 c1 (+ (cells-at stops (+ i 4)) 16777216)
+                  ^:mut ^I32 k 1]
+              (if (> t1 t0)
+                (while (< k 16)
+                  (let [^I32 r (gr-channel (quot c0 65536) (quot c1 65536) k)
+                        ^I32 g (gr-channel (rem (quot c0 256) 256) (rem (quot c1 256) 256) k)
+                        ^I32 b (gr-channel (rem c0 256) (rem c1 256) k)]
+                    (cells-push out (+ t0 (quot (* (- t1 t0) k) 16)))
+                    (cells-push out (+ -16777216 (+ (* r 65536) (+ (* g 256) b))))
+                    (cells-push out (+ a0 (quot (* (- a1 a0) k) 16)))
+                    (set k (+ k 1)))))))
+          (set i (+ i 3)))))
+  (return 1))
 (defn ^:pub ^I32 gr-spread [^I32 t ^I32 method]
   (let [^:mut ^I32 v (rem t 65536) ^:mut ^I32 period (quot t 65536)]
     (if (< v 0) (do (set v (+ v 65536)) (set period (- period 1))))
@@ -167,12 +206,17 @@
               (set child (node-at nodes child (nf-next))))) (set i (+ i 1))))
     (if (== (cells-len stops) 0) (return 0))
     (if (> (cells-len stops) 768) (return 0))
+    (let [^Cells own (new-cells) ^Cells dense (new-cells)]
+      (ss-source-compute nodes styles values (cells-at chain 0) own)
+      (if (and (> (cells-len own) 53) (== (cells-at own 53) 1)) (gr-linear-rgb stops dense))
+      (if (or (== (cells-len dense) 0) (> (cells-len dense) 768))
+        (do (cells-drop dense 0) (set i 0) (while (< i (cells-len stops)) (do (cells-push dense (cells-at stops i)) (set i (+ i 1))))))
     (comment "Pad endpoints are explicit; a single stop is a constant function.")
-    (cells-push out (+ 2 (quot (cells-len stops) 3)))
-    (cells-push out 0) (cells-push out (cells-at stops 1)) (cells-push out (cells-at stops 2))
-    (set i 0) (while (< i (cells-len stops)) (do (cells-push out (cells-at stops i)) (set i (+ i 1))))
-    (cells-push out 65536) (cells-push out (cells-at stops (- (cells-len stops) 2))) (cells-push out (cells-at stops (- (cells-len stops) 1)))
+    (cells-push out (+ 2 (quot (cells-len dense) 3)))
+    (cells-push out 0) (cells-push out (cells-at dense 1)) (cells-push out (cells-at dense 2))
+    (set i 0) (while (< i (cells-len dense)) (do (cells-push out (cells-at dense i)) (set i (+ i 1))))
+    (cells-push out 65536) (cells-push out (cells-at dense (- (cells-len dense) 2))) (cells-push out (cells-at dense (- (cells-len dense) 1)))
     (let [^Cells domain (new-cells)]
       (if (== spread 0) (do (cells-push domain 0) (cells-push domain 1))
         (if (== (gr-domain out bounds domain) 0) (return 0)))
-      (cells-push out (cells-at domain 0)) (cells-push out (cells-at domain 1)))) (return 1))
+      (cells-push out (cells-at domain 0)) (cells-push out (cells-at domain 1))))) (return 1))

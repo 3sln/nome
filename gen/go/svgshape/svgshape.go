@@ -25,25 +25,25 @@ func SgRect(path *port.Cells, x int32, y int32, w int32, h int32, rx int32, ry i
 	vectorpath.VpMove(path, x+rx, y)
 	vectorpath.VpLine(path, (x+w)-rx, y)
 	if (rx > 0) && (ry > 0) {
-		if svggeom.VgArc(path, (x+w)-rx, y, rx, ry, 0, 0, 1, x+w, y+ry, tolerance) == 0 {
+		if svggeom.VgArcFit(path, (x+w)-rx, y, rx, ry, 0, 0, 1, x+w, y+ry, tolerance) == 0 {
 			return 0
 		}
 	}
 	vectorpath.VpLine(path, x+w, (y+h)-ry)
 	if (rx > 0) && (ry > 0) {
-		if svggeom.VgArc(path, x+w, (y+h)-ry, rx, ry, 0, 0, 1, (x+w)-rx, y+h, tolerance) == 0 {
+		if svggeom.VgArcFit(path, x+w, (y+h)-ry, rx, ry, 0, 0, 1, (x+w)-rx, y+h, tolerance) == 0 {
 			return 0
 		}
 	}
 	vectorpath.VpLine(path, x+rx, y+h)
 	if (rx > 0) && (ry > 0) {
-		if svggeom.VgArc(path, x+rx, y+h, rx, ry, 0, 0, 1, x, (y+h)-ry, tolerance) == 0 {
+		if svggeom.VgArcFit(path, x+rx, y+h, rx, ry, 0, 0, 1, x, (y+h)-ry, tolerance) == 0 {
 			return 0
 		}
 	}
 	vectorpath.VpLine(path, x, y+ry)
 	if (rx > 0) && (ry > 0) {
-		if svggeom.VgArc(path, x, y+ry, rx, ry, 0, 0, 1, x+rx, y, tolerance) == 0 {
+		if svggeom.VgArcFit(path, x, y+ry, rx, ry, 0, 0, 1, x+rx, y, tolerance) == 0 {
 			return 0
 		}
 	}
@@ -103,10 +103,10 @@ func ShShape(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *p
 			return 1
 		}
 		vectorpath.VpMove(path, cx+rx, cy)
-		if svggeom.VgArc(path, cx+rx, cy, rx, ry, 0, 0, 1, cx-rx, cy, tolerance) == 0 {
+		if svggeom.VgArcFit(path, cx+rx, cy, rx, ry, 0, 0, 1, cx-rx, cy, tolerance) == 0 {
 			return 0
 		}
-		if svggeom.VgArc(path, cx-rx, cy, rx, ry, 0, 0, 1, cx+rx, cy, tolerance) == 0 {
+		if svggeom.VgArcFit(path, cx-rx, cy, rx, ry, 0, 0, 1, cx+rx, cy, tolerance) == 0 {
 			return 0
 		}
 		vectorpath.VpClose(path)

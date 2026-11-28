@@ -348,6 +348,19 @@ pub fn vg_arc(mut p: &mut crate::port::Cells, x: i32, y: i32, rx: i32, ry: i32, 
     }
     return 1;
 }
+pub fn vg_arc_fit(mut p: &mut crate::port::Cells, x: i32, y: i32, rx: i32, ry: i32, rotation: i32, large: i32, sweep: i32, ex: i32, ey: i32, tolerance: i32) -> i32 {
+    let mut budget: i32 = tolerance;
+    if budget < 1 {
+        budget = 1;
+    }
+    while budget <= 65536 {
+        if vg_arc(p, x, y, rx, ry, rotation, large, sweep, ex, ey, budget) == 1 {
+            return 1;
+        }
+        budget *= 2;
+    }
+    return 0;
+}
 pub(crate) fn vg_section_stable(mut p: &mut crate::port::Cells, cx: i32, cy: i32, rx: i32, ry: i32, co: i32, si: i32, ax: i32, ay: i32, bx: i32, by: i32, sweep: i32, large: i32, radius: i32, numeric: i32, tolerance: i32, depth: i32) -> i32 {
     if depth > 16 {
         return 0;

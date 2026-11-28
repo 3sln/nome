@@ -173,7 +173,7 @@ public final class Svginline {
                             nome.Port.bytesPush(name, 120);
                         }
                         int prop = Propname.propertyRow(nome.Port.bytesBlob(name), 0, nome.Port.bytesLen(name));
-                        if (prop >= 0) {
+                        if ((prop >= 0) && (p != 60)) {
                             if (p != 12) {
                                 nome.Port.cellsSet(ss, (((target * Svgstyle.ssStride()) + p) * 6) + 5, 0);
                             }

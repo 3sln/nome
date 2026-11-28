@@ -6,7 +6,7 @@
             [nome.vectorbounds :refer [vb-bounds]]
             [nome.lang :refer [I32 I64 Blob i64 Blobs new-blobs Cells Bytes new-cells new-bytes bytes-len bytes-blob bytes-push]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
-           [nome.dom :refer [node-at nf-first nf-next nf-kind nk-element nf-start nf-span]]
+           [nome.dom :refer [node-at nf-first nf-next nf-parent nf-kind nk-element nf-start nf-span]]
            [nome.svgdata :refer [sd-attr sd-is sd-blob-is sn-text sn-clip-path sn-clip-path-units sn-object-bounding-box sn-transform sn-use sn-href sn-x sn-y sn-svg sn-symbol sn-width sn-height]]
            [nome.svgshape :refer [sh-shape sh-resource-ellipse]]
            [nome.svgstyle :refer [ss-build ss-compute ss-source-compute ss-shadow]]
@@ -16,6 +16,16 @@
            [nome.vectorpath :refer [vp-bounds vp-div vp-transform vp-compose vp-error vp-local-tolerance]]
            [nome.displaylist :refer [dl-op dl-next dl-arg dl-len dl-put-transform dl-put-untransform dl-put-curve]]
            [kin.lang :refer [defn declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
+;; B17: a clip-path that names the clipPath its element sits inside is a
+;; cycle (css-masking-1 6.1 / SVG 2: a reference loop is an error). The loop is
+;; broken there: that inner reference is ignored, as resvg and Chrome do, and
+;; the outer element is still clipped.
+(defn ^I32 sc-inside [^Cells nodes ^I32 el ^I32 clip]
+ (let [^:mut ^I32 at (node-at nodes el (nf-parent)) ^:mut ^I32 steps 0]
+  (while (and (>= at 0) (< steps 4096))
+   (do (if (== at clip) (return 1))
+       (set at (node-at nodes at (nf-parent))) (set steps (+ steps 1)))))
+ (return 0))
 (defn ^I32 sc-copy-raw [^Cells styles ^Cells values ^I32 key ^:mut ^Bytes raw]
  (let [^I32 at (- key 1) ^:mut ^I32 i 0]
   (if (or (< at 0) (>= (+ at 1) (cells-len styles))) (return 0))
@@ -144,6 +154,7 @@
    (if (< clip 0) (do (sa-copy content 0 (cells-len content) out) (return 1)))
    (if (== (sd-is text (node-at nodes clip (nf-start)) (node-at nodes clip (nf-span)) (sn-clip-path)) 0)
     (do (sa-copy content 0 (cells-len content) out) (return 1)))
+   (if (== (sc-inside nodes el clip) 1) (do (sa-copy content 0 (cells-len content) out) (return 1)))
    (sv-matrix matrix 65536 0 0 65536 0 0)
    (sd-attr nodes attrs text clip (sn-clip-path-units) 0 units)
    (if (== (sd-blob-is (bytes-blob units) 0 (bytes-len units) (sn-object-bounding-box)) 1)

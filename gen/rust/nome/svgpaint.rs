@@ -149,6 +149,29 @@ pub(crate) fn sg_use_target(faces: &[&[u8]], fontdata: &mut crate::port::Cells, 
     // It takes nothing else of the using scope, which may be the very source it draws (`sg-use`).
     let rs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let used: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // B17, SVG 2 13.3: context-fill/context-stroke inside the used tree are
+    // the <use> element's own fill and stroke. A paint-server key belongs to
+    // the using source's arena, so (as for markers) only a colour carries.
+    sa_copy(computed, 0, crate::port::cells_len(computed), used);
+    if crate::port::cells_len(used) > 49 {
+        let mut own_fill: i32 = crate::port::cells_at(computed, 1);
+        let mut own_stroke: i32 = crate::port::cells_at(computed, 2);
+        if own_fill == ss_current() {
+            own_fill = crate::port::cells_at(computed, 0);
+        }
+        if own_stroke == ss_current() {
+            own_stroke = crate::port::cells_at(computed, 0);
+        }
+        if own_fill > 0 {
+            own_fill = 0;
+        }
+        if own_stroke > 0 {
+            own_stroke = 0;
+        }
+        crate::port::cells_set(used, 48, own_fill);
+        crate::port::cells_set(used, 49, own_stroke);
+    }
     if (target >= node_count(rn)) || (sf_variant(variants, target_source, target, rs, rv) == 0) {
         return 1;
     }
@@ -201,7 +224,7 @@ pub(crate) fn sg_use_target(faces: &[&[u8]], fontdata: &mut crate::port::Cells, 
             let positioned: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let t: &mut Vec<u8> = &mut Vec::<u8>::new();
-            ss_compute(rs, rv, target, computed, paint, &mut crate::port::Cells::new());
+            ss_compute(rs, rv, target, used, paint, &mut crate::port::Cells::new());
             if (crate::port::cells_at(paint, 10) == 0) && ((wl > 0) && (hl > 0)) {
                 sd_attr(rn, ra, rt, target, sn_transform(), 0, t);
                 if sv_transform(&(t)[..], source_transform) == 0 {
@@ -252,7 +275,7 @@ pub(crate) fn sg_use_target(faces: &[&[u8]], fontdata: &mut crate::port::Cells, 
                 dl_put_instance(tape, wl, hl, bounds, child);
             }
         }
-    } else if sg_walk(faces, fontdata, uni, wc, pd, referenced, catalog, edges, variants, active, target_source, rn, ra, rt, rs, rv, target, vw, vh, computed, moved, depth + 1, tape) == 0 {
+    } else if sg_walk(faces, fontdata, uni, wc, pd, referenced, catalog, edges, variants, active, target_source, rn, ra, rt, rs, rv, target, vw, vh, used, moved, depth + 1, tape) == 0 {
         return 0;
     }
     dl_put_untransform(tape);
@@ -776,6 +799,278 @@ pub(crate) fn sg_text_patterns(faces: &[&[u8]], fontdata: &mut crate::port::Cell
     }
     return 1;
 }
+pub(crate) fn sg_language(b: &[u8]) -> i32 {
+    let mut at: i32 = 0;
+    while at < crate::port::blob_len(b) {
+        let mut from: i32 = at;
+        let mut end: i32 = at;
+        while (end < crate::port::blob_len(b)) && (crate::port::blob_u8(b, end) != 44) {
+            end += 1;
+        }
+        at = end + 1;
+        while (from < end) && (sd_white(crate::port::blob_u8(b, from)) == 1) {
+            from += 1;
+        }
+        while (end > from) && (sd_white(crate::port::blob_u8(b, end - 1)) == 1) {
+            end -= 1;
+        }
+        if (end - from) >= 2 {
+            if ((crate::port::blob_u8(b, from) == 101) || (crate::port::blob_u8(b, from) == 69)) && ((crate::port::blob_u8(b, from + 1) == 110) || (crate::port::blob_u8(b, from + 1) == 78)) {
+                if ((end - from) == 2) || (crate::port::blob_u8(b, from + 2) == 45) {
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+pub(crate) fn sg_conditions(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    if sd_attr(nodes, attrs, text, el, sn_system_language(), 0, v) == 1 {
+        if sg_language(&(v)[..]) == 0 {
+            return 0;
+        }
+    }
+    if sd_attr(nodes, attrs, text, el, sn_required_extensions(), 0, v) == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn sg_switch_pick(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    let mut child: i32 = node_at(nodes, el, nf_first());
+    while child >= 0 {
+        if (node_at(nodes, child, nf_kind()) == nk_element()) && (node_at(nodes, child, nf_ns()) == 2) {
+            if ((sg_name(nodes, text, child, sn_title()) == 0) && (sg_name(nodes, text, child, sn_desc()) == 0)) && (sg_name(nodes, text, child, sn_metadata()) == 0) {
+                if sg_conditions(nodes, attrs, text, child) == 1 {
+                    return child;
+                }
+            }
+        }
+        child = node_at(nodes, child, nf_next());
+    }
+    return -1;
+}
+pub(crate) fn sg_origin_word(b: &[u8], at: i32, n: i32) -> i32 {
+    if sd_blob_is(b, at, n, sn_left()) == 1 {
+        return 1;
+    }
+    if sd_blob_is(b, at, n, sn_right()) == 1 {
+        return 2;
+    }
+    if sd_blob_is(b, at, n, sn_top()) == 1 {
+        return 3;
+    }
+    if sd_blob_is(b, at, n, sn_bottom()) == 1 {
+        return 4;
+    }
+    if sd_blob_is(b, at, n, sn_center()) == 1 {
+        return 5;
+    }
+    return 0;
+}
+pub(crate) fn sg_origin_value(b: &[u8], at: i32, n: i32, word: i32, basis: i32) -> i32 {
+    if (word == 1) || (word == 3) {
+        return 0;
+    }
+    if (word == 2) || (word == 4) {
+        return basis;
+    }
+    if word == 5 {
+        return basis / 2;
+    }
+    let part: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::bytes_push(part, crate::port::blob_u8(b, at + i));
+        i += 1;
+    }
+    return sv_length(&(part)[..], basis, vp_error());
+}
+pub(crate) fn sg_origin(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, key: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let at: i32 = key - 1;
+    let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    if (at < 0) || ((at + 1) >= crate::port::cells_len(styles)) {
+        return 0;
+    }
+    while i < crate::port::cells_at(styles, at + 1) {
+        crate::port::bytes_push(raw, crate::port::cells_at(values, crate::port::cells_at(styles, at) + i));
+        i += 1;
+    }
+    let b: &[u8] = &(raw)[..];
+    let mut j: i32 = 0;
+    while j < crate::port::blob_len(b) {
+        while (j < crate::port::blob_len(b)) && (sd_white(crate::port::blob_u8(b, j)) == 1) {
+            j += 1;
+        }
+        if j < crate::port::blob_len(b) {
+            let mut e: i32 = j;
+            while (e < crate::port::blob_len(b)) && (sd_white(crate::port::blob_u8(b, e)) == 0) {
+                e += 1;
+            }
+            crate::port::cells_push(starts, j);
+            crate::port::cells_push(lens, e - j);
+            j = e;
+        }
+    }
+    if (crate::port::cells_len(starts) == 0) || (crate::port::cells_len(starts) > 3) {
+        return 0;
+    }
+    let mut s0: i32 = crate::port::cells_at(starts, 0);
+    let mut n0: i32 = crate::port::cells_at(lens, 0);
+    let mut s1: i32 = -1;
+    let mut n1: i32 = 0;
+    let mut w0: i32 = 0;
+    let mut w1: i32 = 5;
+    w0 = sg_origin_word(b, s0, n0);
+    if crate::port::cells_len(starts) >= 2 {
+        s1 = crate::port::cells_at(starts, 1);
+        n1 = crate::port::cells_at(lens, 1);
+        w1 = sg_origin_word(b, s1, n1);
+    }
+    // A vertical keyword first, or a horizontal one second, swaps the pair.
+    if ((w0 == 3) || (w0 == 4)) || ((w1 == 1) || (w1 == 2)) {
+        let ts: i32 = s0;
+        let tn: i32 = n0;
+        let tw: i32 = w0;
+        if s1 < 0 {
+            s0 = -1;
+            n0 = 0;
+            w0 = 5;
+        } else {
+            s0 = s1;
+            n0 = n1;
+            w0 = w1;
+        }
+        s1 = ts;
+        n1 = tn;
+        w1 = tw;
+    }
+    let ox: i32 = sg_origin_value(b, s0, n0, w0, vw);
+    let oy: i32 = sg_origin_value(b, s1, n1, w1, vh);
+    if (ox == vp_error()) || (oy == vp_error()) {
+        return 0;
+    }
+    crate::port::cells_push(out, ox);
+    crate::port::cells_push(out, oy);
+    return 1;
+}
+pub(crate) fn sg_about(origin: &mut crate::port::Cells, mut local: &mut crate::port::Cells) -> i32 {
+    let to: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let back: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let result: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    sv_matrix(to, 65536, 0, 0, 65536, crate::port::cells_at(origin, 0), crate::port::cells_at(origin, 1));
+    sv_matrix(back, 65536, 0, 0, 65536, 0 - crate::port::cells_at(origin, 0), 0 - crate::port::cells_at(origin, 1));
+    if vp_compose(to, local, first) == 0 {
+        return 0;
+    }
+    if vp_compose(first, back, result) == 0 {
+        return 0;
+    }
+    crate::port::cells_drop(local, 0);
+    while i < crate::port::cells_len(result) {
+        crate::port::cells_push(local, crate::port::cells_at(result, i));
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn sg_invert(m: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let a: i64 = crate::port::cells_at(m, 0) as i64;
+    let b: i64 = crate::port::cells_at(m, 1) as i64;
+    let c: i64 = crate::port::cells_at(m, 2) as i64;
+    let d: i64 = crate::port::cells_at(m, 3) as i64;
+    let det: i64 = (a * d) - (b * c);
+    if det == (0 as i64) {
+        return 0;
+    }
+    let ia: i32 = vp_div(d * (4294967296 as i64), det);
+    let ib: i32 = vp_div(((0 as i64) - b) * (4294967296 as i64), det);
+    let ic: i32 = vp_div(((0 as i64) - c) * (4294967296 as i64), det);
+    let id: i32 = vp_div(a * (4294967296 as i64), det);
+    if ((ia == vp_error()) || (ib == vp_error())) || ((ic == vp_error()) || (id == vp_error())) {
+        return 0;
+    }
+    let e: i64 = crate::port::cells_at(m, 4) as i64;
+    let f: i64 = crate::port::cells_at(m, 5) as i64;
+    let ie: i32 = vp_div((0 as i64) - (((ia as i64) * e) + ((ic as i64) * f)), 65536 as i64);
+    let if2: i32 = vp_div((0 as i64) - (((ib as i64) * e) + ((id as i64) * f)), 65536 as i64);
+    if (ie == vp_error()) || (if2 == vp_error()) {
+        return 0;
+    }
+    sv_matrix(out, ia, ib, ic, id, ie, if2);
+    return 1;
+}
+pub(crate) fn sg_map_path(m: &mut crate::port::Cells, path: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(path) {
+        let op: i32 = crate::port::cells_at(path, at);
+        let n: i32 = crate::port::cells_at(path, at + 1);
+        let mut k: i32 = 0;
+        crate::port::cells_push(out, op);
+        crate::port::cells_push(out, n);
+        while k < n {
+            let x: i32 = vp_transform(m, 0, crate::port::cells_at(path, at + 2 + k), crate::port::cells_at(path, at + 3 + k), 0);
+            let y: i32 = vp_transform(m, 0, crate::port::cells_at(path, at + 2 + k), crate::port::cells_at(path, at + 3 + k), 1);
+            if (x == vp_error()) || (y == vp_error()) {
+                return 0;
+            }
+            crate::port::cells_push(out, x);
+            crate::port::cells_push(out, y);
+            k += 2;
+        }
+        at += 2 + n;
+    }
+    return 1;
+}
+pub(crate) fn sg_server(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, key: i32) -> i32 {
+    let target: i32 = pn_key(nodes, attrs, text, styles, values, key);
+    if target < 0 {
+        return 0;
+    }
+    if (sg_name(nodes, text, target, sn_linear_gradient()) == 1) || ((sg_name(nodes, text, target, sn_radial_gradient()) == 1) || (sg_name(nodes, text, target, sn_pattern()) == 1)) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sg_fallback(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, key: i32, current: i32) -> i32 {
+    let at: i32 = key - 1;
+    let rest: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    let mut seen: i32 = 0;
+    if (at < 0) || ((at + 1) >= crate::port::cells_len(styles)) {
+        return 0;
+    }
+    while i < crate::port::cells_at(styles, at + 1) {
+        let c: i32 = crate::port::cells_at(values, crate::port::cells_at(styles, at) + i);
+        if seen == 1 {
+            if (c > 32) || (((rest).len() as i32) > 0) {
+                crate::port::bytes_push(rest, c);
+            }
+        }
+        if (seen == 0) && (c == 41) {
+            seen = 1;
+        }
+        i += 1;
+    }
+    if ((rest).len() as i32) == 0 {
+        return 0;
+    }
+    let v: i32 = ss_decode(&(rest)[..], 1, 0, &mut crate::port::Cells::new());
+    if v == ss_current() {
+        return current;
+    }
+    if (v == vp_error()) || (v >= 0) {
+        return 0;
+    }
+    return v;
+}
 pub(crate) fn sg_body(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, computed: &mut crate::port::Cells, dash: &mut crate::port::Cells, total: &mut crate::port::Cells, tolerance: i32, depth: i32, mut tape: &mut crate::port::Cells) -> i32 {
     if sg_name(nodes, text, el, sn_text()) == 1 {
         let text_tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -844,7 +1139,17 @@ pub(crate) fn sg_body(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
         }
         return 1;
     }
-    if sg_name(nodes, text, el, sn_g()) == 1 {
+    if sg_name(nodes, text, el, sn_switch()) == 1 {
+        let picked: i32 = sg_switch_pick(nodes, attrs, text, el);
+        if picked >= 0 {
+            if sg_walk(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, picked, vw, vh, computed, total, depth + 1, tape) == 0 {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    // B17: an <a> is a container (SVG 2 16.3); its link is not yet an annotation.
+    if (sg_name(nodes, text, el, sn_g()) == 1) || (sg_name(nodes, text, el, sn_a()) == 1) {
         if sg_children(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, vw, vh, computed, total, depth, tape) == 0 {
             return 0;
         }
@@ -862,55 +1167,92 @@ pub(crate) fn sg_body(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
                 if stroke == ss_current() {
                     stroke = crate::port::cells_at(computed, 0);
                 }
-                sg_alpha_open(tape, sg_paint_alpha(computed, 24));
                 if fill > 0 {
-                    let gradient: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                    if gr_resolve(nodes, attrs, text, styles, values, fill, vw, vh, path, gradient) == 1 {
-                        crate::port::cells_push(tape, 17);
-                        crate::port::cells_push(tape, 2 + crate::port::cells_len(path) + crate::port::cells_len(gradient));
-                        crate::port::cells_push(tape, crate::port::cells_at(computed, 4));
-                        crate::port::cells_push(tape, crate::port::cells_len(path));
-                        sa_copy(path, 0, crate::port::cells_len(path), tape);
-                        sa_copy(gradient, 0, crate::port::cells_len(gradient), tape);
-                    } else {
-                        sg_pattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, fill, vw, vh, &mut crate::port::Cells::new(), path, computed, dash, total, crate::port::cells_at(computed, 4), depth, tape);
+                    if sg_server(nodes, attrs, text, styles, values, fill) == 0 {
+                        fill = sg_fallback(styles, values, fill, crate::port::cells_at(computed, 0));
                     }
-                } else if fill != 0 {
-                    dl_put_curve(tape, crate::port::cells_at(computed, 4), 0, fill, path);
                 }
-                sg_alpha_close(tape, sg_paint_alpha(computed, 24));
-                if stroke != 0 {
-                    sg_alpha_open(tape, sg_paint_alpha(computed, 25));
-                    ss_resolved_dashes(computed, dash);
-                    let period: i32 = vp_dash_period(dash);
-                    if period != vp_error() {
-                        if stroke > 0 {
-                            let gradient_stroke: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                            if (crate::port::cells_at(computed, 3) > 0) && (gr_resolve(nodes, attrs, text, styles, values, stroke, vw, vh, path, gradient_stroke) == 1) {
-                                crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 3));
-                                crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 5));
-                                crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 6));
-                                crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 7));
-                                crate::port::cells_push(gradient_stroke, vp_dash_phase(crate::port::cells_at(computed, 9), period));
-                                crate::port::cells_push(gradient_stroke, crate::port::cells_len(dash));
-                                sa_copy(dash, 0, crate::port::cells_len(dash), gradient_stroke);
+                if stroke > 0 {
+                    if sg_server(nodes, attrs, text, styles, values, stroke) == 0 {
+                        stroke = sg_fallback(styles, values, stroke, crate::port::cells_at(computed, 0));
+                    }
+                }
+                // B17, SVG 2 13.8 paint-order: fill 1, stroke 2, markers 3, as decimal places.
+                let order: i32 = crate::port::cells_at(computed, 58);
+                let mut step: i32 = 0;
+                while step < 3 {
+                    let mut which: i32 = order % 10;
+                    if step == 0 {
+                        which = order / 100;
+                    }
+                    if step == 1 {
+                        which = (order / 10) % 10;
+                    }
+                    if which == 1 {
+                        sg_alpha_open(tape, sg_paint_alpha(computed, 24));
+                        if fill > 0 {
+                            let gradient: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                            if gr_resolve(nodes, attrs, text, styles, values, fill, vw, vh, path, gradient) == 1 {
                                 crate::port::cells_push(tape, 17);
-                                crate::port::cells_push(tape, 2 + crate::port::cells_len(path) + crate::port::cells_len(gradient_stroke));
-                                crate::port::cells_push(tape, 2);
+                                crate::port::cells_push(tape, 2 + crate::port::cells_len(path) + crate::port::cells_len(gradient));
+                                crate::port::cells_push(tape, crate::port::cells_at(computed, 4));
                                 crate::port::cells_push(tape, crate::port::cells_len(path));
                                 sa_copy(path, 0, crate::port::cells_len(path), tape);
-                                sa_copy(gradient_stroke, 0, crate::port::cells_len(gradient_stroke), tape);
-                            } else if crate::port::cells_at(computed, 3) > 0 {
-                                sg_pattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, stroke, vw, vh, &mut crate::port::Cells::new(), path, computed, dash, total, 2, depth, tape);
+                                sa_copy(gradient, 0, crate::port::cells_len(gradient), tape);
+                            } else {
+                                sg_pattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, fill, vw, vh, &mut crate::port::Cells::new(), path, computed, dash, total, crate::port::cells_at(computed, 4), depth, tape);
                             }
-                        } else {
-                            dl_put_stroke(tape, 0, stroke, crate::port::cells_at(computed, 3), crate::port::cells_at(computed, 5), crate::port::cells_at(computed, 6), crate::port::cells_at(computed, 7), vp_dash_phase(crate::port::cells_at(computed, 9), period), dash, path);
+                        } else if fill != 0 {
+                            dl_put_curve(tape, crate::port::cells_at(computed, 4), 0, fill, path);
+                        }
+                        sg_alpha_close(tape, sg_paint_alpha(computed, 24));
+                    }
+                    if which == 2 {
+                        if stroke != 0 {
+                            sg_alpha_open(tape, sg_paint_alpha(computed, 25));
+                            ss_resolved_dashes(computed, dash);
+                            let period: i32 = vp_dash_period(dash);
+                            if period != vp_error() {
+                                if stroke > 0 {
+                                    let gradient_stroke: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                                    if (crate::port::cells_at(computed, 3) > 0) && (gr_resolve(nodes, attrs, text, styles, values, stroke, vw, vh, path, gradient_stroke) == 1) {
+                                        crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 3));
+                                        crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 5));
+                                        crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 6));
+                                        crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 7));
+                                        crate::port::cells_push(gradient_stroke, vp_dash_phase(crate::port::cells_at(computed, 9), period));
+                                        crate::port::cells_push(gradient_stroke, crate::port::cells_len(dash));
+                                        sa_copy(dash, 0, crate::port::cells_len(dash), gradient_stroke);
+                                        crate::port::cells_push(tape, 17);
+                                        crate::port::cells_push(tape, 2 + crate::port::cells_len(path) + crate::port::cells_len(gradient_stroke));
+                                        crate::port::cells_push(tape, 2);
+                                        crate::port::cells_push(tape, crate::port::cells_len(path));
+                                        sa_copy(path, 0, crate::port::cells_len(path), tape);
+                                        sa_copy(gradient_stroke, 0, crate::port::cells_len(gradient_stroke), tape);
+                                    } else if crate::port::cells_at(computed, 3) > 0 {
+                                        sg_pattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, stroke, vw, vh, &mut crate::port::Cells::new(), path, computed, dash, total, 2, depth, tape);
+                                    }
+                                } else if crate::port::cells_at(computed, 59) == 1 {
+                                    let inverse: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                                    let mapped: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                                    if (sg_invert(total, inverse) == 1) && (sg_map_path(total, path, mapped) == 1) {
+                                        dl_put_transform(tape, inverse);
+                                        dl_put_stroke(tape, 0, stroke, crate::port::cells_at(computed, 3), crate::port::cells_at(computed, 5), crate::port::cells_at(computed, 6), crate::port::cells_at(computed, 7), vp_dash_phase(crate::port::cells_at(computed, 9), period), dash, mapped);
+                                        dl_put_untransform(tape);
+                                    }
+                                } else {
+                                    dl_put_stroke(tape, 0, stroke, crate::port::cells_at(computed, 3), crate::port::cells_at(computed, 5), crate::port::cells_at(computed, 6), crate::port::cells_at(computed, 7), vp_dash_phase(crate::port::cells_at(computed, 9), period), dash, path);
+                                }
+                            }
+                            sg_alpha_close(tape, sg_paint_alpha(computed, 25));
                         }
                     }
-                    sg_alpha_close(tape, sg_paint_alpha(computed, 25));
-                }
-                if sg_markers(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, vw, vh, path, computed, total, depth, tape) == 0 {
-                    return 0;
+                    if which == 3 {
+                        if sg_markers(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, vw, vh, path, computed, total, depth, tape) == 0 {
+                            return 0;
+                        }
+                    }
+                    step += 1;
                 }
             }
         }
@@ -1055,6 +1397,9 @@ pub(crate) fn sg_walk(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
     if (node_at(nodes, el, nf_kind()) != nk_element()) || (node_at(nodes, el, nf_ns()) != 2) {
         return 1;
     }
+    if sg_conditions(nodes, attrs, text, el) == 0 {
+        return 1;
+    }
     if (sg_name(nodes, text, el, sn_mask()) == 1) || (((sg_name(nodes, text, el, sn_pattern()) == 1) || (sg_name(nodes, text, el, sn_marker()) == 1)) || ((sg_name(nodes, text, el, sn_defs()) == 1) || (sg_name(nodes, text, el, sn_symbol()) == 1))) {
         return 1;
     }
@@ -1082,6 +1427,14 @@ pub(crate) fn sg_walk(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
     sd_attr(nodes, attrs, text, el, sn_transform(), 0, transform);
     if sv_transform(&(transform)[..], local) == 0 {
         return 1;
+    }
+    if (crate::port::cells_at(computed, 60) > 0) && (((transform).len() as i32) > 0) {
+        let origin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if sg_origin(styles, values, crate::port::cells_at(computed, 60), vw, vh, origin) == 1 {
+            if sg_about(origin, local) == 0 {
+                return 0;
+            }
+        }
     }
     if vp_compose(matrix, local, total) == 0 {
         return 0;
@@ -1153,6 +1506,9 @@ pub(crate) fn sg_root(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
     sv_matrix(identity, 65536, 0, 0, 65536, 0, 0);
     ss_compute(styles, values, root, &mut crate::port::Cells::new(), computed, &mut crate::port::Cells::new());
     if crate::port::cells_at(computed, 10) == 1 {
+        return 1;
+    }
+    if sg_conditions(nodes, attrs, text, root) == 0 {
         return 1;
     }
     // SVG2 embedded content: the image owns aspect fitting; its SVG root uses none.

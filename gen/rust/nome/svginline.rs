@@ -180,7 +180,7 @@ pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
                         crate::port::bytes_push(name, 120);
                     }
                     let prop: i32 = property_row(&(name)[..], 0, (name).len() as i32);
-                    if prop >= 0 {
+                    if (prop >= 0) && (p != 60) {
                         if p != 12 {
                             crate::port::cells_set(ss, (((target * ss_stride()) + p) * 6) + 5, 0);
                         }

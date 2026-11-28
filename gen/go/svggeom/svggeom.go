@@ -367,6 +367,20 @@ func VgArc(p *port.Cells, x int32, y int32, rx int32, ry int32, rotation int32, 
 	return 1
 }
 
+func VgArcFit(p *port.Cells, x int32, y int32, rx int32, ry int32, rotation int32, large int32, sweep int32, ex int32, ey int32, tolerance int32) int32 {
+	var budget int32 = tolerance
+	if budget < 1 {
+		budget = 1
+	}
+	for budget <= 65536 {
+		if VgArc(p, x, y, rx, ry, rotation, large, sweep, ex, ey, budget) == 1 {
+			return 1
+		}
+		budget *= 2
+	}
+	return 0
+}
+
 func vgSectionStable(p *port.Cells, cx int32, cy int32, rx int32, ry int32, co int32, si int32, ax int32, ay int32, bx int32, by int32, sweep int32, large int32, radius int32, numeric int32, tolerance int32, depth int32) int32 {
 	if depth > 16 {
 		return 0

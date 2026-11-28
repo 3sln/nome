@@ -357,7 +357,7 @@ pub(crate) fn sp_core(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, 
                 let rotation: i32 = crate::port::cells_at(args, 2);
                 let large: i32 = crate::port::cells_at(args, 3);
                 let sweep: i32 = crate::port::cells_at(args, 4);
-                if vg_arc(p, x, y, v0, ry, rotation, large, sweep, ex, ey, tolerance) == 0 {
+                if vg_arc_fit(p, x, y, v0, ry, rotation, large, sweep, ex, ey, tolerance) == 0 {
                     return 0;
                 }
             }

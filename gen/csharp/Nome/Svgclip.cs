@@ -5,6 +5,18 @@ namespace nome;
 
 
 public static class Svgclip {
+    internal static int ScInside(nome.Port.Cells nodes, int el, int clip) {
+        int at = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int steps = 0;
+        while ((at >= 0) && (steps < 4096)) {
+            if (at == clip) {
+                return 1;
+            }
+            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+            steps += 1;
+        }
+        return 0;
+    }
     internal static int ScCopyRaw(nome.Port.Cells styles, nome.Port.Cells values, int key, nome.Port.Bytes raw) {
         int at = key - 1;
         int i = 0;
@@ -311,6 +323,10 @@ public static class Svgclip {
             return 1;
         }
         if (Svgdata.SdIs(text, Dom.NodeAt(nodes, clip, Dom.NfStart()), Dom.NodeAt(nodes, clip, Dom.NfSpan()), Svgdata.SnClipPath()) == 0) {
+            Svgasset.SaCopy(content, 0, nome.Port.CellsLen(content), @out);
+            return 1;
+        }
+        if (ScInside(nodes, el, clip) == 1) {
             Svgasset.SaCopy(content, 0, nome.Port.CellsLen(content), @out);
             return 1;
         }

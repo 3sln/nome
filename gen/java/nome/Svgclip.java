@@ -5,6 +5,18 @@ package nome;
 
 
 public final class Svgclip {
+    public static int scInside(nome.Port.Cells nodes, int el, int clip) {
+        int at = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int steps = 0;
+        while ((at >= 0) && (steps < 4096)) {
+            if (at == clip) {
+                return 1;
+            }
+            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+            steps += 1;
+        }
+        return 0;
+    }
     public static int scCopyRaw(nome.Port.Cells styles, nome.Port.Cells values, int key, nome.Port.Bytes raw) {
         int at = key - 1;
         int i = 0;
@@ -311,6 +323,10 @@ public final class Svgclip {
             return 1;
         }
         if (Svgdata.sdIs(text, Dom.nodeAt(nodes, clip, Dom.nfStart()), Dom.nodeAt(nodes, clip, Dom.nfSpan()), Svgdata.snClipPath()) == 0) {
+            Svgasset.saCopy(content, 0, nome.Port.cellsLen(content), out);
+            return 1;
+        }
+        if (scInside(nodes, el, clip) == 1) {
             Svgasset.saCopy(content, 0, nome.Port.cellsLen(content), out);
             return 1;
         }

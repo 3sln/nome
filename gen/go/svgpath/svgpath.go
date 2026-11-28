@@ -374,7 +374,7 @@ func spCore(b []byte, p *port.Cells, tolerance int32, ends *port.Cells) int32 {
 				var rotation int32 = port.CellsAt(args, 2)
 				var large int32 = port.CellsAt(args, 3)
 				var sweep int32 = port.CellsAt(args, 4)
-				if svggeom.VgArc(p, x, y, v0, ry, rotation, large, sweep, ex, ey, tolerance) == 0 {
+				if svggeom.VgArcFit(p, x, y, v0, ry, rotation, large, sweep, ex, ey, tolerance) == 0 {
 					return 0
 				}
 			}

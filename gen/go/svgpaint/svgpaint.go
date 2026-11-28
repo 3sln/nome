@@ -163,11 +163,35 @@ func sgChildren(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.
 }
 
 func sgUseTarget(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, x int32, y int32, uw int32, uh int32, vw int32, vh int32, computed *port.Cells, total *port.Cells, depth int32, tape *port.Cells, targetSource int32, target int32, referenced *port.Cells, size int32, rn *port.Cells, ra *port.Cells, rt *port.Cells) int32 {
+	computedV := computed.V
 	// draws a `<use>` at `x` `y` (its `width` `height` `uw` `uh`, negative when absent) as `target` in
 	// the packed source `referenced` (`size` cells, unpacked as `rn` `ra` `rt`), charging `size` as before.
 	// It takes nothing else of the using scope, which may be the very source it draws (`sg-use`).
 	var rs *port.Cells = port.NewCells()
 	var rv *port.Cells = port.NewCells()
+	var used *port.Cells = port.NewCells()
+	// B17, SVG 2 13.3: context-fill/context-stroke inside the used tree are
+	// the <use> element's own fill and stroke. A paint-server key belongs to
+	// the using source's arena, so (as for markers) only a colour carries.
+	svgasset.SaCopy(computed, 0, int32(len(computedV)), used)
+	if port.CellsLen(used) > 49 {
+		var ownFill int32 = computedV[1]
+		var ownStroke int32 = computedV[2]
+		if ownFill == svgstyle.SsCurrent() {
+			ownFill = computedV[0]
+		}
+		if ownStroke == svgstyle.SsCurrent() {
+			ownStroke = computedV[0]
+		}
+		if ownFill > 0 {
+			ownFill = 0
+		}
+		if ownStroke > 0 {
+			ownStroke = 0
+		}
+		port.CellsSet(used, 48, ownFill)
+		port.CellsSet(used, 49, ownStroke)
+	}
 	if (target >= dom.NodeCount(rn)) || (svgref.SfVariant(variants, targetSource, target, rs, rv) == 0) {
 		return 1
 	}
@@ -220,7 +244,7 @@ func sgUseTarget(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port
 			var positioned *port.Cells = port.NewCells()
 			var bounds *port.Cells = port.NewCells()
 			var t *port.Bytes = port.NewBytes()
-			svgstyle.SsCompute(rs, rv, target, computed, paint, port.NewCells())
+			svgstyle.SsCompute(rs, rv, target, used, paint, port.NewCells())
 			if (port.CellsAt(paint, 10) == 0) && ((wl > 0) && (hl > 0)) {
 				svgdata.SdAttr(rn, ra, rt, target, svgdata.SnTransform(), 0, t)
 				if svgparse.SvTransform(port.BytesBlob(t), sourceTransform) == 0 {
@@ -271,7 +295,7 @@ func sgUseTarget(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port
 				displaylist.DlPutInstance(tape, wl, hl, bounds, child)
 			}
 		}
-	} else if sgWalk(faces, fontdata, uni, wc, pd, referenced, catalog, edges, variants, active, targetSource, rn, ra, rt, rs, rv, target, vw, vh, computed, moved, depth+1, tape) == 0 {
+	} else if sgWalk(faces, fontdata, uni, wc, pd, referenced, catalog, edges, variants, active, targetSource, rn, ra, rt, rs, rv, target, vw, vh, used, moved, depth+1, tape) == 0 {
 		return 0
 	}
 	displaylist.DlPutUntransform(tape)
@@ -820,6 +844,296 @@ func sgTextPatterns(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 	return 1
 }
 
+func sgLanguage(b []byte) int32 {
+	var at int32 = 0
+	for at < port.BlobLen(b) {
+		var from int32 = at
+		var end int32 = at
+		for (end < port.BlobLen(b)) && (port.BlobU8(b, end) != 44) {
+			end += 1
+		}
+		at = end + 1
+		for (from < end) && (svgdata.SdWhite(port.BlobU8(b, from)) == 1) {
+			from += 1
+		}
+		for (end > from) && (svgdata.SdWhite(port.BlobU8(b, end-1)) == 1) {
+			end -= 1
+		}
+		if (end - from) >= 2 {
+			if ((port.BlobU8(b, from) == 101) || (port.BlobU8(b, from) == 69)) && ((port.BlobU8(b, from+1) == 110) || (port.BlobU8(b, from+1) == 78)) {
+				if ((end - from) == 2) || (port.BlobU8(b, from+2) == 45) {
+					return 1
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func sgConditions(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	var v *port.Bytes = port.NewBytes()
+	if svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnSystemLanguage(), 0, v) == 1 {
+		if sgLanguage(port.BytesBlob(v)) == 0 {
+			return 0
+		}
+	}
+	if svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnRequiredExtensions(), 0, v) == 1 {
+		return 0
+	}
+	return 1
+}
+
+func sgSwitchPick(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	var child int32 = dom.NodeAt(nodes, el, dom.NfFirst())
+	for child >= 0 {
+		if (dom.NodeAt(nodes, child, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, child, dom.NfNs()) == 2) {
+			if ((svgshape.SgName(nodes, text, child, svgdata.SnTitle()) == 0) && (svgshape.SgName(nodes, text, child, svgdata.SnDesc()) == 0)) && (svgshape.SgName(nodes, text, child, svgdata.SnMetadata()) == 0) {
+				if sgConditions(nodes, attrs, text, child) == 1 {
+					return child
+				}
+			}
+		}
+		child = dom.NodeAt(nodes, child, dom.NfNext())
+	}
+	return -1
+}
+
+func sgOriginWord(b []byte, at int32, n int32) int32 {
+	if svgdata.SdBlobIs(b, at, n, svgdata.SnLeft()) == 1 {
+		return 1
+	}
+	if svgdata.SdBlobIs(b, at, n, svgdata.SnRight()) == 1 {
+		return 2
+	}
+	if svgdata.SdBlobIs(b, at, n, svgdata.SnTop()) == 1 {
+		return 3
+	}
+	if svgdata.SdBlobIs(b, at, n, svgdata.SnBottom()) == 1 {
+		return 4
+	}
+	if svgdata.SdBlobIs(b, at, n, svgdata.SnCenter()) == 1 {
+		return 5
+	}
+	return 0
+}
+
+func sgOriginValue(b []byte, at int32, n int32, word int32, basis int32) int32 {
+	if (word == 1) || (word == 3) {
+		return 0
+	}
+	if (word == 2) || (word == 4) {
+		return basis
+	}
+	if word == 5 {
+		return basis / 2
+	}
+	var part *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	for i < n {
+		port.BytesPush(part, port.BlobU8(b, at+i))
+		i += 1
+	}
+	return svgparse.SvLength(port.BytesBlob(part), basis, vectorpath.VpError())
+}
+
+func sgOrigin(styles *port.Cells, values *port.Cells, key int32, vw int32, vh int32, out *port.Cells) int32 {
+	stylesV := styles.V
+	valuesV := values.V
+	port.CellsDrop(out, 0)
+	var at int32 = key - 1
+	var raw *port.Bytes = port.NewBytes()
+	var starts *port.Cells = port.NewCells()
+	var lens *port.Cells = port.NewCells()
+	var i int32 = 0
+	if (at < 0) || ((at + 1) >= int32(len(stylesV))) {
+		return 0
+	}
+	for i < stylesV[at+1] {
+		port.BytesPush(raw, valuesV[stylesV[at]+i])
+		i += 1
+	}
+	var b []byte = port.BytesBlob(raw)
+	var j int32 = 0
+	for j < port.BlobLen(b) {
+		for (j < port.BlobLen(b)) && (svgdata.SdWhite(port.BlobU8(b, j)) == 1) {
+			j += 1
+		}
+		if j < port.BlobLen(b) {
+			var e int32 = j
+			for (e < port.BlobLen(b)) && (svgdata.SdWhite(port.BlobU8(b, e)) == 0) {
+				e += 1
+			}
+			port.CellsPush(starts, j)
+			port.CellsPush(lens, e-j)
+			j = e
+		}
+	}
+	if (port.CellsLen(starts) == 0) || (port.CellsLen(starts) > 3) {
+		return 0
+	}
+	var s0 int32 = port.CellsAt(starts, 0)
+	var n0 int32 = port.CellsAt(lens, 0)
+	var s1 int32 = -1
+	var n1 int32 = 0
+	var w0 int32 = 0
+	var w1 int32 = 5
+	w0 = sgOriginWord(b, s0, n0)
+	if port.CellsLen(starts) >= 2 {
+		s1 = port.CellsAt(starts, 1)
+		n1 = port.CellsAt(lens, 1)
+		w1 = sgOriginWord(b, s1, n1)
+	}
+	// A vertical keyword first, or a horizontal one second, swaps the pair.
+	if ((w0 == 3) || (w0 == 4)) || ((w1 == 1) || (w1 == 2)) {
+		var ts int32 = s0
+		var tn int32 = n0
+		var tw int32 = w0
+		if s1 < 0 {
+			s0 = -1
+			n0 = 0
+			w0 = 5
+		} else {
+			s0 = s1
+			n0 = n1
+			w0 = w1
+		}
+		s1 = ts
+		n1 = tn
+		w1 = tw
+	}
+	var ox int32 = sgOriginValue(b, s0, n0, w0, vw)
+	var oy int32 = sgOriginValue(b, s1, n1, w1, vh)
+	if (ox == vectorpath.VpError()) || (oy == vectorpath.VpError()) {
+		return 0
+	}
+	port.CellsPush(out, ox)
+	port.CellsPush(out, oy)
+	return 1
+}
+
+func sgAbout(origin *port.Cells, local *port.Cells) int32 {
+	originV := origin.V
+	var to *port.Cells = port.NewCells()
+	var back *port.Cells = port.NewCells()
+	var first *port.Cells = port.NewCells()
+	var result *port.Cells = port.NewCells()
+	var i int32 = 0
+	svgparse.SvMatrix(to, 65536, 0, 0, 65536, originV[0], originV[1])
+	svgparse.SvMatrix(back, 65536, 0, 0, 65536, 0-originV[0], 0-originV[1])
+	if vectorpath.VpCompose(to, local, first) == 0 {
+		return 0
+	}
+	if vectorpath.VpCompose(first, back, result) == 0 {
+		return 0
+	}
+	port.CellsDrop(local, 0)
+	for i < port.CellsLen(result) {
+		port.CellsPush(local, port.CellsAt(result, i))
+		i += 1
+	}
+	return 1
+}
+
+func sgInvert(m *port.Cells, out *port.Cells) int32 {
+	mV := m.V
+	port.CellsDrop(out, 0)
+	var a int64 = int64(mV[0])
+	var b int64 = int64(mV[1])
+	var c int64 = int64(mV[2])
+	var d int64 = int64(mV[3])
+	var det int64 = (a * d) - (b * c)
+	if det == int64(0) {
+		return 0
+	}
+	var ia int32 = vectorpath.VpDiv(d*int64(4294967296), det)
+	var ib int32 = vectorpath.VpDiv((int64(0)-b)*int64(4294967296), det)
+	var ic int32 = vectorpath.VpDiv((int64(0)-c)*int64(4294967296), det)
+	var id int32 = vectorpath.VpDiv(a*int64(4294967296), det)
+	if ((ia == vectorpath.VpError()) || (ib == vectorpath.VpError())) || ((ic == vectorpath.VpError()) || (id == vectorpath.VpError())) {
+		return 0
+	}
+	var e int64 = int64(mV[4])
+	var f int64 = int64(mV[5])
+	var ie int32 = vectorpath.VpDiv(int64(0)-((int64(ia)*e)+(int64(ic)*f)), int64(65536))
+	var if2 int32 = vectorpath.VpDiv(int64(0)-((int64(ib)*e)+(int64(id)*f)), int64(65536))
+	if (ie == vectorpath.VpError()) || (if2 == vectorpath.VpError()) {
+		return 0
+	}
+	svgparse.SvMatrix(out, ia, ib, ic, id, ie, if2)
+	return 1
+}
+
+func sgMapPath(m *port.Cells, path *port.Cells, out *port.Cells) int32 {
+	pathV := path.V
+	port.CellsDrop(out, 0)
+	var at int32 = 0
+	for at < int32(len(pathV)) {
+		var op int32 = pathV[at]
+		var n int32 = pathV[at+1]
+		var k int32 = 0
+		port.CellsPush(out, op)
+		port.CellsPush(out, n)
+		for k < n {
+			var x int32 = vectorpath.VpTransform(m, 0, pathV[at+2+k], pathV[at+3+k], 0)
+			var y int32 = vectorpath.VpTransform(m, 0, pathV[at+2+k], pathV[at+3+k], 1)
+			if (x == vectorpath.VpError()) || (y == vectorpath.VpError()) {
+				return 0
+			}
+			port.CellsPush(out, x)
+			port.CellsPush(out, y)
+			k += 2
+		}
+		at += 2 + n
+	}
+	return 1
+}
+
+func sgServer(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, key int32) int32 {
+	var target int32 = svgpattern.PnKey(nodes, attrs, text, styles, values, key)
+	if target < 0 {
+		return 0
+	}
+	if (svgshape.SgName(nodes, text, target, svgdata.SnLinearGradient()) == 1) || ((svgshape.SgName(nodes, text, target, svgdata.SnRadialGradient()) == 1) || (svgshape.SgName(nodes, text, target, svgdata.SnPattern()) == 1)) {
+		return 1
+	}
+	return 0
+}
+
+func sgFallback(styles *port.Cells, values *port.Cells, key int32, current int32) int32 {
+	stylesV := styles.V
+	valuesV := values.V
+	var at int32 = key - 1
+	var rest *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	var seen int32 = 0
+	if (at < 0) || ((at + 1) >= int32(len(stylesV))) {
+		return 0
+	}
+	for i < stylesV[at+1] {
+		var c int32 = valuesV[stylesV[at]+i]
+		if seen == 1 {
+			if (c > 32) || (port.BytesLen(rest) > 0) {
+				port.BytesPush(rest, c)
+			}
+		}
+		if (seen == 0) && (c == 41) {
+			seen = 1
+		}
+		i += 1
+	}
+	if port.BytesLen(rest) == 0 {
+		return 0
+	}
+	var v int32 = svgstyle.SsDecode(port.BytesBlob(rest), 1, 0, port.NewCells())
+	if v == svgstyle.SsCurrent() {
+		return current
+	}
+	if (v == vectorpath.VpError()) || (v >= 0) {
+		return 0
+	}
+	return v
+}
+
 func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, computed *port.Cells, dash *port.Cells, total *port.Cells, tolerance int32, depth int32, tape *port.Cells) int32 {
 	if svgshape.SgName(nodes, text, el, svgdata.SnText()) == 1 {
 		var textTape *port.Cells = port.NewCells()
@@ -888,7 +1202,17 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		}
 		return 1
 	}
-	if svgshape.SgName(nodes, text, el, svgdata.SnG()) == 1 {
+	if svgshape.SgName(nodes, text, el, svgdata.SnSwitch()) == 1 {
+		var picked int32 = sgSwitchPick(nodes, attrs, text, el)
+		if picked >= 0 {
+			if sgWalk(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, picked, vw, vh, computed, total, depth+1, tape) == 0 {
+				return 0
+			}
+		}
+		return 1
+	}
+	// B17: an <a> is a container (SVG 2 16.3); its link is not yet an annotation.
+	if (svgshape.SgName(nodes, text, el, svgdata.SnG()) == 1) || (svgshape.SgName(nodes, text, el, svgdata.SnA()) == 1) {
 		if sgChildren(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, vw, vh, computed, total, depth, tape) == 0 {
 			return 0
 		}
@@ -906,55 +1230,92 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 				if stroke == svgstyle.SsCurrent() {
 					stroke = port.CellsAt(computed, 0)
 				}
-				sgAlphaOpen(tape, sgPaintAlpha(computed, 24))
 				if fill > 0 {
-					var gradient *port.Cells = port.NewCells()
-					if svggradient.GrResolve(nodes, attrs, text, styles, values, fill, vw, vh, path, gradient) == 1 {
-						port.CellsPush(tape, 17)
-						port.CellsPush(tape, 2+port.CellsLen(path)+port.CellsLen(gradient))
-						port.CellsPush(tape, port.CellsAt(computed, 4))
-						port.CellsPush(tape, port.CellsLen(path))
-						svgasset.SaCopy(path, 0, port.CellsLen(path), tape)
-						svgasset.SaCopy(gradient, 0, port.CellsLen(gradient), tape)
-					} else {
-						sgPattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, fill, vw, vh, port.NewCells(), path, computed, dash, total, port.CellsAt(computed, 4), depth, tape)
+					if sgServer(nodes, attrs, text, styles, values, fill) == 0 {
+						fill = sgFallback(styles, values, fill, port.CellsAt(computed, 0))
 					}
-				} else if fill != 0 {
-					displaylist.DlPutCurve(tape, port.CellsAt(computed, 4), 0, fill, path)
 				}
-				sgAlphaClose(tape, sgPaintAlpha(computed, 24))
-				if stroke != 0 {
-					sgAlphaOpen(tape, sgPaintAlpha(computed, 25))
-					svgstyle.SsResolvedDashes(computed, dash)
-					var period int32 = vectorpath.VpDashPeriod(dash)
-					if period != vectorpath.VpError() {
-						if stroke > 0 {
-							var gradientStroke *port.Cells = port.NewCells()
-							if (port.CellsAt(computed, 3) > 0) && (svggradient.GrResolve(nodes, attrs, text, styles, values, stroke, vw, vh, path, gradientStroke) == 1) {
-								port.CellsPush(gradientStroke, port.CellsAt(computed, 3))
-								port.CellsPush(gradientStroke, port.CellsAt(computed, 5))
-								port.CellsPush(gradientStroke, port.CellsAt(computed, 6))
-								port.CellsPush(gradientStroke, port.CellsAt(computed, 7))
-								port.CellsPush(gradientStroke, vectorpath.VpDashPhase(port.CellsAt(computed, 9), period))
-								port.CellsPush(gradientStroke, port.CellsLen(dash))
-								svgasset.SaCopy(dash, 0, port.CellsLen(dash), gradientStroke)
+				if stroke > 0 {
+					if sgServer(nodes, attrs, text, styles, values, stroke) == 0 {
+						stroke = sgFallback(styles, values, stroke, port.CellsAt(computed, 0))
+					}
+				}
+				// B17, SVG 2 13.8 paint-order: fill 1, stroke 2, markers 3, as decimal places.
+				var order int32 = port.CellsAt(computed, 58)
+				var step int32 = 0
+				for step < 3 {
+					var which int32 = order % 10
+					if step == 0 {
+						which = order / 100
+					}
+					if step == 1 {
+						which = (order / 10) % 10
+					}
+					if which == 1 {
+						sgAlphaOpen(tape, sgPaintAlpha(computed, 24))
+						if fill > 0 {
+							var gradient *port.Cells = port.NewCells()
+							if svggradient.GrResolve(nodes, attrs, text, styles, values, fill, vw, vh, path, gradient) == 1 {
 								port.CellsPush(tape, 17)
-								port.CellsPush(tape, 2+port.CellsLen(path)+port.CellsLen(gradientStroke))
-								port.CellsPush(tape, 2)
+								port.CellsPush(tape, 2+port.CellsLen(path)+port.CellsLen(gradient))
+								port.CellsPush(tape, port.CellsAt(computed, 4))
 								port.CellsPush(tape, port.CellsLen(path))
 								svgasset.SaCopy(path, 0, port.CellsLen(path), tape)
-								svgasset.SaCopy(gradientStroke, 0, port.CellsLen(gradientStroke), tape)
-							} else if port.CellsAt(computed, 3) > 0 {
-								sgPattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, stroke, vw, vh, port.NewCells(), path, computed, dash, total, 2, depth, tape)
+								svgasset.SaCopy(gradient, 0, port.CellsLen(gradient), tape)
+							} else {
+								sgPattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, fill, vw, vh, port.NewCells(), path, computed, dash, total, port.CellsAt(computed, 4), depth, tape)
 							}
-						} else {
-							displaylist.DlPutStroke(tape, 0, stroke, port.CellsAt(computed, 3), port.CellsAt(computed, 5), port.CellsAt(computed, 6), port.CellsAt(computed, 7), vectorpath.VpDashPhase(port.CellsAt(computed, 9), period), dash, path)
+						} else if fill != 0 {
+							displaylist.DlPutCurve(tape, port.CellsAt(computed, 4), 0, fill, path)
+						}
+						sgAlphaClose(tape, sgPaintAlpha(computed, 24))
+					}
+					if which == 2 {
+						if stroke != 0 {
+							sgAlphaOpen(tape, sgPaintAlpha(computed, 25))
+							svgstyle.SsResolvedDashes(computed, dash)
+							var period int32 = vectorpath.VpDashPeriod(dash)
+							if period != vectorpath.VpError() {
+								if stroke > 0 {
+									var gradientStroke *port.Cells = port.NewCells()
+									if (port.CellsAt(computed, 3) > 0) && (svggradient.GrResolve(nodes, attrs, text, styles, values, stroke, vw, vh, path, gradientStroke) == 1) {
+										port.CellsPush(gradientStroke, port.CellsAt(computed, 3))
+										port.CellsPush(gradientStroke, port.CellsAt(computed, 5))
+										port.CellsPush(gradientStroke, port.CellsAt(computed, 6))
+										port.CellsPush(gradientStroke, port.CellsAt(computed, 7))
+										port.CellsPush(gradientStroke, vectorpath.VpDashPhase(port.CellsAt(computed, 9), period))
+										port.CellsPush(gradientStroke, port.CellsLen(dash))
+										svgasset.SaCopy(dash, 0, port.CellsLen(dash), gradientStroke)
+										port.CellsPush(tape, 17)
+										port.CellsPush(tape, 2+port.CellsLen(path)+port.CellsLen(gradientStroke))
+										port.CellsPush(tape, 2)
+										port.CellsPush(tape, port.CellsLen(path))
+										svgasset.SaCopy(path, 0, port.CellsLen(path), tape)
+										svgasset.SaCopy(gradientStroke, 0, port.CellsLen(gradientStroke), tape)
+									} else if port.CellsAt(computed, 3) > 0 {
+										sgPattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, stroke, vw, vh, port.NewCells(), path, computed, dash, total, 2, depth, tape)
+									}
+								} else if port.CellsAt(computed, 59) == 1 {
+									var inverse *port.Cells = port.NewCells()
+									var mapped *port.Cells = port.NewCells()
+									if (sgInvert(total, inverse) == 1) && (sgMapPath(total, path, mapped) == 1) {
+										displaylist.DlPutTransform(tape, inverse)
+										displaylist.DlPutStroke(tape, 0, stroke, port.CellsAt(computed, 3), port.CellsAt(computed, 5), port.CellsAt(computed, 6), port.CellsAt(computed, 7), vectorpath.VpDashPhase(port.CellsAt(computed, 9), period), dash, mapped)
+										displaylist.DlPutUntransform(tape)
+									}
+								} else {
+									displaylist.DlPutStroke(tape, 0, stroke, port.CellsAt(computed, 3), port.CellsAt(computed, 5), port.CellsAt(computed, 6), port.CellsAt(computed, 7), vectorpath.VpDashPhase(port.CellsAt(computed, 9), period), dash, path)
+								}
+							}
+							sgAlphaClose(tape, sgPaintAlpha(computed, 25))
 						}
 					}
-					sgAlphaClose(tape, sgPaintAlpha(computed, 25))
-				}
-				if sgMarkers(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, vw, vh, path, computed, total, depth, tape) == 0 {
-					return 0
+					if which == 3 {
+						if sgMarkers(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, vw, vh, path, computed, total, depth, tape) == 0 {
+							return 0
+						}
+					}
+					step += 1
 				}
 			}
 		}
@@ -1107,6 +1468,9 @@ func sgWalk(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	if (dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement()) || (dom.NodeAt(nodes, el, dom.NfNs()) != 2) {
 		return 1
 	}
+	if sgConditions(nodes, attrs, text, el) == 0 {
+		return 1
+	}
 	if (svgshape.SgName(nodes, text, el, svgdata.SnMask()) == 1) || (((svgshape.SgName(nodes, text, el, svgdata.SnPattern()) == 1) || (svgshape.SgName(nodes, text, el, svgdata.SnMarker()) == 1)) || ((svgshape.SgName(nodes, text, el, svgdata.SnDefs()) == 1) || (svgshape.SgName(nodes, text, el, svgdata.SnSymbol()) == 1))) {
 		return 1
 	}
@@ -1134,6 +1498,14 @@ func sgWalk(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnTransform(), 0, transform)
 	if svgparse.SvTransform(port.BytesBlob(transform), local) == 0 {
 		return 1
+	}
+	if (port.CellsAt(computed, 60) > 0) && (port.BytesLen(transform) > 0) {
+		var origin *port.Cells = port.NewCells()
+		if sgOrigin(styles, values, port.CellsAt(computed, 60), vw, vh, origin) == 1 {
+			if sgAbout(origin, local) == 0 {
+				return 0
+			}
+		}
 	}
 	if vectorpath.VpCompose(matrix, local, total) == 0 {
 		return 0
@@ -1206,6 +1578,9 @@ func sgRoot(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0)
 	svgstyle.SsCompute(styles, values, root, port.NewCells(), computed, port.NewCells())
 	if port.CellsAt(computed, 10) == 1 {
+		return 1
+	}
+	if sgConditions(nodes, attrs, text, root) == 0 {
 		return 1
 	}
 	// SVG2 embedded content: the image owns aspect fitting; its SVG root uses none.
