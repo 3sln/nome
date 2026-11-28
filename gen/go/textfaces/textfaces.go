@@ -1348,7 +1348,7 @@ func TfDerivePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	return rowsn
 }
 
-func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, model *port.Cells, root int32, out *port.Cells) int32 {
+func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, lmemo *port.Cells, model *port.Cells, root int32, out *port.Cells) int32 {
 	// `nome.linebox`'s arena, seven cells a box (D896): the ascent,
 	// descent and x-height of the box's own face at its own size, its
 	// used `line-height` (the content area for `normal`), its
@@ -1359,17 +1359,25 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	// picture is its margin box (D927). Every host's `lineMetrics`.
 	// B14: and two cells more (`pa-metric-stride`), how far the box's
 	// emphasis marks reach past its baseline over and under it.
+	//
+	// B21 (D1395): `lmemo` keeps the per-element answers (nine cells
+	// a node) across a projection's passes: they read the rows, sizes,
+	// lengths, faces and the face memo, which no pass changes, and not
+	// the model -- the per-box half below, which does, runs every pass.
+	// A caller with no projection passes an empty arena.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
 	var parents *port.Cells = port.NewCells()
 	var up *port.Cells = port.NewCells()
 	var nf int32 = int32(len(faces))
 	var initialCount int32 = usedtext.UtSparseCount(rows, usedtext.UsInitialLetter())
-	var em *port.Cells = port.NewCells()
+	var em *port.Cells = lmemo
 	var emphatic int32 = usedtext.UtSparseAny(rows, usedtext.UsTextEmphasisStyle())
 	var b int32 = 0
 	port.CellsReserve(out, n*para.PaMetricStride())
-	port.CellsFill(em, dom.NodeCount(nodes)*9, 0)
+	for port.CellsLen(em) < (dom.NodeCount(nodes) * 9) {
+		port.CellsPush(em, 0)
+	}
 	para.PaMetricParents(boxes, kids, nodes, parents)
 	TfBoxParents(boxes, kids, up)
 	for b < n {

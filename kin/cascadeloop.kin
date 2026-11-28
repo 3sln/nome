@@ -96,6 +96,9 @@
                                   or-author]]
             [nome.computed :refer [sv-add sv-index]]
             [nome.selectors :refer [sel-el-keys sel-subject-key sel-token-key
+                                    sel-subject-hint sel-el-attr-keys
+                                    sel-may-match sel-keyset-add sel-keyset-size
+                                    sel-key-attr sel-key-attr-html sel-key-ns
                                     sel-key-any sel-key-type sel-key-id
                                     sel-key-class]]
             [nome.values :refer [decl-wide]]
@@ -129,12 +132,15 @@
 ;; ------------------------------------------------------------ the elements
 
 ;; `cel`: [n, the document element, the node count, where the keys start,
-;; where the class keys start], the n elements in document order, each node's
+;; where the class keys start, where the document's key set starts], the n
+;; elements in document order, each node's
 ;; position (-1 for none), then per position its name key, its `id` key (or
-;; -1), where its class keys start and how many, then the class keys
-;; (`sel-el-keys`, track CP's S2).
+;; -1), where its class keys start, how many, and how many attribute keys
+;; follow them (D1395), then the class and attribute keys (`sel-el-keys`,
+;; `sel-el-attr-keys`, track CP's S2), then the set of every key some element
+;; carries (`sel-keyset-add`, D1395).
 
-(defn ^I32 cw-head [] (return 5))
+(defn ^I32 cw-head [] (return 6))
 
 (defn ^:pub ^I32 cw-el-count [^Cells cel]
   (return (cells-at cel 0)))
@@ -157,8 +163,9 @@
 
 (defn ^:pub ^I32 cw-el-key [^Cells cel ^I32 p ^I32 f]
   (comment "Position `p`'s keys: `f` 0 its name's, 1 its `id`'s, 2 where its")
-  (comment "class keys start (in `cw-class-key`'s numbering), 3 how many.")
-  (return (cells-at cel (+ (cells-at cel 3) (+ (* p 4) f)))))
+  (comment "class keys start (in `cw-class-key`'s numbering), 3 how many, 4")
+  (comment "how many attribute keys follow them.")
+  (return (cells-at cel (+ (cells-at cel 3) (+ (* p 5) f)))))
 
 (defn ^:pub ^I32 cw-class-key [^Cells cel ^I32 k]
   (return (cells-at cel (+ (cells-at cel 4) k))))
@@ -230,6 +237,7 @@
   (cells-push cel (node-count nodes))
   (cells-push cel 0)
   (cells-push cel 0)
+  (cells-push cel 0)
   (let [^:mut ^I32 c (first-child nodes root)
         ^:mut ^I32 more 1]
     (while (and (>= c 0) (== more 1))
@@ -251,7 +259,8 @@
         (let [^I32 el (cells-at cel (+ (cw-head) p))]
           (cells-set cel (+ (+ (cw-head) n) el) p)
           (set p (+ p 1)))))
-    (comment "The keys: four cells a position, the class keys after them.")
+    (comment "The keys: five cells a position, the class and attribute keys")
+    (comment "after them.")
     (let [^Cells keys (new-cells)
           ^Cells classes (new-cells)
           ^:mut ^I32 q 0]
@@ -259,21 +268,55 @@
         (let [^I32 el2 (cells-at cel (+ (cw-head) q))]
           (cells-drop keys 0)
           (let [^I32 nc (sel-el-keys nodes attrs text el2 keys)
+                ^I32 na (sel-el-attr-keys nodes attrs text el2 keys)
                 ^:mut ^I32 w 0]
             (cells-push cel (cells-at keys 0))
             (cells-push cel (cells-at keys 1))
             (cells-push cel (cells-len classes))
             (cells-push cel nc)
-            (while (< w nc)
+            (cells-push cel na)
+            (while (< w (+ nc na))
               (do (cells-push classes (cells-at keys (+ 2 w)))
                   (set w (+ w 1)))))
           (set q (+ q 1))))
-      (cells-set cel 3 (- (cells-len cel) (* n 4)))
+      (cells-set cel 3 (- (cells-len cel) (* n 5)))
       (cells-set cel 4 (cells-len cel))
       (let [^:mut ^I32 z 0]
         (while (< z (cells-len classes))
           (do (cells-push cel (cells-at classes z))
-              (set z (+ z 1))))))
+              (set z (+ z 1)))))
+      (comment "The document's key set: each position's name (an HTML")
+      (comment "element's folded, kind `sel-key-type`, another's kind 3, as the")
+      (comment "buckets read them), `id`, class words and attribute names.")
+      (let [^I32 ks (cells-len cel)
+            ^:mut ^I32 z2 0
+            ^:mut ^I32 q2 0]
+        (cells-set cel 5 ks)
+        (while (< z2 (sel-keyset-size))
+          (do (cells-push cel 0)
+              (set z2 (+ z2 1))))
+        (while (< q2 n)
+          (let [^I32 el3 (cells-at cel (+ (cw-head) q2))
+                ^I32 cs (cw-el-key cel q2 2)
+                ^I32 cn (cw-el-key cel q2 3)
+                ^I32 an (cw-el-key cel q2 4)
+                ^:mut ^I32 tk 3
+                ^:mut ^I32 ak (sel-key-attr)
+                ^:mut ^I32 w3 0]
+            (if (== (node-at nodes el3 (nf-ns)) (ns-html))
+              (do (set tk (sel-key-type))
+                  (set ak (sel-key-attr-html))))
+            (let [^I32 nk3 (cw-el-key cel q2 0)
+                  ^I32 ik3 (cw-el-key cel q2 1)]
+              (sel-keyset-add cel ks tk nk3)
+              (sel-keyset-add cel ks (sel-key-id) ik3))
+            (while (< w3 (+ cn an))
+              (let [^I32 wk3 (cw-class-key cel (+ cs w3))]
+                (if (< w3 cn)
+                  (sel-keyset-add cel ks (sel-key-class) wk3)
+                  (sel-keyset-add cel ks ak wk3))
+                (set w3 (+ w3 1))))
+            (set q2 (+ q2 1))))))
     (cells-push cpp 0)
     (return n)))
 
@@ -1001,6 +1044,9 @@
               ^I32 acount (cells-at ix (+ row 5))]
           (cells-drop skey 0)
           (sel-subject-key sels b toks (cells-at ix (+ row 2)) stop skey)
+          (comment "A member one of whose compounds needs a key no element")
+          (comment "carries is in no bucket (D1395).")
+          (if (== (sel-may-match sels b toks (cells-at ix row) stop cel (cells-at cel 5)) 1)
           (if (and (== (cells-at skey 0) (sel-key-any)) (> acount 0))
             (let [^I32 astart (+ abase (cells-at ix (+ row 4)))
                   ^:mut ^I32 j 0]
@@ -1012,11 +1058,23 @@
                   (if (!= (cells-at sels (+ t 2)) 100)
                     (cw-bucket-add bt bl size 3 (sel-token-key b toks (cells-at sels (+ t 1)) 0) o))
                   (set j (+ j 1)))))
-            (do (cw-bucket-add bt bl size (cells-at skey 0) (cells-at skey 1) o)
+            (do (if (== (cells-at skey 0) (sel-key-any))
+                  (let [^I32 nk (sel-subject-hint sels b toks (cells-at ix (+ row 2)) stop skey)
+                        ^:mut ^I32 h 0]
+                    (comment "An any-element subject's own requirement")
+                    (comment "(D1395): pairs after the any key, none at all")
+                    (comment "for a compound that never matches.")
+                    (if (< nk 0)
+                      (cw-bucket-add bt bl size (sel-key-any) -1 o))
+                    (while (< h nk)
+                      (do (cw-bucket-add bt bl size (cells-at skey (+ 2 (* h 2)))
+                                         (cells-at skey (+ 3 (* h 2))) o)
+                          (set h (+ h 1)))))
+                  (cw-bucket-add bt bl size (cells-at skey 0) (cells-at skey 1) o))
                 (if (== (cells-at skey 0) (sel-key-type))
                   (let [^I32 typed (cells-at ix (+ row 3))]
                     (if (!= (cells-at sels (+ typed 2)) 100)
-                      (cw-bucket-add bt bl size 3 (sel-token-key b toks (cells-at sels (+ typed 1)) 0) o))))))
+                      (cw-bucket-add bt bl size 3 (sel-token-key b toks (cells-at sels (+ typed 1)) 0) o)))))))
           (set o (+ o 1)))))
     (let [^:mut ^I32 p lo]
       (while (< p hi)
@@ -1024,8 +1082,13 @@
               ^I32 verdicts (cc-name-slot ix nodes text el)
               ^I32 idk (cw-el-key cel p 1)
               ^I32 cs (cw-el-key cel p 2)
-              ^I32 cn (cw-el-key cel p 3) ^:mut ^I32 typekind 3]
-          (if (== (node-at nodes el (nf-ns)) (ns-html)) (set typekind (sel-key-type)))
+              ^I32 cn (cw-el-key cel p 3)
+              ^I32 an (cw-el-key cel p 4)
+              ^:mut ^I32 typekind 3
+              ^:mut ^I32 attrkind (sel-key-attr)]
+          (if (== (node-at nodes el (nf-ns)) (ns-html))
+            (do (set typekind (sel-key-type))
+                (set attrkind (sel-key-attr-html))))
           (cells-drop cur 0)
           (cells-push cur (cw-bucket-head bt size (sel-key-any) -1))
           (cells-push cur (cw-bucket-head bt size typekind
@@ -1037,6 +1100,13 @@
               (do (cells-push cur (cw-bucket-head bt size (sel-key-class)
                                                   (cw-class-key cel (+ cs w))))
                   (set w (+ w 1)))))
+          (let [^:mut ^I32 w2 0]
+            (while (< w2 an)
+              (do (cells-push cur (cw-bucket-head bt size attrkind
+                                                  (cw-class-key cel (+ (+ cs cn) w2))))
+                  (set w2 (+ w2 1)))))
+          (cells-push cur (cw-bucket-head bt size (sel-key-ns)
+                                          (node-at nodes el (nf-ns))))
           (let [^I32 nh (cw-merge bl cur hits)
                 ^:mut ^I32 i 0]
             (while (< i nh)

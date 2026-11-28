@@ -1,0 +1,13 @@
+{
+ "before": "main a8470c0c (D1394), kin/scripts/driver build",
+ "after": "D1395 candidate",
+ "cohorts": {
+  "0": 376,
+  "1": 376,
+  "2": 375,
+  "3": 375
+ },
+ "inputs": 1502,
+ "byte_identical": 1502,
+ "hosts_agree": 1502
+}

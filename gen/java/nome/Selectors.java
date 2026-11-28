@@ -3830,6 +3830,215 @@ public final class Selectors {
         nome.Port.cellsPush(out, -1);
         return selKeyAny();
     }
+    public static int selKeyAttrHtml() {
+        return 4;
+    }
+    public static int selKeyAttr() {
+        return 5;
+    }
+    public static int selKeyNs() {
+        return 6;
+    }
+    public static int selLitKey(int a, int c, int d, int e) {
+        // The key of a short lowercase ASCII name, -1 ending it early.
+        int h = selKeyStep(17, a);
+        if (c >= 0) {
+            h = selKeyStep(h, c);
+        }
+        if (d >= 0) {
+            h = selKeyStep(h, d);
+        }
+        if (e >= 0) {
+            h = selKeyStep(h, e);
+        }
+        return h;
+    }
+    public static int selSubjectHint(nome.Port.Cells prog, byte[] b, nome.Port.Cells toks, int last, int stop, nome.Port.Cells out) {
+        // For a subject compound `sel-subject-key` put in the any-element
+        // bucket: the buckets it may go in instead, pushed as kind and key
+        // pairs. Answers how many pairs: 0 when the compound can match no
+        // element, -1 when it may match any (nothing is pushed).
+        if ((slottedAt(prog, last, stop) >= 0) || (partAt(prog, last, stop) >= 0)) {
+            return -1;
+        }
+        int attr = -1;
+        int link = 0;
+        int heading = 0;
+        int space = -1;
+        int i = last;
+        int more = 1;
+        while (more == 1) {
+            if (i >= stop) {
+                more = 0;
+            } else {
+                int op = nome.Port.cellsAt(prog, i);
+                if ((op == opEnd()) || ((op == opOr()) || (isCombinator(op) == 1))) {
+                    more = 0;
+                } else {
+                    if (op == opPseudo()) {
+                        int code = nome.Port.cellsAt(prog, i + 1);
+                        if ((code == psNever()) || (code == psUserAction())) {
+                            return 0;
+                        }
+                        if ((code == psLink()) || (code == psAnyLink())) {
+                            link = 1;
+                        }
+                        if (code == psHeading()) {
+                            heading = 1;
+                        }
+                    }
+                    if (op == opLevels()) {
+                        heading = 1;
+                    }
+                    if ((op == opAttr()) && (attr < 0)) {
+                        attr = i;
+                    }
+                    if ((op == opUniversal()) || (op == opImplicit())) {
+                        if (nome.Port.cellsAt(prog, i + 1) >= 100) {
+                            space = nome.Port.cellsAt(prog, i + 1) - 100;
+                        }
+                    }
+                    i += opWidth(prog, i);
+                }
+            }
+        }
+        if (attr >= 0) {
+            int t = nome.Port.cellsAt(prog, attr + 1);
+            nome.Port.cellsPush(out, selKeyAttrHtml());
+            nome.Port.cellsPush(out, selTokenKey(b, toks, t, 1));
+            nome.Port.cellsPush(out, selKeyAttr());
+            nome.Port.cellsPush(out, selTokenKey(b, toks, t, 0));
+            return 2;
+        }
+        if (link == 1) {
+            int href = selLitKey(104, 114, 101, 102);
+            nome.Port.cellsPush(out, selKeyAttrHtml());
+            nome.Port.cellsPush(out, href);
+            nome.Port.cellsPush(out, selKeyAttr());
+            nome.Port.cellsPush(out, href);
+            return 2;
+        }
+        if (heading == 1) {
+            int d = 49;
+            while (d <= 54) {
+                nome.Port.cellsPush(out, selKeyType());
+                nome.Port.cellsPush(out, selLitKey(104, d, -1, -1));
+                d += 1;
+            }
+            return 6;
+        }
+        if (space >= 0) {
+            nome.Port.cellsPush(out, selKeyNs());
+            nome.Port.cellsPush(out, space);
+            return 1;
+        }
+        return -1;
+    }
+    public static int selElAttrKeys(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells out) {
+        // An element's attribute keys, pushed: each attribute's name,
+        // folded for an HTML element as `simple-matches` folds it (kind
+        // `sel-key-attr-html`, else `sel-key-attr`). Answers how many.
+        int fold = 0;
+        int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        int n = 0;
+        if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+            fold = 1;
+        }
+        while (a >= 0) {
+            nome.Port.cellsPush(out, selRunKey(text, Dom.attrAt(attrs, a, Dom.afName()), Dom.attrAt(attrs, a, Dom.afNameSpan()), fold));
+            n += 1;
+            a = Dom.attrAt(attrs, a, Dom.afNext());
+        }
+        return n;
+    }
+    public static int selKeysetSize() {
+        return 4096;
+    }
+    public static int selKeysetSlot(int kind, int key) {
+        return ((key % 1000003) + ((kind + 1) * 7919)) % selKeysetSize();
+    }
+    public static int selKeysetAdd(nome.Port.Cells ks, int from, int kind, int key) {
+        // Key (kind, key) into the set at `from`; a key below 0 is none.
+        if (key < 0) {
+            return 0;
+        }
+        nome.Port.cellsSet(ks, from + selKeysetSlot(kind, key), 1);
+        return 1;
+    }
+    public static int selKeysetHas(nome.Port.Cells ks, int from, int kind, int key) {
+        return nome.Port.cellsAt(ks, from + selKeysetSlot(kind, key));
+    }
+    public static int selNamePresent(nome.Port.Cells ks, int from, byte[] b, nome.Port.Cells toks, int t, int html, int other) {
+        // A name some element may carry: folded for an HTML element (kind
+        // `html`), as written for another (kind `other`).
+        if (selKeysetHas(ks, from, html, selTokenKey(b, toks, t, 1)) == 1) {
+            return 1;
+        }
+        return selKeysetHas(ks, from, other, selTokenKey(b, toks, t, 0));
+    }
+    public static int selMayMatch(nome.Port.Cells prog, byte[] b, nome.Port.Cells toks, int at, int stop, nome.Port.Cells ks, int from) {
+        // 0 when the complex selector at `at` can match no element of the
+        // document whose keys are the set at `from`, else 1.
+        int i = at;
+        while (i < stop) {
+            int op = nome.Port.cellsAt(prog, i);
+            if ((op == opEnd()) || (op == opOr())) {
+                return 1;
+            }
+            if (op == opType()) {
+                if (selNamePresent(ks, from, b, toks, nome.Port.cellsAt(prog, i + 1), selKeyType(), 3) == 0) {
+                    return 0;
+                }
+            }
+            if (op == opId()) {
+                if (selKeysetHas(ks, from, selKeyId(), selTokenKey(b, toks, nome.Port.cellsAt(prog, i + 1), 0)) == 0) {
+                    return 0;
+                }
+            }
+            if (op == opClass()) {
+                if (selKeysetHas(ks, from, selKeyClass(), selTokenKey(b, toks, nome.Port.cellsAt(prog, i + 1), 0)) == 0) {
+                    return 0;
+                }
+            }
+            if (op == opAttr()) {
+                if (selNamePresent(ks, from, b, toks, nome.Port.cellsAt(prog, i + 1), selKeyAttrHtml(), selKeyAttr()) == 0) {
+                    return 0;
+                }
+            }
+            if (op == opPseudo()) {
+                if ((nome.Port.cellsAt(prog, i + 1) == psNever()) || (nome.Port.cellsAt(prog, i + 1) == psUserAction())) {
+                    return 0;
+                }
+            }
+            if (op == opSub()) {
+                int code = nome.Port.cellsAt(prog, i + 1);
+                int sub = i + 3;
+                int subend = (i + 3) + nome.Port.cellsAt(prog, i + 2);
+                if ((code == psIs()) || (code == psWhere())) {
+                    if (sub < subend) {
+                        if (nome.Port.cellsAt(prog, sub) != opEnd()) {
+                            int alt = sub;
+                            int live = 0;
+                            while (alt >= 0) {
+                                if (selMayMatch(prog, b, toks, alt, subend, ks, from) == 1) {
+                                    live = 1;
+                                    alt = -1;
+                                }
+                                if (alt >= 0) {
+                                    alt = nextAlternative(prog, alt, subend);
+                                }
+                            }
+                            if (live == 0) {
+                                return 0;
+                            }
+                        }
+                    }
+                }
+            }
+            i += opWidth(prog, i);
+        }
+        return 1;
+    }
     public static int selSameName(nome.Port.Cells nodes, nome.Port.Cells text, int a, int b) {
         // 1 when two elements' names are the same as `text-matches` folds
         // them -- so every type selector answers both alike.

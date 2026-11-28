@@ -1234,7 +1234,7 @@ public static class Textfaces {
         }
         return rowsn;
     }
-    public static int TfLineMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, nome.Port.Cells model, int root, nome.Port.Cells @out) {
+    public static int TfLineMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, nome.Port.Cells lmemo, nome.Port.Cells model, int root, nome.Port.Cells @out) {
         // `nome.linebox`'s arena, seven cells a box (D896): the ascent,
         // descent and x-height of the box's own face at its own size, its
         // used `line-height` (the content area for `normal`), its
@@ -1245,16 +1245,24 @@ public static class Textfaces {
         // picture is its margin box (D927). Every host's `lineMetrics`.
         // B14: and two cells more (`pa-metric-stride`), how far the box's
         // emphasis marks reach past its baseline over and under it.
+        // 
+        // B21 (D1395): `lmemo` keeps the per-element answers (nine cells
+        // a node) across a projection's passes: they read the rows, sizes,
+        // lengths, faces and the face memo, which no pass changes, and not
+        // the model -- the per-box half below, which does, runs every pass.
+        // A caller with no projection passes an empty arena.
         nome.Port.CellsDrop(@out, 0);
         int n = Boxtree.BxCount(boxes);
         nome.Port.Cells parents = nome.Port.NewCells();
         nome.Port.Cells up = nome.Port.NewCells();
         int nf = (faces).Length;
         int initialCount = Usedtext.UtSparseCount(rows, Usedtext.UsInitialLetter());
-        nome.Port.Cells em = nome.Port.NewCells();
+        nome.Port.Cells em = lmemo;
         int emphatic = Usedtext.UtSparseAny(rows, Usedtext.UsTextEmphasisStyle());
         int b = 0;
-        nome.Port.CellsFill(em, Dom.NodeCount(nodes) * 9, 0);
+        while (nome.Port.CellsLen(em) < (Dom.NodeCount(nodes) * 9)) {
+            nome.Port.CellsPush(em, 0);
+        }
         Para.PaMetricParents(boxes, kids, nodes, parents);
         TfBoxParents(boxes, kids, up);
         while (b < n) {

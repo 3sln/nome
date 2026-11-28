@@ -1164,6 +1164,13 @@
             (if (< w2f to)
               (do (set wf w2f)
                   (set wt (kw-word-end t w2f to))))))
+        (comment "B21 (D1395): `0`, the computed radius of nearly every box,")
+        (comment "is a length of nought -- what the tokenizing path below")
+        (comment "answers for it, since it is no percentage and `v` starts at")
+        (comment "0 -- without tokenizing it eight times a box.")
+        (if (and (== (- wt wf) 1) (== (blob-u8 t wf) 48))
+          (do (cells-push out 0)
+              (return (rd-length))))
         (let [^I32 em (ul-font-size sizes (ut-writer rows el slot) root)
               ^I32 pct (sz-pct-of-range t wf wt)]
           (if (!= pct (sz-auto))

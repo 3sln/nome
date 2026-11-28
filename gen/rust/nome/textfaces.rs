@@ -1259,7 +1259,7 @@ pub fn tf_derive_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     }
     return rowsn;
 }
-pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut lmemo: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `nome.linebox`'s arena, seven cells a box (D896): the ascent,
     // descent and x-height of the box's own face at its own size, its
     // used `line-height` (the content area for `normal`), its
@@ -1270,16 +1270,24 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     // picture is its margin box (D927). Every host's `lineMetrics`.
     // B14: and two cells more (`pa-metric-stride`), how far the box's
     // emphasis marks reach past its baseline over and under it.
+    // 
+    // B21 (D1395): `lmemo` keeps the per-element answers (nine cells
+    // a node) across a projection's passes: they read the rows, sizes,
+    // lengths, faces and the face memo, which no pass changes, and not
+    // the model -- the per-box half below, which does, runs every pass.
+    // A caller with no projection passes an empty arena.
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nf: i32 = (faces).len() as i32;
     let initial_count: i32 = ut_sparse_count(rows, us_initial_letter());
-    let em: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let em: &mut crate::port::Cells = lmemo;
     let emphatic: i32 = ut_sparse_any(rows, us_text_emphasis_style());
     let mut b: i32 = 0;
-    crate::port::cells_fill(em, node_count(nodes) * 9, 0);
+    while crate::port::cells_len(em) < (node_count(nodes) * 9) {
+        crate::port::cells_push(em, 0);
+    }
     pa_metric_parents(boxes, kids, nodes, parents);
     tf_box_parents(boxes, kids, up);
     while b < n {

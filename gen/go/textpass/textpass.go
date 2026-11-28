@@ -4041,7 +4041,7 @@ func TpTextPass(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	// SPEC 2.2.1's text stage over the whole box tree, every paragraph
 	// broken: `tp-text-pass-inc` with no cache. Answers how many
 	// paragraphs it measured.
-	return TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir, root, -1)
+	return TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir, root, -1)
 }
 
 func tpBoxPostorder(boxes *port.Cells, kids *port.Cells, order *port.Cells) int32 {
@@ -4177,7 +4177,7 @@ func tpInitTexts(texts *port.Cells, n int32) int32 {
 	return 0
 }
 
-func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32, changes *port.Cells) int32 {
+func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32, changes *port.Cells) int32 {
 	// SPEC 2.2.1's text stage over the whole box tree -- every host's
 	// `TextPass`. Answers how many paragraphs it measured.
 	//
@@ -4290,7 +4290,7 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 		textfaces.TfFaceSizes(memo, sizes, root)
 	}
 	shape.ShPosDigestStart(pd, int32(len(faces)))
-	textfaces.TfLineMetrics(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics)
+	textfaces.TfLineMetrics(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, lmemo, model, root, lmetrics)
 	// EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
 	// every box's parent; only an element's inline box is asked.
 	para.PaMetricParents(boxes, kids, nodes, bparents)
@@ -4392,8 +4392,8 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	return measured
 }
 
-func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32) int32 {
-	return TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, pd, wc, broot, inline, dir, root, reuse, port.NewCells())
+func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32) int32 {
+	return TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, port.NewCells())
 }
 
 func TpPackText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, imgs *port.Cells, model *port.Cells, faces [][]byte, tc *port.Cells, tdata *port.Cells, tstat *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, links *port.Cells) int32 {
@@ -4456,7 +4456,7 @@ func TpPackText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 
 func TpTextPassCursor(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32, consumed *port.Cells, trace *port.Cells, rects *port.Cells) int32 {
 	textcursor.TcxStateBegin(consumed, tstat)
-	var measured int32 = TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, pd, wc, broot, inline, dir, root, -1)
+	var measured int32 = TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, port.NewCells(), pd, wc, broot, inline, dir, root, -1)
 	textcursor.TcxStateRead(tstat, trace, rects)
 	return measured
 }

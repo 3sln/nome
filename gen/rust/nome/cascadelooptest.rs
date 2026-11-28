@@ -466,6 +466,123 @@ fn test_an_elements_keys_are_what_the_match_compares() {
     crate::port::assert_eq(sel_el_keys(nodes, attrs, text, bare, k), 0, "no class");
     crate::port::assert_eq(crate::port::cells_at(k, 1), -1, "and no id");
 }
+pub(crate) fn lt_hint(b: &[u8], out: &mut crate::port::Cells) -> i32 {
+    // `sel-subject-hint` of the one selector in `b`.
+    let tq: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(tq, b);
+    parse_selector(prog, b, tq);
+    sel_subject_info(prog, bounds, 0, crate::port::cells_len(prog), info);
+    return sel_subject_hint(prog, b, tq, crate::port::cells_at(info, 1), crate::port::cells_len(prog), out);
+}
+pub(crate) fn lt_may(b: &[u8], ks: &mut crate::port::Cells) -> i32 {
+    // `sel-may-match` of the one selector in `b` against the set `ks`.
+    let tq: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(tq, b);
+    parse_selector(prog, b, tq);
+    return sel_may_match(prog, b, tq, 0, crate::port::cells_len(prog), ks, 0);
+}
+#[test]
+fn test_an_any_subject_still_needs_a_key() {
+    let k: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob("[DIR=rtl i]")[..], k), 2, "an attribute: two kinds");
+    crate::port::assert_eq(crate::port::cells_at(k, 0), sel_key_attr_html(), "an HTML element's first");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), lt_token_key(&crate::port::text_blob("dir")[..], 1), "folded");
+    crate::port::assert_eq(crate::port::cells_at(k, 2), sel_key_attr(), "then another element's");
+    crate::port::assert_eq(crate::port::cells_at(k, 3), lt_token_key(&crate::port::text_blob("DIR")[..], 0), "as written");
+    crate::port::assert_that(crate::port::cells_at(k, 3) != crate::port::cells_at(k, 1), "the two differ");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob(":first-child[a]:not([b])")[..], k), 2, "the compound's own attribute, not the argument's");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), lt_token_key(&crate::port::text_blob("a")[..], 1), "`a`");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob(":link")[..], k), 2, ":link needs an href");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), lt_token_key(&crate::port::text_blob("href")[..], 1), "folded");
+    crate::port::assert_eq(crate::port::cells_at(k, 3), lt_token_key(&crate::port::text_blob("href")[..], 0), "unfolded");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob(":any-link")[..], k), 2, "and so does :any-link");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob(":heading(2)")[..], k), 6, "a heading: six types");
+    crate::port::assert_eq(crate::port::cells_at(k, 0), sel_key_type(), "HTML types");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), lt_token_key(&crate::port::text_blob("h1")[..], 1), "h1 first");
+    crate::port::assert_eq(crate::port::cells_at(k, 11), lt_token_key(&crate::port::text_blob("h6")[..], 1), "h6 last");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob(":heading")[..], k), 6, "the bare form too");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob(":visited")[..], k), 0, ":visited never holds");
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob("::before:hover")[..], k), 0, "nor :hover");
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob("[x]:active")[..], k), 0, "never true beats an attribute");
+    crate::port::assert_eq(crate::port::cells_len(k), 0, "and pushes nothing");
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob(":first-child")[..], k), -1, "a structural one: any");
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob("*")[..], k), -1, "the universal: any");
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob("slot::slotted([x])")[..], k), -1, "::slotted() is about another element");
+    crate::port::assert_eq(crate::port::cells_len(k), 0, "and none of those pushes");
+}
+#[test]
+fn test_an_elements_attribute_keys_fold_as_the_match_does() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let k: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // 0 DIR, 3 x: an attribute named `DIR` and one named `x`.
+    crate::port::cells_push(text, 68);
+    crate::port::cells_push(text, 73);
+    crate::port::cells_push(text, 82);
+    crate::port::cells_push(text, 120);
+    let el: i32 = new_node(nodes, nk_element(), 3, 1);
+    add_attr(nodes, attrs, el, 0, 3, 3, 1);
+    add_attr(nodes, attrs, el, 3, 1, 0, 3);
+    crate::port::assert_eq(sel_el_attr_keys(nodes, attrs, text, el, k), 2, "two attributes");
+    crate::port::assert_eq(crate::port::cells_at(k, 0), lt_token_key(&crate::port::text_blob("dir")[..], 1), "an HTML element's name folded");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), lt_token_key(&crate::port::text_blob("x")[..], 1), "in order");
+    crate::port::cells_drop(k, 0);
+    node_put(nodes, el, nf_ns(), ns_svg());
+    crate::port::assert_eq(sel_el_attr_keys(nodes, attrs, text, el, k), 2, "the same two");
+    crate::port::assert_eq(crate::port::cells_at(k, 0), lt_token_key(&crate::port::text_blob("DIR")[..], 0), "another element's as written");
+    crate::port::assert_that(crate::port::cells_at(k, 0) != lt_token_key(&crate::port::text_blob("dir")[..], 0), "not folded");
+    crate::port::cells_drop(k, 0);
+    let bare: i32 = new_node(nodes, nk_element(), 3, 1);
+    crate::port::assert_eq(sel_el_attr_keys(nodes, attrs, text, bare, k), 0, "none");
+}
+#[test]
+fn test_a_member_needs_keys_the_document_has() {
+    let ks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut z: i32 = 0;
+    while z < sel_keyset_size() {
+        crate::port::cells_push(ks, 0);
+        z += 1;
+    }
+    sel_keyset_add(ks, 0, sel_key_type(), lt_token_key(&crate::port::text_blob("td")[..], 1));
+    sel_keyset_add(ks, 0, sel_key_type(), lt_token_key(&crate::port::text_blob("tr")[..], 1));
+    sel_keyset_add(ks, 0, sel_key_type(), lt_token_key(&crate::port::text_blob("p")[..], 1));
+    sel_keyset_add(ks, 0, 3, lt_token_key(&crate::port::text_blob("table")[..], 0));
+    sel_keyset_add(ks, 0, sel_key_class(), lt_token_key(&crate::port::text_blob("A")[..], 0));
+    sel_keyset_add(ks, 0, sel_key_id(), lt_token_key(&crate::port::text_blob("n")[..], 0));
+    sel_keyset_add(ks, 0, sel_key_attr_html(), lt_token_key(&crate::port::text_blob("align")[..], 1));
+    sel_keyset_add(ks, 0, sel_key_attr(), lt_token_key(&crate::port::text_blob("Rules")[..], 0));
+    crate::port::assert_eq(sel_keyset_add(ks, 0, sel_key_id(), -1), 0, "no id is no key");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("td")[..], ks), 1, "a type some element has");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("TD")[..], ks), 1, "folded for an HTML element");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("th")[..], ks), 0, "one no element has");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("table > tr > td")[..], ks), 1, "a foreign element's name, as written");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("TABLE > tr > td")[..], ks), 0, "which does not fold");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("table[border] > tr > td")[..], ks), 0, "an ancestor's attribute no element has");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("table[Rules] > tr > td")[..], ks), 1, "a foreign element's attribute, as written");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("table[rules] > tr > td")[..], ks), 0, "which does not fold");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("p[ALIGN=left i]")[..], ks), 1, "an HTML element's attribute folds");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob(".A p")[..], ks), 1, "a class some element has");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob(".a p")[..], ks), 0, "a class's case is kept");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("#n")[..], ks), 1, "an id");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("#m td")[..], ks), 0, "an id nothing has");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob(":hover td")[..], ks), 0, "a compound never true");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("td:not(th, [nowrap])")[..], ks), 1, ":not() needs nothing");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob(":where(th[align], p[align])")[..], ks), 1, ":where() lives when one alternative does");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob(":where(th[align], p[nowrap])")[..], ks), 0, "and dies when every one does");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob(":is(:is(th), td) p")[..], ks), 1, "nested, the inner list dead and the outer alive");
+    crate::port::assert_eq(lt_may(&crate::port::text_blob("td, th")[..], ks), 1, "one member: the list's first");
+}
 #[test]
 fn test_the_buckets_keep_tree_order() {
     let bt: &mut crate::port::Cells = &mut crate::port::Cells::new();

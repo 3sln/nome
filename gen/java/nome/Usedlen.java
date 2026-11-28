@@ -1310,6 +1310,14 @@ public final class Usedlen {
                 wt = Kwtable.kwWordEnd(t, w2f, to);
             }
         }
+        // B21 (D1395): `0`, the computed radius of nearly every box,
+        // is a length of nought -- what the tokenizing path below
+        // answers for it, since it is no percentage and `v` starts at
+        // 0 -- without tokenizing it eight times a box.
+        if (((wt - wf) == 1) && (nome.Port.blobU8(t, wf) == 48)) {
+            nome.Port.cellsPush(out, 0);
+            return Radius.rdLength();
+        }
         int em = ulFontSize(sizes, Usedtext.utWriter(rows, el, slot), root);
         int pct = Sizing.szPctOfRange(t, wf, wt);
         if (pct != Sizing.szAuto()) {

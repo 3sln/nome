@@ -3500,7 +3500,7 @@
                             (new-cells) (new-cells) (new-cells) (new-cells)
                             (new-cells) (new-cells) (new-cells) (new-cells)
                             (new-cells) (new-cells) (new-cells) (new-cells)
-                            (new-cells) broot inline dir root -1)))
+                            (new-cells) (new-cells) broot inline dir root -1)))
 
 ;; Anonymous grouping allocates parents after their children. Vector-generated
 ;; atomics therefore need real child-before-parent order, not allocation order.
@@ -3610,7 +3610,8 @@
                                    ^:mut ^Cells tstat ^:mut ^Cells ff
                                    ^:mut ^Cells fnm ^:mut ^Cells ftx
                                    ^:mut ^Cells cover ^:mut ^Cells ranges
-                                   ^:mut ^Cells memo ^:mut ^Cells pd
+                                   ^:mut ^Cells memo ^:mut ^Cells lmemo
+                                   ^:mut ^Cells pd
                                    ^:mut ^Cells wc ^I32 broot ^I32 inline ^I32 dir ^I32 root
                                    ^I32 reuse ^:mut ^Cells changes]
   (comment "SPEC 2.2.1's text stage over the whole box tree -- every host's")
@@ -3706,7 +3707,7 @@
           (tf-face-sizes memo sizes root)))
     (sh-pos-digest-start pd (blobs-len faces))
     (tf-line-metrics boxes kids nodes attrs text t rows sizes lens imgs faces ff fnm ftx
-                     memo model root lmetrics)
+                     memo lmemo model root lmetrics)
     (comment "EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with")
     (comment "every box's parent; only an element's inline box is asked.")
     (pa-metric-parents boxes kids nodes bparents)
@@ -3814,13 +3815,14 @@
                                    ^:mut ^Cells tstat ^:mut ^Cells ff
                                    ^:mut ^Cells fnm ^:mut ^Cells ftx
                                    ^:mut ^Cells cover ^:mut ^Cells ranges
-                                   ^:mut ^Cells memo ^:mut ^Cells pd
+                                   ^:mut ^Cells memo ^:mut ^Cells lmemo
+                                   ^:mut ^Cells pd
                                    ^:mut ^Cells wc ^I32 broot ^I32 inline ^I32 dir ^I32 root
                                    ^I32 reuse]
   (return (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens wmd imgs
             faces fdesc fspan facts model lns heights texts runs uni atomics
             intr bands auto links tc tdata tdirty tsnap tstat ff fnm
-            ftx cover ranges memo pd wc broot inline dir root reuse (new-cells))))
+            ftx cover ranges memo lmemo pd wc broot inline dir root reuse (new-cells))))
 
 (defn ^:pub ^I32 tp-pack-text [^Cells boxes ^Cells kids ^Cells nodes
                                 ^Blob t ^Cells rows ^Cells lens ^Cells imgs
@@ -3884,7 +3886,7 @@
   (let [^I32 measured (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
                                         wmd imgs faces fdesc fspan facts model lns heights
                                         texts runs uni atomics intr bands auto links tc tdata
-                                        tdirty tsnap tstat ff fnm ftx cover ranges memo pd wc
+                                        tdirty tsnap tstat ff fnm ftx cover ranges memo (new-cells) pd wc
                                         broot inline dir root -1)]
     (tcx-state-read tstat trace rects)
     (return measured)))

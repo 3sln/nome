@@ -457,6 +457,123 @@ public static class Cascadelooptest {
         nome.Port.AssertEq(Selectors.SelElKeys(nodes, attrs, text, bare, k), 0, "no class");
         nome.Port.AssertEq(nome.Port.CellsAt(k, 1), -1, "and no id");
     }
+    internal static int LtHint(byte[] b, nome.Port.Cells @out) {
+        // `sel-subject-hint` of the one selector in `b`.
+        nome.Port.Cells tq = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells bounds = nome.Port.NewCells();
+        nome.Port.Cells info = nome.Port.NewCells();
+        Csstokens.CssTokenize(tq, b);
+        Selectors.ParseSelector(prog, b, tq);
+        Selectors.SelSubjectInfo(prog, bounds, 0, nome.Port.CellsLen(prog), info);
+        return Selectors.SelSubjectHint(prog, b, tq, nome.Port.CellsAt(info, 1), nome.Port.CellsLen(prog), @out);
+    }
+    internal static int LtMay(byte[] b, nome.Port.Cells ks) {
+        // `sel-may-match` of the one selector in `b` against the set `ks`.
+        nome.Port.Cells tq = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        Csstokens.CssTokenize(tq, b);
+        Selectors.ParseSelector(prog, b, tq);
+        return Selectors.SelMayMatch(prog, b, tq, 0, nome.Port.CellsLen(prog), ks, 0);
+    }
+    [Xunit.Fact]
+    public static void TestAnAnySubjectStillNeedsAKey() {
+        nome.Port.Cells k = nome.Port.NewCells();
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob("[DIR=rtl i]"), k), 2, "an attribute: two kinds");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 0), Selectors.SelKeyAttrHtml(), "an HTML element's first");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 1), LtTokenKey(nome.Port.TextBlob("dir"), 1), "folded");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 2), Selectors.SelKeyAttr(), "then another element's");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 3), LtTokenKey(nome.Port.TextBlob("DIR"), 0), "as written");
+        nome.Port.AssertThat(nome.Port.CellsAt(k, 3) != nome.Port.CellsAt(k, 1), "the two differ");
+        nome.Port.CellsDrop(k, 0);
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob(":first-child[a]:not([b])"), k), 2, "the compound's own attribute, not the argument's");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 1), LtTokenKey(nome.Port.TextBlob("a"), 1), "`a`");
+        nome.Port.CellsDrop(k, 0);
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob(":link"), k), 2, ":link needs an href");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 1), LtTokenKey(nome.Port.TextBlob("href"), 1), "folded");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 3), LtTokenKey(nome.Port.TextBlob("href"), 0), "unfolded");
+        nome.Port.CellsDrop(k, 0);
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob(":any-link"), k), 2, "and so does :any-link");
+        nome.Port.CellsDrop(k, 0);
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob(":heading(2)"), k), 6, "a heading: six types");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 0), Selectors.SelKeyType(), "HTML types");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 1), LtTokenKey(nome.Port.TextBlob("h1"), 1), "h1 first");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 11), LtTokenKey(nome.Port.TextBlob("h6"), 1), "h6 last");
+        nome.Port.CellsDrop(k, 0);
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob(":heading"), k), 6, "the bare form too");
+        nome.Port.CellsDrop(k, 0);
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob(":visited"), k), 0, ":visited never holds");
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob("::before:hover"), k), 0, "nor :hover");
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob("[x]:active"), k), 0, "never true beats an attribute");
+        nome.Port.AssertEq(nome.Port.CellsLen(k), 0, "and pushes nothing");
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob(":first-child"), k), -1, "a structural one: any");
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob("*"), k), -1, "the universal: any");
+        nome.Port.AssertEq(LtHint(nome.Port.TextBlob("slot::slotted([x])"), k), -1, "::slotted() is about another element");
+        nome.Port.AssertEq(nome.Port.CellsLen(k), 0, "and none of those pushes");
+    }
+    [Xunit.Fact]
+    public static void TestAnElementsAttributeKeysFoldAsTheMatchDoes() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells attrs = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells k = nome.Port.NewCells();
+        // 0 DIR, 3 x: an attribute named `DIR` and one named `x`.
+        nome.Port.CellsPush(text, 68);
+        nome.Port.CellsPush(text, 73);
+        nome.Port.CellsPush(text, 82);
+        nome.Port.CellsPush(text, 120);
+        int el = Dom.NewNode(nodes, Dom.NkElement(), 3, 1);
+        Dom.AddAttr(nodes, attrs, el, 0, 3, 3, 1);
+        Dom.AddAttr(nodes, attrs, el, 3, 1, 0, 3);
+        nome.Port.AssertEq(Selectors.SelElAttrKeys(nodes, attrs, text, el, k), 2, "two attributes");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 0), LtTokenKey(nome.Port.TextBlob("dir"), 1), "an HTML element's name folded");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 1), LtTokenKey(nome.Port.TextBlob("x"), 1), "in order");
+        nome.Port.CellsDrop(k, 0);
+        Dom.NodePut(nodes, el, Dom.NfNs(), Dom.NsSvg());
+        nome.Port.AssertEq(Selectors.SelElAttrKeys(nodes, attrs, text, el, k), 2, "the same two");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 0), LtTokenKey(nome.Port.TextBlob("DIR"), 0), "another element's as written");
+        nome.Port.AssertThat(nome.Port.CellsAt(k, 0) != LtTokenKey(nome.Port.TextBlob("dir"), 0), "not folded");
+        nome.Port.CellsDrop(k, 0);
+        int bare = Dom.NewNode(nodes, Dom.NkElement(), 3, 1);
+        nome.Port.AssertEq(Selectors.SelElAttrKeys(nodes, attrs, text, bare, k), 0, "none");
+    }
+    [Xunit.Fact]
+    public static void TestAMemberNeedsKeysTheDocumentHas() {
+        nome.Port.Cells ks = nome.Port.NewCells();
+        int z = 0;
+        while (z < Selectors.SelKeysetSize()) {
+            nome.Port.CellsPush(ks, 0);
+            z += 1;
+        }
+        Selectors.SelKeysetAdd(ks, 0, Selectors.SelKeyType(), LtTokenKey(nome.Port.TextBlob("td"), 1));
+        Selectors.SelKeysetAdd(ks, 0, Selectors.SelKeyType(), LtTokenKey(nome.Port.TextBlob("tr"), 1));
+        Selectors.SelKeysetAdd(ks, 0, Selectors.SelKeyType(), LtTokenKey(nome.Port.TextBlob("p"), 1));
+        Selectors.SelKeysetAdd(ks, 0, 3, LtTokenKey(nome.Port.TextBlob("table"), 0));
+        Selectors.SelKeysetAdd(ks, 0, Selectors.SelKeyClass(), LtTokenKey(nome.Port.TextBlob("A"), 0));
+        Selectors.SelKeysetAdd(ks, 0, Selectors.SelKeyId(), LtTokenKey(nome.Port.TextBlob("n"), 0));
+        Selectors.SelKeysetAdd(ks, 0, Selectors.SelKeyAttrHtml(), LtTokenKey(nome.Port.TextBlob("align"), 1));
+        Selectors.SelKeysetAdd(ks, 0, Selectors.SelKeyAttr(), LtTokenKey(nome.Port.TextBlob("Rules"), 0));
+        nome.Port.AssertEq(Selectors.SelKeysetAdd(ks, 0, Selectors.SelKeyId(), -1), 0, "no id is no key");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("td"), ks), 1, "a type some element has");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("TD"), ks), 1, "folded for an HTML element");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("th"), ks), 0, "one no element has");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("table > tr > td"), ks), 1, "a foreign element's name, as written");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("TABLE > tr > td"), ks), 0, "which does not fold");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("table[border] > tr > td"), ks), 0, "an ancestor's attribute no element has");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("table[Rules] > tr > td"), ks), 1, "a foreign element's attribute, as written");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("table[rules] > tr > td"), ks), 0, "which does not fold");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("p[ALIGN=left i]"), ks), 1, "an HTML element's attribute folds");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob(".A p"), ks), 1, "a class some element has");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob(".a p"), ks), 0, "a class's case is kept");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("#n"), ks), 1, "an id");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("#m td"), ks), 0, "an id nothing has");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob(":hover td"), ks), 0, "a compound never true");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("td:not(th, [nowrap])"), ks), 1, ":not() needs nothing");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob(":where(th[align], p[align])"), ks), 1, ":where() lives when one alternative does");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob(":where(th[align], p[nowrap])"), ks), 0, "and dies when every one does");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob(":is(:is(th), td) p"), ks), 1, "nested, the inner list dead and the outer alive");
+        nome.Port.AssertEq(LtMay(nome.Port.TextBlob("td, th"), ks), 1, "one member: the list's first");
+    }
     [Xunit.Fact]
     public static void TestTheBucketsKeepTreeOrder() {
         nome.Port.Cells bt = nome.Port.NewCells();

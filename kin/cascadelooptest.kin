@@ -25,6 +25,11 @@
 ;;     type, else any element, and is the key of the text the match
 ;;     compares -- the token DECODED, folded only where the match folds --
 ;;     so it equals the element's own key exactly when the match could hold;
+;;   * (D1395) a subject with none of those keys still needs one: an
+;;     attribute's name, `href` for `:link`, an `h1`-`h6` for `:heading`, a
+;;     namespace for `ns|*`; a never-true pseudo-class needs one no element
+;;     has; an element's attribute keys fold as the match folds; a member a
+;;     compound of which needs a key no element carries may match nothing;
 ;;   * a bucket keeps its ordinals in order and each once, a slot taken by
 ;;     another key is passed, and the merge of an element's buckets is every
 ;;     ordinal in them, ascending, once;
@@ -41,14 +46,17 @@
             [nome.test :refer [deftest assert-eq assert-that new-cells
                                text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
-            [nome.dom :refer [new-node append-child node-put nf-shadow
+            [nome.dom :refer [new-node append-child node-put nf-shadow nf-ns ns-svg
                               nk-element nk-text nk-document nk-shadow
                               nk-comment add-attr]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.selectors :refer [parse-selector sel-subject-info
                                     sel-subject-key sel-token-key sel-run-key
                                     sel-el-keys sel-key-any sel-key-type
-                                    sel-key-id sel-key-class]]
+                                    sel-key-id sel-key-class sel-subject-hint
+                                    sel-el-attr-keys sel-may-match
+                                    sel-keyset-add sel-keyset-size
+                                    sel-key-attr sel-key-attr-html]]
             [nome.propname :refer [property-row]]
             [nome.props :refer [prop-color prop-margin-top prop-margin-right
                                 prop-margin-bottom prop-margin-left
@@ -500,6 +508,137 @@
     (let [^I32 bare (new-node nodes (nk-element) 0 3)]
       (assert-eq (sel-el-keys nodes attrs text bare k) 0 "no class")
       (assert-eq (cells-at k 1) -1 "and no id"))))
+
+;; D1395's keys of an any-element subject and the document's key set.
+
+(defn ^I32 lt-hint [^Blob b ^Cells out]
+  (comment "`sel-subject-hint` of the one selector in `b`.")
+  (let [^Cells tq (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells bounds (new-cells)
+        ^Cells info (new-cells)]
+    (css-tokenize tq b)
+    (parse-selector prog b tq)
+    (sel-subject-info prog bounds 0 (cells-len prog) info)
+    (return (sel-subject-hint prog b tq (cells-at info 1) (cells-len prog)
+                              out))))
+
+(defn ^I32 lt-may [^Blob b ^Cells ks]
+  (comment "`sel-may-match` of the one selector in `b` against the set `ks`.")
+  (let [^Cells tq (new-cells)
+        ^Cells prog (new-cells)]
+    (css-tokenize tq b)
+    (parse-selector prog b tq)
+    (return (sel-may-match prog b tq 0 (cells-len prog) ks 0))))
+
+(deftest test-an-any-subject-still-needs-a-key
+  (let [^Cells k (new-cells)]
+    (assert-eq (lt-hint (text-blob "[DIR=rtl i]") k) 2 "an attribute: two kinds")
+    (assert-eq (cells-at k 0) (sel-key-attr-html) "an HTML element's first")
+    (assert-eq (cells-at k 1) (lt-token-key (text-blob "dir") 1) "folded")
+    (assert-eq (cells-at k 2) (sel-key-attr) "then another element's")
+    (assert-eq (cells-at k 3) (lt-token-key (text-blob "DIR") 0) "as written")
+    (assert-that (!= (cells-at k 3) (cells-at k 1)) "the two differ")
+    (cells-drop k 0)
+    (assert-eq (lt-hint (text-blob ":first-child[a]:not([b])") k) 2
+               "the compound's own attribute, not the argument's")
+    (assert-eq (cells-at k 1) (lt-token-key (text-blob "a") 1) "`a`")
+    (cells-drop k 0)
+    (assert-eq (lt-hint (text-blob ":link") k) 2 ":link needs an href")
+    (assert-eq (cells-at k 1) (lt-token-key (text-blob "href") 1) "folded")
+    (assert-eq (cells-at k 3) (lt-token-key (text-blob "href") 0) "unfolded")
+    (cells-drop k 0)
+    (assert-eq (lt-hint (text-blob ":any-link") k) 2 "and so does :any-link")
+    (cells-drop k 0)
+    (assert-eq (lt-hint (text-blob ":heading(2)") k) 6 "a heading: six types")
+    (assert-eq (cells-at k 0) (sel-key-type) "HTML types")
+    (assert-eq (cells-at k 1) (lt-token-key (text-blob "h1") 1) "h1 first")
+    (assert-eq (cells-at k 11) (lt-token-key (text-blob "h6") 1) "h6 last")
+    (cells-drop k 0)
+    (assert-eq (lt-hint (text-blob ":heading") k) 6 "the bare form too")
+    (cells-drop k 0)
+    (assert-eq (lt-hint (text-blob ":visited") k) 0 ":visited never holds")
+    (assert-eq (lt-hint (text-blob "::before:hover") k) 0 "nor :hover")
+    (assert-eq (lt-hint (text-blob "[x]:active") k) 0
+               "never true beats an attribute")
+    (assert-eq (cells-len k) 0 "and pushes nothing")
+    (assert-eq (lt-hint (text-blob ":first-child") k) -1 "a structural one: any")
+    (assert-eq (lt-hint (text-blob "*") k) -1 "the universal: any")
+    (assert-eq (lt-hint (text-blob "slot::slotted([x])") k) -1
+               "::slotted() is about another element")
+    (assert-eq (cells-len k) 0 "and none of those pushes")))
+
+(deftest test-an-elements-attribute-keys-fold-as-the-match-does
+  (let [^Cells nodes (new-cells)
+        ^Cells attrs (new-cells)
+        ^Cells text (new-cells)
+        ^Cells k (new-cells)]
+    (comment "0 DIR, 3 x: an attribute named `DIR` and one named `x`.")
+    (cells-push text 68) (cells-push text 73) (cells-push text 82)
+    (cells-push text 120)
+    (let [^I32 el (new-node nodes (nk-element) 3 1)]
+      (add-attr nodes attrs el 0 3 3 1)
+      (add-attr nodes attrs el 3 1 0 3)
+      (assert-eq (sel-el-attr-keys nodes attrs text el k) 2 "two attributes")
+      (assert-eq (cells-at k 0) (lt-token-key (text-blob "dir") 1)
+                 "an HTML element's name folded")
+      (assert-eq (cells-at k 1) (lt-token-key (text-blob "x") 1) "in order")
+      (cells-drop k 0)
+      (node-put nodes el (nf-ns) (ns-svg))
+      (assert-eq (sel-el-attr-keys nodes attrs text el k) 2 "the same two")
+      (assert-eq (cells-at k 0) (lt-token-key (text-blob "DIR") 0)
+                 "another element's as written")
+      (assert-that (!= (cells-at k 0) (lt-token-key (text-blob "dir") 0))
+                   "not folded"))
+    (cells-drop k 0)
+    (let [^I32 bare (new-node nodes (nk-element) 3 1)]
+      (assert-eq (sel-el-attr-keys nodes attrs text bare k) 0 "none"))))
+
+(deftest test-a-member-needs-keys-the-document-has
+  (let [^Cells ks (new-cells)
+        ^:mut ^I32 z 0]
+    (while (< z (sel-keyset-size))
+      (do (cells-push ks 0)
+          (set z (+ z 1))))
+    (sel-keyset-add ks 0 (sel-key-type) (lt-token-key (text-blob "td") 1))
+    (sel-keyset-add ks 0 (sel-key-type) (lt-token-key (text-blob "tr") 1))
+    (sel-keyset-add ks 0 (sel-key-type) (lt-token-key (text-blob "p") 1))
+    (sel-keyset-add ks 0 3 (lt-token-key (text-blob "table") 0))
+    (sel-keyset-add ks 0 (sel-key-class) (lt-token-key (text-blob "A") 0))
+    (sel-keyset-add ks 0 (sel-key-id) (lt-token-key (text-blob "n") 0))
+    (sel-keyset-add ks 0 (sel-key-attr-html) (lt-token-key (text-blob "align") 1))
+    (sel-keyset-add ks 0 (sel-key-attr) (lt-token-key (text-blob "Rules") 0))
+    (assert-eq (sel-keyset-add ks 0 (sel-key-id) -1) 0 "no id is no key")
+    (assert-eq (lt-may (text-blob "td") ks) 1 "a type some element has")
+    (assert-eq (lt-may (text-blob "TD") ks) 1 "folded for an HTML element")
+    (assert-eq (lt-may (text-blob "th") ks) 0 "one no element has")
+    (assert-eq (lt-may (text-blob "table > tr > td") ks) 1
+               "a foreign element's name, as written")
+    (assert-eq (lt-may (text-blob "TABLE > tr > td") ks) 0
+               "which does not fold")
+    (assert-eq (lt-may (text-blob "table[border] > tr > td") ks) 0
+               "an ancestor's attribute no element has")
+    (assert-eq (lt-may (text-blob "table[Rules] > tr > td") ks) 1
+               "a foreign element's attribute, as written")
+    (assert-eq (lt-may (text-blob "table[rules] > tr > td") ks) 0
+               "which does not fold")
+    (assert-eq (lt-may (text-blob "p[ALIGN=left i]") ks) 1
+               "an HTML element's attribute folds")
+    (assert-eq (lt-may (text-blob ".A p") ks) 1 "a class some element has")
+    (assert-eq (lt-may (text-blob ".a p") ks) 0 "a class's case is kept")
+    (assert-eq (lt-may (text-blob "#n") ks) 1 "an id")
+    (assert-eq (lt-may (text-blob "#m td") ks) 0 "an id nothing has")
+    (assert-eq (lt-may (text-blob ":hover td") ks) 0 "a compound never true")
+    (assert-eq (lt-may (text-blob "td:not(th, [nowrap])") ks) 1
+               ":not() needs nothing")
+    (assert-eq (lt-may (text-blob ":where(th[align], p[align])") ks) 1
+               ":where() lives when one alternative does")
+    (assert-eq (lt-may (text-blob ":where(th[align], p[nowrap])") ks) 0
+               "and dies when every one does")
+    (assert-eq (lt-may (text-blob ":is(:is(th), td) p") ks) 1
+               "nested, the inner list dead and the outer alive")
+    (assert-eq (lt-may (text-blob "td, th") ks) 1
+               "one member: the list's first")))
 
 (deftest test-the-buckets-keep-tree-order
   (let [^Cells bt (new-cells)

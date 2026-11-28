@@ -33,7 +33,7 @@ import (
 )
 
 func cwHead() int32 {
-	return 5
+	return 6
 }
 
 func CwElCount(cel *port.Cells) int32 {
@@ -68,8 +68,9 @@ func CwPosOf(cel *port.Cells, node int32) int32 {
 func CwElKey(cel *port.Cells, p int32, f int32) int32 {
 	celV := cel.V
 	// Position `p`'s keys: `f` 0 its name's, 1 its `id`'s, 2 where its
-	// class keys start (in `cw-class-key`'s numbering), 3 how many.
-	return celV[celV[3]+((p*4)+f)]
+	// class keys start (in `cw-class-key`'s numbering), 3 how many, 4
+	// how many attribute keys follow them.
+	return celV[celV[3]+((p*5)+f)]
 }
 
 func CwClassKey(cel *port.Cells, k int32) int32 {
@@ -148,6 +149,7 @@ func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	port.CellsPush(cel, dom.NodeCount(nodes))
 	port.CellsPush(cel, 0)
 	port.CellsPush(cel, 0)
+	port.CellsPush(cel, 0)
 	var c int32 = dom.FirstChild(nodes, root)
 	var more int32 = 1
 	for (c >= 0) && (more == 1) {
@@ -174,7 +176,8 @@ func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		port.CellsSet(cel, (cwHead()+n)+el, p)
 		p += 1
 	}
-	// The keys: four cells a position, the class keys after them.
+	// The keys: five cells a position, the class and attribute keys
+	// after them.
 	var keys *port.Cells = port.NewCells()
 	var classes *port.Cells = port.NewCells()
 	var q int32 = 0
@@ -182,23 +185,63 @@ func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		var el2 int32 = port.CellsAt(cel, cwHead()+q)
 		port.CellsDrop(keys, 0)
 		var nc int32 = selectors.SelElKeys(nodes, attrs, text, el2, keys)
+		var na int32 = selectors.SelElAttrKeys(nodes, attrs, text, el2, keys)
 		var w int32 = 0
 		port.CellsPush(cel, port.CellsAt(keys, 0))
 		port.CellsPush(cel, port.CellsAt(keys, 1))
 		port.CellsPush(cel, port.CellsLen(classes))
 		port.CellsPush(cel, nc)
-		for w < nc {
+		port.CellsPush(cel, na)
+		for w < (nc + na) {
 			port.CellsPush(classes, port.CellsAt(keys, 2+w))
 			w += 1
 		}
 		q += 1
 	}
-	port.CellsSet(cel, 3, port.CellsLen(cel)-(n*4))
+	port.CellsSet(cel, 3, port.CellsLen(cel)-(n*5))
 	port.CellsSet(cel, 4, port.CellsLen(cel))
 	var z int32 = 0
 	for z < port.CellsLen(classes) {
 		port.CellsPush(cel, port.CellsAt(classes, z))
 		z += 1
+	}
+	// The document's key set: each position's name (an HTML
+	// element's folded, kind `sel-key-type`, another's kind 3, as the
+	// buckets read them), `id`, class words and attribute names.
+	var ks int32 = port.CellsLen(cel)
+	var z2 int32 = 0
+	var q2 int32 = 0
+	port.CellsSet(cel, 5, ks)
+	for z2 < selectors.SelKeysetSize() {
+		port.CellsPush(cel, 0)
+		z2 += 1
+	}
+	for q2 < n {
+		var el3 int32 = port.CellsAt(cel, cwHead()+q2)
+		var cs int32 = CwElKey(cel, q2, 2)
+		var cn int32 = CwElKey(cel, q2, 3)
+		var an int32 = CwElKey(cel, q2, 4)
+		var tk int32 = 3
+		var ak int32 = selectors.SelKeyAttr()
+		var w3 int32 = 0
+		if dom.NodeAt(nodes, el3, dom.NfNs()) == dom.NsHtml() {
+			tk = selectors.SelKeyType()
+			ak = selectors.SelKeyAttrHtml()
+		}
+		var nk3 int32 = CwElKey(cel, q2, 0)
+		var ik3 int32 = CwElKey(cel, q2, 1)
+		selectors.SelKeysetAdd(cel, ks, tk, nk3)
+		selectors.SelKeysetAdd(cel, ks, selectors.SelKeyId(), ik3)
+		for w3 < (cn + an) {
+			var wk3 int32 = CwClassKey(cel, cs+w3)
+			if w3 < cn {
+				selectors.SelKeysetAdd(cel, ks, selectors.SelKeyClass(), wk3)
+			} else {
+				selectors.SelKeysetAdd(cel, ks, ak, wk3)
+			}
+			w3 += 1
+		}
+		q2 += 1
 	}
 	port.CellsPush(cpp, 0)
 	return n
@@ -1060,23 +1103,42 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 		var acount int32 = ixV[row+5]
 		port.CellsDrop(skey, 0)
 		selectors.SelSubjectKey(sels, b, toks, ixV[row+2], stop, skey)
-		if (port.CellsAt(skey, 0) == selectors.SelKeyAny()) && (acount > 0) {
-			var astart int32 = abase + ixV[row+4]
-			var j int32 = 0
-			for j < acount {
-				var t int32 = ixV[astart+j]
-				CwBucketAdd(bt, bl, size, selectors.SelKeyType(), selectors.SelTokenKey(b, toks, port.CellsAt(sels, t+1), 1), o)
-				if port.CellsAt(sels, t+2) != 100 {
-					CwBucketAdd(bt, bl, size, 3, selectors.SelTokenKey(b, toks, port.CellsAt(sels, t+1), 0), o)
+		// A member one of whose compounds needs a key no element
+		// carries is in no bucket (D1395).
+		if selectors.SelMayMatch(sels, b, toks, ixV[row], stop, cel, port.CellsAt(cel, 5)) == 1 {
+			if (port.CellsAt(skey, 0) == selectors.SelKeyAny()) && (acount > 0) {
+				var astart int32 = abase + ixV[row+4]
+				var j int32 = 0
+				for j < acount {
+					var t int32 = ixV[astart+j]
+					CwBucketAdd(bt, bl, size, selectors.SelKeyType(), selectors.SelTokenKey(b, toks, port.CellsAt(sels, t+1), 1), o)
+					if port.CellsAt(sels, t+2) != 100 {
+						CwBucketAdd(bt, bl, size, 3, selectors.SelTokenKey(b, toks, port.CellsAt(sels, t+1), 0), o)
+					}
+					j += 1
 				}
-				j += 1
-			}
-		} else {
-			CwBucketAdd(bt, bl, size, port.CellsAt(skey, 0), port.CellsAt(skey, 1), o)
-			if port.CellsAt(skey, 0) == selectors.SelKeyType() {
-				var typed int32 = ixV[row+3]
-				if port.CellsAt(sels, typed+2) != 100 {
-					CwBucketAdd(bt, bl, size, 3, selectors.SelTokenKey(b, toks, port.CellsAt(sels, typed+1), 0), o)
+			} else {
+				if port.CellsAt(skey, 0) == selectors.SelKeyAny() {
+					var nk int32 = selectors.SelSubjectHint(sels, b, toks, ixV[row+2], stop, skey)
+					var h int32 = 0
+					// An any-element subject's own requirement
+					// (D1395): pairs after the any key, none at all
+					// for a compound that never matches.
+					if nk < 0 {
+						CwBucketAdd(bt, bl, size, selectors.SelKeyAny(), -1, o)
+					}
+					for h < nk {
+						CwBucketAdd(bt, bl, size, port.CellsAt(skey, 2+(h*2)), port.CellsAt(skey, 3+(h*2)), o)
+						h += 1
+					}
+				} else {
+					CwBucketAdd(bt, bl, size, port.CellsAt(skey, 0), port.CellsAt(skey, 1), o)
+				}
+				if port.CellsAt(skey, 0) == selectors.SelKeyType() {
+					var typed int32 = ixV[row+3]
+					if port.CellsAt(sels, typed+2) != 100 {
+						CwBucketAdd(bt, bl, size, 3, selectors.SelTokenKey(b, toks, port.CellsAt(sels, typed+1), 0), o)
+					}
 				}
 			}
 		}
@@ -1089,9 +1151,12 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 		var idk int32 = CwElKey(cel, p, 1)
 		var cs int32 = CwElKey(cel, p, 2)
 		var cn int32 = CwElKey(cel, p, 3)
+		var an int32 = CwElKey(cel, p, 4)
 		var typekind int32 = 3
+		var attrkind int32 = selectors.SelKeyAttr()
 		if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
 			typekind = selectors.SelKeyType()
+			attrkind = selectors.SelKeyAttrHtml()
 		}
 		port.CellsDrop(cur, 0)
 		port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyAny(), -1))
@@ -1104,6 +1169,12 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 			port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyClass(), CwClassKey(cel, cs+w)))
 			w += 1
 		}
+		var w2 int32 = 0
+		for w2 < an {
+			port.CellsPush(cur, CwBucketHead(bt, size, attrkind, CwClassKey(cel, (cs+cn)+w2)))
+			w2 += 1
+		}
+		port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyNs(), dom.NodeAt(nodes, el, dom.NfNs())))
 		var nh int32 = CwMerge(bl, cur, hits)
 		var i int32 = 0
 		for i < nh {

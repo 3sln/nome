@@ -1310,6 +1310,14 @@ public static class Usedlen {
                 wt = Kwtable.KwWordEnd(t, w2f, to);
             }
         }
+        // B21 (D1395): `0`, the computed radius of nearly every box,
+        // is a length of nought -- what the tokenizing path below
+        // answers for it, since it is no percentage and `v` starts at
+        // 0 -- without tokenizing it eight times a box.
+        if (((wt - wf) == 1) && (nome.Port.BlobU8(t, wf) == 48)) {
+            nome.Port.CellsPush(@out, 0);
+            return Radius.RdLength();
+        }
         int em = UlFontSize(sizes, Usedtext.UtWriter(rows, el, slot), root);
         int pct = Sizing.SzPctOfRange(t, wf, wt);
         if (pct != Sizing.SzAuto()) {

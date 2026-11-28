@@ -6,7 +6,7 @@ package nome;
 
 public final class Cascadeloop {
     public static int cwHead() {
-        return 5;
+        return 6;
     }
     public static int cwElCount(nome.Port.Cells cel) {
         return nome.Port.cellsAt(cel, 0);
@@ -31,8 +31,9 @@ public final class Cascadeloop {
     }
     public static int cwElKey(nome.Port.Cells cel, int p, int f) {
         // Position `p`'s keys: `f` 0 its name's, 1 its `id`'s, 2 where its
-        // class keys start (in `cw-class-key`'s numbering), 3 how many.
-        return nome.Port.cellsAt(cel, nome.Port.cellsAt(cel, 3) + ((p * 4) + f));
+        // class keys start (in `cw-class-key`'s numbering), 3 how many, 4
+        // how many attribute keys follow them.
+        return nome.Port.cellsAt(cel, nome.Port.cellsAt(cel, 3) + ((p * 5) + f));
     }
     public static int cwClassKey(nome.Port.Cells cel, int k) {
         return nome.Port.cellsAt(cel, nome.Port.cellsAt(cel, 4) + k);
@@ -107,6 +108,7 @@ public final class Cascadeloop {
         nome.Port.cellsPush(cel, Dom.nodeCount(nodes));
         nome.Port.cellsPush(cel, 0);
         nome.Port.cellsPush(cel, 0);
+        nome.Port.cellsPush(cel, 0);
         int c = Dom.firstChild(nodes, root);
         int more = 1;
         while ((c >= 0) && (more == 1)) {
@@ -133,7 +135,8 @@ public final class Cascadeloop {
             nome.Port.cellsSet(cel, (cwHead() + n) + el, p);
             p += 1;
         }
-        // The keys: four cells a position, the class keys after them.
+        // The keys: five cells a position, the class and attribute keys
+        // after them.
         nome.Port.Cells keys = nome.Port.newCells();
         nome.Port.Cells classes = nome.Port.newCells();
         int q = 0;
@@ -141,23 +144,63 @@ public final class Cascadeloop {
             int el2 = nome.Port.cellsAt(cel, cwHead() + q);
             nome.Port.cellsDrop(keys, 0);
             int nc = Selectors.selElKeys(nodes, attrs, text, el2, keys);
+            int na = Selectors.selElAttrKeys(nodes, attrs, text, el2, keys);
             int w = 0;
             nome.Port.cellsPush(cel, nome.Port.cellsAt(keys, 0));
             nome.Port.cellsPush(cel, nome.Port.cellsAt(keys, 1));
             nome.Port.cellsPush(cel, nome.Port.cellsLen(classes));
             nome.Port.cellsPush(cel, nc);
-            while (w < nc) {
+            nome.Port.cellsPush(cel, na);
+            while (w < (nc + na)) {
                 nome.Port.cellsPush(classes, nome.Port.cellsAt(keys, 2 + w));
                 w += 1;
             }
             q += 1;
         }
-        nome.Port.cellsSet(cel, 3, nome.Port.cellsLen(cel) - (n * 4));
+        nome.Port.cellsSet(cel, 3, nome.Port.cellsLen(cel) - (n * 5));
         nome.Port.cellsSet(cel, 4, nome.Port.cellsLen(cel));
         int z = 0;
         while (z < nome.Port.cellsLen(classes)) {
             nome.Port.cellsPush(cel, nome.Port.cellsAt(classes, z));
             z += 1;
+        }
+        // The document's key set: each position's name (an HTML
+        // element's folded, kind `sel-key-type`, another's kind 3, as the
+        // buckets read them), `id`, class words and attribute names.
+        int ks = nome.Port.cellsLen(cel);
+        int z2 = 0;
+        int q2 = 0;
+        nome.Port.cellsSet(cel, 5, ks);
+        while (z2 < Selectors.selKeysetSize()) {
+            nome.Port.cellsPush(cel, 0);
+            z2 += 1;
+        }
+        while (q2 < n) {
+            int el3 = nome.Port.cellsAt(cel, cwHead() + q2);
+            int cs = cwElKey(cel, q2, 2);
+            int cn = cwElKey(cel, q2, 3);
+            int an = cwElKey(cel, q2, 4);
+            int tk = 3;
+            int ak = Selectors.selKeyAttr();
+            int w3 = 0;
+            if (Dom.nodeAt(nodes, el3, Dom.nfNs()) == Dom.nsHtml()) {
+                tk = Selectors.selKeyType();
+                ak = Selectors.selKeyAttrHtml();
+            }
+            int nk3 = cwElKey(cel, q2, 0);
+            int ik3 = cwElKey(cel, q2, 1);
+            Selectors.selKeysetAdd(cel, ks, tk, nk3);
+            Selectors.selKeysetAdd(cel, ks, Selectors.selKeyId(), ik3);
+            while (w3 < (cn + an)) {
+                int wk3 = cwClassKey(cel, cs + w3);
+                if (w3 < cn) {
+                    Selectors.selKeysetAdd(cel, ks, Selectors.selKeyClass(), wk3);
+                } else {
+                    Selectors.selKeysetAdd(cel, ks, ak, wk3);
+                }
+                w3 += 1;
+            }
+            q2 += 1;
         }
         nome.Port.cellsPush(cpp, 0);
         return n;
@@ -951,23 +994,42 @@ public final class Cascadeloop {
             int acount = nome.Port.cellsAt(ix, row + 5);
             nome.Port.cellsDrop(skey, 0);
             Selectors.selSubjectKey(sels, b, toks, nome.Port.cellsAt(ix, row + 2), stop, skey);
-            if ((nome.Port.cellsAt(skey, 0) == Selectors.selKeyAny()) && (acount > 0)) {
-                int astart = abase + nome.Port.cellsAt(ix, row + 4);
-                int j = 0;
-                while (j < acount) {
-                    int t = nome.Port.cellsAt(ix, astart + j);
-                    cwBucketAdd(bt, bl, size, Selectors.selKeyType(), Selectors.selTokenKey(b, toks, nome.Port.cellsAt(sels, t + 1), 1), o);
-                    if (nome.Port.cellsAt(sels, t + 2) != 100) {
-                        cwBucketAdd(bt, bl, size, 3, Selectors.selTokenKey(b, toks, nome.Port.cellsAt(sels, t + 1), 0), o);
+            // A member one of whose compounds needs a key no element
+            // carries is in no bucket (D1395).
+            if (Selectors.selMayMatch(sels, b, toks, nome.Port.cellsAt(ix, row), stop, cel, nome.Port.cellsAt(cel, 5)) == 1) {
+                if ((nome.Port.cellsAt(skey, 0) == Selectors.selKeyAny()) && (acount > 0)) {
+                    int astart = abase + nome.Port.cellsAt(ix, row + 4);
+                    int j = 0;
+                    while (j < acount) {
+                        int t = nome.Port.cellsAt(ix, astart + j);
+                        cwBucketAdd(bt, bl, size, Selectors.selKeyType(), Selectors.selTokenKey(b, toks, nome.Port.cellsAt(sels, t + 1), 1), o);
+                        if (nome.Port.cellsAt(sels, t + 2) != 100) {
+                            cwBucketAdd(bt, bl, size, 3, Selectors.selTokenKey(b, toks, nome.Port.cellsAt(sels, t + 1), 0), o);
+                        }
+                        j += 1;
                     }
-                    j += 1;
-                }
-            } else {
-                cwBucketAdd(bt, bl, size, nome.Port.cellsAt(skey, 0), nome.Port.cellsAt(skey, 1), o);
-                if (nome.Port.cellsAt(skey, 0) == Selectors.selKeyType()) {
-                    int typed = nome.Port.cellsAt(ix, row + 3);
-                    if (nome.Port.cellsAt(sels, typed + 2) != 100) {
-                        cwBucketAdd(bt, bl, size, 3, Selectors.selTokenKey(b, toks, nome.Port.cellsAt(sels, typed + 1), 0), o);
+                } else {
+                    if (nome.Port.cellsAt(skey, 0) == Selectors.selKeyAny()) {
+                        int nk = Selectors.selSubjectHint(sels, b, toks, nome.Port.cellsAt(ix, row + 2), stop, skey);
+                        int h = 0;
+                        // An any-element subject's own requirement
+                        // (D1395): pairs after the any key, none at all
+                        // for a compound that never matches.
+                        if (nk < 0) {
+                            cwBucketAdd(bt, bl, size, Selectors.selKeyAny(), -1, o);
+                        }
+                        while (h < nk) {
+                            cwBucketAdd(bt, bl, size, nome.Port.cellsAt(skey, 2 + (h * 2)), nome.Port.cellsAt(skey, 3 + (h * 2)), o);
+                            h += 1;
+                        }
+                    } else {
+                        cwBucketAdd(bt, bl, size, nome.Port.cellsAt(skey, 0), nome.Port.cellsAt(skey, 1), o);
+                    }
+                    if (nome.Port.cellsAt(skey, 0) == Selectors.selKeyType()) {
+                        int typed = nome.Port.cellsAt(ix, row + 3);
+                        if (nome.Port.cellsAt(sels, typed + 2) != 100) {
+                            cwBucketAdd(bt, bl, size, 3, Selectors.selTokenKey(b, toks, nome.Port.cellsAt(sels, typed + 1), 0), o);
+                        }
                     }
                 }
             }
@@ -980,9 +1042,12 @@ public final class Cascadeloop {
             int idk = cwElKey(cel, p, 1);
             int cs = cwElKey(cel, p, 2);
             int cn = cwElKey(cel, p, 3);
+            int an = cwElKey(cel, p, 4);
             int typekind = 3;
+            int attrkind = Selectors.selKeyAttr();
             if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
                 typekind = Selectors.selKeyType();
+                attrkind = Selectors.selKeyAttrHtml();
             }
             nome.Port.cellsDrop(cur, 0);
             nome.Port.cellsPush(cur, cwBucketHead(bt, size, Selectors.selKeyAny(), -1));
@@ -995,6 +1060,12 @@ public final class Cascadeloop {
                 nome.Port.cellsPush(cur, cwBucketHead(bt, size, Selectors.selKeyClass(), cwClassKey(cel, cs + w)));
                 w += 1;
             }
+            int w2 = 0;
+            while (w2 < an) {
+                nome.Port.cellsPush(cur, cwBucketHead(bt, size, attrkind, cwClassKey(cel, (cs + cn) + w2)));
+                w2 += 1;
+            }
+            nome.Port.cellsPush(cur, cwBucketHead(bt, size, Selectors.selKeyNs(), Dom.nodeAt(nodes, el, Dom.nfNs())));
             int nh = cwMerge(bl, cur, hits);
             int i = 0;
             while (i < nh) {

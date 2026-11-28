@@ -3834,6 +3834,215 @@ pub fn sel_subject_key(prog: &mut crate::port::Cells, b: &[u8], toks: &mut crate
     crate::port::cells_push(out, -1);
     return sel_key_any();
 }
+pub fn sel_key_attr_html() -> i32 {
+    return 4;
+}
+pub fn sel_key_attr() -> i32 {
+    return 5;
+}
+pub fn sel_key_ns() -> i32 {
+    return 6;
+}
+pub(crate) fn sel_lit_key(a: i32, c: i32, d: i32, e: i32) -> i32 {
+    // The key of a short lowercase ASCII name, -1 ending it early.
+    let mut h: i32 = sel_key_step(17, a);
+    if c >= 0 {
+        h = sel_key_step(h, c);
+    }
+    if d >= 0 {
+        h = sel_key_step(h, d);
+    }
+    if e >= 0 {
+        h = sel_key_step(h, e);
+    }
+    return h;
+}
+pub fn sel_subject_hint(prog: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, last: i32, stop: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // For a subject compound `sel-subject-key` put in the any-element
+    // bucket: the buckets it may go in instead, pushed as kind and key
+    // pairs. Answers how many pairs: 0 when the compound can match no
+    // element, -1 when it may match any (nothing is pushed).
+    if (slotted_at(prog, last, stop) >= 0) || (part_at(prog, last, stop) >= 0) {
+        return -1;
+    }
+    let mut attr: i32 = -1;
+    let mut link: i32 = 0;
+    let mut heading: i32 = 0;
+    let mut space: i32 = -1;
+    let mut i: i32 = last;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if i >= stop {
+            more = 0;
+        } else {
+            let op: i32 = crate::port::cells_at(prog, i);
+            if (op == op_end()) || ((op == op_or()) || (is_combinator(op) == 1)) {
+                more = 0;
+            } else {
+                if op == op_pseudo() {
+                    let code: i32 = crate::port::cells_at(prog, i + 1);
+                    if (code == ps_never()) || (code == ps_user_action()) {
+                        return 0;
+                    }
+                    if (code == ps_link()) || (code == ps_any_link()) {
+                        link = 1;
+                    }
+                    if code == ps_heading() {
+                        heading = 1;
+                    }
+                }
+                if op == op_levels() {
+                    heading = 1;
+                }
+                if (op == op_attr()) && (attr < 0) {
+                    attr = i;
+                }
+                if (op == op_universal()) || (op == op_implicit()) {
+                    if crate::port::cells_at(prog, i + 1) >= 100 {
+                        space = crate::port::cells_at(prog, i + 1) - 100;
+                    }
+                }
+                i += op_width(prog, i);
+            }
+        }
+    }
+    if attr >= 0 {
+        let t: i32 = crate::port::cells_at(prog, attr + 1);
+        crate::port::cells_push(out, sel_key_attr_html());
+        crate::port::cells_push(out, sel_token_key(b, toks, t, 1));
+        crate::port::cells_push(out, sel_key_attr());
+        crate::port::cells_push(out, sel_token_key(b, toks, t, 0));
+        return 2;
+    }
+    if link == 1 {
+        let href: i32 = sel_lit_key(104, 114, 101, 102);
+        crate::port::cells_push(out, sel_key_attr_html());
+        crate::port::cells_push(out, href);
+        crate::port::cells_push(out, sel_key_attr());
+        crate::port::cells_push(out, href);
+        return 2;
+    }
+    if heading == 1 {
+        let mut d: i32 = 49;
+        while d <= 54 {
+            crate::port::cells_push(out, sel_key_type());
+            crate::port::cells_push(out, sel_lit_key(104, d, -1, -1));
+            d += 1;
+        }
+        return 6;
+    }
+    if space >= 0 {
+        crate::port::cells_push(out, sel_key_ns());
+        crate::port::cells_push(out, space);
+        return 1;
+    }
+    return -1;
+}
+pub fn sel_el_attr_keys(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // An element's attribute keys, pushed: each attribute's name,
+    // folded for an HTML element as `simple-matches` folds it (kind
+    // `sel-key-attr-html`, else `sel-key-attr`). Answers how many.
+    let mut fold: i32 = 0;
+    let mut a: i32 = node_at(nodes, el, nf_attrs());
+    let mut n: i32 = 0;
+    if node_at(nodes, el, nf_ns()) == ns_html() {
+        fold = 1;
+    }
+    while a >= 0 {
+        crate::port::cells_push(out, sel_run_key(text, attr_at(attrs, a, af_name()), attr_at(attrs, a, af_name_span()), fold));
+        n += 1;
+        a = attr_at(attrs, a, af_next());
+    }
+    return n;
+}
+pub fn sel_keyset_size() -> i32 {
+    return 4096;
+}
+pub(crate) fn sel_keyset_slot(kind: i32, key: i32) -> i32 {
+    return ((key % 1000003) + ((kind + 1) * 7919)) % sel_keyset_size();
+}
+pub fn sel_keyset_add(mut ks: &mut crate::port::Cells, from: i32, kind: i32, key: i32) -> i32 {
+    // Key (kind, key) into the set at `from`; a key below 0 is none.
+    if key < 0 {
+        return 0;
+    }
+    crate::port::cells_set(ks, from + sel_keyset_slot(kind, key), 1);
+    return 1;
+}
+pub fn sel_keyset_has(ks: &mut crate::port::Cells, from: i32, kind: i32, key: i32) -> i32 {
+    return crate::port::cells_at(ks, from + sel_keyset_slot(kind, key));
+}
+pub(crate) fn sel_name_present(ks: &mut crate::port::Cells, from: i32, b: &[u8], toks: &mut crate::port::Cells, t: i32, html: i32, other: i32) -> i32 {
+    // A name some element may carry: folded for an HTML element (kind
+    // `html`), as written for another (kind `other`).
+    if sel_keyset_has(ks, from, html, sel_token_key(b, toks, t, 1)) == 1 {
+        return 1;
+    }
+    return sel_keyset_has(ks, from, other, sel_token_key(b, toks, t, 0));
+}
+pub fn sel_may_match(prog: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, at: i32, stop: i32, ks: &mut crate::port::Cells, from: i32) -> i32 {
+    // 0 when the complex selector at `at` can match no element of the
+    // document whose keys are the set at `from`, else 1.
+    let mut i: i32 = at;
+    while i < stop {
+        let op: i32 = crate::port::cells_at(prog, i);
+        if (op == op_end()) || (op == op_or()) {
+            return 1;
+        }
+        if op == op_type() {
+            if sel_name_present(ks, from, b, toks, crate::port::cells_at(prog, i + 1), sel_key_type(), 3) == 0 {
+                return 0;
+            }
+        }
+        if op == op_id() {
+            if sel_keyset_has(ks, from, sel_key_id(), sel_token_key(b, toks, crate::port::cells_at(prog, i + 1), 0)) == 0 {
+                return 0;
+            }
+        }
+        if op == op_class() {
+            if sel_keyset_has(ks, from, sel_key_class(), sel_token_key(b, toks, crate::port::cells_at(prog, i + 1), 0)) == 0 {
+                return 0;
+            }
+        }
+        if op == op_attr() {
+            if sel_name_present(ks, from, b, toks, crate::port::cells_at(prog, i + 1), sel_key_attr_html(), sel_key_attr()) == 0 {
+                return 0;
+            }
+        }
+        if op == op_pseudo() {
+            if (crate::port::cells_at(prog, i + 1) == ps_never()) || (crate::port::cells_at(prog, i + 1) == ps_user_action()) {
+                return 0;
+            }
+        }
+        if op == op_sub() {
+            let code: i32 = crate::port::cells_at(prog, i + 1);
+            let sub: i32 = i + 3;
+            let subend: i32 = (i + 3) + crate::port::cells_at(prog, i + 2);
+            if (code == ps_is()) || (code == ps_where()) {
+                if sub < subend {
+                    if crate::port::cells_at(prog, sub) != op_end() {
+                        let mut alt: i32 = sub;
+                        let mut live: i32 = 0;
+                        while alt >= 0 {
+                            if sel_may_match(prog, b, toks, alt, subend, ks, from) == 1 {
+                                live = 1;
+                                alt = -1;
+                            }
+                            if alt >= 0 {
+                                alt = next_alternative(prog, alt, subend);
+                            }
+                        }
+                        if live == 0 {
+                            return 0;
+                        }
+                    }
+                }
+            }
+        }
+        i += op_width(prog, i);
+    }
+    return 1;
+}
 pub fn sel_same_name(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, a: i32, b: i32) -> i32 {
     // 1 when two elements' names are the same as `text-matches` folds
     // them -- so every type selector answers both alike.

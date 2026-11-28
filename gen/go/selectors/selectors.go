@@ -4116,6 +4116,230 @@ func SelSubjectKey(prog *port.Cells, b []byte, toks *port.Cells, last int32, sto
 	return SelKeyAny()
 }
 
+func SelKeyAttrHtml() int32 {
+	return 4
+}
+
+func SelKeyAttr() int32 {
+	return 5
+}
+
+func SelKeyNs() int32 {
+	return 6
+}
+
+func selLitKey(a int32, c int32, d int32, e int32) int32 {
+	// The key of a short lowercase ASCII name, -1 ending it early.
+	var h int32 = SelKeyStep(17, a)
+	if c >= 0 {
+		h = SelKeyStep(h, c)
+	}
+	if d >= 0 {
+		h = SelKeyStep(h, d)
+	}
+	if e >= 0 {
+		h = SelKeyStep(h, e)
+	}
+	return h
+}
+
+func SelSubjectHint(prog *port.Cells, b []byte, toks *port.Cells, last int32, stop int32, out *port.Cells) int32 {
+	progV := prog.V
+	// For a subject compound `sel-subject-key` put in the any-element
+	// bucket: the buckets it may go in instead, pushed as kind and key
+	// pairs. Answers how many pairs: 0 when the compound can match no
+	// element, -1 when it may match any (nothing is pushed).
+	if (SlottedAt(prog, last, stop) >= 0) || (PartAt(prog, last, stop) >= 0) {
+		return -1
+	}
+	var attr int32 = -1
+	var link int32 = 0
+	var heading int32 = 0
+	var space int32 = -1
+	var i int32 = last
+	var more int32 = 1
+	for more == 1 {
+		if i >= stop {
+			more = 0
+		} else {
+			var op int32 = progV[i]
+			if (op == OpEnd()) || ((op == OpOr()) || (isCombinator(op) == 1)) {
+				more = 0
+			} else {
+				if op == OpPseudo() {
+					var code int32 = progV[i+1]
+					if (code == PsNever()) || (code == PsUserAction()) {
+						return 0
+					}
+					if (code == PsLink()) || (code == PsAnyLink()) {
+						link = 1
+					}
+					if code == PsHeading() {
+						heading = 1
+					}
+				}
+				if op == OpLevels() {
+					heading = 1
+				}
+				if (op == OpAttr()) && (attr < 0) {
+					attr = i
+				}
+				if (op == OpUniversal()) || (op == opImplicit()) {
+					if progV[i+1] >= 100 {
+						space = progV[i+1] - 100
+					}
+				}
+				i += opWidth(prog, i)
+			}
+		}
+	}
+	if attr >= 0 {
+		var t int32 = progV[attr+1]
+		port.CellsPush(out, SelKeyAttrHtml())
+		port.CellsPush(out, SelTokenKey(b, toks, t, 1))
+		port.CellsPush(out, SelKeyAttr())
+		port.CellsPush(out, SelTokenKey(b, toks, t, 0))
+		return 2
+	}
+	if link == 1 {
+		var href int32 = selLitKey(104, 114, 101, 102)
+		port.CellsPush(out, SelKeyAttrHtml())
+		port.CellsPush(out, href)
+		port.CellsPush(out, SelKeyAttr())
+		port.CellsPush(out, href)
+		return 2
+	}
+	if heading == 1 {
+		var d int32 = 49
+		for d <= 54 {
+			port.CellsPush(out, SelKeyType())
+			port.CellsPush(out, selLitKey(104, d, -1, -1))
+			d += 1
+		}
+		return 6
+	}
+	if space >= 0 {
+		port.CellsPush(out, SelKeyNs())
+		port.CellsPush(out, space)
+		return 1
+	}
+	return -1
+}
+
+func SelElAttrKeys(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
+	// An element's attribute keys, pushed: each attribute's name,
+	// folded for an HTML element as `simple-matches` folds it (kind
+	// `sel-key-attr-html`, else `sel-key-attr`). Answers how many.
+	var fold int32 = 0
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	var n int32 = 0
+	if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+		fold = 1
+	}
+	for a >= 0 {
+		port.CellsPush(out, SelRunKey(text, dom.AttrAt(attrs, a, dom.AfName()), dom.AttrAt(attrs, a, dom.AfNameSpan()), fold))
+		n += 1
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return n
+}
+
+func SelKeysetSize() int32 {
+	return 4096
+}
+
+func selKeysetSlot(kind int32, key int32) int32 {
+	return ((key % 1000003) + ((kind + 1) * 7919)) % SelKeysetSize()
+}
+
+func SelKeysetAdd(ks *port.Cells, from int32, kind int32, key int32) int32 {
+	ksV := ks.V
+	// Key (kind, key) into the set at `from`; a key below 0 is none.
+	if key < 0 {
+		return 0
+	}
+	ksV[from+selKeysetSlot(kind, key)] = 1
+	return 1
+}
+
+func SelKeysetHas(ks *port.Cells, from int32, kind int32, key int32) int32 {
+	ksV := ks.V
+	return ksV[from+selKeysetSlot(kind, key)]
+}
+
+func selNamePresent(ks *port.Cells, from int32, b []byte, toks *port.Cells, t int32, html int32, other int32) int32 {
+	// A name some element may carry: folded for an HTML element (kind
+	// `html`), as written for another (kind `other`).
+	if SelKeysetHas(ks, from, html, SelTokenKey(b, toks, t, 1)) == 1 {
+		return 1
+	}
+	return SelKeysetHas(ks, from, other, SelTokenKey(b, toks, t, 0))
+}
+
+func SelMayMatch(prog *port.Cells, b []byte, toks *port.Cells, at int32, stop int32, ks *port.Cells, from int32) int32 {
+	// 0 when the complex selector at `at` can match no element of the
+	// document whose keys are the set at `from`, else 1.
+	var i int32 = at
+	for i < stop {
+		var op int32 = port.CellsAt(prog, i)
+		if (op == OpEnd()) || (op == OpOr()) {
+			return 1
+		}
+		if op == OpType() {
+			if selNamePresent(ks, from, b, toks, port.CellsAt(prog, i+1), SelKeyType(), 3) == 0 {
+				return 0
+			}
+		}
+		if op == OpId() {
+			if SelKeysetHas(ks, from, SelKeyId(), SelTokenKey(b, toks, port.CellsAt(prog, i+1), 0)) == 0 {
+				return 0
+			}
+		}
+		if op == OpClass() {
+			if SelKeysetHas(ks, from, SelKeyClass(), SelTokenKey(b, toks, port.CellsAt(prog, i+1), 0)) == 0 {
+				return 0
+			}
+		}
+		if op == OpAttr() {
+			if selNamePresent(ks, from, b, toks, port.CellsAt(prog, i+1), SelKeyAttrHtml(), SelKeyAttr()) == 0 {
+				return 0
+			}
+		}
+		if op == OpPseudo() {
+			if (port.CellsAt(prog, i+1) == PsNever()) || (port.CellsAt(prog, i+1) == PsUserAction()) {
+				return 0
+			}
+		}
+		if op == OpSub() {
+			var code int32 = port.CellsAt(prog, i+1)
+			var sub int32 = i + 3
+			var subend int32 = (i + 3) + port.CellsAt(prog, i+2)
+			if (code == PsIs()) || (code == PsWhere()) {
+				if sub < subend {
+					if port.CellsAt(prog, sub) != OpEnd() {
+						var alt int32 = sub
+						var live int32 = 0
+						for alt >= 0 {
+							if SelMayMatch(prog, b, toks, alt, subend, ks, from) == 1 {
+								live = 1
+								alt = -1
+							}
+							if alt >= 0 {
+								alt = nextAlternative(prog, alt, subend)
+							}
+						}
+						if live == 0 {
+							return 0
+						}
+					}
+				}
+			}
+		}
+		i += opWidth(prog, i)
+	}
+	return 1
+}
+
 func SelSameName(nodes *port.Cells, text *port.Cells, a int32, b int32) int32 {
 	textV := text.V
 	// 1 when two elements' names are the same as `text-matches` folds

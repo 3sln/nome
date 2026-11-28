@@ -1000,8 +1000,8 @@
                                   ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes
                                   ^Cells lens ^Cells imgs ^Blobs faces
                                   ^Cells ff ^Cells fnm ^Cells ftx
-                                  ^:mut ^Cells memo ^Cells model ^I32 root
-                                  ^:mut ^Cells out]
+                                  ^:mut ^Cells memo ^:mut ^Cells lmemo
+                                  ^Cells model ^I32 root ^:mut ^Cells out]
   (comment "`nome.linebox`'s arena, seven cells a box (D896): the ascent,")
   (comment "descent and x-height of the box's own face at its own size, its")
   (comment "used `line-height` (the content area for `normal`), its")
@@ -1012,17 +1012,24 @@
   (comment "picture is its margin box (D927). Every host's `lineMetrics`.")
   (comment "B14: and two cells more (`pa-metric-stride`), how far the box's")
   (comment "emphasis marks reach past its baseline over and under it.")
+  (comment "")
+  (comment "B21 (D1395): `lmemo` keeps the per-element answers (nine cells")
+  (comment "a node) across a projection's passes: they read the rows, sizes,")
+  (comment "lengths, faces and the face memo, which no pass changes, and not")
+  (comment "the model -- the per-box half below, which does, runs every pass.")
+  (comment "A caller with no projection passes an empty arena.")
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
         ^Cells parents (new-cells)
         ^Cells up (new-cells)
         ^I32 nf (blobs-len faces)
         ^I32 initial-count (ut-sparse-count rows (us-initial-letter))
-        ^Cells em (new-cells)
+        ^Cells em lmemo
         ^I32 emphatic (ut-sparse-any rows (us-text-emphasis-style))
         ^:mut ^I32 b 0]
     (cells-reserve out (* n (pa-metric-stride)))
-    (cells-fill em (* (node-count nodes) 9) 0)
+    (while (< (cells-len em) (* (node-count nodes) 9))
+      (cells-push em 0))
     (pa-metric-parents boxes kids nodes parents)
     (tf-box-parents boxes kids up)
     (while (< b n)

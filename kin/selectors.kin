@@ -3236,6 +3236,198 @@
     (cells-push out -1)
     (return (sel-key-any))))
 
+;; ------------------------------------- the keys of an any-element subject (D1395)
+;;
+;; A subject compound with no `#id`, `.class` or type still names something an
+;; element must carry, and the cascade asked every such member of every
+;; element: the user-agent sheet has some twenty (`[dir=ltr i]`, `[hidden]`,
+;; `[popover]`, `:link`, `:visited`, `:heading(1)`...), 37 member checks an
+;; element on the bench book. Each requirement below is a simple selector of
+;; the subject compound, so it must hold of the element (`match-compound`),
+;; and each implies a key the element's own keys hold:
+;;
+;;   * `:visited`, `:target`, `:hover`, `:focus`, `:active` never hold
+;;     (`pseudo-matches`), so the member is in no bucket at all;
+;;   * `[name ...]` holds only of an element with an attribute of that name,
+;;     folded as `text-matches` folds it -- for an HTML element (kind 4) and
+;;     for another (kind 5);
+;;   * `:link` and `:any-link` need an `href` attribute (`is-link`);
+;;   * `:heading` and `:heading(n)` need an HTML `h1`-`h6` (`heading-base`),
+;;     the six type keys;
+;;   * `ns|*` with a declared namespace needs the element in it (kind 6).
+;;
+;; A key that collides adds a member the match refuses, as for the others.
+
+(defn ^:pub ^I32 sel-key-attr-html [] (return 4))
+(defn ^:pub ^I32 sel-key-attr [] (return 5))
+(defn ^:pub ^I32 sel-key-ns [] (return 6))
+
+(defn ^I32 sel-lit-key [^I32 a ^I32 c ^I32 d ^I32 e]
+  (comment "The key of a short lowercase ASCII name, -1 ending it early.")
+  (let [^:mut ^I32 h (sel-key-step 17 a)]
+    (if (>= c 0) (set h (sel-key-step h c)))
+    (if (>= d 0) (set h (sel-key-step h d)))
+    (if (>= e 0) (set h (sel-key-step h e)))
+    (return h)))
+
+(defn ^:pub ^I32 sel-subject-hint [^Cells prog ^Blob b ^Cells toks ^I32 last
+                                   ^I32 stop ^:mut ^Cells out]
+  (comment "For a subject compound `sel-subject-key` put in the any-element")
+  (comment "bucket: the buckets it may go in instead, pushed as kind and key")
+  (comment "pairs. Answers how many pairs: 0 when the compound can match no")
+  (comment "element, -1 when it may match any (nothing is pushed).")
+  (if (or (>= (slotted-at prog last stop) 0) (>= (part-at prog last stop) 0))
+    (return -1))
+  (let [^:mut ^I32 attr -1
+        ^:mut ^I32 link 0
+        ^:mut ^I32 heading 0
+        ^:mut ^I32 space -1
+        ^:mut ^I32 i last
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (>= i stop)
+        (set more 0)
+        (let [^I32 op (cells-at prog i)]
+          (if (or (== op (op-end)) (or (== op (op-or)) (== (is-combinator op) 1)))
+            (set more 0)
+            (do (if (== op (op-pseudo))
+                  (let [^I32 code (cells-at prog (+ i 1))]
+                    (if (or (== code (ps-never)) (== code (ps-user-action)))
+                      (return 0))
+                    (if (or (== code (ps-link)) (== code (ps-any-link)))
+                      (set link 1))
+                    (if (== code (ps-heading))
+                      (set heading 1))))
+                (if (== op (op-levels))
+                  (set heading 1))
+                (if (and (== op (op-attr)) (< attr 0))
+                  (set attr i))
+                (if (or (== op (op-universal)) (== op (op-implicit)))
+                  (if (>= (cells-at prog (+ i 1)) 100)
+                    (set space (- (cells-at prog (+ i 1)) 100))))
+                (set i (+ i (op-width prog i))))))))
+    (if (>= attr 0)
+      (let [^I32 t (cells-at prog (+ attr 1))]
+        (cells-push out (sel-key-attr-html))
+        (cells-push out (sel-token-key b toks t 1))
+        (cells-push out (sel-key-attr))
+        (cells-push out (sel-token-key b toks t 0))
+        (return 2)))
+    (if (== link 1)
+      (let [^I32 href (sel-lit-key 104 114 101 102)]
+        (cells-push out (sel-key-attr-html))
+        (cells-push out href)
+        (cells-push out (sel-key-attr))
+        (cells-push out href)
+        (return 2)))
+    (if (== heading 1)
+      (let [^:mut ^I32 d 49]
+        (while (<= d 54)
+          (do (cells-push out (sel-key-type))
+              (cells-push out (sel-lit-key 104 d -1 -1))
+              (set d (+ d 1))))
+        (return 6)))
+    (if (>= space 0)
+      (do (cells-push out (sel-key-ns))
+          (cells-push out space)
+          (return 1)))
+    (return -1)))
+
+(defn ^:pub ^I32 sel-el-attr-keys [^Cells nodes ^Cells attrs ^Cells text
+                                   ^I32 el ^:mut ^Cells out]
+  (comment "An element's attribute keys, pushed: each attribute's name,")
+  (comment "folded for an HTML element as `simple-matches` folds it (kind")
+  (comment "`sel-key-attr-html`, else `sel-key-attr`). Answers how many.")
+  (let [^:mut ^I32 fold 0
+        ^:mut ^I32 a (node-at nodes el (nf-attrs))
+        ^:mut ^I32 n 0]
+    (if (== (node-at nodes el (nf-ns)) (ns-html)) (set fold 1))
+    (while (>= a 0)
+      (do (cells-push out (sel-run-key text (attr-at attrs a (af-name))
+                                       (attr-at attrs a (af-name-span)) fold))
+          (set n (+ n 1))
+          (set a (attr-at attrs a (af-next)))))
+    (return n)))
+
+;; ------------------------------------------- the document's keys (D1395)
+;;
+;; A complex selector can match only if every compound can match SOME element
+;; of the document, so a member one of whose compounds needs a key no element
+;; carries -- `table[rules=all i] > tr > td` in a document with no `rules`
+;; attribute, `:where(p[align=left i], ...)` with no `align` -- is asked of
+;; no element at all. The document's keys are a set of `sel-keyset-size`
+;; cells, one per hashed (kind, key): a collision only keeps a member the
+;; match then refuses. `sel-may-match` answers 0 only when a top-level simple
+;; selector of one of its compounds (or every alternative of an `:is()` or
+;; `:where()` there) needs a key the set lacks, or can never hold.
+
+(defn ^:pub ^I32 sel-keyset-size [] (return 4096))
+
+(defn ^I32 sel-keyset-slot [^I32 kind ^I32 key]
+  (return (rem (+ (rem key 1000003) (* (+ kind 1) 7919)) (sel-keyset-size))))
+
+(defn ^:pub ^I32 sel-keyset-add [^:mut ^Cells ks ^I32 from ^I32 kind ^I32 key]
+  (comment "Key (kind, key) into the set at `from`; a key below 0 is none.")
+  (if (< key 0)
+    (return 0))
+  (cells-set ks (+ from (sel-keyset-slot kind key)) 1)
+  (return 1))
+
+(defn ^:pub ^I32 sel-keyset-has [^Cells ks ^I32 from ^I32 kind ^I32 key]
+  (return (cells-at ks (+ from (sel-keyset-slot kind key)))))
+
+(defn ^I32 sel-name-present [^Cells ks ^I32 from ^Blob b ^Cells toks ^I32 t
+                             ^I32 html ^I32 other]
+  (comment "A name some element may carry: folded for an HTML element (kind")
+  (comment "`html`), as written for another (kind `other`).")
+  (if (== (sel-keyset-has ks from html (sel-token-key b toks t 1)) 1)
+    (return 1))
+  (return (sel-keyset-has ks from other (sel-token-key b toks t 0))))
+
+(defn ^:pub ^I32 sel-may-match [^Cells prog ^Blob b ^Cells toks ^I32 at
+                                ^I32 stop ^Cells ks ^I32 from]
+  (comment "0 when the complex selector at `at` can match no element of the")
+  (comment "document whose keys are the set at `from`, else 1.")
+  (let [^:mut ^I32 i at]
+    (while (< i stop)
+      (let [^I32 op (cells-at prog i)]
+        (if (or (== op (op-end)) (== op (op-or)))
+          (return 1))
+        (if (== op (op-type))
+          (if (== (sel-name-present ks from b toks (cells-at prog (+ i 1)) (sel-key-type) 3) 0)
+            (return 0)))
+        (if (== op (op-id))
+          (if (== (sel-keyset-has ks from (sel-key-id) (sel-token-key b toks (cells-at prog (+ i 1)) 0)) 0)
+            (return 0)))
+        (if (== op (op-class))
+          (if (== (sel-keyset-has ks from (sel-key-class) (sel-token-key b toks (cells-at prog (+ i 1)) 0)) 0)
+            (return 0)))
+        (if (== op (op-attr))
+          (if (== (sel-name-present ks from b toks (cells-at prog (+ i 1)) (sel-key-attr-html) (sel-key-attr)) 0)
+            (return 0)))
+        (if (== op (op-pseudo))
+          (if (or (== (cells-at prog (+ i 1)) (ps-never)) (== (cells-at prog (+ i 1)) (ps-user-action)))
+            (return 0)))
+        (if (== op (op-sub))
+          (let [^I32 code (cells-at prog (+ i 1))
+                ^I32 sub (+ i 3)
+                ^I32 subend (+ (+ i 3) (cells-at prog (+ i 2)))]
+            (if (or (== code (ps-is)) (== code (ps-where)))
+              (if (< sub subend)
+                (if (!= (cells-at prog sub) (op-end))
+                  (let [^:mut ^I32 alt sub
+                        ^:mut ^I32 live 0]
+                    (while (>= alt 0)
+                      (do (if (== (sel-may-match prog b toks alt subend ks from) 1)
+                            (do (set live 1)
+                                (set alt -1)))
+                          (if (>= alt 0)
+                            (set alt (next-alternative prog alt subend)))))
+                    (if (== live 0)
+                      (return 0))))))))
+        (set i (+ i (op-width prog i)))))
+    (return 1)))
+
 (defn ^:pub ^I32 sel-same-name [^Cells nodes ^Cells text ^I32 a ^I32 b]
   (comment "1 when two elements' names are the same as `text-matches` folds")
   (comment "them -- so every type selector answers both alike.")

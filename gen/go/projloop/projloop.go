@@ -702,6 +702,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var tcover *port.Cells = port.NewCells()
 	var tranges *port.Cells = port.NewCells()
 	var tmemo *port.Cells = port.NewCells()
+	var tlmemo *port.Cells = port.NewCells()
 	var tpd *port.Cells = port.NewCells()
 	var twc *port.Cells = port.NewCells()
 	var xsave *port.Cells = port.NewCells()
@@ -825,7 +826,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if (flow == 1) && (tables > 0) {
 		tablelayout.TlRawParts(model, boxes, praw)
 	}
-	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
+	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
 	if broot >= 0 {
 		var pfixed *port.Cells = port.NewCells()
 		var pabs *port.Cells = port.NewCells()
@@ -857,7 +858,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		orthow = round.RdOrthoWidths(model, boxes, kids, intr, port.NewCells(), inline, firstRoom, mode)
 		if orthow > 0 {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
-			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
+			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
 			intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 			round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline)
 		}
@@ -878,7 +879,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		moved = ((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow
 		for (moved > 0) && (pass < 4) {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
-			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
+			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
 			intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 			round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline)
 			moved = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, inline, dir)
@@ -890,7 +891,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// -- one more pass of the loop's body -- only when one moved.
 		if round.RdSettleShrunk(model, boxes, kids, port.NewCells(), port.NewCells(), broot, inline, dir) > 0 {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
-			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
+			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
 			intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 			round.RdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline)
 			round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, inline, dir)
@@ -1013,7 +1014,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 						textfaces.TfBoxParents(boxes, kids, intrParents)
 					}
 					packText = 1
-					textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs)
+					textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs)
 					intrinsic.InReplaceChanged(intrParents, roundIntr, changedParagraphs, intr, intrDirty)
 					intrinsic.InFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot)
 				} else {
@@ -1022,7 +1023,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 						passMode = 2
 						packText = 1
 					}
-					textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs)
+					textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs)
 				}
 				if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
 					if ((tracks > 0) || (tables > 0)) && (xchanged > 0) {

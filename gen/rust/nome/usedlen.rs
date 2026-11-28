@@ -1322,6 +1322,14 @@ pub fn ul_radius_half(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate
             wt = kw_word_end(t, w2f, to);
         }
     }
+    // B21 (D1395): `0`, the computed radius of nearly every box,
+    // is a length of nought -- what the tokenizing path below
+    // answers for it, since it is no percentage and `v` starts at
+    // 0 -- without tokenizing it eight times a box.
+    if ((wt - wf) == 1) && (crate::port::blob_u8(t, wf) == 48) {
+        crate::port::cells_push(out, 0);
+        return rd_length();
+    }
     let em: i32 = ul_font_size(sizes, ut_writer(rows, el, slot), root);
     let pct: i32 = sz_pct_of_range(t, wf, wt);
     if pct != sz_auto() {

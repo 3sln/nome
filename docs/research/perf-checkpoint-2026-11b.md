@@ -320,3 +320,97 @@ dictionaries, which a default build already ships compiled. Whether the
 other hyph-utf8 files (GPL, LPPL variants and others) may ship compiled in
 packs is a licence question.
 
+
+## 8. Slice 3 (D1395)
+
+Main D1394 `a8470c0c` against D1395, measured with `bench/path10x/compare.py`'s
+native arms only: a warm-up, then three alternating rounds, median retired
+instructions; Chrome was not rerun. Load was 15–30 throughout, so the CPU
+cells are secondary.
+
+**1. The cascade's member checks.** A subject compound with no `#id`,
+`.class` or type went in the any-element bucket, so every element asked
+every such member. The user-agent sheet has about twenty of them: `[dir=ltr
+i]`, `[hidden]`, `[popover]`, `:link`, `:visited`, `:heading(1)` and others.
+Members whose ancestors needed an attribute that no element carried were
+asked too (`table[rules=all i] > tr > td`, the presentational hints'
+`:where(p[align=left i], ...)`). A Go counter build found 37.4 member checks
+an element on book48 (708,214 for 18,922 elements). Two pre-filters, both
+over-inclusive by construction:
+
+- *Keys for an any-element subject* (`sel-subject-hint`, kin/selectors.kin).
+  The first attribute's name goes in kinds 4 and 5: folded for an HTML
+  element and as written for another, the way `simple-matches` folds.
+  `:link` and `:any-link` need `href`. `:heading` and `:heading()` need an
+  HTML `h1`-`h6`, so they go in those six type buckets. `ns|*` needs its
+  namespace (kind 6). A compound with `:visited`, `:target`, `:hover`,
+  `:focus` or `:active` goes in no bucket, because `pseudo-matches` answers
+  0 for them. The element side pushes the heads of its attribute names'
+  buckets (`sel-el-attr-keys`; `cel` gains a fifth cell per position) and of
+  its namespace's.
+- *The document's key set* (`sel-keyset-add`, `sel-may-match`). `cw-begin`
+  hashes each element's name, `id`, class words and attribute names into a
+  4,096-cell set. A member one of whose compounds needs a key the set lacks,
+  or holds a never-true pseudo-class, is in no bucket. An `:is()` or
+  `:where()` there is dead only when every alternative is dead, and `:not()`
+  needs nothing.
+
+Member checks on book48 fell from 708,214 to 112,298, and `:is()`/`:not()`
+argument matches from 67,348 to 3,792. Of what is left, 37,844 are the two
+`::footnote-call` and `::footnote-marker` members, which hold of every
+element; the rest are checks that match.
+
+**2. BA6 and BA8 (part).**
+
+- *Line metrics a projection.* `tf-line-metrics` measured every element's
+  face, line height and alignment once a pass, and a book makes eight
+  passes. The nine cells an element (`em`) read only the rows, sizes,
+  lengths, faces and face memo, which are constant for a projection, and
+  not the model. So `pj-run` keeps them in `tlmemo` across its passes. The
+  per-box half, which reads the model, still runs every pass.
+- *A zero radius.* `pf-radii` tokenized and evaluated every box's eight
+  `border-*-radius` halves. On the books every one is the interned `0`.
+  `ul-radius-half` answers a bare `0` as a length of nought, which is what
+  the tokenizing path answers for it.
+
+A Go ablation on book48 put each at about 2% of instructions.
+
+**3. BA10.** The design is in [break-in-layout.md](break-in-layout.md). It
+did not land: every stock book cycles today, so breaking text inside layout
+changes its bytes, and this slice must keep them. The byte-identical first
+step (splitting `tp-paragraph`) is an L of its own.
+
+**Instructions, main → D1395** (pages and bytes identical on every row;
+pages/s is pages per median CPU-second):
+
+| Workload | Go (G) | Go pages/s | Rust (G) | Rust pages/s |
+|---|---:|---:|---:|---:|
+| mixed | 23.862→20.819 (−12.8%) | 102→116 | 14.143→12.377 (−12.5%) | 155→159 |
+| invoices | 16.889→13.952 (−17.4%) | 72→86 | 9.831→8.088 (−17.7%) | 119→137 |
+| chromediff | 23.697→22.576 (−4.7%) | 42→40 | 14.113→13.614 (−3.5%) | 68→64 |
+| book12 | 9.067→8.285 (−8.6%) | 128→134 | 5.345→4.866 (−9.0%) | 222→225 |
+| book48 | 35.804→32.502 (−9.2%) | 121→133 | 21.143→19.139 (−9.5%) | 203→223 |
+| book192 | 149.038→137.303 (−7.9%) | 92→104 | 85.867→80.071 (−6.7%) | 186→185 |
+| realistic12 | 16.999→16.198 (−4.7%) | 65→71 | 9.825→9.383 (−4.5%) | 126→120 |
+| realistic48 | 71.705→68.222 (−4.9%) | 57→61 | 41.799→39.745 (−4.9%) | 104→108 |
+
+**Byte identity.** `kin/scripts/overflow-inventory`, four cohorts: 1,502
+inputs (every tracked test/ HTML file, 200 small documents, books of 3 to
+192 chapters, 100 SVG invoices) x four hosts x both builds, 12,016
+renders. Every PDF is identical, and the four hosts agree on every one.
+
+**Mutants.** Six mutants, all RED. An HTML element pushing its attribute
+keys unfolded, the key set lacking attribute names, and the namespace bucket
+ignoring the element side each fail `bb cascade` on its new D1395 cases
+(fourteen cases: folded and unfolded attribute names, `:link`, `:heading`,
+`:visited`, `svg|*`, `:where()` and an ancestor's attribute). A dead first
+`:is()` alternative killing the list, `:heading` missing `h6`, and a wrong
+`href` key each fail the new cascadelooptest laws. The radius fast path and
+the line-metrics memo are equal to the code they replace by construction
+(same inputs, same answer). The inventory is their evidence.
+
+**Left.** The two footnote pseudo-element members (2 of the 5.9 checks an
+element now makes) and their two match rows an element. The rest of BA6
+(`cs-configs` per style class, the ASCII UAX #14 pair table, the per-pass
+feature questions). BA7. BA8's other paint inputs and R4. BA10's four
+slices.

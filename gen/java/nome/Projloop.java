@@ -610,6 +610,7 @@ public final class Projloop {
         nome.Port.Cells tcover = nome.Port.newCells();
         nome.Port.Cells tranges = nome.Port.newCells();
         nome.Port.Cells tmemo = nome.Port.newCells();
+        nome.Port.Cells tlmemo = nome.Port.newCells();
         nome.Port.Cells tpd = nome.Port.newCells();
         nome.Port.Cells twc = nome.Port.newCells();
         nome.Port.Cells xsave = nome.Port.newCells();
@@ -733,7 +734,7 @@ public final class Projloop {
         if ((flow == 1) && (tables > 0)) {
             Tablelayout.tlRawParts(model, boxes, praw);
         }
-        Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
+        Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
         if (broot >= 0) {
             nome.Port.Cells pfixed = nome.Port.newCells();
             nome.Port.Cells pabs = nome.Port.newCells();
@@ -765,7 +766,7 @@ public final class Projloop {
             orthow = Round.rdOrthoWidths(model, boxes, kids, intr, nome.Port.newCells(), inline, firstRoom, mode);
             if (orthow > 0) {
                 pjClearText(lines, heights, texts, runs, uni, atomics);
-                Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
+                Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
                 Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
                 Round.rdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
             }
@@ -786,7 +787,7 @@ public final class Projloop {
             moved = ((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow;
             while ((moved > 0) && (pass < 4)) {
                 pjClearText(lines, heights, texts, runs, uni, atomics);
-                Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
+                Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
                 Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
                 Round.rdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
                 moved = Round.rdShrinkInlineBlocks(model, boxes, kids, facts, intr, nome.Port.newCells(), broot, inline, dir);
@@ -798,7 +799,7 @@ public final class Projloop {
             // -- one more pass of the loop's body -- only when one moved.
             if (Round.rdSettleShrunk(model, boxes, kids, nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir) > 0) {
                 pjClearText(lines, heights, texts, runs, uni, atomics);
-                Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
+                Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
                 Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
                 Round.rdOrthoTurn(intr, boxes, kids, facts, model, brk, lines, heights, t, rows, inline);
                 Round.rdShrinkInlineBlocks(model, boxes, kids, facts, intr, nome.Port.newCells(), broot, inline, dir);
@@ -921,7 +922,7 @@ public final class Projloop {
                             Textfaces.tfBoxParents(boxes, kids, intrParents);
                         }
                         packText = 1;
-                        Textpass.tpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs);
+                        Textpass.tpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs);
                         Intrinsic.inReplaceChanged(intrParents, roundIntr, changedParagraphs, intr, intrDirty);
                         Intrinsic.inFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot);
                     } else {
@@ -930,7 +931,7 @@ public final class Projloop {
                             passMode = 2;
                             packText = 1;
                         }
-                        Textpass.tpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs);
+                        Textpass.tpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs);
                     }
                     if ((broot >= 0) && ((flow == 1) || (rounds == 1))) {
                         if (((tracks > 0) || (tables > 0)) && (xchanged > 0)) {

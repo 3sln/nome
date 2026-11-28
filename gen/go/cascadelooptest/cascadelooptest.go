@@ -480,6 +480,125 @@ func TestAnElementsKeysAreWhatTheMatchCompares(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(k, 1), -1, "and no id")
 }
 
+func ltHint(b []byte, out *port.Cells) int32 {
+	// `sel-subject-hint` of the one selector in `b`.
+	var tq *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var bounds *port.Cells = port.NewCells()
+	var info *port.Cells = port.NewCells()
+	csstokens.CssTokenize(tq, b)
+	selectors.ParseSelector(prog, b, tq)
+	selectors.SelSubjectInfo(prog, bounds, 0, port.CellsLen(prog), info)
+	return selectors.SelSubjectHint(prog, b, tq, port.CellsAt(info, 1), port.CellsLen(prog), out)
+}
+
+func ltMay(b []byte, ks *port.Cells) int32 {
+	// `sel-may-match` of the one selector in `b` against the set `ks`.
+	var tq *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	csstokens.CssTokenize(tq, b)
+	selectors.ParseSelector(prog, b, tq)
+	return selectors.SelMayMatch(prog, b, tq, 0, port.CellsLen(prog), ks, 0)
+}
+
+func TestAnAnySubjectStillNeedsAKey(t *testing.T) {
+	var k *port.Cells = port.NewCells()
+	port.AssertEq(t, ltHint(port.TextBlob("[DIR=rtl i]"), k), 2, "an attribute: two kinds")
+	port.AssertEq(t, port.CellsAt(k, 0), selectors.SelKeyAttrHtml(), "an HTML element's first")
+	port.AssertEq(t, port.CellsAt(k, 1), ltTokenKey(port.TextBlob("dir"), 1), "folded")
+	port.AssertEq(t, port.CellsAt(k, 2), selectors.SelKeyAttr(), "then another element's")
+	port.AssertEq(t, port.CellsAt(k, 3), ltTokenKey(port.TextBlob("DIR"), 0), "as written")
+	port.AssertThat(t, port.CellsAt(k, 3) != port.CellsAt(k, 1), "the two differ")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltHint(port.TextBlob(":first-child[a]:not([b])"), k), 2, "the compound's own attribute, not the argument's")
+	port.AssertEq(t, port.CellsAt(k, 1), ltTokenKey(port.TextBlob("a"), 1), "`a`")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltHint(port.TextBlob(":link"), k), 2, ":link needs an href")
+	port.AssertEq(t, port.CellsAt(k, 1), ltTokenKey(port.TextBlob("href"), 1), "folded")
+	port.AssertEq(t, port.CellsAt(k, 3), ltTokenKey(port.TextBlob("href"), 0), "unfolded")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltHint(port.TextBlob(":any-link"), k), 2, "and so does :any-link")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltHint(port.TextBlob(":heading(2)"), k), 6, "a heading: six types")
+	port.AssertEq(t, port.CellsAt(k, 0), selectors.SelKeyType(), "HTML types")
+	port.AssertEq(t, port.CellsAt(k, 1), ltTokenKey(port.TextBlob("h1"), 1), "h1 first")
+	port.AssertEq(t, port.CellsAt(k, 11), ltTokenKey(port.TextBlob("h6"), 1), "h6 last")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltHint(port.TextBlob(":heading"), k), 6, "the bare form too")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltHint(port.TextBlob(":visited"), k), 0, ":visited never holds")
+	port.AssertEq(t, ltHint(port.TextBlob("::before:hover"), k), 0, "nor :hover")
+	port.AssertEq(t, ltHint(port.TextBlob("[x]:active"), k), 0, "never true beats an attribute")
+	port.AssertEq(t, port.CellsLen(k), 0, "and pushes nothing")
+	port.AssertEq(t, ltHint(port.TextBlob(":first-child"), k), -1, "a structural one: any")
+	port.AssertEq(t, ltHint(port.TextBlob("*"), k), -1, "the universal: any")
+	port.AssertEq(t, ltHint(port.TextBlob("slot::slotted([x])"), k), -1, "::slotted() is about another element")
+	port.AssertEq(t, port.CellsLen(k), 0, "and none of those pushes")
+}
+
+func TestAnElementsAttributeKeysFoldAsTheMatchDoes(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var k *port.Cells = port.NewCells()
+	// 0 DIR, 3 x: an attribute named `DIR` and one named `x`.
+	port.CellsPush(text, 68)
+	port.CellsPush(text, 73)
+	port.CellsPush(text, 82)
+	port.CellsPush(text, 120)
+	var el int32 = dom.NewNode(nodes, dom.NkElement(), 3, 1)
+	dom.AddAttr(nodes, attrs, el, 0, 3, 3, 1)
+	dom.AddAttr(nodes, attrs, el, 3, 1, 0, 3)
+	port.AssertEq(t, selectors.SelElAttrKeys(nodes, attrs, text, el, k), 2, "two attributes")
+	port.AssertEq(t, port.CellsAt(k, 0), ltTokenKey(port.TextBlob("dir"), 1), "an HTML element's name folded")
+	port.AssertEq(t, port.CellsAt(k, 1), ltTokenKey(port.TextBlob("x"), 1), "in order")
+	port.CellsDrop(k, 0)
+	dom.NodePut(nodes, el, dom.NfNs(), dom.NsSvg())
+	port.AssertEq(t, selectors.SelElAttrKeys(nodes, attrs, text, el, k), 2, "the same two")
+	port.AssertEq(t, port.CellsAt(k, 0), ltTokenKey(port.TextBlob("DIR"), 0), "another element's as written")
+	port.AssertThat(t, port.CellsAt(k, 0) != ltTokenKey(port.TextBlob("dir"), 0), "not folded")
+	port.CellsDrop(k, 0)
+	var bare int32 = dom.NewNode(nodes, dom.NkElement(), 3, 1)
+	port.AssertEq(t, selectors.SelElAttrKeys(nodes, attrs, text, bare, k), 0, "none")
+}
+
+func TestAMemberNeedsKeysTheDocumentHas(t *testing.T) {
+	var ks *port.Cells = port.NewCells()
+	var z int32 = 0
+	for z < selectors.SelKeysetSize() {
+		port.CellsPush(ks, 0)
+		z += 1
+	}
+	selectors.SelKeysetAdd(ks, 0, selectors.SelKeyType(), ltTokenKey(port.TextBlob("td"), 1))
+	selectors.SelKeysetAdd(ks, 0, selectors.SelKeyType(), ltTokenKey(port.TextBlob("tr"), 1))
+	selectors.SelKeysetAdd(ks, 0, selectors.SelKeyType(), ltTokenKey(port.TextBlob("p"), 1))
+	selectors.SelKeysetAdd(ks, 0, 3, ltTokenKey(port.TextBlob("table"), 0))
+	selectors.SelKeysetAdd(ks, 0, selectors.SelKeyClass(), ltTokenKey(port.TextBlob("A"), 0))
+	selectors.SelKeysetAdd(ks, 0, selectors.SelKeyId(), ltTokenKey(port.TextBlob("n"), 0))
+	selectors.SelKeysetAdd(ks, 0, selectors.SelKeyAttrHtml(), ltTokenKey(port.TextBlob("align"), 1))
+	selectors.SelKeysetAdd(ks, 0, selectors.SelKeyAttr(), ltTokenKey(port.TextBlob("Rules"), 0))
+	port.AssertEq(t, selectors.SelKeysetAdd(ks, 0, selectors.SelKeyId(), -1), 0, "no id is no key")
+	port.AssertEq(t, ltMay(port.TextBlob("td"), ks), 1, "a type some element has")
+	port.AssertEq(t, ltMay(port.TextBlob("TD"), ks), 1, "folded for an HTML element")
+	port.AssertEq(t, ltMay(port.TextBlob("th"), ks), 0, "one no element has")
+	port.AssertEq(t, ltMay(port.TextBlob("table > tr > td"), ks), 1, "a foreign element's name, as written")
+	port.AssertEq(t, ltMay(port.TextBlob("TABLE > tr > td"), ks), 0, "which does not fold")
+	port.AssertEq(t, ltMay(port.TextBlob("table[border] > tr > td"), ks), 0, "an ancestor's attribute no element has")
+	port.AssertEq(t, ltMay(port.TextBlob("table[Rules] > tr > td"), ks), 1, "a foreign element's attribute, as written")
+	port.AssertEq(t, ltMay(port.TextBlob("table[rules] > tr > td"), ks), 0, "which does not fold")
+	port.AssertEq(t, ltMay(port.TextBlob("p[ALIGN=left i]"), ks), 1, "an HTML element's attribute folds")
+	port.AssertEq(t, ltMay(port.TextBlob(".A p"), ks), 1, "a class some element has")
+	port.AssertEq(t, ltMay(port.TextBlob(".a p"), ks), 0, "a class's case is kept")
+	port.AssertEq(t, ltMay(port.TextBlob("#n"), ks), 1, "an id")
+	port.AssertEq(t, ltMay(port.TextBlob("#m td"), ks), 0, "an id nothing has")
+	port.AssertEq(t, ltMay(port.TextBlob(":hover td"), ks), 0, "a compound never true")
+	port.AssertEq(t, ltMay(port.TextBlob("td:not(th, [nowrap])"), ks), 1, ":not() needs nothing")
+	port.AssertEq(t, ltMay(port.TextBlob(":where(th[align], p[align])"), ks), 1, ":where() lives when one alternative does")
+	port.AssertEq(t, ltMay(port.TextBlob(":where(th[align], p[nowrap])"), ks), 0, "and dies when every one does")
+	port.AssertEq(t, ltMay(port.TextBlob(":is(:is(th), td) p"), ks), 1, "nested, the inner list dead and the outer alive")
+	port.AssertEq(t, ltMay(port.TextBlob("td, th"), ks), 1, "one member: the list's first")
+}
+
 func TestTheBucketsKeepTreeOrder(t *testing.T) {
 	var bt *port.Cells = port.NewCells()
 	var bl *port.Cells = port.NewCells()

@@ -1,0 +1,10 @@
+SURVIVED an HTML element pushes its attribute keys unfolded
+SURVIVED the document key set lacks attribute names
+RED (go) an :is() with a dead first alternative is dead
+RED (go) :heading misses h6
+SURVIVED a namespace bucket ignores the element side
+RED (go) an attribute key for :link is not folded the match way
+(after the D1395 cascade cases were added, bb cascade only:)
+RED (cascade) an HTML element pushes its attribute keys unfolded
+RED (cascade) the document key set lacks attribute names
+RED (cascade) a namespace bucket ignores the element side

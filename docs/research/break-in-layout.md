@@ -1,0 +1,158 @@
+# Breaking text inside layout (BA10, P6c step 2): design (D1395)
+
+BA10 in [book-architecture.md](book-architecture.md) §8 and step 2 of
+[fixpoint.md](fixpoint.md) §6 ask one thing: break a paragraph's lines when
+block layout reaches it, against the floats already placed, instead of in a
+text pass that runs before layout and is corrected by rounds. This note is
+the design. D1395 lands it as a design only, for the reasons in §6.
+
+## 1. Today's order and what it costs
+
+A projection runs text, then layout, then derives each paragraph's float
+bands from where the floats landed (`rd-para-bands`, through D1015's line
+windows). If the bands moved, the text runs again and so does layout
+(SPEC §2.2.1, `rd-bands-next`). A paragraph is broken against the bands of
+the previous round, never against the floats of its own.
+
+- **Rounds.** The stock book takes 7 rounds and a free one at 12, 48 and 192
+  chapters (book-architecture.md §3.1). Rounds 2–4 carry the knock-on of the
+  first banding. Rounds 5–7 are D1066's self-break class: two or three
+  paragraphs whose bands depend on their own page break, pinned to the union
+  of their rows (D1069).
+- **Price.** Without its float the book settles in two rounds, and costs
+  22–24% fewer instructions (Go and Rust, D1337's ablation). BA5 (D1347)
+  made rounds past the first reuse clean forced-break segments, and D1071
+  replays clean paragraphs, so what is left of that price is each round's
+  floor: a text pass that replays every paragraph, `tf-line-metrics` for
+  every box, the model snapshot and the dirty segments' layout.
+- **Bytes.** A cycling paragraph is drawn with its pinned union. A browser
+  draws it banded by the floats on its own page, so the two differ.
+
+## 2. What a browser does
+
+CSS 2.1 §9.5 and LayoutNG place a float when layout reaches it and break the
+following lines against the exclusion space placed so far. Each line box is
+as wide as the space beside the floats at its own block offset. A float
+placed later in the source cannot rise above an earlier line box (§9.5.1
+rule 6), so a paragraph never waits on a later float. A browser therefore
+needs no round for floats. Only page-number feedback (`target-counter()`,
+page references) needs one, and nome already feeds that through the round
+state (D1113).
+
+## 3. The design
+
+### 3.1 Split `tp-paragraph` at the bands
+
+`tp-paragraph` (kin/textpass.kin) does two kinds of work.
+
+- **Band-free work:** segmentation, bidi, itemisation, shaping, the
+  atomics' widths and the intrinsic sizes. This is about 40% of a pass
+  (fixpoint.md §6).
+- **Banded work:** `pa-lines-band`'s fit, the lines' placement, and the
+  runs' slices.
+
+Split it into `tp-prepare`, which runs once a projection (and again where
+the shrink loop changed a width, `tdirty`), and `tp-fit`. `tp-prepare` keeps
+the shaped buffer, owners and break opportunities per paragraph. `tp-fit`
+breaks lines against a band function. The record D1071 keeps for a replay
+already has this shape: it is keyed by the paragraph's band rows
+(`tc-bands-same`), and its segments of `heights`, `runs`, `uni`, `atomics`
+and `links` are relocatable (`tc-replay`). The split makes the key a pair:
+the preparation's digest, and the bands `tp-fit` actually read.
+
+This step is byte-identical by construction: the same function, computed in
+two halves. It is also worth doing alone. A re-broken paragraph stops
+reshaping, and a pass's floor loses the band-free half.
+
+### 3.2 Bands as a query of the exclusion space
+
+Today a paragraph's bands are rows that `rd-para-bands` derives after
+layout. Inside layout they become a question that `bl-layout` answers from
+the floats it has placed in the current fragmentainer: `ex-band(space, y,
+h)` returns the inline-start and inline-end offsets free over `[y, y + h)`.
+`shape-outside` answers with the strip set it supplies today. The arena is
+the five-cell `nome.floats` rows `pa-lines-band` already reads, filled
+during layout instead of after it.
+
+### 3.3 Fitting line by line
+
+`tp-fit` breaks the first line against `ex-band(y0, h0)`, where `h0` is the
+line height the prepared buffer predicts for its first opportunity (the
+strut, raised by any taller inline on it). If the chosen line is taller than
+predicted, it asks again with the real height. A line can only grow, and
+the band over a taller range can only narrow, so this ends. Each later line
+starts at the previous line's bottom.
+
+That is the greedy fit nome already does. With `text-wrap: pretty` or
+`balance`, the total-fit pass first computes widths under the predicted
+heights, then verifies each chosen line's real height. A line that grew past
+a band edge is re-fitted from that line on.
+
+### 3.4 Fragmentation
+
+When a paragraph breaks across a page, `bl-layout` already carries a
+continuation token. Inside layout, the lines after the break are fitted
+again on the next fragmentainer, against that page's exclusion space. This
+is the case D1066 could not settle: the continuation is banded by its own
+page's floats, and there is no feedback to cycle.
+
+`orphans` and `widows` move the break point backwards. That re-fits only the
+moved lines, on the next page, in a local loop bounded by `widows`.
+
+### 3.5 What the rounds keep
+
+- Page-number feedback (D1113): references and `target-counter()`.
+- The intrinsic-size fold of shrink-to-fit boxes that contain floats.
+- `float-defer` and page floats placed on a later page (B10), which band a
+  paragraph after the paragraph was placed.
+
+The self-break class goes away. The knock-on rounds 2–4 go away for every
+float that precedes, in the source, the paragraphs it bands.
+
+## 4. Which bytes change
+
+- **Every document that cycles today.** That includes the stock books at 12
+  chapters and more, and the render document's D1067 tail: their pinned
+  unions become the browser order.
+- **Documents banded by a float later in the source.** Today rounds let a
+  later float band an earlier paragraph when the window rule (D1015) allows
+  it. §9.5.1 rule 6 forbids that, so these documents change toward the
+  specification.
+- **Every other document should keep its bytes.** Its settled round is a
+  state in which each paragraph is broken against the floats beside it, and
+  those floats precede it. That is "should", not "is": the inventory has to
+  show it, as D1069's prototype did for the pin rule.
+
+So BA10 is the one B21 slice that changes bytes. It lands alone, after an
+amendment to SPEC §2.2.1, with the inventory rebaselined once. Raster
+equality must hold wherever the old bands and the new ones agree.
+
+## 5. Expected effect
+
+On the stock book, rounds past the first would be needed only for the
+classes in §3.5, which the book does not use. The ceiling is therefore the
+ablation's −22–24% (book-architecture.md §3.1), less what BA5 and D1071
+have already recovered of it. Checkpoint 4 (2026-11-26) measured BA9, BA4
+and BA5 together at −11 to −24% on the stock books, so the spike's estimate
+of what remains is −7 to −9%. On a realistic book (with references) a
+round for page numbers stays.
+
+## 6. Why D1395 lands the design and not the slice
+
+- The brief for this slice asks for byte identity on the inventory. Every
+  stock book changes bytes under BA10 (§4), so the slice cannot land as a
+  byte-identical change.
+- Of the groundwork, only the split (§3.1) is byte-identical. It is an L on
+  its own: `tp-paragraph` is about 420 lines of kin, it writes segments of
+  five arenas plus its `lines`, `texts`, `intr` and `last-base` cells
+  (D1071), and the replay laws (`kin/textcachetest.kin`) are written against
+  its current record. It is the first slice of the four below.
+
+## 7. The slices
+
+| Slice | What | Bytes | Gate evidence |
+|---|---|---|---|
+| BA10a | split `tp-paragraph` into `tp-prepare` and `tp-fit`; the cache key is the pair | identical | the four-host inventory; `textcachetest` laws for the pair key; books' instructions |
+| BA10b | `ex-band` from the floats layout has placed (§3.2), filled but unread | identical | an `ex-band` law against `rd-para-bands` on the float corpus |
+| BA10c | `tp-fit` called from `bl-layout` behind a projection flag; with the flag set, non-cycling documents must render the same bytes as the round loop | identical with the flag off | the inventory with the flag on: every difference is a §4 class |
+| BA10d | the flag on by default; SPEC §2.2.1 amended; the round loop keeps only §3.5's feedback | changes once | engine rows for each fixpoint.md §3 case; the inventory rebaselined with raster equality where the bands agree |

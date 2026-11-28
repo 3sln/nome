@@ -28,7 +28,7 @@ use crate::nome::values::*;
 use crate::nome::wm::*;
 
 pub(crate) fn cw_head() -> i32 {
-    return 5;
+    return 6;
 }
 pub fn cw_el_count(cel: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_at(cel, 0);
@@ -53,8 +53,9 @@ pub fn cw_pos_of(cel: &mut crate::port::Cells, node: i32) -> i32 {
 }
 pub fn cw_el_key(cel: &mut crate::port::Cells, p: i32, f: i32) -> i32 {
     // Position `p`'s keys: `f` 0 its name's, 1 its `id`'s, 2 where its
-    // class keys start (in `cw-class-key`'s numbering), 3 how many.
-    return crate::port::cells_at(cel, crate::port::cells_at(cel, 3) + ((p * 4) + f));
+    // class keys start (in `cw-class-key`'s numbering), 3 how many, 4
+    // how many attribute keys follow them.
+    return crate::port::cells_at(cel, crate::port::cells_at(cel, 3) + ((p * 5) + f));
 }
 pub fn cw_class_key(cel: &mut crate::port::Cells, k: i32) -> i32 {
     return crate::port::cells_at(cel, crate::port::cells_at(cel, 4) + k);
@@ -129,6 +130,7 @@ pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cel
     crate::port::cells_push(cel, node_count(nodes));
     crate::port::cells_push(cel, 0);
     crate::port::cells_push(cel, 0);
+    crate::port::cells_push(cel, 0);
     let mut c: i32 = first_child(nodes, root);
     let mut more: i32 = 1;
     while (c >= 0) && (more == 1) {
@@ -155,7 +157,8 @@ pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cel
         crate::port::cells_set(cel, (cw_head() + n) + el, p);
         p += 1;
     }
-    // The keys: four cells a position, the class keys after them.
+    // The keys: five cells a position, the class and attribute keys
+    // after them.
     let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let classes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut q: i32 = 0;
@@ -163,23 +166,63 @@ pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cel
         let el2: i32 = crate::port::cells_at(cel, cw_head() + q);
         crate::port::cells_drop(keys, 0);
         let nc: i32 = sel_el_keys(nodes, attrs, text, el2, keys);
+        let na: i32 = sel_el_attr_keys(nodes, attrs, text, el2, keys);
         let mut w: i32 = 0;
         crate::port::cells_push(cel, crate::port::cells_at(keys, 0));
         crate::port::cells_push(cel, crate::port::cells_at(keys, 1));
         crate::port::cells_push(cel, crate::port::cells_len(classes));
         crate::port::cells_push(cel, nc);
-        while w < nc {
+        crate::port::cells_push(cel, na);
+        while w < (nc + na) {
             crate::port::cells_push(classes, crate::port::cells_at(keys, 2 + w));
             w += 1;
         }
         q += 1;
     }
-    crate::port::cells_set(cel, 3, crate::port::cells_len(cel) - (n * 4));
+    crate::port::cells_set(cel, 3, crate::port::cells_len(cel) - (n * 5));
     crate::port::cells_set(cel, 4, crate::port::cells_len(cel));
     let mut z: i32 = 0;
     while z < crate::port::cells_len(classes) {
         crate::port::cells_push(cel, crate::port::cells_at(classes, z));
         z += 1;
+    }
+    // The document's key set: each position's name (an HTML
+    // element's folded, kind `sel-key-type`, another's kind 3, as the
+    // buckets read them), `id`, class words and attribute names.
+    let ks: i32 = crate::port::cells_len(cel);
+    let mut z2: i32 = 0;
+    let mut q2: i32 = 0;
+    crate::port::cells_set(cel, 5, ks);
+    while z2 < sel_keyset_size() {
+        crate::port::cells_push(cel, 0);
+        z2 += 1;
+    }
+    while q2 < n {
+        let el3: i32 = crate::port::cells_at(cel, cw_head() + q2);
+        let cs: i32 = cw_el_key(cel, q2, 2);
+        let cn: i32 = cw_el_key(cel, q2, 3);
+        let an: i32 = cw_el_key(cel, q2, 4);
+        let mut tk: i32 = 3;
+        let mut ak: i32 = sel_key_attr();
+        let mut w3: i32 = 0;
+        if node_at(nodes, el3, nf_ns()) == ns_html() {
+            tk = sel_key_type();
+            ak = sel_key_attr_html();
+        }
+        let nk3: i32 = cw_el_key(cel, q2, 0);
+        let ik3: i32 = cw_el_key(cel, q2, 1);
+        sel_keyset_add(cel, ks, tk, nk3);
+        sel_keyset_add(cel, ks, sel_key_id(), ik3);
+        while w3 < (cn + an) {
+            let wk3: i32 = cw_class_key(cel, cs + w3);
+            if w3 < cn {
+                sel_keyset_add(cel, ks, sel_key_class(), wk3);
+            } else {
+                sel_keyset_add(cel, ks, ak, wk3);
+            }
+            w3 += 1;
+        }
+        q2 += 1;
     }
     crate::port::cells_push(cpp, 0);
     return n;
@@ -973,23 +1016,42 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
         let acount: i32 = crate::port::cells_at(ix, row + 5);
         crate::port::cells_drop(skey, 0);
         sel_subject_key(sels, b, toks, crate::port::cells_at(ix, row + 2), stop, skey);
-        if (crate::port::cells_at(skey, 0) == sel_key_any()) && (acount > 0) {
-            let astart: i32 = abase + crate::port::cells_at(ix, row + 4);
-            let mut j: i32 = 0;
-            while j < acount {
-                let t: i32 = crate::port::cells_at(ix, astart + j);
-                cw_bucket_add(bt, bl, size, sel_key_type(), sel_token_key(b, toks, crate::port::cells_at(sels, t + 1), 1), o);
-                if crate::port::cells_at(sels, t + 2) != 100 {
-                    cw_bucket_add(bt, bl, size, 3, sel_token_key(b, toks, crate::port::cells_at(sels, t + 1), 0), o);
+        // A member one of whose compounds needs a key no element
+        // carries is in no bucket (D1395).
+        if sel_may_match(sels, b, toks, crate::port::cells_at(ix, row), stop, cel, crate::port::cells_at(cel, 5)) == 1 {
+            if (crate::port::cells_at(skey, 0) == sel_key_any()) && (acount > 0) {
+                let astart: i32 = abase + crate::port::cells_at(ix, row + 4);
+                let mut j: i32 = 0;
+                while j < acount {
+                    let t: i32 = crate::port::cells_at(ix, astart + j);
+                    cw_bucket_add(bt, bl, size, sel_key_type(), sel_token_key(b, toks, crate::port::cells_at(sels, t + 1), 1), o);
+                    if crate::port::cells_at(sels, t + 2) != 100 {
+                        cw_bucket_add(bt, bl, size, 3, sel_token_key(b, toks, crate::port::cells_at(sels, t + 1), 0), o);
+                    }
+                    j += 1;
                 }
-                j += 1;
-            }
-        } else {
-            cw_bucket_add(bt, bl, size, crate::port::cells_at(skey, 0), crate::port::cells_at(skey, 1), o);
-            if crate::port::cells_at(skey, 0) == sel_key_type() {
-                let typed: i32 = crate::port::cells_at(ix, row + 3);
-                if crate::port::cells_at(sels, typed + 2) != 100 {
-                    cw_bucket_add(bt, bl, size, 3, sel_token_key(b, toks, crate::port::cells_at(sels, typed + 1), 0), o);
+            } else {
+                if crate::port::cells_at(skey, 0) == sel_key_any() {
+                    let nk: i32 = sel_subject_hint(sels, b, toks, crate::port::cells_at(ix, row + 2), stop, skey);
+                    let mut h: i32 = 0;
+                    // An any-element subject's own requirement
+                    // (D1395): pairs after the any key, none at all
+                    // for a compound that never matches.
+                    if nk < 0 {
+                        cw_bucket_add(bt, bl, size, sel_key_any(), -1, o);
+                    }
+                    while h < nk {
+                        cw_bucket_add(bt, bl, size, crate::port::cells_at(skey, 2 + (h * 2)), crate::port::cells_at(skey, 3 + (h * 2)), o);
+                        h += 1;
+                    }
+                } else {
+                    cw_bucket_add(bt, bl, size, crate::port::cells_at(skey, 0), crate::port::cells_at(skey, 1), o);
+                }
+                if crate::port::cells_at(skey, 0) == sel_key_type() {
+                    let typed: i32 = crate::port::cells_at(ix, row + 3);
+                    if crate::port::cells_at(sels, typed + 2) != 100 {
+                        cw_bucket_add(bt, bl, size, 3, sel_token_key(b, toks, crate::port::cells_at(sels, typed + 1), 0), o);
+                    }
                 }
             }
         }
@@ -1002,9 +1064,12 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
         let idk: i32 = cw_el_key(cel, p, 1);
         let cs: i32 = cw_el_key(cel, p, 2);
         let cn: i32 = cw_el_key(cel, p, 3);
+        let an: i32 = cw_el_key(cel, p, 4);
         let mut typekind: i32 = 3;
+        let mut attrkind: i32 = sel_key_attr();
         if node_at(nodes, el, nf_ns()) == ns_html() {
             typekind = sel_key_type();
+            attrkind = sel_key_attr_html();
         }
         crate::port::cells_drop(cur, 0);
         crate::port::cells_push(cur, cw_bucket_head(bt, size, sel_key_any(), -1));
@@ -1017,6 +1082,12 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
             crate::port::cells_push(cur, cw_bucket_head(bt, size, sel_key_class(), cw_class_key(cel, cs + w)));
             w += 1;
         }
+        let mut w2: i32 = 0;
+        while w2 < an {
+            crate::port::cells_push(cur, cw_bucket_head(bt, size, attrkind, cw_class_key(cel, (cs + cn) + w2)));
+            w2 += 1;
+        }
+        crate::port::cells_push(cur, cw_bucket_head(bt, size, sel_key_ns(), node_at(nodes, el, nf_ns())));
         let nh: i32 = cw_merge(bl, cur, hits);
         let mut i: i32 = 0;
         while i < nh {

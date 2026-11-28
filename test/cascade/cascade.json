@@ -4769,6 +4769,244 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "D1395 an attribute selector is any element's, bucketed by the attribute",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": "[data-x] { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 an HTML element's attribute name folds",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": "[DATA-X] { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 a foreign element's attribute name does not fold",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": "[viewbox] { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "s",
+   "want": {
+    "color": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 a foreign element's attribute name as written",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": "[viewBox] { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "s",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 :link is an a with an href",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": ":link { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "a",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 :link is not an a without one",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": ":link { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "b",
+   "want": {
+    "color": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 :heading reaches h6",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": ":heading { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "h",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 :heading(6) reaches h6",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": ":heading(6) { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "h",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 :visited never holds",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": ":visited, :hover { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "a",
+   "want": {
+    "color": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 a namespace's universal selector",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": "@namespace svg url(http://www.w3.org/2000/svg); svg|* { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "s",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 the same selector does not reach an HTML element",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": "@namespace svg url(http://www.w3.org/2000/svg); svg|* { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 a :where() lives by any alternative",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": ":where(q[x], p[data-x]) { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 an ancestor's attribute nothing carries",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": "[rules] > p, div[data-x] p { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "D1395 an ancestor's attribute something carries",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" data-x=1>t</p><a id=a href=x>l</a><a id=b>n</a><h6 id=h>h</h6><svg id=s viewBox=\"0 0 1 1\"></svg></div></body></html>",
+   "sheets": [
+    {
+     "css": "[rules] > p, div[id] p { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }
