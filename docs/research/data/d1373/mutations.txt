@@ -1,0 +1,12 @@
+a boundary inside a syllable kept (kin/segment.kin, unit go): RED -- rc=1; FAIL go | want 6 | want -1
+a run of four Lao characters not divided (kin/segment.kin, unit go): RED -- rc=1; FAIL go | want 2 | --- FAIL: TestARegisteredDictionaryAnswersItsScript (0.00s)
+the first registration for a script answers it (kin/segment.kin, unit go): RED -- rc=1; FAIL go | want 2 | --- FAIL: TestARegisteredDictionaryAnswersItsScript (0.00s)
+a segmentation record found by a hyphenation lookup (kin/hyphen.kin, unit go): RED -- rc=1; FAIL go | want -1 | --- FAIL: TestARegisteredDictionaryAnswersItsScript (0.00s)
+a hyphenation registration drops the segmentation one for its tag (kin/hyphenreg.kin, unit go): RED -- rc=1; FAIL go | want 6 | --- FAIL: TestARegisteredDictionaryAnswersItsScript (0.00s)
+the relaxed rescan asks UAX #14 alone (kin/lines.kin, unit go): RED -- rc=1; FAIL go | want 4 | --- FAIL: TestKeepAllRelaxedKeepsTheDictionaryBreaks (0.00s)
+a version 1 pack holds a word list (kin/respack.kin, unit go): RED -- rc=1; FAIL go | want -1 | --- FAIL: TestAMalformedPackIsRefusedWithItsReason (0.00s)
+rank ties broken by the higher code point (kin/segreg.kin, engine B14 SEA segmentation): RED -- rc=1; 
+the warning ignores registrations (kin/segreg.kin, engine B14 SEA segmentation): RED -- rc=1; 
+ruby's tailoring before the per-element controls again (kin/textpass.kin, engine B14 ruby): RED -- rc=1; 
+the lookahead goes on past a third word (kin/segment.kin, engine B14 SEA segmentation): RED -- rc=1; 
+PAIYANNOI not joined to the word before (kin/segment.kin, unit go): RED -- rc=1; FAIL go | want 3 | want 8

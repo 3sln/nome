@@ -358,6 +358,26 @@ public final class Engine {
             return this;
         }
 
+        /// Registers a segmentation dictionary for a BCP 47 language tag (SPEC
+        /// 5.3, B14/B15): the word list a run of Thai, Lao, Khmer or Myanmar
+        /// is split by, in ICU's open format `icu` (the brkitr dictionary
+        /// sources -- `laodict.txt`, `khmerdict.txt`, `burmesedict.txt`,
+        /// `thaidict.txt` -- one word a line, `#` comments). Kin packs it here;
+        /// what it cannot hold throws with the reason and the config is
+        /// unchanged. The last dictionary registered for a script answers its
+        /// runs, a Thai one before the built-in one; a later registration for
+        /// the same tag replaces it. The library never fetches one: the
+        /// projection's missing-segmentation warning names a language no
+        /// dictionary answered.
+        public Config segmentation(String tag, String format, byte[] words) {
+            nome.Port.Bytes msg = nome.Port.newBytes();
+            java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
+            if (nome.Segreg.srRegister(hyph, tag.getBytes(utf8), format.getBytes(utf8), words, msg) != 1) {
+                throw new IllegalArgumentException(new String(nome.Port.bytesBlob(msg), utf8));
+            }
+            return this;
+        }
+
         /// Optional font packs registered by `fontPack`, by catalogue face id.
         final java.util.Map<Integer, byte[]> packs = new java.util.LinkedHashMap<>();
 
@@ -668,6 +688,7 @@ public final class Engine {
         p.missing = nome.Port.cellsAt(info, nome.Projloop.pjInfoMissing());
         if (p.missing > 0) p.missingText = d.missingText(info);
         p.missingHyphenation = d.missingHyphenation();
+        p.missingSegmentation = d.missingSegmentation();
         if (svgRequest==1) p.prepareSVG(this,d);
         return p;
     }

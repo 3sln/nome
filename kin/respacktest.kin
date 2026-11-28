@@ -6,6 +6,7 @@
             [nome.port :refer [cells-len cells-at blob-len blob-u8]]
             [nome.respack :refer [rp-check rp-register rp-stride rp-f-kind rp-f-data-len]]
             [nome.hyphenreg :refer [hr-pack hr-register hr-merge]]
+            [nome.segreg :refer [sr-units]]
             [nome.hyphen :refer [hy-registered-find hy-registered-count hy-breaks-in]]
             [kin.lang :refer [defn return let set while if do comment + - * < > == >= quot rem]]))
 
@@ -18,6 +19,16 @@
   (comment "`NOMEPACK`, version 1, the name and the entry count.")
   (put-run out (text-blob "NOMEPACK"))
   (bytes-push out 1)
+  (bytes-push out (blob-len name))
+  (put-run out name)
+  (bytes-push out (quot count 256))
+  (bytes-push out (rem count 256))
+  (return 0))
+
+(defn ^I32 head2 [^:mut ^Bytes out ^Blob name ^I32 count]
+  (comment "The same in version 2, which may hold a segmentation dictionary.")
+  (put-run out (text-blob "NOMEPACK"))
+  (bytes-push out 2)
   (bytes-push out (blob-len name))
   (put-run out name)
   (bytes-push out (quot count 256))
@@ -106,7 +117,7 @@
   (let [^Bytes p (new-bytes)]
     (if (== which 0) (do (head p (text-blob "x") 1) (bytes-push p 1)))
     (if (== which 1)
-      (do (put-run p (text-blob "NOMEPACK")) (bytes-push p 2) (bytes-push p 1) (bytes-push p 120)
+      (do (put-run p (text-blob "NOMEPACK")) (bytes-push p 3) (bytes-push p 1) (bytes-push p 120)
           (bytes-push p 0) (bytes-push p 1)
           (entry p 3 (text-blob "n") (text-blob "") (text-blob "x"))))
     (if (== which 2) (do (head p (text-blob "Europe") 1) (entry p 3 (text-blob "n") (text-blob "") (text-blob "x"))))
@@ -117,7 +128,10 @@
     (if (== which 5)
       (do (head p (text-blob "long") 1) (entry p 3 (text-blob "n") (text-blob "") (text-blob "x"))
           (bytes-push p 0)))
-    (if (== which 6) (do (head p (text-blob "kind") 1) (entry p 4 (text-blob "n") (text-blob "") (text-blob "x"))))
+    (if (== which 6) (do (head p (text-blob "kind") 1) (entry p 5 (text-blob "n") (text-blob "") (text-blob "x"))))
+    (if (== which 15) (do (head p (text-blob "seg") 1) (entry p 4 (text-blob "lo") (text-blob "icu") (text-blob "ກກ"))))
+    (if (== which 16) (do (head2 p (text-blob "seg") 1) (entry p 4 (text-blob "lo") (text-blob "tex") (text-blob "ກກ"))))
+    (if (== which 17) (do (head2 p (text-blob "seg") 1) (entry p 4 (text-blob "l_o") (text-blob "icu") (text-blob "ກກ"))))
     (if (== which 7) (do (head p (text-blob "key") 1) (entry p 3 (text-blob "") (text-blob "") (text-blob "x"))))
     (if (== which 8) (do (head p (text-blob "tag") 1) (entry p 1 (text-blob "p_l") (text-blob "pat") (text-blob "a1"))))
     (if (== which 9) (do (head p (text-blob "fmt") 1) (entry p 1 (text-blob "pl") (text-blob "hyph") (text-blob "a1"))))
@@ -152,7 +166,10 @@
     (polish good)
     (assert-eq (checked good) 2 "the well-formed one"))
   (assert-eq (bad 0) -1 "an entry that is one byte")
-  (assert-eq (bad 1) -1 "version 2")
+  (assert-eq (bad 1) -1 "version 3")
+  (assert-eq (bad 15) -1 "a segmentation dictionary in a version 1 pack")
+  (assert-eq (bad 16) -1 "a segmentation dictionary not in icu")
+  (assert-eq (bad 17) -1 "a segmentation dictionary for a malformed tag")
   (assert-eq (bad 2) -1 "a capital in the name")
   (assert-eq (bad 3) -1 "no entries")
   (assert-eq (bad 4) -1 "an entry cut short")
@@ -199,3 +216,16 @@
   (assert-eq (merged-breaks 0 0) 1003 "B first: pl is B's, after each b")
   (assert-eq (merged-breaks 1 1) 3003 "de, B's second, is dictionary 3 when A comes first")
   (assert-eq (merged-breaks 0 1) 2003 "and 2 when B does"))
+
+(deftest test-a-version-2-pack-registers-segmentation
+  (comment "B15: Lao's word list in a pack, and a hyphenation dictionary beside it.")
+  (let [^Bytes pack (new-bytes) ^Cells list (new-cells) ^Cells entries (new-cells) ^Bytes msg (new-bytes)
+        ^Cells units (new-cells)]
+    (head2 pack (text-blob "southeast-test") 3)
+    (entry pack 4 (text-blob "lo") (text-blob "icu") (text-blob "ພາສາ\nລາວ\n"))
+    (entry pack 1 (text-blob "pl") (text-blob "pat") (text-blob "a1 e1"))
+    (entry pack 3 (text-blob "LICENSE.txt") (text-blob "") (text-blob "BSD"))
+    (assert-eq (checked pack) 3 "three entries")
+    (assert-eq (rp-register (bytes-blob pack) list entries msg) 1 "registered")
+    (assert-eq (positive (sr-units list (text-blob "lo") units)) 1 "Lao's units")
+    (assert-eq (breaks-after list 0) 24 "and Polish beside them")))

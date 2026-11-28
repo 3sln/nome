@@ -31,6 +31,24 @@ public static class Segmenttest {
         SgtText(b, cps);
         return Segment.SgSegment(cps, 0, nome.Port.CellsLen(cps), @out);
     }
+    internal static int SgtRegCut(nome.Port.Cells list, byte[] b, int k) {
+        // The `k`-th boundary of the text by what `list` registered, -1
+        // past the last, -2 with no dictionary for its script.
+        nome.Port.Cells cps = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells dd = nome.Port.NewCells();
+        nome.Port.Bytes packed = nome.Port.NewBytes();
+        SgtText(b, cps);
+        Hyphenreg.HrPack(list, packed);
+        if (Segment.SgDict(nome.Port.BytesBlob(packed), Segment.SgScript(nome.Port.CellsAt(cps, 0)), dd) == 0) {
+            return -2;
+        }
+        Segment.SgDivide(nome.Port.BytesBlob(packed), dd, Segment.SgScript(nome.Port.CellsAt(cps, 0)), cps, 0, nome.Port.CellsLen(cps), @out);
+        if (k < nome.Port.CellsLen(@out)) {
+            return nome.Port.CellsAt(@out, k);
+        }
+        return -1;
+    }
     [Xunit.Fact]
     public static void TestThaiRunsSplitIntoDictionaryWords() {
         byte[] a = nome.Port.TextBlob("ภาษาไทยเป็นภาษาที่มีระดับเสียง");
@@ -46,8 +64,15 @@ public static class Segmenttest {
         nome.Port.AssertEq(SgtCount(b), 2, "เขา|ไป|กรุงเทพฯ, the abbreviation sign in its word");
         nome.Port.AssertEq(SgtCut(b, 1), 5, "after ไป");
         byte[] c = nome.Port.TextBlob("ฟฟฟฟภาษาไทย");
-        nome.Port.AssertEq(SgtCount(c), 2, "ฟฟฟฟ|ภาษา|ไทย: the unknown piece stays whole");
+        nome.Port.AssertEq(SgtCount(c), 2, "ฟฟฟฟ|ภาษา|ไทย: text no word covers stays whole");
         nome.Port.AssertEq(SgtCut(c, 0), 4, "and ends where a word begins");
+        byte[] d = nome.Port.TextBlob("ไปๆมาๆ");
+        nome.Port.AssertEq(SgtCount(d), 1, "ไปๆ|มาๆ: MAIYAMOK joins the word before");
+        nome.Port.AssertEq(SgtCut(d, 0), 3, "after the first ๆ");
+        byte[] e = nome.Port.TextBlob("ภาษาไทยฯเป็นภาษา");
+        nome.Port.AssertEq(SgtCount(e), 3, "ภาษา|ไทยฯ|เป็น|ภาษา: PAIYANNOI joins the word before");
+        nome.Port.AssertEq(SgtCut(e, 1), 8, "after the ฯ, not before it");
+        nome.Port.AssertEq(SgtCount(nome.Port.TextBlob("ภาษา")), 0, "a run of four is not divided");
     }
     [Xunit.Fact]
     public static void TestAClusterNeverSplits() {
@@ -61,45 +86,217 @@ public static class Segmenttest {
         SgtText(nome.Port.TextBlob("ไทย"), mai);
         nome.Port.AssertEq(Segment.SgMayEnd(mai, 1), 0, "not after SARA AI MAIMALAI, the last leading vowel");
         nome.Port.AssertEq(Segment.SgMayEnd(mai, 2), 1, "but after the cluster it leads");
+        nome.Port.Cells lao = nome.Port.NewCells();
+        SgtText(nome.Port.TextBlob("ເຈົ້າໆ"), lao);
+        nome.Port.AssertEq(Segment.SgMayEnd(lao, 1), 0, "Lao: not after a leading vowel");
+        nome.Port.AssertEq(Segment.SgMayEnd(lao, 4), 0, "Lao: not before a following vowel");
+        nome.Port.AssertEq(Segment.SgMayEnd(lao, 5), 0, "Lao: not before the repetition mark");
+        nome.Port.Cells km = nome.Port.NewCells();
+        SgtText(nome.Port.TextBlob("ប្រទេស"), km);
+        nome.Port.AssertEq(Segment.SgMayEnd(km, 2), 0, "Khmer: not after the coeng");
+        nome.Port.AssertEq(Segment.SgMayEnd(km, 1), 0, "Khmer: nor before it, a mark");
+        nome.Port.AssertEq(Segment.SgMayEnd(km, 3), 1, "Khmer: between two syllables");
+        nome.Port.Cells my = nome.Port.NewCells();
+        SgtText(nome.Port.TextBlob("မြန်မာကမ္ဘာင့်"), my);
+        nome.Port.AssertEq(Segment.SgMayEnd(my, 2), 0, "Myanmar: not before a consonant its asat kills");
+        nome.Port.AssertEq(Segment.SgMayEnd(my, 4), 1, "Myanmar: between two syllables");
+        nome.Port.AssertEq(Segment.SgMayEnd(my, 9), 0, "Myanmar: not after the virama");
+        nome.Port.AssertEq(Segment.SgMayEnd(my, 8), 0, "Myanmar: nor before it, a mark");
+        nome.Port.AssertEq(Segment.SgMayEnd(my, 7), 0, "Myanmar: nor before the consonant it stacks");
+        nome.Port.AssertEq(Segment.SgMayEnd(my, 11), 0, "Myanmar: not before a consonant a dot below and an asat kill");
         nome.Port.AssertEq(Segment.SgThai(3585), 1, "ก is segmented");
         nome.Port.AssertEq(Segment.SgThai(3664), 0, "a Thai digit is not");
-        nome.Port.AssertEq(Segment.SgThai(3713), 0, "nor is Lao");
+        nome.Port.AssertEq(Segment.SgScript(3713), 2, "ກ is Lao");
+        nome.Port.AssertEq(Segment.SgScript(3792), 0, "a Lao digit is not segmented");
+        nome.Port.AssertEq(Segment.SgScript(6098), 3, "the coeng is Khmer");
+        nome.Port.AssertEq(Segment.SgScript(6100), 0, "the khan is not segmented");
+        nome.Port.AssertEq(Segment.SgScript(4153), 4, "the virama is Myanmar");
+        nome.Port.AssertEq(Segment.SgScript(4160), 0, "a Myanmar digit is not segmented");
+        nome.Port.AssertEq(Segment.SgScript(43616), 4, "nor is Myanmar Extended-A left out");
     }
     [Xunit.Fact]
     public static void TestTheDictionaryIsFound() {
         nome.Port.Cells cps = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells dd = nome.Port.NewCells();
+        nome.Port.Bytes none = nome.Port.NewBytes();
+        nome.Port.Cells s = nome.Port.NewCells();
+        nome.Port.Cells ends = nome.Port.NewCells();
+        nome.Port.Cells word = nome.Port.NewCells();
         SgtText(nome.Port.TextBlob("ภาษาไทย"), cps);
-        nome.Port.AssertEq(Segment.SgWordsAt(cps, 0, 7, @out), 3, "three words start at ภ: ภา, ภาษ, ภาษา");
-        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 2, "shortest first");
-        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 4, "ภาษา");
-        nome.Port.AssertEq(Segment.SgWordsAt(cps, 4, 7, @out), 2, "two at ไ: ไท, ไทย");
-        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 3, "ไทย");
-        nome.Port.AssertEq(Segment.SgWordsAt(cps, 0, 3, @out), 2, "none past the run's end");
-        nome.Port.AssertEq(Segment.SgWordsAt(cps, 1, 7, @out), 0, "none at า");
+        nome.Port.AssertEq(Segment.SgDict(nome.Port.BytesBlob(none), 1, dd), 1, "Thai is built in");
+        nome.Port.AssertEq(Segment.SgDict(nome.Port.BytesBlob(none), 2, dd), 0, "Lao is not");
+        Segment.SgDict(nome.Port.BytesBlob(none), 1, dd);
+        nome.Port.AssertEq(Segment.SgMatches(nome.Port.BytesBlob(none), dd, cps, 0, 7, @out, s, ends, word), 3, "three words start at ภ: ภา, ภาษ, ภาษา");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 2, "shortest first");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 4, "ภาษา");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 5, "and ICU's prefix: five characters read, ภาษาไ none starts");
+        nome.Port.AssertEq(Segment.SgMatches(nome.Port.BytesBlob(none), dd, cps, 4, 7, @out, s, ends, word), 2, "two at ไ: ไท, ไทย");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 3, "ไทย");
+        nome.Port.AssertEq(Segment.SgMatches(nome.Port.BytesBlob(none), dd, cps, 0, 3, @out, s, ends, word), 2, "none past the run's end");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 3, "which stops the reading");
+        nome.Port.AssertEq(Segment.SgMatches(nome.Port.BytesBlob(none), dd, cps, 1, 7, @out, s, ends, word), 0, "none at า");
+    }
+    internal static int SgtFound(int d) {
+        if (d < 0) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int SgtBom(byte[] b, nome.Port.Bytes @out) {
+        // `b` after a byte order mark, as ICU's lists start, onto `out`.
+        nome.Port.BytesPush(@out, 239);
+        nome.Port.BytesPush(@out, 187);
+        nome.Port.BytesPush(@out, 191);
+        int i = 0;
+        while (i < nome.Port.BlobLen(b)) {
+            nome.Port.BytesPush(@out, nome.Port.BlobU8(b, i));
+            i += 1;
+        }
+        return nome.Port.BytesLen(@out);
+    }
+    [Xunit.Fact]
+    public static void TestARegisteredDictionaryAnswersItsScript() {
+        nome.Port.Cells list = nome.Port.NewCells();
+        nome.Port.Bytes msg = nome.Port.NewBytes();
+        nome.Port.Bytes bom = nome.Port.NewBytes();
+        nome.Port.AssertEq(Segreg.SrRegister(list, nome.Port.TextBlob("lo"), nome.Port.TextBlob("icu"), nome.Port.TextBlob("# Lao\nເຈົ້າ\nເວົ້າ\n  ພາສາ \nອັງກິດ\nໄດ້\nບໍ່\n12\n"), msg), 1, "Lao registers");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່"), 0), 5, "ເຈົ້າ|");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່"), 2), 14, "ເຈົ້າ|ເວົ້າ|ພາສາ|, stripped");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່"), 4), 23, "ອັງກິດ|ໄດ້|ບໍ່");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່"), 5), -1, "and no more");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("ກກກກພາສາ"), 0), 4, "ກກກກ|ພາສາ: text no word covers");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("តើលោក"), 0), -2, "Khmer has no dictionary yet");
+        SgtBom(nome.Port.TextBlob("តើ\nលោក\nមក\nពី\nប្រទេស\nណា\n៖"), bom);
+        nome.Port.AssertEq(Segreg.SrRegister(list, nome.Port.TextBlob("km"), nome.Port.TextBlob("ICU"), nome.Port.BytesBlob(bom), msg), 1, "Khmer registers");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("តើលោកមកពីប្រទេសណា"), 3), 9, "តើ|លោក|មក|ពី|");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("តើលោកមកពីប្រទេសណា"), 4), 15, "ប្រទេស|ណា");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("ເຈົ້າເວົ້າພາສາ"), 1), 10, "Lao still answers");
+        nome.Port.AssertEq(Segreg.SrRegister(list, nome.Port.TextBlob("my"), nome.Port.TextBlob("icu"), nome.Port.TextBlob("မြ\nန်မာ\nစာ\n"), msg), 1, "Myanmar registers");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("မြန်မာစာ"), 0), 6, "မြန်မာ|စာ: ICU's engine breaks after မြ, a syllable nome keeps");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("မြန်မာစာ"), 1), -1, "one boundary");
+        // A hyphenation dictionary for the same tag leaves it, and it the hyphenation one.
+        nome.Port.AssertEq(Hyphenreg.HrRegister(list, nome.Port.TextBlob("my"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1b"), msg), 1, "hyphenation for my");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("မြန်မာစာ"), 0), 6, "segmentation for my is kept");
+        nome.Port.Bytes packed = nome.Port.NewBytes();
+        nome.Port.Cells tag = nome.Port.NewCells();
+        nome.Port.Cells lo = nome.Port.NewCells();
+        Hyphenreg.HrPack(list, packed);
+        SgtText(nome.Port.TextBlob("my"), tag);
+        SgtText(nome.Port.TextBlob("lo"), lo);
+        nome.Port.AssertEq(SgtFound(Hyphen.HyRegisteredFind(nome.Port.BytesBlob(packed), tag, 0, 2)), 1, "the hyphenation lookup finds my's");
+        nome.Port.AssertEq(Hyphen.HyRegisteredFind(nome.Port.BytesBlob(packed), lo, 0, 2), -1, "and never a segmentation record");
+        nome.Port.AssertEq(Segreg.SrRegister(list, nome.Port.TextBlob("lo"), nome.Port.TextBlob("icu"), nome.Port.TextBlob("ພາສາອັງກິດ\n"), msg), 1, "a later Lao list");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("ເຈົ້າເວົ້າພາສາ"), 0), -1, "replaces the first");
+        nome.Port.AssertEq(Segreg.SrRegister(list, nome.Port.TextBlob("x-lao"), nome.Port.TextBlob("icu"), nome.Port.TextBlob("ກກ\nຂຂ\n"), msg), 1, "a list for another tag in the same script");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("ກກຂຂ"), 0), 2, "answers Lao, the last registered; and a run of four Lao characters is divided");
+        nome.Port.AssertEq(SgtRegCut(list, nome.Port.TextBlob("ກກຂຂ"), 1), -1, "once");
+    }
+    [Xunit.Fact]
+    public static void TestRegistrationRefusesWithTheReason() {
+        nome.Port.Cells list = nome.Port.NewCells();
+        nome.Port.Bytes msg = nome.Port.NewBytes();
+        nome.Port.AssertEq(Segreg.SrRegister(list, nome.Port.TextBlob("lo"), nome.Port.TextBlob("tex"), nome.Port.TextBlob("ກກ"), msg), 0, "a format");
+        nome.Port.AssertEq(Segreg.SrRegister(list, nome.Port.TextBlob("-lo"), nome.Port.TextBlob("icu"), nome.Port.TextBlob("ກກ"), msg), 0, "a tag");
+        nome.Port.AssertEq(Segreg.SrRegister(list, nome.Port.TextBlob("lo"), nome.Port.TextBlob("icu"), nome.Port.TextBlob("abc\n# x\n"), msg), 0, "no word in a script nome segments");
+        nome.Port.Bytes bad = nome.Port.NewBytes();
+        nome.Port.BytesPush(bad, 97);
+        nome.Port.BytesPush(bad, 255);
+        nome.Port.AssertEq(Segreg.SrRegister(list, nome.Port.TextBlob("lo"), nome.Port.TextBlob("icu"), nome.Port.BytesBlob(bad), msg), 0, "not UTF-8");
+        nome.Port.AssertEq(nome.Port.CellsLen(list), 0, "and nothing registered");
+        nome.Port.Bytes one = nome.Port.NewBytes();
+        Segreg.SrRegister(list, nome.Port.TextBlob("lo"), nome.Port.TextBlob("icu"), nome.Port.TextBlob("abc"), one);
+        nome.Port.AssertEq(nome.Port.BytesLen(one), 96, "segmentation dictionary `lo`: no word is in a script nome segments (Thai, Lao, Khmer or Myanmar)");
+    }
+    [Xunit.Fact]
+    public static void TestRegisteringTheUnitsTheGeneratorWrites() {
+        // segdict.py's front coding: ก ข ค ง sort by frequency, ties by
+        // code point; the second word shares one unit with the first.
+        nome.Port.Cells list = nome.Port.NewCells();
+        nome.Port.Bytes msg = nome.Port.NewBytes();
+        nome.Port.Cells units = nome.Port.NewCells();
+        Segreg.SrRegister(list, nome.Port.TextBlob("th"), nome.Port.TextBlob("icu"), nome.Port.TextBlob("ขก\nกก\nขก\nค\n"), msg);
+        // segdict.py --units of the same list: [1 0 14 1 0 4 0 0 0 1 0 0 0 10
+        // 1 2 0 3 0 0 0 0 1 1 0 0 2 1 0 0 3 0].
+        nome.Port.AssertEq(Segreg.SrUnits(list, nome.Port.TextBlob("th"), units), 32, "14 header, 4 codes, 4 for the block, 10 units");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 0), 1, "Thai");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 3), 1, "from U+0E01");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 5), 4, "four code points: ก ข ฃ ค");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 9), 1, "one block");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 13), 10, "of ten units");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 14), 1, "ก the commonest");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 15), 2, "ข next");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 16), 0, "ฃ in no word");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 17), 3, "ค last");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 22), 1, "กก first");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 23), 1, "");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 24), 0, "ends");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 25), 0, "ขก, once, shares nothing with กก");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 26), 2, "ข");
+        nome.Port.AssertEq(nome.Port.CellsAt(units, 30), 3, "then ค");
     }
     [Xunit.Fact]
     public static void TestTheLineIndexGainsTheBreaks() {
         nome.Port.Cells cps = nome.Port.NewCells();
         nome.Port.Cells lx = nome.Port.NewCells();
         int i = 0;
-        SgtText(nome.Port.TextBlob("ภาษาไทย"), cps);
+        nome.Port.Bytes none = nome.Port.NewBytes();
+        SgtText(nome.Port.TextBlob("ภาษาไทยดี"), cps);
         nome.Port.AssertEq(Segment.SgHasThai(cps), 1, "Thai text");
-        // An index of seven characters, every answer no break.
-        nome.Port.CellsPush(lx, 7);
+        // An index of nine characters, every answer no break.
+        nome.Port.CellsPush(lx, 9);
         nome.Port.CellsPush(lx, 0);
-        while (i <= 7) {
+        while (i <= 9) {
             nome.Port.CellsPush(lx, i * 100);
             i += 1;
         }
         i = 0;
-        while (i < 7) {
+        while (i < 9) {
             nome.Port.CellsPush(lx, Linebreak.LbNoBreak());
             i += 1;
         }
-        nome.Port.AssertEq(Segment.SgBreakTailor(cps, nome.Port.NewCells(), lx), 1, "one opportunity added");
-        nome.Port.AssertEq(nome.Port.CellsAt(lx, 10 + 3), Linebreak.LbOpportunity(), "between ภาษา and ไทย");
-        nome.Port.AssertEq(nome.Port.CellsAt(lx, 10 + 2), Linebreak.LbNoBreak(), "and nowhere else");
-        nome.Port.AssertEq(nome.Port.CellsAt(lx, 10 + 4), Linebreak.LbNoBreak(), "nor after it");
+        nome.Port.AssertEq(Segment.SgBreakTailor(cps, nome.Port.NewCells(), lx, nome.Port.BytesBlob(none)), 2, "two opportunities added");
+        nome.Port.AssertEq(nome.Port.CellsAt(lx, 12 + 3), Linebreak.LbOpportunity(), "between ภาษา and ไทย");
+        nome.Port.AssertEq(nome.Port.CellsAt(lx, 12 + 6), Linebreak.LbOpportunity(), "between ไทย and ดี");
+        nome.Port.AssertEq(nome.Port.CellsAt(lx, 12 + 2), Linebreak.LbNoBreak(), "and nowhere else");
+        nome.Port.AssertEq(nome.Port.CellsAt(lx, 12 + 4), Linebreak.LbNoBreak(), "nor after it");
+    }
+    internal static int SgtRelaxedEnd(int avail) {
+        // Where the first line of ภาษาไทยเป็นภาษา ends under `keep-all`,
+        // a glyph of 100 a character, its index built under `keep-all` and
+        // tailored with the dictionary's breaks (at 4, 7 and 11).
+        nome.Port.Cells cps = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells lx = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Bytes none = nome.Port.NewBytes();
+        int i = 0;
+        int keep = Linebreak.LbTailor(0, Linebreak.LbWbKeepAll(), 0);
+        SgtText(nome.Port.TextBlob("ภาษาไทยเป็นภาษา"), cps);
+        while (i < nome.Port.CellsLen(cps)) {
+            int f = 0;
+            nome.Port.CellsPush(buf, 1);
+            nome.Port.CellsPush(buf, i);
+            nome.Port.CellsPush(buf, 0);
+            nome.Port.CellsPush(buf, 100);
+            while (f < 8) {
+                nome.Port.CellsPush(buf, 0);
+                f += 1;
+            }
+            i += 1;
+        }
+        Lines.LnIndex(cps, buf, lx, keep);
+        Segment.SgBreakTailor(cps, nome.Port.NewCells(), lx, nome.Port.BytesBlob(none));
+        Lines.LnFitTiX(cps, buf, lx, avail, @out, keep, Lines.LnOwNormal(), 0);
+        return Lines.LnLineEnd(@out, 0);
+    }
+    [Xunit.Fact]
+    public static void TestKeepAllRelaxedKeepsTheDictionaryBreaks() {
+        // css-text-3 5.4: a line no opportunity fits is scanned again under
+        // `normal`; that scan reads the same index, so the dictionary's
+        // breaks stay (D1371 asked UAX #14 alone, which has none in Thai,
+        // and the line ran to the end of the run).
+        nome.Port.AssertEq(SgtRelaxedEnd(150), 4, "ภาษา| overflows alone");
+        nome.Port.AssertEq(SgtRelaxedEnd(750), 7, "ภาษาไทย| fits");
     }
 }

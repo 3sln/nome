@@ -98,7 +98,7 @@ public static class Hyphen {
             if (tlen > (to - from)) {
                 same = 0;
             }
-            if (nome.Port.BlobU8(reg, rec + 13) == 2) {
+            if (nome.Port.BlobU8(reg, rec + 13) >= 2) {
                 same = 0;
             }
             while ((same == 1) && (i < tlen)) {

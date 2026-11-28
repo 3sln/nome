@@ -229,12 +229,27 @@ public static class Ruby {
     public static int RbIdeograph() {
         return 28450;
     }
-    public static int RbBreakTailor(nome.Port.Cells boxes, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells lx) {
+    internal static int RbColumnAt(nome.Port.Cells boxes, nome.Port.Cells cps, nome.Port.Cells owner, int c) {
+        // 1 when character `c` is a ruby column's object character.
+        if (c >= nome.Port.CellsLen(cps)) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(cps, c) != Para.PaObject()) {
+            return 0;
+        }
+        return RbSegment(boxes, nome.Port.CellsAt(owner, c));
+    }
+    public static int RbBreakTailor(nome.Port.Cells boxes, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells lx, nome.Port.Cells controls) {
         // Index `lx` (`ln-index`'s, just built) with every ruby column's
         // object character read as an ideograph (U+6F22, class ID): the
         // opportunities around a column are its base text's, which is
         // Japanese or Chinese where ruby is used, and not U+FFFC's CB,
         // which breaks before a closing bracket. Answers how many columns.
+        // AFTER `cb-index-ws` (B14): where per-element controls rewrote the
+        // index (`controls` not empty), only the two answers beside each
+        // column are written, each under its own character's tailoring and
+        // none where its white space does not wrap -- before, the controls'
+        // rewrite took the column's tailoring away.
         int n = nome.Port.CellsLen(cps);
         int count = 0;
         int c = 0;
@@ -270,7 +285,16 @@ public static class Ruby {
         Linebreak.LbPrepare(text, memo);
         c = 0;
         while (c < n) {
-            nome.Port.CellsSet(lx, (3 + n) + c, Linebreak.LbBreakAtT(tailor, text, memo, c));
+            if (nome.Port.CellsLen(controls) == 0) {
+                nome.Port.CellsSet(lx, (3 + n) + c, Linebreak.LbBreakAtT(tailor, text, memo, c));
+            } else if ((RbColumnAt(boxes, cps, owner, c) == 1) || (RbColumnAt(boxes, cps, owner, c + 1) == 1)) {
+                int answer = Linebreak.LbBreakAtT(nome.Port.CellsAt(controls, (c * 3) + 1), text, memo, c);
+                if ((answer == 2) || (Lines.LnCssWraps(lx, c) == 1)) {
+                    nome.Port.CellsSet(lx, (3 + n) + c, answer);
+                } else {
+                    nome.Port.CellsSet(lx, (3 + n) + c, 0);
+                }
+            }
             c += 1;
         }
         return count;

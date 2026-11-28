@@ -4,6 +4,7 @@
 use crate::nome::hyphen::*;
 use crate::nome::hyphenreg::*;
 use crate::nome::respack::*;
+use crate::nome::segreg::*;
 
 pub(crate) fn put_run(mut out: &mut Vec<u8>, b: &[u8]) -> i32 {
     let mut i: i32 = 0;
@@ -17,6 +18,16 @@ pub(crate) fn head(mut out: &mut Vec<u8>, name: &[u8], count: i32) -> i32 {
     // `NOMEPACK`, version 1, the name and the entry count.
     put_run(out, &crate::port::text_blob("NOMEPACK")[..]);
     crate::port::bytes_push(out, 1);
+    crate::port::bytes_push(out, crate::port::blob_len(name));
+    put_run(out, name);
+    crate::port::bytes_push(out, count / 256);
+    crate::port::bytes_push(out, count % 256);
+    return 0;
+}
+pub(crate) fn head2(mut out: &mut Vec<u8>, name: &[u8], count: i32) -> i32 {
+    // The same in version 2, which may hold a segmentation dictionary.
+    put_run(out, &crate::port::text_blob("NOMEPACK")[..]);
+    crate::port::bytes_push(out, 2);
     crate::port::bytes_push(out, crate::port::blob_len(name));
     put_run(out, name);
     crate::port::bytes_push(out, count / 256);
@@ -139,7 +150,7 @@ pub(crate) fn bad(which: i32) -> i32 {
     }
     if which == 1 {
         put_run(p, &crate::port::text_blob("NOMEPACK")[..]);
-        crate::port::bytes_push(p, 2);
+        crate::port::bytes_push(p, 3);
         crate::port::bytes_push(p, 1);
         crate::port::bytes_push(p, 120);
         crate::port::bytes_push(p, 0);
@@ -165,7 +176,19 @@ pub(crate) fn bad(which: i32) -> i32 {
     }
     if which == 6 {
         head(p, &crate::port::text_blob("kind")[..], 1);
-        entry(p, 4, &crate::port::text_blob("n")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("x")[..]);
+        entry(p, 5, &crate::port::text_blob("n")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("x")[..]);
+    }
+    if which == 15 {
+        head(p, &crate::port::text_blob("seg")[..], 1);
+        entry(p, 4, &crate::port::text_blob("lo")[..], &crate::port::text_blob("icu")[..], &crate::port::text_blob("ກກ")[..]);
+    }
+    if which == 16 {
+        head2(p, &crate::port::text_blob("seg")[..], 1);
+        entry(p, 4, &crate::port::text_blob("lo")[..], &crate::port::text_blob("tex")[..], &crate::port::text_blob("ກກ")[..]);
+    }
+    if which == 17 {
+        head2(p, &crate::port::text_blob("seg")[..], 1);
+        entry(p, 4, &crate::port::text_blob("l_o")[..], &crate::port::text_blob("icu")[..], &crate::port::text_blob("ກກ")[..]);
     }
     if which == 7 {
         head(p, &crate::port::text_blob("key")[..], 1);
@@ -251,7 +274,10 @@ fn test_a_malformed_pack_is_refused_with_its_reason() {
     polish(good);
     crate::port::assert_eq(checked(good), 2, "the well-formed one");
     crate::port::assert_eq(bad(0), -1, "an entry that is one byte");
-    crate::port::assert_eq(bad(1), -1, "version 2");
+    crate::port::assert_eq(bad(1), -1, "version 3");
+    crate::port::assert_eq(bad(15), -1, "a segmentation dictionary in a version 1 pack");
+    crate::port::assert_eq(bad(16), -1, "a segmentation dictionary not in icu");
+    crate::port::assert_eq(bad(17), -1, "a segmentation dictionary for a malformed tag");
     crate::port::assert_eq(bad(2), -1, "a capital in the name");
     crate::port::assert_eq(bad(3), -1, "no entries");
     crate::port::assert_eq(bad(4), -1, "an entry cut short");
@@ -317,4 +343,21 @@ fn test_a_merged_registry_keeps_the_earlier_one_first() {
     crate::port::assert_eq(merged_breaks(0, 0), 1003, "B first: pl is B's, after each b");
     crate::port::assert_eq(merged_breaks(1, 1), 3003, "de, B's second, is dictionary 3 when A comes first");
     crate::port::assert_eq(merged_breaks(0, 1), 2003, "and 2 when B does");
+}
+#[test]
+fn test_a_version_2_pack_registers_segmentation() {
+    // B15: Lao's word list in a pack, and a hyphenation dictionary beside it.
+    let pack: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let entries: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let msg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    head2(pack, &crate::port::text_blob("southeast-test")[..], 3);
+    entry(pack, 4, &crate::port::text_blob("lo")[..], &crate::port::text_blob("icu")[..], &crate::port::text_blob("ພາສາ\nລາວ\n")[..]);
+    entry(pack, 1, &crate::port::text_blob("pl")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1 e1")[..]);
+    entry(pack, 3, &crate::port::text_blob("LICENSE.txt")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("BSD")[..]);
+    crate::port::assert_eq(checked(pack), 3, "three entries");
+    crate::port::assert_eq(rp_register(&(pack)[..], list, entries, msg), 1, "registered");
+    crate::port::assert_eq(positive(sr_units(list, &crate::port::text_blob("lo")[..], units)), 1, "Lao's units");
+    crate::port::assert_eq(breaks_after(list, 0), 24, "and Polish beside them");
 }

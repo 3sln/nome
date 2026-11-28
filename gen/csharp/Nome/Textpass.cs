@@ -2514,6 +2514,13 @@ public static class Textpass {
         int softHyphen = 0;
         int rubies = 0;
         int thai = Segment.SgHasThai(cps);
+        nome.Port.Bytes noseg = nome.Port.NewBytes();
+        byte[] segreg = nome.Port.BytesBlob(noseg);
+        // B14/B15: a run of Thai, Lao, Khmer or Myanmar reads the
+        // engine's registry for a registered segmentation dictionary.
+        if (thai == 1) {
+            segreg = nome.Port.HyphenationPack();
+        }
         if (initialFrom >= 0) {
             int ibox = nome.Port.CellsAt(owner, initialFrom);
             while ((initialTo < nome.Port.CellsLen(owner)) && (nome.Port.CellsAt(owner, initialTo) == ibox)) {
@@ -2681,9 +2688,6 @@ public static class Textpass {
         }
         TpJustifyBoundaries(boxes, nodes, t, rows, cps, owner, el, buf);
         Lines.LnIndex(cps, buf, lx, 0);
-        if (rubies > 0) {
-            Ruby.RbBreakTailor(boxes, cps, owner, lx);
-        }
         if ((gathered & 3) == 2) {
             Inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx);
         }
@@ -2691,8 +2695,11 @@ public static class Textpass {
             Cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
         }
         Cssbreak.CbIndexWs(cps, controls, boundaries, lx);
+        if (rubies > 0) {
+            Ruby.RbBreakTailor(boxes, cps, owner, lx, controls);
+        }
         if (thai == 1) {
-            Segment.SgBreakTailor(cps, controls, lx);
+            Segment.SgBreakTailor(cps, controls, lx, segreg);
         }
         TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b, minlines, maxlines);
         Lines.LnRefine(cps, buf, precision, lx, painted);
@@ -2813,15 +2820,15 @@ public static class Textpass {
                 if (Para.PaRetab(cps, buf, @out, tabw, half, indent) > 0) {
                     if (hmode == Lines.LnHyManual()) {
                         Lines.LnIndex(cps, buf, lx, 0);
-                        if (rubies > 0) {
-                            Ruby.RbBreakTailor(boxes, cps, owner, lx);
-                        }
                         if ((gathered & 3) == 2) {
                             Inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx);
                         }
                         Cssbreak.CbIndexWs(cps, controls, boundaries, lx);
+                        if (rubies > 0) {
+                            Ruby.RbBreakTailor(boxes, cps, owner, lx, controls);
+                        }
                         if (thai == 1) {
-                            Segment.SgBreakTailor(cps, controls, lx);
+                            Segment.SgBreakTailor(cps, controls, lx, segreg);
                         }
                         Lines.LnRefine(cps, buf, precision, lx, painted);
                         Cjkspace.CjIndex(cps, cjk, lx);
@@ -2864,15 +2871,15 @@ public static class Textpass {
         Lines.LnRenderLines(cps, controls, @out);
         if (((gathered & 3) == 2) && (Inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, @out) == 1)) {
             Lines.LnIndex(cps, buf, painted, 0);
-            if (rubies > 0) {
-                Ruby.RbBreakTailor(boxes, cps, owner, painted);
-            }
             if (((gathered & 4) != 0) || (Cssbreak.CbOptional(rows) == 1)) {
                 Cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
             }
             Cssbreak.CbIndexWs(cps, controls, boundaries, painted);
+            if (rubies > 0) {
+                Ruby.RbBreakTailor(boxes, cps, owner, painted, controls);
+            }
             if (thai == 1) {
-                Segment.SgBreakTailor(cps, controls, painted);
+                Segment.SgBreakTailor(cps, controls, painted, segreg);
             }
             Lines.LnRenderLines(cps, controls, @out);
         }

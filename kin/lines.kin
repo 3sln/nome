@@ -332,14 +332,38 @@
             (if (> room fit) (return room)))))
     (return fit)))
 
+(defn ^I32 ln-relaxes [^I32 built ^I32 asked]
+  (comment "1 when `asked` is `built` with `keep-all` relaxed to `normal`.")
+  (if (!= (lb-tailor-words built) (lb-wb-keep-all)) (return 0))
+  (if (!= (lb-tailor-words asked) (lb-wb-normal)) (return 0))
+  (if (!= (lb-tailor-strict built) (lb-tailor-strict asked)) (return 0))
+  (if (!= (lb-tailor-cjk built) (lb-tailor-cjk asked)) (return 0))
+  (return 1))
+
+(defn ^I32 ln-relaxed-x [^Cells text ^Cells lx ^I32 tailor ^I32 at]
+  (comment "css-text-3 5.4's relaxation read from a `keep-all` index (B14):")
+  (comment "what the index offers stays offered -- `keep-all` only takes")
+  (comment "opportunities away, and a dictionary's (`nome.segment`) or a ruby")
+  (comment "column's were written into it; what UAX #14 itself offered under")
+  (comment "`keep-all` and the index took away (a per-element control) stays")
+  (comment "away, as does any position whose white space does not wrap; the")
+  (comment "rest -- the breaks `keep-all` suppressed -- is `normal`'s answer.")
+  (let [^I32 idx (cells-at lx (+ (+ 3 (cells-at lx 0)) at))]
+    (if (> idx 0) (return idx))
+    (if (> (lb-break-between-t (cells-at lx 1) text at) 0) (return 0))
+    (if (== (ln-css-wraps lx at) 0) (return 0))
+    (return (lb-break-between-t tailor text at))))
+
 (defn ^:pub ^I32 ln-break-x [^Cells text ^Cells lx ^I32 tailor ^I32 at]
   (comment "`lb-break-between-t`, read from the index when it was built")
-  (comment "under this tailoring.")
+  (comment "under this tailoring, or under `keep-all` and asked relaxed.")
   (if (== (ln-indexed text lx) 1)
-    (if (== (cells-at lx 1) tailor)
-      (if (>= at 0)
-        (if (< at (cells-at lx 0))
-          (return (cells-at lx (+ (+ 3 (cells-at lx 0)) at)))))))
+    (if (>= at 0)
+      (if (< at (cells-at lx 0))
+        (do (if (== (cells-at lx 1) tailor)
+              (return (cells-at lx (+ (+ 3 (cells-at lx 0)) at))))
+            (if (== (ln-relaxes (cells-at lx 1) tailor) 1)
+              (return (ln-relaxed-x text lx tailor at)))))))
   (return (lb-break-between-t tailor text at)))
 
 ;; ------------------------------------ overflow wrapping (D704)

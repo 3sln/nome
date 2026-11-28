@@ -234,12 +234,27 @@ pub fn rb_overhangs(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::
 pub fn rb_ideograph() -> i32 {
     return 28450;
 }
-pub fn rb_break_tailor(boxes: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut lx: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rb_column_at(boxes: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, c: i32) -> i32 {
+    // 1 when character `c` is a ruby column's object character.
+    if c >= crate::port::cells_len(cps) {
+        return 0;
+    }
+    if crate::port::cells_at(cps, c) != pa_object() {
+        return 0;
+    }
+    return rb_segment(boxes, crate::port::cells_at(owner, c));
+}
+pub fn rb_break_tailor(boxes: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, controls: &mut crate::port::Cells) -> i32 {
     // Index `lx` (`ln-index`'s, just built) with every ruby column's
     // object character read as an ideograph (U+6F22, class ID): the
     // opportunities around a column are its base text's, which is
     // Japanese or Chinese where ruby is used, and not U+FFFC's CB,
     // which breaks before a closing bracket. Answers how many columns.
+    // AFTER `cb-index-ws` (B14): where per-element controls rewrote the
+    // index (`controls` not empty), only the two answers beside each
+    // column are written, each under its own character's tailoring and
+    // none where its white space does not wrap -- before, the controls'
+    // rewrite took the column's tailoring away.
     let n: i32 = crate::port::cells_len(cps);
     let mut count: i32 = 0;
     let mut c: i32 = 0;
@@ -275,7 +290,16 @@ pub fn rb_break_tailor(boxes: &mut crate::port::Cells, cps: &mut crate::port::Ce
     lb_prepare(text, memo);
     c = 0;
     while c < n {
-        crate::port::cells_set(lx, (3 + n) + c, lb_break_at_t(tailor, text, memo, c));
+        if crate::port::cells_len(controls) == 0 {
+            crate::port::cells_set(lx, (3 + n) + c, lb_break_at_t(tailor, text, memo, c));
+        } else if (rb_column_at(boxes, cps, owner, c) == 1) || (rb_column_at(boxes, cps, owner, c + 1) == 1) {
+            let answer: i32 = lb_break_at_t(crate::port::cells_at(controls, (c * 3) + 1), text, memo, c);
+            if (answer == 2) || (ln_css_wraps(lx, c) == 1) {
+                crate::port::cells_set(lx, (3 + n) + c, answer);
+            } else {
+                crate::port::cells_set(lx, (3 + n) + c, 0);
+            }
+        }
         c += 1;
     }
     return count;

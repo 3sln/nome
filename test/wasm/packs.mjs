@@ -77,4 +77,18 @@ const flipped = fontPack.slice();
 flipped[flipped.length >> 1] ^= 1;
 assert.throws(() => refused.pack(flipped), /pinned face/);
 assert.equal(nome.dead, false, "a refusal leaves the module alive");
-console.log("resource packs: bundled and one-language packs print the pattern pack's PDF, fonts, missing languages, refusals");
+// B14/B15: a Lao word list, registered or from its pack, breaks a Lao run;
+// without one the engine names the script's language.
+const laoPage = `<style>p{width:1px}</style><p lang="lo">ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່</p>`;
+const laoWords = new Uint8Array(await readFile(`${repo}/test/segment/laodict.txt`));
+const unsegmented = nome.engine();
+const laoPlain = await unsegmented.render(laoPage, medium);
+assert.equal(unsegmented.missingSegmentation, "lo", "an unsegmented Lao run is named");
+const segmented = nome.config().segmentation("lo", "icu", laoWords).build();
+const laoBroken = await segmented.render(laoPage, medium);
+assert.notDeepEqual(laoBroken, laoPlain, "a registered word list breaks the run");
+assert.equal(segmented.missingSegmentation, "", "and nothing is missing");
+assert.deepEqual(await nome.config().pack(await pack("segmentation-lo")).build().render(laoPage, medium), laoBroken,
+                 "the segmentation-lo pack breaks it the same way");
+assert.throws(() => nome.config().segmentation("lo", "dic", laoWords), (e) => e.fatal !== true && /segmentation dictionary `lo`/.test(e.message));
+console.log("resource packs: bundled and one-language packs print the pattern pack's PDF, fonts, missing languages, refusals, word lists");

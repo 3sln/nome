@@ -22,19 +22,23 @@ const LOCK_HEADER: &str = "# nome-resources.lock v1";
 const MAX_BYTES: u64 = 128 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Kind { Hyphenation, Font, Pack }
+pub enum Kind { Hyphenation, Segmentation, Font, Pack }
 
 impl Kind {
     fn parse(s: &str) -> Result<Kind, String> {
         match s {
             "hyphenation" => Ok(Kind::Hyphenation),
+            "segmentation" => Ok(Kind::Segmentation),
             "font" => Ok(Kind::Font),
             "pack" => Ok(Kind::Pack),
             _ => Err(format!("unknown resource kind `{s}`")),
         }
     }
     pub fn name(&self) -> &'static str {
-        match self { Kind::Hyphenation => "hyphenation", Kind::Font => "font", Kind::Pack => "pack" }
+        match self {
+            Kind::Hyphenation => "hyphenation", Kind::Segmentation => "segmentation",
+            Kind::Font => "font", Kind::Pack => "pack",
+        }
     }
 }
 
@@ -83,6 +87,7 @@ fn check_bytes(s: &str) -> Result<u64, String> {
 fn check_format(kind: &Kind, format: &str) -> Result<(), String> {
     let ok = match kind {
         Kind::Hyphenation => ["tex", "pat", "dic"].contains(&format),
+        Kind::Segmentation => format == "icu",
         Kind::Font => ["ttf", "otf"].contains(&format),
         Kind::Pack => format == "nomepack",
     };
@@ -151,7 +156,9 @@ impl Catalogue {
             for (tag, id) in &e.members {
                 let m = entries.iter().find(|m| &m.id == id)
                     .ok_or_else(|| format!("catalogue: pack {} names {id}, which is not in the catalogue", e.id))?;
-                let ok = match m.kind { Kind::Hyphenation => tag.is_some(), Kind::Font => tag.is_none(), Kind::Pack => false };
+                let ok = match m.kind {
+                    Kind::Hyphenation | Kind::Segmentation => tag.is_some(), Kind::Font => tag.is_none(), Kind::Pack => false,
+                };
                 if !ok || m.fetch_only {
                     return Err(format!("catalogue: pack {} cannot hold {id} as it is named", e.id));
                 }
@@ -178,6 +185,16 @@ impl Catalogue {
     /// the catalogue's order breaking a tie. Answers the tag that matched,
     /// which is the tag to register the dictionary for.
     pub fn hyphenation_for(&self, tag: &str) -> Option<(&Entry, String)> {
+        self.dictionary_for(Kind::Hyphenation, tag)
+    }
+
+    /// The same lookup over segmentation dictionaries (B14/B15): what a
+    /// missing `lo`, `km` or `my` is answered with.
+    pub fn segmentation_for(&self, tag: &str) -> Option<(&Entry, String)> {
+        self.dictionary_for(Kind::Segmentation, tag)
+    }
+
+    fn dictionary_for(&self, kind: Kind, tag: &str) -> Option<(&Entry, String)> {
         let want = tag.to_ascii_lowercase();
         let mut best: Option<(&Entry, String)> = None;
         // A pack's dictionaries answer for the tags the pack registers them
@@ -186,13 +203,13 @@ impl Catalogue {
         let mut candidates: Vec<(&Entry, &String)> = Vec::new();
         for e in &self.entries {
             match e.kind {
-                Kind::Hyphenation => candidates.extend(e.tags.iter().map(|t| (e, t))),
                 Kind::Pack => for (tag, id) in &e.members {
                     if let (Some(t), Some(m)) = (tag, self.by_id(id)) {
-                        if m.kind == Kind::Hyphenation { candidates.push((m, t)); }
+                        if m.kind == kind { candidates.push((m, t)); }
                     }
                 },
-                Kind::Font => {}
+                ref k if *k == kind => candidates.extend(e.tags.iter().map(|t| (e, t))),
+                _ => {}
             }
         }
         for (e, t) in candidates {
@@ -219,6 +236,7 @@ impl Catalogue {
         }
         if let Some(e) = self.pack(query) { return Ok((e, e.tags.clone())); }
         if let Some((e, t)) = self.hyphenation_for(query) { return Ok((e, vec![t])); }
+        if let Some((e, t)) = self.segmentation_for(query) { return Ok((e, vec![t])); }
         Err(format!("no resource in the catalogue is `{query}` (see `nome resources list`)"))
     }
 }
@@ -388,7 +406,8 @@ impl Lock {
         let lower = |v: &Vec<String>| v.iter().map(|t| t.to_ascii_lowercase()).collect::<Vec<_>>();
         let want = lower(&tags);
         self.entries.retain(|l| l.id != entry.id
-            && !(l.kind == Kind::Hyphenation && entry.kind == Kind::Hyphenation && lower(&l.tags).iter().any(|t| want.contains(t))));
+            && !(l.kind == entry.kind && matches!(l.kind, Kind::Hyphenation | Kind::Segmentation)
+                 && lower(&l.tags).iter().any(|t| want.contains(t))));
         self.entries.push(Locked { kind: entry.kind.clone(), id: entry.id.clone(), tags, format: entry.format.clone(),
             bytes: entry.bytes, sha256: entry.sha256.clone() });
     }

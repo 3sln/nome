@@ -21,6 +21,7 @@ use crate::nome::annot;
 use crate::nome::bundledfonts;
 use crate::nome::hyphenreg;
 use crate::nome::respack;
+use crate::nome::segreg;
 
 // THE BUNDLED DICTIONARIES (B15): the port builds the registry through these,
 // once, when a paragraph first hyphenates; a slim build (the `slim` feature)
@@ -838,11 +839,29 @@ impl Config {
         Ok(())
     }
 
+    /// Registers a segmentation dictionary for a BCP 47 language tag (SPEC
+    /// 5.3, B14/B15): the word list Southeast Asian line breaking splits a run
+    /// of Thai, Lao, Khmer or Myanmar by, in ICU's open format `icu` (the
+    /// brkitr dictionary sources -- `laodict.txt`, `khmerdict.txt`,
+    /// `burmesedict.txt`, `thaidict.txt` -- one word a line, `#` comments).
+    /// Kin packs it here; what it cannot hold is an `Err` with the reason and
+    /// the config is unchanged. The last dictionary registered for a script
+    /// answers its runs, a Thai one before the built-in one; a later
+    /// registration for the same tag replaces it. The library never fetches
+    /// one: `missing_segmentation` names a language no dictionary answered.
+    pub fn segmentation(&mut self, tag: &str, format: &str, words: &[u8]) -> std::result::Result<(), String> {
+        let mut msg = Vec::new();
+        if segreg::sr_register(&mut self.hyph, tag.as_bytes(), format.as_bytes(), words, &mut msg) != 1 {
+            return Err(String::from_utf8_lossy(&msg).to_string());
+        }
+        Ok(())
+    }
+
     /// Registers a resource pack (SPEC 5.3 "Resource packs", B15): one file
     /// -- `nome-pack-NAME.nomepack`, a nome release artifact, or what `nome
     /// resources fetch NAME` assembles -- carrying a language's or a region's
     /// hyphenation dictionaries (each as `hyphenation` registers one, for its
-    /// tag), its pack fonts (as `font_pack` registers one) and their licence
+    /// tag), its segmentation dictionaries (as `segmentation` does), its pack fonts (as `font_pack` registers one) and their licence
     /// notices. Kin checks the whole pack before anything is registered: a
     /// malformed pack, a dictionary nome cannot read or a face that is not the
     /// pinned one is an `Err` naming it, and the config is then unchanged.
@@ -1098,6 +1117,7 @@ pub struct Projection {
     missing: i32,
     missing_text: String,
     missing_hyphenation: String,
+    missing_segmentation: String,
 }
 
 impl Projection {
@@ -1144,6 +1164,12 @@ impl Projection {
     /// e.g. `pl, cy`; that text breaks only where the document says. Empty
     /// when none. nome never fetches a dictionary.
     pub fn missing_hyphenation(&self) -> String { self.missing_hyphenation.clone() }
+    /// The missing-word-list warning (B14/B15): the languages whose script
+    /// the text has a run of -- `lo` Lao, `km` Khmer, `my` Myanmar -- that no
+    /// registered segmentation dictionary answers, e.g. `lo, km`, in the
+    /// order the text first has them; that text breaks only where UAX #14 or
+    /// `overflow-wrap` lets it. Thai's is built in. Empty when none.
+    pub fn missing_segmentation(&self) -> String { self.missing_segmentation.clone() }
     /// How many rounds the loop ran. TWO IS THE FLOOR: settling is a cycle of
     /// length one, so it takes two states to see it.
     pub fn rounds(&self) -> i32 { self.rounds }
@@ -1981,7 +2007,12 @@ impl Engine {
             missing: port::cells_at(&info, projloop::pj_info_missing()),
             missing_text: String::new(),
             missing_hyphenation: String::new(),
+            missing_segmentation: String::new(),
         };
+        let mut segs = Vec::new();
+        if segreg::sr_missing(&mut d.nodes, &mut d.text, &mut segs) > 0 {
+            projection.missing_segmentation = String::from_utf8_lossy(&segs).to_string();
+        }
         let mut words = Vec::new();
         if hyphenreg::hr_missing(&mut d.nodes, &mut d.attrs, &mut d.text,
                                  &d.ut_text, &mut d.ut_rows, 0, &mut words) > 0 {

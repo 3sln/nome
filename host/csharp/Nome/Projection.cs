@@ -102,6 +102,13 @@ public sealed class Projection {
     // e.g. `pl, cy`; that text breaks only where the document says. "" when
     // none. nome never fetches a dictionary.
     public string MissingHyphenation() { return MissingHyphenationText; }
+    internal string MissingSegmentationText = "";
+    // The missing-word-list warning (B14/B15): the languages whose script the
+    // text has a run of -- `lo` Lao, `km` Khmer, `my` Myanmar -- that no
+    // registered segmentation dictionary answers, e.g. `lo, km`, in the order
+    // the text first has them; that text breaks only where UAX #14 or
+    // `overflow-wrap` lets it. Thai's is built in. "" when none.
+    public string MissingSegmentation() { return MissingSegmentationText; }
     /// TWO IS THE FLOOR: settling is a cycle of length one.
     public int Rounds() { return rounds; }
     /// Whether it settled rather than cycled -- ambiguous, not runaway.

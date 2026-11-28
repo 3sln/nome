@@ -1,0 +1,6 @@
+    B14 ruby: the iteration mark stays with the column where an element sets its own word-break
+      want "92@0,7488 | 92@8000,7488 | 0@8000,19488 | T 92@2000,11744 | 82@0,19488"
+      got  "92@0,11488 | 92@8000,11488 | 0@0,19488 | T 92@18000,3744 | 82@16000,11488"
+  engine: 100 of 101 (99.0%)
+exit status 1
+Error while executing task: engine

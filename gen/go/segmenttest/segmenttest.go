@@ -5,9 +5,13 @@ package segmenttest
 
 import (
 	"nome/dom"
+	"nome/hyphen"
+	"nome/hyphenreg"
 	"nome/linebreak"
+	"nome/lines"
 	"nome/port"
 	"nome/segment"
+	"nome/segreg"
 	"testing"
 )
 
@@ -40,6 +44,25 @@ func sgtCount(b []byte) int32 {
 	return segment.SgSegment(cps, 0, port.CellsLen(cps), out)
 }
 
+func sgtRegCut(list *port.Cells, b []byte, k int32) int32 {
+	// The `k`-th boundary of the text by what `list` registered, -1
+	// past the last, -2 with no dictionary for its script.
+	var cps *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var dd *port.Cells = port.NewCells()
+	var packed *port.Bytes = port.NewBytes()
+	sgtText(b, cps)
+	hyphenreg.HrPack(list, packed)
+	if segment.SgDict(port.BytesBlob(packed), segment.SgScript(port.CellsAt(cps, 0)), dd) == 0 {
+		return -2
+	}
+	segment.SgDivide(port.BytesBlob(packed), dd, segment.SgScript(port.CellsAt(cps, 0)), cps, 0, port.CellsLen(cps), out)
+	if k < port.CellsLen(out) {
+		return port.CellsAt(out, k)
+	}
+	return -1
+}
+
 func TestThaiRunsSplitIntoDictionaryWords(t *testing.T) {
 	var a []byte = port.TextBlob("ภาษาไทยเป็นภาษาที่มีระดับเสียง")
 	port.AssertEq(t, sgtCount(a), 7, "ภาษา|ไทย|เป็น|ภาษา|ที่|มี|ระดับ|เสียง")
@@ -54,8 +77,15 @@ func TestThaiRunsSplitIntoDictionaryWords(t *testing.T) {
 	port.AssertEq(t, sgtCount(b), 2, "เขา|ไป|กรุงเทพฯ, the abbreviation sign in its word")
 	port.AssertEq(t, sgtCut(b, 1), 5, "after ไป")
 	var c []byte = port.TextBlob("ฟฟฟฟภาษาไทย")
-	port.AssertEq(t, sgtCount(c), 2, "ฟฟฟฟ|ภาษา|ไทย: the unknown piece stays whole")
+	port.AssertEq(t, sgtCount(c), 2, "ฟฟฟฟ|ภาษา|ไทย: text no word covers stays whole")
 	port.AssertEq(t, sgtCut(c, 0), 4, "and ends where a word begins")
+	var d []byte = port.TextBlob("ไปๆมาๆ")
+	port.AssertEq(t, sgtCount(d), 1, "ไปๆ|มาๆ: MAIYAMOK joins the word before")
+	port.AssertEq(t, sgtCut(d, 0), 3, "after the first ๆ")
+	var e []byte = port.TextBlob("ภาษาไทยฯเป็นภาษา")
+	port.AssertEq(t, sgtCount(e), 3, "ภาษา|ไทยฯ|เป็น|ภาษา: PAIYANNOI joins the word before")
+	port.AssertEq(t, sgtCut(e, 1), 8, "after the ฯ, not before it")
+	port.AssertEq(t, sgtCount(port.TextBlob("ภาษา")), 0, "a run of four is not divided")
 }
 
 func TestAClusterNeverSplits(t *testing.T) {
@@ -69,44 +99,219 @@ func TestAClusterNeverSplits(t *testing.T) {
 	sgtText(port.TextBlob("ไทย"), mai)
 	port.AssertEq(t, segment.SgMayEnd(mai, 1), 0, "not after SARA AI MAIMALAI, the last leading vowel")
 	port.AssertEq(t, segment.SgMayEnd(mai, 2), 1, "but after the cluster it leads")
+	var lao *port.Cells = port.NewCells()
+	sgtText(port.TextBlob("ເຈົ້າໆ"), lao)
+	port.AssertEq(t, segment.SgMayEnd(lao, 1), 0, "Lao: not after a leading vowel")
+	port.AssertEq(t, segment.SgMayEnd(lao, 4), 0, "Lao: not before a following vowel")
+	port.AssertEq(t, segment.SgMayEnd(lao, 5), 0, "Lao: not before the repetition mark")
+	var km *port.Cells = port.NewCells()
+	sgtText(port.TextBlob("ប្រទេស"), km)
+	port.AssertEq(t, segment.SgMayEnd(km, 2), 0, "Khmer: not after the coeng")
+	port.AssertEq(t, segment.SgMayEnd(km, 1), 0, "Khmer: nor before it, a mark")
+	port.AssertEq(t, segment.SgMayEnd(km, 3), 1, "Khmer: between two syllables")
+	var my *port.Cells = port.NewCells()
+	sgtText(port.TextBlob("မြန်မာကမ္ဘာင့်"), my)
+	port.AssertEq(t, segment.SgMayEnd(my, 2), 0, "Myanmar: not before a consonant its asat kills")
+	port.AssertEq(t, segment.SgMayEnd(my, 4), 1, "Myanmar: between two syllables")
+	port.AssertEq(t, segment.SgMayEnd(my, 9), 0, "Myanmar: not after the virama")
+	port.AssertEq(t, segment.SgMayEnd(my, 8), 0, "Myanmar: nor before it, a mark")
+	port.AssertEq(t, segment.SgMayEnd(my, 7), 0, "Myanmar: nor before the consonant it stacks")
+	port.AssertEq(t, segment.SgMayEnd(my, 11), 0, "Myanmar: not before a consonant a dot below and an asat kill")
 	port.AssertEq(t, segment.SgThai(3585), 1, "ก is segmented")
 	port.AssertEq(t, segment.SgThai(3664), 0, "a Thai digit is not")
-	port.AssertEq(t, segment.SgThai(3713), 0, "nor is Lao")
+	port.AssertEq(t, segment.SgScript(3713), 2, "ກ is Lao")
+	port.AssertEq(t, segment.SgScript(3792), 0, "a Lao digit is not segmented")
+	port.AssertEq(t, segment.SgScript(6098), 3, "the coeng is Khmer")
+	port.AssertEq(t, segment.SgScript(6100), 0, "the khan is not segmented")
+	port.AssertEq(t, segment.SgScript(4153), 4, "the virama is Myanmar")
+	port.AssertEq(t, segment.SgScript(4160), 0, "a Myanmar digit is not segmented")
+	port.AssertEq(t, segment.SgScript(43616), 4, "nor is Myanmar Extended-A left out")
 }
 
 func TestTheDictionaryIsFound(t *testing.T) {
 	var cps *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
+	var dd *port.Cells = port.NewCells()
+	var none *port.Bytes = port.NewBytes()
+	var s *port.Cells = port.NewCells()
+	var ends *port.Cells = port.NewCells()
+	var word *port.Cells = port.NewCells()
 	sgtText(port.TextBlob("ภาษาไทย"), cps)
-	port.AssertEq(t, segment.SgWordsAt(cps, 0, 7, out), 3, "three words start at ภ: ภา, ภาษ, ภาษา")
-	port.AssertEq(t, port.CellsAt(out, 0), 2, "shortest first")
-	port.AssertEq(t, port.CellsAt(out, 2), 4, "ภาษา")
-	port.AssertEq(t, segment.SgWordsAt(cps, 4, 7, out), 2, "two at ไ: ไท, ไทย")
-	port.AssertEq(t, port.CellsAt(out, 1), 3, "ไทย")
-	port.AssertEq(t, segment.SgWordsAt(cps, 0, 3, out), 2, "none past the run's end")
-	port.AssertEq(t, segment.SgWordsAt(cps, 1, 7, out), 0, "none at า")
+	port.AssertEq(t, segment.SgDict(port.BytesBlob(none), 1, dd), 1, "Thai is built in")
+	port.AssertEq(t, segment.SgDict(port.BytesBlob(none), 2, dd), 0, "Lao is not")
+	segment.SgDict(port.BytesBlob(none), 1, dd)
+	port.AssertEq(t, segment.SgMatches(port.BytesBlob(none), dd, cps, 0, 7, out, s, ends, word), 3, "three words start at ภ: ภา, ภาษ, ภาษา")
+	port.AssertEq(t, port.CellsAt(out, 1), 2, "shortest first")
+	port.AssertEq(t, port.CellsAt(out, 3), 4, "ภาษา")
+	port.AssertEq(t, port.CellsAt(out, 0), 5, "and ICU's prefix: five characters read, ภาษาไ none starts")
+	port.AssertEq(t, segment.SgMatches(port.BytesBlob(none), dd, cps, 4, 7, out, s, ends, word), 2, "two at ไ: ไท, ไทย")
+	port.AssertEq(t, port.CellsAt(out, 2), 3, "ไทย")
+	port.AssertEq(t, segment.SgMatches(port.BytesBlob(none), dd, cps, 0, 3, out, s, ends, word), 2, "none past the run's end")
+	port.AssertEq(t, port.CellsAt(out, 0), 3, "which stops the reading")
+	port.AssertEq(t, segment.SgMatches(port.BytesBlob(none), dd, cps, 1, 7, out, s, ends, word), 0, "none at า")
+}
+
+func sgtFound(d int32) int32 {
+	if d < 0 {
+		return 0
+	}
+	return 1
+}
+
+func sgtBom(b []byte, out *port.Bytes) int32 {
+	// `b` after a byte order mark, as ICU's lists start, onto `out`.
+	port.BytesPush(out, 239)
+	port.BytesPush(out, 187)
+	port.BytesPush(out, 191)
+	var i int32 = 0
+	for i < port.BlobLen(b) {
+		port.BytesPush(out, port.BlobU8(b, i))
+		i += 1
+	}
+	return port.BytesLen(out)
+}
+
+func TestARegisteredDictionaryAnswersItsScript(t *testing.T) {
+	var list *port.Cells = port.NewCells()
+	var msg *port.Bytes = port.NewBytes()
+	var bom *port.Bytes = port.NewBytes()
+	port.AssertEq(t, segreg.SrRegister(list, port.TextBlob("lo"), port.TextBlob("icu"), port.TextBlob("# Lao\nເຈົ້າ\nເວົ້າ\n  ພາສາ \nອັງກິດ\nໄດ້\nບໍ່\n12\n"), msg), 1, "Lao registers")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່"), 0), 5, "ເຈົ້າ|")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່"), 2), 14, "ເຈົ້າ|ເວົ້າ|ພາສາ|, stripped")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່"), 4), 23, "ອັງກິດ|ໄດ້|ບໍ່")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່"), 5), -1, "and no more")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("ກກກກພາສາ"), 0), 4, "ກກກກ|ພາສາ: text no word covers")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("តើលោក"), 0), -2, "Khmer has no dictionary yet")
+	sgtBom(port.TextBlob("តើ\nលោក\nមក\nពី\nប្រទេស\nណា\n៖"), bom)
+	port.AssertEq(t, segreg.SrRegister(list, port.TextBlob("km"), port.TextBlob("ICU"), port.BytesBlob(bom), msg), 1, "Khmer registers")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("តើលោកមកពីប្រទេសណា"), 3), 9, "តើ|លោក|មក|ពី|")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("តើលោកមកពីប្រទេសណា"), 4), 15, "ប្រទេស|ណា")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("ເຈົ້າເວົ້າພາສາ"), 1), 10, "Lao still answers")
+	port.AssertEq(t, segreg.SrRegister(list, port.TextBlob("my"), port.TextBlob("icu"), port.TextBlob("မြ\nန်မာ\nစာ\n"), msg), 1, "Myanmar registers")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("မြန်မာစာ"), 0), 6, "မြန်မာ|စာ: ICU's engine breaks after မြ, a syllable nome keeps")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("မြန်မာစာ"), 1), -1, "one boundary")
+	// A hyphenation dictionary for the same tag leaves it, and it the hyphenation one.
+	port.AssertEq(t, hyphenreg.HrRegister(list, port.TextBlob("my"), port.TextBlob("pat"), port.TextBlob("a1b"), msg), 1, "hyphenation for my")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("မြန်မာစာ"), 0), 6, "segmentation for my is kept")
+	var packed *port.Bytes = port.NewBytes()
+	var tag *port.Cells = port.NewCells()
+	var lo *port.Cells = port.NewCells()
+	hyphenreg.HrPack(list, packed)
+	sgtText(port.TextBlob("my"), tag)
+	sgtText(port.TextBlob("lo"), lo)
+	port.AssertEq(t, sgtFound(hyphen.HyRegisteredFind(port.BytesBlob(packed), tag, 0, 2)), 1, "the hyphenation lookup finds my's")
+	port.AssertEq(t, hyphen.HyRegisteredFind(port.BytesBlob(packed), lo, 0, 2), -1, "and never a segmentation record")
+	port.AssertEq(t, segreg.SrRegister(list, port.TextBlob("lo"), port.TextBlob("icu"), port.TextBlob("ພາສາອັງກິດ\n"), msg), 1, "a later Lao list")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("ເຈົ້າເວົ້າພາສາ"), 0), -1, "replaces the first")
+	port.AssertEq(t, segreg.SrRegister(list, port.TextBlob("x-lao"), port.TextBlob("icu"), port.TextBlob("ກກ\nຂຂ\n"), msg), 1, "a list for another tag in the same script")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("ກກຂຂ"), 0), 2, "answers Lao, the last registered; and a run of four Lao characters is divided")
+	port.AssertEq(t, sgtRegCut(list, port.TextBlob("ກກຂຂ"), 1), -1, "once")
+}
+
+func TestRegistrationRefusesWithTheReason(t *testing.T) {
+	var list *port.Cells = port.NewCells()
+	var msg *port.Bytes = port.NewBytes()
+	port.AssertEq(t, segreg.SrRegister(list, port.TextBlob("lo"), port.TextBlob("tex"), port.TextBlob("ກກ"), msg), 0, "a format")
+	port.AssertEq(t, segreg.SrRegister(list, port.TextBlob("-lo"), port.TextBlob("icu"), port.TextBlob("ກກ"), msg), 0, "a tag")
+	port.AssertEq(t, segreg.SrRegister(list, port.TextBlob("lo"), port.TextBlob("icu"), port.TextBlob("abc\n# x\n"), msg), 0, "no word in a script nome segments")
+	var bad *port.Bytes = port.NewBytes()
+	port.BytesPush(bad, 97)
+	port.BytesPush(bad, 255)
+	port.AssertEq(t, segreg.SrRegister(list, port.TextBlob("lo"), port.TextBlob("icu"), port.BytesBlob(bad), msg), 0, "not UTF-8")
+	port.AssertEq(t, port.CellsLen(list), 0, "and nothing registered")
+	var one *port.Bytes = port.NewBytes()
+	segreg.SrRegister(list, port.TextBlob("lo"), port.TextBlob("icu"), port.TextBlob("abc"), one)
+	port.AssertEq(t, port.BytesLen(one), 96, "segmentation dictionary `lo`: no word is in a script nome segments (Thai, Lao, Khmer or Myanmar)")
+}
+
+func TestRegisteringTheUnitsTheGeneratorWrites(t *testing.T) {
+	// segdict.py's front coding: ก ข ค ง sort by frequency, ties by
+	// code point; the second word shares one unit with the first.
+	var list *port.Cells = port.NewCells()
+	var msg *port.Bytes = port.NewBytes()
+	var units *port.Cells = port.NewCells()
+	segreg.SrRegister(list, port.TextBlob("th"), port.TextBlob("icu"), port.TextBlob("ขก\nกก\nขก\nค\n"), msg)
+	// segdict.py --units of the same list: [1 0 14 1 0 4 0 0 0 1 0 0 0 10
+	// 1 2 0 3 0 0 0 0 1 1 0 0 2 1 0 0 3 0].
+	port.AssertEq(t, segreg.SrUnits(list, port.TextBlob("th"), units), 32, "14 header, 4 codes, 4 for the block, 10 units")
+	port.AssertEq(t, port.CellsAt(units, 0), 1, "Thai")
+	port.AssertEq(t, port.CellsAt(units, 3), 1, "from U+0E01")
+	port.AssertEq(t, port.CellsAt(units, 5), 4, "four code points: ก ข ฃ ค")
+	port.AssertEq(t, port.CellsAt(units, 9), 1, "one block")
+	port.AssertEq(t, port.CellsAt(units, 13), 10, "of ten units")
+	port.AssertEq(t, port.CellsAt(units, 14), 1, "ก the commonest")
+	port.AssertEq(t, port.CellsAt(units, 15), 2, "ข next")
+	port.AssertEq(t, port.CellsAt(units, 16), 0, "ฃ in no word")
+	port.AssertEq(t, port.CellsAt(units, 17), 3, "ค last")
+	port.AssertEq(t, port.CellsAt(units, 22), 1, "กก first")
+	port.AssertEq(t, port.CellsAt(units, 23), 1, "")
+	port.AssertEq(t, port.CellsAt(units, 24), 0, "ends")
+	port.AssertEq(t, port.CellsAt(units, 25), 0, "ขก, once, shares nothing with กก")
+	port.AssertEq(t, port.CellsAt(units, 26), 2, "ข")
+	port.AssertEq(t, port.CellsAt(units, 30), 3, "then ค")
 }
 
 func TestTheLineIndexGainsTheBreaks(t *testing.T) {
 	var cps *port.Cells = port.NewCells()
 	var lx *port.Cells = port.NewCells()
 	var i int32 = 0
-	sgtText(port.TextBlob("ภาษาไทย"), cps)
+	var none *port.Bytes = port.NewBytes()
+	sgtText(port.TextBlob("ภาษาไทยดี"), cps)
 	port.AssertEq(t, segment.SgHasThai(cps), 1, "Thai text")
-	// An index of seven characters, every answer no break.
-	port.CellsPush(lx, 7)
+	// An index of nine characters, every answer no break.
+	port.CellsPush(lx, 9)
 	port.CellsPush(lx, 0)
-	for i <= 7 {
+	for i <= 9 {
 		port.CellsPush(lx, i*100)
 		i += 1
 	}
 	i = 0
-	for i < 7 {
+	for i < 9 {
 		port.CellsPush(lx, linebreak.LbNoBreak())
 		i += 1
 	}
-	port.AssertEq(t, segment.SgBreakTailor(cps, port.NewCells(), lx), 1, "one opportunity added")
-	port.AssertEq(t, port.CellsAt(lx, 10+3), linebreak.LbOpportunity(), "between ภาษา and ไทย")
-	port.AssertEq(t, port.CellsAt(lx, 10+2), linebreak.LbNoBreak(), "and nowhere else")
-	port.AssertEq(t, port.CellsAt(lx, 10+4), linebreak.LbNoBreak(), "nor after it")
+	port.AssertEq(t, segment.SgBreakTailor(cps, port.NewCells(), lx, port.BytesBlob(none)), 2, "two opportunities added")
+	port.AssertEq(t, port.CellsAt(lx, 12+3), linebreak.LbOpportunity(), "between ภาษา and ไทย")
+	port.AssertEq(t, port.CellsAt(lx, 12+6), linebreak.LbOpportunity(), "between ไทย and ดี")
+	port.AssertEq(t, port.CellsAt(lx, 12+2), linebreak.LbNoBreak(), "and nowhere else")
+	port.AssertEq(t, port.CellsAt(lx, 12+4), linebreak.LbNoBreak(), "nor after it")
+}
+
+func sgtRelaxedEnd(avail int32) int32 {
+	// Where the first line of ภาษาไทยเป็นภาษา ends under `keep-all`,
+	// a glyph of 100 a character, its index built under `keep-all` and
+	// tailored with the dictionary's breaks (at 4, 7 and 11).
+	var cps *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var lx *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var none *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	var keep int32 = linebreak.LbTailor(0, linebreak.LbWbKeepAll(), 0)
+	sgtText(port.TextBlob("ภาษาไทยเป็นภาษา"), cps)
+	for i < port.CellsLen(cps) {
+		var f int32 = 0
+		port.CellsPush(buf, 1)
+		port.CellsPush(buf, i)
+		port.CellsPush(buf, 0)
+		port.CellsPush(buf, 100)
+		for f < 8 {
+			port.CellsPush(buf, 0)
+			f += 1
+		}
+		i += 1
+	}
+	lines.LnIndex(cps, buf, lx, keep)
+	segment.SgBreakTailor(cps, port.NewCells(), lx, port.BytesBlob(none))
+	lines.LnFitTiX(cps, buf, lx, avail, out, keep, lines.LnOwNormal(), 0)
+	return lines.LnLineEnd(out, 0)
+}
+
+func TestKeepAllRelaxedKeepsTheDictionaryBreaks(t *testing.T) {
+	// css-text-3 5.4: a line no opportunity fits is scanned again under
+	// `normal`; that scan reads the same index, so the dictionary's
+	// breaks stay (D1371 asked UAX #14 alone, which has none in Thai,
+	// and the line ran to the end of the run).
+	port.AssertEq(t, sgtRelaxedEnd(150), 4, "ภาษา| overflows alone")
+	port.AssertEq(t, sgtRelaxedEnd(750), 7, "ภาษาไทย| fits")
 }

@@ -37,7 +37,7 @@
             [nome.boxtree :refer [bx-at bx-count bx-kid bf-inner bf-el bf-count]]
             [nome.display :refer [it-ruby-segment it-flow]]
             [nome.para :refer [pa-align-pack pa-object]]
-            [nome.lines :refer [ln-start ln-center ln-justify]]
+            [nome.lines :refer [ln-start ln-center ln-justify ln-css-wraps]]
             [nome.usedtext :refer [ut-ruby-align ut-ruby-overhang ut-line-alignment]]
             [kin.lang :refer [defn return let set while if comment do and or
                               + - * < > <= >= == != quot rem]]))
@@ -208,12 +208,24 @@
 
 (defn ^:pub ^I32 rb-ideograph [] (return 28450))
 
-(defn ^:pub ^I32 rb-break-tailor [^Cells boxes ^Cells cps ^Cells owner ^:mut ^Cells lx]
+(defn ^I32 rb-column-at [^Cells boxes ^Cells cps ^Cells owner ^I32 c]
+  (comment "1 when character `c` is a ruby column's object character.")
+  (if (>= c (cells-len cps)) (return 0))
+  (if (!= (cells-at cps c) (pa-object)) (return 0))
+  (return (rb-segment boxes (cells-at owner c))))
+
+(defn ^:pub ^I32 rb-break-tailor [^Cells boxes ^Cells cps ^Cells owner ^:mut ^Cells lx
+                                  ^Cells controls]
   (comment "Index `lx` (`ln-index`'s, just built) with every ruby column's")
   (comment "object character read as an ideograph (U+6F22, class ID): the")
   (comment "opportunities around a column are its base text's, which is")
   (comment "Japanese or Chinese where ruby is used, and not U+FFFC's CB,")
   (comment "which breaks before a closing bracket. Answers how many columns.")
+  (comment "AFTER `cb-index-ws` (B14): where per-element controls rewrote the")
+  (comment "index (`controls` not empty), only the two answers beside each")
+  (comment "column are written, each under its own character's tailoring and")
+  (comment "none where its white space does not wrap -- before, the controls'")
+  (comment "rewrite took the column's tailoring away.")
   (let [^I32 n (cells-len cps)
         ^:mut ^I32 count 0
         ^:mut ^I32 c 0]
@@ -238,6 +250,12 @@
       (lb-prepare text memo)
       (set c 0)
       (while (< c n)
-        (do (cells-set lx (+ (+ 3 n) c) (lb-break-at-t tailor text memo c))
+        (do (if (== (cells-len controls) 0)
+              (cells-set lx (+ (+ 3 n) c) (lb-break-at-t tailor text memo c))
+              (if (or (== (rb-column-at boxes cps owner c) 1) (== (rb-column-at boxes cps owner (+ c 1)) 1))
+                (let [^I32 answer (lb-break-at-t (cells-at controls (+ (* c 3) 1)) text memo c)]
+                  (if (or (== answer 2) (== (ln-css-wraps lx c) 1))
+                    (cells-set lx (+ (+ 3 n) c) answer)
+                    (cells-set lx (+ (+ 3 n) c) 0)))))
             (set c (+ c 1)))))
     (return count)))

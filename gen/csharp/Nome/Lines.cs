@@ -344,14 +344,53 @@ public static class Lines {
         }
         return fit;
     }
+    internal static int LnRelaxes(int built, int asked) {
+        // 1 when `asked` is `built` with `keep-all` relaxed to `normal`.
+        if (Linebreak.LbTailorWords(built) != Linebreak.LbWbKeepAll()) {
+            return 0;
+        }
+        if (Linebreak.LbTailorWords(asked) != Linebreak.LbWbNormal()) {
+            return 0;
+        }
+        if (Linebreak.LbTailorStrict(built) != Linebreak.LbTailorStrict(asked)) {
+            return 0;
+        }
+        if (Linebreak.LbTailorCjk(built) != Linebreak.LbTailorCjk(asked)) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int LnRelaxedX(nome.Port.Cells text, nome.Port.Cells lx, int tailor, int at) {
+        // css-text-3 5.4's relaxation read from a `keep-all` index (B14):
+        // what the index offers stays offered -- `keep-all` only takes
+        // opportunities away, and a dictionary's (`nome.segment`) or a ruby
+        // column's were written into it; what UAX #14 itself offered under
+        // `keep-all` and the index took away (a per-element control) stays
+        // away, as does any position whose white space does not wrap; the
+        // rest -- the breaks `keep-all` suppressed -- is `normal`'s answer.
+        int idx = nome.Port.CellsAt(lx, (3 + nome.Port.CellsAt(lx, 0)) + at);
+        if (idx > 0) {
+            return idx;
+        }
+        if (Linebreak.LbBreakBetweenT(nome.Port.CellsAt(lx, 1), text, at) > 0) {
+            return 0;
+        }
+        if (LnCssWraps(lx, at) == 0) {
+            return 0;
+        }
+        return Linebreak.LbBreakBetweenT(tailor, text, at);
+    }
     public static int LnBreakX(nome.Port.Cells text, nome.Port.Cells lx, int tailor, int at) {
         // `lb-break-between-t`, read from the index when it was built
-        // under this tailoring.
+        // under this tailoring, or under `keep-all` and asked relaxed.
         if (LnIndexed(text, lx) == 1) {
-            if (nome.Port.CellsAt(lx, 1) == tailor) {
-                if (at >= 0) {
-                    if (at < nome.Port.CellsAt(lx, 0)) {
+            if (at >= 0) {
+                if (at < nome.Port.CellsAt(lx, 0)) {
+                    if (nome.Port.CellsAt(lx, 1) == tailor) {
                         return nome.Port.CellsAt(lx, (3 + nome.Port.CellsAt(lx, 0)) + at);
+                    }
+                    if (LnRelaxes(nome.Port.CellsAt(lx, 1), tailor) == 1) {
+                        return LnRelaxedX(text, lx, tailor, at);
                     }
                 }
             }

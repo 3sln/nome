@@ -1,116 +1,179 @@
 #!/usr/bin/env python3
-"""Regenerate kin/segthai.kin from ICU's Thai word list.
+"""Regenerate kin/segthai.kin from ICU's Thai word list, or print any ICU
+word list's units.
 
     kin/scripts/segdict.py test/segment/thaidict.txt > kin/segthai.kin
+    kin/scripts/segdict.py --units test/segment/laodict.txt
 
-B14: THE WORDS THAI LINE BREAKING SEGMENTS BY (UAX #14's SA class asks for a
-dictionary). The source is ICU's `thaidict.txt` (release-76-1, unmodified,
-the Unicode licence, test/segment/LICENSE): one word a line, `#` comments,
-a leading BOM.
+B14: THE WORDS SOUTHEAST ASIAN LINE BREAKING SEGMENTS BY (UAX #14's SA
+class asks for a dictionary). The sources are ICU's `thaidict.txt`,
+`laodict.txt`, `khmerdict.txt` and `burmesedict.txt` (release-76-1,
+unmodified, test/segment/ with their licences): one word a line (split at
+`\\n`, white space stripped), `#` comments, a leading BOM. Thai's is built
+in (kin/segthai.kin); the other three are resources an embedder registers,
+and `nome.segreg` reads them exactly as this script does -- `--units`
+prints what it packs, which `bb engine` pins.
+
+THE SCRIPT is that of the first word all of whose characters are one
+script's segmented letters (`nome.segment`'s `sg-script`: UAX #14 SA in the
+Thai, Lao, Khmer and Myanmar blocks); a word with any other character can
+never match a run of that script and is left out (ICU's lists hold a few:
+Burmese digits and signs, Khmer's U+17D6, ZWNJ, ZWJ).
 
 THE LAYOUT is six-bit units (`nome.lang/units`, a byte of source a unit):
-a Thai character U+0E01..U+0E5B is one unit 1..62 when it is one of the 62
-most frequent in the list, else 63 and then its rank among the rest
-(`sg-thai-codes` is the mapping, written out by this script), and the
-words are SORTED BY THOSE UNITS in blocks of 16: a block's first word whole,
-each other word as the units it shares with the word before (one unit, at
-most 63) and the rest, every word ending in a 0 unit. `sg-blocks` gives where
-each block starts. Nothing else: a word a reader looks up is encoded the same
-way and compared unit by unit.
+a character is one unit 1..62 when it is one of the 62 most frequent in the
+kept words (ties by code point), else 63 and then one more than its rank
+among the rest (1..62, so 124 characters at most: a 0 unit only ever ends a
+word, and 63 63 is a character no word has), and the words are SORTED BY
+THOSE UNITS in blocks of 16: a block's first word whole, each other word as
+the units it shares with the word before (one unit, at most 63) and the
+rest, every word ending in a 0 unit. `sg-blocks` gives where each block
+starts. A word a reader looks up is encoded the same way and compared unit
+by unit.
 """
 import sys
 from collections import Counter
 
 BLOCK = 16
-
-words = []
-for line in open(sys.argv[1], encoding="utf-8-sig"):
-    w = line.strip()
-    if not w or w.startswith("#"):
-        continue
-    for ch in w:
-        if not (0x0E01 <= ord(ch) <= 0x0E5B):
-            sys.exit("segdict: %r is not a Thai character (%r)" % (ch, w))
-    words.append(w)
-
-freq = Counter(ch for w in words for ch in w)
-ranked = [ch for ch, _ in sorted(freq.items(), key=lambda kv: (-kv[1], kv[0]))]
-common = ranked[:62]
-rare = {ch: i for i, ch in enumerate(ranked[62:])}
-code = {ch: i + 1 for i, ch in enumerate(common)}
+MAXLEN = 128
 
 
-def units(w):
-    out = []
-    for ch in w:
-        if ch in code:
-            out.append(code[ch])
+def script(cp):
+    """nome.segment's `sg-script`: 1 Thai, 2 Lao, 3 Khmer, 4 Myanmar, 0."""
+    if 0x0E01 <= cp <= 0x0E3A or 0x0E40 <= cp <= 0x0E4E: return 1
+    if 0x0E81 <= cp <= 0x0ECF or 0x0EDC <= cp <= 0x0EDF: return 2
+    if 0x1780 <= cp <= 0x17D3 or cp in (0x17D7, 0x17DC, 0x17DD): return 3
+    if (0x1000 <= cp <= 0x103F or 0x1050 <= cp <= 0x108F or 0x109A <= cp <= 0x109F
+            or 0xA9E0 <= cp <= 0xA9EF or 0xA9FA <= cp <= 0xA9FE or 0xAA60 <= cp <= 0xAA7F): return 4
+    return 0
+
+
+def read(path):
+    """(script, words): the kept words in file order, as `nome.segreg` keeps them."""
+    text = open(path, 'rb').read().decode('utf-8')
+    if text.startswith('﻿'):
+        text = text[1:]
+    words, sc = [], 0
+    for line in text.split('\n'):
+        w = line.strip()
+        if not w or w.startswith('#'):
+            continue
+        s = {script(ord(c)) for c in w}
+        if sc == 0 and len(s) == 1 and 0 not in s:
+            sc = s.pop()
+        if sc == 0 or any(script(ord(c)) != sc for c in w):
+            continue
+        if len(w) > MAXLEN:
+            sys.exit('segdict: a word is longer than %d characters: %r' % (MAXLEN, w))
+        words.append(w)
+    if not words:
+        sys.exit('segdict: no words')
+    return sc, words
+
+
+def pack(words):
+    freq = Counter(ch for w in words for ch in w)
+    ranked = [ch for ch, _ in sorted(freq.items(), key=lambda kv: (-kv[1], kv[0]))]
+    if len(ranked) > 124:
+        sys.exit('segdict: more than 124 distinct characters')
+    common = ranked[:62]
+    rare = {ch: i for i, ch in enumerate(ranked[62:])}
+    code = {ch: i + 1 for i, ch in enumerate(common)}
+
+    def units(w):
+        out = []
+        for ch in w:
+            if ch in code:
+                out.append(code[ch])
+            else:
+                out.append(63)
+                out.append(rare[ch] + 1)
+        return out
+
+    enc = sorted(set(tuple(units(w)) for w in words))
+    stream, blocks, prev = [], [], ()
+    for i, u in enumerate(enc):
+        if i % BLOCK == 0:
+            blocks.append(len(stream))
+            stream.extend(u)
         else:
-            out.append(63)
-            out.append(rare[ch])
-    return out
+            shared = 0
+            while shared < min(len(prev), len(u), 63) and prev[shared] == u[shared]:
+                shared += 1
+            stream.append(shared)
+            stream.extend(u[shared:])
+        stream.append(0)
+        prev = u
+    table = {ord(ch): c for ch, c in code.items()}
+    table.update({ord(ch): 64 + r for ch, r in rare.items()})
+    return enc, stream, blocks, table
 
 
-enc = sorted(set(tuple(units(w)) for w in words))
-stream = []
-blocks = []
-prev = ()
-for i, u in enumerate(enc):
-    if i % BLOCK == 0:
-        blocks.append(len(stream))
-        stream.extend(u)
+def kin(path):
+    sc, words = read(path)
+    if sc != 1:
+        sys.exit('segdict: only the Thai list is built in')
+    enc, stream, blocks, table = pack(words)
+    text = "".join(chr(48 + v) for v in stream)
+    lines = [text[i:i + 96] for i in range(0, len(text), 96)]
+    codes = [table.get(0x0E00 + i, 0) for i in range(92)]
+    out = []
+    out.append(";; GENERATED by kin/scripts/segdict.py from test/segment/thaidict.txt -- do not edit.")
+    out.append(";; ICU's Thai word list (release-76-1), Copyright (C) 2016 and later Unicode,")
+    out.append(";; Inc. and others; the Unicode licence, test/segment/LICENSE. %d words in %d" % (len(enc), len(blocks)))
+    out.append(";; blocks, %d units." % len(stream))
+    out.append("(ns nome.segthai")
+    out.append("  (:require [nome.lang :refer [I32]] [kin.lang :refer [defdata]]))")
+    out.append("")
+    out.append("(defdata ^:pub sg-thai-words")
+    out.append("  :emitter nome.lang/units")
+    out.append("  :data [")
+    for ln in lines:
+        out.append('    "' + ln.replace("\\", "\\\\").replace('"', '\\"') + '"')
+    out.append("  ]")
+    out.append("  :accessors {^I32 sg-thai-size [^I32 ignored]")
+    out.append("              ^I32 sg-thai-at [^I32 ignored ^I32 i]})")
+    out.append("")
+    out.append("(defdata ^:pub sg-thai-blocks")
+    out.append("  :emitter kin.lang/flat-array")
+    out.append("  :data [")
+    for i in range(0, len(blocks), 12):
+        out.append("    " + " ".join(str(b) for b in blocks[i:i + 12]))
+    out.append("  ]")
+    out.append("  :accessors {^I32 sg-thai-block-count [^I32 ignored]")
+    out.append("              ^I32 sg-thai-block [^I32 ignored ^I32 i]})")
+    out.append("")
+    out.append(";; Each Thai character's unit, U+0E00 + i -> its unit 1..62, or 64 + r for the")
+    out.append(";; r-th rarer one (63 and then r + 1), or 0 for one no word has.")
+    out.append("(defdata ^:pub sg-thai-codes")
+    out.append("  :emitter kin.lang/flat-array")
+    out.append("  :data [")
+    for i in range(0, 92, 23):
+        out.append("    " + " ".join(str(v) for v in codes[i:i + 23]))
+    out.append("  ]")
+    out.append("  :accessors {^I32 sg-thai-code-count [^I32 ignored]")
+    out.append("              ^I32 sg-thai-code [^I32 ignored ^I32 i]})")
+    print("\n".join(out))
+
+
+def dump(path):
+    """`nome.segreg`'s packed bytes for the list (its layout is there)."""
+    sc, words = read(path)
+    enc, stream, blocks, table = pack(words)
+    lo, hi = min(table), max(table)
+    out = bytearray([sc]) + lo.to_bytes(3, 'big') + (hi - lo + 1).to_bytes(2, 'big')
+    out += len(blocks).to_bytes(4, 'big') + len(stream).to_bytes(4, 'big')
+    out += bytes(table.get(lo + i, 0) for i in range(hi - lo + 1))
+    for b in blocks:
+        out += b.to_bytes(4, 'big')
+    out += bytes(stream)
+    return bytes(out)
+
+
+if __name__ == '__main__':
+    if sys.argv[1] == '--units':
+        import hashlib
+        data = dump(sys.argv[2])
+        print('%d bytes sha256 %s' % (len(data), hashlib.sha256(data).hexdigest()))
     else:
-        shared = 0
-        while shared < min(len(prev), len(u), 63) and prev[shared] == u[shared]:
-            shared += 1
-        stream.append(shared)
-        stream.extend(u[shared:])
-    stream.append(0)
-    prev = u
-
-text = "".join(chr(48 + v) for v in stream)
-lines = [text[i:i + 96] for i in range(0, len(text), 96)]
-
-table = [0] * 92
-for ch, c in code.items():
-    table[ord(ch) - 0x0E00] = c
-for ch, r in rare.items():
-    table[ord(ch) - 0x0E00] = 64 + r
-
-out = []
-out.append(";; GENERATED by kin/scripts/segdict.py from test/segment/thaidict.txt -- do not edit.")
-out.append(";; ICU's Thai word list (release-76-1), Copyright (C) 2016 and later Unicode,")
-out.append(";; Inc. and others; the Unicode licence, test/segment/LICENSE. %d words in %d" % (len(enc), len(blocks)))
-out.append(";; blocks, %d units." % len(stream))
-out.append("(ns nome.segthai")
-out.append("  (:require [nome.lang :refer [I32]] [kin.lang :refer [defdata]]))")
-out.append("")
-out.append("(defdata ^:pub sg-thai-words")
-out.append("  :emitter nome.lang/units")
-out.append("  :data [")
-for ln in lines:
-    out.append('    "' + ln.replace("\\", "\\\\").replace('"', '\\"') + '"')
-out.append("  ]")
-out.append("  :accessors {^I32 sg-thai-size [^I32 ignored]")
-out.append("              ^I32 sg-thai-at [^I32 ignored ^I32 i]})")
-out.append("")
-out.append("(defdata ^:pub sg-thai-blocks")
-out.append("  :emitter kin.lang/flat-array")
-out.append("  :data [")
-for i in range(0, len(blocks), 12):
-    out.append("    " + " ".join(str(b) for b in blocks[i:i + 12]))
-out.append("  ]")
-out.append("  :accessors {^I32 sg-thai-block-count [^I32 ignored]")
-out.append("              ^I32 sg-thai-block [^I32 ignored ^I32 i]})")
-out.append("")
-out.append(";; Each Thai character's unit, U+0E00 + i -> its unit 1..62, or 64 + r for the")
-out.append(";; r-th rarer one (63 and then r), or 0 for one no word has.")
-out.append("(defdata ^:pub sg-thai-codes")
-out.append("  :emitter kin.lang/flat-array")
-out.append("  :data [")
-for i in range(0, 92, 23):
-    out.append("    " + " ".join(str(v) for v in table[i:i + 23]))
-out.append("  ]")
-out.append("  :accessors {^I32 sg-thai-code-count [^I32 ignored]")
-out.append("              ^I32 sg-thai-code [^I32 ignored ^I32 i]})")
-print("\n".join(out))
+        kin(sys.argv[1])

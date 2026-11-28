@@ -48,6 +48,7 @@ import (
 	"nome/registry"
 	"nome/resources"
 	"nome/respack"
+	"nome/segreg"
 	"nome/settings"
 	"nome/srcset"
 	"nome/ua"
@@ -580,11 +581,33 @@ func (c *Config) Hyphenation(tag, format string, dictionary []byte) error {
 	return nil
 }
 
+// Segmentation registers a segmentation dictionary for a BCP 47 language
+// tag (SPEC 5.3, B14/B15): the word list Southeast Asian line breaking splits
+// a run of Thai, Lao, Khmer or Myanmar by, in ICU's open format `icu` (the
+// brkitr dictionary sources -- `laodict.txt`, `khmerdict.txt`,
+// `burmesedict.txt`, `thaidict.txt` -- one word a line, `#` comments). Kin
+// packs it at this call; what it cannot hold is refused here with the reason,
+// and the config is unchanged. The script is the words'; the last dictionary
+// registered for a script answers its runs, a Thai one before the built-in
+// one. A later registration for the same tag replaces the earlier one. The
+// library never fetches one: a run no dictionary answers is not divided, and
+// `Projection.MissingSegmentation` says so.
+func (c *Config) Segmentation(tag, format string, words []byte) error {
+	if c.hyph == nil {
+		c.hyph = port.NewCells()
+	}
+	msg := port.NewBytes()
+	if segreg.SrRegister(c.hyph, []byte(tag), []byte(format), words, msg) != 1 {
+		return errors.New(string(msg.V))
+	}
+	return nil
+}
+
 // Pack registers a resource pack (SPEC 5.3 "Resource packs", B15): one
 // file -- `nome-pack-NAME.nomepack`, a nome release artifact, or what
 // `nome resources fetch NAME` assembles -- carrying a language's or a
 // region's hyphenation dictionaries (each as `Hyphenation` registers one, for
-// its tag), its pack fonts (each as `FontPack` registers one) and their
+// its tag), its segmentation dictionaries (as `Segmentation` does), its pack fonts (each as `FontPack` registers one) and their
 // licence notices. Kin checks the whole pack before anything is registered:
 // a malformed pack, a dictionary nome cannot read or a face that is not the
 // pinned one is an error naming it, and the config is then unchanged. A

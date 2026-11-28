@@ -1,0 +1,19 @@
+D1373 vs 0fd27164 (main, D1371), five interleaved rounds (order alternating), driver-go --stage=render, CPU s (children user+sys), on a loaded machine (load 9-16 on 10 cores). small60 = bench/path10x/smalldoc.py 0..59, book12 = kin/scripts/benchbook.py 12, thai600 = 600 Thai paragraphs of 30 thaidict.txt words each (NotoSansThaiSubset.ttf 16px/1.6, seed 1370), khmer600 = 600 Khmer paragraphs of 30 khmerdict.txt words (NotoSansKhmerSubset.ttf, seed 1372); head+km registers nome-pack-segmentation-km by NOME_PACKS (registration inside the timing).
+small60 base: min 1.577 median 1.631  1.598 1.655 1.577 1.631 1.759
+small60 head: min 1.618 median 1.711  1.641 1.711 1.618 1.715 1.730
+small60 outputs identical (base, head): True
+book12 base: min 0.870 median 0.904  0.899 0.940 0.930 0.904 0.870
+book12 head: min 0.875 median 0.891  0.875 0.898 0.891 0.947 0.884
+book12 outputs identical (base, head): True
+thai600 base: min 0.484 median 0.500  0.499 0.484 0.500 0.511 0.541
+thai600 head: min 0.412 median 0.435  0.426 0.412 0.435 0.450 0.457
+thai600 outputs identical (base, head): False
+khmer600 base: min 0.796 median 0.828  0.828 0.797 0.833 0.902 0.796
+khmer600 head: min 0.782 median 0.823  0.791 0.782 0.823 0.878 0.859
+khmer600 head+km: min 0.953 median 0.983  0.984 0.953 0.983 0.973 1.005
+khmer600 outputs identical (base, head): True
+small60, five more rounds:
+small60 base: min 1.593 median 1.735  1.828 1.796 1.735 1.709 1.593
+small60 head: min 1.565 median 1.804  1.804 1.837 1.878 1.740 1.565
+Registration alone (a one-word page, min of five): none 0.006, segmentation-lo 0.017, segmentation-km 0.039, segmentation-my 0.024 s a process.
+Small documents and the book are within the noise (outputs identical; the two small60 runs put head 2.6% above and 1.8% below base at the minimum). Thai is 15% faster at the minimum: ICU's greedy engine probes a few positions a word where D1371's DP probed every reachable character and length (outputs differ by design: the port's splits, and words with ฒ found). Khmer without its list renders as before (identical); with it 0.953 vs 0.782: about 0.03 s of registration and 0.14 s of segmenting and setting the many more lines it now breaks into.

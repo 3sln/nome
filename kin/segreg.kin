@@ -1,0 +1,390 @@
+;; B14/B15: SEGMENTATION DICTIONARIES AN EMBEDDER REGISTERS (Lao, Khmer,
+;; Myanmar, or a Thai one before the built-in).
+;;
+;; THE LIBRARY NEVER FETCHES. An embedder hands a word list's bytes to its
+;; config for a language tag (`Config.Segmentation(tag, "icu", bytes)` and its
+;; siblings, or a resource pack's entry of kind 4), in ICU's open format --
+;; the brkitr dictionary sources `thaidict.txt`, `laodict.txt`,
+;; `khmerdict.txt`, `burmesedict.txt`: UTF-8, a leading BOM allowed, one word
+;; a line (split at `\n`, white space stripped), `#` comments -- and this
+;; module packs it into the six-bit units kin/scripts/segdict.py lays out for
+;; the built-in Thai table, so registering ICU's `thaidict.txt` gives the
+;; built-in units unit for unit (`bb engine` checks it, and pins what the
+;; three others pack to).
+;;
+;; THE SCRIPT is the one of the first word whose characters are all one
+;; script's segmented letters (`sg-script`); a word with any other character
+;; can never match a run of that script and is left out, as the generator
+;; leaves it out. Refused, with the reason: a malformed tag, a format other
+;; than `icu`, bytes that are not UTF-8, no word in a script nome segments,
+;; more than 124 distinct characters, a word of more than 128.
+;;
+;; THE RECORD goes into the hyphenation registry (`nome.hyphenreg`'s list,
+;; the config's one registry) as [size tag-length tag... 0 script 0 0
+;; unit-count units...]: a left minimum of 0, which no hyphenation dictionary
+;; has, marks it, `hr-pack` writes its directory record with levels 3 (which
+;; no hyphenation lookup finds) and the script in the right-min byte, and
+;; `nome.segment`'s `sg-dict` reads it there. A later registration for the
+;; same tag replaces the earlier one; the last one registered for a script
+;; answers that script's runs.
+(ns nome.segreg
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-cells new-bytes bytes-push bytes-len bytes-at
+                               bytes-blob]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set cells-fill
+                               cells-append blob-len blob-u8 hyphenation-pack]]
+            [nome.hyphenreg :refer [hr-tag hr-white hr-decode]]
+            [nome.segment :refer [sg-script sg-dict]]
+            [nome.dom :refer [node-count node-at nf-kind nk-text nf-start nf-span]]
+            [kin.lang :refer [defdata defn return let set while if comment do
+                              and or + - * < > <= >= == != quot rem]]))
+
+(defdata sr-phrases
+  :emitter nome.lang/phrases
+  :data ["segmentation dictionary `"
+         "`: "
+         "the format is not one nome reads: say icu (ICU's word list, one word a line, as ICU's brkitr dictionaries are written)"
+         "the language tag is not a well-formed BCP 47 tag (subtags of 1 to 8 letters or digits separated by -, the first of 2 to 8 letters or the private-use x)"
+         "the bytes are not UTF-8 at byte "
+         "no word is in a script nome segments (Thai, Lao, Khmer or Myanmar)"
+         "the words use more than 124 distinct characters, which nome's units cannot hold"
+         "a word is longer than 128 characters (line "
+         ")"
+         ", "
+         "; and more"]
+  :accessors {^I32 sr-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 sr-p-prefix [] (return 0))
+(defn ^I32 sr-p-colon [] (return 1))
+(defn ^I32 sr-p-format [] (return 2))
+(defn ^I32 sr-p-tag [] (return 3))
+(defn ^I32 sr-p-utf8 [] (return 4))
+(defn ^I32 sr-p-script [] (return 5))
+(defn ^I32 sr-p-alphabet [] (return 6))
+(defn ^I32 sr-p-long [] (return 7))
+(defn ^I32 sr-p-close [] (return 8))
+(defn ^I32 sr-p-comma [] (return 9))
+(defn ^I32 sr-p-more [] (return 10))
+
+(defn ^I32 sr-say [^:mut ^Bytes out ^I32 k]
+  (let [^I32 start (sr-phrase-at 0 (+ 1 (* k 2)))
+        ^I32 n (sr-phrase-at 0 (+ 2 (* k 2)))
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (bytes-push out (sr-phrase-at 0 (+ start i)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 sr-say-int [^:mut ^Bytes out ^I32 v]
+  (if (>= v 10) (sr-say-int out (quot v 10)))
+  (bytes-push out (+ 48 (- v (* 10 (quot v 10)))))
+  (return 0))
+
+(defn ^:pub ^I32 sr-icu [] (return 1))
+
+(defn ^:pub ^I32 sr-format [^Blob name]
+  (comment "1 for `icu` (any ASCII case), else -1.")
+  (if (!= (blob-len name) 3) (return -1))
+  (let [^I32 a (blob-u8 name 0) ^I32 b (blob-u8 name 1) ^I32 c (blob-u8 name 2)]
+    (if (and (or (== a 105) (== a 73)) (and (or (== b 99) (== b 67)) (or (== c 117) (== c 85))))
+      (return 1)))
+  (return -1))
+
+;; ------------------------------------------------------------- the words
+
+(defn ^I32 sr-min [^I32 a ^I32 b]
+  (if (< a b) (return a))
+  (return b))
+
+(defn ^I32 sr-less [^Cells pool ^Cells at ^Cells lens ^I32 x ^I32 y]
+  (comment "1 when word `x`'s units sort before word `y`'s (a tuple order).")
+  (let [^I32 xa (cells-at at x) ^I32 ya (cells-at at y) ^I32 xn (cells-at lens x)
+        ^I32 yn (cells-at lens y) ^:mut ^I32 i 0]
+    (while (and (< i xn) (< i yn))
+      (let [^I32 u (cells-at pool (+ xa i)) ^I32 v (cells-at pool (+ ya i))]
+        (if (< u v) (return 1))
+        (if (> u v) (return 0))
+        (set i (+ i 1))))
+    (if (< xn yn) (return 1))
+    (return 0)))
+
+(defn ^I32 sr-same [^Cells pool ^Cells at ^Cells lens ^I32 x ^I32 y]
+  (if (!= (cells-at lens x) (cells-at lens y)) (return 0))
+  (let [^:mut ^I32 i 0 ^I32 n (cells-at lens x)]
+    (while (< i n)
+      (do (if (!= (cells-at pool (+ (cells-at at x) i)) (cells-at pool (+ (cells-at at y) i)))
+            (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 sr-sort [^Cells pool ^Cells at ^Cells lens ^:mut ^Cells order]
+  (comment "`order` 0..n-1 sorted by the words' units: a bottom-up merge sort,")
+  (comment "stable.")
+  (let [^I32 n (cells-len at) ^Cells other (new-cells) ^:mut ^I32 width 1 ^:mut ^I32 i 0]
+    (cells-drop order 0)
+    (while (< i n) (do (cells-push order i) (set i (+ i 1))))
+    (cells-fill other n 0)
+    (while (< width n)
+      (let [^:mut ^I32 lo 0]
+        (while (< lo n)
+          (let [^I32 mid (sr-min (+ lo width) n) ^I32 hi (sr-min (+ lo (* 2 width)) n)
+                ^:mut ^I32 p lo ^:mut ^I32 q mid ^:mut ^I32 o lo]
+            (while (< o hi)
+              (do (if (and (< p mid)
+                           (or (>= q hi)
+                               (== (sr-less pool at lens (cells-at order q) (cells-at order p)) 0)))
+                    (do (cells-set other o (cells-at order p)) (set p (+ p 1)))
+                    (do (cells-set other o (cells-at order q)) (set q (+ q 1))))
+                  (set o (+ o 1))))
+            (set lo hi)))
+        (set i 0)
+        (while (< i n) (do (cells-set order i (cells-at other i)) (set i (+ i 1))))
+        (set width (* width 2))))
+    (return n)))
+
+(defn ^I32 sr-push-be [^:mut ^Cells out ^I32 v ^I32 n]
+  (let [^:mut ^I32 k (- n 1)]
+    (while (>= k 0)
+      (let [^:mut ^I32 d v ^:mut ^I32 j 0]
+        (while (< j k) (do (set d (quot d 256)) (set j (+ j 1))))
+        (cells-push out (rem d 256))
+        (set k (- k 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 sr-pack [^Blob source ^:mut ^Cells out ^:mut ^Bytes why]
+  (comment "The word list as the units `nome.segment` reads (its layout is")
+  (comment "there): its script, or 0 with the reason in `why`.")
+  (cells-drop out 0)
+  (let [^Cells cps (new-cells) ^:mut ^I32 from 0 ^:mut ^I32 script 0
+        ^Cells wat (new-cells) ^Cells wlen (new-cells)
+        ^:mut ^I32 ls 0 ^:mut ^I32 line 1]
+    (if (>= (blob-len source) 3)
+      (if (and (== (blob-u8 source 0) 239) (and (== (blob-u8 source 1) 187) (== (blob-u8 source 2) 191)))
+        (set from 3)))
+    (let [^I32 bad (hr-decode source from 0 cps)]
+      (if (>= bad 0)
+        (do (sr-say why (sr-p-utf8)) (sr-say-int why bad) (return 0))))
+    (comment "The lines, stripped; a comment or an empty line is no word.")
+    (while (<= ls (cells-len cps))
+      (let [^:mut ^I32 le ls ^:mut ^I32 a ls ^:mut ^I32 z 0]
+        (while (and (< le (cells-len cps)) (!= (cells-at cps le) 10)) (set le (+ le 1)))
+        (set z le)
+        (while (and (< a z) (== (hr-white (cells-at cps a)) 1)) (set a (+ a 1)))
+        (while (and (> z a) (== (hr-white (cells-at cps (- z 1))) 1)) (set z (- z 1)))
+        (if (and (> z a) (!= (cells-at cps a) 35))
+          (let [^I32 first (sg-script (cells-at cps a)) ^:mut ^I32 same 1 ^:mut ^I32 c a]
+            (while (< c z)
+              (do (if (!= (sg-script (cells-at cps c)) first) (set same 0))
+                  (set c (+ c 1))))
+            (if (and (== script 0) (and (== same 1) (> first 0))) (set script first))
+            (if (and (> script 0) (and (== same 1) (== first script)))
+              (do (if (> (- z a) 128)
+                    (do (sr-say why (sr-p-long)) (sr-say-int why line) (sr-say why (sr-p-close))
+                        (return 0)))
+                  (cells-push wat a) (cells-push wlen (- z a))))))
+        (set line (+ line 1))
+        (set ls (+ le 1))))
+    (if (== script 0) (do (sr-say why (sr-p-script)) (return 0)))
+    (comment "The characters by how often the words use them, ties by code")
+    (comment "point: the first 62 one unit each, the rest 63 and a rank.")
+    (let [^:mut ^I32 lo 1114111 ^:mut ^I32 hi 0 ^:mut ^I32 w 0 ^I32 nw (cells-len wat)
+          ^Cells count (new-cells) ^Cells chars (new-cells) ^Cells code (new-cells)]
+      (while (< w nw)
+        (let [^:mut ^I32 j 0]
+          (while (< j (cells-at wlen w))
+            (let [^I32 cp (cells-at cps (+ (cells-at wat w) j))]
+              (if (< cp lo) (set lo cp))
+              (if (> cp hi) (set hi cp))
+              (set j (+ j 1))))
+          (set w (+ w 1))))
+      (cells-fill count (+ (- hi lo) 1) 0)
+      (cells-fill code (+ (- hi lo) 1) 0)
+      (set w 0)
+      (while (< w nw)
+        (let [^:mut ^I32 j2 0]
+          (while (< j2 (cells-at wlen w))
+            (let [^I32 k (- (cells-at cps (+ (cells-at wat w) j2)) lo)]
+              (if (== (cells-at count k) 0) (cells-push chars k))
+              (cells-set count k (+ (cells-at count k) 1))
+              (set j2 (+ j2 1))))
+          (set w (+ w 1))))
+      (if (> (cells-len chars) 124) (do (sr-say why (sr-p-alphabet)) (return 0)))
+      (comment "Rank: a selection by count, then code point.")
+      (let [^:mut ^I32 r 0 ^I32 nc (cells-len chars)]
+        (while (< r nc)
+          (let [^:mut ^I32 best r ^:mut ^I32 q (+ r 1)]
+            (while (< q nc)
+              (let [^I32 cq (cells-at count (cells-at chars q)) ^I32 cb (cells-at count (cells-at chars best))]
+                (if (or (> cq cb) (and (== cq cb) (< (cells-at chars q) (cells-at chars best))))
+                  (set best q))
+                (set q (+ q 1))))
+            (let [^I32 t (cells-at chars r)]
+              (cells-set chars r (cells-at chars best))
+              (cells-set chars best t))
+            (if (< r 62)
+              (cells-set code (cells-at chars r) (+ r 1))
+              (cells-set code (cells-at chars r) (+ 64 (- r 62))))
+            (set r (+ r 1)))))
+      (comment "The words as units, sorted, each once, front-coded by 16.")
+      (let [^Cells pool (new-cells) ^Cells uat (new-cells) ^Cells ulen (new-cells)
+            ^Cells order (new-cells) ^Cells stream (new-cells) ^Cells blocks (new-cells)
+            ^:mut ^I32 v 0 ^:mut ^I32 kept 0 ^:mut ^I32 prev -1]
+        (while (< v nw)
+          (let [^I32 start (cells-len pool) ^:mut ^I32 j3 0]
+            (while (< j3 (cells-at wlen v))
+              (let [^I32 u (cells-at code (- (cells-at cps (+ (cells-at wat v) j3)) lo))]
+                (if (< u 63)
+                  (cells-push pool u)
+                  (do (cells-push pool 63) (cells-push pool (- u 63))))
+                (set j3 (+ j3 1))))
+            (cells-push uat start)
+            (cells-push ulen (- (cells-len pool) start))
+            (set v (+ v 1))))
+        (sr-sort pool uat ulen order)
+        (set v 0)
+        (while (< v nw)
+          (let [^I32 x (cells-at order v)]
+            (if (or (< prev 0) (== (sr-same pool uat ulen prev x) 0))
+              (let [^I32 xa (cells-at uat x) ^I32 xn (cells-at ulen x)]
+                (if (== (rem kept 16) 0)
+                  (do (cells-push blocks (cells-len stream))
+                      (cells-append stream pool xa xn))
+                  (let [^:mut ^I32 shared 0 ^I32 pa (cells-at uat prev) ^I32 pn (cells-at ulen prev)]
+                    (while (and (< shared 63)
+                                (and (< shared pn)
+                                     (and (< shared xn)
+                                          (== (cells-at pool (+ pa shared)) (cells-at pool (+ xa shared))))))
+                      (set shared (+ shared 1)))
+                    (cells-push stream shared)
+                    (cells-append stream pool (+ xa shared) (- xn shared))))
+                (cells-push stream 0)
+                (set kept (+ kept 1))
+                (set prev x)))
+            (set v (+ v 1))))
+        (comment "The header, the code table, the blocks, the units.")
+        (cells-push out script)
+        (sr-push-be out lo 3)
+        (sr-push-be out (+ (- hi lo) 1) 2)
+        (sr-push-be out (cells-len blocks) 4)
+        (sr-push-be out (cells-len stream) 4)
+        (cells-append out code 0 (cells-len code))
+        (let [^:mut ^I32 b 0]
+          (while (< b (cells-len blocks))
+            (do (sr-push-be out (cells-at blocks b) 4) (set b (+ b 1)))))
+        (cells-append out stream 0 (cells-len stream))
+        (return script)))))
+
+(defn ^I32 sr-same-tag [^Cells list ^I32 at ^Cells tag]
+  (let [^I32 n (cells-at list (+ at 1)) ^:mut ^I32 i 0]
+    (if (!= n (cells-len tag)) (return 0))
+    (while (< i n)
+      (do (if (!= (cells-at list (+ (+ at 2) i)) (cells-at tag i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 sr-segmentation-record [^Cells list ^I32 at]
+  (comment "1 when the registry record at `at` is a segmentation dictionary.")
+  (if (== (cells-at list (+ (+ at 2) (cells-at list (+ at 1)))) 0) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 sr-register [^:mut ^Cells list ^Blob tag ^Blob format ^Blob source
+                              ^:mut ^Bytes msg]
+  (comment "Registers a segmentation dictionary for `tag` in `list`, the")
+  (comment "config's registry, replacing one registered for the same tag: 1, or")
+  (comment "0 with the refusal in words in `msg` and `list` as it was.")
+  (let [^Cells lower (new-cells) ^Bytes why (new-bytes) ^Cells units (new-cells)
+        ^:mut ^I32 failed 0 ^:mut ^I32 script 0]
+    (if (== (hr-tag tag lower) 0)
+      (do (sr-say why (sr-p-tag)) (set failed 1)))
+    (if (== failed 0)
+      (if (< (sr-format format) 0)
+        (do (sr-say why (sr-p-format)) (set failed 1))))
+    (if (== failed 0)
+      (do (set script (sr-pack source units why))
+          (if (== script 0) (set failed 1))))
+    (if (== failed 1)
+      (let [^:mut ^I32 b 0 ^:mut ^I32 w 0]
+        (sr-say msg (sr-p-prefix))
+        (while (< b (blob-len tag)) (do (bytes-push msg (blob-u8 tag b)) (set b (+ b 1))))
+        (sr-say msg (sr-p-colon))
+        (while (< w (bytes-len why))
+          (do (bytes-push msg (bytes-at why w)) (set w (+ w 1))))
+        (return 0)))
+    (comment "Drop a segmentation dictionary already registered for the tag.")
+    (let [^Cells kept (new-cells) ^:mut ^I32 at 0]
+      (while (< at (cells-len list))
+        (let [^I32 size (cells-at list at)]
+          (if (or (== (sr-segmentation-record list at) 0) (== (sr-same-tag list at lower) 0))
+            (cells-append kept list at (+ size 1)))
+          (set at (+ (+ at size) 1))))
+      (cells-drop list 0)
+      (cells-append list kept 0 (cells-len kept)))
+    (let [^I32 tn (cells-len lower) ^I32 un (cells-len units)]
+      (cells-push list (+ (+ (+ 1 tn) 5) un))
+      (cells-push list tn)
+      (cells-append list lower 0 tn)
+      (cells-push list 0)
+      (cells-push list script)
+      (cells-push list 0)
+      (cells-push list 0)
+      (cells-push list un)
+      (cells-append list units 0 un))
+    (return 1)))
+
+(defn ^:pub ^I32 sr-units [^Cells list ^Blob tag ^:mut ^Cells out]
+  (comment "The units registered for `tag`'s segmentation onto `out`, for a")
+  (comment "gate comparing them with the generator's; how many.")
+  (let [^Cells lower (new-cells) ^:mut ^I32 at 0]
+    (hr-tag tag lower)
+    (while (< at (cells-len list))
+      (let [^I32 size (cells-at list at) ^I32 tn (cells-at list (+ at 1))]
+        (if (and (== (sr-segmentation-record list at) 1) (== (sr-same-tag list at lower) 1))
+          (let [^I32 u (+ (+ at 2) (+ tn 4))]
+            (cells-append out list (+ u 1) (cells-at list u))
+            (return (cells-at list u))))
+        (set at (+ (+ at size) 1)))))
+  (return 0))
+
+;; ------------------------------------------------------------- the warning
+
+(defn ^I32 sr-tag [^:mut ^Bytes out ^I32 script]
+  (comment "The language a script's dictionary is fetched for: lo, km, my.")
+  (if (== script 2) (do (bytes-push out 108) (bytes-push out 111)))
+  (if (== script 3) (do (bytes-push out 107) (bytes-push out 109)))
+  (if (== script 4) (do (bytes-push out 109) (bytes-push out 121)))
+  (if (== script 1) (do (bytes-push out 116) (bytes-push out 104)))
+  (return 0))
+
+(defn ^:pub ^I32 sr-missing [^Cells nodes ^Cells text ^:mut ^Bytes out]
+  (comment "B15's warning for segmentation: the languages whose script the")
+  (comment "document's text has a run of and no dictionary answers -- broken")
+  (comment "only where UAX #14 or `overflow-wrap` lets it -- as `lo, km` in")
+  (comment "the order the text first has them. Thai is built in, so never")
+  (comment "missing. The registry is read from the port only when one of the")
+  (comment "three appears. Answers how many.")
+  (let [^I32 n (node-count nodes) ^Cells seen (new-cells) ^:mut ^I32 e 0]
+    (cells-fill seen 5 0)
+    (while (< e n)
+      (do (if (== (node-at nodes e (nf-kind)) (nk-text))
+            (let [^:mut ^I32 i (node-at nodes e (nf-start))
+                  ^I32 end (+ (node-at nodes e (nf-start)) (node-at nodes e (nf-span)))]
+              (while (< i end)
+                (let [^I32 s (sg-script (cells-at text i))]
+                  (if (> s 1)
+                    (if (== (cells-at seen s) 0)
+                      (do (cells-set seen s (+ 1 (cells-at seen 0)))
+                          (cells-set seen 0 (+ 1 (cells-at seen 0))))))
+                  (set i (+ i 1))))))
+          (set e (+ e 1))))
+    (if (== (cells-at seen 0) 0) (return 0))
+    (let [^Blob reg (hyphenation-pack) ^Cells dd (new-cells) ^:mut ^I32 rank 1 ^:mut ^I32 count 0]
+      (while (<= rank (cells-at seen 0))
+        (let [^:mut ^I32 s2 2]
+          (while (<= s2 4)
+            (do (if (== (cells-at seen s2) rank)
+                  (if (== (sg-dict reg s2 dd) 0)
+                    (do (if (> count 0) (sr-say out (sr-p-comma)))
+                        (sr-tag out s2)
+                        (set count (+ count 1)))))
+                (set s2 (+ s2 1))))
+          (set rank (+ rank 1))))
+      (return count))))

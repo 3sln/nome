@@ -2529,6 +2529,14 @@ public final class Hyphenreg {
         }
         return 1;
     }
+    public static int hrSegRecord(nome.Port.Cells list, int at) {
+        // 1 when record `at` is a segmentation dictionary (`nome.segreg`):
+        // its left minimum is 0, which no hyphenation dictionary's is.
+        if (nome.Port.cellsAt(list, (at + 2) + nome.Port.cellsAt(list, at + 1)) == 0) {
+            return 1;
+        }
+        return 0;
+    }
     public static int hrRegister(nome.Port.Cells list, byte[] tag, byte[] format, byte[] source, nome.Port.Bytes msg) {
         // Registers a dictionary for `tag` in `list`, the config's registry,
         // replacing one registered for the same tag: 1, or 0 with the
@@ -2602,7 +2610,7 @@ public final class Hyphenreg {
         int at = 0;
         while (at < nome.Port.cellsLen(list)) {
             int size = nome.Port.cellsAt(list, at);
-            if (hrSameTag(list, at, lower) == 0) {
+            if ((hrSameTag(list, at, lower) == 0) || (hrSegRecord(list, at) == 1)) {
                 nome.Port.cellsAppend(kept, list, at, size + 1);
             }
             at = (at + size) + 1;
@@ -2654,7 +2662,7 @@ public final class Hyphenreg {
         while (at < nome.Port.cellsLen(list)) {
             int size = nome.Port.cellsAt(list, at);
             int tn = nome.Port.cellsAt(list, at + 1);
-            if (hrSameTag(list, at, lower) == 1) {
+            if ((hrSameTag(list, at, lower) == 1) && (hrSegRecord(list, at) == 0)) {
                 int u = (at + 2) + (tn + 4);
                 nome.Port.cellsAppend(out, list, u + 1, nome.Port.cellsAt(list, u));
                 return nome.Port.cellsAt(list, u);
@@ -2732,6 +2740,10 @@ public final class Hyphenreg {
                 lv = 1;
                 cl = nome.Port.cellsAt(list, e1 + 1);
                 cr = nome.Port.cellsAt(list, e1 + 2);
+            }
+            // A segmentation dictionary's record: levels 3, found by no tag.
+            if (nome.Port.cellsAt(list, m) == 0) {
+                lv = 3;
             }
             hrPutBe32(out, trieAt);
             hrPutBe32(out, tagAt);

@@ -5,12 +5,13 @@
     python3 tools/resource_packs.py list
 
 A pack is one file, `nome-pack-NAME.nomepack`, in the format kin/respack.kin
-documents and reads: the pack's hyphenation dictionaries (each the upstream
-file exactly as `release/resources.tsv` pins it, registered for the tag
-packs.json gives), its pack fonts (the pinned faces of
+documents and reads: the pack's hyphenation dictionaries and segmentation
+word lists (each the upstream file exactly as `release/resources.tsv` pins
+it, registered for the tag packs.json gives), its pack fonts (the pinned faces of
 release/font-packs.json) and the licence notices for both. The bytes are a
 function of the pinned members alone, so a pack's SHA-256 is pinned in the
-catalogue beside them.
+catalogue beside them. A pack with a word list is version 2 (kind 4
+entries); every other pack stays version 1, byte for byte what it was.
 
 Members come from the vendored copies under test/ when their digests match,
 else from `.cache/resource-packs/<sha256>`, else (unless --offline) from
@@ -22,8 +23,8 @@ import argparse, hashlib, json, subprocess, sys
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / '.cache/resource-packs'
-VENDORED = [ROOT / 'test/hyphen', ROOT / 'test/fonts']
-KINDS = {'hyphenation': 1, 'font': 2, 'notice': 3}
+VENDORED = [ROOT / 'test/hyphen', ROOT / 'test/fonts', ROOT / 'test/segment']
+KINDS = {'hyphenation': 1, 'font': 2, 'notice': 3, 'segmentation': 4}
 
 
 def catalogue():
@@ -91,6 +92,10 @@ def members(name, rows=None, defs=None):
         r = rows[rid]
         assert r['kind'] == 'hyphenation' and r['use'] == 'ship', (name, rid)
         out.append(('hyphenation', tag, r['format'], r))
+    for tag, rid in spec.get('segmentation', []):
+        r = rows[rid]
+        assert r['kind'] == 'segmentation' and r['use'] == 'ship', (name, rid)
+        out.append(('segmentation', tag, r['format'], r))
     for font in spec.get('fonts', []):
         r = rows['font/' + font]
         assert r['use'] == 'ship', (name, font)
@@ -104,7 +109,7 @@ def notices(name, ms, offline):
     fonts = json.loads((ROOT / 'release/font-packs.json').read_text())
     seen, out = set(), []
     for kind, key, _, r in ms:
-        if kind == 'hyphenation':
+        if kind in ('hyphenation', 'segmentation'):
             local = defs['notices'].get(r['id'])
             if local:
                 if local in seen:
@@ -128,11 +133,11 @@ def notices(name, ms, offline):
 
 
 def write(name, offline=False, rows=None):
-    """The pack's bytes (kin/respack.kin's format, version 1)."""
+    """The pack's bytes (kin/respack.kin's format, version 1, or 2 with a word list)."""
     ms = members(name, rows)
     entries = [(KINDS[k], key, fmt, fetch(r['url'], r['bytes'], r['sha256'], offline)) for k, key, fmt, r in ms]
     entries += [(KINDS['notice'], key, '', data) for key, data in notices(name, ms, offline)]
-    out = bytearray(b'NOMEPACK\x01')
+    out = bytearray(b'NOMEPACK' + bytes([version(ms)]))
     out += bytes([len(name)]) + name.encode('ascii')
     out += len(entries).to_bytes(2, 'big')
     for kind, key, fmt, data in entries:
@@ -142,21 +147,25 @@ def write(name, offline=False, rows=None):
     return bytes(out)
 
 
+def version(ms):
+    return 2 if any(k == 'segmentation' for k, _, _, _ in ms) else 1
+
+
 def row(name, data, rows=None):
     """The pack's catalogue row (release/resources.tsv)."""
     ms = members(name, rows)
     tags = []
     for k, key, _, _ in ms:
-        if k == 'hyphenation' and key not in tags:
+        if k in ('hyphenation', 'segmentation') and key not in tags:
             tags.append(key)
     licences = []
     for _, _, _, r in ms:
         if r['licence'] not in licences:
             licences.append(r['licence'])
-    spec = '+'.join((f'{key}={r["id"]}' if k == 'hyphenation' else r['id']) for k, key, _, r in ms)
+    spec = '+'.join((f'{key}={r["id"]}' if k in ('hyphenation', 'segmentation') else r['id']) for k, key, _, r in ms)
     return dict(kind='pack', id='pack/' + name, tags=tags or [name], format='nomepack', bytes=len(data),
                 sha256=hashlib.sha256(data).hexdigest(), licence=' AND '.join(f'({x})' if ' ' in x else x for x in licences),
-                use='ship', version='nome pack v1', url='pack:' + spec)
+                use='ship', version=f'nome pack v{version(ms)}', url='pack:' + spec)
 
 
 def main():

@@ -5,48 +5,362 @@ use crate::nome::linebreak::*;
 use crate::nome::segthai::*;
 use crate::nome::wspace::*;
 
-pub fn sg_thai(cp: i32) -> i32 {
-    // A Thai letter, vowel, tone mark or sign of a segmented run
-    // (UAX #14 SA): U+0E01-0E3A, U+0E40-0E4E.
-    if (cp >= 3585) && (cp <= 3642) {
+pub fn sg_th() -> i32 {
+    return 1;
+}
+pub fn sg_lo() -> i32 {
+    return 2;
+}
+pub fn sg_km() -> i32 {
+    return 3;
+}
+pub fn sg_my() -> i32 {
+    return 4;
+}
+pub fn sg_script(cp: i32) -> i32 {
+    // Which script's run `cp` belongs to: 1 Thai (U+0E01-0E3A,
+    // U+0E40-0E4E), 2 Lao (U+0E81-0ECF, U+0EDC-0EDF), 3 Khmer
+    // (U+1780-17D3, U+17D7, U+17DC, U+17DD), 4 Myanmar (U+1000-103F,
+    // U+1050-108F, U+109A-109F, U+A9E0-A9EF, U+A9FA-A9FE, U+AA60-AA7F),
+    // else 0 -- each block's UAX #14 SA characters, not its digits or
+    // punctuation.
+    if cp < 3585 {
+        return 0;
+    }
+    if cp <= 3642 {
         return 1;
     }
-    if (cp >= 3648) && (cp <= 3662) {
+    if cp < 3648 {
+        return 0;
+    }
+    if cp <= 3662 {
+        return 1;
+    }
+    if cp < 3713 {
+        return 0;
+    }
+    if cp <= 3791 {
+        return 2;
+    }
+    if cp < 3804 {
+        return 0;
+    }
+    if cp <= 3807 {
+        return 2;
+    }
+    if cp < 4096 {
+        return 0;
+    }
+    if cp <= 4159 {
+        return 4;
+    }
+    if cp < 4176 {
+        return 0;
+    }
+    if cp <= 4239 {
+        return 4;
+    }
+    if cp < 4250 {
+        return 0;
+    }
+    if cp <= 4255 {
+        return 4;
+    }
+    if cp < 6016 {
+        return 0;
+    }
+    if cp <= 6099 {
+        return 3;
+    }
+    if (cp == 6103) || ((cp == 6108) || (cp == 6109)) {
+        return 3;
+    }
+    if cp < 43488 {
+        return 0;
+    }
+    if cp <= 43503 {
+        return 4;
+    }
+    if cp < 43514 {
+        return 0;
+    }
+    if cp <= 43518 {
+        return 4;
+    }
+    if cp < 43616 {
+        return 0;
+    }
+    if cp <= 43647 {
+        return 4;
+    }
+    return 0;
+}
+pub fn sg_thai(cp: i32) -> i32 {
+    // A Thai letter, vowel, tone mark or sign of a segmented run.
+    if sg_script(cp) == 1 {
         return 1;
     }
     return 0;
 }
 pub fn sg_has_thai(cps: &mut crate::port::Cells) -> i32 {
-    // 1 when the text has a character `sg-thai` segments.
+    // 1 when the text has a character any script's run holds.
     let mut c: i32 = 0;
     while c < crate::port::cells_len(cps) {
-        if sg_thai(crate::port::cells_at(cps, c)) == 1 {
+        if sg_script(crate::port::cells_at(cps, c)) > 0 {
             return 1;
         }
         c += 1;
     }
     return 0;
 }
-pub fn sg_may_end(cps: &mut crate::port::Cells, p: i32) -> i32 {
-    // Whether a Thai character cluster may end before character `p`
-    // (after `p - 1`).
-    let c: i32 = crate::port::cells_at(cps, p);
-    let b: i32 = crate::port::cells_at(cps, p - 1);
-    if (c == 3633) || ((c >= 3636) && (c <= 3642)) {
+pub fn sg_mark(cp: i32) -> i32 {
+    // A combining mark (General Category M) of a run: ICU's fMarkSet.
+    if cp < 3633 {
         return 0;
     }
-    if (c >= 3655) && (c <= 3662) {
+    if cp == 3633 {
+        return 1;
+    }
+    if (cp >= 3636) && (cp <= 3642) {
+        return 1;
+    }
+    if (cp >= 3655) && (cp <= 3662) {
+        return 1;
+    }
+    if cp == 3761 {
+        return 1;
+    }
+    if (cp >= 3764) && (cp <= 3772) {
+        return 1;
+    }
+    if (cp >= 3784) && (cp <= 3790) {
+        return 1;
+    }
+    if (cp >= 4139) && (cp <= 4158) {
+        return 1;
+    }
+    if (cp >= 4182) && (cp <= 4185) {
+        return 1;
+    }
+    if (cp >= 4190) && (cp <= 4192) {
+        return 1;
+    }
+    if (cp >= 4194) && (cp <= 4196) {
+        return 1;
+    }
+    if (cp >= 4199) && (cp <= 4205) {
+        return 1;
+    }
+    if (cp >= 4209) && (cp <= 4212) {
+        return 1;
+    }
+    if (cp >= 4226) && (cp <= 4237) {
+        return 1;
+    }
+    if cp == 4239 {
+        return 1;
+    }
+    if (cp >= 4250) && (cp <= 4253) {
+        return 1;
+    }
+    if (cp >= 6068) && (cp <= 6099) {
+        return 1;
+    }
+    if cp == 6109 {
+        return 1;
+    }
+    if cp == 43493 {
+        return 1;
+    }
+    if (cp >= 43643) && (cp <= 43645) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sg_begin(script: i32, cp: i32) -> i32 {
+    // ICU's fBeginWordSet: where a word may begin when text no word
+    // covers is skipped.
+    if script == 1 {
+        if (cp >= 3585) && (cp <= 3630) {
+            return 1;
+        }
+        if (cp >= 3648) && (cp <= 3652) {
+            return 1;
+        }
         return 0;
     }
-    if (c == 3632) || ((c == 3634) || ((c == 3635) || ((c == 3653) || (c == 3654)))) {
+    if script == 2 {
+        if (cp >= 3713) && (cp <= 3758) {
+            return 1;
+        }
+        if (cp == 3804) || (cp == 3805) {
+            return 1;
+        }
+        if (cp >= 3776) && (cp <= 3780) {
+            return 1;
+        }
         return 0;
     }
-    if (b >= 3648) && (b <= 3652) {
+    if script == 3 {
+        if (cp >= 6016) && (cp <= 6067) {
+            return 1;
+        }
         return 0;
+    }
+    if (cp >= 4096) && (cp <= 4138) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sg_end(script: i32, cp: i32) -> i32 {
+    // ICU's fEndWordSet: the run's letters but those no word ends on.
+    if sg_script(cp) != script {
+        return 0;
+    }
+    if script == 1 {
+        if (cp == 3633) || ((cp >= 3648) && (cp <= 3652)) {
+            return 0;
+        }
+        return 1;
+    }
+    if script == 2 {
+        if (cp >= 3776) && (cp <= 3780) {
+            return 0;
+        }
+        return 1;
+    }
+    if script == 3 {
+        if cp == 6098 {
+            return 0;
+        }
+        return 1;
     }
     return 1;
 }
-pub(crate) fn sg_encode(cps: &mut crate::port::Cells, from: i32, to: i32, mut units: &mut crate::port::Cells, mut ends: &mut crate::port::Cells) -> i32 {
+pub fn sg_may_end(cps: &mut crate::port::Cells, p: i32) -> i32 {
+    // Whether a cluster may end before character `p` (after `p - 1`):
+    // the header's rules, by the script of `p`'s run.
+    let c: i32 = crate::port::cells_at(cps, p);
+    let b: i32 = crate::port::cells_at(cps, p - 1);
+    let script: i32 = sg_script(c);
+    if sg_mark(c) == 1 {
+        return 0;
+    }
+    if script == 1 {
+        if (c == 3632) || ((c == 3634) || ((c == 3635) || ((c == 3653) || (c == 3654)))) {
+            return 0;
+        }
+        if (b >= 3648) && (b <= 3652) {
+            return 0;
+        }
+    }
+    if script == 2 {
+        if (c == 3760) || ((c == 3762) || ((c == 3763) || (c == 3782))) {
+            return 0;
+        }
+        if (b >= 3776) && (b <= 3780) {
+            return 0;
+        }
+    }
+    if script == 3 {
+        if b == 6098 {
+            return 0;
+        }
+    }
+    if script == 4 {
+        let mut q: i32 = p + 1;
+        if b == 4153 {
+            return 0;
+        }
+        while (q < crate::port::cells_len(cps)) && (crate::port::cells_at(cps, q) == 4151) {
+            q += 1;
+        }
+        if q < crate::port::cells_len(cps) {
+            if (crate::port::cells_at(cps, q) == 4154) || (crate::port::cells_at(cps, q) == 4153) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+pub(crate) fn sg_be(reg: &[u8], at: i32, n: i32) -> i32 {
+    let mut x: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        x = (x * 256) + crate::port::blob_u8(reg, at + i);
+        i += 1;
+    }
+    return x;
+}
+pub fn sg_dict(reg: &[u8], script: i32, mut dd: &mut crate::port::Cells) -> i32 {
+    // The dictionary for `script` into `dd`: the last registered for it,
+    // else the built-in Thai one for Thai. 1, or 0 when there is none.
+    crate::port::cells_drop(dd, 0);
+    let mut found: i32 = -1;
+    let mut k: i32 = 0;
+    let mut n: i32 = 0;
+    if crate::port::blob_len(reg) >= 4 {
+        n = sg_be(reg, 0, 4);
+    }
+    while k < n {
+        let rec: i32 = 4 + (16 * k);
+        if (crate::port::blob_u8(reg, rec + 13) == 3) && (crate::port::blob_u8(reg, rec + 10) == script) {
+            found = sg_be(reg, rec, 4);
+        }
+        k += 1;
+    }
+    if found >= 0 {
+        let codes: i32 = sg_be(reg, found + 4, 2);
+        let blocks: i32 = sg_be(reg, found + 6, 4);
+        let units: i32 = sg_be(reg, found + 10, 4);
+        let codes_at: i32 = found + 14;
+        let blocks_at: i32 = codes_at + codes;
+        crate::port::cells_push(dd, 1);
+        crate::port::cells_push(dd, blocks_at + (4 * blocks));
+        crate::port::cells_push(dd, blocks_at);
+        crate::port::cells_push(dd, units);
+        crate::port::cells_push(dd, blocks);
+        crate::port::cells_push(dd, sg_be(reg, found + 1, 3));
+        crate::port::cells_push(dd, codes_at);
+        crate::port::cells_push(dd, codes);
+        return 1;
+    }
+    if script != 1 {
+        return 0;
+    }
+    crate::port::cells_push(dd, 0);
+    crate::port::cells_push(dd, 0);
+    crate::port::cells_push(dd, 0);
+    crate::port::cells_push(dd, 128437);
+    crate::port::cells_push(dd, 1649);
+    crate::port::cells_push(dd, 3584);
+    crate::port::cells_push(dd, 0);
+    crate::port::cells_push(dd, 92);
+    return 1;
+}
+pub(crate) fn sg_at(reg: &[u8], dd: &mut crate::port::Cells, i: i32) -> i32 {
+    if crate::port::cells_at(dd, 0) == 0 {
+        return (SG_THAI_WORDS[(i) as usize] as i32) - 48;
+    }
+    return crate::port::blob_u8(reg, crate::port::cells_at(dd, 1) + i);
+}
+pub(crate) fn sg_block_at(reg: &[u8], dd: &mut crate::port::Cells, b: i32) -> i32 {
+    if crate::port::cells_at(dd, 0) == 0 {
+        return SG_THAI_BLOCKS[(b) as usize];
+    }
+    return sg_be(reg, crate::port::cells_at(dd, 2) + (4 * b), 4);
+}
+pub(crate) fn sg_code(reg: &[u8], dd: &mut crate::port::Cells, cp: i32) -> i32 {
+    let k: i32 = cp - crate::port::cells_at(dd, 5);
+    if (k < 0) || (k >= crate::port::cells_at(dd, 7)) {
+        return 0;
+    }
+    if crate::port::cells_at(dd, 0) == 0 {
+        return SG_THAI_CODES[(k) as usize];
+    }
+    return crate::port::blob_u8(reg, crate::port::cells_at(dd, 6) + k);
+}
+pub(crate) fn sg_encode(reg: &[u8], dd: &mut crate::port::Cells, cps: &mut crate::port::Cells, from: i32, to: i32, mut units: &mut crate::port::Cells, mut ends: &mut crate::port::Cells) -> i32 {
     // Characters `from` up to `to` as the dictionary's units, and after
     // each character how many units it has made.
     crate::port::cells_drop(units, 0);
@@ -54,8 +368,7 @@ pub(crate) fn sg_encode(cps: &mut crate::port::Cells, from: i32, to: i32, mut un
     crate::port::cells_push(ends, 0);
     let mut i: i32 = from;
     while i < to {
-        let k: i32 = crate::port::cells_at(cps, i) - 3584;
-        let u: i32 = SG_THAI_CODES[(k) as usize];
+        let u: i32 = sg_code(reg, dd, crate::port::cells_at(cps, i));
         // A character no word has is a unit no word has: 63 then 63.
         if u == 0 {
             crate::port::cells_push(units, 63);
@@ -64,7 +377,7 @@ pub(crate) fn sg_encode(cps: &mut crate::port::Cells, from: i32, to: i32, mut un
             crate::port::cells_push(units, u);
         } else {
             crate::port::cells_push(units, 63);
-            crate::port::cells_push(units, u - 64);
+            crate::port::cells_push(units, u - 63);
         }
         crate::port::cells_push(ends, crate::port::cells_len(units));
         i += 1;
@@ -72,7 +385,7 @@ pub(crate) fn sg_encode(cps: &mut crate::port::Cells, from: i32, to: i32, mut un
     return crate::port::cells_len(units);
 }
 pub(crate) fn sg_compare(word: &mut crate::port::Cells, s: &mut crate::port::Cells, upto: i32) -> i32 {
-    // `word` against the first `len` units of `s`: -1, 0 or 1.
+    // `word` against the first `upto` units of `s`: -1, 0 or 1.
     let mut i: i32 = 0;
     let wn: i32 = crate::port::cells_len(word);
     while (i < wn) && (i < upto) {
@@ -92,32 +405,32 @@ pub(crate) fn sg_compare(word: &mut crate::port::Cells, s: &mut crate::port::Cel
     }
     return 0;
 }
-pub(crate) fn sg_head(b: i32, mut word: &mut crate::port::Cells) -> i32 {
-    // Block `b`'s first word, whole.
+pub(crate) fn sg_head(reg: &[u8], dd: &mut crate::port::Cells, b: i32, mut word: &mut crate::port::Cells) -> i32 {
+    // Block `b`'s first word, whole; answers where the next starts.
     crate::port::cells_drop(word, 0);
-    let mut at: i32 = SG_THAI_BLOCKS[(b) as usize];
-    while ((SG_THAI_WORDS[(at) as usize] as i32) - 48) != 0 {
-        crate::port::cells_push(word, (SG_THAI_WORDS[(at) as usize] as i32) - 48);
+    let mut at: i32 = sg_block_at(reg, dd, b);
+    while sg_at(reg, dd, at) != 0 {
+        crate::port::cells_push(word, sg_at(reg, dd, at));
         at += 1;
     }
     return at + 1;
 }
-pub(crate) fn sg_next(at: i32, mut word: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sg_next(reg: &[u8], dd: &mut crate::port::Cells, at: i32, mut word: &mut crate::port::Cells) -> i32 {
     // The word after `word` in its block, front-coded at `at`; answers
     // where the one after it starts.
-    let shared: i32 = (SG_THAI_WORDS[(at) as usize] as i32) - 48;
+    let shared: i32 = sg_at(reg, dd, at);
     let mut p: i32 = at + 1;
     while crate::port::cells_len(word) > shared {
         crate::port::cells_drop(word, crate::port::cells_len(word) - 1);
     }
-    while ((SG_THAI_WORDS[(p) as usize] as i32) - 48) != 0 {
-        crate::port::cells_push(word, (SG_THAI_WORDS[(p) as usize] as i32) - 48);
+    while sg_at(reg, dd, p) != 0 {
+        crate::port::cells_push(word, sg_at(reg, dd, p));
         p += 1;
     }
     return p + 1;
 }
 pub(crate) fn sg_starts(word: &mut crate::port::Cells, s: &mut crate::port::Cells, upto: i32) -> i32 {
-    // 1 when `word` begins with the first `len` units of `s`.
+    // 1 when `word` begins with the first `upto` units of `s`.
     if crate::port::cells_len(word) < upto {
         return 0;
     }
@@ -130,149 +443,305 @@ pub(crate) fn sg_starts(word: &mut crate::port::Cells, s: &mut crate::port::Cell
     }
     return 1;
 }
-pub fn sg_probe(s: &mut crate::port::Cells, upto: i32, mut word: &mut crate::port::Cells) -> i32 {
-    // Whether the first `len` units of `s` are a word: 2 a word, 1 only
-    // the start of longer ones, 0 neither.
+pub(crate) fn sg_step(reg: &[u8], dd: &mut crate::port::Cells, mut cur: &mut crate::port::Cells, mut word: &mut crate::port::Cells) -> i32 {
+    // The word after `word` in the whole sorted list, `cur` being
+    // [block, where the next starts]: 1, or 0 past the last.
+    let b: i32 = crate::port::cells_at(cur, 0);
+    let at: i32 = crate::port::cells_at(cur, 1);
+    if at >= crate::port::cells_at(dd, 3) {
+        return 0;
+    }
+    if (b + 1) < crate::port::cells_at(dd, 4) {
+        if at == sg_block_at(reg, dd, b + 1) {
+            crate::port::cells_set(cur, 0, b + 1);
+            crate::port::cells_set(cur, 1, sg_head(reg, dd, b + 1, word));
+            return 1;
+        }
+    }
+    crate::port::cells_set(cur, 1, sg_next(reg, dd, at, word));
+    return 1;
+}
+pub fn sg_probe(reg: &[u8], dd: &mut crate::port::Cells, s: &mut crate::port::Cells, upto: i32, mut word: &mut crate::port::Cells) -> i32 {
+    // The first `upto` units of `s` against the dictionary, as a trie
+    // step answers: 0 no word starts so, 1 only longer words do, 2 a
+    // word no longer one starts with, 3 a word longer ones start with.
     let mut lo: i32 = 0;
-    let mut hi: i32 = 1649 - 1;
+    let mut hi: i32 = crate::port::cells_at(dd, 4) - 1;
+    let cur: &mut crate::port::Cells = &mut crate::port::Cells::new();
     // The last block whose head is at most the probe.
     while lo < hi {
         let mid: i32 = ((lo + hi) + 1) / 2;
-        sg_head(mid, word);
+        sg_head(reg, dd, mid, word);
         if sg_compare(word, s, upto) <= 0 {
             lo = mid;
         } else {
             hi = mid - 1;
         }
     }
-    let mut at: i32 = sg_head(lo, word);
-    let mut k: i32 = 1;
-    let blocks: i32 = 1649;
+    crate::port::cells_push(cur, lo);
+    crate::port::cells_push(cur, sg_head(reg, dd, lo, word));
     while sg_compare(word, s, upto) < 0 {
-        if k < 16 {
-            if at < 128437 {
-                at = sg_next(at, word);
-                k += 1;
-            } else {
-                return 0;
-            }
-        } else if (lo + 1) < blocks {
-            sg_head(lo + 1, word);
-            k = 17;
-        } else {
+        if sg_step(reg, dd, cur, word) == 0 {
             return 0;
         }
     }
     if sg_compare(word, s, upto) == 0 {
+        if sg_step(reg, dd, cur, word) == 0 {
+            return 2;
+        }
+        if sg_starts(word, s, upto) == 1 {
+            return 3;
+        }
         return 2;
     }
     return sg_starts(word, s, upto);
 }
-pub fn sg_words_at(cps: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells) -> i32 {
-    // The lengths, in characters, of every dictionary word that starts
-    // at `from` and ends by `to`, shortest first.
+pub fn sg_matches(reg: &[u8], dd: &mut crate::port::Cells, cps: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells, mut s: &mut crate::port::Cells, mut ends: &mut crate::port::Cells, mut word: &mut crate::port::Cells) -> i32 {
+    // ICU's `BytesDictionaryMatcher::matches` at `from`, the run ending
+    // at `to`: `out` gets the characters read (ICU's `prefix`) and then
+    // the lengths of the words that start there, shortest first, at most
+    // 20. Answers how many words.
     crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, 0);
+    let mut stop: i32 = to;
+    let mut k: i32 = 1;
+    let mut going: i32 = 1;
+    let mut count: i32 = 0;
+    if (stop - from) > 128 {
+        stop = from + 128;
+    }
+    sg_encode(reg, dd, cps, from, stop, s, ends);
+    while (going == 1) && (k <= (stop - from)) {
+        let found: i32 = sg_probe(reg, dd, s, crate::port::cells_at(ends, k), word);
+        crate::port::cells_set(out, 0, k);
+        if found >= 2 {
+            if count < 20 {
+                crate::port::cells_push(out, k);
+            }
+            count += 1;
+        }
+        if (found == 0) || (found == 2) {
+            going = 0;
+        }
+        k += 1;
+    }
+    return crate::port::cells_len(out) - 1;
+}
+pub(crate) fn sg_cand(reg: &[u8], dd: &mut crate::port::Cells, cps: &mut crate::port::Cells, end: i32, mut slots: &mut crate::port::Cells, slot: i32, at: i32, mut tmp: &mut crate::port::Cells, mut s: &mut crate::port::Cells, mut ends: &mut crate::port::Cells, mut word: &mut crate::port::Cells) -> i32 {
+    // PossibleWord::candidates for slot `slot` at `at`: how many words.
+    let base: i32 = (slot % 3) * 25;
+    if crate::port::cells_at(slots, base) != at {
+        let c: i32 = sg_matches(reg, dd, cps, at, end, tmp, s, ends, word);
+        let mut i: i32 = 0;
+        crate::port::cells_set(slots, base, at);
+        crate::port::cells_set(slots, base + 1, c);
+        crate::port::cells_set(slots, base + 2, crate::port::cells_at(tmp, 0));
+        while i < c {
+            if i < 20 {
+                crate::port::cells_set(slots, (base + 5) + i, crate::port::cells_at(tmp, i + 1));
+            }
+            i += 1;
+        }
+    }
+    let n: i32 = crate::port::cells_at(slots, base + 1);
+    crate::port::cells_set(slots, base + 3, n - 1);
+    crate::port::cells_set(slots, base + 4, n - 1);
+    return n;
+}
+pub(crate) fn sg_current(slots: &mut crate::port::Cells, slot: i32) -> i32 {
+    let base: i32 = (slot % 3) * 25;
+    return crate::port::cells_at(slots, (base + 5) + crate::port::cells_at(slots, base + 3));
+}
+pub(crate) fn sg_marked(slots: &mut crate::port::Cells, slot: i32) -> i32 {
+    let base: i32 = (slot % 3) * 25;
+    return crate::port::cells_at(slots, (base + 5) + crate::port::cells_at(slots, base + 4));
+}
+pub(crate) fn sg_mark_current(mut slots: &mut crate::port::Cells, slot: i32) -> i32 {
+    let base: i32 = (slot % 3) * 25;
+    crate::port::cells_set(slots, base + 4, crate::port::cells_at(slots, base + 3));
+    return 0;
+}
+pub(crate) fn sg_back_up(mut slots: &mut crate::port::Cells, slot: i32) -> i32 {
+    // PossibleWord::backUp: 1 and the next shorter candidate, or 0.
+    let base: i32 = (slot % 3) * 25;
+    let c: i32 = crate::port::cells_at(slots, base + 3);
+    if c > 0 {
+        crate::port::cells_set(slots, base + 3, c - 1);
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sg_suffix(cp: i32) -> i32 {
+    // Thai's fSuffixSet: PAIYANNOI and MAIYAMOK.
+    if (cp == 3631) || (cp == 3654) {
+        return 1;
+    }
+    return 0;
+}
+pub fn sg_divide(reg: &[u8], dd: &mut crate::port::Cells, script: i32, cps: &mut crate::port::Cells, a: i32, b: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Run `a` up to `b` of `script` as words (the header): the
+    // boundaries strictly inside it, in order, onto `out`, none inside a
+    // cluster. Answers how many.
+    crate::port::cells_drop(out, 0);
+    if (script == 1) && ((b - a) <= 4) {
+        return 0;
+    }
+    if (b - a) < 4 {
+        return 0;
+    }
+    let slots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let s: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ends: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let word: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut stop: i32 = to;
-    if (stop - from) > 80 {
-        stop = from + 80;
-    }
-    sg_encode(cps, from, stop, s, ends);
-    let mut k: i32 = 1;
-    let mut going: i32 = 1;
-    while (going == 1) && (k <= (stop - from)) {
-        let found: i32 = sg_probe(s, crate::port::cells_at(ends, k), word);
-        if found == 2 {
-            crate::port::cells_push(out, k);
+    let found: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut pos: i32 = a;
+    let mut wf: i32 = 0;
+    crate::port::cells_fill(slots, 75, 0);
+    crate::port::cells_set(slots, 0, -1);
+    crate::port::cells_set(slots, 25, -1);
+    crate::port::cells_set(slots, 50, -1);
+    while pos < b {
+        let cur: i32 = pos;
+        let mut cu: i32 = 0;
+        let mut cp: i32 = 0;
+        let c: i32 = sg_cand(reg, dd, cps, b, slots, wf, pos, tmp, s, ends, word);
+        // One word: take it.
+        if c == 1 {
+            cu = sg_marked(slots, wf);
+            cp = cu;
+            pos = cur + cu;
+            wf += 1;
         }
-        if found == 0 {
-            going = 0;
+        // Several: the one the most words follow.
+        if c > 1 {
+            if (cur + sg_current(slots, wf)) < b {
+                let mut going: i32 = 1;
+                while going == 1 {
+                    let p1: i32 = cur + sg_current(slots, wf);
+                    if sg_cand(reg, dd, cps, b, slots, wf + 1, p1, tmp, s, ends, word) > 0 {
+                        sg_mark_current(slots, wf);
+                        if (p1 + sg_current(slots, wf + 1)) >= b {
+                            going = 0;
+                        } else {
+                            let mut inner: i32 = 1;
+                            while inner == 1 {
+                                let p2: i32 = p1 + sg_current(slots, wf + 1);
+                                if sg_cand(reg, dd, cps, b, slots, wf + 2, p2, tmp, s, ends, word) > 0 {
+                                    sg_mark_current(slots, wf);
+                                    inner = 0;
+                                    going = 0;
+                                } else if sg_back_up(slots, wf + 1) == 0 {
+                                    inner = 0;
+                                }
+                            }
+                        }
+                    }
+                    if going == 1 {
+                        if sg_back_up(slots, wf) == 0 {
+                            going = 0;
+                        }
+                    }
+                }
+            }
+            cu = sg_marked(slots, wf);
+            cp = cu;
+            pos = cur + cu;
+            wf += 1;
+        }
+        // A short word or none, and no word next: absorb up to a
+        // plausible word start.
+        if (pos < b) && (cp < 3) {
+            let nc: i32 = sg_cand(reg, dd, cps, b, slots, wf, pos, tmp, s, ends, word);
+            if (nc <= 0) && ((cu == 0) || (crate::port::cells_at(slots, ((wf % 3) * 25) + 2) < 3)) {
+                let mut remaining: i32 = b - (cur + cu);
+                let mut chars: i32 = 0;
+                let mut p: i32 = pos;
+                let mut scan: i32 = 1;
+                while scan == 1 {
+                    let pc: i32 = crate::port::cells_at(cps, p);
+                    p += 1;
+                    chars += 1;
+                    remaining -= 1;
+                    if remaining <= 0 {
+                        scan = 0;
+                    } else if (sg_end(script, pc) == 1) && (sg_begin(script, crate::port::cells_at(cps, p)) == 1) {
+                        if sg_cand(reg, dd, cps, b, slots, wf + 1, p, tmp, s, ends, word) > 0 {
+                            scan = 0;
+                        }
+                    }
+                }
+                if cu <= 0 {
+                    wf += 1;
+                }
+                cu += chars;
+                pos = cur + cu;
+            }
+        }
+        // Never stop before a combining mark.
+        while (pos < b) && (sg_mark(crate::port::cells_at(cps, pos)) == 1) {
+            pos += 1;
+            cu += 1;
+        }
+        // Thai's suffixes join the word before when no word follows.
+        if (script == 1) && ((pos < b) && (cu > 0)) {
+            if sg_cand(reg, dd, cps, b, slots, wf, pos, tmp, s, ends, word) <= 0 {
+                if sg_suffix(crate::port::cells_at(cps, pos)) == 1 {
+                    let mut uc: i32 = crate::port::cells_at(cps, pos);
+                    if uc == 3631 {
+                        if sg_suffix(crate::port::cells_at(cps, pos - 1)) == 0 {
+                            pos += 1;
+                            cu += 1;
+                            if pos < b {
+                                uc = crate::port::cells_at(cps, pos);
+                            } else {
+                                uc = 0;
+                            }
+                        }
+                    }
+                    if uc == 3654 {
+                        if crate::port::cells_at(cps, pos - 1) != 3654 {
+                            pos += 1;
+                            cu += 1;
+                        }
+                    }
+                }
+            }
+        }
+        if cu > 0 {
+            crate::port::cells_push(found, cur + cu);
+        }
+        pos = cur + cu;
+    }
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(found) {
+        let at: i32 = crate::port::cells_at(found, k);
+        if at < b {
+            if sg_may_end(cps, at) == 1 {
+                crate::port::cells_push(out, at);
+            }
         }
         k += 1;
     }
     return crate::port::cells_len(out);
 }
 pub fn sg_segment(cps: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells) -> i32 {
-    // Thai run `from` up to `to` as pieces (see the header): the
-    // boundaries strictly inside it, in order, onto `out`. Answers how
-    // many.
+    // A Thai run by the built-in dictionary (for laws and probes).
+    let dd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let reg: &[u8] = &(none)[..];
     crate::port::cells_drop(out, 0);
-    let n: i32 = to - from;
-    let unknown: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let pieces: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let back: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let kind: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let lens: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut i: i32 = 0;
-    if n < 2 {
-        return 0;
-    }
-    crate::port::cells_fill(unknown, n + 1, -1);
-    crate::port::cells_fill(pieces, n + 1, 0);
-    crate::port::cells_fill(back, n + 1, -1);
-    crate::port::cells_fill(kind, n + 1, 0);
-    crate::port::cells_set(unknown, 0, 0);
-    while i < n {
-        if crate::port::cells_at(unknown, i) >= 0 {
-            let u: i32 = crate::port::cells_at(unknown, i);
-            let w: i32 = crate::port::cells_at(pieces, i) + 1;
-            let mut j: i32 = i + 1;
-            let mut q: i32 = 0;
-            sg_words_at(cps, from + i, to, lens);
-            while q < crate::port::cells_len(lens) {
-                let e: i32 = i + crate::port::cells_at(lens, q);
-                if (e == n) || (sg_may_end(cps, from + e) == 1) {
-                    if (crate::port::cells_at(unknown, e) < 0) || ((u < crate::port::cells_at(unknown, e)) || ((u == crate::port::cells_at(unknown, e)) && (w < crate::port::cells_at(pieces, e)))) {
-                        crate::port::cells_set(unknown, e, u);
-                        crate::port::cells_set(pieces, e, w);
-                        crate::port::cells_set(back, e, i);
-                        crate::port::cells_set(kind, e, 1);
-                    }
-                }
-                q += 1;
-            }
-            // A piece no word covers: to the next cluster end.
-            while (j < n) && (sg_may_end(cps, from + j) == 0) {
-                j += 1;
-            }
-            let uu: i32 = u + (j - i);
-            if (crate::port::cells_at(unknown, j) < 0) || ((uu < crate::port::cells_at(unknown, j)) || ((uu == crate::port::cells_at(unknown, j)) && (w < crate::port::cells_at(pieces, j)))) {
-                crate::port::cells_set(unknown, j, uu);
-                crate::port::cells_set(pieces, j, w);
-                crate::port::cells_set(back, j, i);
-                crate::port::cells_set(kind, j, 2);
-            }
-        }
-        i += 1;
-    }
-    // Back from the end; a boundary between two unknown pieces goes.
-    let cuts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut pos: i32 = n;
-    while pos > 0 {
-        let prev: i32 = crate::port::cells_at(back, pos);
-        if prev > 0 {
-            if (crate::port::cells_at(kind, pos) != 2) || (crate::port::cells_at(kind, prev) != 2) {
-                crate::port::cells_push(cuts, from + prev);
-            }
-        }
-        pos = prev;
-    }
-    let mut c: i32 = crate::port::cells_len(cuts) - 1;
-    while c >= 0 {
-        crate::port::cells_push(out, crate::port::cells_at(cuts, c));
-        c -= 1;
-    }
-    return crate::port::cells_len(out);
+    sg_dict(reg, 1, dd);
+    return sg_divide(reg, dd, 1, cps, from, to, out);
 }
-pub fn sg_break_tailor(cps: &mut crate::port::Cells, controls: &mut crate::port::Cells, mut lx: &mut crate::port::Cells) -> i32 {
+pub fn sg_break_tailor(cps: &mut crate::port::Cells, controls: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, reg: &[u8]) -> i32 {
     // Index `lx` (`ln-index`'s, just built) with a break opportunity at
-    // each boundary `sg-segment` finds inside a run of Thai, where UAX
-    // #14 gave none -- after `cb-index-ws` has written each element's
+    // each boundary `sg-divide` finds inside a run, where UAX #14 gave
+    // none -- after `cb-index-ws` has written each element's
     // `word-break` and `line-break`, since `keep-all` keeps a dictionary
     // break (css-text-3 5.2); never where `controls` say the character's
-    // white space does not wrap. Answers how many it added.
+    // white space does not wrap. `reg` is the engine's registry blob.
+    // Answers how many it added.
     let n: i32 = crate::port::cells_len(cps);
     if crate::port::cells_len(lx) < (3 + (2 * n)) {
         return 0;
@@ -281,25 +750,29 @@ pub fn sg_break_tailor(cps: &mut crate::port::Cells, controls: &mut crate::port:
         return 0;
     }
     let cuts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut a: i32 = 0;
     let mut added: i32 = 0;
     while a < n {
-        if sg_thai(crate::port::cells_at(cps, a)) == 0 {
+        let script: i32 = sg_script(crate::port::cells_at(cps, a));
+        if script == 0 {
             a += 1;
         } else {
             let mut b: i32 = a + 1;
-            while (b < n) && (sg_thai(crate::port::cells_at(cps, b)) == 1) {
+            while (b < n) && (sg_script(crate::port::cells_at(cps, b)) == script) {
                 b += 1;
             }
-            sg_segment(cps, a, b, cuts);
-            let mut k: i32 = 0;
-            while k < crate::port::cells_len(cuts) {
-                let at: i32 = (3 + n) + (crate::port::cells_at(cuts, k) - 1);
-                if (crate::port::cells_at(lx, at) == lb_no_break()) && ((crate::port::cells_len(controls) == 0) || (ws_wraps(crate::port::cells_at(controls, (crate::port::cells_at(cuts, k) - 1) * 3)) == 1)) {
-                    crate::port::cells_set(lx, at, lb_opportunity());
-                    added += 1;
+            if sg_dict(reg, script, dd) == 1 {
+                sg_divide(reg, dd, script, cps, a, b, cuts);
+                let mut k: i32 = 0;
+                while k < crate::port::cells_len(cuts) {
+                    let at: i32 = (3 + n) + (crate::port::cells_at(cuts, k) - 1);
+                    if (crate::port::cells_at(lx, at) == lb_no_break()) && ((crate::port::cells_len(controls) == 0) || (ws_wraps(crate::port::cells_at(controls, (crate::port::cells_at(cuts, k) - 1) * 3)) == 1)) {
+                        crate::port::cells_set(lx, at, lb_opportunity());
+                        added += 1;
+                    }
+                    k += 1;
                 }
-                k += 1;
             }
             a = b;
         }

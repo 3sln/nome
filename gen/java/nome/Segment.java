@@ -5,48 +5,362 @@ package nome;
 
 
 public final class Segment {
-    public static int sgThai(int cp) {
-        // A Thai letter, vowel, tone mark or sign of a segmented run
-        // (UAX #14 SA): U+0E01-0E3A, U+0E40-0E4E.
-        if ((cp >= 3585) && (cp <= 3642)) {
+    public static int sgTh() {
+        return 1;
+    }
+    public static int sgLo() {
+        return 2;
+    }
+    public static int sgKm() {
+        return 3;
+    }
+    public static int sgMy() {
+        return 4;
+    }
+    public static int sgScript(int cp) {
+        // Which script's run `cp` belongs to: 1 Thai (U+0E01-0E3A,
+        // U+0E40-0E4E), 2 Lao (U+0E81-0ECF, U+0EDC-0EDF), 3 Khmer
+        // (U+1780-17D3, U+17D7, U+17DC, U+17DD), 4 Myanmar (U+1000-103F,
+        // U+1050-108F, U+109A-109F, U+A9E0-A9EF, U+A9FA-A9FE, U+AA60-AA7F),
+        // else 0 -- each block's UAX #14 SA characters, not its digits or
+        // punctuation.
+        if (cp < 3585) {
+            return 0;
+        }
+        if (cp <= 3642) {
             return 1;
         }
-        if ((cp >= 3648) && (cp <= 3662)) {
+        if (cp < 3648) {
+            return 0;
+        }
+        if (cp <= 3662) {
+            return 1;
+        }
+        if (cp < 3713) {
+            return 0;
+        }
+        if (cp <= 3791) {
+            return 2;
+        }
+        if (cp < 3804) {
+            return 0;
+        }
+        if (cp <= 3807) {
+            return 2;
+        }
+        if (cp < 4096) {
+            return 0;
+        }
+        if (cp <= 4159) {
+            return 4;
+        }
+        if (cp < 4176) {
+            return 0;
+        }
+        if (cp <= 4239) {
+            return 4;
+        }
+        if (cp < 4250) {
+            return 0;
+        }
+        if (cp <= 4255) {
+            return 4;
+        }
+        if (cp < 6016) {
+            return 0;
+        }
+        if (cp <= 6099) {
+            return 3;
+        }
+        if ((cp == 6103) || ((cp == 6108) || (cp == 6109))) {
+            return 3;
+        }
+        if (cp < 43488) {
+            return 0;
+        }
+        if (cp <= 43503) {
+            return 4;
+        }
+        if (cp < 43514) {
+            return 0;
+        }
+        if (cp <= 43518) {
+            return 4;
+        }
+        if (cp < 43616) {
+            return 0;
+        }
+        if (cp <= 43647) {
+            return 4;
+        }
+        return 0;
+    }
+    public static int sgThai(int cp) {
+        // A Thai letter, vowel, tone mark or sign of a segmented run.
+        if (sgScript(cp) == 1) {
             return 1;
         }
         return 0;
     }
     public static int sgHasThai(nome.Port.Cells cps) {
-        // 1 when the text has a character `sg-thai` segments.
+        // 1 when the text has a character any script's run holds.
         int c = 0;
         while (c < nome.Port.cellsLen(cps)) {
-            if (sgThai(nome.Port.cellsAt(cps, c)) == 1) {
+            if (sgScript(nome.Port.cellsAt(cps, c)) > 0) {
                 return 1;
             }
             c += 1;
         }
         return 0;
     }
-    public static int sgMayEnd(nome.Port.Cells cps, int p) {
-        // Whether a Thai character cluster may end before character `p`
-        // (after `p - 1`).
-        int c = nome.Port.cellsAt(cps, p);
-        int b = nome.Port.cellsAt(cps, p - 1);
-        if ((c == 3633) || ((c >= 3636) && (c <= 3642))) {
+    public static int sgMark(int cp) {
+        // A combining mark (General Category M) of a run: ICU's fMarkSet.
+        if (cp < 3633) {
             return 0;
         }
-        if ((c >= 3655) && (c <= 3662)) {
+        if (cp == 3633) {
+            return 1;
+        }
+        if ((cp >= 3636) && (cp <= 3642)) {
+            return 1;
+        }
+        if ((cp >= 3655) && (cp <= 3662)) {
+            return 1;
+        }
+        if (cp == 3761) {
+            return 1;
+        }
+        if ((cp >= 3764) && (cp <= 3772)) {
+            return 1;
+        }
+        if ((cp >= 3784) && (cp <= 3790)) {
+            return 1;
+        }
+        if ((cp >= 4139) && (cp <= 4158)) {
+            return 1;
+        }
+        if ((cp >= 4182) && (cp <= 4185)) {
+            return 1;
+        }
+        if ((cp >= 4190) && (cp <= 4192)) {
+            return 1;
+        }
+        if ((cp >= 4194) && (cp <= 4196)) {
+            return 1;
+        }
+        if ((cp >= 4199) && (cp <= 4205)) {
+            return 1;
+        }
+        if ((cp >= 4209) && (cp <= 4212)) {
+            return 1;
+        }
+        if ((cp >= 4226) && (cp <= 4237)) {
+            return 1;
+        }
+        if (cp == 4239) {
+            return 1;
+        }
+        if ((cp >= 4250) && (cp <= 4253)) {
+            return 1;
+        }
+        if ((cp >= 6068) && (cp <= 6099)) {
+            return 1;
+        }
+        if (cp == 6109) {
+            return 1;
+        }
+        if (cp == 43493) {
+            return 1;
+        }
+        if ((cp >= 43643) && (cp <= 43645)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int sgBegin(int script, int cp) {
+        // ICU's fBeginWordSet: where a word may begin when text no word
+        // covers is skipped.
+        if (script == 1) {
+            if ((cp >= 3585) && (cp <= 3630)) {
+                return 1;
+            }
+            if ((cp >= 3648) && (cp <= 3652)) {
+                return 1;
+            }
             return 0;
         }
-        if ((c == 3632) || ((c == 3634) || ((c == 3635) || ((c == 3653) || (c == 3654))))) {
+        if (script == 2) {
+            if ((cp >= 3713) && (cp <= 3758)) {
+                return 1;
+            }
+            if ((cp == 3804) || (cp == 3805)) {
+                return 1;
+            }
+            if ((cp >= 3776) && (cp <= 3780)) {
+                return 1;
+            }
             return 0;
         }
-        if ((b >= 3648) && (b <= 3652)) {
+        if (script == 3) {
+            if ((cp >= 6016) && (cp <= 6067)) {
+                return 1;
+            }
             return 0;
+        }
+        if ((cp >= 4096) && (cp <= 4138)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int sgEnd(int script, int cp) {
+        // ICU's fEndWordSet: the run's letters but those no word ends on.
+        if (sgScript(cp) != script) {
+            return 0;
+        }
+        if (script == 1) {
+            if ((cp == 3633) || ((cp >= 3648) && (cp <= 3652))) {
+                return 0;
+            }
+            return 1;
+        }
+        if (script == 2) {
+            if ((cp >= 3776) && (cp <= 3780)) {
+                return 0;
+            }
+            return 1;
+        }
+        if (script == 3) {
+            if (cp == 6098) {
+                return 0;
+            }
+            return 1;
         }
         return 1;
     }
-    public static int sgEncode(nome.Port.Cells cps, int from, int to, nome.Port.Cells units, nome.Port.Cells ends) {
+    public static int sgMayEnd(nome.Port.Cells cps, int p) {
+        // Whether a cluster may end before character `p` (after `p - 1`):
+        // the header's rules, by the script of `p`'s run.
+        int c = nome.Port.cellsAt(cps, p);
+        int b = nome.Port.cellsAt(cps, p - 1);
+        int script = sgScript(c);
+        if (sgMark(c) == 1) {
+            return 0;
+        }
+        if (script == 1) {
+            if ((c == 3632) || ((c == 3634) || ((c == 3635) || ((c == 3653) || (c == 3654))))) {
+                return 0;
+            }
+            if ((b >= 3648) && (b <= 3652)) {
+                return 0;
+            }
+        }
+        if (script == 2) {
+            if ((c == 3760) || ((c == 3762) || ((c == 3763) || (c == 3782)))) {
+                return 0;
+            }
+            if ((b >= 3776) && (b <= 3780)) {
+                return 0;
+            }
+        }
+        if (script == 3) {
+            if (b == 6098) {
+                return 0;
+            }
+        }
+        if (script == 4) {
+            int q = p + 1;
+            if (b == 4153) {
+                return 0;
+            }
+            while ((q < nome.Port.cellsLen(cps)) && (nome.Port.cellsAt(cps, q) == 4151)) {
+                q += 1;
+            }
+            if (q < nome.Port.cellsLen(cps)) {
+                if ((nome.Port.cellsAt(cps, q) == 4154) || (nome.Port.cellsAt(cps, q) == 4153)) {
+                    return 0;
+                }
+            }
+        }
+        return 1;
+    }
+    public static int sgBe(byte[] reg, int at, int n) {
+        int x = 0;
+        int i = 0;
+        while (i < n) {
+            x = (x * 256) + nome.Port.blobU8(reg, at + i);
+            i += 1;
+        }
+        return x;
+    }
+    public static int sgDict(byte[] reg, int script, nome.Port.Cells dd) {
+        // The dictionary for `script` into `dd`: the last registered for it,
+        // else the built-in Thai one for Thai. 1, or 0 when there is none.
+        nome.Port.cellsDrop(dd, 0);
+        int found = -1;
+        int k = 0;
+        int n = 0;
+        if (nome.Port.blobLen(reg) >= 4) {
+            n = sgBe(reg, 0, 4);
+        }
+        while (k < n) {
+            int rec = 4 + (16 * k);
+            if ((nome.Port.blobU8(reg, rec + 13) == 3) && (nome.Port.blobU8(reg, rec + 10) == script)) {
+                found = sgBe(reg, rec, 4);
+            }
+            k += 1;
+        }
+        if (found >= 0) {
+            int codes = sgBe(reg, found + 4, 2);
+            int blocks = sgBe(reg, found + 6, 4);
+            int units = sgBe(reg, found + 10, 4);
+            int codesAt = found + 14;
+            int blocksAt = codesAt + codes;
+            nome.Port.cellsPush(dd, 1);
+            nome.Port.cellsPush(dd, blocksAt + (4 * blocks));
+            nome.Port.cellsPush(dd, blocksAt);
+            nome.Port.cellsPush(dd, units);
+            nome.Port.cellsPush(dd, blocks);
+            nome.Port.cellsPush(dd, sgBe(reg, found + 1, 3));
+            nome.Port.cellsPush(dd, codesAt);
+            nome.Port.cellsPush(dd, codes);
+            return 1;
+        }
+        if (script != 1) {
+            return 0;
+        }
+        nome.Port.cellsPush(dd, 0);
+        nome.Port.cellsPush(dd, 0);
+        nome.Port.cellsPush(dd, 0);
+        nome.Port.cellsPush(dd, 128437);
+        nome.Port.cellsPush(dd, 1649);
+        nome.Port.cellsPush(dd, 3584);
+        nome.Port.cellsPush(dd, 0);
+        nome.Port.cellsPush(dd, 92);
+        return 1;
+    }
+    public static int sgAt(byte[] reg, nome.Port.Cells dd, int i) {
+        if (nome.Port.cellsAt(dd, 0) == 0) {
+            return Segthai.SG_THAI_WORDS[i];
+        }
+        return nome.Port.blobU8(reg, nome.Port.cellsAt(dd, 1) + i);
+    }
+    public static int sgBlockAt(byte[] reg, nome.Port.Cells dd, int b) {
+        if (nome.Port.cellsAt(dd, 0) == 0) {
+            return Segthai.SG_THAI_BLOCKS[b];
+        }
+        return sgBe(reg, nome.Port.cellsAt(dd, 2) + (4 * b), 4);
+    }
+    public static int sgCode(byte[] reg, nome.Port.Cells dd, int cp) {
+        int k = cp - nome.Port.cellsAt(dd, 5);
+        if ((k < 0) || (k >= nome.Port.cellsAt(dd, 7))) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(dd, 0) == 0) {
+            return Segthai.SG_THAI_CODES[k];
+        }
+        return nome.Port.blobU8(reg, nome.Port.cellsAt(dd, 6) + k);
+    }
+    public static int sgEncode(byte[] reg, nome.Port.Cells dd, nome.Port.Cells cps, int from, int to, nome.Port.Cells units, nome.Port.Cells ends) {
         // Characters `from` up to `to` as the dictionary's units, and after
         // each character how many units it has made.
         nome.Port.cellsDrop(units, 0);
@@ -54,8 +368,7 @@ public final class Segment {
         nome.Port.cellsPush(ends, 0);
         int i = from;
         while (i < to) {
-            int k = nome.Port.cellsAt(cps, i) - 3584;
-            int u = Segthai.SG_THAI_CODES[k];
+            int u = sgCode(reg, dd, nome.Port.cellsAt(cps, i));
             // A character no word has is a unit no word has: 63 then 63.
             if (u == 0) {
                 nome.Port.cellsPush(units, 63);
@@ -64,7 +377,7 @@ public final class Segment {
                 nome.Port.cellsPush(units, u);
             } else {
                 nome.Port.cellsPush(units, 63);
-                nome.Port.cellsPush(units, u - 64);
+                nome.Port.cellsPush(units, u - 63);
             }
             nome.Port.cellsPush(ends, nome.Port.cellsLen(units));
             i += 1;
@@ -72,7 +385,7 @@ public final class Segment {
         return nome.Port.cellsLen(units);
     }
     public static int sgCompare(nome.Port.Cells word, nome.Port.Cells s, int upto) {
-        // `word` against the first `len` units of `s`: -1, 0 or 1.
+        // `word` against the first `upto` units of `s`: -1, 0 or 1.
         int i = 0;
         int wn = nome.Port.cellsLen(word);
         while ((i < wn) && (i < upto)) {
@@ -92,32 +405,32 @@ public final class Segment {
         }
         return 0;
     }
-    public static int sgHead(int b, nome.Port.Cells word) {
-        // Block `b`'s first word, whole.
+    public static int sgHead(byte[] reg, nome.Port.Cells dd, int b, nome.Port.Cells word) {
+        // Block `b`'s first word, whole; answers where the next starts.
         nome.Port.cellsDrop(word, 0);
-        int at = Segthai.SG_THAI_BLOCKS[b];
-        while (Segthai.SG_THAI_WORDS[at] != 0) {
-            nome.Port.cellsPush(word, Segthai.SG_THAI_WORDS[at]);
+        int at = sgBlockAt(reg, dd, b);
+        while (sgAt(reg, dd, at) != 0) {
+            nome.Port.cellsPush(word, sgAt(reg, dd, at));
             at += 1;
         }
         return at + 1;
     }
-    public static int sgNext(int at, nome.Port.Cells word) {
+    public static int sgNext(byte[] reg, nome.Port.Cells dd, int at, nome.Port.Cells word) {
         // The word after `word` in its block, front-coded at `at`; answers
         // where the one after it starts.
-        int shared = Segthai.SG_THAI_WORDS[at];
+        int shared = sgAt(reg, dd, at);
         int p = at + 1;
         while (nome.Port.cellsLen(word) > shared) {
             nome.Port.cellsDrop(word, nome.Port.cellsLen(word) - 1);
         }
-        while (Segthai.SG_THAI_WORDS[p] != 0) {
-            nome.Port.cellsPush(word, Segthai.SG_THAI_WORDS[p]);
+        while (sgAt(reg, dd, p) != 0) {
+            nome.Port.cellsPush(word, sgAt(reg, dd, p));
             p += 1;
         }
         return p + 1;
     }
     public static int sgStarts(nome.Port.Cells word, nome.Port.Cells s, int upto) {
-        // 1 when `word` begins with the first `len` units of `s`.
+        // 1 when `word` begins with the first `upto` units of `s`.
         if (nome.Port.cellsLen(word) < upto) {
             return 0;
         }
@@ -130,149 +443,305 @@ public final class Segment {
         }
         return 1;
     }
-    public static int sgProbe(nome.Port.Cells s, int upto, nome.Port.Cells word) {
-        // Whether the first `len` units of `s` are a word: 2 a word, 1 only
-        // the start of longer ones, 0 neither.
+    public static int sgStep(byte[] reg, nome.Port.Cells dd, nome.Port.Cells cur, nome.Port.Cells word) {
+        // The word after `word` in the whole sorted list, `cur` being
+        // [block, where the next starts]: 1, or 0 past the last.
+        int b = nome.Port.cellsAt(cur, 0);
+        int at = nome.Port.cellsAt(cur, 1);
+        if (at >= nome.Port.cellsAt(dd, 3)) {
+            return 0;
+        }
+        if ((b + 1) < nome.Port.cellsAt(dd, 4)) {
+            if (at == sgBlockAt(reg, dd, b + 1)) {
+                nome.Port.cellsSet(cur, 0, b + 1);
+                nome.Port.cellsSet(cur, 1, sgHead(reg, dd, b + 1, word));
+                return 1;
+            }
+        }
+        nome.Port.cellsSet(cur, 1, sgNext(reg, dd, at, word));
+        return 1;
+    }
+    public static int sgProbe(byte[] reg, nome.Port.Cells dd, nome.Port.Cells s, int upto, nome.Port.Cells word) {
+        // The first `upto` units of `s` against the dictionary, as a trie
+        // step answers: 0 no word starts so, 1 only longer words do, 2 a
+        // word no longer one starts with, 3 a word longer ones start with.
         int lo = 0;
-        int hi = 1649 - 1;
+        int hi = nome.Port.cellsAt(dd, 4) - 1;
+        nome.Port.Cells cur = nome.Port.newCells();
         // The last block whose head is at most the probe.
         while (lo < hi) {
             int mid = ((lo + hi) + 1) / 2;
-            sgHead(mid, word);
+            sgHead(reg, dd, mid, word);
             if (sgCompare(word, s, upto) <= 0) {
                 lo = mid;
             } else {
                 hi = mid - 1;
             }
         }
-        int at = sgHead(lo, word);
-        int k = 1;
-        int blocks = 1649;
+        nome.Port.cellsPush(cur, lo);
+        nome.Port.cellsPush(cur, sgHead(reg, dd, lo, word));
         while (sgCompare(word, s, upto) < 0) {
-            if (k < 16) {
-                if (at < 128437) {
-                    at = sgNext(at, word);
-                    k += 1;
-                } else {
-                    return 0;
-                }
-            } else if ((lo + 1) < blocks) {
-                sgHead(lo + 1, word);
-                k = 17;
-            } else {
+            if (sgStep(reg, dd, cur, word) == 0) {
                 return 0;
             }
         }
         if (sgCompare(word, s, upto) == 0) {
+            if (sgStep(reg, dd, cur, word) == 0) {
+                return 2;
+            }
+            if (sgStarts(word, s, upto) == 1) {
+                return 3;
+            }
             return 2;
         }
         return sgStarts(word, s, upto);
     }
-    public static int sgWordsAt(nome.Port.Cells cps, int from, int to, nome.Port.Cells out) {
-        // The lengths, in characters, of every dictionary word that starts
-        // at `from` and ends by `to`, shortest first.
+    public static int sgMatches(byte[] reg, nome.Port.Cells dd, nome.Port.Cells cps, int from, int to, nome.Port.Cells out, nome.Port.Cells s, nome.Port.Cells ends, nome.Port.Cells word) {
+        // ICU's `BytesDictionaryMatcher::matches` at `from`, the run ending
+        // at `to`: `out` gets the characters read (ICU's `prefix`) and then
+        // the lengths of the words that start there, shortest first, at most
+        // 20. Answers how many words.
         nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, 0);
+        int stop = to;
+        int k = 1;
+        int going = 1;
+        int count = 0;
+        if ((stop - from) > 128) {
+            stop = from + 128;
+        }
+        sgEncode(reg, dd, cps, from, stop, s, ends);
+        while ((going == 1) && (k <= (stop - from))) {
+            int found = sgProbe(reg, dd, s, nome.Port.cellsAt(ends, k), word);
+            nome.Port.cellsSet(out, 0, k);
+            if (found >= 2) {
+                if (count < 20) {
+                    nome.Port.cellsPush(out, k);
+                }
+                count += 1;
+            }
+            if ((found == 0) || (found == 2)) {
+                going = 0;
+            }
+            k += 1;
+        }
+        return nome.Port.cellsLen(out) - 1;
+    }
+    public static int sgCand(byte[] reg, nome.Port.Cells dd, nome.Port.Cells cps, int end, nome.Port.Cells slots, int slot, int at, nome.Port.Cells tmp, nome.Port.Cells s, nome.Port.Cells ends, nome.Port.Cells word) {
+        // PossibleWord::candidates for slot `slot` at `at`: how many words.
+        int base = (slot % 3) * 25;
+        if (nome.Port.cellsAt(slots, base) != at) {
+            int c = sgMatches(reg, dd, cps, at, end, tmp, s, ends, word);
+            int i = 0;
+            nome.Port.cellsSet(slots, base, at);
+            nome.Port.cellsSet(slots, base + 1, c);
+            nome.Port.cellsSet(slots, base + 2, nome.Port.cellsAt(tmp, 0));
+            while (i < c) {
+                if (i < 20) {
+                    nome.Port.cellsSet(slots, (base + 5) + i, nome.Port.cellsAt(tmp, i + 1));
+                }
+                i += 1;
+            }
+        }
+        int n = nome.Port.cellsAt(slots, base + 1);
+        nome.Port.cellsSet(slots, base + 3, n - 1);
+        nome.Port.cellsSet(slots, base + 4, n - 1);
+        return n;
+    }
+    public static int sgCurrent(nome.Port.Cells slots, int slot) {
+        int base = (slot % 3) * 25;
+        return nome.Port.cellsAt(slots, (base + 5) + nome.Port.cellsAt(slots, base + 3));
+    }
+    public static int sgMarked(nome.Port.Cells slots, int slot) {
+        int base = (slot % 3) * 25;
+        return nome.Port.cellsAt(slots, (base + 5) + nome.Port.cellsAt(slots, base + 4));
+    }
+    public static int sgMarkCurrent(nome.Port.Cells slots, int slot) {
+        int base = (slot % 3) * 25;
+        nome.Port.cellsSet(slots, base + 4, nome.Port.cellsAt(slots, base + 3));
+        return 0;
+    }
+    public static int sgBackUp(nome.Port.Cells slots, int slot) {
+        // PossibleWord::backUp: 1 and the next shorter candidate, or 0.
+        int base = (slot % 3) * 25;
+        int c = nome.Port.cellsAt(slots, base + 3);
+        if (c > 0) {
+            nome.Port.cellsSet(slots, base + 3, c - 1);
+            return 1;
+        }
+        return 0;
+    }
+    public static int sgSuffix(int cp) {
+        // Thai's fSuffixSet: PAIYANNOI and MAIYAMOK.
+        if ((cp == 3631) || (cp == 3654)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int sgDivide(byte[] reg, nome.Port.Cells dd, int script, nome.Port.Cells cps, int a, int b, nome.Port.Cells out) {
+        // Run `a` up to `b` of `script` as words (the header): the
+        // boundaries strictly inside it, in order, onto `out`, none inside a
+        // cluster. Answers how many.
+        nome.Port.cellsDrop(out, 0);
+        if ((script == 1) && ((b - a) <= 4)) {
+            return 0;
+        }
+        if ((b - a) < 4) {
+            return 0;
+        }
+        nome.Port.Cells slots = nome.Port.newCells();
+        nome.Port.Cells tmp = nome.Port.newCells();
         nome.Port.Cells s = nome.Port.newCells();
         nome.Port.Cells ends = nome.Port.newCells();
         nome.Port.Cells word = nome.Port.newCells();
-        int stop = to;
-        if ((stop - from) > 80) {
-            stop = from + 80;
-        }
-        sgEncode(cps, from, stop, s, ends);
-        int k = 1;
-        int going = 1;
-        while ((going == 1) && (k <= (stop - from))) {
-            int found = sgProbe(s, nome.Port.cellsAt(ends, k), word);
-            if (found == 2) {
-                nome.Port.cellsPush(out, k);
+        nome.Port.Cells found = nome.Port.newCells();
+        int pos = a;
+        int wf = 0;
+        nome.Port.cellsFill(slots, 75, 0);
+        nome.Port.cellsSet(slots, 0, -1);
+        nome.Port.cellsSet(slots, 25, -1);
+        nome.Port.cellsSet(slots, 50, -1);
+        while (pos < b) {
+            int cur = pos;
+            int cu = 0;
+            int cp = 0;
+            int c = sgCand(reg, dd, cps, b, slots, wf, pos, tmp, s, ends, word);
+            // One word: take it.
+            if (c == 1) {
+                cu = sgMarked(slots, wf);
+                cp = cu;
+                pos = cur + cu;
+                wf += 1;
             }
-            if (found == 0) {
-                going = 0;
+            // Several: the one the most words follow.
+            if (c > 1) {
+                if ((cur + sgCurrent(slots, wf)) < b) {
+                    int going = 1;
+                    while (going == 1) {
+                        int p1 = cur + sgCurrent(slots, wf);
+                        if (sgCand(reg, dd, cps, b, slots, wf + 1, p1, tmp, s, ends, word) > 0) {
+                            sgMarkCurrent(slots, wf);
+                            if ((p1 + sgCurrent(slots, wf + 1)) >= b) {
+                                going = 0;
+                            } else {
+                                int inner = 1;
+                                while (inner == 1) {
+                                    int p2 = p1 + sgCurrent(slots, wf + 1);
+                                    if (sgCand(reg, dd, cps, b, slots, wf + 2, p2, tmp, s, ends, word) > 0) {
+                                        sgMarkCurrent(slots, wf);
+                                        inner = 0;
+                                        going = 0;
+                                    } else if (sgBackUp(slots, wf + 1) == 0) {
+                                        inner = 0;
+                                    }
+                                }
+                            }
+                        }
+                        if (going == 1) {
+                            if (sgBackUp(slots, wf) == 0) {
+                                going = 0;
+                            }
+                        }
+                    }
+                }
+                cu = sgMarked(slots, wf);
+                cp = cu;
+                pos = cur + cu;
+                wf += 1;
+            }
+            // A short word or none, and no word next: absorb up to a
+            // plausible word start.
+            if ((pos < b) && (cp < 3)) {
+                int nc = sgCand(reg, dd, cps, b, slots, wf, pos, tmp, s, ends, word);
+                if ((nc <= 0) && ((cu == 0) || (nome.Port.cellsAt(slots, ((wf % 3) * 25) + 2) < 3))) {
+                    int remaining = b - (cur + cu);
+                    int chars = 0;
+                    int p = pos;
+                    int scan = 1;
+                    while (scan == 1) {
+                        int pc = nome.Port.cellsAt(cps, p);
+                        p += 1;
+                        chars += 1;
+                        remaining -= 1;
+                        if (remaining <= 0) {
+                            scan = 0;
+                        } else if ((sgEnd(script, pc) == 1) && (sgBegin(script, nome.Port.cellsAt(cps, p)) == 1)) {
+                            if (sgCand(reg, dd, cps, b, slots, wf + 1, p, tmp, s, ends, word) > 0) {
+                                scan = 0;
+                            }
+                        }
+                    }
+                    if (cu <= 0) {
+                        wf += 1;
+                    }
+                    cu += chars;
+                    pos = cur + cu;
+                }
+            }
+            // Never stop before a combining mark.
+            while ((pos < b) && (sgMark(nome.Port.cellsAt(cps, pos)) == 1)) {
+                pos += 1;
+                cu += 1;
+            }
+            // Thai's suffixes join the word before when no word follows.
+            if ((script == 1) && ((pos < b) && (cu > 0))) {
+                if (sgCand(reg, dd, cps, b, slots, wf, pos, tmp, s, ends, word) <= 0) {
+                    if (sgSuffix(nome.Port.cellsAt(cps, pos)) == 1) {
+                        int uc = nome.Port.cellsAt(cps, pos);
+                        if (uc == 3631) {
+                            if (sgSuffix(nome.Port.cellsAt(cps, pos - 1)) == 0) {
+                                pos += 1;
+                                cu += 1;
+                                if (pos < b) {
+                                    uc = nome.Port.cellsAt(cps, pos);
+                                } else {
+                                    uc = 0;
+                                }
+                            }
+                        }
+                        if (uc == 3654) {
+                            if (nome.Port.cellsAt(cps, pos - 1) != 3654) {
+                                pos += 1;
+                                cu += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            if (cu > 0) {
+                nome.Port.cellsPush(found, cur + cu);
+            }
+            pos = cur + cu;
+        }
+        int k = 0;
+        while (k < nome.Port.cellsLen(found)) {
+            int at = nome.Port.cellsAt(found, k);
+            if (at < b) {
+                if (sgMayEnd(cps, at) == 1) {
+                    nome.Port.cellsPush(out, at);
+                }
             }
             k += 1;
         }
         return nome.Port.cellsLen(out);
     }
     public static int sgSegment(nome.Port.Cells cps, int from, int to, nome.Port.Cells out) {
-        // Thai run `from` up to `to` as pieces (see the header): the
-        // boundaries strictly inside it, in order, onto `out`. Answers how
-        // many.
+        // A Thai run by the built-in dictionary (for laws and probes).
+        nome.Port.Cells dd = nome.Port.newCells();
+        nome.Port.Bytes none = nome.Port.newBytes();
+        byte[] reg = nome.Port.bytesBlob(none);
         nome.Port.cellsDrop(out, 0);
-        int n = to - from;
-        nome.Port.Cells unknown = nome.Port.newCells();
-        nome.Port.Cells pieces = nome.Port.newCells();
-        nome.Port.Cells back = nome.Port.newCells();
-        nome.Port.Cells kind = nome.Port.newCells();
-        nome.Port.Cells lens = nome.Port.newCells();
-        int i = 0;
-        if (n < 2) {
-            return 0;
-        }
-        nome.Port.cellsFill(unknown, n + 1, -1);
-        nome.Port.cellsFill(pieces, n + 1, 0);
-        nome.Port.cellsFill(back, n + 1, -1);
-        nome.Port.cellsFill(kind, n + 1, 0);
-        nome.Port.cellsSet(unknown, 0, 0);
-        while (i < n) {
-            if (nome.Port.cellsAt(unknown, i) >= 0) {
-                int u = nome.Port.cellsAt(unknown, i);
-                int w = nome.Port.cellsAt(pieces, i) + 1;
-                int j = i + 1;
-                int q = 0;
-                sgWordsAt(cps, from + i, to, lens);
-                while (q < nome.Port.cellsLen(lens)) {
-                    int e = i + nome.Port.cellsAt(lens, q);
-                    if ((e == n) || (sgMayEnd(cps, from + e) == 1)) {
-                        if ((nome.Port.cellsAt(unknown, e) < 0) || ((u < nome.Port.cellsAt(unknown, e)) || ((u == nome.Port.cellsAt(unknown, e)) && (w < nome.Port.cellsAt(pieces, e))))) {
-                            nome.Port.cellsSet(unknown, e, u);
-                            nome.Port.cellsSet(pieces, e, w);
-                            nome.Port.cellsSet(back, e, i);
-                            nome.Port.cellsSet(kind, e, 1);
-                        }
-                    }
-                    q += 1;
-                }
-                // A piece no word covers: to the next cluster end.
-                while ((j < n) && (sgMayEnd(cps, from + j) == 0)) {
-                    j += 1;
-                }
-                int uu = u + (j - i);
-                if ((nome.Port.cellsAt(unknown, j) < 0) || ((uu < nome.Port.cellsAt(unknown, j)) || ((uu == nome.Port.cellsAt(unknown, j)) && (w < nome.Port.cellsAt(pieces, j))))) {
-                    nome.Port.cellsSet(unknown, j, uu);
-                    nome.Port.cellsSet(pieces, j, w);
-                    nome.Port.cellsSet(back, j, i);
-                    nome.Port.cellsSet(kind, j, 2);
-                }
-            }
-            i += 1;
-        }
-        // Back from the end; a boundary between two unknown pieces goes.
-        nome.Port.Cells cuts = nome.Port.newCells();
-        int pos = n;
-        while (pos > 0) {
-            int prev = nome.Port.cellsAt(back, pos);
-            if (prev > 0) {
-                if ((nome.Port.cellsAt(kind, pos) != 2) || (nome.Port.cellsAt(kind, prev) != 2)) {
-                    nome.Port.cellsPush(cuts, from + prev);
-                }
-            }
-            pos = prev;
-        }
-        int c = nome.Port.cellsLen(cuts) - 1;
-        while (c >= 0) {
-            nome.Port.cellsPush(out, nome.Port.cellsAt(cuts, c));
-            c -= 1;
-        }
-        return nome.Port.cellsLen(out);
+        sgDict(reg, 1, dd);
+        return sgDivide(reg, dd, 1, cps, from, to, out);
     }
-    public static int sgBreakTailor(nome.Port.Cells cps, nome.Port.Cells controls, nome.Port.Cells lx) {
+    public static int sgBreakTailor(nome.Port.Cells cps, nome.Port.Cells controls, nome.Port.Cells lx, byte[] reg) {
         // Index `lx` (`ln-index`'s, just built) with a break opportunity at
-        // each boundary `sg-segment` finds inside a run of Thai, where UAX
-        // #14 gave none -- after `cb-index-ws` has written each element's
+        // each boundary `sg-divide` finds inside a run, where UAX #14 gave
+        // none -- after `cb-index-ws` has written each element's
         // `word-break` and `line-break`, since `keep-all` keeps a dictionary
         // break (css-text-3 5.2); never where `controls` say the character's
-        // white space does not wrap. Answers how many it added.
+        // white space does not wrap. `reg` is the engine's registry blob.
+        // Answers how many it added.
         int n = nome.Port.cellsLen(cps);
         if (nome.Port.cellsLen(lx) < (3 + (2 * n))) {
             return 0;
@@ -281,25 +750,29 @@ public final class Segment {
             return 0;
         }
         nome.Port.Cells cuts = nome.Port.newCells();
+        nome.Port.Cells dd = nome.Port.newCells();
         int a = 0;
         int added = 0;
         while (a < n) {
-            if (sgThai(nome.Port.cellsAt(cps, a)) == 0) {
+            int script = sgScript(nome.Port.cellsAt(cps, a));
+            if (script == 0) {
                 a += 1;
             } else {
                 int b = a + 1;
-                while ((b < n) && (sgThai(nome.Port.cellsAt(cps, b)) == 1)) {
+                while ((b < n) && (sgScript(nome.Port.cellsAt(cps, b)) == script)) {
                     b += 1;
                 }
-                sgSegment(cps, a, b, cuts);
-                int k = 0;
-                while (k < nome.Port.cellsLen(cuts)) {
-                    int at = (3 + n) + (nome.Port.cellsAt(cuts, k) - 1);
-                    if ((nome.Port.cellsAt(lx, at) == Linebreak.lbNoBreak()) && ((nome.Port.cellsLen(controls) == 0) || (Wspace.wsWraps(nome.Port.cellsAt(controls, (nome.Port.cellsAt(cuts, k) - 1) * 3)) == 1))) {
-                        nome.Port.cellsSet(lx, at, Linebreak.lbOpportunity());
-                        added += 1;
+                if (sgDict(reg, script, dd) == 1) {
+                    sgDivide(reg, dd, script, cps, a, b, cuts);
+                    int k = 0;
+                    while (k < nome.Port.cellsLen(cuts)) {
+                        int at = (3 + n) + (nome.Port.cellsAt(cuts, k) - 1);
+                        if ((nome.Port.cellsAt(lx, at) == Linebreak.lbNoBreak()) && ((nome.Port.cellsLen(controls) == 0) || (Wspace.wsWraps(nome.Port.cellsAt(controls, (nome.Port.cellsAt(cuts, k) - 1) * 3)) == 1))) {
+                            nome.Port.cellsSet(lx, at, Linebreak.lbOpportunity());
+                            added += 1;
+                        }
+                        k += 1;
                     }
-                    k += 1;
                 }
                 a = b;
             }

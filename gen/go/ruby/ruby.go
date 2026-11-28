@@ -259,15 +259,34 @@ func RbIdeograph() int32 {
 	return 28450
 }
 
-func RbBreakTailor(boxes *port.Cells, cps *port.Cells, owner *port.Cells, lx *port.Cells) int32 {
+func rbColumnAt(boxes *port.Cells, cps *port.Cells, owner *port.Cells, c int32) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
+	// 1 when character `c` is a ruby column's object character.
+	if c >= int32(len(cpsV)) {
+		return 0
+	}
+	if cpsV[c] != para.PaObject() {
+		return 0
+	}
+	return RbSegment(boxes, ownerV[c])
+}
+
+func RbBreakTailor(boxes *port.Cells, cps *port.Cells, owner *port.Cells, lx *port.Cells, controls *port.Cells) int32 {
 	cpsV := cps.V
 	ownerV := owner.V
 	lxV := lx.V
+	controlsV := controls.V
 	// Index `lx` (`ln-index`'s, just built) with every ruby column's
 	// object character read as an ideograph (U+6F22, class ID): the
 	// opportunities around a column are its base text's, which is
 	// Japanese or Chinese where ruby is used, and not U+FFFC's CB,
 	// which breaks before a closing bracket. Answers how many columns.
+	// AFTER `cb-index-ws` (B14): where per-element controls rewrote the
+	// index (`controls` not empty), only the two answers beside each
+	// column are written, each under its own character's tailoring and
+	// none where its white space does not wrap -- before, the controls'
+	// rewrite took the column's tailoring away.
 	var n int32 = int32(len(cpsV))
 	var count int32 = 0
 	var c int32 = 0
@@ -303,7 +322,16 @@ func RbBreakTailor(boxes *port.Cells, cps *port.Cells, owner *port.Cells, lx *po
 	linebreak.LbPrepare(text, memo)
 	c = 0
 	for c < n {
-		lxV[(3+n)+c] = linebreak.LbBreakAtT(tailor, text, memo, c)
+		if int32(len(controlsV)) == 0 {
+			lxV[(3+n)+c] = linebreak.LbBreakAtT(tailor, text, memo, c)
+		} else if (rbColumnAt(boxes, cps, owner, c) == 1) || (rbColumnAt(boxes, cps, owner, c+1) == 1) {
+			var answer int32 = linebreak.LbBreakAtT(controlsV[(c*3)+1], text, memo, c)
+			if (answer == 2) || (lines.LnCssWraps(lx, c) == 1) {
+				lxV[(3+n)+c] = answer
+			} else {
+				lxV[(3+n)+c] = 0
+			}
+		}
 		c += 1
 	}
 	return count

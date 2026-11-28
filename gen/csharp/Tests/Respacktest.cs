@@ -23,6 +23,16 @@ public static class Respacktest {
         nome.Port.BytesPush(@out, count % 256);
         return 0;
     }
+    internal static int Head2(nome.Port.Bytes @out, byte[] name, int count) {
+        // The same in version 2, which may hold a segmentation dictionary.
+        PutRun(@out, nome.Port.TextBlob("NOMEPACK"));
+        nome.Port.BytesPush(@out, 2);
+        nome.Port.BytesPush(@out, nome.Port.BlobLen(name));
+        PutRun(@out, name);
+        nome.Port.BytesPush(@out, count / 256);
+        nome.Port.BytesPush(@out, count % 256);
+        return 0;
+    }
     internal static int Entry(nome.Port.Bytes @out, int kind, byte[] key, byte[] format, byte[] data) {
         int n = nome.Port.BlobLen(data);
         nome.Port.BytesPush(@out, kind);
@@ -139,7 +149,7 @@ public static class Respacktest {
         }
         if (which == 1) {
             PutRun(p, nome.Port.TextBlob("NOMEPACK"));
-            nome.Port.BytesPush(p, 2);
+            nome.Port.BytesPush(p, 3);
             nome.Port.BytesPush(p, 1);
             nome.Port.BytesPush(p, 120);
             nome.Port.BytesPush(p, 0);
@@ -165,7 +175,19 @@ public static class Respacktest {
         }
         if (which == 6) {
             Head(p, nome.Port.TextBlob("kind"), 1);
-            Entry(p, 4, nome.Port.TextBlob("n"), nome.Port.TextBlob(""), nome.Port.TextBlob("x"));
+            Entry(p, 5, nome.Port.TextBlob("n"), nome.Port.TextBlob(""), nome.Port.TextBlob("x"));
+        }
+        if (which == 15) {
+            Head(p, nome.Port.TextBlob("seg"), 1);
+            Entry(p, 4, nome.Port.TextBlob("lo"), nome.Port.TextBlob("icu"), nome.Port.TextBlob("ກກ"));
+        }
+        if (which == 16) {
+            Head2(p, nome.Port.TextBlob("seg"), 1);
+            Entry(p, 4, nome.Port.TextBlob("lo"), nome.Port.TextBlob("tex"), nome.Port.TextBlob("ກກ"));
+        }
+        if (which == 17) {
+            Head2(p, nome.Port.TextBlob("seg"), 1);
+            Entry(p, 4, nome.Port.TextBlob("l_o"), nome.Port.TextBlob("icu"), nome.Port.TextBlob("ກກ"));
         }
         if (which == 7) {
             Head(p, nome.Port.TextBlob("key"), 1);
@@ -251,7 +273,10 @@ public static class Respacktest {
         Polish(good);
         nome.Port.AssertEq(Checked(good), 2, "the well-formed one");
         nome.Port.AssertEq(Bad(0), -1, "an entry that is one byte");
-        nome.Port.AssertEq(Bad(1), -1, "version 2");
+        nome.Port.AssertEq(Bad(1), -1, "version 3");
+        nome.Port.AssertEq(Bad(15), -1, "a segmentation dictionary in a version 1 pack");
+        nome.Port.AssertEq(Bad(16), -1, "a segmentation dictionary not in icu");
+        nome.Port.AssertEq(Bad(17), -1, "a segmentation dictionary for a malformed tag");
         nome.Port.AssertEq(Bad(2), -1, "a capital in the name");
         nome.Port.AssertEq(Bad(3), -1, "no entries");
         nome.Port.AssertEq(Bad(4), -1, "an entry cut short");
@@ -317,5 +342,22 @@ public static class Respacktest {
         nome.Port.AssertEq(MergedBreaks(0, 0), 1003, "B first: pl is B's, after each b");
         nome.Port.AssertEq(MergedBreaks(1, 1), 3003, "de, B's second, is dictionary 3 when A comes first");
         nome.Port.AssertEq(MergedBreaks(0, 1), 2003, "and 2 when B does");
+    }
+    [Xunit.Fact]
+    public static void TestAVersion2PackRegistersSegmentation() {
+        // B15: Lao's word list in a pack, and a hyphenation dictionary beside it.
+        nome.Port.Bytes pack = nome.Port.NewBytes();
+        nome.Port.Cells list = nome.Port.NewCells();
+        nome.Port.Cells entries = nome.Port.NewCells();
+        nome.Port.Bytes msg = nome.Port.NewBytes();
+        nome.Port.Cells units = nome.Port.NewCells();
+        Head2(pack, nome.Port.TextBlob("southeast-test"), 3);
+        Entry(pack, 4, nome.Port.TextBlob("lo"), nome.Port.TextBlob("icu"), nome.Port.TextBlob("ພາສາ\nລາວ\n"));
+        Entry(pack, 1, nome.Port.TextBlob("pl"), nome.Port.TextBlob("pat"), nome.Port.TextBlob("a1 e1"));
+        Entry(pack, 3, nome.Port.TextBlob("LICENSE.txt"), nome.Port.TextBlob(""), nome.Port.TextBlob("BSD"));
+        nome.Port.AssertEq(Checked(pack), 3, "three entries");
+        nome.Port.AssertEq(Respack.RpRegister(nome.Port.BytesBlob(pack), list, entries, msg), 1, "registered");
+        nome.Port.AssertEq(Positive(Segreg.SrUnits(list, nome.Port.TextBlob("lo"), units)), 1, "Lao's units");
+        nome.Port.AssertEq(BreaksAfter(list, 0), 24, "and Polish beside them");
     }
 }

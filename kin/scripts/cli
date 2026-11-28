@@ -133,6 +133,9 @@ de = (ROOT / 'test/hyphen/tex/hyph-de-1996.tex').read_bytes()
 ROUTES.update({'/pl.pat': (200, {}, pl), '/kw.pat': (200, {}, kw), '/cy.pat': (200, {}, cy[:-2] + b'X\n'),
                '/big.pat': (200, {}, kw + b'a1\n'), '/moved.pat': (302, {'Location': base + '/target.pat'}, b''),
                '/target.pat': (200, {}, kw), '/dev.ttf': (200, {}, dev), '/de.tex': (200, {}, de)})
+# B14/B15: a Lao word list (ICU's format), fetched for a run no list answers.
+lo = '# test\nເຈົ້າ\nເວົ້າ\nພາສາ\nອັງກິດ\nໄດ້\nບໍ່\n'.encode()
+ROUTES['/lo.txt'] = (200, {}, lo)
 def row(kind, id_, tags, fmt, data, path, use='ship', size=None):
     return '\t'.join([kind, id_, tags, fmt, str(size or len(data)), sha(data), 'MIT', use, '1', base + path])
 catalogue = work / 'catalogue.tsv'
@@ -147,7 +150,9 @@ catalogue.write_text('# test catalogue\n' + '\n'.join([
                'pack:pl=test/pl+kw=test/kw+font/devanagari']),
     '\t'.join(['pack', 'pack/test-xx', 'xx', 'nomepack', '100', sha(b'xx'), 'MIT', 'ship', '1', 'pack:xx=test/kw']),
     '\t'.join(['pack', 'pack/hyphenation-de', 'de', 'nomepack', '100', sha(b'de'), 'MIT', 'ship', '1', 'pack:de=test/de-1996']),
-    row('hyphenation', 'test/de-1996', 'de-1996', 'tex', de, '/de.tex')]) + '\n')
+    row('hyphenation', 'test/de-1996', 'de-1996', 'tex', de, '/de.tex'),
+    row('segmentation', 'test/lo', 'lo', 'icu', lo, '/lo.txt'),
+    '\t'.join(['pack', 'pack/test-lao', 'lo', 'nomepack', '100', sha(b'lao'), 'MIT', 'ship', '1', 'pack:lo=test/lo'])]) + '\n')
 check(cat['font/devanagari'][5] == sha(dev), 'the vendored Devanagari face is the catalogue\'s pack')
 plain = work / 'plain.tsv'; plain.write_text(row('hyphenation', 'test/pl', 'pl', 'pat', pl, '/pl.pat').replace('https://', 'http://') + '\n')
 
@@ -218,6 +223,25 @@ try:
     check(r.returncode != 0 and 'not an https URL' in r.stderr, 'a catalogue with an http URL is refused', r.stderr)
     r = nome('resources', 'fetch', 'klingon')
     check(r.returncode != 0 and 'no resource in the catalogue' in r.stderr, 'an unknown id or tag is an error', r.stderr)
+
+    # B14/B15: a Lao run no word list answers is a warning offline, and is
+    # answered by the catalogue's segmentation row as a missing dictionary is.
+    laodoc = work / 'lao.html'
+    laodoc.write_text('<!doctype html><meta charset="utf-8"><style>p{font:16px serif;width:1px}</style>'
+                      '<p lang="lo">ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່</p>', encoding='utf-8')
+    r, lnone = render(laodoc, '--offline')
+    check(r.returncode == 0 and 'missing-segmentation: no word list for lo' in r.stderr and '`nome resources fetch lo`' in r.stderr
+          and '/lo.txt' not in LOG, 'offline, an unsegmented Lao run warns and names `nome resources fetch lo`', r.stderr)
+    words = work / 'lo.txt'; words.write_bytes(lo)
+    r, lfile = render(laodoc, '--segmentation', f'lo={words}', '--offline')
+    check(r.returncode == 0 and lfile != lnone and 'missing-segmentation' not in r.stderr, '--segmentation lo=PATH registers a word list', r.stderr)
+    r, lauto = render(laodoc)
+    check(r.returncode == 0 and lauto == lfile and LOG.count('/lo.txt') == 1 and cached(lo) and 'missing-segmentation' not in r.stderr,
+          'a missing word list is fetched once, verified, cached, and the render is the registered one', f'{LOG} {r.stderr}')
+    r, lpack = render(laodoc, '--pack', 'test-lao', '--offline')
+    check(r.returncode == 0 and lpack == lfile, '--pack registers a pack\'s word list member', r.stderr)
+    r = nome('resources', 'fetch', 'lo')
+    check(r.returncode == 0, '`nome resources fetch lo` finds the word list by its tag', r.stdout + r.stderr)
 
     # The lockfile: exactly what it names, nothing fetched beyond it.
     r = nome('resources', 'pin', 'pl', cwd=proj)

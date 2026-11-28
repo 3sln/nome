@@ -2744,6 +2744,13 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var softHyphen int32 = 0
 	var rubies int32 = 0
 	var thai int32 = segment.SgHasThai(cps)
+	var noseg *port.Bytes = port.NewBytes()
+	var segreg []byte = port.BytesBlob(noseg)
+	// B14/B15: a run of Thai, Lao, Khmer or Myanmar reads the
+	// engine's registry for a registered segmentation dictionary.
+	if thai == 1 {
+		segreg = port.HyphenationPack()
+	}
 	if initialFrom >= 0 {
 		var ibox int32 = port.CellsAt(owner, initialFrom)
 		for (initialTo < port.CellsLen(owner)) && (port.CellsAt(owner, initialTo) == ibox) {
@@ -2913,9 +2920,6 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	}
 	tpJustifyBoundaries(boxes, nodes, t, rows, cps, owner, el, buf)
 	lines.LnIndex(cps, buf, lx, 0)
-	if rubies > 0 {
-		ruby.RbBreakTailor(boxes, cps, owner, lx)
-	}
 	if (gathered & 3) == 2 {
 		inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx)
 	}
@@ -2923,8 +2927,11 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries)
 	}
 	cssbreak.CbIndexWs(cps, controls, boundaries, lx)
+	if rubies > 0 {
+		ruby.RbBreakTailor(boxes, cps, owner, lx, controls)
+	}
 	if thai == 1 {
-		segment.SgBreakTailor(cps, controls, lx)
+		segment.SgBreakTailor(cps, controls, lx, segreg)
 	}
 	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b, minlines, maxlines)
 	lines.LnRefine(cps, buf, precision, lx, painted)
@@ -3045,15 +3052,15 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 			if para.PaRetab(cps, buf, out, tabw, half, indent) > 0 {
 				if hmode == lines.LnHyManual() {
 					lines.LnIndex(cps, buf, lx, 0)
-					if rubies > 0 {
-						ruby.RbBreakTailor(boxes, cps, owner, lx)
-					}
 					if (gathered & 3) == 2 {
 						inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx)
 					}
 					cssbreak.CbIndexWs(cps, controls, boundaries, lx)
+					if rubies > 0 {
+						ruby.RbBreakTailor(boxes, cps, owner, lx, controls)
+					}
 					if thai == 1 {
-						segment.SgBreakTailor(cps, controls, lx)
+						segment.SgBreakTailor(cps, controls, lx, segreg)
 					}
 					lines.LnRefine(cps, buf, precision, lx, painted)
 					cjkspace.CjIndex(cps, cjk, lx)
@@ -3096,15 +3103,15 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	lines.LnRenderLines(cps, controls, out)
 	if ((gathered & 3) == 2) && (inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
 		lines.LnIndex(cps, buf, painted, 0)
-		if rubies > 0 {
-			ruby.RbBreakTailor(boxes, cps, owner, painted)
-		}
 		if ((gathered & 4) != 0) || (cssbreak.CbOptional(rows) == 1) {
 			cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries)
 		}
 		cssbreak.CbIndexWs(cps, controls, boundaries, painted)
+		if rubies > 0 {
+			ruby.RbBreakTailor(boxes, cps, owner, painted, controls)
+		}
 		if thai == 1 {
-			segment.SgBreakTailor(cps, controls, painted)
+			segment.SgBreakTailor(cps, controls, painted, segreg)
 		}
 		lines.LnRenderLines(cps, controls, out)
 	}

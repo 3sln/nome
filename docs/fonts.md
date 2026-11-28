@@ -382,6 +382,29 @@ configuration, so nothing is fetched for it.
 Respect each dictionary's licence when you ship it (hyph-utf8 and LibreOffice
 dictionaries carry their own; some are GPL-only).
 
+### Registering a segmentation word list
+
+Lao, Khmer and Myanmar break between words by a word list the embedder
+registers (B14/B15; SPEC "Segmentation dictionaries"); Thai's is built in.
+The format is ICU's brkitr dictionary source, one word a line:
+
+```go unverified: an excerpt; the engine gate's B14 SEA segmentation rows run the same calls
+lo, _ := os.ReadFile("laodict.txt") // ICU release-76-1, icu4c/source/data/brkitr/dictionaries
+if err := cfg.Segmentation("lo", "icu", lo); err != nil {
+	log.Fatal(err)
+}
+```
+
+Rust `cfg.segmentation("lo", "icu", &bytes)?`, Java
+`cfg.segmentation("lo", "icu", bytes)`, C# `cfg.Segmentation("lo", "icu", bytes)`,
+JavaScript `config.segmentation("lo", "icu", bytes)`; or register the
+`segmentation-lo`, `segmentation-km`, `segmentation-my` or `southeast-asia`
+resource pack with `Config.Pack`. A run with no word list is reported by
+`Projection.MissingSegmentation()` (`lo`, `km`, `my`) and breaks only where
+UAX #14 or `overflow-wrap` lets it. ICU's Lao and Burmese lists carry BSD
+terms of their own (in their headers and ICU's LICENSE), which a pack's
+notice entry carries with them.
+
 D1324's seven additional dictionaries grew the release-mode WebAssembly
 module by 2.55 MB (0.48 MB gzip). The default English, French hyphenation,
 and 12-chapter book document bundles had the same bytes across D1324.

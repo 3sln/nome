@@ -97,7 +97,7 @@ pub fn hy_registered_find(reg: &[u8], text: &mut crate::port::Cells, from: i32, 
         if tlen > (to - from) {
             same = 0;
         }
-        if crate::port::blob_u8(reg, rec + 13) == 2 {
+        if crate::port::blob_u8(reg, rec + 13) >= 2 {
             same = 0;
         }
         while (same == 1) && (i < tlen) {

@@ -2569,6 +2569,13 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let mut soft_hyphen: i32 = 0;
     let mut rubies: i32 = 0;
     let thai: i32 = sg_has_thai(cps);
+    let noseg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut segreg: &[u8] = &(noseg)[..];
+    // B14/B15: a run of Thai, Lao, Khmer or Myanmar reads the
+    // engine's registry for a registered segmentation dictionary.
+    if thai == 1 {
+        segreg = crate::port::hyphenation_pack();
+    }
     if initial_from >= 0 {
         let ibox: i32 = crate::port::cells_at(owner, initial_from);
         while (initial_to < crate::port::cells_len(owner)) && (crate::port::cells_at(owner, initial_to) == ibox) {
@@ -2736,9 +2743,6 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     tp_justify_boundaries(boxes, nodes, t, rows, cps, owner, el, buf);
     ln_index(cps, buf, lx, 0);
-    if rubies > 0 {
-        rb_break_tailor(boxes, cps, owner, lx);
-    }
     if (gathered & 3) == 2 {
         ib_index(boxes, t, rows, model, cps, owner, buf, lx);
     }
@@ -2746,8 +2750,11 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         cb_build(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
     }
     cb_index_ws(cps, controls, boundaries, lx);
+    if rubies > 0 {
+        rb_break_tailor(boxes, cps, owner, lx, controls);
+    }
     if thai == 1 {
-        sg_break_tailor(cps, controls, lx);
+        sg_break_tailor(cps, controls, lx, segreg);
     }
     tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b, minlines, maxlines);
     ln_refine(cps, buf, precision, lx, painted);
@@ -2868,15 +2875,15 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
             if pa_retab(cps, buf, out, tabw, half, indent) > 0 {
                 if hmode == ln_hy_manual() {
                     ln_index(cps, buf, lx, 0);
-                    if rubies > 0 {
-                        rb_break_tailor(boxes, cps, owner, lx);
-                    }
                     if (gathered & 3) == 2 {
                         ib_index(boxes, t, rows, model, cps, owner, buf, lx);
                     }
                     cb_index_ws(cps, controls, boundaries, lx);
+                    if rubies > 0 {
+                        rb_break_tailor(boxes, cps, owner, lx, controls);
+                    }
                     if thai == 1 {
-                        sg_break_tailor(cps, controls, lx);
+                        sg_break_tailor(cps, controls, lx, segreg);
                     }
                     ln_refine(cps, buf, precision, lx, painted);
                     cj_index(cps, cjk, lx);
@@ -2919,15 +2926,15 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     ln_render_lines(cps, controls, out);
     if ((gathered & 3) == 2) && (ib_expand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
         ln_index(cps, buf, painted, 0);
-        if rubies > 0 {
-            rb_break_tailor(boxes, cps, owner, painted);
-        }
         if ((gathered & 4) != 0) || (cb_optional(rows) == 1) {
             cb_build(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
         }
         cb_index_ws(cps, controls, boundaries, painted);
+        if rubies > 0 {
+            rb_break_tailor(boxes, cps, owner, painted, controls);
+        }
         if thai == 1 {
-            sg_break_tailor(cps, controls, painted);
+            sg_break_tailor(cps, controls, painted, segreg);
         }
         ln_render_lines(cps, controls, out);
     }

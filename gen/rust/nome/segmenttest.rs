@@ -2,8 +2,12 @@
 // source: nome.segmenttest
 
 use crate::nome::dom::*;
+use crate::nome::hyphen::*;
+use crate::nome::hyphenreg::*;
 use crate::nome::linebreak::*;
+use crate::nome::lines::*;
 use crate::nome::segment::*;
+use crate::nome::segreg::*;
 
 pub(crate) fn sgt_text(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = 0;
@@ -31,6 +35,24 @@ pub(crate) fn sgt_count(b: &[u8]) -> i32 {
     sgt_text(b, cps);
     return sg_segment(cps, 0, crate::port::cells_len(cps), out);
 }
+pub(crate) fn sgt_reg_cut(list: &mut crate::port::Cells, b: &[u8], k: i32) -> i32 {
+    // The `k`-th boundary of the text by what `list` registered, -1
+    // past the last, -2 with no dictionary for its script.
+    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let packed: &mut Vec<u8> = &mut Vec::<u8>::new();
+    sgt_text(b, cps);
+    hr_pack(list, packed);
+    if sg_dict(&(packed)[..], sg_script(crate::port::cells_at(cps, 0)), dd) == 0 {
+        return -2;
+    }
+    sg_divide(&(packed)[..], dd, sg_script(crate::port::cells_at(cps, 0)), cps, 0, crate::port::cells_len(cps), out);
+    if k < crate::port::cells_len(out) {
+        return crate::port::cells_at(out, k);
+    }
+    return -1;
+}
 #[test]
 fn test_thai_runs_split_into_dictionary_words() {
     let a: &[u8] = &crate::port::text_blob("ภาษาไทยเป็นภาษาที่มีระดับเสียง")[..];
@@ -46,8 +68,15 @@ fn test_thai_runs_split_into_dictionary_words() {
     crate::port::assert_eq(sgt_count(b), 2, "เขา|ไป|กรุงเทพฯ, the abbreviation sign in its word");
     crate::port::assert_eq(sgt_cut(b, 1), 5, "after ไป");
     let c: &[u8] = &crate::port::text_blob("ฟฟฟฟภาษาไทย")[..];
-    crate::port::assert_eq(sgt_count(c), 2, "ฟฟฟฟ|ภาษา|ไทย: the unknown piece stays whole");
+    crate::port::assert_eq(sgt_count(c), 2, "ฟฟฟฟ|ภาษา|ไทย: text no word covers stays whole");
     crate::port::assert_eq(sgt_cut(c, 0), 4, "and ends where a word begins");
+    let d: &[u8] = &crate::port::text_blob("ไปๆมาๆ")[..];
+    crate::port::assert_eq(sgt_count(d), 1, "ไปๆ|มาๆ: MAIYAMOK joins the word before");
+    crate::port::assert_eq(sgt_cut(d, 0), 3, "after the first ๆ");
+    let e: &[u8] = &crate::port::text_blob("ภาษาไทยฯเป็นภาษา")[..];
+    crate::port::assert_eq(sgt_count(e), 3, "ภาษา|ไทยฯ|เป็น|ภาษา: PAIYANNOI joins the word before");
+    crate::port::assert_eq(sgt_cut(e, 1), 8, "after the ฯ, not before it");
+    crate::port::assert_eq(sgt_count(&crate::port::text_blob("ภาษา")[..]), 0, "a run of four is not divided");
 }
 #[test]
 fn test_a_cluster_never_splits() {
@@ -61,44 +90,216 @@ fn test_a_cluster_never_splits() {
     sgt_text(&crate::port::text_blob("ไทย")[..], mai);
     crate::port::assert_eq(sg_may_end(mai, 1), 0, "not after SARA AI MAIMALAI, the last leading vowel");
     crate::port::assert_eq(sg_may_end(mai, 2), 1, "but after the cluster it leads");
+    let lao: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sgt_text(&crate::port::text_blob("ເຈົ້າໆ")[..], lao);
+    crate::port::assert_eq(sg_may_end(lao, 1), 0, "Lao: not after a leading vowel");
+    crate::port::assert_eq(sg_may_end(lao, 4), 0, "Lao: not before a following vowel");
+    crate::port::assert_eq(sg_may_end(lao, 5), 0, "Lao: not before the repetition mark");
+    let km: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sgt_text(&crate::port::text_blob("ប្រទេស")[..], km);
+    crate::port::assert_eq(sg_may_end(km, 2), 0, "Khmer: not after the coeng");
+    crate::port::assert_eq(sg_may_end(km, 1), 0, "Khmer: nor before it, a mark");
+    crate::port::assert_eq(sg_may_end(km, 3), 1, "Khmer: between two syllables");
+    let my: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sgt_text(&crate::port::text_blob("မြန်မာကမ္ဘာင့်")[..], my);
+    crate::port::assert_eq(sg_may_end(my, 2), 0, "Myanmar: not before a consonant its asat kills");
+    crate::port::assert_eq(sg_may_end(my, 4), 1, "Myanmar: between two syllables");
+    crate::port::assert_eq(sg_may_end(my, 9), 0, "Myanmar: not after the virama");
+    crate::port::assert_eq(sg_may_end(my, 8), 0, "Myanmar: nor before it, a mark");
+    crate::port::assert_eq(sg_may_end(my, 7), 0, "Myanmar: nor before the consonant it stacks");
+    crate::port::assert_eq(sg_may_end(my, 11), 0, "Myanmar: not before a consonant a dot below and an asat kill");
     crate::port::assert_eq(sg_thai(3585), 1, "ก is segmented");
     crate::port::assert_eq(sg_thai(3664), 0, "a Thai digit is not");
-    crate::port::assert_eq(sg_thai(3713), 0, "nor is Lao");
+    crate::port::assert_eq(sg_script(3713), 2, "ກ is Lao");
+    crate::port::assert_eq(sg_script(3792), 0, "a Lao digit is not segmented");
+    crate::port::assert_eq(sg_script(6098), 3, "the coeng is Khmer");
+    crate::port::assert_eq(sg_script(6100), 0, "the khan is not segmented");
+    crate::port::assert_eq(sg_script(4153), 4, "the virama is Myanmar");
+    crate::port::assert_eq(sg_script(4160), 0, "a Myanmar digit is not segmented");
+    crate::port::assert_eq(sg_script(43616), 4, "nor is Myanmar Extended-A left out");
 }
 #[test]
 fn test_the_dictionary_is_found() {
     let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let s: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ends: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let word: &mut crate::port::Cells = &mut crate::port::Cells::new();
     sgt_text(&crate::port::text_blob("ภาษาไทย")[..], cps);
-    crate::port::assert_eq(sg_words_at(cps, 0, 7, out), 3, "three words start at ภ: ภา, ภาษ, ภาษา");
-    crate::port::assert_eq(crate::port::cells_at(out, 0), 2, "shortest first");
-    crate::port::assert_eq(crate::port::cells_at(out, 2), 4, "ภาษา");
-    crate::port::assert_eq(sg_words_at(cps, 4, 7, out), 2, "two at ไ: ไท, ไทย");
-    crate::port::assert_eq(crate::port::cells_at(out, 1), 3, "ไทย");
-    crate::port::assert_eq(sg_words_at(cps, 0, 3, out), 2, "none past the run's end");
-    crate::port::assert_eq(sg_words_at(cps, 1, 7, out), 0, "none at า");
+    crate::port::assert_eq(sg_dict(&(none)[..], 1, dd), 1, "Thai is built in");
+    crate::port::assert_eq(sg_dict(&(none)[..], 2, dd), 0, "Lao is not");
+    sg_dict(&(none)[..], 1, dd);
+    crate::port::assert_eq(sg_matches(&(none)[..], dd, cps, 0, 7, out, s, ends, word), 3, "three words start at ภ: ภา, ภาษ, ภาษา");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 2, "shortest first");
+    crate::port::assert_eq(crate::port::cells_at(out, 3), 4, "ภาษา");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 5, "and ICU's prefix: five characters read, ภาษาไ none starts");
+    crate::port::assert_eq(sg_matches(&(none)[..], dd, cps, 4, 7, out, s, ends, word), 2, "two at ไ: ไท, ไทย");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 3, "ไทย");
+    crate::port::assert_eq(sg_matches(&(none)[..], dd, cps, 0, 3, out, s, ends, word), 2, "none past the run's end");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 3, "which stops the reading");
+    crate::port::assert_eq(sg_matches(&(none)[..], dd, cps, 1, 7, out, s, ends, word), 0, "none at า");
+}
+pub(crate) fn sgt_found(d: i32) -> i32 {
+    if d < 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn sgt_bom(b: &[u8], mut out: &mut Vec<u8>) -> i32 {
+    // `b` after a byte order mark, as ICU's lists start, onto `out`.
+    crate::port::bytes_push(out, 239);
+    crate::port::bytes_push(out, 187);
+    crate::port::bytes_push(out, 191);
+    let mut i: i32 = 0;
+    while i < crate::port::blob_len(b) {
+        crate::port::bytes_push(out, crate::port::blob_u8(b, i));
+        i += 1;
+    }
+    return (out).len() as i32;
+}
+#[test]
+fn test_a_registered_dictionary_answers_its_script() {
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let msg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let bom: &mut Vec<u8> = &mut Vec::<u8>::new();
+    crate::port::assert_eq(sr_register(list, &crate::port::text_blob("lo")[..], &crate::port::text_blob("icu")[..], &crate::port::text_blob("# Lao\nເຈົ້າ\nເວົ້າ\n  ພາສາ \nອັງກິດ\nໄດ້\nບໍ່\n12\n")[..], msg), 1, "Lao registers");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່")[..], 0), 5, "ເຈົ້າ|");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່")[..], 2), 14, "ເຈົ້າ|ເວົ້າ|ພາສາ|, stripped");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່")[..], 4), 23, "ອັງກິດ|ໄດ້|ບໍ່");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່")[..], 5), -1, "and no more");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("ກກກກພາສາ")[..], 0), 4, "ກກກກ|ພາສາ: text no word covers");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("តើលោក")[..], 0), -2, "Khmer has no dictionary yet");
+    sgt_bom(&crate::port::text_blob("តើ\nលោក\nមក\nពី\nប្រទេស\nណា\n៖")[..], bom);
+    crate::port::assert_eq(sr_register(list, &crate::port::text_blob("km")[..], &crate::port::text_blob("ICU")[..], &(bom)[..], msg), 1, "Khmer registers");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("តើលោកមកពីប្រទេសណា")[..], 3), 9, "តើ|លោក|មក|ពី|");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("តើលោកមកពីប្រទេសណា")[..], 4), 15, "ប្រទេស|ណា");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("ເຈົ້າເວົ້າພາສາ")[..], 1), 10, "Lao still answers");
+    crate::port::assert_eq(sr_register(list, &crate::port::text_blob("my")[..], &crate::port::text_blob("icu")[..], &crate::port::text_blob("မြ\nန်မာ\nစာ\n")[..], msg), 1, "Myanmar registers");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("မြန်မာစာ")[..], 0), 6, "မြန်မာ|စာ: ICU's engine breaks after မြ, a syllable nome keeps");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("မြန်မာစာ")[..], 1), -1, "one boundary");
+    // A hyphenation dictionary for the same tag leaves it, and it the hyphenation one.
+    crate::port::assert_eq(hr_register(list, &crate::port::text_blob("my")[..], &crate::port::text_blob("pat")[..], &crate::port::text_blob("a1b")[..], msg), 1, "hyphenation for my");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("မြန်မာစာ")[..], 0), 6, "segmentation for my is kept");
+    let packed: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let tag: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    hr_pack(list, packed);
+    sgt_text(&crate::port::text_blob("my")[..], tag);
+    sgt_text(&crate::port::text_blob("lo")[..], lo);
+    crate::port::assert_eq(sgt_found(hy_registered_find(&(packed)[..], tag, 0, 2)), 1, "the hyphenation lookup finds my's");
+    crate::port::assert_eq(hy_registered_find(&(packed)[..], lo, 0, 2), -1, "and never a segmentation record");
+    crate::port::assert_eq(sr_register(list, &crate::port::text_blob("lo")[..], &crate::port::text_blob("icu")[..], &crate::port::text_blob("ພາສາອັງກິດ\n")[..], msg), 1, "a later Lao list");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("ເຈົ້າເວົ້າພາສາ")[..], 0), -1, "replaces the first");
+    crate::port::assert_eq(sr_register(list, &crate::port::text_blob("x-lao")[..], &crate::port::text_blob("icu")[..], &crate::port::text_blob("ກກ\nຂຂ\n")[..], msg), 1, "a list for another tag in the same script");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("ກກຂຂ")[..], 0), 2, "answers Lao, the last registered; and a run of four Lao characters is divided");
+    crate::port::assert_eq(sgt_reg_cut(list, &crate::port::text_blob("ກກຂຂ")[..], 1), -1, "once");
+}
+#[test]
+fn test_registration_refuses_with_the_reason() {
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let msg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    crate::port::assert_eq(sr_register(list, &crate::port::text_blob("lo")[..], &crate::port::text_blob("tex")[..], &crate::port::text_blob("ກກ")[..], msg), 0, "a format");
+    crate::port::assert_eq(sr_register(list, &crate::port::text_blob("-lo")[..], &crate::port::text_blob("icu")[..], &crate::port::text_blob("ກກ")[..], msg), 0, "a tag");
+    crate::port::assert_eq(sr_register(list, &crate::port::text_blob("lo")[..], &crate::port::text_blob("icu")[..], &crate::port::text_blob("abc\n# x\n")[..], msg), 0, "no word in a script nome segments");
+    let bad: &mut Vec<u8> = &mut Vec::<u8>::new();
+    crate::port::bytes_push(bad, 97);
+    crate::port::bytes_push(bad, 255);
+    crate::port::assert_eq(sr_register(list, &crate::port::text_blob("lo")[..], &crate::port::text_blob("icu")[..], &(bad)[..], msg), 0, "not UTF-8");
+    crate::port::assert_eq(crate::port::cells_len(list), 0, "and nothing registered");
+    let one: &mut Vec<u8> = &mut Vec::<u8>::new();
+    sr_register(list, &crate::port::text_blob("lo")[..], &crate::port::text_blob("icu")[..], &crate::port::text_blob("abc")[..], one);
+    crate::port::assert_eq((one).len() as i32, 96, "segmentation dictionary `lo`: no word is in a script nome segments (Thai, Lao, Khmer or Myanmar)");
+}
+#[test]
+fn test_registering_the_units_the_generator_writes() {
+    // segdict.py's front coding: ก ข ค ง sort by frequency, ties by
+    // code point; the second word shares one unit with the first.
+    let list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let msg: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sr_register(list, &crate::port::text_blob("th")[..], &crate::port::text_blob("icu")[..], &crate::port::text_blob("ขก\nกก\nขก\nค\n")[..], msg);
+    // segdict.py --units of the same list: [1 0 14 1 0 4 0 0 0 1 0 0 0 10
+    // 1 2 0 3 0 0 0 0 1 1 0 0 2 1 0 0 3 0].
+    crate::port::assert_eq(sr_units(list, &crate::port::text_blob("th")[..], units), 32, "14 header, 4 codes, 4 for the block, 10 units");
+    crate::port::assert_eq(crate::port::cells_at(units, 0), 1, "Thai");
+    crate::port::assert_eq(crate::port::cells_at(units, 3), 1, "from U+0E01");
+    crate::port::assert_eq(crate::port::cells_at(units, 5), 4, "four code points: ก ข ฃ ค");
+    crate::port::assert_eq(crate::port::cells_at(units, 9), 1, "one block");
+    crate::port::assert_eq(crate::port::cells_at(units, 13), 10, "of ten units");
+    crate::port::assert_eq(crate::port::cells_at(units, 14), 1, "ก the commonest");
+    crate::port::assert_eq(crate::port::cells_at(units, 15), 2, "ข next");
+    crate::port::assert_eq(crate::port::cells_at(units, 16), 0, "ฃ in no word");
+    crate::port::assert_eq(crate::port::cells_at(units, 17), 3, "ค last");
+    crate::port::assert_eq(crate::port::cells_at(units, 22), 1, "กก first");
+    crate::port::assert_eq(crate::port::cells_at(units, 23), 1, "");
+    crate::port::assert_eq(crate::port::cells_at(units, 24), 0, "ends");
+    crate::port::assert_eq(crate::port::cells_at(units, 25), 0, "ขก, once, shares nothing with กก");
+    crate::port::assert_eq(crate::port::cells_at(units, 26), 2, "ข");
+    crate::port::assert_eq(crate::port::cells_at(units, 30), 3, "then ค");
 }
 #[test]
 fn test_the_line_index_gains_the_breaks() {
     let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    sgt_text(&crate::port::text_blob("ภาษาไทย")[..], cps);
+    let none: &mut Vec<u8> = &mut Vec::<u8>::new();
+    sgt_text(&crate::port::text_blob("ภาษาไทยดี")[..], cps);
     crate::port::assert_eq(sg_has_thai(cps), 1, "Thai text");
-    // An index of seven characters, every answer no break.
-    crate::port::cells_push(lx, 7);
+    // An index of nine characters, every answer no break.
+    crate::port::cells_push(lx, 9);
     crate::port::cells_push(lx, 0);
-    while i <= 7 {
+    while i <= 9 {
         crate::port::cells_push(lx, i * 100);
         i += 1;
     }
     i = 0;
-    while i < 7 {
+    while i < 9 {
         crate::port::cells_push(lx, lb_no_break());
         i += 1;
     }
-    crate::port::assert_eq(sg_break_tailor(cps, &mut crate::port::Cells::new(), lx), 1, "one opportunity added");
-    crate::port::assert_eq(crate::port::cells_at(lx, 10 + 3), lb_opportunity(), "between ภาษา and ไทย");
-    crate::port::assert_eq(crate::port::cells_at(lx, 10 + 2), lb_no_break(), "and nowhere else");
-    crate::port::assert_eq(crate::port::cells_at(lx, 10 + 4), lb_no_break(), "nor after it");
+    crate::port::assert_eq(sg_break_tailor(cps, &mut crate::port::Cells::new(), lx, &(none)[..]), 2, "two opportunities added");
+    crate::port::assert_eq(crate::port::cells_at(lx, 12 + 3), lb_opportunity(), "between ภาษา and ไทย");
+    crate::port::assert_eq(crate::port::cells_at(lx, 12 + 6), lb_opportunity(), "between ไทย and ดี");
+    crate::port::assert_eq(crate::port::cells_at(lx, 12 + 2), lb_no_break(), "and nowhere else");
+    crate::port::assert_eq(crate::port::cells_at(lx, 12 + 4), lb_no_break(), "nor after it");
+}
+pub(crate) fn sgt_relaxed_end(avail: i32) -> i32 {
+    // Where the first line of ภาษาไทยเป็นภาษา ends under `keep-all`,
+    // a glyph of 100 a character, its index built under `keep-all` and
+    // tailored with the dictionary's breaks (at 4, 7 and 11).
+    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    let keep: i32 = lb_tailor(0, lb_wb_keep_all(), 0);
+    sgt_text(&crate::port::text_blob("ภาษาไทยเป็นภาษา")[..], cps);
+    while i < crate::port::cells_len(cps) {
+        let mut f: i32 = 0;
+        crate::port::cells_push(buf, 1);
+        crate::port::cells_push(buf, i);
+        crate::port::cells_push(buf, 0);
+        crate::port::cells_push(buf, 100);
+        while f < 8 {
+            crate::port::cells_push(buf, 0);
+            f += 1;
+        }
+        i += 1;
+    }
+    ln_index(cps, buf, lx, keep);
+    sg_break_tailor(cps, &mut crate::port::Cells::new(), lx, &(none)[..]);
+    ln_fit_ti_x(cps, buf, lx, avail, out, keep, ln_ow_normal(), 0);
+    return ln_line_end(out, 0);
+}
+#[test]
+fn test_keep_all_relaxed_keeps_the_dictionary_breaks() {
+    // css-text-3 5.4: a line no opportunity fits is scanned again under
+    // `normal`; that scan reads the same index, so the dictionary's
+    // breaks stay (D1371 asked UAX #14 alone, which has none in Thai,
+    // and the line ran to the end of the run).
+    crate::port::assert_eq(sgt_relaxed_end(150), 4, "ภาษา| overflows alone");
+    crate::port::assert_eq(sgt_relaxed_end(750), 7, "ภาษาไทย| fits");
 }

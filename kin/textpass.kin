@@ -2365,7 +2365,11 @@
               ^:mut ^I32 initial-to initial-from
               ^:mut ^I32 ob 0 ^:mut ^I32 letter-active 0 ^:mut ^I32 character-justify 0
               ^:mut ^I32 soft-hyphen 0 ^:mut ^I32 rubies 0
-              ^I32 thai (sg-has-thai cps)]
+              ^I32 thai (sg-has-thai cps)
+              ^Bytes noseg (new-bytes) ^:mut ^Blob segreg (bytes-blob noseg)]
+          (comment "B14/B15: a run of Thai, Lao, Khmer or Myanmar reads the")
+          (comment "engine's registry for a registered segmentation dictionary.")
+          (if (== thai 1) (set segreg (hyphenation-pack)))
           (if (>= initial-from 0)
             (let [^I32 ibox (cells-at owner initial-from)]
               (while (and (< initial-to (cells-len owner)) (== (cells-at owner initial-to) ibox))
@@ -2493,12 +2497,12 @@
               (cells-drop precision 0))
             (tp-justify-boundaries boxes nodes t rows cps owner el buf)
             (ln-index cps buf lx 0)
-            (if (> rubies 0) (rb-break-tailor boxes cps owner lx))
             (if (== (bit-and gathered 3) 2) (ib-index boxes t rows model cps owner buf lx))
             (if (or (!= (bit-and gathered 4) 0) (== (cb-optional rows) 1))
               (cb-build boxes nodes attrs text t rows cps owner el controls boundaries))
             (cb-index-ws cps controls boundaries lx)
-            (if (== thai 1) (sg-break-tailor cps controls lx))
+            (if (> rubies 0) (rb-break-tailor boxes cps owner lx controls))
+            (if (== thai 1) (sg-break-tailor cps controls lx segreg))
             (tp-para-intrinsic boxes kids facts model intr cps buf lx owner b
                                minlines maxlines)
             (ln-refine cps buf precision lx painted)
@@ -2605,10 +2609,10 @@
                   (if (> (pa-retab cps buf out tabw half indent) 0)
                     (if (== hmode (ln-hy-manual))
                       (do (ln-index cps buf lx 0)
-                          (if (> rubies 0) (rb-break-tailor boxes cps owner lx))
                           (if (== (bit-and gathered 3) 2) (ib-index boxes t rows model cps owner buf lx))
                           (cb-index-ws cps controls boundaries lx)
-                          (if (== thai 1) (sg-break-tailor cps controls lx))
+                          (if (> rubies 0) (rb-break-tailor boxes cps owner lx controls))
+                          (if (== thai 1) (sg-break-tailor cps controls lx segreg))
                           (ln-refine cps buf precision lx painted)
                           (cj-index cps cjk lx)
                           (hg-index cps buf hangable lx)
@@ -2649,11 +2653,11 @@
               (ln-render-lines cps controls out)
               (if (and (== (bit-and gathered 3) 2) (== (ib-expand boxes t rows model cps owner levels letters buf out) 1))
                 (do (ln-index cps buf painted 0)
-                    (if (> rubies 0) (rb-break-tailor boxes cps owner painted))
                     (if (or (!= (bit-and gathered 4) 0) (== (cb-optional rows) 1))
               (cb-build boxes nodes attrs text t rows cps owner el controls boundaries))
                     (cb-index-ws cps controls boundaries painted)
-                    (if (== thai 1) (sg-break-tailor cps controls painted))
+                    (if (> rubies 0) (rb-break-tailor boxes cps owner painted controls))
+                    (if (== thai 1) (sg-break-tailor cps controls painted segreg))
                     (ln-render-lines cps controls out)))
               ;; Fractions choose breaks, while painted widths follow the
               ;; unchanged glyph advances. This preserves intrinsic sizing,

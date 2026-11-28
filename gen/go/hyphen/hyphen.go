@@ -113,7 +113,7 @@ func HyRegisteredFind(reg []byte, text *port.Cells, from int32, to int32) int32 
 		if tlen > (to - from) {
 			same = 0
 		}
-		if port.BlobU8(reg, rec+13) == 2 {
+		if port.BlobU8(reg, rec+13) >= 2 {
 			same = 0
 		}
 		for (same == 1) && (i < tlen) {

@@ -10,13 +10,104 @@ import (
 	"nome/wspace"
 )
 
-func SgThai(cp int32) int32 {
-	// A Thai letter, vowel, tone mark or sign of a segmented run
-	// (UAX #14 SA): U+0E01-0E3A, U+0E40-0E4E.
-	if (cp >= 3585) && (cp <= 3642) {
+func SgTh() int32 {
+	return 1
+}
+
+func SgLo() int32 {
+	return 2
+}
+
+func SgKm() int32 {
+	return 3
+}
+
+func SgMy() int32 {
+	return 4
+}
+
+func SgScript(cp int32) int32 {
+	// Which script's run `cp` belongs to: 1 Thai (U+0E01-0E3A,
+	// U+0E40-0E4E), 2 Lao (U+0E81-0ECF, U+0EDC-0EDF), 3 Khmer
+	// (U+1780-17D3, U+17D7, U+17DC, U+17DD), 4 Myanmar (U+1000-103F,
+	// U+1050-108F, U+109A-109F, U+A9E0-A9EF, U+A9FA-A9FE, U+AA60-AA7F),
+	// else 0 -- each block's UAX #14 SA characters, not its digits or
+	// punctuation.
+	if cp < 3585 {
+		return 0
+	}
+	if cp <= 3642 {
 		return 1
 	}
-	if (cp >= 3648) && (cp <= 3662) {
+	if cp < 3648 {
+		return 0
+	}
+	if cp <= 3662 {
+		return 1
+	}
+	if cp < 3713 {
+		return 0
+	}
+	if cp <= 3791 {
+		return 2
+	}
+	if cp < 3804 {
+		return 0
+	}
+	if cp <= 3807 {
+		return 2
+	}
+	if cp < 4096 {
+		return 0
+	}
+	if cp <= 4159 {
+		return 4
+	}
+	if cp < 4176 {
+		return 0
+	}
+	if cp <= 4239 {
+		return 4
+	}
+	if cp < 4250 {
+		return 0
+	}
+	if cp <= 4255 {
+		return 4
+	}
+	if cp < 6016 {
+		return 0
+	}
+	if cp <= 6099 {
+		return 3
+	}
+	if (cp == 6103) || ((cp == 6108) || (cp == 6109)) {
+		return 3
+	}
+	if cp < 43488 {
+		return 0
+	}
+	if cp <= 43503 {
+		return 4
+	}
+	if cp < 43514 {
+		return 0
+	}
+	if cp <= 43518 {
+		return 4
+	}
+	if cp < 43616 {
+		return 0
+	}
+	if cp <= 43647 {
+		return 4
+	}
+	return 0
+}
+
+func SgThai(cp int32) int32 {
+	// A Thai letter, vowel, tone mark or sign of a segmented run.
+	if SgScript(cp) == 1 {
 		return 1
 	}
 	return 0
@@ -24,10 +115,10 @@ func SgThai(cp int32) int32 {
 
 func SgHasThai(cps *port.Cells) int32 {
 	cpsV := cps.V
-	// 1 when the text has a character `sg-thai` segments.
+	// 1 when the text has a character any script's run holds.
 	var c int32 = 0
 	for c < int32(len(cpsV)) {
-		if SgThai(cpsV[c]) == 1 {
+		if SgScript(cpsV[c]) > 0 {
 			return 1
 		}
 		c += 1
@@ -35,28 +126,267 @@ func SgHasThai(cps *port.Cells) int32 {
 	return 0
 }
 
-func SgMayEnd(cps *port.Cells, p int32) int32 {
-	cpsV := cps.V
-	// Whether a Thai character cluster may end before character `p`
-	// (after `p - 1`).
-	var c int32 = cpsV[p]
-	var b int32 = cpsV[p-1]
-	if (c == 3633) || ((c >= 3636) && (c <= 3642)) {
+func SgMark(cp int32) int32 {
+	// A combining mark (General Category M) of a run: ICU's fMarkSet.
+	if cp < 3633 {
 		return 0
 	}
-	if (c >= 3655) && (c <= 3662) {
+	if cp == 3633 {
+		return 1
+	}
+	if (cp >= 3636) && (cp <= 3642) {
+		return 1
+	}
+	if (cp >= 3655) && (cp <= 3662) {
+		return 1
+	}
+	if cp == 3761 {
+		return 1
+	}
+	if (cp >= 3764) && (cp <= 3772) {
+		return 1
+	}
+	if (cp >= 3784) && (cp <= 3790) {
+		return 1
+	}
+	if (cp >= 4139) && (cp <= 4158) {
+		return 1
+	}
+	if (cp >= 4182) && (cp <= 4185) {
+		return 1
+	}
+	if (cp >= 4190) && (cp <= 4192) {
+		return 1
+	}
+	if (cp >= 4194) && (cp <= 4196) {
+		return 1
+	}
+	if (cp >= 4199) && (cp <= 4205) {
+		return 1
+	}
+	if (cp >= 4209) && (cp <= 4212) {
+		return 1
+	}
+	if (cp >= 4226) && (cp <= 4237) {
+		return 1
+	}
+	if cp == 4239 {
+		return 1
+	}
+	if (cp >= 4250) && (cp <= 4253) {
+		return 1
+	}
+	if (cp >= 6068) && (cp <= 6099) {
+		return 1
+	}
+	if cp == 6109 {
+		return 1
+	}
+	if cp == 43493 {
+		return 1
+	}
+	if (cp >= 43643) && (cp <= 43645) {
+		return 1
+	}
+	return 0
+}
+
+func sgBegin(script int32, cp int32) int32 {
+	// ICU's fBeginWordSet: where a word may begin when text no word
+	// covers is skipped.
+	if script == 1 {
+		if (cp >= 3585) && (cp <= 3630) {
+			return 1
+		}
+		if (cp >= 3648) && (cp <= 3652) {
+			return 1
+		}
 		return 0
 	}
-	if (c == 3632) || ((c == 3634) || ((c == 3635) || ((c == 3653) || (c == 3654)))) {
+	if script == 2 {
+		if (cp >= 3713) && (cp <= 3758) {
+			return 1
+		}
+		if (cp == 3804) || (cp == 3805) {
+			return 1
+		}
+		if (cp >= 3776) && (cp <= 3780) {
+			return 1
+		}
 		return 0
 	}
-	if (b >= 3648) && (b <= 3652) {
+	if script == 3 {
+		if (cp >= 6016) && (cp <= 6067) {
+			return 1
+		}
 		return 0
+	}
+	if (cp >= 4096) && (cp <= 4138) {
+		return 1
+	}
+	return 0
+}
+
+func sgEnd(script int32, cp int32) int32 {
+	// ICU's fEndWordSet: the run's letters but those no word ends on.
+	if SgScript(cp) != script {
+		return 0
+	}
+	if script == 1 {
+		if (cp == 3633) || ((cp >= 3648) && (cp <= 3652)) {
+			return 0
+		}
+		return 1
+	}
+	if script == 2 {
+		if (cp >= 3776) && (cp <= 3780) {
+			return 0
+		}
+		return 1
+	}
+	if script == 3 {
+		if cp == 6098 {
+			return 0
+		}
+		return 1
 	}
 	return 1
 }
 
-func sgEncode(cps *port.Cells, from int32, to int32, units *port.Cells, ends *port.Cells) int32 {
+func SgMayEnd(cps *port.Cells, p int32) int32 {
+	cpsV := cps.V
+	// Whether a cluster may end before character `p` (after `p - 1`):
+	// the header's rules, by the script of `p`'s run.
+	var c int32 = cpsV[p]
+	var b int32 = cpsV[p-1]
+	var script int32 = SgScript(c)
+	if SgMark(c) == 1 {
+		return 0
+	}
+	if script == 1 {
+		if (c == 3632) || ((c == 3634) || ((c == 3635) || ((c == 3653) || (c == 3654)))) {
+			return 0
+		}
+		if (b >= 3648) && (b <= 3652) {
+			return 0
+		}
+	}
+	if script == 2 {
+		if (c == 3760) || ((c == 3762) || ((c == 3763) || (c == 3782))) {
+			return 0
+		}
+		if (b >= 3776) && (b <= 3780) {
+			return 0
+		}
+	}
+	if script == 3 {
+		if b == 6098 {
+			return 0
+		}
+	}
+	if script == 4 {
+		var q int32 = p + 1
+		if b == 4153 {
+			return 0
+		}
+		for (q < int32(len(cpsV))) && (cpsV[q] == 4151) {
+			q += 1
+		}
+		if q < int32(len(cpsV)) {
+			if (cpsV[q] == 4154) || (cpsV[q] == 4153) {
+				return 0
+			}
+		}
+	}
+	return 1
+}
+
+func sgBe(reg []byte, at int32, n int32) int32 {
+	var x int32 = 0
+	var i int32 = 0
+	for i < n {
+		x = (x * 256) + port.BlobU8(reg, at+i)
+		i += 1
+	}
+	return x
+}
+
+func SgDict(reg []byte, script int32, dd *port.Cells) int32 {
+	// The dictionary for `script` into `dd`: the last registered for it,
+	// else the built-in Thai one for Thai. 1, or 0 when there is none.
+	port.CellsDrop(dd, 0)
+	var found int32 = -1
+	var k int32 = 0
+	var n int32 = 0
+	if port.BlobLen(reg) >= 4 {
+		n = sgBe(reg, 0, 4)
+	}
+	for k < n {
+		var rec int32 = 4 + (16 * k)
+		if (port.BlobU8(reg, rec+13) == 3) && (port.BlobU8(reg, rec+10) == script) {
+			found = sgBe(reg, rec, 4)
+		}
+		k += 1
+	}
+	if found >= 0 {
+		var codes int32 = sgBe(reg, found+4, 2)
+		var blocks int32 = sgBe(reg, found+6, 4)
+		var units int32 = sgBe(reg, found+10, 4)
+		var codesAt int32 = found + 14
+		var blocksAt int32 = codesAt + codes
+		port.CellsPush(dd, 1)
+		port.CellsPush(dd, blocksAt+(4*blocks))
+		port.CellsPush(dd, blocksAt)
+		port.CellsPush(dd, units)
+		port.CellsPush(dd, blocks)
+		port.CellsPush(dd, sgBe(reg, found+1, 3))
+		port.CellsPush(dd, codesAt)
+		port.CellsPush(dd, codes)
+		return 1
+	}
+	if script != 1 {
+		return 0
+	}
+	port.CellsPush(dd, 0)
+	port.CellsPush(dd, 0)
+	port.CellsPush(dd, 0)
+	port.CellsPush(dd, 128437)
+	port.CellsPush(dd, 1649)
+	port.CellsPush(dd, 3584)
+	port.CellsPush(dd, 0)
+	port.CellsPush(dd, 92)
+	return 1
+}
+
+func sgAt(reg []byte, dd *port.Cells, i int32) int32 {
+	ddV := dd.V
+	if ddV[0] == 0 {
+		return int32(segthai.SgThaiWords[i]) - 48
+	}
+	return port.BlobU8(reg, ddV[1]+i)
+}
+
+func sgBlockAt(reg []byte, dd *port.Cells, b int32) int32 {
+	ddV := dd.V
+	if ddV[0] == 0 {
+		return segthai.SgThaiBlocks[b]
+	}
+	return sgBe(reg, ddV[2]+(4*b), 4)
+}
+
+func sgCode(reg []byte, dd *port.Cells, cp int32) int32 {
+	ddV := dd.V
+	var k int32 = cp - ddV[5]
+	if (k < 0) || (k >= ddV[7]) {
+		return 0
+	}
+	if ddV[0] == 0 {
+		return segthai.SgThaiCodes[k]
+	}
+	return port.BlobU8(reg, ddV[6]+k)
+}
+
+func sgEncode(reg []byte, dd *port.Cells, cps *port.Cells, from int32, to int32, units *port.Cells, ends *port.Cells) int32 {
 	cpsV := cps.V
 	// Characters `from` up to `to` as the dictionary's units, and after
 	// each character how many units it has made.
@@ -65,8 +395,7 @@ func sgEncode(cps *port.Cells, from int32, to int32, units *port.Cells, ends *po
 	port.CellsPush(ends, 0)
 	var i int32 = from
 	for i < to {
-		var k int32 = cpsV[i] - 3584
-		var u int32 = segthai.SgThaiCodes[k]
+		var u int32 = sgCode(reg, dd, cpsV[i])
 		// A character no word has is a unit no word has: 63 then 63.
 		if u == 0 {
 			port.CellsPush(units, 63)
@@ -75,7 +404,7 @@ func sgEncode(cps *port.Cells, from int32, to int32, units *port.Cells, ends *po
 			port.CellsPush(units, u)
 		} else {
 			port.CellsPush(units, 63)
-			port.CellsPush(units, u-64)
+			port.CellsPush(units, u-63)
 		}
 		port.CellsPush(ends, port.CellsLen(units))
 		i += 1
@@ -86,7 +415,7 @@ func sgEncode(cps *port.Cells, from int32, to int32, units *port.Cells, ends *po
 func sgCompare(word *port.Cells, s *port.Cells, upto int32) int32 {
 	wordV := word.V
 	sV := s.V
-	// `word` against the first `len` units of `s`: -1, 0 or 1.
+	// `word` against the first `upto` units of `s`: -1, 0 or 1.
 	var i int32 = 0
 	var wn int32 = int32(len(wordV))
 	for (i < wn) && (i < upto) {
@@ -107,27 +436,27 @@ func sgCompare(word *port.Cells, s *port.Cells, upto int32) int32 {
 	return 0
 }
 
-func sgHead(b int32, word *port.Cells) int32 {
-	// Block `b`'s first word, whole.
+func sgHead(reg []byte, dd *port.Cells, b int32, word *port.Cells) int32 {
+	// Block `b`'s first word, whole; answers where the next starts.
 	port.CellsDrop(word, 0)
-	var at int32 = segthai.SgThaiBlocks[b]
-	for (int32(segthai.SgThaiWords[at]) - 48) != 0 {
-		port.CellsPush(word, int32(segthai.SgThaiWords[at])-48)
+	var at int32 = sgBlockAt(reg, dd, b)
+	for sgAt(reg, dd, at) != 0 {
+		port.CellsPush(word, sgAt(reg, dd, at))
 		at += 1
 	}
 	return at + 1
 }
 
-func sgNext(at int32, word *port.Cells) int32 {
+func sgNext(reg []byte, dd *port.Cells, at int32, word *port.Cells) int32 {
 	// The word after `word` in its block, front-coded at `at`; answers
 	// where the one after it starts.
-	var shared int32 = int32(segthai.SgThaiWords[at]) - 48
+	var shared int32 = sgAt(reg, dd, at)
 	var p int32 = at + 1
 	for port.CellsLen(word) > shared {
 		port.CellsDrop(word, port.CellsLen(word)-1)
 	}
-	for (int32(segthai.SgThaiWords[p]) - 48) != 0 {
-		port.CellsPush(word, int32(segthai.SgThaiWords[p])-48)
+	for sgAt(reg, dd, p) != 0 {
+		port.CellsPush(word, sgAt(reg, dd, p))
 		p += 1
 	}
 	return p + 1
@@ -136,7 +465,7 @@ func sgNext(at int32, word *port.Cells) int32 {
 func sgStarts(word *port.Cells, s *port.Cells, upto int32) int32 {
 	wordV := word.V
 	sV := s.V
-	// 1 when `word` begins with the first `len` units of `s`.
+	// 1 when `word` begins with the first `upto` units of `s`.
 	if int32(len(wordV)) < upto {
 		return 0
 	}
@@ -150,66 +479,301 @@ func sgStarts(word *port.Cells, s *port.Cells, upto int32) int32 {
 	return 1
 }
 
-func SgProbe(s *port.Cells, upto int32, word *port.Cells) int32 {
-	// Whether the first `len` units of `s` are a word: 2 a word, 1 only
-	// the start of longer ones, 0 neither.
+func sgStep(reg []byte, dd *port.Cells, cur *port.Cells, word *port.Cells) int32 {
+	ddV := dd.V
+	curV := cur.V
+	// The word after `word` in the whole sorted list, `cur` being
+	// [block, where the next starts]: 1, or 0 past the last.
+	var b int32 = curV[0]
+	var at int32 = curV[1]
+	if at >= ddV[3] {
+		return 0
+	}
+	if (b + 1) < ddV[4] {
+		if at == sgBlockAt(reg, dd, b+1) {
+			curV[0] = (b + 1)
+			curV[1] = sgHead(reg, dd, b+1, word)
+			return 1
+		}
+	}
+	curV[1] = sgNext(reg, dd, at, word)
+	return 1
+}
+
+func SgProbe(reg []byte, dd *port.Cells, s *port.Cells, upto int32, word *port.Cells) int32 {
+	ddV := dd.V
+	// The first `upto` units of `s` against the dictionary, as a trie
+	// step answers: 0 no word starts so, 1 only longer words do, 2 a
+	// word no longer one starts with, 3 a word longer ones start with.
 	var lo int32 = 0
-	var hi int32 = 1649 - 1
+	var hi int32 = ddV[4] - 1
+	var cur *port.Cells = port.NewCells()
 	// The last block whose head is at most the probe.
 	for lo < hi {
 		var mid int32 = ((lo + hi) + 1) / 2
-		sgHead(mid, word)
+		sgHead(reg, dd, mid, word)
 		if sgCompare(word, s, upto) <= 0 {
 			lo = mid
 		} else {
 			hi = mid - 1
 		}
 	}
-	var at int32 = sgHead(lo, word)
-	var k int32 = 1
-	var blocks int32 = 1649
+	port.CellsPush(cur, lo)
+	port.CellsPush(cur, sgHead(reg, dd, lo, word))
 	for sgCompare(word, s, upto) < 0 {
-		if k < 16 {
-			if at < 128437 {
-				at = sgNext(at, word)
-				k += 1
-			} else {
-				return 0
-			}
-		} else if (lo + 1) < blocks {
-			sgHead(lo+1, word)
-			k = 17
-		} else {
+		if sgStep(reg, dd, cur, word) == 0 {
 			return 0
 		}
 	}
 	if sgCompare(word, s, upto) == 0 {
+		if sgStep(reg, dd, cur, word) == 0 {
+			return 2
+		}
+		if sgStarts(word, s, upto) == 1 {
+			return 3
+		}
 		return 2
 	}
 	return sgStarts(word, s, upto)
 }
 
-func SgWordsAt(cps *port.Cells, from int32, to int32, out *port.Cells) int32 {
-	// The lengths, in characters, of every dictionary word that starts
-	// at `from` and ends by `to`, shortest first.
+func SgMatches(reg []byte, dd *port.Cells, cps *port.Cells, from int32, to int32, out *port.Cells, s *port.Cells, ends *port.Cells, word *port.Cells) int32 {
+	// ICU's `BytesDictionaryMatcher::matches` at `from`, the run ending
+	// at `to`: `out` gets the characters read (ICU's `prefix`) and then
+	// the lengths of the words that start there, shortest first, at most
+	// 20. Answers how many words.
 	port.CellsDrop(out, 0)
+	port.CellsPush(out, 0)
+	var stop int32 = to
+	var k int32 = 1
+	var going int32 = 1
+	var count int32 = 0
+	if (stop - from) > 128 {
+		stop = from + 128
+	}
+	sgEncode(reg, dd, cps, from, stop, s, ends)
+	for (going == 1) && (k <= (stop - from)) {
+		var found int32 = SgProbe(reg, dd, s, port.CellsAt(ends, k), word)
+		port.CellsSet(out, 0, k)
+		if found >= 2 {
+			if count < 20 {
+				port.CellsPush(out, k)
+			}
+			count += 1
+		}
+		if (found == 0) || (found == 2) {
+			going = 0
+		}
+		k += 1
+	}
+	return port.CellsLen(out) - 1
+}
+
+func sgCand(reg []byte, dd *port.Cells, cps *port.Cells, end int32, slots *port.Cells, slot int32, at int32, tmp *port.Cells, s *port.Cells, ends *port.Cells, word *port.Cells) int32 {
+	slotsV := slots.V
+	// PossibleWord::candidates for slot `slot` at `at`: how many words.
+	var base int32 = (slot % 3) * 25
+	if slotsV[base] != at {
+		var c int32 = SgMatches(reg, dd, cps, at, end, tmp, s, ends, word)
+		var i int32 = 0
+		slotsV[base] = at
+		slotsV[base+1] = c
+		slotsV[base+2] = port.CellsAt(tmp, 0)
+		for i < c {
+			if i < 20 {
+				slotsV[(base+5)+i] = port.CellsAt(tmp, i+1)
+			}
+			i += 1
+		}
+	}
+	var n int32 = slotsV[base+1]
+	slotsV[base+3] = (n - 1)
+	slotsV[base+4] = (n - 1)
+	return n
+}
+
+func sgCurrent(slots *port.Cells, slot int32) int32 {
+	slotsV := slots.V
+	var base int32 = (slot % 3) * 25
+	return slotsV[(base+5)+slotsV[base+3]]
+}
+
+func sgMarked(slots *port.Cells, slot int32) int32 {
+	slotsV := slots.V
+	var base int32 = (slot % 3) * 25
+	return slotsV[(base+5)+slotsV[base+4]]
+}
+
+func sgMarkCurrent(slots *port.Cells, slot int32) int32 {
+	slotsV := slots.V
+	var base int32 = (slot % 3) * 25
+	slotsV[base+4] = slotsV[base+3]
+	return 0
+}
+
+func sgBackUp(slots *port.Cells, slot int32) int32 {
+	slotsV := slots.V
+	// PossibleWord::backUp: 1 and the next shorter candidate, or 0.
+	var base int32 = (slot % 3) * 25
+	var c int32 = slotsV[base+3]
+	if c > 0 {
+		slotsV[base+3] = (c - 1)
+		return 1
+	}
+	return 0
+}
+
+func sgSuffix(cp int32) int32 {
+	// Thai's fSuffixSet: PAIYANNOI and MAIYAMOK.
+	if (cp == 3631) || (cp == 3654) {
+		return 1
+	}
+	return 0
+}
+
+func SgDivide(reg []byte, dd *port.Cells, script int32, cps *port.Cells, a int32, b int32, out *port.Cells) int32 {
+	cpsV := cps.V
+	// Run `a` up to `b` of `script` as words (the header): the
+	// boundaries strictly inside it, in order, onto `out`, none inside a
+	// cluster. Answers how many.
+	port.CellsDrop(out, 0)
+	if (script == 1) && ((b - a) <= 4) {
+		return 0
+	}
+	if (b - a) < 4 {
+		return 0
+	}
+	var slots *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
 	var s *port.Cells = port.NewCells()
 	var ends *port.Cells = port.NewCells()
 	var word *port.Cells = port.NewCells()
-	var stop int32 = to
-	if (stop - from) > 80 {
-		stop = from + 80
-	}
-	sgEncode(cps, from, stop, s, ends)
-	var k int32 = 1
-	var going int32 = 1
-	for (going == 1) && (k <= (stop - from)) {
-		var found int32 = SgProbe(s, port.CellsAt(ends, k), word)
-		if found == 2 {
-			port.CellsPush(out, k)
+	var found *port.Cells = port.NewCells()
+	var pos int32 = a
+	var wf int32 = 0
+	port.CellsFill(slots, 75, 0)
+	port.CellsSet(slots, 0, -1)
+	port.CellsSet(slots, 25, -1)
+	port.CellsSet(slots, 50, -1)
+	for pos < b {
+		var cur int32 = pos
+		var cu int32 = 0
+		var cp int32 = 0
+		var c int32 = sgCand(reg, dd, cps, b, slots, wf, pos, tmp, s, ends, word)
+		// One word: take it.
+		if c == 1 {
+			cu = sgMarked(slots, wf)
+			cp = cu
+			pos = cur + cu
+			wf += 1
 		}
-		if found == 0 {
-			going = 0
+		// Several: the one the most words follow.
+		if c > 1 {
+			if (cur + sgCurrent(slots, wf)) < b {
+				var going int32 = 1
+				for going == 1 {
+					var p1 int32 = cur + sgCurrent(slots, wf)
+					if sgCand(reg, dd, cps, b, slots, wf+1, p1, tmp, s, ends, word) > 0 {
+						sgMarkCurrent(slots, wf)
+						if (p1 + sgCurrent(slots, wf+1)) >= b {
+							going = 0
+						} else {
+							var inner int32 = 1
+							for inner == 1 {
+								var p2 int32 = p1 + sgCurrent(slots, wf+1)
+								if sgCand(reg, dd, cps, b, slots, wf+2, p2, tmp, s, ends, word) > 0 {
+									sgMarkCurrent(slots, wf)
+									inner = 0
+									going = 0
+								} else if sgBackUp(slots, wf+1) == 0 {
+									inner = 0
+								}
+							}
+						}
+					}
+					if going == 1 {
+						if sgBackUp(slots, wf) == 0 {
+							going = 0
+						}
+					}
+				}
+			}
+			cu = sgMarked(slots, wf)
+			cp = cu
+			pos = cur + cu
+			wf += 1
+		}
+		// A short word or none, and no word next: absorb up to a
+		// plausible word start.
+		if (pos < b) && (cp < 3) {
+			var nc int32 = sgCand(reg, dd, cps, b, slots, wf, pos, tmp, s, ends, word)
+			if (nc <= 0) && ((cu == 0) || (port.CellsAt(slots, ((wf%3)*25)+2) < 3)) {
+				var remaining int32 = b - (cur + cu)
+				var chars int32 = 0
+				var p int32 = pos
+				var scan int32 = 1
+				for scan == 1 {
+					var pc int32 = cpsV[p]
+					p += 1
+					chars += 1
+					remaining -= 1
+					if remaining <= 0 {
+						scan = 0
+					} else if (sgEnd(script, pc) == 1) && (sgBegin(script, cpsV[p]) == 1) {
+						if sgCand(reg, dd, cps, b, slots, wf+1, p, tmp, s, ends, word) > 0 {
+							scan = 0
+						}
+					}
+				}
+				if cu <= 0 {
+					wf += 1
+				}
+				cu += chars
+				pos = cur + cu
+			}
+		}
+		// Never stop before a combining mark.
+		for (pos < b) && (SgMark(cpsV[pos]) == 1) {
+			pos += 1
+			cu += 1
+		}
+		// Thai's suffixes join the word before when no word follows.
+		if (script == 1) && ((pos < b) && (cu > 0)) {
+			if sgCand(reg, dd, cps, b, slots, wf, pos, tmp, s, ends, word) <= 0 {
+				if sgSuffix(cpsV[pos]) == 1 {
+					var uc int32 = cpsV[pos]
+					if uc == 3631 {
+						if sgSuffix(cpsV[pos-1]) == 0 {
+							pos += 1
+							cu += 1
+							if pos < b {
+								uc = cpsV[pos]
+							} else {
+								uc = 0
+							}
+						}
+					}
+					if uc == 3654 {
+						if cpsV[pos-1] != 3654 {
+							pos += 1
+							cu += 1
+						}
+					}
+				}
+			}
+		}
+		if cu > 0 {
+			port.CellsPush(found, cur+cu)
+		}
+		pos = cur + cu
+	}
+	var k int32 = 0
+	for k < port.CellsLen(found) {
+		var at int32 = port.CellsAt(found, k)
+		if at < b {
+			if SgMayEnd(cps, at) == 1 {
+				port.CellsPush(out, at)
+			}
 		}
 		k += 1
 	}
@@ -217,88 +781,26 @@ func SgWordsAt(cps *port.Cells, from int32, to int32, out *port.Cells) int32 {
 }
 
 func SgSegment(cps *port.Cells, from int32, to int32, out *port.Cells) int32 {
-	// Thai run `from` up to `to` as pieces (see the header): the
-	// boundaries strictly inside it, in order, onto `out`. Answers how
-	// many.
+	// A Thai run by the built-in dictionary (for laws and probes).
+	var dd *port.Cells = port.NewCells()
+	var none *port.Bytes = port.NewBytes()
+	var reg []byte = port.BytesBlob(none)
 	port.CellsDrop(out, 0)
-	var n int32 = to - from
-	var unknown *port.Cells = port.NewCells()
-	var pieces *port.Cells = port.NewCells()
-	var back *port.Cells = port.NewCells()
-	var kind *port.Cells = port.NewCells()
-	var lens *port.Cells = port.NewCells()
-	var i int32 = 0
-	if n < 2 {
-		return 0
-	}
-	port.CellsFill(unknown, n+1, -1)
-	port.CellsFill(pieces, n+1, 0)
-	port.CellsFill(back, n+1, -1)
-	port.CellsFill(kind, n+1, 0)
-	port.CellsSet(unknown, 0, 0)
-	for i < n {
-		if port.CellsAt(unknown, i) >= 0 {
-			var u int32 = port.CellsAt(unknown, i)
-			var w int32 = port.CellsAt(pieces, i) + 1
-			var j int32 = i + 1
-			var q int32 = 0
-			SgWordsAt(cps, from+i, to, lens)
-			for q < port.CellsLen(lens) {
-				var e int32 = i + port.CellsAt(lens, q)
-				if (e == n) || (SgMayEnd(cps, from+e) == 1) {
-					if (port.CellsAt(unknown, e) < 0) || ((u < port.CellsAt(unknown, e)) || ((u == port.CellsAt(unknown, e)) && (w < port.CellsAt(pieces, e)))) {
-						port.CellsSet(unknown, e, u)
-						port.CellsSet(pieces, e, w)
-						port.CellsSet(back, e, i)
-						port.CellsSet(kind, e, 1)
-					}
-				}
-				q += 1
-			}
-			// A piece no word covers: to the next cluster end.
-			for (j < n) && (SgMayEnd(cps, from+j) == 0) {
-				j += 1
-			}
-			var uu int32 = u + (j - i)
-			if (port.CellsAt(unknown, j) < 0) || ((uu < port.CellsAt(unknown, j)) || ((uu == port.CellsAt(unknown, j)) && (w < port.CellsAt(pieces, j)))) {
-				port.CellsSet(unknown, j, uu)
-				port.CellsSet(pieces, j, w)
-				port.CellsSet(back, j, i)
-				port.CellsSet(kind, j, 2)
-			}
-		}
-		i += 1
-	}
-	// Back from the end; a boundary between two unknown pieces goes.
-	var cuts *port.Cells = port.NewCells()
-	var pos int32 = n
-	for pos > 0 {
-		var prev int32 = port.CellsAt(back, pos)
-		if prev > 0 {
-			if (port.CellsAt(kind, pos) != 2) || (port.CellsAt(kind, prev) != 2) {
-				port.CellsPush(cuts, from+prev)
-			}
-		}
-		pos = prev
-	}
-	var c int32 = port.CellsLen(cuts) - 1
-	for c >= 0 {
-		port.CellsPush(out, port.CellsAt(cuts, c))
-		c -= 1
-	}
-	return port.CellsLen(out)
+	SgDict(reg, 1, dd)
+	return SgDivide(reg, dd, 1, cps, from, to, out)
 }
 
-func SgBreakTailor(cps *port.Cells, controls *port.Cells, lx *port.Cells) int32 {
+func SgBreakTailor(cps *port.Cells, controls *port.Cells, lx *port.Cells, reg []byte) int32 {
 	cpsV := cps.V
 	controlsV := controls.V
 	lxV := lx.V
 	// Index `lx` (`ln-index`'s, just built) with a break opportunity at
-	// each boundary `sg-segment` finds inside a run of Thai, where UAX
-	// #14 gave none -- after `cb-index-ws` has written each element's
+	// each boundary `sg-divide` finds inside a run, where UAX #14 gave
+	// none -- after `cb-index-ws` has written each element's
 	// `word-break` and `line-break`, since `keep-all` keeps a dictionary
 	// break (css-text-3 5.2); never where `controls` say the character's
-	// white space does not wrap. Answers how many it added.
+	// white space does not wrap. `reg` is the engine's registry blob.
+	// Answers how many it added.
 	var n int32 = int32(len(cpsV))
 	if int32(len(lxV)) < (3 + (2 * n)) {
 		return 0
@@ -307,25 +809,29 @@ func SgBreakTailor(cps *port.Cells, controls *port.Cells, lx *port.Cells) int32 
 		return 0
 	}
 	var cuts *port.Cells = port.NewCells()
+	var dd *port.Cells = port.NewCells()
 	var a int32 = 0
 	var added int32 = 0
 	for a < n {
-		if SgThai(cpsV[a]) == 0 {
+		var script int32 = SgScript(cpsV[a])
+		if script == 0 {
 			a += 1
 		} else {
 			var b int32 = a + 1
-			for (b < n) && (SgThai(cpsV[b]) == 1) {
+			for (b < n) && (SgScript(cpsV[b]) == script) {
 				b += 1
 			}
-			SgSegment(cps, a, b, cuts)
-			var k int32 = 0
-			for k < port.CellsLen(cuts) {
-				var at int32 = (3 + n) + (port.CellsAt(cuts, k) - 1)
-				if (lxV[at] == linebreak.LbNoBreak()) && ((int32(len(controlsV)) == 0) || (wspace.WsWraps(controlsV[(port.CellsAt(cuts, k)-1)*3]) == 1)) {
-					lxV[at] = linebreak.LbOpportunity()
-					added += 1
+			if SgDict(reg, script, dd) == 1 {
+				SgDivide(reg, dd, script, cps, a, b, cuts)
+				var k int32 = 0
+				for k < port.CellsLen(cuts) {
+					var at int32 = (3 + n) + (port.CellsAt(cuts, k) - 1)
+					if (lxV[at] == linebreak.LbNoBreak()) && ((int32(len(controlsV)) == 0) || (wspace.WsWraps(controlsV[(port.CellsAt(cuts, k)-1)*3]) == 1)) {
+						lxV[at] = linebreak.LbOpportunity()
+						added += 1
+					}
+					k += 1
 				}
-				k += 1
 			}
 			a = b
 		}

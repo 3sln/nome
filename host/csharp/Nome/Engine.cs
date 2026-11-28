@@ -320,6 +320,26 @@ public sealed class Engine {
             return this;
         }
 
+        /// Registers a segmentation dictionary for a BCP 47 language tag (SPEC
+        /// 5.3, B14/B15): the word list a run of Thai, Lao, Khmer or Myanmar
+        /// is split by, in ICU's open format `icu` (the brkitr dictionary
+        /// sources -- `laodict.txt`, `khmerdict.txt`, `burmesedict.txt`,
+        /// `thaidict.txt` -- one word a line, `#` comments). Kin packs it here;
+        /// what it cannot hold throws with the reason and the config is
+        /// unchanged. The last dictionary registered for a script answers its
+        /// runs, a Thai one before the built-in one; a later registration for
+        /// the same tag replaces it. The library never fetches one: the
+        /// projection's missing-segmentation warning names a language no
+        /// dictionary answered.
+        public Config Segmentation(string tag, string format, byte[] words) {
+            var msg = nome.Port.NewBytes();
+            var utf8 = System.Text.Encoding.UTF8;
+            if (nome.Segreg.SrRegister(Hyph, utf8.GetBytes(tag), utf8.GetBytes(format), words, msg) != 1) {
+                throw new System.ArgumentException(utf8.GetString(nome.Port.BytesBlob(msg)));
+            }
+            return this;
+        }
+
         // Optional font packs registered by FontPack, by catalogue face id.
         internal readonly System.Collections.Generic.Dictionary<int, byte[]> Packs = new();
 
@@ -800,6 +820,7 @@ public sealed class Engine {
         p.Missing = nome.Port.CellsAt(info, nome.Projloop.PjInfoMissing());
         if (p.Missing > 0) p.MissingText = d.MissingText(info);
         p.MissingHyphenationText = d.MissingHyphenation();
+        p.MissingSegmentationText = d.MissingSegmentation();
         if (svgRequest==1) p.PrepareSVG(this,d);
         return p;
     }

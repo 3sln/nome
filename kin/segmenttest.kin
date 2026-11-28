@@ -1,14 +1,22 @@
-;; Laws for B14's Thai segmentation (`nome.segment`): the dictionary is found,
-;; a run splits where ICU's word break iterator splits it (each expectation is
-;; `Intl.Segmenter('th', {granularity: 'word'})`'s, Node 24's ICU), a piece no
-;; word covers stays whole, and the line index gains the opportunities.
+;; Laws for B14's Southeast Asian segmentation (`nome.segment`, `nome.segreg`):
+;; the dictionary is found, a run splits where ICU's word break iterator
+;; splits it (each expectation is `Intl.Segmenter(lang, {granularity:
+;; 'word'})`'s, Node 24's ICU, for the full lists -- the registered ones here
+;; are a few words, so the splits are what ICU's engine makes of those), a
+;; cluster never splits, a registered dictionary answers its script, and the
+;; line index gains the opportunities.
 (ns nome.segmenttest
-  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-len bytes-push]]
             [nome.test :refer [deftest assert-eq text-blob]]
-            [nome.port :refer [cells-push cells-len cells-at blob-len]]
+            [nome.port :refer [cells-push cells-len cells-at blob-len blob-u8]]
             [nome.dom :refer [utf8-cp utf8-size]]
-            [nome.segment :refer [sg-thai sg-may-end sg-segment sg-words-at sg-break-tailor sg-has-thai]]
-            [nome.linebreak :refer [lb-opportunity lb-no-break]]
+            [nome.segment :refer [sg-thai sg-script sg-may-end sg-segment sg-break-tailor sg-has-thai
+                                  sg-dict sg-divide sg-matches]]
+            [nome.segreg :refer [sr-register sr-units]]
+            [nome.hyphenreg :refer [hr-pack hr-register]]
+            [nome.hyphen :refer [hy-registered-find]]
+            [nome.linebreak :refer [lb-opportunity lb-no-break lb-tailor lb-wb-keep-all]]
+            [nome.lines :refer [ln-index ln-fit-ti-x ln-ow-normal ln-line-end ln-line-count]]
             [kin.lang :refer [defn return let set while if do comment + - * < <= ==]]))
 
 (defn ^I32 sgt-text [^Blob b ^:mut ^Cells out]
@@ -31,6 +39,17 @@
     (sgt-text b cps)
     (return (sg-segment cps 0 (cells-len cps) out))))
 
+(defn ^I32 sgt-reg-cut [^Cells list ^Blob b ^I32 k]
+  (comment "The `k`-th boundary of the text by what `list` registered, -1")
+  (comment "past the last, -2 with no dictionary for its script.")
+  (let [^Cells cps (new-cells) ^Cells out (new-cells) ^Cells dd (new-cells) ^Bytes packed (new-bytes)]
+    (sgt-text b cps)
+    (hr-pack list packed)
+    (if (== (sg-dict (bytes-blob packed) (sg-script (cells-at cps 0)) dd) 0) (return -2))
+    (sg-divide (bytes-blob packed) dd (sg-script (cells-at cps 0)) cps 0 (cells-len cps) out)
+    (if (< k (cells-len out)) (return (cells-at out k)))
+    (return -1)))
+
 (deftest test-thai-runs-split-into-dictionary-words
   (let [^Blob a (text-blob "ภาษาไทยเป็นภาษาที่มีระดับเสียง")]
     (assert-eq (sgt-count a) 7 "ภาษา|ไทย|เป็น|ภาษา|ที่|มี|ระดับ|เสียง")
@@ -45,8 +64,15 @@
     (assert-eq (sgt-count b) 2 "เขา|ไป|กรุงเทพฯ, the abbreviation sign in its word")
     (assert-eq (sgt-cut b 1) 5 "after ไป"))
   (let [^Blob c (text-blob "ฟฟฟฟภาษาไทย")]
-    (assert-eq (sgt-count c) 2 "ฟฟฟฟ|ภาษา|ไทย: the unknown piece stays whole")
-    (assert-eq (sgt-cut c 0) 4 "and ends where a word begins")))
+    (assert-eq (sgt-count c) 2 "ฟฟฟฟ|ภาษา|ไทย: text no word covers stays whole")
+    (assert-eq (sgt-cut c 0) 4 "and ends where a word begins"))
+  (let [^Blob d (text-blob "ไปๆมาๆ")]
+    (assert-eq (sgt-count d) 1 "ไปๆ|มาๆ: MAIYAMOK joins the word before")
+    (assert-eq (sgt-cut d 0) 3 "after the first ๆ"))
+  (let [^Blob e (text-blob "ภาษาไทยฯเป็นภาษา")]
+    (assert-eq (sgt-count e) 3 "ภาษา|ไทยฯ|เป็น|ภาษา: PAIYANNOI joins the word before")
+    (assert-eq (sgt-cut e 1) 8 "after the ฯ, not before it"))
+  (assert-eq (sgt-count (text-blob "ภาษา")) 0 "a run of four is not divided"))
 
 (deftest test-a-cluster-never-splits
   (let [^Cells cps (new-cells)]
@@ -59,31 +85,175 @@
     (sgt-text (text-blob "ไทย") mai)
     (assert-eq (sg-may-end mai 1) 0 "not after SARA AI MAIMALAI, the last leading vowel")
     (assert-eq (sg-may-end mai 2) 1 "but after the cluster it leads"))
+  (let [^Cells lao (new-cells)]
+    (sgt-text (text-blob "ເຈົ້າໆ") lao)
+    (assert-eq (sg-may-end lao 1) 0 "Lao: not after a leading vowel")
+    (assert-eq (sg-may-end lao 4) 0 "Lao: not before a following vowel")
+    (assert-eq (sg-may-end lao 5) 0 "Lao: not before the repetition mark"))
+  (let [^Cells km (new-cells)]
+    (sgt-text (text-blob "ប្រទេស") km)
+    (assert-eq (sg-may-end km 2) 0 "Khmer: not after the coeng")
+    (assert-eq (sg-may-end km 1) 0 "Khmer: nor before it, a mark")
+    (assert-eq (sg-may-end km 3) 1 "Khmer: between two syllables"))
+  (let [^Cells my (new-cells)]
+    (sgt-text (text-blob "မြန်မာကမ္ဘာင့်") my)
+    (assert-eq (sg-may-end my 2) 0 "Myanmar: not before a consonant its asat kills")
+    (assert-eq (sg-may-end my 4) 1 "Myanmar: between two syllables")
+    (assert-eq (sg-may-end my 9) 0 "Myanmar: not after the virama")
+    (assert-eq (sg-may-end my 8) 0 "Myanmar: nor before it, a mark")
+    (assert-eq (sg-may-end my 7) 0 "Myanmar: nor before the consonant it stacks")
+    (assert-eq (sg-may-end my 11) 0 "Myanmar: not before a consonant a dot below and an asat kill"))
   (assert-eq (sg-thai 3585) 1 "ก is segmented")
   (assert-eq (sg-thai 3664) 0 "a Thai digit is not")
-  (assert-eq (sg-thai 3713) 0 "nor is Lao"))
+  (assert-eq (sg-script 3713) 2 "ກ is Lao")
+  (assert-eq (sg-script 3792) 0 "a Lao digit is not segmented")
+  (assert-eq (sg-script 6098) 3 "the coeng is Khmer")
+  (assert-eq (sg-script 6100) 0 "the khan is not segmented")
+  (assert-eq (sg-script 4153) 4 "the virama is Myanmar")
+  (assert-eq (sg-script 4160) 0 "a Myanmar digit is not segmented")
+  (assert-eq (sg-script 43616) 4 "nor is Myanmar Extended-A left out"))
 
 (deftest test-the-dictionary-is-found
-  (let [^Cells cps (new-cells) ^Cells out (new-cells)]
+  (let [^Cells cps (new-cells) ^Cells out (new-cells) ^Cells dd (new-cells) ^Bytes none (new-bytes)
+        ^Cells s (new-cells) ^Cells ends (new-cells) ^Cells word (new-cells)]
     (sgt-text (text-blob "ภาษาไทย") cps)
-    (assert-eq (sg-words-at cps 0 7 out) 3 "three words start at ภ: ภา, ภาษ, ภาษา")
-    (assert-eq (cells-at out 0) 2 "shortest first")
-    (assert-eq (cells-at out 2) 4 "ภาษา")
-    (assert-eq (sg-words-at cps 4 7 out) 2 "two at ไ: ไท, ไทย")
-    (assert-eq (cells-at out 1) 3 "ไทย")
-    (assert-eq (sg-words-at cps 0 3 out) 2 "none past the run's end")
-    (assert-eq (sg-words-at cps 1 7 out) 0 "none at า")))
+    (assert-eq (sg-dict (bytes-blob none) 1 dd) 1 "Thai is built in")
+    (assert-eq (sg-dict (bytes-blob none) 2 dd) 0 "Lao is not")
+    (sg-dict (bytes-blob none) 1 dd)
+    (assert-eq (sg-matches (bytes-blob none) dd cps 0 7 out s ends word) 3
+               "three words start at ภ: ภา, ภาษ, ภาษา")
+    (assert-eq (cells-at out 1) 2 "shortest first")
+    (assert-eq (cells-at out 3) 4 "ภาษา")
+    (assert-eq (cells-at out 0) 5 "and ICU's prefix: five characters read, ภาษาไ none starts")
+    (assert-eq (sg-matches (bytes-blob none) dd cps 4 7 out s ends word) 2 "two at ไ: ไท, ไทย")
+    (assert-eq (cells-at out 2) 3 "ไทย")
+    (assert-eq (sg-matches (bytes-blob none) dd cps 0 3 out s ends word) 2 "none past the run's end")
+    (assert-eq (cells-at out 0) 3 "which stops the reading")
+    (assert-eq (sg-matches (bytes-blob none) dd cps 1 7 out s ends word) 0 "none at า")))
+
+(defn ^I32 sgt-found [^I32 d]
+  (if (< d 0) (return 0))
+  (return 1))
+
+(defn ^I32 sgt-bom [^Blob b ^:mut ^Bytes out]
+  (comment "`b` after a byte order mark, as ICU's lists start, onto `out`.")
+  (bytes-push out 239) (bytes-push out 187) (bytes-push out 191)
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b)) (do (bytes-push out (blob-u8 b i)) (set i (+ i 1)))))
+  (return (bytes-len out)))
+
+(deftest test-a-registered-dictionary-answers-its-script
+  (let [^Cells list (new-cells) ^Bytes msg (new-bytes) ^Bytes bom (new-bytes)]
+    (assert-eq (sr-register list (text-blob "lo") (text-blob "icu")
+                            (text-blob "# Lao\nເຈົ້າ\nເວົ້າ\n  ພາສາ \nອັງກິດ\nໄດ້\nບໍ່\n12\n") msg) 1 "Lao registers")
+    (assert-eq (sgt-reg-cut list (text-blob "ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່") 0) 5 "ເຈົ້າ|")
+    (assert-eq (sgt-reg-cut list (text-blob "ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່") 2) 14 "ເຈົ້າ|ເວົ້າ|ພາສາ|, stripped")
+    (assert-eq (sgt-reg-cut list (text-blob "ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່") 4) 23 "ອັງກິດ|ໄດ້|ບໍ່")
+    (assert-eq (sgt-reg-cut list (text-blob "ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່") 5) -1 "and no more")
+    (assert-eq (sgt-reg-cut list (text-blob "ກກກກພາສາ") 0) 4 "ກກກກ|ພາສາ: text no word covers")
+    (assert-eq (sgt-reg-cut list (text-blob "តើលោក") 0) -2 "Khmer has no dictionary yet")
+    (sgt-bom (text-blob "តើ\nលោក\nមក\nពី\nប្រទេស\nណា\n៖") bom)
+    (assert-eq (sr-register list (text-blob "km") (text-blob "ICU") (bytes-blob bom) msg) 1 "Khmer registers")
+    (assert-eq (sgt-reg-cut list (text-blob "តើលោកមកពីប្រទេសណា") 3) 9 "តើ|លោក|មក|ពី|")
+    (assert-eq (sgt-reg-cut list (text-blob "តើលោកមកពីប្រទេសណា") 4) 15 "ប្រទេស|ណា")
+    (assert-eq (sgt-reg-cut list (text-blob "ເຈົ້າເວົ້າພາສາ") 1) 10 "Lao still answers")
+    (assert-eq (sr-register list (text-blob "my") (text-blob "icu") (text-blob "မြ\nန်မာ\nစာ\n") msg) 1
+               "Myanmar registers")
+    (assert-eq (sgt-reg-cut list (text-blob "မြန်မာစာ") 0) 6
+               "မြန်မာ|စာ: ICU's engine breaks after မြ, a syllable nome keeps")
+    (assert-eq (sgt-reg-cut list (text-blob "မြန်မာစာ") 1) -1 "one boundary")
+    (comment "A hyphenation dictionary for the same tag leaves it, and it the hyphenation one.")
+    (assert-eq (hr-register list (text-blob "my") (text-blob "pat") (text-blob "a1b") msg) 1 "hyphenation for my")
+    (assert-eq (sgt-reg-cut list (text-blob "မြန်မာစာ") 0) 6 "segmentation for my is kept")
+    (let [^Bytes packed (new-bytes) ^Cells tag (new-cells) ^Cells lo (new-cells)]
+      (hr-pack list packed)
+      (sgt-text (text-blob "my") tag)
+      (sgt-text (text-blob "lo") lo)
+      (assert-eq (sgt-found (hy-registered-find (bytes-blob packed) tag 0 2)) 1 "the hyphenation lookup finds my's")
+      (assert-eq (hy-registered-find (bytes-blob packed) lo 0 2) -1 "and never a segmentation record"))
+    (assert-eq (sr-register list (text-blob "lo") (text-blob "icu") (text-blob "ພາສາອັງກິດ\n") msg) 1
+               "a later Lao list")
+    (assert-eq (sgt-reg-cut list (text-blob "ເຈົ້າເວົ້າພາສາ") 0) -1 "replaces the first")
+    (assert-eq (sr-register list (text-blob "x-lao") (text-blob "icu") (text-blob "ກກ\nຂຂ\n") msg) 1
+               "a list for another tag in the same script")
+    (assert-eq (sgt-reg-cut list (text-blob "ກກຂຂ") 0) 2
+               "answers Lao, the last registered; and a run of four Lao characters is divided")
+    (assert-eq (sgt-reg-cut list (text-blob "ກກຂຂ") 1) -1 "once")))
+
+(deftest test-registration-refuses-with-the-reason
+  (let [^Cells list (new-cells) ^Bytes msg (new-bytes)]
+    (assert-eq (sr-register list (text-blob "lo") (text-blob "tex") (text-blob "ກກ") msg) 0 "a format")
+    (assert-eq (sr-register list (text-blob "-lo") (text-blob "icu") (text-blob "ກກ") msg) 0 "a tag")
+    (assert-eq (sr-register list (text-blob "lo") (text-blob "icu") (text-blob "abc\n# x\n") msg) 0
+               "no word in a script nome segments")
+    (let [^Bytes bad (new-bytes)]
+      (bytes-push bad 97) (bytes-push bad 255)
+      (assert-eq (sr-register list (text-blob "lo") (text-blob "icu") (bytes-blob bad) msg) 0 "not UTF-8"))
+    (assert-eq (cells-len list) 0 "and nothing registered")
+    (let [^Bytes one (new-bytes)]
+      (sr-register list (text-blob "lo") (text-blob "icu") (text-blob "abc") one)
+      (assert-eq (bytes-len one) 96 "segmentation dictionary `lo`: no word is in a script nome segments (Thai, Lao, Khmer or Myanmar)"))))
+
+(deftest test-registering-the-units-the-generator-writes
+  (comment "segdict.py's front coding: ก ข ค ง sort by frequency, ties by")
+  (comment "code point; the second word shares one unit with the first.")
+  (let [^Cells list (new-cells) ^Bytes msg (new-bytes) ^Cells units (new-cells)]
+    (sr-register list (text-blob "th") (text-blob "icu") (text-blob "ขก\nกก\nขก\nค\n") msg)
+    (comment "segdict.py --units of the same list: [1 0 14 1 0 4 0 0 0 1 0 0 0 10")
+    (comment "1 2 0 3 0 0 0 0 1 1 0 0 2 1 0 0 3 0].")
+    (assert-eq (sr-units list (text-blob "th") units) 32 "14 header, 4 codes, 4 for the block, 10 units")
+    (assert-eq (cells-at units 0) 1 "Thai")
+    (assert-eq (cells-at units 3) 1 "from U+0E01")
+    (assert-eq (cells-at units 5) 4 "four code points: ก ข ฃ ค")
+    (assert-eq (cells-at units 9) 1 "one block")
+    (assert-eq (cells-at units 13) 10 "of ten units")
+    (assert-eq (cells-at units 14) 1 "ก the commonest")
+    (assert-eq (cells-at units 15) 2 "ข next")
+    (assert-eq (cells-at units 16) 0 "ฃ in no word")
+    (assert-eq (cells-at units 17) 3 "ค last")
+    (assert-eq (cells-at units 22) 1 "กก first")
+    (assert-eq (cells-at units 23) 1 "")
+    (assert-eq (cells-at units 24) 0 "ends")
+    (assert-eq (cells-at units 25) 0 "ขก, once, shares nothing with กก")
+    (assert-eq (cells-at units 26) 2 "ข")
+    (assert-eq (cells-at units 30) 3 "then ค")))
 
 (deftest test-the-line-index-gains-the-breaks
-  (let [^Cells cps (new-cells) ^Cells lx (new-cells) ^:mut ^I32 i 0]
-    (sgt-text (text-blob "ภาษาไทย") cps)
+  (let [^Cells cps (new-cells) ^Cells lx (new-cells) ^:mut ^I32 i 0 ^Bytes none (new-bytes)]
+    (sgt-text (text-blob "ภาษาไทยดี") cps)
     (assert-eq (sg-has-thai cps) 1 "Thai text")
-    (comment "An index of seven characters, every answer no break.")
-    (cells-push lx 7) (cells-push lx 0)
-    (while (<= i 7) (do (cells-push lx (* i 100)) (set i (+ i 1))))
+    (comment "An index of nine characters, every answer no break.")
+    (cells-push lx 9) (cells-push lx 0)
+    (while (<= i 9) (do (cells-push lx (* i 100)) (set i (+ i 1))))
     (set i 0)
-    (while (< i 7) (do (cells-push lx (lb-no-break)) (set i (+ i 1))))
-    (assert-eq (sg-break-tailor cps (new-cells) lx) 1 "one opportunity added")
-    (assert-eq (cells-at lx (+ 10 3)) (lb-opportunity) "between ภาษา and ไทย")
-    (assert-eq (cells-at lx (+ 10 2)) (lb-no-break) "and nowhere else")
-    (assert-eq (cells-at lx (+ 10 4)) (lb-no-break) "nor after it")))
+    (while (< i 9) (do (cells-push lx (lb-no-break)) (set i (+ i 1))))
+    (assert-eq (sg-break-tailor cps (new-cells) lx (bytes-blob none)) 2 "two opportunities added")
+    (assert-eq (cells-at lx (+ 12 3)) (lb-opportunity) "between ภาษา and ไทย")
+    (assert-eq (cells-at lx (+ 12 6)) (lb-opportunity) "between ไทย and ดี")
+    (assert-eq (cells-at lx (+ 12 2)) (lb-no-break) "and nowhere else")
+    (assert-eq (cells-at lx (+ 12 4)) (lb-no-break) "nor after it")))
+
+(defn ^I32 sgt-relaxed-end [^I32 avail]
+  (comment "Where the first line of ภาษาไทยเป็นภาษา ends under `keep-all`,")
+  (comment "a glyph of 100 a character, its index built under `keep-all` and")
+  (comment "tailored with the dictionary's breaks (at 4, 7 and 11).")
+  (let [^Cells cps (new-cells) ^Cells buf (new-cells) ^Cells lx (new-cells) ^Cells out (new-cells)
+        ^Bytes none (new-bytes) ^:mut ^I32 i 0 ^I32 keep (lb-tailor 0 (lb-wb-keep-all) 0)]
+    (sgt-text (text-blob "ภาษาไทยเป็นภาษา") cps)
+    (while (< i (cells-len cps))
+      (let [^:mut ^I32 f 0]
+        (cells-push buf 1) (cells-push buf i) (cells-push buf 0) (cells-push buf 100)
+        (while (< f 8) (do (cells-push buf 0) (set f (+ f 1))))
+        (set i (+ i 1))))
+    (ln-index cps buf lx keep)
+    (sg-break-tailor cps (new-cells) lx (bytes-blob none))
+    (ln-fit-ti-x cps buf lx avail out keep (ln-ow-normal) 0)
+    (return (ln-line-end out 0))))
+
+(deftest test-keep-all-relaxed-keeps-the-dictionary-breaks
+  (comment "css-text-3 5.4: a line no opportunity fits is scanned again under")
+  (comment "`normal`; that scan reads the same index, so the dictionary's")
+  (comment "breaks stay (D1371 asked UAX #14 alone, which has none in Thai,")
+  (comment "and the line ran to the end of the run).")
+  (assert-eq (sgt-relaxed-end 150) 4 "ภาษา| overflows alone")
+  (assert-eq (sgt-relaxed-end 750) 7 "ภาษาไทย| fits"))

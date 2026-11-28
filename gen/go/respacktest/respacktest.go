@@ -8,6 +8,7 @@ import (
 	"nome/hyphenreg"
 	"nome/port"
 	"nome/respack"
+	"nome/segreg"
 	"testing"
 )
 
@@ -24,6 +25,17 @@ func head(out *port.Bytes, name []byte, count int32) int32 {
 	// `NOMEPACK`, version 1, the name and the entry count.
 	putRun(out, port.TextBlob("NOMEPACK"))
 	port.BytesPush(out, 1)
+	port.BytesPush(out, port.BlobLen(name))
+	putRun(out, name)
+	port.BytesPush(out, count/256)
+	port.BytesPush(out, count%256)
+	return 0
+}
+
+func head2(out *port.Bytes, name []byte, count int32) int32 {
+	// The same in version 2, which may hold a segmentation dictionary.
+	putRun(out, port.TextBlob("NOMEPACK"))
+	port.BytesPush(out, 2)
 	port.BytesPush(out, port.BlobLen(name))
 	putRun(out, name)
 	port.BytesPush(out, count/256)
@@ -152,7 +164,7 @@ func bad(which int32) int32 {
 	}
 	if which == 1 {
 		putRun(p, port.TextBlob("NOMEPACK"))
-		port.BytesPush(p, 2)
+		port.BytesPush(p, 3)
 		port.BytesPush(p, 1)
 		port.BytesPush(p, 120)
 		port.BytesPush(p, 0)
@@ -178,7 +190,19 @@ func bad(which int32) int32 {
 	}
 	if which == 6 {
 		head(p, port.TextBlob("kind"), 1)
-		entry(p, 4, port.TextBlob("n"), port.TextBlob(""), port.TextBlob("x"))
+		entry(p, 5, port.TextBlob("n"), port.TextBlob(""), port.TextBlob("x"))
+	}
+	if which == 15 {
+		head(p, port.TextBlob("seg"), 1)
+		entry(p, 4, port.TextBlob("lo"), port.TextBlob("icu"), port.TextBlob("ກກ"))
+	}
+	if which == 16 {
+		head2(p, port.TextBlob("seg"), 1)
+		entry(p, 4, port.TextBlob("lo"), port.TextBlob("tex"), port.TextBlob("ກກ"))
+	}
+	if which == 17 {
+		head2(p, port.TextBlob("seg"), 1)
+		entry(p, 4, port.TextBlob("l_o"), port.TextBlob("icu"), port.TextBlob("ກກ"))
 	}
 	if which == 7 {
 		head(p, port.TextBlob("key"), 1)
@@ -265,7 +289,10 @@ func TestAMalformedPackIsRefusedWithItsReason(t *testing.T) {
 	polish(good)
 	port.AssertEq(t, checked(good), 2, "the well-formed one")
 	port.AssertEq(t, bad(0), -1, "an entry that is one byte")
-	port.AssertEq(t, bad(1), -1, "version 2")
+	port.AssertEq(t, bad(1), -1, "version 3")
+	port.AssertEq(t, bad(15), -1, "a segmentation dictionary in a version 1 pack")
+	port.AssertEq(t, bad(16), -1, "a segmentation dictionary not in icu")
+	port.AssertEq(t, bad(17), -1, "a segmentation dictionary for a malformed tag")
 	port.AssertEq(t, bad(2), -1, "a capital in the name")
 	port.AssertEq(t, bad(3), -1, "no entries")
 	port.AssertEq(t, bad(4), -1, "an entry cut short")
@@ -332,4 +359,21 @@ func TestAMergedRegistryKeepsTheEarlierOneFirst(t *testing.T) {
 	port.AssertEq(t, mergedBreaks(0, 0), 1003, "B first: pl is B's, after each b")
 	port.AssertEq(t, mergedBreaks(1, 1), 3003, "de, B's second, is dictionary 3 when A comes first")
 	port.AssertEq(t, mergedBreaks(0, 1), 2003, "and 2 when B does")
+}
+
+func TestAVersion2PackRegistersSegmentation(t *testing.T) {
+	// B15: Lao's word list in a pack, and a hyphenation dictionary beside it.
+	var pack *port.Bytes = port.NewBytes()
+	var list *port.Cells = port.NewCells()
+	var entries *port.Cells = port.NewCells()
+	var msg *port.Bytes = port.NewBytes()
+	var units *port.Cells = port.NewCells()
+	head2(pack, port.TextBlob("southeast-test"), 3)
+	entry(pack, 4, port.TextBlob("lo"), port.TextBlob("icu"), port.TextBlob("ພາສາ\nລາວ\n"))
+	entry(pack, 1, port.TextBlob("pl"), port.TextBlob("pat"), port.TextBlob("a1 e1"))
+	entry(pack, 3, port.TextBlob("LICENSE.txt"), port.TextBlob(""), port.TextBlob("BSD"))
+	port.AssertEq(t, checked(pack), 3, "three entries")
+	port.AssertEq(t, respack.RpRegister(port.BytesBlob(pack), list, entries, msg), 1, "registered")
+	port.AssertEq(t, positive(segreg.SrUnits(list, port.TextBlob("lo"), units)), 1, "Lao's units")
+	port.AssertEq(t, breaksAfter(list, 0), 24, "and Polish beside them")
 }

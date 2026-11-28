@@ -350,14 +350,53 @@ pub fn ln_paint_width_x(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
     }
     return fit;
 }
+pub(crate) fn ln_relaxes(built: i32, asked: i32) -> i32 {
+    // 1 when `asked` is `built` with `keep-all` relaxed to `normal`.
+    if lb_tailor_words(built) != lb_wb_keep_all() {
+        return 0;
+    }
+    if lb_tailor_words(asked) != lb_wb_normal() {
+        return 0;
+    }
+    if lb_tailor_strict(built) != lb_tailor_strict(asked) {
+        return 0;
+    }
+    if lb_tailor_cjk(built) != lb_tailor_cjk(asked) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn ln_relaxed_x(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, tailor: i32, at: i32) -> i32 {
+    // css-text-3 5.4's relaxation read from a `keep-all` index (B14):
+    // what the index offers stays offered -- `keep-all` only takes
+    // opportunities away, and a dictionary's (`nome.segment`) or a ruby
+    // column's were written into it; what UAX #14 itself offered under
+    // `keep-all` and the index took away (a per-element control) stays
+    // away, as does any position whose white space does not wrap; the
+    // rest -- the breaks `keep-all` suppressed -- is `normal`'s answer.
+    let idx: i32 = crate::port::cells_at(lx, (3 + crate::port::cells_at(lx, 0)) + at);
+    if idx > 0 {
+        return idx;
+    }
+    if lb_break_between_t(crate::port::cells_at(lx, 1), text, at) > 0 {
+        return 0;
+    }
+    if ln_css_wraps(lx, at) == 0 {
+        return 0;
+    }
+    return lb_break_between_t(tailor, text, at);
+}
 pub fn ln_break_x(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, tailor: i32, at: i32) -> i32 {
     // `lb-break-between-t`, read from the index when it was built
-    // under this tailoring.
+    // under this tailoring, or under `keep-all` and asked relaxed.
     if ln_indexed(text, lx) == 1 {
-        if crate::port::cells_at(lx, 1) == tailor {
-            if at >= 0 {
-                if at < crate::port::cells_at(lx, 0) {
+        if at >= 0 {
+            if at < crate::port::cells_at(lx, 0) {
+                if crate::port::cells_at(lx, 1) == tailor {
                     return crate::port::cells_at(lx, (3 + crate::port::cells_at(lx, 0)) + at);
+                }
+                if ln_relaxes(crate::port::cells_at(lx, 1), tailor) == 1 {
+                    return ln_relaxed_x(text, lx, tailor, at);
                 }
             }
         }

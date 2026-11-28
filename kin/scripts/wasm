@@ -1325,7 +1325,7 @@ fi
 # bundled one, written offline from the vendored sources).
 mkdir -p "$work/packs"
 for n in hyphenation-bundled hyphenation-da hyphenation-de hyphenation-es hyphenation-fr hyphenation-hu \
-         hyphenation-it hyphenation-nl hyphenation-pt hyphenation-sv hyphenation-tr; do
+         hyphenation-it hyphenation-nl hyphenation-pt hyphenation-sv hyphenation-tr segmentation-lo; do
   python3 tools/resource_packs.py build "$n" --out "$work/packs" --offline > /dev/null
 done
 if guarded 300 "$work/packs.out" "$work/packs.err" "$NODE" \

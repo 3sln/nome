@@ -7,7 +7,7 @@ use nome::{Config, Engine, Medium, resources};
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--hyphenation TAG=PATH[:FORMAT]] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
+const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -38,6 +38,7 @@ fn register(cfg: &mut Config, kind: &Kind, id: &str, tags: &[String], format: &s
     for tag in tags {
         match kind {
             Kind::Hyphenation => cfg.hyphenation(tag, format, data).map_err(|e| format!("{id}: {e}"))?,
+            Kind::Segmentation => cfg.segmentation(tag, format, data).map_err(|e| format!("{id}: {e}"))?,
             Kind::Font => cfg.font_pack(tag, data.to_vec()),
             Kind::Pack => return Err(format!("{id}: a pack is registered by its members")),
         }
@@ -46,8 +47,9 @@ fn register(cfg: &mut Config, kind: &Kind, id: &str, tags: &[String], format: &s
 }
 
 /// Engine::render's three stages, so the projection's warnings can be read:
-/// the bytes, the missing-glyph warning and the missing-dictionary tags.
-fn render_once(cfg: &Config, source: &str) -> (Vec<u8>, Option<String>, String) {
+/// the bytes, the missing-glyph warning and the missing-dictionary tags --
+/// hyphenation's, then segmentation's.
+fn render_once(cfg: &Config, source: &str) -> (Vec<u8>, Option<String>, (String, String)) {
     let engine = Engine::new(cfg);
     let mut doc = engine.expand(source);
     doc.resolve(&engine);
@@ -58,7 +60,7 @@ fn render_once(cfg: &Config, source: &str) -> (Vec<u8>, Option<String>, String) 
         Some(format!("nome: warning: missing-glyphs: {} character(s) no font has: {}",
             projection.missing_glyphs(), projection.missing_glyph_text()))
     } else { None };
-    let missing = projection.missing_hyphenation();
+    let missing = (projection.missing_hyphenation(), projection.missing_segmentation());
     (engine.emit(&mut projection, &mut doc), glyphs, missing)
 }
 
@@ -70,6 +72,7 @@ fn run() -> Result<(), String> {
     let (mut input, mut output, mut root) = (None, None, None);
     let mut hosts = Vec::new();
     let (mut hyphenation, mut packs, mut resource_packs) = (Vec::new(), Vec::new(), Vec::new());
+    let mut segmentation: Vec<(String, PathBuf)> = Vec::new();
     let (mut offline, mut lockfile, mut catalogue) = (false, None, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -88,7 +91,7 @@ fn run() -> Result<(), String> {
                 let name = path.file_name().and_then(|n| n.to_str()).ok_or("--attach needs a file name")?;
                 cfg.attach(name, &data, mime, rel, desc, "");
             }
-            "-o" | "--output" | "--format" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--font-pack" | "--pack" | "--lockfile" | "--catalogue" => {
+            "-o" | "--output" | "--format" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--segmentation" | "--font-pack" | "--pack" | "--lockfile" | "--catalogue" => {
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
                 match arg.as_str() {
                     "-o" | "--output" => output = Some(PathBuf::from(value)),
@@ -97,6 +100,11 @@ fn run() -> Result<(), String> {
                     "--root" => root = Some(value),
                     "--allow-host" => hosts.push(value),
                     "--hyphenation" => hyphenation.push(hyphenation_arg(&value)?),
+                    "--segmentation" => {
+                        let (tag, path) = value.split_once('=').ok_or("--segmentation requires TAG=PATH (an ICU word list)")?;
+                        let path = path.strip_suffix(":icu").unwrap_or(path);
+                        segmentation.push((tag.to_string(), PathBuf::from(path)));
+                    }
                     "--font-pack" => packs.push(match value.split_once('=') {
                         Some((name, path)) => (name.to_string(), Some(PathBuf::from(path))),
                         None => (value, None),
@@ -190,30 +198,43 @@ fn run() -> Result<(), String> {
         let data = fs::read(path).map_err(|e| format!("--hyphenation {}: {e}", path.display()))?;
         cfg.hyphenation(tag, format, &data).map_err(|e| format!("--hyphenation {tag}: {e}"))?;
     }
+    for (tag, path) in &segmentation {
+        let data = fs::read(path).map_err(|e| format!("--segmentation {}: {e}", path.display()))?;
+        cfg.segmentation(tag, "icu", &data).map_err(|e| format!("--segmentation {tag}: {e}"))?;
+    }
     let (mut bytes, mut glyphs, mut missing) = render_once(&cfg, &source);
-    // A language no dictionary answered: the catalogue's dictionary for it,
-    // from the cache or fetched -- never with a lockfile, which already says
-    // what this render may use, nor offline -- and the render again.
+    // A language no dictionary answered -- a hyphenation dictionary for a
+    // `hyphens: auto` language, a word list for a Lao, Khmer or Myanmar run
+    // (B14/B15) -- the catalogue's for it, from the cache or fetched -- never
+    // with a lockfile, which already says what this render may use, nor
+    // offline -- and the render again.
     let mut hints: Vec<String> = Vec::new();
-    if !missing.is_empty() {
+    let mut hint_seg: Vec<String> = Vec::new();
+    if !missing.0.is_empty() || !missing.1.is_empty() {
         let mut registered: Vec<String> = Vec::new();
-        for tag in missing.split(", ").map(str::to_string).collect::<Vec<_>>() {
-            if let Some((path, _)) = &store.lock {
-                hints.push(format!("{tag} is not locked in {}; `nome resources pin {tag}` adds it", path.display()));
-                continue;
-            }
-            let Some((entry, matched)) = store.catalogue.hyphenation_for(&tag) else {
-                hints.push(format!("nome's catalogue has no dictionary for {tag}; register a file with --hyphenation {tag}=PATH"));
-                continue;
-            };
-            let key = format!("{}={matched}", entry.id);
-            if registered.contains(&key) { continue; }
-            match store.get(entry) {
-                Ok(data) => {
-                    cfg.hyphenation(&matched, &entry.format, &data).map_err(|e| format!("{}: {e}", entry.id))?;
-                    registered.push(key);
+        for (kind, list) in [(Kind::Hyphenation, missing.0.clone()), (Kind::Segmentation, missing.1.clone())] {
+            if list.is_empty() { continue; }
+            let hints = if kind == Kind::Hyphenation { &mut hints } else { &mut hint_seg };
+            let flag = if kind == Kind::Hyphenation { "--hyphenation" } else { "--segmentation" };
+            for tag in list.split(", ").map(str::to_string).collect::<Vec<_>>() {
+                if let Some((path, _)) = &store.lock {
+                    hints.push(format!("{tag} is not locked in {}; `nome resources pin {tag}` adds it", path.display()));
+                    continue;
                 }
-                Err(e) => hints.push(format!("{e}; `nome resources fetch {tag}` downloads {}", entry.id)),
+                let found = if kind == Kind::Hyphenation { store.catalogue.hyphenation_for(&tag) } else { store.catalogue.segmentation_for(&tag) };
+                let Some((entry, matched)) = found else {
+                    hints.push(format!("nome's catalogue has no {} dictionary for {tag}; register a file with {flag} {tag}=PATH", kind.name()));
+                    continue;
+                };
+                let key = format!("{}={matched}", entry.id);
+                if registered.contains(&key) { continue; }
+                match store.get(entry) {
+                    Ok(data) => {
+                        register(&mut cfg, &kind, &entry.id, &[matched.clone()], &entry.format, &data)?;
+                        registered.push(key);
+                    }
+                    Err(e) => hints.push(format!("{e}; `nome resources fetch {tag}` downloads {}", entry.id)),
+                }
             }
         }
         if !registered.is_empty() {
@@ -221,9 +242,13 @@ fn run() -> Result<(), String> {
         }
     }
     if let Some(g) = glyphs { eprintln!("{g}"); }
-    if !missing.is_empty() {
-        eprintln!("nome: warning: missing-hyphenation: no dictionary for {missing} (hyphens: auto breaks only at &shy;)");
+    if !missing.0.is_empty() {
+        eprintln!("nome: warning: missing-hyphenation: no dictionary for {} (hyphens: auto breaks only at &shy;)", missing.0);
         for hint in &hints { eprintln!("nome: hint: {hint}"); }
+    }
+    if !missing.1.is_empty() {
+        eprintln!("nome: warning: missing-segmentation: no word list for {} (those runs break only where UAX #14 or overflow-wrap lets them)", missing.1);
+        for hint in &hint_seg { eprintln!("nome: hint: {hint}"); }
     }
     let (pages, extension) = if bytes.starts_with(PNG_SIGNATURE) {
         (png_pages(&bytes)?, "png")

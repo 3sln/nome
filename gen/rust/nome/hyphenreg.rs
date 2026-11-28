@@ -2387,6 +2387,14 @@ pub(crate) fn hr_same_tag(list: &mut crate::port::Cells, at: i32, tag: &mut crat
     }
     return 1;
 }
+pub(crate) fn hr_seg_record(list: &mut crate::port::Cells, at: i32) -> i32 {
+    // 1 when record `at` is a segmentation dictionary (`nome.segreg`):
+    // its left minimum is 0, which no hyphenation dictionary's is.
+    if crate::port::cells_at(list, (at + 2) + crate::port::cells_at(list, at + 1)) == 0 {
+        return 1;
+    }
+    return 0;
+}
 pub fn hr_register(mut list: &mut crate::port::Cells, tag: &[u8], format: &[u8], source: &[u8], mut msg: &mut Vec<u8>) -> i32 {
     // Registers a dictionary for `tag` in `list`, the config's registry,
     // replacing one registered for the same tag: 1, or 0 with the
@@ -2460,7 +2468,7 @@ pub fn hr_register(mut list: &mut crate::port::Cells, tag: &[u8], format: &[u8],
     let mut at: i32 = 0;
     while at < crate::port::cells_len(list) {
         let size: i32 = crate::port::cells_at(list, at);
-        if hr_same_tag(list, at, lower) == 0 {
+        if (hr_same_tag(list, at, lower) == 0) || (hr_seg_record(list, at) == 1) {
             crate::port::cells_append(kept, list, at, size + 1);
         }
         at = (at + size) + 1;
@@ -2512,7 +2520,7 @@ pub fn hr_units(list: &mut crate::port::Cells, tag: &[u8], mut out: &mut crate::
     while at < crate::port::cells_len(list) {
         let size: i32 = crate::port::cells_at(list, at);
         let tn: i32 = crate::port::cells_at(list, at + 1);
-        if hr_same_tag(list, at, lower) == 1 {
+        if (hr_same_tag(list, at, lower) == 1) && (hr_seg_record(list, at) == 0) {
             let u: i32 = (at + 2) + (tn + 4);
             crate::port::cells_append(out, list, u + 1, crate::port::cells_at(list, u));
             return crate::port::cells_at(list, u);
@@ -2590,6 +2598,10 @@ pub fn hr_pack(list: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
             lv = 1;
             cl = crate::port::cells_at(list, e1 + 1);
             cr = crate::port::cells_at(list, e1 + 2);
+        }
+        // A segmentation dictionary's record: levels 3, found by no tag.
+        if crate::port::cells_at(list, m) == 0 {
+            lv = 3;
         }
         hr_put_be32(out, trie_at);
         hr_put_be32(out, tag_at);

@@ -130,8 +130,17 @@ export declare class Config {
    */
   hyphenation(tag: string, format: "tex" | "pat" | "dic", dictionary: Uint8Array | string): this;
   /**
+   * A segmentation dictionary for a BCP 47 language tag (B14/B15; SPEC 5.3):
+   * ICU's word list (`icu`: `laodict.txt`, `khmerdict.txt`, `burmesedict.txt`,
+   * `thaidict.txt`, one word a line) a run of Thai, Lao, Khmer or Myanmar is
+   * split by; the last one registered for a script answers it, a Thai one
+   * before the built-in one. Throws, with the reason, for what it cannot hold;
+   * the config is then unchanged. Nothing is fetched.
+   */
+  segmentation(tag: string, format: "icu", words: Uint8Array | string): this;
+  /**
    * A resource pack (B15; SPEC 5.3 "Resource packs"): a `.nomepack` file's bytes
-   * carrying a language's or a region's hyphenation dictionaries, its pack fonts
+   * carrying a language's or a region's hyphenation and segmentation dictionaries, its pack fonts
    * and their licence notices, registered all or nothing. Throws, with the
    * reason, for a pack the module refuses; the config is then unchanged.
    * Nothing is fetched.
@@ -168,6 +177,12 @@ export declare class Engine {
    * `@3sln/nome-hyphenation` pack first, and named only when that is absent.
    */
   missingHyphenation?: string;
+  /**
+   * The last render's missing-word-list warning (B14/B15): the languages whose
+   * script the text has a run of and no segmentation dictionary answered --
+   * `lo`, `km`, `my` -- as `lo, km`; empty when none. Thai's is built in.
+   */
+  missingSegmentation?: string;
   /**
    * Parse, expand to the fixpoint, and cascade.
    *

@@ -773,6 +773,13 @@ public sealed class Document {
         return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg));
     }
 
+    /// <summary>The missing-word-list warning (B14/B15, `sr-missing`).</summary>
+    internal string MissingSegmentation() {
+        var msg = nome.Port.NewBytes();
+        nome.Segreg.SrMissing(Nodes, Text, msg);
+        return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg));
+    }
+
     /// <summary>And every face's sfnt, in the order they were declared.</summary>
     internal byte[][] FaceBlobs() {
         var fb = new byte[faces.Count + derived.Count][];

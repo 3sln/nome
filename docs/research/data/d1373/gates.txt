@@ -1,0 +1,24 @@
+D1373 gates on the committed tree (rebased on 26ab50e1, D1372), local, one at a time, NOME_REQUIRE_TOOLS=1, UseSharedCompilation=false, NOME_MAVEN from the main checkout. Green = rc 0 and no FAIL.
+api-diff rc=0 FAIL=0
+seams rc=0 FAIL=0
+release-check rc=0 FAIL=0
+docs --lint rc=0 FAIL=0
+gen kin/hello.kin rc=0 FAIL=0
+tables rc=0 FAIL=0
+unit rc=0 FAIL=0 (1592 laws in Go, Rust and C#)
+engine rc=0 FAIL=0 (4483 of 4483)
+limits rc=0 FAIL=0
+identity rc=0 FAIL=0
+driver rc=0 FAIL=0
+check rc=0 FAIL=0
+harnesses rc=0 FAIL=0
+linebreak rc=0 FAIL=0
+lines rc=0 FAIL=0
+shape rc=0 FAIL=0
+textcomplete rc=0 FAIL=0
+cli rc=0 FAIL=0
+wasm rc=0 FAIL=0
+embedders rc=0 FAIL=0
+package-check rc=0 FAIL=0
+wpt rc=0 FAIL=0
+reftest rc=0 FAIL=0

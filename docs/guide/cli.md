@@ -67,6 +67,12 @@ nome: warning: missing-hyphenation: no dictionary for pl (hyphens: auto breaks o
 nome: hint: hyph-utf8/pl is not cached and the network is off; `nome resources fetch pl` downloads hyph-utf8/pl
 ```
 
+A run of Lao, Khmer or Myanmar with no word list is reported the same way
+(`nome: warning: missing-segmentation: no word list for lo ...`) and answered
+the same way, from the catalogue's `segmentation` rows (ICU's `laodict.txt`,
+`khmerdict.txt`, `burmesedict.txt`); Thai's word list is built in.
+`--segmentation TAG=PATH` registers an ICU word list of your own.
+
 `--hyphenation TAG=PATH[:FORMAT]` registers a file of your own (`tex`, `pat` or
 `dic`, by default from the extension), overriding any other dictionary for that
 tag; `--font-pack NAME=PATH` registers a pack file and `--font-pack NAME` the
@@ -75,7 +81,9 @@ cached one. URLs in documents are never fetched by this mechanism.
 **Resource packs** (SPEC "Registered dictionaries", rules 5 and 6) bundle a
 language's or a region's dictionaries and fonts: `hyphenation-de` ...
 `hyphenation-tr`, `hyphenation-bundled`, `europe-west`, `europe-nordic`,
-`europe-central-east`, `mena`, `south-asia`, `southeast-asia` and `cjk`.
+`europe-central-east`, `mena`, `south-asia`, `southeast-asia` (the Thai face,
+Thai hyphenation and the Lao, Khmer and Myanmar word lists), `segmentation-lo`,
+`segmentation-km`, `segmentation-my` and `cjk`.
 `nome resources fetch europe-west` fetches its members (each pinned on its own
 catalogue row), `--pack europe-west` registers them, `--pack FILE.nomepack`
 registers a pack file as the libraries' `Config.Pack` does, and `nome

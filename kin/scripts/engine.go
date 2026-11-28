@@ -55,6 +55,9 @@ import (
  "nome/otmath"
 	nomeapi "nome/nome"
 	"nome/port"
+	"nome/segreg"
+	"nome/segthai"
+	"crypto/sha256"
 	"nome/cssshape"
 	"nome/script"
 	"nome/shape"
@@ -17151,6 +17154,11 @@ func main() {
         rt(24000, "", "語語<ruby>日<rt>語</rt></ruby>」"), "92@0,7488 92@8000,7488 | 38@8000,19488 | T 92@2000,11744 | 82@0,19488")
       check("B14 ruby: an iteration mark (NS) after a column goes to the next line with it",
         rt(24000, "", "語語<ruby>日<rt>語</rt></ruby>々"), "92@0,7488 92@8000,7488 | 0@8000,19488 | T 92@2000,11744 | 82@0,19488")
+      // D1371's loss: a per-element `word-break`/`line-break` makes
+      // `cb-index-ws` rewrite the line index, which took the column's ID
+      // tailoring away (U+FFFC's CB then broke before the NS).
+      check("B14 ruby: the iteration mark stays with the column where an element sets its own word-break",
+        rt(24000, "", "<span style=\"word-break:break-all\">語</span>語<ruby>日<rt>語</rt></ruby>々"), "92@0,7488 | 92@8000,7488 | 0@8000,19488 | T 92@2000,11744 | 82@0,19488")
       check("B14 ruby: a column's min-content contribution is its full width (a float shrinks to it)",
         rt(7680, "", "<div style=\"float:left;text-align:right\">語<br><ruby>日本<rt>語</rt></ruby></div>"), "92@8000,7488 | T 92@6000,11744 | 82@0,19488 85@8000,19488")
       check("B14 ruby: a group base does not break even where the line is narrower",
@@ -17367,6 +17375,185 @@ func main() {
           tlines(2000*64, "div{width:min-content}", "<div>"+thai+"</div>"), "ภาษา|ไทย|เปปน|ภาษา|ทท|มท|ระดดบ|เสทยง")
         check("B14 Thai: word-break: keep-all does not stop a dictionary break",
           tlines(200*64, "body{word-break:keep-all}", thai), "ภาษาไทย|เปปนภาษาททมท|ระดดบเสทยง")
+      }
+    }
+
+    // B14/B15 SOUTHEAST ASIAN SEGMENTATION BY REGISTERED DICTIONARIES:
+    // ICU's Lao, Khmer and Burmese word lists (release-76-1, test/segment/)
+    // registered with `Config.Segmentation` or a version 2 pack, each run
+    // broken where Intl.Segmenter (Node 24's ICU) breaks it -- but never
+    // inside a syllable ICU splits (ဂုဏ်|သိ|က္|ခါ|ဖြ|င့် in rbbitst.txt;
+    // nome: ဂုဏ်|သိက္ခါ|ဖြင့်); `MissingSegmentation` without one. A 1px
+    // column takes every opportunity, so its lines are the pieces; the
+    // expected lines are the same text with a <wbr> at each of ICU's
+    // boundaries and no dictionary (pdftotext reads these subsets' marks
+    // back as other letters, the same on both sides).
+    if filter == "" || strings.Contains("B14 SEA segmentation", filter) {
+      if need("pdftotext", "B14 SEA segmentation: Lao breaks between ICU's words") {
+        seg := filepath.Join(os.Args[1], "..", "segment")
+        dict := func(name string) []byte {
+          b, err := os.ReadFile(filepath.Join(seg, name))
+          if err != nil { panic(err) }
+          return b
+        }
+        lao, khmer, burmese, thaiw := dict("laodict.txt"), dict("khmerdict.txt"), dict("burmesedict.txt"), dict("thaidict.txt")
+        render := func(font, lang, body string, setup func(*nomeapi.Config) error) (string, string) {
+          f, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", font))
+          if err != nil { panic(err) }
+          cfg := nomeapi.NewConfig()
+          cfg.BaseURL = "https://sea.test/"
+          cfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: f} })
+          if setup != nil {
+            if err := setup(cfg); err != nil { return "refused: " + err.Error(), "" }
+          }
+          eng := nomeapi.New(cfg)
+          d := eng.Expand(`<style>@font-face{font-family:T;src:url(t.ttf)}body{margin:0;font:40px/60px T;width:1px}</style><body lang=` + lang + `>` + body)
+          d.Resolve(eng)
+          pr := eng.Project(d, nomeapi.Medium{Inline: 2000 * 64, FirstRoom: 4000 * 64, NextRoom: 4000 * 64,
+            Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+          pdf := eng.Emit(pr, d)
+          tmp, err := os.CreateTemp("", "nome-sea-*.pdf")
+          if err != nil { panic(err) }
+          tmp.Write(pdf)
+          tmp.Close()
+          out, err := exec.Command("pdftotext", tmp.Name(), "-").Output()
+          os.Remove(tmp.Name())
+          if err != nil { panic(err) }
+          return strings.Join(strings.Fields(string(out)), "|"), pr.MissingSegmentation()
+        }
+        lines := func(font, lang, text string, setup func(*nomeapi.Config) error) string {
+          l, _ := render(font, lang, text, setup)
+          return l
+        }
+        wbr := func(font, lang, pieces string) string {
+          l, _ := render(font, lang, strings.ReplaceAll(pieces, "|", "<wbr>"), nil)
+          return l
+        }
+        missing := func(font, lang, text string, setup func(*nomeapi.Config) error) string {
+          _, m := render(font, lang, text, setup)
+          return "[" + m + "]"
+        }
+        reg := func(tag string, words []byte) func(*nomeapi.Config) error {
+          return func(c *nomeapi.Config) error { return c.Segmentation(tag, "icu", words) }
+        }
+        laoText := "ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່"
+        laoWords := "ເຈົ້າ|ເວົ້າ|ພາສາ|ອັງກິດ|ໄດ້|ບໍ່"
+        check("B14 SEA segmentation: without a dictionary a Lao run is one word, and says so",
+          lines("NotoSansLaoSubset.ttf", "lo", laoText, nil)+missing("NotoSansLaoSubset.ttf", "lo", laoText, nil),
+          wbr("NotoSansLaoSubset.ttf", "lo", laoText)+"[lo]")
+        check("B14 SEA segmentation: Lao breaks between ICU's words",
+          lines("NotoSansLaoSubset.ttf", "lo", laoText, reg("lo", lao))+missing("NotoSansLaoSubset.ttf", "lo", laoText, reg("lo", lao)),
+          wbr("NotoSansLaoSubset.ttf", "lo", laoWords)+"[]")
+        check("B14 SEA segmentation: Lao keeps the repetition mark with its word (ICU: ຊ້າ|ໆ)",
+          lines("NotoSansLaoSubset.ttf", "lo", "ກະລຸນາເວົ້າຊ້າໆ", reg("lo", lao)),
+          wbr("NotoSansLaoSubset.ttf", "lo", "ກະລຸນາ|ເວົ້າ|ຊ້າໆ"))
+        check("B14 SEA segmentation: Khmer breaks between ICU's words",
+          lines("NotoSansKhmerSubset.ttf", "km", "តើលោកមកពីប្រទេសណា", reg("km", khmer)),
+          wbr("NotoSansKhmerSubset.ttf", "km", "តើ|លោក|មក|ពី|ប្រទេស|ណា"))
+        check("B14 SEA segmentation: Khmer breaks a word ICU's list lacks as ICU does",
+          lines("NotoSansKhmerSubset.ttf", "km", "ពណ៌សម្ដេចថាខ្មៅ", reg("km", khmer)),
+          wbr("NotoSansKhmerSubset.ttf", "km", "ពណ៌ស|ម្ដេច|ថា|ខ្មៅ"))
+        check("B14 SEA segmentation: Khmer without a dictionary is one word, and says so",
+          lines("NotoSansKhmerSubset.ttf", "km", "ពណ៌សម្ដេចថាខ្មៅ", reg("lo", lao))+missing("NotoSansKhmerSubset.ttf", "km", "ពណ៌សម្ដេចថាខ្មៅ", reg("lo", lao)),
+          wbr("NotoSansKhmerSubset.ttf", "km", "ពណ៌សម្ដេចថាខ្មៅ")+"[km]")
+        check("B14 SEA segmentation: Myanmar breaks between ICU's words",
+          lines("NotoSansMyanmarSubset.ttf", "my", "လူတိုင်းသည်", reg("my", burmese)),
+          wbr("NotoSansMyanmarSubset.ttf", "my", "လူ|တိုင်း|သည်"))
+        check("B14 SEA segmentation: Myanmar never splits a syllable where ICU does",
+          lines("NotoSansMyanmarSubset.ttf", "my", "ဂုဏ်သိက္ခါဖြင့်", reg("my", burmese)),
+          wbr("NotoSansMyanmarSubset.ttf", "my", "ဂုဏ်|သိက္ခါ|ဖြင့်"))
+        check("B14 SEA segmentation: the warning lists each missing script once, in text order",
+          missing("NotoSansKhmerSubset.ttf", "km", "ពណ៌ស <span lang=my>လူတိုင်း</span> ເວົ້າ ថា", nil), "[km, my, lo]")
+        check("B14 SEA segmentation: a version 2 pack registers a word list",
+          lines("NotoSansLaoSubset.ttf", "lo", laoText, func(c *nomeapi.Config) error {
+            entry := append([]byte{4, 2}, "lo"...)
+            entry = append(append(entry, 3), "icu"...)
+            n := len(lao)
+            entry = append(append(entry, byte(n>>24), byte(n>>16), byte(n>>8), byte(n)), lao...)
+            notice := append([]byte{3, 7}, "LICENSE"...)
+            notice = append(append(notice, 0, 0, 0, 0, 3), "BSD"...)
+            pack := append(append([]byte("NOMEPACK\x02\x03sea\x00\x02"), entry...), notice...)
+            return c.Pack(pack)
+          }),
+          wbr("NotoSansLaoSubset.ttf", "lo", laoWords))
+        check("B14 SEA segmentation: a registered Thai list answers before the built-in one",
+          lines("NotoSansThaiSubset.ttf", "th", "ภาษาไทยเป็นภาษา", reg("th", []byte("ภาษาไทย\nเป็น\nภาษา\n"))),
+          "ภาษาไทย|เปปน|ภาษา")
+        check("B14 SEA segmentation: registering ICU's Thai list breaks as the built-in table does",
+          lines("NotoSansThaiSubset.ttf", "th", "ภาษาไทยเป็นภาษาที่มีระดับเสียง", reg("th", thaiw)),
+          lines("NotoSansThaiSubset.ttf", "th", "ภาษาไทยเป็นภาษาที่มีระดับเสียง", nil))
+        check("B14 SEA segmentation: the built-in Thai table breaks between ICU's words",
+          lines("NotoSansThaiSubset.ttf", "th", "ภาษาไทยเป็นภาษาที่มีระดับเสียง", nil),
+          wbr("NotoSansThaiSubset.ttf", "th", "ภาษา|ไทย|เป็น|ภาษา|ที่|มี|ระดับ|เสียง"))
+        check("B14 SEA segmentation: a word list in no script nome segments is refused word for word",
+          lines("NotoSansLaoSubset.ttf", "lo", "x", reg("lo", []byte("abc\n"))),
+          "refused: segmentation dictionary `lo`: no word is in a script nome segments (Thai, Lao, Khmer or Myanmar)")
+        check("B14 SEA segmentation: an unknown format is refused",
+          lines("NotoSansLaoSubset.ttf", "lo", "x", func(c *nomeapi.Config) error { return c.Segmentation("lo", "dic", lao) }),
+          "refused: segmentation dictionary `lo`: the format is not one nome reads: say icu (ICU's word list, one word a line, as ICU's brkitr dictionaries are written)")
+        // THE GENERATOR AND THE REGISTRATION AGREE: kin's packing of each
+        // list is what `kin/scripts/segdict.py --units` prints (its SHA-256
+        // pinned here), and Thai's is the built-in table unit for unit.
+        units := func(tag string, words []byte) []byte {
+          list := port.NewCells()
+          if segreg.SrRegister(list, []byte(tag), []byte("icu"), words, port.NewBytes()) != 1 { return nil }
+          out := port.NewCells()
+          segreg.SrUnits(list, []byte(tag), out)
+          b := make([]byte, len(out.V))
+          for i, v := range out.V { b[i] = byte(v) }
+          return b
+        }
+        digest := func(b []byte) string { h := sha256.Sum256(b); return fmt.Sprintf("%d %x", len(b), h) }
+        check("B14 SEA segmentation: Lao packs to segdict.py's units",
+          digest(units("lo", lao)), "172139 c5667e06c9da326686f2995191b030868958e111e9a77ec2d3880fb3741c0c58")
+        check("B14 SEA segmentation: Khmer packs to segdict.py's units",
+          digest(units("km", khmer)), "485376 4ee86836239a8763ebcc1e93251616db7bfb72c261a9deeaa5f913bff18443b2")
+        check("B14 SEA segmentation: Burmese packs to segdict.py's units",
+          digest(units("my", burmese)), "272760 35708ec9ce38d6e2ca902ad744890b3578da2227573c1ebb65539a1eefc54fcb")
+        th := units("th", thaiw)
+        same := len(th) > 14
+        if same {
+          blocks := int(th[6])<<24 | int(th[7])<<16 | int(th[8])<<8 | int(th[9])
+          size := int(th[10])<<24 | int(th[11])<<16 | int(th[12])<<8 | int(th[13])
+          codes := int(th[4])<<8 | int(th[5])
+          words := th[14+codes+4*blocks:]
+          same = size == len(segthai.SgThaiWords) && blocks == len(segthai.SgThaiBlocks) && len(words) == size
+          for i := 0; same && i < size; i++ { same = int32(words[i]) == int32(segthai.SgThaiWords[i])-48 }
+          for b := 0; same && b < blocks; b++ {
+            at := 14 + codes + 4*b
+            same = int32(int(th[at])<<24|int(th[at+1])<<16|int(th[at+2])<<8|int(th[at+3])) == segthai.SgThaiBlocks[b]
+          }
+        }
+        check("B14 SEA segmentation: ICU's Thai list registers as the built-in units exactly", fmt.Sprint(same), "true")
+      }
+    }
+
+    // B14 THAI UNDER `keep-all`, A LINE NO OPPORTUNITY FITS (a control: the
+    // production text pass builds its line index under `normal` and writes
+    // `keep-all` per character, so its fit never relaxes; the relaxed rescan
+    // of an index built under `keep-all` is segmenttest's law). The 1px
+    // column breaks at each dictionary word, as `normal` does.
+    if filter == "" || strings.Contains("B14 Thai keep-all relaxed", filter) {
+      if need("pdftotext", "B14 Thai keep-all relaxed: a keep-all column too narrow for a word breaks at each dictionary word") {
+        tfont, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansThaiSubset.ttf"))
+        if err != nil { panic(err) }
+        cfg := nomeapi.NewConfig()
+        cfg.BaseURL = "https://thai.test/"
+        cfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: tfont} })
+        eng := nomeapi.New(cfg)
+        lines := func(w int32, css, body string) string {
+          pdf := eng.Render(`<style>@font-face{font-family:T;src:url(t.ttf)}body{margin:0;font:40px/60px T;width:`+fmt.Sprint(w/64)+`px}`+css+`</style><body lang=th>`+body, nomeapi.Medium{Inline: 2000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64})
+          tmp, err := os.CreateTemp("", "nome-thai-*.pdf")
+          if err != nil { panic(err) }
+          tmp.Write(pdf)
+          tmp.Close()
+          out, err := exec.Command("pdftotext", tmp.Name(), "-").Output()
+          os.Remove(tmp.Name())
+          if err != nil { panic(err) }
+          return strings.Join(strings.Fields(string(out)), "|")
+        }
+        check("B14 Thai keep-all relaxed: a keep-all column too narrow for a word breaks at each dictionary word",
+          lines(1*64, "body{word-break:keep-all}", "ภาษาไทยเป็นภาษา"), lines(1*64, "", "ภาษาไทยเป็นภาษา"))
       }
     }
 

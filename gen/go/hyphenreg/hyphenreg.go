@@ -2545,6 +2545,16 @@ func hrSameTag(list *port.Cells, at int32, tag *port.Cells) int32 {
 	return 1
 }
 
+func hrSegRecord(list *port.Cells, at int32) int32 {
+	listV := list.V
+	// 1 when record `at` is a segmentation dictionary (`nome.segreg`):
+	// its left minimum is 0, which no hyphenation dictionary's is.
+	if listV[(at+2)+listV[at+1]] == 0 {
+		return 1
+	}
+	return 0
+}
+
 func HrRegister(list *port.Cells, tag []byte, format []byte, source []byte, msg *port.Bytes) int32 {
 	// Registers a dictionary for `tag` in `list`, the config's registry,
 	// replacing one registered for the same tag: 1, or 0 with the
@@ -2618,7 +2628,7 @@ func HrRegister(list *port.Cells, tag []byte, format []byte, source []byte, msg 
 	var at int32 = 0
 	for at < port.CellsLen(list) {
 		var size int32 = port.CellsAt(list, at)
-		if hrSameTag(list, at, lower) == 0 {
+		if (hrSameTag(list, at, lower) == 0) || (hrSegRecord(list, at) == 1) {
 			port.CellsAppend(kept, list, at, size+1)
 		}
 		at = (at + size) + 1
@@ -2671,7 +2681,7 @@ func HrUnits(list *port.Cells, tag []byte, out *port.Cells) int32 {
 	for at < port.CellsLen(list) {
 		var size int32 = port.CellsAt(list, at)
 		var tn int32 = port.CellsAt(list, at+1)
-		if hrSameTag(list, at, lower) == 1 {
+		if (hrSameTag(list, at, lower) == 1) && (hrSegRecord(list, at) == 0) {
 			var u int32 = (at + 2) + (tn + 4)
 			port.CellsAppend(out, list, u+1, port.CellsAt(list, u))
 			return port.CellsAt(list, u)
@@ -2756,6 +2766,10 @@ func HrPack(list *port.Cells, out *port.Bytes) int32 {
 			lv = 1
 			cl = listV[e1+1]
 			cr = listV[e1+2]
+		}
+		// A segmentation dictionary's record: levels 3, found by no tag.
+		if listV[m] == 0 {
+			lv = 3
 		}
 		hrPutBe32(out, trieAt)
 		hrPutBe32(out, tagAt)

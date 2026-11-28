@@ -18,6 +18,12 @@ test/segment/thaidict.txt) is ICU's `thaidict.txt` (release-76-1, unmodified
 word list): Copyright (C) 2016 and later Unicode, Inc. and others; Copyright
 (c) 2006-2015 International Business Machines Corporation, Apple Inc., and
 others. Unicode License V3. [Licence](release/licenses/ICU-LICENSE.txt).
+No package carries ICU's Lao, Khmer or Burmese word lists (test/segment/); the
+resource packs that do (`segmentation-lo`, `segmentation-km`,
+`segmentation-my`, `southeast-asia`) carry ICU's LICENSE as their notice entry:
+the Unicode License V3, with the BSD-2-Clause terms of the Lao list (Brian
+Eugene Wilson, Robert Martin Campbell) and the BSD-3-Clause terms of the
+Burmese list (LeRoy Benjamin Sharon), which each file's header repeats.
 
 These notices cover the production font bundle; historical test-fixture licences
 and provenance remain alongside their fixtures under test/.

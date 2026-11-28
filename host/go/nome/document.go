@@ -26,6 +26,7 @@ import (
 	"nome/faceinstance"
 	"nome/generated"
 	"nome/hyphenreg"
+	"nome/segreg"
 	"nome/layers"
 	"nome/resolveloop"
 	"nome/resolveplan"
@@ -2594,6 +2595,8 @@ type Projection struct {
 	missingText string
 	// missingHyphenation is the missing-dictionary warning (B15).
 	missingHyphenation string
+	// missingSegmentation is the same warning for word lists (B14/B15).
+	missingSegmentation string
 }
 
 // pageGeo is one cell of the geometry row a page reads: the first page's, else
@@ -2681,6 +2684,16 @@ func (p *Projection) MissingGlyphs() int32 {
 // "" when every such language had a dictionary. nome never fetches one.
 func (p *Projection) MissingHyphenation() string {
 	return p.missingHyphenation
+}
+
+// MissingSegmentation is the missing-word-list warning (B14/B15): the
+// languages whose script the document's text has a run of -- `lo` Lao, `km`
+// Khmer, `my` Myanmar -- that no registered segmentation dictionary
+// (`Config.Segmentation`, or a pack's) answers, e.g. `lo, km`, in the order
+// the text first has them; that text breaks only where UAX #14 or
+// `overflow-wrap` lets it. Thai's is built in. "" when nothing is missing.
+func (p *Projection) MissingSegmentation() string {
+	return p.missingSegmentation
 }
 
 // MissingGlyphText is the same warning in words, for a log: each character
@@ -2954,6 +2967,10 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 	words := port.NewBytes()
 	if hyphenreg.HrMissing(d.Nodes, d.Attrs, d.Text, t, r, 0, words) > 0 {
 		p.missingHyphenation = string(words.V)
+	}
+	segs := port.NewBytes()
+	if segreg.SrMissing(d.Nodes, d.Text, segs) > 0 {
+		p.missingSegmentation = string(segs.V)
 	}
 	if emitfile.EfSvgRequest(imgs, d.cssImageTable()) == 1 {
 		p.prepareSVG(e, d, faces, fdesc, fspan)

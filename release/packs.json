@@ -1,5 +1,5 @@
 {
-  "comment": "B15 resource packs: tools/resource_packs.py writes each as nome-pack-NAME.nomepack (format in kin/respack.kin) and tools/resources_catalogue.py lists it in release/resources.tsv. A dictionary is [tag, catalogue id] and only `ship` rows may be members; the ten bundled languages are registered from the same sources and for the same primary tags as the default build's bundled dictionaries, so a slim build with their packs renders the same bytes.",
+  "comment": "B15 resource packs: tools/resource_packs.py writes each as nome-pack-NAME.nomepack (format in kin/respack.kin) and tools/resources_catalogue.py lists it in release/resources.tsv. A dictionary (hyphenation) or a segmentation word list is [tag, catalogue id] and only `ship` rows may be members; the ten bundled languages are registered from the same sources and for the same primary tags as the default build's bundled dictionaries, so a slim build with their packs renders the same bytes.",
   "notices": {
     "hyph-utf8/da": "release/hyphenation/Hyphenation-MIT.txt",
     "hyph-utf8/de-1996": "release/hyphenation/Hyphenation-MIT.txt",
@@ -10,7 +10,10 @@
     "hyph-utf8/pt": "release/hyphenation/Hyphenation-Portuguese.txt",
     "hyph-utf8/sv": "release/hyphenation/Hyphenation-Swedish.txt",
     "hyph-utf8/tr": "release/hyphenation/Hyphenation-Turkish.txt",
-    "libreoffice/hu_HU": "release/hyphenation/Hyphenation-Hungarian.txt"
+    "libreoffice/hu_HU": "release/hyphenation/Hyphenation-Hungarian.txt",
+    "icu/laodict": "release/licenses/ICU-LICENSE.txt",
+    "icu/khmerdict": "release/licenses/ICU-LICENSE.txt",
+    "icu/burmesedict": "release/licenses/ICU-LICENSE.txt"
   },
   "packs": {
     "hyphenation-da": {"dictionaries": [["da", "hyph-utf8/da"]]},
@@ -51,7 +54,11 @@
                                     ["bn", "hyph-utf8/bn"], ["as", "hyph-utf8/as"], ["gu", "hyph-utf8/gu"],
                                     ["pa", "hyph-utf8/pa"], ["or", "hyph-utf8/or"], ["kn", "hyph-utf8/kn"],
                                     ["ml", "hyph-utf8/ml"], ["ta", "hyph-utf8/ta"], ["te", "hyph-utf8/te"]]},
-    "southeast-asia": {"fonts": ["thai"], "dictionaries": [["th", "hyph-utf8/th"]]},
+    "segmentation-lo": {"segmentation": [["lo", "icu/laodict"]]},
+    "segmentation-km": {"segmentation": [["km", "icu/khmerdict"]]},
+    "segmentation-my": {"segmentation": [["my", "icu/burmesedict"]]},
+    "southeast-asia": {"fonts": ["thai"], "dictionaries": [["th", "hyph-utf8/th"]],
+                       "segmentation": [["lo", "icu/laodict"], ["km", "icu/khmerdict"], ["my", "icu/burmesedict"]]},
     "cjk": {"fonts": ["cjk-jp", "cjk-kr", "cjk-sc", "cjk-tc"]}
   }
 }

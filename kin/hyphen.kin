@@ -62,7 +62,8 @@
 ;; compound-word patterns -- whose second, the patterns for each part, is the
 ;; next record; 2 that second record, which no tag finds: its trie is the
 ;; second level's and its tag field is where the first level's NOHYPHEN
-;; strings start (its tag length 0).
+;; strings start (its tag length 0); 3 a segmentation dictionary
+;; (`nome.segreg`, read by `nome.segment`), which no tag finds either.
 
 (defn ^:pub ^I32 hy-be32 [^Blob reg ^I32 at]
   (return (+ (* (+ (* (+ (* (blob-u8 reg at) 256) (blob-u8 reg (+ at 1))) 256)
@@ -130,7 +131,7 @@
             ^:mut ^I32 same 1
             ^:mut ^I32 i 0]
         (if (> tlen (- to from)) (set same 0))
-        (if (== (blob-u8 reg (+ rec 13)) 2) (set same 0))
+        (if (>= (blob-u8 reg (+ rec 13)) 2) (set same 0))
         (while (and (== same 1) (< i tlen))
           (do (if (!= (hy-tag-lower (cells-at text (+ from i))) (blob-u8 reg (+ tag i)))
                 (set same 0))

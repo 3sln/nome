@@ -264,6 +264,24 @@ pub unsafe extern "C" fn nome_config_hyphenation(cfg: i32, tp: *const u8, tn: i3
     }
 }
 
+// A segmentation dictionary for a language tag (B14/B15; SPEC 5.3): ICU's word
+// list (`format` `icu`) for Thai, Lao, Khmer or Myanmar. Packed by kin here:
+// answers the length of the refusal's words in the result buffer, or 0 when
+// registered.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_segmentation(cfg: i32, tp: *const u8, tn: i32, fp: *const u8, fln: i32,
+                                                  dp: *const u8, dn: i32) -> i32 {
+    let data = bytes(dp, dn);
+    let outcome = CONFIGS.with(|c| match c.borrow_mut().get_mut(cfg as usize) {
+        Some(k) => k.segmentation(&text(tp, tn), &text(fp, fln), &data),
+        None => Err("nome: no such config".to_string()),
+    });
+    match outcome {
+        Ok(()) => 0,
+        Err(words) => said(words),
+    }
+}
+
 // A resource pack (B15; SPEC 5.3 "Resource packs"): its dictionaries are
 // registered here, all or nothing. Answers, in the result buffer, the pack's
 // fonts as `name start end` lines (byte ranges of the pack, each face already
@@ -289,6 +307,18 @@ pub unsafe extern "C" fn nome_config_pack(cfg: i32, dp: *const u8, dn: i32) -> i
 pub extern "C" fn nome_projection_missing_hyphenation(projection: i32) -> i32 {
     let words = PROJECTIONS.with(|ps| match ps.borrow().get(projection as usize) {
         Some(Some((_, _, p))) => p.missing_hyphenation(),
+        _ => String::new(),
+    });
+    said(words)
+}
+
+// The missing-word-list warning of a projection (B14/B15): the languages whose
+// script the text has a run of and no segmentation dictionary answered, as
+// `lo, km`; its length in the result buffer.
+#[no_mangle]
+pub extern "C" fn nome_projection_missing_segmentation(projection: i32) -> i32 {
+    let words = PROJECTIONS.with(|ps| match ps.borrow().get(projection as usize) {
+        Some(Some((_, _, p))) => p.missing_segmentation(),
         _ => String::new(),
     });
     said(words)

@@ -686,6 +686,13 @@ public final class Document {
         return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
     }
 
+    /** The missing-word-list warning (B14/B15, {@code sr-missing}). */
+    String missingSegmentation() {
+        nome.Port.Bytes msg = nome.Port.newBytes();
+        nome.Segreg.srMissing(nodes, text, msg);
+        return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     /** And every face's sfnt, in the order they were declared. */
     byte[][] faceBlobs() {
         byte[][] fb = new byte[faces.size() + derived.size()][];

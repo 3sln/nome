@@ -419,6 +419,26 @@ export class Config {
     return this;
   }
 
+  // A segmentation dictionary for a BCP 47 language tag (B14/B15; SPEC 5.3):
+  // the word list a run of Thai, Lao, Khmer or Myanmar is split by, in ICU's
+  // open format `icu` (`laodict.txt`, `khmerdict.txt`, `burmesedict.txt`,
+  // `thaidict.txt`: one word a line, `#` comments), as a Uint8Array or a
+  // string. The last one registered for a script answers its runs, a Thai one
+  // before the built-in one. The module packs it here and throws, with the
+  // reason, for what it cannot hold; the config is then unchanged. Nothing is
+  // fetched.
+  segmentation(tag, format, words) {
+    const parts = [tag, format, words].map((v) => this._nome._send(v));
+    let n;
+    try {
+      n = this._nome._guardCall(() => this._x.nome_config_segmentation(this._id, ...parts.flat()));
+    } finally {
+      if (!this._nome.dead) for (const [p, len] of parts) this._nome._free(p, len);
+    }
+    if (n > 0) throw new Error(this._nome._said(n));
+    return this;
+  }
+
   // A resource pack (B15; SPEC 5.3 "Resource packs"): one `.nomepack` file's
   // bytes carrying a language's or a region's hyphenation dictionaries, its
   // pack fonts and their notices. The module checks the whole pack and
@@ -550,6 +570,7 @@ export class Engine {
           this._checkStage(started);
           // B15's warning, as the native hosts' projections carry it.
           this.missingHyphenation=this._nome._said(this._x.nome_projection_missing_hyphenation(projection));
+          this.missingSegmentation=this._nome._said(this._x.nome_projection_missing_segmentation(projection));
           if (await supplyRenderAssets(this, doc) > 0) {
             this._x.nome_projection_drop(projection);
             projection = -1;

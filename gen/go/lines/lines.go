@@ -396,15 +396,57 @@ func LnPaintWidthX(text *port.Cells, buf *port.Cells, lx *port.Cells, start int3
 	return fit
 }
 
+func lnRelaxes(built int32, asked int32) int32 {
+	// 1 when `asked` is `built` with `keep-all` relaxed to `normal`.
+	if linebreak.LbTailorWords(built) != linebreak.LbWbKeepAll() {
+		return 0
+	}
+	if linebreak.LbTailorWords(asked) != linebreak.LbWbNormal() {
+		return 0
+	}
+	if linebreak.LbTailorStrict(built) != linebreak.LbTailorStrict(asked) {
+		return 0
+	}
+	if linebreak.LbTailorCjk(built) != linebreak.LbTailorCjk(asked) {
+		return 0
+	}
+	return 1
+}
+
+func lnRelaxedX(text *port.Cells, lx *port.Cells, tailor int32, at int32) int32 {
+	lxV := lx.V
+	// css-text-3 5.4's relaxation read from a `keep-all` index (B14):
+	// what the index offers stays offered -- `keep-all` only takes
+	// opportunities away, and a dictionary's (`nome.segment`) or a ruby
+	// column's were written into it; what UAX #14 itself offered under
+	// `keep-all` and the index took away (a per-element control) stays
+	// away, as does any position whose white space does not wrap; the
+	// rest -- the breaks `keep-all` suppressed -- is `normal`'s answer.
+	var idx int32 = lxV[(3+lxV[0])+at]
+	if idx > 0 {
+		return idx
+	}
+	if linebreak.LbBreakBetweenT(lxV[1], text, at) > 0 {
+		return 0
+	}
+	if LnCssWraps(lx, at) == 0 {
+		return 0
+	}
+	return linebreak.LbBreakBetweenT(tailor, text, at)
+}
+
 func LnBreakX(text *port.Cells, lx *port.Cells, tailor int32, at int32) int32 {
 	lxV := lx.V
 	// `lb-break-between-t`, read from the index when it was built
-	// under this tailoring.
+	// under this tailoring, or under `keep-all` and asked relaxed.
 	if lnIndexed(text, lx) == 1 {
-		if lxV[1] == tailor {
-			if at >= 0 {
-				if at < lxV[0] {
+		if at >= 0 {
+			if at < lxV[0] {
+				if lxV[1] == tailor {
 					return lxV[(3+lxV[0])+at]
+				}
+				if lnRelaxes(lxV[1], tailor) == 1 {
+					return lnRelaxedX(text, lx, tailor, at)
 				}
 			}
 		}
