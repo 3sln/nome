@@ -1,0 +1,10 @@
+B19 inventory. Go driver-go from main b5bf5f1d (before) and from this change
+(after), byte-compared over every tracked test/**/*.html, 200 small documents,
+books 3 and 12 and 100 SVG invoices (overflow-inventory's inputs, Go arm; the
+four hosts' agreement is bb driver's, bb identity's and bb resvg's).
+
+inputs 1497 changed 0
+
+No tracked input uses a url() filter, and the style record's four new cells
+(flood-color, flood-opacity, lighting-color, color-interpolation-filters)
+change no paint where they are absent.

@@ -220,7 +220,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 		}
 		shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii)
 	}
-	filtervalue.FvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, radii)
+	filtervalue.FvBuild(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii)
 	formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, radii)
 	formpaint.FpShells(radii, colours, borders, dlbuild.BgStride(), dlbuild.BsStride(), dlbuild.BsSideStride())
 	paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, images)

@@ -201,7 +201,7 @@
       (while (< hb (bx-count boxes))
         (do (cells-push hidden (pf-hidden t rows nodes (bx-at boxes hb (bf-el)))) (set hb (+ hb 1))))
       (sv-build boxes nodes t rows sizes root vw vh hidden radii)))
-    (fv-build boxes nodes t rows sizes root vw vh radii)
+    (fv-build boxes nodes attrs text t rows sizes root vw vh radii)
     (fp-build boxes kids nodes attrs text t rows radii)
     (fp-shells radii colours borders (bg-stride) (bs-stride) (bs-side-stride))
     (pf-images boxes nodes t rows sizes imgs (new-cells) (new-cells)

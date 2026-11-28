@@ -52,7 +52,7 @@ public static class Filterpaint {
         nome.Port.CellsPush(matrix, 0);
         return 0;
     }
-    internal static int FcPictureBudget(int id, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells limitBudget) {
+    internal static int FcPictureBudget(int id, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells limitBudget, nome.Port.Cells ctm) {
         if ((id < 0) || (((id * 13) + 12) >= nome.Port.CellsLen(rows))) {
             return id;
         }
@@ -71,7 +71,7 @@ public static class Filterpaint {
             int changed = 0;
             FcCopy(data, nome.Port.CellsAt(rows, @base), nome.Port.CellsAt(rows, @base) + nome.Port.CellsAt(rows, @base + 1), child);
             if (nome.Port.CellsLen(program) == 0) {
-                changed = FcTapeBudget(child, faces, w, h, depth, bgbase, data, rows, output, limitBudget);
+                changed = FcTapeBudget(child, faces, w, h, depth, bgbase, ctm, data, rows, output, limitBudget);
             } else {
                 changed = FcMapBudget(child, program, depth, bgbase, faces, data, rows, output, limitBudget);
             }
@@ -95,7 +95,7 @@ public static class Filterpaint {
         return id;
     }
     internal static int FcPicture(int id, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows) {
-        return FcPictureBudget(id, program, depth, bgbase, faces, data, rows, nome.Port.NewCells());
+        return FcPictureBudget(id, program, depth, bgbase, faces, data, rows, nome.Port.NewCells(), nome.Port.NewCells());
     }
     internal static int FcMapBudget(nome.Port.Cells source, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         if (depth > 64) {
@@ -129,7 +129,7 @@ public static class Filterpaint {
                     if ((id >= 0) && ((op == 6) || (op == 32))) {
                         id += bgbase;
                     }
-                    int variant = FcPictureBudget(id, program, depth + 1, bgbase, faces, data, rows, limitBudget);
+                    int variant = FcPictureBudget(id, program, depth + 1, bgbase, faces, data, rows, limitBudget, nome.Port.NewCells());
                     if (variant < 0) {
                         if (id >= 0) {
                             return -1;
@@ -142,7 +142,7 @@ public static class Filterpaint {
                 }
                 if (op == 31) {
                     int field = 2 + 12 + Displaylist.DlArg(source, p, 1);
-                    int variant = FcPictureBudget(nome.Port.CellsAt(source, p + field), program, depth + 1, bgbase, faces, data, rows, limitBudget);
+                    int variant = FcPictureBudget(nome.Port.CellsAt(source, p + field), program, depth + 1, bgbase, faces, data, rows, limitBudget, nome.Port.NewCells());
                     if (variant < 0) {
                         return -1;
                     }
@@ -156,7 +156,30 @@ public static class Filterpaint {
     internal static int FcMap(nome.Port.Cells source, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
         return FcMapBudget(source, program, depth, bgbase, faces, data, rows, @out, nome.Port.NewCells());
     }
-    internal static int FcReferencesBudget(nome.Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
+    internal static int FcPlaced(nome.Port.Cells source, int p, int id, nome.Port.Cells rows, nome.Port.Cells ctm, nome.Port.Cells @out) {
+        // B19: the CTM a picture placed by `dl-image` is drawn under, so a url()
+        // filter inside it samples at its device scale.
+        if ((id < 0) || (((id * 13) + 12) >= nome.Port.CellsLen(rows))) {
+            return 0;
+        }
+        int rw = nome.Port.CellsAt(rows, (id * 13) + 2);
+        int rh = nome.Port.CellsAt(rows, (id * 13) + 3);
+        nome.Port.Cells scale = nome.Port.NewCells();
+        if (((rw <= 0) || (rh <= 0)) || ((Displaylist.DlOp(source, p) != 3) || (nome.Port.CellsLen(ctm) != 6))) {
+            return 0;
+        }
+        nome.Port.CellsPush(scale, Vectorpath.VpDiv(((long) Displaylist.DlArg(source, p, 3)) * ((long) 65536), (long) rw));
+        nome.Port.CellsPush(scale, 0);
+        nome.Port.CellsPush(scale, 0);
+        nome.Port.CellsPush(scale, Vectorpath.VpDiv(((long) Displaylist.DlArg(source, p, 4)) * ((long) 65536), (long) rh));
+        nome.Port.CellsPush(scale, 0);
+        nome.Port.CellsPush(scale, 0);
+        if (Vectorpath.VpCompose(ctm, scale, @out) == 0) {
+            nome.Port.CellsDrop(@out, 0);
+        }
+        return 0;
+    }
+    internal static int FcReferencesBudget(nome.Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget, nome.Port.Cells ctm) {
         int op = Displaylist.DlOp(source, p);
         if ((op == 3) || ((op == 6) || ((op == 21) || (op == 32)))) {
             int id = Displaylist.DlArg(source, p, 0);
@@ -165,7 +188,10 @@ public static class Filterpaint {
                 id += bgbase;
                 local = 1;
             }
-            int variant = FcPictureBudget(id, nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget);
+            nome.Port.Cells placed = nome.Port.NewCells();
+            int variant = 0;
+            FcPlaced(source, p, id, rows, ctm, placed);
+            variant = FcPictureBudget(id, nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget, placed);
             if ((variant < 0) && (id >= 0)) {
                 return -1;
             }
@@ -186,7 +212,7 @@ public static class Filterpaint {
                 mode = Displaylist.DlArg(source, p, 1);
             }
             int id = Displaylist.DlArg(source, p, field);
-            int variant = FcPictureBudget(id, nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget);
+            int variant = FcPictureBudget(id, nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget, nome.Port.NewCells());
             if ((variant < 0) && (id >= 0)) {
                 return -1;
             }
@@ -197,7 +223,7 @@ public static class Filterpaint {
         }
         if (op == 31) {
             int field = 2 + 12 + Displaylist.DlArg(source, p, 1);
-            int variant = FcPictureBudget(nome.Port.CellsAt(source, p + field), nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget);
+            int variant = FcPictureBudget(nome.Port.CellsAt(source, p + field), nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget, nome.Port.NewCells());
             if (variant < 0) {
                 return -1;
             }
@@ -206,7 +232,7 @@ public static class Filterpaint {
         return 0;
     }
     internal static int FcReferences(nome.Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
-        return FcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, @out, nome.Port.NewCells());
+        return FcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, @out, nome.Port.NewCells(), nome.Port.NewCells());
     }
     internal static int FcRgbaImage(nome.Port.Cells pixels, nome.Port.Cells data, nome.Port.Cells rows) {
         nome.Port.Cells rgb = nome.Port.NewCells();
@@ -716,17 +742,119 @@ public static class Filterpaint {
         Displaylist.DlPutOwner(@out, owner);
         return 1;
     }
-    internal static int FcTapeBudget(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
+    internal static int FcCanvas(nome.Port.Cells ctm, int w, int h, nome.Port.Cells @out) {
+        // B19: the page or picture box (w h layout units) in the user space
+        // under `ctm`, half its size again on every side, 1/1024 px; only for
+        // a scale-and-translate CTM, else none.
+        nome.Port.CellsDrop(@out, 0);
+        if ((nome.Port.CellsLen(ctm) != 6) || ((w <= 0) || (h <= 0))) {
+            return 0;
+        }
+        int a = nome.Port.CellsAt(ctm, 0);
+        int d = nome.Port.CellsAt(ctm, 3);
+        if (((nome.Port.CellsAt(ctm, 1) != 0) || (nome.Port.CellsAt(ctm, 2) != 0)) || ((a <= 0) || (d <= 0))) {
+            return 0;
+        }
+        long mx = ((long) w) * ((long) 8);
+        long my = ((long) h) * ((long) 8);
+        long x0 = ((long) 0) - mx;
+        long y0 = ((long) 0) - my;
+        long x1 = (((long) w) * ((long) 16)) + mx;
+        long y1 = (((long) h) * ((long) 16)) + my;
+        nome.Port.CellsPush(@out, Vectorpath.VpDiv((x0 - ((long) nome.Port.CellsAt(ctm, 4))) * ((long) 65536), (long) a));
+        nome.Port.CellsPush(@out, Vectorpath.VpDiv((y0 - ((long) nome.Port.CellsAt(ctm, 5))) * ((long) 65536), (long) d));
+        nome.Port.CellsPush(@out, Vectorpath.VpDiv((x1 - ((long) nome.Port.CellsAt(ctm, 4))) * ((long) 65536), (long) a));
+        nome.Port.CellsPush(@out, Vectorpath.VpDiv((y1 - ((long) nome.Port.CellsAt(ctm, 5))) * ((long) 65536), (long) d));
+        int k = 0;
+        while (k < 4) {
+            if (nome.Port.CellsAt(@out, k) == Vectorpath.VpError()) {
+                nome.Port.CellsDrop(@out, 0);
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    internal static int FcGraphBudget(nome.Port.Cells source, nome.Port.Cells tail, int at, int size, byte[][] faces, int bgbase, int owner, nome.Port.Cells ctm, int w, int h, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
+        // B19: one url() filter. A graph of size 0 is a filter that disables
+        // rendering (Filter Effects 1 §8, §9.3); a source the raster island
+        // refuses keeps its unfiltered paint.
+        if (size == 0) {
+            return 1;
+        }
+        if (Filtergraph.FqNative(source, tail, at, owner, @out) == 1) {
+            return 1;
+        }
+        nome.Port.Cells pixels = nome.Port.NewCells();
+        nome.Port.Cells geometry = nome.Port.NewCells();
+        nome.Port.Cells canvas = nome.Port.NewCells();
+        int framedStatus = FcCanvas(ctm, w, h, canvas);
+        int status = Filtergraph.FqRun(source, tail, at, faces, data, rows, bgbase, ctm, canvas, pixels, geometry, limitBudget);
+        if ((status == 0) || (framedStatus < 0)) {
+            return 1;
+        }
+        if (status < 0) {
+            FcCopy(source, 0, nome.Port.CellsLen(source), @out);
+            return 1;
+        }
+        int id = FcRgbaImage(pixels, data, rows);
+        nome.Port.Cells scale = nome.Port.NewCells();
+        int linear = (int) ((((long) 96) * ((long) 65536)) / ((long) nome.Port.CellsAt(geometry, 4)));
+        nome.Port.CellsPush(scale, linear);
+        nome.Port.CellsPush(scale, 0);
+        nome.Port.CellsPush(scale, 0);
+        nome.Port.CellsPush(scale, linear);
+        nome.Port.CellsPush(scale, 0);
+        nome.Port.CellsPush(scale, 0);
+        Displaylist.DlPutOwner(@out, -1);
+        Displaylist.DlPutTransform(@out, scale);
+        // Inset by one layout unit (1/64 island pixel) a side: a rasterizer
+        // that rounds an image's far edge outward (Poppler's Splash adds a
+        // pixel) then maps the island 1:1 rather than stretching it by one.
+        Displaylist.DlPutImage(@out, id, (nome.Port.CellsAt(geometry, 0) * 64) + 1, (nome.Port.CellsAt(geometry, 1) * 64) + 1, (nome.Port.CellsAt(geometry, 2) * 64) - 2, (nome.Port.CellsAt(geometry, 3) * 64) - 2);
+        Displaylist.DlPutUntransform(@out);
+        Displaylist.DlPutOwner(@out, owner);
+        Displaylist.DlPutTextMode(@out, 3);
+        if (FcText(source, 0, owner, 0, data, rows, @out) < 0) {
+            return -1;
+        }
+        Displaylist.DlPutUntextMode(@out);
+        Displaylist.DlPutOwner(@out, FcOwner(source, owner));
+        return 1;
+    }
+    internal static int FcTapeBudget(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, nome.Port.Cells @base, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         if (depth > 64) {
             return -1;
         }
         int p = 0;
         int owner = -1;
+        nome.Port.Cells mats = nome.Port.NewCells();
+        // B19: the transforms walked so far, for a url() filter's sampling.
+        if (nome.Port.CellsLen(@base) == 6) {
+            FcCopy(@base, 0, 6, mats);
+        } else {
+            FcIdentity(mats);
+        }
         while (p < nome.Port.CellsLen(source)) {
             int op = Displaylist.DlOp(source, p);
             int next = Displaylist.DlNext(source, p);
             if (op == 9) {
                 owner = Displaylist.DlArg(source, p, 0);
+            }
+            if ((op == 13) && (Displaylist.DlLen(source, p) == 6)) {
+                nome.Port.Cells parent = nome.Port.NewCells();
+                nome.Port.Cells local = nome.Port.NewCells();
+                nome.Port.Cells total = nome.Port.NewCells();
+                FcCopy(mats, nome.Port.CellsLen(mats) - 6, nome.Port.CellsLen(mats), parent);
+                FcCopy(source, p + 2, p + 8, local);
+                if (Vectorpath.VpCompose(parent, local, total) == 0) {
+                    FcCopy(parent, 0, 6, mats);
+                } else {
+                    FcCopy(total, 0, 6, mats);
+                }
+            }
+            if ((op == 14) && (nome.Port.CellsLen(mats) > 6)) {
+                nome.Port.CellsDrop(mats, nome.Port.CellsLen(mats) - 6);
             }
             if (op == Displaylist.DlBackdrop()) {
                 if (FcBackdropBudget(source, p, next, faces, bgbase, owner, data, rows, @out, limitBudget) < 0) {
@@ -739,22 +867,37 @@ public static class Filterpaint {
                 nome.Port.Cells child = nome.Port.NewCells();
                 nome.Port.Cells current = nome.Port.NewCells();
                 nome.Port.Cells program = nome.Port.NewCells();
+                nome.Port.Cells tail = nome.Port.NewCells();
+                nome.Port.Cells here = nome.Port.NewCells();
                 int filter = 0;
-                if ((count < 1) || ((count > 64) || (Displaylist.DlLen(source, p) != (1 + (count * 5))))) {
+                int graph = 0;
+                if ((count < 1) || ((count > 64) || (Displaylist.DlLen(source, p) < (1 + (count * 5))))) {
                     return -1;
                 }
                 if (stop < 0) {
                     return -1;
                 }
-                FcCopy(source, p + 3, next, program);
+                FcCopy(source, p + 3, p + 3 + (count * 5), program);
+                FcCopy(source, p + 3 + (count * 5), next, tail);
                 FcCopy(source, next, stop, child);
-                if (FcTapeBudget(child, faces, w, h, depth + 1, bgbase, data, rows, current, limitBudget) < 0) {
+                FcCopy(mats, nome.Port.CellsLen(mats) - 6, nome.Port.CellsLen(mats), here);
+                if (FcTapeBudget(child, faces, w, h, depth + 1, bgbase, here, data, rows, current, limitBudget) < 0) {
                     return -1;
                 }
                 while (filter < count) {
                     nome.Port.Cells result = nome.Port.NewCells();
                     int kind = nome.Port.CellsAt(program, filter * 5);
-                    if ((kind >= 0) && (kind <= 6)) {
+                    if (kind == 10) {
+                        int size = nome.Port.CellsAt(program, (filter * 5) + 1);
+                        if ((size < 0) || ((graph + size) > nome.Port.CellsLen(tail))) {
+                            return -1;
+                        }
+                        if (FcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, data, rows, result, limitBudget) < 0) {
+                            return -1;
+                        }
+                        graph += size;
+                        filter += 1;
+                    } else if ((kind >= 0) && (kind <= 6)) {
                         int runEnd = filter + 1;
                         int keep = 1;
                         nome.Port.Cells run = nome.Port.NewCells();
@@ -785,8 +928,10 @@ public static class Filterpaint {
                 next = Displaylist.DlNext(source, stop);
             } else if (op != Displaylist.DlBackdrop()) {
                 int at = nome.Port.CellsLen(@out);
+                nome.Port.Cells top = nome.Port.NewCells();
                 FcCopy(source, p, next, @out);
-                if (FcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, @out, limitBudget) < 0) {
+                FcCopy(mats, nome.Port.CellsLen(mats) - 6, nome.Port.CellsLen(mats), top);
+                if (FcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, @out, limitBudget, top) < 0) {
                     return -1;
                 }
             }
@@ -795,11 +940,11 @@ public static class Filterpaint {
         return 1;
     }
     internal static int FcTape(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
-        return FcTapeBudget(source, faces, w, h, depth, bgbase, data, rows, @out, nome.Port.NewCells());
+        return FcTapeBudget(source, faces, w, h, depth, bgbase, nome.Port.NewCells(), data, rows, @out, nome.Port.NewCells());
     }
     public static int FcResolveBudget(nome.Port.Cells tape, byte[][] faces, int w, int h, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells limitBudget) {
         nome.Port.Cells @out = nome.Port.NewCells();
-        if (FcTapeBudget(tape, faces, w, h, 0, bgbase, data, rows, @out, limitBudget) < 0) {
+        if (FcTapeBudget(tape, faces, w, h, 0, bgbase, nome.Port.NewCells(), data, rows, @out, limitBudget) < 0) {
             return -1;
         }
         if (FcSame(tape, @out) == 1) {

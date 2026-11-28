@@ -190,6 +190,46 @@ public final class Blur {
         buPass(dst, tmp, reach, fraction, 1);
         return 0;
     }
+    public static int buCopy(nome.Port.Cells dst, nome.Port.Cells src) {
+        nome.Port.cellsDrop(dst, 0);
+        int i = 0;
+        while (i < nome.Port.cellsLen(src)) {
+            nome.Port.cellsPush(dst, nome.Port.cellsAt(src, i));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int buBlurAxes(nome.Port.Cells dst, nome.Port.Cells src, nome.Port.Cells tmp, int sx, int sy) {
+        // B19: feGaussianBlur's two standard deviations (Filter Effects 1
+        // §9.16), each axis its own three passes; a zero one is no pass, so
+        // `stdDeviation="0 5"` blurs only down. Equal ones are `bu-blur`.
+        if (sx == sy) {
+            return buBlur(dst, src, tmp, sx);
+        }
+        nome.Port.Cells ax = nome.Port.newCells();
+        nome.Port.Cells ay = nome.Port.newCells();
+        buTaps(ax, sx);
+        buTaps(ay, sy);
+        int rx = nome.Port.cellsAt(ax, 0);
+        int fx = nome.Port.cellsAt(ax, 1);
+        int ry = nome.Port.cellsAt(ay, 0);
+        int fy = nome.Port.cellsAt(ay, 1);
+        if (sx > 0) {
+            buPass(tmp, src, rx, fx, 0);
+            buPass(dst, tmp, rx, fx, 0);
+            buPass(tmp, dst, rx, fx, 0);
+        } else {
+            buCopy(tmp, src);
+        }
+        if (sy > 0) {
+            buPass(dst, tmp, ry, fy, 1);
+            buPass(tmp, dst, ry, fy, 1);
+            buPass(dst, tmp, ry, fy, 1);
+        } else {
+            buCopy(dst, tmp);
+        }
+        return 0;
+    }
     public static int probe(nome.Port.Cells dst, nome.Port.Cells src, nome.Port.Cells tmp) {
         // Through the identity gate: a small shape blurred at every
         // width a box can be, including the even ones whose windows

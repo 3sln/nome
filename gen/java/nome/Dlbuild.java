@@ -3403,7 +3403,7 @@ public final class Dlbuild {
                         if ((bgGroupParam(colours, box) != 255) || ((Clipeffect.hcStart(images) < 0) && (Maskeffect.hmStart(images) < 0))) {
                             Displaylist.dlPutGroup(tape, bgGroupParam(colours, box));
                         }
-                        Filtervalue.fvPushBox(radii, box, tape);
+                        Filtervalue.fvPushBox(radii, box, x, y, w, h, tape);
                         wrote += 1;
                     }
                     if (phase == Paint.paGroupEnd()) {

@@ -202,6 +202,49 @@ func BuBlur(dst *port.Cells, src *port.Cells, tmp *port.Cells, sigma int32) int3
 	return 0
 }
 
+func buCopy(dst *port.Cells, src *port.Cells) int32 {
+	srcV := src.V
+	port.CellsDrop(dst, 0)
+	var i int32 = 0
+	for i < int32(len(srcV)) {
+		port.CellsPush(dst, srcV[i])
+		i += 1
+	}
+	return 0
+}
+
+func BuBlurAxes(dst *port.Cells, src *port.Cells, tmp *port.Cells, sx int32, sy int32) int32 {
+	// B19: feGaussianBlur's two standard deviations (Filter Effects 1
+	// §9.16), each axis its own three passes; a zero one is no pass, so
+	// `stdDeviation="0 5"` blurs only down. Equal ones are `bu-blur`.
+	if sx == sy {
+		return BuBlur(dst, src, tmp, sx)
+	}
+	var ax *port.Cells = port.NewCells()
+	var ay *port.Cells = port.NewCells()
+	BuTaps(ax, sx)
+	BuTaps(ay, sy)
+	var rx int32 = port.CellsAt(ax, 0)
+	var fx int32 = port.CellsAt(ax, 1)
+	var ry int32 = port.CellsAt(ay, 0)
+	var fy int32 = port.CellsAt(ay, 1)
+	if sx > 0 {
+		buPass(tmp, src, rx, fx, 0)
+		buPass(dst, tmp, rx, fx, 0)
+		buPass(tmp, dst, rx, fx, 0)
+	} else {
+		buCopy(tmp, src)
+	}
+	if sy > 0 {
+		buPass(dst, tmp, ry, fy, 1)
+		buPass(tmp, dst, ry, fy, 1)
+		buPass(dst, tmp, ry, fy, 1)
+	} else {
+		buCopy(dst, tmp)
+	}
+	return 0
+}
+
 func Probe(dst *port.Cells, src *port.Cells, tmp *port.Cells) int32 {
 	// Through the identity gate: a small shape blurred at every
 	// width a box can be, including the even ones whose windows

@@ -19,10 +19,11 @@
            [nome.shadowvalue :refer [sv-alpha]]
            [nome.shadow :refer [sh-blur-bounds]]
            [nome.lu :refer [lu-add lu-limit]]
-           [nome.vectorpath :refer [vp-div]]
+           [nome.vectorpath :refer [vp-div vp-compose vp-error]]
+           [nome.filtergraph :refer [fq-run fq-native]]
            [nome.surface :refer [su-get su-set su-width su-height su-unpremul su-mul]]
            [nome.blur :refer [bu-blur]]
-           [kin.lang :refer [defn declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
+           [kin.lang :refer [defn declarefn comment return let set while if do + - * quot rem < > <= >= == != and or]]))
 (defn ^I32 fc-copy [^Cells source ^I32 from ^I32 end ^:mut ^Cells out]
  (let [^:mut ^I32 p from] (while (< p end) (do (cells-push out (cells-at source p)) (set p (+ p 1))))) (return 0))
 (defn ^I32 fc-match [^Cells source ^I32 from ^I32 end]
@@ -43,7 +44,7 @@
 (declarefn fc-map)
 (declarefn fc-map-budget)
 (declarefn fc-native-groups)
-(defn ^I32 fc-picture-budget [^I32 id ^Cells program ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget]
+(defn ^I32 fc-picture-budget [^I32 id ^Cells program ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget ^Cells ctm]
  (if (or (< id 0) (>= (+ (* id 13) 12) (cells-len rows))) (return id))
  (if (> depth 64) (return -1))
  (let [^I32 base (* id 13) ^I32 source-kind (cells-at rows (+ base 6))]
@@ -51,7 +52,7 @@
    (let [^Cells child (new-cells) ^Cells output (new-cells) ^Cells normalized (new-cells) ^Cells bounds (new-cells)
          ^I32 w (cells-at rows (+ base 2)) ^I32 h (cells-at rows (+ base 3)) ^:mut ^I32 changed 0]
     (fc-copy data (cells-at rows base) (+ (cells-at rows base) (cells-at rows (+ base 1))) child)
-    (if (== (cells-len program) 0) (set changed (fc-tape-budget child faces w h depth bgbase data rows output limit-budget))
+    (if (== (cells-len program) 0) (set changed (fc-tape-budget child faces w h depth bgbase ctm data rows output limit-budget))
                    (set changed (fc-map-budget child program depth bgbase faces data rows output limit-budget)))
     (if (< changed 0) (return -1)) (if (== (fc-same child output) 1) (return id))
     (if (< (fb-paint output w h faces rows bounds) 0) (return -1))
@@ -60,7 +61,7 @@
   (if (> (cells-len program) 0) (return (fi-run id program data rows)))) (return id))
 
 (defn ^I32 fc-picture [^I32 id ^Cells program ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows]
-  (return (fc-picture-budget id program depth bgbase faces data rows (new-cells))))
+  (return (fc-picture-budget id program depth bgbase faces data rows (new-cells) (new-cells))))
 (defn ^I32 fc-map-budget [^Cells source ^Cells program ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
  (if (> depth 64) (return -1))
  (let [^:mut ^I32 p 0]
@@ -76,23 +77,34 @@
       (if (or (== op 3) (or (== op 6) (or (== op 21) (== op 32))))
        (let [^:mut ^I32 id (dl-arg source p 0)]
         (if (and (>= id 0) (or (== op 6) (== op 32))) (set id (+ id bgbase)))
-        (let [^:mut ^I32 variant (fc-picture-budget id program (+ depth 1) bgbase faces data rows limit-budget)]
+        (let [^:mut ^I32 variant (fc-picture-budget id program (+ depth 1) bgbase faces data rows limit-budget (new-cells))]
          (if (< variant 0) (if (>= id 0) (return -1)))
          (if (and (>= variant 0) (or (== op 6) (== op 32))) (set variant (- variant bgbase)))
          (cells-set out (+ at 2) variant))))
       (if (== op 31)
-       (let [^I32 field (+ 2 12 (dl-arg source p 1)) ^I32 variant (fc-picture-budget (cells-at source (+ p field)) program (+ depth 1) bgbase faces data rows limit-budget)]
+       (let [^I32 field (+ 2 12 (dl-arg source p 1)) ^I32 variant (fc-picture-budget (cells-at source (+ p field)) program (+ depth 1) bgbase faces data rows limit-budget (new-cells))]
         (if (< variant 0) (return -1)) (cells-set out (+ at field) variant)))))
     (set p next)))) (return 1))
 
 (defn ^I32 fc-map [^Cells source ^Cells program ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
   (return (fc-map-budget source program depth bgbase faces data rows out (new-cells))))
-(defn ^I32 fc-references-budget [^Cells source ^I32 p ^I32 at ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
+(defn ^I32 fc-placed [^Cells source ^I32 p ^I32 id ^Cells rows ^Cells ctm ^:mut ^Cells out]
+ (comment "B19: the CTM a picture placed by `dl-image` is drawn under, so a url()")
+ (comment "filter inside it samples at its device scale.")
+ (if (or (< id 0) (>= (+ (* id 13) 12) (cells-len rows))) (return 0))
+ (let [^I32 rw (cells-at rows (+ (* id 13) 2)) ^I32 rh (cells-at rows (+ (* id 13) 3)) ^Cells scale (new-cells)]
+  (if (or (or (<= rw 0) (<= rh 0)) (or (!= (dl-op source p) 3) (!= (cells-len ctm) 6))) (return 0))
+  (cells-push scale (vp-div (* (i64 (dl-arg source p 3)) (i64 65536)) (i64 rw))) (cells-push scale 0) (cells-push scale 0)
+  (cells-push scale (vp-div (* (i64 (dl-arg source p 4)) (i64 65536)) (i64 rh))) (cells-push scale 0) (cells-push scale 0)
+  (if (== (vp-compose ctm scale out) 0) (cells-drop out 0))) (return 0))
+(defn ^I32 fc-references-budget [^Cells source ^I32 p ^I32 at ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells ctm]
  (let [^I32 op (dl-op source p)]
   (if (or (== op 3) (or (== op 6) (or (== op 21) (== op 32))))
    (let [^:mut ^I32 id (dl-arg source p 0) ^:mut ^I32 local 0]
     (if (and (>= id 0) (or (== op 6) (== op 32))) (do (set id (+ id bgbase)) (set local 1)))
-    (let [^:mut ^I32 variant (fc-picture-budget id (new-cells) (+ depth 1) bgbase faces data rows limit-budget)]
+    (let [^Cells placed (new-cells) ^:mut ^I32 variant 0]
+     (fc-placed source p id rows ctm placed)
+     (set variant (fc-picture-budget id (new-cells) (+ depth 1) bgbase faces data rows limit-budget placed))
      (if (and (< variant 0) (>= id 0)) (return -1))
      (if (and (== local 1) (>= variant 0)) (set variant (- variant bgbase)))
      (cells-set out (+ at 2) variant))))
@@ -100,18 +112,18 @@
    (let [^:mut ^I32 field 0 ^:mut ^I32 mode 1]
     (if (== op 21) (do (set field 1) (if (>= (dl-len source p) 5) (set mode (dl-arg source p 4))))
      (set mode (dl-arg source p 1)))
-    (let [^I32 id (dl-arg source p field) ^I32 variant (fc-picture-budget id (new-cells) (+ depth 1) bgbase faces data rows limit-budget)]
+    (let [^I32 id (dl-arg source p field) ^I32 variant (fc-picture-budget id (new-cells) (+ depth 1) bgbase faces data rows limit-budget (new-cells))]
      (if (and (< variant 0) (>= id 0)) (return -1))
      ;; Existing luminosity conversion precedes native resource lowering.
      ;; Filtered luminosity-mask content needs a separate pre-conversion path.
      (if (and (== mode 0) (!= variant id)) (return -1))
      (cells-set out (+ at 2 field) variant))))
   (if (== op 31)
-   (let [^I32 field (+ 2 12 (dl-arg source p 1)) ^I32 variant (fc-picture-budget (cells-at source (+ p field)) (new-cells) (+ depth 1) bgbase faces data rows limit-budget)]
+   (let [^I32 field (+ 2 12 (dl-arg source p 1)) ^I32 variant (fc-picture-budget (cells-at source (+ p field)) (new-cells) (+ depth 1) bgbase faces data rows limit-budget (new-cells))]
     (if (< variant 0) (return -1)) (cells-set out (+ at field) variant)))) (return 0))
 
 (defn ^I32 fc-references [^Cells source ^I32 p ^I32 at ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
-  (return (fc-references-budget source p at depth bgbase faces data rows out (new-cells))))
+  (return (fc-references-budget source p at depth bgbase faces data rows out (new-cells) (new-cells))))
 (defn ^I32 fc-rgba-image [^Cells pixels ^:mut ^Cells data ^:mut ^Cells rows]
  (let [^Cells rgb (new-cells) ^Cells alpha (new-cells) ^I32 w (su-width pixels) ^I32 h (su-height pixels) ^:mut ^I32 y 0]
   (while (< y h)
@@ -379,25 +391,87 @@
           (dl-put-owner out owner)))))
   (return 1))
 
-(defn ^I32 fc-tape-budget [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase
+(defn ^I32 fc-canvas [^Cells ctm ^I32 w ^I32 h ^:mut ^Cells out]
+  (comment "B19: the page or picture box (w h layout units) in the user space")
+  (comment "under `ctm`, half its size again on every side, 1/1024 px; only for")
+  (comment "a scale-and-translate CTM, else none.")
+  (cells-drop out 0)
+  (if (or (!= (cells-len ctm) 6) (or (<= w 0) (<= h 0))) (return 0))
+  (let [^I32 a (cells-at ctm 0) ^I32 d (cells-at ctm 3)]
+    (if (or (or (!= (cells-at ctm 1) 0) (!= (cells-at ctm 2) 0)) (or (<= a 0) (<= d 0))) (return 0))
+    (let [^I64 mx (* (i64 w) (i64 8)) ^I64 my (* (i64 h) (i64 8))
+          ^I64 x0 (- (i64 0) mx) ^I64 y0 (- (i64 0) my)
+          ^I64 x1 (+ (* (i64 w) (i64 16)) mx) ^I64 y1 (+ (* (i64 h) (i64 16)) my)]
+      (cells-push out (vp-div (* (- x0 (i64 (cells-at ctm 4))) (i64 65536)) (i64 a)))
+      (cells-push out (vp-div (* (- y0 (i64 (cells-at ctm 5))) (i64 65536)) (i64 d)))
+      (cells-push out (vp-div (* (- x1 (i64 (cells-at ctm 4))) (i64 65536)) (i64 a)))
+      (cells-push out (vp-div (* (- y1 (i64 (cells-at ctm 5))) (i64 65536)) (i64 d)))
+      (let [^:mut ^I32 k 0]
+        (while (< k 4) (do (if (== (cells-at out k) (vp-error)) (do (cells-drop out 0) (return 0))) (set k (+ k 1)))))))
+  (return 1))
+
+(defn ^I32 fc-graph-budget [^Cells source ^Cells tail ^I32 at ^I32 size ^Blobs faces ^I32 bgbase ^I32 owner ^Cells ctm
+                            ^I32 w ^I32 h ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
+  (comment "B19: one url() filter. A graph of size 0 is a filter that disables")
+  (comment "rendering (Filter Effects 1 §8, §9.3); a source the raster island")
+  (comment "refuses keeps its unfiltered paint.")
+  (if (== size 0) (return 1))
+  (if (== (fq-native source tail at owner out) 1) (return 1))
+  (let [^Cells pixels (new-cells) ^Cells geometry (new-cells) ^Cells canvas (new-cells)
+        ^I32 framed-status (fc-canvas ctm w h canvas)
+        ^I32 status (fq-run source tail at faces data rows bgbase ctm canvas pixels geometry limit-budget)]
+    (if (or (== status 0) (< framed-status 0)) (return 1))
+    (if (< status 0) (do (fc-copy source 0 (cells-len source) out) (return 1)))
+    (let [^I32 id (fc-rgba-image pixels data rows) ^Cells scale (new-cells)
+          ^I32 linear (i32 (quot (* (i64 96) (i64 65536)) (i64 (cells-at geometry 4))))]
+      (cells-push scale linear) (cells-push scale 0) (cells-push scale 0) (cells-push scale linear) (cells-push scale 0) (cells-push scale 0)
+      (dl-put-owner out -1) (dl-put-transform out scale)
+      (comment "Inset by one layout unit (1/64 island pixel) a side: a rasterizer")
+      (comment "that rounds an image's far edge outward (Poppler's Splash adds a")
+      (comment "pixel) then maps the island 1:1 rather than stretching it by one.")
+      (dl-put-image out id (+ (* (cells-at geometry 0) 64) 1) (+ (* (cells-at geometry 1) 64) 1)
+                    (- (* (cells-at geometry 2) 64) 2) (- (* (cells-at geometry 3) 64) 2))
+      (dl-put-untransform out)
+      (dl-put-owner out owner) (dl-put-text-mode out 3)
+      (if (< (fc-text source 0 owner 0 data rows out) 0) (return -1))
+      (dl-put-untext-mode out) (dl-put-owner out (fc-owner source owner)))
+    (return 1)))
+
+(defn ^I32 fc-tape-budget [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase ^Cells base
                      ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
  (if (> depth 64) (return -1))
- (let [^:mut ^I32 p 0 ^:mut ^I32 owner -1]
+ (let [^:mut ^I32 p 0 ^:mut ^I32 owner -1 ^Cells mats (new-cells)]
+  (comment "B19: the transforms walked so far, for a url() filter's sampling.")
+  (if (== (cells-len base) 6) (fc-copy base 0 6 mats) (fc-identity mats))
   (while (< p (cells-len source))
    (let [^I32 op (dl-op source p) ^:mut ^I32 next (dl-next source p)]
     (if (== op 9) (set owner (dl-arg source p 0)))
+    (if (and (== op 13) (== (dl-len source p) 6))
+      (let [^Cells parent (new-cells) ^Cells local (new-cells) ^Cells total (new-cells)]
+        (fc-copy mats (- (cells-len mats) 6) (cells-len mats) parent)
+        (fc-copy source (+ p 2) (+ p 8) local)
+        (if (== (vp-compose parent local total) 0) (fc-copy parent 0 6 mats) (fc-copy total 0 6 mats))))
+    (if (and (== op 14) (> (cells-len mats) 6)) (cells-drop mats (- (cells-len mats) 6)))
     (if (== op (dl-backdrop))
       (if (< (fc-backdrop-budget source p next faces bgbase owner data rows out limit-budget) 0)
         (return -1)))
     (if (== op 47)
      (let [^I32 count (dl-arg source p 0) ^I32 stop (fc-match source next (cells-len source))
-           ^Cells child (new-cells) ^Cells current (new-cells) ^Cells program (new-cells) ^:mut ^I32 filter 0]
-      (if (or (< count 1) (or (> count 64) (!= (dl-len source p) (+ 1 (* count 5))))) (return -1))
+           ^Cells child (new-cells) ^Cells current (new-cells) ^Cells program (new-cells) ^Cells tail (new-cells)
+           ^Cells here (new-cells) ^:mut ^I32 filter 0 ^:mut ^I32 graph 0]
+      (if (or (< count 1) (or (> count 64) (< (dl-len source p) (+ 1 (* count 5))))) (return -1))
       (if (< stop 0) (return -1))
-      (fc-copy source (+ p 3) next program) (fc-copy source next stop child)
-      (if (< (fc-tape-budget child faces w h (+ depth 1) bgbase data rows current limit-budget) 0) (return -1))
+      (fc-copy source (+ p 3) (+ p 3 (* count 5)) program) (fc-copy source (+ p 3 (* count 5)) next tail)
+      (fc-copy source next stop child)
+      (fc-copy mats (- (cells-len mats) 6) (cells-len mats) here)
+      (if (< (fc-tape-budget child faces w h (+ depth 1) bgbase here data rows current limit-budget) 0) (return -1))
       (while (< filter count)
        (let [^Cells result (new-cells) ^I32 kind (cells-at program (* filter 5))]
+        (if (== kind 10)
+         (let [^I32 size (cells-at program (+ (* filter 5) 1))]
+          (if (or (< size 0) (> (+ graph size) (cells-len tail))) (return -1))
+          (if (< (fc-graph-budget current tail graph size faces bgbase owner here w h data rows result limit-budget) 0) (return -1))
+          (set graph (+ graph size)) (set filter (+ filter 1)))
         (if (and (>= kind 0) (<= kind 6))
          (let [^:mut ^I32 run-end (+ filter 1) ^:mut ^I32 keep 1 ^Cells run (new-cells)]
           (while (and (< run-end count) (== keep 1))
@@ -407,21 +481,22 @@
           (if (< (fc-rgb-step-budget current run faces w h depth bgbase owner data rows result limit-budget) 0) (return -1))
           (set filter run-end))
          (do (if (< (fc-step-budget current program (* filter 5) faces w h depth bgbase owner data rows result limit-budget) 0) (return -1))
-             (set filter (+ filter 1))))
+             (set filter (+ filter 1)))))
         (cells-drop current 0) (fc-copy result 0 (cells-len result) current)))
       (fc-copy current 0 (cells-len current) out) (set owner (fc-owner current owner)) (set next (dl-next source stop)))
      (if (!= op (dl-backdrop))
-     (do (let [^I32 at (cells-len out)]
+     (do (let [^I32 at (cells-len out) ^Cells top (new-cells)]
        (fc-copy source p next out)
-       (if (< (fc-references-budget source p at depth bgbase faces data rows out limit-budget) 0) (return -1))))))
+       (fc-copy mats (- (cells-len mats) 6) (cells-len mats) top)
+       (if (< (fc-references-budget source p at depth bgbase faces data rows out limit-budget top) 0) (return -1))))))
     (set p next)))) (return 1))
 
 (defn ^I32 fc-tape [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase
                      ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
-  (return (fc-tape-budget source faces w h depth bgbase data rows out (new-cells))))
+  (return (fc-tape-budget source faces w h depth bgbase (new-cells) data rows out (new-cells))))
 (defn ^:pub ^I32 fc-resolve-budget [^:mut ^Cells tape ^Blobs faces ^I32 w ^I32 h ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget]
  (let [^Cells out (new-cells)]
-  (if (< (fc-tape-budget tape faces w h 0 bgbase data rows out limit-budget) 0) (return -1))
+  (if (< (fc-tape-budget tape faces w h 0 bgbase (new-cells) data rows out limit-budget) 0) (return -1))
   (if (== (fc-same tape out) 1) (return 0))
   (cells-drop tape 0) (fc-copy out 0 (cells-len out) tape)) (return 1))
 

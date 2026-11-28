@@ -52,7 +52,7 @@ public final class Filterpaint {
         nome.Port.cellsPush(matrix, 0);
         return 0;
     }
-    public static int fcPictureBudget(int id, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells limitBudget) {
+    public static int fcPictureBudget(int id, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells limitBudget, nome.Port.Cells ctm) {
         if ((id < 0) || (((id * 13) + 12) >= nome.Port.cellsLen(rows))) {
             return id;
         }
@@ -71,7 +71,7 @@ public final class Filterpaint {
             int changed = 0;
             fcCopy(data, nome.Port.cellsAt(rows, base), nome.Port.cellsAt(rows, base) + nome.Port.cellsAt(rows, base + 1), child);
             if (nome.Port.cellsLen(program) == 0) {
-                changed = fcTapeBudget(child, faces, w, h, depth, bgbase, data, rows, output, limitBudget);
+                changed = fcTapeBudget(child, faces, w, h, depth, bgbase, ctm, data, rows, output, limitBudget);
             } else {
                 changed = fcMapBudget(child, program, depth, bgbase, faces, data, rows, output, limitBudget);
             }
@@ -95,7 +95,7 @@ public final class Filterpaint {
         return id;
     }
     public static int fcPicture(int id, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows) {
-        return fcPictureBudget(id, program, depth, bgbase, faces, data, rows, nome.Port.newCells());
+        return fcPictureBudget(id, program, depth, bgbase, faces, data, rows, nome.Port.newCells(), nome.Port.newCells());
     }
     public static int fcMapBudget(nome.Port.Cells source, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out, nome.Port.Cells limitBudget) {
         if (depth > 64) {
@@ -129,7 +129,7 @@ public final class Filterpaint {
                     if ((id >= 0) && ((op == 6) || (op == 32))) {
                         id += bgbase;
                     }
-                    int variant = fcPictureBudget(id, program, depth + 1, bgbase, faces, data, rows, limitBudget);
+                    int variant = fcPictureBudget(id, program, depth + 1, bgbase, faces, data, rows, limitBudget, nome.Port.newCells());
                     if (variant < 0) {
                         if (id >= 0) {
                             return -1;
@@ -142,7 +142,7 @@ public final class Filterpaint {
                 }
                 if (op == 31) {
                     int field = 2 + 12 + Displaylist.dlArg(source, p, 1);
-                    int variant = fcPictureBudget(nome.Port.cellsAt(source, p + field), program, depth + 1, bgbase, faces, data, rows, limitBudget);
+                    int variant = fcPictureBudget(nome.Port.cellsAt(source, p + field), program, depth + 1, bgbase, faces, data, rows, limitBudget, nome.Port.newCells());
                     if (variant < 0) {
                         return -1;
                     }
@@ -156,7 +156,30 @@ public final class Filterpaint {
     public static int fcMap(nome.Port.Cells source, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out) {
         return fcMapBudget(source, program, depth, bgbase, faces, data, rows, out, nome.Port.newCells());
     }
-    public static int fcReferencesBudget(nome.Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out, nome.Port.Cells limitBudget) {
+    public static int fcPlaced(nome.Port.Cells source, int p, int id, nome.Port.Cells rows, nome.Port.Cells ctm, nome.Port.Cells out) {
+        // B19: the CTM a picture placed by `dl-image` is drawn under, so a url()
+        // filter inside it samples at its device scale.
+        if ((id < 0) || (((id * 13) + 12) >= nome.Port.cellsLen(rows))) {
+            return 0;
+        }
+        int rw = nome.Port.cellsAt(rows, (id * 13) + 2);
+        int rh = nome.Port.cellsAt(rows, (id * 13) + 3);
+        nome.Port.Cells scale = nome.Port.newCells();
+        if (((rw <= 0) || (rh <= 0)) || ((Displaylist.dlOp(source, p) != 3) || (nome.Port.cellsLen(ctm) != 6))) {
+            return 0;
+        }
+        nome.Port.cellsPush(scale, Vectorpath.vpDiv(((long) Displaylist.dlArg(source, p, 3)) * ((long) 65536), (long) rw));
+        nome.Port.cellsPush(scale, 0);
+        nome.Port.cellsPush(scale, 0);
+        nome.Port.cellsPush(scale, Vectorpath.vpDiv(((long) Displaylist.dlArg(source, p, 4)) * ((long) 65536), (long) rh));
+        nome.Port.cellsPush(scale, 0);
+        nome.Port.cellsPush(scale, 0);
+        if (Vectorpath.vpCompose(ctm, scale, out) == 0) {
+            nome.Port.cellsDrop(out, 0);
+        }
+        return 0;
+    }
+    public static int fcReferencesBudget(nome.Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out, nome.Port.Cells limitBudget, nome.Port.Cells ctm) {
         int op = Displaylist.dlOp(source, p);
         if ((op == 3) || ((op == 6) || ((op == 21) || (op == 32)))) {
             int id = Displaylist.dlArg(source, p, 0);
@@ -165,7 +188,10 @@ public final class Filterpaint {
                 id += bgbase;
                 local = 1;
             }
-            int variant = fcPictureBudget(id, nome.Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget);
+            nome.Port.Cells placed = nome.Port.newCells();
+            int variant = 0;
+            fcPlaced(source, p, id, rows, ctm, placed);
+            variant = fcPictureBudget(id, nome.Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget, placed);
             if ((variant < 0) && (id >= 0)) {
                 return -1;
             }
@@ -186,7 +212,7 @@ public final class Filterpaint {
                 mode = Displaylist.dlArg(source, p, 1);
             }
             int id = Displaylist.dlArg(source, p, field);
-            int variant = fcPictureBudget(id, nome.Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget);
+            int variant = fcPictureBudget(id, nome.Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget, nome.Port.newCells());
             if ((variant < 0) && (id >= 0)) {
                 return -1;
             }
@@ -197,7 +223,7 @@ public final class Filterpaint {
         }
         if (op == 31) {
             int field = 2 + 12 + Displaylist.dlArg(source, p, 1);
-            int variant = fcPictureBudget(nome.Port.cellsAt(source, p + field), nome.Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget);
+            int variant = fcPictureBudget(nome.Port.cellsAt(source, p + field), nome.Port.newCells(), depth + 1, bgbase, faces, data, rows, limitBudget, nome.Port.newCells());
             if (variant < 0) {
                 return -1;
             }
@@ -206,7 +232,7 @@ public final class Filterpaint {
         return 0;
     }
     public static int fcReferences(nome.Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out) {
-        return fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, nome.Port.newCells());
+        return fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, nome.Port.newCells(), nome.Port.newCells());
     }
     public static int fcRgbaImage(nome.Port.Cells pixels, nome.Port.Cells data, nome.Port.Cells rows) {
         nome.Port.Cells rgb = nome.Port.newCells();
@@ -716,17 +742,119 @@ public final class Filterpaint {
         Displaylist.dlPutOwner(out, owner);
         return 1;
     }
-    public static int fcTapeBudget(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out, nome.Port.Cells limitBudget) {
+    public static int fcCanvas(nome.Port.Cells ctm, int w, int h, nome.Port.Cells out) {
+        // B19: the page or picture box (w h layout units) in the user space
+        // under `ctm`, half its size again on every side, 1/1024 px; only for
+        // a scale-and-translate CTM, else none.
+        nome.Port.cellsDrop(out, 0);
+        if ((nome.Port.cellsLen(ctm) != 6) || ((w <= 0) || (h <= 0))) {
+            return 0;
+        }
+        int a = nome.Port.cellsAt(ctm, 0);
+        int d = nome.Port.cellsAt(ctm, 3);
+        if (((nome.Port.cellsAt(ctm, 1) != 0) || (nome.Port.cellsAt(ctm, 2) != 0)) || ((a <= 0) || (d <= 0))) {
+            return 0;
+        }
+        long mx = ((long) w) * ((long) 8);
+        long my = ((long) h) * ((long) 8);
+        long x0 = ((long) 0) - mx;
+        long y0 = ((long) 0) - my;
+        long x1 = (((long) w) * ((long) 16)) + mx;
+        long y1 = (((long) h) * ((long) 16)) + my;
+        nome.Port.cellsPush(out, Vectorpath.vpDiv((x0 - ((long) nome.Port.cellsAt(ctm, 4))) * ((long) 65536), (long) a));
+        nome.Port.cellsPush(out, Vectorpath.vpDiv((y0 - ((long) nome.Port.cellsAt(ctm, 5))) * ((long) 65536), (long) d));
+        nome.Port.cellsPush(out, Vectorpath.vpDiv((x1 - ((long) nome.Port.cellsAt(ctm, 4))) * ((long) 65536), (long) a));
+        nome.Port.cellsPush(out, Vectorpath.vpDiv((y1 - ((long) nome.Port.cellsAt(ctm, 5))) * ((long) 65536), (long) d));
+        int k = 0;
+        while (k < 4) {
+            if (nome.Port.cellsAt(out, k) == Vectorpath.vpError()) {
+                nome.Port.cellsDrop(out, 0);
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int fcGraphBudget(nome.Port.Cells source, nome.Port.Cells tail, int at, int size, byte[][] faces, int bgbase, int owner, nome.Port.Cells ctm, int w, int h, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out, nome.Port.Cells limitBudget) {
+        // B19: one url() filter. A graph of size 0 is a filter that disables
+        // rendering (Filter Effects 1 §8, §9.3); a source the raster island
+        // refuses keeps its unfiltered paint.
+        if (size == 0) {
+            return 1;
+        }
+        if (Filtergraph.fqNative(source, tail, at, owner, out) == 1) {
+            return 1;
+        }
+        nome.Port.Cells pixels = nome.Port.newCells();
+        nome.Port.Cells geometry = nome.Port.newCells();
+        nome.Port.Cells canvas = nome.Port.newCells();
+        int framedStatus = fcCanvas(ctm, w, h, canvas);
+        int status = Filtergraph.fqRun(source, tail, at, faces, data, rows, bgbase, ctm, canvas, pixels, geometry, limitBudget);
+        if ((status == 0) || (framedStatus < 0)) {
+            return 1;
+        }
+        if (status < 0) {
+            fcCopy(source, 0, nome.Port.cellsLen(source), out);
+            return 1;
+        }
+        int id = fcRgbaImage(pixels, data, rows);
+        nome.Port.Cells scale = nome.Port.newCells();
+        int linear = (int) ((((long) 96) * ((long) 65536)) / ((long) nome.Port.cellsAt(geometry, 4)));
+        nome.Port.cellsPush(scale, linear);
+        nome.Port.cellsPush(scale, 0);
+        nome.Port.cellsPush(scale, 0);
+        nome.Port.cellsPush(scale, linear);
+        nome.Port.cellsPush(scale, 0);
+        nome.Port.cellsPush(scale, 0);
+        Displaylist.dlPutOwner(out, -1);
+        Displaylist.dlPutTransform(out, scale);
+        // Inset by one layout unit (1/64 island pixel) a side: a rasterizer
+        // that rounds an image's far edge outward (Poppler's Splash adds a
+        // pixel) then maps the island 1:1 rather than stretching it by one.
+        Displaylist.dlPutImage(out, id, (nome.Port.cellsAt(geometry, 0) * 64) + 1, (nome.Port.cellsAt(geometry, 1) * 64) + 1, (nome.Port.cellsAt(geometry, 2) * 64) - 2, (nome.Port.cellsAt(geometry, 3) * 64) - 2);
+        Displaylist.dlPutUntransform(out);
+        Displaylist.dlPutOwner(out, owner);
+        Displaylist.dlPutTextMode(out, 3);
+        if (fcText(source, 0, owner, 0, data, rows, out) < 0) {
+            return -1;
+        }
+        Displaylist.dlPutUntextMode(out);
+        Displaylist.dlPutOwner(out, fcOwner(source, owner));
+        return 1;
+    }
+    public static int fcTapeBudget(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, nome.Port.Cells base, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out, nome.Port.Cells limitBudget) {
         if (depth > 64) {
             return -1;
         }
         int p = 0;
         int owner = -1;
+        nome.Port.Cells mats = nome.Port.newCells();
+        // B19: the transforms walked so far, for a url() filter's sampling.
+        if (nome.Port.cellsLen(base) == 6) {
+            fcCopy(base, 0, 6, mats);
+        } else {
+            fcIdentity(mats);
+        }
         while (p < nome.Port.cellsLen(source)) {
             int op = Displaylist.dlOp(source, p);
             int next = Displaylist.dlNext(source, p);
             if (op == 9) {
                 owner = Displaylist.dlArg(source, p, 0);
+            }
+            if ((op == 13) && (Displaylist.dlLen(source, p) == 6)) {
+                nome.Port.Cells parent = nome.Port.newCells();
+                nome.Port.Cells local = nome.Port.newCells();
+                nome.Port.Cells total = nome.Port.newCells();
+                fcCopy(mats, nome.Port.cellsLen(mats) - 6, nome.Port.cellsLen(mats), parent);
+                fcCopy(source, p + 2, p + 8, local);
+                if (Vectorpath.vpCompose(parent, local, total) == 0) {
+                    fcCopy(parent, 0, 6, mats);
+                } else {
+                    fcCopy(total, 0, 6, mats);
+                }
+            }
+            if ((op == 14) && (nome.Port.cellsLen(mats) > 6)) {
+                nome.Port.cellsDrop(mats, nome.Port.cellsLen(mats) - 6);
             }
             if (op == Displaylist.dlBackdrop()) {
                 if (fcBackdropBudget(source, p, next, faces, bgbase, owner, data, rows, out, limitBudget) < 0) {
@@ -739,22 +867,37 @@ public final class Filterpaint {
                 nome.Port.Cells child = nome.Port.newCells();
                 nome.Port.Cells current = nome.Port.newCells();
                 nome.Port.Cells program = nome.Port.newCells();
+                nome.Port.Cells tail = nome.Port.newCells();
+                nome.Port.Cells here = nome.Port.newCells();
                 int filter = 0;
-                if ((count < 1) || ((count > 64) || (Displaylist.dlLen(source, p) != (1 + (count * 5))))) {
+                int graph = 0;
+                if ((count < 1) || ((count > 64) || (Displaylist.dlLen(source, p) < (1 + (count * 5))))) {
                     return -1;
                 }
                 if (stop < 0) {
                     return -1;
                 }
-                fcCopy(source, p + 3, next, program);
+                fcCopy(source, p + 3, p + 3 + (count * 5), program);
+                fcCopy(source, p + 3 + (count * 5), next, tail);
                 fcCopy(source, next, stop, child);
-                if (fcTapeBudget(child, faces, w, h, depth + 1, bgbase, data, rows, current, limitBudget) < 0) {
+                fcCopy(mats, nome.Port.cellsLen(mats) - 6, nome.Port.cellsLen(mats), here);
+                if (fcTapeBudget(child, faces, w, h, depth + 1, bgbase, here, data, rows, current, limitBudget) < 0) {
                     return -1;
                 }
                 while (filter < count) {
                     nome.Port.Cells result = nome.Port.newCells();
                     int kind = nome.Port.cellsAt(program, filter * 5);
-                    if ((kind >= 0) && (kind <= 6)) {
+                    if (kind == 10) {
+                        int size = nome.Port.cellsAt(program, (filter * 5) + 1);
+                        if ((size < 0) || ((graph + size) > nome.Port.cellsLen(tail))) {
+                            return -1;
+                        }
+                        if (fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, data, rows, result, limitBudget) < 0) {
+                            return -1;
+                        }
+                        graph += size;
+                        filter += 1;
+                    } else if ((kind >= 0) && (kind <= 6)) {
                         int runEnd = filter + 1;
                         int keep = 1;
                         nome.Port.Cells run = nome.Port.newCells();
@@ -785,8 +928,10 @@ public final class Filterpaint {
                 next = Displaylist.dlNext(source, stop);
             } else if (op != Displaylist.dlBackdrop()) {
                 int at = nome.Port.cellsLen(out);
+                nome.Port.Cells top = nome.Port.newCells();
                 fcCopy(source, p, next, out);
-                if (fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, limitBudget) < 0) {
+                fcCopy(mats, nome.Port.cellsLen(mats) - 6, nome.Port.cellsLen(mats), top);
+                if (fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, limitBudget, top) < 0) {
                     return -1;
                 }
             }
@@ -795,11 +940,11 @@ public final class Filterpaint {
         return 1;
     }
     public static int fcTape(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out) {
-        return fcTapeBudget(source, faces, w, h, depth, bgbase, data, rows, out, nome.Port.newCells());
+        return fcTapeBudget(source, faces, w, h, depth, bgbase, nome.Port.newCells(), data, rows, out, nome.Port.newCells());
     }
     public static int fcResolveBudget(nome.Port.Cells tape, byte[][] faces, int w, int h, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells limitBudget) {
         nome.Port.Cells out = nome.Port.newCells();
-        if (fcTapeBudget(tape, faces, w, h, 0, bgbase, data, rows, out, limitBudget) < 0) {
+        if (fcTapeBudget(tape, faces, w, h, 0, bgbase, nome.Port.newCells(), data, rows, out, limitBudget) < 0) {
             return -1;
         }
         if (fcSame(tape, out) == 1) {

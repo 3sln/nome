@@ -6,9 +6,22 @@ namespace nome;
 
 public static class Svgstyle {
     public static int SsStride() {
-        return 61;
+        return 65;
     }
     public static int SsProp(int i) {
+        // B19: filter primitive properties (Filter Effects 1 §11, 15).
+        if (i == 61) {
+            return Svgdata.SnFloodColor();
+        }
+        if (i == 62) {
+            return Svgdata.SnFloodOpacity();
+        }
+        if (i == 63) {
+            return Svgdata.SnLightingColor();
+        }
+        if (i == 64) {
+            return Svgdata.SnColorInterpolationFilters();
+        }
         if (i == 58) {
             return Svgdata.SnPaintOrder();
         }
@@ -165,6 +178,18 @@ public static class Svgstyle {
         if (p == 58) {
             return 123;
         }
+        if (p == 61) {
+            return -16777216;
+        }
+        if (p == 62) {
+            return 65536;
+        }
+        if (p == 63) {
+            return -1;
+        }
+        if (p == 64) {
+            return 1;
+        }
         if (p >= 59) {
             return 0;
         }
@@ -195,6 +220,9 @@ public static class Svgstyle {
         return 0;
     }
     internal static int SsInherited(int p) {
+        if (p == 64) {
+            return 1;
+        }
         if (p >= 59) {
             return 0;
         }
@@ -343,6 +371,24 @@ public static class Svgstyle {
                 return Vectorpath.VpError();
             }
             return 1;
+        }
+        // B19: flood-color and lighting-color decode as stop-color does (alpha
+        // in the top byte); flood-opacity as stop-opacity; color-interpolation-
+        // filters' auto is linearRGB, its initial value (Filter Effects 1 §15).
+        if ((p == 61) || (p == 63)) {
+            return SsDecode(b, 22, parent, dash);
+        }
+        if (p == 62) {
+            return SsDecode(b, 23, parent, dash);
+        }
+        if (p == 64) {
+            if (SsWord(b, Svgdata.SnSRgb()) == 1) {
+                return 0;
+            }
+            if ((SsWord(b, Svgdata.SnLinearRgb()) == 1) || (SsWord(b, Svgdata.SnAuto()) == 1)) {
+                return 1;
+            }
+            return Vectorpath.VpError();
         }
         if (p == 56) {
             int mode = Imagerender.IrMode(b, 0, nome.Port.BlobLen(b));

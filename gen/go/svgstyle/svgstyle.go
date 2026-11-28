@@ -23,10 +23,23 @@ import (
 )
 
 func SsStride() int32 {
-	return 61
+	return 65
 }
 
 func SsProp(i int32) int32 {
+	// B19: filter primitive properties (Filter Effects 1 §11, 15).
+	if i == 61 {
+		return svgdata.SnFloodColor()
+	}
+	if i == 62 {
+		return svgdata.SnFloodOpacity()
+	}
+	if i == 63 {
+		return svgdata.SnLightingColor()
+	}
+	if i == 64 {
+		return svgdata.SnColorInterpolationFilters()
+	}
 	if i == 58 {
 		return svgdata.SnPaintOrder()
 	}
@@ -185,6 +198,18 @@ func SsDefault(p int32) int32 {
 	if p == 58 {
 		return 123
 	}
+	if p == 61 {
+		return -16777216
+	}
+	if p == 62 {
+		return 65536
+	}
+	if p == 63 {
+		return -1
+	}
+	if p == 64 {
+		return 1
+	}
 	if p >= 59 {
 		return 0
 	}
@@ -216,6 +241,9 @@ func SsDefault(p int32) int32 {
 }
 
 func ssInherited(p int32) int32 {
+	if p == 64 {
+		return 1
+	}
 	if p >= 59 {
 		return 0
 	}
@@ -369,6 +397,24 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 			return vectorpath.VpError()
 		}
 		return 1
+	}
+	// B19: flood-color and lighting-color decode as stop-color does (alpha
+	// in the top byte); flood-opacity as stop-opacity; color-interpolation-
+	// filters' auto is linearRGB, its initial value (Filter Effects 1 §15).
+	if (p == 61) || (p == 63) {
+		return SsDecode(b, 22, parent, dash)
+	}
+	if p == 62 {
+		return SsDecode(b, 23, parent, dash)
+	}
+	if p == 64 {
+		if SsWord(b, svgdata.SnSRgb()) == 1 {
+			return 0
+		}
+		if (SsWord(b, svgdata.SnLinearRgb()) == 1) || (SsWord(b, svgdata.SnAuto()) == 1) {
+			return 1
+		}
+		return vectorpath.VpError()
 	}
 	if p == 56 {
 		var mode int32 = imagerender.IrMode(b, 0, port.BlobLen(b))

@@ -12,7 +12,7 @@
             [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-drop bytes-len bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
-            [nome.svgdata :refer [sn-paint-order sn-vector-effect sn-transform-origin sn-markers sn-normal sn-non-scaling-stroke sn-filter sn-image-rendering sn-mix-blend-mode sn-isolation sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
+            [nome.svgdata :refer [sn-flood-color sn-flood-opacity sn-lighting-color sn-color-interpolation-filters sn-paint-order sn-vector-effect sn-transform-origin sn-markers sn-normal sn-non-scaling-stroke sn-filter sn-image-rendering sn-mix-blend-mode sn-isolation sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
             [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
@@ -21,8 +21,13 @@
             [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-prop df-value df-value-end df-next df-important]]
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defn ^:pub ^I32 ss-stride [] (return 61))
+(defn ^:pub ^I32 ss-stride [] (return 65))
 (defn ^:pub ^I32 ss-prop [^I32 i]
+  (comment "B19: filter primitive properties (Filter Effects 1 §11, 15).")
+  (if (== i 61) (return (sn-flood-color)))
+  (if (== i 62) (return (sn-flood-opacity)))
+  (if (== i 63) (return (sn-lighting-color)))
+  (if (== i 64) (return (sn-color-interpolation-filters)))
   (if (== i 58) (return (sn-paint-order)))
   (if (== i 59) (return (sn-vector-effect)))
   (if (== i 60) (return (sn-transform-origin)))
@@ -76,6 +81,8 @@
 (defn ^:pub ^I32 ss-current [] (return 2147483646))
 (defn ^:pub ^I32 ss-default [^I32 p]
   (if (== p 58) (return 123))
+  (if (== p 61) (return -16777216)) (if (== p 62) (return 65536))
+  (if (== p 63) (return -1)) (if (== p 64) (return 1))
   (if (>= p 59) (return 0))
   (if (== p 52) (return 2))
   (if (>= p 45) (return 0))
@@ -85,6 +92,7 @@
   (if (== p 3) (return 1024)) (if (== p 7) (return 262144))
   (if (== p 8) (return -1)) (return 0))
 (defn ^I32 ss-inherited [^I32 p]
+  (if (== p 64) (return 1))
   (if (>= p 59) (return 0))
   (if (== p 57) (return 0))
   (if (and (>= p 54) (<= p 55)) (return 0))
@@ -130,6 +138,7 @@
         (if (== (rem (quot seen bit) 2) 0) (do (set code (+ (* code 10) k)) (set seen (+ seen bit))))
         (set k (+ k 1))))
     (return code)))
+(declarefn ss-decode)
 (defn ^:pub ^I32 ss-decode [^Blob b ^I32 p ^I32 parent ^:mut ^Cells dash]
   (comment "One scalar or a dash sequence. vp-error is invalid, never paint.")
   (if (== (ss-word b (sn-inherit)) 1) (return parent))
@@ -142,6 +151,14 @@
     (do (if (== (ss-word b (sn-non-scaling-stroke)) 1) (return 1))
         (if (== (ss-word b (sn-none)) 1) (return 0)) (return (vp-error))))
   (if (== p 60) (do (if (== (blob-len b) 0) (return (vp-error))) (return 1)))
+  (comment "B19: flood-color and lighting-color decode as stop-color does (alpha")
+  (comment "in the top byte); flood-opacity as stop-opacity; color-interpolation-")
+  (comment "filters' auto is linearRGB, its initial value (Filter Effects 1 §15).")
+  (if (or (== p 61) (== p 63)) (return (ss-decode b 22 parent dash)))
+  (if (== p 62) (return (ss-decode b 23 parent dash)))
+  (if (== p 64)
+    (do (if (== (ss-word b (sn-s-rgb)) 1) (return 0))
+        (if (or (== (ss-word b (sn-linear-rgb)) 1) (== (ss-word b (sn-auto)) 1)) (return 1)) (return (vp-error))))
   (if (== p 56) (let [^I32 mode (ir-mode b 0 (blob-len b))] (if (< mode 0) (return (vp-error))) (if (and (== mode 0) (> parent 0)) (return 3)) (return mode)))
   (if (or (== p 54) (== p 55))
     (let [^:mut ^I32 mode (bv-mode b 0 (blob-len b))]

@@ -3403,7 +3403,7 @@ public static class Dlbuild {
                         if ((BgGroupParam(colours, box) != 255) || ((Clipeffect.HcStart(images) < 0) && (Maskeffect.HmStart(images) < 0))) {
                             Displaylist.DlPutGroup(tape, BgGroupParam(colours, box));
                         }
-                        Filtervalue.FvPushBox(radii, box, tape);
+                        Filtervalue.FvPushBox(radii, box, x, y, w, h, tape);
                         wrote += 1;
                     }
                     if (phase == Paint.PaGroupEnd()) {

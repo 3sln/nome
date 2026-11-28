@@ -6,9 +6,22 @@ package nome;
 
 public final class Svgstyle {
     public static int ssStride() {
-        return 61;
+        return 65;
     }
     public static int ssProp(int i) {
+        // B19: filter primitive properties (Filter Effects 1 §11, 15).
+        if (i == 61) {
+            return Svgdata.snFloodColor();
+        }
+        if (i == 62) {
+            return Svgdata.snFloodOpacity();
+        }
+        if (i == 63) {
+            return Svgdata.snLightingColor();
+        }
+        if (i == 64) {
+            return Svgdata.snColorInterpolationFilters();
+        }
         if (i == 58) {
             return Svgdata.snPaintOrder();
         }
@@ -165,6 +178,18 @@ public final class Svgstyle {
         if (p == 58) {
             return 123;
         }
+        if (p == 61) {
+            return -16777216;
+        }
+        if (p == 62) {
+            return 65536;
+        }
+        if (p == 63) {
+            return -1;
+        }
+        if (p == 64) {
+            return 1;
+        }
         if (p >= 59) {
             return 0;
         }
@@ -195,6 +220,9 @@ public final class Svgstyle {
         return 0;
     }
     public static int ssInherited(int p) {
+        if (p == 64) {
+            return 1;
+        }
         if (p >= 59) {
             return 0;
         }
@@ -343,6 +371,24 @@ public final class Svgstyle {
                 return Vectorpath.vpError();
             }
             return 1;
+        }
+        // B19: flood-color and lighting-color decode as stop-color does (alpha
+        // in the top byte); flood-opacity as stop-opacity; color-interpolation-
+        // filters' auto is linearRGB, its initial value (Filter Effects 1 §15).
+        if ((p == 61) || (p == 63)) {
+            return ssDecode(b, 22, parent, dash);
+        }
+        if (p == 62) {
+            return ssDecode(b, 23, parent, dash);
+        }
+        if (p == 64) {
+            if (ssWord(b, Svgdata.snSRgb()) == 1) {
+                return 0;
+            }
+            if ((ssWord(b, Svgdata.snLinearRgb()) == 1) || (ssWord(b, Svgdata.snAuto()) == 1)) {
+                return 1;
+            }
+            return Vectorpath.vpError();
         }
         if (p == 56) {
             int mode = Imagerender.irMode(b, 0, nome.Port.blobLen(b));

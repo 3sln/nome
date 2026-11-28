@@ -1,0 +1,8 @@
+small40      before min/median 0.974/1.036  after 0.965/1.028 s
+book12       before min/median 0.674/0.688  after 0.673/0.692 s
+filterheavy  before min/median 1.291/1.366  after 1.880/1.926 s
+
+Child CPU seconds (user+sys), five interleaved rounds, Go driver main b5bf5f1d (before) vs this change
+(after): 40 small documents (bench/path10x/smalldoc.py 0-39), book12 (kin/scripts/benchbook.py 12),
+and 40 inline SVGs each with a five-primitive drop-shadow graph (blur of SourceAlpha, offset,
+flood, composite in, merge) on a 230x150 px island: the new raster work.

@@ -1,0 +1,9 @@
+RED offset ignores dy: svg b19: feOffset moves the vector content (30px, 10px) and keeps it a path
+RED the default region is the box, not -10%/120%: svg b19: feGaussianBlur is a raster island over the 120px filter region (-10%, 120%); svg b19: feDropShadow draws a black shadow offset (10, 10) under the source (§9.13)
+RED linearRGB conversion skipped: svg b19: and slope .5 works in linearRGB by default (§10): grey 128 to 93, not 64
+RED composite in ignores in2 alpha: svg b19: feComposite in keeps A where B is (§9.8)
+RED dilate is erode: svg b19: feMorphology dilate grows a 40px square by its radius (§9.17)
+RED a result name is never found: svg b19: feComposite arithmetic k2=k3=.5 of red over blue (§9.8); svg b19: feComposite in keeps A where B is (§9.8); svg b19: feBlend multiply of blue over red is black (§9.5)
+RED an empty filter renders the element: svg b19: a filter with no primitive does not render the element (§9.3)
+RED HTML url() is not compiled: svg b19: an HTML element's filter: url(#f) runs the graph on its border box
+8 of 8 RED

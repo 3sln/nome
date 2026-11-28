@@ -18,9 +18,22 @@ use crate::nome::svgtextstyle::*;
 use crate::nome::vectorpath::*;
 
 pub fn ss_stride() -> i32 {
-    return 61;
+    return 65;
 }
 pub fn ss_prop(i: i32) -> i32 {
+    // B19: filter primitive properties (Filter Effects 1 §11, 15).
+    if i == 61 {
+        return sn_flood_color();
+    }
+    if i == 62 {
+        return sn_flood_opacity();
+    }
+    if i == 63 {
+        return sn_lighting_color();
+    }
+    if i == 64 {
+        return sn_color_interpolation_filters();
+    }
     if i == 58 {
         return sn_paint_order();
     }
@@ -177,6 +190,18 @@ pub fn ss_default(p: i32) -> i32 {
     if p == 58 {
         return 123;
     }
+    if p == 61 {
+        return -16777216;
+    }
+    if p == 62 {
+        return 65536;
+    }
+    if p == 63 {
+        return -1;
+    }
+    if p == 64 {
+        return 1;
+    }
     if p >= 59 {
         return 0;
     }
@@ -207,6 +232,9 @@ pub fn ss_default(p: i32) -> i32 {
     return 0;
 }
 pub(crate) fn ss_inherited(p: i32) -> i32 {
+    if p == 64 {
+        return 1;
+    }
     if p >= 59 {
         return 0;
     }
@@ -355,6 +383,24 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
             return vp_error();
         }
         return 1;
+    }
+    // B19: flood-color and lighting-color decode as stop-color does (alpha
+    // in the top byte); flood-opacity as stop-opacity; color-interpolation-
+    // filters' auto is linearRGB, its initial value (Filter Effects 1 §15).
+    if (p == 61) || (p == 63) {
+        return ss_decode(b, 22, parent, dash);
+    }
+    if p == 62 {
+        return ss_decode(b, 23, parent, dash);
+    }
+    if p == 64 {
+        if ss_word(b, sn_s_rgb()) == 1 {
+            return 0;
+        }
+        if (ss_word(b, sn_linear_rgb()) == 1) || (ss_word(b, sn_auto()) == 1) {
+            return 1;
+        }
+        return vp_error();
     }
     if p == 56 {
         let mode: i32 = ir_mode(b, 0, crate::port::blob_len(b));

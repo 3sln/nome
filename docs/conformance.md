@@ -11,7 +11,7 @@ B18 added three more gates and grew the WPT subset:
 | Suite | Gate | Cases | Pass | Expected failures | Other |
 |---|---|---:|---:|---:|---|
 | WPT static reftests | `bb wpt` | 110 | 71 | 37 | 2 font skips; css-gcpm suite skip |
-| resvg test suite (MIT) | `bb resvg` | 67 | 45 | 22 | one suite tolerance |
+| resvg test suite (MIT) | `bb resvg` | 138 | 123 | 15 | one suite tolerance |
 | Fragment assertions (P8.1) | `bb fragassert` | 1,197 inputs | 1,174 with no break | 23 inputs with known counts | 3,683 pages |
 | veraPDF over claims | `bb conformsweep` | 400 jobs | 336 compliant | 0 known rule failures | 64 refusals |
 
@@ -276,7 +276,7 @@ them in `docs/research/data/d1205/`.
 `bb resvg` checks SVG input against a pinned subset of
 [resvg's test suite](https://github.com/linebender/resvg) (tag v0.50.0,
 `crates/resvg/tests/tests`, Apache-2.0 OR MIT, taken under MIT;
-`test/resvg/LICENSE-MIT`). It covers 67 cases with no text and no external
+`test/resvg/LICENSE-MIT`). It covers 138 cases with no text and no external
 resource, chosen across shapes, painting, paint servers, masking, structure
 and filters. Each case is the upstream `.svg` and the `.png` resvg rendered
 for it at 300 px wide. Nome draws the SVG as an `<img>` exactly the PNG's
@@ -296,18 +296,24 @@ smaller (a 0.7% scale change) turns all 23 passes of a half-suite run RED.
 
 | Area | Match | Expected failures |
 |---|---:|---:|
-| shapes | 9 | 5 |
-| painting | 14 | 6 |
-| paint-servers | 5 | 4 |
-| masking | 6 | 1 |
-| structure | 8 | 3 |
-| filters | 3 | 3 |
-| **Total** | **45** | **22** |
+| shapes | 14 | 0 |
+| painting | 18 | 2 |
+| paint-servers | 7 | 2 |
+| masking | 7 | 0 |
+| structure | 11 | 0 |
+| filters | 66 | 11 |
+| **Total** | **123** | **15** |
+
+B19 added 71 filter cases (60 matches, 11 recorded differences) out of the 407
+self-contained cases of resvg's `tests/filters`, choosing every implemented
+primitive, the region and subregion rules, color-interpolation-filters and
+flood properties; the differences and their reasons are in the manifest and in
+docs/research/svg-filters.md.
 
 The ratchet is WPT's: an expected pass that does not match is RED, and an
-expected failure that matches prints `NEW PASS`. The largest gap is B17's:
-circles, ellipses and rounded rectangles vanish when drawn at about 250 px or
-more.
+expected failure that matches prints `NEW PASS`. The largest remaining gaps are
+the SVG filter primitives nome does not evaluate (feImage, feConvolveMatrix,
+lighting).
 
 ## Fragment assertions (B18, P8.1)
 

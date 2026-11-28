@@ -76,17 +76,388 @@
   {:test "paint-servers/linearGradient/spreadMethod=repeat.svg", :expect "fail",
    :reason
    "B17 (B18 triage): spreadMethod=repeat is drawn as pad (PDF axial shadings only extend; a repeat needs the stops tiled). 1145 pixels."}
-  {:test "filters/feOffset/simple-case.svg", :expect "fail",
+  {:test "filters/feOffset/simple-case.svg", :expect "pass"}
+  {:test "filters/feFlood/seagreen.svg", :expect "pass"}
+  {:test "filters/feGaussianBlur/simple-case.svg", :expect "pass"}
+  {:test "filters/feFlood/default-values.svg", :expect "pass"}
+  {:test "filters/feFlood/subregion-inheritance.svg", :expect "pass"}
+  {:test "filters/feFlood/with-opacity.svg", :expect "pass"}
+  {:test "filters/feFlood/partial-subregion-with-primitiveUnits=objectBoundingBox.svg", :expect "pass"}
+  {:test "filters/feFlood/subregion-with-primitiveUnits=objectBoundingBox.svg", :expect "pass"}
+  {:test "filters/feOffset/negative-offset.svg", :expect "pass"}
+  {:test "filters/feOffset/only-dx.svg", :expect "pass"}
+  {:test "filters/feOffset/percentage-values.svg", :expect "pass"}
+  {:test "filters/feOffset/complex-transform.svg", :expect "pass"}
+  {:test "filters/feGaussianBlur/stdDeviation=0-5.svg", :expect "pass"}
+  {:test "filters/feGaussianBlur/stdDeviation-with-two-different-values.svg", :expect "pass"}
+  {:test "filters/feGaussianBlur/huge-stdDeviation.svg", :expect "pass"}
+  {:test "filters/feGaussianBlur/negative-stdDeviation.svg", :expect "pass"}
+  {:test "filters/feComposite/operator=arithmetic.svg", :expect "pass"}
+  {:test "filters/feComposite/operator=atop.svg", :expect "pass"}
+  {:test "filters/feComposite/operator=in.svg", :expect "pass"}
+  {:test "filters/feComposite/operator=out.svg", :expect "pass"}
+  {:test "filters/feComposite/operator=xor.svg", :expect "pass"}
+  {:test "filters/feComposite/operator=lighter.svg", :expect "pass"}
+  {:test "filters/feComposite/with-subregion-on-input-1.svg", :expect "pass"}
+  {:test "filters/feMerge/color-interpolation-filters=linearRGB.svg", :expect "pass"}
+  {:test "filters/feMerge/complex-transform.svg", :expect "pass"}
+  {:test "filters/feColorMatrix/type=matrix.svg", :expect "pass"}
+  {:test "filters/feColorMatrix/type=saturate.svg", :expect "pass"}
+  {:test "filters/feColorMatrix/type=hueRotate.svg", :expect "pass"}
+  {:test "filters/feColorMatrix/type=luminanceToAlpha.svg", :expect "pass"}
+  {:test "filters/feColorMatrix/invalid-type.svg", :expect "pass"}
+  {:test "filters/feBlend/mode=multiply.svg", :expect "pass"}
+  {:test "filters/feBlend/mode=screen.svg", :expect "pass"}
+  {:test "filters/feBlend/mode=hue.svg", :expect "pass"}
+  {:test "filters/feBlend/with-subregion-on-input-1.svg", :expect "pass"}
+  {:test "filters/feDropShadow/with-offset.svg", :expect "pass"}
+  {:test "filters/feDropShadow/with-flood-opacity.svg", :expect "pass"}
+  {:test "filters/feComponentTransfer/type=table-on-blue.svg", :expect "pass"}
+  {:test "filters/feComponentTransfer/type=discrete-on-blue.svg", :expect "pass"}
+  {:test "filters/feComponentTransfer/type=linear-on-blue.svg", :expect "pass"}
+  {:test "filters/feComponentTransfer/type=gamma-on-blue.svg", :expect "pass"}
+  {:test "filters/feComponentTransfer/type=table-on-alpha.svg", :expect "pass"}
+  {:test "filters/feMorphology/simple-case.svg", :expect "pass"}
+  {:test "filters/feMorphology/operator=dilate.svg", :expect "pass"}
+  {:test "filters/feMorphology/radius=10-0.svg", :expect "pass"}
+  {:test "filters/feTurbulence/type=fractalNoise.svg", :expect "pass"}
+  {:test "filters/feTurbulence/numOctaves=5.svg", :expect "pass"}
+  {:test "filters/feTurbulence/seed=20.svg", :expect "pass"}
+  {:test "filters/feTurbulence/baseFrequency=0.05-0.01.svg", :expect "pass"}
+  {:test "filters/feDisplacementMap/simple-case.svg", :expect "pass"}
+  {:test "filters/filter/simple-case.svg", :expect "pass"}
+  {:test "filters/filter/with-region.svg", :expect "pass"}
+  {:test "filters/filter/with-subregion-1.svg", :expect "pass"}
+  {:test "filters/filter/primitiveUnits=objectBoundingBox.svg", :expect "pass"}
+  {:test "filters/filter/on-the-root-svg.svg", :expect "pass"}
+  {:test "filters/filter/no-children.svg", :expect "pass"}
+  {:test "filters/filter/in=SourceAlpha.svg", :expect "pass"}
+  {:test "filters/filter/with-clip-path.svg", :expect "pass"}
+  {:test "filters/filter/with-mask.svg", :expect "pass"}
+  {:test "filters/filter/transform-on-shape.svg", :expect "pass"}
+  {:test "filters/filter/multiple-primitives-1.svg", :expect "pass"}
+  {:test "filters/flood-color/inheritance-1.svg", :expect "pass"}
+  {:test "filters/flood-color/currentColor.svg", :expect "pass"}
+  {:test "filters/flood-opacity/50percent.svg", :expect "pass"}
+  {:test "filters/feTile/simple-case.svg", :expect "fail",
    :reason
-   "B19 (B18 triage): SVG filter primitives (filter=url(#f) with feOffset) are not applied (ROADMAP B19 filter graphs); the source is drawn unfiltered."}
-  {:test "filters/feFlood/seagreen.svg", :expect "fail",
+   "B19 (D1389): the feOffset before feTile moves 5 user units, 7.5 device pixels, and the raster island offsets by whole pixels (8); resvg's tile is half a pixel to the left, one column of each 15px tile. Not a tiling difference."}
+  {:test "filters/feOffset/fractional-offset.svg", :expect "fail",
    :reason
-   "B19 (B18 triage): feFlood is not applied (ROADMAP B19 filter graphs)."}
-  {:test "filters/feGaussianBlur/simple-case.svg", :expect "fail",
+   "B19 (D1389): an offset-only graph is vector paint in nome, moved by the exact 20.25 x 40.7 user units; resvg rasterizes and snaps the offset to whole pixels, so the edges differ by a fraction of a pixel on ~440 pixels."}
+  {:test "filters/feFlood/partial-subregion.svg", :expect "fail",
    :reason
-   "B19 (B18 triage): an SVG feGaussianBlur primitive is not applied (ROADMAP B19; CSS blur() is, as a raster island); the shape is sharp. 5700 pixels."}],
+   "B19 (D1389): Filter Effects 1 §9.4 gives feOffset the union of its input's subregion (the flood's, ending at x=100), which clips the shifted flood; resvg uses the filter region. nome follows the spec."}
+  {:test "filters/filter/in=FillPaint.svg", :expect "fail",
+   :reason
+   "B19 (D1389): Filter Effects 1 §9.2 makes FillPaint the fill paint over the (conceptually infinite) filter region; resvg paints the SourceGraphic instead. nome follows the spec: a blurred square, not a circle."}
+  {:test "filters/filter/in=BackgroundImage.svg", :expect "fail",
+   :reason
+   "B19 (D1389): BackgroundImage is transparent black in nome (the isolation group's backdrop is not captured for SVG filters, SPEC \"SVG filter graphs\"); resvg draws the backdrop."}
+  {:test "filters/filter/invalid-FuncIRI.svg", :expect "fail",
+   :reason
+   "B19 (D1389): Filter Effects 1 §5: a reference to a non-existent object ignores the whole filter chain and the element is drawn unfiltered; resvg (SVG 1.1) does not draw it."}
+  {:test "filters/filter/everything-via-xlink-href.svg", :expect "fail",
+   :reason
+   "B19 (D1389): <filter> has no href in Filter Effects 1, so nome does not inherit attributes or primitives from the referenced filter (SVG 1.1 behaviour, which resvg keeps)."}
+  {:test "filters/feImage/embedded-png.svg", :expect "fail",
+   :reason
+   "B19 (D1389): feImage is not evaluated; its result is transparent black (SPEC \"SVG filter graphs\", parking lot)."}
+  {:test "filters/feConvolveMatrix/edgeMode=none.svg", :expect "fail",
+   :reason
+   "B19 (D1389): feConvolveMatrix is not evaluated; its result is transparent black (parking lot)."}
+  {:test "filters/feDiffuseLighting/single-light-source.svg", :expect "fail",
+   :reason
+   "B19 (D1389): the lighting primitives are not evaluated; their result is transparent black (parking lot)."}
+  {:test "filters/feTurbulence/stitchTiles=stitch.svg", :expect "fail",
+   :reason
+   "B19 (D1389): stitchTiles=stitch adjusts the base frequency in Q16 and resvg in f64; the lattice wrap lands on a different cell for part of the tile (~2,500 pixels). Unstitched turbulence matches."}],
  :files
- {"LICENSE-MIT"
+ {"tests/filters/feBlend/mode=hue.png"
+  "cd6a5d6465ec27614f9d117431e6f32cfad57fb97c621d6932c8b0df798c27e6",
+  "tests/filters/feBlend/mode=hue.svg"
+  "2b2515eb7894db66a4dcee819d28281fc610ccfb967f2dc70b6854ecf773bd45",
+  "tests/filters/feBlend/mode=multiply.png"
+  "e06f3e69ae21a30317e84f3e1c04616738e423cff2bb3484287dbd89a971edb2",
+  "tests/filters/feBlend/mode=multiply.svg"
+  "a90186a6faa46dc92e9453382b7f1c30e8b307fa853b3be22a797f382236717a",
+  "tests/filters/feBlend/mode=screen.png"
+  "f12258af4fca5f48cae8e3899f03506793c94942d892589d09430ff6e42eaac3",
+  "tests/filters/feBlend/mode=screen.svg"
+  "995ebdf5b545e989337d04ca54d317c6a9051805534297aaf4b3b51fb0251344",
+  "tests/filters/feBlend/with-subregion-on-input-1.png"
+  "f08c34e2133c00b6a737dd065d8f68e037d214db8df5aa5d9d7a004dc56e3e28",
+  "tests/filters/feBlend/with-subregion-on-input-1.svg"
+  "4f0b4db1a847234f10532ae90df462d300769adb4bf386c456a6f0a6f3a5d9ed",
+  "tests/filters/feColorMatrix/invalid-type.png"
+  "b830fe84d263ae2d1bfb0fdaabeaa8b2437f29e910d7e847001150d514733439",
+  "tests/filters/feColorMatrix/invalid-type.svg"
+  "5720b513c174f1371905038bc87f8f7a3eaac859d6d20c7bed92694278206bde",
+  "tests/filters/feColorMatrix/type=hueRotate.png"
+  "ccd78257bc0a46a09834e5ebab28a790331d5c406f65b3eaffb963d0639167ef",
+  "tests/filters/feColorMatrix/type=hueRotate.svg"
+  "9de0cf134783d78e4c47029ff4f11602ff23dea569fa2cf3eb3c4a238e12d027",
+  "tests/filters/feColorMatrix/type=luminanceToAlpha.png"
+  "22f9291428199aeb6a6414b362b597845820c56b90fa8596cf31add3ed182e24",
+  "tests/filters/feColorMatrix/type=luminanceToAlpha.svg"
+  "98eec1c88151c7c11b7f5721fcb4e28cd238d69ccc90c7a98c1a6578d4ae91ef",
+  "tests/filters/feColorMatrix/type=matrix.png"
+  "4663627185c6e17b0b1360cf1ff12052ec987980d620baee42e7e2a1debf8fd6",
+  "tests/filters/feColorMatrix/type=matrix.svg"
+  "69eb8f6d40895b1762914f100cccb702e7ba532155ecbd171347e4eb67402bcb",
+  "tests/filters/feColorMatrix/type=saturate.png"
+  "31a56d3b80990988a5792a971df46e2ee8f8a0465565bb5cdd84148d12f8b5c9",
+  "tests/filters/feColorMatrix/type=saturate.svg"
+  "229eb0b1d896910fdb5c4bb7b3b8c8bb89e912dc2eb95eacf697172189c24154",
+  "tests/filters/feComponentTransfer/type=discrete-on-blue.png"
+  "7a16ee73d8c1aa13217268d703089ea7e0dea1a7719a94cafad6faf9895e9ca6",
+  "tests/filters/feComponentTransfer/type=discrete-on-blue.svg"
+  "7ef202f33bd5ed8ee6485119e5b31fc2a209d95b6cb7e33b90ecdb4b2697a82b",
+  "tests/filters/feComponentTransfer/type=gamma-on-blue.png"
+  "c46e73b44fafd919b192f44b473015c84e2fa3ba71bf59edcb4dd53616ea8823",
+  "tests/filters/feComponentTransfer/type=gamma-on-blue.svg"
+  "44037a5f3b9f4abc3d225fe479b380310f53b5d03bec1d3d8afbb96d94ee95e3",
+  "tests/filters/feComponentTransfer/type=linear-on-blue.png"
+  "f620e76a71f947c524b477a44610a567583a60e07cadcdd90876da7a35f7eef5",
+  "tests/filters/feComponentTransfer/type=linear-on-blue.svg"
+  "f30ab52ada55e4551b89abfc681f7ccf0555c351536988639af453ddf8602c84",
+  "tests/filters/feComponentTransfer/type=table-on-alpha.png"
+  "da3a129bdceb703715b94a00ff86f19edc76ff2bc99e265639133a6b3ff0fa40",
+  "tests/filters/feComponentTransfer/type=table-on-alpha.svg"
+  "c76896904b47f60aec14cdb1684be78b959582f3bb6803cb901fc93f3822da1c",
+  "tests/filters/feComponentTransfer/type=table-on-blue.png"
+  "8693ca355cbfd9d95639aa0a885194516aca6d113c0a952cc3ceeda38aaa7f54",
+  "tests/filters/feComponentTransfer/type=table-on-blue.svg"
+  "94d791b074d67553b4362fa79cac8e73d4ff97003d58151a5bc0283339875eee",
+  "tests/filters/feComposite/operator=arithmetic.png"
+  "373f565248cb59d6f30cdabb127209b0c96bbbdbe99dcc6cdf38e9c121022fbe",
+  "tests/filters/feComposite/operator=arithmetic.svg"
+  "79349da5d82475de7d6587d63f4cf685e8ddba97e3cad6d2da5db0957a796e2b",
+  "tests/filters/feComposite/operator=atop.png"
+  "11dab0a95d7f143ac59003928aca5a1cbe8eaff8b2822d5bd73c40d55d0646bc",
+  "tests/filters/feComposite/operator=atop.svg"
+  "ed9730bbf2b354b588d81d2de1f26a04e533feed20290e744a6db1f3b04af8af",
+  "tests/filters/feComposite/operator=in.png"
+  "f2389b2eb31c3e6c09b536cb85906fc5575e9e29183d81799194d993e034fdc6",
+  "tests/filters/feComposite/operator=in.svg"
+  "1dd21a60fdbae8b6fd62bc5ca86a70ed6688027207000d7ed945e9416ef38618",
+  "tests/filters/feComposite/operator=lighter.png"
+  "b622fec324d9653232fe8929a888a531037a9dc3de04de4ebac13ca1b414256a",
+  "tests/filters/feComposite/operator=lighter.svg"
+  "e05908b887e7ffff7fd92c73b403c3806bebdb9b3f98ab08deddea3958e44219",
+  "tests/filters/feComposite/operator=out.png"
+  "6230b6a44e272ebaeac6c5637e0cb4118e1591c411b4115f8f652f513c445882",
+  "tests/filters/feComposite/operator=out.svg"
+  "ceb4a77e8fc8d9240e6cab906ce1aa8589794b3c26244bf2010958ce6f416b6a",
+  "tests/filters/feComposite/operator=xor.png"
+  "6230b6a44e272ebaeac6c5637e0cb4118e1591c411b4115f8f652f513c445882",
+  "tests/filters/feComposite/operator=xor.svg"
+  "287b00d3977ac1c37495b591c4c25432f34510dd4a31a7bcbc6998733de11c1b",
+  "tests/filters/feComposite/with-subregion-on-input-1.png"
+  "103f855e3350c7d6a1984f4b73622a1881bbc12544ef6a4034371e892c6ea110",
+  "tests/filters/feComposite/with-subregion-on-input-1.svg"
+  "b346536148a158119f743b309276e2adf36c34d99f94f3ea79265c665ee24a3e",
+  "tests/filters/feConvolveMatrix/edgeMode=none.png"
+  "c79ca487455cd40d69e1f06b4a2cac71b9503efc5f86d589fd92112aa72b76fb",
+  "tests/filters/feConvolveMatrix/edgeMode=none.svg"
+  "5f2e3febf29747fb1ecd6e8018c155c339dbdfdd3acef20101180a48dbdc1ef4",
+  "tests/filters/feDiffuseLighting/single-light-source.png"
+  "7e62a72f0273ad5601d723fbacb9e06d313ff78fc726cb175bd302f513776bb9",
+  "tests/filters/feDiffuseLighting/single-light-source.svg"
+  "fa57b3c69e333d39a6a4c093423df83f9d9af42e3244e160a92c354d11dccde4",
+  "tests/filters/feDisplacementMap/simple-case.png"
+  "899f432ac0b3417fb9791f44dc4176e46f1939b2ef4ce60219fb230993290db6",
+  "tests/filters/feDisplacementMap/simple-case.svg"
+  "a0d623ed512ab5a962303b8134d0830cb3eb5a2aa17ee6dbfac6bcf3625b49ef",
+  "tests/filters/feDropShadow/with-flood-opacity.png"
+  "6117a0b16bb9e212fda5fc99b2a88ee0f19fb4a4c924d1f105f1474e07fdf4f8",
+  "tests/filters/feDropShadow/with-flood-opacity.svg"
+  "07cda2363a7ee46bcf4cffb40829529ca3082827ac1e5b6dfffba368fd20a46b",
+  "tests/filters/feDropShadow/with-offset.png"
+  "e1674442e17d293edfa2debfa2211bcfb5e929a63b0214d2452eed98658d1302",
+  "tests/filters/feDropShadow/with-offset.svg"
+  "52ae121fdc6257468dae9b0b3f825c7a5cc2e1046677ea730ca752eb65a1b323",
+  "tests/filters/feFlood/default-values.png"
+  "3a206048466d903883c5b9d33dd7ecd49ef66e5534a533d4bfecc03c66fed302",
+  "tests/filters/feFlood/default-values.svg"
+  "c21b889283f6a16573af216f31a2aacc13dce830bbc93af6f68efe0dcf440510",
+  "tests/filters/feFlood/partial-subregion-with-primitiveUnits=objectBoundingBox.png"
+  "cf6326278c53231ad61787d188ffb7e4a3ad3a5b64dce9f9527efd42812ac6c4",
+  "tests/filters/feFlood/partial-subregion-with-primitiveUnits=objectBoundingBox.svg"
+  "64600b9b52a389e69476ad7dbaee77a45e04502316d2ab05b97aeb3ef63d0b42",
+  "tests/filters/feFlood/partial-subregion.png"
+  "d34c81048823739aed1f1e39aa93480c4c8b9e27c0126bcff9a16e091ce4b749",
+  "tests/filters/feFlood/partial-subregion.svg"
+  "60d739d880e81d50af04aa0db3e0c3032592353cc5fb6912f1d8aaa9c1c68768",
+  "tests/filters/feFlood/subregion-inheritance.png"
+  "f043972956f7aa657e4e2b55c0ab0dd14a3d57b2b8742ea8c2bb8aebfe3358c3",
+  "tests/filters/feFlood/subregion-inheritance.svg"
+  "7e836db6a105cfc070b65d5e5d332d98111d218a2e09867326d412bf88e227a6",
+  "tests/filters/feFlood/subregion-with-primitiveUnits=objectBoundingBox.png"
+  "689872c0efbc9291d0326074c63ed775e258cf1af503a313d2a3358eec9a4609",
+  "tests/filters/feFlood/subregion-with-primitiveUnits=objectBoundingBox.svg"
+  "b5a785ae0faf788f0def9093cc1e00cc8f25b23eeea2308912e599af437e9ff5",
+  "tests/filters/feFlood/with-opacity.png"
+  "43f821e1b6272ae6e8ff44b53ebb9f4db02ab8dd8cc38d63c5ec504ccd81ae57",
+  "tests/filters/feFlood/with-opacity.svg"
+  "b86eb1626d1b1e7969ea0b9528fcb95bda06870f9e659edc96b050ee5fcf2dc2",
+  "tests/filters/feGaussianBlur/huge-stdDeviation.png"
+  "899f432ac0b3417fb9791f44dc4176e46f1939b2ef4ce60219fb230993290db6",
+  "tests/filters/feGaussianBlur/huge-stdDeviation.svg"
+  "165e10f31e212c34c21d0eec6472edcf074ddd7248114ae3155012018312b9f6",
+  "tests/filters/feGaussianBlur/negative-stdDeviation.png"
+  "5214fe3062ddf964a1244f893faa76bac697ca79314a9812340175ba48708c01",
+  "tests/filters/feGaussianBlur/negative-stdDeviation.svg"
+  "2d3d6a594b937ebc198dede4650922f000e5a9ba9e0c27a0bd900db8b49ce122",
+  "tests/filters/feGaussianBlur/stdDeviation-with-two-different-values.png"
+  "cc476c49b39b2402778b7312af1845edbc7476ebcae7cb259f16ea639b41c981",
+  "tests/filters/feGaussianBlur/stdDeviation-with-two-different-values.svg"
+  "43167d2a66b650074ae828cd5173e64039c0f33689f48c6940f38cfe513b0b4f",
+  "tests/filters/feGaussianBlur/stdDeviation=0-5.png"
+  "2fdf32bf9f30b2c21fcc524d66a2514b267dfbd1310eb51bb616335ee2ef8265",
+  "tests/filters/feGaussianBlur/stdDeviation=0-5.svg"
+  "c6744d04854a7993ebf8d61085334edee7dd2b1b2c21a3905c07989ff1ab5f27",
+  "tests/filters/feImage/embedded-png.png"
+  "410ca0f141e5b946a436e6c45ef058a8c4a96f66c827467e41738cd0e58e0a76",
+  "tests/filters/feImage/embedded-png.svg"
+  "40f06dbdcc04f214286dbbdbb4eb7464330f0b36f4e573b4944c1f020254911e",
+  "tests/filters/feMerge/color-interpolation-filters=linearRGB.png"
+  "6fa4b7bc30eea272a91fe004f27063cad7cd01b477ca80f7be8e24d486847c8e",
+  "tests/filters/feMerge/color-interpolation-filters=linearRGB.svg"
+  "27ca1626e29a83c52c1d6f3e3ea7e1ac305e2f54f278650137617eb8c478d8d6",
+  "tests/filters/feMerge/complex-transform.png"
+  "f0f93a25b82fd10a8159181857c77c87bef95e1328b4efcb3a6c95d141e5d8f5",
+  "tests/filters/feMerge/complex-transform.svg"
+  "14fc1447305d46d36b55d651a1f02eaa0bbb79296cea001f3e50aaa59a088840",
+  "tests/filters/feMorphology/operator=dilate.png"
+  "06edab796ee2cc538480a929d947345a2a275481924013633569140f048d405d",
+  "tests/filters/feMorphology/operator=dilate.svg"
+  "b93f5e32aeb5910e9705aacc913c351a0c4a04a4163aca87ab3fcf8fecd74e15",
+  "tests/filters/feMorphology/radius=10-0.png"
+  "a7be1ab161ba7770b8adb557c253d2bc4df78a51568f13a36175318a07122b74",
+  "tests/filters/feMorphology/radius=10-0.svg"
+  "c1d89092959280fc9d80cce9e31400b814e505a2039dcfabab1bb0178bddebd2",
+  "tests/filters/feMorphology/simple-case.png"
+  "61c26e1aee01f969f44801a8bf37b43566c033006564bd8dd7f11761c6b01759",
+  "tests/filters/feMorphology/simple-case.svg"
+  "7ac4065fb14169e4b442c641b332cf2f7e0c9808b2bf36ecaf89841940a8a805",
+  "tests/filters/feOffset/complex-transform.png"
+  "f904c487a1917fcfb32cacad1a63807a32bb45bef22d2354a80e448ee1a289e1",
+  "tests/filters/feOffset/complex-transform.svg"
+  "d3c5016c082b639f01157fb46f2b72b6416b7bddaf4059794810b7bf6c571ff1",
+  "tests/filters/feOffset/fractional-offset.png"
+  "5872f0fede9a537bcf07f72175cb132ed7a735bfbb0b7cdcf00adec370205b5e",
+  "tests/filters/feOffset/fractional-offset.svg"
+  "56dcbafbc2515a404cae6a650218ece83633215b619a98be9706c3565aa93d22",
+  "tests/filters/feOffset/negative-offset.png"
+  "30bef1a176cc5a2ca8052f3d8558560154cafdf5ae7b417bf613b2b89e6b8eb3",
+  "tests/filters/feOffset/negative-offset.svg"
+  "ee59ad3368759fb8cb8e2cac8a643a4751792f50d95643f8ae01c93410a69919",
+  "tests/filters/feOffset/only-dx.png"
+  "cc3ca4e065855cb0831eb2e659cb46d8aeef5c9c0e5eb58bd0c9b4cef586d791",
+  "tests/filters/feOffset/only-dx.svg"
+  "9036e7c94f8a196c55f63042195f81d20c2212b16287507532fe910085d9147f",
+  "tests/filters/feOffset/percentage-values.png"
+  "afa711d2a134dd31297e3c2f0b65a0d198f3cd4c69b2091f15c28315f061d04f",
+  "tests/filters/feOffset/percentage-values.svg"
+  "6a0568440cc42107a9943c5f86e743be448f73941fe8c67b23834cbcd8d8e702",
+  "tests/filters/feTile/simple-case.png"
+  "e3cb606c2fe4eb77b6d7d6df15f0a843e390f006c6fb3354124113cd2706defc",
+  "tests/filters/feTile/simple-case.svg"
+  "e6ab8a78bcc497f41bca908af056c458fe015c19a520f9fd833e0b7cec3f915f",
+  "tests/filters/feTurbulence/baseFrequency=0.05-0.01.png"
+  "19f0643e4cfa6c55ef0ef2f6ecc4812a988e47f0ba80120214dc082d76400b3a",
+  "tests/filters/feTurbulence/baseFrequency=0.05-0.01.svg"
+  "9398427984d1c290c7a4378971e6499993f81b81e77578687c249d8b08c41752",
+  "tests/filters/feTurbulence/numOctaves=5.png"
+  "0d57ce8751eb1132769ac8537441fea63ad00e03b14a4fa677ed57fc4fd79949",
+  "tests/filters/feTurbulence/numOctaves=5.svg"
+  "091c445a7d089029bb1e4183ac5ccc37521ab663dcef96adce8a60649eda1e78",
+  "tests/filters/feTurbulence/seed=20.png"
+  "390b165bb8668742b1d209a0fec7cc57f6b2d18518ca35fce1f03312854bdc76",
+  "tests/filters/feTurbulence/seed=20.svg"
+  "90a5fc61422488523fd71a11a02bc389e06a5740bb36c51ab7c64723d9bc2b9e",
+  "tests/filters/feTurbulence/stitchTiles=stitch.png"
+  "0c4d1597d15d561f9d960517417d3a025887dc31f0ca782ece50c5a3e5095af0",
+  "tests/filters/feTurbulence/stitchTiles=stitch.svg"
+  "2edd18b70d404ed0ce6a026e11cb3cc92961f5a99b80ca4ecb3dd9d043c30ff0",
+  "tests/filters/feTurbulence/type=fractalNoise.png"
+  "85cda5b5d2357087631dba93d2232a3b90c355d86ff5e734493f471c952501bf",
+  "tests/filters/feTurbulence/type=fractalNoise.svg"
+  "4a00d2027578efe242b8858103f05a49fb2039ca064ff95bc461712a7e77560f",
+  "tests/filters/filter/everything-via-xlink-href.png"
+  "f348d413ffcce941f1ca0c05526e868452a94e62fe5f34cd1fc2eed3f5e94255",
+  "tests/filters/filter/everything-via-xlink-href.svg"
+  "2c9fa7c170676a0be2481e70b3a9af42d33d4c524a0f9f8008540b27a90c198c",
+  "tests/filters/filter/in=BackgroundImage.png"
+  "1170bae03a38fa4aefaf22b011e97f28240cf6ef928fbee985427690a877ab83",
+  "tests/filters/filter/in=BackgroundImage.svg"
+  "29c222ebf5bc266a4ae2d7993528ca2ca29cd55902a2a48b153f5039f13ce76f",
+  "tests/filters/filter/in=FillPaint.png"
+  "8a32293848a722ca9cf16b7a71d575fb236c3ff1678338ddc60697c3718c014d",
+  "tests/filters/filter/in=FillPaint.svg"
+  "c6bd87fbec569f54c6a523c3b76780fad5e6a3ac7c9db0e980ef8e55e9d211a7",
+  "tests/filters/filter/in=SourceAlpha.png"
+  "14f814e033336219e73a17441b2d1a9431ce9c86ba2d303c618957bbf6a6c7bb",
+  "tests/filters/filter/in=SourceAlpha.svg"
+  "1e1109cd6e54ad3230bef0e0568b3458683942a861295dc29cc4d9c3f77d027e",
+  "tests/filters/filter/invalid-FuncIRI.png"
+  "899f432ac0b3417fb9791f44dc4176e46f1939b2ef4ce60219fb230993290db6",
+  "tests/filters/filter/invalid-FuncIRI.svg"
+  "6c77859ffd3f3b80b1547a514e39f593452ac6e7ad8a64b6a33c1a015228dc42",
+  "tests/filters/filter/multiple-primitives-1.png"
+  "70ad42466f6e5799787dff9c3b6ade0be88a54d3b2ed546f0b2332b1fd4b8ad8",
+  "tests/filters/filter/multiple-primitives-1.svg"
+  "52c79a26f7edd138e22558e81bf9571725a114f1101afb6cf9ad9069c9eeceb0",
+  "tests/filters/filter/no-children.png"
+  "899f432ac0b3417fb9791f44dc4176e46f1939b2ef4ce60219fb230993290db6",
+  "tests/filters/filter/no-children.svg"
+  "621a7475821addc41a1b051669b1445336ed205d744e5daf11d37bc768f40dfe",
+  "tests/filters/filter/on-the-root-svg.png"
+  "ffe6f4576b9457ecb7993c09972dfd88875745c063bd5041ef0b4bead50f23d4",
+  "tests/filters/filter/on-the-root-svg.svg"
+  "a65d97c29db5944ac1d57c1b00df0fa79a31cbfa64d5ecfb616f11bb437e3c63",
+  "tests/filters/filter/primitiveUnits=objectBoundingBox.png"
+  "145ec99e95abe4e1551c6929a50a09d44914be775531a4446856308af6cebefd",
+  "tests/filters/filter/primitiveUnits=objectBoundingBox.svg"
+  "18dad35b1ec0178daee90333d19f6744a0946734e78cf0ffefa3f069bf913467",
+  "tests/filters/filter/simple-case.png"
+  "11f993cace731a4b44ec755cd6522d997efde0f16d7c7030aafd6176325385e4",
+  "tests/filters/filter/simple-case.svg"
+  "95468e1dff6e43bc0dd702796cc0b4c5242e2fa46a0909ff7fe7a20416fd1f19",
+  "tests/filters/filter/transform-on-shape.png"
+  "6639eb66eb136b3437731d3c76be031da813f2e784004fda59734e291bc0d36b",
+  "tests/filters/filter/transform-on-shape.svg"
+  "91eb78190773ec6df063da0bcd460d7b15833106692635a08ef635c79397c040",
+  "tests/filters/filter/with-clip-path.png"
+  "28a0077b12f6e94e7c0b20bce22c2dca5c3f5f87551d1da4484ee7ef6f1cf137",
+  "tests/filters/filter/with-clip-path.svg"
+  "7ef61359202b8408bb4eab0cc23323aa240b3131d5a0c5f018e592138faab8bd",
+  "tests/filters/filter/with-mask.png"
+  "270f285f45d36feb1c93e27418ec98a54859f6cf4a7f70e9ae3e636665942948",
+  "tests/filters/filter/with-mask.svg"
+  "f2b779c3ec1674e592e9e83d327c7fd1e820d8bfb84516dcd243e370ab36730e",
+  "tests/filters/filter/with-region.png"
+  "6d3608b472c3b9bf093b6a9aeb37e3927b519b26707f19be3c30143a19f3bd91",
+  "tests/filters/filter/with-region.svg"
+  "4d2c741ee30896a1b3958d4e83aa6691977cdfae960208a60837622205eadfb0",
+  "tests/filters/filter/with-subregion-1.png"
+  "6df43d788ac8b2317641dca3c8f08ced387a5ad591da437949b30a0e2696a354",
+  "tests/filters/filter/with-subregion-1.svg"
+  "1c1fb13822a5255c71d20dddbb7cd5e3889b645d3816295995e625dadfb1e2f1",
+  "tests/filters/flood-color/currentColor.png"
+  "40584e20f2ddb2ad98326048aeec0283a7d70f09b41794ca3c8e845531ee978c",
+  "tests/filters/flood-color/currentColor.svg"
+  "62a6a98009dd0bfc459b5b2b7cc756023f742421c01f3f5d7fe09fb8ae2d64f5",
+  "tests/filters/flood-color/inheritance-1.png"
+  "3a206048466d903883c5b9d33dd7ecd49ef66e5534a533d4bfecc03c66fed302",
+  "tests/filters/flood-color/inheritance-1.svg"
+  "423d5fd6e951b5f63a72ae6be09c28d83594358fa1fea01bb065f1152f2f5e79",
+  "tests/filters/flood-opacity/50percent.png"
+  "bc95741176c9626bc2f8b22a569cd98db4d894844c26936ca7e40aa3a4314395",
+  "tests/filters/flood-opacity/50percent.svg"
+  "4eee6ffb519f3de817b1fef1e2fa742e024a6a6fcae62c1559736da595886e16",
+  "LICENSE-MIT"
   "f5d934dc281b44e0003ee461ac740b18b6629a454decd872c774d34e4ee0b21d",
   "tests/filters/feFlood/seagreen.png"
   "f043972956f7aa657e4e2b55c0ab0dd14a3d57b2b8742ea8c2bb8aebfe3358c3",

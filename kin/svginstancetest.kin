@@ -193,14 +193,14 @@
 (deftest test-svg-same-source-instances-share-their-source-but-charge-its-size
   (comment "D1221: a same-source <use> referent is the scope already unpacked and is not copied, but each")
   (comment "instance is still charged its source's size, so where the budget falls is unchanged: 1110 instances")
-  (comment "charged size + style variant + 256 Ki overhead fit with 900 filler groups and not with 950 (each filler group adds its source cells and six style cells a property;")
-  (comment "B17 grew the style record from 58 to 61 cells a node, which moved the edge from 950-1000 to 900-920)")
+  (comment "charged size + style variant + 256 Ki overhead fit with 840 filler groups and not with 880 (each filler group adds its source cells and six style cells a property;")
+  (comment "B17 grew the style record from 58 to 61 cells a node, which moved the edge from 950-1000 to 900-920; B19 grew it to 65, so 840-880)")
   (let [^Bytes small (new-bytes) ^Bytes large (new-bytes) ^Cells tape (new-cells) ^Cells colours (new-cells) ^Cells refused (new-cells)]
-    (st-fan-out 900 small) (st-fan-out 950 large)
+    (st-fan-out 840 small) (st-fan-out 880 large)
     (assert-eq (st-draw (bytes-blob small) 6400 6400 tape) 1 "the fan-out fits the budget")
     (st-colours tape colours)
     (assert-eq (cells-len colours) 1000 "every shared instance draws its rect")
-    (assert-eq (st-draw (bytes-blob large) 6400 6400 refused) 0 "fifty more groups charged per instance do not fit")))
+    (assert-eq (st-draw (bytes-blob large) 6400 6400 refused) 0 "forty more groups charged per instance do not fit")))
 (deftest test-svg-uses-of-alternating-external-sources-bind-each-to-its-own
   (comment "D1228: a reference naming the document the one before it named reuses that document's unpack;")
   (comment "one naming another document unpacks that one, so A#p, B#q, A#p, A#p draw red, blue, red, red.")

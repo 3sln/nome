@@ -2785,7 +2785,7 @@
                           (if (and (== filter-programs 1) (== (sv-has radii box (fv-backdrop-record)) 1))
                             (do (cells-push tape (dl-backdrop-root)) (cells-push tape 0)))
                           (if (or (!= (bg-group-param colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-group tape (bg-group-param colours box)))
-                          (fv-push-box radii box tape)
+                          (fv-push-box radii box x y w h tape)
                           (set wrote (+ wrote 1))))
                     (if (== phase (pa-group-end))
                       (do (if (== (sv-has radii box 4) 1) (fv-pop tape))

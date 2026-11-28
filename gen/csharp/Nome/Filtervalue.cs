@@ -48,6 +48,44 @@ public static class Filtervalue {
         }
         return -1;
     }
+    internal static int FvUrlName(byte[] t, int from, int to) {
+        // B19: `url(` with a quoted reference is a function token named url.
+        int p = from;
+        int k = 0;
+        while (p < to) {
+            int c = Kwtable.KwFold(Csstokens.NameCp(t, p, to));
+            if ((k == 0) && (c != 117)) {
+                return 0;
+            }
+            if ((k == 1) && (c != 114)) {
+                return 0;
+            }
+            if ((k == 2) && (c != 108)) {
+                return 0;
+            }
+            if (k > 2) {
+                return 0;
+            }
+            p = Csstokens.NameNext(t, p, to);
+            k += 1;
+        }
+        if (k == 3) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int FvGraphs(nome.Port.Cells program) {
+        // B19: how many url() references (kind 10) a program holds.
+        int q = 0;
+        int n = 0;
+        while (q < nome.Port.CellsLen(program)) {
+            if (nome.Port.CellsAt(program, q) == 10) {
+                n += 1;
+            }
+            q += 5;
+        }
+        return n;
+    }
     public static int FvActive(byte[] t, nome.Port.Cells rows, int el) {
         if (el < 0) {
             return 0;
@@ -97,6 +135,17 @@ public static class Filtervalue {
         while (p < nome.Port.CellsLen(toks)) {
             if ((nome.Port.CellsAt(toks, p) == Csstokens.CtWhitespace()) || (nome.Port.CellsAt(toks, p) == Csstokens.CtComment())) {
                 p += 3;
+            } else if (nome.Port.CellsAt(toks, p) == Csstokens.CtUrl()) {
+                if (nome.Port.CellsLen(@out) >= 320) {
+                    nome.Port.CellsDrop(@out, 0);
+                    return 0;
+                }
+                nome.Port.CellsPush(@out, 10);
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(toks, p + 1));
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(toks, p + 1) + nome.Port.CellsAt(toks, p + 2));
+                nome.Port.CellsPush(@out, 0);
+                nome.Port.CellsPush(@out, 0);
+                p += 3;
             } else {
                 if (nome.Port.CellsAt(toks, p) != Csstokens.CtFunction()) {
                     nome.Port.CellsDrop(@out, 0);
@@ -125,89 +174,102 @@ public static class Filtervalue {
                     nome.Port.CellsDrop(@out, 0);
                     return 0;
                 }
-                int kind = FvKind(t, tokenFrom, nameEnd);
-                int a = p + 3;
-                int z = end;
-                int amount = 65536;
-                int dx = 0;
-                int dy = 0;
-                int color = 0;
-                if (kind < 0) {
-                    nome.Port.CellsDrop(@out, 0);
-                    return 0;
-                }
-                while ((a < z) && ((nome.Port.CellsAt(toks, a) == Csstokens.CtWhitespace()) || (nome.Port.CellsAt(toks, a) == Csstokens.CtComment()))) {
-                    a += 3;
-                }
-                while ((z > a) && ((nome.Port.CellsAt(toks, z - 3) == Csstokens.CtWhitespace()) || (nome.Port.CellsAt(toks, z - 3) == Csstokens.CtComment()))) {
-                    z -= 3;
-                }
-                if (kind == 8) {
-                    nome.Port.Cells shadow = nome.Port.NewCells();
-                    int argFrom = nome.Port.CellsAt(toks, p + 4);
-                    int argEnd = nome.Port.CellsAt(toks, end + 1);
-                    if (Shadowvalue.SvTextRead(t, argFrom, argEnd, 0, current, context, shadow) == 0) {
+                if (FvUrlName(t, tokenFrom, nameEnd) == 1) {
+                    if (nome.Port.CellsLen(@out) >= 320) {
                         nome.Port.CellsDrop(@out, 0);
                         return 0;
                     }
-                    if (nome.Port.CellsLen(shadow) == 0) {
+                    nome.Port.CellsPush(@out, 10);
+                    nome.Port.CellsPush(@out, tokenFrom);
+                    nome.Port.CellsPush(@out, nome.Port.CellsAt(toks, end + 1) + 1);
+                    nome.Port.CellsPush(@out, 0);
+                    nome.Port.CellsPush(@out, 0);
+                    p = end + 3;
+                } else {
+                    int kind = FvKind(t, tokenFrom, nameEnd);
+                    int a = p + 3;
+                    int z = end;
+                    int amount = 65536;
+                    int dx = 0;
+                    int dy = 0;
+                    int color = 0;
+                    if (kind < 0) {
+                        nome.Port.CellsDrop(@out, 0);
+                        return 0;
+                    }
+                    while ((a < z) && ((nome.Port.CellsAt(toks, a) == Csstokens.CtWhitespace()) || (nome.Port.CellsAt(toks, a) == Csstokens.CtComment()))) {
+                        a += 3;
+                    }
+                    while ((z > a) && ((nome.Port.CellsAt(toks, z - 3) == Csstokens.CtWhitespace()) || (nome.Port.CellsAt(toks, z - 3) == Csstokens.CtComment()))) {
+                        z -= 3;
+                    }
+                    if (kind == 8) {
+                        nome.Port.Cells shadow = nome.Port.NewCells();
+                        int argFrom = nome.Port.CellsAt(toks, p + 4);
+                        int argEnd = nome.Port.CellsAt(toks, end + 1);
+                        if (Shadowvalue.SvTextRead(t, argFrom, argEnd, 0, current, context, shadow) == 0) {
+                            nome.Port.CellsDrop(@out, 0);
+                            return 0;
+                        }
+                        if (nome.Port.CellsLen(shadow) == 0) {
+                            amount = 0;
+                        } else {
+                            if (nome.Port.CellsLen(shadow) != 7) {
+                                nome.Port.CellsDrop(@out, 0);
+                                return 0;
+                            }
+                            dx = nome.Port.CellsAt(shadow, 2);
+                            dy = nome.Port.CellsAt(shadow, 3);
+                            amount = Lu.LuAdd(nome.Port.CellsAt(shadow, 4), nome.Port.CellsAt(shadow, 4));
+                            color = nome.Port.CellsAt(shadow, 6);
+                        }
+                    } else if (a < z) {
+                        int sort = Cssvalues.AbsLength(prog, ops, stack, context, t, toks, a, z);
+                        int value = 0;
+                        if (nome.Port.CellsLen(stack) < 3) {
+                            nome.Port.CellsDrop(@out, 0);
+                            return 0;
+                        }
+                        value = Cssvalues.MathValue(stack);
+                        if (kind == 9) {
+                            if ((value < 0) || ((sort != Cssvalues.EvLength()) && ((sort != Cssvalues.EvNumber()) || (value != 0)))) {
+                                nome.Port.CellsDrop(@out, 0);
+                                return 0;
+                            }
+                            amount = value;
+                        } else if (kind == 3) {
+                            if ((sort != Cssvalues.EvAngle()) && ((sort != Cssvalues.EvNumber()) || (value != 0))) {
+                                nome.Port.CellsDrop(@out, 0);
+                                return 0;
+                            }
+                            amount = Cssvalues.MathAngle64(stack, 1);
+                        } else {
+                            if (((sort != Cssvalues.EvNumber()) && (sort != Cssvalues.EvPercent())) || (value < 0)) {
+                                nome.Port.CellsDrop(@out, 0);
+                                return 0;
+                            }
+                            long divisor = (long) 1000000;
+                            amount = (int) (((((long) value) * ((long) 65536)) + (divisor / ((long) 2))) / divisor);
+                        }
+                    } else if ((kind == 3) || (kind == 9)) {
                         amount = 0;
-                    } else {
-                        if (nome.Port.CellsLen(shadow) != 7) {
-                            nome.Port.CellsDrop(@out, 0);
-                            return 0;
-                        }
-                        dx = nome.Port.CellsAt(shadow, 2);
-                        dy = nome.Port.CellsAt(shadow, 3);
-                        amount = Lu.LuAdd(nome.Port.CellsAt(shadow, 4), nome.Port.CellsAt(shadow, 4));
-                        color = nome.Port.CellsAt(shadow, 6);
                     }
-                } else if (a < z) {
-                    int sort = Cssvalues.AbsLength(prog, ops, stack, context, t, toks, a, z);
-                    int value = 0;
-                    if (nome.Port.CellsLen(stack) < 3) {
+                    if (((kind == 0) || (kind == 1)) || ((kind == 4) || (kind == 7))) {
+                        if (amount > 65536) {
+                            amount = 65536;
+                        }
+                    }
+                    if (nome.Port.CellsLen(@out) >= 320) {
                         nome.Port.CellsDrop(@out, 0);
                         return 0;
                     }
-                    value = Cssvalues.MathValue(stack);
-                    if (kind == 9) {
-                        if ((value < 0) || ((sort != Cssvalues.EvLength()) && ((sort != Cssvalues.EvNumber()) || (value != 0)))) {
-                            nome.Port.CellsDrop(@out, 0);
-                            return 0;
-                        }
-                        amount = value;
-                    } else if (kind == 3) {
-                        if ((sort != Cssvalues.EvAngle()) && ((sort != Cssvalues.EvNumber()) || (value != 0))) {
-                            nome.Port.CellsDrop(@out, 0);
-                            return 0;
-                        }
-                        amount = Cssvalues.MathAngle64(stack, 1);
-                    } else {
-                        if (((sort != Cssvalues.EvNumber()) && (sort != Cssvalues.EvPercent())) || (value < 0)) {
-                            nome.Port.CellsDrop(@out, 0);
-                            return 0;
-                        }
-                        long divisor = (long) 1000000;
-                        amount = (int) (((((long) value) * ((long) 65536)) + (divisor / ((long) 2))) / divisor);
-                    }
-                } else if ((kind == 3) || (kind == 9)) {
-                    amount = 0;
+                    nome.Port.CellsPush(@out, kind);
+                    nome.Port.CellsPush(@out, amount);
+                    nome.Port.CellsPush(@out, dx);
+                    nome.Port.CellsPush(@out, dy);
+                    nome.Port.CellsPush(@out, color);
+                    p = end + 3;
                 }
-                if (((kind == 0) || (kind == 1)) || ((kind == 4) || (kind == 7))) {
-                    if (amount > 65536) {
-                        amount = 65536;
-                    }
-                }
-                if (nome.Port.CellsLen(@out) >= 320) {
-                    nome.Port.CellsDrop(@out, 0);
-                    return 0;
-                }
-                nome.Port.CellsPush(@out, kind);
-                nome.Port.CellsPush(@out, amount);
-                nome.Port.CellsPush(@out, dx);
-                nome.Port.CellsPush(@out, dy);
-                nome.Port.CellsPush(@out, color);
-                p = end + 3;
             }
         }
         return 1;
@@ -215,7 +277,33 @@ public static class Filtervalue {
     public static int FvBackdropRecord() {
         return 10;
     }
-    internal static int FvBuildBox(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, int el, int box, int field, int effect, nome.Port.Cells program, nome.Port.Cells ctx, nome.Port.Cells rgba, nome.Port.Cells merged) {
+    public static int FvGraphRecord() {
+        // B19: five cells of a compiled url() graph.
+        return 11;
+    }
+    internal static int FvTarget(byte[] t, int from, int to, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text) {
+        // B19: the element a local `url(#id)` names; -1 for a reference to
+        // another document, which nome does not fetch for a filter.
+        nome.Port.Bytes raw = nome.Port.NewBytes();
+        int p = from;
+        while (p < to) {
+            nome.Port.BytesPush(raw, nome.Port.BlobU8(t, p));
+            p += 1;
+        }
+        byte[] b = nome.Port.BytesBlob(raw);
+        int q = 4;
+        if (nome.Port.BlobLen(b) < 5) {
+            return -1;
+        }
+        while ((q < nome.Port.BlobLen(b)) && (((nome.Port.BlobU8(b, q) == 32) || (nome.Port.BlobU8(b, q) == 9)) || ((nome.Port.BlobU8(b, q) == 34) || (nome.Port.BlobU8(b, q) == 39)))) {
+            q += 1;
+        }
+        if ((q >= nome.Port.BlobLen(b)) || (nome.Port.BlobU8(b, q) != 35)) {
+            return -1;
+        }
+        return Svggradient.GrFind(nodes, attrs, text, b);
+    }
+    internal static int FvBuildBox(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, int el, int box, int field, int effect, nome.Port.Cells program, nome.Port.Cells ctx, nome.Port.Cells rgba, nome.Port.Cells merged, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells sstyles, nome.Port.Cells svalues) {
         if (Shadowvalue.SvActive(t, rows, el, field) == 0) {
             return 0;
         }
@@ -232,16 +320,59 @@ public static class Filtervalue {
         if (FvRead(t, from, to, current, ctx, program) == 0) {
             return 0;
         }
+        nome.Port.Cells graphs = nome.Port.NewCells();
         int q = 0;
+        // B19: a url() is compiled here, against the document's SVG
+        // cascade, and resolved against the fragment's box at paint time.
+        if (FvGraphs(program) > 0) {
+            if (field == Usedtext.UsBackdropFilter()) {
+                return 0;
+            }
+            if (nome.Port.CellsLen(sstyles) == 0) {
+                Svgstyle.SsBuild(nodes, attrs, text, 0, sstyles, svalues);
+            }
+            while (q < nome.Port.CellsLen(program)) {
+                if (nome.Port.CellsAt(program, q) == 10) {
+                    int target = FvTarget(t, nome.Port.CellsAt(program, q + 1), nome.Port.CellsAt(program, q + 2), nodes, attrs, text);
+                    nome.Port.Cells u = nome.Port.NewCells();
+                    if (target < 0) {
+                        return 0;
+                    }
+                    if (Svgfilter.SfCompile(nodes, attrs, text, sstyles, svalues, target, vw * 16, vh * 16, u) == 0) {
+                        return 0;
+                    }
+                    nome.Port.CellsSet(program, q + 1, nome.Port.CellsLen(u));
+                    nome.Port.CellsSet(program, q + 2, 0);
+                    FvCopy(u, 0, nome.Port.CellsLen(u), graphs);
+                }
+                q += 5;
+            }
+            q = 0;
+        }
         while (q < nome.Port.CellsLen(program)) {
             nome.Port.CellsPush(merged, box);
             nome.Port.CellsPush(merged, effect);
             FvCopy(program, q, q + 5, merged);
             q += 5;
         }
+        q = 0;
+        while (q < nome.Port.CellsLen(graphs)) {
+            int k = 0;
+            nome.Port.CellsPush(merged, box);
+            nome.Port.CellsPush(merged, FvGraphRecord());
+            while (k < 5) {
+                if ((q + k) < nome.Port.CellsLen(graphs)) {
+                    nome.Port.CellsPush(merged, nome.Port.CellsAt(graphs, q + k));
+                } else {
+                    nome.Port.CellsPush(merged, 0);
+                }
+                k += 1;
+            }
+            q += 5;
+        }
         return 1;
     }
-    public static int FvBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells radii) {
+    public static int FvBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells radii) {
         int filter = FvEnabledSlot(rows, Usedtext.UsFilter());
         int backdrop = FvEnabledSlot(rows, Usedtext.UsBackdropFilter());
         if ((filter == 0) && (backdrop == 0)) {
@@ -252,6 +383,8 @@ public static class Filtervalue {
         nome.Port.Cells program = nome.Port.NewCells();
         nome.Port.Cells ctx = nome.Port.NewCells();
         nome.Port.Cells rgba = nome.Port.NewCells();
+        nome.Port.Cells sstyles = nome.Port.NewCells();
+        nome.Port.Cells svalues = nome.Port.NewCells();
         int old = start;
         int oldEnd = nome.Port.CellsLen(radii);
         int b = 0;
@@ -267,10 +400,10 @@ public static class Filtervalue {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             if ((el >= 0) && (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkText())) {
                 if (filter == 1) {
-                    FvBuildBox(t, rows, sizes, root, vw, vh, el, b, Usedtext.UsFilter(), 4, program, ctx, rgba, merged);
+                    FvBuildBox(t, rows, sizes, root, vw, vh, el, b, Usedtext.UsFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
                 }
                 if (backdrop == 1) {
-                    FvBuildBox(t, rows, sizes, root, vw, vh, el, b, Usedtext.UsBackdropFilter(), FvBackdropRecord(), program, ctx, rgba, merged);
+                    FvBuildBox(t, rows, sizes, root, vw, vh, el, b, Usedtext.UsBackdropFilter(), FvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
                 }
             }
             b += 1;
@@ -291,12 +424,21 @@ public static class Filtervalue {
         FvCopy(program, 0, nome.Port.CellsLen(program), tape);
         return 0;
     }
+    public static int FvPushTail(nome.Port.Cells program, nome.Port.Cells tail, nome.Port.Cells tape) {
+        // B19: the instructions, then the resolved graphs their kind-10 entries name.
+        nome.Port.CellsPush(tape, 47);
+        nome.Port.CellsPush(tape, 1 + nome.Port.CellsLen(program) + nome.Port.CellsLen(tail));
+        nome.Port.CellsPush(tape, nome.Port.CellsLen(program) / 5);
+        FvCopy(program, 0, nome.Port.CellsLen(program), tape);
+        FvCopy(tail, 0, nome.Port.CellsLen(tail), tape);
+        return 0;
+    }
     public static int FvPop(nome.Port.Cells tape) {
         nome.Port.CellsPush(tape, 48);
         nome.Port.CellsPush(tape, 0);
         return 0;
     }
-    public static int FvPushBox(nome.Port.Cells radii, int box, nome.Port.Cells tape) {
+    public static int FvPushBox(nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells tape) {
         if (Shadowvalue.SvHas(radii, box, 4) == 0) {
             return 0;
         }
@@ -304,6 +446,8 @@ public static class Filtervalue {
         int last = Shadowvalue.SvLast(radii, box);
         int first = last;
         nome.Port.Cells program = nome.Port.NewCells();
+        nome.Port.Cells stream = nome.Port.NewCells();
+        nome.Port.Cells tail = nome.Port.NewCells();
         while ((first >= start) && (nome.Port.CellsAt(radii, first) == box)) {
             first -= 7;
         }
@@ -312,9 +456,42 @@ public static class Filtervalue {
             if (nome.Port.CellsAt(radii, first + 1) == 4) {
                 FvCopy(radii, first + 2, first + 7, program);
             }
+            if (nome.Port.CellsAt(radii, first + 1) == FvGraphRecord()) {
+                FvCopy(radii, first + 2, first + 7, stream);
+            }
             first += 7;
         }
-        FvPush(program, tape);
+        if (FvGraphs(program) == 0) {
+            return FvPush(program, tape) + 1;
+        }
+        // B19: the HTML user space has its origin at the border box (1/1024 px).
+        int q = 0;
+        int s = 0;
+        while (q < nome.Port.CellsLen(program)) {
+            if (nome.Port.CellsAt(program, q) == 10) {
+                int size = nome.Port.CellsAt(program, q + 1);
+                nome.Port.Cells u = nome.Port.NewCells();
+                nome.Port.Cells r = nome.Port.NewCells();
+                FvCopy(stream, s, s + size, u);
+                s += size;
+                if (size == 0) {
+                    nome.Port.CellsSet(program, q + 1, 0);
+                } else {
+                    int status = Svgfilter.SfResolve(u, x * 16, y * 16, x * 16, y * 16, w * 16, h * 16, 0, 0, r);
+                    if (status == 1) {
+                        nome.Port.CellsSet(program, q + 1, nome.Port.CellsLen(r));
+                        FvCopy(r, 0, nome.Port.CellsLen(r), tail);
+                    } else if (status == 0) {
+                        nome.Port.CellsSet(program, q + 1, 0);
+                    } else {
+                        nome.Port.CellsSet(program, q, 7);
+                        nome.Port.CellsSet(program, q + 1, 65536);
+                    }
+                }
+            }
+            q += 5;
+        }
+        FvPushTail(program, tail, tape);
         return 1;
     }
     public static int FvPutBackdrop(nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells tape) {

@@ -48,6 +48,44 @@ public final class Filtervalue {
         }
         return -1;
     }
+    public static int fvUrlName(byte[] t, int from, int to) {
+        // B19: `url(` with a quoted reference is a function token named url.
+        int p = from;
+        int k = 0;
+        while (p < to) {
+            int c = Kwtable.kwFold(Csstokens.nameCp(t, p, to));
+            if ((k == 0) && (c != 117)) {
+                return 0;
+            }
+            if ((k == 1) && (c != 114)) {
+                return 0;
+            }
+            if ((k == 2) && (c != 108)) {
+                return 0;
+            }
+            if (k > 2) {
+                return 0;
+            }
+            p = Csstokens.nameNext(t, p, to);
+            k += 1;
+        }
+        if (k == 3) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int fvGraphs(nome.Port.Cells program) {
+        // B19: how many url() references (kind 10) a program holds.
+        int q = 0;
+        int n = 0;
+        while (q < nome.Port.cellsLen(program)) {
+            if (nome.Port.cellsAt(program, q) == 10) {
+                n += 1;
+            }
+            q += 5;
+        }
+        return n;
+    }
     public static int fvActive(byte[] t, nome.Port.Cells rows, int el) {
         if (el < 0) {
             return 0;
@@ -97,6 +135,17 @@ public final class Filtervalue {
         while (p < nome.Port.cellsLen(toks)) {
             if ((nome.Port.cellsAt(toks, p) == Csstokens.ctWhitespace()) || (nome.Port.cellsAt(toks, p) == Csstokens.ctComment())) {
                 p += 3;
+            } else if (nome.Port.cellsAt(toks, p) == Csstokens.ctUrl()) {
+                if (nome.Port.cellsLen(out) >= 320) {
+                    nome.Port.cellsDrop(out, 0);
+                    return 0;
+                }
+                nome.Port.cellsPush(out, 10);
+                nome.Port.cellsPush(out, nome.Port.cellsAt(toks, p + 1));
+                nome.Port.cellsPush(out, nome.Port.cellsAt(toks, p + 1) + nome.Port.cellsAt(toks, p + 2));
+                nome.Port.cellsPush(out, 0);
+                nome.Port.cellsPush(out, 0);
+                p += 3;
             } else {
                 if (nome.Port.cellsAt(toks, p) != Csstokens.ctFunction()) {
                     nome.Port.cellsDrop(out, 0);
@@ -125,89 +174,102 @@ public final class Filtervalue {
                     nome.Port.cellsDrop(out, 0);
                     return 0;
                 }
-                int kind = fvKind(t, tokenFrom, nameEnd);
-                int a = p + 3;
-                int z = end;
-                int amount = 65536;
-                int dx = 0;
-                int dy = 0;
-                int color = 0;
-                if (kind < 0) {
-                    nome.Port.cellsDrop(out, 0);
-                    return 0;
-                }
-                while ((a < z) && ((nome.Port.cellsAt(toks, a) == Csstokens.ctWhitespace()) || (nome.Port.cellsAt(toks, a) == Csstokens.ctComment()))) {
-                    a += 3;
-                }
-                while ((z > a) && ((nome.Port.cellsAt(toks, z - 3) == Csstokens.ctWhitespace()) || (nome.Port.cellsAt(toks, z - 3) == Csstokens.ctComment()))) {
-                    z -= 3;
-                }
-                if (kind == 8) {
-                    nome.Port.Cells shadow = nome.Port.newCells();
-                    int argFrom = nome.Port.cellsAt(toks, p + 4);
-                    int argEnd = nome.Port.cellsAt(toks, end + 1);
-                    if (Shadowvalue.svTextRead(t, argFrom, argEnd, 0, current, context, shadow) == 0) {
+                if (fvUrlName(t, tokenFrom, nameEnd) == 1) {
+                    if (nome.Port.cellsLen(out) >= 320) {
                         nome.Port.cellsDrop(out, 0);
                         return 0;
                     }
-                    if (nome.Port.cellsLen(shadow) == 0) {
+                    nome.Port.cellsPush(out, 10);
+                    nome.Port.cellsPush(out, tokenFrom);
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(toks, end + 1) + 1);
+                    nome.Port.cellsPush(out, 0);
+                    nome.Port.cellsPush(out, 0);
+                    p = end + 3;
+                } else {
+                    int kind = fvKind(t, tokenFrom, nameEnd);
+                    int a = p + 3;
+                    int z = end;
+                    int amount = 65536;
+                    int dx = 0;
+                    int dy = 0;
+                    int color = 0;
+                    if (kind < 0) {
+                        nome.Port.cellsDrop(out, 0);
+                        return 0;
+                    }
+                    while ((a < z) && ((nome.Port.cellsAt(toks, a) == Csstokens.ctWhitespace()) || (nome.Port.cellsAt(toks, a) == Csstokens.ctComment()))) {
+                        a += 3;
+                    }
+                    while ((z > a) && ((nome.Port.cellsAt(toks, z - 3) == Csstokens.ctWhitespace()) || (nome.Port.cellsAt(toks, z - 3) == Csstokens.ctComment()))) {
+                        z -= 3;
+                    }
+                    if (kind == 8) {
+                        nome.Port.Cells shadow = nome.Port.newCells();
+                        int argFrom = nome.Port.cellsAt(toks, p + 4);
+                        int argEnd = nome.Port.cellsAt(toks, end + 1);
+                        if (Shadowvalue.svTextRead(t, argFrom, argEnd, 0, current, context, shadow) == 0) {
+                            nome.Port.cellsDrop(out, 0);
+                            return 0;
+                        }
+                        if (nome.Port.cellsLen(shadow) == 0) {
+                            amount = 0;
+                        } else {
+                            if (nome.Port.cellsLen(shadow) != 7) {
+                                nome.Port.cellsDrop(out, 0);
+                                return 0;
+                            }
+                            dx = nome.Port.cellsAt(shadow, 2);
+                            dy = nome.Port.cellsAt(shadow, 3);
+                            amount = Lu.luAdd(nome.Port.cellsAt(shadow, 4), nome.Port.cellsAt(shadow, 4));
+                            color = nome.Port.cellsAt(shadow, 6);
+                        }
+                    } else if (a < z) {
+                        int sort = Cssvalues.absLength(prog, ops, stack, context, t, toks, a, z);
+                        int value = 0;
+                        if (nome.Port.cellsLen(stack) < 3) {
+                            nome.Port.cellsDrop(out, 0);
+                            return 0;
+                        }
+                        value = Cssvalues.mathValue(stack);
+                        if (kind == 9) {
+                            if ((value < 0) || ((sort != Cssvalues.evLength()) && ((sort != Cssvalues.evNumber()) || (value != 0)))) {
+                                nome.Port.cellsDrop(out, 0);
+                                return 0;
+                            }
+                            amount = value;
+                        } else if (kind == 3) {
+                            if ((sort != Cssvalues.evAngle()) && ((sort != Cssvalues.evNumber()) || (value != 0))) {
+                                nome.Port.cellsDrop(out, 0);
+                                return 0;
+                            }
+                            amount = Cssvalues.mathAngle64(stack, 1);
+                        } else {
+                            if (((sort != Cssvalues.evNumber()) && (sort != Cssvalues.evPercent())) || (value < 0)) {
+                                nome.Port.cellsDrop(out, 0);
+                                return 0;
+                            }
+                            long divisor = (long) 1000000;
+                            amount = (int) (((((long) value) * ((long) 65536)) + (divisor / ((long) 2))) / divisor);
+                        }
+                    } else if ((kind == 3) || (kind == 9)) {
                         amount = 0;
-                    } else {
-                        if (nome.Port.cellsLen(shadow) != 7) {
-                            nome.Port.cellsDrop(out, 0);
-                            return 0;
-                        }
-                        dx = nome.Port.cellsAt(shadow, 2);
-                        dy = nome.Port.cellsAt(shadow, 3);
-                        amount = Lu.luAdd(nome.Port.cellsAt(shadow, 4), nome.Port.cellsAt(shadow, 4));
-                        color = nome.Port.cellsAt(shadow, 6);
                     }
-                } else if (a < z) {
-                    int sort = Cssvalues.absLength(prog, ops, stack, context, t, toks, a, z);
-                    int value = 0;
-                    if (nome.Port.cellsLen(stack) < 3) {
+                    if (((kind == 0) || (kind == 1)) || ((kind == 4) || (kind == 7))) {
+                        if (amount > 65536) {
+                            amount = 65536;
+                        }
+                    }
+                    if (nome.Port.cellsLen(out) >= 320) {
                         nome.Port.cellsDrop(out, 0);
                         return 0;
                     }
-                    value = Cssvalues.mathValue(stack);
-                    if (kind == 9) {
-                        if ((value < 0) || ((sort != Cssvalues.evLength()) && ((sort != Cssvalues.evNumber()) || (value != 0)))) {
-                            nome.Port.cellsDrop(out, 0);
-                            return 0;
-                        }
-                        amount = value;
-                    } else if (kind == 3) {
-                        if ((sort != Cssvalues.evAngle()) && ((sort != Cssvalues.evNumber()) || (value != 0))) {
-                            nome.Port.cellsDrop(out, 0);
-                            return 0;
-                        }
-                        amount = Cssvalues.mathAngle64(stack, 1);
-                    } else {
-                        if (((sort != Cssvalues.evNumber()) && (sort != Cssvalues.evPercent())) || (value < 0)) {
-                            nome.Port.cellsDrop(out, 0);
-                            return 0;
-                        }
-                        long divisor = (long) 1000000;
-                        amount = (int) (((((long) value) * ((long) 65536)) + (divisor / ((long) 2))) / divisor);
-                    }
-                } else if ((kind == 3) || (kind == 9)) {
-                    amount = 0;
+                    nome.Port.cellsPush(out, kind);
+                    nome.Port.cellsPush(out, amount);
+                    nome.Port.cellsPush(out, dx);
+                    nome.Port.cellsPush(out, dy);
+                    nome.Port.cellsPush(out, color);
+                    p = end + 3;
                 }
-                if (((kind == 0) || (kind == 1)) || ((kind == 4) || (kind == 7))) {
-                    if (amount > 65536) {
-                        amount = 65536;
-                    }
-                }
-                if (nome.Port.cellsLen(out) >= 320) {
-                    nome.Port.cellsDrop(out, 0);
-                    return 0;
-                }
-                nome.Port.cellsPush(out, kind);
-                nome.Port.cellsPush(out, amount);
-                nome.Port.cellsPush(out, dx);
-                nome.Port.cellsPush(out, dy);
-                nome.Port.cellsPush(out, color);
-                p = end + 3;
             }
         }
         return 1;
@@ -215,7 +277,33 @@ public final class Filtervalue {
     public static int fvBackdropRecord() {
         return 10;
     }
-    public static int fvBuildBox(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, int el, int box, int field, int effect, nome.Port.Cells program, nome.Port.Cells ctx, nome.Port.Cells rgba, nome.Port.Cells merged) {
+    public static int fvGraphRecord() {
+        // B19: five cells of a compiled url() graph.
+        return 11;
+    }
+    public static int fvTarget(byte[] t, int from, int to, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text) {
+        // B19: the element a local `url(#id)` names; -1 for a reference to
+        // another document, which nome does not fetch for a filter.
+        nome.Port.Bytes raw = nome.Port.newBytes();
+        int p = from;
+        while (p < to) {
+            nome.Port.bytesPush(raw, nome.Port.blobU8(t, p));
+            p += 1;
+        }
+        byte[] b = nome.Port.bytesBlob(raw);
+        int q = 4;
+        if (nome.Port.blobLen(b) < 5) {
+            return -1;
+        }
+        while ((q < nome.Port.blobLen(b)) && (((nome.Port.blobU8(b, q) == 32) || (nome.Port.blobU8(b, q) == 9)) || ((nome.Port.blobU8(b, q) == 34) || (nome.Port.blobU8(b, q) == 39)))) {
+            q += 1;
+        }
+        if ((q >= nome.Port.blobLen(b)) || (nome.Port.blobU8(b, q) != 35)) {
+            return -1;
+        }
+        return Svggradient.grFind(nodes, attrs, text, b);
+    }
+    public static int fvBuildBox(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, int el, int box, int field, int effect, nome.Port.Cells program, nome.Port.Cells ctx, nome.Port.Cells rgba, nome.Port.Cells merged, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells sstyles, nome.Port.Cells svalues) {
         if (Shadowvalue.svActive(t, rows, el, field) == 0) {
             return 0;
         }
@@ -232,16 +320,59 @@ public final class Filtervalue {
         if (fvRead(t, from, to, current, ctx, program) == 0) {
             return 0;
         }
+        nome.Port.Cells graphs = nome.Port.newCells();
         int q = 0;
+        // B19: a url() is compiled here, against the document's SVG
+        // cascade, and resolved against the fragment's box at paint time.
+        if (fvGraphs(program) > 0) {
+            if (field == Usedtext.usBackdropFilter()) {
+                return 0;
+            }
+            if (nome.Port.cellsLen(sstyles) == 0) {
+                Svgstyle.ssBuild(nodes, attrs, text, 0, sstyles, svalues);
+            }
+            while (q < nome.Port.cellsLen(program)) {
+                if (nome.Port.cellsAt(program, q) == 10) {
+                    int target = fvTarget(t, nome.Port.cellsAt(program, q + 1), nome.Port.cellsAt(program, q + 2), nodes, attrs, text);
+                    nome.Port.Cells u = nome.Port.newCells();
+                    if (target < 0) {
+                        return 0;
+                    }
+                    if (Svgfilter.sfCompile(nodes, attrs, text, sstyles, svalues, target, vw * 16, vh * 16, u) == 0) {
+                        return 0;
+                    }
+                    nome.Port.cellsSet(program, q + 1, nome.Port.cellsLen(u));
+                    nome.Port.cellsSet(program, q + 2, 0);
+                    fvCopy(u, 0, nome.Port.cellsLen(u), graphs);
+                }
+                q += 5;
+            }
+            q = 0;
+        }
         while (q < nome.Port.cellsLen(program)) {
             nome.Port.cellsPush(merged, box);
             nome.Port.cellsPush(merged, effect);
             fvCopy(program, q, q + 5, merged);
             q += 5;
         }
+        q = 0;
+        while (q < nome.Port.cellsLen(graphs)) {
+            int k = 0;
+            nome.Port.cellsPush(merged, box);
+            nome.Port.cellsPush(merged, fvGraphRecord());
+            while (k < 5) {
+                if ((q + k) < nome.Port.cellsLen(graphs)) {
+                    nome.Port.cellsPush(merged, nome.Port.cellsAt(graphs, q + k));
+                } else {
+                    nome.Port.cellsPush(merged, 0);
+                }
+                k += 1;
+            }
+            q += 5;
+        }
         return 1;
     }
-    public static int fvBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells radii) {
+    public static int fvBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells radii) {
         int filter = fvEnabledSlot(rows, Usedtext.usFilter());
         int backdrop = fvEnabledSlot(rows, Usedtext.usBackdropFilter());
         if ((filter == 0) && (backdrop == 0)) {
@@ -252,6 +383,8 @@ public final class Filtervalue {
         nome.Port.Cells program = nome.Port.newCells();
         nome.Port.Cells ctx = nome.Port.newCells();
         nome.Port.Cells rgba = nome.Port.newCells();
+        nome.Port.Cells sstyles = nome.Port.newCells();
+        nome.Port.Cells svalues = nome.Port.newCells();
         int old = start;
         int oldEnd = nome.Port.cellsLen(radii);
         int b = 0;
@@ -267,10 +400,10 @@ public final class Filtervalue {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkText())) {
                 if (filter == 1) {
-                    fvBuildBox(t, rows, sizes, root, vw, vh, el, b, Usedtext.usFilter(), 4, program, ctx, rgba, merged);
+                    fvBuildBox(t, rows, sizes, root, vw, vh, el, b, Usedtext.usFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
                 }
                 if (backdrop == 1) {
-                    fvBuildBox(t, rows, sizes, root, vw, vh, el, b, Usedtext.usBackdropFilter(), fvBackdropRecord(), program, ctx, rgba, merged);
+                    fvBuildBox(t, rows, sizes, root, vw, vh, el, b, Usedtext.usBackdropFilter(), fvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
                 }
             }
             b += 1;
@@ -291,12 +424,21 @@ public final class Filtervalue {
         fvCopy(program, 0, nome.Port.cellsLen(program), tape);
         return 0;
     }
+    public static int fvPushTail(nome.Port.Cells program, nome.Port.Cells tail, nome.Port.Cells tape) {
+        // B19: the instructions, then the resolved graphs their kind-10 entries name.
+        nome.Port.cellsPush(tape, 47);
+        nome.Port.cellsPush(tape, 1 + nome.Port.cellsLen(program) + nome.Port.cellsLen(tail));
+        nome.Port.cellsPush(tape, nome.Port.cellsLen(program) / 5);
+        fvCopy(program, 0, nome.Port.cellsLen(program), tape);
+        fvCopy(tail, 0, nome.Port.cellsLen(tail), tape);
+        return 0;
+    }
     public static int fvPop(nome.Port.Cells tape) {
         nome.Port.cellsPush(tape, 48);
         nome.Port.cellsPush(tape, 0);
         return 0;
     }
-    public static int fvPushBox(nome.Port.Cells radii, int box, nome.Port.Cells tape) {
+    public static int fvPushBox(nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells tape) {
         if (Shadowvalue.svHas(radii, box, 4) == 0) {
             return 0;
         }
@@ -304,6 +446,8 @@ public final class Filtervalue {
         int last = Shadowvalue.svLast(radii, box);
         int first = last;
         nome.Port.Cells program = nome.Port.newCells();
+        nome.Port.Cells stream = nome.Port.newCells();
+        nome.Port.Cells tail = nome.Port.newCells();
         while ((first >= start) && (nome.Port.cellsAt(radii, first) == box)) {
             first -= 7;
         }
@@ -312,9 +456,42 @@ public final class Filtervalue {
             if (nome.Port.cellsAt(radii, first + 1) == 4) {
                 fvCopy(radii, first + 2, first + 7, program);
             }
+            if (nome.Port.cellsAt(radii, first + 1) == fvGraphRecord()) {
+                fvCopy(radii, first + 2, first + 7, stream);
+            }
             first += 7;
         }
-        fvPush(program, tape);
+        if (fvGraphs(program) == 0) {
+            return fvPush(program, tape) + 1;
+        }
+        // B19: the HTML user space has its origin at the border box (1/1024 px).
+        int q = 0;
+        int s = 0;
+        while (q < nome.Port.cellsLen(program)) {
+            if (nome.Port.cellsAt(program, q) == 10) {
+                int size = nome.Port.cellsAt(program, q + 1);
+                nome.Port.Cells u = nome.Port.newCells();
+                nome.Port.Cells r = nome.Port.newCells();
+                fvCopy(stream, s, s + size, u);
+                s += size;
+                if (size == 0) {
+                    nome.Port.cellsSet(program, q + 1, 0);
+                } else {
+                    int status = Svgfilter.sfResolve(u, x * 16, y * 16, x * 16, y * 16, w * 16, h * 16, 0, 0, r);
+                    if (status == 1) {
+                        nome.Port.cellsSet(program, q + 1, nome.Port.cellsLen(r));
+                        fvCopy(r, 0, nome.Port.cellsLen(r), tail);
+                    } else if (status == 0) {
+                        nome.Port.cellsSet(program, q + 1, 0);
+                    } else {
+                        nome.Port.cellsSet(program, q, 7);
+                        nome.Port.cellsSet(program, q + 1, 65536);
+                    }
+                }
+            }
+            q += 5;
+        }
+        fvPushTail(program, tail, tape);
         return 1;
     }
     public static int fvPutBackdrop(nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells tape) {

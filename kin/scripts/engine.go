@@ -15704,6 +15704,109 @@ func main() {
 			fmt.Sprint(strings.Contains(ops(b17("100", "100", `><clipPath id="c"><rect width="50" height="50"/></clipPath><rect width="80" height="80" fill="#00ff00" clip-path="url(#c)"/>`)), "0 0.99609375 0 rg")), "true")
 	}
 
+	// B19: SVG filter graphs (Filter Effects 1 §7-§15). A graph that only
+	// floods, offsets, stacks and clips is vector paint; anything else is the
+	// raster island, sampled at 96 dpi here (scale 1), whose samples are
+	// read back and checked against the spec's arithmetic.
+	{
+		b19raw := func(defs, body string) []byte {
+			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="200"><defs>` + defs + `</defs>` + body + `</svg>`
+			return nomeapi.New(nomeapi.NewConfig()).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+		}
+		ops := func(s string) string {
+			var out []string
+			for _, l := range strings.Split(s, "\n") {
+				if strings.HasSuffix(l, " rg") || l == "f" {
+					out = append(out, l)
+				}
+			}
+			return strings.Join(out, "|")
+		}
+		width := func(dict string) int {
+			m := regexp.MustCompile(`/Width (\d+)`).FindStringSubmatch(dict)
+			if m == nil {
+				return -1
+			}
+			n, _ := strconv.Atoi(m[1])
+			return n
+		}
+		// The island's colour and alpha at (x, y), or "none".
+		island := func(pdf []byte, x, y int) string {
+			colour, mask := splitImages(imagesOf(pdf))
+			if colour == nil || mask == nil {
+				return "none"
+			}
+			w := width(colour.dict)
+			if w <= 0 || (y*w+x)*3+2 >= len(colour.plain) || y*w+x >= len(mask.plain) {
+				return "out"
+			}
+			return fmt.Sprint(colour.plain[(y*w+x)*3], " ", colour.plain[(y*w+x)*3+1], " ", colour.plain[(y*w+x)*3+2], " a", mask.plain[y*w+x])
+		}
+		// The page's pixel at (x, y) from PNG output (the PDF keeps the
+		// unfiltered picture's form beside its variant, so its streams cannot say).
+		pixel := func(defs, body string, x, y int) string {
+			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="200"><defs>` + defs + `</defs>` + body + `</svg>`
+			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			img, err := png.Decode(bytes.NewReader(out))
+			if err != nil {
+				return "no png"
+			}
+			r, g, b, a := img.At(x, y).RGBA()
+			return fmt.Sprint(r>>8, " ", g>>8, " ", b>>8, " a", a>>8)
+		}
+		rect := `<rect x="20" y="20" width="100" height="100" fill="#ff0000" filter="url(#f)"/>`
+		check("svg b19: feFlood replaces the element's paint with a vector fill",
+			fmt.Sprint(strings.Contains(ops(string(readable(b19raw(`<filter id="f"><feFlood flood-color="#00ff00"/></filter>`, rect)))), "0 0.99609375 0 rg|f"), " ",
+				pixel(`<filter id="f"><feFlood flood-color="#00ff00"/></filter>`, rect, 60, 60)), "true 0 255 0 a255")
+		check("svg b19: feOffset moves the vector content (30px, 10px) and keeps it a path",
+			fmt.Sprint(strings.Contains(string(readable(b19raw(`<filter id="f"><feOffset dx="30" dy="10"/></filter>`, rect))), "1 0 0 1 22.5 7.5 cm"), len(imagesOf(b19raw(`<filter id="f"><feOffset dx="30" dy="10"/></filter>`, rect)))), "true 0")
+		check("svg b19: a reference to no element ignores the filter chain (§5)",
+			ops(string(readable(b19raw(``, `<rect x="20" y="20" width="100" height="100" fill="#ff0000" filter="url(#none)"/>`)))), "0.99609375 0 0 rg|f")
+		check("svg b19: a filter with no primitive does not render the element (§9.3)",
+			pixel(`<filter id="f"/>`, rect, 60, 60), "0 0 0 a0")
+		check("svg b19: a zero-width filter region does not render it either (§8)",
+			pixel(`<filter id="f" width="0"><feOffset/></filter>`, rect, 60, 60), "0 0 0 a0")
+		blur := b19raw(`<filter id="f"><feGaussianBlur stdDeviation="5"/></filter>`, rect)
+		colour, _ := splitImages(imagesOf(blur))
+		w := -1
+		if colour != nil {
+			w = width(colour.dict)
+		}
+		check("svg b19: feGaussianBlur is a raster island over the 120px filter region (-10%, 120%)", fmt.Sprint(w), "120")
+		check("svg b19: opaque at its centre", island(blur, 60, 60), "255 0 0 a255")
+		check("svg b19: transparent at the region's corner", island(blur, 0, 0), "0 0 0 a0")
+		srgb := ` color-interpolation-filters="sRGB"`
+		check("svg b19: feComposite arithmetic k2=k3=.5 of red over blue (§9.8)",
+			island(b19raw(`<filter id="f"`+srgb+`><feFlood flood-color="#ff0000" result="a"/><feFlood flood-color="#0000ff" result="b"/><feComposite in="a" in2="b" operator="arithmetic" k2=".5" k3=".5"/></filter>`, rect), 60, 60), "128 0 128 a255")
+		check("svg b19: feComposite in keeps A where B is (§9.8)",
+			island(b19raw(`<filter id="f"`+srgb+`><feFlood flood-color="#00ff00" flood-opacity=".5" result="a"/><feFlood flood-color="#0000ff" result="b"/><feComposite in="b" in2="a" operator="in"/></filter>`, rect), 60, 60), "0 0 255 a128")
+		check("svg b19: feColorMatrix swaps red into blue (§9.6)",
+			island(b19raw(`<filter id="f"`+srgb+`><feFlood flood-color="#ff0000"/><feColorMatrix values="0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0"/></filter>`, rect), 60, 60), "0 0 255 a255")
+		check("svg b19: feColorMatrix luminanceToAlpha of white is opaque black (§9.6)",
+			island(b19raw(`<filter id="f"`+srgb+`><feFlood flood-color="#ffffff"/><feColorMatrix type="luminanceToAlpha"/></filter>`, rect), 60, 60), "0 0 0 a255")
+		check("svg b19: feComponentTransfer table 0 .5 halves red in sRGB (§9.7)",
+			island(b19raw(`<filter id="f"`+srgb+`><feFlood flood-color="#ff0000"/><feComponentTransfer><feFuncR type="table" tableValues="0 .5"/></feComponentTransfer></filter>`, rect), 60, 60), "128 0 0 a255")
+		check("svg b19: and slope .5 works in linearRGB by default (§10): grey 128 to 93, not 64",
+			island(b19raw(`<filter id="f"><feFlood flood-color="#808080"/><feComponentTransfer><feFuncR type="linear" slope=".5"/></feComponentTransfer></filter>`, rect), 60, 60), "93 128 128 a255")
+		check("svg b19: feBlend multiply of blue over red is black (§9.5)",
+			island(b19raw(`<filter id="f"`+srgb+`><feFlood flood-color="#ff0000" result="a"/><feFlood flood-color="#0000ff"/><feBlend in2="a" mode="multiply"/></filter>`, rect), 60, 60), "0 0 0 a255")
+		check("svg b19: feMorphology dilate grows a 40px square by its radius (§9.17)",
+			island(b19raw(`<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><feMorphology operator="dilate" radius="5"/></filter>`, `<rect x="50" y="50" width="40" height="40" fill="#ff0000" filter="url(#f)"/>`), 46, 46), "255 0 0 a255")
+		check("svg b19: but not past it",
+			island(b19raw(`<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><feMorphology operator="dilate" radius="5"/></filter>`, `<rect x="50" y="50" width="40" height="40" fill="#ff0000" filter="url(#f)"/>`), 44, 44), "0 0 0 a0")
+		check("svg b19: feDropShadow draws a black shadow offset (10, 10) under the source (§9.13)",
+			island(b19raw(`<filter id="f"><feDropShadow dx="10" dy="10" stdDeviation="0.01"/></filter>`, rect), 115, 115), "0 0 0 a255")
+		check("svg b19: feTile repeats its input's subregion (§9.20)",
+			island(b19raw(`<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"`+srgb+`><feFlood flood-color="#00ff00" x="0" y="0" width="10" height="10"/><feTile/></filter>`, rect), 25, 5), "0 255 0 a255")
+		turb := `<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><feTurbulence baseFrequency=".05" numOctaves="2" seed="3"/></filter>`
+		t1, t2 := b19raw(turb, rect), b19raw(turb, rect)
+		check("svg b19: feTurbulence is deterministic and not empty (§9.21)",
+			fmt.Sprint(bytes.Equal(t1, t2), island(t1, 10, 10) != "none" && island(t1, 10, 10) != "0 0 0 a0"), "true true")
+		html := nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}div{width:100px;height:100px;background:#ff0000;filter:url(#f)}</style><svg width="0" height="0" style="position:absolute"><filter id="f"><feFlood flood-color="#00ff00"/></filter></svg><div></div>`, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+		check("svg b19: an HTML element's filter: url(#f) runs the graph on its border box",
+			ops(string(readable(html))), "0 0.99609375 0 rg|f")
+	}
+
 	// D1148 production SVG assertions, independent of the XML/path laws.
 	{
 		cfg := nomeapi.NewConfig()

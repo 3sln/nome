@@ -1,0 +1,835 @@
+;; B19: a resolved SVG filter graph (`nome.svgfilter`) evaluated on a raster
+;; island, the D1343 surface CSS blur already uses.
+;;
+;; THE GRID. The filter region of the element's user space is sampled at 96
+;; dpi of the space the island is placed in, times the element's transform
+;; scale (`fq-dpi`: the square root of the CTM's determinant, so a 1.5x SVG
+;; viewBox is sampled at 144 dpi), at most 2400 dpi and 4,194,304 pixels; past
+;; that the dpi steps down by tenths. Every primitive writes the same grid, so
+;; inputs line up without resampling; a subregion is rounded out to whole
+;; pixels and an offset to the nearest one. The island is premultiplied RGBA8
+;; in integer arithmetic only, so four hosts produce the same bytes.
+;;
+;; COLOUR SPACES (§10). Each primitive works in its color-interpolation-filters
+;; space; an input in the other one is converted pixel by pixel through one
+;; 256-entry table each way (`cv-srgb-to-linear`), unpremultiplied. The
+;; SourceGraphic is rasterised in sRGB and the result converted back to sRGB.
+;;
+;; BackgroundImage and BackgroundAlpha are transparent black: the backdrop of
+;; an isolation group is not captured for SVG filters. FillPaint and
+;; StrokePaint are the element's fill and stroke when those are plain colours,
+;; else transparent black. A primitive nome does not evaluate (type 0) is
+;; transparent black in its subregion.
+(ns nome.filtergraph
+ (:require [nome.lang :refer [I32 I64 i32 i64 Blobs Cells new-cells]]
+           [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop]]
+           [nome.svgfilter :refer [sf-magic sf-head sf-fixed sf-prim-size]]
+           [nome.rasterdl :refer [rdl-render]]
+           [nome.limits :refer [lk-charge-pixels]]
+           [nome.surface :refer [su-mul su-unpremul]]
+           [nome.blur :refer [bu-blur-axes]]
+           [nome.blend :refer [bl-blend]]
+           [nome.convert :refer [cv-srgb-to-linear cv-srgb-from-linear]]
+           [nome.shadowvalue :refer [sv-alpha]]
+           [nome.filtermath :refer [fm-component]]
+           [nome.displaylist :refer [dl-floor-div dl-op dl-next dl-arg dl-fill-colour dl-glyph-colour dl-put-fill dl-put-clip dl-put-unclip dl-put-owner dl-put-transform dl-put-untransform dl-put-group dl-put-ungroup]]
+           [nome.vectorpath :refer [vp-div]]
+           [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 fq-max-pixels [] (return 4194304))
+
+(defn ^I64 fq-isqrt [^I64 v]
+  (if (<= v (i64 0)) (return (i64 0)))
+  (let [^:mut ^I64 lo (i64 0) ^:mut ^I64 hi (i64 3037000499)]
+    (while (< lo hi)
+      (let [^I64 mid (quot (+ lo (+ hi (i64 1))) (i64 2))]
+        (if (<= (* mid mid) v) (set lo mid) (set hi (- mid (i64 1))))))
+    (return lo)))
+
+(defn ^:pub ^I32 fq-dpi [^Cells ctm]
+  (comment "96 dpi times the CTM's area scale, rounded; 1 to 2400.")
+  (let [^:mut ^I64 det (- (* (i64 (cells-at ctm 0)) (i64 (cells-at ctm 3)))
+                          (* (i64 (cells-at ctm 1)) (i64 (cells-at ctm 2))))]
+    (if (< det (i64 0)) (set det (- (i64 0) det)))
+    (let [^I64 s (fq-isqrt det) ^:mut ^I64 dpi (quot (+ (* s (i64 96)) (i64 32768)) (i64 65536))]
+      (if (< dpi (i64 1)) (set dpi (i64 1)))
+      (if (> dpi (i64 2400)) (set dpi (i64 2400)))
+      (return (i32 dpi)))))
+
+(defn ^I32 fq-floor [^I32 v ^I32 dpi]
+  (comment "A 1/1024 px coordinate to the pixel at or below it.")
+  (let [^I64 n (* (i64 v) (i64 dpi)) ^I64 d (i64 98304) ^:mut ^I64 q (quot n d)]
+    (if (and (< n (i64 0)) (!= (* q d) n)) (set q (- q (i64 1))))
+    (return (i32 q))))
+
+(defn ^I32 fq-ceil [^I32 v ^I32 dpi]
+  (return (- 0 (fq-floor (- 0 v) dpi))))
+
+(defn ^I32 fq-round [^I32 v ^I32 dpi]
+  (comment "A 1/1024 px length to whole pixels, half away from zero.")
+  (return (vp-div (* (i64 v) (i64 dpi)) (i64 98304))))
+
+(defn ^I32 fq-sigma [^I32 v ^I32 dpi]
+  (comment "A 1/1024 px standard deviation as `nome.blur`'s 1/64 pixels.")
+  (return (vp-div (* (i64 v) (i64 dpi)) (i64 1536))))
+
+(defn ^I32 fq-zero [^:mut ^Cells out ^I32 n]
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push out 0) (set i (+ i 1))))) (return 0))
+
+(defn ^I32 fq-copy [^Cells src ^I32 from ^I32 n ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push out (cells-at src (+ from i))) (set i (+ i 1))))) (return 0))
+
+(defn ^I32 fq-luts [^:mut ^Cells tolin ^:mut ^Cells fromlin]
+  (let [^:mut ^I32 i 0]
+    (while (< i 256)
+      (let [^I32 c (vp-div (* (i64 i) (i64 16777216)) (i64 255))
+            ^:mut ^I32 l (vp-div (* (i64 (cv-srgb-to-linear c)) (i64 255)) (i64 16777216))
+            ^:mut ^I32 s (vp-div (* (i64 (cv-srgb-from-linear c)) (i64 255)) (i64 16777216))]
+        (if (< l 0) (set l 0)) (if (> l 255) (set l 255))
+        (if (< s 0) (set s 0)) (if (> s 255) (set s 255))
+        (cells-push tolin l) (cells-push fromlin s) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 fq-space [^:mut ^Cells buf ^I32 from ^I32 to ^Cells tolin ^Cells fromlin]
+  (if (== from to) (return 0))
+  (let [^:mut ^I32 p 0]
+    (while (< p (cells-len buf))
+      (let [^I32 a (cells-at buf (+ p 3))]
+        (if (> a 0)
+          (let [^:mut ^I32 c 0]
+            (while (< c 3)
+              (let [^I32 u (su-unpremul (cells-at buf (+ p c)) a) ^:mut ^I32 v 0]
+                (if (== to 1) (set v (cells-at tolin u)) (set v (cells-at fromlin u)))
+                (cells-set buf (+ p c) (su-mul v a)) (set c (+ c 1))))))
+        (set p (+ p 4)))))
+  (return 0))
+
+(defn ^I32 fq-flood [^:mut ^Cells out ^I32 n ^I32 color ^I32 opacity ^I32 space ^Cells tolin ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1 ^I32 w]
+  (fq-zero out n)
+  (let [^I32 a (vp-div (* (i64 (sv-alpha color)) (i64 opacity)) (i64 65536))
+        ^:mut ^I32 r (fm-component color 0) ^:mut ^I32 g (fm-component color 1) ^:mut ^I32 b (fm-component color 2)
+        ^:mut ^I32 y y0]
+    (if (<= a 0) (return 0))
+    (if (== space 1) (do (set r (cells-at tolin r)) (set g (cells-at tolin g)) (set b (cells-at tolin b))))
+    (let [^I32 pr (su-mul r a) ^I32 pg (su-mul g a) ^I32 pb (su-mul b a)]
+      (while (< y y1)
+        (let [^:mut ^I32 x x0]
+          (while (< x x1)
+            (let [^I32 at (* (+ (* y w) x) 4)]
+              (cells-set out at pr) (cells-set out (+ at 1) pg) (cells-set out (+ at 2) pb) (cells-set out (+ at 3) a)
+              (set x (+ x 1))))
+          (set y (+ y 1))))))
+  (return 0))
+
+(defn ^I32 fq-input [^I32 code ^I32 space ^Cells results ^Cells spaces ^Cells sg ^Cells sa ^I32 fill ^I32 stroke
+                     ^I32 w ^I32 h ^Cells tolin ^Cells fromlin ^:mut ^Cells out]
+  (let [^I32 n (* (* w h) 4)]
+    (if (>= code 0)
+      (do (fq-copy results (* code n) n out) (fq-space out (cells-at spaces code) space tolin fromlin) (return 0)))
+    (if (== code -1) (do (fq-copy sg 0 n out) (fq-space out 0 space tolin fromlin) (return 0)))
+    (if (== code -2) (do (fq-copy sa 0 n out) (return 0)))
+    (if (and (== code -5) (< fill 0)) (return (fq-flood out n fill 65536 space tolin 0 0 w h w)))
+    (if (and (== code -6) (< stroke 0)) (return (fq-flood out n stroke 65536 space tolin 0 0 w h w)))
+    (fq-zero out n))
+  (return 0))
+
+(defn ^I32 fq-offset [^Cells a ^I32 w ^I32 h ^I32 dx ^I32 dy ^:mut ^Cells out]
+  (fq-zero out (* (* w h) 4))
+  (let [^:mut ^I32 y 0]
+    (while (< y h)
+      (let [^:mut ^I32 x 0 ^I32 sy (- y dy)]
+        (if (and (>= sy 0) (< sy h))
+          (while (< x w)
+            (let [^I32 sx (- x dx)]
+              (if (and (>= sx 0) (< sx w))
+                (let [^I32 to (* (+ (* y w) x) 4) ^I32 from (* (+ (* sy w) sx) 4)]
+                  (cells-set out to (cells-at a from)) (cells-set out (+ to 1) (cells-at a (+ from 1)))
+                  (cells-set out (+ to 2) (cells-at a (+ from 2))) (cells-set out (+ to 3) (cells-at a (+ from 3)))))
+              (set x (+ x 1)))))
+        (set y (+ y 1)))))
+  (return 0))
+
+(declarefn fq-blur-capped)
+(defn ^I32 fq-blur [^Cells a ^I32 w ^I32 h ^I32 sx ^I32 sy ^:mut ^Cells out ^:mut ^Cells budget]
+  (comment "§9.16: zero or negative in both is the input; zero in one blurs the other.")
+  (if (or (or (< sx 0) (< sy 0)) (and (== sx 0) (== sy 0))) (return (fq-copy a 0 (cells-len a) out)))
+  (comment "A deviation past the grid spreads the same mass over more than")
+  (comment "the grid; capping it there keeps `nome.blur`'s taps in range.")
+  (let [^:mut ^I32 cx sx ^:mut ^I32 cy sy ^I32 ceiling (* (+ w h) 64)]
+    (if (> cx ceiling) (set cx ceiling)) (if (> cy ceiling) (set cy ceiling))
+    (return (fq-blur-capped a w h cx cy out budget))))
+
+(defn ^I32 fq-blur-capped [^Cells a ^I32 w ^I32 h ^I32 sx ^I32 sy ^:mut ^Cells out ^:mut ^Cells budget]
+  (let [^Cells src (new-cells) ^Cells dst (new-cells) ^Cells tmp (new-cells) ^:mut ^I32 i 0]
+    (lk-charge-pixels budget w h) (lk-charge-pixels budget w h)
+    (cells-push src w) (cells-push src h)
+    (while (< i (cells-len a)) (do (cells-push src (cells-at a i)) (set i (+ i 1))))
+    (bu-blur-axes dst src tmp sx sy)
+    (fq-copy dst 2 (cells-len a) out))
+  (return 0))
+
+(defn ^I32 fq-composite [^Cells a ^Cells b ^I32 op ^I32 k1 ^I32 k2 ^I32 k3 ^I32 k4 ^:mut ^Cells out]
+  (comment "§9.8 on premultiplied bytes; `in` is A, `in2` is B.")
+  (fq-zero out (cells-len a))
+  (let [^:mut ^I32 p 0]
+    (while (< p (cells-len a))
+      (let [^I32 aa (cells-at a (+ p 3)) ^I32 ab (cells-at b (+ p 3)) ^:mut ^I32 c 0]
+        (if (== op 5)
+          (let [^:mut ^I32 alpha 0]
+            (while (< c 4)
+              (let [^I32 ka (cells-at a (+ p (- 3 c))) ^I32 kb (cells-at b (+ p (- 3 c)))
+                    ^I64 sum (+ (+ (* (* (i64 k1) (i64 ka)) (i64 kb)) (* (* (i64 k2) (i64 ka)) (i64 255)))
+                                (+ (* (* (i64 k3) (i64 kb)) (i64 255)) (* (* (i64 k4) (i64 255)) (i64 255))))
+                    ^:mut ^I32 kv (vp-div sum (i64 16711680))]
+                (if (< kv 0) (set kv 0)) (if (> kv 255) (set kv 255))
+                (if (== c 0) (set alpha kv) (if (> kv alpha) (set kv alpha)))
+                (cells-set out (+ p (- 3 c)) kv) (set c (+ c 1)))))
+          (while (< c 4)
+            (let [^I32 ca (cells-at a (+ p c)) ^I32 cb (cells-at b (+ p c)) ^:mut ^I32 v 0]
+              (if (== op 0) (set v (+ ca (su-mul cb (- 255 aa)))))
+              (if (== op 1) (set v (su-mul ca ab)))
+              (if (== op 2) (set v (su-mul ca (- 255 ab))))
+              (if (== op 3) (set v (+ (su-mul ca ab) (su-mul cb (- 255 aa)))))
+              (if (== op 4) (set v (+ (su-mul ca (- 255 ab)) (su-mul cb (- 255 aa)))))
+              (if (== op 6) (set v (+ ca cb)))
+              (if (> v 255) (set v 255))
+              (cells-set out (+ p c) v) (set c (+ c 1)))))
+        (set p (+ p 4)))))
+  (return 0))
+
+(defn ^I32 fq-over [^:mut ^Cells dst ^Cells src]
+  (comment "src over dst, in place.")
+  (let [^:mut ^I32 p 0]
+    (while (< p (cells-len dst))
+      (let [^I32 inverse (- 255 (cells-at src (+ p 3))) ^:mut ^I32 c 0]
+        (while (< c 4)
+          (let [^:mut ^I32 v (+ (cells-at src (+ p c)) (su-mul (cells-at dst (+ p c)) inverse))]
+            (if (> v 255) (set v 255))
+            (cells-set dst (+ p c) v) (set c (+ c 1))))
+        (set p (+ p 4)))))
+  (return 0))
+
+(defn ^I32 fq-matrix [^Cells a ^Cells g ^I32 at ^:mut ^Cells out]
+  (comment "§9.6 on unpremultiplied colour; the offsets are fractions of one.")
+  (fq-zero out (cells-len a))
+  (let [^:mut ^I32 p 0]
+    (while (< p (cells-len a))
+      (let [^I32 alpha (cells-at a (+ p 3)) ^Cells unpre (new-cells) ^Cells next (new-cells) ^:mut ^I32 c 0]
+        (cells-push unpre (su-unpremul (cells-at a p) alpha)) (cells-push unpre (su-unpremul (cells-at a (+ p 1)) alpha))
+        (cells-push unpre (su-unpremul (cells-at a (+ p 2)) alpha)) (cells-push unpre alpha)
+        (while (< c 4)
+          (let [^I32 row (+ at (* c 5))
+                ^I64 sum (+ (+ (* (i64 (cells-at g row)) (i64 (cells-at unpre 0))) (* (i64 (cells-at g (+ row 1))) (i64 (cells-at unpre 1))))
+                            (+ (+ (* (i64 (cells-at g (+ row 2))) (i64 (cells-at unpre 2))) (* (i64 (cells-at g (+ row 3))) (i64 (cells-at unpre 3))))
+                               (* (i64 (cells-at g (+ row 4))) (i64 255))))
+                ^:mut ^I32 v (vp-div sum (i64 65536))]
+            (if (< v 0) (set v 0)) (if (> v 255) (set v 255))
+            (cells-push next v) (set c (+ c 1))))
+        (let [^I32 na (cells-at next 3)]
+          (cells-set out p (su-mul (cells-at next 0) na)) (cells-set out (+ p 1) (su-mul (cells-at next 1) na))
+          (cells-set out (+ p 2) (su-mul (cells-at next 2) na)) (cells-set out (+ p 3) na))
+        (set p (+ p 4)))))
+  (return 0))
+
+(defn ^I32 fq-transfer [^Cells a ^Cells g ^I32 at ^:mut ^Cells out]
+  (comment "§9.7: four 256-entry tables over unpremultiplied colour.")
+  (fq-zero out (cells-len a))
+  (let [^:mut ^I32 p 0]
+    (while (< p (cells-len a))
+      (let [^I32 alpha (cells-at a (+ p 3))
+            ^I32 na (cells-at g (+ at 768 alpha))
+            ^I32 r (cells-at g (+ at (su-unpremul (cells-at a p) alpha)))
+            ^I32 gg (cells-at g (+ at 256 (su-unpremul (cells-at a (+ p 1)) alpha)))
+            ^I32 b (cells-at g (+ at 512 (su-unpremul (cells-at a (+ p 2)) alpha)))]
+        (cells-set out p (su-mul r na)) (cells-set out (+ p 1) (su-mul gg na))
+        (cells-set out (+ p 2) (su-mul b na)) (cells-set out (+ p 3) na)
+        (set p (+ p 4)))))
+  (return 0))
+
+(defn ^I32 fq-blend [^Cells a ^Cells b ^I32 mode ^:mut ^Cells out]
+  (comment "§9.5: `in` (A) is the source and `in2` (B) the backdrop:")
+  (comment "co = (1 - ab) cs + (1 - as) cb + as ab B(Cb, Cs).")
+  (fq-zero out (cells-len a))
+  (let [^:mut ^I32 p 0]
+    (while (< p (cells-len a))
+      (let [^I32 as (cells-at a (+ p 3)) ^I32 ab (cells-at b (+ p 3))
+            ^I32 sr (su-unpremul (cells-at a p) as) ^I32 sg (su-unpremul (cells-at a (+ p 1)) as) ^I32 sb (su-unpremul (cells-at a (+ p 2)) as)
+            ^I32 br (su-unpremul (cells-at b p) ab) ^I32 bg (su-unpremul (cells-at b (+ p 1)) ab) ^I32 bb (su-unpremul (cells-at b (+ p 2)) ab)
+            ^I32 both (su-mul as ab) ^:mut ^I32 c 0]
+        (while (< c 3)
+          (let [^:mut ^I32 v (+ (+ (su-mul (cells-at a (+ p c)) (- 255 ab)) (su-mul (cells-at b (+ p c)) (- 255 as)))
+                                (su-mul both (bl-blend mode br bg bb sr sg sb c)))]
+            (if (> v 255) (set v 255))
+            (cells-set out (+ p c) v) (set c (+ c 1))))
+        (let [^:mut ^I32 alpha (- (+ as ab) both)]
+          (if (> alpha 255) (set alpha 255))
+          (cells-set out (+ p 3) alpha))
+        (set p (+ p 4)))))
+  (return 0))
+
+(defn ^I32 fq-morph [^Cells a ^I32 w ^I32 h ^I32 dilate ^I32 rx ^I32 ry ^:mut ^Cells out]
+  (comment "§9.17: the darkest (erode) or brightest (dilate) of each channel")
+  (comment "over a (2rx+1) by (2ry+1) window, one axis at a time.")
+  (let [^Cells across (new-cells) ^:mut ^I32 axis 0]
+    (fq-copy a 0 (cells-len a) across)
+    (while (< axis 2)
+      (let [^Cells next (new-cells) ^:mut ^I32 r rx ^:mut ^I32 y 0]
+        (if (== axis 1) (set r ry))
+        (fq-zero next (cells-len a))
+        (while (< y h)
+          (let [^:mut ^I32 x 0]
+            (while (< x w)
+              (let [^:mut ^I32 c 0]
+                (while (< c 4)
+                  (let [^:mut ^I32 best 255 ^:mut ^I32 k (- 0 r)]
+                    (if (== dilate 1) (set best 0))
+                    (while (<= k r)
+                      (let [^:mut ^I32 qx x ^:mut ^I32 qy y ^:mut ^I32 v 0]
+                        (if (== axis 0) (set qx (+ x k)) (set qy (+ y k)))
+                        (if (and (and (>= qx 0) (< qx w)) (and (>= qy 0) (< qy h)))
+                          (set v (cells-at across (+ (* (+ (* qy w) qx) 4) c))))
+                        (if (== dilate 1) (if (> v best) (set best v)) (if (< v best) (set best v)))
+                        (set k (+ k 1))))
+                    (cells-set next (+ (* (+ (* y w) x) 4) c) best) (set c (+ c 1))))
+                (set x (+ x 1))))
+            (set y (+ y 1))))
+        (fq-copy next 0 (cells-len next) across) (set axis (+ axis 1))))
+    (fq-copy across 0 (cells-len across) out))
+  (return 0))
+
+(defn ^I32 fq-tile [^Cells a ^I32 w ^I32 h ^I32 tx0 ^I32 ty0 ^I32 tx1 ^I32 ty1 ^:mut ^Cells out]
+  (comment "§9.20: the input's subregion repeated across the grid.")
+  (fq-zero out (cells-len a))
+  (let [^I32 tw (- tx1 tx0) ^I32 th (- ty1 ty0) ^:mut ^I32 y 0]
+    (if (or (<= tw 0) (<= th 0)) (return 0))
+    (while (< y h)
+      (let [^:mut ^I32 x 0 ^:mut ^I32 sy (rem (- y ty0) th)]
+        (if (< sy 0) (set sy (+ sy th)))
+        (while (< x w)
+          (let [^:mut ^I32 sx (rem (- x tx0) tw)]
+            (if (< sx 0) (set sx (+ sx tw)))
+            (let [^I32 from (* (+ (* (+ sy ty0) w) (+ sx tx0)) 4) ^I32 to (* (+ (* y w) x) 4)]
+              (cells-set out to (cells-at a from)) (cells-set out (+ to 1) (cells-at a (+ from 1)))
+              (cells-set out (+ to 2) (cells-at a (+ from 2))) (cells-set out (+ to 3) (cells-at a (+ from 3)))))
+          (set x (+ x 1)))
+        (set y (+ y 1)))))
+  (return 0))
+
+(defn ^I32 fq-displace [^Cells a ^Cells m ^I32 w ^I32 h ^I32 sx ^I32 sy ^I32 xc ^I32 yc ^:mut ^Cells out]
+  (comment "§9.12: P'(x,y) = P(x + scale (XC - .5), y + scale (YC - .5)),")
+  (comment "the map unpremultiplied, the nearest pixel sampled.")
+  (fq-zero out (cells-len a))
+  (let [^:mut ^I32 y 0]
+    (while (< y h)
+      (let [^:mut ^I32 x 0]
+        (while (< x w)
+          (let [^I32 at (* (+ (* y w) x) 4) ^I32 ma (cells-at m (+ at 3))
+                ^:mut ^I32 vx (cells-at m (+ at xc)) ^:mut ^I32 vy (cells-at m (+ at yc))]
+            (if (< xc 3) (set vx (su-unpremul vx ma)))
+            (if (< yc 3) (set vy (su-unpremul vy ma)))
+            (let [^I32 qx (+ x (dl-floor-div (+ (* sx (- (* vx 2) 255)) 255) 510))
+                  ^I32 qy (+ y (dl-floor-div (+ (* sy (- (* vy 2) 255)) 255) 510))]
+              (if (and (and (>= qx 0) (< qx w)) (and (>= qy 0) (< qy h)))
+                (let [^I32 from (* (+ (* qy w) qx) 4)]
+                  (cells-set out at (cells-at a from)) (cells-set out (+ at 1) (cells-at a (+ from 1)))
+                  (cells-set out (+ at 2) (cells-at a (+ from 2))) (cells-set out (+ at 3) (cells-at a (+ from 3)))))))
+          (set x (+ x 1)))
+        (set y (+ y 1)))))
+  (return 0))
+
+(defn ^I32 fq-alpha-of [^Cells a ^:mut ^Cells out]
+  (fq-zero out (cells-len a))
+  (let [^:mut ^I32 p 0] (while (< p (cells-len a)) (do (cells-set out (+ p 3) (cells-at a (+ p 3))) (set p (+ p 4)))))
+  (return 0))
+
+(defn ^I32 fq-mask [^:mut ^Cells out ^I32 w ^I32 h ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  (comment "Transparent black outside the subregion.")
+  (let [^:mut ^I32 y 0]
+    (while (< y h)
+      (let [^:mut ^I32 x 0]
+        (while (< x w)
+          (do (if (or (or (< x x0) (>= x x1)) (or (< y y0) (>= y y1)))
+                (let [^I32 at (* (+ (* y w) x) 4)]
+                  (cells-set out at 0) (cells-set out (+ at 1) 0) (cells-set out (+ at 2) 0) (cells-set out (+ at 3) 0)))
+              (set x (+ x 1))))
+        (set y (+ y 1)))))
+  (return 0))
+
+
+;; ------------------------------------------------------------ feTurbulence
+;;
+;; §9.21's reference implementation in Q16 fixed point. The lattice and the
+;; gradients come from the specification's own Park-Miller generator and are
+;; exact integers; only the normalised gradients, the s-curve and the
+;; interpolation round, so four hosts agree. The point is the pixel corner in
+;; the element's user space (in its bounding box under objectBoundingBox).
+
+(defn ^I32 fq-random [^I32 seed]
+  (let [^I64 s (i64 seed) ^:mut ^I64 r (- (* (i64 16807) (rem s (i64 127773))) (* (i64 2836) (quot s (i64 127773))))]
+    (if (<= r (i64 0)) (set r (+ r (i64 2147483647))))
+    (return (i32 r))))
+
+(defn ^I32 fq-noise-init [^I32 seed0 ^:mut ^Cells lattice ^:mut ^Cells grad]
+  (comment "uLatticeSelector (514 cells) and fGradient[4][514][2] (Q16).")
+  (let [^:mut ^I32 seed seed0 ^:mut ^I32 k 0 ^:mut ^I32 i 0]
+    (if (<= seed 0) (set seed (+ (- 0 (rem seed 2147483646)) 1)))
+    (if (> seed 2147483646) (set seed 2147483646))
+    (fq-zero lattice 514) (fq-zero grad 4112)
+    (while (< k 4)
+      (do (set i 0)
+          (while (< i 256)
+            (let [^:mut ^I32 gx 0 ^:mut ^I32 gy 0]
+              (cells-set lattice i i)
+              (set seed (fq-random seed)) (set gx (* (- (rem seed 512) 256) 256))
+              (set seed (fq-random seed)) (set gy (* (- (rem seed 512) 256) 256))
+              (let [^I64 s (fq-isqrt (+ (* (i64 gx) (i64 gx)) (* (i64 gy) (i64 gy))))]
+                (if (> s (i64 0))
+                  (do (set gx (i32 (quot (* (i64 gx) (i64 65536)) s))) (set gy (i32 (quot (* (i64 gy) (i64 65536)) s))))))
+              (cells-set grad (* (+ (* k 514) i) 2) gx) (cells-set grad (+ (* (+ (* k 514) i) 2) 1) gy)
+              (set i (+ i 1))))
+          (set k (+ k 1))))
+    (set i 255)
+    (while (> i 0)
+      (let [^I32 held (cells-at lattice i) ^:mut ^I32 j 0]
+        (set seed (fq-random seed)) (set j (rem seed 256))
+        (cells-set lattice i (cells-at lattice j)) (cells-set lattice j held)
+        (set i (- i 1))))
+    (set i 0)
+    (while (< i 258)
+      (do (cells-set lattice (+ 256 i) (cells-at lattice i))
+          (set k 0)
+          (while (< k 4)
+            (do (cells-set grad (* (+ (* k 514) (+ 256 i)) 2) (cells-at grad (* (+ (* k 514) i) 2)))
+                (cells-set grad (+ (* (+ (* k 514) (+ 256 i)) 2) 1) (cells-at grad (+ (* (+ (* k 514) i) 2) 1)))
+                (set k (+ k 1))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I64 fq-mul [^I64 a ^I64 b]
+  (let [^I64 p (* a b)]
+    (if (< p (i64 0)) (return (- (i64 0) (quot (+ (- (i64 0) p) (i64 32768)) (i64 65536)))))
+    (return (quot (+ p (i64 32768)) (i64 65536)))))
+
+(defn ^I64 fq-scurve [^I64 t]
+  (return (fq-mul (fq-mul t t) (- (i64 196608) (* t (i64 2))))))
+
+(defn ^I64 fq-dot [^Cells grad ^I32 channel ^I32 b ^I64 rx ^I64 ry]
+  (let [^I32 at (* (+ (* channel 514) b) 2)]
+    (return (+ (fq-mul rx (i64 (cells-at grad at))) (fq-mul ry (i64 (cells-at grad (+ at 1))))))))
+
+(defn ^I32 fq-wrap [^I32 v]
+  (comment "`& BM` on a possibly negative index.")
+  (let [^:mut ^I32 r (rem v 256)] (if (< r 0) (set r (+ r 256))) (return r)))
+
+(defn ^I64 fq-noise2 [^Cells lattice ^Cells grad ^I32 channel ^I64 vx ^I64 vy ^Cells stitch]
+  (comment "noise2 for one channel at (vx, vy), Q16; `stitch` is nWidth nHeight")
+  (comment "nWrapX nWrapY, or empty.")
+  (let [^I64 tx (+ vx (i64 268435456)) ^I64 ty (+ vy (i64 268435456))
+        ^:mut ^I32 bx0 (i32 (rem (quot tx (i64 65536)) (i64 256))) ^:mut ^I32 by0 (i32 (rem (quot ty (i64 65536)) (i64 256)))
+        ^:mut ^I32 bx1 0 ^:mut ^I32 by1 0
+        ^I64 rx0 (rem tx (i64 65536)) ^I64 ry0 (rem ty (i64 65536))
+        ^I64 rx1 (- (rem tx (i64 65536)) (i64 65536)) ^I64 ry1 (- (rem ty (i64 65536)) (i64 65536))]
+    (comment "The lattice index before masking, for the stitch test.")
+    (let [^I32 ix (i32 (quot tx (i64 65536))) ^I32 iy (i32 (quot ty (i64 65536)))]
+      (set bx0 (rem ix 256)) (set bx1 (rem (+ ix 1) 256)) (set by0 (rem iy 256)) (set by1 (rem (+ iy 1) 256))
+      (if (== (cells-len stitch) 4)
+        (let [^:mut ^I32 x0 (rem ix 256) ^:mut ^I32 x1 (rem (+ ix 1) 256) ^:mut ^I32 y0 (rem iy 256) ^:mut ^I32 y1 (rem (+ iy 1) 256)]
+          (if (>= x0 (cells-at stitch 2)) (set x0 (- x0 (cells-at stitch 0))))
+          (if (>= x1 (cells-at stitch 2)) (set x1 (- x1 (cells-at stitch 0))))
+          (if (>= y0 (cells-at stitch 3)) (set y0 (- y0 (cells-at stitch 1))))
+          (if (>= y1 (cells-at stitch 3)) (set y1 (- y1 (cells-at stitch 1))))
+          (set bx0 (fq-wrap x0)) (set bx1 (fq-wrap x1)) (set by0 (fq-wrap y0)) (set by1 (fq-wrap y1)))))
+    (let [^I32 i (cells-at lattice bx0) ^I32 j (cells-at lattice bx1)
+          ^I32 b00 (cells-at lattice (+ i by0)) ^I32 b10 (cells-at lattice (+ j by0))
+          ^I32 b01 (cells-at lattice (+ i by1)) ^I32 b11 (cells-at lattice (+ j by1))
+          ^I64 sx (fq-scurve rx0) ^I64 sy (fq-scurve ry0)
+          ^I64 u0 (fq-dot grad channel b00 rx0 ry0) ^I64 v0 (fq-dot grad channel b10 rx1 ry0)
+          ^I64 a (+ u0 (fq-mul sx (- v0 u0)))
+          ^I64 u1 (fq-dot grad channel b01 rx0 ry1) ^I64 v1 (fq-dot grad channel b11 rx1 ry1)
+          ^I64 b (+ u1 (fq-mul sx (- v1 u1)))]
+      (return (+ a (fq-mul sy (- b a)))))))
+
+(defn ^I32 fq-turbulence [^Cells g ^I32 p ^I32 w ^I32 h ^I32 dpi ^I32 left ^I32 top ^I32 space
+                          ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1 ^I32 sx ^I32 sy ^I32 sw ^I32 sh ^:mut ^Cells out]
+  (comment "params: fx fy octaves seed stitch type ux uy pu bx by bw bh;")
+  (comment "(sx sy sw sh) is the subregion in 1/1024 px, the stitching tile.")
+  (fq-zero out (* (* w h) 4))
+  (let [^:mut ^I64 fx (i64 (cells-at g p)) ^:mut ^I64 fy (i64 (cells-at g (+ p 1)))
+        ^I32 octaves (quot (cells-at g (+ p 2)) 65536) ^I32 seed (quot (cells-at g (+ p 3)) 65536)
+        ^I32 stitching (cells-at g (+ p 4)) ^I32 fractal (cells-at g (+ p 5))
+        ^I32 ux (cells-at g (+ p 6)) ^I32 uy (cells-at g (+ p 7)) ^I32 pu (cells-at g (+ p 8))
+        ^I32 bx (cells-at g (+ p 9)) ^I32 by (cells-at g (+ p 10)) ^I32 bw (cells-at g (+ p 11)) ^I32 bh (cells-at g (+ p 12))
+        ^Cells lattice (new-cells) ^Cells grad (new-cells) ^Cells stitch (new-cells) ^:mut ^I32 y y0]
+    (comment "§9.21: a negative base frequency is an error, transparent black.")
+    (if (or (< fx (i64 0)) (< fy (i64 0))) (return 0))
+    (if (> fractal 1) (return 0))
+    (fq-noise-init seed lattice grad)
+    (if (== stitching 1)
+      (let [^I64 tw (quot (* (i64 sw) (i64 65536)) (i64 1024)) ^I64 th (quot (* (i64 sh) (i64 65536)) (i64 1024))
+            ^I64 tx (quot (* (i64 (- sx ux)) (i64 65536)) (i64 1024)) ^I64 ty (quot (* (i64 (- sy uy)) (i64 65536)) (i64 1024))]
+        (comment "Frequencies that fit a whole number of lattice cells in the tile.")
+        (if (and (> fx (i64 0)) (> tw (i64 0)))
+          (let [^I64 cells (fq-mul tw fx) ^I64 lo (* (quot cells (i64 65536)) (i64 65536)) ^I64 hi (+ lo (i64 65536))]
+            (if (and (> lo (i64 0)) (< (* fx fx) (* (quot (* lo (i64 65536)) tw) (quot (* hi (i64 65536)) tw))))
+              (set fx (quot (* lo (i64 65536)) tw)) (set fx (quot (* hi (i64 65536)) tw)))))
+        (if (and (> fy (i64 0)) (> th (i64 0)))
+          (let [^I64 cy (fq-mul th fy) ^I64 lo2 (* (quot cy (i64 65536)) (i64 65536)) ^I64 hi2 (+ lo2 (i64 65536))]
+            (if (and (> lo2 (i64 0)) (< (* fy fy) (* (quot (* lo2 (i64 65536)) th) (quot (* hi2 (i64 65536)) th))))
+              (set fy (quot (* lo2 (i64 65536)) th)) (set fy (quot (* hi2 (i64 65536)) th)))))
+        (let [^I32 nw (i32 (quot (+ (fq-mul tw fx) (i64 32768)) (i64 65536))) ^I32 nh (i32 (quot (+ (fq-mul th fy) (i64 32768)) (i64 65536)))]
+          (cells-push stitch nw) (cells-push stitch nh)
+          (cells-push stitch (+ (i32 (quot (fq-mul tx fx) (i64 65536))) 4096 nw))
+          (cells-push stitch (+ (i32 (quot (fq-mul ty fy) (i64 65536))) 4096 nh)))))
+    (while (< y y1)
+      (let [^:mut ^I32 x x0]
+        (while (< x x1)
+          (let [^I64 ax (quot (* (i64 (+ left x)) (i64 98304)) (i64 dpi)) ^I64 ay (quot (* (i64 (+ top y)) (i64 98304)) (i64 dpi))
+                ^:mut ^I64 px (quot (* (- ax (i64 ux)) (i64 65536)) (i64 1024))
+                ^:mut ^I64 py (quot (* (- ay (i64 uy)) (i64 65536)) (i64 1024))
+                ^Cells channels (new-cells) ^:mut ^I32 c 0]
+            (if (and (== pu 1) (and (> bw 0) (> bh 0)))
+              (do (set px (quot (* (- ax (i64 bx)) (i64 65536)) (i64 bw)))
+                  (set py (quot (* (- ay (i64 by)) (i64 65536)) (i64 bh)))))
+            (while (< c 4)
+              (let [^:mut ^I64 vx (fq-mul px fx) ^:mut ^I64 vy (fq-mul py fy) ^:mut ^I64 sum (i64 0) ^:mut ^I64 ratio (i64 1)
+                    ^:mut ^I32 o 0 ^Cells st (new-cells)]
+                (if (== (cells-len stitch) 4) (do (cells-push st (cells-at stitch 0)) (cells-push st (cells-at stitch 1))
+                                                  (cells-push st (cells-at stitch 2)) (cells-push st (cells-at stitch 3))))
+                (while (< o octaves)
+                  (let [^:mut ^I64 n (fq-noise2 lattice grad c vx vy st)]
+                    (if (and (== fractal 1) (< n (i64 0))) (set n (- (i64 0) n)))
+                    (set sum (+ sum (quot n ratio)))
+                    (set vx (* vx (i64 2))) (set vy (* vy (i64 2))) (set ratio (* ratio (i64 2)))
+                    (if (== (cells-len st) 4)
+                      (do (cells-set st 0 (* (cells-at st 0) 2)) (cells-set st 2 (- (* (cells-at st 2) 2) 4096))
+                          (cells-set st 1 (* (cells-at st 1) 2)) (cells-set st 3 (- (* (cells-at st 3) 2) 4096))))
+                    (set o (+ o 1))))
+                (let [^:mut ^I64 v (i64 0)]
+                  (if (== fractal 0) (set v (quot (+ (* sum (i64 255)) (i64 16711680)) (i64 131072)))
+                    (set v (quot (+ (* sum (i64 255)) (i64 32768)) (i64 65536))))
+                  (if (< v (i64 0)) (set v (i64 0))) (if (> v (i64 255)) (set v (i64 255)))
+                  (cells-push channels (i32 v)))
+                (set c (+ c 1))))
+            (let [^I32 at (* (+ (* y w) x) 4) ^I32 alpha (cells-at channels 3)]
+              (cells-set out at (su-mul (cells-at channels 0) alpha)) (cells-set out (+ at 1) (su-mul (cells-at channels 1) alpha))
+              (cells-set out (+ at 2) (su-mul (cells-at channels 2) alpha)) (cells-set out (+ at 3) alpha))
+            (set x (+ x 1))))
+        (set y (+ y 1)))))
+  (return 0))
+
+(defn ^I32 fq-primitive [^Cells g ^I32 at ^I32 w ^I32 h ^I32 dpi ^I32 left ^I32 top ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
+                         ^Cells results ^Cells spaces ^Cells rects
+                         ^Cells sg ^Cells sa ^I32 fill ^I32 stroke ^Cells tolin ^Cells fromlin
+                         ^:mut ^Cells out ^:mut ^Cells budget]
+  (let [^I32 kind (cells-at g at) ^I32 in1 (cells-at g (+ at 1)) ^I32 in2 (cells-at g (+ at 2))
+        ^I32 space (cells-at g (+ at 7)) ^I32 p (+ at (sf-fixed)) ^I32 n (* (* w h) 4)
+        ^Cells a (new-cells) ^Cells b (new-cells) ^I32 index (cells-len spaces)]
+    (lk-charge-pixels budget w h)
+    (if (and (>= in1 -6) (< in1 index)) (fq-input in1 space results spaces sg sa fill stroke w h tolin fromlin a))
+    (if (and (>= in2 -6) (< in2 index)) (fq-input in2 space results spaces sg sa fill stroke w h tolin fromlin b))
+    (if (< (cells-len a) n) (fq-zero a n))
+    (if (< (cells-len b) n) (fq-zero b n))
+    (if (== kind 1)
+      (return (fq-flood out n (cells-at g p) (cells-at g (+ p 1)) space tolin 0 0 w h w)))
+    (if (== kind 2)
+      (return (fq-offset a w h (fq-round (cells-at g p) dpi) (fq-round (cells-at g (+ p 1)) dpi) out)))
+    (if (== kind 3)
+      (return (fq-blur a w h (fq-sigma (cells-at g p) dpi) (fq-sigma (cells-at g (+ p 1)) dpi) out budget)))
+    (if (== kind 4)
+      (return (fq-composite a b (cells-at g p) (cells-at g (+ p 1)) (cells-at g (+ p 2)) (cells-at g (+ p 3)) (cells-at g (+ p 4)) out)))
+    (if (== kind 5)
+      (let [^:mut ^I32 k 0 ^Cells layer (new-cells)]
+        (fq-zero out n)
+        (while (< k (cells-at g p))
+          (let [^I32 code (cells-at g (+ p 1 k))]
+            (if (and (>= code -6) (< code index))
+              (do (fq-input code space results spaces sg sa fill stroke w h tolin fromlin layer)
+                  (fq-over out layer)))
+            (set k (+ k 1))))
+        (return 0)))
+    (if (== kind 6) (return (fq-matrix a g p out)))
+    (if (== kind 7) (return (fq-blend a b (cells-at g p) out)))
+    (if (== kind 8)
+      (let [^Cells alpha (new-cells) ^Cells blurred (new-cells) ^Cells moved (new-cells) ^Cells flood (new-cells)]
+        (comment "§9.13: flood in blur(alpha) offset, under the input.")
+        (fq-alpha-of a alpha)
+        (fq-blur alpha w h (fq-sigma (cells-at g (+ p 2)) dpi) (fq-sigma (cells-at g (+ p 3)) dpi) blurred budget)
+        (fq-offset blurred w h (fq-round (cells-at g p) dpi) (fq-round (cells-at g (+ p 1)) dpi) moved)
+        (fq-flood flood n (cells-at g (+ p 4)) (cells-at g (+ p 5)) space tolin 0 0 w h w)
+        (fq-composite flood moved 1 0 0 0 0 out)
+        (fq-over out a)
+        (return 0)))
+    (if (== kind 9) (return (fq-transfer a g p out)))
+    (if (== kind 10)
+      (let [^I32 rx (cells-at g (+ p 1)) ^I32 ry (cells-at g (+ p 2))]
+        (comment "§9.17: a negative or zero radius disables the primitive.")
+        (if (or (<= rx 0) (<= ry 0)) (return (fq-copy a 0 n out)))
+        (return (fq-morph a w h (cells-at g p) (fq-round rx dpi) (fq-round ry dpi) out))))
+    (if (== kind 11)
+      (do (if (< in1 0) (return (fq-copy a 0 n out)))
+          (return (fq-tile a w h (cells-at rects (* in1 4)) (cells-at rects (+ (* in1 4) 1))
+                           (cells-at rects (+ (* in1 4) 2)) (cells-at rects (+ (* in1 4) 3)) out))))
+    (if (== kind 12)
+      (return (fq-turbulence g p w h dpi left top space x0 y0 x1 y1 (cells-at g (+ at 3)) (cells-at g (+ at 4))
+                             (cells-at g (+ at 5)) (cells-at g (+ at 6)) out)))
+    (if (== kind 13)
+      (return (fq-displace a b w h (fq-round (cells-at g p) dpi) (fq-round (cells-at g (+ p 3)) dpi)
+                           (cells-at g (+ p 1)) (cells-at g (+ p 2)) out)))
+    (fq-zero out n))
+  (return 0))
+
+(defn ^I32 fq-clamp [^I32 v ^I32 low ^I32 high]
+  (if (< v low) (return low)) (if (> v high) (return high)) (return v))
+
+(defn ^:pub ^I32 fq-run [^Cells source ^Cells g ^I32 at ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase ^Cells ctm
+                         ^Cells canvas ^:mut ^Cells pixels ^:mut ^Cells geometry ^:mut ^Cells budget]
+  (comment "1 with the result in `pixels` (a surface) and `geometry` its grid")
+  (comment "(left top w h in pixels, then dpi), 0 when nothing is drawn, -1 refused.")
+  (if (or (< (+ at (sf-head)) 0) (> (+ at (sf-head)) (cells-len g))) (return -1))
+  (if (!= (cells-at g at) (sf-magic)) (return -1))
+  (let [^:mut ^I32 fx (cells-at g (+ at 1)) ^:mut ^I32 fy (cells-at g (+ at 2)) ^:mut ^I32 fw (cells-at g (+ at 3)) ^:mut ^I32 fh (cells-at g (+ at 4))
+        ^I32 fill (cells-at g (+ at 5)) ^I32 stroke (cells-at g (+ at 6)) ^I32 count (cells-at g (+ at 7))
+        ^:mut ^I32 dpi (fq-dpi ctm) ^:mut ^I32 left 0 ^:mut ^I32 top 0 ^:mut ^I32 right 0 ^:mut ^I32 bottom 0
+        ^:mut ^I32 fits 0]
+    (if (or (<= fw 0) (<= fh 0)) (return 0))
+    (if (or (< count 1) (> count 256)) (return -1))
+    (comment "The island never extends past `canvas` (the drawable area, in this")
+    (comment "space, with a margin): a region there is not visible.")
+    (if (== (cells-len canvas) 4)
+      (let [^I32 x0 (fq-clamp fx (cells-at canvas 0) (cells-at canvas 2)) ^I32 y0 (fq-clamp fy (cells-at canvas 1) (cells-at canvas 3))
+            ^I32 x1 (fq-clamp (+ fx fw) (cells-at canvas 0) (cells-at canvas 2)) ^I32 y1 (fq-clamp (+ fy fh) (cells-at canvas 1) (cells-at canvas 3))]
+        (set fx x0) (set fy y0) (set fw (- x1 x0)) (set fh (- y1 y0))
+        (if (or (<= fw 0) (<= fh 0)) (return 0))))
+    (while (== fits 0)
+      (do (set left (fq-floor fx dpi)) (set top (fq-floor fy dpi))
+          (set right (fq-ceil (+ fx fw) dpi)) (set bottom (fq-ceil (+ fy fh) dpi))
+          (if (< dpi 12) (return -1))
+          (if (or (<= dpi 1) (and (and (<= (- right left) 32768) (<= (- bottom top) 32768))
+                                   (<= (* (i64 (- right left)) (i64 (- bottom top))) (i64 (fq-max-pixels)))))
+            (set fits 1)
+            (set dpi (quot (* dpi 9) 10)))))
+    (let [^I32 w (- right left) ^I32 h (- bottom top) ^I32 n (* (* w h) 4)
+          ^Cells surface (new-cells) ^Cells sg (new-cells) ^Cells sa (new-cells)
+          ^Cells tolin (new-cells) ^Cells fromlin (new-cells)
+          ^Cells results (new-cells) ^Cells spaces (new-cells) ^Cells rects (new-cells)
+          ^:mut ^I32 q (+ at (sf-head)) ^:mut ^I32 i 0]
+      (if (or (<= w 0) (<= h 0)) (return 0))
+      (if (> (* (i64 w) (i64 h)) (i64 (fq-max-pixels))) (return -1))
+      (if (< (rdl-render source faces data rows bgbase dpi w h left top surface budget) 0) (return -1))
+      (fq-copy surface 2 n sg) (fq-alpha-of sg sa) (fq-luts tolin fromlin)
+      (while (< i count)
+        (do (if (> (+ q (sf-fixed)) (cells-len g)) (return -1))
+            (if (> (+ q (sf-prim-size g q)) (cells-len g)) (return -1))
+            (let [^I32 rx0 (- (fq-floor (cells-at g (+ q 3)) dpi) left) ^I32 ry0 (- (fq-floor (cells-at g (+ q 4)) dpi) top)
+                  ^I32 rx1 (- (fq-ceil (+ (cells-at g (+ q 3)) (cells-at g (+ q 5))) dpi) left)
+                  ^I32 ry1 (- (fq-ceil (+ (cells-at g (+ q 4)) (cells-at g (+ q 6))) dpi) top)
+                  ^Cells out (new-cells) ^:mut ^I32 cx0 rx0 ^:mut ^I32 cy0 ry0 ^:mut ^I32 cx1 rx1 ^:mut ^I32 cy1 ry1 ^:mut ^I32 k 0]
+              (if (< cx0 0) (set cx0 0)) (if (< cy0 0) (set cy0 0)) (if (> cx1 w) (set cx1 w)) (if (> cy1 h) (set cy1 h))
+              (if (or (<= (cells-at g (+ q 5)) 0) (<= (cells-at g (+ q 6)) 0)) (do (set cx1 cx0) (set cy1 cy0)))
+              (fq-primitive g q w h dpi left top cx0 cy0 cx1 cy1 results spaces rects sg sa fill stroke tolin fromlin out budget)
+              (if (< (cells-len out) n) (fq-zero out n))
+              (fq-mask out w h cx0 cy0 cx1 cy1)
+              (while (< k n) (do (cells-push results (cells-at out k)) (set k (+ k 1))))
+              (cells-push spaces (cells-at g (+ q 7)))
+              (cells-push rects cx0) (cells-push rects cy0) (cells-push rects cx1) (cells-push rects cy1)
+              (set q (+ q (sf-prim-size g q))) (set i (+ i 1)))))
+      (let [^Cells last (new-cells) ^:mut ^I32 kk 0]
+        (fq-copy results (* (- count 1) n) n last)
+        (fq-space last (cells-at spaces (- count 1)) 0 tolin fromlin)
+        (cells-drop pixels 0) (cells-push pixels w) (cells-push pixels h)
+        (while (< kk n) (do (cells-push pixels (cells-at last kk)) (set kk (+ kk 1)))))
+      (comment "Pixel units: the caller places the island under a scale of 96/dpi,")
+      (comment "so its corners land on whole device pixels rather than rounded LU.")
+      (cells-drop geometry 0)
+      (cells-push geometry left) (cells-push geometry top) (cells-push geometry w) (cells-push geometry h)
+      (cells-push geometry dpi)))
+  (return 1))
+
+;; ------------------------------------------------------------ native graphs
+;;
+;; A graph that only moves, floods, stacks and clips is exact as vector paint,
+;; and is drawn that way: each result is a list of ITEMS, eight cells each,
+;; [kind dx dy x0 y0 x1 y1 colour] -- kind 0 the SourceGraphic translated by
+;; (dx, dy), kind 1 a flood -- each clipped to a rectangle (1/1024 px). feFlood,
+;; feOffset, feMerge, feComposite `over`, a pass-through (a zero blur or
+;; morphology radius), an unsupported primitive (empty) and FillPaint or
+;; StrokePaint of a plain colour have item lists; anything else sends the
+;; graph to the raster island.
+;;
+;; COLOUR SPACES DO NOT MATTER FOR OPAQUE LAYERS. Stacking in linearRGB and in
+;; sRGB agree wherever the upper layer is opaque, so a stack is admitted when
+;; its primitive is sRGB or when every layer above the lowest is an opaque
+;; flood or an opaque SourceGraphic (`fq-opaque`). Antialiased edges are
+;; coverage, which is rendering, not a filter value.
+
+(defn ^:pub ^I32 fq-opaque [^Cells source]
+  (comment "1 when every paint in the tape is an opaque colour, unblended.")
+  (let [^:mut ^I32 p 0]
+    (while (< p (cells-len source))
+      (let [^I32 op (dl-op source p)]
+        (if (or (== op 1) (== op 10)) (if (!= (sv-alpha (dl-fill-colour source p)) 255) (return 0)))
+        (if (== op 11) (if (!= (sv-alpha (dl-arg source p 1)) 255) (return 0)))
+        (if (or (== op 2) (== op 29)) (if (!= (sv-alpha (dl-glyph-colour source p)) 255) (return 0)))
+        (if (or (== op 7) (== op 18)) (if (!= (rem (dl-arg source p 0) 4096) 255) (return 0)))
+        (if (and (and (!= op 1) (!= op 10)) (and (!= op 11) (and (!= op 2) (!= op 29))))
+          (if (and (and (and (!= op 7) (!= op 8)) (and (!= op 18) (!= op 19)))
+                   (and (and (!= op 9) (!= op 13)) (and (!= op 14) (and (!= op 4) (and (!= op 5) (and (!= op 12) (and (!= op 25) (!= op 26))))))))
+            (return 0)))
+        (set p (dl-next source p)))))
+  (return 1))
+
+(defn ^I32 fq-item [^:mut ^Cells out ^I32 kind ^I32 dx ^I32 dy ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1 ^I32 color]
+  (cells-push out kind) (cells-push out dx) (cells-push out dy) (cells-push out x0) (cells-push out y0)
+  (cells-push out x1) (cells-push out y1) (cells-push out color) (return 0))
+
+(defn ^I32 fq-items [^I32 code ^Cells lists ^Cells starts ^I32 fx0 ^I32 fy0 ^I32 fx1 ^I32 fy1 ^I32 fill ^I32 stroke ^:mut ^Cells out]
+  (comment "An input's item list; -1 when it has none (SourceAlpha).")
+  (cells-drop out 0)
+  (if (>= code 0)
+    (let [^:mut ^I32 q (cells-at starts (* code 2))]
+      (while (< q (+ (cells-at starts (* code 2)) (cells-at starts (+ (* code 2) 1))))
+        (do (cells-push out (cells-at lists q)) (set q (+ q 1))))
+      (return 0)))
+  (if (== code -1) (return (fq-item out 0 0 0 fx0 fy0 fx1 fy1 0)))
+  (if (== code -2) (return -1))
+  (if (and (== code -5) (< fill 0)) (return (fq-item out 1 0 0 fx0 fy0 fx1 fy1 fill)))
+  (if (and (== code -6) (< stroke 0)) (return (fq-item out 1 0 0 fx0 fy0 fx1 fy1 stroke)))
+  (return 0))
+
+(defn ^I32 fq-append [^Cells from ^:mut ^Cells out]
+  (let [^:mut ^I32 m 0] (while (< m (cells-len from)) (do (cells-push out (cells-at from m)) (set m (+ m 1))))) (return 0))
+
+(defn ^I32 fq-clip [^:mut ^Cells items ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  (let [^:mut ^I32 q 0]
+    (while (< q (cells-len items))
+      (do (if (< (cells-at items (+ q 3)) x0) (cells-set items (+ q 3) x0))
+          (if (< (cells-at items (+ q 4)) y0) (cells-set items (+ q 4) y0))
+          (if (> (cells-at items (+ q 5)) x1) (cells-set items (+ q 5) x1))
+          (if (> (cells-at items (+ q 6)) y1) (cells-set items (+ q 6) y1))
+          (set q (+ q 8)))))
+  (return 0))
+
+(defn ^I32 fq-stackable [^Cells items ^I32 space ^I32 opaque]
+  (comment "Every layer above the lowest opaque, unless the stack is sRGB.")
+  (if (== space 0) (return 1))
+  (let [^:mut ^I32 q 8]
+    (while (< q (cells-len items))
+      (do (if (and (== (cells-at items q) 0) (== opaque 0)) (return 0))
+          (if (and (== (cells-at items q) 1) (!= (sv-alpha (cells-at items (+ q 7))) 255)) (return 0))
+          (set q (+ q 8)))))
+  (return 1))
+
+(defn ^I32 fq-rect [^:mut ^Cells path ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  (comment "A ring in layout units (1/64 px) from 1/1024 px corners.")
+  (let [^I32 a (vp-div (i64 x0) (i64 16)) ^I32 b (vp-div (i64 y0) (i64 16))
+        ^I32 c (vp-div (i64 x1) (i64 16)) ^I32 d (vp-div (i64 y1) (i64 16))]
+    (cells-drop path 0) (cells-push path 1) (cells-push path 4)
+    (cells-push path a) (cells-push path b) (cells-push path c) (cells-push path b)
+    (cells-push path c) (cells-push path d) (cells-push path a) (cells-push path d))
+  (return 0))
+
+(defn ^I32 fq-shift [^:mut ^Cells items ^I32 dx ^I32 dy]
+  (let [^:mut ^I32 k 0]
+    (while (< k (cells-len items))
+      (do (cells-set items (+ k 1) (+ (cells-at items (+ k 1)) dx))
+          (cells-set items (+ k 2) (+ (cells-at items (+ k 2)) dy))
+          (cells-set items (+ k 3) (+ (cells-at items (+ k 3)) dx))
+          (cells-set items (+ k 4) (+ (cells-at items (+ k 4)) dy))
+          (cells-set items (+ k 5) (+ (cells-at items (+ k 5)) dx))
+          (cells-set items (+ k 6) (+ (cells-at items (+ k 6)) dy))
+          (set k (+ k 8)))))
+  (return 0))
+
+(defn ^I32 fq-flood-item [^Cells g ^I32 p ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1 ^:mut ^Cells items]
+  (let [^I32 c (cells-at g p) ^I32 alpha (vp-div (* (i64 (sv-alpha c)) (i64 (cells-at g (+ p 1)))) (i64 65536))
+        ^:mut ^I32 a8 alpha]
+    (if (>= a8 128) (set a8 (- a8 256)))
+    (if (> alpha 0)
+      (fq-item items 1 0 0 x0 y0 x1 y1 (+ (* a8 16777216) (+ (* (fm-component c 0) 65536) (+ (* (fm-component c 1) 256) (fm-component c 2)))))))
+  (return 0))
+
+(defn ^I32 fq-pass [^Cells g ^I32 kind ^I32 p]
+  (comment "A blur or morphology that §9.16 and §9.17 make a pass-through.")
+  (if (== kind 3)
+    (if (or (or (< (cells-at g p) 0) (< (cells-at g (+ p 1)) 0)) (and (== (cells-at g p) 0) (== (cells-at g (+ p 1)) 0)))
+      (return 1)))
+  (if (== kind 10)
+    (if (or (<= (cells-at g (+ p 1)) 0) (<= (cells-at g (+ p 2)) 0)) (return 1)))
+  (comment "An identity colour matrix or transfer is its input exactly.")
+  (if (== kind 6)
+    (let [^:mut ^I32 k 0]
+      (while (< k 20)
+        (do (if (== (rem k 6) 0) (if (!= (cells-at g (+ p k)) 65536) (return 0)) (if (!= (cells-at g (+ p k)) 0) (return 0)))
+            (set k (+ k 1))))
+      (return 1)))
+  (if (== kind 9)
+    (let [^:mut ^I32 t 0]
+      (while (< t 1024) (do (if (!= (cells-at g (+ p t)) (rem t 256)) (return 0)) (set t (+ t 1))))
+      (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 fq-native [^Cells source ^Cells g ^I32 at ^I32 owner ^:mut ^Cells out]
+  (comment "1 when the graph was drawn as vector paint into `out`, 0 when it")
+  (comment "needs the raster island.")
+  (if (or (< (+ at (sf-head)) 0) (> (+ at (sf-head)) (cells-len g))) (return 0))
+  (if (!= (cells-at g at) (sf-magic)) (return 0))
+  (let [^I32 fx0 (cells-at g (+ at 1)) ^I32 fy0 (cells-at g (+ at 2))
+        ^I32 fx1 (+ (cells-at g (+ at 1)) (cells-at g (+ at 3))) ^I32 fy1 (+ (cells-at g (+ at 2)) (cells-at g (+ at 4)))
+        ^I32 fill (cells-at g (+ at 5)) ^I32 stroke (cells-at g (+ at 6)) ^I32 count (cells-at g (+ at 7))
+        ^I32 opaque (fq-opaque source)
+        ^Cells lists (new-cells) ^Cells starts (new-cells) ^:mut ^I32 q (+ at (sf-head)) ^:mut ^I32 i 0]
+    (if (or (< count 1) (> count 256)) (return 0))
+    (while (< i count)
+      (do (if (> (+ q (sf-prim-size g q)) (cells-len g)) (return 0))
+          (let [^I32 kind (cells-at g q) ^I32 in1 (cells-at g (+ q 1)) ^I32 in2 (cells-at g (+ q 2))
+                ^I32 x0 (cells-at g (+ q 3)) ^I32 y0 (cells-at g (+ q 4))
+                ^I32 x1 (+ (cells-at g (+ q 3)) (cells-at g (+ q 5))) ^I32 y1 (+ (cells-at g (+ q 4)) (cells-at g (+ q 6)))
+                ^I32 space (cells-at g (+ q 7)) ^I32 p (+ q (sf-fixed))
+                ^Cells items (new-cells) ^Cells other (new-cells) ^:mut ^I32 k 0 ^:mut ^I32 known 0]
+            (if (== kind 1) (do (fq-flood-item g p x0 y0 x1 y1 items) (set known 1)))
+            (if (== kind 0) (set known 1))
+            (if (== kind 2)
+              (do (if (< (fq-items in1 lists starts fx0 fy0 fx1 fy1 fill stroke items) 0) (return 0))
+                  (fq-shift items (cells-at g p) (cells-at g (+ p 1))) (set known 1)))
+            (if (== (fq-pass g kind p) 1)
+              (do (if (< (fq-items in1 lists starts fx0 fy0 fx1 fy1 fill stroke items) 0) (return 0)) (set known 1)))
+            (if (== kind 5)
+              (do (while (< k (cells-at g p))
+                    (do (if (< (fq-items (cells-at g (+ p 1 k)) lists starts fx0 fy0 fx1 fy1 fill stroke other) 0) (return 0))
+                        (fq-append other items) (set k (+ k 1))))
+                  (set known 1)))
+            (if (and (== kind 4) (== (cells-at g p) 0))
+              (do (if (< (fq-items in2 lists starts fx0 fy0 fx1 fy1 fill stroke items) 0) (return 0))
+                  (if (< (fq-items in1 lists starts fx0 fy0 fx1 fy1 fill stroke other) 0) (return 0))
+                  (fq-append other items) (set known 1)))
+            (if (== known 0) (return 0))
+            (if (or (== kind 5) (== kind 4)) (if (== (fq-stackable items space opaque) 0) (return 0)))
+            (fq-clip items x0 y0 x1 y1)
+            (fq-clip items fx0 fy0 fx1 fy1)
+            (cells-push starts (cells-len lists)) (cells-push starts (cells-len items))
+            (fq-append items lists)
+            (set q (+ q (sf-prim-size g q))) (set i (+ i 1)))))
+    (let [^Cells finished (new-cells) ^Cells path (new-cells) ^:mut ^I32 kk 0]
+      (fq-items (- count 1) lists starts fx0 fy0 fx1 fy1 fill stroke finished)
+      (fq-clip finished fx0 fy0 fx1 fy1)
+      (while (< kk (cells-len finished))
+        (do (if (and (< (cells-at finished (+ kk 3)) (cells-at finished (+ kk 5))) (< (cells-at finished (+ kk 4)) (cells-at finished (+ kk 6))))
+              (do (fq-rect path (cells-at finished (+ kk 3)) (cells-at finished (+ kk 4)) (cells-at finished (+ kk 5)) (cells-at finished (+ kk 6)))
+                  (if (== (cells-at finished kk) 1)
+                    (let [^I32 color (cells-at finished (+ kk 7)) ^I32 alpha (sv-alpha color)]
+                      (comment "A translucent flood is an opaque fill in a group at its alpha.")
+                      (dl-put-owner out -1)
+                      (if (< alpha 255) (dl-put-group out alpha))
+                      (dl-put-fill out 0 0 (+ -16777216 (+ (* (fm-component color 0) 65536) (+ (* (fm-component color 1) 256) (fm-component color 2)))) path)
+                      (if (< alpha 255) (dl-put-ungroup out))
+                      (dl-put-owner out owner))
+                    (let [^Cells shift (new-cells)]
+                      (cells-push shift 65536) (cells-push shift 0) (cells-push shift 0) (cells-push shift 65536)
+                      (cells-push shift (cells-at finished (+ kk 1))) (cells-push shift (cells-at finished (+ kk 2)))
+                      (dl-put-clip out 0 path) (dl-put-transform out shift)
+                      (fq-append source out)
+                      (dl-put-untransform out) (dl-put-unclip out) (dl-put-owner out owner)))))
+            (set kk (+ kk 8))))))
+  (return 1))

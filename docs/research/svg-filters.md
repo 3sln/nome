@@ -1,0 +1,94 @@
+# SVG filter graphs (B19)
+
+Source: [Filter Effects 1](https://www.w3.org/TR/filter-effects-1/), vendored at
+`test/clip/filter-effects-1.html`, sections 5 and 7-15. Implementation:
+`kin/svgfilter.kin` (compile and resolve), `kin/filtergraph.kin` (vector
+lowering and the raster island), `kin/filterpaint.kin` (the `filter` scope,
+op 47, now carries kind-10 instructions whose resolved graphs follow the
+five-cell instructions in the same command).
+
+## Two stages
+
+A `<filter>` compiles to an unresolved program where region and subregion
+values are Q16 fractions (objectBoundingBox) or 1/1024 px lengths
+(userSpaceOnUse), and lengths inside primitives are Q16 numbers in
+primitiveUnits. It is resolved against the element's bounding box when the box
+is known: at once for SVG (`sg-filter`, the geometry bounds, or the content's
+bounds for a container), at paint time for HTML (`fv-push-box`, the fragment's
+border box, whose top left is the user-space origin). HTML programs ride in
+the radii table as effect-11 records, five cells each, after the element's
+effect-4 instructions, so no host arena changed.
+
+Defaults follow §8 and §9.4: the filter region is -10%/-10%/120%/120% of the box
+(computed exactly from the box, not through a Q16 fraction: 0.1 in Q16 put the
+region's edge 0.002 px inside a pixel boundary and added a column), and a
+primitive subregion is the union of its inputs' subregions, or the filter
+region when an input is a standard one, when there is no input, and for
+feTile. Every intermediate result is clipped to the filter region.
+
+## Vector where exact
+
+`fq-native` evaluates the graph symbolically: each result is a list of items,
+the SourceGraphic translated by an offset or a flood, each clipped to a
+rectangle. Floods, offsets, merges, `over` composites, pass-throughs (a zero
+or negative blur deviation, a zero radius, an identity matrix or transfer) and
+unsupported primitives (empty) have item lists. The page then gets the
+SourceGraphic's own paint under a translation and a rectangular clip, and the
+floods as fills (a translucent one as an opaque fill in an alpha group). A
+stack in linearRGB is admitted only when every layer above the lowest is opaque:
+there the two colour spaces agree, and antialiased edges are coverage, not a
+filter value.
+
+## The raster island
+
+Everything else runs on the D1343 surface: premultiplied RGBA8, integer
+arithmetic, one grid over the filter region. The grid is 96 dpi of the space
+the island is placed in times the square root of the CTM's determinant, so an
+SVG drawn at 1.5x samples at 144 dpi. `fc-tape-budget` now tracks transforms
+(op 13/14) and a picture placed by `dl-image` passes its placement scale into
+its own tape. Limits: 2400 dpi, 4,194,304 pixels (the dpi steps down by tenths),
+never below 12 dpi (the paint stays unfiltered then), and the region is clamped
+to the page or picture box plus half its size on each side, under a
+scale-and-translate CTM.
+
+The island is drawn under a 96/dpi scale with integer pixel coordinates, so its
+pixels sit on device pixels. Poppler's Splash rounds an image's far edge
+outward (`floor(x) + 1`), which stretched a 289-pixel island over 290 device
+pixels and leaked a 90% column at the far edge of every sharp result (485 to
+1,641 differing pixels on resvg's 240 px squares). The image box is inset by one
+layout unit (1/64 of an island pixel) on each side; Splash then maps it one to
+one, and any other viewer draws it 1/32 of a pixel smaller overall.
+
+Colour spaces: one 256-entry table each way through `cv-srgb-to-linear` and
+`cv-srgb-from-linear`, applied to unpremultiplied bytes; each primitive converts
+its inputs to its own color-interpolation-filters space (initial linearRGB,
+`auto` is linearRGB) and the last result goes back to sRGB.
+
+Primitives: feFlood; feOffset (rounded to whole island pixels, half away from
+zero); feGaussianBlur (`nome.blur`'s three fractional boxes, a new
+`bu-blur-axes` for two deviations, a deviation past the grid capped at it);
+feComposite (every operator; arithmetic on premultiplied bytes, clamped, colour
+clamped to alpha); feMerge; feColorMatrix (matrix, saturate, hueRotate through
+`nome.filter`'s matrices, luminanceToAlpha with §9.6's 0.2126/0.7152/0.0722; an
+invalid type is matrix); feBlend (`nome.blend`'s sixteen B functions in §9.5's
+premultiplied formula); feDropShadow; feComponentTransfer (four 256-byte
+tables built at compile time, gamma through `po-pow`); feMorphology (separable
+min/max); feTile; feTurbulence (§9.21's code in Q16: the Park-Miller lattice and
+gradients are exact, the normalisation, s-curve and interpolation round);
+feDisplacementMap (nearest sample). feImage, feConvolveMatrix and the lighting
+primitives are transparent black.
+
+## resvg
+
+`bb resvg` gains 71 filter cases of the 407 self-contained ones in resvg's
+`tests/filters`: 60 matches and 11 recorded differences, each with its reason in
+the manifest. A Go-only sweep of all 407 (scratch harness, same tolerance)
+matched 103 before B19 and 275 after. The remaining differences by class:
+feImage (not evaluated), the lighting primitives and feConvolveMatrix (not
+evaluated), `<filter href>` (not in Filter Effects 1), FillPaint/StrokePaint
+(resvg paints the SourceGraphic), BackgroundImage (not captured), a missing
+reference (§5 ignores the chain, resvg drops the element), §9.4's union
+subregion versus resvg's filter region, whole-pixel offsets on the island
+(feTile after a half-pixel offset), exact vector offsets versus resvg's snapped
+ones, stitched turbulence in Q16, and the 1.5 px frame's antialiasing that B17
+already recorded.

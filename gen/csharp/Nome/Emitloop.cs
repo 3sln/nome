@@ -171,7 +171,7 @@ public static class Emitloop {
             }
             Shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
         }
-        Filtervalue.FvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, radii);
+        Filtervalue.FvBuild(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii);
         Formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, radii);
         Formpaint.FpShells(radii, colours, borders, Dlbuild.BgStride(), Dlbuild.BsStride(), Dlbuild.BsSideStride());
         Paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, images);

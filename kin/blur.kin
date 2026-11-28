@@ -31,8 +31,8 @@
 ;; two-dimensional Gaussian is the product of two one-dimensional ones, so
 ;; six one-dimensional passes do the work of one square kernel.
 (ns nome.blur
-  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
-            [nome.port :refer [cells-drop cells-push cells-at]]
+  (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32]]
+            [nome.port :refer [cells-drop cells-push cells-at cells-len]]
             [nome.lu :refer [round-div]]
             [nome.surface :refer [su-new su-get su-set su-width su-height
                                   su-channels su-head]]
@@ -234,6 +234,29 @@
     (bu-pass dst tmp reach fraction 1)
     (bu-pass tmp dst reach fraction 1)
     (bu-pass dst tmp reach fraction 1))
+  (return 0))
+
+(defn ^I32 bu-copy [^:mut ^Cells dst ^Cells src]
+  (cells-drop dst 0)
+  (let [^:mut ^I32 i 0] (while (< i (cells-len src)) (do (cells-push dst (cells-at src i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 bu-blur-axes [^:mut ^Cells dst ^Cells src ^:mut ^Cells tmp
+                               ^I32 sx ^I32 sy]
+  (comment "B19: feGaussianBlur's two standard deviations (Filter Effects 1")
+  (comment "§9.16), each axis its own three passes; a zero one is no pass, so")
+  (comment "`stdDeviation=\"0 5\"` blurs only down. Equal ones are `bu-blur`.")
+  (if (== sx sy) (return (bu-blur dst src tmp sx)))
+  (let [^Cells ax (new-cells) ^Cells ay (new-cells)]
+    (bu-taps ax sx) (bu-taps ay sy)
+    (let [^I32 rx (cells-at ax 0) ^I32 fx (cells-at ax 1)
+          ^I32 ry (cells-at ay 0) ^I32 fy (cells-at ay 1)]
+      (if (> sx 0)
+        (do (bu-pass tmp src rx fx 0) (bu-pass dst tmp rx fx 0) (bu-pass tmp dst rx fx 0))
+        (bu-copy tmp src))
+      (if (> sy 0)
+        (do (bu-pass dst tmp ry fy 1) (bu-pass tmp dst ry fy 1) (bu-pass dst tmp ry fy 1))
+        (bu-copy dst tmp))))
   (return 0))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells dst ^:mut ^Cells src ^:mut ^Cells tmp]

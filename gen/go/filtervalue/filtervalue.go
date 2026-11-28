@@ -13,6 +13,9 @@ import (
 	"nome/lu"
 	"nome/port"
 	"nome/shadowvalue"
+	"nome/svgfilter"
+	"nome/svggradient"
+	"nome/svgstyle"
 	"nome/usedlen"
 	"nome/usedtext"
 )
@@ -63,6 +66,47 @@ func FvKind(t []byte, from int32, to int32) int32 {
 		kind += 1
 	}
 	return -1
+}
+
+func fvUrlName(t []byte, from int32, to int32) int32 {
+	// B19: `url(` with a quoted reference is a function token named url.
+	var p int32 = from
+	var k int32 = 0
+	for p < to {
+		var c int32 = kwtable.KwFold(csstokens.NameCp(t, p, to))
+		if (k == 0) && (c != 117) {
+			return 0
+		}
+		if (k == 1) && (c != 114) {
+			return 0
+		}
+		if (k == 2) && (c != 108) {
+			return 0
+		}
+		if k > 2 {
+			return 0
+		}
+		p = csstokens.NameNext(t, p, to)
+		k += 1
+	}
+	if k == 3 {
+		return 1
+	}
+	return 0
+}
+
+func FvGraphs(program *port.Cells) int32 {
+	programV := program.V
+	// B19: how many url() references (kind 10) a program holds.
+	var q int32 = 0
+	var n int32 = 0
+	for q < int32(len(programV)) {
+		if programV[q] == 10 {
+			n += 1
+		}
+		q += 5
+	}
+	return n
 }
 
 func FvActive(t []byte, rows *port.Cells, el int32) int32 {
@@ -118,6 +162,17 @@ func FvRead(t []byte, from int32, to int32, current int32, context *port.Cells, 
 	for p < port.CellsLen(toks) {
 		if (port.CellsAt(toks, p) == csstokens.CtWhitespace()) || (port.CellsAt(toks, p) == csstokens.CtComment()) {
 			p += 3
+		} else if port.CellsAt(toks, p) == csstokens.CtUrl() {
+			if port.CellsLen(out) >= 320 {
+				port.CellsDrop(out, 0)
+				return 0
+			}
+			port.CellsPush(out, 10)
+			port.CellsPush(out, port.CellsAt(toks, p+1))
+			port.CellsPush(out, port.CellsAt(toks, p+1)+port.CellsAt(toks, p+2))
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+			p += 3
 		} else {
 			if port.CellsAt(toks, p) != csstokens.CtFunction() {
 				port.CellsDrop(out, 0)
@@ -146,89 +201,102 @@ func FvRead(t []byte, from int32, to int32, current int32, context *port.Cells, 
 				port.CellsDrop(out, 0)
 				return 0
 			}
-			var kind int32 = FvKind(t, tokenFrom, nameEnd)
-			var a int32 = p + 3
-			var z int32 = end
-			var amount int32 = 65536
-			var dx int32 = 0
-			var dy int32 = 0
-			var color int32 = 0
-			if kind < 0 {
-				port.CellsDrop(out, 0)
-				return 0
-			}
-			for (a < z) && ((port.CellsAt(toks, a) == csstokens.CtWhitespace()) || (port.CellsAt(toks, a) == csstokens.CtComment())) {
-				a += 3
-			}
-			for (z > a) && ((port.CellsAt(toks, z-3) == csstokens.CtWhitespace()) || (port.CellsAt(toks, z-3) == csstokens.CtComment())) {
-				z -= 3
-			}
-			if kind == 8 {
-				var shadow *port.Cells = port.NewCells()
-				var argFrom int32 = port.CellsAt(toks, p+4)
-				var argEnd int32 = port.CellsAt(toks, end+1)
-				if shadowvalue.SvTextRead(t, argFrom, argEnd, 0, current, context, shadow) == 0 {
+			if fvUrlName(t, tokenFrom, nameEnd) == 1 {
+				if port.CellsLen(out) >= 320 {
 					port.CellsDrop(out, 0)
 					return 0
 				}
-				if port.CellsLen(shadow) == 0 {
+				port.CellsPush(out, 10)
+				port.CellsPush(out, tokenFrom)
+				port.CellsPush(out, port.CellsAt(toks, end+1)+1)
+				port.CellsPush(out, 0)
+				port.CellsPush(out, 0)
+				p = end + 3
+			} else {
+				var kind int32 = FvKind(t, tokenFrom, nameEnd)
+				var a int32 = p + 3
+				var z int32 = end
+				var amount int32 = 65536
+				var dx int32 = 0
+				var dy int32 = 0
+				var color int32 = 0
+				if kind < 0 {
+					port.CellsDrop(out, 0)
+					return 0
+				}
+				for (a < z) && ((port.CellsAt(toks, a) == csstokens.CtWhitespace()) || (port.CellsAt(toks, a) == csstokens.CtComment())) {
+					a += 3
+				}
+				for (z > a) && ((port.CellsAt(toks, z-3) == csstokens.CtWhitespace()) || (port.CellsAt(toks, z-3) == csstokens.CtComment())) {
+					z -= 3
+				}
+				if kind == 8 {
+					var shadow *port.Cells = port.NewCells()
+					var argFrom int32 = port.CellsAt(toks, p+4)
+					var argEnd int32 = port.CellsAt(toks, end+1)
+					if shadowvalue.SvTextRead(t, argFrom, argEnd, 0, current, context, shadow) == 0 {
+						port.CellsDrop(out, 0)
+						return 0
+					}
+					if port.CellsLen(shadow) == 0 {
+						amount = 0
+					} else {
+						if port.CellsLen(shadow) != 7 {
+							port.CellsDrop(out, 0)
+							return 0
+						}
+						dx = port.CellsAt(shadow, 2)
+						dy = port.CellsAt(shadow, 3)
+						amount = lu.LuAdd(port.CellsAt(shadow, 4), port.CellsAt(shadow, 4))
+						color = port.CellsAt(shadow, 6)
+					}
+				} else if a < z {
+					var sort int32 = cssvalues.AbsLength(prog, ops, stack, context, t, toks, a, z)
+					var value int32 = 0
+					if port.CellsLen(stack) < 3 {
+						port.CellsDrop(out, 0)
+						return 0
+					}
+					value = cssvalues.MathValue(stack)
+					if kind == 9 {
+						if (value < 0) || ((sort != cssvalues.EvLength()) && ((sort != cssvalues.EvNumber()) || (value != 0))) {
+							port.CellsDrop(out, 0)
+							return 0
+						}
+						amount = value
+					} else if kind == 3 {
+						if (sort != cssvalues.EvAngle()) && ((sort != cssvalues.EvNumber()) || (value != 0)) {
+							port.CellsDrop(out, 0)
+							return 0
+						}
+						amount = cssvalues.MathAngle64(stack, 1)
+					} else {
+						if ((sort != cssvalues.EvNumber()) && (sort != cssvalues.EvPercent())) || (value < 0) {
+							port.CellsDrop(out, 0)
+							return 0
+						}
+						var divisor int64 = int64(1000000)
+						amount = int32(((int64(value) * int64(65536)) + (divisor / int64(2))) / divisor)
+					}
+				} else if (kind == 3) || (kind == 9) {
 					amount = 0
-				} else {
-					if port.CellsLen(shadow) != 7 {
-						port.CellsDrop(out, 0)
-						return 0
-					}
-					dx = port.CellsAt(shadow, 2)
-					dy = port.CellsAt(shadow, 3)
-					amount = lu.LuAdd(port.CellsAt(shadow, 4), port.CellsAt(shadow, 4))
-					color = port.CellsAt(shadow, 6)
 				}
-			} else if a < z {
-				var sort int32 = cssvalues.AbsLength(prog, ops, stack, context, t, toks, a, z)
-				var value int32 = 0
-				if port.CellsLen(stack) < 3 {
+				if ((kind == 0) || (kind == 1)) || ((kind == 4) || (kind == 7)) {
+					if amount > 65536 {
+						amount = 65536
+					}
+				}
+				if port.CellsLen(out) >= 320 {
 					port.CellsDrop(out, 0)
 					return 0
 				}
-				value = cssvalues.MathValue(stack)
-				if kind == 9 {
-					if (value < 0) || ((sort != cssvalues.EvLength()) && ((sort != cssvalues.EvNumber()) || (value != 0))) {
-						port.CellsDrop(out, 0)
-						return 0
-					}
-					amount = value
-				} else if kind == 3 {
-					if (sort != cssvalues.EvAngle()) && ((sort != cssvalues.EvNumber()) || (value != 0)) {
-						port.CellsDrop(out, 0)
-						return 0
-					}
-					amount = cssvalues.MathAngle64(stack, 1)
-				} else {
-					if ((sort != cssvalues.EvNumber()) && (sort != cssvalues.EvPercent())) || (value < 0) {
-						port.CellsDrop(out, 0)
-						return 0
-					}
-					var divisor int64 = int64(1000000)
-					amount = int32(((int64(value) * int64(65536)) + (divisor / int64(2))) / divisor)
-				}
-			} else if (kind == 3) || (kind == 9) {
-				amount = 0
+				port.CellsPush(out, kind)
+				port.CellsPush(out, amount)
+				port.CellsPush(out, dx)
+				port.CellsPush(out, dy)
+				port.CellsPush(out, color)
+				p = end + 3
 			}
-			if ((kind == 0) || (kind == 1)) || ((kind == 4) || (kind == 7)) {
-				if amount > 65536 {
-					amount = 65536
-				}
-			}
-			if port.CellsLen(out) >= 320 {
-				port.CellsDrop(out, 0)
-				return 0
-			}
-			port.CellsPush(out, kind)
-			port.CellsPush(out, amount)
-			port.CellsPush(out, dx)
-			port.CellsPush(out, dy)
-			port.CellsPush(out, color)
-			p = end + 3
 		}
 	}
 	return 1
@@ -238,7 +306,35 @@ func FvBackdropRecord() int32 {
 	return 10
 }
 
-func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, el int32, box int32, field int32, effect int32, program *port.Cells, ctx *port.Cells, rgba *port.Cells, merged *port.Cells) int32 {
+func FvGraphRecord() int32 {
+	// B19: five cells of a compiled url() graph.
+	return 11
+}
+
+func fvTarget(t []byte, from int32, to int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
+	// B19: the element a local `url(#id)` names; -1 for a reference to
+	// another document, which nome does not fetch for a filter.
+	var raw *port.Bytes = port.NewBytes()
+	var p int32 = from
+	for p < to {
+		port.BytesPush(raw, port.BlobU8(t, p))
+		p += 1
+	}
+	var b []byte = port.BytesBlob(raw)
+	var q int32 = 4
+	if port.BlobLen(b) < 5 {
+		return -1
+	}
+	for (q < port.BlobLen(b)) && (((port.BlobU8(b, q) == 32) || (port.BlobU8(b, q) == 9)) || ((port.BlobU8(b, q) == 34) || (port.BlobU8(b, q) == 39))) {
+		q += 1
+	}
+	if (q >= port.BlobLen(b)) || (port.BlobU8(b, q) != 35) {
+		return -1
+	}
+	return svggradient.GrFind(nodes, attrs, text, b)
+}
+
+func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, el int32, box int32, field int32, effect int32, program *port.Cells, ctx *port.Cells, rgba *port.Cells, merged *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sstyles *port.Cells, svalues *port.Cells) int32 {
 	if shadowvalue.SvActive(t, rows, el, field) == 0 {
 		return 0
 	}
@@ -255,17 +351,60 @@ func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw in
 	if FvRead(t, from, to, current, ctx, program) == 0 {
 		return 0
 	}
+	var graphs *port.Cells = port.NewCells()
 	var q int32 = 0
+	// B19: a url() is compiled here, against the document's SVG
+	// cascade, and resolved against the fragment's box at paint time.
+	if FvGraphs(program) > 0 {
+		if field == usedtext.UsBackdropFilter() {
+			return 0
+		}
+		if port.CellsLen(sstyles) == 0 {
+			svgstyle.SsBuild(nodes, attrs, text, 0, sstyles, svalues)
+		}
+		for q < port.CellsLen(program) {
+			if port.CellsAt(program, q) == 10 {
+				var target int32 = fvTarget(t, port.CellsAt(program, q+1), port.CellsAt(program, q+2), nodes, attrs, text)
+				var u *port.Cells = port.NewCells()
+				if target < 0 {
+					return 0
+				}
+				if svgfilter.SfCompile(nodes, attrs, text, sstyles, svalues, target, vw*16, vh*16, u) == 0 {
+					return 0
+				}
+				port.CellsSet(program, q+1, port.CellsLen(u))
+				port.CellsSet(program, q+2, 0)
+				fvCopy(u, 0, port.CellsLen(u), graphs)
+			}
+			q += 5
+		}
+		q = 0
+	}
 	for q < port.CellsLen(program) {
 		port.CellsPush(merged, box)
 		port.CellsPush(merged, effect)
 		fvCopy(program, q, q+5, merged)
 		q += 5
 	}
+	q = 0
+	for q < port.CellsLen(graphs) {
+		var k int32 = 0
+		port.CellsPush(merged, box)
+		port.CellsPush(merged, FvGraphRecord())
+		for k < 5 {
+			if (q + k) < port.CellsLen(graphs) {
+				port.CellsPush(merged, port.CellsAt(graphs, q+k))
+			} else {
+				port.CellsPush(merged, 0)
+			}
+			k += 1
+		}
+		q += 5
+	}
 	return 1
 }
 
-func FvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, radii *port.Cells) int32 {
+func FvBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, radii *port.Cells) int32 {
 	var filter int32 = fvEnabledSlot(rows, usedtext.UsFilter())
 	var backdrop int32 = fvEnabledSlot(rows, usedtext.UsBackdropFilter())
 	if (filter == 0) && (backdrop == 0) {
@@ -276,6 +415,8 @@ func FvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 	var program *port.Cells = port.NewCells()
 	var ctx *port.Cells = port.NewCells()
 	var rgba *port.Cells = port.NewCells()
+	var sstyles *port.Cells = port.NewCells()
+	var svalues *port.Cells = port.NewCells()
 	var old int32 = start
 	var oldEnd int32 = port.CellsLen(radii)
 	var b int32 = 0
@@ -291,10 +432,10 @@ func FvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText()) {
 			if filter == 1 {
-				fvBuildBox(t, rows, sizes, root, vw, vh, el, b, usedtext.UsFilter(), 4, program, ctx, rgba, merged)
+				fvBuildBox(t, rows, sizes, root, vw, vh, el, b, usedtext.UsFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues)
 			}
 			if backdrop == 1 {
-				fvBuildBox(t, rows, sizes, root, vw, vh, el, b, usedtext.UsBackdropFilter(), FvBackdropRecord(), program, ctx, rgba, merged)
+				fvBuildBox(t, rows, sizes, root, vw, vh, el, b, usedtext.UsBackdropFilter(), FvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues)
 			}
 		}
 		b += 1
@@ -318,13 +459,25 @@ func FvPush(program *port.Cells, tape *port.Cells) int32 {
 	return 0
 }
 
+func FvPushTail(program *port.Cells, tail *port.Cells, tape *port.Cells) int32 {
+	programV := program.V
+	tailV := tail.V
+	// B19: the instructions, then the resolved graphs their kind-10 entries name.
+	port.CellsPush(tape, 47)
+	port.CellsPush(tape, 1+int32(len(programV))+int32(len(tailV)))
+	port.CellsPush(tape, int32(len(programV))/5)
+	fvCopy(program, 0, int32(len(programV)), tape)
+	fvCopy(tail, 0, int32(len(tailV)), tape)
+	return 0
+}
+
 func FvPop(tape *port.Cells) int32 {
 	port.CellsPush(tape, 48)
 	port.CellsPush(tape, 0)
 	return 0
 }
 
-func FvPushBox(radii *port.Cells, box int32, tape *port.Cells) int32 {
+func FvPushBox(radii *port.Cells, box int32, x int32, y int32, w int32, h int32, tape *port.Cells) int32 {
 	radiiV := radii.V
 	if shadowvalue.SvHas(radii, box, 4) == 0 {
 		return 0
@@ -333,6 +486,8 @@ func FvPushBox(radii *port.Cells, box int32, tape *port.Cells) int32 {
 	var last int32 = shadowvalue.SvLast(radii, box)
 	var first int32 = last
 	var program *port.Cells = port.NewCells()
+	var stream *port.Cells = port.NewCells()
+	var tail *port.Cells = port.NewCells()
 	for (first >= start) && (radiiV[first] == box) {
 		first -= 7
 	}
@@ -341,9 +496,42 @@ func FvPushBox(radii *port.Cells, box int32, tape *port.Cells) int32 {
 		if radiiV[first+1] == 4 {
 			fvCopy(radii, first+2, first+7, program)
 		}
+		if radiiV[first+1] == FvGraphRecord() {
+			fvCopy(radii, first+2, first+7, stream)
+		}
 		first += 7
 	}
-	FvPush(program, tape)
+	if FvGraphs(program) == 0 {
+		return FvPush(program, tape) + 1
+	}
+	// B19: the HTML user space has its origin at the border box (1/1024 px).
+	var q int32 = 0
+	var s int32 = 0
+	for q < port.CellsLen(program) {
+		if port.CellsAt(program, q) == 10 {
+			var size int32 = port.CellsAt(program, q+1)
+			var u *port.Cells = port.NewCells()
+			var r *port.Cells = port.NewCells()
+			fvCopy(stream, s, s+size, u)
+			s += size
+			if size == 0 {
+				port.CellsSet(program, q+1, 0)
+			} else {
+				var status int32 = svgfilter.SfResolve(u, x*16, y*16, x*16, y*16, w*16, h*16, 0, 0, r)
+				if status == 1 {
+					port.CellsSet(program, q+1, port.CellsLen(r))
+					fvCopy(r, 0, port.CellsLen(r), tail)
+				} else if status == 0 {
+					port.CellsSet(program, q+1, 0)
+				} else {
+					port.CellsSet(program, q, 7)
+					port.CellsSet(program, q+1, 65536)
+				}
+			}
+		}
+		q += 5
+	}
+	FvPushTail(program, tail, tape)
 	return 1
 }
 

@@ -135,7 +135,68 @@ public static class Svgdata {
         101, 114, 109, 97, 114, 107, 101, 114, 115, 116, 114, 97, 110, 115, 102, 111,
         114, 109, 45, 111, 114, 105, 103, 105, 110, 118, 101, 99, 116, 111, 114, 45,
         101, 102, 102, 101, 99, 116, 110, 111, 110, 45, 115, 99, 97, 108, 105, 110,
-        103, 45, 115, 116, 114, 111, 107, 101, 97
+        103, 45, 115, 116, 114, 111, 107, 101, 97, 102, 101, 70, 108, 111, 111, 100,
+        102, 101, 79, 102, 102, 115, 101, 116, 102, 101, 71, 97, 117, 115, 115, 105,
+        97, 110, 66, 108, 117, 114, 102, 101, 67, 111, 109, 112, 111, 115, 105, 116,
+        101, 102, 101, 77, 101, 114, 103, 101, 102, 101, 77, 101, 114, 103, 101, 78,
+        111, 100, 101, 102, 101, 67, 111, 108, 111, 114, 77, 97, 116, 114, 105, 120,
+        102, 101, 66, 108, 101, 110, 100, 102, 101, 68, 114, 111, 112, 83, 104, 97,
+        100, 111, 119, 102, 101, 67, 111, 109, 112, 111, 110, 101, 110, 116, 84, 114,
+        97, 110, 115, 102, 101, 114, 102, 101, 70, 117, 110, 99, 82, 102, 101, 70,
+        117, 110, 99, 71, 102, 101, 70, 117, 110, 99, 66, 102, 101, 70, 117, 110,
+        99, 65, 102, 101, 77, 111, 114, 112, 104, 111, 108, 111, 103, 121, 102, 101,
+        84, 105, 108, 101, 102, 101, 84, 117, 114, 98, 117, 108, 101, 110, 99, 101,
+        102, 101, 68, 105, 115, 112, 108, 97, 99, 101, 109, 101, 110, 116, 77, 97,
+        112, 102, 101, 73, 109, 97, 103, 101, 102, 101, 67, 111, 110, 118, 111, 108,
+        118, 101, 77, 97, 116, 114, 105, 120, 102, 101, 68, 105, 102, 102, 117, 115,
+        101, 76, 105, 103, 104, 116, 105, 110, 103, 102, 101, 83, 112, 101, 99, 117,
+        108, 97, 114, 76, 105, 103, 104, 116, 105, 110, 103, 102, 101, 68, 105, 115,
+        116, 97, 110, 116, 76, 105, 103, 104, 116, 102, 101, 80, 111, 105, 110, 116,
+        76, 105, 103, 104, 116, 102, 101, 83, 112, 111, 116, 76, 105, 103, 104, 116,
+        102, 105, 108, 116, 101, 114, 85, 110, 105, 116, 115, 112, 114, 105, 109, 105,
+        116, 105, 118, 101, 85, 110, 105, 116, 115, 105, 110, 50, 114, 101, 115, 117,
+        108, 116, 115, 116, 100, 68, 101, 118, 105, 97, 116, 105, 111, 110, 102, 108,
+        111, 111, 100, 45, 99, 111, 108, 111, 114, 102, 108, 111, 111, 100, 45, 111,
+        112, 97, 99, 105, 116, 121, 111, 112, 101, 114, 97, 116, 111, 114, 107, 49,
+        107, 50, 107, 51, 107, 52, 116, 121, 112, 101, 118, 97, 108, 117, 101, 115,
+        109, 111, 100, 101, 116, 97, 98, 108, 101, 86, 97, 108, 117, 101, 115, 115,
+        108, 111, 112, 101, 105, 110, 116, 101, 114, 99, 101, 112, 116, 97, 109, 112,
+        108, 105, 116, 117, 100, 101, 101, 120, 112, 111, 110, 101, 110, 116, 114, 97,
+        100, 105, 117, 115, 98, 97, 115, 101, 70, 114, 101, 113, 117, 101, 110, 99,
+        121, 110, 117, 109, 79, 99, 116, 97, 118, 101, 115, 115, 101, 101, 100, 115,
+        116, 105, 116, 99, 104, 84, 105, 108, 101, 115, 120, 67, 104, 97, 110, 110,
+        101, 108, 83, 101, 108, 101, 99, 116, 111, 114, 121, 67, 104, 97, 110, 110,
+        101, 108, 83, 101, 108, 101, 99, 116, 111, 114, 111, 114, 100, 101, 114, 107,
+        101, 114, 110, 101, 108, 77, 97, 116, 114, 105, 120, 100, 105, 118, 105, 115,
+        111, 114, 98, 105, 97, 115, 116, 97, 114, 103, 101, 116, 88, 116, 97, 114,
+        103, 101, 116, 89, 101, 100, 103, 101, 77, 111, 100, 101, 112, 114, 101, 115,
+        101, 114, 118, 101, 65, 108, 112, 104, 97, 99, 111, 108, 111, 114, 45, 105,
+        110, 116, 101, 114, 112, 111, 108, 97, 116, 105, 111, 110, 45, 102, 105, 108,
+        116, 101, 114, 115, 108, 105, 103, 104, 116, 105, 110, 103, 45, 99, 111, 108,
+        111, 114, 115, 117, 114, 102, 97, 99, 101, 83, 99, 97, 108, 101, 100, 105,
+        102, 102, 117, 115, 101, 67, 111, 110, 115, 116, 97, 110, 116, 115, 112, 101,
+        99, 117, 108, 97, 114, 67, 111, 110, 115, 116, 97, 110, 116, 115, 112, 101,
+        99, 117, 108, 97, 114, 69, 120, 112, 111, 110, 101, 110, 116, 107, 101, 114,
+        110, 101, 108, 85, 110, 105, 116, 76, 101, 110, 103, 116, 104, 97, 122, 105,
+        109, 117, 116, 104, 101, 108, 101, 118, 97, 116, 105, 111, 110, 122, 112, 111,
+        105, 110, 116, 115, 65, 116, 88, 112, 111, 105, 110, 116, 115, 65, 116, 89,
+        112, 111, 105, 110, 116, 115, 65, 116, 90, 108, 105, 109, 105, 116, 105, 110,
+        103, 67, 111, 110, 101, 65, 110, 103, 108, 101, 83, 111, 117, 114, 99, 101,
+        71, 114, 97, 112, 104, 105, 99, 83, 111, 117, 114, 99, 101, 65, 108, 112,
+        104, 97, 66, 97, 99, 107, 103, 114, 111, 117, 110, 100, 73, 109, 97, 103,
+        101, 66, 97, 99, 107, 103, 114, 111, 117, 110, 100, 65, 108, 112, 104, 97,
+        70, 105, 108, 108, 80, 97, 105, 110, 116, 83, 116, 114, 111, 107, 101, 80,
+        97, 105, 110, 116, 111, 118, 101, 114, 111, 117, 116, 97, 116, 111, 112, 120,
+        111, 114, 97, 114, 105, 116, 104, 109, 101, 116, 105, 99, 115, 97, 116, 117,
+        114, 97, 116, 101, 104, 117, 101, 82, 111, 116, 97, 116, 101, 108, 117, 109,
+        105, 110, 97, 110, 99, 101, 84, 111, 65, 108, 112, 104, 97, 105, 100, 101,
+        110, 116, 105, 116, 121, 116, 97, 98, 108, 101, 100, 105, 115, 99, 114, 101,
+        116, 101, 108, 105, 110, 101, 97, 114, 103, 97, 109, 109, 97, 101, 114, 111,
+        100, 101, 100, 105, 108, 97, 116, 101, 102, 114, 97, 99, 116, 97, 108, 78,
+        111, 105, 115, 101, 116, 117, 114, 98, 117, 108, 101, 110, 99, 101, 115, 116,
+        105, 116, 99, 104, 110, 111, 83, 116, 105, 116, 99, 104, 82, 71, 66, 65,
+        100, 117, 112, 108, 105, 99, 97, 116, 101, 119, 114, 97, 112, 102, 97, 108,
+        115, 101
     };
     public static readonly int[] SdRows = new int[] {
         0, 3, 3, 26, 29, 28, 57, 36, 93, 29, 122, 3, 125, 5, 130, 3,
@@ -170,7 +231,20 @@ public static class Svgdata {
         1824, 5, 1829, 3, 1832, 6, 1838, 6, 1844, 9, 1853, 16, 1869, 9, 1878, 5,
         1883, 9, 1892, 10, 1902, 9, 1911, 12, 1923, 14, 1937, 9, 1946, 15, 1961, 6,
         1967, 14, 1981, 18, 1999, 8, 2007, 11, 2018, 7, 2025, 16, 2041, 13, 2054, 18,
-        2072, 1
+        2072, 1, 2073, 7, 2080, 8, 2088, 14, 2102, 11, 2113, 7, 2120, 11, 2131, 13,
+        2144, 7, 2151, 12, 2163, 19, 2182, 7, 2189, 7, 2196, 7, 2203, 7, 2210, 12,
+        2222, 6, 2228, 12, 2240, 17, 2257, 7, 2264, 16, 2280, 17, 2297, 18, 2315, 14,
+        2329, 12, 2341, 11, 2352, 11, 2363, 14, 2377, 3, 2380, 6, 2386, 12, 2398, 11,
+        2409, 13, 2422, 8, 2430, 2, 2432, 2, 2434, 2, 2436, 2, 2438, 4, 2442, 6,
+        2448, 4, 2452, 11, 2463, 5, 2468, 9, 2477, 9, 2486, 8, 2494, 6, 2500, 13,
+        2513, 10, 2523, 4, 2527, 11, 2538, 16, 2554, 16, 2570, 5, 2575, 12, 2587, 7,
+        2594, 4, 2598, 7, 2605, 7, 2612, 8, 2620, 13, 2633, 27, 2660, 14, 2674, 12,
+        2686, 15, 2701, 16, 2717, 16, 2733, 16, 2749, 7, 2756, 9, 2765, 1, 2766, 9,
+        2775, 9, 2784, 9, 2793, 17, 2810, 13, 2823, 11, 2834, 15, 2849, 15, 2864, 9,
+        2873, 11, 2884, 4, 2888, 3, 2891, 4, 2895, 3, 2898, 10, 2908, 8, 2916, 9,
+        2925, 16, 2941, 8, 2949, 5, 2954, 8, 2962, 6, 2968, 5, 2973, 5, 2978, 6,
+        2984, 12, 2996, 10, 3006, 6, 3012, 8, 3020, 1, 3021, 1, 3022, 1, 3023, 1,
+        3024, 9, 3033, 4, 3037, 5
     };
     public static int SnSvg() {
         return 0;
@@ -1082,5 +1156,323 @@ public static class Svgdata {
     }
     public static int SnA() {
         return 256;
+    }
+    public static int SnFeFlood() {
+        return 257;
+    }
+    public static int SnFeOffset() {
+        return 258;
+    }
+    public static int SnFeGaussianBlur() {
+        return 259;
+    }
+    public static int SnFeComposite() {
+        return 260;
+    }
+    public static int SnFeMerge() {
+        return 261;
+    }
+    public static int SnFeMergeNode() {
+        return 262;
+    }
+    public static int SnFeColorMatrix() {
+        return 263;
+    }
+    public static int SnFeBlend() {
+        return 264;
+    }
+    public static int SnFeDropShadow() {
+        return 265;
+    }
+    public static int SnFeComponentTransfer() {
+        return 266;
+    }
+    public static int SnFeFuncR() {
+        return 267;
+    }
+    public static int SnFeFuncG() {
+        return 268;
+    }
+    public static int SnFeFuncB() {
+        return 269;
+    }
+    public static int SnFeFuncA() {
+        return 270;
+    }
+    public static int SnFeMorphology() {
+        return 271;
+    }
+    public static int SnFeTile() {
+        return 272;
+    }
+    public static int SnFeTurbulence() {
+        return 273;
+    }
+    public static int SnFeDisplacementMap() {
+        return 274;
+    }
+    public static int SnFeImage() {
+        return 275;
+    }
+    public static int SnFeConvolveMatrix() {
+        return 276;
+    }
+    public static int SnFeDiffuseLighting() {
+        return 277;
+    }
+    public static int SnFeSpecularLighting() {
+        return 278;
+    }
+    public static int SnFeDistantLight() {
+        return 279;
+    }
+    public static int SnFePointLight() {
+        return 280;
+    }
+    public static int SnFeSpotLight() {
+        return 281;
+    }
+    public static int SnFilterUnits() {
+        return 282;
+    }
+    public static int SnPrimitiveUnits() {
+        return 283;
+    }
+    public static int SnIn2() {
+        return 284;
+    }
+    public static int SnResult() {
+        return 285;
+    }
+    public static int SnStdDeviation() {
+        return 286;
+    }
+    public static int SnFloodColor() {
+        return 287;
+    }
+    public static int SnFloodOpacity() {
+        return 288;
+    }
+    public static int SnOperator() {
+        return 289;
+    }
+    public static int SnK1() {
+        return 290;
+    }
+    public static int SnK2() {
+        return 291;
+    }
+    public static int SnK3() {
+        return 292;
+    }
+    public static int SnK4() {
+        return 293;
+    }
+    public static int SnType() {
+        return 294;
+    }
+    public static int SnValues() {
+        return 295;
+    }
+    public static int SnMode() {
+        return 296;
+    }
+    public static int SnTableValues() {
+        return 297;
+    }
+    public static int SnSlope() {
+        return 298;
+    }
+    public static int SnIntercept() {
+        return 299;
+    }
+    public static int SnAmplitude() {
+        return 300;
+    }
+    public static int SnExponent() {
+        return 301;
+    }
+    public static int SnRadius() {
+        return 302;
+    }
+    public static int SnBaseFrequency() {
+        return 303;
+    }
+    public static int SnNumOctaves() {
+        return 304;
+    }
+    public static int SnSeed() {
+        return 305;
+    }
+    public static int SnStitchTiles() {
+        return 306;
+    }
+    public static int SnXChannelSelector() {
+        return 307;
+    }
+    public static int SnYChannelSelector() {
+        return 308;
+    }
+    public static int SnOrder() {
+        return 309;
+    }
+    public static int SnKernelMatrix() {
+        return 310;
+    }
+    public static int SnDivisor() {
+        return 311;
+    }
+    public static int SnBias() {
+        return 312;
+    }
+    public static int SnTargetX() {
+        return 313;
+    }
+    public static int SnTargetY() {
+        return 314;
+    }
+    public static int SnEdgeMode() {
+        return 315;
+    }
+    public static int SnPreserveAlpha() {
+        return 316;
+    }
+    public static int SnColorInterpolationFilters() {
+        return 317;
+    }
+    public static int SnLightingColor() {
+        return 318;
+    }
+    public static int SnSurfaceScale() {
+        return 319;
+    }
+    public static int SnDiffuseConstant() {
+        return 320;
+    }
+    public static int SnSpecularConstant() {
+        return 321;
+    }
+    public static int SnSpecularExponent() {
+        return 322;
+    }
+    public static int SnKernelUnitLength() {
+        return 323;
+    }
+    public static int SnAzimuth() {
+        return 324;
+    }
+    public static int SnElevation() {
+        return 325;
+    }
+    public static int SnZ() {
+        return 326;
+    }
+    public static int SnPointsAtX() {
+        return 327;
+    }
+    public static int SnPointsAtY() {
+        return 328;
+    }
+    public static int SnPointsAtZ() {
+        return 329;
+    }
+    public static int SnLimitingConeAngle() {
+        return 330;
+    }
+    public static int SnSourceGraphic() {
+        return 331;
+    }
+    public static int SnSourceAlpha() {
+        return 332;
+    }
+    public static int SnBackgroundImage() {
+        return 333;
+    }
+    public static int SnBackgroundAlpha() {
+        return 334;
+    }
+    public static int SnFillPaint() {
+        return 335;
+    }
+    public static int SnStrokePaint() {
+        return 336;
+    }
+    public static int SnOver() {
+        return 337;
+    }
+    public static int SnOut() {
+        return 338;
+    }
+    public static int SnAtop() {
+        return 339;
+    }
+    public static int SnXor() {
+        return 340;
+    }
+    public static int SnArithmetic() {
+        return 341;
+    }
+    public static int SnSaturate() {
+        return 342;
+    }
+    public static int SnHueRotate() {
+        return 343;
+    }
+    public static int SnLuminanceToAlpha() {
+        return 344;
+    }
+    public static int SnIdentity() {
+        return 345;
+    }
+    public static int SnTable() {
+        return 346;
+    }
+    public static int SnDiscrete() {
+        return 347;
+    }
+    public static int SnLinear() {
+        return 348;
+    }
+    public static int SnGamma() {
+        return 349;
+    }
+    public static int SnErode() {
+        return 350;
+    }
+    public static int SnDilate() {
+        return 351;
+    }
+    public static int SnFractalNoise() {
+        return 352;
+    }
+    public static int SnTurbulence() {
+        return 353;
+    }
+    public static int SnStitch() {
+        return 354;
+    }
+    public static int SnNoStitch() {
+        return 355;
+    }
+    public static int SnChannelR() {
+        return 356;
+    }
+    public static int SnChannelG() {
+        return 357;
+    }
+    public static int SnChannelB() {
+        return 358;
+    }
+    public static int SnChannelA() {
+        return 359;
+    }
+    public static int SnDuplicate() {
+        return 360;
+    }
+    public static int SnWrap() {
+        return 361;
+    }
+    public static int SnFalse() {
+        return 362;
     }
 }

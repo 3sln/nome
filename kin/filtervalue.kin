@@ -2,19 +2,22 @@
 ;; instructions: [kind amount dx dy color]. Amount is Q16, hue degrees*64,
 ;; or a standard deviation in LU for blur and twice that for drop-shadow.
 (ns nome.filtervalue
- (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i64 i32]]
-           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+ (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob i64 i32]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
            [nome.usedtext :refer [ut-from ut-to ut-writer ut-colour-word us-filter us-backdrop-filter us-color ut-sparse-count ut-sparse-end]]
            [nome.displaylist :refer [dl-backdrop]]
            [nome.boxtree :refer [bx-count bx-at bf-el]]
            [nome.dom :refer [node-at nf-kind nk-text]]
            [nome.usedlen :refer [ul-font-size]]
            [nome.lu :refer [lu-add]]
-           [nome.csstokens :refer [css-tokenize-range ct-function ct-lparen ct-rparen ct-whitespace ct-comment name-cp name-next]]
+           [nome.svggradient :refer [gr-find]]
+           [nome.svgstyle :refer [ss-build]]
+           [nome.svgfilter :refer [sf-compile sf-resolve]]
+           [nome.csstokens :refer [css-tokenize-range ct-function ct-url ct-lparen ct-rparen ct-whitespace ct-comment name-cp name-next]]
            [nome.kwtable :refer [kw-fold]]
            [nome.cssvalues :refer [ctx-fill abs-length ev-length ev-number ev-percent ev-angle math-value math-angle-64 ck-rgba]]
            [nome.shadowvalue :refer [sv-active sv-text-read sv-start sv-magic sv-pack sv-last sv-has]]
-           [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or]]))
+           [kin.lang :refer [defn defdata comment return let set while if do + - * quot rem < > <= >= == != and or]]))
 (defdata fv-names :emitter kin.lang/flat-array :data [103 114 97 121 115 99 97 108 101 115 101 112 105 97 115 97 116 117 114 97 116 101 104 117 101 45 114 111 116 97 116 101 105 110 118 101 114 116 98 114 105 103 104 116 110 101 115 115 99 111 110 116 114 97 115 116 111 112 97 99 105 116 121 100 114 111 112 45 115 104 97 100 111 119 98 108 117 114] :accessors {^I32 fv-name [^I32 ignored ^I32 at]})
 (defdata fv-names-index :emitter kin.lang/flat-array :data [0 9 9 5 14 8 22 10 32 6 38 10 48 8 56 7 63 11 74 4] :accessors {^I32 fv-name-index [^I32 ignored ^I32 at]})
 (defn ^I32 fv-copy [^Cells source ^I32 from ^I32 end ^:mut ^Cells out]
@@ -30,6 +33,20 @@
          (set p (name-next t p to)) (set k (+ k 1))))
     (if (and (== same 1) (== k size)) (return kind))
     (set kind (+ kind 1))))) (return -1))
+(defn ^I32 fv-url-name [^Blob t ^I32 from ^I32 to]
+ (comment "B19: `url(` with a quoted reference is a function token named url.")
+ (let [^:mut ^I32 p from ^:mut ^I32 k 0]
+  (while (< p to)
+   (let [^I32 c (kw-fold (name-cp t p to))]
+    (if (and (== k 0) (!= c 117)) (return 0)) (if (and (== k 1) (!= c 114)) (return 0))
+    (if (and (== k 2) (!= c 108)) (return 0)) (if (> k 2) (return 0))
+    (set p (name-next t p to)) (set k (+ k 1))))
+  (if (== k 3) (return 1))) (return 0))
+(defn ^:pub ^I32 fv-graphs [^Cells program]
+ (comment "B19: how many url() references (kind 10) a program holds.")
+ (let [^:mut ^I32 q 0 ^:mut ^I32 n 0]
+  (while (< q (cells-len program)) (do (if (== (cells-at program q) 10) (set n (+ n 1))) (set q (+ q 5))))
+  (return n)))
 (defn ^:pub ^I32 fv-active [^Blob t ^Cells rows ^I32 el]
  (if (< el 0) (return 0))
  (if (== (sv-active t rows el (us-filter)) 1) (return 1))
@@ -51,6 +68,11 @@
   (css-tokenize-range toks t from to)
   (while (< p (cells-len toks))
    (if (or (== (cells-at toks p) (ct-whitespace)) (== (cells-at toks p) (ct-comment))) (set p (+ p 3))
+    (if (== (cells-at toks p) (ct-url))
+     (do (if (>= (cells-len out) 320) (do (cells-drop out 0) (return 0)))
+         (cells-push out 10) (cells-push out (cells-at toks (+ p 1)))
+         (cells-push out (+ (cells-at toks (+ p 1)) (cells-at toks (+ p 2)))) (cells-push out 0) (cells-push out 0)
+         (set p (+ p 3)))
     (do (if (!= (cells-at toks p) (ct-function)) (do (cells-drop out 0) (return 0)))
      (let [^I32 token-from (cells-at toks (+ p 1)) ^I32 token-end (+ token-from (cells-at toks (+ p 2)))
            ^:mut ^I32 name-end token-from ^:mut ^I32 end (+ p 3) ^:mut ^I32 depth 1]
@@ -60,6 +82,10 @@
            (if (== (cells-at toks end) (ct-rparen)) (set depth (- depth 1)))
            (if (> depth 0) (set end (+ end 3)))))
       (if (!= depth 0) (do (cells-drop out 0) (return 0)))
+      (if (== (fv-url-name t token-from name-end) 1)
+       (do (if (>= (cells-len out) 320) (do (cells-drop out 0) (return 0)))
+           (cells-push out 10) (cells-push out token-from) (cells-push out (+ (cells-at toks (+ end 1)) 1))
+           (cells-push out 0) (cells-push out 0) (set p (+ end 3)))
       (let [^I32 kind (fv-kind t token-from name-end) ^:mut ^I32 a (+ p 3) ^:mut ^I32 z end
             ^:mut ^I32 amount 65536 ^:mut ^I32 dx 0 ^:mut ^I32 dy 0 ^:mut ^I32 color 0]
        ;; Commit only a fully valid list, including its last function.
@@ -92,12 +118,26 @@
        (if (or (or (== kind 0) (== kind 1)) (or (== kind 4) (== kind 7))) (if (> amount 65536) (set amount 65536)))
        (if (>= (cells-len out) 320) (do (cells-drop out 0) (return 0)))
        (cells-push out kind) (cells-push out amount) (cells-push out dx) (cells-push out dy) (cells-push out color)
-       (set p (+ end 3)))))))) (return 1))
+       (set p (+ end 3)))))))))) (return 1))
 (defn ^:pub ^I32 fv-backdrop-record [] (return 10))
+(defn ^:pub ^I32 fv-graph-record [] (comment "B19: five cells of a compiled url() graph.") (return 11))
+
+(defn ^I32 fv-target [^Blob t ^I32 from ^I32 to ^Cells nodes ^Cells attrs ^Cells text]
+  (comment "B19: the element a local `url(#id)` names; -1 for a reference to")
+  (comment "another document, which nome does not fetch for a filter.")
+  (let [^Bytes raw (new-bytes) ^:mut ^I32 p from]
+    (while (< p to) (do (bytes-push raw (blob-u8 t p)) (set p (+ p 1))))
+    (let [^Blob b (bytes-blob raw) ^:mut ^I32 q 4]
+      (if (< (blob-len b) 5) (return -1))
+      (while (and (< q (blob-len b)) (or (or (== (blob-u8 b q) 32) (== (blob-u8 b q) 9)) (or (== (blob-u8 b q) 34) (== (blob-u8 b q) 39))))
+        (set q (+ q 1)))
+      (if (or (>= q (blob-len b)) (!= (blob-u8 b q) 35)) (return -1))
+      (return (gr-find nodes attrs text b)))))
 
 (defn ^I32 fv-build-box [^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh
                          ^I32 el ^I32 box ^I32 field ^I32 effect ^:mut ^Cells program
-                         ^:mut ^Cells ctx ^:mut ^Cells rgba ^:mut ^Cells merged]
+                         ^:mut ^Cells ctx ^:mut ^Cells rgba ^:mut ^Cells merged
+                         ^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells sstyles ^:mut ^Cells svalues]
   (if (== (sv-active t rows el field) 0) (return 0))
   (let [^I32 from (ut-from t rows el field) ^I32 to (ut-to t rows el field)
         ^:mut ^I32 current -16777216]
@@ -107,19 +147,43 @@
                             ctx rgba el (us-color)) (ck-rgba))
       (set current (sv-pack rgba)))
     (if (== (fv-read t from to current ctx program) 0) (return 0))
-    (let [^:mut ^I32 q 0]
+    (let [^Cells graphs (new-cells) ^:mut ^I32 q 0]
+      (comment "B19: a url() is compiled here, against the document's SVG")
+      (comment "cascade, and resolved against the fragment's box at paint time.")
+      (if (> (fv-graphs program) 0)
+        (do (if (== field (us-backdrop-filter)) (return 0))
+            (if (== (cells-len sstyles) 0) (ss-build nodes attrs text 0 sstyles svalues))
+            (while (< q (cells-len program))
+              (do (if (== (cells-at program q) 10)
+                    (let [^I32 target (fv-target t (cells-at program (+ q 1)) (cells-at program (+ q 2)) nodes attrs text)
+                          ^Cells u (new-cells)]
+                      (if (< target 0) (return 0))
+                      (if (== (sf-compile nodes attrs text sstyles svalues target (* vw 16) (* vh 16) u) 0) (return 0))
+                      (cells-set program (+ q 1) (cells-len u)) (cells-set program (+ q 2) 0)
+                      (fv-copy u 0 (cells-len u) graphs)))
+                  (set q (+ q 5))))
+            (set q 0)))
       (while (< q (cells-len program))
         (do (cells-push merged box) (cells-push merged effect)
             (fv-copy program q (+ q 5) merged)
-            (set q (+ q 5))))))
+            (set q (+ q 5))))
+      (set q 0)
+      (while (< q (cells-len graphs))
+        (let [^:mut ^I32 k 0]
+          (cells-push merged box) (cells-push merged (fv-graph-record))
+          (while (< k 5)
+            (do (if (< (+ q k) (cells-len graphs)) (cells-push merged (cells-at graphs (+ q k))) (cells-push merged 0))
+                (set k (+ k 1))))
+          (set q (+ q 5))))))
   (return 1))
 
-(defn ^:pub ^I32 fv-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells radii]
+(defn ^:pub ^I32 fv-build [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells radii]
   (let [^I32 filter (fv-enabled-slot rows (us-filter))
         ^I32 backdrop (fv-enabled-slot rows (us-backdrop-filter))]
     (if (and (== filter 0) (== backdrop 0)) (return 0))
     (let [^I32 start (sv-start radii) ^Cells merged (new-cells)
           ^Cells program (new-cells) ^Cells ctx (new-cells) ^Cells rgba (new-cells)
+          ^Cells sstyles (new-cells) ^Cells svalues (new-cells)
           ^:mut ^I32 old start ^:mut ^I32 old-end (cells-len radii) ^:mut ^I32 b 0]
       (if (< start old-end) (set old-end (- old-end 2)))
       (fv-copy radii 0 start merged)
@@ -131,9 +195,9 @@
           (let [^I32 el (bx-at boxes b (bf-el))]
             (if (and (>= el 0) (!= (node-at nodes el (nf-kind)) (nk-text)))
               (do (if (== filter 1)
-                    (fv-build-box t rows sizes root vw vh el b (us-filter) 4 program ctx rgba merged))
+                    (fv-build-box t rows sizes root vw vh el b (us-filter) 4 program ctx rgba merged nodes attrs text sstyles svalues))
                   (if (== backdrop 1)
-                    (fv-build-box t rows sizes root vw vh el b (us-backdrop-filter) (fv-backdrop-record) program ctx rgba merged)))))
+                    (fv-build-box t rows sizes root vw vh el b (us-backdrop-filter) (fv-backdrop-record) program ctx rgba merged nodes attrs text sstyles svalues)))))
           (set b (+ b 1))))
       (fv-copy radii old old-end merged)
       (if (> (cells-len merged) start)
@@ -144,17 +208,37 @@
 (defn ^:pub ^I32 fv-push [^Cells program ^:mut ^Cells tape]
  (cells-push tape 47) (cells-push tape (+ 1 (cells-len program))) (cells-push tape (quot (cells-len program) 5))
  (fv-copy program 0 (cells-len program) tape) (return 0))
+(defn ^:pub ^I32 fv-push-tail [^Cells program ^Cells tail ^:mut ^Cells tape]
+ (comment "B19: the instructions, then the resolved graphs their kind-10 entries name.")
+ (cells-push tape 47) (cells-push tape (+ 1 (cells-len program) (cells-len tail))) (cells-push tape (quot (cells-len program) 5))
+ (fv-copy program 0 (cells-len program) tape) (fv-copy tail 0 (cells-len tail) tape) (return 0))
 (defn ^:pub ^I32 fv-pop [^:mut ^Cells tape] (cells-push tape 48) (cells-push tape 0) (return 0))
 
-(defn ^:pub ^I32 fv-push-box [^Cells radii ^I32 box ^:mut ^Cells tape]
+(defn ^:pub ^I32 fv-push-box [^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells tape]
  (if (== (sv-has radii box 4) 0) (return 0))
- (let [^I32 start (sv-start radii) ^I32 last (sv-last radii box) ^:mut ^I32 first last ^Cells program (new-cells)]
+ (let [^I32 start (sv-start radii) ^I32 last (sv-last radii box) ^:mut ^I32 first last
+       ^Cells program (new-cells) ^Cells stream (new-cells) ^Cells tail (new-cells)]
   (while (and (>= first start) (== (cells-at radii first) box)) (set first (- first 7)))
   (set first (+ first 7))
   (while (<= first last)
    (do (if (== (cells-at radii (+ first 1)) 4) (fv-copy radii (+ first 2) (+ first 7) program))
+       (if (== (cells-at radii (+ first 1)) (fv-graph-record)) (fv-copy radii (+ first 2) (+ first 7) stream))
        (set first (+ first 7))))
-  (fv-push program tape)) (return 1))
+  (if (== (fv-graphs program) 0) (return (+ (fv-push program tape) 1)))
+  (comment "B19: the HTML user space has its origin at the border box (1/1024 px).")
+  (let [^:mut ^I32 q 0 ^:mut ^I32 s 0]
+   (while (< q (cells-len program))
+    (do (if (== (cells-at program q) 10)
+         (let [^I32 size (cells-at program (+ q 1)) ^Cells u (new-cells) ^Cells r (new-cells)]
+          (fv-copy stream s (+ s size) u) (set s (+ s size))
+          (if (== size 0) (cells-set program (+ q 1) 0)
+           (let [^I32 status (sf-resolve u (* x 16) (* y 16) (* x 16) (* y 16) (* w 16) (* h 16) 0 0 r)]
+            (if (== status 1)
+             (do (cells-set program (+ q 1) (cells-len r)) (fv-copy r 0 (cells-len r) tail))
+             (if (== status 0) (cells-set program (+ q 1) 0)
+              (do (cells-set program q 7) (cells-set program (+ q 1) 65536))))))))
+        (set q (+ q 5)))))
+  (fv-push-tail program tail tape)) (return 1))
 
 (defn ^:pub ^I32 fv-put-backdrop [^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
                                  ^Cells path ^:mut ^Cells tape]

@@ -1,0 +1,474 @@
+;; B19: an SVG `<filter>` element as a flat program (Filter Effects 1 §7-§10,
+;; vendored at `test/clip/filter-effects-1.html`).
+;;
+;; TWO STAGES, because the box is known at different times. An SVG element's
+;; bounding box is known where its filter is read (`nome.svgpaint`), an HTML
+;; element's only once its fragment is placed (`nome.dlbuild`), and the region,
+;; the subregions and every length in `objectBoundingBox` units are fractions
+;; of that box.
+;;
+;; UNRESOLVED (`sf-compile`): [magic filterUnits primitiveUnits x y w h n],
+;; then per primitive [type in1 in2 x y w h cif count params...]. Region and
+;; subregion values are Q16 fractions under objectBoundingBox and 1/1024 px
+;; lengths under userSpaceOnUse; an absent one is `sf-none`. Lengths inside a
+;; primitive (dx, dy, stdDeviation, radius, scale) are Q16 numbers in
+;; primitiveUnits.
+;;
+;; RESOLVED (`sf-resolve`): [magic fx fy fw fh fill stroke n], then per
+;; primitive [type in1 in2 x y w h cif count params...], everything in 1/1024
+;; px of the filtered element's user space with every default applied (§9.4:
+;; a subregion defaults to the union of its inputs' subregions, or the filter
+;; region when an input is a standard one, when there is none, and for feTile).
+;;
+;; INPUTS: -1 SourceGraphic, -2 SourceAlpha, -3 BackgroundImage, -4
+;; BackgroundAlpha, -5 FillPaint, -6 StrokePaint, -7 none, else the index of
+;; an earlier primitive. §9.2: no `in` is the previous result (SourceGraphic
+;; for the first), and a reference to a result no earlier primitive names is
+;; treated as no `in`.
+;;
+;; TYPES: 1 feFlood, 2 feOffset, 3 feGaussianBlur, 4 feComposite, 5 feMerge,
+;; 6 feColorMatrix, 7 feBlend, 8 feDropShadow, 9 feComponentTransfer,
+;; 10 feMorphology, 11 feTile, 12 feTurbulence, 13 feDisplacementMap; 0 is a
+;; primitive nome does not evaluate (feImage, feConvolveMatrix and the
+;; lighting primitives), whose result is transparent black.
+(ns nome.svgfilter
+ (:require [nome.lang :refer [I32 I64 i32 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
+           [nome.dom :refer [node-at nf-kind nf-ns nf-start nf-span nf-first nf-next nk-element]]
+           [nome.svgdata :refer [sd-is sd-attr sd-keyword sd-white sn-filter sn-x sn-y sn-width sn-height sn-in sn-in2 sn-result
+                                 sn-filter-units sn-primitive-units sn-user-space-on-use sn-object-bounding-box
+                                 sn-fe-flood sn-fe-offset sn-fe-gaussian-blur sn-fe-composite sn-fe-merge sn-fe-merge-node
+                                 sn-fe-color-matrix sn-fe-blend sn-fe-drop-shadow sn-fe-component-transfer sn-fe-func-r
+                                 sn-fe-func-g sn-fe-func-b sn-fe-func-a sn-fe-morphology sn-fe-tile sn-fe-turbulence
+                                 sn-fe-displacement-map sn-fe-image sn-fe-convolve-matrix sn-fe-diffuse-lighting
+                                 sn-fe-specular-lighting sn-source-graphic sn-source-alpha sn-background-image
+                                 sn-background-alpha sn-fill-paint sn-stroke-paint sn-std-deviation sn-dx sn-dy
+                                 sn-operator sn-over sn-out sn-atop sn-xor sn-arithmetic sn-lighter sn-k1 sn-k2 sn-k3 sn-k4
+                                 sn-type sn-values sn-matrix sn-saturate sn-hue-rotate sn-luminance-to-alpha sn-mode
+                                 sn-identity sn-table sn-discrete sn-linear sn-gamma sn-table-values sn-slope sn-intercept
+                                 sn-amplitude sn-exponent sn-offset sn-radius sn-erode sn-dilate sn-edge-mode sn-duplicate
+                                 sn-wrap sn-none sn-base-frequency sn-num-octaves sn-seed sn-stitch-tiles sn-stitch
+                                 sn-fractal-noise sn-turbulence sn-scale sn-x-channel-selector sn-y-channel-selector
+                                 sn-channel-r sn-channel-g sn-channel-b sn-channel-a]]
+           [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
+           [nome.svgpath :refer [sp-number]]
+           [nome.svgstyle :refer [ss-source-compute ss-current]]
+           [nome.blendvalue :refer [bv-mode]]
+           [nome.filter :refer [fl-identity fl-saturate fl-hue-rotate]]
+           [nome.pow :refer [po-pow]]
+           [nome.vectorpath :refer [vp-error vp-div]]
+           [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 sf-none [] (return -2147483647))
+(defn ^:pub ^I32 sf-magic [] (return 19190))
+(defn ^:pub ^I32 sf-head [] (return 8))
+(defn ^:pub ^I32 sf-fixed [] (comment "type in1 in2 x y w h cif count") (return 9))
+
+(defn ^:pub ^I32 sf-is [^Cells nodes ^Cells text ^I32 el ^I32 word]
+  (if (< el 0) (return 0))
+  (if (or (!= (node-at nodes el (nf-kind)) (nk-element)) (!= (node-at nodes el (nf-ns)) 2)) (return 0))
+  (return (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) word)))
+
+(defn ^I32 sf-fraction [^Blob b ^I32 fallback]
+  (comment "A number, or a percentage of one; Q16.")
+  (if (== (blob-len b) 0) (return fallback))
+  (let [^Cells cursor (new-cells)]
+    (cells-push cursor 0)
+    (let [^I32 v (sp-number b cursor 65536 0)]
+      (if (== v (vp-error)) (return fallback))
+      (let [^I32 at (sv-gap b (cells-at cursor 0))]
+        (if (== at (blob-len b)) (return v))
+        (if (and (== (+ at 1) (blob-len b)) (== (blob-u8 b at) 37)) (return (vp-div (i64 v) (i64 100)))))))
+  (return fallback))
+
+(defn ^I32 sf-number [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 fallback]
+  (if (< el 0) (return fallback))
+  (let [^Bytes raw (new-bytes)]
+    (if (== (sd-attr nodes attrs text el word 0 raw) 0) (return fallback))
+    (let [^Cells cursor (new-cells)]
+      (cells-push cursor 0)
+      (let [^I32 v (sp-number (bytes-blob raw) cursor 65536 0)]
+        (if (== v (vp-error)) (return fallback))
+        (if (!= (sv-gap (bytes-blob raw) (cells-at cursor 0)) (bytes-len raw)) (return fallback))
+        (return v)))))
+
+(defn ^I32 sf-numbers [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 limit ^:mut ^Cells out]
+  (comment "The count of a number list, 0 when absent, -1 when invalid.")
+  (cells-drop out 0)
+  (if (< el 0) (return 0))
+  (let [^Bytes raw (new-bytes)]
+    (if (== (sd-attr nodes attrs text el word 0 raw) 0) (return 0))
+    (if (== (sv-numbers (bytes-blob raw) 65536 limit out) 0) (do (cells-drop out 0) (return -1))))
+  (return (cells-len out)))
+
+(defn ^I32 sf-word [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 keyword]
+  (if (< el 0) (return 0))
+  (let [^Bytes raw (new-bytes)]
+    (if (== (sd-attr nodes attrs text el word 0 raw) 0) (return 0))
+    (return (sd-keyword (bytes-blob raw) keyword))))
+
+(defn ^I32 sf-has [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word]
+  (if (< el 0) (return 0))
+  (return (sd-attr nodes attrs text el word 0 (new-bytes))))
+
+(defn ^I32 sf-units [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 fallback-value]
+  (if (== (sf-word nodes attrs text el word (sn-user-space-on-use)) 1) (return 0))
+  (if (== (sf-word nodes attrs text el word (sn-object-bounding-box)) 1) (return 1))
+  (return fallback-value))
+
+(defn ^I32 sf-region-value [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 units ^I32 basis]
+  (let [^Bytes raw (new-bytes)]
+    (if (== (sd-attr nodes attrs text el word 0 raw) 0) (return (sf-none)))
+    (if (== units 1) (return (sf-fraction (bytes-blob raw) (sf-none))))
+    (return (sv-length (bytes-blob raw) basis (sf-none)))))
+
+(defn ^I32 sf-input [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 index ^Cells names ^Cells chars]
+  (let [^Bytes raw (new-bytes) ^:mut ^I32 fallback -1]
+    (if (> index 0) (set fallback (- index 1)))
+    (if (== (sd-attr nodes attrs text el word 0 raw) 0) (return fallback))
+    (let [^Blob b (bytes-blob raw) ^:mut ^I32 from 0 ^:mut ^I32 end (blob-len b) ^:mut ^I32 j (- index 1)]
+      (if (== (sd-keyword b (sn-source-graphic)) 1) (return -1))
+      (if (== (sd-keyword b (sn-source-alpha)) 1) (return -2))
+      (if (== (sd-keyword b (sn-background-image)) 1) (return -3))
+      (if (== (sd-keyword b (sn-background-alpha)) 1) (return -4))
+      (if (== (sd-keyword b (sn-fill-paint)) 1) (return -5))
+      (if (== (sd-keyword b (sn-stroke-paint)) 1) (return -6))
+      (while (and (< from end) (== (sd-white (blob-u8 b from)) 1)) (set from (+ from 1)))
+      (while (and (> end from) (== (sd-white (blob-u8 b (- end 1))) 1)) (set end (- end 1)))
+      (while (>= j 0)
+        (let [^I32 start (cells-at names (* j 2)) ^I32 n (cells-at names (+ (* j 2) 1))]
+          (if (and (== n (- end from)) (> n 0))
+            (let [^:mut ^I32 k 0 ^:mut ^I32 same 1]
+              (while (< k n)
+                (do (if (!= (cells-at chars (+ start k)) (blob-u8 b (+ from k))) (set same 0)) (set k (+ k 1))))
+              (if (== same 1) (return j))))
+          (set j (- j 1)))))
+    (return fallback)))
+
+(defn ^I32 sf-kind [^Cells nodes ^Cells text ^I32 el]
+  (comment "The primitive's type, -1 for a child that is not a primitive.")
+  (if (== (sf-is nodes text el (sn-fe-flood)) 1) (return 1))
+  (if (== (sf-is nodes text el (sn-fe-offset)) 1) (return 2))
+  (if (== (sf-is nodes text el (sn-fe-gaussian-blur)) 1) (return 3))
+  (if (== (sf-is nodes text el (sn-fe-composite)) 1) (return 4))
+  (if (== (sf-is nodes text el (sn-fe-merge)) 1) (return 5))
+  (if (== (sf-is nodes text el (sn-fe-color-matrix)) 1) (return 6))
+  (if (== (sf-is nodes text el (sn-fe-blend)) 1) (return 7))
+  (if (== (sf-is nodes text el (sn-fe-drop-shadow)) 1) (return 8))
+  (if (== (sf-is nodes text el (sn-fe-component-transfer)) 1) (return 9))
+  (if (== (sf-is nodes text el (sn-fe-morphology)) 1) (return 10))
+  (if (== (sf-is nodes text el (sn-fe-tile)) 1) (return 11))
+  (if (== (sf-is nodes text el (sn-fe-turbulence)) 1) (return 12))
+  (if (== (sf-is nodes text el (sn-fe-displacement-map)) 1) (return 13))
+  (if (or (== (sf-is nodes text el (sn-fe-image)) 1) (== (sf-is nodes text el (sn-fe-convolve-matrix)) 1)) (return 0))
+  (if (or (== (sf-is nodes text el (sn-fe-diffuse-lighting)) 1) (== (sf-is nodes text el (sn-fe-specular-lighting)) 1)) (return 0))
+  (return -1))
+
+(defn ^I32 sf-channel-byte [^I32 v]
+  (comment "A Q16 fraction clamped to one and rounded to a byte.")
+  (if (<= v 0) (return 0)) (if (>= v 65536) (return 255))
+  (return (quot (+ (* v 255) 32768) 65536)))
+
+(defn ^I32 sf-transfer [^Cells nodes ^Cells attrs ^Cells text ^I32 fn-el ^:mut ^Cells out]
+  (comment "§9.7: 256 output bytes for one channel's transfer function.")
+  (let [^Cells table (new-cells) ^:mut ^I32 kind 0 ^:mut ^I32 i 0]
+    (if (>= fn-el 0)
+      (do (if (== (sf-word nodes attrs text fn-el (sn-type) (sn-table)) 1) (set kind 1))
+          (if (== (sf-word nodes attrs text fn-el (sn-type) (sn-discrete)) 1) (set kind 2))
+          (if (== (sf-word nodes attrs text fn-el (sn-type) (sn-linear)) 1) (set kind 3))
+          (if (== (sf-word nodes attrs text fn-el (sn-type) (sn-gamma)) 1) (set kind 4))))
+    (if (or (== kind 1) (== kind 2))
+      (if (<= (sf-numbers nodes attrs text fn-el (sn-table-values) 4096 table) 0) (set kind 0)))
+    (let [^I32 n (cells-len table)
+          ^I32 slope (sf-number nodes attrs text fn-el (sn-slope) 65536)
+          ^I32 intercept (sf-number nodes attrs text fn-el (sn-intercept) 0)
+          ^I32 amplitude (sf-number nodes attrs text fn-el (sn-amplitude) 65536)
+          ^I32 exponent (sf-number nodes attrs text fn-el (sn-exponent) 65536)
+          ^I32 offset (sf-number nodes attrs text fn-el (sn-offset) 0)]
+      (while (< i 256)
+        (let [^I32 c (vp-div (* (i64 i) (i64 65536)) (i64 255)) ^:mut ^I32 v c]
+          (if (and (== kind 1) (== n 1)) (set v (cells-at table 0)))
+          (if (and (== kind 1) (> n 1))
+            (let [^I32 k (quot (* i (- n 1)) 255)]
+              (if (>= k (- n 1)) (set v (cells-at table (- n 1)))
+                (let [^I32 v0 (cells-at table k) ^I32 v1 (cells-at table (+ k 1))
+                      ^I64 rest (- (* (i64 i) (i64 (- n 1))) (* (i64 k) (i64 255)))]
+                  (set v (+ v0 (vp-div (* rest (i64 (- v1 v0))) (i64 255))))))))
+          (if (== kind 2)
+            (let [^:mut ^I32 dk (quot (* i n) 255)]
+              (if (>= dk n) (set dk (- n 1)))
+              (set v (cells-at table dk))))
+          (if (== kind 3)
+            (set v (+ (vp-div (* (i64 slope) (i64 c)) (i64 65536)) intercept)))
+          (if (== kind 4)
+            (set v (+ (vp-div (* (i64 amplitude) (i64 (po-pow c exponent))) (i64 65536)) offset)))
+          (cells-push out (sf-channel-byte v)) (set i (+ i 1))))))
+  (return 0))
+
+(defn ^I32 sf-color-matrix [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
+  (comment "§9.6: every type as the 20 Q16 cells of a 4x5 matrix.")
+  (let [^Cells values (new-cells) ^Cells matrix (new-cells) ^:mut ^I32 i 0]
+    (fl-identity matrix)
+    (if (== (sf-word nodes attrs text el (sn-type) (sn-saturate)) 1)
+      (let [^I32 n (sf-numbers nodes attrs text el (sn-values) 2 values)]
+        (if (== n 1) (do (cells-drop matrix 0) (fl-saturate matrix (cells-at values 0))))))
+    (if (== (sf-word nodes attrs text el (sn-type) (sn-hue-rotate)) 1)
+      (let [^I32 hn (sf-numbers nodes attrs text el (sn-values) 2 values)]
+        (if (== hn 1) (do (cells-drop matrix 0) (fl-hue-rotate matrix (vp-div (i64 (cells-at values 0)) (i64 1024)))))))
+    (if (== (sf-word nodes attrs text el (sn-type) (sn-luminance-to-alpha)) 1)
+      (do (cells-drop matrix 0)
+          (while (< i 15) (do (cells-push matrix 0) (set i (+ i 1))))
+          (cells-push matrix 13933) (cells-push matrix 46871) (cells-push matrix 4732) (cells-push matrix 0) (cells-push matrix 0)))
+    (comment "An invalid type is the initial one, matrix.")
+    (if (and (== (sf-word nodes attrs text el (sn-type) (sn-saturate)) 0)
+             (and (== (sf-word nodes attrs text el (sn-type) (sn-hue-rotate)) 0) (== (sf-word nodes attrs text el (sn-type) (sn-luminance-to-alpha)) 0)))
+      (let [^I32 mn (sf-numbers nodes attrs text el (sn-values) 21 values)]
+        (if (== mn 20) (do (cells-drop matrix 0) (set i 0) (while (< i 20) (do (cells-push matrix (cells-at values i)) (set i (+ i 1))))))))
+    (set i 0) (while (< i 20) (do (cells-push out (cells-at matrix i)) (set i (+ i 1)))))
+  (return 20))
+
+(defn ^I32 sf-pair [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 fallback-value ^:mut ^Cells out]
+  (comment "One or two numbers (x, then y); 0 when invalid.")
+  (let [^Cells values (new-cells) ^I32 n (sf-numbers nodes attrs text el word 3 values)]
+    (if (< n 0) (return 0))
+    (if (== n 0) (do (cells-push out fallback-value) (cells-push out fallback-value) (return 1)))
+    (if (== n 1) (do (cells-push out (cells-at values 0)) (cells-push out (cells-at values 0)) (return 1)))
+    (if (== n 2) (do (cells-push out (cells-at values 0)) (cells-push out (cells-at values 1)) (return 1))))
+  (return 0))
+
+(defn ^I32 sf-flood-color [^Cells computed]
+  (let [^I32 c (cells-at computed 61)]
+    (if (== c (ss-current)) (return (cells-at computed 0)))
+    (return c)))
+
+(defn ^I32 sf-channel-word [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word]
+  (if (== (sf-word nodes attrs text el word (sn-channel-r)) 1) (return 0))
+  (if (== (sf-word nodes attrs text el word (sn-channel-g)) 1) (return 1))
+  (if (== (sf-word nodes attrs text el word (sn-channel-b)) 1) (return 2))
+  (return 3))
+
+(defn ^I32 sf-primitive [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 kind ^I32 index
+                         ^I32 units ^I32 vw ^I32 vh ^Cells names ^Cells chars ^:mut ^Cells out]
+  (let [^Cells computed (new-cells) ^Cells params (new-cells) ^Cells pair (new-cells)
+        ^:mut ^I32 in1 (sf-input nodes attrs text el (sn-in) index names chars)
+        ^:mut ^I32 in2 (sf-input nodes attrs text el (sn-in2) index names chars)
+        ^:mut ^I32 i 0]
+    (ss-source-compute nodes styles values el computed)
+    (if (or (== kind 1) (== kind 12)) (do (set in1 -7) (set in2 -7)))
+    (if (or (== kind 0) (== kind 5)) (do (set in1 -7) (set in2 -7)))
+    (if (and (!= kind 4) (and (!= kind 7) (!= kind 13))) (set in2 -7))
+    (if (== kind 1) (do (cells-push params (sf-flood-color computed)) (cells-push params (cells-at computed 62))))
+    (if (== kind 2)
+      (do (cells-push params (sf-number nodes attrs text el (sn-dx) 0)) (cells-push params (sf-number nodes attrs text el (sn-dy) 0))))
+    (if (== kind 3)
+      (do (if (== (sf-pair nodes attrs text el (sn-std-deviation) 0 pair) 0) (do (cells-push pair 0) (cells-push pair 0)))
+          (cells-push params (cells-at pair 0)) (cells-push params (cells-at pair 1))
+          (if (== (sf-word nodes attrs text el (sn-edge-mode) (sn-duplicate)) 1) (cells-push params 1)
+            (if (== (sf-word nodes attrs text el (sn-edge-mode) (sn-wrap)) 1) (cells-push params 2) (cells-push params 0)))))
+    (if (== kind 4)
+      (let [^:mut ^I32 op 0]
+        (if (== (sf-word nodes attrs text el (sn-operator) (sn-in)) 1) (set op 1))
+        (if (== (sf-word nodes attrs text el (sn-operator) (sn-out)) 1) (set op 2))
+        (if (== (sf-word nodes attrs text el (sn-operator) (sn-atop)) 1) (set op 3))
+        (if (== (sf-word nodes attrs text el (sn-operator) (sn-xor)) 1) (set op 4))
+        (if (== (sf-word nodes attrs text el (sn-operator) (sn-arithmetic)) 1) (set op 5))
+        (if (== (sf-word nodes attrs text el (sn-operator) (sn-lighter)) 1) (set op 6))
+        (cells-push params op)
+        (cells-push params (sf-number nodes attrs text el (sn-k1) 0)) (cells-push params (sf-number nodes attrs text el (sn-k2) 0))
+        (cells-push params (sf-number nodes attrs text el (sn-k3) 0)) (cells-push params (sf-number nodes attrs text el (sn-k4) 0))))
+    (if (== kind 5)
+      (let [^Cells inputs (new-cells) ^:mut ^I32 child (node-at nodes el (nf-first))]
+        (while (>= child 0)
+          (do (if (== (sf-is nodes text child (sn-fe-merge-node)) 1)
+                (cells-push inputs (sf-input nodes attrs text child (sn-in) index names chars)))
+              (set child (node-at nodes child (nf-next)))))
+        (cells-push params (cells-len inputs))
+        (set i 0) (while (< i (cells-len inputs)) (do (cells-push params (cells-at inputs i)) (set i (+ i 1))))))
+    (if (== kind 6) (sf-color-matrix nodes attrs text el params))
+    (if (== kind 7)
+      (let [^Bytes mode (new-bytes) ^:mut ^I32 blend 0]
+        (if (== (sd-attr nodes attrs text el (sn-mode) 0 mode) 1)
+          (set blend (bv-mode (bytes-blob mode) 0 (bytes-len mode))))
+        (if (< blend 0) (set blend 0))
+        (cells-push params blend)))
+    (if (== kind 8)
+      (do (if (== (sf-pair nodes attrs text el (sn-std-deviation) 131072 pair) 0) (do (cells-push pair 0) (cells-push pair 0)))
+          (cells-push params (sf-number nodes attrs text el (sn-dx) 131072)) (cells-push params (sf-number nodes attrs text el (sn-dy) 131072))
+          (cells-push params (cells-at pair 0)) (cells-push params (cells-at pair 1))
+          (cells-push params (sf-flood-color computed)) (cells-push params (cells-at computed 62))))
+    (if (== kind 9)
+      (let [^:mut ^I32 fr -1 ^:mut ^I32 fg -1 ^:mut ^I32 fb -1 ^:mut ^I32 fa -1 ^:mut ^I32 f (node-at nodes el (nf-first))]
+        (comment "§9.7: the last transfer function of each kind is the one used.")
+        (while (>= f 0)
+          (do (if (== (sf-is nodes text f (sn-fe-func-r)) 1) (set fr f))
+              (if (== (sf-is nodes text f (sn-fe-func-g)) 1) (set fg f))
+              (if (== (sf-is nodes text f (sn-fe-func-b)) 1) (set fb f))
+              (if (== (sf-is nodes text f (sn-fe-func-a)) 1) (set fa f))
+              (set f (node-at nodes f (nf-next)))))
+        (sf-transfer nodes attrs text fr params) (sf-transfer nodes attrs text fg params)
+        (sf-transfer nodes attrs text fb params) (sf-transfer nodes attrs text fa params)))
+    (if (== kind 10)
+      (do (if (== (sf-word nodes attrs text el (sn-operator) (sn-dilate)) 1) (cells-push params 1) (cells-push params 0))
+          (if (== (sf-pair nodes attrs text el (sn-radius) 0 pair) 0) (do (cells-push pair 0) (cells-push pair 0)))
+          (cells-push params (cells-at pair 0)) (cells-push params (cells-at pair 1))))
+    (if (== kind 12)
+      (do (if (== (sf-pair nodes attrs text el (sn-base-frequency) 0 pair) 0) (do (cells-push pair -1) (cells-push pair -1)))
+          (cells-push params (cells-at pair 0)) (cells-push params (cells-at pair 1))
+          (cells-push params (sf-number nodes attrs text el (sn-num-octaves) 65536))
+          (cells-push params (sf-number nodes attrs text el (sn-seed) 0))
+          (cells-push params (sf-word nodes attrs text el (sn-stitch-tiles) (sn-stitch)))
+          (if (== (sf-word nodes attrs text el (sn-type) (sn-fractal-noise)) 1) (cells-push params 0)
+            (if (or (== (sf-has nodes attrs text el (sn-type)) 0) (== (sf-word nodes attrs text el (sn-type) (sn-turbulence)) 1))
+              (cells-push params 1) (cells-push params 2)))))
+    (if (== kind 13)
+      (do (cells-push params (sf-number nodes attrs text el (sn-scale) 0))
+          (cells-push params (sf-channel-word nodes attrs text el (sn-x-channel-selector)))
+          (cells-push params (sf-channel-word nodes attrs text el (sn-y-channel-selector)))))
+    (cells-push out kind) (cells-push out in1) (cells-push out in2)
+    (cells-push out (sf-region-value nodes attrs text el (sn-x) units vw))
+    (cells-push out (sf-region-value nodes attrs text el (sn-y) units vh))
+    (cells-push out (sf-region-value nodes attrs text el (sn-width) units vw))
+    (cells-push out (sf-region-value nodes attrs text el (sn-height) units vh))
+    (cells-push out (cells-at computed 64)) (cells-push out (cells-len params))
+    (set i 0) (while (< i (cells-len params)) (do (cells-push out (cells-at params i)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 sf-compile [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh ^:mut ^Cells out]
+  (comment "1 compiled, 0 not a filter element (§5: the whole filter chain is")
+  (comment "ignored), 2 no primitive (§9.3: the element is not rendered).")
+  (cells-drop out 0)
+  (if (== (sf-is nodes text el (sn-filter)) 0) (return 0))
+  (let [^I32 units (sf-units nodes attrs text el (sn-filter-units) 1)
+        ^I32 primitive-units (sf-units nodes attrs text el (sn-primitive-units) 0)
+        ^Cells names (new-cells) ^Cells chars (new-cells)
+        ^:mut ^I32 child (node-at nodes el (nf-first)) ^:mut ^I32 n 0]
+    (cells-push out (sf-magic)) (cells-push out units) (cells-push out primitive-units)
+    (let [^:mut ^I32 rx (sf-region-value nodes attrs text el (sn-x) units vw)
+          ^:mut ^I32 ry (sf-region-value nodes attrs text el (sn-y) units vh)
+          ^:mut ^I32 rw (sf-region-value nodes attrs text el (sn-width) units vw)
+          ^:mut ^I32 rh (sf-region-value nodes attrs text el (sn-height) units vh)]
+      (comment "§8's -10% and 120%: of the box, or under userSpaceOnUse of the viewport.")
+      (comment "Under objectBoundingBox they stay sf-none and resolve exactly.")
+      (if (== units 0)
+        (do (if (== rx (sf-none)) (set rx (- 0 (vp-div (i64 vw) (i64 10)))))
+            (if (== ry (sf-none)) (set ry (- 0 (vp-div (i64 vh) (i64 10)))))
+            (if (== rw (sf-none)) (set rw (vp-div (* (i64 vw) (i64 6)) (i64 5))))
+            (if (== rh (sf-none)) (set rh (vp-div (* (i64 vh) (i64 6)) (i64 5))))))
+      (cells-push out rx) (cells-push out ry) (cells-push out rw) (cells-push out rh))
+    (cells-push out 0)
+    (while (>= child 0)
+      (let [^I32 kind (sf-kind nodes text child)]
+        (if (and (>= kind 0) (< n 256))
+          (let [^Bytes result (new-bytes) ^:mut ^I32 k 0]
+            (sf-primitive nodes attrs text styles values child kind n primitive-units vw vh names chars out)
+            (sd-attr nodes attrs text child (sn-result) 0 result)
+            (cells-push names (cells-len chars)) (cells-push names (bytes-len result))
+            (while (< k (bytes-len result)) (do (cells-push chars (blob-u8 (bytes-blob result) k)) (set k (+ k 1))))
+            (set n (+ n 1))))
+        (set child (node-at nodes child (nf-next)))))
+    (if (== n 0) (do (cells-drop out 0) (return 2)))
+    (let [^Cells fixed (new-cells) ^:mut ^I32 j 0]
+      (while (< j (cells-len out)) (do (if (== j 7) (cells-push fixed n) (cells-push fixed (cells-at out j))) (set j (+ j 1))))
+      (cells-drop out 0)
+      (set j 0) (while (< j (cells-len fixed)) (do (cells-push out (cells-at fixed j)) (set j (+ j 1))))))
+  (return 1))
+
+(defn ^I32 sf-scale [^I32 v ^I32 units ^I32 extent]
+  (comment "A primitiveUnits number: user units (Q16 to 1/1024 px) or a")
+  (comment "fraction of the bounding box side.")
+  (if (== units 1) (return (vp-div (* (i64 v) (i64 extent)) (i64 65536))))
+  (return (vp-div (i64 v) (i64 64))))
+
+(defn ^I32 sf-place [^I32 v ^I32 units ^I32 origin ^I32 extent]
+  (if (== units 1) (return (+ origin (vp-div (* (i64 v) (i64 extent)) (i64 65536)))))
+  (return (+ origin v)))
+
+(defn ^I32 sf-scale-length [^I32 v ^I32 units ^I32 extent]
+  (comment "A region length: a Q16 fraction of the box, or already 1/1024 px.")
+  (if (== units 1) (return (vp-div (* (i64 v) (i64 extent)) (i64 65536))))
+  (return v))
+
+(defn ^:pub ^I32 sf-prim-size [^Cells g ^I32 at]
+  (return (+ (sf-fixed) (cells-at g (+ at 8)))))
+
+(defn ^:pub ^I32 sf-resolve [^Cells u ^I32 ux ^I32 uy ^I32 bx ^I32 by ^I32 bw ^I32 bh
+                             ^I32 fill ^I32 stroke ^:mut ^Cells out]
+  (comment "1 resolved, 0 the element is not rendered (an empty filter region,")
+  (comment "or objectBoundingBox units over an empty box), -1 malformed.")
+  (cells-drop out 0)
+  (if (or (< (cells-len u) (sf-head)) (!= (cells-at u 0) (sf-magic))) (return -1))
+  (let [^I32 units (cells-at u 1) ^I32 pu (cells-at u 2) ^I32 n (cells-at u 7)
+        ^:mut ^I32 fx (cells-at u 3) ^:mut ^I32 fy (cells-at u 4) ^:mut ^I32 fw (cells-at u 5) ^:mut ^I32 fh (cells-at u 6)]
+    (if (and (or (== units 1) (== pu 1)) (or (<= bw 0) (<= bh 0))) (return 0))
+    (if (== units 1)
+      (do (if (== fx (sf-none)) (set fx (- bx (vp-div (i64 bw) (i64 10)))) (set fx (sf-place fx 1 bx bw)))
+          (if (== fy (sf-none)) (set fy (- by (vp-div (i64 bh) (i64 10)))) (set fy (sf-place fy 1 by bh)))
+          (if (== fw (sf-none)) (set fw (vp-div (* (i64 bw) (i64 6)) (i64 5))) (set fw (sf-scale-length fw 1 bw)))
+          (if (== fh (sf-none)) (set fh (vp-div (* (i64 bh) (i64 6)) (i64 5))) (set fh (sf-scale-length fh 1 bh))))
+      (do (set fx (+ fx ux)) (set fy (+ fy uy))))
+    (comment "§8: a negative or zero width or height disables rendering.")
+    (if (or (<= fw 0) (<= fh 0)) (return 0))
+    (cells-push out (sf-magic)) (cells-push out fx) (cells-push out fy) (cells-push out fw) (cells-push out fh)
+    (cells-push out fill) (cells-push out stroke) (cells-push out n)
+    (let [^Cells starts (new-cells) ^:mut ^I32 at (sf-head) ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (if (> (+ at (sf-fixed)) (cells-len u)) (return -1))
+            (if (> (+ at (sf-prim-size u at)) (cells-len u)) (return -1))
+            (let [^I32 kind (cells-at u at) ^I32 in1 (cells-at u (+ at 1)) ^I32 in2 (cells-at u (+ at 2))
+                  ^I32 count (cells-at u (+ at 8)) ^I32 p (+ at (sf-fixed))
+                  ^Cells inputs (new-cells) ^Cells params (new-cells)
+                  ^:mut ^I32 dx fx ^:mut ^I32 dy fy ^:mut ^I32 dr (+ fx fw) ^:mut ^I32 db (+ fy fh) ^:mut ^I32 k 0 ^:mut ^I32 standard 0]
+              (comment "§9.4's default subregion: the union of the inputs'.")
+              (if (== kind 5)
+                (while (< k (cells-at u p)) (do (cells-push inputs (cells-at u (+ p 1 k))) (set k (+ k 1))))
+                (do (if (!= in1 -7) (cells-push inputs in1)) (if (!= in2 -7) (cells-push inputs in2))))
+              (if (or (== (cells-len inputs) 0) (== kind 11)) (set standard 1))
+              (set k 0)
+              (while (< k (cells-len inputs))
+                (do (if (< (cells-at inputs k) 0) (set standard 1)) (set k (+ k 1))))
+              (if (== standard 0)
+                (do (set dx 2147483647) (set dy 2147483647) (set dr -2147483647) (set db -2147483647) (set k 0)
+                    (while (< k (cells-len inputs))
+                      (let [^I32 q (+ (cells-at starts (cells-at inputs k)) 3)]
+                        (comment "the resolved record starts with type in1 in2 x y w h")
+                        (if (< (cells-at out q) dx) (set dx (cells-at out q)))
+                        (if (< (cells-at out (+ q 1)) dy) (set dy (cells-at out (+ q 1))))
+                        (if (> (+ (cells-at out q) (cells-at out (+ q 2))) dr) (set dr (+ (cells-at out q) (cells-at out (+ q 2)))))
+                        (if (> (+ (cells-at out (+ q 1)) (cells-at out (+ q 3))) db) (set db (+ (cells-at out (+ q 1)) (cells-at out (+ q 3)))))
+                        (set k (+ k 1))))))
+              (let [^:mut ^I32 sx dx ^:mut ^I32 sy dy ^:mut ^I32 sw (- dr dx) ^:mut ^I32 sh (- db dy)
+                    ^I32 rx (cells-at u (+ at 3)) ^I32 ry (cells-at u (+ at 4)) ^I32 rw (cells-at u (+ at 5)) ^I32 rh (cells-at u (+ at 6))]
+                (if (!= rx (sf-none)) (if (== pu 1) (set sx (sf-place rx 1 bx bw)) (set sx (+ rx ux))))
+                (if (!= ry (sf-none)) (if (== pu 1) (set sy (sf-place ry 1 by bh)) (set sy (+ ry uy))))
+                (if (!= rw (sf-none)) (set sw (sf-scale-length rw pu bw)))
+                (if (!= rh (sf-none)) (set sh (sf-scale-length rh pu bh)))
+                (comment "§9.4: a negative or zero width or height is transparent black.")
+                (if (< sw 0) (set sw 0)) (if (< sh 0) (set sh 0))
+                (cells-push starts (cells-len out))
+                (cells-push out kind) (cells-push out in1) (cells-push out in2)
+                (cells-push out sx) (cells-push out sy) (cells-push out sw) (cells-push out sh)
+                (cells-push out (cells-at u (+ at 7))))
+              (set k 0)
+              (while (< k count) (do (cells-push params (cells-at u (+ p k))) (set k (+ k 1))))
+              (comment "Lengths in primitiveUnits become 1/1024 px.")
+              (if (== kind 2)
+                (do (cells-set params 0 (sf-scale (cells-at params 0) pu bw)) (cells-set params 1 (sf-scale (cells-at params 1) pu bh))))
+              (if (== kind 3)
+                (do (cells-set params 0 (sf-scale (cells-at params 0) pu bw)) (cells-set params 1 (sf-scale (cells-at params 1) pu bh))))
+              (if (== kind 8)
+                (do (cells-set params 0 (sf-scale (cells-at params 0) pu bw)) (cells-set params 1 (sf-scale (cells-at params 1) pu bh))
+                    (cells-set params 2 (sf-scale (cells-at params 2) pu bw)) (cells-set params 3 (sf-scale (cells-at params 3) pu bh))))
+              (if (== kind 10)
+                (do (cells-set params 1 (sf-scale (cells-at params 1) pu bw)) (cells-set params 2 (sf-scale (cells-at params 2) pu bh))))
+              (if (== kind 13)
+                (let [^I32 scale (cells-at params 0)]
+                  (cells-set params 0 (sf-scale scale pu bw)) (cells-push params (sf-scale scale pu bh))))
+              (comment "Turbulence frequencies stay per user unit; the user origin")
+              (comment "and, for objectBoundingBox, the box go with them.")
+              (if (== kind 12)
+                (do (cells-push params ux) (cells-push params uy) (cells-push params pu) (cells-push params bx) (cells-push params by)
+                    (cells-push params bw) (cells-push params bh)))
+              (cells-push out (cells-len params))
+              (set k 0) (while (< k (cells-len params)) (do (cells-push out (cells-at params k)) (set k (+ k 1))))
+              (set at (+ p count)) (set i (+ i 1)))))))
+  (return 1))

@@ -3618,7 +3618,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					if (BgGroupParam(colours, box) != 255) || ((clipeffect.HcStart(images) < 0) && (maskeffect.HmStart(images) < 0)) {
 						displaylist.DlPutGroup(tape, BgGroupParam(colours, box))
 					}
-					filtervalue.FvPushBox(radii, box, tape)
+					filtervalue.FvPushBox(radii, box, x, y, w, h, tape)
 					wrote += 1
 				}
 				if phase == paint.PaGroupEnd() {

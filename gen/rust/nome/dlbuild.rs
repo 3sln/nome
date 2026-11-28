@@ -3430,7 +3430,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     if (bg_group_param(colours, r#box) != 255) || ((hc_start(images) < 0) && (hm_start(images) < 0)) {
                         dl_put_group(tape, bg_group_param(colours, r#box));
                     }
-                    fv_push_box(radii, r#box, tape);
+                    fv_push_box(radii, r#box, x, y, w, h, tape);
                     wrote += 1;
                 }
                 if phase == pa_group_end() {

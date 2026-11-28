@@ -2758,8 +2758,41 @@ blend modes and normalized masks. A clip path still clips paint, with
 clip-path backdrop isolation remaining open. Blur reflects samples at the
 edges of the border-box region. The raster result is clipped to the rounded border box before the
 element paints. The default PDF route uses native operators for documents
-whose paint needs no raster fallback. SVG URL filter graphs remain an open
-item.
+whose paint needs no raster fallback. `url()` in `backdrop-filter` is ignored
+(the backdrop declaration is dropped).
+
+**SVG filter graphs (B19).** `filter: url(#id)` on HTML and SVG elements and
+the SVG `filter` attribute name a local `<filter>` element (Filter Effects 1
+§7-§15); a reference to anything else, or to another document, ignores the whole
+filter chain (§5) and a filter with no primitive child, or an empty filter
+region, does not render the element. `kin/svgfilter.kin` compiles the element
+(filterUnits, primitiveUnits, x/y/width/height, `in`/`in2`/`result`, §9.4's
+default subregions, color-interpolation-filters, flood-color/flood-opacity) and
+resolves it against the element's bounding box in its user space: the geometry
+bounds of an SVG element, the border box of an HTML fragment, whose user space
+has its origin at that box's top left. `<filter>` has no `href` in Filter
+Effects 1, so none is followed. A graph that only floods, offsets, stacks
+(feMerge, feComposite `over`) and clips, or whose primitives are pass-throughs
+(zero blur or radius, identity matrix or transfer), is emitted as vector paint
+(`fq-native`); a stack in linearRGB is admitted only when every layer above the
+lowest is opaque, where the two spaces agree. Every other graph is evaluated on
+a raster island (`kin/filtergraph.kin`): premultiplied RGBA8 in integer
+arithmetic over the filter region, sampled at 96 dpi of the space the island is
+placed in times the square root of the CTM's determinant (at most 2400 dpi and
+4,194,304 pixels; the dpi steps down by tenths past that, and an island below
+12 dpi keeps the unfiltered paint). The island is drawn under a 96/dpi scale so
+its pixels land on device pixels, inset by one layout unit a side so a
+rasterizer that rounds an image's far edge outward still maps it one to one.
+Implemented: feFlood, feOffset (whole island pixels), feGaussianBlur (the
+three-box blur, each axis its own deviation), feComposite (all operators,
+arithmetic clamped per channel), feMerge, feColorMatrix (all types),
+feBlend (the sixteen modes of `nome.blend`), feDropShadow, feComponentTransfer
+(all five types), feMorphology, feTile, feTurbulence (§9.21's reference
+generator in Q16) and feDisplacementMap. feImage, feConvolveMatrix and the
+lighting primitives are transparent black. BackgroundImage and BackgroundAlpha
+are transparent black; FillPaint and StrokePaint are the element's colour fill
+or stroke over the filter region (transparent for a paint server). SVG output
+draws the lowered result (vector paint or the island image), not a `<filter>`.
 
 **Sticky print constraints (D1185).** `position: sticky` retains normal-flow
 allocation and receives a visual inset constraint against the unscrolled initial

@@ -9,6 +9,9 @@ use crate::nome::dom::*;
 use crate::nome::kwtable::*;
 use crate::nome::lu::*;
 use crate::nome::shadowvalue::*;
+use crate::nome::svgfilter::*;
+use crate::nome::svggradient::*;
+use crate::nome::svgstyle::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 
@@ -54,6 +57,44 @@ pub fn fv_kind(t: &[u8], from: i32, to: i32) -> i32 {
         kind += 1;
     }
     return -1;
+}
+pub(crate) fn fv_url_name(t: &[u8], from: i32, to: i32) -> i32 {
+    // B19: `url(` with a quoted reference is a function token named url.
+    let mut p: i32 = from;
+    let mut k: i32 = 0;
+    while p < to {
+        let c: i32 = kw_fold(name_cp(t, p, to));
+        if (k == 0) && (c != 117) {
+            return 0;
+        }
+        if (k == 1) && (c != 114) {
+            return 0;
+        }
+        if (k == 2) && (c != 108) {
+            return 0;
+        }
+        if k > 2 {
+            return 0;
+        }
+        p = name_next(t, p, to);
+        k += 1;
+    }
+    if k == 3 {
+        return 1;
+    }
+    return 0;
+}
+pub fn fv_graphs(program: &mut crate::port::Cells) -> i32 {
+    // B19: how many url() references (kind 10) a program holds.
+    let mut q: i32 = 0;
+    let mut n: i32 = 0;
+    while q < crate::port::cells_len(program) {
+        if crate::port::cells_at(program, q) == 10 {
+            n += 1;
+        }
+        q += 5;
+    }
+    return n;
 }
 pub fn fv_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     if el < 0 {
@@ -104,6 +145,17 @@ pub fn fv_read(t: &[u8], from: i32, to: i32, current: i32, context: &mut crate::
     while p < crate::port::cells_len(toks) {
         if (crate::port::cells_at(toks, p) == ct_whitespace()) || (crate::port::cells_at(toks, p) == ct_comment()) {
             p += 3;
+        } else if crate::port::cells_at(toks, p) == ct_url() {
+            if crate::port::cells_len(out) >= 320 {
+                crate::port::cells_drop(out, 0);
+                return 0;
+            }
+            crate::port::cells_push(out, 10);
+            crate::port::cells_push(out, crate::port::cells_at(toks, p + 1));
+            crate::port::cells_push(out, crate::port::cells_at(toks, p + 1) + crate::port::cells_at(toks, p + 2));
+            crate::port::cells_push(out, 0);
+            crate::port::cells_push(out, 0);
+            p += 3;
         } else {
             if crate::port::cells_at(toks, p) != ct_function() {
                 crate::port::cells_drop(out, 0);
@@ -132,89 +184,102 @@ pub fn fv_read(t: &[u8], from: i32, to: i32, current: i32, context: &mut crate::
                 crate::port::cells_drop(out, 0);
                 return 0;
             }
-            let kind: i32 = fv_kind(t, token_from, name_end);
-            let mut a: i32 = p + 3;
-            let mut z: i32 = end;
-            let mut amount: i32 = 65536;
-            let mut dx: i32 = 0;
-            let mut dy: i32 = 0;
-            let mut color: i32 = 0;
-            if kind < 0 {
-                crate::port::cells_drop(out, 0);
-                return 0;
-            }
-            while (a < z) && ((crate::port::cells_at(toks, a) == ct_whitespace()) || (crate::port::cells_at(toks, a) == ct_comment())) {
-                a += 3;
-            }
-            while (z > a) && ((crate::port::cells_at(toks, z - 3) == ct_whitespace()) || (crate::port::cells_at(toks, z - 3) == ct_comment())) {
-                z -= 3;
-            }
-            if kind == 8 {
-                let shadow: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let arg_from: i32 = crate::port::cells_at(toks, p + 4);
-                let arg_end: i32 = crate::port::cells_at(toks, end + 1);
-                if sv_text_read(t, arg_from, arg_end, 0, current, context, shadow) == 0 {
+            if fv_url_name(t, token_from, name_end) == 1 {
+                if crate::port::cells_len(out) >= 320 {
                     crate::port::cells_drop(out, 0);
                     return 0;
                 }
-                if crate::port::cells_len(shadow) == 0 {
+                crate::port::cells_push(out, 10);
+                crate::port::cells_push(out, token_from);
+                crate::port::cells_push(out, crate::port::cells_at(toks, end + 1) + 1);
+                crate::port::cells_push(out, 0);
+                crate::port::cells_push(out, 0);
+                p = end + 3;
+            } else {
+                let kind: i32 = fv_kind(t, token_from, name_end);
+                let mut a: i32 = p + 3;
+                let mut z: i32 = end;
+                let mut amount: i32 = 65536;
+                let mut dx: i32 = 0;
+                let mut dy: i32 = 0;
+                let mut color: i32 = 0;
+                if kind < 0 {
+                    crate::port::cells_drop(out, 0);
+                    return 0;
+                }
+                while (a < z) && ((crate::port::cells_at(toks, a) == ct_whitespace()) || (crate::port::cells_at(toks, a) == ct_comment())) {
+                    a += 3;
+                }
+                while (z > a) && ((crate::port::cells_at(toks, z - 3) == ct_whitespace()) || (crate::port::cells_at(toks, z - 3) == ct_comment())) {
+                    z -= 3;
+                }
+                if kind == 8 {
+                    let shadow: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let arg_from: i32 = crate::port::cells_at(toks, p + 4);
+                    let arg_end: i32 = crate::port::cells_at(toks, end + 1);
+                    if sv_text_read(t, arg_from, arg_end, 0, current, context, shadow) == 0 {
+                        crate::port::cells_drop(out, 0);
+                        return 0;
+                    }
+                    if crate::port::cells_len(shadow) == 0 {
+                        amount = 0;
+                    } else {
+                        if crate::port::cells_len(shadow) != 7 {
+                            crate::port::cells_drop(out, 0);
+                            return 0;
+                        }
+                        dx = crate::port::cells_at(shadow, 2);
+                        dy = crate::port::cells_at(shadow, 3);
+                        amount = lu_add(crate::port::cells_at(shadow, 4), crate::port::cells_at(shadow, 4));
+                        color = crate::port::cells_at(shadow, 6);
+                    }
+                } else if a < z {
+                    let sort: i32 = abs_length(prog, ops, stack, context, t, toks, a, z);
+                    let mut value: i32 = 0;
+                    if crate::port::cells_len(stack) < 3 {
+                        crate::port::cells_drop(out, 0);
+                        return 0;
+                    }
+                    value = math_value(stack);
+                    if kind == 9 {
+                        if (value < 0) || ((sort != ev_length()) && ((sort != ev_number()) || (value != 0))) {
+                            crate::port::cells_drop(out, 0);
+                            return 0;
+                        }
+                        amount = value;
+                    } else if kind == 3 {
+                        if (sort != ev_angle()) && ((sort != ev_number()) || (value != 0)) {
+                            crate::port::cells_drop(out, 0);
+                            return 0;
+                        }
+                        amount = math_angle_64(stack, 1);
+                    } else {
+                        if ((sort != ev_number()) && (sort != ev_percent())) || (value < 0) {
+                            crate::port::cells_drop(out, 0);
+                            return 0;
+                        }
+                        let divisor: i64 = 1000000 as i64;
+                        amount = ((((value as i64) * (65536 as i64)) + (divisor / (2 as i64))) / divisor) as i32;
+                    }
+                } else if (kind == 3) || (kind == 9) {
                     amount = 0;
-                } else {
-                    if crate::port::cells_len(shadow) != 7 {
-                        crate::port::cells_drop(out, 0);
-                        return 0;
-                    }
-                    dx = crate::port::cells_at(shadow, 2);
-                    dy = crate::port::cells_at(shadow, 3);
-                    amount = lu_add(crate::port::cells_at(shadow, 4), crate::port::cells_at(shadow, 4));
-                    color = crate::port::cells_at(shadow, 6);
                 }
-            } else if a < z {
-                let sort: i32 = abs_length(prog, ops, stack, context, t, toks, a, z);
-                let mut value: i32 = 0;
-                if crate::port::cells_len(stack) < 3 {
+                if ((kind == 0) || (kind == 1)) || ((kind == 4) || (kind == 7)) {
+                    if amount > 65536 {
+                        amount = 65536;
+                    }
+                }
+                if crate::port::cells_len(out) >= 320 {
                     crate::port::cells_drop(out, 0);
                     return 0;
                 }
-                value = math_value(stack);
-                if kind == 9 {
-                    if (value < 0) || ((sort != ev_length()) && ((sort != ev_number()) || (value != 0))) {
-                        crate::port::cells_drop(out, 0);
-                        return 0;
-                    }
-                    amount = value;
-                } else if kind == 3 {
-                    if (sort != ev_angle()) && ((sort != ev_number()) || (value != 0)) {
-                        crate::port::cells_drop(out, 0);
-                        return 0;
-                    }
-                    amount = math_angle_64(stack, 1);
-                } else {
-                    if ((sort != ev_number()) && (sort != ev_percent())) || (value < 0) {
-                        crate::port::cells_drop(out, 0);
-                        return 0;
-                    }
-                    let divisor: i64 = 1000000 as i64;
-                    amount = ((((value as i64) * (65536 as i64)) + (divisor / (2 as i64))) / divisor) as i32;
-                }
-            } else if (kind == 3) || (kind == 9) {
-                amount = 0;
+                crate::port::cells_push(out, kind);
+                crate::port::cells_push(out, amount);
+                crate::port::cells_push(out, dx);
+                crate::port::cells_push(out, dy);
+                crate::port::cells_push(out, color);
+                p = end + 3;
             }
-            if ((kind == 0) || (kind == 1)) || ((kind == 4) || (kind == 7)) {
-                if amount > 65536 {
-                    amount = 65536;
-                }
-            }
-            if crate::port::cells_len(out) >= 320 {
-                crate::port::cells_drop(out, 0);
-                return 0;
-            }
-            crate::port::cells_push(out, kind);
-            crate::port::cells_push(out, amount);
-            crate::port::cells_push(out, dx);
-            crate::port::cells_push(out, dy);
-            crate::port::cells_push(out, color);
-            p = end + 3;
         }
     }
     return 1;
@@ -222,7 +287,33 @@ pub fn fv_read(t: &[u8], from: i32, to: i32, current: i32, context: &mut crate::
 pub fn fv_backdrop_record() -> i32 {
     return 10;
 }
-pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, r#box: i32, field: i32, effect: i32, mut program: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut rgba: &mut crate::port::Cells, mut merged: &mut crate::port::Cells) -> i32 {
+pub fn fv_graph_record() -> i32 {
+    // B19: five cells of a compiled url() graph.
+    return 11;
+}
+pub(crate) fn fv_target(t: &[u8], from: i32, to: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
+    // B19: the element a local `url(#id)` names; -1 for a reference to
+    // another document, which nome does not fetch for a filter.
+    let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut p: i32 = from;
+    while p < to {
+        crate::port::bytes_push(raw, crate::port::blob_u8(t, p));
+        p += 1;
+    }
+    let b: &[u8] = &(raw)[..];
+    let mut q: i32 = 4;
+    if crate::port::blob_len(b) < 5 {
+        return -1;
+    }
+    while (q < crate::port::blob_len(b)) && (((crate::port::blob_u8(b, q) == 32) || (crate::port::blob_u8(b, q) == 9)) || ((crate::port::blob_u8(b, q) == 34) || (crate::port::blob_u8(b, q) == 39))) {
+        q += 1;
+    }
+    if (q >= crate::port::blob_len(b)) || (crate::port::blob_u8(b, q) != 35) {
+        return -1;
+    }
+    return gr_find(nodes, attrs, text, b);
+}
+pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, r#box: i32, field: i32, effect: i32, mut program: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut rgba: &mut crate::port::Cells, mut merged: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut sstyles: &mut crate::port::Cells, mut svalues: &mut crate::port::Cells) -> i32 {
     if sv_active(t, rows, el, field) == 0 {
         return 0;
     }
@@ -239,16 +330,59 @@ pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut 
     if fv_read(t, from, to, current, ctx, program) == 0 {
         return 0;
     }
+    let graphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut q: i32 = 0;
+    // B19: a url() is compiled here, against the document's SVG
+    // cascade, and resolved against the fragment's box at paint time.
+    if fv_graphs(program) > 0 {
+        if field == us_backdrop_filter() {
+            return 0;
+        }
+        if crate::port::cells_len(sstyles) == 0 {
+            ss_build(nodes, attrs, text, 0, sstyles, svalues);
+        }
+        while q < crate::port::cells_len(program) {
+            if crate::port::cells_at(program, q) == 10 {
+                let target: i32 = fv_target(t, crate::port::cells_at(program, q + 1), crate::port::cells_at(program, q + 2), nodes, attrs, text);
+                let u: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                if target < 0 {
+                    return 0;
+                }
+                if sf_compile(nodes, attrs, text, sstyles, svalues, target, vw * 16, vh * 16, u) == 0 {
+                    return 0;
+                }
+                crate::port::cells_set(program, q + 1, crate::port::cells_len(u));
+                crate::port::cells_set(program, q + 2, 0);
+                fv_copy(u, 0, crate::port::cells_len(u), graphs);
+            }
+            q += 5;
+        }
+        q = 0;
+    }
     while q < crate::port::cells_len(program) {
         crate::port::cells_push(merged, r#box);
         crate::port::cells_push(merged, effect);
         fv_copy(program, q, q + 5, merged);
         q += 5;
     }
+    q = 0;
+    while q < crate::port::cells_len(graphs) {
+        let mut k: i32 = 0;
+        crate::port::cells_push(merged, r#box);
+        crate::port::cells_push(merged, fv_graph_record());
+        while k < 5 {
+            if (q + k) < crate::port::cells_len(graphs) {
+                crate::port::cells_push(merged, crate::port::cells_at(graphs, q + k));
+            } else {
+                crate::port::cells_push(merged, 0);
+            }
+            k += 1;
+        }
+        q += 5;
+    }
     return 1;
 }
-pub fn fv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut radii: &mut crate::port::Cells) -> i32 {
+pub fn fv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut radii: &mut crate::port::Cells) -> i32 {
     let filter: i32 = fv_enabled_slot(rows, us_filter());
     let backdrop: i32 = fv_enabled_slot(rows, us_backdrop_filter());
     if (filter == 0) && (backdrop == 0) {
@@ -259,6 +393,8 @@ pub fn fv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let program: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rgba: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sstyles: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let svalues: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut old: i32 = start;
     let mut old_end: i32 = crate::port::cells_len(radii);
     let mut b: i32 = 0;
@@ -274,10 +410,10 @@ pub fn fv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         let el: i32 = bx_at(boxes, b, bf_el());
         if (el >= 0) && (node_at(nodes, el, nf_kind()) != nk_text()) {
             if filter == 1 {
-                fv_build_box(t, rows, sizes, root, vw, vh, el, b, us_filter(), 4, program, ctx, rgba, merged);
+                fv_build_box(t, rows, sizes, root, vw, vh, el, b, us_filter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
             }
             if backdrop == 1 {
-                fv_build_box(t, rows, sizes, root, vw, vh, el, b, us_backdrop_filter(), fv_backdrop_record(), program, ctx, rgba, merged);
+                fv_build_box(t, rows, sizes, root, vw, vh, el, b, us_backdrop_filter(), fv_backdrop_record(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
             }
         }
         b += 1;
@@ -298,12 +434,21 @@ pub fn fv_push(program: &mut crate::port::Cells, mut tape: &mut crate::port::Cel
     fv_copy(program, 0, crate::port::cells_len(program), tape);
     return 0;
 }
+pub fn fv_push_tail(program: &mut crate::port::Cells, tail: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // B19: the instructions, then the resolved graphs their kind-10 entries name.
+    crate::port::cells_push(tape, 47);
+    crate::port::cells_push(tape, 1 + crate::port::cells_len(program) + crate::port::cells_len(tail));
+    crate::port::cells_push(tape, crate::port::cells_len(program) / 5);
+    fv_copy(program, 0, crate::port::cells_len(program), tape);
+    fv_copy(tail, 0, crate::port::cells_len(tail), tape);
+    return 0;
+}
 pub fn fv_pop(mut tape: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(tape, 48);
     crate::port::cells_push(tape, 0);
     return 0;
 }
-pub fn fv_push_box(radii: &mut crate::port::Cells, r#box: i32, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn fv_push_box(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut tape: &mut crate::port::Cells) -> i32 {
     if sv_has(radii, r#box, 4) == 0 {
         return 0;
     }
@@ -311,6 +456,8 @@ pub fn fv_push_box(radii: &mut crate::port::Cells, r#box: i32, mut tape: &mut cr
     let last: i32 = sv_last(radii, r#box);
     let mut first: i32 = last;
     let program: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stream: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tail: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while (first >= start) && (crate::port::cells_at(radii, first) == r#box) {
         first -= 7;
     }
@@ -319,9 +466,42 @@ pub fn fv_push_box(radii: &mut crate::port::Cells, r#box: i32, mut tape: &mut cr
         if crate::port::cells_at(radii, first + 1) == 4 {
             fv_copy(radii, first + 2, first + 7, program);
         }
+        if crate::port::cells_at(radii, first + 1) == fv_graph_record() {
+            fv_copy(radii, first + 2, first + 7, stream);
+        }
         first += 7;
     }
-    fv_push(program, tape);
+    if fv_graphs(program) == 0 {
+        return fv_push(program, tape) + 1;
+    }
+    // B19: the HTML user space has its origin at the border box (1/1024 px).
+    let mut q: i32 = 0;
+    let mut s: i32 = 0;
+    while q < crate::port::cells_len(program) {
+        if crate::port::cells_at(program, q) == 10 {
+            let size: i32 = crate::port::cells_at(program, q + 1);
+            let u: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            fv_copy(stream, s, s + size, u);
+            s += size;
+            if size == 0 {
+                crate::port::cells_set(program, q + 1, 0);
+            } else {
+                let status: i32 = sf_resolve(u, x * 16, y * 16, x * 16, y * 16, w * 16, h * 16, 0, 0, r);
+                if status == 1 {
+                    crate::port::cells_set(program, q + 1, crate::port::cells_len(r));
+                    fv_copy(r, 0, crate::port::cells_len(r), tail);
+                } else if status == 0 {
+                    crate::port::cells_set(program, q + 1, 0);
+                } else {
+                    crate::port::cells_set(program, q, 7);
+                    crate::port::cells_set(program, q + 1, 65536);
+                }
+            }
+        }
+        q += 5;
+    }
+    fv_push_tail(program, tail, tape);
     return 1;
 }
 pub fn fv_put_backdrop(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {

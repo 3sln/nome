@@ -207,7 +207,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
         }
         sv_build(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
     }
-    fv_build(boxes, nodes, t, rows, sizes, root, vw, vh, radii);
+    fv_build(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii);
     fp_build(boxes, kids, nodes, attrs, text, t, rows, radii);
     fp_shells(radii, colours, borders, bg_stride(), bs_stride(), bs_side_stride());
     pf_images(boxes, nodes, t, rows, sizes, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, images);

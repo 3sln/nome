@@ -189,6 +189,46 @@ pub fn bu_blur(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, m
     bu_pass(dst, tmp, reach, fraction, 1);
     return 0;
 }
+pub(crate) fn bu_copy(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(dst, 0);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(src) {
+        crate::port::cells_push(dst, crate::port::cells_at(src, i));
+        i += 1;
+    }
+    return 0;
+}
+pub fn bu_blur_axes(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, sx: i32, sy: i32) -> i32 {
+    // B19: feGaussianBlur's two standard deviations (Filter Effects 1
+    // §9.16), each axis its own three passes; a zero one is no pass, so
+    // `stdDeviation="0 5"` blurs only down. Equal ones are `bu-blur`.
+    if sx == sy {
+        return bu_blur(dst, src, tmp, sx);
+    }
+    let ax: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ay: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    bu_taps(ax, sx);
+    bu_taps(ay, sy);
+    let rx: i32 = crate::port::cells_at(ax, 0);
+    let fx: i32 = crate::port::cells_at(ax, 1);
+    let ry: i32 = crate::port::cells_at(ay, 0);
+    let fy: i32 = crate::port::cells_at(ay, 1);
+    if sx > 0 {
+        bu_pass(tmp, src, rx, fx, 0);
+        bu_pass(dst, tmp, rx, fx, 0);
+        bu_pass(tmp, dst, rx, fx, 0);
+    } else {
+        bu_copy(tmp, src);
+    }
+    if sy > 0 {
+        bu_pass(dst, tmp, ry, fy, 1);
+        bu_pass(tmp, dst, ry, fy, 1);
+        bu_pass(dst, tmp, ry, fy, 1);
+    } else {
+        bu_copy(dst, tmp);
+    }
+    return 0;
+}
 pub fn probe(mut dst: &mut crate::port::Cells, mut src: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a small shape blurred at every
     // width a box can be, including the even ones whose windows
