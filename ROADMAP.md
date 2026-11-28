@@ -422,6 +422,51 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   `device-cmyk()`. Recorded, not done (parking lot): PrinterMark annotations
   (SPEC keeps content marks), SVG `fill`/`stroke` inks, `@color-profile`,
   relative-colorimetric BPC on request, overprint (no CSS or SPEC hook).
+- [ ] **B16 — Wrong-output fixes and tracker correction** (plan 2026-11-28).
+  Vendor `BidiMirroring.txt` and finish L4's glyph; Thai breaks lost on a
+  re-scanned line and ruby's ID tailoring (D1371 note); CID-keyed CFF and
+  scaled composites in nome's own outlines (shadows, outline SVG text); a
+  tall item in a wrapping `column-reverse`; the vertical underline at a page
+  break; form controls in atomic items; a decomposed cluster copied twice in
+  extracted text; `<select>` (unblocked by `appearance`). And tick or narrow
+  the phase checkboxes later D-rows finished in substance.
+- [ ] **B17 — SVG input: content lost today.** `<foreignObject>` as an HTML
+  root in inline SVG, `<a>`, `<switch>`/`systemLanguage`, `paint-order`,
+  `vector-effect`, `textPath`/`textLength`/`baseline-shift`, linearRGB, SVG
+  `fill`/`stroke` CMYK inks.
+- [ ] **B18 — Conformance growth** (test-only, parallel). WPT print reftests
+  for css-page/break/gcpm/multicol/text/writing-modes and MathML; a pinned
+  resvg-suite subset; P8.1 fragment assertions; remaining PDF/A/UA rules.
+- [ ] **B19 — SVG filter graphs.** `filter:url()`/`filter=` primitives
+  (blur, offset, flood, composite, merge, colour matrix, blend, drop shadow,
+  then turbulence, displacement, image), native PDF where exact, raster
+  island otherwise; mask border. After B17.
+- [ ] **B20 — MathML beyond Core and accessible math.** `menclose`,
+  `mfenced`, `mlabeledtr`, `mglyph`; overflow and breaking of wide display
+  formulas; math structure for PDF/UA-2 (owner decision).
+- [ ] **B21 — Performance.** Perf checkpoint 5 first (due: ~30 commits since
+  checkpoint 4, and required before 0.1.0); then BA6–BA8, R4 deflate and
+  tagged-content cost, BA10 text breaking inside layout, S2 integer
+  compares, per-face pending fills, precompiled packs; then S-E codegen (kin
+  repo) and the per-page parallelism decision. Measure small docs, mixed-200,
+  books 12/48/192 and realistic 12/48 on Go and Rust.
+- [ ] **B22 — Release hardening without owner action.** C API and pod
+  registration of dictionaries and packs; a Wasm random source for
+  encryption and SASLprep; native driver BOM alignment; HK.6 `style`
+  attribute sheets; `go run`/JVM caps.
+- [ ] **B23 — Paint and colour leftovers.** Gradient interpolation spaces,
+  `@color-profile` with `color()`, non-isolated/knockout groups,
+  `image-orientation: none`, PNG/WebP EXIF, margin-box and vertical page
+  backgrounds.
+- [ ] **B24 — Framework CSS leftovers.** `cq*` units, `style()` and
+  `inline-size` queries, block-size containment, subgrid rows and line
+  names, line-clamp across blocks, legacy `-webkit-box`, `visibility:
+  collapse` for flex and tables, `@property` coercion.
+- [ ] **B25 — Print layout leftovers** (after B21's BA10). `wrap-flow`,
+  `float-offset`, per-column floats and absolute boxes in multicol, wrapping
+  orthogonal multicol, footnote coverage, progress across pages of
+  different sizes, `shape-outside` leftovers, vertical table painting, Dutch
+  `ij` in first-letter, and whatever B12 leaves.
 
 ---
 
