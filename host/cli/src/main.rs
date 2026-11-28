@@ -7,7 +7,7 @@ use nome::{Config, Engine, Medium, resources};
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
+const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -79,6 +79,12 @@ fn run() -> Result<(), String> {
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
             "--help" | "-h" => { println!("{USAGE}"); return Ok(()); }
             "--offline" | "--no-fetch" => offline = true,
+            "--output-intent" => {
+                // The press's ICC profile (B13), by its file.
+                let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
+                let data = fs::read(&value).map_err(|e| format!("--output-intent {value}: {e}"))?;
+                cfg.output_intent(&data);
+            }
             "--attach" => {
                 // A file the PDF carries (D1300), named as its file is.
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;

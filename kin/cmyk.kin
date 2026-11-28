@@ -1,0 +1,121 @@
+;; B13, P5.7: a DEVICE CMYK colour in the display list.
+;;
+;; THE DISPLAY LIST ALREADY CARRIES A COLOUR AS A SPACE AND A WORD
+;; (`nome.displaylist`: `a display list that hard-coded sRGB would have to be
+;; revisited the first time an ICC profile arrived`), and this is the second
+;; space. The WORD STAYS sRGB -- css-color-5 §6.2's naive conversion of the
+;; ink, `0xAARRGGBB` with the authored alpha -- so every consumer that reads a
+;; word (a raster page, an SVG page, a filter, a shadow, `/ca` for the alpha)
+;; keeps working unchanged and shows the colour the spec says a screen shows.
+;; The SPACE says which ink: `cy-base` plus the four components in
+;; two-hundredths (`dc-steps`), mixed in base 201. That is an i32 that is
+;; positive, never nought (`dl-srgb`), and never one of the small ids other
+;; spaces or the negative glyph counts of opcode 29 use. A whole per cent is
+;; exact; the PDF writer (`nome.pdfdl`) writes `c m y k k` from it, and a
+;; command whose space is not one of these is sRGB.
+;;
+;; A pass that rewrites a command without knowing this (a flattening pass
+;; that writes space 0) loses the ink and keeps the naive sRGB -- the right
+;; failure: what is printed is what the screen showed.
+(ns nome.cmyk
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push]]
+            [nome.cssvalues :refer [dc-mark]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or quot rem]]))
+
+(defn ^:pub ^I32 cy-base [] (return 268435456))
+(defn ^:pub ^I32 cy-steps [] (return 200))
+
+(defn ^:pub ^I32 cy-space [^I32 c ^I32 m ^I32 y ^I32 k]
+  (comment "The space id of device CMYK `c m y k`, each 0 to 200.")
+  (return (+ (cy-base) (+ (* (+ (* (+ (* c 201) m) 201) y) 201) k))))
+
+(defn ^:pub ^I32 cy-is [^I32 space]
+  (if (>= space (cy-base)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 cy-ink [^I32 space ^I32 which]
+  (comment "Component `which` (0 c, 1 m, 2 y, 3 k) of a CMYK space id.")
+  (let [^:mut ^I32 v (- space (cy-base)) ^:mut ^I32 i 3]
+    (while (> i which)
+      (do (set v (quot v 201)) (set i (- i 1))))
+    (return (rem v 201))))
+
+(defn ^:pub ^I32 cy-of-cells [^Cells out ^I32 at]
+  (comment "The space id for `parse-color`'s device-cmyk answer, whose")
+  (comment "four inks follow its four rgba cells at `at` and `dc-mark`;")
+  (comment "sRGB (nought) for an answer without them -- `push-missing`'s")
+  (comment "nine cells have a mask, never negative, where the mark goes.")
+  (if (< (cells-len out) (+ at 9)) (return 0))
+  (if (!= (cells-at out (+ at 4)) (dc-mark)) (return 0))
+  (return (cy-space (cells-at out (+ at 5)) (cells-at out (+ at 6))
+                    (cells-at out (+ at 7)) (cells-at out (+ at 8)))))
+
+(defn ^I32 cy-naive [^I32 ink ^I32 k]
+  (comment "css-color-5 6.2's naive byte, as `nome.cssvalues`' `dc-naive`.")
+  (let [^:mut ^I32 t (+ (* ink (- 200 k)) (* k 200))]
+    (if (> t 40000) (set t 40000))
+    (return (quot (+ (* (- 40000 t) 510) 40000) 80000))))
+
+(defn ^:pub ^I32 cy-matches [^I32 space ^I32 word]
+  (comment "1 when `word`'s red, green and blue are the naive conversion of")
+  (comment "the ink `space` names -- the same colour, so the same ink. A")
+  (comment "decoration in `currentcolor` matches its text's; one given its")
+  (comment "own sRGB colour does not, and is drawn in sRGB (B13).")
+  (let [^:mut ^I32 rgb (rem word 16777216)]
+    (if (< rgb 0) (set rgb (+ rgb 16777216)))
+    (let [^I32 k (cy-ink space 3)
+          ^I32 want (+ (+ (* (cy-naive (cy-ink space 0) k) 65536) (* (cy-naive (cy-ink space 1) k) 256))
+                       (cy-naive (cy-ink space 2) k))]
+      (if (== rgb want) (return 1))
+      (return 0))))
+
+(defn ^:pub ^I32 cy-keep [^I32 space ^I32 word]
+  (comment "`space` for a command drawn in `word`, when the space is an ink")
+  (comment "and the word its colour; sRGB (nought) otherwise. A pass that")
+  (comment "repaints a command in ANOTHER colour (a shadow, a decoration in")
+  (comment "its own colour) asks this so the ink does not follow the shape.")
+  (if (== (cy-is space) 0) (return space))
+  (if (== (cy-matches space word) 1) (return space))
+  (return 0))
+
+(defn ^:pub ^I32 cy-write-mille [^:mut ^Cells out ^I32 v]
+  (comment "A thousandth, 0 to 1000, as the shortest exact PDF real: 0, 1,")
+  (comment "0.5, 0.25, 0.125, never a trailing zero (ISO 32000-1 7.3.3).")
+  (if (<= v 0) (do (cells-push out 48) (return 0)))
+  (if (>= v 1000) (do (cells-push out 49) (return 0)))
+  (cells-push out 48) (cells-push out 46)
+  (let [^I32 d1 (quot v 100) ^I32 d2 (rem (quot v 10) 10) ^I32 d3 (rem v 10)]
+    (cells-push out (+ 48 d1))
+    (if (or (> d2 0) (> d3 0)) (cells-push out (+ 48 d2)))
+    (if (> d3 0) (cells-push out (+ 48 d3))))
+  (return 0))
+
+(defn ^:pub ^I32 cy-write [^:mut ^Cells out ^I32 c ^I32 m ^I32 y ^I32 k ^I32 stroke]
+  (comment "`c m y k k` (or `K`, stroking), ISO 32000-1 8.6.8, each in")
+  (comment "thousandths.")
+  (cy-write-mille out c) (cells-push out 32)
+  (cy-write-mille out m) (cells-push out 32)
+  (cy-write-mille out y) (cells-push out 32)
+  (cy-write-mille out k) (cells-push out 32)
+  (if (== stroke 1) (cells-push out 75) (cells-push out 107))
+  (cells-push out 10)
+  (return 0))
+
+(defn ^:pub ^I32 cy-write-space [^:mut ^Cells out ^I32 space ^I32 stroke]
+  (comment "A CMYK space id's inks as `k`/`K`: two-hundredths are five")
+  (comment "thousandths.")
+  (return (cy-write out (* (cy-ink space 0) 5) (* (cy-ink space 1) 5)
+                    (* (cy-ink space 2) 5) (* (cy-ink space 3) 5) stroke)))
+
+(defn ^:pub ^I32 probe []
+  (let [^:mut ^I32 acc 3313 ^:mut ^I32 c 0 ^Cells out (new-cells)]
+    (while (<= c 200)
+      (do (let [^I32 s (cy-space c (- 200 c) (rem (* c 7) 201) (rem (* c 13) 201))]
+            (set acc (+ (* acc 31) (+ (+ (cy-ink s 0) (* (cy-ink s 1) 3)) (+ (* (cy-ink s 2) 5) (* (cy-ink s 3) 7)))))
+            (cy-write-space out s 0))
+          (set c (+ c 9))))
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len out)) (do (set acc (+ (* acc 33) (cells-at out i))) (set i (+ i 1)))))
+    (return acc)))

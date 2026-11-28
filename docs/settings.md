@@ -26,6 +26,9 @@ variables; wasm uses configuration without an environment.
 | `permissions` | `all` | `none`, or a comma list of `print`, `print-high`, `modify`, `copy`, `annotate`, `fill-forms`, `accessibility`, `assemble` |
 | `factur-x` | `none` | `MINIMUM`, `BASIC WL`, `BASIC`, `EN 16931`, `EXTENDED`, `XRECHNUNG`; needs `PDF/A-3` and the invoice XML attached |
 | `object-streams` | `off` | `on` packs every dictionary into object streams with a cross-reference stream |
+| `color-conversion` | `none` | `cmyk` converts sRGB colour to the output intent's CMYK; see [CMYK and PDF/X](#cmyk-and-pdfx) |
+| `pdf-x` | `none` | `PDF/X-1a`, `PDF/X-3`, `PDF/X-4`; needs an output intent and document dates |
+| `output-condition` | `Custom` | The output intent's `OutputConditionIdentifier`, e.g. `FOGRA39` (printable ASCII) |
 
 Files to embed are added with Config's attach method; see below.
 
@@ -319,6 +322,49 @@ with the file identifier in kin. Every encrypted file therefore has fresh keys.
 files in four hosts; it must not be set in production. The wasm binding
 (`wasm32-unknown-unknown`) has no random source, so encryption there refuses
 `entropy-unavailable`; encrypt with a native binding.
+
+## CMYK and PDF/X
+
+`device-cmyk()` (css-color-5) is printed as DeviceCMYK ink in every PDF:
+`color: device-cmyk(0 0 0 1)` is K-only black, and a whole per cent is exact.
+PNG and SVG pages draw css-color-5's naive sRGB for it.
+
+An output intent is a CMYK output ICC profile the embedder supplies -- nome
+ships none, because press profiles are their owners' to license:
+
+| Binding | Call |
+| --- | --- |
+| Go | `cfg.OutputIntent(profile)` |
+| Rust | `cfg.output_intent(&profile)` |
+| Java | `cfg.outputIntent(profile)` |
+| C# | `cfg.OutputIntent(profile)` |
+| C / C++ | `nome_config_output_intent(cfg, bytes, len)` / `cfg.output_intent(bytes)` |
+| JS (wasm) | `cfg.outputIntent(bytes)` |
+| pod | `(config-output-intent cfg profile-text)` |
+| CLI | `--output-intent FOGRA39.icc` |
+
+With `color-conversion: cmyk` every sRGB colour -- text, fills, strokes,
+borders, CSS and SVG gradients -- is converted to the intent's CMYK (ICC
+relative colorimetric, no black point compensation; profiles whose B2A table
+is `mft1`, `mft2` or `mBA `). Images keep their own space and are never
+converted; a CMYK JPEG passes through. A profile that is not a CMYK output
+profile refuses `output-intent-not-cmyk` (and `-not-icc`, `-no-b2a`,
+`-unsupported`); conversion without one refuses
+`color-conversion-needs-output-intent`.
+
+`pdf-x` claims PDF/X-1a:2003, PDF/X-3:2003 or PDF/X-4, converting as above
+and writing the output intent, the identification, `TrimBox` and the PDF
+version each needs. Give the document `meta name="dcterms.created"` and
+`dcterms.modified` (UTC `YYYY-MM-DDTHH:MM:SSZ`; nome reads no clock) and set
+`output-condition`. Links are not written under PDF/X (a press does not follow
+them); the outline is. Refusals: `pdfx-needs-output-intent`,
+`pdfx-needs-dates`, `pdfx-transparency` (X-1a, X-3), `pdfx-1a-rgb-image`,
+`pdfx-jpx` (X-1a, X-3), `pdfx-interpolation`, `encryption-pdfx`,
+`attachments-pdfx`, `pdfx-forms`, `pdfx-imposition`, `object-streams-pdfx`
+(X-1a, X-3), `pdfx-combined-claim` (with PDF/A or PDF/UA), and
+`pdfx-device-rgb` when the finished file would still name RGB. veraPDF does
+not validate PDF/X; `kin/scripts/pdfxcheck.py FILE X` is the checklist `bb
+engine` runs. A claim is not a certification.
 
 ## Object streams
 

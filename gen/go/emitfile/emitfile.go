@@ -947,7 +947,9 @@ func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radi
 	}
 	svgalternative.SlApply(svgprepared, paintimages, tags)
 	EfImageRows(pictures, imgbytes, images)
-	emitloop.EpPagesFields(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields)
+	var xform *port.Cells = port.NewCells()
+	pdfdl.PdTransform(job, xform)
+	emitloop.EpPagesColour(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform)
 	return EfFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state)
 }
 

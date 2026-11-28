@@ -23,8 +23,20 @@ public static class Pdfjob {
     public static int JbObjectStreams() {
         return 5;
     }
-    public static int JbKinds() {
+    public static int JbColorConversion() {
         return 6;
+    }
+    public static int JbPdfX() {
+        return 7;
+    }
+    public static int JbOutputCondition() {
+        return 8;
+    }
+    public static int JbKinds() {
+        return 9;
+    }
+    public static int JbOutputIntent() {
+        return 9;
     }
     public static int JbName() {
         return 0;
@@ -45,8 +57,14 @@ public static class Pdfjob {
         // The kind a setting name is, or -1 when it is not one of these:
         // a host asks this before its own numeric settings.
         int k = 0;
-        while (k < JbKinds()) {
+        while (k < JbColorConversion()) {
             if (Cryptwords.CwBlob(name, Cryptwords.CwSetEncryption() + k) == 1) {
+                return k;
+            }
+            k += 1;
+        }
+        while (k < JbKinds()) {
+            if (Colourwords.XwBlob(name, Colourwords.XwSetColorConversion() + (k - JbColorConversion())) == 1) {
                 return k;
             }
             k += 1;
@@ -110,6 +128,19 @@ public static class Pdfjob {
         }
         return bits;
     }
+    internal static int JbXword(nome.Port.Cells c, int at, int n) {
+        // Which PDF/X claim the run names -- 1, 3 or 4 -- or -1.
+        if (Colourwords.XwCells(c, at, n, Colourwords.XwX1a()) == 1) {
+            return 1;
+        }
+        if (Colourwords.XwCells(c, at, n, Colourwords.XwX3()) == 1) {
+            return 3;
+        }
+        if (Colourwords.XwCells(c, at, n, Colourwords.XwX4()) == 1) {
+            return 4;
+        }
+        return -1;
+    }
     public static int JbSet(nome.Port.Cells job, int kind, byte[] value) {
         // Appends a text setting, checked. A password is truncated to 127
         // bytes, ISO 32000-2 7.6.4.3.3's own rule; it is UTF-8 as given
@@ -145,6 +176,28 @@ public static class Pdfjob {
         if (kind == JbObjectStreams()) {
             if (JbWord(v, 0, n, Cryptwords.CwOn(), 2) < 0) {
                 throw new System.ArgumentException("`object-streams` takes on or off");
+            }
+        }
+        if (kind == JbColorConversion()) {
+            if ((Colourwords.XwCells(v, 0, n, Colourwords.XwCmyk()) == 0) && (Cryptwords.CwCells(v, 0, n, Cryptwords.CwNone()) == 0)) {
+                throw new System.ArgumentException("`color-conversion` takes none or cmyk");
+            }
+        }
+        if (kind == JbPdfX()) {
+            if ((JbXword(v, 0, n) < 0) && (Cryptwords.CwCells(v, 0, n, Cryptwords.CwNone()) == 0)) {
+                throw new System.ArgumentException("`pdf-x` takes none, PDF/X-1a, PDF/X-3 or PDF/X-4");
+            }
+        }
+        if (kind == JbOutputCondition()) {
+            if ((n == 0) || (n > 127)) {
+                throw new System.ArgumentException("`output-condition` takes 1 to 127 printable ASCII characters");
+            }
+            int c = 0;
+            while (c < n) {
+                if ((nome.Port.CellsAt(v, c) < 32) || (nome.Port.CellsAt(v, c) > 126)) {
+                    throw new System.ArgumentException("`output-condition` takes 1 to 127 printable ASCII characters");
+                }
+                c += 1;
             }
         }
         nome.Port.CellsPush(job, 1);
@@ -351,6 +404,49 @@ public static class Pdfjob {
         }
         int n = nome.Port.CellsAt(job, at);
         return JbWord(job, at + 1, n, Cryptwords.CwFxMinimum(), 6);
+    }
+    public static int JbIntent(nome.Port.Cells job, byte[] profile) {
+        // The output intent's ICC profile (B13), as given: whether it is
+        // one, and a CMYK output one, is asked at emit, where a refusal
+        // can name the job that needed it. Empty bytes clear it.
+        nome.Port.CellsPush(job, 1);
+        nome.Port.CellsPush(job, JbOutputIntent());
+        JbPushBlob(job, profile);
+        return 0;
+    }
+    public static int JbPdfx(nome.Port.Cells job) {
+        // The PDF/X claim: 0 none, 1 PDF/X-1a:2003, 3 PDF/X-3:2003, 4 PDF/X-4.
+        int at = JbTextAt(job, JbPdfX());
+        if (at < 0) {
+            return 0;
+        }
+        int x = JbXword(job, at + 1, nome.Port.CellsAt(job, at));
+        if (x < 0) {
+            return 0;
+        }
+        return x;
+    }
+    public static int JbHasIntent(nome.Port.Cells job) {
+        int at = JbTextAt(job, JbOutputIntent());
+        if (at < 0) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(job, at) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int JbConverting(nome.Port.Cells job) {
+        // 1 when sRGB colour words become the intent's CMYK: asked for
+        // (`color-conversion: cmyk`) or implied by a PDF/X claim.
+        if (JbPdfx(job) > 0) {
+            return 1;
+        }
+        int at = JbTextAt(job, JbColorConversion());
+        if (at < 0) {
+            return 0;
+        }
+        return Colourwords.XwCells(job, at + 1, nome.Port.CellsAt(job, at), Colourwords.XwCmyk());
     }
     public static int JbPacked(nome.Port.Cells job) {
         // 1 under `object-streams: on`.

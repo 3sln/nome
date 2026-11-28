@@ -1030,6 +1030,19 @@ func (c *Config) Attach(a Attachment) *Config {
 	return c
 }
 
+// OutputIntent sets the ICC profile of the press the PDF is for (B13): a CMYK
+// output profile whose bytes the file embeds as its PDF/X output intent and
+// converts sRGB colour to, with `Setting("pdf-x", "PDF/X-4")` or
+// `Setting("color-conversion", "cmyk")`. nome ships no press profile; see
+// docs/settings.md#cmyk-and-pdfx.
+func (c *Config) OutputIntent(profile []byte) *Config {
+	if c.job == nil {
+		c.job = port.NewCells()
+	}
+	pdfjob.JbIntent(c.job, profile)
+	return c
+}
+
 // SettingOf returns this config's choice, or the environment/Kin default.
 // Other engines never supply defaults for this config.
 //

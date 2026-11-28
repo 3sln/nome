@@ -11,6 +11,9 @@ import (
 	"nome/cff"
 	"nome/cffsubset"
 	"nome/cmap"
+	"nome/cms"
+	"nome/cmyk"
+	"nome/colourwords"
 	"nome/conform"
 	"nome/cryptwords"
 	"nome/deflate"
@@ -32,6 +35,7 @@ import (
 	"nome/pdfprofile"
 	"nome/pdfsvgstate"
 	"nome/pdfwrite"
+	"nome/pdfxcheck"
 	"nome/pngread"
 	"nome/port"
 	"nome/profilewords"
@@ -148,6 +152,25 @@ func pdColour(out *port.Cells, word int32, stroke int32) int32 {
 
 func pdRgb(out *port.Cells, word int32) int32 {
 	return pdColour(out, word, 0)
+}
+
+func pdInk(out *port.Cells, space int32, word int32, stroke int32, xform *port.Cells) int32 {
+	xformV := xform.V
+	// B13: a command's colour in the space it names. A device-cmyk()
+	// ink (`nome.cmyk`) is `c m y k k` whatever the job; an sRGB word
+	// is converted to the output intent's CMYK when the job converts
+	// (`xform` holds `nome.cms`'s transform) and is `rg` otherwise -- the
+	// bytes every earlier release wrote. The alpha is the word's either
+	// way (`pd-translucent-open`).
+	if cmyk.CyIs(space) == 1 {
+		return cmyk.CyWriteSpace(out, space, stroke)
+	}
+	if int32(len(xformV)) > 0 {
+		var k *port.Cells = port.NewCells()
+		cms.CmWord(xform, word, k)
+		return cmyk.CyWrite(out, port.CellsAt(k, 0), port.CellsAt(k, 1), port.CellsAt(k, 2), port.CellsAt(k, 3), stroke)
+	}
+	return pdColour(out, word, stroke)
 }
 
 func PdAlpha(word int32) int32 {
@@ -423,7 +446,7 @@ func pdActual(tape *port.Cells, from int32, count int32, out *port.Cells) int32 
 	return 0
 }
 
-func pdText(tape *port.Cells, at int32, height int32, left int32, widths *port.Cells, out *port.Cells) int32 {
+func pdText(tape *port.Cells, at int32, height int32, left int32, widths *port.Cells, out *port.Cells, xform *port.Cells) int32 {
 	// One glyph run as a text object. Answers 1, or nought for a run
 	// with no glyphs on it. `left` is how far `pd-shift` moves the page
 	// right, so a glyph's x on the PAGE is `left + x`.
@@ -443,7 +466,7 @@ func pdText(tape *port.Cells, at int32, height int32, left int32, widths *port.C
 	var opened int32 = pdTranslucentOpen(out, displaylist.DlGlyphColour(tape, at))
 	var font int32 = displaylist.DlGlyphFont(tape, at)
 	var size int32 = displaylist.DlGlyphSize(tape, at)
-	pdRgb(out, displaylist.DlGlyphColour(tape, at))
+	pdInk(out, displaylist.DlGlyphSpace(tape, at), displaylist.DlGlyphColour(tape, at), 0, xform)
 	port.CellsPush(out, 66)
 	port.CellsPush(out, 84)
 	pdNl(out)
@@ -1226,7 +1249,7 @@ func pdVectorPath(tape *port.Cells, from int32, count int32, height int32, out *
 	return 1
 }
 
-func pdVectorStroke(tape *port.Cells, at int32, from int32, height int32, out *port.Cells) int32 {
+func pdVectorStroke(tape *port.Cells, at int32, from int32, height int32, out *port.Cells, xform *port.Cells) int32 {
 	var width int32 = displaylist.DlArg(tape, at, 2)
 	var linecap int32 = displaylist.DlArg(tape, at, 3)
 	var join int32 = displaylist.DlArg(tape, at, 4)
@@ -1259,7 +1282,7 @@ func pdVectorStroke(tape *port.Cells, at int32, from int32, height int32, out *p
 		return 0
 	}
 	pdOp1(out, 113)
-	pdColour(out, displaylist.DlArg(tape, at, 1), 1)
+	pdInk(out, displaylist.DlArg(tape, at, 0), displaylist.DlArg(tape, at, 1), 1, xform)
 	pdVectorNumber(out, width)
 	pdSp(out)
 	pdOp1(out, 119)
@@ -1291,7 +1314,7 @@ func pdVectorStroke(tape *port.Cells, at int32, from int32, height int32, out *p
 	return 1
 }
 
-func pdVector(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
+func pdVector(tape *port.Cells, at int32, height int32, out *port.Cells, xform *port.Cells) int32 {
 	var op int32 = displaylist.DlOp(tape, at)
 	var oplen int32 = displaylist.DlLen(tape, at)
 	var from int32 = at + 5
@@ -1316,7 +1339,7 @@ func pdVector(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 		return 0
 	}
 	if op == displaylist.DlStroke() {
-		return pdVectorStroke(tape, at, from, height, out)
+		return pdVectorStroke(tape, at, from, height, out, xform)
 	}
 	if op == displaylist.DlCurveClip() {
 		pdOp1(out, 113)
@@ -1330,7 +1353,7 @@ func pdVector(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 		return 1
 	}
 	var opened int32 = pdTranslucentOpen(out, displaylist.DlArg(tape, at, 2))
-	pdRgb(out, displaylist.DlArg(tape, at, 2))
+	pdInk(out, displaylist.DlArg(tape, at, 1), displaylist.DlArg(tape, at, 2), 0, xform)
 	pdVectorPath(tape, from, count, height, out)
 	if displaylist.DlArg(tape, at, 0) == raster.RaEvenodd() {
 		pdOp2(out, 102, 42)
@@ -1341,11 +1364,11 @@ func pdVector(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 	return 1
 }
 
-func pdSvgText(tape *port.Cells, at int32, out *port.Cells) int32 {
+func pdSvgText(tape *port.Cells, at int32, out *port.Cells, xform *port.Cells) int32 {
 	var op int32 = displaylist.DlOp(tape, at)
 	if op == 25 {
 		pdOp1(out, 113)
-		pdColour(out, displaylist.DlArg(tape, at, 1), 1)
+		pdInk(out, displaylist.DlSrgb(), displaylist.DlArg(tape, at, 1), 1, xform)
 		pdVectorNumber(out, displaylist.DlArg(tape, at, 2))
 		pdSp(out)
 		pdOp1(out, 119)
@@ -1432,6 +1455,10 @@ func pdVectorTransform(tape *port.Cells, at int32, height int32, out *port.Cells
 }
 
 func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells, tags *port.Cells) int32 {
+	return PdColourOps(tape, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, port.NewCells())
+}
+
+func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells, tags *port.Cells, xform *port.Cells) int32 {
 	tapeV := tape.V
 	// One page's display list as a content stream's operators. Answers
 	// how many commands it turned into operators -- which is not how
@@ -1489,11 +1516,11 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 				pdCtmPop(ctm)
 				wrote += 1
 			} else {
-				wrote += pdVector(tape, at, height, out)
+				wrote += pdVector(tape, at, height, out, xform)
 			}
 		}
 		if (displaylist.DlOp(tape, at) >= 25) && (displaylist.DlOp(tape, at) <= 26) {
-			pdSvgText(tape, at, out)
+			pdSvgText(tape, at, out, xform)
 		}
 		if displaylist.DlOp(tape, at) == 43 {
 			pdfblend.PbOpen(out, displaylist.DlArg(tape, at, 0))
@@ -1537,7 +1564,7 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlFill() {
 			var opened int32 = pdTranslucentOpen(out, displaylist.DlFillColour(tape, at))
-			pdRgb(out, displaylist.DlFillColour(tape, at))
+			pdInk(out, displaylist.DlFillSpace(tape, at), displaylist.DlFillColour(tape, at), 0, xform)
 			var from int32 = displaylist.DlFillPathAt(tape, at)
 			pdRing(out, tape, from, height)
 			// §8.5.3.1: `f` fills with the NONZERO winding
@@ -1553,7 +1580,7 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 			wrote += 1
 		}
 		if (displaylist.DlOp(tape, at) == displaylist.DlGlyphs()) || (displaylist.DlOp(tape, at) == 29) {
-			wrote += pdText(tape, at, height, left, widths, out)
+			wrote += pdText(tape, at, height, left, widths, out, xform)
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
 			wrote += pdImage(tape, at, height, images, out)
@@ -2392,7 +2419,32 @@ func pdNGroup(out *port.Cells) int32 {
 	return 0
 }
 
-func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, tags *port.Cells) int32 {
+func pdGroupCs(out *port.Cells, xform *port.Cells) int32 {
+	xformV := xform.V
+	// `ps-group`'s isolated group, its blending space `/DeviceRGB` --
+	// or, converting (B13), `/DeviceCMYK`: the space its content now is.
+	if int32(len(xformV)) == 0 {
+		return pdfsvgstate.PsGroup(out)
+	}
+	var g *port.Cells = port.NewCells()
+	var i int32 = 0
+	pdfsvgstate.PsGroup(g)
+	for i < port.CellsLen(g) {
+		if ((i + 2) < port.CellsLen(g)) && ((port.CellsAt(g, i) == 82) && ((port.CellsAt(g, i+1) == 71) && (port.CellsAt(g, i+2) == 66))) {
+			port.CellsPush(out, 67)
+			port.CellsPush(out, 77)
+			port.CellsPush(out, 89)
+			port.CellsPush(out, 75)
+			i += 3
+		} else {
+			port.CellsPush(out, port.CellsAt(g, i))
+			i += 1
+		}
+	}
+	return 0
+}
+
+func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, tags *port.Cells, xform *port.Cells) int32 {
 	sizesV := sizes.V
 	tagsV := tags.V
 	// Form row `k` as a transparency group XObject. Answers its object
@@ -2427,7 +2479,7 @@ func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Ce
 	pdfwrite.PwSpace(out)
 	var value int32 = PdFormAlpha(forms, k)
 	if (value >= 0) && (blendvalue.BvIsolated(value) == 1) {
-		pdfsvgstate.PsGroup(out)
+		pdGroupCs(out, xform)
 	} else {
 		pdNGroup(out)
 	}
@@ -2647,7 +2699,7 @@ func pdFormScale(out *port.Cells, size int32, nearest int32) int32 {
 	return 0
 }
 
-func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *port.Cells, tape *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *port.Cells, tape *port.Cells, out *port.Cells, xref *port.Cells, xform *port.Cells) int32 {
 	fontsV := fonts.V
 	tapeV := tape.V
 	var body *port.Cells = port.NewCells()
@@ -2660,14 +2712,14 @@ func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *por
 	if (w <= 0) || (h <= 0) {
 		return -1
 	}
-	PdOps(tape, h, images, 0, 0, port.NewCells(), body, port.NewCells(), port.NewCells(), 0, port.NewCells())
+	PdColourOps(tape, h, images, 0, 0, port.NewCells(), body, port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), xform)
 	var masks *port.Cells = port.NewCells()
 	var extra *port.Cells = port.NewCells()
 	var patternRefs *port.Cells = port.NewCells()
 	if pdfpattern.PpObjects(tape, xobjects, h, out, xref, patternRefs) == 0 {
 		return -1
 	}
-	pdfgradient.PgMasks(tape, out, xref, masks)
+	pdfgradient.PgColourMasks(tape, out, xref, masks, xform)
 	pdfsvgstate.PsResources(tape, xobjects, extra)
 	var obj int32 = pdfwrite.PwOpen(out, xref)
 	pdfwrite.PwDictOpen(out)
@@ -2726,11 +2778,11 @@ func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *por
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwSpace(out)
 	if (pdImageCell(images, id, 7) == -2) || (pdImageCell(images, id, 7) == -3) {
-		pdfsvgstate.PsGroup(out)
+		pdGroupCs(out, xform)
 	}
 	pdNResources(out)
 	pdfwrite.PwDictOpen(out)
-	pdfgradient.PgResources(tape, masks, extra, out)
+	pdfgradient.PgColourResources(tape, masks, extra, out, xform)
 	pdfpattern.PpResources(patternRefs, out)
 	var ft int32 = 0
 	var hasText int32 = 0
@@ -2806,7 +2858,8 @@ func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *por
 	return obj
 }
 
-func pdXobject(fonts *port.Cells, images *port.Cells, imageData *port.Cells, id int32, xobjects *port.Cells, body *port.Cells, palette *port.Cells, mask *port.Cells, none *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func pdXobject(fonts *port.Cells, images *port.Cells, imageData *port.Cells, id int32, xobjects *port.Cells, body *port.Cells, palette *port.Cells, mask *port.Cells, none *port.Cells, out *port.Cells, xref *port.Cells, xform *port.Cells, x int32, xrgb int32) int32 {
+	paletteV := palette.V
 	maskV := mask.V
 	// One image's XObject by the writer its kind names. Answers the
 	// object number, or -1 for one the writer refuses.
@@ -2822,16 +2875,26 @@ func pdXobject(fonts *port.Cells, images *port.Cells, imageData *port.Cells, id 
 	// naming it with `/SMask`. `none` is an arena this empties to be
 	// the mask's absent palette.
 	if PdVectorKind(pdImageCell(images, id, 6)) == 1 {
-		return pdVectorForm(fonts, images, id, xobjects, body, out, xref)
+		return pdVectorForm(fonts, images, id, xobjects, body, out, xref, xform)
 	}
 	var colourSpace int32 = -1
-	if pdImageCell(images, id, 5) >= 8 {
+	// B13: under PDF/X-1a an image's profile is not carried -- X-1a has
+	// no ICC-based colour, and the output intent characterises device
+	// CMYK and grey (ISO 15930-4 6.2.4) -- and under X-3 and X-4 an RGB
+	// image with none is sRGB said explicitly (`xrgb`), DeviceRGB being
+	// an RGB output intent's alone.
+	if (pdImageCell(images, id, 5) >= 8) && (x != 1) {
 		var program int32 = (pdImageCell(images, id, 5) / 8) - 1
 		var space int32 = filterpdf.FpSpace(imageData, program, pdImageCell(images, id, 4), out, xref)
 		if space < 0 {
 			return -1
 		}
 		colourSpace = -2 - space
+	}
+	if (colourSpace == -1) && (xrgb >= 0) {
+		if (pdImageCell(images, id, 4) == 3) || (int32(len(paletteV)) > 0) {
+			colourSpace = xrgb
+		}
 	}
 	if pdImageCell(images, id, 6) == PdKindJpx() {
 		return pdfimage.PiJpx(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 12), out, xref)
@@ -2857,6 +2920,71 @@ func pdXobject(fonts *port.Cells, images *port.Cells, imageData *port.Cells, id 
 		return -1
 	}
 	return pdfimage.PiOriented(jpeg, pdImageCell(images, id, 12), out, xref)
+}
+
+func PdTransform(job *port.Cells, xform *port.Cells) int32 {
+	// B13: `nome.cms`'s transform from sRGB to the job's output intent
+	// into `xform`, when the job converts (`jb-converting`); `xform`
+	// stays empty, and every colour is written as before, when it does
+	// not. A job that converts without a profile, or with one nome
+	// cannot convert to, is refused by name -- printing RGB as if it
+	// were the press's CMYK would be the silent repair SPEC 2.3 forbids.
+	port.CellsDrop(xform, 0)
+	if pdfjob.JbConverting(job) == 0 {
+		return 0
+	}
+	if pdfjob.JbHasIntent(job) == 0 {
+		if pdfjob.JbPdfx(job) > 0 {
+			panic("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile")
+		}
+		panic("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")
+	}
+	var profile *port.Cells = port.NewCells()
+	pdfjob.JbText(job, pdfjob.JbOutputIntent(), profile)
+	var st int32 = cms.CmBuild(profile, xform)
+	if st == cms.CmNotIcc() {
+		panic("output-intent-not-icc: the output intent is not an ICC profile")
+	}
+	if st == cms.CmNotCmyk() {
+		panic("output-intent-not-cmyk: the output intent's data colour space is not CMYK")
+	}
+	if st == cms.CmNoTable() {
+		panic("output-intent-no-b2a: the output intent has no B2A0 or B2A1 table")
+	}
+	if st != cms.CmOk() {
+		panic("output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA")
+	}
+	return 1
+}
+
+func pdXClassic(job *port.Cells) int32 {
+	// 1 under PDF/X-1a:2003 or PDF/X-3:2003, which are PDF 1.4 files
+	// (ISO 15930-4 and -6 6.1): a cross-reference table, no object or
+	// cross-reference stream -- PDF/A-1's file structure.
+	var x int32 = pdfjob.JbPdfx(job)
+	if (x == 1) || (x == 3) {
+		return 1
+	}
+	return 0
+}
+
+func pdTrimBox(out *port.Cells, sizes *port.Cells, q int32) int32 {
+	sizesV := sizes.V
+	// PDF/X's TrimBox (ISO 15930-4 6.1.1, -7 6.2.1: every page shall
+	// have a TrimBox or an ArtBox): the page box, which is the finished
+	// page when nothing bleeds -- an imposed or bleeding job is refused
+	// before this (`pdfx-imposition`).
+	colourwords.XwWrite(out, colourwords.XwTrimKey())
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, sizesV[q*PdSizeStride()])
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, sizesV[(q*PdSizeStride())+1])
+	pdfwrite.PwArrayClose(out)
+	pdfwrite.PwSpace(out)
+	return 0
 }
 
 func pdPdfa1() int32 {
@@ -3448,6 +3576,31 @@ func pdJobCheck(job *port.Cells) int32 {
 			panic("factur-x-needs-invoice-xml")
 		}
 	}
+	// B13: what a PDF/X claim forbids of the job, before anything is
+	// written (ISO 15930-4/-6/-7 6.x): no encryption, no embedded files,
+	// no interactive form; one claim at a time here -- a combined PDF/A
+	// or PDF/UA claim is not written yet; and one finished page a page.
+	var x int32 = pdfjob.JbPdfx(job)
+	if x > 0 {
+		if crypt == 1 {
+			panic("encryption-pdfx: PDF/X forbids encryption")
+		}
+		if pdfjob.JbAttachments(job) > 0 {
+			panic("attachments-pdfx: PDF/X cannot carry embedded files")
+		}
+		if (part > 0) || (conform.CnUa(settings.SkClaim()) == 1) {
+			panic("pdfx-combined-claim: nome writes PDF/X alone, without PDF/A or PDF/UA")
+		}
+		if settings.SkFormsOn() == 1 {
+			panic("pdfx-forms: PDF/X forbids interactive form fields")
+		}
+		if settings.SkOf(settings.SkUp()) > 1 {
+			panic("pdfx-imposition: nome's PDF/X has one page box a page")
+		}
+		if (pdfjob.JbPacked(job) == 1) && (x < 4) {
+			panic("object-streams-pdfx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no object streams")
+		}
+	}
 	return 0
 }
 
@@ -3884,6 +4037,9 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		pdfwrite.PwLu(out, sizesV[(q*PdSizeStride())+1])
 		pdfwrite.PwArrayClose(out)
 		pdfwrite.PwSpace(out)
+		if pdfjob.JbPdfx(job) > 0 {
+			pdTrimBox(out, sizes, q)
+		}
 		if int32(len(mappingV)) == 0 {
 			pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst)
 		} else {
@@ -3949,7 +4105,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwRef(out, tree)
 	pdfwrite.PwSpace(out)
-	pdfprofile.PmCatalog(out, metadata, meta, preferences)
+	pdfprofile.PmCatalogJob(out, metadata, meta, preferences, job)
 	extensionpdf.XpCatalog(out, preferences)
 	pdfattach.PaCatalog(out, job, arefs)
 	if pdfjob.JbEncrypting(job) == 1 {
@@ -4004,7 +4160,11 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		pdfcrypt.PcPass(out, xref, cst)
 		encrypt = pdfcrypt.PcDict(out, xref, cst)
 	}
-	if pdPdfa1() == 1 {
+	// B13: PDF/X-4 is bounded by PDF 1.6 (ISO 15930-7 6.1.2).
+	if pdfjob.JbPdfx(job) == 4 {
+		port.CellsSet(out, 7, 54)
+	}
+	if (pdPdfa1() == 1) || (pdXClassic(job) == 1) {
 		var a1At int32 = pdfwrite.PwXref(out, xref)
 		// and a PDF 1.4 header: `%PDF-1.7` becomes `%PDF-1.4`, one byte.
 		port.CellsSet(out, 7, 52)
@@ -4135,6 +4295,8 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	// A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since
 	// a document of no pages refused here has already written them.
 	var n int32 = PdPages(index)
+	var xform *port.Cells = port.NewCells()
+	var xrgb int32 = -1
 	if n <= 0 {
 		return -1
 	}
@@ -4143,6 +4305,24 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 		taggedOutput = 1
 	}
 	sheetplan.IpCheck(settings.SkOf(settings.SkMode()), settings.SkOf(settings.SkUp()), taggedOutput)
+	// B13: the vector pictures' colour is converted as the pages' was,
+	// and under PDF/X-3 and -4 an RGB picture is the pinned sRGB profile's.
+	PdTransform(job, xform)
+	if (pdfjob.JbPdfx(job) >= 3) && (int32(len(imagesV)) > 0) {
+		var icc *port.Cells = port.NewCells()
+		var ii int32 = 0
+		for ii < 3024 {
+			port.CellsPush(icc, profilewords.PxIcc[ii])
+			ii += 1
+		}
+		deflate.DzZlib(icc, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		xrgb = pdfwrite.PwOpen(out, xref)
+		profilewords.PxWrite(out, profilewords.PxIccDict())
+		pdfwrite.PwInt(out, port.CellsLen(zout))
+		profilewords.PxWrite(out, profilewords.PxFilter())
+		pdfwrite.PwStream(out, zout)
+		pdfwrite.PwClose(out)
+	}
 	// THEN THE IMAGES, one XObject each for every drawable one, and
 	// for the same reason as the font: a page names them, so they come
 	// first and nothing refers forward. `xobjects` collects each id
@@ -4169,7 +4349,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 					pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9))
 					pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11))
 				}
-				var obj int32 = pdXobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, out, xref)
+				var obj int32 = pdXobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, out, xref, xform, pdfjob.JbPdfx(job), xrgb)
 				// A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
 				// is a component count with no colour space -- and
 				// `pd-ops` asked `pd-drawable`, which cannot see
@@ -4206,7 +4386,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	var ffirst int32 = -1
 	var gk int32 = 0
 	for gk < groups {
-		var fobj int32 = pdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags)
+		var fobj int32 = pdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform)
 		if ffirst < 0 {
 			ffirst = fobj
 		}
@@ -4226,6 +4406,71 @@ func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 	return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, port.NewCells(), port.NewCells())
 }
 
+func pdXPreflight(nodes *port.Cells, attrs *port.Cells, text *port.Cells, meta *port.Cells, alphas *port.Cells, forms *port.Cells, images *port.Cells, imgbytes *port.Cells, job *port.Cells) int32 {
+	alphasV := alphas.V
+	formsV := forms.V
+	imagesV := images.V
+	// B13: what a PDF/X claim forbids of the DOCUMENT, by name, before
+	// a byte is written (ISO 15930-4/-6/-7): transparency in X-1a and
+	// X-3 (PDF 1.4 has it, PDF/X-1a:2003 and -3:2003 do not allow it),
+	// JPEG 2000 there too (PDF 1.5's), interpolated images, an RGB image
+	// under X-1a (an image keeps its own space, and X-1a has no RGB),
+	// and dates: Info's CreationDate and ModDate are required, and nome
+	// reads no clock -- `dcterms.created` and `dcterms.modified` say them.
+	var x int32 = pdfjob.JbPdfx(job)
+	var transparency int32 = 0
+	var a int32 = 0
+	var im int32 = 0
+	pdfprofile.PmCollect(nodes, attrs, text, meta)
+	if (pdfprofile.PmLen(meta, 3) == 0) || (pdfprofile.PmLen(meta, 4) == 0) {
+		panic("pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified")
+	}
+	if (pdfprofile.PmDate(meta, 3) == 0) || (pdfprofile.PmDate(meta, 4) == 0) {
+		panic("PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ")
+	}
+	for a < int32(len(alphasV)) {
+		if alphasV[a] < 255 {
+			transparency = 1
+		}
+		a += 1
+	}
+	if int32(len(formsV)) > 0 {
+		transparency = 1
+	}
+	for im < (int32(len(imagesV)) / PdImageStride()) {
+		if PdVectorKind(pdImageCell(images, im, 6)) == 1 {
+			var vectorTape *port.Cells = port.NewCells()
+			if (pdImageCell(images, im, 7) == -2) || (pdImageCell(images, im, 7) == -3) {
+				transparency = 1
+			}
+			pdCopy(vectorTape, imgbytes, pdImageCell(images, im, 0), pdImageCell(images, im, 1))
+			if pdfgradient.PgTransparent(vectorTape) == 1 {
+				transparency = 1
+			}
+		} else {
+			if pdImageCell(images, im, 11) > 0 {
+				transparency = 1
+			}
+			if PdImageSampling(images, im) == 2 {
+				panic("pdfx-interpolation: PDF/X forbids image interpolation")
+			}
+			if x == 1 {
+				if (pdImageCell(images, im, 4) == 3) || (pdImageCell(images, im, 9) > 0) {
+					panic("pdfx-1a-rgb-image: PDF/X-1a forbids RGB images; give it as CMYK or grey, or claim PDF/X-4")
+				}
+			}
+		}
+		if (pdImageCell(images, im, 6) == PdKindJpx()) && (x < 4) {
+			panic("pdfx-jpx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no JPXDecode")
+		}
+		im += 1
+	}
+	if (transparency == 1) && (x < 4) {
+		panic("pdfx-transparency: PDF/X-1a and PDF/X-3 forbid transparency; claim PDF/X-4")
+	}
+	return 0
+}
+
 func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells) int32 {
 	alphasV := alphas.V
 	imagesV := images.V
@@ -4236,6 +4481,9 @@ func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cel
 	var cmyk int32 = 0
 	var a int32 = 0
 	var im int32 = 0
+	if pdfjob.JbPdfx(job) > 0 {
+		pdXPreflight(nodes, attrs, text, meta, alphas, forms, images, imgbytes, job)
+	}
 	if settings.SkClaim() > 0 {
 		pdfprofile.PmCollect(nodes, attrs, text, meta)
 		for a < int32(len(alphasV)) {
@@ -4279,7 +4527,48 @@ func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cel
 		pdfprofile.PmRefuse(pdfprofile.PmIssue(settings.SkClaim(), meta, tags, transparency, cmyk))
 	}
 	var metadata int32 = pdfprofile.PmWrite(out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job)
-	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job)
+	var kept *port.Cells = port.NewCells()
+	var keptN int32 = pdXAnnots(annots, job, kept)
+	var root int32 = pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job)
+	if keptN < 0 {
+		return -1
+	}
+	// B13: the finished file asked once more, of its bytes (`nome.pdfxcheck`).
+	if (root >= 0) && (pdfjob.JbPdfx(job) > 0) {
+		var found int32 = pdfxcheck.XcCheck(out, pdfjob.JbPdfx(job))
+		if found == pdfxcheck.XcRgbName() {
+			panic("pdfx-device-rgb: this PDF/X file would name an RGB colour space nome did not convert")
+		}
+		if found == pdfxcheck.XcRgbOperator() {
+			panic("pdfx-device-rgb: this PDF/X file would paint an RGB colour nome did not convert")
+		}
+		if found == pdfxcheck.XcIcc1a() {
+			panic("pdfx-1a-icc: PDF/X-1a forbids ICC-based colour")
+		}
+		if found != pdfxcheck.XcClean() {
+			panic("pdfx-unreadable: nome could not read back its own PDF/X file")
+		}
+	}
+	return root
+}
+
+func pdXAnnots(annots *port.Cells, job *port.Cells, kept *port.Cells) int32 {
+	annotsV := annots.V
+	// The annotations to write, into `kept`: all of them, or under
+	// PDF/X none. A PDF/X file carries no link annotation: a press does
+	// not follow a link, and ISO 15930-7 6.4.1 forbids an annotation
+	// inside the TrimBox or BleedBox but for PrinterMark and TrapNet.
+	// The text and the outline stay; what is dropped prints nothing.
+	port.CellsDrop(kept, 0)
+	if pdfjob.JbPdfx(job) > 0 {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(annotsV)) {
+		port.CellsPush(kept, annotsV[i])
+		i += 1
+	}
+	return 0
 }
 
 func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells) int32 {

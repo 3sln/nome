@@ -332,7 +332,55 @@ public final class Pdfprofile {
                 Profilewords.pxWrite(out, Profilewords.pxXmlUaSchema());
             }
         }
+        pmXmpPdfx(out, meta, Pdfjob.jbPdfx(job));
         Profilewords.pxWrite(out, Profilewords.pxPacketEnd());
+        return 0;
+    }
+    public static int pmHexDigit(nome.Port.Cells out, int v) {
+        if (v < 10) {
+            nome.Port.cellsPush(out, 48 + v);
+        } else {
+            nome.Port.cellsPush(out, 87 + v);
+        }
+        return 0;
+    }
+    public static int pmXmpPdfx(nome.Port.Cells out, nome.Port.Cells meta, int x) {
+        // B13: PDF/X's identification in its own `rdf:Description` --
+        // `pdfx:GTS_PDFXVersion` (and X-1a's `GTS_PDFXConformance`) for
+        // PDF/X-1a:2003 and PDF/X-3:2003 (ISO 15930-4 and -6 Annex),
+        // `pdfxid:GTS_PDFXVersion` for PDF/X-4 (ISO 15930-7 6.7.6), with
+        // the `pdf:Trapped` that must match Info's and X-4's xmpMM
+        // document identity -- a fingerprint of the metadata, since nome
+        // reads no clock and no random source for it.
+        if (x == 0) {
+            return 0;
+        }
+        Colourwords.xwWrite(out, Colourwords.xwXmpXStart());
+        if (x == 1) {
+            Colourwords.xwWrite(out, Colourwords.xwXmpX1a());
+        }
+        if (x == 3) {
+            Colourwords.xwWrite(out, Colourwords.xwXmpX3());
+        }
+        if (x == 4) {
+            Colourwords.xwWrite(out, Colourwords.xwXmpX4());
+        }
+        Colourwords.xwWrite(out, Colourwords.xwXmpTrapped());
+        if (x == 4) {
+            nome.Port.Cells id = nome.Port.newCells();
+            int i = 0;
+            pmId(meta, id);
+            Colourwords.xwWrite(out, Colourwords.xwXmpDocStart());
+            while (i < 16) {
+                if ((i == 4) || ((i == 6) || ((i == 8) || (i == 10)))) {
+                    nome.Port.cellsPush(out, 45);
+                }
+                pmHexDigit(out, nome.Port.cellsAt(id, i) / 16);
+                pmHexDigit(out, nome.Port.cellsAt(id, i) % 16);
+                i += 1;
+            }
+            Colourwords.xwWrite(out, Colourwords.xwXmpDocEnd());
+        }
         return 0;
     }
     public static int pmInfoString(nome.Port.Cells out, nome.Port.Cells meta, int field) {
@@ -357,11 +405,60 @@ public final class Pdfprofile {
         Tagged.stString(out, date, 0, dateLen);
         return 0;
     }
+    public static int pmLiteral(nome.Port.Cells out, nome.Port.Cells text) {
+        // Printable ASCII (`jb-set` checked it) as a PDF literal string,
+        // its backslash and parentheses escaped (ISO 32000-1 7.3.4.2).
+        nome.Port.cellsPush(out, 40);
+        int i = 0;
+        while (i < nome.Port.cellsLen(text)) {
+            int c = nome.Port.cellsAt(text, i);
+            if ((c == 92) || ((c == 40) || (c == 41))) {
+                nome.Port.cellsPush(out, 92);
+            }
+            nome.Port.cellsPush(out, c);
+            i += 1;
+        }
+        nome.Port.cellsPush(out, 41);
+        return 0;
+    }
     public static int pmWrite(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells meta, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells job) {
         int claim = Settings.skClaim();
         nome.Port.Cells packet = nome.Port.newCells();
-        if (claim == 0) {
+        int x = Pdfjob.jbPdfx(job);
+        if ((claim == 0) && (x == 0)) {
             return -1;
+        }
+        // B13: PDF/X's output intent is the job's CMYK profile, in the
+        // same two objects and the same place as PDF/A's sRGB one, so the
+        // catalog finds it where it finds that (`pm-catalog-job`).
+        if (x > 0) {
+            nome.Port.Cells icc = nome.Port.newCells();
+            nome.Port.Cells cond = nome.Port.newCells();
+            Pdfjob.jbText(job, Pdfjob.jbOutputIntent(), icc);
+            if (Pdfjob.jbText(job, Pdfjob.jbOutputCondition(), cond) == 0) {
+                nome.Port.cellsPush(cond, 67);
+                nome.Port.cellsPush(cond, 117);
+                nome.Port.cellsPush(cond, 115);
+                nome.Port.cellsPush(cond, 116);
+                nome.Port.cellsPush(cond, 111);
+                nome.Port.cellsPush(cond, 109);
+            }
+            Deflate.dzZlib(icc, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            int profile = Pdfwrite.pwOpen(out, xref);
+            Colourwords.xwWrite(out, Colourwords.xwIccCmyk());
+            Pdfwrite.pwInt(out, nome.Port.cellsLen(zout));
+            Profilewords.pxWrite(out, Profilewords.pxFilter());
+            Pdfwrite.pwStream(out, zout);
+            Pdfwrite.pwClose(out);
+            Pdfwrite.pwOpen(out, xref);
+            Colourwords.xwWrite(out, Colourwords.xwIntentX());
+            pmLiteral(out, cond);
+            Colourwords.xwWrite(out, Colourwords.xwIntentInfo());
+            pmLiteral(out, cond);
+            Colourwords.xwWrite(out, Colourwords.xwIntentProfile());
+            Pdfwrite.pwRef(out, profile);
+            Profilewords.pxWrite(out, Profilewords.pxDictEnd());
+            Pdfwrite.pwClose(out);
         }
         if (Conform.cnPart(claim) > 0) {
             nome.Port.Cells icc = nome.Port.newCells();
@@ -396,6 +493,23 @@ public final class Pdfprofile {
             Profilewords.pxWrite(out, Profilewords.pxModifiedKey());
             pmPdfDate(out, meta, 4);
         }
+        if (x > 0) {
+            Colourwords.xwWrite(out, Colourwords.xwVersionKey());
+            if (x == 1) {
+                Colourwords.xwWrite(out, Colourwords.xwVX1a());
+            }
+            if (x == 3) {
+                Colourwords.xwWrite(out, Colourwords.xwVX3());
+            }
+            if (x == 4) {
+                Colourwords.xwWrite(out, Colourwords.xwVX4());
+            }
+            if (x == 1) {
+                Colourwords.xwWrite(out, Colourwords.xwConformanceKey());
+                Colourwords.xwWrite(out, Colourwords.xwVX1a());
+            }
+            Colourwords.xwWrite(out, Colourwords.xwTrapped());
+        }
         Profilewords.pxWrite(out, Profilewords.pxDictEnd());
         Pdfwrite.pwClose(out);
         pmXmpJob(packet, meta, claim, job);
@@ -408,12 +522,15 @@ public final class Pdfprofile {
         return metadata;
     }
     public static int pmCatalog(nome.Port.Cells out, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences) {
+        return pmCatalogJob(out, metadata, meta, preferences, nome.Port.newCells());
+    }
+    public static int pmCatalogJob(nome.Port.Cells out, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells job) {
         if (metadata < 0) {
             return 0;
         }
         Profilewords.pxWrite(out, Profilewords.pxMetadataKey());
         Pdfwrite.pwRef(out, metadata);
-        if (Conform.cnPart(Settings.skClaim()) > 0) {
+        if ((Conform.cnPart(Settings.skClaim()) > 0) || (Pdfjob.jbPdfx(job) > 0)) {
             Profilewords.pxWrite(out, Profilewords.pxIntentKey());
             Pdfwrite.pwRef(out, metadata - 2);
             nome.Port.cellsPush(out, 93);

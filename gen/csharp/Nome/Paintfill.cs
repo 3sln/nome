@@ -53,6 +53,7 @@ public static class Paintfill {
         int g = nome.Port.CellsAt(@out, 1);
         int b = nome.Port.CellsAt(@out, 2);
         int a = (nome.Port.CellsAt(@out, 3) * 255) / Cssvalues.AlphaOne();
+        int space = Cmyk.CyOfCells(@out, 0);
         nome.Port.CellsDrop(@out, 0);
         if (a <= 0) {
             return 0;
@@ -67,10 +68,23 @@ public static class Paintfill {
             a -= 256;
         }
         nome.Port.CellsPush(@out, ((a * 16777216) + (r * 65536)) + ((g * 256) + b));
+        // B13: a device-cmyk() colour's ink as the second cell
+        // (`nome.cmyk`), which `pf-space` reads; sRGB has none.
+        if (space > 0) {
+            nome.Port.CellsPush(@out, space);
+        }
         return 1;
     }
+    public static int PfSpace(nome.Port.Cells @out) {
+        // The display-list space of `pf-colour`'s answer: a device-cmyk()
+        // ink (`nome.cmyk`) or `dl-srgb`.
+        if (nome.Port.CellsLen(@out) >= 2) {
+            return nome.Port.CellsAt(@out, 1);
+        }
+        return Displaylist.DlSrgb();
+    }
     public static int PfMemoStride() {
-        return 3;
+        return 4;
     }
     internal static int PfColourState(byte[] t, nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells @out, nome.Port.Cells memo, int el, int slot) {
         // What node `el`'s text for `slot` is as a colour: 0 no row, 1 a
@@ -93,6 +107,9 @@ public static class Paintfill {
                 int known = nome.Port.CellsAt(memo, key);
                 if (known == 1) {
                     nome.Port.CellsPush(@out, nome.Port.CellsAt(memo, key + 1));
+                    if (nome.Port.CellsAt(memo, key + 3) > 0) {
+                        nome.Port.CellsPush(@out, nome.Port.CellsAt(memo, key + 3));
+                    }
                 }
                 return known;
             }
@@ -100,6 +117,7 @@ public static class Paintfill {
         int kind = Usedtext.UtColourWord(t, rows, toks, prog, ops, stack, ctx, @out, el, slot);
         int st = 2;
         int word = 0;
+        int ink = 0;
         if (kind == Cssvalues.CkCurrent()) {
             st = 3;
         }
@@ -117,6 +135,7 @@ public static class Paintfill {
                         a -= 256;
                     }
                     word = ((a * 16777216) + (r * 65536)) + ((g * 256) + b);
+                    ink = Cmyk.CyOfCells(@out, 0);
                     st = 1;
                 }
             }
@@ -124,11 +143,15 @@ public static class Paintfill {
         nome.Port.CellsDrop(@out, 0);
         if (st == 1) {
             nome.Port.CellsPush(@out, word);
+            if (ink > 0) {
+                nome.Port.CellsPush(@out, ink);
+            }
         }
         if (span > 0) {
             nome.Port.CellsSet(memo, key, st);
             nome.Port.CellsSet(memo, key + 1, word);
             nome.Port.CellsSet(memo, key + 2, span);
+            nome.Port.CellsSet(memo, key + 3, ink);
         }
         return st;
     }
@@ -332,7 +355,7 @@ public static class Paintfill {
             }
             if (shown == 1) {
                 if (PfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, Usedtext.UsBackgroundColor()) == 1) {
-                    space = Displaylist.DlSrgb();
+                    space = PfSpace(col);
                     word = nome.Port.CellsAt(col, 0);
                 }
             }
@@ -441,7 +464,7 @@ public static class Paintfill {
                     style = Usedtext.UtBorderStyle(t, rows, el, styleSlot);
                     width = Usedlen.UlLineWidth(t, rows, lens, el, widthK, styleSlot);
                     if (PfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, colourSlot) == 1) {
-                        space = Displaylist.DlSrgb();
+                        space = PfSpace(col);
                         word = nome.Port.CellsAt(col, 0);
                     }
                 }

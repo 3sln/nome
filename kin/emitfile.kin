@@ -46,12 +46,12 @@
             [nome.imagecodec :refer [ic-image-row]]
             [nome.svgimage :refer [si-project si-needed]]
             [nome.svgasset :refer [sa-decode sa-copy]]
-            [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font pd-forms-document-body]]
+            [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font pd-forms-document-body pd-transform]]
             [nome.pdfwrite :refer [pw-begin]]
             [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height]]
             [nome.displaylist :refer [dl-put-transform dl-put-untransform]]
@@ -737,9 +737,11 @@
             (if (> (sk-of (sk-up)) 1) (panic "forms-imposition")))))
     (sl-apply svgprepared paintimages tags)
     (ef-image-rows pictures imgbytes images)
-    (ep-pages-fields steps colours borders radii paintimages lattice paintindex placed windows
-              frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
-              patterns gforms gbytes alphas keeps kspan tags limit-budget fields)
+    (let [^Cells xform (new-cells)]
+      (pd-transform job xform)
+      (ep-pages-colour steps colours borders radii paintimages lattice paintindex placed windows
+                frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
+                patterns gforms gbytes alphas keeps kspan tags limit-budget fields xform))
     (return (ef-file-job faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                     gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
                     geo prog tags out preferences fields job kids pgen gcx state))))

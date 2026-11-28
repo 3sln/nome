@@ -4597,6 +4597,189 @@ public static class Cssvalues {
         }
         return -1;
     }
+    public static int DcSteps() {
+        return 200;
+    }
+    public static int DcMark() {
+        // The fifth cell of a device-cmyk() answer, before its inks: a
+        // negative, so never `push-missing`'s fifth, which is a mask.
+        return -7177;
+    }
+    internal static int DcNameIs(byte[] b, nome.Port.Cells toks, int i) {
+        // `device-cmyk`, eleven code points, ASCII case-insensitively.
+        int at = nome.Port.CellsAt(toks, i + 1);
+        int end = (at + nome.Port.CellsAt(toks, i + 2)) - 1;
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k >= 11) {
+                return 0;
+            }
+            int cp = Fold(Csstokens.NameCp(b, j, end));
+            int want = 45;
+            if (k == 0) {
+                want = 100;
+            }
+            if (k == 1) {
+                want = 101;
+            }
+            if (k == 2) {
+                want = 118;
+            }
+            if (k == 3) {
+                want = 105;
+            }
+            if (k == 4) {
+                want = 99;
+            }
+            if (k == 5) {
+                want = 101;
+            }
+            if (k == 7) {
+                want = 99;
+            }
+            if (k == 8) {
+                want = 109;
+            }
+            if (k == 9) {
+                want = 121;
+            }
+            if (k == 10) {
+                want = 107;
+            }
+            if (cp != want) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            k += 1;
+        }
+        if (k != 11) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int DcStepsOf(int v, int kind) {
+        // A component in two-hundredths, clamped to [0, 1]: a number at
+        // `one`, a percentage at `one` a per cent, `none` as nought.
+        int s = 0;
+        if (kind == 0) {
+            s = Lu.RoundDiv(v, One() / DcSteps());
+        }
+        if (kind == 1) {
+            s = Lu.RoundDiv(v, (One() * 100) / DcSteps());
+        }
+        if (s < 0) {
+            return 0;
+        }
+        if (s > DcSteps()) {
+            return DcSteps();
+        }
+        return s;
+    }
+    public static int DcNaive(int ink, int k) {
+        // css-color-5 §6.2's naive conversion of one ink and black, both
+        // in two-hundredths, to an sRGB byte: `255 (1 - min(1, ink (1 -
+        // k) + k))`, rounded half up (every term is non-negative).
+        int t = (ink * (DcSteps() - k)) + (k * DcSteps());
+        int whole = DcSteps() * DcSteps();
+        if (t > whole) {
+            t = whole;
+        }
+        return (((whole - t) * 510) + whole) / (whole * 2);
+    }
+    internal static int DeviceCmykFunction(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n) {
+        int s0 = 0;
+        int s1 = 0;
+        int s2 = 0;
+        int s3 = 0;
+        int at = NoSpace(toks, i, n);
+        int legacy = -1;
+        int c = 0;
+        while (c < 4) {
+            if (at >= n) {
+                return CkNone();
+            }
+            int kind = ChanSlot(mprog, mops, mstack, mctx, b, toks, at, n);
+            if (kind == -1) {
+                return CkNone();
+            }
+            // THE LEGACY FORM IS NUMBERS AND COMMAS ONLY.
+            if (legacy == 1) {
+                if (kind != 0) {
+                    return CkNone();
+                }
+            }
+            int st = DcStepsOf(ChanValue(mprog, mops, mstack, mctx, b, toks, at, n), kind);
+            if (c == 0) {
+                s0 = st;
+            }
+            if (c == 1) {
+                s1 = st;
+            }
+            if (c == 2) {
+                s2 = st;
+            }
+            if (c == 3) {
+                s3 = st;
+            }
+            int e = CompEnd(toks, at, n);
+            int sep = CommaAt(toks, e, n);
+            if (c == 0) {
+                legacy = 0;
+                if (sep >= 0) {
+                    legacy = 1;
+                }
+                if ((legacy == 1) && (kind != 0)) {
+                    return CkNone();
+                }
+            }
+            if (c > 0) {
+                if (c < 3) {
+                    if ((legacy == 1) && (sep < 0)) {
+                        return CkNone();
+                    }
+                    if ((legacy == 0) && (sep >= 0)) {
+                        return CkNone();
+                    }
+                }
+            }
+            if (c == 3) {
+                if (sep >= 0) {
+                    return CkNone();
+                }
+                at = e;
+            }
+            if (c < 3) {
+                int nx = NextChannel(toks, e, n, sep, legacy);
+                if (nx < 0) {
+                    return CkNone();
+                }
+                at = nx;
+            }
+            c += 1;
+        }
+        int alpha = AlphaOne();
+        if (legacy == 1) {
+            if (NoSpace(toks, at, n) != n) {
+                return CkNone();
+            }
+        } else {
+            alpha = TailAlpha(mprog, mops, mstack, mctx, b, toks, at, n, -1);
+            if (alpha == -1) {
+                return CkNone();
+            }
+            if (alpha == -2) {
+                alpha = 0;
+            }
+        }
+        PushRgba(@out, DcNaive(s0, s3), DcNaive(s1, s3), DcNaive(s2, s3), alpha);
+        nome.Port.CellsPush(@out, DcMark());
+        nome.Port.CellsPush(@out, s0);
+        nome.Port.CellsPush(@out, s1);
+        nome.Port.CellsPush(@out, s2);
+        nome.Port.CellsPush(@out, s3);
+        return CkRgba();
+    }
     public static int ParseColor(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
         // A whole token list as one colour, WITH NO CONTEXT.
         // 
@@ -4735,6 +4918,9 @@ public static class Cssvalues {
             }
             if (FnNameIs5(b, toks, i, 99, 111, 108, 111, 114) == 1) {
                 return ColorFunction(@out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+            }
+            if (DcNameIs(b, toks, i) == 1) {
+                return DeviceCmykFunction(@out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
             }
             // A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which
             // is why the end is one short: `fn-name-is` says so

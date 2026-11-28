@@ -1,0 +1,143 @@
+;; B13: device-cmyk() and the CMYK space id (`nome.cmyk`), and the PDF/X
+;; read-back check (`nome.pdfxcheck`). css-color-5 §6 for the grammar and the
+;; naive conversion; ISO 32000-1 8.6.8 for `k`; ISO 15930 for what PDF/X
+;; forbids.
+(ns nome.cmyktest
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop blob-len blob-u8]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.cssvalues :refer [ctx-fill ck-rgba ck-none alpha-one]]
+            [nome.paintcolor :refer [pc-parse]]
+            [nome.cmyk :refer [cy-space cy-is cy-ink cy-of-cells cy-write-mille cy-write-space
+                               cy-matches cy-keep cy-base]]
+            [nome.pdfxcheck :refer [xc-check xc-clean xc-rgb-name xc-rgb-operator xc-icc-1a]]
+            [nome.test :refer [deftest assert-eq assert-that text-blob]]
+            [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and]]))
+
+(defn ^I32 dc-read [^Blob b ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^Cells toks (new-cells) ^Cells ctx (new-cells)]
+    (css-tokenize toks b)
+    (ctx-fill ctx 1024 1024 0 0 0 0 0 0 0)
+    (return (pc-parse out (new-cells) (new-cells) (new-cells) ctx b toks))))
+
+(defn ^I32 cells-of [^Blob b ^:mut ^Cells out]
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b)) (do (cells-push out (blob-u8 b i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 same [^Cells out ^Blob want]
+  (if (!= (cells-len out) (blob-len want)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len out))
+      (do (if (!= (cells-at out i) (blob-u8 want i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(deftest test-device-cmyk-is-ink-and-naive-srgb
+  (let [^Cells out (new-cells)]
+    (assert-eq (dc-read (text-blob "device-cmyk(0 0 0 1)") out) (ck-rgba) "a colour")
+    (assert-eq (cells-len out) 9 "four rgba cells, a mark and four inks")
+    (assert-eq (cells-at out 0) 0 "black's naive red")
+    (assert-eq (cells-at out 3) (alpha-one) "opaque")
+    (assert-eq (cells-at out 8) 200 "K is one, in two-hundredths")
+    (assert-eq (cells-at out 5) 0 "and no C")
+    (dc-read (text-blob "device-cmyk(0 1 1 0)") out)
+    (assert-eq (cells-at out 0) 255 "M and Y make the naive conversion's red")
+    (assert-eq (cells-at out 1) 0 "no green")
+    (assert-eq (cells-at out 2) 0 "no blue")
+    (dc-read (text-blob "DEVICE-CMYK(10% 50% 0% 25% / 0.5)") out)
+    (assert-eq (cells-at out 5) 20 "10% is twenty two-hundredths")
+    (assert-eq (cells-at out 6) 100 "50% is a hundred")
+    (assert-eq (cells-at out 8) 50 "25% is fifty")
+    (assert-eq (cells-at out 3) (quot (alpha-one) 2) "the alpha after the slash")
+    (assert-eq (cells-at out 0) 172 "red is 255 (1 - (0.1 x 0.75 + 0.25))")
+    (dc-read (text-blob "device-cmyk(0.2, 0.3, 0.4, 0.5)") out)
+    (assert-eq (cells-at out 5) 40 "the legacy comma form")
+    (dc-read (text-blob "device-cmyk(2 -1 none 0.5)") out)
+    (assert-eq (cells-at out 5) 200 "clamped to one")
+    (assert-eq (cells-at out 6) 0 "and to nought")
+    (assert-eq (cells-at out 7) 0 "none is nought")))
+
+(deftest test-device-cmyk-refusals
+  (let [^Cells out (new-cells)]
+    (assert-eq (dc-read (text-blob "device-cmyk(0 0 0)") out) (ck-none) "three components")
+    (assert-eq (dc-read (text-blob "device-cmyk(0 0 0 0 0)") out) (ck-none) "five components")
+    (assert-eq (dc-read (text-blob "device-cmyk(0, 0 0, 0)") out) (ck-none) "mixed separators")
+    (assert-eq (dc-read (text-blob "device-cmyk(0%, 0%, 0%, 0%)") out) (ck-none) "the legacy form is numbers only")
+    (assert-eq (dc-read (text-blob "device-cmyk(0, 0, 0, 0, 0.5)") out) (ck-none) "the legacy form has no alpha")
+    (assert-eq (dc-read (text-blob "device-cmyk(0 0 0 0,)") out) (ck-none) "a comma after the fourth")
+    (assert-eq (dc-read (text-blob "device-cmy(0 0 0 0)") out) (ck-none) "a name one short")
+    (assert-eq (dc-read (text-blob "device-cmyka(0 0 0 0)") out) (ck-none) "a name one long")))
+
+(deftest test-the-space-id
+  (let [^I32 s (cy-space 1 200 37 0)]
+    (assert-that (> s (cy-base)) "past the base")
+    (assert-eq (cy-is s) 1 "an ink")
+    (assert-eq (cy-is 0) 0 "sRGB is not")
+    (assert-eq (cy-is 1) 0 "nor is the 1 some producers write")
+    (assert-eq (cy-ink s 0) 1 "c")
+    (assert-eq (cy-ink s 1) 200 "m")
+    (assert-eq (cy-ink s 2) 37 "y")
+    (assert-eq (cy-ink s 3) 0 "k")
+    (assert-that (> (cy-space 200 200 200 200) 0) "the largest is a positive i32")
+    (assert-that (!= (cy-space 0 0 0 0) 0) "white ink is not sRGB")))
+
+(deftest test-the-space-of-a-parse
+  (let [^Cells out (new-cells)]
+    (dc-read (text-blob "device-cmyk(0 0 0 1)") out)
+    (assert-eq (cy-of-cells out 0) (cy-space 0 0 0 200) "the inks after the rgba")
+    (dc-read (text-blob "#336699") out)
+    (assert-eq (cy-of-cells out 0) 0 "an sRGB colour has none")
+    (dc-read (text-blob "rgb(none 0 0)") out)
+    (assert-eq (cells-len out) 9 "a missing component's nine cells")
+    (assert-eq (cy-of-cells out 0) 0 "are not an ink")))
+
+(deftest test-matching-ink
+  (let [^I32 black (cy-space 0 0 0 200) ^I32 red (cy-space 0 200 200 0)]
+    (assert-eq (cy-matches black -16777216) 1 "opaque black is K's naive colour")
+    (assert-eq (cy-matches black 0) 1 "whatever the alpha")
+    (assert-eq (cy-matches black -65536) 0 "red is not")
+    (assert-eq (cy-matches red -65536) 1 "and is M+Y's")
+    (assert-eq (cy-keep black -65536) 0 "a repaint in red loses the ink")
+    (assert-eq (cy-keep black -16777216) black "in black keeps it")
+    (assert-eq (cy-keep 0 -65536) 0 "sRGB stays sRGB")))
+
+(defn ^I32 mille-is [^I32 v ^Blob want]
+  (let [^Cells out (new-cells)]
+    (cy-write-mille out v)
+    (return (same out want))))
+
+(defn ^I32 ink-is [^I32 space ^I32 stroke ^Blob want]
+  (let [^Cells out (new-cells)]
+    (cy-write-space out space stroke)
+    (return (same out want))))
+
+(deftest test-writing-ink
+  (assert-eq (mille-is 0 (text-blob "0")) 1 "nought")
+  (assert-eq (mille-is 1000 (text-blob "1")) 1 "one")
+  (assert-eq (mille-is 500 (text-blob "0.5")) 1 "a half")
+  (assert-eq (mille-is 5 (text-blob "0.005")) 1 "a two-hundredth")
+  (assert-eq (mille-is 120 (text-blob "0.12")) 1 "no trailing zero")
+  (assert-eq (mille-is 98 (text-blob "0.098")) 1 "a leading nought")
+  (assert-eq (ink-is (cy-space 20 100 0 50) 0 (text-blob "0.1 0.5 0 0.25 k\n")) 1 "fill")
+  (assert-eq (ink-is (cy-space 0 0 0 200) 1 (text-blob "0 0 0 1 K\n")) 1 "stroke"))
+
+(defn ^I32 xc-of [^Blob text ^I32 x]
+  (let [^Cells b (new-cells)]
+    (cells-of text b)
+    (return (xc-check b x))))
+
+(deftest test-pdfx-read-back
+  (assert-eq (xc-of (text-blob "1 0 obj\n<< /ColorSpace /DeviceCMYK >>\nendobj\n") 1) (xc-clean) "CMYK is clean")
+  (assert-eq (xc-of (text-blob "1 0 obj\n<< /ColorSpace /DeviceRGB >>\nendobj\n") 4) (xc-rgb-name) "a DeviceRGB name")
+  (assert-eq (xc-of (text-blob "1 0 obj\n<< /ColorSpace /CalRGB >>\nendobj\n") 3) (xc-rgb-name) "a CalRGB name")
+  (assert-eq (xc-of (text-blob "1 0 obj\n<< /N 3 /Alternate /DeviceRGB /Length 0 >>\nstream\n\nendstream\nendobj\n") 4) (xc-clean) "an ICC stream's alternate")
+  (assert-eq (xc-of (text-blob "1 0 obj\n<< /X /DeviceRGBA >>\nendobj\n") 1) (xc-clean) "a longer name")
+  (assert-eq (xc-of (text-blob "1 0 obj\n<< /Length 9 >>\nstream\n0 0 1 rg\n\nendstream\nendobj\n") 4) (xc-rgb-operator) "rg in a content stream")
+  (assert-eq (xc-of (text-blob "1 0 obj\n<< /Length 9 >>\nstream\n0 0 1 RG\n\nendstream\nendobj\n") 4) (xc-rgb-operator) "RG too")
+  (assert-eq (xc-of (text-blob "1 0 obj\n<< /Length 12 >>\nstream\n(a rg b) Tj\n\nendstream\nendobj\n") 4) (xc-clean) "rg inside a string is text")
+  (assert-eq (xc-of (text-blob "1 0 obj\n<< /Length 10 >>\nstream\n/Org gs\nq\n\nendstream\nendobj\n") 4) (xc-clean) "a name ending rg is not the operator")
+  (assert-eq (xc-of (text-blob "1 0 obj\n<< /Subtype /Image /Length 4 >>\nstream\n0 rg\nendstream\nendobj\n") 4) (xc-clean) "an image's samples are not read")
+  (assert-eq (xc-of (text-blob "1 0 obj\n[ /ICCBased 2 0 R ]\nendobj\n") 1) (xc-icc-1a) "ICC-based colour in X-1a")
+  (assert-eq (xc-of (text-blob "1 0 obj\n[ /ICCBased 2 0 R ]\nendobj\n") 4) (xc-clean) "is X-4's to use")
+  (assert-eq (xc-of (text-blob "1 0 obj\n<< /Length 9 >>\nstream\n0 0 1 k\n\nendstream\nendobj\n2 0 obj\n<< /CS /DeviceRGB >>\nendobj\n") 4) (xc-rgb-name) "after a stream, syntax again"))

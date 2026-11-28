@@ -4600,6 +4600,189 @@ pub(crate) fn matching_paren(toks: &mut crate::port::Cells, i: i32, n: i32) -> i
     }
     return -1;
 }
+pub fn dc_steps() -> i32 {
+    return 200;
+}
+pub fn dc_mark() -> i32 {
+    // The fifth cell of a device-cmyk() answer, before its inks: a
+    // negative, so never `push-missing`'s fifth, which is a mask.
+    return -7177;
+}
+pub(crate) fn dc_name_is(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // `device-cmyk`, eleven code points, ASCII case-insensitively.
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    let end: i32 = (at + crate::port::cells_at(toks, i + 2)) - 1;
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k >= 11 {
+            return 0;
+        }
+        let cp: i32 = fold(name_cp(b, j, end));
+        let mut want: i32 = 45;
+        if k == 0 {
+            want = 100;
+        }
+        if k == 1 {
+            want = 101;
+        }
+        if k == 2 {
+            want = 118;
+        }
+        if k == 3 {
+            want = 105;
+        }
+        if k == 4 {
+            want = 99;
+        }
+        if k == 5 {
+            want = 101;
+        }
+        if k == 7 {
+            want = 99;
+        }
+        if k == 8 {
+            want = 109;
+        }
+        if k == 9 {
+            want = 121;
+        }
+        if k == 10 {
+            want = 107;
+        }
+        if cp != want {
+            return 0;
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k != 11 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn dc_steps_of(v: i32, kind: i32) -> i32 {
+    // A component in two-hundredths, clamped to [0, 1]: a number at
+    // `one`, a percentage at `one` a per cent, `none` as nought.
+    let mut s: i32 = 0;
+    if kind == 0 {
+        s = round_div(v, one() / dc_steps());
+    }
+    if kind == 1 {
+        s = round_div(v, (one() * 100) / dc_steps());
+    }
+    if s < 0 {
+        return 0;
+    }
+    if s > dc_steps() {
+        return dc_steps();
+    }
+    return s;
+}
+pub fn dc_naive(ink: i32, k: i32) -> i32 {
+    // css-color-5 §6.2's naive conversion of one ink and black, both
+    // in two-hundredths, to an sRGB byte: `255 (1 - min(1, ink (1 -
+    // k) + k))`, rounded half up (every term is non-negative).
+    let mut t: i32 = (ink * (dc_steps() - k)) + (k * dc_steps());
+    let whole: i32 = dc_steps() * dc_steps();
+    if t > whole {
+        t = whole;
+    }
+    return (((whole - t) * 510) + whole) / (whole * 2);
+}
+pub(crate) fn device_cmyk_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    let mut s0: i32 = 0;
+    let mut s1: i32 = 0;
+    let mut s2: i32 = 0;
+    let mut s3: i32 = 0;
+    let mut at: i32 = no_space(toks, i, n);
+    let mut legacy: i32 = -1;
+    let mut c: i32 = 0;
+    while c < 4 {
+        if at >= n {
+            return ck_none();
+        }
+        let kind: i32 = chan_slot(mprog, mops, mstack, mctx, b, toks, at, n);
+        if kind == -1 {
+            return ck_none();
+        }
+        // THE LEGACY FORM IS NUMBERS AND COMMAS ONLY.
+        if legacy == 1 {
+            if kind != 0 {
+                return ck_none();
+            }
+        }
+        let st: i32 = dc_steps_of(chan_value(mprog, mops, mstack, mctx, b, toks, at, n), kind);
+        if c == 0 {
+            s0 = st;
+        }
+        if c == 1 {
+            s1 = st;
+        }
+        if c == 2 {
+            s2 = st;
+        }
+        if c == 3 {
+            s3 = st;
+        }
+        let e: i32 = comp_end(toks, at, n);
+        let sep: i32 = comma_at(toks, e, n);
+        if c == 0 {
+            legacy = 0;
+            if sep >= 0 {
+                legacy = 1;
+            }
+            if (legacy == 1) && (kind != 0) {
+                return ck_none();
+            }
+        }
+        if c > 0 {
+            if c < 3 {
+                if (legacy == 1) && (sep < 0) {
+                    return ck_none();
+                }
+                if (legacy == 0) && (sep >= 0) {
+                    return ck_none();
+                }
+            }
+        }
+        if c == 3 {
+            if sep >= 0 {
+                return ck_none();
+            }
+            at = e;
+        }
+        if c < 3 {
+            let nx: i32 = next_channel(toks, e, n, sep, legacy);
+            if nx < 0 {
+                return ck_none();
+            }
+            at = nx;
+        }
+        c += 1;
+    }
+    let mut alpha: i32 = alpha_one();
+    if legacy == 1 {
+        if no_space(toks, at, n) != n {
+            return ck_none();
+        }
+    } else {
+        alpha = tail_alpha(mprog, mops, mstack, mctx, b, toks, at, n, -1);
+        if alpha == -1 {
+            return ck_none();
+        }
+        if alpha == -2 {
+            alpha = 0;
+        }
+    }
+    push_rgba(out, dc_naive(s0, s3), dc_naive(s1, s3), dc_naive(s2, s3), alpha);
+    crate::port::cells_push(out, dc_mark());
+    crate::port::cells_push(out, s0);
+    crate::port::cells_push(out, s1);
+    crate::port::cells_push(out, s2);
+    crate::port::cells_push(out, s3);
+    return ck_rgba();
+}
 pub fn parse_color(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // A whole token list as one colour, WITH NO CONTEXT.
     // 
@@ -4738,6 +4921,9 @@ pub fn parse_color_range(mut out: &mut crate::port::Cells, mut mprog: &mut crate
         }
         if fn_name_is5(b, toks, i, 99, 111, 108, 111, 114) == 1 {
             return color_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+        }
+        if dc_name_is(b, toks, i) == 1 {
+            return device_cmyk_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
         }
         // A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which
         // is why the end is one short: `fn-name-is` says so

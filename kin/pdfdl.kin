@@ -33,13 +33,17 @@
             [nome.borderimage :refer [be-scale]]
             [nome.pdfpattern :refer [pp-paint pp-objects pp-resources]]
             [nome.pdfsvgstate :refer [ps-resources ps-open ps-close ps-group]]
-            [nome.pdfgradient :refer [pg-paint pg-masks pg-resources pg-transparent]]
+            [nome.pdfgradient :refer [pg-paint pg-masks pg-colour-masks pg-resources pg-colour-resources pg-transparent]]
+            [nome.cmyk :refer [cy-is cy-write cy-write-space]]
+            [nome.colourwords :refer [xw-write xw-trim-key]]
+            [nome.pdfxcheck :refer [xc-check xc-clean xc-rgb-name xc-rgb-operator xc-icc-1a]]
+            [nome.cms :refer [cm-word cm-build cm-ok cm-not-icc cm-not-cmyk cm-no-table]]
             [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-append blob-u8 blob-len]]
             [nome.displaylist :refer [dl-mask-push dl-mask-pop dl-op dl-len dl-next dl-fill dl-glyphs
                                       dl-image dl-tile dl-crop-tile dl-clip-push
-                                      dl-clip-pop dl-fill-rule dl-fill-colour
+                                      dl-clip-pop dl-fill-rule dl-fill-colour dl-fill-space dl-glyph-space dl-srgb
                                       dl-fill-path-at dl-glyph-font
                                       dl-glyph-size dl-glyph-colour
                                       dl-actual-count dl-actual-at dl-glyph-count dl-glyph-id dl-glyph-x
@@ -54,15 +58,15 @@
                                       dl-group-alpha dl-put-group
                                       dl-put-ungroup dl-owner dl-arg]]
             [nome.vectorpath :refer [vp-valid vp-compose vp-transform vp-error vp-limit vp-abs]]
-            [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode pm-at pm-len]]
-            [nome.pdfjob :refer [jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
+            [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-catalog-job pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode pm-at pm-len pm-date]]
+            [nome.pdfjob :refer [jb-converting jb-has-intent jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
                                  jb-user-password jb-owner-password jb-permissions]]
             [nome.pdfattach :refer [pa-write pa-catalog pa-invoice]]
             [nome.pdfcrypt :refer [pc-setup pc-pass pc-dict pc-white]]
             [nome.cryptwords :refer [cw-write cw-cells cw-extensions cw-encrypt-key cw-id-key cw-id-end
                                      cw-stream-tail cw-objstm cw-trailer-end]]
-            [nome.profilewords :refer [px-write px-root-trailer px-root-key px-startxref px-eof]]
-            [nome.settings :refer [sk-claim sk-of sk-mode sk-up]]
+            [nome.profilewords :refer [px-write px-icc-len px-icc-byte px-icc-dict px-filter px-root-trailer px-root-key px-startxref px-eof]]
+            [nome.settings :refer [sk-claim sk-of sk-mode sk-up sk-forms-on]]
             [nome.extensionpdf :refer [xp-catalog xp-duplex]]
             [nome.sheetplan :refer [ip-check ip-plan ip-page ip-x ip-y ip-rect ip-page-at]]
             [nome.impose :refer [im-slots]]
@@ -231,6 +235,20 @@
 
 (defn ^I32 pd-rgb [^:mut ^Cells out ^I32 word]
   (return (pd-colour out word 0)))
+
+(defn ^I32 pd-ink [^:mut ^Cells out ^I32 space ^I32 word ^I32 stroke ^:mut ^Cells xform]
+  (comment "B13: a command's colour in the space it names. A device-cmyk()")
+  (comment "ink (`nome.cmyk`) is `c m y k k` whatever the job; an sRGB word")
+  (comment "is converted to the output intent's CMYK when the job converts")
+  (comment "(`xform` holds `nome.cms`'s transform) and is `rg` otherwise -- the")
+  (comment "bytes every earlier release wrote. The alpha is the word's either")
+  (comment "way (`pd-translucent-open`).")
+  (if (== (cy-is space) 1) (return (cy-write-space out space stroke)))
+  (if (> (cells-len xform) 0)
+    (let [^Cells k (new-cells)]
+      (cm-word xform word k)
+      (return (cy-write out (cells-at k 0) (cells-at k 1) (cells-at k 2) (cells-at k 3) stroke))))
+  (return (pd-colour out word stroke)))
 
 (defn ^:pub ^I32 pd-alpha [^I32 word]
   (comment "The alpha byte of a `0xAARRGGBB` word, from nought to 255 --")
@@ -491,7 +509,7 @@
  (st-string out tape from count) (pd-sp out) (pw-dict-close out) (pd-sp out)
  (cells-push out 66) (cells-push out 68) (cells-push out 67) (pd-nl out) (return 0))
 (defn ^I32 pd-text [^Cells tape ^I32 at ^I32 height ^I32 left
-                    ^Cells widths ^:mut ^Cells out]
+                    ^Cells widths ^:mut ^Cells out ^:mut ^Cells xform]
   (comment "One glyph run as a text object. Answers 1, or nought for a run")
   (comment "with no glyphs on it. `left` is how far `pd-shift` moves the page")
   (comment "right, so a glyph's x on the PAGE is `left + x`.")
@@ -510,7 +528,7 @@
     (let [^I32 opened (pd-translucent-open out (dl-glyph-colour tape at))
           ^I32 font (dl-glyph-font tape at)
           ^I32 size (dl-glyph-size tape at)]
-    (pd-rgb out (dl-glyph-colour tape at))
+    (pd-ink out (dl-glyph-space tape at) (dl-glyph-colour tape at) 0 xform)
     (cells-push out 66) (cells-push out 84)
     (pd-nl out)
     (pd-font-name out font)
@@ -1152,7 +1170,7 @@
             (if (== op 4) (pd-op1 out 104))
             (set at (+ (+ at 2) n)))))
     (return 1)))
-(defn ^I32 pd-vector-stroke [^Cells tape ^I32 at ^I32 from ^I32 height ^:mut ^Cells out]
+(defn ^I32 pd-vector-stroke [^Cells tape ^I32 at ^I32 from ^I32 height ^:mut ^Cells out ^:mut ^Cells xform]
   (let [^I32 width (dl-arg tape at 2) ^I32 linecap (dl-arg tape at 3)
         ^I32 join (dl-arg tape at 4) ^I32 miter (dl-arg tape at 5)
         ^I32 offset (dl-arg tape at 6) ^I32 ndash (dl-arg tape at 7)]
@@ -1169,7 +1187,7 @@
     (if (== width 0) (return 1))
     (if (!= (pd-alpha (dl-arg tape at 1)) 255) (return 0))
     (pd-op1 out 113)
-    (pd-colour out (dl-arg tape at 1) 1)
+    (pd-ink out (dl-arg tape at 0) (dl-arg tape at 1) 1 xform)
     (pd-vector-number out width) (pd-sp out) (pd-op1 out 119)
     (pw-int out linecap) (pd-sp out) (pd-op1 out 74)
     (pw-int out join) (pd-sp out) (pd-op1 out 106)
@@ -1184,7 +1202,7 @@
     (let [^I32 count (- (+ at 2 (dl-len tape at)) from)]
       (pd-vector-path tape from count height out))
     (pd-op1 out 83) (pd-op1 out 81) (return 1)))
-(defn ^I32 pd-vector [^Cells tape ^I32 at ^I32 height ^:mut ^Cells out]
+(defn ^I32 pd-vector [^Cells tape ^I32 at ^I32 height ^:mut ^Cells out ^:mut ^Cells xform]
   (let [^I32 op (dl-op tape at) ^I32 oplen (dl-len tape at)
         ^:mut ^I32 from (+ at 5)]
     (if (== op (dl-curve-clip)) (set from (+ at 3)))
@@ -1196,21 +1214,21 @@
     (let [^I32 count (- (+ at 2 oplen) from)]
       (if (== (vp-valid tape from count) 0) (return 0))
       (if (or (< height 0) (> height 4194304)) (return 0))
-      (if (== op (dl-stroke)) (return (pd-vector-stroke tape at from height out)))
+      (if (== op (dl-stroke)) (return (pd-vector-stroke tape at from height out xform)))
       (if (== op (dl-curve-clip))
         (do (pd-op1 out 113) (pd-vector-path tape from count height out)
             (if (== (dl-arg tape at 0) (ra-evenodd)) (pd-op2 out 87 42) (pd-op1 out 87))
             (pd-op1 out 110) (return 1)))
       (let [^I32 opened (pd-translucent-open out (dl-arg tape at 2))]
-        (pd-rgb out (dl-arg tape at 2)) (pd-vector-path tape from count height out)
+        (pd-ink out (dl-arg tape at 1) (dl-arg tape at 2) 0 xform) (pd-vector-path tape from count height out)
         (if (== (dl-arg tape at 0) (ra-evenodd)) (pd-op2 out 102 42) (pd-op1 out 102))
         (pd-translucent-close out opened))
       (return 1))))
 ;; Resolved SVG text state scopes; glyph geometry still uses pd-text.
-(defn ^I32 pd-svg-text [^Cells tape ^I32 at ^:mut ^Cells out]
+(defn ^I32 pd-svg-text [^Cells tape ^I32 at ^:mut ^Cells out ^:mut ^Cells xform]
  (let [^I32 op (dl-op tape at)]
   (if (== op 25)
-   (do (pd-op1 out 113) (pd-colour out (dl-arg tape at 1) 1)
+   (do (pd-op1 out 113) (pd-ink out (dl-srgb) (dl-arg tape at 1) 1 xform)
     (pd-vector-number out (dl-arg tape at 2)) (pd-sp out) (pd-op1 out 119)
     (pw-int out (dl-arg tape at 3)) (pd-sp out) (pd-op1 out 74)
     (pw-int out (dl-arg tape at 4)) (pd-sp out) (pd-op1 out 106)
@@ -1247,10 +1265,19 @@
           (pd-op2 out 99 109) (set pass (+ pass 1)))))
   (return 1))
 
+(declarefn pd-colour-ops)
+
 (defn ^:pub ^I32 pd-tagged-ops [^Cells tape ^I32 height ^Cells images
                          ^I32 tbase ^I32 page ^:mut ^Cells patterns
                          ^:mut ^Cells out ^:mut ^Cells forms
                          ^:mut ^Cells gbytes ^I32 left ^Cells widths ^:mut ^Cells tags]
+  (return (pd-colour-ops tape height images tbase page patterns out forms gbytes left widths tags (new-cells))))
+
+(defn ^:pub ^I32 pd-colour-ops [^Cells tape ^I32 height ^Cells images
+                         ^I32 tbase ^I32 page ^:mut ^Cells patterns
+                         ^:mut ^Cells out ^:mut ^Cells forms
+                         ^:mut ^Cells gbytes ^I32 left ^Cells widths ^:mut ^Cells tags
+                         ^:mut ^Cells xform]
   (comment "One page's display list as a content stream's operators. Answers")
   (comment "how many commands it turned into operators -- which is not how")
   (comment "many the tape holds, because the ones needing a resource are")
@@ -1300,8 +1327,8 @@
                   (set wrote (+ wrote cm)))
                 (if (== vector-op (dl-untransform))
                   (do (pd-op1 out 81) (pd-ctm-pop ctm) (set wrote (+ wrote 1)))
-                  (set wrote (+ wrote (pd-vector tape at height out)))))))
-          (if (and (>= (dl-op tape at) 25) (<= (dl-op tape at) 26)) (pd-svg-text tape at out))
+                  (set wrote (+ wrote (pd-vector tape at height out xform)))))))
+          (if (and (>= (dl-op tape at) 25) (<= (dl-op tape at) 26)) (pd-svg-text tape at out xform))
           (if (== (dl-op tape at) 43) (pb-open out (dl-arg tape at 0)))
           (if (== (dl-op tape at) 44) (ps-close out))
           (if (== (dl-op tape at) 18) (ps-open out 0 (dl-arg tape at 0)))
@@ -1319,7 +1346,7 @@
           (if (== (dl-op tape at) (dl-fill))
             (do (let [^I32 opened (pd-translucent-open
                                     out (dl-fill-colour tape at))]
-                  (pd-rgb out (dl-fill-colour tape at))
+                  (pd-ink out (dl-fill-space tape at) (dl-fill-colour tape at) 0 xform)
                   (let [^I32 from (dl-fill-path-at tape at)]
                     (pd-ring out tape from height))
                   (comment "§8.5.3.1: `f` fills with the NONZERO winding")
@@ -1332,7 +1359,7 @@
                   (pd-translucent-close out opened))
                 (set wrote (+ wrote 1))))
           (if (or (== (dl-op tape at) (dl-glyphs)) (== (dl-op tape at) 29))
-            (set wrote (+ wrote (pd-text tape at height left widths out))))
+            (set wrote (+ wrote (pd-text tape at height left widths out xform))))
           (if (== (dl-op tape at) (dl-image))
             (set wrote (+ wrote (pd-image tape at height images out))))
           (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile)))
@@ -1956,6 +1983,20 @@
   (cells-push out 62) (cells-push out 62)
   (return 0))
 
+(defn ^I32 pd-group-cs [^:mut ^Cells out ^:mut ^Cells xform]
+  (comment "`ps-group`'s isolated group, its blending space `/DeviceRGB` --")
+  (comment "or, converting (B13), `/DeviceCMYK`: the space its content now is.")
+  (if (== (cells-len xform) 0) (return (ps-group out)))
+  (let [^Cells g (new-cells) ^:mut ^I32 i 0]
+    (ps-group g)
+    (while (< i (cells-len g))
+      (do (if (and (< (+ i 2) (cells-len g))
+                   (and (== (cells-at g i) 82) (and (== (cells-at g (+ i 1)) 71) (== (cells-at g (+ i 2)) 66))))
+            (do (cells-push out 67) (cells-push out 77) (cells-push out 89) (cells-push out 75)
+                (set i (+ i 3)))
+            (do (cells-push out (cells-at g i)) (set i (+ i 1)))))))
+  (return 0))
+
 (defn ^I32 pd-form-object [^Cells forms ^I32 k ^Cells gbytes ^Cells sizes
                            ^Cells fonts ^Cells alphas ^Cells xobjects
                            ^Cells patterns ^Cells pobjs ^I32 ffirst
@@ -1963,7 +2004,7 @@
                            ^:mut ^Cells xref ^:mut ^Cells zout
                            ^:mut ^Cells ztmp ^:mut ^Cells zst
                            ^:mut ^Cells zhead ^:mut ^Cells zprev
-                           ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells tags]
+                           ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells tags ^:mut ^Cells xform]
   (comment "Form row `k` as a transparency group XObject. Answers its object")
   (comment "number. ITS BOX IS ITS PAGE'S and its space is the page's, because")
   (comment "`pd-ops` wrote its operators for the page and the identity")
@@ -1993,7 +2034,7 @@
       (pw-array-close out)
       (pw-space out)
       (let [^I32 value (pd-form-alpha forms k)]
-        (if (and (>= value 0) (== (bv-isolated value) 1)) (ps-group out) (pd-n-group out)))
+        (if (and (>= value 0) (== (bv-isolated value) 1)) (pd-group-cs out xform) (pd-n-group out)))
       (pw-space out)
       (pd-resources out fonts alphas xobjects patterns pobjs page forms first)
       (if (> (cells-len tags) 0)
@@ -2165,14 +2206,14 @@
       (do (cells-push out 46) (set k 0)
           (while (< k count) (do (cells-push out (+ 48 (cells-at digits k))) (set k (+ k 1))))))) (return 0))
 
-(defn ^I32 pd-vector-form [^Cells fonts ^Cells images ^I32 id ^Cells xobjects ^Cells tape ^:mut ^Cells out ^:mut ^Cells xref]
+(defn ^I32 pd-vector-form [^Cells fonts ^Cells images ^I32 id ^Cells xobjects ^Cells tape ^:mut ^Cells out ^:mut ^Cells xref ^:mut ^Cells xform]
   (let [^Cells body (new-cells) ^I32 w (pd-image-cell images id 2) ^I32 h (pd-image-cell images id 3) ^:mut ^I32 nearest 1]
     (if (== (pd-image-cell images id 6) (pd-kind-vector-pattern)) (set nearest 0))
     (if (or (<= w 0) (<= h 0)) (return -1))
-    (pd-ops tape h images 0 0 (new-cells) body (new-cells) (new-cells) 0 (new-cells))
+    (pd-colour-ops tape h images 0 0 (new-cells) body (new-cells) (new-cells) 0 (new-cells) (new-cells) xform)
     (let [^Cells masks (new-cells) ^Cells extra (new-cells) ^Cells pattern-refs (new-cells)]
       (if (== (pp-objects tape xobjects h out xref pattern-refs) 0) (return -1))
-      (pg-masks tape out xref masks)
+      (pg-colour-masks tape out xref masks xform)
       (ps-resources tape xobjects extra)
     (let [^I32 obj (pw-open out xref)]
       (pw-dict-open out) (pw-space out) (pd-n-form out) (pw-space out)
@@ -2193,9 +2234,9 @@
       (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
       (if (== (pd-image-cell images id 7) -3) (pw-int out 1) (pd-form-scale out h nearest))
       (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-array-close out) (pw-space out)
-      (if (or (== (pd-image-cell images id 7) -2) (== (pd-image-cell images id 7) -3)) (ps-group out))
+      (if (or (== (pd-image-cell images id 7) -2) (== (pd-image-cell images id 7) -3)) (pd-group-cs out xform))
       (pd-n-resources out) (pw-dict-open out)
-      (pg-resources tape masks extra out)
+      (pg-colour-resources tape masks extra out xform)
       (pp-resources pattern-refs out)
       (let [^:mut ^I32 ft 0 ^:mut ^I32 has-text 0]
        (while (< ft (cells-len tape)) (do (if (or (== (dl-op tape ft) (dl-glyphs)) (== (dl-op tape ft) 29)) (set has-text 1)) (set ft (dl-next tape ft))))
@@ -2222,7 +2263,7 @@
 
 (defn ^I32 pd-xobject [^Cells fonts ^Cells images ^Cells image-data ^I32 id ^Cells xobjects ^Cells body ^Cells palette
                        ^Cells mask ^:mut ^Cells none ^:mut ^Cells out
-                       ^:mut ^Cells xref]
+                       ^:mut ^Cells xref ^:mut ^Cells xform ^I32 x ^I32 xrgb]
   (comment "One image's XObject by the writer its kind names. Answers the")
   (comment "object number, or -1 for one the writer refuses.")
   (comment "")
@@ -2236,11 +2277,18 @@
   (comment "which is what §11.6.5.3 requires of one -- and then the colour,")
   (comment "naming it with `/SMask`. `none` is an arena this empties to be")
   (comment "the mask's absent palette.")
-  (if (== (pd-vector-kind (pd-image-cell images id 6)) 1) (return (pd-vector-form fonts images id xobjects body out xref)))
+  (if (== (pd-vector-kind (pd-image-cell images id 6)) 1) (return (pd-vector-form fonts images id xobjects body out xref xform)))
   (let [^:mut ^I32 colour-space -1]
-   (if (>= (pd-image-cell images id 5) 8)
+   (comment "B13: under PDF/X-1a an image's profile is not carried -- X-1a has")
+   (comment "no ICC-based colour, and the output intent characterises device")
+   (comment "CMYK and grey (ISO 15930-4 6.2.4) -- and under X-3 and X-4 an RGB")
+   (comment "image with none is sRGB said explicitly (`xrgb`), DeviceRGB being")
+   (comment "an RGB output intent's alone.")
+   (if (and (>= (pd-image-cell images id 5) 8) (!= x 1))
     (let [^I32 program (- (quot (pd-image-cell images id 5) 8) 1) ^I32 space (fp-space image-data program (pd-image-cell images id 4) out xref)]
      (if (< space 0) (return -1)) (set colour-space (- -2 space))))
+   (if (and (== colour-space -1) (>= xrgb 0))
+    (if (or (== (pd-image-cell images id 4) 3) (> (cells-len palette) 0)) (set colour-space xrgb)))
   (if (== (pd-image-cell images id 6) (pd-kind-jpx))
     (return (pi-jpx body (pd-image-cell images id 2) (pd-image-cell images id 3)
                     (pd-image-cell images id 12) out xref)))
@@ -2269,6 +2317,47 @@
     (comment "B6: a JPEG's EXIF orientation (cell 12) turns it in a form.")
     (if (< jpeg 0) (return -1))
     (return (pi-oriented jpeg (pd-image-cell images id 12) out xref)))))
+
+(defn ^:pub ^I32 pd-transform [^Cells job ^:mut ^Cells xform]
+  (comment "B13: `nome.cms`'s transform from sRGB to the job's output intent")
+  (comment "into `xform`, when the job converts (`jb-converting`); `xform`")
+  (comment "stays empty, and every colour is written as before, when it does")
+  (comment "not. A job that converts without a profile, or with one nome")
+  (comment "cannot convert to, is refused by name -- printing RGB as if it")
+  (comment "were the press's CMYK would be the silent repair SPEC 2.3 forbids.")
+  (cells-drop xform 0)
+  (if (== (jb-converting job) 0) (return 0))
+  (if (== (jb-has-intent job) 0)
+    (do (if (> (jb-pdfx job) 0) (panic "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile"))
+        (panic "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")))
+  (let [^Cells profile (new-cells)]
+    (jb-text job (jb-output-intent) profile)
+    (let [^I32 st (cm-build profile xform)]
+      (if (== st (cm-not-icc)) (panic "output-intent-not-icc: the output intent is not an ICC profile"))
+      (if (== st (cm-not-cmyk)) (panic "output-intent-not-cmyk: the output intent's data colour space is not CMYK"))
+      (if (== st (cm-no-table)) (panic "output-intent-no-b2a: the output intent has no B2A0 or B2A1 table"))
+      (if (!= st (cm-ok)) (panic "output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA"))))
+  (return 1))
+
+(defn ^I32 pd-x-classic [^Cells job]
+  (comment "1 under PDF/X-1a:2003 or PDF/X-3:2003, which are PDF 1.4 files")
+  (comment "(ISO 15930-4 and -6 6.1): a cross-reference table, no object or")
+  (comment "cross-reference stream -- PDF/A-1's file structure.")
+  (let [^I32 x (jb-pdfx job)]
+    (if (or (== x 1) (== x 3)) (return 1)))
+  (return 0))
+
+(defn ^I32 pd-trim-box [^:mut ^Cells out ^Cells sizes ^I32 q]
+  (comment "PDF/X's TrimBox (ISO 15930-4 6.1.1, -7 6.2.1: every page shall")
+  (comment "have a TrimBox or an ArtBox): the page box, which is the finished")
+  (comment "page when nothing bleeds -- an imposed or bleeding job is refused")
+  (comment "before this (`pdfx-imposition`).")
+  (xw-write out (xw-trim-key))
+  (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
+  (pw-lu out (cells-at sizes (* q (pd-size-stride)))) (pw-space out)
+  (pw-lu out (cells-at sizes (+ (* q (pd-size-stride)) 1)))
+  (pw-array-close out) (pw-space out)
+  (return 0))
 
 (defn ^I32 pd-pdfa-1 []
   (comment "1 under a PDF/A-1 claim (B4: CIDSet, a classic table).")
@@ -2787,7 +2876,21 @@
       (panic "attachments-pdfa-part: PDF/A-1 and PDF/A-2 cannot carry these files; claim PDF/A-3"))
     (if (>= (jb-fx-level job) 0)
       (do (if (!= part 3) (panic "factur-x-needs-pdfa-3"))
-          (if (< (pa-invoice job) 0) (panic "factur-x-needs-invoice-xml")))))
+          (if (< (pa-invoice job) 0) (panic "factur-x-needs-invoice-xml"))))
+    (comment "B13: what a PDF/X claim forbids of the job, before anything is")
+    (comment "written (ISO 15930-4/-6/-7 6.x): no encryption, no embedded files,")
+    (comment "no interactive form; one claim at a time here -- a combined PDF/A")
+    (comment "or PDF/UA claim is not written yet; and one finished page a page.")
+    (let [^I32 x (jb-pdfx job)]
+      (if (> x 0)
+        (do (if (== crypt 1) (panic "encryption-pdfx: PDF/X forbids encryption"))
+            (if (> (jb-attachments job) 0) (panic "attachments-pdfx: PDF/X cannot carry embedded files"))
+            (if (or (> part 0) (== (cn-ua (sk-claim)) 1))
+              (panic "pdfx-combined-claim: nome writes PDF/X alone, without PDF/A or PDF/UA"))
+            (if (== (sk-forms-on) 1) (panic "pdfx-forms: PDF/X forbids interactive form fields"))
+            (if (> (sk-of (sk-up)) 1) (panic "pdfx-imposition: nome's PDF/X has one page box a page"))
+            (if (and (== (jb-packed job) 1) (< x 4))
+              (panic "object-streams-pdfx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no object streams"))))))
   (return 0))
 
 (defn ^I32 pd-attach [^:mut ^Cells out ^:mut ^Cells xref ^Cells job ^Cells meta
@@ -3134,6 +3237,7 @@
               (pw-lu out (cells-at sizes (+ (* q (pd-size-stride)) 1)))
               (pw-array-close out)
               (pw-space out)
+              (if (> (jb-pdfx job) 0) (pd-trim-box out sizes q))
               (if (== (cells-len mapping) 0)
                 (pd-resources out fonts alphas xobjects patterns pobjs q forms ffirst)
                 (let [^Cells sheet-pictures (new-cells) ^I32 job-mode (sk-of (sk-mode))
@@ -3188,7 +3292,7 @@
         (pw-space out)
         (pw-ref out tree)
         (pw-space out)
-        (pm-catalog out metadata meta preferences)
+        (pm-catalog-job out metadata meta preferences job)
         (xp-catalog out preferences)
         (pa-catalog out job arefs)
         (if (== (jb-encrypting job) 1) (cw-write out (cw-extensions)))
@@ -3227,7 +3331,9 @@
             (do (pc-setup job file-id cst)
                 (pc-pass out xref cst)
                 (set encrypt (pc-dict out xref cst))))
-          (if (== (pd-pdfa-1) 1)
+          (comment "B13: PDF/X-4 is bounded by PDF 1.6 (ISO 15930-7 6.1.2).")
+          (if (== (jb-pdfx job) 4) (cells-set out 7 54))
+          (if (or (== (pd-pdfa-1) 1) (== (pd-x-classic job) 1))
             (let [^I32 a1-at (pw-xref out xref)]
               (comment "and a PDF 1.4 header: `%PDF-1.7` becomes `%PDF-1.4`, one byte.")
               (cells-set out 7 52)
@@ -3329,11 +3435,21 @@
   (comment "")
   (comment "A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since")
   (comment "a document of no pages refused here has already written them.")
-  (let [^I32 n (pd-pages index)]
+  (let [^I32 n (pd-pages index) ^Cells xform (new-cells) ^:mut ^I32 xrgb -1]
     (if (<= n 0) (return -1))
     (let [^:mut ^I32 tagged-output (st-enabled)]
       (if (> (cells-len tags) 0) (set tagged-output 1))
       (ip-check (sk-of (sk-mode)) (sk-of (sk-up)) tagged-output))
+    (comment "B13: the vector pictures' colour is converted as the pages' was,")
+    (comment "and under PDF/X-3 and -4 an RGB picture is the pinned sRGB profile's.")
+    (pd-transform job xform)
+    (if (and (>= (jb-pdfx job) 3) (> (cells-len images) 0))
+      (let [^Cells icc (new-cells) ^:mut ^I32 ii 0]
+        (while (< ii (px-icc-len 0)) (do (cells-push icc (px-icc-byte 0 ii)) (set ii (+ ii 1))))
+        (dz-zlib icc zout ztmp zst zhead zprev zbest ztoks)
+        (set xrgb (pw-open out xref))
+        (px-write out (px-icc-dict)) (pw-int out (cells-len zout))
+        (px-write out (px-filter)) (pw-stream out zout) (pw-close out)))
     (comment "THEN THE IMAGES, one XObject each for every drawable one, and")
     (comment "for the same reason as the font: a page names them, so they come")
     (comment "first and nothing refers forward. `xobjects` collects each id")
@@ -3357,7 +3473,7 @@
                   (do (pd-copy pbuf imgbytes (pd-image-cell images id 8) (pd-image-cell images id 9))
                       (pd-copy zout imgbytes (pd-image-cell images id 10) (pd-image-cell images id 11))))
                 (let [^I32 obj (pd-xobject fonts images imgbytes id xobjects buf pbuf zout ztmp out
-                                           xref)]
+                                           xref xform (jb-pdfx job) xrgb)]
                   (comment "A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which")
                   (comment "is a component count with no colour space -- and")
                   (comment "`pd-ops` asked `pd-drawable`, which cannot see")
@@ -3392,7 +3508,7 @@
         (do (let [^I32 fobj (pd-form-object forms gk gbytes sizes fonts alphas
                                             xobjects patterns pobjs ffirst
                                             flate buf out xref zout ztmp zst
-                                            zhead zprev zbest ztoks tags)]
+                                            zhead zprev zbest ztoks tags xform)]
               (if (< ffirst 0)
                 (set ffirst fobj)))
             (set gk (+ gk 1))))
@@ -3434,6 +3550,44 @@
                                   zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes
                                   marks mbytes tags nodes attrs text preferences (new-cells) (new-cells))))
 
+(declarefn pd-x-annots)
+
+(defn ^I32 pd-x-preflight [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells meta ^Cells alphas
+                           ^Cells forms ^Cells images ^Cells imgbytes ^Cells job]
+  (comment "B13: what a PDF/X claim forbids of the DOCUMENT, by name, before")
+  (comment "a byte is written (ISO 15930-4/-6/-7): transparency in X-1a and")
+  (comment "X-3 (PDF 1.4 has it, PDF/X-1a:2003 and -3:2003 do not allow it),")
+  (comment "JPEG 2000 there too (PDF 1.5's), interpolated images, an RGB image")
+  (comment "under X-1a (an image keeps its own space, and X-1a has no RGB),")
+  (comment "and dates: Info's CreationDate and ModDate are required, and nome")
+  (comment "reads no clock -- `dcterms.created` and `dcterms.modified` say them.")
+  (let [^I32 x (jb-pdfx job) ^:mut ^I32 transparency 0 ^:mut ^I32 a 0 ^:mut ^I32 im 0]
+    (pm-collect nodes attrs text meta)
+    (if (or (== (pm-len meta 3) 0) (== (pm-len meta 4) 0))
+      (panic "pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified"))
+    (if (or (== (pm-date meta 3) 0) (== (pm-date meta 4) 0))
+      (panic "PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ"))
+    (while (< a (cells-len alphas))
+      (do (if (< (cells-at alphas a) 255) (set transparency 1)) (set a (+ a 1))))
+    (if (> (cells-len forms) 0) (set transparency 1))
+    (while (< im (quot (cells-len images) (pd-image-stride)))
+      (do (if (== (pd-vector-kind (pd-image-cell images im 6)) 1)
+            (let [^Cells vector-tape (new-cells)]
+              (if (or (== (pd-image-cell images im 7) -2) (== (pd-image-cell images im 7) -3)) (set transparency 1))
+              (pd-copy vector-tape imgbytes (pd-image-cell images im 0) (pd-image-cell images im 1))
+              (if (== (pg-transparent vector-tape) 1) (set transparency 1)))
+            (do (if (> (pd-image-cell images im 11) 0) (set transparency 1))
+                (if (== (pd-image-sampling images im) 2) (panic "pdfx-interpolation: PDF/X forbids image interpolation"))
+                (if (== x 1)
+                  (if (or (== (pd-image-cell images im 4) 3) (> (pd-image-cell images im 9) 0))
+                    (panic "pdfx-1a-rgb-image: PDF/X-1a forbids RGB images; give it as CMYK or grey, or claim PDF/X-4")))))
+          (if (and (== (pd-image-cell images im 6) (pd-kind-jpx)) (< x 4))
+            (panic "pdfx-jpx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no JPXDecode"))
+          (set im (+ im 1))))
+    (if (and (== transparency 1) (< x 4))
+      (panic "pdfx-transparency: PDF/X-1a and PDF/X-3 forbid transparency; claim PDF/X-4")))
+  (return 0))
+
 (defn ^:pub ^I32 pd-forms-document-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
                           ^Cells images ^:mut ^Cells xobjects
@@ -3449,6 +3603,7 @@
   (pd-job-check job)
   (let [^Cells meta (new-cells) ^:mut ^I32 transparency 0 ^:mut ^I32 cmyk 0
         ^:mut ^I32 a 0 ^:mut ^I32 im 0]
+    (if (> (jb-pdfx job) 0) (pd-x-preflight nodes attrs text meta alphas forms images imgbytes job))
     (if (> (sk-claim) 0)
       (do (pm-collect nodes attrs text meta)
           (while (< a (cells-len alphas))
@@ -3469,8 +3624,30 @@
                 (if (and (== (pd-vector-kind (pd-image-cell images im 6)) 0) (== (pd-image-sampling images im) 2)) (panic "PDF/A forbids image interpolation"))
                 (set im (+ im 1))))
           (pm-refuse (pm-issue (sk-claim) meta tags transparency cmyk))))
-    (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks job)]
-      (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags metadata meta preferences fields job)))))
+    (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks job)
+          ^Cells kept (new-cells) ^I32 kept-n (pd-x-annots annots job kept)
+          ^I32 root (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes kept abytes marks mbytes tags metadata meta preferences fields job)]
+      (if (< kept-n 0) (return -1))
+      (comment "B13: the finished file asked once more, of its bytes (`nome.pdfxcheck`).")
+      (if (and (>= root 0) (> (jb-pdfx job) 0))
+        (let [^I32 found (xc-check out (jb-pdfx job))]
+          (if (== found (xc-rgb-name)) (panic "pdfx-device-rgb: this PDF/X file would name an RGB colour space nome did not convert"))
+          (if (== found (xc-rgb-operator)) (panic "pdfx-device-rgb: this PDF/X file would paint an RGB colour nome did not convert"))
+          (if (== found (xc-icc-1a)) (panic "pdfx-1a-icc: PDF/X-1a forbids ICC-based colour"))
+          (if (!= found (xc-clean)) (panic "pdfx-unreadable: nome could not read back its own PDF/X file"))))
+      (return root))))
+
+(defn ^I32 pd-x-annots [^Cells annots ^Cells job ^:mut ^Cells kept]
+  (comment "The annotations to write, into `kept`: all of them, or under")
+  (comment "PDF/X none. A PDF/X file carries no link annotation: a press does")
+  (comment "not follow a link, and ISO 15930-7 6.4.1 forbids an annotation")
+  (comment "inside the TrimBox or BleedBox but for PrinterMark and TrapNet.")
+  (comment "The text and the outline stay; what is dropped prints nothing.")
+  (cells-drop kept 0)
+  (if (> (jb-pdfx job) 0) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len annots)) (do (cells-push kept (cells-at annots i)) (set i (+ i 1)))))
+  (return 0))
 
 (defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes

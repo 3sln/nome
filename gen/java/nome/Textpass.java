@@ -1987,6 +1987,7 @@ public final class Textpass {
                         int pv = Usedlen.ulFontSize(sizes, pe, root);
                         if (Paintfill.pfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, Usedtext.usColor()) == 1) {
                             tcolour = nome.Port.cellsAt(col, 0);
+                            tspace = Paintfill.pfSpace(col);
                         } else if ((Shadowvalue.svTextEnabled(rows) == 1) || (Filtervalue.fvEnabled(rows) == 1)) {
                             tcolour = 0;
                             tspace = Dlbuild.bgNone();

@@ -1,0 +1,9 @@
+D1376 mutants, each applied alone, gate run, restored (scratchpad mut.py); all 8 RED.
+M1 cms: Lab-indexed output tables interpolated tetrahedrally (lcms uses trilinear) -- bb cms RED
+M2 cms: mft2 legacy Lab encoded as v4 (L 100 at 0xFFFF) -- bb cms RED
+M7 cms: first tetrahedral case's condition swapped -- bb cms RED
+M3 cmyk: the third decimal of a thousandth dropped -- bb unit RED
+M5 pdfxcheck: an ICC stream's /Alternate /DeviceRGB counted as a use -- bb unit RED
+M4 paintfill: the colour memo forgets the ink -- bb engine (border row) RED
+M6 pdfprofile: X-1a's GTS_PDFXConformance not written -- bb engine RED
+M8 pdfdl: PDF/X-3 written with PDF 1.6's file structure -- bb engine RED

@@ -234,6 +234,17 @@ pub unsafe extern "C" fn nome_config_setting(cfg: i32, np: *const u8, nn: i32,
     });
 }
 
+/// The press's ICC profile (B13): PDF/X's output intent and the CMYK sRGB converts to.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_output_intent(cfg: i32, dp: *const u8, dn: i32) {
+    let data = bytes(dp, dn);
+    CONFIGS.with(|c| {
+        if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+            k.output_intent(&data);
+        }
+    });
+}
+
 /// A file the PDF carries (D1300).
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_attach(cfg: i32, np: *const u8, nn: i32, dp: *const u8, dn: i32,

@@ -4,6 +4,7 @@
 package pdfjob
 
 import (
+	"nome/colourwords"
 	"nome/cryptwords"
 	"nome/port"
 )
@@ -32,8 +33,24 @@ func JbObjectStreams() int32 {
 	return 5
 }
 
-func JbKinds() int32 {
+func JbColorConversion() int32 {
 	return 6
+}
+
+func JbPdfX() int32 {
+	return 7
+}
+
+func JbOutputCondition() int32 {
+	return 8
+}
+
+func JbKinds() int32 {
+	return 9
+}
+
+func JbOutputIntent() int32 {
+	return 9
 }
 
 func JbName() int32 {
@@ -60,8 +77,14 @@ func JbFind(name []byte) int32 {
 	// The kind a setting name is, or -1 when it is not one of these:
 	// a host asks this before its own numeric settings.
 	var k int32 = 0
-	for k < JbKinds() {
+	for k < JbColorConversion() {
 		if cryptwords.CwBlob(name, cryptwords.CwSetEncryption()+k) == 1 {
+			return k
+		}
+		k += 1
+	}
+	for k < JbKinds() {
+		if colourwords.XwBlob(name, colourwords.XwSetColorConversion()+(k-JbColorConversion())) == 1 {
 			return k
 		}
 		k += 1
@@ -130,6 +153,20 @@ func JbPermBits(c *port.Cells, at int32, n int32) int32 {
 	return bits
 }
 
+func jbXword(c *port.Cells, at int32, n int32) int32 {
+	// Which PDF/X claim the run names -- 1, 3 or 4 -- or -1.
+	if colourwords.XwCells(c, at, n, colourwords.XwX1a()) == 1 {
+		return 1
+	}
+	if colourwords.XwCells(c, at, n, colourwords.XwX3()) == 1 {
+		return 3
+	}
+	if colourwords.XwCells(c, at, n, colourwords.XwX4()) == 1 {
+		return 4
+	}
+	return -1
+}
+
 func JbSet(job *port.Cells, kind int32, value []byte) int32 {
 	// Appends a text setting, checked. A password is truncated to 127
 	// bytes, ISO 32000-2 7.6.4.3.3's own rule; it is UTF-8 as given
@@ -165,6 +202,28 @@ func JbSet(job *port.Cells, kind int32, value []byte) int32 {
 	if kind == JbObjectStreams() {
 		if jbWord(v, 0, n, cryptwords.CwOn(), 2) < 0 {
 			panic("`object-streams` takes on or off")
+		}
+	}
+	if kind == JbColorConversion() {
+		if (colourwords.XwCells(v, 0, n, colourwords.XwCmyk()) == 0) && (cryptwords.CwCells(v, 0, n, cryptwords.CwNone()) == 0) {
+			panic("`color-conversion` takes none or cmyk")
+		}
+	}
+	if kind == JbPdfX() {
+		if (jbXword(v, 0, n) < 0) && (cryptwords.CwCells(v, 0, n, cryptwords.CwNone()) == 0) {
+			panic("`pdf-x` takes none, PDF/X-1a, PDF/X-3 or PDF/X-4")
+		}
+	}
+	if kind == JbOutputCondition() {
+		if (n == 0) || (n > 127) {
+			panic("`output-condition` takes 1 to 127 printable ASCII characters")
+		}
+		var c int32 = 0
+		for c < n {
+			if (port.CellsAt(v, c) < 32) || (port.CellsAt(v, c) > 126) {
+				panic("`output-condition` takes 1 to 127 printable ASCII characters")
+			}
+			c += 1
 		}
 	}
 	port.CellsPush(job, 1)
@@ -389,6 +448,56 @@ func JbFxLevel(job *port.Cells) int32 {
 	}
 	var n int32 = jobV[at]
 	return jbWord(job, at+1, n, cryptwords.CwFxMinimum(), 6)
+}
+
+func JbIntent(job *port.Cells, profile []byte) int32 {
+	// The output intent's ICC profile (B13), as given: whether it is
+	// one, and a CMYK output one, is asked at emit, where a refusal
+	// can name the job that needed it. Empty bytes clear it.
+	port.CellsPush(job, 1)
+	port.CellsPush(job, JbOutputIntent())
+	jbPushBlob(job, profile)
+	return 0
+}
+
+func JbPdfx(job *port.Cells) int32 {
+	jobV := job.V
+	// The PDF/X claim: 0 none, 1 PDF/X-1a:2003, 3 PDF/X-3:2003, 4 PDF/X-4.
+	var at int32 = JbTextAt(job, JbPdfX())
+	if at < 0 {
+		return 0
+	}
+	var x int32 = jbXword(job, at+1, jobV[at])
+	if x < 0 {
+		return 0
+	}
+	return x
+}
+
+func JbHasIntent(job *port.Cells) int32 {
+	jobV := job.V
+	var at int32 = JbTextAt(job, JbOutputIntent())
+	if at < 0 {
+		return 0
+	}
+	if jobV[at] == 0 {
+		return 0
+	}
+	return 1
+}
+
+func JbConverting(job *port.Cells) int32 {
+	jobV := job.V
+	// 1 when sRGB colour words become the intent's CMYK: asked for
+	// (`color-conversion: cmyk`) or implied by a PDF/X claim.
+	if JbPdfx(job) > 0 {
+		return 1
+	}
+	var at int32 = JbTextAt(job, JbColorConversion())
+	if at < 0 {
+		return 0
+	}
+	return colourwords.XwCells(job, at+1, jobV[at], colourwords.XwCmyk())
 }
 
 func JbPacked(job *port.Cells) int32 {

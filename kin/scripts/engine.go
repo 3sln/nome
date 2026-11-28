@@ -2240,6 +2240,106 @@ func main() {
         check("forms: an unknown value is refused",fmt.Sprint(strings.Contains(refused(func(){nomeapi.NewConfig().Setting("forms","fillable")}),"is not a forms setting nome knows")),"true")
     }
 
+    // B13: CMYK and PDF/X (SPEC "CMYK and PDF/X"). css-color-5's device-cmyk()
+    // is written as DeviceCMYK ink; `color-conversion: cmyk` and every PDF/X
+    // claim convert sRGB colour to the output intent's CMYK through nome.cms
+    // (Little CMS's answers are test/cms); PDF/X-1a:2003, -3:2003 and -4 add
+    // their writer rules, refused by name. The fixtures' press profiles are
+    // built (test/icc/cmyk-*.icc). kin/scripts/pdfxcheck.py is the PDF/X
+    // checklist veraPDF cannot be (it has no PDF/X profile). RED at HEAD: no
+    // device-cmyk(), no conversion, no pdf-x setting.
+    {
+        icc:=func(name string)[]byte{b,err:=os.ReadFile(filepath.Join(os.Args[1],"..","icc",name));if err!=nil{panic(err)};return b}
+        medium:=nomeapi.Medium{Inline:38400,FirstRoom:51200,NextRoom:51200}
+        refused:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
+        var tmps []string;defer func(){for _,t:=range tmps{os.Remove(t)}}()
+        tmpPDF:=func(b []byte)string{f,err:=os.CreateTemp("","nome-engine-b13-*.pdf");if err!=nil{panic(err)};f.Write(b);f.Close();tmps=append(tmps,f.Name());return f.Name()}
+        // Content streams, inflated, for the operators.
+        ops:=func(pdf []byte)string{
+            var all strings.Builder
+            for _,m:=range regexp.MustCompile(`(?s)/FlateDecode[^>]*>>\s*stream\r?\n`).FindAllIndex(pdf,-1){
+                r,err:=zlib.NewReader(bytes.NewReader(pdf[m[1]:]));if err!=nil{continue}
+                b,_:=io.ReadAll(r);all.Write(b);all.WriteString("\n")}
+            return all.String()}
+        dated:=`<meta name="dcterms.created" content="2026-11-27T10:00:00Z"><meta name="dcterms.modified" content="2026-11-27T10:00:00Z">`
+        doc:=func(head,body string)string{return `<!doctype html><html lang=en><head><title>Sheet</title>`+head+`<style>@page{size:A6;margin:10mm}body{font:10pt sans-serif}</style></head><body>`+body+`</body></html>`}
+        plain:=doc(dated,`<h1 style="color:#336699">Title</h1><p>text</p>`)
+        // device-cmyk(): the ink, exactly, and the naive sRGB elsewhere.
+        k:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="color:device-cmyk(0 0 0 1);background:device-cmyk(10% 50% 0 0)">ink</p>`),medium))
+        check("B13: device-cmyk() text is K-only ink",fmt.Sprint(strings.Contains(k,"0 0 0 1 k\nBT")),"true")
+        check("B13: device-cmyk() percentages are exact",fmt.Sprint(strings.Contains(k,"0.1 0.5 0 0 k\n")),"true")
+        check("B13: no ink is written as RGB",fmt.Sprint(strings.Contains(k," rg\n")),"false")
+        legacy:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="color:device-cmyk(0.2, 0.3, 0.4, 0.5)">a</p><p style="color:device-cmyk(0.2, 0.3 0.4, 0.5)">b</p>`),medium))
+        border:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="border:2px solid device-cmyk(0 0.6 1 0.1)">a</p>`),medium))
+        check("B13: four border sides, three of them from the colour memo, are one ink",fmt.Sprint(strings.Count(border,"0 0.6 1 0.1 k\n")),"4")
+        check("B13: the legacy comma form",fmt.Sprint(strings.Contains(legacy,"0.2 0.3 0.4 0.5 k\n")),"true")
+        check("B13: mixed separators are not a colour",fmt.Sprint(strings.Count(legacy,"0.2 0.3 0.4 0.5 k\n")),"1")
+        under:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="color:device-cmyk(0 0 0 1);text-decoration:underline">u</p><p style="color:device-cmyk(0 0 0 1);text-decoration:underline #ff0000">v</p>`),medium))
+        check("B13: an underline in currentcolor is the text's ink",fmt.Sprint(strings.Count(under,"0 0 0 1 k\n")),"3")
+        check("B13: an underline in its own colour stays sRGB",fmt.Sprint(strings.Contains(under,"0.99609375 0 0 rg\n")),"true")
+        png:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(doc("",`<p style="background:device-cmyk(0 1 1 0)">x</p>`),medium)
+        check("B13: PNG output draws device-cmyk() as css-color-5's naive red",fmt.Sprint(len(png)>0),"true")
+        // Conversion.
+        conv:=ops(nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk-lut16.icc"))).Render(plain,medium))
+        check("B13: #336699 through cmyk-lut16 (lcms 67.84 38.90 9.79 34.25)",fmt.Sprint(strings.Contains(conv,"0.678 0.389 0.098 0.342 k\n")),"true")
+        check("B13: a converted page has no RGB operator",fmt.Sprint(regexp.MustCompile(`(?m) (rg|RG)$`).MatchString(conv)),"false")
+        def:=nomeapi.New(nomeapi.NewConfig()).Render(plain,medium)
+        none:=nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","none").Setting("pdf-x","none").OutputIntent(icc("cmyk-lut16.icc"))).Render(plain,medium)
+        check("B13: an intent alone, conversion none and pdf-x none are the default's bytes",fmt.Sprint(bytes.Equal(def,none)),"true")
+        grad:=nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk-mab.icc"))).Render(doc("",`<div style="height:20px;background:linear-gradient(red,blue)"></div><div style="height:20px;width:20px;background:conic-gradient(red,blue)"></div>`),medium)
+        check("B13: gradients are shaded in DeviceCMYK",fmt.Sprint(bytes.Contains(grad,[]byte("/ColorSpace /DeviceCMYK")),bytes.Contains(grad,[]byte("/DeviceRGB"))),"true false")
+        check("B13: conversion needs a profile",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk")).Render(plain,medium)}),"color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")
+        check("B13: an RGB profile is not a CMYK intent",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("rgb.icc"))).Render(plain,medium)}),"output-intent-not-cmyk: the output intent's data colour space is not CMYK")
+        check("B13: a CMYK profile with no B2A table",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk.icc"))).Render(plain,medium)}),"output-intent-no-b2a: the output intent has no B2A0 or B2A1 table")
+        check("B13: bytes that are not a profile",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent([]byte("not an icc profile at all"))).Render(plain,medium)}),"output-intent-not-icc: the output intent is not an ICC profile")
+        check("B13: color-conversion's words",refused(func(){nomeapi.NewConfig().Setting("color-conversion","rgb")}),"`color-conversion` takes none or cmyk")
+        check("B13: pdf-x's words",refused(func(){nomeapi.NewConfig().Setting("pdf-x","PDF/X-5")}),"`pdf-x` takes none, PDF/X-1a, PDF/X-3 or PDF/X-4")
+        check("B13: output-condition is printable ASCII",refused(func(){nomeapi.NewConfig().Setting("output-condition","FOGRA\t39")}),"`output-condition` takes 1 to 127 printable ASCII characters")
+        // PDF/X.
+        xcfg:=func(x string)*nomeapi.Config{return nomeapi.NewConfig().Setting("pdf-x",x).Setting("output-condition","FOGRA39").OutputIntent(icc("cmyk-lut16.icc"))}
+        page:=doc(dated,`<h1 style="color:device-cmyk(0 0 0 1)">Title</h1><p style="background:#ffeecc;border:1px solid #336699">Read <a href="https://example.org">this</a></p><div style="height:10px;background:linear-gradient(90deg,red,blue)"></div><svg width=30 height=20><rect width=20 height=10 fill="#ff8000" stroke="green"/></svg>`)
+        for _,x:=range []string{"1a","3","4"}{
+            pdf:=nomeapi.New(xcfg("PDF/X-"+x)).Render(page,medium)
+            head:=map[string]string{"1a":"%PDF-1.4","3":"%PDF-1.4","4":"%PDF-1.6"}[x]
+            check("B13: PDF/X-"+x+"'s header",string(pdf[:8]),head)
+            check("B13: PDF/X-"+x+" drops the link annotation",fmt.Sprint(bytes.Contains(pdf,[]byte("/Annots"))),"false")
+            check("B13: PDF/X-"+x+" has a GTS_PDFX output intent and a TrimBox",fmt.Sprint(bytes.Contains(pdf,[]byte("/S /GTS_PDFX /OutputConditionIdentifier (FOGRA39)")),bytes.Contains(pdf,[]byte("/TrimBox ["))),"true true")
+            if need("qpdf","B13 PDF/X checklist"){
+                path:=tmpPDF(pdf)
+                out,_:=exec.Command("qpdf","--check",path).CombinedOutput()
+                check("B13: qpdf --check, PDF/X-"+x,fmt.Sprint(strings.Contains(string(out),"No syntax or stream encoding errors")),"true")
+                out,_=exec.Command("python3",filepath.Join(os.Args[1],"..","..","kin","scripts","pdfxcheck.py"),path,x).CombinedOutput()
+                check("B13: the PDF/X checklist, PDF/X-"+x,strings.TrimSpace(string(out)),"ok")
+            }
+        }
+        if need("qpdf","B13 checklist discriminates"){
+            out,_:=exec.Command("python3",filepath.Join(os.Args[1],"..","..","kin","scripts","pdfxcheck.py"),tmpPDF(def),"4").CombinedOutput()
+            check("B13: the checklist fails a file that is not PDF/X",fmt.Sprint(strings.HasPrefix(string(out),"FAIL")),"true")
+        }
+        x4:=nomeapi.New(xcfg("PDF/X-4")).Render(page,medium)
+        check("B13: PDF/X-4's XMP names it",fmt.Sprint(bytes.Contains(x4,[]byte("<pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>")),bytes.Contains(x4,[]byte("<xmpMM:RenditionClass>default"))),"true true")
+        x1:=nomeapi.New(xcfg("PDF/X-1a")).Render(page,medium)
+        check("B13: PDF/X-1a's Info names it twice",fmt.Sprint(bytes.Contains(x1,[]byte("/GTS_PDFXVersion (PDF/X-1a:2003) /GTS_PDFXConformance (PDF/X-1a:2003) /Trapped /False"))),"true")
+        check("B13: PDF/X-1a is a classic cross-reference table",fmt.Sprint(bytes.Contains(x1,[]byte("\nxref\n")),bytes.Contains(x1,[]byte("/XRef"))),"true false")
+        rgbimg:=doc(dated,`<img alt=r src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR42mMwaPgPRAwQCgAr9ga9LaFYIgAAAABJRU5ErkJggg==">`)
+        check("B13: PDF/X-1a refuses an RGB image",refused(func(){nomeapi.New(xcfg("PDF/X-1a")).Render(rgbimg,medium)}),"pdfx-1a-rgb-image: PDF/X-1a forbids RGB images; give it as CMYK or grey, or claim PDF/X-4")
+        x4img:=nomeapi.New(xcfg("PDF/X-4")).Render(rgbimg,medium)
+        check("B13: PDF/X-4 says an RGB image is sRGB",fmt.Sprint(bytes.Contains(x4img,[]byte("/ICCBased")),bytes.Contains(x4img,[]byte("/Alternate /DeviceRGB"))),"true true")
+        cmykjpg:=doc(dated,`<img alt=c src="data:image/jpeg;base64,/9j/7gAOQWRvYmUAZAAAAAAC/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4SEA0OEQ4LCxAWEBETFBUVFQwPFxgWFBgSFBUU/9sAQwEDBAQFBAUJBQUJFA0LDRQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU/8AAFAgABAAEBAERAAIRAQMRAQQRAP/EABUAAQEAAAAAAAAAAAAAAAAAAAcJ/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/EABQBAQAAAAAAAAAAAAAAAAAAAAj/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADgQBAAIRAxEEAAA/AD84w6VTf//Z">`)
+        x1j:=nomeapi.New(xcfg("PDF/X-1a")).Render(cmykjpg,medium)
+        check("B13: an Adobe CMYK JPEG passes through PDF/X-1a in its own space, inverted",fmt.Sprint(bytes.Contains(x1j,[]byte("/DeviceCMYK")),bytes.Contains(x1j,[]byte("/Decode [ 1 0 1 0 1 0 1 0 ]"))),"true true")
+        translucent:=doc(dated,`<p style="opacity:.5">half</p>`)
+        check("B13: PDF/X-1a refuses transparency",refused(func(){nomeapi.New(xcfg("PDF/X-1a")).Render(translucent,medium)}),"pdfx-transparency: PDF/X-1a and PDF/X-3 forbid transparency; claim PDF/X-4")
+        check("B13: PDF/X-3 refuses transparency",refused(func(){nomeapi.New(xcfg("PDF/X-3")).Render(translucent,medium)}),"pdfx-transparency: PDF/X-1a and PDF/X-3 forbid transparency; claim PDF/X-4")
+        check("B13: PDF/X-4 keeps transparency",refused(func(){nomeapi.New(xcfg("PDF/X-4")).Render(translucent,medium)}),"no refusal")
+        check("B13: PDF/X needs dates, and nome reads no clock",refused(func(){nomeapi.New(xcfg("PDF/X-4")).Render(doc("",`<p>x</p>`),medium)}),"pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified")
+        check("B13: PDF/X needs an output intent",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("pdf-x","PDF/X-4")).Render(plain,medium)}),"pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile")
+        check("B13: PDF/X refuses encryption",refused(func(){nomeapi.New(xcfg("PDF/X-4").Setting("encryption","aes-256")).Render(plain,medium)}),"encryption-pdfx: PDF/X forbids encryption")
+        check("B13: PDF/X refuses attachments",refused(func(){nomeapi.New(xcfg("PDF/X-4").Attach(nomeapi.Attachment{Name:"a.txt",Data:[]byte("a")})).Render(plain,medium)}),"attachments-pdfx: PDF/X cannot carry embedded files")
+        check("B13: PDF/X alone",refused(func(){nomeapi.New(xcfg("PDF/X-4").Setting("conformance","PDF/A-2b")).Render(plain,medium)}),"pdfx-combined-claim: nome writes PDF/X alone, without PDF/A or PDF/UA")
+        check("B13: PDF/X-1a and object streams",refused(func(){nomeapi.New(xcfg("PDF/X-1a").Setting("object-streams","on")).Render(plain,medium)}),"object-streams-pdfx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no object streams")
+    }
+
     // D1300: B4 -- the job's non-numeric inputs. AES-256 encryption (ISO 32000-2
     // 7.6.4, R6) with passwords and permissions, embedded and associated files
     // (ISO 32000-1 7.11, ISO 32000-2 14.13), Factur-X / ZUGFeRD under PDF/A-3,

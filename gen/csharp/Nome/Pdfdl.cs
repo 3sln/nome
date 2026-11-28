@@ -103,6 +103,23 @@ public static class Pdfdl {
     internal static int PdRgb(nome.Port.Cells @out, int word) {
         return PdColour(@out, word, 0);
     }
+    internal static int PdInk(nome.Port.Cells @out, int space, int word, int stroke, nome.Port.Cells xform) {
+        // B13: a command's colour in the space it names. A device-cmyk()
+        // ink (`nome.cmyk`) is `c m y k k` whatever the job; an sRGB word
+        // is converted to the output intent's CMYK when the job converts
+        // (`xform` holds `nome.cms`'s transform) and is `rg` otherwise -- the
+        // bytes every earlier release wrote. The alpha is the word's either
+        // way (`pd-translucent-open`).
+        if (Cmyk.CyIs(space) == 1) {
+            return Cmyk.CyWriteSpace(@out, space, stroke);
+        }
+        if (nome.Port.CellsLen(xform) > 0) {
+            nome.Port.Cells k = nome.Port.NewCells();
+            Cms.CmWord(xform, word, k);
+            return Cmyk.CyWrite(@out, nome.Port.CellsAt(k, 0), nome.Port.CellsAt(k, 1), nome.Port.CellsAt(k, 2), nome.Port.CellsAt(k, 3), stroke);
+        }
+        return PdColour(@out, word, stroke);
+    }
     public static int PdAlpha(int word) {
         // The alpha byte of a `0xAARRGGBB` word, from nought to 255 --
         // PEELED like the channels, because the alpha is the byte that makes
@@ -355,7 +372,7 @@ public static class Pdfdl {
         PdNl(@out);
         return 0;
     }
-    internal static int PdText(nome.Port.Cells tape, int at, int height, int left, nome.Port.Cells widths, nome.Port.Cells @out) {
+    internal static int PdText(nome.Port.Cells tape, int at, int height, int left, nome.Port.Cells widths, nome.Port.Cells @out, nome.Port.Cells xform) {
         // One glyph run as a text object. Answers 1, or nought for a run
         // with no glyphs on it. `left` is how far `pd-shift` moves the page
         // right, so a glyph's x on the PAGE is `left + x`.
@@ -375,7 +392,7 @@ public static class Pdfdl {
         int opened = PdTranslucentOpen(@out, Displaylist.DlGlyphColour(tape, at));
         int font = Displaylist.DlGlyphFont(tape, at);
         int size = Displaylist.DlGlyphSize(tape, at);
-        PdRgb(@out, Displaylist.DlGlyphColour(tape, at));
+        PdInk(@out, Displaylist.DlGlyphSpace(tape, at), Displaylist.DlGlyphColour(tape, at), 0, xform);
         nome.Port.CellsPush(@out, 66);
         nome.Port.CellsPush(@out, 84);
         PdNl(@out);
@@ -1104,7 +1121,7 @@ public static class Pdfdl {
         }
         return 1;
     }
-    internal static int PdVectorStroke(nome.Port.Cells tape, int at, int from, int height, nome.Port.Cells @out) {
+    internal static int PdVectorStroke(nome.Port.Cells tape, int at, int from, int height, nome.Port.Cells @out, nome.Port.Cells xform) {
         int width = Displaylist.DlArg(tape, at, 2);
         int linecap = Displaylist.DlArg(tape, at, 3);
         int join = Displaylist.DlArg(tape, at, 4);
@@ -1137,7 +1154,7 @@ public static class Pdfdl {
             return 0;
         }
         PdOp1(@out, 113);
-        PdColour(@out, Displaylist.DlArg(tape, at, 1), 1);
+        PdInk(@out, Displaylist.DlArg(tape, at, 0), Displaylist.DlArg(tape, at, 1), 1, xform);
         PdVectorNumber(@out, width);
         PdSp(@out);
         PdOp1(@out, 119);
@@ -1168,7 +1185,7 @@ public static class Pdfdl {
         PdOp1(@out, 81);
         return 1;
     }
-    internal static int PdVector(nome.Port.Cells tape, int at, int height, nome.Port.Cells @out) {
+    internal static int PdVector(nome.Port.Cells tape, int at, int height, nome.Port.Cells @out, nome.Port.Cells xform) {
         int op = Displaylist.DlOp(tape, at);
         int oplen = Displaylist.DlLen(tape, at);
         int from = at + 5;
@@ -1193,7 +1210,7 @@ public static class Pdfdl {
             return 0;
         }
         if (op == Displaylist.DlStroke()) {
-            return PdVectorStroke(tape, at, from, height, @out);
+            return PdVectorStroke(tape, at, from, height, @out, xform);
         }
         if (op == Displaylist.DlCurveClip()) {
             PdOp1(@out, 113);
@@ -1207,7 +1224,7 @@ public static class Pdfdl {
             return 1;
         }
         int opened = PdTranslucentOpen(@out, Displaylist.DlArg(tape, at, 2));
-        PdRgb(@out, Displaylist.DlArg(tape, at, 2));
+        PdInk(@out, Displaylist.DlArg(tape, at, 1), Displaylist.DlArg(tape, at, 2), 0, xform);
         PdVectorPath(tape, from, count, height, @out);
         if (Displaylist.DlArg(tape, at, 0) == Raster.RaEvenodd()) {
             PdOp2(@out, 102, 42);
@@ -1217,11 +1234,11 @@ public static class Pdfdl {
         PdTranslucentClose(@out, opened);
         return 1;
     }
-    internal static int PdSvgText(nome.Port.Cells tape, int at, nome.Port.Cells @out) {
+    internal static int PdSvgText(nome.Port.Cells tape, int at, nome.Port.Cells @out, nome.Port.Cells xform) {
         int op = Displaylist.DlOp(tape, at);
         if (op == 25) {
             PdOp1(@out, 113);
-            PdColour(@out, Displaylist.DlArg(tape, at, 1), 1);
+            PdInk(@out, Displaylist.DlSrgb(), Displaylist.DlArg(tape, at, 1), 1, xform);
             PdVectorNumber(@out, Displaylist.DlArg(tape, at, 2));
             PdSp(@out);
             PdOp1(@out, 119);
@@ -1306,6 +1323,9 @@ public static class Pdfdl {
         return 1;
     }
     public static int PdTaggedOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out, nome.Port.Cells forms, nome.Port.Cells gbytes, int left, nome.Port.Cells widths, nome.Port.Cells tags) {
+        return PdColourOps(tape, height, images, tbase, page, patterns, @out, forms, gbytes, left, widths, tags, nome.Port.NewCells());
+    }
+    public static int PdColourOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out, nome.Port.Cells forms, nome.Port.Cells gbytes, int left, nome.Port.Cells widths, nome.Port.Cells tags, nome.Port.Cells xform) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
         // many the tape holds, because the ones needing a resource are
@@ -1362,11 +1382,11 @@ public static class Pdfdl {
                     PdCtmPop(ctm);
                     wrote += 1;
                 } else {
-                    wrote += PdVector(tape, at, height, @out);
+                    wrote += PdVector(tape, at, height, @out, xform);
                 }
             }
             if ((Displaylist.DlOp(tape, at) >= 25) && (Displaylist.DlOp(tape, at) <= 26)) {
-                PdSvgText(tape, at, @out);
+                PdSvgText(tape, at, @out, xform);
             }
             if (Displaylist.DlOp(tape, at) == 43) {
                 Pdfblend.PbOpen(@out, Displaylist.DlArg(tape, at, 0));
@@ -1410,7 +1430,7 @@ public static class Pdfdl {
             }
             if (Displaylist.DlOp(tape, at) == Displaylist.DlFill()) {
                 int opened = PdTranslucentOpen(@out, Displaylist.DlFillColour(tape, at));
-                PdRgb(@out, Displaylist.DlFillColour(tape, at));
+                PdInk(@out, Displaylist.DlFillSpace(tape, at), Displaylist.DlFillColour(tape, at), 0, xform);
                 int from = Displaylist.DlFillPathAt(tape, at);
                 PdRing(@out, tape, from, height);
                 // §8.5.3.1: `f` fills with the NONZERO winding
@@ -1426,7 +1446,7 @@ public static class Pdfdl {
                 wrote += 1;
             }
             if ((Displaylist.DlOp(tape, at) == Displaylist.DlGlyphs()) || (Displaylist.DlOp(tape, at) == 29)) {
-                wrote += PdText(tape, at, height, left, widths, @out);
+                wrote += PdText(tape, at, height, left, widths, @out, xform);
             }
             if (Displaylist.DlOp(tape, at) == Displaylist.DlImage()) {
                 wrote += PdImage(tape, at, height, images, @out);
@@ -2219,7 +2239,30 @@ public static class Pdfdl {
         nome.Port.CellsPush(@out, 62);
         return 0;
     }
-    internal static int PdFormObject(nome.Port.Cells forms, int k, nome.Port.Cells gbytes, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells tags) {
+    internal static int PdGroupCs(nome.Port.Cells @out, nome.Port.Cells xform) {
+        // `ps-group`'s isolated group, its blending space `/DeviceRGB` --
+        // or, converting (B13), `/DeviceCMYK`: the space its content now is.
+        if (nome.Port.CellsLen(xform) == 0) {
+            return Pdfsvgstate.PsGroup(@out);
+        }
+        nome.Port.Cells g = nome.Port.NewCells();
+        int i = 0;
+        Pdfsvgstate.PsGroup(g);
+        while (i < nome.Port.CellsLen(g)) {
+            if (((i + 2) < nome.Port.CellsLen(g)) && ((nome.Port.CellsAt(g, i) == 82) && ((nome.Port.CellsAt(g, i + 1) == 71) && (nome.Port.CellsAt(g, i + 2) == 66)))) {
+                nome.Port.CellsPush(@out, 67);
+                nome.Port.CellsPush(@out, 77);
+                nome.Port.CellsPush(@out, 89);
+                nome.Port.CellsPush(@out, 75);
+                i += 3;
+            } else {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(g, i));
+                i += 1;
+            }
+        }
+        return 0;
+    }
+    internal static int PdFormObject(nome.Port.Cells forms, int k, nome.Port.Cells gbytes, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells tags, nome.Port.Cells xform) {
         // Form row `k` as a transparency group XObject. Answers its object
         // number. ITS BOX IS ITS PAGE'S and its space is the page's, because
         // `pd-ops` wrote its operators for the page and the identity
@@ -2252,7 +2295,7 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         int value = PdFormAlpha(forms, k);
         if ((value >= 0) && (Blendvalue.BvIsolated(value) == 1)) {
-            Pdfsvgstate.PsGroup(@out);
+            PdGroupCs(@out, xform);
         } else {
             PdNGroup(@out);
         }
@@ -2465,7 +2508,7 @@ public static class Pdfdl {
         }
         return 0;
     }
-    internal static int PdVectorForm(nome.Port.Cells fonts, nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells tape, nome.Port.Cells @out, nome.Port.Cells xref) {
+    internal static int PdVectorForm(nome.Port.Cells fonts, nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells tape, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells xform) {
         nome.Port.Cells body = nome.Port.NewCells();
         int w = PdImageCell(images, id, 2);
         int h = PdImageCell(images, id, 3);
@@ -2476,14 +2519,14 @@ public static class Pdfdl {
         if ((w <= 0) || (h <= 0)) {
             return -1;
         }
-        PdOps(tape, h, images, 0, 0, nome.Port.NewCells(), body, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells());
+        PdColourOps(tape, h, images, 0, 0, nome.Port.NewCells(), body, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells(), nome.Port.NewCells(), xform);
         nome.Port.Cells masks = nome.Port.NewCells();
         nome.Port.Cells extra = nome.Port.NewCells();
         nome.Port.Cells patternRefs = nome.Port.NewCells();
         if (Pdfpattern.PpObjects(tape, xobjects, h, @out, xref, patternRefs) == 0) {
             return -1;
         }
-        Pdfgradient.PgMasks(tape, @out, xref, masks);
+        Pdfgradient.PgColourMasks(tape, @out, xref, masks, xform);
         Pdfsvgstate.PsResources(tape, xobjects, extra);
         int obj = Pdfwrite.PwOpen(@out, xref);
         Pdfwrite.PwDictOpen(@out);
@@ -2542,11 +2585,11 @@ public static class Pdfdl {
         Pdfwrite.PwArrayClose(@out);
         Pdfwrite.PwSpace(@out);
         if ((PdImageCell(images, id, 7) == -2) || (PdImageCell(images, id, 7) == -3)) {
-            Pdfsvgstate.PsGroup(@out);
+            PdGroupCs(@out, xform);
         }
         PdNResources(@out);
         Pdfwrite.PwDictOpen(@out);
-        Pdfgradient.PgResources(tape, masks, extra, @out);
+        Pdfgradient.PgColourResources(tape, masks, extra, @out, xform);
         Pdfpattern.PpResources(patternRefs, @out);
         int ft = 0;
         int hasText = 0;
@@ -2621,7 +2664,7 @@ public static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return obj;
     }
-    internal static int PdXobject(nome.Port.Cells fonts, nome.Port.Cells images, nome.Port.Cells imageData, int id, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells @out, nome.Port.Cells xref) {
+    internal static int PdXobject(nome.Port.Cells fonts, nome.Port.Cells images, nome.Port.Cells imageData, int id, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells xform, int x, int xrgb) {
         // One image's XObject by the writer its kind names. Answers the
         // object number, or -1 for one the writer refuses.
         // 
@@ -2636,16 +2679,26 @@ public static class Pdfdl {
         // naming it with `/SMask`. `none` is an arena this empties to be
         // the mask's absent palette.
         if (PdVectorKind(PdImageCell(images, id, 6)) == 1) {
-            return PdVectorForm(fonts, images, id, xobjects, body, @out, xref);
+            return PdVectorForm(fonts, images, id, xobjects, body, @out, xref, xform);
         }
         int colourSpace = -1;
-        if (PdImageCell(images, id, 5) >= 8) {
+        // B13: under PDF/X-1a an image's profile is not carried -- X-1a has
+        // no ICC-based colour, and the output intent characterises device
+        // CMYK and grey (ISO 15930-4 6.2.4) -- and under X-3 and X-4 an RGB
+        // image with none is sRGB said explicitly (`xrgb`), DeviceRGB being
+        // an RGB output intent's alone.
+        if ((PdImageCell(images, id, 5) >= 8) && (x != 1)) {
             int program = (PdImageCell(images, id, 5) / 8) - 1;
             int space = Filterpdf.FpSpace(imageData, program, PdImageCell(images, id, 4), @out, xref);
             if (space < 0) {
                 return -1;
             }
             colourSpace = -2 - space;
+        }
+        if ((colourSpace == -1) && (xrgb >= 0)) {
+            if ((PdImageCell(images, id, 4) == 3) || (nome.Port.CellsLen(palette) > 0)) {
+                colourSpace = xrgb;
+            }
         }
         if (PdImageCell(images, id, 6) == PdKindJpx()) {
             return Pdfimage.PiJpx(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 12), @out, xref);
@@ -2671,6 +2724,67 @@ public static class Pdfdl {
             return -1;
         }
         return Pdfimage.PiOriented(jpeg, PdImageCell(images, id, 12), @out, xref);
+    }
+    public static int PdTransform(nome.Port.Cells job, nome.Port.Cells xform) {
+        // B13: `nome.cms`'s transform from sRGB to the job's output intent
+        // into `xform`, when the job converts (`jb-converting`); `xform`
+        // stays empty, and every colour is written as before, when it does
+        // not. A job that converts without a profile, or with one nome
+        // cannot convert to, is refused by name -- printing RGB as if it
+        // were the press's CMYK would be the silent repair SPEC 2.3 forbids.
+        nome.Port.CellsDrop(xform, 0);
+        if (Pdfjob.JbConverting(job) == 0) {
+            return 0;
+        }
+        if (Pdfjob.JbHasIntent(job) == 0) {
+            if (Pdfjob.JbPdfx(job) > 0) {
+                throw new System.ArgumentException("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile");
+            }
+            throw new System.ArgumentException("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile");
+        }
+        nome.Port.Cells profile = nome.Port.NewCells();
+        Pdfjob.JbText(job, Pdfjob.JbOutputIntent(), profile);
+        int st = Cms.CmBuild(profile, xform);
+        if (st == Cms.CmNotIcc()) {
+            throw new System.ArgumentException("output-intent-not-icc: the output intent is not an ICC profile");
+        }
+        if (st == Cms.CmNotCmyk()) {
+            throw new System.ArgumentException("output-intent-not-cmyk: the output intent's data colour space is not CMYK");
+        }
+        if (st == Cms.CmNoTable()) {
+            throw new System.ArgumentException("output-intent-no-b2a: the output intent has no B2A0 or B2A1 table");
+        }
+        if (st != Cms.CmOk()) {
+            throw new System.ArgumentException("output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA");
+        }
+        return 1;
+    }
+    internal static int PdXClassic(nome.Port.Cells job) {
+        // 1 under PDF/X-1a:2003 or PDF/X-3:2003, which are PDF 1.4 files
+        // (ISO 15930-4 and -6 6.1): a cross-reference table, no object or
+        // cross-reference stream -- PDF/A-1's file structure.
+        int x = Pdfjob.JbPdfx(job);
+        if ((x == 1) || (x == 3)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int PdTrimBox(nome.Port.Cells @out, nome.Port.Cells sizes, int q) {
+        // PDF/X's TrimBox (ISO 15930-4 6.1.1, -7 6.2.1: every page shall
+        // have a TrimBox or an ArtBox): the page box, which is the finished
+        // page when nothing bleeds -- an imposed or bleeding job is refused
+        // before this (`pdfx-imposition`).
+        Colourwords.XwWrite(@out, Colourwords.XwTrimKey());
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, q * PdSizeStride()));
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (q * PdSizeStride()) + 1));
+        Pdfwrite.PwArrayClose(@out);
+        Pdfwrite.PwSpace(@out);
+        return 0;
     }
     internal static int PdPdfa1() {
         // 1 under a PDF/A-1 claim (B4: CIDSet, a classic table).
@@ -3239,6 +3353,31 @@ public static class Pdfdl {
                 throw new System.ArgumentException("factur-x-needs-invoice-xml");
             }
         }
+        // B13: what a PDF/X claim forbids of the job, before anything is
+        // written (ISO 15930-4/-6/-7 6.x): no encryption, no embedded files,
+        // no interactive form; one claim at a time here -- a combined PDF/A
+        // or PDF/UA claim is not written yet; and one finished page a page.
+        int x = Pdfjob.JbPdfx(job);
+        if (x > 0) {
+            if (crypt == 1) {
+                throw new System.ArgumentException("encryption-pdfx: PDF/X forbids encryption");
+            }
+            if (Pdfjob.JbAttachments(job) > 0) {
+                throw new System.ArgumentException("attachments-pdfx: PDF/X cannot carry embedded files");
+            }
+            if ((part > 0) || (Conform.CnUa(Settings.SkClaim()) == 1)) {
+                throw new System.ArgumentException("pdfx-combined-claim: nome writes PDF/X alone, without PDF/A or PDF/UA");
+            }
+            if (Settings.SkFormsOn() == 1) {
+                throw new System.ArgumentException("pdfx-forms: PDF/X forbids interactive form fields");
+            }
+            if (Settings.SkOf(Settings.SkUp()) > 1) {
+                throw new System.ArgumentException("pdfx-imposition: nome's PDF/X has one page box a page");
+            }
+            if ((Pdfjob.JbPacked(job) == 1) && (x < 4)) {
+                throw new System.ArgumentException("object-streams-pdfx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no object streams");
+            }
+        }
         return 0;
     }
     internal static int PdAttach(nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells job, nome.Port.Cells meta, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells arefs) {
@@ -3660,6 +3799,9 @@ public static class Pdfdl {
             Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (q * PdSizeStride()) + 1));
             Pdfwrite.PwArrayClose(@out);
             Pdfwrite.PwSpace(@out);
+            if (Pdfjob.JbPdfx(job) > 0) {
+                PdTrimBox(@out, sizes, q);
+            }
             if (nome.Port.CellsLen(mapping) == 0) {
                 PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst);
             } else {
@@ -3725,7 +3867,7 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwRef(@out, tree);
         Pdfwrite.PwSpace(@out);
-        Pdfprofile.PmCatalog(@out, metadata, meta, preferences);
+        Pdfprofile.PmCatalogJob(@out, metadata, meta, preferences, job);
         Extensionpdf.XpCatalog(@out, preferences);
         Pdfattach.PaCatalog(@out, job, arefs);
         if (Pdfjob.JbEncrypting(job) == 1) {
@@ -3780,7 +3922,11 @@ public static class Pdfdl {
             Pdfcrypt.PcPass(@out, xref, cst);
             encrypt = Pdfcrypt.PcDict(@out, xref, cst);
         }
-        if (PdPdfa1() == 1) {
+        // B13: PDF/X-4 is bounded by PDF 1.6 (ISO 15930-7 6.1.2).
+        if (Pdfjob.JbPdfx(job) == 4) {
+            nome.Port.CellsSet(@out, 7, 54);
+        }
+        if ((PdPdfa1() == 1) || (PdXClassic(job) == 1)) {
             int a1At = Pdfwrite.PwXref(@out, xref);
             // and a PDF 1.4 header: `%PDF-1.7` becomes `%PDF-1.4`, one byte.
             nome.Port.CellsSet(@out, 7, 52);
@@ -3902,6 +4048,8 @@ public static class Pdfdl {
         // A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since
         // a document of no pages refused here has already written them.
         int n = PdPages(index);
+        nome.Port.Cells xform = nome.Port.NewCells();
+        int xrgb = -1;
         if (n <= 0) {
             return -1;
         }
@@ -3910,6 +4058,24 @@ public static class Pdfdl {
             taggedOutput = 1;
         }
         Sheetplan.IpCheck(Settings.SkOf(Settings.SkMode()), Settings.SkOf(Settings.SkUp()), taggedOutput);
+        // B13: the vector pictures' colour is converted as the pages' was,
+        // and under PDF/X-3 and -4 an RGB picture is the pinned sRGB profile's.
+        PdTransform(job, xform);
+        if ((Pdfjob.JbPdfx(job) >= 3) && (nome.Port.CellsLen(images) > 0)) {
+            nome.Port.Cells icc = nome.Port.NewCells();
+            int ii = 0;
+            while (ii < 3024) {
+                nome.Port.CellsPush(icc, Profilewords.PxIcc[ii]);
+                ii += 1;
+            }
+            Deflate.DzZlib(icc, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            xrgb = Pdfwrite.PwOpen(@out, xref);
+            Profilewords.PxWrite(@out, Profilewords.PxIccDict());
+            Pdfwrite.PwInt(@out, nome.Port.CellsLen(zout));
+            Profilewords.PxWrite(@out, Profilewords.PxFilter());
+            Pdfwrite.PwStream(@out, zout);
+            Pdfwrite.PwClose(@out);
+        }
         // THEN THE IMAGES, one XObject each for every drawable one, and
         // for the same reason as the font: a page names them, so they come
         // first and nothing refers forward. `xobjects` collects each id
@@ -3936,7 +4102,7 @@ public static class Pdfdl {
                         PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
                         PdCopy(zout, imgbytes, PdImageCell(images, id, 10), PdImageCell(images, id, 11));
                     }
-                    int obj = PdXobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, @out, xref);
+                    int obj = PdXobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, @out, xref, xform, Pdfjob.JbPdfx(job), xrgb);
                     // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                     // is a component count with no colour space -- and
                     // `pd-ops` asked `pd-drawable`, which cannot see
@@ -3973,7 +4139,7 @@ public static class Pdfdl {
         int ffirst = -1;
         int gk = 0;
         while (gk < groups) {
-            int fobj = PdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags);
+            int fobj = PdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform);
             if (ffirst < 0) {
                 ffirst = fobj;
             }
@@ -3990,6 +4156,67 @@ public static class Pdfdl {
     public static int PdDocumentBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells preferences) {
         return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, nome.Port.NewCells(), nome.Port.NewCells());
     }
+    internal static int PdXPreflight(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells meta, nome.Port.Cells alphas, nome.Port.Cells forms, nome.Port.Cells images, nome.Port.Cells imgbytes, nome.Port.Cells job) {
+        // B13: what a PDF/X claim forbids of the DOCUMENT, by name, before
+        // a byte is written (ISO 15930-4/-6/-7): transparency in X-1a and
+        // X-3 (PDF 1.4 has it, PDF/X-1a:2003 and -3:2003 do not allow it),
+        // JPEG 2000 there too (PDF 1.5's), interpolated images, an RGB image
+        // under X-1a (an image keeps its own space, and X-1a has no RGB),
+        // and dates: Info's CreationDate and ModDate are required, and nome
+        // reads no clock -- `dcterms.created` and `dcterms.modified` say them.
+        int x = Pdfjob.JbPdfx(job);
+        int transparency = 0;
+        int a = 0;
+        int im = 0;
+        Pdfprofile.PmCollect(nodes, attrs, text, meta);
+        if ((Pdfprofile.PmLen(meta, 3) == 0) || (Pdfprofile.PmLen(meta, 4) == 0)) {
+            throw new System.ArgumentException("pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified");
+        }
+        if ((Pdfprofile.PmDate(meta, 3) == 0) || (Pdfprofile.PmDate(meta, 4) == 0)) {
+            throw new System.ArgumentException("PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
+        }
+        while (a < nome.Port.CellsLen(alphas)) {
+            if (nome.Port.CellsAt(alphas, a) < 255) {
+                transparency = 1;
+            }
+            a += 1;
+        }
+        if (nome.Port.CellsLen(forms) > 0) {
+            transparency = 1;
+        }
+        while (im < (nome.Port.CellsLen(images) / PdImageStride())) {
+            if (PdVectorKind(PdImageCell(images, im, 6)) == 1) {
+                nome.Port.Cells vectorTape = nome.Port.NewCells();
+                if ((PdImageCell(images, im, 7) == -2) || (PdImageCell(images, im, 7) == -3)) {
+                    transparency = 1;
+                }
+                PdCopy(vectorTape, imgbytes, PdImageCell(images, im, 0), PdImageCell(images, im, 1));
+                if (Pdfgradient.PgTransparent(vectorTape) == 1) {
+                    transparency = 1;
+                }
+            } else {
+                if (PdImageCell(images, im, 11) > 0) {
+                    transparency = 1;
+                }
+                if (PdImageSampling(images, im) == 2) {
+                    throw new System.ArgumentException("pdfx-interpolation: PDF/X forbids image interpolation");
+                }
+                if (x == 1) {
+                    if ((PdImageCell(images, im, 4) == 3) || (PdImageCell(images, im, 9) > 0)) {
+                        throw new System.ArgumentException("pdfx-1a-rgb-image: PDF/X-1a forbids RGB images; give it as CMYK or grey, or claim PDF/X-4");
+                    }
+                }
+            }
+            if ((PdImageCell(images, im, 6) == PdKindJpx()) && (x < 4)) {
+                throw new System.ArgumentException("pdfx-jpx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no JPXDecode");
+            }
+            im += 1;
+        }
+        if ((transparency == 1) && (x < 4)) {
+            throw new System.ArgumentException("pdfx-transparency: PDF/X-1a and PDF/X-3 forbid transparency; claim PDF/X-4");
+        }
+        return 0;
+    }
     public static int PdFormsDocumentBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job) {
         PdJobCheck(job);
         nome.Port.Cells meta = nome.Port.NewCells();
@@ -3997,6 +4224,9 @@ public static class Pdfdl {
         int cmyk = 0;
         int a = 0;
         int im = 0;
+        if (Pdfjob.JbPdfx(job) > 0) {
+            PdXPreflight(nodes, attrs, text, meta, alphas, forms, images, imgbytes, job);
+        }
         if (Settings.SkClaim() > 0) {
             Pdfprofile.PmCollect(nodes, attrs, text, meta);
             while (a < nome.Port.CellsLen(alphas)) {
@@ -4040,7 +4270,46 @@ public static class Pdfdl {
             Pdfprofile.PmRefuse(Pdfprofile.PmIssue(Settings.SkClaim(), meta, tags, transparency, cmyk));
         }
         int metadata = Pdfprofile.PmWrite(@out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job);
-        return PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job);
+        nome.Port.Cells kept = nome.Port.NewCells();
+        int keptN = PdXAnnots(annots, job, kept);
+        int root = PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job);
+        if (keptN < 0) {
+            return -1;
+        }
+        // B13: the finished file asked once more, of its bytes (`nome.pdfxcheck`).
+        if ((root >= 0) && (Pdfjob.JbPdfx(job) > 0)) {
+            int found = Pdfxcheck.XcCheck(@out, Pdfjob.JbPdfx(job));
+            if (found == Pdfxcheck.XcRgbName()) {
+                throw new System.ArgumentException("pdfx-device-rgb: this PDF/X file would name an RGB colour space nome did not convert");
+            }
+            if (found == Pdfxcheck.XcRgbOperator()) {
+                throw new System.ArgumentException("pdfx-device-rgb: this PDF/X file would paint an RGB colour nome did not convert");
+            }
+            if (found == Pdfxcheck.XcIcc1a()) {
+                throw new System.ArgumentException("pdfx-1a-icc: PDF/X-1a forbids ICC-based colour");
+            }
+            if (found != Pdfxcheck.XcClean()) {
+                throw new System.ArgumentException("pdfx-unreadable: nome could not read back its own PDF/X file");
+            }
+        }
+        return root;
+    }
+    internal static int PdXAnnots(nome.Port.Cells annots, nome.Port.Cells job, nome.Port.Cells kept) {
+        // The annotations to write, into `kept`: all of them, or under
+        // PDF/X none. A PDF/X file carries no link annotation: a press does
+        // not follow a link, and ISO 15930-7 6.4.1 forbids an annotation
+        // inside the TrimBox or BleedBox but for PrinterMark and TrapNet.
+        // The text and the outline stay; what is dropped prints nothing.
+        nome.Port.CellsDrop(kept, 0);
+        if (Pdfjob.JbPdfx(job) > 0) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.CellsLen(annots)) {
+            nome.Port.CellsPush(kept, nome.Port.CellsAt(annots, i));
+            i += 1;
+        }
+        return 0;
     }
     public static int PdBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes) {
         return PdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, nome.Port.NewCells());

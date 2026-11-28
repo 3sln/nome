@@ -761,6 +761,14 @@ impl Config {
             relationship.as_bytes(), description.as_bytes(), modified.as_bytes());
     }
 
+    /// The ICC profile of the press the PDF is for (B13): a CMYK output profile
+    /// the file embeds as its PDF/X output intent and converts sRGB colour to,
+    /// with `setting("pdf-x", "PDF/X-4")` or `setting("color-conversion",
+    /// "cmyk")`. nome ships no press profile; see docs/settings.md.
+    pub fn output_intent(&mut self, profile: &[u8]) {
+        crate::nome::pdfjob::jb_intent(&mut self.job, profile);
+    }
+
     /// What this config says a setting is, or the port's answer when it says
     /// nothing. WORTH EXPOSING because a spelling that parsed to the wrong number
     /// is otherwise invisible until something reads the setting -- and nothing does

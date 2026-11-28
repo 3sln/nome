@@ -6,6 +6,7 @@ use crate::nome::border::*;
 use crate::nome::borderimage::*;
 use crate::nome::clip::*;
 use crate::nome::clipeffect::*;
+use crate::nome::cmyk::*;
 use crate::nome::displaylist::*;
 use crate::nome::ellipsis::*;
 use crate::nome::filtervalue::*;
@@ -516,7 +517,7 @@ pub(crate) fn db_wave(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32,
     }
     return 2 * (steps + 1);
 }
-pub(crate) fn db_stroke(runs: &mut crate::port::Cells, r: i32, x: i32, y: i32, space: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_stroke(runs: &mut crate::port::Cells, r: i32, x: i32, y: i32, space0: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // The decoration stroke at `r` in the run arena, moved by (x, y)
     // onto the page and drawn in its STYLE (D933): `solid` a filled
     // rectangle, `dotted` and `dashed` the runs of marks a border side
@@ -530,6 +531,9 @@ pub(crate) fn db_stroke(runs: &mut crate::port::Cells, r: i32, x: i32, y: i32, s
     let sh: i32 = crate::port::cells_at(runs, r + 4);
     let colour: i32 = crate::port::cells_at(runs, r + 5);
     let style: i32 = crate::port::cells_at(runs, r + 6);
+    let space: i32 = cy_keep(space0, colour);
+    // B13: the box's text ink only where the stroke IS
+    // its text's colour (`currentcolor`, the initial value).
     if style == dk_wavy() {
         db_wave(quad, sx, sy, sw, sh);
         dl_put_fill(tape, ra_nonzero(), space, colour, quad);
@@ -1204,7 +1208,7 @@ pub fn db_text_copies(src: &mut crate::port::Cells, dx: i32, dy: i32, color: i32
                 g += 1;
             }
             if op == dl_glyphs() {
-                dl_put_glyphs(out, dl_glyph_font(src, at), dl_glyph_size(src, at), dl_glyph_space(src, at), color, glyphs);
+                dl_put_glyphs(out, dl_glyph_font(src, at), dl_glyph_size(src, at), cy_keep(dl_glyph_space(src, at), color), color, glyphs);
             } else {
                 crate::port::cells_drop(actual, 0);
                 let afrom: i32 = dl_actual_at(src, at);

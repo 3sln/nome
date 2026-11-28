@@ -1,0 +1,1 @@
+1027 documents (test/**/*.html), driver-go --stage=render, base vs head: 1027 byte-identical, 0 differ

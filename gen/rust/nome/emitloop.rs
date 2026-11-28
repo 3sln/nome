@@ -897,6 +897,9 @@ pub fn ep_lower_page(mut tape: &mut crate::port::Cells, radii: &mut crate::port:
     return svg;
 }
 pub fn ep_pages_fields(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut fields: &mut crate::port::Cells) -> i32 {
+    return ep_pages_colour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, &mut crate::port::Cells::new());
+}
+pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut fields: &mut crate::port::Cells, mut xform: &mut crate::port::Cells) -> i32 {
     // Every page's display list as a content stream: the area moved
     // right by the left margin ahead of the page's operators (D959),
     // flipped against the box less the top margin, one entry of
@@ -1009,7 +1012,7 @@ pub fn ep_pages_fields(steps: &mut crate::port::Cells, colours: &mut crate::port
         if af_widgets(fields) > 0 {
             ep_form_split(tape, fields, radii, pg, subs, sidx);
         }
-        pd_tagged_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, ep_page_geo(geo, prog, pg, pcx_geo_area_left()), kseen, tags);
+        pd_colour_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, ep_page_geo(geo, prog, pg, pcx_geo_area_left()), kseen, tags, xform);
         if crate::port::cells_len(sidx) > 0 {
             ep_form_aps(subs, sidx, radii, imgrows, bgbase, pg, ep_page_geo(geo, prog, pg, pcx_geo_area_left()), patterns, gforms, gbytes, kseen, fields);
         }

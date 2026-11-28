@@ -9,6 +9,7 @@ import (
 	"nome/borderimagevalue"
 	"nome/boxtree"
 	"nome/clip"
+	"nome/cmyk"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/display"
@@ -82,6 +83,7 @@ func PfColour(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells, op
 	var g int32 = port.CellsAt(out, 1)
 	var b int32 = port.CellsAt(out, 2)
 	var a int32 = (port.CellsAt(out, 3) * 255) / cssvalues.AlphaOne()
+	var space int32 = cmyk.CyOfCells(out, 0)
 	port.CellsDrop(out, 0)
 	if a <= 0 {
 		return 0
@@ -96,11 +98,26 @@ func PfColour(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells, op
 		a -= 256
 	}
 	port.CellsPush(out, ((a*16777216)+(r*65536))+((g*256)+b))
+	// B13: a device-cmyk() colour's ink as the second cell
+	// (`nome.cmyk`), which `pf-space` reads; sRGB has none.
+	if space > 0 {
+		port.CellsPush(out, space)
+	}
 	return 1
 }
 
+func PfSpace(out *port.Cells) int32 {
+	outV := out.V
+	// The display-list space of `pf-colour`'s answer: a device-cmyk()
+	// ink (`nome.cmyk`) or `dl-srgb`.
+	if int32(len(outV)) >= 2 {
+		return outV[1]
+	}
+	return displaylist.DlSrgb()
+}
+
 func PfMemoStride() int32 {
-	return 3
+	return 4
 }
 
 func pfColourState(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, out *port.Cells, memo *port.Cells, el int32, slot int32) int32 {
@@ -125,6 +142,9 @@ func pfColourState(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cell
 			var known int32 = port.CellsAt(memo, key)
 			if known == 1 {
 				port.CellsPush(out, port.CellsAt(memo, key+1))
+				if port.CellsAt(memo, key+3) > 0 {
+					port.CellsPush(out, port.CellsAt(memo, key+3))
+				}
 			}
 			return known
 		}
@@ -132,6 +152,7 @@ func pfColourState(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cell
 	var kind int32 = usedtext.UtColourWord(t, rows, toks, prog, ops, stack, ctx, out, el, slot)
 	var st int32 = 2
 	var word int32 = 0
+	var ink int32 = 0
 	if kind == cssvalues.CkCurrent() {
 		st = 3
 	}
@@ -149,6 +170,7 @@ func pfColourState(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cell
 					a -= 256
 				}
 				word = ((a * 16777216) + (r * 65536)) + ((g * 256) + b)
+				ink = cmyk.CyOfCells(out, 0)
 				st = 1
 			}
 		}
@@ -156,11 +178,15 @@ func pfColourState(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cell
 	port.CellsDrop(out, 0)
 	if st == 1 {
 		port.CellsPush(out, word)
+		if ink > 0 {
+			port.CellsPush(out, ink)
+		}
 	}
 	if span > 0 {
 		port.CellsSet(memo, key, st)
 		port.CellsSet(memo, key+1, word)
 		port.CellsSet(memo, key+2, span)
+		port.CellsSet(memo, key+3, ink)
 	}
 	return st
 }
@@ -374,7 +400,7 @@ func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 		}
 		if shown == 1 {
 			if PfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, usedtext.UsBackgroundColor()) == 1 {
-				space = displaylist.DlSrgb()
+				space = PfSpace(col)
 				word = port.CellsAt(col, 0)
 			}
 		}
@@ -486,7 +512,7 @@ func PfBorders(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 				style = usedtext.UtBorderStyle(t, rows, el, styleSlot)
 				width = usedlen.UlLineWidth(t, rows, lens, el, widthK, styleSlot)
 				if PfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, colourSlot) == 1 {
-					space = displaylist.DlSrgb()
+					space = PfSpace(col)
 					word = port.CellsAt(col, 0)
 				}
 			}

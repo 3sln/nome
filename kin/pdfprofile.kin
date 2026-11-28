@@ -36,6 +36,11 @@
                                    pw-hex-string pw-objects pw-xref]]
             [nome.deflate :refer [dz-zlib]]
             [nome.pdfattach :refer [pa-xmp]]
+            [nome.pdfjob :refer [jb-pdfx jb-text jb-output-intent jb-output-condition]]
+            [nome.colourwords :refer [xw-write xw-xmp-x-start xw-xmp-x1a xw-xmp-x3 xw-xmp-x4 xw-xmp-trapped
+                                      xw-xmp-doc-start xw-xmp-doc-end xw-icc-cmyk xw-intent-x xw-intent-info
+                                      xw-intent-profile xw-version-key xw-conformance-key xw-trapped
+                                      xw-v-x1a xw-v-x3 xw-v-x4]]
             [kin.lang :refer [defn declarefn return let set while if do comment panic
                               + - * quot rem < > <= >= == != and or]]))
 
@@ -196,6 +201,8 @@
   (return 0))
 
 (declarefn pm-xmp-job)
+(declarefn pm-xmp-pdfx)
+(declarefn pm-id)
 
 (defn ^:pub ^I32 pm-xmp [^:mut ^Cells out ^Cells meta ^I32 claim]
   (return (pm-xmp-job out meta claim (new-cells))))
@@ -226,7 +233,37 @@
           (if (> (cn-part claim) 0) (set ua-schema 1))))
     (if (== (pa-xmp out job ua-schema) 0)
       (if (== ua-schema 1) (px-write out (px-xml-ua-schema)))))
+  (pm-xmp-pdfx out meta (jb-pdfx job))
   (px-write out (px-packet-end))
+  (return 0))
+
+(defn ^I32 pm-hex-digit [^:mut ^Cells out ^I32 v]
+  (if (< v 10) (cells-push out (+ 48 v)) (cells-push out (+ 87 v)))
+  (return 0))
+
+(defn ^:pub ^I32 pm-xmp-pdfx [^:mut ^Cells out ^Cells meta ^I32 x]
+  (comment "B13: PDF/X's identification in its own `rdf:Description` --")
+  (comment "`pdfx:GTS_PDFXVersion` (and X-1a's `GTS_PDFXConformance`) for")
+  (comment "PDF/X-1a:2003 and PDF/X-3:2003 (ISO 15930-4 and -6 Annex),")
+  (comment "`pdfxid:GTS_PDFXVersion` for PDF/X-4 (ISO 15930-7 6.7.6), with")
+  (comment "the `pdf:Trapped` that must match Info's and X-4's xmpMM")
+  (comment "document identity -- a fingerprint of the metadata, since nome")
+  (comment "reads no clock and no random source for it.")
+  (if (== x 0) (return 0))
+  (xw-write out (xw-xmp-x-start))
+  (if (== x 1) (xw-write out (xw-xmp-x1a)))
+  (if (== x 3) (xw-write out (xw-xmp-x3)))
+  (if (== x 4) (xw-write out (xw-xmp-x4)))
+  (xw-write out (xw-xmp-trapped))
+  (if (== x 4)
+    (let [^Cells id (new-cells) ^:mut ^I32 i 0]
+      (pm-id meta id)
+      (xw-write out (xw-xmp-doc-start))
+      (while (< i 16)
+        (do (if (or (== i 4) (or (== i 6) (or (== i 8) (== i 10)))) (cells-push out 45))
+            (pm-hex-digit out (quot (cells-at id i) 16)) (pm-hex-digit out (rem (cells-at id i) 16))
+            (set i (+ i 1))))
+      (xw-write out (xw-xmp-doc-end))))
   (return 0))
 
 (defn ^I32 pm-info-string [^:mut ^Cells out ^Cells meta ^I32 field]
@@ -244,12 +281,44 @@
     (let [^I32 date-len (cells-len date)] (st-string out date 0 date-len)))
   (return 0))
 
+(defn ^I32 pm-literal [^:mut ^Cells out ^Cells text]
+  (comment "Printable ASCII (`jb-set` checked it) as a PDF literal string,")
+  (comment "its backslash and parentheses escaped (ISO 32000-1 7.3.4.2).")
+  (cells-push out 40)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len text))
+      (do (let [^I32 c (cells-at text i)]
+            (if (or (== c 92) (or (== c 40) (== c 41))) (cells-push out 92))
+            (cells-push out c))
+          (set i (+ i 1)))))
+  (cells-push out 41)
+  (return 0))
+
 (defn ^:pub ^I32 pm-write [^:mut ^Cells out ^:mut ^Cells xref ^Cells meta
                           ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
                           ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks
                           ^Cells job]
-  (let [^I32 claim (sk-claim) ^Cells packet (new-cells)]
-    (if (== claim 0) (return -1))
+  (let [^I32 claim (sk-claim) ^Cells packet (new-cells) ^I32 x (jb-pdfx job)]
+    (if (and (== claim 0) (== x 0)) (return -1))
+    (comment "B13: PDF/X's output intent is the job's CMYK profile, in the")
+    (comment "same two objects and the same place as PDF/A's sRGB one, so the")
+    (comment "catalog finds it where it finds that (`pm-catalog-job`).")
+    (if (> x 0)
+      (let [^Cells icc (new-cells) ^Cells cond (new-cells)]
+        (jb-text job (jb-output-intent) icc)
+        (if (== (jb-text job (jb-output-condition) cond) 0)
+          (do (cells-push cond 67) (cells-push cond 117) (cells-push cond 115) (cells-push cond 116)
+              (cells-push cond 111) (cells-push cond 109)))
+        (dz-zlib icc zout ztmp zst zhead zprev zbest ztoks)
+        (let [^I32 profile (pw-open out xref)]
+          (xw-write out (xw-icc-cmyk)) (pw-int out (cells-len zout))
+          (px-write out (px-filter)) (pw-stream out zout) (pw-close out)
+          (pw-open out xref) (xw-write out (xw-intent-x))
+          (pm-literal out cond)
+          (xw-write out (xw-intent-info))
+          (pm-literal out cond)
+          (xw-write out (xw-intent-profile)) (pw-ref out profile)
+          (px-write out (px-dict-end)) (pw-close out))))
     (if (> (cn-part claim) 0)
       (let [^Cells icc (new-cells) ^:mut ^I32 i 0]
         (while (< i (px-icc-len 0))
@@ -265,6 +334,13 @@
     (px-write out (px-author-key)) (pm-info-string out meta 1)
     (if (> (pm-len meta 3) 0) (do (px-write out (px-created-key)) (pm-pdf-date out meta 3)))
     (if (> (pm-len meta 4) 0) (do (px-write out (px-modified-key)) (pm-pdf-date out meta 4)))
+    (if (> x 0)
+      (do (xw-write out (xw-version-key))
+          (if (== x 1) (xw-write out (xw-v-x1a)))
+          (if (== x 3) (xw-write out (xw-v-x3)))
+          (if (== x 4) (xw-write out (xw-v-x4)))
+          (if (== x 1) (do (xw-write out (xw-conformance-key)) (xw-write out (xw-v-x1a))))
+          (xw-write out (xw-trapped))))
     (px-write out (px-dict-end)) (pw-close out)
     (pm-xmp-job packet meta claim job)
     (let [^I32 metadata (pw-open out xref)]
@@ -272,10 +348,14 @@
       (px-write out (px-dict-end)) (pw-stream out packet) (pw-close out)
       (return metadata))))
 
+(declarefn pm-catalog-job)
 (defn ^:pub ^I32 pm-catalog [^:mut ^Cells out ^I32 metadata ^Cells meta ^Cells preferences]
+  (return (pm-catalog-job out metadata meta preferences (new-cells))))
+
+(defn ^:pub ^I32 pm-catalog-job [^:mut ^Cells out ^I32 metadata ^Cells meta ^Cells preferences ^Cells job]
   (if (< metadata 0) (return 0))
   (px-write out (px-metadata-key)) (pw-ref out metadata)
-  (if (> (cn-part (sk-claim)) 0)
+  (if (or (> (cn-part (sk-claim)) 0) (> (jb-pdfx job) 0))
     (do (px-write out (px-intent-key)) (pw-ref out (- metadata 2)) (cells-push out 93)))
   (if (and (== (cn-ua (sk-claim)) 1) (== (xp-viewers preferences) 0)) (px-write out (px-viewer-title)))
   (if (> (pm-len meta 2) 0)

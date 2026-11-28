@@ -957,6 +957,10 @@ func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *p
 }
 
 func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells) int32 {
+	return EpPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, port.NewCells())
+}
+
+func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells) int32 {
 	// Every page's display list as a content stream: the area moved
 	// right by the left margin ahead of the page's operators (D959),
 	// flipped against the box less the top margin, one entry of
@@ -1069,7 +1073,7 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 		if acroform.AfWidgets(fields) > 0 {
 			EpFormSplit(tape, fields, radii, pg, subs, sidx)
 		}
-		pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen, tags)
+		pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen, tags, xform)
 		if port.CellsLen(sidx) > 0 {
 			EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), patterns, gforms, gbytes, kseen, fields)
 		}

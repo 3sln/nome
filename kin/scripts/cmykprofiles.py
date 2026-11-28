@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""Build the CMYK output profiles `bb cms` converts through (B13, P5.7).
+
+    python3 kin/scripts/cmykprofiles.py          writes test/icc/cmyk-*.icc
+    python3 kin/scripts/cmykprofiles.py --check  exits 1 when a file differs
+
+BUILT, NOT COPIED, for test/icc/README.md's reason: every real press profile
+belongs to somebody (FOGRA/ECI, IDEAlliance, a vendor), and a fixture whose
+licence is ours is one the repository can carry. The printer they describe is
+an invented, smooth one -- a subtractive model with a black that darkens
+everything and a little dot gain -- because what `bb cms` tests is that nome
+EVALUATES a profile the way ICC.1:2010 says (and Little CMS agrees), not that
+the profile is a good press.
+
+Four files, one per table type nome reads on the way out:
+
+  cmyk-lut16.icc  v2.1, Lab PCS, `mft2` A2B0/A2B1/B2A0/B2A1 (legacy 16-bit Lab)
+  cmyk-lut8.icc   v2.1, Lab PCS, `mft1` B2A0/B2A1 and A2B0 (8-bit Lab)
+  cmyk-mab.icc    v4.3, Lab PCS, `mBA ` B2A0/B2A1 (B curves, matrix, M curves,
+                  CLUT, A curves) and `mAB ` A2B0/A2B1
+  cmyk-xyz16.icc  v2.1, XYZ PCS, `mft2` with a non-identity matrix
+"""
+import math
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+D50 = (0.9642, 1.0, 0.8249)
+
+
+def s15(v):
+    return struct.pack('>i', int(round(v * 65536)))
+
+
+def u16(v):
+    return struct.pack('>H', max(0, min(65535, int(round(v)))))
+
+
+def clamp(v, lo=0.0, hi=1.0):
+    return lo if v < lo else hi if v > hi else v
+
+
+# ------------------------------------------------------------- the printer
+
+def cmyk_to_xyz(c, m, y, k):
+    """A smooth invented press: dot gain on each ink, subtractive mixing,
+    a paper white a little warmer than D50, black that is not quite black."""
+    def gain(t):
+        return t + 0.12 * t * (1 - t)
+    c, m, y, k = gain(c), gain(m), gain(y), gain(k)
+    r = (1 - 0.92 * c) * (1 - 0.06 * m) * (1 - 0.02 * y)
+    g = (1 - 0.18 * c) * (1 - 0.90 * m) * (1 - 0.08 * y)
+    b = (1 - 0.10 * c) * (1 - 0.22 * m) * (1 - 0.88 * y)
+    shade = 1 - 0.95 * k
+    r, g, b = r * shade, g * shade, b * shade
+    # a linear-light reflectance triple through D50-adapted sRGB primaries
+    x = 0.4360 * r + 0.3851 * g + 0.1431 * b
+    yy = 0.2225 * r + 0.7169 * g + 0.0606 * b
+    z = 0.0139 * r + 0.0971 * g + 0.7141 * b
+    paper = (0.97, 0.98, 0.93)
+    return (x * paper[0] + 0.004, yy * paper[1] + 0.004, z * paper[2] + 0.004)
+
+
+def xyz_to_lab(x, y, z):
+    def f(t):
+        return t ** (1 / 3) if t > 216 / 24389 else (24389 / 27 * t + 16) / 116
+    fx, fy, fz = f(x / D50[0]), f(y / D50[1]), f(z / D50[2])
+    return (116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
+
+
+def lab_to_xyz(L, a, b):
+    fy = (L + 16) / 116
+    fx = fy + a / 500
+    fz = fy - b / 200
+
+    def finv(t):
+        return t ** 3 if t ** 3 > 216 / 24389 else (116 * t - 16) / (24389 / 27)
+    return (finv(fx) * D50[0], finv(fy) * D50[1], finv(fz) * D50[2])
+
+
+def xyz_to_cmyk(x, y, z):
+    """Not the inverse of the press -- a plausible separation with grey
+    component replacement, which is all a B2A table has to be."""
+    r = 3.1339 * x - 1.6170 * y - 0.4906 * z
+    g = -0.9785 * x + 1.9160 * y + 0.0334 * z
+    b = 0.0720 * x - 0.2290 * y + 1.4057 * z
+    r, g, b = clamp(r), clamp(g), clamp(b)
+    r, g, b = r ** (1 / 2.2), g ** (1 / 2.2), b ** (1 / 2.2)
+    c, m, yy = 1 - r, 1 - g, 1 - b
+    k = min(c, m, yy) * 0.85
+    if k < 1:
+        c, m, yy = (c - k) / (1 - k), (m - k) / (1 - k), (yy - k) / (1 - k)
+    return (clamp(c), clamp(m), clamp(yy), clamp(k))
+
+
+# ------------------------------------------------------- PCS encodings
+
+def lab16_legacy(L, a, b):
+    """ICC.1:2001 / lut16Type: L 0..100 -> 0..0xFF00, a b -128..127.996 with 0x8000 = 0."""
+    return (clamp(L / 100) * 0xFF00, clamp((a + 128) / 255.99609375) * 0xFFFF,
+            clamp((b + 128) / 255.99609375) * 0xFFFF)
+
+
+def lab_from16_legacy(v):
+    return (v[0] / 0xFF00 * 100, v[1] / 0xFFFF * 255.99609375 - 128, v[2] / 0xFFFF * 255.99609375 - 128)
+
+
+def lab8(L, a, b):
+    return (clamp(L / 100) * 255, clamp((a + 128) / 255) * 255, clamp((b + 128) / 255) * 255)
+
+
+def lab_from8(v):
+    return (v[0] / 255 * 100, v[1] - 128, v[2] - 128)
+
+
+def lab_v4(L, a, b):
+    return (clamp(L / 100), clamp((a + 128) / 255), clamp((b + 128) / 255))
+
+
+def lab_from_v4(v):
+    return (v[0] * 100, v[1] * 255 - 128, v[2] * 255 - 128)
+
+
+# ------------------------------------------------------------- tags
+
+def pad4(b):
+    return b + b'\0' * ((-len(b)) % 4)
+
+
+def xyz_tag(x, y, z):
+    return b'XYZ \0\0\0\0' + s15(x) + s15(y) + s15(z)
+
+
+def desc_tag(text):
+    t = text.encode('ascii') + b'\0'
+    return b'desc\0\0\0\0' + struct.pack('>I', len(t)) + t + b'\0' * 12 + b'\0' * 67
+
+
+def mluc_tag(text):
+    t = text.encode('utf-16-be')
+    return b'mluc\0\0\0\0' + struct.pack('>II', 1, 12) + b'enUS' + struct.pack('>II', len(t), 28) + t
+
+
+def text_tag(text):
+    return b'text\0\0\0\0' + text.encode('ascii') + b'\0'
+
+
+def grid_points(n, dims):
+    """Every grid point, the FIRST input varying slowest (ICC.1:2010 10.8)."""
+    if dims == 0:
+        yield ()
+        return
+    for i in range(n):
+        for rest in grid_points(n, dims - 1):
+            yield (i / (n - 1),) + rest
+
+
+def mft2(inputs, outputs, grid, fn, in_curve, out_curve, matrix=None, entries=256):
+    m = matrix or (1, 0, 0, 0, 1, 0, 0, 0, 1)
+    body = b'mft2\0\0\0\0' + bytes([inputs, outputs, grid, 0])
+    body += b''.join(s15(v) for v in m)
+    body += struct.pack('>HH', entries, entries)
+    for ch in range(inputs):
+        body += b''.join(u16(in_curve(ch, i / (entries - 1)) * 65535) for i in range(entries))
+    for p in grid_points(grid, inputs):
+        body += b''.join(u16(v * 65535) for v in fn(p))
+    for ch in range(outputs):
+        body += b''.join(u16(out_curve(ch, i / (entries - 1)) * 65535) for i in range(entries))
+    return body
+
+
+def mft1(inputs, outputs, grid, fn, in_curve, out_curve):
+    body = b'mft1\0\0\0\0' + bytes([inputs, outputs, grid, 0])
+    body += b''.join(s15(v) for v in (1, 0, 0, 0, 1, 0, 0, 0, 1))
+    for ch in range(inputs):
+        body += bytes(int(round(clamp(in_curve(ch, i / 255)) * 255)) for i in range(256))
+    for p in grid_points(grid, inputs):
+        body += bytes(int(round(clamp(v) * 255)) for v in fn(p))
+    for ch in range(outputs):
+        body += bytes(int(round(clamp(out_curve(ch, i / 255)) * 255)) for i in range(256))
+    return body
+
+
+def curv(gamma=None, table=None):
+    if table is not None:
+        b = b'curv\0\0\0\0' + struct.pack('>I', len(table)) + b''.join(u16(v * 65535) for v in table)
+    elif gamma is None:
+        b = b'curv\0\0\0\0' + struct.pack('>I', 0)
+    else:
+        b = b'curv\0\0\0\0' + struct.pack('>IH', 1, int(round(gamma * 256)))
+    return pad4(b)
+
+
+def para(kind, *params):
+    return pad4(b'para\0\0\0\0' + struct.pack('>HH', kind, 0) + b''.join(s15(v) for v in params))
+
+
+def clut(inputs, outputs, grid, fn, precision):
+    b = bytes([grid] * inputs) + b'\0' * (16 - inputs) + bytes([precision, 0, 0, 0])
+    for p in grid_points(grid, inputs):
+        if precision == 2:
+            b += b''.join(u16(v * 65535) for v in fn(p))
+        else:
+            b += bytes(int(round(clamp(v) * 255)) for v in fn(p))
+    return pad4(b)
+
+
+def lut_ab(sig, inputs, outputs, curves_b, matrix, curves_m, clut_bytes, curves_a):
+    """mAB (A, CLUT, M, matrix, B) or mBA (B, matrix, M, CLUT, A); offsets
+    are from the start of the tag, zero for an absent element."""
+    head = 32
+    parts = []
+    off = {}
+    pos = head
+
+    def put(name, data):
+        nonlocal pos
+        if data is None:
+            off[name] = 0
+            return
+        off[name] = pos
+        parts.append(data)
+        pos += len(data)
+    if sig == b'mBA ':
+        put('b', b''.join(curves_b)); put('matrix', matrix); put('m', b''.join(curves_m) if curves_m else None)
+        put('clut', clut_bytes); put('a', b''.join(curves_a) if curves_a else None)
+    else:
+        put('a', b''.join(curves_a) if curves_a else None); put('clut', clut_bytes)
+        put('m', b''.join(curves_m) if curves_m else None); put('matrix', matrix); put('b', b''.join(curves_b))
+    hdr = sig + b'\0\0\0\0' + bytes([inputs, outputs, 0, 0])
+    hdr += struct.pack('>IIIII', off['b'], off['matrix'], off['m'], off['clut'], off['a'])
+    return hdr + b''.join(parts)
+
+
+def matrix_element(m, offset):
+    return b''.join(s15(v) for v in m) + b''.join(s15(v) for v in offset)
+
+
+def profile(version, pcs, tags):
+    """A header (ICC.1:2010 7.2) and a tag table, the tags in the order given,
+    each aligned on four bytes. No profile ID: zero is `not calculated`."""
+    table = b''
+    data = b''
+    base = 128 + 4 + 12 * len(tags)
+    for sig, body in tags:
+        body = pad4(body)
+        table += sig + struct.pack('>II', base + len(data), len(body))
+        data += body
+    size = base + len(data)
+    hdr = struct.pack('>I', size) + b'nome' + bytes([version >> 8, version & 255, 0, 0])
+    hdr += b'prtr' + b'CMYK' + pcs
+    hdr += struct.pack('>HHHHHH', 2026, 11, 27, 0, 0, 0)
+    hdr += b'acsp' + b'APPL' + struct.pack('>I', 0) + b'\0\0\0\0' + b'\0\0\0\0'
+    hdr += b'\0' * 8 + struct.pack('>I', 1)  # attributes, rendering intent: relative colorimetric
+    hdr += s15(D50[0]) + s15(D50[1]) + s15(D50[2]) + b'nome' + b'\0' * 16 + b'\0' * 28
+    assert len(hdr) == 128, len(hdr)
+    return hdr + struct.pack('>I', len(tags)) + table + data
+
+
+# --------------------------------------------------------------- builds
+
+def in_gamma(ch, t):
+    return t ** (1.0 + 0.1 * ch) if t > 0 else 0.0
+
+
+def out_s(ch, t):
+    return clamp(t + 0.04 * math.sin(math.pi * t) * (1 if ch % 2 else -1))
+
+
+def ident(ch, t):
+    return t
+
+
+def inv_out_s(ch, v):
+    lo, hi = 0.0, 1.0
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if out_s(ch, mid) < v:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def inv_in_gamma(ch, v):
+    return v ** (1 / (1.0 + 0.1 * ch)) if v > 0 else 0.0
+
+
+def build_lut16():
+    def b2a(p):
+        lab = lab_from16_legacy(tuple(inv_in_gamma(i, p[i]) * 0xFFFF for i in range(3)))
+        cmyk = xyz_to_cmyk(*lab_to_xyz(*lab))
+        return tuple(inv_out_s(i, cmyk[i]) for i in range(4))
+
+    def a2b(p):
+        lab = xyz_to_lab(*cmyk_to_xyz(*p))
+        return tuple(v / 0xFFFF for v in lab16_legacy(*lab))
+    tags = [(b'desc', desc_tag('nome invented press, lut16')),
+            (b'cprt', text_tag('No copyright: nome test fixture')),
+            (b'wtpt', xyz_tag(*D50)),
+            (b'A2B0', mft2(4, 3, 5, a2b, ident, ident)),
+            (b'B2A0', mft2(3, 4, 9, b2a, in_gamma, out_s)),
+            (b'B2A1', mft2(3, 4, 9, b2a, in_gamma, out_s))]
+    tags.insert(4, (b'A2B1', tags[3][1]))
+    return profile(0x0210, b'Lab ', tags)
+
+
+def build_lut8():
+    def b2a(p):
+        lab = lab_from8(tuple(v * 255 for v in p))
+        return xyz_to_cmyk(*lab_to_xyz(*lab))
+
+    def a2b(p):
+        lab = xyz_to_lab(*cmyk_to_xyz(*p))
+        return tuple(v / 255 for v in lab8(*lab))
+    return profile(0x0210, b'Lab ', [
+        (b'desc', desc_tag('nome invented press, lut8')),
+        (b'cprt', text_tag('No copyright: nome test fixture')),
+        (b'wtpt', xyz_tag(*D50)),
+        (b'A2B0', mft1(4, 3, 5, a2b, ident, ident)),
+        (b'B2A0', mft1(3, 4, 11, b2a, ident, ident)),
+        (b'B2A1', mft1(3, 4, 11, b2a, ident, ident))])
+
+
+def build_mab():
+    # mBA: B curves (parametric type 3 on L, gamma on a/b), a matrix with an
+    # offset, M curves, an 8-bit CLUT, A curves as tables.
+    bcurves = [para(3, 1.8, 1.0, 0.0, 0.5, 0.25), para(0, 1.0), para(1, 1.2, 1.0, 0.0)]
+    mat = (0.9, 0.05, 0.05, 0.02, 0.96, 0.02, 0.0, 0.04, 0.96)
+    moff = (0.01, 0.0, -0.005)
+    mcurves = [curv(), curv(gamma=1.1), curv(table=[(i / 15) ** 0.95 for i in range(16)])]
+    acurves = [curv(table=[clamp((i / 32) * (1 + 0.05 * math.sin(math.pi * i / 32 + ch))) for i in range(33)]) for ch in range(4)]
+
+    def mba_clut(p):
+        # p is what the M curves answered; undo the front end approximately
+        L = p[0] * 100
+        a = p[1] * 255 - 128
+        b = p[2] * 255 - 128
+        return xyz_to_cmyk(*lab_to_xyz(L, a, b))
+    mba = lut_ab(b'mBA ', 3, 4, bcurves, matrix_element(mat, moff), mcurves,
+                 clut(3, 4, 9, mba_clut, 1), acurves)
+    # mAB: A curves, a 16-bit CLUT, no M or matrix, B curves gamma 1.
+    acurves_ab = [curv(gamma=1.0) for _ in range(4)]
+
+    def mab_clut(p):
+        return lab_v4(*xyz_to_lab(*cmyk_to_xyz(*p)))
+    mab = lut_ab(b'mAB ', 4, 3, [curv(), curv(), curv()], None, None,
+                 clut(4, 3, 5, mab_clut, 2), acurves_ab)
+    return profile(0x0430, b'Lab ', [
+        (b'desc', mluc_tag('nome invented press, mAB/mBA')),
+        (b'cprt', mluc_tag('No copyright: nome test fixture')),
+        (b'wtpt', xyz_tag(*D50)),
+        (b'A2B0', mab), (b'A2B1', mab),
+        (b'B2A0', mba), (b'B2A1', mba)])
+
+
+def build_xyz16():
+    m = (0.95, 0.03, 0.02, 0.01, 0.98, 0.01, 0.02, 0.01, 0.97)
+
+    def b2a(p):
+        # the input curves see the matrix's output, XYZ at u1Fixed15
+        xyz = tuple(v * 65535 / 32768 for v in p)
+        return xyz_to_cmyk(*xyz)
+
+    def a2b(p):
+        return tuple(clamp(v * 32768 / 65535) for v in cmyk_to_xyz(*p))
+    return profile(0x0210, b'XYZ ', [
+        (b'desc', desc_tag('nome invented press, XYZ lut16')),
+        (b'cprt', text_tag('No copyright: nome test fixture')),
+        (b'wtpt', xyz_tag(*D50)),
+        (b'A2B0', mft2(4, 3, 5, a2b, ident, ident)),
+        (b'B2A0', mft2(3, 4, 9, b2a, ident, ident, matrix=m, entries=64)),
+        (b'B2A1', mft2(3, 4, 9, b2a, ident, ident, matrix=m, entries=64))])
+
+
+BUILDS = {'cmyk-lut16.icc': build_lut16, 'cmyk-lut8.icc': build_lut8,
+          'cmyk-mab.icc': build_mab, 'cmyk-xyz16.icc': build_xyz16}
+
+
+def main():
+    check = '--check' in sys.argv
+    bad = 0
+    for name, build in BUILDS.items():
+        data = build()
+        path = ROOT / 'test' / 'icc' / name
+        if check:
+            if not path.exists() or path.read_bytes() != data:
+                print('  FAIL %s is not what kin/scripts/cmykprofiles.py builds' % path.relative_to(ROOT))
+                bad += 1
+        else:
+            path.write_bytes(data)
+            print('wrote %s (%d bytes)' % (path.relative_to(ROOT), len(data)))
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == '__main__':
+    main()

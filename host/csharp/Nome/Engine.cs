@@ -50,6 +50,15 @@ public sealed class Engine {
             return this;
         }
 
+        /// The ICC profile of the press the PDF is for (B13): a CMYK output
+        /// profile the file embeds as its PDF/X output intent and converts sRGB
+        /// colour to, with Setting("pdf-x", "PDF/X-4") or
+        /// Setting("color-conversion", "cmyk"). nome ships no press profile.
+        public Config OutputIntent(byte[] profile) {
+            nome.Pdfjob.JbIntent(Job, profile);
+            return this;
+        }
+
         /// Configured bound; takes precedence over NOME_LIMIT_*.
         public Config Limit(string name, int value) {
             int kind=nome.Limits.LkFind(System.Text.Encoding.UTF8.GetBytes(name));

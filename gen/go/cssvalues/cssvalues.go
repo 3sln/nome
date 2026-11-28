@@ -4936,6 +4936,196 @@ func matchingParen(toks *port.Cells, i int32, n int32) int32 {
 	return -1
 }
 
+func DcSteps() int32 {
+	return 200
+}
+
+func DcMark() int32 {
+	// The fifth cell of a device-cmyk() answer, before its inks: a
+	// negative, so never `push-missing`'s fifth, which is a mask.
+	return -7177
+}
+
+func dcNameIs(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
+	// `device-cmyk`, eleven code points, ASCII case-insensitively.
+	var at int32 = toksV[i+1]
+	var end int32 = (at + toksV[i+2]) - 1
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k >= 11 {
+			return 0
+		}
+		var cp int32 = fold(csstokens.NameCp(b, j, end))
+		var want int32 = 45
+		if k == 0 {
+			want = 100
+		}
+		if k == 1 {
+			want = 101
+		}
+		if k == 2 {
+			want = 118
+		}
+		if k == 3 {
+			want = 105
+		}
+		if k == 4 {
+			want = 99
+		}
+		if k == 5 {
+			want = 101
+		}
+		if k == 7 {
+			want = 99
+		}
+		if k == 8 {
+			want = 109
+		}
+		if k == 9 {
+			want = 121
+		}
+		if k == 10 {
+			want = 107
+		}
+		if cp != want {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if k != 11 {
+		return 0
+	}
+	return 1
+}
+
+func dcStepsOf(v int32, kind int32) int32 {
+	// A component in two-hundredths, clamped to [0, 1]: a number at
+	// `one`, a percentage at `one` a per cent, `none` as nought.
+	var s int32 = 0
+	if kind == 0 {
+		s = lu.RoundDiv(v, One()/DcSteps())
+	}
+	if kind == 1 {
+		s = lu.RoundDiv(v, (One()*100)/DcSteps())
+	}
+	if s < 0 {
+		return 0
+	}
+	if s > DcSteps() {
+		return DcSteps()
+	}
+	return s
+}
+
+func DcNaive(ink int32, k int32) int32 {
+	// css-color-5 §6.2's naive conversion of one ink and black, both
+	// in two-hundredths, to an sRGB byte: `255 (1 - min(1, ink (1 -
+	// k) + k))`, rounded half up (every term is non-negative).
+	var t int32 = (ink * (DcSteps() - k)) + (k * DcSteps())
+	var whole int32 = DcSteps() * DcSteps()
+	if t > whole {
+		t = whole
+	}
+	return (((whole - t) * 510) + whole) / (whole * 2)
+}
+
+func deviceCmykFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
+	var s0 int32 = 0
+	var s1 int32 = 0
+	var s2 int32 = 0
+	var s3 int32 = 0
+	var at int32 = noSpace(toks, i, n)
+	var legacy int32 = -1
+	var c int32 = 0
+	for c < 4 {
+		if at >= n {
+			return CkNone()
+		}
+		var kind int32 = chanSlot(mprog, mops, mstack, mctx, b, toks, at, n)
+		if kind == -1 {
+			return CkNone()
+		}
+		// THE LEGACY FORM IS NUMBERS AND COMMAS ONLY.
+		if legacy == 1 {
+			if kind != 0 {
+				return CkNone()
+			}
+		}
+		var st int32 = dcStepsOf(chanValue(mprog, mops, mstack, mctx, b, toks, at, n), kind)
+		if c == 0 {
+			s0 = st
+		}
+		if c == 1 {
+			s1 = st
+		}
+		if c == 2 {
+			s2 = st
+		}
+		if c == 3 {
+			s3 = st
+		}
+		var e int32 = compEnd(toks, at, n)
+		var sep int32 = commaAt(toks, e, n)
+		if c == 0 {
+			legacy = 0
+			if sep >= 0 {
+				legacy = 1
+			}
+			if (legacy == 1) && (kind != 0) {
+				return CkNone()
+			}
+		}
+		if c > 0 {
+			if c < 3 {
+				if (legacy == 1) && (sep < 0) {
+					return CkNone()
+				}
+				if (legacy == 0) && (sep >= 0) {
+					return CkNone()
+				}
+			}
+		}
+		if c == 3 {
+			if sep >= 0 {
+				return CkNone()
+			}
+			at = e
+		}
+		if c < 3 {
+			var nx int32 = nextChannel(toks, e, n, sep, legacy)
+			if nx < 0 {
+				return CkNone()
+			}
+			at = nx
+		}
+		c += 1
+	}
+	var alpha int32 = AlphaOne()
+	if legacy == 1 {
+		if noSpace(toks, at, n) != n {
+			return CkNone()
+		}
+	} else {
+		alpha = tailAlpha(mprog, mops, mstack, mctx, b, toks, at, n, -1)
+		if alpha == -1 {
+			return CkNone()
+		}
+		if alpha == -2 {
+			alpha = 0
+		}
+	}
+	pushRgba(out, DcNaive(s0, s3), DcNaive(s1, s3), DcNaive(s2, s3), alpha)
+	port.CellsPush(out, DcMark())
+	port.CellsPush(out, s0)
+	port.CellsPush(out, s1)
+	port.CellsPush(out, s2)
+	port.CellsPush(out, s3)
+	return CkRgba()
+}
+
 func ParseColor(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells) int32 {
 	// A whole token list as one colour, WITH NO CONTEXT.
 	//
@@ -5075,6 +5265,9 @@ func ParseColorRange(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstac
 		}
 		if fnNameIs5(b, toks, i, 99, 111, 108, 111, 114) == 1 {
 			return ColorFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
+		}
+		if dcNameIs(b, toks, i) == 1 {
+			return deviceCmykFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
 		}
 		// A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which
 		// is why the end is one short: `fn-name-is` says so

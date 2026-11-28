@@ -332,7 +332,55 @@ public static class Pdfprofile {
                 Profilewords.PxWrite(@out, Profilewords.PxXmlUaSchema());
             }
         }
+        PmXmpPdfx(@out, meta, Pdfjob.JbPdfx(job));
         Profilewords.PxWrite(@out, Profilewords.PxPacketEnd());
+        return 0;
+    }
+    internal static int PmHexDigit(nome.Port.Cells @out, int v) {
+        if (v < 10) {
+            nome.Port.CellsPush(@out, 48 + v);
+        } else {
+            nome.Port.CellsPush(@out, 87 + v);
+        }
+        return 0;
+    }
+    public static int PmXmpPdfx(nome.Port.Cells @out, nome.Port.Cells meta, int x) {
+        // B13: PDF/X's identification in its own `rdf:Description` --
+        // `pdfx:GTS_PDFXVersion` (and X-1a's `GTS_PDFXConformance`) for
+        // PDF/X-1a:2003 and PDF/X-3:2003 (ISO 15930-4 and -6 Annex),
+        // `pdfxid:GTS_PDFXVersion` for PDF/X-4 (ISO 15930-7 6.7.6), with
+        // the `pdf:Trapped` that must match Info's and X-4's xmpMM
+        // document identity -- a fingerprint of the metadata, since nome
+        // reads no clock and no random source for it.
+        if (x == 0) {
+            return 0;
+        }
+        Colourwords.XwWrite(@out, Colourwords.XwXmpXStart());
+        if (x == 1) {
+            Colourwords.XwWrite(@out, Colourwords.XwXmpX1a());
+        }
+        if (x == 3) {
+            Colourwords.XwWrite(@out, Colourwords.XwXmpX3());
+        }
+        if (x == 4) {
+            Colourwords.XwWrite(@out, Colourwords.XwXmpX4());
+        }
+        Colourwords.XwWrite(@out, Colourwords.XwXmpTrapped());
+        if (x == 4) {
+            nome.Port.Cells id = nome.Port.NewCells();
+            int i = 0;
+            PmId(meta, id);
+            Colourwords.XwWrite(@out, Colourwords.XwXmpDocStart());
+            while (i < 16) {
+                if ((i == 4) || ((i == 6) || ((i == 8) || (i == 10)))) {
+                    nome.Port.CellsPush(@out, 45);
+                }
+                PmHexDigit(@out, nome.Port.CellsAt(id, i) / 16);
+                PmHexDigit(@out, nome.Port.CellsAt(id, i) % 16);
+                i += 1;
+            }
+            Colourwords.XwWrite(@out, Colourwords.XwXmpDocEnd());
+        }
         return 0;
     }
     internal static int PmInfoString(nome.Port.Cells @out, nome.Port.Cells meta, int field) {
@@ -357,11 +405,60 @@ public static class Pdfprofile {
         Tagged.StString(@out, date, 0, dateLen);
         return 0;
     }
+    internal static int PmLiteral(nome.Port.Cells @out, nome.Port.Cells text) {
+        // Printable ASCII (`jb-set` checked it) as a PDF literal string,
+        // its backslash and parentheses escaped (ISO 32000-1 7.3.4.2).
+        nome.Port.CellsPush(@out, 40);
+        int i = 0;
+        while (i < nome.Port.CellsLen(text)) {
+            int c = nome.Port.CellsAt(text, i);
+            if ((c == 92) || ((c == 40) || (c == 41))) {
+                nome.Port.CellsPush(@out, 92);
+            }
+            nome.Port.CellsPush(@out, c);
+            i += 1;
+        }
+        nome.Port.CellsPush(@out, 41);
+        return 0;
+    }
     public static int PmWrite(nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells meta, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells job) {
         int claim = Settings.SkClaim();
         nome.Port.Cells packet = nome.Port.NewCells();
-        if (claim == 0) {
+        int x = Pdfjob.JbPdfx(job);
+        if ((claim == 0) && (x == 0)) {
             return -1;
+        }
+        // B13: PDF/X's output intent is the job's CMYK profile, in the
+        // same two objects and the same place as PDF/A's sRGB one, so the
+        // catalog finds it where it finds that (`pm-catalog-job`).
+        if (x > 0) {
+            nome.Port.Cells icc = nome.Port.NewCells();
+            nome.Port.Cells cond = nome.Port.NewCells();
+            Pdfjob.JbText(job, Pdfjob.JbOutputIntent(), icc);
+            if (Pdfjob.JbText(job, Pdfjob.JbOutputCondition(), cond) == 0) {
+                nome.Port.CellsPush(cond, 67);
+                nome.Port.CellsPush(cond, 117);
+                nome.Port.CellsPush(cond, 115);
+                nome.Port.CellsPush(cond, 116);
+                nome.Port.CellsPush(cond, 111);
+                nome.Port.CellsPush(cond, 109);
+            }
+            Deflate.DzZlib(icc, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            int profile = Pdfwrite.PwOpen(@out, xref);
+            Colourwords.XwWrite(@out, Colourwords.XwIccCmyk());
+            Pdfwrite.PwInt(@out, nome.Port.CellsLen(zout));
+            Profilewords.PxWrite(@out, Profilewords.PxFilter());
+            Pdfwrite.PwStream(@out, zout);
+            Pdfwrite.PwClose(@out);
+            Pdfwrite.PwOpen(@out, xref);
+            Colourwords.XwWrite(@out, Colourwords.XwIntentX());
+            PmLiteral(@out, cond);
+            Colourwords.XwWrite(@out, Colourwords.XwIntentInfo());
+            PmLiteral(@out, cond);
+            Colourwords.XwWrite(@out, Colourwords.XwIntentProfile());
+            Pdfwrite.PwRef(@out, profile);
+            Profilewords.PxWrite(@out, Profilewords.PxDictEnd());
+            Pdfwrite.PwClose(@out);
         }
         if (Conform.CnPart(claim) > 0) {
             nome.Port.Cells icc = nome.Port.NewCells();
@@ -396,6 +493,23 @@ public static class Pdfprofile {
             Profilewords.PxWrite(@out, Profilewords.PxModifiedKey());
             PmPdfDate(@out, meta, 4);
         }
+        if (x > 0) {
+            Colourwords.XwWrite(@out, Colourwords.XwVersionKey());
+            if (x == 1) {
+                Colourwords.XwWrite(@out, Colourwords.XwVX1a());
+            }
+            if (x == 3) {
+                Colourwords.XwWrite(@out, Colourwords.XwVX3());
+            }
+            if (x == 4) {
+                Colourwords.XwWrite(@out, Colourwords.XwVX4());
+            }
+            if (x == 1) {
+                Colourwords.XwWrite(@out, Colourwords.XwConformanceKey());
+                Colourwords.XwWrite(@out, Colourwords.XwVX1a());
+            }
+            Colourwords.XwWrite(@out, Colourwords.XwTrapped());
+        }
         Profilewords.PxWrite(@out, Profilewords.PxDictEnd());
         Pdfwrite.PwClose(@out);
         PmXmpJob(packet, meta, claim, job);
@@ -408,12 +522,15 @@ public static class Pdfprofile {
         return metadata;
     }
     public static int PmCatalog(nome.Port.Cells @out, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences) {
+        return PmCatalogJob(@out, metadata, meta, preferences, nome.Port.NewCells());
+    }
+    public static int PmCatalogJob(nome.Port.Cells @out, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells job) {
         if (metadata < 0) {
             return 0;
         }
         Profilewords.PxWrite(@out, Profilewords.PxMetadataKey());
         Pdfwrite.PwRef(@out, metadata);
-        if (Conform.CnPart(Settings.SkClaim()) > 0) {
+        if ((Conform.CnPart(Settings.SkClaim()) > 0) || (Pdfjob.JbPdfx(job) > 0)) {
             Profilewords.PxWrite(@out, Profilewords.PxIntentKey());
             Pdfwrite.PwRef(@out, metadata - 2);
             nome.Port.CellsPush(@out, 93);

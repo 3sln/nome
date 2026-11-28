@@ -864,6 +864,9 @@ public static class Emitloop {
         return svg;
     }
     public static int EpPagesFields(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget, nome.Port.Cells fields) {
+        return EpPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, nome.Port.NewCells());
+    }
+    public static int EpPagesColour(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget, nome.Port.Cells fields, nome.Port.Cells xform) {
         // Every page's display list as a content stream: the area moved
         // right by the left margin ahead of the page's operators (D959),
         // flipped against the box less the top margin, one entry of
@@ -976,7 +979,7 @@ public static class Emitloop {
             if (Acroform.AfWidgets(fields) > 0) {
                 EpFormSplit(tape, fields, radii, pg, subs, sidx);
             }
-            Pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), kseen, tags);
+            Pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), kseen, tags, xform);
             if (nome.Port.CellsLen(sidx) > 0) {
                 EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), patterns, gforms, gbytes, kseen, fields);
             }

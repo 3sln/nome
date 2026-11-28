@@ -9,6 +9,7 @@ import (
 	"nome/borderimage"
 	"nome/clip"
 	"nome/clipeffect"
+	"nome/cmyk"
 	"nome/displaylist"
 	"nome/ellipsis"
 	"nome/filtervalue"
@@ -587,7 +588,7 @@ func dbWave(path *port.Cells, x int32, y int32, w int32, h int32) int32 {
 	return 2 * (steps + 1)
 }
 
-func dbStroke(runs *port.Cells, r int32, x int32, y int32, space int32, quad *port.Cells, tape *port.Cells) int32 {
+func dbStroke(runs *port.Cells, r int32, x int32, y int32, space0 int32, quad *port.Cells, tape *port.Cells) int32 {
 	runsV := runs.V
 	// The decoration stroke at `r` in the run arena, moved by (x, y)
 	// onto the page and drawn in its STYLE (D933): `solid` a filled
@@ -602,6 +603,9 @@ func dbStroke(runs *port.Cells, r int32, x int32, y int32, space int32, quad *po
 	var sh int32 = runsV[r+4]
 	var colour int32 = runsV[r+5]
 	var style int32 = runsV[r+6]
+	var space int32 = cmyk.CyKeep(space0, colour)
+	// B13: the box's text ink only where the stroke IS
+	// its text's colour (`currentcolor`, the initial value).
 	if style == DkWavy() {
 		dbWave(quad, sx, sy, sw, sh)
 		displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
@@ -1300,7 +1304,7 @@ func DbTextCopies(src *port.Cells, dx int32, dy int32, color int32, out *port.Ce
 				g += 1
 			}
 			if op == displaylist.DlGlyphs() {
-				displaylist.DlPutGlyphs(out, displaylist.DlGlyphFont(src, at), displaylist.DlGlyphSize(src, at), displaylist.DlGlyphSpace(src, at), color, glyphs)
+				displaylist.DlPutGlyphs(out, displaylist.DlGlyphFont(src, at), displaylist.DlGlyphSize(src, at), cmyk.CyKeep(displaylist.DlGlyphSpace(src, at), color), color, glyphs)
 			} else {
 				port.CellsDrop(actual, 0)
 				var afrom int32 = displaylist.DlActualAt(src, at)

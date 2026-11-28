@@ -2209,7 +2209,7 @@ are additions rather than rewrites.
   keeps encoded bytes, palettes, alpha masks and JPEG inversion intact. PDF/A
   refuses true interpolation. See [image sampling evidence](docs/research/css-image-rendering.md).
 * **Colour**: device and ICC-based spaces, transparency groups, blend modes,
-  soft masks.
+  soft masks; device CMYK, conversion to an output intent and PDF/X (below).
 * **Structure**: link annotations from `<a href>`, outlines from headings,
   tagged PDF from the box tree's semantics. Outlines come from css-content-3's
   `bookmark-level`, and "from headings" is nome's user-agent sheet giving
@@ -2364,6 +2364,75 @@ are additions rather than rewrites.
   say what the file owes and forbid nothing. PDF/UA is orthogonal to both and
   also only adds obligations, which is why a file is commonly PDF/UA-1 and
   PDF/A-2a at once.
+
+* **CMYK and PDF/X** (B13). css-color-5's `device-cmyk()` (both the legacy
+  comma form and the modern one with `/ alpha`) is a DEVICE colour: what ink,
+  not what it looks like. It parses to the `ck-rgba` of §6.2's naive
+  conversion -- which every consumer that paints sRGB (PNG and SVG pages,
+  filters, shadows, alpha) reads unchanged -- and carries the ink beside it.
+  In the display list a colour is a space and a word (`nome.displaylist`), and
+  the ink is the space: `nome.cmyk` packs c, m, y and k in two-hundredths into
+  one positive space id, so a whole per cent is exact, and the PDF writer
+  paints it `c m y k k`/`K` whatever the job. Text, backgrounds, borders and
+  their `currentcolor` decorations carry it; a decoration, shadow or other
+  repaint in ANOTHER colour does not take the ink (`cy-keep`), and a pass that
+  rewrites a command without knowing the space keeps the naive sRGB. SVG
+  `fill`/`stroke`, gradient stops and `@color-profile` with `color()` are
+  not carried yet (they paint the naive sRGB).
+
+  **An output intent is the embedder's, by bytes**: `Config.OutputIntent`
+  (`output_intent`, `outputIntent`, `nome_config_output_intent`, CLI
+  `--output-intent`) takes a CMYK output ICC profile; `output-condition`
+  names it (default `Custom`). nome ships no press profile: FOGRA, GRACoL and
+  vendor profiles each have their owner's terms, and the fixtures under
+  `test/icc` are built (`kin/scripts/cmykprofiles.py`). With
+  `color-conversion: cmyk`, or any PDF/X claim, every sRGB colour WORD -- a
+  fill, a stroke, a glyph run, an axial, radial or mesh gradient's stops, an
+  isolated group's blending space -- is converted to the intent's CMYK by
+  `nome.cms`: ICC.1:2010 relative colorimetric, no black point compensation,
+  from the pinned sRGB2014 profile's matrix and curves through the intent's
+  B2A1 (else B2A0) table, `mft1`, `mft2` or `mBA `, in fixed point at 2^24,
+  interpolated as Little CMS does (trilinear for a Lab-indexed output table,
+  tetrahedral otherwise) and checked against it in `bb cms`. A converted
+  component is written in thousandths. Perceptual and saturation intents,
+  black point compensation, `mpet` and named-colour tables are not
+  implemented; an image is never converted -- it keeps its own space, and a
+  CMYK JPEG (Adobe's inverted ones included) passes through as it is. A job
+  that converts without a profile, or with one that is not a CMYK output
+  profile nome can read, is refused by name (`*-needs-output-intent`,
+  `output-intent-not-icc`, `-not-cmyk`, `-no-b2a`, `-unsupported`). Without
+  conversion or a claim, an intent changes nothing: the default bytes are
+  the bytes.
+
+  **`pdf-x: PDF/X-1a | PDF/X-3 | PDF/X-4`** claims PDF/X-1a:2003, PDF/X-3:2003
+  (ISO 15930-4, -6; PDF 1.4 files with a cross-reference table, `%PDF-1.4`)
+  or PDF/X-4 (ISO 15930-7; `%PDF-1.6`). The writer converts as above, writes
+  the job's profile as a `/GTS_PDFX` OutputIntent with the condition as
+  `OutputConditionIdentifier` and `Info`, Info's `GTS_PDFXVersion` (and X-1a's
+  `GTS_PDFXConformance`) and `/Trapped /False`, the XMP `pdfx:` (X-1a, X-3) or
+  `pdfxid:` (X-4) identification with `pdf:Trapped` and, for X-4, xmpMM's
+  document identity -- a fingerprint of the metadata, since nome reads no
+  clock and no random source -- and every page's `TrimBox` (the page box).
+  Fonts are always embedded. Under X-1a an image's ICC profile is not carried
+  (device CMYK and grey are what its intent characterises); under X-3 and X-4
+  a DeviceRGB image is written as ICC-based sRGB. A link annotation is not
+  written under PDF/X -- a press follows no link, and ISO 15930 forbids
+  annotations within the trim box -- while the outline is kept; nothing that
+  prints is dropped. Refused by name: no output intent, no
+  `dcterms.created`/`dcterms.modified` dates (`pdfx-needs-dates`; Info's
+  CreationDate and ModDate are required), transparency or JPEG 2000 under
+  X-1a and X-3, an RGB image under X-1a, interpolated images, encryption,
+  embedded files, interactive forms, n-up imposition, object streams under
+  X-1a and X-3, and -- for now -- a PDF/X claim combined with PDF/A or PDF/UA.
+  And the finished file is ASKED before it is returned: `nome.pdfxcheck`
+  reads every byte outside a stream and the inflated content of every
+  content, form and object stream, and a `/DeviceRGB` or `/CalRGB` (but an
+  ICC stream's `/Alternate`), an `rg`/`RG` operator, or under X-1a any
+  `/ICCBased`, refuses the file (`pdfx-device-rgb`, `pdfx-1a-icc`), so a
+  writer path nobody taught about colour cannot put RGB into a file that
+  claims PDF/X. veraPDF has no PDF/X profile; `kin/scripts/pdfxcheck.py` (qpdf
+  and a checklist of the rules above) is what `bb engine` runs, and a claim is
+  still not a certification. Overprint is not written.
 
 ##### The display list is the backend contract
 

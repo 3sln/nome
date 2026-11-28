@@ -102,7 +102,20 @@ public final class Pdfgradient {
         Pdfwrite.pwInt(out, at);
         return 0;
     }
-    public static int pgComponents(nome.Port.Cells out, int color, int alpha, int gray) {
+    public static int pgComponents(nome.Port.Cells out, int color, int alpha, int gray, nome.Port.Cells xform) {
+        // B13: with a transform (`nome.cms`), a stop's sRGB as the output
+        // intent's CMYK, four thousandths; gray 1 is a mask's alpha.
+        if ((gray == 0) && (nome.Port.cellsLen(xform) > 0)) {
+            nome.Port.Cells k = nome.Port.newCells();
+            int ki = 0;
+            Cms.cmWord(xform, color, k);
+            while (ki < 4) {
+                Cmyk.cyWriteMille(out, nome.Port.cellsAt(k, ki));
+                pgWord(out, 1);
+                ki += 1;
+            }
+            return 0;
+        }
         if (gray == 1) {
             Pdfwrite.pwReal(out, alpha, 16);
         } else {
@@ -118,7 +131,7 @@ public final class Pdfgradient {
         }
         return 0;
     }
-    public static int pgFunction(nome.Port.Cells tape, int record, int gray, nome.Port.Cells out) {
+    public static int pgFunction(nome.Port.Cells tape, int record, int gray, nome.Port.Cells out, nome.Port.Cells xform) {
         int count = nome.Port.cellsAt(tape, record + 14);
         int base = record + 15;
         int i = 0;
@@ -127,9 +140,9 @@ public final class Pdfgradient {
         while ((i + 1) < count) {
             if (nome.Port.cellsAt(tape, base + (i * 3)) < nome.Port.cellsAt(tape, base + ((i + 1) * 3))) {
                 pgWord(out, 3);
-                pgComponents(out, nome.Port.cellsAt(tape, base + (i * 3) + 1), nome.Port.cellsAt(tape, base + (i * 3) + 2), gray);
+                pgComponents(out, nome.Port.cellsAt(tape, base + (i * 3) + 1), nome.Port.cellsAt(tape, base + (i * 3) + 2), gray, xform);
                 pgWord(out, 4);
-                pgComponents(out, nome.Port.cellsAt(tape, base + ((i + 1) * 3) + 1), nome.Port.cellsAt(tape, base + ((i + 1) * 3) + 2), gray);
+                pgComponents(out, nome.Port.cellsAt(tape, base + ((i + 1) * 3) + 1), nome.Port.cellsAt(tape, base + ((i + 1) * 3) + 2), gray, xform);
                 pgWord(out, 5);
                 pieces += 1;
             }
@@ -171,7 +184,7 @@ public final class Pdfgradient {
     public static int pgDomain(nome.Port.Cells tape, int record, int which) {
         return nome.Port.cellsAt(tape, record + 15 + (nome.Port.cellsAt(tape, record + 14) * 3) + which);
     }
-    public static int pgRepeat(nome.Port.Cells tape, int record, int gray, int low, int high, nome.Port.Cells out) {
+    public static int pgRepeat(nome.Port.Cells tape, int record, int gray, int low, int high, nome.Port.Cells out, nome.Port.Cells xform) {
         pgWord(out, 36);
         Pdfwrite.pwInt(out, low);
         pgWord(out, 37);
@@ -179,7 +192,7 @@ public final class Pdfgradient {
         pgWord(out, 38);
         int i = low;
         while (i < high) {
-            pgFunction(tape, record, gray, out);
+            pgFunction(tape, record, gray, out, xform);
             pgWord(out, 39);
             i += 1;
         }
@@ -203,7 +216,16 @@ public final class Pdfgradient {
         pgWord(out, 45);
         return 0;
     }
-    public static int pgShading(nome.Port.Cells tape, int record, int gray, nome.Port.Cells out) {
+    public static int pgCmykSpace(nome.Port.Cells out) {
+        // ` /ColorSpace /DeviceCMYK`, a converted shading's (B13).
+        pgWord(out, 12);
+        nome.Port.cellsSet(out, nome.Port.cellsLen(out) - 3, 67);
+        nome.Port.cellsSet(out, nome.Port.cellsLen(out) - 2, 77);
+        nome.Port.cellsSet(out, nome.Port.cellsLen(out) - 1, 89);
+        nome.Port.cellsPush(out, 75);
+        return 0;
+    }
+    public static int pgShading(nome.Port.Cells tape, int record, int gray, nome.Port.Cells out, nome.Port.Cells xform) {
         int low = pgDomain(tape, record, 0);
         int high = pgDomain(tape, record, 1);
         int kind = nome.Port.cellsAt(tape, record);
@@ -211,6 +233,8 @@ public final class Pdfgradient {
         Pdfwrite.pwInt(out, kind);
         if (gray == 1) {
             pgWord(out, 47);
+        } else if (nome.Port.cellsLen(xform) > 0) {
+            pgCmykSpace(out);
         } else {
             pgWord(out, 48);
         }
@@ -243,9 +267,9 @@ public final class Pdfgradient {
         Pdfwrite.pwInt(out, high);
         pgWord(out, 53);
         if (nome.Port.cellsAt(tape, record + 1) == 0) {
-            pgFunction(tape, record, gray, out);
+            pgFunction(tape, record, gray, out, xform);
         } else {
-            pgRepeat(tape, record, gray, low, high, out);
+            pgRepeat(tape, record, gray, low, high, out, xform);
         }
         pgWord(out, 54);
         return 0;
@@ -384,7 +408,7 @@ public final class Pdfgradient {
         }
         return 0;
     }
-    public static int pgMeshObject(nome.Port.Cells tape, int record, int gray, nome.Port.Cells out, nome.Port.Cells xref) {
+    public static int pgMeshObject(nome.Port.Cells tape, int record, int gray, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells xform) {
         int meta = record + 17 + (nome.Port.cellsAt(tape, record + 14) * 3);
         nome.Port.Cells body = nome.Port.newCells();
         int i = 0;
@@ -398,6 +422,15 @@ public final class Pdfgradient {
             pgMeshCoordinate(body, nome.Port.cellsAt(tape, at + 1), nome.Port.cellsAt(tape, meta + 1), nome.Port.cellsAt(tape, meta + 3));
             if (gray == 1) {
                 nome.Port.cellsPush(body, Vectorpath.vpDiv(((long) nome.Port.cellsAt(tape, at + 3)) * ((long) 255), (long) 65536));
+            } else if (nome.Port.cellsLen(xform) > 0) {
+                nome.Port.Cells k = nome.Port.newCells();
+                int ki = 0;
+                // B13: a vertex's sRGB as the output intent's CMYK, a byte an ink.
+                Cms.cmWord(xform, nome.Port.cellsAt(tape, at + 2), k);
+                while (ki < 4) {
+                    nome.Port.cellsPush(body, ((nome.Port.cellsAt(k, ki) * 255) + 500) / 1000);
+                    ki += 1;
+                }
             } else {
                 while (ch < 3) {
                     nome.Port.cellsPush(body, ((nome.Port.cellsAt(tape, at + 2) + 16777216) / divisor) % 256);
@@ -408,7 +441,26 @@ public final class Pdfgradient {
             i += 1;
         }
         int obj = Pdfwrite.pwOpen(out, xref);
-        pgMeshWord(out, gray);
+        if ((gray == 0) && (nome.Port.cellsLen(xform) > 0)) {
+            nome.Port.Cells h = nome.Port.newCells();
+            int hi = 0;
+            // Word 0 with `/DeviceCMYK` for `/DeviceRGB`.
+            pgMeshWord(h, 0);
+            while (hi < nome.Port.cellsLen(h)) {
+                if (((hi + 2) < nome.Port.cellsLen(h)) && ((nome.Port.cellsAt(h, hi) == 82) && ((nome.Port.cellsAt(h, hi + 1) == 71) && (nome.Port.cellsAt(h, hi + 2) == 66)))) {
+                    nome.Port.cellsPush(out, 67);
+                    nome.Port.cellsPush(out, 77);
+                    nome.Port.cellsPush(out, 89);
+                    nome.Port.cellsPush(out, 75);
+                    hi += 3;
+                } else {
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(h, hi));
+                    hi += 1;
+                }
+            }
+        } else {
+            pgMeshWord(out, gray);
+        }
         i = 0;
         while (i < 4) {
             int index = meta + (i / 2) + ((i % 2) * 2);
@@ -419,6 +471,12 @@ public final class Pdfgradient {
         if (gray == 1) {
             pgMeshWord(out, 3);
         } else {
+            if (nome.Port.cellsLen(xform) > 0) {
+                nome.Port.cellsPush(out, 32);
+                nome.Port.cellsPush(out, 48);
+                nome.Port.cellsPush(out, 32);
+                nome.Port.cellsPush(out, 49);
+            }
             pgMeshWord(out, 2);
         }
         Pdfwrite.pwInt(out, nome.Port.cellsLen(body));
@@ -452,7 +510,7 @@ public final class Pdfgradient {
             if (mesh >= 0) {
                 Pdfwrite.pwRef(out, mesh);
             } else {
-                pgShading(tape, record, 1, out);
+                pgShading(tape, record, 1, out, nome.Port.newCells());
             }
             pgWord(out, 68);
         }
@@ -469,6 +527,9 @@ public final class Pdfgradient {
         return obj;
     }
     public static int pgMasks(nome.Port.Cells tape, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells masks) {
+        return pgColourMasks(tape, out, xref, masks, nome.Port.newCells());
+    }
+    public static int pgColourMasks(nome.Port.Cells tape, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells masks, nome.Port.Cells xform) {
         int at = 0;
         while (at < nome.Port.cellsLen(tape)) {
             if (nome.Port.cellsAt(tape, at) == 17) {
@@ -476,11 +537,11 @@ public final class Pdfgradient {
                 int obj = -1;
                 int grayMesh = -1;
                 if (nome.Port.cellsAt(tape, record) == 4) {
-                    int colorMesh = pgMeshObject(tape, record, 0, out, xref);
+                    int colorMesh = pgMeshObject(tape, record, 0, out, xref, xform);
                     nome.Port.cellsPush(masks, -1 - at);
                     nome.Port.cellsPush(masks, colorMesh);
                     if (pgAlpha(tape, record) == 1) {
-                        grayMesh = pgMeshObject(tape, record, 1, out, xref);
+                        grayMesh = pgMeshObject(tape, record, 1, out, xref, nome.Port.newCells());
                     }
                 }
                 if (pgAlpha(tape, record) == 1) {
@@ -499,6 +560,9 @@ public final class Pdfgradient {
         return 0;
     }
     public static int pgResources(nome.Port.Cells tape, nome.Port.Cells masks, nome.Port.Cells extra, nome.Port.Cells out) {
+        return pgColourResources(tape, masks, extra, out, nome.Port.newCells());
+    }
+    public static int pgColourResources(nome.Port.Cells tape, nome.Port.Cells masks, nome.Port.Cells extra, nome.Port.Cells out, nome.Port.Cells xform) {
         int at = 0;
         int found = 0;
         while (at < nome.Port.cellsLen(tape)) {
@@ -519,7 +583,7 @@ public final class Pdfgradient {
                         mi += 2;
                     }
                 } else {
-                    pgShading(tape, record, 0, out);
+                    pgShading(tape, record, 0, out, xform);
                 }
             }
             at = at + 2 + nome.Port.cellsAt(tape, at + 1);

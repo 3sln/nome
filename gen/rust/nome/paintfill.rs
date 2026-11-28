@@ -6,6 +6,7 @@ use crate::nome::borderimage::*;
 use crate::nome::borderimagevalue::*;
 use crate::nome::boxtree::*;
 use crate::nome::clip::*;
+use crate::nome::cmyk::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::display::*;
@@ -76,6 +77,7 @@ pub fn pf_colour(t: &[u8], rows: &mut crate::port::Cells, mut toks: &mut crate::
     let g: i32 = crate::port::cells_at(out, 1);
     let b: i32 = crate::port::cells_at(out, 2);
     let mut a: i32 = (crate::port::cells_at(out, 3) * 255) / alpha_one();
+    let space: i32 = cy_of_cells(out, 0);
     crate::port::cells_drop(out, 0);
     if a <= 0 {
         return 0;
@@ -90,10 +92,23 @@ pub fn pf_colour(t: &[u8], rows: &mut crate::port::Cells, mut toks: &mut crate::
         a -= 256;
     }
     crate::port::cells_push(out, ((a * 16777216) + (r * 65536)) + ((g * 256) + b));
+    // B13: a device-cmyk() colour's ink as the second cell
+    // (`nome.cmyk`), which `pf-space` reads; sRGB has none.
+    if space > 0 {
+        crate::port::cells_push(out, space);
+    }
     return 1;
 }
+pub fn pf_space(out: &mut crate::port::Cells) -> i32 {
+    // The display-list space of `pf-colour`'s answer: a device-cmyk()
+    // ink (`nome.cmyk`) or `dl-srgb`.
+    if crate::port::cells_len(out) >= 2 {
+        return crate::port::cells_at(out, 1);
+    }
+    return dl_srgb();
+}
 pub fn pf_memo_stride() -> i32 {
-    return 3;
+    return 4;
 }
 pub(crate) fn pf_colour_state(t: &[u8], rows: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // What node `el`'s text for `slot` is as a colour: 0 no row, 1 a
@@ -116,6 +131,9 @@ pub(crate) fn pf_colour_state(t: &[u8], rows: &mut crate::port::Cells, mut toks:
             let known: i32 = crate::port::cells_at(memo, key);
             if known == 1 {
                 crate::port::cells_push(out, crate::port::cells_at(memo, key + 1));
+                if crate::port::cells_at(memo, key + 3) > 0 {
+                    crate::port::cells_push(out, crate::port::cells_at(memo, key + 3));
+                }
             }
             return known;
         }
@@ -123,6 +141,7 @@ pub(crate) fn pf_colour_state(t: &[u8], rows: &mut crate::port::Cells, mut toks:
     let kind: i32 = ut_colour_word(t, rows, toks, prog, ops, stack, ctx, out, el, slot);
     let mut st: i32 = 2;
     let mut word: i32 = 0;
+    let mut ink: i32 = 0;
     if kind == ck_current() {
         st = 3;
     }
@@ -140,6 +159,7 @@ pub(crate) fn pf_colour_state(t: &[u8], rows: &mut crate::port::Cells, mut toks:
                     a -= 256;
                 }
                 word = ((a * 16777216) + (r * 65536)) + ((g * 256) + b);
+                ink = cy_of_cells(out, 0);
                 st = 1;
             }
         }
@@ -147,11 +167,15 @@ pub(crate) fn pf_colour_state(t: &[u8], rows: &mut crate::port::Cells, mut toks:
     crate::port::cells_drop(out, 0);
     if st == 1 {
         crate::port::cells_push(out, word);
+        if ink > 0 {
+            crate::port::cells_push(out, ink);
+        }
     }
     if span > 0 {
         crate::port::cells_set(memo, key, st);
         crate::port::cells_set(memo, key + 1, word);
         crate::port::cells_set(memo, key + 2, span);
+        crate::port::cells_set(memo, key + 3, ink);
     }
     return st;
 }
@@ -355,7 +379,7 @@ pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
         }
         if shown == 1 {
             if pf_colour_memo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, us_background_color()) == 1 {
-                space = dl_srgb();
+                space = pf_space(col);
                 word = crate::port::cells_at(col, 0);
             }
         }
@@ -464,7 +488,7 @@ pub fn pf_borders(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells
                 style = ut_border_style(t, rows, el, style_slot);
                 width = ul_line_width(t, rows, lens, el, width_k, style_slot);
                 if pf_colour_memo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, colour_slot) == 1 {
-                    space = dl_srgb();
+                    space = pf_space(col);
                     word = crate::port::cells_at(col, 0);
                 }
             }

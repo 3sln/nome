@@ -1,0 +1,177 @@
+;; B13: does a finished PDF/X file name an RGB colour anywhere?
+;;
+;; ISO 15930-4 (PDF/X-1a) 6.2.4 allows only DeviceCMYK, DeviceGray,
+;; Separation and DeviceN; ISO 15930-6 and -7 (PDF/X-3, -4) also ICC-based
+;; spaces, but a DEVICE RGB colour only with an RGB output intent, and
+;; nome's is CMYK. The writer converts what it draws (`nome.cms`) and refuses
+;; what it cannot convert by name before it writes; this is the last question
+;; it asks, of the bytes themselves, so a writer path nobody taught about
+;; colour cannot slip a `rg` into a file that claims PDF/X. A file that fails
+;; is refused, not repaired (SPEC 2.3).
+;;
+;; WHAT IS READ: every byte outside a stream, and the inflated bytes of every
+;; stream that holds operators or dictionaries -- content streams, Form
+;; XObjects, object streams -- but not an image's samples, a font program, an
+;; ICC profile, an embedded file or the XMP packet, whose bytes are not PDF
+;; syntax and could spell anything. In what is read, a name `/DeviceRGB` or
+;; `/CalRGB` (other than an ICC stream's `/Alternate`), the operators `rg` and
+;; `RG`, and under PDF/X-1a any `/ICCBased`, are each a violation.
+;;
+;; THE STREAM'S EXTENT IS ITS `/Length`, the last one written in its
+;; dictionary -- nome writes it as a direct integer -- and not a search for
+;; `endstream`, which binary data may contain.
+(ns nome.pdfxcheck
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.inflate :refer [iz-zlib]]
+            [nome.colourwords :refer [xw-at xw-size xw-device-rgb xw-cal-rgb xw-icc-based
+                                      xw-alternate xw-stream-kw xw-endstream xw-flate
+                                      xw-subtype-image xw-length1 xw-type-ef xw-type-metadata
+                                      xw-subtype-type1c xw-subtype-cff0 xw-subtype-otf xw-type-xref xw-shading-type]]
+            [kin.lang :refer [defn declarefn return let set while if do comment
+                              + - * < > <= >= == != and or quot rem]]))
+
+;; What was found, so a refusal can say where.
+(defn ^:pub ^I32 xc-clean [] (return 0))
+(defn ^:pub ^I32 xc-rgb-name [] (return 1))
+(defn ^:pub ^I32 xc-rgb-operator [] (return 2))
+(defn ^:pub ^I32 xc-icc-1a [] (return 3))
+(defn ^:pub ^I32 xc-unreadable [] (return 4))
+
+(defn ^I32 xc-white [^I32 c]
+  (if (or (== c 32) (or (== c 10) (or (== c 13) (or (== c 9) (or (== c 12) (== c 0)))))) (return 1))
+  (return 0))
+
+(defn ^I32 xc-delim [^I32 c]
+  (if (== (xc-white c) 1) (return 1))
+  (if (or (== c 40) (or (== c 41) (or (== c 60) (or (== c 62) (or (== c 91) (or (== c 93) (or (== c 123) (or (== c 125) (or (== c 47) (== c 37)))))))))) (return 1))
+  (return 0))
+
+(defn ^I32 xc-name-end [^Cells b ^I32 at ^I32 n]
+  (comment "1 when a name of `n` bytes at `at` ends there, not inside a")
+  (comment "longer name (`/DeviceRGBA` is not `/DeviceRGB`).")
+  (if (>= (+ at n) (cells-len b)) (return 1))
+  (return (xc-delim (cells-at b (+ at n)))))
+
+(defn ^I32 xc-alternate-before [^Cells b ^I32 at]
+  (comment "1 when the name at `at` is the value of `/Alternate`.")
+  (let [^:mut ^I32 i (- at 1)]
+    (while (and (>= i 0) (== (xc-white (cells-at b i)) 1)) (set i (- i 1)))
+    (let [^I32 start (- (+ i 1) (xw-size (xw-alternate)))]
+      (if (< start 0) (return 0))
+      (return (xw-at b start (xw-alternate))))))
+
+(defn ^I32 xc-names [^Cells b ^I32 from ^I32 to ^I32 x ^I32 operators]
+  (comment "The first violation in `b[from, to)`, or `xc-clean`. Strings are")
+  (comment "skipped -- `(DeviceRGB)` is text, not a name -- and with")
+  (comment "`operators` so are the `rg`/`RG` operators looked for.")
+  (let [^:mut ^I32 i from ^:mut ^I32 depth 0]
+    (while (< i to)
+      (let [^I32 c (cells-at b i)]
+        (if (== c 40)
+          (do (comment "A literal string, with its nesting and escapes.")
+              (set depth 1) (set i (+ i 1))
+              (while (and (< i to) (> depth 0))
+                (let [^I32 d (cells-at b i)]
+                  (if (== d 92) (set i (+ i 1)))
+                  (if (== d 40) (set depth (+ depth 1)))
+                  (if (== d 41) (set depth (- depth 1)))
+                  (set i (+ i 1)))))
+          (do (if (== c 47)
+                (do (if (and (== (xw-at b i (xw-device-rgb)) 1) (== (xc-name-end b i (xw-size (xw-device-rgb))) 1))
+                      (if (== (xc-alternate-before b i) 0) (return (xc-rgb-name))))
+                    (if (and (== (xw-at b i (xw-cal-rgb)) 1) (== (xc-name-end b i (xw-size (xw-cal-rgb))) 1))
+                      (return (xc-rgb-name)))
+                    (if (== x 1)
+                      (if (and (== (xw-at b i (xw-icc-based)) 1) (== (xc-name-end b i (xw-size (xw-icc-based))) 1))
+                        (return (xc-icc-1a))))))
+              (if (== operators 1)
+                (if (and (or (== c 114) (== c 82)) (< (+ i 1) to))
+                  (if (or (and (== c 114) (== (cells-at b (+ i 1)) 103)) (and (== c 82) (== (cells-at b (+ i 1)) 71)))
+                    (let [^:mut ^I32 before 1]
+                      (if (> i from) (set before (xc-delim (cells-at b (- i 1)))))
+                      (if (and (== before 1) (== (xc-name-end b i 2) 1)) (return (xc-rgb-operator)))))))
+              (set i (+ i 1)))))))
+  (return (xc-clean)))
+
+(defn ^I32 xc-has [^Cells b ^I32 from ^I32 to ^I32 word]
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (== (xw-at b i word) 1) (return 1)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 xc-dict-start [^Cells b ^I32 at]
+  (comment "Where the object holding the stream keyword at `at` begins:")
+  (comment "the `obj` keyword before it, or 0.")
+  (let [^:mut ^I32 i (- at 3)]
+    (while (>= i 2)
+      (do (if (and (== (cells-at b i) 111) (and (== (cells-at b (+ i 1)) 98) (== (cells-at b (+ i 2)) 106)))
+            (if (== (xc-white (cells-at b (- i 1))) 1) (return i)))
+          (set i (- i 1)))))
+  (return 0))
+
+(defn ^I32 xc-length [^Cells b ^I32 from ^I32 to]
+  (comment "The integer after the last `/Length ` in `b[from, to)`, not")
+  (comment "`/Length1`; -1 for none.")
+  (let [^:mut ^I32 i (- to 8) ^:mut ^I32 found -1]
+    (while (and (>= i from) (< found 0))
+      (do (if (and (== (cells-at b i) 47) (and (== (cells-at b (+ i 1)) 76) (and (== (cells-at b (+ i 6)) 104)
+                   (== (xc-white (cells-at b (+ i 7))) 1))))
+            (if (and (== (cells-at b (+ i 2)) 101) (== (cells-at b (+ i 5)) 116)) (set found (+ i 8))))
+          (set i (- i 1))))
+    (if (< found 0) (return -1))
+    (let [^:mut ^I32 v 0 ^:mut ^I32 j found]
+      (while (and (< j to) (and (>= (cells-at b j) 48) (<= (cells-at b j) 57)))
+        (do (set v (+ (* v 10) (- (cells-at b j) 48))) (set j (+ j 1))))
+      (return v))))
+
+(defn ^:pub ^I32 xc-check [^Cells b ^I32 x]
+  (comment "The first violation in the finished file `b` under PDF/X claim")
+  (comment "`x` (1, 3 or 4), or `xc-clean`.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 text-from 0 ^I32 n (cells-len b)
+        ^Cells raw (new-cells) ^Cells z (new-cells) ^Cells st (new-cells)
+        ^Cells ta (new-cells) ^Cells tb (new-cells) ^Cells tc (new-cells) ^Cells td (new-cells) ^Cells te (new-cells)]
+    (while (< at n)
+      (do (if (and (== (xw-at b at (xw-stream-kw)) 1) (== (xw-at b (- at 3) (xw-endstream)) 0))
+            (let [^:mut ^I32 body (+ at 6)]
+              (if (and (< body n) (== (cells-at b body) 13)) (set body (+ body 1)))
+              (if (and (< body n) (== (cells-at b body) 10))
+                (let [^I32 dict (xc-dict-start b at) ^I32 slen (xc-length b dict at)]
+                  (set body (+ body 1))
+                  (if (or (< slen 0) (> (+ body slen) n)) (return (xc-unreadable)))
+                  (comment "Everything before this stream is syntax.")
+                  (let [^I32 found (xc-names b text-from body x 0)]
+                    (if (!= found (xc-clean)) (return found)))
+                  (comment "And the stream itself, when it is syntax too.")
+                  (if (and (== (xc-has b dict at (xw-subtype-image)) 0)
+                           (and (== (xc-has b dict at (xw-length1)) 0)
+                                (and (== (xc-has b dict at (xw-type-ef)) 0)
+                                     (and (== (xc-has b dict at (xw-type-metadata)) 0)
+                                          (and (== (xc-has b dict at (xw-subtype-type1c)) 0)
+                                               (and (== (xc-has b dict at (xw-subtype-cff0)) 0)
+                                                    (and (== (xc-has b dict at (xw-subtype-otf)) 0)
+                                                         (and (== (xc-has b dict at (xw-alternate)) 0)
+                                                              (and (== (xc-has b dict at (xw-type-xref)) 0)
+                                                                   (== (xc-has b dict at (xw-shading-type)) 0))))))))))
+                    (do (cells-drop z 0)
+                        (let [^:mut ^I32 k 0]
+                          (while (< k slen) (do (cells-push z (cells-at b (+ body k))) (set k (+ k 1)))))
+                        (if (== (xc-has b dict at (xw-flate)) 1)
+                          (do (if (!= (iz-zlib z raw st ta tb tc td te) 0) (return (xc-unreadable))))
+                          (do (cells-drop raw 0)
+                              (let [^:mut ^I32 q 0]
+                                (while (< q (cells-len z)) (do (cells-push raw (cells-at z q)) (set q (+ q 1)))))))
+                        (let [^I32 inner (xc-names raw 0 (cells-len raw) x 1)]
+                          (if (!= inner (xc-clean)) (return inner)))))
+                  (set at (+ body slen))
+                  (set text-from at)))))
+          (set at (+ at 1))))
+    (return (xc-names b text-from n x 0))))
+
+(defn ^:pub ^I32 probe []
+  (let [^Cells b (new-cells) ^:mut ^I32 acc 91]
+    (comment "A fixed little file, checked under each claim.")
+    (let [^:mut ^I32 x 1]
+      (while (<= x 4)
+        (do (set acc (+ (* acc 31) (xc-check b x))) (set x (+ x 1)))))
+    (return acc)))

@@ -58,7 +58,7 @@
                                       dl-glyph-count dl-glyph-id dl-glyph-size dl-owner dl-arg dl-put-fill dl-put-tile
                                       dl-clip-push dl-clip-pop dl-curve-clip dl-transform dl-untransform]]
             [nome.raster :refer [ra-nonzero]]
-            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib]]
+            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib]]
             [nome.deflate :refer [dz-zlib]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
@@ -74,6 +74,7 @@
                               + - * < > <= >= == != and or]]))
 
 (declarefn ep-pages-fields)
+(declarefn ep-pages-colour)
 
 (defn ^:pub ^I32 ep-page-geo [^Cells geo ^I32 prog ^I32 page ^I32 field]
   (comment "One cell of the geometry row a page reads: the first page's, else")
@@ -764,6 +765,23 @@
                            ^:mut ^Cells gforms ^:mut ^Cells gbytes
                            ^:mut ^Cells alphas ^:mut ^Cells keeps
                            ^:mut ^Cells kspan ^:mut ^Cells tags ^:mut ^Cells limit-budget ^:mut ^Cells fields]
+  (return (ep-pages-colour steps colours borders radii images lattice index placed windows
+                           frags texts runs mode geo prog pages imgrows imgbytes svgprepared bgbase faces
+                           streams pindex psizes patterns gforms gbytes alphas keeps kspan tags
+                           limit-budget fields (new-cells))))
+
+(defn ^:pub ^I32 ep-pages-colour [^Cells steps ^Cells colours ^Cells borders
+                           ^Cells radii ^Cells images ^Cells lattice
+                           ^Cells index ^Cells placed ^Cells windows
+                           ^Cells frags ^Cells texts ^Cells runs ^I32 mode
+                           ^Cells geo ^I32 prog ^I32 pages ^:mut ^Cells imgrows ^:mut ^Cells imgbytes ^Cells svgprepared
+                           ^I32 bgbase ^Blobs faces
+                           ^:mut ^Cells streams ^:mut ^Cells pindex
+                           ^:mut ^Cells psizes ^:mut ^Cells patterns
+                           ^:mut ^Cells gforms ^:mut ^Cells gbytes
+                           ^:mut ^Cells alphas ^:mut ^Cells keeps
+                           ^:mut ^Cells kspan ^:mut ^Cells tags ^:mut ^Cells limit-budget ^:mut ^Cells fields
+                           ^:mut ^Cells xform]
   (comment "Every page's display list as a content stream: the area moved")
   (comment "right by the left margin ahead of the page's operators (D959),")
   (comment "flipped against the box less the top margin, one entry of")
@@ -853,9 +871,9 @@
               (set at (dl-next tape at))))
         (let [^Cells subs (new-cells) ^Cells sidx (new-cells)]
           (if (> (af-widgets fields) 0) (ep-form-split tape fields radii pg subs sidx))
-          (pd-tagged-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
+          (pd-colour-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
                   gforms gbytes (ep-page-geo geo prog pg (pcx-geo-area-left))
-                  kseen tags)
+                  kseen tags xform)
           (if (> (cells-len sidx) 0)
             (ep-form-aps subs sidx radii imgrows bgbase pg (ep-page-geo geo prog pg (pcx-geo-area-left)) patterns gforms gbytes kseen fields)))
         (pd-shift shift (ep-page-geo geo prog pg (pcx-geo-area-left)))

@@ -491,7 +491,7 @@ public final class Dlbuild {
         }
         return 2 * (steps + 1);
     }
-    public static int dbStroke(nome.Port.Cells runs, int r, int x, int y, int space, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbStroke(nome.Port.Cells runs, int r, int x, int y, int space0, nome.Port.Cells quad, nome.Port.Cells tape) {
         // The decoration stroke at `r` in the run arena, moved by (x, y)
         // onto the page and drawn in its STYLE (D933): `solid` a filled
         // rectangle, `dotted` and `dashed` the runs of marks a border side
@@ -505,6 +505,9 @@ public final class Dlbuild {
         int sh = nome.Port.cellsAt(runs, r + 4);
         int colour = nome.Port.cellsAt(runs, r + 5);
         int style = nome.Port.cellsAt(runs, r + 6);
+        int space = Cmyk.cyKeep(space0, colour);
+        // B13: the box's text ink only where the stroke IS
+        // its text's colour (`currentcolor`, the initial value).
         if (style == dkWavy()) {
             dbWave(quad, sx, sy, sw, sh);
             Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, quad);
@@ -1179,7 +1182,7 @@ public final class Dlbuild {
                     g += 1;
                 }
                 if (op == Displaylist.dlGlyphs()) {
-                    Displaylist.dlPutGlyphs(out, Displaylist.dlGlyphFont(src, at), Displaylist.dlGlyphSize(src, at), Displaylist.dlGlyphSpace(src, at), color, glyphs);
+                    Displaylist.dlPutGlyphs(out, Displaylist.dlGlyphFont(src, at), Displaylist.dlGlyphSize(src, at), Cmyk.cyKeep(Displaylist.dlGlyphSpace(src, at), color), color, glyphs);
                 } else {
                     nome.Port.cellsDrop(actual, 0);
                     int afrom = Displaylist.dlActualAt(src, at);

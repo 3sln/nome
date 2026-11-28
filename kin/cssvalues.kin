@@ -3880,6 +3880,109 @@
           (set j (+ j 3))))
     (return -1)))
 
+;; --------------------------------------------------------- device-cmyk()
+;;
+;; css-color-5 §6: `device-cmyk( <number>#{4} )` (the legacy, comma-separated
+;; form, which has no alpha) or `device-cmyk( [<number> | <percentage> |
+;; none]{4} [ / [<alpha-value> | none] ]? )`. A DEVICE colour: what ink the
+;; author wants, not what it looks like -- so it is answered twice, as the
+;; `ck-rgba` the spec's naive conversion gives (§6.2: `red = 1 - min(1, c *
+;; (1 - k) + k)`, and likewise green from m and blue from y), which every
+;; caller that paints sRGB already reads, and AFTER those four cells as four
+;; more after a marker (`dc-mark`): c, m, y and k in two-hundredths
+;; (`dc-steps`), so a whole per cent is
+;; exact. Only the PDF writer reads them (B13, `nome.cmyk`). A missing
+;; component converts as nought, as Color 4's rule is for any space.
+
+(defn ^:pub ^I32 dc-steps [] (return 200))
+(defn ^:pub ^I32 dc-mark []
+  (comment "The fifth cell of a device-cmyk() answer, before its inks: a")
+  (comment "negative, so never `push-missing`'s fifth, which is a mask.")
+  (return -7177))
+
+(defn ^I32 dc-name-is [^Blob b ^Cells toks ^I32 i]
+  (comment "`device-cmyk`, eleven code points, ASCII case-insensitively.")
+  (let [^I32 at (cells-at toks (+ i 1))
+        ^I32 end (- (+ at (cells-at toks (+ i 2))) 1)
+        ^:mut ^I32 j at ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k 11) (return 0))
+          (let [^I32 cp (fold (name-cp b j end)) ^:mut ^I32 want 45]
+            (if (== k 0) (set want 100)) (if (== k 1) (set want 101))
+            (if (== k 2) (set want 118)) (if (== k 3) (set want 105))
+            (if (== k 4) (set want 99)) (if (== k 5) (set want 101))
+            (if (== k 7) (set want 99)) (if (== k 8) (set want 109))
+            (if (== k 9) (set want 121)) (if (== k 10) (set want 107))
+            (if (!= cp want) (return 0)))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k 11) (return 0))
+    (return 1)))
+
+(defn ^I32 dc-steps-of [^I32 v ^I32 kind]
+  (comment "A component in two-hundredths, clamped to [0, 1]: a number at")
+  (comment "`one`, a percentage at `one` a per cent, `none` as nought.")
+  (let [^:mut ^I32 s 0]
+    (if (== kind 0) (set s (round-div v (quot (one) (dc-steps)))))
+    (if (== kind 1) (set s (round-div v (quot (* (one) 100) (dc-steps)))))
+    (if (< s 0) (return 0))
+    (if (> s (dc-steps)) (return (dc-steps)))
+    (return s)))
+
+(defn ^:pub ^I32 dc-naive [^I32 ink ^I32 k]
+  (comment "css-color-5 §6.2's naive conversion of one ink and black, both")
+  (comment "in two-hundredths, to an sRGB byte: `255 (1 - min(1, ink (1 -")
+  (comment "k) + k))`, rounded half up (every term is non-negative).")
+  (let [^:mut ^I32 t (+ (* ink (- (dc-steps) k)) (* k (dc-steps)))
+        ^I32 whole (* (dc-steps) (dc-steps))]
+    (if (> t whole) (set t whole))
+    (return (quot (+ (* (- whole t) 510) whole) (* whole 2)))))
+
+(defn ^I32 device-cmyk-function [^:mut ^Cells out ^:mut ^Cells mprog
+                                 ^:mut ^Cells mops ^:mut ^Cells mstack
+                                 ^Cells mctx ^Blob b ^Cells toks ^I32 i ^I32 n]
+  (let [^:mut ^I32 s0 0 ^:mut ^I32 s1 0 ^:mut ^I32 s2 0 ^:mut ^I32 s3 0
+        ^:mut ^I32 at (no-space toks i n)
+        ^:mut ^I32 legacy -1 ^:mut ^I32 c 0]
+    (while (< c 4)
+      (do (if (>= at n) (return (ck-none)))
+          (let [^I32 kind (chan-slot mprog mops mstack mctx b toks at n)]
+            (if (== kind -1) (return (ck-none)))
+            (comment "THE LEGACY FORM IS NUMBERS AND COMMAS ONLY.")
+            (if (== legacy 1) (if (!= kind 0) (return (ck-none))))
+            (let [^I32 st (dc-steps-of (chan-value mprog mops mstack mctx b toks at n) kind)]
+              (if (== c 0) (set s0 st))
+              (if (== c 1) (set s1 st))
+              (if (== c 2) (set s2 st))
+              (if (== c 3) (set s3 st)))
+            (let [^I32 e (comp-end toks at n) ^I32 sep (comma-at toks e n)]
+              (if (== c 0)
+                (do (set legacy 0)
+                    (if (>= sep 0) (set legacy 1))
+                    (if (and (== legacy 1) (!= kind 0)) (return (ck-none)))))
+              (if (> c 0)
+                (if (< c 3)
+                  (do (if (and (== legacy 1) (< sep 0)) (return (ck-none)))
+                      (if (and (== legacy 0) (>= sep 0)) (return (ck-none))))))
+              (if (== c 3)
+                (do (if (>= sep 0) (return (ck-none)))
+                    (set at e)))
+              (if (< c 3)
+                (let [^I32 nx (next-channel toks e n sep legacy)]
+                  (if (< nx 0) (return (ck-none)))
+                  (set at nx)))))
+          (set c (+ c 1))))
+    (let [^:mut ^I32 alpha (alpha-one)]
+      (if (== legacy 1)
+        (do (if (!= (no-space toks at n) n) (return (ck-none))))
+        (do (set alpha (tail-alpha mprog mops mstack mctx b toks at n -1))
+            (if (== alpha -1) (return (ck-none)))
+            (if (== alpha -2) (set alpha 0))))
+      (push-rgba out (dc-naive s0 s3) (dc-naive s1 s3) (dc-naive s2 s3) alpha)
+      (cells-push out (dc-mark))
+      (cells-push out s0) (cells-push out s1) (cells-push out s2) (cells-push out s3)
+      (return (ck-rgba)))))
+
 (defn ^:pub ^I32 parse-color [^:mut ^Cells out ^:mut ^Cells mprog
                               ^:mut ^Cells mops ^:mut ^Cells mstack
                               ^:mut ^Cells mctx ^Blob b ^Cells toks]
@@ -4023,6 +4126,8 @@
                 (return (lab-function out mprog mops mstack mctx b toks (+ i 3) shut (cm-oklch))))
               (if (== (fn-name-is5 b toks i 99 111 108 111 114) 1)
                 (return (color-function out mprog mops mstack mctx b toks (+ i 3) shut)))
+              (if (== (dc-name-is b toks i) 1)
+                (return (device-cmyk-function out mprog mops mstack mctx b toks (+ i 3) shut)))
               (comment "A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which")
               (comment "is why the end is one short: `fn-name-is` says so")
               (comment "for the four-byte names and this is the same rule")

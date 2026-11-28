@@ -4,6 +4,8 @@
 package pdfgradient
 
 import (
+	"nome/cms"
+	"nome/cmyk"
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/vectorpath"
@@ -111,7 +113,21 @@ func PgName(out *port.Cells, at int32) int32 {
 	return 0
 }
 
-func pgComponents(out *port.Cells, color int32, alpha int32, gray int32) int32 {
+func pgComponents(out *port.Cells, color int32, alpha int32, gray int32, xform *port.Cells) int32 {
+	xformV := xform.V
+	// B13: with a transform (`nome.cms`), a stop's sRGB as the output
+	// intent's CMYK, four thousandths; gray 1 is a mask's alpha.
+	if (gray == 0) && (int32(len(xformV)) > 0) {
+		var k *port.Cells = port.NewCells()
+		var ki int32 = 0
+		cms.CmWord(xform, color, k)
+		for ki < 4 {
+			cmyk.CyWriteMille(out, port.CellsAt(k, ki))
+			pgWord(out, 1)
+			ki += 1
+		}
+		return 0
+	}
 	if gray == 1 {
 		pdfwrite.PwReal(out, alpha, 16)
 	} else {
@@ -128,7 +144,7 @@ func pgComponents(out *port.Cells, color int32, alpha int32, gray int32) int32 {
 	return 0
 }
 
-func pgFunction(tape *port.Cells, record int32, gray int32, out *port.Cells) int32 {
+func pgFunction(tape *port.Cells, record int32, gray int32, out *port.Cells, xform *port.Cells) int32 {
 	tapeV := tape.V
 	var count int32 = tapeV[record+14]
 	var base int32 = record + 15
@@ -138,9 +154,9 @@ func pgFunction(tape *port.Cells, record int32, gray int32, out *port.Cells) int
 	for (i + 1) < count {
 		if tapeV[base+(i*3)] < tapeV[base+((i+1)*3)] {
 			pgWord(out, 3)
-			pgComponents(out, tapeV[base+(i*3)+1], tapeV[base+(i*3)+2], gray)
+			pgComponents(out, tapeV[base+(i*3)+1], tapeV[base+(i*3)+2], gray, xform)
 			pgWord(out, 4)
-			pgComponents(out, tapeV[base+((i+1)*3)+1], tapeV[base+((i+1)*3)+2], gray)
+			pgComponents(out, tapeV[base+((i+1)*3)+1], tapeV[base+((i+1)*3)+2], gray, xform)
 			pgWord(out, 5)
 			pieces += 1
 		}
@@ -187,7 +203,7 @@ func pgDomain(tape *port.Cells, record int32, which int32) int32 {
 	return tapeV[record+15+(tapeV[record+14]*3)+which]
 }
 
-func pgRepeat(tape *port.Cells, record int32, gray int32, low int32, high int32, out *port.Cells) int32 {
+func pgRepeat(tape *port.Cells, record int32, gray int32, low int32, high int32, out *port.Cells, xform *port.Cells) int32 {
 	tapeV := tape.V
 	pgWord(out, 36)
 	pdfwrite.PwInt(out, low)
@@ -196,7 +212,7 @@ func pgRepeat(tape *port.Cells, record int32, gray int32, low int32, high int32,
 	pgWord(out, 38)
 	var i int32 = low
 	for i < high {
-		pgFunction(tape, record, gray, out)
+		pgFunction(tape, record, gray, out, xform)
 		pgWord(out, 39)
 		i += 1
 	}
@@ -221,8 +237,19 @@ func pgRepeat(tape *port.Cells, record int32, gray int32, low int32, high int32,
 	return 0
 }
 
-func pgShading(tape *port.Cells, record int32, gray int32, out *port.Cells) int32 {
+func pgCmykSpace(out *port.Cells) int32 {
+	// ` /ColorSpace /DeviceCMYK`, a converted shading's (B13).
+	pgWord(out, 12)
+	port.CellsSet(out, port.CellsLen(out)-3, 67)
+	port.CellsSet(out, port.CellsLen(out)-2, 77)
+	port.CellsSet(out, port.CellsLen(out)-1, 89)
+	port.CellsPush(out, 75)
+	return 0
+}
+
+func pgShading(tape *port.Cells, record int32, gray int32, out *port.Cells, xform *port.Cells) int32 {
 	tapeV := tape.V
+	xformV := xform.V
 	var low int32 = pgDomain(tape, record, 0)
 	var high int32 = pgDomain(tape, record, 1)
 	var kind int32 = tapeV[record]
@@ -230,6 +257,8 @@ func pgShading(tape *port.Cells, record int32, gray int32, out *port.Cells) int3
 	pdfwrite.PwInt(out, kind)
 	if gray == 1 {
 		pgWord(out, 47)
+	} else if int32(len(xformV)) > 0 {
+		pgCmykSpace(out)
 	} else {
 		pgWord(out, 48)
 	}
@@ -262,9 +291,9 @@ func pgShading(tape *port.Cells, record int32, gray int32, out *port.Cells) int3
 	pdfwrite.PwInt(out, high)
 	pgWord(out, 53)
 	if tapeV[record+1] == 0 {
-		pgFunction(tape, record, gray, out)
+		pgFunction(tape, record, gray, out, xform)
 	} else {
-		pgRepeat(tape, record, gray, low, high, out)
+		pgRepeat(tape, record, gray, low, high, out, xform)
 	}
 	pgWord(out, 54)
 	return 0
@@ -418,8 +447,9 @@ func pgMeshCoordinate(out *port.Cells, value int32, low int32, high int32) int32
 	return 0
 }
 
-func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, xref *port.Cells) int32 {
+func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, xref *port.Cells, xform *port.Cells) int32 {
 	tapeV := tape.V
+	xformV := xform.V
 	var meta int32 = record + 17 + (tapeV[record+14] * 3)
 	var body *port.Cells = port.NewCells()
 	var i int32 = 0
@@ -433,6 +463,15 @@ func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, x
 		pgMeshCoordinate(body, tapeV[at+1], tapeV[meta+1], tapeV[meta+3])
 		if gray == 1 {
 			port.CellsPush(body, vectorpath.VpDiv(int64(tapeV[at+3])*int64(255), int64(65536)))
+		} else if int32(len(xformV)) > 0 {
+			var k *port.Cells = port.NewCells()
+			var ki int32 = 0
+			// B13: a vertex's sRGB as the output intent's CMYK, a byte an ink.
+			cms.CmWord(xform, tapeV[at+2], k)
+			for ki < 4 {
+				port.CellsPush(body, ((port.CellsAt(k, ki)*255)+500)/1000)
+				ki += 1
+			}
 		} else {
 			for ch < 3 {
 				port.CellsPush(body, ((tapeV[at+2]+16777216)/divisor)%256)
@@ -443,7 +482,26 @@ func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, x
 		i += 1
 	}
 	var obj int32 = pdfwrite.PwOpen(out, xref)
-	pgMeshWord(out, gray)
+	if (gray == 0) && (int32(len(xformV)) > 0) {
+		var h *port.Cells = port.NewCells()
+		var hi int32 = 0
+		// Word 0 with `/DeviceCMYK` for `/DeviceRGB`.
+		pgMeshWord(h, 0)
+		for hi < port.CellsLen(h) {
+			if ((hi + 2) < port.CellsLen(h)) && ((port.CellsAt(h, hi) == 82) && ((port.CellsAt(h, hi+1) == 71) && (port.CellsAt(h, hi+2) == 66))) {
+				port.CellsPush(out, 67)
+				port.CellsPush(out, 77)
+				port.CellsPush(out, 89)
+				port.CellsPush(out, 75)
+				hi += 3
+			} else {
+				port.CellsPush(out, port.CellsAt(h, hi))
+				hi += 1
+			}
+		}
+	} else {
+		pgMeshWord(out, gray)
+	}
 	i = 0
 	for i < 4 {
 		var index int32 = meta + (i / 2) + ((i % 2) * 2)
@@ -454,6 +512,12 @@ func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, x
 	if gray == 1 {
 		pgMeshWord(out, 3)
 	} else {
+		if int32(len(xformV)) > 0 {
+			port.CellsPush(out, 32)
+			port.CellsPush(out, 48)
+			port.CellsPush(out, 32)
+			port.CellsPush(out, 49)
+		}
 		pgMeshWord(out, 2)
 	}
 	pdfwrite.PwInt(out, port.CellsLen(body))
@@ -488,7 +552,7 @@ func pgMaskObject(tape *port.Cells, at int32, stroke int32, inner int32, mesh in
 		if mesh >= 0 {
 			pdfwrite.PwRef(out, mesh)
 		} else {
-			pgShading(tape, record, 1, out)
+			pgShading(tape, record, 1, out, port.NewCells())
 		}
 		pgWord(out, 68)
 	}
@@ -506,6 +570,10 @@ func pgMaskObject(tape *port.Cells, at int32, stroke int32, inner int32, mesh in
 }
 
 func PgMasks(tape *port.Cells, out *port.Cells, xref *port.Cells, masks *port.Cells) int32 {
+	return PgColourMasks(tape, out, xref, masks, port.NewCells())
+}
+
+func PgColourMasks(tape *port.Cells, out *port.Cells, xref *port.Cells, masks *port.Cells, xform *port.Cells) int32 {
 	tapeV := tape.V
 	var at int32 = 0
 	for at < int32(len(tapeV)) {
@@ -514,11 +582,11 @@ func PgMasks(tape *port.Cells, out *port.Cells, xref *port.Cells, masks *port.Ce
 			var obj int32 = -1
 			var grayMesh int32 = -1
 			if tapeV[record] == 4 {
-				var colorMesh int32 = pgMeshObject(tape, record, 0, out, xref)
+				var colorMesh int32 = pgMeshObject(tape, record, 0, out, xref, xform)
 				port.CellsPush(masks, -1-at)
 				port.CellsPush(masks, colorMesh)
 				if PgAlpha(tape, record) == 1 {
-					grayMesh = pgMeshObject(tape, record, 1, out, xref)
+					grayMesh = pgMeshObject(tape, record, 1, out, xref, port.NewCells())
 				}
 			}
 			if PgAlpha(tape, record) == 1 {
@@ -538,6 +606,10 @@ func PgMasks(tape *port.Cells, out *port.Cells, xref *port.Cells, masks *port.Ce
 }
 
 func PgResources(tape *port.Cells, masks *port.Cells, extra *port.Cells, out *port.Cells) int32 {
+	return PgColourResources(tape, masks, extra, out, port.NewCells())
+}
+
+func PgColourResources(tape *port.Cells, masks *port.Cells, extra *port.Cells, out *port.Cells, xform *port.Cells) int32 {
 	tapeV := tape.V
 	masksV := masks.V
 	extraV := extra.V
@@ -561,7 +633,7 @@ func PgResources(tape *port.Cells, masks *port.Cells, extra *port.Cells, out *po
 					mi += 2
 				}
 			} else {
-				pgShading(tape, record, 0, out)
+				pgShading(tape, record, 0, out, xform)
 			}
 		}
 		at = at + 2 + tapeV[at+1]

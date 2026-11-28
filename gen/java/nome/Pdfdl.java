@@ -103,6 +103,23 @@ public final class Pdfdl {
     public static int pdRgb(nome.Port.Cells out, int word) {
         return pdColour(out, word, 0);
     }
+    public static int pdInk(nome.Port.Cells out, int space, int word, int stroke, nome.Port.Cells xform) {
+        // B13: a command's colour in the space it names. A device-cmyk()
+        // ink (`nome.cmyk`) is `c m y k k` whatever the job; an sRGB word
+        // is converted to the output intent's CMYK when the job converts
+        // (`xform` holds `nome.cms`'s transform) and is `rg` otherwise -- the
+        // bytes every earlier release wrote. The alpha is the word's either
+        // way (`pd-translucent-open`).
+        if (Cmyk.cyIs(space) == 1) {
+            return Cmyk.cyWriteSpace(out, space, stroke);
+        }
+        if (nome.Port.cellsLen(xform) > 0) {
+            nome.Port.Cells k = nome.Port.newCells();
+            Cms.cmWord(xform, word, k);
+            return Cmyk.cyWrite(out, nome.Port.cellsAt(k, 0), nome.Port.cellsAt(k, 1), nome.Port.cellsAt(k, 2), nome.Port.cellsAt(k, 3), stroke);
+        }
+        return pdColour(out, word, stroke);
+    }
     public static int pdAlpha(int word) {
         // The alpha byte of a `0xAARRGGBB` word, from nought to 255 --
         // PEELED like the channels, because the alpha is the byte that makes
@@ -355,7 +372,7 @@ public final class Pdfdl {
         pdNl(out);
         return 0;
     }
-    public static int pdText(nome.Port.Cells tape, int at, int height, int left, nome.Port.Cells widths, nome.Port.Cells out) {
+    public static int pdText(nome.Port.Cells tape, int at, int height, int left, nome.Port.Cells widths, nome.Port.Cells out, nome.Port.Cells xform) {
         // One glyph run as a text object. Answers 1, or nought for a run
         // with no glyphs on it. `left` is how far `pd-shift` moves the page
         // right, so a glyph's x on the PAGE is `left + x`.
@@ -375,7 +392,7 @@ public final class Pdfdl {
         int opened = pdTranslucentOpen(out, Displaylist.dlGlyphColour(tape, at));
         int font = Displaylist.dlGlyphFont(tape, at);
         int size = Displaylist.dlGlyphSize(tape, at);
-        pdRgb(out, Displaylist.dlGlyphColour(tape, at));
+        pdInk(out, Displaylist.dlGlyphSpace(tape, at), Displaylist.dlGlyphColour(tape, at), 0, xform);
         nome.Port.cellsPush(out, 66);
         nome.Port.cellsPush(out, 84);
         pdNl(out);
@@ -1104,7 +1121,7 @@ public final class Pdfdl {
         }
         return 1;
     }
-    public static int pdVectorStroke(nome.Port.Cells tape, int at, int from, int height, nome.Port.Cells out) {
+    public static int pdVectorStroke(nome.Port.Cells tape, int at, int from, int height, nome.Port.Cells out, nome.Port.Cells xform) {
         int width = Displaylist.dlArg(tape, at, 2);
         int linecap = Displaylist.dlArg(tape, at, 3);
         int join = Displaylist.dlArg(tape, at, 4);
@@ -1137,7 +1154,7 @@ public final class Pdfdl {
             return 0;
         }
         pdOp1(out, 113);
-        pdColour(out, Displaylist.dlArg(tape, at, 1), 1);
+        pdInk(out, Displaylist.dlArg(tape, at, 0), Displaylist.dlArg(tape, at, 1), 1, xform);
         pdVectorNumber(out, width);
         pdSp(out);
         pdOp1(out, 119);
@@ -1168,7 +1185,7 @@ public final class Pdfdl {
         pdOp1(out, 81);
         return 1;
     }
-    public static int pdVector(nome.Port.Cells tape, int at, int height, nome.Port.Cells out) {
+    public static int pdVector(nome.Port.Cells tape, int at, int height, nome.Port.Cells out, nome.Port.Cells xform) {
         int op = Displaylist.dlOp(tape, at);
         int oplen = Displaylist.dlLen(tape, at);
         int from = at + 5;
@@ -1193,7 +1210,7 @@ public final class Pdfdl {
             return 0;
         }
         if (op == Displaylist.dlStroke()) {
-            return pdVectorStroke(tape, at, from, height, out);
+            return pdVectorStroke(tape, at, from, height, out, xform);
         }
         if (op == Displaylist.dlCurveClip()) {
             pdOp1(out, 113);
@@ -1207,7 +1224,7 @@ public final class Pdfdl {
             return 1;
         }
         int opened = pdTranslucentOpen(out, Displaylist.dlArg(tape, at, 2));
-        pdRgb(out, Displaylist.dlArg(tape, at, 2));
+        pdInk(out, Displaylist.dlArg(tape, at, 1), Displaylist.dlArg(tape, at, 2), 0, xform);
         pdVectorPath(tape, from, count, height, out);
         if (Displaylist.dlArg(tape, at, 0) == Raster.raEvenodd()) {
             pdOp2(out, 102, 42);
@@ -1217,11 +1234,11 @@ public final class Pdfdl {
         pdTranslucentClose(out, opened);
         return 1;
     }
-    public static int pdSvgText(nome.Port.Cells tape, int at, nome.Port.Cells out) {
+    public static int pdSvgText(nome.Port.Cells tape, int at, nome.Port.Cells out, nome.Port.Cells xform) {
         int op = Displaylist.dlOp(tape, at);
         if (op == 25) {
             pdOp1(out, 113);
-            pdColour(out, Displaylist.dlArg(tape, at, 1), 1);
+            pdInk(out, Displaylist.dlSrgb(), Displaylist.dlArg(tape, at, 1), 1, xform);
             pdVectorNumber(out, Displaylist.dlArg(tape, at, 2));
             pdSp(out);
             pdOp1(out, 119);
@@ -1306,6 +1323,9 @@ public final class Pdfdl {
         return 1;
     }
     public static int pdTaggedOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells out, nome.Port.Cells forms, nome.Port.Cells gbytes, int left, nome.Port.Cells widths, nome.Port.Cells tags) {
+        return pdColourOps(tape, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, nome.Port.newCells());
+    }
+    public static int pdColourOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells out, nome.Port.Cells forms, nome.Port.Cells gbytes, int left, nome.Port.Cells widths, nome.Port.Cells tags, nome.Port.Cells xform) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
         // many the tape holds, because the ones needing a resource are
@@ -1362,11 +1382,11 @@ public final class Pdfdl {
                     pdCtmPop(ctm);
                     wrote += 1;
                 } else {
-                    wrote += pdVector(tape, at, height, out);
+                    wrote += pdVector(tape, at, height, out, xform);
                 }
             }
             if ((Displaylist.dlOp(tape, at) >= 25) && (Displaylist.dlOp(tape, at) <= 26)) {
-                pdSvgText(tape, at, out);
+                pdSvgText(tape, at, out, xform);
             }
             if (Displaylist.dlOp(tape, at) == 43) {
                 Pdfblend.pbOpen(out, Displaylist.dlArg(tape, at, 0));
@@ -1410,7 +1430,7 @@ public final class Pdfdl {
             }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlFill()) {
                 int opened = pdTranslucentOpen(out, Displaylist.dlFillColour(tape, at));
-                pdRgb(out, Displaylist.dlFillColour(tape, at));
+                pdInk(out, Displaylist.dlFillSpace(tape, at), Displaylist.dlFillColour(tape, at), 0, xform);
                 int from = Displaylist.dlFillPathAt(tape, at);
                 pdRing(out, tape, from, height);
                 // §8.5.3.1: `f` fills with the NONZERO winding
@@ -1426,7 +1446,7 @@ public final class Pdfdl {
                 wrote += 1;
             }
             if ((Displaylist.dlOp(tape, at) == Displaylist.dlGlyphs()) || (Displaylist.dlOp(tape, at) == 29)) {
-                wrote += pdText(tape, at, height, left, widths, out);
+                wrote += pdText(tape, at, height, left, widths, out, xform);
             }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlImage()) {
                 wrote += pdImage(tape, at, height, images, out);
@@ -2219,7 +2239,30 @@ public final class Pdfdl {
         nome.Port.cellsPush(out, 62);
         return 0;
     }
-    public static int pdFormObject(nome.Port.Cells forms, int k, nome.Port.Cells gbytes, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells tags) {
+    public static int pdGroupCs(nome.Port.Cells out, nome.Port.Cells xform) {
+        // `ps-group`'s isolated group, its blending space `/DeviceRGB` --
+        // or, converting (B13), `/DeviceCMYK`: the space its content now is.
+        if (nome.Port.cellsLen(xform) == 0) {
+            return Pdfsvgstate.psGroup(out);
+        }
+        nome.Port.Cells g = nome.Port.newCells();
+        int i = 0;
+        Pdfsvgstate.psGroup(g);
+        while (i < nome.Port.cellsLen(g)) {
+            if (((i + 2) < nome.Port.cellsLen(g)) && ((nome.Port.cellsAt(g, i) == 82) && ((nome.Port.cellsAt(g, i + 1) == 71) && (nome.Port.cellsAt(g, i + 2) == 66)))) {
+                nome.Port.cellsPush(out, 67);
+                nome.Port.cellsPush(out, 77);
+                nome.Port.cellsPush(out, 89);
+                nome.Port.cellsPush(out, 75);
+                i += 3;
+            } else {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(g, i));
+                i += 1;
+            }
+        }
+        return 0;
+    }
+    public static int pdFormObject(nome.Port.Cells forms, int k, nome.Port.Cells gbytes, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells tags, nome.Port.Cells xform) {
         // Form row `k` as a transparency group XObject. Answers its object
         // number. ITS BOX IS ITS PAGE'S and its space is the page's, because
         // `pd-ops` wrote its operators for the page and the identity
@@ -2252,7 +2295,7 @@ public final class Pdfdl {
         Pdfwrite.pwSpace(out);
         int value = pdFormAlpha(forms, k);
         if ((value >= 0) && (Blendvalue.bvIsolated(value) == 1)) {
-            Pdfsvgstate.psGroup(out);
+            pdGroupCs(out, xform);
         } else {
             pdNGroup(out);
         }
@@ -2465,7 +2508,7 @@ public final class Pdfdl {
         }
         return 0;
     }
-    public static int pdVectorForm(nome.Port.Cells fonts, nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells tape, nome.Port.Cells out, nome.Port.Cells xref) {
+    public static int pdVectorForm(nome.Port.Cells fonts, nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells tape, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells xform) {
         nome.Port.Cells body = nome.Port.newCells();
         int w = pdImageCell(images, id, 2);
         int h = pdImageCell(images, id, 3);
@@ -2476,14 +2519,14 @@ public final class Pdfdl {
         if ((w <= 0) || (h <= 0)) {
             return -1;
         }
-        pdOps(tape, h, images, 0, 0, nome.Port.newCells(), body, nome.Port.newCells(), nome.Port.newCells(), 0, nome.Port.newCells());
+        pdColourOps(tape, h, images, 0, 0, nome.Port.newCells(), body, nome.Port.newCells(), nome.Port.newCells(), 0, nome.Port.newCells(), nome.Port.newCells(), xform);
         nome.Port.Cells masks = nome.Port.newCells();
         nome.Port.Cells extra = nome.Port.newCells();
         nome.Port.Cells patternRefs = nome.Port.newCells();
         if (Pdfpattern.ppObjects(tape, xobjects, h, out, xref, patternRefs) == 0) {
             return -1;
         }
-        Pdfgradient.pgMasks(tape, out, xref, masks);
+        Pdfgradient.pgColourMasks(tape, out, xref, masks, xform);
         Pdfsvgstate.psResources(tape, xobjects, extra);
         int obj = Pdfwrite.pwOpen(out, xref);
         Pdfwrite.pwDictOpen(out);
@@ -2542,11 +2585,11 @@ public final class Pdfdl {
         Pdfwrite.pwArrayClose(out);
         Pdfwrite.pwSpace(out);
         if ((pdImageCell(images, id, 7) == -2) || (pdImageCell(images, id, 7) == -3)) {
-            Pdfsvgstate.psGroup(out);
+            pdGroupCs(out, xform);
         }
         pdNResources(out);
         Pdfwrite.pwDictOpen(out);
-        Pdfgradient.pgResources(tape, masks, extra, out);
+        Pdfgradient.pgColourResources(tape, masks, extra, out, xform);
         Pdfpattern.ppResources(patternRefs, out);
         int ft = 0;
         int hasText = 0;
@@ -2621,7 +2664,7 @@ public final class Pdfdl {
         Pdfwrite.pwClose(out);
         return obj;
     }
-    public static int pdXobject(nome.Port.Cells fonts, nome.Port.Cells images, nome.Port.Cells imageData, int id, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells out, nome.Port.Cells xref) {
+    public static int pdXobject(nome.Port.Cells fonts, nome.Port.Cells images, nome.Port.Cells imageData, int id, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells xform, int x, int xrgb) {
         // One image's XObject by the writer its kind names. Answers the
         // object number, or -1 for one the writer refuses.
         // 
@@ -2636,16 +2679,26 @@ public final class Pdfdl {
         // naming it with `/SMask`. `none` is an arena this empties to be
         // the mask's absent palette.
         if (pdVectorKind(pdImageCell(images, id, 6)) == 1) {
-            return pdVectorForm(fonts, images, id, xobjects, body, out, xref);
+            return pdVectorForm(fonts, images, id, xobjects, body, out, xref, xform);
         }
         int colourSpace = -1;
-        if (pdImageCell(images, id, 5) >= 8) {
+        // B13: under PDF/X-1a an image's profile is not carried -- X-1a has
+        // no ICC-based colour, and the output intent characterises device
+        // CMYK and grey (ISO 15930-4 6.2.4) -- and under X-3 and X-4 an RGB
+        // image with none is sRGB said explicitly (`xrgb`), DeviceRGB being
+        // an RGB output intent's alone.
+        if ((pdImageCell(images, id, 5) >= 8) && (x != 1)) {
             int program = (pdImageCell(images, id, 5) / 8) - 1;
             int space = Filterpdf.fpSpace(imageData, program, pdImageCell(images, id, 4), out, xref);
             if (space < 0) {
                 return -1;
             }
             colourSpace = -2 - space;
+        }
+        if ((colourSpace == -1) && (xrgb >= 0)) {
+            if ((pdImageCell(images, id, 4) == 3) || (nome.Port.cellsLen(palette) > 0)) {
+                colourSpace = xrgb;
+            }
         }
         if (pdImageCell(images, id, 6) == pdKindJpx()) {
             return Pdfimage.piJpx(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 12), out, xref);
@@ -2671,6 +2724,67 @@ public final class Pdfdl {
             return -1;
         }
         return Pdfimage.piOriented(jpeg, pdImageCell(images, id, 12), out, xref);
+    }
+    public static int pdTransform(nome.Port.Cells job, nome.Port.Cells xform) {
+        // B13: `nome.cms`'s transform from sRGB to the job's output intent
+        // into `xform`, when the job converts (`jb-converting`); `xform`
+        // stays empty, and every colour is written as before, when it does
+        // not. A job that converts without a profile, or with one nome
+        // cannot convert to, is refused by name -- printing RGB as if it
+        // were the press's CMYK would be the silent repair SPEC 2.3 forbids.
+        nome.Port.cellsDrop(xform, 0);
+        if (Pdfjob.jbConverting(job) == 0) {
+            return 0;
+        }
+        if (Pdfjob.jbHasIntent(job) == 0) {
+            if (Pdfjob.jbPdfx(job) > 0) {
+                throw new IllegalArgumentException("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile");
+            }
+            throw new IllegalArgumentException("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile");
+        }
+        nome.Port.Cells profile = nome.Port.newCells();
+        Pdfjob.jbText(job, Pdfjob.jbOutputIntent(), profile);
+        int st = Cms.cmBuild(profile, xform);
+        if (st == Cms.cmNotIcc()) {
+            throw new IllegalArgumentException("output-intent-not-icc: the output intent is not an ICC profile");
+        }
+        if (st == Cms.cmNotCmyk()) {
+            throw new IllegalArgumentException("output-intent-not-cmyk: the output intent's data colour space is not CMYK");
+        }
+        if (st == Cms.cmNoTable()) {
+            throw new IllegalArgumentException("output-intent-no-b2a: the output intent has no B2A0 or B2A1 table");
+        }
+        if (st != Cms.cmOk()) {
+            throw new IllegalArgumentException("output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA");
+        }
+        return 1;
+    }
+    public static int pdXClassic(nome.Port.Cells job) {
+        // 1 under PDF/X-1a:2003 or PDF/X-3:2003, which are PDF 1.4 files
+        // (ISO 15930-4 and -6 6.1): a cross-reference table, no object or
+        // cross-reference stream -- PDF/A-1's file structure.
+        int x = Pdfjob.jbPdfx(job);
+        if ((x == 1) || (x == 3)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int pdTrimBox(nome.Port.Cells out, nome.Port.Cells sizes, int q) {
+        // PDF/X's TrimBox (ISO 15930-4 6.1.1, -7 6.2.1: every page shall
+        // have a TrimBox or an ArtBox): the page box, which is the finished
+        // page when nothing bleeds -- an imposed or bleeding job is refused
+        // before this (`pdfx-imposition`).
+        Colourwords.xwWrite(out, Colourwords.xwTrimKey());
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, nome.Port.cellsAt(sizes, q * pdSizeStride()));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, nome.Port.cellsAt(sizes, (q * pdSizeStride()) + 1));
+        Pdfwrite.pwArrayClose(out);
+        Pdfwrite.pwSpace(out);
+        return 0;
     }
     public static int pdPdfa1() {
         // 1 under a PDF/A-1 claim (B4: CIDSet, a classic table).
@@ -3239,6 +3353,31 @@ public final class Pdfdl {
                 throw new IllegalArgumentException("factur-x-needs-invoice-xml");
             }
         }
+        // B13: what a PDF/X claim forbids of the job, before anything is
+        // written (ISO 15930-4/-6/-7 6.x): no encryption, no embedded files,
+        // no interactive form; one claim at a time here -- a combined PDF/A
+        // or PDF/UA claim is not written yet; and one finished page a page.
+        int x = Pdfjob.jbPdfx(job);
+        if (x > 0) {
+            if (crypt == 1) {
+                throw new IllegalArgumentException("encryption-pdfx: PDF/X forbids encryption");
+            }
+            if (Pdfjob.jbAttachments(job) > 0) {
+                throw new IllegalArgumentException("attachments-pdfx: PDF/X cannot carry embedded files");
+            }
+            if ((part > 0) || (Conform.cnUa(Settings.skClaim()) == 1)) {
+                throw new IllegalArgumentException("pdfx-combined-claim: nome writes PDF/X alone, without PDF/A or PDF/UA");
+            }
+            if (Settings.skFormsOn() == 1) {
+                throw new IllegalArgumentException("pdfx-forms: PDF/X forbids interactive form fields");
+            }
+            if (Settings.skOf(Settings.skUp()) > 1) {
+                throw new IllegalArgumentException("pdfx-imposition: nome's PDF/X has one page box a page");
+            }
+            if ((Pdfjob.jbPacked(job) == 1) && (x < 4)) {
+                throw new IllegalArgumentException("object-streams-pdfx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no object streams");
+            }
+        }
         return 0;
     }
     public static int pdAttach(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells job, nome.Port.Cells meta, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells arefs) {
@@ -3660,6 +3799,9 @@ public final class Pdfdl {
             Pdfwrite.pwLu(out, nome.Port.cellsAt(sizes, (q * pdSizeStride()) + 1));
             Pdfwrite.pwArrayClose(out);
             Pdfwrite.pwSpace(out);
+            if (Pdfjob.jbPdfx(job) > 0) {
+                pdTrimBox(out, sizes, q);
+            }
             if (nome.Port.cellsLen(mapping) == 0) {
                 pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst);
             } else {
@@ -3725,7 +3867,7 @@ public final class Pdfdl {
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwRef(out, tree);
         Pdfwrite.pwSpace(out);
-        Pdfprofile.pmCatalog(out, metadata, meta, preferences);
+        Pdfprofile.pmCatalogJob(out, metadata, meta, preferences, job);
         Extensionpdf.xpCatalog(out, preferences);
         Pdfattach.paCatalog(out, job, arefs);
         if (Pdfjob.jbEncrypting(job) == 1) {
@@ -3780,7 +3922,11 @@ public final class Pdfdl {
             Pdfcrypt.pcPass(out, xref, cst);
             encrypt = Pdfcrypt.pcDict(out, xref, cst);
         }
-        if (pdPdfa1() == 1) {
+        // B13: PDF/X-4 is bounded by PDF 1.6 (ISO 15930-7 6.1.2).
+        if (Pdfjob.jbPdfx(job) == 4) {
+            nome.Port.cellsSet(out, 7, 54);
+        }
+        if ((pdPdfa1() == 1) || (pdXClassic(job) == 1)) {
             int a1At = Pdfwrite.pwXref(out, xref);
             // and a PDF 1.4 header: `%PDF-1.7` becomes `%PDF-1.4`, one byte.
             nome.Port.cellsSet(out, 7, 52);
@@ -3902,6 +4048,8 @@ public final class Pdfdl {
         // A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since
         // a document of no pages refused here has already written them.
         int n = pdPages(index);
+        nome.Port.Cells xform = nome.Port.newCells();
+        int xrgb = -1;
         if (n <= 0) {
             return -1;
         }
@@ -3910,6 +4058,24 @@ public final class Pdfdl {
             taggedOutput = 1;
         }
         Sheetplan.ipCheck(Settings.skOf(Settings.skMode()), Settings.skOf(Settings.skUp()), taggedOutput);
+        // B13: the vector pictures' colour is converted as the pages' was,
+        // and under PDF/X-3 and -4 an RGB picture is the pinned sRGB profile's.
+        pdTransform(job, xform);
+        if ((Pdfjob.jbPdfx(job) >= 3) && (nome.Port.cellsLen(images) > 0)) {
+            nome.Port.Cells icc = nome.Port.newCells();
+            int ii = 0;
+            while (ii < 3024) {
+                nome.Port.cellsPush(icc, Profilewords.PX_ICC[ii]);
+                ii += 1;
+            }
+            Deflate.dzZlib(icc, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            xrgb = Pdfwrite.pwOpen(out, xref);
+            Profilewords.pxWrite(out, Profilewords.pxIccDict());
+            Pdfwrite.pwInt(out, nome.Port.cellsLen(zout));
+            Profilewords.pxWrite(out, Profilewords.pxFilter());
+            Pdfwrite.pwStream(out, zout);
+            Pdfwrite.pwClose(out);
+        }
         // THEN THE IMAGES, one XObject each for every drawable one, and
         // for the same reason as the font: a page names them, so they come
         // first and nothing refers forward. `xobjects` collects each id
@@ -3936,7 +4102,7 @@ public final class Pdfdl {
                         pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9));
                         pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11));
                     }
-                    int obj = pdXobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, out, xref);
+                    int obj = pdXobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, out, xref, xform, Pdfjob.jbPdfx(job), xrgb);
                     // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                     // is a component count with no colour space -- and
                     // `pd-ops` asked `pd-drawable`, which cannot see
@@ -3973,7 +4139,7 @@ public final class Pdfdl {
         int ffirst = -1;
         int gk = 0;
         while (gk < groups) {
-            int fobj = pdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags);
+            int fobj = pdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform);
             if (ffirst < 0) {
                 ffirst = fobj;
             }
@@ -3990,6 +4156,67 @@ public final class Pdfdl {
     public static int pdDocumentBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells preferences) {
         return pdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, nome.Port.newCells(), nome.Port.newCells());
     }
+    public static int pdXPreflight(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells meta, nome.Port.Cells alphas, nome.Port.Cells forms, nome.Port.Cells images, nome.Port.Cells imgbytes, nome.Port.Cells job) {
+        // B13: what a PDF/X claim forbids of the DOCUMENT, by name, before
+        // a byte is written (ISO 15930-4/-6/-7): transparency in X-1a and
+        // X-3 (PDF 1.4 has it, PDF/X-1a:2003 and -3:2003 do not allow it),
+        // JPEG 2000 there too (PDF 1.5's), interpolated images, an RGB image
+        // under X-1a (an image keeps its own space, and X-1a has no RGB),
+        // and dates: Info's CreationDate and ModDate are required, and nome
+        // reads no clock -- `dcterms.created` and `dcterms.modified` say them.
+        int x = Pdfjob.jbPdfx(job);
+        int transparency = 0;
+        int a = 0;
+        int im = 0;
+        Pdfprofile.pmCollect(nodes, attrs, text, meta);
+        if ((Pdfprofile.pmLen(meta, 3) == 0) || (Pdfprofile.pmLen(meta, 4) == 0)) {
+            throw new IllegalArgumentException("pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified");
+        }
+        if ((Pdfprofile.pmDate(meta, 3) == 0) || (Pdfprofile.pmDate(meta, 4) == 0)) {
+            throw new IllegalArgumentException("PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
+        }
+        while (a < nome.Port.cellsLen(alphas)) {
+            if (nome.Port.cellsAt(alphas, a) < 255) {
+                transparency = 1;
+            }
+            a += 1;
+        }
+        if (nome.Port.cellsLen(forms) > 0) {
+            transparency = 1;
+        }
+        while (im < (nome.Port.cellsLen(images) / pdImageStride())) {
+            if (pdVectorKind(pdImageCell(images, im, 6)) == 1) {
+                nome.Port.Cells vectorTape = nome.Port.newCells();
+                if ((pdImageCell(images, im, 7) == -2) || (pdImageCell(images, im, 7) == -3)) {
+                    transparency = 1;
+                }
+                pdCopy(vectorTape, imgbytes, pdImageCell(images, im, 0), pdImageCell(images, im, 1));
+                if (Pdfgradient.pgTransparent(vectorTape) == 1) {
+                    transparency = 1;
+                }
+            } else {
+                if (pdImageCell(images, im, 11) > 0) {
+                    transparency = 1;
+                }
+                if (pdImageSampling(images, im) == 2) {
+                    throw new IllegalArgumentException("pdfx-interpolation: PDF/X forbids image interpolation");
+                }
+                if (x == 1) {
+                    if ((pdImageCell(images, im, 4) == 3) || (pdImageCell(images, im, 9) > 0)) {
+                        throw new IllegalArgumentException("pdfx-1a-rgb-image: PDF/X-1a forbids RGB images; give it as CMYK or grey, or claim PDF/X-4");
+                    }
+                }
+            }
+            if ((pdImageCell(images, im, 6) == pdKindJpx()) && (x < 4)) {
+                throw new IllegalArgumentException("pdfx-jpx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no JPXDecode");
+            }
+            im += 1;
+        }
+        if ((transparency == 1) && (x < 4)) {
+            throw new IllegalArgumentException("pdfx-transparency: PDF/X-1a and PDF/X-3 forbid transparency; claim PDF/X-4");
+        }
+        return 0;
+    }
     public static int pdFormsDocumentBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job) {
         pdJobCheck(job);
         nome.Port.Cells meta = nome.Port.newCells();
@@ -3997,6 +4224,9 @@ public final class Pdfdl {
         int cmyk = 0;
         int a = 0;
         int im = 0;
+        if (Pdfjob.jbPdfx(job) > 0) {
+            pdXPreflight(nodes, attrs, text, meta, alphas, forms, images, imgbytes, job);
+        }
         if (Settings.skClaim() > 0) {
             Pdfprofile.pmCollect(nodes, attrs, text, meta);
             while (a < nome.Port.cellsLen(alphas)) {
@@ -4040,7 +4270,46 @@ public final class Pdfdl {
             Pdfprofile.pmRefuse(Pdfprofile.pmIssue(Settings.skClaim(), meta, tags, transparency, cmyk));
         }
         int metadata = Pdfprofile.pmWrite(out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job);
-        return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job);
+        nome.Port.Cells kept = nome.Port.newCells();
+        int keptN = pdXAnnots(annots, job, kept);
+        int root = pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job);
+        if (keptN < 0) {
+            return -1;
+        }
+        // B13: the finished file asked once more, of its bytes (`nome.pdfxcheck`).
+        if ((root >= 0) && (Pdfjob.jbPdfx(job) > 0)) {
+            int found = Pdfxcheck.xcCheck(out, Pdfjob.jbPdfx(job));
+            if (found == Pdfxcheck.xcRgbName()) {
+                throw new IllegalArgumentException("pdfx-device-rgb: this PDF/X file would name an RGB colour space nome did not convert");
+            }
+            if (found == Pdfxcheck.xcRgbOperator()) {
+                throw new IllegalArgumentException("pdfx-device-rgb: this PDF/X file would paint an RGB colour nome did not convert");
+            }
+            if (found == Pdfxcheck.xcIcc1a()) {
+                throw new IllegalArgumentException("pdfx-1a-icc: PDF/X-1a forbids ICC-based colour");
+            }
+            if (found != Pdfxcheck.xcClean()) {
+                throw new IllegalArgumentException("pdfx-unreadable: nome could not read back its own PDF/X file");
+            }
+        }
+        return root;
+    }
+    public static int pdXAnnots(nome.Port.Cells annots, nome.Port.Cells job, nome.Port.Cells kept) {
+        // The annotations to write, into `kept`: all of them, or under
+        // PDF/X none. A PDF/X file carries no link annotation: a press does
+        // not follow a link, and ISO 15930-7 6.4.1 forbids an annotation
+        // inside the TrimBox or BleedBox but for PrinterMark and TrapNet.
+        // The text and the outline stay; what is dropped prints nothing.
+        nome.Port.cellsDrop(kept, 0);
+        if (Pdfjob.jbPdfx(job) > 0) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.cellsLen(annots)) {
+            nome.Port.cellsPush(kept, nome.Port.cellsAt(annots, i));
+            i += 1;
+        }
+        return 0;
     }
     public static int pdBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes) {
         return pdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, nome.Port.newCells());

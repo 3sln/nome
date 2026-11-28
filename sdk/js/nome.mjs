@@ -312,6 +312,19 @@ export class Config {
     return this;
   }
 
+  // The press's ICC profile (B13), a Uint8Array: PDF/X's output intent and
+  // the CMYK that sRGB converts to, with setting("pdf-x", ...) or
+  // setting("color-conversion", "cmyk"). nome ships no press profile.
+  outputIntent(profile) {
+    const part = this._nome._send(profile);
+    try {
+      this._nome._guardCall(() => this._x.nome_config_output_intent(this._id, ...part));
+    } finally {
+      if (!this._nome.dead) this._nome._free(part[0], part[1]);
+    }
+    return this;
+  }
+
   // A file the PDF carries (D1300): `data` a Uint8Array or a string; `mime`,
   // `relationship`, `description` and `modified` optional strings.
   attach(name, data, { mime = "", relationship = "", description = "", modified = "" } = {}) {

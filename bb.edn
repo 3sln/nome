@@ -539,6 +539,8 @@
 
   icc {:doc "What an ICC profile says about itself, for carrying it"
        :task (apply shell "kin/scripts/icc" (concat *command-line-args* ["" ""]))}
+  cms {:doc "sRGB to an output profile's CMYK, against Little CMS (B13)"
+       :task (apply shell "kin/scripts/cms" (concat *command-line-args* ["" ""]))}
 
   pngread {:doc "Reading a PNG: five colour types at five bit depths"
            :task (apply shell "kin/scripts/pngread" (concat *command-line-args* ["" ""]))}

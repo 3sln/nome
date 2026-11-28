@@ -349,6 +349,16 @@ pub unsafe extern "C" fn nome_config_setting(cfg: *mut nome_api::Config,
     guard(-1, || { k.setting(&text(name, name_len), &text(value, value_len)); 0 })
 }
 
+/// The press's ICC profile (B13); see `nome_config_output_intent` in nome.h.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_output_intent(cfg: *mut nome_api::Config,
+    profile: *const u8, profile_len: i32) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    let bytes = if profile.is_null() || profile_len <= 0 { Vec::new() }
+                else { std::slice::from_raw_parts(profile, profile_len as usize).to_vec() };
+    guard(-1, || { k.output_intent(&bytes); 0 })
+}
+
 /// A file the PDF carries (D1300); see `nome_config_attach` in nome.h.
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_attach(cfg: *mut nome_api::Config,

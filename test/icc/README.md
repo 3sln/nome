@@ -29,6 +29,22 @@ bytes can be carried:
 * **And how long it claims to be**, which is the first field and is not the
   same as how long the bytes are.
 
+### Except one direction, for the press (B13)
+
+An IMAGE is still only carried. What nome does interpret, since B13, is the
+other direction a document engine cannot hand to the reader: a PDF/X-1a file
+may contain no RGB at all, so the sRGB colour a stylesheet wrote -- a fill, a
+stroke, a glyph run, a gradient stop -- is converted to the press's CMYK
+before it is written. `kin/cms.kin` (`bb cms`) evaluates an output profile's
+B2A table (`mft1`, `mft2`, `mBA `) and A2B table (`mft1`, `mft2`, `mAB `)
+the way ICC.1:2010 says and Little CMS does, in fixed point. The four
+`cmyk-*.icc` profiles are an invented press built by
+`kin/scripts/cmykprofiles.py`, one per table type; what Little CMS's
+`transicc` made of each is committed in `test/cms` by
+`kin/scripts/cmscorpus.py`. nome ships no real press profile (FOGRA, GRACoL
+and vendor profiles are their owners'); an embedder supplies one with
+`Config.OutputIntent`.
+
 ## The fixtures are built, not copied
 
 Every profile on a machine belongs to somebody — Apple's ColorSync set,

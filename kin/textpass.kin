@@ -71,7 +71,7 @@
                                   kw-word-end kwt-overflow kwt-text-overflow
                                   kwt-decoration-line kwt-decoration-style
                                   kwt-link-attr]]
-            [nome.paintfill :refer [pf-colour pf-hidden pf-has-vector]]
+            [nome.paintfill :refer [pf-colour pf-space pf-hidden pf-has-vector]]
             [nome.layoutfill :refer [lo-mode lo-dir]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el tf-face-set tf-face-sizes
                                     tf-note-missing tf-last-resort tf-ignorable
@@ -1926,7 +1926,7 @@
                         (let [^I32 pv (ul-font-size sizes pe root)]
                           (if (== (pf-colour t rows toks prog ops stack ctx
                                              col pe (us-color)) 1)
-                            (set tcolour (cells-at col 0))
+                            (do (set tcolour (cells-at col 0)) (set tspace (pf-space col)))
                             (if (or (== (sv-text-enabled rows) 1) (== (fv-enabled rows) 1))
                               (do (set tcolour 0) (set tspace (bg-none)))))
                           (if (> pv 0)

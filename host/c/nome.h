@@ -93,6 +93,10 @@ int32_t nome_config_attach(nome_config *cfg, const char *name, int32_t name_len,
                            const char *relationship, int32_t relationship_len,
                            const char *description, int32_t description_len,
                            const char *modified, int32_t modified_len);
+/* The press's ICC profile (B13): a CMYK output profile the PDF embeds as its
+ * PDF/X output intent and converts sRGB colour to, with setting pdf-x or
+ * color-conversion cmyk. nome ships no press profile. */
+int32_t nome_config_output_intent(nome_config *cfg, const uint8_t *profile, int32_t profile_len);
 
 /* Opt-in stock resolvers. Lists are newline-separated canonical names.
  * HTTP: max_bytes/timeout_ms=0 and max_redirects=-1 choose kin defaults;

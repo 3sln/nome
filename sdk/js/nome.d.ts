@@ -66,6 +66,8 @@ export declare class Medium {
 
 export declare class Config {
   setting(name: string, value: string): this;
+  /** The press's ICC profile (B13): PDF/X's output intent and the CMYK sRGB converts to. */
+  outputIntent(profile: Uint8Array): this;
   /** A file the PDF carries (D1300); see docs/settings.md. */
   attach(name: string, data: Uint8Array | string, options?: { mime?: string; relationship?: string; description?: string; modified?: string }): this;
   /** Bound names: rounds, depth, nodes, bytes, pages, resource, expansions,

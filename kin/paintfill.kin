@@ -68,6 +68,7 @@
             [nome.cssvalues :refer [ck-current ck-rgba alpha-one]]
             [nome.dlbuild :refer [bg-none bg-stride im-stride bi-stride db-fixed db-canvas-fixed db-canvas-of]]
             [nome.displaylist :refer [dl-srgb]]
+            [nome.cmyk :refer [cy-of-cells]]
             [nome.border :refer [bd-none]]
             [nome.clip :refer [cp-border cp-padding]]
             [kin.lang :refer [defn return let set while if do comment quot rem
@@ -120,7 +121,8 @@
     (let [^I32 r (cells-at out 0)
           ^I32 g (cells-at out 1)
           ^I32 b (cells-at out 2)
-          ^:mut ^I32 a (quot (* (cells-at out 3) 255) (alpha-one))]
+          ^:mut ^I32 a (quot (* (cells-at out 3) 255) (alpha-one))
+          ^I32 space (cy-of-cells out 0)]
       (cells-drop out 0)
       (if (<= a 0)
         (return 0))
@@ -132,7 +134,16 @@
       (if (>= a 128)
         (set a (- a 256)))
       (cells-push out (+ (+ (* a 16777216) (* r 65536)) (+ (* g 256) b)))
+      (comment "B13: a device-cmyk() colour's ink as the second cell")
+      (comment "(`nome.cmyk`), which `pf-space` reads; sRGB has none.")
+      (if (> space 0) (cells-push out space))
       (return 1))))
+
+(defn ^:pub ^I32 pf-space [^Cells out]
+  (comment "The display-list space of `pf-colour`'s answer: a device-cmyk()")
+  (comment "ink (`nome.cmyk`) or `dl-srgb`.")
+  (if (>= (cells-len out) 2) (return (cells-at out 1)))
+  (return (dl-srgb)))
 
 ;; ------------------------------------------------- one parse a colour text
 ;;
@@ -147,7 +158,7 @@
 ;; function of the text's bytes alone, which is why one parse serves every
 ;; node, every slot and every pass that reads it.
 
-(defn ^:pub ^I32 pf-memo-stride [] (return 3))
+(defn ^:pub ^I32 pf-memo-stride [] (return 4))
 
 (defn ^I32 pf-colour-state [^Blob t ^Cells rows ^:mut ^Cells toks
                             ^:mut ^Cells prog ^:mut ^Cells ops
@@ -171,12 +182,14 @@
         (if (== (cells-at memo (+ key 2)) span)
           (let [^I32 known (cells-at memo key)]
             (if (== known 1)
-              (cells-push out (cells-at memo (+ key 1))))
+              (do (cells-push out (cells-at memo (+ key 1)))
+                  (if (> (cells-at memo (+ key 3)) 0) (cells-push out (cells-at memo (+ key 3))))))
             (return known))))
       (let [^I32 kind (ut-colour-word t rows toks prog ops stack ctx out el
                                       slot)
             ^:mut ^I32 st 2
-            ^:mut ^I32 word 0]
+            ^:mut ^I32 word 0
+            ^:mut ^I32 ink 0]
         (if (== kind (ck-current))
           (set st 3))
         (if (== kind (ck-rgba))
@@ -192,14 +205,17 @@
                       (set a (- a 256)))
                     (set word (+ (+ (* a 16777216) (* r 65536))
                                  (+ (* g 256) b)))
+                    (set ink (cy-of-cells out 0))
                     (set st 1))))))
         (cells-drop out 0)
         (if (== st 1)
-          (cells-push out word))
+          (do (cells-push out word)
+              (if (> ink 0) (cells-push out ink))))
         (if (> span 0)
           (do (cells-set memo key st)
               (cells-set memo (+ key 1) word)
-              (cells-set memo (+ key 2) span)))
+              (cells-set memo (+ key 2) span)
+              (cells-set memo (+ key 3) ink)))
         (return st)))))
 
 (defn ^:pub ^I32 pf-colour-memo [^Blob t ^Cells rows ^:mut ^Cells toks
@@ -360,7 +376,7 @@
               (if (== (pf-colour-memo t rows toks prog ops stack ctx col
                                       memo el (us-background-color))
                       1)
-                (do (set space (dl-srgb))
+                (do (set space (pf-space col))
                     (set word (cells-at col 0)))))
             (cells-push out space)
             (cells-push out word)
@@ -462,7 +478,7 @@
                                                   stack ctx col memo el
                                                   colour-slot)
                                   1)
-                            (do (set space (dl-srgb))
+                            (do (set space (pf-space col))
                                 (set word (cells-at col 0))))))
                     (cells-push out width)
                     (cells-push out style)

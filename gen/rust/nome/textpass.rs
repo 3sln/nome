@@ -2042,6 +2042,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                     let pv: i32 = ul_font_size(sizes, pe, root);
                     if pf_colour(t, rows, toks, prog, ops, stack, ctx, col, pe, us_color()) == 1 {
                         tcolour = crate::port::cells_at(col, 0);
+                        tspace = pf_space(col);
                     } else if (sv_text_enabled(rows) == 1) || (fv_enabled(rows) == 1) {
                         tcolour = 0;
                         tspace = bg_none();

@@ -6,7 +6,9 @@
 ;; exactly this file: a device space is a name and an ICC-based one is a
 ;; stream of bytes that came with the picture.
 ;;
-;; NOME DOES NOT INTERPRET A PROFILE AND WILL NOT. Colour management is
+;; NOME DOES NOT INTERPRET AN IMAGE'S PROFILE AND WILL NOT. (What it does
+;; interpret, since B13, is an OUTPUT intent, in one direction: sRGB colour
+;; words to the press's CMYK, `nome.cms`.) Colour management is
 ;; transforms, tables, interpolation and rendering intents, and a document
 ;; engine that did it would be doing it a second time -- the reader that
 ;; opens the PDF has a colour engine and is the one displaying the page. So

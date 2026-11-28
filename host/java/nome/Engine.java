@@ -61,6 +61,17 @@ public final class Engine {
             return this;
         }
 
+        /**
+         * The ICC profile of the press the PDF is for (B13): a CMYK output
+         * profile the file embeds as its PDF/X output intent and converts sRGB
+         * colour to, with setting("pdf-x", "PDF/X-4") or
+         * setting("color-conversion", "cmyk"). nome ships no press profile.
+         */
+        public Config outputIntent(byte[] profile) {
+            nome.Pdfjob.jbIntent(job, profile);
+            return this;
+        }
+
         /** Configured bound; takes precedence over NOME_LIMIT_*. */
         public Config limit(String name, int value) {
             int kind=nome.Limits.lkFind(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));

@@ -4,11 +4,13 @@
 package pdfprofile
 
 import (
+	"nome/colourwords"
 	"nome/conform"
 	"nome/deflate"
 	"nome/dom"
 	"nome/extensionpdf"
 	"nome/pdfattach"
+	"nome/pdfjob"
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/profilewords"
@@ -365,7 +367,57 @@ func PmXmpJob(out *port.Cells, meta *port.Cells, claim int32, job *port.Cells) i
 			profilewords.PxWrite(out, profilewords.PxXmlUaSchema())
 		}
 	}
+	PmXmpPdfx(out, meta, pdfjob.JbPdfx(job))
 	profilewords.PxWrite(out, profilewords.PxPacketEnd())
+	return 0
+}
+
+func pmHexDigit(out *port.Cells, v int32) int32 {
+	if v < 10 {
+		port.CellsPush(out, 48+v)
+	} else {
+		port.CellsPush(out, 87+v)
+	}
+	return 0
+}
+
+func PmXmpPdfx(out *port.Cells, meta *port.Cells, x int32) int32 {
+	// B13: PDF/X's identification in its own `rdf:Description` --
+	// `pdfx:GTS_PDFXVersion` (and X-1a's `GTS_PDFXConformance`) for
+	// PDF/X-1a:2003 and PDF/X-3:2003 (ISO 15930-4 and -6 Annex),
+	// `pdfxid:GTS_PDFXVersion` for PDF/X-4 (ISO 15930-7 6.7.6), with
+	// the `pdf:Trapped` that must match Info's and X-4's xmpMM
+	// document identity -- a fingerprint of the metadata, since nome
+	// reads no clock and no random source for it.
+	if x == 0 {
+		return 0
+	}
+	colourwords.XwWrite(out, colourwords.XwXmpXStart())
+	if x == 1 {
+		colourwords.XwWrite(out, colourwords.XwXmpX1a())
+	}
+	if x == 3 {
+		colourwords.XwWrite(out, colourwords.XwXmpX3())
+	}
+	if x == 4 {
+		colourwords.XwWrite(out, colourwords.XwXmpX4())
+	}
+	colourwords.XwWrite(out, colourwords.XwXmpTrapped())
+	if x == 4 {
+		var id *port.Cells = port.NewCells()
+		var i int32 = 0
+		PmId(meta, id)
+		colourwords.XwWrite(out, colourwords.XwXmpDocStart())
+		for i < 16 {
+			if (i == 4) || ((i == 6) || ((i == 8) || (i == 10))) {
+				port.CellsPush(out, 45)
+			}
+			pmHexDigit(out, port.CellsAt(id, i)/16)
+			pmHexDigit(out, port.CellsAt(id, i)%16)
+			i += 1
+		}
+		colourwords.XwWrite(out, colourwords.XwXmpDocEnd())
+	}
 	return 0
 }
 
@@ -394,11 +446,62 @@ func pmPdfDate(out *port.Cells, meta *port.Cells, field int32) int32 {
 	return 0
 }
 
+func pmLiteral(out *port.Cells, text *port.Cells) int32 {
+	textV := text.V
+	// Printable ASCII (`jb-set` checked it) as a PDF literal string,
+	// its backslash and parentheses escaped (ISO 32000-1 7.3.4.2).
+	port.CellsPush(out, 40)
+	var i int32 = 0
+	for i < int32(len(textV)) {
+		var c int32 = textV[i]
+		if (c == 92) || ((c == 40) || (c == 41)) {
+			port.CellsPush(out, 92)
+		}
+		port.CellsPush(out, c)
+		i += 1
+	}
+	port.CellsPush(out, 41)
+	return 0
+}
+
 func PmWrite(out *port.Cells, xref *port.Cells, meta *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, job *port.Cells) int32 {
 	var claim int32 = settings.SkClaim()
 	var packet *port.Cells = port.NewCells()
-	if claim == 0 {
+	var x int32 = pdfjob.JbPdfx(job)
+	if (claim == 0) && (x == 0) {
 		return -1
+	}
+	// B13: PDF/X's output intent is the job's CMYK profile, in the
+	// same two objects and the same place as PDF/A's sRGB one, so the
+	// catalog finds it where it finds that (`pm-catalog-job`).
+	if x > 0 {
+		var icc *port.Cells = port.NewCells()
+		var cond *port.Cells = port.NewCells()
+		pdfjob.JbText(job, pdfjob.JbOutputIntent(), icc)
+		if pdfjob.JbText(job, pdfjob.JbOutputCondition(), cond) == 0 {
+			port.CellsPush(cond, 67)
+			port.CellsPush(cond, 117)
+			port.CellsPush(cond, 115)
+			port.CellsPush(cond, 116)
+			port.CellsPush(cond, 111)
+			port.CellsPush(cond, 109)
+		}
+		deflate.DzZlib(icc, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		var profile int32 = pdfwrite.PwOpen(out, xref)
+		colourwords.XwWrite(out, colourwords.XwIccCmyk())
+		pdfwrite.PwInt(out, port.CellsLen(zout))
+		profilewords.PxWrite(out, profilewords.PxFilter())
+		pdfwrite.PwStream(out, zout)
+		pdfwrite.PwClose(out)
+		pdfwrite.PwOpen(out, xref)
+		colourwords.XwWrite(out, colourwords.XwIntentX())
+		pmLiteral(out, cond)
+		colourwords.XwWrite(out, colourwords.XwIntentInfo())
+		pmLiteral(out, cond)
+		colourwords.XwWrite(out, colourwords.XwIntentProfile())
+		pdfwrite.PwRef(out, profile)
+		profilewords.PxWrite(out, profilewords.PxDictEnd())
+		pdfwrite.PwClose(out)
 	}
 	if conform.CnPart(claim) > 0 {
 		var icc *port.Cells = port.NewCells()
@@ -433,6 +536,23 @@ func PmWrite(out *port.Cells, xref *port.Cells, meta *port.Cells, zout *port.Cel
 		profilewords.PxWrite(out, profilewords.PxModifiedKey())
 		pmPdfDate(out, meta, 4)
 	}
+	if x > 0 {
+		colourwords.XwWrite(out, colourwords.XwVersionKey())
+		if x == 1 {
+			colourwords.XwWrite(out, colourwords.XwVX1a())
+		}
+		if x == 3 {
+			colourwords.XwWrite(out, colourwords.XwVX3())
+		}
+		if x == 4 {
+			colourwords.XwWrite(out, colourwords.XwVX4())
+		}
+		if x == 1 {
+			colourwords.XwWrite(out, colourwords.XwConformanceKey())
+			colourwords.XwWrite(out, colourwords.XwVX1a())
+		}
+		colourwords.XwWrite(out, colourwords.XwTrapped())
+	}
 	profilewords.PxWrite(out, profilewords.PxDictEnd())
 	pdfwrite.PwClose(out)
 	PmXmpJob(packet, meta, claim, job)
@@ -446,12 +566,16 @@ func PmWrite(out *port.Cells, xref *port.Cells, meta *port.Cells, zout *port.Cel
 }
 
 func PmCatalog(out *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells) int32 {
+	return PmCatalogJob(out, metadata, meta, preferences, port.NewCells())
+}
+
+func PmCatalogJob(out *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, job *port.Cells) int32 {
 	if metadata < 0 {
 		return 0
 	}
 	profilewords.PxWrite(out, profilewords.PxMetadataKey())
 	pdfwrite.PwRef(out, metadata)
-	if conform.CnPart(settings.SkClaim()) > 0 {
+	if (conform.CnPart(settings.SkClaim()) > 0) || (pdfjob.JbPdfx(job) > 0) {
 		profilewords.PxWrite(out, profilewords.PxIntentKey())
 		pdfwrite.PwRef(out, metadata-2)
 		port.CellsPush(out, 93)

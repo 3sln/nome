@@ -53,6 +53,7 @@ public final class Paintfill {
         int g = nome.Port.cellsAt(out, 1);
         int b = nome.Port.cellsAt(out, 2);
         int a = (nome.Port.cellsAt(out, 3) * 255) / Cssvalues.alphaOne();
+        int space = Cmyk.cyOfCells(out, 0);
         nome.Port.cellsDrop(out, 0);
         if (a <= 0) {
             return 0;
@@ -67,10 +68,23 @@ public final class Paintfill {
             a -= 256;
         }
         nome.Port.cellsPush(out, ((a * 16777216) + (r * 65536)) + ((g * 256) + b));
+        // B13: a device-cmyk() colour's ink as the second cell
+        // (`nome.cmyk`), which `pf-space` reads; sRGB has none.
+        if (space > 0) {
+            nome.Port.cellsPush(out, space);
+        }
         return 1;
     }
+    public static int pfSpace(nome.Port.Cells out) {
+        // The display-list space of `pf-colour`'s answer: a device-cmyk()
+        // ink (`nome.cmyk`) or `dl-srgb`.
+        if (nome.Port.cellsLen(out) >= 2) {
+            return nome.Port.cellsAt(out, 1);
+        }
+        return Displaylist.dlSrgb();
+    }
     public static int pfMemoStride() {
-        return 3;
+        return 4;
     }
     public static int pfColourState(byte[] t, nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells out, nome.Port.Cells memo, int el, int slot) {
         // What node `el`'s text for `slot` is as a colour: 0 no row, 1 a
@@ -93,6 +107,9 @@ public final class Paintfill {
                 int known = nome.Port.cellsAt(memo, key);
                 if (known == 1) {
                     nome.Port.cellsPush(out, nome.Port.cellsAt(memo, key + 1));
+                    if (nome.Port.cellsAt(memo, key + 3) > 0) {
+                        nome.Port.cellsPush(out, nome.Port.cellsAt(memo, key + 3));
+                    }
                 }
                 return known;
             }
@@ -100,6 +117,7 @@ public final class Paintfill {
         int kind = Usedtext.utColourWord(t, rows, toks, prog, ops, stack, ctx, out, el, slot);
         int st = 2;
         int word = 0;
+        int ink = 0;
         if (kind == Cssvalues.ckCurrent()) {
             st = 3;
         }
@@ -117,6 +135,7 @@ public final class Paintfill {
                         a -= 256;
                     }
                     word = ((a * 16777216) + (r * 65536)) + ((g * 256) + b);
+                    ink = Cmyk.cyOfCells(out, 0);
                     st = 1;
                 }
             }
@@ -124,11 +143,15 @@ public final class Paintfill {
         nome.Port.cellsDrop(out, 0);
         if (st == 1) {
             nome.Port.cellsPush(out, word);
+            if (ink > 0) {
+                nome.Port.cellsPush(out, ink);
+            }
         }
         if (span > 0) {
             nome.Port.cellsSet(memo, key, st);
             nome.Port.cellsSet(memo, key + 1, word);
             nome.Port.cellsSet(memo, key + 2, span);
+            nome.Port.cellsSet(memo, key + 3, ink);
         }
         return st;
     }
@@ -332,7 +355,7 @@ public final class Paintfill {
             }
             if (shown == 1) {
                 if (pfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, Usedtext.usBackgroundColor()) == 1) {
-                    space = Displaylist.dlSrgb();
+                    space = pfSpace(col);
                     word = nome.Port.cellsAt(col, 0);
                 }
             }
@@ -441,7 +464,7 @@ public final class Paintfill {
                     style = Usedtext.utBorderStyle(t, rows, el, styleSlot);
                     width = Usedlen.ulLineWidth(t, rows, lens, el, widthK, styleSlot);
                     if (pfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, colourSlot) == 1) {
-                        space = Displaylist.dlSrgb();
+                        space = pfSpace(col);
                         word = nome.Port.cellsAt(col, 0);
                     }
                 }

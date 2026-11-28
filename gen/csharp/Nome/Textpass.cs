@@ -1987,6 +1987,7 @@ public static class Textpass {
                         int pv = Usedlen.UlFontSize(sizes, pe, root);
                         if (Paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, Usedtext.UsColor()) == 1) {
                             tcolour = nome.Port.CellsAt(col, 0);
+                            tspace = Paintfill.PfSpace(col);
                         } else if ((Shadowvalue.SvTextEnabled(rows) == 1) || (Filtervalue.FvEnabled(rows) == 1)) {
                             tcolour = 0;
                             tspace = Dlbuild.BgNone();

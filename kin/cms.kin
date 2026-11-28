@@ -1,0 +1,789 @@
+;; B13, P5.7: an ICC colour transform, sRGB to an output intent's CMYK.
+;;
+;; `nome.icc` says what a profile CLAIMS and carries it; this module EVALUATES
+;; one, and only in one direction that a document engine cannot hand to the
+;; reader: a PDF/X-1a file may not contain RGB at all (ISO 15930-4 6.2.4), so
+;; the sRGB a stylesheet wrote has to become the press's CMYK before it is
+;; written. An image keeps its own space and is never converted here (SPEC
+;; "CMYK and PDF/X"); what is converted is a colour word -- a fill, a stroke,
+;; a glyph run, a gradient stop.
+;;
+;; THE CONNECTION IS ICC.1:2010's, RELATIVE COLORIMETRIC, NO BLACK POINT
+;; COMPENSATION, which is PDF's default rendering intent (ISO 32000-1 8.6.5.8)
+;; and Little CMS's `transicc -t1` without `-b`:
+;;
+;;   sRGB  --rTRC gTRC bTRC, rXYZ gXYZ bXYZ (the pinned sRGB2014 profile)-->
+;;   PCS XYZ (D50)  --Lab when the output profile's PCS is Lab-->
+;;   B2A1 (else B2A0): `mft1`, `mft2` or `mBA `  -->  C M Y K
+;;
+;; and the reverse, A2B1 (else A2B0): `mft1`, `mft2` or `mAB `, CMYK to PCS,
+;; which `bb cms` checks against Little CMS the same way and nothing in the
+;; writer needs yet.
+;;
+;; THE ARITHMETIC IS INTEGER, per SPEC 7.1: every value in a pipeline is a
+;; fraction of one at `nome.convert`'s 2^24 (`cm-one`); a table entry, 16-bit
+;; at 65535 for one, is rescaled to it once, when the profile is read; a
+;; matrix coefficient keeps its s15Fixed16 (65536 for one); a power is
+;; `cv-powr`'s. Products are taken in an i64 and rounded half away from zero.
+;;
+;; WHERE TWO CMMS COULD DIFFER, THIS ONE DOES WHAT LITTLE CMS DOES, because
+;; ICC.1 leaves interpolation to the implementation and a press profile was
+;; made and proofed on one of the common ones:
+;;
+;;   * an output table indexed by Lab is interpolated TRILINEARLY, any other
+;;     three-input table TETRAHEDRALLY, a four-input one linearly in its
+;;     first input between two tetrahedral ones (lcms2 `cmsio1.c`,
+;;     `ChangeInterpolationToTrilinear`, and `cmsintrp.c`);
+;;   * `mft2` reads Lab in the legacy 16-bit encoding (L 100 at 0xFF00) and
+;;     `mft1` and `mBA `/`mAB ` in ICC v4's (L 100 at one);
+;;   * an `mft1`/`mft2` matrix applies whenever the table has three inputs
+;;     and the matrix is not the identity.
+;;
+;; WHAT IT DOES NOT DO, and says so (SPEC "CMYK and PDF/X"): perceptual or
+;; saturation intents, black point compensation, `mpet` tables, named or
+;; multi-processing elements, absolute colorimetry, and gamut warnings.
+(ns nome.cms
+  (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop]]
+            [nome.convert :refer [cv-powr cv-lab-f cv-lab-finv cv-cube]]
+            [nome.profilewords :refer [px-icc-len px-icc-byte]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != and or quot rem]]))
+
+(defn ^:pub ^I32 cm-one [] (return 16777216))
+
+;; ------------------------------------------------------------ the status
+
+(defn ^:pub ^I32 cm-ok [] (return 0))
+(defn ^:pub ^I32 cm-not-icc [] (return 1))
+(defn ^:pub ^I32 cm-not-cmyk [] (return 2))
+(defn ^:pub ^I32 cm-no-table [] (return 3))
+(defn ^:pub ^I32 cm-unsupported [] (return 4))
+
+;; ------------------------------------------------------------- the bytes
+
+(defn ^I32 cm-u8 [^Cells p ^I32 at]
+  (if (or (< at 0) (>= at (cells-len p))) (return 0))
+  (return (cells-at p at)))
+
+(defn ^I32 cm-u16 [^Cells p ^I32 at]
+  (return (+ (* (cm-u8 p at) 256) (cm-u8 p (+ at 1)))))
+
+(defn ^I64 cm-u32 [^Cells p ^I32 at]
+  (comment "Big-endian (ICC.1:2010 7.1), in an i64 so a signature or a")
+  (comment "length with its top bit set is not negative.")
+  (return (+ (* (i64 (cm-u16 p at)) (i64 65536)) (i64 (cm-u16 p (+ at 2))))))
+
+(defn ^I32 cm-s15 [^Cells p ^I32 at]
+  (comment "s15Fixed16Number, 65536 for one, signed.")
+  (let [^I64 v (cm-u32 p at)]
+    (if (>= v (i64 2147483648)) (return (i32 (- v (i64 4294967296)))))
+    (return (i32 v))))
+
+(defn ^I32 cm-sig [^I32 a ^I32 b ^I32 c ^I32 d]
+  (comment "A four-letter signature as the i32 `cm-u32` reads -- every one")
+  (comment "used here begins below 0x80, so it is positive.")
+  (return (+ (+ (* a 16777216) (* b 65536)) (+ (* c 256) d))))
+
+(defn ^:pub ^I32 cm-tag [^Cells p ^I32 sig]
+  (comment "The offset of tag `sig` (ICC.1:2010 7.3), or -1.")
+  (let [^I32 n (i32 (cm-u32 p 128)) ^:mut ^I32 i 0]
+    (if (or (< n 0) (> n 1000)) (return -1))
+    (while (< i n)
+      (do (let [^I32 at (+ 132 (* i 12))]
+            (if (== (cm-u32 p at) (i64 sig))
+              (let [^I32 off (i32 (cm-u32 p (+ at 4))) ^I32 slen (i32 (cm-u32 p (+ at 8)))]
+                (if (and (>= off 128) (<= (+ off slen) (cells-len p))) (return off))
+                (return -1))))
+          (set i (+ i 1)))))
+  (return -1))
+
+(defn ^I32 cm-rat [^I64 num ^I64 den]
+  (comment "`num / den` rounded half away from zero; `den` positive.")
+  (if (< num (i64 0)) (return (i32 (- (i64 0) (quot (+ (* (- (i64 0) num) (i64 2)) den) (* den (i64 2)))))))
+  (return (i32 (quot (+ (* num (i64 2)) den) (* den (i64 2))))))
+
+(defn ^I32 cm-clamp [^I32 v]
+  (if (< v 0) (return 0))
+  (if (> v (cm-one)) (return (cm-one)))
+  (return v))
+
+(defn ^I32 cm-from16 [^I32 e]
+  (comment "A 16-bit table entry, 65535 for one, at 2^24.")
+  (return (cm-rat (* (i64 e) (i64 16777216)) (i64 65535))))
+
+(defn ^I32 cm-from8 [^I32 e]
+  (return (cm-rat (* (i64 e) (i64 16777216)) (i64 255))))
+
+;; ------------------------------------------------------------ the curves
+;;
+;; A CURVE IS STORED READY TO EVALUATE, at the transform's end of `x`: a kind
+;; and then its numbers. 0 the identity; 1 a power (the exponent at 2^24);
+;; 2 a table (count, entries at 2^24); 3 ICC.1:2010 10.18's parametric curve
+;; (its function type, then g a b c d e f at 2^24). `curv` with no entries is
+;; the identity and with one is a power of `u8Fixed8Number` (10.6).
+
+(defn ^I32 cm-put-curv [^Cells p ^I32 at ^:mut ^Cells x]
+  (comment "`curv` or `para` at `at` into `x`; answers the bytes the tag")
+  (comment "used, rounded up to four (10.6, 10.18: `mAB ` packs curves")
+  (comment "back to back), or -1 for neither.")
+  (let [^I64 sig (cm-u32 p at)]
+    (if (== sig (i64 (cm-sig 99 117 114 118)))
+      (let [^I32 n (i32 (cm-u32 p (+ at 8)))]
+        (if (or (< n 0) (> (+ (+ at 12) (* n 2)) (cells-len p))) (return -1))
+        (if (== n 0) (do (cells-push x 0) (return 12)))
+        (if (== n 1)
+          (do (cells-push x 1) (cells-push x (* (cm-u16 p (+ at 12)) 65536))
+              (return 16)))
+        (cells-push x 2) (cells-push x n)
+        (let [^:mut ^I32 i 0]
+          (while (< i n)
+            (do (cells-push x (cm-from16 (cm-u16 p (+ (+ at 12) (* i 2)))))
+                (set i (+ i 1)))))
+        (return (* (quot (+ (+ 12 (* n 2)) 3) 4) 4))))
+    (if (== sig (i64 (cm-sig 112 97 114 97)))
+      (let [^I32 kind (cm-u16 p (+ at 8))
+            ^:mut ^I32 count 1]
+        (if (== kind 1) (set count 3))
+        (if (== kind 2) (set count 4))
+        (if (== kind 3) (set count 5))
+        (if (== kind 4) (set count 7))
+        (if (or (< kind 0) (> kind 4)) (return -1))
+        (cells-push x 3) (cells-push x kind)
+        (let [^:mut ^I32 j 0]
+          (while (< j 7)
+            (do (if (< j count)
+                  (cells-push x (* (cm-s15 p (+ (+ at 12) (* j 4))) 256))
+                  (cells-push x 0))
+                (set j (+ j 1)))))
+        (return (+ 12 (* count 4))))))
+  (return -1))
+
+(defn ^I32 cm-pow [^I32 v ^I32 g]
+  (if (<= v 0) (return 0))
+  (return (cv-powr v g)))
+
+(defn ^I32 cm-mul [^I32 a ^I32 b]
+  (comment "Two values at 2^24, multiplied, rounded.")
+  (return (cm-rat (* (i64 a) (i64 b)) (i64 16777216))))
+
+(defn ^I32 cm-curve-len [^Cells x ^I32 at]
+  (comment "How many cells the curve at `at` takes.")
+  (let [^I32 kind (cells-at x at)]
+    (if (== kind 0) (return 1))
+    (if (== kind 1) (return 2))
+    (if (== kind 2) (return (+ 2 (cells-at x (+ at 1)))))
+    (return 9)))
+
+(defn ^:pub ^I32 cm-curve [^Cells x ^I32 at ^I32 v0]
+  (comment "The curve at `at` of `v0`, both at 2^24, the input clamped to")
+  (comment "[0, 1] and so the answer (lcms2 clamps a curve's input the")
+  (comment "same way in its float pipeline).")
+  (let [^I32 v (cm-clamp v0) ^I32 kind (cells-at x at)]
+    (if (== kind 0) (return v))
+    (if (== kind 1) (return (cm-clamp (cm-pow v (cells-at x (+ at 1))))))
+    (if (== kind 2)
+      (let [^I32 n (cells-at x (+ at 1))]
+        (if (== n 1) (return (cells-at x (+ at 2))))
+        (let [^I64 pos (* (i64 v) (i64 (- n 1)))
+              ^:mut ^I32 i (i32 (quot pos (i64 16777216)))
+              ^:mut ^I32 frac (i32 (- pos (* (i64 i) (i64 16777216))))]
+          (if (>= i (- n 1)) (do (set i (- n 2)) (set frac (cm-one))))
+          (let [^I32 e0 (cells-at x (+ (+ at 2) i)) ^I32 e1 (cells-at x (+ (+ at 3) i))]
+            (return (cm-clamp (+ e0 (cm-mul (- e1 e0) frac))))))))
+    (comment "ICC.1:2010 Table 68: the five parametric functions.")
+    (let [^I32 ptype (cells-at x (+ at 1)) ^I32 g (cells-at x (+ at 2))
+          ^I32 a (cells-at x (+ at 3)) ^I32 b (cells-at x (+ at 4))
+          ^I32 c (cells-at x (+ at 5)) ^I32 d (cells-at x (+ at 6))
+          ^I32 e (cells-at x (+ at 7)) ^I32 f (cells-at x (+ at 8))]
+      (if (== ptype 0) (return (cm-clamp (cm-pow v g))))
+      (let [^I32 lin (+ (cm-mul a v) b)]
+        (if (== ptype 1)
+          (do (comment "X >= -b/a, which is `aX + b >= 0` for a positive a.")
+              (if (< lin 0) (return 0))
+              (return (cm-clamp (cm-pow lin g)))))
+        (if (== ptype 2)
+          (do (if (< lin 0) (return (cm-clamp c)))
+              (return (cm-clamp (+ (cm-pow lin g) c)))))
+        (if (== ptype 3)
+          (do (if (>= v d) (return (cm-clamp (cm-pow lin g))))
+              (return (cm-clamp (cm-mul c v)))))
+        (if (>= v d) (return (cm-clamp (+ (cm-pow lin g) e))))
+        (return (cm-clamp (+ (cm-mul c v) f)))))))
+
+;; ------------------------------------------------------------ the stages
+;;
+;; A PIPELINE IS A LIST OF STAGES, each `kind length payload`, so the walk
+;; needs no table of sizes: 1 curves (a count, then that many curves); 2 a
+;; matrix (nine s15Fixed16 coefficients and three offsets at 2^24); 3 a CLUT
+;; (inputs, outputs, mode -- 0 trilinear, 1 tetrahedral -- the grid points of
+;; each input, then the entries at 2^24, the first input varying slowest).
+
+(defn ^I32 cm-stage-open [^:mut ^Cells x ^I32 kind]
+  (cells-push x kind) (cells-push x 0)
+  (return (- (cells-len x) 1)))
+
+(defn ^I32 cm-stage-close [^:mut ^Cells x ^I32 lenat]
+  (cells-set x lenat (- (- (cells-len x) lenat) 1))
+  (return 0))
+
+(defn ^I32 cm-put-table-curves [^Cells p ^I32 at ^I32 channels ^I32 n ^I32 wide ^:mut ^Cells x]
+  (comment "An `mft1`/`mft2` input or output table: `channels` tables of")
+  (comment "`n` entries, 8- or 16-bit. Answers the bytes read.")
+  (let [^I32 lenat (cm-stage-open x 1) ^:mut ^I32 ch 0 ^:mut ^I32 off at]
+    (cells-push x channels)
+    (while (< ch channels)
+      (do (cells-push x 2) (cells-push x n)
+          (let [^:mut ^I32 i 0]
+            (while (< i n)
+              (do (if (== wide 2)
+                    (do (cells-push x (cm-from16 (cm-u16 p off))) (set off (+ off 2)))
+                    (do (cells-push x (cm-from8 (cm-u8 p off))) (set off (+ off 1))))
+                  (set i (+ i 1)))))
+          (set ch (+ ch 1))))
+    (cm-stage-close x lenat)
+    (return (- off at))))
+
+(defn ^I32 cm-put-clut [^Cells p ^I32 at ^I32 inputs ^I32 outputs ^:mut ^Cells grid
+                        ^I32 wide ^I32 mode ^:mut ^Cells x]
+  (comment "A CLUT's entries, each `wide` 2 or 1 bytes. Answers bytes read,")
+  (comment "or -1 when the table runs past the profile.")
+  (let [^:mut ^I32 points 1 ^:mut ^I32 d 0]
+    (while (< d inputs)
+      (do (if (< (cells-at grid d) 2) (return -1))
+          (set points (* points (cells-at grid d)))
+          (if (> points 1048576) (return -1))
+          (set d (+ d 1))))
+    (if (> (+ at (* (* points outputs) wide)) (cells-len p)) (return -1))
+    (let [^I32 lenat (cm-stage-open x 3) ^:mut ^I32 i 0 ^:mut ^I32 off at]
+      (cells-push x inputs) (cells-push x outputs) (cells-push x mode)
+      (set d 0)
+      (while (< d inputs) (do (cells-push x (cells-at grid d)) (set d (+ d 1))))
+      (while (< i (* points outputs))
+        (do (if (== wide 2)
+              (do (cells-push x (cm-from16 (cm-u16 p off))) (set off (+ off 2)))
+              (do (cells-push x (cm-from8 (cm-u8 p off))) (set off (+ off 1))))
+            (set i (+ i 1))))
+      (cm-stage-close x lenat)
+      (return (- off at)))))
+
+(defn ^I32 cm-identity3 [^Cells p ^I32 at]
+  (comment "Is the `mft` matrix at `at` the identity?")
+  (let [^:mut ^I32 i 0]
+    (while (< i 9)
+      (do (let [^:mut ^I32 want 0]
+            (if (== (rem i 4) 0) (set want 65536))
+            (if (!= (cm-s15 p (+ at (* i 4))) want) (return 0)))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 cm-put-matrix [^Cells p ^I32 at ^I32 offsets ^:mut ^Cells x]
+  (let [^I32 lenat (cm-stage-open x 2) ^:mut ^I32 i 0]
+    (while (< i 9) (do (cells-push x (cm-s15 p (+ at (* i 4)))) (set i (+ i 1))))
+    (set i 0)
+    (while (< i 3)
+      (do (if (== offsets 1)
+            (cells-push x (* (cm-s15 p (+ (+ at 36) (* i 4))) 256))
+            (cells-push x 0))
+          (set i (+ i 1))))
+    (cm-stage-close x lenat))
+  (return 0))
+
+(defn ^I32 cm-wide [^Cells p ^I32 at]
+  (if (== (cm-u32 p at) (i64 (cm-sig 109 102 116 50))) (return 2))
+  (return 1))
+
+(defn ^I32 cm-is-ab [^Cells p ^I32 at]
+  (if (== (cm-u32 p at) (i64 (cm-sig 109 65 66 32))) (return 1))
+  (return 0))
+
+(defn ^I32 cm-put-mft [^Cells p ^I32 at ^I32 mode ^:mut ^Cells x]
+  (comment "`mft1` (10.8) or `mft2` (10.9): matrix, input tables, CLUT,")
+  (comment "output tables. Answers 0, or -1 for a table that does not fit.")
+  (let [^I32 wide (cm-wide p at)
+        ^I32 inputs (cm-u8 p (+ at 8)) ^I32 outputs (cm-u8 p (+ at 9))
+        ^I32 points (cm-u8 p (+ at 10)) ^Cells grid (new-cells)
+        ^:mut ^I32 n 256 ^:mut ^I32 m 256 ^:mut ^I32 off (+ at 48)]
+    (if (or (< inputs 1) (or (> inputs 8) (or (< outputs 1) (> outputs 8)))) (return -1))
+    (if (== wide 2)
+      (do (set n (cm-u16 p (+ at 48))) (set m (cm-u16 p (+ at 50))) (set off (+ at 52))
+          (if (or (< n 2) (< m 2)) (return -1))))
+    (if (and (== inputs 3) (== (cm-identity3 p (+ at 12)) 0))
+      (cm-put-matrix p (+ at 12) 0 x))
+    (let [^:mut ^I32 d 0]
+      (while (< d inputs) (do (cells-push grid points) (set d (+ d 1)))))
+    (set off (+ off (cm-put-table-curves p off inputs n wide x)))
+    (let [^I32 used (cm-put-clut p off inputs outputs grid wide mode x)]
+      (if (< used 0) (return -1))
+      (set off (+ off used)))
+    (cm-put-table-curves p off outputs m wide x)
+    (return 0)))
+
+(defn ^I32 cm-put-curve-set [^Cells p ^I32 at ^I32 count ^:mut ^Cells x]
+  (comment "`count` curves packed from `at` (10.10, 10.11) as one stage.")
+  (let [^I32 lenat (cm-stage-open x 1) ^:mut ^I32 off at ^:mut ^I32 i 0]
+    (cells-push x count)
+    (while (< i count)
+      (do (let [^I32 used (cm-put-curv p off x)]
+            (if (< used 0) (return -1))
+            (set off (+ off used)))
+          (set i (+ i 1))))
+    (cm-stage-close x lenat))
+  (return 0))
+
+(defn ^I32 cm-put-lut-ab [^Cells p ^I32 at ^I32 mode ^:mut ^Cells x]
+  (comment "`mAB ` (10.10: A, CLUT, M, matrix, B) or `mBA ` (10.11: B,")
+  (comment "matrix, M, CLUT, A). An offset of nought is an absent element.")
+  (let [^I32 ab (cm-is-ab p at)
+        ^I32 inputs (cm-u8 p (+ at 8)) ^I32 outputs (cm-u8 p (+ at 9))
+        ^I32 ob (i32 (cm-u32 p (+ at 12))) ^I32 omat (i32 (cm-u32 p (+ at 16)))
+        ^I32 om (i32 (cm-u32 p (+ at 20))) ^I32 oclut (i32 (cm-u32 p (+ at 24)))
+        ^I32 oa (i32 (cm-u32 p (+ at 28)))
+        ^:mut ^I32 bad 0]
+    (if (or (< inputs 1) (or (> inputs 8) (or (< outputs 1) (> outputs 8)))) (return -1))
+    (if (== ob 0) (return -1))
+    (comment "THE CLUT'S CHANNEL COUNTS ARE THE TAG'S: in `mAB ` the A")
+    (comment "curves take the inputs and the rest the outputs; in `mBA ` the")
+    (comment "B and M curves and the matrix take the inputs.")
+    (if (== ab 1)
+      (do (if (> oa 0) (if (< (cm-put-curve-set p (+ at oa) inputs x) 0) (set bad 1)))
+          (if (> oclut 0)
+            (let [^Cells grid (new-cells) ^:mut ^I32 d 0]
+              (while (< d inputs) (do (cells-push grid (cm-u8 p (+ (+ at oclut) d))) (set d (+ d 1))))
+              (let [^I32 prec-grid (cm-u8 p (+ (+ at oclut) 16))]
+                (if (< (cm-put-clut p (+ (+ at oclut) 20) inputs outputs grid prec-grid mode x) 0) (set bad 1)))))
+          (if (> om 0) (if (< (cm-put-curve-set p (+ at om) outputs x) 0) (set bad 1)))
+          (if (> omat 0) (cm-put-matrix p (+ at omat) 1 x))
+          (if (< (cm-put-curve-set p (+ at ob) outputs x) 0) (set bad 1)))
+      (do (if (< (cm-put-curve-set p (+ at ob) inputs x) 0) (set bad 1))
+          (if (> omat 0) (cm-put-matrix p (+ at omat) 1 x))
+          (if (> om 0) (if (< (cm-put-curve-set p (+ at om) inputs x) 0) (set bad 1)))
+          (if (> oclut 0)
+            (let [^Cells bgrid (new-cells) ^:mut ^I32 e 0]
+              (while (< e inputs) (do (cells-push bgrid (cm-u8 p (+ (+ at oclut) e))) (set e (+ e 1))))
+              (let [^I32 prec-bgrid (cm-u8 p (+ (+ at oclut) 16))]
+                (if (< (cm-put-clut p (+ (+ at oclut) 20) inputs outputs bgrid prec-bgrid mode x) 0) (set bad 1)))))
+          (if (> oa 0) (if (< (cm-put-curve-set p (+ at oa) outputs x) 0) (set bad 1)))))
+    (if (== bad 1) (return -1))
+    (return 0)))
+
+;; ------------------------------------------------------- interpolation
+
+(defn ^I32 cm-edge [^Cells sp ^I32 flag ^Cells stride ^I32 d]
+  (comment "Input `d`'s stride, or nought where `cm-split` found the top")
+  (comment "edge and there is no neighbour above.")
+  (if (== (cells-at sp flag) 1) (return 0))
+  (return (cells-at stride d)))
+
+(defn ^I32 cm-grid-at [^Cells x ^I32 clut ^I32 d]
+  (return (cells-at x (+ (+ clut 3) d))))
+
+(defn ^I32 cm-tetra [^Cells x ^I32 base ^I32 sx ^I32 sy ^I32 sz ^I32 rx ^I32 ry ^I32 rz ^I32 o]
+  (comment "lcms2 `TetrahedralInterpFloat`: the cube's corner at `base`,")
+  (comment "the three strides (zero at a grid's top edge), the fractions,")
+  (comment "output channel `o`.")
+  (let [^I32 c0 (cells-at x (+ base o))
+        ^:mut ^I32 c1 0 ^:mut ^I32 c2 0 ^:mut ^I32 c3 0]
+    (if (and (>= rx ry) (>= ry rz))
+      (do (set c1 (- (cells-at x (+ (+ base sx) o)) c0))
+          (set c2 (- (cells-at x (+ (+ (+ base sx) sy) o)) (cells-at x (+ (+ base sx) o))))
+          (set c3 (- (cells-at x (+ (+ (+ (+ base sx) sy) sz) o)) (cells-at x (+ (+ (+ base sx) sy) o)))))
+      (if (and (>= rx rz) (>= rz ry))
+        (do (set c1 (- (cells-at x (+ (+ base sx) o)) c0))
+            (set c2 (- (cells-at x (+ (+ (+ (+ base sx) sy) sz) o)) (cells-at x (+ (+ (+ base sx) sz) o))))
+            (set c3 (- (cells-at x (+ (+ (+ base sx) sz) o)) (cells-at x (+ (+ base sx) o)))))
+        (if (and (>= rz rx) (>= rx ry))
+          (do (set c1 (- (cells-at x (+ (+ (+ base sx) sz) o)) (cells-at x (+ (+ base sz) o))))
+              (set c2 (- (cells-at x (+ (+ (+ (+ base sx) sy) sz) o)) (cells-at x (+ (+ (+ base sx) sz) o))))
+              (set c3 (- (cells-at x (+ (+ base sz) o)) c0)))
+          (if (and (>= ry rx) (>= rx rz))
+            (do (set c1 (- (cells-at x (+ (+ (+ base sx) sy) o)) (cells-at x (+ (+ base sy) o))))
+                (set c2 (- (cells-at x (+ (+ base sy) o)) c0))
+                (set c3 (- (cells-at x (+ (+ (+ (+ base sx) sy) sz) o)) (cells-at x (+ (+ (+ base sx) sy) o)))))
+            (if (and (>= ry rz) (>= rz rx))
+              (do (set c1 (- (cells-at x (+ (+ (+ (+ base sx) sy) sz) o)) (cells-at x (+ (+ (+ base sy) sz) o))))
+                  (set c2 (- (cells-at x (+ (+ base sy) o)) c0))
+                  (set c3 (- (cells-at x (+ (+ (+ base sy) sz) o)) (cells-at x (+ (+ base sy) o)))))
+              (if (and (>= rz ry) (>= ry rx))
+                (do (set c1 (- (cells-at x (+ (+ (+ (+ base sx) sy) sz) o)) (cells-at x (+ (+ (+ base sy) sz) o))))
+                    (set c2 (- (cells-at x (+ (+ (+ base sy) sz) o)) (cells-at x (+ (+ base sz) o))))
+                    (set c3 (- (cells-at x (+ (+ base sz) o)) c0)))))))))
+    (return (+ c0 (cm-rat (+ (+ (* (i64 c1) (i64 rx)) (* (i64 c2) (i64 ry))) (* (i64 c3) (i64 rz)))
+                          (i64 16777216))))))
+
+(defn ^I32 cm-tri [^Cells x ^I32 base ^I32 sx ^I32 sy ^I32 sz ^I32 rx ^I32 ry ^I32 rz ^I32 o]
+  (comment "Trilinear over the same cube: along z, then y, then x.")
+  (let [^I32 d000 (cells-at x (+ base o)) ^I32 d001 (cells-at x (+ (+ base sz) o))
+        ^I32 d010 (cells-at x (+ (+ base sy) o)) ^I32 d011 (cells-at x (+ (+ (+ base sy) sz) o))
+        ^I32 d100 (cells-at x (+ (+ base sx) o)) ^I32 d101 (cells-at x (+ (+ (+ base sx) sz) o))
+        ^I32 d110 (cells-at x (+ (+ (+ base sx) sy) o))
+        ^I32 d111 (cells-at x (+ (+ (+ (+ base sx) sy) sz) o))]
+    (let [^I32 e00 (+ d000 (cm-mul (- d001 d000) rz)) ^I32 e01 (+ d010 (cm-mul (- d011 d010) rz))
+          ^I32 e10 (+ d100 (cm-mul (- d101 d100) rz)) ^I32 e11 (+ d110 (cm-mul (- d111 d110) rz))]
+      (let [^I32 f0 (+ e00 (cm-mul (- e01 e00) ry)) ^I32 f1 (+ e10 (cm-mul (- e11 e10) ry))]
+        (return (+ f0 (cm-mul (- f1 f0) rx)))))))
+
+(defn ^I32 cm-split [^I32 v ^I32 g ^:mut ^Cells at]
+  (comment "Where `v` (2^24) falls on a grid of `g` points: pushes the cell")
+  (comment "index, the fraction, and 1 when the point is the top edge (no")
+  (comment "neighbour above), lcms2's `k1 = k0 + (v >= 1 ? 0 : stride)`.")
+  (let [^I32 c (cm-clamp v) ^I64 pos (* (i64 c) (i64 (- g 1)))
+        ^I32 i (i32 (quot pos (i64 16777216)))]
+    (if (>= c (cm-one))
+      (do (cells-push at (- g 1)) (cells-push at 0) (cells-push at 1) (return 0)))
+    (cells-push at i) (cells-push at (i32 (- pos (* (i64 i) (i64 16777216))))) (cells-push at 0))
+  (return 0))
+
+(defn ^I32 cm-clut-eval [^Cells x ^I32 clut ^Cells in ^:mut ^Cells out]
+  (comment "One CLUT stage of `in` into `out` (cleared first). Three or four")
+  (comment "inputs; a four-input one is linear in its first input between")
+  (comment "two three-dimensional evaluations of the rest (lcms2")
+  (comment "`Eval4Inputs`), and one or two inputs is linear (`Eval1Input`).")
+  (let [^I32 inputs (cells-at x clut) ^I32 outputs (cells-at x (+ clut 1))
+        ^I32 mode (cells-at x (+ clut 2)) ^I32 table (+ (+ clut 3) inputs)
+        ^Cells sp (new-cells) ^Cells stride (new-cells)
+        ^:mut ^I32 d 0 ^:mut ^I32 s outputs]
+    (cells-drop out 0)
+    (while (< d inputs) (do (cells-push stride 0) (set d (+ d 1))))
+    (set d (- inputs 1))
+    (while (>= d 0)
+      (do (cells-set stride d s) (set s (* s (cm-grid-at x clut d))) (set d (- d 1))))
+    (set d 0)
+    (while (< d inputs)
+      (do (cm-split (cells-at in d) (cm-grid-at x clut d) sp) (set d (+ d 1))))
+    (let [^:mut ^I32 base table]
+      (set d 0)
+      (while (< d inputs) (do (set base (+ base (* (cells-at sp (* d 3)) (cells-at stride d)))) (set d (+ d 1))))
+      (let [^:mut ^I32 o 0]
+        (while (< o outputs)
+          (do (if (== inputs 1)
+                (let [^I32 s0 (cm-edge sp 2 stride 0)
+                      ^I32 v0 (cells-at x (+ base o))]
+                  (cells-push out (+ v0 (cm-mul (- (cells-at x (+ (+ base s0) o)) v0) (cells-at sp 1))))))
+              (if (== inputs 2)
+                (let [^I32 t0 (cm-edge sp 2 stride 0)
+                      ^I32 t1 (cm-edge sp 5 stride 1)
+                      ^I32 a0 (cells-at x (+ base o)) ^I32 a1 (cells-at x (+ (+ base t1) o))
+                      ^I32 b0 (cells-at x (+ (+ base t0) o)) ^I32 b1 (cells-at x (+ (+ (+ base t0) t1) o))]
+                  (let [^I32 g0 (+ a0 (cm-mul (- a1 a0) (cells-at sp 4)))
+                        ^I32 g1 (+ b0 (cm-mul (- b1 b0) (cells-at sp 4)))]
+                    (cells-push out (+ g0 (cm-mul (- g1 g0) (cells-at sp 1)))))))
+              (if (>= inputs 3)
+                (let [^I32 last (- inputs 3)
+                      ^I32 sx (cm-edge sp (+ (* last 3) 2) stride last)
+                      ^I32 sy (cm-edge sp (+ (* last 3) 5) stride (+ last 1))
+                      ^I32 sz (cm-edge sp (+ (* last 3) 8) stride (+ last 2))
+                      ^I32 rx (cells-at sp (+ (* last 3) 1)) ^I32 ry (cells-at sp (+ (* last 3) 4))
+                      ^I32 rz (cells-at sp (+ (* last 3) 7))]
+                  (if (== inputs 3)
+                    (if (== mode 0)
+                      (cells-push out (cm-tri x base sx sy sz rx ry rz o))
+                      (cells-push out (cm-tetra x base sx sy sz rx ry rz o))))
+                  (if (== inputs 4)
+                    (let [^I32 sk (cm-edge sp 2 stride 0)
+                          ^I32 lo (cm-tetra x base sx sy sz rx ry rz o)
+                          ^I32 hi (cm-tetra x (+ base sk) sx sy sz rx ry rz o)]
+                      (cells-push out (+ lo (cm-mul (- hi lo) (cells-at sp 1))))))
+                  (if (> inputs 4) (cells-push out 0))))
+              (set o (+ o 1)))))))
+  (return 0))
+
+(defn ^:pub ^I32 cm-run [^Cells x ^I32 from ^I32 to ^:mut ^Cells v]
+  (comment "Every stage in `x` from `from` to `to`, over `v` in place.")
+  (let [^:mut ^I32 at from ^Cells tmp (new-cells)]
+    (while (< at to)
+      (do (let [^I32 kind (cells-at x at) ^I32 slen (cells-at x (+ at 1)) ^I32 body (+ at 2)]
+            (if (== kind 1)
+              (let [^I32 count (cells-at x body) ^:mut ^I32 c 0 ^:mut ^I32 cat (+ body 1)]
+                (while (and (< c count) (< c (cells-len v)))
+                  (do (cells-set v c (cm-curve x cat (cells-at v c)))
+                      (set cat (+ cat (cm-curve-len x cat)))
+                      (set c (+ c 1))))))
+            (if (== kind 2)
+              (let [^I32 i0 (cells-at v 0) ^I32 i1 (cells-at v 1) ^I32 i2 (cells-at v 2) ^:mut ^I32 r 0]
+                (while (< r 3)
+                  (do (cells-set v r (+ (cm-rat (+ (+ (* (i64 (cells-at x (+ body (* r 3)))) (i64 i0))
+                                                       (* (i64 (cells-at x (+ (+ body (* r 3)) 1))) (i64 i1)))
+                                                    (* (i64 (cells-at x (+ (+ body (* r 3)) 2))) (i64 i2)))
+                                                 (i64 65536))
+                                        (cells-at x (+ (+ body 9) r))))
+                      (set r (+ r 1))))))
+            (if (== kind 3)
+              (do (cm-clut-eval x body v tmp)
+                  (cells-drop v 0)
+                  (let [^:mut ^I32 k 0]
+                    (while (< k (cells-len tmp)) (do (cells-push v (cells-at tmp k)) (set k (+ k 1)))))))
+            (set at (+ (+ at 2) slen))))))
+  (return 0))
+
+;; ------------------------------------------------------- the sRGB side
+
+(defn ^I32 cm-srgb [^:mut ^Cells p]
+  (comment "The pinned sRGB2014 profile's bytes (`nome.profilewords`, the")
+  (comment "one PDF/A embeds), as cells.")
+  (cells-drop p 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (px-icc-len 0)) (do (cells-push p (px-icc-byte 0 i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 cm-put-shaper [^Cells p ^:mut ^Cells x]
+  (comment "A matrix/TRC RGB profile (ICC.1:2010 F.3) as 768 cells -- each")
+  (comment "channel's TRC at the 256 eight-bit inputs, linear at 2^24 --")
+  (comment "and nine more, the rXYZ gXYZ bXYZ COLUMNS as an s15Fixed16")
+  (comment "matrix. -1 for a profile that is not one.")
+  (let [^I32 r (cm-tag p (cm-sig 114 84 82 67)) ^I32 g (cm-tag p (cm-sig 103 84 82 67))
+        ^I32 b (cm-tag p (cm-sig 98 84 82 67)) ^I32 rx (cm-tag p (cm-sig 114 88 89 90))
+        ^I32 gx (cm-tag p (cm-sig 103 88 89 90)) ^I32 bx (cm-tag p (cm-sig 98 88 89 90))
+        ^Cells curve (new-cells)]
+    (if (or (< r 0) (or (< g 0) (or (< b 0) (or (< rx 0) (or (< gx 0) (< bx 0)))))) (return -1))
+    (let [^:mut ^I32 ch 0]
+      (while (< ch 3)
+        (do (cells-drop curve 0)
+            (let [^:mut ^I32 tag b]
+              (if (== ch 0) (set tag r))
+              (if (== ch 1) (set tag g))
+              (if (< (cm-put-curv p tag curve) 0) (return -1)))
+            (let [^:mut ^I32 i 0]
+              (while (< i 256)
+                (do (cells-push x (cm-curve curve 0 (cm-from8 i))) (set i (+ i 1)))))
+            (set ch (+ ch 1)))))
+    (let [^:mut ^I32 row 0]
+      (while (< row 3)
+        (do (cells-push x (cm-s15 p (+ (+ rx 8) (* row 4))))
+            (cells-push x (cm-s15 p (+ (+ gx 8) (* row 4))))
+            (cells-push x (cm-s15 p (+ (+ bx 8) (* row 4))))
+            (set row (+ row 1))))))
+  (return 0))
+
+;; ----------------------------------------------------- the PCS encodings
+
+(defn ^:pub ^I32 cm-pcs-lab16 [] (return 0))
+(defn ^:pub ^I32 cm-pcs-lab [] (return 1))
+(defn ^:pub ^I32 cm-pcs-xyz [] (return 2))
+
+;; ICC.1:2010 D50, `0.9642 1.0 0.8249`, at 2^24 -- the PCS illuminant the
+;; header names, which is not css-color-4's chromaticity-derived D50.
+(defn ^I32 cm-wx [] (return 16176381))
+(defn ^I32 cm-wz [] (return 13839437))
+
+(defn ^I32 cm-sat [^I64 v]
+  (comment "Saturated inside an i32: Lab's a and b at 2^24 a unit pass")
+  (comment "the type's edge at 128, which only an out-of-gamut XYZ reaches.")
+  (if (> v (i64 2147483647)) (return 2147483647))
+  (if (< v (i64 -2147483647)) (return -2147483647))
+  (return (i32 v)))
+
+(defn ^I32 cm-xyz-to-lab [^I32 x ^I32 y ^I32 z ^:mut ^Cells v]
+  (comment "XYZ (D50, at 2^24) to Lab, each of L, a and b at 2^24 A UNIT")
+  (comment "(L 100 is 100 x 2^24) -- the units `cm-encode` divides.")
+  (let [^I32 fx (cv-lab-f (cm-rat (* (i64 x) (i64 16777216)) (i64 (cm-wx))))
+        ^I32 fy (cv-lab-f y)
+        ^I32 fz (cv-lab-f (cm-rat (* (i64 z) (i64 16777216)) (i64 (cm-wz))))]
+    (cells-drop v 0)
+    (cells-push v (cm-sat (- (* (i64 fy) (i64 116)) (* (i64 16) (i64 16777216)))))
+    (cells-push v (cm-sat (* (- (i64 fx) (i64 fy)) (i64 500))))
+    (cells-push v (cm-sat (* (- (i64 fy) (i64 fz)) (i64 200)))))
+  (return 0))
+
+(defn ^I32 cm-encode [^I32 pcs ^:mut ^Cells v]
+  (comment "PCS values (Lab as `cm-xyz-to-lab` leaves them, or XYZ at 2^24)")
+  (comment "as a table's inputs at 2^24 (ICC.1:2010 6.3.4.2, Annex A):")
+  (comment "legacy 16-bit Lab puts L 100 at 0xFF00/0xFFFF and a 0 at")
+  (comment "0x8000/0xFFFF; v4 Lab L 100 at one and a 0 at 128/255; XYZ")
+  (comment "1.0 at 0x8000/0xFFFF (u1Fixed15).")
+  (let [^I32 c0 (cells-at v 0) ^I32 c1 (cells-at v 1) ^I32 c2 (cells-at v 2)]
+    (cells-drop v 0)
+    (if (== pcs (cm-pcs-xyz))
+      (do (cells-push v (cm-rat (* (i64 c0) (i64 32768)) (i64 65535)))
+          (cells-push v (cm-rat (* (i64 c1) (i64 32768)) (i64 65535)))
+          (cells-push v (cm-rat (* (i64 c2) (i64 32768)) (i64 65535)))
+          (return 0)))
+    (if (== pcs (cm-pcs-lab16))
+      (do (cells-push v (cm-rat (* (i64 c0) (i64 65280)) (* (i64 100) (i64 65535))))
+          (cells-push v (cm-rat (* (+ (i64 c1) (* (i64 128) (i64 16777216))) (i64 256)) (i64 65535)))
+          (cells-push v (cm-rat (* (+ (i64 c2) (* (i64 128) (i64 16777216))) (i64 256)) (i64 65535)))
+          (return 0)))
+    (cells-push v (cm-rat (i64 c0) (i64 100)))
+    (cells-push v (cm-rat (+ (i64 c1) (* (i64 128) (i64 16777216))) (i64 255)))
+    (cells-push v (cm-rat (+ (i64 c2) (* (i64 128) (i64 16777216))) (i64 255))))
+  (return 0))
+
+(defn ^:pub ^I32 cm-decode [^I32 pcs ^:mut ^Cells v]
+  (comment "And back, a table's outputs (at 2^24) to PCS values -- what")
+  (comment "`bb cms` compares an A2B table's answer with: XYZ at 2^24 for")
+  (comment "1.0, Lab's L, a and b at 65536 A UNIT.")
+  (let [^I64 c0 (i64 (cells-at v 0)) ^I64 c1 (i64 (cells-at v 1)) ^I64 c2 (i64 (cells-at v 2))]
+    (cells-drop v 0)
+    (if (== pcs (cm-pcs-xyz))
+      (do (cells-push v (cm-rat (* c0 (i64 65535)) (i64 32768)))
+          (cells-push v (cm-rat (* c1 (i64 65535)) (i64 32768)))
+          (cells-push v (cm-rat (* c2 (i64 65535)) (i64 32768)))
+          (return 0)))
+    (if (== pcs (cm-pcs-lab16))
+      (do (cells-push v (cm-rat (* (* c0 (i64 100)) (i64 65535)) (* (i64 65280) (i64 256))))
+          (cells-push v (- (cm-rat (* c1 (i64 65535)) (* (i64 256) (i64 256))) (* 128 65536)))
+          (cells-push v (- (cm-rat (* c2 (i64 65535)) (* (i64 256) (i64 256))) (* 128 65536)))
+          (return 0)))
+    (cells-push v (cm-rat (* c0 (i64 100)) (i64 256)))
+    (cells-push v (- (cm-rat (* c1 (i64 255)) (i64 256)) (* 128 65536)))
+    (cells-push v (- (cm-rat (* c2 (i64 255)) (i64 256)) (* 128 65536))))
+  (return 0))
+
+;; -------------------------------------------------------- the transform
+;;
+;; `x`: [0] the output table's PCS encoding, [1] where its stages begin,
+;; [2] where they end, [3] where the memo begins, [4] the A2B table's PCS
+;; encoding, [5] and [6] its stages (or -1), then the shaper (768 + 9
+;; cells from [8]), the stages, and an open-addressed memo of `cm-memo-size`
+;; entries, each a colour word plus one and its four results.
+
+(defn ^:pub ^I32 cm-memo-size [] (return 1024))
+
+(defn ^I32 cm-table-of [^Cells p ^I32 first ^I32 second]
+  (let [^I32 a (cm-tag p first)]
+    (if (>= a 0) (return a)))
+  (return (cm-tag p second)))
+
+(defn ^I32 cm-put-table [^Cells p ^I32 at ^I32 mode ^:mut ^Cells x]
+  (let [^I64 sig (cm-u32 p at)]
+    (if (or (== sig (i64 (cm-sig 109 102 116 50))) (== sig (i64 (cm-sig 109 102 116 49))))
+      (return (cm-put-mft p at mode x)))
+    (if (or (== sig (i64 (cm-sig 109 66 65 32))) (== sig (i64 (cm-sig 109 65 66 32))))
+      (return (cm-put-lut-ab p at mode x))))
+  (return -1))
+
+(defn ^I32 cm-pcs-of [^Cells p ^I32 at]
+  (comment "Which encoding a table at `at` reads or writes its PCS in.")
+  (if (== (i32 (cm-u32 p 20)) (cm-sig 88 89 90 32)) (return (cm-pcs-xyz)))
+  (if (== (cm-u32 p at) (i64 (cm-sig 109 102 116 50))) (return (cm-pcs-lab16)))
+  (return (cm-pcs-lab)))
+
+(defn ^:pub ^I32 cm-build [^Cells p ^:mut ^Cells x]
+  (comment "The transform from sRGB to the CMYK of output profile `p`")
+  (comment "(its bytes), into `x`. Answers a `cm-` status; `x` is usable")
+  (comment "only on `cm-ok`.")
+  (cells-drop x 0)
+  (if (< (cells-len p) 132) (return (cm-not-icc)))
+  (if (!= (cm-u32 p 36) (i64 (cm-sig 97 99 115 112))) (return (cm-not-icc)))
+  (if (> (cm-u32 p 0) (i64 (cells-len p))) (return (cm-not-icc)))
+  (if (!= (cm-u32 p 16) (i64 (cm-sig 67 77 89 75))) (return (cm-not-cmyk)))
+  (let [^I64 pcs-sig (cm-u32 p 20)]
+    (if (and (!= pcs-sig (i64 (cm-sig 76 97 98 32))) (!= pcs-sig (i64 (cm-sig 88 89 90 32))))
+      (return (cm-unsupported))))
+  (let [^I32 b2a (cm-table-of p (cm-sig 66 50 65 49) (cm-sig 66 50 65 48))
+        ^I32 a2b (cm-table-of p (cm-sig 65 50 66 49) (cm-sig 65 50 66 48))
+        ^Cells srgb (new-cells)]
+    (if (< b2a 0) (return (cm-no-table)))
+    (let [^:mut ^I32 k 0] (while (< k 8) (do (cells-push x -1) (set k (+ k 1)))))
+    (cm-srgb srgb)
+    (if (< (cm-put-shaper srgb x) 0) (return (cm-unsupported)))
+    (let [^I32 opcs (cm-pcs-of p b2a) ^:mut ^I32 mode 1]
+      (comment "lcms2's `ChangeInterpolationToTrilinear`: an OUTPUT table")
+      (comment "indexed by Lab is interpolated trilinearly.")
+      (if (!= opcs (cm-pcs-xyz)) (set mode 0))
+      (cells-set x 0 opcs)
+      (cells-set x 1 (cells-len x))
+      (if (< (cm-put-table p b2a mode x) 0) (return (cm-unsupported)))
+      (cells-set x 2 (cells-len x)))
+    (if (>= a2b 0)
+      (do (cells-set x 4 (cm-pcs-of p a2b))
+          (cells-set x 5 (cells-len x))
+          (if (< (cm-put-table p a2b 1 x) 0) (return (cm-unsupported)))
+          (cells-set x 6 (cells-len x))))
+    (cells-set x 3 (cells-len x))
+    (let [^:mut ^I32 m 0]
+      (while (< m (* (cm-memo-size) 5)) (do (cells-push x 0) (set m (+ m 1))))))
+  (return (cm-ok)))
+
+(defn ^:pub ^I32 cm-rgb-q24 [^Cells x ^I32 r ^I32 g ^I32 b ^:mut ^Cells v]
+  (comment "Eight-bit sRGB to CMYK at 2^24, in `v` (cleared). No memo.")
+  (let [^I32 lr (cells-at x (+ 8 r)) ^I32 lg (cells-at x (+ (+ 8 256) g))
+        ^I32 lb (cells-at x (+ (+ 8 512) b)) ^I32 m (+ 8 768) ^:mut ^I32 row 0]
+    (cells-drop v 0)
+    (while (< row 3)
+      (do (cells-push v (cm-rat (+ (+ (* (i64 (cells-at x (+ m (* row 3)))) (i64 lr))
+                                      (* (i64 (cells-at x (+ (+ m (* row 3)) 1))) (i64 lg)))
+                                   (* (i64 (cells-at x (+ (+ m (* row 3)) 2))) (i64 lb)))
+                                (i64 65536)))
+          (set row (+ row 1)))))
+  (let [^I32 pcs (cells-at x 0)]
+    (if (!= pcs (cm-pcs-xyz))
+      (cm-xyz-to-lab (cells-at v 0) (cells-at v 1) (cells-at v 2) v))
+    (cm-encode pcs v))
+  (cm-run x (cells-at x 1) (cells-at x 2) v)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len v)) (do (cells-set v i (cm-clamp (cells-at v i))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 cm-cmyk-pcs [^Cells x ^I32 c ^I32 m ^I32 y ^I32 k ^:mut ^Cells v]
+  (comment "CMYK at 2^24 through the A2B table to PCS values in `v`:")
+  (comment "Lab as `cm-xyz-to-lab` writes it, or XYZ. -1 with no A2B.")
+  (cells-drop v 0)
+  (if (< (cells-at x 5) 0) (return -1))
+  (cells-push v c) (cells-push v m) (cells-push v y) (cells-push v k)
+  (cm-run x (cells-at x 5) (cells-at x 6) v)
+  (cm-decode (cells-at x 4) v)
+  (return 0))
+
+(defn ^I32 cm-mille [^I32 v]
+  (return (cm-rat (* (i64 v) (i64 1000)) (i64 16777216))))
+
+(defn ^I32 cm-low24 [^I32 word]
+  (comment "The red, green and blue of a `0xAARRGGBB` word, whose sign is")
+  (comment "its alpha's top bit (D843): `rem` of a negative is negative.")
+  (let [^I32 r (rem word 16777216)]
+    (if (< r 0) (return (+ r 16777216)))
+    (return r)))
+
+(defn ^:pub ^I32 cm-word [^:mut ^Cells x ^I32 word ^:mut ^Cells out]
+  (comment "A colour word's sRGB (its alpha ignored) as CMYK in thousandths,")
+  (comment "four cells pushed to `out` -- remembered by word, since a page")
+  (comment "asks for the same few colours thousands of times.")
+  (let [^I32 rgb (cm-low24 word)
+        ^I32 memo (cells-at x 3)
+        ^:mut ^I32 slot (rem (* (rem rgb 65521) 31) (cm-memo-size))
+        ^:mut ^I32 probes 0]
+    (while (< probes (cm-memo-size))
+      (do (let [^I32 at (+ memo (* slot 5))]
+            (if (== (cells-at x at) (+ rgb 1))
+              (do (cells-push out (cells-at x (+ at 1))) (cells-push out (cells-at x (+ at 2)))
+                  (cells-push out (cells-at x (+ at 3))) (cells-push out (cells-at x (+ at 4)))
+                  (return 0)))
+            (if (== (cells-at x at) 0)
+              (let [^Cells v (new-cells)]
+                (cm-rgb-q24 x (quot rgb 65536) (rem (quot rgb 256) 256) (rem rgb 256) v)
+                (cells-set x at (+ rgb 1))
+                (let [^:mut ^I32 i 0]
+                  (while (< i 4)
+                    (do (cells-set x (+ (+ at 1) i) (cm-mille (cells-at v i)))
+                        (cells-push out (cm-mille (cells-at v i)))
+                        (set i (+ i 1)))))
+                (return 0))))
+          (set slot (rem (+ slot 1) (cm-memo-size)))
+          (set probes (+ probes 1))))
+    (comment "A full memo -- a thousand distinct colours -- is answered")
+    (comment "without remembering, which is the same answer.")
+    (let [^Cells w (new-cells)]
+      (cm-rgb-q24 x (quot rgb 65536) (rem (quot rgb 256) 256) (rem rgb 256) w)
+      (let [^:mut ^I32 j 0]
+        (while (< j 4) (do (cells-push out (cm-mille (cells-at w j))) (set j (+ j 1)))))))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Cells p]
+  (comment "Through the identity gate: a transform built from `p` and the")
+  (comment "CMYK of a spread of sRGB colours, so four languages must agree")
+  (comment "on every table, curve and interpolation in it.")
+  (let [^Cells x (new-cells) ^Cells out (new-cells) ^:mut ^I32 acc 7019
+        ^I32 st (cm-build p x)]
+    (set acc (+ (* acc 31) (+ st 1)))
+    (if (!= st (cm-ok)) (return acc))
+    (let [^:mut ^I32 i 0]
+      (while (< i 64)
+        (do (cells-drop out 0)
+            (cm-word x (+ (* (rem (* i 37) 256) 65536) (+ (* (rem (* i 91) 256) 256) (rem (* i 53) 256))) out)
+            (let [^:mut ^I32 j 0]
+              (while (< j 4) (do (set acc (+ (* acc 31) (cells-at out j))) (set j (+ j 1)))))
+            (set i (+ i 1)))))
+    (return acc)))

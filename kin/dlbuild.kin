@@ -35,6 +35,7 @@
             [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
+            [nome.cmyk :refer [cy-keep]]
             [nome.displaylist :refer [dl-transform dl-untransform dl-backdrop-root dl-unbackdrop-root dl-put-text-mode dl-put-untext-mode dl-fill-colour dl-glyph-space dl-actual-at dl-actual-count dl-glyphs dl-fill dl-clip-push dl-clip-pop dl-fill-path-at dl-fill-path-len dl-clip-path-at dl-fill-rule dl-clip-rule dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
@@ -613,7 +614,7 @@
           (set j (- j 1)))))
     (return (* 2 (+ steps 1)))))
 
-(defn ^I32 db-stroke [^Cells runs ^I32 r ^I32 x ^I32 y ^I32 space
+(defn ^I32 db-stroke [^Cells runs ^I32 r ^I32 x ^I32 y ^I32 space0
                       ^:mut ^Cells quad ^:mut ^Cells tape]
   (comment "The decoration stroke at `r` in the run arena, moved by (x, y)")
   (comment "onto the page and drawn in its STYLE (D933): `solid` a filled")
@@ -627,7 +628,10 @@
                     ^I32 sw (cells-at runs (+ r 3))
                     ^I32 sh (cells-at runs (+ r 4))
                     ^I32 colour (cells-at runs (+ r 5))
-                    ^I32 style (cells-at runs (+ r 6))]
+                    ^I32 style (cells-at runs (+ r 6))
+                    ^I32 space (cy-keep space0 colour)]
+                (comment "B13: the box's text ink only where the stroke IS")
+                (comment "its text's colour (`currentcolor`, the initial value).")
                 (if (== style (dk-wavy))
                   (do (db-wave quad sx sy sw sh)
                       (dl-put-fill tape (ra-nonzero) space colour quad)
@@ -1136,7 +1140,7 @@
             (cells-push glyphs (lu-add (dl-glyph-x src at g) ox))
             (cells-push glyphs (lu-add (dl-glyph-y src at g) oy)) (set g (+ g 1)))))
       (if (== op (dl-glyphs))
-       (dl-put-glyphs out (dl-glyph-font src at) (dl-glyph-size src at) (dl-glyph-space src at) color glyphs)
+       (dl-put-glyphs out (dl-glyph-font src at) (dl-glyph-size src at) (cy-keep (dl-glyph-space src at) color) color glyphs)
        (do (cells-drop actual 0)
         (let [^I32 afrom (dl-actual-at src at) ^I32 acount (dl-actual-count src at) ^:mut ^I32 ai 0]
          (while (< ai acount) (do (cells-push actual (cells-at src (+ afrom ai))) (set ai (+ ai 1)))))

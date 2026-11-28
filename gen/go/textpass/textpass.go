@@ -2193,6 +2193,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					var pv int32 = usedlen.UlFontSize(sizes, pe, root)
 					if paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, usedtext.UsColor()) == 1 {
 						tcolour = port.CellsAt(col, 0)
+						tspace = paintfill.PfSpace(col)
 					} else if (shadowvalue.SvTextEnabled(rows) == 1) || (filtervalue.FvEnabled(rows) == 1) {
 						tcolour = 0
 						tspace = dlbuild.BgNone()

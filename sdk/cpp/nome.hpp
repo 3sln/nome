@@ -212,6 +212,14 @@ public:
             throw Error(detail::last_error());
         return *this;
     }
+    // The press's ICC profile (B13): the PDF/X output intent and the CMYK
+    // that sRGB converts to, with setting("pdf-x", ...) or
+    // setting("color-conversion", "cmyk").
+    Config &output_intent(const std::vector<uint8_t> &profile) {
+        if (nome_config_output_intent(raw_, profile.data(), static_cast<int32_t>(profile.size())) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
     Config &attach(std::string_view name, const std::vector<uint8_t> &data,
                    std::string_view mime = {}, std::string_view relationship = {},
                    std::string_view description = {}, std::string_view modified = {}) {
