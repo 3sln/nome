@@ -370,5 +370,77 @@
    "false",
    "overflow"
   ]
+ },
+ "test/wpt/css/css-multicol/multicol-span-all-004-ref.html": {
+  "missing": 1,
+  "reason": "reader: a word hyphen-broken across lines (\"non-\" / \"spanner\") extracts as two pieces that the source token does not match; every word is drawn",
+  "sample": [
+   "spanner"
+  ]
+ },
+ "test/wpt/css/css-multicol/multicol-span-all-004.html": {
+  "missing": 1,
+  "reason": "reader: a word hyphen-broken across lines (\"non-\" / \"spanner\") extracts as two pieces that the source token does not match; every word is drawn",
+  "sample": [
+   "spanner"
+  ]
+ },
+ "test/wpt/css/css-text/letter-spacing/letter-spacing-percent-001.html": {
+  "missing": 2,
+  "reason": "reader: letter-spacing extracts \"AB C 123\" for ABC123 (the letters are drawn); the percentage spacing itself is the known B24 reftest failure",
+  "sample": [
+   "abc123"
+  ]
+ },
+ "test/wpt/css/css-text/letter-spacing/reference/letter-spacing-percent-001-ref.html": {
+  "missing": 8,
+  "reason": "reader: letter-spacing (em, the reference side) extracts ABC123 spaced into pieces; the letters are drawn",
+  "sample": [
+   "abc123"
+  ]
+ },
+ "test/wpt/css/css-text/text-transform/text-transform-tailoring-003.html": {
+  "missing": 1,
+  "reason": "BUG, B16 (parking lot \"What the textcomplete triage leaves\"): lang=el uppercase of U+0390 keeps the tonos as a combining acute after the dialytika (U+03AA U+0301), so the case-folded word does not match; the reference expects the tailored form without it",
+  "sample": [
+   "ευφυι"
+  ]
+ },
+ "test/wpt/css/css-text/word-break/word-break-break-all-inline-005.html": {
+  "missing": 1,
+  "reason": "reader: word-break:break-all breaks a word over three lines (bb / bbbbbb / bbb), which extraction does not rejoin; every letter is drawn",
+  "sample": [
+   "bbbbbbbbbbb"
+  ]
+ },
+ "test/wpt/css/css-writing-modes/available-size-006.html": {
+  "missing": 1,
+  "reason": "hidden on purpose: the test sets color:transparent on a span holding \"0\" (the red box under it is the drawn \"0\")",
+  "sample": [
+   "0"
+  ]
+ },
+ "test/wpt/css/css-writing-modes/ch-units-vrl-004.html": {
+  "missing": 2,
+  "reason": "hidden on purpose: both \"00000\" divs set color:transparent to size the blue and orange boxes",
+  "sample": [
+   "00000"
+  ]
+ },
+ "test/wpt/css/css-writing-modes/reference/available-size-002-ref.html": {
+  "missing": 1,
+  "reason": "hidden on purpose: the reference sets color:transparent on its \"0\"; only its background is drawn",
+  "sample": [
+   "0"
+  ]
+ },
+ "test/wpt/css/css-writing-modes/text-combine-upright-sideways-002.html": {
+  "missing": 3,
+  "reason": "reader: sideways-lr text \"AB123CD\" extracts as one token, a join of three source tokens (ab, 123, cd); the text is drawn turned, uncombined, as the test asks",
+  "sample": [
+   "123",
+   "ab",
+   "cd"
+  ]
  }
 }

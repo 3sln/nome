@@ -16556,6 +16556,18 @@ issues if nome ever needs them.
 
 ## Parking lot
 
+- **What the `bb textcomplete` triage (D1382's 84 WPT inputs) leaves.** One
+  real bug, B16: `text-transform: uppercase` with `lang=el` maps U+0390
+  (iota with dialytika and tonos) to U+03AA U+0301
+  (a dialytika iota plus a combining acute) where
+  css-text-3 2.1.1 and Unicode SpecialCasing's Greek rule drop the tonos
+  when a dialytika is present, and a tonos on the first vowel of a
+  diphthong becomes a dialytika on the second (WPT
+  text-transform-tailoring-003: expected `ΕΥΦΥΪΑ ΝΕΡΑΪΔΑ`, drawn
+  `ΕΥΦΥΪ́Α ΝΕΡΆΙΔΑ`). The textcomplete known list carries it. The other
+  nine inputs the gate flagged are extraction artifacts or text hidden on
+  purpose (see `test/textcomplete/known.json`).
+
 - **What B16 (D1383) leaves.** (a) A tall item in a `column-reverse`
   (single-line whose visually first item no page holds, or wrapping) is still
   sliced whole: `bl-col-slices`/`bl-col-slice-in` refuse `reverse`, and a
