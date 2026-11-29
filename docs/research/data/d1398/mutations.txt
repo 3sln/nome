@@ -1,0 +1,7 @@
+RED (bb engine footnote, 111 of 112) the call cascaded for the first element, not the note
+RED (bb engine footnote) no marker rows
+RED (bb engine footnote) the marker cascaded as the call
+RED (lineindextest, Go arm) no LB14 opener check before a run of spaces
+RED (lineindextest, Go arm) no guard for a non-ASCII character before the run (pre -2 answered)
+RED (lineindextest, Go arm) no LB25 walk after SY before NU
+(sources restored byte for byte, re-emitted; unit and engine rerun on the committed tree)

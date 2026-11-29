@@ -3331,10 +3331,12 @@ func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	for i < cascadeloop.CwElCount(cel) {
 		var el int32 = cascadeloop.CwElAt(cel, i)
 		if gnActiveFootnote(nodes, t, rows, el) == 1 {
-			if notes == 0 {
-				cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, selectors.PsFootnoteCall())
-				cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, selectors.PsFootnoteMarker())
-			}
+			// ONLY A NOTE'S OWN ROWS (B21, D1398): every element
+			// matches the sheet's `::footnote-call`, so `cw-pseudo`
+			// cascaded both pseudo-elements for every element and
+			// each note then scanned all of them for its own.
+			cascadeloop.CwPseudoAt(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, selectors.PsFootnoteCall(), i)
+			cascadeloop.CwPseudoAt(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, selectors.PsFootnoteMarker(), i)
 			gnFootnotePseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, call, attrs, cimg, text, pgen, pimg, gcx, el, boxtree.PgFootnoteCall(), selectors.PsFootnoteCall(), cascadeloop.CwDocEl(cel))
 			gnFootnotePseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, marker, attrs, cimg, text, pgen, pimg, gcx, el, boxtree.PgFootnoteMarker(), selectors.PsFootnoteMarker(), cascadeloop.CwDocEl(cel))
 			notes += 1

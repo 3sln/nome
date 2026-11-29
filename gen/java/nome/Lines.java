@@ -83,6 +83,225 @@ public final class Lines {
         }
         return lnAsciiLetter(nome.Port.cellsAt(text, at + 1));
     }
+    public static int lnAsciiClass(int cp) {
+        // `lb-class` of a printable ASCII character (U+0020 to U+007E);
+        // -1 for anything else.
+        if ((cp < 32) || (cp > 126)) {
+            return -1;
+        }
+        if (cp >= 97) {
+            if (cp <= 122) {
+                return Linebreak.lbAl();
+            }
+            if (cp == 123) {
+                return Linebreak.lbOp();
+            }
+            if (cp == 124) {
+                return Linebreak.lbBa();
+            }
+            if (cp == 125) {
+                return Linebreak.lbCl();
+            }
+            return Linebreak.lbAl();
+        }
+        if (cp >= 65) {
+            if (cp <= 90) {
+                return Linebreak.lbAl();
+            }
+            if (cp == 91) {
+                return Linebreak.lbOp();
+            }
+            if (cp == 92) {
+                return Linebreak.lbPr();
+            }
+            if (cp == 93) {
+                return Linebreak.lbCp();
+            }
+            return Linebreak.lbAl();
+        }
+        if (cp >= 48) {
+            if (cp <= 57) {
+                return Linebreak.lbNu();
+            }
+            if ((cp == 58) || (cp == 59)) {
+                return Linebreak.lbIs();
+            }
+            if (cp == 63) {
+                return Linebreak.lbEx();
+            }
+            return Linebreak.lbAl();
+        }
+        if (cp == 32) {
+            return Linebreak.lbSp();
+        }
+        if ((cp == 33) || (cp == 63)) {
+            return Linebreak.lbEx();
+        }
+        if ((cp == 34) || (cp == 39)) {
+            return Linebreak.lbQu();
+        }
+        if ((cp == 36) || (cp == 43)) {
+            return Linebreak.lbPr();
+        }
+        if (cp == 37) {
+            return Linebreak.lbPo();
+        }
+        if (cp == 40) {
+            return Linebreak.lbOp();
+        }
+        if (cp == 41) {
+            return Linebreak.lbCp();
+        }
+        if ((cp == 44) || (cp == 46)) {
+            return Linebreak.lbIs();
+        }
+        if (cp == 45) {
+            return Linebreak.lbHy();
+        }
+        if (cp == 47) {
+            return Linebreak.lbSy();
+        }
+        return Linebreak.lbAl();
+    }
+    public static int lnPrpo(int c) {
+        if ((c == Linebreak.lbPr()) || (c == Linebreak.lbPo())) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lnAsciiBreak(nome.Port.Cells text, int at, int pre) {
+        // The untailored answer between `at` and `at + 1` when both are
+        // printable ASCII and it is a function of what this reads, else
+        // -1. `pre` as above. The rules are named as the chain names them;
+        // a class ASCII has none of (ZW, GL, WJ, NS, B2, HL, ID, CM ...)
+        // makes no rule here.
+        if ((at + 1) >= nome.Port.cellsLen(text)) {
+            return -1;
+        }
+        int a = lnAsciiClass(nome.Port.cellsAt(text, at));
+        int b = lnAsciiClass(nome.Port.cellsAt(text, at + 1));
+        if ((a < 0) || (b < 0)) {
+            return -1;
+        }
+        // LB7: x SP.
+        if (b == Linebreak.lbSp()) {
+            return Linebreak.lbNoBreak();
+        }
+        if (a == Linebreak.lbSp()) {
+            // LB8 and LB15a need a ZW or an initial quote before the run.
+            if (pre < -1) {
+                return -1;
+            }
+            // LB13: x CL, CP, EX, SY.
+            if (((b == Linebreak.lbCl()) || (b == Linebreak.lbCp())) || ((b == Linebreak.lbEx()) || (b == Linebreak.lbSy()))) {
+                return Linebreak.lbNoBreak();
+            }
+            // LB14: OP SP* x.
+            if (pre == Linebreak.lbOp()) {
+                return Linebreak.lbNoBreak();
+            }
+            // LB15c and LB15d: SP / IS NU, else x IS.
+            if (b == Linebreak.lbIs()) {
+                return -1;
+            }
+            // LB18: SP /.
+            return Linebreak.lbOpportunity();
+        }
+        // LB13.
+        if (((b == Linebreak.lbCl()) || (b == Linebreak.lbCp())) || ((b == Linebreak.lbEx()) || (b == Linebreak.lbSy()))) {
+            return Linebreak.lbNoBreak();
+        }
+        // LB14 with no space between.
+        if (a == Linebreak.lbOp()) {
+            return Linebreak.lbNoBreak();
+        }
+        // LB15d.
+        if (b == Linebreak.lbIs()) {
+            return Linebreak.lbNoBreak();
+        }
+        // LB19: an ASCII quote is neither initial nor final.
+        if ((a == Linebreak.lbQu()) || (b == Linebreak.lbQu())) {
+            return Linebreak.lbNoBreak();
+        }
+        if (a == Linebreak.lbHy()) {
+            // LB20a and LB21a ask the character before the hyphen.
+            if (at == 0) {
+                if (b == Linebreak.lbAl()) {
+                    return Linebreak.lbNoBreak();
+                }
+            } else {
+                int pc = lnAsciiClass(nome.Port.cellsAt(text, at - 1));
+                if (pc < 0) {
+                    return -1;
+                }
+                if (pc == Linebreak.lbSp()) {
+                    if (b == Linebreak.lbAl()) {
+                        return Linebreak.lbNoBreak();
+                    }
+                }
+            }
+        }
+        // LB21: x BA, x HY.
+        if ((b == Linebreak.lbBa()) || (b == Linebreak.lbHy())) {
+            return Linebreak.lbNoBreak();
+        }
+        // LB23: (AL) x NU, NU x (AL).
+        if ((a == Linebreak.lbAl()) && (b == Linebreak.lbNu())) {
+            return Linebreak.lbNoBreak();
+        }
+        if ((a == Linebreak.lbNu()) && (b == Linebreak.lbAl())) {
+            return Linebreak.lbNoBreak();
+        }
+        // LB24: (PR | PO) x AL, AL x (PR | PO).
+        if ((lnPrpo(a) == 1) && (b == Linebreak.lbAl())) {
+            return Linebreak.lbNoBreak();
+        }
+        if ((a == Linebreak.lbAl()) && (lnPrpo(b) == 1)) {
+            return Linebreak.lbNoBreak();
+        }
+        // LB25.
+        if (lnPrpo(b) == 1) {
+            if (((a == Linebreak.lbCl()) || (a == Linebreak.lbCp())) || ((a == Linebreak.lbSy()) || (a == Linebreak.lbIs()))) {
+                return -1;
+            }
+            if (a == Linebreak.lbNu()) {
+                return Linebreak.lbNoBreak();
+            }
+        }
+        if (lnPrpo(a) == 1) {
+            if (b == Linebreak.lbOp()) {
+                return -1;
+            }
+            if (b == Linebreak.lbNu()) {
+                return Linebreak.lbNoBreak();
+            }
+        }
+        if (b == Linebreak.lbNu()) {
+            if ((a == Linebreak.lbHy()) || ((a == Linebreak.lbIs()) || (a == Linebreak.lbNu()))) {
+                return Linebreak.lbNoBreak();
+            }
+            if (a == Linebreak.lbSy()) {
+                return -1;
+            }
+        }
+        // LB28: AL x AL.
+        if ((a == Linebreak.lbAl()) && (b == Linebreak.lbAl())) {
+            return Linebreak.lbNoBreak();
+        }
+        // LB29: IS x AL.
+        if ((a == Linebreak.lbIs()) && (b == Linebreak.lbAl())) {
+            return Linebreak.lbNoBreak();
+        }
+        // LB30: (AL | NU) x OP, CP x (AL | NU), none of ASCII East Asian.
+        if ((b == Linebreak.lbOp()) && ((a == Linebreak.lbAl()) || (a == Linebreak.lbNu()))) {
+            return Linebreak.lbNoBreak();
+        }
+        if ((a == Linebreak.lbCp()) && ((b == Linebreak.lbAl()) || (b == Linebreak.lbNu()))) {
+            return Linebreak.lbNoBreak();
+        }
+        // LB31.
+        return Linebreak.lbOpportunity();
+    }
     public static int lnIndex(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int tailor) {
         // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
         // 1, or 0 with `lx` empty when the buffer's clusters decrease or
@@ -118,12 +337,32 @@ public final class Lines {
         }
         int at = 0;
         nome.Port.Cells lbmemo = nome.Port.newCells();
-        Linebreak.lbPrepare(text, lbmemo);
+        int prepared = 0;
+        int pre = -1;
+        // THE CHAIN'S TABLE ONLY WHEN THE CHAIN IS ASKED (D1398).
         while (at < n) {
             if (lnLetterPair(tailor, text, at) == 1) {
                 nome.Port.cellsPush(lx, Linebreak.lbNoBreak());
             } else {
-                nome.Port.cellsPush(lx, Linebreak.lbBreakAtT(tailor, text, lbmemo, at));
+                int answer = -1;
+                if (tailor == 0) {
+                    answer = lnAsciiBreak(text, at, pre);
+                }
+                if (answer < 0) {
+                    if (prepared == 0) {
+                        Linebreak.lbPrepare(text, lbmemo);
+                        prepared = 1;
+                    }
+                    answer = Linebreak.lbBreakAtT(tailor, text, lbmemo, at);
+                }
+                nome.Port.cellsPush(lx, answer);
+            }
+            int cp = nome.Port.cellsAt(text, at);
+            if (cp != 32) {
+                pre = lnAsciiClass(cp);
+                if (pre < 0) {
+                    pre = -2;
+                }
             }
             at += 1;
         }

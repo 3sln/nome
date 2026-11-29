@@ -1804,3 +1804,10 @@ func CwPseudo(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells
 	var n int32 = CwElCount(cel)
 	return CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, n, want)
 }
+
+func CwPseudoAt(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cor *port.Cells, cwm *port.Cells, style *port.Cells, want int32, p int32) int32 {
+	// `cw-pseudo`'s rows for position `p` alone, appended (B21, D1398):
+	// the rows `cw-pseudo` writes for that element, in the same order,
+	// for a pseudo-element only some elements have. Answers how many.
+	return CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, p, p+1, want)
+}

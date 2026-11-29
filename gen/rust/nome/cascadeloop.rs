@@ -1683,3 +1683,9 @@ pub fn cw_pseudo(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr
     let n: i32 = cw_el_count(cel);
     return cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, n, want);
 }
+pub fn cw_pseudo_at(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cpp: &mut crate::port::Cells, cor: &mut crate::port::Cells, cwm: &mut crate::port::Cells, mut style: &mut crate::port::Cells, want: i32, p: i32) -> i32 {
+    // `cw-pseudo`'s rows for position `p` alone, appended (B21, D1398):
+    // the rows `cw-pseudo` writes for that element, in the same order,
+    // for a pseudo-element only some elements have. Answers how many.
+    return cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, p, p + 1, want);
+}

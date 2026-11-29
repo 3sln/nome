@@ -414,3 +414,127 @@ element now makes) and their two match rows an element. The rest of BA6
 (`cs-configs` per style class, the ASCII UAX #14 pair table, the per-pass
 feature questions). BA7. BA8's other paint inputs and R4. BA10's four
 slices.
+
+## 9. Slice 4 (D1398)
+
+Main D1395 `bab1a882` against D1398, measured with `bench/path10x/compare.py`'s
+native arms only: a warm-up, then three alternating rounds, median retired
+instructions. Load was 15–30 throughout, so the CPU cells are secondary.
+Data: [data/d1398/perf.txt](data/d1398/perf.txt).
+
+**1. The footnote pseudo-elements.** The user-agent sheet's
+`::footnote-call` and `::footnote-marker` hold of every HTML element. The
+match itself is cheap: an ablation that dropped both members from the
+buckets saved 0.3% of book48. They stay matched for every element, because
+`PseudoWinner` and `PseudoValue` answer them for any element, as they do
+for `::before`. Which element is a footnote (`float: footnote`) is known
+only after every sheet has been matched, so a bucket cannot use it.
+
+The cost was downstream. Once a document had one active note,
+`gn-generate` cascaded both pseudo-elements for every element
+(`cw-pseudo`). Each note then scanned the whole arena for its own rows,
+which made the work grow as notes times elements. Now `cw-pseudo-at`
+cascades the two pseudo-elements for each note's position alone. The rows
+are the same ones, in the same order, so the bytes cannot change. The
+stock books have no notes. On realistic48 (footnotes on every page) this
+saves 7.2% of instructions in Go and in Rust.
+
+**2. BA6: ASCII line breaking without the rule chain.** `lb-prepare`'s
+table and the UAX #14 rule chain were 2.4% of book48's instructions (a
+doubling ablation). Most of that work was between two characters whose
+answer the chain reads from their two classes alone.
+
+- `ln-ascii-break` answers any pair of printable ASCII characters. It
+  returns -1, so that the chain decides, wherever a rule reads further:
+  - LB15c: a space before IS.
+  - LB20a and LB21a: a hyphen whose preceding character is not ASCII.
+  - LB25's walks: SY, IS or a closer before PR, PO or NU, and PR or PO
+    before OP.
+- A space's answer also reads the last character before its run of spaces
+  (`pre`), for LB8, LB14 and LB15a.
+- `ln-index` builds the chain's table only when the chain is asked. A
+  paragraph of plain ASCII prose never builds it.
+
+The laws (`lineindextest`, three targets) check two things:
+
+- `ln-ascii-class` equals `lb-class` on all 95 printable characters.
+- Every fast answer equals `lb-break-between-t`'s, for every printable pair
+  in 28 contexts before × 11 contexts after (2.8 million positions). The
+  contexts are chosen so that each rule reading beyond the pair has
+  something to read: ZW, an initial quote, an opener, a closer, a number
+  with separators, a Hebrew letter, a mark, a space, a final quote, an
+  ideographic full stop.
+
+Three mutants each turn the laws red: no LB14 opener check, no guard for a
+non-ASCII character before the run, and no LB25 walk after SY.
+
+- *Per-style-class `cs-configs`*: measured, not landed. It is 0.57% of
+  book48's CPU samples, 37% of that in `ut-primary-lang`. A memo keyed by
+  style class would also have to key on `lang`, which is an attribute and
+  not part of the style.
+- *Per-pass feature questions*: none is left that walks the document.
+  Every per-paragraph presence check in `tp-paragraph` (`ff-style-active`,
+  the `hyphenate-*` and `initial-letter` counts, `vt-active`) reads the
+  presence table in constant time. `ut-sparse-any`, the one that walks the
+  sparse rows, runs once a pass.
+
+**3. BA7: not attempted.** Glyph rows by reference changes every run
+reader: `tp-para-runs`, the text cache's record and replay (`tcCopy` and
+`TcRecord`, 4% and 3% of book48's CPU samples), round's fragment copies and
+dlbuild. Keeping that byte-identical in four hosts is more than this slice
+had room for. `tp-para-runs` is 4.9% of samples, 66% of it in
+`cells-push` and `cells-append`, which is what BA7 would remove.
+
+**4. BA8: measured, not landed.** `pf-paint-boxes`, `pf-backgrounds`,
+`pf-borders` and `pf-radii` together cost 2.4% of book48's instructions (a
+doubling ablation). Since D1395 no tokenizing is left in them. The cost is
+spread over each box's slot reads:
+
+- `ul-alpha`, `ul-line-width` and `ul-box-edge` read the used-length arena.
+  On CPU they mostly cost cache misses, not instructions.
+- Each box also makes about fifteen `ut-word` keyword matches.
+
+A memo keyed by a text's interned offset would remove the keyword matches,
+the way `pf-colour-memo` does for colours. That is the next BA8 step.
+
+**5. BA10a: not attempted** (an L, as section 8 says).
+
+**Instructions, main → D1398** (pages and bytes identical on every row):
+
+| Workload | Go (G) | Go pages/s | Rust (G) | Rust pages/s |
+|---|---:|---:|---:|---:|
+| mixed | 20.773→20.650 (−0.6%) | 115→117 | 12.326→12.275 (−0.4%) | 176→175 |
+| invoices | 13.942→13.834 (−0.8%) | 86→88 | 8.082→8.051 (−0.4%) | 135→137 |
+| chromediff | 22.540→22.364 (−0.8%) | 44→46 | 13.488→13.507 (+0.1%) | 70→73 |
+| book12 | 8.292→8.191 (−1.2%) | 134→138 | 4.859→4.798 (−1.2%) | 225→242 |
+| book48 | 32.406→32.093 (−1.0%) | 137→137 | 19.128→18.963 (−0.9%) | 226→226 |
+| book192 | 137.556→136.038 (−1.1%)* | 110→96 | 78.747→78.087 (−0.8%) | 214→209 |
+| realistic12 | 16.094→15.800 (−1.8%) | 77→78 | 9.336→9.079 (−2.7%) | 136→129 |
+| realistic48 | 68.066→63.160 (−7.2%) | 65→70 | 39.700→36.843 (−7.2%) | 114→120 |
+
+\* Seven further alternating rounds. The three-round median was +1.6%,
+inside Go's ±2% spread on book192: its eight samples ran from 132.99G to
+138.65G.
+
+**Byte identity.** `kin/scripts/overflow-inventory --expect-after-identical`
+ran in four cohorts over the same 1,502 inputs as D1395: every tracked
+test/ HTML file, 200 small documents, books of 3 to 192 chapters and 100
+SVG invoices. Each ran on four hosts with both builds, 12,016 renders in
+all. Every PDF is identical, and the four hosts agree on every one
+([data/d1398/inventory-summary.json](data/d1398/inventory-summary.json)).
+
+**Mutants.** Six, all red ([data/d1398/mutations.txt](data/d1398/mutations.txt)):
+
+- `bb engine footnote` fails for each of three footnote mutants: the call
+  cascaded at the first element instead of the note, no marker rows, and
+  the marker cascaded as the call.
+- `lineindextest` fails for each of the three ASCII mutants listed in
+  part 2.
+
+**Left.**
+
+- BA8's keyword memo for the paint inputs, then R4.
+- BA7.
+- BA10a–d.
+- `cs-configs` per style class, if `lang` can join its key.
+- S-E.

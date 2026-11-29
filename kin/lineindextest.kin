@@ -16,13 +16,14 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
-            [nome.linebreak :refer [lb-break-between-t]]
+            [nome.linebreak :refer [lb-break-between-t lb-class]]
             [nome.lines :refer [ln-index ln-width ln-width-x ln-break-x
                                 ln-fit-ti ln-fit-ti-x ln-ow-normal
-                                ln-ow-anywhere ln-ow-break-word]]
+                                ln-ow-anywhere ln-ow-break-word
+                                ln-ascii-class ln-ascii-break]]
             [nome.intrinsic :refer [in-para-min in-para-max in-para-min-x
                                     in-para-max-x]]
-            [kin.lang :refer [defn return let set while if do comment
+            [kin.lang :refer [defn return let set while if do comment and or
                               + - * < > <= >= == != quot rem]]))
 
 (defn ^I32 li-cp [^I32 k]
@@ -195,3 +196,144 @@
     (assert-eq (ln-index text buf lx 0) 1 "the same text in order is indexed")
     (assert-eq (cells-len lx) (+ 3 (* 2 40)) "n, tailoring, n + 1 widths, n breaks"))
   (assert-eq (li-all-differ 40 9 3 0) 0 "and every answer is the walk's"))
+
+;; B21 (D1398): THE ASCII ANSWERS ARE THE CHAIN'S. `ln-index` answers a pair
+;; of printable ASCII characters without the rule chain where the pair's
+;; classes decide; these laws ask every such pair the chain's way, inside
+;; contexts chosen so that each rule reading beyond the pair has something
+;; to read: a ZW, an initial quote, an opener, a closer, a number with its
+;; separators, a Hebrew letter, a mark and a space before; a number, a
+;; separator and a number, a final quote, a mark and a space after.
+
+(defn ^I32 li-before [^:mut ^Cells out ^I32 k]
+  (comment "Context `k` before the pair; answers 0 past the last.")
+  (cells-drop out 0)
+  (if (== k 0) (return 1))
+  (if (== k 1) (do (cells-push out 97) (return 1)))
+  (if (== k 2) (do (cells-push out 40) (return 1)))
+  (if (== k 3) (do (cells-push out 49) (return 1)))
+  (if (== k 4) (do (cells-push out 49) (cells-push out 46) (return 1)))
+  (if (== k 5) (do (cells-push out 49) (cells-push out 47) (return 1)))
+  (if (== k 6) (do (cells-push out 41) (return 1)))
+  (if (== k 7) (do (cells-push out 125) (return 1)))
+  (if (== k 8) (do (cells-push out 36) (return 1)))
+  (if (== k 9) (do (cells-push out 8203) (return 1)))
+  (if (== k 10) (do (cells-push out 8220) (return 1)))
+  (if (== k 11) (do (cells-push out 1488) (return 1)))
+  (if (== k 12) (do (cells-push out 769) (return 1)))
+  (if (== k 13) (do (cells-push out 97) (cells-push out 769) (return 1)))
+  (if (== k 14) (do (cells-push out 19968) (return 1)))
+  (if (== k 15) (do (cells-push out 45) (return 1)))
+  (if (== k 16) (do (cells-push out 32) (return 1)))
+  (if (== k 17) (do (cells-push out 160) (return 1)))
+  (if (== k 18) (do (cells-push out 10) (return 1)))
+  (if (== k 19) (do (cells-push out 8212) (return 1)))
+  (if (== k 20) (do (cells-push out 40) (cells-push out 32) (return 1)))
+  (if (== k 21) (do (cells-push out 8203) (cells-push out 32) (return 1)))
+  (if (== k 22) (do (cells-push out 8220) (cells-push out 32) (return 1)))
+  (if (== k 23) (do (cells-push out 49) (cells-push out 41) (return 1)))
+  (if (== k 24) (do (cells-push out 41) (cells-push out 32) (return 1)))
+  (if (== k 25) (do (cells-push out 1488) (cells-push out 45) (return 1)))
+  (if (== k 26) (do (cells-push out 49) (cells-push out 44) (return 1)))
+  (if (== k 27) (do (cells-push out 37) (return 1)))
+  (return 0))
+
+(defn ^I32 li-after [^:mut ^Cells out ^I32 k]
+  (comment "Context `k` after the pair; answers 0 past the last.")
+  (if (== k 0) (return 1))
+  (if (== k 1) (do (cells-push out 49) (return 1)))
+  (if (== k 2) (do (cells-push out 97) (return 1)))
+  (if (== k 3) (do (cells-push out 46) (cells-push out 49) (return 1)))
+  (if (== k 4) (do (cells-push out 769) (return 1)))
+  (if (== k 5) (do (cells-push out 8221) (return 1)))
+  (if (== k 6) (do (cells-push out 32) (return 1)))
+  (if (== k 7) (do (cells-push out 40) (return 1)))
+  (if (== k 8) (do (cells-push out 1488) (return 1)))
+  (if (== k 9) (do (cells-push out 8203) (return 1)))
+  (if (== k 10) (do (cells-push out 12290) (return 1)))
+  (return 0))
+
+(defn ^I32 li-pre [^Cells text ^I32 at]
+  (comment "`ln-index`'s `pre` at `at`: the ASCII class of the last")
+  (comment "character before it that is not a space, -1 for none, -2 for")
+  (comment "one that is not printable ASCII.")
+  (let [^:mut ^I32 i (- at 1)]
+    (while (and (>= i 0) (== (cells-at text i) 32))
+      (set i (- i 1)))
+    (if (< i 0) (return -1))
+    (let [^I32 c (ln-ascii-class (cells-at text i))]
+      (if (< c 0) (return -2))
+      (return c))))
+
+(defn ^I32 li-fast [^Cells text ^I32 at]
+  (let [^I32 pre (li-pre text at)]
+    (return (ln-ascii-break text at pre))))
+
+(defn ^I32 li-ascii-differ [^I32 lo ^I32 hi]
+  (comment "How many fast answers, first characters `lo` to `hi`, differ")
+  (comment "from the chain's in some context; the second ranges over all.")
+  (let [^Cells before (new-cells)
+        ^Cells text (new-cells)
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 c1 lo]
+    (while (<= c1 hi)
+      (do (let [^:mut ^I32 c2 32]
+            (while (<= c2 126)
+              (do (let [^:mut ^I32 k 0]
+                    (while (== (li-before before k) 1)
+                      (do (let [^:mut ^I32 j 0 ^:mut ^I32 more 1]
+                            (while (== more 1)
+                              (do (cells-drop text 0)
+                                  (let [^:mut ^I32 q 0]
+                                    (while (< q (cells-len before))
+                                      (do (cells-push text (cells-at before q))
+                                          (set q (+ q 1)))))
+                                  (cells-push text c1)
+                                  (cells-push text c2)
+                                  (if (== (li-after text j) 0)
+                                    (set more 0)
+                                    (let [^I32 at (cells-len before)
+                                          ^I32 pre (li-pre text at)
+                                          ^I32 fast (ln-ascii-break text at pre)]
+                                      (if (>= fast 0)
+                                        (if (!= fast (lb-break-between-t 0 text at))
+                                          (set bad (+ bad 1))))))
+                                  (set j (+ j 1)))))
+                          (set k (+ k 1)))))
+                  (set c2 (+ c2 1)))))
+          (set c1 (+ c1 1))))
+    (return bad)))
+
+(deftest test-ascii-classes-are-lb-class
+  (let [^:mut ^I32 cp 32 ^:mut ^I32 bad 0]
+    (while (<= cp 126)
+      (do (if (!= (ln-ascii-class cp) (lb-class cp)) (set bad (+ bad 1)))
+          (set cp (+ cp 1))))
+    (assert-eq bad 0 "every printable ASCII class"))
+  (assert-eq (ln-ascii-class 31) -1 "a control is not")
+  (assert-eq (ln-ascii-class 127) -1 "nor DEL")
+  (assert-eq (ln-ascii-class 160) -1 "nor a no-break space"))
+
+(deftest test-ascii-answers-are-the-chain-letters-and-space
+  (assert-eq (li-ascii-differ 32 64) 0 "space to @"))
+
+(deftest test-ascii-answers-are-the-chain-the-rest
+  (assert-eq (li-ascii-differ 65 126) 0 "A to ~"))
+
+(deftest test-ascii-answers-ask-where-context-decides
+  (let [^Cells text (new-cells)]
+    (cells-push text 40) (cells-push text 32) (cells-push text 97)
+    (assert-eq (li-fast text 1) 0 "LB14: ( then space holds")
+    (cells-drop text 0)
+    (cells-push text 97) (cells-push text 32) (cells-push text 97)
+    (assert-eq (li-fast text 1) 1 "LB18: a space breaks")
+    (cells-drop text 0)
+    (cells-push text 8203) (cells-push text 32) (cells-push text 41)
+    (assert-eq (li-fast text 1) -1 "after a ZW the chain asks")
+    (cells-drop text 0)
+    (cells-push text 32) (cells-push text 45) (cells-push text 97)
+    (assert-eq (li-fast text 1) 0 "LB20a: a word-initial hyphen")
+    (cells-drop text 0)
+    (cells-push text 49) (cells-push text 47) (cells-push text 50)
+    (assert-eq (li-fast text 1) -1 "LB25 walks back")
+    (assert-eq (li-fast text 2) -1 "the last position is the chain's")))

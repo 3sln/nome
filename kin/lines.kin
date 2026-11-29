@@ -20,7 +20,9 @@
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.linebreak :refer [lb-break-between lb-break-between-t lb-break-at-t lb-prepare
-                                    lb-no-break
+                                    lb-no-break lb-opportunity lb-mandatory
+                                    lb-sp lb-al lb-nu lb-ex lb-qu lb-pr lb-po
+                                    lb-op lb-cp lb-cl lb-is lb-sy lb-hy lb-ba
                                     lb-tailor lb-tailor-strict lb-tailor-words
                                     lb-tailor-cjk lb-wb-keep-all
                                     lb-wb-normal]]
@@ -129,6 +131,130 @@
     (return 0))
   (return (ln-ascii-letter (cells-at text (+ at 1)))))
 
+;; B21 (D1398): UAX #14 FOR PRINTABLE ASCII WITHOUT THE RULE CHAIN. The chain
+;; and the table `lb-prepare` builds for it were 2.4% of a book's instructions
+;; (book48, Go), most of it between two characters whose answer the chain
+;; reads from their two classes alone. `ln-ascii-break` answers those pairs
+;; and says -1 where a rule looks further: LB15c (a space before IS, which
+;; asks what follows), LB20a and LB21a (a hyphen, which asks what precedes),
+;; and LB25's walks (`(SY | IS)*` or a closer before PR, PO or NU, and PR or PO
+;; before OP). A space's answer reads the last character before its run of
+;; spaces (LB8's ZW, LB14's OP, LB15a's initial quote): `pre` is that
+;; character's ASCII class, -1 at the start of the text, -2 when it is not
+;; printable ASCII, and then the chain is asked. Untailored only, which is the
+;; only `ln-index` the text pass asks for. `lineindextest` holds every
+;; answer to `lb-break-between-t` on every printable pair in contexts that
+;; make each of those rules fire, and `ln-ascii-class` to `lb-class`.
+
+(defn ^:pub ^I32 ln-ascii-class [^I32 cp]
+  (comment "`lb-class` of a printable ASCII character (U+0020 to U+007E);")
+  (comment "-1 for anything else.")
+  (if (or (< cp 32) (> cp 126)) (return -1))
+  (if (>= cp 97)
+    (do (if (<= cp 122) (return (lb-al)))
+        (if (== cp 123) (return (lb-op)))
+        (if (== cp 124) (return (lb-ba)))
+        (if (== cp 125) (return (lb-cl)))
+        (return (lb-al))))
+  (if (>= cp 65)
+    (do (if (<= cp 90) (return (lb-al)))
+        (if (== cp 91) (return (lb-op)))
+        (if (== cp 92) (return (lb-pr)))
+        (if (== cp 93) (return (lb-cp)))
+        (return (lb-al))))
+  (if (>= cp 48)
+    (do (if (<= cp 57) (return (lb-nu)))
+        (if (or (== cp 58) (== cp 59)) (return (lb-is)))
+        (if (== cp 63) (return (lb-ex)))
+        (return (lb-al))))
+  (if (== cp 32) (return (lb-sp)))
+  (if (or (== cp 33) (== cp 63)) (return (lb-ex)))
+  (if (or (== cp 34) (== cp 39)) (return (lb-qu)))
+  (if (or (== cp 36) (== cp 43)) (return (lb-pr)))
+  (if (== cp 37) (return (lb-po)))
+  (if (== cp 40) (return (lb-op)))
+  (if (== cp 41) (return (lb-cp)))
+  (if (or (== cp 44) (== cp 46)) (return (lb-is)))
+  (if (== cp 45) (return (lb-hy)))
+  (if (== cp 47) (return (lb-sy)))
+  (return (lb-al)))
+
+(defn ^I32 ln-prpo [^I32 c]
+  (if (or (== c (lb-pr)) (== c (lb-po))) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ln-ascii-break [^Cells text ^I32 at ^I32 pre]
+  (comment "The untailored answer between `at` and `at + 1` when both are")
+  (comment "printable ASCII and it is a function of what this reads, else")
+  (comment "-1. `pre` as above. The rules are named as the chain names them;")
+  (comment "a class ASCII has none of (ZW, GL, WJ, NS, B2, HL, ID, CM ...)")
+  (comment "makes no rule here.")
+  (if (>= (+ at 1) (cells-len text))
+    (return -1))
+  (let [^I32 a (ln-ascii-class (cells-at text at))
+        ^I32 b (ln-ascii-class (cells-at text (+ at 1)))]
+    (if (or (< a 0) (< b 0)) (return -1))
+    (comment "LB7: x SP.")
+    (if (== b (lb-sp)) (return (lb-no-break)))
+    (if (== a (lb-sp))
+      (do (comment "LB8 and LB15a need a ZW or an initial quote before the run.")
+          (if (< pre -1) (return -1))
+          (comment "LB13: x CL, CP, EX, SY.")
+          (if (or (or (== b (lb-cl)) (== b (lb-cp))) (or (== b (lb-ex)) (== b (lb-sy))))
+            (return (lb-no-break)))
+          (comment "LB14: OP SP* x.")
+          (if (== pre (lb-op)) (return (lb-no-break)))
+          (comment "LB15c and LB15d: SP / IS NU, else x IS.")
+          (if (== b (lb-is)) (return -1))
+          (comment "LB18: SP /.")
+          (return (lb-opportunity))))
+    (comment "LB13.")
+    (if (or (or (== b (lb-cl)) (== b (lb-cp))) (or (== b (lb-ex)) (== b (lb-sy))))
+      (return (lb-no-break)))
+    (comment "LB14 with no space between.")
+    (if (== a (lb-op)) (return (lb-no-break)))
+    (comment "LB15d.")
+    (if (== b (lb-is)) (return (lb-no-break)))
+    (comment "LB19: an ASCII quote is neither initial nor final.")
+    (if (or (== a (lb-qu)) (== b (lb-qu))) (return (lb-no-break)))
+    (if (== a (lb-hy))
+      (do (comment "LB20a and LB21a ask the character before the hyphen.")
+          (if (== at 0)
+            (if (== b (lb-al)) (return (lb-no-break)))
+            (let [^I32 pc (ln-ascii-class (cells-at text (- at 1)))]
+              (if (< pc 0) (return -1))
+              (if (== pc (lb-sp))
+                (if (== b (lb-al)) (return (lb-no-break))))))))
+    (comment "LB21: x BA, x HY.")
+    (if (or (== b (lb-ba)) (== b (lb-hy))) (return (lb-no-break)))
+    (comment "LB23: (AL) x NU, NU x (AL).")
+    (if (and (== a (lb-al)) (== b (lb-nu))) (return (lb-no-break)))
+    (if (and (== a (lb-nu)) (== b (lb-al))) (return (lb-no-break)))
+    (comment "LB24: (PR | PO) x AL, AL x (PR | PO).")
+    (if (and (== (ln-prpo a) 1) (== b (lb-al))) (return (lb-no-break)))
+    (if (and (== a (lb-al)) (== (ln-prpo b) 1)) (return (lb-no-break)))
+    (comment "LB25.")
+    (if (== (ln-prpo b) 1)
+      (do (if (or (or (== a (lb-cl)) (== a (lb-cp))) (or (== a (lb-sy)) (== a (lb-is))))
+            (return -1))
+          (if (== a (lb-nu)) (return (lb-no-break)))))
+    (if (== (ln-prpo a) 1)
+      (do (if (== b (lb-op)) (return -1))
+          (if (== b (lb-nu)) (return (lb-no-break)))))
+    (if (== b (lb-nu))
+      (do (if (or (== a (lb-hy)) (or (== a (lb-is)) (== a (lb-nu))))
+            (return (lb-no-break)))
+          (if (== a (lb-sy)) (return -1))))
+    (comment "LB28: AL x AL.")
+    (if (and (== a (lb-al)) (== b (lb-al))) (return (lb-no-break)))
+    (comment "LB29: IS x AL.")
+    (if (and (== a (lb-is)) (== b (lb-al))) (return (lb-no-break)))
+    (comment "LB30: (AL | NU) x OP, CP x (AL | NU), none of ASCII East Asian.")
+    (if (and (== b (lb-op)) (or (== a (lb-al)) (== a (lb-nu)))) (return (lb-no-break)))
+    (if (and (== a (lb-cp)) (or (== b (lb-al)) (== b (lb-nu)))) (return (lb-no-break)))
+    (comment "LB31.")
+    (return (lb-opportunity))))
+
 (defn ^:pub ^I32 ln-index [^Cells text ^Cells buf ^:mut ^Cells lx
                            ^I32 tailor]
   (comment "Builds `lx` for `text` shaped into `buf` under `tailor`; answers")
@@ -158,12 +284,25 @@
                   (set j (+ j 1))))
             (cells-push lx w)
             (set x (+ x 1)))))
-    (let [^:mut ^I32 at 0 ^Cells lbmemo (new-cells)]
-      (lb-prepare text lbmemo)
+    (let [^:mut ^I32 at 0 ^Cells lbmemo (new-cells)
+          ^:mut ^I32 prepared 0 ^:mut ^I32 pre -1]
+      (comment "THE CHAIN'S TABLE ONLY WHEN THE CHAIN IS ASKED (D1398).")
       (while (< at n)
         (do (if (== (ln-letter-pair tailor text at) 1)
               (cells-push lx (lb-no-break))
-              (cells-push lx (lb-break-at-t tailor text lbmemo at)))
+              (let [^:mut ^I32 answer -1]
+                (if (== tailor 0)
+                  (set answer (ln-ascii-break text at pre)))
+                (if (< answer 0)
+                  (do (if (== prepared 0)
+                        (do (lb-prepare text lbmemo)
+                            (set prepared 1)))
+                      (set answer (lb-break-at-t tailor text lbmemo at))))
+                (cells-push lx answer)))
+            (let [^I32 cp (cells-at text at)]
+              (if (!= cp 32)
+                (do (set pre (ln-ascii-class cp))
+                    (if (< pre 0) (set pre -2)))))
             (set at (+ at 1))))))
   (return 1))
 

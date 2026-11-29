@@ -226,4 +226,296 @@ public static class Lineindextest {
         nome.Port.AssertEq(nome.Port.CellsLen(lx), 3 + (2 * 40), "n, tailoring, n + 1 widths, n breaks");
         nome.Port.AssertEq(LiAllDiffer(40, 9, 3, 0), 0, "and every answer is the walk's");
     }
+    internal static int LiBefore(nome.Port.Cells @out, int k) {
+        // Context `k` before the pair; answers 0 past the last.
+        nome.Port.CellsDrop(@out, 0);
+        if (k == 0) {
+            return 1;
+        }
+        if (k == 1) {
+            nome.Port.CellsPush(@out, 97);
+            return 1;
+        }
+        if (k == 2) {
+            nome.Port.CellsPush(@out, 40);
+            return 1;
+        }
+        if (k == 3) {
+            nome.Port.CellsPush(@out, 49);
+            return 1;
+        }
+        if (k == 4) {
+            nome.Port.CellsPush(@out, 49);
+            nome.Port.CellsPush(@out, 46);
+            return 1;
+        }
+        if (k == 5) {
+            nome.Port.CellsPush(@out, 49);
+            nome.Port.CellsPush(@out, 47);
+            return 1;
+        }
+        if (k == 6) {
+            nome.Port.CellsPush(@out, 41);
+            return 1;
+        }
+        if (k == 7) {
+            nome.Port.CellsPush(@out, 125);
+            return 1;
+        }
+        if (k == 8) {
+            nome.Port.CellsPush(@out, 36);
+            return 1;
+        }
+        if (k == 9) {
+            nome.Port.CellsPush(@out, 8203);
+            return 1;
+        }
+        if (k == 10) {
+            nome.Port.CellsPush(@out, 8220);
+            return 1;
+        }
+        if (k == 11) {
+            nome.Port.CellsPush(@out, 1488);
+            return 1;
+        }
+        if (k == 12) {
+            nome.Port.CellsPush(@out, 769);
+            return 1;
+        }
+        if (k == 13) {
+            nome.Port.CellsPush(@out, 97);
+            nome.Port.CellsPush(@out, 769);
+            return 1;
+        }
+        if (k == 14) {
+            nome.Port.CellsPush(@out, 19968);
+            return 1;
+        }
+        if (k == 15) {
+            nome.Port.CellsPush(@out, 45);
+            return 1;
+        }
+        if (k == 16) {
+            nome.Port.CellsPush(@out, 32);
+            return 1;
+        }
+        if (k == 17) {
+            nome.Port.CellsPush(@out, 160);
+            return 1;
+        }
+        if (k == 18) {
+            nome.Port.CellsPush(@out, 10);
+            return 1;
+        }
+        if (k == 19) {
+            nome.Port.CellsPush(@out, 8212);
+            return 1;
+        }
+        if (k == 20) {
+            nome.Port.CellsPush(@out, 40);
+            nome.Port.CellsPush(@out, 32);
+            return 1;
+        }
+        if (k == 21) {
+            nome.Port.CellsPush(@out, 8203);
+            nome.Port.CellsPush(@out, 32);
+            return 1;
+        }
+        if (k == 22) {
+            nome.Port.CellsPush(@out, 8220);
+            nome.Port.CellsPush(@out, 32);
+            return 1;
+        }
+        if (k == 23) {
+            nome.Port.CellsPush(@out, 49);
+            nome.Port.CellsPush(@out, 41);
+            return 1;
+        }
+        if (k == 24) {
+            nome.Port.CellsPush(@out, 41);
+            nome.Port.CellsPush(@out, 32);
+            return 1;
+        }
+        if (k == 25) {
+            nome.Port.CellsPush(@out, 1488);
+            nome.Port.CellsPush(@out, 45);
+            return 1;
+        }
+        if (k == 26) {
+            nome.Port.CellsPush(@out, 49);
+            nome.Port.CellsPush(@out, 44);
+            return 1;
+        }
+        if (k == 27) {
+            nome.Port.CellsPush(@out, 37);
+            return 1;
+        }
+        return 0;
+    }
+    internal static int LiAfter(nome.Port.Cells @out, int k) {
+        // Context `k` after the pair; answers 0 past the last.
+        if (k == 0) {
+            return 1;
+        }
+        if (k == 1) {
+            nome.Port.CellsPush(@out, 49);
+            return 1;
+        }
+        if (k == 2) {
+            nome.Port.CellsPush(@out, 97);
+            return 1;
+        }
+        if (k == 3) {
+            nome.Port.CellsPush(@out, 46);
+            nome.Port.CellsPush(@out, 49);
+            return 1;
+        }
+        if (k == 4) {
+            nome.Port.CellsPush(@out, 769);
+            return 1;
+        }
+        if (k == 5) {
+            nome.Port.CellsPush(@out, 8221);
+            return 1;
+        }
+        if (k == 6) {
+            nome.Port.CellsPush(@out, 32);
+            return 1;
+        }
+        if (k == 7) {
+            nome.Port.CellsPush(@out, 40);
+            return 1;
+        }
+        if (k == 8) {
+            nome.Port.CellsPush(@out, 1488);
+            return 1;
+        }
+        if (k == 9) {
+            nome.Port.CellsPush(@out, 8203);
+            return 1;
+        }
+        if (k == 10) {
+            nome.Port.CellsPush(@out, 12290);
+            return 1;
+        }
+        return 0;
+    }
+    internal static int LiPre(nome.Port.Cells text, int at) {
+        // `ln-index`'s `pre` at `at`: the ASCII class of the last
+        // character before it that is not a space, -1 for none, -2 for
+        // one that is not printable ASCII.
+        int i = at - 1;
+        while ((i >= 0) && (nome.Port.CellsAt(text, i) == 32)) {
+            i -= 1;
+        }
+        if (i < 0) {
+            return -1;
+        }
+        int c = Lines.LnAsciiClass(nome.Port.CellsAt(text, i));
+        if (c < 0) {
+            return -2;
+        }
+        return c;
+    }
+    internal static int LiFast(nome.Port.Cells text, int at) {
+        int pre = LiPre(text, at);
+        return Lines.LnAsciiBreak(text, at, pre);
+    }
+    internal static int LiAsciiDiffer(int lo, int hi) {
+        // How many fast answers, first characters `lo` to `hi`, differ
+        // from the chain's in some context; the second ranges over all.
+        nome.Port.Cells before = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        int bad = 0;
+        int c1 = lo;
+        while (c1 <= hi) {
+            int c2 = 32;
+            while (c2 <= 126) {
+                int k = 0;
+                while (LiBefore(before, k) == 1) {
+                    int j = 0;
+                    int more = 1;
+                    while (more == 1) {
+                        nome.Port.CellsDrop(text, 0);
+                        int q = 0;
+                        while (q < nome.Port.CellsLen(before)) {
+                            nome.Port.CellsPush(text, nome.Port.CellsAt(before, q));
+                            q += 1;
+                        }
+                        nome.Port.CellsPush(text, c1);
+                        nome.Port.CellsPush(text, c2);
+                        if (LiAfter(text, j) == 0) {
+                            more = 0;
+                        } else {
+                            int at = nome.Port.CellsLen(before);
+                            int pre = LiPre(text, at);
+                            int fast = Lines.LnAsciiBreak(text, at, pre);
+                            if (fast >= 0) {
+                                if (fast != Linebreak.LbBreakBetweenT(0, text, at)) {
+                                    bad += 1;
+                                }
+                            }
+                        }
+                        j += 1;
+                    }
+                    k += 1;
+                }
+                c2 += 1;
+            }
+            c1 += 1;
+        }
+        return bad;
+    }
+    [Xunit.Fact]
+    public static void TestAsciiClassesAreLbClass() {
+        int cp = 32;
+        int bad = 0;
+        while (cp <= 126) {
+            if (Lines.LnAsciiClass(cp) != Linebreak.LbClass(cp)) {
+                bad += 1;
+            }
+            cp += 1;
+        }
+        nome.Port.AssertEq(bad, 0, "every printable ASCII class");
+        nome.Port.AssertEq(Lines.LnAsciiClass(31), -1, "a control is not");
+        nome.Port.AssertEq(Lines.LnAsciiClass(127), -1, "nor DEL");
+        nome.Port.AssertEq(Lines.LnAsciiClass(160), -1, "nor a no-break space");
+    }
+    [Xunit.Fact]
+    public static void TestAsciiAnswersAreTheChainLettersAndSpace() {
+        nome.Port.AssertEq(LiAsciiDiffer(32, 64), 0, "space to @");
+    }
+    [Xunit.Fact]
+    public static void TestAsciiAnswersAreTheChainTheRest() {
+        nome.Port.AssertEq(LiAsciiDiffer(65, 126), 0, "A to ~");
+    }
+    [Xunit.Fact]
+    public static void TestAsciiAnswersAskWhereContextDecides() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 40);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.AssertEq(LiFast(text, 1), 0, "LB14: ( then space holds");
+        nome.Port.CellsDrop(text, 0);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.AssertEq(LiFast(text, 1), 1, "LB18: a space breaks");
+        nome.Port.CellsDrop(text, 0);
+        nome.Port.CellsPush(text, 8203);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 41);
+        nome.Port.AssertEq(LiFast(text, 1), -1, "after a ZW the chain asks");
+        nome.Port.CellsDrop(text, 0);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 45);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.AssertEq(LiFast(text, 1), 0, "LB20a: a word-initial hyphen");
+        nome.Port.CellsDrop(text, 0);
+        nome.Port.CellsPush(text, 49);
+        nome.Port.CellsPush(text, 47);
+        nome.Port.CellsPush(text, 50);
+        nome.Port.AssertEq(LiFast(text, 1), -1, "LB25 walks back");
+        nome.Port.AssertEq(LiFast(text, 2), -1, "the last position is the chain's");
+    }
 }

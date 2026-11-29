@@ -1,0 +1,10 @@
+mixed | go 20.773->20.650 (-0.6%) pps 115->117 pages 208/208 bytes-same True | rust 12.326->12.275 (-0.4%) pps 176->175 pages 208/208 bytes-same True
+invoices | go 13.942->13.834 (-0.8%) pps 86->88 pages 108/108 bytes-same True | rust 8.082->8.051 (-0.4%) pps 135->137 pages 108/108 bytes-same True
+chromediff | go 22.540->22.364 (-0.8%) pps 44->46 pages 93/93 bytes-same True | rust 13.488->13.507 (+0.1%) pps 70->73 pages 93/93 bytes-same True
+book12 | go 8.292->8.191 (-1.2%) pps 134->138 pages 96/96 bytes-same True | rust 4.859->4.798 (-1.2%) pps 225->242 pages 96/96 bytes-same True
+book48 | go 32.406->32.093 (-1.0%) pps 137->137 pages 384/384 bytes-same True | rust 19.128->18.963 (-0.9%) pps 226->226 pages 384/384 bytes-same True
+book192 | go 135.672->137.855 (+1.6%) pps 110->96 pages 1536/1536 bytes-same True | rust 78.747->78.087 (-0.8%) pps 214->209 pages 1536/1536 bytes-same True
+realistic12 | go 16.094->15.800 (-1.8%) pps 77->78 pages 101/101 bytes-same True | rust 9.336->9.079 (-2.7%) pps 136->129 pages 101/101 bytes-same True
+realistic48 | go 68.066->63.160 (-7.2%) pps 65->70 pages 394/394 bytes-same True | rust 39.700->36.843 (-7.2%) pps 114->120 pages 394/394 bytes-same True
+# Above: HEAD bab1a882 -> D1398, bench/path10x/compare.py native arms, a warm-up and three alternating rounds, median retired instructions in G; pps is pages per median CPU-second (load 15-30).
+# book192 Go, seven further alternating rounds (median): 137.556G -> 136.038G (-1.1%). Go's book192 samples spread 132.99-138.65G (+-2%), so the three-round +1.6% above is noise.

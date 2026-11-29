@@ -101,6 +101,229 @@ func lnLetterPair(tailor int32, text *port.Cells, at int32) int32 {
 	return lnAsciiLetter(textV[at+1])
 }
 
+func LnAsciiClass(cp int32) int32 {
+	// `lb-class` of a printable ASCII character (U+0020 to U+007E);
+	// -1 for anything else.
+	if (cp < 32) || (cp > 126) {
+		return -1
+	}
+	if cp >= 97 {
+		if cp <= 122 {
+			return linebreak.LbAl()
+		}
+		if cp == 123 {
+			return linebreak.LbOp()
+		}
+		if cp == 124 {
+			return linebreak.LbBa()
+		}
+		if cp == 125 {
+			return linebreak.LbCl()
+		}
+		return linebreak.LbAl()
+	}
+	if cp >= 65 {
+		if cp <= 90 {
+			return linebreak.LbAl()
+		}
+		if cp == 91 {
+			return linebreak.LbOp()
+		}
+		if cp == 92 {
+			return linebreak.LbPr()
+		}
+		if cp == 93 {
+			return linebreak.LbCp()
+		}
+		return linebreak.LbAl()
+	}
+	if cp >= 48 {
+		if cp <= 57 {
+			return linebreak.LbNu()
+		}
+		if (cp == 58) || (cp == 59) {
+			return linebreak.LbIs()
+		}
+		if cp == 63 {
+			return linebreak.LbEx()
+		}
+		return linebreak.LbAl()
+	}
+	if cp == 32 {
+		return linebreak.LbSp()
+	}
+	if (cp == 33) || (cp == 63) {
+		return linebreak.LbEx()
+	}
+	if (cp == 34) || (cp == 39) {
+		return linebreak.LbQu()
+	}
+	if (cp == 36) || (cp == 43) {
+		return linebreak.LbPr()
+	}
+	if cp == 37 {
+		return linebreak.LbPo()
+	}
+	if cp == 40 {
+		return linebreak.LbOp()
+	}
+	if cp == 41 {
+		return linebreak.LbCp()
+	}
+	if (cp == 44) || (cp == 46) {
+		return linebreak.LbIs()
+	}
+	if cp == 45 {
+		return linebreak.LbHy()
+	}
+	if cp == 47 {
+		return linebreak.LbSy()
+	}
+	return linebreak.LbAl()
+}
+
+func lnPrpo(c int32) int32 {
+	if (c == linebreak.LbPr()) || (c == linebreak.LbPo()) {
+		return 1
+	}
+	return 0
+}
+
+func LnAsciiBreak(text *port.Cells, at int32, pre int32) int32 {
+	textV := text.V
+	// The untailored answer between `at` and `at + 1` when both are
+	// printable ASCII and it is a function of what this reads, else
+	// -1. `pre` as above. The rules are named as the chain names them;
+	// a class ASCII has none of (ZW, GL, WJ, NS, B2, HL, ID, CM ...)
+	// makes no rule here.
+	if (at + 1) >= int32(len(textV)) {
+		return -1
+	}
+	var a int32 = LnAsciiClass(textV[at])
+	var b int32 = LnAsciiClass(textV[at+1])
+	if (a < 0) || (b < 0) {
+		return -1
+	}
+	// LB7: x SP.
+	if b == linebreak.LbSp() {
+		return linebreak.LbNoBreak()
+	}
+	if a == linebreak.LbSp() {
+		// LB8 and LB15a need a ZW or an initial quote before the run.
+		if pre < -1 {
+			return -1
+		}
+		// LB13: x CL, CP, EX, SY.
+		if ((b == linebreak.LbCl()) || (b == linebreak.LbCp())) || ((b == linebreak.LbEx()) || (b == linebreak.LbSy())) {
+			return linebreak.LbNoBreak()
+		}
+		// LB14: OP SP* x.
+		if pre == linebreak.LbOp() {
+			return linebreak.LbNoBreak()
+		}
+		// LB15c and LB15d: SP / IS NU, else x IS.
+		if b == linebreak.LbIs() {
+			return -1
+		}
+		// LB18: SP /.
+		return linebreak.LbOpportunity()
+	}
+	// LB13.
+	if ((b == linebreak.LbCl()) || (b == linebreak.LbCp())) || ((b == linebreak.LbEx()) || (b == linebreak.LbSy())) {
+		return linebreak.LbNoBreak()
+	}
+	// LB14 with no space between.
+	if a == linebreak.LbOp() {
+		return linebreak.LbNoBreak()
+	}
+	// LB15d.
+	if b == linebreak.LbIs() {
+		return linebreak.LbNoBreak()
+	}
+	// LB19: an ASCII quote is neither initial nor final.
+	if (a == linebreak.LbQu()) || (b == linebreak.LbQu()) {
+		return linebreak.LbNoBreak()
+	}
+	if a == linebreak.LbHy() {
+		// LB20a and LB21a ask the character before the hyphen.
+		if at == 0 {
+			if b == linebreak.LbAl() {
+				return linebreak.LbNoBreak()
+			}
+		} else {
+			var pc int32 = LnAsciiClass(textV[at-1])
+			if pc < 0 {
+				return -1
+			}
+			if pc == linebreak.LbSp() {
+				if b == linebreak.LbAl() {
+					return linebreak.LbNoBreak()
+				}
+			}
+		}
+	}
+	// LB21: x BA, x HY.
+	if (b == linebreak.LbBa()) || (b == linebreak.LbHy()) {
+		return linebreak.LbNoBreak()
+	}
+	// LB23: (AL) x NU, NU x (AL).
+	if (a == linebreak.LbAl()) && (b == linebreak.LbNu()) {
+		return linebreak.LbNoBreak()
+	}
+	if (a == linebreak.LbNu()) && (b == linebreak.LbAl()) {
+		return linebreak.LbNoBreak()
+	}
+	// LB24: (PR | PO) x AL, AL x (PR | PO).
+	if (lnPrpo(a) == 1) && (b == linebreak.LbAl()) {
+		return linebreak.LbNoBreak()
+	}
+	if (a == linebreak.LbAl()) && (lnPrpo(b) == 1) {
+		return linebreak.LbNoBreak()
+	}
+	// LB25.
+	if lnPrpo(b) == 1 {
+		if ((a == linebreak.LbCl()) || (a == linebreak.LbCp())) || ((a == linebreak.LbSy()) || (a == linebreak.LbIs())) {
+			return -1
+		}
+		if a == linebreak.LbNu() {
+			return linebreak.LbNoBreak()
+		}
+	}
+	if lnPrpo(a) == 1 {
+		if b == linebreak.LbOp() {
+			return -1
+		}
+		if b == linebreak.LbNu() {
+			return linebreak.LbNoBreak()
+		}
+	}
+	if b == linebreak.LbNu() {
+		if (a == linebreak.LbHy()) || ((a == linebreak.LbIs()) || (a == linebreak.LbNu())) {
+			return linebreak.LbNoBreak()
+		}
+		if a == linebreak.LbSy() {
+			return -1
+		}
+	}
+	// LB28: AL x AL.
+	if (a == linebreak.LbAl()) && (b == linebreak.LbAl()) {
+		return linebreak.LbNoBreak()
+	}
+	// LB29: IS x AL.
+	if (a == linebreak.LbIs()) && (b == linebreak.LbAl()) {
+		return linebreak.LbNoBreak()
+	}
+	// LB30: (AL | NU) x OP, CP x (AL | NU), none of ASCII East Asian.
+	if (b == linebreak.LbOp()) && ((a == linebreak.LbAl()) || (a == linebreak.LbNu())) {
+		return linebreak.LbNoBreak()
+	}
+	if (a == linebreak.LbCp()) && ((b == linebreak.LbAl()) || (b == linebreak.LbNu())) {
+		return linebreak.LbNoBreak()
+	}
+	// LB31.
+	return linebreak.LbOpportunity()
+}
+
 func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) int32 {
 	textV := text.V
 	// Builds `lx` for `text` shaped into `buf` under `tailor`; answers
@@ -137,12 +360,32 @@ func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) in
 	}
 	var at int32 = 0
 	var lbmemo *port.Cells = port.NewCells()
-	linebreak.LbPrepare(text, lbmemo)
+	var prepared int32 = 0
+	var pre int32 = -1
+	// THE CHAIN'S TABLE ONLY WHEN THE CHAIN IS ASKED (D1398).
 	for at < n {
 		if lnLetterPair(tailor, text, at) == 1 {
 			port.CellsPush(lx, linebreak.LbNoBreak())
 		} else {
-			port.CellsPush(lx, linebreak.LbBreakAtT(tailor, text, lbmemo, at))
+			var answer int32 = -1
+			if tailor == 0 {
+				answer = LnAsciiBreak(text, at, pre)
+			}
+			if answer < 0 {
+				if prepared == 0 {
+					linebreak.LbPrepare(text, lbmemo)
+					prepared = 1
+				}
+				answer = linebreak.LbBreakAtT(tailor, text, lbmemo, at)
+			}
+			port.CellsPush(lx, answer)
+		}
+		var cp int32 = textV[at]
+		if cp != 32 {
+			pre = LnAsciiClass(cp)
+			if pre < 0 {
+				pre = -2
+			}
 		}
 		at += 1
 	}

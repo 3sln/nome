@@ -241,3 +241,301 @@ func TestBackwardsClustersAreNotIndexed(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(lx), 3+(2*40), "n, tailoring, n + 1 widths, n breaks")
 	port.AssertEq(t, liAllDiffer(40, 9, 3, 0), 0, "and every answer is the walk's")
 }
+
+func liBefore(out *port.Cells, k int32) int32 {
+	// Context `k` before the pair; answers 0 past the last.
+	port.CellsDrop(out, 0)
+	if k == 0 {
+		return 1
+	}
+	if k == 1 {
+		port.CellsPush(out, 97)
+		return 1
+	}
+	if k == 2 {
+		port.CellsPush(out, 40)
+		return 1
+	}
+	if k == 3 {
+		port.CellsPush(out, 49)
+		return 1
+	}
+	if k == 4 {
+		port.CellsPush(out, 49)
+		port.CellsPush(out, 46)
+		return 1
+	}
+	if k == 5 {
+		port.CellsPush(out, 49)
+		port.CellsPush(out, 47)
+		return 1
+	}
+	if k == 6 {
+		port.CellsPush(out, 41)
+		return 1
+	}
+	if k == 7 {
+		port.CellsPush(out, 125)
+		return 1
+	}
+	if k == 8 {
+		port.CellsPush(out, 36)
+		return 1
+	}
+	if k == 9 {
+		port.CellsPush(out, 8203)
+		return 1
+	}
+	if k == 10 {
+		port.CellsPush(out, 8220)
+		return 1
+	}
+	if k == 11 {
+		port.CellsPush(out, 1488)
+		return 1
+	}
+	if k == 12 {
+		port.CellsPush(out, 769)
+		return 1
+	}
+	if k == 13 {
+		port.CellsPush(out, 97)
+		port.CellsPush(out, 769)
+		return 1
+	}
+	if k == 14 {
+		port.CellsPush(out, 19968)
+		return 1
+	}
+	if k == 15 {
+		port.CellsPush(out, 45)
+		return 1
+	}
+	if k == 16 {
+		port.CellsPush(out, 32)
+		return 1
+	}
+	if k == 17 {
+		port.CellsPush(out, 160)
+		return 1
+	}
+	if k == 18 {
+		port.CellsPush(out, 10)
+		return 1
+	}
+	if k == 19 {
+		port.CellsPush(out, 8212)
+		return 1
+	}
+	if k == 20 {
+		port.CellsPush(out, 40)
+		port.CellsPush(out, 32)
+		return 1
+	}
+	if k == 21 {
+		port.CellsPush(out, 8203)
+		port.CellsPush(out, 32)
+		return 1
+	}
+	if k == 22 {
+		port.CellsPush(out, 8220)
+		port.CellsPush(out, 32)
+		return 1
+	}
+	if k == 23 {
+		port.CellsPush(out, 49)
+		port.CellsPush(out, 41)
+		return 1
+	}
+	if k == 24 {
+		port.CellsPush(out, 41)
+		port.CellsPush(out, 32)
+		return 1
+	}
+	if k == 25 {
+		port.CellsPush(out, 1488)
+		port.CellsPush(out, 45)
+		return 1
+	}
+	if k == 26 {
+		port.CellsPush(out, 49)
+		port.CellsPush(out, 44)
+		return 1
+	}
+	if k == 27 {
+		port.CellsPush(out, 37)
+		return 1
+	}
+	return 0
+}
+
+func liAfter(out *port.Cells, k int32) int32 {
+	// Context `k` after the pair; answers 0 past the last.
+	if k == 0 {
+		return 1
+	}
+	if k == 1 {
+		port.CellsPush(out, 49)
+		return 1
+	}
+	if k == 2 {
+		port.CellsPush(out, 97)
+		return 1
+	}
+	if k == 3 {
+		port.CellsPush(out, 46)
+		port.CellsPush(out, 49)
+		return 1
+	}
+	if k == 4 {
+		port.CellsPush(out, 769)
+		return 1
+	}
+	if k == 5 {
+		port.CellsPush(out, 8221)
+		return 1
+	}
+	if k == 6 {
+		port.CellsPush(out, 32)
+		return 1
+	}
+	if k == 7 {
+		port.CellsPush(out, 40)
+		return 1
+	}
+	if k == 8 {
+		port.CellsPush(out, 1488)
+		return 1
+	}
+	if k == 9 {
+		port.CellsPush(out, 8203)
+		return 1
+	}
+	if k == 10 {
+		port.CellsPush(out, 12290)
+		return 1
+	}
+	return 0
+}
+
+func liPre(text *port.Cells, at int32) int32 {
+	textV := text.V
+	// `ln-index`'s `pre` at `at`: the ASCII class of the last
+	// character before it that is not a space, -1 for none, -2 for
+	// one that is not printable ASCII.
+	var i int32 = at - 1
+	for (i >= 0) && (textV[i] == 32) {
+		i -= 1
+	}
+	if i < 0 {
+		return -1
+	}
+	var c int32 = lines.LnAsciiClass(textV[i])
+	if c < 0 {
+		return -2
+	}
+	return c
+}
+
+func liFast(text *port.Cells, at int32) int32 {
+	var pre int32 = liPre(text, at)
+	return lines.LnAsciiBreak(text, at, pre)
+}
+
+func liAsciiDiffer(lo int32, hi int32) int32 {
+	// How many fast answers, first characters `lo` to `hi`, differ
+	// from the chain's in some context; the second ranges over all.
+	var before *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var bad int32 = 0
+	var c1 int32 = lo
+	for c1 <= hi {
+		var c2 int32 = 32
+		for c2 <= 126 {
+			var k int32 = 0
+			for liBefore(before, k) == 1 {
+				var j int32 = 0
+				var more int32 = 1
+				for more == 1 {
+					port.CellsDrop(text, 0)
+					var q int32 = 0
+					for q < port.CellsLen(before) {
+						port.CellsPush(text, port.CellsAt(before, q))
+						q += 1
+					}
+					port.CellsPush(text, c1)
+					port.CellsPush(text, c2)
+					if liAfter(text, j) == 0 {
+						more = 0
+					} else {
+						var at int32 = port.CellsLen(before)
+						var pre int32 = liPre(text, at)
+						var fast int32 = lines.LnAsciiBreak(text, at, pre)
+						if fast >= 0 {
+							if fast != linebreak.LbBreakBetweenT(0, text, at) {
+								bad += 1
+							}
+						}
+					}
+					j += 1
+				}
+				k += 1
+			}
+			c2 += 1
+		}
+		c1 += 1
+	}
+	return bad
+}
+
+func TestAsciiClassesAreLbClass(t *testing.T) {
+	var cp int32 = 32
+	var bad int32 = 0
+	for cp <= 126 {
+		if lines.LnAsciiClass(cp) != linebreak.LbClass(cp) {
+			bad += 1
+		}
+		cp += 1
+	}
+	port.AssertEq(t, bad, 0, "every printable ASCII class")
+	port.AssertEq(t, lines.LnAsciiClass(31), -1, "a control is not")
+	port.AssertEq(t, lines.LnAsciiClass(127), -1, "nor DEL")
+	port.AssertEq(t, lines.LnAsciiClass(160), -1, "nor a no-break space")
+}
+
+func TestAsciiAnswersAreTheChainLettersAndSpace(t *testing.T) {
+	port.AssertEq(t, liAsciiDiffer(32, 64), 0, "space to @")
+}
+
+func TestAsciiAnswersAreTheChainTheRest(t *testing.T) {
+	port.AssertEq(t, liAsciiDiffer(65, 126), 0, "A to ~")
+}
+
+func TestAsciiAnswersAskWhereContextDecides(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	port.CellsPush(text, 40)
+	port.CellsPush(text, 32)
+	port.CellsPush(text, 97)
+	port.AssertEq(t, liFast(text, 1), 0, "LB14: ( then space holds")
+	port.CellsDrop(text, 0)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 32)
+	port.CellsPush(text, 97)
+	port.AssertEq(t, liFast(text, 1), 1, "LB18: a space breaks")
+	port.CellsDrop(text, 0)
+	port.CellsPush(text, 8203)
+	port.CellsPush(text, 32)
+	port.CellsPush(text, 41)
+	port.AssertEq(t, liFast(text, 1), -1, "after a ZW the chain asks")
+	port.CellsDrop(text, 0)
+	port.CellsPush(text, 32)
+	port.CellsPush(text, 45)
+	port.CellsPush(text, 97)
+	port.AssertEq(t, liFast(text, 1), 0, "LB20a: a word-initial hyphen")
+	port.CellsDrop(text, 0)
+	port.CellsPush(text, 49)
+	port.CellsPush(text, 47)
+	port.CellsPush(text, 50)
+	port.AssertEq(t, liFast(text, 1), -1, "LB25 walks back")
+	port.AssertEq(t, liFast(text, 2), -1, "the last position is the chain's")
+}

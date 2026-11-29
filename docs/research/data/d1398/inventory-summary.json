@@ -1,0 +1,39 @@
+{
+ "before": "bab1a882 (main D1395)",
+ "after": "D1398 candidate",
+ "cohorts": {
+  "0": {
+   "inputs": 376,
+   "identical": 376,
+   "implementation_sha256": "8a3879e3195065efbbc95128e6722360fd15ed60b1be6060712615dbc70132dd",
+   "baseline": "4879e2508f63f9ddfe0acdbeb9454b690ca37c64"
+  },
+  "1": {
+   "inputs": 376,
+   "identical": 376,
+   "implementation_sha256": "8a3879e3195065efbbc95128e6722360fd15ed60b1be6060712615dbc70132dd",
+   "baseline": "4879e2508f63f9ddfe0acdbeb9454b690ca37c64"
+  },
+  "2": {
+   "inputs": 375,
+   "identical": 375,
+   "implementation_sha256": "8a3879e3195065efbbc95128e6722360fd15ed60b1be6060712615dbc70132dd",
+   "baseline": "4879e2508f63f9ddfe0acdbeb9454b690ca37c64"
+  },
+  "3": {
+   "inputs": 375,
+   "identical": 375,
+   "implementation_sha256": "8a3879e3195065efbbc95128e6722360fd15ed60b1be6060712615dbc70132dd",
+   "baseline": "4879e2508f63f9ddfe0acdbeb9454b690ca37c64"
+  }
+ },
+ "inputs": 1502,
+ "identical": 1502,
+ "renders": 12016,
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ]
+}

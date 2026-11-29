@@ -89,6 +89,225 @@ pub(crate) fn ln_letter_pair(tailor: i32, text: &mut crate::port::Cells, at: i32
     }
     return ln_ascii_letter(crate::port::cells_at(text, at + 1));
 }
+pub fn ln_ascii_class(cp: i32) -> i32 {
+    // `lb-class` of a printable ASCII character (U+0020 to U+007E);
+    // -1 for anything else.
+    if (cp < 32) || (cp > 126) {
+        return -1;
+    }
+    if cp >= 97 {
+        if cp <= 122 {
+            return lb_al();
+        }
+        if cp == 123 {
+            return lb_op();
+        }
+        if cp == 124 {
+            return lb_ba();
+        }
+        if cp == 125 {
+            return lb_cl();
+        }
+        return lb_al();
+    }
+    if cp >= 65 {
+        if cp <= 90 {
+            return lb_al();
+        }
+        if cp == 91 {
+            return lb_op();
+        }
+        if cp == 92 {
+            return lb_pr();
+        }
+        if cp == 93 {
+            return lb_cp();
+        }
+        return lb_al();
+    }
+    if cp >= 48 {
+        if cp <= 57 {
+            return lb_nu();
+        }
+        if (cp == 58) || (cp == 59) {
+            return lb_is();
+        }
+        if cp == 63 {
+            return lb_ex();
+        }
+        return lb_al();
+    }
+    if cp == 32 {
+        return lb_sp();
+    }
+    if (cp == 33) || (cp == 63) {
+        return lb_ex();
+    }
+    if (cp == 34) || (cp == 39) {
+        return lb_qu();
+    }
+    if (cp == 36) || (cp == 43) {
+        return lb_pr();
+    }
+    if cp == 37 {
+        return lb_po();
+    }
+    if cp == 40 {
+        return lb_op();
+    }
+    if cp == 41 {
+        return lb_cp();
+    }
+    if (cp == 44) || (cp == 46) {
+        return lb_is();
+    }
+    if cp == 45 {
+        return lb_hy();
+    }
+    if cp == 47 {
+        return lb_sy();
+    }
+    return lb_al();
+}
+pub(crate) fn ln_prpo(c: i32) -> i32 {
+    if (c == lb_pr()) || (c == lb_po()) {
+        return 1;
+    }
+    return 0;
+}
+pub fn ln_ascii_break(text: &mut crate::port::Cells, at: i32, pre: i32) -> i32 {
+    // The untailored answer between `at` and `at + 1` when both are
+    // printable ASCII and it is a function of what this reads, else
+    // -1. `pre` as above. The rules are named as the chain names them;
+    // a class ASCII has none of (ZW, GL, WJ, NS, B2, HL, ID, CM ...)
+    // makes no rule here.
+    if (at + 1) >= crate::port::cells_len(text) {
+        return -1;
+    }
+    let a: i32 = ln_ascii_class(crate::port::cells_at(text, at));
+    let b: i32 = ln_ascii_class(crate::port::cells_at(text, at + 1));
+    if (a < 0) || (b < 0) {
+        return -1;
+    }
+    // LB7: x SP.
+    if b == lb_sp() {
+        return lb_no_break();
+    }
+    if a == lb_sp() {
+        // LB8 and LB15a need a ZW or an initial quote before the run.
+        if pre < -1 {
+            return -1;
+        }
+        // LB13: x CL, CP, EX, SY.
+        if ((b == lb_cl()) || (b == lb_cp())) || ((b == lb_ex()) || (b == lb_sy())) {
+            return lb_no_break();
+        }
+        // LB14: OP SP* x.
+        if pre == lb_op() {
+            return lb_no_break();
+        }
+        // LB15c and LB15d: SP / IS NU, else x IS.
+        if b == lb_is() {
+            return -1;
+        }
+        // LB18: SP /.
+        return lb_opportunity();
+    }
+    // LB13.
+    if ((b == lb_cl()) || (b == lb_cp())) || ((b == lb_ex()) || (b == lb_sy())) {
+        return lb_no_break();
+    }
+    // LB14 with no space between.
+    if a == lb_op() {
+        return lb_no_break();
+    }
+    // LB15d.
+    if b == lb_is() {
+        return lb_no_break();
+    }
+    // LB19: an ASCII quote is neither initial nor final.
+    if (a == lb_qu()) || (b == lb_qu()) {
+        return lb_no_break();
+    }
+    if a == lb_hy() {
+        // LB20a and LB21a ask the character before the hyphen.
+        if at == 0 {
+            if b == lb_al() {
+                return lb_no_break();
+            }
+        } else {
+            let pc: i32 = ln_ascii_class(crate::port::cells_at(text, at - 1));
+            if pc < 0 {
+                return -1;
+            }
+            if pc == lb_sp() {
+                if b == lb_al() {
+                    return lb_no_break();
+                }
+            }
+        }
+    }
+    // LB21: x BA, x HY.
+    if (b == lb_ba()) || (b == lb_hy()) {
+        return lb_no_break();
+    }
+    // LB23: (AL) x NU, NU x (AL).
+    if (a == lb_al()) && (b == lb_nu()) {
+        return lb_no_break();
+    }
+    if (a == lb_nu()) && (b == lb_al()) {
+        return lb_no_break();
+    }
+    // LB24: (PR | PO) x AL, AL x (PR | PO).
+    if (ln_prpo(a) == 1) && (b == lb_al()) {
+        return lb_no_break();
+    }
+    if (a == lb_al()) && (ln_prpo(b) == 1) {
+        return lb_no_break();
+    }
+    // LB25.
+    if ln_prpo(b) == 1 {
+        if ((a == lb_cl()) || (a == lb_cp())) || ((a == lb_sy()) || (a == lb_is())) {
+            return -1;
+        }
+        if a == lb_nu() {
+            return lb_no_break();
+        }
+    }
+    if ln_prpo(a) == 1 {
+        if b == lb_op() {
+            return -1;
+        }
+        if b == lb_nu() {
+            return lb_no_break();
+        }
+    }
+    if b == lb_nu() {
+        if (a == lb_hy()) || ((a == lb_is()) || (a == lb_nu())) {
+            return lb_no_break();
+        }
+        if a == lb_sy() {
+            return -1;
+        }
+    }
+    // LB28: AL x AL.
+    if (a == lb_al()) && (b == lb_al()) {
+        return lb_no_break();
+    }
+    // LB29: IS x AL.
+    if (a == lb_is()) && (b == lb_al()) {
+        return lb_no_break();
+    }
+    // LB30: (AL | NU) x OP, CP x (AL | NU), none of ASCII East Asian.
+    if (b == lb_op()) && ((a == lb_al()) || (a == lb_nu())) {
+        return lb_no_break();
+    }
+    if (a == lb_cp()) && ((b == lb_al()) || (b == lb_nu())) {
+        return lb_no_break();
+    }
+    // LB31.
+    return lb_opportunity();
+}
 pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, tailor: i32) -> i32 {
     // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
     // 1, or 0 with `lx` empty when the buffer's clusters decrease or
@@ -124,12 +343,32 @@ pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut
     }
     let mut at: i32 = 0;
     let lbmemo: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    lb_prepare(text, lbmemo);
+    let mut prepared: i32 = 0;
+    let mut pre: i32 = -1;
+    // THE CHAIN'S TABLE ONLY WHEN THE CHAIN IS ASKED (D1398).
     while at < n {
         if ln_letter_pair(tailor, text, at) == 1 {
             crate::port::cells_push(lx, lb_no_break());
         } else {
-            crate::port::cells_push(lx, lb_break_at_t(tailor, text, lbmemo, at));
+            let mut answer: i32 = -1;
+            if tailor == 0 {
+                answer = ln_ascii_break(text, at, pre);
+            }
+            if answer < 0 {
+                if prepared == 0 {
+                    lb_prepare(text, lbmemo);
+                    prepared = 1;
+                }
+                answer = lb_break_at_t(tailor, text, lbmemo, at);
+            }
+            crate::port::cells_push(lx, answer);
+        }
+        let cp: i32 = crate::port::cells_at(text, at);
+        if cp != 32 {
+            pre = ln_ascii_class(cp);
+            if pre < 0 {
+                pre = -2;
+            }
         }
         at += 1;
     }

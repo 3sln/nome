@@ -52,7 +52,7 @@
             [nome.substitute :refer [su-value su-text su-decl-text su-trimmed
                                      su-blank su-append su-pseudo-value]]
             [nome.cascadeloop :refer [cw-el-count cw-el-at cw-pos-of
-                                      cw-doc-el cw-pseudo]]
+                                      cw-doc-el cw-pseudo cw-pseudo-at]]
             [nome.contentlist :refer [cl-value cl-none cl-list cl-normal
                                       cl-holds-contents cl-alt-at cl-read
                                       cl-count cl-kind cl-token cl-detail
@@ -2794,9 +2794,12 @@
       (while (< i (cw-el-count cel))
         (do (let [^I32 el (cw-el-at cel i)]
               (if (== (gn-active-footnote nodes t rows el) 1)
-                (do (if (== notes 0)
-                      (do (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm call (ps-footnote-call))
-                          (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm marker (ps-footnote-marker))))
+                (do (comment "ONLY A NOTE'S OWN ROWS (B21, D1398): every element")
+                    (comment "matches the sheet's `::footnote-call`, so `cw-pseudo`")
+                    (comment "cascaded both pseudo-elements for every element and")
+                    (comment "each note then scanned all of them for its own.")
+                    (cw-pseudo-at cel cmt cdr cdx cdb cpp cor cwm call (ps-footnote-call) i)
+                    (cw-pseudo-at cel cmt cdr cdx cdb cpp cor cwm marker (ps-footnote-marker) i)
                     (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
                                         call attrs cimg text pgen pimg gcx el
                                         (pg-footnote-call) (ps-footnote-call) (cw-doc-el cel))

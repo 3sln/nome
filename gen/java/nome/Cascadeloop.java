@@ -1661,4 +1661,10 @@ public final class Cascadeloop {
         int n = cwElCount(cel);
         return cwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, n, want);
     }
+    public static int cwPseudoAt(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cor, nome.Port.Cells cwm, nome.Port.Cells style, int want, int p) {
+        // `cw-pseudo`'s rows for position `p` alone, appended (B21, D1398):
+        // the rows `cw-pseudo` writes for that element, in the same order,
+        // for a pseudo-element only some elements have. Answers how many.
+        return cwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, p, p + 1, want);
+    }
 }

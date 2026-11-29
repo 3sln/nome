@@ -226,3 +226,295 @@ fn test_backwards_clusters_are_not_indexed() {
     crate::port::assert_eq(crate::port::cells_len(lx), 3 + (2 * 40), "n, tailoring, n + 1 widths, n breaks");
     crate::port::assert_eq(li_all_differ(40, 9, 3, 0), 0, "and every answer is the walk's");
 }
+pub(crate) fn li_before(mut out: &mut crate::port::Cells, k: i32) -> i32 {
+    // Context `k` before the pair; answers 0 past the last.
+    crate::port::cells_drop(out, 0);
+    if k == 0 {
+        return 1;
+    }
+    if k == 1 {
+        crate::port::cells_push(out, 97);
+        return 1;
+    }
+    if k == 2 {
+        crate::port::cells_push(out, 40);
+        return 1;
+    }
+    if k == 3 {
+        crate::port::cells_push(out, 49);
+        return 1;
+    }
+    if k == 4 {
+        crate::port::cells_push(out, 49);
+        crate::port::cells_push(out, 46);
+        return 1;
+    }
+    if k == 5 {
+        crate::port::cells_push(out, 49);
+        crate::port::cells_push(out, 47);
+        return 1;
+    }
+    if k == 6 {
+        crate::port::cells_push(out, 41);
+        return 1;
+    }
+    if k == 7 {
+        crate::port::cells_push(out, 125);
+        return 1;
+    }
+    if k == 8 {
+        crate::port::cells_push(out, 36);
+        return 1;
+    }
+    if k == 9 {
+        crate::port::cells_push(out, 8203);
+        return 1;
+    }
+    if k == 10 {
+        crate::port::cells_push(out, 8220);
+        return 1;
+    }
+    if k == 11 {
+        crate::port::cells_push(out, 1488);
+        return 1;
+    }
+    if k == 12 {
+        crate::port::cells_push(out, 769);
+        return 1;
+    }
+    if k == 13 {
+        crate::port::cells_push(out, 97);
+        crate::port::cells_push(out, 769);
+        return 1;
+    }
+    if k == 14 {
+        crate::port::cells_push(out, 19968);
+        return 1;
+    }
+    if k == 15 {
+        crate::port::cells_push(out, 45);
+        return 1;
+    }
+    if k == 16 {
+        crate::port::cells_push(out, 32);
+        return 1;
+    }
+    if k == 17 {
+        crate::port::cells_push(out, 160);
+        return 1;
+    }
+    if k == 18 {
+        crate::port::cells_push(out, 10);
+        return 1;
+    }
+    if k == 19 {
+        crate::port::cells_push(out, 8212);
+        return 1;
+    }
+    if k == 20 {
+        crate::port::cells_push(out, 40);
+        crate::port::cells_push(out, 32);
+        return 1;
+    }
+    if k == 21 {
+        crate::port::cells_push(out, 8203);
+        crate::port::cells_push(out, 32);
+        return 1;
+    }
+    if k == 22 {
+        crate::port::cells_push(out, 8220);
+        crate::port::cells_push(out, 32);
+        return 1;
+    }
+    if k == 23 {
+        crate::port::cells_push(out, 49);
+        crate::port::cells_push(out, 41);
+        return 1;
+    }
+    if k == 24 {
+        crate::port::cells_push(out, 41);
+        crate::port::cells_push(out, 32);
+        return 1;
+    }
+    if k == 25 {
+        crate::port::cells_push(out, 1488);
+        crate::port::cells_push(out, 45);
+        return 1;
+    }
+    if k == 26 {
+        crate::port::cells_push(out, 49);
+        crate::port::cells_push(out, 44);
+        return 1;
+    }
+    if k == 27 {
+        crate::port::cells_push(out, 37);
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn li_after(mut out: &mut crate::port::Cells, k: i32) -> i32 {
+    // Context `k` after the pair; answers 0 past the last.
+    if k == 0 {
+        return 1;
+    }
+    if k == 1 {
+        crate::port::cells_push(out, 49);
+        return 1;
+    }
+    if k == 2 {
+        crate::port::cells_push(out, 97);
+        return 1;
+    }
+    if k == 3 {
+        crate::port::cells_push(out, 46);
+        crate::port::cells_push(out, 49);
+        return 1;
+    }
+    if k == 4 {
+        crate::port::cells_push(out, 769);
+        return 1;
+    }
+    if k == 5 {
+        crate::port::cells_push(out, 8221);
+        return 1;
+    }
+    if k == 6 {
+        crate::port::cells_push(out, 32);
+        return 1;
+    }
+    if k == 7 {
+        crate::port::cells_push(out, 40);
+        return 1;
+    }
+    if k == 8 {
+        crate::port::cells_push(out, 1488);
+        return 1;
+    }
+    if k == 9 {
+        crate::port::cells_push(out, 8203);
+        return 1;
+    }
+    if k == 10 {
+        crate::port::cells_push(out, 12290);
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn li_pre(text: &mut crate::port::Cells, at: i32) -> i32 {
+    // `ln-index`'s `pre` at `at`: the ASCII class of the last
+    // character before it that is not a space, -1 for none, -2 for
+    // one that is not printable ASCII.
+    let mut i: i32 = at - 1;
+    while (i >= 0) && (crate::port::cells_at(text, i) == 32) {
+        i -= 1;
+    }
+    if i < 0 {
+        return -1;
+    }
+    let c: i32 = ln_ascii_class(crate::port::cells_at(text, i));
+    if c < 0 {
+        return -2;
+    }
+    return c;
+}
+pub(crate) fn li_fast(text: &mut crate::port::Cells, at: i32) -> i32 {
+    let pre: i32 = li_pre(text, at);
+    return ln_ascii_break(text, at, pre);
+}
+pub(crate) fn li_ascii_differ(lo: i32, hi: i32) -> i32 {
+    // How many fast answers, first characters `lo` to `hi`, differ
+    // from the chain's in some context; the second ranges over all.
+    let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut bad: i32 = 0;
+    let mut c1: i32 = lo;
+    while c1 <= hi {
+        let mut c2: i32 = 32;
+        while c2 <= 126 {
+            let mut k: i32 = 0;
+            while li_before(before, k) == 1 {
+                let mut j: i32 = 0;
+                let mut more: i32 = 1;
+                while more == 1 {
+                    crate::port::cells_drop(text, 0);
+                    let mut q: i32 = 0;
+                    while q < crate::port::cells_len(before) {
+                        crate::port::cells_push(text, crate::port::cells_at(before, q));
+                        q += 1;
+                    }
+                    crate::port::cells_push(text, c1);
+                    crate::port::cells_push(text, c2);
+                    if li_after(text, j) == 0 {
+                        more = 0;
+                    } else {
+                        let at: i32 = crate::port::cells_len(before);
+                        let pre: i32 = li_pre(text, at);
+                        let fast: i32 = ln_ascii_break(text, at, pre);
+                        if fast >= 0 {
+                            if fast != lb_break_between_t(0, text, at) {
+                                bad += 1;
+                            }
+                        }
+                    }
+                    j += 1;
+                }
+                k += 1;
+            }
+            c2 += 1;
+        }
+        c1 += 1;
+    }
+    return bad;
+}
+#[test]
+fn test_ascii_classes_are_lb_class() {
+    let mut cp: i32 = 32;
+    let mut bad: i32 = 0;
+    while cp <= 126 {
+        if ln_ascii_class(cp) != lb_class(cp) {
+            bad += 1;
+        }
+        cp += 1;
+    }
+    crate::port::assert_eq(bad, 0, "every printable ASCII class");
+    crate::port::assert_eq(ln_ascii_class(31), -1, "a control is not");
+    crate::port::assert_eq(ln_ascii_class(127), -1, "nor DEL");
+    crate::port::assert_eq(ln_ascii_class(160), -1, "nor a no-break space");
+}
+#[test]
+fn test_ascii_answers_are_the_chain_letters_and_space() {
+    crate::port::assert_eq(li_ascii_differ(32, 64), 0, "space to @");
+}
+#[test]
+fn test_ascii_answers_are_the_chain_the_rest() {
+    crate::port::assert_eq(li_ascii_differ(65, 126), 0, "A to ~");
+}
+#[test]
+fn test_ascii_answers_ask_where_context_decides() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 40);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 97);
+    crate::port::assert_eq(li_fast(text, 1), 0, "LB14: ( then space holds");
+    crate::port::cells_drop(text, 0);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 97);
+    crate::port::assert_eq(li_fast(text, 1), 1, "LB18: a space breaks");
+    crate::port::cells_drop(text, 0);
+    crate::port::cells_push(text, 8203);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 41);
+    crate::port::assert_eq(li_fast(text, 1), -1, "after a ZW the chain asks");
+    crate::port::cells_drop(text, 0);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 45);
+    crate::port::cells_push(text, 97);
+    crate::port::assert_eq(li_fast(text, 1), 0, "LB20a: a word-initial hyphen");
+    crate::port::cells_drop(text, 0);
+    crate::port::cells_push(text, 49);
+    crate::port::cells_push(text, 47);
+    crate::port::cells_push(text, 50);
+    crate::port::assert_eq(li_fast(text, 1), -1, "LB25 walks back");
+    crate::port::assert_eq(li_fast(text, 2), -1, "the last position is the chain's");
+}

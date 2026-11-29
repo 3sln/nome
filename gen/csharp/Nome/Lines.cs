@@ -83,6 +83,225 @@ public static class Lines {
         }
         return LnAsciiLetter(nome.Port.CellsAt(text, at + 1));
     }
+    public static int LnAsciiClass(int cp) {
+        // `lb-class` of a printable ASCII character (U+0020 to U+007E);
+        // -1 for anything else.
+        if ((cp < 32) || (cp > 126)) {
+            return -1;
+        }
+        if (cp >= 97) {
+            if (cp <= 122) {
+                return Linebreak.LbAl();
+            }
+            if (cp == 123) {
+                return Linebreak.LbOp();
+            }
+            if (cp == 124) {
+                return Linebreak.LbBa();
+            }
+            if (cp == 125) {
+                return Linebreak.LbCl();
+            }
+            return Linebreak.LbAl();
+        }
+        if (cp >= 65) {
+            if (cp <= 90) {
+                return Linebreak.LbAl();
+            }
+            if (cp == 91) {
+                return Linebreak.LbOp();
+            }
+            if (cp == 92) {
+                return Linebreak.LbPr();
+            }
+            if (cp == 93) {
+                return Linebreak.LbCp();
+            }
+            return Linebreak.LbAl();
+        }
+        if (cp >= 48) {
+            if (cp <= 57) {
+                return Linebreak.LbNu();
+            }
+            if ((cp == 58) || (cp == 59)) {
+                return Linebreak.LbIs();
+            }
+            if (cp == 63) {
+                return Linebreak.LbEx();
+            }
+            return Linebreak.LbAl();
+        }
+        if (cp == 32) {
+            return Linebreak.LbSp();
+        }
+        if ((cp == 33) || (cp == 63)) {
+            return Linebreak.LbEx();
+        }
+        if ((cp == 34) || (cp == 39)) {
+            return Linebreak.LbQu();
+        }
+        if ((cp == 36) || (cp == 43)) {
+            return Linebreak.LbPr();
+        }
+        if (cp == 37) {
+            return Linebreak.LbPo();
+        }
+        if (cp == 40) {
+            return Linebreak.LbOp();
+        }
+        if (cp == 41) {
+            return Linebreak.LbCp();
+        }
+        if ((cp == 44) || (cp == 46)) {
+            return Linebreak.LbIs();
+        }
+        if (cp == 45) {
+            return Linebreak.LbHy();
+        }
+        if (cp == 47) {
+            return Linebreak.LbSy();
+        }
+        return Linebreak.LbAl();
+    }
+    internal static int LnPrpo(int c) {
+        if ((c == Linebreak.LbPr()) || (c == Linebreak.LbPo())) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int LnAsciiBreak(nome.Port.Cells text, int at, int pre) {
+        // The untailored answer between `at` and `at + 1` when both are
+        // printable ASCII and it is a function of what this reads, else
+        // -1. `pre` as above. The rules are named as the chain names them;
+        // a class ASCII has none of (ZW, GL, WJ, NS, B2, HL, ID, CM ...)
+        // makes no rule here.
+        if ((at + 1) >= nome.Port.CellsLen(text)) {
+            return -1;
+        }
+        int a = LnAsciiClass(nome.Port.CellsAt(text, at));
+        int b = LnAsciiClass(nome.Port.CellsAt(text, at + 1));
+        if ((a < 0) || (b < 0)) {
+            return -1;
+        }
+        // LB7: x SP.
+        if (b == Linebreak.LbSp()) {
+            return Linebreak.LbNoBreak();
+        }
+        if (a == Linebreak.LbSp()) {
+            // LB8 and LB15a need a ZW or an initial quote before the run.
+            if (pre < -1) {
+                return -1;
+            }
+            // LB13: x CL, CP, EX, SY.
+            if (((b == Linebreak.LbCl()) || (b == Linebreak.LbCp())) || ((b == Linebreak.LbEx()) || (b == Linebreak.LbSy()))) {
+                return Linebreak.LbNoBreak();
+            }
+            // LB14: OP SP* x.
+            if (pre == Linebreak.LbOp()) {
+                return Linebreak.LbNoBreak();
+            }
+            // LB15c and LB15d: SP / IS NU, else x IS.
+            if (b == Linebreak.LbIs()) {
+                return -1;
+            }
+            // LB18: SP /.
+            return Linebreak.LbOpportunity();
+        }
+        // LB13.
+        if (((b == Linebreak.LbCl()) || (b == Linebreak.LbCp())) || ((b == Linebreak.LbEx()) || (b == Linebreak.LbSy()))) {
+            return Linebreak.LbNoBreak();
+        }
+        // LB14 with no space between.
+        if (a == Linebreak.LbOp()) {
+            return Linebreak.LbNoBreak();
+        }
+        // LB15d.
+        if (b == Linebreak.LbIs()) {
+            return Linebreak.LbNoBreak();
+        }
+        // LB19: an ASCII quote is neither initial nor final.
+        if ((a == Linebreak.LbQu()) || (b == Linebreak.LbQu())) {
+            return Linebreak.LbNoBreak();
+        }
+        if (a == Linebreak.LbHy()) {
+            // LB20a and LB21a ask the character before the hyphen.
+            if (at == 0) {
+                if (b == Linebreak.LbAl()) {
+                    return Linebreak.LbNoBreak();
+                }
+            } else {
+                int pc = LnAsciiClass(nome.Port.CellsAt(text, at - 1));
+                if (pc < 0) {
+                    return -1;
+                }
+                if (pc == Linebreak.LbSp()) {
+                    if (b == Linebreak.LbAl()) {
+                        return Linebreak.LbNoBreak();
+                    }
+                }
+            }
+        }
+        // LB21: x BA, x HY.
+        if ((b == Linebreak.LbBa()) || (b == Linebreak.LbHy())) {
+            return Linebreak.LbNoBreak();
+        }
+        // LB23: (AL) x NU, NU x (AL).
+        if ((a == Linebreak.LbAl()) && (b == Linebreak.LbNu())) {
+            return Linebreak.LbNoBreak();
+        }
+        if ((a == Linebreak.LbNu()) && (b == Linebreak.LbAl())) {
+            return Linebreak.LbNoBreak();
+        }
+        // LB24: (PR | PO) x AL, AL x (PR | PO).
+        if ((LnPrpo(a) == 1) && (b == Linebreak.LbAl())) {
+            return Linebreak.LbNoBreak();
+        }
+        if ((a == Linebreak.LbAl()) && (LnPrpo(b) == 1)) {
+            return Linebreak.LbNoBreak();
+        }
+        // LB25.
+        if (LnPrpo(b) == 1) {
+            if (((a == Linebreak.LbCl()) || (a == Linebreak.LbCp())) || ((a == Linebreak.LbSy()) || (a == Linebreak.LbIs()))) {
+                return -1;
+            }
+            if (a == Linebreak.LbNu()) {
+                return Linebreak.LbNoBreak();
+            }
+        }
+        if (LnPrpo(a) == 1) {
+            if (b == Linebreak.LbOp()) {
+                return -1;
+            }
+            if (b == Linebreak.LbNu()) {
+                return Linebreak.LbNoBreak();
+            }
+        }
+        if (b == Linebreak.LbNu()) {
+            if ((a == Linebreak.LbHy()) || ((a == Linebreak.LbIs()) || (a == Linebreak.LbNu()))) {
+                return Linebreak.LbNoBreak();
+            }
+            if (a == Linebreak.LbSy()) {
+                return -1;
+            }
+        }
+        // LB28: AL x AL.
+        if ((a == Linebreak.LbAl()) && (b == Linebreak.LbAl())) {
+            return Linebreak.LbNoBreak();
+        }
+        // LB29: IS x AL.
+        if ((a == Linebreak.LbIs()) && (b == Linebreak.LbAl())) {
+            return Linebreak.LbNoBreak();
+        }
+        // LB30: (AL | NU) x OP, CP x (AL | NU), none of ASCII East Asian.
+        if ((b == Linebreak.LbOp()) && ((a == Linebreak.LbAl()) || (a == Linebreak.LbNu()))) {
+            return Linebreak.LbNoBreak();
+        }
+        if ((a == Linebreak.LbCp()) && ((b == Linebreak.LbAl()) || (b == Linebreak.LbNu()))) {
+            return Linebreak.LbNoBreak();
+        }
+        // LB31.
+        return Linebreak.LbOpportunity();
+    }
     public static int LnIndex(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int tailor) {
         // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
         // 1, or 0 with `lx` empty when the buffer's clusters decrease or
@@ -118,12 +337,32 @@ public static class Lines {
         }
         int at = 0;
         nome.Port.Cells lbmemo = nome.Port.NewCells();
-        Linebreak.LbPrepare(text, lbmemo);
+        int prepared = 0;
+        int pre = -1;
+        // THE CHAIN'S TABLE ONLY WHEN THE CHAIN IS ASKED (D1398).
         while (at < n) {
             if (LnLetterPair(tailor, text, at) == 1) {
                 nome.Port.CellsPush(lx, Linebreak.LbNoBreak());
             } else {
-                nome.Port.CellsPush(lx, Linebreak.LbBreakAtT(tailor, text, lbmemo, at));
+                int answer = -1;
+                if (tailor == 0) {
+                    answer = LnAsciiBreak(text, at, pre);
+                }
+                if (answer < 0) {
+                    if (prepared == 0) {
+                        Linebreak.LbPrepare(text, lbmemo);
+                        prepared = 1;
+                    }
+                    answer = Linebreak.LbBreakAtT(tailor, text, lbmemo, at);
+                }
+                nome.Port.CellsPush(lx, answer);
+            }
+            int cp = nome.Port.CellsAt(text, at);
+            if (cp != 32) {
+                pre = LnAsciiClass(cp);
+                if (pre < 0) {
+                    pre = -2;
+                }
             }
             at += 1;
         }

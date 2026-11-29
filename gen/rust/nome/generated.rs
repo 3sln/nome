@@ -3158,10 +3158,12 @@ pub fn gn_generate(mut style: &mut crate::port::Cells, mut index: &mut crate::po
     while i < cw_el_count(cel) {
         let el: i32 = cw_el_at(cel, i);
         if gn_active_footnote(nodes, t, rows, el) == 1 {
-            if notes == 0 {
-                cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, ps_footnote_call());
-                cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, ps_footnote_marker());
-            }
+            // ONLY A NOTE'S OWN ROWS (B21, D1398): every element
+            // matches the sheet's `::footnote-call`, so `cw-pseudo`
+            // cascaded both pseudo-elements for every element and
+            // each note then scanned all of them for its own.
+            cw_pseudo_at(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, ps_footnote_call(), i);
+            cw_pseudo_at(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, ps_footnote_marker(), i);
             gn_footnote_pseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, call, attrs, cimg, text, pgen, pimg, gcx, el, pg_footnote_call(), ps_footnote_call(), cw_doc_el(cel));
             gn_footnote_pseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, marker, attrs, cimg, text, pgen, pimg, gcx, el, pg_footnote_marker(), ps_footnote_marker(), cw_doc_el(cel));
             notes += 1;

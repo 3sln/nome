@@ -3128,10 +3128,12 @@ public static class Generated {
         while (i < Cascadeloop.CwElCount(cel)) {
             int el = Cascadeloop.CwElAt(cel, i);
             if (GnActiveFootnote(nodes, t, rows, el) == 1) {
-                if (notes == 0) {
-                    Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, Selectors.PsFootnoteCall());
-                    Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, Selectors.PsFootnoteMarker());
-                }
+                // ONLY A NOTE'S OWN ROWS (B21, D1398): every element
+                // matches the sheet's `::footnote-call`, so `cw-pseudo`
+                // cascaded both pseudo-elements for every element and
+                // each note then scanned all of them for its own.
+                Cascadeloop.CwPseudoAt(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, Selectors.PsFootnoteCall(), i);
+                Cascadeloop.CwPseudoAt(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, Selectors.PsFootnoteMarker(), i);
                 GnFootnotePseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, call, attrs, cimg, text, pgen, pimg, gcx, el, Boxtree.PgFootnoteCall(), Selectors.PsFootnoteCall(), Cascadeloop.CwDocEl(cel));
                 GnFootnotePseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, marker, attrs, cimg, text, pgen, pimg, gcx, el, Boxtree.PgFootnoteMarker(), Selectors.PsFootnoteMarker(), Cascadeloop.CwDocEl(cel));
                 notes += 1;
