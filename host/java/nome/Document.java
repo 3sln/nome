@@ -1256,6 +1256,22 @@ public final class Document {
     /// `style` attribute -- and what the last cascade made dropped, the
     /// pseudo-elements' arenas with it (D778). The Go half has why.
     void cascade(nome.Engine e) {
+        cascadeOnce(e);
+        // B24 (D1400): a `style()` container query reads the last cascade's
+        // computed values (`nome.cqstyle`); the Go half has why.
+        for (int round = 0; round < nome.Cq.cqRounds(); round++) {
+            nome.Port.Cells want = nome.Port.newCells();
+            for (nome.StyleSheet s : sheets)
+                if (nome.Cq.cqAny(s.applies) == 1)
+                    nome.Cq.cqStyleWant(want, s.rules, s.src, s.toks, cnames, ctext);
+            if (nome.Port.cellsLen(want) == 0 || nome.Cqstyle.csStyleMeasure(cq, want,
+                    style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4]) == 0)
+                return;
+            cascadeOnce(e);
+        }
+    }
+
+    void cascadeOnce(nome.Engine e) {
         pstyle.clear();
         nome.Port.bytesDrop(utb, 0);
         utText = new byte[0];

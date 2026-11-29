@@ -901,6 +901,17 @@ public final class Gridtemplate {
         }
         return 0;
     }
+    public static int tgAfterSubgrid(nome.Port.Cells toks, int from, int end) {
+        // The token after a subgridded list's `subgrid` keyword.
+        int i = from;
+        while (i < end) {
+            if (tgKind(toks, i) == Csstokens.ctIdent()) {
+                return i + 1;
+            }
+            i += 1;
+        }
+        return end;
+    }
     public static int tgEmit(byte[] b, nome.Port.Cells toks, int from, int end, nome.Port.Cells ctx, int key, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells out, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells pair, nome.Port.Cells tracks, nome.Port.Cells lines) {
         // What a host does with one track-list property: read it and
         // append its record to the arena `out` under `key`, and -- for a
@@ -924,6 +935,37 @@ public final class Gridtemplate {
                 nome.Port.cellsPush(out, 0);
                 nome.Port.cellsPush(out, 0);
                 nome.Port.cellsPush(out, 0);
+                // B24 (D1400): ITS OWN LINE NAMES, `subgrid [a] [b c]`
+                // (9.1's `<line-name-list>`): each bracketed list names the
+                // next of the subgrid's lines from line 1, recorded as a
+                // template's names are, so the subgrid's items find them.
+                // A `repeat()` of names is not read.
+                int i = tgAfterSubgrid(toks, from, end);
+                while (i < end) {
+                    int kind = tgKind(toks, i);
+                    if (kind == Csstokens.ctLbracket()) {
+                        i = tgNames(b, toks, i, end, names, text, tracks, lines);
+                        nome.Port.cellsPush(tracks, 0);
+                        nome.Port.cellsPush(tracks, 0);
+                        nome.Port.cellsPush(tracks, 0);
+                        nome.Port.cellsPush(tracks, 0);
+                    } else {
+                        i += 1;
+                    }
+                }
+                if (nome.Port.cellsLen(lines) > 0) {
+                    int snk = tgNamesKey(key, 0);
+                    int slc = 0;
+                    if (key < 0) {
+                        snk = tgNamesKey(-1 - key, 1);
+                    }
+                    nome.Port.cellsPush(out, snk);
+                    nome.Port.cellsPush(out, nome.Port.cellsLen(lines) / 4);
+                    while (slc < nome.Port.cellsLen(lines)) {
+                        nome.Port.cellsPush(out, nome.Port.cellsAt(lines, slc));
+                        slc += 1;
+                    }
+                }
                 return 0;
             }
         }

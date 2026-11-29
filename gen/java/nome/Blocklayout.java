@@ -4080,6 +4080,20 @@ public final class Blocklayout {
         if (hyp < lo) {
             hyp = lo;
         }
+        // B24 (D1400): A COLLAPSED ITEM IS A STRUT (css-flexbox-1 4.4)
+        // along the block axis too: no main size, nothing to flex, no
+        // edges or margins in the line's sums; its width still counts
+        // across.
+        if (Aspectratio.arCollapsed(model, kb) == 1) {
+            if (push == 1) {
+                int z = 0;
+                while (z < 7) {
+                    nome.Port.cellsPush(cands, 0);
+                    z += 1;
+                }
+            }
+            return 0;
+        }
         if (push == 1) {
             nome.Port.cellsPush(cands, base);
             nome.Port.cellsPush(cands, hyp);
@@ -4090,6 +4104,14 @@ public final class Blocklayout {
             nome.Port.cellsPush(cands, extra);
         }
         return hyp + extra;
+    }
+    public static int blColOuter(nome.Port.Cells frags, nome.Port.Cells model, int f) {
+        // A column item's outer height: nought for a strut (B24, D1400).
+        int kb = Fragment.frAt(frags, f, Fragment.ffBox());
+        if (Aspectratio.arCollapsed(model, kb) == 1) {
+            return 0;
+        }
+        return Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blMargin(bmAt(model, kb, bmMarginBlockStart())) + blMargin(bmAt(model, kb, bmMarginBlockEnd())));
     }
     public static int blColLineEnd(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells facts, int box, nome.Port.Cells kidbuf, int kmark, int count, int ls, int gap, int wrap, int definite, int content) {
         // Where the line starting at item `ls` ends (D972): every item when
@@ -4140,8 +4162,7 @@ public final class Blocklayout {
         int at = ls;
         while (at < le) {
             int f = nome.Port.cellsAt(kidbuf, kmark + (at * 3));
-            int kb = Fragment.frAt(frags, f, Fragment.ffBox());
-            sum += Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blMargin(bmAt(model, kb, bmMarginBlockStart())) + blMargin(bmAt(model, kb, bmMarginBlockEnd())));
+            sum += blColOuter(frags, model, f);
             if (at > ls) {
                 sum += gap;
             }
@@ -4177,7 +4198,11 @@ public final class Blocklayout {
         while (r < m) {
             int fr = nome.Port.cellsAt(kidbuf, kmark + ((ls + r) * 3));
             int kr = Fragment.frAt(frags, fr, Fragment.ffBox());
-            nome.Port.cellsSet(frags, (fr * Fragment.frStride()) + Fragment.ffBlockSize(), nome.Port.cellsAt(kidbuf, wat + r) + (bmAt(model, kr, bmEdgesBlockStart()) + bmAt(model, kr, bmEdgesBlockEnd())));
+            if (Aspectratio.arCollapsed(model, kr) == 1) {
+                nome.Port.cellsSet(frags, (fr * Fragment.frStride()) + Fragment.ffBlockSize(), 0);
+            } else {
+                nome.Port.cellsSet(frags, (fr * Fragment.frStride()) + Fragment.ffBlockSize(), nome.Port.cellsAt(kidbuf, wat + r) + (bmAt(model, kr, bmEdgesBlockStart()) + bmAt(model, kr, bmEdgesBlockEnd())));
+            }
             r += 1;
         }
         nome.Port.cellsDrop(kidbuf, wat);
@@ -4191,10 +4216,11 @@ public final class Blocklayout {
             int kb = Fragment.frAt(frags, f, Fragment.ffBox());
             int ms = bmAt(model, kb, bmMarginBlockStart());
             int me = bmAt(model, kb, bmMarginBlockEnd());
-            int outer = Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blMargin(ms) + blMargin(me));
+            int outer = blColOuter(frags, model, f);
+            int strut = Aspectratio.arCollapsed(model, kb);
             nome.Port.cellsPush(cands, outer);
-            nome.Port.cellsPush(cands, Sizing.szIsAuto(ms));
-            nome.Port.cellsPush(cands, Sizing.szIsAuto(me));
+            nome.Port.cellsPush(cands, Sizing.szIsAuto(ms) * (1 - strut));
+            nome.Port.cellsPush(cands, Sizing.szIsAuto(me) * (1 - strut));
             total += outer;
             i += 1;
         }
@@ -4212,7 +4238,7 @@ public final class Blocklayout {
         }
         while (j < m) {
             int fm = nome.Port.cellsAt(kidbuf, kmark + ((ls + j) * 3));
-            int lead = blMargin(bmAt(model, Fragment.frAt(frags, fm, Fragment.ffBox()), bmMarginBlockStart()));
+            int lead = blMargin(bmAt(model, Fragment.frAt(frags, fm, Fragment.ffBox()), bmMarginBlockStart())) * (1 - Aspectratio.arCollapsed(model, Fragment.frAt(frags, fm, Fragment.ffBox())));
             int rel = Flexmain.mnBox(cands, line, justify, j) + (lead + (gap * j));
             int down = ebs + rel;
             // `column-reverse` mirrors the column the same way.

@@ -15,6 +15,7 @@ package nome
 import (
 	"nome/computed"
 	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/custom"
 	"nome/dom"
 	"nome/grammar"
@@ -265,9 +266,21 @@ func ResolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 		// `font-size`, whose writer is read as the size it inherits.
 		writer := at
 		if custom.CpIsCustom(row) != 1 && row != props.PropFontSize() {
-			if key, lone := loneRegisteredLength(cnames, ctext, raw); lone {
-				if v := value(at, key, depth+1); !v.Initial {
-					writer = v.At
+			// B24 (D1400): or any value whose every `var()` is such a
+			// property with one writer, its own tokens holding no unit a
+			// writer changes.
+			if keys, ok := registeredLengths(cnames, ctext, raw); ok {
+				w := int32(-1)
+				for _, key := range keys {
+					v := value(at, key, depth+1)
+					if v.Initial || (w >= 0 && v.At != w) {
+						w = -1
+						break
+					}
+					w = v.At
+				}
+				if w >= 0 {
+					writer = w
 				}
 			}
 		}
@@ -298,39 +311,57 @@ func ResolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 	return value
 }
 
-// loneRegisteredLength answers the key of the custom property a
-// declaration's whole text is one `var()` of, when that property is
-// registered `<length>` or `<length-percentage>` (B24).
-func loneRegisteredLength(cnames, ctext *port.Cells, raw string) (int32, bool) {
+// registeredLengths answers the keys of the custom properties a
+// declaration's `var()`s name, when every one is registered `<length>` or
+// `<length-percentage>` and the tokens outside them hold no unit whose worth
+// is the writer's -- a font-relative one of the element's own font or a
+// container unit (B24, D1394; D1400 beyond the lone `var()`).
+func registeredLengths(cnames, ctext *port.Cells, raw string) ([]int32, bool) {
 	b := []byte(raw)
 	toks := port.NewCells()
 	csstokens.CssTokenize(toks, b)
 	n := port.CellsLen(toks)
-	j := custom.VarAt(b, toks, 0, n)
-	if j < 0 {
-		return 0, false
-	}
-	shut := custom.VarFallbackEnd(toks, j, n)
-	arg := custom.VarArg(toks, j, n)
-	if arg < 0 {
-		return 0, false
-	}
-	for k := int32(0); k < n; k += 3 {
-		if (k < j || k > shut) && port.CellsAt(toks, k) != csstokens.CtWhitespace() {
-			return 0, false
+	var keys []int32
+	for k := int32(0); k < n; {
+		j := custom.VarAt(b, toks, k, n)
+		stop := n
+		if j >= 0 {
+			stop = j
 		}
+		for ; k < stop; k += 3 {
+			if port.CellsAt(toks, k) != csstokens.CtDimension() {
+				continue
+			}
+			kind := cssvalues.DimKindOf(b, toks, k)
+			if cssvalues.IsCq(kind) == 1 || kind == cssvalues.LkEm() ||
+				kind == cssvalues.LkEx() || kind == cssvalues.LkCh() ||
+				kind == cssvalues.LkCap() || kind == cssvalues.LkIc() ||
+				kind == cssvalues.LkLh() {
+				return nil, false
+			}
+		}
+		if j < 0 {
+			break
+		}
+		shut := custom.VarFallbackEnd(toks, j, n)
+		arg := custom.VarArg(toks, j, n)
+		if arg < 0 {
+			return nil, false
+		}
+		at := port.CellsAt(toks, arg+1)
+		i := custom.CnFind(cnames, ctext, b, at, at+port.CellsAt(toks, arg+2))
+		if i < 0 {
+			return nil, false
+		}
+		key := custom.CpKey(i)
+		ty := custom.CnSyntaxType(cnames, ctext, key)
+		if ty != grammar.ApiTyLength() && ty != grammar.ApiTyLengthPercentage() {
+			return nil, false
+		}
+		keys = append(keys, key)
+		k = shut + 3
 	}
-	at := port.CellsAt(toks, arg+1)
-	i := custom.CnFind(cnames, ctext, b, at, at+port.CellsAt(toks, arg+2))
-	if i < 0 {
-		return 0, false
-	}
-	key := custom.CpKey(i)
-	ty := custom.CnSyntaxType(cnames, ctext, key)
-	if ty != grammar.ApiTyLength() && ty != grammar.ApiTyLengthPercentage() {
-		return 0, false
-	}
-	return key, true
+	return keys, len(keys) > 0
 }
 
 // coerced is a registered custom property's COMPUTED value.

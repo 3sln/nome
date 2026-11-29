@@ -2677,6 +2677,20 @@
 ]
 },
 {
+"in": "color(srgb calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0 0 / 0.51)",
+"want": [
+"color(srgb 0.6 0 0 / 0.51)"
+],
+"cq": 1000
+},
+{
+"in": "color(srgb calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0 0 / 0.52)",
+"want": [
+"color(srgb 0.4 0 0 / 0.52)"
+],
+"cq": 100
+},
+{
 "in": "color-mix(in hsl, hsl(120deg 10% 20%), hsl(30deg 30% 40%))",
 "want": [
 "color(srgb 0.33 0.36 0.24)"
@@ -31913,6 +31927,20 @@
 ]
 },
 {
+"in": "hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 51%)",
+"want": [
+"rgba(191, 191, 0, 0.51)"
+],
+"cq": 1000
+},
+{
+"in": "hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 52%)",
+"want": [
+"rgba(191, 128, 0, 0.52)"
+],
+"cq": 100
+},
+{
 "in": "hwb(120 30% 50%)",
 "want": [
 "rgb(77, 128, 77)"
@@ -32319,6 +32347,20 @@
 "want": [
 "rgba(77, 128, 77, 0.85)"
 ]
+},
+{
+"in": "hwb(calc(110deg + (sign(2cqw - 10px) * 10deg)) 30 50 / 51%)",
+"want": [
+"rgba(77, 128, 77, 0.51)"
+],
+"cq": 1000
+},
+{
+"in": "hwb(calc(110deg + (sign(2cqw - 10px) * 10deg)) 30 50 / 52%)",
+"want": [
+"rgba(94, 128, 77, 0.52)"
+],
+"cq": 100
 },
 {
 "in": "lab(0 0 0)",
@@ -33087,6 +33129,62 @@
 "want": [
 "oklch(0.6 0.3 50 / 0.6)"
 ]
+},
+{
+"in": "lab(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.51)",
+"want": [
+"lab(60 30 50 / 0.51)"
+],
+"cq": 1000
+},
+{
+"in": "oklab(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 0.5 / 0.51)",
+"want": [
+"oklab(0.6 0.3 0.5 / 0.51)"
+],
+"cq": 1000
+},
+{
+"in": "lch(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.51)",
+"want": [
+"lch(60 30 50 / 0.51)"
+],
+"cq": 1000
+},
+{
+"in": "oklch(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 50 / 0.51)",
+"want": [
+"oklch(0.6 0.3 50 / 0.51)"
+],
+"cq": 1000
+},
+{
+"in": "lab(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.52)",
+"want": [
+"lab(40 30 50 / 0.52)"
+],
+"cq": 100
+},
+{
+"in": "oklab(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 0.5 / 0.52)",
+"want": [
+"oklab(0.4 0.3 0.5 / 0.52)"
+],
+"cq": 100
+},
+{
+"in": "lch(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.52)",
+"want": [
+"lch(40 30 50 / 0.52)"
+],
+"cq": 100
+},
+{
+"in": "oklch(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 50 / 0.52)",
+"want": [
+"oklch(0.4 0.3 50 / 0.52)"
+],
+"cq": 100
 },
 {
 "in": "/**/transparent",
@@ -52057,6 +52155,20 @@
 ]
 },
 {
+"in": "rgba(calc(50% + (sign(2cqw - 10px) * 10%)), 0%, 0%, 51%)",
+"want": [
+"rgba(153, 0, 0, 0.51)"
+],
+"cq": 1000
+},
+{
+"in": "rgba(calc(50% + (sign(2cqw - 10px) * 10%)), 0%, 0%, 52%)",
+"want": [
+"rgba(102, 0, 0, 0.52)"
+],
+"cq": 100
+},
+{
 "in": "#234",
 "want": [
 "rgb(34, 51, 68)"
@@ -52124,104 +52236,6 @@
 }
 ],
 "deferred": {
-"a container unit, which needs P2.19": [
-{
-"in": "color(srgb calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0 0 / 0.51)",
-"want": [
-"color(srgb 0.6 0 0 / 0.51)"
-]
-},
-{
-"in": "color(srgb calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0 0 / 0.52)",
-"want": [
-"color(srgb 0.4 0 0 / 0.52)"
-]
-},
-{
-"in": "hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 51%)",
-"want": [
-"rgba(191, 191, 0, 0.51)"
-]
-},
-{
-"in": "hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 52%)",
-"want": [
-"rgba(191, 128, 0, 0.52)"
-]
-},
-{
-"in": "hwb(calc(110deg + (sign(2cqw - 10px) * 10deg)) 30 50 / 51%)",
-"want": [
-"rgba(77, 128, 77, 0.51)"
-]
-},
-{
-"in": "hwb(calc(110deg + (sign(2cqw - 10px) * 10deg)) 30 50 / 52%)",
-"want": [
-"rgba(94, 128, 77, 0.52)"
-]
-},
-{
-"in": "lab(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.51)",
-"want": [
-"lab(60 30 50 / 0.51)"
-]
-},
-{
-"in": "oklab(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 0.5 / 0.51)",
-"want": [
-"oklab(0.6 0.3 0.5 / 0.51)"
-]
-},
-{
-"in": "lch(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.51)",
-"want": [
-"lch(60 30 50 / 0.51)"
-]
-},
-{
-"in": "oklch(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 50 / 0.51)",
-"want": [
-"oklch(0.6 0.3 50 / 0.51)"
-]
-},
-{
-"in": "lab(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.52)",
-"want": [
-"lab(40 30 50 / 0.52)"
-]
-},
-{
-"in": "oklab(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 0.5 / 0.52)",
-"want": [
-"oklab(0.4 0.3 0.5 / 0.52)"
-]
-},
-{
-"in": "lch(calc(50 + (sign(2cqw - 10px) * 10)) 30 50 / 0.52)",
-"want": [
-"lch(40 30 50 / 0.52)"
-]
-},
-{
-"in": "oklch(calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0.3 50 / 0.52)",
-"want": [
-"oklch(0.4 0.3 50 / 0.52)"
-]
-},
-{
-"in": "rgba(calc(50% + (sign(2cqw - 10px) * 10%)), 0%, 0%, 51%)",
-"want": [
-"rgba(153, 0, 0, 0.51)"
-]
-},
-{
-"in": "rgba(calc(50% + (sign(2cqw - 10px) * 10%)), 0%, 0%, 52%)",
-"want": [
-"rgba(102, 0, 0, 0.52)"
-]
-}
-],
 "`currentcolor`, whose answer is the inherited colour -- asked of a document in `bb absolute`": [
 {
 "in": "currentColor",

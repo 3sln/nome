@@ -58,6 +58,15 @@ public final class Cq {
         }
         return n;
     }
+    public static int cqStyleStart(nome.Port.Cells cq) {
+        // B24 (D1400): where the table's section of computed values
+        // (`nome.cqstyle`) starts, or -1 when it has none. It is always the
+        // table's last part.
+        if (nome.Port.cellsLen(cq) < cqHead()) {
+            return -1;
+        }
+        return nome.Port.cellsAt(cq, 4);
+    }
     public static int cqEdge(nome.Port.Cells frags, int at, int k) {
         // One physical padding-or-border cell, nought where a synthetic
         // fragment has none (-1).
@@ -83,6 +92,7 @@ public final class Cq {
         nome.Port.cellsPush(next, vw);
         nome.Port.cellsPush(next, vh);
         nome.Port.cellsPush(next, nn);
+        nome.Port.cellsPush(next, -1);
         while (i < (nn * cqStride())) {
             nome.Port.cellsPush(next, 0);
             i += 1;
@@ -169,6 +179,17 @@ public final class Cq {
         while (k < nome.Port.cellsLen(names)) {
             nome.Port.cellsPush(next, nome.Port.cellsAt(names, k));
             k += 1;
+        }
+        // B24 (D1400): `nome.cqstyle`'s section of computed values is the
+        // cascade's, not the layout's, and is carried over as it was.
+        int sold = cqStyleStart(cq);
+        if (sold >= 0) {
+            int k2 = sold;
+            nome.Port.cellsSet(next, 4, nome.Port.cellsLen(next));
+            while (k2 < nome.Port.cellsLen(cq)) {
+                nome.Port.cellsPush(next, nome.Port.cellsAt(cq, k2));
+                k2 += 1;
+            }
         }
         // AND WHETHER ANYTHING MOVED.
         int same = 1;
@@ -279,6 +300,464 @@ public final class Cq {
         }
         return -1;
     }
+    public static int cqNormHash(byte[] t, int from, int to, int fld) {
+        // `t[from, to)` as one number, white space runs folded to one
+        // space and trimmed, ASCII letters folded where `fld` is 1. Never
+        // 0, which is the guaranteed-invalid value's.
+        long h = (long) 1469598103;
+        int j = from;
+        int any = 0;
+        int pend = 0;
+        while (j < to) {
+            int c = nome.Port.blobU8(t, j);
+            if (Usedtext.utCqSpace(c) == 1) {
+                if (any == 1) {
+                    pend = 1;
+                }
+            } else {
+                if (pend == 1) {
+                    h = (h * ((long) 16777619)) + ((long) 32);
+                    pend = 0;
+                }
+                if (fld == 1) {
+                    c = Usedtext.utCqFold(c);
+                }
+                any = 1;
+                h = (h * ((long) 16777619)) + ((long) c);
+            }
+            j += 1;
+        }
+        int v = (int) (h ^ (h >>> 32));
+        if (v == 0) {
+            return 1;
+        }
+        return v;
+    }
+    public static int cqNameFold(byte[] t, int at, int n) {
+        // 1 for a standard property's name, compared case-insensitively;
+        // 0 for a custom property's (`--` first), compared as it is.
+        if (n >= 2) {
+            if ((nome.Port.blobU8(t, at) == 45) && (nome.Port.blobU8(t, at + 1) == 45)) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    public static int cqFnIs(byte[] b, nome.Port.Cells toks, int i, int which) {
+        // Is the function token at `i` `style(` (0) or `scroll-state(` (1)?
+        if (nome.Port.cellsAt(toks, i) != Csstokens.ctFunction()) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(toks, i + 1);
+        int n = nome.Port.cellsAt(toks, i + 2);
+        nome.Port.Cells w = nome.Port.newCells();
+        if (which == 0) {
+            nome.Port.cellsPush(w, 115);
+            nome.Port.cellsPush(w, 116);
+            nome.Port.cellsPush(w, 121);
+            nome.Port.cellsPush(w, 108);
+            nome.Port.cellsPush(w, 101);
+            nome.Port.cellsPush(w, 40);
+        } else {
+            nome.Port.cellsPush(w, 115);
+            nome.Port.cellsPush(w, 99);
+            nome.Port.cellsPush(w, 114);
+            nome.Port.cellsPush(w, 111);
+            nome.Port.cellsPush(w, 108);
+            nome.Port.cellsPush(w, 108);
+            nome.Port.cellsPush(w, 45);
+            nome.Port.cellsPush(w, 115);
+            nome.Port.cellsPush(w, 116);
+            nome.Port.cellsPush(w, 97);
+            nome.Port.cellsPush(w, 116);
+            nome.Port.cellsPush(w, 101);
+            nome.Port.cellsPush(w, 40);
+        }
+        if (n != nome.Port.cellsLen(w)) {
+            return 0;
+        }
+        int k = 0;
+        while (k < n) {
+            if (Usedtext.utCqFold(nome.Port.blobU8(b, at + k)) != nome.Port.cellsAt(w, k)) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int cqWord(byte[] b, nome.Port.Cells toks, int i) {
+        // An ident `and` (1), `or` (2) or `not` (3); 0 for anything else.
+        if (nome.Port.cellsAt(toks, i) != Csstokens.ctIdent()) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(toks, i + 1);
+        int n = nome.Port.cellsAt(toks, i + 2);
+        if (cqIsNot(b, toks, i) == 1) {
+            return 3;
+        }
+        if (n == 2) {
+            if ((Usedtext.utCqFold(nome.Port.blobU8(b, at)) == 111) && (Usedtext.utCqFold(nome.Port.blobU8(b, at + 1)) == 114)) {
+                return 2;
+            }
+        }
+        if (n == 3) {
+            if ((Usedtext.utCqFold(nome.Port.blobU8(b, at)) == 97) && ((Usedtext.utCqFold(nome.Port.blobU8(b, at + 1)) == 110) && (Usedtext.utCqFold(nome.Port.blobU8(b, at + 2)) == 100))) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int cqClose(nome.Port.Cells toks, int i, int to) {
+        // The `)` that closes the function or `(` token at `i`, or `to`.
+        int depth = 0;
+        int j = i;
+        while (j < to) {
+            int k = nome.Port.cellsAt(toks, j);
+            if ((k == Csstokens.ctFunction()) || (k == Csstokens.ctLparen())) {
+                depth += 1;
+            }
+            if (k == Csstokens.ctRparen()) {
+                depth -= 1;
+                if (depth == 0) {
+                    return j;
+                }
+            }
+            j += 3;
+        }
+        return to;
+    }
+    public static int cqPreludeKinds(byte[] b, nome.Port.Cells toks, int from, int to) {
+        // What a `@container` condition asks: 1 if it holds a `style()`
+        // query, 2 a `scroll-state()` one, 4 a size feature -- a `(` outside
+        // `style()` whose first token is no `(`, function or `not`, so
+        // `(width > 1px)` and `(200px < width)` alike.
+        int kinds = 0;
+        int j = from;
+        int inside = -1;
+        while (j < to) {
+            if ((inside >= 0) && (j > inside)) {
+                inside = -1;
+            }
+            if (cqFnIs(b, toks, j, 0) == 1) {
+                kinds |= 1;
+                if (inside < 0) {
+                    inside = cqClose(toks, j, to);
+                }
+            }
+            if (cqFnIs(b, toks, j, 1) == 1) {
+                kinds |= 2;
+            }
+            if ((inside < 0) && (nome.Port.cellsAt(toks, j) == Csstokens.ctLparen())) {
+                int k = cqSkip(toks, j + 3, to);
+                if (k < to) {
+                    if (((nome.Port.cellsAt(toks, k) != Csstokens.ctLparen()) && (nome.Port.cellsAt(toks, k) != Csstokens.ctFunction())) && (cqWord(b, toks, k) != 3)) {
+                        kinds |= 4;
+                    }
+                }
+            }
+            j += 3;
+        }
+        return kinds;
+    }
+    public static int cqStyleWant(nome.Port.Cells want, nome.Port.Cells rules, byte[] b, nome.Port.Cells toks, nome.Port.Cells cnames, nome.Port.Cells ctext) {
+        // Every property a sheet's `style()` queries name, onto `want` as
+        // pairs -- the name's hash (`cq-norm-hash`) and the property's key
+        // (a row, or `cp-key` for a custom property) -- each once. A
+        // feature's name is an ident just inside `style(` or a `(` within
+        // it and followed by `:` or `)`. A custom property nothing declares
+        // has no key and is left out: its value is the guaranteed-invalid
+        // one wherever it is asked. Answers how many pairs it added.
+        int nr = Sheet.ruleCount(rules);
+        int added = 0;
+        int r = 1;
+        while (r < nr) {
+            if (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkAt()) {
+                if (Sheet.atIsContainer(b, toks, Sheet.ruleAt(rules, r, Sheet.rfName())) == 1) {
+                    int to = Sheet.ruleAt(rules, r, Sheet.rfPreludeEnd());
+                    int j = Sheet.ruleAt(rules, r, Sheet.rfPrelude());
+                    int inside = -1;
+                    int prev = -1;
+                    while (j < to) {
+                        if ((inside >= 0) && (j > inside)) {
+                            inside = -1;
+                        }
+                        if ((inside < 0) && (cqFnIs(b, toks, j, 0) == 1)) {
+                            inside = cqClose(toks, j, to);
+                        }
+                        if ((inside >= 0) && ((prev >= 0) && (nome.Port.cellsAt(toks, j) == Csstokens.ctIdent()))) {
+                            if ((nome.Port.cellsAt(toks, prev) == Csstokens.ctFunction()) || (nome.Port.cellsAt(toks, prev) == Csstokens.ctLparen())) {
+                                if (cqWord(b, toks, j) == 0) {
+                                    int nx = cqSkip(toks, j + 3, to);
+                                    if (nx < to) {
+                                        if ((nome.Port.cellsAt(toks, nx) == Csstokens.ctColon()) || (nome.Port.cellsAt(toks, nx) == Csstokens.ctRparen())) {
+                                            int at = nome.Port.cellsAt(toks, j + 1);
+                                            int n = nome.Port.cellsAt(toks, j + 2);
+                                            int fld = cqNameFold(b, at, n);
+                                            int h = cqNormHash(b, at, at + n, fld);
+                                            int key = -1;
+                                            if (fld == 0) {
+                                                int ci = Custom.cnFind(cnames, ctext, b, at, at + n);
+                                                if (ci >= 0) {
+                                                    key = Custom.cpKey(ci);
+                                                }
+                                            } else {
+                                                int prow = Propname.propertyOf(b, toks, j);
+                                                if (prow >= 0) {
+                                                    key = prow;
+                                                }
+                                            }
+                                            if (key != -1) {
+                                                int seen = 0;
+                                                int q = 0;
+                                                while (q < nome.Port.cellsLen(want)) {
+                                                    if (nome.Port.cellsAt(want, q + 1) == key) {
+                                                        seen = 1;
+                                                    }
+                                                    q += 2;
+                                                }
+                                                if (seen == 0) {
+                                                    nome.Port.cellsPush(want, h);
+                                                    nome.Port.cellsPush(want, key);
+                                                    added += 1;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if ((nome.Port.cellsAt(toks, j) != Csstokens.ctWhitespace()) && (nome.Port.cellsAt(toks, j) != Csstokens.ctComment())) {
+                            prev = j;
+                        }
+                        j += 3;
+                    }
+                }
+            }
+            r += 1;
+        }
+        return added;
+    }
+    public static int cqSqRow(nome.Port.Cells cq, int el) {
+        // Where node `el`'s row of the style section starts, or -1.
+        int s = cqStyleStart(cq);
+        if (s < 0) {
+            return -1;
+        }
+        int nw = nome.Port.cellsAt(cq, s);
+        int nn = nome.Port.cellsAt(cq, s + 1);
+        if ((el < 0) || (el >= nn)) {
+            return -1;
+        }
+        return ((s + 2) + (nw * 2)) + (el * (nw + 2));
+    }
+    public static int cqStyleContainer(nome.Port.Cells cq, nome.Port.Cells nodes, int el, int named, int name) {
+        // `el`'s style container: its parent, or the nearest ancestor whose
+        // `container-name` lists the name. Its node, or -1.
+        int s = cqStyleStart(cq);
+        int a = Dom.nodeAt(nodes, el, Dom.nfParent());
+        if (s < 0) {
+            return -1;
+        }
+        int nw = nome.Port.cellsAt(cq, s);
+        while (a >= 0) {
+            int row = cqSqRow(cq, a);
+            if (row >= 0) {
+                if (named == 0) {
+                    return a;
+                }
+                int nf = s + nome.Port.cellsAt(cq, row + nw);
+                int nc = nome.Port.cellsAt(cq, (row + nw) + 1);
+                int k = 0;
+                while (k < nc) {
+                    if (nome.Port.cellsAt(cq, nf + k) == name) {
+                        return a;
+                    }
+                    k += 1;
+                }
+            }
+            a = Dom.nodeAt(nodes, a, Dom.nfParent());
+        }
+        return -1;
+    }
+    public static int cqTv(int v) {
+        // `nome.media`'s truth value as this file's: 1 true, 0 false, 2 unknown.
+        if (v == Media.tvTrue()) {
+            return 1;
+        }
+        if (v == Media.tvFalse()) {
+            return 0;
+        }
+        return 2;
+    }
+    public static int cqAnd3(int a, int b) {
+        if ((a == 0) || (b == 0)) {
+            return 0;
+        }
+        if ((a == 2) || (b == 2)) {
+            return 2;
+        }
+        return 1;
+    }
+    public static int cqOr3(int a, int b) {
+        if ((a == 1) || (b == 1)) {
+            return 1;
+        }
+        if ((a == 2) || (b == 2)) {
+            return 2;
+        }
+        return 0;
+    }
+    public static int cqFeature(nome.Port.Cells cq, byte[] b, nome.Port.Cells toks, int i, int to, int c) {
+        // A `<style-feature>` from token `i`: `name: value`, true when the
+        // container's computed value is the value, or a lone `name`, true
+        // when it is not the property's initial value (css-conditional-5
+        // 9.3). A value holding `var()` is not resolved here: unknown.
+        int s = cqStyleStart(cq);
+        int row = cqSqRow(cq, c);
+        int at = nome.Port.cellsAt(toks, i + 1);
+        int n = nome.Port.cellsAt(toks, i + 2);
+        int fld = cqNameFold(b, at, n);
+        int h = cqNormHash(b, at, at + n, fld);
+        int w = -1;
+        int q = 0;
+        if ((s < 0) || (row < 0)) {
+            return 0;
+        }
+        int nw = nome.Port.cellsAt(cq, s);
+        while (q < nw) {
+            if (nome.Port.cellsAt(cq, (s + 2) + (q * 2)) == h) {
+                w = q;
+            }
+            q += 1;
+        }
+        if (w < 0) {
+            if (fld == 0) {
+                return 0;
+            }
+            return 2;
+        }
+        int have = nome.Port.cellsAt(cq, row + w);
+        int init = nome.Port.cellsAt(cq, (s + 3) + (w * 2));
+        int j = cqSkip(toks, i + 3, to);
+        if (j >= to) {
+            if (have != init) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (nome.Port.cellsAt(toks, j) != Csstokens.ctColon()) {
+            return 2;
+        }
+        int k = j + 3;
+        int last = -1;
+        while (k < to) {
+            if (nome.Port.cellsAt(toks, k) == Csstokens.ctFunction()) {
+                int fa = nome.Port.cellsAt(toks, k + 1);
+                if (nome.Port.cellsAt(toks, k + 2) == 4) {
+                    if ((Usedtext.utCqFold(nome.Port.blobU8(b, fa)) == 118) && ((Usedtext.utCqFold(nome.Port.blobU8(b, fa + 1)) == 97) && (Usedtext.utCqFold(nome.Port.blobU8(b, fa + 2)) == 114))) {
+                        return 2;
+                    }
+                }
+            }
+            if ((nome.Port.cellsAt(toks, k) != Csstokens.ctWhitespace()) && (nome.Port.cellsAt(toks, k) != Csstokens.ctComment())) {
+                last = k;
+            }
+            k += 3;
+        }
+        int vfrom = nome.Port.cellsAt(toks, j + 1) + nome.Port.cellsAt(toks, j + 2);
+        int vto = vfrom;
+        if (last >= 0) {
+            vto = nome.Port.cellsAt(toks, last + 1) + nome.Port.cellsAt(toks, last + 2);
+        }
+        if (have == cqNormHash(b, vfrom, vto, fld)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int cqTerm(nome.Port.Cells cq, byte[] b, nome.Port.Cells toks, int i, int to, int c, nome.Port.Cells medium, nome.Port.Cells ctx, int style) {
+        // One `<query-in-parens>` (`style` 0) or `<style-in-parens>` (1)
+        // at token `i`. Anything else is `<general-enclosed>`: unknown.
+        if (i >= to) {
+            return 2;
+        }
+        int j = cqClose(toks, i, to);
+        if (nome.Port.cellsAt(toks, i) == Csstokens.ctLparen()) {
+            if (style == 1) {
+                return cqCond(cq, b, toks, i + 3, j, c, medium, ctx, 1);
+            }
+            int k = cqSkip(toks, i + 3, j);
+            if (k < j) {
+                if (((nome.Port.cellsAt(toks, k) == Csstokens.ctLparen()) || (nome.Port.cellsAt(toks, k) == Csstokens.ctFunction())) || (cqWord(b, toks, k) == 3)) {
+                    return cqCond(cq, b, toks, i + 3, j, c, medium, ctx, 0);
+                }
+            }
+            // A size feature: `nome.media`'s, against the container.
+            nome.Port.Cells prog = nome.Port.newCells();
+            nome.Port.Cells stack = nome.Port.newCells();
+            int end = j + 3;
+            if (nome.Port.cellsLen(medium) == 0) {
+                return 2;
+            }
+            if (Media.parseMedia(prog, nome.Port.newCells(), nome.Port.newCells(), b, toks, i, end) == 0) {
+                return 2;
+            }
+            return cqTv(Media.evalMedia(stack, prog, medium, ctx));
+        }
+        if ((style == 0) && (cqFnIs(b, toks, i, 0) == 1)) {
+            return cqCond(cq, b, toks, i + 3, j, c, medium, ctx, 1);
+        }
+        return 2;
+    }
+    public static int cqCond(nome.Port.Cells cq, byte[] b, nome.Port.Cells toks, int from, int to, int c, nome.Port.Cells medium, nome.Port.Cells ctx, int style) {
+        // A `<container-condition>` (`style` 0) or `<style-query>` (1) over
+        // tokens `from` to `to`, in three values: `not`, or terms joined by
+        // one of `and` and `or`; a style query may be one feature.
+        int i = cqSkip(toks, from, to);
+        if (i >= to) {
+            return 2;
+        }
+        if ((style == 1) && ((nome.Port.cellsAt(toks, i) == Csstokens.ctIdent()) && (cqWord(b, toks, i) == 0))) {
+            return cqFeature(cq, b, toks, i, to, c);
+        }
+        if (cqWord(b, toks, i) == 3) {
+            int nt = cqSkip(toks, i + 3, to);
+            int nv = cqTerm(cq, b, toks, nt, to, c, medium, ctx, style);
+            int nshut = cqClose(toks, nt, to);
+            int after = cqSkip(toks, nshut + 3, to);
+            if (after < to) {
+                return 2;
+            }
+            if (nv == 2) {
+                return 2;
+            }
+            return 1 - nv;
+        }
+        int v = cqTerm(cq, b, toks, i, to, c, medium, ctx, style);
+        int op = 0;
+        int fshut = cqClose(toks, i, to);
+        i = cqSkip(toks, fshut + 3, to);
+        while (i < to) {
+            int wd = cqWord(b, toks, i);
+            if ((wd < 1) || (wd > 2)) {
+                return 2;
+            }
+            if ((op != 0) && (op != wd)) {
+                return 2;
+            }
+            op = wd;
+            int nx = cqSkip(toks, i + 3, to);
+            int w = cqTerm(cq, b, toks, nx, to, c, medium, ctx, style);
+            if (op == 1) {
+                v = cqAnd3(v, w);
+            } else {
+                v = cqOr3(v, w);
+            }
+            int xshut = cqClose(toks, nx, to);
+            i = cqSkip(toks, xshut + 3, to);
+        }
+        return v;
+    }
     public static int cqOne(nome.Port.Cells cq, nome.Port.Cells nodes, nome.Port.Cells rules, byte[] b, nome.Port.Cells toks, int r, int el) {
         // Does at-rule `r`'s `@container` prelude hold for `el`?
         int to = Sheet.ruleAt(rules, r, Sheet.rfPreludeEnd());
@@ -294,6 +773,42 @@ public final class Cq {
                     from += 3;
                 }
             }
+        }
+        int kinds = cqPreludeKinds(b, toks, from, to);
+        // B24 (D1400): print has no scroll state, and no container
+        // a `scroll-state()` query could ask: such a condition never holds.
+        if ((kinds & 2) == 2) {
+            return 0;
+        }
+        if ((kinds & 1) == 1) {
+            int sc = -1;
+            nome.Port.Cells smed = nome.Port.newCells();
+            nome.Port.Cells sctx = nome.Port.newCells();
+            // A query of style features alone asks any ancestor; one
+            // with a size feature asks a size container (9.2).
+            if ((kinds & 4) == 4) {
+                int zc = cqContainerOf(cq, nodes, el, named, name);
+                if (zc < 0) {
+                    return 0;
+                }
+                int zrow = cqHead() + (zc * cqStride());
+                int zh = -1;
+                if (nome.Port.cellsAt(cq, zrow) == 2) {
+                    zh = nome.Port.cellsAt(cq, zrow + 2);
+                }
+                Media.mdContainer(smed, nome.Port.cellsAt(cq, zrow + 1), zh, nome.Port.cellsAt(cq, zrow + 5));
+                Cssvalues.ctxFill(sctx, nome.Port.cellsAt(cq, 0), nome.Port.cellsAt(cq, 0), 0, 0, 0, 0, nome.Port.cellsAt(cq, 1), nome.Port.cellsAt(cq, 2), 0);
+                sc = zc;
+            } else {
+                sc = cqStyleContainer(cq, nodes, el, named, name);
+            }
+            if (sc < 0) {
+                return 0;
+            }
+            if (cqCond(cq, b, toks, from, to, sc, smed, sctx, 0) == 1) {
+                return 1;
+            }
+            return 0;
         }
         int c = cqContainerOf(cq, nodes, el, named, name);
         if (c < 0) {

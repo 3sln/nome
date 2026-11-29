@@ -35,9 +35,13 @@ import (
 // is what says so.
 //
 // The root size is the same sixteen, and the viewport is left at zero because
-// no row here uses a viewport unit. The six rows that use CONTAINER units
-// stay deferred, because the length context has no slot for one.
-func answer(src string) string {
+// no row here uses a viewport unit. A row that uses a CONTAINER unit (B24,
+// D1400) carries its container's width, `cq` pixels -- WPT's `#container`,
+// an `inline-size` container whose width the test script sets before it --
+// which becomes the context's container inline size; 0 for none.
+func answer(src string) string { return answerIn(src, 0) }
+
+func answerIn(src string, cq float64) string {
 	b := []byte(src)
 	toks := port.NewCells()
 	csstokens.CssTokenize(toks, b)
@@ -45,6 +49,9 @@ func answer(src string) string {
 	mp, mo := port.NewCells(), port.NewCells()
 	ms, mc := port.NewCells(), port.NewCells()
 	cssvalues.CtxFill(mc, 16*64, 16*64, 0, 0, 0, 0, 0, 0, 0)
+	if cq > 0 {
+		port.CellsSet(mc, cssvalues.CxCqi(), int32(cq*64))
+	}
 	return showColor(out, cssvalues.ParseColorRange(out, mp, mo, ms, mc, b,
 		toks, 0, port.CellsLen(toks)))
 }
@@ -180,6 +187,9 @@ type fourRow struct {
 	// channels". A row with no epsilon is compared exactly, as every row
 	// in this corpus was before one of these files was vendored.
 	Eps float64 `json:"eps"`
+	// B24 (D1400): the width of the row's query container in pixels, for
+	// a row that uses a container unit.
+	Cq float64 `json:"cq"`
 }
 
 type four struct {
@@ -279,7 +289,7 @@ func main() {
 		{"lch(0 0.600001% 0)", "lch(0 0.900002 0)"},
 	}
 	fuzzy, loose := 0, 0.0
-	score := func(in string, eps float64, want ...string) {
+	score := func(in string, eps float64, cq float64, want ...string) {
 		if filter != "" && !strings.Contains(in, filter) {
 			return
 		}
@@ -287,7 +297,7 @@ func main() {
 			excluded++
 			return
 		}
-		got := answer(in)
+		got := answerIn(in, cq)
 		for _, w := range want {
 			if got == w {
 				pass++
@@ -344,7 +354,7 @@ func main() {
 			if s, ok := rows[i+1].(string); ok {
 				want = s
 			}
-			score(in, 0, want)
+			score(in, 0, 0, want)
 		}
 	}
 	three := pass + fail
@@ -362,7 +372,7 @@ func main() {
 					deferred[k] = len(v)
 				}
 				for _, r := range c.Rows {
-					score(r.In, r.Eps, r.Want...)
+					score(r.In, r.Eps, r.Cq, r.Want...)
 				}
 			}
 		}
@@ -485,10 +495,10 @@ func main() {
 
 	// And the refusals the corpus has no place for.
 	for _, in := range refusals {
-		score(in, 0, "")
+		score(in, 0, 0, "")
 	}
 	for _, l := range laws {
-		score(l.In, 0, l.Want)
+		score(l.In, 0, 0, l.Want)
 	}
 	total := pass + fail
 	fmt.Printf("  colour: %d of %d (%.1f%%)\n", pass, total,

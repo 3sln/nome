@@ -8,6 +8,7 @@ import (
 	"nome/cascadeloop"
 	"nome/computed"
 	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/custom"
 	"nome/dom"
 	"nome/grammar"
@@ -323,57 +324,90 @@ func suThRule(style *port.Cells, nodes *port.Cells, r int32, prop int32) int32 {
 	return 0
 }
 
+func suWriterUnit(raw *port.Bytes, toks *port.Cells, k int32) int32 {
+	toksV := toks.V
+	// Is token `k` a dimension whose worth is its writer's -- a
+	// font-relative unit of the element's own font (`em`, `ex`, `ch`,
+	// `cap`, `ic`, `lh`) or a container unit (`cq*`)?
+	if toksV[k] != csstokens.CtDimension() {
+		return 0
+	}
+	var kind int32 = cssvalues.DimKindOf(port.BytesBlob(raw), toks, k)
+	if cssvalues.IsCq(kind) == 1 {
+		return 1
+	}
+	if ((kind == cssvalues.LkEm()) || (kind == cssvalues.LkEx())) || ((kind == cssvalues.LkCh()) || (kind == cssvalues.LkCap())) {
+		return 1
+	}
+	if (kind == cssvalues.LkIc()) || (kind == cssvalues.LkLh()) {
+		return 1
+	}
+	return 0
+}
+
 func suLoneLengthWriter(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, raw *port.Bytes, depth int32) int32 {
 	// B24 (P2.18): COMPUTED-VALUE-TIME COERCION IN THE PRODUCTION
-	// HOSTS. A declaration that is one `var()` of a custom property
-	// registered `<length>` or `<length-percentage>` takes that
-	// property's COMPUTED value, an absolute length -- so its relative
-	// units are the custom property's writer's, not this declaration's
+	// HOSTS. A `var()` of a custom property registered `<length>` or
+	// `<length-percentage>` is that property's COMPUTED value, an
+	// absolute length -- so its relative units are the custom
+	// property's writer's, not this declaration's
 	// (css-properties-values-api-1 2.4). The used lengths resolve a
 	// value where its WRITER is (D1038), so the coercion is the
-	// writer: the custom property's, answered here, or -1 for any other
-	// declaration -- a `var()` among other tokens keeps its own, which
-	// is the gap left.
+	// writer: the custom property's, answered here, or -1. B24
+	// (D1400): not only for a lone `var()` but for any value whose
+	// every `var()` is such a property with ONE writer and whose own
+	// tokens hold no unit a writer changes (`su-writer-unit`) --
+	// `calc(var(--w) * 2 + 10px)`. A value mixing the two, `calc(var(--w)
+	// + 1em)`, needs two writers in one value and keeps its own.
 	var toks *port.Cells = port.NewCells()
 	csstokens.CssTokenize(toks, port.BytesBlob(raw))
 	var n int32 = port.CellsLen(toks)
-	var j int32 = custom.VarAt(port.BytesBlob(raw), toks, 0, n)
-	if j < 0 {
-		return -1
-	}
-	var shut int32 = custom.VarFallbackEnd(toks, j, n)
-	var arg int32 = custom.VarArg(toks, j, n)
+	var writer int32 = -1
 	var k int32 = 0
-	if arg < 0 {
-		return -1
-	}
-	// Nothing but white space around the one `var()`.
 	for k < n {
-		if (k < j) || (k > shut) {
-			if port.CellsAt(toks, k) != csstokens.CtWhitespace() {
+		var j int32 = custom.VarAt(port.BytesBlob(raw), toks, k, n)
+		var stop int32 = n
+		if j >= 0 {
+			stop = j
+		}
+		// The tokens before the next `var()`: no writer's unit.
+		for k < stop {
+			if suWriterUnit(raw, toks, k) == 1 {
 				return -1
 			}
+			k += 3
 		}
-		k += 3
+		if j >= 0 {
+			var shut int32 = custom.VarFallbackEnd(toks, j, n)
+			var arg int32 = custom.VarArg(toks, j, n)
+			if arg < 0 {
+				return -1
+			}
+			var at int32 = port.CellsAt(toks, arg+1)
+			var i int32 = custom.CnFind(cnames, ctext, port.BytesBlob(raw), at, at+port.CellsAt(toks, arg+2))
+			if i < 0 {
+				return -1
+			}
+			var ty int32 = custom.CnSyntaxType(cnames, ctext, custom.CpKey(i))
+			if (ty != grammar.ApiTyLength()) && (ty != grammar.ApiTyLengthPercentage()) {
+				return -1
+			}
+			var v *port.Bytes = port.NewBytes()
+			var vinfo *port.Cells = port.NewCells()
+			if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, custom.CpKey(i), depth+1, v, vinfo) == 0 {
+				return -1
+			}
+			if port.CellsLen(vinfo) < 1 {
+				return -1
+			}
+			if (writer >= 0) && (writer != port.CellsAt(vinfo, 0)) {
+				return -1
+			}
+			writer = port.CellsAt(vinfo, 0)
+			k = shut + 3
+		}
 	}
-	var at int32 = port.CellsAt(toks, arg+1)
-	var i int32 = custom.CnFind(cnames, ctext, port.BytesBlob(raw), at, at+port.CellsAt(toks, arg+2))
-	if i < 0 {
-		return -1
-	}
-	var ty int32 = custom.CnSyntaxType(cnames, ctext, custom.CpKey(i))
-	if (ty != grammar.ApiTyLength()) && (ty != grammar.ApiTyLengthPercentage()) {
-		return -1
-	}
-	var v *port.Bytes = port.NewBytes()
-	var vinfo *port.Cells = port.NewCells()
-	if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, custom.CpKey(i), depth+1, v, vinfo) == 0 {
-		return -1
-	}
-	if port.CellsLen(vinfo) < 1 {
-		return -1
-	}
-	return port.CellsAt(vinfo, 0)
+	return writer
 }
 
 func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, row int32, depth int32, out *port.Bytes, info *port.Cells) int32 {

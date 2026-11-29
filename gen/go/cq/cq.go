@@ -8,10 +8,12 @@ import (
 	"nome/conds"
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/custom"
 	"nome/dom"
 	"nome/fragment"
 	"nome/media"
 	"nome/port"
+	"nome/propname"
 	"nome/sheet"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -77,6 +79,17 @@ func cqNamesOf(t []byte, rows *port.Cells, el int32, names *port.Cells) int32 {
 	return n
 }
 
+func CqStyleStart(cq *port.Cells) int32 {
+	cqV := cq.V
+	// B24 (D1400): where the table's section of computed values
+	// (`nome.cqstyle`) starts, or -1 when it has none. It is always the
+	// table's last part.
+	if int32(len(cqV)) < CqHead() {
+		return -1
+	}
+	return cqV[4]
+}
+
 func cqEdge(frags *port.Cells, at int32, k int32) int32 {
 	fragsV := frags.V
 	// One physical padding-or-border cell, nought where a synthetic
@@ -105,6 +118,7 @@ func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port
 	port.CellsPush(next, vw)
 	port.CellsPush(next, vh)
 	port.CellsPush(next, nn)
+	port.CellsPush(next, -1)
 	for i < (nn * CqStride()) {
 		port.CellsPush(next, 0)
 		i += 1
@@ -191,6 +205,17 @@ func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port
 	for k < port.CellsLen(names) {
 		port.CellsPush(next, port.CellsAt(names, k))
 		k += 1
+	}
+	// B24 (D1400): `nome.cqstyle`'s section of computed values is the
+	// cascade's, not the layout's, and is carried over as it was.
+	var sold int32 = CqStyleStart(cq)
+	if sold >= 0 {
+		var k2 int32 = sold
+		port.CellsSet(next, 4, port.CellsLen(next))
+		for k2 < port.CellsLen(cq) {
+			port.CellsPush(next, port.CellsAt(cq, k2))
+			k2 += 1
+		}
 	}
 	// AND WHETHER ANYTHING MOVED.
 	var same int32 = 1
@@ -311,8 +336,489 @@ func cqContainerOf(cq *port.Cells, nodes *port.Cells, el int32, named int32, nam
 	return -1
 }
 
-func cqOne(cq *port.Cells, nodes *port.Cells, rules *port.Cells, b []byte, toks *port.Cells, r int32, el int32) int32 {
+func CqNormHash(t []byte, from int32, to int32, fld int32) int32 {
+	// `t[from, to)` as one number, white space runs folded to one
+	// space and trimmed, ASCII letters folded where `fld` is 1. Never
+	// 0, which is the guaranteed-invalid value's.
+	var h int64 = int64(1469598103)
+	var j int32 = from
+	var any int32 = 0
+	var pend int32 = 0
+	for j < to {
+		var c int32 = port.BlobU8(t, j)
+		if usedtext.UtCqSpace(c) == 1 {
+			if any == 1 {
+				pend = 1
+			}
+		} else {
+			if pend == 1 {
+				h = (h * int64(16777619)) + int64(32)
+				pend = 0
+			}
+			if fld == 1 {
+				c = usedtext.UtCqFold(c)
+			}
+			any = 1
+			h = (h * int64(16777619)) + int64(c)
+		}
+		j += 1
+	}
+	var v int32 = int32(h ^ int64(uint64(h)>>uint(32)))
+	if v == 0 {
+		return 1
+	}
+	return v
+}
+
+func CqNameFold(t []byte, at int32, n int32) int32 {
+	// 1 for a standard property's name, compared case-insensitively;
+	// 0 for a custom property's (`--` first), compared as it is.
+	if n >= 2 {
+		if (port.BlobU8(t, at) == 45) && (port.BlobU8(t, at+1) == 45) {
+			return 0
+		}
+	}
+	return 1
+}
+
+func cqFnIs(b []byte, toks *port.Cells, i int32, which int32) int32 {
+	toksV := toks.V
+	// Is the function token at `i` `style(` (0) or `scroll-state(` (1)?
+	if toksV[i] != csstokens.CtFunction() {
+		return 0
+	}
+	var at int32 = toksV[i+1]
+	var n int32 = toksV[i+2]
+	var w *port.Cells = port.NewCells()
+	if which == 0 {
+		port.CellsPush(w, 115)
+		port.CellsPush(w, 116)
+		port.CellsPush(w, 121)
+		port.CellsPush(w, 108)
+		port.CellsPush(w, 101)
+		port.CellsPush(w, 40)
+	} else {
+		port.CellsPush(w, 115)
+		port.CellsPush(w, 99)
+		port.CellsPush(w, 114)
+		port.CellsPush(w, 111)
+		port.CellsPush(w, 108)
+		port.CellsPush(w, 108)
+		port.CellsPush(w, 45)
+		port.CellsPush(w, 115)
+		port.CellsPush(w, 116)
+		port.CellsPush(w, 97)
+		port.CellsPush(w, 116)
+		port.CellsPush(w, 101)
+		port.CellsPush(w, 40)
+	}
+	if n != port.CellsLen(w) {
+		return 0
+	}
+	var k int32 = 0
+	for k < n {
+		if usedtext.UtCqFold(port.BlobU8(b, at+k)) != port.CellsAt(w, k) {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func cqWord(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
+	// An ident `and` (1), `or` (2) or `not` (3); 0 for anything else.
+	if toksV[i] != csstokens.CtIdent() {
+		return 0
+	}
+	var at int32 = toksV[i+1]
+	var n int32 = toksV[i+2]
+	if cqIsNot(b, toks, i) == 1 {
+		return 3
+	}
+	if n == 2 {
+		if (usedtext.UtCqFold(port.BlobU8(b, at)) == 111) && (usedtext.UtCqFold(port.BlobU8(b, at+1)) == 114) {
+			return 2
+		}
+	}
+	if n == 3 {
+		if (usedtext.UtCqFold(port.BlobU8(b, at)) == 97) && ((usedtext.UtCqFold(port.BlobU8(b, at+1)) == 110) && (usedtext.UtCqFold(port.BlobU8(b, at+2)) == 100)) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func cqClose(toks *port.Cells, i int32, to int32) int32 {
+	toksV := toks.V
+	// The `)` that closes the function or `(` token at `i`, or `to`.
+	var depth int32 = 0
+	var j int32 = i
+	for j < to {
+		var k int32 = toksV[j]
+		if (k == csstokens.CtFunction()) || (k == csstokens.CtLparen()) {
+			depth += 1
+		}
+		if k == csstokens.CtRparen() {
+			depth -= 1
+			if depth == 0 {
+				return j
+			}
+		}
+		j += 3
+	}
+	return to
+}
+
+func CqPreludeKinds(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
+	// What a `@container` condition asks: 1 if it holds a `style()`
+	// query, 2 a `scroll-state()` one, 4 a size feature -- a `(` outside
+	// `style()` whose first token is no `(`, function or `not`, so
+	// `(width > 1px)` and `(200px < width)` alike.
+	var kinds int32 = 0
+	var j int32 = from
+	var inside int32 = -1
+	for j < to {
+		if (inside >= 0) && (j > inside) {
+			inside = -1
+		}
+		if cqFnIs(b, toks, j, 0) == 1 {
+			kinds |= 1
+			if inside < 0 {
+				inside = cqClose(toks, j, to)
+			}
+		}
+		if cqFnIs(b, toks, j, 1) == 1 {
+			kinds |= 2
+		}
+		if (inside < 0) && (toksV[j] == csstokens.CtLparen()) {
+			var k int32 = cqSkip(toks, j+3, to)
+			if k < to {
+				if ((toksV[k] != csstokens.CtLparen()) && (toksV[k] != csstokens.CtFunction())) && (cqWord(b, toks, k) != 3) {
+					kinds |= 4
+				}
+			}
+		}
+		j += 3
+	}
+	return kinds
+}
+
+func CqStyleWant(want *port.Cells, rules *port.Cells, b []byte, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
+	toksV := toks.V
+	// Every property a sheet's `style()` queries name, onto `want` as
+	// pairs -- the name's hash (`cq-norm-hash`) and the property's key
+	// (a row, or `cp-key` for a custom property) -- each once. A
+	// feature's name is an ident just inside `style(` or a `(` within
+	// it and followed by `:` or `)`. A custom property nothing declares
+	// has no key and is left out: its value is the guaranteed-invalid
+	// one wherever it is asked. Answers how many pairs it added.
+	var nr int32 = sheet.RuleCount(rules)
+	var added int32 = 0
+	var r int32 = 1
+	for r < nr {
+		if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkAt() {
+			if sheet.AtIsContainer(b, toks, sheet.RuleAt(rules, r, sheet.RfName())) == 1 {
+				var to int32 = sheet.RuleAt(rules, r, sheet.RfPreludeEnd())
+				var j int32 = sheet.RuleAt(rules, r, sheet.RfPrelude())
+				var inside int32 = -1
+				var prev int32 = -1
+				for j < to {
+					if (inside >= 0) && (j > inside) {
+						inside = -1
+					}
+					if (inside < 0) && (cqFnIs(b, toks, j, 0) == 1) {
+						inside = cqClose(toks, j, to)
+					}
+					if (inside >= 0) && ((prev >= 0) && (toksV[j] == csstokens.CtIdent())) {
+						if (toksV[prev] == csstokens.CtFunction()) || (toksV[prev] == csstokens.CtLparen()) {
+							if cqWord(b, toks, j) == 0 {
+								var nx int32 = cqSkip(toks, j+3, to)
+								if nx < to {
+									if (toksV[nx] == csstokens.CtColon()) || (toksV[nx] == csstokens.CtRparen()) {
+										var at int32 = toksV[j+1]
+										var n int32 = toksV[j+2]
+										var fld int32 = CqNameFold(b, at, n)
+										var h int32 = CqNormHash(b, at, at+n, fld)
+										var key int32 = -1
+										if fld == 0 {
+											var ci int32 = custom.CnFind(cnames, ctext, b, at, at+n)
+											if ci >= 0 {
+												key = custom.CpKey(ci)
+											}
+										} else {
+											var prow int32 = propname.PropertyOf(b, toks, j)
+											if prow >= 0 {
+												key = prow
+											}
+										}
+										if key != -1 {
+											var seen int32 = 0
+											var q int32 = 0
+											for q < port.CellsLen(want) {
+												if port.CellsAt(want, q+1) == key {
+													seen = 1
+												}
+												q += 2
+											}
+											if seen == 0 {
+												port.CellsPush(want, h)
+												port.CellsPush(want, key)
+												added += 1
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+					if (toksV[j] != csstokens.CtWhitespace()) && (toksV[j] != csstokens.CtComment()) {
+						prev = j
+					}
+					j += 3
+				}
+			}
+		}
+		r += 1
+	}
+	return added
+}
+
+func CqSqRow(cq *port.Cells, el int32) int32 {
 	cqV := cq.V
+	// Where node `el`'s row of the style section starts, or -1.
+	var s int32 = CqStyleStart(cq)
+	if s < 0 {
+		return -1
+	}
+	var nw int32 = cqV[s]
+	var nn int32 = cqV[s+1]
+	if (el < 0) || (el >= nn) {
+		return -1
+	}
+	return ((s + 2) + (nw * 2)) + (el * (nw + 2))
+}
+
+func cqStyleContainer(cq *port.Cells, nodes *port.Cells, el int32, named int32, name int32) int32 {
+	cqV := cq.V
+	// `el`'s style container: its parent, or the nearest ancestor whose
+	// `container-name` lists the name. Its node, or -1.
+	var s int32 = CqStyleStart(cq)
+	var a int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	if s < 0 {
+		return -1
+	}
+	var nw int32 = cqV[s]
+	for a >= 0 {
+		var row int32 = CqSqRow(cq, a)
+		if row >= 0 {
+			if named == 0 {
+				return a
+			}
+			var nf int32 = s + cqV[row+nw]
+			var nc int32 = cqV[(row+nw)+1]
+			var k int32 = 0
+			for k < nc {
+				if cqV[nf+k] == name {
+					return a
+				}
+				k += 1
+			}
+		}
+		a = dom.NodeAt(nodes, a, dom.NfParent())
+	}
+	return -1
+}
+
+func cqTv(v int32) int32 {
+	// `nome.media`'s truth value as this file's: 1 true, 0 false, 2 unknown.
+	if v == media.TvTrue() {
+		return 1
+	}
+	if v == media.TvFalse() {
+		return 0
+	}
+	return 2
+}
+
+func cqAnd3(a int32, b int32) int32 {
+	if (a == 0) || (b == 0) {
+		return 0
+	}
+	if (a == 2) || (b == 2) {
+		return 2
+	}
+	return 1
+}
+
+func cqOr3(a int32, b int32) int32 {
+	if (a == 1) || (b == 1) {
+		return 1
+	}
+	if (a == 2) || (b == 2) {
+		return 2
+	}
+	return 0
+}
+
+func cqFeature(cq *port.Cells, b []byte, toks *port.Cells, i int32, to int32, c int32) int32 {
+	cqV := cq.V
+	toksV := toks.V
+	// A `<style-feature>` from token `i`: `name: value`, true when the
+	// container's computed value is the value, or a lone `name`, true
+	// when it is not the property's initial value (css-conditional-5
+	// 9.3). A value holding `var()` is not resolved here: unknown.
+	var s int32 = CqStyleStart(cq)
+	var row int32 = CqSqRow(cq, c)
+	var at int32 = toksV[i+1]
+	var n int32 = toksV[i+2]
+	var fld int32 = CqNameFold(b, at, n)
+	var h int32 = CqNormHash(b, at, at+n, fld)
+	var w int32 = -1
+	var q int32 = 0
+	if (s < 0) || (row < 0) {
+		return 0
+	}
+	var nw int32 = cqV[s]
+	for q < nw {
+		if cqV[(s+2)+(q*2)] == h {
+			w = q
+		}
+		q += 1
+	}
+	if w < 0 {
+		if fld == 0 {
+			return 0
+		}
+		return 2
+	}
+	var have int32 = cqV[row+w]
+	var init int32 = cqV[(s+3)+(w*2)]
+	var j int32 = cqSkip(toks, i+3, to)
+	if j >= to {
+		if have != init {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	if toksV[j] != csstokens.CtColon() {
+		return 2
+	}
+	var k int32 = j + 3
+	var last int32 = -1
+	for k < to {
+		if toksV[k] == csstokens.CtFunction() {
+			var fa int32 = toksV[k+1]
+			if toksV[k+2] == 4 {
+				if (usedtext.UtCqFold(port.BlobU8(b, fa)) == 118) && ((usedtext.UtCqFold(port.BlobU8(b, fa+1)) == 97) && (usedtext.UtCqFold(port.BlobU8(b, fa+2)) == 114)) {
+					return 2
+				}
+			}
+		}
+		if (toksV[k] != csstokens.CtWhitespace()) && (toksV[k] != csstokens.CtComment()) {
+			last = k
+		}
+		k += 3
+	}
+	var vfrom int32 = toksV[j+1] + toksV[j+2]
+	var vto int32 = vfrom
+	if last >= 0 {
+		vto = toksV[last+1] + toksV[last+2]
+	}
+	if have == CqNormHash(b, vfrom, vto, fld) {
+		return 1
+	}
+	return 0
+}
+
+func cqTerm(cq *port.Cells, b []byte, toks *port.Cells, i int32, to int32, c int32, medium *port.Cells, ctx *port.Cells, style int32) int32 {
+	// One `<query-in-parens>` (`style` 0) or `<style-in-parens>` (1)
+	// at token `i`. Anything else is `<general-enclosed>`: unknown.
+	if i >= to {
+		return 2
+	}
+	var j int32 = cqClose(toks, i, to)
+	if port.CellsAt(toks, i) == csstokens.CtLparen() {
+		if style == 1 {
+			return cqCond(cq, b, toks, i+3, j, c, medium, ctx, 1)
+		}
+		var k int32 = cqSkip(toks, i+3, j)
+		if k < j {
+			if ((port.CellsAt(toks, k) == csstokens.CtLparen()) || (port.CellsAt(toks, k) == csstokens.CtFunction())) || (cqWord(b, toks, k) == 3) {
+				return cqCond(cq, b, toks, i+3, j, c, medium, ctx, 0)
+			}
+		}
+		// A size feature: `nome.media`'s, against the container.
+		var prog *port.Cells = port.NewCells()
+		var stack *port.Cells = port.NewCells()
+		var end int32 = j + 3
+		if port.CellsLen(medium) == 0 {
+			return 2
+		}
+		if media.ParseMedia(prog, port.NewCells(), port.NewCells(), b, toks, i, end) == 0 {
+			return 2
+		}
+		return cqTv(media.EvalMedia(stack, prog, medium, ctx))
+	}
+	if (style == 0) && (cqFnIs(b, toks, i, 0) == 1) {
+		return cqCond(cq, b, toks, i+3, j, c, medium, ctx, 1)
+	}
+	return 2
+}
+
+func cqCond(cq *port.Cells, b []byte, toks *port.Cells, from int32, to int32, c int32, medium *port.Cells, ctx *port.Cells, style int32) int32 {
+	// A `<container-condition>` (`style` 0) or `<style-query>` (1) over
+	// tokens `from` to `to`, in three values: `not`, or terms joined by
+	// one of `and` and `or`; a style query may be one feature.
+	var i int32 = cqSkip(toks, from, to)
+	if i >= to {
+		return 2
+	}
+	if (style == 1) && ((port.CellsAt(toks, i) == csstokens.CtIdent()) && (cqWord(b, toks, i) == 0)) {
+		return cqFeature(cq, b, toks, i, to, c)
+	}
+	if cqWord(b, toks, i) == 3 {
+		var nt int32 = cqSkip(toks, i+3, to)
+		var nv int32 = cqTerm(cq, b, toks, nt, to, c, medium, ctx, style)
+		var nshut int32 = cqClose(toks, nt, to)
+		var after int32 = cqSkip(toks, nshut+3, to)
+		if after < to {
+			return 2
+		}
+		if nv == 2 {
+			return 2
+		}
+		return 1 - nv
+	}
+	var v int32 = cqTerm(cq, b, toks, i, to, c, medium, ctx, style)
+	var op int32 = 0
+	var fshut int32 = cqClose(toks, i, to)
+	i = cqSkip(toks, fshut+3, to)
+	for i < to {
+		var wd int32 = cqWord(b, toks, i)
+		if (wd < 1) || (wd > 2) {
+			return 2
+		}
+		if (op != 0) && (op != wd) {
+			return 2
+		}
+		op = wd
+		var nx int32 = cqSkip(toks, i+3, to)
+		var w int32 = cqTerm(cq, b, toks, nx, to, c, medium, ctx, style)
+		if op == 1 {
+			v = cqAnd3(v, w)
+		} else {
+			v = cqOr3(v, w)
+		}
+		var xshut int32 = cqClose(toks, nx, to)
+		i = cqSkip(toks, xshut+3, to)
+	}
+	return v
+}
+
+func cqOne(cq *port.Cells, nodes *port.Cells, rules *port.Cells, b []byte, toks *port.Cells, r int32, el int32) int32 {
 	// Does at-rule `r`'s `@container` prelude hold for `el`?
 	var to int32 = sheet.RuleAt(rules, r, sheet.RfPreludeEnd())
 	var from int32 = cqSkip(toks, sheet.RuleAt(rules, r, sheet.RfPrelude()), to)
@@ -328,6 +834,42 @@ func cqOne(cq *port.Cells, nodes *port.Cells, rules *port.Cells, b []byte, toks 
 			}
 		}
 	}
+	var kinds int32 = CqPreludeKinds(b, toks, from, to)
+	// B24 (D1400): print has no scroll state, and no container
+	// a `scroll-state()` query could ask: such a condition never holds.
+	if (kinds & 2) == 2 {
+		return 0
+	}
+	if (kinds & 1) == 1 {
+		var sc int32 = -1
+		var smed *port.Cells = port.NewCells()
+		var sctx *port.Cells = port.NewCells()
+		// A query of style features alone asks any ancestor; one
+		// with a size feature asks a size container (9.2).
+		if (kinds & 4) == 4 {
+			var zc int32 = cqContainerOf(cq, nodes, el, named, name)
+			if zc < 0 {
+				return 0
+			}
+			var zrow int32 = CqHead() + (zc * CqStride())
+			var zh int32 = -1
+			if port.CellsAt(cq, zrow) == 2 {
+				zh = port.CellsAt(cq, zrow+2)
+			}
+			media.MdContainer(smed, port.CellsAt(cq, zrow+1), zh, port.CellsAt(cq, zrow+5))
+			cssvalues.CtxFill(sctx, port.CellsAt(cq, 0), port.CellsAt(cq, 0), 0, 0, 0, 0, port.CellsAt(cq, 1), port.CellsAt(cq, 2), 0)
+			sc = zc
+		} else {
+			sc = cqStyleContainer(cq, nodes, el, named, name)
+		}
+		if sc < 0 {
+			return 0
+		}
+		if cqCond(cq, b, toks, from, to, sc, smed, sctx, 0) == 1 {
+			return 1
+		}
+		return 0
+	}
 	var c int32 = cqContainerOf(cq, nodes, el, named, name)
 	if c < 0 {
 		return 0
@@ -338,11 +880,11 @@ func cqOne(cq *port.Cells, nodes *port.Cells, rules *port.Cells, b []byte, toks 
 	var ctx *port.Cells = port.NewCells()
 	var prog *port.Cells = port.NewCells()
 	var stack *port.Cells = port.NewCells()
-	if cqV[row] == 2 {
-		h = cqV[row+2]
+	if port.CellsAt(cq, row) == 2 {
+		h = port.CellsAt(cq, row+2)
 	}
-	media.MdContainer(medium, cqV[row+1], h, cqV[row+5])
-	cssvalues.CtxFill(ctx, cqV[0], cqV[0], 0, 0, 0, 0, cqV[1], cqV[2], 0)
+	media.MdContainer(medium, port.CellsAt(cq, row+1), h, port.CellsAt(cq, row+5))
+	cssvalues.CtxFill(ctx, port.CellsAt(cq, 0), port.CellsAt(cq, 0), 0, 0, 0, 0, port.CellsAt(cq, 1), port.CellsAt(cq, 2), 0)
 	if media.ParseMedia(prog, port.NewCells(), port.NewCells(), b, toks, from, to) == 0 {
 		return 0
 	}

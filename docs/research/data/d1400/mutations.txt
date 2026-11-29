@@ -1,0 +1,20 @@
+# kin/scripts/d1400-mutations.py, on the D1400 tree rebased on e56d072f (D1396).
+# First pass (M4, M5 and M11 survived or only crashed, so their fixtures were
+# strengthened -- a scroll-state() beside a holding style(), a value-first size
+# range, the subgrid row named under the B24 filter -- and M5 found a real
+# crash: a value-first size range was not seen as a size feature):
+M1 a style feature never equals its value: RED -- rc=1; B24 style(): a custom property's value on the parent | B24 style(): an inherited value is the container's too | B24 style(): white space is one space
+M2 a style query's name is not asked: RED -- rc=1; B24 style(): a name picks the ancestor that has it
+M3 the style section never moves once written: RED -- rc=1; B24 style(): a container's value from a container rule
+M4 scroll-state() is unknown, not never: SURVIVED -- rc=0;   engine: 58 of 58 (100.0%)
+M5 a size feature does not pick a size container: SURVIVED -- rc=1; main.main() | 	/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-engine.5upMC9/main.go:1805 +0x138a0 | exit status 2
+M6 a collapsed column item keeps its flex item cells: RED -- rc=1; B24 collapse: and no share of a column's free space
+M7 a collapsed column item keeps its outer height: RED -- rc=1; B24 collapse: a collapsed column item takes no height
+M8 a var() inside calc() keeps the declaration's writer: RED -- rc=1; B24 @property: a registered length is computed where it is declared | B24 @property: a registered length inside calc() is its writer's | B24 @property: beside an absolute length
+M9 the colour gate gives no container: RED -- rc=1; colour: 12 of 20 (60.0%)
+M10 one style query is never asked again: RED -- rc=1; B24 style(): a custom property's value on the parent | B24 style(): an inherited value is the container's too | B24 style(): white space is one space
+M11 a subgrid's own line names are filed under no box: SURVIVED -- rc=0;   engine: 60 of 60 (100.0%)
+# Second pass, after the fixes:
+M4 scroll-state() is unknown, not never: RED -- rc=1; B24 scroll-state(): nor beside a style query that holds
+M5 a size feature does not pick a size container: RED -- rc=1; B24 style(): with a size feature it asks a size container | B24 style(): a size range written value-first is a size feature
+M11 a subgrid's own line names are filed under no box: RED -- rc=1; B24 subgrid: its own line names place its items

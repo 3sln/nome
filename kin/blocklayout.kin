@@ -4457,6 +4457,17 @@
         (set hyp hi)))
     (if (< hyp lo)
       (set hyp lo))
+    (comment "B24 (D1400): A COLLAPSED ITEM IS A STRUT (css-flexbox-1 4.4)")
+    (comment "along the block axis too: no main size, nothing to flex, no")
+    (comment "edges or margins in the line's sums; its width still counts")
+    (comment "across.")
+    (if (== (ar-collapsed model kb) 1)
+      (do (if (== push 1)
+            (let [^:mut ^I32 z 0]
+              (while (< z 7)
+                (do (cells-push cands 0)
+                    (set z (+ z 1))))))
+          (return 0)))
     (if (== push 1)
       (do (cells-push cands base)
           (cells-push cands hyp)
@@ -4466,6 +4477,15 @@
           (cells-push cands hi)
           (cells-push cands extra)))
     (return (+ hyp extra))))
+
+(defn ^I32 bl-col-outer [^Cells frags ^Cells model ^I32 f]
+  (comment "A column item's outer height: nought for a strut (B24, D1400).")
+  (let [^I32 kb (fr-at frags f (ff-box))]
+    (if (== (ar-collapsed model kb) 1)
+      (return 0))
+    (return (+ (fr-at frags f (ff-block-size))
+               (+ (bl-margin (bm-at model kb (bm-margin-block-start)))
+                  (bl-margin (bm-at model kb (bm-margin-block-end))))))))
 
 (defn ^I32 bl-col-line-end [^:mut ^Cells cands ^Cells frags ^Cells model
                             ^Cells facts ^I32 box ^Cells kidbuf ^I32 kmark
@@ -4516,11 +4536,8 @@
   (let [^:mut ^I32 sum 0
         ^:mut ^I32 at ls]
     (while (< at le)
-      (do (let [^I32 f (cells-at kidbuf (+ kmark (* at 3)))
-                ^I32 kb (fr-at frags f (ff-box))]
-            (set sum (+ sum (+ (fr-at frags f (ff-block-size))
-                               (+ (bl-margin (bm-at model kb (bm-margin-block-start)))
-                                  (bl-margin (bm-at model kb (bm-margin-block-end))))))))
+      (do (let [^I32 f (cells-at kidbuf (+ kmark (* at 3)))]
+            (set sum (+ sum (bl-col-outer frags model f))))
           (if (> at ls)
             (set sum (+ sum gap)))
           (set at (+ at 1))))
@@ -4557,10 +4574,12 @@
       (while (< r m)
         (do (let [^I32 fr (cells-at kidbuf (+ kmark (* (+ ls r) 3)))
                   ^I32 kr (fr-at frags fr (ff-box))]
-              (cells-set frags (+ (* fr (fr-stride)) (ff-block-size))
-                         (+ (cells-at kidbuf (+ wat r))
-                            (+ (bm-at model kr (bm-edges-block-start))
-                               (bm-at model kr (bm-edges-block-end))))))
+              (if (== (ar-collapsed model kr) 1)
+                (cells-set frags (+ (* fr (fr-stride)) (ff-block-size)) 0)
+                (cells-set frags (+ (* fr (fr-stride)) (ff-block-size))
+                           (+ (cells-at kidbuf (+ wat r))
+                              (+ (bm-at model kr (bm-edges-block-start))
+                                 (bm-at model kr (bm-edges-block-end)))))))
             (set r (+ r 1))))
       (cells-drop kidbuf wat))
     (comment "THE MAIN AXIS, block-wise: outer heights, and the line is the")
@@ -4573,11 +4592,11 @@
                   ^I32 kb (fr-at frags f (ff-box))
                   ^I32 ms (bm-at model kb (bm-margin-block-start))
                   ^I32 me (bm-at model kb (bm-margin-block-end))
-                  ^I32 outer (+ (fr-at frags f (ff-block-size))
-                                (+ (bl-margin ms) (bl-margin me)))]
+                  ^I32 outer (bl-col-outer frags model f)
+                  ^I32 strut (ar-collapsed model kb)]
               (cells-push cands outer)
-              (cells-push cands (sz-is-auto ms))
-              (cells-push cands (sz-is-auto me))
+              (cells-push cands (* (sz-is-auto ms) (- 1 strut)))
+              (cells-push cands (* (sz-is-auto me) (- 1 strut)))
               (set total (+ total outer)))
             (set i (+ i 1))))
       (if (> m 1)
@@ -4591,8 +4610,9 @@
             (set line (- extent (* gap (- m 1)))))
           (while (< j m)
             (do (let [^I32 fm (cells-at kidbuf (+ kmark (* (+ ls j) 3)))
-                      ^I32 lead (bl-margin (bm-at model (fr-at frags fm (ff-box))
-                                                  (bm-margin-block-start)))
+                      ^I32 lead (* (bl-margin (bm-at model (fr-at frags fm (ff-box))
+                                                     (bm-margin-block-start)))
+                                   (- 1 (ar-collapsed model (fr-at frags fm (ff-box)))))
                       ^I32 rel (+ (mn-box cands line justify j) (+ lead (* gap j)))
                       ^:mut ^I32 down (+ ebs rel)]
                   (comment "`column-reverse` mirrors the column the same way.")

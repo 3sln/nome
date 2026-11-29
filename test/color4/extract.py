@@ -293,8 +293,8 @@ def rows_of(text):
 # and viewport-relative units are no longer a reason to defer: the cascade
 # resolves them and `kin/scripts/color.go` supplies the 16px context these
 # tests were written under. Container units need a container query, which is
-# P2.19's, so they are still held back -- and named as what they are rather
-# than lumped in with lengths in general.
+# P2.19's. B24 (D1400): such a row carries its container's width (`cq`, from
+# the script's `#container` width), which `color.go` puts in the context.
 CONTAINER = re.compile(r"\b\d*\.?\d+cq[whibm]\b")
 
 # TWO THINGS THE MATH LAYER CANNOT SAY, and both are properties of the input
@@ -394,6 +394,20 @@ def polar_numbers(v):
             and all(re.fullmatch(r"[\d.]+", x) for x in parts[1:3]))
 
 
+WIDTH = re.compile(r'getElementById\("container"\)\.style\.width\s*=\s*"(\d+)px"')
+
+
+def container_width(text, got):
+    # The last `#container` width the script set before the row's call.
+    at = text.find(json.dumps(got)[1:-1])
+    if at < 0:
+        return None
+    found = None
+    for m in WIDTH.finditer(text, 0, at):
+        found = int(m.group(1))
+    return found
+
+
 def main():
     rows = []
     deferred = {}
@@ -421,7 +435,14 @@ def main():
             seen.add(got)
             joined = got + " " + " ".join(want)
             if CONTAINER.search(got):
-                defer("a container unit, which needs P2.19")
+                # B24 (D1400): the row's container is WPT's `#container`,
+                # whose width the script sets just before the row is asked;
+                # the row carries it and `color.go` gives the context it.
+                cq = container_width(text, got)
+                if cq is None:
+                    defer("a container unit whose container has no width")
+                else:
+                    rows.append({"in": got, "want": want, "cq": cq})
             elif got.lower().lstrip("/*").strip().startswith("currentcolor"):
                 defer("`currentcolor`, whose answer is the inherited colour"
                       " -- asked of a document in `bb absolute`")

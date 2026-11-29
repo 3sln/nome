@@ -1,0 +1,12 @@
+{
+  "tool": "kin/scripts/overflow-inventory, four cohorts, four hosts each arm (the tool asserts they agree)",
+  "before": "four-host drivers built at main e56d072f (D1396)",
+  "after": "four-host drivers of the D1400 tree on e56d072f (driver cache 1d002b1b)",
+  "listing_baselines": [
+    "19921ae3c0b9da6c58f630e2c6e47a5f6c995d58"
+  ],
+  "inputs": 1502,
+  "byte_identical": 1502,
+  "changed": [],
+  "cohorts": "tracked test/ HTML, 200 small docs, books 3..192, 100 SVG invoices"
+}

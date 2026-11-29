@@ -961,6 +961,18 @@ func tgIsSubgrid(b []byte, toks *port.Cells, from int32, end int32) int32 {
 	return 0
 }
 
+func tgAfterSubgrid(toks *port.Cells, from int32, end int32) int32 {
+	// The token after a subgridded list's `subgrid` keyword.
+	var i int32 = from
+	for i < end {
+		if tgKind(toks, i) == csstokens.CtIdent() {
+			return i + 1
+		}
+		i += 1
+	}
+	return end
+}
+
 func TgEmit(b []byte, toks *port.Cells, from int32, end int32, ctx *port.Cells, key int32, names *port.Cells, text *port.Cells, out *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, pair *port.Cells, tracks *port.Cells, lines *port.Cells) int32 {
 	// What a host does with one track-list property: read it and
 	// append its record to the arena `out` under `key`, and -- for a
@@ -984,6 +996,37 @@ func TgEmit(b []byte, toks *port.Cells, from int32, end int32, ctx *port.Cells, 
 			port.CellsPush(out, 0)
 			port.CellsPush(out, 0)
 			port.CellsPush(out, 0)
+			// B24 (D1400): ITS OWN LINE NAMES, `subgrid [a] [b c]`
+			// (9.1's `<line-name-list>`): each bracketed list names the
+			// next of the subgrid's lines from line 1, recorded as a
+			// template's names are, so the subgrid's items find them.
+			// A `repeat()` of names is not read.
+			var i int32 = tgAfterSubgrid(toks, from, end)
+			for i < end {
+				var kind int32 = tgKind(toks, i)
+				if kind == csstokens.CtLbracket() {
+					i = tgNames(b, toks, i, end, names, text, tracks, lines)
+					port.CellsPush(tracks, 0)
+					port.CellsPush(tracks, 0)
+					port.CellsPush(tracks, 0)
+					port.CellsPush(tracks, 0)
+				} else {
+					i += 1
+				}
+			}
+			if port.CellsLen(lines) > 0 {
+				var snk int32 = TgNamesKey(key, 0)
+				var slc int32 = 0
+				if key < 0 {
+					snk = TgNamesKey(-1-key, 1)
+				}
+				port.CellsPush(out, snk)
+				port.CellsPush(out, port.CellsLen(lines)/4)
+				for slc < port.CellsLen(lines) {
+					port.CellsPush(out, port.CellsAt(lines, slc))
+					slc += 1
+				}
+			}
 			return 0
 		}
 	}

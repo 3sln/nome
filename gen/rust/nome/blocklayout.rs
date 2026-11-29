@@ -4101,6 +4101,20 @@ pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate:
     if hyp < lo {
         hyp = lo;
     }
+    // B24 (D1400): A COLLAPSED ITEM IS A STRUT (css-flexbox-1 4.4)
+    // along the block axis too: no main size, nothing to flex, no
+    // edges or margins in the line's sums; its width still counts
+    // across.
+    if ar_collapsed(model, kb) == 1 {
+        if push == 1 {
+            let mut z: i32 = 0;
+            while z < 7 {
+                crate::port::cells_push(cands, 0);
+                z += 1;
+            }
+        }
+        return 0;
+    }
     if push == 1 {
         crate::port::cells_push(cands, base);
         crate::port::cells_push(cands, hyp);
@@ -4111,6 +4125,14 @@ pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate:
         crate::port::cells_push(cands, extra);
     }
     return hyp + extra;
+}
+pub(crate) fn bl_col_outer(frags: &mut crate::port::Cells, model: &mut crate::port::Cells, f: i32) -> i32 {
+    // A column item's outer height: nought for a strut (B24, D1400).
+    let kb: i32 = fr_at(frags, f, ff_box());
+    if ar_collapsed(model, kb) == 1 {
+        return 0;
+    }
+    return fr_at(frags, f, ff_block_size()) + (bl_margin(bm_at(model, kb, bm_margin_block_start())) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
 }
 pub(crate) fn bl_col_line_end(mut cands: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, ls: i32, gap: i32, wrap: i32, definite: i32, content: i32) -> i32 {
     // Where the line starting at item `ls` ends (D972): every item when
@@ -4161,8 +4183,7 @@ pub(crate) fn bl_col_line_height(frags: &mut crate::port::Cells, model: &mut cra
     let mut at: i32 = ls;
     while at < le {
         let f: i32 = crate::port::cells_at(kidbuf, kmark + (at * 3));
-        let kb: i32 = fr_at(frags, f, ff_box());
-        sum += fr_at(frags, f, ff_block_size()) + (bl_margin(bm_at(model, kb, bm_margin_block_start())) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
+        sum += bl_col_outer(frags, model, f);
         if at > ls {
             sum += gap;
         }
@@ -4198,7 +4219,11 @@ pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut c
     while r < m {
         let fr: i32 = crate::port::cells_at(kidbuf, kmark + ((ls + r) * 3));
         let kr: i32 = fr_at(frags, fr, ff_box());
-        crate::port::cells_set(frags, (fr * fr_stride()) + ff_block_size(), crate::port::cells_at(kidbuf, wat + r) + (bm_at(model, kr, bm_edges_block_start()) + bm_at(model, kr, bm_edges_block_end())));
+        if ar_collapsed(model, kr) == 1 {
+            crate::port::cells_set(frags, (fr * fr_stride()) + ff_block_size(), 0);
+        } else {
+            crate::port::cells_set(frags, (fr * fr_stride()) + ff_block_size(), crate::port::cells_at(kidbuf, wat + r) + (bm_at(model, kr, bm_edges_block_start()) + bm_at(model, kr, bm_edges_block_end())));
+        }
         r += 1;
     }
     crate::port::cells_drop(kidbuf, wat);
@@ -4212,10 +4237,11 @@ pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut c
         let kb: i32 = fr_at(frags, f, ff_box());
         let ms: i32 = bm_at(model, kb, bm_margin_block_start());
         let me: i32 = bm_at(model, kb, bm_margin_block_end());
-        let outer: i32 = fr_at(frags, f, ff_block_size()) + (bl_margin(ms) + bl_margin(me));
+        let outer: i32 = bl_col_outer(frags, model, f);
+        let strut: i32 = ar_collapsed(model, kb);
         crate::port::cells_push(cands, outer);
-        crate::port::cells_push(cands, sz_is_auto(ms));
-        crate::port::cells_push(cands, sz_is_auto(me));
+        crate::port::cells_push(cands, sz_is_auto(ms) * (1 - strut));
+        crate::port::cells_push(cands, sz_is_auto(me) * (1 - strut));
         total += outer;
         i += 1;
     }
@@ -4233,7 +4259,7 @@ pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut c
     }
     while j < m {
         let fm: i32 = crate::port::cells_at(kidbuf, kmark + ((ls + j) * 3));
-        let lead: i32 = bl_margin(bm_at(model, fr_at(frags, fm, ff_box()), bm_margin_block_start()));
+        let lead: i32 = bl_margin(bm_at(model, fr_at(frags, fm, ff_box()), bm_margin_block_start())) * (1 - ar_collapsed(model, fr_at(frags, fm, ff_box())));
         let rel: i32 = mn_box(cands, line, justify, j) + (lead + (gap * j));
         let mut down: i32 = ebs + rel;
         // `column-reverse` mirrors the column the same way.

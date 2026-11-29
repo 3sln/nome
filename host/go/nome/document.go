@@ -14,6 +14,7 @@ import (
 	"nome/cascade"
 	"nome/cascadeloop"
 	"nome/cq"
+	"nome/cqstyle"
 	"nome/computed"
 	"nome/counters"
 	"nome/cssvalues"
@@ -1422,6 +1423,27 @@ func (e *Engine) media(d *Document, m Medium) {
 // `rb-style-attr` builds it (HK.6): its bytes plus the shorthand lexicon
 // (D608), the validity pass and the expansion every sheet gets (D564, D175).
 func (e *Engine) cascade(d *Document) {
+	e.cascadeOnce(d)
+	// B24 (D1400): a `style()` container query reads the last cascade's
+	// computed values (`nome.cqstyle`), so where they moved the cascade
+	// runs again, at most `cq-rounds` times.
+	for round := int32(0); round < cq.CqRounds(); round++ {
+		want := port.NewCells()
+		for _, s := range d.sheets {
+			if cq.CqAny(s.Applies) == 1 {
+				cq.CqStyleWant(want, s.Rules, s.Src, s.Toks, d.cnames, d.ctext)
+			}
+		}
+		if port.CellsLen(want) == 0 || cqstyle.CsStyleMeasure(d.cqTable(), want,
+			d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext, d.cdt, d.cw[3],
+			d.cw[4]) == 0 {
+			return
+		}
+		e.cascadeOnce(d)
+	}
+}
+
+func (e *Engine) cascadeOnce(d *Document) {
 	for code := range d.pstyle {
 		delete(d.pstyle, code)
 	}

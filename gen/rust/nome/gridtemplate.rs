@@ -902,6 +902,17 @@ pub(crate) fn tg_is_subgrid(b: &[u8], toks: &mut crate::port::Cells, from: i32, 
     }
     return 0;
 }
+pub(crate) fn tg_after_subgrid(toks: &mut crate::port::Cells, from: i32, end: i32) -> i32 {
+    // The token after a subgridded list's `subgrid` keyword.
+    let mut i: i32 = from;
+    while i < end {
+        if tg_kind(toks, i) == ct_ident() {
+            return i + 1;
+        }
+        i += 1;
+    }
+    return end;
+}
 pub fn tg_emit(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, ctx: &mut crate::port::Cells, key: i32, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut pair: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut lines: &mut crate::port::Cells) -> i32 {
     // What a host does with one track-list property: read it and
     // append its record to the arena `out` under `key`, and -- for a
@@ -925,6 +936,37 @@ pub fn tg_emit(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, ctx
             crate::port::cells_push(out, 0);
             crate::port::cells_push(out, 0);
             crate::port::cells_push(out, 0);
+            // B24 (D1400): ITS OWN LINE NAMES, `subgrid [a] [b c]`
+            // (9.1's `<line-name-list>`): each bracketed list names the
+            // next of the subgrid's lines from line 1, recorded as a
+            // template's names are, so the subgrid's items find them.
+            // A `repeat()` of names is not read.
+            let mut i: i32 = tg_after_subgrid(toks, from, end);
+            while i < end {
+                let kind: i32 = tg_kind(toks, i);
+                if kind == ct_lbracket() {
+                    i = tg_names(b, toks, i, end, names, text, tracks, lines);
+                    crate::port::cells_push(tracks, 0);
+                    crate::port::cells_push(tracks, 0);
+                    crate::port::cells_push(tracks, 0);
+                    crate::port::cells_push(tracks, 0);
+                } else {
+                    i += 1;
+                }
+            }
+            if crate::port::cells_len(lines) > 0 {
+                let mut snk: i32 = tg_names_key(key, 0);
+                let mut slc: i32 = 0;
+                if key < 0 {
+                    snk = tg_names_key(-1 - key, 1);
+                }
+                crate::port::cells_push(out, snk);
+                crate::port::cells_push(out, crate::port::cells_len(lines) / 4);
+                while slc < crate::port::cells_len(lines) {
+                    crate::port::cells_push(out, crate::port::cells_at(lines, slc));
+                    slc += 1;
+                }
+            }
             return 0;
         }
     }

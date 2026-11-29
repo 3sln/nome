@@ -41,16 +41,22 @@
                                    ff-block-size ff-mode ff-flow ff-padding ff-border]]
             [nome.wm :refer [wm-vertical]]
             [nome.sheet :refer [rule-at rf-kind rf-parent rf-name rf-prelude
-                                rf-prelude-end rk-at at-is-container]]
-            [nome.media :refer [parse-media matches md-container]]
+                                rf-prelude-end rk-at at-is-container rule-count]]
+            [nome.media :refer [parse-media matches md-container eval-media
+                                tv-true tv-false]]
             [nome.cssvalues :refer [ctx-fill]]
-            [nome.csstokens :refer [ct-ident ct-whitespace ct-comment]]
+            [nome.csstokens :refer [ct-ident ct-whitespace ct-comment ct-function
+                                    ct-lparen ct-rparen ct-colon]]
+            [nome.propname :refer [property-of]]
+            [nome.custom :refer [cn-find cp-key]]
             [nome.usedtext :refer [ut-at us-container-name ut-cq-fold ut-cq-word-is
                                    ut-cq-space ut-container-type]]
             [nome.conds :refer [cd-applies]]
             [nome.usedlen :refer [ul-cq-head ul-cq-stride ul-cq-base]]
-            [kin.lang :refer [defn return let set while if comment do and or
-                              + - * < > <= >= == != quot bit-xor]]))
+            [kin.lang :refer [defn declarefn return let set while if comment do and or
+                              + - * < > <= >= == != quot bit-xor bit-and bit-or]]))
+
+(declarefn cq-cond)
 
 (defn ^:pub ^I32 cq-head [] (return (ul-cq-head)))
 (defn ^:pub ^I32 cq-rounds []
@@ -94,6 +100,14 @@
             (set j e))))
       (return n))))
 
+(defn ^:pub ^I32 cq-style-start [^Cells cq]
+  (comment "B24 (D1400): where the table's section of computed values")
+  (comment "(`nome.cqstyle`) starts, or -1 when it has none. It is always the")
+  (comment "table's last part.")
+  (if (< (cells-len cq) (cq-head))
+    (return -1))
+  (return (cells-at cq 4)))
+
 (defn ^I32 cq-edge [^Cells frags ^I32 at ^I32 k]
   (comment "One physical padding-or-border cell, nought where a synthetic")
   (comment "fragment has none (-1).")
@@ -120,6 +134,7 @@
     (cells-push next vw)
     (cells-push next vh)
     (cells-push next nn)
+    (cells-push next -1)
     (while (< i (* nn (cq-stride)))
       (do (cells-push next 0)
           (set i (+ i 1))))
@@ -192,6 +207,15 @@
       (while (< k (cells-len names))
         (do (cells-push next (cells-at names k))
             (set k (+ k 1)))))
+    (comment "B24 (D1400): `nome.cqstyle`'s section of computed values is the")
+    (comment "cascade's, not the layout's, and is carried over as it was.")
+    (let [^I32 sold (cq-style-start cq)]
+      (if (>= sold 0)
+        (let [^:mut ^I32 k2 sold]
+          (cells-set next 4 (cells-len next))
+          (while (< k2 (cells-len cq))
+            (do (cells-push next (cells-at cq k2))
+                (set k2 (+ k2 1)))))))
     (comment "AND WHETHER ANYTHING MOVED.")
     (let [^:mut ^I32 same 1
           ^:mut ^I32 j 0]
@@ -274,6 +298,372 @@
           (set a (node-at nodes a (nf-parent)))))
     (return -1)))
 
+;; ------------------------------------------------- style queries (D1400)
+;;
+;; B24 (D1400): `style()` queries (css-conditional-5 9.3). A style feature
+;; asks a property's COMPUTED value on the query container, which every
+;; element is for a query of style features alone (`container-type: normal`
+;; is a style container): the parent, or the nearest ancestor that lists the
+;; name when one is given. Matching runs before the cascade's winners exist,
+;; so -- as a size query reads the last layout -- a style query reads the
+;; LAST CASCADE's values: `nome.cqstyle` writes, after each cascade, the
+;; values of every property a query names, for every element, into a section
+;; at the end of this table (`cq-style-start`), and the hosts cascade again
+;; while that section moves. A value is compared as normalised text (white
+;; space runs one space, trimmed; a standard property's ASCII-folded), its
+;; hash against the query's. The section, from its start S: the count of
+;; named properties `nw`, the node count, `nw` pairs (the name's hash, the
+;; initial value's hash, 0 for none), then `nw` + 2 cells a node -- each
+;; value's hash (0 for the guaranteed-invalid value), where its container
+;; names start (from S) and how many -- then the names' hashes.
+
+(defn ^:pub ^I32 cq-norm-hash [^Blob t ^I32 from ^I32 to ^I32 fld]
+  (comment "`t[from, to)` as one number, white space runs folded to one")
+  (comment "space and trimmed, ASCII letters folded where `fld` is 1. Never")
+  (comment "0, which is the guaranteed-invalid value's.")
+  (let [^:mut ^I64 h (i64 1469598103)
+        ^:mut ^I32 j from
+        ^:mut ^I32 any 0
+        ^:mut ^I32 pend 0]
+    (while (< j to)
+      (do (let [^:mut ^I32 c (blob-u8 t j)]
+            (if (== (ut-cq-space c) 1)
+              (if (== any 1)
+                (set pend 1))
+              (do (if (== pend 1)
+                    (do (set h (add64 (mul64 h (i64 16777619)) (i64 32)))
+                        (set pend 0)))
+                  (if (== fld 1)
+                    (set c (ut-cq-fold c)))
+                  (set any 1)
+                  (set h (add64 (mul64 h (i64 16777619)) (i64 c))))))
+          (set j (+ j 1))))
+    (let [^I32 v (i32 (bit-xor h (shr64 h 32)))]
+      (if (== v 0)
+        (return 1))
+      (return v))))
+
+(defn ^:pub ^I32 cq-name-fold [^Blob t ^I32 at ^I32 n]
+  (comment "1 for a standard property's name, compared case-insensitively;")
+  (comment "0 for a custom property's (`--` first), compared as it is.")
+  (if (>= n 2)
+    (if (and (== (blob-u8 t at) 45) (== (blob-u8 t (+ at 1)) 45))
+      (return 0)))
+  (return 1))
+
+(defn ^I32 cq-fn-is [^Blob b ^Cells toks ^I32 i ^I32 which]
+  (comment "Is the function token at `i` `style(` (0) or `scroll-state(` (1)?")
+  (if (!= (cells-at toks i) (ct-function))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ i 1))
+        ^I32 n (cells-at toks (+ i 2))
+        ^Cells w (new-cells)]
+    (if (== which 0)
+      (do (cells-push w 115) (cells-push w 116) (cells-push w 121)
+          (cells-push w 108) (cells-push w 101) (cells-push w 40))
+      (do (cells-push w 115) (cells-push w 99) (cells-push w 114)
+          (cells-push w 111) (cells-push w 108) (cells-push w 108)
+          (cells-push w 45) (cells-push w 115) (cells-push w 116)
+          (cells-push w 97) (cells-push w 116) (cells-push w 101)
+          (cells-push w 40)))
+    (if (!= n (cells-len w))
+      (return 0))
+    (let [^:mut ^I32 k 0]
+      (while (< k n)
+        (do (if (!= (ut-cq-fold (blob-u8 b (+ at k))) (cells-at w k))
+              (return 0))
+            (set k (+ k 1)))))
+    (return 1)))
+
+(defn ^I32 cq-word [^Blob b ^Cells toks ^I32 i]
+  (comment "An ident `and` (1), `or` (2) or `not` (3); 0 for anything else.")
+  (if (!= (cells-at toks i) (ct-ident))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ i 1))
+        ^I32 n (cells-at toks (+ i 2))]
+    (if (== (cq-is-not b toks i) 1)
+      (return 3))
+    (if (== n 2)
+      (if (and (== (ut-cq-fold (blob-u8 b at)) 111) (== (ut-cq-fold (blob-u8 b (+ at 1))) 114))
+        (return 2)))
+    (if (== n 3)
+      (if (and (== (ut-cq-fold (blob-u8 b at)) 97)
+               (and (== (ut-cq-fold (blob-u8 b (+ at 1))) 110)
+                    (== (ut-cq-fold (blob-u8 b (+ at 2))) 100)))
+        (return 1)))
+    (return 0)))
+
+(defn ^I32 cq-close [^Cells toks ^I32 i ^I32 to]
+  (comment "The `)` that closes the function or `(` token at `i`, or `to`.")
+  (let [^:mut ^I32 depth 0
+        ^:mut ^I32 j i]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (or (== k (ct-function)) (== k (ct-lparen)))
+              (set depth (+ depth 1)))
+            (if (== k (ct-rparen))
+              (do (set depth (- depth 1))
+                  (if (== depth 0)
+                    (return j)))))
+          (set j (+ j 3))))
+    (return to)))
+
+(defn ^:pub ^I32 cq-prelude-kinds [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "What a `@container` condition asks: 1 if it holds a `style()`")
+  (comment "query, 2 a `scroll-state()` one, 4 a size feature -- a `(` outside")
+  (comment "`style()` whose first token is no `(`, function or `not`, so")
+  (comment "`(width > 1px)` and `(200px < width)` alike.")
+  (let [^:mut ^I32 kinds 0
+        ^:mut ^I32 j from
+        ^:mut ^I32 inside -1]
+    (while (< j to)
+      (do (if (and (>= inside 0) (> j inside))
+            (set inside -1))
+          (if (== (cq-fn-is b toks j 0) 1)
+            (do (set kinds (bit-or kinds 1))
+                (if (< inside 0)
+                  (set inside (cq-close toks j to)))))
+          (if (== (cq-fn-is b toks j 1) 1)
+            (set kinds (bit-or kinds 2)))
+          (if (and (< inside 0) (== (cells-at toks j) (ct-lparen)))
+            (let [^I32 k (cq-skip toks (+ j 3) to)]
+              (if (< k to)
+                (if (and (and (!= (cells-at toks k) (ct-lparen)) (!= (cells-at toks k) (ct-function)))
+                         (!= (cq-word b toks k) 3))
+                  (set kinds (bit-or kinds 4))))))
+          (set j (+ j 3))))
+    (return kinds)))
+
+(defn ^:pub ^I32 cq-style-want [^:mut ^Cells want ^Cells rules ^Blob b ^Cells toks
+                                ^Cells cnames ^Cells ctext]
+  (comment "Every property a sheet's `style()` queries name, onto `want` as")
+  (comment "pairs -- the name's hash (`cq-norm-hash`) and the property's key")
+  (comment "(a row, or `cp-key` for a custom property) -- each once. A")
+  (comment "feature's name is an ident just inside `style(` or a `(` within")
+  (comment "it and followed by `:` or `)`. A custom property nothing declares")
+  (comment "has no key and is left out: its value is the guaranteed-invalid")
+  (comment "one wherever it is asked. Answers how many pairs it added.")
+  (let [^I32 nr (rule-count rules)
+        ^:mut ^I32 added 0
+        ^:mut ^I32 r 1]
+    (while (< r nr)
+      (do (if (== (rule-at rules r (rf-kind)) (rk-at))
+            (if (== (at-is-container b toks (rule-at rules r (rf-name))) 1)
+              (let [^I32 to (rule-at rules r (rf-prelude-end))
+                    ^:mut ^I32 j (rule-at rules r (rf-prelude))
+                    ^:mut ^I32 inside -1
+                    ^:mut ^I32 prev -1]
+                (while (< j to)
+                  (do (if (and (>= inside 0) (> j inside))
+                        (set inside -1))
+                      (if (and (< inside 0) (== (cq-fn-is b toks j 0) 1))
+                        (set inside (cq-close toks j to)))
+                      (if (and (>= inside 0) (and (>= prev 0) (== (cells-at toks j) (ct-ident))))
+                        (if (or (== (cells-at toks prev) (ct-function)) (== (cells-at toks prev) (ct-lparen)))
+                          (if (== (cq-word b toks j) 0)
+                            (let [^I32 nx (cq-skip toks (+ j 3) to)]
+                              (if (< nx to)
+                                (if (or (== (cells-at toks nx) (ct-colon)) (== (cells-at toks nx) (ct-rparen)))
+                                  (let [^I32 at (cells-at toks (+ j 1))
+                                        ^I32 n (cells-at toks (+ j 2))
+                                        ^I32 fld (cq-name-fold b at n)
+                                        ^I32 h (cq-norm-hash b at (+ at n) fld)
+                                        ^:mut ^I32 key -1]
+                                    (if (== fld 0)
+                                      (let [^I32 ci (cn-find cnames ctext b at (+ at n))]
+                                        (if (>= ci 0)
+                                          (set key (cp-key ci))))
+                                      (let [^I32 prow (property-of b toks j)]
+                                        (if (>= prow 0)
+                                          (set key prow))))
+                                    (if (!= key -1)
+                                      (let [^:mut ^I32 seen 0
+                                            ^:mut ^I32 q 0]
+                                        (while (< q (cells-len want))
+                                          (do (if (== (cells-at want (+ q 1)) key)
+                                                (set seen 1))
+                                              (set q (+ q 2))))
+                                        (if (== seen 0)
+                                          (do (cells-push want h)
+                                              (cells-push want key)
+                                              (set added (+ added 1)))))))))))))
+                      (if (and (!= (cells-at toks j) (ct-whitespace)) (!= (cells-at toks j) (ct-comment)))
+                        (set prev j))
+                      (set j (+ j 3)))))))
+          (set r (+ r 1))))
+    (return added)))
+
+(defn ^:pub ^I32 cq-sq-row [^Cells cq ^I32 el]
+  (comment "Where node `el`'s row of the style section starts, or -1.")
+  (let [^I32 s (cq-style-start cq)]
+    (if (< s 0)
+      (return -1))
+    (let [^I32 nw (cells-at cq s)
+          ^I32 nn (cells-at cq (+ s 1))]
+      (if (or (< el 0) (>= el nn))
+        (return -1))
+      (return (+ (+ (+ s 2) (* nw 2)) (* el (+ nw 2)))))))
+
+(defn ^I32 cq-style-container [^Cells cq ^Cells nodes ^I32 el ^I32 named ^I32 name]
+  (comment "`el`'s style container: its parent, or the nearest ancestor whose")
+  (comment "`container-name` lists the name. Its node, or -1.")
+  (let [^I32 s (cq-style-start cq)
+        ^:mut ^I32 a (node-at nodes el (nf-parent))]
+    (if (< s 0)
+      (return -1))
+    (let [^I32 nw (cells-at cq s)]
+      (while (>= a 0)
+        (do (let [^I32 row (cq-sq-row cq a)]
+              (if (>= row 0)
+                (do (if (== named 0)
+                      (return a))
+                    (let [^I32 nf (+ s (cells-at cq (+ row nw)))
+                          ^I32 nc (cells-at cq (+ (+ row nw) 1))
+                          ^:mut ^I32 k 0]
+                      (while (< k nc)
+                        (do (if (== (cells-at cq (+ nf k)) name)
+                              (return a))
+                            (set k (+ k 1))))))))
+            (set a (node-at nodes a (nf-parent)))))
+      (return -1))))
+
+(defn ^I32 cq-tv [^I32 v]
+  (comment "`nome.media`'s truth value as this file's: 1 true, 0 false, 2 unknown.")
+  (if (== v (tv-true)) (return 1))
+  (if (== v (tv-false)) (return 0))
+  (return 2))
+
+(defn ^I32 cq-and3 [^I32 a ^I32 b]
+  (if (or (== a 0) (== b 0)) (return 0))
+  (if (or (== a 2) (== b 2)) (return 2))
+  (return 1))
+
+(defn ^I32 cq-or3 [^I32 a ^I32 b]
+  (if (or (== a 1) (== b 1)) (return 1))
+  (if (or (== a 2) (== b 2)) (return 2))
+  (return 0))
+
+(defn ^I32 cq-feature [^Cells cq ^Blob b ^Cells toks ^I32 i ^I32 to ^I32 c]
+  (comment "A `<style-feature>` from token `i`: `name: value`, true when the")
+  (comment "container's computed value is the value, or a lone `name`, true")
+  (comment "when it is not the property's initial value (css-conditional-5")
+  (comment "9.3). A value holding `var()` is not resolved here: unknown.")
+  (let [^I32 s (cq-style-start cq)
+        ^I32 row (cq-sq-row cq c)
+        ^I32 at (cells-at toks (+ i 1))
+        ^I32 n (cells-at toks (+ i 2))
+        ^I32 fld (cq-name-fold b at n)
+        ^I32 h (cq-norm-hash b at (+ at n) fld)
+        ^:mut ^I32 w -1
+        ^:mut ^I32 q 0]
+    (if (or (< s 0) (< row 0))
+      (return 0))
+    (let [^I32 nw (cells-at cq s)]
+      (while (< q nw)
+        (do (if (== (cells-at cq (+ (+ s 2) (* q 2))) h)
+              (set w q))
+            (set q (+ q 1))))
+      (if (< w 0)
+        (do (if (== fld 0)
+              (return 0))
+            (return 2)))
+      (let [^I32 have (cells-at cq (+ row w))
+            ^I32 init (cells-at cq (+ (+ s 3) (* w 2)))
+            ^I32 j (cq-skip toks (+ i 3) to)]
+        (if (>= j to)
+          (if (!= have init)
+            (return 1)
+            (return 0)))
+        (if (!= (cells-at toks j) (ct-colon))
+          (return 2))
+        (let [^:mut ^I32 k (+ j 3)
+              ^:mut ^I32 last -1]
+          (while (< k to)
+            (do (if (== (cells-at toks k) (ct-function))
+                  (let [^I32 fa (cells-at toks (+ k 1))]
+                    (if (== (cells-at toks (+ k 2)) 4)
+                      (if (and (== (ut-cq-fold (blob-u8 b fa)) 118)
+                               (and (== (ut-cq-fold (blob-u8 b (+ fa 1))) 97)
+                                    (== (ut-cq-fold (blob-u8 b (+ fa 2))) 114)))
+                        (return 2)))))
+                (if (and (!= (cells-at toks k) (ct-whitespace)) (!= (cells-at toks k) (ct-comment)))
+                  (set last k))
+                (set k (+ k 3))))
+          (let [^I32 vfrom (+ (cells-at toks (+ j 1)) (cells-at toks (+ j 2)))
+                ^:mut ^I32 vto vfrom]
+            (if (>= last 0)
+              (set vto (+ (cells-at toks (+ last 1)) (cells-at toks (+ last 2)))))
+            (if (== have (cq-norm-hash b vfrom vto fld))
+              (return 1))
+            (return 0)))))))
+
+(defn ^I32 cq-term [^Cells cq ^Blob b ^Cells toks ^I32 i ^I32 to ^I32 c
+                    ^Cells medium ^Cells ctx ^I32 style]
+  (comment "One `<query-in-parens>` (`style` 0) or `<style-in-parens>` (1)")
+  (comment "at token `i`. Anything else is `<general-enclosed>`: unknown.")
+  (if (>= i to)
+    (return 2))
+  (let [^I32 j (cq-close toks i to)]
+    (if (== (cells-at toks i) (ct-lparen))
+      (do (if (== style 1)
+            (return (cq-cond cq b toks (+ i 3) j c medium ctx 1)))
+          (let [^I32 k (cq-skip toks (+ i 3) j)]
+            (if (< k j)
+              (if (or (or (== (cells-at toks k) (ct-lparen)) (== (cells-at toks k) (ct-function)))
+                      (== (cq-word b toks k) 3))
+                (return (cq-cond cq b toks (+ i 3) j c medium ctx 0)))))
+          (comment "A size feature: `nome.media`'s, against the container.")
+          (let [^Cells prog (new-cells)
+                ^Cells stack (new-cells)
+                ^I32 end (+ j 3)]
+            (if (== (cells-len medium) 0)
+              (return 2))
+            (if (== (parse-media prog (new-cells) (new-cells) b toks i end) 0)
+              (return 2))
+            (return (cq-tv (eval-media stack prog medium ctx))))))
+    (if (and (== style 0) (== (cq-fn-is b toks i 0) 1))
+      (return (cq-cond cq b toks (+ i 3) j c medium ctx 1)))
+    (return 2)))
+
+(defn ^I32 cq-cond [^Cells cq ^Blob b ^Cells toks ^I32 from ^I32 to ^I32 c
+                    ^Cells medium ^Cells ctx ^I32 style]
+  (comment "A `<container-condition>` (`style` 0) or `<style-query>` (1) over")
+  (comment "tokens `from` to `to`, in three values: `not`, or terms joined by")
+  (comment "one of `and` and `or`; a style query may be one feature.")
+  (let [^:mut ^I32 i (cq-skip toks from to)]
+    (if (>= i to)
+      (return 2))
+    (if (and (== style 1) (and (== (cells-at toks i) (ct-ident)) (== (cq-word b toks i) 0)))
+      (return (cq-feature cq b toks i to c)))
+    (if (== (cq-word b toks i) 3)
+      (let [^I32 nt (cq-skip toks (+ i 3) to)
+            ^I32 nv (cq-term cq b toks nt to c medium ctx style)
+            ^I32 nshut (cq-close toks nt to)
+            ^I32 after (cq-skip toks (+ nshut 3) to)]
+        (if (< after to)
+          (return 2))
+        (if (== nv 2) (return 2))
+        (return (- 1 nv))))
+    (let [^:mut ^I32 v (cq-term cq b toks i to c medium ctx style)
+          ^:mut ^I32 op 0
+          ^I32 fshut (cq-close toks i to)]
+      (set i (cq-skip toks (+ fshut 3) to))
+      (while (< i to)
+        (let [^I32 wd (cq-word b toks i)]
+          (if (or (< wd 1) (> wd 2))
+            (return 2))
+          (if (and (!= op 0) (!= op wd))
+            (return 2))
+          (set op wd)
+          (let [^I32 nx (cq-skip toks (+ i 3) to)
+                ^I32 w (cq-term cq b toks nx to c medium ctx style)]
+            (if (== op 1)
+              (set v (cq-and3 v w))
+              (set v (cq-or3 v w)))
+            (let [^I32 xshut (cq-close toks nx to)]
+              (set i (cq-skip toks (+ xshut 3) to))))))
+      (return v))))
+
 (defn ^I32 cq-one [^Cells cq ^Cells nodes ^Cells rules ^Blob b ^Cells toks
                    ^I32 r ^I32 el]
   (comment "Does at-rule `r`'s `@container` prelude hold for `el`?")
@@ -288,6 +678,35 @@
             (set named 1)
             (set name (cq-hash b at (+ at (cells-at toks (+ from 2)))))
             (set from (+ from 3))))))
+    (let [^I32 kinds (cq-prelude-kinds b toks from to)]
+      (comment "B24 (D1400): print has no scroll state, and no container")
+      (comment "a `scroll-state()` query could ask: such a condition never holds.")
+      (if (== (bit-and kinds 2) 2)
+        (return 0))
+      (if (== (bit-and kinds 1) 1)
+        (let [^:mut ^I32 sc -1
+              ^Cells smed (new-cells)
+              ^Cells sctx (new-cells)]
+          (comment "A query of style features alone asks any ancestor; one")
+          (comment "with a size feature asks a size container (9.2).")
+          (if (== (bit-and kinds 4) 4)
+            (let [^I32 zc (cq-container-of cq nodes el named name)]
+              (if (< zc 0)
+                (return 0))
+              (let [^I32 zrow (+ (cq-head) (* zc (cq-stride)))
+                    ^:mut ^I32 zh -1]
+                (if (== (cells-at cq zrow) 2)
+                  (set zh (cells-at cq (+ zrow 2))))
+                (md-container smed (cells-at cq (+ zrow 1)) zh (cells-at cq (+ zrow 5)))
+                (ctx-fill sctx (cells-at cq 0) (cells-at cq 0) 0 0 0 0
+                          (cells-at cq 1) (cells-at cq 2) 0)
+                (set sc zc)))
+            (set sc (cq-style-container cq nodes el named name)))
+          (if (< sc 0)
+            (return 0))
+          (if (== (cq-cond cq b toks from to sc smed sctx 0) 1)
+            (return 1))
+          (return 0))))
     (let [^I32 c (cq-container-of cq nodes el named name)]
       (if (< c 0)
         (return 0))

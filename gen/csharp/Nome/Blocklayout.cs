@@ -4080,6 +4080,20 @@ public static class Blocklayout {
         if (hyp < lo) {
             hyp = lo;
         }
+        // B24 (D1400): A COLLAPSED ITEM IS A STRUT (css-flexbox-1 4.4)
+        // along the block axis too: no main size, nothing to flex, no
+        // edges or margins in the line's sums; its width still counts
+        // across.
+        if (Aspectratio.ArCollapsed(model, kb) == 1) {
+            if (push == 1) {
+                int z = 0;
+                while (z < 7) {
+                    nome.Port.CellsPush(cands, 0);
+                    z += 1;
+                }
+            }
+            return 0;
+        }
         if (push == 1) {
             nome.Port.CellsPush(cands, @base);
             nome.Port.CellsPush(cands, hyp);
@@ -4090,6 +4104,14 @@ public static class Blocklayout {
             nome.Port.CellsPush(cands, extra);
         }
         return hyp + extra;
+    }
+    internal static int BlColOuter(nome.Port.Cells frags, nome.Port.Cells model, int f) {
+        // A column item's outer height: nought for a strut (B24, D1400).
+        int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
+        if (Aspectratio.ArCollapsed(model, kb) == 1) {
+            return 0;
+        }
+        return Fragment.FrAt(frags, f, Fragment.FfBlockSize()) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())));
     }
     internal static int BlColLineEnd(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells facts, int box, nome.Port.Cells kidbuf, int kmark, int count, int ls, int gap, int wrap, int definite, int content) {
         // Where the line starting at item `ls` ends (D972): every item when
@@ -4140,8 +4162,7 @@ public static class Blocklayout {
         int at = ls;
         while (at < le) {
             int f = nome.Port.CellsAt(kidbuf, kmark + (at * 3));
-            int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
-            sum += Fragment.FrAt(frags, f, Fragment.FfBlockSize()) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())));
+            sum += BlColOuter(frags, model, f);
             if (at > ls) {
                 sum += gap;
             }
@@ -4177,7 +4198,11 @@ public static class Blocklayout {
         while (r < m) {
             int fr = nome.Port.CellsAt(kidbuf, kmark + ((ls + r) * 3));
             int kr = Fragment.FrAt(frags, fr, Fragment.FfBox());
-            nome.Port.CellsSet(frags, (fr * Fragment.FrStride()) + Fragment.FfBlockSize(), nome.Port.CellsAt(kidbuf, wat + r) + (BmAt(model, kr, BmEdgesBlockStart()) + BmAt(model, kr, BmEdgesBlockEnd())));
+            if (Aspectratio.ArCollapsed(model, kr) == 1) {
+                nome.Port.CellsSet(frags, (fr * Fragment.FrStride()) + Fragment.FfBlockSize(), 0);
+            } else {
+                nome.Port.CellsSet(frags, (fr * Fragment.FrStride()) + Fragment.FfBlockSize(), nome.Port.CellsAt(kidbuf, wat + r) + (BmAt(model, kr, BmEdgesBlockStart()) + BmAt(model, kr, BmEdgesBlockEnd())));
+            }
             r += 1;
         }
         nome.Port.CellsDrop(kidbuf, wat);
@@ -4191,10 +4216,11 @@ public static class Blocklayout {
             int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
             int ms = BmAt(model, kb, BmMarginBlockStart());
             int me = BmAt(model, kb, BmMarginBlockEnd());
-            int outer = Fragment.FrAt(frags, f, Fragment.FfBlockSize()) + (BlMargin(ms) + BlMargin(me));
+            int outer = BlColOuter(frags, model, f);
+            int strut = Aspectratio.ArCollapsed(model, kb);
             nome.Port.CellsPush(cands, outer);
-            nome.Port.CellsPush(cands, Sizing.SzIsAuto(ms));
-            nome.Port.CellsPush(cands, Sizing.SzIsAuto(me));
+            nome.Port.CellsPush(cands, Sizing.SzIsAuto(ms) * (1 - strut));
+            nome.Port.CellsPush(cands, Sizing.SzIsAuto(me) * (1 - strut));
             total += outer;
             i += 1;
         }
@@ -4212,7 +4238,7 @@ public static class Blocklayout {
         }
         while (j < m) {
             int fm = nome.Port.CellsAt(kidbuf, kmark + ((ls + j) * 3));
-            int lead = BlMargin(BmAt(model, Fragment.FrAt(frags, fm, Fragment.FfBox()), BmMarginBlockStart()));
+            int lead = BlMargin(BmAt(model, Fragment.FrAt(frags, fm, Fragment.FfBox()), BmMarginBlockStart())) * (1 - Aspectratio.ArCollapsed(model, Fragment.FrAt(frags, fm, Fragment.FfBox())));
             int rel = Flexmain.MnBox(cands, line, justify, j) + (lead + (gap * j));
             int down = ebs + rel;
             // `column-reverse` mirrors the column the same way.

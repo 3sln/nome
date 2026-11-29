@@ -5,9 +5,11 @@ use crate::nome::boxtree::*;
 use crate::nome::conds::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
+use crate::nome::custom::*;
 use crate::nome::dom::*;
 use crate::nome::fragment::*;
 use crate::nome::media::*;
+use crate::nome::propname::*;
 use crate::nome::sheet::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -66,6 +68,15 @@ pub(crate) fn cq_names_of(t: &[u8], rows: &mut crate::port::Cells, el: i32, mut 
     }
     return n;
 }
+pub fn cq_style_start(cq: &mut crate::port::Cells) -> i32 {
+    // B24 (D1400): where the table's section of computed values
+    // (`nome.cqstyle`) starts, or -1 when it has none. It is always the
+    // table's last part.
+    if crate::port::cells_len(cq) < cq_head() {
+        return -1;
+    }
+    return crate::port::cells_at(cq, 4);
+}
 pub(crate) fn cq_edge(frags: &mut crate::port::Cells, at: i32, k: i32) -> i32 {
     // One physical padding-or-border cell, nought where a synthetic
     // fragment has none (-1).
@@ -91,6 +102,7 @@ pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     crate::port::cells_push(next, vw);
     crate::port::cells_push(next, vh);
     crate::port::cells_push(next, nn);
+    crate::port::cells_push(next, -1);
     while i < (nn * cq_stride()) {
         crate::port::cells_push(next, 0);
         i += 1;
@@ -177,6 +189,17 @@ pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     while k < crate::port::cells_len(names) {
         crate::port::cells_push(next, crate::port::cells_at(names, k));
         k += 1;
+    }
+    // B24 (D1400): `nome.cqstyle`'s section of computed values is the
+    // cascade's, not the layout's, and is carried over as it was.
+    let sold: i32 = cq_style_start(cq);
+    if sold >= 0 {
+        let mut k2: i32 = sold;
+        crate::port::cells_set(next, 4, crate::port::cells_len(next));
+        while k2 < crate::port::cells_len(cq) {
+            crate::port::cells_push(next, crate::port::cells_at(cq, k2));
+            k2 += 1;
+        }
     }
     // AND WHETHER ANYTHING MOVED.
     let mut same: i32 = 1;
@@ -287,6 +310,464 @@ pub(crate) fn cq_container_of(cq: &mut crate::port::Cells, nodes: &mut crate::po
     }
     return -1;
 }
+pub fn cq_norm_hash(t: &[u8], from: i32, to: i32, fld: i32) -> i32 {
+    // `t[from, to)` as one number, white space runs folded to one
+    // space and trimmed, ASCII letters folded where `fld` is 1. Never
+    // 0, which is the guaranteed-invalid value's.
+    let mut h: i64 = 1469598103 as i64;
+    let mut j: i32 = from;
+    let mut any: i32 = 0;
+    let mut pend: i32 = 0;
+    while j < to {
+        let mut c: i32 = crate::port::blob_u8(t, j);
+        if ut_cq_space(c) == 1 {
+            if any == 1 {
+                pend = 1;
+            }
+        } else {
+            if pend == 1 {
+                h = ((h).wrapping_mul(16777619 as i64)).wrapping_add(32 as i64);
+                pend = 0;
+            }
+            if fld == 1 {
+                c = ut_cq_fold(c);
+            }
+            any = 1;
+            h = ((h).wrapping_mul(16777619 as i64)).wrapping_add(c as i64);
+        }
+        j += 1;
+    }
+    let v: i32 = (h ^ ((((h) as u64) >> (32)) as i64)) as i32;
+    if v == 0 {
+        return 1;
+    }
+    return v;
+}
+pub fn cq_name_fold(t: &[u8], at: i32, n: i32) -> i32 {
+    // 1 for a standard property's name, compared case-insensitively;
+    // 0 for a custom property's (`--` first), compared as it is.
+    if n >= 2 {
+        if (crate::port::blob_u8(t, at) == 45) && (crate::port::blob_u8(t, at + 1) == 45) {
+            return 0;
+        }
+    }
+    return 1;
+}
+pub(crate) fn cq_fn_is(b: &[u8], toks: &mut crate::port::Cells, i: i32, which: i32) -> i32 {
+    // Is the function token at `i` `style(` (0) or `scroll-state(` (1)?
+    if crate::port::cells_at(toks, i) != ct_function() {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    let n: i32 = crate::port::cells_at(toks, i + 2);
+    let w: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if which == 0 {
+        crate::port::cells_push(w, 115);
+        crate::port::cells_push(w, 116);
+        crate::port::cells_push(w, 121);
+        crate::port::cells_push(w, 108);
+        crate::port::cells_push(w, 101);
+        crate::port::cells_push(w, 40);
+    } else {
+        crate::port::cells_push(w, 115);
+        crate::port::cells_push(w, 99);
+        crate::port::cells_push(w, 114);
+        crate::port::cells_push(w, 111);
+        crate::port::cells_push(w, 108);
+        crate::port::cells_push(w, 108);
+        crate::port::cells_push(w, 45);
+        crate::port::cells_push(w, 115);
+        crate::port::cells_push(w, 116);
+        crate::port::cells_push(w, 97);
+        crate::port::cells_push(w, 116);
+        crate::port::cells_push(w, 101);
+        crate::port::cells_push(w, 40);
+    }
+    if n != crate::port::cells_len(w) {
+        return 0;
+    }
+    let mut k: i32 = 0;
+    while k < n {
+        if ut_cq_fold(crate::port::blob_u8(b, at + k)) != crate::port::cells_at(w, k) {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn cq_word(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // An ident `and` (1), `or` (2) or `not` (3); 0 for anything else.
+    if crate::port::cells_at(toks, i) != ct_ident() {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    let n: i32 = crate::port::cells_at(toks, i + 2);
+    if cq_is_not(b, toks, i) == 1 {
+        return 3;
+    }
+    if n == 2 {
+        if (ut_cq_fold(crate::port::blob_u8(b, at)) == 111) && (ut_cq_fold(crate::port::blob_u8(b, at + 1)) == 114) {
+            return 2;
+        }
+    }
+    if n == 3 {
+        if (ut_cq_fold(crate::port::blob_u8(b, at)) == 97) && ((ut_cq_fold(crate::port::blob_u8(b, at + 1)) == 110) && (ut_cq_fold(crate::port::blob_u8(b, at + 2)) == 100)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn cq_close(toks: &mut crate::port::Cells, i: i32, to: i32) -> i32 {
+    // The `)` that closes the function or `(` token at `i`, or `to`.
+    let mut depth: i32 = 0;
+    let mut j: i32 = i;
+    while j < to {
+        let k: i32 = crate::port::cells_at(toks, j);
+        if (k == ct_function()) || (k == ct_lparen()) {
+            depth += 1;
+        }
+        if k == ct_rparen() {
+            depth -= 1;
+            if depth == 0 {
+                return j;
+            }
+        }
+        j += 3;
+    }
+    return to;
+}
+pub fn cq_prelude_kinds(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // What a `@container` condition asks: 1 if it holds a `style()`
+    // query, 2 a `scroll-state()` one, 4 a size feature -- a `(` outside
+    // `style()` whose first token is no `(`, function or `not`, so
+    // `(width > 1px)` and `(200px < width)` alike.
+    let mut kinds: i32 = 0;
+    let mut j: i32 = from;
+    let mut inside: i32 = -1;
+    while j < to {
+        if (inside >= 0) && (j > inside) {
+            inside = -1;
+        }
+        if cq_fn_is(b, toks, j, 0) == 1 {
+            kinds |= 1;
+            if inside < 0 {
+                inside = cq_close(toks, j, to);
+            }
+        }
+        if cq_fn_is(b, toks, j, 1) == 1 {
+            kinds |= 2;
+        }
+        if (inside < 0) && (crate::port::cells_at(toks, j) == ct_lparen()) {
+            let k: i32 = cq_skip(toks, j + 3, to);
+            if k < to {
+                if ((crate::port::cells_at(toks, k) != ct_lparen()) && (crate::port::cells_at(toks, k) != ct_function())) && (cq_word(b, toks, k) != 3) {
+                    kinds |= 4;
+                }
+            }
+        }
+        j += 3;
+    }
+    return kinds;
+}
+pub fn cq_style_want(mut want: &mut crate::port::Cells, rules: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells) -> i32 {
+    // Every property a sheet's `style()` queries name, onto `want` as
+    // pairs -- the name's hash (`cq-norm-hash`) and the property's key
+    // (a row, or `cp-key` for a custom property) -- each once. A
+    // feature's name is an ident just inside `style(` or a `(` within
+    // it and followed by `:` or `)`. A custom property nothing declares
+    // has no key and is left out: its value is the guaranteed-invalid
+    // one wherever it is asked. Answers how many pairs it added.
+    let nr: i32 = rule_count(rules);
+    let mut added: i32 = 0;
+    let mut r: i32 = 1;
+    while r < nr {
+        if rule_at(rules, r, rf_kind()) == rk_at() {
+            if at_is_container(b, toks, rule_at(rules, r, rf_name())) == 1 {
+                let to: i32 = rule_at(rules, r, rf_prelude_end());
+                let mut j: i32 = rule_at(rules, r, rf_prelude());
+                let mut inside: i32 = -1;
+                let mut prev: i32 = -1;
+                while j < to {
+                    if (inside >= 0) && (j > inside) {
+                        inside = -1;
+                    }
+                    if (inside < 0) && (cq_fn_is(b, toks, j, 0) == 1) {
+                        inside = cq_close(toks, j, to);
+                    }
+                    if (inside >= 0) && ((prev >= 0) && (crate::port::cells_at(toks, j) == ct_ident())) {
+                        if (crate::port::cells_at(toks, prev) == ct_function()) || (crate::port::cells_at(toks, prev) == ct_lparen()) {
+                            if cq_word(b, toks, j) == 0 {
+                                let nx: i32 = cq_skip(toks, j + 3, to);
+                                if nx < to {
+                                    if (crate::port::cells_at(toks, nx) == ct_colon()) || (crate::port::cells_at(toks, nx) == ct_rparen()) {
+                                        let at: i32 = crate::port::cells_at(toks, j + 1);
+                                        let n: i32 = crate::port::cells_at(toks, j + 2);
+                                        let fld: i32 = cq_name_fold(b, at, n);
+                                        let h: i32 = cq_norm_hash(b, at, at + n, fld);
+                                        let mut key: i32 = -1;
+                                        if fld == 0 {
+                                            let ci: i32 = cn_find(cnames, ctext, b, at, at + n);
+                                            if ci >= 0 {
+                                                key = cp_key(ci);
+                                            }
+                                        } else {
+                                            let prow: i32 = property_of(b, toks, j);
+                                            if prow >= 0 {
+                                                key = prow;
+                                            }
+                                        }
+                                        if key != -1 {
+                                            let mut seen: i32 = 0;
+                                            let mut q: i32 = 0;
+                                            while q < crate::port::cells_len(want) {
+                                                if crate::port::cells_at(want, q + 1) == key {
+                                                    seen = 1;
+                                                }
+                                                q += 2;
+                                            }
+                                            if seen == 0 {
+                                                crate::port::cells_push(want, h);
+                                                crate::port::cells_push(want, key);
+                                                added += 1;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (crate::port::cells_at(toks, j) != ct_whitespace()) && (crate::port::cells_at(toks, j) != ct_comment()) {
+                        prev = j;
+                    }
+                    j += 3;
+                }
+            }
+        }
+        r += 1;
+    }
+    return added;
+}
+pub fn cq_sq_row(cq: &mut crate::port::Cells, el: i32) -> i32 {
+    // Where node `el`'s row of the style section starts, or -1.
+    let s: i32 = cq_style_start(cq);
+    if s < 0 {
+        return -1;
+    }
+    let nw: i32 = crate::port::cells_at(cq, s);
+    let nn: i32 = crate::port::cells_at(cq, s + 1);
+    if (el < 0) || (el >= nn) {
+        return -1;
+    }
+    return ((s + 2) + (nw * 2)) + (el * (nw + 2));
+}
+pub(crate) fn cq_style_container(cq: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, named: i32, name: i32) -> i32 {
+    // `el`'s style container: its parent, or the nearest ancestor whose
+    // `container-name` lists the name. Its node, or -1.
+    let s: i32 = cq_style_start(cq);
+    let mut a: i32 = node_at(nodes, el, nf_parent());
+    if s < 0 {
+        return -1;
+    }
+    let nw: i32 = crate::port::cells_at(cq, s);
+    while a >= 0 {
+        let row: i32 = cq_sq_row(cq, a);
+        if row >= 0 {
+            if named == 0 {
+                return a;
+            }
+            let nf: i32 = s + crate::port::cells_at(cq, row + nw);
+            let nc: i32 = crate::port::cells_at(cq, (row + nw) + 1);
+            let mut k: i32 = 0;
+            while k < nc {
+                if crate::port::cells_at(cq, nf + k) == name {
+                    return a;
+                }
+                k += 1;
+            }
+        }
+        a = node_at(nodes, a, nf_parent());
+    }
+    return -1;
+}
+pub(crate) fn cq_tv(v: i32) -> i32 {
+    // `nome.media`'s truth value as this file's: 1 true, 0 false, 2 unknown.
+    if v == tv_true() {
+        return 1;
+    }
+    if v == tv_false() {
+        return 0;
+    }
+    return 2;
+}
+pub(crate) fn cq_and3(a: i32, b: i32) -> i32 {
+    if (a == 0) || (b == 0) {
+        return 0;
+    }
+    if (a == 2) || (b == 2) {
+        return 2;
+    }
+    return 1;
+}
+pub(crate) fn cq_or3(a: i32, b: i32) -> i32 {
+    if (a == 1) || (b == 1) {
+        return 1;
+    }
+    if (a == 2) || (b == 2) {
+        return 2;
+    }
+    return 0;
+}
+pub(crate) fn cq_feature(cq: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, to: i32, c: i32) -> i32 {
+    // A `<style-feature>` from token `i`: `name: value`, true when the
+    // container's computed value is the value, or a lone `name`, true
+    // when it is not the property's initial value (css-conditional-5
+    // 9.3). A value holding `var()` is not resolved here: unknown.
+    let s: i32 = cq_style_start(cq);
+    let row: i32 = cq_sq_row(cq, c);
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    let n: i32 = crate::port::cells_at(toks, i + 2);
+    let fld: i32 = cq_name_fold(b, at, n);
+    let h: i32 = cq_norm_hash(b, at, at + n, fld);
+    let mut w: i32 = -1;
+    let mut q: i32 = 0;
+    if (s < 0) || (row < 0) {
+        return 0;
+    }
+    let nw: i32 = crate::port::cells_at(cq, s);
+    while q < nw {
+        if crate::port::cells_at(cq, (s + 2) + (q * 2)) == h {
+            w = q;
+        }
+        q += 1;
+    }
+    if w < 0 {
+        if fld == 0 {
+            return 0;
+        }
+        return 2;
+    }
+    let have: i32 = crate::port::cells_at(cq, row + w);
+    let init: i32 = crate::port::cells_at(cq, (s + 3) + (w * 2));
+    let j: i32 = cq_skip(toks, i + 3, to);
+    if j >= to {
+        if have != init {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    if crate::port::cells_at(toks, j) != ct_colon() {
+        return 2;
+    }
+    let mut k: i32 = j + 3;
+    let mut last: i32 = -1;
+    while k < to {
+        if crate::port::cells_at(toks, k) == ct_function() {
+            let fa: i32 = crate::port::cells_at(toks, k + 1);
+            if crate::port::cells_at(toks, k + 2) == 4 {
+                if (ut_cq_fold(crate::port::blob_u8(b, fa)) == 118) && ((ut_cq_fold(crate::port::blob_u8(b, fa + 1)) == 97) && (ut_cq_fold(crate::port::blob_u8(b, fa + 2)) == 114)) {
+                    return 2;
+                }
+            }
+        }
+        if (crate::port::cells_at(toks, k) != ct_whitespace()) && (crate::port::cells_at(toks, k) != ct_comment()) {
+            last = k;
+        }
+        k += 3;
+    }
+    let vfrom: i32 = crate::port::cells_at(toks, j + 1) + crate::port::cells_at(toks, j + 2);
+    let mut vto: i32 = vfrom;
+    if last >= 0 {
+        vto = crate::port::cells_at(toks, last + 1) + crate::port::cells_at(toks, last + 2);
+    }
+    if have == cq_norm_hash(b, vfrom, vto, fld) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn cq_term(cq: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, to: i32, c: i32, medium: &mut crate::port::Cells, ctx: &mut crate::port::Cells, style: i32) -> i32 {
+    // One `<query-in-parens>` (`style` 0) or `<style-in-parens>` (1)
+    // at token `i`. Anything else is `<general-enclosed>`: unknown.
+    if i >= to {
+        return 2;
+    }
+    let j: i32 = cq_close(toks, i, to);
+    if crate::port::cells_at(toks, i) == ct_lparen() {
+        if style == 1 {
+            return cq_cond(cq, b, toks, i + 3, j, c, medium, ctx, 1);
+        }
+        let k: i32 = cq_skip(toks, i + 3, j);
+        if k < j {
+            if ((crate::port::cells_at(toks, k) == ct_lparen()) || (crate::port::cells_at(toks, k) == ct_function())) || (cq_word(b, toks, k) == 3) {
+                return cq_cond(cq, b, toks, i + 3, j, c, medium, ctx, 0);
+            }
+        }
+        // A size feature: `nome.media`'s, against the container.
+        let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let end: i32 = j + 3;
+        if crate::port::cells_len(medium) == 0 {
+            return 2;
+        }
+        if parse_media(prog, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, toks, i, end) == 0 {
+            return 2;
+        }
+        return cq_tv(eval_media(stack, prog, medium, ctx));
+    }
+    if (style == 0) && (cq_fn_is(b, toks, i, 0) == 1) {
+        return cq_cond(cq, b, toks, i + 3, j, c, medium, ctx, 1);
+    }
+    return 2;
+}
+pub(crate) fn cq_cond(cq: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, c: i32, medium: &mut crate::port::Cells, ctx: &mut crate::port::Cells, style: i32) -> i32 {
+    // A `<container-condition>` (`style` 0) or `<style-query>` (1) over
+    // tokens `from` to `to`, in three values: `not`, or terms joined by
+    // one of `and` and `or`; a style query may be one feature.
+    let mut i: i32 = cq_skip(toks, from, to);
+    if i >= to {
+        return 2;
+    }
+    if (style == 1) && ((crate::port::cells_at(toks, i) == ct_ident()) && (cq_word(b, toks, i) == 0)) {
+        return cq_feature(cq, b, toks, i, to, c);
+    }
+    if cq_word(b, toks, i) == 3 {
+        let nt: i32 = cq_skip(toks, i + 3, to);
+        let nv: i32 = cq_term(cq, b, toks, nt, to, c, medium, ctx, style);
+        let nshut: i32 = cq_close(toks, nt, to);
+        let after: i32 = cq_skip(toks, nshut + 3, to);
+        if after < to {
+            return 2;
+        }
+        if nv == 2 {
+            return 2;
+        }
+        return 1 - nv;
+    }
+    let mut v: i32 = cq_term(cq, b, toks, i, to, c, medium, ctx, style);
+    let mut op: i32 = 0;
+    let fshut: i32 = cq_close(toks, i, to);
+    i = cq_skip(toks, fshut + 3, to);
+    while i < to {
+        let wd: i32 = cq_word(b, toks, i);
+        if (wd < 1) || (wd > 2) {
+            return 2;
+        }
+        if (op != 0) && (op != wd) {
+            return 2;
+        }
+        op = wd;
+        let nx: i32 = cq_skip(toks, i + 3, to);
+        let w: i32 = cq_term(cq, b, toks, nx, to, c, medium, ctx, style);
+        if op == 1 {
+            v = cq_and3(v, w);
+        } else {
+            v = cq_or3(v, w);
+        }
+        let xshut: i32 = cq_close(toks, nx, to);
+        i = cq_skip(toks, xshut + 3, to);
+    }
+    return v;
+}
 pub(crate) fn cq_one(cq: &mut crate::port::Cells, nodes: &mut crate::port::Cells, rules: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, r: i32, el: i32) -> i32 {
     // Does at-rule `r`'s `@container` prelude hold for `el`?
     let to: i32 = rule_at(rules, r, rf_prelude_end());
@@ -302,6 +783,42 @@ pub(crate) fn cq_one(cq: &mut crate::port::Cells, nodes: &mut crate::port::Cells
                 from += 3;
             }
         }
+    }
+    let kinds: i32 = cq_prelude_kinds(b, toks, from, to);
+    // B24 (D1400): print has no scroll state, and no container
+    // a `scroll-state()` query could ask: such a condition never holds.
+    if (kinds & 2) == 2 {
+        return 0;
+    }
+    if (kinds & 1) == 1 {
+        let mut sc: i32 = -1;
+        let smed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let sctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        // A query of style features alone asks any ancestor; one
+        // with a size feature asks a size container (9.2).
+        if (kinds & 4) == 4 {
+            let zc: i32 = cq_container_of(cq, nodes, el, named, name);
+            if zc < 0 {
+                return 0;
+            }
+            let zrow: i32 = cq_head() + (zc * cq_stride());
+            let mut zh: i32 = -1;
+            if crate::port::cells_at(cq, zrow) == 2 {
+                zh = crate::port::cells_at(cq, zrow + 2);
+            }
+            md_container(smed, crate::port::cells_at(cq, zrow + 1), zh, crate::port::cells_at(cq, zrow + 5));
+            ctx_fill(sctx, crate::port::cells_at(cq, 0), crate::port::cells_at(cq, 0), 0, 0, 0, 0, crate::port::cells_at(cq, 1), crate::port::cells_at(cq, 2), 0);
+            sc = zc;
+        } else {
+            sc = cq_style_container(cq, nodes, el, named, name);
+        }
+        if sc < 0 {
+            return 0;
+        }
+        if cq_cond(cq, b, toks, from, to, sc, smed, sctx, 0) == 1 {
+            return 1;
+        }
+        return 0;
     }
     let c: i32 = cq_container_of(cq, nodes, el, named, name);
     if c < 0 {

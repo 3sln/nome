@@ -44,6 +44,7 @@ fn install_hyphenation_hooks() {
     });
 }
 use crate::nome::cq;
+use crate::nome::cqstyle;
 use crate::nome::generated;
 use crate::nome::bundle;
 use crate::nome::boxtree;
@@ -2615,6 +2616,32 @@ impl Engine {
     }
 
     fn cascade(&self, d: &mut Document) {
+        self.cascade_once(d);
+        // B24 (D1400): a `style()` container query reads the last cascade's
+        // computed values (`nome.cqstyle`); the Go half has why.
+        for _ in 0..cq::cq_rounds() {
+            let mut want = port::Cells::new();
+            for s in d.sheets.iter_mut() {
+                if cq::cq_any(&mut s.applies) == 1 {
+                    cq::cq_style_want(&mut want, &mut s.rules, &s.src, &mut s.toks,
+                                      &mut d.cnames, &mut d.ctext);
+                }
+            }
+            if port::cells_len(&want) == 0 {
+                return;
+            }
+            let [_, _, _, cdx, cdb, _, _, _, _, _, _] = &mut d.cw;
+            if cqstyle::cs_style_measure(&mut d.cq, &mut want, &mut d.style,
+                                         &mut d.style_index, &mut d.nodes,
+                                         &mut d.cnames, &mut d.ctext, &mut d.cdt,
+                                         cdx, cdb) == 0 {
+                return;
+            }
+            self.cascade_once(d);
+        }
+    }
+
+    fn cascade_once(&self, d: &mut Document) {
         d.pstyle.clear();
         d.ut_text.clear();
         port::cells_drop(&mut d.ut_rows, 0);

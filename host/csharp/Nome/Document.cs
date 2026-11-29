@@ -1194,6 +1194,22 @@ public sealed class Document {
     }
 
     internal void Cascade(nome.Engine e) {
+        CascadeOnce(e);
+        // B24 (D1400): a `style()` container query reads the last cascade's
+        // computed values (`nome.cqstyle`); the Go half has why.
+        for (int round = 0; round < nome.Cq.CqRounds(); round++) {
+            nome.Port.Cells want = nome.Port.NewCells();
+            foreach (var s in Sheets)
+                if (nome.Cq.CqAny(s.Applies) == 1)
+                    nome.Cq.CqStyleWant(want, s.Rules, s.Src, s.Toks, Cnames, Ctext);
+            if (nome.Port.CellsLen(want) == 0 || nome.Cqstyle.CsStyleMeasure(cq, want,
+                    Style, StyleIndex, Nodes, Cnames, Ctext, cdt, cw[3], cw[4]) == 0)
+                return;
+            CascadeOnce(e);
+        }
+    }
+
+    internal void CascadeOnce(nome.Engine e) {
         pstyle.Clear();
         nome.Port.BytesDrop(utb, 0);
         utText = new byte[0];

@@ -1,0 +1,138 @@
+;; B24 (D1400): the computed values a `style()` container query reads.
+;;
+;; css-conditional-5 9.3 asks a style feature of the query container's
+;; COMPUTED value. `nome.cq` is asked during matching, before this cascade's
+;; winners exist, so it reads the LAST cascade's values from a section of its
+;; table that this file writes after each cascade (`nome.cq` documents the
+;; layout): for every property a sheet's `style()` queries name
+;; (`cq-style-want`) and every element, the value's normalised hash, and each
+;; element's `container-name` idents, since every element is a style
+;; container and a name picks among them. The hosts cascade again while the
+;; section moves (`cq-style-measure` answers 1), at most `cq-rounds` times --
+;; the size loop's rule, one stage earlier: a style container's own value may
+;; come from a container rule, which settles a round later.
+;;
+;; WHY A FILE OF ITS OWN: the values come from `nome.substitute`, which
+;; `nome.cascadeloop` -- `nome.cq`'s caller -- sits beneath.
+(ns nome.cqstyle
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
+                              bytes-blob bytes-len]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop blob-u8]]
+            [nome.dom :refer [node-count node-at nf-kind nk-element]]
+            [nome.custom :refer [cp-is-custom]]
+            [nome.props :refer [prop-container-name]]
+            [nome.substitute :refer [su-value su-initial-text
+                                     su-registered-initial]]
+            [nome.usedtext :refer [ut-cq-word-is ut-cq-space]]
+            [nome.cq :refer [cq-head cq-stride cq-style-start cq-norm-hash]]
+            [kin.lang :refer [defn return let set while if comment do and or
+                              quot + - * < > <= >= == !=]]))
+
+(defn ^I32 cs-fold [^I32 key]
+  (comment "A standard property's value is compared ASCII-folded.")
+  (if (== (cp-is-custom key) 1)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 cs-style-measure [^:mut ^Cells tab ^Cells want ^Cells style
+                                   ^Cells index ^Cells nodes ^Cells cnames
+                                   ^Cells ctext ^Bytes cdt ^Cells cdx
+                                   ^Cells cdb]
+  (comment "The style section of `tab`, the query-container table, from this cascade: for each `want`")
+  (comment "pair (`cq-style-want`) each element's value, and each element's")
+  (comment "container names. Answers 1 when the section changed -- the hosts")
+  (comment "then cascade again -- and 0 when it is what it was.")
+  (let [^I32 nw (quot (cells-len want) 2)
+        ^I32 nn (node-count nodes)
+        ^Cells sec (new-cells)
+        ^Cells names (new-cells)
+        ^Bytes out (new-bytes)
+        ^Cells info (new-cells)
+        ^:mut ^I32 w 0
+        ^:mut ^I32 el 0]
+    (cells-push sec nw)
+    (cells-push sec nn)
+    (while (< w nw)
+      (let [^I32 key (cells-at want (+ (* w 2) 1))
+            ^:mut ^I32 init 0]
+        (if (== (cp-is-custom key) 1)
+          (if (== (su-registered-initial cnames ctext key out) 1)
+            (set init (cq-norm-hash (bytes-blob out) 0 (bytes-len out) 0)))
+          (do (su-initial-text key out)
+              (set init (cq-norm-hash (bytes-blob out) 0 (bytes-len out) 1))))
+        (cells-push sec (cells-at want (* w 2)))
+        (cells-push sec init)
+        (set w (+ w 1))))
+    (let [^I32 nbase (+ (+ 2 (* nw 2)) (* nn (+ nw 2)))]
+      (while (< el nn)
+        (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+              (do (set w 0)
+                  (while (< w nw)
+                    (let [^I32 wkey (cells-at want (+ (* w 2) 1))]
+                      (if (== (su-value style index nodes cnames ctext cdt cdx cdb
+                                        el wkey 0 out info)
+                              1)
+                        (cells-push sec (cq-norm-hash (bytes-blob out) 0 (bytes-len out)
+                                                      (cs-fold wkey)))
+                        (cells-push sec (cells-at sec (+ 3 (* w 2)))))
+                      (set w (+ w 1))))
+                  (let [^I32 from (cells-len names)]
+                    (if (== (su-value style index nodes cnames ctext cdt cdx cdb
+                                      el (prop-container-name) 0 out info)
+                            1)
+                      (let [^Blob t (bytes-blob out)
+                            ^I32 to (bytes-len out)
+                            ^:mut ^I32 j 0]
+                        (while (< j to)
+                          (if (== (ut-cq-space (blob-u8 t j)) 1)
+                            (set j (+ j 1))
+                            (let [^:mut ^I32 e j]
+                              (while (and (< e to) (== (ut-cq-space (blob-u8 t e)) 0))
+                                (set e (+ e 1)))
+                              (if (== (ut-cq-word-is t j e 2) 0)
+                                (cells-push names (cq-norm-hash t j e 0)))
+                              (set j e))))))
+                    (cells-push sec (+ nbase from))
+                    (cells-push sec (- (cells-len names) from))))
+              (let [^:mut ^I32 z 0]
+                (while (< z (+ nw 2))
+                  (do (cells-push sec 0)
+                      (set z (+ z 1))))))
+            (set el (+ el 1)))))
+    (let [^:mut ^I32 k 0]
+      (while (< k (cells-len names))
+        (do (cells-push sec (cells-at names k))
+            (set k (+ k 1)))))
+    (comment "THE SAME SECTION is no change.")
+    (let [^I32 s (cq-style-start tab)]
+      (if (>= s 0)
+        (if (== (- (cells-len tab) s) (cells-len sec))
+          (let [^:mut ^I32 same 1
+                ^:mut ^I32 q 0]
+            (while (and (== same 1) (< q (cells-len sec)))
+              (do (if (!= (cells-at tab (+ s q)) (cells-at sec q))
+                    (set same 0))
+                  (set q (+ q 1))))
+            (if (== same 1)
+              (return 0)))))
+      (comment "A TABLE NO LAYOUT HAS MEASURED YET: a head and no containers.")
+      (if (< (cells-len tab) (cq-head))
+        (let [^:mut ^I32 z2 0]
+          (cells-drop tab 0)
+          (cells-push tab 0)
+          (cells-push tab 0)
+          (cells-push tab 0)
+          (cells-push tab nn)
+          (cells-push tab -1)
+          (while (< z2 (* nn (cq-stride)))
+            (do (cells-push tab 0)
+                (set z2 (+ z2 1))))))
+      (if (>= s 0)
+        (cells-drop tab s))
+      (cells-set tab 4 (cells-len tab))
+      (let [^:mut ^I32 k2 0]
+        (while (< k2 (cells-len sec))
+          (do (cells-push tab (cells-at sec k2))
+              (set k2 (+ k2 1)))))
+      (return 1))))

@@ -4423,6 +4423,20 @@ func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *p
 	if hyp < lo {
 		hyp = lo
 	}
+	// B24 (D1400): A COLLAPSED ITEM IS A STRUT (css-flexbox-1 4.4)
+	// along the block axis too: no main size, nothing to flex, no
+	// edges or margins in the line's sums; its width still counts
+	// across.
+	if aspectratio.ArCollapsed(model, kb) == 1 {
+		if push == 1 {
+			var z int32 = 0
+			for z < 7 {
+				port.CellsPush(cands, 0)
+				z += 1
+			}
+		}
+		return 0
+	}
 	if push == 1 {
 		port.CellsPush(cands, base)
 		port.CellsPush(cands, hyp)
@@ -4433,6 +4447,15 @@ func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *p
 		port.CellsPush(cands, extra)
 	}
 	return hyp + extra
+}
+
+func blColOuter(frags *port.Cells, model *port.Cells, f int32) int32 {
+	// A column item's outer height: nought for a strut (B24, D1400).
+	var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+	if aspectratio.ArCollapsed(model, kb) == 1 {
+		return 0
+	}
+	return fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
 }
 
 func blColLineEnd(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, count int32, ls int32, gap int32, wrap int32, definite int32, content int32) int32 {
@@ -4489,8 +4512,7 @@ func blColLineHeight(frags *port.Cells, model *port.Cells, kidbuf *port.Cells, k
 	var at int32 = ls
 	for at < le {
 		var f int32 = kidbufV[kmark+(at*3)]
-		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
-		sum += fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
+		sum += blColOuter(frags, model, f)
 		if at > ls {
 			sum += gap
 		}
@@ -4528,7 +4550,11 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 	for r < m {
 		var fr int32 = port.CellsAt(kidbuf, kmark+((ls+r)*3))
 		var kr int32 = fragment.FrAt(frags, fr, fragment.FfBox())
-		fragsV[(fr*fragment.FrStride())+fragment.FfBlockSize()] = (port.CellsAt(kidbuf, wat+r) + (BmAt(model, kr, BmEdgesBlockStart()) + BmAt(model, kr, BmEdgesBlockEnd())))
+		if aspectratio.ArCollapsed(model, kr) == 1 {
+			fragsV[(fr*fragment.FrStride())+fragment.FfBlockSize()] = 0
+		} else {
+			fragsV[(fr*fragment.FrStride())+fragment.FfBlockSize()] = (port.CellsAt(kidbuf, wat+r) + (BmAt(model, kr, BmEdgesBlockStart()) + BmAt(model, kr, BmEdgesBlockEnd())))
+		}
 		r += 1
 	}
 	port.CellsDrop(kidbuf, wat)
@@ -4542,10 +4568,11 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
 		var ms int32 = BmAt(model, kb, BmMarginBlockStart())
 		var me int32 = BmAt(model, kb, BmMarginBlockEnd())
-		var outer int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(ms) + BlMargin(me))
+		var outer int32 = blColOuter(frags, model, f)
+		var strut int32 = aspectratio.ArCollapsed(model, kb)
 		port.CellsPush(cands, outer)
-		port.CellsPush(cands, sizing.SzIsAuto(ms))
-		port.CellsPush(cands, sizing.SzIsAuto(me))
+		port.CellsPush(cands, sizing.SzIsAuto(ms)*(1-strut))
+		port.CellsPush(cands, sizing.SzIsAuto(me)*(1-strut))
 		total += outer
 		i += 1
 	}
@@ -4563,7 +4590,7 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 	}
 	for j < m {
 		var fm int32 = port.CellsAt(kidbuf, kmark+((ls+j)*3))
-		var lead int32 = BlMargin(BmAt(model, fragment.FrAt(frags, fm, fragment.FfBox()), BmMarginBlockStart()))
+		var lead int32 = BlMargin(BmAt(model, fragment.FrAt(frags, fm, fragment.FfBox()), BmMarginBlockStart())) * (1 - aspectratio.ArCollapsed(model, fragment.FrAt(frags, fm, fragment.FfBox())))
 		var rel int32 = flexmain.MnBox(cands, line, justify, j) + (lead + (gap * j))
 		var down int32 = ebs + rel
 		// `column-reverse` mirrors the column the same way.

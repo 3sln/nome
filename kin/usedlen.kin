@@ -213,13 +213,14 @@
 ;; first four cells are the viewport pairs and whose tail, from cell 4, is
 ;; `nome.cq`'s container table as the last layout measured it (`cq-measure`
 ;; writes both): a head of `ul-cq-head` cells -- the root font size, the
-;; viewport, the node count -- then `ul-cq-stride` cells a node: the container
+;; viewport, the node count, and (B24, D1400) where `nome.cqstyle`'s section
+;; of computed values starts (-1 none) -- then `ul-cq-stride` cells a node: the container
 ;; type (0 none, 1 inline-size, 2 size), the content box's inline and block
 ;; size, where its names start and how many, and whether its inline axis is
 ;; vertical. The layout is defined here because both readers need it and this
 ;; is the lower of the two.
 
-(defn ^:pub ^I32 ul-cq-head [] (return 4))
+(defn ^:pub ^I32 ul-cq-head [] (return 5))
 (defn ^:pub ^I32 ul-cq-stride [] (return 6))
 (defn ^:pub ^I32 ul-cq-base [] (return 4))
 

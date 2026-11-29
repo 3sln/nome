@@ -1,0 +1,13 @@
+# Go driver-go --stage=render, child CPU (user+sys) seconds; 40 small docs (bench/path10x/smalldoc.py 0..39)
+# and book 12 (kin/scripts/benchbook.py 12). before: main e56d072f (D1396) drivers; after: the D1400 tree
+# on it. Five rounds each, the arm that goes first alternating (scratchpad perf.py).
+# Run 1, load ~27:
+small-before min 0.957 median 0.983 0.983 0.957 0.998 1.025 0.979
+small-after min 0.941 median 0.966 0.983 1.048 0.966 0.966 0.941
+book-before min 0.626 median 0.642 0.626 0.642 0.655 0.686 0.640
+book-after min 0.651 median 0.666 0.679 0.653 0.666 0.651 0.678
+# Run 2, load ~10:
+small-before min 0.967 median 0.977 1.056 1.013 0.972 0.967 0.977
+small-after min 0.952 median 0.978 1.031 0.978 1.017 0.952 0.962
+book-before min 0.641 median 0.645 0.642 0.699 0.645 0.653 0.641
+book-after min 0.624 median 0.642 0.655 0.624 0.642 0.644 0.642

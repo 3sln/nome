@@ -1669,6 +1669,10 @@ func main() {
         check("subgrid: its items size the parent's auto column",blue(`<div style="display:grid;grid-template-columns:auto 1fr"><div class=g style="grid-column:1 / span 2;display:grid;grid-template-columns:subgrid"><div>Wwwwwwww</div><div>b</div></div></div>`),"[0,0,6147,1135 6147,0,19453,1135]")
         check("subgrid: (control) as wide as the same word in a plain item",blue(`<div class=g style="display:grid;grid-template-columns:auto 1fr"><div>Wwwwwwww</div><div>b</div></div>`),"[0,0,6147,1135 6147,0,19453,1135]")
         check("subgrid: and the parent's gap is its gap",blue(`<div style="display:grid;grid-template-columns:100px 1fr;column-gap:20px"><div class=g style="grid-column:1 / span 2;display:grid;grid-template-columns:subgrid"><div>a</div><div>b</div></div></div>`),"[0,0,6400,1135 7680,0,17920,1135]")
+        // B24 (D1400): a subgrid's own line names (css-grid-2 9.1's
+        // `subgrid <line-name-list>`) name its lines from line 1; without
+        // them `a` and `b` are no lines and the items go past the grid.
+        check("B24 subgrid: its own line names place its items",blue(`<div style="display:grid;grid-template-columns:100px 1fr"><div class=g style="grid-column:1 / span 2;display:grid;grid-template-columns:subgrid [a] [b]"><div style="grid-column:b">x</div><div style="grid-column:a;grid-row:1">y</div></div></div>`),"[6400,0,19200,1135 0,0,6400,1135]")
         check("subgrid: on a box that is not a grid item it is none",blue(`<div class=g style="display:grid;grid-template-columns:subgrid"><div>a</div><div>b</div></div>`),"[0,0,25600,1135 0,1135,25600,1135]")
         // B24: the Compatibility Standard's legacy horizontal flexbox. A
         // `-webkit-box` whose `-webkit-box-orient` is horizontal (initial) lays
@@ -1682,6 +1686,11 @@ func main() {
         check("B24 collapse: a collapsed flex item takes no room on the line",blue(`<div class=g style="display:flex"><div style="width:100px">a</div><div style="width:50px;visibility:collapse">b</div><div style="width:50px">c</div></div>`),"[0,0,6400,1135 6400,0,3200,1135]")
         check("B24 collapse: and its cross size holds the line open",blue(`<div class=g style="display:flex"><div style="width:100px">a</div><div style="width:50px;height:40px;visibility:collapse">b</div><div style="width:50px">c</div></div>`),"[0,0,6400,2560 6400,0,3200,2560]")
         check("B24 collapse: (control) hidden keeps its room",blue(`<div class=g style="display:flex"><div style="width:100px">a</div><div style="width:50px;visibility:hidden">b</div><div style="width:50px">c</div></div>`),"[0,0,6400,1135 9600,0,3200,1135]")
+        // B24 (D1400): and along a column's block axis -- no height, no
+        // margins, no share of the free space -- where `hidden` keeps all three.
+        check("B24 collapse: a collapsed column item takes no height",blue(`<div class=g style="display:flex;flex-direction:column"><div>a</div><div style="visibility:collapse;margin:10px 0">b</div><div>c</div></div>`),"[0,0,25600,1135 0,1135,25600,1135]")
+        check("B24 collapse: (control) a hidden one keeps its height and margins",blue(`<div class=g style="display:flex;flex-direction:column"><div>a</div><div style="visibility:hidden;margin:10px 0">b</div><div>c</div></div>`),"[0,0,25600,1135 0,3550,25600,1135]")
+        check("B24 collapse: and no share of a column's free space",blue(`<div class=g style="display:flex;flex-direction:column;height:300px"><div style="flex:1">a</div><div style="flex:1;visibility:collapse">b</div><div style="flex:1">c</div></div>`),"[0,0,25600,9600 0,9600,25600,9600]")
         check("B24 legacy -webkit-box: horizontal is a row",blue(`<div class=g style="display:-webkit-box"><div style="width:100px">a</div><div style="width:50px">b</div></div>`),"[0,0,6400,1135 6400,0,3200,1135]")
         check("B24 legacy -webkit-box: its items do not shrink",blue(`<div class=g style="display:-webkit-box"><div style="width:200px">a</div><div style="width:200px">b</div><div style="width:200px">c</div></div>`),"[0,0,12800,1135 12800,0,12800,1135 25600,0,12800,1135]")
         check("B24 legacy -webkit-box: (control) a flex row's do",blue(`<div class=g style="display:flex"><div style="width:200px">a</div><div style="width:200px">b</div><div style="width:200px">c</div></div>`),"[0,0,8534,1135 8534,0,8534,1135 17068,0,8534,1135]")
@@ -1759,6 +1768,46 @@ func main() {
         preg:=`@property --w{syntax:"<length>";inherits:true;initial-value:0px}`
         check("B24 @property: a registered length is computed where it is declared",cqFills(preg+pcss,`<div id=a><div id=c></div></div>`),"[0,0,1280,320]")
         check("B24 @property: (control) an unregistered one is text",cqFills(pcss,`<div id=a><div id=c></div></div>`),"[0,0,2560,320]")
+        // B24 (D1400): and inside a larger value whose own units are no
+        // writer's -- 2em of 10px is 20px, twice that 40px, plus 10px 30px;
+        // unregistered the 2em is the 20px box's, 80px and 50px.
+        ccss:=func(w string) string {return `#a{font-size:10px;--w:2em} #c{font-size:20px;width:`+w+`;height:5px;background:blue}`}
+        check("B24 @property: a registered length inside calc() is its writer's",cqFills(preg+ccss("calc(var(--w) * 2)"),`<div id=a><div id=c></div></div>`),"[0,0,2560,320]")
+        check("B24 @property: (control) unregistered it is text",cqFills(ccss("calc(var(--w) * 2)"),`<div id=a><div id=c></div></div>`),"[0,0,5120,320]")
+        check("B24 @property: beside an absolute length",cqFills(preg+ccss("calc(var(--w) + 10px)"),`<div id=a><div id=c></div></div>`),"[0,0,1920,320]")
+        check("B24 @property: (control) unregistered beside one",cqFills(ccss("calc(var(--w) + 10px)"),`<div id=a><div id=c></div></div>`),"[0,0,3200,320]")
+        // B24 (D1400): `style()` queries, css-conditional-5 9.3. A style
+        // feature asks the query container's COMPUTED value -- any ancestor
+        // is one, the parent unless a name picks another -- as the last
+        // cascade left it; the hosts cascade again while those values move.
+        // Custom properties are declared in the sheet: a `style` attribute's
+        // are not keyed (`cn-intern` reads sheets).
+        sq:=func(css, body string) string {return cqFills(css,body)}
+        cb:=func(cls, inner string) string {return `<div class=`+cls+`>`+inner+`</div>`}
+        on:=`@container style(--theme: dark) {.t{background:blue}} .dk{--theme:dark} .lt{--theme:light}`
+        check("B24 style(): a custom property's value on the parent",sq(on,cb("dk",t)),"[0,0,25600,640]")
+        check("B24 style(): (control) another value does not hold",sq(on,cb("lt",t)),"[]")
+        check("B24 style(): an inherited value is the container's too",sq(on,cb("dk",box("",t))),"[0,0,25600,640]")
+        check("B24 style(): the element's own value is not asked",sq(on+`.t{--theme:dark}`,box("",t)),"[]")
+        check("B24 style(): white space is one space",sq(`@container style(--x: a b) {.t{background:blue}} .p{--x:  a   b }`,cb("p",t)),"[0,0,25600,640]")
+        check("B24 style(): the value is computed, var() substituted",sq(`@container style(--x: 7) {.t{background:blue}} .p{--y:7;--x:var(--y)}`,cb("p",t)),"[0,0,25600,640]")
+        check("B24 style(): a name alone holds when it is set",sq(`@container style(--x) {.t{background:blue}} .p{--x:1}`,cb("p",t)),"[0,0,25600,640]")
+        check("B24 style(): (control) and not when it is not",sq(`@container style(--x) {.t{background:blue}} .q{--x:1}`,box("",t)),"[]")
+        check("B24 style(): a registered initial value is not set",sq(`@property --r{syntax:"<integer>";inherits:true;initial-value:0} @container style(--r) {.t{background:blue}} .q{--r:1}`,box("",t)),"[]")
+        check("B24 style(): (control) but is its value",sq(`@property --r{syntax:"<integer>";inherits:true;initial-value:0} @container style(--r: 0) {.t{background:blue}}`,box("",t)),"[0,0,25600,640]")
+        two:=`.a{container-name:card;--x:1} .b{--x:2}`
+        check("B24 style(): a name picks the ancestor that has it",sq(`@container card style(--x: 1) {.t{background:blue}}`+two,cb("a",cb("b",t))),"[0,0,25600,640]")
+        check("B24 style(): (control) unnamed it is the parent",sq(`@container style(--x: 1) {.t{background:blue}}`+two,cb("a",cb("b",t))),"[]")
+        check("B24 style(): not, and, or",sq(`@container style(not (--a: 1)) and style((--b: 2) or (--c: 3)) {.t{background:blue}} .p{--a:0;--c:3} .q{--b:0}`,cb("p",t)),"[0,0,25600,640]")
+        check("B24 style(): (control) and false",sq(`@container style((--a: 1) and (--b: 2)) {.t{background:blue}} .p{--a:1;--b:3}`,cb("p",t)),"[]")
+        check("B24 style(): a standard property's computed value",sq(`@container style(text-align: CENTER) {.t{background:blue}}`,box("text-align:center",t)),"[0,0,25600,640]")
+        check("B24 style(): (control) and another one's",sq(`@container style(text-align: center) {.t{background:blue}}`,box("text-align:right",t)),"[]")
+        check("B24 style(): with a size feature it asks a size container",sq(`@container (width > 200px) and style(--x: 1) {.t{background:blue}} .c{container-type:inline-size;width:300px;--x:1} .b{--x:2}`,cb("c",cb("b",t))),"[0,0,19200,640]")
+        check("B24 style(): a container's value from a container rule",sq(`@container style(--a: 1) {.m{--b:2}} @container style(--b: 2) {.t{background:blue}} .p{--a:1}`,cb("p",cb("m",t))),"[0,0,25600,640]")
+        check("B24 scroll-state(): print has none, so it never holds",sq(`@container scroll-state(stuck: top) {.t{background:blue}}`,box("container-type:scroll-state",t)),"[]")
+        check("B24 scroll-state(): not even negated",sq(`@container not scroll-state(stuck: top) {.t{background:blue}}`,box("container-type:scroll-state",t)),"[]")
+        check("B24 scroll-state(): nor beside a style query that holds",sq(`@container style(--x: 1) or scroll-state(stuck: top) {.t{background:blue}} .p{--x:1;container-type:scroll-state}`,cb("p",t)),"[]")
+        check("B24 style(): a size range written value-first is a size feature",sq(`@container (200px < width) and style(--x: 1) {.t{background:blue}} .c{container-type:inline-size;width:300px;--x:1} .b{--x:2}`,cb("c",cb("b",t))),"[0,0,19200,640]")
         check("@container: not and or",cqFills(`@container not ((width < 100px) or (width > 400px)) {.t{background:blue}}`,box("container-type:inline-size;width:300px",t)),"[0,0,19200,640]")
     }
 

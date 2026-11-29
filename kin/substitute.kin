@@ -39,7 +39,8 @@
             [nome.cascade :refer [or-ua]]
             [nome.kwtable :refer [kw-index kwt-text-align]]
             [nome.props :refer [prop-font-size prop-text-align prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
-            [nome.csstokens :refer [css-tokenize css-tokenize-range ct-whitespace]]
+            [nome.csstokens :refer [css-tokenize css-tokenize-range ct-whitespace ct-dimension]]
+            [nome.cssvalues :refer [dim-kind-of is-cq lk-em lk-ex lk-ch lk-cap lk-ic lk-lh]]
             [nome.computed :refer [cv-specified sv-at sv-find vf-el vf-sheet vf-origin
                                    vf-decl vf-prop vf-wide vf-overall
                                    sv-count]]
@@ -332,54 +333,79 @@
     (if (== (node-at nodes at (nf-tag)) (tag-th)) (return 1)))
   (return 0))
 
+(defn ^I32 su-writer-unit [^Bytes raw ^Cells toks ^I32 k]
+  (comment "Is token `k` a dimension whose worth is its writer's -- a")
+  (comment "font-relative unit of the element's own font (`em`, `ex`, `ch`,")
+  (comment "`cap`, `ic`, `lh`) or a container unit (`cq*`)?")
+  (if (!= (cells-at toks k) (ct-dimension))
+    (return 0))
+  (let [^I32 kind (dim-kind-of (bytes-blob raw) toks k)]
+    (if (== (is-cq kind) 1)
+      (return 1))
+    (if (or (or (== kind (lk-em)) (== kind (lk-ex))) (or (== kind (lk-ch)) (== kind (lk-cap))))
+      (return 1))
+    (if (or (== kind (lk-ic)) (== kind (lk-lh)))
+      (return 1))
+    (return 0)))
+
 (defn ^I32 su-lone-length-writer [^Cells style ^Cells index ^Cells nodes
                                   ^Cells cnames ^Cells ctext ^Bytes cdt
                                   ^Cells cdx ^Cells cdb ^I32 el ^Bytes raw
                                   ^I32 depth]
   (comment "B24 (P2.18): COMPUTED-VALUE-TIME COERCION IN THE PRODUCTION")
-  (comment "HOSTS. A declaration that is one `var()` of a custom property")
-  (comment "registered `<length>` or `<length-percentage>` takes that")
-  (comment "property's COMPUTED value, an absolute length -- so its relative")
-  (comment "units are the custom property's writer's, not this declaration's")
+  (comment "HOSTS. A `var()` of a custom property registered `<length>` or")
+  (comment "`<length-percentage>` is that property's COMPUTED value, an")
+  (comment "absolute length -- so its relative units are the custom")
+  (comment "property's writer's, not this declaration's")
   (comment "(css-properties-values-api-1 2.4). The used lengths resolve a")
   (comment "value where its WRITER is (D1038), so the coercion is the")
-  (comment "writer: the custom property's, answered here, or -1 for any other")
-  (comment "declaration -- a `var()` among other tokens keeps its own, which")
-  (comment "is the gap left.")
+  (comment "writer: the custom property's, answered here, or -1. B24")
+  (comment "(D1400): not only for a lone `var()` but for any value whose")
+  (comment "every `var()` is such a property with ONE writer and whose own")
+  (comment "tokens hold no unit a writer changes (`su-writer-unit`) --")
+  (comment "`calc(var(--w) * 2 + 10px)`. A value mixing the two, `calc(var(--w)")
+  (comment "+ 1em)`, needs two writers in one value and keeps its own.")
   (let [^Cells toks (new-cells)]
     (css-tokenize toks (bytes-blob raw))
     (let [^I32 n (cells-len toks)
-          ^I32 j (var-at (bytes-blob raw) toks 0 n)]
-      (if (< j 0)
-        (return -1))
-      (let [^I32 shut (var-fallback-end toks j n)
-            ^I32 arg (var-arg toks j n)
-            ^:mut ^I32 k 0]
-        (if (< arg 0)
-          (return -1))
-        (comment "Nothing but white space around the one `var()`.")
-        (while (< k n)
-          (do (if (or (< k j) (> k shut))
-                (if (!= (cells-at toks k) (ct-whitespace))
-                  (return -1)))
-              (set k (+ k 3))))
-        (let [^I32 at (cells-at toks (+ arg 1))
-              ^I32 i (cn-find cnames ctext (bytes-blob raw) at
-                              (+ at (cells-at toks (+ arg 2))))]
-          (if (< i 0)
-            (return -1))
-          (let [^I32 ty (cn-syntax-type cnames ctext (cp-key i))]
-            (if (and (!= ty (api-ty-length)) (!= ty (api-ty-length-percentage)))
-              (return -1))
-            (let [^Bytes v (new-bytes)
-                  ^Cells vinfo (new-cells)]
-              (if (== (su-value style index nodes cnames ctext cdt cdx cdb el
-                                (cp-key i) (+ depth 1) v vinfo)
-                      0)
+          ^:mut ^I32 writer -1
+          ^:mut ^I32 k 0]
+      (while (< k n)
+        (let [^I32 j (var-at (bytes-blob raw) toks k n)
+              ^:mut ^I32 stop n]
+          (if (>= j 0)
+            (set stop j))
+          (comment "The tokens before the next `var()`: no writer's unit.")
+          (while (< k stop)
+            (do (if (== (su-writer-unit raw toks k) 1)
+                  (return -1))
+                (set k (+ k 3))))
+          (if (>= j 0)
+            (let [^I32 shut (var-fallback-end toks j n)
+                  ^I32 arg (var-arg toks j n)]
+              (if (< arg 0)
                 (return -1))
-              (if (< (cells-len vinfo) 1)
-                (return -1))
-              (return (cells-at vinfo 0)))))))))
+              (let [^I32 at (cells-at toks (+ arg 1))
+                    ^I32 i (cn-find cnames ctext (bytes-blob raw) at
+                                    (+ at (cells-at toks (+ arg 2))))]
+                (if (< i 0)
+                  (return -1))
+                (let [^I32 ty (cn-syntax-type cnames ctext (cp-key i))]
+                  (if (and (!= ty (api-ty-length)) (!= ty (api-ty-length-percentage)))
+                    (return -1))
+                  (let [^Bytes v (new-bytes)
+                        ^Cells vinfo (new-cells)]
+                    (if (== (su-value style index nodes cnames ctext cdt cdx cdb el
+                                      (cp-key i) (+ depth 1) v vinfo)
+                            0)
+                      (return -1))
+                    (if (< (cells-len vinfo) 1)
+                      (return -1))
+                    (if (and (>= writer 0) (!= writer (cells-at vinfo 0)))
+                      (return -1))
+                    (set writer (cells-at vinfo 0)))))
+              (set k (+ shut 3))))))
+      (return writer))))
 
 (defn ^:pub ^I32 su-value [^Cells style ^Cells index ^Cells nodes
                            ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx

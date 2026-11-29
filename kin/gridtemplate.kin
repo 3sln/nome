@@ -848,6 +848,15 @@
         (set i (+ i 1))))
     (return 0)))
 
+(defn ^I32 tg-after-subgrid [^Cells toks ^I32 from ^I32 end]
+  (comment "The token after a subgridded list's `subgrid` keyword.")
+  (let [^:mut ^I32 i from]
+    (while (< i end)
+      (do (if (== (tg-kind toks i) (ct-ident))
+            (return (+ i 1)))
+          (set i (+ i 1))))
+    (return end)))
+
 (defn ^:pub ^I32 tg-emit [^Blob b ^Cells toks ^I32 from ^I32 end ^Cells ctx
                           ^I32 key ^:mut ^Cells names ^:mut ^Cells text
                           ^:mut ^Cells out ^:mut ^Cells prog ^:mut ^Cells ops
@@ -874,6 +883,31 @@
         (cells-push out 0)
         (cells-push out 0)
         (cells-push out 0)
+        (comment "B24 (D1400): ITS OWN LINE NAMES, `subgrid [a] [b c]`")
+        (comment "(9.1's `<line-name-list>`): each bracketed list names the")
+        (comment "next of the subgrid's lines from line 1, recorded as a")
+        (comment "template's names are, so the subgrid's items find them.")
+        (comment "A `repeat()` of names is not read.")
+        (let [^:mut ^I32 i (tg-after-subgrid toks from end)]
+          (while (< i end)
+            (let [^I32 kind (tg-kind toks i)]
+              (if (== kind (ct-lbracket))
+                (do (set i (tg-names b toks i end names text tracks lines))
+                    (cells-push tracks 0)
+                    (cells-push tracks 0)
+                    (cells-push tracks 0)
+                    (cells-push tracks 0))
+                (set i (+ i 1)))))
+          (if (> (cells-len lines) 0)
+            (let [^:mut ^I32 snk (tg-names-key key 0)
+                  ^:mut ^I32 slc 0]
+              (if (< key 0)
+                (set snk (tg-names-key (- -1 key) 1)))
+              (cells-push out snk)
+              (cells-push out (quot (cells-len lines) 4))
+              (while (< slc (cells-len lines))
+                (do (cells-push out (cells-at lines slc))
+                    (set slc (+ slc 1)))))))
         (return 0))))
   (let [^I32 got (tg-tracks b toks from end ctx prog ops stack pair tracks
                             names text lines)

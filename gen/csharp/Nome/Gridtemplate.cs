@@ -901,6 +901,17 @@ public static class Gridtemplate {
         }
         return 0;
     }
+    internal static int TgAfterSubgrid(nome.Port.Cells toks, int from, int end) {
+        // The token after a subgridded list's `subgrid` keyword.
+        int i = from;
+        while (i < end) {
+            if (TgKind(toks, i) == Csstokens.CtIdent()) {
+                return i + 1;
+            }
+            i += 1;
+        }
+        return end;
+    }
     public static int TgEmit(byte[] b, nome.Port.Cells toks, int from, int end, nome.Port.Cells ctx, int key, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells @out, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells pair, nome.Port.Cells tracks, nome.Port.Cells lines) {
         // What a host does with one track-list property: read it and
         // append its record to the arena `out` under `key`, and -- for a
@@ -924,6 +935,37 @@ public static class Gridtemplate {
                 nome.Port.CellsPush(@out, 0);
                 nome.Port.CellsPush(@out, 0);
                 nome.Port.CellsPush(@out, 0);
+                // B24 (D1400): ITS OWN LINE NAMES, `subgrid [a] [b c]`
+                // (9.1's `<line-name-list>`): each bracketed list names the
+                // next of the subgrid's lines from line 1, recorded as a
+                // template's names are, so the subgrid's items find them.
+                // A `repeat()` of names is not read.
+                int i = TgAfterSubgrid(toks, from, end);
+                while (i < end) {
+                    int kind = TgKind(toks, i);
+                    if (kind == Csstokens.CtLbracket()) {
+                        i = TgNames(b, toks, i, end, names, text, tracks, lines);
+                        nome.Port.CellsPush(tracks, 0);
+                        nome.Port.CellsPush(tracks, 0);
+                        nome.Port.CellsPush(tracks, 0);
+                        nome.Port.CellsPush(tracks, 0);
+                    } else {
+                        i += 1;
+                    }
+                }
+                if (nome.Port.CellsLen(lines) > 0) {
+                    int snk = TgNamesKey(key, 0);
+                    int slc = 0;
+                    if (key < 0) {
+                        snk = TgNamesKey(-1 - key, 1);
+                    }
+                    nome.Port.CellsPush(@out, snk);
+                    nome.Port.CellsPush(@out, nome.Port.CellsLen(lines) / 4);
+                    while (slc < nome.Port.CellsLen(lines)) {
+                        nome.Port.CellsPush(@out, nome.Port.CellsAt(lines, slc));
+                        slc += 1;
+                    }
+                }
                 return 0;
             }
         }

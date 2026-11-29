@@ -660,9 +660,31 @@ Input: expanded HTML, plus stylesheets. Output: a `Document`.
   `cq-rounds` (four) more times -- a loop one level out from §2.2.1's, held by
   the host for §2.2.1's reason. Inline-size containment (css-contain-3 3.2)
   sizes a container's inline axis as if it were empty (`nome.intrinsic`), which
-  is what keeps a query from moving the width it read; block-size containment,
-  `inline-size`/`block-size` features, `style()` queries and the `cq*` units
-  are not implemented.
+  is what keeps a query from moving the width it read; B24 (D1394) adds
+  block-size containment for a `size` container, the `inline-size` and
+  `block-size` features and the `cq*` units (§12.1).
+
+  **A `style()` query reads the last cascade (B24, D1400).** A style feature
+  (css-conditional-5 9.3) asks a property's computed value on the query
+  container: for a condition of style features alone that is the element's
+  parent -- every element is a style container -- or, with a name, the nearest
+  ancestor whose `container-name` lists it; a condition that also holds a size
+  feature asks the nearest size container (9.2's "valid query container for
+  all the features"). Matching runs before the cascade's winners exist, so,
+  as a size query reads the last layout, a style query reads the last
+  cascade's values (`nome.cqstyle`, a section of `nome.cq`'s table), and the
+  hosts cascade again while those move, at most `cq-rounds` more times. `name:
+  value` holds when the computed value, as text with white space runs made
+  one space and trimmed (a standard property's ASCII-folded), is the query's
+  value so normalised; a lone `name` holds when the value is not the
+  property's initial one (unregistered custom: set at all). Standard
+  properties are queried too (Chrome ships custom properties only), but their
+  values are compared as computed TEXT, not as computed values -- `width:
+  1em` is not `16px` here -- and a query value holding `var()` is unknown.
+  `and`, `or`, `not` and `<general-enclosed>` follow 9.1's three values.
+  **`scroll-state()` never holds**: a printed page has no scroll state, so a
+  condition holding a `scroll-state()` query is false whatever surrounds it,
+  `not` included.
 
   Transitions and animations are origins in §6.1 and nome has neither, because
   §4 has no script. They are **absent rather than unimplemented**: there is no
@@ -929,8 +951,20 @@ This stage owns:
   columns it spans and contribute to the parent's column sizing through
   `nome.subgrid`'s translation (its edges and gutter difference a margin on the
   items at them), the subgrid itself contributing nothing; its columns are then
-  the parent's sized tracks over its span. `subgrid` rows are not
-  implemented, nor are names declared on the subgrid's own lines.
+  the parent's sized tracks over its span. Names declared on the subgrid's
+  own lines (`subgrid [a] [b]`, §9.1's `<line-name-list>`, B24 D1400) name
+  its lines from line 1 for its own items' placement; a `repeat()` of names,
+  `subgrid` rows and the parent's names carried into the subgrid (§9.4) are
+  not implemented.
+
+  **`visibility: collapse` on a flex item (css-flexbox-1 4.4, B24 D1394 and
+  D1400)** makes it a strut: in a row it has no main size, edges or flex
+  factors and its own cross size still holds its line; in a column it has no
+  height, block margins or share of the free space and its width still
+  counts across. The strut is the item's own cross size, not its line's from
+  a first layout (§9.4 step 10's restart is not run), which differs from the
+  specification only where the other items' cross sizes change once the
+  collapsed one leaves its room.
 
   An anonymous item is
   `flex: 0 1 auto` and resolves `align-self`/`justify-self: auto` against its
@@ -5054,6 +5088,17 @@ either type and the block axis from a `size` one, else of the small viewport
 (the first page's area). Like a container query, it is answered from the last
 projection: a document that uses one projects again once its containers are
 measured (SPEC 2.2.1's loop, at most `cq-rounds` more times).
+
+A `var()` of a custom property registered `<length>` or `<length-percentage>`
+(css-properties-values-api-1 2.4, B24 D1394 and D1400) is that property's
+computed value, an absolute length, so its relative units are those of the
+element that declared the custom property: the used lengths resolve the
+declaration at that WRITER (D1038). That holds for a lone `var()` and for a
+value whose every `var()` is such a property with one writer and whose own
+tokens hold no unit a writer changes (`em`, `ex`, `ch`, `cap`, `ic`, `lh`,
+the `cq*` units) -- `calc(var(--w) * 2 + 10px)`. A value that mixes the two,
+`calc(var(--w) + 1em)`, or two writers, keeps its own writer: one value has
+one length context here, so its `var(--w)` is resolved in the reader's font.
 
 ### 12.2 No specification, but needed — prefixed AND flagged
 
