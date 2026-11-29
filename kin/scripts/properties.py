@@ -1615,6 +1615,8 @@ WELL_KNOWN += ["hanging-punctuation"]
 # B12: css-text-4 6.3.6, read by `nome.lines`; css-page-floats 5.1, read by
 # `nome.layoutbreak`.
 WELL_KNOWN += ["hyphenate-limit-last", "float-defer"]
+# B23: css-images-3 `image-orientation`, read by `nome.usedtext`.
+WELL_KNOWN += ["image-orientation"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

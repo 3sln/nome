@@ -1088,8 +1088,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // every reader of a page's geometry already holds (`ep-page-tape`).
     let mtape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let psheet: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mkeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fpd_frame_view(geo, pframes, pview);
-    mg_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, rd_projection_progression(brk, broot, mode, dir), root, vw, vh);
+    mg_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, rd_projection_progression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys);
     crate::port::cells_drop(geo, 3 * pcx_geo_stride());
     // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
     // first, because the page background's painting area IS the
@@ -1110,8 +1111,36 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     }
     // AND THEIR IMAGES (CD29), a section of their own after them.
     let pbi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pbm: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut bii: i32 = 0;
+    let mut mki: i32 = 0;
     mg_page_bg_images(cpg, cdt, cdx, cdb, pview, t, rows, relem, crate::port::cells_len(pagefrags), mode, rd_projection_progression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi);
+    // B23: the margin boxes' pictures' keys FIRST, as rows of no page
+    // (-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).
+    while mki < crate::port::cells_len(mkeys) {
+        let mut z: i32 = 3;
+        crate::port::cells_push(pbm, -1);
+        crate::port::cells_push(pbm, crate::port::cells_at(mkeys, mki));
+        crate::port::cells_push(pbm, crate::port::cells_at(mkeys, mki + 1));
+        while z < pcx_page_bgi_stride() {
+            crate::port::cells_push(pbm, 0);
+            z += 1;
+        }
+        mki += 2;
+    }
+    if crate::port::cells_len(pbm) > 0 {
+        let mut pbj: i32 = 0;
+        while pbj < crate::port::cells_len(pbi) {
+            crate::port::cells_push(pbm, crate::port::cells_at(pbi, pbj));
+            pbj += 1;
+        }
+        crate::port::cells_drop(pbi, 0);
+        pbj = 0;
+        while pbj < crate::port::cells_len(pbm) {
+            crate::port::cells_push(pbi, crate::port::cells_at(pbm, pbj));
+            pbj += 1;
+        }
+    }
     pj_bleed_rects(pbi, psheet, pcx_page_bgi_stride(), 0, 3);
     if crate::port::cells_len(pbi) > 0 {
         crate::port::cells_push(geo, pcx_page_bgi_marker());

@@ -616,10 +616,16 @@ pub fn us_hyphenate_limit_last() -> i32 {
 pub fn us_float_defer() -> i32 {
     return 205;
 }
+pub fn us_image_orientation() -> i32 {
+    return 206;
+}
 pub fn ut_extra_count() -> i32 {
-    return 73;
+    return 74;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field == 73 {
+        return prop_image_orientation();
+    }
     if field == 64 {
         return prop_ruby_position();
     }
@@ -865,6 +871,9 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_float_defer() {
         return 72;
+    }
+    if prop == prop_image_orientation() {
+        return 73;
     }
     if prop == prop_text_autospace() {
         return 62;
@@ -3654,4 +3663,33 @@ pub fn ut_any_blend(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
         at += 5;
     }
     return 0;
+}
+pub fn ut_image_plain(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B23: 1 when the element's `image-orientation` is `none` --
+    // css-images-3: `the image is oriented as encoded`, its EXIF
+    // orientation ignored, for its content and decorative images alike.
+    // `from-image` (the initial value, inherited), a node with no row,
+    // and an `<angle>` or `flip` (not read here) answer 0.
+    if el < 0 {
+        return 0;
+    }
+    if ut_word(t, rows, el, us_image_orientation(), kwt_image_orientation()) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub fn ut_any_image_plain(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
+    // B23: 0 when no element has an `image-orientation` row at all, so
+    // emission need not ask each picture's element (`ut-image-plain`).
+    let n: i32 = crate::port::cells_len(rows);
+    if n < 3 {
+        return 0;
+    }
+    if crate::port::cells_at(rows, n - 1) != -1156001 {
+        return 0;
+    }
+    if ut_sparse_count(rows, us_image_orientation()) == 0 {
+        return 0;
+    }
+    return 1;
 }

@@ -34,7 +34,7 @@ public static class Svgconsumertest {
         nome.Port.Cells info = nome.Port.NewCells();
         nome.Port.Cells table = nome.Port.NewCells();
         Svgasset.SaRead(nome.Port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg' width='80' viewBox='0 0 2 1'/>"), info);
-        Resolveplan.RpCssNatural(info, nome.Port.TextBlob("svg"), 7, 11, 0, 0, 2000000, table);
+        Resolveplan.RpCssNatural(info, nome.Port.TextBlob("svg"), 7, 11, 0, 0, 2000000, nome.Port.TextBlob(""), nome.Port.NewCells(), table);
         nome.Port.AssertEq(nome.Port.CellsAt(table, 4), 40, "legacy width density");
         nome.Port.AssertEq(nome.Port.CellsAt(table, 5), 0, "legacy absent height admitted");
         int at = Imagemeta.ImFind(table, Imagemeta.ImCssMagic(), 0);
@@ -55,7 +55,7 @@ public static class Svgconsumertest {
             nome.Port.CellsPush(info, 0);
             i += 1;
         }
-        Resolveplan.RpCssNatural(info, nome.Port.TextBlob("png"), 7, 11, 0, 0, 1000000, table);
+        Resolveplan.RpCssNatural(info, nome.Port.TextBlob("png"), 7, 11, 0, 0, 1000000, nome.Port.TextBlob(""), nome.Port.NewCells(), table);
         nome.Port.AssertEq(nome.Port.CellsLen(table), 6, "SVG-free representation stays dense");
         nome.Port.AssertEq(nome.Port.CellsAt(table, 4), 80, "raster width");
         nome.Port.AssertEq(nome.Port.CellsAt(table, 5), 40, "raster height");
@@ -141,7 +141,7 @@ public static class Svgconsumertest {
         nome.Port.CellsSet(rows, (((7 * Usedtext.UtSlotCount()) + Usedtext.UsOverflowX()) * Usedtext.UtStride()) + 1, 6);
         Resolveplan.RpNaturalBegin(imgs, 9);
         Svgasset.SaRead(nome.Port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg' width='80' height='40'/>"), info);
-        Resolveplan.RpNatural(info, nome.Port.TextBlob("svg"), 1000000, 8, imgs);
+        Resolveplan.RpNatural(info, nome.Port.TextBlob("svg"), 1000000, 8, nome.Port.TextBlob(""), nome.Port.NewCells(), imgs);
         Fragment.FrPush(frags, 0, 2560, 1280, Wm.WmHorizontalTb(), 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
         Fragment.FrPush(frags, 1, 5120, 2560, Wm.WmHorizontalTb(), 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
         nome.Port.CellsPush(placed, 0);

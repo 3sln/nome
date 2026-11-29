@@ -5,6 +5,9 @@ package imagecodec
 
 import (
 	"nome/deflate"
+	"nome/exif"
+	"nome/filtermath"
+	"nome/filterraster"
 	"nome/gif"
 	"nome/jp2"
 	"nome/jpeg"
@@ -13,6 +16,7 @@ import (
 	"nome/pdfdl"
 	"nome/pngread"
 	"nome/port"
+	"nome/shadowvalue"
 	"nome/svgasset"
 	"nome/webp"
 )
@@ -82,7 +86,7 @@ func icJp2Row(b []byte, data *port.Cells, row *port.Cells) int32 {
 	return 1
 }
 
-func IcImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *port.Cells) int32 {
+func icImageRowStored(kind []byte, b []byte, vector []byte, data *port.Cells, row *port.Cells) int32 {
 	port.CellsDrop(row, 0)
 	var i int32 = 0
 	for i < pdfdl.PdImageStride() {
@@ -204,4 +208,114 @@ func IcImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *por
 		}
 	}
 	return 0
+}
+
+func icOrientSamples(src *port.Cells, sdata *port.Cells, o int32, data *port.Cells, row *port.Cells) int32 {
+	srcV := src.V
+	// Re-encode the decoded row `src` (its streams in `sdata`) turned
+	// by orientation `o` into `row`, its streams appended to `data`.
+	// Answers 0, or -1 when the samples could not be decoded.
+	var raw *port.Cells = port.NewCells()
+	var alpha *port.Cells = port.NewCells()
+	var info *port.Cells = port.NewCells()
+	var sw int32 = srcV[2]
+	var sh int32 = srcV[3]
+	var w int32 = sw
+	var h int32 = sh
+	var rgb *port.Cells = port.NewCells()
+	var opacity *port.Cells = port.NewCells()
+	var rgbz *port.Cells = port.NewCells()
+	var alphaz *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var head *port.Cells = port.NewCells()
+	var prev *port.Cells = port.NewCells()
+	var best *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var hasalpha int32 = 0
+	var y int32 = 0
+	if filterraster.FrDecode(0, sdata, src, raw, alpha, info) < 0 {
+		return -1
+	}
+	if exif.ExTurned(o) == 1 {
+		w = sh
+		h = sw
+	}
+	for y < h {
+		var x int32 = 0
+		for x < w {
+			var word int32 = filterraster.FrPixel(0, sdata, src, raw, alpha, info, exif.ExStoredX(o, x, y, sw), exif.ExStoredY(o, x, y, sh), 0)
+			var a int32 = shadowvalue.SvAlpha(word)
+			port.CellsPush(rgb, filtermath.FmComponent(word, 0))
+			port.CellsPush(rgb, filtermath.FmComponent(word, 1))
+			port.CellsPush(rgb, filtermath.FmComponent(word, 2))
+			port.CellsPush(opacity, a)
+			if a != 255 {
+				hasalpha = 1
+			}
+			x += 1
+		}
+		y += 1
+	}
+	deflate.DzZlib(rgb, rgbz, tmp, state, head, prev, best, tokens)
+	port.CellsDrop(row, 0)
+	var i int32 = 0
+	for i < pdfdl.PdImageStride() {
+		port.CellsPush(row, 0)
+		i += 1
+	}
+	port.CellsSet(row, 0, port.CellsLen(data))
+	port.CellsSet(row, 1, port.CellsLen(rgbz))
+	port.CellsSet(row, 2, w)
+	port.CellsSet(row, 3, h)
+	port.CellsSet(row, 4, 3)
+	port.CellsSet(row, 6, pdfdl.PdKindDecoded())
+	port.CellsSet(row, 7, 8)
+	svgasset.SaCopy(rgbz, 0, port.CellsLen(rgbz), data)
+	if hasalpha == 1 {
+		deflate.DzZlib(opacity, alphaz, tmp, state, head, prev, best, tokens)
+		port.CellsSet(row, 10, port.CellsLen(data))
+		port.CellsSet(row, 11, port.CellsLen(alphaz))
+		port.CellsSet(row, 12, 8)
+		svgasset.SaCopy(alphaz, 0, port.CellsLen(alphaz), data)
+	}
+	return 0
+}
+
+func IcImageRowPlain(kind []byte, b []byte, vector []byte, plain int32, data *port.Cells, row *port.Cells) int32 {
+	// `ic-image-row` for an element whose `image-orientation` is `none`
+	// when `plain` is 1 (B23): the picture as encoded.
+	if port.BlobLen(vector) > 0 {
+		return icImageRowStored(kind, b, vector, data, row)
+	}
+	var o int32 = exif.ExOrientation(b)
+	if o == 1 {
+		return icImageRowStored(kind, b, vector, data, row)
+	}
+	if kwtable.KwIndex(kind, 0, port.BlobLen(kind), kwtable.KwtImageKind()) == 0 {
+		var got int32 = icImageRowStored(kind, b, vector, data, row)
+		if plain == 1 {
+			port.CellsSet(row, 12, 0)
+		}
+		return got
+	}
+	if plain == 1 {
+		return icImageRowStored(kind, b, vector, data, row)
+	}
+	var sdata *port.Cells = port.NewCells()
+	var src *port.Cells = port.NewCells()
+	var stored int32 = icImageRowStored(kind, b, vector, sdata, src)
+	if (port.CellsAt(src, 1) <= 0) || ((port.CellsAt(src, 6) != pdfdl.PdKindDecoded()) && (port.CellsAt(src, 6) != 1)) {
+		return icImageRowStored(kind, b, vector, data, row)
+	}
+	if icOrientSamples(src, sdata, o, data, row) < 0 {
+		return icImageRowStored(kind, b, vector, data, row)
+	}
+	return stored
+}
+
+func IcImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *port.Cells) int32 {
+	// The PDF image row of a picture, its streams appended to `data`,
+	// turned by its EXIF orientation (`from-image`, the initial value).
+	return IcImageRowPlain(kind, b, vector, 0, data, row)
 }

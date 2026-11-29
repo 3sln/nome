@@ -66,7 +66,7 @@ public static class Imagecodec {
         }
         return 1;
     }
-    public static int IcImageRow(byte[] kind, byte[] b, byte[] vector, nome.Port.Cells data, nome.Port.Cells row) {
+    internal static int IcImageRowStored(byte[] kind, byte[] b, byte[] vector, nome.Port.Cells data, nome.Port.Cells row) {
         nome.Port.CellsDrop(row, 0);
         int i = 0;
         while (i < Pdfdl.PdImageStride()) {
@@ -188,5 +188,111 @@ public static class Imagecodec {
             }
         }
         return 0;
+    }
+    internal static int IcOrientSamples(nome.Port.Cells src, nome.Port.Cells sdata, int o, nome.Port.Cells data, nome.Port.Cells row) {
+        // Re-encode the decoded row `src` (its streams in `sdata`) turned
+        // by orientation `o` into `row`, its streams appended to `data`.
+        // Answers 0, or -1 when the samples could not be decoded.
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells alpha = nome.Port.NewCells();
+        nome.Port.Cells info = nome.Port.NewCells();
+        int sw = nome.Port.CellsAt(src, 2);
+        int sh = nome.Port.CellsAt(src, 3);
+        int w = sw;
+        int h = sh;
+        nome.Port.Cells rgb = nome.Port.NewCells();
+        nome.Port.Cells opacity = nome.Port.NewCells();
+        nome.Port.Cells rgbz = nome.Port.NewCells();
+        nome.Port.Cells alphaz = nome.Port.NewCells();
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        nome.Port.Cells head = nome.Port.NewCells();
+        nome.Port.Cells prev = nome.Port.NewCells();
+        nome.Port.Cells best = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        int hasalpha = 0;
+        int y = 0;
+        if (Filterraster.FrDecode(0, sdata, src, raw, alpha, info) < 0) {
+            return -1;
+        }
+        if (Exif.ExTurned(o) == 1) {
+            w = sh;
+            h = sw;
+        }
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                int word = Filterraster.FrPixel(0, sdata, src, raw, alpha, info, Exif.ExStoredX(o, x, y, sw), Exif.ExStoredY(o, x, y, sh), 0);
+                int a = Shadowvalue.SvAlpha(word);
+                nome.Port.CellsPush(rgb, Filtermath.FmComponent(word, 0));
+                nome.Port.CellsPush(rgb, Filtermath.FmComponent(word, 1));
+                nome.Port.CellsPush(rgb, Filtermath.FmComponent(word, 2));
+                nome.Port.CellsPush(opacity, a);
+                if (a != 255) {
+                    hasalpha = 1;
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        Deflate.DzZlib(rgb, rgbz, tmp, state, head, prev, best, tokens);
+        nome.Port.CellsDrop(row, 0);
+        int i = 0;
+        while (i < Pdfdl.PdImageStride()) {
+            nome.Port.CellsPush(row, 0);
+            i += 1;
+        }
+        nome.Port.CellsSet(row, 0, nome.Port.CellsLen(data));
+        nome.Port.CellsSet(row, 1, nome.Port.CellsLen(rgbz));
+        nome.Port.CellsSet(row, 2, w);
+        nome.Port.CellsSet(row, 3, h);
+        nome.Port.CellsSet(row, 4, 3);
+        nome.Port.CellsSet(row, 6, Pdfdl.PdKindDecoded());
+        nome.Port.CellsSet(row, 7, 8);
+        Svgasset.SaCopy(rgbz, 0, nome.Port.CellsLen(rgbz), data);
+        if (hasalpha == 1) {
+            Deflate.DzZlib(opacity, alphaz, tmp, state, head, prev, best, tokens);
+            nome.Port.CellsSet(row, 10, nome.Port.CellsLen(data));
+            nome.Port.CellsSet(row, 11, nome.Port.CellsLen(alphaz));
+            nome.Port.CellsSet(row, 12, 8);
+            Svgasset.SaCopy(alphaz, 0, nome.Port.CellsLen(alphaz), data);
+        }
+        return 0;
+    }
+    public static int IcImageRowPlain(byte[] kind, byte[] b, byte[] vector, int plain, nome.Port.Cells data, nome.Port.Cells row) {
+        // `ic-image-row` for an element whose `image-orientation` is `none`
+        // when `plain` is 1 (B23): the picture as encoded.
+        if (nome.Port.BlobLen(vector) > 0) {
+            return IcImageRowStored(kind, b, vector, data, row);
+        }
+        int o = Exif.ExOrientation(b);
+        if (o == 1) {
+            return IcImageRowStored(kind, b, vector, data, row);
+        }
+        if (Kwtable.KwIndex(kind, 0, nome.Port.BlobLen(kind), Kwtable.KwtImageKind()) == 0) {
+            int got = IcImageRowStored(kind, b, vector, data, row);
+            if (plain == 1) {
+                nome.Port.CellsSet(row, 12, 0);
+            }
+            return got;
+        }
+        if (plain == 1) {
+            return IcImageRowStored(kind, b, vector, data, row);
+        }
+        nome.Port.Cells sdata = nome.Port.NewCells();
+        nome.Port.Cells src = nome.Port.NewCells();
+        int stored = IcImageRowStored(kind, b, vector, sdata, src);
+        if ((nome.Port.CellsAt(src, 1) <= 0) || ((nome.Port.CellsAt(src, 6) != Pdfdl.PdKindDecoded()) && (nome.Port.CellsAt(src, 6) != 1))) {
+            return IcImageRowStored(kind, b, vector, data, row);
+        }
+        if (IcOrientSamples(src, sdata, o, data, row) < 0) {
+            return IcImageRowStored(kind, b, vector, data, row);
+        }
+        return stored;
+    }
+    public static int IcImageRow(byte[] kind, byte[] b, byte[] vector, nome.Port.Cells data, nome.Port.Cells row) {
+        // The PDF image row of a picture, its streams appended to `data`,
+        // turned by its EXIF orientation (`from-image`, the initial value).
+        return IcImageRowPlain(kind, b, vector, 0, data, row);
     }
 }

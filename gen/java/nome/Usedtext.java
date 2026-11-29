@@ -599,10 +599,16 @@ public final class Usedtext {
     public static int usFloatDefer() {
         return 205;
     }
+    public static int usImageOrientation() {
+        return 206;
+    }
     public static int utExtraCount() {
-        return 73;
+        return 74;
     }
     public static int utExtraProp(int field) {
+        if (field == 73) {
+            return Props.propImageOrientation();
+        }
         if (field == 64) {
             return Props.propRubyPosition();
         }
@@ -848,6 +854,9 @@ public final class Usedtext {
         }
         if (prop == Props.propFloatDefer()) {
             return 72;
+        }
+        if (prop == Props.propImageOrientation()) {
+            return 73;
         }
         if (prop == Props.propTextAutospace()) {
             return 62;
@@ -3637,5 +3646,34 @@ public final class Usedtext {
             at += 5;
         }
         return 0;
+    }
+    public static int utImagePlain(byte[] t, nome.Port.Cells rows, int el) {
+        // B23: 1 when the element's `image-orientation` is `none` --
+        // css-images-3: `the image is oriented as encoded`, its EXIF
+        // orientation ignored, for its content and decorative images alike.
+        // `from-image` (the initial value, inherited), a node with no row,
+        // and an `<angle>` or `flip` (not read here) answer 0.
+        if (el < 0) {
+            return 0;
+        }
+        if (utWord(t, rows, el, usImageOrientation(), Kwtable.kwtImageOrientation()) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int utAnyImagePlain(byte[] t, nome.Port.Cells rows) {
+        // B23: 0 when no element has an `image-orientation` row at all, so
+        // emission need not ask each picture's element (`ut-image-plain`).
+        int n = nome.Port.cellsLen(rows);
+        if (n < 3) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(rows, n - 1) != -1156001) {
+            return 0;
+        }
+        if (utSparseCount(rows, usImageOrientation()) == 0) {
+            return 0;
+        }
+        return 1;
     }
 }

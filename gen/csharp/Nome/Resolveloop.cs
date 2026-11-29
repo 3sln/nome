@@ -410,6 +410,8 @@ public static class Resolveloop {
         // declaration's pictures, wanted for the ROOT at `pcx-page-item`
         // keys (a page box has no element of its own; its parent is the
         // root, 5.1). Every context's, so every page has its own.
+        // B23: and every margin box's (`cw-margin-code`'s contexts 4 to 67),
+        // whose layers `mg-pass` paints in the margin tree.
         int rel = -1;
         int i = 0;
         int n = nome.Port.CellsLen(cpg) / 7;
@@ -427,7 +429,7 @@ public static class Resolveloop {
         i = 0;
         while (i < n) {
             int raw = nome.Port.CellsAt(cpg, i * 7);
-            if ((raw >= 0) && ((raw % Pagenames.PnSpan()) < 4)) {
+            if ((raw >= 0) && ((raw % Pagenames.PnSpan()) < (Pagenames.PnSelectors() * 17))) {
                 if (nome.Port.CellsAt(cpg, (i * 7) + 1) == Props.PropBackgroundImage()) {
                     int which = nome.Port.CellsAt(cpg, (i * 7) + 2);
                     int decl = nome.Port.CellsAt(cpg, (i * 7) + 3);

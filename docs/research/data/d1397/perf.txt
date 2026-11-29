@@ -1,0 +1,15 @@
+# D1397 perf: retired instructions (/usr/bin/time -l), Go harness over the
+# public API, main bab1a882 vs D1397, three interleaved rounds each:
+# 60 small docs (bench/path10x/smalldoc.py 0..59) and book12 (benchbook.py 12).
+#
+# FIRST BUILD (Go imageTable/cssImageTable called used(), which re-runs SuFill):
+base small 6424392856 6333884299 6334742210
+head small 6592435746 6588788766 6608894124   (+3.9% min)
+base book  8272759502 8280192178 8289184827
+head book  8603306848 8575047876 8590035522   (+3.7% min)
+#
+# FIXED (usedTable: the table as last filled; Rust likewise fills only when empty):
+base small 6392074469 6356488571 6346546669
+head small 6396359408 6350296064 6337983083   (-0.1% min)
+base book  8285058619 8260974813 8260329331
+head book  8272916358 8281800105 8288119545   (+0.15% min)

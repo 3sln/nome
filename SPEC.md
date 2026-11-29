@@ -1767,8 +1767,9 @@ page-area coordinates); every later section starts at `pcx-geo-base`. Emission
 prepends each page's fill beneath the document canvas (css-page-3 3.1, D1246).
 A page context's `background-image` (D1265) is resolved for the root at
 `pcx-page-item` keys (`rs-page-plan`: a page box has no element); the
-projection lays each layer out against the page area -- the page box's padding
-area, which nome's page boxes have no padding in -- with the context's own
+projection lays each layer out against the page box's padding box (B23:
+background-origin's initial `padding-box`; the page area grown by each side's
+padding, since the page box may now have padding) with the context's own
 size, repetition and position, into a second section (`pcx-page-bgi-start`,
 thirteen cells a layer), and emission asks for those pictures after every
 other and puts each layer's tile over the whole page box, above the colour and
@@ -1778,9 +1779,17 @@ gradient (B6): vector layers are prepared at their tiles like an element's
 before the first page, since a vector picture's variants append rows. A
 `background-attachment: fixed` layer is positioned in the whole page box,
 margins included (css-page-3 3.1: "the background positioning area is the
-page's margin box"). Not painted: margin boxes' background images (they need
-their own resolve keys and a margin lattice), any page background in a
-vertical writing mode, and page images in the host `DisplayList` API. Page-scoped
+page's margin box"). A MARGIN BOX'S BACKGROUND IMAGES (B23) are fetched as the
+page's are -- the root's pictures at the declaration's `pcx-page-item` keys,
+`rs-page-plan` reading margin contexts too -- re-keyed to the margin tree's
+nodes (`mg-margin-cimg`) and laid out by the ordinary lattice; their keys go
+FIRST in the page image section as rows of no page (-1), so their picture ids
+follow the document's own background pictures and precede the page's, one
+picture a declaration however many pages repeat the box (`mg-margin-ids`). The
+host `DisplayList` API draws a page's own background images too, numbered as
+emission numbers them (the hosts pass the document's background picture
+count, `pf-bg-pictures`). Not painted: a margin box's border or mask images
+(no resolve keys yet). Page-scoped
 footnote counter resets and the excluded call contexts remain open.
 THE PAGE BOX HAS A BORDER AND PADDING (B23, css-page-3 3): the page area is
 inset from the margin edge by the page context's border widths (`thin`,
@@ -2307,8 +2316,21 @@ are additions rather than rewrites.
   css-images-3's initial `image-orientation: from-image`: 5-8 swap the natural
   size, and the picture is drawn through a Form XObject whose matrix turns or
   flips it in the unit square, so every occurrence (an `img`, a background tile,
-  a border image) is turned while the JPEG still passes through whole.
-  `image-orientation: none` is not implemented (every JPEG follows its EXIF). WebP implements RIFF/VP8X, VP8L transforms/cache/backreferences,
+  a border image) is turned while the JPEG still passes through whole. B23: a
+  PNG's `eXIf` chunk and a WebP's RIFF `EXIF` chunk (with or without APP1's
+  `Exif\0\0` prefix) carry the same TIFF Orientation (`nome.exif`); those
+  pictures are decoded anyway, so the orientation is applied to the SAMPLES
+  (`ic-orient-samples`: 8-bit RGB and an 8-bit mask where any pixel is not
+  opaque) and PDF, PNG and SVG output need nothing more; a picture past
+  `fr-decode`'s pixel cap keeps its stored orientation. `image-orientation:
+  none` (css-images-3: "oriented as encoded"; inherited; content and decorative
+  images alike) is a sparse computed slot (`ut-image-plain`): the element's
+  natural size is the stored one (`rp-oriented`, from the raster info's stored
+  size, cells 4-5) and its picture rows are built plain (`ef-plain-pictures`
+  reads the paint arenas' ids back to their elements; plainness is part of a
+  row's identity) -- a JPEG's cell 12 is 0, drawn with no Form, and an SVG page
+  leaves its EXIF APP1 segment out. `<angle>` and `flip` are read as
+  `from-image` (deprecated, optional outside CSS-PRINT). WebP implements RIFF/VP8X, VP8L transforms/cache/backreferences,
   VP8 key frames and ALPH filtering/compression in kin; decoded RGB uses
   `FlateDecode` and nonopaque alpha uses an eight-bit `SMask`. Animated WebP
   prints its first frame on a transparent canvas at the ANMF offset; the ANIM
@@ -3012,7 +3034,12 @@ method, stops that are all legacy sRGB colours interpolate in sRGB on the exact
 path and any other stop list in OKLab (css-color-4 12.1). PDF, PNG and SVG
 output read the same sampled rows. A hue method on a space without a hue, an
 unknown space or two methods paint nothing. A repeating gradient whose period is
-nought still paints the sRGB average.
+nought paints its stops' average (css-images-4 3.3) in its interpolation space
+(B23, `cg-average-in`): each adjacent pair's midpoint (one premultiplied
+`mx-step`, its hue fixed up by the method) weighted by the pair's share of the
+length, equal shares when the stops coincide; legacy stops with no method keep
+the exact sRGB `gd-average`. The average is one fill in the tile, whose alpha
+the tile does not draw (as before, in sRGB too).
 Border-image sources also share this vector pipeline (D1163). Numerical bounds, intrinsic-free
 consumer sizing and independent Chrome discrepancies are recorded in
 [the gradient implementation record](docs/research/css-gradients.md).

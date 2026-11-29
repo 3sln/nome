@@ -577,6 +577,39 @@ public static class Svgout {
         }
         return nome.Port.CellsAt(rows, @base + 2 + which);
     }
+    internal static int SoExifAt(nome.Port.Cells data, int from, int n, int want) {
+        // B23: in the JPEG at `from` (`n` bytes), where its EXIF APP1
+        // segment begins (want 0) or how long it is with its marker (1);
+        // -1 when there is none before the scan.
+        int at = from + 2;
+        int end = from + n;
+        while ((at + 4) <= end) {
+            int m = nome.Port.CellsAt(data, at + 1);
+            int size = (nome.Port.CellsAt(data, at + 2) * 256) + nome.Port.CellsAt(data, at + 3);
+            if (nome.Port.CellsAt(data, at) != 255) {
+                return -1;
+            }
+            if ((m == 218) || (m == 217)) {
+                return -1;
+            }
+            if (size < 2) {
+                return -1;
+            }
+            if (((m == 225) && (size >= 8)) && ((at + 10) <= end)) {
+                if (((nome.Port.CellsAt(data, at + 4) == 69) && (nome.Port.CellsAt(data, at + 5) == 120)) && (((nome.Port.CellsAt(data, at + 6) == 105) && (nome.Port.CellsAt(data, at + 7) == 102)) && ((nome.Port.CellsAt(data, at + 8) == 0) && (nome.Port.CellsAt(data, at + 9) == 0)))) {
+                    if (((at + size) + 2) > end) {
+                        return -1;
+                    }
+                    if (want == 0) {
+                        return at;
+                    }
+                    return size + 2;
+                }
+            }
+            at = (at + size) + 2;
+        }
+        return -1;
+    }
     internal static int SoPngImage(int id, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
         // Decoded samples, as `fr-pixel` reads them for the raster
         // backend, re-encoded as straight RGBA PNG and base64.
@@ -647,9 +680,18 @@ public static class Svgout {
         }
         if (kind == 0) {
             nome.Port.Cells file = nome.Port.NewCells();
+            int skip = SoExifAt(data, from, n, 0);
             Svgwords.SwWrite(@out, Svgwords.SwHrefJpeg());
-            nome.Port.CellsAppend(file, data, from, n);
-            Base64.Encode(@out, file, 0, n);
+            // B23: a JPEG drawn `image-orientation: none` (cell 12 is 0)
+            // goes without its EXIF segment, or the viewer would turn it.
+            if ((nome.Port.CellsAt(rows, @base + 12) == 0) && (skip >= 0)) {
+                int span = SoExifAt(data, from, n, 1);
+                nome.Port.CellsAppend(file, data, from, skip - from);
+                nome.Port.CellsAppend(file, data, skip + span, (from + n) - (skip + span));
+            } else {
+                nome.Port.CellsAppend(file, data, from, n);
+            }
+            Base64.Encode(@out, file, 0, nome.Port.CellsLen(file));
         } else {
             Svgwords.SwWrite(@out, Svgwords.SwHrefPng());
             if (SoPngImage(id, data, rows, @out) < 0) {

@@ -530,10 +530,18 @@ public final class Resolveplan {
                 nome.Port.bytesPush(kind, 98);
                 nome.Port.bytesPush(kind, 112);
             }
-            nome.Port.cellsPush(info, ww);
-            nome.Port.cellsPush(info, wh);
-            nome.Port.cellsPush(info, Lu.luFromPx(ww));
-            nome.Port.cellsPush(info, Lu.luFromPx(wh));
+            // B23: a WebP's `EXIF` chunk turns it as a JPEG's APP1 does.
+            if (Exif.exTurned(Exif.exOrientation(b)) == 1) {
+                nome.Port.cellsPush(info, wh);
+                nome.Port.cellsPush(info, ww);
+                nome.Port.cellsPush(info, Lu.luFromPx(wh));
+                nome.Port.cellsPush(info, Lu.luFromPx(ww));
+            } else {
+                nome.Port.cellsPush(info, ww);
+                nome.Port.cellsPush(info, wh);
+                nome.Port.cellsPush(info, Lu.luFromPx(ww));
+                nome.Port.cellsPush(info, Lu.luFromPx(wh));
+            }
             nome.Port.cellsPush(info, ww);
             nome.Port.cellsPush(info, wh);
             return 0;
@@ -544,8 +552,14 @@ public final class Resolveplan {
             return 0;
         }
         if (Pngread.prSignature(b) == 1) {
-            nome.Port.cellsPush(info, Pngread.prWidth(b));
-            nome.Port.cellsPush(info, Pngread.prHeight(b));
+            // B23: and a PNG's `eXIf` chunk.
+            if (Exif.exTurned(Exif.exOrientation(b)) == 1) {
+                nome.Port.cellsPush(info, Pngread.prHeight(b));
+                nome.Port.cellsPush(info, Pngread.prWidth(b));
+            } else {
+                nome.Port.cellsPush(info, Pngread.prWidth(b));
+                nome.Port.cellsPush(info, Pngread.prHeight(b));
+            }
             nome.Port.bytesPush(kind, 112);
             nome.Port.bytesPush(kind, 110);
             nome.Port.bytesPush(kind, 103);
@@ -584,13 +598,21 @@ public final class Resolveplan {
             nome.Port.cellsPush(info, 0);
             nome.Port.cellsPush(info, 0);
         }
+        // A raster's six cells: its natural size in pixels, in LU, and its
+        // STORED size in pixels -- the same unless its EXIF orientation turns
+        // it a quarter (B23), which is the size `image-orientation: none` uses.
         if (nome.Port.cellsLen(info) == 2) {
             int iw = nome.Port.cellsAt(info, 0);
             int ih = nome.Port.cellsAt(info, 1);
             nome.Port.cellsPush(info, Lu.luFromPx(iw));
             nome.Port.cellsPush(info, Lu.luFromPx(ih));
-            nome.Port.cellsPush(info, iw);
-            nome.Port.cellsPush(info, ih);
+            if (((Jpeg.jgStart(b) >= 0) || (Pngread.prSignature(b) == 1)) && (Exif.exTurned(Exif.exOrientation(b)) == 1)) {
+                nome.Port.cellsPush(info, ih);
+                nome.Port.cellsPush(info, iw);
+            } else {
+                nome.Port.cellsPush(info, iw);
+                nome.Port.cellsPush(info, ih);
+            }
         }
         return 0;
     }
@@ -631,12 +653,23 @@ public final class Resolveplan {
         }
         return 0;
     }
-    public static int rpNatural(nome.Port.Cells info, byte[] kind, int density, int el, nome.Port.Cells out) {
+    public static int rpOriented(nome.Port.Cells info, byte[] t, nome.Port.Cells rows, int el, int axis) {
+        // B23: a raster's natural width (axis 0) or height (1) for element
+        // `el`: as its EXIF orientation turns it, or as stored under
+        // `image-orientation: none` (css-images-3: `the natural height and
+        // width are derived from the rotated` image, and `none` rotates
+        // nothing). A vector picture's info is never turned.
+        if ((nome.Port.cellsLen(info) == 6) && (Usedtext.utImagePlain(t, rows, el) == 1)) {
+            return nome.Port.cellsAt(info, 4 + axis);
+        }
+        return nome.Port.cellsAt(info, axis);
+    }
+    public static int rpNatural(nome.Port.Cells info, byte[] kind, int density, int el, byte[] t, nome.Port.Cells rows, nome.Port.Cells out) {
         if ((nome.Port.cellsLen(info) < 6) || (nome.Port.blobLen(kind) == 0)) {
             return 0;
         }
-        int w = nome.Port.cellsAt(info, 0);
-        int h = nome.Port.cellsAt(info, 1);
+        int w = rpOriented(info, t, rows, el, 0);
+        int h = rpOriented(info, t, rows, el, 1);
         if (nome.Port.cellsLen(info) >= 12) {
             nome.Port.cellsSet(out, el * 2, 0);
             nome.Port.cellsSet(out, (el * 2) + 1, 0);
@@ -673,8 +706,12 @@ public final class Resolveplan {
             nome.Port.cellsPush(out, nome.Port.blobU8(kind, i));
             i += 1;
         }
+        // B23: a turned raster's six cells too, whose stored size the
+        // header alone does not say.
         if (nome.Port.cellsLen(info) >= 12) {
             Svgasset.saCopy(info, 0, nome.Port.cellsLen(info), out);
+        } else if ((nome.Port.cellsLen(info) == 6) && ((nome.Port.cellsAt(info, 4) != nome.Port.cellsAt(info, 0)) || (nome.Port.cellsAt(info, 5) != nome.Port.cellsAt(info, 1)))) {
+            Svgasset.saCopy(info, 0, 6, out);
         }
         return 0;
     }
@@ -904,7 +941,7 @@ public final class Resolveplan {
         }
         return rpImportsBase(src, toks, rules, docbase, chain, parent, ly, lytext, rows, text);
     }
-    public static int rpCssNatural(nome.Port.Cells info, byte[] kind, int el, int prop, int nth, int pseudo, int density, nome.Port.Cells out) {
+    public static int rpCssNatural(nome.Port.Cells info, byte[] kind, int el, int prop, int nth, int pseudo, int density, byte[] t, nome.Port.Cells rows, nome.Port.Cells out) {
         nome.Port.Cells meta = nome.Port.newCells();
         int prefix = Imagemeta.imOpen(out, Imagemeta.imCssMagic(), meta);
         int den = density;
@@ -914,8 +951,8 @@ public final class Resolveplan {
             den = Srcset.ssOne();
         }
         if ((nome.Port.blobLen(kind) > 0) && (nome.Port.cellsLen(info) >= 6)) {
-            nw = rpDensity(nome.Port.cellsAt(info, 0), den);
-            nh = rpDensity(nome.Port.cellsAt(info, 1), den);
+            nw = rpDensity(rpOriented(info, t, rows, el, 0), den);
+            nh = rpDensity(rpOriented(info, t, rows, el, 1), den);
             if (nome.Port.cellsLen(info) >= 12) {
                 if (nw < 0) {
                     nw = 0;

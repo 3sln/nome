@@ -870,10 +870,10 @@ public sealed class Document {
     /// <summary>`nome.paintfill`'s `imgs` arena (SPEC 5.6): each node's
     /// `ImageOf`, -1 and -1 for none.</summary>
     private nome.Port.Cells ImageTable() {
-        var imgs=nome.Port.NewCells(); nome.Resolveplan.RpNaturalBegin(imgs,nome.Dom.NodeCount(Nodes));
+        var imgs=nome.Port.NewCells(); Used(); nome.Resolveplan.RpNaturalBegin(imgs,nome.Dom.NodeCount(Nodes));
         foreach (var entry in images) {
             int el=entry.Key; var im=entry.Value; if (im==null) continue;
-            nome.Resolveplan.RpNatural(im.Info,System.Text.Encoding.UTF8.GetBytes(im.Kind),(imgDensity.ContainsKey(el)?imgDensity[el]:0),el,imgs);
+            nome.Resolveplan.RpNatural(im.Info,System.Text.Encoding.UTF8.GetBytes(im.Kind),(imgDensity.ContainsKey(el)?imgDensity[el]:0),el,utText,utRows,imgs);
         }
         return imgs;
     }
@@ -894,11 +894,12 @@ public sealed class Document {
     /// size after its density (-1 and -1 for bytes no codec reads).</summary>
     private nome.Port.Cells CssImageTable() {
         var output=nome.Port.NewCells();
+        Used();
         foreach (var en in cssImages) {
             string[] k=en.Key.Split(':'); nome.Image im=en.Value; cssDensity.TryGetValue(en.Key,out int density);
             nome.Resolveplan.RpCssNatural(im==null?nome.Port.NewCells():im.Info,
                 im==null?new byte[0]:System.Text.Encoding.UTF8.GetBytes(im.Kind),
-                int.Parse(k[0], System.Globalization.CultureInfo.InvariantCulture),int.Parse(k[1], System.Globalization.CultureInfo.InvariantCulture),int.Parse(k[2], System.Globalization.CultureInfo.InvariantCulture),int.Parse(k[3], System.Globalization.CultureInfo.InvariantCulture),density,output);
+                int.Parse(k[0], System.Globalization.CultureInfo.InvariantCulture),int.Parse(k[1], System.Globalization.CultureInfo.InvariantCulture),int.Parse(k[2], System.Globalization.CultureInfo.InvariantCulture),int.Parse(k[3], System.Globalization.CultureInfo.InvariantCulture),density,utText,utRows,output);
         }
         return output;
     }
@@ -929,7 +930,9 @@ public sealed class Document {
     /// <summary>The paint inputs every page reads, `EpPaintInputs` (HK.4):
     /// the order with its opacity groups and the paint arenas, over this
     /// document's tables and a projection's placements and text rows.</summary>
-    internal void PaintInputs(nome.Engine e, nome.Port.Cells frags, nome.Port.Cells placed,
+    /// <summary>... and answers how many background pictures the document's
+    /// boxes have (`PfBgPictures`), which the page images' ids follow (B23).</summary>
+    internal int PaintInputs(nome.Engine e, nome.Port.Cells frags, nome.Port.Cells placed,
             nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours,
             nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images,
             nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells tags,
@@ -943,6 +946,7 @@ public sealed class Document {
             utLens, ImageTable(), lt[0], lt[1], placed, texts, steps, colours,
             borders, radii, images, lattice, index, Cfg.RootFontSize,
             Cfg.ViewportWidth, Cfg.ViewportHeight, vp, Attrs, Text, tags, frags);
+        return nome.Paintfill.PfBgPictures(boxes, lt[0], lt[2], nome.Port.NewCells());
     }
 
     /// <summary>`nome.paint`'s box arena: `PfPaintBoxes` (HK.2).</summary>

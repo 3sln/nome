@@ -407,25 +407,15 @@ pub(crate) fn jg_tiff32(b: &[u8], at: i32, little: i32) -> i32 {
     }
     return (hi * 65536) + lo;
 }
-pub(crate) fn jg_exif_orientation(b: &[u8], at: i32) -> i32 {
-    // The Orientation of the APP1 segment at `at`, or 0 when it is
-    // not an EXIF segment or names none.
-    if jg_fits(b, at, 18) == 0 {
+pub fn jg_tiff_orientation(b: &[u8], tiff: i32, end: i32) -> i32 {
+    // The Orientation tag of the TIFF structure at `tiff` that ends at
+    // `end` (exclusive), or 0 when there is none. B23: also the reader
+    // of a PNG `eXIf` chunk's and a WebP `EXIF` chunk's payload, which
+    // are the same TIFF structure without the APP1 wrapper.
+    if (tiff < 0) || (end > crate::port::blob_len(b)) {
         return 0;
     }
-    let n: i32 = jg_u16(b, at + 2);
-    let end: i32 = (at + 2) + n;
-    let tiff: i32 = at + 10;
-    if jg_fits(b, at + 2, n) == 0 {
-        return 0;
-    }
-    if (crate::port::blob_u8(b, at + 4) != 69) || (crate::port::blob_u8(b, at + 5) != 120) {
-        return 0;
-    }
-    if (crate::port::blob_u8(b, at + 6) != 105) || (crate::port::blob_u8(b, at + 7) != 102) {
-        return 0;
-    }
-    if (crate::port::blob_u8(b, at + 8) != 0) || (crate::port::blob_u8(b, at + 9) != 0) {
+    if (tiff + 8) > end {
         return 0;
     }
     let mut little: i32 = -1;
@@ -461,6 +451,54 @@ pub(crate) fn jg_exif_orientation(b: &[u8], at: i32) -> i32 {
         k += 1;
     }
     return 0;
+}
+pub(crate) fn jg_exif_orientation(b: &[u8], at: i32) -> i32 {
+    // The Orientation of the APP1 segment at `at`, or 0 when it is
+    // not an EXIF segment or names none.
+    if jg_fits(b, at, 18) == 0 {
+        return 0;
+    }
+    let n: i32 = jg_u16(b, at + 2);
+    let end: i32 = (at + 2) + n;
+    let tiff: i32 = at + 10;
+    if jg_fits(b, at + 2, n) == 0 {
+        return 0;
+    }
+    if (crate::port::blob_u8(b, at + 4) != 69) || (crate::port::blob_u8(b, at + 5) != 120) {
+        return 0;
+    }
+    if (crate::port::blob_u8(b, at + 6) != 105) || (crate::port::blob_u8(b, at + 7) != 102) {
+        return 0;
+    }
+    if (crate::port::blob_u8(b, at + 8) != 0) || (crate::port::blob_u8(b, at + 9) != 0) {
+        return 0;
+    }
+    return jg_tiff_orientation(b, tiff, end);
+}
+pub fn jg_exif_segment(b: &[u8]) -> i32 {
+    // B23: where the APP1 segment whose orientation `jg-orientation`
+    // reads begins (its 0xFF), or -1 when the file has none -- what an
+    // SVG page leaves out of a JPEG drawn `image-orientation: none`, so
+    // the viewer cannot turn it either.
+    let mut at: i32 = jg_start(b);
+    let mut seen: i32 = 0;
+    while at >= 0 {
+        seen += 1;
+        if seen > crate::port::blob_len(b) {
+            return -1;
+        }
+        if jg_fits(b, at, 2) == 0 {
+            return -1;
+        }
+        if crate::port::blob_u8(b, at + 1) == jg_app1() {
+            let o: i32 = jg_exif_orientation(b, at);
+            if (o >= 1) && (o <= 8) {
+                return at;
+            }
+        }
+        at = jg_next(b, at);
+    }
+    return -1;
 }
 pub fn jg_orientation(b: &[u8]) -> i32 {
     // EXIF Orientation, 1 to 8: the first EXIF APP1's, else 1.

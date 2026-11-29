@@ -374,6 +374,30 @@
     (if (>= hi 32768) (return -1))
     (return (+ (* hi 65536) lo))))
 
+(defn ^:pub ^I32 jg-tiff-orientation [^Blob b ^I32 tiff ^I32 end]
+  (comment "The Orientation tag of the TIFF structure at `tiff` that ends at")
+  (comment "`end` (exclusive), or 0 when there is none. B23: also the reader")
+  (comment "of a PNG `eXIf` chunk's and a WebP `EXIF` chunk's payload, which")
+  (comment "are the same TIFF structure without the APP1 wrapper.")
+  (if (or (< tiff 0) (> end (blob-len b))) (return 0))
+  (if (> (+ tiff 8) end) (return 0))
+  (let [^:mut ^I32 little -1]
+    (if (and (== (blob-u8 b tiff) 73) (== (blob-u8 b (+ tiff 1)) 73)) (set little 1))
+    (if (and (== (blob-u8 b tiff) 77) (== (blob-u8 b (+ tiff 1)) 77)) (set little 0))
+    (if (< little 0) (return 0))
+    (if (!= (jg-tiff16 b (+ tiff 2) little) 42) (return 0))
+    (let [^I32 ifd (jg-tiff32 b (+ tiff 4) little)]
+      (if (or (< ifd 8) (> (+ (+ tiff ifd) 2) end)) (return 0))
+      (let [^I32 count (jg-tiff16 b (+ tiff ifd) little) ^:mut ^I32 k 0]
+        (while (< k count)
+          (let [^I32 e (+ (+ (+ tiff ifd) 2) (* k 12))]
+            (if (> (+ e 12) end) (return 0))
+            (if (== (jg-tiff16 b e little) 274)
+              (do (if (!= (jg-tiff16 b (+ e 2) little) 3) (return 0))
+                  (return (jg-tiff16 b (+ e 8) little))))
+            (set k (+ k 1))))
+        (return 0)))))
+
 (defn ^I32 jg-exif-orientation [^Blob b ^I32 at]
   (comment "The Orientation of the APP1 segment at `at`, or 0 when it is")
   (comment "not an EXIF segment or names none.")
@@ -383,22 +407,23 @@
     (if (or (!= (blob-u8 b (+ at 4)) 69) (!= (blob-u8 b (+ at 5)) 120)) (return 0))
     (if (or (!= (blob-u8 b (+ at 6)) 105) (!= (blob-u8 b (+ at 7)) 102)) (return 0))
     (if (or (!= (blob-u8 b (+ at 8)) 0) (!= (blob-u8 b (+ at 9)) 0)) (return 0))
-    (let [^:mut ^I32 little -1]
-      (if (and (== (blob-u8 b tiff) 73) (== (blob-u8 b (+ tiff 1)) 73)) (set little 1))
-      (if (and (== (blob-u8 b tiff) 77) (== (blob-u8 b (+ tiff 1)) 77)) (set little 0))
-      (if (< little 0) (return 0))
-      (if (!= (jg-tiff16 b (+ tiff 2) little) 42) (return 0))
-      (let [^I32 ifd (jg-tiff32 b (+ tiff 4) little)]
-        (if (or (< ifd 8) (> (+ (+ tiff ifd) 2) end)) (return 0))
-        (let [^I32 count (jg-tiff16 b (+ tiff ifd) little) ^:mut ^I32 k 0]
-          (while (< k count)
-            (let [^I32 e (+ (+ (+ tiff ifd) 2) (* k 12))]
-              (if (> (+ e 12) end) (return 0))
-              (if (== (jg-tiff16 b e little) 274)
-                (do (if (!= (jg-tiff16 b (+ e 2) little) 3) (return 0))
-                    (return (jg-tiff16 b (+ e 8) little))))
-              (set k (+ k 1))))
-          (return 0))))))
+    (return (jg-tiff-orientation b tiff end))))
+
+(defn ^:pub ^I32 jg-exif-segment [^Blob b]
+  (comment "B23: where the APP1 segment whose orientation `jg-orientation`")
+  (comment "reads begins (its 0xFF), or -1 when the file has none -- what an")
+  (comment "SVG page leaves out of a JPEG drawn `image-orientation: none`, so")
+  (comment "the viewer cannot turn it either.")
+  (let [^:mut ^I32 at (jg-start b) ^:mut ^I32 seen 0]
+    (while (>= at 0)
+      (do (set seen (+ seen 1))
+          (if (> seen (blob-len b)) (return -1))
+          (if (== (jg-fits b at 2) 0) (return -1))
+          (if (== (blob-u8 b (+ at 1)) (jg-app1))
+            (let [^I32 o (jg-exif-orientation b at)]
+              (if (and (>= o 1) (<= o 8)) (return at))))
+          (set at (jg-next b at))))
+    (return -1)))
 
 (defn ^:pub ^I32 jg-orientation [^Blob b]
   (comment "EXIF Orientation, 1 to 8: the first EXIF APP1's, else 1.")

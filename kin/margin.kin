@@ -112,8 +112,10 @@
             [nome.cssvalues :refer [ctx-fill]]
             [nome.round :refer [rd-page-left rd-place-out rd-place-atomics]]
             [nome.emitloop :refer [ep-paint-inputs ep-page-geo]]
-            [nome.dlbuild :refer [db-page-ix im-stride bg-none]]
-            [nome.paintfill :refer [pf-image-width pf-image-height pf-colour pf-cimg-count pf-cimg-stride pf-space]]
+            [nome.dlbuild :refer [db-page-ix im-stride bg-none bi-stride]]
+            [nome.paintfill :refer [pf-image-width pf-image-height pf-colour pf-cimg-count pf-cimg-stride pf-space pf-layer-tables pf-bg-pictures]]
+            [nome.borderimage :refer [be-prefix]]
+            [nome.imagemeta :refer [im-find im-copy im-close im-css-magic]]
             [nome.lu :refer [lu-none lu-max lu-from-px]]
             [nome.breaks :refer [bk-type-page]]
             [nome.wm :refer [wm-vertical]]
@@ -1749,6 +1751,65 @@
         (set i (+ i 1)))))
   (return 0))
 
+(defn ^I32 mg-margin-cimg [^Cells cimg ^Cells mbg ^I32 rel ^:mut ^Cells out]
+  (comment "B23: the margin tree's `cimg` -- the document's rows for the root")
+  (comment "at a margin box's `background-image` declaration's `pcx-page-item`")
+  (comment "keys (`rs-page-plan`), re-keyed to the margin box's node and the")
+  (comment "item, with a vector picture's intrinsic row. `mbg` is two cells a")
+  (comment "margin box with such a declaration: its node and the text offset.")
+  (cells-drop out 0)
+  (let [^Cells meta (new-cells) ^I32 n (pf-cimg-count cimg) ^:mut ^I32 i 0]
+    (while (< i (cells-len mbg))
+      (let [^I32 el (cells-at mbg i) ^I32 lo (pcx-page-item (cells-at mbg (+ i 1)) 0) ^:mut ^I32 r 0]
+        (while (< r n)
+          (let [^I32 c (* r (pf-cimg-stride)) ^I32 item (cells-at cimg (+ c 2))]
+            (if (and (and (== (cells-at cimg c) rel) (== (cells-at cimg (+ c 1)) (prop-background-image)))
+                     (and (and (>= item lo) (< item (+ lo 64))) (== (cells-at cimg (+ c 3)) 0)))
+              (let [^I32 row (quot (cells-len out) (pf-cimg-stride)) ^I32 found (im-find cimg (im-css-magic) r)]
+                (cells-push out el) (cells-push out (prop-background-image)) (cells-push out (- item lo))
+                (cells-push out 0) (cells-push out (cells-at cimg (+ c 4))) (cells-push out (cells-at cimg (+ c 5)))
+                (if (>= found 0) (do (cells-push meta row) (im-copy cimg found 4 meta)))))
+            (set r (+ r 1))))
+        (set i (+ i 2))))
+    (im-close out (im-css-magic) meta))
+  (return (pf-cimg-count out)))
+
+(defn ^I32 mg-margin-ids [^Cells boxes ^Cells bgx ^Cells bgn ^Cells mbg ^I32 rel ^I32 docbg
+                          ^:mut ^Cells lattice ^:mut ^Cells mkeys]
+  (comment "B23: the margin lattice's picture ids made the emitted ones. Each")
+  (comment "layer's picture is the root's at its declaration's `pcx-page-item`")
+  (comment "key; `mkeys` gets each key once (two cells: the root, the item),")
+  (comment "which the projection puts FIRST in the page image section, so")
+  (comment "emission asks for them right after the document's own background")
+  (comment "pictures (`ep-page-bg-keys`): key k is picture `docbg + k`.")
+  (let [^Cells pairs (new-cells) ^Cells index (new-cells)
+        ^I32 n (pf-bg-pictures boxes bgx bgn pairs) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 el (cells-at pairs (* i 2)) ^I32 k (cells-at pairs (+ (* i 2) 1))
+            ^:mut ^I32 at -1 ^:mut ^I32 j 0 ^:mut ^I32 hit -1]
+        (while (< j (cells-len mbg))
+          (do (if (== (cells-at mbg j) el) (set at (cells-at mbg (+ j 1)))) (set j (+ j 2))))
+        (if (and (>= at 0) (>= k 0))
+          (let [^I32 item (pcx-page-item at k)]
+            (set j 0)
+            (while (< j (cells-len mkeys))
+              (do (if (and (< hit 0) (and (== (cells-at mkeys j) rel) (== (cells-at mkeys (+ j 1)) item)))
+                    (set hit (quot j 2)))
+                  (set j (+ j 2))))
+            (if (< hit 0)
+              (do (set hit (quot (cells-len mkeys) 2)) (cells-push mkeys rel) (cells-push mkeys item)))))
+        (cells-push index hit)
+        (set i (+ i 1))))
+    (let [^I32 count (quot (be-prefix lattice) (bi-stride)) ^:mut ^I32 r 0]
+      (while (< r count)
+        (let [^I32 id (cells-at lattice (* r (bi-stride)))]
+          (if (and (>= id 0) (< id n))
+            (if (>= (cells-at index id) 0)
+              (cells-set lattice (* r (bi-stride)) (+ docbg (cells-at index id)))
+              (cells-set lattice (* r (bi-stride)) -1)))
+          (set r (+ r 1))))))
+  (return 0))
+
 (defn ^I32 mg-boxes [^:mut ^Cells inst ^Cells nodes ^Cells text
                      ^Cells attrs ^Cells pairs ^Cells dsizes ^Cells dlens
                      ^Cells pgen ^Cells pimg ^Cells imgs ^Cells pictures
@@ -1756,7 +1817,8 @@
                      ^:mut ^Cells kids ^Blobs faces ^Blob fdesc
                      ^Cells fspan ^:mut ^Cells uni ^:mut ^Cells mtape
                      ^Cells geo ^I32 pages ^I32 mode ^I32 dir ^I32 prog
-                     ^I32 root ^I32 vw ^I32 vh ^Cells ins]
+                     ^I32 root ^I32 vw ^I32 vh ^Cells ins
+                     ^Cells mcimg ^Cells mbg ^I32 rel ^I32 docbg ^:mut ^Cells mkeys]
   (comment "The synthetic document built, laid out and painted: see")
   (comment "`mg-pass`. Answers how many margin boxes it drew.")
   (let [^Blob tb (bytes-blob mt)
@@ -1956,10 +2018,14 @@
           ^Cells owners (new-cells)
           ^Cells path (new-cells)
           ^Cells quad (new-cells)
+          ^Cells mbgx (new-cells) ^Cells mbgl (new-cells) ^Cells mbgn (new-cells)
           ^:mut ^I32 pg 0]
+      (comment "B23: the margin boxes' background layers, from `mg-margin-cimg`.")
+      (if (> (pf-cimg-count mcimg) 0) (pf-layer-tables nodes tb mrows mcimg mbgx mbgl mbgn))
       (ep-paint-inputs boxes kids nodes tb mrows sizes lens imgs
-                       (new-cells) (new-cells) placed texts steps colours borders radii images lattice
+                       mbgx mbgl placed texts steps colours borders radii images lattice
                        index root vw vh)
+      (if (> (cells-len mbgn) 0) (mg-margin-ids boxes mbgx mbgn mbg rel docbg lattice mkeys))
       (let [^:mut ^I32 ib 0]
         (while (< ib (bx-count boxes))
           (let [^I32 ce (bx-at boxes ib (bf-el))
@@ -2265,10 +2331,20 @@
                                 (comment "fixed then the image is positioned relative to the")
                                 (comment "page box including its margins (i.e. the background")
                                 (comment "positioning area is the page's margin box)`.")
+                                (comment "B23: otherwise its padding box (background-origin's")
+                                (comment "initial `padding-box`), now that the page box has")
+                                (comment "padding (css-page-3 3): the page area grown by each")
+                                (comment "side's inset less its border.")
                                 (let [^I32 fixed (mg-layer-fixed attach k item)
-                                      ^:mut ^I32 qw aw ^:mut ^I32 qh ah ^:mut ^I32 qx 0 ^:mut ^I32 qy 0]
+                                      ^I32 pw (mg-geo geo prog p 0) ^I32 ph (mg-geo geo prog p 1)
+                                      ^I32 pt (- (cw-page-inset pcand cdt cdx cdb 0 pw ph root vw vh) (cw-page-border pcand cdt cdx cdb 0 root vw vh))
+                                      ^I32 pr (- (cw-page-inset pcand cdt cdx cdb 1 pw ph root vw vh) (cw-page-border pcand cdt cdx cdb 1 root vw vh))
+                                      ^I32 pb (- (cw-page-inset pcand cdt cdx cdb 2 pw ph root vw vh) (cw-page-border pcand cdt cdx cdb 2 root vw vh))
+                                      ^I32 pl (- (cw-page-inset pcand cdt cdx cdb 3 pw ph root vw vh) (cw-page-border pcand cdt cdx cdb 3 root vw vh))
+                                      ^:mut ^I32 qw (+ (+ aw pl) pr) ^:mut ^I32 qh (+ (+ ah pt) pb)
+                                      ^:mut ^I32 qx (- 0 pl) ^:mut ^I32 qy (- 0 pt)]
                                   (if (== fixed 1)
-                                    (do (set qw (mg-geo geo prog p 0)) (set qh (mg-geo geo prog p 1))
+                                    (do (set qw pw) (set qh ph)
                                         (set qx (- 0 (mg-geo geo prog p 5))) (set qy (- 0 (mg-geo geo prog p 2)))))
                                   (bg-layer quad qw qh nw nh nw nh kx vx ky vy rx ry
                                             (cells-at pos 0) (cells-at pos 1) (cells-at pos 2)
@@ -2294,7 +2370,7 @@
                           ^Cells rows ^Blobs faces ^Blob fdesc ^Cells fspan
                           ^:mut ^Cells uni ^:mut ^Cells mtape ^I32 rel
                           ^I32 pages ^I32 mode ^I32 dir ^I32 prog
-                          ^I32 root ^I32 vw ^I32 vh]
+                          ^I32 root ^I32 vw ^I32 vh ^Cells cimg ^:mut ^Cells mkeys]
   (comment "Every page's margin boxes, laid out and painted into `mtape`; the")
   (comment "ToUnicode pairs their glyphs need are appended to `uni`. `rel` is")
   (comment "the root element (the main document's), `rows` and `t` its")
@@ -2329,8 +2405,9 @@
         ^Cells svals (new-cells)
         ^Cells pgen (new-cells) ^Cells pimg (new-cells)
         ^Cells imgs (new-cells) ^Cells pictures (new-cells)
-        ^Cells ins (new-cells)
+        ^Cells ins (new-cells) ^Cells mbg (new-cells)
         ^:mut ^I32 p 0]
+    (cells-drop mkeys 0)
     (gn-picture-list dboxes dnodes t rows dimgs dpgen pictures)
     (mg-page-counters-frames cpg cdt cdx cdb geo pages prog pgc)
     (mg-running-table dboxes dnodes t rows state pages run rnames)
@@ -2359,8 +2436,13 @@
               (if (== (mg-text bcand (prop-content) cdt cdx cdb v) 1)
                 (if (== (mg-content-registry v p pages pgc run rnames str snames svals elems
                                 cps gcx) 1)
-                  (let [^I32 el (new-element nodes 0 0 -1 0)]
+                  (let [^I32 el (new-element nodes 0 0 -1 0)
+                        ^I32 bw (cc-winner bcand (prop-background-image))]
                     (append-child nodes 0 el)
+                    (comment "B23: a margin box's own `background-image`.")
+                    (if (>= bw 0)
+                      (do (cells-push mbg el)
+                          (cells-push mbg (cw-text-at cdx cdb (cand-at bcand bw (cf-sheet)) (cand-at bcand bw (cf-decl))))))
                     (let [^I32 va (mg-box-rows mrows mt icache bcand pcand cdt
                                                cdx cdb el 0 which)]
                       (cells-push inst p)
@@ -2391,6 +2473,14 @@
       (return 0))
     (mg-clone-generated dnodes t rows dpgen dpimg dimgs nodes mrows mt icache
                         pairs pgen pimg imgs)
-    (return (mg-boxes inst nodes text attrs pairs dsizes dlens pgen pimg imgs pictures mrows mt mboxes
-                      mkids faces fdesc fspan uni mtape geo pages mode dir prog
-                      root vw vh ins))))
+    (let [^Cells mcimg (new-cells) ^:mut ^I32 docbg 0]
+      (comment "B23: the margin boxes' pictures follow the document's own")
+      (comment "background pictures, so their ids start at that count.")
+      (if (> (cells-len mbg) 0)
+        (if (> (mg-margin-cimg cimg mbg rel mcimg) 0)
+          (let [^Cells dbgx (new-cells) ^Cells dbgl (new-cells) ^Cells dbgn (new-cells) ^Cells dpairs (new-cells)]
+            (pf-layer-tables dnodes t rows cimg dbgx dbgl dbgn)
+            (set docbg (pf-bg-pictures dboxes dbgx dbgn dpairs)))))
+      (return (mg-boxes inst nodes text attrs pairs dsizes dlens pgen pimg imgs pictures mrows mt mboxes
+                        mkids faces fdesc fspan uni mtape geo pages mode dir prog
+                        root vw vh ins mcimg mbg rel docbg mkeys)))))

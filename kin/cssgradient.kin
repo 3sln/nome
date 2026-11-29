@@ -487,11 +487,57 @@
    (while (< ch 3)
     (do (set color (* color 256)) (if (> alpha 0) (set color (+ color (cg-scale (cells-at average ch) 255 alpha)))) (set ch (+ ch 1))))
    (set color (i32 (+ (* (i64 alpha) (i64 16777216)) (i64 color)))) (dl-put-curve tape 0 1 color path))) (return 1))
+(defn ^I32 cg-average-in [^Cells stops ^Cells src ^I32 space ^I32 method ^Cells path ^:mut ^Cells tape]
+ ;; B23: css-images-4 3.3's average colour of a repeating gradient whose
+ ;; period is nothing, in the gradient's own interpolation space -- the space
+ ;; every sample between its stops is mixed in -- not sRGB. The trapezium rule
+ ;; of `gd-average` is each adjacent pair's MIDPOINT weighted by the pair's
+ ;; share of the length (equal shares when the stops all coincide, the
+ ;; spec's `equally spaced`): a midpoint is one `mx-step` at one half
+ ;; (premultiplied, its hue fixed up by the method), and the running average
+ ;; takes each next midpoint at its weight over the length so far -- exactly
+ ;; the premultiplied sum in a rectangular space. Hints are not colour stops.
+ (if (< space 0) (return (cg-average-paint stops path tape)))
+ (let [^I32 stride (mx-stride) ^I32 n (cells-len stops) ^Cells acc (new-cells)
+       ^:mut ^I32 opening -1 ^:mut ^I32 closing -1 ^:mut ^I32 at 0 ^:mut ^I32 prev -1
+       ^:mut ^I64 total (i64 0) ^:mut ^I32 equal 0]
+  (while (< at n)
+   (do (if (== (cells-at stops (+ at 5)) 0) (do (if (< opening 0) (set opening at)) (set closing at))) (set at (+ at 6))))
+  (if (< opening 0) (return (cg-average-paint stops path tape)))
+  (if (<= (cells-at stops closing) (cells-at stops opening)) (set equal 1))
+  (set at 0)
+  (while (< at n)
+   (do (if (== (cells-at stops (+ at 5)) 0)
+        (do (if (>= prev 0)
+             (let [^:mut ^I32 gap (- (cells-at stops at) (cells-at stops prev))]
+              (if (== equal 1) (set gap 1))
+              (if (> gap 0)
+               (let [^Cells items (new-cells)]
+                (sa-copy src (* (quot prev 6) stride) stride items) (sa-copy src (* (quot at 6) stride) stride items)
+                (mx-step items 0 1 8388608 method)
+                (if (== total (i64 0))
+                 (sa-copy items 0 stride acc)
+                 (let [^Cells both (new-cells)
+                       ^I32 w (i32 (quot (* (i64 gap) (i64 16777216)) (+ total (i64 gap))))]
+                  (sa-copy acc 0 stride both) (sa-copy items 0 stride both)
+                  (mx-step both 0 1 w method)
+                  (cells-drop acc 0) (sa-copy both 0 stride acc)))
+                (set total (+ total (i64 gap)))))))
+            (set prev at)))
+       (set at (+ at 6))))
+  (if (== total (i64 0))
+   (do (cells-drop acc 0) (sa-copy src (* (quot opening 6) stride) stride acc)))
+  (let [^I32 alpha (cg-scale (quot (+ (cells-at acc 4) 128) 256) 255 65536) ^Cells mapped (new-cells) ^:mut ^I32 color 0]
+   (if (> alpha 0)
+    (do (gm-srgb (cells-at acc 0) (cells-at acc 1) (cells-at acc 2) (cells-at acc 3) mapped)
+     (set color (i32 (+ (* (i64 (lu-min alpha 255)) (i64 16777216))
+                        (i64 (+ (* (pc-byte (cells-at mapped 0)) 65536) (* (pc-byte (cells-at mapped 1)) 256) (pc-byte (cells-at mapped 2)))))))))
+   (dl-put-curve tape 0 1 color path))) (return 1))
 (defn ^I32 cg-mirrored [^Cells stops ^Cells src ^I32 space ^I32 method ^I32 cx ^I32 w ^I32 h ^I32 repeating ^:mut ^Cells tape]
  (let [^I32 reach (+ 1 (lu-max (lu-abs cx) (lu-abs (- w cx)))) ^Cells sampled (new-cells) ^Cells rows (new-cells)]
   (cg-sample stops src space method sampled)
   (if (== (cg-table sampled repeating 0 reach rows) 0)
-   (let [^Cells full (new-cells)] (cg-rect full (* w 16) (* h 16)) (cg-average-paint stops full tape) (return 1)))
+   (let [^Cells full (new-cells)] (cg-rect full (* w 16) (* h 16)) (cg-average-in stops src space method full tape) (return 1)))
   (let [^:mut ^I32 side 0]
    (while (< side 2)
     (let [^Cells geo (new-cells) ^Cells path (new-cells) ^:mut ^I32 left 0 ^:mut ^I32 right (lu-min w cx) ^:mut ^I32 end (- cx 1)]
@@ -576,7 +622,7 @@
                               (i64 (+ (* (cells-at color 0) 65536) (* (cells-at color 1) 256) (cells-at color 2)))))]
         (dl-put-curve tape 0 1 word path)) (return 1)))
      (if (or (<= span 0) (and (== form 1) (<= (cells-at geo 5) 0)) (and (== repeat 1) (<= (cells-at stops last) (cells-at stops 0))))
-      (do (cg-average-paint stops path tape) (return 1)))
+      (do (cg-average-in stops src space method path tape) (return 1)))
      (if (== (cg-sample stops src space method sampled) 0) (return 0))
      (let [^:mut ^I32 low 0 ^:mut ^I32 high span]
       (if (and (== form 0) (== repeat 0))
@@ -587,7 +633,7 @@
          (let [^I32 dx (lu-max (lu-abs (cells-at geo 2)) (lu-abs (- w (cells-at geo 2))))
                ^I32 dy (lu-max (lu-abs (cells-at geo 3)) (lu-abs (- h (cells-at geo 3))))]
           (set high (+ 1 (lu-hypot dx (cg-scale dy span (cells-at geo 5)))))))))
-      (if (== (cg-table sampled repeat low high rows) 0) (do (cg-average-paint stops path tape) (return 1)))
+      (if (== (cg-table sampled repeat low high rows) 0) (do (cg-average-in stops src space method path tape) (return 1)))
       (if (== form 2)
        (do (dl-put-curve-clip tape 0 path) (if (== (cg-cone rows geo w h tape) 0) (return 0)) (dl-put-unclip tape))
        (cg-shading rows geo form low high path tape))))))) (return 1))

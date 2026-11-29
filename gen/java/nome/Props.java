@@ -2626,6 +2626,9 @@ public final class Props {
     public static int propFloatDefer() {
         return 185;
     }
+    public static int propImageOrientation() {
+        return 245;
+    }
     public static int propExtensionStart() {
         return 512;
     }

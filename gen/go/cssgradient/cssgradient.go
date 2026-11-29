@@ -1142,6 +1142,81 @@ func cgAveragePaint(stops *port.Cells, path *port.Cells, tape *port.Cells) int32
 	return 1
 }
 
+func cgAverageIn(stops *port.Cells, src *port.Cells, space int32, method int32, path *port.Cells, tape *port.Cells) int32 {
+	stopsV := stops.V
+	if space < 0 {
+		return cgAveragePaint(stops, path, tape)
+	}
+	var stride int32 = mix.MxStride()
+	var n int32 = int32(len(stopsV))
+	var acc *port.Cells = port.NewCells()
+	var opening int32 = -1
+	var closing int32 = -1
+	var at int32 = 0
+	var prev int32 = -1
+	var total int64 = int64(0)
+	var equal int32 = 0
+	for at < n {
+		if stopsV[at+5] == 0 {
+			if opening < 0 {
+				opening = at
+			}
+			closing = at
+		}
+		at += 6
+	}
+	if opening < 0 {
+		return cgAveragePaint(stops, path, tape)
+	}
+	if stopsV[closing] <= stopsV[opening] {
+		equal = 1
+	}
+	at = 0
+	for at < n {
+		if stopsV[at+5] == 0 {
+			if prev >= 0 {
+				var gap int32 = stopsV[at] - stopsV[prev]
+				if equal == 1 {
+					gap = 1
+				}
+				if gap > 0 {
+					var items *port.Cells = port.NewCells()
+					svgasset.SaCopy(src, (prev/6)*stride, stride, items)
+					svgasset.SaCopy(src, (at/6)*stride, stride, items)
+					mix.MxStep(items, 0, 1, 8388608, method)
+					if total == int64(0) {
+						svgasset.SaCopy(items, 0, stride, acc)
+					} else {
+						var both *port.Cells = port.NewCells()
+						var w int32 = int32((int64(gap) * int64(16777216)) / (total + int64(gap)))
+						svgasset.SaCopy(acc, 0, stride, both)
+						svgasset.SaCopy(items, 0, stride, both)
+						mix.MxStep(both, 0, 1, w, method)
+						port.CellsDrop(acc, 0)
+						svgasset.SaCopy(both, 0, stride, acc)
+					}
+					total += int64(gap)
+				}
+			}
+			prev = at
+		}
+		at += 6
+	}
+	if total == int64(0) {
+		port.CellsDrop(acc, 0)
+		svgasset.SaCopy(src, (opening/6)*stride, stride, acc)
+	}
+	var alpha int32 = cgScale((port.CellsAt(acc, 4)+128)/256, 255, 65536)
+	var mapped *port.Cells = port.NewCells()
+	var color int32 = 0
+	if alpha > 0 {
+		gamut.GmSrgb(port.CellsAt(acc, 0), port.CellsAt(acc, 1), port.CellsAt(acc, 2), port.CellsAt(acc, 3), mapped)
+		color = int32((int64(lu.LuMin(alpha, 255)) * int64(16777216)) + int64((paintcolor.PcByte(port.CellsAt(mapped, 0))*65536)+(paintcolor.PcByte(port.CellsAt(mapped, 1))*256)+paintcolor.PcByte(port.CellsAt(mapped, 2))))
+	}
+	displaylist.DlPutCurve(tape, 0, 1, color, path)
+	return 1
+}
+
 func cgMirrored(stops *port.Cells, src *port.Cells, space int32, method int32, cx int32, w int32, h int32, repeating int32, tape *port.Cells) int32 {
 	var reach int32 = 1 + lu.LuMax(lu.LuAbs(cx), lu.LuAbs(w-cx))
 	var sampled *port.Cells = port.NewCells()
@@ -1150,7 +1225,7 @@ func cgMirrored(stops *port.Cells, src *port.Cells, space int32, method int32, c
 	if cgTable(sampled, repeating, 0, reach, rows) == 0 {
 		var full *port.Cells = port.NewCells()
 		cgRect(full, w*16, h*16)
-		cgAveragePaint(stops, full, tape)
+		cgAverageIn(stops, src, space, method, full, tape)
 		return 1
 	}
 	var side int32 = 0
@@ -1344,7 +1419,7 @@ func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
 		return 1
 	}
 	if (span <= 0) || ((form == 1) && (port.CellsAt(geo, 5) <= 0)) || ((repeat == 1) && (port.CellsAt(stops, last) <= port.CellsAt(stops, 0))) {
-		cgAveragePaint(stops, path, tape)
+		cgAverageIn(stops, src, space, method, path, tape)
 		return 1
 	}
 	if cgSample(stops, src, space, method, sampled) == 0 {
@@ -1369,7 +1444,7 @@ func CgPaint(asset *port.Cells, w int32, h int32, tape *port.Cells) int32 {
 		}
 	}
 	if cgTable(sampled, repeat, low, high, rows) == 0 {
-		cgAveragePaint(stops, path, tape)
+		cgAverageIn(stops, src, space, method, path, tape)
 		return 1
 	}
 	if form == 2 {

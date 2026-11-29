@@ -587,6 +587,39 @@ pub(crate) fn so_image_size(rows: &mut crate::port::Cells, id: i32, axis: i32) -
     }
     return crate::port::cells_at(rows, base + 2 + which);
 }
+pub(crate) fn so_exif_at(data: &mut crate::port::Cells, from: i32, n: i32, want: i32) -> i32 {
+    // B23: in the JPEG at `from` (`n` bytes), where its EXIF APP1
+    // segment begins (want 0) or how long it is with its marker (1);
+    // -1 when there is none before the scan.
+    let mut at: i32 = from + 2;
+    let end: i32 = from + n;
+    while (at + 4) <= end {
+        let m: i32 = crate::port::cells_at(data, at + 1);
+        let size: i32 = (crate::port::cells_at(data, at + 2) * 256) + crate::port::cells_at(data, at + 3);
+        if crate::port::cells_at(data, at) != 255 {
+            return -1;
+        }
+        if (m == 218) || (m == 217) {
+            return -1;
+        }
+        if size < 2 {
+            return -1;
+        }
+        if ((m == 225) && (size >= 8)) && ((at + 10) <= end) {
+            if ((crate::port::cells_at(data, at + 4) == 69) && (crate::port::cells_at(data, at + 5) == 120)) && (((crate::port::cells_at(data, at + 6) == 105) && (crate::port::cells_at(data, at + 7) == 102)) && ((crate::port::cells_at(data, at + 8) == 0) && (crate::port::cells_at(data, at + 9) == 0))) {
+                if ((at + size) + 2) > end {
+                    return -1;
+                }
+                if want == 0 {
+                    return at;
+                }
+                return size + 2;
+            }
+        }
+        at = (at + size) + 2;
+    }
+    return -1;
+}
 pub(crate) fn so_png_image(id: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Decoded samples, as `fr-pixel` reads them for the raster
     // backend, re-encoded as straight RGBA PNG and base64.
@@ -657,9 +690,18 @@ pub(crate) fn so_image_def(id: i32, data: &mut crate::port::Cells, rows: &mut cr
     }
     if kind == 0 {
         let file: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let skip: i32 = so_exif_at(data, from, n, 0);
         sw_write(out, sw_href_jpeg());
-        crate::port::cells_append(file, data, from, n);
-        encode(out, file, 0, n);
+        // B23: a JPEG drawn `image-orientation: none` (cell 12 is 0)
+        // goes without its EXIF segment, or the viewer would turn it.
+        if (crate::port::cells_at(rows, base + 12) == 0) && (skip >= 0) {
+            let span: i32 = so_exif_at(data, from, n, 1);
+            crate::port::cells_append(file, data, from, skip - from);
+            crate::port::cells_append(file, data, skip + span, (from + n) - (skip + span));
+        } else {
+            crate::port::cells_append(file, data, from, n);
+        }
+        encode(out, file, 0, crate::port::cells_len(file));
     } else {
         sw_write(out, sw_href_png());
         if so_png_image(id, data, rows, out) < 0 {

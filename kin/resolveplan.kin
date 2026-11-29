@@ -25,6 +25,8 @@
             [nome.svgasset :refer [sa-read sa-encode sa-copy]]
             [nome.svgcache :refer [sc-read]]
             [nome.jpeg :refer [jg-start jg-width jg-height jg-turned]]
+            [nome.exif :refer [ex-orientation ex-turned]]
+            [nome.usedtext :refer [ut-image-plain]]
             [nome.gif :refer [gf-version gf-canvas-width gf-canvas-height]]
             [nome.jp2 :refer [jx-ok jx-status jx-width jx-height]]
             [nome.lu :refer [lu-from-px]]
@@ -322,11 +324,17 @@
       (if (== (wp-info b webpinfo) 0)
         (do (set ww (cells-at webpinfo 0)) (set wh (cells-at webpinfo 1))
             (bytes-push kind 119) (bytes-push kind 101) (bytes-push kind 98) (bytes-push kind 112)))
-      (cells-push info ww) (cells-push info wh) (cells-push info (lu-from-px ww)) (cells-push info (lu-from-px wh))
+      (comment "B23: a WebP's `EXIF` chunk turns it as a JPEG's APP1 does.")
+      (if (== (ex-turned (ex-orientation b)) 1)
+        (do (cells-push info wh) (cells-push info ww) (cells-push info (lu-from-px wh)) (cells-push info (lu-from-px ww)))
+        (do (cells-push info ww) (cells-push info wh) (cells-push info (lu-from-px ww)) (cells-push info (lu-from-px wh))))
       (cells-push info ww) (cells-push info wh) (return 0)))
   (if (== (cg-read b info) 1) (do (bytes-push kind 99) (bytes-push kind 103) (return 0)))
   (if (== (pr-signature b) 1)
-    (do (cells-push info (pr-width b)) (cells-push info (pr-height b))
+    (do (comment "B23: and a PNG's `eXIf` chunk.")
+        (if (== (ex-turned (ex-orientation b)) 1)
+          (do (cells-push info (pr-height b)) (cells-push info (pr-width b)))
+          (do (cells-push info (pr-width b)) (cells-push info (pr-height b))))
         (bytes-push kind 112) (bytes-push kind 110) (bytes-push kind 103))
     (if (>= (jg-start b) 0)
       (do (comment "B6: EXIF orientations 5-8 turn the picture a quarter, so")
@@ -345,9 +353,15 @@
           (if (== (sa-read b info) 1)
             (do (bytes-push kind 115) (bytes-push kind 118) (bytes-push kind 103))
             (do (cells-push info 0) (cells-push info 0)))))))
+  (comment "A raster's six cells: its natural size in pixels, in LU, and its")
+  (comment "STORED size in pixels -- the same unless its EXIF orientation turns")
+  (comment "it a quarter (B23), which is the size `image-orientation: none` uses.")
   (if (== (cells-len info) 2)
     (let [^I32 iw (cells-at info 0) ^I32 ih (cells-at info 1)]
-      (cells-push info (lu-from-px iw)) (cells-push info (lu-from-px ih)) (cells-push info iw) (cells-push info ih)))
+      (cells-push info (lu-from-px iw)) (cells-push info (lu-from-px ih))
+      (if (and (or (>= (jg-start b) 0) (== (pr-signature b) 1)) (== (ex-turned (ex-orientation b)) 1))
+        (do (cells-push info ih) (cells-push info iw))
+        (do (cells-push info iw) (cells-push info ih)))))
   (return 0))
 
 (defn ^:pub ^I32 rp-image-cached [^Blob b ^Blob identity ^Blob base ^I32 mode ^:mut ^Cells cache ^:mut ^Cells info ^:mut ^Bytes kind]
@@ -362,9 +376,18 @@
   (if (>= (cells-len info) 12) (sa-encode info out)) (return 0))
 (defn ^:pub ^I32 rp-natural-begin [^:mut ^Cells out ^I32 count]
   (let [^:mut ^I32 i 0] (while (< i (* count 2)) (do (cells-push out -1) (set i (+ i 1))))) (return 0))
-(defn ^:pub ^I32 rp-natural [^Cells info ^Blob kind ^I32 density ^I32 el ^:mut ^Cells out]
+(defn ^I32 rp-oriented [^Cells info ^Blob t ^Cells rows ^I32 el ^I32 axis]
+  (comment "B23: a raster's natural width (axis 0) or height (1) for element")
+  (comment "`el`: as its EXIF orientation turns it, or as stored under")
+  (comment "`image-orientation: none` (css-images-3: `the natural height and")
+  (comment "width are derived from the rotated` image, and `none` rotates")
+  (comment "nothing). A vector picture's info is never turned.")
+  (if (and (== (cells-len info) 6) (== (ut-image-plain t rows el) 1))
+    (return (cells-at info (+ 4 axis))))
+  (return (cells-at info axis)))
+(defn ^:pub ^I32 rp-natural [^Cells info ^Blob kind ^I32 density ^I32 el ^Blob t ^Cells rows ^:mut ^Cells out]
   (if (or (< (cells-len info) 6) (== (blob-len kind) 0)) (return 0))
-  (let [^I32 w (cells-at info 0) ^I32 h (cells-at info 1)]
+  (let [^I32 w (rp-oriented info t rows el 0) ^I32 h (rp-oriented info t rows el 1)]
     (if (>= (cells-len info) 12)
       (do (cells-set out (* el 2) 0) (cells-set out (+ (* el 2) 1) 0)
           (let [^:mut ^I32 prefix (cells-len out) ^:mut ^I32 i 2]
@@ -379,7 +402,11 @@
 (defn ^:pub ^I32 rp-image-head [^Cells info ^Blob kind ^:mut ^Cells out]
   (cells-push out (cells-at info 0)) (cells-push out (cells-at info 1)) (cells-push out (blob-len kind))
   (let [^:mut ^I32 i 0] (while (< i (blob-len kind)) (do (cells-push out (blob-u8 kind i)) (set i (+ i 1)))))
-  (if (>= (cells-len info) 12) (sa-copy info 0 (cells-len info) out)) (return 0))
+  (comment "B23: a turned raster's six cells too, whose stored size the")
+  (comment "header alone does not say.")
+  (if (>= (cells-len info) 12) (sa-copy info 0 (cells-len info) out)
+    (if (and (== (cells-len info) 6) (or (!= (cells-at info 4) (cells-at info 0)) (!= (cells-at info 5) (cells-at info 1))))
+      (sa-copy info 0 6 out))) (return 0))
 (defn ^:pub ^I32 rp-image-unhead [^Cells head ^:mut ^Cells info ^:mut ^Bytes kind]
   (if (< (cells-len head) 3) (return 0))
   (let [^I32 n (cells-at head 2)]
@@ -487,12 +514,12 @@
   (if (> (blob-len sheetbase) 0) (return (rp-imports-base src toks rules sheetbase chain parent ly lytext rows text)))
   (return (rp-imports-base src toks rules docbase chain parent ly lytext rows text)))
 
-(defn ^:pub ^I32 rp-css-natural [^Cells info ^Blob kind ^I32 el ^I32 prop ^I32 nth ^I32 pseudo ^I32 density ^:mut ^Cells out]
+(defn ^:pub ^I32 rp-css-natural [^Cells info ^Blob kind ^I32 el ^I32 prop ^I32 nth ^I32 pseudo ^I32 density ^Blob t ^Cells rows ^:mut ^Cells out]
   (let [^Cells meta (new-cells) ^I32 prefix (im-open out (im-css-magic) meta)
         ^:mut ^I32 den density ^:mut ^I32 nw -1 ^:mut ^I32 nh -1]
     (if (<= den 0) (set den (ss-one)))
     (if (and (> (blob-len kind) 0) (>= (cells-len info) 6))
-      (do (set nw (rp-density (cells-at info 0) den)) (set nh (rp-density (cells-at info 1) den))
+      (do (set nw (rp-density (rp-oriented info t rows el 0) den)) (set nh (rp-density (rp-oriented info t rows el 1) den))
           (if (>= (cells-len info) 12)
             (do (if (< nw 0) (set nw 0)) (if (< nh 0) (set nh 0))
                 (cells-push meta (quot prefix 6))

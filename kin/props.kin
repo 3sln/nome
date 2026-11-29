@@ -1276,6 +1276,7 @@
 (defn ^:pub ^I32 prop-hanging-punctuation [] (return 237))
 (defn ^:pub ^I32 prop-hyphenate-limit-last [] (return 241))
 (defn ^:pub ^I32 prop-float-defer [] (return 185))
+(defn ^:pub ^I32 prop-image-orientation [] (return 245))
 (defn ^:pub ^I32 prop-extension-start [] (return 512))
 (defn ^:pub ^I32 prop-legacy-start [] (return 517))
 (defn ^:pub ^I32 prop-webkit-box-orient [] (return 517))

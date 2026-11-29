@@ -1842,6 +1842,9 @@ public static class Props {
     public static int PropFloatDefer() {
         return 185;
     }
+    public static int PropImageOrientation() {
+        return 245;
+    }
     public static int PropExtensionStart() {
         return 512;
     }

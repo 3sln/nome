@@ -36,7 +36,10 @@
             [nome.paintfill :refer [pf-bg-pictures pf-has-vector pf-cimg-vector]]
             [nome.props :refer [prop-mask-image prop-background-image prop-border-image-source]]
             [nome.usedtext :refer [ut-at ut-integer ut-from ut-to ut-word ut-floats ut-out-of-flow
-                                   us-display us-bookmark-level us-bookmark-state us-bookmark-label us-quotes]]
+                                   us-display us-bookmark-level us-bookmark-state us-bookmark-label us-quotes
+                                   ut-image-plain ut-any-image-plain]]
+            [nome.dlbuild :refer [im-id bi-id bi-at]]
+            [nome.borderimage :refer [be-prefix be-stride]]
             [nome.kwtable :refer [kw-index kwt-image-kind kwt-bookmark-state kwt-layout-word]]
             [nome.docurl :refer [href-of]]
             [nome.stringset :refer [ss-which ss-text ss-before ss-after ss-first-letter ss-marker ss-after-subtree]]
@@ -44,7 +47,7 @@
             [nome.bookmark :refer [bo-open bo-closed bo-push-utf8]]
             [nome.jpeg :refer [jg-width jg-height jg-components jg-inverted]]
             [nome.pngread :refer [pr-width pr-height pr-depth pr-alpha-depth pr-colour-channels pr-find pr-tag-plte pr-chunk-len]]
-            [nome.imagecodec :refer [ic-image-row]]
+            [nome.imagecodec :refer [ic-image-row ic-image-row-plain]]
             [nome.svgimage :refer [si-project si-needed]]
             [nome.svgasset :refer [sa-decode sa-copy]]
             [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font pd-forms-document-body pd-transform]]
@@ -101,6 +104,46 @@
 (defn ^:pub ^I32 ef-image-row [^Blob kind ^Blob b ^Blob vector ^:mut ^Cells data ^:mut ^Cells row]
   (return (ic-image-row kind b vector data row)))
 
+(defn ^I32 ef-plain-at [^Cells plain ^I32 i]
+  (if (and (>= i 0) (< i (cells-len plain))) (return (cells-at plain i)))
+  (return 0))
+
+(defn ^I32 ef-plain-mark [^Blob t ^Cells rows ^I32 el ^I32 id ^:mut ^Cells out]
+  (if (and (>= id 0) (< id (cells-len out)))
+    (if (== (ut-image-plain t rows el) 1) (cells-set out id 1)))
+  (return 0))
+
+(defn ^:pub ^I32 ef-plain-pictures [^Cells boxes ^Blob t ^Cells rows ^Cells paintimages
+                                    ^Cells lattice ^I32 bgbase ^I32 count ^:mut ^Cells out]
+  (comment "B23: which of the `count` requested pictures are drawn for an")
+  (comment "element whose `image-orientation` is `none` -- 1 a picture, else")
+  (comment "0 -- read back from the paint arenas, whose ids are the pictures'")
+  (comment "order (`ef-picture-keys`): a replaced box's image (`im-id`), every")
+  (comment "background layer down its lattice chain, and its border image,")
+  (comment "each at `bgbase` on. A page's pictures are never an element's.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i count) (do (cells-push out 0) (set i (+ i 1)))))
+  (if (== (ut-any-image-plain t rows) 0) (return 0))
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 row b ^:mut ^I32 guard 0]
+        (ef-plain-mark t rows el (im-id paintimages b) out)
+        (while (and (>= row 0) (< guard 64))
+          (let [^I32 id (bi-id lattice row)]
+            (if (>= id 0) (ef-plain-mark t rows el (+ bgbase id) out))
+            (set row (- (bi-at lattice row 19) 1))
+            (set guard (+ guard 1))))
+        (set b (+ b 1))))
+    (let [^:mut ^I32 at (be-prefix lattice)]
+      (if (< at (cells-len lattice))
+        (while (< (+ at (be-stride)) (cells-len lattice))
+          (do (let [^I32 box (cells-at lattice at)]
+                (if (and (>= box 0) (< box n))
+                  (ef-plain-mark t rows (bx-at boxes box (bf-el)) (+ bgbase (cells-at lattice (+ at 1))) out)))
+              (set at (+ at (be-stride))))))))
+  (return 0))
+
 (defn ^I32 ef-blob-hash [^Blob b ^I32 seed]
   (let [^:mut ^I32 h seed ^:mut ^I32 i 0]
     (while (< i (blob-len b))
@@ -116,9 +159,11 @@
           (set i (+ i 1)))))
   (return 1))
 
-(defn ^:pub ^I32 ef-image-rows [^Blobs pictures ^:mut ^Cells data ^:mut ^Cells rows]
+(defn ^:pub ^I32 ef-image-rows [^Blobs pictures ^Cells plain ^:mut ^Cells data ^:mut ^Cells rows]
   (comment "A hash table of first rows, collision-checked against both blobs.")
   (comment "Thus aliases share one encoded stream without quadratic scans.")
+  (comment "B23: `plain` (`ef-plain-pictures`) is part of a picture's identity:")
+  (comment "the same file under `image-orientation: none` is another row.")
   (let [^I32 n (quot (blobs-len pictures) 3) ^I32 slots (+ (* n 2) 1)
         ^Cells seen (new-cells) ^Cells row (new-cells) ^:mut ^I32 i 0]
     (while (< i slots) (do (cells-push seen -1) (set i (+ i 1))))
@@ -129,7 +174,8 @@
             ^Blob vector (blobs-at pictures (+ (* i 3) 2))
             ^I32 kh (ef-blob-hash kind 1)
             ^I32 bh (ef-blob-hash b kh)
-            ^:mut ^I32 slot (rem (ef-blob-hash vector bh) slots)
+            ^I32 flat (ef-plain-at plain i)
+            ^:mut ^I32 slot (rem (+ (ef-blob-hash vector bh) flat) slots)
             ^:mut ^I32 match -1 ^:mut ^I32 searching 1]
         (while (== searching 1)
           (let [^I32 had (cells-at seen slot)]
@@ -138,11 +184,12 @@
               (let [^Blob hk (blobs-at pictures (* had 3))
                     ^Blob hb (blobs-at pictures (+ (* had 3) 1))
                     ^Blob hv (blobs-at pictures (+ (* had 3) 2))]
-                (if (and (and (== (ef-blob-eq kind hk) 1) (== (ef-blob-eq b hb) 1)) (== (ef-blob-eq vector hv) 1))
+                (if (and (and (== (ef-blob-eq kind hk) 1) (== (ef-blob-eq b hb) 1))
+                         (and (== (ef-blob-eq vector hv) 1) (== (ef-plain-at plain had) flat)))
                   (do (set match had) (set searching 0))
                   (set slot (rem (+ slot 1) slots)))))))
         (if (< match 0)
-          (do (ef-image-row kind b vector data row) (ep-copy row rows))
+          (do (ic-image-row-plain kind b vector flat data row) (ep-copy row rows))
           (let [^:mut ^I32 j 0]
             (while (< j (pd-image-stride))
               (do (cells-push rows (cells-at rows (+ (* match (pd-image-stride)) j)))
@@ -650,14 +697,16 @@
                          ^Cells paintimages ^Cells lattice ^Cells paintindex
                          ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
                          ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared
-                         ^I32 bgbase ^Blobs faces ^I32 dpi ^:mut ^Cells tags ^:mut ^Cells out
+                         ^I32 bgbase ^Blobs faces ^I32 dpi ^Cells boxes ^Blob t ^Cells styles
+                         ^:mut ^Cells tags ^:mut ^Cells out
                          ^:mut ^Cells limit-budget]
   (cells-drop out 0)
-  (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells keys (new-cells)
+  (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells keys (new-cells) ^Cells plain (new-cells)
         ^I32 page-pictures (ep-page-bg-keys geo keys)
         ^:mut ^I32 page 0 ^:mut ^I32 svg 0]
     (sl-apply svgprepared paintimages tags)
-    (ef-image-rows pictures data rows)
+    (ef-plain-pictures boxes t styles paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
+    (ef-image-rows pictures plain data rows)
     (set svg (si-needed rows))
     (let [^I32 pidbase (- (quot (cells-len rows) (pd-image-stride)) bgbase page-pictures)]
       (while (< page pages)
@@ -693,15 +742,16 @@
                          ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
                          ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared
                          ^I32 bgbase ^Blobs faces ^Cells uni ^I32 text-setting ^Cells boxes ^Cells nodes ^Cells attrs
-                         ^Cells text ^Blob baseurl ^Cells links
+                         ^Cells text ^Blob baseurl ^Cells links ^Blob t ^Cells styles
                          ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget]
   (cells-drop out 0)
-  (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells keys (new-cells)
+  (let [^Cells data (new-cells) ^Cells rows (new-cells) ^Cells keys (new-cells) ^Cells plain (new-cells)
         ^Cells annots (new-cells) ^Cells linkdata (new-cells) ^Cells unimap (new-cells)
         ^I32 page-pictures (ep-page-bg-keys geo keys)
         ^:mut ^I32 page 0 ^:mut ^I32 svg 0]
     (sl-apply svgprepared paintimages tags)
-    (ef-image-rows pictures data rows)
+    (ef-plain-pictures boxes t styles paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
+    (ef-image-rows pictures plain data rows)
     (set svg (si-needed rows))
     (ef-links boxes nodes attrs text baseurl placed windows links geo prog annots linkdata (new-cells))
     (so-unimap uni unimap)
@@ -761,12 +811,12 @@
   (if (== (ef-job-setting job (sk-output-format)) 1)
     (return (ef-raster-pages steps colours borders radii paintimages lattice paintindex
                              placed windows frags texts runs mode geo prog pages pictures svgprepared
-                             bgbase faces (ef-job-setting job (sk-raster-dpi)) tags out limit-budget)))
+                             bgbase faces (ef-job-setting job (sk-raster-dpi)) boxes t rows tags out limit-budget)))
   (if (== (ef-job-setting job (sk-output-format)) 2)
     (return (ef-svg-pages steps colours borders radii paintimages lattice paintindex
                           placed windows frags texts runs mode geo prog pages pictures svgprepared
                           bgbase faces uni (ef-job-setting job (sk-svg-text)) boxes nodes attrs text baseurl links
-                          tags out limit-budget)))
+                          t rows tags out limit-budget)))
   (ip-check (sk-of (sk-mode)) (sk-of (sk-up)) (st-enabled))
   (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
         ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
@@ -784,7 +834,9 @@
         (do (if (or (== (st-enabled) 1) (> (cells-len tags) 0)) (panic "forms-tagged-pdf"))
             (if (> (sk-of (sk-up)) 1) (panic "forms-imposition")))))
     (sl-apply svgprepared paintimages tags)
-    (ef-image-rows pictures imgbytes images)
+    (let [^Cells plain (new-cells)]
+      (ef-plain-pictures boxes t rows paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
+      (ef-image-rows pictures plain imgbytes images))
     (let [^Cells xform (new-cells)]
       (pd-transform job xform)
       (ep-pages-colour steps colours borders radii paintimages lattice paintindex placed windows

@@ -7,6 +7,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::emitfile::*;
+use crate::nome::exif::*;
 use crate::nome::fontadmit::*;
 use crate::nome::gif::*;
 use crate::nome::gradientname::*;
@@ -26,6 +27,7 @@ use crate::nome::supports::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgcache::*;
 use crate::nome::tags::*;
+use crate::nome::usedtext::*;
 use crate::nome::webp::*;
 use crate::nome::woff::*;
 use crate::nome::woff2::*;
@@ -555,10 +557,18 @@ pub fn rp_image(b: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<
             crate::port::bytes_push(kind, 98);
             crate::port::bytes_push(kind, 112);
         }
-        crate::port::cells_push(info, ww);
-        crate::port::cells_push(info, wh);
-        crate::port::cells_push(info, lu_from_px(ww));
-        crate::port::cells_push(info, lu_from_px(wh));
+        // B23: a WebP's `EXIF` chunk turns it as a JPEG's APP1 does.
+        if ex_turned(ex_orientation(b)) == 1 {
+            crate::port::cells_push(info, wh);
+            crate::port::cells_push(info, ww);
+            crate::port::cells_push(info, lu_from_px(wh));
+            crate::port::cells_push(info, lu_from_px(ww));
+        } else {
+            crate::port::cells_push(info, ww);
+            crate::port::cells_push(info, wh);
+            crate::port::cells_push(info, lu_from_px(ww));
+            crate::port::cells_push(info, lu_from_px(wh));
+        }
         crate::port::cells_push(info, ww);
         crate::port::cells_push(info, wh);
         return 0;
@@ -569,8 +579,14 @@ pub fn rp_image(b: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<
         return 0;
     }
     if pr_signature(b) == 1 {
-        crate::port::cells_push(info, pr_width(b));
-        crate::port::cells_push(info, pr_height(b));
+        // B23: and a PNG's `eXIf` chunk.
+        if ex_turned(ex_orientation(b)) == 1 {
+            crate::port::cells_push(info, pr_height(b));
+            crate::port::cells_push(info, pr_width(b));
+        } else {
+            crate::port::cells_push(info, pr_width(b));
+            crate::port::cells_push(info, pr_height(b));
+        }
         crate::port::bytes_push(kind, 112);
         crate::port::bytes_push(kind, 110);
         crate::port::bytes_push(kind, 103);
@@ -609,13 +625,21 @@ pub fn rp_image(b: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<
         crate::port::cells_push(info, 0);
         crate::port::cells_push(info, 0);
     }
+    // A raster's six cells: its natural size in pixels, in LU, and its
+    // STORED size in pixels -- the same unless its EXIF orientation turns
+    // it a quarter (B23), which is the size `image-orientation: none` uses.
     if crate::port::cells_len(info) == 2 {
         let iw: i32 = crate::port::cells_at(info, 0);
         let ih: i32 = crate::port::cells_at(info, 1);
         crate::port::cells_push(info, lu_from_px(iw));
         crate::port::cells_push(info, lu_from_px(ih));
-        crate::port::cells_push(info, iw);
-        crate::port::cells_push(info, ih);
+        if ((jg_start(b) >= 0) || (pr_signature(b) == 1)) && (ex_turned(ex_orientation(b)) == 1) {
+            crate::port::cells_push(info, ih);
+            crate::port::cells_push(info, iw);
+        } else {
+            crate::port::cells_push(info, iw);
+            crate::port::cells_push(info, ih);
+        }
     }
     return 0;
 }
@@ -656,12 +680,23 @@ pub fn rp_natural_begin(mut out: &mut crate::port::Cells, count: i32) -> i32 {
     }
     return 0;
 }
-pub fn rp_natural(info: &mut crate::port::Cells, kind: &[u8], density: i32, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rp_oriented(info: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32, axis: i32) -> i32 {
+    // B23: a raster's natural width (axis 0) or height (1) for element
+    // `el`: as its EXIF orientation turns it, or as stored under
+    // `image-orientation: none` (css-images-3: `the natural height and
+    // width are derived from the rotated` image, and `none` rotates
+    // nothing). A vector picture's info is never turned.
+    if (crate::port::cells_len(info) == 6) && (ut_image_plain(t, rows, el) == 1) {
+        return crate::port::cells_at(info, 4 + axis);
+    }
+    return crate::port::cells_at(info, axis);
+}
+pub fn rp_natural(info: &mut crate::port::Cells, kind: &[u8], density: i32, el: i32, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     if (crate::port::cells_len(info) < 6) || (crate::port::blob_len(kind) == 0) {
         return 0;
     }
-    let w: i32 = crate::port::cells_at(info, 0);
-    let h: i32 = crate::port::cells_at(info, 1);
+    let w: i32 = rp_oriented(info, t, rows, el, 0);
+    let h: i32 = rp_oriented(info, t, rows, el, 1);
     if crate::port::cells_len(info) >= 12 {
         crate::port::cells_set(out, el * 2, 0);
         crate::port::cells_set(out, (el * 2) + 1, 0);
@@ -698,8 +733,12 @@ pub fn rp_image_head(info: &mut crate::port::Cells, kind: &[u8], mut out: &mut c
         crate::port::cells_push(out, crate::port::blob_u8(kind, i));
         i += 1;
     }
+    // B23: a turned raster's six cells too, whose stored size the
+    // header alone does not say.
     if crate::port::cells_len(info) >= 12 {
         sa_copy(info, 0, crate::port::cells_len(info), out);
+    } else if (crate::port::cells_len(info) == 6) && ((crate::port::cells_at(info, 4) != crate::port::cells_at(info, 0)) || (crate::port::cells_at(info, 5) != crate::port::cells_at(info, 1))) {
+        sa_copy(info, 0, 6, out);
     }
     return 0;
 }
@@ -929,7 +968,7 @@ pub fn rp_imports(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::
     }
     return rp_imports_base(src, toks, rules, docbase, chain, parent, ly, lytext, rows, text);
 }
-pub fn rp_css_natural(info: &mut crate::port::Cells, kind: &[u8], el: i32, prop: i32, nth: i32, pseudo: i32, density: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn rp_css_natural(info: &mut crate::port::Cells, kind: &[u8], el: i32, prop: i32, nth: i32, pseudo: i32, density: i32, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let meta: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let prefix: i32 = im_open(out, im_css_magic(), meta);
     let mut den: i32 = density;
@@ -939,8 +978,8 @@ pub fn rp_css_natural(info: &mut crate::port::Cells, kind: &[u8], el: i32, prop:
         den = ss_one();
     }
     if (crate::port::blob_len(kind) > 0) && (crate::port::cells_len(info) >= 6) {
-        nw = rp_density(crate::port::cells_at(info, 0), den);
-        nh = rp_density(crate::port::cells_at(info, 1), den);
+        nw = rp_density(rp_oriented(info, t, rows, el, 0), den);
+        nh = rp_density(rp_oriented(info, t, rows, el, 1), den);
         if crate::port::cells_len(info) >= 12 {
             if nw < 0 {
                 nw = 0;

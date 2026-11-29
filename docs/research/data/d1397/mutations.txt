@@ -1,0 +1,19 @@
+D1397 mutants (bb engine "b23", each restored in finally)
+Run A (three mutants in independent code, each RED on its own rows):
+  exif.kin ex-stored-y: orientation 6/7 row = x (not h-1-x)
+    RED: b23 webp exif: the samples are turned, colour and mask
+  cssgradient.kin cg-average-in: always the sRGB gd-average
+    RED: b23 gradient: a zero-period repeat averages in its space; ... radial repeat too
+  margin.kin mg-page-bg-images: padding-box origin left at the page area (qx qy 0)
+    RED: b23 page background image: positioned in the padding box; ... its far edge
+Run B:
+  usedtext.kin ut-image-plain: never 1
+    RED: every `image-orientation: none` row (JPEG, inherited, both ways, background,
+    border image, no Form, SVG EXIF segment, PNG none, PNG XObject dims, WebP none)
+  margin.kin mg-margin-ids: ids not offset by the document's background pictures
+    RED: b23 margin box: beside element and page pictures; b23 display list: after
+    the margin boxes' pictures
+Run C (alone):
+  emitfile.kin ef-plain-pictures: lattice ids not marked plain
+    RED: b23 image-orientation: none applies to a background image
+6 of 6 RED.

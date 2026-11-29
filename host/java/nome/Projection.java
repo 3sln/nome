@@ -138,6 +138,8 @@ public final class Projection {
      */
     static final class PaintInputs {
         nome.Port.Cells steps, colours, borders, radii, images, lattice, index, tags;
+        /** How many background pictures the document's boxes have (B23). */
+        int bgCount;
     }
 
     PaintInputs paintInputs(nome.Engine e, nome.Document d) {
@@ -146,7 +148,7 @@ public final class Projection {
         in.borders = nome.Port.newCells(); in.radii = nome.Port.newCells();
         in.images = nome.Port.newCells(); in.lattice = nome.Port.newCells();
         in.index = nome.Port.newCells(); in.tags = nome.Port.newCells();
-        d.paintInputs(e, frags, placed, texts, in.steps, in.colours, in.borders, in.radii,
+        in.bgCount = d.paintInputs(e, frags, placed, texts, in.steps, in.colours, in.borders, in.radii,
             in.images, in.lattice, in.index, in.tags, geo, mode, medium);
         return in;
     }
@@ -177,9 +179,12 @@ public final class Projection {
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.newCells();
         nome.Port.Cells quad = nome.Port.newCells();
-        return nome.Emitloop.epTaggedPageTape(in.steps, placed, windows, frags, in.colours,
+        int n = nome.Emitloop.epTaggedPageTape(in.steps, placed, windows, frags, in.colours,
             in.borders, in.radii, texts, runs, in.images, in.lattice, page, mode,
             path, quad, tape, in.index, geo, in.tags);
+        // B23: and the page's own background images, numbered after the
+        // document's background pictures as emission numbers them.
+        return n + nome.Emitloop.epPageBgImages(geo, page, tape, in.bgCount);
     }
 
     /** The page a box's first fragment landed on, or -1 (SPEC 2.2.1). */

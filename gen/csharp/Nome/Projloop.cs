@@ -1052,8 +1052,9 @@ public static class Projloop {
         // every reader of a page's geometry already holds (`ep-page-tape`).
         nome.Port.Cells mtape = nome.Port.NewCells();
         nome.Port.Cells psheet = nome.Port.NewCells();
+        nome.Port.Cells mkeys = nome.Port.NewCells();
         Footpayload.FpdFrameView(geo, pframes, pview);
-        Margin.MgPass(cpg, cdt, cdx, cdb, pview, nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, @out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.CellsLen(pagefrags), mode, dir, Round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh);
+        Margin.MgPass(cpg, cdt, cdx, cdb, pview, nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, @out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.CellsLen(pagefrags), mode, dir, Round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys);
         nome.Port.CellsDrop(geo, 3 * Pagectx.PcxGeoStride());
         // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
         // first, because the page background's painting area IS the
@@ -1074,8 +1075,36 @@ public static class Projloop {
         }
         // AND THEIR IMAGES (CD29), a section of their own after them.
         nome.Port.Cells pbi = nome.Port.NewCells();
+        nome.Port.Cells pbm = nome.Port.NewCells();
         int bii = 0;
+        int mki = 0;
         Margin.MgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.CellsLen(pagefrags), mode, Round.RdProjectionProgression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi);
+        // B23: the margin boxes' pictures' keys FIRST, as rows of no page
+        // (-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).
+        while (mki < nome.Port.CellsLen(mkeys)) {
+            int z = 3;
+            nome.Port.CellsPush(pbm, -1);
+            nome.Port.CellsPush(pbm, nome.Port.CellsAt(mkeys, mki));
+            nome.Port.CellsPush(pbm, nome.Port.CellsAt(mkeys, mki + 1));
+            while (z < Pagectx.PcxPageBgiStride()) {
+                nome.Port.CellsPush(pbm, 0);
+                z += 1;
+            }
+            mki += 2;
+        }
+        if (nome.Port.CellsLen(pbm) > 0) {
+            int pbj = 0;
+            while (pbj < nome.Port.CellsLen(pbi)) {
+                nome.Port.CellsPush(pbm, nome.Port.CellsAt(pbi, pbj));
+                pbj += 1;
+            }
+            nome.Port.CellsDrop(pbi, 0);
+            pbj = 0;
+            while (pbj < nome.Port.CellsLen(pbm)) {
+                nome.Port.CellsPush(pbi, nome.Port.CellsAt(pbm, pbj));
+                pbj += 1;
+            }
+        }
         PjBleedRects(pbi, psheet, Pagectx.PcxPageBgiStride(), 0, 3);
         if (nome.Port.CellsLen(pbi) > 0) {
             nome.Port.CellsPush(geo, Pagectx.PcxPageBgiMarker());

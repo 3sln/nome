@@ -1028,12 +1028,12 @@
     (comment "declaration texts, `geo` the page geometry rows.")
     (comment "THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which")
     (comment "every reader of a page's geometry already holds (`ep-page-tape`).")
-    (let [^Cells mtape (new-cells) ^Cells psheet (new-cells)]
+    (let [^Cells mtape (new-cells) ^Cells psheet (new-cells) ^Cells mkeys (new-cells)]
       (fpd-frame-view geo pframes pview)
       (mg-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
                text pgen pimg imgs gcx out sizes lens t rows faces fdesc
                fspan uni mtape relem (cells-len pagefrags) mode dir
-               (rd-projection-progression brk broot mode dir) root vw vh)
+               (rd-projection-progression brk broot mode dir) root vw vh cimg mkeys)
       (cells-drop geo (* 3 (pcx-geo-stride)))
       (comment "P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),")
       (comment "first, because the page background's painting area IS the")
@@ -1050,9 +1050,22 @@
               (while (< bgi (cells-len pbg))
                 (do (cells-push geo (cells-at pbg bgi)) (set bgi (+ bgi 1)))))))
       (comment "AND THEIR IMAGES (CD29), a section of their own after them.")
-      (let [^Cells pbi (new-cells) ^:mut ^I32 bii 0]
+      (let [^Cells pbi (new-cells) ^Cells pbm (new-cells) ^:mut ^I32 bii 0 ^:mut ^I32 mki 0]
         (mg-page-bg-images cpg cdt cdx cdb pview t rows relem (cells-len pagefrags) mode
                            (rd-projection-progression brk broot mode dir) cimg sizes root vw vh pbi)
+        (comment "B23: the margin boxes' pictures' keys FIRST, as rows of no page")
+        (comment "(-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).")
+        (while (< mki (cells-len mkeys))
+          (let [^:mut ^I32 z 3]
+            (cells-push pbm -1) (cells-push pbm (cells-at mkeys mki)) (cells-push pbm (cells-at mkeys (+ mki 1)))
+            (while (< z (pcx-page-bgi-stride)) (do (cells-push pbm 0) (set z (+ z 1))))
+            (set mki (+ mki 2))))
+        (if (> (cells-len pbm) 0)
+          (let [^:mut ^I32 pbj 0]
+            (while (< pbj (cells-len pbi)) (do (cells-push pbm (cells-at pbi pbj)) (set pbj (+ pbj 1))))
+            (cells-drop pbi 0)
+            (set pbj 0)
+            (while (< pbj (cells-len pbm)) (do (cells-push pbi (cells-at pbm pbj)) (set pbj (+ pbj 1))))))
         (pj-bleed-rects pbi psheet (pcx-page-bgi-stride) 0 3)
         (if (> (cells-len pbi) 0)
           (do (cells-push geo (pcx-page-bgi-marker))

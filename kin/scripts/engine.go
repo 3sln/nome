@@ -5748,6 +5748,144 @@ func main() {
             check("b23 blend: and in PNG",fmt.Sprint(r>>8,g>>8,b>>8),"0 255 0")
         }
         check("b23 margin box: and one that leaves the colour out",b6Pixels(b6Render(`@page{margin:30px;@top-left{content:"";border:3px solid;color:blue}}`,"",nil),[2]int{31,15}),"blue")
+        // B23 (D1397): css-images-3 `image-orientation: none` -- "the image is
+        // oriented as encoded" -- for content and decorative images alike,
+        // inherited; and EXIF orientation read from a PNG's `eXIf` chunk and a
+        // WebP's `EXIF` chunk too. o6.jpg is B6's 20x10 red|blue JPEG with
+        // orientation 6: from-image shows it 10x20, red on top; under none it
+        // is 20x10, red left (its natural size unswapped too).
+        b23Tiff:=func(o int) []byte {
+            t:=[]byte{'M','M',0,42,0,0,0,8,0,1,0x01,0x12,0,3,0,0,0,1,byte(o>>8),byte(o),0,0,0,0,0,0}
+            return t
+        }
+        b23Img:=image.NewRGBA(image.Rect(0,0,20,10))
+        for y:=0;y<10;y++ {for x:=0;x<20;x++ {if x<10 {b23Img.Set(x,y,color.RGBA{255,0,0,255})} else {b23Img.Set(x,y,color.RGBA{0,0,255,255})}}}
+        var b23Png bytes.Buffer; png.Encode(&b23Png,b23Img)
+        b23Chunk:=func(tag string, data []byte) []byte {
+            out:=[]byte{byte(len(data)>>24),byte(len(data)>>16),byte(len(data)>>8),byte(len(data))}
+            body:=append([]byte(tag),data...)
+            c:=crc32.ChecksumIEEE(body)
+            return append(append(out,body...),byte(c>>24),byte(c>>16),byte(c>>8),byte(c))
+        }
+        b23PngExif:=func(o int) []byte {
+            p:=b23Png.Bytes();out:=append([]byte{},p[:33]...)
+            out=append(out,b23Chunk("eXIf",b23Tiff(o))...)
+            return append(out,p[33:]...)
+        }
+        b6Pics["p3.png"]=b23PngExif(3);b6Pics["p6.png"]=b23PngExif(6);b6Pics["p8.png"]=b23PngExif(8);b6Pics["p9.png"]=b23PngExif(9)
+        // WebP: test/webp/lossless.webp (17x11, VP8L) in a VP8X container with
+        // the EXIF flag and an EXIF chunk, orientation 6 and 8.
+        if orig,err:=os.ReadFile(filepath.Join(os.Args[1],"..","webp","lossless.webp"));err==nil {
+            le:=func(v,n int) []byte {b:=make([]byte,n);for i:=0;i<n;i++ {b[i]=byte(v>>(8*i))};return b}
+            mk:=func(o int, app1 bool) []byte {
+                t:=b23Tiff(o);if app1 {t=append([]byte("Exif\x00\x00"),t...)}
+                vp8x:=append(append([]byte("VP8X"),le(10,4)...),0x08,0,0,0);vp8x=append(append(vp8x,le(16,3)...),le(10,3)...)
+                ex:=append(append([]byte("EXIF"),le(len(t),4)...),t...);if len(t)%2==1 {ex=append(ex,0)}
+                body:=append(append(append([]byte("WEBP"),vp8x...),orig[12:]...),ex...)
+                return append(append([]byte("RIFF"),le(len(body),4)...),body...)
+            }
+            b6Pics["w6.webp"]=mk(6,false);b6Pics["w8.webp"]=mk(8,true);b6Pics["w1.webp"]=orig
+        }
+        b23Dims:=func(pdf []byte) string {
+            ims:=imagesOf(pdf);if len(ims)==0 {return "no image"}
+            w:=regexp.MustCompile(`/Width (\d+)`).FindStringSubmatch(ims[0].dict);h:=regexp.MustCompile(`/Height (\d+)`).FindStringSubmatch(ims[0].dict)
+            if w==nil||h==nil {return ims[0].dict}
+            return w[1]+"x"+h[1]
+        }
+        b23Exif:=func(body string) string {return b6Pixels(b6Render("",body,nil),[2]int{4,4},[2]int{15,4},[2]int{4,15},[2]int{25,4})}
+        check("b23 image-orientation: none draws a JPEG as encoded, at its stored size",b23Exif(`<img src=o6.jpg alt=e style="image-orientation:none">`),"red blue lime lime")
+        check("b23 image-orientation: none is inherited",b23Exif(`<div style="image-orientation:none"><img src=o6.jpg alt=e></div>`),"red blue lime lime")
+        check("b23 image-orientation: from-image is the initial value",b23Exif(`<img src=o6.jpg alt=e style="image-orientation:from-image">`),"red lime blue lime")
+        check("b23 image-orientation: one file drawn both ways",b6Pixels(b6Render("",`<img src=o6.jpg alt=e><img src=o6.jpg alt=e style="image-orientation:none">`,nil),[2]int{4,4},[2]int{4,15},[2]int{4,24},[2]int{15,24}),"red blue red blue")
+        check("b23 image-orientation: none applies to a background image",b6Pixels(b6Render("",`<div style="width:40px;height:40px;background:url(o6.jpg) no-repeat;image-orientation:none"></div>`,nil),[2]int{4,4},[2]int{4,15},[2]int{15,4}),"red lime blue")
+        check("b23 image-orientation: and to a border image",b6Pixels(b6Render("",`<div style="width:20px;height:10px;border:10px solid;border-image:url(o6.jpg) 0 fill;image-orientation:none"></div>`,nil),[2]int{14,14},[2]int{25,14},[2]int{14,25}),"red blue lime")
+        noneJpeg:=b6Render("",`<img src=o6.jpg alt=e style="image-orientation:none">`,nil)
+        check("b23 image-orientation: none passes the JPEG through whole, in no Form",fmt.Sprint(bytes.Contains(noneJpeg,b6Pics["o6.jpg"]),strings.Contains(string(noneJpeg),"/BBox [ 0 0 1 1 ]")),"true false")
+        svgNone:=string(b6Render("",`<img src=o6.jpg alt=e style="image-orientation:none">`,nomeapi.NewConfig().Setting("output-format","svg")))
+        svgFrom:=string(b6Render("",`<img src=o6.jpg alt=e>`,nomeapi.NewConfig().Setting("output-format","svg")))
+        b64:=func(b []byte) string {return base64pkg.StdEncoding.EncodeToString(b)}
+        check("b23 image-orientation: an SVG page leaves a none JPEG's EXIF segment out",fmt.Sprint(strings.Contains(svgNone,b64(b6Pics["o1.jpg"])),strings.Contains(svgNone,b64(b6Pics["o6.jpg"])),strings.Contains(svgFrom,b64(b6Pics["o6.jpg"])),strings.Contains(svgNone,`width="20" height="10"`)),"true false true true")
+        check("b23 png exif: orientation 6 turns the samples",b23Exif(`<img src=p6.png alt=e>`),"red lime blue lime")
+        check("b23 png exif: orientation 8",b23Exif(`<img src=p8.png alt=e>`),"blue lime red lime")
+        check("b23 png exif: orientation 3",b23Exif(`<img src=p3.png alt=e>`),"blue red lime lime")
+        check("b23 png exif: a value past 8 is ignored",b23Exif(`<img src=p9.png alt=e>`),"red blue lime lime")
+        check("b23 png exif: none draws it as encoded",b23Exif(`<img src=p6.png alt=e style="image-orientation:none">`),"red blue lime lime")
+        check("b23 png exif: the image XObject is the displayed picture",b23Dims(b6Render("",`<img src=p6.png alt=e>`,nil))+" "+b23Dims(b6Render("",`<img src=p6.png alt=e style="image-orientation:none">`,nil)),"10x20 20x10")
+        if img,err:=png.Decode(bytes.NewReader(b6Render("",`<img src=p6.png alt=e>`,nomeapi.NewConfig().Setting("output-format","png"))));err!=nil {check("b23 png exif: PNG output",err.Error(),"")} else {
+            c:=func(x,y int) string {r,g,b,_:=img.At(x,y).RGBA();return fmt.Sprint(r>>8,g>>8,b>>8)}
+            check("b23 png exif: PNG output",c(4,4)+" | "+c(4,15)+" | "+c(15,4),"255 0 0 | 0 0 255 | 0 255 0")
+        }
+        check("b23 webp exif: an EXIF chunk turns a WebP, with or without APP1's prefix",b23Dims(b6Render("",`<img src=w6.webp alt=e>`,nil))+" "+b23Dims(b6Render("",`<img src=w8.webp alt=e>`,nil))+" "+b23Dims(b6Render("",`<img src=w1.webp alt=e>`,nil)),"11x17 11x17 17x11")
+        check("b23 webp exif: none draws it as encoded",b23Dims(b6Render("",`<img src=w6.webp alt=e style="image-orientation:none">`,nil)),"17x11")
+        // The turned WebP's samples, colour and mask, are the stored ones
+        // turned: displayed (x, y) is stored (y, h-1-x) for orientation 6.
+        b23Turned:=func() string {
+            c6,m6:=splitImages(imagesOf(b6Render("",`<img src=w6.webp alt=e>`,nil)))
+            c1,m1:=splitImages(imagesOf(b6Render("",`<img src=w1.webp alt=e>`,nil)))
+            if c6==nil||c1==nil||m6==nil||m1==nil {return "missing"}
+            if len(c6.plain)<561||len(c1.plain)<561||len(m6.plain)<187||len(m1.plain)<187 {return "short"}
+            bad:=0
+            for y:=0;y<17;y++ {for x:=0;x<11;x++ {
+                for c:=0;c<3;c++ {if c6.plain[(y*11+x)*3+c]!=c1.plain[((10-x)*17+y)*3+c] {bad++}}
+                if m6.plain[y*11+x]!=m1.plain[(10-x)*17+y] {bad++}
+            }}
+            return fmt.Sprint(bad," differ")
+        }
+        check("b23 webp exif: the samples are turned, colour and mask",b23Turned(),"0 differ")
+        // B23 (D1397): a repeating gradient whose period is nothing paints its
+        // stops' average (css-images-4 3.3) -- in its interpolation space. Two
+        // stops at one position are `equally spaced`: the average is their
+        // midpoint, OKLab's red-blue midpoint (the row above's), not sRGB's
+        // 128 0 128; premultiplied with a transparent stop, its colour is red
+        // (unpremultiplied it would be OKLab's red-black midpoint, dark red).
+        // The half alpha itself is not drawn: an average is one fill in the
+        // background tile, whose alpha the tile drops in sRGB too (recorded).
+        check("b23 gradient: a zero-period repeat averages in its space",b23("repeating-linear-gradient(in oklab, red 0px, blue 0px)"),"near")
+        check("b23 gradient: a zero-period repeat of legacy stops still averages in sRGB",b23Near(b23Pdf(b6Render("",strip("repeating-linear-gradient(red 0px, blue 0px)"),nil),mid[0]),[3]int{128,0,128}),"near")
+        check("b23 gradient: a zero-period repeat's average is premultiplied",b23Near(b23Pdf(b6Render(`html{background:#fff}`,strip("repeating-linear-gradient(in oklab, red 0px, transparent 0px)"),nil),mid[0]),[3]int{255,0,0}),"near")
+        check("b23 gradient: a zero-period radial repeat too",b23Near(b23Pdf(b6Render("",strip("repeating-radial-gradient(in oklab, red 0px, blue 0px)"),nil),mid[0]),[3]int{140,83,162}),"near")
+        // B23 (D1397): a page background image is positioned in the page box's
+        // padding box (background-origin's initial padding-box), now that it
+        // has padding: margin 10px, padding 10px puts the padding box at
+        // (10,10)-(190,90) of the 200x100 page; the 20x10 red|blue picture at
+        // 0 0 covers x 10..30, y 10..20, and at 100% 100% x 170..190, y 80..90.
+        pad:=b6Render(`@page{margin:10px;padding:10px;background:url(o1.jpg) no-repeat 0 0}html{background:none}`,`<p>a</p>`,nil)
+        check("b23 page background image: positioned in the padding box",b6Pixels(pad,[2]int{14,14},[2]int{25,14},[2]int{35,24}),"red blue white")
+        padEnd:=b6Render(`@page{margin:10px;padding:10px;background:url(o1.jpg) no-repeat 100% 100%}html{background:none}`,`<p>a</p>`,nil)
+        check("b23 page background image: and its far edge is the padding box's",b6Pixels(padEnd,[2]int{175,85},[2]int{185,85},[2]int{165,75}),"red blue white")
+        // B23 (D1397): a margin box's background image (css-page-3 4: a margin
+        // box takes the background properties). The top-left corner box of a
+        // 30px margin is (0,0)-(30,30); o1.jpg at 0 0 covers x 0..20, y 0..10.
+        mbox:=b6Render(`@page{margin:30px;@top-left-corner{content:"";background:url(o1.jpg) no-repeat 0 0}}html{background:none}.b{break-before:page}`,`<p>a</p><p class=b>b</p>`,nil)
+        check("b23 margin box: a background image",b6Pixels(mbox,[2]int{4,4},[2]int{15,4},[2]int{25,4},[2]int{4,15}),"red blue white white")
+        check("b23 margin box: on every page, one picture",b6Pages(mbox,2,[2]int{4,4},[2]int{15,4})+" "+fmt.Sprint(len(imagesOf(mbox))),"red blue 1")
+        // With a document background picture before it and a page one after
+        // it, each draws its own: the margin box o8.jpg (10x20, blue on top),
+        // a div's o6.jpg (red on top) at the page area's corner (30,30), the
+        // page's o1.jpg at the page area's far corner (150..170, 60..70).
+        mix:=b6Render(`@page{margin:30px;background:url(o1.jpg) no-repeat 100% 100%;@top-left-corner{content:"";background:url(o8.jpg) no-repeat 0 0}}html{background:none}body{margin:0}`,`<div style="width:40px;height:40px;background:url(o6.jpg) no-repeat"></div>`,nil)
+        check("b23 margin box: beside element and page pictures",b6Pixels(mix,[2]int{4,4},[2]int{4,15})+" | "+b6Pixels(mix,[2]int{34,34},[2]int{34,45})+" | "+b6Pixels(mix,[2]int{155,65},[2]int{165,65}),"blue red | red blue | red blue")
+        // B6's left-over: the DisplayList API draws the page's own background
+        // images too, numbered as emission numbers them -- after the
+        // document's background pictures (the div's, 0), the margin boxes'
+        // (1) and then the page's (2) -- the page's under everything.
+        b23Tiles:=func(css, body string) string {
+            cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/p/"
+            cfg.Resolver("https",func(u string) resources.Outcome {
+                for k,v:=range b6Pics {if strings.HasSuffix(u,"/"+k) {return resources.Outcome{Kind:resources.Found,Bytes:v}}}
+                return resources.Outcome{Kind:resources.Found,Bytes:realFont}
+            })
+            g:=nomeapi.New(cfg)
+            d:=g.Expand(`<!doctype html><html lang=en><head><title>B23</title><style>`+fontCSS+`@page{size:200px 100px;margin:0}body{margin:0;font:12px A}`+css+`</style></head><body>`+body+`</body></html>`);d.Resolve(g)
+            pr:=g.Project(d,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+            t:=port.NewCells();pr.DisplayList(g,d,0,t);var ids []string
+            for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at) {if displaylist.DlOp(t,at)==displaylist.DlTile() {ids=append(ids,fmt.Sprint(displaylist.DlTileId(t,at)))}}
+            return strings.Join(ids," ")
+        }
+        check("b23 display list: a page's background image is in the API's tape",b23Tiles(`@page{background:url(o1.jpg) no-repeat}`,`<div style="width:40px;height:40px;background:url(o6.jpg) no-repeat"></div>`),"1 0")
+        check("b23 display list: after the margin boxes' pictures",b23Tiles(`@page{margin:30px;background:url(o1.jpg) no-repeat;@top-left-corner{content:"";background:url(o8.jpg) no-repeat}}`,`<div style="width:40px;height:40px;background:url(o6.jpg) no-repeat"></div>`),"2 0 1")
+        check("b23 margin box: a gradient layer",b6Pixels(b6Render(`@page{margin:30px;@top-left-corner{content:"";background:linear-gradient(red,red) no-repeat 0 0 / 20px 10px}}html{background:none}`,`<p>a</p>`,nil),[2]int{4,4},[2]int{25,4}),"red white")
+        check("b23 page background image: fixed still uses the whole page box",b6Pixels(b6Render(`@page{margin:10px;padding:10px;background:url(o1.jpg) no-repeat 0 0 fixed}html{background:none}`,`<p>a</p>`,nil),[2]int{4,4},[2]int{15,4}),"red blue")
     }
     {
         refusedB6:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}

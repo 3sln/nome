@@ -521,6 +521,8 @@ func rsPagePlan(nodes *port.Cells, els *port.Cells, cpg *port.Cells, cdt *port.B
 	// declaration's pictures, wanted for the ROOT at `pcx-page-item`
 	// keys (a page box has no element of its own; its parent is the
 	// root, 5.1). Every context's, so every page has its own.
+	// B23: and every margin box's (`cw-margin-code`'s contexts 4 to 67),
+	// whose layers `mg-pass` paints in the margin tree.
 	var rel int32 = -1
 	var i int32 = 0
 	var n int32 = int32(len(cpgV)) / 7
@@ -538,7 +540,7 @@ func rsPagePlan(nodes *port.Cells, els *port.Cells, cpg *port.Cells, cdt *port.B
 	i = 0
 	for i < n {
 		var raw int32 = cpgV[i*7]
-		if (raw >= 0) && ((raw % pagenames.PnSpan()) < 4) {
+		if (raw >= 0) && ((raw % pagenames.PnSpan()) < (pagenames.PnSelectors() * 17)) {
 			if cpgV[(i*7)+1] == props.PropBackgroundImage() {
 				var which int32 = cpgV[(i*7)+2]
 				var decl int32 = cpgV[(i*7)+3]

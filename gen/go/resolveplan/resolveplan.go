@@ -10,6 +10,7 @@ import (
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/emitfile"
+	"nome/exif"
 	"nome/fontadmit"
 	"nome/gif"
 	"nome/gradientname"
@@ -30,6 +31,7 @@ import (
 	"nome/svgasset"
 	"nome/svgcache"
 	"nome/tags"
+	"nome/usedtext"
 	"nome/webp"
 	"nome/woff"
 	"nome/woff2"
@@ -587,10 +589,18 @@ func RpImage(b []byte, info *port.Cells, kind *port.Bytes) int32 {
 			port.BytesPush(kind, 98)
 			port.BytesPush(kind, 112)
 		}
-		port.CellsPush(info, ww)
-		port.CellsPush(info, wh)
-		port.CellsPush(info, lu.LuFromPx(ww))
-		port.CellsPush(info, lu.LuFromPx(wh))
+		// B23: a WebP's `EXIF` chunk turns it as a JPEG's APP1 does.
+		if exif.ExTurned(exif.ExOrientation(b)) == 1 {
+			port.CellsPush(info, wh)
+			port.CellsPush(info, ww)
+			port.CellsPush(info, lu.LuFromPx(wh))
+			port.CellsPush(info, lu.LuFromPx(ww))
+		} else {
+			port.CellsPush(info, ww)
+			port.CellsPush(info, wh)
+			port.CellsPush(info, lu.LuFromPx(ww))
+			port.CellsPush(info, lu.LuFromPx(wh))
+		}
 		port.CellsPush(info, ww)
 		port.CellsPush(info, wh)
 		return 0
@@ -601,8 +611,14 @@ func RpImage(b []byte, info *port.Cells, kind *port.Bytes) int32 {
 		return 0
 	}
 	if pngread.PrSignature(b) == 1 {
-		port.CellsPush(info, pngread.PrWidth(b))
-		port.CellsPush(info, pngread.PrHeight(b))
+		// B23: and a PNG's `eXIf` chunk.
+		if exif.ExTurned(exif.ExOrientation(b)) == 1 {
+			port.CellsPush(info, pngread.PrHeight(b))
+			port.CellsPush(info, pngread.PrWidth(b))
+		} else {
+			port.CellsPush(info, pngread.PrWidth(b))
+			port.CellsPush(info, pngread.PrHeight(b))
+		}
 		port.BytesPush(kind, 112)
 		port.BytesPush(kind, 110)
 		port.BytesPush(kind, 103)
@@ -641,13 +657,21 @@ func RpImage(b []byte, info *port.Cells, kind *port.Bytes) int32 {
 		port.CellsPush(info, 0)
 		port.CellsPush(info, 0)
 	}
+	// A raster's six cells: its natural size in pixels, in LU, and its
+	// STORED size in pixels -- the same unless its EXIF orientation turns
+	// it a quarter (B23), which is the size `image-orientation: none` uses.
 	if port.CellsLen(info) == 2 {
 		var iw int32 = port.CellsAt(info, 0)
 		var ih int32 = port.CellsAt(info, 1)
 		port.CellsPush(info, lu.LuFromPx(iw))
 		port.CellsPush(info, lu.LuFromPx(ih))
-		port.CellsPush(info, iw)
-		port.CellsPush(info, ih)
+		if ((jpeg.JgStart(b) >= 0) || (pngread.PrSignature(b) == 1)) && (exif.ExTurned(exif.ExOrientation(b)) == 1) {
+			port.CellsPush(info, ih)
+			port.CellsPush(info, iw)
+		} else {
+			port.CellsPush(info, iw)
+			port.CellsPush(info, ih)
+		}
 	}
 	return 0
 }
@@ -693,13 +717,26 @@ func RpNaturalBegin(out *port.Cells, count int32) int32 {
 	return 0
 }
 
-func RpNatural(info *port.Cells, kind []byte, density int32, el int32, out *port.Cells) int32 {
+func rpOriented(info *port.Cells, t []byte, rows *port.Cells, el int32, axis int32) int32 {
+	infoV := info.V
+	// B23: a raster's natural width (axis 0) or height (1) for element
+	// `el`: as its EXIF orientation turns it, or as stored under
+	// `image-orientation: none` (css-images-3: `the natural height and
+	// width are derived from the rotated` image, and `none` rotates
+	// nothing). A vector picture's info is never turned.
+	if (int32(len(infoV)) == 6) && (usedtext.UtImagePlain(t, rows, el) == 1) {
+		return infoV[4+axis]
+	}
+	return infoV[axis]
+}
+
+func RpNatural(info *port.Cells, kind []byte, density int32, el int32, t []byte, rows *port.Cells, out *port.Cells) int32 {
 	infoV := info.V
 	if (int32(len(infoV)) < 6) || (port.BlobLen(kind) == 0) {
 		return 0
 	}
-	var w int32 = infoV[0]
-	var h int32 = infoV[1]
+	var w int32 = rpOriented(info, t, rows, el, 0)
+	var h int32 = rpOriented(info, t, rows, el, 1)
 	if int32(len(infoV)) >= 12 {
 		port.CellsSet(out, el*2, 0)
 		port.CellsSet(out, (el*2)+1, 0)
@@ -738,8 +775,12 @@ func RpImageHead(info *port.Cells, kind []byte, out *port.Cells) int32 {
 		port.CellsPush(out, port.BlobU8(kind, i))
 		i += 1
 	}
+	// B23: a turned raster's six cells too, whose stored size the
+	// header alone does not say.
 	if int32(len(infoV)) >= 12 {
 		svgasset.SaCopy(info, 0, int32(len(infoV)), out)
+	} else if (int32(len(infoV)) == 6) && ((infoV[4] != infoV[0]) || (infoV[5] != infoV[1])) {
+		svgasset.SaCopy(info, 0, 6, out)
 	}
 	return 0
 }
@@ -982,7 +1023,7 @@ func RpImports(src []byte, toks *port.Cells, rules *port.Cells, sheetbase []byte
 	return rpImportsBase(src, toks, rules, docbase, chain, parent, ly, lytext, rows, text)
 }
 
-func RpCssNatural(info *port.Cells, kind []byte, el int32, prop int32, nth int32, pseudo int32, density int32, out *port.Cells) int32 {
+func RpCssNatural(info *port.Cells, kind []byte, el int32, prop int32, nth int32, pseudo int32, density int32, t []byte, rows *port.Cells, out *port.Cells) int32 {
 	infoV := info.V
 	var meta *port.Cells = port.NewCells()
 	var prefix int32 = imagemeta.ImOpen(out, imagemeta.ImCssMagic(), meta)
@@ -993,8 +1034,8 @@ func RpCssNatural(info *port.Cells, kind []byte, el int32, prop int32, nth int32
 		den = srcset.SsOne()
 	}
 	if (port.BlobLen(kind) > 0) && (int32(len(infoV)) >= 6) {
-		nw = RpDensity(infoV[0], den)
-		nh = RpDensity(infoV[1], den)
+		nw = RpDensity(rpOriented(info, t, rows, el, 0), den)
+		nh = RpDensity(rpOriented(info, t, rows, el, 1), den)
 		if int32(len(infoV)) >= 12 {
 			if nw < 0 {
 				nw = 0

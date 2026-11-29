@@ -1052,8 +1052,9 @@ public final class Projloop {
         // every reader of a page's geometry already holds (`ep-page-tape`).
         nome.Port.Cells mtape = nome.Port.newCells();
         nome.Port.Cells psheet = nome.Port.newCells();
+        nome.Port.Cells mkeys = nome.Port.newCells();
         Footpayload.fpdFrameView(geo, pframes, pview);
-        Margin.mgPass(cpg, cdt, cdx, cdb, pview, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh);
+        Margin.mgPass(cpg, cdt, cdx, cdb, pview, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys);
         nome.Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());
         // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
         // first, because the page background's painting area IS the
@@ -1074,8 +1075,36 @@ public final class Projloop {
         }
         // AND THEIR IMAGES (CD29), a section of their own after them.
         nome.Port.Cells pbi = nome.Port.newCells();
+        nome.Port.Cells pbm = nome.Port.newCells();
         int bii = 0;
+        int mki = 0;
         Margin.mgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.cellsLen(pagefrags), mode, Round.rdProjectionProgression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi);
+        // B23: the margin boxes' pictures' keys FIRST, as rows of no page
+        // (-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).
+        while (mki < nome.Port.cellsLen(mkeys)) {
+            int z = 3;
+            nome.Port.cellsPush(pbm, -1);
+            nome.Port.cellsPush(pbm, nome.Port.cellsAt(mkeys, mki));
+            nome.Port.cellsPush(pbm, nome.Port.cellsAt(mkeys, mki + 1));
+            while (z < Pagectx.pcxPageBgiStride()) {
+                nome.Port.cellsPush(pbm, 0);
+                z += 1;
+            }
+            mki += 2;
+        }
+        if (nome.Port.cellsLen(pbm) > 0) {
+            int pbj = 0;
+            while (pbj < nome.Port.cellsLen(pbi)) {
+                nome.Port.cellsPush(pbm, nome.Port.cellsAt(pbi, pbj));
+                pbj += 1;
+            }
+            nome.Port.cellsDrop(pbi, 0);
+            pbj = 0;
+            while (pbj < nome.Port.cellsLen(pbm)) {
+                nome.Port.cellsPush(pbi, nome.Port.cellsAt(pbm, pbj));
+                pbj += 1;
+            }
+        }
         pjBleedRects(pbi, psheet, Pagectx.pcxPageBgiStride(), 0, 3);
         if (nome.Port.cellsLen(pbi) > 0) {
             nome.Port.cellsPush(geo, Pagectx.pcxPageBgiMarker());

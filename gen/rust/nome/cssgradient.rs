@@ -1079,6 +1079,79 @@ pub(crate) fn cg_average_paint(stops: &mut crate::port::Cells, path: &mut crate:
     dl_put_curve(tape, 0, 1, color, path);
     return 1;
 }
+pub(crate) fn cg_average_in(stops: &mut crate::port::Cells, src: &mut crate::port::Cells, space: i32, method: i32, path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    if space < 0 {
+        return cg_average_paint(stops, path, tape);
+    }
+    let stride: i32 = mx_stride();
+    let n: i32 = crate::port::cells_len(stops);
+    let acc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut opening: i32 = -1;
+    let mut closing: i32 = -1;
+    let mut at: i32 = 0;
+    let mut prev: i32 = -1;
+    let mut total: i64 = 0 as i64;
+    let mut equal: i32 = 0;
+    while at < n {
+        if crate::port::cells_at(stops, at + 5) == 0 {
+            if opening < 0 {
+                opening = at;
+            }
+            closing = at;
+        }
+        at += 6;
+    }
+    if opening < 0 {
+        return cg_average_paint(stops, path, tape);
+    }
+    if crate::port::cells_at(stops, closing) <= crate::port::cells_at(stops, opening) {
+        equal = 1;
+    }
+    at = 0;
+    while at < n {
+        if crate::port::cells_at(stops, at + 5) == 0 {
+            if prev >= 0 {
+                let mut gap: i32 = crate::port::cells_at(stops, at) - crate::port::cells_at(stops, prev);
+                if equal == 1 {
+                    gap = 1;
+                }
+                if gap > 0 {
+                    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    sa_copy(src, (prev / 6) * stride, stride, items);
+                    sa_copy(src, (at / 6) * stride, stride, items);
+                    mx_step(items, 0, 1, 8388608, method);
+                    if total == (0 as i64) {
+                        sa_copy(items, 0, stride, acc);
+                    } else {
+                        let both: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        let w: i32 = (((gap as i64) * (16777216 as i64)) / (total + (gap as i64))) as i32;
+                        sa_copy(acc, 0, stride, both);
+                        sa_copy(items, 0, stride, both);
+                        mx_step(both, 0, 1, w, method);
+                        crate::port::cells_drop(acc, 0);
+                        sa_copy(both, 0, stride, acc);
+                    }
+                    total += gap as i64;
+                }
+            }
+            prev = at;
+        }
+        at += 6;
+    }
+    if total == (0 as i64) {
+        crate::port::cells_drop(acc, 0);
+        sa_copy(src, (opening / 6) * stride, stride, acc);
+    }
+    let alpha: i32 = cg_scale((crate::port::cells_at(acc, 4) + 128) / 256, 255, 65536);
+    let mapped: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut color: i32 = 0;
+    if alpha > 0 {
+        gm_srgb(crate::port::cells_at(acc, 0), crate::port::cells_at(acc, 1), crate::port::cells_at(acc, 2), crate::port::cells_at(acc, 3), mapped);
+        color = (((lu_min(alpha, 255) as i64) * (16777216 as i64)) + (((pc_byte(crate::port::cells_at(mapped, 0)) * 65536) + (pc_byte(crate::port::cells_at(mapped, 1)) * 256) + pc_byte(crate::port::cells_at(mapped, 2))) as i64)) as i32;
+    }
+    dl_put_curve(tape, 0, 1, color, path);
+    return 1;
+}
 pub(crate) fn cg_mirrored(stops: &mut crate::port::Cells, src: &mut crate::port::Cells, space: i32, method: i32, cx: i32, w: i32, h: i32, repeating: i32, mut tape: &mut crate::port::Cells) -> i32 {
     let reach: i32 = 1 + lu_max(lu_abs(cx), lu_abs(w - cx));
     let sampled: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1087,7 +1160,7 @@ pub(crate) fn cg_mirrored(stops: &mut crate::port::Cells, src: &mut crate::port:
     if cg_table(sampled, repeating, 0, reach, rows) == 0 {
         let full: &mut crate::port::Cells = &mut crate::port::Cells::new();
         cg_rect(full, w * 16, h * 16);
-        cg_average_paint(stops, full, tape);
+        cg_average_in(stops, src, space, method, full, tape);
         return 1;
     }
     let mut side: i32 = 0;
@@ -1279,7 +1352,7 @@ pub fn cg_paint(asset: &mut crate::port::Cells, w: i32, h: i32, mut tape: &mut c
         return 1;
     }
     if (span <= 0) || ((form == 1) && (crate::port::cells_at(geo, 5) <= 0)) || ((repeat == 1) && (crate::port::cells_at(stops, last) <= crate::port::cells_at(stops, 0))) {
-        cg_average_paint(stops, path, tape);
+        cg_average_in(stops, src, space, method, path, tape);
         return 1;
     }
     if cg_sample(stops, src, space, method, sampled) == 0 {
@@ -1304,7 +1377,7 @@ pub fn cg_paint(asset: &mut crate::port::Cells, w: i32, h: i32, mut tape: &mut c
         }
     }
     if cg_table(sampled, repeat, low, high, rows) == 0 {
-        cg_average_paint(stops, path, tape);
+        cg_average_in(stops, src, space, method, path, tape);
         return 1;
     }
     if form == 2 {

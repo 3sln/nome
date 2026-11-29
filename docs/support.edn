@@ -93,11 +93,11 @@
    :status "partial" :note "Static values and native shells; no live UI. The forms: interactive setting adds fillable AcroForm fields."
    :refs ["D1187" "docs/research/static-form-controls.md" "D1294" "docs/settings.md"]}
   {:name "Fixed backgrounds and canvas images" :properties "background-attachment"
-   :status "partial" :note "fixed is page-anchored (CSS 2.1 14.2.1): positioned in each page's page area, or the whole page box for @page; root/body layers paint over the canvas on every page. local is scroll. Margin-box background images are not painted."
-   :refs ["D1311" "D1312" "SPEC.md"]}
+   :status "partial" :note "fixed is page-anchored (CSS 2.1 14.2.1): positioned in each page's page area, or the whole page box for @page; root/body layers paint over the canvas on every page. local is scroll. Margin boxes paint their background images; a scrolling @page layer is positioned in the page box's padding box."
+   :refs ["D1311" "D1312" "D1397" "SPEC.md"]}
   {:name "Image orientation" :properties "image-orientation"
-   :status "partial" :note "JPEG EXIF Orientation 1-8 is honoured as from-image (the initial value); image-orientation: none is not implemented, and PNG/WebP EXIF is not read."
-   :refs ["D1310" "SPEC.md"]}
+   :status "partial" :note "from-image (the initial value) honours EXIF Orientation 1-8 in JPEG (APP1), PNG (eXIf) and WebP (EXIF); none draws content and decorative images as encoded, at their stored size. An <angle> and flip are read as from-image."
+   :refs ["D1310" "D1397" "SPEC.md"]}
   {:name "Line clamping" :properties "line-clamp|-webkit-line-clamp|-webkit-box-orient"
    :status "partial" :note "line-clamp: N stops a block's own lines at the Nth (max-lines, continue: discard) and ends it in an ellipsis (block-ellipsis: auto); -webkit-line-clamp does the same on a display: -webkit-box with -webkit-box-orient: vertical (the line-clamp-N utility idiom). Lines are counted in one paragraph -- the box's own inline content -- not across descendant blocks. A horizontal -webkit-box (orient horizontal, the initial value, or inline-axis) is the legacy row flexbox, its items neither growing nor shrinking (-webkit-box-flex, -pack and -align are not read); a vertical one is the clamped flow-root."
    :refs ["D1321" "D1394" "SPEC.md"]}
@@ -111,7 +111,7 @@
    :status "partial" :note "With extensions on, auto, first, following or all decides which fragments of a broken table draw a caption; a caption whose value is auto takes its table's. Bottom captions are reserved in each fragment that draws them. Tables in vertical writing modes are not covered."
    :refs ["D1362" "SPEC.md"]}]
  :non-css
- [{:name "Images" :status "partial" :note "PNG/JPEG/JP2/GIF/WebP/SVG input. GIF and WebP animations print their first frame, not a timeline; JP2 passes through as JPXDecode (not under PDF/A-1; a bare .j2k codestream is refused); JPEG EXIF orientation is applied."
+ [{:name "Images" :status "partial" :note "PNG/JPEG/JP2/GIF/WebP/SVG input. GIF and WebP animations print their first frame, not a timeline; JP2 passes through as JPXDecode (not under PDF/A-1; a bare .j2k codestream is refused); JPEG, PNG and WebP EXIF orientation is applied."
    :refs ["D1162" "D1309" "D1310" "docs/research/webp.md"]}
   {:name "Resolver policy and bounds" :status "implemented subset" :note "Opt-in confined files and DNS-pinned HTTP, thirteen bounds, completed-stage time checks. Custom resolvers need their own policy."
    :refs ["D1193" "D1194" "docs/security.md" "docs/limits.md"]}

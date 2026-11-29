@@ -2071,6 +2071,10 @@ func PropFloatDefer() int32 {
 	return 185
 }
 
+func PropImageOrientation() int32 {
+	return 245
+}
+
 func PropExtensionStart() int32 {
 	return 512
 }

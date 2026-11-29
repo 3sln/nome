@@ -43,7 +43,7 @@ fn test_svg_background_intrinsics_retain_independent_absence_and_density() {
     let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let table: &mut crate::port::Cells = &mut crate::port::Cells::new();
     sa_read(&crate::port::text_blob("<svg xmlns='http://www.w3.org/2000/svg' width='80' viewBox='0 0 2 1'/>")[..], info);
-    rp_css_natural(info, &crate::port::text_blob("svg")[..], 7, 11, 0, 0, 2000000, table);
+    rp_css_natural(info, &crate::port::text_blob("svg")[..], 7, 11, 0, 0, 2000000, &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), table);
     crate::port::assert_eq(crate::port::cells_at(table, 4), 40, "legacy width density");
     crate::port::assert_eq(crate::port::cells_at(table, 5), 0, "legacy absent height admitted");
     let at: i32 = im_find(table, im_css_magic(), 0);
@@ -64,7 +64,7 @@ fn test_raster_css_metadata_has_no_svg_tail() {
         crate::port::cells_push(info, 0);
         i += 1;
     }
-    rp_css_natural(info, &crate::port::text_blob("png")[..], 7, 11, 0, 0, 1000000, table);
+    rp_css_natural(info, &crate::port::text_blob("png")[..], 7, 11, 0, 0, 1000000, &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), table);
     crate::port::assert_eq(crate::port::cells_len(table), 6, "SVG-free representation stays dense");
     crate::port::assert_eq(crate::port::cells_at(table, 4), 80, "raster width");
     crate::port::assert_eq(crate::port::cells_at(table, 5), 40, "raster height");
@@ -150,7 +150,7 @@ fn test_vector_consumer_overflow_keeps_independent_physical_axes() {
     crate::port::cells_set(rows, (((7 * ut_slot_count()) + us_overflow_x()) * ut_stride()) + 1, 6);
     rp_natural_begin(imgs, 9);
     sa_read(&crate::port::text_blob("<svg xmlns='http://www.w3.org/2000/svg' width='80' height='40'/>")[..], info);
-    rp_natural(info, &crate::port::text_blob("svg")[..], 1000000, 8, imgs);
+    rp_natural(info, &crate::port::text_blob("svg")[..], 1000000, 8, &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), imgs);
     fr_push(frags, 0, 2560, 1280, wm_horizontal_tb(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
     fr_push(frags, 1, 5120, 2560, wm_horizontal_tb(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
     crate::port::cells_push(placed, 0);

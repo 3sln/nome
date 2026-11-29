@@ -819,11 +819,18 @@ func UsFloatDefer() int32 {
 	return 205
 }
 
+func UsImageOrientation() int32 {
+	return 206
+}
+
 func UtExtraCount() int32 {
-	return 73
+	return 74
 }
 
 func UtExtraProp(field int32) int32 {
+	if field == 73 {
+		return props.PropImageOrientation()
+	}
 	if field == 64 {
 		return props.PropRubyPosition()
 	}
@@ -1070,6 +1077,9 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropFloatDefer() {
 		return 72
+	}
+	if prop == props.PropImageOrientation() {
+		return 73
 	}
 	if prop == props.PropTextAutospace() {
 		return 62
@@ -4007,4 +4017,36 @@ func UtAnyBlend(t []byte, rows *port.Cells) int32 {
 		at += 5
 	}
 	return 0
+}
+
+func UtImagePlain(t []byte, rows *port.Cells, el int32) int32 {
+	// B23: 1 when the element's `image-orientation` is `none` --
+	// css-images-3: `the image is oriented as encoded`, its EXIF
+	// orientation ignored, for its content and decorative images alike.
+	// `from-image` (the initial value, inherited), a node with no row,
+	// and an `<angle>` or `flip` (not read here) answer 0.
+	if el < 0 {
+		return 0
+	}
+	if UtWord(t, rows, el, UsImageOrientation(), kwtable.KwtImageOrientation()) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func UtAnyImagePlain(t []byte, rows *port.Cells) int32 {
+	rowsV := rows.V
+	// B23: 0 when no element has an `image-orientation` row at all, so
+	// emission need not ask each picture's element (`ut-image-plain`).
+	var n int32 = int32(len(rowsV))
+	if n < 3 {
+		return 0
+	}
+	if rowsV[n-1] != -1156001 {
+		return 0
+	}
+	if UtSparseCount(rows, UsImageOrientation()) == 0 {
+		return 0
+	}
+	return 1
 }

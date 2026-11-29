@@ -1098,6 +1098,9 @@ struct PaintInputs {
     lattice: port::Cells,
     index: port::Cells,
     tags: port::Cells,
+    /// How many background pictures the document's boxes have
+    /// (`pf_bg_pictures`): the page images' ids follow them (B23).
+    bg_count: i32,
 }
 
 pub struct Projection {
@@ -1234,13 +1237,14 @@ impl Projection {
         d.box_tree(e);
         d.used();
         let mut imgs = d.image_table();
-        let (mut bgx, mut bgl, _) = d.layer_tables();
+        let (mut bgx, mut bgl, mut bgn) = d.layer_tables();
         let (mut boxes, mut kids, root) = d.boxes.take().unwrap();
+        let bg_count = paintfill::pf_bg_pictures(&mut boxes, &mut bgx, &mut bgn, &mut port::Cells::new());
         let mut paint = PaintInputs {
             steps: port::Cells::new(), colours: port::Cells::new(),
             borders: port::Cells::new(), radii: port::Cells::new(),
             images: port::Cells::new(), lattice: port::Cells::new(),
-            index: port::Cells::new(), tags: port::Cells::new(),
+            index: port::Cells::new(), tags: port::Cells::new(), bg_count,
         };
         emitloop::ep_table_paint_inputs(&mut boxes, &mut kids, &mut d.nodes, &d.ut_text,
             &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens, &mut imgs, &mut bgx,
@@ -1261,10 +1265,13 @@ impl Projection {
         // count ahead of it. Cells only push.
         let mut path = port::Cells::new();
         let mut quad = port::Cells::new();
-        emitloop::ep_tagged_page_tape(&mut paint.steps, &mut self.placed, &mut self.windows,
+        let n = emitloop::ep_tagged_page_tape(&mut paint.steps, &mut self.placed, &mut self.windows,
             &mut self.frags, &mut paint.colours, &mut paint.borders, &mut paint.radii,
             &mut self.texts, &mut self.runs, &mut paint.images, &mut paint.lattice, page,
-            self.mode, &mut path, &mut quad, tape, &mut paint.index, &mut self.geo, &mut paint.tags)
+            self.mode, &mut path, &mut quad, tape, &mut paint.index, &mut self.geo, &mut paint.tags);
+        // B23: and the page's own background images, numbered after the
+        // document's background pictures as emission numbers them.
+        n + emitloop::ep_page_bg_images(&mut self.geo, page, tape, paint.bg_count)
     }
 
     /// The page a box's first fragment landed on, or -1 for a box that produced
@@ -1982,8 +1989,8 @@ impl Engine {
         let mut uni = port::Cells::new();
         let mut out = port::Cells::new();
         let mut info = port::Cells::new();
-        let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let mut cimg = d.css_image_table();
+        let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
         projloop::pj_project(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
             &mut d.text, &d.ut_text, &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens,
@@ -3386,10 +3393,13 @@ impl Document {
 
     fn image_table(&mut self) -> port::Cells {
         let mut imgs=port::Cells::new();
+        // B23: the table as last filled (`su_fill` is not free to rerun);
+        // filled here only when it never was.
+        if port::cells_len(&self.ut_rows) == 0 { self.used(); }
         let count=dom::node_count(&mut self.nodes); resolveplan::rp_natural_begin(&mut imgs,count);
         for (&el,&ix) in &self.images {
             let im=&mut self.imgs[ix];
-            resolveplan::rp_natural(&mut im.info,im.kind.as_bytes(),*self.img_density.get(&el).unwrap_or(&0),el,&mut imgs);
+            resolveplan::rp_natural(&mut im.info,im.kind.as_bytes(),*self.img_density.get(&el).unwrap_or(&0),el,&self.ut_text,&mut self.ut_rows,&mut imgs);
         }
         imgs
     }
@@ -3409,12 +3419,13 @@ impl Document {
     /// phase fetched for a computed value, by its key, with its natural size
     /// after its density (-1 and -1 for bytes no codec reads). In map order:
     /// kin's lookups do not depend on it.
-    fn css_image_table(&self) -> port::Cells {
+    fn css_image_table(&mut self) -> port::Cells {
+        if port::cells_len(&self.ut_rows) == 0 { self.used(); }
         let mut out=port::Cells::new();
         for (&(el,prop,n,code),&i) in &self.css_images {
             let im=&self.imgs[i]; let mut info=im.info.clone();
             let density=self.css_density.get(&(el,prop,n,code)).copied().unwrap_or(0);
-            resolveplan::rp_css_natural(&mut info,im.kind.as_bytes(),el,prop,n,code,density,&mut out);
+            resolveplan::rp_css_natural(&mut info,im.kind.as_bytes(),el,prop,n,code,density,&self.ut_text,&mut self.ut_rows,&mut out);
         }
         out
     }

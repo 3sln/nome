@@ -4,6 +4,7 @@
 use crate::nome::adjoin::*;
 use crate::nome::background::*;
 use crate::nome::blocklayout::*;
+use crate::nome::borderimage::*;
 use crate::nome::boxtree::*;
 use crate::nome::breaks::*;
 use crate::nome::cascade::*;
@@ -22,6 +23,7 @@ use crate::nome::emitloop::*;
 use crate::nome::footpayload::*;
 use crate::nome::fragment::*;
 use crate::nome::generated::*;
+use crate::nome::imagemeta::*;
 use crate::nome::intrinsic::*;
 use crate::nome::kwtable::*;
 use crate::nome::layoutfill::*;
@@ -2103,7 +2105,101 @@ pub(crate) fn mg_artifact_owners(boxes: &mut crate::port::Cells, kids: &mut crat
     }
     return 0;
 }
-pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, attrs: &mut crate::port::Cells, pairs: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pictures: &mut crate::port::Cells, mrows: &mut crate::port::Cells, mt: &mut Vec<u8>, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, ins: &mut crate::port::Cells) -> i32 {
+pub(crate) fn mg_margin_cimg(cimg: &mut crate::port::Cells, mbg: &mut crate::port::Cells, rel: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // B23: the margin tree's `cimg` -- the document's rows for the root
+    // at a margin box's `background-image` declaration's `pcx-page-item`
+    // keys (`rs-page-plan`), re-keyed to the margin box's node and the
+    // item, with a vector picture's intrinsic row. `mbg` is two cells a
+    // margin box with such a declaration: its node and the text offset.
+    crate::port::cells_drop(out, 0);
+    let meta: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = pf_cimg_count(cimg);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(mbg) {
+        let el: i32 = crate::port::cells_at(mbg, i);
+        let lo: i32 = pcx_page_item(crate::port::cells_at(mbg, i + 1), 0);
+        let mut r: i32 = 0;
+        while r < n {
+            let c: i32 = r * pf_cimg_stride();
+            let item: i32 = crate::port::cells_at(cimg, c + 2);
+            if ((crate::port::cells_at(cimg, c) == rel) && (crate::port::cells_at(cimg, c + 1) == prop_background_image())) && (((item >= lo) && (item < (lo + 64))) && (crate::port::cells_at(cimg, c + 3) == 0)) {
+                let row: i32 = crate::port::cells_len(out) / pf_cimg_stride();
+                let found: i32 = im_find(cimg, im_css_magic(), r);
+                crate::port::cells_push(out, el);
+                crate::port::cells_push(out, prop_background_image());
+                crate::port::cells_push(out, item - lo);
+                crate::port::cells_push(out, 0);
+                crate::port::cells_push(out, crate::port::cells_at(cimg, c + 4));
+                crate::port::cells_push(out, crate::port::cells_at(cimg, c + 5));
+                if found >= 0 {
+                    crate::port::cells_push(meta, row);
+                    im_copy(cimg, found, 4, meta);
+                }
+            }
+            r += 1;
+        }
+        i += 2;
+    }
+    im_close(out, im_css_magic(), meta);
+    return pf_cimg_count(out);
+}
+pub(crate) fn mg_margin_ids(boxes: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgn: &mut crate::port::Cells, mbg: &mut crate::port::Cells, rel: i32, docbg: i32, mut lattice: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells) -> i32 {
+    // B23: the margin lattice's picture ids made the emitted ones. Each
+    // layer's picture is the root's at its declaration's `pcx-page-item`
+    // key; `mkeys` gets each key once (two cells: the root, the item),
+    // which the projection puts FIRST in the page image section, so
+    // emission asks for them right after the document's own background
+    // pictures (`ep-page-bg-keys`): key k is picture `docbg + k`.
+    let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = pf_bg_pictures(boxes, bgx, bgn, pairs);
+    let mut i: i32 = 0;
+    while i < n {
+        let el: i32 = crate::port::cells_at(pairs, i * 2);
+        let k: i32 = crate::port::cells_at(pairs, (i * 2) + 1);
+        let mut at: i32 = -1;
+        let mut j: i32 = 0;
+        let mut hit: i32 = -1;
+        while j < crate::port::cells_len(mbg) {
+            if crate::port::cells_at(mbg, j) == el {
+                at = crate::port::cells_at(mbg, j + 1);
+            }
+            j += 2;
+        }
+        if (at >= 0) && (k >= 0) {
+            let item: i32 = pcx_page_item(at, k);
+            j = 0;
+            while j < crate::port::cells_len(mkeys) {
+                if (hit < 0) && ((crate::port::cells_at(mkeys, j) == rel) && (crate::port::cells_at(mkeys, j + 1) == item)) {
+                    hit = j / 2;
+                }
+                j += 2;
+            }
+            if hit < 0 {
+                hit = crate::port::cells_len(mkeys) / 2;
+                crate::port::cells_push(mkeys, rel);
+                crate::port::cells_push(mkeys, item);
+            }
+        }
+        crate::port::cells_push(index, hit);
+        i += 1;
+    }
+    let count: i32 = be_prefix(lattice) / bi_stride();
+    let mut r: i32 = 0;
+    while r < count {
+        let id: i32 = crate::port::cells_at(lattice, r * bi_stride());
+        if (id >= 0) && (id < n) {
+            if crate::port::cells_at(index, id) >= 0 {
+                crate::port::cells_set(lattice, r * bi_stride(), docbg + crate::port::cells_at(index, id));
+            } else {
+                crate::port::cells_set(lattice, r * bi_stride(), -1);
+            }
+        }
+        r += 1;
+    }
+    return 0;
+}
+pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, attrs: &mut crate::port::Cells, pairs: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pictures: &mut crate::port::Cells, mrows: &mut crate::port::Cells, mt: &mut Vec<u8>, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, ins: &mut crate::port::Cells, mcimg: &mut crate::port::Cells, mbg: &mut crate::port::Cells, rel: i32, docbg: i32, mut mkeys: &mut crate::port::Cells) -> i32 {
     // The synthetic document built, laid out and painted: see
     // `mg-pass`. Answers how many margin boxes it drew.
     let tb: &[u8] = &(mt)[..];
@@ -2306,8 +2402,18 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     let owners: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mbgx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mbgl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mbgn: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pg: i32 = 0;
-    ep_paint_inputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh);
+    // B23: the margin boxes' background layers, from `mg-margin-cimg`.
+    if pf_cimg_count(mcimg) > 0 {
+        pf_layer_tables(nodes, tb, mrows, mcimg, mbgx, mbgl, mbgn);
+    }
+    ep_paint_inputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, mbgx, mbgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh);
+    if crate::port::cells_len(mbgn) > 0 {
+        mg_margin_ids(boxes, mbgx, mbgn, mbg, rel, docbg, lattice, mkeys);
+    }
     let mut ib: i32 = 0;
     while ib < bx_count(boxes) {
         let ce: i32 = bx_at(boxes, ib, bf_el());
@@ -2702,14 +2808,24 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
                         // fixed then the image is positioned relative to the
                         // page box including its margins (i.e. the background
                         // positioning area is the page's margin box)`.
+                        // B23: otherwise its padding box (background-origin's
+                        // initial `padding-box`), now that the page box has
+                        // padding (css-page-3 3): the page area grown by each
+                        // side's inset less its border.
                         let fixed: i32 = mg_layer_fixed(attach, k, item);
-                        let mut qw: i32 = aw;
-                        let mut qh: i32 = ah;
-                        let mut qx: i32 = 0;
-                        let mut qy: i32 = 0;
+                        let pw: i32 = mg_geo(geo, prog, p, 0);
+                        let ph: i32 = mg_geo(geo, prog, p, 1);
+                        let pt: i32 = cw_page_inset(pcand, cdt, cdx, cdb, 0, pw, ph, root, vw, vh) - cw_page_border(pcand, cdt, cdx, cdb, 0, root, vw, vh);
+                        let pr: i32 = cw_page_inset(pcand, cdt, cdx, cdb, 1, pw, ph, root, vw, vh) - cw_page_border(pcand, cdt, cdx, cdb, 1, root, vw, vh);
+                        let pb: i32 = cw_page_inset(pcand, cdt, cdx, cdb, 2, pw, ph, root, vw, vh) - cw_page_border(pcand, cdt, cdx, cdb, 2, root, vw, vh);
+                        let pl: i32 = cw_page_inset(pcand, cdt, cdx, cdb, 3, pw, ph, root, vw, vh) - cw_page_border(pcand, cdt, cdx, cdb, 3, root, vw, vh);
+                        let mut qw: i32 = (aw + pl) + pr;
+                        let mut qh: i32 = (ah + pt) + pb;
+                        let mut qx: i32 = 0 - pl;
+                        let mut qy: i32 = 0 - pt;
                         if fixed == 1 {
-                            qw = mg_geo(geo, prog, p, 0);
-                            qh = mg_geo(geo, prog, p, 1);
+                            qw = pw;
+                            qh = ph;
                             qx = 0 - mg_geo(geo, prog, p, 5);
                             qy = 0 - mg_geo(geo, prog, p, 2);
                         }
@@ -2738,7 +2854,7 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
     }
     return crate::port::cells_len(out) / pcx_page_bgi_stride();
 }
-pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32) -> i32 {
+pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells) -> i32 {
     // Every page's margin boxes, laid out and painted into `mtape`; the
     // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
     // the root element (the main document's), `rows` and `t` its
@@ -2779,7 +2895,9 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     let imgs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pictures: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ins: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mbg: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
+    crate::port::cells_drop(mkeys, 0);
     gn_picture_list(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
     mg_page_counters_frames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
     mg_running_table(dboxes, dnodes, t, rows, state, pages, run, rnames);
@@ -2808,7 +2926,13 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
             if mg_text(bcand, prop_content(), cdt, cdx, cdb, v) == 1 {
                 if mg_content_registry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1 {
                     let el: i32 = new_element(nodes, 0, 0, -1, 0);
+                    let bw: i32 = cc_winner(bcand, prop_background_image());
                     append_child(nodes, 0, el);
+                    // B23: a margin box's own `background-image`.
+                    if bw >= 0 {
+                        crate::port::cells_push(mbg, el);
+                        crate::port::cells_push(mbg, cw_text_at(cdx, cdb, cand_at(bcand, bw, cf_sheet()), cand_at(bcand, bw, cf_decl())));
+                    }
                     let va: i32 = mg_box_rows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which);
                     crate::port::cells_push(inst, p);
                     crate::port::cells_push(inst, which);
@@ -2844,5 +2968,19 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
         return 0;
     }
     mg_clone_generated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs);
-    return mg_boxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins);
+    let mcimg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut docbg: i32 = 0;
+    // B23: the margin boxes' pictures follow the document's own
+    // background pictures, so their ids start at that count.
+    if crate::port::cells_len(mbg) > 0 {
+        if mg_margin_cimg(cimg, mbg, rel, mcimg) > 0 {
+            let dbgx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let dbgl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let dbgn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let dpairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            pf_layer_tables(dnodes, t, rows, cimg, dbgx, dbgl, dbgn);
+            docbg = pf_bg_pictures(dboxes, dbgx, dbgn, dpairs);
+        }
+    }
+    return mg_boxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, docbg, mkeys);
 }

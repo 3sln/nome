@@ -784,10 +784,11 @@ public final class Document {
      * {@code imageOf}, -1 and -1 for none. */
     private nome.Port.Cells imageTable() {
         nome.Port.Cells imgs=nome.Port.newCells();
+        used();
         nome.Resolveplan.rpNaturalBegin(imgs,nome.Dom.nodeCount(nodes));
         for (java.util.Map.Entry<Integer,nome.Image> entry:images.entrySet()) {
             int el=entry.getKey(); nome.Image im=entry.getValue(); if (im==null) continue;
-            nome.Resolveplan.rpNatural(im.info,im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8),imgDensity.getOrDefault(el,0),el,imgs);
+            nome.Resolveplan.rpNatural(im.info,im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8),imgDensity.getOrDefault(el,0),el,utText,utRows,imgs);
         }
         return imgs;
     }
@@ -809,11 +810,12 @@ public final class Document {
      * natural size after its density (-1 and -1 for bytes no codec reads). */
     private nome.Port.Cells cssImageTable() {
         nome.Port.Cells out=nome.Port.newCells();
+        used();
         for (java.util.Map.Entry<String,nome.Image> en:cssImages.entrySet()) {
             String[] k=en.getKey().split(":"); nome.Image im=en.getValue(); Integer density=cssDensity.get(en.getKey());
             nome.Resolveplan.rpCssNatural(im==null?nome.Port.newCells():im.info,
                 im==null?new byte[0]:im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                Integer.parseInt(k[0]),Integer.parseInt(k[1]),Integer.parseInt(k[2]),Integer.parseInt(k[3]),density==null?0:density,out);
+                Integer.parseInt(k[0]),Integer.parseInt(k[1]),Integer.parseInt(k[2]),Integer.parseInt(k[3]),density==null?0:density,utText,utRows,out);
         }
         return out;
     }
@@ -845,7 +847,9 @@ public final class Document {
     /** The paint inputs every page reads, {@code epPaintInputs} (HK.4): the
      * order with its opacity groups and the paint arenas, over this
      * document's tables and a projection's placements and text rows. */
-    void paintInputs(nome.Engine e, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells texts,
+    /** ... and answers how many background pictures the document's boxes
+     * have ({@code pfBgPictures}), which the page images' ids follow (B23). */
+    int paintInputs(nome.Engine e, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells texts,
             nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders,
             nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice,
             nome.Port.Cells index, nome.Port.Cells tags, nome.Port.Cells geo, int mode, nome.Medium m) {
@@ -858,6 +862,7 @@ public final class Document {
             utLens, imageTable(), lt[0], lt[1], placed, texts, steps, colours,
             borders, radii, images, lattice, index, cfg.rootFontSize,
             cfg.viewportWidth, cfg.viewportHeight, vp, attrs, text, tags, frags);
+        return nome.Paintfill.pfBgPictures(boxes, lt[0], lt[2], nome.Port.newCells());
     }
 
     /** {@code nome.paint}'s box arena: {@code pfPaintBoxes} (HK.2). */

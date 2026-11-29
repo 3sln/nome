@@ -2060,7 +2060,101 @@ public static class Margin {
         }
         return 0;
     }
-    internal static int MgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs, nome.Port.Cells pictures, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh, nome.Port.Cells ins) {
+    internal static int MgMarginCimg(nome.Port.Cells cimg, nome.Port.Cells mbg, int rel, nome.Port.Cells @out) {
+        // B23: the margin tree's `cimg` -- the document's rows for the root
+        // at a margin box's `background-image` declaration's `pcx-page-item`
+        // keys (`rs-page-plan`), re-keyed to the margin box's node and the
+        // item, with a vector picture's intrinsic row. `mbg` is two cells a
+        // margin box with such a declaration: its node and the text offset.
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.Cells meta = nome.Port.NewCells();
+        int n = Paintfill.PfCimgCount(cimg);
+        int i = 0;
+        while (i < nome.Port.CellsLen(mbg)) {
+            int el = nome.Port.CellsAt(mbg, i);
+            int lo = Pagectx.PcxPageItem(nome.Port.CellsAt(mbg, i + 1), 0);
+            int r = 0;
+            while (r < n) {
+                int c = r * Paintfill.PfCimgStride();
+                int item = nome.Port.CellsAt(cimg, c + 2);
+                if (((nome.Port.CellsAt(cimg, c) == rel) && (nome.Port.CellsAt(cimg, c + 1) == Props.PropBackgroundImage())) && (((item >= lo) && (item < (lo + 64))) && (nome.Port.CellsAt(cimg, c + 3) == 0))) {
+                    int row = nome.Port.CellsLen(@out) / Paintfill.PfCimgStride();
+                    int found = Imagemeta.ImFind(cimg, Imagemeta.ImCssMagic(), r);
+                    nome.Port.CellsPush(@out, el);
+                    nome.Port.CellsPush(@out, Props.PropBackgroundImage());
+                    nome.Port.CellsPush(@out, item - lo);
+                    nome.Port.CellsPush(@out, 0);
+                    nome.Port.CellsPush(@out, nome.Port.CellsAt(cimg, c + 4));
+                    nome.Port.CellsPush(@out, nome.Port.CellsAt(cimg, c + 5));
+                    if (found >= 0) {
+                        nome.Port.CellsPush(meta, row);
+                        Imagemeta.ImCopy(cimg, found, 4, meta);
+                    }
+                }
+                r += 1;
+            }
+            i += 2;
+        }
+        Imagemeta.ImClose(@out, Imagemeta.ImCssMagic(), meta);
+        return Paintfill.PfCimgCount(@out);
+    }
+    internal static int MgMarginIds(nome.Port.Cells boxes, nome.Port.Cells bgx, nome.Port.Cells bgn, nome.Port.Cells mbg, int rel, int docbg, nome.Port.Cells lattice, nome.Port.Cells mkeys) {
+        // B23: the margin lattice's picture ids made the emitted ones. Each
+        // layer's picture is the root's at its declaration's `pcx-page-item`
+        // key; `mkeys` gets each key once (two cells: the root, the item),
+        // which the projection puts FIRST in the page image section, so
+        // emission asks for them right after the document's own background
+        // pictures (`ep-page-bg-keys`): key k is picture `docbg + k`.
+        nome.Port.Cells pairs = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        int n = Paintfill.PfBgPictures(boxes, bgx, bgn, pairs);
+        int i = 0;
+        while (i < n) {
+            int el = nome.Port.CellsAt(pairs, i * 2);
+            int k = nome.Port.CellsAt(pairs, (i * 2) + 1);
+            int at = -1;
+            int j = 0;
+            int hit = -1;
+            while (j < nome.Port.CellsLen(mbg)) {
+                if (nome.Port.CellsAt(mbg, j) == el) {
+                    at = nome.Port.CellsAt(mbg, j + 1);
+                }
+                j += 2;
+            }
+            if ((at >= 0) && (k >= 0)) {
+                int item = Pagectx.PcxPageItem(at, k);
+                j = 0;
+                while (j < nome.Port.CellsLen(mkeys)) {
+                    if ((hit < 0) && ((nome.Port.CellsAt(mkeys, j) == rel) && (nome.Port.CellsAt(mkeys, j + 1) == item))) {
+                        hit = j / 2;
+                    }
+                    j += 2;
+                }
+                if (hit < 0) {
+                    hit = nome.Port.CellsLen(mkeys) / 2;
+                    nome.Port.CellsPush(mkeys, rel);
+                    nome.Port.CellsPush(mkeys, item);
+                }
+            }
+            nome.Port.CellsPush(index, hit);
+            i += 1;
+        }
+        int count = Borderimage.BePrefix(lattice) / Dlbuild.BiStride();
+        int r = 0;
+        while (r < count) {
+            int id = nome.Port.CellsAt(lattice, r * Dlbuild.BiStride());
+            if ((id >= 0) && (id < n)) {
+                if (nome.Port.CellsAt(index, id) >= 0) {
+                    nome.Port.CellsSet(lattice, r * Dlbuild.BiStride(), docbg + nome.Port.CellsAt(index, id));
+                } else {
+                    nome.Port.CellsSet(lattice, r * Dlbuild.BiStride(), -1);
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    internal static int MgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs, nome.Port.Cells pictures, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh, nome.Port.Cells ins, nome.Port.Cells mcimg, nome.Port.Cells mbg, int rel, int docbg, nome.Port.Cells mkeys) {
         // The synthetic document built, laid out and painted: see
         // `mg-pass`. Answers how many margin boxes it drew.
         byte[] tb = nome.Port.BytesBlob(mt);
@@ -2263,8 +2357,18 @@ public static class Margin {
         nome.Port.Cells owners = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells mbgx = nome.Port.NewCells();
+        nome.Port.Cells mbgl = nome.Port.NewCells();
+        nome.Port.Cells mbgn = nome.Port.NewCells();
         int pg = 0;
-        Emitloop.EpPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, nome.Port.NewCells(), nome.Port.NewCells(), placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh);
+        // B23: the margin boxes' background layers, from `mg-margin-cimg`.
+        if (Paintfill.PfCimgCount(mcimg) > 0) {
+            Paintfill.PfLayerTables(nodes, tb, mrows, mcimg, mbgx, mbgl, mbgn);
+        }
+        Emitloop.EpPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, mbgx, mbgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh);
+        if (nome.Port.CellsLen(mbgn) > 0) {
+            MgMarginIds(boxes, mbgx, mbgn, mbg, rel, docbg, lattice, mkeys);
+        }
         int ib = 0;
         while (ib < Boxtree.BxCount(boxes)) {
             int ce = Boxtree.BxAt(boxes, ib, Boxtree.BfEl());
@@ -2659,14 +2763,24 @@ public static class Margin {
                             // fixed then the image is positioned relative to the
                             // page box including its margins (i.e. the background
                             // positioning area is the page's margin box)`.
+                            // B23: otherwise its padding box (background-origin's
+                            // initial `padding-box`), now that the page box has
+                            // padding (css-page-3 3): the page area grown by each
+                            // side's inset less its border.
                             int @fixed = MgLayerFixed(attach, k, item);
-                            int qw = aw;
-                            int qh = ah;
-                            int qx = 0;
-                            int qy = 0;
+                            int pw = MgGeo(geo, prog, p, 0);
+                            int ph = MgGeo(geo, prog, p, 1);
+                            int pt = Cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, 0, pw, ph, root, vw, vh) - Cascadeloop.CwPageBorder(pcand, cdt, cdx, cdb, 0, root, vw, vh);
+                            int pr = Cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, 1, pw, ph, root, vw, vh) - Cascadeloop.CwPageBorder(pcand, cdt, cdx, cdb, 1, root, vw, vh);
+                            int pb = Cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, 2, pw, ph, root, vw, vh) - Cascadeloop.CwPageBorder(pcand, cdt, cdx, cdb, 2, root, vw, vh);
+                            int pl = Cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, 3, pw, ph, root, vw, vh) - Cascadeloop.CwPageBorder(pcand, cdt, cdx, cdb, 3, root, vw, vh);
+                            int qw = (aw + pl) + pr;
+                            int qh = (ah + pt) + pb;
+                            int qx = 0 - pl;
+                            int qy = 0 - pt;
                             if (@fixed == 1) {
-                                qw = MgGeo(geo, prog, p, 0);
-                                qh = MgGeo(geo, prog, p, 1);
+                                qw = pw;
+                                qh = ph;
                                 qx = 0 - MgGeo(geo, prog, p, 5);
                                 qy = 0 - MgGeo(geo, prog, p, 2);
                             }
@@ -2695,7 +2809,7 @@ public static class Margin {
         }
         return nome.Port.CellsLen(@out) / Pagectx.PcxPageBgiStride();
     }
-    public static int MgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
+    public static int MgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, nome.Port.Cells cimg, nome.Port.Cells mkeys) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
@@ -2736,7 +2850,9 @@ public static class Margin {
         nome.Port.Cells imgs = nome.Port.NewCells();
         nome.Port.Cells pictures = nome.Port.NewCells();
         nome.Port.Cells ins = nome.Port.NewCells();
+        nome.Port.Cells mbg = nome.Port.NewCells();
         int p = 0;
+        nome.Port.CellsDrop(mkeys, 0);
         Generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
         MgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
         MgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames);
@@ -2765,7 +2881,13 @@ public static class Margin {
                 if (MgText(bcand, Props.PropContent(), cdt, cdx, cdb, v) == 1) {
                     if (MgContentRegistry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1) {
                         int el = Dom.NewElement(nodes, 0, 0, -1, 0);
+                        int bw = Cascade.CcWinner(bcand, Props.PropBackgroundImage());
                         Dom.AppendChild(nodes, 0, el);
+                        // B23: a margin box's own `background-image`.
+                        if (bw >= 0) {
+                            nome.Port.CellsPush(mbg, el);
+                            nome.Port.CellsPush(mbg, Cascadeloop.CwTextAt(cdx, cdb, Cascade.CandAt(bcand, bw, Cascade.CfSheet()), Cascade.CandAt(bcand, bw, Cascade.CfDecl())));
+                        }
                         int va = MgBoxRows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which);
                         nome.Port.CellsPush(inst, p);
                         nome.Port.CellsPush(inst, which);
@@ -2801,6 +2923,20 @@ public static class Margin {
             return 0;
         }
         MgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs);
-        return MgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins);
+        nome.Port.Cells mcimg = nome.Port.NewCells();
+        int docbg = 0;
+        // B23: the margin boxes' pictures follow the document's own
+        // background pictures, so their ids start at that count.
+        if (nome.Port.CellsLen(mbg) > 0) {
+            if (MgMarginCimg(cimg, mbg, rel, mcimg) > 0) {
+                nome.Port.Cells dbgx = nome.Port.NewCells();
+                nome.Port.Cells dbgl = nome.Port.NewCells();
+                nome.Port.Cells dbgn = nome.Port.NewCells();
+                nome.Port.Cells dpairs = nome.Port.NewCells();
+                Paintfill.PfLayerTables(dnodes, t, rows, cimg, dbgx, dbgl, dbgn);
+                docbg = Paintfill.PfBgPictures(dboxes, dbgx, dbgn, dpairs);
+            }
+        }
+        return MgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, docbg, mkeys);
     }
 }

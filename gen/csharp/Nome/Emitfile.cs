@@ -50,6 +50,65 @@ public static class Emitfile {
     public static int EfImageRow(byte[] kind, byte[] b, byte[] vector, nome.Port.Cells data, nome.Port.Cells row) {
         return Imagecodec.IcImageRow(kind, b, vector, data, row);
     }
+    internal static int EfPlainAt(nome.Port.Cells plain, int i) {
+        if ((i >= 0) && (i < nome.Port.CellsLen(plain))) {
+            return nome.Port.CellsAt(plain, i);
+        }
+        return 0;
+    }
+    internal static int EfPlainMark(byte[] t, nome.Port.Cells rows, int el, int id, nome.Port.Cells @out) {
+        if ((id >= 0) && (id < nome.Port.CellsLen(@out))) {
+            if (Usedtext.UtImagePlain(t, rows, el) == 1) {
+                nome.Port.CellsSet(@out, id, 1);
+            }
+        }
+        return 0;
+    }
+    public static int EfPlainPictures(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells paintimages, nome.Port.Cells lattice, int bgbase, int count, nome.Port.Cells @out) {
+        // B23: which of the `count` requested pictures are drawn for an
+        // element whose `image-orientation` is `none` -- 1 a picture, else
+        // 0 -- read back from the paint arenas, whose ids are the pictures'
+        // order (`ef-picture-keys`): a replaced box's image (`im-id`), every
+        // background layer down its lattice chain, and its border image,
+        // each at `bgbase` on. A page's pictures are never an element's.
+        nome.Port.CellsDrop(@out, 0);
+        int i = 0;
+        while (i < count) {
+            nome.Port.CellsPush(@out, 0);
+            i += 1;
+        }
+        if (Usedtext.UtAnyImagePlain(t, rows) == 0) {
+            return 0;
+        }
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int row = b;
+            int guard = 0;
+            EfPlainMark(t, rows, el, Dlbuild.ImId(paintimages, b), @out);
+            while ((row >= 0) && (guard < 64)) {
+                int id = Dlbuild.BiId(lattice, row);
+                if (id >= 0) {
+                    EfPlainMark(t, rows, el, bgbase + id, @out);
+                }
+                row = Dlbuild.BiAt(lattice, row, 19) - 1;
+                guard += 1;
+            }
+            b += 1;
+        }
+        int at = Borderimage.BePrefix(lattice);
+        if (at < nome.Port.CellsLen(lattice)) {
+            while ((at + Borderimage.BeStride()) < nome.Port.CellsLen(lattice)) {
+                int box = nome.Port.CellsAt(lattice, at);
+                if ((box >= 0) && (box < n)) {
+                    EfPlainMark(t, rows, Boxtree.BxAt(boxes, box, Boxtree.BfEl()), bgbase + nome.Port.CellsAt(lattice, at + 1), @out);
+                }
+                at += Borderimage.BeStride();
+            }
+        }
+        return 0;
+    }
     internal static int EfBlobHash(byte[] b, int seed) {
         int h = seed;
         int i = 0;
@@ -72,9 +131,11 @@ public static class Emitfile {
         }
         return 1;
     }
-    public static int EfImageRows(byte[][] pictures, nome.Port.Cells data, nome.Port.Cells rows) {
+    public static int EfImageRows(byte[][] pictures, nome.Port.Cells plain, nome.Port.Cells data, nome.Port.Cells rows) {
         // A hash table of first rows, collision-checked against both blobs.
         // Thus aliases share one encoded stream without quadratic scans.
+        // B23: `plain` (`ef-plain-pictures`) is part of a picture's identity:
+        // the same file under `image-orientation: none` is another row.
         int n = (pictures).Length / 3;
         int slots = (n * 2) + 1;
         nome.Port.Cells seen = nome.Port.NewCells();
@@ -91,7 +152,8 @@ public static class Emitfile {
             byte[] vector = (pictures)[(i * 3) + 2];
             int kh = EfBlobHash(kind, 1);
             int bh = EfBlobHash(b, kh);
-            int slot = EfBlobHash(vector, bh) % slots;
+            int flat = EfPlainAt(plain, i);
+            int slot = (EfBlobHash(vector, bh) + flat) % slots;
             int match = -1;
             int searching = 1;
             while (searching == 1) {
@@ -103,7 +165,7 @@ public static class Emitfile {
                     byte[] hk = (pictures)[had * 3];
                     byte[] hb = (pictures)[(had * 3) + 1];
                     byte[] hv = (pictures)[(had * 3) + 2];
-                    if (((EfBlobEq(kind, hk) == 1) && (EfBlobEq(b, hb) == 1)) && (EfBlobEq(vector, hv) == 1)) {
+                    if (((EfBlobEq(kind, hk) == 1) && (EfBlobEq(b, hb) == 1)) && ((EfBlobEq(vector, hv) == 1) && (EfPlainAt(plain, had) == flat))) {
                         match = had;
                         searching = 0;
                     } else {
@@ -112,7 +174,7 @@ public static class Emitfile {
                 }
             }
             if (match < 0) {
-                EfImageRow(kind, b, vector, data, row);
+                Imagecodec.IcImageRowPlain(kind, b, vector, flat, data, row);
                 Emitloop.EpCopy(row, rows);
             } else {
                 int j = 0;
@@ -767,16 +829,18 @@ public static class Emitfile {
     internal static int EfRasterDimension(int lu, int dpi) {
         return (int) (((((long) lu) * ((long) dpi)) + ((long) 6143)) / ((long) 6144));
     }
-    internal static int EfRasterPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, int dpi, nome.Port.Cells tags, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
+    internal static int EfRasterPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, int dpi, nome.Port.Cells boxes, byte[] t, nome.Port.Cells styles, nome.Port.Cells tags, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         nome.Port.CellsDrop(@out, 0);
         nome.Port.Cells data = nome.Port.NewCells();
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Cells keys = nome.Port.NewCells();
+        nome.Port.Cells plain = nome.Port.NewCells();
         int pagePictures = Emitloop.EpPageBgKeys(geo, keys);
         int page = 0;
         int svg = 0;
         Svgalternative.SlApply(svgprepared, paintimages, tags);
-        EfImageRows(pictures, data, rows);
+        EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, (pictures).Length / 3, plain);
+        EfImageRows(pictures, plain, data, rows);
         svg = Svgimage.SiNeeded(rows);
         int pidbase = (nome.Port.CellsLen(rows) / Pdfdl.PdImageStride()) - bgbase - pagePictures;
         while (page < pages) {
@@ -811,11 +875,12 @@ public static class Emitfile {
         }
         return nome.Port.CellsLen(@out);
     }
-    internal static int EfSvgPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, int textSetting, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
+    internal static int EfSvgPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, int textSetting, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] baseurl, nome.Port.Cells links, byte[] t, nome.Port.Cells styles, nome.Port.Cells tags, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         nome.Port.CellsDrop(@out, 0);
         nome.Port.Cells data = nome.Port.NewCells();
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Cells keys = nome.Port.NewCells();
+        nome.Port.Cells plain = nome.Port.NewCells();
         nome.Port.Cells annots = nome.Port.NewCells();
         nome.Port.Cells linkdata = nome.Port.NewCells();
         nome.Port.Cells unimap = nome.Port.NewCells();
@@ -823,7 +888,8 @@ public static class Emitfile {
         int page = 0;
         int svg = 0;
         Svgalternative.SlApply(svgprepared, paintimages, tags);
-        EfImageRows(pictures, data, rows);
+        EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, (pictures).Length / 3, plain);
+        EfImageRows(pictures, plain, data, rows);
         svg = Svgimage.SiNeeded(rows);
         EfLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, annots, linkdata, nome.Port.NewCells());
         Svgout.SoUnimap(uni, unimap);
@@ -875,10 +941,10 @@ public static class Emitfile {
     public static int EfEmitJob(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells @out, nome.Port.Cells limitBudget, nome.Port.Cells preferences, nome.Port.Cells job, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state) {
         // `ef-emit-budget` with the job's inputs (`nome.pdfjob`).
         if (EfJobSetting(job, Settings.SkOutputFormat()) == 1) {
-            return EfRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, EfJobSetting(job, Settings.SkRasterDpi()), tags, @out, limitBudget);
+            return EfRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, EfJobSetting(job, Settings.SkRasterDpi()), boxes, t, rows, tags, @out, limitBudget);
         }
         if (EfJobSetting(job, Settings.SkOutputFormat()) == 2) {
-            return EfSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, EfJobSetting(job, Settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, tags, @out, limitBudget);
+            return EfSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, EfJobSetting(job, Settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, @out, limitBudget);
         }
         Sheetplan.IpCheck(Settings.SkOf(Settings.SkMode()), Settings.SkOf(Settings.SkUp()), Tagged.StEnabled());
         nome.Port.Cells imgbytes = nome.Port.NewCells();
@@ -911,7 +977,9 @@ public static class Emitfile {
             }
         }
         Svgalternative.SlApply(svgprepared, paintimages, tags);
-        EfImageRows(pictures, imgbytes, images);
+        nome.Port.Cells plain = nome.Port.NewCells();
+        EfPlainPictures(boxes, t, rows, paintimages, lattice, bgbase, (pictures).Length / 3, plain);
+        EfImageRows(pictures, plain, imgbytes, images);
         nome.Port.Cells xform = nome.Port.NewCells();
         Pdfdl.PdTransform(job, xform);
         Emitloop.EpPagesColour(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, EfWrapOneUp(job));

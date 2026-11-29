@@ -112,7 +112,8 @@
          [text-emphasis-position "auto" "over" "under" "right" "left"]
          [hanging-punctuation "none" "first" "force-end" "allow-end" "last"]
          [hyphenate-limit-last "none" "always" "column" "page" "spread"]
-         [float-defer "none" "last"]]
+         [float-defer "none" "last"]
+         [image-orientation "from-image" "none"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -237,6 +238,9 @@
 ;; css-page-floats 5.1's two `float-defer` words (`nome.layoutbreak`).
 (defn ^:pub ^I32 kwt-hyphenate-limit-last [] (return 72))
 (defn ^:pub ^I32 kwt-float-defer [] (return 73))
+;; B23: css-images-3 `image-orientation`'s two keywords (an `<angle>` and
+;; `flip` are not read: they are `from-image` here, parking lot).
+(defn ^:pub ^I32 kwt-image-orientation [] (return 74))
 
 (defn ^I32 kw-head [^I32 table]
   (return (kw-words-at 0 (+ 1 table))))

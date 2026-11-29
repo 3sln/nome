@@ -443,25 +443,15 @@ func jgTiff32(b []byte, at int32, little int32) int32 {
 	return (hi * 65536) + lo
 }
 
-func jgExifOrientation(b []byte, at int32) int32 {
-	// The Orientation of the APP1 segment at `at`, or 0 when it is
-	// not an EXIF segment or names none.
-	if jgFits(b, at, 18) == 0 {
+func JgTiffOrientation(b []byte, tiff int32, end int32) int32 {
+	// The Orientation tag of the TIFF structure at `tiff` that ends at
+	// `end` (exclusive), or 0 when there is none. B23: also the reader
+	// of a PNG `eXIf` chunk's and a WebP `EXIF` chunk's payload, which
+	// are the same TIFF structure without the APP1 wrapper.
+	if (tiff < 0) || (end > port.BlobLen(b)) {
 		return 0
 	}
-	var n int32 = jgU16(b, at+2)
-	var end int32 = (at + 2) + n
-	var tiff int32 = at + 10
-	if jgFits(b, at+2, n) == 0 {
-		return 0
-	}
-	if (port.BlobU8(b, at+4) != 69) || (port.BlobU8(b, at+5) != 120) {
-		return 0
-	}
-	if (port.BlobU8(b, at+6) != 105) || (port.BlobU8(b, at+7) != 102) {
-		return 0
-	}
-	if (port.BlobU8(b, at+8) != 0) || (port.BlobU8(b, at+9) != 0) {
+	if (tiff + 8) > end {
 		return 0
 	}
 	var little int32 = -1
@@ -497,6 +487,56 @@ func jgExifOrientation(b []byte, at int32) int32 {
 		k += 1
 	}
 	return 0
+}
+
+func jgExifOrientation(b []byte, at int32) int32 {
+	// The Orientation of the APP1 segment at `at`, or 0 when it is
+	// not an EXIF segment or names none.
+	if jgFits(b, at, 18) == 0 {
+		return 0
+	}
+	var n int32 = jgU16(b, at+2)
+	var end int32 = (at + 2) + n
+	var tiff int32 = at + 10
+	if jgFits(b, at+2, n) == 0 {
+		return 0
+	}
+	if (port.BlobU8(b, at+4) != 69) || (port.BlobU8(b, at+5) != 120) {
+		return 0
+	}
+	if (port.BlobU8(b, at+6) != 105) || (port.BlobU8(b, at+7) != 102) {
+		return 0
+	}
+	if (port.BlobU8(b, at+8) != 0) || (port.BlobU8(b, at+9) != 0) {
+		return 0
+	}
+	return JgTiffOrientation(b, tiff, end)
+}
+
+func JgExifSegment(b []byte) int32 {
+	// B23: where the APP1 segment whose orientation `jg-orientation`
+	// reads begins (its 0xFF), or -1 when the file has none -- what an
+	// SVG page leaves out of a JPEG drawn `image-orientation: none`, so
+	// the viewer cannot turn it either.
+	var at int32 = JgStart(b)
+	var seen int32 = 0
+	for at >= 0 {
+		seen += 1
+		if seen > port.BlobLen(b) {
+			return -1
+		}
+		if jgFits(b, at, 2) == 0 {
+			return -1
+		}
+		if port.BlobU8(b, at+1) == JgApp1() {
+			var o int32 = jgExifOrientation(b, at)
+			if (o >= 1) && (o <= 8) {
+				return at
+			}
+		}
+		at = JgNext(b, at)
+	}
+	return -1
 }
 
 func JgOrientation(b []byte) int32 {

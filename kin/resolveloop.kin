@@ -6,7 +6,7 @@
             [nome.csstokens :refer [css-tokenize]]
             [nome.props :refer [prop-font-family prop-background-image]]
             [nome.cascadeloop :refer [cw-text-at cw-text-len]]
-            [nome.pagenames :refer [pn-span]]
+            [nome.pagenames :refer [pn-span pn-selectors]]
             [nome.pagectx :refer [pcx-page-item]]
             [nome.settings :refer [sk-of sk-font-sources]]
             [nome.imagebudget :refer [ib-charge]] [nome.gradientcontext :refer [gc-normalize]]
@@ -216,6 +216,8 @@
   (comment "declaration's pictures, wanted for the ROOT at `pcx-page-item`")
   (comment "keys (a page box has no element of its own; its parent is the")
   (comment "root, 5.1). Every context's, so every page has its own.")
+  (comment "B23: and every margin box's (`cw-margin-code`'s contexts 4 to 67),")
+  (comment "whose layers `mg-pass` paints in the margin tree.")
   (let [^:mut ^I32 rel -1 ^:mut ^I32 i 0 ^I32 n (quot (cells-len cpg) 7)]
     (while (and (< i (cells-len els)) (< rel 0))
       (do (let [^I32 e (cells-at els i) ^I32 up (node-at nodes (cells-at els i) (nf-parent))]
@@ -226,7 +228,7 @@
     (set i 0)
     (while (< i n)
       (do (let [^I32 raw (cells-at cpg (* i 7))]
-            (if (and (>= raw 0) (< (rem raw (pn-span)) 4))
+            (if (and (>= raw 0) (< (rem raw (pn-span)) (* (pn-selectors) 17)))
               (if (== (cells-at cpg (+ (* i 7) 1)) (prop-background-image))
                 (let [^I32 which (cells-at cpg (+ (* i 7) 2)) ^I32 decl (cells-at cpg (+ (* i 7) 3))
                       ^I32 at (cw-text-at cdx cdb which decl) ^I32 tlen (cw-text-len cdx cdb which decl)

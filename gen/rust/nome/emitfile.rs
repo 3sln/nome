@@ -3,12 +3,14 @@
 
 use crate::nome::acroform::*;
 use crate::nome::bookmark::*;
+use crate::nome::borderimage::*;
 use crate::nome::boxtree::*;
 use crate::nome::contentlist::*;
 use crate::nome::counterdata::*;
 use crate::nome::counterformat::*;
 use crate::nome::csstokens::*;
 use crate::nome::displaylist::*;
+use crate::nome::dlbuild::*;
 use crate::nome::docurl::*;
 use crate::nome::dom::*;
 use crate::nome::emitloop::*;
@@ -95,6 +97,65 @@ pub fn ef_picture_keys(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
 pub fn ef_image_row(kind: &[u8], b: &[u8], vector: &[u8], mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells) -> i32 {
     return ic_image_row(kind, b, vector, data, row);
 }
+pub(crate) fn ef_plain_at(plain: &mut crate::port::Cells, i: i32) -> i32 {
+    if (i >= 0) && (i < crate::port::cells_len(plain)) {
+        return crate::port::cells_at(plain, i);
+    }
+    return 0;
+}
+pub(crate) fn ef_plain_mark(t: &[u8], rows: &mut crate::port::Cells, el: i32, id: i32, mut out: &mut crate::port::Cells) -> i32 {
+    if (id >= 0) && (id < crate::port::cells_len(out)) {
+        if ut_image_plain(t, rows, el) == 1 {
+            crate::port::cells_set(out, id, 1);
+        }
+    }
+    return 0;
+}
+pub fn ef_plain_pictures(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, bgbase: i32, count: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // B23: which of the `count` requested pictures are drawn for an
+    // element whose `image-orientation` is `none` -- 1 a picture, else
+    // 0 -- read back from the paint arenas, whose ids are the pictures'
+    // order (`ef-picture-keys`): a replaced box's image (`im-id`), every
+    // background layer down its lattice chain, and its border image,
+    // each at `bgbase` on. A page's pictures are never an element's.
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = 0;
+    while i < count {
+        crate::port::cells_push(out, 0);
+        i += 1;
+    }
+    if ut_any_image_plain(t, rows) == 0 {
+        return 0;
+    }
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let mut row: i32 = b;
+        let mut guard: i32 = 0;
+        ef_plain_mark(t, rows, el, im_id(paintimages, b), out);
+        while (row >= 0) && (guard < 64) {
+            let id: i32 = bi_id(lattice, row);
+            if id >= 0 {
+                ef_plain_mark(t, rows, el, bgbase + id, out);
+            }
+            row = bi_at(lattice, row, 19) - 1;
+            guard += 1;
+        }
+        b += 1;
+    }
+    let mut at: i32 = be_prefix(lattice);
+    if at < crate::port::cells_len(lattice) {
+        while (at + be_stride()) < crate::port::cells_len(lattice) {
+            let r#box: i32 = crate::port::cells_at(lattice, at);
+            if (r#box >= 0) && (r#box < n) {
+                ef_plain_mark(t, rows, bx_at(boxes, r#box, bf_el()), bgbase + crate::port::cells_at(lattice, at + 1), out);
+            }
+            at += be_stride();
+        }
+    }
+    return 0;
+}
 pub(crate) fn ef_blob_hash(b: &[u8], seed: i32) -> i32 {
     let mut h: i32 = seed;
     let mut i: i32 = 0;
@@ -117,9 +178,11 @@ pub(crate) fn ef_blob_eq(a: &[u8], b: &[u8]) -> i32 {
     }
     return 1;
 }
-pub fn ef_image_rows(pictures: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+pub fn ef_image_rows(pictures: &[&[u8]], plain: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     // A hash table of first rows, collision-checked against both blobs.
     // Thus aliases share one encoded stream without quadratic scans.
+    // B23: `plain` (`ef-plain-pictures`) is part of a picture's identity:
+    // the same file under `image-orientation: none` is another row.
     let n: i32 = ((pictures).len() as i32) / 3;
     let slots: i32 = (n * 2) + 1;
     let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -136,7 +199,8 @@ pub fn ef_image_rows(pictures: &[&[u8]], mut data: &mut crate::port::Cells, mut 
         let vector: &[u8] = (pictures)[((i * 3) + 2) as usize];
         let kh: i32 = ef_blob_hash(kind, 1);
         let bh: i32 = ef_blob_hash(b, kh);
-        let mut slot: i32 = ef_blob_hash(vector, bh) % slots;
+        let flat: i32 = ef_plain_at(plain, i);
+        let mut slot: i32 = (ef_blob_hash(vector, bh) + flat) % slots;
         let mut r#match: i32 = -1;
         let mut searching: i32 = 1;
         while searching == 1 {
@@ -148,7 +212,7 @@ pub fn ef_image_rows(pictures: &[&[u8]], mut data: &mut crate::port::Cells, mut 
                 let hk: &[u8] = (pictures)[(had * 3) as usize];
                 let hb: &[u8] = (pictures)[((had * 3) + 1) as usize];
                 let hv: &[u8] = (pictures)[((had * 3) + 2) as usize];
-                if ((ef_blob_eq(kind, hk) == 1) && (ef_blob_eq(b, hb) == 1)) && (ef_blob_eq(vector, hv) == 1) {
+                if ((ef_blob_eq(kind, hk) == 1) && (ef_blob_eq(b, hb) == 1)) && ((ef_blob_eq(vector, hv) == 1) && (ef_plain_at(plain, had) == flat)) {
                     r#match = had;
                     searching = 0;
                 } else {
@@ -157,7 +221,7 @@ pub fn ef_image_rows(pictures: &[&[u8]], mut data: &mut crate::port::Cells, mut 
             }
         }
         if r#match < 0 {
-            ef_image_row(kind, b, vector, data, row);
+            ic_image_row_plain(kind, b, vector, flat, data, row);
             ep_copy(row, rows);
         } else {
             let mut j: i32 = 0;
@@ -812,16 +876,18 @@ pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port:
 pub(crate) fn ef_raster_dimension(lu: i32, dpi: i32) -> i32 {
     return ((((lu as i64) * (dpi as i64)) + (6143 as i64)) / (6144 as i64)) as i32;
 }
-pub(crate) fn ef_raster_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], dpi: i32, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ef_raster_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], dpi: i32, boxes: &mut crate::port::Cells, t: &[u8], styles: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plain: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let page_pictures: i32 = ep_page_bg_keys(geo, keys);
     let mut page: i32 = 0;
     let mut svg: i32 = 0;
     sl_apply(svgprepared, paintimages, tags);
-    ef_image_rows(pictures, data, rows);
+    ef_plain_pictures(boxes, t, styles, paintimages, lattice, bgbase, ((pictures).len() as i32) / 3, plain);
+    ef_image_rows(pictures, plain, data, rows);
     svg = si_needed(rows);
     let pidbase: i32 = (crate::port::cells_len(rows) / pd_image_stride()) - bgbase - page_pictures;
     while page < pages {
@@ -856,11 +922,12 @@ pub(crate) fn ef_raster_pages(steps: &mut crate::port::Cells, colours: &mut crat
     }
     return crate::port::cells_len(out);
 }
-pub(crate) fn ef_svg_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, text_setting: i32, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ef_svg_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, text_setting: i32, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, t: &[u8], styles: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plain: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let annots: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let linkdata: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let unimap: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -868,7 +935,8 @@ pub(crate) fn ef_svg_pages(steps: &mut crate::port::Cells, colours: &mut crate::
     let mut page: i32 = 0;
     let mut svg: i32 = 0;
     sl_apply(svgprepared, paintimages, tags);
-    ef_image_rows(pictures, data, rows);
+    ef_plain_pictures(boxes, t, styles, paintimages, lattice, bgbase, ((pictures).len() as i32) / 3, plain);
+    ef_image_rows(pictures, plain, data, rows);
     svg = si_needed(rows);
     ef_links(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, annots, linkdata, &mut crate::port::Cells::new());
     so_unimap(uni, unimap);
@@ -920,10 +988,10 @@ pub fn ef_emit_budget(steps: &mut crate::port::Cells, colours: &mut crate::port:
 pub fn ef_emit_job(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells) -> i32 {
     // `ef-emit-budget` with the job's inputs (`nome.pdfjob`).
     if ef_job_setting(job, sk_output_format()) == 1 {
-        return ef_raster_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), tags, out, limit_budget);
+        return ef_raster_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), boxes, t, rows, tags, out, limit_budget);
     }
     if ef_job_setting(job, sk_output_format()) == 2 {
-        return ef_svg_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, ef_job_setting(job, sk_svg_text()), boxes, nodes, attrs, text, baseurl, links, tags, out, limit_budget);
+        return ef_svg_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, ef_job_setting(job, sk_svg_text()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, out, limit_budget);
     }
     ip_check(sk_of(sk_mode()), sk_of(sk_up()), st_enabled());
     let imgbytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -956,7 +1024,9 @@ pub fn ef_emit_job(steps: &mut crate::port::Cells, colours: &mut crate::port::Ce
         }
     }
     sl_apply(svgprepared, paintimages, tags);
-    ef_image_rows(pictures, imgbytes, images);
+    let plain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ef_plain_pictures(boxes, t, rows, paintimages, lattice, bgbase, ((pictures).len() as i32) / 3, plain);
+    ef_image_rows(pictures, plain, imgbytes, images);
     let xform: &mut crate::port::Cells = &mut crate::port::Cells::new();
     pd_transform(job, xform);
     ep_pages_colour(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, xform, psheet, ef_wrap_one_up(job));

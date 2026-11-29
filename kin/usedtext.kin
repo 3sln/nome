@@ -32,7 +32,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
-            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -99,7 +99,7 @@
                                   kwt-text-autospace kwt-text-spacing-trim
                                   kwt-ruby-position kwt-ruby-align kwt-ruby-overhang
                                   kwt-text-emphasis-style kwt-text-emphasis-position kwt-hanging-punctuation
-                                  kwt-hyphenate-limit-last kwt-float-defer
+                                  kwt-hyphenate-limit-last kwt-float-defer kwt-image-orientation
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
@@ -413,8 +413,11 @@
 ;; (`nome.blocklayout`'s page floats).
 (defn ^:pub ^I32 us-hyphenate-limit-last [] (return 204))
 (defn ^:pub ^I32 us-float-defer [] (return 205))
-(defn ^:pub ^I32 ut-extra-count [] (return 73))
+;; B23: css-images-3 `image-orientation` (`ut-image-plain`).
+(defn ^:pub ^I32 us-image-orientation [] (return 206))
+(defn ^:pub ^I32 ut-extra-count [] (return 74))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
+  (if (== field 73) (return (prop-image-orientation)))
   (if (== field 64) (return (prop-ruby-position)))
   (if (== field 65) (return (prop-ruby-align)))
   (if (== field 66) (return (prop-ruby-overhang)))
@@ -503,6 +506,7 @@
   (if (== prop (prop-hanging-punctuation)) (return 70))
   (if (== prop (prop-hyphenate-limit-last)) (return 71))
   (if (== prop (prop-float-defer)) (return 72))
+  (if (== prop (prop-image-orientation)) (return 73))
   (if (== prop (prop-text-autospace)) (return 62))
   (if (== prop (prop-text-spacing-trim)) (return 63))
   (if (== prop (prop-quotes)) (return 57))
@@ -2268,3 +2272,22 @@
      (if (== slot (us-mix-blend-mode)) (if (> (ut-blend-mode t rows el) 0) (return 1)))
      (if (== slot (us-isolation)) (if (== (ut-isolation t rows el) 1) (return 1)))
      (set at (+ at 5)))))) (return 0))
+
+(defn ^:pub ^I32 ut-image-plain [^Blob t ^Cells rows ^I32 el]
+  (comment "B23: 1 when the element's `image-orientation` is `none` --")
+  (comment "css-images-3: `the image is oriented as encoded`, its EXIF")
+  (comment "orientation ignored, for its content and decorative images alike.")
+  (comment "`from-image` (the initial value, inherited), a node with no row,")
+  (comment "and an `<angle>` or `flip` (not read here) answer 0.")
+  (if (< el 0) (return 0))
+  (if (== (ut-word t rows el (us-image-orientation) (kwt-image-orientation)) 1) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ut-any-image-plain [^Blob t ^Cells rows]
+  (comment "B23: 0 when no element has an `image-orientation` row at all, so")
+  (comment "emission need not ask each picture's element (`ut-image-plain`).")
+  (let [^I32 n (cells-len rows)]
+    (if (< n 3) (return 0))
+    (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+    (if (== (ut-sparse-count rows (us-image-orientation)) 0) (return 0)))
+  (return 1))

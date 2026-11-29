@@ -14,7 +14,11 @@
   [nome.pdfdl :refer [pd-image-stride pd-kind-svg-source pd-kind-jpeg pd-kind-jpx pd-kind-decoded pd-png-decode]]
   [nome.gif :refer [gf-ok gf-first-frame gf-palette gf-canvas-width gf-canvas-height]]
   [nome.jp2 :refer [jx-ok jx-status jx-width jx-height jx-channels jx-depth jx-opacity]]
-  [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
+  [nome.exif :refer [ex-orientation ex-turned ex-stored-x ex-stored-y]]
+  [nome.filterraster :refer [fr-decode fr-pixel]]
+  [nome.filtermath :refer [fm-component]]
+  [nome.shadowvalue :refer [sv-alpha]]
+  [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or]]))
 ;; B6: A GIF is decoded (SPEC 2.3: everything but JPEG and JPEG 2000 is
 ;; decoded and re-encoded): its first frame on its canvas as one palette index
 ;; a pixel, deflated, under an `[/Indexed /DeviceRGB hival lookup]` space, and
@@ -73,7 +77,7 @@
   (while (< j (blob-len b)) (do (cells-push data (blob-u8 b j)) (set j (+ j 1)))))
  (return 1))
 (defn
- ^:pub ^I32 ic-image-row
+ ^I32 ic-image-row-stored
  [^Blob kind ^Blob b ^Blob vector ^:mut ^Cells data ^:mut ^Cells row]
  (cells-drop row 0)
  (let [^:mut ^I32 i 0] (while (< i (pd-image-stride)) (do (cells-push row 0) (set i (+ i 1)))))
@@ -213,3 +217,80 @@
        (cells-set row 9 n)
        (while (< p n) (do (cells-push data (blob-u8 b (+ (+ at 8) p))) (set p (+ p 1))))))))))
  (return 0))
+
+;; B23: `image-orientation` (css-images-3). A JPEG keeps passing through whole
+;; (SPEC 2.3) and its orientation is cell 12, turned in a Form by
+;; `pi-oriented` (B6); under `none` the cell is 0 -- `as encoded, whatever the
+;; file says` -- which draws it untouched in PDF and tells an SVG page to
+;; leave its EXIF segment out. Every other picture is decoded and re-encoded
+;; anyway, so a PNG's `eXIf` or a WebP's `EXIF` orientation is applied to the
+;; SAMPLES: the row is the displayed picture, 8-bit RGB with an 8-bit mask
+;; when any pixel is not opaque, and PDF, PNG and SVG output need nothing
+;; more. A picture too large for `fr-decode` keeps its stored orientation.
+
+(defn ^I32 ic-orient-samples [^Cells src ^Cells sdata ^I32 o ^:mut ^Cells data ^:mut ^Cells row]
+  (comment "Re-encode the decoded row `src` (its streams in `sdata`) turned")
+  (comment "by orientation `o` into `row`, its streams appended to `data`.")
+  (comment "Answers 0, or -1 when the samples could not be decoded.")
+  (let [^Cells raw (new-cells) ^Cells alpha (new-cells) ^Cells info (new-cells)
+        ^I32 sw (cells-at src 2) ^I32 sh (cells-at src 3)
+        ^:mut ^I32 w sw ^:mut ^I32 h sh
+        ^Cells rgb (new-cells) ^Cells opacity (new-cells) ^Cells rgbz (new-cells) ^Cells alphaz (new-cells)
+        ^Cells tmp (new-cells) ^Cells state (new-cells) ^Cells head (new-cells) ^Cells prev (new-cells)
+        ^Cells best (new-cells) ^Cells tokens (new-cells)
+        ^:mut ^I32 hasalpha 0 ^:mut ^I32 y 0]
+    (if (< (fr-decode 0 sdata src raw alpha info) 0) (return -1))
+    (if (== (ex-turned o) 1) (do (set w sh) (set h sw)))
+    (while (< y h)
+      (let [^:mut ^I32 x 0]
+        (while (< x w)
+          (let [^I32 word (fr-pixel 0 sdata src raw alpha info
+                                    (ex-stored-x o x y sw) (ex-stored-y o x y sh) 0)
+                ^I32 a (sv-alpha word)]
+            (cells-push rgb (fm-component word 0)) (cells-push rgb (fm-component word 1))
+            (cells-push rgb (fm-component word 2)) (cells-push opacity a)
+            (if (!= a 255) (set hasalpha 1))
+            (set x (+ x 1))))
+        (set y (+ y 1))))
+    (dz-zlib rgb rgbz tmp state head prev best tokens)
+    (cells-drop row 0)
+    (let [^:mut ^I32 i 0] (while (< i (pd-image-stride)) (do (cells-push row 0) (set i (+ i 1)))))
+    (cells-set row 0 (cells-len data))
+    (cells-set row 1 (cells-len rgbz))
+    (cells-set row 2 w)
+    (cells-set row 3 h)
+    (cells-set row 4 3)
+    (cells-set row 6 (pd-kind-decoded))
+    (cells-set row 7 8)
+    (sa-copy rgbz 0 (cells-len rgbz) data)
+    (if (== hasalpha 1)
+      (do (dz-zlib opacity alphaz tmp state head prev best tokens)
+          (cells-set row 10 (cells-len data))
+          (cells-set row 11 (cells-len alphaz))
+          (cells-set row 12 8)
+          (sa-copy alphaz 0 (cells-len alphaz) data)))
+    (return 0)))
+
+(defn ^:pub ^I32 ic-image-row-plain [^Blob kind ^Blob b ^Blob vector ^I32 plain ^:mut ^Cells data ^:mut ^Cells row]
+  (comment "`ic-image-row` for an element whose `image-orientation` is `none`")
+  (comment "when `plain` is 1 (B23): the picture as encoded.")
+  (if (> (blob-len vector) 0) (return (ic-image-row-stored kind b vector data row)))
+  (let [^I32 o (ex-orientation b)]
+    (if (== o 1) (return (ic-image-row-stored kind b vector data row)))
+    (if (== (kw-index kind 0 (blob-len kind) (kwt-image-kind)) 0)
+      (let [^I32 got (ic-image-row-stored kind b vector data row)]
+        (if (== plain 1) (cells-set row 12 0))
+        (return got)))
+    (if (== plain 1) (return (ic-image-row-stored kind b vector data row)))
+    (let [^Cells sdata (new-cells) ^Cells src (new-cells)
+          ^I32 stored (ic-image-row-stored kind b vector sdata src)]
+      (if (or (<= (cells-at src 1) 0) (and (!= (cells-at src 6) (pd-kind-decoded)) (!= (cells-at src 6) 1)))
+        (return (ic-image-row-stored kind b vector data row)))
+      (if (< (ic-orient-samples src sdata o data row) 0)
+        (return (ic-image-row-stored kind b vector data row)))
+      (return stored))))
+
+(defn ^:pub ^I32 ic-image-row [^Blob kind ^Blob b ^Blob vector ^:mut ^Cells data ^:mut ^Cells row]
+  (comment "The PDF image row of a picture, its streams appended to `data`,")
+  (comment "turned by its EXIF orientation (`from-image`, the initial value).")
+  (return (ic-image-row-plain kind b vector 0 data row)))

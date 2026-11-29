@@ -417,6 +417,27 @@
     (if (and (== kind 0) (>= orient 5) (<= orient 8)) (set which (- 1 axis)))
     (return (cells-at rows (+ base 2 which)))))
 
+(defn ^I32 so-exif-at [^Cells data ^I32 from ^I32 n ^I32 want]
+  (comment "B23: in the JPEG at `from` (`n` bytes), where its EXIF APP1")
+  (comment "segment begins (want 0) or how long it is with its marker (1);")
+  (comment "-1 when there is none before the scan.")
+  (let [^:mut ^I32 at (+ from 2) ^I32 end (+ from n)]
+    (while (<= (+ at 4) end)
+      (let [^I32 m (cells-at data (+ at 1))
+            ^I32 size (+ (* (cells-at data (+ at 2)) 256) (cells-at data (+ at 3)))]
+        (if (!= (cells-at data at) 255) (return -1))
+        (if (or (== m 218) (== m 217)) (return -1))
+        (if (< size 2) (return -1))
+        (if (and (and (== m 225) (>= size 8)) (<= (+ at 10) end))
+          (if (and (and (== (cells-at data (+ at 4)) 69) (== (cells-at data (+ at 5)) 120))
+                   (and (and (== (cells-at data (+ at 6)) 105) (== (cells-at data (+ at 7)) 102))
+                        (and (== (cells-at data (+ at 8)) 0) (== (cells-at data (+ at 9)) 0))))
+            (do (if (> (+ (+ at size) 2) end) (return -1))
+                (if (== want 0) (return at))
+                (return (+ size 2)))))
+        (set at (+ (+ at size) 2))))
+    (return -1)))
+
 (defn ^I32 so-png-image [^I32 id ^Cells data ^Cells rows ^:mut ^Cells out]
   (comment "Decoded samples, as `fr-pixel` reads them for the raster")
   (comment "backend, re-encoded as straight RGBA PNG and base64.")
@@ -454,10 +475,16 @@
     (if (== mode 1) (sw-write out (sw-crisp)))
     (if (== mode 2) (sw-write out (sw-smooth)))
     (if (== kind 0)
-      (let [^Cells file (new-cells)]
+      (let [^Cells file (new-cells) ^I32 skip (so-exif-at data from n 0)]
         (sw-write out (sw-href-jpeg))
-        (cells-append file data from n)
-        (encode out file 0 n))
+        (comment "B23: a JPEG drawn `image-orientation: none` (cell 12 is 0)")
+        (comment "goes without its EXIF segment, or the viewer would turn it.")
+        (if (and (== (cells-at rows (+ base 12)) 0) (>= skip 0))
+          (let [^I32 span (so-exif-at data from n 1)]
+            (cells-append file data from (- skip from))
+            (cells-append file data (+ skip span) (- (+ from n) (+ skip span))))
+          (cells-append file data from n))
+        (encode out file 0 (cells-len file)))
       (do (sw-write out (sw-href-png))
           (if (< (so-png-image id data rows out) 0) (return -1))))
     (sw-write out (sw-def-end))

@@ -627,6 +627,41 @@ func soImageSize(rows *port.Cells, id int32, axis int32) int32 {
 	return rowsV[base+2+which]
 }
 
+func soExifAt(data *port.Cells, from int32, n int32, want int32) int32 {
+	dataV := data.V
+	// B23: in the JPEG at `from` (`n` bytes), where its EXIF APP1
+	// segment begins (want 0) or how long it is with its marker (1);
+	// -1 when there is none before the scan.
+	var at int32 = from + 2
+	var end int32 = from + n
+	for (at + 4) <= end {
+		var m int32 = dataV[at+1]
+		var size int32 = (dataV[at+2] * 256) + dataV[at+3]
+		if dataV[at] != 255 {
+			return -1
+		}
+		if (m == 218) || (m == 217) {
+			return -1
+		}
+		if size < 2 {
+			return -1
+		}
+		if ((m == 225) && (size >= 8)) && ((at + 10) <= end) {
+			if ((dataV[at+4] == 69) && (dataV[at+5] == 120)) && (((dataV[at+6] == 105) && (dataV[at+7] == 102)) && ((dataV[at+8] == 0) && (dataV[at+9] == 0))) {
+				if ((at + size) + 2) > end {
+					return -1
+				}
+				if want == 0 {
+					return at
+				}
+				return size + 2
+			}
+		}
+		at = (at + size) + 2
+	}
+	return -1
+}
+
 func soPngImage(id int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
 	rowsV := rows.V
 	// Decoded samples, as `fr-pixel` reads them for the raster
@@ -700,9 +735,18 @@ func soImageDef(id int32, data *port.Cells, rows *port.Cells, imgs *port.Cells, 
 	}
 	if kind == 0 {
 		var file *port.Cells = port.NewCells()
+		var skip int32 = soExifAt(data, from, n, 0)
 		svgwords.SwWrite(out, svgwords.SwHrefJpeg())
-		port.CellsAppend(file, data, from, n)
-		base64.Encode(out, file, 0, n)
+		// B23: a JPEG drawn `image-orientation: none` (cell 12 is 0)
+		// goes without its EXIF segment, or the viewer would turn it.
+		if (rowsV[base+12] == 0) && (skip >= 0) {
+			var span int32 = soExifAt(data, from, n, 1)
+			port.CellsAppend(file, data, from, skip-from)
+			port.CellsAppend(file, data, skip+span, (from+n)-(skip+span))
+		} else {
+			port.CellsAppend(file, data, from, n)
+		}
+		base64.Encode(out, file, 0, port.CellsLen(file))
 	} else {
 		svgwords.SwWrite(out, svgwords.SwHrefPng())
 		if soPngImage(id, data, rows, out) < 0 {

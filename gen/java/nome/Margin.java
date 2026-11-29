@@ -2060,7 +2060,101 @@ public final class Margin {
         }
         return 0;
     }
-    public static int mgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs, nome.Port.Cells pictures, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh, nome.Port.Cells ins) {
+    public static int mgMarginCimg(nome.Port.Cells cimg, nome.Port.Cells mbg, int rel, nome.Port.Cells out) {
+        // B23: the margin tree's `cimg` -- the document's rows for the root
+        // at a margin box's `background-image` declaration's `pcx-page-item`
+        // keys (`rs-page-plan`), re-keyed to the margin box's node and the
+        // item, with a vector picture's intrinsic row. `mbg` is two cells a
+        // margin box with such a declaration: its node and the text offset.
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.Cells meta = nome.Port.newCells();
+        int n = Paintfill.pfCimgCount(cimg);
+        int i = 0;
+        while (i < nome.Port.cellsLen(mbg)) {
+            int el = nome.Port.cellsAt(mbg, i);
+            int lo = Pagectx.pcxPageItem(nome.Port.cellsAt(mbg, i + 1), 0);
+            int r = 0;
+            while (r < n) {
+                int c = r * Paintfill.pfCimgStride();
+                int item = nome.Port.cellsAt(cimg, c + 2);
+                if (((nome.Port.cellsAt(cimg, c) == rel) && (nome.Port.cellsAt(cimg, c + 1) == Props.propBackgroundImage())) && (((item >= lo) && (item < (lo + 64))) && (nome.Port.cellsAt(cimg, c + 3) == 0))) {
+                    int row = nome.Port.cellsLen(out) / Paintfill.pfCimgStride();
+                    int found = Imagemeta.imFind(cimg, Imagemeta.imCssMagic(), r);
+                    nome.Port.cellsPush(out, el);
+                    nome.Port.cellsPush(out, Props.propBackgroundImage());
+                    nome.Port.cellsPush(out, item - lo);
+                    nome.Port.cellsPush(out, 0);
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(cimg, c + 4));
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(cimg, c + 5));
+                    if (found >= 0) {
+                        nome.Port.cellsPush(meta, row);
+                        Imagemeta.imCopy(cimg, found, 4, meta);
+                    }
+                }
+                r += 1;
+            }
+            i += 2;
+        }
+        Imagemeta.imClose(out, Imagemeta.imCssMagic(), meta);
+        return Paintfill.pfCimgCount(out);
+    }
+    public static int mgMarginIds(nome.Port.Cells boxes, nome.Port.Cells bgx, nome.Port.Cells bgn, nome.Port.Cells mbg, int rel, int docbg, nome.Port.Cells lattice, nome.Port.Cells mkeys) {
+        // B23: the margin lattice's picture ids made the emitted ones. Each
+        // layer's picture is the root's at its declaration's `pcx-page-item`
+        // key; `mkeys` gets each key once (two cells: the root, the item),
+        // which the projection puts FIRST in the page image section, so
+        // emission asks for them right after the document's own background
+        // pictures (`ep-page-bg-keys`): key k is picture `docbg + k`.
+        nome.Port.Cells pairs = nome.Port.newCells();
+        nome.Port.Cells index = nome.Port.newCells();
+        int n = Paintfill.pfBgPictures(boxes, bgx, bgn, pairs);
+        int i = 0;
+        while (i < n) {
+            int el = nome.Port.cellsAt(pairs, i * 2);
+            int k = nome.Port.cellsAt(pairs, (i * 2) + 1);
+            int at = -1;
+            int j = 0;
+            int hit = -1;
+            while (j < nome.Port.cellsLen(mbg)) {
+                if (nome.Port.cellsAt(mbg, j) == el) {
+                    at = nome.Port.cellsAt(mbg, j + 1);
+                }
+                j += 2;
+            }
+            if ((at >= 0) && (k >= 0)) {
+                int item = Pagectx.pcxPageItem(at, k);
+                j = 0;
+                while (j < nome.Port.cellsLen(mkeys)) {
+                    if ((hit < 0) && ((nome.Port.cellsAt(mkeys, j) == rel) && (nome.Port.cellsAt(mkeys, j + 1) == item))) {
+                        hit = j / 2;
+                    }
+                    j += 2;
+                }
+                if (hit < 0) {
+                    hit = nome.Port.cellsLen(mkeys) / 2;
+                    nome.Port.cellsPush(mkeys, rel);
+                    nome.Port.cellsPush(mkeys, item);
+                }
+            }
+            nome.Port.cellsPush(index, hit);
+            i += 1;
+        }
+        int count = Borderimage.bePrefix(lattice) / Dlbuild.biStride();
+        int r = 0;
+        while (r < count) {
+            int id = nome.Port.cellsAt(lattice, r * Dlbuild.biStride());
+            if ((id >= 0) && (id < n)) {
+                if (nome.Port.cellsAt(index, id) >= 0) {
+                    nome.Port.cellsSet(lattice, r * Dlbuild.biStride(), docbg + nome.Port.cellsAt(index, id));
+                } else {
+                    nome.Port.cellsSet(lattice, r * Dlbuild.biStride(), -1);
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    public static int mgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs, nome.Port.Cells pictures, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh, nome.Port.Cells ins, nome.Port.Cells mcimg, nome.Port.Cells mbg, int rel, int docbg, nome.Port.Cells mkeys) {
         // The synthetic document built, laid out and painted: see
         // `mg-pass`. Answers how many margin boxes it drew.
         byte[] tb = nome.Port.bytesBlob(mt);
@@ -2263,8 +2357,18 @@ public final class Margin {
         nome.Port.Cells owners = nome.Port.newCells();
         nome.Port.Cells path = nome.Port.newCells();
         nome.Port.Cells quad = nome.Port.newCells();
+        nome.Port.Cells mbgx = nome.Port.newCells();
+        nome.Port.Cells mbgl = nome.Port.newCells();
+        nome.Port.Cells mbgn = nome.Port.newCells();
         int pg = 0;
-        Emitloop.epPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, nome.Port.newCells(), nome.Port.newCells(), placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh);
+        // B23: the margin boxes' background layers, from `mg-margin-cimg`.
+        if (Paintfill.pfCimgCount(mcimg) > 0) {
+            Paintfill.pfLayerTables(nodes, tb, mrows, mcimg, mbgx, mbgl, mbgn);
+        }
+        Emitloop.epPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, mbgx, mbgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh);
+        if (nome.Port.cellsLen(mbgn) > 0) {
+            mgMarginIds(boxes, mbgx, mbgn, mbg, rel, docbg, lattice, mkeys);
+        }
         int ib = 0;
         while (ib < Boxtree.bxCount(boxes)) {
             int ce = Boxtree.bxAt(boxes, ib, Boxtree.bfEl());
@@ -2659,14 +2763,24 @@ public final class Margin {
                             // fixed then the image is positioned relative to the
                             // page box including its margins (i.e. the background
                             // positioning area is the page's margin box)`.
+                            // B23: otherwise its padding box (background-origin's
+                            // initial `padding-box`), now that the page box has
+                            // padding (css-page-3 3): the page area grown by each
+                            // side's inset less its border.
                             int fixed = mgLayerFixed(attach, k, item);
-                            int qw = aw;
-                            int qh = ah;
-                            int qx = 0;
-                            int qy = 0;
+                            int pw = mgGeo(geo, prog, p, 0);
+                            int ph = mgGeo(geo, prog, p, 1);
+                            int pt = Cascadeloop.cwPageInset(pcand, cdt, cdx, cdb, 0, pw, ph, root, vw, vh) - Cascadeloop.cwPageBorder(pcand, cdt, cdx, cdb, 0, root, vw, vh);
+                            int pr = Cascadeloop.cwPageInset(pcand, cdt, cdx, cdb, 1, pw, ph, root, vw, vh) - Cascadeloop.cwPageBorder(pcand, cdt, cdx, cdb, 1, root, vw, vh);
+                            int pb = Cascadeloop.cwPageInset(pcand, cdt, cdx, cdb, 2, pw, ph, root, vw, vh) - Cascadeloop.cwPageBorder(pcand, cdt, cdx, cdb, 2, root, vw, vh);
+                            int pl = Cascadeloop.cwPageInset(pcand, cdt, cdx, cdb, 3, pw, ph, root, vw, vh) - Cascadeloop.cwPageBorder(pcand, cdt, cdx, cdb, 3, root, vw, vh);
+                            int qw = (aw + pl) + pr;
+                            int qh = (ah + pt) + pb;
+                            int qx = 0 - pl;
+                            int qy = 0 - pt;
                             if (fixed == 1) {
-                                qw = mgGeo(geo, prog, p, 0);
-                                qh = mgGeo(geo, prog, p, 1);
+                                qw = pw;
+                                qh = ph;
                                 qx = 0 - mgGeo(geo, prog, p, 5);
                                 qy = 0 - mgGeo(geo, prog, p, 2);
                             }
@@ -2695,7 +2809,7 @@ public final class Margin {
         }
         return nome.Port.cellsLen(out) / Pagectx.pcxPageBgiStride();
     }
-    public static int mgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
+    public static int mgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, nome.Port.Cells cimg, nome.Port.Cells mkeys) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
@@ -2736,7 +2850,9 @@ public final class Margin {
         nome.Port.Cells imgs = nome.Port.newCells();
         nome.Port.Cells pictures = nome.Port.newCells();
         nome.Port.Cells ins = nome.Port.newCells();
+        nome.Port.Cells mbg = nome.Port.newCells();
         int p = 0;
+        nome.Port.cellsDrop(mkeys, 0);
         Generated.gnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
         mgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
         mgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames);
@@ -2765,7 +2881,13 @@ public final class Margin {
                 if (mgText(bcand, Props.propContent(), cdt, cdx, cdb, v) == 1) {
                     if (mgContentRegistry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1) {
                         int el = Dom.newElement(nodes, 0, 0, -1, 0);
+                        int bw = Cascade.ccWinner(bcand, Props.propBackgroundImage());
                         Dom.appendChild(nodes, 0, el);
+                        // B23: a margin box's own `background-image`.
+                        if (bw >= 0) {
+                            nome.Port.cellsPush(mbg, el);
+                            nome.Port.cellsPush(mbg, Cascadeloop.cwTextAt(cdx, cdb, Cascade.candAt(bcand, bw, Cascade.cfSheet()), Cascade.candAt(bcand, bw, Cascade.cfDecl())));
+                        }
                         int va = mgBoxRows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which);
                         nome.Port.cellsPush(inst, p);
                         nome.Port.cellsPush(inst, which);
@@ -2801,6 +2923,20 @@ public final class Margin {
             return 0;
         }
         mgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs);
-        return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins);
+        nome.Port.Cells mcimg = nome.Port.newCells();
+        int docbg = 0;
+        // B23: the margin boxes' pictures follow the document's own
+        // background pictures, so their ids start at that count.
+        if (nome.Port.cellsLen(mbg) > 0) {
+            if (mgMarginCimg(cimg, mbg, rel, mcimg) > 0) {
+                nome.Port.Cells dbgx = nome.Port.newCells();
+                nome.Port.Cells dbgl = nome.Port.newCells();
+                nome.Port.Cells dbgn = nome.Port.newCells();
+                nome.Port.Cells dpairs = nome.Port.newCells();
+                Paintfill.pfLayerTables(dnodes, t, rows, cimg, dbgx, dbgl, dbgn);
+                docbg = Paintfill.pfBgPictures(dboxes, dbgx, dbgn, dpairs);
+            }
+        }
+        return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, docbg, mkeys);
     }
 }

@@ -1144,8 +1144,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// every reader of a page's geometry already holds (`ep-page-tape`).
 	var mtape *port.Cells = port.NewCells()
 	var psheet *port.Cells = port.NewCells()
+	var mkeys *port.Cells = port.NewCells()
 	footpayload.FpdFrameView(geo, pframes, pview)
-	margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh)
+	margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys)
 	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())
 	// P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
 	// first, because the page background's painting area IS the
@@ -1166,8 +1167,36 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	// AND THEIR IMAGES (CD29), a section of their own after them.
 	var pbi *port.Cells = port.NewCells()
+	var pbm *port.Cells = port.NewCells()
 	var bii int32 = 0
+	var mki int32 = 0
 	margin.MgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, round.RdProjectionProgression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi)
+	// B23: the margin boxes' pictures' keys FIRST, as rows of no page
+	// (-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).
+	for mki < port.CellsLen(mkeys) {
+		var z int32 = 3
+		port.CellsPush(pbm, -1)
+		port.CellsPush(pbm, port.CellsAt(mkeys, mki))
+		port.CellsPush(pbm, port.CellsAt(mkeys, mki+1))
+		for z < pagectx.PcxPageBgiStride() {
+			port.CellsPush(pbm, 0)
+			z += 1
+		}
+		mki += 2
+	}
+	if port.CellsLen(pbm) > 0 {
+		var pbj int32 = 0
+		for pbj < port.CellsLen(pbi) {
+			port.CellsPush(pbm, port.CellsAt(pbi, pbj))
+			pbj += 1
+		}
+		port.CellsDrop(pbi, 0)
+		pbj = 0
+		for pbj < port.CellsLen(pbm) {
+			port.CellsPush(pbi, port.CellsAt(pbm, pbj))
+			pbj += 1
+		}
+	}
 	pjBleedRects(pbi, psheet, pagectx.PcxPageBgiStride(), 0, 3)
 	if port.CellsLen(pbi) > 0 {
 		port.CellsPush(geo, pagectx.PcxPageBgiMarker())

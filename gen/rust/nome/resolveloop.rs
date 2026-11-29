@@ -430,6 +430,8 @@ pub(crate) fn rs_page_plan(nodes: &mut crate::port::Cells, els: &mut crate::port
     // declaration's pictures, wanted for the ROOT at `pcx-page-item`
     // keys (a page box has no element of its own; its parent is the
     // root, 5.1). Every context's, so every page has its own.
+    // B23: and every margin box's (`cw-margin-code`'s contexts 4 to 67),
+    // whose layers `mg-pass` paints in the margin tree.
     let mut rel: i32 = -1;
     let mut i: i32 = 0;
     let n: i32 = crate::port::cells_len(cpg) / 7;
@@ -447,7 +449,7 @@ pub(crate) fn rs_page_plan(nodes: &mut crate::port::Cells, els: &mut crate::port
     i = 0;
     while i < n {
         let raw: i32 = crate::port::cells_at(cpg, i * 7);
-        if (raw >= 0) && ((raw % pn_span()) < 4) {
+        if (raw >= 0) && ((raw % pn_span()) < (pn_selectors() * 17)) {
             if crate::port::cells_at(cpg, (i * 7) + 1) == prop_background_image() {
                 let which: i32 = crate::port::cells_at(cpg, (i * 7) + 2);
                 let decl: i32 = crate::port::cells_at(cpg, (i * 7) + 3);

@@ -138,6 +138,8 @@ public sealed class Projection {
     /// builds them once and hands them to every page.
     internal sealed class PaintInputs {
         internal nome.Port.Cells Steps, Colours, Borders, Radii, Images, Lattice, Index, Tags;
+        /// <summary>How many background pictures the document's boxes have (B23).</summary>
+        internal int BgCount;
     }
 
     internal PaintInputs PaintInputsOf(nome.Engine e, nome.Document d) {
@@ -147,7 +149,7 @@ public sealed class Projection {
             Images = nome.Port.NewCells(), Lattice = nome.Port.NewCells(),
             Index = nome.Port.NewCells(), Tags = nome.Port.NewCells(),
         };
-        d.PaintInputs(e, frags, placed, texts, pin.Steps, pin.Colours, pin.Borders,
+        pin.BgCount = d.PaintInputs(e, frags, placed, texts, pin.Steps, pin.Colours, pin.Borders,
             pin.Radii, pin.Images, pin.Lattice, pin.Index, pin.Tags, geo, mode, Medium);
         return pin;
     }
@@ -178,9 +180,12 @@ public sealed class Projection {
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
-        return nome.Emitloop.EpTaggedPageTape(pin.Steps, placed, windows, frags, pin.Colours,
+        int n = nome.Emitloop.EpTaggedPageTape(pin.Steps, placed, windows, frags, pin.Colours,
             pin.Borders, pin.Radii, texts, runs, pin.Images, pin.Lattice, page, mode,
             path, quad, tape, pin.Index, geo, pin.Tags);
+        // B23: and the page's own background images, numbered after the
+        // document's background pictures as emission numbers them.
+        return n + nome.Emitloop.EpPageBgImages(geo, page, tape, pin.BgCount);
     }
 
     /// <summary>The page a box's first fragment landed on, or -1.</summary>

@@ -409,25 +409,15 @@ public final class Jpeg {
         }
         return (hi * 65536) + lo;
     }
-    public static int jgExifOrientation(byte[] b, int at) {
-        // The Orientation of the APP1 segment at `at`, or 0 when it is
-        // not an EXIF segment or names none.
-        if (jgFits(b, at, 18) == 0) {
+    public static int jgTiffOrientation(byte[] b, int tiff, int end) {
+        // The Orientation tag of the TIFF structure at `tiff` that ends at
+        // `end` (exclusive), or 0 when there is none. B23: also the reader
+        // of a PNG `eXIf` chunk's and a WebP `EXIF` chunk's payload, which
+        // are the same TIFF structure without the APP1 wrapper.
+        if ((tiff < 0) || (end > nome.Port.blobLen(b))) {
             return 0;
         }
-        int n = jgU16(b, at + 2);
-        int end = (at + 2) + n;
-        int tiff = at + 10;
-        if (jgFits(b, at + 2, n) == 0) {
-            return 0;
-        }
-        if ((nome.Port.blobU8(b, at + 4) != 69) || (nome.Port.blobU8(b, at + 5) != 120)) {
-            return 0;
-        }
-        if ((nome.Port.blobU8(b, at + 6) != 105) || (nome.Port.blobU8(b, at + 7) != 102)) {
-            return 0;
-        }
-        if ((nome.Port.blobU8(b, at + 8) != 0) || (nome.Port.blobU8(b, at + 9) != 0)) {
+        if ((tiff + 8) > end) {
             return 0;
         }
         int little = -1;
@@ -463,6 +453,54 @@ public final class Jpeg {
             k += 1;
         }
         return 0;
+    }
+    public static int jgExifOrientation(byte[] b, int at) {
+        // The Orientation of the APP1 segment at `at`, or 0 when it is
+        // not an EXIF segment or names none.
+        if (jgFits(b, at, 18) == 0) {
+            return 0;
+        }
+        int n = jgU16(b, at + 2);
+        int end = (at + 2) + n;
+        int tiff = at + 10;
+        if (jgFits(b, at + 2, n) == 0) {
+            return 0;
+        }
+        if ((nome.Port.blobU8(b, at + 4) != 69) || (nome.Port.blobU8(b, at + 5) != 120)) {
+            return 0;
+        }
+        if ((nome.Port.blobU8(b, at + 6) != 105) || (nome.Port.blobU8(b, at + 7) != 102)) {
+            return 0;
+        }
+        if ((nome.Port.blobU8(b, at + 8) != 0) || (nome.Port.blobU8(b, at + 9) != 0)) {
+            return 0;
+        }
+        return jgTiffOrientation(b, tiff, end);
+    }
+    public static int jgExifSegment(byte[] b) {
+        // B23: where the APP1 segment whose orientation `jg-orientation`
+        // reads begins (its 0xFF), or -1 when the file has none -- what an
+        // SVG page leaves out of a JPEG drawn `image-orientation: none`, so
+        // the viewer cannot turn it either.
+        int at = jgStart(b);
+        int seen = 0;
+        while (at >= 0) {
+            seen += 1;
+            if (seen > nome.Port.blobLen(b)) {
+                return -1;
+            }
+            if (jgFits(b, at, 2) == 0) {
+                return -1;
+            }
+            if (nome.Port.blobU8(b, at + 1) == jgApp1()) {
+                int o = jgExifOrientation(b, at);
+                if ((o >= 1) && (o <= 8)) {
+                    return at;
+                }
+            }
+            at = jgNext(b, at);
+        }
+        return -1;
     }
     public static int jgOrientation(byte[] b) {
         // EXIF Orientation, 1 to 8: the first EXIF APP1's, else 1.

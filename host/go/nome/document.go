@@ -1714,12 +1714,13 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 // `ImageOf`, -1 and -1 for none.
 func (d *Document) imageTable() *port.Cells {
 	imgs := port.NewCells()
+	t, r := d.usedTable()
 	resolveplan.RpNaturalBegin(imgs, dom.NodeCount(d.Nodes))
 	for el, im := range d.images {
 		if im == nil {
 			continue
 		}
-		resolveplan.RpNatural(im.Info, []byte(im.Kind), d.imgDensity[el], el, imgs)
+		resolveplan.RpNatural(im.Info, []byte(im.Kind), d.imgDensity[el], el, t, r, imgs)
 	}
 	return imgs
 }
@@ -1739,12 +1740,13 @@ func (d *Document) layerTables() (*port.Cells, *port.Cells, *port.Cells) {
 // In map order: kin's lookups do not depend on it.
 func (d *Document) cssImageTable() *port.Cells {
 	out := port.NewCells()
+	t, r := d.usedTable()
 	for k, im := range d.cssImages {
 		info, kind := port.NewCells(), []byte(nil)
 		if im != nil {
 			info, kind = im.Info, []byte(im.Kind)
 		}
-		resolveplan.RpCssNatural(info, kind, k.el, k.prop, k.n, k.pseudo, d.cssDensity[k], out)
+		resolveplan.RpCssNatural(info, kind, k.el, k.prop, k.n, k.pseudo, d.cssDensity[k], t, r, out)
 	}
 	return out
 }
@@ -1961,6 +1963,17 @@ func (d *Document) used() ([]byte, *port.Cells) {
 				d.utSizes, d.utLens, sy[1], d.cfg.RootFontSize, d.cfg.ViewportWidth,
 				d.cfg.ViewportHeight, d.vp)
 		})
+	}
+	return d.utb.V, d.utRows
+}
+
+// usedTable is the computed-text table as `used` last filled it, filling it
+// only when it never was: the image tables read `image-orientation` from it
+// (B23) and are built right after a `used` or `lens`, and `SuFill` is not
+// free to run again (D1397 measured 3-4% more instructions when it did).
+func (d *Document) usedTable() ([]byte, *port.Cells) {
+	if d.utRows == nil {
+		return d.used()
 	}
 	return d.utb.V, d.utRows
 }
@@ -2734,6 +2747,9 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 // them once and hands them to every page.
 type paintInputs struct {
 	steps, colours, borders, radii, images, lattice, index, tags *port.Cells
+	// bgCount is how many background pictures the document's boxes have
+	// (`pf-bg-pictures`): the page images' ids follow them (B23).
+	bgCount int32
 }
 
 func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
@@ -2741,9 +2757,10 @@ func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
 	projloop.PjUseViewport(d.vp, p.geo, p.mode)
 	d.BoxTree(e)
 	t, r, sz, l := d.lens()
-	bgx, bgl, _ := d.layerTables()
+	bgx, bgl, bgn := d.layerTables()
 	in := &paintInputs{port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()}
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		paintfill.PfBgPictures(d.boxes, bgx, bgn, port.NewCells())}
 	emitloop.EpTablePaintInputs(d.boxes, d.boxKids, d.Nodes, t, r, sz, l,
 		d.imageTable(), bgx, bgl, p.placed, p.texts, in.steps, in.colours,
 		in.borders, in.radii, in.images, in.lattice, in.index,
@@ -2760,9 +2777,12 @@ func (p *Projection) displayListWith(in *paintInputs, page int32,
 	// ahead of it. Cells only push, so the header cannot be put in front of
 	// points that are already there.
 	path, quad := port.NewCells(), port.NewCells()
-	return emitloop.EpTaggedPageTape(in.steps, p.placed, p.windows, p.frags, in.colours,
+	n := emitloop.EpTaggedPageTape(in.steps, p.placed, p.windows, p.frags, in.colours,
 		in.borders, in.radii, p.texts, p.runs, in.images, in.lattice, page,
 		p.mode, path, quad, tape, in.index, p.geo, in.tags)
+	// B23: AND THE PAGE'S OWN BACKGROUND IMAGES, which emission adds where
+	// their pictures are numbered: after the document's background pictures.
+	return n + emitloop.EpPageBgImages(p.geo, page, tape, in.bgCount)
 }
 
 // PageOf is the page a box's first fragment landed on, or -1 for a box that

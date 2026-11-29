@@ -31,7 +31,7 @@
 (deftest test-svg-background-intrinsics-retain-independent-absence-and-density
   (let [^Cells info (new-cells) ^Cells table (new-cells)]
     (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='80' viewBox='0 0 2 1'/>") info)
-    (rp-css-natural info (text-blob "svg") 7 11 0 0 2000000 table)
+    (rp-css-natural info (text-blob "svg") 7 11 0 0 2000000 (text-blob "") (new-cells) table)
     (assert-eq (cells-at table 4) 40 "legacy width density")
     (assert-eq (cells-at table 5) 0 "legacy absent height admitted")
     (let [^I32 at (im-find table (im-css-magic) 0)]
@@ -44,7 +44,7 @@
   (let [^Cells info (new-cells) ^Cells table (new-cells) ^:mut ^I32 i 0]
     (cells-push info 80) (cells-push info 40)
     (while (< i 4) (do (cells-push info 0) (set i (+ i 1))))
-    (rp-css-natural info (text-blob "png") 7 11 0 0 1000000 table)
+    (rp-css-natural info (text-blob "png") 7 11 0 0 1000000 (text-blob "") (new-cells) table)
     (assert-eq (cells-len table) 6 "SVG-free representation stays dense")
     (assert-eq (cells-at table 4) 80 "raster width")
     (assert-eq (cells-at table 5) 40 "raster height")))
@@ -94,7 +94,7 @@
     (cells-set rows (+ (* (+ (* 7 (ut-slot-count)) (us-overflow-x)) (ut-stride)) 1) 6)
     (rp-natural-begin imgs 9)
     (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='80' height='40'/>") info)
-    (rp-natural info (text-blob "svg") 1000000 8 imgs)
+    (rp-natural info (text-blob "svg") 1000000 8 (text-blob "") (new-cells) imgs)
     (fr-push frags 0 2560 1280 (wm-horizontal-tb) 0 0 (fr-no-baseline) (fr-no-baseline) (fr-complete))
     (fr-push frags 1 5120 2560 (wm-horizontal-tb) 0 0 (fr-no-baseline) (fr-no-baseline) (fr-complete))
     (cells-push placed 0) (cells-push placed 0) (cells-push placed 0) (cells-push placed 640) (cells-push placed 1280)

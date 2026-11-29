@@ -1067,6 +1067,79 @@ public final class Cssgradient {
         Displaylist.dlPutCurve(tape, 0, 1, color, path);
         return 1;
     }
+    public static int cgAverageIn(nome.Port.Cells stops, nome.Port.Cells src, int space, int method, nome.Port.Cells path, nome.Port.Cells tape) {
+        if (space < 0) {
+            return cgAveragePaint(stops, path, tape);
+        }
+        int stride = Mix.mxStride();
+        int n = nome.Port.cellsLen(stops);
+        nome.Port.Cells acc = nome.Port.newCells();
+        int opening = -1;
+        int closing = -1;
+        int at = 0;
+        int prev = -1;
+        long total = (long) 0;
+        int equal = 0;
+        while (at < n) {
+            if (nome.Port.cellsAt(stops, at + 5) == 0) {
+                if (opening < 0) {
+                    opening = at;
+                }
+                closing = at;
+            }
+            at += 6;
+        }
+        if (opening < 0) {
+            return cgAveragePaint(stops, path, tape);
+        }
+        if (nome.Port.cellsAt(stops, closing) <= nome.Port.cellsAt(stops, opening)) {
+            equal = 1;
+        }
+        at = 0;
+        while (at < n) {
+            if (nome.Port.cellsAt(stops, at + 5) == 0) {
+                if (prev >= 0) {
+                    int gap = nome.Port.cellsAt(stops, at) - nome.Port.cellsAt(stops, prev);
+                    if (equal == 1) {
+                        gap = 1;
+                    }
+                    if (gap > 0) {
+                        nome.Port.Cells items = nome.Port.newCells();
+                        Svgasset.saCopy(src, (prev / 6) * stride, stride, items);
+                        Svgasset.saCopy(src, (at / 6) * stride, stride, items);
+                        Mix.mxStep(items, 0, 1, 8388608, method);
+                        if (total == ((long) 0)) {
+                            Svgasset.saCopy(items, 0, stride, acc);
+                        } else {
+                            nome.Port.Cells both = nome.Port.newCells();
+                            int w = (int) ((((long) gap) * ((long) 16777216)) / (total + ((long) gap)));
+                            Svgasset.saCopy(acc, 0, stride, both);
+                            Svgasset.saCopy(items, 0, stride, both);
+                            Mix.mxStep(both, 0, 1, w, method);
+                            nome.Port.cellsDrop(acc, 0);
+                            Svgasset.saCopy(both, 0, stride, acc);
+                        }
+                        total += (long) gap;
+                    }
+                }
+                prev = at;
+            }
+            at += 6;
+        }
+        if (total == ((long) 0)) {
+            nome.Port.cellsDrop(acc, 0);
+            Svgasset.saCopy(src, (opening / 6) * stride, stride, acc);
+        }
+        int alpha = cgScale((nome.Port.cellsAt(acc, 4) + 128) / 256, 255, 65536);
+        nome.Port.Cells mapped = nome.Port.newCells();
+        int color = 0;
+        if (alpha > 0) {
+            Gamut.gmSrgb(nome.Port.cellsAt(acc, 0), nome.Port.cellsAt(acc, 1), nome.Port.cellsAt(acc, 2), nome.Port.cellsAt(acc, 3), mapped);
+            color = (int) ((((long) Lu.luMin(alpha, 255)) * ((long) 16777216)) + ((long) ((Paintcolor.pcByte(nome.Port.cellsAt(mapped, 0)) * 65536) + (Paintcolor.pcByte(nome.Port.cellsAt(mapped, 1)) * 256) + Paintcolor.pcByte(nome.Port.cellsAt(mapped, 2)))));
+        }
+        Displaylist.dlPutCurve(tape, 0, 1, color, path);
+        return 1;
+    }
     public static int cgMirrored(nome.Port.Cells stops, nome.Port.Cells src, int space, int method, int cx, int w, int h, int repeating, nome.Port.Cells tape) {
         int reach = 1 + Lu.luMax(Lu.luAbs(cx), Lu.luAbs(w - cx));
         nome.Port.Cells sampled = nome.Port.newCells();
@@ -1075,7 +1148,7 @@ public final class Cssgradient {
         if (cgTable(sampled, repeating, 0, reach, rows) == 0) {
             nome.Port.Cells full = nome.Port.newCells();
             cgRect(full, w * 16, h * 16);
-            cgAveragePaint(stops, full, tape);
+            cgAverageIn(stops, src, space, method, full, tape);
             return 1;
         }
         int side = 0;
@@ -1267,7 +1340,7 @@ public final class Cssgradient {
             return 1;
         }
         if ((span <= 0) || ((form == 1) && (nome.Port.cellsAt(geo, 5) <= 0)) || ((repeat == 1) && (nome.Port.cellsAt(stops, last) <= nome.Port.cellsAt(stops, 0)))) {
-            cgAveragePaint(stops, path, tape);
+            cgAverageIn(stops, src, space, method, path, tape);
             return 1;
         }
         if (cgSample(stops, src, space, method, sampled) == 0) {
@@ -1292,7 +1365,7 @@ public final class Cssgradient {
             }
         }
         if (cgTable(sampled, repeat, low, high, rows) == 0) {
-            cgAveragePaint(stops, path, tape);
+            cgAverageIn(stops, src, space, method, path, tape);
             return 1;
         }
         if (form == 2) {

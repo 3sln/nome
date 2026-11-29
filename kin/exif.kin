@@ -1,0 +1,93 @@
+;; B23: a picture's EXIF orientation, whatever container carries it.
+;;
+;; css-images-3 `image-orientation: from-image` (the initial value) turns a
+;; picture by `the orientation specified in its metadata, such as EXIF`. B6
+;; read it from a JPEG's APP1 segment (`jg-orientation`); a PNG carries the
+;; same TIFF structure, bare, in an `eXIf` chunk (PNG Third Edition 11.3.4.9,
+;; the 2017 extension), and a WebP in its RIFF `EXIF` chunk (the RIFF
+;; container's metadata chunk; some writers keep APP1's `Exif\0\0` in front
+;; of the TIFF header, which is skipped). Every reader answers 1 to 8, the
+;; TIFF 6.0 Orientation values, and 1 for anything it cannot read: a picture
+;; is never refused over its metadata.
+;;
+;; THE EIGHT ORIENTATIONS AS A PIXEL MAP. TIFF 6.0 p.36 names where the
+;; stored 0th row and 0th column go: 1 top/left, 2 top/right, 3
+;; bottom/right, 4 bottom/left, 5 left/top, 6 right/top, 7 right/bottom, 8
+;; left/bottom. `ex-stored-x`/`ex-stored-y` answer, for a pixel (x, y) of the
+;; DISPLAYED picture, which stored pixel it shows -- the inverse a decoder
+;; that re-encodes the turned picture samples by (5 to 8 swap the axes, so
+;; the displayed picture is the stored height wide).
+(ns nome.exif
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [blob-len blob-u8]]
+            [nome.jpeg :refer [jg-start jg-orientation jg-tiff-orientation]]
+            [nome.pngread :refer [pr-find pr-chunk-len]]
+            [nome.webp :refer [wp-signature]]
+            [kin.lang :refer [defn return let set while if comment do and
+                              or + - * < > <= >= == != rem]]))
+
+(defn ^:pub ^I32 ex-tag-exif [] (comment "PNG's `eXIf` as a chunk tag.") (return 1700284774))
+
+(defn ^I32 ex-valid [^I32 o]
+  (if (and (>= o 1) (<= o 8)) (return o))
+  (return 1))
+
+(defn ^I32 ex-png [^Blob b]
+  (let [^I32 at (pr-find b (ex-tag-exif))]
+    (if (< at 0) (return 1))
+    (let [^I32 n (pr-chunk-len b at)]
+      (if (< n 8) (return 1))
+      (return (ex-valid (jg-tiff-orientation b (+ at 8) (+ (+ at 8) n)))))))
+
+(defn ^I32 ex-le32 [^Blob b ^I32 at]
+  (comment "A RIFF size, or -1 past 2^31 or the blob.")
+  (if (> (+ at 4) (blob-len b)) (return -1))
+  (if (> (blob-u8 b (+ at 3)) 127) (return -1))
+  (return (+ (+ (blob-u8 b at) (* (blob-u8 b (+ at 1)) 256))
+             (+ (* (blob-u8 b (+ at 2)) 65536) (* (blob-u8 b (+ at 3)) 16777216)))))
+
+(defn ^I32 ex-webp [^Blob b]
+  (let [^:mut ^I32 at 12 ^I32 end (blob-len b) ^:mut ^I32 seen 0]
+    (while (<= (+ at 8) end)
+      (let [^I32 n (ex-le32 b (+ at 4))]
+        (set seen (+ seen 1))
+        (if (or (< n 0) (> n (- (- end at) 8))) (return 1))
+        (if (> seen end) (return 1))
+        (if (and (and (== (blob-u8 b at) 69) (== (blob-u8 b (+ at 1)) 88))
+                 (and (== (blob-u8 b (+ at 2)) 73) (== (blob-u8 b (+ at 3)) 70)))
+          (let [^:mut ^I32 tiff (+ at 8)]
+            (comment "APP1's `Exif` and two nulls in front of the TIFF header.")
+            (if (and (>= n 6) (and (== (blob-u8 b tiff) 69) (== (blob-u8 b (+ tiff 1)) 120)))
+              (set tiff (+ tiff 6)))
+            (return (ex-valid (jg-tiff-orientation b tiff (+ (+ at 8) n))))))
+        (set at (+ (+ at 8) (+ n (rem n 2))))))
+    (return 1)))
+
+(defn ^:pub ^I32 ex-orientation [^Blob b]
+  (comment "The picture's EXIF orientation 1 to 8: a JPEG's APP1, a PNG's")
+  (comment "`eXIf`, a WebP's `EXIF`; 1 for any other file or none.")
+  (if (>= (jg-start b) 0) (return (jg-orientation b)))
+  (if (>= (pr-find b (ex-tag-exif)) 0) (return (ex-png b)))
+  (if (== (wp-signature b) 1) (return (ex-webp b)))
+  (return 1))
+
+(defn ^:pub ^I32 ex-turned [^I32 o]
+  (comment "1 when orientation `o` swaps width and height (5 to 8).")
+  (if (and (>= o 5) (<= o 8)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ex-stored-x [^I32 o ^I32 x ^I32 y ^I32 sw]
+  (comment "The stored column displayed pixel (x, y) shows, `sw` the stored")
+  (comment "width.")
+  (if (or (== o 2) (== o 3)) (return (- (- sw 1) x)))
+  (if (or (== o 5) (== o 6)) (return y))
+  (if (or (== o 7) (== o 8)) (return (- (- sw 1) y)))
+  (return x))
+
+(defn ^:pub ^I32 ex-stored-y [^I32 o ^I32 x ^I32 y ^I32 sh]
+  (comment "The stored row displayed pixel (x, y) shows, `sh` the stored")
+  (comment "height.")
+  (if (or (== o 3) (== o 4)) (return (- (- sh 1) y)))
+  (if (or (== o 5) (== o 8)) (return x))
+  (if (or (== o 6) (== o 7)) (return (- (- sh 1) x)))
+  (return y))

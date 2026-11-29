@@ -7,6 +7,7 @@ import (
 	"nome/adjoin"
 	"nome/background"
 	"nome/blocklayout"
+	"nome/borderimage"
 	"nome/boxtree"
 	"nome/breaks"
 	"nome/cascade"
@@ -25,6 +26,7 @@ import (
 	"nome/footpayload"
 	"nome/fragment"
 	"nome/generated"
+	"nome/imagemeta"
 	"nome/intrinsic"
 	"nome/kwtable"
 	"nome/layoutfill"
@@ -2219,7 +2221,107 @@ func mgArtifactOwners(boxes *port.Cells, kids *port.Cells, inst *port.Cells, own
 	return 0
 }
 
-func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, ins *port.Cells) int32 {
+func mgMarginCimg(cimg *port.Cells, mbg *port.Cells, rel int32, out *port.Cells) int32 {
+	cimgV := cimg.V
+	mbgV := mbg.V
+	// B23: the margin tree's `cimg` -- the document's rows for the root
+	// at a margin box's `background-image` declaration's `pcx-page-item`
+	// keys (`rs-page-plan`), re-keyed to the margin box's node and the
+	// item, with a vector picture's intrinsic row. `mbg` is two cells a
+	// margin box with such a declaration: its node and the text offset.
+	port.CellsDrop(out, 0)
+	var meta *port.Cells = port.NewCells()
+	var n int32 = paintfill.PfCimgCount(cimg)
+	var i int32 = 0
+	for i < int32(len(mbgV)) {
+		var el int32 = mbgV[i]
+		var lo int32 = pagectx.PcxPageItem(mbgV[i+1], 0)
+		var r int32 = 0
+		for r < n {
+			var c int32 = r * paintfill.PfCimgStride()
+			var item int32 = cimgV[c+2]
+			if ((cimgV[c] == rel) && (cimgV[c+1] == props.PropBackgroundImage())) && (((item >= lo) && (item < (lo + 64))) && (cimgV[c+3] == 0)) {
+				var row int32 = port.CellsLen(out) / paintfill.PfCimgStride()
+				var found int32 = imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), r)
+				port.CellsPush(out, el)
+				port.CellsPush(out, props.PropBackgroundImage())
+				port.CellsPush(out, item-lo)
+				port.CellsPush(out, 0)
+				port.CellsPush(out, cimgV[c+4])
+				port.CellsPush(out, cimgV[c+5])
+				if found >= 0 {
+					port.CellsPush(meta, row)
+					imagemeta.ImCopy(cimg, found, 4, meta)
+				}
+			}
+			r += 1
+		}
+		i += 2
+	}
+	imagemeta.ImClose(out, imagemeta.ImCssMagic(), meta)
+	return paintfill.PfCimgCount(out)
+}
+
+func mgMarginIds(boxes *port.Cells, bgx *port.Cells, bgn *port.Cells, mbg *port.Cells, rel int32, docbg int32, lattice *port.Cells, mkeys *port.Cells) int32 {
+	mbgV := mbg.V
+	latticeV := lattice.V
+	// B23: the margin lattice's picture ids made the emitted ones. Each
+	// layer's picture is the root's at its declaration's `pcx-page-item`
+	// key; `mkeys` gets each key once (two cells: the root, the item),
+	// which the projection puts FIRST in the page image section, so
+	// emission asks for them right after the document's own background
+	// pictures (`ep-page-bg-keys`): key k is picture `docbg + k`.
+	var pairs *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var n int32 = paintfill.PfBgPictures(boxes, bgx, bgn, pairs)
+	var i int32 = 0
+	for i < n {
+		var el int32 = port.CellsAt(pairs, i*2)
+		var k int32 = port.CellsAt(pairs, (i*2)+1)
+		var at int32 = -1
+		var j int32 = 0
+		var hit int32 = -1
+		for j < int32(len(mbgV)) {
+			if mbgV[j] == el {
+				at = mbgV[j+1]
+			}
+			j += 2
+		}
+		if (at >= 0) && (k >= 0) {
+			var item int32 = pagectx.PcxPageItem(at, k)
+			j = 0
+			for j < port.CellsLen(mkeys) {
+				if (hit < 0) && ((port.CellsAt(mkeys, j) == rel) && (port.CellsAt(mkeys, j+1) == item)) {
+					hit = j / 2
+				}
+				j += 2
+			}
+			if hit < 0 {
+				hit = port.CellsLen(mkeys) / 2
+				port.CellsPush(mkeys, rel)
+				port.CellsPush(mkeys, item)
+			}
+		}
+		port.CellsPush(index, hit)
+		i += 1
+	}
+	var count int32 = borderimage.BePrefix(lattice) / dlbuild.BiStride()
+	var r int32 = 0
+	for r < count {
+		var id int32 = latticeV[r*dlbuild.BiStride()]
+		if (id >= 0) && (id < n) {
+			if port.CellsAt(index, id) >= 0 {
+				latticeV[r*dlbuild.BiStride()] = (docbg + port.CellsAt(index, id))
+			} else {
+				latticeV[r*dlbuild.BiStride()] = -1
+			}
+		}
+		r += 1
+	}
+	return 0
+}
+
+func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, ins *port.Cells, mcimg *port.Cells, mbg *port.Cells, rel int32, docbg int32, mkeys *port.Cells) int32 {
 	instV := inst.V
 	pairsV := pairs.V
 	dsizesV := dsizes.V
@@ -2427,8 +2529,18 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var owners *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
+	var mbgx *port.Cells = port.NewCells()
+	var mbgl *port.Cells = port.NewCells()
+	var mbgn *port.Cells = port.NewCells()
 	var pg int32 = 0
-	emitloop.EpPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, port.NewCells(), port.NewCells(), placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh)
+	// B23: the margin boxes' background layers, from `mg-margin-cimg`.
+	if paintfill.PfCimgCount(mcimg) > 0 {
+		paintfill.PfLayerTables(nodes, tb, mrows, mcimg, mbgx, mbgl, mbgn)
+	}
+	emitloop.EpPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, mbgx, mbgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh)
+	if port.CellsLen(mbgn) > 0 {
+		mgMarginIds(boxes, mbgx, mbgn, mbg, rel, docbg, lattice, mkeys)
+	}
 	var ib int32 = 0
 	for ib < boxtree.BxCount(boxes) {
 		var ce int32 = boxtree.BxAt(boxes, ib, boxtree.BfEl())
@@ -2836,14 +2948,24 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 						// fixed then the image is positioned relative to the
 						// page box including its margins (i.e. the background
 						// positioning area is the page's margin box)`.
+						// B23: otherwise its padding box (background-origin's
+						// initial `padding-box`), now that the page box has
+						// padding (css-page-3 3): the page area grown by each
+						// side's inset less its border.
 						var fixed int32 = mgLayerFixed(attach, k, item)
-						var qw int32 = aw
-						var qh int32 = ah
-						var qx int32 = 0
-						var qy int32 = 0
+						var pw int32 = mgGeo(geo, prog, p, 0)
+						var ph int32 = mgGeo(geo, prog, p, 1)
+						var pt int32 = cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, 0, pw, ph, root, vw, vh) - cascadeloop.CwPageBorder(pcand, cdt, cdx, cdb, 0, root, vw, vh)
+						var pr int32 = cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, 1, pw, ph, root, vw, vh) - cascadeloop.CwPageBorder(pcand, cdt, cdx, cdb, 1, root, vw, vh)
+						var pb int32 = cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, 2, pw, ph, root, vw, vh) - cascadeloop.CwPageBorder(pcand, cdt, cdx, cdb, 2, root, vw, vh)
+						var pl int32 = cascadeloop.CwPageInset(pcand, cdt, cdx, cdb, 3, pw, ph, root, vw, vh) - cascadeloop.CwPageBorder(pcand, cdt, cdx, cdb, 3, root, vw, vh)
+						var qw int32 = (aw + pl) + pr
+						var qh int32 = (ah + pt) + pb
+						var qx int32 = 0 - pl
+						var qy int32 = 0 - pt
 						if fixed == 1 {
-							qw = mgGeo(geo, prog, p, 0)
-							qh = mgGeo(geo, prog, p, 1)
+							qw = pw
+							qh = ph
 							qx = 0 - mgGeo(geo, prog, p, 5)
 							qy = 0 - mgGeo(geo, prog, p, 2)
 						}
@@ -2873,7 +2995,7 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 	return port.CellsLen(out) / pagectx.PcxPageBgiStride()
 }
 
-func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
+func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells) int32 {
 	// Every page's margin boxes, laid out and painted into `mtape`; the
 	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
 	// the root element (the main document's), `rows` and `t` its
@@ -2914,7 +3036,9 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	var imgs *port.Cells = port.NewCells()
 	var pictures *port.Cells = port.NewCells()
 	var ins *port.Cells = port.NewCells()
+	var mbg *port.Cells = port.NewCells()
 	var p int32 = 0
+	port.CellsDrop(mkeys, 0)
 	generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures)
 	MgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc)
 	MgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames)
@@ -2943,7 +3067,13 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 			if MgText(bcand, props.PropContent(), cdt, cdx, cdb, v) == 1 {
 				if MgContentRegistry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1 {
 					var el int32 = dom.NewElement(nodes, 0, 0, -1, 0)
+					var bw int32 = cascade.CcWinner(bcand, props.PropBackgroundImage())
 					dom.AppendChild(nodes, 0, el)
+					// B23: a margin box's own `background-image`.
+					if bw >= 0 {
+						port.CellsPush(mbg, el)
+						port.CellsPush(mbg, cascadeloop.CwTextAt(cdx, cdb, cascade.CandAt(bcand, bw, cascade.CfSheet()), cascade.CandAt(bcand, bw, cascade.CfDecl())))
+					}
 					var va int32 = MgBoxRows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which)
 					port.CellsPush(inst, p)
 					port.CellsPush(inst, which)
@@ -2979,5 +3109,19 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		return 0
 	}
 	mgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs)
-	return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins)
+	var mcimg *port.Cells = port.NewCells()
+	var docbg int32 = 0
+	// B23: the margin boxes' pictures follow the document's own
+	// background pictures, so their ids start at that count.
+	if port.CellsLen(mbg) > 0 {
+		if mgMarginCimg(cimg, mbg, rel, mcimg) > 0 {
+			var dbgx *port.Cells = port.NewCells()
+			var dbgl *port.Cells = port.NewCells()
+			var dbgn *port.Cells = port.NewCells()
+			var dpairs *port.Cells = port.NewCells()
+			paintfill.PfLayerTables(dnodes, t, rows, cimg, dbgx, dbgl, dbgn)
+			docbg = paintfill.PfBgPictures(dboxes, dbgx, dbgn, dpairs)
+		}
+	}
+	return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, docbg, mkeys)
 }

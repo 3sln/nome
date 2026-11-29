@@ -1839,6 +1839,9 @@ pub fn prop_hyphenate_limit_last() -> i32 {
 pub fn prop_float_defer() -> i32 {
     return 185;
 }
+pub fn prop_image_orientation() -> i32 {
+    return 245;
+}
 pub fn prop_extension_start() -> i32 {
     return 512;
 }

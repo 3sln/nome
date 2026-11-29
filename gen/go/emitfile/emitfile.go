@@ -6,12 +6,14 @@ package emitfile
 import (
 	"nome/acroform"
 	"nome/bookmark"
+	"nome/borderimage"
 	"nome/boxtree"
 	"nome/contentlist"
 	"nome/counterdata"
 	"nome/counterformat"
 	"nome/csstokens"
 	"nome/displaylist"
+	"nome/dlbuild"
 	"nome/docurl"
 	"nome/dom"
 	"nome/emitloop"
@@ -102,6 +104,71 @@ func EfImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *por
 	return imagecodec.IcImageRow(kind, b, vector, data, row)
 }
 
+func efPlainAt(plain *port.Cells, i int32) int32 {
+	plainV := plain.V
+	if (i >= 0) && (i < int32(len(plainV))) {
+		return plainV[i]
+	}
+	return 0
+}
+
+func efPlainMark(t []byte, rows *port.Cells, el int32, id int32, out *port.Cells) int32 {
+	outV := out.V
+	if (id >= 0) && (id < int32(len(outV))) {
+		if usedtext.UtImagePlain(t, rows, el) == 1 {
+			outV[id] = 1
+		}
+	}
+	return 0
+}
+
+func EfPlainPictures(boxes *port.Cells, t []byte, rows *port.Cells, paintimages *port.Cells, lattice *port.Cells, bgbase int32, count int32, out *port.Cells) int32 {
+	latticeV := lattice.V
+	// B23: which of the `count` requested pictures are drawn for an
+	// element whose `image-orientation` is `none` -- 1 a picture, else
+	// 0 -- read back from the paint arenas, whose ids are the pictures'
+	// order (`ef-picture-keys`): a replaced box's image (`im-id`), every
+	// background layer down its lattice chain, and its border image,
+	// each at `bgbase` on. A page's pictures are never an element's.
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	for i < count {
+		port.CellsPush(out, 0)
+		i += 1
+	}
+	if usedtext.UtAnyImagePlain(t, rows) == 0 {
+		return 0
+	}
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var row int32 = b
+		var guard int32 = 0
+		efPlainMark(t, rows, el, dlbuild.ImId(paintimages, b), out)
+		for (row >= 0) && (guard < 64) {
+			var id int32 = dlbuild.BiId(lattice, row)
+			if id >= 0 {
+				efPlainMark(t, rows, el, bgbase+id, out)
+			}
+			row = dlbuild.BiAt(lattice, row, 19) - 1
+			guard += 1
+		}
+		b += 1
+	}
+	var at int32 = borderimage.BePrefix(lattice)
+	if at < int32(len(latticeV)) {
+		for (at + borderimage.BeStride()) < int32(len(latticeV)) {
+			var box int32 = latticeV[at]
+			if (box >= 0) && (box < n) {
+				efPlainMark(t, rows, boxtree.BxAt(boxes, box, boxtree.BfEl()), bgbase+latticeV[at+1], out)
+			}
+			at += borderimage.BeStride()
+		}
+	}
+	return 0
+}
+
 func efBlobHash(b []byte, seed int32) int32 {
 	var h int32 = seed
 	var i int32 = 0
@@ -126,9 +193,11 @@ func efBlobEq(a []byte, b []byte) int32 {
 	return 1
 }
 
-func EfImageRows(pictures [][]byte, data *port.Cells, rows *port.Cells) int32 {
+func EfImageRows(pictures [][]byte, plain *port.Cells, data *port.Cells, rows *port.Cells) int32 {
 	// A hash table of first rows, collision-checked against both blobs.
 	// Thus aliases share one encoded stream without quadratic scans.
+	// B23: `plain` (`ef-plain-pictures`) is part of a picture's identity:
+	// the same file under `image-orientation: none` is another row.
 	var n int32 = int32(len(pictures)) / 3
 	var slots int32 = (n * 2) + 1
 	var seen *port.Cells = port.NewCells()
@@ -145,7 +214,8 @@ func EfImageRows(pictures [][]byte, data *port.Cells, rows *port.Cells) int32 {
 		var vector []byte = (pictures)[(i*3)+2]
 		var kh int32 = efBlobHash(kind, 1)
 		var bh int32 = efBlobHash(b, kh)
-		var slot int32 = efBlobHash(vector, bh) % slots
+		var flat int32 = efPlainAt(plain, i)
+		var slot int32 = (efBlobHash(vector, bh) + flat) % slots
 		var match int32 = -1
 		var searching int32 = 1
 		for searching == 1 {
@@ -157,7 +227,7 @@ func EfImageRows(pictures [][]byte, data *port.Cells, rows *port.Cells) int32 {
 				var hk []byte = (pictures)[had*3]
 				var hb []byte = (pictures)[(had*3)+1]
 				var hv []byte = (pictures)[(had*3)+2]
-				if ((efBlobEq(kind, hk) == 1) && (efBlobEq(b, hb) == 1)) && (efBlobEq(vector, hv) == 1) {
+				if ((efBlobEq(kind, hk) == 1) && (efBlobEq(b, hb) == 1)) && ((efBlobEq(vector, hv) == 1) && (efPlainAt(plain, had) == flat)) {
 					match = had
 					searching = 0
 				} else {
@@ -166,7 +236,7 @@ func EfImageRows(pictures [][]byte, data *port.Cells, rows *port.Cells) int32 {
 			}
 		}
 		if match < 0 {
-			EfImageRow(kind, b, vector, data, row)
+			imagecodec.IcImageRowPlain(kind, b, vector, flat, data, row)
 			emitloop.EpCopy(row, rows)
 		} else {
 			var j int32 = 0
@@ -848,16 +918,18 @@ func efRasterDimension(lu int32, dpi int32) int32 {
 	return int32(((int64(lu) * int64(dpi)) + int64(6143)) / int64(6144))
 }
 
-func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, tags *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, dpi int32, boxes *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	var data *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var keys *port.Cells = port.NewCells()
+	var plain *port.Cells = port.NewCells()
 	var pagePictures int32 = emitloop.EpPageBgKeys(geo, keys)
 	var page int32 = 0
 	var svg int32 = 0
 	svgalternative.SlApply(svgprepared, paintimages, tags)
-	EfImageRows(pictures, data, rows)
+	EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
+	EfImageRows(pictures, plain, data, rows)
 	svg = svgimage.SiNeeded(rows)
 	var pidbase int32 = (port.CellsLen(rows) / pdfdl.PdImageStride()) - bgbase - pagePictures
 	for page < pages {
@@ -893,11 +965,12 @@ func efRasterPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	return port.CellsLen(out)
 }
 
-func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, textSetting int32, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, textSetting int32, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, baseurl []byte, links *port.Cells, t []byte, styles *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	var data *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var keys *port.Cells = port.NewCells()
+	var plain *port.Cells = port.NewCells()
 	var annots *port.Cells = port.NewCells()
 	var linkdata *port.Cells = port.NewCells()
 	var unimap *port.Cells = port.NewCells()
@@ -905,7 +978,8 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	var page int32 = 0
 	var svg int32 = 0
 	svgalternative.SlApply(svgprepared, paintimages, tags)
-	EfImageRows(pictures, data, rows)
+	EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
+	EfImageRows(pictures, plain, data, rows)
 	svg = svgimage.SiNeeded(rows)
 	EfLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, annots, linkdata, port.NewCells())
 	svgout.SoUnimap(uni, unimap)
@@ -961,10 +1035,10 @@ func EfEmitBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells) int32 {
 	// `ef-emit-budget` with the job's inputs (`nome.pdfjob`).
 	if efJobSetting(job, settings.SkOutputFormat()) == 1 {
-		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), tags, out, limitBudget)
+		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget)
 	}
 	if efJobSetting(job, settings.SkOutputFormat()) == 2 {
-		return efSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, efJobSetting(job, settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, tags, out, limitBudget)
+		return efSvgPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, efJobSetting(job, settings.SkSvgText()), boxes, nodes, attrs, text, baseurl, links, t, rows, tags, out, limitBudget)
 	}
 	sheetplan.IpCheck(settings.SkOf(settings.SkMode()), settings.SkOf(settings.SkUp()), tagged.StEnabled())
 	var imgbytes *port.Cells = port.NewCells()
@@ -997,7 +1071,9 @@ func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radi
 		}
 	}
 	svgalternative.SlApply(svgprepared, paintimages, tags)
-	EfImageRows(pictures, imgbytes, images)
+	var plain *port.Cells = port.NewCells()
+	EfPlainPictures(boxes, t, rows, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
+	EfImageRows(pictures, plain, imgbytes, images)
 	var xform *port.Cells = port.NewCells()
 	pdfdl.PdTransform(job, xform)
 	emitloop.EpPagesColour(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job))
