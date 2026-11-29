@@ -3997,7 +3997,7 @@ func RdAtomicX(frags *port.Cells, placed *port.Cells, windows *port.Cells, atomi
 	// vertical text was placed as if the line were horizontal): its
 	// block offset runs leftward from the right edge under
 	// `vertical-rl`, rightward under `vertical-lr`. A picture's row
-	// (`rd-place-atomics`) is not turned here (parking lot).
+	// (`rd-place-atomics`) is placed here too (D1402).
 	var turn int32 = RdAtomicTurn(frags, placed, p)
 	var shift int32 = RdLwAt(windows, p, RdLwShift())
 	if turn == 1 {
@@ -4072,7 +4072,25 @@ func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	return RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, 0)
 }
 
-func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells, windows *port.Cells, firstOwner int32) int32 {
+func RdVerticalEl(boxes *port.Cells, wmd *port.Cells, box int32) int32 {
+	wmdV := wmd.V
+	// Whether `box`'s element's own writing mode (`wmd`, the cascade's
+	// two cells a node) is vertical: then its row's inline size is its
+	// physical height (D1402). A box with no element, or no table, is not.
+	if (box < 0) || (box >= boxtree.BxCount(boxes)) {
+		return 0
+	}
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	if el < 0 {
+		return 0
+	}
+	if ((el * 2) + 1) >= int32(len(wmdV)) {
+		return 0
+	}
+	return wm.WmVertical(wmdV[el*2])
+}
+
+func RdPlaceAtomicsWm(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells, windows *port.Cells, firstOwner int32, wmd *port.Cells) int32 {
 	atomicsV := atomics.V
 	// An atomic inline's own fragment and placement (D927). Block
 	// layout never sees an inline box -- a paragraph is one fragment and
@@ -4085,7 +4103,8 @@ func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cel
 	// fragment of the box's size. Answers how many it placed.
 	//
 	// THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so
-	// `gm-width` reads it back as written whatever the document's mode.
+	// `gm-width` reads it back as written whatever the document's mode;
+	// a turned line's row is turned to it below (D1402).
 	var n0 int32 = RdFpCount(placed)
 	var rows int32 = int32(len(atomicsV)) / RdAtomicStride()
 	var r int32 = 0
@@ -4110,10 +4129,34 @@ func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cel
 		for p < n0 {
 			if RdFpAt(placed, p, RdFpBox()) == owner {
 				if RdLwHolds(windows, p, atomicsV[at+3], atomicsV[at+5]) == 1 {
-					var f int32 = fragment.FrPush(frags, box, atomicsV[at+4], atomicsV[at+5], wm.WmHorizontalTb(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+					var turned int32 = 0
+					var pw int32 = atomicsV[at+4]
+					var ph int32 = atomicsV[at+5]
+					// ONLY A PICTURE WHOSE OWN MODE IS VERTICAL: one whose
+					// element is horizontal on a line an embedder's mode
+					// turned keeps its row as written (the text pass set
+					// that line as a horizontal one).
+					if RdVerticalEl(boxes, wmd, box) == 1 {
+						turned = RdAtomicTurn(frags, placed, p)
+					}
+					// A TURNED LINE'S PICTURE (D1402): the row is in the
+					// line's frame, its inline size along the line, which
+					// a vertical line runs down the page, so the picture's
+					// physical width is the row's block size and it is
+					// placed as `rd-inline-blocks` places an inline-block
+					// (`rd-atomic-x`); it was drawn with its sides swapped.
+					if turned > 0 {
+						pw = atomicsV[at+5]
+						ph = atomicsV[at+4]
+					}
+					var f int32 = fragment.FrPush(frags, box, pw, ph, wm.WmHorizontalTb(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 					var page int32 = RdFpAt(placed, p, RdFpPage())
 					var x int32 = (RdFpAt(placed, p, RdFpInline()) + atomicsV[at+2]) + RdLwInline(windows, p)
 					var y int32 = (RdFpAt(placed, p, RdFpBlock()) + atomicsV[at+3]) + RdLwAt(windows, p, RdLwShift())
+					if turned > 0 {
+						x = RdAtomicX(frags, placed, windows, atomics, p, at)
+						y = RdAtomicY(frags, placed, windows, atomics, p, at)
+					}
 					port.CellsPush(placed, page)
 					port.CellsPush(placed, box)
 					port.CellsPush(placed, f)
@@ -4127,6 +4170,10 @@ func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cel
 		r += 1
 	}
 	return got
+}
+
+func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells, windows *port.Cells, firstOwner int32) int32 {
+	return RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, firstOwner, port.NewCells())
 }
 
 func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells, windows *port.Cells) int32 {

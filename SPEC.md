@@ -1033,7 +1033,12 @@ This stage owns:
   origin as its inline offset (`VORG`; else a TrueType glyph's `yMax` plus its
   `vmtx` top side bearing; else the ascender -- HarfBuzz's order) and its
   horizontal advance centred on the central baseline, (ascent - descent) / 2
-  above the alphabetic one, and it is drawn unturned. Each stretch of one
+  above the alphabetic one, and it is drawn unturned. A picture whose own
+  mode is vertical keeps its physical sides on a vertical line (its row's
+  inline size is its height) and centres its margin box on that central
+  baseline (css-inline-3 4.2); a `vertical-lr` line's atomic rows and
+  baselines are mirrored within its band, its over side being its right
+  (D1402). Each stretch of one
   face and orientation is one display-list command in run order, so a PDF
   text extractor reads the logical order. `text-combine-upright` (§9.1):
   under `all` each text box's characters, under `digits N` (2 to 4; `digits`
@@ -1620,7 +1625,7 @@ This stage owns:
   container's token is `bl-split-base` plus the row (or line) it stopped
   inside. An item that finished on an earlier page continues past its end,
   empty, stretched to the row; a cell whose lines are its own draws on each
-  fragment only the lines that fragment holds (D1351). A spanned band no page holds is split the same
+  fragment only the lines that fragment holds (D1351). A table's own block-start border, padding and outer `border-spacing` are on its first fragment and its block-end ones on its last (`box-decoration-break: slice`, the initial value, css-break-3 5.4; `clone` repeats them on every fragment, as before D1402); a fragment that does not finish the table keeps no room back for them. A spanned band no page holds is split the same
   way (D1350, css-tables-3/css-grid-2 §12 fragmentation): the row the room
   ends in fills it and is the fragment's last, the rows wholly below it are
   left unstarted, every cell or item placed in a row up to it is laid out
@@ -5310,7 +5315,9 @@ Carried into `ROADMAP.md` rather than guessed at here.
    only where there is a room (a paginated layout), as a block's are.
    `break-inside: avoid` on the container moves it whole rather than
    breaking it, as for any block; on a child it keeps the child in one
-   column. `avoid` values BETWEEN children are the block walk's class A
+   column, unless the child starts at the top of a whole fragmentainer (its
+   room is the page's) and still does not fit, where the avoid is relaxed
+   and it breaks inside (css-break-3 4.4, D1402). `avoid` values BETWEEN children are the block walk's class A
    retreat, as at a page, and a retreat first tries the latest break INSIDE
    the child before the refused point (B8, css-break-3 3.2's class B points:
    a `break-after: avoid` paragraph at a column's or page's foot leaves its

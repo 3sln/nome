@@ -1,0 +1,30 @@
+# D1402 mutants, all seven baked in at once, the tree restored with git checkout afterwards (no mutant text remains)
+M1 round: rd-place-atomics-wm never turns a picture; M2 blocklayout: bl-table-sliced always 0 (clone); M3 blocklayout: bl-avoid-relaxed needs left > pageroom; M4 textpass: a vertical-lr inline-block's base not flipped; M5 vertical: vt-used-mode answers the root's own mode; M6 textfaces: a vertical picture's ascent its whole height; M7 blocklayout: bl-flex-item-break never recurses.
+bb engine B25 -v on the mutated tree:
+    B25 vertical line: a picture keeps its sides in a vertical-lr line
+      want "red blue lime red"
+      got  "lime lime 51,0,180 red"
+    B25 vertical line: and in a vertical-rl one, at the page's right
+      want "red blue lime blue"
+      got  "lime lime lime lime"
+    B25 vertical line: a vertical-lr body's lines are turned
+      want "true"
+      got  "false"
+    B25 vertical line: an inline-block's baseline is from its over side in vertical-lr
+      want "blue lime"
+      got  "lime lime"
+    B25 table fragmentation: a table's border is sliced across pages
+      want "2"
+      got  "3"
+    B25 multicol: break-inside avoid is relaxed at a column's top
+      want "blue blue lime"
+      got  "blue blue blue"
+    B25 multicol: and two avoid boxes take two pages
+      want "2"
+      got  "1"
+  engine: 17 of 24 (70.8%)
+exit status 1
+Error while executing task: engine
+rc=1
+Go driver of the mutated tree: WPT multi-line-row-flex-fragmentation-082a-print (expected pass) prints 3 pages vs the reference's 2 -> bb wpt RED (M7); wm-propagation-body-041 27,897 pixels (10,201 unmutated).
+M6 shares its row with M1 (the (1,10) sample), so the combined run does not isolate it.

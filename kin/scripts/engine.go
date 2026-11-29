@@ -5876,6 +5876,70 @@ func main() {
             rb:=b25e.Render(`<!doctype html><html lang=en style="writing-mode:vertical-rl;border:4px solid red"><head><title>B25</title><style>@page{size:200px 100px;margin:0}body{margin:0}div{width:50px;height:50px;background:blue}</style></head><body><div></div></body></html>`,hm)
             check("B25 principal mode: a vertical-rl root's fragment sits at the page's right",b6Pixels(rb,[2]int{144,50},[2]int{170,25},[2]int{2,50}),"red blue white")
         }
+        // B25 (D1402): VERTICAL LINES, TABLE SLICING AND NESTED FLEX BREAKS.
+        {
+            b25cfg:=func() *nomeapi.Config {
+                cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/p/"
+                cfg.Resolver("https",func(u string) resources.Outcome {
+                    for k,v:=range b6Pics {if strings.HasSuffix(u,"/"+k) {return resources.Outcome{Kind:resources.Found,Bytes:v}}}
+                    return resources.Outcome{Kind:resources.Found,Bytes:realFont}
+                })
+                return cfg
+            }
+            b25src:=func(css, body string) string {
+                return `<!doctype html><html lang=en><head><title>B25</title><style>`+fontCSS+`@page{size:200px 100px;margin:0}html{background:#00ff00}body{margin:0;font:12px A}`+css+`</style></head><body>`+body+`</body></html>`
+            }
+            hm:=nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+            b25b:=nomeapi.New(b25cfg())
+            pages:=func(css, body string) int32 {
+                d:=b25b.Expand(b25src(css,body));d.Resolve(b25b);return b25b.Project(d,hm).Pages()
+            }
+            turns:=func(css, body string) int {
+                d:=b25b.Expand(b25src(css,body));d.Resolve(b25b);pr:=b25b.Project(d,hm)
+                t:=port.NewCells();pr.DisplayList(b25b,d,0,t);n:=0
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {if displaylist.DlOp(t,a)==displaylist.DlTransform() {n++}}
+                return n
+            }
+            // A PICTURE IN A VERTICAL LINE (css-writing-modes-4 7.4: an atomic
+            // inline is upright in vertical text): the 100x20 o1.jpg, red left
+            // and blue right, in a vertical-lr body's first line at the page's
+            // left. Its row is in the line's frame -- 20 along the line, 100
+            // across -- and was drawn with its sides swapped (x 0..20, y
+            // 0..100). Central baseline (css-inline-3 4.2): it fills its line
+            // from x 0, where its bottom on the alphabetic baseline put the
+            // strut's descent at its left.
+            check("B25 vertical line: a picture keeps its sides in a vertical-lr line",b6Pixels(b6Render(`body{writing-mode:vertical-lr}img{display:inline}`,`<p style="margin:0"><img src=o1.jpg style="width:100px;height:20px"></p>`,nil),[2]int{25,10},[2]int{75,10},[2]int{10,60},[2]int{1,10}),"red blue lime red")
+            check("B25 vertical line: and in a vertical-rl one, at the page's right",b6Pixels(b6Render(`body{writing-mode:vertical-rl}img{display:inline}`,`<p style="margin:0"><img src=o1.jpg style="width:100px;height:20px"></p>`,nil),[2]int{125,10},[2]int{175,10},[2]int{190,60},[2]int{198,10}),"red blue lime blue")
+            // A vertical-lr body's text is set vertically: its lines are
+            // turned (one transform a line), where the root's COMPUTED mode
+            // (horizontal) left its glyphs upright on no turned frame.
+            check("B25 vertical line: a vertical-lr body's lines are turned",fmt.Sprint(turns(`body{writing-mode:vertical-lr}`,`<p style="margin:0">ab</p><p style="margin:0">cd</p>`)>0),"true")
+            check("B25 vertical line: and a horizontal body's are not (control)",fmt.Sprint(turns(``,`<p style="margin:0">ab</p>`)),"0")
+            // AN INLINE-BLOCK'S BASELINE IN A vertical-lr LINE is measured from
+            // its RIGHT (the line's over side): a 40px-wide inline-block whose
+            // one line of text sits at its left puts the line's baseline near
+            // the line's left, so the empty blue one after it (its bottom
+            // margin edge on the baseline, all of it on the over side) is at
+            // x ~3..13, y 20..30. From its left the baseline was ~37px over,
+            // the blue box at x ~37..47.
+            check("B25 vertical line: an inline-block's baseline is from its over side in vertical-lr",b6Pixels(b6Render(`body{writing-mode:vertical-lr}span{display:inline-block}`,`<div><span style="width:40px;height:20px">x</span><span style="width:10px;height:10px;background:blue"></span></div>`,nil),[2]int{8,25},[2]int{42,25}),"blue lime")
+            // A TABLE'S DECORATIONS ARE SLICED (css-break-3 5.4): a one-cell
+            // table with a 20px border round 150px of content is 190px, two
+            // 100px pages (its top border on the first, its bottom on the
+            // second). Cloned onto every page (60px of content each) it took
+            // three; `box-decoration-break: clone` still does.
+            tbl:=`<table style="border:20px solid #000;border-spacing:0;BDB"><tr><td style="padding:0"><div style="height:150px;width:50px"></div></td></tr></table>`
+            check("B25 table fragmentation: a table's border is sliced across pages",fmt.Sprint(pages(``,strings.Replace(tbl,"BDB","",1))),"2")
+            check("B25 table fragmentation: and cloned where it says so",fmt.Sprint(pages(``,strings.Replace(tbl,"BDB","box-decoration-break:clone",1))),"3")
+            // BREAK-INSIDE: AVOID IS RELAXED AT THE TOP OF A WHOLE FRAGMENTAINER
+            // (css-break-3 4.4): two 150px avoid boxes in two 100px columns.
+            // The first starts its column and fills it and half the next; the
+            // second, not at a column's top, is deferred to the next page. The
+            // first was deferred from the top of its own column, which stayed
+            // empty, and was then sliced.
+            check("B25 multicol: break-inside avoid is relaxed at a column's top",b6Pixels(b6Render(`article{column-count:2;column-gap:0}article>div{height:150px;background:blue;break-inside:avoid}`,`<article><div></div><div></div></article>`,nil),[2]int{50,50},[2]int{150,25},[2]int{150,75}),"blue blue lime")
+            check("B25 multicol: and two avoid boxes take two pages",fmt.Sprint(pages(`article{column-count:2;column-gap:0}article>div{height:150px;break-inside:avoid}`,`<article><div></div><div></div></article>`)),"2")
+        }
         // P5.7's non-isolated and knock-out groups: CSS never asks for either
         // (compositing-1 3.2: every stacking context is an isolated group, and
         // `mix-blend-mode` makes one; nothing in CSS knocks out). A blend at the

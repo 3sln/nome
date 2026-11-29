@@ -3788,7 +3788,7 @@ pub fn rd_atomic_x(frags: &mut crate::port::Cells, placed: &mut crate::port::Cel
     // vertical text was placed as if the line were horizontal): its
     // block offset runs leftward from the right edge under
     // `vertical-rl`, rightward under `vertical-lr`. A picture's row
-    // (`rd-place-atomics`) is not turned here (parking lot).
+    // (`rd-place-atomics`) is placed here too (D1402).
     let turn: i32 = rd_atomic_turn(frags, placed, p);
     let shift: i32 = rd_lw_at(windows, p, rd_lw_shift());
     if turn == 1 {
@@ -3857,7 +3857,23 @@ pub fn rd_inline_blocks_from(mut frags: &mut crate::port::Cells, mut links: &mut
 pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, windows: &mut crate::port::Cells, mode: i32, dir: i32) -> i32 {
     return rd_inline_blocks_from(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, 0);
 }
-pub fn rd_place_atomics_from(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, first_owner: i32) -> i32 {
+pub fn rd_vertical_el(boxes: &mut crate::port::Cells, wmd: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether `box`'s element's own writing mode (`wmd`, the cascade's
+    // two cells a node) is vertical: then its row's inline size is its
+    // physical height (D1402). A box with no element, or no table, is not.
+    if (r#box < 0) || (r#box >= bx_count(boxes)) {
+        return 0;
+    }
+    let el: i32 = bx_at(boxes, r#box, bf_el());
+    if el < 0 {
+        return 0;
+    }
+    if ((el * 2) + 1) >= crate::port::cells_len(wmd) {
+        return 0;
+    }
+    return wm_vertical(crate::port::cells_at(wmd, el * 2));
+}
+pub fn rd_place_atomics_wm(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, first_owner: i32, wmd: &mut crate::port::Cells) -> i32 {
     // An atomic inline's own fragment and placement (D927). Block
     // layout never sees an inline box -- a paragraph is one fragment and
     // its lines are the text stage's -- so an `<img>` on a line had no
@@ -3869,7 +3885,8 @@ pub fn rd_place_atomics_from(mut frags: &mut crate::port::Cells, mut placed: &mu
     // fragment of the box's size. Answers how many it placed.
     // 
     // THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so
-    // `gm-width` reads it back as written whatever the document's mode.
+    // `gm-width` reads it back as written whatever the document's mode;
+    // a turned line's row is turned to it below (D1402).
     let n0: i32 = rd_fp_count(placed);
     let rows: i32 = crate::port::cells_len(atomics) / rd_atomic_stride();
     let mut r: i32 = 0;
@@ -3894,10 +3911,34 @@ pub fn rd_place_atomics_from(mut frags: &mut crate::port::Cells, mut placed: &mu
         while p < n0 {
             if rd_fp_at(placed, p, rd_fp_box()) == owner {
                 if rd_lw_holds(windows, p, crate::port::cells_at(atomics, at + 3), crate::port::cells_at(atomics, at + 5)) == 1 {
-                    let f: i32 = fr_push(frags, r#box, crate::port::cells_at(atomics, at + 4), crate::port::cells_at(atomics, at + 5), wm_horizontal_tb(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+                    let mut turned: i32 = 0;
+                    let mut pw: i32 = crate::port::cells_at(atomics, at + 4);
+                    let mut ph: i32 = crate::port::cells_at(atomics, at + 5);
+                    // ONLY A PICTURE WHOSE OWN MODE IS VERTICAL: one whose
+                    // element is horizontal on a line an embedder's mode
+                    // turned keeps its row as written (the text pass set
+                    // that line as a horizontal one).
+                    if rd_vertical_el(boxes, wmd, r#box) == 1 {
+                        turned = rd_atomic_turn(frags, placed, p);
+                    }
+                    // A TURNED LINE'S PICTURE (D1402): the row is in the
+                    // line's frame, its inline size along the line, which
+                    // a vertical line runs down the page, so the picture's
+                    // physical width is the row's block size and it is
+                    // placed as `rd-inline-blocks` places an inline-block
+                    // (`rd-atomic-x`); it was drawn with its sides swapped.
+                    if turned > 0 {
+                        pw = crate::port::cells_at(atomics, at + 5);
+                        ph = crate::port::cells_at(atomics, at + 4);
+                    }
+                    let f: i32 = fr_push(frags, r#box, pw, ph, wm_horizontal_tb(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
                     let page: i32 = rd_fp_at(placed, p, rd_fp_page());
-                    let x: i32 = (rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2)) + rd_lw_inline(windows, p);
-                    let y: i32 = (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(atomics, at + 3)) + rd_lw_at(windows, p, rd_lw_shift());
+                    let mut x: i32 = (rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2)) + rd_lw_inline(windows, p);
+                    let mut y: i32 = (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(atomics, at + 3)) + rd_lw_at(windows, p, rd_lw_shift());
+                    if turned > 0 {
+                        x = rd_atomic_x(frags, placed, windows, atomics, p, at);
+                        y = rd_atomic_y(frags, placed, windows, atomics, p, at);
+                    }
                     crate::port::cells_push(placed, page);
                     crate::port::cells_push(placed, r#box);
                     crate::port::cells_push(placed, f);
@@ -3911,6 +3952,9 @@ pub fn rd_place_atomics_from(mut frags: &mut crate::port::Cells, mut placed: &mu
         r += 1;
     }
     return got;
+}
+pub fn rd_place_atomics_from(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, first_owner: i32) -> i32 {
+    return rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, first_owner, &mut crate::port::Cells::new());
 }
 pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells) -> i32 {
     return rd_place_atomics_from(frags, placed, atomics, boxes, model, windows, 0);

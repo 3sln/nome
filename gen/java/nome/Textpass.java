@@ -93,6 +93,54 @@ public final class Textpass {
         }
         return 1;
     }
+    public static int tpMirrorAtomicsLr(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells lmetrics, nome.Port.Cells model, int b, int y0, int count, nome.Port.Cells cum, nome.Port.Cells lbs, int from, nome.Port.Cells atomics) {
+        // A `vertical-lr` paragraph's atomic rows from `from` on, turned to
+        // where painting draws their lines (D1402). Its lines are laid out
+        // as horizontal ones, over side up, and each is turned clockwise
+        // about its own band (`db-line-pivot`), so a box's frame offset
+        // within its line's band [T, T + H] runs the other way across the
+        // page: it is written mirrored in the band, 2T + H - y - h, where
+        // `rd-atomic-x` reads it as an offset from the line's left. Its
+        // frame top is past its OVER margin, which is its block end's.
+        if (from >= nome.Port.cellsLen(atomics)) {
+            return 0;
+        }
+        if (count < 1) {
+            return 0;
+        }
+        int stride = 6;
+        nome.Port.Cells tops = nome.Port.newCells();
+        nome.Port.Cells hs = nome.Port.newCells();
+        int acc = 0;
+        int li = 0;
+        int at = from;
+        while (li < count) {
+            int lh = Para.paLineBoxHeight(out, owner, lmetrics, b, li, lbs);
+            nome.Port.cellsPush(tops, (y0 + acc) + nome.Port.cellsAt(cum, li));
+            nome.Port.cellsPush(hs, lh);
+            acc += lh;
+            li += 1;
+        }
+        while (at < nome.Port.cellsLen(atomics)) {
+            int ab = nome.Port.cellsAt(atomics, at);
+            int h = nome.Port.cellsAt(atomics, at + 5);
+            int y = (nome.Port.cellsAt(atomics, at + 3) - Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockStart())) + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockEnd());
+            int k = 0;
+            // ITS LINE: the last whose band starts at or above it.
+            li = 1;
+            while (li < count) {
+                if (nome.Port.cellsAt(tops, li) > y) {
+                    li = count;
+                } else {
+                    k = li;
+                    li += 1;
+                }
+            }
+            nome.Port.cellsSet(atomics, at + 3, (((2 * nome.Port.cellsAt(tops, k)) + nome.Port.cellsAt(hs, k)) - y) - h);
+            at += stride;
+        }
+        return 1;
+    }
     public static int tpInlineBlockMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, nome.Port.Cells wmd, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells intr, nome.Port.Cells lmetrics, nome.Port.Cells lastBase, int b) {
         // An inline-block, laid out once everything inside it has its
         // lines (D944): its margin box is its line height, and its ascent
@@ -180,6 +228,13 @@ public final class Textpass {
             has = 0;
         } else {
             base += mt;
+        }
+        // A `vertical-lr` LINE'S OVER SIDE IS ITS RIGHT (css-writing-modes-4
+        // 2.1), the inline-block's block END, so its baseline is measured
+        // from there on the line (D1402): from its block start it sat the
+        // inline-block on the wrong side of its line's baseline.
+        if ((has == 1) && (mode == Wm.wmVerticalLr())) {
+            base = hgt - base;
         }
         if (el >= 0) {
             if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowX()) == 0) {
@@ -3059,7 +3114,11 @@ public final class Textpass {
         int align = Ruby.rbLineAlignment(t, rows, nodes, boxes, up, b, el);
         int x0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
         int y0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
+        int arow0 = nome.Port.cellsLen(atomics);
         Para.paPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, nome.Port.newCells(), nome.Port.newCells(), lbs, nome.Port.newCells(), atomics);
+        if ((nome.Port.cellsLen(orient) > 0) && (Usedtext.utWritingMode(t, rows, el) == Wm.wmVerticalLr())) {
+            tpMirrorAtomicsLr(out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics);
+        }
         int lrow = b * Blocklayout.blLinesStride();
         int hat = nome.Port.cellsLen(heights);
         int total = 0;
@@ -3088,8 +3147,20 @@ public final class Textpass {
         int ft = Para.paLineTopOf(out, owner, lmetrics, b, lbs, 0);
         int fbl = Para.paBoxBaselineOf(out, owner, lmetrics, b, 0, b, lbs);
         int firstb = (ft + fbl) + nome.Port.cellsAt(cum, 0);
-        nome.Port.cellsSet(lastBase, b, lastb);
-        Blocklayout.bmSetBaselines(model, b, firstb, lastb);
+        int lastv = lastb;
+        int firstv = firstb;
+        // A `vertical-lr` PARAGRAPH'S LINES are each turned about their
+        // own band (`db-line-pivot`), so a baseline `bl` below a line's
+        // top in the frame is `bl` left of its band's RIGHT edge on the
+        // page: its offset from the block start is the band's top plus
+        // its height less `bl` (D1402), which an inline-block's
+        // alignment and its parent's layout read.
+        if ((nome.Port.cellsLen(orient) > 0) && (Usedtext.utWritingMode(t, rows, el) == Wm.wmVerticalLr())) {
+            lastv = (lt + (Para.paLineBoxHeight(out, owner, lmetrics, b, count - 1, lbs) - lbl)) + nome.Port.cellsAt(cum, count - 1);
+            firstv = (ft + (Para.paLineBoxHeight(out, owner, lmetrics, b, 0, lbs) - fbl)) + nome.Port.cellsAt(cum, 0);
+        }
+        nome.Port.cellsSet(lastBase, b, lastv);
+        Blocklayout.bmSetBaselines(model, b, firstv, lastv);
         Aspectratio.arRecordContent(model, b, total);
         if (Aspectratio.arContentMin(model, b) == 1) {
             if (total > Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize())) {

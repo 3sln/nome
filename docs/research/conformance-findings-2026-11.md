@@ -230,6 +230,21 @@ is re-triaged: the body's margin is kept at the top of page two; nome's UA
 sheet has no 8px body margin. The rest are in ROADMAP's parking lot, "What
 B25 slice 1 leaves".
 
+Fixed in B25's second slice (D1402): a picture in a vertical line keeps its
+physical sides and centres on the central baseline, and a `vertical-lr`
+body's text is set vertically (wm-propagation-body-041 now differs only in
+its orange square: nome writes a full colour channel as 255/256, and the
+reference's square is a PNG one pixel larger under Poppler); an
+inline-block's baseline in a `vertical-lr` line is measured from its over
+side; a table's own border, padding and outer spacing are sliced across its
+fragments (table-fragmentation-001a-print passes); a forced break on the
+first-line items of a nested flex row reaches the outer row's lines
+(multi-line-row-flex-fragmentation-082a-print passes); `break-inside: avoid`
+is relaxed at the top of a whole fragmentainer, and not at the top of a
+balancing column shorter than it (break-inside-avoid-multicol-001-print
+passes). The rest are in
+ROADMAP's parking lot, "What B25 slice 2 leaves".
+
 ## Not findings
 
 The following stay in the known lists with their reasons, but they are not

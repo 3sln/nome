@@ -1,0 +1,26 @@
+# D1402 rows against main 19921ae3 (engine.go of this commit copied into a main worktree; bb engine B25 -v). The 7 new non-control rows are RED; the two controls (a horizontal body's lines, a cloned table) and D1399's B25 rows pass.
+    B25 vertical line: a picture keeps its sides in a vertical-lr line
+      want "red blue lime red"
+      got  "lime lime 51,0,180 red"
+    B25 vertical line: and in a vertical-rl one, at the page's right
+      want "red blue lime blue"
+      got  "lime lime lime lime"
+    B25 vertical line: a vertical-lr body's lines are turned
+      want "true"
+      got  "false"
+    B25 vertical line: an inline-block's baseline is from its over side in vertical-lr
+      want "blue lime"
+      got  "lime lime"
+    B25 table fragmentation: a table's border is sliced across pages
+      want "2"
+      got  "3"
+    B25 multicol: break-inside avoid is relaxed at a column's top
+      want "blue blue lime"
+      got  "blue blue blue"
+    B25 multicol: and two avoid boxes take two pages
+      want "2"
+      got  "1"
+  engine: 17 of 24 (70.8%)
+exit status 1
+Error while executing task: engine
+rc=1

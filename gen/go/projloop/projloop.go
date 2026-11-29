@@ -1096,13 +1096,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
 	}
 	round.RdColumnRules(frags, links, facts, model, brk, placed, windows)
-	round.RdPlaceAtomics(frags, placed, atomics, boxes, model, windows)
+	round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, 0, wmd)
 	var ibStart int32 = round.RdFpCount(placed)
 	round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir)
 	// AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
 	// paragraphs are placed only now, so a picture or checkbox on
 	// one of their lines found no owner above and was never drawn.
-	round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, ibStart)
+	round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, ibStart, wmd)
 	// AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first
 	// (D942), the fixed boxes on every page, then the absolute ones
 	// in their containing blocks against the WINNER's state.
@@ -1148,7 +1148,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// only beside an SVG or MathML, so a positioned box's
 		// inline-blocks and form controls were otherwise never drawn.
 		round.RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, oofStart)
-		round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, oofStart)
+		round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, oofStart, wmd)
 	}
 	inlinerect.IrImagePlace(tstat, boxes, t, rows, frags, placed, windows, mode)
 	// AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)

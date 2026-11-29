@@ -1002,13 +1002,13 @@ public final class Projloop {
             Round.rdLineWindows(frags, placed, lines, heights, model, brk, nome.Port.newCells(), windows);
         }
         Round.rdColumnRules(frags, links, facts, model, brk, placed, windows);
-        Round.rdPlaceAtomics(frags, placed, atomics, boxes, model, windows);
+        Round.rdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, 0, wmd);
         int ibStart = Round.rdFpCount(placed);
         Round.rdInlineBlocks(frags, links, results, struts, kidbuf, cands, nome.Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir);
         // AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
         // paragraphs are placed only now, so a picture or checkbox on
         // one of their lines found no owner above and was never drawn.
-        Round.rdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, ibStart);
+        Round.rdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, ibStart, wmd);
         // AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first
         // (D942), the fixed boxes on every page, then the absolute ones
         // in their containing blocks against the WINNER's state.
@@ -1054,7 +1054,7 @@ public final class Projloop {
             // only beside an SVG or MathML, so a positioned box's
             // inline-blocks and form controls were otherwise never drawn.
             Round.rdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, nome.Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, oofStart);
-            Round.rdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, oofStart);
+            Round.rdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, oofStart, wmd);
         }
         Inlinerect.irImagePlace(tstat, boxes, t, rows, frags, placed, windows, mode);
         // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)

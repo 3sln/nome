@@ -153,7 +153,7 @@
  },
  "test/wm/css-writing-modes-4.html": {
   "outside-parent": {
-   "count": 6,
+   "count": 5,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
   }
  },

@@ -1038,13 +1038,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
     }
     rd_column_rules(frags, links, facts, model, brk, placed, windows);
-    rd_place_atomics(frags, placed, atomics, boxes, model, windows);
+    rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, 0, wmd);
     let ib_start: i32 = rd_fp_count(placed);
     rd_inline_blocks(frags, links, results, struts, kidbuf, cands, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir);
     // AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
     // paragraphs are placed only now, so a picture or checkbox on
     // one of their lines found no owner above and was never drawn.
-    rd_place_atomics_from(frags, placed, atomics, boxes, model, windows, ib_start);
+    rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, ib_start, wmd);
     // AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first
     // (D942), the fixed boxes on every page, then the absolute ones
     // in their containing blocks against the WINNER's state.
@@ -1090,7 +1090,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // only beside an SVG or MathML, so a positioned box's
         // inline-blocks and form controls were otherwise never drawn.
         rd_inline_blocks_from(frags, links, results, struts, kidbuf, cands, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, oof_start);
-        rd_place_atomics_from(frags, placed, atomics, boxes, model, windows, oof_start);
+        rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, oof_start, wmd);
     }
     ir_image_place(tstat, boxes, t, rows, frags, placed, windows, mode);
     // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)

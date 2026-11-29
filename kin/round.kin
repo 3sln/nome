@@ -3903,7 +3903,7 @@
   (comment "vertical text was placed as if the line were horizontal): its")
   (comment "block offset runs leftward from the right edge under")
   (comment "`vertical-rl`, rightward under `vertical-lr`. A picture's row")
-  (comment "(`rd-place-atomics`) is not turned here (parking lot).")
+  (comment "(`rd-place-atomics`) is placed here too (D1402).")
   (let [^I32 turn (rd-atomic-turn frags placed p)
         ^I32 shift (rd-lw-at windows p (rd-lw-shift))]
     (if (== turn 1)
@@ -3988,9 +3988,19 @@
   (return (rd-inline-blocks-from frags links results struts kidbuf cands tokens boxes kids facts model flts brk
                                  lines intr heights placed atomics windows mode dir 0)))
 
-(defn ^:pub ^I32 rd-place-atomics-from [^:mut ^Cells frags ^:mut ^Cells placed
+(defn ^:pub ^I32 rd-vertical-el [^Cells boxes ^Cells wmd ^I32 box]
+  (comment "Whether `box`'s element's own writing mode (`wmd`, the cascade's")
+  (comment "two cells a node) is vertical: then its row's inline size is its")
+  (comment "physical height (D1402). A box with no element, or no table, is not.")
+  (if (or (< box 0) (>= box (bx-count boxes))) (return 0))
+  (let [^I32 el (bx-at boxes box (bf-el))]
+    (if (< el 0) (return 0))
+    (if (>= (+ (* el 2) 1) (cells-len wmd)) (return 0))
+    (return (wm-vertical (cells-at wmd (* el 2))))))
+
+(defn ^:pub ^I32 rd-place-atomics-wm [^:mut ^Cells frags ^:mut ^Cells placed
                                    ^Cells atomics ^Cells boxes ^Cells model
-                                   ^Cells windows ^I32 first-owner]
+                                   ^Cells windows ^I32 first-owner ^Cells wmd]
   (comment "An atomic inline's own fragment and placement (D927). Block")
   (comment "layout never sees an inline box -- a paragraph is one fragment and")
   (comment "its lines are the text stage's -- so an `<img>` on a line had no")
@@ -4002,7 +4012,8 @@
   (comment "fragment of the box's size. Answers how many it placed.")
   (comment "")
   (comment "THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so")
-  (comment "`gm-width` reads it back as written whatever the document's mode.")
+  (comment "`gm-width` reads it back as written whatever the document's mode;")
+  (comment "a turned line's row is turned to it below (D1402).")
   (let [^I32 n0 (rd-fp-count placed)
         ^I32 rows (quot (cells-len atomics) (rd-atomic-stride))
         ^:mut ^I32 r 0
@@ -4021,25 +4032,51 @@
           (do (if (== (rd-fp-at placed p (rd-fp-box)) owner)
                 (if (== (rd-lw-holds windows p (cells-at atomics (+ at 3))
                                      (cells-at atomics (+ at 5))) 1)
-                (let [^I32 f (fr-push frags box (cells-at atomics (+ at 4))
-                                      (cells-at atomics (+ at 5)) (wm-horizontal-tb)
+                (let [^:mut ^I32 turned 0
+                      ^:mut ^I32 pw (cells-at atomics (+ at 4))
+                      ^:mut ^I32 ph (cells-at atomics (+ at 5))]
+                (comment "ONLY A PICTURE WHOSE OWN MODE IS VERTICAL: one whose")
+                (comment "element is horizontal on a line an embedder's mode")
+                (comment "turned keeps its row as written (the text pass set")
+                (comment "that line as a horizontal one).")
+                (if (== (rd-vertical-el boxes wmd box) 1)
+                  (set turned (rd-atomic-turn frags placed p)))
+                (comment "A TURNED LINE'S PICTURE (D1402): the row is in the")
+                (comment "line's frame, its inline size along the line, which")
+                (comment "a vertical line runs down the page, so the picture's")
+                (comment "physical width is the row's block size and it is")
+                (comment "placed as `rd-inline-blocks` places an inline-block")
+                (comment "(`rd-atomic-x`); it was drawn with its sides swapped.")
+                (if (> turned 0)
+                  (do (set pw (cells-at atomics (+ at 5)))
+                      (set ph (cells-at atomics (+ at 4)))))
+                (let [^I32 f (fr-push frags box pw ph (wm-horizontal-tb)
                                       0 0 (fr-no-baseline) (fr-no-baseline)
                                       (fr-complete))
                       ^I32 page (rd-fp-at placed p (rd-fp-page))
-                      ^I32 x (+ (+ (rd-fp-at placed p (rd-fp-inline))
-                                   (cells-at atomics (+ at 2))) (rd-lw-inline windows p))
-                      ^I32 y (+ (+ (rd-fp-at placed p (rd-fp-block))
-                                   (cells-at atomics (+ at 3)))
-                                (rd-lw-at windows p (rd-lw-shift)))]
+                      ^:mut ^I32 x (+ (+ (rd-fp-at placed p (rd-fp-inline))
+                                         (cells-at atomics (+ at 2))) (rd-lw-inline windows p))
+                      ^:mut ^I32 y (+ (+ (rd-fp-at placed p (rd-fp-block))
+                                         (cells-at atomics (+ at 3)))
+                                      (rd-lw-at windows p (rd-lw-shift)))]
+                  (if (> turned 0)
+                    (do (set x (rd-atomic-x frags placed windows atomics p at))
+                        (set y (rd-atomic-y frags placed windows atomics p at))))
                   (cells-push placed page)
                   (cells-push placed box)
                   (cells-push placed f)
                   (cells-push placed x)
                   (cells-push placed y)
-                  (set got (+ got 1)))))
+                  (set got (+ got 1))))))
               (set p (+ p 1))))
         (set r (+ r 1))))
     (return got)))
+
+(defn ^:pub ^I32 rd-place-atomics-from [^:mut ^Cells frags ^:mut ^Cells placed
+                                   ^Cells atomics ^Cells boxes ^Cells model
+                                   ^Cells windows ^I32 first-owner]
+  (return (rd-place-atomics-wm frags placed atomics boxes model windows first-owner
+                               (new-cells))))
 
 (defn ^:pub ^I32 rd-place-atomics [^:mut ^Cells frags ^:mut ^Cells placed ^Cells atomics ^Cells boxes ^Cells model ^Cells windows]
   (return (rd-place-atomics-from frags placed atomics boxes model windows 0)))

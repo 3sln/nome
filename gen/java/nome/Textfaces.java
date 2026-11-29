@@ -1439,8 +1439,22 @@ public final class Textfaces {
                         }
                         if (asized == 1) {
                             int hgt = (((abs + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart())) + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockEnd())) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockStart())) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockEnd());
-                            asc = Linebox.lbAtomicAscent(hgt, 0, 0, 1);
-                            desc = Linebox.lbAtomicDescent(hgt, 0, 0, 1);
+                            // IN VERTICAL TYPOGRAPHIC MODE THE DOMINANT BASELINE
+                            // IS `central` (css-inline-3 4.2, css-writing-modes-4
+                            // 4.2; D1402): a picture with no baseline of its own
+                            // centres its margin box on the strut's central
+                            // baseline, (ascent - descent) / 2 above the alphabetic
+                            // one, as an upright glyph is centred (`nome.vertical`).
+                            // Its bottom on the alphabetic one put the strut's
+                            // descent beside a picture that fills its line.
+                            if (((align == Linebox.lbBaseline()) && (shift == 0)) && (((Usedtext.utWritingMode(t, rows, el) == Wm.wmVerticalRl()) || (Usedtext.utWritingMode(t, rows, el) == Wm.wmVerticalLr())) && (Usedtext.utTextOrientation(t, rows, el) != 2))) {
+                                int vasc = (hgt / 2) + ((asc - desc) / 2);
+                                asc = vasc;
+                                desc = hgt - vasc;
+                            } else {
+                                asc = Linebox.lbAtomicAscent(hgt, 0, 0, 1);
+                                desc = Linebox.lbAtomicDescent(hgt, 0, 0, 1);
+                            }
                             lh = hgt;
                         }
                     }

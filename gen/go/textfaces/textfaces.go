@@ -1554,8 +1554,22 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 					}
 					if asized == 1 {
 						var hgt int32 = (((abs + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())) + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd())) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart())) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd())
-						asc = linebox.LbAtomicAscent(hgt, 0, 0, 1)
-						desc = linebox.LbAtomicDescent(hgt, 0, 0, 1)
+						// IN VERTICAL TYPOGRAPHIC MODE THE DOMINANT BASELINE
+						// IS `central` (css-inline-3 4.2, css-writing-modes-4
+						// 4.2; D1402): a picture with no baseline of its own
+						// centres its margin box on the strut's central
+						// baseline, (ascent - descent) / 2 above the alphabetic
+						// one, as an upright glyph is centred (`nome.vertical`).
+						// Its bottom on the alphabetic one put the strut's
+						// descent beside a picture that fills its line.
+						if ((align == linebox.LbBaseline()) && (shift == 0)) && (((usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalRl()) || (usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalLr())) && (usedtext.UtTextOrientation(t, rows, el) != 2)) {
+							var vasc int32 = (hgt / 2) + ((asc - desc) / 2)
+							asc = vasc
+							desc = hgt - vasc
+						} else {
+							asc = linebox.LbAtomicAscent(hgt, 0, 0, 1)
+							desc = linebox.LbAtomicDescent(hgt, 0, 0, 1)
+						}
 						lh = hgt
 					}
 				}

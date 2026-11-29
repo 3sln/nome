@@ -66,7 +66,7 @@
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks rd-settle-shrunk
-                                rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-fp-count rd-abs-pages rd-fixed-from
+                                rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-place-atomics-wm rd-fp-count rd-abs-pages rd-fixed-from
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
@@ -985,7 +985,7 @@
       (fg-windows boxes kids facts praw model pframes placed frags lines heights brk track-intr gridcols tracks tables broot inline mode dir windows)
       (rd-line-windows frags placed lines heights model brk (new-cells) windows))
     (rd-column-rules frags links facts model brk placed windows)
-    (rd-place-atomics frags placed atomics boxes model windows)
+    (rd-place-atomics-wm frags placed atomics boxes model windows 0 wmd)
     (let [^I32 ib-start (rd-fp-count placed)]
       (rd-inline-blocks frags links results struts kidbuf cands (new-cells) boxes
                         kids facts model flts brk lines intr heights placed
@@ -993,7 +993,7 @@
       (comment "AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own")
       (comment "paragraphs are placed only now, so a picture or checkbox on")
       (comment "one of their lines found no owner above and was never drawn.")
-      (rd-place-atomics-from frags placed atomics boxes model windows ib-start))
+      (rd-place-atomics-wm frags placed atomics boxes model windows ib-start wmd))
     (comment "AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first")
     (comment "(D942), the fixed boxes on every page, then the absolute ones")
     (comment "in their containing blocks against the WINNER's state.")
@@ -1048,7 +1048,7 @@
           (comment "inline-blocks and form controls were otherwise never drawn.")
           (rd-inline-blocks-from frags links results struts kidbuf cands (new-cells) boxes kids facts model flts brk
                                 lines intr heights placed atomics windows mode dir oof-start)
-          (rd-place-atomics-from frags placed atomics boxes model windows oof-start)))
+          (rd-place-atomics-wm frags placed atomics boxes model windows oof-start wmd)))
       (ir-image-place tstat boxes t rows frags placed windows mode)
       (comment "AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)")
       (comment "against the containing block's laid-out size.")

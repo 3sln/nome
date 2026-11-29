@@ -116,6 +116,35 @@ public static class Vertical {
         }
         return 0;
     }
+    public static int VtUsedMode(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int root, int flow) {
+        // The mode layout lays `root`'s lines out in: an orthogonal flow
+        // root's own (`flow` >= 0), else the root element's USED mode, which
+        // is its `body` child's where an HTML root has one (css-writing-modes-4
+        // 8, `cw-principal`, D1399). Reading the root's computed mode set a
+        // `vertical-lr` body's text in horizontal glyphs on its vertical pages
+        // (D1402), and a body whose mode differed from the root's likewise.
+        if (flow >= 0) {
+            return Usedtext.UtWritingMode(t, rows, root);
+        }
+        if (root < 0) {
+            return Usedtext.UtWritingMode(t, rows, root);
+        }
+        if ((Dom.NodeAt(nodes, root, Dom.NfTag()) != Tags.TagHtml()) || (Dom.NodeAt(nodes, root, Dom.NfNs()) != Dom.NsHtml())) {
+            return Usedtext.UtWritingMode(t, rows, root);
+        }
+        int c = Dom.FirstChild(nodes, root);
+        while (c >= 0) {
+            if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
+                if (Dom.NodeAt(nodes, c, Dom.NfTag()) == Tags.TagBody()) {
+                    if (Dom.NodeAt(nodes, c, Dom.NfNs()) == Dom.NsHtml()) {
+                        return Usedtext.UtWritingMode(t, rows, c);
+                    }
+                }
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return Usedtext.UtWritingMode(t, rows, root);
+    }
     public static int VtActive(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el, int flow) {
         // Does paragraph element `el` set vertical text: its own writing
         // mode is vertical AND it is the mode layout lays its lines out in --
@@ -150,7 +179,7 @@ public static class Vertical {
                 up = -1;
             }
         }
-        if (Usedtext.UtWritingMode(t, rows, root) != mode) {
+        if (VtUsedMode(nodes, t, rows, root, flow) != mode) {
             return 0;
         }
         if ((mode == Wm.WmVerticalRl()) || (mode == Wm.WmVerticalLr())) {

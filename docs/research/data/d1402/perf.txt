@@ -1,0 +1,4 @@
+# Go driver child CPU (user+sys), five interleaved rounds, min/median s, main 19921ae3 (base) vs D1402 (new); small = 60 mixed small docs (bench/path10x/workloads.py), book12 = benchbook 12, vrl12 = book12 with a vertical-rl root (its output changes by design: table slicing). Hash: sha256 prefix of the outputs.
+small   base min/median 1.625/1.691 (6997c7f0659e)  new min/median 1.615/1.719 (6997c7f0659e)
+book12  base min/median 0.720/0.749 (18a0adcb100f)  new min/median 0.708/0.723 (18a0adcb100f)
+vrl12   base min/median 0.738/0.793 (907ec1ebbed0)  new min/median 0.716/0.790 (0ed83bfe4fc2)

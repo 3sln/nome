@@ -1464,8 +1464,22 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                     }
                     if asized == 1 {
                         let hgt: i32 = (((abs + bm_at(model, b, bm_edges_block_start())) + bm_at(model, b, bm_edges_block_end())) + bm_at(model, b, bm_margin_block_start())) + bm_at(model, b, bm_margin_block_end());
-                        asc = lb_atomic_ascent(hgt, 0, 0, 1);
-                        desc = lb_atomic_descent(hgt, 0, 0, 1);
+                        // IN VERTICAL TYPOGRAPHIC MODE THE DOMINANT BASELINE
+                        // IS `central` (css-inline-3 4.2, css-writing-modes-4
+                        // 4.2; D1402): a picture with no baseline of its own
+                        // centres its margin box on the strut's central
+                        // baseline, (ascent - descent) / 2 above the alphabetic
+                        // one, as an upright glyph is centred (`nome.vertical`).
+                        // Its bottom on the alphabetic one put the strut's
+                        // descent beside a picture that fills its line.
+                        if ((align == lb_baseline()) && (shift == 0)) && (((ut_writing_mode(t, rows, el) == wm_vertical_rl()) || (ut_writing_mode(t, rows, el) == wm_vertical_lr())) && (ut_text_orientation(t, rows, el) != 2)) {
+                            let vasc: i32 = (hgt / 2) + ((asc - desc) / 2);
+                            asc = vasc;
+                            desc = hgt - vasc;
+                        } else {
+                            asc = lb_atomic_ascent(hgt, 0, 0, 1);
+                            desc = lb_atomic_descent(hgt, 0, 0, 1);
+                        }
                         lh = hgt;
                     }
                 }

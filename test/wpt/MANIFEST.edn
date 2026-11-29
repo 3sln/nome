@@ -191,9 +191,7 @@
    :expect "pass"}
   {:test "css/css-break/table/table-fragmentation-001a-print.html",
    :suite "css-break",
-   :expect "fail",
-   :reason
-   "B25 (B18 triage): a one-cell table taller than the page (table border/padding/border-spacing and cell border around 1.5in of content, 3in in all on 2in page areas) prints 4 pages where its block equivalent prints 2: the table's own box decorations and spacing are not consumed once across the fragments (css-break-3 5.4, css-tables-3 fragmentation)."}
+   :expect "pass"}
   {:test "css/css-break/flexbox/single-line-column-flex-fragmentation-068a-print.html",
    :suite "css-break",
    :expect "fail",
@@ -201,9 +199,7 @@
    "B25 (B18 triage): break-before:page on an item of a column flex container is not honoured (css-flexbox-1 10: forced breaks between items of a single-line column); 1 page vs 2."}
   {:test "css/css-break/flexbox/multi-line-row-flex-fragmentation-082a-print.html",
    :suite "css-break",
-   :expect "fail",
-   :reason
-   "B25 (B18 triage): break-before on items of a nested multi-line row flex line is not propagated to the outer flex line (css-flexbox-1 10); 3 pages vs 2."}
+   :expect "pass"}
   {:test "css/css-break/overflowing-block-print.html",
    :suite "css-break",
    :expect "fail",
@@ -216,9 +212,7 @@
    "Not a fragmentation fault (re-triaged in D1399; was B25 since D1385): the 10in root margin takes page one and the text starts page two, untruncated -- an author `body { margin-top: 8px }` is kept there. The difference is nome's body margin: HTML's rendering section gives the body element an `expected` 8px default margin as a presentational hint, which nome's UA sheet does not carry, so the test's text sits at the top of page two while the reference's forced-break div keeps its own 8px."}
   {:test "css/css-break/break-inside-avoid-multicol-001-print.html",
    :suite "css-break",
-   :expect "fail",
-   :reason
-   "B25 (B18 triage): two 3in break-inside:avoid boxes in a 2-column multicol on 2in page areas: avoid cannot be honoured and each box should fragment across columns (2 pages); nome moves each whole and slices, printing 3 pages."}
+   :expect "pass"}
   {:test "css/css-multicol/column-balancing-paged-001-print.html",
    :suite "css-multicol",
    :expect "pass"}
@@ -341,7 +335,7 @@
    :suite "css-writing-modes",
    :expect "fail",
    :reason
-   "B25 (D1399 propagates body's writing mode to the root and the page, css-writing-modes-4 8; the orange square was already at the upper left): the 340x37 picture in the vertical-lr paragraph is drawn with its width and height swapped -- `rd-place-atomics` does not turn a picture's line-frame row in vertical text (parking lot, D1369). 28555 pixels."}
+   "B25 (D1402 draws the picture in the vertical-lr line upright, 340x37 at x 116 as the reference, centred on the central baseline, and sets a vertical-lr body's text vertically): what is left is not layout -- the test's orange square is a `background: orange` fill, which nome writes as 255/256 of full intensity (0.99609375 0.64453125 0 rg), rasterized 254,164,0, where the reference's is a PNG drawn 255,165,0 and one pixel wider and taller by Poppler's image edge. 10201 pixels, all in the square."}
   {:test "css/css-writing-modes/table-progression-vrl-001.html",
    :suite "css-writing-modes",
    :expect "fail",

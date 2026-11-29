@@ -59,7 +59,9 @@
             [nome.usedtext :refer [ut-text-orientation ut-text-combine-upright ut-writing-mode]]
             [nome.wm :refer [wm-vertical-rl wm-sideways-rl wm-vertical-lr wm-sideways-lr]]
             [nome.lu :refer [lu-scale lu-add]]
-            [nome.dom :refer [node-at nf-parent nf-kind nk-element]]
+            [nome.dom :refer [node-at nf-parent nf-kind nk-element first-child nf-next
+                              nf-tag nf-ns ns-html]]
+            [nome.tags :refer [tag-html tag-body]]
             [kin.lang :refer [defn return let set while if do comment quot rem
                               + - * < > <= >= == != and or]]))
 
@@ -136,6 +138,26 @@
   (if (and (>= cp 917760) (<= cp 917999)) (return 1))
   (return 0))
 
+(defn ^:pub ^I32 vt-used-mode [^Cells nodes ^Blob t ^Cells rows ^I32 root ^I32 flow]
+  (comment "The mode layout lays `root`'s lines out in: an orthogonal flow")
+  (comment "root's own (`flow` >= 0), else the root element's USED mode, which")
+  (comment "is its `body` child's where an HTML root has one (css-writing-modes-4")
+  (comment "8, `cw-principal`, D1399). Reading the root's computed mode set a")
+  (comment "`vertical-lr` body's text in horizontal glyphs on its vertical pages")
+  (comment "(D1402), and a body whose mode differed from the root's likewise.")
+  (if (>= flow 0) (return (ut-writing-mode t rows root)))
+  (if (< root 0) (return (ut-writing-mode t rows root)))
+  (if (or (!= (node-at nodes root (nf-tag)) (tag-html)) (!= (node-at nodes root (nf-ns)) (ns-html)))
+    (return (ut-writing-mode t rows root)))
+  (let [^:mut ^I32 c (first-child nodes root)]
+    (while (>= c 0)
+      (do (if (== (node-at nodes c (nf-kind)) (nk-element))
+            (if (== (node-at nodes c (nf-tag)) (tag-body))
+              (if (== (node-at nodes c (nf-ns)) (ns-html))
+                (return (ut-writing-mode t rows c)))))
+          (set c (node-at nodes c (nf-next))))))
+  (return (ut-writing-mode t rows root)))
+
 (defn ^:pub ^I32 vt-active [^Cells nodes ^Blob t ^Cells rows ^I32 el ^I32 flow]
   (comment "Does paragraph element `el` set vertical text: its own writing")
   (comment "mode is vertical AND it is the mode layout lays its lines out in --")
@@ -163,7 +185,7 @@
           (do (set root up)
               (set up (node-at nodes up (nf-parent))))
           (set up -1))))
-    (if (!= (ut-writing-mode t rows root) mode) (return 0))
+    (if (!= (vt-used-mode nodes t rows root flow) mode) (return 0))
     (if (or (== mode (wm-vertical-rl)) (== mode (wm-vertical-lr))) (return 1))
     (return 2)))
 

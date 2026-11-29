@@ -10,6 +10,7 @@ use crate::nome::outline::*;
 use crate::nome::para::*;
 use crate::nome::script::*;
 use crate::nome::shape::*;
+use crate::nome::tags::*;
 use crate::nome::uctable::*;
 use crate::nome::usedtext::*;
 use crate::nome::votable::*;
@@ -126,6 +127,35 @@ pub fn vt_follows(cp: i32) -> i32 {
     }
     return 0;
 }
+pub fn vt_used_mode(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, root: i32, flow: i32) -> i32 {
+    // The mode layout lays `root`'s lines out in: an orthogonal flow
+    // root's own (`flow` >= 0), else the root element's USED mode, which
+    // is its `body` child's where an HTML root has one (css-writing-modes-4
+    // 8, `cw-principal`, D1399). Reading the root's computed mode set a
+    // `vertical-lr` body's text in horizontal glyphs on its vertical pages
+    // (D1402), and a body whose mode differed from the root's likewise.
+    if flow >= 0 {
+        return ut_writing_mode(t, rows, root);
+    }
+    if root < 0 {
+        return ut_writing_mode(t, rows, root);
+    }
+    if (node_at(nodes, root, nf_tag()) != tag_html()) || (node_at(nodes, root, nf_ns()) != ns_html()) {
+        return ut_writing_mode(t, rows, root);
+    }
+    let mut c: i32 = first_child(nodes, root);
+    while c >= 0 {
+        if node_at(nodes, c, nf_kind()) == nk_element() {
+            if node_at(nodes, c, nf_tag()) == tag_body() {
+                if node_at(nodes, c, nf_ns()) == ns_html() {
+                    return ut_writing_mode(t, rows, c);
+                }
+            }
+        }
+        c = node_at(nodes, c, nf_next());
+    }
+    return ut_writing_mode(t, rows, root);
+}
 pub fn vt_active(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32, flow: i32) -> i32 {
     // Does paragraph element `el` set vertical text: its own writing
     // mode is vertical AND it is the mode layout lays its lines out in --
@@ -160,7 +190,7 @@ pub fn vt_active(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::por
             up = -1;
         }
     }
-    if ut_writing_mode(t, rows, root) != mode {
+    if vt_used_mode(nodes, t, rows, root, flow) != mode {
         return 0;
     }
     if (mode == wm_vertical_rl()) || (mode == wm_vertical_lr()) {

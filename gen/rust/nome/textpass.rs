@@ -148,6 +148,54 @@ pub(crate) fn tp_justify_boundaries(boxes: &mut crate::port::Cells, nodes: &mut 
     }
     return 1;
 }
+pub(crate) fn tp_mirror_atomics_lr(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, y0: i32, count: i32, cum: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, from: i32, mut atomics: &mut crate::port::Cells) -> i32 {
+    // A `vertical-lr` paragraph's atomic rows from `from` on, turned to
+    // where painting draws their lines (D1402). Its lines are laid out
+    // as horizontal ones, over side up, and each is turned clockwise
+    // about its own band (`db-line-pivot`), so a box's frame offset
+    // within its line's band [T, T + H] runs the other way across the
+    // page: it is written mirrored in the band, 2T + H - y - h, where
+    // `rd-atomic-x` reads it as an offset from the line's left. Its
+    // frame top is past its OVER margin, which is its block end's.
+    if from >= crate::port::cells_len(atomics) {
+        return 0;
+    }
+    if count < 1 {
+        return 0;
+    }
+    let stride: i32 = 6;
+    let tops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut acc: i32 = 0;
+    let mut li: i32 = 0;
+    let mut at: i32 = from;
+    while li < count {
+        let lh: i32 = pa_line_box_height(out, owner, lmetrics, b, li, lbs);
+        crate::port::cells_push(tops, (y0 + acc) + crate::port::cells_at(cum, li));
+        crate::port::cells_push(hs, lh);
+        acc += lh;
+        li += 1;
+    }
+    while at < crate::port::cells_len(atomics) {
+        let ab: i32 = crate::port::cells_at(atomics, at);
+        let h: i32 = crate::port::cells_at(atomics, at + 5);
+        let y: i32 = (crate::port::cells_at(atomics, at + 3) - bm_at(model, ab, bm_margin_block_start())) + bm_at(model, ab, bm_margin_block_end());
+        let mut k: i32 = 0;
+        // ITS LINE: the last whose band starts at or above it.
+        li = 1;
+        while li < count {
+            if crate::port::cells_at(tops, li) > y {
+                li = count;
+            } else {
+                k = li;
+                li += 1;
+            }
+        }
+        crate::port::cells_set(atomics, at + 3, (((2 * crate::port::cells_at(tops, k)) + crate::port::cells_at(hs, k)) - y) - h);
+        at += stride;
+    }
+    return 1;
+}
 pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lns: &mut crate::port::Cells, heights: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut lmetrics: &mut crate::port::Cells, last_base: &mut crate::port::Cells, b: i32) -> i32 {
     // An inline-block, laid out once everything inside it has its
     // lines (D944): its margin box is its line height, and its ascent
@@ -235,6 +283,13 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
         has = 0;
     } else {
         base += mt;
+    }
+    // A `vertical-lr` LINE'S OVER SIDE IS ITS RIGHT (css-writing-modes-4
+    // 2.1), the inline-block's block END, so its baseline is measured
+    // from there on the line (D1402): from its block start it sat the
+    // inline-block on the wrong side of its line's baseline.
+    if (has == 1) && (mode == wm_vertical_lr()) {
+        base = hgt - base;
     }
     if el >= 0 {
         if ut_blank(t, rows, el, us_overflow_x()) == 0 {
@@ -3114,7 +3169,11 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     let align: i32 = rb_line_alignment(t, rows, nodes, boxes, up, b, el);
     let x0: i32 = bm_at(model, b, bm_edges_inline_start());
     let y0: i32 = bm_at(model, b, bm_edges_block_start());
+    let arow0: i32 = crate::port::cells_len(atomics);
     pa_place_atomics_v(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lbs, &mut crate::port::Cells::new(), atomics);
+    if (crate::port::cells_len(orient) > 0) && (ut_writing_mode(t, rows, el) == wm_vertical_lr()) {
+        tp_mirror_atomics_lr(out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics);
+    }
     let lrow: i32 = b * bl_lines_stride();
     let hat: i32 = crate::port::cells_len(heights);
     let mut total: i32 = 0;
@@ -3143,8 +3202,20 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     let ft: i32 = pa_line_top_of(out, owner, lmetrics, b, lbs, 0);
     let fbl: i32 = pa_box_baseline_of(out, owner, lmetrics, b, 0, b, lbs);
     let firstb: i32 = (ft + fbl) + crate::port::cells_at(cum, 0);
-    crate::port::cells_set(last_base, b, lastb);
-    bm_set_baselines(model, b, firstb, lastb);
+    let mut lastv: i32 = lastb;
+    let mut firstv: i32 = firstb;
+    // A `vertical-lr` PARAGRAPH'S LINES are each turned about their
+    // own band (`db-line-pivot`), so a baseline `bl` below a line's
+    // top in the frame is `bl` left of its band's RIGHT edge on the
+    // page: its offset from the block start is the band's top plus
+    // its height less `bl` (D1402), which an inline-block's
+    // alignment and its parent's layout read.
+    if (crate::port::cells_len(orient) > 0) && (ut_writing_mode(t, rows, el) == wm_vertical_lr()) {
+        lastv = (lt + (pa_line_box_height(out, owner, lmetrics, b, count - 1, lbs) - lbl)) + crate::port::cells_at(cum, count - 1);
+        firstv = (ft + (pa_line_box_height(out, owner, lmetrics, b, 0, lbs) - fbl)) + crate::port::cells_at(cum, 0);
+    }
+    crate::port::cells_set(last_base, b, lastv);
+    bm_set_baselines(model, b, firstv, lastv);
     ar_record_content(model, b, total);
     if ar_content_min(model, b) == 1 {
         if total > bm_at(model, b, bm_block_size()) {

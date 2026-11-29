@@ -218,6 +218,49 @@
      (sh-set-layout-flags buf i flags) (set i (+ i 1)))))
   (return 1)))
 
+(defn ^I32 tp-mirror-atomics-lr [^Cells out ^Cells owner ^Cells lmetrics
+                                  ^Cells model ^I32 b ^I32 y0 ^I32 count
+                                  ^Cells cum ^:mut ^Cells lbs ^I32 from
+                                  ^:mut ^Cells atomics]
+  (comment "A `vertical-lr` paragraph's atomic rows from `from` on, turned to")
+  (comment "where painting draws their lines (D1402). Its lines are laid out")
+  (comment "as horizontal ones, over side up, and each is turned clockwise")
+  (comment "about its own band (`db-line-pivot`), so a box's frame offset")
+  (comment "within its line's band [T, T + H] runs the other way across the")
+  (comment "page: it is written mirrored in the band, 2T + H - y - h, where")
+  (comment "`rd-atomic-x` reads it as an offset from the line's left. Its")
+  (comment "frame top is past its OVER margin, which is its block end's.")
+  (if (>= from (cells-len atomics)) (return 0))
+  (if (< count 1) (return 0))
+  (let [^I32 stride 6
+        ^Cells tops (new-cells)
+        ^Cells hs (new-cells)
+        ^:mut ^I32 acc 0
+        ^:mut ^I32 li 0
+        ^:mut ^I32 at from]
+    (while (< li count)
+      (let [^I32 lh (pa-line-box-height out owner lmetrics b li lbs)]
+        (cells-push tops (+ (+ y0 acc) (cells-at cum li)))
+        (cells-push hs lh)
+        (set acc (+ acc lh))
+        (set li (+ li 1))))
+    (while (< at (cells-len atomics))
+      (let [^I32 ab (cells-at atomics at)
+            ^I32 h (cells-at atomics (+ at 5))
+            ^I32 y (+ (- (cells-at atomics (+ at 3)) (bm-at model ab (bm-margin-block-start)))
+                      (bm-at model ab (bm-margin-block-end)))
+            ^:mut ^I32 k 0]
+        (comment "ITS LINE: the last whose band starts at or above it.")
+        (set li 1)
+        (while (< li count)
+          (if (> (cells-at tops li) y)
+            (set li count)
+            (do (set k li)
+                (set li (+ li 1)))))
+        (cells-set atomics (+ at 3) (- (- (+ (* 2 (cells-at tops k)) (cells-at hs k)) y) h))
+        (set at (+ at stride))))
+    (return 1)))
+
 (defn ^:pub ^I32 tp-inline-block-metrics [^Cells boxes ^Cells kids
                                           ^Blob t ^Cells rows ^Cells wmd
                                           ^Cells facts ^Cells model
@@ -301,6 +344,12 @@
           (do (set base 0)
               (set has 0))
           (set base (+ base mt)))
+        (comment "A `vertical-lr` LINE'S OVER SIDE IS ITS RIGHT (css-writing-modes-4")
+        (comment "2.1), the inline-block's block END, so its baseline is measured")
+        (comment "from there on the line (D1402): from its block start it sat the")
+        (comment "inline-block on the wrong side of its line's baseline.")
+        (if (and (== has 1) (== mode (wm-vertical-lr)))
+          (set base (- hgt base)))
         (if (>= el 0)
           (do (if (== (ut-blank t rows el (us-overflow-x)) 0)
                 (if (!= (ut-word t rows el (us-overflow-x) (kwt-overflow)) 0)
@@ -2830,9 +2879,12 @@
     (let [^I32 align (rb-line-alignment t rows nodes boxes up b el)
           ^I32 x0 (bm-at model b (bm-edges-inline-start))
           ^I32 y0 (bm-at model b (bm-edges-block-start))]
-      (pa-place-atomics-v cps buf out owner lmetrics boxes model b x0 y0 align
-                          prtl avail indent bstart bavail cum levels
-                          (new-cells) (new-cells) lbs (new-cells) atomics))
+      (let [^I32 arow0 (cells-len atomics)]
+        (pa-place-atomics-v cps buf out owner lmetrics boxes model b x0 y0 align
+                            prtl avail indent bstart bavail cum levels
+                            (new-cells) (new-cells) lbs (new-cells) atomics)
+        (if (and (> (cells-len orient) 0) (== (ut-writing-mode t rows el) (wm-vertical-lr)))
+          (tp-mirror-atomics-lr out owner lmetrics model b y0 count cum lbs arow0 atomics))))
     (let [^I32 lrow (* b (bl-lines-stride))
           ^I32 hat (cells-len heights)
           ^:mut ^I32 total 0
@@ -2860,9 +2912,22 @@
             ^I32 lastb (+ (+ lt lbl) (cells-at cum (- count 1)))
             ^I32 ft (pa-line-top-of out owner lmetrics b lbs 0)
             ^I32 fbl (pa-box-baseline-of out owner lmetrics b 0 b lbs)
-            ^I32 firstb (+ (+ ft fbl) (cells-at cum 0))]
-        (cells-set last-base b lastb)
-        (bm-set-baselines model b firstb lastb))
+            ^I32 firstb (+ (+ ft fbl) (cells-at cum 0))
+            ^:mut ^I32 lastv lastb
+            ^:mut ^I32 firstv firstb]
+        (comment "A `vertical-lr` PARAGRAPH'S LINES are each turned about their")
+        (comment "own band (`db-line-pivot`), so a baseline `bl` below a line's")
+        (comment "top in the frame is `bl` left of its band's RIGHT edge on the")
+        (comment "page: its offset from the block start is the band's top plus")
+        (comment "its height less `bl` (D1402), which an inline-block's")
+        (comment "alignment and its parent's layout read.")
+        (if (and (> (cells-len orient) 0) (== (ut-writing-mode t rows el) (wm-vertical-lr)))
+          (do (set lastv (+ (+ lt (- (pa-line-box-height out owner lmetrics b (- count 1) lbs) lbl))
+                            (cells-at cum (- count 1))))
+              (set firstv (+ (+ ft (- (pa-line-box-height out owner lmetrics b 0 lbs) fbl))
+                             (cells-at cum 0)))))
+        (cells-set last-base b lastv)
+        (bm-set-baselines model b firstv lastv))
       (ar-record-content model b total)
       (if (== (ar-content-min model b) 1)
         (if (> total (bm-at model b (bm-block-size)))

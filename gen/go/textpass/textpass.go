@@ -157,6 +157,57 @@ func tpJustifyBoundaries(boxes *port.Cells, nodes *port.Cells, t []byte, rows *p
 	return 1
 }
 
+func tpMirrorAtomicsLr(out *port.Cells, owner *port.Cells, lmetrics *port.Cells, model *port.Cells, b int32, y0 int32, count int32, cum *port.Cells, lbs *port.Cells, from int32, atomics *port.Cells) int32 {
+	cumV := cum.V
+	atomicsV := atomics.V
+	// A `vertical-lr` paragraph's atomic rows from `from` on, turned to
+	// where painting draws their lines (D1402). Its lines are laid out
+	// as horizontal ones, over side up, and each is turned clockwise
+	// about its own band (`db-line-pivot`), so a box's frame offset
+	// within its line's band [T, T + H] runs the other way across the
+	// page: it is written mirrored in the band, 2T + H - y - h, where
+	// `rd-atomic-x` reads it as an offset from the line's left. Its
+	// frame top is past its OVER margin, which is its block end's.
+	if from >= int32(len(atomicsV)) {
+		return 0
+	}
+	if count < 1 {
+		return 0
+	}
+	var stride int32 = 6
+	var tops *port.Cells = port.NewCells()
+	var hs *port.Cells = port.NewCells()
+	var acc int32 = 0
+	var li int32 = 0
+	var at int32 = from
+	for li < count {
+		var lh int32 = para.PaLineBoxHeight(out, owner, lmetrics, b, li, lbs)
+		port.CellsPush(tops, (y0+acc)+cumV[li])
+		port.CellsPush(hs, lh)
+		acc += lh
+		li += 1
+	}
+	for at < int32(len(atomicsV)) {
+		var ab int32 = atomicsV[at]
+		var h int32 = atomicsV[at+5]
+		var y int32 = (atomicsV[at+3] - blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockStart())) + blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockEnd())
+		var k int32 = 0
+		// ITS LINE: the last whose band starts at or above it.
+		li = 1
+		for li < count {
+			if port.CellsAt(tops, li) > y {
+				li = count
+			} else {
+				k = li
+				li += 1
+			}
+		}
+		atomicsV[at+3] = ((((2 * port.CellsAt(tops, k)) + port.CellsAt(hs, k)) - y) - h)
+		at += stride
+	}
+	return 1
+}
+
 func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, lmetrics *port.Cells, lastBase *port.Cells, b int32) int32 {
 	lmetricsV := lmetrics.V
 	// An inline-block, laid out once everything inside it has its
@@ -245,6 +296,13 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 		has = 0
 	} else {
 		base += mt
+	}
+	// A `vertical-lr` LINE'S OVER SIDE IS ITS RIGHT (css-writing-modes-4
+	// 2.1), the inline-block's block END, so its baseline is measured
+	// from there on the line (D1402): from its block start it sat the
+	// inline-block on the wrong side of its line's baseline.
+	if (has == 1) && (mode == wm.WmVerticalLr()) {
+		base = hgt - base
 	}
 	if el >= 0 {
 		if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowX()) == 0 {
@@ -3223,6 +3281,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	autoV := auto.V
 	lastBaseV := lastBase.V
 	initialV := initial.V
+	orientV := orient.V
 	// What a broken paragraph's lines move. EACH BANDED LINE'S DROP
 	// past a float, added to its height and every baseline after it,
 	// and its own room and start; no letter spacing at a line's end
@@ -3299,7 +3358,11 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var align int32 = ruby.RbLineAlignment(t, rows, nodes, boxes, up, b, el)
 	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
+	var arow0 int32 = port.CellsLen(atomics)
 	para.PaPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, port.NewCells(), port.NewCells(), lbs, port.NewCells(), atomics)
+	if (int32(len(orientV)) > 0) && (usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalLr()) {
+		tpMirrorAtomicsLr(out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics)
+	}
 	var lrow int32 = b * blocklayout.BlLinesStride()
 	var hat int32 = port.CellsLen(heights)
 	var total int32 = 0
@@ -3328,8 +3391,20 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var ft int32 = para.PaLineTopOf(out, owner, lmetrics, b, lbs, 0)
 	var fbl int32 = para.PaBoxBaselineOf(out, owner, lmetrics, b, 0, b, lbs)
 	var firstb int32 = (ft + fbl) + port.CellsAt(cum, 0)
-	lastBaseV[b] = lastb
-	blocklayout.BmSetBaselines(model, b, firstb, lastb)
+	var lastv int32 = lastb
+	var firstv int32 = firstb
+	// A `vertical-lr` PARAGRAPH'S LINES are each turned about their
+	// own band (`db-line-pivot`), so a baseline `bl` below a line's
+	// top in the frame is `bl` left of its band's RIGHT edge on the
+	// page: its offset from the block start is the band's top plus
+	// its height less `bl` (D1402), which an inline-block's
+	// alignment and its parent's layout read.
+	if (int32(len(orientV)) > 0) && (usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalLr()) {
+		lastv = (lt + (para.PaLineBoxHeight(out, owner, lmetrics, b, count-1, lbs) - lbl)) + port.CellsAt(cum, count-1)
+		firstv = (ft + (para.PaLineBoxHeight(out, owner, lmetrics, b, 0, lbs) - fbl)) + port.CellsAt(cum, 0)
+	}
+	lastBaseV[b] = lastv
+	blocklayout.BmSetBaselines(model, b, firstv, lastv)
 	aspectratio.ArRecordContent(model, b, total)
 	if aspectratio.ArContentMin(model, b) == 1 {
 		if total > blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) {

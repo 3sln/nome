@@ -1439,8 +1439,22 @@ public static class Textfaces {
                         }
                         if (asized == 1) {
                             int hgt = (((abs + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart())) + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockEnd())) + Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockStart())) + Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockEnd());
-                            asc = Linebox.LbAtomicAscent(hgt, 0, 0, 1);
-                            desc = Linebox.LbAtomicDescent(hgt, 0, 0, 1);
+                            // IN VERTICAL TYPOGRAPHIC MODE THE DOMINANT BASELINE
+                            // IS `central` (css-inline-3 4.2, css-writing-modes-4
+                            // 4.2; D1402): a picture with no baseline of its own
+                            // centres its margin box on the strut's central
+                            // baseline, (ascent - descent) / 2 above the alphabetic
+                            // one, as an upright glyph is centred (`nome.vertical`).
+                            // Its bottom on the alphabetic one put the strut's
+                            // descent beside a picture that fills its line.
+                            if (((align == Linebox.LbBaseline()) && (shift == 0)) && (((Usedtext.UtWritingMode(t, rows, el) == Wm.WmVerticalRl()) || (Usedtext.UtWritingMode(t, rows, el) == Wm.WmVerticalLr())) && (Usedtext.UtTextOrientation(t, rows, el) != 2))) {
+                                int vasc = (hgt / 2) + ((asc - desc) / 2);
+                                asc = vasc;
+                                desc = hgt - vasc;
+                            } else {
+                                asc = Linebox.LbAtomicAscent(hgt, 0, 0, 1);
+                                desc = Linebox.LbAtomicDescent(hgt, 0, 0, 1);
+                            }
                             lh = hgt;
                         }
                     }

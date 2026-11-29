@@ -14,6 +14,7 @@ import (
 	"nome/port"
 	"nome/script"
 	"nome/shape"
+	"nome/tags"
 	"nome/uctable"
 	"nome/usedtext"
 	"nome/votable"
@@ -144,6 +145,36 @@ func VtFollows(cp int32) int32 {
 	return 0
 }
 
+func VtUsedMode(nodes *port.Cells, t []byte, rows *port.Cells, root int32, flow int32) int32 {
+	// The mode layout lays `root`'s lines out in: an orthogonal flow
+	// root's own (`flow` >= 0), else the root element's USED mode, which
+	// is its `body` child's where an HTML root has one (css-writing-modes-4
+	// 8, `cw-principal`, D1399). Reading the root's computed mode set a
+	// `vertical-lr` body's text in horizontal glyphs on its vertical pages
+	// (D1402), and a body whose mode differed from the root's likewise.
+	if flow >= 0 {
+		return usedtext.UtWritingMode(t, rows, root)
+	}
+	if root < 0 {
+		return usedtext.UtWritingMode(t, rows, root)
+	}
+	if (dom.NodeAt(nodes, root, dom.NfTag()) != tags.TagHtml()) || (dom.NodeAt(nodes, root, dom.NfNs()) != dom.NsHtml()) {
+		return usedtext.UtWritingMode(t, rows, root)
+	}
+	var c int32 = dom.FirstChild(nodes, root)
+	for c >= 0 {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			if dom.NodeAt(nodes, c, dom.NfTag()) == tags.TagBody() {
+				if dom.NodeAt(nodes, c, dom.NfNs()) == dom.NsHtml() {
+					return usedtext.UtWritingMode(t, rows, c)
+				}
+			}
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return usedtext.UtWritingMode(t, rows, root)
+}
+
 func VtActive(nodes *port.Cells, t []byte, rows *port.Cells, el int32, flow int32) int32 {
 	// Does paragraph element `el` set vertical text: its own writing
 	// mode is vertical AND it is the mode layout lays its lines out in --
@@ -178,7 +209,7 @@ func VtActive(nodes *port.Cells, t []byte, rows *port.Cells, el int32, flow int3
 			up = -1
 		}
 	}
-	if usedtext.UtWritingMode(t, rows, root) != mode {
+	if VtUsedMode(nodes, t, rows, root, flow) != mode {
 		return 0
 	}
 	if (mode == wm.WmVerticalRl()) || (mode == wm.WmVerticalLr()) {

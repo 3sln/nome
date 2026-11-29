@@ -116,6 +116,35 @@ public final class Vertical {
         }
         return 0;
     }
+    public static int vtUsedMode(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int root, int flow) {
+        // The mode layout lays `root`'s lines out in: an orthogonal flow
+        // root's own (`flow` >= 0), else the root element's USED mode, which
+        // is its `body` child's where an HTML root has one (css-writing-modes-4
+        // 8, `cw-principal`, D1399). Reading the root's computed mode set a
+        // `vertical-lr` body's text in horizontal glyphs on its vertical pages
+        // (D1402), and a body whose mode differed from the root's likewise.
+        if (flow >= 0) {
+            return Usedtext.utWritingMode(t, rows, root);
+        }
+        if (root < 0) {
+            return Usedtext.utWritingMode(t, rows, root);
+        }
+        if ((Dom.nodeAt(nodes, root, Dom.nfTag()) != Tags.tagHtml()) || (Dom.nodeAt(nodes, root, Dom.nfNs()) != Dom.nsHtml())) {
+            return Usedtext.utWritingMode(t, rows, root);
+        }
+        int c = Dom.firstChild(nodes, root);
+        while (c >= 0) {
+            if (Dom.nodeAt(nodes, c, Dom.nfKind()) == Dom.nkElement()) {
+                if (Dom.nodeAt(nodes, c, Dom.nfTag()) == Tags.tagBody()) {
+                    if (Dom.nodeAt(nodes, c, Dom.nfNs()) == Dom.nsHtml()) {
+                        return Usedtext.utWritingMode(t, rows, c);
+                    }
+                }
+            }
+            c = Dom.nodeAt(nodes, c, Dom.nfNext());
+        }
+        return Usedtext.utWritingMode(t, rows, root);
+    }
     public static int vtActive(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el, int flow) {
         // Does paragraph element `el` set vertical text: its own writing
         // mode is vertical AND it is the mode layout lays its lines out in --
@@ -150,7 +179,7 @@ public final class Vertical {
                 up = -1;
             }
         }
-        if (Usedtext.utWritingMode(t, rows, root) != mode) {
+        if (vtUsedMode(nodes, t, rows, root, flow) != mode) {
             return 0;
         }
         if ((mode == Wm.wmVerticalRl()) || (mode == Wm.wmVerticalLr())) {

@@ -3758,7 +3758,7 @@ public static class Round {
         // vertical text was placed as if the line were horizontal): its
         // block offset runs leftward from the right edge under
         // `vertical-rl`, rightward under `vertical-lr`. A picture's row
-        // (`rd-place-atomics`) is not turned here (parking lot).
+        // (`rd-place-atomics`) is placed here too (D1402).
         int turn = RdAtomicTurn(frags, placed, p);
         int shift = RdLwAt(windows, p, RdLwShift());
         if (turn == 1) {
@@ -3827,7 +3827,23 @@ public static class Round {
     public static int RdInlineBlocks(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells windows, int mode, int dir) {
         return RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, 0);
     }
-    public static int RdPlaceAtomicsFrom(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells windows, int firstOwner) {
+    public static int RdVerticalEl(nome.Port.Cells boxes, nome.Port.Cells wmd, int box) {
+        // Whether `box`'s element's own writing mode (`wmd`, the cascade's
+        // two cells a node) is vertical: then its row's inline size is its
+        // physical height (D1402). A box with no element, or no table, is not.
+        if ((box < 0) || (box >= Boxtree.BxCount(boxes))) {
+            return 0;
+        }
+        int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (((el * 2) + 1) >= nome.Port.CellsLen(wmd)) {
+            return 0;
+        }
+        return Wm.WmVertical(nome.Port.CellsAt(wmd, el * 2));
+    }
+    public static int RdPlaceAtomicsWm(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells windows, int firstOwner, nome.Port.Cells wmd) {
         // An atomic inline's own fragment and placement (D927). Block
         // layout never sees an inline box -- a paragraph is one fragment and
         // its lines are the text stage's -- so an `<img>` on a line had no
@@ -3839,7 +3855,8 @@ public static class Round {
         // fragment of the box's size. Answers how many it placed.
         // 
         // THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so
-        // `gm-width` reads it back as written whatever the document's mode.
+        // `gm-width` reads it back as written whatever the document's mode;
+        // a turned line's row is turned to it below (D1402).
         int n0 = RdFpCount(placed);
         int rows = nome.Port.CellsLen(atomics) / RdAtomicStride();
         int r = 0;
@@ -3864,10 +3881,34 @@ public static class Round {
             while (p < n0) {
                 if (RdFpAt(placed, p, RdFpBox()) == owner) {
                     if (RdLwHolds(windows, p, nome.Port.CellsAt(atomics, at + 3), nome.Port.CellsAt(atomics, at + 5)) == 1) {
-                        int f = Fragment.FrPush(frags, box, nome.Port.CellsAt(atomics, at + 4), nome.Port.CellsAt(atomics, at + 5), Wm.WmHorizontalTb(), 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+                        int turned = 0;
+                        int pw = nome.Port.CellsAt(atomics, at + 4);
+                        int ph = nome.Port.CellsAt(atomics, at + 5);
+                        // ONLY A PICTURE WHOSE OWN MODE IS VERTICAL: one whose
+                        // element is horizontal on a line an embedder's mode
+                        // turned keeps its row as written (the text pass set
+                        // that line as a horizontal one).
+                        if (RdVerticalEl(boxes, wmd, box) == 1) {
+                            turned = RdAtomicTurn(frags, placed, p);
+                        }
+                        // A TURNED LINE'S PICTURE (D1402): the row is in the
+                        // line's frame, its inline size along the line, which
+                        // a vertical line runs down the page, so the picture's
+                        // physical width is the row's block size and it is
+                        // placed as `rd-inline-blocks` places an inline-block
+                        // (`rd-atomic-x`); it was drawn with its sides swapped.
+                        if (turned > 0) {
+                            pw = nome.Port.CellsAt(atomics, at + 5);
+                            ph = nome.Port.CellsAt(atomics, at + 4);
+                        }
+                        int f = Fragment.FrPush(frags, box, pw, ph, Wm.WmHorizontalTb(), 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
                         int page = RdFpAt(placed, p, RdFpPage());
                         int x = (RdFpAt(placed, p, RdFpInline()) + nome.Port.CellsAt(atomics, at + 2)) + RdLwInline(windows, p);
                         int y = (RdFpAt(placed, p, RdFpBlock()) + nome.Port.CellsAt(atomics, at + 3)) + RdLwAt(windows, p, RdLwShift());
+                        if (turned > 0) {
+                            x = RdAtomicX(frags, placed, windows, atomics, p, at);
+                            y = RdAtomicY(frags, placed, windows, atomics, p, at);
+                        }
                         nome.Port.CellsPush(placed, page);
                         nome.Port.CellsPush(placed, box);
                         nome.Port.CellsPush(placed, f);
@@ -3881,6 +3922,9 @@ public static class Round {
             r += 1;
         }
         return got;
+    }
+    public static int RdPlaceAtomicsFrom(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells windows, int firstOwner) {
+        return RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, firstOwner, nome.Port.NewCells());
     }
     public static int RdPlaceAtomics(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells windows) {
         return RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, 0);
