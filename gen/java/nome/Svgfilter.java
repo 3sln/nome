@@ -551,6 +551,12 @@ public final class Svgfilter {
         if ((kind != 4) && ((kind != 7) && (kind != 13))) {
             in2 = -7;
         }
+        // D1401: feImage keeps its element for the painter, which appends the
+        // referenced paint as a tape (`sf-tapes`); none is transparent black.
+        if (kind == 0) {
+            nome.Port.cellsPush(params, el);
+            nome.Port.cellsPush(params, 0);
+        }
         if (kind == 1) {
             nome.Port.cellsPush(params, sfFloodColor(computed));
             nome.Port.cellsPush(params, nome.Port.cellsAt(computed, 62));
@@ -1079,6 +1085,171 @@ public final class Svgfilter {
                 k += 1;
             }
             at = p + count;
+            i += 1;
+        }
+        return 1;
+    }
+    public static int sfTapes(nome.Port.Cells g, int at, nome.Port.Cells out) {
+        // D1401: the offset of each embedded tape's length cell in a resolved
+        // graph -- every feImage's, then the fill's and the stroke's -- and the
+        // graph's end; -1 when malformed.
+        nome.Port.cellsDrop(out, 0);
+        if ((at < 0) || ((at + sfHead()) > nome.Port.cellsLen(g))) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(g, at) != sfMagic()) {
+            return -1;
+        }
+        int n = nome.Port.cellsAt(g, at + 7);
+        int q = at + sfHead();
+        int i = 0;
+        if ((n < 0) || (n > 256)) {
+            return -1;
+        }
+        while (i < n) {
+            if ((q + sfFixed()) > nome.Port.cellsLen(g)) {
+                return -1;
+            }
+            if ((q + sfPrimSize(g, q)) > nome.Port.cellsLen(g)) {
+                return -1;
+            }
+            if ((nome.Port.cellsAt(g, q) == 0) && (nome.Port.cellsAt(g, q + 8) >= 2)) {
+                int p = q + sfFixed();
+                if ((2 + nome.Port.cellsAt(g, p + 1)) != nome.Port.cellsAt(g, q + 8)) {
+                    return -1;
+                }
+                nome.Port.cellsPush(out, p + 1);
+            }
+            q += sfPrimSize(g, q);
+            i += 1;
+        }
+        int k = 0;
+        while (k < 2) {
+            if (nome.Port.cellsAt(g, at + 5 + k) == 1) {
+                if (q >= nome.Port.cellsLen(g)) {
+                    return -1;
+                }
+                if ((nome.Port.cellsAt(g, q) < 0) || ((q + 1 + nome.Port.cellsAt(g, q)) > nome.Port.cellsLen(g))) {
+                    return -1;
+                }
+                nome.Port.cellsPush(out, q);
+                q = q + 1 + nome.Port.cellsAt(g, q);
+            }
+            k += 1;
+        }
+        return q;
+    }
+    public static int sfRetape(nome.Port.Cells g, int at, nome.Port.Cells tapes, nome.Port.Cells out) {
+        // D1401: the graph at `at` appended to `out` with its embedded tapes
+        // replaced, in `sf-tapes` order, by `tapes` ([n tape...] each); the
+        // new graph's size, -1 when malformed.
+        nome.Port.Cells offsets = nome.Port.newCells();
+        int end = sfTapes(g, at, offsets);
+        int start = nome.Port.cellsLen(out);
+        int from = at;
+        int k = 0;
+        int t = 0;
+        if (end < 0) {
+            return -1;
+        }
+        while (k < nome.Port.cellsLen(offsets)) {
+            int o = nome.Port.cellsAt(offsets, k);
+            int m = 0;
+            if (t >= nome.Port.cellsLen(tapes)) {
+                return -1;
+            }
+            int n = nome.Port.cellsAt(tapes, t);
+            if ((n < 0) || ((t + 1 + n) > nome.Port.cellsLen(tapes))) {
+                return -1;
+            }
+            while (from < o) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(g, from));
+                from += 1;
+            }
+            nome.Port.cellsPush(out, n);
+            while (m < n) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(tapes, t + 1 + m));
+                m += 1;
+            }
+            from = o + 1 + nome.Port.cellsAt(g, o);
+            t = t + 1 + n;
+            k += 1;
+        }
+        while (from < end) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(g, from));
+            from += 1;
+        }
+        // The feImage counts: walk the copy and set each to 2 + n.
+        int count = nome.Port.cellsAt(out, start + 7);
+        int q = start + sfHead();
+        int i = 0;
+        while (i < count) {
+            if (nome.Port.cellsAt(out, q) == 0) {
+                if (nome.Port.cellsAt(out, q + 8) >= 2) {
+                    nome.Port.cellsSet(out, q + 8, 2 + nome.Port.cellsAt(out, q + sfFixed() + 1));
+                }
+            }
+            q += sfPrimSize(out, q);
+            i += 1;
+        }
+        return nome.Port.cellsLen(out) - start;
+    }
+    public static int sfExportInput(int code) {
+        if ((code == -1) || ((code == -2) || (code == -7))) {
+            return 1;
+        }
+        if (code >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int sfExportable(nome.Port.Cells g, int at) {
+        // D1401: 1 when the resolved graph at `at` is SVG's own filter, primitive
+        // for primitive, so SVG output may write it as a <filter>: no tapes, no
+        // BackgroundImage/Alpha or FillPaint/StrokePaint input, every primitive
+        // one SVG renderers draw as the island does (not feImage, the lighting
+        // primitives, feConvolveMatrix -- whose kernel unit is the island pixel --
+        // nor `lighter`), turbulence only in user units about the user origin,
+        // displacement only with one scale.
+        nome.Port.Cells offsets = nome.Port.newCells();
+        int q = at + sfHead();
+        int i = 0;
+        if (sfTapes(g, at, offsets) < 0) {
+            return 0;
+        }
+        if (nome.Port.cellsLen(offsets) > 0) {
+            return 0;
+        }
+        while (i < nome.Port.cellsAt(g, at + 7)) {
+            int kind = nome.Port.cellsAt(g, q);
+            int p = q + sfFixed();
+            if ((kind < 1) || (kind > 13)) {
+                return 0;
+            }
+            if ((sfExportInput(nome.Port.cellsAt(g, q + 1)) == 0) || (sfExportInput(nome.Port.cellsAt(g, q + 2)) == 0)) {
+                return 0;
+            }
+            if (kind == 5) {
+                int k = 0;
+                while (k < nome.Port.cellsAt(g, p)) {
+                    if (sfExportInput(nome.Port.cellsAt(g, p + 1 + k)) == 0) {
+                        return 0;
+                    }
+                    k += 1;
+                }
+            }
+            if ((kind == 4) && (nome.Port.cellsAt(g, p) == 6)) {
+                return 0;
+            }
+            if (kind == 12) {
+                if (((nome.Port.cellsAt(g, p + 8) != 0) || ((nome.Port.cellsAt(g, p + 6) != 0) || (nome.Port.cellsAt(g, p + 7) != 0))) || (((nome.Port.cellsAt(g, p) < 0) || (nome.Port.cellsAt(g, p + 1) < 0)) || (nome.Port.cellsAt(g, p + 5) > 1))) {
+                    return 0;
+                }
+            }
+            if ((kind == 13) && (nome.Port.cellsAt(g, p) != nome.Port.cellsAt(g, p + 3))) {
+                return 0;
+            }
+            q += sfPrimSize(g, q);
             i += 1;
         }
         return 1;

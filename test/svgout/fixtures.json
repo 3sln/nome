@@ -12,6 +12,11 @@
  {"id": "images",
   "expect": ["data:image/jpeg;base64,", "data:image/png;base64,", "image-rendering:pixelated",
              "image-rendering:optimizeQuality", "<use xlink:href=\"#i", "<clipPath id=\"c"]},
+ {"id": "filters",
+  "expect": ["<filter id=\"f", "filterUnits=\"userSpaceOnUse\" primitiveUnits=\"userSpaceOnUse\"", "<feGaussianBlur",
+             "<feMorphology", "<feComponentTransfer", "<feDropShadow", "<feMergeNode in=\"SourceGraphic\"/>",
+             "<feTurbulence", "<g filter=\"url(#f", "xlink:href=\"data:image/png;base64,"],
+  "absent": ["<feDiffuseLighting"]},
  {"id": "effects",
   "expect": ["mix-blend-mode:multiply", "mix-blend-mode:screen", "<g style=\"isolation:isolate\" opacity=\"0.6\">",
              "<clipPath id=\"c", "<mask id=\"m"]}

@@ -14,6 +14,7 @@ import (
 	"nome/rasterdl"
 	"nome/shadowvalue"
 	"nome/surface"
+	"nome/svgfilter"
 	"nome/svgtextpath"
 	"nome/svgwords"
 	"nome/vectorpath"
@@ -1390,6 +1391,274 @@ func soGlyphs(tape *port.Cells, at int32, faces [][]byte, alpha int32, blend int
 	return 0
 }
 
+func soFeInput(out *port.Cells, word int32, code int32) int32 {
+	// ` in="..."` for an input code; nothing for none (-7).
+	if code == -7 {
+		return 0
+	}
+	svgwords.SwWrite(out, word)
+	if code == -1 {
+		svgwords.SwWrite(out, svgwords.SwFeSource())
+	}
+	if code == -2 {
+		svgwords.SwWrite(out, svgwords.SwFeAlpha())
+	}
+	if code >= 0 {
+		svgwords.SwWrite(out, svgwords.SwFeR())
+		pdfwrite.PwInt(out, code)
+	}
+	return 0
+}
+
+func soFeColour(out *port.Cells, word int32, opacity int32) int32 {
+	svgwords.SwWrite(out, svgwords.SwFloodColor())
+	soHex(out, word)
+	svgwords.SwWrite(out, svgwords.SwFloodOpacity())
+	SoOpacity(out, vectorpath.VpDiv(int64(shadowvalue.SvAlpha(word))*int64(opacity), int64(65536)))
+	return 0
+}
+
+func soFeTable(out *port.Cells, word int32, g *port.Cells, from int32) int32 {
+	gV := g.V
+	svgwords.SwWrite(out, word)
+	var k int32 = 0
+	for k < 256 {
+		if k > 0 {
+			soSp(out)
+		}
+		pdfwrite.PwReal(out, vectorpath.VpDiv(int64(gV[from+k])*int64(65536), int64(255)), 16)
+		k += 1
+	}
+	svgwords.SwWrite(out, svgwords.SwUseEnd())
+	return 0
+}
+
+func soFeChannel(out *port.Cells, c int32) int32 {
+	if c == 0 {
+		return svgwords.SwWrite(out, svgwords.SwChannelR())
+	}
+	if c == 1 {
+		return svgwords.SwWrite(out, svgwords.SwChannelG())
+	}
+	if c == 2 {
+		return svgwords.SwWrite(out, svgwords.SwChannelB())
+	}
+	return svgwords.SwWrite(out, svgwords.SwChannelA())
+}
+
+func soFilterDef(g *port.Cells, at int32, id int32, out *port.Cells) int32 {
+	gV := g.V
+	// D1401: a graph `sf-exportable` admits as SVG's own `<filter>`, every
+	// value resolved to user space (1/1024 px) and every subregion explicit,
+	// result `rN` the Nth primitive's.
+	svgwords.SwWrite(out, svgwords.SwFilterOpen())
+	pdfwrite.PwInt(out, id)
+	svgwords.SwWrite(out, svgwords.SwFilterAttrs())
+	soPx(out, gV[at+1])
+	svgwords.SwWrite(out, svgwords.SwCellY())
+	soPx(out, gV[at+2])
+	svgwords.SwWrite(out, svgwords.SwWidth())
+	soPx(out, gV[at+3])
+	svgwords.SwWrite(out, svgwords.SwHeight2())
+	soPx(out, gV[at+4])
+	svgwords.SwWrite(out, svgwords.SwFeOpenEnd())
+	var q int32 = at + svgfilter.SfHead()
+	var i int32 = 0
+	for i < gV[at+7] {
+		var kind int32 = gV[q]
+		var p int32 = q + svgfilter.SfFixed()
+		var tag int32 = 0
+		if kind == 1 {
+			tag = svgwords.SwFeFlood()
+		}
+		if kind == 2 {
+			tag = svgwords.SwFeOffset()
+		}
+		if kind == 3 {
+			tag = svgwords.SwFeBlur()
+		}
+		if kind == 4 {
+			tag = svgwords.SwFeComposite()
+		}
+		if kind == 5 {
+			tag = svgwords.SwFeMerge()
+		}
+		if kind == 6 {
+			tag = svgwords.SwFeMatrix()
+		}
+		if kind == 7 {
+			tag = svgwords.SwFeBlend()
+		}
+		if kind == 8 {
+			tag = svgwords.SwFeShadow()
+		}
+		if kind == 9 {
+			tag = svgwords.SwFeTransfer()
+		}
+		if kind == 10 {
+			tag = svgwords.SwFeMorph()
+		}
+		if kind == 11 {
+			tag = svgwords.SwFeTile()
+		}
+		if kind == 12 {
+			tag = svgwords.SwFeTurbulence()
+		}
+		if kind == 13 {
+			tag = svgwords.SwFeDisplace()
+		}
+		svgwords.SwWrite(out, tag)
+		svgwords.SwWrite(out, svgwords.SwFeX())
+		soPx(out, gV[q+3])
+		svgwords.SwWrite(out, svgwords.SwCellY())
+		soPx(out, gV[q+4])
+		svgwords.SwWrite(out, svgwords.SwWidth())
+		soPx(out, gV[q+5])
+		svgwords.SwWrite(out, svgwords.SwHeight2())
+		soPx(out, gV[q+6])
+		if gV[q+7] == 0 {
+			svgwords.SwWrite(out, svgwords.SwFeCifSrgb())
+		} else {
+			svgwords.SwWrite(out, svgwords.SwFeCifLinear())
+		}
+		svgwords.SwWrite(out, svgwords.SwFeResult())
+		pdfwrite.PwInt(out, i)
+		soFeInput(out, svgwords.SwFeIn(), gV[q+1])
+		soFeInput(out, svgwords.SwFeIn2(), gV[q+2])
+		if kind == 1 {
+			soFeColour(out, gV[p], gV[p+1])
+		}
+		if (kind == 2) || (kind == 8) {
+			svgwords.SwWrite(out, svgwords.SwFeDx())
+			soPx(out, gV[p])
+			svgwords.SwWrite(out, svgwords.SwFeDy())
+			soPx(out, gV[p+1])
+		}
+		if kind == 3 {
+			svgwords.SwWrite(out, svgwords.SwStd())
+			soPx(out, gV[p])
+			soSp(out)
+			soPx(out, gV[p+1])
+			if gV[p+2] == 1 {
+				svgwords.SwWrite(out, svgwords.SwEdgeDuplicate())
+			}
+			if gV[p+2] == 2 {
+				svgwords.SwWrite(out, svgwords.SwEdgeWrap())
+			}
+		}
+		if kind == 4 {
+			var op int32 = gV[p]
+			svgwords.SwWrite(out, svgwords.SwOperator())
+			svgwords.SwWrite(out, svgwords.SwOpOver()+op)
+			if op == 5 {
+				svgwords.SwWrite(out, svgwords.SwK1())
+				soQ16(out, gV[p+1])
+				svgwords.SwWrite(out, svgwords.SwK2())
+				soQ16(out, gV[p+2])
+				svgwords.SwWrite(out, svgwords.SwK3())
+				soQ16(out, gV[p+3])
+				svgwords.SwWrite(out, svgwords.SwK4())
+				soQ16(out, gV[p+4])
+			}
+		}
+		if kind == 6 {
+			var k int32 = 0
+			svgwords.SwWrite(out, svgwords.SwMatrixValues())
+			for k < 20 {
+				if k > 0 {
+					soSp(out)
+				}
+				soQ16(out, gV[p+k])
+				k += 1
+			}
+		}
+		if kind == 7 {
+			svgwords.SwWrite(out, svgwords.SwFeMode())
+			svgwords.SwWrite(out, svgwords.SwBlend0()+gV[p])
+		}
+		if kind == 8 {
+			svgwords.SwWrite(out, svgwords.SwStd())
+			soPx(out, gV[p+2])
+			soSp(out)
+			soPx(out, gV[p+3])
+			soFeColour(out, gV[p+4], gV[p+5])
+		}
+		if kind == 10 {
+			if gV[p] == 1 {
+				svgwords.SwWrite(out, svgwords.SwOpDilate())
+			} else {
+				svgwords.SwWrite(out, svgwords.SwOpErode())
+			}
+			svgwords.SwWrite(out, svgwords.SwFeRadius())
+			soPx(out, gV[p+1])
+			soSp(out)
+			soPx(out, gV[p+2])
+		}
+		if kind == 12 {
+			svgwords.SwWrite(out, svgwords.SwBaseFrequency())
+			soQ16(out, gV[p])
+			soSp(out)
+			soQ16(out, gV[p+1])
+			svgwords.SwWrite(out, svgwords.SwOctaves())
+			pdfwrite.PwInt(out, gV[p+2]/65536)
+			svgwords.SwWrite(out, svgwords.SwFeSeed())
+			soQ16(out, gV[p+3])
+			if gV[p+4] == 1 {
+				svgwords.SwWrite(out, svgwords.SwStitch())
+			}
+			if gV[p+5] == 0 {
+				svgwords.SwWrite(out, svgwords.SwTypeFractal())
+			} else {
+				svgwords.SwWrite(out, svgwords.SwTypeTurbulence())
+			}
+		}
+		if kind == 13 {
+			svgwords.SwWrite(out, svgwords.SwFeScale())
+			soPx(out, gV[p])
+			svgwords.SwWrite(out, svgwords.SwXChannel())
+			soFeChannel(out, gV[p+1])
+			svgwords.SwWrite(out, svgwords.SwYChannel())
+			soFeChannel(out, gV[p+2])
+		}
+		if kind == 5 {
+			var k int32 = 0
+			svgwords.SwWrite(out, svgwords.SwFeOpenEnd())
+			for k < gV[p] {
+				var code int32 = gV[p+1+k]
+				svgwords.SwWrite(out, svgwords.SwMergeNode())
+				if code == -1 {
+					svgwords.SwWrite(out, svgwords.SwFeSource())
+				}
+				if code == -2 {
+					svgwords.SwWrite(out, svgwords.SwFeAlpha())
+				}
+				if code >= 0 {
+					svgwords.SwWrite(out, svgwords.SwFeR())
+					pdfwrite.PwInt(out, code)
+				}
+				svgwords.SwWrite(out, svgwords.SwUseEnd())
+				k += 1
+			}
+			svgwords.SwWrite(out, svgwords.SwMergeClose())
+		}
+		if kind == 9 {
+			svgwords.SwWrite(out, svgwords.SwFeOpenEnd())
+			soFeTable(out, svgwords.SwFuncR(), g, p)
+			soFeTable(out, svgwords.SwFuncG(), g, p+256)
+			soFeTable(out, svgwords.SwFuncB(), g, p+512)
+			soFeTable(out, svgwords.SwFuncA(), g, p+768)
+			svgwords.SwWrite(out, svgwords.SwTransferClose())
+		}
+		if (kind != 5) && (kind != 9) {
+			svgwords.SwWrite(out, svgwords.SwFeEnd())
+		}
+		q += svgfilter.SfPrimSize(g, q)
+		i += 1
+	}
+	svgwords.SwWrite(out, svgwords.SwFilterClose())
+	return 0
+}
+
 func SoWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, depth int32, st *port.Cells, imgs *port.Cells, glyphs *port.Cells, chars *port.Cells, used *port.Cells, unimap *port.Cells, finfo *port.Cells, patches *port.Cells, out *port.Cells, budget *port.Cells) int32 {
 	// `rdl-walk` with elements for surfaces. A nested scope (a group,
 	// a masked range, a vector picture) starts from opaque, normal,
@@ -1563,6 +1832,28 @@ func SoWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *port
 				return -1
 			}
 			svgwords.SwWrite(out, svgwords.SwGClose())
+		}
+		if op == 53 {
+			var fstop int32 = filterraster.FrMatch(tape, next, end, 53, 54)
+			var fsize int32 = displaylist.DlArg(tape, at, 0)
+			var fid int32 = soNewId(st)
+			var fgraph *port.Cells = port.NewCells()
+			var fsource *port.Cells = port.NewCells()
+			// D1401: a fgraph SVG can say itself: `<filter>` over the fsource.
+			if (fstop < 0) || (fsize < 0) || ((at + 3 + fsize) > next) {
+				return -1
+			}
+			port.CellsAppend(fgraph, tape, at+3, fsize)
+			port.CellsAppend(fsource, tape, at+3+fsize, next-(at+3+fsize))
+			soFilterDef(fgraph, 0, fid, out)
+			svgwords.SwWrite(out, svgwords.SwFilterUse())
+			pdfwrite.PwInt(out, fid)
+			svgwords.SwWrite(out, svgwords.SwOpenEnd())
+			if SoWalk(fsource, 0, port.CellsLen(fsource), faces, data, rows, bgbase, depth+1, st, imgs, glyphs, chars, used, unimap, finfo, patches, out, budget) < 0 {
+				return -1
+			}
+			svgwords.SwWrite(out, svgwords.SwGClose())
+			next = displaylist.DlNext(tape, fstop)
 		}
 		if op == 41 {
 			var mstop int32 = filterraster.FrMatch(tape, next, end, 41, 42)

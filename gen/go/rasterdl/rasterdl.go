@@ -316,7 +316,7 @@ func rdlImageColor(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells
 	return rdlMixWord(rdlMixWord(a, b, tx), rdlMixWord(c, d, tx), ty)
 }
 
-func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, clips *port.Cells, clip int32, alpha int32, blend int32, depth int32, pixels *port.Cells, budget *port.Cells) int32 {
+func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, clips *port.Cells, clip int32, alpha int32, blend int32, depth int32, sampling int32, pixels *port.Cells, budget *port.Cells) int32 {
 	if (id < 0) || (id >= (port.CellsLen(rows) / 13)) {
 		return 0
 	}
@@ -426,6 +426,12 @@ func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte
 	if ((port.CellsAt(rows, base+5) / 2) % 4) == 2 {
 		smooth = 1
 	}
+	if sampling == 2 {
+		smooth = 1
+	}
+	if sampling == 1 {
+		smooth = 0
+	}
 	if op == 32 {
 		sampleLeft = rdlSampleIndex(displaylist.DlArg(source, at, 13), displaylist.DlArg(source, at, 11), iw)
 		sampleTop = rdlSampleIndex(displaylist.DlArg(source, at, 14), displaylist.DlArg(source, at, 12), ih)
@@ -465,11 +471,131 @@ func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte
 	return 0
 }
 
+func rdlPatternForm(tape *port.Cells, at int32, next int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, clips *port.Cells, clip int32, alpha int32, blend int32, depth int32, pixels *port.Cells, budget *port.Cells) int32 {
+	var rule int32 = displaylist.DlArg(tape, at, 0)
+	var n int32 = displaylist.DlArg(tape, at, 1)
+	var from int32 = at + 4
+	var record int32 = at + 4 + n
+	var w int32 = surface.SuWidth(pixels)
+	var h int32 = surface.SuHeight(pixels)
+	var area int32 = w * h
+	var edges *port.Cells = port.NewCells()
+	var bounds *port.Cells = port.NewCells()
+	var local *port.Cells = port.NewCells()
+	var cell *port.Cells = port.NewCells()
+	var inverse *port.Cells = port.NewCells()
+	var fillRule int32 = rule
+	if (n < 0) || ((record + 11) > next) {
+		return -1
+	}
+	var cw int32 = port.CellsAt(tape, record)
+	var ch int32 = port.CellsAt(tape, record+1)
+	var fw int32 = port.CellsAt(tape, record+8)
+	var fh int32 = port.CellsAt(tape, record+9)
+	var id int32 = port.CellsAt(tape, record+10)
+	if (cw <= 0) || (ch <= 0) {
+		return 0
+	}
+	if rule == 2 {
+		var style *port.Cells = port.NewCells()
+		port.CellsAppend(style, tape, record+11, next-(record+11))
+		if rdlStroke(tape, from, record, style, matrix, edges) < 0 {
+			return -1
+		}
+		fillRule = 0
+	} else if filterraster.FrDevicePath(tape, from, record, matrix, 0, 0, 64, 1, edges) < 0 {
+		return -1
+	}
+	rdlBounds(edges, w, h, bounds)
+	if (port.CellsAt(bounds, 0) >= port.CellsAt(bounds, 2)) || (port.CellsAt(bounds, 1) >= port.CellsAt(bounds, 3)) {
+		return 0
+	}
+	port.CellsAppend(local, tape, record+2, 6)
+	if vectorpath.VpCompose(matrix, local, cell) == 0 {
+		return 0
+	}
+	if filterraster.FrInverse(cell, inverse) < 0 {
+		return 0
+	}
+	var x0 int32 = 2147483647
+	var y0 int32 = 2147483647
+	var x1 int32 = -2147483647
+	var y1 int32 = -2147483647
+	var corner int32 = 0
+	for corner < 4 {
+		var dx int32 = port.CellsAt(bounds, 0)
+		var dy int32 = port.CellsAt(bounds, 1)
+		if (corner == 1) || (corner == 3) {
+			dx = port.CellsAt(bounds, 2)
+		}
+		if corner >= 2 {
+			dy = port.CellsAt(bounds, 3)
+		}
+		var ux int32 = rdlCoordinate(cell, inverse, dx, dy, 0)
+		var uy int32 = rdlCoordinate(cell, inverse, dx, dy, 1)
+		if ux < x0 {
+			x0 = ux
+		}
+		if ux > x1 {
+			x1 = ux
+		}
+		if uy < y0 {
+			y0 = uy
+		}
+		if uy > y1 {
+			y1 = uy
+		}
+		corner += 1
+	}
+	var i0 int32 = displaylist.DlFloorDiv(x0, cw) - 1
+	var i1 int32 = displaylist.DlFloorDiv(x1, cw) + 1
+	var j0 int32 = displaylist.DlFloorDiv(y0, ch) - 1
+	var j1 int32 = displaylist.DlFloorDiv(y1, ch) + 1
+	var paint *port.Cells = port.NewCells()
+	var group *port.Cells = port.NewCells()
+	var store int32 = port.CellsLen(clips)
+	if (int64((i1-i0)+1) * int64((j1-j0)+1)) > int64(4096) {
+		return -1
+	}
+	if store >= (area * 16) {
+		return -1
+	}
+	port.CellsPush(paint, 13)
+	port.CellsPush(paint, 6)
+	port.CellsAppend(paint, local, 0, 6)
+	var j int32 = j0
+	for j <= j1 {
+		var i int32 = i0
+		for i <= i1 {
+			port.CellsPush(paint, 13)
+			port.CellsPush(paint, 6)
+			rdlMatrix(paint, 65536, 65536, i*cw, j*ch)
+			displaylist.DlPutImage(paint, id, 0, 0, fw, fh)
+			port.CellsPush(paint, 14)
+			port.CellsPush(paint, 0)
+			i += 1
+		}
+		j += 1
+	}
+	port.CellsPush(paint, 14)
+	port.CellsPush(paint, 0)
+	limits.LkChargePixels(budget, w, h)
+	port.CellsFill(clips, area, 0)
+	rdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, int64(0), clips, clip, store, pixels)
+	if rdlWalk(paint, 0, port.CellsLen(paint), faces, data, rows, bgbase, matrix, w, h, depth+1, group, budget) < 0 {
+		port.CellsDrop(clips, store)
+		return -1
+	}
+	rdlJoin(pixels, group, clips, store, alpha, blend)
+	port.CellsDrop(clips, store)
+	return 0
+}
+
 func rdlMaskImage(id int32, width int32, height int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, matrix *port.Cells, w int32, h int32, depth int32, image *port.Cells, budget *port.Cells) int32 {
 	var command *port.Cells = port.NewCells()
 	displaylist.DlPutImage(command, id, 0, 0, width, height)
 	surface.SuNewBudget(image, w, h, budget)
-	return rdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, port.NewCells(), -1, 255, 0, depth, image, budget)
+	return rdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, port.NewCells(), -1, 255, 0, depth, 0, image, budget)
 }
 
 func rdlJoinMasked(dst *port.Cells, src *port.Cells, mask *port.Cells, kind int32, clips *port.Cells, clip int32, alpha int32, blend int32) int32 {
@@ -590,10 +716,12 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 	var blends *port.Cells = port.NewCells()
 	var alphas *port.Cells = port.NewCells()
 	var textModes *port.Cells = port.NewCells()
+	var samplings *port.Cells = port.NewCells()
 	var area int32 = w * h
 	var at int32 = start
 	var blend int32 = 0
 	var alpha int32 = 255
+	var sampling int32 = 0
 	var textMode int32 = 0
 	port.CellsAppend(matrices, parent, 0, 6)
 	for at < end {
@@ -646,6 +774,18 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 			port.CellsPush(blends, blend)
 			blend = displaylist.DlArg(tape, at, 0)
 		}
+		if op == 45 {
+			port.CellsPush(samplings, sampling)
+			sampling = displaylist.DlArg(tape, at, 0)
+		}
+		if op == 46 {
+			var idx int32 = port.CellsLen(samplings) - 1
+			if idx < 0 {
+				return -1
+			}
+			sampling = port.CellsAt(samplings, idx)
+			port.CellsDrop(samplings, idx)
+		}
 		if op == 44 {
 			var idx int32 = port.CellsLen(blends) - 1
 			if idx < 0 {
@@ -692,7 +832,7 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 			if op != 3 {
 				id += bgbase
 			}
-			if rdlPicture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, clip, alpha, blend, depth, pixels, budget) < 0 {
+			if rdlPicture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, clip, alpha, blend, depth, sampling, pixels, budget) < 0 {
 				return -1
 			}
 		}
@@ -737,7 +877,12 @@ func rdlWalk(tape *port.Cells, start int32, end int32, faces [][]byte, data *por
 			rdlJoinMasked(pixels, image, mask, maskKind, clips, clip, alpha, blend)
 			next = displaylist.DlNext(tape, stop)
 		}
-		if (op == 31) || (op == 37) {
+		if op == 31 {
+			if rdlPatternForm(tape, at, next, faces, data, rows, bgbase, matrix, clips, clip, alpha, blend, depth, pixels, budget) < 0 {
+				return -1
+			}
+		}
+		if op == 37 {
 			return -1
 		}
 		at = next

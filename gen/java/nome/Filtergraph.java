@@ -70,6 +70,22 @@ public final class Filtergraph {
         }
         return 0;
     }
+    public static int fqZeroPush(nome.Port.Cells out, int n) {
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(out, 0);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int fqAppendFrom(nome.Port.Cells src, int from, int n, nome.Port.Cells out) {
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(src, from + i));
+            i += 1;
+        }
+        return 0;
+    }
     public static int fqCopy(nome.Port.Cells src, int from, int n, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
         int i = 0;
@@ -160,8 +176,19 @@ public final class Filtergraph {
         }
         return 0;
     }
-    public static int fqInput(int code, int space, nome.Port.Cells results, nome.Port.Cells spaces, nome.Port.Cells sg, nome.Port.Cells sa, int fill, int stroke, int w, int h, nome.Port.Cells tolin, nome.Port.Cells fromlin, nome.Port.Cells out) {
+    public static int fqInput(int code, int space, nome.Port.Cells results, nome.Port.Cells spaces, nome.Port.Cells sg, nome.Port.Cells sa, int fill, int stroke, nome.Port.Cells paints, int w, int h, nome.Port.Cells tolin, nome.Port.Cells fromlin, nome.Port.Cells out) {
         int n = (w * h) * 4;
+        // D1401: a paint server's FillPaint/StrokePaint, rendered in sRGB.
+        if ((code == -5) && (fill == 1)) {
+            fqCopy(paints, 0, n, out);
+            fqSpace(out, 0, space, tolin, fromlin);
+            return 0;
+        }
+        if ((code == -6) && (stroke == 1)) {
+            fqCopy(paints, n, n, out);
+            fqSpace(out, 0, space, tolin, fromlin);
+            return 0;
+        }
         if (code >= 0) {
             fqCopy(results, code * n, n, out);
             fqSpace(out, nome.Port.cellsAt(spaces, code), space, tolin, fromlin);
@@ -1231,7 +1258,7 @@ public final class Filtergraph {
         }
         return 0;
     }
-    public static int fqPrimitive(nome.Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, nome.Port.Cells results, nome.Port.Cells spaces, nome.Port.Cells rects, nome.Port.Cells sg, nome.Port.Cells sa, int fill, int stroke, nome.Port.Cells tolin, nome.Port.Cells fromlin, nome.Port.Cells out, nome.Port.Cells budget) {
+    public static int fqPrimitive(nome.Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, nome.Port.Cells results, nome.Port.Cells spaces, nome.Port.Cells rects, nome.Port.Cells sg, nome.Port.Cells sa, int fill, int stroke, nome.Port.Cells paints, nome.Port.Cells tolin, nome.Port.Cells fromlin, nome.Port.Cells out, nome.Port.Cells budget) {
         int kind = nome.Port.cellsAt(g, at);
         int in1 = nome.Port.cellsAt(g, at + 1);
         int in2 = nome.Port.cellsAt(g, at + 2);
@@ -1243,10 +1270,10 @@ public final class Filtergraph {
         int index = nome.Port.cellsLen(spaces);
         Limits.lkChargePixels(budget, w, h);
         if ((in1 >= -6) && (in1 < index)) {
-            fqInput(in1, space, results, spaces, sg, sa, fill, stroke, w, h, tolin, fromlin, a);
+            fqInput(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a);
         }
         if ((in2 >= -6) && (in2 < index)) {
-            fqInput(in2, space, results, spaces, sg, sa, fill, stroke, w, h, tolin, fromlin, b);
+            fqInput(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b);
         }
         if (nome.Port.cellsLen(a) < n) {
             fqZero(a, n);
@@ -1273,7 +1300,7 @@ public final class Filtergraph {
             while (k < nome.Port.cellsAt(g, p)) {
                 int code = nome.Port.cellsAt(g, p + 1 + k);
                 if ((code >= -6) && (code < index)) {
-                    fqInput(code, space, results, spaces, sg, sa, fill, stroke, w, h, tolin, fromlin, layer);
+                    fqInput(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer);
                     fqOver(out, layer);
                 }
                 k += 1;
@@ -1410,6 +1437,7 @@ public final class Filtergraph {
         nome.Port.Cells results = nome.Port.newCells();
         nome.Port.Cells spaces = nome.Port.newCells();
         nome.Port.Cells rects = nome.Port.newCells();
+        nome.Port.Cells paints = nome.Port.newCells();
         int q = at + Svgfilter.sfHead();
         int i = 0;
         if ((w <= 0) || (h <= 0)) {
@@ -1424,6 +1452,39 @@ public final class Filtergraph {
         fqCopy(surface, 2, n, sg);
         fqAlphaOf(sg, sa);
         fqLuts(tolin, fromlin);
+        // D1401: a paint server's FillPaint and StrokePaint tapes follow the
+        // primitives; each is rendered once, transparent if refused.
+        nome.Port.Cells offsets = nome.Port.newCells();
+        int pk = 0;
+        int pt = 0;
+        if (Svgfilter.sfTapes(g, at, offsets) < 0) {
+            return -1;
+        }
+        pt = nome.Port.cellsLen(offsets);
+        if (fill == 1) {
+            pt -= 1;
+        }
+        if (stroke == 1) {
+            pt -= 1;
+        }
+        while ((pk < 2) && ((fill == 1) || (stroke == 1))) {
+            nome.Port.Cells paint = nome.Port.newCells();
+            nome.Port.Cells body = nome.Port.newCells();
+            if (nome.Port.cellsAt(g, at + 5 + pk) == 1) {
+                int o = nome.Port.cellsAt(offsets, pt);
+                Limits.lkChargePixels(budget, w, h);
+                fqCopy(g, o + 1, nome.Port.cellsAt(g, o), body);
+                if (Rasterdl.rdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget) >= 0) {
+                    fqAppendFrom(paint, 2, n, paints);
+                } else {
+                    fqZeroPush(paints, n);
+                }
+                pt += 1;
+            } else {
+                fqZeroPush(paints, n);
+            }
+            pk += 1;
+        }
         while (i < count) {
             if ((q + Svgfilter.sfFixed()) > nome.Port.cellsLen(g)) {
                 return -1;
@@ -1457,7 +1518,20 @@ public final class Filtergraph {
                 cx1 = cx0;
                 cy1 = cy0;
             }
-            fqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, sg, sa, fill, stroke, tolin, fromlin, out, budget);
+            if ((nome.Port.cellsAt(g, q) == 0) && (nome.Port.cellsAt(g, q + Svgfilter.sfFixed() + 1) > 0)) {
+                nome.Port.Cells image = nome.Port.newCells();
+                nome.Port.Cells body = nome.Port.newCells();
+                int p = q + Svgfilter.sfFixed();
+                // D1401: feImage, the href's paint on the same grid (sRGB).
+                Limits.lkChargePixels(budget, w, h);
+                fqCopy(g, p + 2, nome.Port.cellsAt(g, p + 1), body);
+                if (Rasterdl.rdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget) >= 0) {
+                    fqCopy(image, 2, n, out);
+                    fqSpace(out, 0, nome.Port.cellsAt(g, q + 7), tolin, fromlin);
+                }
+            } else {
+                fqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, sg, sa, fill, stroke, paints, tolin, fromlin, out, budget);
+            }
             if (nome.Port.cellsLen(out) < n) {
                 fqZero(out, n);
             }
@@ -1559,6 +1633,9 @@ public final class Filtergraph {
         }
         if ((code == -5) && (fill < 0)) {
             return fqItem(out, 1, 0, 0, fx0, fy0, fx1, fy1, fill);
+        }
+        if (((code == -5) && (fill == 1)) || ((code == -6) && (stroke == 1))) {
+            return -1;
         }
         if ((code == -6) && (stroke < 0)) {
             return fqItem(out, 1, 0, 0, fx0, fy0, fx1, fy1, stroke);
@@ -1737,7 +1814,7 @@ public final class Filtergraph {
                 fqFloodItem(g, p, x0, y0, x1, y1, items);
                 known = 1;
             }
-            if (kind == 0) {
+            if ((kind == 0) && (nome.Port.cellsAt(g, p + 1) < 1)) {
                 known = 1;
             }
             if (kind == 2) {

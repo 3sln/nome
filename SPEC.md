@@ -2865,11 +2865,35 @@ normals with the one-sided kernels at the edges, Q16 vectors and integer
 square roots, the first light child used, light positions in primitiveUnits --
 under objectBoundingBox x and y of the box and z of its normalised diagonal --
 taken to island pixels, lighting-color in the primitive's colour space). A
-SourceGraphic the island cannot rasterise (a pattern fill's resolved Form)
-keeps the element's unfiltered paint. feImage is transparent black.
-BackgroundImage and BackgroundAlpha
-are transparent black; FillPaint and StrokePaint are the element's colour fill
-or stroke over the filter region (transparent for a paint server). SVG output
+pattern fill (`dl-pattern-form`) is rasterised on the island like any other
+paint (D1401): its path, or its stroke outline, clips the pattern's Form drawn
+at every cell its device box reaches. feImage (§9.15, D1401) draws its href in
+the SVG painter and carries the result in the graph as a tape the island
+renders: an element reference (`#id`, in the same document) is drawn as a
+`<use>` would draw it, in the filtered element's user space moved to the
+primitive subregion's x and y, inheriting from the feImage; any other href is
+fetched and bound as an `<image>`'s href is (`nome.svgresolve`: through the
+resolver for an inline SVG, data: URLs only for an image's SVG, which is
+secure static) and fills the subregion under the feImage's
+preserveAspectRatio. Either is sampled bilinearly (§9.15's recommendation)
+unless the feImage's image-rendering asks for pixels. An href that does not
+resolve, cannot be drawn, or names an element already being drawn through it
+(a feImage that reaches its own filtered element, directly or through other
+filters) is transparent black; feImage on an HTML element's graph is too (no
+SVG painter runs for it). FillPaint and StrokePaint (§9.2) are the element's
+fill and stroke over the filter region: a colour as a flood, a gradient or
+pattern drawn over the region with the filtered element's bounding box as its
+objectBoundingBox (a tape like feImage's). BackgroundImage and
+BackgroundAlpha are transparent black: Filter Effects 1 defines them as the
+backdrop of the current isolation group behind the filter region, and nome's
+SVG painter makes every group, the filter's own included, a Form of its own, so
+the backdrop a filter would read is not in the tape its graph is lowered from
+(parking lot "What B19 leaves"). `backdrop-filter: url(#f)` (D1401) runs the
+graph over the backdrop the other backdrop functions read, its user space the
+border box's (as for `filter`), at 96 dpi; a graph that disables rendering
+leaves the backdrop unfiltered. The Forms only a filter scope reaches -- the
+unfiltered picture beside its lowered variant, and the SourceGraphic group the
+island reads -- are not written to the PDF (`si-drop-unused`). SVG output
 draws the lowered result (vector paint or the island image), not a `<filter>`.
 
 **Sticky print constraints (D1185).** `position: sticky` retains normal-flow

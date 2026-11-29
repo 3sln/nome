@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>SVG filter graphs</title>
+<style>@page{size:520px 360px;margin:20px}body{margin:0;font:14px sans-serif}svg{display:inline-block;margin:4px}</style></head>
+<body>
+<!-- D1401: graphs SVG output writes as its own <filter> (blur, colour matrix,
+     composite, morphology, transfer, merge, drop shadow, turbulence) and one it
+     cannot (lighting), which stays the island image. -->
+<svg width="150" height="150" viewBox="0 0 100 100">
+  <filter id="blur"><feGaussianBlur stdDeviation="3"/></filter>
+  <rect x="20" y="20" width="60" height="60" fill="#c03020" filter="url(#blur)"/>
+</svg>
+<svg width="150" height="150">
+  <filter id="mix" color-interpolation-filters="sRGB">
+    <feColorMatrix type="hueRotate" values="120" result="a"/>
+    <feMorphology operator="dilate" radius="4" in="SourceAlpha" result="b"/>
+    <feComposite in="a" in2="b" operator="in" result="c"/>
+    <feComponentTransfer in="c"><feFuncR type="table" tableValues="0 .6 1"/></feComponentTransfer>
+  </filter>
+  <circle cx="75" cy="75" r="50" fill="#d07010" filter="url(#mix)"/>
+</svg>
+<svg width="150" height="150">
+  <filter id="shadow"><feDropShadow dx="6" dy="6" stdDeviation="3" flood-color="#203080" flood-opacity=".7"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <rect x="25" y="25" width="90" height="90" rx="10" fill="#30a050" filter="url(#shadow)"/>
+</svg>
+<svg width="150" height="150">
+  <filter id="noise" filterUnits="userSpaceOnUse" x="0" y="0" width="150" height="150"><feTurbulence baseFrequency=".05" numOctaves="2" seed="4"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+  <rect x="10" y="10" width="130" height="130" fill="#000" filter="url(#noise)"/>
+</svg>
+<svg width="150" height="150">
+  <filter id="light"><feDiffuseLighting surfaceScale="4" lighting-color="#ffe0a0"><feDistantLight azimuth="45" elevation="40"/></feDiffuseLighting></filter>
+  <circle cx="75" cy="75" r="50" fill="#808080" filter="url(#light)"/>
+</svg>
+</body></html>

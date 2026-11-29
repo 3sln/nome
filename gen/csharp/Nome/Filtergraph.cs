@@ -70,6 +70,22 @@ public static class Filtergraph {
         }
         return 0;
     }
+    internal static int FqZeroPush(nome.Port.Cells @out, int n) {
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(@out, 0);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int FqAppendFrom(nome.Port.Cells src, int from, int n, nome.Port.Cells @out) {
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(src, from + i));
+            i += 1;
+        }
+        return 0;
+    }
     internal static int FqCopy(nome.Port.Cells src, int from, int n, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
         int i = 0;
@@ -160,8 +176,19 @@ public static class Filtergraph {
         }
         return 0;
     }
-    internal static int FqInput(int code, int space, nome.Port.Cells results, nome.Port.Cells spaces, nome.Port.Cells sg, nome.Port.Cells sa, int fill, int stroke, int w, int h, nome.Port.Cells tolin, nome.Port.Cells fromlin, nome.Port.Cells @out) {
+    internal static int FqInput(int code, int space, nome.Port.Cells results, nome.Port.Cells spaces, nome.Port.Cells sg, nome.Port.Cells sa, int fill, int stroke, nome.Port.Cells paints, int w, int h, nome.Port.Cells tolin, nome.Port.Cells fromlin, nome.Port.Cells @out) {
         int n = (w * h) * 4;
+        // D1401: a paint server's FillPaint/StrokePaint, rendered in sRGB.
+        if ((code == -5) && (fill == 1)) {
+            FqCopy(paints, 0, n, @out);
+            FqSpace(@out, 0, space, tolin, fromlin);
+            return 0;
+        }
+        if ((code == -6) && (stroke == 1)) {
+            FqCopy(paints, n, n, @out);
+            FqSpace(@out, 0, space, tolin, fromlin);
+            return 0;
+        }
         if (code >= 0) {
             FqCopy(results, code * n, n, @out);
             FqSpace(@out, nome.Port.CellsAt(spaces, code), space, tolin, fromlin);
@@ -1231,7 +1258,7 @@ public static class Filtergraph {
         }
         return 0;
     }
-    internal static int FqPrimitive(nome.Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, nome.Port.Cells results, nome.Port.Cells spaces, nome.Port.Cells rects, nome.Port.Cells sg, nome.Port.Cells sa, int fill, int stroke, nome.Port.Cells tolin, nome.Port.Cells fromlin, nome.Port.Cells @out, nome.Port.Cells budget) {
+    internal static int FqPrimitive(nome.Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, nome.Port.Cells results, nome.Port.Cells spaces, nome.Port.Cells rects, nome.Port.Cells sg, nome.Port.Cells sa, int fill, int stroke, nome.Port.Cells paints, nome.Port.Cells tolin, nome.Port.Cells fromlin, nome.Port.Cells @out, nome.Port.Cells budget) {
         int kind = nome.Port.CellsAt(g, at);
         int in1 = nome.Port.CellsAt(g, at + 1);
         int in2 = nome.Port.CellsAt(g, at + 2);
@@ -1243,10 +1270,10 @@ public static class Filtergraph {
         int index = nome.Port.CellsLen(spaces);
         Limits.LkChargePixels(budget, w, h);
         if ((in1 >= -6) && (in1 < index)) {
-            FqInput(in1, space, results, spaces, sg, sa, fill, stroke, w, h, tolin, fromlin, a);
+            FqInput(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a);
         }
         if ((in2 >= -6) && (in2 < index)) {
-            FqInput(in2, space, results, spaces, sg, sa, fill, stroke, w, h, tolin, fromlin, b);
+            FqInput(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b);
         }
         if (nome.Port.CellsLen(a) < n) {
             FqZero(a, n);
@@ -1273,7 +1300,7 @@ public static class Filtergraph {
             while (k < nome.Port.CellsAt(g, p)) {
                 int code = nome.Port.CellsAt(g, p + 1 + k);
                 if ((code >= -6) && (code < index)) {
-                    FqInput(code, space, results, spaces, sg, sa, fill, stroke, w, h, tolin, fromlin, layer);
+                    FqInput(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer);
                     FqOver(@out, layer);
                 }
                 k += 1;
@@ -1410,6 +1437,7 @@ public static class Filtergraph {
         nome.Port.Cells results = nome.Port.NewCells();
         nome.Port.Cells spaces = nome.Port.NewCells();
         nome.Port.Cells rects = nome.Port.NewCells();
+        nome.Port.Cells paints = nome.Port.NewCells();
         int q = at + Svgfilter.SfHead();
         int i = 0;
         if ((w <= 0) || (h <= 0)) {
@@ -1424,6 +1452,39 @@ public static class Filtergraph {
         FqCopy(surface, 2, n, sg);
         FqAlphaOf(sg, sa);
         FqLuts(tolin, fromlin);
+        // D1401: a paint server's FillPaint and StrokePaint tapes follow the
+        // primitives; each is rendered once, transparent if refused.
+        nome.Port.Cells offsets = nome.Port.NewCells();
+        int pk = 0;
+        int pt = 0;
+        if (Svgfilter.SfTapes(g, at, offsets) < 0) {
+            return -1;
+        }
+        pt = nome.Port.CellsLen(offsets);
+        if (fill == 1) {
+            pt -= 1;
+        }
+        if (stroke == 1) {
+            pt -= 1;
+        }
+        while ((pk < 2) && ((fill == 1) || (stroke == 1))) {
+            nome.Port.Cells paint = nome.Port.NewCells();
+            nome.Port.Cells body = nome.Port.NewCells();
+            if (nome.Port.CellsAt(g, at + 5 + pk) == 1) {
+                int o = nome.Port.CellsAt(offsets, pt);
+                Limits.LkChargePixels(budget, w, h);
+                FqCopy(g, o + 1, nome.Port.CellsAt(g, o), body);
+                if (Rasterdl.RdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget) >= 0) {
+                    FqAppendFrom(paint, 2, n, paints);
+                } else {
+                    FqZeroPush(paints, n);
+                }
+                pt += 1;
+            } else {
+                FqZeroPush(paints, n);
+            }
+            pk += 1;
+        }
         while (i < count) {
             if ((q + Svgfilter.SfFixed()) > nome.Port.CellsLen(g)) {
                 return -1;
@@ -1457,7 +1518,20 @@ public static class Filtergraph {
                 cx1 = cx0;
                 cy1 = cy0;
             }
-            FqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, sg, sa, fill, stroke, tolin, fromlin, @out, budget);
+            if ((nome.Port.CellsAt(g, q) == 0) && (nome.Port.CellsAt(g, q + Svgfilter.SfFixed() + 1) > 0)) {
+                nome.Port.Cells image = nome.Port.NewCells();
+                nome.Port.Cells body = nome.Port.NewCells();
+                int p = q + Svgfilter.SfFixed();
+                // D1401: feImage, the href's paint on the same grid (sRGB).
+                Limits.LkChargePixels(budget, w, h);
+                FqCopy(g, p + 2, nome.Port.CellsAt(g, p + 1), body);
+                if (Rasterdl.RdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget) >= 0) {
+                    FqCopy(image, 2, n, @out);
+                    FqSpace(@out, 0, nome.Port.CellsAt(g, q + 7), tolin, fromlin);
+                }
+            } else {
+                FqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, sg, sa, fill, stroke, paints, tolin, fromlin, @out, budget);
+            }
             if (nome.Port.CellsLen(@out) < n) {
                 FqZero(@out, n);
             }
@@ -1559,6 +1633,9 @@ public static class Filtergraph {
         }
         if ((code == -5) && (fill < 0)) {
             return FqItem(@out, 1, 0, 0, fx0, fy0, fx1, fy1, fill);
+        }
+        if (((code == -5) && (fill == 1)) || ((code == -6) && (stroke == 1))) {
+            return -1;
         }
         if ((code == -6) && (stroke < 0)) {
             return FqItem(@out, 1, 0, 0, fx0, fy0, fx1, fy1, stroke);
@@ -1737,7 +1814,7 @@ public static class Filtergraph {
                 FqFloodItem(g, p, x0, y0, x1, y1, items);
                 known = 1;
             }
-            if (kind == 0) {
+            if ((kind == 0) && (nome.Port.CellsAt(g, p + 1) < 1)) {
                 known = 1;
             }
             if (kind == 2) {

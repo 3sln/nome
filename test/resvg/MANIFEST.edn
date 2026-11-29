@@ -158,12 +158,8 @@
   {:test "filters/filter/everything-via-xlink-href.svg", :expect "fail",
    :reason
    "B19 (D1389): <filter> has no href in Filter Effects 1, so nome does not inherit attributes or primitives from the referenced filter (SVG 1.1 behaviour, which resvg keeps)."}
-  {:test "filters/feImage/embedded-png.svg", :expect "fail",
-   :reason
-   "B19 (D1389): feImage is not evaluated; its result is transparent black (SPEC \"SVG filter graphs\", parking lot)."}
-  {:test "filters/feConvolveMatrix/edgeMode=none.svg", :expect "fail",
-   :reason
-   "B19 (D1396): feConvolveMatrix is evaluated (the same graph over a plain fill matches resvg), but this case's SourceGraphic is a pattern fill, whose resolved Form (op 31) the raster island cannot draw, so the element keeps its unfiltered paint (SPEC \"SVG filter graphs\", parking lot)."}
+  {:test "filters/feImage/embedded-png.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/edgeMode=none.svg", :expect "pass"}
   {:test "filters/feDiffuseLighting/single-light-source.svg", :expect "pass"}
   {:test "filters/feTurbulence/stitchTiles=stitch.svg", :expect "fail",
    :reason
@@ -189,9 +185,203 @@
   {:test "filters/feSpecularLighting/with-fePointLight.svg", :expect "pass"}
   {:test "filters/feSpecularLighting/with-feSpotLight.svg", :expect "pass"}
   {:test "filters/feSpecularLighting/specularExponent=256.svg", :expect "pass"}
-  {:test "filters/feSpecularLighting/lighting-color=hsla.svg", :expect "pass"}],
+  {:test "filters/feSpecularLighting/lighting-color=hsla.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/bias=-0.5.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/bias=0.5.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/custom-divisor.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/edgeMode=wrap.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/order=4-2.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/order=4-4.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/order=4.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/preserveAlpha=true.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/targetX=0.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/targetX=2.svg", :expect "pass"}
+  {:test "filters/feConvolveMatrix/unset-order.svg", :expect "pass"}
+  {:test "filters/feImage/chained-feImage.svg", :expect "pass"}
+  {:test "filters/feImage/empty.svg", :expect "pass"}
+  {:test "filters/feImage/link-on-an-element-with-complex-transform.svg", :expect "pass"}
+  {:test "filters/feImage/link-on-an-element-with-transform.svg", :expect "pass"}
+  {:test "filters/feImage/link-to-an-element-outside-defs-1.svg", :expect "pass"}
+  {:test "filters/feImage/link-to-an-element-outside-defs-2.svg", :expect "pass"}
+  {:test "filters/feImage/link-to-an-element-with-opacity.svg", :expect "pass"}
+  {:test "filters/feImage/link-to-an-element-with-transform.svg", :expect "pass"}
+  {:test "filters/feImage/link-to-an-element.svg", :expect "pass"}
+  {:test "filters/feImage/link-to-an-invalid-element.svg", :expect "pass"}
+  {:test "filters/feImage/link-to-g.svg", :expect "pass"}
+  {:test "filters/feImage/link-to-use.svg", :expect "pass"}
+  {:test "filters/feImage/preserveAspectRatio=none.svg", :expect "pass"}
+  {:test "filters/feImage/recursive-links-1.svg", :expect "fail",
+   :reason
+   "B19 (D1401): the inner rect's own filter reaches it again, so its feImage is transparent black and the inner result is empty; resvg drops the inner filter and draws the rect. nome keeps \u00a79.15: a reference that cannot be displayed is transparent black."}
+  {:test "filters/feImage/self-recursive.svg", :expect "fail",
+   :reason
+   "B19 (D1401): a feImage that reaches its own filtered element cannot be drawn and is transparent black (Filter Effects 1 \u00a79.15: an href that cannot be displayed fills the subregion with transparent black), so the filtered rect is empty; resvg treats the loop as an error and draws the element unfiltered."}
+  {:test "filters/feImage/shared-with-objectBoundingBox-gradient.svg", :expect "pass"}
+  {:test "filters/feImage/with-subregion-1.svg", :expect "pass"}
+  {:test "filters/feImage/with-subregion-2.svg", :expect "pass"}
+  {:test "filters/feImage/with-subregion-3.svg", :expect "pass"}
+  {:test "filters/feImage/with-subregion-4.svg", :expect "pass"}
+  {:test "filters/feImage/with-subregion-5.svg", :expect "pass"}
+  {:test "filters/feImage/with-x-y-and-protruding-subregion-1.svg", :expect "pass"}
+  {:test "filters/feImage/with-x-y-and-protruding-subregion-2.svg", :expect "pass"}
+  {:test "filters/feImage/with-x-y.svg", :expect "pass"}
+  {:test "filters/feMorphology/source-with-opacity.svg", :expect "pass"}
+  {:test "filters/filter/on-group-with-child-outside-of-canvas.svg", :expect "pass"}
+  {:test "filters/filter/with-transform-outside-of-canvas.svg", :expect "pass"}],
  :files
- {"LICENSE-MIT"
+ {"tests/filters/feConvolveMatrix/bias=-0.5.svg"
+  "501ada75fb2d1699d5679b6eff5df69d91a6f93d45ec7aedc67f9125652f2715",
+  "tests/filters/feConvolveMatrix/bias=-0.5.png"
+  "f903a12907a8d4bc0978028b33f70d3bb73e70be8d9274f7dfa81e487ee9764f",
+  "tests/filters/feConvolveMatrix/bias=0.5.svg"
+  "bd853a1534db4e7e9203564a788f42d5ba39b300a5e8d83e28b9a7f04473b60d",
+  "tests/filters/feConvolveMatrix/bias=0.5.png"
+  "fccb2c0070f3d5b5c02be2ea049bc9971bb88eac4d77c0b57dbfd06433c9f717",
+  "tests/filters/feConvolveMatrix/custom-divisor.svg"
+  "125335a789aa686fe993e098a027e12e91d3a69bcb69f9c28ac3ae5a15d0aa21",
+  "tests/filters/feConvolveMatrix/custom-divisor.png"
+  "2f90367a5d681203e78f9758e02b75f0b6e5c2f0d0f93e720d0ffdfe589aa755",
+  "tests/filters/feConvolveMatrix/edgeMode=wrap.svg"
+  "db8a8faf0d068ec8130a9e8ba4cdc9304fa348c7fc9d0a9e1f6e53d6531d1f7b",
+  "tests/filters/feConvolveMatrix/edgeMode=wrap.png"
+  "d44d434e3420f50fff8fbbe82f408ac38ab8c06647f44925f58118802202f43b",
+  "tests/filters/feConvolveMatrix/order=4-2.svg"
+  "20acf02e8e371a90d6aecfe436497f389e8b5aec754cb847e21a62d8db47690d",
+  "tests/filters/feConvolveMatrix/order=4-2.png"
+  "7e286558bf9033b3bb26eff6fc469a9e27eacae21827f1670286e90e79d2ae08",
+  "tests/filters/feConvolveMatrix/order=4-4.svg"
+  "365e4e50a4765fe3277b6111dfc7753398054445de9116633f36dafd1c8ed0f3",
+  "tests/filters/feConvolveMatrix/order=4-4.png"
+  "c97f4eca75e6410db4e10c0cf9e711d6c46a68ba0edef89b0ec1ba43fd69b5cf",
+  "tests/filters/feConvolveMatrix/order=4.svg"
+  "eec98db5bdac0cb5f4948da618d7b0a06e1d24316d64a994c4c85e02dc51b5ed",
+  "tests/filters/feConvolveMatrix/order=4.png"
+  "c97f4eca75e6410db4e10c0cf9e711d6c46a68ba0edef89b0ec1ba43fd69b5cf",
+  "tests/filters/feConvolveMatrix/preserveAlpha=true.svg"
+  "b0b7516c936d4f201fe0321194af59fe160f1ad945dd3a90ab1a751a04e8c62a",
+  "tests/filters/feConvolveMatrix/preserveAlpha=true.png"
+  "98f0f198a2411583fb8124cdd9b9bc08739801ee63cc2455146e07083f2cb060",
+  "tests/filters/feConvolveMatrix/targetX=0.svg"
+  "01286fd2dae083a950b8ab058185079c8af5dcd6ab6707d2765095a458d7e347",
+  "tests/filters/feConvolveMatrix/targetX=0.png"
+  "953732f3d2cbf35e5eabf7f4a38991953612a1380231dbfaed7ec391f0d710db",
+  "tests/filters/feConvolveMatrix/targetX=2.svg"
+  "5e0a6bbb1344d0bd7cf2aadcdad0e0cfcadf270045b04d6e41e2ebc35d72de61",
+  "tests/filters/feConvolveMatrix/targetX=2.png"
+  "1563f8f41601d3b1996513fd2079ed09e26223b86d6d73694bd63658f2a2d985",
+  "tests/filters/feConvolveMatrix/unset-order.svg"
+  "0733fa9b6b678bd3b4dff79ea515b84296798136494fc711b115907964b45095",
+  "tests/filters/feConvolveMatrix/unset-order.png"
+  "ad777c7d170f00d7b0b77d44cddbb78d88f93f033c16fa5549d7752182c685de",
+  "tests/filters/feImage/chained-feImage.svg"
+  "1bd7fec37684b7782a831f271c61a81b88f7a459f0a90a32820c4fdb7ff0f703",
+  "tests/filters/feImage/chained-feImage.png"
+  "4df7c5b59cde5599b410f61cf88bc20b8ace8a4b5ff3c55fa8c174680a566e62",
+  "tests/filters/feImage/empty.svg"
+  "0e0d2ff63729f38a0841d0dee7eb9e0facd96ccde0e92135acd682a0b1ed895e",
+  "tests/filters/feImage/empty.png"
+  "899f432ac0b3417fb9791f44dc4176e46f1939b2ef4ce60219fb230993290db6",
+  "tests/filters/feImage/link-on-an-element-with-complex-transform.svg"
+  "fac7e753f8811d1748c5bddccb82f0c8c211faaea5ae1b3d6ac882ea87347a7d",
+  "tests/filters/feImage/link-on-an-element-with-complex-transform.png"
+  "c4433597d90224b365d0d247b6de84ff9a7d725cd14a0e75e54e0ae6ec79ce1f",
+  "tests/filters/feImage/link-on-an-element-with-transform.svg"
+  "a329b4b7d63894c8a3a33846d32f439b1dad7753b16452cb3027e5bd774ec9b7",
+  "tests/filters/feImage/link-on-an-element-with-transform.png"
+  "ee507ff486f2fbf978b04cbb530f69857adb4ee090fcd2d4827e8fc9c485ee4a",
+  "tests/filters/feImage/link-to-an-element-outside-defs-1.svg"
+  "9cecf511ea9138c8ee58348bd9d24e98e80385ee6cdd97b6c32478a07194eca2",
+  "tests/filters/feImage/link-to-an-element-outside-defs-1.png"
+  "ccd5461fe450279da366e97302e3ccfaf50c95ed6ea9ee1f03a4a25094a4480c",
+  "tests/filters/feImage/link-to-an-element-outside-defs-2.svg"
+  "19305957d3d508426c97a43c65de09d06a7f4b504084f0e704007d611286f69c",
+  "tests/filters/feImage/link-to-an-element-outside-defs-2.png"
+  "4a2fa45ccf6faea23a8d814f709c40debfdb4436d27167c00cc78bc618d14026",
+  "tests/filters/feImage/link-to-an-element-with-opacity.svg"
+  "74299e460c8f77f5b58e93358b43ead3cf03c70f8b0418d3553127e7aa0d0069",
+  "tests/filters/feImage/link-to-an-element-with-opacity.png"
+  "b3cdc62178b8f4ef4d2bed64f1eae0b09f0bcbda4b239fb6904d93945d0dc6ce",
+  "tests/filters/feImage/link-to-an-element-with-transform.svg"
+  "5e984b202bcc567671066af030a271377ffb59af8ba15dbfc2f7ba546d226596",
+  "tests/filters/feImage/link-to-an-element-with-transform.png"
+  "dbebb10665922337aebc9ff6de489badf394cb531c12352b23f81059a6bdd6f2",
+  "tests/filters/feImage/link-to-an-element.svg"
+  "44fb37976a8d907024c0ee1762362c950b18f0aec4e3ffe0385e84e8c280c037",
+  "tests/filters/feImage/link-to-an-element.png"
+  "abe945ec2349e6342d97505abb8d120e331bfc64543a8eb825a86d1b9c3e8fb1",
+  "tests/filters/feImage/link-to-an-invalid-element.svg"
+  "bc5619704544eb8cfd0d557900c48df0cb39b102c2c751a5e63f6bbe9e4a3b63",
+  "tests/filters/feImage/link-to-an-invalid-element.png"
+  "2137af546a487e85ea3787c1ff674700f725154ec07936bf7b643a92623b8d36",
+  "tests/filters/feImage/link-to-g.svg"
+  "513fd5bfafbb74cb6968acc66ee4c5807e7a482ad293d6e9b5d99582ff979f4d",
+  "tests/filters/feImage/link-to-g.png"
+  "abe945ec2349e6342d97505abb8d120e331bfc64543a8eb825a86d1b9c3e8fb1",
+  "tests/filters/feImage/link-to-use.svg"
+  "448a6b8119c2613bb7f020649b12d5543053354464fd3df4a29a500a4445c6bb",
+  "tests/filters/feImage/link-to-use.png"
+  "abe945ec2349e6342d97505abb8d120e331bfc64543a8eb825a86d1b9c3e8fb1",
+  "tests/filters/feImage/preserveAspectRatio=none.svg"
+  "2958e46a02133cb275a799770a749a63f12c53e0873c14c732004cdfc7814f72",
+  "tests/filters/feImage/preserveAspectRatio=none.png"
+  "419a0f4fc7dbfd398af57e42f11cbe4b801ea1e6b0c461d28af2740c7edd9565",
+  "tests/filters/feImage/recursive-links-1.svg"
+  "77214e1d340f4408935bfad546b5a553f67e7c7b9821c8b9caf4184b134aef54",
+  "tests/filters/feImage/recursive-links-1.png"
+  "bbf5db18a60e6cfa1a13980dc4ce8bb8256a944e95c4361444b5464c8ca59fa3",
+  "tests/filters/feImage/self-recursive.svg"
+  "c1bd5ea00db0c75c386d3dcfc6c6bc51ff7317b42fc5c9a1e0994771d22bbe76",
+  "tests/filters/feImage/self-recursive.png"
+  "8604a287f3e94f170391d546172962d5b891a4ca506900a90e0838b6ab18cb1c",
+  "tests/filters/feImage/shared-with-objectBoundingBox-gradient.svg"
+  "2f3c6423c2174698a344a61dd1582c205697973e31dee2eac19c78026d262676",
+  "tests/filters/feImage/shared-with-objectBoundingBox-gradient.png"
+  "5355a04d815574d4d54b6ed6d2b5a1ec45274c8a83f0d2803cca99c278f683bf",
+  "tests/filters/feImage/with-subregion-1.svg"
+  "3383c206a0248283b070e26a275f3feb725c159e664825e01d0d247e7eb58b19",
+  "tests/filters/feImage/with-subregion-1.png"
+  "2566b43e06d0038648fd11ed9154ed14b054ba2a709f48a3206d06cbe7b51038",
+  "tests/filters/feImage/with-subregion-2.svg"
+  "0f60f86a723b116c6a68714620d29fd38b5ad7dbdca2ca89c4b29d940e84951d",
+  "tests/filters/feImage/with-subregion-2.png"
+  "2566b43e06d0038648fd11ed9154ed14b054ba2a709f48a3206d06cbe7b51038",
+  "tests/filters/feImage/with-subregion-3.svg"
+  "4aabde8cdce0a3b3af2a30b6bdbf822e5ba4071823ecd244a274f566977534a4",
+  "tests/filters/feImage/with-subregion-3.png"
+  "2803cf1f4b86d0cef198199333a31ba88f7774c64a05cd116cfce422ecfeb24b",
+  "tests/filters/feImage/with-subregion-4.svg"
+  "bf7bd771e2d93158abc780ac1aff7a5d8a77b7e8c78bd9d20a15259862ccecf5",
+  "tests/filters/feImage/with-subregion-4.png"
+  "644675ed4d100ec70abc67b0d0bb24f466441caaa303ca2b9f6f900e56e0b20b",
+  "tests/filters/feImage/with-subregion-5.svg"
+  "b9089832062de6cfa8beb2439d6ead40d9ef92aad3413c502dcdfed6553339c8",
+  "tests/filters/feImage/with-subregion-5.png"
+  "d60d0d139ffd3a41296d18ae51769c449e7bac06261a43198e2dba7bfaeb1f32",
+  "tests/filters/feImage/with-x-y-and-protruding-subregion-1.svg"
+  "fb15553d0f1e626a0a1ef6673462f7a4f77ac08bf70e21f4a5c18e2e1bdb539b",
+  "tests/filters/feImage/with-x-y-and-protruding-subregion-1.png"
+  "a9b84cfc7bc6caa22568099cb216f6f609ad4256e4d101b666cab7608ba2e3d3",
+  "tests/filters/feImage/with-x-y-and-protruding-subregion-2.svg"
+  "a480703576fda0c8e6e41800e643f4cc79d8c5311a892909f2289d81f7a90da5",
+  "tests/filters/feImage/with-x-y-and-protruding-subregion-2.png"
+  "50f49e68daa98c7075a8727ae3fa129ea35173f0fc8d17f60db7a97fc13bccee",
+  "tests/filters/feImage/with-x-y.svg"
+  "c713bedf98bfb045793e03814c84a6276c909f3c0772b3fcfa19a85e0bf91d5c",
+  "tests/filters/feImage/with-x-y.png"
+  "07bd2e2eb2811caab54f994c21415eb5415f1445f8e825eecc1a9f8ee8898179",
+  "tests/filters/feMorphology/source-with-opacity.svg"
+  "0ba27de61776dd18c5c0dcb507bb8af7244e57778081b705f400bbf5fc814d29",
+  "tests/filters/feMorphology/source-with-opacity.png"
+  "1417a306f2a85565ec5a946ca8a3ca2fa9a44aaf2daf3d666b7813c2b4f3a7b0",
+  "tests/filters/filter/on-group-with-child-outside-of-canvas.svg"
+  "82a315fc45cbe2be5d1df3ab87aad5884f5b78a8e98b85cab900e584f49eec94",
+  "tests/filters/filter/on-group-with-child-outside-of-canvas.png"
+  "db6b04ca831b7b235e9c5e482f6efe7609e4a352f30cca6b113344df25a9f8fc",
+  "tests/filters/filter/with-transform-outside-of-canvas.svg"
+  "3ce34bc9d0f813ecd38ca2260347f5e76b43210b1b51c1e6b7ef3d052cf6c832",
+  "tests/filters/filter/with-transform-outside-of-canvas.png"
+  "db6b04ca831b7b235e9c5e482f6efe7609e4a352f30cca6b113344df25a9f8fc",
+  "LICENSE-MIT"
   "f5d934dc281b44e0003ee461ac740b18b6629a454decd872c774d34e4ee0b21d",
   "tests/filters/feBlend/mode=hue.png"
   "cd6a5d6465ec27614f9d117431e6f32cfad57fb97c621d6932c8b0df798c27e6",

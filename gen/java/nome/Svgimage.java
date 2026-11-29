@@ -308,6 +308,65 @@ public final class Svgimage {
     public static int siRaster(nome.Port.Cells source, int at, nome.Port.Cells data, nome.Port.Cells rows) {
         return siRasterBudget(source, at, data, rows, nome.Port.newCells());
     }
+    public static int siFilterScope(nome.Port.Cells source, int at, int canvasW, int canvasH, int depth, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out, nome.Port.Cells limitBudget) {
+        // D1401: a filter scope's url() graphs carry tapes (feImage, paint-server
+        // FillPaint/StrokePaint) the island renders; they are expanded here like
+        // the scope's own content. 0 when one cannot be.
+        int count = Displaylist.dlArg(source, at, 0);
+        int next = Displaylist.dlNext(source, at);
+        int body = at + 3 + (count * 5);
+        nome.Port.Cells program = nome.Port.newCells();
+        nome.Port.Cells tail = nome.Port.newCells();
+        int g = body;
+        int f = 0;
+        if ((count < 0) || (body > next)) {
+            return 0;
+        }
+        Svgasset.saCopy(source, at + 3, count * 5, program);
+        while (f < count) {
+            if (nome.Port.cellsAt(program, f * 5) == 10) {
+                int size = nome.Port.cellsAt(program, (f * 5) + 1);
+                if ((size < 0) || ((g + size) > next)) {
+                    return 0;
+                }
+                if (size > 0) {
+                    nome.Port.Cells graph = nome.Port.newCells();
+                    nome.Port.Cells offsets = nome.Port.newCells();
+                    nome.Port.Cells tapes = nome.Port.newCells();
+                    int k = 0;
+                    Svgasset.saCopy(source, g, size, graph);
+                    if (Svgfilter.sfTapes(graph, 0, offsets) < 0) {
+                        return 0;
+                    }
+                    while (k < nome.Port.cellsLen(offsets)) {
+                        int o = nome.Port.cellsAt(offsets, k);
+                        nome.Port.Cells tape = nome.Port.newCells();
+                        nome.Port.Cells resolved = nome.Port.newCells();
+                        Svgasset.saCopy(graph, o + 1, nome.Port.cellsAt(graph, o), tape);
+                        if (siExpandBudget(tape, canvasW, canvasH, depth + 1, prepared, bgbase, data, rows, resolved, limitBudget) == 0) {
+                            return 0;
+                        }
+                        nome.Port.cellsPush(tapes, nome.Port.cellsLen(resolved));
+                        Svgasset.saCopy(resolved, 0, nome.Port.cellsLen(resolved), tapes);
+                        k += 1;
+                    }
+                    int grown = Svgfilter.sfRetape(graph, 0, tapes, tail);
+                    if (grown < 0) {
+                        return 0;
+                    }
+                    nome.Port.cellsSet(program, (f * 5) + 1, grown);
+                }
+                g += size;
+            }
+            f += 1;
+        }
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 1 + nome.Port.cellsLen(program) + nome.Port.cellsLen(tail));
+        nome.Port.cellsPush(out, count);
+        Svgasset.saCopy(program, 0, nome.Port.cellsLen(program), out);
+        Svgasset.saCopy(tail, 0, nome.Port.cellsLen(tail), out);
+        return 1;
+    }
     public static int siExpandBudget(nome.Port.Cells source, int canvasW, int canvasH, int depth, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out, nome.Port.Cells limitBudget) {
         if (depth > 64) {
             return 0;
@@ -465,6 +524,11 @@ public final class Svgimage {
                     return 0;
                 }
             }
+            if (Displaylist.dlOp(source, at) == 47) {
+                if (siFilterScope(source, at, canvasW, canvasH, depth, prepared, bgbase, data, rows, out, limitBudget) == 0) {
+                    return 0;
+                }
+            }
             if (Displaylist.dlOp(source, at) == Displaylist.dlInstance()) {
                 nome.Port.Cells child = nome.Port.newCells();
                 nome.Port.Cells resolved = nome.Port.newCells();
@@ -482,7 +546,7 @@ public final class Svgimage {
                 }
                 int id = siSymbol(resolved, w, h, bounds, data, rows);
                 Displaylist.dlPutImage(out, id, 0, 0, w, h);
-            } else if (((Displaylist.dlOp(source, at) != 30) && ((Displaylist.dlOp(source, at) != 23) && (Displaylist.dlOp(source, at) != 24))) && (((Displaylist.dlOp(source, at) != 34) && (Displaylist.dlOp(source, at) != 35)) && ((Displaylist.dlOp(source, at) != 33) && ((Displaylist.dlOp(source, at) != 8) && ((Displaylist.dlOp(source, at) != 20) && (Displaylist.dlOp(source, at) != Displaylist.dlEmbeddedImage())))))) {
+            } else if (((Displaylist.dlOp(source, at) != 30) && ((Displaylist.dlOp(source, at) != 23) && (Displaylist.dlOp(source, at) != 24))) && (((Displaylist.dlOp(source, at) != 34) && (Displaylist.dlOp(source, at) != 35)) && ((Displaylist.dlOp(source, at) != 33) && ((Displaylist.dlOp(source, at) != 8) && ((Displaylist.dlOp(source, at) != 20) && ((Displaylist.dlOp(source, at) != 47) && (Displaylist.dlOp(source, at) != Displaylist.dlEmbeddedImage()))))))) {
                 int next = Displaylist.dlNext(source, at);
                 Svgasset.saCopy(source, at, next - at, out);
             }
@@ -843,5 +907,174 @@ public final class Svgimage {
     }
     public static int siPageEffects(nome.Port.Cells tape, byte[][] faces, int w, int h, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows) {
         return siPageEffectsBudget(tape, faces, w, h, prepared, bgbase, data, rows, nome.Port.newCells());
+    }
+    public static int siPictureRefs(nome.Port.Cells tape, int from, int end, int bgbase, nome.Port.Cells out) {
+        int at = from;
+        while (at < end) {
+            int op = Displaylist.dlOp(tape, at);
+            if ((op == 3) || (op == 41)) {
+                nome.Port.cellsPush(out, Displaylist.dlArg(tape, at, 0));
+            }
+            if ((op == 6) || (op == 32)) {
+                if (Displaylist.dlArg(tape, at, 0) >= 0) {
+                    nome.Port.cellsPush(out, Displaylist.dlArg(tape, at, 0) + bgbase);
+                }
+            }
+            if (op == 21) {
+                nome.Port.cellsPush(out, Displaylist.dlArg(tape, at, 0));
+                nome.Port.cellsPush(out, Displaylist.dlArg(tape, at, 1));
+            }
+            if (op == 31) {
+                int n = Displaylist.dlArg(tape, at, 1);
+                nome.Port.cellsPush(out, nome.Port.cellsAt(tape, at + 14 + n));
+            }
+            at = Displaylist.dlNext(tape, at);
+        }
+        return 0;
+    }
+    public static int siScopeEnd(nome.Port.Cells tape, int at, int end) {
+        int p = Displaylist.dlNext(tape, at);
+        int depth = 1;
+        while (p < end) {
+            if (Displaylist.dlOp(tape, p) == 47) {
+                depth += 1;
+            }
+            if (Displaylist.dlOp(tape, p) == 48) {
+                depth -= 1;
+                if (depth == 0) {
+                    return p;
+                }
+            }
+            p = Displaylist.dlNext(tape, p);
+        }
+        return end;
+    }
+    public static int siMark(nome.Port.Cells rows, nome.Port.Cells data, int bgbase, nome.Port.Cells marks, nome.Port.Cells queue, int value) {
+        // Every row the queue names, and what those name, marked `value`.
+        int stride = Pdfdl.pdImageStride();
+        int count = nome.Port.cellsLen(rows) / stride;
+        while (nome.Port.cellsLen(queue) > 0) {
+            int id = nome.Port.cellsAt(queue, nome.Port.cellsLen(queue) - 1);
+            nome.Port.cellsDrop(queue, nome.Port.cellsLen(queue) - 1);
+            if ((id >= 0) && (id < count)) {
+                if (nome.Port.cellsAt(marks, id) != value) {
+                    nome.Port.cellsSet(marks, id, value);
+                    if (Pdfdl.pdVectorKind(nome.Port.cellsAt(rows, (id * stride) + 6)) == 1) {
+                        int first = nome.Port.cellsAt(rows, id * stride);
+                        siPictureRefs(data, first, first + nome.Port.cellsAt(rows, (id * stride) + 1), bgbase, queue);
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+    public static int siDropUnused(nome.Port.Cells rows, nome.Port.Cells data, int bgbase, nome.Port.Cells live, nome.Port.Cells patterns, int patternStride) {
+        // `live`: what the lowered pages name. Answers the rows emptied.
+        int stride = Pdfdl.pdImageStride();
+        int count = nome.Port.cellsLen(rows) / stride;
+        nome.Port.Cells filtered = nome.Port.newCells();
+        nome.Port.Cells reached = nome.Port.newCells();
+        nome.Port.Cells queue = nome.Port.newCells();
+        int id = 0;
+        int dropped = 0;
+        nome.Port.cellsFill(filtered, count, 0);
+        nome.Port.cellsFill(reached, count, 0);
+        // What a filter scope reaches: the rows holding one, and every row
+        // named inside a scope (its content and its graphs' tapes).
+        while (id < count) {
+            if (Pdfdl.pdVectorKind(nome.Port.cellsAt(rows, (id * stride) + 6)) == 1) {
+                int first = nome.Port.cellsAt(rows, id * stride);
+                int end = first + nome.Port.cellsAt(rows, (id * stride) + 1);
+                int at = first;
+                while (at < end) {
+                    if (Displaylist.dlOp(data, at) == 47) {
+                        int stop = siScopeEnd(data, at, end);
+                        nome.Port.cellsPush(queue, id);
+                        int inner = Displaylist.dlNext(data, at);
+                        siPictureRefs(data, inner, stop, bgbase, queue);
+                        int count5 = Displaylist.dlArg(data, at, 0);
+                        int g = at + 3 + (Displaylist.dlArg(data, at, 0) * 5);
+                        int f = 0;
+                        while (f < count5) {
+                            if (nome.Port.cellsAt(data, at + 3 + (f * 5)) == 10) {
+                                int size = nome.Port.cellsAt(data, at + 4 + (f * 5));
+                                if (size > 0) {
+                                    nome.Port.Cells graph = nome.Port.newCells();
+                                    nome.Port.Cells offsets = nome.Port.newCells();
+                                    int gk = 0;
+                                    Svgasset.saCopy(data, g, size, graph);
+                                    if (Svgfilter.sfTapes(graph, 0, offsets) >= 0) {
+                                        while (gk < nome.Port.cellsLen(offsets)) {
+                                            int o = nome.Port.cellsAt(offsets, gk);
+                                            siPictureRefs(graph, o + 1, o + 1 + nome.Port.cellsAt(graph, o), bgbase, queue);
+                                            gk += 1;
+                                        }
+                                    }
+                                }
+                                g += size;
+                            }
+                            f += 1;
+                        }
+                    }
+                    at = Displaylist.dlNext(data, at);
+                }
+            }
+            id += 1;
+        }
+        siMark(rows, data, bgbase, filtered, queue, 1);
+        // And every row that names one: each picture above a filter scope
+        // was lowered into a variant of its own.
+        int changed = 1;
+        int rounds = 0;
+        while ((changed == 1) && (rounds < 64)) {
+            changed = 0;
+            rounds += 1;
+            id = 0;
+            while (id < count) {
+                if ((nome.Port.cellsAt(filtered, id) == 0) && (Pdfdl.pdVectorKind(nome.Port.cellsAt(rows, (id * stride) + 6)) == 1)) {
+                    nome.Port.Cells named = nome.Port.newCells();
+                    int first = nome.Port.cellsAt(rows, id * stride);
+                    int j = 0;
+                    siPictureRefs(data, first, first + nome.Port.cellsAt(rows, (id * stride) + 1), bgbase, named);
+                    while (j < nome.Port.cellsLen(named)) {
+                        int c = nome.Port.cellsAt(named, j);
+                        if ((c >= 0) && (c < count)) {
+                            if (nome.Port.cellsAt(filtered, c) == 1) {
+                                nome.Port.cellsSet(filtered, id, 1);
+                                changed = 1;
+                            }
+                        }
+                        j += 1;
+                    }
+                }
+                id += 1;
+            }
+        }
+        // Live: the pages, the pattern rows, and every row no scope reaches.
+        Svgasset.saCopy(live, 0, nome.Port.cellsLen(live), queue);
+        int k = 0;
+        while (k < (nome.Port.cellsLen(patterns) / patternStride)) {
+            nome.Port.cellsPush(queue, nome.Port.cellsAt(patterns, (k * patternStride) + 1));
+            k += 1;
+        }
+        id = 0;
+        while (id < count) {
+            if (nome.Port.cellsAt(filtered, id) == 0) {
+                nome.Port.cellsPush(queue, id);
+            }
+            id += 1;
+        }
+        siMark(rows, data, bgbase, reached, queue, 1);
+        id = 0;
+        while (id < count) {
+            if ((nome.Port.cellsAt(filtered, id) == 1) && (nome.Port.cellsAt(reached, id) == 0)) {
+                if (nome.Port.cellsAt(rows, (id * stride) + 1) > 0) {
+                    nome.Port.cellsSet(rows, (id * stride) + 1, 0);
+                    dropped += 1;
+                }
+            }
+            id += 1;
+        }
+        return dropped;
     }
 }

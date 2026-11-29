@@ -1,0 +1,12 @@
+feImage not moved to the subregion: RED rc=1 svg b19: feImage draws the element it names as a <use> would, moved to the subregion's origin (§9.15)
+feImage tape not rendered: RED rc=1 svg b19: feImage draws the element it names as a <use> would, moved to the subregion's origin (§9.15) | svg b19: feImage of a data: image fills its subregion (preserveAspectRatio none), and nothing outside it | svg b19: an <img>'s SVG draws a data: feImage but fetches no other href (secure static): that subregion is transparent
+feImage href not bound in an image: RED rc=1 svg b19: feImage of a data: image fills its subregion (preserveAspectRatio none), and nothing outside it | svg b19: an <img>'s SVG draws a data: feImage but fetches no other href (secure static): that subregion is transparent
+paint-server FillPaint ignored: RED rc=1 svg b19: FillPaint of a gradient is the gradient over the filter region, its bounding box the element's (§9.2)
+pattern form refused on the island: RED rc=1 
+pattern cells stepped along x only: SURVIVED rc=0 
+unused Forms kept: RED rc=1 svg b19: a filtered SVG writes its lowered Form and the filtered group's, not the unfiltered pair beside them (4 before D1401)
+ancestors of a scope not candidates: RED rc=1 svg b19: a filtered SVG writes its lowered Form and the filtered group's, not the unfiltered pair beside them (4 before D1401)
+backdrop url() skipped: RED rc=1 
+no graph exported to SVG: RED rc=1 FAIL svgout/filters: ('expected construct missing', '<filter id="f') | svgout FAIL
+lighting exported to SVG: RED rc=1 FAIL svgout/filters: ('expected construct missing', 'xlink:href="data:image/png;base64,') | svgout FAIL
+pattern cells stepped along x only: RED rc=1 svg b19: a pattern-filled element is filtered: its tiles are drawn on the island

@@ -30,8 +30,15 @@
 ;; 6 feColorMatrix, 7 feBlend, 8 feDropShadow, 9 feComponentTransfer,
 ;; 10 feMorphology, 11 feTile, 12 feTurbulence, 13 feDisplacementMap,
 ;; 14 feConvolveMatrix, 15 feDiffuseLighting, 16 feSpecularLighting (B19,
-;; D1396); 0 is a primitive nome does not evaluate (feImage), whose result is
-;; transparent black.
+;; D1396); 0 feImage (D1401): params [element n tape...], the tape the SVG
+;; painter drew for its href (`sf-tapes`), rendered on the island like the
+;; SourceGraphic; without a tape (an HTML element's graph, an unresolvable
+;; href) its result is transparent black.
+;;
+;; PAINT TAPES (D1401). A resolved header's fill or stroke cell is a colour
+;; word (negative), 0 for none, or 1 when the paint is a paint server: its
+;; tape (the server painted over the filter region) follows the last
+;; primitive as [n tape...], the fill's before the stroke's.
 (ns nome.svgfilter
  (:require [nome.lang :refer [I32 I64 i32 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
@@ -334,6 +341,9 @@
     (if (or (== kind 1) (== kind 12)) (do (set in1 -7) (set in2 -7)))
     (if (or (== kind 0) (== kind 5)) (do (set in1 -7) (set in2 -7)))
     (if (and (!= kind 4) (and (!= kind 7) (!= kind 13))) (set in2 -7))
+    (comment "D1401: feImage keeps its element for the painter, which appends the")
+    (comment "referenced paint as a tape (`sf-tapes`); none is transparent black.")
+    (if (== kind 0) (do (cells-push params el) (cells-push params 0)))
     (if (== kind 1) (do (cells-push params (sf-flood-color computed)) (cells-push params (cells-at computed 62))))
     (if (== kind 2)
       (do (cells-push params (sf-number nodes attrs text el (sn-dx) 0)) (cells-push params (sf-number nodes attrs text el (sn-dy) 0))))
@@ -573,3 +583,89 @@
               (set k 0) (while (< k (cells-len params)) (do (cells-push out (cells-at params k)) (set k (+ k 1))))
               (set at (+ p count)) (set i (+ i 1)))))))
   (return 1))
+
+(defn ^:pub ^I32 sf-tapes [^Cells g ^I32 at ^:mut ^Cells out]
+  (comment "D1401: the offset of each embedded tape's length cell in a resolved")
+  (comment "graph -- every feImage's, then the fill's and the stroke's -- and the")
+  (comment "graph's end; -1 when malformed.")
+  (cells-drop out 0)
+  (if (or (< at 0) (> (+ at (sf-head)) (cells-len g))) (return -1))
+  (if (!= (cells-at g at) (sf-magic)) (return -1))
+  (let [^I32 n (cells-at g (+ at 7)) ^:mut ^I32 q (+ at (sf-head)) ^:mut ^I32 i 0]
+    (if (or (< n 0) (> n 256)) (return -1))
+    (while (< i n)
+      (do (if (> (+ q (sf-fixed)) (cells-len g)) (return -1))
+          (if (> (+ q (sf-prim-size g q)) (cells-len g)) (return -1))
+          (if (and (== (cells-at g q) 0) (>= (cells-at g (+ q 8)) 2))
+            (let [^I32 p (+ q (sf-fixed))]
+              (if (!= (+ 2 (cells-at g (+ p 1))) (cells-at g (+ q 8))) (return -1))
+              (cells-push out (+ p 1))))
+          (set q (+ q (sf-prim-size g q))) (set i (+ i 1))))
+    (let [^:mut ^I32 k 0]
+      (while (< k 2)
+        (do (if (== (cells-at g (+ at 5 k)) 1)
+              (do (if (>= q (cells-len g)) (return -1))
+                  (if (or (< (cells-at g q) 0) (> (+ q 1 (cells-at g q)) (cells-len g))) (return -1))
+                  (cells-push out q) (set q (+ q 1 (cells-at g q)))))
+            (set k (+ k 1)))))
+    (return q)))
+
+(defn ^:pub ^I32 sf-retape [^Cells g ^I32 at ^Cells tapes ^:mut ^Cells out]
+  (comment "D1401: the graph at `at` appended to `out` with its embedded tapes")
+  (comment "replaced, in `sf-tapes` order, by `tapes` ([n tape...] each); the")
+  (comment "new graph's size, -1 when malformed.")
+  (let [^Cells offsets (new-cells) ^I32 end (sf-tapes g at offsets) ^I32 start (cells-len out)
+        ^:mut ^I32 from at ^:mut ^I32 k 0 ^:mut ^I32 t 0]
+    (if (< end 0) (return -1))
+    (while (< k (cells-len offsets))
+      (let [^I32 o (cells-at offsets k) ^:mut ^I32 m 0]
+        (if (>= t (cells-len tapes)) (return -1))
+        (let [^I32 n (cells-at tapes t)]
+          (if (or (< n 0) (> (+ t 1 n) (cells-len tapes))) (return -1))
+          (while (< from o) (do (cells-push out (cells-at g from)) (set from (+ from 1))))
+          (cells-push out n)
+          (while (< m n) (do (cells-push out (cells-at tapes (+ t 1 m))) (set m (+ m 1))))
+          (set from (+ o 1 (cells-at g o))) (set t (+ t 1 n)) (set k (+ k 1)))))
+    (while (< from end) (do (cells-push out (cells-at g from)) (set from (+ from 1))))
+    (comment "The feImage counts: walk the copy and set each to 2 + n.")
+    (let [^I32 count (cells-at out (+ start 7)) ^:mut ^I32 q (+ start (sf-head)) ^:mut ^I32 i 0]
+      (while (< i count)
+        (do (if (== (cells-at out q) 0)
+              (if (>= (cells-at out (+ q 8)) 2)
+                (cells-set out (+ q 8) (+ 2 (cells-at out (+ q (sf-fixed) 1))))))
+            (set q (+ q (sf-prim-size out q))) (set i (+ i 1)))))
+    (return (- (cells-len out) start))))
+
+(defn ^I32 sf-export-input [^I32 code]
+  (if (or (== code -1) (or (== code -2) (== code -7))) (return 1))
+  (if (>= code 0) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 sf-exportable [^Cells g ^I32 at]
+  (comment "D1401: 1 when the resolved graph at `at` is SVG's own filter, primitive")
+  (comment "for primitive, so SVG output may write it as a <filter>: no tapes, no")
+  (comment "BackgroundImage/Alpha or FillPaint/StrokePaint input, every primitive")
+  (comment "one SVG renderers draw as the island does (not feImage, the lighting")
+  (comment "primitives, feConvolveMatrix -- whose kernel unit is the island pixel --")
+  (comment "nor `lighter`), turbulence only in user units about the user origin,")
+  (comment "displacement only with one scale.")
+  (let [^Cells offsets (new-cells) ^:mut ^I32 q (+ at (sf-head)) ^:mut ^I32 i 0]
+    (if (< (sf-tapes g at offsets) 0) (return 0))
+    (if (> (cells-len offsets) 0) (return 0))
+    (while (< i (cells-at g (+ at 7)))
+      (let [^I32 kind (cells-at g q) ^I32 p (+ q (sf-fixed))]
+        (if (or (< kind 1) (> kind 13)) (return 0))
+        (if (or (== (sf-export-input (cells-at g (+ q 1))) 0) (== (sf-export-input (cells-at g (+ q 2))) 0)) (return 0))
+        (if (== kind 5)
+          (let [^:mut ^I32 k 0]
+            (while (< k (cells-at g p))
+              (do (if (== (sf-export-input (cells-at g (+ p 1 k))) 0) (return 0)) (set k (+ k 1))))))
+        (if (and (== kind 4) (== (cells-at g p) 6)) (return 0))
+        (if (== kind 12)
+          (if (or (or (!= (cells-at g (+ p 8)) 0) (or (!= (cells-at g (+ p 6)) 0) (!= (cells-at g (+ p 7)) 0)))
+                  (or (or (< (cells-at g p) 0) (< (cells-at g (+ p 1)) 0)) (> (cells-at g (+ p 5)) 1)))
+            (return 0)))
+        (if (and (== kind 13) (!= (cells-at g p) (cells-at g (+ p 3)))) (return 0))
+        (set q (+ q (sf-prim-size g q))) (set i (+ i 1)))))
+  (return 1))
+

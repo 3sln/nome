@@ -281,7 +281,7 @@ public final class Rasterdl {
         int d = Filterraster.frPixel(id, data, rows, raw, opacity, info, vx, vy, 0);
         return rdlMixWord(rdlMixWord(a, b, tx), rdlMixWord(c, d, tx), ty);
     }
-    public static int rdlPicture(nome.Port.Cells source, int at, int id, int op, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells matrix, nome.Port.Cells clips, int clip, int alpha, int blend, int depth, nome.Port.Cells pixels, nome.Port.Cells budget) {
+    public static int rdlPicture(nome.Port.Cells source, int at, int id, int op, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells matrix, nome.Port.Cells clips, int clip, int alpha, int blend, int depth, int sampling, nome.Port.Cells pixels, nome.Port.Cells budget) {
         if ((id < 0) || (id >= (nome.Port.cellsLen(rows) / 13))) {
             return 0;
         }
@@ -391,6 +391,12 @@ public final class Rasterdl {
         if (((nome.Port.cellsAt(rows, base + 5) / 2) % 4) == 2) {
             smooth = 1;
         }
+        if (sampling == 2) {
+            smooth = 1;
+        }
+        if (sampling == 1) {
+            smooth = 0;
+        }
         if (op == 32) {
             sampleLeft = rdlSampleIndex(Displaylist.dlArg(source, at, 13), Displaylist.dlArg(source, at, 11), iw);
             sampleTop = rdlSampleIndex(Displaylist.dlArg(source, at, 14), Displaylist.dlArg(source, at, 12), ih);
@@ -429,11 +435,130 @@ public final class Rasterdl {
         }
         return 0;
     }
+    public static int rdlPatternForm(nome.Port.Cells tape, int at, int next, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells matrix, nome.Port.Cells clips, int clip, int alpha, int blend, int depth, nome.Port.Cells pixels, nome.Port.Cells budget) {
+        int rule = Displaylist.dlArg(tape, at, 0);
+        int n = Displaylist.dlArg(tape, at, 1);
+        int from = at + 4;
+        int record = at + 4 + n;
+        int w = Surface.suWidth(pixels);
+        int h = Surface.suHeight(pixels);
+        int area = w * h;
+        nome.Port.Cells edges = nome.Port.newCells();
+        nome.Port.Cells bounds = nome.Port.newCells();
+        nome.Port.Cells local = nome.Port.newCells();
+        nome.Port.Cells cell = nome.Port.newCells();
+        nome.Port.Cells inverse = nome.Port.newCells();
+        int fillRule = rule;
+        if ((n < 0) || ((record + 11) > next)) {
+            return -1;
+        }
+        int cw = nome.Port.cellsAt(tape, record);
+        int ch = nome.Port.cellsAt(tape, record + 1);
+        int fw = nome.Port.cellsAt(tape, record + 8);
+        int fh = nome.Port.cellsAt(tape, record + 9);
+        int id = nome.Port.cellsAt(tape, record + 10);
+        if ((cw <= 0) || (ch <= 0)) {
+            return 0;
+        }
+        if (rule == 2) {
+            nome.Port.Cells style = nome.Port.newCells();
+            nome.Port.cellsAppend(style, tape, record + 11, next - (record + 11));
+            if (rdlStroke(tape, from, record, style, matrix, edges) < 0) {
+                return -1;
+            }
+            fillRule = 0;
+        } else if (Filterraster.frDevicePath(tape, from, record, matrix, 0, 0, 64, 1, edges) < 0) {
+            return -1;
+        }
+        rdlBounds(edges, w, h, bounds);
+        if ((nome.Port.cellsAt(bounds, 0) >= nome.Port.cellsAt(bounds, 2)) || (nome.Port.cellsAt(bounds, 1) >= nome.Port.cellsAt(bounds, 3))) {
+            return 0;
+        }
+        nome.Port.cellsAppend(local, tape, record + 2, 6);
+        if (Vectorpath.vpCompose(matrix, local, cell) == 0) {
+            return 0;
+        }
+        if (Filterraster.frInverse(cell, inverse) < 0) {
+            return 0;
+        }
+        int x0 = 2147483647;
+        int y0 = 2147483647;
+        int x1 = -2147483647;
+        int y1 = -2147483647;
+        int corner = 0;
+        while (corner < 4) {
+            int dx = nome.Port.cellsAt(bounds, 0);
+            int dy = nome.Port.cellsAt(bounds, 1);
+            if ((corner == 1) || (corner == 3)) {
+                dx = nome.Port.cellsAt(bounds, 2);
+            }
+            if (corner >= 2) {
+                dy = nome.Port.cellsAt(bounds, 3);
+            }
+            int ux = rdlCoordinate(cell, inverse, dx, dy, 0);
+            int uy = rdlCoordinate(cell, inverse, dx, dy, 1);
+            if (ux < x0) {
+                x0 = ux;
+            }
+            if (ux > x1) {
+                x1 = ux;
+            }
+            if (uy < y0) {
+                y0 = uy;
+            }
+            if (uy > y1) {
+                y1 = uy;
+            }
+            corner += 1;
+        }
+        int i0 = Displaylist.dlFloorDiv(x0, cw) - 1;
+        int i1 = Displaylist.dlFloorDiv(x1, cw) + 1;
+        int j0 = Displaylist.dlFloorDiv(y0, ch) - 1;
+        int j1 = Displaylist.dlFloorDiv(y1, ch) + 1;
+        nome.Port.Cells paint = nome.Port.newCells();
+        nome.Port.Cells group = nome.Port.newCells();
+        int store = nome.Port.cellsLen(clips);
+        if ((((long) ((i1 - i0) + 1)) * ((long) ((j1 - j0) + 1))) > ((long) 4096)) {
+            return -1;
+        }
+        if (store >= (area * 16)) {
+            return -1;
+        }
+        nome.Port.cellsPush(paint, 13);
+        nome.Port.cellsPush(paint, 6);
+        nome.Port.cellsAppend(paint, local, 0, 6);
+        int j = j0;
+        while (j <= j1) {
+            int i = i0;
+            while (i <= i1) {
+                nome.Port.cellsPush(paint, 13);
+                nome.Port.cellsPush(paint, 6);
+                rdlMatrix(paint, 65536, 65536, i * cw, j * ch);
+                Displaylist.dlPutImage(paint, id, 0, 0, fw, fh);
+                nome.Port.cellsPush(paint, 14);
+                nome.Port.cellsPush(paint, 0);
+                i += 1;
+            }
+            j += 1;
+        }
+        nome.Port.cellsPush(paint, 14);
+        nome.Port.cellsPush(paint, 0);
+        Limits.lkChargePixels(budget, w, h);
+        nome.Port.cellsFill(clips, area, 0);
+        rdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, (long) 0, clips, clip, store, pixels);
+        if (rdlWalk(paint, 0, nome.Port.cellsLen(paint), faces, data, rows, bgbase, matrix, w, h, depth + 1, group, budget) < 0) {
+            nome.Port.cellsDrop(clips, store);
+            return -1;
+        }
+        rdlJoin(pixels, group, clips, store, alpha, blend);
+        nome.Port.cellsDrop(clips, store);
+        return 0;
+    }
     public static int rdlMaskImage(int id, int width, int height, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells matrix, int w, int h, int depth, nome.Port.Cells image, nome.Port.Cells budget) {
         nome.Port.Cells command = nome.Port.newCells();
         Displaylist.dlPutImage(command, id, 0, 0, width, height);
         Surface.suNewBudget(image, w, h, budget);
-        return rdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, nome.Port.newCells(), -1, 255, 0, depth, image, budget);
+        return rdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, nome.Port.newCells(), -1, 255, 0, depth, 0, image, budget);
     }
     public static int rdlJoinMasked(nome.Port.Cells dst, nome.Port.Cells src, nome.Port.Cells mask, int kind, nome.Port.Cells clips, int clip, int alpha, int blend) {
         if (clip < 0) {
@@ -549,10 +674,12 @@ public final class Rasterdl {
         nome.Port.Cells blends = nome.Port.newCells();
         nome.Port.Cells alphas = nome.Port.newCells();
         nome.Port.Cells textModes = nome.Port.newCells();
+        nome.Port.Cells samplings = nome.Port.newCells();
         int area = w * h;
         int at = start;
         int blend = 0;
         int alpha = 255;
+        int sampling = 0;
         int textMode = 0;
         nome.Port.cellsAppend(matrices, parent, 0, 6);
         while (at < end) {
@@ -605,6 +732,18 @@ public final class Rasterdl {
                 nome.Port.cellsPush(blends, blend);
                 blend = Displaylist.dlArg(tape, at, 0);
             }
+            if (op == 45) {
+                nome.Port.cellsPush(samplings, sampling);
+                sampling = Displaylist.dlArg(tape, at, 0);
+            }
+            if (op == 46) {
+                int idx = nome.Port.cellsLen(samplings) - 1;
+                if (idx < 0) {
+                    return -1;
+                }
+                sampling = nome.Port.cellsAt(samplings, idx);
+                nome.Port.cellsDrop(samplings, idx);
+            }
             if (op == 44) {
                 int idx = nome.Port.cellsLen(blends) - 1;
                 if (idx < 0) {
@@ -651,7 +790,7 @@ public final class Rasterdl {
                 if (op != 3) {
                     id += bgbase;
                 }
-                if (rdlPicture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, clip, alpha, blend, depth, pixels, budget) < 0) {
+                if (rdlPicture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, clip, alpha, blend, depth, sampling, pixels, budget) < 0) {
                     return -1;
                 }
             }
@@ -696,7 +835,12 @@ public final class Rasterdl {
                 rdlJoinMasked(pixels, image, mask, maskKind, clips, clip, alpha, blend);
                 next = Displaylist.dlNext(tape, stop);
             }
-            if ((op == 31) || (op == 37)) {
+            if (op == 31) {
+                if (rdlPatternForm(tape, at, next, faces, data, rows, bgbase, matrix, clips, clip, alpha, blend, depth, pixels, budget) < 0) {
+                    return -1;
+                }
+            }
+            if (op == 37) {
                 return -1;
             }
             at = next;

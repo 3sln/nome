@@ -17,13 +17,14 @@
 ;;
 ;; BackgroundImage and BackgroundAlpha are transparent black: the backdrop of
 ;; an isolation group is not captured for SVG filters. FillPaint and
-;; StrokePaint are the element's fill and stroke when those are plain colours,
-;; else transparent black. A primitive nome does not evaluate (type 0) is
-;; transparent black in its subregion.
+;; StrokePaint are the element's fill and stroke: a plain colour as a flood,
+;; a paint server (D1401) as the tape the SVG painter drew over the filter
+;; region. feImage (type 0, D1401) renders its href's tape on the grid; one
+;; without a tape is transparent black in its subregion.
 (ns nome.filtergraph
  (:require [nome.lang :refer [I32 I64 i32 i64 Blobs Cells new-cells]]
            [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop]]
-           [nome.svgfilter :refer [sf-magic sf-head sf-fixed sf-prim-size sf-none]]
+           [nome.svgfilter :refer [sf-magic sf-head sf-fixed sf-prim-size sf-none sf-tapes]]
            [nome.svggeom :refer [vg-sin vg-cos]]
            [nome.pow :refer [po-pow]]
            [nome.rasterdl :refer [rdl-render]]
@@ -79,6 +80,12 @@
   (cells-drop out 0)
   (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push out 0) (set i (+ i 1))))) (return 0))
 
+(defn ^I32 fq-zero-push [^:mut ^Cells out ^I32 n]
+  (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push out 0) (set i (+ i 1))))) (return 0))
+
+(defn ^I32 fq-append-from [^Cells src ^I32 from ^I32 n ^:mut ^Cells out]
+  (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push out (cells-at src (+ from i))) (set i (+ i 1))))) (return 0))
+
 (defn ^I32 fq-copy [^Cells src ^I32 from ^I32 n ^:mut ^Cells out]
   (cells-drop out 0)
   (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push out (cells-at src (+ from i))) (set i (+ i 1))))) (return 0))
@@ -126,8 +133,11 @@
   (return 0))
 
 (defn ^I32 fq-input [^I32 code ^I32 space ^Cells results ^Cells spaces ^Cells sg ^Cells sa ^I32 fill ^I32 stroke
-                     ^I32 w ^I32 h ^Cells tolin ^Cells fromlin ^:mut ^Cells out]
+                     ^Cells paints ^I32 w ^I32 h ^Cells tolin ^Cells fromlin ^:mut ^Cells out]
   (let [^I32 n (* (* w h) 4)]
+    (comment "D1401: a paint server's FillPaint/StrokePaint, rendered in sRGB.")
+    (if (and (== code -5) (== fill 1)) (do (fq-copy paints 0 n out) (fq-space out 0 space tolin fromlin) (return 0)))
+    (if (and (== code -6) (== stroke 1)) (do (fq-copy paints n n out) (fq-space out 0 space tolin fromlin) (return 0)))
     (if (>= code 0)
       (do (fq-copy results (* code n) n out) (fq-space out (cells-at spaces code) space tolin fromlin) (return 0)))
     (if (== code -1) (do (fq-copy sg 0 n out) (fq-space out 0 space tolin fromlin) (return 0)))
@@ -744,14 +754,14 @@
 
 (defn ^I32 fq-primitive [^Cells g ^I32 at ^I32 w ^I32 h ^I32 dpi ^I32 left ^I32 top ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
                          ^Cells results ^Cells spaces ^Cells rects
-                         ^Cells sg ^Cells sa ^I32 fill ^I32 stroke ^Cells tolin ^Cells fromlin
+                         ^Cells sg ^Cells sa ^I32 fill ^I32 stroke ^Cells paints ^Cells tolin ^Cells fromlin
                          ^:mut ^Cells out ^:mut ^Cells budget]
   (let [^I32 kind (cells-at g at) ^I32 in1 (cells-at g (+ at 1)) ^I32 in2 (cells-at g (+ at 2))
         ^I32 space (cells-at g (+ at 7)) ^I32 p (+ at (sf-fixed)) ^I32 n (* (* w h) 4)
         ^Cells a (new-cells) ^Cells b (new-cells) ^I32 index (cells-len spaces)]
     (lk-charge-pixels budget w h)
-    (if (and (>= in1 -6) (< in1 index)) (fq-input in1 space results spaces sg sa fill stroke w h tolin fromlin a))
-    (if (and (>= in2 -6) (< in2 index)) (fq-input in2 space results spaces sg sa fill stroke w h tolin fromlin b))
+    (if (and (>= in1 -6) (< in1 index)) (fq-input in1 space results spaces sg sa fill stroke paints w h tolin fromlin a))
+    (if (and (>= in2 -6) (< in2 index)) (fq-input in2 space results spaces sg sa fill stroke paints w h tolin fromlin b))
     (if (< (cells-len a) n) (fq-zero a n))
     (if (< (cells-len b) n) (fq-zero b n))
     (if (== kind 1)
@@ -768,7 +778,7 @@
         (while (< k (cells-at g p))
           (let [^I32 code (cells-at g (+ p 1 k))]
             (if (and (>= code -6) (< code index))
-              (do (fq-input code space results spaces sg sa fill stroke w h tolin fromlin layer)
+              (do (fq-input code space results spaces sg sa fill stroke paints w h tolin fromlin layer)
                   (fq-over out layer)))
             (set k (+ k 1))))
         (return 0)))
@@ -838,12 +848,30 @@
     (let [^I32 w (- right left) ^I32 h (- bottom top) ^I32 n (* (* w h) 4)
           ^Cells surface (new-cells) ^Cells sg (new-cells) ^Cells sa (new-cells)
           ^Cells tolin (new-cells) ^Cells fromlin (new-cells)
-          ^Cells results (new-cells) ^Cells spaces (new-cells) ^Cells rects (new-cells)
+          ^Cells results (new-cells) ^Cells spaces (new-cells) ^Cells rects (new-cells) ^Cells paints (new-cells)
           ^:mut ^I32 q (+ at (sf-head)) ^:mut ^I32 i 0]
       (if (or (<= w 0) (<= h 0)) (return 0))
       (if (> (* (i64 w) (i64 h)) (i64 (fq-max-pixels))) (return -1))
       (if (< (rdl-render source faces data rows bgbase dpi w h left top surface budget) 0) (return -1))
       (fq-copy surface 2 n sg) (fq-alpha-of sg sa) (fq-luts tolin fromlin)
+      (comment "D1401: a paint server's FillPaint and StrokePaint tapes follow the")
+      (comment "primitives; each is rendered once, transparent if refused.")
+      (let [^Cells offsets (new-cells) ^:mut ^I32 pk 0 ^:mut ^I32 pt 0]
+        (if (< (sf-tapes g at offsets) 0) (return -1))
+        (set pt (cells-len offsets))
+        (if (== fill 1) (set pt (- pt 1)))
+        (if (== stroke 1) (set pt (- pt 1)))
+        (while (and (< pk 2) (or (== fill 1) (== stroke 1)))
+          (let [^Cells paint (new-cells) ^Cells body (new-cells)]
+            (if (== (cells-at g (+ at 5 pk)) 1)
+              (let [^I32 o (cells-at offsets pt)]
+                (lk-charge-pixels budget w h)
+                (fq-copy g (+ o 1) (cells-at g o) body)
+                (if (>= (rdl-render body faces data rows bgbase dpi w h left top paint budget) 0)
+                  (fq-append-from paint 2 n paints) (fq-zero-push paints n))
+                (set pt (+ pt 1)))
+              (fq-zero-push paints n))
+            (set pk (+ pk 1)))))
       (while (< i count)
         (do (if (> (+ q (sf-fixed)) (cells-len g)) (return -1))
             (if (> (+ q (sf-prim-size g q)) (cells-len g)) (return -1))
@@ -853,7 +881,14 @@
                   ^Cells out (new-cells) ^:mut ^I32 cx0 rx0 ^:mut ^I32 cy0 ry0 ^:mut ^I32 cx1 rx1 ^:mut ^I32 cy1 ry1 ^:mut ^I32 k 0]
               (if (< cx0 0) (set cx0 0)) (if (< cy0 0) (set cy0 0)) (if (> cx1 w) (set cx1 w)) (if (> cy1 h) (set cy1 h))
               (if (or (<= (cells-at g (+ q 5)) 0) (<= (cells-at g (+ q 6)) 0)) (do (set cx1 cx0) (set cy1 cy0)))
-              (fq-primitive g q w h dpi left top cx0 cy0 cx1 cy1 results spaces rects sg sa fill stroke tolin fromlin out budget)
+              (if (and (== (cells-at g q) 0) (> (cells-at g (+ q (sf-fixed) 1)) 0))
+                (let [^Cells image (new-cells) ^Cells body (new-cells) ^I32 p (+ q (sf-fixed))]
+                  (comment "D1401: feImage, the href's paint on the same grid (sRGB).")
+                  (lk-charge-pixels budget w h)
+                  (fq-copy g (+ p 2) (cells-at g (+ p 1)) body)
+                  (if (>= (rdl-render body faces data rows bgbase dpi w h left top image budget) 0)
+                    (do (fq-copy image 2 n out) (fq-space out 0 (cells-at g (+ q 7)) tolin fromlin))))
+                (fq-primitive g q w h dpi left top cx0 cy0 cx1 cy1 results spaces rects sg sa fill stroke paints tolin fromlin out budget))
               (if (< (cells-len out) n) (fq-zero out n))
               (fq-mask out w h cx0 cy0 cx1 cy1)
               (while (< k n) (do (cells-push results (cells-at out k)) (set k (+ k 1))))
@@ -920,6 +955,7 @@
   (if (== code -1) (return (fq-item out 0 0 0 fx0 fy0 fx1 fy1 0)))
   (if (== code -2) (return -1))
   (if (and (== code -5) (< fill 0)) (return (fq-item out 1 0 0 fx0 fy0 fx1 fy1 fill)))
+  (if (or (and (== code -5) (== fill 1)) (and (== code -6) (== stroke 1))) (return -1))
   (if (and (== code -6) (< stroke 0)) (return (fq-item out 1 0 0 fx0 fy0 fx1 fy1 stroke)))
   (return 0))
 
@@ -1014,7 +1050,7 @@
                 ^I32 space (cells-at g (+ q 7)) ^I32 p (+ q (sf-fixed))
                 ^Cells items (new-cells) ^Cells other (new-cells) ^:mut ^I32 k 0 ^:mut ^I32 known 0]
             (if (== kind 1) (do (fq-flood-item g p x0 y0 x1 y1 items) (set known 1)))
-            (if (== kind 0) (set known 1))
+            (if (and (== kind 0) (< (cells-at g (+ p 1)) 1)) (set known 1))
             (if (== kind 2)
               (do (if (< (fq-items in1 lists starts fx0 fy0 fx1 fy1 fill stroke items) 0) (return 0))
                   (fq-shift items (cells-at g p) (cells-at g (+ p 1))) (set known 1)))

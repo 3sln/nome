@@ -16332,6 +16332,74 @@ func main() {
 	}
 
 
+	// B19 (D1401): feImage, paint-server FillPaint/StrokePaint, pattern fills
+	// on the raster island, url() in backdrop-filter, and the unfiltered Form
+	// no longer written. Pixels from PNG output at 96 dpi, as above.
+	{
+		pixel := func(defs, body string, x, y int) string {
+			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="200"><defs>` + defs + `</defs>` + body + `</svg>`
+			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			img, err := png.Decode(bytes.NewReader(out))
+			if err != nil {
+				return "no png"
+			}
+			r, g, b, a := img.At(x, y).RGBA()
+			return fmt.Sprint(r>>8, " ", g>>8, " ", b>>8, " a", a>>8)
+		}
+		htmlPixel := func(html string, x, y int) string {
+			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}</style>`+html, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			img, err := png.Decode(bytes.NewReader(out))
+			if err != nil {
+				return "no png"
+			}
+			r, g, b, a := img.At(x, y).RGBA()
+			return fmt.Sprint(r>>8, " ", g>>8, " ", b>>8, " a", a>>8)
+		}
+		green := `data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAD0lEQVR4nGNg+M+AQMRxAJ6jD/Flt2QIAAAAAElFTkSuQmCC`
+		rect := `<rect x="40" y="40" width="100" height="100" fill="#ff0000" filter="url(#f)"/>`
+		user := ` filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"`
+		check("svg b19: feImage draws the element it names as a <use> would, moved to the subregion's origin (§9.15)",
+			fmt.Sprint(pixel(`<filter id="f"`+user+`><feImage href="#g" x="30" y="30"/></filter><rect id="g" width="20" height="20" fill="#0000ff"/>`, rect, 35, 35), "|",
+				pixel(`<filter id="f"`+user+`><feImage href="#g" x="30" y="30"/></filter><rect id="g" width="20" height="20" fill="#0000ff"/>`, rect, 55, 55)),
+			"0 0 255 a255|0 0 0 a0")
+		check("svg b19: feImage of a data: image fills its subregion (preserveAspectRatio none), and nothing outside it",
+			fmt.Sprint(pixel(`<filter id="f"`+user+`><feImage href="`+green+`" x="40" y="40" width="50" height="20" preserveAspectRatio="none"/></filter>`, rect, 85, 55), "|",
+				pixel(`<filter id="f"`+user+`><feImage href="`+green+`" x="40" y="40" width="50" height="20" preserveAspectRatio="none"/></filter>`, rect, 85, 65)),
+			"0 255 0 a255|0 0 0 a0")
+		check("svg b19: a feImage that names its own filtered element is transparent black, not a loop",
+			pixel(`<filter id="f"><feImage href="#me"/></filter>`, `<rect id="me" x="40" y="40" width="100" height="100" fill="#ff0000" filter="url(#f)"/>`, 90, 90), "0 0 0 a0")
+		grad := `<linearGradient id="lg"><stop offset="0" stop-color="#0000ff"/><stop offset="1" stop-color="#00ff00"/></linearGradient>`
+		check("svg b19: FillPaint of a gradient is the gradient over the filter region, its bounding box the element's (§9.2)",
+			fmt.Sprint(pixel(grad+`<filter id="f"`+user+` color-interpolation-filters="sRGB"><feOffset in="FillPaint"/></filter>`, `<rect x="40" y="40" width="100" height="100" fill="url(#lg)" filter="url(#f)"/>`, 20, 10), "|",
+				pixel(grad+`<filter id="f"`+user+` color-interpolation-filters="sRGB"><feOffset in="FillPaint"/></filter>`, `<rect x="40" y="40" width="100" height="100" fill="url(#lg)" filter="url(#f)"/>`, 180, 10)),
+			"0 0 255 a255|0 255 0 a255")
+		patt := `<pattern id="p" patternUnits="userSpaceOnUse" width="20" height="20"><rect width="10" height="10" fill="#ff0000"/></pattern>`
+		swap := `<filter id="f"` + user + ` color-interpolation-filters="sRGB"><feColorMatrix values="0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0"/></filter>`
+		check("svg b19: a pattern-filled element is filtered: its tiles are drawn on the island",
+			fmt.Sprint(pixel(patt+swap, `<rect x="40" y="40" width="100" height="100" fill="url(#p)" filter="url(#f)"/>`, 45, 45), "|",
+				pixel(patt+swap, `<rect x="40" y="40" width="100" height="100" fill="url(#p)" filter="url(#f)"/>`, 55, 45), "|",
+				pixel(patt+swap, `<rect x="40" y="40" width="100" height="100" fill="url(#p)" filter="url(#f)"/>`, 45, 65)),
+			"0 0 255 a255|0 0 0 a0|0 0 255 a255")
+		check("svg b19: StrokePaint of a pattern is the pattern over the region",
+			pixel(patt+`<filter id="f"`+user+`><feOffset in="StrokePaint"/></filter>`, `<rect x="40" y="40" width="100" height="100" fill="none" stroke="url(#p)" filter="url(#f)"/>`, 5, 5),
+			"255 0 0 a255")
+		check("svg b19: backdrop-filter: url(#f) runs the graph over the backdrop",
+			htmlPixel(`<svg width="0" height="0" style="position:absolute"><filter id="f" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0"/></filter></svg><div style="width:200px;height:200px;background:#ff0000"><div style="width:100px;height:100px;backdrop-filter:url(#f)"></div></div>`, 50, 50),
+			"0 0 255 a255")
+		forms := func(svg string) int {
+			pdf := nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style>`+svg, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			return strings.Count(string(readable(pdf)), "/Subtype /Form")
+		}
+		check("svg b19: a filtered SVG writes its lowered Form and the filtered group's, not the unfiltered pair beside them (4 before D1401)",
+			fmt.Sprint(forms(`<svg width="200" height="200"><filter id="f"><feGaussianBlur stdDeviation="3"/></filter><rect x="40" y="40" width="100" height="100" fill="#ff0000" filter="url(#f)"/></svg>`), " ",
+				forms(`<svg width="200" height="200"><rect x="40" y="40" width="100" height="100" fill="#ff0000"/></svg>`)),
+			"2 1")
+		imgsvg := `<img style="display:block;width:200px;height:200px" src="data:image/svg+xml,` + strings.ReplaceAll(`<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='f' filterUnits='userSpaceOnUse' x='0' y='0' width='200' height='200'><feImage href='`+strings.ReplaceAll(green, "+", "%2B")+`' x='0' y='0' width='100' height='100' preserveAspectRatio='none' result='a'/><feImage href='https://svg.example/a.png' x='100' y='100' width='100' height='100' result='b'/><feMerge><feMergeNode in='a'/><feMergeNode in='b'/></feMerge></filter><rect width='200' height='200' fill='%23ff0000' filter='url(%23f)'/></svg>`, " ", "%20") + `">`
+		check("svg b19: an <img>'s SVG draws a data: feImage but fetches no other href (secure static): that subregion is transparent",
+			fmt.Sprint(htmlPixel(imgsvg, 50, 50), "|", htmlPixel(imgsvg, 150, 150)),
+			"0 255 0 a255|0 0 0 a0")
+	}
+
 	// B19: SVG filter graphs (Filter Effects 1 §7-§15). A graph that only
 	// floods, offsets, stacks and clips is vector paint; anything else is the
 	// raster island, sampled at 96 dpi here (scale 1), whose samples are

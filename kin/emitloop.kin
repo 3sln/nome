@@ -41,7 +41,7 @@
             [nome.ellipsis :refer [el-hidden]]
             [nome.borderimage :refer [be-prefix be-stride]]
             [nome.overflowpaint :refer [ov-build]]
-            [nome.svgimage :refer [si-page-effects si-page-effects-budget si-variants si-variants-budget si-needed]]
+            [nome.svgimage :refer [si-page-effects si-page-effects-budget si-variants si-variants-budget si-needed si-picture-refs si-drop-unused]]
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
@@ -58,7 +58,7 @@
                                       dl-glyph-count dl-glyph-id dl-glyph-size dl-owner dl-arg dl-put-fill dl-put-tile
                                       dl-clip-push dl-clip-pop dl-curve-clip dl-transform dl-untransform]]
             [nome.raster :refer [ra-nonzero]]
-            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib]]
+            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride]]
             [nome.deflate :refer [dz-zlib]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
@@ -849,7 +849,7 @@
         ^Cells kseen (new-cells)
         ^Cells pairs (new-cells)
         ^I32 gspan (pd-width-span)
-        ^Cells pkeys (new-cells)
+        ^Cells pkeys (new-cells) ^Cells live (new-cells)
         ^I32 pcount (ep-page-bg-keys geo pkeys)
         ^I32 pidbase (- (- (quot (cells-len imgrows) (pd-image-stride)) bgbase) pcount)
         ^:mut ^I32 pg 0]
@@ -865,6 +865,7 @@
                       runs images lattice pg mode path quad tape index geo tags)
         (set svg (ep-lower-page tape radii images geo prog pg pidbase bgbase faces
                                 svgprepared svg imgrows imgbytes limit-budget))
+        (si-picture-refs tape 0 (cells-len tape) bgbase live)
         (while (< at (cells-len tape))
           (do (let [^I32 op (dl-op tape at)]
                 (if (== op (dl-mask-push))
@@ -936,6 +937,8 @@
                 (cells-push psizes bw)
                 (cells-push psizes bh))))
         (set pg (+ pg 1))))
+    ;; D1401: a picture only a filter scope reaches is not written.
+    (if (== svg 1) (si-drop-unused imgrows imgbytes bgbase live patterns (pd-pattern-stride)))
     ;; SVG Forms are prepared before emission and can be the only users of a
     ;; face. Scan every resolved Form, including masks and nested instances.
     (if (== svg 1)

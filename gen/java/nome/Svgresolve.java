@@ -5,6 +5,13 @@ package nome;
 
 
 public final class Svgresolve {
+    public static int srImageLike(nome.Port.Cells text, nome.Port.Cells nodes, int el) {
+        // D1401: a feImage's href is fetched and bound as an <image>'s is.
+        if (Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snImage()) == 1) {
+            return 1;
+        }
+        return Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snFeImage());
+    }
     public static int srHref(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Bytes out) {
         if (Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snHref(), 0, out) == 1) {
             return 1;
@@ -100,7 +107,7 @@ public final class Svgresolve {
         }
         while (el < Dom.nodeCount(nodes)) {
             if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
-                int image = Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snImage());
+                int image = srImageLike(text, nodes, el);
                 int use = Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snUse());
                 if ((image == 1) || ((use == 1) && (mode == 1))) {
                     nome.Port.Bytes href = nome.Port.newBytes();
@@ -273,12 +280,12 @@ public final class Svgresolve {
             return 0;
         }
         while (el < Dom.nodeCount(nodes)) {
-            if (((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) && ((Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snUse()) == 1) || (Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snImage()) == 1))) {
+            if (((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) && ((Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snUse()) == 1) || (srImageLike(text, nodes, el) == 1))) {
                 nome.Port.Bytes href = nome.Port.newBytes();
                 nome.Port.Bytes fragment = nome.Port.newBytes();
                 nome.Port.Bytes url = nome.Port.newBytes();
                 nome.Port.Bytes own = nome.Port.newBytes();
-                int image = Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snImage());
+                int image = srImageLike(text, nodes, el);
                 int targetSource = source;
                 int target = -1;
                 int sameDoc = 0;

@@ -55,14 +55,16 @@
             [nome.shadowvalue :refer [sv-alpha]]
             [nome.filtermath :refer [fm-component]]
             [nome.surface :refer [su-mul]]
-            [nome.vectorpath :refer [vp-bounds vp-stroke-pad]]
+            [nome.vectorpath :refer [vp-bounds vp-stroke-pad vp-div]]
+            [nome.svgfilter :refer [sf-head sf-fixed sf-prim-size]]
             [nome.svgtextpath :refer [sxp-glyph]]
             [nome.pdfwrite :refer [pw-int pw-real]]
             [nome.base64 :refer [encode]]
             [nome.png :refer [pn-encode pn-encode-rgba pn-crc]]
             [nome.rasterdl :refer [rdl-render]]
             [nome.webfont :refer [wf-ready wf-build wf-compact]]
-            [nome.svgwords :refer [sw-write sw-head sw-height sw-viewbox sw-tag-end sw-svg-end
+            [nome.svgwords :refer [sw-write sw-filter-open sw-filter-attrs sw-filter-close sw-filter-use sw-fe-x sw-fe-cif-srgb sw-fe-cif-linear sw-fe-result sw-fe-in sw-fe-in2 sw-fe-source sw-fe-alpha sw-fe-r sw-fe-end sw-fe-open-end sw-fe-flood sw-fe-offset sw-fe-blur sw-fe-composite sw-fe-merge sw-fe-matrix sw-fe-blend sw-fe-shadow sw-fe-transfer sw-fe-morph sw-fe-tile sw-fe-turbulence sw-fe-displace sw-flood-color sw-flood-opacity sw-fe-dx sw-fe-dy sw-std sw-edge-duplicate sw-edge-wrap sw-operator sw-op-over sw-op-in sw-op-out sw-op-atop sw-op-xor sw-op-arithmetic sw-op-lighter sw-k1 sw-k2 sw-k3 sw-k4 sw-merge-node sw-merge-close sw-matrix-values sw-fe-mode sw-func-r sw-func-g sw-func-b sw-func-a sw-transfer-close sw-op-dilate sw-op-erode sw-fe-radius sw-base-frequency sw-octaves sw-fe-seed sw-stitch sw-type-fractal sw-type-turbulence sw-fe-scale sw-x-channel sw-y-channel sw-channel-r sw-channel-g sw-channel-b sw-channel-a
+                                   sw-head sw-height sw-viewbox sw-tag-end sw-svg-end
                                    sw-style-open sw-font-face sw-font-src sw-font-ttf sw-font-otf
                                    sw-font-end sw-style-close sw-transform sw-open-end sw-g-close
                                    sw-clip-open sw-clip-d sw-clip-evenodd sw-clip-use sw-g-isolate
@@ -828,6 +830,120 @@
 
 ;; ------------------------------------------------------------------- walk
 
+;; ------------------------------------------------------------------ filters
+
+(defn ^I32 so-fe-input [^:mut ^Cells out ^I32 word ^I32 code]
+  (comment "` in=\"...\"` for an input code; nothing for none (-7).")
+  (if (== code -7) (return 0))
+  (sw-write out word)
+  (if (== code -1) (sw-write out (sw-fe-source)))
+  (if (== code -2) (sw-write out (sw-fe-alpha)))
+  (if (>= code 0) (do (sw-write out (sw-fe-r)) (pw-int out code)))
+  (return 0))
+
+(defn ^I32 so-fe-colour [^:mut ^Cells out ^I32 word ^I32 opacity]
+  (sw-write out (sw-flood-color)) (so-hex out word)
+  (sw-write out (sw-flood-opacity))
+  (so-opacity out (vp-div (* (i64 (sv-alpha word)) (i64 opacity)) (i64 65536)))
+  (return 0))
+
+(defn ^I32 so-fe-table [^:mut ^Cells out ^I32 word ^Cells g ^I32 from]
+  (sw-write out word)
+  (let [^:mut ^I32 k 0]
+    (while (< k 256)
+      (do (if (> k 0) (so-sp out))
+          (pw-real out (vp-div (* (i64 (cells-at g (+ from k))) (i64 65536)) (i64 255)) 16)
+          (set k (+ k 1)))))
+  (sw-write out (sw-use-end))
+  (return 0))
+
+(defn ^I32 so-fe-channel [^:mut ^Cells out ^I32 c]
+  (if (== c 0) (return (sw-write out (sw-channel-r))))
+  (if (== c 1) (return (sw-write out (sw-channel-g))))
+  (if (== c 2) (return (sw-write out (sw-channel-b))))
+  (return (sw-write out (sw-channel-a))))
+
+(defn ^I32 so-filter-def [^Cells g ^I32 at ^I32 id ^:mut ^Cells out]
+  (comment "D1401: a graph `sf-exportable` admits as SVG's own `<filter>`, every")
+  (comment "value resolved to user space (1/1024 px) and every subregion explicit,")
+  (comment "result `rN` the Nth primitive's.")
+  (sw-write out (sw-filter-open)) (pw-int out id) (sw-write out (sw-filter-attrs))
+  (so-px out (cells-at g (+ at 1))) (sw-write out (sw-cell-y)) (so-px out (cells-at g (+ at 2)))
+  (sw-write out (sw-width)) (so-px out (cells-at g (+ at 3))) (sw-write out (sw-height2)) (so-px out (cells-at g (+ at 4)))
+  (sw-write out (sw-fe-open-end))
+  (let [^:mut ^I32 q (+ at (sf-head)) ^:mut ^I32 i 0]
+    (while (< i (cells-at g (+ at 7)))
+      (let [^I32 kind (cells-at g q) ^I32 p (+ q (sf-fixed)) ^:mut ^I32 tag 0]
+        (if (== kind 1) (set tag (sw-fe-flood))) (if (== kind 2) (set tag (sw-fe-offset)))
+        (if (== kind 3) (set tag (sw-fe-blur))) (if (== kind 4) (set tag (sw-fe-composite)))
+        (if (== kind 5) (set tag (sw-fe-merge))) (if (== kind 6) (set tag (sw-fe-matrix)))
+        (if (== kind 7) (set tag (sw-fe-blend))) (if (== kind 8) (set tag (sw-fe-shadow)))
+        (if (== kind 9) (set tag (sw-fe-transfer))) (if (== kind 10) (set tag (sw-fe-morph)))
+        (if (== kind 11) (set tag (sw-fe-tile))) (if (== kind 12) (set tag (sw-fe-turbulence)))
+        (if (== kind 13) (set tag (sw-fe-displace)))
+        (sw-write out tag)
+        (sw-write out (sw-fe-x)) (so-px out (cells-at g (+ q 3))) (sw-write out (sw-cell-y)) (so-px out (cells-at g (+ q 4)))
+        (sw-write out (sw-width)) (so-px out (cells-at g (+ q 5))) (sw-write out (sw-height2)) (so-px out (cells-at g (+ q 6)))
+        (if (== (cells-at g (+ q 7)) 0) (sw-write out (sw-fe-cif-srgb)) (sw-write out (sw-fe-cif-linear)))
+        (sw-write out (sw-fe-result)) (pw-int out i)
+        (so-fe-input out (sw-fe-in) (cells-at g (+ q 1)))
+        (so-fe-input out (sw-fe-in2) (cells-at g (+ q 2)))
+        (if (== kind 1) (so-fe-colour out (cells-at g p) (cells-at g (+ p 1))))
+        (if (or (== kind 2) (== kind 8))
+          (do (sw-write out (sw-fe-dx)) (so-px out (cells-at g p)) (sw-write out (sw-fe-dy)) (so-px out (cells-at g (+ p 1)))))
+        (if (== kind 3)
+          (do (sw-write out (sw-std)) (so-px out (cells-at g p)) (so-sp out) (so-px out (cells-at g (+ p 1)))
+              (if (== (cells-at g (+ p 2)) 1) (sw-write out (sw-edge-duplicate)))
+              (if (== (cells-at g (+ p 2)) 2) (sw-write out (sw-edge-wrap)))))
+        (if (== kind 4)
+          (let [^I32 op (cells-at g p)]
+            (sw-write out (sw-operator)) (sw-write out (+ (sw-op-over) op))
+            (if (== op 5)
+              (do (sw-write out (sw-k1)) (so-q16 out (cells-at g (+ p 1))) (sw-write out (sw-k2)) (so-q16 out (cells-at g (+ p 2)))
+                  (sw-write out (sw-k3)) (so-q16 out (cells-at g (+ p 3))) (sw-write out (sw-k4)) (so-q16 out (cells-at g (+ p 4)))))))
+        (if (== kind 6)
+          (let [^:mut ^I32 k 0]
+            (sw-write out (sw-matrix-values))
+            (while (< k 20) (do (if (> k 0) (so-sp out)) (so-q16 out (cells-at g (+ p k))) (set k (+ k 1))))))
+        (if (== kind 7) (do (sw-write out (sw-fe-mode)) (sw-write out (+ (sw-blend-0) (cells-at g p)))))
+        (if (== kind 8)
+          (do (sw-write out (sw-std)) (so-px out (cells-at g (+ p 2))) (so-sp out) (so-px out (cells-at g (+ p 3)))
+              (so-fe-colour out (cells-at g (+ p 4)) (cells-at g (+ p 5)))))
+        (if (== kind 10)
+          (do (if (== (cells-at g p) 1) (sw-write out (sw-op-dilate)) (sw-write out (sw-op-erode)))
+              (sw-write out (sw-fe-radius)) (so-px out (cells-at g (+ p 1))) (so-sp out) (so-px out (cells-at g (+ p 2)))))
+        (if (== kind 12)
+          (do (sw-write out (sw-base-frequency)) (so-q16 out (cells-at g p)) (so-sp out) (so-q16 out (cells-at g (+ p 1)))
+              (sw-write out (sw-octaves)) (pw-int out (quot (cells-at g (+ p 2)) 65536))
+              (sw-write out (sw-fe-seed)) (so-q16 out (cells-at g (+ p 3)))
+              (if (== (cells-at g (+ p 4)) 1) (sw-write out (sw-stitch)))
+              (if (== (cells-at g (+ p 5)) 0) (sw-write out (sw-type-fractal)) (sw-write out (sw-type-turbulence)))))
+        (if (== kind 13)
+          (do (sw-write out (sw-fe-scale)) (so-px out (cells-at g p))
+              (sw-write out (sw-x-channel)) (so-fe-channel out (cells-at g (+ p 1)))
+              (sw-write out (sw-y-channel)) (so-fe-channel out (cells-at g (+ p 2)))))
+        (if (== kind 5)
+          (let [^:mut ^I32 k 0]
+            (sw-write out (sw-fe-open-end))
+            (while (< k (cells-at g p))
+              (let [^I32 code (cells-at g (+ p 1 k))]
+                (sw-write out (sw-merge-node))
+                (if (== code -1) (sw-write out (sw-fe-source)))
+                (if (== code -2) (sw-write out (sw-fe-alpha)))
+                (if (>= code 0) (do (sw-write out (sw-fe-r)) (pw-int out code)))
+                (sw-write out (sw-use-end))
+                (set k (+ k 1))))
+            (sw-write out (sw-merge-close))))
+        (if (== kind 9)
+          (do (sw-write out (sw-fe-open-end))
+              (so-fe-table out (sw-func-r) g p) (so-fe-table out (sw-func-g) g (+ p 256))
+              (so-fe-table out (sw-func-b) g (+ p 512)) (so-fe-table out (sw-func-a) g (+ p 768))
+              (sw-write out (sw-transfer-close))))
+        (if (and (!= kind 5) (!= kind 9)) (sw-write out (sw-fe-end)))
+        (set q (+ q (sf-prim-size g q))) (set i (+ i 1)))))
+  (sw-write out (sw-filter-close))
+  (return 0))
+
 (defn ^:pub ^I32 so-walk [^Cells tape ^I32 start ^I32 end ^Blobs faces ^Cells data ^Cells rows
                           ^I32 bgbase ^I32 depth ^:mut ^Cells st ^:mut ^Cells imgs ^:mut ^Cells glyphs
                           ^:mut ^Cells chars ^:mut ^Cells used ^Cells unimap ^:mut ^Cells finfo ^:mut ^Cells patches
@@ -921,6 +1037,20 @@
                                chars used unimap finfo patches out budget) 0)
               (return -1))
             (sw-write out (sw-g-close))))
+        (if (== op 53)
+          (let [^I32 fstop (fr-match tape next end 53 54) ^I32 fsize (dl-arg tape at 0) ^I32 fid (so-new-id st)
+                ^Cells fgraph (new-cells) ^Cells fsource (new-cells)]
+            (comment "D1401: a fgraph SVG can say itself: `<filter>` over the fsource.")
+            (if (or (< fstop 0) (< fsize 0) (> (+ at 3 fsize) next)) (return -1))
+            (cells-append fgraph tape (+ at 3) fsize)
+            (cells-append fsource tape (+ at 3 fsize) (- next (+ at 3 fsize)))
+            (so-filter-def fgraph 0 fid out)
+            (sw-write out (sw-filter-use)) (pw-int out fid) (sw-write out (sw-open-end))
+            (if (< (so-walk fsource 0 (cells-len fsource) faces data rows bgbase (+ depth 1) st imgs glyphs chars used unimap
+                            finfo patches out budget) 0)
+              (return -1))
+            (sw-write out (sw-g-close))
+            (set next (dl-next tape fstop))))
         (if (== op 41)
           (let [^I32 mstop (fr-match tape next end 41 42) ^I32 mask-of (dl-arg tape at 0)
                 ^I32 mask-kind (- 1 (dl-arg tape at 1))]

@@ -281,7 +281,7 @@ public static class Rasterdl {
         int d = Filterraster.FrPixel(id, data, rows, raw, opacity, info, vx, vy, 0);
         return RdlMixWord(RdlMixWord(a, b, tx), RdlMixWord(c, d, tx), ty);
     }
-    internal static int RdlPicture(nome.Port.Cells source, int at, int id, int op, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells matrix, nome.Port.Cells clips, int clip, int alpha, int blend, int depth, nome.Port.Cells pixels, nome.Port.Cells budget) {
+    internal static int RdlPicture(nome.Port.Cells source, int at, int id, int op, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells matrix, nome.Port.Cells clips, int clip, int alpha, int blend, int depth, int sampling, nome.Port.Cells pixels, nome.Port.Cells budget) {
         if ((id < 0) || (id >= (nome.Port.CellsLen(rows) / 13))) {
             return 0;
         }
@@ -391,6 +391,12 @@ public static class Rasterdl {
         if (((nome.Port.CellsAt(rows, @base + 5) / 2) % 4) == 2) {
             smooth = 1;
         }
+        if (sampling == 2) {
+            smooth = 1;
+        }
+        if (sampling == 1) {
+            smooth = 0;
+        }
         if (op == 32) {
             sampleLeft = RdlSampleIndex(Displaylist.DlArg(source, at, 13), Displaylist.DlArg(source, at, 11), iw);
             sampleTop = RdlSampleIndex(Displaylist.DlArg(source, at, 14), Displaylist.DlArg(source, at, 12), ih);
@@ -429,11 +435,130 @@ public static class Rasterdl {
         }
         return 0;
     }
+    internal static int RdlPatternForm(nome.Port.Cells tape, int at, int next, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells matrix, nome.Port.Cells clips, int clip, int alpha, int blend, int depth, nome.Port.Cells pixels, nome.Port.Cells budget) {
+        int rule = Displaylist.DlArg(tape, at, 0);
+        int n = Displaylist.DlArg(tape, at, 1);
+        int from = at + 4;
+        int record = at + 4 + n;
+        int w = Surface.SuWidth(pixels);
+        int h = Surface.SuHeight(pixels);
+        int area = w * h;
+        nome.Port.Cells edges = nome.Port.NewCells();
+        nome.Port.Cells bounds = nome.Port.NewCells();
+        nome.Port.Cells local = nome.Port.NewCells();
+        nome.Port.Cells cell = nome.Port.NewCells();
+        nome.Port.Cells inverse = nome.Port.NewCells();
+        int fillRule = rule;
+        if ((n < 0) || ((record + 11) > next)) {
+            return -1;
+        }
+        int cw = nome.Port.CellsAt(tape, record);
+        int ch = nome.Port.CellsAt(tape, record + 1);
+        int fw = nome.Port.CellsAt(tape, record + 8);
+        int fh = nome.Port.CellsAt(tape, record + 9);
+        int id = nome.Port.CellsAt(tape, record + 10);
+        if ((cw <= 0) || (ch <= 0)) {
+            return 0;
+        }
+        if (rule == 2) {
+            nome.Port.Cells style = nome.Port.NewCells();
+            nome.Port.CellsAppend(style, tape, record + 11, next - (record + 11));
+            if (RdlStroke(tape, from, record, style, matrix, edges) < 0) {
+                return -1;
+            }
+            fillRule = 0;
+        } else if (Filterraster.FrDevicePath(tape, from, record, matrix, 0, 0, 64, 1, edges) < 0) {
+            return -1;
+        }
+        RdlBounds(edges, w, h, bounds);
+        if ((nome.Port.CellsAt(bounds, 0) >= nome.Port.CellsAt(bounds, 2)) || (nome.Port.CellsAt(bounds, 1) >= nome.Port.CellsAt(bounds, 3))) {
+            return 0;
+        }
+        nome.Port.CellsAppend(local, tape, record + 2, 6);
+        if (Vectorpath.VpCompose(matrix, local, cell) == 0) {
+            return 0;
+        }
+        if (Filterraster.FrInverse(cell, inverse) < 0) {
+            return 0;
+        }
+        int x0 = 2147483647;
+        int y0 = 2147483647;
+        int x1 = -2147483647;
+        int y1 = -2147483647;
+        int corner = 0;
+        while (corner < 4) {
+            int dx = nome.Port.CellsAt(bounds, 0);
+            int dy = nome.Port.CellsAt(bounds, 1);
+            if ((corner == 1) || (corner == 3)) {
+                dx = nome.Port.CellsAt(bounds, 2);
+            }
+            if (corner >= 2) {
+                dy = nome.Port.CellsAt(bounds, 3);
+            }
+            int ux = RdlCoordinate(cell, inverse, dx, dy, 0);
+            int uy = RdlCoordinate(cell, inverse, dx, dy, 1);
+            if (ux < x0) {
+                x0 = ux;
+            }
+            if (ux > x1) {
+                x1 = ux;
+            }
+            if (uy < y0) {
+                y0 = uy;
+            }
+            if (uy > y1) {
+                y1 = uy;
+            }
+            corner += 1;
+        }
+        int i0 = Displaylist.DlFloorDiv(x0, cw) - 1;
+        int i1 = Displaylist.DlFloorDiv(x1, cw) + 1;
+        int j0 = Displaylist.DlFloorDiv(y0, ch) - 1;
+        int j1 = Displaylist.DlFloorDiv(y1, ch) + 1;
+        nome.Port.Cells paint = nome.Port.NewCells();
+        nome.Port.Cells group = nome.Port.NewCells();
+        int store = nome.Port.CellsLen(clips);
+        if ((((long) ((i1 - i0) + 1)) * ((long) ((j1 - j0) + 1))) > ((long) 4096)) {
+            return -1;
+        }
+        if (store >= (area * 16)) {
+            return -1;
+        }
+        nome.Port.CellsPush(paint, 13);
+        nome.Port.CellsPush(paint, 6);
+        nome.Port.CellsAppend(paint, local, 0, 6);
+        int j = j0;
+        while (j <= j1) {
+            int i = i0;
+            while (i <= i1) {
+                nome.Port.CellsPush(paint, 13);
+                nome.Port.CellsPush(paint, 6);
+                RdlMatrix(paint, 65536, 65536, i * cw, j * ch);
+                Displaylist.DlPutImage(paint, id, 0, 0, fw, fh);
+                nome.Port.CellsPush(paint, 14);
+                nome.Port.CellsPush(paint, 0);
+                i += 1;
+            }
+            j += 1;
+        }
+        nome.Port.CellsPush(paint, 14);
+        nome.Port.CellsPush(paint, 0);
+        Limits.LkChargePixels(budget, w, h);
+        nome.Port.CellsFill(clips, area, 0);
+        RdlShape(edges, fillRule, 0, 0, 255, tape, -1, matrix, (long) 0, clips, clip, store, pixels);
+        if (RdlWalk(paint, 0, nome.Port.CellsLen(paint), faces, data, rows, bgbase, matrix, w, h, depth + 1, group, budget) < 0) {
+            nome.Port.CellsDrop(clips, store);
+            return -1;
+        }
+        RdlJoin(pixels, group, clips, store, alpha, blend);
+        nome.Port.CellsDrop(clips, store);
+        return 0;
+    }
     internal static int RdlMaskImage(int id, int width, int height, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells matrix, int w, int h, int depth, nome.Port.Cells image, nome.Port.Cells budget) {
         nome.Port.Cells command = nome.Port.NewCells();
         Displaylist.DlPutImage(command, id, 0, 0, width, height);
         Surface.SuNewBudget(image, w, h, budget);
-        return RdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, nome.Port.NewCells(), -1, 255, 0, depth, image, budget);
+        return RdlPicture(command, 0, id, 3, faces, data, rows, bgbase, matrix, nome.Port.NewCells(), -1, 255, 0, depth, 0, image, budget);
     }
     internal static int RdlJoinMasked(nome.Port.Cells dst, nome.Port.Cells src, nome.Port.Cells mask, int kind, nome.Port.Cells clips, int clip, int alpha, int blend) {
         if (clip < 0) {
@@ -549,10 +674,12 @@ public static class Rasterdl {
         nome.Port.Cells blends = nome.Port.NewCells();
         nome.Port.Cells alphas = nome.Port.NewCells();
         nome.Port.Cells textModes = nome.Port.NewCells();
+        nome.Port.Cells samplings = nome.Port.NewCells();
         int area = w * h;
         int at = start;
         int blend = 0;
         int alpha = 255;
+        int sampling = 0;
         int textMode = 0;
         nome.Port.CellsAppend(matrices, parent, 0, 6);
         while (at < end) {
@@ -605,6 +732,18 @@ public static class Rasterdl {
                 nome.Port.CellsPush(blends, blend);
                 blend = Displaylist.DlArg(tape, at, 0);
             }
+            if (op == 45) {
+                nome.Port.CellsPush(samplings, sampling);
+                sampling = Displaylist.DlArg(tape, at, 0);
+            }
+            if (op == 46) {
+                int idx = nome.Port.CellsLen(samplings) - 1;
+                if (idx < 0) {
+                    return -1;
+                }
+                sampling = nome.Port.CellsAt(samplings, idx);
+                nome.Port.CellsDrop(samplings, idx);
+            }
             if (op == 44) {
                 int idx = nome.Port.CellsLen(blends) - 1;
                 if (idx < 0) {
@@ -651,7 +790,7 @@ public static class Rasterdl {
                 if (op != 3) {
                     id += bgbase;
                 }
-                if (RdlPicture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, clip, alpha, blend, depth, pixels, budget) < 0) {
+                if (RdlPicture(tape, at, id, op, faces, data, rows, bgbase, matrix, clips, clip, alpha, blend, depth, sampling, pixels, budget) < 0) {
                     return -1;
                 }
             }
@@ -696,7 +835,12 @@ public static class Rasterdl {
                 RdlJoinMasked(pixels, image, mask, maskKind, clips, clip, alpha, blend);
                 next = Displaylist.DlNext(tape, stop);
             }
-            if ((op == 31) || (op == 37)) {
+            if (op == 31) {
+                if (RdlPatternForm(tape, at, next, faces, data, rows, bgbase, matrix, clips, clip, alpha, blend, depth, pixels, budget) < 0) {
+                    return -1;
+                }
+            }
+            if (op == 37) {
                 return -1;
             }
             at = next;

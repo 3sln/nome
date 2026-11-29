@@ -1315,6 +1315,267 @@ public final class Svgout {
         }
         return 0;
     }
+    public static int soFeInput(nome.Port.Cells out, int word, int code) {
+        // ` in="..."` for an input code; nothing for none (-7).
+        if (code == -7) {
+            return 0;
+        }
+        Svgwords.swWrite(out, word);
+        if (code == -1) {
+            Svgwords.swWrite(out, Svgwords.swFeSource());
+        }
+        if (code == -2) {
+            Svgwords.swWrite(out, Svgwords.swFeAlpha());
+        }
+        if (code >= 0) {
+            Svgwords.swWrite(out, Svgwords.swFeR());
+            Pdfwrite.pwInt(out, code);
+        }
+        return 0;
+    }
+    public static int soFeColour(nome.Port.Cells out, int word, int opacity) {
+        Svgwords.swWrite(out, Svgwords.swFloodColor());
+        soHex(out, word);
+        Svgwords.swWrite(out, Svgwords.swFloodOpacity());
+        soOpacity(out, Vectorpath.vpDiv(((long) Shadowvalue.svAlpha(word)) * ((long) opacity), (long) 65536));
+        return 0;
+    }
+    public static int soFeTable(nome.Port.Cells out, int word, nome.Port.Cells g, int from) {
+        Svgwords.swWrite(out, word);
+        int k = 0;
+        while (k < 256) {
+            if (k > 0) {
+                soSp(out);
+            }
+            Pdfwrite.pwReal(out, Vectorpath.vpDiv(((long) nome.Port.cellsAt(g, from + k)) * ((long) 65536), (long) 255), 16);
+            k += 1;
+        }
+        Svgwords.swWrite(out, Svgwords.swUseEnd());
+        return 0;
+    }
+    public static int soFeChannel(nome.Port.Cells out, int c) {
+        if (c == 0) {
+            return Svgwords.swWrite(out, Svgwords.swChannelR());
+        }
+        if (c == 1) {
+            return Svgwords.swWrite(out, Svgwords.swChannelG());
+        }
+        if (c == 2) {
+            return Svgwords.swWrite(out, Svgwords.swChannelB());
+        }
+        return Svgwords.swWrite(out, Svgwords.swChannelA());
+    }
+    public static int soFilterDef(nome.Port.Cells g, int at, int id, nome.Port.Cells out) {
+        // D1401: a graph `sf-exportable` admits as SVG's own `<filter>`, every
+        // value resolved to user space (1/1024 px) and every subregion explicit,
+        // result `rN` the Nth primitive's.
+        Svgwords.swWrite(out, Svgwords.swFilterOpen());
+        Pdfwrite.pwInt(out, id);
+        Svgwords.swWrite(out, Svgwords.swFilterAttrs());
+        soPx(out, nome.Port.cellsAt(g, at + 1));
+        Svgwords.swWrite(out, Svgwords.swCellY());
+        soPx(out, nome.Port.cellsAt(g, at + 2));
+        Svgwords.swWrite(out, Svgwords.swWidth());
+        soPx(out, nome.Port.cellsAt(g, at + 3));
+        Svgwords.swWrite(out, Svgwords.swHeight2());
+        soPx(out, nome.Port.cellsAt(g, at + 4));
+        Svgwords.swWrite(out, Svgwords.swFeOpenEnd());
+        int q = at + Svgfilter.sfHead();
+        int i = 0;
+        while (i < nome.Port.cellsAt(g, at + 7)) {
+            int kind = nome.Port.cellsAt(g, q);
+            int p = q + Svgfilter.sfFixed();
+            int tag = 0;
+            if (kind == 1) {
+                tag = Svgwords.swFeFlood();
+            }
+            if (kind == 2) {
+                tag = Svgwords.swFeOffset();
+            }
+            if (kind == 3) {
+                tag = Svgwords.swFeBlur();
+            }
+            if (kind == 4) {
+                tag = Svgwords.swFeComposite();
+            }
+            if (kind == 5) {
+                tag = Svgwords.swFeMerge();
+            }
+            if (kind == 6) {
+                tag = Svgwords.swFeMatrix();
+            }
+            if (kind == 7) {
+                tag = Svgwords.swFeBlend();
+            }
+            if (kind == 8) {
+                tag = Svgwords.swFeShadow();
+            }
+            if (kind == 9) {
+                tag = Svgwords.swFeTransfer();
+            }
+            if (kind == 10) {
+                tag = Svgwords.swFeMorph();
+            }
+            if (kind == 11) {
+                tag = Svgwords.swFeTile();
+            }
+            if (kind == 12) {
+                tag = Svgwords.swFeTurbulence();
+            }
+            if (kind == 13) {
+                tag = Svgwords.swFeDisplace();
+            }
+            Svgwords.swWrite(out, tag);
+            Svgwords.swWrite(out, Svgwords.swFeX());
+            soPx(out, nome.Port.cellsAt(g, q + 3));
+            Svgwords.swWrite(out, Svgwords.swCellY());
+            soPx(out, nome.Port.cellsAt(g, q + 4));
+            Svgwords.swWrite(out, Svgwords.swWidth());
+            soPx(out, nome.Port.cellsAt(g, q + 5));
+            Svgwords.swWrite(out, Svgwords.swHeight2());
+            soPx(out, nome.Port.cellsAt(g, q + 6));
+            if (nome.Port.cellsAt(g, q + 7) == 0) {
+                Svgwords.swWrite(out, Svgwords.swFeCifSrgb());
+            } else {
+                Svgwords.swWrite(out, Svgwords.swFeCifLinear());
+            }
+            Svgwords.swWrite(out, Svgwords.swFeResult());
+            Pdfwrite.pwInt(out, i);
+            soFeInput(out, Svgwords.swFeIn(), nome.Port.cellsAt(g, q + 1));
+            soFeInput(out, Svgwords.swFeIn2(), nome.Port.cellsAt(g, q + 2));
+            if (kind == 1) {
+                soFeColour(out, nome.Port.cellsAt(g, p), nome.Port.cellsAt(g, p + 1));
+            }
+            if ((kind == 2) || (kind == 8)) {
+                Svgwords.swWrite(out, Svgwords.swFeDx());
+                soPx(out, nome.Port.cellsAt(g, p));
+                Svgwords.swWrite(out, Svgwords.swFeDy());
+                soPx(out, nome.Port.cellsAt(g, p + 1));
+            }
+            if (kind == 3) {
+                Svgwords.swWrite(out, Svgwords.swStd());
+                soPx(out, nome.Port.cellsAt(g, p));
+                soSp(out);
+                soPx(out, nome.Port.cellsAt(g, p + 1));
+                if (nome.Port.cellsAt(g, p + 2) == 1) {
+                    Svgwords.swWrite(out, Svgwords.swEdgeDuplicate());
+                }
+                if (nome.Port.cellsAt(g, p + 2) == 2) {
+                    Svgwords.swWrite(out, Svgwords.swEdgeWrap());
+                }
+            }
+            if (kind == 4) {
+                int op = nome.Port.cellsAt(g, p);
+                Svgwords.swWrite(out, Svgwords.swOperator());
+                Svgwords.swWrite(out, Svgwords.swOpOver() + op);
+                if (op == 5) {
+                    Svgwords.swWrite(out, Svgwords.swK1());
+                    soQ16(out, nome.Port.cellsAt(g, p + 1));
+                    Svgwords.swWrite(out, Svgwords.swK2());
+                    soQ16(out, nome.Port.cellsAt(g, p + 2));
+                    Svgwords.swWrite(out, Svgwords.swK3());
+                    soQ16(out, nome.Port.cellsAt(g, p + 3));
+                    Svgwords.swWrite(out, Svgwords.swK4());
+                    soQ16(out, nome.Port.cellsAt(g, p + 4));
+                }
+            }
+            if (kind == 6) {
+                int k = 0;
+                Svgwords.swWrite(out, Svgwords.swMatrixValues());
+                while (k < 20) {
+                    if (k > 0) {
+                        soSp(out);
+                    }
+                    soQ16(out, nome.Port.cellsAt(g, p + k));
+                    k += 1;
+                }
+            }
+            if (kind == 7) {
+                Svgwords.swWrite(out, Svgwords.swFeMode());
+                Svgwords.swWrite(out, Svgwords.swBlend0() + nome.Port.cellsAt(g, p));
+            }
+            if (kind == 8) {
+                Svgwords.swWrite(out, Svgwords.swStd());
+                soPx(out, nome.Port.cellsAt(g, p + 2));
+                soSp(out);
+                soPx(out, nome.Port.cellsAt(g, p + 3));
+                soFeColour(out, nome.Port.cellsAt(g, p + 4), nome.Port.cellsAt(g, p + 5));
+            }
+            if (kind == 10) {
+                if (nome.Port.cellsAt(g, p) == 1) {
+                    Svgwords.swWrite(out, Svgwords.swOpDilate());
+                } else {
+                    Svgwords.swWrite(out, Svgwords.swOpErode());
+                }
+                Svgwords.swWrite(out, Svgwords.swFeRadius());
+                soPx(out, nome.Port.cellsAt(g, p + 1));
+                soSp(out);
+                soPx(out, nome.Port.cellsAt(g, p + 2));
+            }
+            if (kind == 12) {
+                Svgwords.swWrite(out, Svgwords.swBaseFrequency());
+                soQ16(out, nome.Port.cellsAt(g, p));
+                soSp(out);
+                soQ16(out, nome.Port.cellsAt(g, p + 1));
+                Svgwords.swWrite(out, Svgwords.swOctaves());
+                Pdfwrite.pwInt(out, nome.Port.cellsAt(g, p + 2) / 65536);
+                Svgwords.swWrite(out, Svgwords.swFeSeed());
+                soQ16(out, nome.Port.cellsAt(g, p + 3));
+                if (nome.Port.cellsAt(g, p + 4) == 1) {
+                    Svgwords.swWrite(out, Svgwords.swStitch());
+                }
+                if (nome.Port.cellsAt(g, p + 5) == 0) {
+                    Svgwords.swWrite(out, Svgwords.swTypeFractal());
+                } else {
+                    Svgwords.swWrite(out, Svgwords.swTypeTurbulence());
+                }
+            }
+            if (kind == 13) {
+                Svgwords.swWrite(out, Svgwords.swFeScale());
+                soPx(out, nome.Port.cellsAt(g, p));
+                Svgwords.swWrite(out, Svgwords.swXChannel());
+                soFeChannel(out, nome.Port.cellsAt(g, p + 1));
+                Svgwords.swWrite(out, Svgwords.swYChannel());
+                soFeChannel(out, nome.Port.cellsAt(g, p + 2));
+            }
+            if (kind == 5) {
+                int k = 0;
+                Svgwords.swWrite(out, Svgwords.swFeOpenEnd());
+                while (k < nome.Port.cellsAt(g, p)) {
+                    int code = nome.Port.cellsAt(g, p + 1 + k);
+                    Svgwords.swWrite(out, Svgwords.swMergeNode());
+                    if (code == -1) {
+                        Svgwords.swWrite(out, Svgwords.swFeSource());
+                    }
+                    if (code == -2) {
+                        Svgwords.swWrite(out, Svgwords.swFeAlpha());
+                    }
+                    if (code >= 0) {
+                        Svgwords.swWrite(out, Svgwords.swFeR());
+                        Pdfwrite.pwInt(out, code);
+                    }
+                    Svgwords.swWrite(out, Svgwords.swUseEnd());
+                    k += 1;
+                }
+                Svgwords.swWrite(out, Svgwords.swMergeClose());
+            }
+            if (kind == 9) {
+                Svgwords.swWrite(out, Svgwords.swFeOpenEnd());
+                soFeTable(out, Svgwords.swFuncR(), g, p);
+                soFeTable(out, Svgwords.swFuncG(), g, p + 256);
+                soFeTable(out, Svgwords.swFuncB(), g, p + 512);
+                soFeTable(out, Svgwords.swFuncA(), g, p + 768);
+                Svgwords.swWrite(out, Svgwords.swTransferClose());
+            }
+            if ((kind != 5) && (kind != 9)) {
+                Svgwords.swWrite(out, Svgwords.swFeEnd());
+            }
+            q += Svgfilter.sfPrimSize(g, q);
+            i += 1;
+        }
+        Svgwords.swWrite(out, Svgwords.swFilterClose());
+        return 0;
+    }
     public static int soWalk(nome.Port.Cells tape, int start, int end, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, int depth, nome.Port.Cells st, nome.Port.Cells imgs, nome.Port.Cells glyphs, nome.Port.Cells chars, nome.Port.Cells used, nome.Port.Cells unimap, nome.Port.Cells finfo, nome.Port.Cells patches, nome.Port.Cells out, nome.Port.Cells budget) {
         // `rdl-walk` with elements for surfaces. A nested scope (a group,
         // a masked range, a vector picture) starts from opaque, normal,
@@ -1488,6 +1749,28 @@ public final class Svgout {
                     return -1;
                 }
                 Svgwords.swWrite(out, Svgwords.swGClose());
+            }
+            if (op == 53) {
+                int fstop = Filterraster.frMatch(tape, next, end, 53, 54);
+                int fsize = Displaylist.dlArg(tape, at, 0);
+                int fid = soNewId(st);
+                nome.Port.Cells fgraph = nome.Port.newCells();
+                nome.Port.Cells fsource = nome.Port.newCells();
+                // D1401: a fgraph SVG can say itself: `<filter>` over the fsource.
+                if ((fstop < 0) || (fsize < 0) || ((at + 3 + fsize) > next)) {
+                    return -1;
+                }
+                nome.Port.cellsAppend(fgraph, tape, at + 3, fsize);
+                nome.Port.cellsAppend(fsource, tape, at + 3 + fsize, next - (at + 3 + fsize));
+                soFilterDef(fgraph, 0, fid, out);
+                Svgwords.swWrite(out, Svgwords.swFilterUse());
+                Pdfwrite.pwInt(out, fid);
+                Svgwords.swWrite(out, Svgwords.swOpenEnd());
+                if (soWalk(fsource, 0, nome.Port.cellsLen(fsource), faces, data, rows, bgbase, depth + 1, st, imgs, glyphs, chars, used, unimap, finfo, patches, out, budget) < 0) {
+                    return -1;
+                }
+                Svgwords.swWrite(out, Svgwords.swGClose());
+                next = Displaylist.dlNext(tape, fstop);
             }
             if (op == 41) {
                 int mstop = Filterraster.frMatch(tape, next, end, 41, 42);

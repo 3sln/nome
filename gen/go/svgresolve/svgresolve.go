@@ -14,6 +14,14 @@ import (
 	"nome/svgstyle"
 )
 
+func srImageLike(text *port.Cells, nodes *port.Cells, el int32) int32 {
+	// D1401: a feImage's href is fetched and bound as an <image>'s is.
+	if svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnImage()) == 1 {
+		return 1
+	}
+	return svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnFeImage())
+}
+
 func SrHref(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Bytes) int32 {
 	if svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnHref(), 0, out) == 1 {
 		return 1
@@ -119,7 +127,7 @@ func SrDiscover(asset *port.Cells, mode int32, base []byte, owner int32, rows *p
 	}
 	for el < dom.NodeCount(nodes) {
 		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
-			var image int32 = svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnImage())
+			var image int32 = srImageLike(text, nodes, el)
 			var use int32 = svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnUse())
 			if (image == 1) || ((use == 1) && (mode == 1)) {
 				var href *port.Bytes = port.NewBytes()
@@ -301,12 +309,12 @@ func srBind(asset *port.Cells, source int32, mode int32, base []byte, catalog *p
 		return 0
 	}
 	for el < dom.NodeCount(nodes) {
-		if ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2)) && ((svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnUse()) == 1) || (svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnImage()) == 1)) {
+		if ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2)) && ((svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnUse()) == 1) || (srImageLike(text, nodes, el) == 1)) {
 			var href *port.Bytes = port.NewBytes()
 			var fragment *port.Bytes = port.NewBytes()
 			var url *port.Bytes = port.NewBytes()
 			var own *port.Bytes = port.NewBytes()
-			var image int32 = svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnImage())
+			var image int32 = srImageLike(text, nodes, el)
 			var targetSource int32 = source
 			var target int32 = -1
 			var sameDoc int32 = 0

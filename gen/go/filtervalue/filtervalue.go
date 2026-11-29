@@ -311,6 +311,11 @@ func FvGraphRecord() int32 {
 	return 11
 }
 
+func FvBackdropGraphRecord() int32 {
+	// D1401: the same, for backdrop-filter.
+	return 12
+}
+
 func fvTarget(t []byte, from int32, to int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
 	// B19: the element a local `url(#id)` names; -1 for a reference to
 	// another document, which nome does not fetch for a filter.
@@ -356,9 +361,6 @@ func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw in
 	// B19: a url() is compiled here, against the document's SVG
 	// cascade, and resolved against the fragment's box at paint time.
 	if FvGraphs(program) > 0 {
-		if field == usedtext.UsBackdropFilter() {
-			return 0
-		}
 		if port.CellsLen(sstyles) == 0 {
 			svgstyle.SsBuild(nodes, attrs, text, 0, sstyles, svalues)
 		}
@@ -390,7 +392,11 @@ func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw in
 	for q < port.CellsLen(graphs) {
 		var k int32 = 0
 		port.CellsPush(merged, box)
-		port.CellsPush(merged, FvGraphRecord())
+		if field == usedtext.UsBackdropFilter() {
+			port.CellsPush(merged, FvBackdropGraphRecord())
+		} else {
+			port.CellsPush(merged, FvGraphRecord())
+		}
 		for k < 5 {
 			if (q + k) < port.CellsLen(graphs) {
 				port.CellsPush(merged, port.CellsAt(graphs, q+k))
@@ -538,10 +544,15 @@ func FvPushBox(radii *port.Cells, box int32, x int32, y int32, w int32, h int32,
 func FvPutBackdrop(radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, tape *port.Cells) int32 {
 	radiiV := radii.V
 	pathV := path.V
+	// [49 len x y w h count program graphs path]: D1401, a url()'s graph is
+	// resolved against the border box (its top left the user origin, as for
+	// `filter`) and follows the instructions, its size in the instruction.
 	var start int32 = shadowvalue.SvStart(radii)
 	var last int32 = shadowvalue.SvLast(radii, box)
 	var first int32 = last
 	var program *port.Cells = port.NewCells()
+	var stream *port.Cells = port.NewCells()
+	var tail *port.Cells = port.NewCells()
 	for (first >= start) && (radiiV[first] == box) {
 		first -= 7
 	}
@@ -550,19 +561,47 @@ func FvPutBackdrop(radii *port.Cells, box int32, x int32, y int32, w int32, h in
 		if (radiiV[first+1] == FvBackdropRecord()) && ((radiiV[first+2] != 9) || (radiiV[first+3] > 0)) {
 			fvCopy(radii, first+2, first+7, program)
 		}
+		if radiiV[first+1] == FvBackdropGraphRecord() {
+			fvCopy(radii, first+2, first+7, stream)
+		}
 		first += 7
 	}
 	if port.CellsLen(program) == 0 {
 		return 0
 	}
+	var q int32 = 0
+	var s int32 = 0
+	for q < port.CellsLen(program) {
+		if port.CellsAt(program, q) == 10 {
+			var size int32 = port.CellsAt(program, q+1)
+			var u *port.Cells = port.NewCells()
+			var r *port.Cells = port.NewCells()
+			fvCopy(stream, s, s+size, u)
+			s += size
+			if size == 0 {
+				port.CellsSet(program, q+1, 0)
+			} else {
+				var status int32 = svgfilter.SfResolve(u, x*16, y*16, x*16, y*16, w*16, h*16, 0, 0, r)
+				if status == 1 {
+					port.CellsSet(program, q+1, port.CellsLen(r))
+					fvCopy(r, 0, port.CellsLen(r), tail)
+				} else {
+					port.CellsSet(program, q, 7)
+					port.CellsSet(program, q+1, 65536)
+				}
+			}
+		}
+		q += 5
+	}
 	port.CellsPush(tape, displaylist.DlBackdrop())
-	port.CellsPush(tape, 5+port.CellsLen(program)+int32(len(pathV)))
+	port.CellsPush(tape, 5+port.CellsLen(program)+port.CellsLen(tail)+int32(len(pathV)))
 	port.CellsPush(tape, x)
 	port.CellsPush(tape, y)
 	port.CellsPush(tape, w)
 	port.CellsPush(tape, h)
 	port.CellsPush(tape, port.CellsLen(program)/5)
 	fvCopy(program, 0, port.CellsLen(program), tape)
+	fvCopy(tail, 0, port.CellsLen(tail), tape)
 	fvCopy(path, 0, int32(len(pathV)), tape)
 	return 1
 }

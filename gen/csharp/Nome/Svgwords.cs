@@ -316,65 +316,281 @@ public static class Svgwords {
     public static int SwLinkEnd() {
         return 103;
     }
-    public static int SwAmp() {
+    public static int SwFilterOpen() {
         return 104;
     }
-    public static int SwLt() {
+    public static int SwFilterAttrs() {
         return 105;
     }
-    public static int SwGt() {
+    public static int SwFilterClose() {
         return 106;
     }
-    public static int SwQuot() {
+    public static int SwFilterUse() {
         return 107;
     }
-    public static int SwBlend0() {
+    public static int SwFeX() {
         return 108;
     }
-    public static int SwBlend1() {
+    public static int SwFeCifSrgb() {
         return 109;
     }
-    public static int SwBlend2() {
+    public static int SwFeCifLinear() {
         return 110;
     }
-    public static int SwBlend3() {
+    public static int SwFeResult() {
         return 111;
     }
-    public static int SwBlend4() {
+    public static int SwFeIn() {
         return 112;
     }
-    public static int SwBlend5() {
+    public static int SwFeIn2() {
         return 113;
     }
-    public static int SwBlend6() {
+    public static int SwFeSource() {
         return 114;
     }
-    public static int SwBlend7() {
+    public static int SwFeAlpha() {
         return 115;
     }
-    public static int SwBlend8() {
+    public static int SwFeR() {
         return 116;
     }
-    public static int SwBlend9() {
+    public static int SwFeEnd() {
         return 117;
     }
-    public static int SwBlend10() {
+    public static int SwFeOpenEnd() {
         return 118;
     }
-    public static int SwBlend11() {
+    public static int SwFeFlood() {
         return 119;
     }
-    public static int SwBlend12() {
+    public static int SwFeOffset() {
         return 120;
     }
-    public static int SwBlend13() {
+    public static int SwFeBlur() {
         return 121;
     }
-    public static int SwBlend14() {
+    public static int SwFeComposite() {
         return 122;
     }
-    public static int SwBlend15() {
+    public static int SwFeMerge() {
         return 123;
+    }
+    public static int SwFeMatrix() {
+        return 124;
+    }
+    public static int SwFeBlend() {
+        return 125;
+    }
+    public static int SwFeShadow() {
+        return 126;
+    }
+    public static int SwFeTransfer() {
+        return 127;
+    }
+    public static int SwFeMorph() {
+        return 128;
+    }
+    public static int SwFeTile() {
+        return 129;
+    }
+    public static int SwFeTurbulence() {
+        return 130;
+    }
+    public static int SwFeDisplace() {
+        return 131;
+    }
+    public static int SwFloodColor() {
+        return 132;
+    }
+    public static int SwFloodOpacity() {
+        return 133;
+    }
+    public static int SwFeDx() {
+        return 134;
+    }
+    public static int SwFeDy() {
+        return 135;
+    }
+    public static int SwStd() {
+        return 136;
+    }
+    public static int SwEdgeDuplicate() {
+        return 137;
+    }
+    public static int SwEdgeWrap() {
+        return 138;
+    }
+    public static int SwOperator() {
+        return 139;
+    }
+    public static int SwOpOver() {
+        return 140;
+    }
+    public static int SwOpIn() {
+        return 141;
+    }
+    public static int SwOpOut() {
+        return 142;
+    }
+    public static int SwOpAtop() {
+        return 143;
+    }
+    public static int SwOpXor() {
+        return 144;
+    }
+    public static int SwOpArithmetic() {
+        return 145;
+    }
+    public static int SwOpLighter() {
+        return 146;
+    }
+    public static int SwK1() {
+        return 147;
+    }
+    public static int SwK2() {
+        return 148;
+    }
+    public static int SwK3() {
+        return 149;
+    }
+    public static int SwK4() {
+        return 150;
+    }
+    public static int SwMergeNode() {
+        return 151;
+    }
+    public static int SwMergeClose() {
+        return 152;
+    }
+    public static int SwMatrixValues() {
+        return 153;
+    }
+    public static int SwFeMode() {
+        return 154;
+    }
+    public static int SwFuncR() {
+        return 155;
+    }
+    public static int SwFuncG() {
+        return 156;
+    }
+    public static int SwFuncB() {
+        return 157;
+    }
+    public static int SwFuncA() {
+        return 158;
+    }
+    public static int SwTransferClose() {
+        return 159;
+    }
+    public static int SwOpDilate() {
+        return 160;
+    }
+    public static int SwOpErode() {
+        return 161;
+    }
+    public static int SwFeRadius() {
+        return 162;
+    }
+    public static int SwBaseFrequency() {
+        return 163;
+    }
+    public static int SwOctaves() {
+        return 164;
+    }
+    public static int SwFeSeed() {
+        return 165;
+    }
+    public static int SwStitch() {
+        return 166;
+    }
+    public static int SwTypeFractal() {
+        return 167;
+    }
+    public static int SwTypeTurbulence() {
+        return 168;
+    }
+    public static int SwFeScale() {
+        return 169;
+    }
+    public static int SwXChannel() {
+        return 170;
+    }
+    public static int SwYChannel() {
+        return 171;
+    }
+    public static int SwChannelR() {
+        return 172;
+    }
+    public static int SwChannelG() {
+        return 173;
+    }
+    public static int SwChannelB() {
+        return 174;
+    }
+    public static int SwChannelA() {
+        return 175;
+    }
+    public static int SwAmp() {
+        return 176;
+    }
+    public static int SwLt() {
+        return 177;
+    }
+    public static int SwGt() {
+        return 178;
+    }
+    public static int SwQuot() {
+        return 179;
+    }
+    public static int SwBlend0() {
+        return 180;
+    }
+    public static int SwBlend1() {
+        return 181;
+    }
+    public static int SwBlend2() {
+        return 182;
+    }
+    public static int SwBlend3() {
+        return 183;
+    }
+    public static int SwBlend4() {
+        return 184;
+    }
+    public static int SwBlend5() {
+        return 185;
+    }
+    public static int SwBlend6() {
+        return 186;
+    }
+    public static int SwBlend7() {
+        return 187;
+    }
+    public static int SwBlend8() {
+        return 188;
+    }
+    public static int SwBlend9() {
+        return 189;
+    }
+    public static int SwBlend10() {
+        return 190;
+    }
+    public static int SwBlend11() {
+        return 191;
+    }
+    public static int SwBlend12() {
+        return 192;
+    }
+    public static int SwBlend13() {
+        return 193;
+    }
+    public static int SwBlend14() {
+        return 194;
+    }
+    public static int SwBlend15() {
+        return 195;
     }
     internal static readonly int[] SwBytes = new int[] {
         60, 63, 120, 109, 108, 32, 118, 101, 114, 115, 105, 111, 110, 61, 34, 49,
@@ -497,16 +713,78 @@ public static class Svgwords {
         58, 104, 114, 101, 102, 61, 34, 34, 62, 60, 114, 101, 99, 116, 32, 120,
         61, 34, 34, 32, 102, 105, 108, 108, 61, 34, 35, 48, 48, 48, 34, 32,
         102, 105, 108, 108, 45, 111, 112, 97, 99, 105, 116, 121, 61, 34, 48, 34,
-        47, 62, 60, 47, 97, 62, 10, 38, 97, 109, 112, 59, 38, 108, 116, 59,
-        38, 103, 116, 59, 38, 113, 117, 111, 116, 59, 110, 111, 114, 109, 97, 108,
-        109, 117, 108, 116, 105, 112, 108, 121, 115, 99, 114, 101, 101, 110, 111, 118,
-        101, 114, 108, 97, 121, 100, 97, 114, 107, 101, 110, 108, 105, 103, 104, 116,
-        101, 110, 99, 111, 108, 111, 114, 45, 100, 111, 100, 103, 101, 99, 111, 108,
-        111, 114, 45, 98, 117, 114, 110, 104, 97, 114, 100, 45, 108, 105, 103, 104,
-        116, 115, 111, 102, 116, 45, 108, 105, 103, 104, 116, 100, 105, 102, 102, 101,
-        114, 101, 110, 99, 101, 101, 120, 99, 108, 117, 115, 105, 111, 110, 104, 117,
-        101, 115, 97, 116, 117, 114, 97, 116, 105, 111, 110, 99, 111, 108, 111, 114,
-        108, 117, 109, 105, 110, 111, 115, 105, 116, 121
+        47, 62, 60, 47, 97, 62, 10, 60, 100, 101, 102, 115, 62, 60, 102, 105,
+        108, 116, 101, 114, 32, 105, 100, 61, 34, 102, 34, 32, 102, 105, 108, 116,
+        101, 114, 85, 110, 105, 116, 115, 61, 34, 117, 115, 101, 114, 83, 112, 97,
+        99, 101, 79, 110, 85, 115, 101, 34, 32, 112, 114, 105, 109, 105, 116, 105,
+        118, 101, 85, 110, 105, 116, 115, 61, 34, 117, 115, 101, 114, 83, 112, 97,
+        99, 101, 79, 110, 85, 115, 101, 34, 32, 120, 61, 34, 60, 47, 102, 105,
+        108, 116, 101, 114, 62, 60, 47, 100, 101, 102, 115, 62, 10, 60, 103, 32,
+        102, 105, 108, 116, 101, 114, 61, 34, 117, 114, 108, 40, 35, 102, 32, 120,
+        61, 34, 34, 32, 99, 111, 108, 111, 114, 45, 105, 110, 116, 101, 114, 112,
+        111, 108, 97, 116, 105, 111, 110, 45, 102, 105, 108, 116, 101, 114, 115, 61,
+        34, 115, 82, 71, 66, 34, 32, 99, 111, 108, 111, 114, 45, 105, 110, 116,
+        101, 114, 112, 111, 108, 97, 116, 105, 111, 110, 45, 102, 105, 108, 116, 101,
+        114, 115, 61, 34, 108, 105, 110, 101, 97, 114, 82, 71, 66, 34, 32, 114,
+        101, 115, 117, 108, 116, 61, 34, 114, 34, 32, 105, 110, 61, 34, 34, 32,
+        105, 110, 50, 61, 34, 83, 111, 117, 114, 99, 101, 71, 114, 97, 112, 104,
+        105, 99, 83, 111, 117, 114, 99, 101, 65, 108, 112, 104, 97, 114, 34, 47,
+        62, 10, 34, 62, 10, 60, 102, 101, 70, 108, 111, 111, 100, 60, 102, 101,
+        79, 102, 102, 115, 101, 116, 60, 102, 101, 71, 97, 117, 115, 115, 105, 97,
+        110, 66, 108, 117, 114, 60, 102, 101, 67, 111, 109, 112, 111, 115, 105, 116,
+        101, 60, 102, 101, 77, 101, 114, 103, 101, 60, 102, 101, 67, 111, 108, 111,
+        114, 77, 97, 116, 114, 105, 120, 60, 102, 101, 66, 108, 101, 110, 100, 60,
+        102, 101, 68, 114, 111, 112, 83, 104, 97, 100, 111, 119, 60, 102, 101, 67,
+        111, 109, 112, 111, 110, 101, 110, 116, 84, 114, 97, 110, 115, 102, 101, 114,
+        60, 102, 101, 77, 111, 114, 112, 104, 111, 108, 111, 103, 121, 60, 102, 101,
+        84, 105, 108, 101, 60, 102, 101, 84, 117, 114, 98, 117, 108, 101, 110, 99,
+        101, 60, 102, 101, 68, 105, 115, 112, 108, 97, 99, 101, 109, 101, 110, 116,
+        77, 97, 112, 34, 32, 102, 108, 111, 111, 100, 45, 99, 111, 108, 111, 114,
+        61, 34, 34, 32, 102, 108, 111, 111, 100, 45, 111, 112, 97, 99, 105, 116,
+        121, 61, 34, 34, 32, 100, 120, 61, 34, 34, 32, 100, 121, 61, 34, 34,
+        32, 115, 116, 100, 68, 101, 118, 105, 97, 116, 105, 111, 110, 61, 34, 34,
+        32, 101, 100, 103, 101, 77, 111, 100, 101, 61, 34, 100, 117, 112, 108, 105,
+        99, 97, 116, 101, 34, 32, 101, 100, 103, 101, 77, 111, 100, 101, 61, 34,
+        119, 114, 97, 112, 34, 32, 111, 112, 101, 114, 97, 116, 111, 114, 61, 34,
+        111, 118, 101, 114, 105, 110, 111, 117, 116, 97, 116, 111, 112, 120, 111, 114,
+        97, 114, 105, 116, 104, 109, 101, 116, 105, 99, 108, 105, 103, 104, 116, 101,
+        114, 34, 32, 107, 49, 61, 34, 34, 32, 107, 50, 61, 34, 34, 32, 107,
+        51, 61, 34, 34, 32, 107, 52, 61, 34, 60, 102, 101, 77, 101, 114, 103,
+        101, 78, 111, 100, 101, 32, 105, 110, 61, 34, 60, 47, 102, 101, 77, 101,
+        114, 103, 101, 62, 10, 34, 32, 116, 121, 112, 101, 61, 34, 109, 97, 116,
+        114, 105, 120, 34, 32, 118, 97, 108, 117, 101, 115, 61, 34, 34, 32, 109,
+        111, 100, 101, 61, 34, 60, 102, 101, 70, 117, 110, 99, 82, 32, 116, 121,
+        112, 101, 61, 34, 116, 97, 98, 108, 101, 34, 32, 116, 97, 98, 108, 101,
+        86, 97, 108, 117, 101, 115, 61, 34, 60, 102, 101, 70, 117, 110, 99, 71,
+        32, 116, 121, 112, 101, 61, 34, 116, 97, 98, 108, 101, 34, 32, 116, 97,
+        98, 108, 101, 86, 97, 108, 117, 101, 115, 61, 34, 60, 102, 101, 70, 117,
+        110, 99, 66, 32, 116, 121, 112, 101, 61, 34, 116, 97, 98, 108, 101, 34,
+        32, 116, 97, 98, 108, 101, 86, 97, 108, 117, 101, 115, 61, 34, 60, 102,
+        101, 70, 117, 110, 99, 65, 32, 116, 121, 112, 101, 61, 34, 116, 97, 98,
+        108, 101, 34, 32, 116, 97, 98, 108, 101, 86, 97, 108, 117, 101, 115, 61,
+        34, 60, 47, 102, 101, 67, 111, 109, 112, 111, 110, 101, 110, 116, 84, 114,
+        97, 110, 115, 102, 101, 114, 62, 10, 34, 32, 111, 112, 101, 114, 97, 116,
+        111, 114, 61, 34, 100, 105, 108, 97, 116, 101, 34, 32, 111, 112, 101, 114,
+        97, 116, 111, 114, 61, 34, 101, 114, 111, 100, 101, 34, 32, 114, 97, 100,
+        105, 117, 115, 61, 34, 34, 32, 98, 97, 115, 101, 70, 114, 101, 113, 117,
+        101, 110, 99, 121, 61, 34, 34, 32, 110, 117, 109, 79, 99, 116, 97, 118,
+        101, 115, 61, 34, 34, 32, 115, 101, 101, 100, 61, 34, 34, 32, 115, 116,
+        105, 116, 99, 104, 84, 105, 108, 101, 115, 61, 34, 115, 116, 105, 116, 99,
+        104, 34, 32, 116, 121, 112, 101, 61, 34, 102, 114, 97, 99, 116, 97, 108,
+        78, 111, 105, 115, 101, 34, 32, 116, 121, 112, 101, 61, 34, 116, 117, 114,
+        98, 117, 108, 101, 110, 99, 101, 34, 32, 115, 99, 97, 108, 101, 61, 34,
+        34, 32, 120, 67, 104, 97, 110, 110, 101, 108, 83, 101, 108, 101, 99, 116,
+        111, 114, 61, 34, 34, 32, 121, 67, 104, 97, 110, 110, 101, 108, 83, 101,
+        108, 101, 99, 116, 111, 114, 61, 34, 82, 71, 66, 65, 38, 97, 109, 112,
+        59, 38, 108, 116, 59, 38, 103, 116, 59, 38, 113, 117, 111, 116, 59, 110,
+        111, 114, 109, 97, 108, 109, 117, 108, 116, 105, 112, 108, 121, 115, 99, 114,
+        101, 101, 110, 111, 118, 101, 114, 108, 97, 121, 100, 97, 114, 107, 101, 110,
+        108, 105, 103, 104, 116, 101, 110, 99, 111, 108, 111, 114, 45, 100, 111, 100,
+        103, 101, 99, 111, 108, 111, 114, 45, 98, 117, 114, 110, 104, 97, 114, 100,
+        45, 108, 105, 103, 104, 116, 115, 111, 102, 116, 45, 108, 105, 103, 104, 116,
+        100, 105, 102, 102, 101, 114, 101, 110, 99, 101, 101, 120, 99, 108, 117, 115,
+        105, 111, 110, 104, 117, 101, 115, 97, 116, 117, 114, 97, 116, 105, 111, 110,
+        99, 111, 108, 111, 114, 108, 117, 109, 105, 110, 111, 115, 105, 116, 121
     };
     internal static readonly int[] SwIndex = new int[] {
         0, 143, 143, 12, 155, 17, 172, 3, 175, 7, 182, 39, 221, 24, 245, 19,
@@ -522,9 +800,18 @@ public static class Svgwords {
         1467, 34, 1501, 40, 1541, 35, 1576, 36, 1612, 11, 1623, 8, 1631, 5, 1636, 11,
         1647, 19, 1666, 7, 1673, 19, 1692, 10, 1702, 86, 1788, 13, 1801, 5, 1806, 5,
         1811, 8, 1819, 17, 1836, 5, 1841, 19, 1860, 4, 1864, 15, 1879, 11, 1890, 37,
-        1927, 5, 1932, 4, 1936, 4, 1940, 6, 1946, 6, 1952, 8, 1960, 6, 1966, 7,
-        1973, 6, 1979, 7, 1986, 11, 1997, 10, 2007, 10, 2017, 10, 2027, 10, 2037, 9,
-        2046, 3, 2049, 10, 2059, 5, 2064, 10
+        1927, 19, 1946, 66, 2012, 17, 2029, 17, 2046, 4, 2050, 35, 2085, 40, 2125, 11,
+        2136, 6, 2142, 7, 2149, 13, 2162, 11, 2173, 1, 2174, 4, 2178, 3, 2181, 8,
+        2189, 9, 2198, 15, 2213, 12, 2225, 8, 2233, 14, 2247, 8, 2255, 13, 2268, 20,
+        2288, 13, 2301, 7, 2308, 13, 2321, 18, 2339, 15, 2354, 17, 2371, 6, 2377, 6,
+        2383, 16, 2399, 21, 2420, 16, 2436, 12, 2448, 4, 2452, 2, 2454, 3, 2457, 4,
+        2461, 3, 2464, 10, 2474, 7, 2481, 6, 2487, 6, 2493, 6, 2499, 6, 2505, 17,
+        2522, 11, 2533, 24, 2557, 8, 2565, 35, 2600, 35, 2635, 35, 2670, 35, 2705, 23,
+        2728, 18, 2746, 17, 2763, 10, 2773, 17, 2790, 14, 2804, 8, 2812, 21, 2833, 20,
+        2853, 18, 2871, 9, 2880, 20, 2900, 20, 2920, 1, 2921, 1, 2922, 1, 2923, 1,
+        2924, 5, 2929, 4, 2933, 4, 2937, 6, 2943, 6, 2949, 8, 2957, 6, 2963, 7,
+        2970, 6, 2976, 7, 2983, 11, 2994, 10, 3004, 10, 3014, 10, 3024, 10, 3034, 9,
+        3043, 3, 3046, 10, 3056, 5, 3061, 10
     };
     public static int SwWrite(nome.Port.Cells @out, int word) {
         int at = SwIndex[word + word];

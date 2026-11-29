@@ -10,6 +10,7 @@ use crate::nome::png::*;
 use crate::nome::rasterdl::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::surface::*;
+use crate::nome::svgfilter::*;
 use crate::nome::svgtextpath::*;
 use crate::nome::svgwords::*;
 use crate::nome::vectorpath::*;
@@ -1325,6 +1326,267 @@ pub(crate) fn so_glyphs(tape: &mut crate::port::Cells, at: i32, faces: &[&[u8]],
     }
     return 0;
 }
+pub(crate) fn so_fe_input(mut out: &mut crate::port::Cells, word: i32, code: i32) -> i32 {
+    // ` in="..."` for an input code; nothing for none (-7).
+    if code == -7 {
+        return 0;
+    }
+    sw_write(out, word);
+    if code == -1 {
+        sw_write(out, sw_fe_source());
+    }
+    if code == -2 {
+        sw_write(out, sw_fe_alpha());
+    }
+    if code >= 0 {
+        sw_write(out, sw_fe_r());
+        pw_int(out, code);
+    }
+    return 0;
+}
+pub(crate) fn so_fe_colour(mut out: &mut crate::port::Cells, word: i32, opacity: i32) -> i32 {
+    sw_write(out, sw_flood_color());
+    so_hex(out, word);
+    sw_write(out, sw_flood_opacity());
+    so_opacity(out, vp_div((sv_alpha(word) as i64) * (opacity as i64), 65536 as i64));
+    return 0;
+}
+pub(crate) fn so_fe_table(mut out: &mut crate::port::Cells, word: i32, g: &mut crate::port::Cells, from: i32) -> i32 {
+    sw_write(out, word);
+    let mut k: i32 = 0;
+    while k < 256 {
+        if k > 0 {
+            so_sp(out);
+        }
+        pw_real(out, vp_div((crate::port::cells_at(g, from + k) as i64) * (65536 as i64), 255 as i64), 16);
+        k += 1;
+    }
+    sw_write(out, sw_use_end());
+    return 0;
+}
+pub(crate) fn so_fe_channel(mut out: &mut crate::port::Cells, c: i32) -> i32 {
+    if c == 0 {
+        return sw_write(out, sw_channel_r());
+    }
+    if c == 1 {
+        return sw_write(out, sw_channel_g());
+    }
+    if c == 2 {
+        return sw_write(out, sw_channel_b());
+    }
+    return sw_write(out, sw_channel_a());
+}
+pub(crate) fn so_filter_def(g: &mut crate::port::Cells, at: i32, id: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // D1401: a graph `sf-exportable` admits as SVG's own `<filter>`, every
+    // value resolved to user space (1/1024 px) and every subregion explicit,
+    // result `rN` the Nth primitive's.
+    sw_write(out, sw_filter_open());
+    pw_int(out, id);
+    sw_write(out, sw_filter_attrs());
+    so_px(out, crate::port::cells_at(g, at + 1));
+    sw_write(out, sw_cell_y());
+    so_px(out, crate::port::cells_at(g, at + 2));
+    sw_write(out, sw_width());
+    so_px(out, crate::port::cells_at(g, at + 3));
+    sw_write(out, sw_height2());
+    so_px(out, crate::port::cells_at(g, at + 4));
+    sw_write(out, sw_fe_open_end());
+    let mut q: i32 = at + sf_head();
+    let mut i: i32 = 0;
+    while i < crate::port::cells_at(g, at + 7) {
+        let kind: i32 = crate::port::cells_at(g, q);
+        let p: i32 = q + sf_fixed();
+        let mut tag: i32 = 0;
+        if kind == 1 {
+            tag = sw_fe_flood();
+        }
+        if kind == 2 {
+            tag = sw_fe_offset();
+        }
+        if kind == 3 {
+            tag = sw_fe_blur();
+        }
+        if kind == 4 {
+            tag = sw_fe_composite();
+        }
+        if kind == 5 {
+            tag = sw_fe_merge();
+        }
+        if kind == 6 {
+            tag = sw_fe_matrix();
+        }
+        if kind == 7 {
+            tag = sw_fe_blend();
+        }
+        if kind == 8 {
+            tag = sw_fe_shadow();
+        }
+        if kind == 9 {
+            tag = sw_fe_transfer();
+        }
+        if kind == 10 {
+            tag = sw_fe_morph();
+        }
+        if kind == 11 {
+            tag = sw_fe_tile();
+        }
+        if kind == 12 {
+            tag = sw_fe_turbulence();
+        }
+        if kind == 13 {
+            tag = sw_fe_displace();
+        }
+        sw_write(out, tag);
+        sw_write(out, sw_fe_x());
+        so_px(out, crate::port::cells_at(g, q + 3));
+        sw_write(out, sw_cell_y());
+        so_px(out, crate::port::cells_at(g, q + 4));
+        sw_write(out, sw_width());
+        so_px(out, crate::port::cells_at(g, q + 5));
+        sw_write(out, sw_height2());
+        so_px(out, crate::port::cells_at(g, q + 6));
+        if crate::port::cells_at(g, q + 7) == 0 {
+            sw_write(out, sw_fe_cif_srgb());
+        } else {
+            sw_write(out, sw_fe_cif_linear());
+        }
+        sw_write(out, sw_fe_result());
+        pw_int(out, i);
+        so_fe_input(out, sw_fe_in(), crate::port::cells_at(g, q + 1));
+        so_fe_input(out, sw_fe_in2(), crate::port::cells_at(g, q + 2));
+        if kind == 1 {
+            so_fe_colour(out, crate::port::cells_at(g, p), crate::port::cells_at(g, p + 1));
+        }
+        if (kind == 2) || (kind == 8) {
+            sw_write(out, sw_fe_dx());
+            so_px(out, crate::port::cells_at(g, p));
+            sw_write(out, sw_fe_dy());
+            so_px(out, crate::port::cells_at(g, p + 1));
+        }
+        if kind == 3 {
+            sw_write(out, sw_std());
+            so_px(out, crate::port::cells_at(g, p));
+            so_sp(out);
+            so_px(out, crate::port::cells_at(g, p + 1));
+            if crate::port::cells_at(g, p + 2) == 1 {
+                sw_write(out, sw_edge_duplicate());
+            }
+            if crate::port::cells_at(g, p + 2) == 2 {
+                sw_write(out, sw_edge_wrap());
+            }
+        }
+        if kind == 4 {
+            let op: i32 = crate::port::cells_at(g, p);
+            sw_write(out, sw_operator());
+            sw_write(out, sw_op_over() + op);
+            if op == 5 {
+                sw_write(out, sw_k1());
+                so_q16(out, crate::port::cells_at(g, p + 1));
+                sw_write(out, sw_k2());
+                so_q16(out, crate::port::cells_at(g, p + 2));
+                sw_write(out, sw_k3());
+                so_q16(out, crate::port::cells_at(g, p + 3));
+                sw_write(out, sw_k4());
+                so_q16(out, crate::port::cells_at(g, p + 4));
+            }
+        }
+        if kind == 6 {
+            let mut k: i32 = 0;
+            sw_write(out, sw_matrix_values());
+            while k < 20 {
+                if k > 0 {
+                    so_sp(out);
+                }
+                so_q16(out, crate::port::cells_at(g, p + k));
+                k += 1;
+            }
+        }
+        if kind == 7 {
+            sw_write(out, sw_fe_mode());
+            sw_write(out, sw_blend_0() + crate::port::cells_at(g, p));
+        }
+        if kind == 8 {
+            sw_write(out, sw_std());
+            so_px(out, crate::port::cells_at(g, p + 2));
+            so_sp(out);
+            so_px(out, crate::port::cells_at(g, p + 3));
+            so_fe_colour(out, crate::port::cells_at(g, p + 4), crate::port::cells_at(g, p + 5));
+        }
+        if kind == 10 {
+            if crate::port::cells_at(g, p) == 1 {
+                sw_write(out, sw_op_dilate());
+            } else {
+                sw_write(out, sw_op_erode());
+            }
+            sw_write(out, sw_fe_radius());
+            so_px(out, crate::port::cells_at(g, p + 1));
+            so_sp(out);
+            so_px(out, crate::port::cells_at(g, p + 2));
+        }
+        if kind == 12 {
+            sw_write(out, sw_base_frequency());
+            so_q16(out, crate::port::cells_at(g, p));
+            so_sp(out);
+            so_q16(out, crate::port::cells_at(g, p + 1));
+            sw_write(out, sw_octaves());
+            pw_int(out, crate::port::cells_at(g, p + 2) / 65536);
+            sw_write(out, sw_fe_seed());
+            so_q16(out, crate::port::cells_at(g, p + 3));
+            if crate::port::cells_at(g, p + 4) == 1 {
+                sw_write(out, sw_stitch());
+            }
+            if crate::port::cells_at(g, p + 5) == 0 {
+                sw_write(out, sw_type_fractal());
+            } else {
+                sw_write(out, sw_type_turbulence());
+            }
+        }
+        if kind == 13 {
+            sw_write(out, sw_fe_scale());
+            so_px(out, crate::port::cells_at(g, p));
+            sw_write(out, sw_x_channel());
+            so_fe_channel(out, crate::port::cells_at(g, p + 1));
+            sw_write(out, sw_y_channel());
+            so_fe_channel(out, crate::port::cells_at(g, p + 2));
+        }
+        if kind == 5 {
+            let mut k: i32 = 0;
+            sw_write(out, sw_fe_open_end());
+            while k < crate::port::cells_at(g, p) {
+                let code: i32 = crate::port::cells_at(g, p + 1 + k);
+                sw_write(out, sw_merge_node());
+                if code == -1 {
+                    sw_write(out, sw_fe_source());
+                }
+                if code == -2 {
+                    sw_write(out, sw_fe_alpha());
+                }
+                if code >= 0 {
+                    sw_write(out, sw_fe_r());
+                    pw_int(out, code);
+                }
+                sw_write(out, sw_use_end());
+                k += 1;
+            }
+            sw_write(out, sw_merge_close());
+        }
+        if kind == 9 {
+            sw_write(out, sw_fe_open_end());
+            so_fe_table(out, sw_func_r(), g, p);
+            so_fe_table(out, sw_func_g(), g, p + 256);
+            so_fe_table(out, sw_func_b(), g, p + 512);
+            so_fe_table(out, sw_func_a(), g, p + 768);
+            sw_write(out, sw_transfer_close());
+        }
+        if (kind != 5) && (kind != 9) {
+            sw_write(out, sw_fe_end());
+        }
+        q += sf_prim_size(g, q);
+        i += 1;
+    }
+    sw_write(out, sw_filter_close());
+    return 0;
+}
 pub fn so_walk(tape: &mut crate::port::Cells, start: i32, end: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, depth: i32, mut st: &mut crate::port::Cells, mut imgs: &mut crate::port::Cells, mut glyphs: &mut crate::port::Cells, mut chars: &mut crate::port::Cells, mut used: &mut crate::port::Cells, unimap: &mut crate::port::Cells, mut finfo: &mut crate::port::Cells, mut patches: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
     // `rdl-walk` with elements for surfaces. A nested scope (a group,
     // a masked range, a vector picture) starts from opaque, normal,
@@ -1498,6 +1760,28 @@ pub fn so_walk(tape: &mut crate::port::Cells, start: i32, end: i32, faces: &[&[u
                 return -1;
             }
             sw_write(out, sw_g_close());
+        }
+        if op == 53 {
+            let fstop: i32 = fr_match(tape, next, end, 53, 54);
+            let fsize: i32 = dl_arg(tape, at, 0);
+            let fid: i32 = so_new_id(st);
+            let fgraph: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let fsource: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            // D1401: a fgraph SVG can say itself: `<filter>` over the fsource.
+            if (fstop < 0) || (fsize < 0) || ((at + 3 + fsize) > next) {
+                return -1;
+            }
+            crate::port::cells_append(fgraph, tape, at + 3, fsize);
+            crate::port::cells_append(fsource, tape, at + 3 + fsize, next - (at + 3 + fsize));
+            so_filter_def(fgraph, 0, fid, out);
+            sw_write(out, sw_filter_use());
+            pw_int(out, fid);
+            sw_write(out, sw_open_end());
+            if so_walk(fsource, 0, crate::port::cells_len(fsource), faces, data, rows, bgbase, depth + 1, st, imgs, glyphs, chars, used, unimap, finfo, patches, out, budget) < 0 {
+                return -1;
+            }
+            sw_write(out, sw_g_close());
+            next = dl_next(tape, fstop);
         }
         if op == 41 {
             let mstop: i32 = fr_match(tape, next, end, 41, 42);

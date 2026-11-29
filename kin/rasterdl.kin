@@ -209,7 +209,7 @@
 
 (defn ^I32 rdl-picture [^Cells source ^I32 at ^I32 id ^I32 op ^Blobs faces ^Cells data ^Cells rows
                         ^I32 bgbase ^Cells matrix ^Cells clips ^I32 clip ^I32 alpha ^I32 blend
-                        ^I32 depth ^:mut ^Cells pixels ^:mut ^Cells budget]
+                        ^I32 depth ^I32 sampling ^:mut ^Cells pixels ^:mut ^Cells budget]
   (if (or (< id 0) (>= id (quot (cells-len rows) 13))) (return 0))
   (let [^I32 base (* id 13) ^I32 from (cells-at rows base) ^I32 n (cells-at rows (+ base 1))
         ^I32 iw (cells-at rows (+ base 2)) ^I32 ih (cells-at rows (+ base 3))
@@ -260,6 +260,9 @@
       (if (< (fr-inverse matrix inverse) 0) (return 0))
       (if (< (fr-decode id data rows raw opacity info) 0) (return -1))
       (if (== (rem (quot (cells-at rows (+ base 5)) 2) 4) 2) (set smooth 1))
+      ;; D1401: an enclosing image-rendering scope (45/46) decides over the row.
+      (if (== sampling 2) (set smooth 1))
+      (if (== sampling 1) (set smooth 0))
       (if (== op 32)
         (do (set sample-left (rdl-sample-index (dl-arg source at 13) (dl-arg source at 11) iw))
             (set sample-top (rdl-sample-index (dl-arg source at 14) (dl-arg source at 12) ih))
@@ -290,6 +293,68 @@
               (set y (+ y 1)))))))
   (return 0))
 
+(defn ^I32 rdl-pattern-form [^Cells tape ^I32 at ^I32 next ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase
+                             ^Cells matrix ^:mut ^Cells clips ^I32 clip ^I32 alpha ^I32 blend ^I32 depth
+                             ^:mut ^Cells pixels ^:mut ^Cells budget]
+  ;; D1401: `dl-pattern-form` on the raster island. The path (or its stroke
+  ;; outline) becomes a clip, and every cell of the tiling the clip's device
+  ;; box reaches draws the pattern's Form at its origin -- `pp-object`'s cell
+  ;; stream, under the cell-to-user matrix times the cell's step.
+  (let [^I32 rule (dl-arg tape at 0) ^I32 n (dl-arg tape at 1) ^I32 from (+ at 4) ^I32 record (+ at 4 n)
+        ^I32 w (su-width pixels) ^I32 h (su-height pixels) ^I32 area (* w h)
+        ^Cells edges (new-cells) ^Cells bounds (new-cells) ^Cells local (new-cells) ^Cells cell (new-cells)
+        ^Cells inverse (new-cells) ^:mut ^I32 fill-rule rule]
+    (if (or (< n 0) (> (+ record 11) next)) (return -1))
+    (let [^I32 cw (cells-at tape record) ^I32 ch (cells-at tape (+ record 1))
+          ^I32 fw (cells-at tape (+ record 8)) ^I32 fh (cells-at tape (+ record 9)) ^I32 id (cells-at tape (+ record 10))]
+      (if (or (<= cw 0) (<= ch 0)) (return 0))
+      (if (== rule 2)
+        (let [^Cells style (new-cells)]
+          (cells-append style tape (+ record 11) (- next (+ record 11)))
+          (if (< (rdl-stroke tape from record style matrix edges) 0) (return -1))
+          (set fill-rule 0))
+        (if (< (fr-device-path tape from record matrix 0 0 64 1 edges) 0) (return -1)))
+      (rdl-bounds edges w h bounds)
+      (if (or (>= (cells-at bounds 0) (cells-at bounds 2)) (>= (cells-at bounds 1) (cells-at bounds 3))) (return 0))
+      (cells-append local tape (+ record 2) 6)
+      (if (== (vp-compose matrix local cell) 0) (return 0))
+      (if (< (fr-inverse cell inverse) 0) (return 0))
+      (let [^:mut ^I32 x0 2147483647 ^:mut ^I32 y0 2147483647 ^:mut ^I32 x1 -2147483647 ^:mut ^I32 y1 -2147483647
+            ^:mut ^I32 corner 0]
+        (while (< corner 4)
+          (let [^:mut ^I32 dx (cells-at bounds 0) ^:mut ^I32 dy (cells-at bounds 1)]
+            (if (or (== corner 1) (== corner 3)) (set dx (cells-at bounds 2)))
+            (if (>= corner 2) (set dy (cells-at bounds 3)))
+            (let [^I32 ux (rdl-coordinate cell inverse dx dy 0) ^I32 uy (rdl-coordinate cell inverse dx dy 1)]
+              (if (< ux x0) (set x0 ux)) (if (> ux x1) (set x1 ux))
+              (if (< uy y0) (set y0 uy)) (if (> uy y1) (set y1 uy)))
+            (set corner (+ corner 1))))
+        (let [^I32 i0 (- (dl-floor-div x0 cw) 1) ^I32 i1 (+ (dl-floor-div x1 cw) 1)
+              ^I32 j0 (- (dl-floor-div y0 ch) 1) ^I32 j1 (+ (dl-floor-div y1 ch) 1)
+              ^Cells paint (new-cells) ^Cells group (new-cells) ^I32 store (cells-len clips)]
+          (if (> (* (i64 (+ (- i1 i0) 1)) (i64 (+ (- j1 j0) 1))) (i64 4096)) (return -1))
+          (if (>= store (* area 16)) (return -1))
+          (cells-push paint 13) (cells-push paint 6) (cells-append paint local 0 6)
+          (let [^:mut ^I32 j j0]
+            (while (<= j j1)
+              (let [^:mut ^I32 i i0]
+                (while (<= i i1)
+                  (do (cells-push paint 13) (cells-push paint 6)
+                      (rdl-matrix paint 65536 65536 (* i cw) (* j ch))
+                      (dl-put-image paint id 0 0 fw fh)
+                      (cells-push paint 14) (cells-push paint 0)
+                      (set i (+ i 1))))
+                (set j (+ j 1)))))
+          (cells-push paint 14) (cells-push paint 0)
+          (lk-charge-pixels budget w h)
+          (cells-fill clips area 0)
+          (rdl-shape edges fill-rule 0 0 255 tape -1 matrix (i64 0) clips clip store pixels)
+          (if (< (rdl-walk paint 0 (cells-len paint) faces data rows bgbase matrix w h (+ depth 1) group budget) 0)
+            (do (cells-drop clips store) (return -1)))
+          (rdl-join pixels group clips store alpha blend)
+          (cells-drop clips store)))))
+  (return 0))
+
 (defn ^I32 rdl-mask-image [^I32 id ^I32 width ^I32 height ^Blobs faces ^Cells data
                            ^Cells rows ^I32 bgbase ^Cells matrix ^I32 w ^I32 h ^I32 depth
                            ^:mut ^Cells image ^:mut ^Cells budget]
@@ -297,7 +362,7 @@
     (dl-put-image command id 0 0 width height)
     (su-new-budget image w h budget)
     (return (rdl-picture command 0 id 3 faces data rows bgbase matrix (new-cells)
-                         -1 255 0 depth image budget))))
+                         -1 255 0 depth 0 image budget))))
 
 (defn ^I32 rdl-join-masked [^:mut ^Cells dst ^Cells src ^Cells mask ^I32 kind
                             ^Cells clips ^I32 clip ^I32 alpha ^I32 blend]
@@ -377,8 +442,8 @@
   (if (> depth 16) (return -1))
   (su-new-budget pixels w h budget)
   (let [^Cells clips (new-cells) ^Cells matrices (new-cells) ^Cells blends (new-cells)
-        ^Cells alphas (new-cells) ^Cells text-modes (new-cells) ^I32 area (* w h)
-        ^:mut ^I32 at start ^:mut ^I32 blend 0 ^:mut ^I32 alpha 255
+        ^Cells alphas (new-cells) ^Cells text-modes (new-cells) ^Cells samplings (new-cells) ^I32 area (* w h)
+        ^:mut ^I32 at start ^:mut ^I32 blend 0 ^:mut ^I32 alpha 255 ^:mut ^I32 sampling 0
         ^:mut ^I32 text-mode 0]
     (cells-append matrices parent 0 6)
     (while (< at end)
@@ -407,6 +472,12 @@
             (set text-mode (cells-at text-modes idx)) (cells-drop text-modes idx)))
         (if (== op 43)
           (do (cells-push blends blend) (set blend (dl-arg tape at 0))))
+        (if (== op 45)
+          (do (cells-push samplings sampling) (set sampling (dl-arg tape at 0))))
+        (if (== op 46)
+          (let [^I32 idx (- (cells-len samplings) 1)]
+            (if (< idx 0) (return -1))
+            (set sampling (cells-at samplings idx)) (cells-drop samplings idx)))
         (if (== op 44)
           (let [^I32 idx (- (cells-len blends) 1)]
             (if (< idx 0) (return -1))
@@ -432,7 +503,7 @@
         (if (or (== op 3) (== op 6) (== op 32))
           (let [^:mut ^I32 id (dl-arg tape at 0)]
             (if (!= op 3) (set id (+ id bgbase)))
-            (if (< (rdl-picture tape at id op faces data rows bgbase matrix clips clip alpha blend depth pixels budget) 0)
+            (if (< (rdl-picture tape at id op faces data rows bgbase matrix clips clip alpha blend depth sampling pixels budget) 0)
               (return -1))))
         (if (== op 21)
           (let [^I32 image-id (dl-arg tape at 0) ^I32 mask-id (dl-arg tape at 1)
@@ -457,7 +528,10 @@
               (return -1))
             (rdl-join-masked pixels image mask mask-kind clips clip alpha blend)
             (set next (dl-next tape stop))))
-        (if (or (== op 31) (== op 37)) (return -1))
+        (if (== op 31)
+          (if (< (rdl-pattern-form tape at next faces data rows bgbase matrix clips clip alpha blend depth pixels budget) 0)
+            (return -1)))
+        (if (== op 37) (return -1))
         (set at next)))
     (if (or (!= (cells-len matrices) 6) (!= (cells-len clips) 0)
             (!= (cells-len blends) 0) (!= (cells-len alphas) 0) (!= (cells-len text-modes) 0))

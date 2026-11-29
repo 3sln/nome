@@ -997,6 +997,7 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
     let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let gspan: i32 = pd_width_span();
     let pkeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let live: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pcount: i32 = ep_page_bg_keys(geo, pkeys);
     let pidbase: i32 = ((crate::port::cells_len(imgrows) / pd_image_stride()) - bgbase) - pcount;
     let mut pg: i32 = 0;
@@ -1010,6 +1011,7 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
         crate::port::cells_drop(tape, 0);
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
         svg = ep_lower_page(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limit_budget);
+        si_picture_refs(tape, 0, crate::port::cells_len(tape), bgbase, live);
         while at < crate::port::cells_len(tape) {
             let op: i32 = dl_op(tape, at);
             if op == dl_mask_push() {
@@ -1105,6 +1107,9 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
             crate::port::cells_push(psizes, bh);
         }
         pg += 1;
+    }
+    if svg == 1 {
+        si_drop_unused(imgrows, imgbytes, bgbase, live, patterns, pd_pattern_stride());
     }
     if svg == 1 {
         let mut image: i32 = 0;

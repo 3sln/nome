@@ -291,6 +291,10 @@ pub fn fv_graph_record() -> i32 {
     // B19: five cells of a compiled url() graph.
     return 11;
 }
+pub fn fv_backdrop_graph_record() -> i32 {
+    // D1401: the same, for backdrop-filter.
+    return 12;
+}
 pub(crate) fn fv_target(t: &[u8], from: i32, to: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
     // B19: the element a local `url(#id)` names; -1 for a reference to
     // another document, which nome does not fetch for a filter.
@@ -335,9 +339,6 @@ pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut 
     // B19: a url() is compiled here, against the document's SVG
     // cascade, and resolved against the fragment's box at paint time.
     if fv_graphs(program) > 0 {
-        if field == us_backdrop_filter() {
-            return 0;
-        }
         if crate::port::cells_len(sstyles) == 0 {
             ss_build(nodes, attrs, text, 0, sstyles, svalues);
         }
@@ -369,7 +370,11 @@ pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut 
     while q < crate::port::cells_len(graphs) {
         let mut k: i32 = 0;
         crate::port::cells_push(merged, r#box);
-        crate::port::cells_push(merged, fv_graph_record());
+        if field == us_backdrop_filter() {
+            crate::port::cells_push(merged, fv_backdrop_graph_record());
+        } else {
+            crate::port::cells_push(merged, fv_graph_record());
+        }
         while k < 5 {
             if (q + k) < crate::port::cells_len(graphs) {
                 crate::port::cells_push(merged, crate::port::cells_at(graphs, q + k));
@@ -505,10 +510,15 @@ pub fn fv_push_box(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w
     return 1;
 }
 pub fn fv_put_backdrop(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // [49 len x y w h count program graphs path]: D1401, a url()'s graph is
+    // resolved against the border box (its top left the user origin, as for
+    // `filter`) and follows the instructions, its size in the instruction.
     let start: i32 = sv_start(radii);
     let last: i32 = sv_last(radii, r#box);
     let mut first: i32 = last;
     let program: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stream: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tail: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while (first >= start) && (crate::port::cells_at(radii, first) == r#box) {
         first -= 7;
     }
@@ -517,19 +527,47 @@ pub fn fv_put_backdrop(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i3
         if (crate::port::cells_at(radii, first + 1) == fv_backdrop_record()) && ((crate::port::cells_at(radii, first + 2) != 9) || (crate::port::cells_at(radii, first + 3) > 0)) {
             fv_copy(radii, first + 2, first + 7, program);
         }
+        if crate::port::cells_at(radii, first + 1) == fv_backdrop_graph_record() {
+            fv_copy(radii, first + 2, first + 7, stream);
+        }
         first += 7;
     }
     if crate::port::cells_len(program) == 0 {
         return 0;
     }
+    let mut q: i32 = 0;
+    let mut s: i32 = 0;
+    while q < crate::port::cells_len(program) {
+        if crate::port::cells_at(program, q) == 10 {
+            let size: i32 = crate::port::cells_at(program, q + 1);
+            let u: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            fv_copy(stream, s, s + size, u);
+            s += size;
+            if size == 0 {
+                crate::port::cells_set(program, q + 1, 0);
+            } else {
+                let status: i32 = sf_resolve(u, x * 16, y * 16, x * 16, y * 16, w * 16, h * 16, 0, 0, r);
+                if status == 1 {
+                    crate::port::cells_set(program, q + 1, crate::port::cells_len(r));
+                    fv_copy(r, 0, crate::port::cells_len(r), tail);
+                } else {
+                    crate::port::cells_set(program, q, 7);
+                    crate::port::cells_set(program, q + 1, 65536);
+                }
+            }
+        }
+        q += 5;
+    }
     crate::port::cells_push(tape, dl_backdrop());
-    crate::port::cells_push(tape, 5 + crate::port::cells_len(program) + crate::port::cells_len(path));
+    crate::port::cells_push(tape, 5 + crate::port::cells_len(program) + crate::port::cells_len(tail) + crate::port::cells_len(path));
     crate::port::cells_push(tape, x);
     crate::port::cells_push(tape, y);
     crate::port::cells_push(tape, w);
     crate::port::cells_push(tape, h);
     crate::port::cells_push(tape, crate::port::cells_len(program) / 5);
     fv_copy(program, 0, crate::port::cells_len(program), tape);
+    fv_copy(tail, 0, crate::port::cells_len(tail), tape);
     fv_copy(path, 0, crate::port::cells_len(path), tape);
     return 1;
 }

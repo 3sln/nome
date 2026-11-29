@@ -23,6 +23,7 @@ import (
 	"nome/shadowraster"
 	"nome/shadowvalue"
 	"nome/surface"
+	"nome/svgfilter"
 	"nome/svgimage"
 	"nome/vectorpath"
 )
@@ -730,6 +731,103 @@ func fcStep(source *port.Cells, program *port.Cells, at int32, faces [][]byte, w
 	return fcStepBudget(source, program, at, faces, w, h, depth, bgbase, owner, data, rows, out, port.NewCells())
 }
 
+func fcCanvas(ctm *port.Cells, w int32, h int32, out *port.Cells) int32 {
+	ctmV := ctm.V
+	// B19: the page or picture box (w h layout units) in the user space
+	// under `ctm`, half its size again on every side, 1/1024 px; only for
+	// a scale-and-translate CTM, else none.
+	port.CellsDrop(out, 0)
+	if (int32(len(ctmV)) != 6) || ((w <= 0) || (h <= 0)) {
+		return 0
+	}
+	var a int32 = ctmV[0]
+	var d int32 = ctmV[3]
+	if ((ctmV[1] != 0) || (ctmV[2] != 0)) || ((a <= 0) || (d <= 0)) {
+		return 0
+	}
+	var mx int64 = int64(w) * int64(8)
+	var my int64 = int64(h) * int64(8)
+	var x0 int64 = int64(0) - mx
+	var y0 int64 = int64(0) - my
+	var x1 int64 = (int64(w) * int64(16)) + mx
+	var y1 int64 = (int64(h) * int64(16)) + my
+	port.CellsPush(out, vectorpath.VpDiv((x0-int64(ctmV[4]))*int64(65536), int64(a)))
+	port.CellsPush(out, vectorpath.VpDiv((y0-int64(ctmV[5]))*int64(65536), int64(d)))
+	port.CellsPush(out, vectorpath.VpDiv((x1-int64(ctmV[4]))*int64(65536), int64(a)))
+	port.CellsPush(out, vectorpath.VpDiv((y1-int64(ctmV[5]))*int64(65536), int64(d)))
+	var k int32 = 0
+	for k < 4 {
+		if port.CellsAt(out, k) == vectorpath.VpError() {
+			port.CellsDrop(out, 0)
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func fcGraphBudget(source *port.Cells, tail *port.Cells, at int32, size int32, faces [][]byte, bgbase int32, owner int32, ctm *port.Cells, w int32, h int32, export int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+	// B19: one url() filter. A graph of size 0 is a filter that disables
+	// rendering (Filter Effects 1 §8, §9.3); a source the raster island
+	// refuses keeps its unfiltered paint.
+	if size == 0 {
+		return 1
+	}
+	if filtergraph.FqNative(source, tail, at, owner, out) == 1 {
+		return 1
+	}
+	var pixels *port.Cells = port.NewCells()
+	var geometry *port.Cells = port.NewCells()
+	var canvas *port.Cells = port.NewCells()
+	var framedStatus int32 = fcCanvas(ctm, w, h, canvas)
+	var status int32 = filtergraph.FqRun(source, tail, at, faces, data, rows, bgbase, ctm, canvas, pixels, geometry, limitBudget)
+	if (status == 0) || (framedStatus < 0) {
+		return 1
+	}
+	if status < 0 {
+		fcCopy(source, 0, port.CellsLen(source), out)
+		return 1
+	}
+	// D1401: a graph SVG can say itself is also carried for SVG output:
+	// 53 [size graph source...] before the lowered paint and 54 after it;
+	// every other consumer draws what is between them.
+	if (export == 1) && (svgfilter.SfExportable(tail, at) == 1) {
+		port.CellsPush(out, 53)
+		port.CellsPush(out, 1+size+port.CellsLen(source))
+		port.CellsPush(out, size)
+		fcCopy(tail, at, at+size, out)
+		fcCopy(source, 0, port.CellsLen(source), out)
+	}
+	var id int32 = fcRgbaImage(pixels, data, rows)
+	var scale *port.Cells = port.NewCells()
+	var linear int32 = int32((int64(96) * int64(65536)) / int64(port.CellsAt(geometry, 4)))
+	port.CellsPush(scale, linear)
+	port.CellsPush(scale, 0)
+	port.CellsPush(scale, 0)
+	port.CellsPush(scale, linear)
+	port.CellsPush(scale, 0)
+	port.CellsPush(scale, 0)
+	displaylist.DlPutOwner(out, -1)
+	displaylist.DlPutTransform(out, scale)
+	// Inset by one layout unit (1/64 island pixel) a side: a rasterizer
+	// that rounds an image's far edge outward (Poppler's Splash adds a
+	// pixel) then maps the island 1:1 rather than stretching it by one.
+	displaylist.DlPutImage(out, id, (port.CellsAt(geometry, 0)*64)+1, (port.CellsAt(geometry, 1)*64)+1, (port.CellsAt(geometry, 2)*64)-2, (port.CellsAt(geometry, 3)*64)-2)
+	displaylist.DlPutUntransform(out)
+	displaylist.DlPutOwner(out, owner)
+	displaylist.DlPutTextMode(out, 3)
+	if fcText(source, 0, owner, 0, data, rows, out) < 0 {
+		return -1
+	}
+	displaylist.DlPutUntextMode(out)
+	displaylist.DlPutOwner(out, fcOwner(source, owner))
+	if (export == 1) && (svgfilter.SfExportable(tail, at) == 1) {
+		port.CellsPush(out, 54)
+		port.CellsPush(out, 0)
+	}
+	return 1
+}
+
 func fcBackdropStep(pixels *port.Cells, program *port.Cells, at int32, end int32, faces [][]byte, bgbase int32, x int32, y int32, w int32, h int32, data *port.Cells, rows *port.Cells, next *port.Cells, budget *port.Cells) int32 {
 	programV := program.V
 	var kind int32 = programV[at]
@@ -771,13 +869,27 @@ func fcBackdropBudget(source *port.Cells, at int32, next int32, faces [][]byte, 
 	var pixels *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var program *port.Cells = port.NewCells()
+	var tail *port.Cells = port.NewCells()
 	var i int32 = 0
+	var graph int32 = 0
+	var graphs int32 = 0
 	var pw int32 = right - left
 	var ph int32 = bottom - top
 	if backdroptape.BtCapture(out, faces, data, rows, bgbase, left, top, pw, ph, pixels, budget) < 0 {
 		return -1
 	}
 	fcCopy(source, at+7, at+7+(count*5), program)
+	var k int32 = 0
+	for k < count {
+		if port.CellsAt(program, k*5) == 10 {
+			graphs += port.CellsAt(program, (k*5)+1)
+		}
+		k += 1
+	}
+	if (graphs < 0) || ((at + 7 + (count * 5) + graphs) > next) {
+		return -1
+	}
+	fcCopy(source, at+7+(count*5), at+7+(count*5)+graphs, tail)
 	for i < count {
 		var filtered *port.Cells = port.NewCells()
 		var kind int32 = port.CellsAt(program, i*5)
@@ -793,14 +905,34 @@ func fcBackdropBudget(source *port.Cells, at int32, next int32, faces [][]byte, 
 				}
 			}
 		}
-		if fcBackdropStep(pixels, program, i*5, end*5, faces, bgbase, left, top, pw, ph, data, rows, filtered, budget) < 0 {
+		if kind == 10 {
+			var size int32 = port.CellsAt(program, (i*5)+1)
+			var input *port.Cells = port.NewCells()
+			var output *port.Cells = port.NewCells()
+			var identity *port.Cells = port.NewCells()
+			// D1401: a url() graph over the backdrop, its island at 96 dpi.
+			if (size < 0) || ((graph + size) > port.CellsLen(tail)) {
+				return -1
+			}
+			fcIdentity(identity)
+			displaylist.DlPutImage(input, fcRgbaImage(pixels, data, rows), left*64, top*64, pw*64, ph*64)
+			if size == 0 {
+				fcCopy(input, 0, port.CellsLen(input), output)
+			} else if fcGraphBudget(input, tail, graph, size, faces, bgbase, -1, identity, 0, 0, 0, data, rows, output, budget) < 0 {
+				return -1
+			}
+			if rasterdl.RdlRender(output, faces, data, rows, bgbase, 96, pw, ph, left, top, filtered, budget) < 0 {
+				return -1
+			}
+			graph += size
+		} else if fcBackdropStep(pixels, program, i*5, end*5, faces, bgbase, left, top, pw, ph, data, rows, filtered, budget) < 0 {
 			return -1
 		}
 		port.CellsDrop(pixels, 0)
 		fcCopy(filtered, 0, port.CellsLen(filtered), pixels)
 		i = end
 	}
-	fcCopy(source, at+7+(count*5), next, path)
+	fcCopy(source, at+7+(count*5)+graphs, next, path)
 	var id int32 = fcRgbaImage(pixels, data, rows)
 	displaylist.DlPutOwner(out, -1)
 	displaylist.DlPutClip(out, 0, path)
@@ -810,86 +942,78 @@ func fcBackdropBudget(source *port.Cells, at int32, next int32, faces [][]byte, 
 	return 1
 }
 
-func fcCanvas(ctm *port.Cells, w int32, h int32, out *port.Cells) int32 {
-	ctmV := ctm.V
-	// B19: the page or picture box (w h layout units) in the user space
-	// under `ctm`, half its size again on every side, 1/1024 px; only for
-	// a scale-and-translate CTM, else none.
-	port.CellsDrop(out, 0)
-	if (int32(len(ctmV)) != 6) || ((w <= 0) || (h <= 0)) {
-		return 0
-	}
-	var a int32 = ctmV[0]
-	var d int32 = ctmV[3]
-	if ((ctmV[1] != 0) || (ctmV[2] != 0)) || ((a <= 0) || (d <= 0)) {
-		return 0
-	}
-	var mx int64 = int64(w) * int64(8)
-	var my int64 = int64(h) * int64(8)
-	var x0 int64 = int64(0) - mx
-	var y0 int64 = int64(0) - my
-	var x1 int64 = (int64(w) * int64(16)) + mx
-	var y1 int64 = (int64(h) * int64(16)) + my
-	port.CellsPush(out, vectorpath.VpDiv((x0-int64(ctmV[4]))*int64(65536), int64(a)))
-	port.CellsPush(out, vectorpath.VpDiv((y0-int64(ctmV[5]))*int64(65536), int64(d)))
-	port.CellsPush(out, vectorpath.VpDiv((x1-int64(ctmV[4]))*int64(65536), int64(a)))
-	port.CellsPush(out, vectorpath.VpDiv((y1-int64(ctmV[5]))*int64(65536), int64(d)))
-	var k int32 = 0
-	for k < 4 {
-		if port.CellsAt(out, k) == vectorpath.VpError() {
-			port.CellsDrop(out, 0)
-			return 0
+func fcGraphCollect(tail *port.Cells, program *port.Cells, count int32, tapes *port.Cells) int32 {
+	tailV := tail.V
+	programV := program.V
+	// D1401: every url() graph's embedded tapes (feImage, paint-server
+	// FillPaint/StrokePaint), [n tape...] each in `sf-tapes` order; -1 malformed.
+	var g int32 = 0
+	var f int32 = 0
+	for f < count {
+		if programV[f*5] == 10 {
+			var size int32 = programV[(f*5)+1]
+			if (size < 0) || ((g + size) > int32(len(tailV))) {
+				return -1
+			}
+			if size > 0 {
+				var graph *port.Cells = port.NewCells()
+				var offsets *port.Cells = port.NewCells()
+				var k int32 = 0
+				fcCopy(tail, g, g+size, graph)
+				if svgfilter.SfTapes(graph, 0, offsets) < 0 {
+					return -1
+				}
+				for k < port.CellsLen(offsets) {
+					var o int32 = port.CellsAt(offsets, k)
+					fcCopy(graph, o, o+1+port.CellsAt(graph, o), tapes)
+					k += 1
+				}
+			}
+			g += size
 		}
-		k += 1
+		f += 1
 	}
 	return 1
 }
 
-func fcGraphBudget(source *port.Cells, tail *port.Cells, at int32, size int32, faces [][]byte, bgbase int32, owner int32, ctm *port.Cells, w int32, h int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
-	// B19: one url() filter. A graph of size 0 is a filter that disables
-	// rendering (Filter Effects 1 §8, §9.3); a source the raster island
-	// refuses keeps its unfiltered paint.
-	if size == 0 {
-		return 1
+func fcGraphRebuild(tail *port.Cells, program *port.Cells, count int32, lowered *port.Cells, out *port.Cells) int32 {
+	programV := program.V
+	loweredV := lowered.V
+	// D1401: the graphs again with `lowered` (`fc-graph-collect`'s order)
+	// in place of their tapes; `program`'s sizes follow. -1 malformed.
+	var g int32 = 0
+	var f int32 = 0
+	var t int32 = 0
+	for f < count {
+		if programV[f*5] == 10 {
+			var size int32 = programV[(f*5)+1]
+			if size > 0 {
+				var graph *port.Cells = port.NewCells()
+				var offsets *port.Cells = port.NewCells()
+				var mine *port.Cells = port.NewCells()
+				var k int32 = 0
+				fcCopy(tail, g, g+size, graph)
+				if svgfilter.SfTapes(graph, 0, offsets) < 0 {
+					return -1
+				}
+				for k < port.CellsLen(offsets) {
+					if t >= int32(len(loweredV)) {
+						return -1
+					}
+					fcCopy(lowered, t, t+1+loweredV[t], mine)
+					t = t + 1 + loweredV[t]
+					k += 1
+				}
+				var grown int32 = svgfilter.SfRetape(graph, 0, mine, out)
+				if grown < 0 {
+					return -1
+				}
+				programV[(f*5)+1] = grown
+			}
+			g += size
+		}
+		f += 1
 	}
-	if filtergraph.FqNative(source, tail, at, owner, out) == 1 {
-		return 1
-	}
-	var pixels *port.Cells = port.NewCells()
-	var geometry *port.Cells = port.NewCells()
-	var canvas *port.Cells = port.NewCells()
-	var framedStatus int32 = fcCanvas(ctm, w, h, canvas)
-	var status int32 = filtergraph.FqRun(source, tail, at, faces, data, rows, bgbase, ctm, canvas, pixels, geometry, limitBudget)
-	if (status == 0) || (framedStatus < 0) {
-		return 1
-	}
-	if status < 0 {
-		fcCopy(source, 0, port.CellsLen(source), out)
-		return 1
-	}
-	var id int32 = fcRgbaImage(pixels, data, rows)
-	var scale *port.Cells = port.NewCells()
-	var linear int32 = int32((int64(96) * int64(65536)) / int64(port.CellsAt(geometry, 4)))
-	port.CellsPush(scale, linear)
-	port.CellsPush(scale, 0)
-	port.CellsPush(scale, 0)
-	port.CellsPush(scale, linear)
-	port.CellsPush(scale, 0)
-	port.CellsPush(scale, 0)
-	displaylist.DlPutOwner(out, -1)
-	displaylist.DlPutTransform(out, scale)
-	// Inset by one layout unit (1/64 island pixel) a side: a rasterizer
-	// that rounds an image's far edge outward (Poppler's Splash adds a
-	// pixel) then maps the island 1:1 rather than stretching it by one.
-	displaylist.DlPutImage(out, id, (port.CellsAt(geometry, 0)*64)+1, (port.CellsAt(geometry, 1)*64)+1, (port.CellsAt(geometry, 2)*64)-2, (port.CellsAt(geometry, 3)*64)-2)
-	displaylist.DlPutUntransform(out)
-	displaylist.DlPutOwner(out, owner)
-	displaylist.DlPutTextMode(out, 3)
-	if fcText(source, 0, owner, 0, data, rows, out) < 0 {
-		return -1
-	}
-	displaylist.DlPutUntextMode(out)
-	displaylist.DlPutOwner(out, fcOwner(source, owner))
 	return 1
 }
 
@@ -951,9 +1075,31 @@ func fcTapeBudget(source *port.Cells, faces [][]byte, w int32, h int32, depth in
 				return -1
 			}
 			fcCopy(source, p+3, p+3+(count*5), program)
-			fcCopy(source, p+3+(count*5), next, tail)
 			fcCopy(source, next, stop, child)
 			fcCopy(mats, port.CellsLen(mats)-6, port.CellsLen(mats), here)
+			var graphs *port.Cells = port.NewCells()
+			fcCopy(source, p+3+(count*5), next, graphs)
+			var tapes *port.Cells = port.NewCells()
+			var lowered *port.Cells = port.NewCells()
+			var t int32 = 0
+			// D1401: a graph's tapes are lowered as the scope's content is.
+			if fcGraphCollect(graphs, program, count, tapes) < 0 {
+				return -1
+			}
+			for t < port.CellsLen(tapes) {
+				var one *port.Cells = port.NewCells()
+				var low *port.Cells = port.NewCells()
+				fcCopy(tapes, t+1, t+1+port.CellsAt(tapes, t), one)
+				if fcTapeBudget(one, faces, w, h, depth+1, bgbase, here, data, rows, low, limitBudget) < 0 {
+					return -1
+				}
+				port.CellsPush(lowered, port.CellsLen(low))
+				fcCopy(low, 0, port.CellsLen(low), lowered)
+				t = t + 1 + port.CellsAt(tapes, t)
+			}
+			if fcGraphRebuild(graphs, program, count, lowered, tail) < 0 {
+				return -1
+			}
 			if fcTapeBudget(child, faces, w, h, depth+1, bgbase, here, data, rows, current, limitBudget) < 0 {
 				return -1
 			}
@@ -965,7 +1111,7 @@ func fcTapeBudget(source *port.Cells, faces [][]byte, w int32, h int32, depth in
 					if (size < 0) || ((graph + size) > port.CellsLen(tail)) {
 						return -1
 					}
-					if fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, data, rows, result, limitBudget) < 0 {
+					if fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, data, rows, result, limitBudget) < 0 {
 						return -1
 					}
 					graph += size

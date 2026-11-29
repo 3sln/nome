@@ -325,7 +325,9 @@ pub(crate) fn sg_use(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni
     let copied: i32 = crate::port::cells_len(referenced);
     return sg_use_target(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, x, y, uw, uh, vw, vh, computed, total, depth, tape, target_source, target, referenced, copied, rn, ra, rt);
 }
-pub(crate) fn sg_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, total: &mut crate::port::Cells, depth: i32, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sg_image_at(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, x: i32, y: i32, w0: i32, h0: i32, total: &mut crate::port::Cells, depth: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    // An <image> (or, D1401, a feImage's image href) at x y, w0 by h0
+    // (1/1024 px; negative is auto), its element's preserveAspectRatio.
     let edge: i32 = sf_edge(edges, source, el);
     if edge < 0 {
         return 1;
@@ -349,10 +351,8 @@ pub(crate) fn sg_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut u
     if sg_charge(active, crate::port::cells_len(child_asset)) == 0 {
         return 0;
     }
-    let x: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_x(), vw, 0);
-    let y: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_y(), vh, 0);
-    let mut w: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_width(), vw, -1);
-    let mut h: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_height(), vh, -1);
+    let mut w: i32 = w0;
+    let mut h: i32 = h0;
     let mut nw: i32 = crate::port::cells_at(child_asset, 2);
     let mut nh: i32 = crate::port::cells_at(child_asset, 3);
     let rw: i32 = crate::port::cells_at(child_asset, 4);
@@ -449,6 +449,13 @@ pub(crate) fn sg_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut u
     dl_put_unclip(tape);
     dl_put_untransform(tape);
     return 1;
+}
+pub(crate) fn sg_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, total: &mut crate::port::Cells, depth: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    let x: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_x(), vw, 0);
+    let y: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_y(), vh, 0);
+    let w: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_width(), vw, -1);
+    let h: i32 = ss_length(styles, values, nodes, attrs, text, el, sn_height(), vh, -1);
+    return sg_image_at(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, x, y, w, h, total, depth, tape);
 }
 pub(crate) fn sg_paint_alpha(computed: &mut crate::port::Cells, slot: i32) -> i32 {
     let mut intrinsic: i32 = crate::port::cells_at(computed, slot + 5);
@@ -1138,7 +1145,7 @@ pub(crate) fn sg_body(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
             if sg_children(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, crate::port::cells_at(bases, 0), crate::port::cells_at(bases, 1), computed, fitted, depth, nested_content) == 0 {
                 return 0;
             }
-            sg_filter(nodes, attrs, text, styles, values, el, computed, crate::port::cells_at(bases, 0), crate::port::cells_at(bases, 1), nested_content);
+            sg_filter(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, crate::port::cells_at(bases, 0), crate::port::cells_at(bases, 1), fitted, depth, nested_content);
             if sg_effects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, crate::port::cells_at(bases, 0), crate::port::cells_at(bases, 1), vp_local_tolerance(fitted, 16), depth, nested_content, nested_effects) == 0 {
                 return 0;
             }
@@ -1279,7 +1286,114 @@ pub(crate) fn sg_body(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
     }
     return 1;
 }
-pub(crate) fn sg_filter(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, computed: &mut crate::port::Cells, vw: i32, vh: i32, mut content: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sg_fe_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, fe: i32, vw: i32, vh: i32, sx: i32, sy: i32, sw: i32, sh: i32, total: &mut crate::port::Cells, depth: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    // D1401, Filter Effects 1 §9.15: an element href is drawn as a <use> would
+    // draw it, the subregion's x and y its own (as a <use>'s x and y move its
+    // content); any other href as an <image> filling the subregion with its
+    // preserveAspectRatio. Either is sampled smoothly (§9.15 recommends
+    // bilinear) unless image-rendering asks for pixels. 0 when nothing was drawn.
+    let href: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut sampling: i32 = 2;
+    if sd_attr(nodes, attrs, text, fe, sn_href(), 0, href) == 0 {
+        sd_attr(nodes, attrs, text, fe, sn_href(), 1, href);
+    }
+    if ((href).len() as i32) == 0 {
+        return 0;
+    }
+    ss_source_compute(nodes, styles, values, fe, own);
+    if (crate::port::cells_len(own) > 56) && (crate::port::cells_at(own, 56) == 1) {
+        sampling = 1;
+    }
+    ir_push(tape, sampling);
+    if crate::port::blob_u8(&(href)[..], 0) != 35 {
+        if sg_image_at(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, fe, sx, sy, sw, sh, total, depth, tape) == 0 {
+            return 0;
+        }
+        ir_pop(tape);
+        return 1;
+    }
+    let target: i32 = gr_find(nodes, attrs, text, &(href)[..]);
+    let mark: i32 = crate::port::cells_len(active);
+    let translation: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let moved: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if target < 0 {
+        return 0;
+    }
+    if sg_reference(active, source, target) == 0 {
+        return 0;
+    }
+    sv_matrix(translation, 65536, 0, 0, 65536, sx, sy);
+    if vp_compose(total, translation, moved) == 0 {
+        return 0;
+    }
+    crate::port::cells_push(active, source);
+    crate::port::cells_push(active, target);
+    dl_put_transform(tape, translation);
+    if sg_walk(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, target, vw, vh, own, moved, depth + 1, tape) == 0 {
+        crate::port::cells_drop(active, mark);
+        return 0;
+    }
+    dl_put_untransform(tape);
+    ir_pop(tape);
+    crate::port::cells_drop(active, mark);
+    return 1;
+}
+pub(crate) fn sg_server_region(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, key: i32, vw: i32, vh: i32, reference: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, computed: &mut crate::port::Cells, total: &mut crate::port::Cells, depth: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    // D1401, §9.2 FillPaint/StrokePaint: the paint server `key` filling the
+    // filter region, its objectBoundingBox the filtered element's (`reference`).
+    let region: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gradient: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sg_rect(region, x, y, w, h, 0, 0, 16);
+    if gr_resolve(nodes, attrs, text, styles, values, key, vw, vh, reference, gradient) == 1 {
+        crate::port::cells_push(tape, 17);
+        crate::port::cells_push(tape, 2 + crate::port::cells_len(region) + crate::port::cells_len(gradient));
+        crate::port::cells_push(tape, 0);
+        crate::port::cells_push(tape, crate::port::cells_len(region));
+        sa_copy(region, 0, crate::port::cells_len(region), tape);
+        sa_copy(gradient, 0, crate::port::cells_len(gradient), tape);
+        return 1;
+    }
+    return sg_pattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, key, vw, vh, reference, region, computed, &mut crate::port::Cells::new(), total, 0, depth, tape);
+}
+pub(crate) fn sg_filter_tapes(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, vw: i32, vh: i32, r: &mut crate::port::Cells, fill_key: i32, stroke_key: i32, reference: &mut crate::port::Cells, computed: &mut crate::port::Cells, total: &mut crate::port::Cells, depth: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // D1401: the resolved graph `r` appended to `out` with its feImage and
+    // paint-server tapes drawn (`sf-tapes` order); -1 when malformed.
+    let tapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut q: i32 = sf_head();
+    let mut i: i32 = 0;
+    let n: i32 = crate::port::cells_at(r, 7);
+    while i < n {
+        if (crate::port::cells_at(r, q) == 0) && (crate::port::cells_at(r, q + 8) >= 2) {
+            let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            if sg_fe_image(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, crate::port::cells_at(r, q + sf_fixed()), vw, vh, crate::port::cells_at(r, q + 3), crate::port::cells_at(r, q + 4), crate::port::cells_at(r, q + 5), crate::port::cells_at(r, q + 6), total, depth, one) == 0 {
+                crate::port::cells_drop(one, 0);
+            }
+            crate::port::cells_push(tapes, crate::port::cells_len(one));
+            sa_copy(one, 0, crate::port::cells_len(one), tapes);
+        }
+        q += sf_prim_size(r, q);
+        i += 1;
+    }
+    let mut k: i32 = 0;
+    while k < 2 {
+        if crate::port::cells_at(r, 5 + k) == 1 {
+            let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut key: i32 = fill_key;
+            if k == 1 {
+                key = stroke_key;
+            }
+            if sg_server_region(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, key, vw, vh, reference, crate::port::cells_at(r, 1), crate::port::cells_at(r, 2), crate::port::cells_at(r, 3), crate::port::cells_at(r, 4), computed, total, depth, one) == 0 {
+                crate::port::cells_drop(one, 0);
+            }
+            crate::port::cells_push(tapes, crate::port::cells_len(one));
+            sa_copy(one, 0, crate::port::cells_len(one), tapes);
+        }
+        k += 1;
+    }
+    return sf_retape(r, 0, tapes, out);
+}
+pub(crate) fn sg_filter(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, computed: &mut crate::port::Cells, vw: i32, vh: i32, total: &mut crate::port::Cells, depth: i32, mut content: &mut crate::port::Cells) -> i32 {
     if (crate::port::cells_len(computed) <= 57) || (crate::port::cells_at(computed, 57) <= 0) {
         return 0;
     }
@@ -1309,19 +1423,39 @@ pub(crate) fn sg_filter(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     if fv_graphs(program) > 0 {
         let geometry: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let r#box: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let reference: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut q: i32 = 0;
         let mut fill: i32 = crate::port::cells_at(computed, 1);
         let mut stroke: i32 = crate::port::cells_at(computed, 2);
+        let mut fill_key: i32 = 0;
+        let mut stroke_key: i32 = 0;
         if fill == ss_current() {
             fill = crate::port::cells_at(computed, 0);
         }
         if stroke == ss_current() {
             stroke = crate::port::cells_at(computed, 0);
         }
+        // D1401: a paint server is 1, its tape drawn after resolution.
         if fill > 0 {
-            fill = 0;
+            if sg_server(nodes, attrs, text, styles, values, fill) == 1 {
+                fill_key = fill;
+                fill = 1;
+            } else {
+                fill = sg_fallback(styles, values, fill, crate::port::cells_at(computed, 0));
+            }
         }
         if stroke > 0 {
+            if sg_server(nodes, attrs, text, styles, values, stroke) == 1 {
+                stroke_key = stroke;
+                stroke = 1;
+            } else {
+                stroke = sg_fallback(styles, values, stroke, crate::port::cells_at(computed, 0));
+            }
+        }
+        if (fill > 0) && (fill_key == 0) {
+            fill = 0;
+        }
+        if (stroke > 0) && (stroke_key == 0) {
             stroke = 0;
         }
         sg_shape(styles, values, nodes, attrs, text, el, vw, vh, 16, geometry);
@@ -1344,24 +1478,29 @@ pub(crate) fn sg_filter(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
             crate::port::cells_push(r#box, 0);
             crate::port::cells_push(r#box, 0);
         }
+        if crate::port::cells_len(geometry) > 0 {
+            sa_copy(geometry, 0, crate::port::cells_len(geometry), reference);
+        } else {
+            sg_rect(reference, crate::port::cells_at(r#box, 0), crate::port::cells_at(r#box, 1), crate::port::cells_at(r#box, 2) - crate::port::cells_at(r#box, 0), crate::port::cells_at(r#box, 3) - crate::port::cells_at(r#box, 1), 0, 0, 16);
+        }
         while q < crate::port::cells_len(program) {
             if crate::port::cells_at(program, q) == 10 {
-                let reference: &mut Vec<u8> = &mut Vec::<u8>::new();
+                let reference_name: &mut Vec<u8> = &mut Vec::<u8>::new();
                 let u: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let mut k: i32 = crate::port::cells_at(program, q + 1);
                 let mut start: i32 = 4;
                 while k < crate::port::cells_at(program, q + 2) {
-                    crate::port::bytes_push(reference, crate::port::blob_u8(&(raw)[..], k));
+                    crate::port::bytes_push(reference_name, crate::port::blob_u8(&(raw)[..], k));
                     k += 1;
                 }
-                while (start < ((reference).len() as i32)) && ((sd_white(crate::port::blob_u8(&(reference)[..], start)) == 1) || ((crate::port::blob_u8(&(reference)[..], start) == 34) || (crate::port::blob_u8(&(reference)[..], start) == 39))) {
+                while (start < ((reference_name).len() as i32)) && ((sd_white(crate::port::blob_u8(&(reference_name)[..], start)) == 1) || ((crate::port::blob_u8(&(reference_name)[..], start) == 34) || (crate::port::blob_u8(&(reference_name)[..], start) == 39))) {
                     start += 1;
                 }
-                if (start >= ((reference).len() as i32)) || (crate::port::blob_u8(&(reference)[..], start) != 35) {
+                if (start >= ((reference_name).len() as i32)) || (crate::port::blob_u8(&(reference_name)[..], start) != 35) {
                     return 0;
                 }
-                let target: i32 = gr_find(nodes, attrs, text, &(reference)[..]);
+                let target: i32 = gr_find(nodes, attrs, text, &(reference_name)[..]);
                 if target < 0 {
                     return 0;
                 }
@@ -1377,8 +1516,17 @@ pub(crate) fn sg_filter(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
                         return 0;
                     }
                     if status == 1 {
-                        crate::port::cells_set(program, q + 1, crate::port::cells_len(r));
-                        sa_copy(r, 0, crate::port::cells_len(r), tail);
+                        if fill == 1 {
+                            crate::port::cells_push(r, 0);
+                        }
+                        if stroke == 1 {
+                            crate::port::cells_push(r, 0);
+                        }
+                        let size: i32 = sg_filter_tapes(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, vw, vh, r, fill_key, stroke_key, reference, computed, total, depth, tail);
+                        if size < 0 {
+                            return 0;
+                        }
+                        crate::port::cells_set(program, q + 1, size);
                     }
                 }
             }
@@ -1577,7 +1725,7 @@ pub(crate) fn sg_walk(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
         return 0;
     }
     if sg_name(nodes, text, el, sn_svg()) == 0 {
-        sg_filter(nodes, attrs, text, styles, values, el, computed, vw, vh, content);
+        sg_filter(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, vw, vh, total, depth, content);
     }
     if sg_name(nodes, text, el, sn_svg()) == 1 {
         sa_copy(content, 0, crate::port::cells_len(content), effect);
@@ -1672,7 +1820,7 @@ pub(crate) fn sg_root(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
         crate::port::cells_drop(tape, 0);
         return 0;
     }
-    sg_filter(nodes, attrs, text, styles, values, root, computed, crate::port::cells_at(bases, 0), crate::port::cells_at(bases, 1), root_content);
+    sg_filter(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, crate::port::cells_at(bases, 0), crate::port::cells_at(bases, 1), fitted, depth, root_content);
     if sg_effects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, crate::port::cells_at(bases, 0), crate::port::cells_at(bases, 1), 16, depth, root_content, root_effects) == 0 {
         return 0;
     }

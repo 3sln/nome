@@ -1,0 +1,41 @@
+D1401 inventory. Go driver-go from main e56d072f (before) and from this change
+(after), byte-compared over every tracked test/**/*.html, 200 small documents,
+books 3 and 12 and 100 SVG invoices (1497 inputs).
+
+inputs 1497 changed 28
+
+Every change is the unused unfiltered Forms dropped (si-drop-unused): an SVG
+element under a CSS filter function (the filterinput cases,
+filter-color-register) was lowered into variants, and its unfiltered SVG Form
+and filter-group Form stayed in the file unreferenced. Per input: (bytes,
+/Subtype /Form count, raster digest) before and after; Poppler's 96 dpi raster
+is identical and qpdf --check is clean on both sides.
+
+  test/acceptance/filter-color-register.html (19451, 9, '625abf251507') (18582, 7, '625abf251507') RASTER-SAME
+  test/acceptance/filterinput/case-01.html (11908, 4, '370e6bb701ac') (11088, 2, '370e6bb701ac') RASTER-SAME
+  test/acceptance/filterinput/case-03.html (11918, 4, '0d428bf6eb5f') (11098, 2, '0d428bf6eb5f') RASTER-SAME
+  test/acceptance/filterinput/case-05.html (11918, 4, 'a7b3b74699fc') (11098, 2, 'a7b3b74699fc') RASTER-SAME
+  test/acceptance/filterinput/case-07.html (11918, 4, 'a7b3b74699fc') (11098, 2, 'a7b3b74699fc') RASTER-SAME
+  test/acceptance/filterinput/case-09.html (11908, 4, '370e6bb701ac') (11088, 2, '370e6bb701ac') RASTER-SAME
+  test/acceptance/filterinput/case-11.html (11916, 4, 'f8f4186ea38f') (11096, 2, 'f8f4186ea38f') RASTER-SAME
+  test/acceptance/filterinput/case-13.html (11915, 4, 'f04f5a5e3747') (11095, 2, 'f04f5a5e3747') RASTER-SAME
+  test/acceptance/filterinput/case-15.html (11915, 4, 'f04f5a5e3747') (11095, 2, 'f04f5a5e3747') RASTER-SAME
+  test/acceptance/filterinput/case-17.html (11918, 4, 'a7b3b74699fc') (11098, 2, 'a7b3b74699fc') RASTER-SAME
+  test/acceptance/filterinput/case-19.html (11918, 4, '0d428bf6eb5f') (11098, 2, '0d428bf6eb5f') RASTER-SAME
+  test/acceptance/filterinput/case-21.html (11908, 4, '370e6bb701ac') (11088, 2, '370e6bb701ac') RASTER-SAME
+  test/acceptance/filterinput/case-23.html (11909, 4, '6d6769e6e7c8') (11089, 2, '6d6769e6e7c8') RASTER-SAME
+  test/acceptance/filterinput/case-25.html (11908, 4, '370e6bb701ac') (11088, 2, '370e6bb701ac') RASTER-SAME
+  test/acceptance/filterinput/case-27.html (11897, 4, 'befe95d9cfde') (11077, 2, 'befe95d9cfde') RASTER-SAME
+  test/acceptance/filterinput/case-29.html (11918, 4, '62cc27113921') (11098, 2, '62cc27113921') RASTER-SAME
+  test/acceptance/filterinput/case-31.html (11918, 4, '62cc27113921') (11098, 2, '62cc27113921') RASTER-SAME
+  test/acceptance/filterinput/case-33.html (11891, 4, 'cdd49c7353c2') (11071, 2, 'cdd49c7353c2') RASTER-SAME
+  test/acceptance/filterinput/case-35.html (11911, 4, '51c576bd2e2f') (11091, 2, '51c576bd2e2f') RASTER-SAME
+  test/acceptance/filterinput/case-37.html (11908, 4, '370e6bb701ac') (11088, 2, '370e6bb701ac') RASTER-SAME
+  test/acceptance/filterinput/case-39.html (11909, 4, '5ac19e27f595') (11089, 2, '5ac19e27f595') RASTER-SAME
+  test/acceptance/filterinput/case-41.html (11897, 4, 'befe95d9cfde') (11077, 2, 'befe95d9cfde') RASTER-SAME
+  test/acceptance/filterinput/case-43.html (11911, 4, 'aed33fabbe0c') (11091, 2, 'aed33fabbe0c') RASTER-SAME
+  test/acceptance/filterinput/case-45.html (11908, 4, '370e6bb701ac') (11088, 2, '370e6bb701ac') RASTER-SAME
+  test/acceptance/filterinput/case-47.html (11904, 4, '52ccff010051') (11084, 2, '52ccff010051') RASTER-SAME
+  test/acceptance/filterinput/case-78.html (12274, 4, 'c3b47902ab9a') (11320, 2, 'c3b47902ab9a') RASTER-SAME
+  test/acceptance/filterinput/case-85.html (12314, 5, '153f4cfb99ca') (11495, 3, '153f4cfb99ca') RASTER-SAME
+  test/acceptance/filterinput/case-86.html (13027, 7, 'e5012fd8e43d') (12218, 5, 'e5012fd8e43d') RASTER-SAME

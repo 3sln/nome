@@ -302,7 +302,9 @@ public final class Svgpaint {
         int copied = nome.Port.cellsLen(referenced);
         return sgUseTarget(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, x, y, uw, uh, vw, vh, computed, total, depth, tape, targetSource, target, referenced, copied, rn, ra, rt);
     }
-    public static int sgImage(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells total, int depth, nome.Port.Cells tape) {
+    public static int sgImageAt(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int x, int y, int w0, int h0, nome.Port.Cells total, int depth, nome.Port.Cells tape) {
+        // An <image> (or, D1401, a feImage's image href) at x y, w0 by h0
+        // (1/1024 px; negative is auto), its element's preserveAspectRatio.
         int edge = Svgref.sfEdge(edges, source, el);
         if (edge < 0) {
             return 1;
@@ -326,10 +328,8 @@ public final class Svgpaint {
         if (sgCharge(active, nome.Port.cellsLen(childAsset)) == 0) {
             return 0;
         }
-        int x = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snX(), vw, 0);
-        int y = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snY(), vh, 0);
-        int w = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snWidth(), vw, -1);
-        int h = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snHeight(), vh, -1);
+        int w = w0;
+        int h = h0;
         int nw = nome.Port.cellsAt(childAsset, 2);
         int nh = nome.Port.cellsAt(childAsset, 3);
         int rw = nome.Port.cellsAt(childAsset, 4);
@@ -426,6 +426,13 @@ public final class Svgpaint {
         Displaylist.dlPutUnclip(tape);
         Displaylist.dlPutUntransform(tape);
         return 1;
+    }
+    public static int sgImage(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells total, int depth, nome.Port.Cells tape) {
+        int x = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snX(), vw, 0);
+        int y = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snY(), vh, 0);
+        int w = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snWidth(), vw, -1);
+        int h = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snHeight(), vh, -1);
+        return sgImageAt(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, x, y, w, h, total, depth, tape);
     }
     public static int sgPaintAlpha(nome.Port.Cells computed, int slot) {
         int intrinsic = nome.Port.cellsAt(computed, slot + 5);
@@ -1115,7 +1122,7 @@ public final class Svgpaint {
                 if (sgChildren(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), computed, fitted, depth, nestedContent) == 0) {
                     return 0;
                 }
-                sgFilter(nodes, attrs, text, styles, values, el, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), nestedContent);
+                sgFilter(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), fitted, depth, nestedContent);
                 if (sgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), Vectorpath.vpLocalTolerance(fitted, 16), depth, nestedContent, nestedEffects) == 0) {
                     return 0;
                 }
@@ -1256,7 +1263,114 @@ public final class Svgpaint {
         }
         return 1;
     }
-    public static int sgFilter(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells computed, int vw, int vh, nome.Port.Cells content) {
+    public static int sgFeImage(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int fe, int vw, int vh, int sx, int sy, int sw, int sh, nome.Port.Cells total, int depth, nome.Port.Cells tape) {
+        // D1401, Filter Effects 1 §9.15: an element href is drawn as a <use> would
+        // draw it, the subregion's x and y its own (as a <use>'s x and y move its
+        // content); any other href as an <image> filling the subregion with its
+        // preserveAspectRatio. Either is sampled smoothly (§9.15 recommends
+        // bilinear) unless image-rendering asks for pixels. 0 when nothing was drawn.
+        nome.Port.Bytes href = nome.Port.newBytes();
+        nome.Port.Cells own = nome.Port.newCells();
+        int sampling = 2;
+        if (Svgdata.sdAttr(nodes, attrs, text, fe, Svgdata.snHref(), 0, href) == 0) {
+            Svgdata.sdAttr(nodes, attrs, text, fe, Svgdata.snHref(), 1, href);
+        }
+        if (nome.Port.bytesLen(href) == 0) {
+            return 0;
+        }
+        Svgstyle.ssSourceCompute(nodes, styles, values, fe, own);
+        if ((nome.Port.cellsLen(own) > 56) && (nome.Port.cellsAt(own, 56) == 1)) {
+            sampling = 1;
+        }
+        Imagerender.irPush(tape, sampling);
+        if (nome.Port.blobU8(nome.Port.bytesBlob(href), 0) != 35) {
+            if (sgImageAt(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, fe, sx, sy, sw, sh, total, depth, tape) == 0) {
+                return 0;
+            }
+            Imagerender.irPop(tape);
+            return 1;
+        }
+        int target = Svggradient.grFind(nodes, attrs, text, nome.Port.bytesBlob(href));
+        int mark = nome.Port.cellsLen(active);
+        nome.Port.Cells translation = nome.Port.newCells();
+        nome.Port.Cells moved = nome.Port.newCells();
+        if (target < 0) {
+            return 0;
+        }
+        if (sgReference(active, source, target) == 0) {
+            return 0;
+        }
+        Svgparse.svMatrix(translation, 65536, 0, 0, 65536, sx, sy);
+        if (Vectorpath.vpCompose(total, translation, moved) == 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(active, source);
+        nome.Port.cellsPush(active, target);
+        Displaylist.dlPutTransform(tape, translation);
+        if (sgWalk(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, target, vw, vh, own, moved, depth + 1, tape) == 0) {
+            nome.Port.cellsDrop(active, mark);
+            return 0;
+        }
+        Displaylist.dlPutUntransform(tape);
+        Imagerender.irPop(tape);
+        nome.Port.cellsDrop(active, mark);
+        return 1;
+    }
+    public static int sgServerRegion(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int key, int vw, int vh, nome.Port.Cells reference, int x, int y, int w, int h, nome.Port.Cells computed, nome.Port.Cells total, int depth, nome.Port.Cells tape) {
+        // D1401, §9.2 FillPaint/StrokePaint: the paint server `key` filling the
+        // filter region, its objectBoundingBox the filtered element's (`reference`).
+        nome.Port.Cells region = nome.Port.newCells();
+        nome.Port.Cells gradient = nome.Port.newCells();
+        Svgshape.sgRect(region, x, y, w, h, 0, 0, 16);
+        if (Svggradient.grResolve(nodes, attrs, text, styles, values, key, vw, vh, reference, gradient) == 1) {
+            nome.Port.cellsPush(tape, 17);
+            nome.Port.cellsPush(tape, 2 + nome.Port.cellsLen(region) + nome.Port.cellsLen(gradient));
+            nome.Port.cellsPush(tape, 0);
+            nome.Port.cellsPush(tape, nome.Port.cellsLen(region));
+            Svgasset.saCopy(region, 0, nome.Port.cellsLen(region), tape);
+            Svgasset.saCopy(gradient, 0, nome.Port.cellsLen(gradient), tape);
+            return 1;
+        }
+        return sgPattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, key, vw, vh, reference, region, computed, nome.Port.newCells(), total, 0, depth, tape);
+    }
+    public static int sgFilterTapes(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells r, int fillKey, int strokeKey, nome.Port.Cells reference, nome.Port.Cells computed, nome.Port.Cells total, int depth, nome.Port.Cells out) {
+        // D1401: the resolved graph `r` appended to `out` with its feImage and
+        // paint-server tapes drawn (`sf-tapes` order); -1 when malformed.
+        nome.Port.Cells tapes = nome.Port.newCells();
+        int q = Svgfilter.sfHead();
+        int i = 0;
+        int n = nome.Port.cellsAt(r, 7);
+        while (i < n) {
+            if ((nome.Port.cellsAt(r, q) == 0) && (nome.Port.cellsAt(r, q + 8) >= 2)) {
+                nome.Port.Cells one = nome.Port.newCells();
+                if (sgFeImage(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, nome.Port.cellsAt(r, q + Svgfilter.sfFixed()), vw, vh, nome.Port.cellsAt(r, q + 3), nome.Port.cellsAt(r, q + 4), nome.Port.cellsAt(r, q + 5), nome.Port.cellsAt(r, q + 6), total, depth, one) == 0) {
+                    nome.Port.cellsDrop(one, 0);
+                }
+                nome.Port.cellsPush(tapes, nome.Port.cellsLen(one));
+                Svgasset.saCopy(one, 0, nome.Port.cellsLen(one), tapes);
+            }
+            q += Svgfilter.sfPrimSize(r, q);
+            i += 1;
+        }
+        int k = 0;
+        while (k < 2) {
+            if (nome.Port.cellsAt(r, 5 + k) == 1) {
+                nome.Port.Cells one = nome.Port.newCells();
+                int key = fillKey;
+                if (k == 1) {
+                    key = strokeKey;
+                }
+                if (sgServerRegion(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, key, vw, vh, reference, nome.Port.cellsAt(r, 1), nome.Port.cellsAt(r, 2), nome.Port.cellsAt(r, 3), nome.Port.cellsAt(r, 4), computed, total, depth, one) == 0) {
+                    nome.Port.cellsDrop(one, 0);
+                }
+                nome.Port.cellsPush(tapes, nome.Port.cellsLen(one));
+                Svgasset.saCopy(one, 0, nome.Port.cellsLen(one), tapes);
+            }
+            k += 1;
+        }
+        return Svgfilter.sfRetape(r, 0, tapes, out);
+    }
+    public static int sgFilter(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells computed, int vw, int vh, nome.Port.Cells total, int depth, nome.Port.Cells content) {
         if ((nome.Port.cellsLen(computed) <= 57) || (nome.Port.cellsAt(computed, 57) <= 0)) {
             return 0;
         }
@@ -1286,19 +1400,39 @@ public final class Svgpaint {
         if (Filtervalue.fvGraphs(program) > 0) {
             nome.Port.Cells geometry = nome.Port.newCells();
             nome.Port.Cells box = nome.Port.newCells();
+            nome.Port.Cells reference = nome.Port.newCells();
             int q = 0;
             int fill = nome.Port.cellsAt(computed, 1);
             int stroke = nome.Port.cellsAt(computed, 2);
+            int fillKey = 0;
+            int strokeKey = 0;
             if (fill == Svgstyle.ssCurrent()) {
                 fill = nome.Port.cellsAt(computed, 0);
             }
             if (stroke == Svgstyle.ssCurrent()) {
                 stroke = nome.Port.cellsAt(computed, 0);
             }
+            // D1401: a paint server is 1, its tape drawn after resolution.
             if (fill > 0) {
-                fill = 0;
+                if (sgServer(nodes, attrs, text, styles, values, fill) == 1) {
+                    fillKey = fill;
+                    fill = 1;
+                } else {
+                    fill = sgFallback(styles, values, fill, nome.Port.cellsAt(computed, 0));
+                }
             }
             if (stroke > 0) {
+                if (sgServer(nodes, attrs, text, styles, values, stroke) == 1) {
+                    strokeKey = stroke;
+                    stroke = 1;
+                } else {
+                    stroke = sgFallback(styles, values, stroke, nome.Port.cellsAt(computed, 0));
+                }
+            }
+            if ((fill > 0) && (fillKey == 0)) {
+                fill = 0;
+            }
+            if ((stroke > 0) && (strokeKey == 0)) {
                 stroke = 0;
             }
             sgShape(styles, values, nodes, attrs, text, el, vw, vh, 16, geometry);
@@ -1321,24 +1455,29 @@ public final class Svgpaint {
                 nome.Port.cellsPush(box, 0);
                 nome.Port.cellsPush(box, 0);
             }
+            if (nome.Port.cellsLen(geometry) > 0) {
+                Svgasset.saCopy(geometry, 0, nome.Port.cellsLen(geometry), reference);
+            } else {
+                Svgshape.sgRect(reference, nome.Port.cellsAt(box, 0), nome.Port.cellsAt(box, 1), nome.Port.cellsAt(box, 2) - nome.Port.cellsAt(box, 0), nome.Port.cellsAt(box, 3) - nome.Port.cellsAt(box, 1), 0, 0, 16);
+            }
             while (q < nome.Port.cellsLen(program)) {
                 if (nome.Port.cellsAt(program, q) == 10) {
-                    nome.Port.Bytes reference = nome.Port.newBytes();
+                    nome.Port.Bytes referenceName = nome.Port.newBytes();
                     nome.Port.Cells u = nome.Port.newCells();
                     nome.Port.Cells r = nome.Port.newCells();
                     int k = nome.Port.cellsAt(program, q + 1);
                     int start = 4;
                     while (k < nome.Port.cellsAt(program, q + 2)) {
-                        nome.Port.bytesPush(reference, nome.Port.blobU8(nome.Port.bytesBlob(raw), k));
+                        nome.Port.bytesPush(referenceName, nome.Port.blobU8(nome.Port.bytesBlob(raw), k));
                         k += 1;
                     }
-                    while ((start < nome.Port.bytesLen(reference)) && ((Svgdata.sdWhite(nome.Port.blobU8(nome.Port.bytesBlob(reference), start)) == 1) || ((nome.Port.blobU8(nome.Port.bytesBlob(reference), start) == 34) || (nome.Port.blobU8(nome.Port.bytesBlob(reference), start) == 39)))) {
+                    while ((start < nome.Port.bytesLen(referenceName)) && ((Svgdata.sdWhite(nome.Port.blobU8(nome.Port.bytesBlob(referenceName), start)) == 1) || ((nome.Port.blobU8(nome.Port.bytesBlob(referenceName), start) == 34) || (nome.Port.blobU8(nome.Port.bytesBlob(referenceName), start) == 39)))) {
                         start += 1;
                     }
-                    if ((start >= nome.Port.bytesLen(reference)) || (nome.Port.blobU8(nome.Port.bytesBlob(reference), start) != 35)) {
+                    if ((start >= nome.Port.bytesLen(referenceName)) || (nome.Port.blobU8(nome.Port.bytesBlob(referenceName), start) != 35)) {
                         return 0;
                     }
-                    int target = Svggradient.grFind(nodes, attrs, text, nome.Port.bytesBlob(reference));
+                    int target = Svggradient.grFind(nodes, attrs, text, nome.Port.bytesBlob(referenceName));
                     if (target < 0) {
                         return 0;
                     }
@@ -1354,8 +1493,17 @@ public final class Svgpaint {
                             return 0;
                         }
                         if (status == 1) {
-                            nome.Port.cellsSet(program, q + 1, nome.Port.cellsLen(r));
-                            Svgasset.saCopy(r, 0, nome.Port.cellsLen(r), tail);
+                            if (fill == 1) {
+                                nome.Port.cellsPush(r, 0);
+                            }
+                            if (stroke == 1) {
+                                nome.Port.cellsPush(r, 0);
+                            }
+                            int size = sgFilterTapes(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, vw, vh, r, fillKey, strokeKey, reference, computed, total, depth, tail);
+                            if (size < 0) {
+                                return 0;
+                            }
+                            nome.Port.cellsSet(program, q + 1, size);
                         }
                     }
                 }
@@ -1554,7 +1702,7 @@ public final class Svgpaint {
             return 0;
         }
         if (Svgshape.sgName(nodes, text, el, Svgdata.snSvg()) == 0) {
-            sgFilter(nodes, attrs, text, styles, values, el, computed, vw, vh, content);
+            sgFilter(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, vw, vh, total, depth, content);
         }
         if (Svgshape.sgName(nodes, text, el, Svgdata.snSvg()) == 1) {
             Svgasset.saCopy(content, 0, nome.Port.cellsLen(content), effect);
@@ -1649,7 +1797,7 @@ public final class Svgpaint {
             nome.Port.cellsDrop(tape, 0);
             return 0;
         }
-        sgFilter(nodes, attrs, text, styles, values, root, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), rootContent);
+        sgFilter(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), fitted, depth, rootContent);
         if (sgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), 16, depth, rootContent, rootEffects) == 0) {
             return 0;
         }

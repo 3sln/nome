@@ -557,6 +557,12 @@ pub(crate) fn sf_primitive(nodes: &mut crate::port::Cells, attrs: &mut crate::po
     if (kind != 4) && ((kind != 7) && (kind != 13)) {
         in2 = -7;
     }
+    // D1401: feImage keeps its element for the painter, which appends the
+    // referenced paint as a tape (`sf-tapes`); none is transparent black.
+    if kind == 0 {
+        crate::port::cells_push(params, el);
+        crate::port::cells_push(params, 0);
+    }
     if kind == 1 {
         crate::port::cells_push(params, sf_flood_color(computed));
         crate::port::cells_push(params, crate::port::cells_at(computed, 62));
@@ -1085,6 +1091,171 @@ pub fn sf_resolve(u: &mut crate::port::Cells, ux: i32, uy: i32, bx: i32, by: i32
             k += 1;
         }
         at = p + count;
+        i += 1;
+    }
+    return 1;
+}
+pub fn sf_tapes(g: &mut crate::port::Cells, at: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // D1401: the offset of each embedded tape's length cell in a resolved
+    // graph -- every feImage's, then the fill's and the stroke's -- and the
+    // graph's end; -1 when malformed.
+    crate::port::cells_drop(out, 0);
+    if (at < 0) || ((at + sf_head()) > crate::port::cells_len(g)) {
+        return -1;
+    }
+    if crate::port::cells_at(g, at) != sf_magic() {
+        return -1;
+    }
+    let n: i32 = crate::port::cells_at(g, at + 7);
+    let mut q: i32 = at + sf_head();
+    let mut i: i32 = 0;
+    if (n < 0) || (n > 256) {
+        return -1;
+    }
+    while i < n {
+        if (q + sf_fixed()) > crate::port::cells_len(g) {
+            return -1;
+        }
+        if (q + sf_prim_size(g, q)) > crate::port::cells_len(g) {
+            return -1;
+        }
+        if (crate::port::cells_at(g, q) == 0) && (crate::port::cells_at(g, q + 8) >= 2) {
+            let p: i32 = q + sf_fixed();
+            if (2 + crate::port::cells_at(g, p + 1)) != crate::port::cells_at(g, q + 8) {
+                return -1;
+            }
+            crate::port::cells_push(out, p + 1);
+        }
+        q += sf_prim_size(g, q);
+        i += 1;
+    }
+    let mut k: i32 = 0;
+    while k < 2 {
+        if crate::port::cells_at(g, at + 5 + k) == 1 {
+            if q >= crate::port::cells_len(g) {
+                return -1;
+            }
+            if (crate::port::cells_at(g, q) < 0) || ((q + 1 + crate::port::cells_at(g, q)) > crate::port::cells_len(g)) {
+                return -1;
+            }
+            crate::port::cells_push(out, q);
+            q = q + 1 + crate::port::cells_at(g, q);
+        }
+        k += 1;
+    }
+    return q;
+}
+pub fn sf_retape(g: &mut crate::port::Cells, at: i32, tapes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1401: the graph at `at` appended to `out` with its embedded tapes
+    // replaced, in `sf-tapes` order, by `tapes` ([n tape...] each); the
+    // new graph's size, -1 when malformed.
+    let offsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let end: i32 = sf_tapes(g, at, offsets);
+    let start: i32 = crate::port::cells_len(out);
+    let mut from: i32 = at;
+    let mut k: i32 = 0;
+    let mut t: i32 = 0;
+    if end < 0 {
+        return -1;
+    }
+    while k < crate::port::cells_len(offsets) {
+        let o: i32 = crate::port::cells_at(offsets, k);
+        let mut m: i32 = 0;
+        if t >= crate::port::cells_len(tapes) {
+            return -1;
+        }
+        let n: i32 = crate::port::cells_at(tapes, t);
+        if (n < 0) || ((t + 1 + n) > crate::port::cells_len(tapes)) {
+            return -1;
+        }
+        while from < o {
+            crate::port::cells_push(out, crate::port::cells_at(g, from));
+            from += 1;
+        }
+        crate::port::cells_push(out, n);
+        while m < n {
+            crate::port::cells_push(out, crate::port::cells_at(tapes, t + 1 + m));
+            m += 1;
+        }
+        from = o + 1 + crate::port::cells_at(g, o);
+        t = t + 1 + n;
+        k += 1;
+    }
+    while from < end {
+        crate::port::cells_push(out, crate::port::cells_at(g, from));
+        from += 1;
+    }
+    // The feImage counts: walk the copy and set each to 2 + n.
+    let count: i32 = crate::port::cells_at(out, start + 7);
+    let mut q: i32 = start + sf_head();
+    let mut i: i32 = 0;
+    while i < count {
+        if crate::port::cells_at(out, q) == 0 {
+            if crate::port::cells_at(out, q + 8) >= 2 {
+                crate::port::cells_set(out, q + 8, 2 + crate::port::cells_at(out, q + sf_fixed() + 1));
+            }
+        }
+        q += sf_prim_size(out, q);
+        i += 1;
+    }
+    return crate::port::cells_len(out) - start;
+}
+pub(crate) fn sf_export_input(code: i32) -> i32 {
+    if (code == -1) || ((code == -2) || (code == -7)) {
+        return 1;
+    }
+    if code >= 0 {
+        return 1;
+    }
+    return 0;
+}
+pub fn sf_exportable(g: &mut crate::port::Cells, at: i32) -> i32 {
+    // D1401: 1 when the resolved graph at `at` is SVG's own filter, primitive
+    // for primitive, so SVG output may write it as a <filter>: no tapes, no
+    // BackgroundImage/Alpha or FillPaint/StrokePaint input, every primitive
+    // one SVG renderers draw as the island does (not feImage, the lighting
+    // primitives, feConvolveMatrix -- whose kernel unit is the island pixel --
+    // nor `lighter`), turbulence only in user units about the user origin,
+    // displacement only with one scale.
+    let offsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut q: i32 = at + sf_head();
+    let mut i: i32 = 0;
+    if sf_tapes(g, at, offsets) < 0 {
+        return 0;
+    }
+    if crate::port::cells_len(offsets) > 0 {
+        return 0;
+    }
+    while i < crate::port::cells_at(g, at + 7) {
+        let kind: i32 = crate::port::cells_at(g, q);
+        let p: i32 = q + sf_fixed();
+        if (kind < 1) || (kind > 13) {
+            return 0;
+        }
+        if (sf_export_input(crate::port::cells_at(g, q + 1)) == 0) || (sf_export_input(crate::port::cells_at(g, q + 2)) == 0) {
+            return 0;
+        }
+        if kind == 5 {
+            let mut k: i32 = 0;
+            while k < crate::port::cells_at(g, p) {
+                if sf_export_input(crate::port::cells_at(g, p + 1 + k)) == 0 {
+                    return 0;
+                }
+                k += 1;
+            }
+        }
+        if (kind == 4) && (crate::port::cells_at(g, p) == 6) {
+            return 0;
+        }
+        if kind == 12 {
+            if ((crate::port::cells_at(g, p + 8) != 0) || ((crate::port::cells_at(g, p + 6) != 0) || (crate::port::cells_at(g, p + 7) != 0))) || (((crate::port::cells_at(g, p) < 0) || (crate::port::cells_at(g, p + 1) < 0)) || (crate::port::cells_at(g, p + 5) > 1)) {
+                return 0;
+            }
+        }
+        if (kind == 13) && (crate::port::cells_at(g, p) != crate::port::cells_at(g, p + 3)) {
+            return 0;
+        }
+        q += sf_prim_size(g, q);
         i += 1;
     }
     return 1;

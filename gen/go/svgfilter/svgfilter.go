@@ -588,6 +588,12 @@ func sfPrimitive(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles 
 	if (kind != 4) && ((kind != 7) && (kind != 13)) {
 		in2 = -7
 	}
+	// D1401: feImage keeps its element for the painter, which appends the
+	// referenced paint as a tape (`sf-tapes`); none is transparent black.
+	if kind == 0 {
+		port.CellsPush(params, el)
+		port.CellsPush(params, 0)
+	}
 	if kind == 1 {
 		port.CellsPush(params, sfFloodColor(computed))
 		port.CellsPush(params, port.CellsAt(computed, 62))
@@ -1125,6 +1131,179 @@ func SfResolve(u *port.Cells, ux int32, uy int32, bx int32, by int32, bw int32, 
 			k += 1
 		}
 		at = p + count
+		i += 1
+	}
+	return 1
+}
+
+func SfTapes(g *port.Cells, at int32, out *port.Cells) int32 {
+	gV := g.V
+	// D1401: the offset of each embedded tape's length cell in a resolved
+	// graph -- every feImage's, then the fill's and the stroke's -- and the
+	// graph's end; -1 when malformed.
+	port.CellsDrop(out, 0)
+	if (at < 0) || ((at + SfHead()) > int32(len(gV))) {
+		return -1
+	}
+	if gV[at] != SfMagic() {
+		return -1
+	}
+	var n int32 = gV[at+7]
+	var q int32 = at + SfHead()
+	var i int32 = 0
+	if (n < 0) || (n > 256) {
+		return -1
+	}
+	for i < n {
+		if (q + SfFixed()) > int32(len(gV)) {
+			return -1
+		}
+		if (q + SfPrimSize(g, q)) > int32(len(gV)) {
+			return -1
+		}
+		if (gV[q] == 0) && (gV[q+8] >= 2) {
+			var p int32 = q + SfFixed()
+			if (2 + gV[p+1]) != gV[q+8] {
+				return -1
+			}
+			port.CellsPush(out, p+1)
+		}
+		q += SfPrimSize(g, q)
+		i += 1
+	}
+	var k int32 = 0
+	for k < 2 {
+		if gV[at+5+k] == 1 {
+			if q >= int32(len(gV)) {
+				return -1
+			}
+			if (gV[q] < 0) || ((q + 1 + gV[q]) > int32(len(gV))) {
+				return -1
+			}
+			port.CellsPush(out, q)
+			q = q + 1 + gV[q]
+		}
+		k += 1
+	}
+	return q
+}
+
+func SfRetape(g *port.Cells, at int32, tapes *port.Cells, out *port.Cells) int32 {
+	gV := g.V
+	tapesV := tapes.V
+	// D1401: the graph at `at` appended to `out` with its embedded tapes
+	// replaced, in `sf-tapes` order, by `tapes` ([n tape...] each); the
+	// new graph's size, -1 when malformed.
+	var offsets *port.Cells = port.NewCells()
+	var end int32 = SfTapes(g, at, offsets)
+	var start int32 = port.CellsLen(out)
+	var from int32 = at
+	var k int32 = 0
+	var t int32 = 0
+	if end < 0 {
+		return -1
+	}
+	for k < port.CellsLen(offsets) {
+		var o int32 = port.CellsAt(offsets, k)
+		var m int32 = 0
+		if t >= int32(len(tapesV)) {
+			return -1
+		}
+		var n int32 = tapesV[t]
+		if (n < 0) || ((t + 1 + n) > int32(len(tapesV))) {
+			return -1
+		}
+		for from < o {
+			port.CellsPush(out, gV[from])
+			from += 1
+		}
+		port.CellsPush(out, n)
+		for m < n {
+			port.CellsPush(out, tapesV[t+1+m])
+			m += 1
+		}
+		from = o + 1 + gV[o]
+		t = t + 1 + n
+		k += 1
+	}
+	for from < end {
+		port.CellsPush(out, gV[from])
+		from += 1
+	}
+	// The feImage counts: walk the copy and set each to 2 + n.
+	var count int32 = port.CellsAt(out, start+7)
+	var q int32 = start + SfHead()
+	var i int32 = 0
+	for i < count {
+		if port.CellsAt(out, q) == 0 {
+			if port.CellsAt(out, q+8) >= 2 {
+				port.CellsSet(out, q+8, 2+port.CellsAt(out, q+SfFixed()+1))
+			}
+		}
+		q += SfPrimSize(out, q)
+		i += 1
+	}
+	return port.CellsLen(out) - start
+}
+
+func sfExportInput(code int32) int32 {
+	if (code == -1) || ((code == -2) || (code == -7)) {
+		return 1
+	}
+	if code >= 0 {
+		return 1
+	}
+	return 0
+}
+
+func SfExportable(g *port.Cells, at int32) int32 {
+	gV := g.V
+	// D1401: 1 when the resolved graph at `at` is SVG's own filter, primitive
+	// for primitive, so SVG output may write it as a <filter>: no tapes, no
+	// BackgroundImage/Alpha or FillPaint/StrokePaint input, every primitive
+	// one SVG renderers draw as the island does (not feImage, the lighting
+	// primitives, feConvolveMatrix -- whose kernel unit is the island pixel --
+	// nor `lighter`), turbulence only in user units about the user origin,
+	// displacement only with one scale.
+	var offsets *port.Cells = port.NewCells()
+	var q int32 = at + SfHead()
+	var i int32 = 0
+	if SfTapes(g, at, offsets) < 0 {
+		return 0
+	}
+	if port.CellsLen(offsets) > 0 {
+		return 0
+	}
+	for i < gV[at+7] {
+		var kind int32 = gV[q]
+		var p int32 = q + SfFixed()
+		if (kind < 1) || (kind > 13) {
+			return 0
+		}
+		if (sfExportInput(gV[q+1]) == 0) || (sfExportInput(gV[q+2]) == 0) {
+			return 0
+		}
+		if kind == 5 {
+			var k int32 = 0
+			for k < gV[p] {
+				if sfExportInput(gV[p+1+k]) == 0 {
+					return 0
+				}
+				k += 1
+			}
+		}
+		if (kind == 4) && (gV[p] == 6) {
+			return 0
+		}
+		if kind == 12 {
+			if ((gV[p+8] != 0) || ((gV[p+6] != 0) || (gV[p+7] != 0))) || (((gV[p] < 0) || (gV[p+1] < 0)) || (gV[p+5] > 1)) {
+				return 0
+			}
+		}
+		if (kind == 13) && (gV[p] != gV[p+3]) {
+			return 0
+		}
+		q += SfPrimSize(g, q)
 		i += 1
 	}
 	return 1

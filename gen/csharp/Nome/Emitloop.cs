@@ -960,6 +960,7 @@ public static class Emitloop {
         nome.Port.Cells pairs = nome.Port.NewCells();
         int gspan = Pdfdl.PdWidthSpan();
         nome.Port.Cells pkeys = nome.Port.NewCells();
+        nome.Port.Cells live = nome.Port.NewCells();
         int pcount = EpPageBgKeys(geo, pkeys);
         int pidbase = ((nome.Port.CellsLen(imgrows) / Pdfdl.PdImageStride()) - bgbase) - pcount;
         int pg = 0;
@@ -973,6 +974,7 @@ public static class Emitloop {
             nome.Port.CellsDrop(tape, 0);
             EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
             svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget);
+            Svgimage.SiPictureRefs(tape, 0, nome.Port.CellsLen(tape), bgbase, live);
             while (at < nome.Port.CellsLen(tape)) {
                 int op = Displaylist.DlOp(tape, at);
                 if (op == Displaylist.DlMaskPush()) {
@@ -1068,6 +1070,9 @@ public static class Emitloop {
                 nome.Port.CellsPush(psizes, bh);
             }
             pg += 1;
+        }
+        if (svg == 1) {
+            Svgimage.SiDropUnused(imgrows, imgbytes, bgbase, live, patterns, Pdfdl.PdPatternStride());
         }
         if (svg == 1) {
             int image = 0;

@@ -116,3 +116,72 @@ each fills the filtered element with a `<pattern>`, whose resolved Form
 (op 31) the island cannot rasterise, so the element keeps its unfiltered
 paint; the same graphs over a plain fill match. Twenty lighting and two
 radial `fr` cases joined `bb resvg`.
+
+## D1401: feImage, paint-server paints, pattern sources, backdrop url(), native `<filter>`
+
+**Tapes in a graph.** A resolved graph can now carry display-list tapes the
+island renders on its own grid: a feImage primitive's params are
+`[element n tape...]`, and a header fill or stroke cell of 1 (a paint server)
+means the server's tape follows the last primitive (`sf-tapes` lists them,
+`sf-retape` rewrites them). The SVG painter (`sg-filter`) draws them after
+resolution, `si-expand` expands them like the scope's content (groups to
+Forms, patterns to `dl-pattern-form`, embedded rasters to rows), and
+`fc-tape-budget` lowers them (nested filters, picture variants) before the
+island runs. HTML graphs (`fv-push-box`) have no painter: their feImage stays
+transparent.
+
+**feImage** (§9.15). An element href is drawn as a `<use>` would draw it
+(inheriting from the feImage), moved to the primitive subregion's x and y --
+resvg's 21 element-reference cases fix that: `with-x-y` moves by the given x,
+`link-to-an-element` and `on-group-with-child-outside-of-canvas` by the default
+subregion's origin, which is the filter region's. Any other href is bound as an
+`<image>`'s (`sr-image-like`: fetched through the resolver for an inline SVG,
+only `data:` for an image's SVG, secure static) and fills the subregion with
+its preserveAspectRatio. An image-rendering scope (45/46, now honoured by
+`rdl-walk`) makes the samples bilinear, §9.15's recommendation; resvg's
+`embedded-png` differs by 35,181 pixels under nearest sampling and 4 under
+bilinear. A self-reference, a reference loop through other filters, and a
+missing element are transparent black (resvg draws the element unfiltered;
+two cases recorded).
+
+**FillPaint/StrokePaint** (§9.2): a gradient or pattern over the filter region,
+its objectBoundingBox the filtered element's. resvg paints the SourceGraphic
+for all of these (its cases say "UB"); nome follows the spec and the existing
+`in=FillPaint` row keeps its reason.
+
+**Pattern sources.** `rdl-pattern-form` rasterises `dl-pattern-form`: the path
+(or its stroke outline) as a clip over the pattern's Form drawn at every cell
+the clip's device box reaches (at most 4,096 cells, else refused as before).
+Every resvg feConvolveMatrix case fills with a pattern; 12 of 25 now match
+(the rest are the recorded convolve differences: an order, kernel or target in
+error is a pass-through in nome, nothing in resvg).
+
+**backdrop-filter: url(#f)** compiles like `filter`'s, rides in the radii table
+as effect-12 records, is resolved against the border box in `fv-put-backdrop`
+and follows the instructions in op 49 (`[49 len x y w h count program graphs
+path]`); `fc-backdrop-budget` runs it over the captured backdrop at 96 dpi.
+
+**Unused Forms.** `si-drop-unused` (after every page is lowered) empties each
+row only a filter scope reaches -- the scope's SourceGraphic group, its tapes'
+pictures, and every picture above a scope (each was lowered into a variant) --
+unless a lowered page, a pattern row, or a row outside that set names it. A
+blurred rect in an inline SVG wrote four Forms and now writes two (the lowered
+SVG and the lowered group).
+
+**Native `<filter>` in SVG output.** When `sf-exportable` admits a graph (no
+tapes; inputs SourceGraphic, SourceAlpha or results; feFlood through
+feDisplacementMap except `lighter`, turbulence only in user units about the
+origin, displacement with one scale), `fc-graph-budget` also carries it as op
+53 `[size graph source...]` before the lowered paint and 54 after; PDF and
+raster ignore the pair and draw what is between, `so-walk` writes the graph as
+`<filter>` (user-space units, explicit subregions, `rN` results, transfer
+functions as 256-entry tables) over the source and skips the lowered paint.
+feImage, FillPaint/StrokePaint, BackgroundImage, lighting and
+feConvolveMatrix keep the island image.
+
+**BackgroundImage** is still transparent black. Filter Effects 1 defines it as
+the backdrop of the current isolation group behind the filter region; nome
+makes each SVG group a Form of its own (the filter's alpha-255 wrapper
+included) before filters are lowered, so the paint before the filtered element
+is in a different tape from the one its graph is lowered in. Capturing it needs
+`nome.backdroptape`'s capture threaded from the parent Form (parking lot).

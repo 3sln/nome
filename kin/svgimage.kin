@@ -8,14 +8,15 @@
             [nome.cssgradient :refer [cg-asset cg-paint]]
             [nome.imagemeta :refer [im-prefix im-svg-alt-magic]]
             [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-push bytes-blob blobs-at blobs-len]]
-            [nome.port :refer [cells-at cells-set cells-push cells-len cells-drop blob-len blob-u8]]
+            [nome.port :refer [cells-at cells-set cells-push cells-len cells-drop cells-fill blob-len blob-u8]]
             [nome.imagecodec :refer [ic-image-row]]
             [nome.svgasset :refer [sa-copy sa-decode]]
+            [nome.svgfilter :refer [sf-tapes sf-retape]]
             [nome.svgpaintbounds :refer [sb-paint-bounds]]
             [nome.svgpaint :refer [sg-paint-text sg-paint-css-image]]
             [nome.pdfdl :refer [pd-lone-step pd-image-stride pd-kind-svg-source pd-kind-vector pd-kind-vector-pattern pd-vector-kind]]
             [nome.displaylist :refer [dl-put-curve-clip dl-put-unclip dl-mask-push dl-mask-pop dl-crop-tile dl-op dl-image dl-image-id dl-image-w dl-image-h dl-next dl-instance dl-arg dl-len dl-put-image dl-curve-clip dl-tile dl-tile-id dl-tile-tw dl-tile-th dl-embedded-image]]
-            [kin.lang :refer [defn declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
+            [kin.lang :refer [defn declarefn comment return let set while if do + - * quot rem < > <= >= == != and or]]))
 (defn ^:pub ^I32 si-needed [^Cells rows]
   (let [^:mut ^I32 at 6] (while (< at (cells-len rows))
     (do (if (== (cells-at rows at) (pd-kind-svg-source)) (return 1)) (set at (+ at (pd-image-stride)))))) (return 0))
@@ -151,6 +152,38 @@
 (defn ^I32 si-raster [^Cells source ^I32 at ^:mut ^Cells data ^:mut ^Cells rows]
   (return (si-raster-budget source at data rows (new-cells))))
 
+(defn ^I32 si-filter-scope [^Cells source ^I32 at ^I32 canvas-w ^I32 canvas-h ^I32 depth ^Cells prepared ^I32 bgbase
+                           ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
+  (comment "D1401: a filter scope's url() graphs carry tapes (feImage, paint-server")
+  (comment "FillPaint/StrokePaint) the island renders; they are expanded here like")
+  (comment "the scope's own content. 0 when one cannot be.")
+  (let [^I32 count (dl-arg source at 0) ^I32 next (dl-next source at) ^I32 body (+ at 3 (* count 5))
+        ^Cells program (new-cells) ^Cells tail (new-cells) ^:mut ^I32 g body ^:mut ^I32 f 0]
+    (if (or (< count 0) (> body next)) (return 0))
+    (sa-copy source (+ at 3) (* count 5) program)
+    (while (< f count)
+      (do (if (== (cells-at program (* f 5)) 10)
+            (let [^I32 size (cells-at program (+ (* f 5) 1))]
+              (if (or (< size 0) (> (+ g size) next)) (return 0))
+              (if (> size 0)
+                (let [^Cells graph (new-cells) ^Cells offsets (new-cells) ^Cells tapes (new-cells) ^:mut ^I32 k 0]
+                  (sa-copy source g size graph)
+                  (if (< (sf-tapes graph 0 offsets) 0) (return 0))
+                  (while (< k (cells-len offsets))
+                    (let [^I32 o (cells-at offsets k) ^Cells tape (new-cells) ^Cells resolved (new-cells)]
+                      (sa-copy graph (+ o 1) (cells-at graph o) tape)
+                      (if (== (si-expand-budget tape canvas-w canvas-h (+ depth 1) prepared bgbase data rows resolved limit-budget) 0) (return 0))
+                      (cells-push tapes (cells-len resolved)) (sa-copy resolved 0 (cells-len resolved) tapes)
+                      (set k (+ k 1))))
+                  (let [^I32 grown (sf-retape graph 0 tapes tail)]
+                    (if (< grown 0) (return 0))
+                    (cells-set program (+ (* f 5) 1) grown))))
+              (set g (+ g size))))
+          (set f (+ f 1))))
+    (cells-push out 47) (cells-push out (+ 1 (cells-len program) (cells-len tail))) (cells-push out count)
+    (sa-copy program 0 (cells-len program) out) (sa-copy tail 0 (cells-len tail) out))
+  (return 1))
+
 (defn ^I32 si-expand-budget [^Cells source ^I32 canvas-w ^I32 canvas-h ^I32 depth ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
   (if (> depth 64) (return 0))
   (let [^:mut ^I32 at 0]
@@ -206,6 +239,8 @@
             (let [^I32 raster (si-raster-budget source at data rows limit-budget)]
               (if (>= raster 0) (dl-put-image out raster 0 0 (dl-arg source at 0) (dl-arg source at 1))
                (if (or (== (dl-op source at) 34) (== (dl-op source at) 35)) (return 0)))))
+          (if (== (dl-op source at) 47)
+            (if (== (si-filter-scope source at canvas-w canvas-h depth prepared bgbase data rows out limit-budget) 0) (return 0)))
           (if (== (dl-op source at) (dl-instance))
             (let [^Cells child (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells)
                   ^I32 w (dl-arg source at 0) ^I32 h (dl-arg source at 1) ^I32 n (- (dl-len source at) 6)]
@@ -213,7 +248,7 @@
               (sa-copy source (+ at 4) 4 bounds) (sa-copy source (+ at 8) n child)
               (if (== (si-expand-budget child w h (+ depth 1) prepared bgbase data rows resolved limit-budget) 0) (return 0))
               (let [^I32 id (si-symbol resolved w h bounds data rows)] (dl-put-image out id 0 0 w h)))
-            (if (and (and (!= (dl-op source at) 30) (and (!= (dl-op source at) 23) (!= (dl-op source at) 24))) (and (and (!= (dl-op source at) 34) (!= (dl-op source at) 35)) (and (!= (dl-op source at) 33) (and (!= (dl-op source at) 8) (and (!= (dl-op source at) 20) (!= (dl-op source at) (dl-embedded-image)))))))
+            (if (and (and (!= (dl-op source at) 30) (and (!= (dl-op source at) 23) (!= (dl-op source at) 24))) (and (and (!= (dl-op source at) 34) (!= (dl-op source at) 35)) (and (!= (dl-op source at) 33) (and (!= (dl-op source at) 8) (and (!= (dl-op source at) 20) (and (!= (dl-op source at) 47) (!= (dl-op source at) (dl-embedded-image))))))))
               (let [^I32 next (dl-next source at)] (sa-copy source at (- next at) out))))
           (set at (dl-next source at))))) (return 1))
 
@@ -400,3 +435,111 @@
 (defn ^:pub ^I32 si-page-effects [^:mut ^Cells tape ^Blobs faces ^I32 w ^I32 h ^Cells prepared ^I32 bgbase
                                  ^:mut ^Cells data ^:mut ^Cells rows]
   (return (si-page-effects-budget tape faces w h prepared bgbase data rows (new-cells))))
+
+;; D1401: THE UNFILTERED FORM IS NOT WRITTEN. A picture holding a filter scope
+;; (op 47) is drawn through `fc-picture`'s variant once the page is lowered,
+;; and the scope's SourceGraphic group is only ever read by the raster island;
+;; both rows stayed in the arena and every row with bytes became an XObject
+;; named on every page. `si-picture-refs` lists the pictures a tape names;
+;; `si-drop-unused` empties (length nought, so `pd-drawable` is 0) each row
+;; that only a filter scope or such a picture reaches and nothing live does.
+;; Live is what a lowered page tape or a pattern row names, every row a
+;; filter scope does not reach, and what any of those name in turn.
+
+(defn ^:pub ^I32 si-picture-refs [^Cells tape ^I32 from ^I32 end ^I32 bgbase ^:mut ^Cells out]
+  (let [^:mut ^I32 at from]
+    (while (< at end)
+      (let [^I32 op (dl-op tape at)]
+        (if (or (== op 3) (== op 41)) (cells-push out (dl-arg tape at 0)))
+        (if (or (== op 6) (== op 32)) (if (>= (dl-arg tape at 0) 0) (cells-push out (+ (dl-arg tape at 0) bgbase))))
+        (if (== op 21) (do (cells-push out (dl-arg tape at 0)) (cells-push out (dl-arg tape at 1))))
+        (if (== op 31) (let [^I32 n (dl-arg tape at 1)] (cells-push out (cells-at tape (+ at 14 n)))))
+        (set at (dl-next tape at)))))
+  (return 0))
+
+(defn ^I32 si-scope-end [^Cells tape ^I32 at ^I32 end]
+  (let [^:mut ^I32 p (dl-next tape at) ^:mut ^I32 depth 1]
+    (while (< p end)
+      (do (if (== (dl-op tape p) 47) (set depth (+ depth 1)))
+          (if (== (dl-op tape p) 48) (do (set depth (- depth 1)) (if (== depth 0) (return p))))
+          (set p (dl-next tape p)))))
+  (return end))
+
+(defn ^I32 si-mark [^Cells rows ^Cells data ^I32 bgbase ^:mut ^Cells marks ^:mut ^Cells queue ^I32 value]
+  (comment "Every row the queue names, and what those name, marked `value`.")
+  (let [^I32 stride (pd-image-stride) ^I32 count (quot (cells-len rows) stride)]
+    (while (> (cells-len queue) 0)
+      (let [^I32 id (cells-at queue (- (cells-len queue) 1))]
+        (cells-drop queue (- (cells-len queue) 1))
+        (if (and (>= id 0) (< id count))
+          (if (!= (cells-at marks id) value)
+            (do (cells-set marks id value)
+                (if (== (pd-vector-kind (cells-at rows (+ (* id stride) 6))) 1)
+                  (let [^I32 first (cells-at rows (* id stride))]
+                    (si-picture-refs data first (+ first (cells-at rows (+ (* id stride) 1))) bgbase queue)))))))))
+  (return 0))
+
+(defn ^:pub ^I32 si-drop-unused [^:mut ^Cells rows ^Cells data ^I32 bgbase ^Cells live ^Cells patterns ^I32 pattern-stride]
+  (comment "`live`: what the lowered pages name. Answers the rows emptied.")
+  (let [^I32 stride (pd-image-stride) ^I32 count (quot (cells-len rows) stride)
+        ^Cells filtered (new-cells) ^Cells reached (new-cells) ^Cells queue (new-cells)
+        ^:mut ^I32 id 0 ^:mut ^I32 dropped 0]
+    (cells-fill filtered count 0) (cells-fill reached count 0)
+    (comment "What a filter scope reaches: the rows holding one, and every row")
+    (comment "named inside a scope (its content and its graphs' tapes).")
+    (while (< id count)
+      (do (if (== (pd-vector-kind (cells-at rows (+ (* id stride) 6))) 1)
+            (let [^I32 first (cells-at rows (* id stride)) ^I32 end (+ first (cells-at rows (+ (* id stride) 1)))
+                  ^:mut ^I32 at first]
+              (while (< at end)
+                (do (if (== (dl-op data at) 47)
+                      (let [^I32 stop (si-scope-end data at end)]
+                        (cells-push queue id)
+                        (let [^I32 inner (dl-next data at)] (si-picture-refs data inner stop bgbase queue))
+                        (let [^I32 count5 (dl-arg data at 0) ^:mut ^I32 g (+ at 3 (* (dl-arg data at 0) 5)) ^:mut ^I32 f 0]
+                          (while (< f count5)
+                            (do (if (== (cells-at data (+ at 3 (* f 5))) 10)
+                                  (let [^I32 size (cells-at data (+ at 4 (* f 5)))]
+                                    (if (> size 0)
+                                      (let [^Cells graph (new-cells) ^Cells offsets (new-cells) ^:mut ^I32 gk 0]
+                                        (sa-copy data g size graph)
+                                        (if (>= (sf-tapes graph 0 offsets) 0)
+                                          (while (< gk (cells-len offsets))
+                                            (let [^I32 o (cells-at offsets gk)]
+                                              (si-picture-refs graph (+ o 1) (+ o 1 (cells-at graph o)) bgbase queue)
+                                              (set gk (+ gk 1)))))))
+                                    (set g (+ g size))))
+                                (set f (+ f 1)))))))
+                    (set at (dl-next data at))))))
+          (set id (+ id 1))))
+    (si-mark rows data bgbase filtered queue 1)
+    (comment "And every row that names one: each picture above a filter scope")
+    (comment "was lowered into a variant of its own.")
+    (let [^:mut ^I32 changed 1 ^:mut ^I32 rounds 0]
+      (while (and (== changed 1) (< rounds 64))
+        (do (set changed 0) (set rounds (+ rounds 1)) (set id 0)
+            (while (< id count)
+              (do (if (and (== (cells-at filtered id) 0) (== (pd-vector-kind (cells-at rows (+ (* id stride) 6))) 1))
+                    (let [^Cells named (new-cells) ^I32 first (cells-at rows (* id stride)) ^:mut ^I32 j 0]
+                      (si-picture-refs data first (+ first (cells-at rows (+ (* id stride) 1))) bgbase named)
+                      (while (< j (cells-len named))
+                        (do (let [^I32 c (cells-at named j)]
+                              (if (and (>= c 0) (< c count)) (if (== (cells-at filtered c) 1) (do (cells-set filtered id 1) (set changed 1)))))
+                            (set j (+ j 1))))))
+                  (set id (+ id 1)))))))
+    (comment "Live: the pages, the pattern rows, and every row no scope reaches.")
+    (sa-copy live 0 (cells-len live) queue)
+    (let [^:mut ^I32 k 0]
+      (while (< k (quot (cells-len patterns) pattern-stride))
+        (do (cells-push queue (cells-at patterns (+ (* k pattern-stride) 1))) (set k (+ k 1)))))
+    (set id 0)
+    (while (< id count) (do (if (== (cells-at filtered id) 0) (cells-push queue id)) (set id (+ id 1))))
+    (si-mark rows data bgbase reached queue 1)
+    (set id 0)
+    (while (< id count)
+      (do (if (and (== (cells-at filtered id) 1) (== (cells-at reached id) 0))
+            (if (> (cells-at rows (+ (* id stride) 1)) 0)
+              (do (cells-set rows (+ (* id stride) 1) 0) (set dropped (+ dropped 1)))))
+          (set id (+ id 1))))
+    (return dropped)))
+

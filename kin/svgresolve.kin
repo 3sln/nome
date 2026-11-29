@@ -6,12 +6,16 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8 blob-len]]
             [nome.dom :refer [node-count node-at nf-kind nk-element nf-start nf-span nf-parent nf-ns]]
             [nome.svgasset :refer [sa-unpack sa-context-at sa-source-size sa-context-set sa-copy]]
-            [nome.svgdata :refer [sd-is sd-attr sn-use sn-image sn-href]]
+            [nome.svgdata :refer [sd-is sd-attr sn-use sn-image sn-fe-image sn-href]]
             [nome.resolveplan :refer [rp-url rp-want]]
             [nome.svginline :refer [sl-inline]]
             [nome.svgref :refer [sf-context sf-catalog-find sf-catalog-find-mode sf-target sf-fragment sf-variant sf-copy-bytes]]
             [nome.svgstyle :refer [ss-shadow]]
-            [kin.lang :refer [defn return let set while if do + - < > <= >= == != and or]]))
+            [kin.lang :refer [defn return let set while if do comment + - < > <= >= == != and or]]))
+(defn ^I32 sr-image-like [^Cells text ^Cells nodes ^I32 el]
+  (comment "D1401: a feImage's href is fetched and bound as an <image>'s is.")
+  (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-image)) 1) (return 1))
+  (return (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-fe-image))))
 (defn ^:pub ^I32 sr-href [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Bytes out]
   (if (== (sd-attr nodes attrs text el (sn-href) 0 out) 1) (return 1))
   (return (sd-attr nodes attrs text el (sn-href) 1 out)))
@@ -48,7 +52,7 @@
     (if (< (sa-unpack asset nodes attrs text styles values) 0) (return 0))
     (while (< el (node-count nodes))
       (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
-            (let [^I32 image (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-image))
+            (let [^I32 image (sr-image-like text nodes el)
                   ^I32 use (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-use))]
               (if (or (== image 1) (and (== use 1) (== mode 1)))
                 (let [^Bytes href (new-bytes) ^Bytes url (new-bytes) ^Bytes own (new-bytes) ^:mut ^I32 prop -2]
@@ -133,9 +137,9 @@
     (while (< el (node-count nodes))
       (do (if (and (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
                    (or (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-use)) 1)
-                       (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-image)) 1)))
+                       (== (sr-image-like text nodes el) 1)))
             (let [^Bytes href (new-bytes) ^Bytes fragment (new-bytes) ^Bytes url (new-bytes) ^Bytes own (new-bytes)
-                  ^I32 image (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-image))
+                  ^I32 image (sr-image-like text nodes el)
                   ^:mut ^I32 target-source source ^:mut ^I32 target -1
                   ^:mut ^I32 same-doc 0 ^:mut ^I32 ext 0]
               (sr-href nodes attrs text el href)

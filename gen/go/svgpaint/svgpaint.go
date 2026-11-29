@@ -347,7 +347,9 @@ func sgUse(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells
 	return sgUseTarget(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, x, y, uw, uh, vw, vh, computed, total, depth, tape, targetSource, target, referenced, copied, rn, ra, rt)
 }
 
-func sgImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, total *port.Cells, depth int32, tape *port.Cells) int32 {
+func sgImageAt(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, x int32, y int32, w0 int32, h0 int32, total *port.Cells, depth int32, tape *port.Cells) int32 {
+	// An <image> (or, D1401, a feImage's image href) at x y, w0 by h0
+	// (1/1024 px; negative is auto), its element's preserveAspectRatio.
 	var edge int32 = svgref.SfEdge(edges, source, el)
 	if edge < 0 {
 		return 1
@@ -371,10 +373,8 @@ func sgImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cel
 	if SgCharge(active, port.CellsLen(childAsset)) == 0 {
 		return 0
 	}
-	var x int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnX(), vw, 0)
-	var y int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnY(), vh, 0)
-	var w int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnWidth(), vw, -1)
-	var h int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnHeight(), vh, -1)
+	var w int32 = w0
+	var h int32 = h0
 	var nw int32 = port.CellsAt(childAsset, 2)
 	var nh int32 = port.CellsAt(childAsset, 3)
 	var rw int32 = port.CellsAt(childAsset, 4)
@@ -471,6 +471,14 @@ func sgImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cel
 	displaylist.DlPutUnclip(tape)
 	displaylist.DlPutUntransform(tape)
 	return 1
+}
+
+func sgImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, total *port.Cells, depth int32, tape *port.Cells) int32 {
+	var x int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnX(), vw, 0)
+	var y int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnY(), vh, 0)
+	var w int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnWidth(), vw, -1)
+	var h int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnHeight(), vh, -1)
+	return sgImageAt(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, x, y, w, h, total, depth, tape)
 }
 
 func sgPaintAlpha(computed *port.Cells, slot int32) int32 {
@@ -1203,7 +1211,7 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 			if sgChildren(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, port.CellsAt(bases, 0), port.CellsAt(bases, 1), computed, fitted, depth, nestedContent) == 0 {
 				return 0
 			}
-			sgFilter(nodes, attrs, text, styles, values, el, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), nestedContent)
+			sgFilter(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), fitted, depth, nestedContent)
 			if sgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), vectorpath.VpLocalTolerance(fitted, 16), depth, nestedContent, nestedEffects) == 0 {
 				return 0
 			}
@@ -1345,7 +1353,118 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	return 1
 }
 
-func sgFilter(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, content *port.Cells) int32 {
+func sgFeImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, fe int32, vw int32, vh int32, sx int32, sy int32, sw int32, sh int32, total *port.Cells, depth int32, tape *port.Cells) int32 {
+	// D1401, Filter Effects 1 §9.15: an element href is drawn as a <use> would
+	// draw it, the subregion's x and y its own (as a <use>'s x and y move its
+	// content); any other href as an <image> filling the subregion with its
+	// preserveAspectRatio. Either is sampled smoothly (§9.15 recommends
+	// bilinear) unless image-rendering asks for pixels. 0 when nothing was drawn.
+	var href *port.Bytes = port.NewBytes()
+	var own *port.Cells = port.NewCells()
+	var sampling int32 = 2
+	if svgdata.SdAttr(nodes, attrs, text, fe, svgdata.SnHref(), 0, href) == 0 {
+		svgdata.SdAttr(nodes, attrs, text, fe, svgdata.SnHref(), 1, href)
+	}
+	if port.BytesLen(href) == 0 {
+		return 0
+	}
+	svgstyle.SsSourceCompute(nodes, styles, values, fe, own)
+	if (port.CellsLen(own) > 56) && (port.CellsAt(own, 56) == 1) {
+		sampling = 1
+	}
+	imagerender.IrPush(tape, sampling)
+	if port.BlobU8(port.BytesBlob(href), 0) != 35 {
+		if sgImageAt(faces, fontdata, uni, wc, pd, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, fe, sx, sy, sw, sh, total, depth, tape) == 0 {
+			return 0
+		}
+		imagerender.IrPop(tape)
+		return 1
+	}
+	var target int32 = svggradient.GrFind(nodes, attrs, text, port.BytesBlob(href))
+	var mark int32 = port.CellsLen(active)
+	var translation *port.Cells = port.NewCells()
+	var moved *port.Cells = port.NewCells()
+	if target < 0 {
+		return 0
+	}
+	if sgReference(active, source, target) == 0 {
+		return 0
+	}
+	svgparse.SvMatrix(translation, 65536, 0, 0, 65536, sx, sy)
+	if vectorpath.VpCompose(total, translation, moved) == 0 {
+		return 0
+	}
+	port.CellsPush(active, source)
+	port.CellsPush(active, target)
+	displaylist.DlPutTransform(tape, translation)
+	if sgWalk(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, target, vw, vh, own, moved, depth+1, tape) == 0 {
+		port.CellsDrop(active, mark)
+		return 0
+	}
+	displaylist.DlPutUntransform(tape)
+	imagerender.IrPop(tape)
+	port.CellsDrop(active, mark)
+	return 1
+}
+
+func sgServerRegion(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, key int32, vw int32, vh int32, reference *port.Cells, x int32, y int32, w int32, h int32, computed *port.Cells, total *port.Cells, depth int32, tape *port.Cells) int32 {
+	// D1401, §9.2 FillPaint/StrokePaint: the paint server `key` filling the
+	// filter region, its objectBoundingBox the filtered element's (`reference`).
+	var region *port.Cells = port.NewCells()
+	var gradient *port.Cells = port.NewCells()
+	svgshape.SgRect(region, x, y, w, h, 0, 0, 16)
+	if svggradient.GrResolve(nodes, attrs, text, styles, values, key, vw, vh, reference, gradient) == 1 {
+		port.CellsPush(tape, 17)
+		port.CellsPush(tape, 2+port.CellsLen(region)+port.CellsLen(gradient))
+		port.CellsPush(tape, 0)
+		port.CellsPush(tape, port.CellsLen(region))
+		svgasset.SaCopy(region, 0, port.CellsLen(region), tape)
+		svgasset.SaCopy(gradient, 0, port.CellsLen(gradient), tape)
+		return 1
+	}
+	return sgPattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, key, vw, vh, reference, region, computed, port.NewCells(), total, 0, depth, tape)
+}
+
+func sgFilterTapes(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, vw int32, vh int32, r *port.Cells, fillKey int32, strokeKey int32, reference *port.Cells, computed *port.Cells, total *port.Cells, depth int32, out *port.Cells) int32 {
+	rV := r.V
+	// D1401: the resolved graph `r` appended to `out` with its feImage and
+	// paint-server tapes drawn (`sf-tapes` order); -1 when malformed.
+	var tapes *port.Cells = port.NewCells()
+	var q int32 = svgfilter.SfHead()
+	var i int32 = 0
+	var n int32 = rV[7]
+	for i < n {
+		if (rV[q] == 0) && (rV[q+8] >= 2) {
+			var one *port.Cells = port.NewCells()
+			if sgFeImage(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, rV[q+svgfilter.SfFixed()], vw, vh, rV[q+3], rV[q+4], rV[q+5], rV[q+6], total, depth, one) == 0 {
+				port.CellsDrop(one, 0)
+			}
+			port.CellsPush(tapes, port.CellsLen(one))
+			svgasset.SaCopy(one, 0, port.CellsLen(one), tapes)
+		}
+		q += svgfilter.SfPrimSize(r, q)
+		i += 1
+	}
+	var k int32 = 0
+	for k < 2 {
+		if rV[5+k] == 1 {
+			var one *port.Cells = port.NewCells()
+			var key int32 = fillKey
+			if k == 1 {
+				key = strokeKey
+			}
+			if sgServerRegion(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, key, vw, vh, reference, rV[1], rV[2], rV[3], rV[4], computed, total, depth, one) == 0 {
+				port.CellsDrop(one, 0)
+			}
+			port.CellsPush(tapes, port.CellsLen(one))
+			svgasset.SaCopy(one, 0, port.CellsLen(one), tapes)
+		}
+		k += 1
+	}
+	return svgfilter.SfRetape(r, 0, tapes, out)
+}
+
+func sgFilter(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, computed *port.Cells, vw int32, vh int32, total *port.Cells, depth int32, content *port.Cells) int32 {
 	computedV := computed.V
 	if (int32(len(computedV)) <= 57) || (computedV[57] <= 0) {
 		return 0
@@ -1376,19 +1495,39 @@ func sgFilter(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 	if filtervalue.FvGraphs(program) > 0 {
 		var geometry *port.Cells = port.NewCells()
 		var box *port.Cells = port.NewCells()
+		var reference *port.Cells = port.NewCells()
 		var q int32 = 0
 		var fill int32 = computedV[1]
 		var stroke int32 = computedV[2]
+		var fillKey int32 = 0
+		var strokeKey int32 = 0
 		if fill == svgstyle.SsCurrent() {
 			fill = computedV[0]
 		}
 		if stroke == svgstyle.SsCurrent() {
 			stroke = computedV[0]
 		}
+		// D1401: a paint server is 1, its tape drawn after resolution.
 		if fill > 0 {
-			fill = 0
+			if sgServer(nodes, attrs, text, styles, values, fill) == 1 {
+				fillKey = fill
+				fill = 1
+			} else {
+				fill = sgFallback(styles, values, fill, computedV[0])
+			}
 		}
 		if stroke > 0 {
+			if sgServer(nodes, attrs, text, styles, values, stroke) == 1 {
+				strokeKey = stroke
+				stroke = 1
+			} else {
+				stroke = sgFallback(styles, values, stroke, computedV[0])
+			}
+		}
+		if (fill > 0) && (fillKey == 0) {
+			fill = 0
+		}
+		if (stroke > 0) && (strokeKey == 0) {
 			stroke = 0
 		}
 		SgShape(styles, values, nodes, attrs, text, el, vw, vh, 16, geometry)
@@ -1411,24 +1550,29 @@ func sgFilter(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 			port.CellsPush(box, 0)
 			port.CellsPush(box, 0)
 		}
+		if port.CellsLen(geometry) > 0 {
+			svgasset.SaCopy(geometry, 0, port.CellsLen(geometry), reference)
+		} else {
+			svgshape.SgRect(reference, port.CellsAt(box, 0), port.CellsAt(box, 1), port.CellsAt(box, 2)-port.CellsAt(box, 0), port.CellsAt(box, 3)-port.CellsAt(box, 1), 0, 0, 16)
+		}
 		for q < port.CellsLen(program) {
 			if port.CellsAt(program, q) == 10 {
-				var reference *port.Bytes = port.NewBytes()
+				var referenceName *port.Bytes = port.NewBytes()
 				var u *port.Cells = port.NewCells()
 				var r *port.Cells = port.NewCells()
 				var k int32 = port.CellsAt(program, q+1)
 				var start int32 = 4
 				for k < port.CellsAt(program, q+2) {
-					port.BytesPush(reference, port.BlobU8(port.BytesBlob(raw), k))
+					port.BytesPush(referenceName, port.BlobU8(port.BytesBlob(raw), k))
 					k += 1
 				}
-				for (start < port.BytesLen(reference)) && ((svgdata.SdWhite(port.BlobU8(port.BytesBlob(reference), start)) == 1) || ((port.BlobU8(port.BytesBlob(reference), start) == 34) || (port.BlobU8(port.BytesBlob(reference), start) == 39))) {
+				for (start < port.BytesLen(referenceName)) && ((svgdata.SdWhite(port.BlobU8(port.BytesBlob(referenceName), start)) == 1) || ((port.BlobU8(port.BytesBlob(referenceName), start) == 34) || (port.BlobU8(port.BytesBlob(referenceName), start) == 39))) {
 					start += 1
 				}
-				if (start >= port.BytesLen(reference)) || (port.BlobU8(port.BytesBlob(reference), start) != 35) {
+				if (start >= port.BytesLen(referenceName)) || (port.BlobU8(port.BytesBlob(referenceName), start) != 35) {
 					return 0
 				}
-				var target int32 = svggradient.GrFind(nodes, attrs, text, port.BytesBlob(reference))
+				var target int32 = svggradient.GrFind(nodes, attrs, text, port.BytesBlob(referenceName))
 				if target < 0 {
 					return 0
 				}
@@ -1444,8 +1588,17 @@ func sgFilter(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *po
 						return 0
 					}
 					if status == 1 {
-						port.CellsSet(program, q+1, port.CellsLen(r))
-						svgasset.SaCopy(r, 0, port.CellsLen(r), tail)
+						if fill == 1 {
+							port.CellsPush(r, 0)
+						}
+						if stroke == 1 {
+							port.CellsPush(r, 0)
+						}
+						var size int32 = sgFilterTapes(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, vw, vh, r, fillKey, strokeKey, reference, computed, total, depth, tail)
+						if size < 0 {
+							return 0
+						}
+						port.CellsSet(program, q+1, size)
 					}
 				}
 			}
@@ -1650,7 +1803,7 @@ func sgWalk(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		return 0
 	}
 	if svgshape.SgName(nodes, text, el, svgdata.SnSvg()) == 0 {
-		sgFilter(nodes, attrs, text, styles, values, el, computed, vw, vh, content)
+		sgFilter(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, vw, vh, total, depth, content)
 	}
 	if svgshape.SgName(nodes, text, el, svgdata.SnSvg()) == 1 {
 		svgasset.SaCopy(content, 0, port.CellsLen(content), effect)
@@ -1746,7 +1899,7 @@ func sgRoot(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		port.CellsDrop(tape, 0)
 		return 0
 	}
-	sgFilter(nodes, attrs, text, styles, values, root, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), rootContent)
+	sgFilter(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), fitted, depth, rootContent)
 	if sgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), 16, depth, rootContent, rootEffects) == 0 {
 		return 0
 	}

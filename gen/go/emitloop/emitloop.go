@@ -1060,6 +1060,7 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	var pairs *port.Cells = port.NewCells()
 	var gspan int32 = pdfdl.PdWidthSpan()
 	var pkeys *port.Cells = port.NewCells()
+	var live *port.Cells = port.NewCells()
 	var pcount int32 = EpPageBgKeys(geo, pkeys)
 	var pidbase int32 = ((port.CellsLen(imgrows) / pdfdl.PdImageStride()) - bgbase) - pcount
 	var pg int32 = 0
@@ -1073,6 +1074,7 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 		port.CellsDrop(tape, 0)
 		EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags)
 		svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget)
+		svgimage.SiPictureRefs(tape, 0, port.CellsLen(tape), bgbase, live)
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)
 			if op == displaylist.DlMaskPush() {
@@ -1168,6 +1170,9 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 			port.CellsPush(psizes, bh)
 		}
 		pg += 1
+	}
+	if svg == 1 {
+		svgimage.SiDropUnused(imgrows, imgbytes, bgbase, live, patterns, pdfdl.PdPatternStride())
 	}
 	if svg == 1 {
 		var image int32 = 0

@@ -1315,6 +1315,267 @@ public static class Svgout {
         }
         return 0;
     }
+    internal static int SoFeInput(nome.Port.Cells @out, int word, int code) {
+        // ` in="..."` for an input code; nothing for none (-7).
+        if (code == -7) {
+            return 0;
+        }
+        Svgwords.SwWrite(@out, word);
+        if (code == -1) {
+            Svgwords.SwWrite(@out, Svgwords.SwFeSource());
+        }
+        if (code == -2) {
+            Svgwords.SwWrite(@out, Svgwords.SwFeAlpha());
+        }
+        if (code >= 0) {
+            Svgwords.SwWrite(@out, Svgwords.SwFeR());
+            Pdfwrite.PwInt(@out, code);
+        }
+        return 0;
+    }
+    internal static int SoFeColour(nome.Port.Cells @out, int word, int opacity) {
+        Svgwords.SwWrite(@out, Svgwords.SwFloodColor());
+        SoHex(@out, word);
+        Svgwords.SwWrite(@out, Svgwords.SwFloodOpacity());
+        SoOpacity(@out, Vectorpath.VpDiv(((long) Shadowvalue.SvAlpha(word)) * ((long) opacity), (long) 65536));
+        return 0;
+    }
+    internal static int SoFeTable(nome.Port.Cells @out, int word, nome.Port.Cells g, int from) {
+        Svgwords.SwWrite(@out, word);
+        int k = 0;
+        while (k < 256) {
+            if (k > 0) {
+                SoSp(@out);
+            }
+            Pdfwrite.PwReal(@out, Vectorpath.VpDiv(((long) nome.Port.CellsAt(g, from + k)) * ((long) 65536), (long) 255), 16);
+            k += 1;
+        }
+        Svgwords.SwWrite(@out, Svgwords.SwUseEnd());
+        return 0;
+    }
+    internal static int SoFeChannel(nome.Port.Cells @out, int c) {
+        if (c == 0) {
+            return Svgwords.SwWrite(@out, Svgwords.SwChannelR());
+        }
+        if (c == 1) {
+            return Svgwords.SwWrite(@out, Svgwords.SwChannelG());
+        }
+        if (c == 2) {
+            return Svgwords.SwWrite(@out, Svgwords.SwChannelB());
+        }
+        return Svgwords.SwWrite(@out, Svgwords.SwChannelA());
+    }
+    internal static int SoFilterDef(nome.Port.Cells g, int at, int id, nome.Port.Cells @out) {
+        // D1401: a graph `sf-exportable` admits as SVG's own `<filter>`, every
+        // value resolved to user space (1/1024 px) and every subregion explicit,
+        // result `rN` the Nth primitive's.
+        Svgwords.SwWrite(@out, Svgwords.SwFilterOpen());
+        Pdfwrite.PwInt(@out, id);
+        Svgwords.SwWrite(@out, Svgwords.SwFilterAttrs());
+        SoPx(@out, nome.Port.CellsAt(g, at + 1));
+        Svgwords.SwWrite(@out, Svgwords.SwCellY());
+        SoPx(@out, nome.Port.CellsAt(g, at + 2));
+        Svgwords.SwWrite(@out, Svgwords.SwWidth());
+        SoPx(@out, nome.Port.CellsAt(g, at + 3));
+        Svgwords.SwWrite(@out, Svgwords.SwHeight2());
+        SoPx(@out, nome.Port.CellsAt(g, at + 4));
+        Svgwords.SwWrite(@out, Svgwords.SwFeOpenEnd());
+        int q = at + Svgfilter.SfHead();
+        int i = 0;
+        while (i < nome.Port.CellsAt(g, at + 7)) {
+            int kind = nome.Port.CellsAt(g, q);
+            int p = q + Svgfilter.SfFixed();
+            int tag = 0;
+            if (kind == 1) {
+                tag = Svgwords.SwFeFlood();
+            }
+            if (kind == 2) {
+                tag = Svgwords.SwFeOffset();
+            }
+            if (kind == 3) {
+                tag = Svgwords.SwFeBlur();
+            }
+            if (kind == 4) {
+                tag = Svgwords.SwFeComposite();
+            }
+            if (kind == 5) {
+                tag = Svgwords.SwFeMerge();
+            }
+            if (kind == 6) {
+                tag = Svgwords.SwFeMatrix();
+            }
+            if (kind == 7) {
+                tag = Svgwords.SwFeBlend();
+            }
+            if (kind == 8) {
+                tag = Svgwords.SwFeShadow();
+            }
+            if (kind == 9) {
+                tag = Svgwords.SwFeTransfer();
+            }
+            if (kind == 10) {
+                tag = Svgwords.SwFeMorph();
+            }
+            if (kind == 11) {
+                tag = Svgwords.SwFeTile();
+            }
+            if (kind == 12) {
+                tag = Svgwords.SwFeTurbulence();
+            }
+            if (kind == 13) {
+                tag = Svgwords.SwFeDisplace();
+            }
+            Svgwords.SwWrite(@out, tag);
+            Svgwords.SwWrite(@out, Svgwords.SwFeX());
+            SoPx(@out, nome.Port.CellsAt(g, q + 3));
+            Svgwords.SwWrite(@out, Svgwords.SwCellY());
+            SoPx(@out, nome.Port.CellsAt(g, q + 4));
+            Svgwords.SwWrite(@out, Svgwords.SwWidth());
+            SoPx(@out, nome.Port.CellsAt(g, q + 5));
+            Svgwords.SwWrite(@out, Svgwords.SwHeight2());
+            SoPx(@out, nome.Port.CellsAt(g, q + 6));
+            if (nome.Port.CellsAt(g, q + 7) == 0) {
+                Svgwords.SwWrite(@out, Svgwords.SwFeCifSrgb());
+            } else {
+                Svgwords.SwWrite(@out, Svgwords.SwFeCifLinear());
+            }
+            Svgwords.SwWrite(@out, Svgwords.SwFeResult());
+            Pdfwrite.PwInt(@out, i);
+            SoFeInput(@out, Svgwords.SwFeIn(), nome.Port.CellsAt(g, q + 1));
+            SoFeInput(@out, Svgwords.SwFeIn2(), nome.Port.CellsAt(g, q + 2));
+            if (kind == 1) {
+                SoFeColour(@out, nome.Port.CellsAt(g, p), nome.Port.CellsAt(g, p + 1));
+            }
+            if ((kind == 2) || (kind == 8)) {
+                Svgwords.SwWrite(@out, Svgwords.SwFeDx());
+                SoPx(@out, nome.Port.CellsAt(g, p));
+                Svgwords.SwWrite(@out, Svgwords.SwFeDy());
+                SoPx(@out, nome.Port.CellsAt(g, p + 1));
+            }
+            if (kind == 3) {
+                Svgwords.SwWrite(@out, Svgwords.SwStd());
+                SoPx(@out, nome.Port.CellsAt(g, p));
+                SoSp(@out);
+                SoPx(@out, nome.Port.CellsAt(g, p + 1));
+                if (nome.Port.CellsAt(g, p + 2) == 1) {
+                    Svgwords.SwWrite(@out, Svgwords.SwEdgeDuplicate());
+                }
+                if (nome.Port.CellsAt(g, p + 2) == 2) {
+                    Svgwords.SwWrite(@out, Svgwords.SwEdgeWrap());
+                }
+            }
+            if (kind == 4) {
+                int op = nome.Port.CellsAt(g, p);
+                Svgwords.SwWrite(@out, Svgwords.SwOperator());
+                Svgwords.SwWrite(@out, Svgwords.SwOpOver() + op);
+                if (op == 5) {
+                    Svgwords.SwWrite(@out, Svgwords.SwK1());
+                    SoQ16(@out, nome.Port.CellsAt(g, p + 1));
+                    Svgwords.SwWrite(@out, Svgwords.SwK2());
+                    SoQ16(@out, nome.Port.CellsAt(g, p + 2));
+                    Svgwords.SwWrite(@out, Svgwords.SwK3());
+                    SoQ16(@out, nome.Port.CellsAt(g, p + 3));
+                    Svgwords.SwWrite(@out, Svgwords.SwK4());
+                    SoQ16(@out, nome.Port.CellsAt(g, p + 4));
+                }
+            }
+            if (kind == 6) {
+                int k = 0;
+                Svgwords.SwWrite(@out, Svgwords.SwMatrixValues());
+                while (k < 20) {
+                    if (k > 0) {
+                        SoSp(@out);
+                    }
+                    SoQ16(@out, nome.Port.CellsAt(g, p + k));
+                    k += 1;
+                }
+            }
+            if (kind == 7) {
+                Svgwords.SwWrite(@out, Svgwords.SwFeMode());
+                Svgwords.SwWrite(@out, Svgwords.SwBlend0() + nome.Port.CellsAt(g, p));
+            }
+            if (kind == 8) {
+                Svgwords.SwWrite(@out, Svgwords.SwStd());
+                SoPx(@out, nome.Port.CellsAt(g, p + 2));
+                SoSp(@out);
+                SoPx(@out, nome.Port.CellsAt(g, p + 3));
+                SoFeColour(@out, nome.Port.CellsAt(g, p + 4), nome.Port.CellsAt(g, p + 5));
+            }
+            if (kind == 10) {
+                if (nome.Port.CellsAt(g, p) == 1) {
+                    Svgwords.SwWrite(@out, Svgwords.SwOpDilate());
+                } else {
+                    Svgwords.SwWrite(@out, Svgwords.SwOpErode());
+                }
+                Svgwords.SwWrite(@out, Svgwords.SwFeRadius());
+                SoPx(@out, nome.Port.CellsAt(g, p + 1));
+                SoSp(@out);
+                SoPx(@out, nome.Port.CellsAt(g, p + 2));
+            }
+            if (kind == 12) {
+                Svgwords.SwWrite(@out, Svgwords.SwBaseFrequency());
+                SoQ16(@out, nome.Port.CellsAt(g, p));
+                SoSp(@out);
+                SoQ16(@out, nome.Port.CellsAt(g, p + 1));
+                Svgwords.SwWrite(@out, Svgwords.SwOctaves());
+                Pdfwrite.PwInt(@out, nome.Port.CellsAt(g, p + 2) / 65536);
+                Svgwords.SwWrite(@out, Svgwords.SwFeSeed());
+                SoQ16(@out, nome.Port.CellsAt(g, p + 3));
+                if (nome.Port.CellsAt(g, p + 4) == 1) {
+                    Svgwords.SwWrite(@out, Svgwords.SwStitch());
+                }
+                if (nome.Port.CellsAt(g, p + 5) == 0) {
+                    Svgwords.SwWrite(@out, Svgwords.SwTypeFractal());
+                } else {
+                    Svgwords.SwWrite(@out, Svgwords.SwTypeTurbulence());
+                }
+            }
+            if (kind == 13) {
+                Svgwords.SwWrite(@out, Svgwords.SwFeScale());
+                SoPx(@out, nome.Port.CellsAt(g, p));
+                Svgwords.SwWrite(@out, Svgwords.SwXChannel());
+                SoFeChannel(@out, nome.Port.CellsAt(g, p + 1));
+                Svgwords.SwWrite(@out, Svgwords.SwYChannel());
+                SoFeChannel(@out, nome.Port.CellsAt(g, p + 2));
+            }
+            if (kind == 5) {
+                int k = 0;
+                Svgwords.SwWrite(@out, Svgwords.SwFeOpenEnd());
+                while (k < nome.Port.CellsAt(g, p)) {
+                    int code = nome.Port.CellsAt(g, p + 1 + k);
+                    Svgwords.SwWrite(@out, Svgwords.SwMergeNode());
+                    if (code == -1) {
+                        Svgwords.SwWrite(@out, Svgwords.SwFeSource());
+                    }
+                    if (code == -2) {
+                        Svgwords.SwWrite(@out, Svgwords.SwFeAlpha());
+                    }
+                    if (code >= 0) {
+                        Svgwords.SwWrite(@out, Svgwords.SwFeR());
+                        Pdfwrite.PwInt(@out, code);
+                    }
+                    Svgwords.SwWrite(@out, Svgwords.SwUseEnd());
+                    k += 1;
+                }
+                Svgwords.SwWrite(@out, Svgwords.SwMergeClose());
+            }
+            if (kind == 9) {
+                Svgwords.SwWrite(@out, Svgwords.SwFeOpenEnd());
+                SoFeTable(@out, Svgwords.SwFuncR(), g, p);
+                SoFeTable(@out, Svgwords.SwFuncG(), g, p + 256);
+                SoFeTable(@out, Svgwords.SwFuncB(), g, p + 512);
+                SoFeTable(@out, Svgwords.SwFuncA(), g, p + 768);
+                Svgwords.SwWrite(@out, Svgwords.SwTransferClose());
+            }
+            if ((kind != 5) && (kind != 9)) {
+                Svgwords.SwWrite(@out, Svgwords.SwFeEnd());
+            }
+            q += Svgfilter.SfPrimSize(g, q);
+            i += 1;
+        }
+        Svgwords.SwWrite(@out, Svgwords.SwFilterClose());
+        return 0;
+    }
     public static int SoWalk(nome.Port.Cells tape, int start, int end, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, int depth, nome.Port.Cells st, nome.Port.Cells imgs, nome.Port.Cells glyphs, nome.Port.Cells chars, nome.Port.Cells used, nome.Port.Cells unimap, nome.Port.Cells finfo, nome.Port.Cells patches, nome.Port.Cells @out, nome.Port.Cells budget) {
         // `rdl-walk` with elements for surfaces. A nested scope (a group,
         // a masked range, a vector picture) starts from opaque, normal,
@@ -1488,6 +1749,28 @@ public static class Svgout {
                     return -1;
                 }
                 Svgwords.SwWrite(@out, Svgwords.SwGClose());
+            }
+            if (op == 53) {
+                int fstop = Filterraster.FrMatch(tape, next, end, 53, 54);
+                int fsize = Displaylist.DlArg(tape, at, 0);
+                int fid = SoNewId(st);
+                nome.Port.Cells fgraph = nome.Port.NewCells();
+                nome.Port.Cells fsource = nome.Port.NewCells();
+                // D1401: a fgraph SVG can say itself: `<filter>` over the fsource.
+                if ((fstop < 0) || (fsize < 0) || ((at + 3 + fsize) > next)) {
+                    return -1;
+                }
+                nome.Port.CellsAppend(fgraph, tape, at + 3, fsize);
+                nome.Port.CellsAppend(fsource, tape, at + 3 + fsize, next - (at + 3 + fsize));
+                SoFilterDef(fgraph, 0, fid, @out);
+                Svgwords.SwWrite(@out, Svgwords.SwFilterUse());
+                Pdfwrite.PwInt(@out, fid);
+                Svgwords.SwWrite(@out, Svgwords.SwOpenEnd());
+                if (SoWalk(fsource, 0, nome.Port.CellsLen(fsource), faces, data, rows, bgbase, depth + 1, st, imgs, glyphs, chars, used, unimap, finfo, patches, @out, budget) < 0) {
+                    return -1;
+                }
+                Svgwords.SwWrite(@out, Svgwords.SwGClose());
+                next = Displaylist.DlNext(tape, fstop);
             }
             if (op == 41) {
                 int mstop = Filterraster.FrMatch(tape, next, end, 41, 42);

@@ -13,6 +13,7 @@ import (
 	"nome/port"
 	"nome/shadowraster"
 	"nome/svgasset"
+	"nome/svgfilter"
 	"nome/svgmask"
 	"nome/svgpaint"
 	"nome/svgpaintbounds"
@@ -339,6 +340,66 @@ func siRaster(source *port.Cells, at int32, data *port.Cells, rows *port.Cells) 
 	return siRasterBudget(source, at, data, rows, port.NewCells())
 }
 
+func siFilterScope(source *port.Cells, at int32, canvasW int32, canvasH int32, depth int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+	// D1401: a filter scope's url() graphs carry tapes (feImage, paint-server
+	// FillPaint/StrokePaint) the island renders; they are expanded here like
+	// the scope's own content. 0 when one cannot be.
+	var count int32 = displaylist.DlArg(source, at, 0)
+	var next int32 = displaylist.DlNext(source, at)
+	var body int32 = at + 3 + (count * 5)
+	var program *port.Cells = port.NewCells()
+	var tail *port.Cells = port.NewCells()
+	var g int32 = body
+	var f int32 = 0
+	if (count < 0) || (body > next) {
+		return 0
+	}
+	svgasset.SaCopy(source, at+3, count*5, program)
+	for f < count {
+		if port.CellsAt(program, f*5) == 10 {
+			var size int32 = port.CellsAt(program, (f*5)+1)
+			if (size < 0) || ((g + size) > next) {
+				return 0
+			}
+			if size > 0 {
+				var graph *port.Cells = port.NewCells()
+				var offsets *port.Cells = port.NewCells()
+				var tapes *port.Cells = port.NewCells()
+				var k int32 = 0
+				svgasset.SaCopy(source, g, size, graph)
+				if svgfilter.SfTapes(graph, 0, offsets) < 0 {
+					return 0
+				}
+				for k < port.CellsLen(offsets) {
+					var o int32 = port.CellsAt(offsets, k)
+					var tape *port.Cells = port.NewCells()
+					var resolved *port.Cells = port.NewCells()
+					svgasset.SaCopy(graph, o+1, port.CellsAt(graph, o), tape)
+					if siExpandBudget(tape, canvasW, canvasH, depth+1, prepared, bgbase, data, rows, resolved, limitBudget) == 0 {
+						return 0
+					}
+					port.CellsPush(tapes, port.CellsLen(resolved))
+					svgasset.SaCopy(resolved, 0, port.CellsLen(resolved), tapes)
+					k += 1
+				}
+				var grown int32 = svgfilter.SfRetape(graph, 0, tapes, tail)
+				if grown < 0 {
+					return 0
+				}
+				port.CellsSet(program, (f*5)+1, grown)
+			}
+			g += size
+		}
+		f += 1
+	}
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 1+port.CellsLen(program)+port.CellsLen(tail))
+	port.CellsPush(out, count)
+	svgasset.SaCopy(program, 0, port.CellsLen(program), out)
+	svgasset.SaCopy(tail, 0, port.CellsLen(tail), out)
+	return 1
+}
+
 func siExpandBudget(source *port.Cells, canvasW int32, canvasH int32, depth int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	sourceV := source.V
 	if depth > 64 {
@@ -497,6 +558,11 @@ func siExpandBudget(source *port.Cells, canvasW int32, canvasH int32, depth int3
 				return 0
 			}
 		}
+		if displaylist.DlOp(source, at) == 47 {
+			if siFilterScope(source, at, canvasW, canvasH, depth, prepared, bgbase, data, rows, out, limitBudget) == 0 {
+				return 0
+			}
+		}
 		if displaylist.DlOp(source, at) == displaylist.DlInstance() {
 			var child *port.Cells = port.NewCells()
 			var resolved *port.Cells = port.NewCells()
@@ -514,7 +580,7 @@ func siExpandBudget(source *port.Cells, canvasW int32, canvasH int32, depth int3
 			}
 			var id int32 = SiSymbol(resolved, w, h, bounds, data, rows)
 			displaylist.DlPutImage(out, id, 0, 0, w, h)
-		} else if ((displaylist.DlOp(source, at) != 30) && ((displaylist.DlOp(source, at) != 23) && (displaylist.DlOp(source, at) != 24))) && (((displaylist.DlOp(source, at) != 34) && (displaylist.DlOp(source, at) != 35)) && ((displaylist.DlOp(source, at) != 33) && ((displaylist.DlOp(source, at) != 8) && ((displaylist.DlOp(source, at) != 20) && (displaylist.DlOp(source, at) != displaylist.DlEmbeddedImage()))))) {
+		} else if ((displaylist.DlOp(source, at) != 30) && ((displaylist.DlOp(source, at) != 23) && (displaylist.DlOp(source, at) != 24))) && (((displaylist.DlOp(source, at) != 34) && (displaylist.DlOp(source, at) != 35)) && ((displaylist.DlOp(source, at) != 33) && ((displaylist.DlOp(source, at) != 8) && ((displaylist.DlOp(source, at) != 20) && ((displaylist.DlOp(source, at) != 47) && (displaylist.DlOp(source, at) != displaylist.DlEmbeddedImage())))))) {
 			var next int32 = displaylist.DlNext(source, at)
 			svgasset.SaCopy(source, at, next-at, out)
 		}
@@ -890,4 +956,184 @@ func SiPageEffectsBudget(tape *port.Cells, faces [][]byte, w int32, h int32, pre
 
 func SiPageEffects(tape *port.Cells, faces [][]byte, w int32, h int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells) int32 {
 	return SiPageEffectsBudget(tape, faces, w, h, prepared, bgbase, data, rows, port.NewCells())
+}
+
+func SiPictureRefs(tape *port.Cells, from int32, end int32, bgbase int32, out *port.Cells) int32 {
+	tapeV := tape.V
+	var at int32 = from
+	for at < end {
+		var op int32 = displaylist.DlOp(tape, at)
+		if (op == 3) || (op == 41) {
+			port.CellsPush(out, displaylist.DlArg(tape, at, 0))
+		}
+		if (op == 6) || (op == 32) {
+			if displaylist.DlArg(tape, at, 0) >= 0 {
+				port.CellsPush(out, displaylist.DlArg(tape, at, 0)+bgbase)
+			}
+		}
+		if op == 21 {
+			port.CellsPush(out, displaylist.DlArg(tape, at, 0))
+			port.CellsPush(out, displaylist.DlArg(tape, at, 1))
+		}
+		if op == 31 {
+			var n int32 = displaylist.DlArg(tape, at, 1)
+			port.CellsPush(out, tapeV[at+14+n])
+		}
+		at = displaylist.DlNext(tape, at)
+	}
+	return 0
+}
+
+func siScopeEnd(tape *port.Cells, at int32, end int32) int32 {
+	var p int32 = displaylist.DlNext(tape, at)
+	var depth int32 = 1
+	for p < end {
+		if displaylist.DlOp(tape, p) == 47 {
+			depth += 1
+		}
+		if displaylist.DlOp(tape, p) == 48 {
+			depth -= 1
+			if depth == 0 {
+				return p
+			}
+		}
+		p = displaylist.DlNext(tape, p)
+	}
+	return end
+}
+
+func siMark(rows *port.Cells, data *port.Cells, bgbase int32, marks *port.Cells, queue *port.Cells, value int32) int32 {
+	rowsV := rows.V
+	marksV := marks.V
+	// Every row the queue names, and what those name, marked `value`.
+	var stride int32 = pdfdl.PdImageStride()
+	var count int32 = int32(len(rowsV)) / stride
+	for port.CellsLen(queue) > 0 {
+		var id int32 = port.CellsAt(queue, port.CellsLen(queue)-1)
+		port.CellsDrop(queue, port.CellsLen(queue)-1)
+		if (id >= 0) && (id < count) {
+			if marksV[id] != value {
+				marksV[id] = value
+				if pdfdl.PdVectorKind(rowsV[(id*stride)+6]) == 1 {
+					var first int32 = rowsV[id*stride]
+					SiPictureRefs(data, first, first+rowsV[(id*stride)+1], bgbase, queue)
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func SiDropUnused(rows *port.Cells, data *port.Cells, bgbase int32, live *port.Cells, patterns *port.Cells, patternStride int32) int32 {
+	rowsV := rows.V
+	dataV := data.V
+	liveV := live.V
+	patternsV := patterns.V
+	// `live`: what the lowered pages name. Answers the rows emptied.
+	var stride int32 = pdfdl.PdImageStride()
+	var count int32 = int32(len(rowsV)) / stride
+	var filtered *port.Cells = port.NewCells()
+	var reached *port.Cells = port.NewCells()
+	var queue *port.Cells = port.NewCells()
+	var id int32 = 0
+	var dropped int32 = 0
+	port.CellsFill(filtered, count, 0)
+	port.CellsFill(reached, count, 0)
+	// What a filter scope reaches: the rows holding one, and every row
+	// named inside a scope (its content and its graphs' tapes).
+	for id < count {
+		if pdfdl.PdVectorKind(rowsV[(id*stride)+6]) == 1 {
+			var first int32 = rowsV[id*stride]
+			var end int32 = first + rowsV[(id*stride)+1]
+			var at int32 = first
+			for at < end {
+				if displaylist.DlOp(data, at) == 47 {
+					var stop int32 = siScopeEnd(data, at, end)
+					port.CellsPush(queue, id)
+					var inner int32 = displaylist.DlNext(data, at)
+					SiPictureRefs(data, inner, stop, bgbase, queue)
+					var count5 int32 = displaylist.DlArg(data, at, 0)
+					var g int32 = at + 3 + (displaylist.DlArg(data, at, 0) * 5)
+					var f int32 = 0
+					for f < count5 {
+						if dataV[at+3+(f*5)] == 10 {
+							var size int32 = dataV[at+4+(f*5)]
+							if size > 0 {
+								var graph *port.Cells = port.NewCells()
+								var offsets *port.Cells = port.NewCells()
+								var gk int32 = 0
+								svgasset.SaCopy(data, g, size, graph)
+								if svgfilter.SfTapes(graph, 0, offsets) >= 0 {
+									for gk < port.CellsLen(offsets) {
+										var o int32 = port.CellsAt(offsets, gk)
+										SiPictureRefs(graph, o+1, o+1+port.CellsAt(graph, o), bgbase, queue)
+										gk += 1
+									}
+								}
+							}
+							g += size
+						}
+						f += 1
+					}
+				}
+				at = displaylist.DlNext(data, at)
+			}
+		}
+		id += 1
+	}
+	siMark(rows, data, bgbase, filtered, queue, 1)
+	// And every row that names one: each picture above a filter scope
+	// was lowered into a variant of its own.
+	var changed int32 = 1
+	var rounds int32 = 0
+	for (changed == 1) && (rounds < 64) {
+		changed = 0
+		rounds += 1
+		id = 0
+		for id < count {
+			if (port.CellsAt(filtered, id) == 0) && (pdfdl.PdVectorKind(rowsV[(id*stride)+6]) == 1) {
+				var named *port.Cells = port.NewCells()
+				var first int32 = rowsV[id*stride]
+				var j int32 = 0
+				SiPictureRefs(data, first, first+rowsV[(id*stride)+1], bgbase, named)
+				for j < port.CellsLen(named) {
+					var c int32 = port.CellsAt(named, j)
+					if (c >= 0) && (c < count) {
+						if port.CellsAt(filtered, c) == 1 {
+							port.CellsSet(filtered, id, 1)
+							changed = 1
+						}
+					}
+					j += 1
+				}
+			}
+			id += 1
+		}
+	}
+	// Live: the pages, the pattern rows, and every row no scope reaches.
+	svgasset.SaCopy(live, 0, int32(len(liveV)), queue)
+	var k int32 = 0
+	for k < (int32(len(patternsV)) / patternStride) {
+		port.CellsPush(queue, patternsV[(k*patternStride)+1])
+		k += 1
+	}
+	id = 0
+	for id < count {
+		if port.CellsAt(filtered, id) == 0 {
+			port.CellsPush(queue, id)
+		}
+		id += 1
+	}
+	siMark(rows, data, bgbase, reached, queue, 1)
+	id = 0
+	for id < count {
+		if (port.CellsAt(filtered, id) == 1) && (port.CellsAt(reached, id) == 0) {
+			if rowsV[(id*stride)+1] > 0 {
+				rowsV[(id*stride)+1] = 0
+				dropped += 1
+			}
+		}
+		id += 1
+	}
+	return dropped
 }

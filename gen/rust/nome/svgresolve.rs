@@ -9,6 +9,13 @@ use crate::nome::svginline::*;
 use crate::nome::svgref::*;
 use crate::nome::svgstyle::*;
 
+pub(crate) fn sr_image_like(text: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1401: a feImage's href is fetched and bound as an <image>'s is.
+    if sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_image()) == 1 {
+        return 1;
+    }
+    return sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_fe_image());
+}
 pub fn sr_href(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut Vec<u8>) -> i32 {
     if sd_attr(nodes, attrs, text, el, sn_href(), 0, out) == 1 {
         return 1;
@@ -104,7 +111,7 @@ pub fn sr_discover(asset: &mut crate::port::Cells, mode: i32, base: &[u8], owner
     }
     while el < node_count(nodes) {
         if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
-            let image: i32 = sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_image());
+            let image: i32 = sr_image_like(text, nodes, el);
             let r#use: i32 = sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_use());
             if (image == 1) || ((r#use == 1) && (mode == 1)) {
                 let href: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -277,12 +284,12 @@ pub(crate) fn sr_bind(asset: &mut crate::port::Cells, source: i32, mode: i32, ba
         return 0;
     }
     while el < node_count(nodes) {
-        if ((node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2)) && ((sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_use()) == 1) || (sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_image()) == 1)) {
+        if ((node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2)) && ((sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_use()) == 1) || (sr_image_like(text, nodes, el) == 1)) {
             let href: &mut Vec<u8> = &mut Vec::<u8>::new();
             let fragment: &mut Vec<u8> = &mut Vec::<u8>::new();
             let url: &mut Vec<u8> = &mut Vec::<u8>::new();
             let own: &mut Vec<u8> = &mut Vec::<u8>::new();
-            let image: i32 = sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_image());
+            let image: i32 = sr_image_like(text, nodes, el);
             let mut target_source: i32 = source;
             let mut target: i32 = -1;
             let mut same_doc: i32 = 0;

@@ -1,0 +1,12 @@
+D1401 perf. Go driver-go, main e56d072f (before) vs this change (after); child
+CPU seconds (user+sys), five interleaved rounds, min/median, on the always-loaded
+shared machine. small40: bench/path10x/smalldoc.py 0-39; book12:
+kin/scripts/benchbook.py 12; filters40: 40 inline SVGs each with a feImage graph
+(element and data: image), a pattern fill under hueRotate+blur, and a
+FillPaint gradient blur (scratch harness perf.py). Neither small documents nor
+the book reach the new code; filters40's growth is the islands that now draw
+what was transparent or unfiltered (three islands a document, ~25 ms each).
+
+small40 before min/median 0.986/1.054 after 1.034/1.047 s
+book12 before min/median 0.626/0.689 after 0.637/0.675 s
+filters40 before min/median 0.950/0.993 after 3.948/4.051 s

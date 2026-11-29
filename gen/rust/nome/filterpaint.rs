@@ -19,6 +19,7 @@ use crate::nome::shadow::*;
 use crate::nome::shadowraster::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::surface::*;
+use crate::nome::svgfilter::*;
 use crate::nome::svgimage::*;
 use crate::nome::vectorpath::*;
 
@@ -682,6 +683,100 @@ pub(crate) fn fc_step_budget(source: &mut crate::port::Cells, program: &mut crat
 pub(crate) fn fc_step(source: &mut crate::port::Cells, program: &mut crate::port::Cells, at: i32, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     return fc_step_budget(source, program, at, faces, w, h, depth, bgbase, owner, data, rows, out, &mut crate::port::Cells::new());
 }
+pub(crate) fn fc_canvas(ctm: &mut crate::port::Cells, w: i32, h: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // B19: the page or picture box (w h layout units) in the user space
+    // under `ctm`, half its size again on every side, 1/1024 px; only for
+    // a scale-and-translate CTM, else none.
+    crate::port::cells_drop(out, 0);
+    if (crate::port::cells_len(ctm) != 6) || ((w <= 0) || (h <= 0)) {
+        return 0;
+    }
+    let a: i32 = crate::port::cells_at(ctm, 0);
+    let d: i32 = crate::port::cells_at(ctm, 3);
+    if ((crate::port::cells_at(ctm, 1) != 0) || (crate::port::cells_at(ctm, 2) != 0)) || ((a <= 0) || (d <= 0)) {
+        return 0;
+    }
+    let mx: i64 = (w as i64) * (8 as i64);
+    let my: i64 = (h as i64) * (8 as i64);
+    let x0: i64 = (0 as i64) - mx;
+    let y0: i64 = (0 as i64) - my;
+    let x1: i64 = ((w as i64) * (16 as i64)) + mx;
+    let y1: i64 = ((h as i64) * (16 as i64)) + my;
+    crate::port::cells_push(out, vp_div((x0 - (crate::port::cells_at(ctm, 4) as i64)) * (65536 as i64), a as i64));
+    crate::port::cells_push(out, vp_div((y0 - (crate::port::cells_at(ctm, 5) as i64)) * (65536 as i64), d as i64));
+    crate::port::cells_push(out, vp_div((x1 - (crate::port::cells_at(ctm, 4) as i64)) * (65536 as i64), a as i64));
+    crate::port::cells_push(out, vp_div((y1 - (crate::port::cells_at(ctm, 5) as i64)) * (65536 as i64), d as i64));
+    let mut k: i32 = 0;
+    while k < 4 {
+        if crate::port::cells_at(out, k) == vp_error() {
+            crate::port::cells_drop(out, 0);
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn fc_graph_budget(source: &mut crate::port::Cells, tail: &mut crate::port::Cells, at: i32, size: i32, faces: &[&[u8]], bgbase: i32, owner: i32, ctm: &mut crate::port::Cells, w: i32, h: i32, export: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+    // B19: one url() filter. A graph of size 0 is a filter that disables
+    // rendering (Filter Effects 1 §8, §9.3); a source the raster island
+    // refuses keeps its unfiltered paint.
+    if size == 0 {
+        return 1;
+    }
+    if fq_native(source, tail, at, owner, out) == 1 {
+        return 1;
+    }
+    let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let geometry: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let canvas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let framed_status: i32 = fc_canvas(ctm, w, h, canvas);
+    let status: i32 = fq_run(source, tail, at, faces, data, rows, bgbase, ctm, canvas, pixels, geometry, limit_budget);
+    if (status == 0) || (framed_status < 0) {
+        return 1;
+    }
+    if status < 0 {
+        fc_copy(source, 0, crate::port::cells_len(source), out);
+        return 1;
+    }
+    // D1401: a graph SVG can say itself is also carried for SVG output:
+    // 53 [size graph source...] before the lowered paint and 54 after it;
+    // every other consumer draws what is between them.
+    if (export == 1) && (sf_exportable(tail, at) == 1) {
+        crate::port::cells_push(out, 53);
+        crate::port::cells_push(out, 1 + size + crate::port::cells_len(source));
+        crate::port::cells_push(out, size);
+        fc_copy(tail, at, at + size, out);
+        fc_copy(source, 0, crate::port::cells_len(source), out);
+    }
+    let id: i32 = fc_rgba_image(pixels, data, rows);
+    let scale: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let linear: i32 = (((96 as i64) * (65536 as i64)) / (crate::port::cells_at(geometry, 4) as i64)) as i32;
+    crate::port::cells_push(scale, linear);
+    crate::port::cells_push(scale, 0);
+    crate::port::cells_push(scale, 0);
+    crate::port::cells_push(scale, linear);
+    crate::port::cells_push(scale, 0);
+    crate::port::cells_push(scale, 0);
+    dl_put_owner(out, -1);
+    dl_put_transform(out, scale);
+    // Inset by one layout unit (1/64 island pixel) a side: a rasterizer
+    // that rounds an image's far edge outward (Poppler's Splash adds a
+    // pixel) then maps the island 1:1 rather than stretching it by one.
+    dl_put_image(out, id, (crate::port::cells_at(geometry, 0) * 64) + 1, (crate::port::cells_at(geometry, 1) * 64) + 1, (crate::port::cells_at(geometry, 2) * 64) - 2, (crate::port::cells_at(geometry, 3) * 64) - 2);
+    dl_put_untransform(out);
+    dl_put_owner(out, owner);
+    dl_put_text_mode(out, 3);
+    if fc_text(source, 0, owner, 0, data, rows, out) < 0 {
+        return -1;
+    }
+    dl_put_untext_mode(out);
+    dl_put_owner(out, fc_owner(source, owner));
+    if (export == 1) && (sf_exportable(tail, at) == 1) {
+        crate::port::cells_push(out, 54);
+        crate::port::cells_push(out, 0);
+    }
+    return 1;
+}
 pub(crate) fn fc_backdrop_step(pixels: &mut crate::port::Cells, program: &mut crate::port::Cells, at: i32, end: i32, faces: &[&[u8]], bgbase: i32, x: i32, y: i32, w: i32, h: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
     let kind: i32 = crate::port::cells_at(program, at);
     if kind == 9 {
@@ -721,13 +816,27 @@ pub(crate) fn fc_backdrop_budget(source: &mut crate::port::Cells, at: i32, next:
     let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let program: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tail: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
+    let mut graph: i32 = 0;
+    let mut graphs: i32 = 0;
     let pw: i32 = right - left;
     let ph: i32 = bottom - top;
     if bt_capture(out, faces, data, rows, bgbase, left, top, pw, ph, pixels, budget) < 0 {
         return -1;
     }
     fc_copy(source, at + 7, at + 7 + (count * 5), program);
+    let mut k: i32 = 0;
+    while k < count {
+        if crate::port::cells_at(program, k * 5) == 10 {
+            graphs += crate::port::cells_at(program, (k * 5) + 1);
+        }
+        k += 1;
+    }
+    if (graphs < 0) || ((at + 7 + (count * 5) + graphs) > next) {
+        return -1;
+    }
+    fc_copy(source, at + 7 + (count * 5), at + 7 + (count * 5) + graphs, tail);
     while i < count {
         let filtered: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let kind: i32 = crate::port::cells_at(program, i * 5);
@@ -743,14 +852,34 @@ pub(crate) fn fc_backdrop_budget(source: &mut crate::port::Cells, at: i32, next:
                 }
             }
         }
-        if fc_backdrop_step(pixels, program, i * 5, end * 5, faces, bgbase, left, top, pw, ph, data, rows, filtered, budget) < 0 {
+        if kind == 10 {
+            let size: i32 = crate::port::cells_at(program, (i * 5) + 1);
+            let input: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let output: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let identity: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            // D1401: a url() graph over the backdrop, its island at 96 dpi.
+            if (size < 0) || ((graph + size) > crate::port::cells_len(tail)) {
+                return -1;
+            }
+            fc_identity(identity);
+            dl_put_image(input, fc_rgba_image(pixels, data, rows), left * 64, top * 64, pw * 64, ph * 64);
+            if size == 0 {
+                fc_copy(input, 0, crate::port::cells_len(input), output);
+            } else if fc_graph_budget(input, tail, graph, size, faces, bgbase, -1, identity, 0, 0, 0, data, rows, output, budget) < 0 {
+                return -1;
+            }
+            if rdl_render(output, faces, data, rows, bgbase, 96, pw, ph, left, top, filtered, budget) < 0 {
+                return -1;
+            }
+            graph += size;
+        } else if fc_backdrop_step(pixels, program, i * 5, end * 5, faces, bgbase, left, top, pw, ph, data, rows, filtered, budget) < 0 {
             return -1;
         }
         crate::port::cells_drop(pixels, 0);
         fc_copy(filtered, 0, crate::port::cells_len(filtered), pixels);
         i = end;
     }
-    fc_copy(source, at + 7 + (count * 5), next, path);
+    fc_copy(source, at + 7 + (count * 5) + graphs, next, path);
     let id: i32 = fc_rgba_image(pixels, data, rows);
     dl_put_owner(out, -1);
     dl_put_clip(out, 0, path);
@@ -759,84 +888,73 @@ pub(crate) fn fc_backdrop_budget(source: &mut crate::port::Cells, at: i32, next:
     dl_put_owner(out, owner);
     return 1;
 }
-pub(crate) fn fc_canvas(ctm: &mut crate::port::Cells, w: i32, h: i32, mut out: &mut crate::port::Cells) -> i32 {
-    // B19: the page or picture box (w h layout units) in the user space
-    // under `ctm`, half its size again on every side, 1/1024 px; only for
-    // a scale-and-translate CTM, else none.
-    crate::port::cells_drop(out, 0);
-    if (crate::port::cells_len(ctm) != 6) || ((w <= 0) || (h <= 0)) {
-        return 0;
-    }
-    let a: i32 = crate::port::cells_at(ctm, 0);
-    let d: i32 = crate::port::cells_at(ctm, 3);
-    if ((crate::port::cells_at(ctm, 1) != 0) || (crate::port::cells_at(ctm, 2) != 0)) || ((a <= 0) || (d <= 0)) {
-        return 0;
-    }
-    let mx: i64 = (w as i64) * (8 as i64);
-    let my: i64 = (h as i64) * (8 as i64);
-    let x0: i64 = (0 as i64) - mx;
-    let y0: i64 = (0 as i64) - my;
-    let x1: i64 = ((w as i64) * (16 as i64)) + mx;
-    let y1: i64 = ((h as i64) * (16 as i64)) + my;
-    crate::port::cells_push(out, vp_div((x0 - (crate::port::cells_at(ctm, 4) as i64)) * (65536 as i64), a as i64));
-    crate::port::cells_push(out, vp_div((y0 - (crate::port::cells_at(ctm, 5) as i64)) * (65536 as i64), d as i64));
-    crate::port::cells_push(out, vp_div((x1 - (crate::port::cells_at(ctm, 4) as i64)) * (65536 as i64), a as i64));
-    crate::port::cells_push(out, vp_div((y1 - (crate::port::cells_at(ctm, 5) as i64)) * (65536 as i64), d as i64));
-    let mut k: i32 = 0;
-    while k < 4 {
-        if crate::port::cells_at(out, k) == vp_error() {
-            crate::port::cells_drop(out, 0);
-            return 0;
+pub(crate) fn fc_graph_collect(tail: &mut crate::port::Cells, program: &mut crate::port::Cells, count: i32, mut tapes: &mut crate::port::Cells) -> i32 {
+    // D1401: every url() graph's embedded tapes (feImage, paint-server
+    // FillPaint/StrokePaint), [n tape...] each in `sf-tapes` order; -1 malformed.
+    let mut g: i32 = 0;
+    let mut f: i32 = 0;
+    while f < count {
+        if crate::port::cells_at(program, f * 5) == 10 {
+            let size: i32 = crate::port::cells_at(program, (f * 5) + 1);
+            if (size < 0) || ((g + size) > crate::port::cells_len(tail)) {
+                return -1;
+            }
+            if size > 0 {
+                let graph: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let offsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut k: i32 = 0;
+                fc_copy(tail, g, g + size, graph);
+                if sf_tapes(graph, 0, offsets) < 0 {
+                    return -1;
+                }
+                while k < crate::port::cells_len(offsets) {
+                    let o: i32 = crate::port::cells_at(offsets, k);
+                    fc_copy(graph, o, o + 1 + crate::port::cells_at(graph, o), tapes);
+                    k += 1;
+                }
+            }
+            g += size;
         }
-        k += 1;
+        f += 1;
     }
     return 1;
 }
-pub(crate) fn fc_graph_budget(source: &mut crate::port::Cells, tail: &mut crate::port::Cells, at: i32, size: i32, faces: &[&[u8]], bgbase: i32, owner: i32, ctm: &mut crate::port::Cells, w: i32, h: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
-    // B19: one url() filter. A graph of size 0 is a filter that disables
-    // rendering (Filter Effects 1 §8, §9.3); a source the raster island
-    // refuses keeps its unfiltered paint.
-    if size == 0 {
-        return 1;
+pub(crate) fn fc_graph_rebuild(tail: &mut crate::port::Cells, mut program: &mut crate::port::Cells, count: i32, lowered: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1401: the graphs again with `lowered` (`fc-graph-collect`'s order)
+    // in place of their tapes; `program`'s sizes follow. -1 malformed.
+    let mut g: i32 = 0;
+    let mut f: i32 = 0;
+    let mut t: i32 = 0;
+    while f < count {
+        if crate::port::cells_at(program, f * 5) == 10 {
+            let size: i32 = crate::port::cells_at(program, (f * 5) + 1);
+            if size > 0 {
+                let graph: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let offsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mine: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut k: i32 = 0;
+                fc_copy(tail, g, g + size, graph);
+                if sf_tapes(graph, 0, offsets) < 0 {
+                    return -1;
+                }
+                while k < crate::port::cells_len(offsets) {
+                    if t >= crate::port::cells_len(lowered) {
+                        return -1;
+                    }
+                    fc_copy(lowered, t, t + 1 + crate::port::cells_at(lowered, t), mine);
+                    t = t + 1 + crate::port::cells_at(lowered, t);
+                    k += 1;
+                }
+                let grown: i32 = sf_retape(graph, 0, mine, out);
+                if grown < 0 {
+                    return -1;
+                }
+                crate::port::cells_set(program, (f * 5) + 1, grown);
+            }
+            g += size;
+        }
+        f += 1;
     }
-    if fq_native(source, tail, at, owner, out) == 1 {
-        return 1;
-    }
-    let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let geometry: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let canvas: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let framed_status: i32 = fc_canvas(ctm, w, h, canvas);
-    let status: i32 = fq_run(source, tail, at, faces, data, rows, bgbase, ctm, canvas, pixels, geometry, limit_budget);
-    if (status == 0) || (framed_status < 0) {
-        return 1;
-    }
-    if status < 0 {
-        fc_copy(source, 0, crate::port::cells_len(source), out);
-        return 1;
-    }
-    let id: i32 = fc_rgba_image(pixels, data, rows);
-    let scale: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let linear: i32 = (((96 as i64) * (65536 as i64)) / (crate::port::cells_at(geometry, 4) as i64)) as i32;
-    crate::port::cells_push(scale, linear);
-    crate::port::cells_push(scale, 0);
-    crate::port::cells_push(scale, 0);
-    crate::port::cells_push(scale, linear);
-    crate::port::cells_push(scale, 0);
-    crate::port::cells_push(scale, 0);
-    dl_put_owner(out, -1);
-    dl_put_transform(out, scale);
-    // Inset by one layout unit (1/64 island pixel) a side: a rasterizer
-    // that rounds an image's far edge outward (Poppler's Splash adds a
-    // pixel) then maps the island 1:1 rather than stretching it by one.
-    dl_put_image(out, id, (crate::port::cells_at(geometry, 0) * 64) + 1, (crate::port::cells_at(geometry, 1) * 64) + 1, (crate::port::cells_at(geometry, 2) * 64) - 2, (crate::port::cells_at(geometry, 3) * 64) - 2);
-    dl_put_untransform(out);
-    dl_put_owner(out, owner);
-    dl_put_text_mode(out, 3);
-    if fc_text(source, 0, owner, 0, data, rows, out) < 0 {
-        return -1;
-    }
-    dl_put_untext_mode(out);
-    dl_put_owner(out, fc_owner(source, owner));
     return 1;
 }
 pub(crate) fn fc_tape_budget(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, base: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
@@ -895,9 +1013,31 @@ pub(crate) fn fc_tape_budget(source: &mut crate::port::Cells, faces: &[&[u8]], w
                 return -1;
             }
             fc_copy(source, p + 3, p + 3 + (count * 5), program);
-            fc_copy(source, p + 3 + (count * 5), next, tail);
             fc_copy(source, next, stop, child);
             fc_copy(mats, crate::port::cells_len(mats) - 6, crate::port::cells_len(mats), here);
+            let graphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            fc_copy(source, p + 3 + (count * 5), next, graphs);
+            let tapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let lowered: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut t: i32 = 0;
+            // D1401: a graph's tapes are lowered as the scope's content is.
+            if fc_graph_collect(graphs, program, count, tapes) < 0 {
+                return -1;
+            }
+            while t < crate::port::cells_len(tapes) {
+                let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let low: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                fc_copy(tapes, t + 1, t + 1 + crate::port::cells_at(tapes, t), one);
+                if fc_tape_budget(one, faces, w, h, depth + 1, bgbase, here, data, rows, low, limit_budget) < 0 {
+                    return -1;
+                }
+                crate::port::cells_push(lowered, crate::port::cells_len(low));
+                fc_copy(low, 0, crate::port::cells_len(low), lowered);
+                t = t + 1 + crate::port::cells_at(tapes, t);
+            }
+            if fc_graph_rebuild(graphs, program, count, lowered, tail) < 0 {
+                return -1;
+            }
             if fc_tape_budget(child, faces, w, h, depth + 1, bgbase, here, data, rows, current, limit_budget) < 0 {
                 return -1;
             }
@@ -909,7 +1049,7 @@ pub(crate) fn fc_tape_budget(source: &mut crate::port::Cells, faces: &[&[u8]], w
                     if (size < 0) || ((graph + size) > crate::port::cells_len(tail)) {
                         return -1;
                     }
-                    if fc_graph_budget(current, tail, graph, size, faces, bgbase, owner, here, w, h, data, rows, result, limit_budget) < 0 {
+                    if fc_graph_budget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, data, rows, result, limit_budget) < 0 {
                         return -1;
                     }
                     graph += size;

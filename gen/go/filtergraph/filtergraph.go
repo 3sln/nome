@@ -94,6 +94,25 @@ func fqZero(out *port.Cells, n int32) int32 {
 	return 0
 }
 
+func fqZeroPush(out *port.Cells, n int32) int32 {
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(out, 0)
+		i += 1
+	}
+	return 0
+}
+
+func fqAppendFrom(src *port.Cells, from int32, n int32, out *port.Cells) int32 {
+	srcV := src.V
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(out, srcV[from+i])
+		i += 1
+	}
+	return 0
+}
+
 func fqCopy(src *port.Cells, from int32, n int32, out *port.Cells) int32 {
 	srcV := src.V
 	port.CellsDrop(out, 0)
@@ -193,9 +212,20 @@ func fqFlood(out *port.Cells, n int32, color int32, opacity int32, space int32, 
 	return 0
 }
 
-func fqInput(code int32, space int32, results *port.Cells, spaces *port.Cells, sg *port.Cells, sa *port.Cells, fill int32, stroke int32, w int32, h int32, tolin *port.Cells, fromlin *port.Cells, out *port.Cells) int32 {
+func fqInput(code int32, space int32, results *port.Cells, spaces *port.Cells, sg *port.Cells, sa *port.Cells, fill int32, stroke int32, paints *port.Cells, w int32, h int32, tolin *port.Cells, fromlin *port.Cells, out *port.Cells) int32 {
 	spacesV := spaces.V
 	var n int32 = (w * h) * 4
+	// D1401: a paint server's FillPaint/StrokePaint, rendered in sRGB.
+	if (code == -5) && (fill == 1) {
+		fqCopy(paints, 0, n, out)
+		fqSpace(out, 0, space, tolin, fromlin)
+		return 0
+	}
+	if (code == -6) && (stroke == 1) {
+		fqCopy(paints, n, n, out)
+		fqSpace(out, 0, space, tolin, fromlin)
+		return 0
+	}
 	if code >= 0 {
 		fqCopy(results, code*n, n, out)
 		fqSpace(out, spacesV[code], space, tolin, fromlin)
@@ -1328,7 +1358,7 @@ func fqLight(a *port.Cells, g *port.Cells, p int32, kind int32, w int32, h int32
 	return 0
 }
 
-func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int32, top int32, x0 int32, y0 int32, x1 int32, y1 int32, results *port.Cells, spaces *port.Cells, rects *port.Cells, sg *port.Cells, sa *port.Cells, fill int32, stroke int32, tolin *port.Cells, fromlin *port.Cells, out *port.Cells, budget *port.Cells) int32 {
+func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int32, top int32, x0 int32, y0 int32, x1 int32, y1 int32, results *port.Cells, spaces *port.Cells, rects *port.Cells, sg *port.Cells, sa *port.Cells, fill int32, stroke int32, paints *port.Cells, tolin *port.Cells, fromlin *port.Cells, out *port.Cells, budget *port.Cells) int32 {
 	gV := g.V
 	spacesV := spaces.V
 	rectsV := rects.V
@@ -1343,10 +1373,10 @@ func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int3
 	var index int32 = int32(len(spacesV))
 	limits.LkChargePixels(budget, w, h)
 	if (in1 >= -6) && (in1 < index) {
-		fqInput(in1, space, results, spaces, sg, sa, fill, stroke, w, h, tolin, fromlin, a)
+		fqInput(in1, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, a)
 	}
 	if (in2 >= -6) && (in2 < index) {
-		fqInput(in2, space, results, spaces, sg, sa, fill, stroke, w, h, tolin, fromlin, b)
+		fqInput(in2, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, b)
 	}
 	if port.CellsLen(a) < n {
 		fqZero(a, n)
@@ -1373,7 +1403,7 @@ func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int3
 		for k < gV[p] {
 			var code int32 = gV[p+1+k]
 			if (code >= -6) && (code < index) {
-				fqInput(code, space, results, spaces, sg, sa, fill, stroke, w, h, tolin, fromlin, layer)
+				fqInput(code, space, results, spaces, sg, sa, fill, stroke, paints, w, h, tolin, fromlin, layer)
 				fqOver(out, layer)
 			}
 			k += 1
@@ -1514,6 +1544,7 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 	var results *port.Cells = port.NewCells()
 	var spaces *port.Cells = port.NewCells()
 	var rects *port.Cells = port.NewCells()
+	var paints *port.Cells = port.NewCells()
 	var q int32 = at + svgfilter.SfHead()
 	var i int32 = 0
 	if (w <= 0) || (h <= 0) {
@@ -1528,6 +1559,39 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 	fqCopy(surface, 2, n, sg)
 	fqAlphaOf(sg, sa)
 	fqLuts(tolin, fromlin)
+	// D1401: a paint server's FillPaint and StrokePaint tapes follow the
+	// primitives; each is rendered once, transparent if refused.
+	var offsets *port.Cells = port.NewCells()
+	var pk int32 = 0
+	var pt int32 = 0
+	if svgfilter.SfTapes(g, at, offsets) < 0 {
+		return -1
+	}
+	pt = port.CellsLen(offsets)
+	if fill == 1 {
+		pt -= 1
+	}
+	if stroke == 1 {
+		pt -= 1
+	}
+	for (pk < 2) && ((fill == 1) || (stroke == 1)) {
+		var paint *port.Cells = port.NewCells()
+		var body *port.Cells = port.NewCells()
+		if gV[at+5+pk] == 1 {
+			var o int32 = port.CellsAt(offsets, pt)
+			limits.LkChargePixels(budget, w, h)
+			fqCopy(g, o+1, gV[o], body)
+			if rasterdl.RdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget) >= 0 {
+				fqAppendFrom(paint, 2, n, paints)
+			} else {
+				fqZeroPush(paints, n)
+			}
+			pt += 1
+		} else {
+			fqZeroPush(paints, n)
+		}
+		pk += 1
+	}
 	for i < count {
 		if (q + svgfilter.SfFixed()) > int32(len(gV)) {
 			return -1
@@ -1561,7 +1625,20 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 			cx1 = cx0
 			cy1 = cy0
 		}
-		fqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, sg, sa, fill, stroke, tolin, fromlin, out, budget)
+		if (gV[q] == 0) && (gV[q+svgfilter.SfFixed()+1] > 0) {
+			var image *port.Cells = port.NewCells()
+			var body *port.Cells = port.NewCells()
+			var p int32 = q + svgfilter.SfFixed()
+			// D1401: feImage, the href's paint on the same grid (sRGB).
+			limits.LkChargePixels(budget, w, h)
+			fqCopy(g, p+2, gV[p+1], body)
+			if rasterdl.RdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget) >= 0 {
+				fqCopy(image, 2, n, out)
+				fqSpace(out, 0, gV[q+7], tolin, fromlin)
+			}
+		} else {
+			fqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, sg, sa, fill, stroke, paints, tolin, fromlin, out, budget)
+		}
 		if port.CellsLen(out) < n {
 			fqZero(out, n)
 		}
@@ -1669,6 +1746,9 @@ func fqItems(code int32, lists *port.Cells, starts *port.Cells, fx0 int32, fy0 i
 	}
 	if (code == -5) && (fill < 0) {
 		return fqItem(out, 1, 0, 0, fx0, fy0, fx1, fy1, fill)
+	}
+	if ((code == -5) && (fill == 1)) || ((code == -6) && (stroke == 1)) {
+		return -1
 	}
 	if (code == -6) && (stroke < 0) {
 		return fqItem(out, 1, 0, 0, fx0, fy0, fx1, fy1, stroke)
@@ -1862,7 +1942,7 @@ func FqNative(source *port.Cells, g *port.Cells, at int32, owner int32, out *por
 			fqFloodItem(g, p, x0, y0, x1, y1, items)
 			known = 1
 		}
-		if kind == 0 {
+		if (kind == 0) && (gV[p+1] < 1) {
 			known = 1
 		}
 		if kind == 2 {

@@ -9,6 +9,7 @@ use crate::nome::pageeffect::*;
 use crate::nome::pdfdl::*;
 use crate::nome::shadowraster::*;
 use crate::nome::svgasset::*;
+use crate::nome::svgfilter::*;
 use crate::nome::svgmask::*;
 use crate::nome::svgpaint::*;
 use crate::nome::svgpaintbounds::*;
@@ -317,6 +318,65 @@ pub(crate) fn si_raster_budget(source: &mut crate::port::Cells, at: i32, mut dat
 pub(crate) fn si_raster(source: &mut crate::port::Cells, at: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     return si_raster_budget(source, at, data, rows, &mut crate::port::Cells::new());
 }
+pub(crate) fn si_filter_scope(source: &mut crate::port::Cells, at: i32, canvas_w: i32, canvas_h: i32, depth: i32, prepared: &mut crate::port::Cells, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+    // D1401: a filter scope's url() graphs carry tapes (feImage, paint-server
+    // FillPaint/StrokePaint) the island renders; they are expanded here like
+    // the scope's own content. 0 when one cannot be.
+    let count: i32 = dl_arg(source, at, 0);
+    let next: i32 = dl_next(source, at);
+    let body: i32 = at + 3 + (count * 5);
+    let program: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tail: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut g: i32 = body;
+    let mut f: i32 = 0;
+    if (count < 0) || (body > next) {
+        return 0;
+    }
+    sa_copy(source, at + 3, count * 5, program);
+    while f < count {
+        if crate::port::cells_at(program, f * 5) == 10 {
+            let size: i32 = crate::port::cells_at(program, (f * 5) + 1);
+            if (size < 0) || ((g + size) > next) {
+                return 0;
+            }
+            if size > 0 {
+                let graph: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let offsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let tapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut k: i32 = 0;
+                sa_copy(source, g, size, graph);
+                if sf_tapes(graph, 0, offsets) < 0 {
+                    return 0;
+                }
+                while k < crate::port::cells_len(offsets) {
+                    let o: i32 = crate::port::cells_at(offsets, k);
+                    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let resolved: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    sa_copy(graph, o + 1, crate::port::cells_at(graph, o), tape);
+                    if si_expand_budget(tape, canvas_w, canvas_h, depth + 1, prepared, bgbase, data, rows, resolved, limit_budget) == 0 {
+                        return 0;
+                    }
+                    crate::port::cells_push(tapes, crate::port::cells_len(resolved));
+                    sa_copy(resolved, 0, crate::port::cells_len(resolved), tapes);
+                    k += 1;
+                }
+                let grown: i32 = sf_retape(graph, 0, tapes, tail);
+                if grown < 0 {
+                    return 0;
+                }
+                crate::port::cells_set(program, (f * 5) + 1, grown);
+            }
+            g += size;
+        }
+        f += 1;
+    }
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 1 + crate::port::cells_len(program) + crate::port::cells_len(tail));
+    crate::port::cells_push(out, count);
+    sa_copy(program, 0, crate::port::cells_len(program), out);
+    sa_copy(tail, 0, crate::port::cells_len(tail), out);
+    return 1;
+}
 pub(crate) fn si_expand_budget(source: &mut crate::port::Cells, canvas_w: i32, canvas_h: i32, depth: i32, prepared: &mut crate::port::Cells, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     if depth > 64 {
         return 0;
@@ -474,6 +534,11 @@ pub(crate) fn si_expand_budget(source: &mut crate::port::Cells, canvas_w: i32, c
                 return 0;
             }
         }
+        if dl_op(source, at) == 47 {
+            if si_filter_scope(source, at, canvas_w, canvas_h, depth, prepared, bgbase, data, rows, out, limit_budget) == 0 {
+                return 0;
+            }
+        }
         if dl_op(source, at) == dl_instance() {
             let child: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let resolved: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -491,7 +556,7 @@ pub(crate) fn si_expand_budget(source: &mut crate::port::Cells, canvas_w: i32, c
             }
             let id: i32 = si_symbol(resolved, w, h, bounds, data, rows);
             dl_put_image(out, id, 0, 0, w, h);
-        } else if ((dl_op(source, at) != 30) && ((dl_op(source, at) != 23) && (dl_op(source, at) != 24))) && (((dl_op(source, at) != 34) && (dl_op(source, at) != 35)) && ((dl_op(source, at) != 33) && ((dl_op(source, at) != 8) && ((dl_op(source, at) != 20) && (dl_op(source, at) != dl_embedded_image()))))) {
+        } else if ((dl_op(source, at) != 30) && ((dl_op(source, at) != 23) && (dl_op(source, at) != 24))) && (((dl_op(source, at) != 34) && (dl_op(source, at) != 35)) && ((dl_op(source, at) != 33) && ((dl_op(source, at) != 8) && ((dl_op(source, at) != 20) && ((dl_op(source, at) != 47) && (dl_op(source, at) != dl_embedded_image())))))) {
             let next: i32 = dl_next(source, at);
             sa_copy(source, at, next - at, out);
         }
@@ -852,4 +917,173 @@ pub fn si_page_effects_budget(mut tape: &mut crate::port::Cells, faces: &[&[u8]]
 }
 pub fn si_page_effects(mut tape: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, prepared: &mut crate::port::Cells, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     return si_page_effects_budget(tape, faces, w, h, prepared, bgbase, data, rows, &mut crate::port::Cells::new());
+}
+pub fn si_picture_refs(tape: &mut crate::port::Cells, from: i32, end: i32, bgbase: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let mut at: i32 = from;
+    while at < end {
+        let op: i32 = dl_op(tape, at);
+        if (op == 3) || (op == 41) {
+            crate::port::cells_push(out, dl_arg(tape, at, 0));
+        }
+        if (op == 6) || (op == 32) {
+            if dl_arg(tape, at, 0) >= 0 {
+                crate::port::cells_push(out, dl_arg(tape, at, 0) + bgbase);
+            }
+        }
+        if op == 21 {
+            crate::port::cells_push(out, dl_arg(tape, at, 0));
+            crate::port::cells_push(out, dl_arg(tape, at, 1));
+        }
+        if op == 31 {
+            let n: i32 = dl_arg(tape, at, 1);
+            crate::port::cells_push(out, crate::port::cells_at(tape, at + 14 + n));
+        }
+        at = dl_next(tape, at);
+    }
+    return 0;
+}
+pub(crate) fn si_scope_end(tape: &mut crate::port::Cells, at: i32, end: i32) -> i32 {
+    let mut p: i32 = dl_next(tape, at);
+    let mut depth: i32 = 1;
+    while p < end {
+        if dl_op(tape, p) == 47 {
+            depth += 1;
+        }
+        if dl_op(tape, p) == 48 {
+            depth -= 1;
+            if depth == 0 {
+                return p;
+            }
+        }
+        p = dl_next(tape, p);
+    }
+    return end;
+}
+pub(crate) fn si_mark(rows: &mut crate::port::Cells, data: &mut crate::port::Cells, bgbase: i32, mut marks: &mut crate::port::Cells, mut queue: &mut crate::port::Cells, value: i32) -> i32 {
+    // Every row the queue names, and what those name, marked `value`.
+    let stride: i32 = pd_image_stride();
+    let count: i32 = crate::port::cells_len(rows) / stride;
+    while crate::port::cells_len(queue) > 0 {
+        let id: i32 = crate::port::cells_at(queue, crate::port::cells_len(queue) - 1);
+        crate::port::cells_drop(queue, crate::port::cells_len(queue) - 1);
+        if (id >= 0) && (id < count) {
+            if crate::port::cells_at(marks, id) != value {
+                crate::port::cells_set(marks, id, value);
+                if pd_vector_kind(crate::port::cells_at(rows, (id * stride) + 6)) == 1 {
+                    let first: i32 = crate::port::cells_at(rows, id * stride);
+                    si_picture_refs(data, first, first + crate::port::cells_at(rows, (id * stride) + 1), bgbase, queue);
+                }
+            }
+        }
+    }
+    return 0;
+}
+pub fn si_drop_unused(mut rows: &mut crate::port::Cells, data: &mut crate::port::Cells, bgbase: i32, live: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pattern_stride: i32) -> i32 {
+    // `live`: what the lowered pages name. Answers the rows emptied.
+    let stride: i32 = pd_image_stride();
+    let count: i32 = crate::port::cells_len(rows) / stride;
+    let filtered: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let reached: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let queue: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut id: i32 = 0;
+    let mut dropped: i32 = 0;
+    crate::port::cells_fill(filtered, count, 0);
+    crate::port::cells_fill(reached, count, 0);
+    // What a filter scope reaches: the rows holding one, and every row
+    // named inside a scope (its content and its graphs' tapes).
+    while id < count {
+        if pd_vector_kind(crate::port::cells_at(rows, (id * stride) + 6)) == 1 {
+            let first: i32 = crate::port::cells_at(rows, id * stride);
+            let end: i32 = first + crate::port::cells_at(rows, (id * stride) + 1);
+            let mut at: i32 = first;
+            while at < end {
+                if dl_op(data, at) == 47 {
+                    let stop: i32 = si_scope_end(data, at, end);
+                    crate::port::cells_push(queue, id);
+                    let inner: i32 = dl_next(data, at);
+                    si_picture_refs(data, inner, stop, bgbase, queue);
+                    let count5: i32 = dl_arg(data, at, 0);
+                    let mut g: i32 = at + 3 + (dl_arg(data, at, 0) * 5);
+                    let mut f: i32 = 0;
+                    while f < count5 {
+                        if crate::port::cells_at(data, at + 3 + (f * 5)) == 10 {
+                            let size: i32 = crate::port::cells_at(data, at + 4 + (f * 5));
+                            if size > 0 {
+                                let graph: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                                let offsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                                let mut gk: i32 = 0;
+                                sa_copy(data, g, size, graph);
+                                if sf_tapes(graph, 0, offsets) >= 0 {
+                                    while gk < crate::port::cells_len(offsets) {
+                                        let o: i32 = crate::port::cells_at(offsets, gk);
+                                        si_picture_refs(graph, o + 1, o + 1 + crate::port::cells_at(graph, o), bgbase, queue);
+                                        gk += 1;
+                                    }
+                                }
+                            }
+                            g += size;
+                        }
+                        f += 1;
+                    }
+                }
+                at = dl_next(data, at);
+            }
+        }
+        id += 1;
+    }
+    si_mark(rows, data, bgbase, filtered, queue, 1);
+    // And every row that names one: each picture above a filter scope
+    // was lowered into a variant of its own.
+    let mut changed: i32 = 1;
+    let mut rounds: i32 = 0;
+    while (changed == 1) && (rounds < 64) {
+        changed = 0;
+        rounds += 1;
+        id = 0;
+        while id < count {
+            if (crate::port::cells_at(filtered, id) == 0) && (pd_vector_kind(crate::port::cells_at(rows, (id * stride) + 6)) == 1) {
+                let named: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let first: i32 = crate::port::cells_at(rows, id * stride);
+                let mut j: i32 = 0;
+                si_picture_refs(data, first, first + crate::port::cells_at(rows, (id * stride) + 1), bgbase, named);
+                while j < crate::port::cells_len(named) {
+                    let c: i32 = crate::port::cells_at(named, j);
+                    if (c >= 0) && (c < count) {
+                        if crate::port::cells_at(filtered, c) == 1 {
+                            crate::port::cells_set(filtered, id, 1);
+                            changed = 1;
+                        }
+                    }
+                    j += 1;
+                }
+            }
+            id += 1;
+        }
+    }
+    // Live: the pages, the pattern rows, and every row no scope reaches.
+    sa_copy(live, 0, crate::port::cells_len(live), queue);
+    let mut k: i32 = 0;
+    while k < (crate::port::cells_len(patterns) / pattern_stride) {
+        crate::port::cells_push(queue, crate::port::cells_at(patterns, (k * pattern_stride) + 1));
+        k += 1;
+    }
+    id = 0;
+    while id < count {
+        if crate::port::cells_at(filtered, id) == 0 {
+            crate::port::cells_push(queue, id);
+        }
+        id += 1;
+    }
+    si_mark(rows, data, bgbase, reached, queue, 1);
+    id = 0;
+    while id < count {
+        if (crate::port::cells_at(filtered, id) == 1) && (crate::port::cells_at(reached, id) == 0) {
+            if crate::port::cells_at(rows, (id * stride) + 1) > 0 {
+                crate::port::cells_set(rows, (id * stride) + 1, 0);
+                dropped += 1;
+            }
+        }
+        id += 1;
+    }
+    return dropped;
 }
