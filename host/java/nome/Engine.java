@@ -657,7 +657,7 @@ public final class Engine {
         nome.Projection p = projectOnce(d, given);
         if (!d.containerRules()) return p;
         for (int round = 0; round < nome.Cq.cqRounds(); round++) {
-            if (d.measureContainers(this, p.fragsCells(), given) == 0) break;
+            if (d.measureContainers(this, p.fragsCells(), p.medium) == 0) break;
             p = projectOnce(d, given);
         }
         return p;
@@ -665,8 +665,8 @@ public final class Engine {
 
     private nome.Projection projectOnce(nome.Document d, nome.Medium given) {
         nome.Port.installHyphenation(hyph);
-        nome.Medium m = given;
-        d.media(this, m);
+        d.media(this, given);
+        nome.Medium m = d.pageMedium(given);
         // The viewport is the first page's page area (D1225); see the Go host.
         d.viewportGuess(m);
         d.boxTree(this);

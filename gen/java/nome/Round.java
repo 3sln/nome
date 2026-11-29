@@ -1993,10 +1993,21 @@ public final class Round {
         if (f < 0) {
             return 0;
         }
+        // THE PAGE FRAGMENT'S OWN CORNER (D1399): in a mode whose blocks
+        // run right to left its block size is what its content filled, so
+        // it sits against the AREA's right edge, where its children are
+        // measured from; it was drawn at the left edge (a root's border off
+        // on the far side of the page). Its children still descend from `x`.
+        int omode = Fragment.frAt(frags, f, Fragment.ffMode());
+        int ox = x;
+        if ((areaW >= 0) && ((Wm.wmVertical(omode) == 1) && ((omode != Wm.wmVerticalLr()) && (omode != Wm.wmSidewaysLr())))) {
+            int ow = Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), omode);
+            ox = Lu.luAdd(x, areaW - ow);
+        }
         nome.Port.cellsPush(placed, page);
         nome.Port.cellsPush(placed, Fragment.frAt(frags, f, Fragment.ffBox()));
         nome.Port.cellsPush(placed, f);
-        nome.Port.cellsPush(placed, x);
+        nome.Port.cellsPush(placed, ox);
         nome.Port.cellsPush(placed, y);
         // B9 (D1357): THE LINKS ARE IN `f`'s FLOW MODE, which is its own
         // but on an orthogonal flow root, whose size is in its parent's axes

@@ -1945,7 +1945,7 @@ impl Engine {
                 let (boxes, _, _) = d.boxes.as_mut().unwrap();
                 cq::cq_measure(&mut d.cq, &mut d.nodes, boxes, &mut p.frags,
                                &d.ut_text, &mut d.ut_rows, d.cfg.root_font_size,
-                               m.inline, m.first_room, &mut d.vp)
+                               p.medium.inline, p.medium.first_room, &mut d.vp)
             };
             if changed == 0 {
                 break;
@@ -1961,6 +1961,17 @@ impl Engine {
 
     fn project_once(&self, d: &mut Document, m: Medium) -> Projection {
         self.media(d, m);
+        // B25: the page takes the root's writing mode unless the embedder
+        // named one (`pj-page-medium`); see the Go host.
+        let m = {
+            cascadeloop::cw_wm_grow(&mut d.cw[6], &mut d.nodes);
+            let mut used = port::Cells::new();
+            projloop::pj_page_medium(&mut d.cw[6], &mut d.nodes, m.inline, m.first_room,
+                m.next_room, m.mode, m.dir, &mut used);
+            Medium { inline: port::cells_at(&used, 0), first_room: port::cells_at(&used, 1),
+                     next_room: port::cells_at(&used, 2), mode: port::cells_at(&used, 3),
+                     dir: port::cells_at(&used, 4) }
+        };
         // The viewport is the first page's page area (D1225); see the Go host.
         {
             let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;

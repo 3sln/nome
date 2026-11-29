@@ -1785,6 +1785,16 @@ public final class Document {
             cfg.viewportWidth, cfg.viewportHeight, vp);
     }
 
+    /** B25: the medium a projection uses -- the root's writing mode unless
+     * the embedder named one ({@code pj-page-medium}); see the Go host. */
+    nome.Medium pageMedium(nome.Medium m) {
+        nome.Port.Cells used = nome.Port.newCells();
+        nome.Projloop.pjPageMedium(wmTable(), nodes, m.inline, m.firstRoom,
+            m.nextRoom, m.mode, m.dir, used);
+        return new nome.Medium(nome.Port.cellsAt(used, 0), nome.Port.cellsAt(used, 1),
+            nome.Port.cellsAt(used, 2), nome.Port.cellsAt(used, 3), nome.Port.cellsAt(used, 4));
+    }
+
     /** Kin's viewport guess for a projection onto {@code m} (D1225, D1226). */
     void viewportGuess(nome.Medium m) {
         nome.Projloop.pjViewportGuess(cw[8], cdt, cw[3], cw[4], m.inline,

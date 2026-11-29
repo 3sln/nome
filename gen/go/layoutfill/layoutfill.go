@@ -238,12 +238,24 @@ func LoMulticolCells(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.C
 	return 1
 }
 
-func loSpanner(boxes *port.Cells, t []byte, rows *port.Cells, k int32) int32 {
+func loSpanner(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, k int32) int32 {
 	// Is child box `k` of a multicol container a SPANNER (D1259,
 	// css-multicol-1 6.1): an in-flow block-level element whose
 	// `column-span` is `all`? A float or an absolutely positioned box is
-	// not in flow and does not span.
+	// not in flow and does not span. A TABLE'S is its wrapper's (B25):
+	// the wrapper is the anonymous block-level box in the multicol's
+	// flow and it takes the table element's values (css-tables-3 3.1).
 	var el int32 = boxtree.BxAt(boxes, k, boxtree.BfEl())
+	if (el < 0) && ((boxtree.BxAt(boxes, k, boxtree.BfInner()) == display.ItFlowRoot()) && (boxtree.BxAt(boxes, k, boxtree.BfCount()) > 0)) {
+		var j int32 = 0
+		for j < boxtree.BxAt(boxes, k, boxtree.BfCount()) {
+			var tk int32 = boxtree.BxKid(boxes, kids, k, j)
+			if boxtree.BxAt(boxes, tk, boxtree.BfInner()) == display.ItTable() {
+				el = boxtree.BxAt(boxes, tk, boxtree.BfEl())
+			}
+			j += 1
+		}
+	}
 	if el < 0 {
 		return 0
 	}
@@ -273,7 +285,7 @@ func loSpans(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, b 
 	var k int32 = 0
 	for k < n {
 		var sk int32 = boxtree.BxKid(boxes, kids, b, k)
-		var s int32 = loSpanner(boxes, t, rows, sk)
+		var s int32 = loSpanner(boxes, kids, t, rows, sk)
 		port.CellsPush(spans, s)
 		got += s
 		k += 1

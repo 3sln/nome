@@ -1993,10 +1993,21 @@ public static class Round {
         if (f < 0) {
             return 0;
         }
+        // THE PAGE FRAGMENT'S OWN CORNER (D1399): in a mode whose blocks
+        // run right to left its block size is what its content filled, so
+        // it sits against the AREA's right edge, where its children are
+        // measured from; it was drawn at the left edge (a root's border off
+        // on the far side of the page). Its children still descend from `x`.
+        int omode = Fragment.FrAt(frags, f, Fragment.FfMode());
+        int ox = x;
+        if ((areaW >= 0) && ((Wm.WmVertical(omode) == 1) && ((omode != Wm.WmVerticalLr()) && (omode != Wm.WmSidewaysLr())))) {
+            int ow = Geom.GmWidth(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), omode);
+            ox = Lu.LuAdd(x, areaW - ow);
+        }
         nome.Port.CellsPush(placed, page);
         nome.Port.CellsPush(placed, Fragment.FrAt(frags, f, Fragment.FfBox()));
         nome.Port.CellsPush(placed, f);
-        nome.Port.CellsPush(placed, x);
+        nome.Port.CellsPush(placed, ox);
         nome.Port.CellsPush(placed, y);
         // B9 (D1357): THE LINKS ARE IN `f`'s FLOW MODE, which is its own
         // but on an orthogonal flow root, whose size is in its parent's axes

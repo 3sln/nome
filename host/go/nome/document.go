@@ -2567,6 +2567,10 @@ type Medium struct {
 	NextRoom  int32 // and on every page after it
 	Mode      int32 // nome.wm's writing mode
 	Dir       int32 // and its direction
+	// B25 (D1399): Mode and Dir both 0 (horizontal-tb, ltr) mean "the
+	// document's": the page takes the root's used writing mode and direction
+	// (css-writing-modes-4 8), its box turned so the physical page is the
+	// same. Any other mode or direction is an embedder override.
 	// AND THE MODE HERE IS THE PAGE'S, not an element's -- `wm-of` holds each
 	// element's and that is what sizes a box. A mutation that drops this one on
 	// the floor survives every row, because a `Projection` carries PAGES and the
@@ -2923,7 +2927,7 @@ func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 	for round := int32(0); round < cq.CqRounds(); round++ {
 		t, r, _, _ := d.lens()
 		if cq.CqMeasure(d.cqTable(), d.Nodes, d.boxes, p.frags, t, r,
-			d.cfg.RootFontSize, m.Inline, m.FirstRoom, d.vp) == 0 {
+			d.cfg.RootFontSize, p.medium.Inline, p.medium.FirstRoom, d.vp) == 0 {
 			break
 		}
 		e.cascade(d)
@@ -2935,6 +2939,12 @@ func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 
 func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 	e.media(d, m)
+	// B25: the page takes the root's writing mode unless the embedder named
+	// one (`pj-page-medium`); the physical page is the medium's either way.
+	used := port.NewCells()
+	projloop.PjPageMedium(d.wmTable(), d.Nodes, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, used)
+	m = Medium{Inline: port.CellsAt(used, 0), FirstRoom: port.CellsAt(used, 1), NextRoom: port.CellsAt(used, 2),
+		Mode: port.CellsAt(used, 3), Dir: port.CellsAt(used, 4)}
 	// The viewport is the first page's page area (D1225), kin's guess before
 	// the used lengths are filled; `pj-project` settles it (D1226).
 	projloop.PjViewportGuess(d.cw[8], d.cdt, d.cw[3], d.cw[4], m.Inline,

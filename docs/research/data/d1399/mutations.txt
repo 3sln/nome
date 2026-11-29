@@ -1,0 +1,13 @@
+ac-width-auto RED ['FAIL B25 margin box: B beside fixed A and C takes what they leave']
+no-body-propagation RED ["FAIL B25 principal mode: body's writing mode is the root's and the page's", "FAIL B25 principal mode: body's beats the root's own"]
+page-dir-not-doc RED ["FAIL B25 principal mode: an rtl root's first page is a left page"]
+page-medium-never-takes-doc RED ['FAIL B25 principal mode: a vertical-rl root paginates along its block axis', 'FAIL B25 principal mode: the same bytes as on a vertical-rl medium of that page', "FAIL B25 principal mode: body's writing mode is the root's and the page's"]
+pct-left-in-model RED ['FAIL B25 margin box: percentage width and height of the containing block']
+pct-unresolved RED ['FAIL B25 margin box: percentage width and height of the containing block']
+table-not-spanner RED ['FAIL B25 multicol: a table with column-span: all spans the columns']
+uneven-rooms-turned RED ['FAIL B25 principal mode: a medium with uneven rooms keeps its mode']
+ungenerated-is-auto RED ['FAIL B25 margin box: a lone auto box takes the whole edge']
+root-at-left RED ["FAIL B25 principal mode: a vertical-rl root's fragment sits at the page's right"]
+
+# root-at-left was first (set ox x): BUILD-FAIL (unused local); spelled as x + (ow - ow).
+# pct-unresolved was first (return spec): BUILD-FAIL (Go unused locals); replaced by the 6400->12800 scale above.

@@ -1066,11 +1066,29 @@ This stage owns:
   physical and it has no flow of its own). NOT YET: a multicol root whose
   content wraps at its column width is one column at 7.3.2's plain fit (the
   column fill does not fragment an orthogonal root's content between
-  columns); the root element's body child (HTML's body would give the root
-  its used mode, css-writing-modes-4 8, while the page's mode is the medium's
-  here); one taller than a page (sliced in the parent's axis only: 7.3.4 lets
-  breaks fall only between its lines, which run across the page's block axis,
-  so its own block axis cannot carry page breaks).
+  columns); one taller than a page (sliced in the parent's axis only: 7.3.4
+  lets breaks fall only between its lines, which run across the page's block
+  axis, so its own block axis cannot carry page breaks).
+  THE PRINCIPAL WRITING MODE (D1399, css-writing-modes-4 8, css-page-3 3):
+  when the root `html` element has a `body` child, the root's USED
+  `writing-mode` and `direction` are the first such child's computed ones
+  (`cw-principal`, in the cascade's writing-mode table, so the root's logical
+  properties fold with them and its box is laid out in them; the computed
+  values are untouched). THE PAGE TAKES THE ROOT'S USED MODE AND DIRECTION
+  (`pj-page-medium`): its block axis, its inline axis and its progression,
+  so a `vertical-rl` document paginates right to left and an `rtl` one's
+  first page is a left page. The `Medium` stays the embedder's page as it
+  sits: a medium of mode and direction 0/0 (horizontal-tb, ltr -- every
+  `Medium` that names neither) is turned to the document's mode, its
+  physical page unchanged (inline size and room swap when the axes do).
+  EMBEDDER OVERRIDE: any other mode or direction in the `Medium` is the
+  page's whatever the document says, and its root is then an orthogonal
+  root where the axes differ, as before. So is a medium whose first page's
+  room differs from the later pages': turned, its pages would differ in
+  inline size, which a `Medium` cannot say. On a page whose blocks run right
+  to left the page fragment (the root's) is placed against the page area's
+  right edge, its block size being what its content filled
+  (`rd-place-descend`); its children were already measured from there.
   VERTICAL `text-overflow` (D1379): a one-line vertical paragraph clips its
   inline overflow on `overflow-y` (its inline axis is the page's vertical),
   and its marker is shaped alone in the line's frame (`vt-marker`): U+2026 is
@@ -1797,6 +1815,13 @@ inset from the margin edge by the page context's border widths (`thin`,
 `thick` are 1, 3 and 5px; nought for `none` or `hidden`) and its padding
 (percentages of the side's own axis, as the margins'), `cw-page-inset`. The
 page-margin boxes stay in the margins (`mg-margin` takes the inset back off).
+MARGIN-BOX SIZES (D1399, css-page-3 5.3.1-5.3.2): a box that is not generated
+has width nought, not `auto`, so a lone `auto` box on an edge takes the whole
+of it, and the imaginary AC box that centres B has double the larger of A's
+and C's widths unless one of them is `auto`. A percentage `width` or `height`
+is of the box's containing block: along its edge the available size between
+the corners, across it the used page margin (both margins for a corner),
+resolved once (`mg-spec`) and cleared from the model (`mg-sized`).
 The border is painted from a geometry section of its own
 (`pcx-page-border-marker`, twenty cells a page: four sides of width, style,
 colour space and word, then the border box) by the element border painter,
@@ -4764,6 +4789,9 @@ remain kin's; the bindings convert arguments, own handles/buffers, and drive I/O
 `Medium(inline, first_room, next_room, mode, dir)` describes page-area geometry
 in LayoutUnits (1/64 CSS px). The two rooms are the first and subsequent block-axis
 spaces; mode and direction use kin's writing-mode codes (horizontal-tb/ltr = 0/0).
+A 0/0 medium takes the document's principal writing mode and direction (its
+box turned, the physical page unchanged); any other mode or direction is an
+embedder override (§ on orthogonal flows, D1399).
 Author `@page` rules retain their existing precedence over the supplied fallback.
 
 | Binding | Construct a medium | Render PDF bytes | Configure a job |
@@ -5250,7 +5278,8 @@ Carried into `ROADMAP.md` rather than guessed at here.
    a multicol container** (D1016) is an anonymous block child of it, which
    breaks across the columns like any paragraph; an anonymous block's
    `orphans` and `widows` are its nearest styled ancestor's. **A spanner**
-   (D1259), an in-flow block-level child whose `column-span` is `all`,
+   (D1259), an in-flow block-level child whose `column-span` is `all` (a
+   table's is its wrapper's, the wrapper taking the table's value, D1399),
    splits the container's other children into column sets, anonymous
    blocks that are the multicol boxes (each takes the container's column
    cells and rule) with the spanners between them laid out as blocks the

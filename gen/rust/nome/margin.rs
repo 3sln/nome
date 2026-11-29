@@ -1870,7 +1870,44 @@ pub(crate) fn mg_edge_box(edge: i32, k: i32) -> i32 {
     }
     return 15 - k;
 }
-pub(crate) fn mg_pb_row(mut rows: &mut crate::port::Cells, inst: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, i: i32, vertical: i32) -> i32 {
+pub(crate) fn mg_sized(mut model: &mut crate::port::Cells, b: i32, size: i32) -> i32 {
+    // Box `b`'s used inline size into the model, its percentage
+    // cleared (B25): `mg-spec` resolved it against the margin box's
+    // containing block, and layout would take it again of the size.
+    mg_model_set(model, b, bm_inline_size(), size);
+    mg_model_set(model, b, bm_inline_pct(), sz_auto());
+    mg_model_set(model, b, bm_inline_pct_add(), 0);
+    return 0;
+}
+pub(crate) fn mg_spec(inst: &mut crate::port::Cells, model: &mut crate::port::Cells, i: i32, width: i32, cb: i32) -> i32 {
+    // Box `i`'s specified `width` (`width` 1) or `height` (0) as
+    // `nome.sizing` holds it, a PERCENTAGE resolved against `cb`, its
+    // containing block's extent on that axis (B25, css-page-3 5.3.1:
+    // a corner's is the two margins' intersection, any other box's the
+    // margin less the corners -- the edge's available size one way,
+    // the used margin the other). The model kept a percentage out of
+    // the size cell, so it read as `auto` and was never applied.
+    let b: i32 = mi_at(inst, i, mi_box());
+    let mut spec: i32 = mi_at(inst, i, mi_spec_h());
+    let mut pct: i32 = mg_model(model, b, bm_block_pct());
+    let mut add: i32 = mg_model(model, b, bm_block_pct_add());
+    if width == 1 {
+        spec = mi_at(inst, i, mi_spec_w());
+        pct = bm_pct_of(model, b);
+        add = bm_pct_add_of(model, b);
+    }
+    if sz_is_auto(spec) == 0 {
+        return spec;
+    }
+    if sz_is_auto(pct) == 1 {
+        return spec;
+    }
+    if cb == lu_none() {
+        return spec;
+    }
+    return lu_add(lu_scale(cb, pct, 6400), add);
+}
+pub(crate) fn mg_pb_row(mut rows: &mut crate::port::Cells, inst: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, i: i32, vertical: i32, cb: i32) -> i32 {
     // `nome.pagebox`'s seven cells for one box, or a row that is not
     // generated for `i` -1. Along a side the WIDTH reads as the
     // height (5.3.2.5), and the content's two intrinsic heights are
@@ -1888,14 +1925,14 @@ pub(crate) fn mg_pb_row(mut rows: &mut crate::port::Cells, inst: &mut crate::por
     let b: i32 = mi_at(inst, i, mi_box());
     crate::port::cells_push(rows, 1);
     if vertical == 0 {
-        crate::port::cells_push(rows, mg_pb_auto(mi_at(inst, i, mi_spec_w())));
+        crate::port::cells_push(rows, mg_pb_auto(mg_spec(inst, model, i, 1, cb)));
         crate::port::cells_push(rows, bl_in_at(intr, b, bl_in_min()));
         crate::port::cells_push(rows, bl_in_at(intr, b, bl_in_max()));
         crate::port::cells_push(rows, mg_model(model, b, bm_min_inline_size()));
         crate::port::cells_push(rows, mg_pb_auto(mg_model(model, b, bm_max_inline_size())));
         crate::port::cells_push(rows, (mg_zero_auto(mg_model(model, b, bm_margin_inline_start())) + mg_zero_auto(mg_model(model, b, bm_margin_inline_end()))) + (mg_model(model, b, bm_edges_inline_start()) + mg_model(model, b, bm_edges_inline_end())));
     } else {
-        crate::port::cells_push(rows, mg_pb_auto(mi_at(inst, i, mi_spec_h())));
+        crate::port::cells_push(rows, mg_pb_auto(mg_spec(inst, model, i, 0, cb)));
         crate::port::cells_push(rows, mi_at(inst, i, mi_content()));
         crate::port::cells_push(rows, mi_at(inst, i, mi_content()));
         crate::port::cells_push(rows, mg_model(model, b, bm_min_block()));
@@ -1910,9 +1947,9 @@ pub(crate) fn mg_fixed(inst: &mut crate::port::Cells, model: &mut crate::port::C
     // margin, the content size and the end margin.
     let b: i32 = mi_at(inst, i, mi_box());
     if vertical == 0 {
-        pb_fixed(avail, mg_model(model, b, bm_edges_block_start()), 0, 0, mg_model(model, b, bm_edges_block_end()), mg_pb_auto(mi_at(inst, i, mi_spec_h())), mg_pb_auto(mg_model(model, b, bm_margin_block_start())), mg_pb_auto(mg_model(model, b, bm_margin_block_end())), endgives, out);
+        pb_fixed(avail, mg_model(model, b, bm_edges_block_start()), 0, 0, mg_model(model, b, bm_edges_block_end()), mg_pb_auto(mg_spec(inst, model, i, 0, avail)), mg_pb_auto(mg_model(model, b, bm_margin_block_start())), mg_pb_auto(mg_model(model, b, bm_margin_block_end())), endgives, out);
     } else {
-        pb_fixed(avail, mg_model(model, b, bm_edges_inline_start()), 0, 0, mg_model(model, b, bm_edges_inline_end()), mg_pb_auto(mi_at(inst, i, mi_spec_w())), mg_pb_auto(mg_model(model, b, bm_margin_inline_start())), mg_pb_auto(mg_model(model, b, bm_margin_inline_end())), endgives, out);
+        pb_fixed(avail, mg_model(model, b, bm_edges_inline_start()), 0, 0, mg_model(model, b, bm_edges_inline_end()), mg_pb_auto(mg_spec(inst, model, i, 1, avail)), mg_pb_auto(mg_model(model, b, bm_margin_inline_start())), mg_pb_auto(mg_model(model, b, bm_margin_inline_end())), endgives, out);
     }
     return 0;
 }
@@ -1997,13 +2034,13 @@ pub(crate) fn mg_place_fixed(mut inst: &mut crate::port::Cells, mut model: &mut 
         mg_fixed(inst, model, i, ml, 1, 0, out);
         mi_set(inst, i, mi_x(), crate::port::cells_at(out, 0));
         mi_set(inst, i, mi_cw(), crate::port::cells_at(out, 1));
-        mg_model_set(model, b, bm_inline_size(), crate::port::cells_at(out, 1));
+        mg_sized(model, b, crate::port::cells_at(out, 1));
     }
     if (edge == 1) || ((which == 4) || (which == 8)) {
         mg_fixed(inst, model, i, mr, 1, 1, out);
         mi_set(inst, i, mi_x(), (w - mr) + crate::port::cells_at(out, 0));
         mi_set(inst, i, mi_cw(), crate::port::cells_at(out, 1));
-        mg_model_set(model, b, bm_inline_size(), crate::port::cells_at(out, 1));
+        mg_sized(model, b, crate::port::cells_at(out, 1));
     }
     return 0;
 }
@@ -2032,9 +2069,9 @@ pub(crate) fn mg_place_edge(mut inst: &mut crate::port::Cells, mut model: &mut c
         origin = mg_margin(geo, prog, p, 2, ins);
         avail = (mg_geo(geo, prog, p, 1) - origin) - mg_margin(geo, prog, p, 4, ins);
     }
-    mg_pb_row(prow, inst, model, intr, ia, vertical);
-    mg_pb_row(prow, inst, model, intr, ib, vertical);
-    mg_pb_row(prow, inst, model, intr, ic, vertical);
+    mg_pb_row(prow, inst, model, intr, ia, vertical, avail);
+    mg_pb_row(prow, inst, model, intr, ib, vertical, avail);
+    mg_pb_row(prow, inst, model, intr, ic, vertical, avail);
     crate::port::cells_push(used, 0);
     crate::port::cells_push(used, 0);
     crate::port::cells_push(used, 0);
@@ -2048,7 +2085,7 @@ pub(crate) fn mg_place_edge(mut inst: &mut crate::port::Cells, mut model: &mut c
             if vertical == 0 {
                 mi_set(inst, i, mi_x(), (origin + at) + mg_zero_auto(mg_model(model, b, bm_margin_inline_start())));
                 mi_set(inst, i, mi_cw(), size);
-                mg_model_set(model, b, bm_inline_size(), size);
+                mg_sized(model, b, size);
             } else {
                 mi_set(inst, i, mi_y(), (origin + at) + mg_zero_auto(mg_model(model, b, bm_margin_block_start())));
                 mi_set(inst, i, mi_h(), size);

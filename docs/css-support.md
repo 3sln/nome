@@ -28,8 +28,8 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-gcpm | 0 / 0 | suite |
 | css-grid | 2 / 2 | 0 |
 | css-lists | 2 / 2 | 0 |
-| css-multicol | 8 / 15 | 0 |
-| css-page | 11 / 15 | 0 |
+| css-multicol | 9 / 15 | 0 |
+| css-page | 12 / 15 | 0 |
 | css-tables | 2 / 2 | 0 |
 | css-text | 16 / 17 | 0 |
 | css-values | 1 / 2 | 0 |

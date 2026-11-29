@@ -22,7 +22,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-at cells-push cells-drop cells-set]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+                              + - * < > <= >= == != quot rem and or]]))
 
 ;; A row is SEVEN CELLS: whether the box is generated, its specified width
 ;; (-1 for `auto`), its min-content and max-content widths, its `min-width`
@@ -102,6 +102,22 @@
         ^I32 bo (pb-outer boxes second bmin)
         ^I32 ax (pb-outer boxes first amax)
         ^I32 bx (pb-outer boxes second bmax)]
+    ;; A BOX THAT IS NOT GENERATED TAKES NO SPACE (B25): it is no
+    ;; `auto` box sharing the edge, so a lone generated box's `auto` width
+    ;; is all of it (css-page-3 5.3.2.1's `only one box has an auto
+    ;; width`), where splitting the flex space with nothing gave it half.
+    (if (== (pb-generated boxes second) 0)
+      (do (cells-set out second 0)
+          (if (!= af (pb-auto))
+            (cells-set out first af)
+            (cells-set out first (- avail (pb-extra boxes first))))
+          (return 0)))
+    (if (== (pb-generated boxes first) 0)
+      (do (cells-set out first 0)
+          (if (!= bf (pb-auto))
+            (cells-set out second bf)
+            (cells-set out second (- avail (pb-extra boxes second))))
+          (return 0)))
     ;; neither is auto: they are what they say they are
     (if (!= af (pb-auto))
       (if (!= bf (pb-auto))
@@ -191,7 +207,21 @@
           (do (cells-push scratch (cells-at boxes (+ 7 f)))
               (set f (+ f 1)))))
       (cells-push scratch 1)
-      (cells-push scratch (pb-auto))
+      (comment "AC's WIDTH IS DOUBLE THE LARGER OF A's AND C's (B25) when")
+      (comment "neither is an `auto` box: 5.3.2.2 doubles EACH of AC's")
+      (comment "dimensions, and a box not generated has width nought. Then")
+      (comment "an `auto` B takes what AC leaves; it shared the edge with an")
+      (comment "`auto` AC before, half each when nothing had content.")
+      (let [^I32 wa (pb-width boxes 0)
+            ^I32 wc (pb-width boxes 2)
+            ^I32 ga (pb-generated boxes 0)
+            ^I32 gc (pb-generated boxes 2)
+            ^:mut ^I32 acw 0]
+        (if (and (== ga 1) (!= wa (pb-auto))) (set acw wa))
+        (if (and (== gc 1) (and (!= wc (pb-auto)) (> wc acw))) (set acw wc))
+        (if (or (and (== ga 1) (== wa (pb-auto))) (and (== gc 1) (== wc (pb-auto))))
+          (cells-push scratch (pb-auto))
+          (cells-push scratch (* acw 2))))
       (cells-push scratch (* mc 2))
       (cells-push scratch (* xc 2))
       (cells-push scratch (pb-auto))

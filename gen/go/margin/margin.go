@@ -1974,7 +1974,46 @@ func mgEdgeBox(edge int32, k int32) int32 {
 	return 15 - k
 }
 
-func mgPbRow(rows *port.Cells, inst *port.Cells, model *port.Cells, intr *port.Cells, i int32, vertical int32) int32 {
+func mgSized(model *port.Cells, b int32, size int32) int32 {
+	// Box `b`'s used inline size into the model, its percentage
+	// cleared (B25): `mg-spec` resolved it against the margin box's
+	// containing block, and layout would take it again of the size.
+	mgModelSet(model, b, blocklayout.BmInlineSize(), size)
+	mgModelSet(model, b, blocklayout.BmInlinePct(), sizing.SzAuto())
+	mgModelSet(model, b, blocklayout.BmInlinePctAdd(), 0)
+	return 0
+}
+
+func mgSpec(inst *port.Cells, model *port.Cells, i int32, width int32, cb int32) int32 {
+	// Box `i`'s specified `width` (`width` 1) or `height` (0) as
+	// `nome.sizing` holds it, a PERCENTAGE resolved against `cb`, its
+	// containing block's extent on that axis (B25, css-page-3 5.3.1:
+	// a corner's is the two margins' intersection, any other box's the
+	// margin less the corners -- the edge's available size one way,
+	// the used margin the other). The model kept a percentage out of
+	// the size cell, so it read as `auto` and was never applied.
+	var b int32 = miAt(inst, i, miBox())
+	var spec int32 = miAt(inst, i, miSpecH())
+	var pct int32 = mgModel(model, b, blocklayout.BmBlockPct())
+	var add int32 = mgModel(model, b, blocklayout.BmBlockPctAdd())
+	if width == 1 {
+		spec = miAt(inst, i, miSpecW())
+		pct = blocklayout.BmPctOf(model, b)
+		add = blocklayout.BmPctAddOf(model, b)
+	}
+	if sizing.SzIsAuto(spec) == 0 {
+		return spec
+	}
+	if sizing.SzIsAuto(pct) == 1 {
+		return spec
+	}
+	if cb == lu.LuNone() {
+		return spec
+	}
+	return lu.LuAdd(lu.LuScale(cb, pct, 6400), add)
+}
+
+func mgPbRow(rows *port.Cells, inst *port.Cells, model *port.Cells, intr *port.Cells, i int32, vertical int32, cb int32) int32 {
 	// `nome.pagebox`'s seven cells for one box, or a row that is not
 	// generated for `i` -1. Along a side the WIDTH reads as the
 	// height (5.3.2.5), and the content's two intrinsic heights are
@@ -1992,14 +2031,14 @@ func mgPbRow(rows *port.Cells, inst *port.Cells, model *port.Cells, intr *port.C
 	var b int32 = miAt(inst, i, miBox())
 	port.CellsPush(rows, 1)
 	if vertical == 0 {
-		port.CellsPush(rows, mgPbAuto(miAt(inst, i, miSpecW())))
+		port.CellsPush(rows, mgPbAuto(mgSpec(inst, model, i, 1, cb)))
 		port.CellsPush(rows, blocklayout.BlInAt(intr, b, blocklayout.BlInMin()))
 		port.CellsPush(rows, blocklayout.BlInAt(intr, b, blocklayout.BlInMax()))
 		port.CellsPush(rows, mgModel(model, b, blocklayout.BmMinInlineSize()))
 		port.CellsPush(rows, mgPbAuto(mgModel(model, b, blocklayout.BmMaxInlineSize())))
 		port.CellsPush(rows, (mgZeroAuto(mgModel(model, b, blocklayout.BmMarginInlineStart()))+mgZeroAuto(mgModel(model, b, blocklayout.BmMarginInlineEnd())))+(mgModel(model, b, blocklayout.BmEdgesInlineStart())+mgModel(model, b, blocklayout.BmEdgesInlineEnd())))
 	} else {
-		port.CellsPush(rows, mgPbAuto(miAt(inst, i, miSpecH())))
+		port.CellsPush(rows, mgPbAuto(mgSpec(inst, model, i, 0, cb)))
 		port.CellsPush(rows, miAt(inst, i, miContent()))
 		port.CellsPush(rows, miAt(inst, i, miContent()))
 		port.CellsPush(rows, mgModel(model, b, blocklayout.BmMinBlock()))
@@ -2015,9 +2054,9 @@ func mgFixed(inst *port.Cells, model *port.Cells, i int32, avail int32, vertical
 	// margin, the content size and the end margin.
 	var b int32 = miAt(inst, i, miBox())
 	if vertical == 0 {
-		pagebox.PbFixed(avail, mgModel(model, b, blocklayout.BmEdgesBlockStart()), 0, 0, mgModel(model, b, blocklayout.BmEdgesBlockEnd()), mgPbAuto(miAt(inst, i, miSpecH())), mgPbAuto(mgModel(model, b, blocklayout.BmMarginBlockStart())), mgPbAuto(mgModel(model, b, blocklayout.BmMarginBlockEnd())), endgives, out)
+		pagebox.PbFixed(avail, mgModel(model, b, blocklayout.BmEdgesBlockStart()), 0, 0, mgModel(model, b, blocklayout.BmEdgesBlockEnd()), mgPbAuto(mgSpec(inst, model, i, 0, avail)), mgPbAuto(mgModel(model, b, blocklayout.BmMarginBlockStart())), mgPbAuto(mgModel(model, b, blocklayout.BmMarginBlockEnd())), endgives, out)
 	} else {
-		pagebox.PbFixed(avail, mgModel(model, b, blocklayout.BmEdgesInlineStart()), 0, 0, mgModel(model, b, blocklayout.BmEdgesInlineEnd()), mgPbAuto(miAt(inst, i, miSpecW())), mgPbAuto(mgModel(model, b, blocklayout.BmMarginInlineStart())), mgPbAuto(mgModel(model, b, blocklayout.BmMarginInlineEnd())), endgives, out)
+		pagebox.PbFixed(avail, mgModel(model, b, blocklayout.BmEdgesInlineStart()), 0, 0, mgModel(model, b, blocklayout.BmEdgesInlineEnd()), mgPbAuto(mgSpec(inst, model, i, 1, avail)), mgPbAuto(mgModel(model, b, blocklayout.BmMarginInlineStart())), mgPbAuto(mgModel(model, b, blocklayout.BmMarginInlineEnd())), endgives, out)
 	}
 	return 0
 }
@@ -2107,13 +2146,13 @@ func mgPlaceFixed(inst *port.Cells, model *port.Cells, geo *port.Cells, prog int
 		mgFixed(inst, model, i, ml, 1, 0, out)
 		miSet(inst, i, miX(), port.CellsAt(out, 0))
 		miSet(inst, i, miCw(), port.CellsAt(out, 1))
-		mgModelSet(model, b, blocklayout.BmInlineSize(), port.CellsAt(out, 1))
+		mgSized(model, b, port.CellsAt(out, 1))
 	}
 	if (edge == 1) || ((which == 4) || (which == 8)) {
 		mgFixed(inst, model, i, mr, 1, 1, out)
 		miSet(inst, i, miX(), (w-mr)+port.CellsAt(out, 0))
 		miSet(inst, i, miCw(), port.CellsAt(out, 1))
-		mgModelSet(model, b, blocklayout.BmInlineSize(), port.CellsAt(out, 1))
+		mgSized(model, b, port.CellsAt(out, 1))
 	}
 	return 0
 }
@@ -2143,9 +2182,9 @@ func mgPlaceEdge(inst *port.Cells, model *port.Cells, intr *port.Cells, geo *por
 		origin = mgMargin(geo, prog, p, 2, ins)
 		avail = (mgGeo(geo, prog, p, 1) - origin) - mgMargin(geo, prog, p, 4, ins)
 	}
-	mgPbRow(prow, inst, model, intr, ia, vertical)
-	mgPbRow(prow, inst, model, intr, ib, vertical)
-	mgPbRow(prow, inst, model, intr, ic, vertical)
+	mgPbRow(prow, inst, model, intr, ia, vertical, avail)
+	mgPbRow(prow, inst, model, intr, ib, vertical, avail)
+	mgPbRow(prow, inst, model, intr, ic, vertical, avail)
 	port.CellsPush(used, 0)
 	port.CellsPush(used, 0)
 	port.CellsPush(used, 0)
@@ -2159,7 +2198,7 @@ func mgPlaceEdge(inst *port.Cells, model *port.Cells, intr *port.Cells, geo *por
 			if vertical == 0 {
 				miSet(inst, i, miX(), (origin+at)+mgZeroAuto(mgModel(model, b, blocklayout.BmMarginInlineStart())))
 				miSet(inst, i, miCw(), size)
-				mgModelSet(model, b, blocklayout.BmInlineSize(), size)
+				mgSized(model, b, size)
 			} else {
 				miSet(inst, i, miY(), (origin+at)+mgZeroAuto(mgModel(model, b, blocklayout.BmMarginBlockStart())))
 				miSet(inst, i, miH(), size)

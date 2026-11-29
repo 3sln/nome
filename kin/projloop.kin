@@ -79,7 +79,7 @@
                                   pcx-page-bg-stride pcx-page-sheet-marker pcx-page-sheet-stride
                                   pcx-page-count-marker]]
             [nome.pagesize :refer [pz-used-bleed]]
-            [nome.cascadeloop :refer [cw-page-geometry-progression]]
+            [nome.cascadeloop :refer [cw-page-geometry-progression cw-root-el]]
             [nome.wm :refer [wm-vertical]]
             [nome.textpass :refer [tp-text-pass-inc tp-text-pass-inc-changes tp-pack-text tp-plain-clusters tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
@@ -266,6 +266,46 @@
     (do (cells-push out inline)
         (cells-push out first-room)))
   (return 2))
+
+;; THE PAGE'S WRITING MODE IS THE ROOT'S (css-writing-modes-4 8, css-page-3
+;; 3, B25): the principal writing mode -- the root's used mode, its `body`
+;; child's where it has one (`cw-principal`) -- decides the page's block
+;; and inline axes and its progression. The medium is the embedder's page
+;; as it sits; a medium of mode and direction 0/0 (horizontal-tb, ltr: every
+;; `Medium` that names neither) takes the document's, its box turned so the
+;; physical page is the same. Any other mode or direction is the
+;; embedder's and stands. So does a medium whose first page's room differs
+;; from the later pages': turned, its pages would differ in inline size,
+;; which a medium cannot say.
+
+(defn ^:pub ^I32 pj-page-medium [^Cells wmd ^Cells nodes ^I32 inline
+                                 ^I32 first-room ^I32 next-room ^I32 mode
+                                 ^I32 dir ^:mut ^Cells out]
+  (comment "The medium the projection uses, five cells into `out`: inline,")
+  (comment "first room, next room, mode, direction. Answers 1 when it took")
+  (comment "the document's mode or direction, else 0 (the medium as given).")
+  (cells-drop out 0)
+  (let [^I32 root (cw-root-el nodes)
+        ^:mut ^I32 rm mode
+        ^:mut ^I32 rdir dir
+        ^:mut ^I32 took 0]
+    (if (and (and (== mode 0) (== dir 0))
+             (and (>= root 0) (and (== first-room next-room)
+                                   (< (+ (* root 2) 1) (cells-len wmd)))))
+      (do (set rm (cells-at wmd (* root 2)))
+          (set rdir (cells-at wmd (+ (* root 2) 1)))
+          (if (or (!= rm mode) (!= rdir dir))
+            (set took 1))))
+    (if (== (wm-vertical rm) (wm-vertical mode))
+      (do (cells-push out inline)
+          (cells-push out first-room)
+          (cells-push out next-room))
+      (do (cells-push out first-room)
+          (cells-push out inline)
+          (cells-push out inline)))
+    (cells-push out rm)
+    (cells-push out rdir)
+    (return took)))
 
 (defn ^:pub ^I32 pj-first-area [^Cells geo ^I32 mode ^:mut ^Cells out]
   (comment "The first page's page area, physical width then height, from")

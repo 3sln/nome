@@ -149,24 +149,22 @@
    :expect "pass"}
   {:test "css/css-page/margin-boxes/content-001-print.html",
    :suite "css-page",
-   :expect "fail",
-   :reason
-   "B25 (B18 triage): margin-box widths (css-page-3 5.3.2): @bottom-left with content \"\" is sized 100px where the reference's resolution gives it 200px; the PASS boxes and backgrounds match. 10000 pixels."}
+   :expect "pass"}
   {:test "css/css-page/margin-boxes/auto-margins-001-print.html",
    :suite "css-page",
    :expect "fail",
    :reason
-   "B25 (B18 triage; B23 paints the page box's border and the margin boxes' `border: solid`): the top-center and right-middle boxes are not stretched to the available main-axis space (margin-box widths, css-page-3 5.3.2), and the test's paragraph also flows to a second page in the bundled default face, which the box-only reference does not have. Page count 2 vs 1."}
+   "B25 (D1399 sizes the boxes by css-page-3 5.3.2.2: a box that is not generated has width nought, and AC's width is double A's and C's where neither is auto, so the top-center and right-middle boxes now take the edge's remaining space): the test renders as specified; the REFERENCE differs -- its body grid's corner squares have `margin: auto` and nome does not resolve auto margins of a grid item in its row axis (css-grid-1 11.2), so they sit at their cells' top edge instead of centred. 30316 pixels."}
   {:test "css/css-page/margin-boxes/dimensions-001-print.html",
    :suite "css-page",
    :expect "fail",
    :reason
-   "B25 (B18 triage; B23 paints the margin-box borders): percentage width/height on margin boxes (css-page-3 5.3) are not applied."}
+   "B25 (D1399 resolves margin-box percentages against the containing block of css-page-3 5.3.1, so @top-left is 60x20 as the reference's): the REFERENCE differs -- its 70% box is `height: 70%` inside a stretched flex item, a definite size (css-flexbox-1 9.8) that nome reads as auto, so the reference's box is its content's height where the test's @right-middle is 70% of the 200px available height. 2495 pixels."}
   {:test "css/css-page/body-background-vrl-print.html",
    :suite "css-page",
    :expect "fail",
    :reason
-   "B25 (B18 triage): the vertical-rl root's writing mode does not become the page's (css-writing-modes-4 8; the page mode is the embedder's Medium.Mode), so the root is laid out as an orthogonal root on horizontal pages; 3 pages vs the reference's 2. B23 paints page backgrounds in vertical media."}
+   "B25 (D1399: the vertical-rl root's writing mode is now the page's, css-writing-modes-4 8, and the test prints the reference's 2 pages with the blue and hotpink boxes in place): the canvas background, body's lightgray-white gradient sliced across the root's two vertical fragments, is positioned differently: page one is lightgray only in its middle and page two half lightgray, where the reference's first page is all lightgray and its second all white."}
   {:test "css/css-break/abspos-in-clipped-overflow-print.html",
    :suite "css-break",
    :expect "pass"}
@@ -215,7 +213,7 @@
    :suite "css-break",
    :expect "fail",
    :reason
-   "B25 (since D1385, which applies the root's margins: the 10in margin now takes page one and the text starts page two): the body's 8px top margin is truncated at the top of page two as at an unforced break, where the reference (a forced break, css-break-3 5.2) keeps it; the text sits 8px high."}
+   "Not a fragmentation fault (re-triaged in D1399; was B25 since D1385): the 10in root margin takes page one and the text starts page two, untruncated -- an author `body { margin-top: 8px }` is kept there. The difference is nome's body margin: HTML's rendering section gives the body element an `expected` 8px default margin as a presentational hint, which nome's UA sheet does not carry, so the test's text sits at the top of page two while the reference's forced-break div keeps its own 8px."}
   {:test "css/css-break/break-inside-avoid-multicol-001-print.html",
    :suite "css-break",
    :expect "fail",
@@ -247,9 +245,7 @@
    :expect "pass"}
   {:test "css/css-multicol/multicol-span-all-005.html",
    :suite "css-multicol",
-   :expect "fail",
-   :reason
-   "B25 (B18 triage): column-span:all on non-block display types (table, flex, grid, fieldset spanners) is not taken as a spanner; those children stay in the columns. 11621 pixels."}
+   :expect "pass"}
   {:test "css/css-multicol/baseline-000.html",
    :suite "css-multicol",
    :expect "fail",
@@ -345,7 +341,7 @@
    :suite "css-writing-modes",
    :expect "fail",
    :reason
-   "B25 (B18 triage): body's writing-mode is not propagated to the viewport/principal writing mode when html sets its own (css-writing-modes-4 8: the body's value wins); the boxes progress in the root's direction. 28555 pixels."}
+   "B25 (D1399 propagates body's writing mode to the root and the page, css-writing-modes-4 8; the orange square was already at the upper left): the 340x37 picture in the vertical-lr paragraph is drawn with its width and height swapped -- `rd-place-atomics` does not turn a picture's line-frame row in vertical text (parking lot, D1369). 28555 pixels."}
   {:test "css/css-writing-modes/table-progression-vrl-001.html",
    :suite "css-writing-modes",
    :expect "fail",

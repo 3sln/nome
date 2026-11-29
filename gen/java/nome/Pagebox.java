@@ -75,6 +75,24 @@ public final class Pagebox {
         int bo = pbOuter(boxes, second, bmin);
         int ax = pbOuter(boxes, first, amax);
         int bx = pbOuter(boxes, second, bmax);
+        if (pbGenerated(boxes, second) == 0) {
+            nome.Port.cellsSet(out, second, 0);
+            if (af != pbAuto()) {
+                nome.Port.cellsSet(out, first, af);
+            } else {
+                nome.Port.cellsSet(out, first, avail - pbExtra(boxes, first));
+            }
+            return 0;
+        }
+        if (pbGenerated(boxes, first) == 0) {
+            nome.Port.cellsSet(out, first, 0);
+            if (bf != pbAuto()) {
+                nome.Port.cellsSet(out, second, bf);
+            } else {
+                nome.Port.cellsSet(out, second, avail - pbExtra(boxes, second));
+            }
+            return 0;
+        }
         if (af != pbAuto()) {
             if (bf != pbAuto()) {
                 nome.Port.cellsSet(out, first, af);
@@ -158,7 +176,27 @@ public final class Pagebox {
             f += 1;
         }
         nome.Port.cellsPush(scratch, 1);
-        nome.Port.cellsPush(scratch, pbAuto());
+        // AC's WIDTH IS DOUBLE THE LARGER OF A's AND C's (B25) when
+        // neither is an `auto` box: 5.3.2.2 doubles EACH of AC's
+        // dimensions, and a box not generated has width nought. Then
+        // an `auto` B takes what AC leaves; it shared the edge with an
+        // `auto` AC before, half each when nothing had content.
+        int wa = pbWidth(boxes, 0);
+        int wc = pbWidth(boxes, 2);
+        int ga = pbGenerated(boxes, 0);
+        int gc = pbGenerated(boxes, 2);
+        int acw = 0;
+        if ((ga == 1) && (wa != pbAuto())) {
+            acw = wa;
+        }
+        if ((gc == 1) && ((wc != pbAuto()) && (wc > acw))) {
+            acw = wc;
+        }
+        if (((ga == 1) && (wa == pbAuto())) || ((gc == 1) && (wc == pbAuto()))) {
+            nome.Port.cellsPush(scratch, pbAuto());
+        } else {
+            nome.Port.cellsPush(scratch, acw * 2);
+        }
         nome.Port.cellsPush(scratch, mc * 2);
         nome.Port.cellsPush(scratch, xc * 2);
         nome.Port.cellsPush(scratch, pbAuto());

@@ -96,6 +96,24 @@ func pbTwo(boxes *port.Cells, first int32, second int32, avail int32, out *port.
 	var bo int32 = PbOuter(boxes, second, bmin)
 	var ax int32 = PbOuter(boxes, first, amax)
 	var bx int32 = PbOuter(boxes, second, bmax)
+	if PbGenerated(boxes, second) == 0 {
+		outV[second] = 0
+		if af != PbAuto() {
+			outV[first] = af
+		} else {
+			outV[first] = (avail - PbExtra(boxes, first))
+		}
+		return 0
+	}
+	if PbGenerated(boxes, first) == 0 {
+		outV[first] = 0
+		if bf != PbAuto() {
+			outV[second] = bf
+		} else {
+			outV[second] = (avail - PbExtra(boxes, second))
+		}
+		return 0
+	}
 	if af != PbAuto() {
 		if bf != PbAuto() {
 			outV[first] = af
@@ -181,7 +199,27 @@ func pbResolveOnce(boxes *port.Cells, avail int32, out *port.Cells, scratch *por
 		f += 1
 	}
 	port.CellsPush(scratch, 1)
-	port.CellsPush(scratch, PbAuto())
+	// AC's WIDTH IS DOUBLE THE LARGER OF A's AND C's (B25) when
+	// neither is an `auto` box: 5.3.2.2 doubles EACH of AC's
+	// dimensions, and a box not generated has width nought. Then
+	// an `auto` B takes what AC leaves; it shared the edge with an
+	// `auto` AC before, half each when nothing had content.
+	var wa int32 = PbWidth(boxes, 0)
+	var wc int32 = PbWidth(boxes, 2)
+	var ga int32 = PbGenerated(boxes, 0)
+	var gc int32 = PbGenerated(boxes, 2)
+	var acw int32 = 0
+	if (ga == 1) && (wa != PbAuto()) {
+		acw = wa
+	}
+	if (gc == 1) && ((wc != PbAuto()) && (wc > acw)) {
+		acw = wc
+	}
+	if ((ga == 1) && (wa == PbAuto())) || ((gc == 1) && (wc == PbAuto())) {
+		port.CellsPush(scratch, PbAuto())
+	} else {
+		port.CellsPush(scratch, acw*2)
+	}
 	port.CellsPush(scratch, mc*2)
 	port.CellsPush(scratch, xc*2)
 	port.CellsPush(scratch, PbAuto())

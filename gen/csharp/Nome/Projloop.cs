@@ -285,6 +285,35 @@ public static class Projloop {
         }
         return 2;
     }
+    public static int PjPageMedium(nome.Port.Cells wmd, nome.Port.Cells nodes, int inline, int firstRoom, int nextRoom, int mode, int dir, nome.Port.Cells @out) {
+        // The medium the projection uses, five cells into `out`: inline,
+        // first room, next room, mode, direction. Answers 1 when it took
+        // the document's mode or direction, else 0 (the medium as given).
+        nome.Port.CellsDrop(@out, 0);
+        int root = Cascadeloop.CwRootEl(nodes);
+        int rm = mode;
+        int rdir = dir;
+        int took = 0;
+        if (((mode == 0) && (dir == 0)) && ((root >= 0) && ((firstRoom == nextRoom) && (((root * 2) + 1) < nome.Port.CellsLen(wmd))))) {
+            rm = nome.Port.CellsAt(wmd, root * 2);
+            rdir = nome.Port.CellsAt(wmd, (root * 2) + 1);
+            if ((rm != mode) || (rdir != dir)) {
+                took = 1;
+            }
+        }
+        if (Wm.WmVertical(rm) == Wm.WmVertical(mode)) {
+            nome.Port.CellsPush(@out, inline);
+            nome.Port.CellsPush(@out, firstRoom);
+            nome.Port.CellsPush(@out, nextRoom);
+        } else {
+            nome.Port.CellsPush(@out, firstRoom);
+            nome.Port.CellsPush(@out, inline);
+            nome.Port.CellsPush(@out, inline);
+        }
+        nome.Port.CellsPush(@out, rm);
+        nome.Port.CellsPush(@out, rdir);
+        return took;
+    }
     public static int PjFirstArea(nome.Port.Cells geo, int mode, nome.Port.Cells @out) {
         // The first page's page area, physical width then height, from
         // the geometry rows (physical in every mode, B9). Answers 2.

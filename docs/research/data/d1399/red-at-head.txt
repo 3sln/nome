@@ -1,0 +1,32 @@
+  FAIL B25 margin box: a lone auto box takes the whole edge
+    got  "white blue white"
+    want "blue blue white"
+  FAIL B25 margin box: B beside fixed A and C takes what they leave
+    got  "white white white"
+    want "blue blue white"
+  FAIL B25 margin box: percentage width and height of the containing block
+    got  "white white blue"
+    want "blue white white"
+  FAIL B25 multicol: a table with column-span: all spans the columns
+    got  "0,0,0 0,0,0 blue"
+    want "red blue 0,0,0"
+  FAIL B25 principal mode: a vertical-rl root paginates along its block axis
+    got  "3 200x100"
+    want "2 200x100"
+  FAIL B25 principal mode: the same bytes as on a vertical-rl medium of that page
+    got  "false"
+    want "true"
+  ok   B25 principal mode: a horizontal root keeps the horizontal page
+  FAIL B25 principal mode: body's writing mode is the root's and the page's
+    got  "3 200x100"
+    want "2 200x100"
+  ok   B25 principal mode: body's beats the root's own
+  ok   B25 principal mode: only an HTML body propagates (a div child does not)
+  ok   B25 principal mode: an embedder's mode is not overridden
+  ok   B25 principal mode: a medium with uneven rooms keeps its mode
+  FAIL B25 principal mode: an rtl root's first page is a left page
+    got  "3 200x100"
+    want "3 300x100"
+  ok   B25 principal mode: an ltr root's first page is a right page
+  b25rows: 8 failed
+exit status 1

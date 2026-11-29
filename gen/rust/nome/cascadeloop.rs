@@ -23,6 +23,7 @@ use crate::nome::props::*;
 use crate::nome::round::*;
 use crate::nome::selectors::*;
 use crate::nome::sheet::*;
+use crate::nome::tags::*;
 use crate::nome::usedtext::*;
 use crate::nome::values::*;
 use crate::nome::wm::*;
@@ -1479,6 +1480,68 @@ pub fn cw_modes(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr:
     }
     return 0;
 }
+pub fn cw_root_el(nodes: &mut crate::port::Cells) -> i32 {
+    // The root element: the document node's first element child, or
+    // -1 (no document, or a fragment).
+    if node_count(nodes) < 1 {
+        return -1;
+    }
+    if node_at(nodes, 0, nf_kind()) != nk_document() {
+        return -1;
+    }
+    let mut c: i32 = first_child(nodes, 0);
+    while c >= 0 {
+        if node_at(nodes, c, nf_kind()) == nk_element() {
+            return c;
+        }
+        c = node_at(nodes, c, nf_next());
+    }
+    return -1;
+}
+pub fn cw_body_el(nodes: &mut crate::port::Cells, root: i32) -> i32 {
+    // The root's first `body` child element when the root is HTML's
+    // `html` (css-writing-modes-4 8's special case), else -1.
+    if root < 0 {
+        return -1;
+    }
+    if node_at(nodes, root, nf_tag()) != tag_html() {
+        return -1;
+    }
+    if node_at(nodes, root, nf_ns()) != ns_html() {
+        return -1;
+    }
+    let mut c: i32 = first_child(nodes, root);
+    while c >= 0 {
+        if node_at(nodes, c, nf_kind()) == nk_element() {
+            if node_at(nodes, c, nf_tag()) == tag_body() {
+                if node_at(nodes, c, nf_ns()) == ns_html() {
+                    return c;
+                }
+            }
+        }
+        c = node_at(nodes, c, nf_next());
+    }
+    return -1;
+}
+pub fn cw_principal(mut cwm: &mut crate::port::Cells, nodes: &mut crate::port::Cells) -> i32 {
+    // The root's used writing mode and direction, its `body` child's
+    // when it has one, into the table (css-writing-modes-4 8). Answers
+    // the element that gave them, or -1 (the root keeps its own).
+    let root: i32 = cw_root_el(nodes);
+    let body: i32 = cw_body_el(nodes, root);
+    if body < 0 {
+        return -1;
+    }
+    if ((body * 2) + 1) >= crate::port::cells_len(cwm) {
+        return -1;
+    }
+    if ((root * 2) + 1) >= crate::port::cells_len(cwm) {
+        return -1;
+    }
+    crate::port::cells_set(cwm, root * 2, crate::port::cells_at(cwm, body * 2));
+    crate::port::cells_set(cwm, (root * 2) + 1, crate::port::cells_at(cwm, (body * 2) + 1));
+    return body;
+}
 pub fn cw_wm_grow(mut cwm: &mut crate::port::Cells, nodes: &mut crate::port::Cells) -> i32 {
     // The writing-mode table out to every node, 0 for one made after
     // the cascade -- generated content's, which no selector reaches.
@@ -1668,6 +1731,7 @@ pub fn cw_cascade(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cd
     cw_props_final(cpp);
     cw_order(cmt, cor, 0, n);
     cw_modes(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, 0, n);
+    cw_principal(cwm, nodes);
     crate::port::cells_drop(style, 0);
     crate::port::cells_drop(index, 0);
     let rows: i32 = cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, n, -1);

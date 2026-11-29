@@ -227,12 +227,24 @@ pub fn lo_multicol_cells(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut cr
     bm_set_multicol(model, row, width, count, gap, fill);
     return 1;
 }
-pub(crate) fn lo_spanner(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, k: i32) -> i32 {
+pub(crate) fn lo_spanner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, k: i32) -> i32 {
     // Is child box `k` of a multicol container a SPANNER (D1259,
     // css-multicol-1 6.1): an in-flow block-level element whose
     // `column-span` is `all`? A float or an absolutely positioned box is
-    // not in flow and does not span.
-    let el: i32 = bx_at(boxes, k, bf_el());
+    // not in flow and does not span. A TABLE'S is its wrapper's (B25):
+    // the wrapper is the anonymous block-level box in the multicol's
+    // flow and it takes the table element's values (css-tables-3 3.1).
+    let mut el: i32 = bx_at(boxes, k, bf_el());
+    if (el < 0) && ((bx_at(boxes, k, bf_inner()) == it_flow_root()) && (bx_at(boxes, k, bf_count()) > 0)) {
+        let mut j: i32 = 0;
+        while j < bx_at(boxes, k, bf_count()) {
+            let tk: i32 = bx_kid(boxes, kids, k, j);
+            if bx_at(boxes, tk, bf_inner()) == it_table() {
+                el = bx_at(boxes, tk, bf_el());
+            }
+            j += 1;
+        }
+    }
     if el < 0 {
         return 0;
     }
@@ -261,7 +273,7 @@ pub(crate) fn lo_spans(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let mut k: i32 = 0;
     while k < n {
         let sk: i32 = bx_kid(boxes, kids, b, k);
-        let s: i32 = lo_spanner(boxes, t, rows, sk);
+        let s: i32 = lo_spanner(boxes, kids, t, rows, sk);
         crate::port::cells_push(spans, s);
         got += s;
         k += 1;

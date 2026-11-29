@@ -96,7 +96,8 @@
                                       bm-inline-size bm-min-inline-size
                                       bm-max-inline-size bm-min-block
                                       bm-max-block bl-in-at bl-in-min
-                                      bl-in-max]]
+                                      bl-in-max bm-pct-of bm-pct-add-of bm-inline-pct bm-inline-pct-add
+                                      bm-block-pct bm-block-pct-add]]
             [nome.adjoin :refer [af-set af-bfc af-height-auto af-top-edge
                                  af-bottom-edge]]
             [nome.fragment :refer [fr-at ff-block-size]]
@@ -116,7 +117,7 @@
             [nome.paintfill :refer [pf-image-width pf-image-height pf-colour pf-cimg-count pf-cimg-stride pf-space pf-layer-tables pf-bg-pictures]]
             [nome.borderimage :refer [be-prefix]]
             [nome.imagemeta :refer [im-find im-copy im-close im-css-magic]]
-            [nome.lu :refer [lu-none lu-max lu-from-px]]
+            [nome.lu :refer [lu-none lu-max lu-from-px lu-scale lu-add]]
             [nome.breaks :refer [bk-type-page]]
             [nome.wm :refer [wm-vertical]]
             [kin.lang :refer [defn return let set while if do comment quot rem
@@ -1512,8 +1513,38 @@
   (if (== edge 2) (return (- 11 k)))
   (return (- 15 k)))
 
+(defn ^I32 mg-sized [^:mut ^Cells model ^I32 b ^I32 size]
+  (comment "Box `b`'s used inline size into the model, its percentage")
+  (comment "cleared (B25): `mg-spec` resolved it against the margin box's")
+  (comment "containing block, and layout would take it again of the size.")
+  (mg-model-set model b (bm-inline-size) size)
+  (mg-model-set model b (bm-inline-pct) (sz-auto))
+  (mg-model-set model b (bm-inline-pct-add) 0)
+  (return 0))
+
+(defn ^I32 mg-spec [^Cells inst ^Cells model ^I32 i ^I32 width ^I32 cb]
+  (comment "Box `i`'s specified `width` (`width` 1) or `height` (0) as")
+  (comment "`nome.sizing` holds it, a PERCENTAGE resolved against `cb`, its")
+  (comment "containing block's extent on that axis (B25, css-page-3 5.3.1:")
+  (comment "a corner's is the two margins' intersection, any other box's the")
+  (comment "margin less the corners -- the edge's available size one way,")
+  (comment "the used margin the other). The model kept a percentage out of")
+  (comment "the size cell, so it read as `auto` and was never applied.")
+  (let [^I32 b (mi-at inst i (mi-box))
+        ^:mut ^I32 spec (mi-at inst i (mi-spec-h))
+        ^:mut ^I32 pct (mg-model model b (bm-block-pct))
+        ^:mut ^I32 add (mg-model model b (bm-block-pct-add))]
+    (if (== width 1)
+      (do (set spec (mi-at inst i (mi-spec-w)))
+          (set pct (bm-pct-of model b))
+          (set add (bm-pct-add-of model b))))
+    (if (== (sz-is-auto spec) 0) (return spec))
+    (if (== (sz-is-auto pct) 1) (return spec))
+    (if (== cb (lu-none)) (return spec))
+    (return (lu-add (lu-scale cb pct 6400) add))))
+
 (defn ^I32 mg-pb-row [^:mut ^Cells rows ^Cells inst ^Cells model ^Cells intr
-                      ^I32 i ^I32 vertical]
+                      ^I32 i ^I32 vertical ^I32 cb]
   (comment "`nome.pagebox`'s seven cells for one box, or a row that is not")
   (comment "generated for `i` -1. Along a side the WIDTH reads as the")
   (comment "height (5.3.2.5), and the content's two intrinsic heights are")
@@ -1526,7 +1557,7 @@
   (let [^I32 b (mi-at inst i (mi-box))]
     (cells-push rows 1)
     (if (== vertical 0)
-      (do (cells-push rows (mg-pb-auto (mi-at inst i (mi-spec-w))))
+      (do (cells-push rows (mg-pb-auto (mg-spec inst model i 1 cb)))
           (cells-push rows (bl-in-at intr b (bl-in-min)))
           (cells-push rows (bl-in-at intr b (bl-in-max)))
           (cells-push rows (mg-model model b (bm-min-inline-size)))
@@ -1538,7 +1569,7 @@
                                                          (bm-margin-inline-end))))
                               (+ (mg-model model b (bm-edges-inline-start))
                                  (mg-model model b (bm-edges-inline-end))))))
-      (do (cells-push rows (mg-pb-auto (mi-at inst i (mi-spec-h))))
+      (do (cells-push rows (mg-pb-auto (mg-spec inst model i 0 cb)))
           (cells-push rows (mi-at inst i (mi-content)))
           (cells-push rows (mi-at inst i (mi-content)))
           (cells-push rows (mg-model model b (bm-min-block)))
@@ -1560,13 +1591,13 @@
     (if (== vertical 0)
       (pb-fixed avail (mg-model model b (bm-edges-block-start)) 0 0
                 (mg-model model b (bm-edges-block-end))
-                (mg-pb-auto (mi-at inst i (mi-spec-h)))
+                (mg-pb-auto (mg-spec inst model i 0 avail))
                 (mg-pb-auto (mg-model model b (bm-margin-block-start)))
                 (mg-pb-auto (mg-model model b (bm-margin-block-end)))
                 endgives out)
       (pb-fixed avail (mg-model model b (bm-edges-inline-start)) 0 0
                 (mg-model model b (bm-edges-inline-end))
-                (mg-pb-auto (mi-at inst i (mi-spec-w)))
+                (mg-pb-auto (mg-spec inst model i 1 avail))
                 (mg-pb-auto (mg-model model b (bm-margin-inline-start)))
                 (mg-pb-auto (mg-model model b (bm-margin-inline-end)))
                 endgives out))
@@ -1654,12 +1685,12 @@
       (do (mg-fixed inst model i ml 1 0 out)
           (mi-set inst i (mi-x) (cells-at out 0))
           (mi-set inst i (mi-cw) (cells-at out 1))
-          (mg-model-set model b (bm-inline-size) (cells-at out 1))))
+          (mg-sized model b (cells-at out 1))))
     (if (or (== edge 1) (or (== which 4) (== which 8)))
       (do (mg-fixed inst model i mr 1 1 out)
           (mi-set inst i (mi-x) (+ (- w mr) (cells-at out 0)))
           (mi-set inst i (mi-cw) (cells-at out 1))
-          (mg-model-set model b (bm-inline-size) (cells-at out 1))))
+          (mg-sized model b (cells-at out 1))))
     (return 0)))
 
 (defn ^I32 mg-place-edge [^:mut ^Cells inst ^:mut ^Cells model ^Cells intr
@@ -1687,9 +1718,9 @@
       (do (set origin (mg-margin geo prog p 2 ins))
           (set avail (- (- (mg-geo geo prog p 1) origin)
                         (mg-margin geo prog p 4 ins)))))
-    (mg-pb-row prow inst model intr ia vertical)
-    (mg-pb-row prow inst model intr ib vertical)
-    (mg-pb-row prow inst model intr ic vertical)
+    (mg-pb-row prow inst model intr ia vertical avail)
+    (mg-pb-row prow inst model intr ib vertical avail)
+    (mg-pb-row prow inst model intr ic vertical avail)
     (cells-push used 0)
     (cells-push used 0)
     (cells-push used 0)
@@ -1706,7 +1737,7 @@
                              (mg-zero-auto (mg-model model b
                                                      (bm-margin-inline-start)))))
                   (mi-set inst i (mi-cw) size)
-                  (mg-model-set model b (bm-inline-size) size))
+                  (mg-sized model b size))
               (do (mi-set inst i (mi-y)
                           (+ (+ origin at)
                              (mg-zero-auto (mg-model model b

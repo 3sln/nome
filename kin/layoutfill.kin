@@ -100,7 +100,7 @@
                                     ca-space-around ca-space-evenly]]
             [nome.multicol :refer [mu-auto mu-is-multicol]]
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
-            [nome.display :refer [ot-contents it-flow it-flow-root it-flex it-grid ot-inline it-table-row it-table-column-group it-table-cell it-table-caption
+            [nome.display :refer [ot-contents it-flow it-flow-root it-flex it-grid it-table ot-inline it-table-row it-table-column-group it-table-cell it-table-caption
                                   ot-block ot-none dp-parse dp-inner dp-size
                                   dp-replaced dp-outer dp-position dp-skips
                                   dp-caption-side lp-inside lp-outside cp-top
@@ -269,12 +269,22 @@
       (bm-set-multicol model row width count gap fill)
       (return 1))))
 
-(defn ^I32 lo-spanner [^Cells boxes ^Blob t ^Cells rows ^I32 k]
+(defn ^I32 lo-spanner [^Cells boxes ^Cells kids ^Blob t ^Cells rows ^I32 k]
   (comment "Is child box `k` of a multicol container a SPANNER (D1259,")
   (comment "css-multicol-1 6.1): an in-flow block-level element whose")
   (comment "`column-span` is `all`? A float or an absolutely positioned box is")
-  (comment "not in flow and does not span.")
-  (let [^I32 el (bx-at boxes k (bf-el))]
+  (comment "not in flow and does not span. A TABLE'S is its wrapper's (B25):")
+  (comment "the wrapper is the anonymous block-level box in the multicol's")
+  (comment "flow and it takes the table element's values (css-tables-3 3.1).")
+  (let [^:mut ^I32 el (bx-at boxes k (bf-el))]
+    (if (and (< el 0) (and (== (bx-at boxes k (bf-inner)) (it-flow-root))
+                           (> (bx-at boxes k (bf-count)) 0)))
+      (let [^:mut ^I32 j 0]
+        (while (< j (bx-at boxes k (bf-count)))
+          (let [^I32 tk (bx-kid boxes kids k j)]
+            (if (== (bx-at boxes tk (bf-inner)) (it-table))
+              (set el (bx-at boxes tk (bf-el))))
+            (set j (+ j 1))))))
     (if (< el 0) (return 0))
     (if (!= (bx-at boxes k (bf-outer)) (ot-block)) (return 0))
     (if (!= (ut-word t rows el (us-column-span) (kwt-column-span)) 1) (return 0))
@@ -293,7 +303,7 @@
         ^:mut ^I32 k 0]
     (while (< k n)
       (do (let [^I32 sk (bx-kid boxes kids b k)
-                ^I32 s (lo-spanner boxes t rows sk)]
+                ^I32 s (lo-spanner boxes kids t rows sk)]
             (cells-push spans s)
             (set got (+ got s)))
           (set k (+ k 1))))

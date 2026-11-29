@@ -2179,10 +2179,21 @@ func rdPlaceDescend(frags *port.Cells, links *port.Cells, f int32, page int32, x
 	if f < 0 {
 		return 0
 	}
+	// THE PAGE FRAGMENT'S OWN CORNER (D1399): in a mode whose blocks
+	// run right to left its block size is what its content filled, so
+	// it sits against the AREA's right edge, where its children are
+	// measured from; it was drawn at the left edge (a root's border off
+	// on the far side of the page). Its children still descend from `x`.
+	var omode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	var ox int32 = x
+	if (areaW >= 0) && ((wm.WmVertical(omode) == 1) && ((omode != wm.WmVerticalLr()) && (omode != wm.WmSidewaysLr()))) {
+		var ow int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), omode)
+		ox = lu.LuAdd(x, areaW-ow)
+	}
 	port.CellsPush(placed, page)
 	port.CellsPush(placed, fragment.FrAt(frags, f, fragment.FfBox()))
 	port.CellsPush(placed, f)
-	port.CellsPush(placed, x)
+	port.CellsPush(placed, ox)
 	port.CellsPush(placed, y)
 	// B9 (D1357): THE LINKS ARE IN `f`'s FLOW MODE, which is its own
 	// but on an orthogonal flow root, whose size is in its parent's axes

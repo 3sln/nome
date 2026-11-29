@@ -195,12 +195,24 @@ public final class Layoutfill {
         Blocklayout.bmSetMulticol(model, row, width, count, gap, fill);
         return 1;
     }
-    public static int loSpanner(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, int k) {
+    public static int loSpanner(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, int k) {
         // Is child box `k` of a multicol container a SPANNER (D1259,
         // css-multicol-1 6.1): an in-flow block-level element whose
         // `column-span` is `all`? A float or an absolutely positioned box is
-        // not in flow and does not span.
+        // not in flow and does not span. A TABLE'S is its wrapper's (B25):
+        // the wrapper is the anonymous block-level box in the multicol's
+        // flow and it takes the table element's values (css-tables-3 3.1).
         int el = Boxtree.bxAt(boxes, k, Boxtree.bfEl());
+        if ((el < 0) && ((Boxtree.bxAt(boxes, k, Boxtree.bfInner()) == Display.itFlowRoot()) && (Boxtree.bxAt(boxes, k, Boxtree.bfCount()) > 0))) {
+            int j = 0;
+            while (j < Boxtree.bxAt(boxes, k, Boxtree.bfCount())) {
+                int tk = Boxtree.bxKid(boxes, kids, k, j);
+                if (Boxtree.bxAt(boxes, tk, Boxtree.bfInner()) == Display.itTable()) {
+                    el = Boxtree.bxAt(boxes, tk, Boxtree.bfEl());
+                }
+                j += 1;
+            }
+        }
         if (el < 0) {
             return 0;
         }
@@ -229,7 +241,7 @@ public final class Layoutfill {
         int k = 0;
         while (k < n) {
             int sk = Boxtree.bxKid(boxes, kids, b, k);
-            int s = loSpanner(boxes, t, rows, sk);
+            int s = loSpanner(boxes, kids, t, rows, sk);
             nome.Port.cellsPush(spans, s);
             got += s;
             k += 1;

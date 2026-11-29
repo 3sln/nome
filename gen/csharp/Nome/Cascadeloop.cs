@@ -1457,6 +1457,68 @@ public static class Cascadeloop {
         }
         return 0;
     }
+    public static int CwRootEl(nome.Port.Cells nodes) {
+        // The root element: the document node's first element child, or
+        // -1 (no document, or a fragment).
+        if (Dom.NodeCount(nodes) < 1) {
+            return -1;
+        }
+        if (Dom.NodeAt(nodes, 0, Dom.NfKind()) != Dom.NkDocument()) {
+            return -1;
+        }
+        int c = Dom.FirstChild(nodes, 0);
+        while (c >= 0) {
+            if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
+                return c;
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return -1;
+    }
+    public static int CwBodyEl(nome.Port.Cells nodes, int root) {
+        // The root's first `body` child element when the root is HTML's
+        // `html` (css-writing-modes-4 8's special case), else -1.
+        if (root < 0) {
+            return -1;
+        }
+        if (Dom.NodeAt(nodes, root, Dom.NfTag()) != Tags.TagHtml()) {
+            return -1;
+        }
+        if (Dom.NodeAt(nodes, root, Dom.NfNs()) != Dom.NsHtml()) {
+            return -1;
+        }
+        int c = Dom.FirstChild(nodes, root);
+        while (c >= 0) {
+            if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
+                if (Dom.NodeAt(nodes, c, Dom.NfTag()) == Tags.TagBody()) {
+                    if (Dom.NodeAt(nodes, c, Dom.NfNs()) == Dom.NsHtml()) {
+                        return c;
+                    }
+                }
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return -1;
+    }
+    public static int CwPrincipal(nome.Port.Cells cwm, nome.Port.Cells nodes) {
+        // The root's used writing mode and direction, its `body` child's
+        // when it has one, into the table (css-writing-modes-4 8). Answers
+        // the element that gave them, or -1 (the root keeps its own).
+        int root = CwRootEl(nodes);
+        int body = CwBodyEl(nodes, root);
+        if (body < 0) {
+            return -1;
+        }
+        if (((body * 2) + 1) >= nome.Port.CellsLen(cwm)) {
+            return -1;
+        }
+        if (((root * 2) + 1) >= nome.Port.CellsLen(cwm)) {
+            return -1;
+        }
+        nome.Port.CellsSet(cwm, root * 2, nome.Port.CellsAt(cwm, body * 2));
+        nome.Port.CellsSet(cwm, (root * 2) + 1, nome.Port.CellsAt(cwm, (body * 2) + 1));
+        return body;
+    }
     public static int CwWmGrow(nome.Port.Cells cwm, nome.Port.Cells nodes) {
         // The writing-mode table out to every node, 0 for one made after
         // the cascade -- generated content's, which no selector reaches.
@@ -1646,6 +1708,7 @@ public static class Cascadeloop {
         CwPropsFinal(cpp);
         CwOrder(cmt, cor, 0, n);
         CwModes(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, 0, n);
+        CwPrincipal(cwm, nodes);
         nome.Port.CellsDrop(style, 0);
         nome.Port.CellsDrop(index, 0);
         int rows = CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, n, -1);

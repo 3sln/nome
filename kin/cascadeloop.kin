@@ -77,7 +77,9 @@
             [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-push
                                cells-set cells-drop]]
             [nome.dom :refer [node-count node-at first-child nf-kind nf-next
-                              nf-parent nf-shadow nf-ns ns-html nk-element]]
+                              nf-parent nf-shadow nf-ns ns-html nk-element
+                              nf-tag nk-document]]
+            [nome.tags :refer [tag-html tag-body]]
             [nome.sheet :refer [url-ref rule-count rule-at rf-kind rf-first-kid
                                 rf-sel rf-sel-len rf-first-decl rk-style decl-at decl-count
                                 df-next df-name df-important df-prop df-value
@@ -1497,6 +1499,51 @@
         (set p (+ p 1))))
     (return 0)))
 
+;; THE PRINCIPAL WRITING MODE (css-writing-modes-4 8, B25). When the root
+;; `html` element has a `body` child, the root's USED writing mode and
+;; direction are the first such child's computed ones; the table holds used
+;; values from here on, so the root's logical properties fold with them, its
+;; box is laid out in them, and the page takes them (`pj-page-medium`). The
+;; computed values (`writing-mode` on `html` as a property) are untouched.
+
+(defn ^:pub ^I32 cw-root-el [^Cells nodes]
+  (comment "The root element: the document node's first element child, or")
+  (comment "-1 (no document, or a fragment).")
+  (if (< (node-count nodes) 1) (return -1))
+  (if (!= (node-at nodes 0 (nf-kind)) (nk-document)) (return -1))
+  (let [^:mut ^I32 c (first-child nodes 0)]
+    (while (>= c 0)
+      (do (if (== (node-at nodes c (nf-kind)) (nk-element)) (return c))
+          (set c (node-at nodes c (nf-next)))))
+    (return -1)))
+
+(defn ^:pub ^I32 cw-body-el [^Cells nodes ^I32 root]
+  (comment "The root's first `body` child element when the root is HTML's")
+  (comment "`html` (css-writing-modes-4 8's special case), else -1.")
+  (if (< root 0) (return -1))
+  (if (!= (node-at nodes root (nf-tag)) (tag-html)) (return -1))
+  (if (!= (node-at nodes root (nf-ns)) (ns-html)) (return -1))
+  (let [^:mut ^I32 c (first-child nodes root)]
+    (while (>= c 0)
+      (do (if (== (node-at nodes c (nf-kind)) (nk-element))
+            (if (== (node-at nodes c (nf-tag)) (tag-body))
+              (if (== (node-at nodes c (nf-ns)) (ns-html)) (return c))))
+          (set c (node-at nodes c (nf-next)))))
+    (return -1)))
+
+(defn ^:pub ^I32 cw-principal [^:mut ^Cells cwm ^Cells nodes]
+  (comment "The root's used writing mode and direction, its `body` child's")
+  (comment "when it has one, into the table (css-writing-modes-4 8). Answers")
+  (comment "the element that gave them, or -1 (the root keeps its own).")
+  (let [^I32 root (cw-root-el nodes)
+        ^I32 body (cw-body-el nodes root)]
+    (if (< body 0) (return -1))
+    (if (>= (+ (* body 2) 1) (cells-len cwm)) (return -1))
+    (if (>= (+ (* root 2) 1) (cells-len cwm)) (return -1))
+    (cells-set cwm (* root 2) (cells-at cwm (* body 2)))
+    (cells-set cwm (+ (* root 2) 1) (cells-at cwm (+ (* body 2) 1)))
+    (return body)))
+
 (defn ^:pub ^I32 cw-wm-grow [^:mut ^Cells cwm ^Cells nodes]
   (comment "The writing-mode table out to every node, 0 for one made after")
   (comment "the cascade -- generated content's, which no selector reaches.")
@@ -1673,6 +1720,7 @@
     (cw-props-final cpp)
     (cw-order cmt cor 0 n)
     (cw-modes cel cmt cdr cdx cdb cor cwm nodes 0 n)
+    (cw-principal cwm nodes)
     (cells-drop style 0)
     (cells-drop index 0)
     (let [^I32 rows (cw-styles cel cmt cdr cdx cdb cpp cor cwm style 0 n -1)]

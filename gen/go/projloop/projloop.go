@@ -353,6 +353,37 @@ func PjMediumBox(inline int32, firstRoom int32, mode int32, out *port.Cells) int
 	return 2
 }
 
+func PjPageMedium(wmd *port.Cells, nodes *port.Cells, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, out *port.Cells) int32 {
+	wmdV := wmd.V
+	// The medium the projection uses, five cells into `out`: inline,
+	// first room, next room, mode, direction. Answers 1 when it took
+	// the document's mode or direction, else 0 (the medium as given).
+	port.CellsDrop(out, 0)
+	var root int32 = cascadeloop.CwRootEl(nodes)
+	var rm int32 = mode
+	var rdir int32 = dir
+	var took int32 = 0
+	if ((mode == 0) && (dir == 0)) && ((root >= 0) && ((firstRoom == nextRoom) && (((root * 2) + 1) < int32(len(wmdV))))) {
+		rm = wmdV[root*2]
+		rdir = wmdV[(root*2)+1]
+		if (rm != mode) || (rdir != dir) {
+			took = 1
+		}
+	}
+	if wm.WmVertical(rm) == wm.WmVertical(mode) {
+		port.CellsPush(out, inline)
+		port.CellsPush(out, firstRoom)
+		port.CellsPush(out, nextRoom)
+	} else {
+		port.CellsPush(out, firstRoom)
+		port.CellsPush(out, inline)
+		port.CellsPush(out, inline)
+	}
+	port.CellsPush(out, rm)
+	port.CellsPush(out, rdir)
+	return took
+}
+
 func PjFirstArea(geo *port.Cells, mode int32, out *port.Cells) int32 {
 	geoV := geo.V
 	// The first page's page area, physical width then height, from

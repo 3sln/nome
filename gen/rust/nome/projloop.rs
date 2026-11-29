@@ -321,6 +321,35 @@ pub fn pj_medium_box(inline: i32, first_room: i32, mode: i32, mut out: &mut crat
     }
     return 2;
 }
+pub fn pj_page_medium(wmd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The medium the projection uses, five cells into `out`: inline,
+    // first room, next room, mode, direction. Answers 1 when it took
+    // the document's mode or direction, else 0 (the medium as given).
+    crate::port::cells_drop(out, 0);
+    let root: i32 = cw_root_el(nodes);
+    let mut rm: i32 = mode;
+    let mut rdir: i32 = dir;
+    let mut took: i32 = 0;
+    if ((mode == 0) && (dir == 0)) && ((root >= 0) && ((first_room == next_room) && (((root * 2) + 1) < crate::port::cells_len(wmd)))) {
+        rm = crate::port::cells_at(wmd, root * 2);
+        rdir = crate::port::cells_at(wmd, (root * 2) + 1);
+        if (rm != mode) || (rdir != dir) {
+            took = 1;
+        }
+    }
+    if wm_vertical(rm) == wm_vertical(mode) {
+        crate::port::cells_push(out, inline);
+        crate::port::cells_push(out, first_room);
+        crate::port::cells_push(out, next_room);
+    } else {
+        crate::port::cells_push(out, first_room);
+        crate::port::cells_push(out, inline);
+        crate::port::cells_push(out, inline);
+    }
+    crate::port::cells_push(out, rm);
+    crate::port::cells_push(out, rdir);
+    return took;
+}
 pub fn pj_first_area(geo: &mut crate::port::Cells, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The first page's page area, physical width then height, from
     // the geometry rows (physical in every mode, B9). Answers 2.

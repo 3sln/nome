@@ -1,0 +1,8 @@
+1195 inputs; 7 differ
+DIFF test/wpt/css/css-multicol/multicol-span-all-005.html
+DIFF test/wpt/css/css-page/body-background-vrl-print.html
+DIFF test/wpt/css/css-page/margin-boxes/auto-margins-001-print.html
+DIFF test/wpt/css/css-page/margin-boxes/content-001-print.html
+DIFF test/wpt/css/css-page/margin-boxes/dimensions-001-print.html
+DIFF test/wpt/css/css-writing-modes/vrl-text-orientation-sideways-alongside-vrl-floats-ref.html
+DIFF test/wpt/css/css-writing-modes/vrl-text-orientation-sideways-alongside-vrl-floats.html

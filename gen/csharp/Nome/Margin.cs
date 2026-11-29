@@ -1825,7 +1825,44 @@ public static class Margin {
         }
         return 15 - k;
     }
-    internal static int MgPbRow(nome.Port.Cells rows, nome.Port.Cells inst, nome.Port.Cells model, nome.Port.Cells intr, int i, int vertical) {
+    internal static int MgSized(nome.Port.Cells model, int b, int size) {
+        // Box `b`'s used inline size into the model, its percentage
+        // cleared (B25): `mg-spec` resolved it against the margin box's
+        // containing block, and layout would take it again of the size.
+        MgModelSet(model, b, Blocklayout.BmInlineSize(), size);
+        MgModelSet(model, b, Blocklayout.BmInlinePct(), Sizing.SzAuto());
+        MgModelSet(model, b, Blocklayout.BmInlinePctAdd(), 0);
+        return 0;
+    }
+    internal static int MgSpec(nome.Port.Cells inst, nome.Port.Cells model, int i, int width, int cb) {
+        // Box `i`'s specified `width` (`width` 1) or `height` (0) as
+        // `nome.sizing` holds it, a PERCENTAGE resolved against `cb`, its
+        // containing block's extent on that axis (B25, css-page-3 5.3.1:
+        // a corner's is the two margins' intersection, any other box's the
+        // margin less the corners -- the edge's available size one way,
+        // the used margin the other). The model kept a percentage out of
+        // the size cell, so it read as `auto` and was never applied.
+        int b = MiAt(inst, i, MiBox());
+        int spec = MiAt(inst, i, MiSpecH());
+        int pct = MgModel(model, b, Blocklayout.BmBlockPct());
+        int add = MgModel(model, b, Blocklayout.BmBlockPctAdd());
+        if (width == 1) {
+            spec = MiAt(inst, i, MiSpecW());
+            pct = Blocklayout.BmPctOf(model, b);
+            add = Blocklayout.BmPctAddOf(model, b);
+        }
+        if (Sizing.SzIsAuto(spec) == 0) {
+            return spec;
+        }
+        if (Sizing.SzIsAuto(pct) == 1) {
+            return spec;
+        }
+        if (cb == Lu.LuNone()) {
+            return spec;
+        }
+        return Lu.LuAdd(Lu.LuScale(cb, pct, 6400), add);
+    }
+    internal static int MgPbRow(nome.Port.Cells rows, nome.Port.Cells inst, nome.Port.Cells model, nome.Port.Cells intr, int i, int vertical, int cb) {
         // `nome.pagebox`'s seven cells for one box, or a row that is not
         // generated for `i` -1. Along a side the WIDTH reads as the
         // height (5.3.2.5), and the content's two intrinsic heights are
@@ -1843,14 +1880,14 @@ public static class Margin {
         int b = MiAt(inst, i, MiBox());
         nome.Port.CellsPush(rows, 1);
         if (vertical == 0) {
-            nome.Port.CellsPush(rows, MgPbAuto(MiAt(inst, i, MiSpecW())));
+            nome.Port.CellsPush(rows, MgPbAuto(MgSpec(inst, model, i, 1, cb)));
             nome.Port.CellsPush(rows, Blocklayout.BlInAt(intr, b, Blocklayout.BlInMin()));
             nome.Port.CellsPush(rows, Blocklayout.BlInAt(intr, b, Blocklayout.BlInMax()));
             nome.Port.CellsPush(rows, MgModel(model, b, Blocklayout.BmMinInlineSize()));
             nome.Port.CellsPush(rows, MgPbAuto(MgModel(model, b, Blocklayout.BmMaxInlineSize())));
             nome.Port.CellsPush(rows, (MgZeroAuto(MgModel(model, b, Blocklayout.BmMarginInlineStart())) + MgZeroAuto(MgModel(model, b, Blocklayout.BmMarginInlineEnd()))) + (MgModel(model, b, Blocklayout.BmEdgesInlineStart()) + MgModel(model, b, Blocklayout.BmEdgesInlineEnd())));
         } else {
-            nome.Port.CellsPush(rows, MgPbAuto(MiAt(inst, i, MiSpecH())));
+            nome.Port.CellsPush(rows, MgPbAuto(MgSpec(inst, model, i, 0, cb)));
             nome.Port.CellsPush(rows, MiAt(inst, i, MiContent()));
             nome.Port.CellsPush(rows, MiAt(inst, i, MiContent()));
             nome.Port.CellsPush(rows, MgModel(model, b, Blocklayout.BmMinBlock()));
@@ -1865,9 +1902,9 @@ public static class Margin {
         // margin, the content size and the end margin.
         int b = MiAt(inst, i, MiBox());
         if (vertical == 0) {
-            Pagebox.PbFixed(avail, MgModel(model, b, Blocklayout.BmEdgesBlockStart()), 0, 0, MgModel(model, b, Blocklayout.BmEdgesBlockEnd()), MgPbAuto(MiAt(inst, i, MiSpecH())), MgPbAuto(MgModel(model, b, Blocklayout.BmMarginBlockStart())), MgPbAuto(MgModel(model, b, Blocklayout.BmMarginBlockEnd())), endgives, @out);
+            Pagebox.PbFixed(avail, MgModel(model, b, Blocklayout.BmEdgesBlockStart()), 0, 0, MgModel(model, b, Blocklayout.BmEdgesBlockEnd()), MgPbAuto(MgSpec(inst, model, i, 0, avail)), MgPbAuto(MgModel(model, b, Blocklayout.BmMarginBlockStart())), MgPbAuto(MgModel(model, b, Blocklayout.BmMarginBlockEnd())), endgives, @out);
         } else {
-            Pagebox.PbFixed(avail, MgModel(model, b, Blocklayout.BmEdgesInlineStart()), 0, 0, MgModel(model, b, Blocklayout.BmEdgesInlineEnd()), MgPbAuto(MiAt(inst, i, MiSpecW())), MgPbAuto(MgModel(model, b, Blocklayout.BmMarginInlineStart())), MgPbAuto(MgModel(model, b, Blocklayout.BmMarginInlineEnd())), endgives, @out);
+            Pagebox.PbFixed(avail, MgModel(model, b, Blocklayout.BmEdgesInlineStart()), 0, 0, MgModel(model, b, Blocklayout.BmEdgesInlineEnd()), MgPbAuto(MgSpec(inst, model, i, 1, avail)), MgPbAuto(MgModel(model, b, Blocklayout.BmMarginInlineStart())), MgPbAuto(MgModel(model, b, Blocklayout.BmMarginInlineEnd())), endgives, @out);
         }
         return 0;
     }
@@ -1952,13 +1989,13 @@ public static class Margin {
             MgFixed(inst, model, i, ml, 1, 0, @out);
             MiSet(inst, i, MiX(), nome.Port.CellsAt(@out, 0));
             MiSet(inst, i, MiCw(), nome.Port.CellsAt(@out, 1));
-            MgModelSet(model, b, Blocklayout.BmInlineSize(), nome.Port.CellsAt(@out, 1));
+            MgSized(model, b, nome.Port.CellsAt(@out, 1));
         }
         if ((edge == 1) || ((which == 4) || (which == 8))) {
             MgFixed(inst, model, i, mr, 1, 1, @out);
             MiSet(inst, i, MiX(), (w - mr) + nome.Port.CellsAt(@out, 0));
             MiSet(inst, i, MiCw(), nome.Port.CellsAt(@out, 1));
-            MgModelSet(model, b, Blocklayout.BmInlineSize(), nome.Port.CellsAt(@out, 1));
+            MgSized(model, b, nome.Port.CellsAt(@out, 1));
         }
         return 0;
     }
@@ -1987,9 +2024,9 @@ public static class Margin {
             origin = MgMargin(geo, prog, p, 2, ins);
             avail = (MgGeo(geo, prog, p, 1) - origin) - MgMargin(geo, prog, p, 4, ins);
         }
-        MgPbRow(prow, inst, model, intr, ia, vertical);
-        MgPbRow(prow, inst, model, intr, ib, vertical);
-        MgPbRow(prow, inst, model, intr, ic, vertical);
+        MgPbRow(prow, inst, model, intr, ia, vertical, avail);
+        MgPbRow(prow, inst, model, intr, ib, vertical, avail);
+        MgPbRow(prow, inst, model, intr, ic, vertical, avail);
         nome.Port.CellsPush(used, 0);
         nome.Port.CellsPush(used, 0);
         nome.Port.CellsPush(used, 0);
@@ -2003,7 +2040,7 @@ public static class Margin {
                 if (vertical == 0) {
                     MiSet(inst, i, MiX(), (origin + at) + MgZeroAuto(MgModel(model, b, Blocklayout.BmMarginInlineStart())));
                     MiSet(inst, i, MiCw(), size);
-                    MgModelSet(model, b, Blocklayout.BmInlineSize(), size);
+                    MgSized(model, b, size);
                 } else {
                     MiSet(inst, i, MiY(), (origin + at) + MgZeroAuto(MgModel(model, b, Blocklayout.BmMarginBlockStart())));
                     MiSet(inst, i, MiH(), size);

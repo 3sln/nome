@@ -27,6 +27,7 @@ import (
 	"nome/round"
 	"nome/selectors"
 	"nome/sheet"
+	"nome/tags"
 	"nome/usedtext"
 	"nome/values"
 	"nome/wm"
@@ -1591,6 +1592,72 @@ func CwModes(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	return 0
 }
 
+func CwRootEl(nodes *port.Cells) int32 {
+	// The root element: the document node's first element child, or
+	// -1 (no document, or a fragment).
+	if dom.NodeCount(nodes) < 1 {
+		return -1
+	}
+	if dom.NodeAt(nodes, 0, dom.NfKind()) != dom.NkDocument() {
+		return -1
+	}
+	var c int32 = dom.FirstChild(nodes, 0)
+	for c >= 0 {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			return c
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return -1
+}
+
+func CwBodyEl(nodes *port.Cells, root int32) int32 {
+	// The root's first `body` child element when the root is HTML's
+	// `html` (css-writing-modes-4 8's special case), else -1.
+	if root < 0 {
+		return -1
+	}
+	if dom.NodeAt(nodes, root, dom.NfTag()) != tags.TagHtml() {
+		return -1
+	}
+	if dom.NodeAt(nodes, root, dom.NfNs()) != dom.NsHtml() {
+		return -1
+	}
+	var c int32 = dom.FirstChild(nodes, root)
+	for c >= 0 {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			if dom.NodeAt(nodes, c, dom.NfTag()) == tags.TagBody() {
+				if dom.NodeAt(nodes, c, dom.NfNs()) == dom.NsHtml() {
+					return c
+				}
+			}
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return -1
+}
+
+func CwPrincipal(cwm *port.Cells, nodes *port.Cells) int32 {
+	cwmV := cwm.V
+	// The root's used writing mode and direction, its `body` child's
+	// when it has one, into the table (css-writing-modes-4 8). Answers
+	// the element that gave them, or -1 (the root keeps its own).
+	var root int32 = CwRootEl(nodes)
+	var body int32 = CwBodyEl(nodes, root)
+	if body < 0 {
+		return -1
+	}
+	if ((body * 2) + 1) >= int32(len(cwmV)) {
+		return -1
+	}
+	if ((root * 2) + 1) >= int32(len(cwmV)) {
+		return -1
+	}
+	cwmV[root*2] = cwmV[body*2]
+	cwmV[(root*2)+1] = cwmV[(body*2)+1]
+	return body
+}
+
 func CwWmGrow(cwm *port.Cells, nodes *port.Cells) int32 {
 	// The writing-mode table out to every node, 0 for one made after
 	// the cascade -- generated content's, which no selector reaches.
@@ -1788,6 +1855,7 @@ func CwCascade(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cell
 	CwPropsFinal(cpp)
 	CwOrder(cmt, cor, 0, n)
 	CwModes(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, 0, n)
+	CwPrincipal(cwm, nodes)
 	port.CellsDrop(style, 0)
 	port.CellsDrop(index, 0)
 	var rows int32 = CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, n, -1)

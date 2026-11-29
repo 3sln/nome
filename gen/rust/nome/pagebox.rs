@@ -72,6 +72,24 @@ pub(crate) fn pb_two(boxes: &mut crate::port::Cells, first: i32, second: i32, av
     let bo: i32 = pb_outer(boxes, second, bmin);
     let ax: i32 = pb_outer(boxes, first, amax);
     let bx: i32 = pb_outer(boxes, second, bmax);
+    if pb_generated(boxes, second) == 0 {
+        crate::port::cells_set(out, second, 0);
+        if af != pb_auto() {
+            crate::port::cells_set(out, first, af);
+        } else {
+            crate::port::cells_set(out, first, avail - pb_extra(boxes, first));
+        }
+        return 0;
+    }
+    if pb_generated(boxes, first) == 0 {
+        crate::port::cells_set(out, first, 0);
+        if bf != pb_auto() {
+            crate::port::cells_set(out, second, bf);
+        } else {
+            crate::port::cells_set(out, second, avail - pb_extra(boxes, second));
+        }
+        return 0;
+    }
     if af != pb_auto() {
         if bf != pb_auto() {
             crate::port::cells_set(out, first, af);
@@ -155,7 +173,27 @@ pub(crate) fn pb_resolve_once(boxes: &mut crate::port::Cells, avail: i32, mut ou
         f += 1;
     }
     crate::port::cells_push(scratch, 1);
-    crate::port::cells_push(scratch, pb_auto());
+    // AC's WIDTH IS DOUBLE THE LARGER OF A's AND C's (B25) when
+    // neither is an `auto` box: 5.3.2.2 doubles EACH of AC's
+    // dimensions, and a box not generated has width nought. Then
+    // an `auto` B takes what AC leaves; it shared the edge with an
+    // `auto` AC before, half each when nothing had content.
+    let wa: i32 = pb_width(boxes, 0);
+    let wc: i32 = pb_width(boxes, 2);
+    let ga: i32 = pb_generated(boxes, 0);
+    let gc: i32 = pb_generated(boxes, 2);
+    let mut acw: i32 = 0;
+    if (ga == 1) && (wa != pb_auto()) {
+        acw = wa;
+    }
+    if (gc == 1) && ((wc != pb_auto()) && (wc > acw)) {
+        acw = wc;
+    }
+    if ((ga == 1) && (wa == pb_auto())) || ((gc == 1) && (wc == pb_auto())) {
+        crate::port::cells_push(scratch, pb_auto());
+    } else {
+        crate::port::cells_push(scratch, acw * 2);
+    }
     crate::port::cells_push(scratch, mc * 2);
     crate::port::cells_push(scratch, xc * 2);
     crate::port::cells_push(scratch, pb_auto());

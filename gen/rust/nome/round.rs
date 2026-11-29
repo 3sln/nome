@@ -2023,10 +2023,21 @@ pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate
     if f < 0 {
         return 0;
     }
+    // THE PAGE FRAGMENT'S OWN CORNER (D1399): in a mode whose blocks
+    // run right to left its block size is what its content filled, so
+    // it sits against the AREA's right edge, where its children are
+    // measured from; it was drawn at the left edge (a root's border off
+    // on the far side of the page). Its children still descend from `x`.
+    let omode: i32 = fr_at(frags, f, ff_mode());
+    let mut ox: i32 = x;
+    if (area_w >= 0) && ((wm_vertical(omode) == 1) && ((omode != wm_vertical_lr()) && (omode != wm_sideways_lr()))) {
+        let ow: i32 = gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), omode);
+        ox = lu_add(x, area_w - ow);
+    }
     crate::port::cells_push(placed, page);
     crate::port::cells_push(placed, fr_at(frags, f, ff_box()));
     crate::port::cells_push(placed, f);
-    crate::port::cells_push(placed, x);
+    crate::port::cells_push(placed, ox);
     crate::port::cells_push(placed, y);
     // B9 (D1357): THE LINKS ARE IN `f`'s FLOW MODE, which is its own
     // but on an orthogonal flow root, whose size is in its parent's axes

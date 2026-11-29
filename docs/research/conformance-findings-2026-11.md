@@ -219,6 +219,17 @@ word-break-auto-phrase-001) pass.
    principal writing mode (wm-propagation-body-041), and an orthogonal flow
    ignores the ICB's available size (available-size-006, 2 pages against 1).
 
+Fixed in B25's first slice (D1399): the root's used writing mode and
+direction (body's where the root has a `body` child) are the page's, so a
+`vertical-rl` document paginates right to left (body-background-vrl-print
+now prints 2 pages; its sliced gradient still differs); margin-box widths
+(a box not generated takes no space; content-001-print passes) and
+percentages (dimensions-001's remaining difference is in its reference);
+`column-span: all` on a table (multicol-span-all-005 passes). root-margin-001
+is re-triaged: the body's margin is kept at the top of page two; nome's UA
+sheet has no 8px body margin. The rest are in ROADMAP's parking lot, "What
+B25 slice 1 leaves".
+
 ## Not findings
 
 The following stay in the known lists with their reasons, but they are not

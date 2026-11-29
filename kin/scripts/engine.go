@@ -5736,6 +5736,79 @@ func main() {
         // the page area's top-left corner (12,12).
         vpg:=nomeapi.New(nomeapi.NewConfig()).Render(`<!doctype html><html lang=en><head><title>B23</title><style>`+fontCSS+`:root{writing-mode:vertical-rl}body{margin:0;font:12px A}@page{size:200px 100px;margin:10px;background:#00ff00;border:2px solid blue}@page:first{background:#00ff00 linear-gradient(red,red) no-repeat 0 0 / 20px 10px}</style></head><body><p>a</p></body></html>`,nomeapi.Medium{Inline:6400,FirstRoom:12800,NextRoom:12800,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()})
         check("b23 vertical page: background colour, layer and border paint",b6Pixels(vpg,[2]int{5,50},[2]int{11,50},[2]int{15,15},[2]int{60,50}),"lime blue red lime")
+        // B25: MARGIN-BOX WIDTHS (css-page-3 5.3.2.2: a box that is not
+        // generated has width nought, not `auto`). A 200x100 page, 20px
+        // margins, so 160px between the corners. A lone bottom-left box with
+        // empty content takes all 160 (x 20..180), where sharing with the
+        // absent bottom-right gave it 80 (x 20..100); a top-center box beside
+        // two 20px side boxes takes what AC (double 20) leaves, 120 (x
+        // 40..160), where an `auto` AC halved it (x 60..140).
+        check("B25 margin box: a lone auto box takes the whole edge",b6Pixels(b6Render(`@page{margin:20px;@bottom-left{content:"";background:blue}}`,"",nil),[2]int{170,90},[2]int{25,90},[2]int{190,90}),"blue blue white")
+        check("B25 margin box: B beside fixed A and C takes what they leave",b6Pixels(b6Render(`@page{margin:20px;@top-left{content:"";width:20px}@top-center{content:"";background:blue}@top-right{content:"";width:20px}}`,"",nil),[2]int{45,10},[2]int{155,10},[2]int{35,10}),"blue blue white")
+        // B25: MARGIN-BOX PERCENTAGES (css-page-3 5.3.1): a top box's width
+        // is of the edge's available width (160 here, so 50% is 80, x
+        // 20..100), its height of the top margin (50% of 20 is 10, at the
+        // margin's foot, y 10..20). Unresolved, the width was `auto` (all
+        // 160) and the height filled the margin; resolved but left in the
+        // model, layout took 50% again of the 80.
+        check("B25 margin box: percentage width and height of the containing block",b6Pixels(b6Render(`@page{margin:20px;@top-left{content:"";width:50%;height:50%;background:blue}}`,"",nil),[2]int{90,15},[2]int{110,15},[2]int{50,5}),"blue white white")
+        // B25: A TABLE IS A SPANNER (css-multicol-1 6.1; its wrapper is the
+        // block-level box in the multicol's flow and takes the table's
+        // `column-span`). Two 100px columns: the 20px red block balances to
+        // 10px in each, the blue table spans the row below it (y 10..20),
+        // and the black block balances under that. In the columns, the red
+        // block filled the first and the table overflowed it.
+        check("B25 multicol: a table with column-span: all spans the columns",b6Pixels(b6Render("",`<div style="column-count:2;column-gap:0;width:200px"><div style="height:20px;background:red"></div><table style="column-span:all;border-spacing:0;width:200px"><tr><td style="height:10px;background:blue;padding:0"></td></tr></table><div style="height:20px;background:#000"></div></div>`,nil),[2]int{150,5},[2]int{150,15},[2]int{50,25}),"red blue 0,0,0")
+        // B25: THE PAGE TAKES THE PRINCIPAL WRITING MODE (css-writing-modes-4
+        // 8). A 200x100 page given as a horizontal medium (inline 200, room
+        // 100); three 80x80 blocks. Paginated along a vertical-rl block axis
+        // (the page's width, 200) they make two pages (80+80, then 80);
+        // along a horizontal one (the height, 100) three.
+        {
+            b25e:=nomeapi.New(nomeapi.NewConfig())
+            hm:=nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400}
+            vm:=nomeapi.Medium{Inline:6400,FirstRoom:12800,NextRoom:12800,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()}
+            b25doc:=func(html, body, extra string) string {
+                return `<!doctype html><html lang=en`+html+`><head><title>B25</title><style>body{margin:0}div{width:80px;height:80px;background:blue}`+extra+`</style></head><body`+body+`><div></div><div></div><div></div></body></html>`
+            }
+            b25proj:=func(src string, m nomeapi.Medium) *nomeapi.Projection {
+                d:=b25e.Expand(src)
+                d.Resolve(b25e)
+                return b25e.Project(d,m)
+            }
+            b25pages:=func(src string, m nomeapi.Medium) string {
+                p:=b25proj(src,m)
+                return fmt.Sprint(p.Pages()," ",p.BoxWidth(0)/64,"x",p.BoxHeight(0)/64)
+            }
+            vrl:=b25doc(` style="writing-mode:vertical-rl"`,"","")
+            check("B25 principal mode: a vertical-rl root paginates along its block axis",b25pages(vrl,hm),"2 200x100")
+            check("B25 principal mode: the same bytes as on a vertical-rl medium of that page",fmt.Sprint(bytes.Equal(b25e.Render(vrl,hm),b25e.Render(vrl,vm))),"true")
+            check("B25 principal mode: a horizontal root keeps the horizontal page",b25pages(b25doc("","",""),hm),"3 200x100")
+            check("B25 principal mode: body's writing mode is the root's and the page's",b25pages(b25doc("",` style="writing-mode:vertical-rl"`,""),hm),"2 200x100")
+            check("B25 principal mode: body's beats the root's own",b25pages(b25doc(` style="writing-mode:vertical-rl"`,` style="writing-mode:horizontal-tb"`,""),hm),"3 200x100")
+            check("B25 principal mode: only an HTML body propagates (a div child does not)",b25pages(`<!doctype html><html lang=en><head><title>B25</title><style>body{margin:0}p{width:80px;height:80px;margin:0}</style></head><body><div style="writing-mode:vertical-rl"><p></p></div><p></p><p></p></body></html>`,hm),"3 200x100")
+            // An embedder's mode stands: on a vertical-lr medium the
+            // vertical-rl document lays out as its vertical-lr twin would.
+            vlr:=nomeapi.Medium{Inline:6400,FirstRoom:12800,NextRoom:12800,Mode:wm.WmVerticalLr(),Dir:wm.WmLtr()}
+            check("B25 principal mode: an embedder's mode is not overridden",fmt.Sprint(bytes.Equal(b25e.Render(vrl,vlr),b25e.Render(vrl,vm))),"false")
+            // Rooms that differ keep the medium's own mode: its later pages
+            // keep their own height (110px), which a turned medium cannot say.
+            uneven:=nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:7040}
+            up:=b25proj(vrl,uneven)
+            check("B25 principal mode: a medium with uneven rooms keeps its mode",fmt.Sprint(up.Pages()>1," ",up.BoxHeight(1)/64),"true 110")
+            // The direction too: an rtl root's pages progress right to left,
+            // so its first page is a left page (css-page-3 4.3.1).
+            lr:=`@page:left{size:300px 100px}@page:right{size:200px 100px}`
+            check("B25 principal mode: an rtl root's first page is a left page",b25pages(b25doc(` dir=rtl`,"",lr),hm),"3 300x100")
+            check("B25 principal mode: an ltr root's first page is a right page",b25pages(b25doc("","",lr),hm),"3 200x100")
+            // The page fragment is the root's, and under vertical-rl its
+            // block size is what its content filled: it sits against the
+            // page area's right edge, where its children are measured from.
+            // A 4px border round a 50px block: x 142..200, its left border
+            // at x 142..146; it was drawn at the left edge (x 0..4).
+            rb:=b25e.Render(`<!doctype html><html lang=en style="writing-mode:vertical-rl;border:4px solid red"><head><title>B25</title><style>@page{size:200px 100px;margin:0}body{margin:0}div{width:50px;height:50px;background:blue}</style></head><body><div></div></body></html>`,hm)
+            check("B25 principal mode: a vertical-rl root's fragment sits at the page's right",b6Pixels(rb,[2]int{144,50},[2]int{170,25},[2]int{2,50}),"red blue white")
+        }
         // P5.7's non-isolated and knock-out groups: CSS never asks for either
         // (compositing-1 3.2: every stacking context is an isolated group, and
         // `mix-blend-mode` makes one; nothing in CSS knocks out). A blend at the

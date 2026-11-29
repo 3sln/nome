@@ -1,0 +1,4 @@
+# Go child CPU, five interleaved rounds, main e56d072f (head) vs D1399 (new); vrl12 = book12 with a vertical-rl root (its output changes by design: vertical pages)
+small  head min/median 1.568/1.588s bytes 4572318  new min/median 1.540/1.583s bytes 4572318
+book12  head min/median 0.646/0.691s bytes 2792256  new min/median 0.655/0.695s bytes 2792256
+vrl12  head min/median 0.693/0.702s bytes 2786723  new min/median 0.653/0.689s bytes 2873958
