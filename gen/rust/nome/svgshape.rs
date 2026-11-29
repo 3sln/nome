@@ -133,6 +133,9 @@ pub fn sh_shape(styles: &mut crate::port::Cells, values: &mut crate::port::Cells
     }
     return 1;
 }
+pub fn sh_geometry(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, tolerance: i32, mut path: &mut crate::port::Cells) -> i32 {
+    return sh_shape(styles, values, nodes, attrs, text, el, vw, vh, tolerance, path);
+}
 pub fn sh_resource_ellipse(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, tolerance: i32, mut path: &mut crate::port::Cells) -> i32 {
     if (sg_name(nodes, text, el, sn_circle()) == 0) && (sg_name(nodes, text, el, sn_ellipse()) == 0) {
         return 0;

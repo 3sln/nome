@@ -15,6 +15,7 @@ use crate::nome::pdfwrite::*;
 use crate::nome::roles::*;
 use crate::nome::settings::*;
 use crate::nome::svgdata::*;
+use crate::nome::svglink::*;
 use crate::nome::tags::*;
 
 pub fn st_stride() -> i32 {
@@ -923,6 +924,28 @@ pub fn st_contents(mut out: &mut crate::port::Cells, tree: &mut crate::port::Cel
     st_string(out, tree, name_at, name_n);
     return 1;
 }
+pub(crate) fn st_svg_links(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut tree: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    let mut made: i32 = 0;
+    while i < node_count(nodes) {
+        if sk_is_a(nodes, text, i) == 1 {
+            let href: i32 = sk_href(nodes, attrs, text, i);
+            let root: i32 = sk_root(nodes, i);
+            if (href >= 0) && ((attr_at(attrs, href, af_value_span()) > 0) && (root >= 0)) {
+                if st_at(tree, root, 1) >= 0 {
+                    if st_at(tree, i, 1) < 0 {
+                        let up: i32 = node_at(nodes, i, nf_parent());
+                        let owner: i32 = st_ensure(nodes, attrs, text, up, root, tree);
+                        st_child(tree, i, owner, ro_link());
+                        made += 1;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return made;
+}
 pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut tree: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(tree, 0);
     if st_enabled() == 0 {
@@ -1045,6 +1068,7 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
             kid -= 1;
         }
     }
+    st_svg_links(nodes, attrs, text, tree);
     st_logical_order(nodes, tree);
     i = 0;
     while i < nn {

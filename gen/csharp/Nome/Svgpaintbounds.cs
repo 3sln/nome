@@ -52,7 +52,7 @@ public static class Svgpaintbounds {
     }
     internal static int SbBounds(nome.Port.Cells tape, int w, int h, int tight, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
-        if (tight == 1) {
+        if (tight >= 1) {
             nome.Port.CellsPush(@out, 134217728);
             nome.Port.CellsPush(@out, 134217728);
             nome.Port.CellsPush(@out, -134217728);
@@ -133,7 +133,7 @@ public static class Svgpaintbounds {
                 nome.Port.CellsPush(hint, Displaylist.DlArg(tape, at, 1));
                 nome.Port.CellsPush(hint, Displaylist.DlArg(tape, at, 0) + Displaylist.DlArg(tape, at, 2));
                 nome.Port.CellsPush(hint, Displaylist.DlArg(tape, at, 1) + Displaylist.DlArg(tape, at, 3));
-                if (Displaylist.DlLen(tape, at) >= 5) {
+                if ((Displaylist.DlLen(tape, at) >= 5) && (tight != 2)) {
                     int pad = Displaylist.DlArg(tape, at, 4);
                     nome.Port.CellsSet(hint, 0, nome.Port.CellsAt(hint, 0) - pad);
                     nome.Port.CellsSet(hint, 1, nome.Port.CellsAt(hint, 1) - pad);
@@ -206,5 +206,8 @@ public static class Svgpaintbounds {
     }
     public static int SbInkBounds(nome.Port.Cells tape, nome.Port.Cells @out) {
         return SbBounds(tape, 0, 0, 1, @out);
+    }
+    public static int SbLinkBounds(nome.Port.Cells tape, nome.Port.Cells @out) {
+        return SbBounds(tape, 0, 0, 2, @out);
     }
 }

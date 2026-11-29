@@ -5,6 +5,7 @@ package svgstyle
 
 import (
 	"nome/blendvalue"
+	"nome/cmyk"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/dom"
@@ -23,10 +24,24 @@ import (
 )
 
 func SsStride() int32 {
-	return 65
+	return 69
 }
 
 func SsProp(i int32) int32 {
+	// B17 (D1396): the device-cmyk() inks of fill, stroke and color
+	// (css-color-5 §6, `nome.cmyk`'s space id) and baseline-shift.
+	if i == 65 {
+		return svgdata.SnFill()
+	}
+	if i == 66 {
+		return svgdata.SnStroke()
+	}
+	if i == 67 {
+		return svgdata.SnColor()
+	}
+	if i == 68 {
+		return svgdata.SnBaselineShift()
+	}
 	// B19: filter primitive properties (Filter Effects 1 §11, 15).
 	if i == 61 {
 		return svgdata.SnFloodColor()
@@ -244,6 +259,9 @@ func ssInherited(p int32) int32 {
 	if p == 64 {
 		return 1
 	}
+	if (p >= 65) && (p <= 67) {
+		return 1
+	}
 	if p >= 59 {
 		return 0
 	}
@@ -357,6 +375,40 @@ func SsPaintOrder(b []byte) int32 {
 	return code
 }
 
+func SsShiftSub() int32 {
+	return 2147483600
+}
+
+func SsShiftSuper() int32 {
+	return 2147483601
+}
+
+func SsShiftPercentBase() int32 {
+	return 1073741824
+}
+
+func ssShiftLength(v int32) int32 {
+	if v > 268435455 {
+		return 268435455
+	}
+	if v < -268435455 {
+		return -268435455
+	}
+	return v
+}
+
+func ssShiftPercent(q16 int32) int32 {
+	// A percentage `q16` (Q16 of the number before %) as its marked form.
+	var fraction int32 = vectorpath.VpDiv(int64(q16), int64(100))
+	if fraction > 268435455 {
+		return SsShiftPercentBase() + 268435455
+	}
+	if fraction < -268435455 {
+		return SsShiftPercentBase() - 268435455
+	}
+	return SsShiftPercentBase() + fraction
+}
+
 func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 	// One scalar or a dash sequence. vp-error is invalid, never paint.
 	if SsWord(b, svgdata.SnInherit()) == 1 {
@@ -415,6 +467,49 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 			return 1
 		}
 		return vectorpath.VpError()
+	}
+	// B17 (D1396): an ink is a device-cmyk() colour's space id, nought for
+	// any other paint; currentColor is `color`'s, read where it is used.
+	if (p >= 65) && (p <= 67) {
+		if SsWord(b, svgdata.SnCurrentColor()) == 1 {
+			if p == 67 {
+				return parent
+			}
+			return SsCurrent()
+		}
+		var inkTokens *port.Cells = port.NewCells()
+		var inkRgba *port.Cells = port.NewCells()
+		csstokens.CssTokenize(inkTokens, b)
+		if paintcolor.PcParse(inkRgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, inkTokens) != cssvalues.CkRgba() {
+			return 0
+		}
+		return cmyk.CyOfCells(inkRgba, 0)
+	}
+	// baseline-shift (SVG 1.1 §10.9.2, css-inline-3 §4.4): sub and super are
+	// markers `st-shift` resolves from the font, a length or a percentage of
+	// the font size a raise in path units; baseline is nought.
+	if p == 68 {
+		if SsWord(b, svgdata.SnBaseline()) == 1 {
+			return 0
+		}
+		if SsWord(b, svgdata.SnSub()) == 1 {
+			return SsShiftSub()
+		}
+		if SsWord(b, svgdata.SnSuper()) == 1 {
+			return SsShiftSuper()
+		}
+		var shiftCursor *port.Cells = port.NewCells()
+		port.CellsPush(shiftCursor, 0)
+		var n int32 = svgpath.SpNumber(b, shiftCursor, 65536, 0)
+		var end int32 = svgparse.SvGap(b, port.CellsAt(shiftCursor, 0))
+		if (n != vectorpath.VpError()) && (((end + 1) == port.BlobLen(b)) && (port.BlobU8(b, end) == 37)) {
+			return ssShiftPercent(n)
+		}
+		var length int32 = svgparse.SvLength(b, 1024, vectorpath.VpError())
+		if length == vectorpath.VpError() {
+			return vectorpath.VpError()
+		}
+		return ssShiftLength(length)
 	}
 	if p == 56 {
 		var mode int32 = imagerender.IrMode(b, 0, port.BlobLen(b))

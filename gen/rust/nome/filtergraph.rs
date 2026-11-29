@@ -7,10 +7,12 @@ use crate::nome::convert::*;
 use crate::nome::displaylist::*;
 use crate::nome::filtermath::*;
 use crate::nome::limits::*;
+use crate::nome::pow::*;
 use crate::nome::rasterdl::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::surface::*;
 use crate::nome::svgfilter::*;
+use crate::nome::svggeom::*;
 use crate::nome::vectorpath::*;
 
 pub fn fq_max_pixels() -> i32 {
@@ -212,6 +214,53 @@ pub(crate) fn fq_offset(a: &mut crate::port::Cells, w: i32, h: i32, dx: i32, dy:
                 }
                 x += 1;
             }
+        }
+        y += 1;
+    }
+    return 0;
+}
+pub(crate) fn fq_shift_of(v: i32, dpi: i32) -> i32 {
+    return ((((v as i64) * (dpi as i64)) * (2 as i64)) / (3 as i64)) as i32;
+}
+pub(crate) fn fq_at(a: &mut crate::port::Cells, w: i32, h: i32, x: i32, y: i32, c: i32) -> i32 {
+    if ((x < 0) || (x >= w)) || ((y < 0) || (y >= h)) {
+        return 0;
+    }
+    return crate::port::cells_at(a, (((y * w) + x) * 4) + c);
+}
+pub(crate) fn fq_offset_fine(a: &mut crate::port::Cells, w: i32, h: i32, dx: i32, dy: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `dx` `dy` Q16 grid pixels.
+    let ix: i32 = 0 - ((0 - dx) / 65536);
+    let iy: i32 = 0 - ((0 - dy) / 65536);
+    // floor, and the fraction above it
+    let mut fx: i32 = ix;
+    let mut fy: i32 = iy;
+    if (fx * 65536) > dx {
+        fx -= 1;
+    }
+    if (fy * 65536) > dy {
+        fy -= 1;
+    }
+    let rx: i32 = dx - (fx * 65536);
+    let ry: i32 = dy - (fy * 65536);
+    if (rx == 0) && (ry == 0) {
+        return fq_offset(a, w, h, fx, fy, out);
+    }
+    fq_zero(out, (w * h) * 4);
+    let mut y: i32 = 0;
+    while y < h {
+        let mut x: i32 = 0;
+        let sy: i32 = y - fy;
+        while x < w {
+            let sx: i32 = x - fx;
+            let to: i32 = ((y * w) + x) * 4;
+            let mut c: i32 = 0;
+            while c < 4 {
+                let v: i64 = (((((65536 - rx) as i64) * ((65536 - ry) as i64)) * (fq_at(a, w, h, sx, sy, c) as i64)) + (((rx as i64) * ((65536 - ry) as i64)) * (fq_at(a, w, h, sx - 1, sy, c) as i64))) + (((((65536 - rx) as i64) * (ry as i64)) * (fq_at(a, w, h, sx, sy - 1, c) as i64)) + (((rx as i64) * (ry as i64)) * (fq_at(a, w, h, sx - 1, sy - 1, c) as i64)));
+                crate::port::cells_set(out, to + c, ((v + (2147483648 as i64)) / (4294967296 as i64)) as i32);
+                c += 1;
+            }
+            x += 1;
         }
         y += 1;
     }
@@ -847,6 +896,351 @@ pub(crate) fn fq_turbulence(g: &mut crate::port::Cells, p: i32, w: i32, h: i32, 
     }
     return 0;
 }
+pub(crate) fn fq_clamp_byte(v: i64) -> i32 {
+    if v < (0 as i64) {
+        return 0;
+    }
+    if v > (255 as i64) {
+        return 255;
+    }
+    return v as i32;
+}
+pub(crate) fn fq_convolve(a: &mut crate::port::Cells, g: &mut crate::port::Cells, p: i32, w: i32, h: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let ox: i32 = crate::port::cells_at(g, p);
+    let oy: i32 = crate::port::cells_at(g, p + 1);
+    let divisor: i32 = crate::port::cells_at(g, p + 2);
+    let bias: i32 = crate::port::cells_at(g, p + 3);
+    let tx: i32 = crate::port::cells_at(g, p + 4);
+    let ty: i32 = crate::port::cells_at(g, p + 5);
+    let edge: i32 = crate::port::cells_at(g, p + 6);
+    let keep: i32 = crate::port::cells_at(g, p + 7);
+    let valid: i32 = crate::port::cells_at(g, p + 8);
+    let kernel: i32 = p + 9;
+    let mut y: i32 = 0;
+    if (valid == 0) || (divisor == 0) {
+        return fq_copy(a, 0, crate::port::cells_len(a), out);
+    }
+    fq_zero(out, (w * h) * 4);
+    while y < h {
+        let mut x: i32 = 0;
+        while x < w {
+            let sum: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut i: i32 = 0;
+            crate::port::cells_push(sum, 0);
+            crate::port::cells_push(sum, 0);
+            crate::port::cells_push(sum, 0);
+            crate::port::cells_push(sum, 0);
+            while i < oy {
+                let mut j: i32 = 0;
+                while j < ox {
+                    let mut sx: i32 = (x - tx) + j;
+                    let mut sy: i32 = (y - ty) + i;
+                    let mut inside: i32 = 1;
+                    let k: i32 = crate::port::cells_at(g, kernel + ((((oy - 1) - i) * ox) + ((ox - 1) - j)));
+                    if edge == 1 {
+                        if sx < 0 {
+                            sx = 0;
+                        }
+                        if sx >= w {
+                            sx = w - 1;
+                        }
+                        if sy < 0 {
+                            sy = 0;
+                        }
+                        if sy >= h {
+                            sy = h - 1;
+                        }
+                    }
+                    if edge == 2 {
+                        sx = sx % w;
+                        if sx < 0 {
+                            sx += w;
+                        }
+                        sy = sy % h;
+                        if sy < 0 {
+                            sy += h;
+                        }
+                    }
+                    if ((sx < 0) || (sx >= w)) || ((sy < 0) || (sy >= h)) {
+                        inside = 0;
+                    }
+                    if inside == 1 {
+                        let src: i32 = ((sy * w) + sx) * 4;
+                        let sa: i32 = crate::port::cells_at(a, src + 3);
+                        let mut ch: i32 = 0;
+                        while ch < 4 {
+                            let mut v: i32 = crate::port::cells_at(a, src + ch);
+                            if (keep == 1) && (ch < 3) {
+                                v = su_unpremul(v, sa);
+                            }
+                            crate::port::cells_set(sum, ch, crate::port::cells_at(sum, ch) + (k * v));
+                            ch += 1;
+                        }
+                    }
+                    j += 1;
+                }
+                i += 1;
+            }
+            let at: i32 = ((y * w) + x) * 4;
+            let mut alpha: i32 = crate::port::cells_at(a, at + 3);
+            let mut c: i32 = 0;
+            let b255: i64 = ((bias as i64) * (255 as i64)) / (65536 as i64);
+            if keep == 0 {
+                alpha = fq_clamp_byte(((crate::port::cells_at(sum, 3) as i64) / (divisor as i64)) + b255);
+            }
+            crate::port::cells_set(out, at + 3, alpha);
+            while c < 3 {
+                let raw: i64 = (crate::port::cells_at(sum, c) as i64) / (divisor as i64);
+                if keep == 1 {
+                    crate::port::cells_set(out, at + c, su_mul(fq_clamp_byte(raw + b255), alpha));
+                } else {
+                    let mut v: i32 = fq_clamp_byte(raw + ((b255 * (alpha as i64)) / (255 as i64)));
+                    if v > alpha {
+                        v = alpha;
+                    }
+                    crate::port::cells_set(out, at + c, v);
+                }
+                c += 1;
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    return 0;
+}
+pub(crate) fn fq_root(v: i64) -> i64 {
+    if v <= (0 as i64) {
+        return 0 as i64;
+    }
+    let mut x: i64 = v;
+    let mut y: i64 = (v + (1 as i64)) / (2 as i64);
+    while y < x {
+        x = y;
+        y = (x + (v / x)) / (2 as i64);
+    }
+    return x;
+}
+pub(crate) fn fq_unit(x: i64, y: i64, z: i64, mut out: &mut crate::port::Cells) -> i32 {
+    // The unit vector of (x y z), Q16; nought for nought.
+    crate::port::cells_drop(out, 0);
+    let mut ax: i64 = x;
+    let mut ay: i64 = y;
+    let mut az: i64 = z;
+    let mut m: i64 = 0 as i64;
+    if ax < (0 as i64) {
+        ax = (0 as i64) - ax;
+    }
+    if ay < (0 as i64) {
+        ay = (0 as i64) - ay;
+    }
+    if az < (0 as i64) {
+        az = (0 as i64) - az;
+    }
+    m = ax;
+    if ay > m {
+        m = ay;
+    }
+    if az > m {
+        m = az;
+    }
+    if m == (0 as i64) {
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        return 0;
+    }
+    // Scaled to 2^20 before squaring, so the squares fit.
+    let sx: i64 = (x * (1048576 as i64)) / m;
+    let sy: i64 = (y * (1048576 as i64)) / m;
+    let sz: i64 = (z * (1048576 as i64)) / m;
+    let n: i64 = fq_root(((sx * sx) + (sy * sy)) + (sz * sz));
+    if n == (0 as i64) {
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        return 0;
+    }
+    crate::port::cells_push(out, ((sx * (65536 as i64)) / n) as i32);
+    crate::port::cells_push(out, ((sy * (65536 as i64)) / n) as i32);
+    crate::port::cells_push(out, ((sz * (65536 as i64)) / n) as i32);
+    return 1;
+}
+pub(crate) fn fq_dot3(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    return (((((crate::port::cells_at(a, 0) as i64) * (crate::port::cells_at(b, 0) as i64)) + ((crate::port::cells_at(a, 1) as i64) * (crate::port::cells_at(b, 1) as i64))) + ((crate::port::cells_at(a, 2) as i64) * (crate::port::cells_at(b, 2) as i64))) / (65536 as i64)) as i32;
+}
+pub(crate) fn fq_height(a: &mut crate::port::Cells, w: i32, x: i32, y: i32) -> i32 {
+    return crate::port::cells_at(a, (((y * w) + x) * 4) + 3);
+}
+pub(crate) fn fq_sobel(a: &mut crate::port::Cells, w: i32, h: i32, x: i32, y: i32, axis: i32, scale: i32) -> i64 {
+    // One component of the unnormalised normal, Q16: -surfaceScale x
+    // factor x the weighted difference of heights across `axis` (0 x, 1 y).
+    let mut lo: i32 = x;
+    let mut hi: i32 = x;
+    let mut along: i32 = y;
+    let mut extent: i32 = w;
+    let mut across: i32 = h;
+    let mut diff: i64 = 0 as i64;
+    let mut weights: i32 = 0;
+    let mut d: i32 = -1;
+    if axis == 1 {
+        lo = y;
+        hi = y;
+        along = x;
+        extent = h;
+        across = w;
+    }
+    if lo > 0 {
+        lo -= 1;
+    }
+    if hi < (extent - 1) {
+        hi += 1;
+    }
+    if lo == hi {
+        return 0 as i64;
+    }
+    while d <= 1 {
+        let q: i32 = along + d;
+        if (q >= 0) && (q < across) {
+            let mut wt: i32 = 1;
+            if d == 0 {
+                wt = 2;
+            }
+            weights += wt;
+            if axis == 0 {
+                diff += (wt as i64) * ((fq_height(a, w, hi, q) - fq_height(a, w, lo, q)) as i64);
+            } else {
+                diff += (wt as i64) * ((fq_height(a, w, q, hi) - fq_height(a, w, q, lo)) as i64);
+            }
+        }
+        d += 1;
+    }
+    // heights are bytes (x 257 is Q16 of byte/255); factor 2 / (weights x span)
+    return (0 as i64) - ((((diff * (scale as i64)) * (2 as i64)) * (257 as i64)) / (((weights * (hi - lo)) as i64) * (65536 as i64)));
+}
+pub(crate) fn fq_light(a: &mut crate::port::Cells, g: &mut crate::port::Cells, p: i32, kind: i32, w: i32, h: i32, dpi: i32, left: i32, top: i32, space: i32, tolin: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let scale: i32 = crate::port::cells_at(g, p);
+    let constant: i32 = crate::port::cells_at(g, p + 1);
+    let exponent: i32 = crate::port::cells_at(g, p + 2);
+    let colour: i32 = crate::port::cells_at(g, p + 3);
+    let lkind: i32 = crate::port::cells_at(g, p + 4);
+    let l: i32 = p + 5;
+    let light: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let target: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spot: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tint: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut y: i32 = 0;
+    let mut c: i32 = 0;
+    fq_zero(out, (w * h) * 4);
+    if lkind == 0 {
+        return 0;
+    }
+    while c < 3 {
+        let mut v: i32 = fm_component(colour, c);
+        if space == 1 {
+            v = crate::port::cells_at(tolin, v);
+        }
+        crate::port::cells_push(tint, v);
+        c += 1;
+    }
+    // Light positions as Q16 grid pixels: v (1/1024 px) x dpi x 65536 / 98304.
+    if lkind >= 2 {
+        let mut j: i32 = 0;
+        while j < 6 {
+            let v: i64 = (((crate::port::cells_at(g, l + j) as i64) * (dpi as i64)) * (2 as i64)) / (3 as i64);
+            let mut o: i64 = 0 as i64;
+            if (j == 0) || (j == 3) {
+                o = (left as i64) * (65536 as i64);
+            }
+            if (j == 1) || (j == 4) {
+                o = (top as i64) * (65536 as i64);
+            }
+            if j < 3 {
+                crate::port::cells_push(light, (v - o) as i32);
+            } else {
+                crate::port::cells_push(target, (v - o) as i32);
+            }
+            j += 1;
+        }
+        if lkind == 3 {
+            fq_unit((crate::port::cells_at(target, 0) as i64) - (crate::port::cells_at(light, 0) as i64), (crate::port::cells_at(target, 1) as i64) - (crate::port::cells_at(light, 1) as i64), (crate::port::cells_at(target, 2) as i64) - (crate::port::cells_at(light, 2) as i64), spot);
+        }
+    }
+    while y < h {
+        let mut x: i32 = 0;
+        while x < w {
+            let n: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let lv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let at: i32 = ((y * w) + x) * 4;
+            let mut strength: i32 = 65536;
+            let z: i32 = (((scale as i64) * (fq_height(a, w, x, y) as i64)) / (255 as i64)) as i32;
+            fq_unit(fq_sobel(a, w, h, x, y, 0, scale), fq_sobel(a, w, h, x, y, 1, scale), 65536 as i64, n);
+            if lkind == 1 {
+                let az: i32 = crate::port::cells_at(g, l);
+                let el: i32 = crate::port::cells_at(g, l + 1);
+                let ce: i32 = vg_cos(el) / 4096;
+                crate::port::cells_push(lv, vp_div(((vg_cos(az) / 4096) as i64) * (ce as i64), 65536 as i64));
+                crate::port::cells_push(lv, vp_div(((vg_sin(az) / 4096) as i64) * (ce as i64), 65536 as i64));
+                crate::port::cells_push(lv, vg_sin(el) / 4096);
+            } else {
+                fq_unit((crate::port::cells_at(light, 0) as i64) - ((x as i64) * (65536 as i64)), (crate::port::cells_at(light, 1) as i64) - ((y as i64) * (65536 as i64)), (crate::port::cells_at(light, 2) as i64) - (z as i64), lv);
+            }
+            if lkind == 3 {
+                let minus: i32 = 0 - fq_dot3(lv, spot);
+                let cone: i32 = crate::port::cells_at(g, l + 7);
+                if minus <= 0 {
+                    strength = 0;
+                } else {
+                    strength = po_pow(minus, crate::port::cells_at(g, l + 6));
+                    if cone != sf_none() {
+                        let mut ca: i32 = cone;
+                        if ca < 0 {
+                            ca = 0 - ca;
+                        }
+                        if minus < (vg_cos(ca) / 4096) {
+                            strength = 0;
+                        }
+                    }
+                }
+            }
+            let mut factor: i32 = 0;
+            let mut peak: i32 = 0;
+            let mut k: i32 = 0;
+            if kind == 15 {
+                let nl: i32 = fq_dot3(n, lv);
+                if nl > 0 {
+                    factor = vp_div((constant as i64) * (nl as i64), 65536 as i64);
+                }
+            } else {
+                let half: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                fq_unit(crate::port::cells_at(lv, 0) as i64, crate::port::cells_at(lv, 1) as i64, (crate::port::cells_at(lv, 2) as i64) + (65536 as i64), half);
+                let nh: i32 = fq_dot3(n, half);
+                if nh > 0 {
+                    factor = vp_div((constant as i64) * (po_pow(nh, exponent) as i64), 65536 as i64);
+                }
+            }
+            factor = vp_div((factor as i64) * (strength as i64), 65536 as i64);
+            if factor < 0 {
+                factor = 0;
+            }
+            while k < 3 {
+                let v: i32 = fq_clamp_byte((((factor as i64) * (crate::port::cells_at(tint, k) as i64)) + (32768 as i64)) / (65536 as i64));
+                crate::port::cells_set(out, at + k, v);
+                if v > peak {
+                    peak = v;
+                }
+                k += 1;
+            }
+            if kind == 15 {
+                crate::port::cells_set(out, at + 3, 255);
+            } else {
+                crate::port::cells_set(out, at + 3, peak);
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    return 0;
+}
 pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, dpi: i32, left: i32, top: i32, x0: i32, y0: i32, x1: i32, y1: i32, results: &mut crate::port::Cells, spaces: &mut crate::port::Cells, rects: &mut crate::port::Cells, sg: &mut crate::port::Cells, sa: &mut crate::port::Cells, fill: i32, stroke: i32, tolin: &mut crate::port::Cells, fromlin: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
     let kind: i32 = crate::port::cells_at(g, at);
     let in1: i32 = crate::port::cells_at(g, at + 1);
@@ -874,7 +1268,7 @@ pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, 
         return fq_flood(out, n, crate::port::cells_at(g, p), crate::port::cells_at(g, p + 1), space, tolin, 0, 0, w, h, w);
     }
     if kind == 2 {
-        return fq_offset(a, w, h, fq_round(crate::port::cells_at(g, p), dpi), fq_round(crate::port::cells_at(g, p + 1), dpi), out);
+        return fq_offset_fine(a, w, h, fq_shift_of(crate::port::cells_at(g, p), dpi), fq_shift_of(crate::port::cells_at(g, p + 1), dpi), out);
     }
     if kind == 3 {
         return fq_blur(a, w, h, fq_sigma(crate::port::cells_at(g, p), dpi), fq_sigma(crate::port::cells_at(g, p + 1), dpi), out, budget);
@@ -910,7 +1304,7 @@ pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, 
         // §9.13: flood in blur(alpha) offset, under the input.
         fq_alpha_of(a, alpha);
         fq_blur(alpha, w, h, fq_sigma(crate::port::cells_at(g, p + 2), dpi), fq_sigma(crate::port::cells_at(g, p + 3), dpi), blurred, budget);
-        fq_offset(blurred, w, h, fq_round(crate::port::cells_at(g, p), dpi), fq_round(crate::port::cells_at(g, p + 1), dpi), moved);
+        fq_offset_fine(blurred, w, h, fq_shift_of(crate::port::cells_at(g, p), dpi), fq_shift_of(crate::port::cells_at(g, p + 1), dpi), moved);
         fq_flood(flood, n, crate::port::cells_at(g, p + 4), crate::port::cells_at(g, p + 5), space, tolin, 0, 0, w, h, w);
         fq_composite(flood, moved, 1, 0, 0, 0, 0, out);
         fq_over(out, a);
@@ -939,6 +1333,12 @@ pub(crate) fn fq_primitive(g: &mut crate::port::Cells, at: i32, w: i32, h: i32, 
     }
     if kind == 13 {
         return fq_displace(a, b, w, h, fq_round(crate::port::cells_at(g, p), dpi), fq_round(crate::port::cells_at(g, p + 3), dpi), crate::port::cells_at(g, p + 1), crate::port::cells_at(g, p + 2), out);
+    }
+    if kind == 14 {
+        return fq_convolve(a, g, p, w, h, out);
+    }
+    if (kind == 15) || (kind == 16) {
+        return fq_light(a, g, p, kind, w, h, dpi, left, top, space, tolin, out);
     }
     fq_zero(out, n);
     return 0;

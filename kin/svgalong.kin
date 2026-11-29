@@ -1,0 +1,101 @@
+;; B17 (D1396): TEXT ON A PATH (SVG 2 §11.8.4, `textPath`) needs the path as a
+;; function of its length: where a distance along it lands and which way the
+;; path runs there. The path is `nome.vectorpath`'s tape (moves, lines,
+;; cubics, closes, 1/1024 px); a cubic becomes sixteen chords, which is what
+;; the glyphs' midpoints can tell apart at text sizes. A move starts a new
+;; subpath and adds no length (§11.8.4: `the path's length excludes moves`).
+;;
+;; THE TABLE is five cells a chord: x0 y0 x1 y1 and the length before it.
+(ns nome.svgalong
+  (:require [nome.lang :refer [I32 I64 i64 i32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.vectorpath :refer [vp-error vp-div vp-transform]]
+            [nome.convert :refer [cv-hypot cv-atan2]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+
+(defn ^I32 ag-chord [^:mut ^Cells out ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1 ^:mut ^Cells total]
+  (let [^I32 n (cv-hypot (- x1 x0) (- y1 y0))]
+    (if (<= n 0) (return 0))
+    (cells-push out x0) (cells-push out y0) (cells-push out x1) (cells-push out y1)
+    (cells-push out (cells-at total 0))
+    (cells-set total 0 (+ (cells-at total 0) n)))
+  (return 1))
+
+(defn ^I32 ag-bez [^I32 a ^I32 b ^I32 c ^I32 d ^I32 t]
+  (comment "One coordinate of a cubic at t/16.")
+  (let [^I64 s (i64 (- 16 t)) ^I64 u (i64 t)]
+    (return (i32 (quot (+ (+ (* (* (* s s) s) (i64 a)) (* (* (* (i64 3) s) s) (* u (i64 b))))
+                          (+ (* (* (* (i64 3) s) u) (* u (i64 c))) (* (* (* u u) u) (i64 d))))
+                       (i64 4096))))))
+
+(defn ^:pub ^I32 ag-table [^Cells path ^Cells m ^:mut ^Cells out]
+  (comment "The chord table of `path` through the matrix `m`; answers the")
+  (comment "path's length (1/1024 px), or -1 when a point overflows.")
+  (cells-drop out 0)
+  (let [^Cells total (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 cx 0 ^:mut ^I32 cy 0 ^:mut ^I32 sx 0 ^:mut ^I32 sy 0]
+    (cells-push total 0)
+    (while (< (+ at 1) (cells-len path))
+      (let [^I32 op (cells-at path at) ^I32 n (cells-at path (+ at 1))]
+        (if (or (< n 0) (> (+ at 2 n) (cells-len path))) (return -1))
+        (if (or (== op 1) (== op 2))
+          (let [^I32 x (vp-transform m 0 (cells-at path (+ at 2)) (cells-at path (+ at 3)) 0)
+                ^I32 y (vp-transform m 0 (cells-at path (+ at 2)) (cells-at path (+ at 3)) 1)]
+            (if (or (== x (vp-error)) (== y (vp-error))) (return -1))
+            (if (== op 2) (ag-chord out cx cy x y total) (do (set sx x) (set sy y)))
+            (set cx x) (set cy y)))
+        (if (== op 3)
+          (let [^Cells xs (new-cells) ^Cells ys (new-cells) ^:mut ^I32 k 0 ^:mut ^I32 t 1]
+            (cells-push xs cx) (cells-push ys cy)
+            (while (< k 3)
+              (let [^I32 px (cells-at path (+ at 2 (* k 2))) ^I32 py (cells-at path (+ at 3 (* k 2)))
+                    ^I32 x (vp-transform m 0 px py 0) ^I32 y (vp-transform m 0 px py 1)]
+                (if (or (== x (vp-error)) (== y (vp-error))) (return -1))
+                (cells-push xs x) (cells-push ys y) (set k (+ k 1))))
+            (while (<= t 16)
+              (let [^I32 x (ag-bez (cells-at xs 0) (cells-at xs 1) (cells-at xs 2) (cells-at xs 3) t)
+                    ^I32 y (ag-bez (cells-at ys 0) (cells-at ys 1) (cells-at ys 2) (cells-at ys 3) t)]
+                (ag-chord out cx cy x y total) (set cx x) (set cy y) (set t (+ t 1))))))
+        (if (== op 4)
+          (do (ag-chord out cx cy sx sy total) (set cx sx) (set cy sy)))
+        (set at (+ at 2 n))))
+    (return (cells-at total 0))))
+
+(defn ^:pub ^I32 ag-reverse [^:mut ^Cells table ^I32 length]
+  (comment "SVG 2 `side=right`: the same chords walked from the far end.")
+  (let [^Cells flipped (new-cells) ^:mut ^I32 i (- (quot (cells-len table) 5) 1)]
+    (while (>= i 0)
+      (let [^I32 at (* i 5) ^I32 n (cv-hypot (- (cells-at table (+ at 2)) (cells-at table at))
+                                              (- (cells-at table (+ at 3)) (cells-at table (+ at 1))))]
+        (cells-push flipped (cells-at table (+ at 2))) (cells-push flipped (cells-at table (+ at 3)))
+        (cells-push flipped (cells-at table at)) (cells-push flipped (cells-at table (+ at 1)))
+        (cells-push flipped (- length (+ (cells-at table (+ at 4)) n)))
+        (set i (- i 1))))
+    (cells-drop table 0)
+    (set i 0)
+    (while (< i (cells-len flipped)) (do (cells-push table (cells-at flipped i)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 ag-at [^Cells table ^I32 d ^:mut ^Cells out]
+  (comment "The point at distance `d` and the chord's direction there:")
+  (comment "x y dx dy (1/1024 px). 0 when `d` is off the path.")
+  (cells-drop out 0)
+  (if (< d 0) (return 0))
+  (let [^I32 count (quot (cells-len table) 5) ^:mut ^I32 lo 0 ^:mut ^I32 hi (- count 1)]
+    (if (== count 0) (return 0))
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi 1) 2)]
+        (if (<= (cells-at table (+ (* mid 5) 4)) d) (set lo mid) (set hi (- mid 1)))))
+    (let [^I32 at (* lo 5) ^I32 x0 (cells-at table at) ^I32 y0 (cells-at table (+ at 1))
+          ^I32 dx (- (cells-at table (+ at 2)) x0) ^I32 dy (- (cells-at table (+ at 3)) y0)
+          ^I32 n (cv-hypot dx dy) ^I32 into (- d (cells-at table (+ at 4)))]
+      (if (or (<= n 0) (> into n)) (return 0))
+      (cells-push out (+ x0 (vp-div (* (i64 dx) (i64 into)) (i64 n))))
+      (cells-push out (+ y0 (vp-div (* (i64 dy) (i64 into)) (i64 n))))
+      (cells-push out dx) (cells-push out dy)))
+  (return 1))
+
+(defn ^:pub ^I32 ag-degrees [^I32 dx ^I32 dy]
+  (comment "The direction (dx, dy) as Q16 degrees, y down: rotate() of it")
+  (comment "turns the x axis onto the direction.")
+  (let [^I32 turn (cv-atan2 dy dx)]
+    (return (i32 (quot (* (i64 turn) (i64 360)) (i64 256))))))

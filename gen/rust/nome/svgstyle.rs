@@ -2,6 +2,7 @@
 // source: nome.svgstyle
 
 use crate::nome::blendvalue::*;
+use crate::nome::cmyk::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
@@ -18,9 +19,23 @@ use crate::nome::svgtextstyle::*;
 use crate::nome::vectorpath::*;
 
 pub fn ss_stride() -> i32 {
-    return 65;
+    return 69;
 }
 pub fn ss_prop(i: i32) -> i32 {
+    // B17 (D1396): the device-cmyk() inks of fill, stroke and color
+    // (css-color-5 §6, `nome.cmyk`'s space id) and baseline-shift.
+    if i == 65 {
+        return sn_fill();
+    }
+    if i == 66 {
+        return sn_stroke();
+    }
+    if i == 67 {
+        return sn_color();
+    }
+    if i == 68 {
+        return sn_baseline_shift();
+    }
     // B19: filter primitive properties (Filter Effects 1 §11, 15).
     if i == 61 {
         return sn_flood_color();
@@ -235,6 +250,9 @@ pub(crate) fn ss_inherited(p: i32) -> i32 {
     if p == 64 {
         return 1;
     }
+    if (p >= 65) && (p <= 67) {
+        return 1;
+    }
     if p >= 59 {
         return 0;
     }
@@ -343,6 +361,35 @@ pub fn ss_paint_order(b: &[u8]) -> i32 {
     }
     return code;
 }
+pub fn ss_shift_sub() -> i32 {
+    return 2147483600;
+}
+pub fn ss_shift_super() -> i32 {
+    return 2147483601;
+}
+pub fn ss_shift_percent_base() -> i32 {
+    return 1073741824;
+}
+pub(crate) fn ss_shift_length(v: i32) -> i32 {
+    if v > 268435455 {
+        return 268435455;
+    }
+    if v < -268435455 {
+        return -268435455;
+    }
+    return v;
+}
+pub(crate) fn ss_shift_percent(q16: i32) -> i32 {
+    // A percentage `q16` (Q16 of the number before %) as its marked form.
+    let fraction: i32 = vp_div(q16 as i64, 100 as i64);
+    if fraction > 268435455 {
+        return ss_shift_percent_base() + 268435455;
+    }
+    if fraction < -268435455 {
+        return ss_shift_percent_base() - 268435455;
+    }
+    return ss_shift_percent_base() + fraction;
+}
 pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cells) -> i32 {
     // One scalar or a dash sequence. vp-error is invalid, never paint.
     if ss_word(b, sn_inherit()) == 1 {
@@ -401,6 +448,49 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
             return 1;
         }
         return vp_error();
+    }
+    // B17 (D1396): an ink is a device-cmyk() colour's space id, nought for
+    // any other paint; currentColor is `color`'s, read where it is used.
+    if (p >= 65) && (p <= 67) {
+        if ss_word(b, sn_current_color()) == 1 {
+            if p == 67 {
+                return parent;
+            }
+            return ss_current();
+        }
+        let ink_tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let ink_rgba: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        css_tokenize(ink_tokens, b);
+        if pc_parse(ink_rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, ink_tokens) != ck_rgba() {
+            return 0;
+        }
+        return cy_of_cells(ink_rgba, 0);
+    }
+    // baseline-shift (SVG 1.1 §10.9.2, css-inline-3 §4.4): sub and super are
+    // markers `st-shift` resolves from the font, a length or a percentage of
+    // the font size a raise in path units; baseline is nought.
+    if p == 68 {
+        if ss_word(b, sn_baseline()) == 1 {
+            return 0;
+        }
+        if ss_word(b, sn_sub()) == 1 {
+            return ss_shift_sub();
+        }
+        if ss_word(b, sn_super()) == 1 {
+            return ss_shift_super();
+        }
+        let shift_cursor: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        crate::port::cells_push(shift_cursor, 0);
+        let n: i32 = sp_number(b, shift_cursor, 65536, 0);
+        let end: i32 = sv_gap(b, crate::port::cells_at(shift_cursor, 0));
+        if (n != vp_error()) && (((end + 1) == crate::port::blob_len(b)) && (crate::port::blob_u8(b, end) == 37)) {
+            return ss_shift_percent(n);
+        }
+        let length: i32 = sv_length(b, 1024, vp_error());
+        if length == vp_error() {
+            return vp_error();
+        }
+        return ss_shift_length(length);
     }
     if p == 56 {
         let mode: i32 = ir_mode(b, 0, crate::port::blob_len(b));

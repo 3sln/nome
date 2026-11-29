@@ -351,19 +351,19 @@ public static class Svginstancetest {
     public static void TestSvgSameSourceInstancesShareTheirSourceButChargeItsSize() {
         // D1221: a same-source <use> referent is the scope already unpacked and is not copied, but each
         // instance is still charged its source's size, so where the budget falls is unchanged: 1110 instances
-        // charged size + style variant + 256 Ki overhead fit with 840 filler groups and not with 880 (each filler group adds its source cells and six style cells a property;
-        // B17 grew the style record from 58 to 61 cells a node, which moved the edge from 950-1000 to 900-920; B19 grew it to 65, so 840-880)
+        // charged size + style variant + 256 Ki overhead fit with 780 filler groups and not with 880 (each filler group adds its source cells and six style cells a property;
+        // B17 grew the style record from 58 to 61 cells a node, which moved the edge from 950-1000 to 900-920; B19 grew it to 65, so 840-880; D1396 to 69, so 780-880)
         nome.Port.Bytes small = nome.Port.NewBytes();
         nome.Port.Bytes large = nome.Port.NewBytes();
         nome.Port.Cells tape = nome.Port.NewCells();
         nome.Port.Cells colours = nome.Port.NewCells();
         nome.Port.Cells refused = nome.Port.NewCells();
-        StFanOut(840, small);
+        StFanOut(780, small);
         StFanOut(880, large);
         nome.Port.AssertEq(StDraw(nome.Port.BytesBlob(small), 6400, 6400, tape), 1, "the fan-out fits the budget");
         StColours(tape, colours);
         nome.Port.AssertEq(nome.Port.CellsLen(colours), 1000, "every shared instance draws its rect");
-        nome.Port.AssertEq(StDraw(nome.Port.BytesBlob(large), 6400, 6400, refused), 0, "forty more groups charged per instance do not fit");
+        nome.Port.AssertEq(StDraw(nome.Port.BytesBlob(large), 6400, 6400, refused), 0, "a hundred more groups charged per instance do not fit");
     }
     [Xunit.Fact]
     public static void TestSvgUsesOfAlternatingExternalSourcesBindEachToItsOwn() {

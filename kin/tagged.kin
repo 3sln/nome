@@ -6,6 +6,7 @@
             [nome.mathdata :refer [md-math md-attr mn-alttext]]
             [nome.mathspeak :refer [mk-speak]]
             [nome.svgdata :refer [sd-attr sd-blob-is sn-role sn-presentation sn-none sn-aria-hidden sn-true]]
+            [nome.svglink :refer [sk-is-a sk-href sk-root]]
             [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
             [nome.dom :refer [node-count node-at nf-kind nf-parent nf-tag nf-start
@@ -707,6 +708,26 @@
     (st-string out tree name-at name-n))
   (return 1))
 
+;; B17 (D1396): AN INLINE SVG's `<a>` IS A Link (PDF/UA-1 7.18.5: a link
+;; annotation is nested in a Link element) -- its annotation is
+;; `nome.svglink`'s box. It has no box of its own, so the box walk never
+;; reaches it: each `<a>` with an href under an inline root that is tagged
+;; (not decorative) is ensured here, under that root's element.
+(defn ^I32 st-svg-links [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells tree]
+  (let [^:mut ^I32 i 0 ^:mut ^I32 made 0]
+    (while (< i (node-count nodes))
+      (do (if (== (sk-is-a nodes text i) 1)
+            (let [^I32 href (sk-href nodes attrs text i) ^I32 root (sk-root nodes i)]
+              (if (and (>= href 0) (and (> (attr-at attrs href (af-value-span)) 0) (>= root 0)))
+                (if (>= (st-at tree root 1) 0)
+                  (if (< (st-at tree i 1) 0)
+                    (let [^I32 up (node-at nodes i (nf-parent))
+                          ^I32 owner (st-ensure nodes attrs text up root tree)]
+                      (st-child tree i owner (ro-link))
+                      (set made (+ made 1))))))))
+          (set i (+ i 1))))
+    (return made)))
+
 (defn ^:pub ^I32 st-build [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
                             ^Cells text ^:mut ^Cells tree]
   (cells-drop tree 0)
@@ -780,6 +801,7 @@
               (do (set context frame-owner) (set hidden frame-decorative)))
             (cells-push stack cbox) (cells-push stack context)
             (cells-push stack hidden) (set kid (- kid 1))))))
+    (st-svg-links nodes attrs text tree)
     (st-logical-order nodes tree)
     (set i 0)
     (while (< i nn)

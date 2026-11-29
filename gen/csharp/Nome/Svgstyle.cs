@@ -6,9 +6,23 @@ namespace nome;
 
 public static class Svgstyle {
     public static int SsStride() {
-        return 65;
+        return 69;
     }
     public static int SsProp(int i) {
+        // B17 (D1396): the device-cmyk() inks of fill, stroke and color
+        // (css-color-5 §6, `nome.cmyk`'s space id) and baseline-shift.
+        if (i == 65) {
+            return Svgdata.SnFill();
+        }
+        if (i == 66) {
+            return Svgdata.SnStroke();
+        }
+        if (i == 67) {
+            return Svgdata.SnColor();
+        }
+        if (i == 68) {
+            return Svgdata.SnBaselineShift();
+        }
         // B19: filter primitive properties (Filter Effects 1 §11, 15).
         if (i == 61) {
             return Svgdata.SnFloodColor();
@@ -223,6 +237,9 @@ public static class Svgstyle {
         if (p == 64) {
             return 1;
         }
+        if ((p >= 65) && (p <= 67)) {
+            return 1;
+        }
         if (p >= 59) {
             return 0;
         }
@@ -331,6 +348,35 @@ public static class Svgstyle {
         }
         return code;
     }
+    public static int SsShiftSub() {
+        return 2147483600;
+    }
+    public static int SsShiftSuper() {
+        return 2147483601;
+    }
+    public static int SsShiftPercentBase() {
+        return 1073741824;
+    }
+    internal static int SsShiftLength(int v) {
+        if (v > 268435455) {
+            return 268435455;
+        }
+        if (v < -268435455) {
+            return -268435455;
+        }
+        return v;
+    }
+    internal static int SsShiftPercent(int q16) {
+        // A percentage `q16` (Q16 of the number before %) as its marked form.
+        int fraction = Vectorpath.VpDiv((long) q16, (long) 100);
+        if (fraction > 268435455) {
+            return SsShiftPercentBase() + 268435455;
+        }
+        if (fraction < -268435455) {
+            return SsShiftPercentBase() - 268435455;
+        }
+        return SsShiftPercentBase() + fraction;
+    }
     public static int SsDecode(byte[] b, int p, int parent, nome.Port.Cells dash) {
         // One scalar or a dash sequence. vp-error is invalid, never paint.
         if (SsWord(b, Svgdata.SnInherit()) == 1) {
@@ -389,6 +435,49 @@ public static class Svgstyle {
                 return 1;
             }
             return Vectorpath.VpError();
+        }
+        // B17 (D1396): an ink is a device-cmyk() colour's space id, nought for
+        // any other paint; currentColor is `color`'s, read where it is used.
+        if ((p >= 65) && (p <= 67)) {
+            if (SsWord(b, Svgdata.SnCurrentColor()) == 1) {
+                if (p == 67) {
+                    return parent;
+                }
+                return SsCurrent();
+            }
+            nome.Port.Cells inkTokens = nome.Port.NewCells();
+            nome.Port.Cells inkRgba = nome.Port.NewCells();
+            Csstokens.CssTokenize(inkTokens, b);
+            if (Paintcolor.PcParse(inkRgba, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, inkTokens) != Cssvalues.CkRgba()) {
+                return 0;
+            }
+            return Cmyk.CyOfCells(inkRgba, 0);
+        }
+        // baseline-shift (SVG 1.1 §10.9.2, css-inline-3 §4.4): sub and super are
+        // markers `st-shift` resolves from the font, a length or a percentage of
+        // the font size a raise in path units; baseline is nought.
+        if (p == 68) {
+            if (SsWord(b, Svgdata.SnBaseline()) == 1) {
+                return 0;
+            }
+            if (SsWord(b, Svgdata.SnSub()) == 1) {
+                return SsShiftSub();
+            }
+            if (SsWord(b, Svgdata.SnSuper()) == 1) {
+                return SsShiftSuper();
+            }
+            nome.Port.Cells shiftCursor = nome.Port.NewCells();
+            nome.Port.CellsPush(shiftCursor, 0);
+            int n = Svgpath.SpNumber(b, shiftCursor, 65536, 0);
+            int end = Svgparse.SvGap(b, nome.Port.CellsAt(shiftCursor, 0));
+            if ((n != Vectorpath.VpError()) && (((end + 1) == nome.Port.BlobLen(b)) && (nome.Port.BlobU8(b, end) == 37))) {
+                return SsShiftPercent(n);
+            }
+            int length = Svgparse.SvLength(b, 1024, Vectorpath.VpError());
+            if (length == Vectorpath.VpError()) {
+                return Vectorpath.VpError();
+            }
+            return SsShiftLength(length);
         }
         if (p == 56) {
             int mode = Imagerender.IrMode(b, 0, nome.Port.BlobLen(b));

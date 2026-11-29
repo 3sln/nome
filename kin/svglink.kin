@@ -1,0 +1,256 @@
+;; B17 (D1396): AN SVG `<a>` IN AN INLINE SVG IS A LINK ANNOTATION.
+;;
+;; SVG 2 §16.1 makes `<a>` a hyperlink whose hit region is its painted
+;; content, and a PDF link is a rectangle (ISO 32000-1 §12.5.6.5). So the
+;; annotation is the bounding box of what the `<a>` draws, carried out of the
+;; SVG's own tape to the page, through every transform between them.
+;;
+;; THREE STAGES, because the SVG is painted as a picture and the page knows
+;; nothing about the nodes in it:
+;;
+;;   * PAINT (`nome.svgpaint`): an `<a>` with a non-empty href, drawn by the
+;;     main walk of an inline SVG (not inside a `<use>` instance, a pattern,
+;;     a marker or a mask), writes op 52 in its own user space: the box of its
+;;     content in path units and its ORDINAL -- how many `<a>` elements come
+;;     before it in the root's document order. An image's SVG (secure static
+;;     mode, SVG Integration §2.2) has its ops made inert (`sk-inert`).
+;;   * PREPARE (`sk-collect`, per page while the pictures are prepared): each
+;;     `dl-image` whose prepared tape holds op 52 maps the box through the
+;;     page's transforms, the picture's placement and the SVG's own, and
+;;     answers the axis-aligned box in layout units.
+;;   * EMIT (`nome.emitfile`): the ordinal names the `<a>` in the HTML
+;;     document again (`sk-nth`, the same document order over the nodes the
+;;     inline copy keeps: SVG elements and text), so the link resolves like
+;;     an HTML one and is owned by that element, whose structure is a Link.
+;;
+;; The ordinal and not a node index, because the inline copy numbers its
+;; nodes after the other SVG roots it carries (`nome.svginline`).
+(ns nome.svglink
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.dom :refer [node-at nf-kind nf-first nf-next nf-parent nf-ns nf-start nf-span nf-attrs nk-element nk-text
+                              attr-at af-name af-name-span af-ns af-next]]
+            [nome.svgdata :refer [sd-is sn-a]]
+            [nome.vectorpath :refer [vp-transform vp-compose vp-error]]
+            [nome.displaylist :refer [dl-op dl-arg dl-next dl-transform dl-untransform dl-image]]
+            [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 sk-op [] (return 52))
+;; The key of a link row in the prepared pictures' table (`nome.svgalternative`).
+(defn ^:pub ^I32 sk-row-tag [] (return -2))
+
+(defn ^I32 sk-kept [^Cells nodes ^I32 el]
+  (comment "1 for a node the inline copy keeps: an SVG element or a text.")
+  (let [^I32 kind (node-at nodes el (nf-kind))]
+    (if (== kind (nk-text)) (return 1))
+    (if (and (== kind (nk-element)) (== (node-at nodes el (nf-ns)) 2)) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 sk-is-a [^Cells nodes ^Cells text ^I32 el]
+  (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+  (if (!= (node-at nodes el (nf-ns)) 2) (return 0))
+  (return (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-a))))
+
+;; THE HREF, SVG 2's `href` before XLink's (SVG 2 §16.1.2, `<a>` IDL), and
+;; THE ROOT, the outermost SVG element above an element (an inline root's
+;; parent is HTML).
+(defn ^I32 sk-href-name [^Cells text ^Cells attrs ^I32 a]
+  (if (!= (attr-at attrs a (af-name-span)) 4) (return 0))
+  (let [^I32 at (attr-at attrs a (af-name))]
+    (if (and (== (cells-at text at) 104) (and (== (cells-at text (+ at 1)) 114)
+             (and (== (cells-at text (+ at 2)) 101) (== (cells-at text (+ at 3)) 102)))) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 sk-href [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "The attribute record of an SVG `<a>`'s link, -1 for none.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs)) ^:mut ^I32 xlink -1]
+    (while (>= a 0)
+      (do (if (== (sk-href-name text attrs a) 1)
+            (if (== (attr-at attrs a (af-ns)) 0) (return a) (if (< xlink 0) (set xlink a))))
+          (set a (attr-at attrs a (af-next)))))
+    (return xlink)))
+
+(defn ^:pub ^I32 sk-root [^Cells nodes ^I32 el]
+  (let [^:mut ^I32 at el ^:mut ^I32 root -1]
+    (while (and (>= at 0) (== (node-at nodes at (nf-kind)) (nk-element)) (== (node-at nodes at (nf-ns)) 2))
+      (do (set root at) (set at (node-at nodes at (nf-parent)))))
+    (return root)))
+
+(defn ^I32 sk-after [^Cells nodes ^I32 root ^I32 el ^I32 descend]
+  (comment "The next node of `root`'s subtree in document order, -1 past it.")
+  (if (== descend 1)
+    (let [^I32 first (node-at nodes el (nf-first))]
+      (if (>= first 0) (return first))))
+  (let [^:mut ^I32 at el]
+    (while (and (>= at 0) (!= at root))
+      (let [^I32 next (node-at nodes at (nf-next))]
+        (if (>= next 0) (return next))
+        (set at (node-at nodes at (nf-parent))))))
+  (return -1))
+
+(defn ^I32 sk-scan [^Cells nodes ^Cells text ^I32 root ^I32 target ^I32 nth]
+  (comment "With `target` >= 0, how many `<a>` precede it (-1 when absent);")
+  (comment "else the `nth` `<a>` (-1 when there are fewer).")
+  (let [^:mut ^I32 at root ^:mut ^I32 seen 0 ^:mut ^I32 steps 0]
+    (while (and (>= at 0) (< steps 1048576))
+      (let [^I32 kept (sk-kept nodes at)]
+        (if (== at target) (return seen))
+        (if (and (== kept 1) (== (sk-is-a nodes text at) 1))
+          (do (if (and (< target 0) (== seen nth)) (return at))
+              (set seen (+ seen 1))))
+        (set steps (+ steps 1))
+        (set at (sk-after nodes root at kept)))))
+  (return -1))
+
+(defn ^:pub ^I32 sk-ordinal [^Cells nodes ^Cells text ^I32 root ^I32 el]
+  (return (sk-scan nodes text root el -1)))
+
+(defn ^:pub ^I32 sk-nth [^Cells nodes ^Cells text ^I32 root ^I32 n]
+  (if (< n 0) (return -1))
+  (return (sk-scan nodes text root -1 n)))
+
+(defn ^I32 sk-clamp [^I32 v]
+  (if (> v 67108864) (return 67108864))
+  (if (< v -67108864) (return -67108864))
+  (return v))
+
+(defn ^:pub ^I32 sk-put [^:mut ^Cells tape ^Cells bounds ^I32 ordinal]
+  (comment "Op 52 for `bounds` (layout units of the current user space, as")
+  (comment "`sb-ink-bounds` answers them), in path units. Empty: nothing.")
+  (if (< (cells-len bounds) 4) (return 0))
+  (if (or (>= (cells-at bounds 0) (cells-at bounds 2)) (>= (cells-at bounds 1) (cells-at bounds 3))) (return 0))
+  (cells-push tape (sk-op)) (cells-push tape 5)
+  (cells-push tape (* (sk-clamp (cells-at bounds 0)) 16)) (cells-push tape (* (sk-clamp (cells-at bounds 1)) 16))
+  (cells-push tape (* (sk-clamp (cells-at bounds 2)) 16)) (cells-push tape (* (sk-clamp (cells-at bounds 3)) 16))
+  (cells-push tape ordinal)
+  (return 1))
+
+;; A NESTED COMMAND: the content of an SVG mask (ops 20 and 33) is inside
+;; the command, so an `<a>` under a masked group writes its op 52 there.
+(defn ^:pub ^I32 sk-content [^Cells tape ^I32 at]
+  (comment "Where op 20's or 33's content starts, or -1 for any other op.")
+  (let [^I32 op (dl-op tape at)]
+    (if (== op 20)
+      (if (>= (dl-arg tape at 2) 0) (return (+ at 5 (dl-arg tape at 2)))))
+    (if (== op 33)
+      (if (>= (dl-arg tape at 3) 0) (return (+ at 6 (dl-arg tape at 3))))))
+  (return -1))
+
+(declarefn sk-mark)
+(defn ^I32 sk-mark [^:mut ^Cells tape ^I32 from ^I32 end ^I32 inert ^I32 depth]
+  (comment "1 when op 52 with an ordinal is between `from` and `end`; with")
+  (comment "`inert` 1, each one's ordinal becomes -1 instead (an SVG drawn as")
+  (comment "an image: SVG Integration's secure static mode has no links).")
+  (if (> depth 64) (return 0))
+  (let [^:mut ^I32 at from ^:mut ^I32 found 0]
+    (while (< at end)
+      (let [^I32 next (dl-next tape at) ^I32 inner (sk-content tape at)]
+        (if (or (> next end) (<= next at)) (return found))
+        (if (and (== (dl-op tape at) (sk-op)) (>= (dl-arg tape at 4) 0))
+          (do (set found 1)
+              (if (== inert 1) (cells-set tape (+ at 6) -1) (return 1))))
+        (if (and (>= inner 0) (<= inner next))
+          (if (== (sk-mark tape inner next inert (+ depth 1)) 1)
+            (do (set found 1) (if (== inert 0) (return 1)))))
+        (set at next)))
+    (return found)))
+
+(defn ^:pub ^I32 sk-inert [^:mut ^Cells tape]
+  (return (sk-mark tape 0 (cells-len tape) 1 0)))
+
+(defn ^I32 sk-floor [^I32 v]
+  (if (< v 0) (return (- 0 (quot (+ (- 0 v) 15) 16)))) (return (quot v 16)))
+
+(defn ^I32 sk-box [^Cells m ^Cells tape ^I32 at ^:mut ^Cells out]
+  (comment "Op 52's box at `at` through `m`, axis-aligned, in layout units:")
+  (comment "x y w h pushed onto `out`. 0 when a corner overflows.")
+  (let [^:mut ^I32 corner 0 ^:mut ^I32 x0 0 ^:mut ^I32 y0 0 ^:mut ^I32 x1 0 ^:mut ^I32 y1 0]
+    (while (< corner 4)
+      (let [^:mut ^I32 x (dl-arg tape at 0) ^:mut ^I32 y (dl-arg tape at 1)]
+        (if (>= corner 2) (set x (dl-arg tape at 2)))
+        (if (== (rem corner 2) 1) (set y (dl-arg tape at 3)))
+        (let [^I32 tx (vp-transform m 0 x y 0) ^I32 ty (vp-transform m 0 x y 1)]
+          (if (or (== tx (vp-error)) (== ty (vp-error))) (return 0))
+          (if (or (== corner 0) (< tx x0)) (set x0 tx))
+          (if (or (== corner 0) (< ty y0)) (set y0 ty))
+          (if (or (== corner 0) (> tx x1)) (set x1 tx))
+          (if (or (== corner 0) (> ty y1)) (set y1 ty)))
+        (set corner (+ corner 1))))
+    (let [^I32 left (sk-floor x0) ^I32 top (sk-floor y0)
+          ^I32 right (- 0 (sk-floor (- 0 x1))) ^I32 bottom (- 0 (sk-floor (- 0 y1)))]
+      (cells-push out left) (cells-push out top)
+      (cells-push out (- right left)) (cells-push out (- bottom top))))
+  (return 1))
+
+(defn ^I32 sk-copy6 [^Cells src ^I32 at ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0] (while (< i 6) (do (cells-push out (cells-at src (+ at i))) (set i (+ i 1)))))
+  (return 0))
+
+(declarefn sk-walk)
+(defn ^I32 sk-walk [^Cells tape ^I32 from ^I32 end ^Cells base ^Cells prepared ^I32 limit ^I32 inside
+                    ^I32 page ^I32 id ^I32 depth ^:mut ^Cells out]
+  (comment "Op 52 boxes under `base` from `from` to `end`. On the page")
+  (comment "(`inside` 0) a `dl-image` opens its prepared picture; inside one")
+  (comment "(1) op 52 answers a row: page, picture, ordinal, x, y, w, h.")
+  (if (> depth 64) (return 0))
+  (let [^Cells stack (new-cells) ^Cells m (new-cells) ^:mut ^I32 at from]
+    (sk-copy6 base 0 stack)
+    (while (< at end)
+      (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at)]
+        (if (or (> next end) (<= next at)) (return 0))
+        (sk-copy6 stack (- (cells-len stack) 6) m)
+        (if (== op (dl-transform))
+          (let [^Cells local (new-cells) ^Cells total (new-cells)]
+            (sk-copy6 tape (+ at 2) local)
+            (if (== (vp-compose m local total) 0) (return 0))
+            (let [^:mut ^I32 i 0] (while (< i 6) (do (cells-push stack (cells-at total i)) (set i (+ i 1)))))))
+        (if (== op (dl-untransform))
+          (if (> (cells-len stack) 6) (cells-drop stack (- (cells-len stack) 6))))
+        (let [^I32 inner (sk-content tape at)]
+          (if (and (>= inner 0) (<= inner next))
+            (sk-walk tape inner next m prepared limit inside page id (+ depth 1) out)))
+        (if (and (== inside 1) (and (== op (sk-op)) (>= (dl-arg tape at 4) 0)))
+          (do (cells-push out page) (cells-push out id) (cells-push out (dl-arg tape at 4))
+              (if (== (sk-box m tape at out) 0)
+                (cells-drop out (- (cells-len out) 3)))))
+        (if (and (== inside 0) (== op (dl-image)))
+          (let [^I32 pid (dl-arg tape at 0) ^I32 w (dl-arg tape at 3) ^I32 h (dl-arg tape at 4)
+                ^:mut ^I32 p 0 ^:mut ^I32 found -1]
+            (while (and (< (+ p 7) limit) (< found 0))
+              (let [^I32 count (cells-at prepared (+ p 3))]
+                (if (or (< count 0) (> count (- (- limit p) 8))) (set p limit)
+                  (do (if (and (== (cells-at prepared p) pid)
+                               (and (== (cells-at prepared (+ p 1)) w) (== (cells-at prepared (+ p 2)) h)))
+                        (set found p))
+                      (if (< found 0) (set p (+ (+ p 8) count)))))))
+            (if (>= found 0)
+              (let [^Cells shift (new-cells) ^Cells placed (new-cells)]
+                (cells-push shift 65536) (cells-push shift 0) (cells-push shift 0) (cells-push shift 65536)
+                (cells-push shift (* (dl-arg tape at 1) 16)) (cells-push shift (* (dl-arg tape at 2) 16))
+                (if (== (vp-compose m shift placed) 1)
+                  (sk-walk prepared (+ found 8) (+ (+ found 8) (cells-at prepared (+ found 3))) placed (new-cells) limit 1
+                           page pid (+ depth 1) out))))))
+        (set at next))))
+  (return 1))
+
+;; THE PAGE WALK IS PAID FOR ONLY ONCE A PICTURE HAS A LINK: `sk-has` reads
+;; each prepared picture once, as it is added, and the caller keeps the answer.
+(defn ^:pub ^I32 sk-has [^Cells prepared ^I32 from ^I32 end]
+  (comment "1 when a prepared picture between `from` and `end` holds op 52.")
+  (let [^:mut ^I32 p from]
+    (while (< (+ p 7) end)
+      (let [^I32 count (cells-at prepared (+ p 3)) ^I32 start (+ p 8)]
+        (if (or (< count 0) (> count (- (- end p) 8))) (return 0))
+        (if (== (sk-mark prepared start (+ start count) 0 0) 1) (return 1))
+        (set p (+ start count)))))
+  (return 0))
+
+(defn ^:pub ^I32 sk-collect [^Cells tape ^Cells prepared ^I32 limit ^I32 page ^:mut ^Cells out]
+  (comment "The SVG link rows of one page tape: seven cells each, page,")
+  (comment "picture id, ordinal and the box x y w h in the tape's layout")
+  (comment "units. `limit` is where the prepared pictures end.")
+  (let [^Cells identity (new-cells)]
+    (cells-push identity 65536) (cells-push identity 0) (cells-push identity 0)
+    (cells-push identity 65536) (cells-push identity 0) (cells-push identity 0)
+    (return (sk-walk tape 0 (cells-len tape) identity prepared limit 0 page -1 0 out))))

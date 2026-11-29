@@ -138,7 +138,7 @@
                           (sh-frag out 3) (sh-name out word) (sh-frag out 4)
                           (let [^:mut ^I32 j 0 ^Cells cursor (new-cells)]
                             (while (< j (blob-len (bytes-blob value))) (do (cells-push out (blob-u8 (bytes-blob value) j)) (set j (+ j 1))))
-                            (if (or (and (>= p 13) (<= p 21)) (or (== p 33) (or (== p 43) (== p 44))))
+                            (if (or (and (>= p 13) (<= p 21)) (or (or (== p 33) (== p 68)) (or (== p 43) (== p 44))))
                               (do (cells-push cursor 0) (sp-number (bytes-blob value) cursor 1024 0)
                                   (if (== (cells-at cursor 0) (bytes-len value)) (sh-frag out 6)))))
                           (sh-frag out 5) (set count (+ count 1))))

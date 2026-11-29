@@ -26,7 +26,7 @@
 (declarefn sb-bounds)
 (defn ^I32 sb-bounds [^Cells tape ^I32 w ^I32 h ^I32 tight ^:mut ^Cells out]
   (cells-drop out 0)
-  (if (== tight 1)
+  (if (>= tight 1)
     (do (cells-push out 134217728) (cells-push out 134217728)
         (cells-push out -134217728) (cells-push out -134217728))
     (do (cells-push out 0) (cells-push out 0) (cells-push out w) (cells-push out h)))
@@ -64,7 +64,7 @@
             (cells-push hint (+ (dl-arg tape at 0) (dl-arg tape at 2))) (cells-push hint (+ (dl-arg tape at 1) (dl-arg tape at 3)))
             ;; Optional text paint reach does not alter the geometric hint
             ;; consumed by object-unit clipping.
-            (if (>= (dl-len tape at) 5)
+            (if (and (>= (dl-len tape at) 5) (!= tight 2))
              (let [^I32 pad (dl-arg tape at 4)]
               (cells-set hint 0 (- (cells-at hint 0) pad)) (cells-set hint 1 (- (cells-at hint 1) pad))
               (cells-set hint 2 (+ (cells-at hint 2) pad)) (cells-set hint 3 (+ (cells-at hint 3) pad))))
@@ -101,3 +101,8 @@
 
 (defn ^:pub ^I32 sb-ink-bounds [^Cells tape ^:mut ^Cells out]
   (return (sb-bounds tape 0 0 1 out)))
+
+;; B17 (D1396): a link's box is its content's geometry -- text by its glyph
+;; boxes, without the paint reach the text hints add for clipping.
+(defn ^:pub ^I32 sb-link-bounds [^Cells tape ^:mut ^Cells out]
+  (return (sb-bounds tape 0 0 2 out)))

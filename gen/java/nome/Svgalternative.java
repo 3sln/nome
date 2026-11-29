@@ -46,7 +46,7 @@ public final class Svgalternative {
         }
         return nome.Port.cellsLen(label);
     }
-    public static int slPrepare(byte[][] pictures, nome.Port.Cells prepared) {
+    public static int slPrepare(byte[][] pictures, nome.Port.Cells prepared, nome.Port.Cells links) {
         int end = nome.Port.cellsLen(prepared);
         nome.Port.Cells metadata = nome.Port.newCells();
         nome.Port.Cells seen = nome.Port.newCells();
@@ -84,6 +84,17 @@ public final class Svgalternative {
                 }
             }
             at = at + 8 + count;
+        }
+        int r = 0;
+        while ((r + 6) < nome.Port.cellsLen(links)) {
+            if ((nome.Port.cellsAt(links, r + 1) >= 0) && (nome.Port.cellsLen(metadata) < 1048576)) {
+                nome.Port.cellsPush(metadata, Svglink.skRowTag());
+                nome.Port.cellsPush(metadata, nome.Port.cellsAt(links, r));
+                nome.Port.cellsPush(metadata, 6);
+                nome.Port.cellsPush(metadata, nome.Port.cellsAt(links, r + 1));
+                Svgasset.saCopy(links, r + 2, 5, metadata);
+            }
+            r += 7;
         }
         Imagemeta.imClose(prepared, Imagemeta.imSvgAltMagic(), metadata);
         return 1;

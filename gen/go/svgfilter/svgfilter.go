@@ -241,10 +241,16 @@ func sfKind(nodes *port.Cells, text *port.Cells, el int32) int32 {
 	if SfIs(nodes, text, el, svgdata.SnFeDisplacementMap()) == 1 {
 		return 13
 	}
-	if (SfIs(nodes, text, el, svgdata.SnFeImage()) == 1) || (SfIs(nodes, text, el, svgdata.SnFeConvolveMatrix()) == 1) {
-		return 0
+	if SfIs(nodes, text, el, svgdata.SnFeConvolveMatrix()) == 1 {
+		return 14
 	}
-	if (SfIs(nodes, text, el, svgdata.SnFeDiffuseLighting()) == 1) || (SfIs(nodes, text, el, svgdata.SnFeSpecularLighting()) == 1) {
+	if SfIs(nodes, text, el, svgdata.SnFeDiffuseLighting()) == 1 {
+		return 15
+	}
+	if SfIs(nodes, text, el, svgdata.SnFeSpecularLighting()) == 1 {
+		return 16
+	}
+	if SfIs(nodes, text, el, svgdata.SnFeImage()) == 1 {
 		return 0
 	}
 	return -1
@@ -426,6 +432,143 @@ func sfChannelWord(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el in
 	return 3
 }
 
+func sfConvolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
+	var order *port.Cells = port.NewCells()
+	var kernel *port.Cells = port.NewCells()
+	var ox int32 = 196608
+	var oy int32 = 196608
+	var valid int32 = 1
+	var n int32 = sfNumbers(nodes, attrs, text, el, svgdata.SnOrder(), 3, order)
+	if (n < 0) || (n > 2) {
+		valid = 0
+	}
+	if (n >= 1) && (n <= 2) {
+		ox = port.CellsAt(order, 0)
+		oy = port.CellsAt(order, n-1)
+	}
+	if ((ox % 65536) != 0) || ((oy % 65536) != 0) {
+		valid = 0
+	}
+	ox = ox / 65536
+	oy = oy / 65536
+	if ((ox < 1) || (oy < 1)) || ((ox > 64) || (oy > 64)) {
+		valid = 0
+	}
+	if valid == 1 {
+		if sfNumbers(nodes, attrs, text, el, svgdata.SnKernelMatrix(), 4096, kernel) != (ox * oy) {
+			valid = 0
+		}
+	}
+	if valid == 0 {
+		ox = 1
+		oy = 1
+		port.CellsDrop(kernel, 0)
+		port.CellsPush(kernel, 65536)
+	}
+	var divisor int32 = sfNumber(nodes, attrs, text, el, svgdata.SnDivisor(), 0)
+	var tx int32 = sfNumber(nodes, attrs, text, el, svgdata.SnTargetX(), (ox/2)*65536)
+	var ty int32 = sfNumber(nodes, attrs, text, el, svgdata.SnTargetY(), (oy/2)*65536)
+	var edge int32 = 1
+	var i int32 = 0
+	if divisor == 0 {
+		for i < port.CellsLen(kernel) {
+			divisor += port.CellsAt(kernel, i)
+			i += 1
+		}
+		if divisor == 0 {
+			divisor = 65536
+		}
+	}
+	if (((tx % 65536) != 0) || ((ty % 65536) != 0)) || (((tx < 0) || ((tx / 65536) >= ox)) || ((ty < 0) || ((ty / 65536) >= oy))) {
+		valid = 0
+	}
+	if sfWord(nodes, attrs, text, el, svgdata.SnEdgeMode(), svgdata.SnNone()) == 1 {
+		edge = 0
+	}
+	if sfWord(nodes, attrs, text, el, svgdata.SnEdgeMode(), svgdata.SnWrap()) == 1 {
+		edge = 2
+	}
+	port.CellsPush(out, ox)
+	port.CellsPush(out, oy)
+	port.CellsPush(out, divisor)
+	port.CellsPush(out, sfNumber(nodes, attrs, text, el, svgdata.SnBias(), 0))
+	port.CellsPush(out, tx/65536)
+	port.CellsPush(out, ty/65536)
+	port.CellsPush(out, edge)
+	port.CellsPush(out, sfWord(nodes, attrs, text, el, svgdata.SnPreserveAlpha(), svgdata.SnTrue()))
+	port.CellsPush(out, valid)
+	i = 0
+	for i < port.CellsLen(kernel) {
+		port.CellsPush(out, port.CellsAt(kernel, i))
+		i += 1
+	}
+	return 1
+}
+
+func sfLighting(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, kind int32, computed *port.Cells, out *port.Cells) int32 {
+	computedV := computed.V
+	var light int32 = -1
+	var child int32 = dom.NodeAt(nodes, el, dom.NfFirst())
+	var lkind int32 = 0
+	var colour int32 = computedV[63]
+	for (child >= 0) && (light < 0) {
+		if SfIs(nodes, text, child, svgdata.SnFeDistantLight()) == 1 {
+			light = child
+			lkind = 1
+		}
+		if SfIs(nodes, text, child, svgdata.SnFePointLight()) == 1 {
+			light = child
+			lkind = 2
+		}
+		if SfIs(nodes, text, child, svgdata.SnFeSpotLight()) == 1 {
+			light = child
+			lkind = 3
+		}
+		child = dom.NodeAt(nodes, child, dom.NfNext())
+	}
+	if colour == svgstyle.SsCurrent() {
+		colour = computedV[0]
+	}
+	port.CellsPush(out, sfNumber(nodes, attrs, text, el, svgdata.SnSurfaceScale(), 65536))
+	if kind == 15 {
+		port.CellsPush(out, sfNumber(nodes, attrs, text, el, svgdata.SnDiffuseConstant(), 65536))
+		port.CellsPush(out, 65536)
+	} else {
+		port.CellsPush(out, sfNumber(nodes, attrs, text, el, svgdata.SnSpecularConstant(), 65536))
+		port.CellsPush(out, sfNumber(nodes, attrs, text, el, svgdata.SnSpecularExponent(), 65536))
+	}
+	port.CellsPush(out, colour)
+	port.CellsPush(out, lkind)
+	if lkind == 1 {
+		port.CellsPush(out, sfNumber(nodes, attrs, text, light, svgdata.SnAzimuth(), 0))
+		port.CellsPush(out, sfNumber(nodes, attrs, text, light, svgdata.SnElevation(), 0))
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+	}
+	if lkind >= 2 {
+		port.CellsPush(out, sfNumber(nodes, attrs, text, light, svgdata.SnX(), 0))
+		port.CellsPush(out, sfNumber(nodes, attrs, text, light, svgdata.SnY(), 0))
+		port.CellsPush(out, sfNumber(nodes, attrs, text, light, svgdata.SnZ(), 0))
+		port.CellsPush(out, sfNumber(nodes, attrs, text, light, svgdata.SnPointsAtX(), 0))
+		port.CellsPush(out, sfNumber(nodes, attrs, text, light, svgdata.SnPointsAtY(), 0))
+		port.CellsPush(out, sfNumber(nodes, attrs, text, light, svgdata.SnPointsAtZ(), 0))
+		port.CellsPush(out, sfNumber(nodes, attrs, text, light, svgdata.SnSpecularExponent(), 65536))
+		port.CellsPush(out, sfNumber(nodes, attrs, text, light, svgdata.SnLimitingConeAngle(), SfNone()))
+	}
+	if lkind == 0 {
+		var i int32 = 0
+		for i < 8 {
+			port.CellsPush(out, 0)
+			i += 1
+		}
+	}
+	return 1
+}
+
 func sfPrimitive(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, kind int32, index int32, units int32, vw int32, vh int32, names *port.Cells, chars *port.Cells, out *port.Cells) int32 {
 	var computed *port.Cells = port.NewCells()
 	var params *port.Cells = port.NewCells()
@@ -594,6 +737,12 @@ func sfPrimitive(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles 
 			port.CellsPush(params, 2)
 		}
 	}
+	if kind == 14 {
+		sfConvolve(nodes, attrs, text, el, params)
+	}
+	if (kind == 15) || (kind == 16) {
+		sfLighting(nodes, attrs, text, el, kind, computed, params)
+	}
 	if kind == 13 {
 		port.CellsPush(params, sfNumber(nodes, attrs, text, el, svgdata.SnScale(), 0))
 		port.CellsPush(params, sfChannelWord(nodes, attrs, text, el, svgdata.SnXChannelSelector()))
@@ -695,6 +844,19 @@ func SfCompile(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 		j += 1
 	}
 	return 1
+}
+
+func sfIsqrt(v int64) int64 {
+	if v <= int64(0) {
+		return int64(0)
+	}
+	var x int64 = v
+	var y int64 = (v + int64(1)) / int64(2)
+	for y < x {
+		x = y
+		y = (x + (v / x)) / int64(2)
+	}
+	return x
 }
 
 func sfScale(v int32, units int32, extent int32) int32 {
@@ -924,6 +1086,26 @@ func SfResolve(u *port.Cells, ux int32, uy int32, bx int32, by int32, bw int32, 
 			var scale int32 = port.CellsAt(params, 0)
 			port.CellsSet(params, 0, sfScale(scale, pu, bw))
 			port.CellsPush(params, sfScale(scale, pu, bh))
+		}
+		// A point or spot light's position and target become 1/1024 px of
+		// user space; z under objectBoundingBox scales by the box's
+		// normalized diagonal, sqrt((w^2 + h^2) / 2) (§9.4's rule for lengths).
+		if ((kind == 15) || (kind == 16)) && (port.CellsAt(params, 4) >= 2) {
+			var diag int32 = int32(sfIsqrt(((int64(bw) * int64(bw)) + (int64(bh) * int64(bh))) / int64(2)))
+			var j int32 = 0
+			for j < 2 {
+				var o int32 = 5 + (j * 3)
+				if pu == 1 {
+					port.CellsSet(params, o, sfPlace(port.CellsAt(params, o), 1, bx, bw))
+					port.CellsSet(params, o+1, sfPlace(port.CellsAt(params, o+1), 1, by, bh))
+					port.CellsSet(params, o+2, vectorpath.VpDiv(int64(port.CellsAt(params, o+2))*int64(diag), int64(65536)))
+				} else {
+					port.CellsSet(params, o, ux+vectorpath.VpDiv(int64(port.CellsAt(params, o)), int64(64)))
+					port.CellsSet(params, o+1, uy+vectorpath.VpDiv(int64(port.CellsAt(params, o+1)), int64(64)))
+					port.CellsSet(params, o+2, vectorpath.VpDiv(int64(port.CellsAt(params, o+2)), int64(64)))
+				}
+				j += 1
+			}
 		}
 		// Turbulence frequencies stay per user unit; the user origin
 		// and, for objectBoundingBox, the box go with them.

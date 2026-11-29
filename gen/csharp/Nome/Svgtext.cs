@@ -159,7 +159,7 @@ public static class Svgtext {
         if (Dom.NodeAt(nodes, el, Dom.NfNs()) != 2) {
             return 1;
         }
-        if ((Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnText()) != 1) && (Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnTspan()) != 1)) {
+        if ((Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnText()) != 1) && ((Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnTspan()) != 1) && (Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnTextPath()) != 1))) {
             return 1;
         }
         nome.Port.Cells paint = nome.Port.NewCells();
@@ -434,7 +434,7 @@ public static class Svgtext {
         }
         return 0;
     }
-    internal static int StRotation(int angle, int x, int y, nome.Port.Cells local) {
+    internal static int StRotation(int angle, int scale, int x, int y, nome.Port.Cells local) {
         nome.Port.Bytes transform = nome.Port.NewBytes();
         nome.Port.Cells digits = nome.Port.NewCells();
         int i = 0;
@@ -454,16 +454,22 @@ public static class Svgtext {
         if (Svgparse.SvTransform(nome.Port.BytesBlob(transform), local) == 0) {
             return 0;
         }
+        // B17 (D1396): lengthAdjust=spacingAndGlyphs scales the glyph along
+        // its own x axis (Q16 `scale`), before the rotation.
+        if (scale != 65536) {
+            nome.Port.CellsSet(local, 0, Vectorpath.VpDiv(((long) nome.Port.CellsAt(local, 0)) * ((long) scale), (long) 65536));
+            nome.Port.CellsSet(local, 1, Vectorpath.VpDiv(((long) nome.Port.CellsAt(local, 1)) * ((long) scale), (long) 65536));
+        }
         nome.Port.CellsSet(local, 4, x * 16);
         nome.Port.CellsSet(local, 5, y * 16);
         return 1;
     }
-    internal static int StShow(int face, int size, int gid, int x, int y, int angle, int colour, nome.Port.Cells actual, nome.Port.Cells tape) {
+    internal static int StShow(int face, int size, int gid, int x, int y, int angle, int scale, int colour, nome.Port.Cells actual, nome.Port.Cells tape) {
         nome.Port.Cells run = nome.Port.NewCells();
         nome.Port.Cells local = nome.Port.NewCells();
         nome.Port.CellsPush(run, gid);
-        if (angle != 0) {
-            if (StRotation(angle, x, y, local) == 0) {
+        if ((angle != 0) || (scale != 65536)) {
+            if (StRotation(angle, scale, x, y, local) == 0) {
                 return 0;
             }
             Displaylist.DlPutTransform(tape, local);
@@ -476,12 +482,12 @@ public static class Svgtext {
         int rx = nome.Port.CellsAt(run, 1);
         int ry = nome.Port.CellsAt(run, 2);
         Displaylist.DlPutTextGlyph(tape, face, size, colour, gid, rx, ry, actual);
-        if (angle != 0) {
+        if ((angle != 0) || (scale != 65536)) {
             Displaylist.DlPutUntransform(tape);
         }
         return 1;
     }
-    internal static int StGlyphBox(byte[] font, int gid, int size, int advance, int x, int y, int angle, nome.Port.Cells @out) {
+    internal static int StGlyphBox(byte[] font, int gid, int size, int advance, int x, int y, int angle, int scale, nome.Port.Cells @out) {
         nome.Port.Cells box = nome.Port.NewCells();
         nome.Port.Cells m = nome.Port.NewCells();
         int upem = Metrics.UnitsPerEm(font);
@@ -493,7 +499,7 @@ public static class Svgtext {
         nome.Port.CellsPush(box, Vectorpath.VpDiv((((long) 0) - ((long) Metrics.HheaDescender(font))) * ((long) size) * ((long) 16), (long) upem));
         nome.Port.CellsPush(box, advance * 16);
         nome.Port.CellsPush(box, Vectorpath.VpDiv((((long) 0) - ((long) Metrics.HheaAscender(font))) * ((long) size) * ((long) 16), (long) upem));
-        if (StRotation(angle, x, y, m) == 0) {
+        if (StRotation(angle, scale, x, y, m) == 0) {
             return 0;
         }
         while (i < 4) {
@@ -557,7 +563,7 @@ public static class Svgtext {
         }
         return Vectorpath.VpAdd(Vectorpath.VpDiv(((long) maximum) * ((long) size) * ((long) 32), (long) upem), stroke);
     }
-    internal static int StPaintGlyph(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells paint, int vw, int vh, nome.Port.Cells bounds, byte[] font, int face, int size, int gid, int x, int y, int angle, int pad, nome.Port.Cells actual, nome.Port.Cells tape) {
+    internal static int StPaintGlyph(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells paint, int vw, int vh, nome.Port.Cells bounds, byte[] font, int face, int size, int gid, int x, int y, int angle, int scale, int pad, nome.Port.Cells actual, nome.Port.Cells tape) {
         nome.Port.Cells box = nome.Port.NewCells();
         nome.Port.Cells paintBox = nome.Port.NewCells();
         int part = 0;
@@ -593,9 +599,9 @@ public static class Svgtext {
                     if ((isGradient == 1) || ((patternEl >= 0) && (Svgshape.SgName(nodes, text, patternEl, Svgdata.SnPattern()) == 1))) {
                         StStyleOpen(paint, 3, -16777216, tape);
                         if ((part == 1) && (nome.Port.CellsAt(paint, 1) != 0)) {
-                            StShow(face, size, gid, x, y, angle, -16777216, nome.Port.NewCells(), tape);
+                            StShow(face, size, gid, x, y, angle, scale, -16777216, nome.Port.NewCells(), tape);
                         } else {
-                            StShow(face, size, gid, x, y, angle, -16777216, actual, tape);
+                            StShow(face, size, gid, x, y, angle, scale, -16777216, actual, tape);
                         }
                         StStyleClose(tape);
                         nome.Port.Cells glyphPath = nome.Port.NewCells();
@@ -604,7 +610,7 @@ public static class Svgtext {
                         int curved = 0;
                         if (part == 1) {
                             if (Svgtextpath.SxpGlyph(font, gid, size, glyphPath) == 1) {
-                                StRotation(angle, x, y, rotation);
+                                StRotation(angle, scale, x, y, rotation);
                                 int command = 0;
                                 while (command < nome.Port.CellsLen(glyphPath)) {
                                     int count = nome.Port.CellsAt(glyphPath, command + 1);
@@ -628,7 +634,7 @@ public static class Svgtext {
                         }
                         if (curved == 0) {
                             StStyleOpen(paint, part, -1, mask);
-                            StShow(face, size, gid, x, y, angle, -1, nome.Port.NewCells(), mask);
+                            StShow(face, size, gid, x, y, angle, scale, -1, nome.Port.NewCells(), mask);
                             StStyleClose(mask);
                         }
                         if (isGradient == 1) {
@@ -658,9 +664,9 @@ public static class Svgtext {
                 } else {
                     StStyleOpen(paint, part, colour, tape);
                     if ((part == 1) && (nome.Port.CellsAt(paint, 1) != 0)) {
-                        StShow(face, size, gid, x, y, angle, colour, nome.Port.NewCells(), tape);
+                        StShow(face, size, gid, x, y, angle, scale, colour, nome.Port.NewCells(), tape);
                     } else {
-                        StShow(face, size, gid, x, y, angle, colour, actual, tape);
+                        StShow(face, size, gid, x, y, angle, scale, colour, actual, tape);
                     }
                     StStyleClose(tape);
                 }
@@ -672,6 +678,217 @@ public static class Svgtext {
             part += 1;
         }
         return 0;
+    }
+    internal static int StShiftValue(int v, int size, byte[] font) {
+        int upem = Metrics.UnitsPerEm(font);
+        if (v == Svgstyle.SsShiftSub()) {
+            int o = Metrics.SubscriptYOffset(font);
+            if ((o > 0) && (upem > 0)) {
+                return 0 - Vectorpath.VpDiv(((long) o) * ((long) size), (long) upem);
+            }
+            return 0 - (size / 5);
+        }
+        if (v == Svgstyle.SsShiftSuper()) {
+            int o = Metrics.SuperscriptYOffset(font);
+            if ((o > 0) && (upem > 0)) {
+                return Vectorpath.VpDiv(((long) o) * ((long) size), (long) upem);
+            }
+            return size / 3;
+        }
+        if (v > 536870912) {
+            return Vectorpath.VpDiv(((long) (v - Svgstyle.SsShiftPercentBase())) * ((long) size), (long) 65536);
+        }
+        return Vectorpath.VpDiv((long) v, (long) 16);
+    }
+    internal static int StShift(nome.Port.Cells nodes, nome.Port.Cells offsets, nome.Port.Cells computed, int root, int el, byte[] font) {
+        // The raise (LU, up positive) of the baseline `el`'s text sits on.
+        int total = 0;
+        int at = el;
+        nome.Port.Cells paint = nome.Port.NewCells();
+        while ((at >= 0) && (at != root)) {
+            if (nome.Port.CellsAt(offsets, at) >= 0) {
+                StStyle(offsets, computed, at, paint);
+                if (nome.Port.CellsLen(paint) > 68) {
+                    if (nome.Port.CellsAt(paint, 68) != 0) {
+                        total += StShiftValue(nome.Port.CellsAt(paint, 68), Vectorpath.VpDiv((long) nome.Port.CellsAt(paint, 33), (long) 16), font);
+                    }
+                }
+            }
+            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+        }
+        return total;
+    }
+    internal static int StLengthAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int vw) {
+        nome.Port.Bytes raw = nome.Port.NewBytes();
+        if (Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnTextLength(), 0, raw) == 0) {
+            return -1;
+        }
+        int v = Svgparse.SvLength(nome.Port.BytesBlob(raw), vw, Vectorpath.VpError());
+        if ((v == Vectorpath.VpError()) || (v < 0)) {
+            return -1;
+        }
+        return Vectorpath.VpDiv((long) v, (long) 16);
+    }
+    internal static int StTextLength(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells offsets, nome.Port.Cells who, int start, int end, nome.Port.Cells buf, nome.Port.Cells gx, nome.Port.Cells scales, int vw) {
+        int total = 0;
+        int el = Dom.NodeCount(nodes) - 1;
+        while (el >= 0) {
+            if (nome.Port.CellsAt(offsets, el) >= 0) {
+                int want = StLengthAttr(nodes, attrs, text, el, vw);
+                if (want >= 0) {
+                    nome.Port.Cells rank = nome.Port.NewCells();
+                    nome.Port.Bytes adjust = nome.Port.NewBytes();
+                    int n = 0;
+                    int last = -1;
+                    int c = start;
+                    int a = 134217728;
+                    int b = -134217728;
+                    int g = 0;
+                    int glyphs = 0;
+                    while (c < end) {
+                        if (StDescendant(nodes, nome.Port.CellsAt(who, c), el) == 1) {
+                            nome.Port.CellsPush(rank, n);
+                            n += 1;
+                            last = c;
+                        } else {
+                            nome.Port.CellsPush(rank, -1);
+                        }
+                        c += 1;
+                    }
+                    while (g < Shape.ShBufferLen(buf)) {
+                        int ch = Shape.ShClusterAt(buf, g);
+                        if ((ch < nome.Port.CellsLen(rank)) && (nome.Port.CellsAt(rank, ch) >= 0)) {
+                            int left = nome.Port.CellsAt(gx, g) - Shape.ShXOffsetAt(buf, g);
+                            int right = left + Shape.ShAdvanceAt(buf, g);
+                            if (left < a) {
+                                a = left;
+                            }
+                            if (right > b) {
+                                b = right;
+                            }
+                            glyphs += 1;
+                        }
+                        g += 1;
+                    }
+                    if (glyphs > 0) {
+                        int have = b - a;
+                        int extra = want - have;
+                        int stretch = 0;
+                        Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnLengthAdjust(), 0, adjust);
+                        if (Svgdata.SdBlobIs(nome.Port.BytesBlob(adjust), 0, nome.Port.BytesLen(adjust), Svgdata.SnSpacingAndGlyphs()) == 1) {
+                            stretch = 1;
+                        }
+                        g = 0;
+                        while (g < Shape.ShBufferLen(buf)) {
+                            int ch = Shape.ShClusterAt(buf, g);
+                            int r = -1;
+                            if (ch < nome.Port.CellsLen(rank)) {
+                                r = nome.Port.CellsAt(rank, ch);
+                            }
+                            if (r >= 0) {
+                                if (stretch == 1) {
+                                    if (have > 0) {
+                                        nome.Port.CellsSet(gx, g, a + Vectorpath.VpDiv(((long) (nome.Port.CellsAt(gx, g) - a)) * ((long) want), (long) have));
+                                        nome.Port.CellsSet(scales, g, Vectorpath.VpDiv(((long) nome.Port.CellsAt(scales, g)) * ((long) want), (long) have));
+                                    }
+                                } else if (n > 1) {
+                                    nome.Port.CellsSet(gx, g, nome.Port.CellsAt(gx, g) + Vectorpath.VpDiv(((long) r) * ((long) extra), (long) (n - 1)));
+                                }
+                            } else if ((start + ch) > last) {
+                                nome.Port.CellsSet(gx, g, nome.Port.CellsAt(gx, g) + extra);
+                            }
+                            g += 1;
+                        }
+                        total += extra;
+                    }
+                }
+            }
+            el -= 1;
+        }
+        return total;
+    }
+    internal static int StTextPathOf(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells offsets, int root, int el) {
+        int at = el;
+        while ((at >= 0) && (at != root)) {
+            if ((nome.Port.CellsAt(offsets, at) >= 0) && (Svgshape.SgName(nodes, text, at, Svgdata.SnTextPath()) == 1)) {
+                return at;
+            }
+            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+        }
+        return -1;
+    }
+    internal static int StById(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Bytes id) {
+        if (nome.Port.BytesLen(id) <= 1) {
+            return -1;
+        }
+        if (nome.Port.BlobU8(nome.Port.BytesBlob(id), 0) != 35) {
+            return -1;
+        }
+        int el = 0;
+        while (el < Dom.NodeCount(nodes)) {
+            if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
+                nome.Port.Bytes own = nome.Port.NewBytes();
+                if (Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnId(), 0, own) == 1) {
+                    if (nome.Port.BytesLen(own) == (nome.Port.BytesLen(id) - 1)) {
+                        int i = 0;
+                        int same = 1;
+                        while (i < nome.Port.BytesLen(own)) {
+                            if (nome.Port.BlobU8(nome.Port.BytesBlob(own), i) != nome.Port.BlobU8(nome.Port.BytesBlob(id), i + 1)) {
+                                same = 0;
+                            }
+                            i += 1;
+                        }
+                        if (same == 1) {
+                            return el;
+                        }
+                    }
+                }
+            }
+            el += 1;
+        }
+        return -1;
+    }
+    internal static int StPathTable(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int along, int vw, int vh, nome.Port.Cells table, nome.Port.Cells info) {
+        // The chord table of textPath `along`'s path: answers its length,
+        // -1 without one; `info` gets startOffset (LU).
+        nome.Port.CellsDrop(info, 0);
+        nome.Port.CellsDrop(table, 0);
+        nome.Port.Bytes href = nome.Port.NewBytes();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells m = nome.Port.NewCells();
+        nome.Port.Bytes transform = nome.Port.NewBytes();
+        nome.Port.Bytes side = nome.Port.NewBytes();
+        nome.Port.Bytes offset = nome.Port.NewBytes();
+        Svgref.SfHref(nodes, attrs, text, along, href);
+        int target = StById(nodes, attrs, text, href);
+        if (target < 0) {
+            return -1;
+        }
+        if (Svgshape.ShGeometry(styles, values, nodes, attrs, text, target, vw, vh, 16, path) == 0) {
+            return -1;
+        }
+        Svgdata.SdAttr(nodes, attrs, text, target, Svgdata.SnTransform(), 0, transform);
+        if (nome.Port.BytesLen(transform) == 0) {
+            Svgparse.SvMatrix(m, 65536, 0, 0, 65536, 0, 0);
+        } else if (Svgparse.SvTransform(nome.Port.BytesBlob(transform), m) == 0) {
+            return -1;
+        }
+        int length = Svgalong.AgTable(path, m, table);
+        if (length <= 0) {
+            return -1;
+        }
+        Svgdata.SdAttr(nodes, attrs, text, along, Svgdata.SnSide(), 0, side);
+        if (Svgdata.SdBlobIs(nome.Port.BytesBlob(side), 0, nome.Port.BytesLen(side), Svgdata.SnRight()) == 1) {
+            Svgalong.AgReverse(table, length);
+        }
+        Svgdata.SdAttr(nodes, attrs, text, along, Svgdata.SnStartOffset(), 0, offset);
+        int so = Svgparse.SvLength(nome.Port.BytesBlob(offset), length, 0);
+        if (so == Vectorpath.VpError()) {
+            nome.Port.CellsPush(info, 0);
+        } else {
+            nome.Port.CellsPush(info, Vectorpath.VpDiv((long) so, (long) 16));
+        }
+        return length;
     }
     internal static int StRender(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells offsets, nome.Port.Cells computed, nome.Port.Cells cps, nome.Port.Cells glyphs, byte[][] faces, int vw, int vh, nome.Port.Cells tape) {
         int at = 0;
@@ -694,7 +911,7 @@ public static class Svgtext {
             nome.Port.CellsPush(box, 134217728);
             nome.Port.CellsPush(box, -134217728);
             nome.Port.CellsPush(box, -134217728);
-            if (StGlyphBox((faces)[face], key % 65536, nome.Port.CellsAt(glyphs, at + 1), nome.Port.CellsAt(glyphs, at + 6), nome.Port.CellsAt(glyphs, at + 2), nome.Port.CellsAt(glyphs, at + 3), nome.Port.CellsAt(glyphs, at + 4), box) == 0) {
+            if (StGlyphBox((faces)[face], key % 65536, nome.Port.CellsAt(glyphs, at + 1), nome.Port.CellsAt(glyphs, at + 6), nome.Port.CellsAt(glyphs, at + 2), nome.Port.CellsAt(glyphs, at + 3), nome.Port.CellsAt(glyphs, at + 4), nome.Port.CellsAt(glyphs, at + 9), box) == 0) {
                 return 0;
             }
             while (ancestor >= 0) {
@@ -707,7 +924,7 @@ public static class Svgtext {
                 }
                 ancestor = Dom.NodeAt(nodes, ancestor, Dom.NfParent());
             }
-            at += 9;
+            at += 10;
         }
         at = 0;
         while (at < nome.Port.CellsLen(glyphs)) {
@@ -745,11 +962,11 @@ public static class Svgtext {
                     Svgasset.SaCopy(cps, character, limit - character, actual);
                 }
                 lastCharacter = character;
-                StPaintGlyph(nodes, attrs, text, styles, values, paint, vw, vh, box, (faces)[face], face, nome.Port.CellsAt(glyphs, at + 1), key % 65536, nome.Port.CellsAt(glyphs, at + 2), nome.Port.CellsAt(glyphs, at + 3), nome.Port.CellsAt(glyphs, at + 4), pad, actual, tape);
+                StPaintGlyph(nodes, attrs, text, styles, values, paint, vw, vh, box, (faces)[face], face, nome.Port.CellsAt(glyphs, at + 1), key % 65536, nome.Port.CellsAt(glyphs, at + 2), nome.Port.CellsAt(glyphs, at + 3), nome.Port.CellsAt(glyphs, at + 4), nome.Port.CellsAt(glyphs, at + 9), pad, actual, tape);
                 nome.Port.CellsPush(tape, 24);
                 nome.Port.CellsPush(tape, 0);
             }
-            at += 9;
+            at += 10;
         }
         return 1;
     }
@@ -929,6 +1146,7 @@ public static class Svgtext {
                 nome.Port.Cells order = nome.Port.NewCells();
                 nome.Port.Cells gx = nome.Port.NewCells();
                 nome.Port.Cells gy = nome.Port.NewCells();
+                nome.Port.Cells scales = nome.Port.NewCells();
                 int c = start;
                 int g = 0;
                 int width = 0;
@@ -1004,6 +1222,7 @@ public static class Svgtext {
                     nome.Port.CellsPush(glevels, nome.Port.CellsAt(levels, Shape.ShClusterAt(buf, g)));
                     nome.Port.CellsPush(gx, 0);
                     nome.Port.CellsPush(gy, 0);
+                    nome.Port.CellsPush(scales, 65536);
                     g += 1;
                 }
                 Bidi.BdReorder(glevels, order, 0, Shape.ShBufferLen(buf));
@@ -1070,6 +1289,13 @@ public static class Svgtext {
                     g += 1;
                 }
                 width = pen;
+                int lengthened = StTextLength(nodes, attrs, text, offsets, who, start, end, buf, gx, scales, vw);
+                if (lengthened != 0) {
+                    width += lengthened;
+                    if (maximum >= minimum) {
+                        maximum += lengthened;
+                    }
+                }
                 if (nome.Port.CellsAt(positions, start * 5) != Vectorpath.VpError()) {
                     x = Vectorpath.VpDiv((long) nome.Port.CellsAt(positions, start * 5), (long) 16);
                     lineOrigin = x;
@@ -1080,6 +1306,11 @@ public static class Svgtext {
                 StStyle(offsets, computed, nome.Port.CellsAt(who, start), paint);
                 int anchor = 0;
                 int initial = Vectorpath.VpDiv((long) nome.Port.CellsAt(positions, (start * 5) + 2), (long) 16);
+                int tpEl = -1;
+                int tpLen = -1;
+                int tpLeft = 0;
+                nome.Port.Cells tpTable = nome.Port.NewCells();
+                nome.Port.Cells tpInfo = nome.Port.NewCells();
                 if (maximum >= minimum) {
                     anchor = StAnchorBounds(nome.Port.CellsAt(paint, 37), nome.Port.CellsAt(paint, 38), initial, minimum, maximum);
                 }
@@ -1092,6 +1323,7 @@ public static class Svgtext {
                     int face = (key / 65536) - 1;
                     int baseline = 0;
                     int kind = 0;
+                    int raise = 0;
                     StStyle(offsets, computed, nome.Port.CellsAt(who, character), paint);
                     kind = nome.Port.CellsAt(paint, 40);
                     if (kind == 0) {
@@ -1102,17 +1334,65 @@ public static class Svgtext {
                     if (upem > 0) {
                         baseline = StBaseline(kind, size, Vectorpath.VpDiv(((long) Metrics.HheaAscender(font)) * ((long) size), (long) upem), Vectorpath.VpDiv(((long) Metrics.HheaDescender(font)) * ((long) size), (long) upem), Vectorpath.VpDiv(((long) Metrics.XHeight(font)) * ((long) size), (long) upem));
                     }
+                    raise = StShift(nodes, offsets, computed, root, nome.Port.CellsAt(who, character), font);
                     if ((size > 0) && (Shape.ShHiddenAt(buf, g) == 0)) {
-                        nome.Port.CellsPush(glyphs, key);
-                        nome.Port.CellsPush(glyphs, size);
-                        nome.Port.CellsPush(glyphs, x + anchor + nome.Port.CellsAt(gx, g));
-                        nome.Port.CellsPush(glyphs, y + baseline + nome.Port.CellsAt(gy, g));
-                        nome.Port.CellsPush(glyphs, nome.Port.CellsAt(positions, (character * 5) + 4));
-                        nome.Port.CellsPush(glyphs, nome.Port.CellsAt(who, character));
-                        nome.Port.CellsPush(glyphs, Shape.ShAdvanceAt(buf, g));
-                        nome.Port.CellsPush(glyphs, character);
-                        int chunkCharacters = nome.Port.CellsLen(chunk);
-                        nome.Port.CellsPush(glyphs, start + Para.PaSpan(buf, g, chunkCharacters));
+                        int px = x + anchor + nome.Port.CellsAt(gx, g);
+                        int py = (y + baseline + nome.Port.CellsAt(gy, g)) - raise;
+                        int angle = nome.Port.CellsAt(positions, (character * 5) + 4);
+                        int shown = 1;
+                        int along = StTextPathOf(nodes, text, offsets, root, nome.Port.CellsAt(who, character));
+                        if (along >= 0) {
+                            if (along != tpEl) {
+                                int q = 0;
+                                tpEl = along;
+                                tpLen = StPathTable(nodes, attrs, text, styles, values, along, vw, vh, tpTable, tpInfo);
+                                tpLeft = 134217728;
+                                while (q < Shape.ShBufferLen(buf)) {
+                                    if (StTextPathOf(nodes, text, offsets, root, nome.Port.CellsAt(who, start + Shape.ShClusterAt(buf, q))) == along) {
+                                        int left = nome.Port.CellsAt(gx, q) - Shape.ShXOffsetAt(buf, q);
+                                        if (left < tpLeft) {
+                                            tpLeft = left;
+                                        }
+                                    }
+                                    q += 1;
+                                }
+                            }
+                            if (tpLen < 0) {
+                                shown = 0;
+                            } else {
+                                int advance8 = Shape.ShAdvanceAt(buf, g) * 8;
+                                int mid = ((((anchor + nome.Port.CellsAt(gx, g)) - tpLeft) + nome.Port.CellsAt(tpInfo, 0)) * 16) + advance8;
+                                int off = (py - y) * 16;
+                                nome.Port.Cells at = nome.Port.NewCells();
+                                if (Svgalong.AgAt(tpTable, mid, at) == 0) {
+                                    shown = 0;
+                                } else {
+                                    int dx = nome.Port.CellsAt(at, 2);
+                                    int dy = nome.Port.CellsAt(at, 3);
+                                    int n = Convert.CvHypot(dx, dy);
+                                    if (n <= 0) {
+                                        shown = 0;
+                                    } else {
+                                        px = Vectorpath.VpDiv((long) ((nome.Port.CellsAt(at, 0) - Vectorpath.VpDiv(((long) advance8) * ((long) dx), (long) n)) - Vectorpath.VpDiv(((long) off) * ((long) dy), (long) n)), (long) 16);
+                                        py = Vectorpath.VpDiv((long) ((nome.Port.CellsAt(at, 1) - Vectorpath.VpDiv(((long) advance8) * ((long) dy), (long) n)) + Vectorpath.VpDiv(((long) off) * ((long) dx), (long) n)), (long) 16);
+                                        angle += Svgalong.AgDegrees(dx, dy);
+                                    }
+                                }
+                            }
+                        }
+                        if (shown == 1) {
+                            nome.Port.CellsPush(glyphs, key);
+                            nome.Port.CellsPush(glyphs, size);
+                            nome.Port.CellsPush(glyphs, px);
+                            nome.Port.CellsPush(glyphs, py);
+                            nome.Port.CellsPush(glyphs, angle);
+                            nome.Port.CellsPush(glyphs, nome.Port.CellsAt(who, character));
+                            nome.Port.CellsPush(glyphs, Shape.ShAdvanceAt(buf, g));
+                            nome.Port.CellsPush(glyphs, character);
+                            int chunkCharacters = nome.Port.CellsLen(chunk);
+                            nome.Port.CellsPush(glyphs, start + Para.PaSpan(buf, g, chunkCharacters));
+                            nome.Port.CellsPush(glyphs, nome.Port.CellsAt(scales, g));
+                        }
                     }
                     g += 1;
                 }

@@ -129,6 +129,9 @@ public final class Svgshape {
         }
         return 1;
     }
+    public static int shGeometry(nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int vw, int vh, int tolerance, nome.Port.Cells path) {
+        return shShape(styles, values, nodes, attrs, text, el, vw, vh, tolerance, path);
+    }
     public static int shResourceEllipse(nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int vw, int vh, int tolerance, nome.Port.Cells path) {
         if ((sgName(nodes, text, el, Svgdata.snCircle()) == 0) && (sgName(nodes, text, el, Svgdata.snEllipse()) == 0)) {
             return 0;

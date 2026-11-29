@@ -196,7 +196,13 @@ public static class Svgdata {
         111, 105, 115, 101, 116, 117, 114, 98, 117, 108, 101, 110, 99, 101, 115, 116,
         105, 116, 99, 104, 110, 111, 83, 116, 105, 116, 99, 104, 82, 71, 66, 65,
         100, 117, 112, 108, 105, 99, 97, 116, 101, 119, 114, 97, 112, 102, 97, 108,
-        115, 101
+        115, 101, 98, 97, 115, 101, 108, 105, 110, 101, 45, 115, 104, 105, 102, 116,
+        115, 117, 98, 115, 117, 112, 101, 114, 116, 101, 120, 116, 76, 101, 110, 103,
+        116, 104, 108, 101, 110, 103, 116, 104, 65, 100, 106, 117, 115, 116, 115, 112,
+        97, 99, 105, 110, 103, 115, 112, 97, 99, 105, 110, 103, 65, 110, 100, 71,
+        108, 121, 112, 104, 115, 115, 116, 97, 114, 116, 79, 102, 102, 115, 101, 116,
+        109, 101, 116, 104, 111, 100, 115, 105, 100, 101, 97, 108, 105, 103, 110, 115,
+        116, 114, 101, 116, 99, 104
     };
     public static readonly int[] SdRows = new int[] {
         0, 3, 3, 26, 29, 28, 57, 36, 93, 29, 122, 3, 125, 5, 130, 3,
@@ -244,7 +250,8 @@ public static class Svgdata {
         2873, 11, 2884, 4, 2888, 3, 2891, 4, 2895, 3, 2898, 10, 2908, 8, 2916, 9,
         2925, 16, 2941, 8, 2949, 5, 2954, 8, 2962, 6, 2968, 5, 2973, 5, 2978, 6,
         2984, 12, 2996, 10, 3006, 6, 3012, 8, 3020, 1, 3021, 1, 3022, 1, 3023, 1,
-        3024, 9, 3033, 4, 3037, 5
+        3024, 9, 3033, 4, 3037, 5, 3042, 14, 3056, 3, 3059, 5, 3064, 10, 3074, 12,
+        3086, 7, 3093, 16, 3109, 11, 3120, 6, 3126, 4, 3130, 5, 3135, 7
     };
     public static int SnSvg() {
         return 0;
@@ -1474,5 +1481,41 @@ public static class Svgdata {
     }
     public static int SnFalse() {
         return 362;
+    }
+    public static int SnBaselineShift() {
+        return 363;
+    }
+    public static int SnSub() {
+        return 364;
+    }
+    public static int SnSuper() {
+        return 365;
+    }
+    public static int SnTextLength() {
+        return 366;
+    }
+    public static int SnLengthAdjust() {
+        return 367;
+    }
+    public static int SnSpacing() {
+        return 368;
+    }
+    public static int SnSpacingAndGlyphs() {
+        return 369;
+    }
+    public static int SnStartOffset() {
+        return 370;
+    }
+    public static int SnMethod() {
+        return 371;
+    }
+    public static int SnSide() {
+        return 372;
+    }
+    public static int SnAlign() {
+        return 373;
+    }
+    public static int SnStretch() {
+        return 374;
     }
 }

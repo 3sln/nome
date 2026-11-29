@@ -12,9 +12,13 @@
             [nome.textfaces :refer [tf-face-set]]
             [nome.shape :refer [sh-pos-digest-start]]
             [nome.svgalternative :refer [sl-prepare sl-apply]]
+            [nome.svglink :refer [sk-nth sk-row-tag sk-has sk-collect sk-href]]
+            [nome.svginline :refer [sl-root]]
+            [nome.imagemeta :refer [im-prefix im-svg-alt-magic]]
+            [nome.dlbuild :refer [im-id im-stride]]
             [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes
                               bytes-push bytes-blob blobs-at blobs-len i32 i64]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-append blob-len blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-append cells-fill blob-len blob-u8]]
             [nome.dom :refer [node-count node-at nf-kind nk-element nk-text nf-start nf-span nf-next nf-attrs nf-parent nf-tag first-child
                               attr-at af-name af-name-span af-next af-value af-value-span text-eq]]
             [nome.boxtree :refer [bx-count bx-at bf-el pg-wrapper pg-text-node pg-before pg-after pg-marker pg-self]]
@@ -289,12 +293,49 @@
           (== cp 8233) (== cp 8239) (== cp 8287) (== cp 12288)) (return 1))
   (return 0))
 
+;; ONE LINK'S TARGET (P5.11): `from`..`to` is the href's trimmed span in
+;; `text`. A `#name` is a GoTo to its element's place (built once, `state`
+;; cell 0 says whether), anything else a URI resolved against the base.
+(defn ^I32 ef-link-to [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob base ^Cells placed
+                       ^Cells geo ^I32 prog ^I32 pg ^Cells rect ^I32 el ^I32 at ^I32 end
+                       ^:mut ^Cells state ^:mut ^Cells ids ^:mut ^Cells anchors
+                       ^:mut ^Cells annots ^:mut ^Cells data ^:mut ^Cells tags]
+  (let [^:mut ^I32 from at ^:mut ^I32 to end]
+    (while (and (< from to) (== (ef-white (cells-at text from)) 1)) (set from (+ from 1)))
+    (while (and (> to from) (== (ef-white (cells-at text (- to 1))) 1)) (set to (- to 1)))
+    (if (and (< from to) (== (cells-at text from) 35))
+      (do (if (== (cells-at state 0) 0)
+            (do (ef-anchor-index boxes nodes attrs text ids)
+                (rd-anchor-places boxes nodes placed anchors) (cells-set state 0 1)))
+          (let [^I32 target (ef-anchor ids nodes attrs text (+ from 1) (- (- to from) 1))]
+            (if (>= target 0)
+              (let [^I32 q (cells-at anchors target) ^Cells foot (new-cells)]
+                ;; A body's accepted source geometry takes precedence
+                ;; over an ancestor of its call's original location.
+                (if (== (fpd-anchor geo target foot) 1)
+                  (let [^I32 fp (cells-at foot 0)
+                        ^I32 ft (- (ep-flip geo prog (cells-at foot 0))
+                                   (cells-at foot 2))]
+                    (ep-link-row pg (lk-goto) rect fp ft el annots tags))
+                  (if (>= q 0)
+                    (let [^I32 tp (rd-fp-at placed q (rd-fp-page))
+                          ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))]
+                      (ep-link-row pg (lk-goto) rect tp top el annots tags))))))))
+      (let [^Bytes ref (new-bytes) ^Cells u (new-cells) ^:mut ^I32 c from]
+        (while (< c to) (do (ef-utf8 ref (cells-at text c)) (set c (+ c 1))))
+        (let [^Blob rb (bytes-blob ref) ^I32 n (ef-resolve-url base rb u)]
+          (if (>= n 0)
+            (do (ep-link-row pg (lk-uri) rect (cells-len data) n el annots tags)
+                (ep-copy u data)))))))
+  (return 0))
+
 (defn ^:pub ^I32 ef-links [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                            ^Blob base ^Cells placed ^Cells windows ^Cells links
-                           ^Cells geo ^I32 prog ^:mut ^Cells annots ^:mut ^Cells data
+                           ^Cells geo ^I32 prog ^Cells svgprepared ^:mut ^Cells annots ^:mut ^Cells data
                            ^:mut ^Cells tags]
   (let [^Cells pl (new-cells) ^Cells ids (new-cells) ^Cells anchors (new-cells)
-        ^:mut ^I32 indexed 0 ^:mut ^I32 i 0]
+        ^Cells state (new-cells) ^:mut ^I32 i 0]
+    (cells-push state 0)
     (rd-place-links placed windows links pl)
     (fpd-links geo pl)
     (while (< i (cells-len pl))
@@ -305,35 +346,34 @@
                      (cells-at pl (+ i 3)) (cells-at pl (+ i 4)) (cells-at pl (+ i 5))
                      (ep-flip geo prog pg))
             (if (>= a 0)
-              (let [^:mut ^I32 from (attr-at attrs a (af-value))
-                    ^:mut ^I32 to (+ from (attr-at attrs a (af-value-span)))]
-                (while (and (< from to) (== (ef-white (cells-at text from)) 1)) (set from (+ from 1)))
-                (while (and (> to from) (== (ef-white (cells-at text (- to 1))) 1)) (set to (- to 1)))
-                (if (and (< from to) (== (cells-at text from) 35))
-                  (do (if (== indexed 0)
-                        (do (ef-anchor-index boxes nodes attrs text ids)
-                            (rd-anchor-places boxes nodes placed anchors) (set indexed 1)))
-                      (let [^I32 target (ef-anchor ids nodes attrs text (+ from 1) (- (- to from) 1))]
-                        (if (>= target 0)
-                          (let [^I32 q (cells-at anchors target) ^Cells foot (new-cells)]
-                            ;; A body's accepted source geometry takes precedence
-                            ;; over an ancestor of its call's original location.
-                            (if (== (fpd-anchor geo target foot) 1)
-                              (let [^I32 fp (cells-at foot 0)
-                                    ^I32 ft (- (ep-flip geo prog (cells-at foot 0))
-                                               (cells-at foot 2))]
-                                (ep-link-row pg (lk-goto) rect fp ft el annots tags))
-                              (if (>= q 0)
-                                (let [^I32 tp (rd-fp-at placed q (rd-fp-page))
-                                      ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))]
-                                  (ep-link-row pg (lk-goto) rect tp top el annots tags))))))))
-                  (let [^Bytes ref (new-bytes) ^Cells u (new-cells) ^:mut ^I32 c from]
-                    (while (< c to) (do (ef-utf8 ref (cells-at text c)) (set c (+ c 1))))
-                    (let [^Blob rb (bytes-blob ref) ^I32 n (ef-resolve-url base rb u)]
-                      (if (>= n 0)
-                        (do (ep-link-row pg (lk-uri) rect (cells-len data) n el annots tags)
-                            (ep-copy u data)))))))))
-          (set i (+ i (rd-link-stride))))))
+              (let [^I32 from (attr-at attrs a (af-value)) ^I32 to (+ from (attr-at attrs a (af-value-span)))]
+                (ef-link-to boxes nodes attrs text base placed geo prog pg rect el from
+                            to state ids anchors annots data tags))))
+          (set i (+ i (rd-link-stride)))))
+    (comment "B17 (D1396): AND THE INLINE SVGs' `<a>` boxes, which the pictures")
+    (comment "carry in their prepared table (`nome.svglink`): the box's element")
+    (comment "is the inline root, the ordinal its `<a>`.")
+    (let [^I32 prefix (im-prefix svgprepared (im-svg-alt-magic)) ^I32 end (- (cells-len svgprepared) 2)
+          ^:mut ^I32 at prefix]
+      (if (< prefix end)
+        (while (< (+ at 2) end)
+          (let [^I32 count (cells-at svgprepared (+ at 2))]
+            (if (or (< count 0) (> count (- end at 3))) (set at end)
+              (do (if (and (== (cells-at svgprepared at) (sk-row-tag)) (== count 6))
+                    (let [^I32 pg (cells-at svgprepared (+ at 1)) ^I32 box (cells-at svgprepared (+ at 3))
+                          ^I32 root (bx-at boxes box (bf-el))]
+                      (if (and (>= root 0) (== (sl-root nodes root) 1))
+                        (let [^I32 el (sk-nth nodes text root (cells-at svgprepared (+ at 4)))]
+                          (if (>= el 0)
+                            (let [^I32 a (sk-href nodes attrs text el) ^Cells rect (new-cells)]
+                              (if (and (>= a 0) (> (attr-at attrs a (af-value-span)) 0))
+                                (let [^I32 from (attr-at attrs a (af-value)) ^I32 upto (+ from (attr-at attrs a (af-value-span)))]
+                                  (lk-flip rect (+ (cells-at svgprepared (+ at 5)) (ep-page-geo geo prog pg (pcx-geo-area-left)))
+                                           (cells-at svgprepared (+ at 6)) (cells-at svgprepared (+ at 7))
+                                           (cells-at svgprepared (+ at 8)) (ep-flip geo prog pg))
+                                  (ef-link-to boxes nodes attrs text base placed geo prog pg rect el from
+                                              upto state ids anchors annots data tags)))))))))
+                  (set at (+ at 3 count)))))))))
   (return 0))
 
 ;; Helpers to insert before ef-label-source. Reuse the authored alt span for
@@ -623,7 +663,7 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state]
   (return (ef-file-sheeted faces keeps kspan uni streams index sizes alphas imgbytes images patterns gforms gbytes
                            boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
-                           fields job kids pgen gcx state (new-cells))))
+                           fields job kids pgen gcx state (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 ef-file-sheeted [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
@@ -631,7 +671,7 @@
                           ^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                           ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
                           ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences ^:mut ^Cells fields
-                          ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state ^Cells psheet]
+                          ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state ^Cells psheet ^Cells svgprepared]
   (comment "`ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).")
   (if (<= (pd-pages index) 0) (return -1))
   (let [^Cells xref (new-cells) ^Cells base (new-cells) ^Cells tmp (new-cells)
@@ -655,7 +695,7 @@
           (set f (+ f 1))))
     (while (and (> (cells-len fonts) 0) (< (cells-at fonts (- (cells-len fonts) 1)) 0))
       (cells-drop fonts (- (cells-len fonts) 1)))
-    (ef-links boxes nodes attrs text baseurl placed windows links geo prog annots abytes tags)
+    (ef-links boxes nodes attrs text baseurl placed windows links geo prog svgprepared annots abytes tags)
     (if (> (af-widgets fields) 0) (ef-widgets geo prog fields annots tags))
     (ef-bookmarks boxes nodes attrs text t rows placed geo prog (pd-pages index)
                   kids pgen gcx state marks mbytes)
@@ -675,7 +715,7 @@
   (cells-drop prepared 0)
   (let [^:mut ^I32 page 0 ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells)
         ^Cells cover (new-cells) ^Cells ranges (new-cells) ^Cells memo (new-cells) ^Cells fontdata (new-cells)
-        ^Cells wc (new-cells) ^Cells pd (new-cells)]
+        ^Cells wc (new-cells) ^Cells pd (new-cells) ^Cells svglinks (new-cells) ^:mut ^I32 haslinks 0]
     (tf-face-set faces fdesc fspan 0 ff fnm ftx cover ranges memo)
     (st-font-pack ff fnm ftx cover ranges fontdata) (sh-pos-digest-start pd (blobs-len faces))
     (while (< page pages)
@@ -686,8 +726,27 @@
         (comment "numbers them, so a vector page picture is prepared at its tile.")
         (let [^Cells pkeys (new-cells) ^I32 pcount (ep-page-bg-keys geo pkeys)]
           (ep-page-bg-images geo page tape (- (- (quot (blobs-len pictures) 3) bgbase) pcount)))
-        (si-project faces fontdata uni wc pd tape pictures bgbase prepared) (set page (+ page 1)))))
-  (sl-prepare pictures prepared) (return 0))
+        (let [^I32 before (cells-len prepared)]
+          (si-project faces fontdata uni wc pd tape pictures bgbase prepared)
+          (if (== haslinks 0) (set haslinks (sk-has prepared before (cells-len prepared))))
+          (if (== haslinks 1) (sk-collect tape prepared (cells-len prepared) page svglinks)))
+        (set page (+ page 1)))))
+  (comment "B17 (D1396): each SVG link row's picture names its box, the first")
+  (comment "box painting that picture; an inline SVG is the only one painting it.")
+  (if (> (cells-len svglinks) 0)
+    (let [^Cells first (new-cells) ^I32 nbox (quot (cells-len paintimages) (im-stride)) ^:mut ^I32 b 0 ^:mut ^I32 r 0]
+      (cells-fill first (+ (quot (blobs-len pictures) 3) 1) -1)
+      (while (< b nbox)
+        (let [^I32 id (im-id paintimages b)]
+          (if (and (>= id 0) (< id (cells-len first)))
+            (if (< (cells-at first id) 0) (cells-set first id b)))
+          (set b (+ b 1))))
+      (while (< r (cells-len svglinks))
+        (let [^I32 id (cells-at svglinks (+ r 1))]
+          (if (and (>= id 0) (< id (cells-len first))) (cells-set svglinks (+ r 1) (cells-at first id))
+            (cells-set svglinks (+ r 1) -1))
+          (set r (+ r 7))))))
+  (sl-prepare pictures prepared svglinks) (return 0))
 
 (defn ^I32 ef-raster-dimension [^I32 lu ^I32 dpi]
   ;; A CSS inch spans 6144 layout units. Include every partially covered pixel.
@@ -753,7 +812,7 @@
     (ef-plain-pictures boxes t styles paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
     (ef-image-rows pictures plain data rows)
     (set svg (si-needed rows))
-    (ef-links boxes nodes attrs text baseurl placed windows links geo prog annots linkdata (new-cells))
+    (ef-links boxes nodes attrs text baseurl placed windows links geo prog svgprepared annots linkdata (new-cells))
     (so-unimap uni unimap)
     (let [^I32 pidbase (- (quot (cells-len rows) (pd-image-stride)) bgbase page-pictures)]
       (while (< page pages)
@@ -845,7 +904,7 @@
                 (ef-wrap-one-up job)))
     (return (ef-file-sheeted faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                     gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
-                    geo prog tags out preferences fields job kids pgen gcx state psheet))))
+                    geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared))))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex

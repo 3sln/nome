@@ -19,6 +19,7 @@ import (
 	"nome/roles"
 	"nome/settings"
 	"nome/svgdata"
+	"nome/svglink"
 	"nome/tags"
 )
 
@@ -983,6 +984,29 @@ func StContents(out *port.Cells, tree *port.Cells, el int32) int32 {
 	return 1
 }
 
+func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tree *port.Cells) int32 {
+	var i int32 = 0
+	var made int32 = 0
+	for i < dom.NodeCount(nodes) {
+		if svglink.SkIsA(nodes, text, i) == 1 {
+			var href int32 = svglink.SkHref(nodes, attrs, text, i)
+			var root int32 = svglink.SkRoot(nodes, i)
+			if (href >= 0) && ((dom.AttrAt(attrs, href, dom.AfValueSpan()) > 0) && (root >= 0)) {
+				if StAt(tree, root, 1) >= 0 {
+					if StAt(tree, i, 1) < 0 {
+						var up int32 = dom.NodeAt(nodes, i, dom.NfParent())
+						var owner int32 = stEnsure(nodes, attrs, text, up, root, tree)
+						stChild(tree, i, owner, roles.RoLink())
+						made += 1
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return made
+}
+
 func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, tree *port.Cells) int32 {
 	port.CellsDrop(tree, 0)
 	if StEnabled() == 0 {
@@ -1105,6 +1129,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			kid -= 1
 		}
 	}
+	stSvgLinks(nodes, attrs, text, tree)
 	StLogicalOrder(nodes, tree)
 	i = 0
 	for i < nn {

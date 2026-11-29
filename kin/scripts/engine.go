@@ -16147,6 +16147,118 @@ func main() {
 			fmt.Sprint(strings.Contains(ops(b17("100", "100", `><clipPath id="c"><rect width="50" height="50"/></clipPath><rect width="80" height="80" fill="#00ff00" clip-path="url(#c)"/>`)), "0 0.99609375 0 rg")), "true")
 	}
 
+	// B17 (D1396): an inline SVG's <a> is a /Link annotation over the box of
+	// what it draws (SVG 2 16.1), mapped through the SVG's and the page's
+	// transforms; an SVG drawn as an image has no links (secure static mode).
+	// The 300px page is 225pt tall, a px 0.75pt; each box is the content's
+	// plus at most a layout unit (1/64 px) a side.
+	{
+		linkPage := func(cfg *nomeapi.Config, body string) string {
+			page := `<!doctype html><html lang=en><head><title>L</title><style>@page{size:300px 300px;margin:0}body{margin:0}svg,img{display:block}</style></head><body>` + body + `</body></html>`
+			return string(readable(nomeapi.New(cfg).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})))
+		}
+		annots := func(s string) string {
+			var out []string
+			for _, m := range regexp.MustCompile(`/Subtype /Link /Rect \[([^\]]*)\][^\n]*?(/URI \([^)]*\)|/Dest)`).FindAllStringSubmatch(s, -1) {
+				out = append(out, m[1]+" "+m[2])
+			}
+			return strings.Join(out, "|")
+		}
+		sprite := `<svg width="100" height="50" viewBox="0 0 100 50"><defs><rect id="r" width="10" height="10"/></defs><a href="https://e.test/use"><use href="#r" x="5" y="5"/></a>` +
+			`<g transform="translate(40 0) scale(2)"><a href="https://e.test/plain" xlink:href="https://e.test/xlink"><rect x="1" y="2" width="5" height="5"/></a></g><a><rect x="80" y="0" width="5" height="5"/></a></svg>`
+		check("svg b17: an inline SVG <a> is a /Link over its content's box, through its group's transform, href before xlink:href, none without an href",
+			annots(linkPage(nomeapi.NewConfig(), sprite)),
+			"3.73828125 213.73828125 11.26171875 221.26171875 /URI (https://e.test/use)|31.4765625 214.4765625 39.0234375 222.0234375 /URI (https://e.test/plain)")
+		check("svg b17: a fragment href in an SVG link is a GoTo to its target",
+			annots(linkPage(nomeapi.NewConfig(), `<svg width="100" height="50"><a xlink:href="#t"><rect x="10" y="10" width="20" height="10"/></a></svg><h2 id=t>T</h2>`)),
+			"7.48828125 209.98828125 22.51171875 217.51171875 /Dest")
+		check("svg b17: an <a> under a masked group still links",
+			annots(linkPage(nomeapi.NewConfig(), `<svg width="100" height="50"><mask id="m"><rect width="100" height="50" fill="white"/></mask><g mask="url(#m)"><a href="https://e.test/masked"><rect x="10" y="10" width="10" height="10"/></a></g></svg>`)),
+			"7.48828125 209.98828125 15.01171875 217.51171875 /URI (https://e.test/masked)")
+		check("svg b17: an SVG drawn as an <img> keeps its links inert",
+			annots(linkPage(nomeapi.NewConfig(), `<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='20'%3E%3Ca href='https://e.test/img'%3E%3Crect width='10' height='10'/%3E%3C/a%3E%3C/svg%3E">`)), "")
+		check("svg b17: an SVG link under a CSS rotation is the rotated box",
+			annots(linkPage(nomeapi.NewConfig(), `<div style="transform:rotate(90deg);width:40px;height:40px;transform-origin:0 0;margin-left:100px"><svg width="40" height="20"><a href="https://e.test/rot"><rect width="20" height="10"/></a></svg></div>`)),
+			"67.48828125 209.98828125 75.01171875 225.01171875 /URI (https://e.test/rot)")
+		tagged := linkPage(nomeapi.NewConfig().Setting("pdf-ua", "yes"), `<svg width="100" height="50" role="img" aria-label="Pic"><a href="https://e.test/t"><rect width="10" height="10"/><title>Home</title></a></svg>`)
+		check("svg b17: under PDF/UA an SVG link is a Link element inside its Figure, owning the annotation, named",
+			fmt.Sprint(regexp.MustCompile(`/S /Link /P [0-9]+ 0 R +/K \[<</Type /OBJR /Obj [0-9]+ 0 R`).MatchString(tagged),
+				regexp.MustCompile(`/S /Figure /P [0-9]+ 0 R +/Alt <FEFF005000690063> /K \[[0-9]+ 0 R <</Type /MCR`).MatchString(tagged),
+				strings.Contains(tagged, "/StructParent 1  /Contents <FEFF0048006F006D0065>")), "true true true")
+		svgout := string(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg")).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style>`+sprite, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
+		check("svg b17: SVG output wraps an SVG link's box in an <a>",
+			fmt.Sprint(strings.Contains(svgout, `<a xlink:href="https://e.test/plain"><rect x="41.96875" y="3.96875" width="10.0625" height="10.0625"`)), "true")
+	}
+	// B17 (D1396): baseline-shift, textLength, textPath, device-cmyk() paint
+	// and a focal circle larger than the end circle. Glyph origins are read
+	// off the Tm and cm operators (px x 0.75 = pt, y measured up from 225pt).
+	{
+		page := func(body string) string {
+			return string(inflated(nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="300" height="300">`+body+`</svg>`, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})))
+		}
+		tms := func(s string) string {
+			var out []string
+			for _, l := range strings.Split(s, "\n") {
+				if strings.HasSuffix(l, "TJ") || (strings.HasSuffix(l, " cm") && l != "1 0 0 -1 0 225 cm" && l != "1 0 0 1 0 0 cm" && l != "225 0 0 225 0 0 cm") {
+					out = append(out, l)
+				}
+			}
+			return strings.Join(out, "|")
+		}
+		check("svg b17: baseline-shift raises a tspan by a length (unitless is px), super by the font's offset, lowers by a percentage of the font size",
+			tms(page(`<text x="10" y="30" font-size="20">A<tspan baseline-shift="10">B</tspan><tspan baseline-shift="super">C</tspan><tspan baseline-shift="-50%">D</tspan></text>`)),
+			"1 0 0 1 7.5 202.5 Tm[<0024>]TJ|1 0 0 1 18.328125 210 Tm[<0025>]TJ|1 0 0 1 28.3359375 209.296875 Tm[<0026>]TJ|1 0 0 1 38.34375 195 Tm[<0027>]TJ")
+		check("svg b17: textLength spaces the characters so the run ends at x + textLength",
+			tms(page(`<text x="10" y="70" font-size="20" textLength="200">AB</text>`)),
+			"1 0 0 1 7.5 172.5 Tm[<0024>]TJ|1 0 0 1 147.4921875 172.5 Tm[<0025>]TJ")
+		check("svg b17: text-anchor end anchors the lengthened run, which ends at x",
+			tms(page(`<text x="210" y="70" font-size="20" text-anchor="end" textLength="200">AB</text>`)),
+			"1 0 0 1 7.5 172.5 Tm[<0024>]TJ|1 0 0 1 147.4921875 172.5 Tm[<0025>]TJ")
+		check("svg b17: lengthAdjust=spacingAndGlyphs stretches each glyph along x",
+			tms(page(`<text x="10" y="100" font-size="20" textLength="200" lengthAdjust="spacingAndGlyphs">AB</text>`)),
+			"7.1990966796875 0 0 1 7.5 75 cm|1 0 0 1 0 225 Tm[<0024>]TJ|7.1990966796875 0 0 1 85.453125 75 cm|1 0 0 1 0 225 Tm[<0025>]TJ")
+		check("svg b17: textPath sets glyphs along the path from startOffset, hides a glyph whose middle is past its end, and turns them with it",
+			tms(page(`<path id="p" d="M 20 150 L 120 150"/><text font-size="20"><textPath href="#p" startOffset="10">AB</textPath></text><text font-size="20"><textPath href="#p" startOffset="95">AB</textPath></text><path id="v" d="M 200 20 L 200 220"/><text font-size="20"><textPath href="#v">A</textPath></text>`)),
+			"1 0 0 1 22.5 112.5 Tm[<0024>]TJ|1 0 0 1 33.328125 112.5 Tm[<0025>]TJ|0 1 -1 0 150 15 cm|1 0 0 1 0 225 Tm[<0024>]TJ")
+		inks := page(`<g style="color:device-cmyk(0 1 0 0)"><rect width="10" height="10" fill="device-cmyk(0.1 0.2 0.3 0.4)" stroke="device-cmyk(1 0 0 0)"/><rect x="20" width="10" height="10" fill="currentColor"/><rect x="40" width="10" height="10" fill="#ff0000"/></g>`)
+		check("svg b17: device-cmyk() fill and stroke are inks, currentColor takes color's, sRGB stays rg",
+			fmt.Sprint(strings.Contains(inks, "0.1 0.2 0.3 0.4 k\n"), strings.Contains(inks, "1 0 0 0 K\n"), strings.Contains(inks, "0 1 0 0 k\n"), strings.Contains(inks, "0.99609375 0 0 rg\n")),
+			"true true true true")
+		check("svg b17: a focal radius past r draws the shading from the larger circle inward (SVG 2 13.4.2)",
+			fmt.Sprint(strings.Contains(page(`<radialGradient id="g" fr="0.7"><stop offset="0" stop-color="black"/><stop offset="1" stop-color="white"/></radialGradient><rect width="200" height="200" fill="url(#g)"/>`), "/Coords [0.375 0.375 0.525146484375 0.375 0.375 0.375 ]")),
+			"true")
+	}
+
+	// B19 (D1396): feConvolveMatrix, feDiffuseLighting and feSpecularLighting
+	// on the raster island, read from PNG output at 96 dpi.
+	{
+		pixel := func(defs, body string, x, y int) string {
+			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="200"><defs>` + defs + `</defs>` + body + `</svg>`
+			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			img, err := png.Decode(bytes.NewReader(out))
+			if err != nil {
+				return "no png"
+			}
+			r, g, b, a := img.At(x, y).RGBA()
+			return fmt.Sprint(r>>8, " ", g>>8, " ", b>>8, " a", a>>8)
+		}
+		conv := `<filter id="c" x="0" y="0" width="200" height="200" filterUnits="userSpaceOnUse"><feConvolveMatrix order="3" kernelMatrix="0 0 0 0 0 0 0 0 1"/></filter>`
+		rect := `<rect x="20" y="20" width="40" height="40" fill="#0000ff" filter="url(#c)"/>`
+		check("svg b19: feConvolveMatrix's kernel, turned half a turn, moves the content one pixel right and down",
+			fmt.Sprint(pixel(conv, rect, 20, 40), "|", pixel(conv, rect, 21, 40), "|", pixel(conv, rect, 40, 20), "|", pixel(conv, rect, 40, 21)),
+			"0 0 0 a0|0 0 255 a255|0 0 0 a0|0 0 255 a255")
+		diffuse := `<filter id="c" color-interpolation-filters="sRGB"><feDiffuseLighting diffuseConstant="0.5" lighting-color="#ff0000"><feDistantLight elevation="90"/></feDiffuseLighting></filter>`
+		check("svg b19: feDiffuseLighting under an overhead distant light is kd x the light colour, opaque, over the whole subregion",
+			fmt.Sprint(pixel(diffuse, rect, 40, 40), "|", pixel(diffuse, rect, 18, 40)), "128 0 0 a255|128 0 0 a255")
+		slope := `<filter id="c" color-interpolation-filters="sRGB"><feDiffuseLighting surfaceScale="10"><feDistantLight azimuth="0" elevation="0"/></feDiffuseLighting></filter>`
+		check("svg b19: a grazing light lights only the surface's slope that faces it",
+			fmt.Sprint(pixel(slope, rect, 40, 40), "|", pixel(slope, rect, 60, 40)), "0 0 0 a255|254 254 254 a255")
+		spec := `<filter id="c" color-interpolation-filters="sRGB"><feSpecularLighting lighting-color="#00ff00"><fePointLight x="40" y="40" z="1000"/></feSpecularLighting></filter>`
+		check("svg b19: feSpecularLighting under a point light overhead is the light colour, its alpha the largest channel",
+			pixel(spec, rect, 40, 40), "0 255 0 a255")
+	}
+
+
 	// B19: SVG filter graphs (Filter Effects 1 §7-§15). A graph that only
 	// floods, offsets, stacks and clips is vector paint; anything else is the
 	// raster island, sampled at 96 dpi here (scale 1), whose samples are

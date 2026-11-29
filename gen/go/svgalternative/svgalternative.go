@@ -10,6 +10,7 @@ import (
 	"nome/port"
 	"nome/svgasset"
 	"nome/svgdata"
+	"nome/svglink"
 	"nome/tagged"
 )
 
@@ -55,7 +56,8 @@ func slLabel(asset *port.Cells, label *port.Cells) int32 {
 	return port.CellsLen(label)
 }
 
-func SlPrepare(pictures [][]byte, prepared *port.Cells) int32 {
+func SlPrepare(pictures [][]byte, prepared *port.Cells, links *port.Cells) int32 {
+	linksV := links.V
 	var end int32 = port.CellsLen(prepared)
 	var metadata *port.Cells = port.NewCells()
 	var seen *port.Cells = port.NewCells()
@@ -93,6 +95,17 @@ func SlPrepare(pictures [][]byte, prepared *port.Cells) int32 {
 			}
 		}
 		at = at + 8 + count
+	}
+	var r int32 = 0
+	for (r + 6) < int32(len(linksV)) {
+		if (linksV[r+1] >= 0) && (port.CellsLen(metadata) < 1048576) {
+			port.CellsPush(metadata, svglink.SkRowTag())
+			port.CellsPush(metadata, linksV[r])
+			port.CellsPush(metadata, 6)
+			port.CellsPush(metadata, linksV[r+1])
+			svgasset.SaCopy(links, r+2, 5, metadata)
+		}
+		r += 7
 	}
 	imagemeta.ImClose(prepared, imagemeta.ImSvgAltMagic(), metadata)
 	return 1

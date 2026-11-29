@@ -350,15 +350,20 @@ public final class Svggradient {
             int distance = Lu.luHypot(nome.Port.cellsAt(out, 2) - nome.Port.cellsAt(out, 5), nome.Port.cellsAt(out, 3) - nome.Port.cellsAt(out, 6));
             int radius = nome.Port.cellsAt(out, 7);
             int inner = nome.Port.cellsAt(out, 4);
+            // B17 (D1396): SVG 2 13.4.2 lets the focal circle be the larger (fr > r):
+            // the gradient runs inward from it, as a PDF radial shading with r0 > r1
+            // draws; only a focal point outside a larger end circle moves (SVG 1.1).
+            // Equal radii about one centre have no gradient between them: the
+            // focal circle keeps a layout unit inside, as before.
             if (inner < 0) {
                 inner = 0;
             }
-            if (inner >= radius) {
+            if (inner == radius) {
                 inner = radius - 1;
             }
             nome.Port.cellsSet(out, 4, inner);
             int limit = radius - inner;
-            if ((distance > 0) && (distance >= limit)) {
+            if ((limit > 0) && ((distance > 0) && (distance >= limit))) {
                 nome.Port.cellsSet(out, 2, nome.Port.cellsAt(out, 5) + Vectorpath.vpDiv(((long) dx) * ((long) (limit - 1)), (long) distance));
                 nome.Port.cellsSet(out, 3, nome.Port.cellsAt(out, 6) + Vectorpath.vpDiv(((long) dy) * ((long) (limit - 1)), (long) distance));
             }

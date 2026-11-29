@@ -172,9 +172,14 @@
       (let [^I32 dx (- (cells-at out 2) (cells-at out 5)) ^I32 dy (- (cells-at out 3) (cells-at out 6))
             ^I32 distance (lu-hypot (- (cells-at out 2) (cells-at out 5)) (- (cells-at out 3) (cells-at out 6)))
             ^I32 radius (cells-at out 7) ^:mut ^I32 inner (cells-at out 4)]
-        (if (< inner 0) (set inner 0)) (if (>= inner radius) (set inner (- radius 1))) (cells-set out 4 inner)
+        (comment "B17 (D1396): SVG 2 13.4.2 lets the focal circle be the larger (fr > r):")
+        (comment "the gradient runs inward from it, as a PDF radial shading with r0 > r1")
+        (comment "draws; only a focal point outside a larger end circle moves (SVG 1.1).")
+        (comment "Equal radii about one centre have no gradient between them: the")
+        (comment "focal circle keeps a layout unit inside, as before.")
+        (if (< inner 0) (set inner 0)) (if (== inner radius) (set inner (- radius 1))) (cells-set out 4 inner)
         (let [^I32 limit (- radius inner)]
-          (if (and (> distance 0) (>= distance limit))
+          (if (and (> limit 0) (and (> distance 0) (>= distance limit)))
             (do (cells-set out 2 (+ (cells-at out 5) (vp-div (* (i64 dx) (i64 (- limit 1))) (i64 distance))))
                 (cells-set out 3 (+ (cells-at out 6) (vp-div (* (i64 dy) (i64 (- limit 1))) (i64 distance)))))))))
     (if (== user 0)

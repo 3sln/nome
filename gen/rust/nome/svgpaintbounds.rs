@@ -52,7 +52,7 @@ pub(crate) fn sb_union(matrix: &mut crate::port::Cells, bounds: &mut crate::port
 }
 pub(crate) fn sb_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, tight: i32, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
-    if tight == 1 {
+    if tight >= 1 {
         crate::port::cells_push(out, 134217728);
         crate::port::cells_push(out, 134217728);
         crate::port::cells_push(out, -134217728);
@@ -133,7 +133,7 @@ pub(crate) fn sb_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, tight: i3
             crate::port::cells_push(hint, dl_arg(tape, at, 1));
             crate::port::cells_push(hint, dl_arg(tape, at, 0) + dl_arg(tape, at, 2));
             crate::port::cells_push(hint, dl_arg(tape, at, 1) + dl_arg(tape, at, 3));
-            if dl_len(tape, at) >= 5 {
+            if (dl_len(tape, at) >= 5) && (tight != 2) {
                 let pad: i32 = dl_arg(tape, at, 4);
                 crate::port::cells_set(hint, 0, crate::port::cells_at(hint, 0) - pad);
                 crate::port::cells_set(hint, 1, crate::port::cells_at(hint, 1) - pad);
@@ -206,4 +206,7 @@ pub fn sb_paint_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, mut out: &
 }
 pub fn sb_ink_bounds(tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     return sb_bounds(tape, 0, 0, 1, out);
+}
+pub fn sb_link_bounds(tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return sb_bounds(tape, 0, 0, 2, out);
 }

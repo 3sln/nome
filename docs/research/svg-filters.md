@@ -92,3 +92,27 @@ subregion versus resvg's filter region, whole-pixel offsets on the island
 (feTile after a half-pixel offset), exact vector offsets versus resvg's snapped
 ones, stitched turbulence in Q16, and the 1.5 px frame's antialiasing that B17
 already recorded.
+
+## D1396: convolution, lighting, sub-pixel offsets
+
+feConvolveMatrix (§9.9), feDiffuseLighting and feSpecularLighting (§9.12,
+§9.19) with feDistantLight, fePointLight and feSpotLight run on the island
+(types 14-16). Lighting is integer-only: §9.12's Sobel normals (the edge
+kernels are the interior one with the missing neighbour dropped, factor
+2/(weights x span), which reproduces every row of the spec's table), unit
+vectors in Q16 through an integer square root after scaling the largest
+component to 2^20, powers through `po-pow`. Light positions in primitiveUnits
+become 1/1024 px at resolve time (z under objectBoundingBox by the box's
+normalised diagonal) and island pixels at evaluation (x dpi x 2/3 for Q16).
+feOffset (and feDropShadow's offset) no longer rounds to whole island pixels:
+a fractional offset samples bilinearly.
+
+A Go-only sweep of resvg's lighting, light-source, convolve, offset and tile
+directories (118 cases): every feDiffuseLighting case matches, and all but
+four lighting/light-source cases (resvg reads objectBoundingBox light
+positions as user units, and treats specularExponent outside 1-128
+differently). No feConvolveMatrix case matches, and not for the convolution:
+each fills the filtered element with a `<pattern>`, whose resolved Form
+(op 31) the island cannot rasterise, so the element keeps its unfiltered
+paint; the same graphs over a plain fill match. Twenty lighting and two
+radial `fr` cases joined `bb resvg`.

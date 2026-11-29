@@ -1,0 +1,11 @@
+small40     before min/median 0.960/0.992  after 0.978/1.026 s
+book12      before min/median 0.617/0.630  after 0.617/0.637 s
+svgheavy40  before min/median 0.289/0.297  after 0.584/0.601 s
+
+Child CPU seconds (user+sys), five interleaved rounds, Go driver main bab1a882 (before) vs this change
+(after): 40 small documents (bench/path10x/smalldoc.py 0-39), book12 (kin/scripts/benchbook.py 12),
+and one A4 document of 40 inline SVGs, each with a linked rounded rect under a point-lit
+feDiffuseLighting graph, a device-cmyk() circle under a 3x3 feConvolveMatrix, a textPath along a
+quadratic curve and a textLength run with a superscript. Before, the two primitives were transparent
+black and the text features absent: the difference is the new island work, about 7 ms an SVG. Small
+documents and the book do not reach the changed code (their medians differ within the run's noise).

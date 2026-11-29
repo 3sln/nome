@@ -6,9 +6,23 @@ package nome;
 
 public final class Svgstyle {
     public static int ssStride() {
-        return 65;
+        return 69;
     }
     public static int ssProp(int i) {
+        // B17 (D1396): the device-cmyk() inks of fill, stroke and color
+        // (css-color-5 §6, `nome.cmyk`'s space id) and baseline-shift.
+        if (i == 65) {
+            return Svgdata.snFill();
+        }
+        if (i == 66) {
+            return Svgdata.snStroke();
+        }
+        if (i == 67) {
+            return Svgdata.snColor();
+        }
+        if (i == 68) {
+            return Svgdata.snBaselineShift();
+        }
         // B19: filter primitive properties (Filter Effects 1 §11, 15).
         if (i == 61) {
             return Svgdata.snFloodColor();
@@ -223,6 +237,9 @@ public final class Svgstyle {
         if (p == 64) {
             return 1;
         }
+        if ((p >= 65) && (p <= 67)) {
+            return 1;
+        }
         if (p >= 59) {
             return 0;
         }
@@ -331,6 +348,35 @@ public final class Svgstyle {
         }
         return code;
     }
+    public static int ssShiftSub() {
+        return 2147483600;
+    }
+    public static int ssShiftSuper() {
+        return 2147483601;
+    }
+    public static int ssShiftPercentBase() {
+        return 1073741824;
+    }
+    public static int ssShiftLength(int v) {
+        if (v > 268435455) {
+            return 268435455;
+        }
+        if (v < -268435455) {
+            return -268435455;
+        }
+        return v;
+    }
+    public static int ssShiftPercent(int q16) {
+        // A percentage `q16` (Q16 of the number before %) as its marked form.
+        int fraction = Vectorpath.vpDiv((long) q16, (long) 100);
+        if (fraction > 268435455) {
+            return ssShiftPercentBase() + 268435455;
+        }
+        if (fraction < -268435455) {
+            return ssShiftPercentBase() - 268435455;
+        }
+        return ssShiftPercentBase() + fraction;
+    }
     public static int ssDecode(byte[] b, int p, int parent, nome.Port.Cells dash) {
         // One scalar or a dash sequence. vp-error is invalid, never paint.
         if (ssWord(b, Svgdata.snInherit()) == 1) {
@@ -389,6 +435,49 @@ public final class Svgstyle {
                 return 1;
             }
             return Vectorpath.vpError();
+        }
+        // B17 (D1396): an ink is a device-cmyk() colour's space id, nought for
+        // any other paint; currentColor is `color`'s, read where it is used.
+        if ((p >= 65) && (p <= 67)) {
+            if (ssWord(b, Svgdata.snCurrentColor()) == 1) {
+                if (p == 67) {
+                    return parent;
+                }
+                return ssCurrent();
+            }
+            nome.Port.Cells inkTokens = nome.Port.newCells();
+            nome.Port.Cells inkRgba = nome.Port.newCells();
+            Csstokens.cssTokenize(inkTokens, b);
+            if (Paintcolor.pcParse(inkRgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, inkTokens) != Cssvalues.ckRgba()) {
+                return 0;
+            }
+            return Cmyk.cyOfCells(inkRgba, 0);
+        }
+        // baseline-shift (SVG 1.1 §10.9.2, css-inline-3 §4.4): sub and super are
+        // markers `st-shift` resolves from the font, a length or a percentage of
+        // the font size a raise in path units; baseline is nought.
+        if (p == 68) {
+            if (ssWord(b, Svgdata.snBaseline()) == 1) {
+                return 0;
+            }
+            if (ssWord(b, Svgdata.snSub()) == 1) {
+                return ssShiftSub();
+            }
+            if (ssWord(b, Svgdata.snSuper()) == 1) {
+                return ssShiftSuper();
+            }
+            nome.Port.Cells shiftCursor = nome.Port.newCells();
+            nome.Port.cellsPush(shiftCursor, 0);
+            int n = Svgpath.spNumber(b, shiftCursor, 65536, 0);
+            int end = Svgparse.svGap(b, nome.Port.cellsAt(shiftCursor, 0));
+            if ((n != Vectorpath.vpError()) && (((end + 1) == nome.Port.blobLen(b)) && (nome.Port.blobU8(b, end) == 37))) {
+                return ssShiftPercent(n);
+            }
+            int length = Svgparse.svLength(b, 1024, Vectorpath.vpError());
+            if (length == Vectorpath.vpError()) {
+                return Vectorpath.vpError();
+            }
+            return ssShiftLength(length);
         }
         if (p == 56) {
             int mode = Imagerender.irMode(b, 0, nome.Port.blobLen(b));

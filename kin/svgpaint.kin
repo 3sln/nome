@@ -22,8 +22,9 @@
                                   sn-x sn-y sn-cx sn-cy sn-r sn-rx sn-ry sn-x1 sn-y1 sn-x2 sn-y2 sn-width sn-height sn-d sn-points sn-transform]]
             [nome.svgasset :refer [sa-unpack sa-copy sa-source-size]]
             [nome.svgstyle :refer [ss-build ss-compute ss-current ss-decode ss-stride ss-resolved-dashes ss-length ss-source-compute]]
-            [nome.svgref :refer [sf-context sf-edge sf-source sf-variant]]
-            [nome.svgpaintbounds :refer [sb-paint-bounds]]
+            [nome.svgref :refer [sf-context sf-edge sf-source sf-variant sf-href]]
+            [nome.svgpaintbounds :refer [sb-paint-bounds sb-link-bounds]]
+            [nome.svglink :refer [sk-ordinal sk-put sk-inert]]
             [nome.svgparse :refer [sv-viewbox sv-length sv-attr-length sv-numbers sv-diagonal sv-viewport sv-viewport-fit sv-aspect sv-matrix sv-transform]]
             [nome.background :refer [bg-size bg-auto bg-length]]
             [nome.svgpath :refer [sp-prefix sp-marker-path]]
@@ -535,6 +536,13 @@
             (cells-push out x) (cells-push out y) (set k (+ k 2))))
         (set at (+ at (+ 2 n))))))
   (return 1))
+;; B17 (D1396): a fill's or stroke's device-cmyk() ink (`nome.cmyk`'s space id,
+;; nought for sRGB): currentColor's is `color`'s (slot 67).
+(defn ^I32 sg-ink [^Cells computed ^I32 slot]
+  (if (<= (cells-len computed) 67) (return 0))
+  (let [^I32 ink (cells-at computed slot)]
+    (if (== ink (ss-current)) (return (cells-at computed 67)))
+    (return ink)))
 (defn ^I32 sg-server [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 key]
   (let [^I32 target (pn-key nodes attrs text styles values key)]
     (if (< target 0) (return 0))
@@ -597,11 +605,15 @@
       (if (== (cells-at computed 11) 0)
         (if (== (sg-resource-geometry active styles values nodes attrs text el vw vh tolerance path) 1)
           (if (> (cells-len path) 0)
-            (let [^:mut ^I32 fill (cells-at computed 1) ^:mut ^I32 stroke (cells-at computed 2)]
+            (let [^:mut ^I32 fill (cells-at computed 1) ^:mut ^I32 stroke (cells-at computed 2)
+                  ^:mut ^I32 fill-ink (sg-ink computed 65) ^:mut ^I32 stroke-ink (sg-ink computed 66)]
               (if (== fill (ss-current)) (set fill (cells-at computed 0)))
               (if (== stroke (ss-current)) (set stroke (cells-at computed 0)))
               (if (> fill 0) (if (== (sg-server nodes attrs text styles values fill) 0) (set fill (sg-fallback styles values fill (cells-at computed 0)))))
               (if (> stroke 0) (if (== (sg-server nodes attrs text styles values stroke) 0) (set stroke (sg-fallback styles values stroke (cells-at computed 0)))))
+              (comment "A mask's paint is read as luminance (`sm-gray-range` rewrites the")
+              (comment "word, not the space): no ink there.")
+              (if (== (sg-mask-context active) 1) (do (set fill-ink 0) (set stroke-ink 0)))
               (comment "B17, SVG 2 13.8 paint-order: fill 1, stroke 2, markers 3, as decimal places.")
               (let [^I32 order (cells-at computed 58) ^:mut ^I32 step 0]
                (while (< step 3)
@@ -618,7 +630,7 @@
                             (cells-push tape (cells-at computed 4)) (cells-push tape (cells-len path))
                             (sa-copy path 0 (cells-len path) tape) (sa-copy gradient 0 (cells-len gradient) tape))
                         (sg-pattern faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values fill vw vh (new-cells) path computed dash total (cells-at computed 4) depth tape)))
-                    (if (!= fill 0) (dl-put-curve tape (cells-at computed 4) 0 fill path)))
+                    (if (!= fill 0) (dl-put-curve tape (cells-at computed 4) fill-ink fill path)))
                   (sg-alpha-close tape (sg-paint-alpha computed 24))))
                  (if (== which 2)
                   (do
@@ -642,10 +654,10 @@
                                 (let [^Cells inverse (new-cells) ^Cells mapped (new-cells)]
                                   (if (and (== (sg-invert total inverse) 1) (== (sg-map-path total path mapped) 1))
                                     (do (dl-put-transform tape inverse)
-                                        (dl-put-stroke tape 0 stroke (cells-at computed 3) (cells-at computed 5) (cells-at computed 6) (cells-at computed 7)
+                                        (dl-put-stroke tape stroke-ink stroke (cells-at computed 3) (cells-at computed 5) (cells-at computed 6) (cells-at computed 7)
                                           (vp-dash-phase (cells-at computed 9) period) dash mapped)
                                         (dl-put-untransform tape))))
-                                (dl-put-stroke tape 0 stroke (cells-at computed 3) (cells-at computed 5) (cells-at computed 6) (cells-at computed 7)
+                                (dl-put-stroke tape stroke-ink stroke (cells-at computed 3) (cells-at computed 5) (cells-at computed 6) (cells-at computed 7)
                                 (vp-dash-phase (cells-at computed 9) period) dash path))))) (sg-alpha-close tape (sg-paint-alpha computed 25))))))
                  (if (== which 3)
                   (if (== (sg-markers faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el vw vh path computed total depth tape) 0) (return 0)))
@@ -738,6 +750,19 @@
   (cells-push out (vp-div (i64 vw) (i64 16))) (cells-push out (vp-div (i64 vh) (i64 16)))
   (cells-push out mode) (cells-push out (cells-len mask))
   (sa-copy mask 0 (cells-len mask) out) (sa-copy clipped 0 (cells-len clipped) out)) (return 1))
+;; B17 (D1396): an `<a>` with an href, drawn by the main walk (`active` holds
+;; only the sentinel and the root: no instance, pattern, marker or mask),
+;; marks the box of its drawn content for `nome.svglink`.
+(defn ^I32 sg-link [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^Cells active ^Cells effect ^:mut ^Cells tape]
+  (if (!= (cells-len active) 4) (return 0))
+  (if (== (sg-name nodes text el (sn-a)) 0) (return 0))
+  (let [^Bytes href (new-bytes)]
+    (sf-href nodes attrs text el href)
+    (if (== (bytes-len href) 0) (return 0)))
+  (let [^I32 ordinal (sk-ordinal nodes text (cells-at active 3) el) ^Cells bounds (new-cells)]
+    (if (< ordinal 0) (return 0))
+    (if (== (sb-link-bounds effect bounds) 0) (return 0))
+    (return (sk-put tape bounds ordinal))))
 (defn ^I32 sg-walk [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh ^Cells parent ^Cells matrix ^I32 depth ^:mut ^Cells tape]
   (lk-check (lk-tree-depth) (i64 depth))
   (if (> (cells-len tape) 1048576) (return 0))
@@ -750,8 +775,8 @@
     (let [^:mut ^I32 paint-slot 1]
      (while (<= paint-slot 2)
       (let [^I32 paint-key (cells-at computed paint-slot)]
-       (if (== paint-key 2147483645) (cells-set computed paint-slot (cells-at computed 48)))
-       (if (== paint-key 2147483644) (cells-set computed paint-slot (cells-at computed 49)))
+       (if (== paint-key 2147483645) (do (cells-set computed paint-slot (cells-at computed 48)) (cells-set computed (+ paint-slot 64) 0)))
+       (if (== paint-key 2147483644) (do (cells-set computed paint-slot (cells-at computed 49)) (cells-set computed (+ paint-slot 64) 0)))
        (set paint-slot (+ paint-slot 1)))))
     (if (== (cells-at computed 10) 1) (return 1))
     (sd-attr nodes attrs text el (sn-transform) 0 transform)
@@ -774,6 +799,7 @@
         (sa-copy content 0 (cells-len content) effect)
         (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el computed vw vh tolerance depth content effect) 0) (return 0)))
       (dl-put-transform tape local)
+      (sg-link nodes attrs text el active effect tape)
       (if (== (sg-group-needed computed) 1) (dl-put-group tape (sg-group-param computed)))
       (if (> (cells-at computed 56) 0) (ir-push tape (cells-at computed 56)))
       (sa-copy effect 0 (cells-len effect) tape)
@@ -817,6 +843,7 @@
       (if (> (cells-at computed 56) 0) (ir-pop tape))
       (if (== (sg-group-needed computed) 1) (dl-put-ungroup tape)))
     (dl-put-untransform tape) (if (> (bytes-len transform) 0) (dl-put-untransform tape)) (if (== clipped 1) (dl-put-unclip tape))
+    (if (!= mode 1) (sk-inert tape))
     (sg-isolate-image tape mode)) (return 1))
 
 (defn ^:pub ^I32 sg-paint-text [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^I32 width ^I32 height ^:mut ^Cells tape]

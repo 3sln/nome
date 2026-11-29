@@ -63,7 +63,7 @@ func sbUnion(matrix *port.Cells, bounds *port.Cells, out *port.Cells) int32 {
 func sbBounds(tape *port.Cells, w int32, h int32, tight int32, out *port.Cells) int32 {
 	tapeV := tape.V
 	port.CellsDrop(out, 0)
-	if tight == 1 {
+	if tight >= 1 {
 		port.CellsPush(out, 134217728)
 		port.CellsPush(out, 134217728)
 		port.CellsPush(out, -134217728)
@@ -144,7 +144,7 @@ func sbBounds(tape *port.Cells, w int32, h int32, tight int32, out *port.Cells) 
 			port.CellsPush(hint, displaylist.DlArg(tape, at, 1))
 			port.CellsPush(hint, displaylist.DlArg(tape, at, 0)+displaylist.DlArg(tape, at, 2))
 			port.CellsPush(hint, displaylist.DlArg(tape, at, 1)+displaylist.DlArg(tape, at, 3))
-			if displaylist.DlLen(tape, at) >= 5 {
+			if (displaylist.DlLen(tape, at) >= 5) && (tight != 2) {
 				var pad int32 = displaylist.DlArg(tape, at, 4)
 				port.CellsSet(hint, 0, port.CellsAt(hint, 0)-pad)
 				port.CellsSet(hint, 1, port.CellsAt(hint, 1)-pad)
@@ -219,4 +219,8 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 
 func SbInkBounds(tape *port.Cells, out *port.Cells) int32 {
 	return sbBounds(tape, 0, 0, 1, out)
+}
+
+func SbLinkBounds(tape *port.Cells, out *port.Cells) int32 {
+	return sbBounds(tape, 0, 0, 2, out)
 }

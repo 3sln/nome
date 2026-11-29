@@ -7,6 +7,7 @@
            [nome.imagemeta :refer [im-prefix im-close im-svg-alt-magic]]
            [nome.dlbuild :refer [im-id]]
            [nome.tagged :refer [st-owner st-svg-alt]]
+           [nome.svglink :refer [sk-row-tag]]
            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
 (defn ^I32 sl-label [^Cells asset ^:mut ^Cells label]
  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells t (new-cells) ^Bytes role (new-bytes) ^Bytes hidden (new-bytes)
@@ -31,7 +32,10 @@
            (set text-node (node-at n text-node (nf-next)))))))
     (set child (node-at n child (nf-next)))))
   (return (cells-len label))))
-(defn ^:pub ^I32 sl-prepare [^Blobs pictures ^:mut ^Cells prepared]
+;; B17 (D1396): AND THE INLINE SVGs' LINK ROWS share the table, as records
+;; whose key is `sk-row-tag` (no picture id is negative but -1, the absent one):
+;; page, six cells (box, ordinal, x, y, w, h), so `sl-apply` steps over them.
+(defn ^:pub ^I32 sl-prepare [^Blobs pictures ^:mut ^Cells prepared ^Cells links]
  (let [^I32 end (cells-len prepared) ^Cells metadata (new-cells) ^Cells seen (new-cells) ^:mut ^I32 at 0]
   (while (< (+ at 7) end)
    (let [^I32 id (cells-at prepared at) ^I32 count (cells-at prepared (+ at 3)) ^:mut ^I32 i 0 ^:mut ^I32 known 0]
@@ -47,6 +51,12 @@
           (cells-push metadata id) (cells-push metadata result) (cells-push metadata (cells-len label))
           (sa-copy label 0 (cells-len label) metadata)))))))
     (set at (+ at 8 count))))
+  (let [^:mut ^I32 r 0]
+    (while (< (+ r 6) (cells-len links))
+      (do (if (and (>= (cells-at links (+ r 1)) 0) (< (cells-len metadata) 1048576))
+            (do (cells-push metadata (sk-row-tag)) (cells-push metadata (cells-at links r)) (cells-push metadata 6)
+                (cells-push metadata (cells-at links (+ r 1))) (sa-copy links (+ r 2) 5 metadata)))
+          (set r (+ r 7)))))
   (im-close prepared (im-svg-alt-magic) metadata)) (return 1))
 (defn ^:pub ^I32 sl-apply [^Cells prepared ^Cells images ^:mut ^Cells tags]
  (if (== (cells-len tags) 0) (return 0))

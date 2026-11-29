@@ -911,6 +911,28 @@ public static class Tagged {
         StString(@out, tree, nameAt, nameN);
         return 1;
     }
+    internal static int StSvgLinks(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tree) {
+        int i = 0;
+        int made = 0;
+        while (i < Dom.NodeCount(nodes)) {
+            if (Svglink.SkIsA(nodes, text, i) == 1) {
+                int href = Svglink.SkHref(nodes, attrs, text, i);
+                int root = Svglink.SkRoot(nodes, i);
+                if ((href >= 0) && ((Dom.AttrAt(attrs, href, Dom.AfValueSpan()) > 0) && (root >= 0))) {
+                    if (StAt(tree, root, 1) >= 0) {
+                        if (StAt(tree, i, 1) < 0) {
+                            int up = Dom.NodeAt(nodes, i, Dom.NfParent());
+                            int owner = StEnsure(nodes, attrs, text, up, root, tree);
+                            StChild(tree, i, owner, Roles.RoLink());
+                            made += 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return made;
+    }
     public static int StBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tree) {
         nome.Port.CellsDrop(tree, 0);
         if (StEnabled() == 0) {
@@ -1033,6 +1055,7 @@ public static class Tagged {
                 kid -= 1;
             }
         }
+        StSvgLinks(nodes, attrs, text, tree);
         StLogicalOrder(nodes, tree);
         i = 0;
         while (i < nn) {

@@ -355,19 +355,19 @@ pub(crate) fn st_fan_out(fill: i32, mut out: &mut Vec<u8>) -> i32 {
 fn test_svg_same_source_instances_share_their_source_but_charge_its_size() {
     // D1221: a same-source <use> referent is the scope already unpacked and is not copied, but each
     // instance is still charged its source's size, so where the budget falls is unchanged: 1110 instances
-    // charged size + style variant + 256 Ki overhead fit with 840 filler groups and not with 880 (each filler group adds its source cells and six style cells a property;
-    // B17 grew the style record from 58 to 61 cells a node, which moved the edge from 950-1000 to 900-920; B19 grew it to 65, so 840-880)
+    // charged size + style variant + 256 Ki overhead fit with 780 filler groups and not with 880 (each filler group adds its source cells and six style cells a property;
+    // B17 grew the style record from 58 to 61 cells a node, which moved the edge from 950-1000 to 900-920; B19 grew it to 65, so 840-880; D1396 to 69, so 780-880)
     let small: &mut Vec<u8> = &mut Vec::<u8>::new();
     let large: &mut Vec<u8> = &mut Vec::<u8>::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let refused: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    st_fan_out(840, small);
+    st_fan_out(780, small);
     st_fan_out(880, large);
     crate::port::assert_eq(st_draw(&(small)[..], 6400, 6400, tape), 1, "the fan-out fits the budget");
     st_colours(tape, colours);
     crate::port::assert_eq(crate::port::cells_len(colours), 1000, "every shared instance draws its rect");
-    crate::port::assert_eq(st_draw(&(large)[..], 6400, 6400, refused), 0, "forty more groups charged per instance do not fit");
+    crate::port::assert_eq(st_draw(&(large)[..], 6400, 6400, refused), 0, "a hundred more groups charged per instance do not fit");
 }
 #[test]
 fn test_svg_uses_of_alternating_external_sources_bind_each_to_its_own() {

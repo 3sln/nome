@@ -6,6 +6,7 @@ use crate::nome::dom::*;
 use crate::nome::imagemeta::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgdata::*;
+use crate::nome::svglink::*;
 use crate::nome::tagged::*;
 
 pub(crate) fn sl_label(asset: &mut crate::port::Cells, mut label: &mut crate::port::Cells) -> i32 {
@@ -49,7 +50,7 @@ pub(crate) fn sl_label(asset: &mut crate::port::Cells, mut label: &mut crate::po
     }
     return crate::port::cells_len(label);
 }
-pub fn sl_prepare(pictures: &[&[u8]], mut prepared: &mut crate::port::Cells) -> i32 {
+pub fn sl_prepare(pictures: &[&[u8]], mut prepared: &mut crate::port::Cells, links: &mut crate::port::Cells) -> i32 {
     let end: i32 = crate::port::cells_len(prepared);
     let metadata: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -87,6 +88,17 @@ pub fn sl_prepare(pictures: &[&[u8]], mut prepared: &mut crate::port::Cells) -> 
             }
         }
         at = at + 8 + count;
+    }
+    let mut r: i32 = 0;
+    while (r + 6) < crate::port::cells_len(links) {
+        if (crate::port::cells_at(links, r + 1) >= 0) && (crate::port::cells_len(metadata) < 1048576) {
+            crate::port::cells_push(metadata, sk_row_tag());
+            crate::port::cells_push(metadata, crate::port::cells_at(links, r));
+            crate::port::cells_push(metadata, 6);
+            crate::port::cells_push(metadata, crate::port::cells_at(links, r + 1));
+            sa_copy(links, r + 2, 5, metadata);
+        }
+        r += 7;
     }
     im_close(prepared, im_svg_alt_magic(), metadata);
     return 1;

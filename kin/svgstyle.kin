@@ -12,7 +12,8 @@
             [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-drop bytes-len bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
-            [nome.svgdata :refer [sn-flood-color sn-flood-opacity sn-lighting-color sn-color-interpolation-filters sn-paint-order sn-vector-effect sn-transform-origin sn-markers sn-normal sn-non-scaling-stroke sn-filter sn-image-rendering sn-mix-blend-mode sn-isolation sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
+            [nome.cmyk :refer [cy-of-cells]]
+            [nome.svgdata :refer [sn-baseline-shift sn-sub sn-super sn-baseline sn-flood-color sn-flood-opacity sn-lighting-color sn-color-interpolation-filters sn-paint-order sn-vector-effect sn-transform-origin sn-markers sn-normal sn-non-scaling-stroke sn-filter sn-image-rendering sn-mix-blend-mode sn-isolation sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
             [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
@@ -21,8 +22,14 @@
             [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-prop df-value df-value-end df-next df-important]]
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defn ^:pub ^I32 ss-stride [] (return 65))
+(defn ^:pub ^I32 ss-stride [] (return 69))
 (defn ^:pub ^I32 ss-prop [^I32 i]
+  (comment "B17 (D1396): the device-cmyk() inks of fill, stroke and color")
+  (comment "(css-color-5 §6, `nome.cmyk`'s space id) and baseline-shift.")
+  (if (== i 65) (return (sn-fill)))
+  (if (== i 66) (return (sn-stroke)))
+  (if (== i 67) (return (sn-color)))
+  (if (== i 68) (return (sn-baseline-shift)))
   (comment "B19: filter primitive properties (Filter Effects 1 §11, 15).")
   (if (== i 61) (return (sn-flood-color)))
   (if (== i 62) (return (sn-flood-opacity)))
@@ -93,6 +100,7 @@
   (if (== p 8) (return -1)) (return 0))
 (defn ^I32 ss-inherited [^I32 p]
   (if (== p 64) (return 1))
+  (if (and (>= p 65) (<= p 67)) (return 1))
   (if (>= p 59) (return 0))
   (if (== p 57) (return 0))
   (if (and (>= p 54) (<= p 55)) (return 0))
@@ -138,6 +146,21 @@
         (if (== (rem (quot seen bit) 2) 0) (do (set code (+ (* code 10) k)) (set seen (+ seen bit))))
         (set k (+ k 1))))
     (return code)))
+;; B17 (D1396): A BASELINE SHIFT IS RESOLVED AGAINST THE FONT SIZE AT LAYOUT
+;; (`nome.svgtext`), so the record keeps its kind: a length raises by itself
+;; (|v| < 2^28, path units), a percentage is 2^28 apart (Q16 of a hundredth
+;; is kept as v/100 Q16 of the size), and sub and super are two markers.
+(defn ^:pub ^I32 ss-shift-sub [] (return 2147483600))
+(defn ^:pub ^I32 ss-shift-super [] (return 2147483601))
+(defn ^:pub ^I32 ss-shift-percent-base [] (return 1073741824))
+(defn ^I32 ss-shift-length [^I32 v]
+  (if (> v 268435455) (return 268435455)) (if (< v -268435455) (return -268435455)) (return v))
+(defn ^I32 ss-shift-percent [^I32 q16]
+  (comment "A percentage `q16` (Q16 of the number before %) as its marked form.")
+  (let [^I32 fraction (vp-div (i64 q16) (i64 100))]
+    (if (> fraction 268435455) (return (+ (ss-shift-percent-base) 268435455)))
+    (if (< fraction -268435455) (return (- (ss-shift-percent-base) 268435455)))
+    (return (+ (ss-shift-percent-base) fraction))))
 (declarefn ss-decode)
 (defn ^:pub ^I32 ss-decode [^Blob b ^I32 p ^I32 parent ^:mut ^Cells dash]
   (comment "One scalar or a dash sequence. vp-error is invalid, never paint.")
@@ -159,6 +182,29 @@
   (if (== p 64)
     (do (if (== (ss-word b (sn-s-rgb)) 1) (return 0))
         (if (or (== (ss-word b (sn-linear-rgb)) 1) (== (ss-word b (sn-auto)) 1)) (return 1)) (return (vp-error))))
+  (comment "B17 (D1396): an ink is a device-cmyk() colour's space id, nought for")
+  (comment "any other paint; currentColor is `color`'s, read where it is used.")
+  (if (and (>= p 65) (<= p 67))
+    (do (if (== (ss-word b (sn-current-color)) 1) (do (if (== p 67) (return parent)) (return (ss-current))))
+        (let [^Cells ink-tokens (new-cells) ^Cells ink-rgba (new-cells)]
+          (css-tokenize ink-tokens b)
+          (if (!= (pc-parse ink-rgba (new-cells) (new-cells) (new-cells) (new-cells) b ink-tokens) (ck-rgba)) (return 0))
+          (return (cy-of-cells ink-rgba 0)))))
+  (comment "baseline-shift (SVG 1.1 §10.9.2, css-inline-3 §4.4): sub and super are")
+  (comment "markers `st-shift` resolves from the font, a length or a percentage of")
+  (comment "the font size a raise in path units; baseline is nought.")
+  (if (== p 68)
+    (do (if (== (ss-word b (sn-baseline)) 1) (return 0))
+        (if (== (ss-word b (sn-sub)) 1) (return (ss-shift-sub)))
+        (if (== (ss-word b (sn-super)) 1) (return (ss-shift-super)))
+        (let [^Cells shift-cursor (new-cells)]
+          (cells-push shift-cursor 0)
+          (let [^I32 n (sp-number b shift-cursor 65536 0) ^I32 end (sv-gap b (cells-at shift-cursor 0))]
+            (if (and (!= n (vp-error)) (and (== (+ end 1) (blob-len b)) (== (blob-u8 b end) 37)))
+              (return (ss-shift-percent n)))))
+        (let [^I32 length (sv-length b 1024 (vp-error))]
+          (if (== length (vp-error)) (return (vp-error)))
+          (return (ss-shift-length length)))))
   (if (== p 56) (let [^I32 mode (ir-mode b 0 (blob-len b))] (if (< mode 0) (return (vp-error))) (if (and (== mode 0) (> parent 0)) (return 3)) (return mode)))
   (if (or (== p 54) (== p 55))
     (let [^:mut ^I32 mode (bv-mode b 0 (blob-len b))]

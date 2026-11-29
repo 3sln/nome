@@ -52,7 +52,7 @@ public final class Svgpaintbounds {
     }
     public static int sbBounds(nome.Port.Cells tape, int w, int h, int tight, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
-        if (tight == 1) {
+        if (tight >= 1) {
             nome.Port.cellsPush(out, 134217728);
             nome.Port.cellsPush(out, 134217728);
             nome.Port.cellsPush(out, -134217728);
@@ -133,7 +133,7 @@ public final class Svgpaintbounds {
                 nome.Port.cellsPush(hint, Displaylist.dlArg(tape, at, 1));
                 nome.Port.cellsPush(hint, Displaylist.dlArg(tape, at, 0) + Displaylist.dlArg(tape, at, 2));
                 nome.Port.cellsPush(hint, Displaylist.dlArg(tape, at, 1) + Displaylist.dlArg(tape, at, 3));
-                if (Displaylist.dlLen(tape, at) >= 5) {
+                if ((Displaylist.dlLen(tape, at) >= 5) && (tight != 2)) {
                     int pad = Displaylist.dlArg(tape, at, 4);
                     nome.Port.cellsSet(hint, 0, nome.Port.cellsAt(hint, 0) - pad);
                     nome.Port.cellsSet(hint, 1, nome.Port.cellsAt(hint, 1) - pad);
@@ -206,5 +206,8 @@ public final class Svgpaintbounds {
     }
     public static int sbInkBounds(nome.Port.Cells tape, nome.Port.Cells out) {
         return sbBounds(tape, 0, 0, 1, out);
+    }
+    public static int sbLinkBounds(nome.Port.Cells tape, nome.Port.Cells out) {
+        return sbBounds(tape, 0, 0, 2, out);
     }
 }

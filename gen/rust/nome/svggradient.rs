@@ -355,15 +355,20 @@ pub fn gr_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
         let distance: i32 = lu_hypot(crate::port::cells_at(out, 2) - crate::port::cells_at(out, 5), crate::port::cells_at(out, 3) - crate::port::cells_at(out, 6));
         let radius: i32 = crate::port::cells_at(out, 7);
         let mut inner: i32 = crate::port::cells_at(out, 4);
+        // B17 (D1396): SVG 2 13.4.2 lets the focal circle be the larger (fr > r):
+        // the gradient runs inward from it, as a PDF radial shading with r0 > r1
+        // draws; only a focal point outside a larger end circle moves (SVG 1.1).
+        // Equal radii about one centre have no gradient between them: the
+        // focal circle keeps a layout unit inside, as before.
         if inner < 0 {
             inner = 0;
         }
-        if inner >= radius {
+        if inner == radius {
             inner = radius - 1;
         }
         crate::port::cells_set(out, 4, inner);
         let limit: i32 = radius - inner;
-        if (distance > 0) && (distance >= limit) {
+        if (limit > 0) && ((distance > 0) && (distance >= limit)) {
             crate::port::cells_set(out, 2, crate::port::cells_at(out, 5) + vp_div((dx as i64) * ((limit - 1) as i64), distance as i64));
             crate::port::cells_set(out, 3, crate::port::cells_at(out, 6) + vp_div((dy as i64) * ((limit - 1) as i64), distance as i64));
         }

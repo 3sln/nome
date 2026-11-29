@@ -911,6 +911,28 @@ public final class Tagged {
         stString(out, tree, nameAt, nameN);
         return 1;
     }
+    public static int stSvgLinks(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tree) {
+        int i = 0;
+        int made = 0;
+        while (i < Dom.nodeCount(nodes)) {
+            if (Svglink.skIsA(nodes, text, i) == 1) {
+                int href = Svglink.skHref(nodes, attrs, text, i);
+                int root = Svglink.skRoot(nodes, i);
+                if ((href >= 0) && ((Dom.attrAt(attrs, href, Dom.afValueSpan()) > 0) && (root >= 0))) {
+                    if (stAt(tree, root, 1) >= 0) {
+                        if (stAt(tree, i, 1) < 0) {
+                            int up = Dom.nodeAt(nodes, i, Dom.nfParent());
+                            int owner = stEnsure(nodes, attrs, text, up, root, tree);
+                            stChild(tree, i, owner, Roles.roLink());
+                            made += 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return made;
+    }
     public static int stBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tree) {
         nome.Port.cellsDrop(tree, 0);
         if (stEnabled() == 0) {
@@ -1033,6 +1055,7 @@ public final class Tagged {
                 kid -= 1;
             }
         }
+        stSvgLinks(nodes, attrs, text, tree);
         stLogicalOrder(nodes, tree);
         i = 0;
         while (i < nn) {

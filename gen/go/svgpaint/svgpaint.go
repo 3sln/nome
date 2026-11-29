@@ -18,6 +18,7 @@ import (
 	"nome/svgdata"
 	"nome/svgfilter"
 	"nome/svggradient"
+	"nome/svglink"
 	"nome/svgmarker"
 	"nome/svgmask"
 	"nome/svgpaintbounds"
@@ -1089,6 +1090,18 @@ func sgMapPath(m *port.Cells, path *port.Cells, out *port.Cells) int32 {
 	return 1
 }
 
+func sgInk(computed *port.Cells, slot int32) int32 {
+	computedV := computed.V
+	if int32(len(computedV)) <= 67 {
+		return 0
+	}
+	var ink int32 = computedV[slot]
+	if ink == svgstyle.SsCurrent() {
+		return computedV[67]
+	}
+	return ink
+}
+
 func sgServer(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, key int32) int32 {
 	var target int32 = svgpattern.PnKey(nodes, attrs, text, styles, values, key)
 	if target < 0 {
@@ -1225,6 +1238,8 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 			if port.CellsLen(path) > 0 {
 				var fill int32 = port.CellsAt(computed, 1)
 				var stroke int32 = port.CellsAt(computed, 2)
+				var fillInk int32 = sgInk(computed, 65)
+				var strokeInk int32 = sgInk(computed, 66)
 				if fill == svgstyle.SsCurrent() {
 					fill = port.CellsAt(computed, 0)
 				}
@@ -1240,6 +1255,12 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 					if sgServer(nodes, attrs, text, styles, values, stroke) == 0 {
 						stroke = sgFallback(styles, values, stroke, port.CellsAt(computed, 0))
 					}
+				}
+				// A mask's paint is read as luminance (`sm-gray-range` rewrites the
+				// word, not the space): no ink there.
+				if sgMaskContext(active) == 1 {
+					fillInk = 0
+					strokeInk = 0
 				}
 				// B17, SVG 2 13.8 paint-order: fill 1, stroke 2, markers 3, as decimal places.
 				var order int32 = port.CellsAt(computed, 58)
@@ -1267,7 +1288,7 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 								sgPattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, fill, vw, vh, port.NewCells(), path, computed, dash, total, port.CellsAt(computed, 4), depth, tape)
 							}
 						} else if fill != 0 {
-							displaylist.DlPutCurve(tape, port.CellsAt(computed, 4), 0, fill, path)
+							displaylist.DlPutCurve(tape, port.CellsAt(computed, 4), fillInk, fill, path)
 						}
 						sgAlphaClose(tape, sgPaintAlpha(computed, 24))
 					}
@@ -1301,11 +1322,11 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 									var mapped *port.Cells = port.NewCells()
 									if (sgInvert(total, inverse) == 1) && (sgMapPath(total, path, mapped) == 1) {
 										displaylist.DlPutTransform(tape, inverse)
-										displaylist.DlPutStroke(tape, 0, stroke, port.CellsAt(computed, 3), port.CellsAt(computed, 5), port.CellsAt(computed, 6), port.CellsAt(computed, 7), vectorpath.VpDashPhase(port.CellsAt(computed, 9), period), dash, mapped)
+										displaylist.DlPutStroke(tape, strokeInk, stroke, port.CellsAt(computed, 3), port.CellsAt(computed, 5), port.CellsAt(computed, 6), port.CellsAt(computed, 7), vectorpath.VpDashPhase(port.CellsAt(computed, 9), period), dash, mapped)
 										displaylist.DlPutUntransform(tape)
 									}
 								} else {
-									displaylist.DlPutStroke(tape, 0, stroke, port.CellsAt(computed, 3), port.CellsAt(computed, 5), port.CellsAt(computed, 6), port.CellsAt(computed, 7), vectorpath.VpDashPhase(port.CellsAt(computed, 9), period), dash, path)
+									displaylist.DlPutStroke(tape, strokeInk, stroke, port.CellsAt(computed, 3), port.CellsAt(computed, 5), port.CellsAt(computed, 6), port.CellsAt(computed, 7), vectorpath.VpDashPhase(port.CellsAt(computed, 9), period), dash, path)
 								}
 							}
 							sgAlphaClose(tape, sgPaintAlpha(computed, 25))
@@ -1541,6 +1562,30 @@ func sgEffects(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 	return 1
 }
 
+func sgLink(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, active *port.Cells, effect *port.Cells, tape *port.Cells) int32 {
+	activeV := active.V
+	if int32(len(activeV)) != 4 {
+		return 0
+	}
+	if svgshape.SgName(nodes, text, el, svgdata.SnA()) == 0 {
+		return 0
+	}
+	var href *port.Bytes = port.NewBytes()
+	svgref.SfHref(nodes, attrs, text, el, href)
+	if port.BytesLen(href) == 0 {
+		return 0
+	}
+	var ordinal int32 = svglink.SkOrdinal(nodes, text, activeV[3], el)
+	var bounds *port.Cells = port.NewCells()
+	if ordinal < 0 {
+		return 0
+	}
+	if svgpaintbounds.SbLinkBounds(effect, bounds) == 0 {
+		return 0
+	}
+	return svglink.SkPut(tape, bounds, ordinal)
+}
+
 func sgWalk(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, parent *port.Cells, matrix *port.Cells, depth int32, tape *port.Cells) int32 {
 	limits.LkCheck(limits.LkTreeDepth(), int64(depth))
 	if port.CellsLen(tape) > 1048576 {
@@ -1567,9 +1612,11 @@ func sgWalk(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		var paintKey int32 = port.CellsAt(computed, paintSlot)
 		if paintKey == 2147483645 {
 			port.CellsSet(computed, paintSlot, port.CellsAt(computed, 48))
+			port.CellsSet(computed, paintSlot+64, 0)
 		}
 		if paintKey == 2147483644 {
 			port.CellsSet(computed, paintSlot, port.CellsAt(computed, 49))
+			port.CellsSet(computed, paintSlot+64, 0)
 		}
 		paintSlot += 1
 	}
@@ -1611,6 +1658,7 @@ func sgWalk(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		return 0
 	}
 	displaylist.DlPutTransform(tape, local)
+	sgLink(nodes, attrs, text, el, active, effect, tape)
 	if sgGroupNeeded(computed) == 1 {
 		displaylist.DlPutGroup(tape, SgGroupParam(computed))
 	}
@@ -1721,6 +1769,9 @@ func sgRoot(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	}
 	if clipped == 1 {
 		displaylist.DlPutUnclip(tape)
+	}
+	if mode != 1 {
+		svglink.SkInert(tape)
 	}
 	sgIsolateImage(tape, mode)
 	return 1

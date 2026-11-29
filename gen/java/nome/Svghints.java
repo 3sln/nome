@@ -215,7 +215,7 @@ public final class Svghints {
                                 nome.Port.cellsPush(out, nome.Port.blobU8(nome.Port.bytesBlob(value), j));
                                 j += 1;
                             }
-                            if (((p >= 13) && (p <= 21)) || ((p == 33) || ((p == 43) || (p == 44)))) {
+                            if (((p >= 13) && (p <= 21)) || (((p == 33) || (p == 68)) || ((p == 43) || (p == 44)))) {
                                 nome.Port.cellsPush(cursor, 0);
                                 Svgpath.spNumber(nome.Port.bytesBlob(value), cursor, 1024, 0);
                                 if (nome.Port.cellsAt(cursor, 0) == nome.Port.bytesLen(value)) {

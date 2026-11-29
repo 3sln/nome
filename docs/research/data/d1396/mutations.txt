@@ -1,0 +1,13 @@
+D1396 mutants (kin/scripts/d1396-mutations.py): each applied alone, `bb engine` (NOME_REQUIRE_TOOLS=1) run, source restored.
+The first `textLength ignored` survived: it removed only the width/anchor adjustment, and every row anchored at start;
+the `text-anchor end` row was added and the same mutant then went RED. 8 of 8 mutants RED on the final fixtures.
+
+svg link not written: RED rc=1
+baseline-shift ignored: RED rc=1
+textLength ignored: SURVIVED rc=0
+textPath not turned: RED rc=1
+fill ink dropped: RED rc=1
+fr clamped below r: RED rc=1
+kernel not turned: RED rc=1
+light elevation as azimuth: RED rc=1
+textLength ignored: RED rc=1

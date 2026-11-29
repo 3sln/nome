@@ -23,6 +23,7 @@ import (
 	"nome/genalt"
 	"nome/generated"
 	"nome/imagecodec"
+	"nome/imagemeta"
 	"nome/kwtable"
 	"nome/layoutfill"
 	"nome/leader"
@@ -46,6 +47,8 @@ import (
 	"nome/stringset"
 	"nome/svgalternative"
 	"nome/svgimage"
+	"nome/svginline"
+	"nome/svglink"
 	"nome/svgout"
 	"nome/svgtext"
 	"nome/tagged"
@@ -396,12 +399,63 @@ func EfWhite(cp int32) int32 {
 	return 0
 }
 
-func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, base []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, annots *port.Cells, data *port.Cells, tags *port.Cells) int32 {
+func efLinkTo(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, base []byte, placed *port.Cells, geo *port.Cells, prog int32, pg int32, rect *port.Cells, el int32, at int32, end int32, state *port.Cells, ids *port.Cells, anchors *port.Cells, annots *port.Cells, data *port.Cells, tags *port.Cells) int32 {
+	textV := text.V
+	stateV := state.V
+	var from int32 = at
+	var to int32 = end
+	for (from < to) && (EfWhite(textV[from]) == 1) {
+		from += 1
+	}
+	for (to > from) && (EfWhite(textV[to-1]) == 1) {
+		to -= 1
+	}
+	if (from < to) && (textV[from] == 35) {
+		if stateV[0] == 0 {
+			EfAnchorIndex(boxes, nodes, attrs, text, ids)
+			round.RdAnchorPlaces(boxes, nodes, placed, anchors)
+			stateV[0] = 1
+		}
+		var target int32 = EfAnchor(ids, nodes, attrs, text, from+1, (to-from)-1)
+		if target >= 0 {
+			var q int32 = port.CellsAt(anchors, target)
+			var foot *port.Cells = port.NewCells()
+			if footpayload.FpdAnchor(geo, target, foot) == 1 {
+				var fp int32 = port.CellsAt(foot, 0)
+				var ft int32 = emitloop.EpFlip(geo, prog, port.CellsAt(foot, 0)) - port.CellsAt(foot, 2)
+				emitloop.EpLinkRow(pg, link.LkGoto(), rect, fp, ft, el, annots, tags)
+			} else if q >= 0 {
+				var tp int32 = round.RdFpAt(placed, q, round.RdFpPage())
+				var top int32 = emitloop.EpFlip(geo, prog, tp) - round.RdFpAt(placed, q, round.RdFpBlock())
+				emitloop.EpLinkRow(pg, link.LkGoto(), rect, tp, top, el, annots, tags)
+			}
+		}
+	} else {
+		var ref *port.Bytes = port.NewBytes()
+		var u *port.Cells = port.NewCells()
+		var c int32 = from
+		for c < to {
+			EfUtf8(ref, textV[c])
+			c += 1
+		}
+		var rb []byte = port.BytesBlob(ref)
+		var n int32 = EfResolveUrl(base, rb, u)
+		if n >= 0 {
+			emitloop.EpLinkRow(pg, link.LkUri(), rect, port.CellsLen(data), n, el, annots, tags)
+			emitloop.EpCopy(u, data)
+		}
+	}
+	return 0
+}
+
+func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, base []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, svgprepared *port.Cells, annots *port.Cells, data *port.Cells, tags *port.Cells) int32 {
+	svgpreparedV := svgprepared.V
 	var pl *port.Cells = port.NewCells()
 	var ids *port.Cells = port.NewCells()
 	var anchors *port.Cells = port.NewCells()
-	var indexed int32 = 0
+	var state *port.Cells = port.NewCells()
 	var i int32 = 0
+	port.CellsPush(state, 0)
 	round.RdPlaceLinks(placed, windows, links, pl)
 	footpayload.FpdLinks(geo, pl)
 	for i < port.CellsLen(pl) {
@@ -413,49 +467,43 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 		if a >= 0 {
 			var from int32 = dom.AttrAt(attrs, a, dom.AfValue())
 			var to int32 = from + dom.AttrAt(attrs, a, dom.AfValueSpan())
-			for (from < to) && (EfWhite(port.CellsAt(text, from)) == 1) {
-				from += 1
-			}
-			for (to > from) && (EfWhite(port.CellsAt(text, to-1)) == 1) {
-				to -= 1
-			}
-			if (from < to) && (port.CellsAt(text, from) == 35) {
-				if indexed == 0 {
-					EfAnchorIndex(boxes, nodes, attrs, text, ids)
-					round.RdAnchorPlaces(boxes, nodes, placed, anchors)
-					indexed = 1
-				}
-				var target int32 = EfAnchor(ids, nodes, attrs, text, from+1, (to-from)-1)
-				if target >= 0 {
-					var q int32 = port.CellsAt(anchors, target)
-					var foot *port.Cells = port.NewCells()
-					if footpayload.FpdAnchor(geo, target, foot) == 1 {
-						var fp int32 = port.CellsAt(foot, 0)
-						var ft int32 = emitloop.EpFlip(geo, prog, port.CellsAt(foot, 0)) - port.CellsAt(foot, 2)
-						emitloop.EpLinkRow(pg, link.LkGoto(), rect, fp, ft, el, annots, tags)
-					} else if q >= 0 {
-						var tp int32 = round.RdFpAt(placed, q, round.RdFpPage())
-						var top int32 = emitloop.EpFlip(geo, prog, tp) - round.RdFpAt(placed, q, round.RdFpBlock())
-						emitloop.EpLinkRow(pg, link.LkGoto(), rect, tp, top, el, annots, tags)
-					}
-				}
-			} else {
-				var ref *port.Bytes = port.NewBytes()
-				var u *port.Cells = port.NewCells()
-				var c int32 = from
-				for c < to {
-					EfUtf8(ref, port.CellsAt(text, c))
-					c += 1
-				}
-				var rb []byte = port.BytesBlob(ref)
-				var n int32 = EfResolveUrl(base, rb, u)
-				if n >= 0 {
-					emitloop.EpLinkRow(pg, link.LkUri(), rect, port.CellsLen(data), n, el, annots, tags)
-					emitloop.EpCopy(u, data)
-				}
-			}
+			efLinkTo(boxes, nodes, attrs, text, base, placed, geo, prog, pg, rect, el, from, to, state, ids, anchors, annots, data, tags)
 		}
 		i += round.RdLinkStride()
+	}
+	// B17 (D1396): AND THE INLINE SVGs' `<a>` boxes, which the pictures
+	// carry in their prepared table (`nome.svglink`): the box's element
+	// is the inline root, the ordinal its `<a>`.
+	var prefix int32 = imagemeta.ImPrefix(svgprepared, imagemeta.ImSvgAltMagic())
+	var end int32 = int32(len(svgpreparedV)) - 2
+	var at int32 = prefix
+	if prefix < end {
+		for (at + 2) < end {
+			var count int32 = svgpreparedV[at+2]
+			if (count < 0) || (count > (end - at - 3)) {
+				at = end
+			} else {
+				if (svgpreparedV[at] == svglink.SkRowTag()) && (count == 6) {
+					var pg int32 = svgpreparedV[at+1]
+					var box int32 = svgpreparedV[at+3]
+					var root int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+					if (root >= 0) && (svginline.SlRoot(nodes, root) == 1) {
+						var el int32 = svglink.SkNth(nodes, text, root, svgpreparedV[at+4])
+						if el >= 0 {
+							var a int32 = svglink.SkHref(nodes, attrs, text, el)
+							var rect *port.Cells = port.NewCells()
+							if (a >= 0) && (dom.AttrAt(attrs, a, dom.AfValueSpan()) > 0) {
+								var from int32 = dom.AttrAt(attrs, a, dom.AfValue())
+								var upto int32 = from + dom.AttrAt(attrs, a, dom.AfValueSpan())
+								link.LkFlip(rect, svgpreparedV[at+5]+emitloop.EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), svgpreparedV[at+6], svgpreparedV[at+7], svgpreparedV[at+8], emitloop.EpFlip(geo, prog, pg))
+								efLinkTo(boxes, nodes, attrs, text, base, placed, geo, prog, pg, rect, el, from, upto, state, ids, anchors, annots, data, tags)
+							}
+						}
+					}
+				}
+				at = at + 3 + count
+			}
+		}
 	}
 	return 0
 }
@@ -803,10 +851,10 @@ func EfFileFields(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *por
 }
 
 func EfFileJob(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells) int32 {
-	return EfFileSheeted(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, port.NewCells())
+	return EfFileSheeted(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, port.NewCells(), port.NewCells())
 }
 
-func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, psheet *port.Cells) int32 {
+func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, psheet *port.Cells, svgprepared *port.Cells) int32 {
 	// `ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).
 	if pdfdl.PdPages(index) <= 0 {
 		return -1
@@ -854,7 +902,7 @@ func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *po
 	for (port.CellsLen(fonts) > 0) && (port.CellsAt(fonts, port.CellsLen(fonts)-1) < 0) {
 		port.CellsDrop(fonts, port.CellsLen(fonts)-1)
 	}
-	EfLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, annots, abytes, tags)
+	EfLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, svgprepared, annots, abytes, tags)
 	if acroform.AfWidgets(fields) > 0 {
 		EfWidgets(geo, prog, fields, annots, tags)
 	}
@@ -885,6 +933,7 @@ func EfSvgRequest(imgs *port.Cells, cimg *port.Cells) int32 {
 }
 
 func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, pages int32, pictures [][]byte, bgbase int32, tags *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, prepared *port.Cells) int32 {
+	paintimagesV := paintimages.V
 	port.CellsDrop(prepared, 0)
 	var page int32 = 0
 	var ff *port.Cells = port.NewCells()
@@ -896,6 +945,8 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 	var fontdata *port.Cells = port.NewCells()
 	var wc *port.Cells = port.NewCells()
 	var pd *port.Cells = port.NewCells()
+	var svglinks *port.Cells = port.NewCells()
+	var haslinks int32 = 0
 	textfaces.TfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo)
 	svgtext.StFontPack(ff, fnm, ftx, cover, ranges, fontdata)
 	shape.ShPosDigestStart(pd, int32(len(faces)))
@@ -907,10 +958,44 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 		var pkeys *port.Cells = port.NewCells()
 		var pcount int32 = emitloop.EpPageBgKeys(geo, pkeys)
 		emitloop.EpPageBgImages(geo, page, tape, ((int32(len(pictures))/3)-bgbase)-pcount)
+		var before int32 = port.CellsLen(prepared)
 		svgimage.SiProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, prepared)
+		if haslinks == 0 {
+			haslinks = svglink.SkHas(prepared, before, port.CellsLen(prepared))
+		}
+		if haslinks == 1 {
+			svglink.SkCollect(tape, prepared, port.CellsLen(prepared), page, svglinks)
+		}
 		page += 1
 	}
-	svgalternative.SlPrepare(pictures, prepared)
+	// B17 (D1396): each SVG link row's picture names its box, the first
+	// box painting that picture; an inline SVG is the only one painting it.
+	if port.CellsLen(svglinks) > 0 {
+		var first *port.Cells = port.NewCells()
+		var nbox int32 = int32(len(paintimagesV)) / dlbuild.ImStride()
+		var b int32 = 0
+		var r int32 = 0
+		port.CellsFill(first, (int32(len(pictures))/3)+1, -1)
+		for b < nbox {
+			var id int32 = dlbuild.ImId(paintimages, b)
+			if (id >= 0) && (id < port.CellsLen(first)) {
+				if port.CellsAt(first, id) < 0 {
+					port.CellsSet(first, id, b)
+				}
+			}
+			b += 1
+		}
+		for r < port.CellsLen(svglinks) {
+			var id int32 = port.CellsAt(svglinks, r+1)
+			if (id >= 0) && (id < port.CellsLen(first)) {
+				port.CellsSet(svglinks, r+1, port.CellsAt(first, id))
+			} else {
+				port.CellsSet(svglinks, r+1, -1)
+			}
+			r += 7
+		}
+	}
+	svgalternative.SlPrepare(pictures, prepared, svglinks)
 	return 0
 }
 
@@ -981,7 +1066,7 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
 	EfImageRows(pictures, plain, data, rows)
 	svg = svgimage.SiNeeded(rows)
-	EfLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, annots, linkdata, port.NewCells())
+	EfLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, svgprepared, annots, linkdata, port.NewCells())
 	svgout.SoUnimap(uni, unimap)
 	var pidbase int32 = (port.CellsLen(rows) / pdfdl.PdImageStride()) - bgbase - pagePictures
 	for page < pages {
@@ -1077,7 +1162,7 @@ func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radi
 	var xform *port.Cells = port.NewCells()
 	pdfdl.PdTransform(job, xform)
 	emitloop.EpPagesColour(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job))
-	return EfFileSheeted(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet)
+	return EfFileSheeted(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared)
 }
 
 func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells) int32 {

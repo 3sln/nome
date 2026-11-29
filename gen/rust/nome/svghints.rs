@@ -217,7 +217,7 @@ pub fn sh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
                             crate::port::cells_push(out, crate::port::blob_u8(&(value)[..], j));
                             j += 1;
                         }
-                        if ((p >= 13) && (p <= 21)) || ((p == 33) || ((p == 43) || (p == 44))) {
+                        if ((p >= 13) && (p <= 21)) || (((p == 33) || (p == 68)) || ((p == 43) || (p == 44))) {
                             crate::port::cells_push(cursor, 0);
                             sp_number(&(value)[..], cursor, 1024, 0);
                             if crate::port::cells_at(cursor, 0) == ((value).len() as i32) {

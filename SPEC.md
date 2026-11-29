@@ -2824,13 +2824,25 @@ placed in times the square root of the CTM's determinant (at most 2400 dpi and
 12 dpi keeps the unfiltered paint). The island is drawn under a 96/dpi scale so
 its pixels land on device pixels, inset by one layout unit a side so a
 rasterizer that rounds an image's far edge outward still maps it one to one.
-Implemented: feFlood, feOffset (whole island pixels), feGaussianBlur (the
+Implemented: feFlood, feOffset (a fractional island-pixel offset sampled
+bilinearly, D1396), feGaussianBlur (the
 three-box blur, each axis its own deviation), feComposite (all operators,
 arithmetic clamped per channel), feMerge, feColorMatrix (all types),
 feBlend (the sixteen modes of `nome.blend`), feDropShadow, feComponentTransfer
 (all five types), feMorphology, feTile, feTurbulence (§9.21's reference
-generator in Q16) and feDisplacementMap. feImage, feConvolveMatrix and the
-lighting primitives are transparent black. BackgroundImage and BackgroundAlpha
+generator in Q16), feDisplacementMap and (D1396) feConvolveMatrix (§9.9: the
+kernel turned half a turn about targetX/targetY, divisor and bias, all three
+edge modes, preserveAlpha; island pixels are the kernel unit, kernelUnitLength
+is not read; an order, kernel length or target that is in error makes the
+primitive a pass-through) and feDiffuseLighting/feSpecularLighting with
+feDistantLight, fePointLight and feSpotLight (§9.12-§9.20: §9.12's Sobel
+normals with the one-sided kernels at the edges, Q16 vectors and integer
+square roots, the first light child used, light positions in primitiveUnits --
+under objectBoundingBox x and y of the box and z of its normalised diagonal --
+taken to island pixels, lighting-color in the primitive's colour space). A
+SourceGraphic the island cannot rasterise (a pattern fill's resolved Form)
+keeps the element's unfiltered paint. feImage is transparent black.
+BackgroundImage and BackgroundAlpha
 are transparent black; FillPaint and StrokePaint are the element's colour fill
 or stroke over the filter region (transparent for a paint server). SVG output
 draws the lowered result (vector paint or the island image), not a `<filter>`.
@@ -2973,19 +2985,49 @@ and stroked under the CTM's inverse, so width and dashes do not scale; other
 inside the `clipPath` it names is a reference cycle; that inner reference is
 ignored (the cycle is broken there, as resvg and Chrome break it) and the
 outer element is still clipped. Longer cycles stop at the 64-deep resource
-bound. `device-cmyk()` in an SVG paint is its
-naive sRGB colour; the ink does not reach SVG paint yet. The style record is
-61 cells an element (`ss-stride`; slots 58 paint-order, 59 vector-effect, 60
-transform-origin).
+bound. `device-cmyk()` in an SVG `fill` or `stroke` (D1396) is ink: the
+paint's word is its naive sRGB colour and its space `nome.cmyk`'s id, so the
+PDF writer writes `k`/`K` (`currentColor` takes `color`'s ink; a gradient
+stop, a mask's luminance, context paint and text stay sRGB). The style record
+is 69 cells an element (`ss-stride`; slots 58 paint-order, 59 vector-effect,
+60 transform-origin, 61-64 the filter properties, 65-67 the fill, stroke and
+color inks, 68 baseline-shift).
+
+**SVG links, text positioning and gradients (B17, D1396).** An `<a>` with a
+non-empty `href` (SVG 2's, else XLink's) in an inline SVG is a link
+annotation over the axis-aligned box of what it draws (text by its glyph
+cells), mapped through the SVG's transforms and the page's, resolved as an
+HTML link is (a `#name` a GoTo, else a URI against the base), and under
+tagged output it is a `Link` element under the SVG's `Figure` owning the
+annotation (`/Contents` its accessible name). An SVG drawn as an image (an
+`<img>`, a CSS image) has no links (secure static mode), and an `<a>` inside
+a `<use>` instance, a pattern, a marker or a mask draws but does not link.
+`baseline-shift` (not inherited; on `tspan` and `textPath`, accumulating
+through nested ones) raises by a length, a percentage of the element's font
+size (SVG 1.1 takes line-height to be the font size here), or `sub`/`super`
+by the font's OS/2 offsets, else a fifth of the size down and a third up.
+`textLength` with `lengthAdjust` spacing spreads the difference over the
+gaps between an element's characters in its chunk, `spacingAndGlyphs` maps
+them onto the length and scales each glyph along x; following characters
+move by the difference (SVG 2 11.8.3). `textPath` (SVG 2 11.8.4) places each
+glyph's midpoint at its advance along the path named by `href` (with that
+element's transform) from `startOffset` (text-anchor moving the run about
+it), turned to the path's direction, its baseline offset along the normal;
+a glyph whose midpoint is off the path is not drawn; `side="right"` walks the
+path backwards; `method`, `spacing` and SVG 2's `path` attribute are not
+read. A radial gradient whose focal radius `fr` is larger than `r` (SVG 2
+13.4.2) runs from the larger circle inward, as a PDF radial shading with
+r0 > r1 does; equal radii keep the focal circle a unit inside.
 
 `<foreignObject>` paints nothing, in an inline SVG and in an SVG image alike.
 In secure-static image mode (an `<img>`, a CSS image) that is the policy, as
 in browsers: an image document's foreign content stays inert. In an inline SVG
 laying the HTML out as a formatting root inside the SVG's transformed vector
-Form is an OWNER DECISION POINT (B17 left it): it needs a nested box tree and
-projection inside a replaced element's tape, and links, text extraction and
-tagging inside it. Until then the content is dropped and nothing else
-changes.
+Form is an OWNER DECISION POINT (B17 and D1396 leave it open; nothing is
+implemented): the choice is between keeping it inert (today) and building a
+nested box tree and projection inside a replaced element's tape, with links,
+text extraction and tagging inside it. Until the owner decides, the content
+is dropped and nothing else changes.
 
 Natural width, height and ratio are independent, including absence. Replaced
 sizing and object fitting consume those facts, including percentage widths

@@ -23,7 +23,9 @@
 (ns nome.filtergraph
  (:require [nome.lang :refer [I32 I64 i32 i64 Blobs Cells new-cells]]
            [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop]]
-           [nome.svgfilter :refer [sf-magic sf-head sf-fixed sf-prim-size]]
+           [nome.svgfilter :refer [sf-magic sf-head sf-fixed sf-prim-size sf-none]]
+           [nome.svggeom :refer [vg-sin vg-cos]]
+           [nome.pow :refer [po-pow]]
            [nome.rasterdl :refer [rdl-render]]
            [nome.limits :refer [lk-charge-pixels]]
            [nome.surface :refer [su-mul su-unpremul]]
@@ -149,6 +151,43 @@
                   (cells-set out (+ to 2) (cells-at a (+ from 2))) (cells-set out (+ to 3) (cells-at a (+ from 3)))))
               (set x (+ x 1)))))
         (set y (+ y 1)))))
+  (return 0))
+
+;; B19 (D1396): AN OFFSET IS NOT ROUNDED TO THE GRID. `fq-shift-of` is the
+;; offset in Q16 grid pixels; a whole one copies, a fractional one samples
+;; the input bilinearly between the two pixels it falls between (in each
+;; axis), so a 7.5-pixel move is one, not a rounded 8.
+(defn ^I32 fq-shift-of [^I32 v ^I32 dpi]
+  (return (i32 (quot (* (* (i64 v) (i64 dpi)) (i64 2)) (i64 3)))))
+
+(defn ^I32 fq-at [^Cells a ^I32 w ^I32 h ^I32 x ^I32 y ^I32 c]
+  (if (or (or (< x 0) (>= x w)) (or (< y 0) (>= y h))) (return 0))
+  (return (cells-at a (+ (* (+ (* y w) x) 4) c))))
+
+(defn ^I32 fq-offset-fine [^Cells a ^I32 w ^I32 h ^I32 dx ^I32 dy ^:mut ^Cells out]
+  (comment "`dx` `dy` Q16 grid pixels.")
+  (let [^I32 ix (- 0 (quot (- 0 dx) 65536)) ^I32 iy (- 0 (quot (- 0 dy) 65536))]
+    (comment "floor, and the fraction above it")
+    (let [^:mut ^I32 fx ix ^:mut ^I32 fy iy]
+      (if (> (* fx 65536) dx) (set fx (- fx 1)))
+      (if (> (* fy 65536) dy) (set fy (- fy 1)))
+      (let [^I32 rx (- dx (* fx 65536)) ^I32 ry (- dy (* fy 65536))]
+        (if (and (== rx 0) (== ry 0)) (return (fq-offset a w h fx fy out)))
+        (fq-zero out (* (* w h) 4))
+        (let [^:mut ^I32 y 0]
+          (while (< y h)
+            (let [^:mut ^I32 x 0 ^I32 sy (- y fy)]
+              (while (< x w)
+                (let [^I32 sx (- x fx) ^I32 to (* (+ (* y w) x) 4) ^:mut ^I32 c 0]
+                  (while (< c 4)
+                    (let [^I64 v (+ (+ (* (* (i64 (- 65536 rx)) (i64 (- 65536 ry))) (i64 (fq-at a w h sx sy c)))
+                                       (* (* (i64 rx) (i64 (- 65536 ry))) (i64 (fq-at a w h (- sx 1) sy c))))
+                                    (+ (* (* (i64 (- 65536 rx)) (i64 ry)) (i64 (fq-at a w h sx (- sy 1) c)))
+                                       (* (* (i64 rx) (i64 ry)) (i64 (fq-at a w h (- sx 1) (- sy 1) c)))))]
+                      (cells-set out (+ to c) (i32 (quot (+ v (i64 2147483648)) (i64 4294967296))))
+                      (set c (+ c 1))))
+                  (set x (+ x 1))))
+              (set y (+ y 1))))))))
   (return 0))
 
 (declarefn fq-blur-capped)
@@ -519,6 +558,190 @@
         (set y (+ y 1)))))
   (return 0))
 
+;; B19 (D1396): feConvolveMatrix (§9.9). Each pixel is the kernel, turned
+;; half a turn, over its neighbourhood about (targetX, targetY), over the
+;; divisor, plus bias: on premultiplied channels with the colour clamped to
+;; the alpha, or with preserveAlpha on unpremultiplied colour and the alpha
+;; kept. Outside the grid, edgeMode none is transparent black, duplicate the
+;; nearest pixel, wrap the opposite side. The grid's pixels are the kernel's
+;; unit (kernelUnitLength is not read).
+(defn ^I32 fq-clamp-byte [^I64 v]
+  (if (< v (i64 0)) (return 0)) (if (> v (i64 255)) (return 255)) (return (i32 v)))
+
+(defn ^I32 fq-convolve [^Cells a ^Cells g ^I32 p ^I32 w ^I32 h ^:mut ^Cells out]
+  (let [^I32 ox (cells-at g p) ^I32 oy (cells-at g (+ p 1)) ^I32 divisor (cells-at g (+ p 2))
+        ^I32 bias (cells-at g (+ p 3)) ^I32 tx (cells-at g (+ p 4)) ^I32 ty (cells-at g (+ p 5))
+        ^I32 edge (cells-at g (+ p 6)) ^I32 keep (cells-at g (+ p 7)) ^I32 valid (cells-at g (+ p 8))
+        ^I32 kernel (+ p 9) ^:mut ^I32 y 0]
+    (if (or (== valid 0) (== divisor 0)) (return (fq-copy a 0 (cells-len a) out)))
+    (fq-zero out (* (* w h) 4))
+    (while (< y h)
+      (let [^:mut ^I32 x 0]
+        (while (< x w)
+          (let [^Cells sum (new-cells) ^:mut ^I32 i 0]
+            (cells-push sum 0) (cells-push sum 0) (cells-push sum 0) (cells-push sum 0)
+            (while (< i oy)
+              (let [^:mut ^I32 j 0]
+                (while (< j ox)
+                  (let [^:mut ^I32 sx (+ (- x tx) j) ^:mut ^I32 sy (+ (- y ty) i) ^:mut ^I32 inside 1
+                        ^I32 k (cells-at g (+ kernel (+ (* (- (- oy 1) i) ox) (- (- ox 1) j))))]
+                    (if (== edge 1)
+                      (do (if (< sx 0) (set sx 0)) (if (>= sx w) (set sx (- w 1)))
+                          (if (< sy 0) (set sy 0)) (if (>= sy h) (set sy (- h 1)))))
+                    (if (== edge 2)
+                      (do (set sx (rem sx w)) (if (< sx 0) (set sx (+ sx w)))
+                          (set sy (rem sy h)) (if (< sy 0) (set sy (+ sy h)))))
+                    (if (or (or (< sx 0) (>= sx w)) (or (< sy 0) (>= sy h))) (set inside 0))
+                    (if (== inside 1)
+                      (let [^I32 src (* (+ (* sy w) sx) 4) ^I32 sa (cells-at a (+ src 3)) ^:mut ^I32 ch 0]
+                        (while (< ch 4)
+                          (let [^:mut ^I32 v (cells-at a (+ src ch))]
+                            (if (and (== keep 1) (< ch 3)) (set v (su-unpremul v sa)))
+                            (cells-set sum ch (+ (cells-at sum ch) (* k v)))
+                            (set ch (+ ch 1))))))
+                    (set j (+ j 1))))
+                (set i (+ i 1))))
+            (let [^I32 at (* (+ (* y w) x) 4) ^:mut ^I32 alpha (cells-at a (+ at 3)) ^:mut ^I32 c 0
+                  ^I64 b255 (quot (* (i64 bias) (i64 255)) (i64 65536))]
+              (if (== keep 0)
+                (set alpha (fq-clamp-byte (+ (quot (i64 (cells-at sum 3)) (i64 divisor)) b255))))
+              (cells-set out (+ at 3) alpha)
+              (while (< c 3)
+                (let [^I64 raw (quot (i64 (cells-at sum c)) (i64 divisor))]
+                  (if (== keep 1)
+                    (cells-set out (+ at c) (su-mul (fq-clamp-byte (+ raw b255)) alpha))
+                    (let [^:mut ^I32 v (fq-clamp-byte (+ raw (quot (* b255 (i64 alpha)) (i64 255))))]
+                      (if (> v alpha) (set v alpha))
+                      (cells-set out (+ at c) v)))
+                  (set c (+ c 1))))))
+          (set x (+ x 1))))
+      (set y (+ y 1))))
+  (return 0))
+
+;; B19 (D1396): feDiffuseLighting and feSpecularLighting (§9.12, §9.19) on
+;; the input's alpha as a height map: the surface normal from §9.12's Sobel
+;; kernels (edge pixels take the one-sided kernels, the factor 2/(weights x
+;; span)), the light vector from a distant, point or spot light (§9.13,
+;; §9.14, §9.20), all in Q16 with integer square roots, so four hosts agree.
+;; Positions are grid pixels: a light's user position goes through the
+;; island's scale and origin, its z through the scale. Diffuse is kd N.L C,
+;; opaque; specular is ks (N.H)^exponent C with alpha the largest channel.
+;; The light colour is converted to the primitive's colour space.
+(defn ^I64 fq-root [^I64 v]
+  (if (<= v (i64 0)) (return (i64 0)))
+  (let [^:mut ^I64 x v ^:mut ^I64 y (quot (+ v (i64 1)) (i64 2))]
+    (while (< y x) (do (set x y) (set y (quot (+ x (quot v x)) (i64 2)))))
+    (return x)))
+
+(defn ^I32 fq-unit [^I64 x ^I64 y ^I64 z ^:mut ^Cells out]
+  (comment "The unit vector of (x y z), Q16; nought for nought.")
+  (cells-drop out 0)
+  (let [^:mut ^I64 ax x ^:mut ^I64 ay y ^:mut ^I64 az z ^:mut ^I64 m (i64 0)]
+    (if (< ax (i64 0)) (set ax (- (i64 0) ax))) (if (< ay (i64 0)) (set ay (- (i64 0) ay))) (if (< az (i64 0)) (set az (- (i64 0) az)))
+    (set m ax) (if (> ay m) (set m ay)) (if (> az m) (set m az))
+    (if (== m (i64 0)) (do (cells-push out 0) (cells-push out 0) (cells-push out 0) (return 0)))
+    (comment "Scaled to 2^20 before squaring, so the squares fit.")
+    (let [^I64 sx (quot (* x (i64 1048576)) m) ^I64 sy (quot (* y (i64 1048576)) m) ^I64 sz (quot (* z (i64 1048576)) m)
+          ^I64 n (fq-root (+ (+ (* sx sx) (* sy sy)) (* sz sz)))]
+      (if (== n (i64 0)) (do (cells-push out 0) (cells-push out 0) (cells-push out 0) (return 0)))
+      (cells-push out (i32 (quot (* sx (i64 65536)) n))) (cells-push out (i32 (quot (* sy (i64 65536)) n)))
+      (cells-push out (i32 (quot (* sz (i64 65536)) n)))))
+  (return 1))
+
+(defn ^I32 fq-dot3 [^Cells a ^Cells b]
+  (return (i32 (quot (+ (+ (* (i64 (cells-at a 0)) (i64 (cells-at b 0))) (* (i64 (cells-at a 1)) (i64 (cells-at b 1))))
+                        (* (i64 (cells-at a 2)) (i64 (cells-at b 2)))) (i64 65536)))))
+
+(defn ^I32 fq-height [^Cells a ^I32 w ^I32 x ^I32 y]
+  (return (cells-at a (+ (* (+ (* y w) x) 4) 3))))
+
+(defn ^I64 fq-sobel [^Cells a ^I32 w ^I32 h ^I32 x ^I32 y ^I32 axis ^I32 scale]
+  (comment "One component of the unnormalised normal, Q16: -surfaceScale x")
+  (comment "factor x the weighted difference of heights across `axis` (0 x, 1 y).")
+  (let [^:mut ^I32 lo x ^:mut ^I32 hi x ^:mut ^I32 along y ^:mut ^I32 extent w ^:mut ^I32 across h
+        ^:mut ^I64 diff (i64 0) ^:mut ^I32 weights 0 ^:mut ^I32 d -1]
+    (if (== axis 1) (do (set lo y) (set hi y) (set along x) (set extent h) (set across w)))
+    (if (> lo 0) (set lo (- lo 1)))
+    (if (< hi (- extent 1)) (set hi (+ hi 1)))
+    (if (== lo hi) (return (i64 0)))
+    (while (<= d 1)
+      (let [^I32 q (+ along d)]
+        (if (and (>= q 0) (< q across))
+          (let [^:mut ^I32 wt 1]
+            (if (== d 0) (set wt 2))
+            (set weights (+ weights wt))
+            (if (== axis 0)
+              (set diff (+ diff (* (i64 wt) (i64 (- (fq-height a w hi q) (fq-height a w lo q))))))
+              (set diff (+ diff (* (i64 wt) (i64 (- (fq-height a w q hi) (fq-height a w q lo)))))))))
+        (set d (+ d 1))))
+    (comment "heights are bytes (x 257 is Q16 of byte/255); factor 2 / (weights x span)")
+    (return (- (i64 0) (quot (* (* (* diff (i64 scale)) (i64 2)) (i64 257)) (* (i64 (* weights (- hi lo))) (i64 65536)))))))
+
+(defn ^I32 fq-light [^Cells a ^Cells g ^I32 p ^I32 kind ^I32 w ^I32 h ^I32 dpi ^I32 left ^I32 top ^I32 space
+                     ^Cells tolin ^:mut ^Cells out]
+  (let [^I32 scale (cells-at g p) ^I32 constant (cells-at g (+ p 1)) ^I32 exponent (cells-at g (+ p 2))
+        ^I32 colour (cells-at g (+ p 3)) ^I32 lkind (cells-at g (+ p 4)) ^I32 l (+ p 5)
+        ^Cells light (new-cells) ^Cells target (new-cells) ^Cells spot (new-cells) ^Cells tint (new-cells)
+        ^:mut ^I32 y 0 ^:mut ^I32 c 0]
+    (fq-zero out (* (* w h) 4))
+    (if (== lkind 0) (return 0))
+    (while (< c 3)
+      (let [^:mut ^I32 v (fm-component colour c)]
+        (if (== space 1) (set v (cells-at tolin v)))
+        (cells-push tint v) (set c (+ c 1))))
+    (comment "Light positions as Q16 grid pixels: v (1/1024 px) x dpi x 65536 / 98304.")
+    (if (>= lkind 2)
+      (let [^:mut ^I32 j 0]
+        (while (< j 6)
+          (let [^I64 v (quot (* (* (i64 (cells-at g (+ l j))) (i64 dpi)) (i64 2)) (i64 3))
+                ^:mut ^I64 o (i64 0)]
+            (if (or (== j 0) (== j 3)) (set o (* (i64 left) (i64 65536))))
+            (if (or (== j 1) (== j 4)) (set o (* (i64 top) (i64 65536))))
+            (if (< j 3) (cells-push light (i32 (- v o))) (cells-push target (i32 (- v o))))
+            (set j (+ j 1))))
+        (if (== lkind 3)
+          (fq-unit (- (i64 (cells-at target 0)) (i64 (cells-at light 0))) (- (i64 (cells-at target 1)) (i64 (cells-at light 1)))
+                   (- (i64 (cells-at target 2)) (i64 (cells-at light 2))) spot))))
+    (while (< y h)
+      (let [^:mut ^I32 x 0]
+        (while (< x w)
+          (let [^Cells n (new-cells) ^Cells lv (new-cells) ^I32 at (* (+ (* y w) x) 4)
+                ^:mut ^I32 strength 65536 ^I32 z (i32 (quot (* (i64 scale) (i64 (fq-height a w x y))) (i64 255)))]
+            (fq-unit (fq-sobel a w h x y 0 scale) (fq-sobel a w h x y 1 scale) (i64 65536) n)
+            (if (== lkind 1)
+              (let [^I32 az (cells-at g l) ^I32 el (cells-at g (+ l 1))
+                    ^I32 ce (quot (vg-cos el) 4096)]
+                (cells-push lv (vp-div (* (i64 (quot (vg-cos az) 4096)) (i64 ce)) (i64 65536)))
+                (cells-push lv (vp-div (* (i64 (quot (vg-sin az) 4096)) (i64 ce)) (i64 65536)))
+                (cells-push lv (quot (vg-sin el) 4096)))
+              (fq-unit (- (i64 (cells-at light 0)) (* (i64 x) (i64 65536))) (- (i64 (cells-at light 1)) (* (i64 y) (i64 65536)))
+                       (- (i64 (cells-at light 2)) (i64 z)) lv))
+            (if (== lkind 3)
+              (let [^I32 minus (- 0 (fq-dot3 lv spot)) ^I32 cone (cells-at g (+ l 7))]
+                (if (<= minus 0) (set strength 0)
+                  (do (set strength (po-pow minus (cells-at g (+ l 6))))
+                      (if (!= cone (sf-none))
+                        (let [^:mut ^I32 ca cone]
+                          (if (< ca 0) (set ca (- 0 ca)))
+                          (if (< minus (quot (vg-cos ca) 4096)) (set strength 0))))))))
+            (let [^:mut ^I32 factor 0 ^:mut ^I32 peak 0 ^:mut ^I32 k 0]
+              (if (== kind 15)
+                (let [^I32 nl (fq-dot3 n lv)]
+                  (if (> nl 0) (set factor (vp-div (* (i64 constant) (i64 nl)) (i64 65536)))))
+                (let [^Cells half (new-cells)]
+                  (fq-unit (i64 (cells-at lv 0)) (i64 (cells-at lv 1)) (+ (i64 (cells-at lv 2)) (i64 65536)) half)
+                  (let [^I32 nh (fq-dot3 n half)]
+                    (if (> nh 0) (set factor (vp-div (* (i64 constant) (i64 (po-pow nh exponent))) (i64 65536)))))))
+              (set factor (vp-div (* (i64 factor) (i64 strength)) (i64 65536)))
+              (if (< factor 0) (set factor 0))
+              (while (< k 3)
+                (let [^I32 v (fq-clamp-byte (quot (+ (* (i64 factor) (i64 (cells-at tint k))) (i64 32768)) (i64 65536)))]
+                  (cells-set out (+ at k) v) (if (> v peak) (set peak v)) (set k (+ k 1))))
+              (if (== kind 15) (cells-set out (+ at 3) 255) (cells-set out (+ at 3) peak))))
+          (set x (+ x 1))))
+      (set y (+ y 1))))
+  (return 0))
+
 (defn ^I32 fq-primitive [^Cells g ^I32 at ^I32 w ^I32 h ^I32 dpi ^I32 left ^I32 top ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
                          ^Cells results ^Cells spaces ^Cells rects
                          ^Cells sg ^Cells sa ^I32 fill ^I32 stroke ^Cells tolin ^Cells fromlin
@@ -534,7 +757,7 @@
     (if (== kind 1)
       (return (fq-flood out n (cells-at g p) (cells-at g (+ p 1)) space tolin 0 0 w h w)))
     (if (== kind 2)
-      (return (fq-offset a w h (fq-round (cells-at g p) dpi) (fq-round (cells-at g (+ p 1)) dpi) out)))
+      (return (fq-offset-fine a w h (fq-shift-of (cells-at g p) dpi) (fq-shift-of (cells-at g (+ p 1)) dpi) out)))
     (if (== kind 3)
       (return (fq-blur a w h (fq-sigma (cells-at g p) dpi) (fq-sigma (cells-at g (+ p 1)) dpi) out budget)))
     (if (== kind 4)
@@ -556,7 +779,7 @@
         (comment "§9.13: flood in blur(alpha) offset, under the input.")
         (fq-alpha-of a alpha)
         (fq-blur alpha w h (fq-sigma (cells-at g (+ p 2)) dpi) (fq-sigma (cells-at g (+ p 3)) dpi) blurred budget)
-        (fq-offset blurred w h (fq-round (cells-at g p) dpi) (fq-round (cells-at g (+ p 1)) dpi) moved)
+        (fq-offset-fine blurred w h (fq-shift-of (cells-at g p) dpi) (fq-shift-of (cells-at g (+ p 1)) dpi) moved)
         (fq-flood flood n (cells-at g (+ p 4)) (cells-at g (+ p 5)) space tolin 0 0 w h w)
         (fq-composite flood moved 1 0 0 0 0 out)
         (fq-over out a)
@@ -577,6 +800,8 @@
     (if (== kind 13)
       (return (fq-displace a b w h (fq-round (cells-at g p) dpi) (fq-round (cells-at g (+ p 3)) dpi)
                            (cells-at g (+ p 1)) (cells-at g (+ p 2)) out)))
+    (if (== kind 14) (return (fq-convolve a g p w h out)))
+    (if (or (== kind 15) (== kind 16)) (return (fq-light a g p kind w h dpi left top space tolin out)))
     (fq-zero out n))
   (return 0))
 

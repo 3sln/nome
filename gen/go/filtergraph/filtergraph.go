@@ -11,10 +11,12 @@ import (
 	"nome/filtermath"
 	"nome/limits"
 	"nome/port"
+	"nome/pow"
 	"nome/rasterdl"
 	"nome/shadowvalue"
 	"nome/surface"
 	"nome/svgfilter"
+	"nome/svggeom"
 	"nome/vectorpath"
 )
 
@@ -238,6 +240,57 @@ func fqOffset(a *port.Cells, w int32, h int32, dx int32, dy int32, out *port.Cel
 				}
 				x += 1
 			}
+		}
+		y += 1
+	}
+	return 0
+}
+
+func fqShiftOf(v int32, dpi int32) int32 {
+	return int32(((int64(v) * int64(dpi)) * int64(2)) / int64(3))
+}
+
+func fqAt(a *port.Cells, w int32, h int32, x int32, y int32, c int32) int32 {
+	aV := a.V
+	if ((x < 0) || (x >= w)) || ((y < 0) || (y >= h)) {
+		return 0
+	}
+	return aV[(((y*w)+x)*4)+c]
+}
+
+func fqOffsetFine(a *port.Cells, w int32, h int32, dx int32, dy int32, out *port.Cells) int32 {
+	// `dx` `dy` Q16 grid pixels.
+	var ix int32 = 0 - ((0 - dx) / 65536)
+	var iy int32 = 0 - ((0 - dy) / 65536)
+	// floor, and the fraction above it
+	var fx int32 = ix
+	var fy int32 = iy
+	if (fx * 65536) > dx {
+		fx -= 1
+	}
+	if (fy * 65536) > dy {
+		fy -= 1
+	}
+	var rx int32 = dx - (fx * 65536)
+	var ry int32 = dy - (fy * 65536)
+	if (rx == 0) && (ry == 0) {
+		return fqOffset(a, w, h, fx, fy, out)
+	}
+	fqZero(out, (w*h)*4)
+	var y int32 = 0
+	for y < h {
+		var x int32 = 0
+		var sy int32 = y - fy
+		for x < w {
+			var sx int32 = x - fx
+			var to int32 = ((y * w) + x) * 4
+			var c int32 = 0
+			for c < 4 {
+				var v int64 = (((int64(65536-rx) * int64(65536-ry)) * int64(fqAt(a, w, h, sx, sy, c))) + ((int64(rx) * int64(65536-ry)) * int64(fqAt(a, w, h, sx-1, sy, c)))) + (((int64(65536-rx) * int64(ry)) * int64(fqAt(a, w, h, sx, sy-1, c))) + ((int64(rx) * int64(ry)) * int64(fqAt(a, w, h, sx-1, sy-1, c))))
+				port.CellsSet(out, to+c, int32((v+int64(2147483648))/int64(4294967296)))
+				c += 1
+			}
+			x += 1
 		}
 		y += 1
 	}
@@ -915,6 +968,366 @@ func fqTurbulence(g *port.Cells, p int32, w int32, h int32, dpi int32, left int3
 	return 0
 }
 
+func fqClampByte(v int64) int32 {
+	if v < int64(0) {
+		return 0
+	}
+	if v > int64(255) {
+		return 255
+	}
+	return int32(v)
+}
+
+func fqConvolve(a *port.Cells, g *port.Cells, p int32, w int32, h int32, out *port.Cells) int32 {
+	aV := a.V
+	gV := g.V
+	var ox int32 = gV[p]
+	var oy int32 = gV[p+1]
+	var divisor int32 = gV[p+2]
+	var bias int32 = gV[p+3]
+	var tx int32 = gV[p+4]
+	var ty int32 = gV[p+5]
+	var edge int32 = gV[p+6]
+	var keep int32 = gV[p+7]
+	var valid int32 = gV[p+8]
+	var kernel int32 = p + 9
+	var y int32 = 0
+	if (valid == 0) || (divisor == 0) {
+		return fqCopy(a, 0, int32(len(aV)), out)
+	}
+	fqZero(out, (w*h)*4)
+	for y < h {
+		var x int32 = 0
+		for x < w {
+			var sum *port.Cells = port.NewCells()
+			var i int32 = 0
+			port.CellsPush(sum, 0)
+			port.CellsPush(sum, 0)
+			port.CellsPush(sum, 0)
+			port.CellsPush(sum, 0)
+			for i < oy {
+				var j int32 = 0
+				for j < ox {
+					var sx int32 = (x - tx) + j
+					var sy int32 = (y - ty) + i
+					var inside int32 = 1
+					var k int32 = gV[kernel+((((oy-1)-i)*ox)+((ox-1)-j))]
+					if edge == 1 {
+						if sx < 0 {
+							sx = 0
+						}
+						if sx >= w {
+							sx = w - 1
+						}
+						if sy < 0 {
+							sy = 0
+						}
+						if sy >= h {
+							sy = h - 1
+						}
+					}
+					if edge == 2 {
+						sx = sx % w
+						if sx < 0 {
+							sx += w
+						}
+						sy = sy % h
+						if sy < 0 {
+							sy += h
+						}
+					}
+					if ((sx < 0) || (sx >= w)) || ((sy < 0) || (sy >= h)) {
+						inside = 0
+					}
+					if inside == 1 {
+						var src int32 = ((sy * w) + sx) * 4
+						var sa int32 = aV[src+3]
+						var ch int32 = 0
+						for ch < 4 {
+							var v int32 = aV[src+ch]
+							if (keep == 1) && (ch < 3) {
+								v = surface.SuUnpremul(v, sa)
+							}
+							port.CellsSet(sum, ch, port.CellsAt(sum, ch)+(k*v))
+							ch += 1
+						}
+					}
+					j += 1
+				}
+				i += 1
+			}
+			var at int32 = ((y * w) + x) * 4
+			var alpha int32 = aV[at+3]
+			var c int32 = 0
+			var b255 int64 = (int64(bias) * int64(255)) / int64(65536)
+			if keep == 0 {
+				alpha = fqClampByte((int64(port.CellsAt(sum, 3)) / int64(divisor)) + b255)
+			}
+			port.CellsSet(out, at+3, alpha)
+			for c < 3 {
+				var raw int64 = int64(port.CellsAt(sum, c)) / int64(divisor)
+				if keep == 1 {
+					port.CellsSet(out, at+c, surface.SuMul(fqClampByte(raw+b255), alpha))
+				} else {
+					var v int32 = fqClampByte(raw + ((b255 * int64(alpha)) / int64(255)))
+					if v > alpha {
+						v = alpha
+					}
+					port.CellsSet(out, at+c, v)
+				}
+				c += 1
+			}
+			x += 1
+		}
+		y += 1
+	}
+	return 0
+}
+
+func fqRoot(v int64) int64 {
+	if v <= int64(0) {
+		return int64(0)
+	}
+	var x int64 = v
+	var y int64 = (v + int64(1)) / int64(2)
+	for y < x {
+		x = y
+		y = (x + (v / x)) / int64(2)
+	}
+	return x
+}
+
+func fqUnit(x int64, y int64, z int64, out *port.Cells) int32 {
+	// The unit vector of (x y z), Q16; nought for nought.
+	port.CellsDrop(out, 0)
+	var ax int64 = x
+	var ay int64 = y
+	var az int64 = z
+	var m int64 = int64(0)
+	if ax < int64(0) {
+		ax = int64(0) - ax
+	}
+	if ay < int64(0) {
+		ay = int64(0) - ay
+	}
+	if az < int64(0) {
+		az = int64(0) - az
+	}
+	m = ax
+	if ay > m {
+		m = ay
+	}
+	if az > m {
+		m = az
+	}
+	if m == int64(0) {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return 0
+	}
+	// Scaled to 2^20 before squaring, so the squares fit.
+	var sx int64 = (x * int64(1048576)) / m
+	var sy int64 = (y * int64(1048576)) / m
+	var sz int64 = (z * int64(1048576)) / m
+	var n int64 = fqRoot(((sx * sx) + (sy * sy)) + (sz * sz))
+	if n == int64(0) {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return 0
+	}
+	port.CellsPush(out, int32((sx*int64(65536))/n))
+	port.CellsPush(out, int32((sy*int64(65536))/n))
+	port.CellsPush(out, int32((sz*int64(65536))/n))
+	return 1
+}
+
+func fqDot3(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	return int32((((int64(aV[0]) * int64(bV[0])) + (int64(aV[1]) * int64(bV[1]))) + (int64(aV[2]) * int64(bV[2]))) / int64(65536))
+}
+
+func fqHeight(a *port.Cells, w int32, x int32, y int32) int32 {
+	aV := a.V
+	return aV[(((y*w)+x)*4)+3]
+}
+
+func fqSobel(a *port.Cells, w int32, h int32, x int32, y int32, axis int32, scale int32) int64 {
+	// One component of the unnormalised normal, Q16: -surfaceScale x
+	// factor x the weighted difference of heights across `axis` (0 x, 1 y).
+	var lo int32 = x
+	var hi int32 = x
+	var along int32 = y
+	var extent int32 = w
+	var across int32 = h
+	var diff int64 = int64(0)
+	var weights int32 = 0
+	var d int32 = -1
+	if axis == 1 {
+		lo = y
+		hi = y
+		along = x
+		extent = h
+		across = w
+	}
+	if lo > 0 {
+		lo -= 1
+	}
+	if hi < (extent - 1) {
+		hi += 1
+	}
+	if lo == hi {
+		return int64(0)
+	}
+	for d <= 1 {
+		var q int32 = along + d
+		if (q >= 0) && (q < across) {
+			var wt int32 = 1
+			if d == 0 {
+				wt = 2
+			}
+			weights += wt
+			if axis == 0 {
+				diff += int64(wt) * int64(fqHeight(a, w, hi, q)-fqHeight(a, w, lo, q))
+			} else {
+				diff += int64(wt) * int64(fqHeight(a, w, q, hi)-fqHeight(a, w, q, lo))
+			}
+		}
+		d += 1
+	}
+	// heights are bytes (x 257 is Q16 of byte/255); factor 2 / (weights x span)
+	return int64(0) - ((((diff * int64(scale)) * int64(2)) * int64(257)) / (int64(weights*(hi-lo)) * int64(65536)))
+}
+
+func fqLight(a *port.Cells, g *port.Cells, p int32, kind int32, w int32, h int32, dpi int32, left int32, top int32, space int32, tolin *port.Cells, out *port.Cells) int32 {
+	gV := g.V
+	tolinV := tolin.V
+	var scale int32 = gV[p]
+	var constant int32 = gV[p+1]
+	var exponent int32 = gV[p+2]
+	var colour int32 = gV[p+3]
+	var lkind int32 = gV[p+4]
+	var l int32 = p + 5
+	var light *port.Cells = port.NewCells()
+	var target *port.Cells = port.NewCells()
+	var spot *port.Cells = port.NewCells()
+	var tint *port.Cells = port.NewCells()
+	var y int32 = 0
+	var c int32 = 0
+	fqZero(out, (w*h)*4)
+	if lkind == 0 {
+		return 0
+	}
+	for c < 3 {
+		var v int32 = filtermath.FmComponent(colour, c)
+		if space == 1 {
+			v = tolinV[v]
+		}
+		port.CellsPush(tint, v)
+		c += 1
+	}
+	// Light positions as Q16 grid pixels: v (1/1024 px) x dpi x 65536 / 98304.
+	if lkind >= 2 {
+		var j int32 = 0
+		for j < 6 {
+			var v int64 = ((int64(gV[l+j]) * int64(dpi)) * int64(2)) / int64(3)
+			var o int64 = int64(0)
+			if (j == 0) || (j == 3) {
+				o = int64(left) * int64(65536)
+			}
+			if (j == 1) || (j == 4) {
+				o = int64(top) * int64(65536)
+			}
+			if j < 3 {
+				port.CellsPush(light, int32(v-o))
+			} else {
+				port.CellsPush(target, int32(v-o))
+			}
+			j += 1
+		}
+		if lkind == 3 {
+			fqUnit(int64(port.CellsAt(target, 0))-int64(port.CellsAt(light, 0)), int64(port.CellsAt(target, 1))-int64(port.CellsAt(light, 1)), int64(port.CellsAt(target, 2))-int64(port.CellsAt(light, 2)), spot)
+		}
+	}
+	for y < h {
+		var x int32 = 0
+		for x < w {
+			var n *port.Cells = port.NewCells()
+			var lv *port.Cells = port.NewCells()
+			var at int32 = ((y * w) + x) * 4
+			var strength int32 = 65536
+			var z int32 = int32((int64(scale) * int64(fqHeight(a, w, x, y))) / int64(255))
+			fqUnit(fqSobel(a, w, h, x, y, 0, scale), fqSobel(a, w, h, x, y, 1, scale), int64(65536), n)
+			if lkind == 1 {
+				var az int32 = gV[l]
+				var el int32 = gV[l+1]
+				var ce int32 = svggeom.VgCos(el) / 4096
+				port.CellsPush(lv, vectorpath.VpDiv(int64(svggeom.VgCos(az)/4096)*int64(ce), int64(65536)))
+				port.CellsPush(lv, vectorpath.VpDiv(int64(svggeom.VgSin(az)/4096)*int64(ce), int64(65536)))
+				port.CellsPush(lv, svggeom.VgSin(el)/4096)
+			} else {
+				fqUnit(int64(port.CellsAt(light, 0))-(int64(x)*int64(65536)), int64(port.CellsAt(light, 1))-(int64(y)*int64(65536)), int64(port.CellsAt(light, 2))-int64(z), lv)
+			}
+			if lkind == 3 {
+				var minus int32 = 0 - fqDot3(lv, spot)
+				var cone int32 = gV[l+7]
+				if minus <= 0 {
+					strength = 0
+				} else {
+					strength = pow.PoPow(minus, gV[l+6])
+					if cone != svgfilter.SfNone() {
+						var ca int32 = cone
+						if ca < 0 {
+							ca = 0 - ca
+						}
+						if minus < (svggeom.VgCos(ca) / 4096) {
+							strength = 0
+						}
+					}
+				}
+			}
+			var factor int32 = 0
+			var peak int32 = 0
+			var k int32 = 0
+			if kind == 15 {
+				var nl int32 = fqDot3(n, lv)
+				if nl > 0 {
+					factor = vectorpath.VpDiv(int64(constant)*int64(nl), int64(65536))
+				}
+			} else {
+				var half *port.Cells = port.NewCells()
+				fqUnit(int64(port.CellsAt(lv, 0)), int64(port.CellsAt(lv, 1)), int64(port.CellsAt(lv, 2))+int64(65536), half)
+				var nh int32 = fqDot3(n, half)
+				if nh > 0 {
+					factor = vectorpath.VpDiv(int64(constant)*int64(pow.PoPow(nh, exponent)), int64(65536))
+				}
+			}
+			factor = vectorpath.VpDiv(int64(factor)*int64(strength), int64(65536))
+			if factor < 0 {
+				factor = 0
+			}
+			for k < 3 {
+				var v int32 = fqClampByte(((int64(factor) * int64(port.CellsAt(tint, k))) + int64(32768)) / int64(65536))
+				port.CellsSet(out, at+k, v)
+				if v > peak {
+					peak = v
+				}
+				k += 1
+			}
+			if kind == 15 {
+				port.CellsSet(out, at+3, 255)
+			} else {
+				port.CellsSet(out, at+3, peak)
+			}
+			x += 1
+		}
+		y += 1
+	}
+	return 0
+}
+
 func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int32, top int32, x0 int32, y0 int32, x1 int32, y1 int32, results *port.Cells, spaces *port.Cells, rects *port.Cells, sg *port.Cells, sa *port.Cells, fill int32, stroke int32, tolin *port.Cells, fromlin *port.Cells, out *port.Cells, budget *port.Cells) int32 {
 	gV := g.V
 	spacesV := spaces.V
@@ -945,7 +1358,7 @@ func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int3
 		return fqFlood(out, n, gV[p], gV[p+1], space, tolin, 0, 0, w, h, w)
 	}
 	if kind == 2 {
-		return fqOffset(a, w, h, fqRound(gV[p], dpi), fqRound(gV[p+1], dpi), out)
+		return fqOffsetFine(a, w, h, fqShiftOf(gV[p], dpi), fqShiftOf(gV[p+1], dpi), out)
 	}
 	if kind == 3 {
 		return fqBlur(a, w, h, fqSigma(gV[p], dpi), fqSigma(gV[p+1], dpi), out, budget)
@@ -981,7 +1394,7 @@ func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int3
 		// §9.13: flood in blur(alpha) offset, under the input.
 		fqAlphaOf(a, alpha)
 		fqBlur(alpha, w, h, fqSigma(gV[p+2], dpi), fqSigma(gV[p+3], dpi), blurred, budget)
-		fqOffset(blurred, w, h, fqRound(gV[p], dpi), fqRound(gV[p+1], dpi), moved)
+		fqOffsetFine(blurred, w, h, fqShiftOf(gV[p], dpi), fqShiftOf(gV[p+1], dpi), moved)
 		fqFlood(flood, n, gV[p+4], gV[p+5], space, tolin, 0, 0, w, h, w)
 		fqComposite(flood, moved, 1, 0, 0, 0, 0, out)
 		fqOver(out, a)
@@ -1010,6 +1423,12 @@ func fqPrimitive(g *port.Cells, at int32, w int32, h int32, dpi int32, left int3
 	}
 	if kind == 13 {
 		return fqDisplace(a, b, w, h, fqRound(gV[p], dpi), fqRound(gV[p+3], dpi), gV[p+1], gV[p+2], out)
+	}
+	if kind == 14 {
+		return fqConvolve(a, g, p, w, h, out)
+	}
+	if (kind == 15) || (kind == 16) {
+		return fqLight(a, g, p, kind, w, h, dpi, left, top, space, tolin, out)
 	}
 	fqZero(out, n)
 	return 0

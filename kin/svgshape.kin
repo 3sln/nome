@@ -67,6 +67,10 @@
 
 ;; Called only after legacy geometry refuses, inside a pattern/marker resource.
 ;; Existing SVG tapes and the general endpoint arc admission remain unchanged.
+;; The same geometry under a name `nome.shape`'s `sh-shape` (the text shaper)
+;; does not share, for a module that requires both (`nome.svgtext`).
+(defn ^:pub ^I32 sh-geometry [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^I32 tolerance ^:mut ^Cells path]
+  (return (sh-shape styles values nodes attrs text el vw vh tolerance path)))
 (defn ^:pub ^I32 sh-resource-ellipse [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^I32 tolerance ^:mut ^Cells path]
  (if (and (== (sg-name nodes text el (sn-circle)) 0) (== (sg-name nodes text el (sn-ellipse)) 0)) (return 0))
  (let [^I32 cx (ss-length styles values nodes attrs text el (sn-cx) vw 0) ^I32 cy (ss-length styles values nodes attrs text el (sn-cy) vh 0)

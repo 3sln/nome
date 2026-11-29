@@ -239,7 +239,7 @@ func ShSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 							port.CellsPush(out, port.BlobU8(port.BytesBlob(value), j))
 							j += 1
 						}
-						if ((p >= 13) && (p <= 21)) || ((p == 33) || ((p == 43) || (p == 44))) {
+						if ((p >= 13) && (p <= 21)) || (((p == 33) || (p == 68)) || ((p == 43) || (p == 44))) {
 							port.CellsPush(cursor, 0)
 							svgpath.SpNumber(port.BytesBlob(value), cursor, 1024, 0)
 							if port.CellsAt(cursor, 0) == port.BytesLen(value) {

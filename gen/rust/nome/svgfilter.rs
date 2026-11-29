@@ -221,10 +221,16 @@ pub(crate) fn sf_kind(nodes: &mut crate::port::Cells, text: &mut crate::port::Ce
     if sf_is(nodes, text, el, sn_fe_displacement_map()) == 1 {
         return 13;
     }
-    if (sf_is(nodes, text, el, sn_fe_image()) == 1) || (sf_is(nodes, text, el, sn_fe_convolve_matrix()) == 1) {
-        return 0;
+    if sf_is(nodes, text, el, sn_fe_convolve_matrix()) == 1 {
+        return 14;
     }
-    if (sf_is(nodes, text, el, sn_fe_diffuse_lighting()) == 1) || (sf_is(nodes, text, el, sn_fe_specular_lighting()) == 1) {
+    if sf_is(nodes, text, el, sn_fe_diffuse_lighting()) == 1 {
+        return 15;
+    }
+    if sf_is(nodes, text, el, sn_fe_specular_lighting()) == 1 {
+        return 16;
+    }
+    if sf_is(nodes, text, el, sn_fe_image()) == 1 {
         return 0;
     }
     return -1;
@@ -398,6 +404,140 @@ pub(crate) fn sf_channel_word(nodes: &mut crate::port::Cells, attrs: &mut crate:
     }
     return 3;
 }
+pub(crate) fn sf_convolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kernel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut ox: i32 = 196608;
+    let mut oy: i32 = 196608;
+    let mut valid: i32 = 1;
+    let n: i32 = sf_numbers(nodes, attrs, text, el, sn_order(), 3, order);
+    if (n < 0) || (n > 2) {
+        valid = 0;
+    }
+    if (n >= 1) && (n <= 2) {
+        ox = crate::port::cells_at(order, 0);
+        oy = crate::port::cells_at(order, n - 1);
+    }
+    if ((ox % 65536) != 0) || ((oy % 65536) != 0) {
+        valid = 0;
+    }
+    ox = ox / 65536;
+    oy = oy / 65536;
+    if ((ox < 1) || (oy < 1)) || ((ox > 64) || (oy > 64)) {
+        valid = 0;
+    }
+    if valid == 1 {
+        if sf_numbers(nodes, attrs, text, el, sn_kernel_matrix(), 4096, kernel) != (ox * oy) {
+            valid = 0;
+        }
+    }
+    if valid == 0 {
+        ox = 1;
+        oy = 1;
+        crate::port::cells_drop(kernel, 0);
+        crate::port::cells_push(kernel, 65536);
+    }
+    let mut divisor: i32 = sf_number(nodes, attrs, text, el, sn_divisor(), 0);
+    let tx: i32 = sf_number(nodes, attrs, text, el, sn_target_x(), (ox / 2) * 65536);
+    let ty: i32 = sf_number(nodes, attrs, text, el, sn_target_y(), (oy / 2) * 65536);
+    let mut edge: i32 = 1;
+    let mut i: i32 = 0;
+    if divisor == 0 {
+        while i < crate::port::cells_len(kernel) {
+            divisor += crate::port::cells_at(kernel, i);
+            i += 1;
+        }
+        if divisor == 0 {
+            divisor = 65536;
+        }
+    }
+    if (((tx % 65536) != 0) || ((ty % 65536) != 0)) || (((tx < 0) || ((tx / 65536) >= ox)) || ((ty < 0) || ((ty / 65536) >= oy))) {
+        valid = 0;
+    }
+    if sf_word(nodes, attrs, text, el, sn_edge_mode(), sn_none()) == 1 {
+        edge = 0;
+    }
+    if sf_word(nodes, attrs, text, el, sn_edge_mode(), sn_wrap()) == 1 {
+        edge = 2;
+    }
+    crate::port::cells_push(out, ox);
+    crate::port::cells_push(out, oy);
+    crate::port::cells_push(out, divisor);
+    crate::port::cells_push(out, sf_number(nodes, attrs, text, el, sn_bias(), 0));
+    crate::port::cells_push(out, tx / 65536);
+    crate::port::cells_push(out, ty / 65536);
+    crate::port::cells_push(out, edge);
+    crate::port::cells_push(out, sf_word(nodes, attrs, text, el, sn_preserve_alpha(), sn_true()));
+    crate::port::cells_push(out, valid);
+    i = 0;
+    while i < crate::port::cells_len(kernel) {
+        crate::port::cells_push(out, crate::port::cells_at(kernel, i));
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn sf_lighting(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, kind: i32, computed: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let mut light: i32 = -1;
+    let mut child: i32 = node_at(nodes, el, nf_first());
+    let mut lkind: i32 = 0;
+    let mut colour: i32 = crate::port::cells_at(computed, 63);
+    while (child >= 0) && (light < 0) {
+        if sf_is(nodes, text, child, sn_fe_distant_light()) == 1 {
+            light = child;
+            lkind = 1;
+        }
+        if sf_is(nodes, text, child, sn_fe_point_light()) == 1 {
+            light = child;
+            lkind = 2;
+        }
+        if sf_is(nodes, text, child, sn_fe_spot_light()) == 1 {
+            light = child;
+            lkind = 3;
+        }
+        child = node_at(nodes, child, nf_next());
+    }
+    if colour == ss_current() {
+        colour = crate::port::cells_at(computed, 0);
+    }
+    crate::port::cells_push(out, sf_number(nodes, attrs, text, el, sn_surface_scale(), 65536));
+    if kind == 15 {
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, el, sn_diffuse_constant(), 65536));
+        crate::port::cells_push(out, 65536);
+    } else {
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, el, sn_specular_constant(), 65536));
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, el, sn_specular_exponent(), 65536));
+    }
+    crate::port::cells_push(out, colour);
+    crate::port::cells_push(out, lkind);
+    if lkind == 1 {
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, light, sn_azimuth(), 0));
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, light, sn_elevation(), 0));
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+    }
+    if lkind >= 2 {
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, light, sn_x(), 0));
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, light, sn_y(), 0));
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, light, sn_z(), 0));
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, light, sn_points_at_x(), 0));
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, light, sn_points_at_y(), 0));
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, light, sn_points_at_z(), 0));
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, light, sn_specular_exponent(), 65536));
+        crate::port::cells_push(out, sf_number(nodes, attrs, text, light, sn_limiting_cone_angle(), sf_none()));
+    }
+    if lkind == 0 {
+        let mut i: i32 = 0;
+        while i < 8 {
+            crate::port::cells_push(out, 0);
+            i += 1;
+        }
+    }
+    return 1;
+}
 pub(crate) fn sf_primitive(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, kind: i32, index: i32, units: i32, vw: i32, vh: i32, names: &mut crate::port::Cells, chars: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let computed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let params: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -566,6 +706,12 @@ pub(crate) fn sf_primitive(nodes: &mut crate::port::Cells, attrs: &mut crate::po
             crate::port::cells_push(params, 2);
         }
     }
+    if kind == 14 {
+        sf_convolve(nodes, attrs, text, el, params);
+    }
+    if (kind == 15) || (kind == 16) {
+        sf_lighting(nodes, attrs, text, el, kind, computed, params);
+    }
     if kind == 13 {
         crate::port::cells_push(params, sf_number(nodes, attrs, text, el, sn_scale(), 0));
         crate::port::cells_push(params, sf_channel_word(nodes, attrs, text, el, sn_x_channel_selector()));
@@ -666,6 +812,18 @@ pub fn sf_compile(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
         j += 1;
     }
     return 1;
+}
+pub(crate) fn sf_isqrt(v: i64) -> i64 {
+    if v <= (0 as i64) {
+        return 0 as i64;
+    }
+    let mut x: i64 = v;
+    let mut y: i64 = (v + (1 as i64)) / (2 as i64);
+    while y < x {
+        x = y;
+        y = (x + (v / x)) / (2 as i64);
+    }
+    return x;
 }
 pub(crate) fn sf_scale(v: i32, units: i32, extent: i32) -> i32 {
     // A primitiveUnits number: user units (Q16 to 1/1024 px) or a
@@ -888,6 +1046,26 @@ pub fn sf_resolve(u: &mut crate::port::Cells, ux: i32, uy: i32, bx: i32, by: i32
             let scale: i32 = crate::port::cells_at(params, 0);
             crate::port::cells_set(params, 0, sf_scale(scale, pu, bw));
             crate::port::cells_push(params, sf_scale(scale, pu, bh));
+        }
+        // A point or spot light's position and target become 1/1024 px of
+        // user space; z under objectBoundingBox scales by the box's
+        // normalized diagonal, sqrt((w^2 + h^2) / 2) (§9.4's rule for lengths).
+        if ((kind == 15) || (kind == 16)) && (crate::port::cells_at(params, 4) >= 2) {
+            let diag: i32 = sf_isqrt((((bw as i64) * (bw as i64)) + ((bh as i64) * (bh as i64))) / (2 as i64)) as i32;
+            let mut j: i32 = 0;
+            while j < 2 {
+                let o: i32 = 5 + (j * 3);
+                if pu == 1 {
+                    crate::port::cells_set(params, o, sf_place(crate::port::cells_at(params, o), 1, bx, bw));
+                    crate::port::cells_set(params, o + 1, sf_place(crate::port::cells_at(params, o + 1), 1, by, bh));
+                    crate::port::cells_set(params, o + 2, vp_div((crate::port::cells_at(params, o + 2) as i64) * (diag as i64), 65536 as i64));
+                } else {
+                    crate::port::cells_set(params, o, ux + vp_div(crate::port::cells_at(params, o) as i64, 64 as i64));
+                    crate::port::cells_set(params, o + 1, uy + vp_div(crate::port::cells_at(params, o + 1) as i64, 64 as i64));
+                    crate::port::cells_set(params, o + 2, vp_div(crate::port::cells_at(params, o + 2) as i64, 64 as i64));
+                }
+                j += 1;
+            }
         }
         // Turbulence frequencies stay per user unit; the user origin
         // and, for objectBoundingBox, the box go with them.

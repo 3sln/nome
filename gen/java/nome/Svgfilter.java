@@ -215,10 +215,16 @@ public final class Svgfilter {
         if (sfIs(nodes, text, el, Svgdata.snFeDisplacementMap()) == 1) {
             return 13;
         }
-        if ((sfIs(nodes, text, el, Svgdata.snFeImage()) == 1) || (sfIs(nodes, text, el, Svgdata.snFeConvolveMatrix()) == 1)) {
-            return 0;
+        if (sfIs(nodes, text, el, Svgdata.snFeConvolveMatrix()) == 1) {
+            return 14;
         }
-        if ((sfIs(nodes, text, el, Svgdata.snFeDiffuseLighting()) == 1) || (sfIs(nodes, text, el, Svgdata.snFeSpecularLighting()) == 1)) {
+        if (sfIs(nodes, text, el, Svgdata.snFeDiffuseLighting()) == 1) {
+            return 15;
+        }
+        if (sfIs(nodes, text, el, Svgdata.snFeSpecularLighting()) == 1) {
+            return 16;
+        }
+        if (sfIs(nodes, text, el, Svgdata.snFeImage()) == 1) {
             return 0;
         }
         return -1;
@@ -392,6 +398,140 @@ public final class Svgfilter {
         }
         return 3;
     }
+    public static int sfConvolve(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells out) {
+        nome.Port.Cells order = nome.Port.newCells();
+        nome.Port.Cells kernel = nome.Port.newCells();
+        int ox = 196608;
+        int oy = 196608;
+        int valid = 1;
+        int n = sfNumbers(nodes, attrs, text, el, Svgdata.snOrder(), 3, order);
+        if ((n < 0) || (n > 2)) {
+            valid = 0;
+        }
+        if ((n >= 1) && (n <= 2)) {
+            ox = nome.Port.cellsAt(order, 0);
+            oy = nome.Port.cellsAt(order, n - 1);
+        }
+        if (((ox % 65536) != 0) || ((oy % 65536) != 0)) {
+            valid = 0;
+        }
+        ox = ox / 65536;
+        oy = oy / 65536;
+        if (((ox < 1) || (oy < 1)) || ((ox > 64) || (oy > 64))) {
+            valid = 0;
+        }
+        if (valid == 1) {
+            if (sfNumbers(nodes, attrs, text, el, Svgdata.snKernelMatrix(), 4096, kernel) != (ox * oy)) {
+                valid = 0;
+            }
+        }
+        if (valid == 0) {
+            ox = 1;
+            oy = 1;
+            nome.Port.cellsDrop(kernel, 0);
+            nome.Port.cellsPush(kernel, 65536);
+        }
+        int divisor = sfNumber(nodes, attrs, text, el, Svgdata.snDivisor(), 0);
+        int tx = sfNumber(nodes, attrs, text, el, Svgdata.snTargetX(), (ox / 2) * 65536);
+        int ty = sfNumber(nodes, attrs, text, el, Svgdata.snTargetY(), (oy / 2) * 65536);
+        int edge = 1;
+        int i = 0;
+        if (divisor == 0) {
+            while (i < nome.Port.cellsLen(kernel)) {
+                divisor += nome.Port.cellsAt(kernel, i);
+                i += 1;
+            }
+            if (divisor == 0) {
+                divisor = 65536;
+            }
+        }
+        if ((((tx % 65536) != 0) || ((ty % 65536) != 0)) || (((tx < 0) || ((tx / 65536) >= ox)) || ((ty < 0) || ((ty / 65536) >= oy)))) {
+            valid = 0;
+        }
+        if (sfWord(nodes, attrs, text, el, Svgdata.snEdgeMode(), Svgdata.snNone()) == 1) {
+            edge = 0;
+        }
+        if (sfWord(nodes, attrs, text, el, Svgdata.snEdgeMode(), Svgdata.snWrap()) == 1) {
+            edge = 2;
+        }
+        nome.Port.cellsPush(out, ox);
+        nome.Port.cellsPush(out, oy);
+        nome.Port.cellsPush(out, divisor);
+        nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, el, Svgdata.snBias(), 0));
+        nome.Port.cellsPush(out, tx / 65536);
+        nome.Port.cellsPush(out, ty / 65536);
+        nome.Port.cellsPush(out, edge);
+        nome.Port.cellsPush(out, sfWord(nodes, attrs, text, el, Svgdata.snPreserveAlpha(), Svgdata.snTrue()));
+        nome.Port.cellsPush(out, valid);
+        i = 0;
+        while (i < nome.Port.cellsLen(kernel)) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(kernel, i));
+            i += 1;
+        }
+        return 1;
+    }
+    public static int sfLighting(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int kind, nome.Port.Cells computed, nome.Port.Cells out) {
+        int light = -1;
+        int child = Dom.nodeAt(nodes, el, Dom.nfFirst());
+        int lkind = 0;
+        int colour = nome.Port.cellsAt(computed, 63);
+        while ((child >= 0) && (light < 0)) {
+            if (sfIs(nodes, text, child, Svgdata.snFeDistantLight()) == 1) {
+                light = child;
+                lkind = 1;
+            }
+            if (sfIs(nodes, text, child, Svgdata.snFePointLight()) == 1) {
+                light = child;
+                lkind = 2;
+            }
+            if (sfIs(nodes, text, child, Svgdata.snFeSpotLight()) == 1) {
+                light = child;
+                lkind = 3;
+            }
+            child = Dom.nodeAt(nodes, child, Dom.nfNext());
+        }
+        if (colour == Svgstyle.ssCurrent()) {
+            colour = nome.Port.cellsAt(computed, 0);
+        }
+        nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, el, Svgdata.snSurfaceScale(), 65536));
+        if (kind == 15) {
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, el, Svgdata.snDiffuseConstant(), 65536));
+            nome.Port.cellsPush(out, 65536);
+        } else {
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, el, Svgdata.snSpecularConstant(), 65536));
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, el, Svgdata.snSpecularExponent(), 65536));
+        }
+        nome.Port.cellsPush(out, colour);
+        nome.Port.cellsPush(out, lkind);
+        if (lkind == 1) {
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, light, Svgdata.snAzimuth(), 0));
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, light, Svgdata.snElevation(), 0));
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+        }
+        if (lkind >= 2) {
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, light, Svgdata.snX(), 0));
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, light, Svgdata.snY(), 0));
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, light, Svgdata.snZ(), 0));
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, light, Svgdata.snPointsAtX(), 0));
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, light, Svgdata.snPointsAtY(), 0));
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, light, Svgdata.snPointsAtZ(), 0));
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, light, Svgdata.snSpecularExponent(), 65536));
+            nome.Port.cellsPush(out, sfNumber(nodes, attrs, text, light, Svgdata.snLimitingConeAngle(), sfNone()));
+        }
+        if (lkind == 0) {
+            int i = 0;
+            while (i < 8) {
+                nome.Port.cellsPush(out, 0);
+                i += 1;
+            }
+        }
+        return 1;
+    }
     public static int sfPrimitive(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int kind, int index, int units, int vw, int vh, nome.Port.Cells names, nome.Port.Cells chars, nome.Port.Cells out) {
         nome.Port.Cells computed = nome.Port.newCells();
         nome.Port.Cells params = nome.Port.newCells();
@@ -560,6 +700,12 @@ public final class Svgfilter {
                 nome.Port.cellsPush(params, 2);
             }
         }
+        if (kind == 14) {
+            sfConvolve(nodes, attrs, text, el, params);
+        }
+        if ((kind == 15) || (kind == 16)) {
+            sfLighting(nodes, attrs, text, el, kind, computed, params);
+        }
         if (kind == 13) {
             nome.Port.cellsPush(params, sfNumber(nodes, attrs, text, el, Svgdata.snScale(), 0));
             nome.Port.cellsPush(params, sfChannelWord(nodes, attrs, text, el, Svgdata.snXChannelSelector()));
@@ -660,6 +806,18 @@ public final class Svgfilter {
             j += 1;
         }
         return 1;
+    }
+    public static long sfIsqrt(long v) {
+        if (v <= ((long) 0)) {
+            return (long) 0;
+        }
+        long x = v;
+        long y = (v + ((long) 1)) / ((long) 2);
+        while (y < x) {
+            x = y;
+            y = (x + (v / x)) / ((long) 2);
+        }
+        return x;
     }
     public static int sfScale(int v, int units, int extent) {
         // A primitiveUnits number: user units (Q16 to 1/1024 px) or a
@@ -882,6 +1040,26 @@ public final class Svgfilter {
                 int scale = nome.Port.cellsAt(params, 0);
                 nome.Port.cellsSet(params, 0, sfScale(scale, pu, bw));
                 nome.Port.cellsPush(params, sfScale(scale, pu, bh));
+            }
+            // A point or spot light's position and target become 1/1024 px of
+            // user space; z under objectBoundingBox scales by the box's
+            // normalized diagonal, sqrt((w^2 + h^2) / 2) (§9.4's rule for lengths).
+            if (((kind == 15) || (kind == 16)) && (nome.Port.cellsAt(params, 4) >= 2)) {
+                int diag = (int) sfIsqrt(((((long) bw) * ((long) bw)) + (((long) bh) * ((long) bh))) / ((long) 2));
+                int j = 0;
+                while (j < 2) {
+                    int o = 5 + (j * 3);
+                    if (pu == 1) {
+                        nome.Port.cellsSet(params, o, sfPlace(nome.Port.cellsAt(params, o), 1, bx, bw));
+                        nome.Port.cellsSet(params, o + 1, sfPlace(nome.Port.cellsAt(params, o + 1), 1, by, bh));
+                        nome.Port.cellsSet(params, o + 2, Vectorpath.vpDiv(((long) nome.Port.cellsAt(params, o + 2)) * ((long) diag), (long) 65536));
+                    } else {
+                        nome.Port.cellsSet(params, o, ux + Vectorpath.vpDiv((long) nome.Port.cellsAt(params, o), (long) 64));
+                        nome.Port.cellsSet(params, o + 1, uy + Vectorpath.vpDiv((long) nome.Port.cellsAt(params, o + 1), (long) 64));
+                        nome.Port.cellsSet(params, o + 2, Vectorpath.vpDiv((long) nome.Port.cellsAt(params, o + 2), (long) 64));
+                    }
+                    j += 1;
+                }
             }
             // Turbulence frequencies stay per user unit; the user origin
             // and, for objectBoundingBox, the box go with them.

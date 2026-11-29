@@ -209,6 +209,53 @@ public final class Filtergraph {
         }
         return 0;
     }
+    public static int fqShiftOf(int v, int dpi) {
+        return (int) (((((long) v) * ((long) dpi)) * ((long) 2)) / ((long) 3));
+    }
+    public static int fqAt(nome.Port.Cells a, int w, int h, int x, int y, int c) {
+        if (((x < 0) || (x >= w)) || ((y < 0) || (y >= h))) {
+            return 0;
+        }
+        return nome.Port.cellsAt(a, (((y * w) + x) * 4) + c);
+    }
+    public static int fqOffsetFine(nome.Port.Cells a, int w, int h, int dx, int dy, nome.Port.Cells out) {
+        // `dx` `dy` Q16 grid pixels.
+        int ix = 0 - ((0 - dx) / 65536);
+        int iy = 0 - ((0 - dy) / 65536);
+        // floor, and the fraction above it
+        int fx = ix;
+        int fy = iy;
+        if ((fx * 65536) > dx) {
+            fx -= 1;
+        }
+        if ((fy * 65536) > dy) {
+            fy -= 1;
+        }
+        int rx = dx - (fx * 65536);
+        int ry = dy - (fy * 65536);
+        if ((rx == 0) && (ry == 0)) {
+            return fqOffset(a, w, h, fx, fy, out);
+        }
+        fqZero(out, (w * h) * 4);
+        int y = 0;
+        while (y < h) {
+            int x = 0;
+            int sy = y - fy;
+            while (x < w) {
+                int sx = x - fx;
+                int to = ((y * w) + x) * 4;
+                int c = 0;
+                while (c < 4) {
+                    long v = (((((long) (65536 - rx)) * ((long) (65536 - ry))) * ((long) fqAt(a, w, h, sx, sy, c))) + ((((long) rx) * ((long) (65536 - ry))) * ((long) fqAt(a, w, h, sx - 1, sy, c)))) + (((((long) (65536 - rx)) * ((long) ry)) * ((long) fqAt(a, w, h, sx, sy - 1, c))) + ((((long) rx) * ((long) ry)) * ((long) fqAt(a, w, h, sx - 1, sy - 1, c))));
+                    nome.Port.cellsSet(out, to + c, (int) ((v + ((long) 2147483648L)) / ((long) 4294967296L)));
+                    c += 1;
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
     public static int fqBlur(nome.Port.Cells a, int w, int h, int sx, int sy, nome.Port.Cells out, nome.Port.Cells budget) {
         // §9.16: zero or negative in both is the input; zero in one blurs the other.
         if (((sx < 0) || (sy < 0)) || ((sx == 0) && (sy == 0))) {
@@ -839,6 +886,351 @@ public final class Filtergraph {
         }
         return 0;
     }
+    public static int fqClampByte(long v) {
+        if (v < ((long) 0)) {
+            return 0;
+        }
+        if (v > ((long) 255)) {
+            return 255;
+        }
+        return (int) v;
+    }
+    public static int fqConvolve(nome.Port.Cells a, nome.Port.Cells g, int p, int w, int h, nome.Port.Cells out) {
+        int ox = nome.Port.cellsAt(g, p);
+        int oy = nome.Port.cellsAt(g, p + 1);
+        int divisor = nome.Port.cellsAt(g, p + 2);
+        int bias = nome.Port.cellsAt(g, p + 3);
+        int tx = nome.Port.cellsAt(g, p + 4);
+        int ty = nome.Port.cellsAt(g, p + 5);
+        int edge = nome.Port.cellsAt(g, p + 6);
+        int keep = nome.Port.cellsAt(g, p + 7);
+        int valid = nome.Port.cellsAt(g, p + 8);
+        int kernel = p + 9;
+        int y = 0;
+        if ((valid == 0) || (divisor == 0)) {
+            return fqCopy(a, 0, nome.Port.cellsLen(a), out);
+        }
+        fqZero(out, (w * h) * 4);
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                nome.Port.Cells sum = nome.Port.newCells();
+                int i = 0;
+                nome.Port.cellsPush(sum, 0);
+                nome.Port.cellsPush(sum, 0);
+                nome.Port.cellsPush(sum, 0);
+                nome.Port.cellsPush(sum, 0);
+                while (i < oy) {
+                    int j = 0;
+                    while (j < ox) {
+                        int sx = (x - tx) + j;
+                        int sy = (y - ty) + i;
+                        int inside = 1;
+                        int k = nome.Port.cellsAt(g, kernel + ((((oy - 1) - i) * ox) + ((ox - 1) - j)));
+                        if (edge == 1) {
+                            if (sx < 0) {
+                                sx = 0;
+                            }
+                            if (sx >= w) {
+                                sx = w - 1;
+                            }
+                            if (sy < 0) {
+                                sy = 0;
+                            }
+                            if (sy >= h) {
+                                sy = h - 1;
+                            }
+                        }
+                        if (edge == 2) {
+                            sx = sx % w;
+                            if (sx < 0) {
+                                sx += w;
+                            }
+                            sy = sy % h;
+                            if (sy < 0) {
+                                sy += h;
+                            }
+                        }
+                        if (((sx < 0) || (sx >= w)) || ((sy < 0) || (sy >= h))) {
+                            inside = 0;
+                        }
+                        if (inside == 1) {
+                            int src = ((sy * w) + sx) * 4;
+                            int sa = nome.Port.cellsAt(a, src + 3);
+                            int ch = 0;
+                            while (ch < 4) {
+                                int v = nome.Port.cellsAt(a, src + ch);
+                                if ((keep == 1) && (ch < 3)) {
+                                    v = Surface.suUnpremul(v, sa);
+                                }
+                                nome.Port.cellsSet(sum, ch, nome.Port.cellsAt(sum, ch) + (k * v));
+                                ch += 1;
+                            }
+                        }
+                        j += 1;
+                    }
+                    i += 1;
+                }
+                int at = ((y * w) + x) * 4;
+                int alpha = nome.Port.cellsAt(a, at + 3);
+                int c = 0;
+                long b255 = (((long) bias) * ((long) 255)) / ((long) 65536);
+                if (keep == 0) {
+                    alpha = fqClampByte((((long) nome.Port.cellsAt(sum, 3)) / ((long) divisor)) + b255);
+                }
+                nome.Port.cellsSet(out, at + 3, alpha);
+                while (c < 3) {
+                    long raw = ((long) nome.Port.cellsAt(sum, c)) / ((long) divisor);
+                    if (keep == 1) {
+                        nome.Port.cellsSet(out, at + c, Surface.suMul(fqClampByte(raw + b255), alpha));
+                    } else {
+                        int v = fqClampByte(raw + ((b255 * ((long) alpha)) / ((long) 255)));
+                        if (v > alpha) {
+                            v = alpha;
+                        }
+                        nome.Port.cellsSet(out, at + c, v);
+                    }
+                    c += 1;
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
+    public static long fqRoot(long v) {
+        if (v <= ((long) 0)) {
+            return (long) 0;
+        }
+        long x = v;
+        long y = (v + ((long) 1)) / ((long) 2);
+        while (y < x) {
+            x = y;
+            y = (x + (v / x)) / ((long) 2);
+        }
+        return x;
+    }
+    public static int fqUnit(long x, long y, long z, nome.Port.Cells out) {
+        // The unit vector of (x y z), Q16; nought for nought.
+        nome.Port.cellsDrop(out, 0);
+        long ax = x;
+        long ay = y;
+        long az = z;
+        long m = (long) 0;
+        if (ax < ((long) 0)) {
+            ax = ((long) 0) - ax;
+        }
+        if (ay < ((long) 0)) {
+            ay = ((long) 0) - ay;
+        }
+        if (az < ((long) 0)) {
+            az = ((long) 0) - az;
+        }
+        m = ax;
+        if (ay > m) {
+            m = ay;
+        }
+        if (az > m) {
+            m = az;
+        }
+        if (m == ((long) 0)) {
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            return 0;
+        }
+        // Scaled to 2^20 before squaring, so the squares fit.
+        long sx = (x * ((long) 1048576)) / m;
+        long sy = (y * ((long) 1048576)) / m;
+        long sz = (z * ((long) 1048576)) / m;
+        long n = fqRoot(((sx * sx) + (sy * sy)) + (sz * sz));
+        if (n == ((long) 0)) {
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            return 0;
+        }
+        nome.Port.cellsPush(out, (int) ((sx * ((long) 65536)) / n));
+        nome.Port.cellsPush(out, (int) ((sy * ((long) 65536)) / n));
+        nome.Port.cellsPush(out, (int) ((sz * ((long) 65536)) / n));
+        return 1;
+    }
+    public static int fqDot3(nome.Port.Cells a, nome.Port.Cells b) {
+        return (int) ((((((long) nome.Port.cellsAt(a, 0)) * ((long) nome.Port.cellsAt(b, 0))) + (((long) nome.Port.cellsAt(a, 1)) * ((long) nome.Port.cellsAt(b, 1)))) + (((long) nome.Port.cellsAt(a, 2)) * ((long) nome.Port.cellsAt(b, 2)))) / ((long) 65536));
+    }
+    public static int fqHeight(nome.Port.Cells a, int w, int x, int y) {
+        return nome.Port.cellsAt(a, (((y * w) + x) * 4) + 3);
+    }
+    public static long fqSobel(nome.Port.Cells a, int w, int h, int x, int y, int axis, int scale) {
+        // One component of the unnormalised normal, Q16: -surfaceScale x
+        // factor x the weighted difference of heights across `axis` (0 x, 1 y).
+        int lo = x;
+        int hi = x;
+        int along = y;
+        int extent = w;
+        int across = h;
+        long diff = (long) 0;
+        int weights = 0;
+        int d = -1;
+        if (axis == 1) {
+            lo = y;
+            hi = y;
+            along = x;
+            extent = h;
+            across = w;
+        }
+        if (lo > 0) {
+            lo -= 1;
+        }
+        if (hi < (extent - 1)) {
+            hi += 1;
+        }
+        if (lo == hi) {
+            return (long) 0;
+        }
+        while (d <= 1) {
+            int q = along + d;
+            if ((q >= 0) && (q < across)) {
+                int wt = 1;
+                if (d == 0) {
+                    wt = 2;
+                }
+                weights += wt;
+                if (axis == 0) {
+                    diff += ((long) wt) * ((long) (fqHeight(a, w, hi, q) - fqHeight(a, w, lo, q)));
+                } else {
+                    diff += ((long) wt) * ((long) (fqHeight(a, w, q, hi) - fqHeight(a, w, q, lo)));
+                }
+            }
+            d += 1;
+        }
+        // heights are bytes (x 257 is Q16 of byte/255); factor 2 / (weights x span)
+        return ((long) 0) - ((((diff * ((long) scale)) * ((long) 2)) * ((long) 257)) / (((long) (weights * (hi - lo))) * ((long) 65536)));
+    }
+    public static int fqLight(nome.Port.Cells a, nome.Port.Cells g, int p, int kind, int w, int h, int dpi, int left, int top, int space, nome.Port.Cells tolin, nome.Port.Cells out) {
+        int scale = nome.Port.cellsAt(g, p);
+        int constant = nome.Port.cellsAt(g, p + 1);
+        int exponent = nome.Port.cellsAt(g, p + 2);
+        int colour = nome.Port.cellsAt(g, p + 3);
+        int lkind = nome.Port.cellsAt(g, p + 4);
+        int l = p + 5;
+        nome.Port.Cells light = nome.Port.newCells();
+        nome.Port.Cells target = nome.Port.newCells();
+        nome.Port.Cells spot = nome.Port.newCells();
+        nome.Port.Cells tint = nome.Port.newCells();
+        int y = 0;
+        int c = 0;
+        fqZero(out, (w * h) * 4);
+        if (lkind == 0) {
+            return 0;
+        }
+        while (c < 3) {
+            int v = Filtermath.fmComponent(colour, c);
+            if (space == 1) {
+                v = nome.Port.cellsAt(tolin, v);
+            }
+            nome.Port.cellsPush(tint, v);
+            c += 1;
+        }
+        // Light positions as Q16 grid pixels: v (1/1024 px) x dpi x 65536 / 98304.
+        if (lkind >= 2) {
+            int j = 0;
+            while (j < 6) {
+                long v = ((((long) nome.Port.cellsAt(g, l + j)) * ((long) dpi)) * ((long) 2)) / ((long) 3);
+                long o = (long) 0;
+                if ((j == 0) || (j == 3)) {
+                    o = ((long) left) * ((long) 65536);
+                }
+                if ((j == 1) || (j == 4)) {
+                    o = ((long) top) * ((long) 65536);
+                }
+                if (j < 3) {
+                    nome.Port.cellsPush(light, (int) (v - o));
+                } else {
+                    nome.Port.cellsPush(target, (int) (v - o));
+                }
+                j += 1;
+            }
+            if (lkind == 3) {
+                fqUnit(((long) nome.Port.cellsAt(target, 0)) - ((long) nome.Port.cellsAt(light, 0)), ((long) nome.Port.cellsAt(target, 1)) - ((long) nome.Port.cellsAt(light, 1)), ((long) nome.Port.cellsAt(target, 2)) - ((long) nome.Port.cellsAt(light, 2)), spot);
+            }
+        }
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                nome.Port.Cells n = nome.Port.newCells();
+                nome.Port.Cells lv = nome.Port.newCells();
+                int at = ((y * w) + x) * 4;
+                int strength = 65536;
+                int z = (int) ((((long) scale) * ((long) fqHeight(a, w, x, y))) / ((long) 255));
+                fqUnit(fqSobel(a, w, h, x, y, 0, scale), fqSobel(a, w, h, x, y, 1, scale), (long) 65536, n);
+                if (lkind == 1) {
+                    int az = nome.Port.cellsAt(g, l);
+                    int el = nome.Port.cellsAt(g, l + 1);
+                    int ce = Svggeom.vgCos(el) / 4096;
+                    nome.Port.cellsPush(lv, Vectorpath.vpDiv(((long) (Svggeom.vgCos(az) / 4096)) * ((long) ce), (long) 65536));
+                    nome.Port.cellsPush(lv, Vectorpath.vpDiv(((long) (Svggeom.vgSin(az) / 4096)) * ((long) ce), (long) 65536));
+                    nome.Port.cellsPush(lv, Svggeom.vgSin(el) / 4096);
+                } else {
+                    fqUnit(((long) nome.Port.cellsAt(light, 0)) - (((long) x) * ((long) 65536)), ((long) nome.Port.cellsAt(light, 1)) - (((long) y) * ((long) 65536)), ((long) nome.Port.cellsAt(light, 2)) - ((long) z), lv);
+                }
+                if (lkind == 3) {
+                    int minus = 0 - fqDot3(lv, spot);
+                    int cone = nome.Port.cellsAt(g, l + 7);
+                    if (minus <= 0) {
+                        strength = 0;
+                    } else {
+                        strength = Pow.poPow(minus, nome.Port.cellsAt(g, l + 6));
+                        if (cone != Svgfilter.sfNone()) {
+                            int ca = cone;
+                            if (ca < 0) {
+                                ca = 0 - ca;
+                            }
+                            if (minus < (Svggeom.vgCos(ca) / 4096)) {
+                                strength = 0;
+                            }
+                        }
+                    }
+                }
+                int factor = 0;
+                int peak = 0;
+                int k = 0;
+                if (kind == 15) {
+                    int nl = fqDot3(n, lv);
+                    if (nl > 0) {
+                        factor = Vectorpath.vpDiv(((long) constant) * ((long) nl), (long) 65536);
+                    }
+                } else {
+                    nome.Port.Cells half = nome.Port.newCells();
+                    fqUnit((long) nome.Port.cellsAt(lv, 0), (long) nome.Port.cellsAt(lv, 1), ((long) nome.Port.cellsAt(lv, 2)) + ((long) 65536), half);
+                    int nh = fqDot3(n, half);
+                    if (nh > 0) {
+                        factor = Vectorpath.vpDiv(((long) constant) * ((long) Pow.poPow(nh, exponent)), (long) 65536);
+                    }
+                }
+                factor = Vectorpath.vpDiv(((long) factor) * ((long) strength), (long) 65536);
+                if (factor < 0) {
+                    factor = 0;
+                }
+                while (k < 3) {
+                    int v = fqClampByte(((((long) factor) * ((long) nome.Port.cellsAt(tint, k))) + ((long) 32768)) / ((long) 65536));
+                    nome.Port.cellsSet(out, at + k, v);
+                    if (v > peak) {
+                        peak = v;
+                    }
+                    k += 1;
+                }
+                if (kind == 15) {
+                    nome.Port.cellsSet(out, at + 3, 255);
+                } else {
+                    nome.Port.cellsSet(out, at + 3, peak);
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
     public static int fqPrimitive(nome.Port.Cells g, int at, int w, int h, int dpi, int left, int top, int x0, int y0, int x1, int y1, nome.Port.Cells results, nome.Port.Cells spaces, nome.Port.Cells rects, nome.Port.Cells sg, nome.Port.Cells sa, int fill, int stroke, nome.Port.Cells tolin, nome.Port.Cells fromlin, nome.Port.Cells out, nome.Port.Cells budget) {
         int kind = nome.Port.cellsAt(g, at);
         int in1 = nome.Port.cellsAt(g, at + 1);
@@ -866,7 +1258,7 @@ public final class Filtergraph {
             return fqFlood(out, n, nome.Port.cellsAt(g, p), nome.Port.cellsAt(g, p + 1), space, tolin, 0, 0, w, h, w);
         }
         if (kind == 2) {
-            return fqOffset(a, w, h, fqRound(nome.Port.cellsAt(g, p), dpi), fqRound(nome.Port.cellsAt(g, p + 1), dpi), out);
+            return fqOffsetFine(a, w, h, fqShiftOf(nome.Port.cellsAt(g, p), dpi), fqShiftOf(nome.Port.cellsAt(g, p + 1), dpi), out);
         }
         if (kind == 3) {
             return fqBlur(a, w, h, fqSigma(nome.Port.cellsAt(g, p), dpi), fqSigma(nome.Port.cellsAt(g, p + 1), dpi), out, budget);
@@ -902,7 +1294,7 @@ public final class Filtergraph {
             // §9.13: flood in blur(alpha) offset, under the input.
             fqAlphaOf(a, alpha);
             fqBlur(alpha, w, h, fqSigma(nome.Port.cellsAt(g, p + 2), dpi), fqSigma(nome.Port.cellsAt(g, p + 3), dpi), blurred, budget);
-            fqOffset(blurred, w, h, fqRound(nome.Port.cellsAt(g, p), dpi), fqRound(nome.Port.cellsAt(g, p + 1), dpi), moved);
+            fqOffsetFine(blurred, w, h, fqShiftOf(nome.Port.cellsAt(g, p), dpi), fqShiftOf(nome.Port.cellsAt(g, p + 1), dpi), moved);
             fqFlood(flood, n, nome.Port.cellsAt(g, p + 4), nome.Port.cellsAt(g, p + 5), space, tolin, 0, 0, w, h, w);
             fqComposite(flood, moved, 1, 0, 0, 0, 0, out);
             fqOver(out, a);
@@ -931,6 +1323,12 @@ public final class Filtergraph {
         }
         if (kind == 13) {
             return fqDisplace(a, b, w, h, fqRound(nome.Port.cellsAt(g, p), dpi), fqRound(nome.Port.cellsAt(g, p + 3), dpi), nome.Port.cellsAt(g, p + 1), nome.Port.cellsAt(g, p + 2), out);
+        }
+        if (kind == 14) {
+            return fqConvolve(a, g, p, w, h, out);
+        }
+        if ((kind == 15) || (kind == 16)) {
+            return fqLight(a, g, p, kind, w, h, dpi, left, top, space, tolin, out);
         }
         fqZero(out, n);
         return 0;

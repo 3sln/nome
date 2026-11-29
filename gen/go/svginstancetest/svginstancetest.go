@@ -375,19 +375,19 @@ func stFanOut(fill int32, out *port.Bytes) int32 {
 func TestSvgSameSourceInstancesShareTheirSourceButChargeItsSize(t *testing.T) {
 	// D1221: a same-source <use> referent is the scope already unpacked and is not copied, but each
 	// instance is still charged its source's size, so where the budget falls is unchanged: 1110 instances
-	// charged size + style variant + 256 Ki overhead fit with 840 filler groups and not with 880 (each filler group adds its source cells and six style cells a property;
-	// B17 grew the style record from 58 to 61 cells a node, which moved the edge from 950-1000 to 900-920; B19 grew it to 65, so 840-880)
+	// charged size + style variant + 256 Ki overhead fit with 780 filler groups and not with 880 (each filler group adds its source cells and six style cells a property;
+	// B17 grew the style record from 58 to 61 cells a node, which moved the edge from 950-1000 to 900-920; B19 grew it to 65, so 840-880; D1396 to 69, so 780-880)
 	var small *port.Bytes = port.NewBytes()
 	var large *port.Bytes = port.NewBytes()
 	var tape *port.Cells = port.NewCells()
 	var colours *port.Cells = port.NewCells()
 	var refused *port.Cells = port.NewCells()
-	stFanOut(840, small)
+	stFanOut(780, small)
 	stFanOut(880, large)
 	port.AssertEq(t, stDraw(port.BytesBlob(small), 6400, 6400, tape), 1, "the fan-out fits the budget")
 	stColours(tape, colours)
 	port.AssertEq(t, port.CellsLen(colours), 1000, "every shared instance draws its rect")
-	port.AssertEq(t, stDraw(port.BytesBlob(large), 6400, 6400, refused), 0, "forty more groups charged per instance do not fit")
+	port.AssertEq(t, stDraw(port.BytesBlob(large), 6400, 6400, refused), 0, "a hundred more groups charged per instance do not fit")
 }
 
 func TestSvgUsesOfAlternatingExternalSourcesBindEachToItsOwn(t *testing.T) {

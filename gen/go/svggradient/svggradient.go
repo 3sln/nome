@@ -373,15 +373,20 @@ func GrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 		var distance int32 = lu.LuHypot(port.CellsAt(out, 2)-port.CellsAt(out, 5), port.CellsAt(out, 3)-port.CellsAt(out, 6))
 		var radius int32 = port.CellsAt(out, 7)
 		var inner int32 = port.CellsAt(out, 4)
+		// B17 (D1396): SVG 2 13.4.2 lets the focal circle be the larger (fr > r):
+		// the gradient runs inward from it, as a PDF radial shading with r0 > r1
+		// draws; only a focal point outside a larger end circle moves (SVG 1.1).
+		// Equal radii about one centre have no gradient between them: the
+		// focal circle keeps a layout unit inside, as before.
 		if inner < 0 {
 			inner = 0
 		}
-		if inner >= radius {
+		if inner == radius {
 			inner = radius - 1
 		}
 		port.CellsSet(out, 4, inner)
 		var limit int32 = radius - inner
-		if (distance > 0) && (distance >= limit) {
+		if (limit > 0) && ((distance > 0) && (distance >= limit)) {
 			port.CellsSet(out, 2, port.CellsAt(out, 5)+vectorpath.VpDiv(int64(dx)*int64(limit-1), int64(distance)))
 			port.CellsSet(out, 3, port.CellsAt(out, 6)+vectorpath.VpDiv(int64(dy)*int64(limit-1), int64(distance)))
 		}

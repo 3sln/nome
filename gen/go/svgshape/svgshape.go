@@ -141,6 +141,10 @@ func ShShape(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *p
 	return 1
 }
 
+func ShGeometry(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, tolerance int32, path *port.Cells) int32 {
+	return ShShape(styles, values, nodes, attrs, text, el, vw, vh, tolerance, path)
+}
+
 func ShResourceEllipse(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, tolerance int32, path *port.Cells) int32 {
 	if (SgName(nodes, text, el, svgdata.SnCircle()) == 0) && (SgName(nodes, text, el, svgdata.SnEllipse()) == 0) {
 		return 0

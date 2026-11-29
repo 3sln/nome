@@ -28,9 +28,10 @@
 ;;
 ;; TYPES: 1 feFlood, 2 feOffset, 3 feGaussianBlur, 4 feComposite, 5 feMerge,
 ;; 6 feColorMatrix, 7 feBlend, 8 feDropShadow, 9 feComponentTransfer,
-;; 10 feMorphology, 11 feTile, 12 feTurbulence, 13 feDisplacementMap; 0 is a
-;; primitive nome does not evaluate (feImage, feConvolveMatrix and the
-;; lighting primitives), whose result is transparent black.
+;; 10 feMorphology, 11 feTile, 12 feTurbulence, 13 feDisplacementMap,
+;; 14 feConvolveMatrix, 15 feDiffuseLighting, 16 feSpecularLighting (B19,
+;; D1396); 0 is a primitive nome does not evaluate (feImage), whose result is
+;; transparent black.
 (ns nome.svgfilter
  (:require [nome.lang :refer [I32 I64 i32 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
@@ -49,7 +50,11 @@
                                  sn-amplitude sn-exponent sn-offset sn-radius sn-erode sn-dilate sn-edge-mode sn-duplicate
                                  sn-wrap sn-none sn-base-frequency sn-num-octaves sn-seed sn-stitch-tiles sn-stitch
                                  sn-fractal-noise sn-turbulence sn-scale sn-x-channel-selector sn-y-channel-selector
-                                 sn-channel-r sn-channel-g sn-channel-b sn-channel-a]]
+                                 sn-channel-r sn-channel-g sn-channel-b sn-channel-a sn-order sn-kernel-matrix sn-divisor sn-bias
+                                 sn-target-x sn-target-y sn-preserve-alpha sn-true sn-surface-scale sn-diffuse-constant
+                                 sn-specular-constant sn-specular-exponent sn-azimuth sn-elevation sn-z sn-points-at-x
+                                 sn-points-at-y sn-points-at-z sn-limiting-cone-angle sn-fe-distant-light sn-fe-point-light
+                                 sn-fe-spot-light]]
            [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
            [nome.svgpath :refer [sp-number]]
            [nome.svgstyle :refer [ss-source-compute ss-current]]
@@ -160,8 +165,10 @@
   (if (== (sf-is nodes text el (sn-fe-tile)) 1) (return 11))
   (if (== (sf-is nodes text el (sn-fe-turbulence)) 1) (return 12))
   (if (== (sf-is nodes text el (sn-fe-displacement-map)) 1) (return 13))
-  (if (or (== (sf-is nodes text el (sn-fe-image)) 1) (== (sf-is nodes text el (sn-fe-convolve-matrix)) 1)) (return 0))
-  (if (or (== (sf-is nodes text el (sn-fe-diffuse-lighting)) 1) (== (sf-is nodes text el (sn-fe-specular-lighting)) 1)) (return 0))
+  (if (== (sf-is nodes text el (sn-fe-convolve-matrix)) 1) (return 14))
+  (if (== (sf-is nodes text el (sn-fe-diffuse-lighting)) 1) (return 15))
+  (if (== (sf-is nodes text el (sn-fe-specular-lighting)) 1) (return 16))
+  (if (== (sf-is nodes text el (sn-fe-image)) 1) (return 0))
   (return -1))
 
 (defn ^I32 sf-channel-byte [^I32 v]
@@ -247,6 +254,76 @@
   (if (== (sf-word nodes attrs text el word (sn-channel-b)) 1) (return 2))
   (return 3))
 
+;; B19 (D1396): feConvolveMatrix (Filter Effects 1 §9.9) compiles to
+;; [orderX orderY divisor bias targetX targetY edge preserveAlpha valid
+;; kernel...], the kernel and divisor and bias Q16; an order that is not one
+;; or two positive integers, a kernel of the wrong length or a target outside
+;; the kernel is `valid` 0, which the island draws as a pass-through. A zero
+;; divisor is the kernel's sum, or one when that is zero.
+(defn ^I32 sf-convolve [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
+  (let [^Cells order (new-cells) ^Cells kernel (new-cells) ^:mut ^I32 ox 196608 ^:mut ^I32 oy 196608 ^:mut ^I32 valid 1
+        ^I32 n (sf-numbers nodes attrs text el (sn-order) 3 order)]
+    (if (or (< n 0) (> n 2)) (set valid 0))
+    (if (and (>= n 1) (<= n 2)) (do (set ox (cells-at order 0)) (set oy (cells-at order (- n 1)))))
+    (if (or (!= (rem ox 65536) 0) (!= (rem oy 65536) 0)) (set valid 0))
+    (set ox (quot ox 65536)) (set oy (quot oy 65536))
+    (if (or (or (< ox 1) (< oy 1)) (or (> ox 64) (> oy 64))) (set valid 0))
+    (if (== valid 1)
+      (if (!= (sf-numbers nodes attrs text el (sn-kernel-matrix) 4096 kernel) (* ox oy)) (set valid 0)))
+    (if (== valid 0) (do (set ox 1) (set oy 1) (cells-drop kernel 0) (cells-push kernel 65536)))
+    (let [^:mut ^I32 divisor (sf-number nodes attrs text el (sn-divisor) 0)
+          ^I32 tx (sf-number nodes attrs text el (sn-target-x) (* (quot ox 2) 65536))
+          ^I32 ty (sf-number nodes attrs text el (sn-target-y) (* (quot oy 2) 65536))
+          ^:mut ^I32 edge 1 ^:mut ^I32 i 0]
+      (if (== divisor 0)
+        (do (while (< i (cells-len kernel)) (do (set divisor (+ divisor (cells-at kernel i))) (set i (+ i 1))))
+            (if (== divisor 0) (set divisor 65536))))
+      (if (or (or (!= (rem tx 65536) 0) (!= (rem ty 65536) 0))
+              (or (or (< tx 0) (>= (quot tx 65536) ox)) (or (< ty 0) (>= (quot ty 65536) oy)))) (set valid 0))
+      (if (== (sf-word nodes attrs text el (sn-edge-mode) (sn-none)) 1) (set edge 0))
+      (if (== (sf-word nodes attrs text el (sn-edge-mode) (sn-wrap)) 1) (set edge 2))
+      (cells-push out ox) (cells-push out oy) (cells-push out divisor)
+      (cells-push out (sf-number nodes attrs text el (sn-bias) 0))
+      (cells-push out (quot tx 65536)) (cells-push out (quot ty 65536)) (cells-push out edge)
+      (cells-push out (sf-word nodes attrs text el (sn-preserve-alpha) (sn-true))) (cells-push out valid)
+      (set i 0) (while (< i (cells-len kernel)) (do (cells-push out (cells-at kernel i)) (set i (+ i 1))))))
+  (return 1))
+
+;; B19 (D1396): the lighting primitives (§9.12, §9.19, the light sources §9.13,
+;; §9.14, §9.20) compile to [surfaceScale constant specularExponent colour
+;; light a0..a7]: light 0 none, 1 distant (azimuth, elevation, Q16 degrees),
+;; 2 point (x y z), 3 spot (x y z, pointsAt x y z, specularExponent,
+;; limitingConeAngle or `sf-none`), positions Q16 in primitiveUnits until
+;; `sf-resolve` makes them 1/1024 px. The first light source child is used.
+(defn ^I32 sf-lighting [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 kind ^Cells computed ^:mut ^Cells out]
+  (let [^:mut ^I32 light -1 ^:mut ^I32 child (node-at nodes el (nf-first)) ^:mut ^I32 lkind 0 ^:mut ^I32 colour (cells-at computed 63)]
+    (while (and (>= child 0) (< light 0))
+      (do (if (== (sf-is nodes text child (sn-fe-distant-light)) 1) (do (set light child) (set lkind 1)))
+          (if (== (sf-is nodes text child (sn-fe-point-light)) 1) (do (set light child) (set lkind 2)))
+          (if (== (sf-is nodes text child (sn-fe-spot-light)) 1) (do (set light child) (set lkind 3)))
+          (set child (node-at nodes child (nf-next)))))
+    (if (== colour (ss-current)) (set colour (cells-at computed 0)))
+    (cells-push out (sf-number nodes attrs text el (sn-surface-scale) 65536))
+    (if (== kind 15)
+      (do (cells-push out (sf-number nodes attrs text el (sn-diffuse-constant) 65536)) (cells-push out 65536))
+      (do (cells-push out (sf-number nodes attrs text el (sn-specular-constant) 65536))
+          (cells-push out (sf-number nodes attrs text el (sn-specular-exponent) 65536))))
+    (cells-push out colour) (cells-push out lkind)
+    (if (== lkind 1)
+      (do (cells-push out (sf-number nodes attrs text light (sn-azimuth) 0))
+          (cells-push out (sf-number nodes attrs text light (sn-elevation) 0))
+          (cells-push out 0) (cells-push out 0) (cells-push out 0) (cells-push out 0) (cells-push out 0) (cells-push out 0)))
+    (if (>= lkind 2)
+      (do (cells-push out (sf-number nodes attrs text light (sn-x) 0)) (cells-push out (sf-number nodes attrs text light (sn-y) 0))
+          (cells-push out (sf-number nodes attrs text light (sn-z) 0))
+          (cells-push out (sf-number nodes attrs text light (sn-points-at-x) 0)) (cells-push out (sf-number nodes attrs text light (sn-points-at-y) 0))
+          (cells-push out (sf-number nodes attrs text light (sn-points-at-z) 0))
+          (cells-push out (sf-number nodes attrs text light (sn-specular-exponent) 65536))
+          (cells-push out (sf-number nodes attrs text light (sn-limiting-cone-angle) (sf-none)))))
+    (if (== lkind 0)
+      (let [^:mut ^I32 i 0] (while (< i 8) (do (cells-push out 0) (set i (+ i 1)))))))
+  (return 1))
+
 (defn ^I32 sf-primitive [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 kind ^I32 index
                          ^I32 units ^I32 vw ^I32 vh ^Cells names ^Cells chars ^:mut ^Cells out]
   (let [^Cells computed (new-cells) ^Cells params (new-cells) ^Cells pair (new-cells)
@@ -320,6 +397,8 @@
           (if (== (sf-word nodes attrs text el (sn-type) (sn-fractal-noise)) 1) (cells-push params 0)
             (if (or (== (sf-has nodes attrs text el (sn-type)) 0) (== (sf-word nodes attrs text el (sn-type) (sn-turbulence)) 1))
               (cells-push params 1) (cells-push params 2)))))
+    (if (== kind 14) (sf-convolve nodes attrs text el params))
+    (if (or (== kind 15) (== kind 16)) (sf-lighting nodes attrs text el kind computed params))
     (if (== kind 13)
       (do (cells-push params (sf-number nodes attrs text el (sn-scale) 0))
           (cells-push params (sf-channel-word nodes attrs text el (sn-x-channel-selector)))
@@ -372,6 +451,12 @@
       (cells-drop out 0)
       (set j 0) (while (< j (cells-len fixed)) (do (cells-push out (cells-at fixed j)) (set j (+ j 1))))))
   (return 1))
+
+(defn ^I64 sf-isqrt [^I64 v]
+  (if (<= v (i64 0)) (return (i64 0)))
+  (let [^:mut ^I64 x v ^:mut ^I64 y (quot (+ v (i64 1)) (i64 2))]
+    (while (< y x) (do (set x y) (set y (quot (+ x (quot v x)) (i64 2)))))
+    (return x)))
 
 (defn ^I32 sf-scale [^I32 v ^I32 units ^I32 extent]
   (comment "A primitiveUnits number: user units (Q16 to 1/1024 px) or a")
@@ -463,6 +548,22 @@
               (if (== kind 13)
                 (let [^I32 scale (cells-at params 0)]
                   (cells-set params 0 (sf-scale scale pu bw)) (cells-push params (sf-scale scale pu bh))))
+              (comment "A point or spot light's position and target become 1/1024 px of")
+              (comment "user space; z under objectBoundingBox scales by the box's")
+              (comment "normalized diagonal, sqrt((w^2 + h^2) / 2) (§9.4's rule for lengths).")
+              (if (and (or (== kind 15) (== kind 16)) (>= (cells-at params 4) 2))
+                (let [^I32 diag (i32 (sf-isqrt (quot (+ (* (i64 bw) (i64 bw)) (* (i64 bh) (i64 bh))) (i64 2))))
+                      ^:mut ^I32 j 0]
+                  (while (< j 2)
+                    (let [^I32 o (+ 5 (* j 3))]
+                      (if (== pu 1)
+                        (do (cells-set params o (sf-place (cells-at params o) 1 bx bw))
+                            (cells-set params (+ o 1) (sf-place (cells-at params (+ o 1)) 1 by bh))
+                            (cells-set params (+ o 2) (vp-div (* (i64 (cells-at params (+ o 2))) (i64 diag)) (i64 65536))))
+                        (do (cells-set params o (+ ux (vp-div (i64 (cells-at params o)) (i64 64))))
+                            (cells-set params (+ o 1) (+ uy (vp-div (i64 (cells-at params (+ o 1))) (i64 64))))
+                            (cells-set params (+ o 2) (vp-div (i64 (cells-at params (+ o 2))) (i64 64)))))
+                      (set j (+ j 1))))))
               (comment "Turbulence frequencies stay per user unit; the user origin")
               (comment "and, for objectBoundingBox, the box go with them.")
               (if (== kind 12)
