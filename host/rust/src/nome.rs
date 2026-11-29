@@ -2667,7 +2667,7 @@ impl Engine {
             is.inline = true;
             let mut out = Vec::new();
             is.at = resolvesheet::rb_style_attr(sv.as_bytes(), &mut out, &mut is.rules,
-                                                &mut is.decls, &mut is.sels, &mut is.toks);
+                                                &mut is.decls, &mut is.sels, &mut is.toks, &mut d.cnames, &mut d.ctext);
             if is.at < 0 {
                 continue;
             }

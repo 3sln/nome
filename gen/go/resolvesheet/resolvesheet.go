@@ -54,13 +54,17 @@ func RbBlank(b []byte) int32 {
 	return 1
 }
 
-func RbStyleAttr(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells) int32 {
+func RbStyleAttr(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
 	// A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
 	// bytes tokenized, the shorthand lexicon appended to `out` as to
 	// every sheet's, one declaration-list rule built (`build-style`),
 	// the validity pass every sheet gets, then the shorthands expanded
 	// after it. Answers the rule, or -1 for a blank attribute, which is
-	// no sheet. `out` is the sheet's source from here on.
+	// no sheet. `out` is the sheet's source from here on. Its custom
+	// properties are keyed in the document's `cnames`/`ctext` like a
+	// sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a
+	// `--x` set only in a `style` attribute reached no `var()` and no
+	// `style()` query.
 	if RbBlank(attr) == 1 {
 		return -1
 	}
@@ -76,6 +80,7 @@ func RbStyleAttr(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Ce
 	var b []byte = port.BytesBlob(out)
 	var at int32 = sheet.BuildStyle(rules, decls, sels, port.NewCells(), port.NewCells(), port.NewCells(), b, toks)
 	values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), rules, decls, b, toks)
+	custom.CpScan(cnames, ctext, decls, rules, b, toks)
 	shorthand.ShExpand(rules, decls, port.NewCells(), toks, b, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	return at
 }

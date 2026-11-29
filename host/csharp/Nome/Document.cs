@@ -1234,7 +1234,7 @@ public sealed class Document {
             var outb = nome.Port.NewBytes();
             istyle.At = nome.Resolvesheet.RbStyleAttr(
                 System.Text.Encoding.UTF8.GetBytes(v), outb, istyle.Rules,
-                istyle.Decls, istyle.Sels, istyle.Toks);
+                istyle.Decls, istyle.Sels, istyle.Toks, Cnames, Ctext);
             if (istyle.At < 0) {
                 continue;
             }

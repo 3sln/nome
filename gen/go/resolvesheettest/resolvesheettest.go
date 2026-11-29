@@ -53,6 +53,19 @@ func TestResolveSheetRegistersBeforePruningAndExpandsAfterKeying(t *testing.T) {
 	port.AssertEq(t, shorthand.SynBase(port.BytesBlob(out)), port.BlobLen(src), "synthetic token bytes stay in range")
 }
 
+func TestAStyleAttributesCustomPropertiesAreKeyed(t *testing.T) {
+	// D1404: `--x` in a `style` attribute is keyed in the document's
+	// name table, as a sheet's is; unkeyed it was dropped.
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var rules *port.Cells = port.NewCells()
+	var decls *port.Cells = port.NewCells()
+	var at int32 = resolvesheet.RbStyleAttr(port.TextBlob("--x: 5px; color: red"), port.NewBytes(), rules, decls, port.NewCells(), port.NewCells(), names, text)
+	port.AssertEq(t, at, 0, "the rule")
+	port.AssertEq(t, rbtChain(rules, decls, at), 2, "the custom declaration and the colour are kept")
+	port.AssertEq(t, port.CellsLen(text), 3, "the name x with its dashes is one entry: -, -, x")
+}
+
 func TestAStyleAttributeIsASheetKinBuilds(t *testing.T) {
 	// HK.6 (B22): the attribute's bytes plus the lexicon, one
 	// declaration-list rule, the validity pass, then the shorthands.
@@ -60,7 +73,7 @@ func TestAStyleAttributeIsASheetKinBuilds(t *testing.T) {
 	var out *port.Bytes = port.NewBytes()
 	var rules *port.Cells = port.NewCells()
 	var decls *port.Cells = port.NewCells()
-	var at int32 = resolvesheet.RbStyleAttr(src, out, rules, decls, port.NewCells(), port.NewCells())
+	var at int32 = resolvesheet.RbStyleAttr(src, out, rules, decls, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.AssertEq(t, at, 0, "the rule build-style answers")
 	port.AssertEq(t, rbtChain(rules, decls, at), 7, "three flex and four margin longhands; colour and width dropped")
 	port.AssertEq(t, port.BytesLen(out), port.BlobLen(src)+84, "the lexicon appended")
@@ -74,7 +87,7 @@ func TestAStyleAttributeIsASheetKinBuilds(t *testing.T) {
 	port.BytesPush(ws, 12)
 	port.BytesPush(vt, 32)
 	port.BytesPush(vt, 11)
-	port.AssertEq(t, resolvesheet.RbStyleAttr(port.BytesBlob(ws), port.NewBytes(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), -1, "ASCII white space is no sheet")
+	port.AssertEq(t, resolvesheet.RbStyleAttr(port.BytesBlob(ws), port.NewBytes(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), -1, "ASCII white space is no sheet")
 	port.AssertEq(t, resolvesheet.RbBlank(port.BytesBlob(vt)), 0, "a vertical tab is not HTML white space")
 	port.AssertEq(t, resolvesheet.RbBlank(port.TextBlob("")), 1, "nor is nothing")
 	port.AssertEq(t, resolvesheet.RbBlank(port.TextBlob(" x ")), 0, "a declaration is")

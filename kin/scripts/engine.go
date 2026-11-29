@@ -1780,8 +1780,6 @@ func main() {
         // feature asks the query container's COMPUTED value -- any ancestor
         // is one, the parent unless a name picks another -- as the last
         // cascade left it; the hosts cascade again while those values move.
-        // Custom properties are declared in the sheet: a `style` attribute's
-        // are not keyed (`cn-intern` reads sheets).
         sq:=func(css, body string) string {return cqFills(css,body)}
         cb:=func(cls, inner string) string {return `<div class=`+cls+`>`+inner+`</div>`}
         on:=`@container style(--theme: dark) {.t{background:blue}} .dk{--theme:dark} .lt{--theme:light}`
@@ -1808,6 +1806,26 @@ func main() {
         check("B24 scroll-state(): not even negated",sq(`@container not scroll-state(stuck: top) {.t{background:blue}}`,box("container-type:scroll-state",t)),"[]")
         check("B24 scroll-state(): nor beside a style query that holds",sq(`@container style(--x: 1) or scroll-state(stuck: top) {.t{background:blue}} .p{--x:1;container-type:scroll-state}`,cb("p",t)),"[]")
         check("B24 style(): a size range written value-first is a size feature",sq(`@container (200px < width) and style(--x: 1) {.t{background:blue}} .c{container-type:inline-size;width:300px;--x:1} .b{--x:2}`,cb("c",cb("b",t))),"[0,0,19200,640]")
+        // D1404: a custom property declared in a `style` attribute is an
+        // author declaration like any other (css-variables-1 2, css-cascade-5
+        // 6.1): the same element's rule, a descendant's rule or own `style`,
+        // a registered `@property` and a `style()` query all read it. The
+        // fill is 50px = 3200 wide where the value reaches `width`.
+        bw:=`height:5px;background:blue`
+        check("D1404 style attr var: the same element's sheet rule",cqFills(`#c{width:var(--w);`+bw+`}`,`<div id=c style="--w:50px"></div>`),"[0,0,3200,320]")
+        check("D1404 style attr var: a descendant's sheet rule",cqFills(`#c{width:var(--w);`+bw+`}`,`<div style="--w:50px"><div id=c></div></div>`),"[0,0,3200,320]")
+        check("D1404 style attr var: a descendant's own style attribute",cqFills(``,`<div style="--w:50px"><div style="width:var(--w);`+bw+`"></div></div>`),"[0,0,3200,320]")
+        check("D1404 style attr var: the same element's own style attribute",cqFills(``,`<div style="--w:50px;width:var(--w);`+bw+`"></div>`),"[0,0,3200,320]")
+        check("D1404 style attr var: a sheet's property read by a style attribute",cqFills(`.p{--w:50px}`,`<div class=p><div style="width:var(--w);`+bw+`"></div></div>`),"[0,0,3200,320]")
+        check("D1404 style attr var: (control) a sheet's own, a sheet's read",cqFills(`.p{--w:50px} #c{width:var(--w);`+bw+`}`,`<div class=p><div id=c></div></div>`),"[0,0,3200,320]")
+        check("D1404 style attr var: the fallback when it is unset",cqFills(`#c{width:var(--w,30px);`+bw+`}`,`<div id=c></div>`),"[0,0,1920,320]")
+        check("D1404 style attr var: a registered length is computed where declared",cqFills(preg+`#c{font-size:20px;width:var(--w);`+bw+`}`,`<div style="font-size:10px;--w:2em"><div id=c></div></div>`),"[0,0,1280,320]")
+        check("D1404 style attr var: (control) unregistered it is text",cqFills(`#c{font-size:20px;width:var(--w);`+bw+`}`,`<div style="font-size:10px;--w:2em"><div id=c></div></div>`),"[0,0,2560,320]")
+        check("D1404 style attr var: a registered one's initial value when unset",cqFills(preg+`#c{width:var(--w);`+bw+`}`,`<div id=c></div>`),"[0,0,0,320]")
+        check("D1404 style attr var: a style() query reads it",sq(`@container style(--theme: dark) {.t{background:blue}}`,`<div style="--theme:dark">`+t+`</div>`),"[0,0,25600,640]")
+        check("D1404 style attr var: (control) another value does not hold",sq(`@container style(--theme: dark) {.t{background:blue}}`,`<div style="--theme:light">`+t+`</div>`),"[]")
+        check("D1404 style attr var: a style() name alone holds",sq(`@container style(--theme) {.t{background:blue}}`,`<div style="--theme:dark">`+t+`</div>`),"[0,0,25600,640]")
+        check("D1404 style attr var: a style attribute beats a sheet's",cqFills(`.p{--w:10px} #c{width:var(--w);`+bw+`}`,`<div id=c class=p style="--w:50px"></div>`),"[0,0,3200,320]")
         check("@container: not and or",cqFills(`@container not ((width < 100px) or (width > 400px)) {.t{background:blue}}`,box("container-type:inline-size;width:300px",t)),"[0,0,19200,640]")
     }
 

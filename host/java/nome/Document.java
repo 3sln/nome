@@ -1296,7 +1296,7 @@ public final class Document {
             nome.Port.Bytes out = nome.Port.newBytes();
             is.at = nome.Resolvesheet.rbStyleAttr(
                 v.getBytes(java.nio.charset.StandardCharsets.UTF_8), out,
-                is.rules, is.decls, is.sels, is.toks);
+                is.rules, is.decls, is.sels, is.toks, cnames, ctext);
             if (is.at < 0) {
                 continue;
             }

@@ -38,13 +38,17 @@ public static class Resolvesheet {
         }
         return 1;
     }
-    public static int RbStyleAttr(byte[] attr, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks) {
+    public static int RbStyleAttr(byte[] attr, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells cnames, nome.Port.Cells ctext) {
         // A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
         // bytes tokenized, the shorthand lexicon appended to `out` as to
         // every sheet's, one declaration-list rule built (`build-style`),
         // the validity pass every sheet gets, then the shorthands expanded
         // after it. Answers the rule, or -1 for a blank attribute, which is
-        // no sheet. `out` is the sheet's source from here on.
+        // no sheet. `out` is the sheet's source from here on. Its custom
+        // properties are keyed in the document's `cnames`/`ctext` like a
+        // sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a
+        // `--x` set only in a `style` attribute reached no `var()` and no
+        // `style()` query.
         if (RbBlank(attr) == 1) {
             return -1;
         }
@@ -60,6 +64,7 @@ public static class Resolvesheet {
         byte[] b = nome.Port.BytesBlob(@out);
         int at = Sheet.BuildStyle(rules, decls, sels, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, toks);
         Values.CheckSheet(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), rules, decls, b, toks);
+        Custom.CpScan(cnames, ctext, decls, rules, b, toks);
         Shorthand.ShExpand(rules, decls, nome.Port.NewCells(), toks, b, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         return at;
     }

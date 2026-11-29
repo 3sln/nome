@@ -1472,7 +1472,7 @@ func (e *Engine) cascadeOnce(d *Document) {
 			Inline: true}
 		out := port.NewBytes()
 		is.at = resolvesheet.RbStyleAttr([]byte(v), out,
-			is.Rules, is.Decls, is.Sels, is.Toks)
+			is.Rules, is.Decls, is.Sels, is.Toks, d.cnames, d.ctext)
 		if is.at < 0 {
 			continue
 		}

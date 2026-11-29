@@ -42,6 +42,19 @@ public static class Resolvesheettest {
         nome.Port.AssertEq(Shorthand.SynBase(nome.Port.BytesBlob(@out)), nome.Port.BlobLen(src), "synthetic token bytes stay in range");
     }
     [Xunit.Fact]
+    public static void TestAStyleAttributesCustomPropertiesAreKeyed() {
+        // D1404: `--x` in a `style` attribute is keyed in the document's
+        // name table, as a sheet's is; unkeyed it was dropped.
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells rules = nome.Port.NewCells();
+        nome.Port.Cells decls = nome.Port.NewCells();
+        int at = Resolvesheet.RbStyleAttr(nome.Port.TextBlob("--x: 5px; color: red"), nome.Port.NewBytes(), rules, decls, nome.Port.NewCells(), nome.Port.NewCells(), names, text);
+        nome.Port.AssertEq(at, 0, "the rule");
+        nome.Port.AssertEq(RbtChain(rules, decls, at), 2, "the custom declaration and the colour are kept");
+        nome.Port.AssertEq(nome.Port.CellsLen(text), 3, "the name x with its dashes is one entry: -, -, x");
+    }
+    [Xunit.Fact]
     public static void TestAStyleAttributeIsASheetKinBuilds() {
         // HK.6 (B22): the attribute's bytes plus the lexicon, one
         // declaration-list rule, the validity pass, then the shorthands.
@@ -49,7 +62,7 @@ public static class Resolvesheettest {
         nome.Port.Bytes @out = nome.Port.NewBytes();
         nome.Port.Cells rules = nome.Port.NewCells();
         nome.Port.Cells decls = nome.Port.NewCells();
-        int at = Resolvesheet.RbStyleAttr(src, @out, rules, decls, nome.Port.NewCells(), nome.Port.NewCells());
+        int at = Resolvesheet.RbStyleAttr(src, @out, rules, decls, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         nome.Port.AssertEq(at, 0, "the rule build-style answers");
         nome.Port.AssertEq(RbtChain(rules, decls, at), 7, "three flex and four margin longhands; colour and width dropped");
         nome.Port.AssertEq(nome.Port.BytesLen(@out), nome.Port.BlobLen(src) + 84, "the lexicon appended");
@@ -63,7 +76,7 @@ public static class Resolvesheettest {
         nome.Port.BytesPush(ws, 12);
         nome.Port.BytesPush(vt, 32);
         nome.Port.BytesPush(vt, 11);
-        nome.Port.AssertEq(Resolvesheet.RbStyleAttr(nome.Port.BytesBlob(ws), nome.Port.NewBytes(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()), -1, "ASCII white space is no sheet");
+        nome.Port.AssertEq(Resolvesheet.RbStyleAttr(nome.Port.BytesBlob(ws), nome.Port.NewBytes(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()), -1, "ASCII white space is no sheet");
         nome.Port.AssertEq(Resolvesheet.RbBlank(nome.Port.BytesBlob(vt)), 0, "a vertical tab is not HTML white space");
         nome.Port.AssertEq(Resolvesheet.RbBlank(nome.Port.TextBlob("")), 1, "nor is nothing");
         nome.Port.AssertEq(Resolvesheet.RbBlank(nome.Port.TextBlob(" x ")), 0, "a declaration is");

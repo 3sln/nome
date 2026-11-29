@@ -34,12 +34,23 @@
     (assert-eq (bytes-len out) (+ (blob-len src) (syn-text-len 0)) "lexicon appended once")
     (assert-eq (syn-base (bytes-blob out)) (blob-len src) "synthetic token bytes stay in range")))
 
+(deftest test-a-style-attributes-custom-properties-are-keyed
+  (comment "D1404: `--x` in a `style` attribute is keyed in the document's")
+  (comment "name table, as a sheet's is; unkeyed it was dropped.")
+  (let [^Cells names (new-cells) ^Cells text (new-cells)
+        ^Cells rules (new-cells) ^Cells decls (new-cells)
+        ^I32 at (rb-style-attr (text-blob "--x: 5px; color: red") (new-bytes) rules decls
+                               (new-cells) (new-cells) names text)]
+    (assert-eq at 0 "the rule")
+    (assert-eq (rbt-chain rules decls at) 2 "the custom declaration and the colour are kept")
+    (assert-eq (cells-len text) 3 "the name x with its dashes is one entry: -, -, x")))
+
 (deftest test-a-style-attribute-is-a-sheet-kin-builds
   (comment "HK.6 (B22): the attribute's bytes plus the lexicon, one")
   (comment "declaration-list rule, the validity pass, then the shorthands.")
   (let [^Blob src (text-blob "flex: 1; color: bogus; width: 1s; margin: 1px 2px")
         ^Bytes out (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells)
-        ^I32 at (rb-style-attr src out rules decls (new-cells) (new-cells))]
+        ^I32 at (rb-style-attr src out rules decls (new-cells) (new-cells) (new-cells) (new-cells))]
     (assert-eq at 0 "the rule build-style answers")
     (assert-eq (rbt-chain rules decls at) 7 "three flex and four margin longhands; colour and width dropped")
     (assert-eq (bytes-len out) (+ (blob-len src) (syn-text-len 0)) "the lexicon appended")
@@ -47,7 +58,7 @@
   (let [^Bytes ws (new-bytes) ^Bytes vt (new-bytes)]
     (bytes-push ws 32) (bytes-push ws 9) (bytes-push ws 10) (bytes-push ws 13) (bytes-push ws 12)
     (bytes-push vt 32) (bytes-push vt 11)
-    (assert-eq (rb-style-attr (bytes-blob ws) (new-bytes) (new-cells) (new-cells) (new-cells) (new-cells)) -1
+    (assert-eq (rb-style-attr (bytes-blob ws) (new-bytes) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) -1
                "ASCII white space is no sheet")
     (assert-eq (rb-blank (bytes-blob vt)) 0 "a vertical tab is not HTML white space"))
   (assert-eq (rb-blank (text-blob "")) 1 "nor is nothing")

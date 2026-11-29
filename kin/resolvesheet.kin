@@ -49,13 +49,18 @@
   (return 1))
 
 (defn ^:pub ^I32 rb-style-attr [^Blob attr ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
-                               ^:mut ^Cells sels ^:mut ^Cells toks]
+                               ^:mut ^Cells sels ^:mut ^Cells toks
+                               ^:mut ^Cells cnames ^:mut ^Cells ctext]
   (comment "A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its")
   (comment "bytes tokenized, the shorthand lexicon appended to `out` as to")
   (comment "every sheet's, one declaration-list rule built (`build-style`),")
   (comment "the validity pass every sheet gets, then the shorthands expanded")
   (comment "after it. Answers the rule, or -1 for a blank attribute, which is")
-  (comment "no sheet. `out` is the sheet's source from here on.")
+  (comment "no sheet. `out` is the sheet's source from here on. Its custom")
+  (comment "properties are keyed in the document's `cnames`/`ctext` like a")
+  (comment "sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a")
+  (comment "`--x` set only in a `style` attribute reached no `var()` and no")
+  (comment "`style()` query.")
   (if (== (rb-blank attr) 1) (return -1))
   (css-tokenize toks attr)
   (rp-copy out attr 0 (blob-len attr))
@@ -66,6 +71,7 @@
         ^I32 at (build-style rules decls sels (new-cells) (new-cells) (new-cells) b toks)]
     (check-sheet (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                  (new-cells) (new-cells) (new-cells) (new-cells) rules decls b toks)
+    (cp-scan cnames ctext decls rules b toks)
     (sh-expand rules decls (new-cells) toks b (new-cells) (new-cells) (new-cells)
                (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
     (return at)))

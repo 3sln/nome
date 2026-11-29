@@ -47,13 +47,17 @@ pub fn rb_blank(b: &[u8]) -> i32 {
     }
     return 1;
 }
-pub fn rb_style_attr(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
+pub fn rb_style_attr(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells) -> i32 {
     // A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
     // bytes tokenized, the shorthand lexicon appended to `out` as to
     // every sheet's, one declaration-list rule built (`build-style`),
     // the validity pass every sheet gets, then the shorthands expanded
     // after it. Answers the rule, or -1 for a blank attribute, which is
-    // no sheet. `out` is the sheet's source from here on.
+    // no sheet. `out` is the sheet's source from here on. Its custom
+    // properties are keyed in the document's `cnames`/`ctext` like a
+    // sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a
+    // `--x` set only in a `style` attribute reached no `var()` and no
+    // `style()` query.
     if rb_blank(attr) == 1 {
         return -1;
     }
@@ -69,6 +73,7 @@ pub fn rb_style_attr(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::
     let b: &[u8] = &(out)[..];
     let at: i32 = build_style(rules, decls, sels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, toks);
     check_sheet(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), rules, decls, b, toks);
+    cp_scan(cnames, ctext, decls, rules, b, toks);
     sh_expand(rules, decls, &mut crate::port::Cells::new(), toks, b, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     return at;
 }
