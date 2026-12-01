@@ -54,6 +54,7 @@ notes and evidence directories.
 - [perf-checkpoint-2026-11.md](perf-checkpoint-2026-11.md) — Same-sitting nome vs Chrome 157 on small documents, chromediff and books; bisected D1195/D1169/D1171 regressions and recovery slices R1–R6 (D1285).
 - [perf-checkpoint-2026-11b.md](perf-checkpoint-2026-11b.md) — Checkpoint 5 (B21): D1348–D1387 against D1347, the D1371 per-paragraph presence walk bisected and fixed, per-face pending fills, and the plan for the rest of B21.
 - [feature-backlog.md](feature-backlog.md) — Ranked feature and correctness backlog after D1293: batches B1–B13 (D1295).
+- [prince-compat.md](prince-compat.md) — B26's mapping table: Prince's CSS surface (568 names from princexml.com/doc) classified exact, differs, refused or unsupported against nome, with the findings that change B26's later leaves (D1417).
 - [production-readiness.md](production-readiness.md) — User-approved production slices, release constraints and dated package-name checks (D1191).
 - [resource-catalogue.md](resource-catalogue.md) — Generated licence decisions for the CLI's pinned hyphenation and font-pack catalogue: ship, fetch-only and excluded upstream files (B15, D1366).
 - [resolved-padding.md](resolved-padding.md) — Resolved percentage padding, layout snapshots and paint geometry (D1164).
